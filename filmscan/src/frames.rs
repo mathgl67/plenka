@@ -62,7 +62,7 @@ impl Default for Options {
         Options {
             film: Film::Negative,
             opaque: 0.02,
-            open: 0.98,
+            open: 0.995,
             min_strip_mm: 8.0,
             min_frame_mm: 15.0,
             min_gap_mm: 0.8,
@@ -185,7 +185,19 @@ fn find_frames(img: &Gray, s: Rect, opt: &Options) -> (Vec<Rect>, f32) {
     // area (holder window past the end of the film).
     let base = match opt.film {
         Film::Negative => {
-            let b = rows.iter().filter(|r| uniform(**r) && r.0 < opt.open).map(|r| r.0).fold(0.0, f32::max);
+            // Only rows on a plateau: uniform, not open, and with neighbours
+            // within 0.5 mm at the same level. Transitions next to the open
+            // window are excluded that way.
+            let k = img.px(0.5).max(1);
+            let plateau = |i: usize| {
+                let r = rows[i];
+                uniform(r)
+                    && r.0 < opt.open
+                    && i >= k
+                    && i + k < rows.len()
+                    && (i - k..=i + k).all(|j| uniform(rows[j]) && (rows[j].0 - r.0).abs() <= 0.02)
+            };
+            let b = (0..rows.len()).filter(|&i| plateau(i)).map(|i| rows[i].0).fold(0.0, f32::max);
             if b > 0.0 { b } else { percentile(means.iter().copied().filter(|&m| m < opt.open).collect(), 0.99) }
         }
         Film::Positive => 0.0,
