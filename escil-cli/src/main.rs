@@ -55,12 +55,18 @@ enum Command {
         /// Linear gamma (1.0) instead of 1.8
         #[arg(long)]
         linear: bool,
-        /// Film type for the transparency unit (B&W negatives: positive)
+        /// Film type for the transparency unit (B&W negatives: positive, then escil invert)
         #[arg(long, value_enum, default_value_t = FilmArg::Positive)]
         film: FilmArg,
         /// Focus position in mm (-2 to 6; default: leave as is)
         #[arg(long, allow_hyphen_values = true)]
         focus: Option<f64>,
+        /// Digital ICE: also scan the infrared channel to <output>-ir.tiff (--source tpu)
+        #[arg(long)]
+        ice: bool,
+        /// Bits of the infrared channel (Epson Scan uses 8)
+        #[arg(long, default_value_t = 8, value_parser = parse_depth)]
+        ir_depth: u8,
     },
     /// Experiment with focus: optionally select a source, set ESC p, read ESC q
     Focus {
@@ -102,9 +108,13 @@ enum Command {
         /// Only preview and detect, do not scan the frames
         #[arg(long)]
         dry_run: bool,
-        /// Also write a B&W positive of each frame (<prefix>-NN-positive.tiff)
+        /// Also write a positive of each frame (<prefix>-NN-positive.tiff)
         #[arg(long)]
         invert: bool,
+        /// Digital ICE: infrared pass for each frame (<prefix>-NN-ir.tiff), used by --invert
+        /// to remove dust and scratches. Color film only.
+        #[arg(long)]
+        ice: bool,
         /// Conversion settings (with --invert)
         #[command(flatten)]
         convert: ConvertArgs,
@@ -114,6 +124,9 @@ enum Command {
         input: PathBuf,
         #[arg(short, long)]
         output: PathBuf,
+        /// Infrared pass of the same scan (escil scan --ice writes <name>-ir.tiff)
+        #[arg(long)]
+        ir: Option<PathBuf>,
         #[command(flatten)]
         convert: ConvertArgs,
     },
@@ -205,7 +218,7 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
-        Command::ScanFrames { prefix, resolution, mode, depth, gamma18, detect, dry_run, invert, convert } => {
+        Command::ScanFrames { prefix, resolution, mode, depth, gamma18, detect, dry_run, invert, ice, convert: conv } => {
             if invert && gamma18 {
                 bail!("--invert needs linear scans; drop --gamma18");
             }
@@ -220,10 +233,19 @@ fn main() -> Result<()> {
             let film_type = match detect.film {
                 FilmArg::Positive => FilmType::Positive,
                 FilmArg::Negative => FilmType::Positive, // raw data; inversion is ours
+                // Per-channel exposure for the orange mask; still linear.
+                FilmArg::ColorNegative => FilmType::Negative,
             };
+            let color_film = detect.film == FilmArg::ColorNegative;
+            if ice && detect.film == FilmArg::Negative {
+                bail!("--ice does not work on silver B&W film (it blocks infrared too); use --dust");
+            }
+            if ice && matches!(mode, ModeArg::Gray) {
+                bail!("--ice needs --mode color");
+            }
             let preview_req = ScanRequest {
                 source: Source::Transparency,
-                color: ColorFormat::Gray16,
+                color: if color_film { ColorFormat::Rgb48 } else { ColorFormat::Gray16 },
                 resolution: 100,
                 gamma: escil::esci::job::gamma::LINEAR,
                 film_type,
@@ -238,6 +260,13 @@ fn main() -> Result<()> {
             write_annotated(&preview, &det, std::path::Path::new(&format!("{prefix}-preview-frames.tiff")))?;
             if det.frames.is_empty() {
                 bail!("no frames found; check {prefix}-preview-frames.tiff");
+            }
+            let mut conv = conv;
+            if color_film && conv.black.is_none() {
+                conv.black = holder_black(&preview, &det);
+                if let Some(b) = conv.black {
+                    eprintln!("black level from the holder: {:.4},{:.4},{:.4}", b[0], b[1], b[2]);
+                }
             }
             if dry_run {
                 return Ok(());
@@ -270,21 +299,34 @@ fn main() -> Result<()> {
                         eprint!("\r  {:>5.1}%", got as f64 * 100.0 / total.max(1) as f64);
                     }
                 };
-                let Some(img) = s.scan_image(&req, &mut progress)? else {
-                    eprintln!("\nCancelled.");
-                    return Ok(());
+                let (img, ir) = if ice {
+                    let Some((img, ir)) = s.scan_ice(&req, ColorFormat::Gray8, false, &mut progress)? else {
+                        eprintln!("\nCancelled.");
+                        return Ok(());
+                    };
+                    (img, Some(ir))
+                } else {
+                    let Some(img) = s.scan_image(&req, &mut progress)? else {
+                        eprintln!("\nCancelled.");
+                        return Ok(());
+                    };
+                    (img, None)
                 };
                 eprintln!("\r  {} x {} px in {:.0} s -> {}", img.width, img.height, start.elapsed().as_secs_f64(), out.display());
                 write_tiff(&img, &out)?;
+                if let Some(ir) = &ir {
+                    write_tiff(ir, &ir_path(&out))?;
+                }
                 if invert {
-                    convert_bw(&img, &convert, &PathBuf::from(format!("{prefix}-{:02}-positive.tiff", i + 1)))?;
+                    convert(&img, ir.as_ref(), &conv, &PathBuf::from(format!("{prefix}-{:02}-positive.tiff", i + 1)))?;
                 }
             }
             Ok(())
         }
-        Command::Invert { input, output, convert } => {
+        Command::Invert { input, output, ir, convert: args } => {
             let img = tiff::read(&input).with_context(|| format!("read {}", input.display()))?;
-            convert_bw(&img, &convert, &output)
+            let ir = ir.map(|p| tiff::read(&p).with_context(|| format!("read {}", p.display()))).transpose()?;
+            convert(&img, ir.as_ref(), &args, &output)
         }
         Command::Dust { input, output, mask, dust } => {
             let img = tiff::read(&input).with_context(|| format!("read {}", input.display()))?;
@@ -314,7 +356,7 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
-        Command::Scan { output, resolution, source, mode, depth, area, linear, film, focus } => {
+        Command::Scan { output, resolution, source, mode, depth, area, linear, film, focus, ice, ir_depth } => {
             let scanner = select(cli.device.as_deref())?;
             if scanner.model.map(|m| m.command_set) != Some(CommandSet::Esci) {
                 bail!("scanning is only implemented for ESC/I scanners so far");
@@ -348,11 +390,14 @@ fn main() -> Result<()> {
                 gamma: if linear { escil::esci::job::gamma::LINEAR } else { escil::esci::job::gamma::G18 },
                 film_type: match film {
                     FilmArg::Positive => FilmType::Positive,
-                    FilmArg::Negative => FilmType::Negative,
+                    FilmArg::Negative | FilmArg::ColorNegative => FilmType::Negative,
                 },
                 focus,
                 ..Default::default()
             };
+            if ice {
+                return scan_ice(transport(&scanner)?, &req, ir_depth, &output);
+            }
             scan(transport(&scanner)?, &req, &output)
         }
         Command::Raw { code, control } => {
@@ -377,6 +422,73 @@ fn main() -> Result<()> {
             Ok(())
         }
     }
+}
+
+/// Per-channel median of the opaque holder in a color preview: pixels
+/// outside every strip that let almost no light through.
+fn holder_black(preview: &escil::esci::job::Image, det: &filmscan::frames::Detection) -> Option<[f32; 3]> {
+    if preview.color.samples_per_pixel() != 3 {
+        return None;
+    }
+    let planes: Vec<Vec<f32>> = (0..3).map(|c| plane(preview, c)).collect();
+    let w = preview.width as usize;
+    let inside = |x: usize, y: usize| det.strips.iter().any(|r| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height);
+    let idx: Vec<usize> = (0..planes[0].len())
+        .filter(|&i| !inside(i % w, i / w) && (planes[0][i] + planes[1][i] + planes[2][i]) / 3.0 < 0.005)
+        .collect();
+    if idx.len() < 100 {
+        return None;
+    }
+    Some(std::array::from_fn(|c| {
+        let mut v: Vec<f32> = idx.iter().map(|&i| planes[c][i]).collect();
+        let k = v.len() / 2;
+        *v.select_nth_unstable_by(k, |a, b| a.total_cmp(b)).1
+    }))
+}
+
+/// `<dir>/<stem>-ir.tiff` next to `output`.
+fn ir_path(output: &std::path::Path) -> PathBuf {
+    let stem = output.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    output.with_file_name(format!("{stem}-ir.tiff"))
+}
+
+fn scan_ice<T: escil::transport::Transport>(t: T, req: &ScanRequest, ir_depth: u8, output: &std::path::Path) -> Result<()> {
+    let mut s = Esci::new(t);
+    let ir_color = if ir_depth == 8 { ColorFormat::Gray8 } else { ColorFormat::Gray16 };
+    let start = Instant::now();
+    let mut last = Instant::now();
+    let mut pass = 0;
+    let mut progress = |got: u64, total: u64| {
+        if got == 0 || got < 1 {
+            return;
+        }
+        if last.elapsed() > Duration::from_millis(500) || got >= total {
+            last = Instant::now();
+            eprint!("\r{:>5.1}%", got as f64 * 100.0 / total.max(1) as f64);
+            if got >= total {
+                pass += 1;
+                eprintln!("  pass {pass} done at {:.0} s", start.elapsed().as_secs_f64());
+            }
+        }
+    };
+    let Some((rgb, ir)) = s.scan_ice(req, ir_color, false, &mut progress)? else {
+        eprintln!("\nCancelled.");
+        return Ok(());
+    };
+    write_tiff(&rgb, output)?;
+    let irp = ir_path(output);
+    write_tiff(&ir, &irp)?;
+    eprintln!(
+        "{} x {} px + infrared {} x {} in {:.0} s -> {}, {}",
+        rgb.width,
+        rgb.height,
+        ir.width,
+        ir.height,
+        start.elapsed().as_secs_f64(),
+        output.display(),
+        irp.display()
+    );
+    Ok(())
 }
 
 fn list() -> Result<()> {
@@ -608,7 +720,17 @@ struct ConvertArgs {
     /// Bits per sample of the positive
     #[arg(long = "out-depth", default_value_t = 16, value_parser = parse_depth)]
     out_depth: u8,
-    /// Remove dust specks from the positive
+    /// Scanner black level per channel, r,g,b (what the opaque holder reads).
+    /// scan-frames measures it on the preview for color negatives.
+    #[arg(long, value_parser = parse_rgb)]
+    black: Option<[f32; 3]>,
+    /// Infrared cleaning: widest defect removed, in mm
+    #[arg(long, default_value_t = 0.4)]
+    ice_width: f64,
+    /// Infrared cleaning: drop in infrared that marks a defect (fraction)
+    #[arg(long, default_value_t = 0.08)]
+    ice_threshold: f32,
+    /// Remove dust specks from the positive (gray scans, no infrared)
     #[arg(long)]
     dust: bool,
     #[command(flatten)]
@@ -667,30 +789,117 @@ fn write_plane(w: usize, h: usize, data: &[f32], depth: u8, dpi: u32, path: &std
     write_tiff(&out, path)
 }
 
-/// B&W negative (linear scan) to an sRGB gray positive TIFF.
-fn convert_bw(img: &escil::esci::job::Image, a: &ConvertArgs, output: &std::path::Path) -> Result<()> {
-    let start = Instant::now();
-    let gray = to_gray(img);
-    let r = filmscan::negative::invert_bw(
-        &gray,
-        &filmscan::negative::BwParams {
-            base: a.base,
-            film_gamma: a.film_gamma,
-            black_clip: a.black_clip / 100.0,
-            white_clip: a.white_clip / 100.0,
-            ..Default::default()
-        },
-    );
+/// Linear samples of one channel, 0..1.
+fn plane(img: &escil::esci::job::Image, channel: usize) -> Vec<f32> {
+    let spp = img.color.samples_per_pixel() as usize;
+    let n = (img.width * img.height) as usize;
+    if img.color.bits_per_sample() == 16 {
+        (0..n)
+            .map(|p| {
+                let i = 2 * (p * spp + channel);
+                u16::from_le_bytes([img.data[i], img.data[i + 1]]) as f32 / 65535.0
+            })
+            .collect()
+    } else {
+        (0..n).map(|p| img.data[p * spp + channel] as f32 / 255.0).collect()
+    }
+}
+
+fn bw_params(a: &ConvertArgs) -> filmscan::negative::BwParams {
+    filmscan::negative::BwParams {
+        base: a.base,
+        film_gamma: a.film_gamma,
+        black_clip: a.black_clip / 100.0,
+        white_clip: a.white_clip / 100.0,
+        ..Default::default()
+    }
+}
+
+fn report_channel(name: &str, r: &filmscan::negative::BwResult, gamma: f32) {
     eprintln!(
-        "  film base {:.3} (D {:.3}), density above base: black {:.3}, white {:.3} (range {:.2}, {:.1} stops at gamma {})",
+        "  {name}film base {:.3} (D {:.3}), density above base: black {:.3}, white {:.3} (range {:.2}, {:.1} stops at gamma {})",
         r.base,
         -r.base.log10(),
         r.d_black,
         r.d_white,
         r.d_white - r.d_black,
-        (r.d_white - r.d_black) / a.film_gamma / 2f32.log10(),
-        a.film_gamma
+        (r.d_white - r.d_black) / gamma / 2f32.log10(),
+        gamma
     );
+}
+
+/// Negative (linear scan) to an sRGB positive TIFF: gray for a gray scan,
+/// RGB for a color one. `ir`: infrared pass of the same area, for color.
+fn convert(img: &escil::esci::job::Image, ir: Option<&escil::esci::job::Image>, a: &ConvertArgs, output: &std::path::Path) -> Result<()> {
+    if img.color.samples_per_pixel() == 1 {
+        if ir.is_some() {
+            eprintln!("  note: infrared cleaning does not work on silver B&W film; ignoring it (try --dust)");
+        }
+        return convert_bw(img, a, output);
+    }
+    let start = Instant::now();
+    let (w, h) = (img.width as usize, img.height as usize);
+    let mut planes: Vec<Vec<f32>> = (0..3).map(|c| plane(img, c)).collect();
+    if let Some(ir) = ir {
+        if (ir.width, ir.height) != (img.width, img.height) {
+            bail!("infrared is {}x{}, image {}x{}", ir.width, ir.height, img.width, img.height);
+        }
+        let t = Instant::now();
+        let p = filmscan::ice::IceParams { max_width_mm: a.ice_width, threshold: a.ice_threshold, ..Default::default() };
+        let vis: Vec<f32> = (0..w * h).map(|i| (planes[0][i] + planes[1][i] + planes[2][i]) / 3.0).collect();
+        let rep = filmscan::ice::defect_mask(&plane(ir, 0), &vis, w, h, img.resolution as f64, &p);
+        drop(vis);
+        if let Ok(path) = std::env::var("ESCIL_ICE_MASK") {
+            let m = escil::esci::job::Image { width: img.width, height: img.height, color: ColorFormat::Gray8, resolution: img.resolution, data: rep.mask.clone() };
+            write_tiff(&m, std::path::Path::new(&path))?;
+        }
+        let [r, g, b] = &mut planes[..] else { unreachable!() };
+        filmscan::ice::repair(&mut [r, g, b], w, h, &rep.mask, filmscan::ice::fill_radius(img.resolution as f64, &p));
+        eprintln!(
+            "  infrared cleaning: crosstalk {:.3}, noise {:.4}; {} defect px ({:.2}%), {} px filled, {:.1} s",
+            rep.crosstalk,
+            rep.noise,
+            rep.defect_pixels,
+            rep.defect_pixels as f64 * 100.0 / (w * h) as f64,
+            rep.pixels,
+            t.elapsed().as_secs_f64()
+        );
+    } else if a.dust {
+        eprintln!("  note: --dust works on gray scans; for color use the infrared pass");
+    }
+    let res = filmscan::negative::invert_color(
+        [&planes[0], &planes[1], &planes[2]],
+        w,
+        h,
+        &filmscan::negative::ColorParams { common: bw_params(a), bases: None, black: a.black.unwrap_or([0.0; 3]) },
+    );
+    drop(planes);
+    for (name, r) in ["R: ", "G: ", "B: "].iter().zip(&res) {
+        report_channel(name, r, a.film_gamma);
+    }
+    let [r, g, b] = res;
+    let rot = |d: Vec<f32>| rotate_plane(w, h, d, a.rotate);
+    let ((ow, oh, r), (_, _, g), (_, _, b)) = (rot(r.data), rot(g.data), rot(b.data));
+    let n = ow * oh;
+    let (color, bytes) = if a.out_depth == 8 {
+        let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        (ColorFormat::Rgb24, (0..n).flat_map(|i| [q(r[i]), q(g[i]), q(b[i])]).collect::<Vec<u8>>())
+    } else {
+        let q = |v: f32| ((v.clamp(0.0, 1.0) * 65535.0).round() as u16).to_le_bytes();
+        (ColorFormat::Rgb48, (0..n).flat_map(|i| [q(r[i]), q(g[i]), q(b[i])].concat()).collect())
+    };
+    let out = escil::esci::job::Image { width: ow as u32, height: oh as u32, color, resolution: img.resolution, data: bytes };
+    write_tiff(&out, output)?;
+    eprintln!("  positive {} x {} px in {:.1} s -> {}", ow, oh, start.elapsed().as_secs_f64(), output.display());
+    Ok(())
+}
+
+/// B&W negative (linear scan) to an sRGB gray positive TIFF.
+fn convert_bw(img: &escil::esci::job::Image, a: &ConvertArgs, output: &std::path::Path) -> Result<()> {
+    let start = Instant::now();
+    let gray = to_gray(img);
+    let r = filmscan::negative::invert_bw(&gray, &bw_params(a));
+    report_channel("", &r, a.film_gamma);
     let mut positive = filmscan::frames::Gray { data: r.data, ..gray };
     if a.dust {
         run_dust(&mut positive, &a.dust_args);
@@ -732,7 +941,7 @@ fn to_gray(img: &escil::esci::job::Image) -> filmscan::frames::Gray {
 fn frames_in(img: &escil::esci::job::Image, a: &DetectArgs) -> filmscan::frames::Detection {
     let opt = filmscan::frames::Options {
         film: match a.film {
-            FilmArg::Negative => filmscan::frames::Film::Negative,
+            FilmArg::Negative | FilmArg::ColorNegative => filmscan::frames::Film::Negative,
             FilmArg::Positive => filmscan::frames::Film::Positive,
         },
         margin_mm: a.margin,
@@ -799,8 +1008,12 @@ fn write_annotated(img: &escil::esci::job::Image, det: &filmscan::frames::Detect
 
 #[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 enum FilmArg {
+    /// Slides
     Positive,
+    /// Negatives (scan-frames: B&W, scanned as raw transmission)
     Negative,
+    /// Color negatives: the scanner exposes each channel for the orange mask
+    ColorNegative,
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -815,6 +1028,11 @@ fn parse_depth(s: &str) -> std::result::Result<u8, String> {
         "16" => Ok(16),
         _ => Err("depth must be 8 or 16".into()),
     }
+}
+
+fn parse_rgb(s: &str) -> std::result::Result<[f32; 3], String> {
+    let v: Vec<f32> = s.split(',').map(|p| p.trim().parse::<f32>()).collect::<std::result::Result<_, _>>().map_err(|e| e.to_string())?;
+    <[f32; 3]>::try_from(v).map_err(|_| "expected r,g,b".to_string())
 }
 
 fn parse_rotation(s: &str) -> std::result::Result<u16, String> {

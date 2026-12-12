@@ -96,6 +96,18 @@ pub mod gamma {
 /// Same as Epson Scan 2's default transfer buffer.
 pub const DEFAULT_BUFFER_SIZE: u32 = 256 * 1024;
 
+/// Digital ICE pass, transparency unit only (`ScanForFilmICE`): an RGB
+/// pass, then `ESC #`, then an infrared pass.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IcePass {
+    /// Visible light pass (`ESC e 0x04`).
+    Rgb,
+    /// Infrared pass (`ESC e 0x03`).
+    Infrared,
+    /// Infrared pass, "ICE Lite" (`ESC e 0x06`).
+    InfraredLite,
+}
+
 /// What to scan.
 #[derive(Debug, Clone)]
 pub struct ScanRequest {
@@ -110,6 +122,8 @@ pub struct ScanRequest {
     pub film_type: FilmType,
     /// Focus in mm (`None` = leave the scanner's current focus).
     pub focus: Option<f64>,
+    /// Digital ICE pass, with [`Source::Transparency`] only.
+    pub ice: Option<IcePass>,
     pub buffer_size: u32,
 }
 
@@ -123,6 +137,7 @@ impl Default for ScanRequest {
             gamma: gamma::G18,
             film_type: FilmType::Positive,
             focus: None,
+            ice: None,
             buffer_size: DEFAULT_BUFFER_SIZE,
         }
     }
@@ -175,10 +190,14 @@ impl ScanRequest {
         }
 
         let (color, data_format) = self.color.codes();
-        let option = match self.source {
-            Source::Flatbed => option_control::DISABLE,
-            Source::Transparency => option_control::ENABLE,
-            Source::TransparencyArea2 => option_control::TPU_AREA_GUIDE,
+        let option = match (self.source, self.ice) {
+            (Source::Flatbed, None) => option_control::DISABLE,
+            (Source::Transparency, None) => option_control::ENABLE,
+            (Source::TransparencyArea2, None) => option_control::TPU_AREA_GUIDE,
+            (Source::Transparency, Some(IcePass::Rgb)) => option_control::DICE_RGB,
+            (Source::Transparency, Some(IcePass::Infrared)) => option_control::DICE_INFRARED,
+            (Source::Transparency, Some(IcePass::InfraredLite)) => option_control::DICE_LITE_INFRARED,
+            (_, Some(_)) => return Err(Error::Invalid("Digital ICE needs the transparency unit (area 1)".into())),
         };
         Ok(ScanParameters {
             x_resolution: self.resolution,
@@ -251,6 +270,28 @@ impl<T: Transport> Esci<T> {
         data.truncate(height as usize * row);
         Ok(Some(Image { width: set.width, height, color: req.color, resolution: set.x_resolution, data }))
     }
+
+    /// Digital ICE film scan (`ScanForFilmICE`): the visible pass with
+    /// `req.color`, `ESC #`, then the infrared pass in `ir_color` (Epson
+    /// uses 8-bit gray). Same area and resolution for both.
+    pub fn scan_ice(
+        &mut self,
+        req: &ScanRequest,
+        ir_color: ColorFormat,
+        lite: bool,
+        progress: Progress<'_>,
+    ) -> Result<Option<(Image, Image)>> {
+        let rgb_req = ScanRequest { ice: Some(IcePass::Rgb), ..req.clone() };
+        let Some(rgb) = self.scan_image(&rgb_req, &mut *progress)? else { return Ok(None) };
+        self.use_dice()?;
+        let ir_req = ScanRequest {
+            color: ir_color,
+            ice: Some(if lite { IcePass::InfraredLite } else { IcePass::Infrared }),
+            ..req.clone()
+        };
+        let Some(ir) = self.scan_image(&ir_req, progress)? else { return Ok(None) };
+        Ok(Some((rgb, ir)))
+    }
 }
 
 #[cfg(test)]
@@ -289,6 +330,11 @@ mod tests {
         };
         let p = req.to_parameters(&v850()).unwrap();
         assert_eq!(p.option_control, option_control::ENABLE);
+        let ice = |pass| ScanRequest { ice: Some(pass), ..req.clone() }.to_parameters(&v850()).unwrap().option_control;
+        assert_eq!(ice(IcePass::Rgb), option_control::DICE_RGB);
+        assert_eq!(ice(IcePass::Infrared), option_control::DICE_INFRARED);
+        let flat = ScanRequest { source: Source::Flatbed, ice: Some(IcePass::Rgb), ..Default::default() };
+        assert!(flat.to_parameters(&v850()).is_err());
         assert_eq!(p.data_format, 0x10);
         assert_eq!((p.width, p.height), (14160, 23280));
         assert_eq!(p.block_line_number, 2); // 84960 bytes per row

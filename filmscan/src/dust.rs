@@ -131,7 +131,7 @@ fn minmax_rows(data: &mut [f32], w: usize, r: usize, max: bool) {
 }
 
 /// Square min (erosion) or max (dilation) filter of radius `r`.
-fn minmax2d(data: Vec<f32>, w: usize, h: usize, r: usize, max: bool) -> Vec<f32> {
+pub(crate) fn minmax2d(data: Vec<f32>, w: usize, h: usize, r: usize, max: bool) -> Vec<f32> {
     let mut d = data;
     minmax_rows(&mut d, w, r, max);
     let mut t = transpose(&d, w, h);
@@ -154,7 +154,7 @@ fn box_rows(data: &mut [f32], w: usize, r: usize) {
 }
 
 /// Square box mean of radius `r`, edges averaged over what is inside.
-fn box2d(data: Vec<f32>, w: usize, h: usize, r: usize) -> Vec<f32> {
+pub(crate) fn box2d(data: Vec<f32>, w: usize, h: usize, r: usize) -> Vec<f32> {
     let mut d = data;
     box_rows(&mut d, w, r);
     let mut t = transpose(&d, w, h);
@@ -262,24 +262,62 @@ pub fn remove_dust(img: &mut Gray, p: &DustParams) -> DustReport {
     }
     // Dilate the mask.
     if p.dilate > 0 {
-        let m: Vec<f32> = report.mask.iter().map(|&v| v as f32).collect();
-        let m = minmax2d(m, w, h, p.dilate, true);
-        report.mask = m.iter().map(|&v| if v > 0.0 { 255 } else { 0 }).collect();
+        report.mask = dilate_mask(&report.mask, w, h, p.dilate);
     }
     report.pixels = report.mask.iter().filter(|&&v| v != 0).count();
 
-    // Fill: normalized box mean of clean pixels.
-    let fr = r + p.dilate;
-    let clean: Vec<f32> = report.mask.iter().map(|&m| if m == 0 { 1.0 } else { 0.0 }).collect();
-    let weighted: Vec<f32> = img.data.iter().zip(&clean).map(|(v, c)| v * c).collect();
-    let num = box2d(weighted, w, h, fr);
-    let den = box2d(clean, w, h, fr);
-    for i in 0..w * h {
-        if report.mask[i] != 0 && den[i] > 1e-6 {
-            img.data[i] = num[i] / den[i];
+    fill(&mut img.data, w, h, &report.mask, r + p.dilate);
+    report
+}
+
+/// Inpaint masked pixels (mask != 0) from the outside in ("onion
+/// peel"): each round, every masked pixel touching known pixels takes the
+/// mean of its known 8-neighbours (diagonals weighted 1/sqrt 2) and becomes
+/// known for the next round. The fill stays local, so a defect over an
+/// edge takes each side's value instead of a blur of both.
+///
+/// `_r` is unused and kept for callers that size a search window.
+pub fn fill(data: &mut [f32], w: usize, h: usize, mask: &[u8], _r: usize) {
+    let mut todo: Vec<usize> = (0..w * h).filter(|&i| mask[i] != 0).collect();
+    let mut known: Vec<bool> = mask.iter().map(|&m| m == 0).collect();
+    const D: f32 = std::f32::consts::FRAC_1_SQRT_2;
+    let mut updates: Vec<(usize, f32)> = Vec::new();
+    while !todo.is_empty() {
+        updates.clear();
+        todo.retain(|&i| {
+            let (x, y) = ((i % w) as isize, (i / w) as isize);
+            let (mut sum, mut wsum) = (0f32, 0f32);
+            for (dx, dy, wt) in [(-1, 0, 1.0), (1, 0, 1.0), (0, -1, 1.0), (0, 1, 1.0), (-1, -1, D), (1, -1, D), (-1, 1, D), (1, 1, D)] {
+                let (nx, ny) = (x + dx, y + dy);
+                if nx >= 0 && ny >= 0 && (nx as usize) < w && (ny as usize) < h {
+                    let j = ny as usize * w + nx as usize;
+                    if known[j] {
+                        sum += wt * data[j];
+                        wsum += wt;
+                    }
+                }
+            }
+            if wsum > 0.0 {
+                updates.push((i, sum / wsum));
+                false
+            } else {
+                true
+            }
+        });
+        if updates.is_empty() {
+            break; // nothing known anywhere: leave the rest
+        }
+        for &(i, v) in &updates {
+            data[i] = v;
+            known[i] = true;
         }
     }
-    report
+}
+
+/// Dilate a 0/255 mask by a square of radius `r`.
+pub fn dilate_mask(mask: &[u8], w: usize, h: usize, r: usize) -> Vec<u8> {
+    let m: Vec<f32> = mask.iter().map(|&v| v as f32).collect();
+    minmax2d(m, w, h, r, true).iter().map(|&v| if v > 0.0 { 255 } else { 0 }).collect()
 }
 
 #[cfg(test)]

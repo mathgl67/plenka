@@ -61,7 +61,8 @@ impl Default for Options {
     fn default() -> Self {
         Options {
             film: Film::Negative,
-            opaque: 0.02,
+            // The V850 holder reads ~0.001; dense color negative areas ~0.01.
+            opaque: 0.005,
             open: 0.995,
             min_strip_mm: 8.0,
             min_frame_mm: 15.0,
@@ -152,6 +153,12 @@ fn find_strips(img: &Gray, opt: &Options) -> Vec<Rect> {
             // Slides have opaque gaps: bridge them to get the whole strip.
             let bridge = if opt.film == Film::Positive { img.px(10.0) } else { 2 };
             let r = runs(&lit_rows, bridge).into_iter().max_by_key(|(a, b)| b - a)?;
+            // Glass outside the holder is not film: mostly open.
+            let n = (r.1 - r.0) * (c1 - c0);
+            let open = (r.0..r.1).flat_map(|y| (c0..c1).map(move |x| (x, y))).filter(|&(x, y)| img.at(x, y) >= opt.open).count();
+            if open * 10 > n * 6 {
+                return None;
+            }
             Some(Rect { x: x0, y: r.0, width: x1 - x0, height: r.1 - r.0 })
         })
         .collect()
@@ -290,6 +297,19 @@ mod tests {
         let (l, t, w, h) = det.frames[0].to_mm(100.0);
         assert!((l - 26.924).abs() < 1e-3 && (t - 19.304).abs() < 1e-3);
         assert!((w - 55.372).abs() < 1e-3 && (h - 73.152).abs() < 1e-3);
+    }
+
+    #[test]
+    fn open_glass_beside_the_holder_is_not_a_strip() {
+        let mut img = synthetic();
+        for y in 0..img.height {
+            for x in 450..img.width {
+                img.data[y * img.width + x] = 1.0;
+            }
+        }
+        let det = detect(&img, &Options { margin_mm: 0.0, ..Default::default() });
+        assert_eq!(det.strips.len(), 1);
+        assert_eq!(det.frames.len(), 2);
     }
 
     #[test]
