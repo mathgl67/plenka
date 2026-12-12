@@ -60,6 +60,29 @@ const COLOR_RGB: u8 = 0x13;
 const BIT_DEPTH_8: u8 = 0x08;
 const BIT_DEPTH_16: u8 = 0x10;
 
+/// Film type byte of `FS W` (`kESFilmType*`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FilmType {
+    /// Slides, and also black & white negatives in Epson Scan 2.
+    Positive = 0,
+    /// Color negatives.
+    Negative = 1,
+}
+
+/// Focus range accepted by `ESC p`, in mm (Epson Scan 2's FOCUS_MIN/MAX).
+pub const FOCUS_RANGE_MM: (f64, f64) = (-2.0, 6.0);
+
+/// `ESC p` value for a focus position in mm: 0x40 + tenths of a millimetre.
+pub fn focus_command(mm: f64) -> u8 {
+    let mm = mm.clamp(FOCUS_RANGE_MM.0, FOCUS_RANGE_MM.1);
+    ((mm * 10.0) + 0x40 as f64).round().min(0xFE as f64) as u8
+}
+
+/// Focus position in mm from an `ESC q` value.
+pub fn focus_mm(command: u8) -> f64 {
+    (command as f64 - 0x40 as f64) / 10.0
+}
+
 /// Gamma correction modes (`FS W` byte, `kESGammaMode*`).
 pub mod gamma {
     /// Linear: what film processing wants.
@@ -80,6 +103,10 @@ pub struct ScanRequest {
     /// Area in inches: (left, top, width, height). `None` = whole source area.
     pub area: Option<(f64, f64, f64, f64)>,
     pub gamma: u8,
+    /// Only used with the transparency unit.
+    pub film_type: FilmType,
+    /// Focus in mm (`None` = leave the scanner's current focus).
+    pub focus: Option<f64>,
     pub buffer_size: u32,
 }
 
@@ -91,6 +118,8 @@ impl Default for ScanRequest {
             resolution: 300,
             area: None,
             gamma: gamma::G18,
+            film_type: FilmType::Positive,
+            focus: None,
             buffer_size: DEFAULT_BUFFER_SIZE,
         }
     }
@@ -161,6 +190,7 @@ impl ScanRequest {
             block_line_number: lines as u8,
             gamma_correction: self.gamma,
             threshold: 0x80,
+            film_type: if self.source == Source::Flatbed { 0 } else { self.film_type as u8 },
             ..Default::default()
         })
     }
@@ -194,6 +224,11 @@ impl<T: Transport> Esci<T> {
             return Err(Error::Scanner(e));
         }
         let params = req.to_parameters(&id)?;
+        // Select the light source first, like SetOptionControl (ESC e).
+        self.set_option_unit(params.option_control)?;
+        if let Some(mm) = req.focus {
+            self.set_focus(focus_command(mm))?;
+        }
         self.set_scanning_parameters(&params)?;
 
         // What the scanner actually accepted.
@@ -254,6 +289,14 @@ mod tests {
         assert_eq!(p.data_format, 0x10);
         assert_eq!((p.width, p.height), (14160, 23280));
         assert_eq!(p.block_line_number, 2); // 84960 bytes per row
+    }
+
+    #[test]
+    fn focus_conversion() {
+        assert_eq!(focus_command(0.0), 0x40);
+        assert_eq!(focus_command(2.5), 0x59);
+        assert_eq!(focus_command(-5.0), 0x40 - 20);
+        assert_eq!(focus_mm(0x59), 2.5);
     }
 
     #[test]

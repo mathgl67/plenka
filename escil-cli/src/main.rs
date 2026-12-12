@@ -2,7 +2,7 @@ use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 use escil::esci2::codec::Tokenizer;
 use escil::esci2::parse::write_tree;
-use escil::esci::job::{ColorFormat, ScanRequest, Source};
+use escil::esci::job::{ColorFormat, FilmType, ScanRequest, Source};
 use escil::esci::Esci;
 use escil::esci2::{Dict, Esci2, Fcc, Mode};
 use escil::CommandSet;
@@ -55,6 +55,12 @@ enum Command {
         /// Linear gamma (1.0) instead of 1.8
         #[arg(long)]
         linear: bool,
+        /// Film type for the transparency unit (B&W negatives: positive)
+        #[arg(long, value_enum, default_value_t = FilmArg::Positive)]
+        film: FilmArg,
+        /// Focus position in mm (-2 to 6; default: leave as is)
+        #[arg(long, allow_hyphen_values = true)]
+        focus: Option<f64>,
     },
     /// Try safe handshakes with short timeouts and print the raw replies
     Probe,
@@ -97,7 +103,7 @@ fn main() -> Result<()> {
             Ok(())
         }
         Command::Probe => probe(cli.device.as_deref()),
-        Command::Scan { output, resolution, source, mode, depth, area, linear } => {
+        Command::Scan { output, resolution, source, mode, depth, area, linear, film, focus } => {
             let scanner = select(cli.device.as_deref())?;
             if scanner.model.map(|m| m.command_set) != Some(CommandSet::Esci) {
                 bail!("scanning is only implemented for ESC/I scanners so far");
@@ -118,6 +124,11 @@ fn main() -> Result<()> {
                 resolution,
                 area: area.map(|(l, t, w, h)| (l / 25.4, t / 25.4, w / 25.4, h / 25.4)),
                 gamma: if linear { escil::esci::job::gamma::LINEAR } else { escil::esci::job::gamma::G18 },
+                film_type: match film {
+                    FilmArg::Positive => FilmType::Positive,
+                    FilmArg::Negative => FilmType::Negative,
+                },
+                focus,
                 ..Default::default()
             };
             scan(transport(&scanner)?, &req, &output)
@@ -339,6 +350,12 @@ enum SourceArg {
     Tpu,
     /// Transparency unit, large area
     Tpu2,
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum FilmArg {
+    Positive,
+    Negative,
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
