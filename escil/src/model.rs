@@ -27,6 +27,9 @@ pub struct Model {
     pub has_tpu: bool,
     /// Supports Digital ICE (infrared channel).
     pub has_ice: bool,
+    /// Motorized focus (`ESC p`). Without it the scanner ACKs `ESC p` but
+    /// ignores it, and focus is set with the film holders' height adjusters.
+    pub has_focus: bool,
 }
 
 pub const MODELS: &[Model] = &[Model {
@@ -40,6 +43,11 @@ pub const MODELS: &[Model] = &[Model {
     command_set: CommandSet::Esci,
     has_tpu: true,
     has_ice: true,
+    // ES00FE.json has no ESFocus key. Confirmed on the device: ESC p is
+    // ACKed but ignored (ESC q stays 0x40, same sharpness at 0, 1, 2, 2.5,
+    // 3 mm). Focus follows the TPU area instead: area 1 is focused for the
+    // holders, area 2 for the glass (31% less sharp on film in a holder).
+    has_focus: false,
 }];
 
 /// Look up a known model by USB IDs.

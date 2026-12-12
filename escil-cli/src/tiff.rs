@@ -3,7 +3,7 @@
 
 use std::io::{self, Write};
 
-use escil::esci::job::Image;
+use escil::esci::job::{ColorFormat, Image};
 
 fn entry(out: &mut Vec<u8>, tag: u16, kind: u16, count: u32, value: u32) {
     out.extend_from_slice(&tag.to_le_bytes());
@@ -63,4 +63,46 @@ pub fn write(mut w: impl Write, img: &Image) -> io::Result<()> {
     w.write_all(&ifd)?;
     w.write_all(&img.data)?;
     w.flush()
+}
+
+/// Read back a TIFF written by [`write`] (uncompressed, little-endian,
+/// one strip, 8/16-bit gray or RGB).
+pub fn read(path: &std::path::Path) -> io::Result<Image> {
+    let d = std::fs::read(path)?;
+    let bad = |m: &str| io::Error::new(io::ErrorKind::InvalidData, m.to_string());
+    if d.get(..4) != Some(b"II*\0") {
+        return Err(bad("not a little-endian TIFF"));
+    }
+    let u16_at = |o: usize| d.get(o..o + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
+    let u32_at = |o: usize| d.get(o..o + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let ifd = u32_at(4).ok_or_else(|| bad("truncated"))? as usize;
+    let n = u16_at(ifd).ok_or_else(|| bad("truncated"))? as usize;
+    let (mut w, mut h, mut bps, mut spp, mut off, mut len, mut res) = (0, 0, 8, 1, 0, 0, 0);
+    for i in 0..n {
+        let e = ifd + 2 + 12 * i;
+        let (tag, kind, count) = (u16_at(e), u16_at(e + 2), u32_at(e + 4));
+        let (Some(tag), Some(kind), Some(count)) = (tag, kind, count) else { return Err(bad("truncated")) };
+        let value = if kind == SHORT && count == 1 { u16_at(e + 8).map(u32::from) } else { u32_at(e + 8) };
+        let value = value.ok_or_else(|| bad("truncated"))?;
+        match tag {
+            256 => w = value,
+            257 => h = value,
+            258 => bps = if count == 1 { value } else { u16_at(value as usize).map_or(8, u32::from) },
+            259 if value != 1 => return Err(bad("compressed TIFF not supported")),
+            273 => off = value as usize,
+            277 => spp = value,
+            279 => len = value as usize,
+            282 => res = u32_at(value as usize).unwrap_or(0),
+            _ => {}
+        }
+    }
+    let color = match (spp, bps) {
+        (1, 8) => ColorFormat::Gray8,
+        (1, 16) => ColorFormat::Gray16,
+        (3, 8) => ColorFormat::Rgb24,
+        (3, 16) => ColorFormat::Rgb48,
+        _ => return Err(bad("unsupported sample format")),
+    };
+    let data = d.get(off..off + len).ok_or_else(|| bad("truncated pixel data"))?.to_vec();
+    Ok(Image { width: w, height: h, color, resolution: res, data })
 }

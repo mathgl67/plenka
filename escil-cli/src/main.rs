@@ -62,6 +62,18 @@ enum Command {
         #[arg(long, allow_hyphen_values = true)]
         focus: Option<f64>,
     },
+    /// Experiment with focus: optionally select a source, set ESC p, read ESC q
+    Focus {
+        /// Raw ESC p value in hex (e.g. 40, 59, ff), or nothing to only read
+        value: Option<String>,
+        /// Select the transparency unit (ESC e 1) first
+        #[arg(long)]
+        tpu: bool,
+    },
+    /// Compare the sharpness of TIFF files written by `escil scan`
+    Sharpness {
+        files: Vec<PathBuf>,
+    },
     /// Try safe handshakes with short timeouts and print the raw replies
     Probe,
     /// Send one request and dump the raw reply (for protocol exploration)
@@ -103,11 +115,52 @@ fn main() -> Result<()> {
             Ok(())
         }
         Command::Probe => probe(cli.device.as_deref()),
+        Command::Focus { value, tpu } => {
+            let mut s = Esci::new(transport(&select(cli.device.as_deref())?)?);
+            if tpu {
+                s.set_option_unit(escil::esci::option_control::ENABLE)?;
+                println!("ESC e 01 -> ACK");
+            }
+            println!("ESC q before: {:#04x}", s.focus()?);
+            if let Some(v) = value {
+                let v = u8::from_str_radix(v.trim_start_matches("0x"), 16)?;
+                match s.set_focus(v) {
+                    Ok(()) => println!("ESC p {v:#04x} -> ACK"),
+                    Err(e) => println!("ESC p {v:#04x} -> {e}"),
+                }
+                for i in 0..3 {
+                    println!("ESC q after ({i}): {:#04x}", s.focus()?);
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+                let st = s.status()?;
+                println!("FS F main {:#04x} main2 {:#04x} tpu {:#04x}", st.main, st.main2, st.tpu);
+            }
+            Ok(())
+        }
+        Command::Sharpness { files } => {
+            for f in files {
+                let img = tiff::read(&f).with_context(|| format!("read {}", f.display()))?;
+                let (score, mean) = sharpness(&img);
+                println!("{:>8.4}  (mean {:.3})  {}", score, mean, f.display());
+            }
+            Ok(())
+        }
         Command::Scan { output, resolution, source, mode, depth, area, linear, film, focus } => {
             let scanner = select(cli.device.as_deref())?;
             if scanner.model.map(|m| m.command_set) != Some(CommandSet::Esci) {
                 bail!("scanning is only implemented for ESC/I scanners so far");
             }
+            let focus = match (focus, scanner.model) {
+                (Some(_), Some(m)) if !m.has_focus => {
+                    eprintln!(
+                        "warning: the {} has no focus command; --focus is ignored. Its focus follows \
+                         the source: --source tpu focuses on the holders (2.5 mm), --source tpu2 on the glass (0.0 mm).",
+                        m.name
+                    );
+                    None
+                }
+                (f, _) => f,
+            };
             let color = match (mode, depth) {
                 (ModeArg::Color, 8) => ColorFormat::Rgb24,
                 (ModeArg::Color, _) => ColorFormat::Rgb48,
@@ -346,9 +399,9 @@ fn probe(device: Option<&str>) -> Result<()> {
 #[derive(Clone, Copy, clap::ValueEnum)]
 enum SourceArg {
     Flatbed,
-    /// Transparency unit, film holders
+    /// Transparency unit, area 1: film holders (V850: focus at 2.5 mm)
     Tpu,
-    /// Transparency unit, large area
+    /// Transparency unit, area 2: film on the glass (V850: focus at 0.0 mm)
     Tpu2,
 }
 
@@ -404,6 +457,39 @@ fn scan(t: Box<dyn Transport>, req: &ScanRequest, output: &std::path::Path) -> R
     tiff::write(file, &image)?;
     eprintln!("Saved {}", output.display());
     Ok(())
+}
+
+/// Standard deviation of the Laplacian of the first channel, divided by the
+/// mean level, over the central 90% of the image. Higher is sharper.
+fn sharpness(img: &escil::esci::job::Image) -> (f64, f64) {
+    let (w, h) = (img.width as usize, img.height as usize);
+    let spp = img.color.samples_per_pixel() as usize;
+    let sixteen = img.color.bits_per_sample() == 16;
+    let max = if sixteen { 65535.0 } else { 255.0 };
+    let at = |x: usize, y: usize| -> f64 {
+        let i = (y * w + x) * spp;
+        if sixteen {
+            u16::from_le_bytes([img.data[2 * i], img.data[2 * i + 1]]) as f64 / max
+        } else {
+            img.data[i] as f64 / max
+        }
+    };
+    let (x0, x1, y0, y1) = (w / 20 + 1, w - w / 20 - 1, h / 20 + 1, h - h / 20 - 1);
+    let (mut sum, mut sum2, mut level, mut n) = (0.0, 0.0, 0.0, 0.0);
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let c = at(x, y);
+            let lap = at(x - 1, y) + at(x + 1, y) + at(x, y - 1) + at(x, y + 1) - 4.0 * c;
+            sum += lap;
+            sum2 += lap * lap;
+            level += c;
+            n += 1.0;
+        }
+    }
+    let mean_lap = sum / n;
+    let sd = (sum2 / n - mean_lap * mean_lap).max(0.0).sqrt();
+    let mean = level / n;
+    (sd / mean.max(1e-9), mean)
 }
 
 fn describe(b: &[u8]) -> &'static str {

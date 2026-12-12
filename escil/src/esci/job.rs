@@ -10,9 +10,12 @@ use crate::{Error, Result};
 pub enum Source {
     /// Reflective scan on the glass.
     Flatbed,
-    /// Transparency unit (film holders), area 1.
+    /// Transparency unit, area 1 (`ESC e 0x01`): film holders. On the V850
+    /// the optics focus at the holder height (Epson Scan's 2.5 mm).
     Transparency,
-    /// Transparency unit, area 2 (the larger "area guide" area).
+    /// Transparency unit, area 2 (`ESC e 0x05`, "film area guide"): the
+    /// larger area for film on the glass. On the V850 the optics focus at
+    /// the glass (0.0 mm): film in a holder scanned here is visibly softer.
     TransparencyArea2,
 }
 
