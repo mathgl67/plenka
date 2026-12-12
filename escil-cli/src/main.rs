@@ -67,6 +67,12 @@ enum Command {
         /// Bits of the infrared channel (Epson Scan uses 8)
         #[arg(long, default_value_t = 8, value_parser = parse_depth)]
         ir_depth: u8,
+        /// Experimental: FS W scanning mode byte (VueScan uses 1)
+        #[arg(long, default_value_t = 0)]
+        scan_mode: u8,
+        /// Experimental: send linear R,G,B gamma tables with this gain (VueScan: 3.6)
+        #[arg(long)]
+        table_gain: Option<f64>,
     },
     /// Experiment with focus: optionally select a source, set ESC p, read ESC q
     Focus {
@@ -356,7 +362,7 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
-        Command::Scan { output, resolution, source, mode, depth, area, linear, film, focus, ice, ir_depth } => {
+        Command::Scan { output, resolution, source, mode, depth, area, linear, film, focus, ice, ir_depth, scan_mode, table_gain } => {
             let scanner = select(cli.device.as_deref())?;
             if scanner.model.map(|m| m.command_set) != Some(CommandSet::Esci) {
                 bail!("scanning is only implemented for ESC/I scanners so far");
@@ -393,6 +399,8 @@ fn main() -> Result<()> {
                     FilmArg::Negative | FilmArg::ColorNegative => FilmType::Negative,
                 },
                 focus,
+                scanning_mode: scan_mode,
+                table_gain,
                 ..Default::default()
             };
             if ice {

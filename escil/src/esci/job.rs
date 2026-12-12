@@ -1,6 +1,6 @@
 //! High-level scan requests for ESC/I scanners (subset of `CESCIAccessor`).
 
-use super::types::{option_control, ExtIdentity, ScanParameters};
+use super::types::{gamma_channel, option_control, ExtIdentity, ScanParameters};
 use super::{Esci, ScanEnd};
 use crate::transport::Transport;
 use crate::{Error, Result};
@@ -124,7 +124,19 @@ pub struct ScanRequest {
     pub focus: Option<f64>,
     /// Digital ICE pass, with [`Source::Transparency`] only.
     pub ice: Option<IcePass>,
+    /// `FS W` scanning mode byte: 0 normal, 1 "high speed" for Epson Scan 2.
+    /// VueScan uses 1 on the V850.
+    pub scanning_mode: u8,
+    /// Linear R, G, B gamma tables (`ESC z`) with this gain, sent before
+    /// `FS W` (VueScan sends 3.6 for color negatives). `None`: leave the
+    /// scanner's tables alone.
+    pub table_gain: Option<f64>,
     pub buffer_size: u32,
+}
+
+/// A linear 256-entry gamma table with `gain`, clipped at 255.
+pub fn linear_table(gain: f64) -> [u8; 256] {
+    std::array::from_fn(|i| (i as f64 * gain).round().min(255.0) as u8)
 }
 
 impl Default for ScanRequest {
@@ -138,6 +150,8 @@ impl Default for ScanRequest {
             film_type: FilmType::Positive,
             focus: None,
             ice: None,
+            scanning_mode: 0,
+            table_gain: None,
             buffer_size: DEFAULT_BUFFER_SIZE,
         }
     }
@@ -209,6 +223,7 @@ impl ScanRequest {
             color,
             data_format,
             option_control: option,
+            scanning_mode: self.scanning_mode,
             block_line_number: lines as u8,
             gamma_correction: self.gamma,
             threshold: 0x80,
@@ -250,6 +265,12 @@ impl<T: Transport> Esci<T> {
         self.set_option_unit(params.option_control)?;
         if let Some(mm) = req.focus {
             self.set_focus(focus_command(mm))?;
+        }
+        if let Some(g) = req.table_gain {
+            let t = linear_table(g);
+            for ch in [gamma_channel::RED, gamma_channel::GREEN, gamma_channel::BLUE] {
+                self.set_gamma_table(ch, &t)?;
+            }
         }
         self.set_scanning_parameters(&params)?;
 
@@ -338,6 +359,14 @@ mod tests {
         assert_eq!(p.data_format, 0x10);
         assert_eq!((p.width, p.height), (14160, 23280));
         assert_eq!(p.block_line_number, 2); // 84960 bytes per row
+    }
+
+    #[test]
+    fn vuescan_table() {
+        // As captured from VueScan 9.8.60 on the V850.
+        let t = linear_table(3.6);
+        assert_eq!(&t[..11], &[0, 4, 7, 11, 14, 18, 22, 25, 29, 32, 36]);
+        assert_eq!((t[70], t[71], t[255]), (252, 255, 255));
     }
 
     #[test]
