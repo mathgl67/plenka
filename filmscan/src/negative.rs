@@ -44,6 +44,10 @@ pub struct BwResult {
     pub d_white: f32,
 }
 
+/// Lowest transmission (after black subtraction) trusted when measuring
+/// color end points.
+const MIN_T: f32 = 0.002;
+
 /// Density histogram resolution: 0..MAX_D in BINS steps.
 const MAX_D: f32 = 4.0;
 const BINS: usize = 8192;
@@ -149,7 +153,8 @@ impl Default for ColorParams {
 ///    and the `black_clip` share with the lowest (scene shadows), at least
 ///    0.2% each. Their mean density per channel becomes that channel's end
 ///    point, so the brightest highlight and the deepest shadow come out
-///    neutral. Per-channel percentiles would mix different pixels and chase
+///    neutral. Only pixels measurable in all channels (above 0.002 after
+///    black) count: denser ones are at the scanner's noise floor in blue. Per-channel percentiles would mix different pixels and chase
 ///    the noise of the densest channel (blue).
 /// 3. Each channel then maps like [`invert_bw`], with its own contrast:
 ///    `film_gamma` scaled by its density range over green's. Color
@@ -161,10 +166,17 @@ impl Default for ColorParams {
 pub fn invert_color(planes: [&[f32]; 3], w: usize, h: usize, p: &ColorParams) -> [BwResult; 3] {
     let n = w * h;
     let mut bases = [0f32; 3];
+    // Pixels where every channel is measurable: dense highlights can push a
+    // channel (blue first) down to the scanner's floor, where its density is
+    // noise. End points are taken from measurable pixels only.
+    let mut reliable = vec![true; n];
     let dens: Vec<Vec<f32>> = (0..3)
         .map(|c| {
             let black = p.black[c];
             let t: Vec<f32> = planes[c].iter().map(|&v| ((v - black) / (1.0 - black)).max(0.0)).collect();
+            for (r, &v) in reliable.iter_mut().zip(&t) {
+                *r &= v >= MIN_T;
+            }
             let base = match p.bases {
                 Some(b) => b[c],
                 None => estimate_base(&Gray { width: w, height: h, dpi: 0.0, data: t.clone() }),
@@ -181,7 +193,7 @@ pub fn invert_color(planes: [&[f32]; 3], w: usize, h: usize, p: &ColorParams) ->
     let bin = |d: f32| ((d / MAX_D) * (BINS - 1) as f32) as usize;
     let inner = |i: usize| {
         let (x, y) = (i % w, i / w);
-        x >= dx && x < w - dx && y >= dy && y < h - dy
+        reliable[i] && x >= dx && x < w - dx && y >= dy && y < h - dy
     };
     for i in (0..n).filter(|&i| inner(i)) {
         hist[bin(mean_d(i))] += 1;
