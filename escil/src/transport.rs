@@ -77,6 +77,63 @@ impl UsbTransport {
     pub fn set_timeout(&mut self, timeout: Duration) {
         self.timeout = timeout;
     }
+
+    /// One IN transfer of up to one packet: whatever the device sends within
+    /// `timeout`, possibly nothing. For probing.
+    pub fn read_some(&mut self, timeout: Duration) -> Result<Vec<u8>> {
+        if !self.pending.is_empty() {
+            return Ok(self.pending.drain(..).collect());
+        }
+        let mps = self.ep_in.max_packet_size().max(1);
+        let c = self.ep_in.transfer_blocking(Buffer::new(mps), timeout);
+        match c.status {
+            Ok(()) => Ok(c.buffer[..c.actual_len].to_vec()),
+            Err(TransferError::Cancelled) => Ok(Vec::new()),
+            Err(e) => Err(Error::Transfer(e)),
+        }
+    }
+}
+
+/// Wraps a transport and prints every exchange to stderr.
+pub struct Trace<T>(pub T);
+
+fn hex(data: &[u8]) -> String {
+    let mut s: String = data.iter().take(96).map(|b| format!("{b:02x} ")).collect();
+    if data.len() > 96 {
+        s.push_str(&format!("... ({} bytes)", data.len()));
+    }
+    let ascii: String = data
+        .iter()
+        .take(96)
+        .map(|&b| if b.is_ascii_graphic() || b == b' ' { b as char } else { '.' })
+        .collect();
+    format!("{s} |{ascii}|")
+}
+
+impl<T: Transport> Transport for Trace<T> {
+    fn write(&mut self, data: &[u8]) -> Result<()> {
+        eprintln!("> {}", hex(data));
+        self.0.write(data)
+    }
+
+    fn read_exact(&mut self, len: usize) -> Result<Vec<u8>> {
+        let r = self.0.read_exact(len);
+        match &r {
+            Ok(d) => eprintln!("< {}", hex(d)),
+            Err(e) => eprintln!("< error: {e}"),
+        }
+        r
+    }
+}
+
+impl<T: Transport + ?Sized> Transport for Box<T> {
+    fn write(&mut self, data: &[u8]) -> Result<()> {
+        (**self).write(data)
+    }
+
+    fn read_exact(&mut self, len: usize) -> Result<Vec<u8>> {
+        (**self).read_exact(len)
+    }
 }
 
 fn check(status: std::result::Result<(), TransferError>) -> Result<()> {

@@ -4,9 +4,10 @@
 /// Command protocol family spoken by the scanner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommandSet {
-    /// Legacy ESC/I.
+    /// Legacy ESC/I with the `FS` extended commands (levels B7/B8).
+    /// Epson Scan 2 calls it `kPrvHRD_CommandType_FS` (model JSON value 1).
     Esci,
-    /// ESC/I-2 (JSON-like capability negotiation).
+    /// ESC/I-2 (model JSON value 4).
     Esci2,
 }
 
@@ -34,7 +35,9 @@ pub const MODELS: &[Model] = &[Model {
     es2_id: "ES00FE",
     vid: crate::EPSON_VID,
     pid: 0x0151,
-    command_set: CommandSet::Esci2,
+    // Confirmed on the device: NAKs the ESC/I-2 `FS X`/`FS Y`, answers
+    // `FS I` with command level B8, firmware 1.11.
+    command_set: CommandSet::Esci,
     has_tpu: true,
     has_ice: true,
 }];

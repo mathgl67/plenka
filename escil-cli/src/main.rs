@@ -3,7 +3,9 @@ use clap::{Parser, Subcommand};
 use escil::esci2::codec::Tokenizer;
 use escil::esci2::parse::write_tree;
 use escil::esci2::{Dict, Esci2, Fcc, Mode};
-use escil::transport::UsbTransport;
+use std::time::Duration;
+
+use escil::transport::{Trace, Transport, UsbTransport};
 
 #[derive(Parser)]
 #[command(name = "escil", version, about = "Open-source Epson scanner tool")]
@@ -24,6 +26,8 @@ enum Command {
     Models,
     /// Query the scanner: INFO, CAPA and STAT
     Info,
+    /// Try safe handshakes with short timeouts and print the raw replies
+    Probe,
     /// Send one request and dump the raw reply (for protocol exploration)
     Raw {
         /// Four-character request code, e.g. INFO, CAPA, STAT, RESA
@@ -57,6 +61,7 @@ fn main() -> Result<()> {
             s.close()?;
             Ok(())
         }
+        Command::Probe => probe(cli.device.as_deref()),
         Command::Raw { code, control } => {
             let code = parse_fcc(&code)?;
             let mut s = open(cli.device.as_deref())?;
@@ -100,7 +105,7 @@ fn list() -> Result<()> {
     Ok(())
 }
 
-fn open(device: Option<&str>) -> Result<Esci2<UsbTransport>> {
+fn select(device: Option<&str>) -> Result<escil::FoundScanner> {
     let found = escil::find_scanners()?;
     let chosen = match device {
         Some(spec) => {
@@ -114,9 +119,92 @@ fn open(device: Option<&str>) -> Result<Esci2<UsbTransport>> {
     if let Some(m) = scanner.model {
         eprintln!("Using {} ({:04x}:{:04x})", m.name, m.vid, m.pid);
     }
-    let transport = UsbTransport::open(&scanner.info)
-        .context("cannot open the scanner (permissions? see udev/60-escil.rules)")?;
+    Ok(scanner)
+}
+
+fn open_usb(device: Option<&str>) -> Result<UsbTransport> {
+    let scanner = select(device)?;
+    UsbTransport::open(&scanner.info).context("cannot open the scanner (permissions? see udev/60-escil.rules)")
+}
+
+/// Open an ESC/I-2 session. Set ESCIL_TRACE=1 to print every exchange.
+fn open(device: Option<&str>) -> Result<Esci2<Box<dyn Transport>>> {
+    let usb = open_usb(device)?;
+    let transport: Box<dyn Transport> =
+        if std::env::var_os("ESCIL_TRACE").is_some() { Box::new(Trace(usb)) } else { Box::new(usb) };
     Ok(Esci2::new(transport))
+}
+
+fn probe(device: Option<&str>) -> Result<()> {
+    let mut usb = open_usb(device)?;
+    let wait = Duration::from_secs(3);
+    usb.set_timeout(wait);
+
+    let step = |usb: &mut UsbTransport, what: &str, bytes: &[u8]| -> Result<Vec<u8>> {
+        println!("-- {what}");
+        println!("   > {}", bytes.escape_ascii());
+        usb.write(bytes)?;
+        let mut got = Vec::new();
+        loop {
+            let chunk = usb.read_some(wait)?;
+            if chunk.is_empty() {
+                break;
+            }
+            got.extend(chunk);
+            if got.len() >= 64 || got.len() == 1 {
+                break;
+            }
+        }
+        if got.is_empty() {
+            println!("   < (nothing within {wait:?})");
+        } else {
+            println!("   < {}  [{}]", got.escape_ascii(), describe(&got));
+        }
+        Ok(got)
+    };
+
+    // Drain anything left over from an earlier session.
+    let stale = usb.read_some(Duration::from_millis(300))?;
+    if !stale.is_empty() {
+        println!("-- stale data before probing: {}", stale.escape_ascii());
+    }
+
+    let r = step(&mut usb, "enter inquiry mode (FS Y)", &[0x1C, b'Y'])?;
+    if r == [0x06] {
+        step(&mut usb, "INFO", b"INFOx0000000")?;
+        step(&mut usb, "leave mode (FIN)", b"FIN x0000000")?;
+        return Ok(());
+    }
+
+    // Maybe still in a mode from a previous session: try to leave it.
+    step(&mut usb, "leave a stale mode (FIN)", b"FIN x0000000")?;
+    let r = step(&mut usb, "enter inquiry mode again (FS Y)", &[0x1C, b'Y'])?;
+    if r == [0x06] {
+        step(&mut usb, "INFO", b"INFOx0000000")?;
+        step(&mut usb, "leave mode (FIN)", b"FIN x0000000")?;
+        return Ok(());
+    }
+
+    let r = step(&mut usb, "enter control mode (FS X)", &[0x1C, b'X'])?;
+    if r == [0x06] {
+        step(&mut usb, "INFO", b"INFOx0000000")?;
+        step(&mut usb, "leave mode (FIN)", b"FIN x0000000")?;
+        return Ok(());
+    }
+
+    // Legacy ESC/I identification (read-only).
+    step(&mut usb, "legacy ESC/I identity (ESC I)", &[0x1B, b'I'])?;
+    step(&mut usb, "legacy ESC/I extended identity (FS I)", &[0x1C, b'I'])?;
+    Ok(())
+}
+
+fn describe(b: &[u8]) -> &'static str {
+    match b {
+        [0x06] => "ACK",
+        [0x15] => "NAK",
+        [0x02, ..] => "STX: legacy ESC/I data block",
+        _ => "data",
+    }
 }
 
 fn parse_fcc(s: &str) -> Result<Fcc> {
