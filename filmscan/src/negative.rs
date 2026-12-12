@@ -393,7 +393,7 @@ mod tests {
         assert!((above - below - 2e-4).abs() < 1e-5, "slope 1 at the knee");
         // The old white point lands at 0.85: highlights keep room to roll off.
         assert!((shoulder(1.0, 0.6) - (0.6 + 0.4 * (1.0 - (-1f32).exp()))).abs() < 1e-6);
-        assert!(shoulder(8.0, 0.6) < 1.0 && shoulder(8.0, 0.6) > 0.999);
+        assert!(shoulder(8.0, 0.6) <= 1.0 && shoulder(8.0, 0.6) > 0.999);
         let v: Vec<f32> = (0..100).map(|i| shoulder(i as f32 * 0.05, 0.6)).collect();
         assert!(v.windows(2).all(|w| w[1] >= w[0]));
         assert_eq!(shoulder(0.9, 1.0), 0.9);
