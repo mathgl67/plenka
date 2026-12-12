@@ -103,6 +103,30 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Convert a B&W negative scan (linear TIFF) to a positive
+    Invert {
+        input: PathBuf,
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Film base transmission (0..1); default: estimated from the frame
+        #[arg(long)]
+        base: Option<f32>,
+        /// Film contrast: about 0.55-0.7 for normal development (lower = more contrast)
+        #[arg(long, default_value_t = 0.6)]
+        film_gamma: f32,
+        /// Percent of pixels clipped to black
+        #[arg(long, default_value_t = 0.1)]
+        black_clip: f64,
+        /// Percent of pixels clipped to white
+        #[arg(long, default_value_t = 0.1)]
+        white_clip: f64,
+        /// Rotate clockwise by 0, 90, 180 or 270 degrees
+        #[arg(long, default_value_t = 0, value_parser = parse_rotation)]
+        rotate: u16,
+        /// Bits per sample of the output
+        #[arg(long, default_value_t = 16, value_parser = parse_depth)]
+        depth: u8,
+    },
     /// Compare the sharpness of TIFF files written by `escil scan`
     Sharpness {
         files: Vec<PathBuf>,
@@ -246,6 +270,41 @@ fn main() -> Result<()> {
                 eprintln!("\r  {} x {} px in {:.0} s -> {}", img.width, img.height, start.elapsed().as_secs_f64(), out.display());
                 write_tiff(&img, &out)?;
             }
+            Ok(())
+        }
+        Command::Invert { input, output, base, film_gamma, black_clip, white_clip, rotate, depth } => {
+            let img = tiff::read(&input).with_context(|| format!("read {}", input.display()))?;
+            let start = Instant::now();
+            let gray = to_gray(&img);
+            let r = filmscan::negative::invert_bw(
+                &gray,
+                &filmscan::negative::BwParams {
+                    base,
+                    film_gamma,
+                    black_clip: black_clip / 100.0,
+                    white_clip: white_clip / 100.0,
+                    ..Default::default()
+                },
+            );
+            eprintln!(
+                "film base {:.3} (D {:.3}), density above base: black {:.3}, white {:.3} (range {:.2}, {:.1} stops at gamma {})",
+                r.base,
+                -r.base.log10(),
+                r.d_black,
+                r.d_white,
+                r.d_white - r.d_black,
+                (r.d_white - r.d_black) / film_gamma / 2f32.log10(),
+                film_gamma
+            );
+            let (w, h, data) = rotate_plane(gray.width, gray.height, r.data, rotate);
+            let (color, bytes) = if depth == 8 {
+                (ColorFormat::Gray8, data.iter().map(|v| (v * 255.0).round() as u8).collect::<Vec<u8>>())
+            } else {
+                (ColorFormat::Gray16, data.iter().flat_map(|v| ((v * 65535.0).round() as u16).to_le_bytes()).collect())
+            };
+            let out = escil::esci::job::Image { width: w as u32, height: h as u32, color, resolution: img.resolution, data: bytes };
+            write_tiff(&out, &output)?;
+            eprintln!("{} x {} px in {:.1} s -> {}", w, h, start.elapsed().as_secs_f64(), output.display());
             Ok(())
         }
         Command::Sharpness { files } => {
@@ -516,6 +575,20 @@ enum SourceArg {
     Tpu2,
 }
 
+#[cfg(test)]
+mod tests {
+    use super::rotate_plane;
+
+    #[test]
+    fn rotations() {
+        // 3 x 2:  a b c / d e f
+        let p = vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
+        assert_eq!(rotate_plane(3, 2, p.clone(), 90), (2, 3, vec![4.0, 1.0, 5.0, 2.0, 6.0, 3.0]));
+        assert_eq!(rotate_plane(3, 2, p.clone(), 180), (3, 2, vec![6.0, 5.0, 4.0, 3.0, 2.0, 1.0]));
+        assert_eq!(rotate_plane(3, 2, p, 270), (2, 3, vec![3.0, 6.0, 2.0, 5.0, 1.0, 4.0]));
+    }
+}
+
 #[derive(clap::Args, Clone)]
 struct DetectArgs {
     /// Film type: negatives have bright gaps between frames, slides dark ones
@@ -629,6 +702,43 @@ fn parse_depth(s: &str) -> std::result::Result<u8, String> {
         "8" => Ok(8),
         "16" => Ok(16),
         _ => Err("depth must be 8 or 16".into()),
+    }
+}
+
+fn parse_rotation(s: &str) -> std::result::Result<u16, String> {
+    match s.parse::<u16>() {
+        Ok(r @ (0 | 90 | 180 | 270)) => Ok(r),
+        _ => Err("rotation must be 0, 90, 180 or 270".into()),
+    }
+}
+
+/// Rotate a single-channel plane clockwise.
+fn rotate_plane(w: usize, h: usize, data: Vec<f32>, degrees: u16) -> (usize, usize, Vec<f32>) {
+    match degrees {
+        90 => {
+            let mut out = vec![0.0; w * h];
+            for y in 0..h {
+                for x in 0..w {
+                    out[x * h + (h - 1 - y)] = data[y * w + x];
+                }
+            }
+            (h, w, out)
+        }
+        180 => {
+            let mut out = data;
+            out.reverse();
+            (w, h, out)
+        }
+        270 => {
+            let mut out = vec![0.0; w * h];
+            for y in 0..h {
+                for x in 0..w {
+                    out[(w - 1 - x) * h + y] = data[y * w + x];
+                }
+            }
+            (h, w, out)
+        }
+        _ => (w, h, data),
     }
 }
 
