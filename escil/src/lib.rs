@@ -42,6 +42,8 @@ pub enum Error {
     Refused { command: String, reply: u8 },
     #[error("scanner error: {0}")]
     Scanner(esci::StatusError),
+    #[error("invalid request: {0}")]
+    Invalid(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

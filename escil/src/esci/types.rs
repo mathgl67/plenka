@@ -552,7 +552,7 @@ pub fn dice_encrypt(plain: &[u8]) -> Vec<u8> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// `FS I` reply captured from a V850 (firmware 1.11).

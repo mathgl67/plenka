@@ -13,6 +13,7 @@
 //! 4. ACK, then the host sends a parameter block, then a reply
 //!    (`FS W`, `ESC e`, `ESC p`, `ESC z`, `ESC m`, `ESC #`).
 
+pub mod job;
 pub mod types;
 
 use std::thread::sleep;

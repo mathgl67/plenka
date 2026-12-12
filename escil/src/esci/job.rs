@@ -1,0 +1,264 @@
+//! High-level scan requests for ESC/I scanners (subset of `CESCIAccessor`).
+
+use super::types::{option_control, ExtIdentity, ScanParameters};
+use super::{Esci, ScanEnd};
+use crate::transport::Transport;
+use crate::{Error, Result};
+
+/// Where the light comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// Reflective scan on the glass.
+    Flatbed,
+    /// Transparency unit (film holders), area 1.
+    Transparency,
+    /// Transparency unit, area 2 (the larger "area guide" area).
+    TransparencyArea2,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColorFormat {
+    Gray8,
+    Gray16,
+    Rgb24,
+    Rgb48,
+}
+
+impl ColorFormat {
+    /// (color mode, data format) bytes of `FS W`.
+    fn codes(self) -> (u8, u8) {
+        match self {
+            ColorFormat::Gray8 => (COLOR_MONO, BIT_DEPTH_8),
+            ColorFormat::Gray16 => (COLOR_MONO, BIT_DEPTH_16),
+            ColorFormat::Rgb24 => (COLOR_RGB, BIT_DEPTH_8),
+            ColorFormat::Rgb48 => (COLOR_RGB, BIT_DEPTH_16),
+        }
+    }
+
+    pub fn samples_per_pixel(self) -> u32 {
+        match self {
+            ColorFormat::Gray8 | ColorFormat::Gray16 => 1,
+            ColorFormat::Rgb24 | ColorFormat::Rgb48 => 3,
+        }
+    }
+
+    pub fn bits_per_sample(self) -> u32 {
+        match self {
+            ColorFormat::Gray8 | ColorFormat::Rgb24 => 8,
+            ColorFormat::Gray16 | ColorFormat::Rgb48 => 16,
+        }
+    }
+
+    pub fn bytes_per_pixel(self) -> u32 {
+        self.samples_per_pixel() * self.bits_per_sample() / 8
+    }
+}
+
+const COLOR_MONO: u8 = 0x00;
+/// Pixel-sequential RGB (`kColorModePixelSeq`).
+const COLOR_RGB: u8 = 0x13;
+const BIT_DEPTH_8: u8 = 0x08;
+const BIT_DEPTH_16: u8 = 0x10;
+
+/// Gamma correction modes (`FS W` byte, `kESGammaMode*`).
+pub mod gamma {
+    /// Linear: what film processing wants.
+    pub const LINEAR: u8 = 0x03;
+    pub const G18: u8 = 0x04;
+}
+
+/// Same as Epson Scan 2's default transfer buffer.
+pub const DEFAULT_BUFFER_SIZE: u32 = 256 * 1024;
+
+/// What to scan.
+#[derive(Debug, Clone)]
+pub struct ScanRequest {
+    pub source: Source,
+    pub color: ColorFormat,
+    /// Dots per inch, same in both directions.
+    pub resolution: u32,
+    /// Area in inches: (left, top, width, height). `None` = whole source area.
+    pub area: Option<(f64, f64, f64, f64)>,
+    pub gamma: u8,
+    pub buffer_size: u32,
+}
+
+impl Default for ScanRequest {
+    fn default() -> Self {
+        ScanRequest {
+            source: Source::Flatbed,
+            color: ColorFormat::Rgb24,
+            resolution: 300,
+            area: None,
+            gamma: gamma::G18,
+            buffer_size: DEFAULT_BUFFER_SIZE,
+        }
+    }
+}
+
+impl ScanRequest {
+    /// Maximum area of the source, in inches.
+    pub fn source_size(&self, id: &ExtIdentity) -> (f64, f64) {
+        let (w, h) = match self.source {
+            Source::Flatbed => id.fb_area,
+            Source::Transparency => id.tpu_area,
+            Source::TransparencyArea2 => id.tpu2_area,
+        };
+        let basic = id.basic_resolution.max(1) as f64;
+        (w as f64 / basic, h as f64 / basic)
+    }
+
+    /// Build the `FS W` block, like `CreateScanningParametersParam`.
+    pub fn to_parameters(&self, id: &ExtIdentity) -> Result<ScanParameters> {
+        if self.resolution < id.min_resolution || self.resolution > id.max_resolution {
+            return Err(Error::Invalid(format!(
+                "resolution {} dpi outside {}..={}",
+                self.resolution, id.min_resolution, id.max_resolution
+            )));
+        }
+        let res = self.resolution as f64;
+        let (max_w, max_h) = self.source_size(id);
+        let (left, top, width, height) = self.area.unwrap_or((0.0, 0.0, max_w, max_h));
+        // Clip to the source area, like SetScanAreaInPixel.
+        let px = |inches: f64| (inches * res).floor().max(0.0) as u32;
+        let (max_px_w, max_px_h) = (px(max_w), px(max_h));
+        let x = px(left).min(max_px_w);
+        let y = px(top).min(max_px_h);
+        let w = px(width).min(max_px_w - x);
+        let h = px(height).min(max_px_h - y);
+        if w == 0 || h == 0 {
+            return Err(Error::Invalid("scan area is empty".into()));
+        }
+        if w > id.max_width_pixels {
+            return Err(Error::Invalid(format!("width {w} px exceeds the scanner's {} px", id.max_width_pixels)));
+        }
+
+        let bytes_per_row = w * self.color.bytes_per_pixel();
+        let mut lines = (self.buffer_size / bytes_per_row).min(0xFF);
+        if lines > 1 && !lines.is_multiple_of(2) {
+            lines -= 1;
+        }
+        if lines == 0 {
+            return Err(Error::Invalid("one line does not fit in the transfer buffer".into()));
+        }
+
+        let (color, data_format) = self.color.codes();
+        let option = match self.source {
+            Source::Flatbed => option_control::DISABLE,
+            Source::Transparency => option_control::ENABLE,
+            Source::TransparencyArea2 => option_control::TPU_AREA_GUIDE,
+        };
+        Ok(ScanParameters {
+            x_resolution: self.resolution,
+            y_resolution: self.resolution,
+            x_offset: x,
+            y_offset: y,
+            width: w,
+            height: h,
+            color,
+            data_format,
+            option_control: option,
+            block_line_number: lines as u8,
+            gamma_correction: self.gamma,
+            threshold: 0x80,
+            ..Default::default()
+        })
+    }
+}
+
+/// A scanned image: rows top to bottom, samples interleaved, 16-bit
+/// samples little-endian as the scanner sends them.
+#[derive(Debug, Clone)]
+pub struct Image {
+    pub width: u32,
+    pub height: u32,
+    pub color: ColorFormat,
+    pub resolution: u32,
+    pub data: Vec<u8>,
+}
+
+impl Image {
+    pub fn bytes_per_row(&self) -> usize {
+        (self.width * self.color.bytes_per_pixel()) as usize
+    }
+}
+
+/// Progress callback: (bytes received, total bytes expected).
+pub type Progress<'a> = &'a mut dyn FnMut(u64, u64);
+
+impl<T: Transport> Esci<T> {
+    /// Run a scan (port of `CESCIAccessor::Scan` + `ScanForNormal`).
+    pub fn scan_image(&mut self, req: &ScanRequest, progress: Progress<'_>) -> Result<Option<Image>> {
+        let id = self.extended_identity()?;
+        if let Some(e) = self.status()?.error() {
+            return Err(Error::Scanner(e));
+        }
+        let params = req.to_parameters(&id)?;
+        self.set_scanning_parameters(&params)?;
+
+        // What the scanner actually accepted.
+        let set = self.scanning_parameters()?;
+        let total = set.width as u64 * set.height as u64 * req.color.bytes_per_pixel() as u64;
+        let mut data = Vec::with_capacity(total as usize);
+        let end = self.scan(|block| {
+            data.extend_from_slice(block);
+            progress(data.len() as u64, total);
+            Ok(true)
+        })?;
+        if end == ScanEnd::Cancelled {
+            return Ok(None);
+        }
+        let row = (set.width * req.color.bytes_per_pixel()) as usize;
+        let height = (data.len() / row) as u32;
+        data.truncate(height as usize * row);
+        Ok(Some(Image { width: set.width, height, color: req.color, resolution: set.x_resolution, data }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v850() -> ExtIdentity {
+        ExtIdentity::parse(super::super::types::tests::V850_FS_I).unwrap()
+    }
+
+    #[test]
+    fn full_flatbed_at_150() {
+        let req = ScanRequest { resolution: 150, ..Default::default() };
+        let p = req.to_parameters(&v850()).unwrap();
+        assert_eq!((p.width, p.height), (1275, 1755)); // 8.5 x 11.7 in
+        assert_eq!((p.color, p.data_format), (0x13, 0x08));
+        // 256 KiB / (1275 * 3) = 68 lines (even).
+        assert_eq!(p.block_line_number, 68);
+        assert_eq!(p.option_control, option_control::DISABLE);
+    }
+
+    #[test]
+    fn area_is_clipped() {
+        let req = ScanRequest { resolution: 100, area: Some((8.0, 0.0, 2.0, 1.0)), ..Default::default() };
+        let p = req.to_parameters(&v850()).unwrap();
+        assert_eq!((p.x_offset, p.width, p.height), (800, 50, 100));
+    }
+
+    #[test]
+    fn transparency_unit() {
+        let req = ScanRequest {
+            source: Source::Transparency,
+            color: ColorFormat::Rgb48,
+            resolution: 2400,
+            ..Default::default()
+        };
+        let p = req.to_parameters(&v850()).unwrap();
+        assert_eq!(p.option_control, option_control::ENABLE);
+        assert_eq!(p.data_format, 0x10);
+        assert_eq!((p.width, p.height), (14160, 23280));
+        assert_eq!(p.block_line_number, 2); // 84960 bytes per row
+    }
+
+    #[test]
+    fn resolution_range() {
+        let req = ScanRequest { resolution: 20000, ..Default::default() };
+        assert!(req.to_parameters(&v850()).is_err());
+    }
+}

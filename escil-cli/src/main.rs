@@ -2,10 +2,14 @@ use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 use escil::esci2::codec::Tokenizer;
 use escil::esci2::parse::write_tree;
+use escil::esci::job::{ColorFormat, ScanRequest, Source};
 use escil::esci::Esci;
 use escil::esci2::{Dict, Esci2, Fcc, Mode};
 use escil::CommandSet;
-use std::time::Duration;
+mod tiff;
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use escil::transport::{Trace, Transport, UsbTransport};
 
@@ -28,6 +32,30 @@ enum Command {
     Models,
     /// Query the scanner (identity, capabilities, status)
     Info,
+    /// Scan to a TIFF file
+    Scan {
+        /// Output file
+        #[arg(short, long, default_value = "scan.tiff")]
+        output: PathBuf,
+        /// Resolution in dpi
+        #[arg(short, long, default_value_t = 150)]
+        resolution: u32,
+        /// Light source
+        #[arg(long, value_enum, default_value_t = SourceArg::Flatbed)]
+        source: SourceArg,
+        /// Color mode
+        #[arg(long, value_enum, default_value_t = ModeArg::Color)]
+        mode: ModeArg,
+        /// Bits per channel
+        #[arg(long, default_value_t = 8, value_parser = parse_depth)]
+        depth: u8,
+        /// Area in millimetres: left,top,width,height (default: whole source)
+        #[arg(long, value_parser = parse_area)]
+        area: Option<(f64, f64, f64, f64)>,
+        /// Linear gamma (1.0) instead of 1.8
+        #[arg(long)]
+        linear: bool,
+    },
     /// Try safe handshakes with short timeouts and print the raw replies
     Probe,
     /// Send one request and dump the raw reply (for protocol exploration)
@@ -69,6 +97,31 @@ fn main() -> Result<()> {
             Ok(())
         }
         Command::Probe => probe(cli.device.as_deref()),
+        Command::Scan { output, resolution, source, mode, depth, area, linear } => {
+            let scanner = select(cli.device.as_deref())?;
+            if scanner.model.map(|m| m.command_set) != Some(CommandSet::Esci) {
+                bail!("scanning is only implemented for ESC/I scanners so far");
+            }
+            let color = match (mode, depth) {
+                (ModeArg::Color, 8) => ColorFormat::Rgb24,
+                (ModeArg::Color, _) => ColorFormat::Rgb48,
+                (ModeArg::Gray, 8) => ColorFormat::Gray8,
+                (ModeArg::Gray, _) => ColorFormat::Gray16,
+            };
+            let req = ScanRequest {
+                source: match source {
+                    SourceArg::Flatbed => Source::Flatbed,
+                    SourceArg::Tpu => Source::Transparency,
+                    SourceArg::Tpu2 => Source::TransparencyArea2,
+                },
+                color,
+                resolution,
+                area: area.map(|(l, t, w, h)| (l / 25.4, t / 25.4, w / 25.4, h / 25.4)),
+                gamma: if linear { escil::esci::job::gamma::LINEAR } else { escil::esci::job::gamma::G18 },
+                ..Default::default()
+            };
+            scan(transport(&scanner)?, &req, &output)
+        }
         Command::Raw { code, control } => {
             let code = parse_fcc(&code)?;
             let mut s = open(cli.device.as_deref())?;
@@ -276,6 +329,63 @@ fn probe(device: Option<&str>) -> Result<()> {
     // Legacy ESC/I identification (read-only).
     step(&mut usb, "legacy ESC/I identity (ESC I)", &[0x1B, b'I'])?;
     step(&mut usb, "legacy ESC/I extended identity (FS I)", &[0x1C, b'I'])?;
+    Ok(())
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum SourceArg {
+    Flatbed,
+    /// Transparency unit, film holders
+    Tpu,
+    /// Transparency unit, large area
+    Tpu2,
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum ModeArg {
+    Color,
+    Gray,
+}
+
+fn parse_depth(s: &str) -> std::result::Result<u8, String> {
+    match s {
+        "8" => Ok(8),
+        "16" => Ok(16),
+        _ => Err("depth must be 8 or 16".into()),
+    }
+}
+
+fn parse_area(s: &str) -> std::result::Result<(f64, f64, f64, f64), String> {
+    let v: Vec<f64> = s.split(',').map(|x| x.trim().parse::<f64>()).collect::<std::result::Result<_, _>>()
+        .map_err(|e| e.to_string())?;
+    match v[..] {
+        [l, t, w, h] => Ok((l, t, w, h)),
+        _ => Err("expected left,top,width,height in mm".into()),
+    }
+}
+
+fn scan(t: Box<dyn Transport>, req: &ScanRequest, output: &std::path::Path) -> Result<()> {
+    let mut s = Esci::new(t);
+    let start = Instant::now();
+    let mut last = Instant::now();
+    let mut progress = |got: u64, total: u64| {
+        if last.elapsed() > Duration::from_millis(250) || got >= total {
+            last = Instant::now();
+            eprint!("\r  {:>5.1}%  {:.1} / {:.1} MiB", got as f64 * 100.0 / total.max(1) as f64,
+                got as f64 / 1048576.0, total as f64 / 1048576.0);
+        }
+    };
+    eprintln!("Scanning {:?} {:?} at {} dpi...", req.source, req.color, req.resolution);
+    let image = s.scan_image(req, &mut progress)?;
+    eprintln!();
+    let Some(image) = image else {
+        eprintln!("Scan cancelled.");
+        return Ok(());
+    };
+    eprintln!("Got {} x {} px in {:.1} s", image.width, image.height, start.elapsed().as_secs_f64());
+    let file = std::io::BufWriter::new(std::fs::File::create(output).with_context(|| format!("create {}", output.display()))?);
+    tiff::write(file, &image)?;
+    eprintln!("Saved {}", output.display());
     Ok(())
 }
 
