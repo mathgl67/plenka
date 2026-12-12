@@ -1,0 +1,474 @@
+//! Legacy ESC/I command layer with `FS` extended commands (port of
+//! `CESCICommand`). Used by the Perfection V700/V750/V800/V850 and other
+//! level B7/B8 scanners.
+//!
+//! Commands are a control byte (`ESC` or `FS`) followed by a letter. Replies
+//! take one of four forms:
+//!
+//! 1. nothing;
+//! 2. a fixed-size structure (`FS I`, `FS F`, `FS S`, `FS G`);
+//!    or a single ACK/NAK byte;
+//! 3. a 4-byte info block (`STX`, status, u16 length) and a data block
+//!    (`ESC I`, `ESC f`, `ESC i`, `ESC q`, `ESC !`);
+//! 4. ACK, then the host sends a parameter block, then a reply
+//!    (`FS W`, `ESC e`, `ESC p`, `ESC z`, `ESC m`, `ESC #`).
+
+pub mod types;
+
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use crate::transport::Transport;
+use crate::{Error, Result};
+pub use types::*;
+
+pub const ESC: u8 = 0x1B;
+pub const FS: u8 = 0x1C;
+pub const STX: u8 = 0x02;
+pub const ACK: u8 = 0x06;
+pub const NAK: u8 = 0x15;
+pub const BUSY: u8 = 0x07;
+pub const EOT: u8 = 0x04;
+pub const CAN: u8 = 0x18;
+
+/// Command letters (from `ESCICommand.h`).
+pub mod cmd {
+    pub const IDENTITY: u8 = b'I';
+    pub const STATUS: u8 = b'F';
+    pub const START_SCANNING: u8 = b'G';
+    pub const HW_PROPERTY: u8 = b'i';
+    pub const EXT_STATUS: u8 = b'f';
+    pub const BUTTON_STATUS: u8 = b'!';
+    pub const SET_SCANNING_PARAMETERS: u8 = b'W';
+    pub const GET_SCANNING_PARAMETERS: u8 = b'S';
+    pub const SET_GAMMA_TABLE: u8 = b'z';
+    pub const SET_COLOR_MATRIX: u8 = b'm';
+    pub const SET_OPTION_UNIT: u8 = b'e';
+    pub const SET_FOCUS: u8 = b'p';
+    pub const GET_FOCUS: u8 = b'q';
+    pub const CANCEL_WARMUP: u8 = b'w';
+    pub const INITIALIZE: u8 = b'@';
+    pub const CAPTURE: u8 = b'(';
+    pub const RELEASE: u8 = b')';
+    pub const USE_DICE: u8 = b'#';
+}
+
+/// Replies to `ESC (` / `ESC )`.
+pub mod capture_reply {
+    pub const SUCCESS: u8 = 0x80;
+    pub const NAK: u8 = 0x15;
+    pub const NOT_READY: u8 = 0x40;
+    pub const NO_PERMISSION: u8 = 0xC0;
+}
+
+/// What happened to a scan started with [`Esci::scan`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScanEnd {
+    Complete,
+    /// Cancelled by the scanner (its cancel button) or by the sink.
+    Cancelled,
+}
+
+/// An ESC/I session over a transport.
+pub struct Esci<T: Transport> {
+    transport: T,
+    /// How long to wait for the lamp to warm up before giving up.
+    pub warmup_timeout: Duration,
+}
+
+impl<T: Transport> Esci<T> {
+    pub fn new(transport: T) -> Self {
+        Esci { transport, warmup_timeout: Duration::from_secs(60) }
+    }
+
+    pub fn into_inner(self) -> T {
+        self.transport
+    }
+
+    // -- the four command forms -------------------------------------------
+
+    /// Form 1: send a command, read nothing.
+    fn send(&mut self, control: u8, command: Option<u8>) -> Result<()> {
+        match command {
+            Some(c) => self.transport.write(&[control, c]),
+            None => self.transport.write(&[control]),
+        }
+    }
+
+    /// Form 2: send a command, read a fixed-size reply.
+    fn send_read(&mut self, control: u8, command: Option<u8>, len: usize) -> Result<Vec<u8>> {
+        self.send(control, command)?;
+        self.transport.read_exact(len)
+    }
+
+    /// Form 2A: send a command, read a one-byte answer.
+    fn send_ack(&mut self, control: u8, command: Option<u8>) -> Result<u8> {
+        Ok(self.send_read(control, command, 1)?[0])
+    }
+
+    /// Form 3: send a command, read an info block and its data block.
+    fn send_block(&mut self, control: u8, command: u8) -> Result<(u8, Vec<u8>)> {
+        let info = self.send_read(control, Some(command), 4)?;
+        if info[0] != STX {
+            return Err(Error::Protocol(format!(
+                "{} {} reply starts with {:#04x}, expected STX",
+                control_name(control),
+                command as char,
+                info[0]
+            )));
+        }
+        let len = u16::from_le_bytes([info[2], info[3]]) as usize;
+        let data = self.transport.read_exact(len)?;
+        Ok((info[1], data))
+    }
+
+    /// Form 4: send a command, expect ACK, send parameters, read a reply.
+    fn send_param(&mut self, control: u8, command: u8, param: &[u8], reply_len: usize) -> Result<Vec<u8>> {
+        let ack = self.send_ack(control, Some(command))?;
+        if ack != ACK {
+            return Err(Error::Refused { command: command_name(control, command), reply: ack });
+        }
+        self.transport.write(param)?;
+        self.transport.read_exact(reply_len)
+    }
+
+    /// Form 4A: like form 4 with a one-byte answer that must be ACK.
+    fn send_param_ack(&mut self, control: u8, command: u8, param: &[u8]) -> Result<()> {
+        let reply = self.send_param(control, command, param, 1)?[0];
+        if reply != ACK {
+            return Err(Error::Refused { command: command_name(control, command), reply });
+        }
+        Ok(())
+    }
+
+    fn expect_ack(&mut self, control: u8, command: Option<u8>) -> Result<()> {
+        let reply = self.send_ack(control, command)?;
+        if reply != ACK {
+            let name = match command {
+                Some(c) => command_name(control, c),
+                None => control_name(control).to_string(),
+            };
+            return Err(Error::Refused { command: name, reply });
+        }
+        Ok(())
+    }
+
+    // -- queries -----------------------------------------------------------
+
+    /// `ESC I`: command level and resolution list.
+    pub fn identity(&mut self) -> Result<Identity> {
+        let (_, data) = self.send_block(ESC, cmd::IDENTITY)?;
+        Identity::parse(&data)
+    }
+
+    /// `FS I`: basic resolution, areas, product name, firmware version.
+    pub fn extended_identity(&mut self) -> Result<ExtIdentity> {
+        let data = self.send_read(FS, Some(cmd::IDENTITY), ExtIdentity::SIZE)?;
+        ExtIdentity::parse(&data)
+    }
+
+    /// `FS F`: status of the main unit, ADF and transparency unit.
+    pub fn status(&mut self) -> Result<Status> {
+        let data = self.send_read(FS, Some(cmd::STATUS), Status::SIZE)?;
+        Status::parse(&data)
+    }
+
+    /// `ESC f`: extended status.
+    pub fn extended_status(&mut self) -> Result<ExtStatus> {
+        let (status, data) = self.send_block(ESC, cmd::EXT_STATUS)?;
+        check_info_status(status)?;
+        ExtStatus::parse(&data)
+    }
+
+    /// `ESC i`: hardware property (only meaningful on "dumb" scanners).
+    pub fn hw_property(&mut self) -> Result<HwProperty> {
+        let (_, data) = self.send_block(ESC, cmd::HW_PROPERTY)?;
+        HwProperty::parse(&data)
+    }
+
+    /// `FS S`: the scanning parameters currently set.
+    pub fn scanning_parameters(&mut self) -> Result<ScanParameters> {
+        let data = self.send_read(FS, Some(cmd::GET_SCANNING_PARAMETERS), ScanParameters::SIZE)?;
+        ScanParameters::parse(&data)
+    }
+
+    /// `ESC q`: current focus position.
+    pub fn focus(&mut self) -> Result<u8> {
+        let (status, data) = self.send_block(ESC, cmd::GET_FOCUS)?;
+        check_info_status(status)?;
+        match data.as_slice() {
+            [0, position, ..] => Ok(*position),
+            [error, ..] => Err(Error::Protocol(format!("focus error {error:#04x}"))),
+            [] => Err(Error::Protocol("empty focus reply".into())),
+        }
+    }
+
+    /// `ESC !`: push-button status.
+    pub fn button_status(&mut self) -> Result<u8> {
+        let (_, data) = self.send_block(ESC, cmd::BUTTON_STATUS)?;
+        data.first().copied().ok_or_else(|| Error::Protocol("empty button reply".into()))
+    }
+
+    // -- settings ----------------------------------------------------------
+
+    /// `ESC @`: reset the scanner to its defaults.
+    pub fn initialize(&mut self) -> Result<()> {
+        self.expect_ack(ESC, Some(cmd::INITIALIZE))
+    }
+
+    /// `FS W`: set all scanning parameters.
+    pub fn set_scanning_parameters(&mut self, p: &ScanParameters) -> Result<()> {
+        self.send_param_ack(FS, cmd::SET_SCANNING_PARAMETERS, &p.to_bytes())
+    }
+
+    /// `ESC e`: select the option unit (see [`option_control`]).
+    pub fn set_option_unit(&mut self, option: u8) -> Result<()> {
+        self.send_param_ack(ESC, cmd::SET_OPTION_UNIT, &[option])
+    }
+
+    /// `ESC p`: set the focus position (see [`focus`]).
+    pub fn set_focus(&mut self, position: u8) -> Result<()> {
+        self.send_param_ack(ESC, cmd::SET_FOCUS, &[position])
+    }
+
+    /// `ESC z`: download a 256-entry gamma table for one channel.
+    pub fn set_gamma_table(&mut self, channel: u8, table: &[u8; 256]) -> Result<()> {
+        let mut param = Vec::with_capacity(257);
+        param.push(channel);
+        param.extend_from_slice(table);
+        self.send_param_ack(ESC, cmd::SET_GAMMA_TABLE, &param)
+    }
+
+    /// `ESC m`: download a color correction matrix, already encoded in
+    /// the scanner's order (sign-magnitude bytes, scale 32).
+    pub fn set_color_matrix_raw(&mut self, encoded: &[u8; 9]) -> Result<()> {
+        self.send_param_ack(ESC, cmd::SET_COLOR_MATRIX, encoded)
+    }
+
+    /// `ESC #`: unlock Digital ICE for the parameters currently set.
+    pub fn use_dice(&mut self) -> Result<()> {
+        let params = self.scanning_parameters()?.to_bytes();
+        let encrypted = dice_encrypt(&params[..32]);
+        self.send_param_ack(ESC, cmd::USE_DICE, &encrypted)
+    }
+
+    /// `ESC (`: reserve the scanner. Returns false if the scanner does not
+    /// support reservation (NAK).
+    pub fn capture(&mut self) -> Result<bool> {
+        match self.send_ack(ESC, Some(cmd::CAPTURE))? {
+            capture_reply::SUCCESS => Ok(true),
+            capture_reply::NOT_READY => Err(Error::DeviceInUse),
+            _ => Ok(false),
+        }
+    }
+
+    /// `ESC )`: release a reservation made with [`Self::capture`].
+    pub fn release(&mut self) -> Result<()> {
+        match self.send_ack(ESC, Some(cmd::RELEASE))? {
+            capture_reply::SUCCESS => Ok(()),
+            reply => Err(Error::Refused { command: command_name(ESC, cmd::RELEASE), reply }),
+        }
+    }
+
+    // -- scanning ----------------------------------------------------------
+
+    /// Wait while the lamp warms up (polls `FS F` every second).
+    pub fn wait_warmup(&mut self) -> Result<()> {
+        let start = Instant::now();
+        while self.status()?.is_warming_up() {
+            if start.elapsed() > self.warmup_timeout {
+                return Err(Error::Protocol("lamp warm-up timed out".into()));
+            }
+            sleep(Duration::from_secs(1));
+        }
+        Ok(())
+    }
+
+    /// `FS G`: start scanning with the parameters set. Retries once after
+    /// warm-up, like `RequestStartScanning`.
+    pub fn start_scanning(&mut self) -> Result<ImageInfo> {
+        let mut info = ImageInfo::parse(&self.send_read(FS, Some(cmd::START_SCANNING), ImageInfo::SIZE)?)?;
+        if info.status & info_status::FATAL != 0 {
+            let status = self.status()?;
+            match status.error() {
+                Some(StatusError::Busy) | None => {}
+                Some(e) => return Err(Error::Scanner(e)),
+            }
+            self.wait_warmup()?;
+            info = ImageInfo::parse(&self.send_read(FS, Some(cmd::START_SCANNING), ImageInfo::SIZE)?)?;
+        }
+        check_info_status(info.status)?;
+        Ok(info)
+    }
+
+    /// Read one image block and its trailing status byte.
+    pub fn read_block(&mut self, len: u32) -> Result<(Vec<u8>, u8)> {
+        let mut data = self.transport.read_exact(len as usize + 1)?;
+        let status = data.pop().unwrap();
+        Ok((data, status))
+    }
+
+    /// `CAN`: abort the transfer.
+    pub fn cancel(&mut self) -> Result<()> {
+        self.expect_ack(CAN, None)
+    }
+
+    /// `EOT`: end the transfer early (ADF paper end).
+    pub fn end_transmission(&mut self) -> Result<()> {
+        self.expect_ack(EOT, None)
+    }
+
+    /// Run a whole scan with the parameters already set: start, then read
+    /// every block and hand it to `sink`. Port of `RequestScanToImage`.
+    ///
+    /// `sink` returns `false` to cancel. On error the scanner is reset
+    /// with `ESC @`.
+    pub fn scan(&mut self, mut sink: impl FnMut(&[u8]) -> Result<bool>) -> Result<ScanEnd> {
+        let result = (|| {
+            let info = self.start_scanning()?;
+            let mut index = 0u32;
+            loop {
+                let len = if index == info.last_block_index { info.last_block_size } else { info.block_size };
+                let (data, status) = self.read_block(len)?;
+                let keep_going = sink(&data)?;
+                if status & block_status::FATAL != 0 {
+                    let s = self.status()?;
+                    return Err(s.error().map_or(Error::Protocol("fatal error during scan".into()), Error::Scanner));
+                }
+                let last = index == info.last_block_index;
+                if status & block_status::CANCEL != 0 || !keep_going {
+                    if !last {
+                        self.cancel()?;
+                    }
+                    return Ok(ScanEnd::Cancelled);
+                }
+                if last {
+                    return Ok(ScanEnd::Complete);
+                }
+                self.transport.write(&[ACK])?;
+                index += 1;
+            }
+        })();
+        if result.is_err() {
+            let _ = self.initialize();
+        }
+        result
+    }
+}
+
+fn check_info_status(status: u8) -> Result<()> {
+    if status & info_status::NOT_READY != 0 {
+        return Err(Error::Busy);
+    }
+    if status & info_status::FATAL != 0 {
+        return Err(Error::Protocol("scanner reports a fatal error".into()));
+    }
+    Ok(())
+}
+
+fn control_name(control: u8) -> &'static str {
+    match control {
+        ESC => "ESC",
+        FS => "FS",
+        CAN => "CAN",
+        EOT => "EOT",
+        _ => "?",
+    }
+}
+
+fn command_name(control: u8, command: u8) -> String {
+    format!("{} {}", control_name(control), command as char)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::transport::mock::{MockTransport, Step::*};
+
+    fn info_block(status: u8, data: &[u8]) -> Vec<u8> {
+        let mut v = vec![STX, status];
+        v.extend_from_slice(&(data.len() as u16).to_le_bytes());
+        v
+    }
+
+    #[test]
+    fn identity_uses_info_block() {
+        let data = b"B8R2\x00A@j@\x92";
+        let mut s = Esci::new(MockTransport::new(vec![
+            Write(vec![ESC, b'I']),
+            Read(info_block(0, data)),
+            Read(data.to_vec()),
+        ]));
+        let id = s.identity().unwrap();
+        assert_eq!(id.resolutions, vec![50]);
+        assert!(s.into_inner().finished());
+    }
+
+    #[test]
+    fn set_parameters_handshake() {
+        let p = ScanParameters { x_resolution: 300, y_resolution: 300, ..Default::default() };
+        let mut s = Esci::new(MockTransport::new(vec![
+            Write(vec![FS, b'W']),
+            Read(vec![ACK]),
+            Write(p.to_bytes().to_vec()),
+            Read(vec![ACK]),
+        ]));
+        s.set_scanning_parameters(&p).unwrap();
+        assert!(s.into_inner().finished());
+    }
+
+    #[test]
+    fn refused_parameters() {
+        let mut s = Esci::new(MockTransport::new(vec![
+            Write(vec![ESC, b'e']),
+            Read(vec![ACK]),
+            Write(vec![1]),
+            Read(vec![NAK]),
+        ]));
+        assert!(matches!(s.set_option_unit(1), Err(Error::Refused { reply: NAK, .. })));
+    }
+
+    fn image_info(block: u32, last_index: u32, last: u32) -> Vec<u8> {
+        let mut v = vec![STX, 0];
+        for x in [block, last_index, last] {
+            v.extend_from_slice(&x.to_le_bytes());
+        }
+        v
+    }
+
+    #[test]
+    fn scan_reads_blocks_and_acks() {
+        let mut s = Esci::new(MockTransport::new(vec![
+            Write(vec![FS, b'G']),
+            Read(image_info(4, 2, 2)),
+            Read(b"aaaa\x00".to_vec()),
+            Write(vec![ACK]),
+            Read(b"bbbb\x00".to_vec()),
+            Write(vec![ACK]),
+            Read(b"cc\x00".to_vec()),
+        ]));
+        let mut image = Vec::new();
+        let end = s
+            .scan(|d| {
+                image.extend_from_slice(d);
+                Ok(true)
+            })
+            .unwrap();
+        assert_eq!(end, ScanEnd::Complete);
+        assert_eq!(image, b"aaaabbbbcc");
+        assert!(s.into_inner().finished());
+    }
+
+    #[test]
+    fn scan_cancelled_by_button() {
+        let mut s = Esci::new(MockTransport::new(vec![
+            Write(vec![FS, b'G']),
+            Read(image_info(4, 2, 2)),
+            Read(vec![b'a', b'a', b'a', b'a', block_status::CANCEL]),
+            Write(vec![CAN]),
+            Read(vec![ACK]),
+        ]));
+        assert_eq!(s.scan(|_| Ok(true)).unwrap(), ScanEnd::Cancelled);
+        assert!(s.into_inner().finished());
+    }
+}

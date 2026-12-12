@@ -1,10 +1,11 @@
 //! escil: open-source driver library for Epson scanners.
 //!
-//! The protocol implementation is ported from the LGPL-2.1 sources of
-//! Epson Scan 2 (`ES2Command`), which contain the ESC/I and ESC/I-2
-//! command layers.
+//! The protocol implementations are ported from the LGPL-2.1 sources of
+//! Epson Scan 2 (`ES2Command`): [`esci`] for legacy ESC/I scanners such as
+//! the Perfection V850, [`esci2`] for recent models.
 
 pub mod device;
+pub mod esci;
 pub mod esci2;
 pub mod model;
 pub mod transport;
@@ -37,6 +38,10 @@ pub enum Error {
     DeviceInUse,
     #[error("scanner requires authentication")]
     AuthRequired,
+    #[error("{command} refused (reply {reply:#04x})")]
+    Refused { command: String, reply: u8 },
+    #[error("scanner error: {0}")]
+    Scanner(esci::StatusError),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

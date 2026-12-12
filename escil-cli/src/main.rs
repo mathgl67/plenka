@@ -2,7 +2,9 @@ use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 use escil::esci2::codec::Tokenizer;
 use escil::esci2::parse::write_tree;
+use escil::esci::Esci;
 use escil::esci2::{Dict, Esci2, Fcc, Mode};
+use escil::CommandSet;
 use std::time::Duration;
 
 use escil::transport::{Trace, Transport, UsbTransport};
@@ -24,7 +26,7 @@ enum Command {
     List,
     /// List models known to escil
     Models,
-    /// Query the scanner: INFO, CAPA and STAT
+    /// Query the scanner (identity, capabilities, status)
     Info,
     /// Try safe handshakes with short timeouts and print the raw replies
     Probe,
@@ -54,7 +56,12 @@ fn main() -> Result<()> {
             Ok(())
         }
         Command::Info => {
-            let mut s = open(cli.device.as_deref())?;
+            let scanner = select(cli.device.as_deref())?;
+            let set = scanner.model.map_or(CommandSet::Esci2, |m| m.command_set);
+            if set == CommandSet::Esci {
+                return esci_info(transport(&scanner)?);
+            }
+            let mut s = Esci2::new(transport(&scanner)?);
             section("INFO", &s.info()?);
             section("CAPA", &s.capabilities()?);
             section("STAT", &s.status()?);
@@ -127,12 +134,86 @@ fn open_usb(device: Option<&str>) -> Result<UsbTransport> {
     UsbTransport::open(&scanner.info).context("cannot open the scanner (permissions? see udev/60-escil.rules)")
 }
 
-/// Open an ESC/I-2 session. Set ESCIL_TRACE=1 to print every exchange.
+/// Open the USB transport. Set ESCIL_TRACE=1 to print every exchange.
+fn transport(scanner: &escil::FoundScanner) -> Result<Box<dyn Transport>> {
+    let usb = UsbTransport::open(&scanner.info)
+        .context("cannot open the scanner (permissions? see udev/60-escil.rules)")?;
+    Ok(if std::env::var_os("ESCIL_TRACE").is_some() { Box::new(Trace(usb)) } else { Box::new(usb) })
+}
+
+/// Open an ESC/I-2 session.
 fn open(device: Option<&str>) -> Result<Esci2<Box<dyn Transport>>> {
-    let usb = open_usb(device)?;
-    let transport: Box<dyn Transport> =
-        if std::env::var_os("ESCIL_TRACE").is_some() { Box::new(Trace(usb)) } else { Box::new(usb) };
-    Ok(Esci2::new(transport))
+    Ok(Esci2::new(transport(&select(device)?)?))
+}
+
+fn esci_info(t: Box<dyn Transport>) -> Result<()> {
+    let mut s = Esci::new(t);
+
+    let ext = s.extended_identity().context("FS I")?;
+    let inches = |px: u32| px as f64 / ext.basic_resolution.max(1) as f64;
+    let area = |name: &str, (w, h): (u32, u32)| {
+        if w > 0 && h > 0 {
+            println!(
+                "  {name:<16}{w} x {h} px  ({:.2} x {:.2} in, {:.1} x {:.1} mm)",
+                inches(w), inches(h), inches(w) * 25.4, inches(h) * 25.4
+            );
+        }
+    };
+    println!("== FS I (extended identity)");
+    println!("  product         {}", ext.product_name);
+    println!("  firmware        {}", ext.rom_version);
+    println!("  command level   {}", ext.command_level_str());
+    println!("  resolution      basic {} dpi, {}..={} dpi", ext.basic_resolution, ext.min_resolution, ext.max_resolution);
+    println!("  bit depth       in {}, out {}", ext.input_bit_depth, ext.output_bit_depth);
+    println!("  max width       {} px", ext.max_width_pixels);
+    area("flatbed", ext.fb_area);
+    area("ADF", ext.adf_area);
+    area("TPU area 1", ext.tpu_area);
+    area("TPU area 2", ext.tpu2_area);
+    println!(
+        "  status bytes    {:#04x} {:#04x} {:#04x}",
+        ext.main_status, ext.main_status2, ext.main_status3
+    );
+
+    let id = s.identity().context("ESC I")?;
+    println!("== ESC I (identity)");
+    println!("  command level   {}", String::from_utf8_lossy(&id.command_level));
+    println!("  resolutions     {:?}", id.resolutions);
+    println!("  max area        {} x {}", id.max_width, id.max_height);
+
+    let st = s.status().context("FS F")?;
+    println!("== FS F (status)");
+    println!(
+        "  main {:#04x}  main2 {:#04x}  ADF {:#04x}/{:#04x}  TPU {:#04x}/{:#04x}  holder {:#04x}",
+        st.main, st.main2, st.adf, st.adf2, st.tpu, st.tpu2, st.holder
+    );
+    println!("  transparency unit {}", if st.tpu_installed() { "installed" } else { "not installed" });
+    println!("  warming up        {}", st.is_warming_up());
+    println!("  error             {}", st.error().map_or("none".to_string(), |e| e.to_string()));
+
+    match s.extended_status() {
+        Ok(es) => {
+            println!("== ESC f (extended status)");
+            println!("  product         {}", es.product_name);
+            println!("  main size       {} x {}  (status {:#04x}/{:#04x})", es.size.0, es.size.1, es.status, es.status2);
+            println!("  TPU size        {} x {}  (status {:#04x})", es.tpu_size.0, es.tpu_size.1, es.tpu_status);
+        }
+        Err(e) => println!("== ESC f failed: {e}"),
+    }
+
+    match s.scanning_parameters() {
+        Ok(p) => {
+            println!("== FS S (current scanning parameters)");
+            println!("  {p:#?}");
+        }
+        Err(e) => println!("== FS S failed: {e}"),
+    }
+
+    match s.focus() {
+        Ok(f) => println!("== ESC q (focus)\n  position {f:#04x}"),
+        Err(e) => println!("== ESC q failed: {e}"),
+    }
+    Ok(())
 }
 
 fn probe(device: Option<&str>) -> Result<()> {
