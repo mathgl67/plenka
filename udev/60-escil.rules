@@ -1,0 +1,6 @@
+# Give the logged-in user access to supported Epson scanners.
+# Install: sudo cp udev/60-escil.rules /etc/udev/rules.d/ && sudo udevadm control --reload
+# then unplug and replug the scanner.
+
+# Epson Perfection V850 Pro (GT-X980)
+SUBSYSTEM=="usb", ATTR{idVendor}=="04b8", ATTR{idProduct}=="0151", TAG+="uaccess"

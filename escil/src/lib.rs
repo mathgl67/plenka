@@ -1,11 +1,13 @@
 //! escil: open-source driver library for Epson scanners.
 //!
-//! The protocol implementation is informed by the LGPL-2.1 sources of
+//! The protocol implementation is ported from the LGPL-2.1 sources of
 //! Epson Scan 2 (`ES2Command`), which contain the ESC/I and ESC/I-2
 //! command layers.
 
 pub mod device;
+pub mod esci2;
 pub mod model;
+pub mod transport;
 
 pub use device::{find_scanners, FoundScanner};
 pub use model::{CommandSet, Model, MODELS};
@@ -17,6 +19,24 @@ pub const EPSON_VID: u16 = 0x04b8;
 pub enum Error {
     #[error("USB error: {0}")]
     Usb(#[from] nusb::Error),
+    #[error("USB transfer failed: {0}")]
+    Transfer(nusb::transfer::TransferError),
+    #[error("protocol error: {0}")]
+    Protocol(String),
+    #[error("cannot encode: {0}")]
+    Encode(String),
+    #[error("scanner does not know request {0}")]
+    UnknownRequest(esci2::Fcc),
+    #[error("request {0} is not allowed in the current mode")]
+    InvalidInMode(esci2::Fcc),
+    #[error("scanner error: {part} {factor}")]
+    Device { part: esci2::Fcc, factor: esci2::Fcc },
+    #[error("scanner stayed busy")]
+    Busy,
+    #[error("scanner is in use by another program")]
+    DeviceInUse,
+    #[error("scanner requires authentication")]
+    AuthRequired,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

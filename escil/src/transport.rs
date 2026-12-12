@@ -1,0 +1,170 @@
+//! Byte transport to the scanner.
+
+use std::collections::VecDeque;
+use std::time::Duration;
+
+use nusb::transfer::{Buffer, Bulk, In, Out, TransferError};
+use nusb::{Endpoint, MaybeFuture};
+
+use crate::{Error, Result};
+
+/// A bidirectional byte pipe. ESC/I-2 sends messages as separate writes and
+/// reads exact lengths.
+pub trait Transport {
+    fn write(&mut self, data: &[u8]) -> Result<()>;
+    fn read_exact(&mut self, len: usize) -> Result<Vec<u8>>;
+}
+
+/// Same timeout as Epson Scan 2.
+pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// USB bulk transport.
+///
+/// Picks the first vendor-specific interface (class 0xFF, protocol 0xFF) that
+/// has a bulk IN and a bulk OUT endpoint, like `USBInterfaceImpl::SetupInterface`.
+pub struct UsbTransport {
+    _interface: nusb::Interface,
+    ep_in: Endpoint<Bulk, In>,
+    ep_out: Endpoint<Bulk, Out>,
+    pending: VecDeque<u8>,
+    timeout: Duration,
+}
+
+impl UsbTransport {
+    pub fn open(info: &nusb::DeviceInfo) -> Result<Self> {
+        let device = info.open().wait()?;
+        let config = device
+            .active_configuration()
+            .map_err(|e| Error::Protocol(format!("no active configuration: {e}")))?;
+
+        let mut found = None;
+        for alt in config.interface_alt_settings() {
+            if alt.class() != 0xFF || alt.protocol() != 0xFF {
+                continue;
+            }
+            let mut ep_in = None;
+            let mut ep_out = None;
+            for ep in alt.endpoints() {
+                if ep.transfer_type() != nusb::descriptors::TransferType::Bulk {
+                    continue;
+                }
+                match ep.direction() {
+                    nusb::transfer::Direction::In => ep_in = ep_in.or(Some(ep.address())),
+                    nusb::transfer::Direction::Out => ep_out = ep_out.or(Some(ep.address())),
+                }
+            }
+            if let (Some(i), Some(o)) = (ep_in, ep_out) {
+                found = Some((alt.interface_number(), i, o));
+                break;
+            }
+        }
+        let (number, addr_in, addr_out) =
+            found.ok_or_else(|| Error::Protocol("no vendor interface with bulk endpoints".into()))?;
+
+
+        let interface = device.detach_and_claim_interface(number).wait()?;
+        let ep_in = interface.endpoint::<Bulk, In>(addr_in)?;
+        let ep_out = interface.endpoint::<Bulk, Out>(addr_out)?;
+        Ok(UsbTransport {
+            _interface: interface,
+            ep_in,
+            ep_out,
+            pending: VecDeque::new(),
+            timeout: DEFAULT_TIMEOUT,
+        })
+    }
+
+    pub fn set_timeout(&mut self, timeout: Duration) {
+        self.timeout = timeout;
+    }
+}
+
+fn check(status: std::result::Result<(), TransferError>) -> Result<()> {
+    status.map_err(Error::Transfer)
+}
+
+impl Transport for UsbTransport {
+    fn write(&mut self, data: &[u8]) -> Result<()> {
+        let mut buf = Buffer::new(data.len());
+        buf.extend_from_slice(data);
+        let c = self.ep_out.transfer_blocking(buf, self.timeout);
+        if c.status == Err(TransferError::Stall) {
+            let _ = self.ep_out.clear_halt().wait();
+        }
+        check(c.status)?;
+        if c.actual_len != data.len() {
+            return Err(Error::Protocol(format!("short write: {} of {} bytes", c.actual_len, data.len())));
+        }
+        Ok(())
+    }
+
+    fn read_exact(&mut self, len: usize) -> Result<Vec<u8>> {
+        // IN transfers must be a multiple of the packet size. Ask for the
+        // missing bytes rounded up, and keep any surplus for the next read.
+        let mps = self.ep_in.max_packet_size().max(1);
+        while self.pending.len() < len {
+            let want = (len - self.pending.len()).next_multiple_of(mps);
+            let c = self.ep_in.transfer_blocking(Buffer::new(want), self.timeout);
+            if c.status == Err(TransferError::Stall) {
+                let _ = self.ep_in.clear_halt().wait();
+            }
+            check(c.status)?;
+            self.pending.extend(&c.buffer[..c.actual_len]);
+        }
+        Ok(self.pending.drain(..len).collect())
+    }
+}
+
+/// Scripted transport for tests: checks writes and plays back replies.
+#[cfg(test)]
+pub mod mock {
+    use super::*;
+
+    #[derive(Debug)]
+    pub enum Step {
+        Write(Vec<u8>),
+        Read(Vec<u8>),
+    }
+
+    #[derive(Default)]
+    pub struct MockTransport {
+        pub script: VecDeque<Step>,
+        incoming: VecDeque<u8>,
+    }
+
+    impl MockTransport {
+        pub fn new(script: Vec<Step>) -> Self {
+            MockTransport { script: script.into(), incoming: VecDeque::new() }
+        }
+
+        pub fn finished(&self) -> bool {
+            self.script.is_empty() && self.incoming.is_empty()
+        }
+    }
+
+    impl Transport for MockTransport {
+        fn write(&mut self, data: &[u8]) -> Result<()> {
+            match self.script.pop_front() {
+                Some(Step::Write(expected)) => {
+                    assert_eq!(
+                        data.escape_ascii().to_string(),
+                        expected.escape_ascii().to_string(),
+                        "unexpected write"
+                    );
+                    Ok(())
+                }
+                other => panic!("unexpected write {:?}, script has {other:?}", data.escape_ascii().to_string()),
+            }
+        }
+
+        fn read_exact(&mut self, len: usize) -> Result<Vec<u8>> {
+            while self.incoming.len() < len {
+                match self.script.pop_front() {
+                    Some(Step::Read(d)) => self.incoming.extend(d),
+                    other => panic!("read of {len} bytes, script has {other:?}"),
+                }
+            }
+            Ok(self.incoming.drain(..len).collect())
+        }
+    }
+}
