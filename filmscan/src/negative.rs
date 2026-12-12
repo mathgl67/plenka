@@ -6,7 +6,10 @@
 //! 2. relative scene luminance from the film's contrast:
 //!    `log10(L) = (d - d_white) / gamma_film`, so the white point is L = 1;
 //! 3. the black point (scene shadows) is mapped to 0;
-//! 4. sRGB encoding for display and storage.
+//! 4. exposure: by default the scene's log-average luminance is placed at
+//!    18% grey (instead of letting the brightest highlight set it), and a
+//!    soft shoulder rolls the highlights off toward white (see [`Tone`]);
+//! 5. sRGB encoding for display and storage.
 //!
 //! `d_black` and `d_white` are percentiles of the density in the middle of
 //! the frame, so the film border left by the scan margin does not count.
@@ -26,12 +29,82 @@ pub struct BwParams {
     pub film_gamma: f32,
     /// Fraction of each side ignored when measuring black/white points.
     pub inset: f64,
+    pub tone: Tone,
 }
 
 impl Default for BwParams {
     fn default() -> Self {
-        BwParams { base: None, black_clip: 0.001, white_clip: 0.001, film_gamma: 0.6, inset: 0.04 }
+        BwParams { base: None, black_clip: 0.001, white_clip: 0.001, film_gamma: 0.6, inset: 0.04, tone: Tone::default() }
     }
+}
+
+/// Exposure and highlight roll-off, applied to scene-linear values where
+/// the white point (the brightest highlight) is 1.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tone {
+    /// Exposure in stops. `None`: automatic, putting the log-average
+    /// luminance of the frame (extreme 1% ignored) at `key`.
+    pub exposure: Option<f32>,
+    /// Target for the automatic exposure (scene-linear grey).
+    pub key: f32,
+    /// Shoulder knee: output values above it are rolled off smoothly
+    /// toward 1 instead of clipping. 1 or more disables the shoulder.
+    pub shoulder: f32,
+}
+
+impl Default for Tone {
+    fn default() -> Self {
+        Tone { exposure: None, key: 0.18, shoulder: 0.6 }
+    }
+}
+
+impl Tone {
+    /// White point = brightest highlight, no shoulder: the plain mapping.
+    pub const NONE: Tone = Tone { exposure: Some(0.0), key: 0.18, shoulder: 1.0 };
+}
+
+/// Automatic exposure range, in stops.
+const AUTO_STOPS: (f32, f32) = (-1.0, 4.0);
+
+/// Smooth shoulder: identity up to `knee`, then an exponential approach to
+/// 1 with matching slope, so nothing clips.
+pub fn shoulder(x: f32, knee: f32) -> f32 {
+    if knee >= 1.0 || x <= knee {
+        return x.clamp(0.0, 1.0);
+    }
+    let r = 1.0 - knee;
+    knee + r * (1.0 - (-(x - knee) / r).exp())
+}
+
+/// Log-average of `lum` over the inner area, ignoring the darkest and
+/// brightest 1%.
+fn log_average(lum: &[f32], w: usize, h: usize, inset: f64) -> f32 {
+    let (dx, dy) = ((w as f64 * inset) as usize, (h as f64 * inset) as usize);
+    let mut logs: Vec<f32> = (dy..h - dy)
+        .step_by(3)
+        .flat_map(|y| (dx..w - dx).step_by(3).map(move |x| y * w + x))
+        .map(|i| lum[i].max(1e-4).ln())
+        .collect();
+    if logs.is_empty() {
+        return 0.18;
+    }
+    logs.sort_by(|a, b| a.total_cmp(b));
+    let cut = logs.len() / 100;
+    let kept = &logs[cut..logs.len() - cut];
+    (kept.iter().map(|&v| v as f64).sum::<f64>() / kept.len().max(1) as f64).exp() as f32
+}
+
+/// Exposure in stops for `tone`, metering `lum` when automatic.
+fn exposure_stops(tone: &Tone, lum: &[f32], w: usize, h: usize, inset: f64) -> f32 {
+    match tone.exposure {
+        Some(s) => s,
+        None => (tone.key / log_average(lum, w, h, inset)).log2().clamp(AUTO_STOPS.0, AUTO_STOPS.1),
+    }
+}
+
+fn render(lin: &[f32], stops: f32, tone: &Tone) -> Vec<f32> {
+    let k = 2f32.powf(stops);
+    lin.iter().map(|&l| srgb_encode(shoulder(l * k, tone.shoulder))).collect()
 }
 
 #[derive(Debug, Clone)]
@@ -42,6 +115,8 @@ pub struct BwResult {
     /// Density above base mapped to black / white.
     pub d_black: f32,
     pub d_white: f32,
+    /// Exposure applied, in stops (chosen automatically or given).
+    pub exposure: f32,
 }
 
 /// Lowest transmission (after black subtraction) trusted when measuring
@@ -115,15 +190,9 @@ fn invert_plane(data: &[f32], w: usize, h: usize, black: f32, p: &BwParams) -> B
     let g = p.film_gamma.max(0.05);
     let l_black = 10f32.powf((d_black - d_white) / g);
     let scale = 1.0 / (1.0 - l_black).max(1e-6);
-    let data = img
-        .data
-        .iter()
-        .map(|&t| {
-            let l = 10f32.powf((density(t, base) - d_white) / g);
-            srgb_encode((l - l_black) * scale)
-        })
-        .collect();
-    BwResult { data, base, d_black, d_white }
+    let lin: Vec<f32> = img.data.iter().map(|&t| (10f32.powf((density(t, base) - d_white) / g) - l_black) * scale).collect();
+    let exposure = exposure_stops(&p.tone, &lin, w, h, p.inset);
+    BwResult { data: render(&lin, exposure, &p.tone), base, d_black, d_white, exposure }
 }
 
 #[derive(Debug, Clone)]
@@ -218,13 +287,24 @@ pub fn invert_color(planes: [&[f32]; 3], w: usize, h: usize, p: &ColorParams) ->
     // Per-channel contrast: the film's layers differ (blue the most), so
     // each channel gets the contrast that gives it green's exposure span.
     let green_range = ends[1].1 - ends[1].0;
+    let lin: Vec<Vec<f32>> = (0..3)
+        .map(|c| {
+            let (d_black, d_white) = ends[c];
+            let g = p.common.film_gamma.max(0.05) * (d_white - d_black) / green_range;
+            let l_black = 10f32.powf((d_black - d_white) / g);
+            let scale = 1.0 / (1.0 - l_black).max(1e-6);
+            dens[c].iter().map(|&d| (10f32.powf((d - d_white) / g) - l_black) * scale).collect()
+        })
+        .collect();
+    drop(dens);
+    // One exposure for the three channels, metered on luminance.
+    let lum: Vec<f32> = (0..n).map(|i| 0.2126 * lin[0][i] + 0.7152 * lin[1][i] + 0.0722 * lin[2][i]).collect();
+    let tone = p.common.tone;
+    let exposure = exposure_stops(&tone, &lum, w, h, p.common.inset);
+    drop(lum);
     std::array::from_fn(|c| {
         let (d_black, d_white) = ends[c];
-        let g = p.common.film_gamma.max(0.05) * (d_white - d_black) / green_range;
-        let l_black = 10f32.powf((d_black - d_white) / g);
-        let scale = 1.0 / (1.0 - l_black).max(1e-6);
-        let data = dens[c].iter().map(|&d| srgb_encode((10f32.powf((d - d_white) / g) - l_black) * scale)).collect();
-        BwResult { data, base: bases[c], d_black, d_white }
+        BwResult { data: render(&lin[c], exposure, &tone), base: bases[c], d_black, d_white, exposure }
     })
 }
 
@@ -254,7 +334,7 @@ mod tests {
         let (img, scene) = negative();
         let r = invert_bw(
             &img,
-            &BwParams { base: Some(0.85), black_clip: 0.0, white_clip: 0.0, inset: 0.0, ..Default::default() },
+            &BwParams { base: Some(0.85), black_clip: 0.0, white_clip: 0.0, inset: 0.0, tone: Tone::NONE, ..Default::default() },
         );
         assert!((r.d_black - 0.1).abs() < 0.01, "{}", r.d_black);
         assert!((r.d_white - 1.3).abs() < 0.01, "{}", r.d_white);
@@ -283,6 +363,40 @@ mod tests {
         for i in (0..img.width).step_by(17) {
             assert!((r[0].data[i] - r[1].data[i]).abs() < 0.01 && (r[0].data[i] - r[2].data[i]).abs() < 0.01);
         }
+    }
+
+    #[test]
+    fn auto_exposure_puts_the_log_average_at_the_key() {
+        let (img, _) = negative();
+        let no_shoulder = Tone { shoulder: 1.0, ..Tone::default() };
+        let r = invert_bw(
+            &img,
+            &BwParams { base: Some(0.85), black_clip: 0.0, white_clip: 0.0, inset: 0.0, tone: no_shoulder, ..Default::default() },
+        );
+        // Metered on the scene after the black point (0.01) is removed.
+        let (_, scene) = negative();
+        let lin: Vec<f32> = scene.iter().map(|l| (l - 0.01) / 0.99).collect();
+        let expected = (0.18 / log_average(&lin, img.width, img.height, 0.0)).log2();
+        assert!((r.exposure - expected).abs() < 0.05, "{} vs {expected}", r.exposure);
+        assert!(r.exposure > 0.5, "a dark-keyed ramp is brightened");
+        // Auto exposure is bounded.
+        let flat = Gray { width: 10, height: 10, dpi: 100.0, data: vec![0.5; 100] };
+        let r = invert_bw(&flat, &BwParams { base: Some(0.85), ..Default::default() });
+        assert!(r.exposure <= AUTO_STOPS.1 && r.exposure >= AUTO_STOPS.0);
+    }
+
+    #[test]
+    fn shoulder_is_smooth_and_never_clips() {
+        assert_eq!(shoulder(0.3, 0.6), 0.3);
+        let below = shoulder(0.6 - 1e-4, 0.6);
+        let above = shoulder(0.6 + 1e-4, 0.6);
+        assert!((above - below - 2e-4).abs() < 1e-5, "slope 1 at the knee");
+        // The old white point lands at 0.85: highlights keep room to roll off.
+        assert!((shoulder(1.0, 0.6) - (0.6 + 0.4 * (1.0 - (-1f32).exp()))).abs() < 1e-6);
+        assert!(shoulder(8.0, 0.6) < 1.0 && shoulder(8.0, 0.6) > 0.999);
+        let v: Vec<f32> = (0..100).map(|i| shoulder(i as f32 * 0.05, 0.6)).collect();
+        assert!(v.windows(2).all(|w| w[1] >= w[0]));
+        assert_eq!(shoulder(0.9, 1.0), 0.9);
     }
 
     #[test]

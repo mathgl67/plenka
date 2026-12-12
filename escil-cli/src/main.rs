@@ -722,6 +722,14 @@ struct ConvertArgs {
     /// Percent of pixels clipped to white
     #[arg(long, default_value_t = 0.1)]
     white_clip: f64,
+    /// Exposure of the positive: auto (log-average at 18% grey) or stops,
+    /// where 0 puts white on the brightest highlight
+    #[arg(long, default_value = "auto", value_parser = parse_exposure, allow_hyphen_values = true)]
+    exposure: ExposureArg,
+    /// Highlight shoulder knee (0..1): highlights above it roll off to white
+    /// instead of clipping; 1 disables it
+    #[arg(long, default_value_t = 0.6)]
+    shoulder: f32,
     /// Rotate the positive clockwise by 0, 90, 180 or 270 degrees
     #[arg(long, default_value_t = 0, value_parser = parse_rotation)]
     rotate: u16,
@@ -819,8 +827,15 @@ fn bw_params(a: &ConvertArgs) -> filmscan::negative::BwParams {
         film_gamma: a.film_gamma,
         black_clip: a.black_clip / 100.0,
         white_clip: a.white_clip / 100.0,
+        tone: filmscan::negative::Tone { exposure: a.exposure.0, shoulder: a.shoulder, ..Default::default() },
         ..Default::default()
     }
+}
+
+fn report_exposure(r: &filmscan::negative::BwResult, a: &ConvertArgs) {
+    let how = if a.exposure.0.is_none() { "auto" } else { "set" };
+    let knee = if a.shoulder >= 1.0 { "no shoulder".to_string() } else { format!("shoulder at {}", a.shoulder) };
+    eprintln!("  exposure {:+.2} stops ({how}), {knee}", r.exposure);
 }
 
 fn report_channel(name: &str, r: &filmscan::negative::BwResult, gamma: f32) {
@@ -885,6 +900,7 @@ fn convert(img: &escil::esci::job::Image, ir: Option<&escil::esci::job::Image>, 
     for (name, r) in ["R: ", "G: ", "B: "].iter().zip(&res) {
         report_channel(name, r, a.film_gamma);
     }
+    report_exposure(&res[0], a);
     let [r, g, b] = res;
     let rot = |d: Vec<f32>| rotate_plane(w, h, d, a.rotate);
     let ((ow, oh, r), (_, _, g), (_, _, b)) = (rot(r.data), rot(g.data), rot(b.data));
@@ -908,6 +924,7 @@ fn convert_bw(img: &escil::esci::job::Image, a: &ConvertArgs, output: &std::path
     let gray = to_gray(img);
     let r = filmscan::negative::invert_bw(&gray, &bw_params(a));
     report_channel("", &r, a.film_gamma);
+    report_exposure(&r, a);
     let mut positive = filmscan::frames::Gray { data: r.data, ..gray };
     if a.dust {
         run_dust(&mut positive, &a.dust_args);
@@ -1036,6 +1053,17 @@ fn parse_depth(s: &str) -> std::result::Result<u8, String> {
         "16" => Ok(16),
         _ => Err("depth must be 8 or 16".into()),
     }
+}
+
+/// `--exposure`: `None` is automatic.
+#[derive(Debug, Clone, Copy)]
+struct ExposureArg(Option<f32>);
+
+fn parse_exposure(s: &str) -> std::result::Result<ExposureArg, String> {
+    if s == "auto" {
+        return Ok(ExposureArg(None));
+    }
+    s.parse::<f32>().map(|v| ExposureArg(Some(v))).map_err(|_| "exposure must be auto or a number of stops".to_string())
 }
 
 fn parse_rgb(s: &str) -> std::result::Result<[f32; 3], String> {
