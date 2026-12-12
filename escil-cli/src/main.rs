@@ -117,6 +117,17 @@ enum Command {
         #[command(flatten)]
         convert: ConvertArgs,
     },
+    /// Remove dust specks from a positive gray TIFF (bright specks)
+    Dust {
+        input: PathBuf,
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Also write the filled mask (white = filled)
+        #[arg(long)]
+        mask: Option<PathBuf>,
+        #[command(flatten)]
+        dust: DustArgs,
+    },
     /// Compare the sharpness of TIFF files written by `escil scan`
     Sharpness {
         files: Vec<PathBuf>,
@@ -274,6 +285,26 @@ fn main() -> Result<()> {
         Command::Invert { input, output, convert } => {
             let img = tiff::read(&input).with_context(|| format!("read {}", input.display()))?;
             convert_bw(&img, &convert, &output)
+        }
+        Command::Dust { input, output, mask, dust } => {
+            let img = tiff::read(&input).with_context(|| format!("read {}", input.display()))?;
+            if img.color.samples_per_pixel() != 1 {
+                bail!("dust removal works on gray images for now");
+            }
+            let mut gray = to_gray(&img);
+            let rep = run_dust(&mut gray, &dust);
+            write_gray(&gray, img.color.bits_per_sample() as u8, &output)?;
+            if let Some(m) = mask {
+                let out = escil::esci::job::Image {
+                    width: img.width,
+                    height: img.height,
+                    color: ColorFormat::Gray8,
+                    resolution: img.resolution,
+                    data: rep.mask,
+                };
+                write_tiff(&out, &m)?;
+            }
+            Ok(())
         }
         Command::Sharpness { files } => {
             for f in files {
@@ -577,6 +608,63 @@ struct ConvertArgs {
     /// Bits per sample of the positive
     #[arg(long = "out-depth", default_value_t = 16, value_parser = parse_depth)]
     out_depth: u8,
+    /// Remove dust specks from the positive
+    #[arg(long)]
+    dust: bool,
+    #[command(flatten)]
+    dust_args: DustArgs,
+}
+
+#[derive(clap::Args, Clone)]
+struct DustArgs {
+    /// Largest speck removed, in mm
+    #[arg(long, default_value_t = 0.5)]
+    dust_size: f64,
+    /// Detection threshold (higher removes less), in multiples of the local texture
+    #[arg(long, default_value_t = 6.0)]
+    dust_strength: f32,
+    /// Required contrast over the speck's surroundings, in their standard deviations
+    /// (higher spares more image highlights; 0 disables)
+    #[arg(long, default_value_t = 12.0)]
+    dust_uniformity: f32,
+}
+
+fn run_dust(gray: &mut filmscan::frames::Gray, a: &DustArgs) -> filmscan::dust::DustReport {
+    let start = Instant::now();
+    let rep = filmscan::dust::remove_dust(
+        gray,
+        &filmscan::dust::DustParams {
+            max_size_mm: a.dust_size,
+            strength: a.dust_strength,
+            grow: a.dust_strength / 2.0,
+            uniformity: a.dust_uniformity,
+            ..Default::default()
+        },
+    );
+    eprintln!(
+        "  dust: {} specks removed ({} px); left alone: {} larger marks, {} on texture; {:.1} s",
+        rep.removed,
+        rep.pixels,
+        rep.skipped_large,
+        rep.skipped_textured,
+        start.elapsed().as_secs_f64()
+    );
+    rep
+}
+
+/// Write a 0..1 gray plane as an 8- or 16-bit TIFF.
+fn write_gray(g: &filmscan::frames::Gray, depth: u8, path: &std::path::Path) -> Result<()> {
+    write_plane(g.width, g.height, &g.data, depth, g.dpi as u32, path)
+}
+
+fn write_plane(w: usize, h: usize, data: &[f32], depth: u8, dpi: u32, path: &std::path::Path) -> Result<()> {
+    let (color, bytes) = if depth == 8 {
+        (ColorFormat::Gray8, data.iter().map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8).collect::<Vec<u8>>())
+    } else {
+        (ColorFormat::Gray16, data.iter().flat_map(|v| ((v.clamp(0.0, 1.0) * 65535.0).round() as u16).to_le_bytes()).collect())
+    };
+    let out = escil::esci::job::Image { width: w as u32, height: h as u32, color, resolution: dpi, data: bytes };
+    write_tiff(&out, path)
 }
 
 /// B&W negative (linear scan) to an sRGB gray positive TIFF.
@@ -603,14 +691,12 @@ fn convert_bw(img: &escil::esci::job::Image, a: &ConvertArgs, output: &std::path
         (r.d_white - r.d_black) / a.film_gamma / 2f32.log10(),
         a.film_gamma
     );
-    let (w, h, data) = rotate_plane(gray.width, gray.height, r.data, a.rotate);
-    let (color, bytes) = if a.out_depth == 8 {
-        (ColorFormat::Gray8, data.iter().map(|v| (v * 255.0).round() as u8).collect::<Vec<u8>>())
-    } else {
-        (ColorFormat::Gray16, data.iter().flat_map(|v| ((v * 65535.0).round() as u16).to_le_bytes()).collect())
-    };
-    let out = escil::esci::job::Image { width: w as u32, height: h as u32, color, resolution: img.resolution, data: bytes };
-    write_tiff(&out, output)?;
+    let mut positive = filmscan::frames::Gray { data: r.data, ..gray };
+    if a.dust {
+        run_dust(&mut positive, &a.dust_args);
+    }
+    let (w, h, data) = rotate_plane(positive.width, positive.height, positive.data, a.rotate);
+    write_plane(w, h, &data, a.out_depth, img.resolution, output)?;
     eprintln!("  positive {} x {} px in {:.1} s -> {}", w, h, start.elapsed().as_secs_f64(), output.display());
     Ok(())
 }
