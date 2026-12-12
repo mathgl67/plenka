@@ -1,0 +1,8 @@
+[package]
+name = "filmscan"
+description = "Film scan processing: negative conversion, IR dust removal (hardware-independent)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]

@@ -1,0 +1,5 @@
+/target
+# vendor sources and captures: kept locally, not committed
+/src/*.tar.gz
+/vendor/
+/captures/
