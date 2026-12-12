@@ -9,6 +9,7 @@ license = "LGPL-2.1-or-later"
 
 [workspace.dependencies]
 escil = { path = "escil" }
+filmscan = { path = "filmscan" }
 anyhow = "1"
 thiserror = "2"
 clap = { version = "4", features = ["derive"] }

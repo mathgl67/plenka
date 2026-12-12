@@ -70,6 +70,39 @@ enum Command {
         #[arg(long)]
         tpu: bool,
     },
+    /// Find the frames in a transparency unit preview TIFF
+    Frames {
+        /// Preview written by `escil scan --source tpu ...`
+        preview: PathBuf,
+        #[command(flatten)]
+        detect: DetectArgs,
+        /// Write an annotated 8-bit copy of the preview with the frames drawn
+        #[arg(long)]
+        annotate: Option<PathBuf>,
+    },
+    /// Preview the transparency unit, find the frames, scan each one
+    ScanFrames {
+        /// Output prefix: files are <prefix>-01.tiff, <prefix>-02.tiff, ...
+        #[arg(short, long, default_value = "frame")]
+        prefix: String,
+        /// Resolution of the frame scans in dpi
+        #[arg(short, long, default_value_t = 2400)]
+        resolution: u32,
+        /// Color mode
+        #[arg(long, value_enum, default_value_t = ModeArg::Color)]
+        mode: ModeArg,
+        /// Bits per channel
+        #[arg(long, default_value_t = 16, value_parser = parse_depth)]
+        depth: u8,
+        /// Gamma 1.8 instead of linear
+        #[arg(long)]
+        gamma18: bool,
+        #[command(flatten)]
+        detect: DetectArgs,
+        /// Only preview and detect, do not scan the frames
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Compare the sharpness of TIFF files written by `escil scan`
     Sharpness {
         files: Vec<PathBuf>,
@@ -134,6 +167,84 @@ fn main() -> Result<()> {
                 }
                 let st = s.status()?;
                 println!("FS F main {:#04x} main2 {:#04x} tpu {:#04x}", st.main, st.main2, st.tpu);
+            }
+            Ok(())
+        }
+        Command::Frames { preview, detect, annotate } => {
+            let img = tiff::read(&preview).with_context(|| format!("read {}", preview.display()))?;
+            let det = frames_in(&img, &detect);
+            print_frames(&det, img.resolution as f64);
+            if let Some(out) = annotate {
+                write_annotated(&img, &det, &out)?;
+                eprintln!("Annotated preview: {}", out.display());
+            }
+            Ok(())
+        }
+        Command::ScanFrames { prefix, resolution, mode, depth, gamma18, detect, dry_run } => {
+            let scanner = select(cli.device.as_deref())?;
+            if scanner.model.map(|m| m.command_set) != Some(CommandSet::Esci) {
+                bail!("scanning is only implemented for ESC/I scanners so far");
+            }
+            let mut s = Esci::new(transport(&scanner)?);
+            let film_type = match detect.film {
+                FilmArg::Positive => FilmType::Positive,
+                FilmArg::Negative => FilmType::Positive, // raw data; inversion is ours
+            };
+            let preview_req = ScanRequest {
+                source: Source::Transparency,
+                color: ColorFormat::Gray16,
+                resolution: 100,
+                gamma: escil::esci::job::gamma::LINEAR,
+                film_type,
+                ..Default::default()
+            };
+            eprintln!("Preview at 100 dpi...");
+            let preview = s.scan_image(&preview_req, &mut |_, _| {})?.context("preview cancelled")?;
+            let preview_path = PathBuf::from(format!("{prefix}-preview.tiff"));
+            write_tiff(&preview, &preview_path)?;
+            let det = frames_in(&preview, &detect);
+            print_frames(&det, preview.resolution as f64);
+            write_annotated(&preview, &det, std::path::Path::new(&format!("{prefix}-preview-frames.tiff")))?;
+            if det.frames.is_empty() {
+                bail!("no frames found; check {prefix}-preview-frames.tiff");
+            }
+            if dry_run {
+                return Ok(());
+            }
+            let color = match (mode, depth) {
+                (ModeArg::Color, 8) => ColorFormat::Rgb24,
+                (ModeArg::Color, _) => ColorFormat::Rgb48,
+                (ModeArg::Gray, 8) => ColorFormat::Gray8,
+                (ModeArg::Gray, _) => ColorFormat::Gray16,
+            };
+            let dpi = preview.resolution as f64;
+            for (i, f) in det.frames.iter().enumerate() {
+                let (l, t, w, h) = f.to_mm(dpi);
+                let req = ScanRequest {
+                    source: Source::Transparency,
+                    color,
+                    resolution,
+                    area: Some((l / 25.4, t / 25.4, w / 25.4, h / 25.4)),
+                    gamma: if gamma18 { escil::esci::job::gamma::G18 } else { escil::esci::job::gamma::LINEAR },
+                    film_type,
+                    ..Default::default()
+                };
+                let out = PathBuf::from(format!("{prefix}-{:02}.tiff", i + 1));
+                eprintln!("Frame {} of {}: {:.1} x {:.1} mm at {} dpi", i + 1, det.frames.len(), w, h, resolution);
+                let start = Instant::now();
+                let mut last = Instant::now();
+                let mut progress = |got: u64, total: u64| {
+                    if last.elapsed() > Duration::from_millis(500) || got >= total {
+                        last = Instant::now();
+                        eprint!("\r  {:>5.1}%", got as f64 * 100.0 / total.max(1) as f64);
+                    }
+                };
+                let Some(img) = s.scan_image(&req, &mut progress)? else {
+                    eprintln!("\nCancelled.");
+                    return Ok(());
+                };
+                eprintln!("\r  {} x {} px in {:.0} s -> {}", img.width, img.height, start.elapsed().as_secs_f64(), out.display());
+                write_tiff(&img, &out)?;
             }
             Ok(())
         }
@@ -403,6 +514,102 @@ enum SourceArg {
     Tpu,
     /// Transparency unit, area 2: film on the glass (V850: focus at 0.0 mm)
     Tpu2,
+}
+
+#[derive(clap::Args, Clone)]
+struct DetectArgs {
+    /// Film type: negatives have bright gaps between frames, slides dark ones
+    #[arg(long, value_enum, default_value_t = FilmArg::Negative)]
+    film: FilmArg,
+    /// Margin around each frame in mm (negative crops inside)
+    #[arg(long, default_value_t = 1.0, allow_hyphen_values = true)]
+    margin: f64,
+    /// Shortest frame in mm
+    #[arg(long, default_value_t = 15.0)]
+    min_frame: f64,
+}
+
+fn to_gray(img: &escil::esci::job::Image) -> filmscan::frames::Gray {
+    let spp = img.color.samples_per_pixel() as usize;
+    let sixteen = img.color.bits_per_sample() == 16;
+    let n = (img.width * img.height) as usize;
+    let sample = |i: usize| -> f32 {
+        if sixteen {
+            u16::from_le_bytes([img.data[2 * i], img.data[2 * i + 1]]) as f32 / 65535.0
+        } else {
+            img.data[i] as f32 / 255.0
+        }
+    };
+    let data = (0..n).map(|p| (0..spp).map(|c| sample(p * spp + c)).sum::<f32>() / spp as f32).collect();
+    filmscan::frames::Gray { width: img.width as usize, height: img.height as usize, dpi: img.resolution as f64, data }
+}
+
+fn frames_in(img: &escil::esci::job::Image, a: &DetectArgs) -> filmscan::frames::Detection {
+    let opt = filmscan::frames::Options {
+        film: match a.film {
+            FilmArg::Negative => filmscan::frames::Film::Negative,
+            FilmArg::Positive => filmscan::frames::Film::Positive,
+        },
+        margin_mm: a.margin,
+        min_frame_mm: a.min_frame,
+        ..Default::default()
+    };
+    filmscan::frames::detect(&to_gray(img), &opt)
+}
+
+fn print_frames(det: &filmscan::frames::Detection, dpi: f64) {
+    for (i, s) in det.strips.iter().enumerate() {
+        let (l, t, w, h) = s.to_mm(dpi);
+        println!("strip {}: {l:.1},{t:.1},{w:.1},{h:.1} mm  (film base {:.3})", i + 1, det.base_levels[i]);
+    }
+    for (i, f) in det.frames.iter().enumerate() {
+        let (l, t, w, h) = f.to_mm(dpi);
+        println!("frame {}: --area {l:.1},{t:.1},{w:.1},{h:.1}   ({w:.1} x {h:.1} mm)", i + 1);
+    }
+}
+
+fn write_tiff(img: &escil::esci::job::Image, path: &std::path::Path) -> Result<()> {
+    let file = std::io::BufWriter::new(std::fs::File::create(path).with_context(|| format!("create {}", path.display()))?);
+    tiff::write(file, img)?;
+    Ok(())
+}
+
+/// 8-bit gray copy with gamma 2.2, strips outlined in gray, frames in white.
+fn write_annotated(img: &escil::esci::job::Image, det: &filmscan::frames::Detection, path: &std::path::Path) -> Result<()> {
+    let g = to_gray(img);
+    let mut data: Vec<u8> = g.data.iter().map(|v| (v.max(0.0).powf(1.0 / 2.2) * 255.0).round() as u8).collect();
+    let mut outline = |r: &filmscan::frames::Rect, value: u8, thick: usize| {
+        for t in 0..thick {
+            for x in r.x..r.x + r.width {
+                for y in [r.y + t, (r.y + r.height).saturating_sub(1 + t)] {
+                    if y < g.height && x < g.width {
+                        data[y * g.width + x] = if (x / 4) % 2 == 0 { value } else { 0 };
+                    }
+                }
+            }
+            for y in r.y..r.y + r.height {
+                for x in [r.x + t, (r.x + r.width).saturating_sub(1 + t)] {
+                    if y < g.height && x < g.width {
+                        data[y * g.width + x] = if (y / 4) % 2 == 0 { value } else { 0 };
+                    }
+                }
+            }
+        }
+    };
+    for s in &det.strips {
+        outline(s, 128, 1);
+    }
+    for f in &det.frames {
+        outline(f, 255, 2);
+    }
+    let out = escil::esci::job::Image {
+        width: img.width,
+        height: img.height,
+        color: ColorFormat::Gray8,
+        resolution: img.resolution,
+        data,
+    };
+    write_tiff(&out, path)
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
