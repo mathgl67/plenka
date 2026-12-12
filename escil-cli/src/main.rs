@@ -102,30 +102,20 @@ enum Command {
         /// Only preview and detect, do not scan the frames
         #[arg(long)]
         dry_run: bool,
+        /// Also write a B&W positive of each frame (<prefix>-NN-positive.tiff)
+        #[arg(long)]
+        invert: bool,
+        /// Conversion settings (with --invert)
+        #[command(flatten)]
+        convert: ConvertArgs,
     },
     /// Convert a B&W negative scan (linear TIFF) to a positive
     Invert {
         input: PathBuf,
         #[arg(short, long)]
         output: PathBuf,
-        /// Film base transmission (0..1); default: estimated from the frame
-        #[arg(long)]
-        base: Option<f32>,
-        /// Film contrast: about 0.55-0.7 for normal development (lower = more contrast)
-        #[arg(long, default_value_t = 0.6)]
-        film_gamma: f32,
-        /// Percent of pixels clipped to black
-        #[arg(long, default_value_t = 0.1)]
-        black_clip: f64,
-        /// Percent of pixels clipped to white
-        #[arg(long, default_value_t = 0.1)]
-        white_clip: f64,
-        /// Rotate clockwise by 0, 90, 180 or 270 degrees
-        #[arg(long, default_value_t = 0, value_parser = parse_rotation)]
-        rotate: u16,
-        /// Bits per sample of the output
-        #[arg(long, default_value_t = 16, value_parser = parse_depth)]
-        depth: u8,
+        #[command(flatten)]
+        convert: ConvertArgs,
     },
     /// Compare the sharpness of TIFF files written by `escil scan`
     Sharpness {
@@ -204,7 +194,13 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
-        Command::ScanFrames { prefix, resolution, mode, depth, gamma18, detect, dry_run } => {
+        Command::ScanFrames { prefix, resolution, mode, depth, gamma18, detect, dry_run, invert, convert } => {
+            if invert && gamma18 {
+                bail!("--invert needs linear scans; drop --gamma18");
+            }
+            if invert && detect.film == FilmArg::Positive {
+                bail!("--invert is for negatives");
+            }
             let scanner = select(cli.device.as_deref())?;
             if scanner.model.map(|m| m.command_set) != Some(CommandSet::Esci) {
                 bail!("scanning is only implemented for ESC/I scanners so far");
@@ -269,43 +265,15 @@ fn main() -> Result<()> {
                 };
                 eprintln!("\r  {} x {} px in {:.0} s -> {}", img.width, img.height, start.elapsed().as_secs_f64(), out.display());
                 write_tiff(&img, &out)?;
+                if invert {
+                    convert_bw(&img, &convert, &PathBuf::from(format!("{prefix}-{:02}-positive.tiff", i + 1)))?;
+                }
             }
             Ok(())
         }
-        Command::Invert { input, output, base, film_gamma, black_clip, white_clip, rotate, depth } => {
+        Command::Invert { input, output, convert } => {
             let img = tiff::read(&input).with_context(|| format!("read {}", input.display()))?;
-            let start = Instant::now();
-            let gray = to_gray(&img);
-            let r = filmscan::negative::invert_bw(
-                &gray,
-                &filmscan::negative::BwParams {
-                    base,
-                    film_gamma,
-                    black_clip: black_clip / 100.0,
-                    white_clip: white_clip / 100.0,
-                    ..Default::default()
-                },
-            );
-            eprintln!(
-                "film base {:.3} (D {:.3}), density above base: black {:.3}, white {:.3} (range {:.2}, {:.1} stops at gamma {})",
-                r.base,
-                -r.base.log10(),
-                r.d_black,
-                r.d_white,
-                r.d_white - r.d_black,
-                (r.d_white - r.d_black) / film_gamma / 2f32.log10(),
-                film_gamma
-            );
-            let (w, h, data) = rotate_plane(gray.width, gray.height, r.data, rotate);
-            let (color, bytes) = if depth == 8 {
-                (ColorFormat::Gray8, data.iter().map(|v| (v * 255.0).round() as u8).collect::<Vec<u8>>())
-            } else {
-                (ColorFormat::Gray16, data.iter().flat_map(|v| ((v * 65535.0).round() as u16).to_le_bytes()).collect())
-            };
-            let out = escil::esci::job::Image { width: w as u32, height: h as u32, color, resolution: img.resolution, data: bytes };
-            write_tiff(&out, &output)?;
-            eprintln!("{} x {} px in {:.1} s -> {}", w, h, start.elapsed().as_secs_f64(), output.display());
-            Ok(())
+            convert_bw(&img, &convert, &output)
         }
         Command::Sharpness { files } => {
             for f in files {
@@ -590,6 +558,64 @@ mod tests {
 }
 
 #[derive(clap::Args, Clone)]
+struct ConvertArgs {
+    /// Film base transmission (0..1); default: estimated from each frame
+    #[arg(long)]
+    base: Option<f32>,
+    /// Film contrast: about 0.55-0.7 for normal development (lower = more contrast)
+    #[arg(long, default_value_t = 0.6)]
+    film_gamma: f32,
+    /// Percent of pixels clipped to black
+    #[arg(long, default_value_t = 0.1)]
+    black_clip: f64,
+    /// Percent of pixels clipped to white
+    #[arg(long, default_value_t = 0.1)]
+    white_clip: f64,
+    /// Rotate the positive clockwise by 0, 90, 180 or 270 degrees
+    #[arg(long, default_value_t = 0, value_parser = parse_rotation)]
+    rotate: u16,
+    /// Bits per sample of the positive
+    #[arg(long = "out-depth", default_value_t = 16, value_parser = parse_depth)]
+    out_depth: u8,
+}
+
+/// B&W negative (linear scan) to an sRGB gray positive TIFF.
+fn convert_bw(img: &escil::esci::job::Image, a: &ConvertArgs, output: &std::path::Path) -> Result<()> {
+    let start = Instant::now();
+    let gray = to_gray(img);
+    let r = filmscan::negative::invert_bw(
+        &gray,
+        &filmscan::negative::BwParams {
+            base: a.base,
+            film_gamma: a.film_gamma,
+            black_clip: a.black_clip / 100.0,
+            white_clip: a.white_clip / 100.0,
+            ..Default::default()
+        },
+    );
+    eprintln!(
+        "  film base {:.3} (D {:.3}), density above base: black {:.3}, white {:.3} (range {:.2}, {:.1} stops at gamma {})",
+        r.base,
+        -r.base.log10(),
+        r.d_black,
+        r.d_white,
+        r.d_white - r.d_black,
+        (r.d_white - r.d_black) / a.film_gamma / 2f32.log10(),
+        a.film_gamma
+    );
+    let (w, h, data) = rotate_plane(gray.width, gray.height, r.data, a.rotate);
+    let (color, bytes) = if a.out_depth == 8 {
+        (ColorFormat::Gray8, data.iter().map(|v| (v * 255.0).round() as u8).collect::<Vec<u8>>())
+    } else {
+        (ColorFormat::Gray16, data.iter().flat_map(|v| ((v * 65535.0).round() as u16).to_le_bytes()).collect())
+    };
+    let out = escil::esci::job::Image { width: w as u32, height: h as u32, color, resolution: img.resolution, data: bytes };
+    write_tiff(&out, output)?;
+    eprintln!("  positive {} x {} px in {:.1} s -> {}", w, h, start.elapsed().as_secs_f64(), output.display());
+    Ok(())
+}
+
+#[derive(clap::Args, Clone)]
 struct DetectArgs {
     /// Film type: negatives have bright gaps between frames, slides dark ones
     #[arg(long, value_enum, default_value_t = FilmArg::Negative)]
@@ -685,7 +711,7 @@ fn write_annotated(img: &escil::esci::job::Image, det: &filmscan::frames::Detect
     write_tiff(&out, path)
 }
 
-#[derive(Clone, Copy, clap::ValueEnum)]
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 enum FilmArg {
     Positive,
     Negative,
