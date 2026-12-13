@@ -260,6 +260,14 @@ pub(crate) struct ConvertArgs {
     /// sharpened, which spares fine grain and noise
     #[arg(long, default_value_t = 0.01, value_parser = non_negative_f32, help_heading = "Sharpness")]
     pub(crate) sharpen_threshold: f32,
+    /// -1..1: contrast around middle grey (the tones' slope times 1 +
+    /// contrast/2), on the luminance so hues stay. 0: as analysed
+    #[arg(long, default_value_t = 0.0, allow_hyphen_values = true, value_parser = unit_range_f32, help_heading = "Tone")]
+    pub(crate) contrast: f32,
+    /// -1..1: color saturation, the luminance kept (-1: gray, 1: colors
+    /// twice as far from gray). Color scans only
+    #[arg(long, default_value_t = 0.0, allow_hyphen_values = true, value_parser = unit_range_f32, help_heading = "Color")]
+    pub(crate) saturation: f32,
     /// 0..1: local tone, as a printer dodges and burns: large bright and
     /// dark areas move towards middle grey (at 1, half their distance, at
     /// most 2 stops), the detail stays. For white interiors, backlit
@@ -543,6 +551,10 @@ fn checked<T: std::str::FromStr + Into<f64> + Copy>(s: &str, ok: fn(f64) -> bool
 
 pub(crate) fn fraction_f32(s: &str) -> std::result::Result<f32, String> {
     checked(s, |v| (0.0..=1.0).contains(&v), "must be between 0 and 1")
+}
+
+pub(crate) fn unit_range_f32(s: &str) -> std::result::Result<f32, String> {
+    checked(s, |v| (-1.0..=1.0).contains(&v), "must be between -1 and 1")
 }
 
 pub(crate) fn positive_f32(s: &str) -> std::result::Result<f32, String> {

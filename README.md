@@ -164,6 +164,8 @@ files are skipped, so a glob over the roll works.
 | `--sharpen <amount>` | 0.5 | unsharp mask on the luminance (no color fringes): `0` off, `1` the detail doubled; not on DNG |
 | `--sharpen-radius <µm>` | 10 | radius on the film, so a setting looks the same at any resolution (the V850 resolves about 10 µm) |
 | `--sharpen-threshold` | 0.01 | detail fainter than this is not sharpened, which spares fine grain and noise |
+| `--contrast -1..1` | 0 | contrast around middle grey (tones' slope × 1 + contrast/2), on the luminance so hues stay |
+| `--saturation -1..1` | 0 | color saturation with the luminance kept; `-1` gives gray, `1` doubles the colors' distance from gray (color scans) |
 | `--local 0..1` | 0.5 | local tone, as a printer dodges and burns: large bright and dark areas move towards middle grey, fine detail stays (edge-preserving, no halo around windows): white interiors keep their texture, rooms against a window open up, white skies get their clouds back; `0` turns it off, `1` looks flat |
 | `--adapt 0..1` | 0 | how far each frame of a roll departs from the roll's setting towards its own black and white points and exposure, measured against the roll's typical frame; at most 0.15 density, a small part of its color cast and 1 stop; the film base and contrasts stay the roll's. Small effect; for a roll of very uneven exposures |
 | `--per-frame` | | one analysis per frame instead of one per roll |

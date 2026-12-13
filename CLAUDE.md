@@ -94,7 +94,8 @@ Three crates (Cargo workspace):
   right up, a frame turned on its own only on a strong top/bottom cue.
 - **`tone`:** `--local`: gain map from a fast guided filter of log
   luminance (base towards grey, detail kept), applied between
-  `Analysis::render_scene` and `negative::finish`.
+  `Analysis::render_scene` and `negative::finish`; `contrast_saturation`
+  (`--contrast`, `--saturation`) is applied there too, after it.
 - **`grain`:** `--grain`, `--color-noise`: guided filters on luminance
   (edge threshold from the measured grain) and on the color differences
   (guided by luminance); before the sharpening, not on DNG.

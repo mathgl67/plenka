@@ -424,7 +424,8 @@ fn render_frame(
     let black_of = |c: usize| if planes.len() == 3 { black[c] } else { 0.0 };
     let space = a.color_space.space();
     let wide = planes.len() == 3 && space != filmscan::color::Space::Srgb;
-    let mut out: Vec<Vec<f32>> = if a.local > 0.0 || wide {
+    let adjust = a.contrast != 0.0 || (a.saturation != 0.0 && planes.len() == 3);
+    let mut out: Vec<Vec<f32>> = if a.local > 0.0 || wide || adjust {
         // Local tone works on the luminance of all channels at once, and a
         // wide color space on all three: on scene-linear values.
         let mut scene: Vec<Vec<f32>> = planes.iter().enumerate().map(|(c, p)| an.render_scene(c, p, black_of(c), &tone)).collect();
@@ -438,6 +439,7 @@ fn render_frame(
                 p.iter_mut().zip(&gain).for_each(|(v, g)| *v *= g);
             }
         }
+        filmscan::tone::contrast_saturation(&mut scene, tone.key, a.contrast, a.saturation);
         if wide {
             filmscan::color::transform(&mut scene, &space.from_srgb());
         }

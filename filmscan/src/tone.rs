@@ -105,6 +105,32 @@ pub fn local_gain(lum: &[f32], w: usize, h: usize, key: f32, strength: f32) -> V
         .collect()
 }
 
+/// Global contrast and saturation (`--contrast`, `--saturation`) on
+/// scene-linear planes (1 or 3, exposure applied, white about 1):
+/// - contrast -1..1 scales the slope of the tones in log around `key`
+///   (middle grey stays): 1 + contrast / 2, so 0.5 to 1.5. It acts on the
+///   luminance, the same gain on every channel, so hues stay;
+/// - saturation -1..1 moves the colors away from the luminance (1:
+///   twice as far) or towards it (-1: gray), the luminance kept.
+pub fn contrast_saturation(planes: &mut [Vec<f32>], key: f32, contrast: f32, saturation: f32) {
+    let (contrast, saturation) = (contrast.clamp(-1.0, 1.0), saturation.clamp(-1.0, 1.0));
+    if planes.is_empty() || (contrast == 0.0 && (saturation == 0.0 || planes.len() != 3)) {
+        return;
+    }
+    let slope = 1.0 + 0.5 * contrast;
+    let key = key.max(1e-4);
+    let color = planes.len() == 3;
+    for k in 0..planes[0].len() {
+        let y = if color { 0.2126 * planes[0][k] + 0.7152 * planes[1][k] + 0.0722 * planes[2][k] } else { planes[0][k] };
+        let gain = if contrast != 0.0 && y > 1e-6 { (y / key).powf(slope - 1.0) } else { 1.0 };
+        let y = y * gain;
+        for p in planes.iter_mut() {
+            let v = p[k] * gain;
+            p[k] = if color { y + (1.0 + saturation) * (v - y) } else { v };
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -138,6 +164,35 @@ mod tests {
         assert!((at(78, 50) / at(150, 50) - 1.0).abs() < 0.15, "{} {}", at(78, 50), at(150, 50));
         // Fine texture is kept: neighbours in the room share their gain.
         assert!((at(20, 150) / at(21, 150) - 1.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn contrast_turns_around_grey_and_saturation_keeps_luminance() {
+        let lum = |p: &[Vec<f32>], k: usize| 0.2126 * p[0][k] + 0.7152 * p[1][k] + 0.0722 * p[2][k];
+        // Grey 0.18, a light 0.72 and a dark 0.045 neutral, and a color.
+        let mut p = vec![vec![0.18, 0.72, 0.045, 0.4], vec![0.18, 0.72, 0.045, 0.2], vec![0.18, 0.72, 0.045, 0.1]];
+        let before = p.clone();
+        contrast_saturation(&mut p, 0.18, 1.0, 0.0);
+        // Middle grey stays; two stops above become three, two below too.
+        assert!((p[1][0] - 0.18).abs() < 1e-6);
+        assert!((p[1][1] / 0.18).log2() > 2.9 && (p[1][2] / 0.18).log2() < -2.9);
+        // The color keeps its channel ratios (hue).
+        assert!((p[0][3] / p[2][3] - 4.0).abs() < 1e-4);
+        // Saturation: farther from luminance, same luminance; -1 is gray.
+        let mut q = before.clone();
+        contrast_saturation(&mut q, 0.18, 0.0, 0.5);
+        assert!((lum(&q, 3) - lum(&before, 3)).abs() < 1e-6);
+        assert!(q[0][3] - q[2][3] > before[0][3] - before[2][3]);
+        let mut g = before.clone();
+        contrast_saturation(&mut g, 0.18, 0.0, -1.0);
+        assert!((g[0][3] - g[2][3]).abs() < 1e-6);
+        // Off: untouched; gray pictures ignore saturation.
+        let mut o = before.clone();
+        contrast_saturation(&mut o, 0.18, 0.0, 0.0);
+        assert_eq!(o, before);
+        let mut gray = vec![vec![0.3f32, 0.6]];
+        contrast_saturation(&mut gray, 0.18, 0.0, 1.0);
+        assert_eq!(gray, vec![vec![0.3f32, 0.6]]);
     }
 
     #[test]
