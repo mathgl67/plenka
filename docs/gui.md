@@ -1,0 +1,143 @@
+# A graphical interface for escil
+
+Design notes, December 2026. Nothing here is built yet; the order of
+work is at the end.
+
+## What it is for
+
+Scanning a roll of negatives, not one picture at a time. VueScan and
+Epson Scan are built around a single preview and a single image: the
+user frames it, sets it, scans it, and starts again. A roll is different:
+its frames share a film, a development and a camera, and they should be
+rendered alike. escil already works that way on the command line
+(`scan-frames`, the roll analysis, the contact sheet); the interface
+should make that workflow quick and visible.
+
+Decided:
+- **egui** (eframe, wgpu backend), in Rust, sharing `escil-roll` and
+  `filmscan` with the command line.
+- **Linux, macOS and Windows.** A native look is welcome but not needed:
+  it must be functional and pleasant to use.
+
+## The workflow
+
+### 1. The holder
+
+- A preview of the whole holder (the 100 dpi pass `scan-frames` does),
+  with the frames found drawn on it, numbered as on the roll.
+- The frames can be corrected by hand: move an edge, split two frames
+  that touch, add a frame detection missed, drop one. The film format
+  (`--frame-size`) is chosen once for the roll and keeps them the same
+  size.
+- Holder, slot and film type are chosen here; numbering follows on from
+  the frames already scanned (`--first next`).
+
+### 2. The scan queue
+
+- Scanning shows its progress frame by frame (RGB pass, infrared pass).
+- While the next frames scan, the frames already scanned are converted
+  and appear on the light table: nobody waits for the whole holder.
+- A frame can be rescanned alone (higher resolution, more samples, a
+  dust warning) without touching the others.
+
+### 3. The light table
+
+The main view: the whole roll as a contact sheet, rendered the same way.
+This is where a wrong orientation, a crop, a dusty frame or a frame
+darker than its neighbours shows at a glance.
+- Keys to turn, mirror, exclude, mark; a click opens a frame.
+- Badges: dust found, infrared cleaning, a frame turned on its own, a
+  setting that differs from the roll's.
+
+### 4. Settings by inheritance
+
+- Settings belong to the roll: exposure, colour balance, contrast,
+  saturation, local tone, grain, sharpening, crop, orientation.
+- A frame only holds its differences from the roll, and the light table
+  shows which frames have some. Changing the roll changes every frame
+  that does not override it.
+- Every change shows at once on the light table and on the open frame:
+  the previews are rendered small, from cached data (see below).
+
+### 5. The frame
+
+- The positive large, zoom to 100 %, before/after.
+- Overlays: the dust and defects removed, the crop's edges, the picture
+  edges found.
+- The roll information (`roll.toml`) and the frame's (`[frames.N]`) are
+  edited here: title, place, date, notes.
+
+### 6. Export
+
+- Nothing is fixed: the raw scans stay, the settings are saved next to
+  them, and any frame can be rendered again when the processing improves.
+- Export presets: for instance a 16-bit TIFF for the archive and a JPEG
+  for the web (`--extra`), a DNG, the contact sheet.
+
+## Architecture
+
+```
+escil (driver)   filmscan (processing)
+        \             /
+         escil-roll (rolls: settings, scanning, conversion, outputs)
+          /                 \
+   escil-cli (escil)     escil-gui (egui)
+```
+
+- **One code path.** Whatever the command line does, the interface does
+  with the same functions; only how the user gives settings differs.
+- **Threads.** The interface thread only draws. Scanning runs on a
+  worker that owns the scanner; conversion and previews on others. They
+  report through channels (events), and the interface can cancel them.
+- **The roll document.** A roll is a folder: the raw scans (`NN.tiff`,
+  `NN-ir.tiff`), `roll.toml` (information), and a settings file next to
+  it: the roll's settings and each frame's overrides, with the frames'
+  geometry (crop, rotation). The command line can read it too, so a roll
+  set up in the interface converts the same with `escil convert`.
+- **Previews.** Opening a roll loads each frame reduced (about 1000 px)
+  and keeps what the settings do not change: the cleaned planes, the
+  borders, the side densities. The roll analysis runs once on them. A
+  change of exposure or contrast then only reruns the render, well
+  under 100 ms a frame. Full size is rendered for the open frame, in the
+  background, and for export.
+- **Colour.** Previews are shown as sRGB. Display profiles can come
+  later (the positives already carry their ICC profiles).
+
+## What escil-roll needs first
+
+In this order; each step keeps the command line's outputs byte-identical.
+
+1. **Done: the roll code is a library** (`escil-roll`, December 2026).
+2. **Progress as events.** The conversion and the scan print to stderr.
+   They should report through a callback (frame started, pass done,
+   analysis, warnings, dirt), which the command line prints as today and
+   the interface turns into progress and badges. Cancellation through the
+   same object.
+3. **Render to memory.** Split `convert_roll` into steps the interface
+   can call: load and measure a frame (cached), analyse a roll, render a
+   frame to planes, write a positive. `convert_roll` becomes their
+   composition.
+4. **Settings as data.** `ConvertArgs` has defaults (`Default`), and the
+   roll and frame settings serialize to the settings file (serde), with
+   per-frame overrides. The command line keeps its flags; they override
+   the file.
+5. **Scanning as steps.** `scan_frames_with` split likewise: preview and
+   detection, then scanning a given list of frames, with events, so the
+   interface can show and correct the frames in between.
+6. **The preview path.** Reduced loading and the render on cached data,
+   with a test that it matches the full render reduced.
+
+Then the interface itself, screen by screen in the order of the workflow,
+starting with the light table on a roll already scanned (no hardware
+needed), then the holder and the scan queue.
+
+## Points to check
+
+- **Windows and USB.** `nusb` works on Windows through WinUSB; with
+  Epson's driver installed, the scanner is claimed by it. A WinUSB driver
+  (e.g. installed with Zadig) may be needed: to test.
+- **macOS.** `nusb` works there; check that no system driver claims the
+  scanner, and code signing for distribution.
+- **Memory.** A 4800 dpi frame is about 6000 x 9000 pixels, three
+  channels in f32: about 650 MB. The interface keeps reduced planes and
+  renders full size one frame at a time.
