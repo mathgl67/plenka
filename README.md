@@ -113,6 +113,7 @@ files are skipped, so a glob over the roll works.
 | `--per-frame` | | one analysis per frame instead of one per roll |
 | `--rotate 180,90,...` | 0 | clockwise, one angle per frame, the last one repeats |
 | `--mirror` | | flip left-right first, for film scanned emulsion side up (text reads backwards) |
+| `--neutral-mids 0..1` | 1 | color: make the near-gray midtones neutral by adjusting each channel's contrast (removes midtone casts; strongly colored subjects do not count); 0 uses the density ranges only |
 | `--balance r,g,b` | 0,0,0 | color correction in stops on top of the automatic balance, e.g. `0.1,-0.15,0` removes a green cast |
 | `--black r,g,b` | measured | scanner black level; `scan-frames` measures it on the holder |
 | `--ice-width`, `--ice-threshold` | 0.4 mm, 0.08 | infrared cleaning |

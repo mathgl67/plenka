@@ -30,11 +30,15 @@ pub struct BwParams {
     /// Fraction of each side ignored when measuring black/white points.
     pub inset: f64,
     pub tone: Tone,
+    /// Color only, 0..1: how much each channel's contrast is chosen to make
+    /// the midtones neutral on average (1) rather than from its density
+    /// range between the neutral black and white points (0).
+    pub neutral_mids: f32,
 }
 
 impl Default for BwParams {
     fn default() -> Self {
-        BwParams { base: None, black_clip: 0.001, white_clip: 0.001, film_gamma: 0.6, inset: 0.04, tone: Tone::default() }
+        BwParams { base: None, black_clip: 0.001, white_clip: 0.001, film_gamma: 0.6, inset: 0.04, tone: Tone::default(), neutral_mids: 1.0 }
     }
 }
 
@@ -246,8 +250,21 @@ impl Collector {
         // each channel gets the contrast that gives it green's exposure span.
         let g = p.film_gamma.max(0.05);
         let reference = ends[if ch == 3 { 1 } else { 0 }];
-        let gammas: Vec<f32> = ends.iter().map(|&(b, w)| g * (w - b) / (reference.1 - reference.0)).collect();
-        let mut a = Analysis { bases, ends, gammas, exposure: 0.0 };
+        let mut gammas: Vec<f32> = ends.iter().map(|&(b, w)| g * (w - b) / (reference.1 - reference.0)).collect();
+        let mut mid_gammas = None;
+        let mut neutral_share = 0.0;
+        if ch == 3 {
+            let (m, share) = midtone_gammas(&dens, &self.samples, &ends, &gammas);
+            neutral_share = share;
+            if p.neutral_mids > 0.0 {
+                let s = p.neutral_mids.clamp(0.0, 1.0);
+                for c in 0..3 {
+                    gammas[c] = gammas[c].powf(1.0 - s) * m[c].powf(s);
+                }
+            }
+            mid_gammas = Some(m);
+        }
+        let mut a = Analysis { bases, ends, gammas, mid_gammas, neutral_share, exposure: 0.0 };
         let lum: Vec<f32> = (0..n)
             .map(|i| {
                 let lin = |c: usize| a.linear(c, dens[c][i]);
@@ -294,6 +311,47 @@ fn neutral_ends(dens: &[Vec<f32>], t: &[Vec<f32>], p: &BwParams) -> Vec<(f32, f3
         .collect()
 }
 
+/// Contrasts that make the near-neutral midtones neutral. With the white
+/// point fixed, the scene-linear value of a channel is 10^((d - d_white) /
+/// gamma). Pixels are kept when green is a midtone (3% to 60% of white),
+/// every channel is measurable, and they are already nearly gray with the
+/// current contrasts (each channel within 0.1 in log10, about 25%, of
+/// green): strongly colored subjects (foliage, sky, water) do not vote.
+/// Their mean log value per channel is matched to green's by choosing
+/// gamma; repeated a few times as the gray set moves. Green keeps its
+/// contrast.
+fn midtone_gammas(dens: &[Vec<f32>], t: &[Vec<f32>], ends: &[(f32, f32)], gammas: &[f32]) -> (Vec<f32>, f64) {
+    let (lo, hi) = (0.03f32.log10(), 0.6f32.log10());
+    let mut g = gammas.to_vec();
+    let total = dens[1].len().max(1);
+    let mut share = 0.0;
+    for _ in 0..4 {
+        let lv = |c: usize, i: usize, g: &[f32]| (dens[c][i] - ends[c].1) / g[c];
+        let mut sum = [0f64; 3];
+        let mut n = 0usize;
+        for i in 0..dens[1].len() {
+            let l = lv(1, i, &g);
+            if l < lo || l > hi || !(0..3).all(|c| t[c][i] >= MIN_T) {
+                continue;
+            }
+            if (lv(0, i, &g) - l).abs() > 0.1 || (lv(2, i, &g) - l).abs() > 0.1 {
+                continue;
+            }
+            n += 1;
+            for c in 0..3 {
+                sum[c] += (dens[c][i] - ends[c].1) as f64;
+            }
+        }
+        share = n as f64 / total as f64;
+        if n < 1000 {
+            return (gammas.to_vec(), share);
+        }
+        let target = sum[1] / g[1] as f64;
+        g = (0..3).map(|c| if c == 1 { g[1] } else { (sum[c] / target) as f32 }).collect();
+    }
+    (g, share)
+}
+
 /// How to turn densities into the positive, per channel, and the exposure.
 #[derive(Debug, Clone)]
 pub struct Analysis {
@@ -303,6 +361,11 @@ pub struct Analysis {
     pub ends: Vec<(f32, f32)>,
     /// Contrast used for each channel.
     pub gammas: Vec<f32>,
+    /// Color: the contrasts that would make the midtones neutral (see
+    /// `BwParams::neutral_mids`), for reporting.
+    pub mid_gammas: Option<Vec<f32>>,
+    /// Share of the sampled pixels found near-neutral for `mid_gammas`.
+    pub neutral_share: f64,
     /// Exposure in stops.
     pub exposure: f32,
 }
@@ -467,6 +530,29 @@ mod tests {
         let v: Vec<f32> = (0..100).map(|i| shoulder(i as f32 * 0.05, 0.6)).collect();
         assert!(v.windows(2).all(|w| w[1] >= w[0]));
         assert_eq!(shoulder(0.9, 1.0), 0.9);
+    }
+
+    #[test]
+    fn midtone_gammas_find_the_layer_contrasts() {
+        // Gray scene, luminance 0.01..1; layers with contrasts 0.5/0.6/0.75
+        // and white points at density 1.0/1.2/1.5 above base.
+        let truth = [0.5f32, 0.6, 0.75];
+        let ends = [(0.0, 1.0), (0.0, 1.2), (0.0, 1.5)];
+        let n = 20_000;
+        let dens: Vec<Vec<f32>> = (0..3)
+            .map(|c| (0..n).map(|i| ends[c].1 + truth[c] * (-2.0 * i as f32 / n as f32)).collect())
+            .collect();
+        let t = vec![vec![1.0f32; n]; 3];
+        // Start 10% off on red and blue.
+        let (g, share) = midtone_gammas(&dens, &t, &ends, &[0.55, 0.6, 0.68]);
+        for c in 0..3 {
+            assert!((g[c] - truth[c]).abs() < 0.01, "{c}: {} vs {}", g[c], truth[c]);
+        }
+        assert!(share > 0.5);
+        // A strongly colored scene (no pixel near gray) changes nothing.
+        let colored: Vec<Vec<f32>> = (0..3).map(|c| dens[c].iter().map(|d| d + 0.5 * c as f32).collect()).collect();
+        let (g, _) = midtone_gammas(&colored, &t, &ends, &[0.55, 0.6, 0.68]);
+        assert_eq!(g, vec![0.55, 0.6, 0.68]);
     }
 
     #[test]

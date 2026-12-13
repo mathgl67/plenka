@@ -815,6 +815,11 @@ struct ConvertArgs {
     /// instead of clipping; 1 disables it
     #[arg(long, default_value_t = 0.6)]
     shoulder: f32,
+    /// Color: 0..1, how much the per-channel contrast is set to make the
+    /// near-gray midtones neutral instead of following the film's density
+    /// ranges (removes a cast in the midtones, e.g. on Portra); 0 disables
+    #[arg(long, default_value_t = 1.0)]
+    neutral_mids: f32,
     /// Color correction in stops per channel, r,g,b, on top of the automatic
     /// balance (e.g. 0,-0.2,0 removes green; +0.1,0,-0.1 warms)
     #[arg(long, value_parser = parse_rgb, allow_hyphen_values = true)]
@@ -925,6 +930,7 @@ fn bw_params(a: &ConvertArgs) -> filmscan::negative::BwParams {
         film_gamma: a.film_gamma,
         black_clip: a.black_clip / 100.0,
         white_clip: a.white_clip / 100.0,
+        neutral_mids: a.neutral_mids,
         tone: filmscan::negative::Tone { exposure: a.exposure.0, shoulder: a.shoulder, balance: a.balance.unwrap_or([0.0; 3]), ..Default::default() },
         ..Default::default()
     }
@@ -944,6 +950,9 @@ fn report_analysis(an: &filmscan::negative::Analysis, a: &ConvertArgs) {
             (d_white - d_black) / an.gammas[c] / 2f32.log10(),
             an.gammas[c]
         );
+    }
+    if let Some(m) = &an.mid_gammas {
+        eprintln!("  contrast for neutral midtones: R {:.2}, G {:.2}, B {:.2} ({:.0}% of pixels near gray)", m[0], m[1], m[2], an.neutral_share * 100.0);
     }
     let how = if a.exposure.0.is_none() { "auto" } else { "set" };
     let knee = if a.shoulder >= 1.0 { "no shoulder".to_string() } else { format!("shoulder at {}", a.shoulder) };
