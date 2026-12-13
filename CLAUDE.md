@@ -128,7 +128,10 @@ a library (the GUI is to use it too).
   on the mock. **`device.rs`:** opening the scanner.
 - **`convert.rs`:** `convert_roll`, a two-pass roll conversion: analyse
   every frame, then render. It returns per-frame `Dirt` for the
-  dusty-frame warnings.
+  dusty-frame warnings. Its steps are public for the GUI:
+  `measure_frame` → `Measured`, `analyse_roll` → `RollAnalysis`,
+  `load_frame`, `render` → `Rendered` (planes in memory),
+  `write_positive`.
 - **`output.rs`:** TIFF, JPEG and DNG writers.
 - **`tiff.rs`:** minimal TIFF reader and writer, raw scans with their
   `ScanMeta` (scanner, date, place in the holder), plus a generic IFD

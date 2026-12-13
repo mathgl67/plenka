@@ -262,6 +262,18 @@ impl Collector {
         self.ranges.push(first..self.samples[0].len());
     }
 
+    /// Add the frames of `other`, in their order, as if they had been added
+    /// here: frames measured one at a time (and kept) make a roll.
+    pub fn merge(&mut self, other: &Collector) {
+        assert_eq!(other.channels, self.channels, "a roll is all gray or all color");
+        let shift = self.samples[0].len();
+        self.bases.extend(other.bases.iter().cloned());
+        for (mine, theirs) in self.samples.iter_mut().zip(&other.samples) {
+            mine.extend_from_slice(theirs);
+        }
+        self.ranges.extend(other.ranges.iter().map(|r| r.start + shift..r.end + shift));
+    }
+
     /// The analysis of everything added. `bases`: film base per channel to
     /// use instead of the frames' median.
     pub fn analyze(&self, p: &BwParams, bases: Option<&[f32]>) -> Analysis {
@@ -658,6 +670,23 @@ mod tests {
         for i in (0..img.width).step_by(17) {
             assert!((r[0].data[i] - r[1].data[i]).abs() < 0.01 && (r[0].data[i] - r[2].data[i]).abs() < 0.01);
         }
+    }
+
+    #[test]
+    fn frames_collected_apart_then_merged_make_the_same_roll() {
+        let frames: Vec<Gray> = [0.0, -0.3, 0.2].iter().map(|&shift| negative_of(move |t| (t + shift).clamp(0.0, 1.0) * 0.9).0).collect();
+        let mut whole = Collector::new(&[0.0], 0.1);
+        let mut merged = Collector::new(&[0.0], 0.1);
+        for f in &frames {
+            whole.add(&[&f.data], f.width, f.height);
+            let mut one = Collector::new(&[0.0], 0.1);
+            one.add(&[&f.data], f.width, f.height);
+            merged.merge(&one);
+        }
+        let p = BwParams::default();
+        assert_eq!((merged.frames(), &merged.samples, &merged.ranges), (3, &whole.samples, &whole.ranges));
+        assert_eq!(merged.analyze(&p, None), whole.analyze(&p, None));
+        assert_eq!(merged.adapt(&whole.analyze(&p, None), &p, 1.0), whole.adapt(&whole.analyze(&p, None), &p, 1.0));
     }
 
     /// Auto exposure of `img` with no clipping and no shoulder, and the

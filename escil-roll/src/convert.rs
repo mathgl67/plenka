@@ -227,6 +227,112 @@ pub fn refs(planes: &[Vec<f32>]) -> Vec<&[f32]> {
     planes.iter().map(|p| &p[..]).collect()
 }
 
+/// What the analysis pass measures on a frame: all the roll's analysis
+/// needs from it, small enough to keep for every frame of a roll.
+#[derive(Debug, Clone)]
+pub struct Measured {
+    /// The frame's samples for the roll's analysis (one frame).
+    pub samples: filmscan::negative::Collector,
+    /// The infrared defects, found once, repaired again for the render.
+    pub mask: Option<Vec<u8>>,
+    /// The borders found around the picture (`--crop auto`).
+    pub borders: Option<filmscan::crop::Borders>,
+    /// The lean corrected (`--deskew auto`).
+    pub skew: Option<filmscan::deskew::Skew>,
+    /// How bright each side is, for `--rotate auto`.
+    pub light: [f64; 4],
+    /// How dusty the frame is, when its infrared pass was measured.
+    pub dirt: Option<Dirt>,
+}
+
+/// An empty collector for frames with `planes`' channels.
+fn collector(planes: &[Vec<f32>], a: &ConvertArgs) -> filmscan::negative::Collector {
+    let black = if planes.len() == 3 { a.black.unwrap_or([0.0; 3]).to_vec() } else { vec![0.0] };
+    filmscan::negative::Collector::new(&black, bw_params(a).inset)
+}
+
+/// `--base` must give one value per channel; `--black` is for color.
+fn check_base(channels: usize, a: &ConvertArgs, r: &dyn Report) -> Result<()> {
+    if channels == 1 && a.black.is_some() {
+        r.line("  note: --black is for color scans; ignored on this gray scan".to_string());
+    }
+    match &a.base {
+        Some(b) if b.0.len() != channels => {
+            bail!("--base needs {} for {} scans", if channels == 3 { "r,g,b" } else { "one value" }, if channels == 3 { "color" } else { "gray" })
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The analysis pass on one frame of a roll: load it (infrared cleaning,
+/// deskew, borders) and keep what the roll's analysis needs.
+pub fn measure_frame(f: &RollFrame, a: &ConvertArgs, r: &dyn Report) -> Result<Measured> {
+    let frame = load_frame(f, a, f.mask.as_deref(), None, r)?;
+    check_base(frame.planes.len(), a, r)?;
+    let mut samples = collector(&frame.planes, a);
+    samples.add(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize);
+    if let Some(s) = frame.skew {
+        let axes: Vec<String> = [("horizontal edges", s.horizontal), ("vertical edges", s.vertical)]
+            .iter()
+            .filter(|(_, a)| a.abs() >= filmscan::deskew::MIN_DEGREES)
+            .map(|(n, a)| format!("{n} {:+.2}°", -a))
+            .collect();
+        r.line(format!("  straightened: {}", axes.join(", ")));
+    }
+    Ok(Measured { light: side_light(&frame), samples, mask: frame.mask, borders: frame.borders, skew: frame.skew, dirt: frame.dirt })
+}
+
+/// The roll's rendering, from its frames' measurements: one analysis
+/// (or one per frame around it, `--adapt`), one picture size, the
+/// rotations.
+#[derive(Debug, Clone)]
+pub struct RollAnalysis {
+    pub analysis: filmscan::negative::Analysis,
+    /// `--adapt`: each frame's own, around the roll's.
+    pub adapted: Option<Vec<filmscan::negative::Analysis>>,
+    /// The size (mm) of the frames' pictures, where known.
+    pub size: (Option<f64>, Option<f64>),
+    /// Each frame's rotation, degrees.
+    pub rotations: Vec<u16>,
+}
+
+impl RollAnalysis {
+    /// The analysis frame `i` is rendered with.
+    pub fn of_frame(&self, i: usize) -> &filmscan::negative::Analysis {
+        self.adapted.as_ref().map_or(&self.analysis, |f| &f[i])
+    }
+
+    /// Where the picture of a frame lies in its scan (`--crop auto`).
+    pub fn picture(&self, m: &Measured) -> Option<filmscan::frames::Rect> {
+        m.borders.map(|b| b.place(self.size))
+    }
+}
+
+/// Analyse a roll from its frames' measurements (`measured[i]` is
+/// `frames[i]`'s), and report it.
+pub fn analyse_roll(frames: &[RollFrame], measured: &[Measured], a: &ConvertArgs, r: &dyn Report) -> Result<RollAnalysis> {
+    let params = bw_params(a);
+    let Some(first) = measured.first() else { bail!("nothing to convert") };
+    let mut col = first.samples.clone();
+    for m in &measured[1..] {
+        col.merge(&m.samples);
+    }
+    let analysis = col.analyze(&params, a.base.as_ref().map(|b| &b.0[..]));
+    r.line("Roll:".to_string());
+    report_analysis(&analysis, a, r);
+    // One camera gate: the frames' pictures have one size, which places
+    // the edges a frame could not find.
+    let found: Vec<_> = measured.iter().filter_map(|m| m.borders).collect();
+    let size = picture_size(&found, a);
+    if let (Some(w), Some(h)) = size {
+        r.line(format!("  picture {w:.1} x {h:.1} mm"));
+    }
+    let lights: Vec<[f64; 4]> = measured.iter().map(|m| m.light).collect();
+    let rotations = rotations(a, &lights, frames, 0, r);
+    let adapted = (a.adapt > 0.0).then(|| col.adapt(&analysis, &params, a.adapt));
+    Ok(RollAnalysis { analysis, adapted, size, rotations })
+}
+
 /// Negatives (linear scans) to positives (TIFF, JPEG or DNG): gray for gray scans,
 /// RGB for color ones.
 ///
@@ -234,7 +340,8 @@ pub fn refs(planes: &[Vec<f32>]) -> Vec<&[f32]> {
 /// contrast, exposure: see [`filmscan::negative::Collector`]) so the whole
 /// roll gets one rendering, like prints made at one enlarger setting; with
 /// `--per-frame`, each frame gets its own. A roll is read twice: once to
-/// analyse, once to render.
+/// measure ([`measure_frame`], then [`analyse_roll`]), once to render
+/// ([`load_frame`], [`render`], [`write_positive`]).
 ///
 /// Returns how dusty each frame is, when the cleaning measured it
 /// (infrared pass, or `--dust` on B&W).
@@ -245,108 +352,62 @@ pub fn convert_roll(frames: &[RollFrame], a: &ConvertArgs, r: &dyn Report) -> Re
     if a.resize.is_some() && frames.iter().any(|f| f.format(a) == OutFormat::Dng) {
         bail!("--resize does not apply to DNG (a raw file is kept at full size); use --extra for a reduced copy");
     }
-    let params = bw_params(a);
     // What the photographer wrote about the roll, for the positives'
     // metadata and the contact sheet. Read first: a mistake in it should
     // stop before the long work.
     let roll = crate::roll::Roll::find(a.roll.as_deref(), &frames[0].input)?;
     roll.notes.iter().for_each(|n| r.line(n.clone()));
     let mut tiles: Vec<contact::Tile> = Vec::new();
-    let mut render = |i: usize, rotation: u16, an: &filmscan::negative::Analysis, frame: Loaded| -> Result<Option<Dirt>> {
-        let number = crate::roll::frame_number(&frames[i].input, i);
-        let (dirt, tile) = render_frame(&frames[i], rotation, an, frame, a, number, &roll, i, r)?;
-        tiles.extend(tile);
-        Ok(dirt)
-    };
-    let collector = |planes: &[Vec<f32>]| {
-        let black = if planes.len() == 3 { a.black.unwrap_or([0.0; 3]).to_vec() } else { vec![0.0] };
-        filmscan::negative::Collector::new(&black, params.inset)
-    };
-    let analyze = |col: &filmscan::negative::Collector| col.analyze(&params, a.base.as_ref().map(|b| &b.0[..]));
-    // `--base` must give one value per channel; `--black` is for color.
-    let check_base = |channels: usize| -> Result<()> {
-        if channels == 1 && a.black.is_some() {
-            r.line("  note: --black is for color scans; ignored on this gray scan".to_string());
-        }
-        match &a.base {
-            Some(b) if b.0.len() != channels => {
-                bail!("--base needs {} for {} scans", if channels == 3 { "r,g,b" } else { "one value" }, if channels == 3 { "color" } else { "gray" })
-            }
-            _ => Ok(()),
-        }
+    // Render frame `i` and write its positive; the dust `--dust` found.
+    let mut finish = |i: usize, frame: Loaded, an: &filmscan::negative::Analysis, rotation: u16| -> Result<Option<Dirt>> {
+        let start = Instant::now();
+        let f = &frames[i];
+        let number = crate::roll::frame_number(&f.input, i);
+        let mut done = render(frame, an, rotation, f.format(a), a, number, r)?;
+        write_positive(&done, f, a, &roll, number, i, start, r)?;
+        tiles.extend(done.tile.take());
+        Ok(done.dirt)
     };
 
     let mut dirt = Vec::with_capacity(frames.len());
     if a.per_frame || frames.len() == 1 {
+        // Each frame alone, read once.
         for (i, f) in frames.iter().enumerate() {
             frame_event(r, Pass::Render, i, frames.len(), f)?;
             let frame = load_frame(f, a, f.mask.as_deref(), None, r)?;
-            check_base(frame.planes.len())?;
-            let mut col = collector(&frame.planes);
+            check_base(frame.planes.len(), a, r)?;
+            let mut col = collector(&frame.planes, a);
             col.add(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize);
-            let an = analyze(&col);
+            let an = col.analyze(&bw_params(a), a.base.as_ref().map(|b| &b.0[..]));
             report_analysis(&an, a, r);
             let rotation = rotations(a, &[side_light(&frame)], frames, i, r)[0];
             let ice_dirt = frame.dirt;
-            dirt.push(render(i, rotation, &an, frame)?.or(ice_dirt));
+            dirt.push(finish(i, frame, &an, rotation)?.or(ice_dirt));
         }
         write_contact(frames, tiles, &roll, a, r)?;
         return Ok(dirt);
     }
 
     r.line(format!("Analysing {} frames as one roll...", frames.len()));
-    let mut col: Option<filmscan::negative::Collector> = None;
-    let mut masks = Vec::with_capacity(frames.len());
-    let mut borders = Vec::with_capacity(frames.len());
-    let mut lights = Vec::with_capacity(frames.len());
+    let mut measured: Vec<Measured> = Vec::with_capacity(frames.len());
     for (i, f) in frames.iter().enumerate() {
         frame_event(r, Pass::Analysis, i, frames.len(), f)?;
-        let frame = load_frame(f, a, f.mask.as_deref(), None, r)?;
-        check_base(frame.planes.len())?;
-        let c = col.get_or_insert_with(|| collector(&frame.planes));
-        if c.channels() != frame.planes.len() {
+        let m = measure_frame(f, a, r)?;
+        if measured.first().is_some_and(|first| first.samples.channels() != m.samples.channels()) {
             bail!("{}: a roll is all gray or all color", f.input.display());
         }
-        c.add(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize);
-        if let Some(s) = frame.skew {
-            let axes: Vec<String> = [("horizontal edges", s.horizontal), ("vertical edges", s.vertical)]
-                .iter()
-                .filter(|(_, a)| a.abs() >= filmscan::deskew::MIN_DEGREES)
-                .map(|(n, a)| format!("{n} {:+.2}°", -a))
-                .collect();
-            r.line(format!("  straightened: {}", axes.join(", ")));
-        }
-        lights.push(side_light(&frame));
-        masks.push(frame.mask);
-        borders.push(frame.borders);
-        dirt.push(frame.dirt);
+        measured.push(m);
     }
-    let an = analyze(col.as_ref().unwrap());
-    r.line("Roll:".to_string());
-    report_analysis(&an, a, r);
-    // One camera gate: the frames' pictures have one size, which places
-    // the edges a frame could not find.
-    let found: Vec<_> = borders.iter().flatten().copied().collect();
-    let size = picture_size(&found, a);
-    if let (Some(w), Some(h)) = size {
-        r.line(format!("  picture {w:.1} x {h:.1} mm"));
-    }
-    let rotation = rotations(a, &lights, frames, 0, r);
-    // --adapt: each frame's own settings, around the roll's.
-    let adapted = (a.adapt > 0.0).then(|| col.as_ref().unwrap().adapt(&an, &params, a.adapt));
+    let roll_an = analyse_roll(frames, &measured, a, r)?;
     for (i, f) in frames.iter().enumerate() {
         frame_event(r, Pass::Render, i, frames.len(), f)?;
-        let frame = load_frame(f, a, masks[i].as_deref(), borders[i].map(|b| b.place(size)), r)?;
-        let an = match &adapted {
-            Some(f) => {
-                report_adapted(&an, &f[i], r);
-                &f[i]
-            }
-            None => &an,
-        };
-        if let Some(d) = render(i, rotation[i], an, frame)? {
-            dirt[i] = Some(d);
+        let m = &measured[i];
+        let frame = load_frame(f, a, m.mask.as_deref(), roll_an.picture(m), r)?;
+        if let Some(adapted) = &roll_an.adapted {
+            report_adapted(&roll_an.analysis, &adapted[i], r);
         }
+        let d = finish(i, frame, roll_an.of_frame(i), roll_an.rotations[i])?;
+        dirt.push(d.or(m.dirt));
     }
     write_contact(frames, tiles, &roll, a, r)?;
     Ok(dirt)
@@ -432,27 +493,32 @@ fn side_name(s: filmscan::orient::Side) -> &'static str {
     }
 }
 
-/// Render one frame of a roll with the roll's analysis `an`, rotated by
-/// `rotation`, and write its positive. Returns the dust measured by
-/// `--dust` (B&W).
-/// `number`: the frame's number on the roll; `roll`: what `roll.toml`
-/// says, written in the positive's XMP.
-#[allow(clippy::too_many_arguments)]
-fn render_frame(
-    f: &RollFrame,
-    rotation: u16,
-    an: &filmscan::negative::Analysis,
-    frame: Loaded,
-    a: &ConvertArgs,
-    number: u32,
-    roll: &crate::roll::Roll,
-    index: usize,
-    r: &dyn Report,
-) -> Result<(Option<Dirt>, Option<contact::Tile>)> {
-    let start = Instant::now();
+/// A frame rendered in memory, ready to be written or shown.
+pub struct Rendered {
+    /// The positive: values in the color space's encoding, 0..1, after
+    /// grain reduction and sharpening, turned and mirrored; `width` x
+    /// `height`. `None` for a DNG without reduced copies.
+    pub planes: Option<Vec<Vec<f32>>>,
+    /// For a DNG: scene-linear values, turned and mirrored.
+    pub linear: Option<Vec<Vec<f32>>>,
+    pub width: usize,
+    pub height: usize,
+    /// The scan's resolution.
+    pub dpi: u32,
+    pub space: filmscan::color::Space,
+    /// The exposure rendered (stops), for the DNG.
+    pub exposure: f32,
+    /// The dust `--dust` removed (B&W).
+    pub dirt: Option<Dirt>,
+    /// The frame for the contact sheet (`--contact`), as on the film.
+    pub tile: Option<contact::Tile>,
+}
+
+/// Render a loaded frame with analysis `an`, turned by `rotation`, for a
+/// positive in `format`; `number` is its number on the roll.
+pub fn render(frame: Loaded, an: &filmscan::negative::Analysis, rotation: u16, format: OutFormat, a: &ConvertArgs, number: u32, r: &dyn Report) -> Result<Rendered> {
     let Loaded { img, planes, .. } = frame;
     let tone = bw_params(a).tone;
-    let format = f.format(a);
     let (w, h) = (img.width as usize, img.height as usize);
     let black = a.black.unwrap_or([0.0; 3]);
     let black_of = |c: usize| if planes.len() == 3 { black[c] } else { 0.0 };
@@ -501,11 +567,11 @@ fn render_frame(
         }
     }
     // The rendered positive is written, or its reduced copies are.
-    if linear.is_none() || !a.extra.is_empty() {
+    let display = linear.is_none() || !a.extra.is_empty();
+    if display {
         filmscan::grain::reduce(&mut out, w, h, img.resolution as f64, a.grain, a.color_noise);
         filmscan::sharpen::unsharp(&mut out, w, h, img.resolution as f64, a.sharpen, a.sharpen_radius, a.sharpen_threshold);
     }
-    let xmp = crate::xmp::packet(roll, number);
     // The contact sheet shows the frame as on the film: before rotation.
     // The sheet's images are sRGB.
     let tile = a.contact.is_some().then(|| contact::tile(&filmscan::color::to_srgb(&out, space), w, h, img.resolution, a.mirror, number, a.crop == CropArg::None));
@@ -513,16 +579,45 @@ fn render_frame(
     let orient = |planes: Vec<Vec<f32>>| -> Vec<Vec<f32>> {
         planes.into_iter().map(|d| rotate_plane(w, h, mirror_plane(w, d, a.mirror), rotation).2).collect()
     };
+    Ok(Rendered {
+        planes: display.then(|| orient(out)),
+        linear: linear.map(orient),
+        width: ow,
+        height: oh,
+        dpi: img.resolution,
+        space,
+        exposure: an.exposure,
+        dirt,
+        tile,
+    })
+}
+
+/// Write the positive of frame `f` (number `number`, `index` in the
+/// roll), and its reduced copies (`--extra`); `start`: when its work
+/// began, for the report.
+#[allow(clippy::too_many_arguments)]
+pub fn write_positive(
+    p: &Rendered,
+    f: &RollFrame,
+    a: &ConvertArgs,
+    roll: &crate::roll::Roll,
+    number: u32,
+    index: usize,
+    start: Instant,
+    r: &dyn Report,
+) -> Result<()> {
+    let format = f.format(a);
+    let (ow, oh, space) = (p.width, p.height, p.space);
+    let xmp = crate::xmp::packet(roll, number);
     // A reduced size keeps the print size: the resolution scales with it.
-    let dpi_at = |nw: usize| ((img.resolution as f64 * nw as f64 / ow as f64).round() as u32).max(1);
-    let out = (linear.is_none() || !a.extra.is_empty()).then(|| orient(out));
-    let (pw, ph) = match linear {
+    let dpi_at = |nw: usize| ((p.dpi as f64 * nw as f64 / ow as f64).round() as u32).max(1);
+    let (pw, ph) = match &p.linear {
         Some(lin) => {
-            write_linear_dng(&orient(lin), ow, oh, img.resolution, an.exposure, xmp.as_deref(), &f.output)?;
+            write_linear_dng(lin, ow, oh, p.dpi, p.exposure, xmp.as_deref(), &f.output)?;
             (ow, oh)
         }
         None => {
-            let full = out.as_ref().expect("rendered");
+            let full = p.planes.as_ref().expect("rendered");
             let reduced = a.resize.map(|px| filmscan::resize::reduce(full, ow, oh, px as usize, space));
             let (planes, pw, ph) = match &reduced {
                 Some((p, w, h)) => (p, *w, *h),
@@ -533,7 +628,7 @@ fn render_frame(
         }
     };
     r.event(Event::Positive { index, output: &f.output, width: pw, height: ph, format, seconds: start.elapsed().as_secs_f64() });
-    if let Some(full) = &out {
+    if let Some(full) = &p.planes {
         for e in &a.extra {
             let (planes, ew, eh) = filmscan::resize::reduce(full, ow, oh, e.long_edge as usize, space);
             let path = extra_path(&f.output, e);
@@ -541,7 +636,7 @@ fn render_frame(
             r.line(format!("  reduced {} x {} px ({:?}) -> {}", ew, eh, e.format, path.display()));
         }
     }
-    Ok((dirt, tile))
+    Ok(())
 }
 
 /// Where a reduced copy of `positive` goes: `<positive>-<PX>.<ext>`.
@@ -593,6 +688,7 @@ pub fn convert_files(inputs: Vec<PathBuf>, output: PathBuf, no_ice: bool, args: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::progress::Stderr;
     use crate::testutil::tmp_dir;
     use escil::esci::job::Image;
 
@@ -782,6 +878,34 @@ mod tests {
         assert!(err.downcast_ref::<Cancelled>().is_some(), "{err}");
         assert_eq!(*rec.frames.borrow(), [(Pass::Analysis, 0)]);
         assert!(!d.join("a-stopped.tiff").exists());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn the_steps_render_in_memory_what_the_roll_writes() {
+        let d = tmp_dir("steps");
+        let (w, h) = (120, 80);
+        save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, 0.0)), &d.join("a.tiff"));
+        save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, -0.4)), &d.join("b.tiff"));
+        let frames: Vec<RollFrame> =
+            ["a", "b"].iter().map(|n| RollFrame { input: d.join(format!("{n}.tiff")), ir: None, output: d.join(format!("{n}-pos.tiff")), mask: None }).collect();
+        let a = args(&["--adapt", "0.5", "--rotate", "90"]);
+        convert_roll(&frames, &a, &Stderr).unwrap();
+        // The interface's way: measure each frame (kept), analyse the
+        // roll, render a frame in memory.
+        let measured: Vec<Measured> = frames.iter().map(|f| measure_frame(f, &a, &Stderr).unwrap()).collect();
+        let roll = analyse_roll(&frames, &measured, &a, &Stderr).unwrap();
+        let frame = load_frame(&frames[1], &a, measured[1].mask.as_deref(), roll.picture(&measured[1]), &Stderr).unwrap();
+        let shown = render(frame, roll.of_frame(1), roll.rotations[1], OutFormat::Tiff, &a, 2, &Stderr).unwrap();
+        let planes = shown.planes.unwrap();
+        // The same pixels as the positive written, turned.
+        let written = tiff::read(&d.join("b-pos.tiff")).unwrap();
+        assert_eq!((shown.width, shown.height), (written.width as usize, written.height as usize));
+        assert_eq!((shown.width, shown.height), (h as usize, w as usize));
+        for (c, mem) in planes.iter().enumerate() {
+            let file = plane(&written, c);
+            assert!(mem.iter().zip(&file).all(|(m, f)| (m.clamp(0.0, 1.0) - f).abs() <= 1.0 / 65535.0));
+        }
         std::fs::remove_dir_all(&d).unwrap();
     }
 

@@ -115,10 +115,15 @@ In this order; each step keeps the command line's outputs byte-identical.
    is asked before each frame and during scan transfers, and the work then
    ends with the `Cancelled` error. Lines are still text: the interface
    will need the measurements (analysis, dirt) as data in step 3.
-3. **Render to memory.** Split `convert_roll` into steps the interface
-   can call: load and measure a frame (cached), analyse a roll, render a
-   frame to planes, write a positive. `convert_roll` becomes their
-   composition.
+3. **Done: render to memory.** `convert_roll` is the composition of
+   steps the interface calls: `measure_frame` (a frame's `Measured`:
+   samples, infrared mask, borders, lean, side light, dirt; kept per
+   frame), `analyse_roll` (a `RollAnalysis` from the measurements:
+   analysis, `--adapt`, picture size, rotations), `load_frame` with
+   `RollAnalysis::picture`, `render` (a `Rendered`: planes in memory,
+   turned) and `write_positive`. Changing a frame's measurement or
+   adding one only re-runs `analyse_roll`, which is fast
+   (`Collector::merge`).
 4. **Settings as data.** `ConvertArgs` has defaults (`Default`), and the
    roll and frame settings serialize to the settings file (serde), with
    per-frame overrides. The command line keeps its flags; they override
