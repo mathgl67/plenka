@@ -451,6 +451,9 @@ fn render_frame(
             filmscan::dust::fill(&mut lin[0], w, h, &rep.mask);
         }
     }
+    if linear.is_none() {
+        filmscan::sharpen::unsharp(&mut out, w, h, img.resolution as f64, a.sharpen, a.sharpen_radius, a.sharpen_threshold);
+    }
     let xmp = crate::xmp::packet(roll, number);
     // The contact sheet shows the frame as on the film: before rotation.
     let tile = a.contact.is_some().then(|| contact::tile(&out, w, h, img.resolution, a.mirror, number));

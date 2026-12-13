@@ -240,6 +240,18 @@ pub(crate) struct ConvertArgs {
     /// the picture size for the crop when the roll cannot measure it.
     #[arg(skip)]
     pub(crate) frame_size: Option<filmscan::frames::FrameSize>,
+    /// Sharpening: unsharp mask on the luminance, amount of detail added
+    /// (0 off, 0.5 moderate, 1 the detail doubled). Not on DNG
+    #[arg(long, default_value_t = 0.0, value_parser = non_negative_f32, help_heading = "Sharpness")]
+    pub(crate) sharpen: f32,
+    /// Sharpening radius on the film, in µm (the same look at any
+    /// resolution; the V850 resolves about 10 µm)
+    #[arg(long, default_value_t = 10.0, value_parser = positive_f32, help_heading = "Sharpness")]
+    pub(crate) sharpen_radius: f32,
+    /// Detail fainter than this (0..1 of the output range) is not
+    /// sharpened, which spares fine grain and noise
+    #[arg(long, default_value_t = 0.01, value_parser = non_negative_f32, help_heading = "Sharpness")]
+    pub(crate) sharpen_threshold: f32,
     /// 0..1: local tone, as a printer dodges and burns: large bright and
     /// dark areas move towards middle grey (at 1, half their distance, at
     /// most 2 stops), the detail stays. For white interiors, backlit

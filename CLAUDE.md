@@ -95,6 +95,8 @@ Three crates (Cargo workspace):
 - **`tone`:** `--local`: gain map from a fast guided filter of log
   luminance (base towards grey, detail kept), applied between
   `Analysis::render_scene` and `negative::finish`.
+- **`sharpen`:** `--sharpen`: unsharp mask on the encoded luminance,
+  radius in µm on the film, soft threshold; not on DNG.
 - **`dust`:** speck removal for B&W, which has no infrared.
 
 ### `escil-cli`: the `escil` binary
