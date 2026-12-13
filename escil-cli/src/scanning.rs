@@ -224,7 +224,7 @@ pub(crate) fn scan_frames(a: ScanFramesArgs) -> Result<()> {
     check_scan_options(SourceArg::Holder, Some(a.detect.film), a.mode, a.ice)?;
     let scanner = select(a.device.get())?;
     check_scanner(scanner.model, SourceArg::Holder, a.ice)?;
-    scan_frames_with(&mut Esci::new(transport(&scanner)?), &a)?;
+    scan_frames_with(&mut Esci::new(transport(&scanner)?), &a, scanner.model.map(|m| m.name))?;
     Ok(())
 }
 
@@ -254,9 +254,10 @@ pub(crate) fn frame_request(a: &ScanFramesArgs, (l, t, w, h): (f64, f64, f64, f6
     }
 }
 
-/// `scan-frames` on an open scanner, options already checked. Returns
-/// the dusty-frame measures it reported.
-pub(crate) fn scan_frames_with<T: Transport>(s: &mut Esci<T>, a: &ScanFramesArgs) -> Result<Vec<(usize, String, Dirt)>> {
+/// `scan-frames` on an open scanner, options already checked. `scanner`:
+/// its model name, recorded in each frame's TIFF. Returns the dusty-frame
+/// measures it reported.
+pub(crate) fn scan_frames_with<T: Transport>(s: &mut Esci<T>, a: &ScanFramesArgs, scanner: Option<&str>) -> Result<Vec<(usize, String, Dirt)>> {
     let preview_req = preview_request(a);
     let frame_req = |area| frame_request(a, area);
     let (device, prefix, detect, conv) = (&a.device, &a.output, &a.detect, &a.convert_args);
@@ -329,7 +330,14 @@ pub(crate) fn scan_frames_with<T: Transport>(s: &mut Esci<T>, a: &ScanFramesArgs
             (img, None)
         };
         eprintln!("\r  {} x {} px in {:.0} s -> {}", img.width, img.height, start.elapsed().as_secs_f64(), out.display());
-        write_tiff(&img, &out)?;
+        // Where the frame lies in the holder: frames of one strip share
+        // their left edge, which is how the contact sheet finds the strips.
+        let meta = tiff::ScanMeta {
+            scanner: scanner.map(str::to_string),
+            date: Some(tiff::exif_date(std::time::SystemTime::now())),
+            position_mm: Some((l, t)),
+        };
+        write_scan(&img, &meta, &out)?;
         let mut mask = None;
         if let Some(ir) = &ir {
             write_tiff(ir, &ir_path(&out))?;
@@ -438,13 +446,21 @@ mod tests {
         }
 
         let mut s = Esci::new(MockTransport::new(script));
-        let dirt = scan_frames_with(&mut s, &a).unwrap();
+        let dirt = scan_frames_with(&mut s, &a, Some("Perfection V850")).unwrap();
         assert!(s.into_inner().finished());
 
         // The infrared dirt was measured on each frame, the speck found.
         assert!(matches!(dirt[..], [(0, _, Dirt::Infrared(p1)), (1, _, Dirt::Infrared(p2))] if p1 > 0.0 && p2 == 0.0), "{dirt:?}");
         for name in ["preview", "preview-frames", "01", "01-ir", "02", "02-ir"] {
             assert!(d.join(format!("roll-{name}.tiff")).exists(), "{name}");
+        }
+        // Each raw frame records the scanner, the date and where it lies.
+        for (i, f) in det.frames.iter().enumerate() {
+            let meta = tiff::read_meta(&d.join(format!("roll-{:02}.tiff", i + 1))).unwrap();
+            assert_eq!(meta.scanner.as_deref(), Some("Perfection V850"));
+            assert!(meta.date.is_some());
+            let ((x, y), (l, t, _, _)) = (meta.position_mm.unwrap(), f.to_mm(100.0));
+            assert!((x - l).abs() < 1e-3 && (y - t).abs() < 1e-3, "{x},{y} vs {l},{t}");
         }
         for (i, &(w, h)) in sizes.iter().enumerate() {
             let pos = tiff::read(&d.join(format!("roll-{:02}-positive.tiff", i + 1))).unwrap();
@@ -462,7 +478,7 @@ mod tests {
         let p = req.to_parameters(&v850_identity()).unwrap();
         let preview = rgb48(0, 0, p.width, p.height);
         let mut s = Esci::new(MockTransport::new(scan_image_script(&req, &preview.data, 1 << 16)));
-        assert!(scan_frames_with(&mut s, &a).unwrap().is_empty());
+        assert!(scan_frames_with(&mut s, &a, None).unwrap().is_empty());
         assert!(s.into_inner().finished());
         assert!(d.join("roll-preview-frames.tiff").exists() && !d.join("roll-01.tiff").exists());
 

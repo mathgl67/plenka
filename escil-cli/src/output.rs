@@ -41,6 +41,13 @@ pub(crate) fn write_positive(img: &escil::esci::job::Image, path: &std::path::Pa
     Ok(())
 }
 
+/// Write a raw scan with its [`tiff::ScanMeta`].
+pub(crate) fn write_scan(img: &escil::esci::job::Image, meta: &tiff::ScanMeta, path: &std::path::Path) -> Result<()> {
+    let file = std::io::BufWriter::new(std::fs::File::create(path).with_context(|| format!("create {}", path.display()))?);
+    tiff::write_scan(file, img, meta)?;
+    Ok(())
+}
+
 pub(crate) fn write_tiff(img: &escil::esci::job::Image, path: &std::path::Path) -> Result<()> {
     let file = std::io::BufWriter::new(std::fs::File::create(path).with_context(|| format!("create {}", path.display()))?);
     tiff::write(file, img)?;

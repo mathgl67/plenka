@@ -4,12 +4,15 @@ use escil::esci::job::ColorFormat;
 use std::path::PathBuf;
 
 mod args;
+mod contact;
 mod convert;
 mod dev;
 mod device;
 mod icc;
 mod imageops;
 mod output;
+mod pdf;
+mod roll;
 mod scanning;
 #[cfg(test)]
 mod testutil;

@@ -1,6 +1,7 @@
 //! Negative to positive conversion of a roll.
 
 use crate::args::*;
+use crate::contact;
 use crate::imageops::*;
 use crate::output::*;
 use crate::scanning::*;
@@ -198,7 +199,18 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<
         bail!("nothing to convert");
     }
     let params = bw_params(a);
-    let render = |i: usize, an: &filmscan::negative::Analysis, frame: Loaded| render_frame(&frames[i], a.rotation(i), an, frame, a);
+    // Read first: a mistake in it should stop before the long work.
+    let roll = match &a.contact {
+        Some(_) => Some(crate::roll::Roll::find(a.roll.as_deref(), &frames[0].input)?),
+        None => None,
+    };
+    let mut tiles: Vec<contact::Tile> = Vec::new();
+    let mut render = |i: usize, an: &filmscan::negative::Analysis, frame: Loaded| -> Result<Option<Dirt>> {
+        let number = crate::roll::frame_number(&frames[i].input, i);
+        let (dirt, tile) = render_frame(&frames[i], a.rotation(i), an, frame, a, number)?;
+        tiles.extend(tile);
+        Ok(dirt)
+    };
     let collector = |planes: &[Vec<f32>]| {
         let black = if planes.len() == 3 { a.black.unwrap_or([0.0; 3]).to_vec() } else { vec![0.0] };
         filmscan::negative::Collector::new(&black, params.inset)
@@ -230,6 +242,7 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<
             let ice_dirt = frame.dirt;
             dirt.push(render(i, &an, frame)?.or(ice_dirt));
         }
+        write_contact(frames, tiles, roll.as_ref(), a)?;
         return Ok(dirt);
     }
 
@@ -258,13 +271,33 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<
             dirt[i] = Some(d);
         }
     }
+    write_contact(frames, tiles, roll.as_ref(), a)?;
     Ok(dirt)
+}
+
+/// The contact sheet of a converted roll, when asked (`--contact`): what
+/// each raw scan records (place in the holder, scanner, date; the file's
+/// date otherwise) goes with its frame.
+fn write_contact(frames: &[RollFrame], mut tiles: Vec<contact::Tile>, roll: Option<&crate::roll::Roll>, a: &ConvertArgs) -> Result<()> {
+    let (Some(path), Some(roll)) = (&a.contact, roll) else { return Ok(()) };
+    for (t, f) in tiles.iter_mut().zip(frames) {
+        let meta = tiff::read_meta(&f.input).unwrap_or_default();
+        t.position_mm = meta.position_mm;
+        t.scanner = meta.scanner;
+        t.scanned = meta.date.or_else(|| std::fs::metadata(&f.input).and_then(|m| m.modified()).ok().map(tiff::exif_date));
+    }
+    // The command as typed, the program as `escil`.
+    let command = std::iter::once("escil".to_string())
+        .chain(std::env::args().skip(1).map(|s| if s.contains(' ') { format!("'{s}'") } else { s }))
+        .collect::<Vec<_>>()
+        .join(" ");
+    contact::write(path, tiles, roll, a.contact_row.map(usize::from), a.contact_turn, &command)
 }
 
 /// Render one frame of a roll with the roll's analysis `an`, rotated by
 /// `rotation`, and write its positive. Returns the dust measured by
 /// `--dust` (B&W).
-fn render_frame(f: &RollFrame, rotation: u16, an: &filmscan::negative::Analysis, frame: Loaded, a: &ConvertArgs) -> Result<Option<Dirt>> {
+fn render_frame(f: &RollFrame, rotation: u16, an: &filmscan::negative::Analysis, frame: Loaded, a: &ConvertArgs, number: u32) -> Result<(Option<Dirt>, Option<contact::Tile>)> {
     let start = Instant::now();
     let Loaded { img, planes, .. } = frame;
     let tone = bw_params(a).tone;
@@ -287,6 +320,8 @@ fn render_frame(f: &RollFrame, rotation: u16, an: &filmscan::negative::Analysis,
             filmscan::dust::fill(&mut lin[0], w, h, &rep.mask);
         }
     }
+    // The contact sheet shows the frame as on the film: before rotation.
+    let tile = a.contact.is_some().then(|| contact::tile(&out, w, h, img.resolution, a.mirror, number));
     let (ow, oh) = if rotation % 180 == 90 { (h, w) } else { (w, h) };
     let orient = |planes: Vec<Vec<f32>>| -> Vec<Vec<f32>> {
         planes.into_iter().map(|d| rotate_plane(w, h, mirror_plane(w, d, a.mirror), rotation).2).collect()
@@ -299,7 +334,7 @@ fn render_frame(f: &RollFrame, rotation: u16, an: &filmscan::negative::Analysis,
         None => write_planes(&orient(out), ow, oh, img.resolution, format, a.output_depth, a.jpeg_quality, &f.output)?,
     }
     eprintln!("  positive {} x {} px ({:?}) in {:.1} s -> {}", ow, oh, format, start.elapsed().as_secs_f64(), f.output.display());
-    Ok(dirt)
+    Ok((dirt, tile))
 }
 
 /// `escil convert`: the scans (skipping `*-ir` and `*-positive` files) as
@@ -502,6 +537,39 @@ mod tests {
         // One input: -o is the file.
         convert_files(vec![d.join("b.tiff")], d.join("single.tiff"), true, &args(&[])).unwrap();
         assert_eq!(tiff::read(&d.join("single.tiff")).unwrap().width, w);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn contact_sheet_of_a_roll() {
+        let d = tmp_dir("contact");
+        let (w, h) = (200, 120);
+        // Frames 1-2 on one strip, 3 on the next, as scan-frames records them.
+        for (n, pos) in [(1, (2.0, 16.5)), (2, (2.0, 54.1)), (3, (62.0, 16.3))] {
+            let img = image16(w, h, 1, |x, y, _| negative(x, y, 1, w, 0.0));
+            let meta = tiff::ScanMeta { scanner: Some("Perfection V850".into()), date: Some("2026:12:13 15:15:00".into()), position_mm: Some(pos) };
+            tiff::write_scan(std::fs::File::create(d.join(format!("roll-{n:02}.tiff"))).unwrap(), &img, &meta).unwrap();
+        }
+        std::fs::write(d.join("roll.toml"), "lang = \"fr\"\nnumber = \"2026-014\"\n[frames.2]\nnote = \"La vache\"\n").unwrap();
+        let frames: Vec<RollFrame> = (1..=3)
+            .map(|n| RollFrame { input: d.join(format!("roll-{n:02}.tiff")), ir: None, output: d.join(format!("{n}-pos.tiff")), mask: None })
+            .collect();
+        let sheet = d.join("sheet.pdf");
+        convert_roll(&frames, &args(&["--contact", sheet.to_str().unwrap()])).unwrap();
+        let pdf = std::fs::read(&sheet).unwrap();
+        assert!(pdf.starts_with(b"%PDF"));
+        // roll.toml was found next to the scans; the frames and the scan are
+        // described (each word is drawn on its own).
+        let text = String::from_utf8_lossy(&pdf);
+        for s in ["(2026-014)", "(vache)", "(Perfection)", "(Num\\351ris\\351)", "(2026-12-13)"] {
+            assert!(text.contains(s), "{s}");
+        }
+        assert_eq!(text.matches(" Do Q").count(), 3);
+        // A broken roll file stops the conversion before it starts.
+        std::fs::write(d.join("roll.toml"), "number = ").unwrap();
+        std::fs::remove_file(d.join("1-pos.tiff")).unwrap();
+        assert!(convert_roll(&frames, &args(&["--contact", sheet.to_str().unwrap()])).is_err());
+        assert!(!d.join("1-pos.tiff").exists());
         std::fs::remove_dir_all(&d).unwrap();
     }
 

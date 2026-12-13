@@ -242,6 +242,24 @@ pub(crate) struct ConvertArgs {
     /// JPEG quality (1-100)
     #[arg(long, default_value_t = 92, value_parser = clap::value_parser!(u8).range(1..=100), help_heading = "Output")]
     pub(crate) jpeg_quality: u8,
+    /// Also write a contact sheet of the roll: a PDF, one A4 page, frames as
+    /// on the film (one row per strip), at real size when they fit
+    #[arg(long, value_name = "PDF", help_heading = "Contact sheet")]
+    pub(crate) contact: Option<PathBuf>,
+    /// Roll information for the contact sheet (camera, film, development,
+    /// notes per frame…): a TOML file; default: roll.toml next to the scans
+    #[arg(long, value_name = "TOML", help_heading = "Contact sheet")]
+    pub(crate) roll: Option<PathBuf>,
+    /// Frames per strip on the contact sheet, for scans that do not record
+    /// their place in the holder (made before escil recorded it); default:
+    /// from the frame size (6 for 24x36, 12 for half frames, 3 for 6x7…)
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u16).range(1..), help_heading = "Contact sheet")]
+    pub(crate) contact_row: Option<u16>,
+    /// Turn the strips on the contact sheet: 0 as scanned (frame 1 on the
+    /// left), 180 upside down (frame 1 on the right), auto: 180 when most
+    /// frames are brighter at the bottom (sky, lit ceilings are usually on top)
+    #[arg(long, value_enum, default_value_t = ContactTurn::Auto, value_name = "TURN", help_heading = "Contact sheet")]
+    pub(crate) contact_turn: ContactTurn,
     /// Scanner black level per channel, r,g,b (what the opaque holder reads).
     /// scan-frames measures it on the preview for color negatives.
     #[arg(long, value_parser = parse_black, help_heading = "Tone")]
@@ -325,6 +343,15 @@ pub(crate) struct DetectArgs {
     /// Shortest frame in mm
     #[arg(long, default_value_t = 15.0, value_parser = positive_f64, help_heading = "Detection")]
     pub(crate) min_frame: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum ContactTurn {
+    Auto,
+    #[value(name = "0")]
+    None,
+    #[value(name = "180")]
+    Half,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]

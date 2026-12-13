@@ -152,6 +152,61 @@ A whole roll is analysed together (film base, color balance, exposure),
 like prints made at one enlarger setting; `--per-frame` analyses each
 frame on its own.
 
+## Contact sheet
+
+`--contact sheet.pdf` (with `convert`, or `scan-frames --convert`) also
+writes a contact sheet of the roll: one A4 page to print and file with the
+negatives.
+
+- Frames as on the film: one row per strip, not rotated, at real size when
+  they fit (otherwise scaled down to one page, portrait or landscape).
+  Each frame is cropped to its picture and drawn in an even black border.
+- Strips: `scan-frames` records where each frame lies in the holder, so
+  the rows follow the real strips, also when a roll is scanned in several
+  batches. Older scans get rows of 6 (24x36), 12 (half frame), 4 (645) or
+  3 (6x6 to 6x9) frames; `--contact-row N` sets it.
+- `--contact-turn auto|0|180`: strips as scanned (frame 1 on the left) or
+  turned upside down (frame 1 on the right). `auto` turns them when most
+  frames are brighter at the bottom than at the top.
+- At the bottom: scan date, scanner, resolution, scale, escil version and
+  the command.
+
+What you know about the roll goes in an optional `roll.toml` next to the
+scans (or `--roll file.toml`). Every field is optional; `[frames.N]`
+(N = the number at the end of the scan's name) adds or replaces fields for
+one frame, and its note and details print under that frame.
+
+```toml
+lang        = "fr"                       # labels: "en" (default) or "fr"
+number      = "2026-014"                 # negative number, as title
+description = "Vacances à la maison, été"
+location    = "Ardèche"
+author      = "…"
+shot        = "2026-07-12 / 2026-07-20"
+format      = "135 demi-format"
+camera      = "Olympus Pen F"
+lenses      = ["F.Zuiko 38 mm f/1.8", "G.Zuiko 25 mm f/4"]
+filters     = ["jaune", "orange"]
+film        = "Ilford HP5+"
+ei          = 400
+developer   = "Rodinal"
+dilution    = "1+50"
+time        = "11 min"
+temperature = "20 °C"
+agitation   = "10 s / min"
+developed   = 2026-08-02
+lab         = "…"
+note        = "…"
+
+[frames.12]
+note     = "La vache, au crépuscule"
+lens     = "F.Zuiko 38 mm f/1.8"
+filters  = ["orange"]                    # [] = no filter
+aperture = "f/2.8"
+speed    = "1/30"
+location = "Col de l'Escrinet"           # also: camera, ei, shot
+```
+
 ## Other commands
 
 - `escil scan` scans one area: `--source flatbed|holder|glass`,

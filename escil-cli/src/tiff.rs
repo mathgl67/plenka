@@ -82,6 +82,115 @@ pub fn write_with_profile(mut w: impl Write, img: &Image, icc: Option<&[u8]>) ->
     w.flush()
 }
 
+/// What a raw scan records besides its pixels.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ScanMeta {
+    /// Scanner (Model tag).
+    pub scanner: Option<String>,
+    /// When it was scanned, `YYYY:MM:DD HH:MM:SS` (DateTime tag, UTC).
+    pub date: Option<String>,
+    /// Top-left corner of the scanned area in the scanner's area, in mm
+    /// (XPosition, YPosition tags).
+    pub position_mm: Option<(f64, f64)>,
+}
+
+/// A raw scan with its [`ScanMeta`]: as [`write`], plus Make, Model,
+/// DateTime, Software, XPosition and YPosition when known.
+pub fn write_scan(w: impl Write, img: &Image, meta: &ScanMeta) -> io::Result<()> {
+    let spp = img.color.samples_per_pixel();
+    let mut tags = vec![
+        (256, Val::Long(vec![img.width])),
+        (257, Val::Long(vec![img.height])),
+        (258, Val::Short(vec![img.color.bits_per_sample() as u16; spp as usize])),
+        (259, Val::Short(vec![1])),
+        (262, Val::Short(vec![if spp == 1 { 1 } else { 2 }])),
+        (277, Val::Short(vec![spp as u16])),
+        (278, Val::Long(vec![img.height])),
+        (282, Val::Rational(vec![(img.resolution, 1)])),
+        (283, Val::Rational(vec![(img.resolution, 1)])),
+        (284, Val::Short(vec![1])),
+        (296, Val::Short(vec![2])),
+        (305, Val::Ascii(format!("escil {}", env!("CARGO_PKG_VERSION")))),
+    ];
+    if let Some(m) = &meta.scanner {
+        tags.push((271, Val::Ascii("Epson".into())));
+        tags.push((272, Val::Ascii(m.clone())));
+    }
+    if let Some(d) = &meta.date {
+        tags.push((306, Val::Ascii(d.clone())));
+    }
+    if let Some((x, y)) = meta.position_mm {
+        // In inches (ResolutionUnit), to the micrometre.
+        let inch = |mm: f64| ((mm.max(0.0) * 1000.0).round() as u32, 25400);
+        tags.push((286, Val::Rational(vec![inch(x)])));
+        tags.push((287, Val::Rational(vec![inch(y)])));
+    }
+    write_ifd(w, tags, &img.data)
+}
+
+/// `t` as a TIFF/EXIF date, `YYYY:MM:DD HH:MM:SS`, in UTC.
+pub fn exif_date(t: std::time::SystemTime) -> String {
+    let secs = t.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;
+    let (days, rem) = (secs.div_euclid(86400), secs.rem_euclid(86400));
+    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}:{m:02}:{d:02} {:02}:{:02}:{:02}", rem / 3600, rem % 3600 / 60, rem % 60)
+}
+
+/// The [`ScanMeta`] of a TIFF, reading only its header and tags.
+pub fn read_meta(path: &std::path::Path) -> io::Result<ScanMeta> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(path)?;
+    let mut at = |o: u64, n: usize| -> io::Result<Vec<u8>> {
+        f.seek(SeekFrom::Start(o))?;
+        let mut b = vec![0; n];
+        f.read_exact(&mut b)?;
+        Ok(b)
+    };
+    let bad = |m: &str| io::Error::new(io::ErrorKind::InvalidData, m.to_string());
+    let head = at(0, 8)?;
+    if &head[..4] != b"II*\0" {
+        return Err(bad("not a little-endian TIFF"));
+    }
+    let u16_of = |b: &[u8]| u16::from_le_bytes([b[0], b[1]]);
+    let u32_of = |b: &[u8]| u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+    let ifd = u32_of(&head[4..]) as u64;
+    let n = u16_of(&at(ifd, 2)?) as usize;
+    let entries = at(ifd + 2, 12 * n)?;
+    let (mut meta, mut unit, mut pos) = (ScanMeta::default(), 2, (None, None));
+    for e in entries.chunks(12) {
+        let (tag, kind, count, field) = (u16_of(e), u16_of(&e[2..]), u32_of(&e[4..]) as usize, &e[8..12]);
+        let ascii = |at: &mut dyn FnMut(u64, usize) -> io::Result<Vec<u8>>| -> io::Result<String> {
+            let b = if count <= 4 { field[..count].to_vec() } else { at(u32_of(field) as u64, count.min(4096))? };
+            Ok(String::from_utf8_lossy(&b).trim_end_matches('\0').trim().to_string())
+        };
+        match (tag, kind) {
+            (272, 2) => meta.scanner = Some(ascii(&mut at)?).filter(|s| !s.is_empty()),
+            (306, 2) => meta.date = Some(ascii(&mut at)?).filter(|s| !s.is_empty()),
+            (296, 3) => unit = u16_of(field),
+            (286 | 287, 5) => {
+                let r = at(u32_of(field) as u64, 8)?;
+                let v = u32_of(&r) as f64 / u32_of(&r[4..]).max(1) as f64;
+                if tag == 286 { pos.0 = Some(v) } else { pos.1 = Some(v) }
+            }
+            _ => {}
+        }
+    }
+    let mm = if unit == 3 { 10.0 } else { 25.4 };
+    if let (Some(x), Some(y)) = pos {
+        meta.position_mm = Some((x * mm, y * mm));
+    }
+    Ok(meta)
+}
+
 /// Read an uncompressed little-endian TIFF, 8/16-bit gray or RGB, chunky
 /// (what [`write`] produces, and most raw scans). Anything else is refused
 /// rather than misread.
@@ -311,6 +420,36 @@ mod tests {
     fn image(color: ColorFormat, width: u32, height: u32) -> Image {
         let n = (width * height * color.bytes_per_pixel()) as usize;
         Image { width, height, color, resolution: 2400, data: (0..n).map(|i| (i * 7 % 251) as u8).collect() }
+    }
+
+    #[test]
+    fn exif_dates() {
+        let at = |secs: u64| exif_date(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs));
+        assert_eq!(at(0), "1970:01:01 00:00:00");
+        assert_eq!(at(951_782_400), "2000:02:29 00:00:00");
+        assert_eq!(at(1_797_174_896), "2026:12:13 15:14:56");
+    }
+
+    #[test]
+    fn scan_meta_round_trip() {
+        let img = image(ColorFormat::Gray16, 5, 3);
+        let meta = ScanMeta { scanner: Some("Perfection V850".into()), date: Some("2026:12:13 15:15:00".into()), position_mm: Some((2.0, 56.6)) };
+        let mut buf = Vec::new();
+        write_scan(&mut buf, &img, &meta).unwrap();
+        assert_eq!(parse(&buf).unwrap().data, img.data);
+        let path = std::env::temp_dir().join(format!("escil-test-{}-meta.tiff", std::process::id()));
+        std::fs::write(&path, &buf).unwrap();
+        let back = read_meta(&path).unwrap();
+        assert_eq!(back.scanner, meta.scanner);
+        assert_eq!(back.date, meta.date);
+        let (x, y) = back.position_mm.unwrap();
+        assert!((x - 2.0).abs() < 1e-3 && (y - 56.6).abs() < 1e-3);
+        // A plain TIFF has none of it.
+        let mut plain = Vec::new();
+        write(&mut plain, &img).unwrap();
+        std::fs::write(&path, &plain).unwrap();
+        assert_eq!(read_meta(&path).unwrap(), ScanMeta::default());
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

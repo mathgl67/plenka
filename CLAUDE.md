@@ -93,9 +93,16 @@ Three crates (Cargo workspace):
   every frame, then render. It returns per-frame `Dirt` for the
   dusty-frame warnings.
 - **`output.rs`:** TIFF, JPEG and DNG writers.
-- **`tiff.rs`:** minimal TIFF reader and writer, plus a generic IFD
+- **`tiff.rs`:** minimal TIFF reader and writer, raw scans with their
+  `ScanMeta` (scanner, date, place in the holder), plus a generic IFD
   writer for DNG.
 - **`icc.rs`:** sRGB and gray ICC profiles.
+- **`contact.rs`:** the contact sheet (`--contact`): frames as on the
+  film, one row per strip (from the XPosition/YPosition `scan-frames`
+  writes in each raw TIFF), cropped to the picture, strips turned by a
+  roll vote. **`pdf.rs`:** the minimal one-page PDF writer it uses
+  (JPEG images, Helvetica text). **`roll.rs`:** `roll.toml`, the optional
+  roll information (fields, `[frames.N]`, labels in English or French).
 - **`dev.rs`:** protocol tools under `escil dev`.
 
 ### Data conventions
