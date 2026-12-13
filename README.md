@@ -264,10 +264,17 @@ comma-separated. The file keeps its comments and layout.
 `escil convert` reads too, and the information to `roll.toml`;
 **Export positives** writes the positives in `positives/` as
 `escil convert` would (saving the information first: it goes into each
-positive).
+positive). The **Export** section of the settings sets their format
+(TIFF, JPEG, DNG), color space, TIFF bits, JPEG quality, a reduced size
+and reduced copies (`jpeg:2048`…), saved in `escil.toml` with the other
+settings, and **Contact sheet** adds `positives/<roll>-contact.pdf`
+(not saved: tick it for each export). It shows where the files go.
+**Browse…** chooses a roll's folder.
 
 **Scan** scans a roll in the holder, as `escil scan-frames` does. Set
-the roll's folder, the film, its format, the resolution and infrared
+the roll's folder (**Browse…** chooses or creates it; the screen shows
+the files' names and the frame the batch starts at), the film, its
+format, the resolution, multisampling (`--samples`) and infrared
 cleaning, then **Preview**: the holder at 100 dpi, with the frames found
 drawn and numbered. Drag a frame to move it, its edges to resize it, or
 drag on the holder to draw one detection missed; Delete removes the

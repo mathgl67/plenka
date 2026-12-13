@@ -6,7 +6,7 @@ use eframe::egui;
 use escil_roll::convert::{Measured, Proxy, RollAnalysis, RollFrame};
 use escil_roll::progress::Pass;
 use escil_roll::roll::{Lang, RollFile};
-use escil_roll::settings::{ConvertArgs, OutFormat};
+use escil_roll::settings::{ColorSpaceArg, ConvertArgs, OutFormat};
 use escil_roll::settings_file::{Layer, Resolved, SettingsFile, FILE_NAME};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -110,6 +110,8 @@ pub struct App {
     /// what is stored is trimmed, the field shows what was typed.
     typing: Option<(Option<u32>, &'static str, String)>,
     tab: Tab,
+    /// The reduced copies' text while it is typed.
+    extra_text: Option<String>,
     screen: Screen,
     scan: ScanScreen,
     analysis: Option<Arc<RollAnalysis>>,
@@ -133,6 +135,8 @@ pub struct App {
     /// The selected frame's scan, from its reduced copy.
     scan_texture: Option<(usize, egui::TextureHandle)>,
     thumb: f32,
+    /// Export a contact sheet with the positives.
+    contact: bool,
     log: Vec<String>,
     export: Option<Export>,
 }
@@ -151,6 +155,7 @@ impl App {
             info_saved: String::new(),
             typing: None,
             tab: Tab::default(),
+            extra_text: None,
             screen: Screen::default(),
             scan: ScanScreen::new(work::usb_scanner()),
             analysis: None,
@@ -168,6 +173,7 @@ impl App {
             detail_failed: None,
             scan_texture: None,
             thumb: 220.0,
+            contact: false,
             log: Vec::new(),
             export: None,
         };
@@ -443,6 +449,12 @@ impl App {
             ui.separator();
             let field = ui.add(egui::TextEdit::singleline(&mut self.path_input).desired_width(360.0).hint_text("folder of the scans"));
             let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if ui.button("Browse…").on_hover_text("Choose the folder of a scanned roll").clicked()
+                && let Some(d) = crate::scan::pick_folder(&self.path_input)
+            {
+                self.path_input = d.display().to_string();
+                self.open(ui.ctx(), &d);
+            }
             if ui.button("Open").clicked() || enter {
                 let d = PathBuf::from(self.path_input.trim());
                 if d.is_dir() {
@@ -527,7 +539,8 @@ impl App {
                         self.save_info(&dir);
                     }
                     let cancel = Arc::new(AtomicBool::new(false));
-                    let roll = self.resolved.as_ref().map(|r| r.roll.clone()).expect("resolved");
+                    let mut roll = self.resolved.as_ref().map(|r| r.roll.clone()).expect("resolved");
+                    roll.contact = self.contact_path();
                     self.export = Some(Export { cancel: cancel.clone(), pass: Pass::Analysis, at: 0, count: self.frames.len(), done: None });
                     work::export(self.roll_frames(), roll, self.to_app(ui.ctx(), cancel));
                 }
@@ -628,6 +641,138 @@ impl App {
         }
         ui.separator();
         self.frame_panel(ui, auto_exposure);
+        ui.separator();
+        egui::CollapsingHeader::new("Export").default_open(true).show(ui, |ui| self.export_panel(ui));
+    }
+
+    /// Where the contact sheet goes, when it is asked for.
+    fn contact_path(&self) -> Option<PathBuf> {
+        let dir = self.dir.as_ref().filter(|_| self.contact)?;
+        let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "roll".into());
+        Some(dir.join("positives").join(format!("{name}-contact.pdf")))
+    }
+
+    /// The positives' format and the contact sheet: the roll's settings
+    /// (saved in escil.toml), which change no preview.
+    fn export_panel(&mut self, ui: &mut egui::Ui) {
+        let Ok(res) = &self.resolved else { return };
+        let roll = res.roll.clone();
+        let format = roll.format.unwrap_or(OutFormat::Tiff);
+        let mut set = None;
+        egui::Grid::new("export").num_columns(2).min_col_width(84.0).show(ui, |ui| {
+            let combo_label = ui.label("Format");
+            let names = [(OutFormat::Tiff, "TIFF"), (OutFormat::Jpeg, "JPEG"), (OutFormat::Dng, "DNG")];
+            let name = |f: OutFormat| names.iter().find(|n| n.0 == f).map_or("", |n| n.1);
+            egui::ComboBox::from_id_salt("out-format")
+                .selected_text(name(format))
+                .show_ui(ui, |ui| {
+                    for (f, n) in names {
+                        if ui.selectable_label(f == format, n).clicked() {
+                            set = Some(("format", (f != OutFormat::Tiff).then(|| toml::Value::String(n.to_lowercase()))));
+                        }
+                    }
+                })
+                .response
+                .labelled_by(combo_label.id)
+                .on_hover_text("DNG: linear, before the tone curve, for raw converters");
+            ui.end_row();
+            if format != OutFormat::Dng {
+                let combo_label = ui.label("Color space");
+                let spaces = [(ColorSpaceArg::Srgb, "sRGB", "srgb"), (ColorSpaceArg::AdobeRgb, "Adobe RGB", "adobe-rgb"), (ColorSpaceArg::Prophoto, "ProPhoto", "prophoto")];
+                let now = spaces.iter().find(|s| s.0 == roll.color_space).map_or("", |s| s.1);
+                egui::ComboBox::from_id_salt("color-space")
+                    .selected_text(now)
+                    .show_ui(ui, |ui| {
+                        for (c, n, key) in spaces {
+                            if ui.selectable_label(c == roll.color_space, n).clicked() {
+                                set = Some(("color-space", (c != ColorSpaceArg::Srgb).then(|| toml::Value::String(key.into()))));
+                            }
+                        }
+                    })
+                    .response
+                    .labelled_by(combo_label.id)
+                    .on_hover_text("Wider spaces keep saturated colors sRGB clips: for 16-bit TIFF and editing");
+                ui.end_row();
+            }
+            match format {
+                OutFormat::Tiff => {
+                    let combo_label = ui.label("Bits");
+                    egui::ComboBox::from_id_salt("output-depth")
+                        .selected_text(roll.output_depth.to_string())
+                        .show_ui(ui, |ui| {
+                            for d in [8u8, 16] {
+                                if ui.selectable_label(roll.output_depth == d, d.to_string()).clicked() {
+                                    set = Some(("output-depth", (d != 16).then_some(toml::Value::Integer(d as i64))));
+                                }
+                            }
+                        })
+                        .response
+                        .labelled_by(combo_label.id);
+                    ui.end_row();
+                }
+                OutFormat::Jpeg => {
+                    let label = ui.label("Quality");
+                    let mut q = roll.jpeg_quality as f32;
+                    if ui.add(slider(&mut q, 50.0..=100.0).step_by(1.0).fixed_decimals(0)).labelled_by(label.id).changed() {
+                        set = Some(("jpeg-quality", Some(toml::Value::Integer(q.round() as i64))));
+                    }
+                    ui.end_row();
+                }
+                OutFormat::Dng => {}
+            }
+            if format != OutFormat::Dng {
+                let mut on = roll.resize.is_some();
+                let check = ui.checkbox(&mut on, "Reduce to");
+                if check.changed() {
+                    set = Some(("resize", on.then_some(toml::Value::Integer(3000))));
+                }
+                ui.horizontal(|ui| {
+                    let mut px = roll.resize.unwrap_or(3000);
+                    if ui.add_enabled(on, egui::DragValue::new(&mut px).range(16..=20000).speed(10).suffix(" px")).labelled_by(check.id).changed() {
+                        set = Some(("resize", Some(toml::Value::Integer(px as i64))));
+                    }
+                    ui.label("long edge");
+                });
+                ui.end_row();
+            }
+            let label = ui.label("Copies");
+            let mut text = self.extra_text.clone().unwrap_or_else(|| {
+                self.settings.roll.get("extra").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join(", ")).unwrap_or_default()
+            });
+            let r = ui
+                .add(egui::TextEdit::singleline(&mut text).desired_width(150.0).hint_text("jpeg:2048"))
+                .labelled_by(label.id)
+                .on_hover_text("Reduced copies next to each positive, FORMAT:PX (jpeg or tiff, long edge), comma-separated");
+            if r.changed() {
+                let items: Vec<&str> = text.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+                if items.iter().all(|i| escil_roll::settings::parse_extra(i).is_ok()) {
+                    let v = (!items.is_empty()).then(|| toml::Value::Array(items.iter().map(|s| toml::Value::String(s.to_string())).collect()));
+                    set = Some(("extra", v));
+                }
+                self.extra_text = Some(text);
+            } else if r.lost_focus() {
+                self.extra_text = None;
+            }
+            ui.end_row();
+            ui.label("");
+            ui.checkbox(&mut self.contact, "Contact sheet").on_hover_text("A one-page PDF of the roll, frames as on the film, with the roll's information");
+            ui.end_row();
+        });
+        if let Some((key, v)) = set {
+            self.set(None, key, v);
+            self.resolve();
+        }
+        if let Some(dir) = &self.dir {
+            let f = &self.roll_frames();
+            let mut lines = vec![format!("Into {}/", dir.join("positives").display())];
+            if let Some(first) = f.first().and_then(|f| f.output.file_name()) {
+                lines.push(format!("as {}…", first.to_string_lossy()));
+            }
+            if let Some(c) = self.contact_path().and_then(|c| c.file_name().map(|n| n.to_string_lossy().into_owned())) {
+                lines.push(format!("and {c}"));
+            }
+            ui.label(egui::RichText::new(lines.join("\n")).weak());
+        }
     }
 
     /// The selected frame's own settings: each one on or off.
@@ -1257,6 +1402,7 @@ mod tests {
             let s = &mut h.state_mut().scan;
             (s.folder, s.resolution, s.ice) = (d.display().to_string(), 100, false);
         }
+        h.run_steps(2);
         // What the scripted scanner sends: the preview, then the frames
         // found, the second one's top moved down 1 mm by hand.
         let prefix = roll_prefix(&format!("{}/", d.display())).unwrap();
@@ -1296,6 +1442,31 @@ mod tests {
         let settings = SettingsFile::load(&d.join(FILE_NAME)).unwrap();
         assert!(settings.roll.get("black").and_then(|v| v.as_str()).is_some_and(|b| b.starts_with("0.0010")), "{:?}", settings.roll);
         settle(&mut h);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn export_as_jpeg_with_a_contact_sheet() {
+        let d = synthetic_roll("export", 3);
+        let mut h = harness(d.clone(), false);
+        settle(&mut h);
+        h.get_by_label("Format").click();
+        h.run_steps(2);
+        h.get_by_label("JPEG").click();
+        h.run_steps(2);
+        assert_eq!(h.state().resolved.as_ref().unwrap().roll.format, Some(OutFormat::Jpeg));
+        // Not a rendering setting: no preview drawn again.
+        assert!(!h.state().busy());
+        h.get_by_label("Contact sheet").click();
+        h.run_steps(2);
+        h.get_by_label("Export positives").click();
+        wait(&mut h, "the export", |a| a.export.as_ref().is_some_and(|e| e.done.is_some()));
+        assert_eq!(h.state().export.as_ref().unwrap().done, Some(Ok(())));
+        let name = d.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(d.join("positives/r-01-positive.jpg").exists() && d.join(format!("positives/{name}-contact.pdf")).exists());
+        h.state_mut().save();
+        let file = SettingsFile::load(&d.join(FILE_NAME)).unwrap();
+        assert_eq!(file.roll.get("format").and_then(|v| v.as_str()), Some("jpeg"));
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -1352,6 +1523,8 @@ mod tests {
             let script = script.lock().unwrap().take().expect("one preview");
             Ok((escil::esci::Esci::new(Box::new(MockTransport::new(script)) as Box<dyn escil::transport::Transport>), None))
         });
+        // The window laid out for the new folder before the click.
+        h.run_steps(2);
         h.get_by_label("Preview").click();
         wait(&mut h, "the preview", |a| !a.scan.busy() && (a.scan.previewed() || a.scan.status.is_some()));
         h.state_mut().scan.selected = Some(1);

@@ -55,6 +55,8 @@ pub struct ScanScreen {
     pub frame_size: String,
     pub resolution: u32,
     pub ice: bool,
+    /// Multisampling: each line read this many times and averaged.
+    pub samples: u32,
     pub areas: Vec<Area>,
     pub selected: Option<usize>,
     shown: Option<Shown>,
@@ -76,6 +78,7 @@ impl ScanScreen {
             frame_size: "auto".into(),
             resolution: 2400,
             ice: true,
+            samples: 1,
             areas: Vec::new(),
             selected: None,
             shown: None,
@@ -101,7 +104,8 @@ impl ScanScreen {
     /// The scan's settings, as `escil scan-frames` takes them.
     pub(crate) fn args(&self, prefix: &str) -> anyhow::Result<ScanFramesArgs> {
         let resolution = self.resolution.to_string();
-        let mut o = vec!["--film", if self.color { "color" } else { "bw" }, "-r", &resolution, "-o", prefix];
+        let samples = self.samples.to_string();
+        let mut o = vec!["--film", if self.color { "color" } else { "bw" }, "-r", &resolution, "--samples", &samples, "-o", prefix];
         if self.color {
             o.push("--mode");
             o.push("color");
@@ -239,7 +243,14 @@ impl ScanScreen {
         ui.add_enabled_ui(idle, |ui| {
             egui::Grid::new("scan").num_columns(2).min_col_width(84.0).show(ui, |ui| {
                 let label = ui.label("Folder");
-                ui.add(egui::TextEdit::singleline(&mut self.folder).desired_width(190.0).hint_text("the roll's folder")).labelled_by(label.id);
+                ui.horizontal(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut self.folder).desired_width(150.0).hint_text("the roll's folder")).labelled_by(label.id);
+                    if ui.button("Browse…").on_hover_text("Choose or create the roll's folder").clicked()
+                        && let Some(d) = pick_folder(&self.folder)
+                    {
+                        self.folder = d.display().to_string();
+                    }
+                });
                 ui.end_row();
                 let combo_label = ui.label("Film");
                 egui::ComboBox::from_id_salt("film").selected_text(if self.color { "Color negative" } else { "B&W negative" }).show_ui(ui, |ui| {
@@ -261,11 +272,26 @@ impl ScanScreen {
                     }
                 }).response.labelled_by(combo_label.id);
                 ui.end_row();
+                let combo_label = ui.label("Multisampling");
+                egui::ComboBox::from_id_salt("samples")
+                    .selected_text(if self.samples == 1 { "off".to_string() } else { format!("{}x", self.samples) })
+                    .show_ui(ui, |ui| {
+                        for n in 1..=4u32 {
+                            ui.selectable_value(&mut self.samples, n, if n == 1 { "off".to_string() } else { format!("{n}x") });
+                        }
+                    })
+                    .response
+                    .labelled_by(combo_label.id)
+                    .on_hover_text("Each line read several times and averaged: less noise in the shadows, as many times slower");
+                ui.end_row();
                 ui.label("");
                 ui.add_enabled(self.color, egui::Checkbox::new(&mut self.ice, "Infrared cleaning"))
                     .on_hover_text("Digital ICE: an infrared pass finds the dust (not for silver B&W film, which blocks infrared)");
                 ui.end_row();
             });
+            if let Some(d) = destination(&self.folder) {
+                ui.label(egui::RichText::new(d).weak());
+            }
             if ui.add_enabled(!self.folder.trim().is_empty(), egui::Button::new("Preview")).on_hover_text("Scan the holder at 100 dpi and find the frames").clicked() {
                 self.preview(tx, &ctx);
             }
@@ -469,4 +495,38 @@ impl ScanScreen {
             painter.galley(at, galley, egui::Color32::BLACK);
         }
     }
+}
+
+/// Ask for a folder (the system's dialog, where one can be created too),
+/// starting at `from` or its nearest existing parent.
+pub fn pick_folder(from: &str) -> Option<PathBuf> {
+    let mut start = PathBuf::from(from.trim());
+    while !start.as_os_str().is_empty() && !start.is_dir() {
+        start = start.parent().map(PathBuf::from).unwrap_or_default();
+    }
+    let dialog = rfd::FileDialog::new();
+    let dialog = if start.as_os_str().is_empty() { dialog } else { dialog.set_directory(&start) };
+    dialog.pick_folder()
+}
+
+/// Where the scans of `folder` go, in words: the files' names, the folder
+/// (created when missing), and the frame this batch starts at.
+fn destination(folder: &str) -> Option<String> {
+    let folder = folder.trim().trim_end_matches('/');
+    if folder.is_empty() {
+        return None;
+    }
+    let dir = std::path::Path::new(folder);
+    let dir = if dir.is_absolute() { dir.to_path_buf() } else { std::env::current_dir().ok()?.join(dir) };
+    let name = dir.file_name()?.to_string_lossy().into_owned();
+    let mut lines = vec![format!("Scans: {name}-01.tiff, {name}-02.tiff… in {}", dir.display())];
+    if !dir.exists() {
+        lines.push("The folder is created.".into());
+    } else {
+        let earlier = escil_roll::scanning::scanned_frames(&dir.join(&name).display().to_string());
+        if let Some((last, _)) = earlier.last() {
+            lines.push(format!("{} scans there already: this batch starts at frame {}.", earlier.len(), last + 1));
+        }
+    }
+    Some(lines.join("\n"))
 }

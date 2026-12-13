@@ -15,6 +15,7 @@ escil-roll.workspace = true
 filmscan.workspace = true
 anyhow.workspace = true
 eframe = "0.38"
+rfd = "0.18"
 toml = { version = "1.2.3", default-features = false, features = ["std", "parse", "display"] }
 
 [dev-dependencies]
