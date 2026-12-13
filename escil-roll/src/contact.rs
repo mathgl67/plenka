@@ -72,8 +72,11 @@ fn downsample(plane: &[f32], w: usize, h: usize, k: f64) -> (usize, usize, Vec<f
 /// A frame for the sheet from its rendered planes (sRGB-encoded, 0..1, as
 /// scanned: `w` x `h` at `dpi`): reduced to [`TILE_DPI`], mirrored when
 /// the film was scanned emulsion side up, and turned so that the strip,
-/// which runs top to bottom in the holder, runs left to right.
-pub fn tile(planes: &[Vec<f32>], w: usize, h: usize, dpi: u32, mirror: bool, number: u32) -> Tile {
+/// which runs top to bottom in the holder, runs left to right. `trim`
+/// cuts what surrounds the picture, for a frame the converter did not
+/// crop: a cropped one is all picture, and its dark or bright flat sides
+/// (a shadow, a sky) belong to it.
+pub fn tile(planes: &[Vec<f32>], w: usize, h: usize, dpi: u32, mirror: bool, number: u32, trim: bool) -> Tile {
     let k = (dpi as f64 / TILE_DPI).max(1.0);
     let mut out = Vec::with_capacity(planes.len());
     let (mut tw, mut th) = (w, h);
@@ -98,7 +101,9 @@ pub fn tile(planes: &[Vec<f32>], w: usize, h: usize, dpi: u32, mirror: bool, num
         scanner: None,
         dpi,
     };
-    t.crop_to_picture();
+    if trim {
+        t.crop_to_picture();
+    }
     t
 }
 
@@ -513,16 +518,16 @@ mod tests {
         // 4 x 2 px at 600 dpi: a gradient left to right, one bright pixel top-left.
         let mut p = vec![0.0f32, 0.0, 0.5, 0.5, 0.0, 0.0, 0.5, 0.5];
         p[0] = 1.0;
-        let t = tile(&[p.clone()], 4, 2, 600, false, 3);
+        let t = tile(&[p.clone()], 4, 2, 600, false, 3, true);
         // Halved (left 0.25, right 0.5), then turned a quarter
         // counter-clockwise: 1 x 2, the right side on top.
         assert_eq!((t.width, t.height, t.number), (1, 2, 3));
         assert_eq!(t.data, vec![128, 64]);
-        let t = tile(&[p.clone()], 4, 2, 300, false, 1);
+        let t = tile(&[p.clone()], 4, 2, 300, false, 1, true);
         assert_eq!((t.width, t.height), (2, 4));
         // The top-left pixel ends at the bottom-left; mirrored, at the top-left.
         assert_eq!(t.data[6], 255);
-        assert_eq!(tile(&[p], 4, 2, 300, true, 1).data[0], 255);
+        assert_eq!(tile(&[p], 4, 2, 300, true, 1, true).data[0], 255);
         // Size on the film: along the strip is the scan's height.
         assert!((t.width_mm - 2.0 * 25.4 / 300.0).abs() < 1e-9 && (t.height_mm - 4.0 * 25.4 / 300.0).abs() < 1e-9);
     }
@@ -561,11 +566,15 @@ mod tests {
             .collect();
         // Back to the scan's layout: tile() turns it a quarter counter-clockwise.
         let (sw, sh, scan) = rotate_plane(w, h, plane, 90);
-        let t = tile(&[scan], sw, sh, 300, false, 1);
+        let t = tile(std::slice::from_ref(&scan), sw, sh, 300, false, 1, true);
         // 5 px off the left, 4 off the bottom, each plus 3 for the soft
         // edge (0.2 mm); nothing elsewhere.
         assert_eq!((t.width, t.height), (w - 8, h - 7));
         assert!((t.width_mm - (w - 8) as f64 * 25.4 / 300.0).abs() < 1e-9);
+        // A frame the converter cropped is all picture: a flat dark side
+        // (a shadow) stays.
+        let t = tile(&[scan], sw, sh, 300, false, 1, false);
+        assert_eq!((t.width, t.height), (w, h));
     }
 
     #[test]

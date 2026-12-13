@@ -508,7 +508,7 @@ fn render_frame(
     let xmp = crate::xmp::packet(roll, number);
     // The contact sheet shows the frame as on the film: before rotation.
     // The sheet's images are sRGB.
-    let tile = a.contact.is_some().then(|| contact::tile(&filmscan::color::to_srgb(&out, space), w, h, img.resolution, a.mirror, number));
+    let tile = a.contact.is_some().then(|| contact::tile(&filmscan::color::to_srgb(&out, space), w, h, img.resolution, a.mirror, number, a.crop == CropArg::None));
     let (ow, oh) = if rotation % 180 == 90 { (h, w) } else { (w, h) };
     let orient = |planes: Vec<Vec<f32>>| -> Vec<Vec<f32>> {
         planes.into_iter().map(|d| rotate_plane(w, h, mirror_plane(w, d, a.mirror), rotation).2).collect()
