@@ -92,6 +92,9 @@ Three crates (Cargo workspace):
 - **`orient`:** `--rotate auto`: side densities per frame (`side_light`,
   measured in `convert_roll`'s analysis pass), a roll vote for left or
   right up, a frame turned on its own only on a strong top/bottom cue.
+- **`tone`:** `--local`: gain map from a fast guided filter of log
+  luminance (base towards grey, detail kept), applied between
+  `Analysis::render_scene` and `negative::finish`.
 - **`dust`:** speck removal for B&W, which has no infrared.
 
 ### `escil-cli`: the `escil` binary

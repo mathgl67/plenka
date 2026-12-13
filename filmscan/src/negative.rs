@@ -183,6 +183,12 @@ fn density(t: f32, base: f32) -> f32 {
     (base / t.max(1e-6)).log10().clamp(0.0, MAX_D)
 }
 
+/// A scene-linear value (see [`Analysis::render_scene`]) to its output:
+/// shoulder, then sRGB encoding.
+pub fn finish(v: f32, tone: &Tone) -> f32 {
+    srgb_encode(shoulder(v, tone.shoulder))
+}
+
 pub fn srgb_encode(l: f32) -> f32 {
     let l = l.clamp(0.0, 1.0);
     if l <= 0.003_130_8 { 12.92 * l } else { 1.055 * l.powf(1.0 / 2.4) - 0.055 }
@@ -519,6 +525,17 @@ impl Analysis {
     /// white point, with `tone.balance` but without exposure or shoulder
     /// (for raw-like outputs that carry the exposure separately). Values
     /// above 1 (highlights past the white point) are kept.
+    /// Scene-linear values of channel `c` with the exposure and balance
+    /// applied, before the shoulder and the encoding: [`Self::render`] is
+    /// [`finish`] of these. For work across the channels (local tone).
+    pub fn render_scene(&self, c: usize, plane: &[f32], black: f32, tone: &Tone) -> Vec<f32> {
+        let balance = if self.bases.len() == 3 { tone.balance[c] } else { 0.0 };
+        let k = 2f32.powf(self.exposure + balance);
+        let base = self.bases[c];
+        let linear = self.linear_fn(c);
+        plane.iter().map(|&v| linear(density(unblack(v, black), base)) * k).collect()
+    }
+
     pub fn render_linear(&self, c: usize, plane: &[f32], black: f32, tone: &Tone) -> Vec<f32> {
         let balance = if self.bases.len() == 3 { tone.balance[c] } else { 0.0 };
         let k = 2f32.powf(balance);

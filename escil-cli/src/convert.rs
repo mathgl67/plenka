@@ -420,7 +420,21 @@ fn render_frame(
     let (w, h) = (img.width as usize, img.height as usize);
     let black = a.black.unwrap_or([0.0; 3]);
     let black_of = |c: usize| if planes.len() == 3 { black[c] } else { 0.0 };
-    let mut out: Vec<Vec<f32>> = planes.iter().enumerate().map(|(c, p)| an.render(c, p, black_of(c), &tone)).collect();
+    let mut out: Vec<Vec<f32>> = if a.local > 0.0 {
+        // Local tone works on the luminance of all channels at once.
+        let mut scene: Vec<Vec<f32>> = planes.iter().enumerate().map(|(c, p)| an.render_scene(c, p, black_of(c), &tone)).collect();
+        let lum: Vec<f32> = match &scene[..] {
+            [r, g, b] => r.iter().zip(g).zip(b).map(|((r, g), b)| 0.2126 * r + 0.7152 * g + 0.0722 * b).collect(),
+            _ => scene[0].clone(),
+        };
+        let gain = filmscan::tone::local_gain(&lum, w, h, tone.key, a.local);
+        for p in &mut scene {
+            p.iter_mut().zip(&gain).for_each(|(v, g)| *v = filmscan::negative::finish(*v * g, &tone));
+        }
+        scene
+    } else {
+        planes.iter().enumerate().map(|(c, p)| an.render(c, p, black_of(c), &tone)).collect()
+    };
     let mut linear: Option<Vec<Vec<f32>>> =
         (format == OutFormat::Dng).then(|| planes.iter().enumerate().map(|(c, p)| an.render_linear(c, p, black_of(c), &tone)).collect());
     drop(planes);
