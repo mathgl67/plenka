@@ -646,8 +646,8 @@ mod tests {
     }
 
     const GOLDEN: [(&str, u64); 5] = [
-        ("a-pos.tiff", 0x563aea2d12326f33),
-        ("b-pos.tiff", 0x5a3dcdd8338fa0a6),
+        ("a-pos.tiff", 0xaf9c1885a6f7a923),
+        ("b-pos.tiff", 0x4eb6dcd32bf90804),
         ("a-pos.dng", 0xfe22f0d5434b7c13),
         ("b-pos.dng", 0x5d0edbbf32b44529),
         ("bw-pos.tiff", 0x59bc622527bca99a),

@@ -159,7 +159,7 @@ files are skipped, so a glob over the roll works.
 | `--shoulder <knee>` | 0.6 | highlights above it roll off to white; `1` disables it |
 | `--film-gamma` | 0.6 | film contrast: lower gives more contrast |
 | `--black-clip`, `--white-clip` | 0.1 | percent of pixels clipped |
-| `--color-noise 0..1` | 0 | color film: removes the colored speckle of the grain; the color is smoothed along the picture's edges, the luminance is untouched |
+| `--color-noise 0..1` | 1 | color film: removes the colored speckle of the grain; the color is smoothed along the picture's edges, the luminance is untouched |
 | `--grain 0..1` | 0 | softens the luminance grain, edge-preserving, set from the grain measured on each frame; `0.5` softens, `1` starts to look smooth |
 | `--sharpen <amount>` | 0.5 | unsharp mask on the luminance (no color fringes): `0` off, `1` the detail doubled; not on DNG |
 | `--sharpen-radius <µm>` | 10 | radius on the film, so a setting looks the same at any resolution (the V850 resolves about 10 µm) |

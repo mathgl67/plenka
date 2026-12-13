@@ -246,7 +246,7 @@ pub(crate) struct ConvertArgs {
     pub(crate) grain: f32,
     /// 0..1: remove the color speckle of color film grain (the color is
     /// smoothed along the picture's edges; luminance untouched)
-    #[arg(long, default_value_t = 0.0, value_parser = fraction_f32, help_heading = "Sharpness")]
+    #[arg(long, default_value_t = 1.0, value_parser = fraction_f32, help_heading = "Sharpness")]
     pub(crate) color_noise: f32,
     /// Sharpening: unsharp mask on the luminance, amount of detail added
     /// (0 off, 0.5 moderate, 1 the detail doubled). Not on DNG
