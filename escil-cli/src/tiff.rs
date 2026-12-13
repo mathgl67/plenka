@@ -81,8 +81,9 @@ pub fn write_with_profile(mut w: impl Write, img: &Image, icc: Option<&[u8]>) ->
     w.flush()
 }
 
-/// Read back a TIFF written by [`write`] (uncompressed, little-endian,
-/// one strip, 8/16-bit gray or RGB).
+/// Read an uncompressed little-endian TIFF, 8/16-bit gray or RGB, chunky
+/// (what [`write`] produces, and most raw scans). Anything else is refused
+/// rather than misread.
 pub fn read(path: &std::path::Path) -> io::Result<Image> {
     parse(&std::fs::read(path)?)
 }
@@ -95,36 +96,74 @@ pub fn parse(d: &[u8]) -> io::Result<Image> {
     }
     let u16_at = |o: usize| d.get(o..o + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
     let u32_at = |o: usize| d.get(o..o + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    // The values of a SHORT or LONG entry: inline when they fit in 4 bytes.
+    let values = |e: usize, kind: u16, count: u32| -> Option<Vec<u32>> {
+        let size = match kind {
+            SHORT => 2,
+            LONG => 4,
+            _ => return None,
+        };
+        let count = count as usize;
+        let at = if size * count <= 4 { e + 8 } else { u32_at(e + 8)? as usize };
+        (0..count)
+            .map(|i| if size == 2 { u16_at(at + 2 * i).map(u32::from) } else { u32_at(at + 4 * i) })
+            .collect()
+    };
     let ifd = u32_at(4).ok_or_else(|| bad("truncated"))? as usize;
     let n = u16_at(ifd).ok_or_else(|| bad("truncated"))? as usize;
-    let (mut w, mut h, mut bps, mut spp, mut off, mut len, mut res) = (0, 0, 8, 1, 0, 0, 0);
+    let (mut w, mut h, mut bps, mut spp, mut res, mut unit) = (0, 0, vec![1], 1, 0.0, 2);
+    let (mut offsets, mut counts) = (Vec::new(), Vec::new());
     for i in 0..n {
         let e = ifd + 2 + 12 * i;
         let (tag, kind, count) = (u16_at(e), u16_at(e + 2), u32_at(e + 4));
         let (Some(tag), Some(kind), Some(count)) = (tag, kind, count) else { return Err(bad("truncated")) };
-        let value = if kind == SHORT && count == 1 { u16_at(e + 8).map(u32::from) } else { u32_at(e + 8) };
-        let value = value.ok_or_else(|| bad("truncated"))?;
+        let first = || values(e, kind, 1).map(|v| v[0]).ok_or_else(|| bad("truncated or unexpected tag type"));
+        let all = || values(e, kind, count).ok_or_else(|| bad("truncated or unexpected tag type"));
         match tag {
-            256 => w = value,
-            257 => h = value,
-            258 => bps = if count == 1 { value } else { u16_at(value as usize).map_or(8, u32::from) },
-            259 if value != 1 => return Err(bad("compressed TIFF not supported")),
-            273 => off = value as usize,
-            277 => spp = value,
-            279 => len = value as usize,
-            282 => res = u32_at(value as usize).unwrap_or(0),
+            256 => w = first()?,
+            257 => h = first()?,
+            258 => bps = all()?,
+            259 if first()? != 1 => return Err(bad("compressed TIFF not supported")),
+            262 if !matches!(first()?, 1 | 2 | 34892) => return Err(bad("only BlackIsZero gray and RGB TIFFs are supported")),
+            273 => offsets = all()?,
+            277 => spp = first()?,
+            279 => counts = all()?,
+            282 => {
+                let at = u32_at(e + 8).ok_or_else(|| bad("truncated"))? as usize;
+                let (num, den) = (u32_at(at).unwrap_or(0), u32_at(at + 4).unwrap_or(1));
+                res = num as f64 / den.max(1) as f64;
+            }
+            284 if first()? != 1 => return Err(bad("planar TIFF not supported")),
+            296 => unit = first()?,
+            339 if all()?.iter().any(|&f| f != 1) => return Err(bad("only unsigned integer samples are supported")),
             _ => {}
         }
     }
-    let color = match (spp, bps) {
+    if bps.windows(2).any(|b| b[0] != b[1]) {
+        return Err(bad("channels of different bit depths"));
+    }
+    let color = match (spp, bps[0]) {
         (1, 8) => ColorFormat::Gray8,
         (1, 16) => ColorFormat::Gray16,
         (3, 8) => ColorFormat::Rgb24,
         (3, 16) => ColorFormat::Rgb48,
         _ => return Err(bad("unsupported sample format")),
     };
-    let data = d.get(off..off + len).ok_or_else(|| bad("truncated pixel data"))?.to_vec();
-    Ok(Image { width: w, height: h, color, resolution: res, data })
+    if offsets.len() != counts.len() || offsets.is_empty() {
+        return Err(bad("bad strip tags"));
+    }
+    let expected = w as usize * h as usize * color.bytes_per_pixel() as usize;
+    let mut data = Vec::with_capacity(expected);
+    for (&o, &c) in offsets.iter().zip(&counts) {
+        let strip = d.get(o as usize..o as usize + c as usize).ok_or_else(|| bad("truncated pixel data"))?;
+        data.extend_from_slice(strip);
+    }
+    if data.len() < expected {
+        return Err(bad("truncated pixel data"));
+    }
+    data.truncate(expected);
+    let dpi = if unit == 3 { res * 2.54 } else { res };
+    Ok(Image { width: w, height: h, color, resolution: dpi.round() as u32, data })
 }
 
 /// One TIFF tag value for [`write_ifd`].
@@ -286,6 +325,58 @@ mod tests {
         write(&mut out, &image(ColorFormat::Rgb24, 4, 4)).unwrap();
         out.truncate(out.len() - 1);
         assert!(parse(&out).is_err(), "truncated pixel data");
+        let mut planar = Vec::new();
+        let tags = vec![
+            (256, Val::Long(vec![1])),
+            (257, Val::Long(vec![1])),
+            (258, Val::Short(vec![8; 3])),
+            (262, Val::Short(vec![2])),
+            (277, Val::Short(vec![3])),
+            (284, Val::Short(vec![2])),
+        ];
+        write_ifd(&mut planar, tags, &[1, 2, 3]).unwrap();
+        assert!(parse(&planar).unwrap_err().to_string().contains("planar"));
+    }
+
+    /// Several strips, SHORT offsets, resolution in centimetres: what other
+    /// programs write.
+    #[test]
+    fn multi_strip() {
+        let pixels: Vec<u8> = (0..12).collect();
+        let mut out = Vec::new();
+        let tags = vec![
+            (256, Val::Short(vec![3])),
+            (257, Val::Short(vec![4])),
+            (258, Val::Short(vec![8])),
+            (262, Val::Short(vec![1])),
+            (277, Val::Short(vec![1])),
+            (282, Val::Rational(vec![(1000, 10)])),
+            (296, Val::Short(vec![3])),
+        ];
+        write_ifd(&mut out, tags, &pixels).unwrap();
+        // Split the single strip into two of two rows each.
+        let img = parse(&out).unwrap();
+        assert_eq!((img.width, img.height, img.resolution), (3, 4, 254));
+        let off = out.len() - 12;
+        let mut two = out.clone();
+        let ifd = 8;
+        let n = u16::from_le_bytes([two[ifd], two[ifd + 1]]) as usize;
+        let at = two.len();
+        two.extend_from_slice(&(off as u32).to_le_bytes());
+        two.extend_from_slice(&(off as u32 + 6).to_le_bytes());
+        two.extend_from_slice(&6u32.to_le_bytes());
+        two.extend_from_slice(&6u32.to_le_bytes());
+        for i in 0..n {
+            let e = ifd + 2 + 12 * i;
+            let tag = u16::from_le_bytes([two[e], two[e + 1]]);
+            if tag == 273 || tag == 279 {
+                let ptr = if tag == 273 { at } else { at + 8 };
+                two[e + 2..e + 4].copy_from_slice(&LONG.to_le_bytes());
+                two[e + 4..e + 8].copy_from_slice(&2u32.to_le_bytes());
+                two[e + 8..e + 12].copy_from_slice(&(ptr as u32).to_le_bytes());
+            }
+        }
+        assert_eq!(parse(&two).unwrap().data, pixels);
     }
 }
 

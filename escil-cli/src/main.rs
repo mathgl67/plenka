@@ -212,6 +212,22 @@ mod tests {
     }
 
     #[test]
+    fn option_ranges() {
+        let ok = |extra: &[&str]| {
+            let mut a = vec!["escil", "convert", "i.tiff", "-o", "o.tiff"];
+            a.extend_from_slice(extra);
+            super::Cli::try_parse_from(a).is_ok()
+        };
+        assert!(ok(&["--base", "0.8"]) && ok(&["--base", "0.34,0.23,0.17"]));
+        assert!(!ok(&["--base", "0.3,0.2"]) && !ok(&["--base", "0"]) && !ok(&["--base", "1.5"]));
+        assert!(ok(&["--black", "0.0006,0.0013,0.0019"]) && !ok(&["--black", "1,1,1"]) && !ok(&["--black", "-0.1,0,0"]));
+        assert!(ok(&["--shoulder", "1"]) && !ok(&["--shoulder", "1.5"]) && !ok(&["--neutral-mids", "-1"]));
+        assert!(!ok(&["--film-gamma", "0"]) && !ok(&["--black-clip", "60"]) && !ok(&["--white-clip", "-1"]));
+        assert!(!ok(&["--ice-width", "0"]) && !ok(&["--dust-size", "nan"]) && !ok(&["--exposure", "inf"]));
+        assert!(ok(&["--exposure", "-0.5"]) && ok(&["--dust-warn", "0"]) && !ok(&["--dust-warn", "-1"]));
+    }
+
+    #[test]
     fn renamed_options() {
         let ok = |a: &[&str]| super::Cli::try_parse_from(a).is_ok();
         assert!(ok(&["escil", "scan", "--source", "holder", "--film", "color", "--gamma", "1.0"]));

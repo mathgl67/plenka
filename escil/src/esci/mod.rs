@@ -75,11 +75,13 @@ pub struct Esci<T: Transport> {
     transport: T,
     /// How long to wait for the lamp to warm up before giving up.
     pub warmup_timeout: Duration,
+    /// How often to poll the status while the lamp warms up.
+    pub warmup_poll: Duration,
 }
 
 impl<T: Transport> Esci<T> {
     pub fn new(transport: T) -> Self {
-        Esci { transport, warmup_timeout: Duration::from_secs(60) }
+        Esci { transport, warmup_timeout: Duration::from_secs(60), warmup_poll: Duration::from_secs(1) }
     }
 
     pub fn into_inner(self) -> T {
@@ -273,14 +275,14 @@ impl<T: Transport> Esci<T> {
 
     // -- scanning ----------------------------------------------------------
 
-    /// Wait while the lamp warms up (polls `FS F` every second).
+    /// Wait while the lamp warms up (polls `FS F` every `warmup_poll`).
     pub fn wait_warmup(&mut self) -> Result<()> {
         let start = Instant::now();
         while self.status()?.is_warming_up() {
             if start.elapsed() > self.warmup_timeout {
                 return Err(Error::Protocol("lamp warm-up timed out".into()));
             }
-            sleep(Duration::from_secs(1));
+            sleep(self.warmup_poll);
         }
         Ok(())
     }
@@ -323,22 +325,26 @@ impl<T: Transport> Esci<T> {
     /// every block and hand it to `sink`. Port of `RequestScanToImage`.
     ///
     /// `sink` returns `false` to cancel. On error the scanner is reset
-    /// with `ESC @`.
+    /// with `ESC @`, after a `CAN` if it was waiting for a block's ACK (it
+    /// ignores other commands then).
     pub fn scan(&mut self, mut sink: impl FnMut(&[u8]) -> Result<bool>) -> Result<ScanEnd> {
+        let mut awaiting_ack = false;
         let result = (|| {
             let info = self.start_scanning()?;
             let mut index = 0u32;
             loop {
-                let len = if index == info.last_block_index { info.last_block_size } else { info.block_size };
+                let last = index == info.last_block_index;
+                let len = if last { info.last_block_size } else { info.block_size };
                 let (data, status) = self.read_block(len)?;
-                let keep_going = sink(&data)?;
                 if status & block_status::FATAL != 0 {
                     let s = self.status()?;
                     return Err(s.error().map_or(Error::Protocol("fatal error during scan".into()), Error::Scanner));
                 }
-                let last = index == info.last_block_index;
+                awaiting_ack = !last;
+                let keep_going = sink(&data)?;
                 if status & block_status::CANCEL != 0 || !keep_going {
                     if !last {
+                        awaiting_ack = false;
                         self.cancel()?;
                     }
                     return Ok(ScanEnd::Cancelled);
@@ -347,10 +353,14 @@ impl<T: Transport> Esci<T> {
                     return Ok(ScanEnd::Complete);
                 }
                 self.transport.write(&[ACK])?;
+                awaiting_ack = false;
                 index += 1;
             }
         })();
         if result.is_err() {
+            if awaiting_ack {
+                let _ = self.cancel();
+            }
             let _ = self.initialize();
         }
         result
@@ -510,6 +520,84 @@ mod tests {
             Read(vec![ACK]),
         ]));
         assert_eq!(s.scan(|_| Ok(true)).unwrap(), ScanEnd::Cancelled);
+        assert!(s.into_inner().finished());
+    }
+
+    #[test]
+    fn scan_cancelled_by_sink() {
+        let mut s = Esci::new(MockTransport::new(vec![
+            Write(vec![FS, b'G']),
+            Read(image_info(4, 2, 2)),
+            Read(b"aaaa\x00".to_vec()),
+            Write(vec![CAN]),
+            Read(vec![ACK]),
+        ]));
+        assert_eq!(s.scan(|_| Ok(false)).unwrap(), ScanEnd::Cancelled);
+        assert!(s.into_inner().finished());
+    }
+
+    #[test]
+    fn sink_error_cancels_then_resets() {
+        // The scanner waits for the block's ACK: CAN first, then ESC @.
+        let mut s = Esci::new(MockTransport::new(vec![
+            Write(vec![FS, b'G']),
+            Read(image_info(4, 2, 2)),
+            Read(b"aaaa\x00".to_vec()),
+            Write(vec![CAN]),
+            Read(vec![ACK]),
+            Write(vec![ESC, b'@']),
+            Read(vec![ACK]),
+        ]));
+        let r = s.scan(|_| Err(Error::Invalid("disk full".into())));
+        assert!(matches!(r, Err(Error::Invalid(_))));
+        assert!(s.into_inner().finished());
+    }
+
+    #[test]
+    fn fatal_block_reports_the_status_error() {
+        let mut status = [0u8; Status::SIZE];
+        status[2] = tpu_status::COVER_OPEN;
+        let mut seen = 0;
+        let mut s = Esci::new(MockTransport::new(vec![
+            Write(vec![FS, b'G']),
+            Read(image_info(4, 2, 2)),
+            Read(vec![b'a', b'a', b'a', b'a', block_status::FATAL]),
+            Write(vec![FS, b'F']),
+            Read(status.to_vec()),
+            Write(vec![ESC, b'@']),
+            Read(vec![ACK]),
+        ]));
+        let r = s.scan(|_| {
+            seen += 1;
+            Ok(true)
+        });
+        assert!(matches!(r, Err(Error::Scanner(StatusError::TpuCoverOpen))), "{r:?}");
+        assert_eq!(seen, 0, "the data of a failed block is not used");
+        assert!(s.into_inner().finished());
+    }
+
+    #[test]
+    fn start_retries_after_warm_up() {
+        let mut warm = [0u8; Status::SIZE];
+        warm[0] = main_status::WARMING_UP;
+        let mut fatal = image_info(4, 0, 4);
+        fatal[1] = info_status::FATAL;
+        let mut s = Esci::new(MockTransport::new(vec![
+            Write(vec![FS, b'G']),
+            Read(fatal),
+            Write(vec![FS, b'F']),
+            Read(warm.to_vec()),
+            // wait_warmup: still warming up, then ready.
+            Write(vec![FS, b'F']),
+            Read(warm.to_vec()),
+            Write(vec![FS, b'F']),
+            Read(vec![0; Status::SIZE]),
+            Write(vec![FS, b'G']),
+            Read(image_info(4, 0, 4)),
+        ]));
+        s.warmup_poll = Duration::ZERO;
+        let info = s.start_scanning().unwrap();
+        assert_eq!((info.block_size, info.last_block_index), (4, 0));
         assert!(s.into_inner().finished());
     }
 }

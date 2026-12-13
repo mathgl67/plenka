@@ -62,7 +62,6 @@ impl UsbTransport {
         let (number, addr_in, addr_out) =
             found.ok_or_else(|| Error::Protocol("no vendor interface with bulk endpoints".into()))?;
 
-
         let interface = device.detach_and_claim_interface(number).wait()?;
         let ep_in = interface.endpoint::<Bulk, In>(addr_in)?;
         let ep_out = interface.endpoint::<Bulk, Out>(addr_out)?;
@@ -184,6 +183,9 @@ impl Transport for UsbTransport {
         // IN transfers must be a multiple of the packet size. Ask for the
         // missing bytes rounded up, and keep any surplus for the next read.
         let mps = self.ep_in.max_packet_size().max(1);
+        // A zero-length packet can end a transfer, but a device that keeps
+        // sending nothing would make this loop spin.
+        let mut empty = 0;
         while self.pending.len() < len {
             let want = (len - self.pending.len()).next_multiple_of(mps);
             let c = self.ep_in.transfer_blocking(Buffer::new(want), self.timeout);
@@ -191,6 +193,14 @@ impl Transport for UsbTransport {
                 let _ = self.ep_in.clear_halt().wait();
             }
             check(c.status)?;
+            if c.actual_len == 0 {
+                empty += 1;
+                if empty > 8 {
+                    return Err(Error::Protocol(format!("device sends empty packets ({} of {len} bytes read)", self.pending.len())));
+                }
+                continue;
+            }
+            empty = 0;
             self.pending.extend(&c.buffer[..c.actual_len]);
         }
         Ok(self.pending.drain(..len).collect())

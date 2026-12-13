@@ -126,6 +126,7 @@ files are skipped, so a glob over the roll works.
 | `--neutral-mids 0..1` | 1 | color: make the near-gray midtones neutral by adjusting each channel's contrast (removes midtone casts; strongly colored subjects do not count); 0 uses the density ranges only |
 | `--balance r,g,b` | 0,0,0 | color correction in stops on top of the automatic balance, e.g. `0.1,-0.15,0` removes a green cast |
 | `--black r,g,b` | measured | scanner black level; `scan-frames` measures it on the holder |
+| `--base <t>` or `--base r,g,b` | estimated | film base transmission: one value for gray scans, one per channel for color; by default the median of the frames |
 | `--ice-width`, `--ice-threshold` | 0.4 mm, 0.08 | infrared cleaning |
 | `--dust`, `--dust-size`, `--dust-strength` | | B&W dust removal |
 | `--dust-warn <percent>` | 1.5 | flag frames whose infrared pass finds more defects than this (clean rolls: 0.2–0.6%); 0 disables |

@@ -138,17 +138,18 @@ pub(crate) struct ScanFramesArgs {
 
 #[derive(clap::Args, Clone)]
 pub(crate) struct ConvertArgs {
-    /// Film base transmission (0..1); default: estimated on the frames (median over a roll)
-    #[arg(long, help_heading = "Tone")]
-    pub(crate) base: Option<f32>,
+    /// Film base transmission (0..1): one value for gray scans, r,g,b for
+    /// color; default: estimated on the frames (median over a roll)
+    #[arg(long, value_parser = parse_base, help_heading = "Tone")]
+    pub(crate) base: Option<BaseArg>,
     /// Film contrast: about 0.55-0.7 for normal development (lower = more contrast)
-    #[arg(long, default_value_t = 0.6, help_heading = "Tone")]
+    #[arg(long, default_value_t = 0.6, value_parser = positive_f32, help_heading = "Tone")]
     pub(crate) film_gamma: f32,
     /// Percent of pixels clipped to black
-    #[arg(long, default_value_t = 0.1, help_heading = "Tone")]
+    #[arg(long, default_value_t = 0.1, value_parser = clip_percent, help_heading = "Tone")]
     pub(crate) black_clip: f64,
     /// Percent of pixels clipped to white
-    #[arg(long, default_value_t = 0.1, help_heading = "Tone")]
+    #[arg(long, default_value_t = 0.1, value_parser = clip_percent, help_heading = "Tone")]
     pub(crate) white_clip: f64,
     /// Exposure of the positive: auto (log-average at 18% grey) or stops,
     /// where 0 puts white on the brightest highlight
@@ -156,12 +157,12 @@ pub(crate) struct ConvertArgs {
     pub(crate) exposure: ExposureArg,
     /// Highlight shoulder knee (0..1): highlights above it roll off to white
     /// instead of clipping; 1 disables it
-    #[arg(long, default_value_t = 0.6, help_heading = "Tone")]
+    #[arg(long, default_value_t = 0.6, value_parser = fraction_f32, help_heading = "Tone")]
     pub(crate) shoulder: f32,
     /// Color: 0..1, how much the per-channel contrast is set to make the
     /// near-gray midtones neutral instead of following the film's density
     /// ranges (removes a cast in the midtones, e.g. on Portra); 0 disables
-    #[arg(long, default_value_t = 1.0, help_heading = "Color")]
+    #[arg(long, default_value_t = 1.0, value_parser = fraction_f32, help_heading = "Color")]
     pub(crate) neutral_mids: f32,
     /// Color correction in stops per channel, r,g,b, on top of the automatic
     /// balance (e.g. 0,-0.2,0 removes green; +0.1,0,-0.1 warms)
@@ -192,21 +193,21 @@ pub(crate) struct ConvertArgs {
     pub(crate) jpeg_quality: u8,
     /// Scanner black level per channel, r,g,b (what the opaque holder reads).
     /// scan-frames measures it on the preview for color negatives.
-    #[arg(long, value_parser = parse_rgb, help_heading = "Tone")]
+    #[arg(long, value_parser = parse_black, help_heading = "Tone")]
     pub(crate) black: Option<[f32; 3]>,
     /// Infrared cleaning: widest defect removed, in mm
-    #[arg(long, default_value_t = 0.4, help_heading = "Cleaning")]
+    #[arg(long, default_value_t = 0.4, value_parser = positive_f64, help_heading = "Cleaning")]
     pub(crate) ice_width: f64,
     /// Infrared cleaning: drop in infrared that marks a defect (fraction)
-    #[arg(long, default_value_t = 0.08, help_heading = "Cleaning")]
+    #[arg(long, default_value_t = 0.08, value_parser = fraction_f32, help_heading = "Cleaning")]
     pub(crate) ice_threshold: f32,
     /// Warn about dusty frames: more than this percent of the frame repaired
     /// by infrared cleaning (clean rolls: 0.2-0.6%). 0 disables
-    #[arg(long, default_value_t = 1.5, help_heading = "Cleaning")]
+    #[arg(long, default_value_t = 1.5, value_parser = non_negative_f64, help_heading = "Cleaning")]
     pub(crate) dust_warn: f64,
     /// Warn about dusty B&W frames (with --dust): more than this many specks
     /// removed per cm² of film (clean rolls: about 5). 0 disables
-    #[arg(long, default_value_t = 15.0, help_heading = "Cleaning")]
+    #[arg(long, default_value_t = 15.0, value_parser = non_negative_f64, help_heading = "Cleaning")]
     pub(crate) dust_warn_specks: f64,
     /// Remove dust specks from the positive (gray scans, no infrared)
     #[arg(long, help_heading = "Cleaning")]
@@ -218,14 +219,14 @@ pub(crate) struct ConvertArgs {
 #[derive(clap::Args, Clone)]
 pub(crate) struct DustArgs {
     /// Largest speck removed, in mm
-    #[arg(long, default_value_t = 0.5, help_heading = "Cleaning")]
+    #[arg(long, default_value_t = 0.5, value_parser = positive_f64, help_heading = "Cleaning")]
     pub(crate) dust_size: f64,
     /// Detection threshold (higher removes less), in multiples of the local texture
-    #[arg(long, default_value_t = 6.0, help_heading = "Cleaning")]
+    #[arg(long, default_value_t = 6.0, value_parser = positive_f32, help_heading = "Cleaning")]
     pub(crate) dust_strength: f32,
     /// Required contrast over the speck's surroundings, in their standard deviations
     /// (higher spares more image highlights; 0 disables)
-    #[arg(long, default_value_t = 12.0, help_heading = "Cleaning")]
+    #[arg(long, default_value_t = 12.0, value_parser = non_negative_f32, help_heading = "Cleaning")]
     pub(crate) dust_uniformity: f32,
 }
 
@@ -319,12 +320,77 @@ pub(crate) fn parse_exposure(s: &str) -> std::result::Result<ExposureArg, String
     if s == "auto" {
         return Ok(ExposureArg(None));
     }
-    s.parse::<f32>().map(|v| ExposureArg(Some(v))).map_err(|_| "exposure must be auto or a number of stops".to_string())
+    match s.parse::<f32>() {
+        Ok(v) if v.is_finite() => Ok(ExposureArg(Some(v))),
+        _ => Err("exposure must be auto or a number of stops".to_string()),
+    }
+}
+
+/// A finite number for which `ok` holds, else `what` as the error.
+fn checked<T: std::str::FromStr + Into<f64> + Copy>(s: &str, ok: fn(f64) -> bool, what: &str) -> std::result::Result<T, String> {
+    match s.trim().parse::<T>() {
+        Ok(v) if v.into().is_finite() && ok(v.into()) => Ok(v),
+        _ => Err(what.to_string()),
+    }
+}
+
+pub(crate) fn fraction_f32(s: &str) -> std::result::Result<f32, String> {
+    checked(s, |v| (0.0..=1.0).contains(&v), "must be between 0 and 1")
+}
+
+pub(crate) fn positive_f32(s: &str) -> std::result::Result<f32, String> {
+    checked(s, |v| v > 0.0, "must be more than 0")
+}
+
+pub(crate) fn positive_f64(s: &str) -> std::result::Result<f64, String> {
+    checked(s, |v| v > 0.0, "must be more than 0")
+}
+
+pub(crate) fn non_negative_f32(s: &str) -> std::result::Result<f32, String> {
+    checked(s, |v| v >= 0.0, "must be 0 or more")
+}
+
+pub(crate) fn non_negative_f64(s: &str) -> std::result::Result<f64, String> {
+    checked(s, |v| v >= 0.0, "must be 0 or more")
+}
+
+pub(crate) fn clip_percent(s: &str) -> std::result::Result<f64, String> {
+    checked(s, |v| (0.0..50.0).contains(&v), "must be a percentage from 0 to under 50")
+}
+
+/// Comma-separated finite numbers.
+fn numbers(s: &str) -> std::result::Result<Vec<f32>, String> {
+    s.split(',')
+        .map(|p| match p.trim().parse::<f32>() {
+            Ok(v) if v.is_finite() => Ok(v),
+            _ => Err(format!("{p:?} is not a number")),
+        })
+        .collect()
 }
 
 pub(crate) fn parse_rgb(s: &str) -> std::result::Result<[f32; 3], String> {
-    let v: Vec<f32> = s.split(',').map(|p| p.trim().parse::<f32>()).collect::<std::result::Result<_, _>>().map_err(|e| e.to_string())?;
-    <[f32; 3]>::try_from(v).map_err(|_| "expected r,g,b".to_string())
+    <[f32; 3]>::try_from(numbers(s)?).map_err(|_| "expected r,g,b".to_string())
+}
+
+/// `--black`: transmissions the opaque holder reads, well under 1.
+pub(crate) fn parse_black(s: &str) -> std::result::Result<[f32; 3], String> {
+    let v = parse_rgb(s)?;
+    if v.iter().all(|b| (0.0..0.5).contains(b)) { Ok(v) } else { Err("black levels must be from 0 to under 0.5".into()) }
+}
+
+/// `--base`: one transmission (gray) or one per channel (color).
+#[derive(Debug, Clone)]
+pub(crate) struct BaseArg(pub(crate) Vec<f32>);
+
+pub(crate) fn parse_base(s: &str) -> std::result::Result<BaseArg, String> {
+    let v = numbers(s)?;
+    if v.len() != 1 && v.len() != 3 {
+        return Err("expected one value (gray) or r,g,b (color)".into());
+    }
+    if v.iter().any(|b| *b <= 0.0 || *b > 1.0) {
+        return Err("film base transmission must be above 0 and at most 1".into());
+    }
+    Ok(BaseArg(v))
 }
 
 pub(crate) fn parse_rotation(s: &str) -> std::result::Result<u16, String> {

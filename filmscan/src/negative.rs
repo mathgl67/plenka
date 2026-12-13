@@ -184,8 +184,10 @@ pub struct Collector {
 
 impl Collector {
     /// `black`: scanner black level per channel (1 for B&W, 3 for color).
+    /// `inset`: share of each side left out of the samples, at most 0.45.
     pub fn new(black: &[f32], inset: f64) -> Self {
         let channels = black.len();
+        let inset = inset.clamp(0.0, 0.45);
         Collector { channels, black: black.to_vec(), inset, bases: Vec::new(), samples: vec![Vec::new(); channels] }
     }
 
@@ -588,6 +590,16 @@ mod tests {
         // Each frame on its own would be rendered differently.
         let alone = invert_bw(&Gray { data: dark.clone(), ..img.clone() }, &p);
         assert!(alone.data.iter().zip(&r2).any(|(a, b)| (a - b).abs() > 0.05));
+    }
+
+    #[test]
+    fn inset_is_bounded() {
+        let (img, _) = negative();
+        for inset in [0.5, 0.9, -1.0] {
+            let mut col = Collector::new(&[0.0], inset);
+            col.add(&[&img.data], img.width, img.height);
+            assert!(!col.samples[0].is_empty(), "{inset}");
+        }
     }
 
     #[test]

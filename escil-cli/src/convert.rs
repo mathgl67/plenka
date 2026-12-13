@@ -11,7 +11,6 @@ use std::path::PathBuf;
 use std::time::Instant;
 pub(crate) fn bw_params(a: &ConvertArgs) -> filmscan::negative::BwParams {
     filmscan::negative::BwParams {
-        base: a.base,
         film_gamma: a.film_gamma,
         black_clip: a.black_clip / 100.0,
         white_clip: a.white_clip / 100.0,
@@ -236,9 +235,18 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<
         let black = if planes.len() == 3 { a.black.unwrap_or([0.0; 3]).to_vec() } else { vec![0.0] };
         filmscan::negative::Collector::new(&black, params.inset)
     };
-    let analyze = |col: &filmscan::negative::Collector| {
-        let bases: Option<Vec<f32>> = a.base.map(|b| vec![b; col.channels()]);
-        col.analyze(&params, bases.as_deref())
+    let analyze = |col: &filmscan::negative::Collector| col.analyze(&params, a.base.as_ref().map(|b| &b.0[..]));
+    // `--base` must give one value per channel; `--black` is for color.
+    let check_base = |channels: usize| -> Result<()> {
+        if channels == 1 && a.black.is_some() {
+            eprintln!("  note: --black is for color scans; ignored on this gray scan");
+        }
+        match &a.base {
+            Some(b) if b.0.len() != channels => {
+                bail!("--base needs {} for {} scans", if channels == 3 { "r,g,b" } else { "one value" }, if channels == 3 { "color" } else { "gray" })
+            }
+            _ => Ok(()),
+        }
     };
 
     let mut dirt = Vec::with_capacity(frames.len());
@@ -246,6 +254,7 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<
         for (i, f) in frames.iter().enumerate() {
             eprintln!("{}:", f.input.display());
             let (img, planes, _, ice_dirt) = load_frame(f, a, None)?;
+            check_base(planes.len())?;
             let mut col = collector(&planes);
             col.add(&refs(&planes), img.width as usize, img.height as usize);
             let an = analyze(&col);
@@ -261,6 +270,7 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<
     for f in frames {
         eprintln!("{}:", f.input.display());
         let (img, planes, mask, ice_dirt) = load_frame(f, a, None)?;
+        check_base(planes.len())?;
         let c = col.get_or_insert_with(|| collector(&planes));
         if c.channels() != planes.len() {
             bail!("{}: a roll is all gray or all color", f.input.display());
@@ -401,6 +411,11 @@ mod tests {
 
         let b = std::fs::read(d.join("b-positive.jpg")).unwrap();
         assert_eq!(&b[..2], &[0xFF, 0xD8], "JPEG from the file name");
+
+        // A color film base is one transmission per channel.
+        let err = convert_roll(&frames, &args(&["--base", "0.3"])).unwrap_err();
+        assert!(err.to_string().contains("r,g,b"), "{err}");
+        convert_roll(&frames[1..], &args(&["--base", "0.34,0.23,0.17"])).unwrap();
         std::fs::remove_dir_all(&d).unwrap();
     }
 
