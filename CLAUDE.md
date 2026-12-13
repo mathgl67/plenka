@@ -95,6 +95,9 @@ Three crates (Cargo workspace):
 - **`tone`:** `--local`: gain map from a fast guided filter of log
   luminance (base towards grey, detail kept), applied between
   `Analysis::render_scene` and `negative::finish`.
+- **`grain`:** `--grain`, `--color-noise`: guided filters on luminance
+  (edge threshold from the measured grain) and on the color differences
+  (guided by luminance); before the sharpening, not on DNG.
 - **`sharpen`:** `--sharpen`: unsharp mask on the encoded luminance,
   radius in µm on the film, soft threshold; not on DNG.
 - **`dust`:** speck removal for B&W, which has no infrared.

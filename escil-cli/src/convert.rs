@@ -452,6 +452,7 @@ fn render_frame(
         }
     }
     if linear.is_none() {
+        filmscan::grain::reduce(&mut out, w, h, img.resolution as f64, a.grain, a.color_noise);
         filmscan::sharpen::unsharp(&mut out, w, h, img.resolution as f64, a.sharpen, a.sharpen_radius, a.sharpen_threshold);
     }
     let xmp = crate::xmp::packet(roll, number);

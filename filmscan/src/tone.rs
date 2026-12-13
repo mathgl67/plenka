@@ -27,7 +27,7 @@ const EPS: f32 = 0.25;
 
 /// Mean over a square of side `2r + 1` around each pixel (clamped at the
 /// borders), by running sums: rows, then columns.
-fn box_mean(v: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
+pub(crate) fn box_mean(v: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
     let pass = |src: &[f32], len: usize, count: usize, at: &dyn Fn(usize, usize) -> usize| -> Vec<f32> {
         let mut out = vec![0f32; src.len()];
         let mut sums = vec![0f64; len + 1];

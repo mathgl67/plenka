@@ -240,6 +240,14 @@ pub(crate) struct ConvertArgs {
     /// the picture size for the crop when the roll cannot measure it.
     #[arg(skip)]
     pub(crate) frame_size: Option<filmscan::frames::FrameSize>,
+    /// 0..1: soften the luminance grain (edge-preserving, set from the
+    /// grain measured on each frame; grain is softened, not removed)
+    #[arg(long, default_value_t = 0.0, value_parser = fraction_f32, help_heading = "Sharpness")]
+    pub(crate) grain: f32,
+    /// 0..1: remove the color speckle of color film grain (the color is
+    /// smoothed along the picture's edges; luminance untouched)
+    #[arg(long, default_value_t = 0.0, value_parser = fraction_f32, help_heading = "Sharpness")]
+    pub(crate) color_noise: f32,
     /// Sharpening: unsharp mask on the luminance, amount of detail added
     /// (0 off, 0.5 moderate, 1 the detail doubled). Not on DNG
     #[arg(long, default_value_t = 0.5, value_parser = non_negative_f32, help_heading = "Sharpness")]

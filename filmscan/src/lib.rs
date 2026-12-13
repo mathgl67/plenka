@@ -7,12 +7,14 @@
 //!   space.
 //! - [`orient`]: which way up a positive goes.
 //! - [`tone`]: local tone, large bright and dark areas towards grey.
+//! - [`grain`]: grain and color noise reduction on the positive.
 //! - [`sharpen`]: unsharp mask on the positive's luminance.
 //! - [`dust`]: dust and speck removal for film without an infrared channel.
 //! - [`ice`]: dust and scratch removal from the infrared pass (color film).
 
 pub mod crop;
 pub mod frames;
+pub mod grain;
 pub mod ice;
 pub mod dust;
 pub mod negative;
