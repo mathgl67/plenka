@@ -71,6 +71,10 @@ Useful options:
 - `-r 3200`: resolution (default 2400 dpi). Around 2400 dpi a 645 frame
   takes about 2 min 20 s with infrared.
 - `--margin -1`: crop 1 mm inside the frames instead of 1 mm outside.
+- `--samples 2`: read each line twice and average (scan at twice the
+  vertical resolution). Cuts the scanner's own noise by 1.5, twice as
+  slow; on film, grain usually dominates, so the visible gain is small
+  except in very dense areas (blue of color negatives).
 
 Focus: area 1 of the transparency unit (`--source tpu`, the default) is
 focused for the holders, area 2 (`--source tpu2`) for film on the glass.

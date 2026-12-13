@@ -131,6 +131,10 @@ pub struct ScanRequest {
     /// `FS W` (VueScan sends 3.6 for color negatives). `None`: leave the
     /// scanner's tables alone.
     pub table_gain: Option<f64>,
+    /// Readings per output line: the scan runs at `samples` times the
+    /// vertical resolution and each group of lines is averaged (VueScan's
+    /// "Number of samples"). 1 = normal.
+    pub samples: u32,
     pub buffer_size: u32,
 }
 
@@ -151,6 +155,7 @@ impl Default for ScanRequest {
             focus: None,
             ice: None,
             scanning_mode: 0,
+            samples: 1,
             table_gain: None,
             buffer_size: DEFAULT_BUFFER_SIZE,
         }
@@ -177,16 +182,23 @@ impl ScanRequest {
                 self.resolution, id.min_resolution, id.max_resolution
             )));
         }
+        let samples = self.samples.max(1);
+        let y_res = self.resolution * samples;
+        if y_res > id.max_resolution {
+            return Err(Error::Invalid(format!("{} samples at {} dpi exceed {} dpi", samples, self.resolution, id.max_resolution)));
+        }
         let res = self.resolution as f64;
         let (max_w, max_h) = self.source_size(id);
         let (left, top, width, height) = self.area.unwrap_or((0.0, 0.0, max_w, max_h));
-        // Clip to the source area, like SetScanAreaInPixel.
+        // Clip to the source area, like SetScanAreaInPixel. Vertically in
+        // output lines, then times `samples`.
         let px = |inches: f64| (inches * res).floor().max(0.0) as u32;
         let (max_px_w, max_px_h) = (px(max_w), px(max_h));
         let x = px(left).min(max_px_w);
         let y = px(top).min(max_px_h);
         let w = px(width).min(max_px_w - x);
         let h = px(height).min(max_px_h - y);
+        let (y, h) = (y * samples, h * samples);
         if w == 0 || h == 0 {
             return Err(Error::Invalid("scan area is empty".into()));
         }
@@ -215,7 +227,7 @@ impl ScanRequest {
         };
         Ok(ScanParameters {
             x_resolution: self.resolution,
-            y_resolution: self.resolution,
+            y_resolution: y_res,
             x_offset: x,
             y_offset: y,
             width: w,
@@ -247,6 +259,34 @@ pub struct Image {
 impl Image {
     pub fn bytes_per_row(&self) -> usize {
         (self.width * self.color.bytes_per_pixel()) as usize
+    }
+
+    /// Average each group of `n` rows into one (a trailing partial group is
+    /// dropped). 16-bit samples are averaged as such.
+    pub fn average_rows(&mut self, n: u32) {
+        if n <= 1 {
+            return;
+        }
+        let row = self.bytes_per_row();
+        let out_rows = self.height / n;
+        let sixteen = self.color.bits_per_sample() == 16;
+        let mut out = Vec::with_capacity(out_rows as usize * row);
+        for r in 0..out_rows as usize {
+            let group = &self.data[r * n as usize * row..(r + 1) * n as usize * row];
+            if sixteen {
+                for i in (0..row).step_by(2) {
+                    let sum: u32 = (0..n as usize).map(|k| u16::from_le_bytes([group[k * row + i], group[k * row + i + 1]]) as u32).sum();
+                    out.extend_from_slice(&(((sum + n / 2) / n) as u16).to_le_bytes());
+                }
+            } else {
+                for i in 0..row {
+                    let sum: u32 = (0..n as usize).map(|k| group[k * row + i] as u32).sum();
+                    out.push(((sum + n / 2) / n) as u8);
+                }
+            }
+        }
+        self.data = out;
+        self.height = out_rows;
     }
 }
 
@@ -289,7 +329,9 @@ impl<T: Transport> Esci<T> {
         let row = (set.width * req.color.bytes_per_pixel()) as usize;
         let height = (data.len() / row) as u32;
         data.truncate(height as usize * row);
-        Ok(Some(Image { width: set.width, height, color: req.color, resolution: set.x_resolution, data }))
+        let mut img = Image { width: set.width, height, color: req.color, resolution: set.x_resolution, data };
+        img.average_rows(set.y_resolution / set.x_resolution.max(1));
+        Ok(Some(img))
     }
 
     /// Digital ICE film scan (`ScanForFilmICE`): the visible pass with
@@ -305,8 +347,11 @@ impl<T: Transport> Esci<T> {
         let rgb_req = ScanRequest { ice: Some(IcePass::Rgb), ..req.clone() };
         let Some(rgb) = self.scan_image(&rgb_req, &mut *progress)? else { return Ok(None) };
         self.use_dice()?;
+        // The infrared pass only finds defects: no oversampling (VueScan
+        // does the same).
         let ir_req = ScanRequest {
             color: ir_color,
+            samples: 1,
             ice: Some(if lite { IcePass::InfraredLite } else { IcePass::Infrared }),
             ..req.clone()
         };
@@ -332,6 +377,22 @@ mod tests {
         // 256 KiB / (1275 * 3) = 68 lines (even).
         assert_eq!(p.block_line_number, 68);
         assert_eq!(p.option_control, option_control::DISABLE);
+    }
+
+    #[test]
+    fn samples_double_the_vertical_resolution() {
+        let req = ScanRequest { resolution: 800, area: Some((0.1, 0.5, 1.0, 2.0)), samples: 2, ..Default::default() };
+        let p = req.to_parameters(&v850()).unwrap();
+        assert_eq!((p.x_resolution, p.y_resolution), (800, 1600));
+        assert_eq!((p.x_offset, p.y_offset, p.width, p.height), (80, 800, 800, 3200));
+        let mut img = Image { width: 2, height: 3, color: ColorFormat::Gray16, resolution: 800, data: vec![] };
+        for v in [100u16, 200, 300, 401, 7, 7] {
+            img.data.extend_from_slice(&v.to_le_bytes());
+        }
+        img.average_rows(2);
+        assert_eq!((img.height, img.data.len()), (1, 4));
+        assert_eq!(u16::from_le_bytes([img.data[0], img.data[1]]), 200);
+        assert_eq!(u16::from_le_bytes([img.data[2], img.data[3]]), 301);
     }
 
     #[test]

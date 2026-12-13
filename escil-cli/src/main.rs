@@ -74,6 +74,10 @@ enum Command {
         /// Experimental: send linear R,G,B gamma tables with this gain (VueScan: 3.6)
         #[arg(long)]
         table_gain: Option<f64>,
+        /// Readings averaged per output line: the scan runs at N times the
+        /// vertical resolution (VueScan's "Number of samples"); N times slower
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=4))]
+        samples: u32,
     },
     /// Experiment with focus: optionally select a source, set ESC p, read ESC q
     Focus {
@@ -122,6 +126,10 @@ enum Command {
         /// to remove dust and scratches. Color film only.
         #[arg(long)]
         ice: bool,
+        /// Readings averaged per output line: the scan runs at N times the
+        /// vertical resolution (VueScan's "Number of samples"); N times slower
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=4))]
+        samples: u32,
         /// Conversion settings (with --invert)
         #[command(flatten)]
         convert: ConvertArgs,
@@ -231,7 +239,7 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
-        Command::ScanFrames { prefix, resolution, mode, depth, gamma18, detect, dry_run, invert, ice, convert: conv } => {
+        Command::ScanFrames { prefix, resolution, mode, depth, gamma18, detect, dry_run, invert, ice, samples, convert: conv } => {
             if invert && gamma18 {
                 bail!("--invert needs linear scans; drop --gamma18");
             }
@@ -301,6 +309,7 @@ fn main() -> Result<()> {
                     area: Some((l / 25.4, t / 25.4, w / 25.4, h / 25.4)),
                     gamma: if gamma18 { escil::esci::job::gamma::G18 } else { escil::esci::job::gamma::LINEAR },
                     film_type,
+                    samples,
                     ..Default::default()
                 };
                 let out = PathBuf::from(format!("{prefix}-{:02}.tiff", i + 1));
@@ -391,7 +400,7 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
-        Command::Scan { output, resolution, source, mode, depth, area, linear, film, focus, ice, ir_depth, scan_mode, table_gain } => {
+        Command::Scan { output, resolution, source, mode, depth, area, linear, film, focus, ice, ir_depth, scan_mode, table_gain, samples } => {
             let scanner = select(cli.device.as_deref())?;
             if scanner.model.map(|m| m.command_set) != Some(CommandSet::Esci) {
                 bail!("scanning is only implemented for ESC/I scanners so far");
@@ -430,6 +439,7 @@ fn main() -> Result<()> {
                 focus,
                 scanning_mode: scan_mode,
                 table_gain,
+                samples,
                 ..Default::default()
             };
             if ice {
