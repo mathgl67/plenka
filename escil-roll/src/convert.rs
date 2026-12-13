@@ -58,6 +58,7 @@ fn frame_event(r: &dyn Report, pass: Pass, index: usize, count: usize, f: &RollF
 
 /// One negative to convert: a linear scan, its infrared pass if any, and
 /// where the positive goes.
+#[derive(Clone)]
 pub struct RollFrame {
     pub input: PathBuf,
     pub ir: Option<PathBuf>,
@@ -392,10 +393,20 @@ impl RollAnalysis {
     }
 }
 
+/// The analysis `f` is rendered with: `an`, with the frame's own exposure
+/// when it sets one.
+pub fn with_own_exposure<'a>(an: &'a filmscan::negative::Analysis, f: &RollFrame) -> std::borrow::Cow<'a, filmscan::negative::Analysis> {
+    match f.args.as_ref().and_then(|fa| fa.exposure.0) {
+        Some(x) => std::borrow::Cow::Owned(filmscan::negative::Analysis { exposure: x, ..an.clone() }),
+        None => std::borrow::Cow::Borrowed(an),
+    }
+}
+
 /// Analyse a roll from its frames' measurements (`measured[i]` is
 /// `frames[i]`'s), and report it.
-pub fn analyse_roll(frames: &[RollFrame], measured: &[Measured], a: &ConvertArgs, r: &dyn Report) -> Result<RollAnalysis> {
+pub fn analyse_roll<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measured: &[M], a: &ConvertArgs, r: &dyn Report) -> Result<RollAnalysis> {
     let params = bw_params(a);
+    let measured: Vec<&Measured> = measured.iter().map(|m| m.borrow()).collect();
     let Some(first) = measured.first() else { bail!("nothing to convert") };
     let mut col = first.samples.clone();
     for m in &measured[1..] {
@@ -447,16 +458,8 @@ pub fn convert_roll(frames: &[RollFrame], a: &ConvertArgs, r: &dyn Report) -> Re
         let start = Instant::now();
         let f = &frames[i];
         let number = crate::roll::frame_number(&f.input, i);
-        // A frame's own exposure replaces the roll's.
-        let own;
-        let an = match f.args.as_ref().and_then(|fa| fa.exposure.0) {
-            Some(x) => {
-                own = filmscan::negative::Analysis { exposure: x, ..an.clone() };
-                &own
-            }
-            None => an,
-        };
-        let mut done = render(frame, an, rotation, f.format(a), f.args.as_ref().unwrap_or(a), number, r)?;
+        let an = with_own_exposure(an, f);
+        let mut done = render(frame, &an, rotation, f.format(a), f.args.as_ref().unwrap_or(a), number, r)?;
         write_positive(&done, f, a, &roll, number, i, start, r)?;
         tiles.extend(done.tile.take());
         Ok(done.dirt)

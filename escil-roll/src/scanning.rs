@@ -289,6 +289,26 @@ pub fn scanned_frames(prefix: &str) -> Vec<(u32, PathBuf)> {
     found
 }
 
+/// The frame scans of a roll's folder, by number: `<name>-NN.tiff` (two
+/// digits or more), not previews (`*-preview-NN`).
+pub fn roll_scans(dir: &std::path::Path) -> Vec<(u32, PathBuf)> {
+    let mut found: Vec<(u32, PathBuf)> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let path = e.path();
+            let name = path.file_name()?.to_str()?.to_string();
+            let stem = name.strip_suffix(".tiff").or_else(|| name.strip_suffix(".tif"))?;
+            let (head, digits) = stem.rsplit_once('-')?;
+            let ok = digits.len() >= 2 && digits.chars().all(|c| c.is_ascii_digit()) && !head.ends_with("-preview") && head != "preview";
+            ok.then(|| digits.parse().ok().map(|n| (n, path))).flatten()
+        })
+        .collect();
+    found.sort();
+    found
+}
+
 /// The file prefix for `-o`: as given, or for a directory (an existing
 /// one, or a name ending with `/`, created here) `dir/<dir name>`.
 pub fn roll_prefix(output: &str) -> Result<String> {
@@ -672,6 +692,17 @@ mod tests {
         let meta = tiff::read_meta(&out).unwrap();
         let (x, y) = meta.position_mm.unwrap();
         assert!((x - l).abs() < 1e-6 && (y - (t + 1.0)).abs() < 1e-6, "{x} {y}");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn the_scans_of_a_roll_s_folder() {
+        let d = tmp_dir("roll-scans");
+        for name in ["roll-02.tiff", "roll-01.tiff", "roll-01-ir.tiff", "roll-01-positive.tiff", "roll-preview.tiff", "roll-preview-11.tiff", "roll-1.tiff", "notes.txt"] {
+            std::fs::write(d.join(name), b"").unwrap();
+        }
+        let found: Vec<u32> = roll_scans(&d).into_iter().map(|(n, _)| n).collect();
+        assert_eq!(found, [1, 2]);
         std::fs::remove_dir_all(&d).unwrap();
     }
 
