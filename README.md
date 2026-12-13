@@ -71,6 +71,8 @@ Useful options:
 - `-r 3200`: resolution (default 2400 dpi). Around 2400 dpi a 645 frame
   takes about 2 min 20 s with infrared.
 - `--margin -1`: crop 1 mm inside the frames instead of 1 mm outside.
+- `--ice --ir-depth 16`: 16-bit infrared pass, as VueScan does (default 8,
+  as Epson Scan). On the V850 both give the same defect mask.
 - `--samples 2`: read each line twice and average (scan at twice the
   vertical resolution). Cuts the scanner's own noise by 1.5, twice as
   slow; on film, grain usually dominates, so the visible gain is small

@@ -65,7 +65,7 @@ enum Command {
         /// Digital ICE: also scan the infrared channel to <output>-ir.tiff (--source tpu)
         #[arg(long)]
         ice: bool,
-        /// Bits of the infrared channel (Epson Scan uses 8)
+        /// Bits of the infrared pass with --ice: 8 (Epson Scan) or 16 (VueScan)
         #[arg(long, default_value_t = 8, value_parser = parse_depth)]
         ir_depth: u8,
         /// Experimental: FS W scanning mode byte (VueScan uses 1)
@@ -126,6 +126,9 @@ enum Command {
         /// to remove dust and scratches. Color film only.
         #[arg(long)]
         ice: bool,
+        /// Bits of the infrared pass with --ice: 8 (Epson Scan) or 16 (VueScan)
+        #[arg(long, default_value_t = 8, value_parser = parse_depth)]
+        ir_depth: u8,
         /// Readings averaged per output line: the scan runs at N times the
         /// vertical resolution (VueScan's "Number of samples"); N times slower
         #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=4))]
@@ -239,7 +242,7 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
-        Command::ScanFrames { prefix, resolution, mode, depth, gamma18, detect, dry_run, invert, ice, samples, convert: conv } => {
+        Command::ScanFrames { prefix, resolution, mode, depth, gamma18, detect, dry_run, invert, ice, ir_depth, samples, convert: conv } => {
             if invert && gamma18 {
                 bail!("--invert needs linear scans; drop --gamma18");
             }
@@ -323,7 +326,7 @@ fn main() -> Result<()> {
                     }
                 };
                 let (img, ir) = if ice {
-                    let Some((img, ir)) = s.scan_ice(&req, ColorFormat::Gray8, false, &mut progress)? else {
+                    let Some((img, ir)) = s.scan_ice(&req, if ir_depth == 16 { ColorFormat::Gray16 } else { ColorFormat::Gray8 }, false, &mut progress)? else {
                         eprintln!("\nCancelled.");
                         return Ok(());
                     };
