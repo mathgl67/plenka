@@ -381,6 +381,46 @@ fn command_name(control: u8, command: u8) -> String {
     format!("{} {}", control_name(control), command as char)
 }
 
+/// How [`resync`] found the scanner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Resync {
+    /// It answered straight away.
+    Clean,
+    /// It was left mid-exchange (an interrupted scan, another program):
+    /// `drained` bytes were discarded and a `CAN` sent.
+    Recovered { drained: usize },
+}
+
+/// Bring a scanner left in an unknown state back to answering commands.
+///
+/// An interrupted scan leaves the scanner sending a data block or waiting
+/// for its ACK, and it ignores new commands. This discards pending input,
+/// sends `CAN` (which ends a transfer, like Epson's cancel) and checks
+/// with `FS F`, all with short timeouts. Fails if it still does not
+/// answer: a USB reset is the next step.
+pub fn resync(t: &mut crate::transport::UsbTransport) -> Result<Resync> {
+    use std::time::Duration;
+    let saved = t.timeout();
+    t.set_timeout(Duration::from_secs(3));
+    let probe = |t: &mut crate::transport::UsbTransport| -> Result<()> {
+        t.write(&[FS, cmd::STATUS])?;
+        let r = t.read_exact(Status::SIZE)?;
+        Status::parse(&r).map(|_| ())
+    };
+    let result = (|| {
+        let mut drained = t.drain(Duration::from_millis(300))?;
+        if drained == 0 && probe(t).is_ok() {
+            return Ok(Resync::Clean);
+        }
+        drained += t.drain(Duration::from_millis(300))?;
+        t.write(&[CAN])?;
+        drained += t.drain(Duration::from_millis(500))?;
+        probe(t).map(|_| Resync::Recovered { drained })
+    })();
+    t.set_timeout(saved);
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

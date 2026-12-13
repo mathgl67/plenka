@@ -23,6 +23,7 @@ pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 /// Picks the first vendor-specific interface (class 0xFF, protocol 0xFF) that
 /// has a bulk IN and a bulk OUT endpoint, like `USBInterfaceImpl::SetupInterface`.
 pub struct UsbTransport {
+    device: nusb::Device,
     _interface: nusb::Interface,
     ep_in: Endpoint<Bulk, In>,
     ep_out: Endpoint<Bulk, Out>,
@@ -66,6 +67,7 @@ impl UsbTransport {
         let ep_in = interface.endpoint::<Bulk, In>(addr_in)?;
         let ep_out = interface.endpoint::<Bulk, Out>(addr_out)?;
         Ok(UsbTransport {
+            device,
             _interface: interface,
             ep_in,
             ep_out,
@@ -76,6 +78,29 @@ impl UsbTransport {
 
     pub fn set_timeout(&mut self, timeout: Duration) {
         self.timeout = timeout;
+    }
+
+    pub fn timeout(&self) -> Duration {
+        self.timeout
+    }
+
+    /// Read and discard whatever the device sends until it stays quiet for
+    /// `quiet` (or 512 MiB went by). Returns the number of bytes dropped.
+    pub fn drain(&mut self, quiet: Duration) -> Result<usize> {
+        let mut total = 0;
+        loop {
+            let got = self.read_some(quiet)?;
+            if got.is_empty() || total > 512 << 20 {
+                return Ok(total);
+            }
+            total += got.len();
+        }
+    }
+
+    /// USB port reset. The device re-enumerates: open it again afterwards.
+    pub fn reset(self) -> Result<()> {
+        self.device.reset().wait()?;
+        Ok(())
     }
 
     /// One IN transfer of up to one packet: whatever the device sends within

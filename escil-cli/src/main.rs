@@ -542,9 +542,37 @@ fn open_usb(device: Option<&str>) -> Result<UsbTransport> {
 }
 
 /// Open the USB transport. Set ESCIL_TRACE=1 to print every exchange.
+///
+/// ESC/I scanners are first brought back to a known state (see
+/// [`escil::esci::resync`]): an interrupted scan or another program can
+/// leave them mid-transfer. If that fails, the USB port is reset and the
+/// scanner opened again.
 fn transport(scanner: &escil::FoundScanner) -> Result<Box<dyn Transport>> {
-    let usb = UsbTransport::open(&scanner.info)
-        .context("cannot open the scanner (permissions? see udev/60-escil.rules)")?;
+    let open = |s: &escil::FoundScanner| {
+        UsbTransport::open(&s.info).context("cannot open the scanner (permissions? see udev/60-escil.rules)")
+    };
+    let mut usb = open(scanner)?;
+    if scanner.model.map(|m| m.command_set) == Some(CommandSet::Esci) {
+        match escil::esci::resync(&mut usb) {
+            Ok(escil::esci::Resync::Clean) => {}
+            Ok(escil::esci::Resync::Recovered { drained }) => {
+                eprintln!("note: the scanner was left mid-transfer; cancelled it ({drained} bytes discarded)");
+            }
+            Err(e) => {
+                eprintln!("note: the scanner does not answer ({e}); resetting its USB port...");
+                usb.reset().context("USB reset")?;
+                std::thread::sleep(Duration::from_secs(3));
+                let (vid, pid) = (scanner.info.vendor_id(), scanner.info.product_id());
+                let again = escil::find_scanners()?
+                    .into_iter()
+                    .find(|s| s.info.vendor_id() == vid && s.info.product_id() == pid)
+                    .context("the scanner did not come back after the USB reset")?;
+                usb = open(&again)?;
+                escil::esci::resync(&mut usb).context("the scanner still does not answer after a USB reset; switch it off and on")?;
+                eprintln!("note: the scanner answers again after the USB reset");
+            }
+        }
+    }
     Ok(if std::env::var_os("ESCIL_TRACE").is_some() { Box::new(Trace(usb)) } else { Box::new(usb) })
 }
 
