@@ -48,6 +48,7 @@ pub fn write_with_profile(mut w: impl Write, img: &Image, icc: Option<&[u8]>) ->
     let ifd_offset = 8 + extra.len() as u32;
     let ifd_len = 2 + entries as u32 * 12 + 4;
     let data_offset = ifd_offset + ifd_len;
+    data_offset.checked_add(data_len).ok_or_else(|| io::Error::other("image too large for TIFF"))?;
 
     let mut ifd = Vec::new();
     ifd.extend_from_slice(&entries.to_le_bytes());
@@ -133,6 +134,7 @@ pub fn parse(d: &[u8]) -> io::Result<Image> {
                 let (num, den) = (u32_at(at).unwrap_or(0), u32_at(at + 4).unwrap_or(1));
                 res = num as f64 / den.max(1) as f64;
             }
+            274 if first()? != 1 => return Err(bad("rotated or mirrored TIFFs (Orientation tag) are not supported")),
             284 if first()? != 1 => return Err(bad("planar TIFF not supported")),
             296 => unit = first()?,
             339 if all()?.iter().any(|&f| f != 1) => return Err(bad("only unsigned integer samples are supported")),
@@ -152,7 +154,13 @@ pub fn parse(d: &[u8]) -> io::Result<Image> {
     if offsets.len() != counts.len() || offsets.is_empty() {
         return Err(bad("bad strip tags"));
     }
-    let expected = w as usize * h as usize * color.bytes_per_pixel() as usize;
+    // Checked against the file before allocating: a corrupt header must
+    // not ask for gigabytes.
+    let expected = (w as usize)
+        .checked_mul(h as usize)
+        .and_then(|n| n.checked_mul(color.bytes_per_pixel() as usize))
+        .filter(|&n| n <= d.len())
+        .ok_or_else(|| bad("image size larger than the file"))?;
     let mut data = Vec::with_capacity(expected);
     for (&o, &c) in offsets.iter().zip(&counts) {
         let strip = d.get(o as usize..o as usize + c as usize).ok_or_else(|| bad("truncated pixel data"))?;
@@ -208,7 +216,8 @@ impl Val {
 /// here; StripOffsets and StripByteCounts are added) and `pixels`.
 fn write_ifd(mut w: impl Write, mut tags: Vec<(u16, Val)>, pixels: &[u8]) -> io::Result<()> {
     tags.push((273, Val::Long(vec![0]))); // patched below
-    tags.push((279, Val::Long(vec![pixels.len() as u32])));
+    let too_large = || io::Error::other("image too large for TIFF");
+    tags.push((279, Val::Long(vec![u32::try_from(pixels.len()).map_err(|_| too_large())?])));
     tags.sort_by_key(|t| t.0);
     let ifd_len = 2 + 12 * tags.len() + 4;
     let mut extra = Vec::new();
@@ -237,7 +246,8 @@ fn write_ifd(mut w: impl Write, mut tags: Vec<(u16, Val)>, pixels: &[u8]) -> io:
     if extra.len() % 2 == 1 {
         extra.push(0);
     }
-    let data_offset = (extra_start + extra.len()) as u32;
+    let data_offset = u32::try_from(extra_start + extra.len()).map_err(|_| too_large())?;
+    data_offset.checked_add(pixels.len() as u32).ok_or_else(too_large)?;
     entries[strip_entry].3 = data_offset.to_le_bytes().to_vec();
     w.write_all(b"II*\0")?;
     w.write_all(&8u32.to_le_bytes())?;
@@ -325,17 +335,31 @@ mod tests {
         write(&mut out, &image(ColorFormat::Rgb24, 4, 4)).unwrap();
         out.truncate(out.len() - 1);
         assert!(parse(&out).is_err(), "truncated pixel data");
-        let mut planar = Vec::new();
-        let tags = vec![
-            (256, Val::Long(vec![1])),
-            (257, Val::Long(vec![1])),
-            (258, Val::Short(vec![8; 3])),
-            (262, Val::Short(vec![2])),
-            (277, Val::Short(vec![3])),
-            (284, Val::Short(vec![2])),
-        ];
-        write_ifd(&mut planar, tags, &[1, 2, 3]).unwrap();
-        assert!(parse(&planar).unwrap_err().to_string().contains("planar"));
+        // A 1 x 1 RGB file with one tag replaced or added: the error.
+        let error = |tag: (u16, Val)| {
+            let mut tags = vec![
+                (256, Val::Long(vec![1])),
+                (257, Val::Long(vec![1])),
+                (258, Val::Short(vec![8; 3])),
+                (262, Val::Short(vec![2])),
+                (277, Val::Short(vec![3])),
+            ];
+            tags.retain(|t| t.0 != tag.0);
+            tags.push(tag);
+            let mut out = Vec::new();
+            write_ifd(&mut out, tags, &[1, 2, 3]).unwrap();
+            parse(&out).unwrap_err().to_string()
+        };
+        assert!(error((284, Val::Short(vec![2]))).contains("planar"));
+        assert!(error((274, Val::Short(vec![3]))).contains("Orientation"));
+        assert!(error((339, Val::Short(vec![3; 3]))).contains("unsigned"));
+        assert!(error((258, Val::Short(vec![8, 16, 8]))).contains("bit depths"));
+        assert!(error((259, Val::Short(vec![5]))).contains("compressed"));
+        assert!(error((277, Val::Short(vec![4]))).contains("sample format"));
+        // A header claiming a huge image is refused before anything is
+        // allocated for it.
+        assert!(error((256, Val::Long(vec![200_000]))).contains("larger than the file"));
+        assert!(error((257, Val::Long(vec![u32::MAX]))).contains("larger than the file"));
     }
 
     /// Several strips, SHORT offsets, resolution in centimetres: what other

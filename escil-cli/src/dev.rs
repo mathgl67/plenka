@@ -75,8 +75,12 @@ pub(crate) fn probe(device: Option<&str>) -> Result<()> {
 
 /// Standard deviation of the Laplacian of the first channel, divided by the
 /// mean level, over the central 90% of the image. Higher is sharper.
-pub(crate) fn sharpness(img: &escil::esci::job::Image) -> (f64, f64) {
+/// `None` for an image too small to measure (under 3 x 3).
+pub(crate) fn sharpness(img: &escil::esci::job::Image) -> Option<(f64, f64)> {
     let (w, h) = (img.width as usize, img.height as usize);
+    if w < 3 || h < 3 {
+        return None;
+    }
     let spp = img.color.samples_per_pixel() as usize;
     let sixteen = img.color.bits_per_sample() == 16;
     let max = if sixteen { 65535.0 } else { 255.0 };
@@ -103,7 +107,7 @@ pub(crate) fn sharpness(img: &escil::esci::job::Image) -> (f64, f64) {
     let mean_lap = sum / n;
     let sd = (sum2 / n - mean_lap * mean_lap).max(0.0).sqrt();
     let mean = level / n;
-    (sd / mean.max(1e-9), mean)
+    Some((sd / mean.max(1e-9), mean))
 }
 
 pub(crate) fn describe(b: &[u8]) -> &'static str {
@@ -186,7 +190,7 @@ pub(crate) fn raw(device: Option<&str>, code: &str, control: bool) -> Result<()>
 pub(crate) fn sharpness_files(files: Vec<PathBuf>) -> Result<()> {
     for f in files {
         let img = tiff::read(&f).with_context(|| format!("read {}", f.display()))?;
-        let (score, mean) = sharpness(&img);
+        let Some((score, mean)) = sharpness(&img) else { bail!("{}: too small to measure", f.display()) };
         println!("{:>8.4}  (mean {:.3})  {}", score, mean, f.display());
     }
     Ok(())

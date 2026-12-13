@@ -109,6 +109,7 @@ fn compensate(ir: &[f32], vis_d: &[f32]) -> (Vec<f32>, f32) {
 /// Find defects in `ir` (0..1, w x h) at `dpi`. `vis` is the visible
 /// transmission (one channel or the mean), used for the crosstalk.
 pub fn defect_mask(ir: &[f32], vis: &[f32], w: usize, h: usize, dpi: f64, p: &IceParams) -> IceReport {
+    assert!(ir.len() == w * h && vis.len() == w * h, "infrared {} and visible {} values for a {w} x {h} frame", ir.len(), vis.len());
     let vis_d: Vec<f32> = vis.iter().map(|&t| -(t.max(1e-4)).log10()).collect();
     let (c, crosstalk) = compensate(ir, &vis_d);
     drop(vis_d);
@@ -250,6 +251,12 @@ mod tests {
         repair(&mut [&mut red], w, h, &rep.mask);
         assert!((red[42 * w + 202] - 0.4).abs() < 1e-5);
         assert!((red[70 * w + 100] - 0.4).abs() < 1e-5);
+    }
+
+    #[test]
+    #[should_panic(expected = "for a 10 x 10 frame")]
+    fn planes_must_match_the_size() {
+        defect_mask(&[0.9; 100], &[0.5; 90], 10, 10, 2400.0, &IceParams::default());
     }
 }
 

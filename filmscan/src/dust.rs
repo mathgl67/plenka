@@ -276,6 +276,7 @@ pub fn remove_dust(img: &mut Gray, p: &DustParams) -> DustReport {
 /// known for the next round. The fill stays local, so a defect over an
 /// edge takes each side's value instead of a blur of both.
 pub fn fill(data: &mut [f32], w: usize, h: usize, mask: &[u8]) {
+    assert!(data.len() == w * h && mask.len() == w * h, "{} values and a mask of {} for a {w} x {h} frame", data.len(), mask.len());
     let mut todo: Vec<usize> = (0..w * h).filter(|&i| mask[i] != 0).collect();
     let mut known: Vec<bool> = mask.iter().map(|&m| m == 0).collect();
     const D: f32 = std::f32::consts::FRAC_1_SQRT_2;

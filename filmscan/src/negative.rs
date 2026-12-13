@@ -190,6 +190,7 @@ impl Collector {
     /// `inset`: share of each side left out of the samples, at most 0.45.
     pub fn new(black: &[f32], inset: f64) -> Self {
         let channels = black.len();
+        assert!(channels > 0, "a collector needs at least one channel");
         let inset = inset.clamp(0.0, 0.45);
         Collector { channels, black: black.to_vec(), inset, bases: Vec::new(), samples: vec![Vec::new(); channels] }
     }
@@ -205,6 +206,9 @@ impl Collector {
     /// Add a frame: linear transmissions per channel, `w` x `h`.
     pub fn add(&mut self, planes: &[&[f32]], w: usize, h: usize) {
         assert_eq!(planes.len(), self.channels);
+        for p in planes {
+            assert_eq!(p.len(), w * h, "plane of {} values for a {w} x {h} frame", p.len());
+        }
         let mut bases = Vec::with_capacity(self.channels);
         for (c, plane) in planes.iter().enumerate() {
             bases.push(base_of(plane.iter().map(|&v| unblack(v, self.black[c]))));
@@ -610,6 +614,12 @@ mod tests {
             col.add(&[&img.data], img.width, img.height);
             assert!(!col.samples[0].is_empty(), "{inset}");
         }
+    }
+
+    #[test]
+    #[should_panic(expected = "for a 10 x 10 frame")]
+    fn planes_must_match_the_size() {
+        Collector::new(&[0.0], 0.0).add(&[&[0.5; 99]], 10, 10);
     }
 
     #[test]
