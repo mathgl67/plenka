@@ -304,6 +304,19 @@ pub(crate) enum ModeArg {
     Gray,
 }
 
+impl ModeArg {
+    /// The scan format for this mode at `depth` bits (8 or 16).
+    pub(crate) fn format(self, depth: u8) -> escil::esci::job::ColorFormat {
+        use escil::esci::job::ColorFormat::*;
+        match (self, depth) {
+            (ModeArg::Color, 8) => Rgb24,
+            (ModeArg::Color, _) => Rgb48,
+            (ModeArg::Gray, 8) => Gray8,
+            (ModeArg::Gray, _) => Gray16,
+        }
+    }
+}
+
 pub(crate) fn parse_depth(s: &str) -> std::result::Result<u8, String> {
     match s {
         "8" => Ok(8),

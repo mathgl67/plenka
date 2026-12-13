@@ -9,6 +9,7 @@ use escil::esci2::{Fcc, Mode};
 use escil::transport::{Transport, UsbTransport};
 use std::path::PathBuf;
 use std::time::Duration;
+
 pub(crate) fn probe(device: Option<&str>) -> Result<()> {
     let mut usb = open_usb(device)?;
     let wait = Duration::from_secs(3);

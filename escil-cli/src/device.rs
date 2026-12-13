@@ -7,6 +7,7 @@ use escil::esci2::{Dict, Esci2};
 use escil::transport::{Trace, Transport, UsbTransport};
 use escil::CommandSet;
 use std::time::Duration;
+
 pub(crate) fn list() -> Result<()> {
     let found = escil::find_scanners()?;
     if found.is_empty() {
@@ -44,8 +45,11 @@ pub(crate) fn select(device: Option<&str>) -> Result<escil::FoundScanner> {
 }
 
 pub(crate) fn open_usb(device: Option<&str>) -> Result<UsbTransport> {
-    let scanner = select(device)?;
-    UsbTransport::open(&scanner.info).context("cannot open the scanner (permissions? see udev/60-escil.rules)")
+    open_scanner(&select(device)?)
+}
+
+fn open_scanner(s: &escil::FoundScanner) -> Result<UsbTransport> {
+    UsbTransport::open(&s.info).context("cannot open the scanner (permissions? see udev/60-escil.rules)")
 }
 
 /// Open the USB transport. Set ESCIL_TRACE=1 to print every exchange.
@@ -55,10 +59,7 @@ pub(crate) fn open_usb(device: Option<&str>) -> Result<UsbTransport> {
 /// leave them mid-transfer. If that fails, the USB port is reset and the
 /// scanner opened again.
 pub(crate) fn transport(scanner: &escil::FoundScanner) -> Result<Box<dyn Transport>> {
-    let open = |s: &escil::FoundScanner| {
-        UsbTransport::open(&s.info).context("cannot open the scanner (permissions? see udev/60-escil.rules)")
-    };
-    let mut usb = open(scanner)?;
+    let mut usb = open_scanner(scanner)?;
     if scanner.model.map(|m| m.command_set) == Some(CommandSet::Esci) {
         match escil::esci::resync(&mut usb) {
             Ok(escil::esci::Resync::Clean) => {}
@@ -74,7 +75,7 @@ pub(crate) fn transport(scanner: &escil::FoundScanner) -> Result<Box<dyn Transpo
                     .into_iter()
                     .find(|s| s.info.vendor_id() == vid && s.info.product_id() == pid)
                     .context("the scanner did not come back after the USB reset")?;
-                usb = open(&again)?;
+                usb = open_scanner(&again)?;
                 escil::esci::resync(&mut usb).context("the scanner still does not answer after a USB reset; switch it off and on")?;
                 eprintln!("note: the scanner answers again after the USB reset");
             }

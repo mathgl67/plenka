@@ -42,7 +42,8 @@ pub struct Reply {
 
 /// An ESC/I-2 session over a transport.
 pub struct Esci2<T: Transport> {
-    transport: T,
+    /// `None` only after [`Self::into_inner`].
+    transport: Option<T>,
     mode: Mode,
     /// How often to retry while the scanner reports busy or warming up.
     pub busy_retries: u32,
@@ -52,7 +53,7 @@ pub struct Esci2<T: Transport> {
 impl<T: Transport> Esci2<T> {
     pub fn new(transport: T) -> Self {
         Esci2 {
-            transport,
+            transport: Some(transport),
             mode: Mode::None,
             busy_retries: 600,
             busy_interval: Duration::from_millis(100),
@@ -61,6 +62,10 @@ impl<T: Transport> Esci2<T> {
 
     pub fn mode(&self) -> Mode {
         self.mode
+    }
+
+    fn io(&mut self) -> &mut T {
+        self.transport.as_mut().expect("transport taken by into_inner")
     }
 
     /// Leave the current mode and enter `mode`.
@@ -78,8 +83,8 @@ impl<T: Transport> Esci2<T> {
             Mode::Inquiry => codes::FS_INQUIRY,
             Mode::Maintenance => codes::FS_MAINTENANCE,
         };
-        self.transport.write(&[codes::FS, letter])?;
-        let ack = self.transport.read_exact(1)?;
+        self.io().write(&[codes::FS, letter])?;
+        let ack = self.io().read_exact(1)?;
         if ack[0] != codes::ACK {
             return Err(Error::Protocol(format!("mode {mode:?} refused: got {:#04x} instead of ACK", ack[0])));
         }
@@ -144,16 +149,16 @@ impl<T: Transport> Esci2<T> {
     fn send_request(&mut self, code: Fcc, params: Option<&[u8]>) -> Result<()> {
         let mut e = Encoder::new();
         e.code(code).hex(params.map_or(0, |p| p.len()) as u32)?;
-        self.transport.write(e.as_bytes())?;
+        self.io().write(e.as_bytes())?;
         if let Some(p) = params {
-            self.transport.write(p)?;
+            self.io().write(p)?;
         }
         Ok(())
     }
 
     fn receive_reply(&mut self) -> Result<Reply> {
-        let head = self.transport.read_exact(codes::HEADER_SIZE)?;
-        let transport = &mut self.transport;
+        let head = self.io().read_exact(codes::HEADER_SIZE)?;
+        let transport = self.io();
         let mut refill = |n: usize| transport.read_exact(n);
         let mut tok = Tokenizer::with_refill(head, &mut refill);
 
@@ -168,7 +173,7 @@ impl<T: Transport> Esci2<T> {
         let header = parse::parse(&mut tok, parse::HEADER)?;
         drop(tok);
 
-        let payload = if size > 0 { self.transport.read_exact(size as usize)? } else { Vec::new() };
+        let payload = if size > 0 { self.io().read_exact(size as usize)? } else { Vec::new() };
         Ok(Reply { code, header, payload })
     }
 
@@ -200,17 +205,18 @@ impl<T: Transport> Esci2<T> {
         self.set_mode(Mode::None)
     }
 
+    /// Leave any mode and give the transport back.
     pub fn into_inner(mut self) -> T {
         let _ = self.close();
-        // Safe: Drop would try to close again, which is a no-op in Mode::None.
-        let me = std::mem::ManuallyDrop::new(self);
-        unsafe { std::ptr::read(&me.transport) }
+        self.transport.take().expect("transport present until into_inner")
     }
 }
 
 impl<T: Transport> Drop for Esci2<T> {
     fn drop(&mut self) {
-        let _ = self.close();
+        if self.transport.is_some() {
+            let _ = self.close();
+        }
     }
 }
 

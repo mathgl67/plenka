@@ -7,6 +7,7 @@ use crate::{icc, tiff};
 use anyhow::{bail, Context, Result};
 use escil::esci::job::ColorFormat;
 use std::path::Path;
+
 /// Write a 0..1 gray plane as an 8- or 16-bit TIFF.
 pub(crate) fn write_gray(g: &filmscan::frames::Gray, depth: u8, path: &std::path::Path) -> Result<()> {
     write_plane(g.width, g.height, &g.data, depth, g.dpi as u32, path)

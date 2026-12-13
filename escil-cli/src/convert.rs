@@ -9,6 +9,7 @@ use anyhow::{bail, Context, Result};
 use escil::esci::job::ColorFormat;
 use std::path::PathBuf;
 use std::time::Instant;
+
 pub(crate) fn bw_params(a: &ConvertArgs) -> filmscan::negative::BwParams {
     filmscan::negative::BwParams {
         film_gamma: a.film_gamma,
@@ -88,6 +89,11 @@ impl Dirt {
     }
 }
 
+/// Infrared cleaning settings.
+fn ice_params(a: &ConvertArgs) -> filmscan::ice::IceParams {
+    filmscan::ice::IceParams { max_width_mm: a.ice_width, threshold: a.ice_threshold, ..Default::default() }
+}
+
 /// Defects found in the infrared pass `ir` of a color scan whose linear
 /// planes are `planes`.
 pub(crate) fn infrared_defects(img: &escil::esci::job::Image, planes: &[Vec<f32>], ir: &escil::esci::job::Image, a: &ConvertArgs) -> Result<filmscan::ice::IceReport> {
@@ -95,7 +101,7 @@ pub(crate) fn infrared_defects(img: &escil::esci::job::Image, planes: &[Vec<f32>
     if (ir.width, ir.height) != (img.width, img.height) {
         bail!("infrared is {}x{}, image {}x{}", ir.width, ir.height, img.width, img.height);
     }
-    let p = filmscan::ice::IceParams { max_width_mm: a.ice_width, threshold: a.ice_threshold, ..Default::default() };
+    let p = ice_params(a);
     let vis: Vec<f32> = (0..w * h).map(|i| (planes[0][i] + planes[1][i] + planes[2][i]) / 3.0).collect();
     Ok(filmscan::ice::defect_mask(&plane(ir, 0), &vis, w, h, img.resolution as f64, &p))
 }
@@ -136,7 +142,6 @@ pub(crate) fn load_frame(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>) ->
         }
         return Ok((img, planes, None, None));
     };
-    let p = filmscan::ice::IceParams { max_width_mm: a.ice_width, threshold: a.ice_threshold, ..Default::default() };
     let (mask, dirt) = match mask {
         Some(m) => (m.to_vec(), None),
         None => {
@@ -160,7 +165,7 @@ pub(crate) fn load_frame(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>) ->
         }
     };
     let [r, g, b] = &mut planes[..] else { unreachable!() };
-    filmscan::ice::repair(&mut [r, g, b], w, h, &mask, filmscan::ice::fill_radius(img.resolution as f64, &p));
+    filmscan::ice::repair(&mut [r, g, b], w, h, &mask);
     Ok((img, planes, Some(mask), dirt))
 }
 
@@ -203,7 +208,7 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<
             let cm2 = (w * h) as f64 * (2.54 / img.resolution.max(1) as f64).powi(2);
             dirt = Some(Dirt::Specks(rep.removed as f64 / cm2));
             if let Some(lin) = linear.as_mut() {
-                filmscan::dust::fill(&mut lin[0], w, h, &rep.mask, 0);
+                filmscan::dust::fill(&mut lin[0], w, h, &rep.mask);
             }
         }
         let rot = a.rotation(i);

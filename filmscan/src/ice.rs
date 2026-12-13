@@ -181,17 +181,12 @@ pub fn defect_mask(ir: &[f32], vis: &[f32], w: usize, h: usize, dpi: f64, p: &Ic
     IceReport { defect_pixels, pixels, noise, crosstalk, mask }
 }
 
-/// Fill the defects of `mask` in each plane (w x h), from clean neighbours
-/// within `radius` pixels.
-pub fn repair(planes: &mut [&mut [f32]], w: usize, h: usize, mask: &[u8], radius: usize) {
+/// Fill the defects of `mask` in each plane (w x h) from the clean pixels
+/// around them (see [`fill`]).
+pub fn repair(planes: &mut [&mut [f32]], w: usize, h: usize, mask: &[u8]) {
     for p in planes.iter_mut() {
-        fill(p, w, h, mask, radius);
+        fill(p, w, h, mask);
     }
-}
-
-/// Fill radius for a mask made with `p` at `dpi`.
-pub fn fill_radius(dpi: f64, p: &IceParams) -> usize {
-    ((p.max_width_mm / 25.4 * dpi).round() as usize).max(2) + p.dilate
 }
 
 #[cfg(test)]
@@ -252,7 +247,7 @@ mod tests {
 
         let mut red: Vec<f32> = ir.iter().map(|&v| if v < 0.6 { 0.0 } else { 0.4 }).collect();
         // (the fill only reads `red` around the defects, far from the ghost)
-        repair(&mut [&mut red], w, h, &rep.mask, fill_radius(dpi, &IceParams::default()));
+        repair(&mut [&mut red], w, h, &rep.mask);
         assert!((red[42 * w + 202] - 0.4).abs() < 1e-5);
         assert!((red[70 * w + 100] - 0.4).abs() < 1e-5);
     }

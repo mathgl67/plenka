@@ -266,7 +266,7 @@ pub fn remove_dust(img: &mut Gray, p: &DustParams) -> DustReport {
     }
     report.pixels = report.mask.iter().filter(|&&v| v != 0).count();
 
-    fill(&mut img.data, w, h, &report.mask, r + p.dilate);
+    fill(&mut img.data, w, h, &report.mask);
     report
 }
 
@@ -275,9 +275,7 @@ pub fn remove_dust(img: &mut Gray, p: &DustParams) -> DustReport {
 /// mean of its known 8-neighbours (diagonals weighted 1/sqrt 2) and becomes
 /// known for the next round. The fill stays local, so a defect over an
 /// edge takes each side's value instead of a blur of both.
-///
-/// `_r` is unused and kept for callers that size a search window.
-pub fn fill(data: &mut [f32], w: usize, h: usize, mask: &[u8], _r: usize) {
+pub fn fill(data: &mut [f32], w: usize, h: usize, mask: &[u8]) {
     let mut todo: Vec<usize> = (0..w * h).filter(|&i| mask[i] != 0).collect();
     let mut known: Vec<bool> = mask.iter().map(|&m| m == 0).collect();
     const D: f32 = std::f32::consts::FRAC_1_SQRT_2;

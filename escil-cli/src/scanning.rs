@@ -13,6 +13,7 @@ use escil::transport::Transport;
 use escil::CommandSet;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
+
 /// Per-channel median of the opaque holder in a color preview: pixels
 /// outside every strip that let almost no light through.
 pub(crate) fn holder_black(preview: &escil::esci::job::Image, det: &filmscan::frames::Detection) -> Option<[f32; 3]> {
@@ -41,14 +42,14 @@ pub(crate) fn ir_path(output: &std::path::Path) -> PathBuf {
     output.with_file_name(format!("{stem}-ir.tiff"))
 }
 
-pub(crate) fn scan_ice<T: escil::transport::Transport>(t: T, req: &ScanRequest, ir_depth: u8, output: &std::path::Path) -> Result<()> {
+pub(crate) fn scan_ice(t: Box<dyn Transport>, req: &ScanRequest, ir_depth: u8, output: &std::path::Path) -> Result<()> {
     let mut s = Esci::new(t);
-    let ir_color = if ir_depth == 8 { ColorFormat::Gray8 } else { ColorFormat::Gray16 };
+    let ir_color = ModeArg::Gray.format(ir_depth);
     let start = Instant::now();
     let mut last = Instant::now();
     let mut pass = 0;
     let mut progress = |got: u64, total: u64| {
-        if got == 0 || got < 1 {
+        if got == 0 {
             return;
         }
         if last.elapsed() > Duration::from_millis(500) || got >= total {
@@ -147,12 +148,7 @@ pub(crate) fn scan_command(a: &ScanArgs, scan_mode: u8, table_gain: Option<f64>)
         }
         (f, _) => f,
     };
-    let color = match (*mode, *depth) {
-        (ModeArg::Color, 8) => ColorFormat::Rgb24,
-        (ModeArg::Color, _) => ColorFormat::Rgb48,
-        (ModeArg::Gray, 8) => ColorFormat::Gray8,
-        (ModeArg::Gray, _) => ColorFormat::Gray16,
-    };
+    let color = mode.format(*depth);
     let req = ScanRequest {
         source: match *source {
             SourceArg::Flatbed => Source::Flatbed,
@@ -227,12 +223,7 @@ pub(crate) fn scan_frames(a: ScanFramesArgs) -> Result<()> {
     if dry_run {
         return Ok(());
     }
-    let color = match (mode, depth) {
-        (ModeArg::Color, 8) => ColorFormat::Rgb24,
-        (ModeArg::Color, _) => ColorFormat::Rgb48,
-        (ModeArg::Gray, 8) => ColorFormat::Gray8,
-        (ModeArg::Gray, _) => ColorFormat::Gray16,
-    };
+    let color = mode.format(depth);
     let dpi = preview.resolution as f64;
     let mut scanned = Vec::new();
     // How dusty each frame is (infrared, measured right after its scan),
@@ -277,7 +268,7 @@ pub(crate) fn scan_frames(a: ScanFramesArgs) -> Result<()> {
             }
         };
         let (img, ir) = if ice {
-            let Some((img, ir)) = s.scan_ice(&req, if ir_depth == 16 { ColorFormat::Gray16 } else { ColorFormat::Gray8 }, false, &mut progress)? else {
+            let Some((img, ir)) = s.scan_ice(&req, ModeArg::Gray.format(ir_depth), false, &mut progress)? else {
                 eprintln!("\nCancelled.");
                 return Ok(());
             };

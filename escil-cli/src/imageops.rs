@@ -2,6 +2,7 @@
 
 use crate::args::*;
 use std::time::Instant;
+
 pub(crate) fn run_dust(gray: &mut filmscan::frames::Gray, a: &DustArgs) -> filmscan::dust::DustReport {
     let start = Instant::now();
     let rep = filmscan::dust::remove_dust(

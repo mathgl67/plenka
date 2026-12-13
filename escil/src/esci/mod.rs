@@ -409,7 +409,6 @@ pub enum Resync {
 /// with `FS F`, all with short timeouts. Fails if it still does not
 /// answer: a USB reset is the next step.
 pub fn resync(t: &mut crate::transport::UsbTransport) -> Result<Resync> {
-    use std::time::Duration;
     let saved = t.timeout();
     t.set_timeout(Duration::from_secs(3));
     let probe = |t: &mut crate::transport::UsbTransport| -> Result<()> {
