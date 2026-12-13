@@ -2,6 +2,11 @@
 # vendor sources and captures: kept locally, not committed
 /src/*.tar.gz
 /vendor/
-/captures/
+# captures: only the descriptions are versioned, not the images (7 GB)
+/captures/**
+!/captures/**/
+!/captures/**/README.md
+!/captures/filetable.py
+!/captures/SHA256SUMS
 /out.jpg
 /out.tiff
