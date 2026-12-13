@@ -244,7 +244,7 @@ file. `scan-frames --convert` does not read it yet.
 
 ```sh
 escil-gui roll1/        # a folder of scans: roll1-01.tiff, roll1-02.tiff…
-escil-gui               # the last roll opened
+escil-gui               # scan a new roll
 ```
 
 `escil-gui` shows a scanned roll on a light table. Each frame appears
@@ -278,9 +278,9 @@ and reduced copies (`jpeg:2048`…), saved in `escil.toml` with the other
 settings, and **Contact sheet** adds `positives/<roll>-contact.pdf`
 (`contact-sheet = true`). It shows where the files go.
 **Browse…** chooses a roll's folder, **Recent** reopens one opened before
-(to change its information, settings or crops and export again); without
-a folder on the command line, the last roll opens. The interface also
-keeps the scan's settings and its window's size.
+(to change its information, settings or crops and export again). Without
+a folder on the command line, the interface starts on **Scan**, for a new
+roll. It keeps the scan's settings and its window's size.
 
 **Scan** scans a roll in the holder, as `escil scan-frames` does. Set
 the roll's folder (**Browse…** chooses or creates it; the screen shows

@@ -186,8 +186,9 @@ a library (the GUI is to use it too).
   no mipmaps: a large texture drawn small aliases); the scan view draws
   `Proxy::whole` with `Proxy::picture`, the outline edited into the
   frame's `picture` (`--picture`, mm; `crop_loaded` cuts to it first).
-  eframe's storage keeps `Remembered`: recent rolls (the last one opens
-  at start) and the scan's `Choices`.
+  eframe's storage keeps `Remembered`: recent rolls (the Recent menu)
+  and the scan's `Choices`. Started without a folder, it shows the Scan
+  screen.
   The Information tab edits `roll.toml` through `roll::RollFile`
   (`toml_edit`: comments, order and untouched values kept).
 - **`scan.rs`:** the Scan screen: `work::scan_preview` then

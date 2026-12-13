@@ -185,10 +185,13 @@ impl App {
             export: None,
         };
         app.scan.choose(kept.scan);
-        // Else the last roll, when it is still there.
-        if let Some(d) = dir.or_else(|| app.recent.first().filter(|d| d.is_dir()).cloned()) {
-            app.path_input = d.display().to_string();
-            app.open(&cc.egui_ctx, &d);
+        // Without a roll to open, a new one is to be scanned.
+        match dir {
+            Some(d) => {
+                app.path_input = d.display().to_string();
+                app.open(&cc.egui_ctx, &d);
+            }
+            None => app.screen = Screen::Scan,
         }
         app
     }
@@ -1402,6 +1405,12 @@ mod tests {
         assert!(h.state().settings.frames.get(&1).is_none_or(|t| !t.contains_key("picture")));
         settle(&mut h);
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn without_a_roll_a_new_one_is_scanned() {
+        let h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| App::new(cc, None));
+        assert_eq!((h.state().screen, h.state().dir.is_none()), (Screen::Scan, true));
     }
 
     #[test]
