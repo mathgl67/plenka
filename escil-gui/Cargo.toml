@@ -18,3 +18,4 @@ toml = { version = "1.2.3", default-features = false, features = ["std", "parse"
 
 [dev-dependencies]
 escil.workspace = true
+egui_kittest = { version = "0.38", features = ["eframe", "wgpu", "snapshot"] }

@@ -21,6 +21,7 @@ cargo test                                   # all crates
 cargo test -p filmscan midtone               # one test (substring of its name)
 cargo test -p escil-roll rendering_is_unchanged   # golden hashes of a synthetic roll
 cargo test -p escil-roll detection_on_the_sample  # frame detection on the captures/ previews
+cargo test --release -p escil-gui shots -- --ignored   # pictures of the interface in target/escil-gui-shots/
 cargo clippy --all-targets                   # keep it warning-free
 ESCIL_TRACE=1 target/release/escil info      # print every USB exchange
 ```
@@ -174,6 +175,16 @@ a library (the GUI is to use it too).
 - **`app.rs`:** the light table, the roll's and the selected frame's
   settings (edited as `SettingsFile` tables, resolved on every change),
   save to `escil.toml`, export.
+- **Tests:** `egui_kittest` runs the app without a window (`settle`
+  steps it until the work is done). `a_frame_gets_its_own_exposure`
+  clicks through the settings. `shots` (ignored) renders the window with
+  wgpu to `target/escil-gui-shots/*.png`, without a compositor. It uses
+  the roll in `ESCIL_GUI_ROLL`, else a synthetic one:
+  `ESCIL_GUI_ROLL=dir cargo test --release -p escil-gui shots -- --ignored`.
+  Look at these PNGs after a change to the interface.
+- **Sliders** go through `slider()` (`SliderClamping::Edits`). egui's
+  default rounds a value to the step when it is drawn, which counts as a
+  change and would write a setting nobody set.
 - On a locked screen the compositor stops asking for frames: the window
   then does not repaint, which is not a bug.
 

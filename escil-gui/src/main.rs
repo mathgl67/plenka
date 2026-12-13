@@ -4,6 +4,8 @@
 //! positives the way `escil convert` makes them.
 
 mod app;
+#[cfg(test)]
+mod testroll;
 mod work;
 
 fn main() -> eframe::Result {

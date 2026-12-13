@@ -194,28 +194,10 @@ pub fn export(frames: Vec<RollFrame>, a: ConvertArgs, to: ToApp) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use escil::esci::job::{ColorFormat, Image};
+    use crate::testroll::synthetic_roll;
     use escil_roll::settings::CropArg;
     use std::sync::mpsc::{channel, Receiver};
     use std::time::Duration;
-
-    /// A color negative of a gray ramp, `exposure` stops off.
-    fn negative(w: u32, h: u32, exposure: f32) -> Image {
-        let mut data = Vec::new();
-        for y in 0..h {
-            for x in 0..w {
-                for c in 0..3 {
-                    let base = [0.34f32, 0.23, 0.17][c];
-                    let gamma = [0.52f32, 0.6, 0.78][c];
-                    let tex = ((x * 7 + y * 13) % 11) as f32 / 11.0 * 0.05;
-                    let log_l = -2.0 + 2.0 * x as f32 / (w - 1) as f32 + tex + exposure;
-                    let t = base * 10f32.powf(-(0.05 + gamma * (log_l + 2.0)));
-                    data.extend_from_slice(&((t.clamp(0.0, 1.0) * 65535.0).round() as u16).to_le_bytes());
-                }
-            }
-        }
-        Image { width: w, height: h, color: ColorFormat::Rgb48, resolution: 2400, data }
-    }
 
     fn next(rx: &Receiver<Msg>) -> Msg {
         rx.recv_timeout(Duration::from_secs(120)).expect("the work answers")
@@ -223,14 +205,10 @@ mod tests {
 
     #[test]
     fn measure_then_render_then_export() {
-        let d = std::env::temp_dir().join(format!("escil-gui-test-{}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
-        let frames: Vec<RollFrame> = (1..=3)
-            .map(|n| {
-                let input = d.join(format!("r-{n:02}.tiff"));
-                escil_roll::tiff::write(std::fs::File::create(&input).unwrap(), &negative(300, 200, -0.2 * n as f32)).unwrap();
-                RollFrame { output: d.join("positives").join(format!("r-{n:02}-positive.tiff")), input, ir: None, mask: None, args: None }
-            })
+        let d = synthetic_roll("work", 3);
+        let frames: Vec<RollFrame> = escil_roll::scanning::roll_scans(&d)
+            .into_iter()
+            .map(|(n, input)| RollFrame { output: d.join("positives").join(format!("r-{n:02}-positive.tiff")), input, ir: None, mask: None, args: None })
             .collect();
         assert_eq!(escil_roll::scanning::roll_scans(&d).len(), 3);
         let a = ConvertArgs {

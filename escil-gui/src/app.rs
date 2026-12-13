@@ -64,6 +64,8 @@ pub struct App {
     /// The settings as last saved.
     saved: String,
     analysis: Option<RollAnalysis>,
+    /// The generation of the last render that finished (its analysis came).
+    rendered: u64,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
     generation: Arc<AtomicU64>,
@@ -88,6 +90,7 @@ impl App {
             resolved: Err("no roll".into()),
             saved: String::new(),
             analysis: None,
+            rendered: 0,
             tx,
             rx,
             generation: Arc::new(AtomicU64::new(0)),
@@ -112,7 +115,8 @@ impl App {
     /// Open the roll in `dir`: its scans, its settings, and start measuring.
     fn open(&mut self, ctx: &egui::Context, dir: &Path) {
         self.measure_cancel.store(true, Ordering::Relaxed);
-        self.generation.fetch_add(1, Ordering::Relaxed);
+        // Older renders stop; nothing is being rendered for this roll yet.
+        self.rendered = self.generation.fetch_add(1, Ordering::Relaxed) + 1;
         let scans = escil_roll::scanning::roll_scans(dir);
         self.log.push(format!("{}: {} frames", dir.display(), scans.len()));
         self.settings = match SettingsFile::find(None, &dir.join("x")) {
@@ -164,6 +168,11 @@ impl App {
             .collect()
     }
 
+    /// Whether previews are being rendered, or wait to be.
+    fn busy(&self) -> bool {
+        self.stale.is_some() || self.rendered != self.generation.load(Ordering::Relaxed)
+    }
+
     fn measuring(&self) -> usize {
         self.frames.iter().filter(|f| f.measured.is_none() && f.error.is_none()).count()
     }
@@ -203,6 +212,7 @@ impl App {
                 Msg::Analysis { generation, analysis } => {
                     if generation == self.generation.load(Ordering::Relaxed) {
                         self.analysis = Some(*analysis);
+                        self.rendered = generation;
                     }
                 }
                 Msg::Preview { index, generation, image } => {
@@ -268,6 +278,9 @@ impl App {
             if self.dir.is_some() && left > 0 {
                 ui.spinner();
                 ui.label(format!("measuring: {} of {} frames", self.frames.len() - left, self.frames.len()));
+            } else if self.busy() {
+                ui.spinner();
+                ui.label("rendering");
             }
             ui.separator();
             let unsaved = self.settings.to_toml() != self.saved;
@@ -372,7 +385,7 @@ impl App {
                     self.set(None, "exposure", v);
                     changed = true;
                 }
-                if ui.add_enabled(!auto, egui::Slider::new(&mut stops, -2.0..=5.0).step_by(0.05)).changed() {
+                if ui.add_enabled(!auto, slider(&mut stops, -2.0..=5.0).step_by(0.05).fixed_decimals(2)).changed() {
                     self.set(None, "exposure", Some(toml::Value::Float(round(stops))));
                     changed = true;
                 }
@@ -381,7 +394,7 @@ impl App {
             for c in CONTROLS {
                 let mut v = (c.get)(&roll);
                 ui.label(c.label);
-                if ui.add(egui::Slider::new(&mut v, c.range.clone())).changed() {
+                if ui.add(slider(&mut v, c.range.clone())).changed() {
                     self.set(None, c.key, Some(toml::Value::Float(round(v))));
                     changed = true;
                 }
@@ -436,7 +449,7 @@ impl App {
                 self.set(Some(n), "exposure", on.then(|| toml::Value::Float(round(stops))));
                 changed = true;
             }
-            if ui.add_enabled(on, egui::Slider::new(&mut stops, -2.0..=5.0).step_by(0.05)).changed() {
+            if ui.add_enabled(on, slider(&mut stops, -2.0..=5.0).step_by(0.05).fixed_decimals(2)).changed() {
                 self.set(Some(n), "exposure", Some(toml::Value::Float(round(stops))));
                 changed = true;
             }
@@ -448,7 +461,7 @@ impl App {
                     self.set(Some(n), c.key, on.then(|| toml::Value::Float(round(v))));
                     changed = true;
                 }
-                if ui.add_enabled(on, egui::Slider::new(&mut v, c.range.clone())).changed() {
+                if ui.add_enabled(on, slider(&mut v, c.range.clone())).changed() {
                     self.set(Some(n), c.key, Some(toml::Value::Float(round(v))));
                     changed = true;
                 }
@@ -503,38 +516,44 @@ impl App {
         let mut clicked = None;
         let mut zoom = false;
         egui::ScrollArea::vertical().show(ui, |ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(10.0, 10.0);
             ui.horizontal_wrapped(|ui| {
                 for (i, f) in self.frames.iter().enumerate() {
+                    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+                    let painter = ui.painter().clone();
+                    let selected = self.selected == Some(i);
+                    painter.rect_filled(rect, 4.0, if selected { egui::Color32::from_gray(58) } else { egui::Color32::from_gray(36) });
+                    if let Some(t) = &f.texture {
+                        let room = rect.shrink(10.0);
+                        let img = t.resolution_vec2() * (room.size() / t.resolution_vec2()).min_elem();
+                        let at = egui::Rect::from_center_size(room.center(), img);
+                        egui::Image::new(t).paint_at(ui, at);
+                        if f.shown == 0 {
+                            // On its own analysis until the roll's is ready.
+                            painter.rect_filled(at, 0.0, egui::Color32::from_black_alpha(90));
+                        }
+                    } else if f.error.is_some() {
+                        painter.text(rect.center(), egui::Align2::CENTER_CENTER, "failed", egui::FontId::proportional(14.0), ui.visuals().error_fg_color);
+                    } else {
+                        egui::Spinner::new().paint_at(ui, egui::Rect::from_center_size(rect.center(), egui::vec2(24.0, 24.0)));
+                    }
+                    if selected {
+                        painter.rect_stroke(rect, 4.0, egui::Stroke::new(2.0, ui.visuals().selection.stroke.color), egui::StrokeKind::Inside);
+                    }
+                    // The frame's number, and a dot when it has settings of its own.
                     let own = self.settings.frames.contains_key(&f.number);
-                    ui.allocate_ui(size + egui::vec2(8.0, 24.0), |ui| {
-                        ui.vertical_centered(|ui| {
-                            let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
-                            if let Some(t) = &f.texture {
-                                let img_size = t.resolution_vec2() * (size.x / t.resolution_vec2().max_elem());
-                                let at = egui::Rect::from_center_size(rect.center(), img_size);
-                                egui::Image::new(t).paint_at(ui, at);
-                                if f.shown == 0 {
-                                    // On its own analysis until the roll's is ready.
-                                    ui.painter().rect_filled(at, 0.0, egui::Color32::from_black_alpha(60));
-                                }
-                            } else if f.error.is_some() {
-                                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "failed", egui::FontId::proportional(14.0), ui.visuals().error_fg_color);
-                            } else {
-                                ui.put(rect, egui::Spinner::new());
-                            }
-                            if self.selected == Some(i) {
-                                ui.painter().rect_stroke(rect.expand(2.0), 2.0, egui::Stroke::new(2.0, ui.visuals().selection.stroke.color), egui::StrokeKind::Outside);
-                            }
-                            let label = if own { format!("{} •", f.number) } else { f.number.to_string() };
-                            ui.label(label).on_hover_text(f.path.display().to_string());
-                            if resp.clicked() {
-                                clicked = Some(i);
-                            }
-                            if resp.double_clicked() {
-                                zoom = true;
-                            }
-                        });
-                    });
+                    let label = if own { format!("{} •", f.number) } else { f.number.to_string() };
+                    let galley = painter.layout_no_wrap(label, egui::FontId::proportional(13.0), egui::Color32::from_gray(220));
+                    let at = rect.left_top() + egui::vec2(6.0, 4.0);
+                    painter.rect_filled(egui::Rect::from_min_size(at - egui::vec2(3.0, 1.0), galley.size() + egui::vec2(6.0, 2.0)), 3.0, egui::Color32::from_black_alpha(150));
+                    painter.galley(at, galley, egui::Color32::from_gray(220));
+                    let resp = resp.on_hover_text(f.path.display().to_string());
+                    if resp.clicked() {
+                        clicked = Some(i);
+                    }
+                    if resp.double_clicked() {
+                        zoom = true;
+                    }
                 }
             });
         });
@@ -555,6 +574,13 @@ impl App {
             });
         });
     }
+}
+
+/// A slider that changes its value only when the user moves it: egui's
+/// default also rounds it to the step and the range when drawn, which
+/// would write a setting nobody set.
+fn slider(v: &mut f32, range: std::ops::RangeInclusive<f32>) -> egui::Slider<'_> {
+    egui::Slider::new(v, range).clamping(egui::SliderClamping::Edits)
 }
 
 /// `v` to 3 decimals, for a tidy file.
@@ -581,5 +607,98 @@ impl eframe::App for App {
             egui::ScrollArea::vertical().show(ui, |ui| self.settings_panel(ui));
         });
         egui::CentralPanel::default().show(ui, |ui| self.light_table(ui));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testroll::synthetic_roll;
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable;
+    use egui_kittest::Harness;
+    use std::time::Duration;
+
+    fn harness(dir: PathBuf, render: bool) -> Harness<'static, App> {
+        let b = Harness::builder().with_size(egui::vec2(1400.0, 900.0));
+        let b = if render { b.wgpu() } else { b };
+        b.build_eframe(move |cc| App::new(cc, Some(dir)))
+    }
+
+    /// Step until every frame shows the newest render of the roll.
+    fn settle(h: &mut Harness<'_, App>) {
+        for _ in 0..1000 {
+            h.step();
+            let a = h.state();
+            if !a.frames.is_empty() && a.measuring() == 0 && !a.busy() && a.analysis.is_some() {
+                h.step();
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let a = h.state();
+        let shown: Vec<u64> = a.frames.iter().map(|f| f.shown).collect();
+        panic!(
+            "the roll's previews did not come: generation {}, stale {:?}, measuring {}, shown {shown:?}, log {:?}",
+            a.generation.load(Ordering::Relaxed),
+            a.stale,
+            a.measuring(),
+            a.log
+        );
+    }
+
+    #[test]
+    fn a_frame_gets_its_own_exposure() {
+        let d = synthetic_roll("app", 3);
+        let mut h = harness(d.clone(), false);
+        settle(&mut h);
+        assert!(h.state().frames.iter().all(|f| f.texture.is_some()));
+        // Showing the settings sets none.
+        assert!(!h.state().settings.roll.contains_key("exposure"), "{:?}", h.state().settings.roll);
+        assert!(h.state().analysis.is_some());
+        // Frame 2 selected: its exposure ticked, then moved.
+        h.state_mut().selected = Some(1);
+        h.run_steps(2);
+        h.get_by_role_and_label(Role::CheckBox, "Exposure").click();
+        h.run_steps(2);
+        let roll = h.state().analysis.as_ref().unwrap().analysis.exposure;
+        let own = h.state().settings.frames[&2]["exposure"].as_float().unwrap();
+        assert!((own - roll as f64).abs() < 0.01, "{own} {roll}");
+        settle(&mut h);
+        // Saved as escil convert reads it.
+        h.state_mut().save();
+        let file = SettingsFile::load(&d.join(FILE_NAME)).unwrap();
+        assert_eq!(file.roll.get("crop").and_then(|v| v.as_str()), Some("none"));
+        assert!(file.frames[&2].contains_key("exposure"));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Pictures of the window, to look at: the roll in `ESCIL_GUI_ROLL`
+    /// (else a synthetic one), written to `target/escil-gui-shots/`.
+    /// `cargo test --release -p escil-gui shots -- --ignored`
+    #[test]
+    #[ignore]
+    fn shots() {
+        let dir = std::env::var_os("ESCIL_GUI_ROLL").map(PathBuf::from).unwrap_or_else(|| synthetic_roll("shots", 6));
+        let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/escil-gui-shots");
+        std::fs::create_dir_all(&out).unwrap();
+        let mut h = harness(dir, true);
+        let shot = |h: &mut Harness<'_, App>, name: &str| {
+            let img = h.render().expect("rendered");
+            img.save(out.join(format!("{name}.png"))).unwrap();
+        };
+        h.run_steps(3);
+        shot(&mut h, "1-measuring");
+        settle(&mut h);
+        shot(&mut h, "2-light-table");
+        h.state_mut().selected = Some(1);
+        h.run_steps(2);
+        h.get_by_role_and_label(Role::CheckBox, "Exposure").click();
+        h.run_steps(2);
+        settle(&mut h);
+        shot(&mut h, "3-frame-settings");
+        h.state_mut().zoom = true;
+        h.run_steps(2);
+        shot(&mut h, "4-zoom");
     }
 }
