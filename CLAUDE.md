@@ -89,6 +89,11 @@ Three crates (Cargo workspace):
     frame.
 - **`ice`:** infrared defect mask with crosstalk compensation, and
   inpainting.
+- **`deskew`:** `--deskew auto`: per side, the straight edges most 1 mm
+  bands agree on; the picture's is the innermost with even clear film
+  outside (not the holder's). Horizontal and vertical lean are corrected
+  separately (the V850 shears: top/bottom edges lean, sides upright), in
+  `load_frame` before the crop.
 - **`orient`:** `--rotate auto`: side densities per frame (`side_light`,
   measured in `convert_roll`'s analysis pass), a roll vote for left or
   right up, a frame turned on its own only on a strong top/bottom cue.

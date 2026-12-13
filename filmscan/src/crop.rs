@@ -39,7 +39,7 @@ fn unblack(v: f32, black: f32) -> f32 {
 
 /// Film base per channel: the brightest film (99.9th percentile of what is
 /// not open glass), as [`crate::negative`] measures it.
-fn bases(planes: &[&[f32]], black: &[f32], step: usize) -> Vec<f32> {
+pub(crate) fn bases(planes: &[&[f32]], black: &[f32], step: usize) -> Vec<f32> {
     planes
         .iter()
         .zip(black)

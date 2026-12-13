@@ -236,6 +236,11 @@ pub(crate) struct ConvertArgs {
     /// the whole scan
     #[arg(long, value_enum, default_value_t = CropArg::Auto, help_heading = "Geometry")]
     pub(crate) crop: CropArg,
+    /// Straighten a frame scanned askew: auto measures the picture's edges
+    /// and turns the frame back (up to 3 degrees), before the crop; none
+    /// leaves it
+    #[arg(long, value_enum, default_value_t = CropArg::None, help_heading = "Geometry")]
+    pub(crate) deskew: CropArg,
     /// The film's frame format (`convert --frame-size`, or scan-frames'):
     /// the picture size for the crop when the roll cannot measure it.
     #[arg(skip)]

@@ -74,6 +74,8 @@ pub(crate) struct Loaded {
     pub(crate) dirt: Option<Dirt>,
     /// The borders found around the picture (`--crop auto`).
     pub(crate) borders: Option<filmscan::crop::Borders>,
+    /// The lean corrected (`--deskew auto`).
+    pub(crate) skew: Option<filmscan::deskew::Skew>,
 }
 
 /// How dusty a frame is, as measured by the cleaning.
@@ -143,10 +145,18 @@ pub(crate) fn report_dirt(dirt: &[(usize, String, Dirt)], a: &ConvertArgs, resca
 pub(crate) fn load_frame(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, picture: Option<filmscan::frames::Rect>) -> Result<Loaded> {
     let mut frame = load_whole(f, a, mask)?;
     frame.img.data = Vec::new();
+    let (w, h) = (frame.img.width as usize, frame.img.height as usize);
+    let black = a.black.unwrap_or([0.0; 3]);
+    let black = if frame.planes.len() == 1 { &[0.0f32][..] } else { &black[..] };
+    if a.deskew == crate::args::CropArg::Auto {
+        let dpi = frame.img.resolution as f64;
+        let skew = filmscan::deskew::measure(&refs(&frame.planes), w, h, dpi, black);
+        if !skew.is_straight() {
+            frame.planes = frame.planes.iter().map(|p| filmscan::deskew::straighten(p, w, h, skew)).collect();
+            frame.skew = Some(skew);
+        }
+    }
     if a.crop == crate::args::CropArg::Auto {
-        let (w, h) = (frame.img.width as usize, frame.img.height as usize);
-        let black = a.black.unwrap_or([0.0; 3]);
-        let black = if frame.planes.len() == 1 { &[0.0f32][..] } else { &black[..] };
         let b = filmscan::crop::borders(&refs(&frame.planes), w, h, frame.img.resolution as f64, black);
         frame.borders = Some(b);
         let r = picture.unwrap_or_else(|| b.place(picture_size(&[], a)));
@@ -167,14 +177,14 @@ fn load_whole(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>) -> Result<Loa
             eprintln!("  note: infrared cleaning does not work on silver B&W film; ignoring it (try --dust)");
         }
         let planes = vec![to_gray(&img).data];
-        return Ok(Loaded { img, planes, mask: None, dirt: None, borders: None });
+        return Ok(Loaded { img, planes, mask: None, dirt: None, borders: None, skew: None });
     }
     let mut planes: Vec<Vec<f32>> = (0..3).map(|c| plane(&img, c)).collect();
     let Some(ir_path) = &f.ir else {
         if a.dust {
             eprintln!("  note: --dust works on gray scans; for color use the infrared pass");
         }
-        return Ok(Loaded { img, planes, mask: None, dirt: None, borders: None });
+        return Ok(Loaded { img, planes, mask: None, dirt: None, borders: None, skew: None });
     };
     let (mask, dirt) = match mask {
         Some(m) => (m.to_vec(), None),
@@ -200,7 +210,7 @@ fn load_whole(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>) -> Result<Loa
     };
     let [r, g, b] = &mut planes[..] else { unreachable!() };
     filmscan::ice::repair(&mut [r, g, b], w, h, &mask);
-    Ok(Loaded { img, planes, mask: Some(mask), dirt, borders: None })
+    Ok(Loaded { img, planes, mask: Some(mask), dirt, borders: None, skew: None })
 }
 
 pub(crate) fn refs(planes: &[Vec<f32>]) -> Vec<&[f32]> {
@@ -284,6 +294,14 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<
             bail!("{}: a roll is all gray or all color", f.input.display());
         }
         c.add(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize);
+        if let Some(s) = frame.skew {
+            let axes: Vec<String> = [("horizontal edges", s.horizontal), ("vertical edges", s.vertical)]
+                .iter()
+                .filter(|(_, a)| a.abs() >= filmscan::deskew::MIN_DEGREES)
+                .map(|(n, a)| format!("{n} {:+.2}°", -a))
+                .collect();
+            eprintln!("  straightened: {}", axes.join(", "));
+        }
         lights.push(side_light(&frame));
         masks.push(frame.mask);
         borders.push(frame.borders);

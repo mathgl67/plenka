@@ -1,6 +1,7 @@
 //! filmscan: hardware-independent film scan processing.
 //!
 //! - [`color`]: output color spaces (sRGB, Adobe RGB, ProPhoto).
+//! - [`deskew`]: straightening a frame scanned askew.
 //! - [`frames`]: find strips and frames in a holder preview.
 //! - [`crop`]: where the picture is in a frame scan (film and holder
 //!   around it trimmed).
@@ -15,6 +16,7 @@
 
 pub mod color;
 pub mod crop;
+pub mod deskew;
 pub mod frames;
 pub mod grain;
 pub mod ice;

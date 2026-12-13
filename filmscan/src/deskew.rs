@@ -1,0 +1,372 @@
+//! Straightening a frame scanned askew (`--deskew`).
+//!
+//! The picture's edges, where the camera's gate stopped the light, are
+//! straight, and square to each other. In a scan they can lean: the film
+//! sits a little turned in its holder, and the scan can be slightly sheared
+//! (the V850's frames show their top and bottom edges leaning by 0.2 to
+//! 0.7° while their sides stay upright). So each axis is measured and
+//! corrected on its own: the top and bottom edges give the horizontal
+//! lean, the left and right ones the vertical lean.
+//!
+//! On each side, every strong edge is located in bands of 1 mm along it;
+//! the straight edges are the lines most bands have an edge on, and the
+//! picture's is the innermost with clear film outside it (the holder's
+//! edge has the opaque holder outside, and is not square to the picture).
+//! The planes are then resampled (bilinear), before the borders are
+//! measured and cropped ([`crate::crop`]).
+
+use crate::crop::MAX_TRIM_MM;
+
+/// Largest angle corrected, in degrees: beyond, it is not a skew.
+pub const MAX_DEGREES: f64 = 3.0;
+/// Smallest angle corrected, in degrees: below, the frame is left as it is
+/// (0.05° moves the end of a 36 mm edge by 0.03 mm).
+pub const MIN_DEGREES: f64 = 0.05;
+/// Band length along a side, in mm.
+const BAND_MM: f64 = 1.0;
+/// How far past the crop's largest trim an edge is searched, in mm.
+const MARGIN_MM: f64 = 0.3;
+/// An edge is strong from this share of the band's strongest gradient.
+const PEAK: f32 = 0.15;
+/// Clear film, relative to the film base: outside the picture's edge,
+/// and brighter than inside it by [`CLEARER`] (the holder reads about 0).
+const CLEAR_FILM: f32 = 0.3;
+const CLEARER: f32 = 1.3;
+/// Largest spread (quartiles) of the clear film along an edge, relative
+/// to its level.
+const EVEN: f32 = 0.1;
+/// Brighter than the film base by this: the bare glass, not film.
+const GLASS: f32 = 1.3;
+/// Largest distance of a band's edge from the fitted line, in mm.
+const INLIER_MM: f64 = 0.05;
+/// Share of the bands that must lie on the line.
+const INLIERS: f64 = 0.6;
+/// Fewest bands for a side.
+const MIN_BANDS: usize = 8;
+/// Largest disagreement between the two sides of an axis, in degrees.
+const AGREE_DEGREES: f64 = 0.3;
+
+fn unblack(v: f32, black: f32) -> f32 {
+    ((v - black) / (1.0 - black)).max(0.0)
+}
+
+/// Line fit of `pts` (t, s): s = a + b t. Theil-Sen, then least squares on
+/// the points within `tol`. Returns (a, b, inlier share).
+fn fit(pts: &[(f64, f64)], tol: f64) -> Option<(f64, f64, f64)> {
+    if pts.len() < 2 {
+        return None;
+    }
+    let mut slopes = Vec::with_capacity(pts.len() * pts.len() / 2);
+    for (i, p) in pts.iter().enumerate() {
+        for q in &pts[i + 1..] {
+            if (q.0 - p.0).abs() > 1e-9 {
+                slopes.push((q.1 - p.1) / (q.0 - p.0));
+            }
+        }
+    }
+    if slopes.is_empty() {
+        return None;
+    }
+    slopes.sort_by(|a, b| a.total_cmp(b));
+    let b = slopes[slopes.len() / 2];
+    let mut icpt: Vec<f64> = pts.iter().map(|p| p.1 - b * p.0).collect();
+    icpt.sort_by(|a, b| a.total_cmp(b));
+    let a = icpt[icpt.len() / 2];
+    let near: Vec<&(f64, f64)> = pts.iter().filter(|p| (p.1 - a - b * p.0).abs() <= tol).collect();
+    let share = near.len() as f64 / pts.len() as f64;
+    if near.len() < 2 {
+        return Some((a, b, share));
+    }
+    let n = near.len() as f64;
+    let (mt, ms) = (near.iter().map(|p| p.0).sum::<f64>() / n, near.iter().map(|p| p.1).sum::<f64>() / n);
+    let (mut stt, mut sts) = (0.0, 0.0);
+    for p in &near {
+        stt += (p.0 - mt) * (p.0 - mt);
+        sts += (p.0 - mt) * (p.1 - ms);
+    }
+    if stt <= 0.0 {
+        return Some((a, b, share));
+    }
+    let b = sts / stt;
+    Some((ms - b * mt, b, share))
+}
+
+/// How the picture leans in a scan, in degrees, positive clockwise on
+/// screen: its horizontal edges (`horizontal`, the right end lower) and its
+/// vertical ones (`vertical`, the bottom end further left). An axis whose
+/// edges were not found is 0.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Skew {
+    pub horizontal: f64,
+    pub vertical: f64,
+}
+
+impl Skew {
+    /// Whether there is anything to correct.
+    pub fn is_straight(&self) -> bool {
+        self.horizontal.abs() < MIN_DEGREES && self.vertical.abs() < MIN_DEGREES
+    }
+}
+
+/// The lean of the picture in a frame scan. `planes` are linear
+/// transmission (1 or 3) with the scanner's `black` per channel.
+pub fn measure(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -> Skew {
+    if planes.is_empty() || w < 40 || h < 40 {
+        return Skew::default();
+    }
+    let px = dpi / 25.4;
+    // Transmission relative to the film base (clear film about 1, the
+    // holder about 0), channels averaged.
+    let step = ((dpi / 150.0).floor() as usize).max(1);
+    let bases = crate::crop::bases(planes, black, step * step);
+    let at = |x: usize, y: usize| -> f32 { planes.iter().enumerate().map(|(c, p)| unblack(p[y * w + x], black[c]) / bases[c]).sum::<f32>() / planes.len() as f32 };
+    let band = ((BAND_MM * px).round() as usize).max(2);
+    let margin = ((MAX_TRIM_MM + MARGIN_MM) * px).round() as usize;
+    let tol = INLIER_MM * px;
+    // Side 0..4: left, right, top, bottom. Along a side, `t` runs over its
+    // length and `s` inwards from its edge.
+    let lean = |side: usize| -> Option<f64> {
+        let (len, depth) = if side < 2 { (h, w) } else { (w, h) };
+        let pixel = |t: usize, s: usize| -> f32 {
+            match side {
+                0 => at(s, t),
+                1 => at(w - 1 - s, t),
+                2 => at(t, s),
+                _ => at(t, h - 1 - s),
+            }
+        };
+        // The search window across the edge: the scan's margin, as far as
+        // the crop trims.
+        let (lo, hi) = (0, margin);
+        let hi = hi.min(depth / 4);
+        if hi <= lo + 4 {
+            return None;
+        }
+        // Every strong edge of each band: (t along the side, s across).
+        let mut bands: Vec<(f64, Vec<f64>)> = Vec::new();
+        let mut t0 = len / 10;
+        while t0 + band <= len - len / 10 {
+            // The band's profile across the edge, averaged along it.
+            let profile: Vec<f32> = (lo..hi).map(|s| (t0..t0 + band).map(|t| pixel(t, s)).sum::<f32>() / band as f32).collect();
+            let grad: Vec<f32> = (1..profile.len() - 1).map(|i| (profile[i + 1] - profile[i - 1]).abs()).collect();
+            let top = grad.iter().copied().fold(0.0f32, f32::max);
+            let mut edges = Vec::new();
+            for i in 1..grad.len().saturating_sub(1) {
+                if top > 0.0 && grad[i] >= PEAK * top && grad[i] >= grad[i - 1] && grad[i] > grad[i + 1] {
+                    // Sub-pixel: a parabola through the peak and its neighbours.
+                    let (a, b, c) = (grad[i - 1] as f64, grad[i] as f64, grad[i + 1] as f64);
+                    let d = a - 2.0 * b + c;
+                    let off = if d.abs() > 1e-12 { (0.5 * (a - c) / d).clamp(-0.5, 0.5) } else { 0.0 };
+                    edges.push((lo + 1 + i) as f64 + off);
+                }
+            }
+            bands.push((t0 as f64 + band as f64 / 2.0, edges));
+            t0 += band;
+        }
+        if bands.len() < MIN_BANDS {
+            return None;
+        }
+        // The straight edges: lines through an edge of two bands far apart
+        // that most bands have an edge on. The picture's is the innermost
+        // (the holder's and the film's lie outside it, and need not be
+        // parallel to it).
+        let n = bands.len();
+        let mut lines: Vec<(f64, Vec<(f64, f64)>)> = Vec::new();
+        for i in 0..n {
+            for j in i + n / 3..n {
+                for &si in &bands[i].1 {
+                    for &sj in &bands[j].1 {
+                        let b = (sj - si) / (bands[j].0 - bands[i].0);
+                        if b.abs() > MAX_DEGREES.to_radians().tan() {
+                            continue;
+                        }
+                        let on: Vec<(f64, f64)> = bands
+                            .iter()
+                            .filter_map(|(t, es)| {
+                                let want = si + b * (t - bands[i].0);
+                                es.iter().copied().filter(|s| (s - want).abs() <= tol).min_by(|x, y| (x - want).abs().total_cmp(&(y - want).abs())).map(|s| (*t, s))
+                            })
+                            .collect();
+                        if (on.len() as f64) < INLIERS * n as f64 {
+                            continue;
+                        }
+                        let middle = si + b * (len as f64 / 2.0 - bands[i].0);
+                        match lines.iter_mut().find(|(m, _)| (m - middle).abs() <= tol) {
+                            Some(l) if l.1.len() < on.len() => *l = (middle, on),
+                            Some(_) => {}
+                            None => lines.push((middle, on)),
+                        }
+                    }
+                }
+            }
+        }
+        // From the innermost, the first with clear film outside it: the
+        // holder's edge has opaque holder outside, and is not the picture's.
+        lines.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let off = ((0.05 * px).round() as usize).max(2);
+        let deep = ((0.15 * px).round() as usize).max(off + 2);
+        let clear_outside = |on: &[(f64, f64)]| -> bool {
+            let (mut out, mut inn) = (Vec::new(), Vec::new());
+            for &(t, s) in on {
+                let (t, s) = (t as usize, s.round() as usize);
+                if s < deep || s + deep >= depth {
+                    continue;
+                }
+                let mean = |r: std::ops::Range<usize>| r.clone().map(|k| pixel(t, k)).sum::<f32>() / r.len() as f32;
+                out.push(mean(s - deep..s - off));
+                inn.push(mean(s + off..s + deep));
+            }
+            if out.is_empty() {
+                return false;
+            }
+            let med = |v: &mut Vec<f32>| {
+                v.sort_by(|a, b| a.total_cmp(b));
+                v[v.len() / 2]
+            };
+            // Clear film is even along the edge; a picture is not.
+            let (o, i) = (med(&mut out), med(&mut inn));
+            let spread = out[out.len() * 3 / 4] - out[out.len() / 4];
+            (CLEAR_FILM..=GLASS).contains(&o) && o > CLEARER * i && spread <= EVEN * o
+        };
+        let (_, on) = lines.into_iter().find(|(_, on)| clear_outside(on))?;
+        let (_, slope, _) = fit(&on, tol)?;
+        // `s` grows inwards. Turned clockwise by θ on screen, the top edge
+        // goes down to the right (s rises with t: +θ), the bottom one too
+        // (s falls: -θ), the left edge goes left downwards (-θ), the right
+        // one too (+θ).
+        let deg = slope.atan().to_degrees();
+        Some(match side {
+            0 => -deg,
+            1 => deg,
+            2 => deg,
+            _ => -deg,
+        })
+    };
+    let sides: [Option<f64>; 4] = std::array::from_fn(lean);
+    // An axis: the mean of its two sides when they agree, or its one side.
+    let axis = |a: Option<f64>, b: Option<f64>| -> f64 {
+        let v = match (a, b) {
+            (Some(a), Some(b)) if (a - b).abs() <= AGREE_DEGREES => (a + b) / 2.0,
+            (Some(_), Some(_)) => return 0.0,
+            (Some(a), None) | (None, Some(a)) => a,
+            (None, None) => return 0.0,
+        };
+        if v.abs() <= MAX_DEGREES { v } else { 0.0 }
+    };
+    Skew { vertical: axis(sides[0], sides[1]), horizontal: axis(sides[2], sides[3]) }
+}
+
+/// `plane` (`w` x `h`) with the lean `skew` taken out, bilinear, about its
+/// centre; outside, the nearest edge pixel.
+pub fn straighten(plane: &[f32], w: usize, h: usize, skew: Skew) -> Vec<f32> {
+    let (th, tv) = (skew.horizontal.to_radians().tan(), skew.vertical.to_radians().tan());
+    let (cx, cy) = ((w as f64 - 1.0) / 2.0, (h as f64 - 1.0) / 2.0);
+    let mut out = Vec::with_capacity(w * h);
+    for y in 0..h {
+        let dy = y as f64 - cy;
+        for x in 0..w {
+            let dx = x as f64 - cx;
+            // Where an output pixel was: further left lower down by the
+            // vertical lean, lower further right by the horizontal one.
+            let sx = (x as f64 - tv * dy).clamp(0.0, w as f64 - 1.0);
+            let sy = (y as f64 + th * dx).clamp(0.0, h as f64 - 1.0);
+            out.push(bilinear(plane, w, h, sx, sy));
+        }
+    }
+    out
+}
+
+fn bilinear(plane: &[f32], w: usize, h: usize, sx: f64, sy: f64) -> f32 {
+    let (x0, y0) = (sx.floor() as usize, sy.floor() as usize);
+    let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
+    let (fx, fy) = ((sx - x0 as f64) as f32, (sy - y0 as f64) as f32);
+    let top = plane[y0 * w + x0] * (1.0 - fx) + plane[y0 * w + x1] * fx;
+    let bottom = plane[y1 * w + x0] * (1.0 - fx) + plane[y1 * w + x1] * fx;
+    top * (1.0 - fy) + bottom * fy
+}
+
+/// `plane` (`w` x `h`) turned by `degrees` (positive: clockwise on screen)
+/// about its centre, bilinear; outside, the nearest edge pixel.
+#[cfg(test)]
+fn rotate(plane: &[f32], w: usize, h: usize, degrees: f64) -> Vec<f32> {
+    let (s, c) = degrees.to_radians().sin_cos();
+    let (cx, cy) = ((w as f64 - 1.0) / 2.0, (h as f64 - 1.0) / 2.0);
+    let mut out = Vec::with_capacity(w * h);
+    for y in 0..h {
+        let dy = y as f64 - cy;
+        for x in 0..w {
+            let dx = x as f64 - cx;
+            // The source of an output pixel: turned back by `degrees`.
+            let sx = (cx + c * dx + s * dy).clamp(0.0, w as f64 - 1.0);
+            let sy = (cy - s * dx + c * dy).clamp(0.0, h as f64 - 1.0);
+            out.push(bilinear(plane, w, h, sx, sy));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A frame scan at 1000 dpi: the holder (opaque) outside, 1 mm of clear
+    /// film, then the picture (a textured mid tone), turned by `deg`.
+    fn frame(deg: f64) -> (Vec<f32>, usize, usize) {
+        let (w, h) = (1500, 1000);
+        let (holder, film) = (20, 60);
+        let straight: Vec<f32> = (0..w * h)
+            .map(|i| {
+                let (x, y) = (i % w, i / w);
+                let d = x.min(y).min(w - 1 - x).min(h - 1 - y);
+                if d < holder {
+                    0.001
+                } else if d < film {
+                    0.8
+                } else {
+                    0.3 + 0.1 * ((x as f32 * 0.07).sin() * (y as f32 * 0.05).cos())
+                }
+            })
+            .collect();
+        (rotate(&straight, w, h, deg), w, h)
+    }
+
+    fn skew_of(p: &[f32], w: usize, h: usize) -> Skew {
+        measure(&[p], w, h, 1000.0, &[0.0])
+    }
+
+    #[test]
+    fn measures_the_lean_both_ways() {
+        for deg in [0.8, -1.5, 0.0] {
+            let (p, w, h) = frame(deg);
+            let s = skew_of(&p, w, h);
+            assert!((s.horizontal - deg).abs() < 0.05 && (s.vertical - deg).abs() < 0.05, "{deg}: {s:?}");
+            // Taken out, it measures straight.
+            let q = straighten(&p, w, h, s);
+            assert!(skew_of(&q, w, h).is_straight(), "{deg}: {:?}", skew_of(&q, w, h));
+        }
+    }
+
+    #[test]
+    fn a_shear_is_measured_per_axis() {
+        // Top and bottom leaning by 0.5°, the sides upright.
+        let (p, w, h) = frame(0.0);
+        let sheared = straighten(&p, w, h, Skew { horizontal: -0.5, vertical: 0.0 });
+        let s = skew_of(&sheared, w, h);
+        assert!((s.horizontal - 0.5).abs() < 0.05 && s.vertical.abs() < 0.05, "{s:?}");
+    }
+
+    #[test]
+    fn the_holder_s_edge_is_not_the_picture_s() {
+        // Only the holder around the picture, no clear film: nothing to
+        // measure, even turned.
+        let (w, h) = (1500, 1000);
+        let p: Vec<f32> = (0..w * h)
+            .map(|i| {
+                let (x, y) = (i % w, i / w);
+                if x.min(y).min(w - 1 - x).min(h - 1 - y) < 40 { 0.001 } else { 0.3 + 0.1 * ((x as f32 * 0.07).sin() * (y as f32 * 0.05).cos()) }
+            })
+            .collect();
+        let p = rotate(&p, w, h, 1.0);
+        assert_eq!(skew_of(&p, w, h), Skew::default());
+    }
+}
