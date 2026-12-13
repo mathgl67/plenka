@@ -1,16 +1,18 @@
 //! Scanning: previews, frame detection, scans with or without infrared.
 
 use crate::args::*;
+use crate::convert::*;
+use crate::device::*;
 use crate::imageops::*;
 use crate::output::*;
 use crate::tiff;
-use anyhow::{Context, Result};
-use escil::esci::job::{ColorFormat, ScanRequest};
+use anyhow::{bail, Context, Result};
+use escil::esci::job::{ColorFormat, FilmType, ScanRequest, Source};
 use escil::esci::Esci;
 use escil::transport::Transport;
+use escil::CommandSet;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
-
 /// Per-channel median of the opaque holder in a color preview: pixels
 /// outside every strip that let almost no light through.
 pub(crate) fn holder_black(preview: &escil::esci::job::Image, det: &filmscan::frames::Detection) -> Option<[f32; 3]> {
@@ -81,8 +83,8 @@ pub(crate) fn scan_ice<T: escil::transport::Transport>(t: T, req: &ScanRequest, 
 pub(crate) fn frames_in(img: &escil::esci::job::Image, a: &DetectArgs) -> filmscan::frames::Detection {
     let opt = filmscan::frames::Options {
         film: match a.film {
-            FilmArg::Negative | FilmArg::ColorNegative => filmscan::frames::Film::Negative,
-            FilmArg::Positive => filmscan::frames::Film::Positive,
+            FilmArg::Bw | FilmArg::Color => filmscan::frames::Film::Negative,
+            FilmArg::Slide => filmscan::frames::Film::Positive,
         },
         margin_mm: a.margin,
         min_frame_mm: a.min_frame,
@@ -124,5 +126,165 @@ pub(crate) fn scan(t: Box<dyn Transport>, req: &ScanRequest, output: &std::path:
     let file = std::io::BufWriter::new(std::fs::File::create(output).with_context(|| format!("create {}", output.display()))?);
     tiff::write(file, &image)?;
     eprintln!("Saved {}", output.display());
+    Ok(())
+}
+
+/// `escil scan`; `scan_mode` and `table_gain` come from `escil dev scan`.
+pub(crate) fn scan_command(a: &ScanArgs, scan_mode: u8, table_gain: Option<f64>) -> Result<()> {
+    let ScanArgs { device, output, resolution, source, mode, depth, area, gamma, film, focus, ice, ir_depth, samples } = a;
+    let scanner = select(device.get())?;
+    if scanner.model.map(|m| m.command_set) != Some(CommandSet::Esci) {
+        bail!("scanning is only implemented for ESC/I scanners so far");
+    }
+    let focus = match (*focus, scanner.model) {
+        (Some(_), Some(m)) if !m.has_focus => {
+            eprintln!(
+                "warning: the {} has no focus command; --focus is ignored. Its focus follows \
+                 the source: --source holder focuses on the holders (2.5 mm), --source glass on the glass (0.0 mm).",
+                m.name
+            );
+            None
+        }
+        (f, _) => f,
+    };
+    let color = match (*mode, *depth) {
+        (ModeArg::Color, 8) => ColorFormat::Rgb24,
+        (ModeArg::Color, _) => ColorFormat::Rgb48,
+        (ModeArg::Gray, 8) => ColorFormat::Gray8,
+        (ModeArg::Gray, _) => ColorFormat::Gray16,
+    };
+    let req = ScanRequest {
+        source: match *source {
+            SourceArg::Flatbed => Source::Flatbed,
+            SourceArg::Holder => Source::Transparency,
+            SourceArg::Glass => Source::TransparencyArea2,
+        },
+        color,
+        resolution: *resolution,
+        area: area.map(|(l, t, w, h)| (l / 25.4, t / 25.4, w / 25.4, h / 25.4)),
+        gamma: gamma.unwrap_or(if *source == SourceArg::Flatbed { GammaArg::G18 } else { GammaArg::Linear }).code(),
+        film_type: film.map_or(FilmType::Positive, |f| f.film_type()),
+        focus,
+        scanning_mode: scan_mode,
+        table_gain,
+        samples: *samples,
+        ..Default::default()
+    };
+    if *ice {
+        return scan_ice(transport(&scanner)?, &req, *ir_depth, output);
+    }
+    scan(transport(&scanner)?, &req, output)
+}
+
+/// `escil scan-frames`: preview the holder, find the frames, scan each one
+/// and with `--convert` turn them into positives as one roll.
+pub(crate) fn scan_frames(a: ScanFramesArgs) -> Result<()> {
+    let ScanFramesArgs { device, output: prefix, dry_run, convert, resolution, mode, depth, gamma, ice, ir_depth, samples, detect, convert_args: conv } = a;
+    if convert && gamma != GammaArg::Linear {
+        bail!("--convert needs linear scans: --gamma 1.0");
+    }
+    if convert && detect.film == FilmArg::Slide {
+        bail!("--convert is for negatives so far");
+    }
+    let scanner = select(device.get())?;
+    if scanner.model.map(|m| m.command_set) != Some(CommandSet::Esci) {
+        bail!("scanning is only implemented for ESC/I scanners so far");
+    }
+    let mut s = Esci::new(transport(&scanner)?);
+    let film_type = detect.film.film_type();
+    let color_film = detect.film == FilmArg::Color;
+    if ice && detect.film == FilmArg::Bw {
+        bail!("--ice does not work on silver B&W film (it blocks infrared too); use --dust");
+    }
+    if ice && matches!(mode, ModeArg::Gray) {
+        bail!("--ice needs --mode color");
+    }
+    let preview_req = ScanRequest {
+        source: Source::Transparency,
+        color: if color_film { ColorFormat::Rgb48 } else { ColorFormat::Gray16 },
+        resolution: 100,
+        gamma: escil::esci::job::gamma::LINEAR,
+        film_type,
+        ..Default::default()
+    };
+    eprintln!("Preview at 100 dpi...");
+    let preview = s.scan_image(&preview_req, &mut |_, _| {})?.context("preview cancelled")?;
+    let preview_path = PathBuf::from(format!("{prefix}-preview.tiff"));
+    write_tiff(&preview, &preview_path)?;
+    let det = frames_in(&preview, &detect);
+    print_frames(&det, preview.resolution as f64);
+    write_annotated(&preview, &det, std::path::Path::new(&format!("{prefix}-preview-frames.tiff")))?;
+    if det.frames.is_empty() {
+        bail!("no frames found; check {prefix}-preview-frames.tiff");
+    }
+    let mut conv = conv;
+    if color_film && conv.black.is_none() {
+        conv.black = holder_black(&preview, &det);
+        if let Some(b) = conv.black {
+            eprintln!("black level from the holder: {:.4},{:.4},{:.4}", b[0], b[1], b[2]);
+        }
+    }
+    if dry_run {
+        return Ok(());
+    }
+    let color = match (mode, depth) {
+        (ModeArg::Color, 8) => ColorFormat::Rgb24,
+        (ModeArg::Color, _) => ColorFormat::Rgb48,
+        (ModeArg::Gray, 8) => ColorFormat::Gray8,
+        (ModeArg::Gray, _) => ColorFormat::Gray16,
+    };
+    let dpi = preview.resolution as f64;
+    let mut scanned = Vec::new();
+    for (i, f) in det.frames.iter().enumerate() {
+        let (l, t, w, h) = f.to_mm(dpi);
+        let req = ScanRequest {
+            source: Source::Transparency,
+            color,
+            resolution,
+            area: Some((l / 25.4, t / 25.4, w / 25.4, h / 25.4)),
+            gamma: gamma.code(),
+            film_type,
+            samples,
+            ..Default::default()
+        };
+        let out = PathBuf::from(format!("{prefix}-{:02}.tiff", i + 1));
+        eprintln!("Frame {} of {}: {:.1} x {:.1} mm at {} dpi", i + 1, det.frames.len(), w, h, resolution);
+        let start = Instant::now();
+        let mut last = Instant::now();
+        let mut progress = |got: u64, total: u64| {
+            if last.elapsed() > Duration::from_millis(500) || got >= total {
+                last = Instant::now();
+                eprint!("\r  {:>5.1}%", got as f64 * 100.0 / total.max(1) as f64);
+            }
+        };
+        let (img, ir) = if ice {
+            let Some((img, ir)) = s.scan_ice(&req, if ir_depth == 16 { ColorFormat::Gray16 } else { ColorFormat::Gray8 }, false, &mut progress)? else {
+                eprintln!("\nCancelled.");
+                return Ok(());
+            };
+            (img, Some(ir))
+        } else {
+            let Some(img) = s.scan_image(&req, &mut progress)? else {
+                eprintln!("\nCancelled.");
+                return Ok(());
+            };
+            (img, None)
+        };
+        eprintln!("\r  {} x {} px in {:.0} s -> {}", img.width, img.height, start.elapsed().as_secs_f64(), out.display());
+        write_tiff(&img, &out)?;
+        if let Some(ir) = &ir {
+            write_tiff(ir, &ir_path(&out))?;
+        }
+        if convert {
+            scanned.push(RollFrame {
+                ir: ir.as_ref().map(|_| ir_path(&out)),
+                output: PathBuf::from(format!("{prefix}-{:02}-positive.{}", i + 1, conv.format.unwrap_or(OutFormat::Tiff).ext())),
+                input: out,
+            });
+        }
+    }
+    if convert {
+        convert_roll(&scanned, &conv)?;
+    }
     Ok(())
 }

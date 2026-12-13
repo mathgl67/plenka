@@ -1,11 +1,14 @@
 //! Protocol exploration and test tools.
 
 use crate::device::*;
-use anyhow::{bail, Result};
-use escil::esci2::Fcc;
+use crate::tiff;
+use anyhow::{bail, Context, Result};
+use escil::esci::Esci;
+use escil::esci2::codec::Tokenizer;
+use escil::esci2::{Fcc, Mode};
 use escil::transport::{Transport, UsbTransport};
+use std::path::PathBuf;
 use std::time::Duration;
-
 pub(crate) fn probe(device: Option<&str>) -> Result<()> {
     let mut usb = open_usb(device)?;
     let wait = Duration::from_secs(3);
@@ -128,4 +131,62 @@ pub(crate) fn hexdump(data: &[u8]) {
             chunk.iter().map(|&b| if b.is_ascii_graphic() || b == b' ' { b as char } else { '.' }).collect();
         println!("  {:06x}  {:<47}  {ascii}", i * 16, hex.join(" "));
     }
+}
+
+/// `escil dev focus`: optionally select the transparency unit, set ESC p,
+/// read ESC q.
+pub(crate) fn focus(device: Option<&str>, value: Option<String>, tpu: bool) -> Result<()> {
+    let mut s = Esci::new(transport(&select(device)?)?);
+    if tpu {
+        s.set_option_unit(escil::esci::option_control::ENABLE)?;
+        println!("ESC e 01 -> ACK");
+    }
+    println!("ESC q before: {:#04x}", s.focus()?);
+    if let Some(v) = value {
+        let v = u8::from_str_radix(v.trim_start_matches("0x"), 16)?;
+        match s.set_focus(v) {
+            Ok(()) => println!("ESC p {v:#04x} -> ACK"),
+            Err(e) => println!("ESC p {v:#04x} -> {e}"),
+        }
+        for i in 0..3 {
+            println!("ESC q after ({i}): {:#04x}", s.focus()?);
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        let st = s.status()?;
+        println!("FS F main {:#04x} main2 {:#04x} tpu {:#04x}", st.main, st.main2, st.tpu);
+    }
+    Ok(())
+}
+
+/// `escil dev raw`: one ESC/I-2 request, reply dumped.
+pub(crate) fn raw(device: Option<&str>, code: &str, control: bool) -> Result<()> {
+    let code = parse_fcc(code)?;
+    let mut s = open(device)?;
+    let modes: &[Mode] = if control { &[Mode::Control] } else { &[Mode::Inquiry] };
+    let reply = s.request_in(modes, code, None)?;
+    s.close()?;
+    println!("reply  '{}'  payload {} bytes", reply.code, reply.payload.len());
+    section("header", &reply.header);
+    println!("tokens:");
+    match Tokenizer::new(reply.payload.clone()).collect_all() {
+        Ok(tokens) => {
+            for t in tokens {
+                println!("  {t}");
+            }
+        }
+        Err(e) => println!("  (cannot tokenize: {e})"),
+    }
+    println!("hex:");
+    hexdump(&reply.payload);
+    Ok(())
+}
+
+/// `escil dev sharpness`.
+pub(crate) fn sharpness_files(files: Vec<PathBuf>) -> Result<()> {
+    for f in files {
+        let img = tiff::read(&f).with_context(|| format!("read {}", f.display()))?;
+        let (score, mean) = sharpness(&img);
+        println!("{:>8.4}  (mean {:.3})  {}", score, mean, f.display());
+    }
+    Ok(())
 }

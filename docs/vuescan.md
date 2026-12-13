@@ -68,14 +68,14 @@ tests on the same area).
 
 | VueScan setting (Input tab) | What reaches the scanner | escil |
 |---|---|---|
-| Mode: Transparency, Media | `ESC e`, `FS W` option, film type 1 for color negatives (per-channel exposure in the scanner) | `--source tpu`, `--film` |
+| Mode: Transparency, Media | `ESC e`, `FS W` option, film type 1 for color negatives (per-channel exposure in the scanner) | `--source holder`, `--film` |
 | Preview / Scan dpi | `FS W` resolution | `-r` |
 | Bits per pixel | `FS W` data format (16 bits for 48/64-bit) | `--depth` |
 | Number of samples | `FS W` y resolution × N, lines averaged in software | `--samples N` |
-| Red/Green/Blue analog gain | `ESC z` table slope per channel (2 → `00 02 04 ...`, saturating at mid-range) | `--table-gain` (all three) |
-| RGB exposure (ini `RGBExposure`, ×1000) | `ESC z` table slope: 3568 → gain 3.57 | `--table-gain 3.6` |
+| Red/Green/Blue analog gain | `ESC z` table slope per channel (2 → `00 02 04 ...`, saturating at mid-range) | `escil dev scan --table-gain` (all three) |
+| RGB exposure (ini `RGBExposure`, ×1000) | `ESC z` table slope: 3568 → gain 3.57 | `escil dev scan --table-gain 3.6` |
 | Infrared clean | Infrared pass after `ESC #`, option 0x03, 16 bits | `--ice`, `--ir-depth 16` |
-| Auto focus / Focus | Holder vs glass focus (area 1 / area 2) | `--source tpu` / `tpu2` |
+| Auto focus / Focus | Holder vs glass focus (area 1 / area 2) | `--source holder` / `glass` |
 | Lock exposure, Lock film base color | Software (reuse values between frames) | roll analysis (one rendering per roll) |
 
 The V850 does not get *Multi exposure*, *Number of passes*, *Lamp* or

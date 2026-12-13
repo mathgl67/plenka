@@ -57,23 +57,23 @@ Put the holder in, then:
 
 ```sh
 # Color negatives, with infrared cleaning, converted at the end
-escil scan-frames --film color-negative --ice --invert -p roll1
+escil scan-frames --film color --ice --convert -o roll1
 
 # B&W negatives, with dust removal
-escil scan-frames --film negative --invert --dust -p roll2
+escil scan-frames --film bw --convert --dust -o roll2
 
 # Slides: frames only, no conversion
-escil scan-frames --film positive --mode color -p slides
+escil scan-frames --film slide -o slides
 ```
 
-`scan-frames` writes:
+`-o` is a prefix; `scan-frames` writes:
 
 | File | Content |
 |---|---|
 | `<prefix>-preview.tiff`, `-preview-frames.tiff` | the preview, and the detected frames drawn on it |
 | `<prefix>-NN.tiff` | each frame, linear: the raw scan to keep |
 | `<prefix>-NN-ir.tiff` | its infrared pass (`--ice`) |
-| `<prefix>-NN-positive.tiff` | the positive (`--invert`) |
+| `<prefix>-NN-positive.tiff` | the positive (`--convert`; `.jpg`/`.dng` with `--format`) |
 
 Useful options:
 
@@ -88,8 +88,9 @@ Useful options:
   slow; on film, grain usually dominates, so the visible gain is small
   except in very dense areas (blue of color negatives).
 
-Focus: area 1 of the transparency unit (`--source tpu`, the default) is
-focused for the holders, area 2 (`--source tpu2`) for film on the glass.
+Focus: the V850 focuses for the holders when scanning with `--source
+holder` (what `scan-frames` uses) and for film laid on the glass with
+`--source glass`.
 
 ## Converting again
 
@@ -97,11 +98,11 @@ The linear scans hold everything, so a conversion can be redone without
 rescanning:
 
 ```sh
-escil invert roll1-*.tiff -o positives/ --rotate 180,180,90
+escil convert roll1-*.tiff -o positives/ --rotate 180,180,90
 ```
 
 With several scans, `-o` is a directory. `<name>-ir.tiff` next to a scan is
-used as its infrared pass (`--no-ir` to skip it), and `*-ir`/`*-positive`
+used as its infrared pass (`--no-ice` to skip it), and `*-ir`/`*-positive`
 files are skipped, so a glob over the roll works.
 
 | Option | Default | |
@@ -118,7 +119,7 @@ files are skipped, so a glob over the roll works.
 | `--black r,g,b` | measured | scanner black level; `scan-frames` measures it on the holder |
 | `--ice-width`, `--ice-threshold` | 0.4 mm, 0.08 | infrared cleaning |
 | `--dust`, `--dust-size`, `--dust-strength` | | B&W dust removal |
-| `--out-depth 8` | 16 | bits per sample (TIFF) |
+| `--output-depth 8` | 16 | bits per sample (TIFF) |
 | `--format tiff\|jpeg\|dng` | from `-o`, else tiff | file format of the positives; `-o photo.jpg` picks JPEG |
 | `--jpeg-quality` | 92 | JPEG quality |
 
@@ -140,11 +141,21 @@ frame on its own.
 
 ## Other commands
 
-`escil scan` scans one area (`--area left,top,width,height` in mm,
-`--ice` for an infrared pass); `frames` runs frame detection on a
-preview; `dust` cleans a positive gray TIFF; `sharpness` compares focus
-test scans. `info`, `probe` and `raw` are for protocol work;
-`ESCIL_TRACE=1` prints every USB exchange.
+- `escil scan` scans one area: `--source flatbed|holder|glass`,
+  `--area left,top,width,height` in mm, `--film bw|color|slide`, `--ice`
+  for an infrared pass, `--gamma 1.0|1.8` (default 1.0 for film, 1.8 on
+  the flatbed).
+- `escil frames` runs frame detection on a preview.
+- `escil dust` cleans a positive gray TIFF.
+- `escil info` queries the scanner; `escil list` and `escil models` list
+  the connected and the known scanners.
+- `-d VID:PID` picks a scanner when several are connected (`info`,
+  `scan`, `scan-frames`, `dev`).
+
+`escil dev` holds the protocol tools: `dev scan` (with the experimental
+`--scan-mode` and `--table-gain`), `dev focus`, `dev sharpness` (compare
+focus test scans), `dev probe` and `dev raw`. `ESCIL_TRACE=1` prints
+every USB exchange.
 
 ## When the scanner does not answer
 

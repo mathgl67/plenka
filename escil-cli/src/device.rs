@@ -7,7 +7,6 @@ use escil::esci2::{Dict, Esci2};
 use escil::transport::{Trace, Transport, UsbTransport};
 use escil::CommandSet;
 use std::time::Duration;
-
 pub(crate) fn list() -> Result<()> {
     let found = escil::find_scanners()?;
     if found.is_empty() {
@@ -164,4 +163,19 @@ pub(crate) fn section(title: &str, dict: &Dict) {
     let mut out = String::new();
     write_tree(&mut out, dict, 2).unwrap();
     print!("{out}");
+}
+
+/// `escil info`.
+pub(crate) fn info(device: Option<&str>) -> Result<()> {
+    let scanner = select(device)?;
+    let set = scanner.model.map_or(CommandSet::Esci2, |m| m.command_set);
+    if set == CommandSet::Esci {
+        return esci_info(transport(&scanner)?);
+    }
+    let mut s = Esci2::new(transport(&scanner)?);
+    section("INFO", &s.info()?);
+    section("CAPA", &s.capabilities()?);
+    section("STAT", &s.status()?);
+    s.close()?;
+    Ok(())
 }

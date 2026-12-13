@@ -3,12 +3,12 @@
 use crate::args::*;
 use crate::imageops::*;
 use crate::output::*;
+use crate::scanning::*;
 use crate::tiff;
 use anyhow::{bail, Context, Result};
 use escil::esci::job::ColorFormat;
 use std::path::PathBuf;
 use std::time::Instant;
-
 pub(crate) fn bw_params(a: &ConvertArgs) -> filmscan::negative::BwParams {
     filmscan::negative::BwParams {
         base: a.base,
@@ -169,7 +169,7 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<()> 
         } else {
             let out = oriented(out);
             let (ow, oh) = ow_oh;
-            write_planes(&out, ow, oh, img.resolution, format, a.out_depth, a.jpeg_quality, &f.output)?;
+            write_planes(&out, ow, oh, img.resolution, format, a.output_depth, a.jpeg_quality, &f.output)?;
         }
         let (ow, oh) = ow_oh;
         eprintln!("  positive {} x {} px ({:?}) in {:.1} s -> {}", ow, oh, format, start.elapsed().as_secs_f64(), f.output.display());
@@ -219,4 +219,30 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<()> 
         render(i, &an, &img, planes)?;
     }
     Ok(())
+}
+
+/// `escil convert`: the scans (skipping `*-ir` and `*-positive` files) as
+/// one roll, each with the infrared pass found next to it unless `no_ice`.
+pub(crate) fn convert_files(inputs: Vec<PathBuf>, output: PathBuf, no_ice: bool, args: &ConvertArgs) -> Result<()> {
+    let stem = |p: &PathBuf| p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let inputs: Vec<PathBuf> = inputs.into_iter().filter(|p| !stem(p).ends_with("-ir") && !stem(p).ends_with("-positive")).collect();
+    if inputs.len() > 1 && !output.is_dir() {
+        bail!("with several inputs, -o must be an existing directory");
+    }
+    let frames: Vec<RollFrame> = inputs
+        .iter()
+        .map(|input| RollFrame {
+            input: input.clone(),
+            ir: Some(ir_path(input)).filter(|p| !no_ice && p.exists()),
+            output: if output.is_dir() {
+                output.join(format!("{}-positive.{}", stem(input), args.format.unwrap_or(OutFormat::Tiff).ext()))
+            } else {
+                output.clone()
+            },
+        })
+        .collect();
+    for f in frames.iter().filter(|f| f.ir.is_some()) {
+        eprintln!("{}: infrared pass {}", f.input.display(), f.ir.as_ref().unwrap().display());
+    }
+    convert_roll(&frames, args)
 }

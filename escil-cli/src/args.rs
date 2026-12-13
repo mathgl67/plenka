@@ -1,81 +1,207 @@
 //! Command-line argument types shared by several commands.
 
+use std::path::PathBuf;
 
-#[derive(Clone, Copy, clap::ValueEnum)]
+/// Which scanner, for the commands that talk to one.
+#[derive(clap::Args, Clone)]
+pub(crate) struct DeviceArgs {
+    /// Device to use, as VID:PID in hex (default: first known scanner)
+    #[arg(long, short)]
+    pub(crate) device: Option<String>,
+}
+
+impl DeviceArgs {
+    pub(crate) fn get(&self) -> Option<&str> {
+        self.device.as_deref()
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub(crate) enum SourceArg {
+    /// Reflective documents and prints on the glass
     Flatbed,
-    /// Transparency unit, area 1: film holders (V850: focus at 2.5 mm)
-    Tpu,
-    /// Transparency unit, area 2: film on the glass (V850: focus at 0.0 mm)
-    Tpu2,
+    /// Film in the holders (transparency unit, area 1; V850: focus at 2.5 mm)
+    Holder,
+    /// Film laid on the glass (transparency unit, area 2; V850: focus at 0.0 mm)
+    Glass,
+}
+
+/// Transfer curve of a scan.
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum GammaArg {
+    /// Linear: what conversion needs
+    #[value(name = "1.0", alias = "1")]
+    Linear,
+    /// Gamma 1.8, for viewing the scan as it is
+    #[value(name = "1.8")]
+    G18,
+}
+
+impl GammaArg {
+    /// The ESC/I gamma code.
+    pub(crate) fn code(self) -> u8 {
+        match self {
+            GammaArg::Linear => escil::esci::job::gamma::LINEAR,
+            GammaArg::G18 => escil::esci::job::gamma::G18,
+        }
+    }
+}
+
+/// `escil scan` (and `escil dev scan`).
+#[derive(clap::Args, Clone)]
+pub(crate) struct ScanArgs {
+    #[command(flatten)]
+    pub(crate) device: DeviceArgs,
+    /// Output file
+    #[arg(short, long, default_value = "scan.tiff")]
+    pub(crate) output: PathBuf,
+    /// Resolution in dpi
+    #[arg(short, long, default_value_t = 150)]
+    pub(crate) resolution: u32,
+    /// Light source and film position
+    #[arg(long, value_enum, default_value_t = SourceArg::Flatbed)]
+    pub(crate) source: SourceArg,
+    /// Color mode
+    #[arg(long, value_enum, default_value_t = ModeArg::Color)]
+    pub(crate) mode: ModeArg,
+    /// Bits per channel
+    #[arg(long, default_value_t = 8, value_parser = parse_depth)]
+    pub(crate) depth: u8,
+    /// Area in millimetres: left,top,width,height (default: whole source)
+    #[arg(long, value_parser = parse_area)]
+    pub(crate) area: Option<(f64, f64, f64, f64)>,
+    /// Transfer curve (default: 1.0 for film, 1.8 for the flatbed)
+    #[arg(long, value_enum)]
+    pub(crate) gamma: Option<GammaArg>,
+    /// Film type (default: raw transmission, right for slides and B&W)
+    #[arg(long, value_enum)]
+    pub(crate) film: Option<FilmArg>,
+    /// Focus position in mm (-2 to 6; default: leave as is)
+    #[arg(long, allow_hyphen_values = true)]
+    pub(crate) focus: Option<f64>,
+    /// Digital ICE: also scan the infrared channel to <output>-ir.tiff (film sources)
+    #[arg(long)]
+    pub(crate) ice: bool,
+    /// Bits of the infrared pass with --ice: 8 (Epson Scan) or 16 (VueScan)
+    #[arg(long, default_value_t = 8, value_parser = parse_depth)]
+    pub(crate) ir_depth: u8,
+    /// Readings averaged per output line: the scan runs at N times the
+    /// vertical resolution (VueScan's "Number of samples"); N times slower
+    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=4))]
+    pub(crate) samples: u32,
+}
+
+/// `escil scan-frames`.
+#[derive(clap::Args, Clone)]
+pub(crate) struct ScanFramesArgs {
+    #[command(flatten)]
+    pub(crate) device: DeviceArgs,
+    /// Output prefix: files are <prefix>-01.tiff, <prefix>-02.tiff, ...
+    #[arg(short, long, default_value = "frame")]
+    pub(crate) output: String,
+    /// Only preview and detect, do not scan the frames
+    #[arg(long)]
+    pub(crate) dry_run: bool,
+    /// Also convert the frames to positives (<prefix>-NN-positive.tiff),
+    /// as one roll
+    #[arg(long)]
+    pub(crate) convert: bool,
+    /// Resolution of the frame scans in dpi
+    #[arg(short, long, default_value_t = 2400, help_heading = "Scan")]
+    pub(crate) resolution: u32,
+    /// Color mode
+    #[arg(long, value_enum, default_value_t = ModeArg::Color, help_heading = "Scan")]
+    pub(crate) mode: ModeArg,
+    /// Bits per channel
+    #[arg(long, default_value_t = 16, value_parser = parse_depth, help_heading = "Scan")]
+    pub(crate) depth: u8,
+    /// Transfer curve of the frame scans (--convert needs 1.0)
+    #[arg(long, value_enum, default_value = "1.0", help_heading = "Scan")]
+    pub(crate) gamma: GammaArg,
+    /// Digital ICE: infrared pass for each frame (<prefix>-NN-ir.tiff), used by
+    /// --convert to remove dust and scratches. Color film only.
+    #[arg(long, help_heading = "Scan")]
+    pub(crate) ice: bool,
+    /// Bits of the infrared pass with --ice: 8 (Epson Scan) or 16 (VueScan)
+    #[arg(long, default_value_t = 8, value_parser = parse_depth, help_heading = "Scan")]
+    pub(crate) ir_depth: u8,
+    /// Readings averaged per output line: the scan runs at N times the
+    /// vertical resolution (VueScan's "Number of samples"); N times slower
+    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=4), help_heading = "Scan")]
+    pub(crate) samples: u32,
+    #[command(flatten)]
+    pub(crate) detect: DetectArgs,
+    /// Conversion settings (with --convert)
+    #[command(flatten)]
+    pub(crate) convert_args: ConvertArgs,
 }
 
 #[derive(clap::Args, Clone)]
 pub(crate) struct ConvertArgs {
     /// Film base transmission (0..1); default: estimated on the frames (median over a roll)
-    #[arg(long)]
+    #[arg(long, help_heading = "Tone")]
     pub(crate) base: Option<f32>,
     /// Film contrast: about 0.55-0.7 for normal development (lower = more contrast)
-    #[arg(long, default_value_t = 0.6)]
+    #[arg(long, default_value_t = 0.6, help_heading = "Tone")]
     pub(crate) film_gamma: f32,
     /// Percent of pixels clipped to black
-    #[arg(long, default_value_t = 0.1)]
+    #[arg(long, default_value_t = 0.1, help_heading = "Tone")]
     pub(crate) black_clip: f64,
     /// Percent of pixels clipped to white
-    #[arg(long, default_value_t = 0.1)]
+    #[arg(long, default_value_t = 0.1, help_heading = "Tone")]
     pub(crate) white_clip: f64,
     /// Exposure of the positive: auto (log-average at 18% grey) or stops,
     /// where 0 puts white on the brightest highlight
-    #[arg(long, default_value = "auto", value_parser = parse_exposure, allow_hyphen_values = true)]
+    #[arg(long, default_value = "auto", value_parser = parse_exposure, allow_hyphen_values = true, help_heading = "Tone")]
     pub(crate) exposure: ExposureArg,
     /// Highlight shoulder knee (0..1): highlights above it roll off to white
     /// instead of clipping; 1 disables it
-    #[arg(long, default_value_t = 0.6)]
+    #[arg(long, default_value_t = 0.6, help_heading = "Tone")]
     pub(crate) shoulder: f32,
     /// Color: 0..1, how much the per-channel contrast is set to make the
     /// near-gray midtones neutral instead of following the film's density
     /// ranges (removes a cast in the midtones, e.g. on Portra); 0 disables
-    #[arg(long, default_value_t = 1.0)]
+    #[arg(long, default_value_t = 1.0, help_heading = "Color")]
     pub(crate) neutral_mids: f32,
     /// Color correction in stops per channel, r,g,b, on top of the automatic
     /// balance (e.g. 0,-0.2,0 removes green; +0.1,0,-0.1 warms)
-    #[arg(long, value_parser = parse_rgb, allow_hyphen_values = true)]
+    #[arg(long, value_parser = parse_rgb, allow_hyphen_values = true, help_heading = "Color")]
     pub(crate) balance: Option<[f32; 3]>,
     /// Mirror the positive left-right before rotating (film scanned emulsion
     /// side up: text reads backwards)
-    #[arg(long)]
+    #[arg(long, help_heading = "Geometry")]
     pub(crate) mirror: bool,
     /// Analyse and render each frame on its own instead of the whole roll
     /// with one film base, color balance and exposure
-    #[arg(long)]
+    #[arg(long, help_heading = "Output")]
     pub(crate) per_frame: bool,
     /// Rotate the positive clockwise by 0, 90, 180 or 270 degrees. A list
     /// (180,90,180) gives one angle per frame; the last one repeats.
-    #[arg(long, default_value = "0", value_delimiter = ',', value_parser = parse_rotation)]
+    #[arg(long, default_value = "0", value_delimiter = ',', value_parser = parse_rotation, help_heading = "Geometry")]
     pub(crate) rotate: Vec<u16>,
     /// Bits per sample of a TIFF positive
-    #[arg(long = "out-depth", default_value_t = 16, value_parser = parse_depth)]
-    pub(crate) out_depth: u8,
+    #[arg(long, default_value_t = 16, value_parser = parse_depth, help_heading = "Output")]
+    pub(crate) output_depth: u8,
     /// Positive file format; by default taken from the -o file name, else
     /// TIFF. dng: linear DNG before the tone curve (exposure as
     /// BaselineExposure, 1 stop of headroom), for raw converters
-    #[arg(long, value_enum)]
+    #[arg(long, value_enum, help_heading = "Output")]
     pub(crate) format: Option<OutFormat>,
     /// JPEG quality (1-100)
-    #[arg(long, default_value_t = 92, value_parser = clap::value_parser!(u8).range(1..=100))]
+    #[arg(long, default_value_t = 92, value_parser = clap::value_parser!(u8).range(1..=100), help_heading = "Output")]
     pub(crate) jpeg_quality: u8,
     /// Scanner black level per channel, r,g,b (what the opaque holder reads).
     /// scan-frames measures it on the preview for color negatives.
-    #[arg(long, value_parser = parse_rgb)]
+    #[arg(long, value_parser = parse_rgb, help_heading = "Tone")]
     pub(crate) black: Option<[f32; 3]>,
     /// Infrared cleaning: widest defect removed, in mm
-    #[arg(long, default_value_t = 0.4)]
+    #[arg(long, default_value_t = 0.4, help_heading = "Cleaning")]
     pub(crate) ice_width: f64,
     /// Infrared cleaning: drop in infrared that marks a defect (fraction)
-    #[arg(long, default_value_t = 0.08)]
+    #[arg(long, default_value_t = 0.08, help_heading = "Cleaning")]
     pub(crate) ice_threshold: f32,
     /// Remove dust specks from the positive (gray scans, no infrared)
-    #[arg(long)]
+    #[arg(long, help_heading = "Cleaning")]
     pub(crate) dust: bool,
     #[command(flatten)]
     pub(crate) dust_args: DustArgs,
@@ -84,14 +210,14 @@ pub(crate) struct ConvertArgs {
 #[derive(clap::Args, Clone)]
 pub(crate) struct DustArgs {
     /// Largest speck removed, in mm
-    #[arg(long, default_value_t = 0.5)]
+    #[arg(long, default_value_t = 0.5, help_heading = "Cleaning")]
     pub(crate) dust_size: f64,
     /// Detection threshold (higher removes less), in multiples of the local texture
-    #[arg(long, default_value_t = 6.0)]
+    #[arg(long, default_value_t = 6.0, help_heading = "Cleaning")]
     pub(crate) dust_strength: f32,
     /// Required contrast over the speck's surroundings, in their standard deviations
     /// (higher spares more image highlights; 0 disables)
-    #[arg(long, default_value_t = 12.0)]
+    #[arg(long, default_value_t = 12.0, help_heading = "Cleaning")]
     pub(crate) dust_uniformity: f32,
 }
 
@@ -131,27 +257,39 @@ impl OutFormat {
 #[derive(clap::Args, Clone)]
 pub(crate) struct DetectArgs {
     /// Film type: negatives have bright gaps between frames, slides dark ones
-    #[arg(long, value_enum, default_value_t = FilmArg::Negative)]
+    #[arg(long, value_enum, default_value_t = FilmArg::Bw, help_heading = "Detection")]
     pub(crate) film: FilmArg,
     /// Margin around each frame in mm (negative crops inside)
-    #[arg(long, default_value_t = 1.0, allow_hyphen_values = true)]
+    #[arg(long, default_value_t = 1.0, allow_hyphen_values = true, help_heading = "Detection")]
     pub(crate) margin: f64,
     /// Shortest frame in mm
-    #[arg(long, default_value_t = 15.0)]
+    #[arg(long, default_value_t = 15.0, help_heading = "Detection")]
     pub(crate) min_frame: f64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub(crate) enum FilmArg {
-    /// Slides
-    Positive,
-    /// Negatives (scan-frames: B&W, scanned as raw transmission)
-    Negative,
+    /// B&W negatives, scanned as raw transmission
+    Bw,
     /// Color negatives: the scanner exposes each channel for the orange mask
-    ColorNegative,
+    Color,
+    /// Slides (positive film)
+    Slide,
 }
 
-#[derive(Clone, Copy, clap::ValueEnum)]
+impl FilmArg {
+    /// What the scanner is told: per-channel exposure only for the orange
+    /// mask of color negatives; the rest is raw transmission (the inversion
+    /// is ours).
+    pub(crate) fn film_type(self) -> escil::esci::job::FilmType {
+        match self {
+            FilmArg::Color => escil::esci::job::FilmType::Negative,
+            FilmArg::Bw | FilmArg::Slide => escil::esci::job::FilmType::Positive,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub(crate) enum ModeArg {
     Color,
     Gray,
