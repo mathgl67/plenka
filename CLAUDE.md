@@ -81,6 +81,9 @@ Three crates (Cargo workspace):
     neutral-midtone gammas and exposure. It renders every frame the same
     way: `render` applies tone with auto exposure and shoulder;
     `render_linear` feeds the DNG output.
+  - `Collector::adapt` (`--adapt`) gives each frame bounded black/white
+    points and exposure around the roll's, measured against the median
+    frame.
 - **`ice`:** infrared defect mask with crosstalk compensation, and
   inpainting.
 - **`orient`:** `--rotate auto`: side densities per frame (`side_light`,

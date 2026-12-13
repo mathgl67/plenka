@@ -146,6 +146,7 @@ files are skipped, so a glob over the roll works.
 | `--shoulder <knee>` | 0.6 | highlights above it roll off to white; `1` disables it |
 | `--film-gamma` | 0.6 | film contrast: lower gives more contrast |
 | `--black-clip`, `--white-clip` | 0.1 | percent of pixels clipped |
+| `--adapt 0..1` | 0 | how far each frame of a roll departs from the roll's setting towards its own black and white points and exposure, measured against the roll's typical frame; at most 0.15 density, a small part of its color cast and 1 stop; the film base and contrasts stay the roll's. Small effect; for a roll of very uneven exposures |
 | `--per-frame` | | one analysis per frame instead of one per roll |
 | `--crop auto\|none` | auto | cut each frame to the picture: trims the holder and the clear film around it (at most 2.5 mm a side), before the analysis; over a roll, the frames share one picture size, which places the edges a frame could not find |
 | `--rotate 180,90,...` | 0 | clockwise, one angle per frame, the last one repeats; `auto`: see below |

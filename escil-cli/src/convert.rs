@@ -300,10 +300,19 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<
         eprintln!("  picture {w:.1} x {h:.1} mm");
     }
     let rotation = rotations(a, &lights, 0);
+    // --adapt: each frame's own settings, around the roll's.
+    let adapted = (a.adapt > 0.0).then(|| col.as_ref().unwrap().adapt(&an, &params, a.adapt));
     for (i, f) in frames.iter().enumerate() {
         eprintln!("{}:", f.input.display());
         let frame = load_frame(f, a, masks[i].as_deref(), borders[i].map(|b| b.place(size)))?;
-        if let Some(d) = render(i, rotation[i], &an, frame)? {
+        let an = match &adapted {
+            Some(f) => {
+                report_adapted(&an, &f[i]);
+                &f[i]
+            }
+            None => &an,
+        };
+        if let Some(d) = render(i, rotation[i], an, frame)? {
             dirt[i] = Some(d);
         }
     }
@@ -328,6 +337,17 @@ fn write_contact(frames: &[RollFrame], mut tiles: Vec<contact::Tile>, roll: &cra
         .collect::<Vec<_>>()
         .join(" ");
     contact::write(path, tiles, roll, a.contact_row.map(usize::from), a.contact_turn, &command)
+}
+
+/// What `--adapt` changed for a frame.
+fn report_adapted(roll: &filmscan::negative::Analysis, frame: &filmscan::negative::Analysis) {
+    let mean = |a: &filmscan::negative::Analysis, f: fn(&(f32, f32)) -> f32| a.ends.iter().map(f).sum::<f32>() / a.ends.len() as f32;
+    eprintln!(
+        "  adapted: exposure {:+.2} stops, black {:+.3}, white {:+.3} density",
+        frame.exposure - roll.exposure,
+        mean(frame, |e| e.0) - mean(roll, |e| e.0),
+        mean(frame, |e| e.1) - mean(roll, |e| e.1)
+    );
 }
 
 /// How bright the positive of `frame` is on each side, for `--rotate auto`.

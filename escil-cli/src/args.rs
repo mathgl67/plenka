@@ -236,6 +236,12 @@ pub(crate) struct ConvertArgs {
     /// the whole scan
     #[arg(long, value_enum, default_value_t = CropArg::Auto, help_heading = "Geometry")]
     pub(crate) crop: CropArg,
+    /// 0..1: how far each frame of a roll departs from the roll's analysis
+    /// towards its own black and white points and exposure (at most 0.15
+    /// density, a small part of its color cast, 1 stop); the film base and
+    /// contrasts stay the roll's. 0: one setting for the roll
+    #[arg(long, default_value_t = 0.0, value_parser = fraction_f32, help_heading = "Tone")]
+    pub(crate) adapt: f32,
     /// Analyse and render each frame on its own instead of the whole roll
     /// with one film base, color balance and exposure
     #[arg(long, help_heading = "Output")]
