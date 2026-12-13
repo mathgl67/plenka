@@ -275,7 +275,7 @@ selected one. **Scan N frames** scans them into the folder, numbered on
 after the scans already there (a second strip is the next batch); the
 holder's black level goes into `escil.toml`, and the roll opens on the
 light table. Stopped, the frames scanned stay and **Scan** goes on with
-the rest. (Tested on a scripted scanner so far, not yet on the V850.)
+the rest.
 
 ## Contact sheet
 
