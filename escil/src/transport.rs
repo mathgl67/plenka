@@ -15,6 +15,30 @@ pub trait Transport {
     fn read_exact(&mut self, len: usize) -> Result<Vec<u8>>;
 }
 
+/// A transport that can discard what the device sends unasked and change
+/// its timeout: what [`crate::esci::resync`] needs.
+pub trait Drain: Transport {
+    /// Read and discard input until the device stays quiet for `quiet`;
+    /// returns the number of bytes dropped.
+    fn drain(&mut self, quiet: Duration) -> Result<usize>;
+    fn timeout(&self) -> Duration;
+    fn set_timeout(&mut self, timeout: Duration);
+}
+
+impl Drain for UsbTransport {
+    fn drain(&mut self, quiet: Duration) -> Result<usize> {
+        UsbTransport::drain(self, quiet)
+    }
+
+    fn timeout(&self) -> Duration {
+        UsbTransport::timeout(self)
+    }
+
+    fn set_timeout(&mut self, timeout: Duration) {
+        UsbTransport::set_timeout(self, timeout)
+    }
+}
+
 /// Same timeout as Epson Scan 2.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -216,17 +240,22 @@ pub mod mock {
     pub enum Step {
         Write(Vec<u8>),
         Read(Vec<u8>),
+        /// Bytes the device sends unasked, consumed by `drain`.
+        Unsolicited(Vec<u8>),
+        /// The device does not answer: the read times out.
+        Silence,
     }
 
     #[derive(Default)]
     pub struct MockTransport {
         pub script: VecDeque<Step>,
         incoming: VecDeque<u8>,
+        timeout: Duration,
     }
 
     impl MockTransport {
         pub fn new(script: Vec<Step>) -> Self {
-            MockTransport { script: script.into(), incoming: VecDeque::new() }
+            MockTransport { script: script.into(), incoming: VecDeque::new(), timeout: DEFAULT_TIMEOUT }
         }
 
         pub fn finished(&self) -> bool {
@@ -253,10 +282,31 @@ pub mod mock {
             while self.incoming.len() < len {
                 match self.script.pop_front() {
                     Some(Step::Read(d)) => self.incoming.extend(d),
+                    Some(Step::Silence) => return Err(Error::Protocol("timeout".into())),
                     other => panic!("read of {len} bytes, script has {other:?}"),
                 }
             }
             Ok(self.incoming.drain(..len).collect())
+        }
+    }
+
+    impl Drain for MockTransport {
+        fn drain(&mut self, _quiet: Duration) -> Result<usize> {
+            let mut n = self.incoming.len();
+            self.incoming.clear();
+            while let Some(Step::Unsolicited(_)) = self.script.front() {
+                let Some(Step::Unsolicited(d)) = self.script.pop_front() else { unreachable!() };
+                n += d.len();
+            }
+            Ok(n)
+        }
+
+        fn timeout(&self) -> Duration {
+            self.timeout
+        }
+
+        fn set_timeout(&mut self, timeout: Duration) {
+            self.timeout = timeout;
         }
     }
 }

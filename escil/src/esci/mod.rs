@@ -408,10 +408,10 @@ pub enum Resync {
 /// sends `CAN` (which ends a transfer, like Epson's cancel) and checks
 /// with `FS F`, all with short timeouts. Fails if it still does not
 /// answer: a USB reset is the next step.
-pub fn resync(t: &mut crate::transport::UsbTransport) -> Result<Resync> {
+pub fn resync<T: crate::transport::Drain>(t: &mut T) -> Result<Resync> {
     let saved = t.timeout();
     t.set_timeout(Duration::from_secs(3));
-    let probe = |t: &mut crate::transport::UsbTransport| -> Result<()> {
+    let probe = |t: &mut T| -> Result<()> {
         t.write(&[FS, cmd::STATUS])?;
         let r = t.read_exact(Status::SIZE)?;
         Status::parse(&r).map(|_| ())
@@ -520,6 +520,43 @@ mod tests {
         ]));
         assert_eq!(s.scan(|_| Ok(true)).unwrap(), ScanEnd::Cancelled);
         assert!(s.into_inner().finished());
+    }
+
+    #[test]
+    fn resync_clean_and_mid_transfer() {
+        use crate::transport::Drain;
+        let status = || Read(vec![0; Status::SIZE]);
+        let mut t = MockTransport::new(vec![Write(vec![FS, b'F']), status()]);
+        assert_eq!(resync(&mut t).unwrap(), Resync::Clean);
+        assert!(t.finished());
+        assert_eq!(t.timeout(), crate::transport::DEFAULT_TIMEOUT, "timeout restored");
+
+        // Left mid-block: the rest of the block comes, so CAN right away.
+        let mut t = MockTransport::new(vec![
+            Unsolicited(vec![7; 100]),
+            Write(vec![CAN]),
+            Unsolicited(vec![ACK]),
+            Write(vec![FS, b'F']),
+            status(),
+        ]);
+        assert_eq!(resync(&mut t).unwrap(), Resync::Recovered { drained: 101 });
+        assert!(t.finished());
+
+        // Waiting for an ACK (nothing comes, FS F is ignored): CAN.
+        let mut t = MockTransport::new(vec![
+            Write(vec![FS, b'F']),
+            Silence,
+            Write(vec![CAN]),
+            Unsolicited(vec![ACK]),
+            Write(vec![FS, b'F']),
+            status(),
+        ]);
+        assert_eq!(resync(&mut t).unwrap(), Resync::Recovered { drained: 1 });
+        assert!(t.finished());
+
+        // Still silent after CAN: an error, for the caller to reset USB.
+        let mut t = MockTransport::new(vec![Write(vec![FS, b'F']), Silence, Write(vec![CAN]), Write(vec![FS, b'F']), Silence]);
+        assert!(resync(&mut t).is_err());
     }
 
     #[test]

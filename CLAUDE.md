@@ -39,10 +39,12 @@ Three crates (Cargo workspace):
 ### `escil`: driver library
 
 - **`transport`:**
-  - The `Transport` trait.
+  - The `Transport` trait, and `Drain` (discard input, timeouts) for
+    `esci::resync`.
   - `UsbTransport` (nusb), with `drain` and `reset`.
   - `Trace`, a logging wrapper.
-  - `mock`, the scripted transport used by tests.
+  - `mock`, the scripted transport used by tests (`Unsolicited` bytes
+    for `drain`, `Silence` for a timeout).
 - **`model`:** the `MODELS` table: USB PID → model, `CommandSet`, and
   features (TPU, ICE, focus).
   - Adding a scanner should only add an entry here.
