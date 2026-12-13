@@ -3,3 +3,5 @@
 /src/*.tar.gz
 /vendor/
 /captures/
+/out.jpg
+/out.tiff

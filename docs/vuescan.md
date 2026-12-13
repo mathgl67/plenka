@@ -124,6 +124,16 @@ The scanner's own noise drops by 1.5 (√2 expected). In flat dense areas
 the total noise improves less (SNR R +2%, G +4%, B +12%): film grain and
 fixed-pattern noise, which the second reading repeats, dominate there.
 
+### Infrared in 8 or 16 bits
+
+Same 20 x 15 mm area of frame 1 at 2400 dpi, infrared pass in 8 bits
+(Epson Scan 2, escil's default) and in 16 bits (VueScan), cleaned by
+escil: infrared noise 0.0062 vs 0.0060, defect masks of 16,160 vs
+15,848 px finding the same specks and hairs; the differences are edge
+pixels, as between any two scans. The infrared noise is well above the
+8-bit step, so 16 bits does not help; escil keeps 8 (`--ir-depth 16`
+is there).
+
 ### Rendering
 
 Frame 1 (2400 dpi), VueScan's final TIFF against escil's positive:
