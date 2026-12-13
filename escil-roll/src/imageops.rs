@@ -1,9 +1,9 @@
 //! Plane operations: channel extraction, rotation, mirror, dust.
 
-use crate::args::*;
+use crate::settings::*;
 use std::time::Instant;
 
-pub(crate) fn run_dust(gray: &mut filmscan::frames::Gray, a: &DustArgs) -> filmscan::dust::DustReport {
+pub fn run_dust(gray: &mut filmscan::frames::Gray, a: &DustArgs) -> filmscan::dust::DustReport {
     let start = Instant::now();
     let rep = filmscan::dust::remove_dust(
         gray,
@@ -27,7 +27,7 @@ pub(crate) fn run_dust(gray: &mut filmscan::frames::Gray, a: &DustArgs) -> films
 }
 
 /// Sample `i` (counting every channel) of `img`, 0..1.
-pub(crate) fn sample(img: &escil::esci::job::Image, i: usize) -> f32 {
+pub fn sample(img: &escil::esci::job::Image, i: usize) -> f32 {
     if img.color.bits_per_sample() == 16 {
         u16::from_le_bytes([img.data[2 * i], img.data[2 * i + 1]]) as f32 / 65535.0
     } else {
@@ -36,13 +36,13 @@ pub(crate) fn sample(img: &escil::esci::job::Image, i: usize) -> f32 {
 }
 
 /// Linear samples of one channel, 0..1.
-pub(crate) fn plane(img: &escil::esci::job::Image, channel: usize) -> Vec<f32> {
+pub fn plane(img: &escil::esci::job::Image, channel: usize) -> Vec<f32> {
     let spp = img.color.samples_per_pixel() as usize;
     let n = img.width as usize * img.height as usize;
     (0..n).map(|p| sample(img, p * spp + channel)).collect()
 }
 
-pub(crate) fn to_gray(img: &escil::esci::job::Image) -> filmscan::frames::Gray {
+pub fn to_gray(img: &escil::esci::job::Image) -> filmscan::frames::Gray {
     let spp = img.color.samples_per_pixel() as usize;
     let n = img.width as usize * img.height as usize;
     let data = (0..n).map(|p| (0..spp).map(|c| sample(img, p * spp + c)).sum::<f32>() / spp as f32).collect();
@@ -50,7 +50,7 @@ pub(crate) fn to_gray(img: &escil::esci::job::Image) -> filmscan::frames::Gray {
 }
 
 /// Mirror a plane left-right when `on`.
-pub(crate) fn mirror_plane(w: usize, mut data: Vec<f32>, on: bool) -> Vec<f32> {
+pub fn mirror_plane(w: usize, mut data: Vec<f32>, on: bool) -> Vec<f32> {
     if on {
         data.chunks_mut(w).for_each(|row| row.reverse());
     }
@@ -58,7 +58,7 @@ pub(crate) fn mirror_plane(w: usize, mut data: Vec<f32>, on: bool) -> Vec<f32> {
 }
 
 /// Rotate a single-channel plane clockwise.
-pub(crate) fn rotate_plane(w: usize, h: usize, data: Vec<f32>, degrees: u16) -> (usize, usize, Vec<f32>) {
+pub fn rotate_plane(w: usize, h: usize, data: Vec<f32>, degrees: u16) -> (usize, usize, Vec<f32>) {
     match degrees {
         90 => {
             let mut out = vec![0.0; w * h];

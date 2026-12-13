@@ -1,0 +1,56 @@
+//! Film rolls for escil: what the `escil` command line does, as a library
+//! the GUI shares.
+//!
+//! - [`settings`]: the conversion, scan and detection settings (they are
+//!   also the command line's flags, with their help).
+//! - [`scanning`]: `scan` and `scan-frames` on any transport; [`device`]
+//!   opens the scanner.
+//! - [`convert`]: a roll's two-pass conversion (analysis, then render).
+//! - [`output`], [`tiff`], [`icc`], [`xmp`]: the files written.
+//! - [`roll`]: `roll.toml`, the roll's information; [`contact`] and [`pdf`]:
+//!   the contact sheet.
+//! - [`imageops`]: small image helpers.
+
+pub mod contact;
+pub mod convert;
+pub mod device;
+pub mod icc;
+pub mod imageops;
+pub mod output;
+pub mod pdf;
+pub mod roll;
+pub mod scanning;
+pub mod settings;
+#[cfg(test)]
+mod testutil;
+pub mod tiff;
+pub mod xmp;
+
+/// Parsers for the settings alone, as the command line reads them, for
+/// the tests.
+#[cfg(test)]
+pub(crate) mod testcli {
+    use crate::settings::{ConvertArgs, ScanArgs, ScanFramesArgs};
+    use clap::Parser;
+
+    #[derive(Parser)]
+    pub struct Convert {
+        pub inputs: Vec<std::path::PathBuf>,
+        #[arg(short, long)]
+        pub output: std::path::PathBuf,
+        #[command(flatten)]
+        pub convert: ConvertArgs,
+    }
+
+    #[derive(Parser)]
+    pub struct ScanFrames {
+        #[command(flatten)]
+        pub args: ScanFramesArgs,
+    }
+
+    #[derive(Parser)]
+    pub struct Scan {
+        #[command(flatten)]
+        pub args: ScanArgs,
+    }
+}

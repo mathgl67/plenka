@@ -14,7 +14,7 @@ use crate::roll::{Roll, Value};
 use std::fmt::Write as _;
 
 /// escil's XMP namespace, for what no standard property holds.
-pub(crate) const NS: &str = "urn:x-escil:roll:1.0/";
+pub const NS: &str = "urn:x-escil:roll:1.0/";
 
 fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
@@ -55,7 +55,7 @@ fn single_date(s: &str) -> Option<&str> {
 }
 
 /// The XMP packet of frame `n`, or `None` when the roll file says nothing.
-pub(crate) fn packet(roll: &Roll, n: u32) -> Option<Vec<u8>> {
+pub fn packet(roll: &Roll, n: u32) -> Option<Vec<u8>> {
     let fields = roll.resolved(n);
     if fields.is_empty() {
         return None;

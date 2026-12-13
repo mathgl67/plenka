@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 /// Language of the labels printed on the contact sheet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum Lang {
+pub enum Lang {
     #[default]
     En,
     Fr,
@@ -17,7 +17,7 @@ pub(crate) enum Lang {
 
 /// Where a field goes on the contact sheet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Group {
+pub enum Group {
     /// Title block: printed without a label.
     Title,
     Place,
@@ -28,13 +28,13 @@ pub(crate) enum Group {
 
 /// A field of the roll file: TOML key, group, labels (en, fr) for one
 /// value and for several, whether it may appear in `[frames.N]`.
-pub(crate) struct Field {
-    pub(crate) key: &'static str,
-    pub(crate) group: Group,
+pub struct Field {
+    pub key: &'static str,
+    pub group: Group,
     labels: [(&'static str, &'static str); 2],
-    pub(crate) list: bool,
-    pub(crate) per_frame: bool,
-    pub(crate) per_roll: bool,
+    pub list: bool,
+    pub per_frame: bool,
+    pub per_roll: bool,
 }
 
 const fn f(key: &'static str, group: Group, en: (&'static str, &'static str), fr: (&'static str, &'static str)) -> Field {
@@ -42,7 +42,7 @@ const fn f(key: &'static str, group: Group, en: (&'static str, &'static str), fr
 }
 
 /// The fields, in the order they are printed.
-pub(crate) static FIELDS: &[Field] = &[
+pub static FIELDS: &[Field] = &[
     f("number", Group::Title, ("", ""), ("", "")),
     f("description", Group::Title, ("", ""), ("", "")),
     Field { per_frame: true, ..f("location", Group::Place, ("Location", ""), ("Lieu", "")) },
@@ -69,7 +69,7 @@ pub(crate) static FIELDS: &[Field] = &[
 
 impl Field {
     /// Label for `n` values in `lang`.
-    pub(crate) fn label(&self, lang: Lang, n: usize) -> &'static str {
+    pub fn label(&self, lang: Lang, n: usize) -> &'static str {
         let (one, many) = self.labels[lang as usize];
         if n > 1 && !many.is_empty() { many } else { one }
     }
@@ -77,21 +77,26 @@ impl Field {
 
 /// A field's value: text, or a list (lenses, filters).
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Value {
+pub enum Value {
     Text(String),
     List(Vec<String>),
 }
 
 impl Value {
     /// Number of values (for singular / plural labels).
-    pub(crate) fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         match self {
             Value::Text(_) => 1,
             Value::List(v) => v.len(),
         }
     }
 
-    pub(crate) fn display(&self) -> String {
+    /// Whether there is no value (an empty list).
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn display(&self) -> String {
         match self {
             Value::Text(s) => s.clone(),
             Value::List(v) => v.join(", "),
@@ -100,15 +105,15 @@ impl Value {
 }
 
 /// Fields set at one level (the roll, or one frame), in [`FIELDS`] order.
-pub(crate) type Fields = Vec<(&'static Field, Value)>;
+pub type Fields = Vec<(&'static Field, Value)>;
 
 #[derive(Debug, Default)]
-pub(crate) struct Roll {
-    pub(crate) lang: Lang,
-    pub(crate) fields: Fields,
-    pub(crate) frames: BTreeMap<u32, Fields>,
+pub struct Roll {
+    pub lang: Lang,
+    pub fields: Fields,
+    pub frames: BTreeMap<u32, Fields>,
     /// Where it was read from.
-    pub(crate) path: Option<PathBuf>,
+    pub path: Option<PathBuf>,
 }
 
 impl std::fmt::Debug for Field {
@@ -162,7 +167,7 @@ fn parse_fields(table: &toml::Table, frame: Option<u32>, where_: &str) -> Result
 
 impl Roll {
     /// Parse the text of a roll file.
-    pub(crate) fn parse(text: &str, name: &str) -> Result<Roll> {
+    pub fn parse(text: &str, name: &str) -> Result<Roll> {
         let table: toml::Table = text.parse().map_err(|e| anyhow::anyhow!("{name}: {e}"))?;
         let lang = match table.get("lang").map(|v| v.as_str()) {
             None => Lang::En,
@@ -184,7 +189,7 @@ impl Roll {
     }
 
     /// Read a roll file.
-    pub(crate) fn load(path: &Path) -> Result<Roll> {
+    pub fn load(path: &Path) -> Result<Roll> {
         let text = std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
         let mut roll = Roll::parse(&text, &path.display().to_string())?;
         roll.path = Some(path.to_path_buf());
@@ -193,7 +198,7 @@ impl Roll {
 
     /// The roll file: `explicit` if given (it must exist), else
     /// `roll.toml` next to `scan` if there is one, else an empty roll.
-    pub(crate) fn find(explicit: Option<&Path>, scan: &Path) -> Result<Roll> {
+    pub fn find(explicit: Option<&Path>, scan: &Path) -> Result<Roll> {
         if let Some(p) = explicit {
             return Roll::load(p);
         }
@@ -206,7 +211,7 @@ impl Roll {
     }
 
     /// The roll-level value of `key`.
-    pub(crate) fn get(&self, key: &str) -> Option<&Value> {
+    pub fn get(&self, key: &str) -> Option<&Value> {
         self.fields.iter().find(|(f, _)| f.key == key).map(|(_, v)| v)
     }
 
@@ -214,7 +219,7 @@ impl Roll {
     /// A roll's `lenses` or `filters` count for a frame only when there
     /// is one: with several, which one was used is not known. Keys:
     /// those of [`FIELDS`], `lens` for the lens.
-    pub(crate) fn resolved(&self, n: u32) -> Vec<(&'static str, Value)> {
+    pub fn resolved(&self, n: u32) -> Vec<(&'static str, Value)> {
         let mut out: Vec<(&'static str, Value)> = Vec::new();
         for (f, v) in &self.fields {
             match (f.key, v) {
@@ -234,14 +239,14 @@ impl Roll {
     }
 
     /// What frame `n` sets itself.
-    pub(crate) fn frame(&self, n: u32) -> &[(&'static Field, Value)] {
+    pub fn frame(&self, n: u32) -> &[(&'static Field, Value)] {
         self.frames.get(&n).map(|v| &v[..]).unwrap_or(&[])
     }
 }
 
 /// The frame number of a scan: the digits at the end of its file name
 /// (`roll1-07.tiff` is 7), else `index + 1`.
-pub(crate) fn frame_number(path: &Path, index: usize) -> u32 {
+pub fn frame_number(path: &Path, index: usize) -> u32 {
     let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let digits: String = stem.chars().rev().take_while(char::is_ascii_digit).collect::<Vec<_>>().into_iter().rev().collect();
     digits.parse().ok().filter(|&n| n > 0).unwrap_or(index as u32 + 1)

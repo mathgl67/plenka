@@ -1,0 +1,17 @@
+[package]
+name = "escil-roll"
+description = "Film rolls for escil: scanning, conversion and outputs, shared by the command line and the GUI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+escil.workspace = true
+filmscan.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+jpeg-encoder = "0.7.1"
+toml = { version = "1.2.3", default-features = false, features = ["std", "serde", "parse"] }
+
+[dev-dependencies]
+escil = { workspace = true, features = ["mock"] }

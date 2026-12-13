@@ -8,7 +8,7 @@ use escil::transport::{Trace, Transport, UsbTransport};
 use escil::CommandSet;
 use std::time::Duration;
 
-pub(crate) fn list() -> Result<()> {
+pub fn list() -> Result<()> {
     let found = escil::find_scanners()?;
     if found.is_empty() {
         println!("No Epson device found.");
@@ -27,7 +27,7 @@ pub(crate) fn list() -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn select(device: Option<&str>) -> Result<escil::FoundScanner> {
+pub fn select(device: Option<&str>) -> Result<escil::FoundScanner> {
     let found = escil::find_scanners()?;
     let chosen = match device {
         Some(spec) => {
@@ -44,7 +44,7 @@ pub(crate) fn select(device: Option<&str>) -> Result<escil::FoundScanner> {
     Ok(scanner)
 }
 
-pub(crate) fn open_usb(device: Option<&str>) -> Result<UsbTransport> {
+pub fn open_usb(device: Option<&str>) -> Result<UsbTransport> {
     open_scanner(&select(device)?)
 }
 
@@ -58,7 +58,7 @@ fn open_scanner(s: &escil::FoundScanner) -> Result<UsbTransport> {
 /// [`escil::esci::resync`]): an interrupted scan or another program can
 /// leave them mid-transfer. If that fails, the USB port is reset and the
 /// scanner opened again.
-pub(crate) fn transport(scanner: &escil::FoundScanner) -> Result<Box<dyn Transport>> {
+pub fn transport(scanner: &escil::FoundScanner) -> Result<Box<dyn Transport>> {
     let mut usb = open_scanner(scanner)?;
     if scanner.model.map(|m| m.command_set) == Some(CommandSet::Esci) {
         match escil::esci::resync(&mut usb) {
@@ -85,11 +85,11 @@ pub(crate) fn transport(scanner: &escil::FoundScanner) -> Result<Box<dyn Transpo
 }
 
 /// Open an ESC/I-2 session.
-pub(crate) fn open(device: Option<&str>) -> Result<Esci2<Box<dyn Transport>>> {
+pub fn open(device: Option<&str>) -> Result<Esci2<Box<dyn Transport>>> {
     Ok(Esci2::new(transport(&select(device)?)?))
 }
 
-pub(crate) fn esci_info(t: Box<dyn Transport>) -> Result<()> {
+pub fn esci_info(t: Box<dyn Transport>) -> Result<()> {
     let mut s = Esci::new(t);
 
     let ext = s.extended_identity().context("FS I")?;
@@ -159,7 +159,7 @@ pub(crate) fn esci_info(t: Box<dyn Transport>) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn section(title: &str, dict: &Dict) {
+pub fn section(title: &str, dict: &Dict) {
     println!("== {title}");
     let mut out = String::new();
     write_tree(&mut out, dict, 2).unwrap();
@@ -167,7 +167,7 @@ pub(crate) fn section(title: &str, dict: &Dict) {
 }
 
 /// `escil info`.
-pub(crate) fn info(device: Option<&str>) -> Result<()> {
+pub fn info(device: Option<&str>) -> Result<()> {
     let scanner = select(device)?;
     let set = scanner.model.map_or(CommandSet::Esci2, |m| m.command_set);
     if set == CommandSet::Esci {

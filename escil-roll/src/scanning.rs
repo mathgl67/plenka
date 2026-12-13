@@ -1,6 +1,6 @@
 //! Scanning: previews, frame detection, scans with or without infrared.
 
-use crate::args::*;
+use crate::settings::*;
 use crate::convert::*;
 use crate::device::*;
 use crate::imageops::*;
@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 /// Per-channel median of the opaque holder in a color preview: pixels
 /// outside every strip that let almost no light through.
-pub(crate) fn holder_black(preview: &escil::esci::job::Image, det: &filmscan::frames::Detection) -> Option<[f32; 3]> {
+pub fn holder_black(preview: &escil::esci::job::Image, det: &filmscan::frames::Detection) -> Option<[f32; 3]> {
     if preview.color.samples_per_pixel() != 3 {
         return None;
     }
@@ -54,12 +54,12 @@ fn percent(got: u64, total: u64) -> f64 {
 }
 
 /// `<dir>/<stem>-ir.tiff` next to `output`.
-pub(crate) fn ir_path(output: &std::path::Path) -> PathBuf {
+pub fn ir_path(output: &std::path::Path) -> PathBuf {
     let stem = output.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     output.with_file_name(format!("{stem}-ir.tiff"))
 }
 
-pub(crate) fn scan_ice(t: impl Transport, req: &ScanRequest, ir_depth: u8, output: &std::path::Path) -> Result<()> {
+pub fn scan_ice(t: impl Transport, req: &ScanRequest, ir_depth: u8, output: &std::path::Path) -> Result<()> {
     let mut s = Esci::new(t);
     let ir_color = ModeArg::Gray.format(ir_depth);
     let start = Instant::now();
@@ -91,7 +91,7 @@ pub(crate) fn scan_ice(t: impl Transport, req: &ScanRequest, ir_depth: u8, outpu
     Ok(())
 }
 
-pub(crate) fn frames_in(img: &escil::esci::job::Image, a: &DetectArgs) -> filmscan::frames::Detection {
+pub fn frames_in(img: &escil::esci::job::Image, a: &DetectArgs) -> filmscan::frames::Detection {
     let opt = filmscan::frames::Options {
         film: match a.film {
             FilmArg::Bw | FilmArg::Color => filmscan::frames::Film::Negative,
@@ -105,7 +105,7 @@ pub(crate) fn frames_in(img: &escil::esci::job::Image, a: &DetectArgs) -> filmsc
     filmscan::frames::detect(&to_gray(img), &opt)
 }
 
-pub(crate) fn print_frames(det: &filmscan::frames::Detection, dpi: f64) {
+pub fn print_frames(det: &filmscan::frames::Detection, dpi: f64) {
     for (i, s) in det.strips.iter().enumerate() {
         let (l, t, w, h) = s.to_mm(dpi);
         println!("strip {}: {l:.1},{t:.1},{w:.1},{h:.1} mm  (film base {:.3})", i + 1, det.base_levels[i]);
@@ -116,7 +116,7 @@ pub(crate) fn print_frames(det: &filmscan::frames::Detection, dpi: f64) {
     }
 }
 
-pub(crate) fn scan(t: impl Transport, req: &ScanRequest, output: &std::path::Path) -> Result<()> {
+pub fn scan(t: impl Transport, req: &ScanRequest, output: &std::path::Path) -> Result<()> {
     let mut s = Esci::new(t);
     let start = Instant::now();
     let mut progress = throttled(Duration::from_millis(250), |got, total| {
@@ -137,7 +137,7 @@ pub(crate) fn scan(t: impl Transport, req: &ScanRequest, output: &std::path::Pat
 }
 
 /// What a scan asks of the film, checked before the scanner is opened.
-pub(crate) fn check_scan_options(source: SourceArg, film: Option<FilmArg>, mode: ModeArg, ice: bool) -> Result<()> {
+pub fn check_scan_options(source: SourceArg, film: Option<FilmArg>, mode: ModeArg, ice: bool) -> Result<()> {
     if !ice {
         return Ok(());
     }
@@ -155,7 +155,7 @@ pub(crate) fn check_scan_options(source: SourceArg, film: Option<FilmArg>, mode:
 
 /// What a scan asks of the scanner: a scanner escil can drive, with a
 /// transparency unit for film and Digital ICE for `--ice`.
-pub(crate) fn check_scanner(model: Option<&escil::Model>, source: SourceArg, ice: bool) -> Result<()> {
+pub fn check_scanner(model: Option<&escil::Model>, source: SourceArg, ice: bool) -> Result<()> {
     let Some(m) = model.filter(|m| m.command_set == CommandSet::Esci) else {
         bail!("scanning is only implemented for ESC/I scanners so far");
     };
@@ -169,7 +169,7 @@ pub(crate) fn check_scanner(model: Option<&escil::Model>, source: SourceArg, ice
 }
 
 /// `escil scan`; `scan_mode` and `table_gain` come from `escil dev scan`.
-pub(crate) fn scan_command(a: &ScanArgs, scan_mode: u8, table_gain: Option<f64>) -> Result<()> {
+pub fn scan_command(a: &ScanArgs, scan_mode: u8, table_gain: Option<f64>) -> Result<()> {
     check_scan_options(a.source, a.film, a.mode, a.ice)?;
     let scanner = select(a.device.get())?;
     check_scanner(scanner.model, a.source, a.ice)?;
@@ -192,7 +192,7 @@ pub(crate) fn scan_command(a: &ScanArgs, scan_mode: u8, table_gain: Option<f64>)
 }
 
 /// The request for `escil scan` (focus as checked against the model).
-pub(crate) fn scan_request(a: &ScanArgs, focus: Option<f64>, scan_mode: u8, table_gain: Option<f64>) -> ScanRequest {
+pub fn scan_request(a: &ScanArgs, focus: Option<f64>, scan_mode: u8, table_gain: Option<f64>) -> ScanRequest {
     let ScanArgs { resolution, source, mode, depth, area, gamma, film, samples, .. } = a;
     ScanRequest {
         source: match *source {
@@ -215,7 +215,7 @@ pub(crate) fn scan_request(a: &ScanArgs, focus: Option<f64>, scan_mode: u8, tabl
 
 /// `escil scan-frames`: preview the holder, find the frames, scan each one
 /// and with `--convert` turn them into positives as one roll.
-pub(crate) fn scan_frames(a: ScanFramesArgs) -> Result<()> {
+pub fn scan_frames(a: ScanFramesArgs) -> Result<()> {
     if a.convert && a.gamma != GammaArg::Linear {
         bail!("--convert needs linear scans: --gamma 1.0");
     }
@@ -230,7 +230,7 @@ pub(crate) fn scan_frames(a: ScanFramesArgs) -> Result<()> {
 }
 
 /// The 100 dpi preview of the holder area for `scan-frames`.
-pub(crate) fn preview_request(a: &ScanFramesArgs) -> ScanRequest {
+pub fn preview_request(a: &ScanFramesArgs) -> ScanRequest {
     ScanRequest {
         source: Source::Transparency,
         color: if a.detect.film == FilmArg::Color { ColorFormat::Rgb48 } else { ColorFormat::Gray16 },
@@ -242,7 +242,7 @@ pub(crate) fn preview_request(a: &ScanFramesArgs) -> ScanRequest {
 }
 
 /// The scan of one frame found at `area_mm` (left, top, width, height).
-pub(crate) fn frame_request(a: &ScanFramesArgs, (l, t, w, h): (f64, f64, f64, f64)) -> ScanRequest {
+pub fn frame_request(a: &ScanFramesArgs, (l, t, w, h): (f64, f64, f64, f64)) -> ScanRequest {
     ScanRequest {
         source: Source::Transparency,
         color: a.mode.format(a.depth),
@@ -257,7 +257,7 @@ pub(crate) fn frame_request(a: &ScanFramesArgs, (l, t, w, h): (f64, f64, f64, f6
 
 /// The frame scans already made under `prefix` (`<prefix>-NN.tiff`), by
 /// number.
-pub(crate) fn scanned_frames(prefix: &str) -> Vec<(u32, PathBuf)> {
+pub fn scanned_frames(prefix: &str) -> Vec<(u32, PathBuf)> {
     let path = PathBuf::from(prefix);
     let dir = match path.parent() {
         Some(d) if !d.as_os_str().is_empty() => d.to_path_buf(),
@@ -282,7 +282,7 @@ pub(crate) fn scanned_frames(prefix: &str) -> Vec<(u32, PathBuf)> {
 
 /// The file prefix for `-o`: as given, or for a directory (an existing
 /// one, or a name ending with `/`, created here) `dir/<dir name>`.
-pub(crate) fn roll_prefix(output: &str) -> Result<String> {
+pub fn roll_prefix(output: &str) -> Result<String> {
     let path = std::path::Path::new(output);
     if !(output.ends_with('/') || path.is_dir()) {
         return Ok(output.to_string());
@@ -295,7 +295,7 @@ pub(crate) fn roll_prefix(output: &str) -> Result<String> {
 /// `scan-frames` on an open scanner, options already checked. `scanner`:
 /// its model name, recorded in each frame's TIFF. Returns the dusty-frame
 /// measures it reported.
-pub(crate) fn scan_frames_with<T: Transport>(s: &mut Esci<T>, a: &ScanFramesArgs, scanner: Option<&str>) -> Result<Vec<(usize, String, Dirt)>> {
+pub fn scan_frames_with<T: Transport>(s: &mut Esci<T>, a: &ScanFramesArgs, scanner: Option<&str>) -> Result<Vec<(usize, String, Dirt)>> {
     let preview_req = preview_request(a);
     let frame_req = |area| frame_request(a, area);
     let prefix = &roll_prefix(&a.output)?;
@@ -449,10 +449,7 @@ mod tests {
     use escil::transport::mock::{scan_ice_script, scan_image_script, v850_identity, MockTransport};
 
     fn scan_frames_args(extra: &[&str]) -> ScanFramesArgs {
-        let crate::Command::ScanFrames(a) = crate::Cli::try_parse_from([&["escil", "scan-frames"][..], extra].concat()).unwrap().command else {
-            panic!()
-        };
-        a
+        crate::testcli::ScanFrames::try_parse_from([&["escil"][..], extra].concat()).unwrap().args
     }
 
     /// Film base per channel of the color negative.
@@ -589,7 +586,7 @@ mod tests {
         assert!(run(&["--first", "4"]).unwrap_err().to_string().contains("roll-04.tiff"));
         run(&["--first", "11", "--dry-run"]).unwrap();
         assert!(d.join("roll-preview-11.tiff").exists());
-        assert!(crate::Cli::try_parse_from(["escil", "scan-frames", "--first", "0"]).is_err());
+        assert!(crate::testcli::ScanFrames::try_parse_from(["escil", "--first", "0"]).is_err());
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -619,8 +616,8 @@ mod tests {
     fn scan_writes_the_tiff() {
         let d = tmp_dir("scan");
         let out = d.join("film.tiff");
-        let cli = crate::Cli::try_parse_from(["escil", "scan", "--source", "holder", "--mode", "gray", "--depth", "16", "-r", "100", "--area", "0,0,5,2.54", "--samples", "2", "-o", out.to_str().unwrap()]);
-        let crate::Command::Scan(a) = cli.unwrap().command else { panic!() };
+        let cli = crate::testcli::Scan::try_parse_from(["escil", "--source", "holder", "--mode", "gray", "--depth", "16", "-r", "100", "--area", "0,0,5,2.54", "--samples", "2", "-o", out.to_str().unwrap()]);
+        let a = cli.unwrap().args;
         let req = scan_request(&a, None, 0, None);
         assert_eq!((req.source, req.gamma, req.samples), (Source::Transparency, escil::esci::job::gamma::LINEAR, 2));
         // 19 x 10 px, two readings per line: 20 rows sent.
@@ -634,7 +631,7 @@ mod tests {
 
         // Each source and its default transfer curve.
         let req_for = |src: &str| {
-            let crate::Command::Scan(a) = crate::Cli::try_parse_from(["escil", "scan", "--source", src]).unwrap().command else { panic!() };
+            let a = crate::testcli::Scan::try_parse_from(["escil", "--source", src]).unwrap().args;
             let r = scan_request(&a, None, 0, None);
             (r.source, r.gamma)
         };

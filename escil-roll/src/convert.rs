@@ -1,6 +1,6 @@
 //! Negative to positive conversion of a roll.
 
-use crate::args::*;
+use crate::settings::*;
 use crate::contact;
 use crate::imageops::*;
 use crate::output::*;
@@ -11,7 +11,7 @@ use escil::esci::job::ColorFormat;
 use std::path::PathBuf;
 use std::time::Instant;
 
-pub(crate) fn bw_params(a: &ConvertArgs) -> filmscan::negative::BwParams {
+pub fn bw_params(a: &ConvertArgs) -> filmscan::negative::BwParams {
     filmscan::negative::BwParams {
         film_gamma: a.film_gamma,
         black_clip: a.black_clip / 100.0,
@@ -22,7 +22,7 @@ pub(crate) fn bw_params(a: &ConvertArgs) -> filmscan::negative::BwParams {
     }
 }
 
-pub(crate) fn report_analysis(an: &filmscan::negative::Analysis, a: &ConvertArgs) {
+pub fn report_analysis(an: &filmscan::negative::Analysis, a: &ConvertArgs) {
     let names: &[&str] = if an.bases.len() == 3 { &["R: ", "G: ", "B: "] } else { &[""] };
     for (c, name) in names.iter().enumerate() {
         let (d_black, d_white) = an.ends[c];
@@ -47,40 +47,40 @@ pub(crate) fn report_analysis(an: &filmscan::negative::Analysis, a: &ConvertArgs
 
 /// One negative to convert: a linear scan, its infrared pass if any, and
 /// where the positive goes.
-pub(crate) struct RollFrame {
-    pub(crate) input: PathBuf,
-    pub(crate) ir: Option<PathBuf>,
-    pub(crate) output: PathBuf,
+pub struct RollFrame {
+    pub input: PathBuf,
+    pub ir: Option<PathBuf>,
+    pub output: PathBuf,
     /// The infrared defects, when already found (by `scan-frames`).
-    pub(crate) mask: Option<Vec<u8>>,
+    pub mask: Option<Vec<u8>>,
 }
 
 impl RollFrame {
-    pub(crate) fn format(&self, a: &ConvertArgs) -> OutFormat {
+    pub fn format(&self, a: &ConvertArgs) -> OutFormat {
         a.format.unwrap_or_else(|| OutFormat::of_path(&self.output))
     }
 }
 
 /// A frame read for conversion.
-pub(crate) struct Loaded {
+pub struct Loaded {
     /// The scan as read: its size after `--crop`; its pixels are in
     /// `planes` (`data` is empty).
-    pub(crate) img: escil::esci::job::Image,
+    pub img: escil::esci::job::Image,
     /// Linear planes, 1 or 3, after infrared cleaning.
-    pub(crate) planes: Vec<Vec<f32>>,
+    pub planes: Vec<Vec<f32>>,
     /// The infrared defects repaired, if any.
-    pub(crate) mask: Option<Vec<u8>>,
+    pub mask: Option<Vec<u8>>,
     /// How dusty the frame is, when the infrared pass was measured here.
-    pub(crate) dirt: Option<Dirt>,
+    pub dirt: Option<Dirt>,
     /// The borders found around the picture (`--crop auto`).
-    pub(crate) borders: Option<filmscan::crop::Borders>,
+    pub borders: Option<filmscan::crop::Borders>,
     /// The lean corrected (`--deskew auto`).
-    pub(crate) skew: Option<filmscan::deskew::Skew>,
+    pub skew: Option<filmscan::deskew::Skew>,
 }
 
 /// How dusty a frame is, as measured by the cleaning.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Dirt {
+pub enum Dirt {
     /// Percent of the frame's pixels found defective in the infrared pass.
     Infrared(f64),
     /// Specks removed per cm² of film by `--dust` (B&W).
@@ -89,14 +89,14 @@ pub(crate) enum Dirt {
 
 impl Dirt {
     /// Over the `--dust-warn` thresholds.
-    pub(crate) fn too_much(self, a: &ConvertArgs) -> bool {
+    pub fn too_much(self, a: &ConvertArgs) -> bool {
         match self {
             Dirt::Infrared(p) => a.dust_warn > 0.0 && p > a.dust_warn,
             Dirt::Specks(n) => a.dust_warn_specks > 0.0 && n > a.dust_warn_specks,
         }
     }
 
-    pub(crate) fn describe(self) -> String {
+    pub fn describe(self) -> String {
         match self {
             Dirt::Infrared(p) => format!("{p:.2}% of the frame defective in infrared"),
             Dirt::Specks(n) => format!("{n:.1} dust specks per cm²"),
@@ -111,7 +111,7 @@ fn ice_params(a: &ConvertArgs) -> filmscan::ice::IceParams {
 
 /// Defects found in the infrared pass `ir` of a color scan whose linear
 /// planes are `planes`.
-pub(crate) fn infrared_defects(img: &escil::esci::job::Image, planes: &[Vec<f32>], ir: &escil::esci::job::Image, a: &ConvertArgs) -> Result<filmscan::ice::IceReport> {
+pub fn infrared_defects(img: &escil::esci::job::Image, planes: &[Vec<f32>], ir: &escil::esci::job::Image, a: &ConvertArgs) -> Result<filmscan::ice::IceReport> {
     let (w, h) = (img.width as usize, img.height as usize);
     if (ir.width, ir.height) != (img.width, img.height) {
         bail!("infrared is {}x{}, image {}x{}", ir.width, ir.height, img.width, img.height);
@@ -123,7 +123,7 @@ pub(crate) fn infrared_defects(img: &escil::esci::job::Image, planes: &[Vec<f32>
 
 /// Print the frames over the dust thresholds; `rescan(i)` gives the command
 /// to scan frame `i` again, when known.
-pub(crate) fn report_dirt(dirt: &[(usize, String, Dirt)], a: &ConvertArgs, rescan: &dyn Fn(usize) -> Option<String>) {
+pub fn report_dirt(dirt: &[(usize, String, Dirt)], a: &ConvertArgs, rescan: &dyn Fn(usize) -> Option<String>) {
     let dusty: Vec<_> = dirt.iter().filter(|(_, _, d)| d.too_much(a)).collect();
     if dusty.is_empty() {
         return;
@@ -142,13 +142,13 @@ pub(crate) fn report_dirt(dirt: &[(usize, String, Dirt)], a: &ConvertArgs, resca
 /// can repair them without detecting again.
 /// With `--crop auto`, the frame is cut to `picture` (the roll's
 /// placement), or else to the borders found on it alone.
-pub(crate) fn load_frame(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, picture: Option<filmscan::frames::Rect>) -> Result<Loaded> {
+pub fn load_frame(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, picture: Option<filmscan::frames::Rect>) -> Result<Loaded> {
     let mut frame = load_whole(f, a, mask)?;
     frame.img.data = Vec::new();
     let (w, h) = (frame.img.width as usize, frame.img.height as usize);
     let black = a.black.unwrap_or([0.0; 3]);
     let black = if frame.planes.len() == 1 { &[0.0f32][..] } else { &black[..] };
-    if a.deskew == crate::args::CropArg::Auto {
+    if a.deskew == crate::settings::CropArg::Auto {
         let dpi = frame.img.resolution as f64;
         let skew = filmscan::deskew::measure(&refs(&frame.planes), w, h, dpi, black);
         if !skew.is_straight() {
@@ -156,7 +156,7 @@ pub(crate) fn load_frame(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, pi
             frame.skew = Some(skew);
         }
     }
-    if a.crop == crate::args::CropArg::Auto {
+    if a.crop == crate::settings::CropArg::Auto {
         let b = filmscan::crop::borders(&refs(&frame.planes), w, h, frame.img.resolution as f64, black);
         frame.borders = Some(b);
         let r = picture.unwrap_or_else(|| b.place(picture_size(&[], a)));
@@ -213,7 +213,7 @@ fn load_whole(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>) -> Result<Loa
     Ok(Loaded { img, planes, mask: Some(mask), dirt, borders: None, skew: None })
 }
 
-pub(crate) fn refs(planes: &[Vec<f32>]) -> Vec<&[f32]> {
+pub fn refs(planes: &[Vec<f32>]) -> Vec<&[f32]> {
     planes.iter().map(|p| &p[..]).collect()
 }
 
@@ -228,7 +228,7 @@ pub(crate) fn refs(planes: &[Vec<f32>]) -> Vec<&[f32]> {
 ///
 /// Returns how dusty each frame is, when the cleaning measured it
 /// (infrared pass, or `--dust` on B&W).
-pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<Option<Dirt>>> {
+pub fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<Option<Dirt>>> {
     if frames.is_empty() {
         bail!("nothing to convert");
     }
@@ -391,7 +391,7 @@ fn side_light(frame: &Loaded) -> [f64; 4] {
 /// `frames[first]`: `--rotate`'s angles, and for `auto` the roll's
 /// orientation (reported).
 fn rotations(a: &ConvertArgs, lights: &[[f64; 4]], frames: &[RollFrame], first: usize) -> Vec<u16> {
-    use crate::args::Rotate;
+    use crate::settings::Rotate;
     let o = filmscan::orient::orient(lights, a.mirror);
     let number = |i: usize| crate::roll::frame_number(&frames[first + i].input, first + i);
     let rotation = |i: usize| a.rotation(first + i, number(i));
@@ -532,14 +532,14 @@ fn render_frame(
 }
 
 /// Where a reduced copy of `positive` goes: `<positive>-<PX>.<ext>`.
-pub(crate) fn extra_path(positive: &std::path::Path, e: &crate::args::Extra) -> PathBuf {
+pub fn extra_path(positive: &std::path::Path, e: &crate::settings::Extra) -> PathBuf {
     let stem = positive.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     positive.with_file_name(format!("{stem}-{}.{}", e.long_edge, e.format.ext()))
 }
 
 /// `escil convert`: the scans (skipping `*-ir` and `*-positive` files) as
 /// one roll, each with the infrared pass found next to it unless `no_ice`.
-pub(crate) fn convert_files(inputs: Vec<PathBuf>, output: PathBuf, no_ice: bool, args: &ConvertArgs) -> Result<()> {
+pub fn convert_files(inputs: Vec<PathBuf>, output: PathBuf, no_ice: bool, args: &ConvertArgs) -> Result<()> {
     let stem = |p: &PathBuf| p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     // Not scans: infrared passes, positives and their reduced copies
     // (`<name>-positive-<PX>`).
@@ -587,10 +587,9 @@ mod tests {
     fn args(extra: &[&str]) -> ConvertArgs {
         use clap::Parser;
         // The synthetic frames have no film border; --crop has its own tests.
-        let mut a = vec!["escil", "convert", "in.tiff", "-o", "out.tiff", "--crop", "none"];
+        let mut a = vec!["escil", "in.tiff", "-o", "out.tiff", "--crop", "none"];
         a.extend_from_slice(extra);
-        let crate::Command::Convert { convert, .. } = crate::Cli::try_parse_from(a).unwrap().command else { panic!() };
-        convert
+        crate::testcli::Convert::try_parse_from(a).unwrap().convert
     }
 
 

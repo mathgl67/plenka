@@ -7,32 +7,32 @@ use std::fmt::Write as _;
 use std::io::{self, Write};
 
 /// Points per millimetre.
-pub(crate) const PT_PER_MM: f64 = 72.0 / 25.4;
+pub const PT_PER_MM: f64 = 72.0 / 25.4;
 
 /// A JPEG to place on the page.
-pub(crate) struct Jpeg {
-    pub(crate) data: Vec<u8>,
-    pub(crate) width: u32,
-    pub(crate) height: u32,
+pub struct Jpeg {
+    pub data: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
     /// 1 (gray) or 3 (RGB).
-    pub(crate) channels: u8,
+    pub channels: u8,
 }
 
 /// One page being drawn, in millimetres from the top-left corner.
-pub(crate) struct Page {
-    pub(crate) width_mm: f64,
-    pub(crate) height_mm: f64,
+pub struct Page {
+    pub width_mm: f64,
+    pub height_mm: f64,
     content: String,
     images: Vec<Jpeg>,
 }
 
 impl Page {
-    pub(crate) fn new(width_mm: f64, height_mm: f64) -> Page {
+    pub fn new(width_mm: f64, height_mm: f64) -> Page {
         Page { width_mm, height_mm, content: String::new(), images: Vec::new() }
     }
 
     /// Draw `img` with its top-left corner at (`x`, `y`), `w` x `h` mm.
-    pub(crate) fn image(&mut self, img: Jpeg, x: f64, y: f64, w: f64, h: f64) {
+    pub fn image(&mut self, img: Jpeg, x: f64, y: f64, w: f64, h: f64) {
         let n = self.images.len();
         self.images.push(img);
         let (px, py) = (x * PT_PER_MM, (self.height_mm - y - h) * PT_PER_MM);
@@ -41,20 +41,20 @@ impl Page {
 
     /// Write `text` with its baseline at `y` mm from the top, starting at
     /// `x`; `gray` 0 is black.
-    pub(crate) fn text(&mut self, x: f64, y: f64, size: f64, bold: bool, gray: f64, text: &str) {
+    pub fn text(&mut self, x: f64, y: f64, size: f64, bold: bool, gray: f64, text: &str) {
         let font = if bold { "F2" } else { "F1" };
         let (px, py) = (x * PT_PER_MM, (self.height_mm - y) * PT_PER_MM);
         let _ = writeln!(self.content, "BT {gray:.2} g /{font} {size:.2} Tf 1 0 0 1 {px:.3} {py:.3} Tm ({}) Tj ET", escape(&win_ansi(text)));
     }
 
     /// A filled rectangle, top-left corner at (`x`, `y`), in mm.
-    pub(crate) fn rect(&mut self, x: f64, y: f64, w: f64, h: f64, gray: f64) {
+    pub fn rect(&mut self, x: f64, y: f64, w: f64, h: f64, gray: f64) {
         let (px, py) = (x * PT_PER_MM, (self.height_mm - y - h) * PT_PER_MM);
         let _ = writeln!(self.content, "q {gray:.2} g {px:.3} {py:.3} {:.3} {:.3} re f Q", w * PT_PER_MM, h * PT_PER_MM);
     }
 
     /// A thin line from (`x0`, `y0`) to (`x1`, `y1`), in mm.
-    pub(crate) fn line(&mut self, x0: f64, y0: f64, x1: f64, y1: f64, gray: f64) {
+    pub fn line(&mut self, x0: f64, y0: f64, x1: f64, y1: f64, gray: f64) {
         let p = |x: f64, y: f64| (x * PT_PER_MM, (self.height_mm - y) * PT_PER_MM);
         let ((ax, ay), (bx, by)) = (p(x0, y0), p(x1, y1));
         let _ = writeln!(self.content, "q {gray:.2} G 0.4 w {ax:.3} {ay:.3} m {bx:.3} {by:.3} l S Q");
@@ -63,7 +63,7 @@ impl Page {
 
 /// Width of `text` in mm at `size` points: Helvetica's metrics (bold is
 /// close to 6% wider), accented letters as their base letter.
-pub(crate) fn text_width(text: &str, size: f64, bold: bool) -> f64 {
+pub fn text_width(text: &str, size: f64, bold: bool) -> f64 {
     let em: f64 = text.chars().map(|c| glyph_width(c) as f64).sum::<f64>() / 1000.0;
     em * size * if bold { 1.06 } else { 1.0 } / PT_PER_MM
 }
@@ -158,7 +158,7 @@ fn info_string(text: &str) -> String {
 }
 
 /// Write a one-page PDF. `title` goes in the document info.
-pub(crate) fn write(mut w: impl Write, page: Page, title: &str) -> io::Result<()> {
+pub fn write(mut w: impl Write, page: Page, title: &str) -> io::Result<()> {
     let mut objects: Vec<Vec<u8>> = Vec::new();
     let n_images = page.images.len();
     // 1 catalog, 2 pages, 3 page, 4-5 fonts, 6 content, 7 info, 8.. images.

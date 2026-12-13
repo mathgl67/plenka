@@ -169,6 +169,19 @@ dependencies = [
  "anyhow",
  "clap",
  "escil",
+ "escil-roll",
+ "filmscan",
+ "jpeg-encoder",
+ "toml",
+]
+
+[[package]]
+name = "escil-roll"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "escil",
  "filmscan",
  "jpeg-encoder",
  "toml",

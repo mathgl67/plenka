@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 escil.workspace = true
+escil-roll.workspace = true
 filmscan.workspace = true
 anyhow.workspace = true
 clap.workspace = true

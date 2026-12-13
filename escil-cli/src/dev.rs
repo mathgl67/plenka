@@ -1,7 +1,7 @@
 //! Protocol exploration and test tools.
 
-use crate::device::*;
-use crate::tiff;
+use escil_roll::device::*;
+use escil_roll::tiff;
 use anyhow::{bail, Context, Result};
 use escil::esci::Esci;
 use escil::esci2::codec::Tokenizer;
@@ -82,7 +82,7 @@ pub(crate) fn sharpness(img: &escil::esci::job::Image) -> Option<(f64, f64)> {
         return None;
     }
     let spp = img.color.samples_per_pixel() as usize;
-    let at = |x: usize, y: usize| crate::imageops::sample(img, (y * w + x) * spp) as f64;
+    let at = |x: usize, y: usize| escil_roll::imageops::sample(img, (y * w + x) * spp) as f64;
     let (x0, x1, y0, y1) = (w / 20 + 1, w - w / 20 - 1, h / 20 + 1, h - h / 20 - 1);
     let (mut sum, mut sum2, mut level, mut n) = (0.0, 0.0, 0.0, 0.0);
     for y in y0..y1 {

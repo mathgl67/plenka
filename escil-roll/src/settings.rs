@@ -4,20 +4,20 @@ use std::path::PathBuf;
 
 /// Which scanner, for the commands that talk to one.
 #[derive(clap::Args, Clone)]
-pub(crate) struct DeviceArgs {
+pub struct DeviceArgs {
     /// Device to use, as VID:PID in hex (default: first known scanner)
     #[arg(long, short)]
-    pub(crate) device: Option<String>,
+    pub device: Option<String>,
 }
 
 impl DeviceArgs {
-    pub(crate) fn get(&self) -> Option<&str> {
+    pub fn get(&self) -> Option<&str> {
         self.device.as_deref()
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
-pub(crate) enum SourceArg {
+pub enum SourceArg {
     /// Reflective documents and prints on the glass
     Flatbed,
     /// Film in the holders (transparency unit, area 1; V850: focus at 2.5 mm)
@@ -28,7 +28,7 @@ pub(crate) enum SourceArg {
 
 /// Transfer curve of a scan.
 #[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
-pub(crate) enum GammaArg {
+pub enum GammaArg {
     /// Linear: what conversion needs
     #[value(name = "1.0", alias = "1")]
     Linear,
@@ -39,7 +39,7 @@ pub(crate) enum GammaArg {
 
 impl GammaArg {
     /// The ESC/I gamma code.
-    pub(crate) fn code(self) -> u8 {
+    pub fn code(self) -> u8 {
         match self {
             GammaArg::Linear => escil::esci::job::gamma::LINEAR,
             GammaArg::G18 => escil::esci::job::gamma::G18,
@@ -49,52 +49,52 @@ impl GammaArg {
 
 /// `escil scan` (and `escil dev scan`).
 #[derive(clap::Args, Clone)]
-pub(crate) struct ScanArgs {
+pub struct ScanArgs {
     #[command(flatten)]
-    pub(crate) device: DeviceArgs,
+    pub device: DeviceArgs,
     /// Output file
     #[arg(short, long, default_value = "scan.tiff")]
-    pub(crate) output: PathBuf,
+    pub output: PathBuf,
     /// Resolution in dpi
     #[arg(short, long, default_value_t = 150)]
-    pub(crate) resolution: u32,
+    pub resolution: u32,
     /// Light source and film position
     #[arg(long, value_enum, default_value_t = SourceArg::Flatbed)]
-    pub(crate) source: SourceArg,
+    pub source: SourceArg,
     /// Color mode
     #[arg(long, value_enum, default_value_t = ModeArg::Color)]
-    pub(crate) mode: ModeArg,
+    pub mode: ModeArg,
     /// Bits per channel
     #[arg(long, default_value_t = 8, value_parser = parse_depth)]
-    pub(crate) depth: u8,
+    pub depth: u8,
     /// Area in millimetres: left,top,width,height (default: whole source)
     #[arg(long, value_parser = parse_area)]
-    pub(crate) area: Option<(f64, f64, f64, f64)>,
+    pub area: Option<(f64, f64, f64, f64)>,
     /// Transfer curve (default: 1.0 for film, 1.8 for the flatbed)
     #[arg(long, value_enum)]
-    pub(crate) gamma: Option<GammaArg>,
+    pub gamma: Option<GammaArg>,
     /// Film type (default: raw transmission, right for slides and B&W)
     #[arg(long, value_enum)]
-    pub(crate) film: Option<FilmArg>,
+    pub film: Option<FilmArg>,
     /// Focus position in mm (-2 to 6; default: leave as is)
     #[arg(long, allow_hyphen_values = true, value_parser = parse_focus)]
-    pub(crate) focus: Option<f64>,
+    pub focus: Option<f64>,
     /// Digital ICE: also scan the infrared channel to <output>-ir.tiff (film sources)
     #[arg(long)]
-    pub(crate) ice: bool,
+    pub ice: bool,
     /// Bits of the infrared pass with --ice: 8 (Epson Scan) or 16 (VueScan)
     #[arg(long, default_value_t = 8, value_parser = parse_depth)]
-    pub(crate) ir_depth: u8,
+    pub ir_depth: u8,
     /// Readings averaged per output line: the scan runs at N times the
     /// vertical resolution (VueScan's "Number of samples"); N times slower
     #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=4))]
-    pub(crate) samples: u32,
+    pub samples: u32,
 }
 
 impl ScanArgs {
     /// The `escil scan` command line with these settings, quoted for a
     /// shell. Options at their default are left out.
-    pub(crate) fn command_line(&self) -> String {
+    pub fn command_line(&self) -> String {
         fn name(v: impl clap::ValueEnum) -> String {
             v.to_possible_value().map(|p| p.get_name().to_string()).unwrap_or_default()
         }
@@ -136,159 +136,159 @@ impl ScanArgs {
 }
 
 /// `s` as one shell word: unchanged when it is plain, else single-quoted.
-pub(crate) fn shell_quote(s: &str) -> String {
+pub fn shell_quote(s: &str) -> String {
     let plain = |c: char| c.is_ascii_alphanumeric() || "_-+=.,:/@%".contains(c);
     if !s.is_empty() && s.chars().all(plain) { s.to_string() } else { format!("'{}'", s.replace('\'', "'\\''")) }
 }
 
 /// `escil scan-frames`.
 #[derive(clap::Args, Clone)]
-pub(crate) struct ScanFramesArgs {
+pub struct ScanFramesArgs {
     #[command(flatten)]
-    pub(crate) device: DeviceArgs,
+    pub device: DeviceArgs,
     /// Output prefix: files are <prefix>-01.tiff, <prefix>-02.tiff, ...
     /// A directory (an existing one, or ending with /, created if needed)
     /// holds the roll: dir/<dir name>-01.tiff, ...
     #[arg(short, long, default_value = "frame")]
-    pub(crate) output: String,
+    pub output: String,
     /// Only preview and detect, do not scan the frames
     #[arg(long)]
-    pub(crate) dry_run: bool,
+    pub dry_run: bool,
     /// Also convert the frames to positives (<prefix>-NN-positive.tiff),
     /// as one roll: with the frames of earlier batches of the same prefix
     #[arg(long)]
-    pub(crate) convert: bool,
+    pub convert: bool,
     /// Number of the first frame of this batch. By default the roll goes
     /// on after the frames already scanned under the prefix (a roll in
     /// several holder loads); a number is rarely needed. Scans are never
     /// overwritten
     #[arg(long, default_value = "next", value_parser = parse_first)]
-    pub(crate) first: FirstArg,
+    pub first: FirstArg,
     /// Resolution of the frame scans in dpi
     #[arg(short, long, default_value_t = 2400, help_heading = "Scan")]
-    pub(crate) resolution: u32,
+    pub resolution: u32,
     /// Color mode
     #[arg(long, value_enum, default_value_t = ModeArg::Color, help_heading = "Scan")]
-    pub(crate) mode: ModeArg,
+    pub mode: ModeArg,
     /// Bits per channel
     #[arg(long, default_value_t = 16, value_parser = parse_depth, help_heading = "Scan")]
-    pub(crate) depth: u8,
+    pub depth: u8,
     /// Transfer curve of the frame scans (--convert needs 1.0)
     #[arg(long, value_enum, default_value = "1.0", help_heading = "Scan")]
-    pub(crate) gamma: GammaArg,
+    pub gamma: GammaArg,
     /// Digital ICE: infrared pass for each frame (<prefix>-NN-ir.tiff), used by
     /// --convert to remove dust and scratches. Color film only.
     #[arg(long, help_heading = "Scan")]
-    pub(crate) ice: bool,
+    pub ice: bool,
     /// Bits of the infrared pass with --ice: 8 (Epson Scan) or 16 (VueScan)
     #[arg(long, default_value_t = 8, value_parser = parse_depth, help_heading = "Scan")]
-    pub(crate) ir_depth: u8,
+    pub ir_depth: u8,
     /// Readings averaged per output line: the scan runs at N times the
     /// vertical resolution (VueScan's "Number of samples"); N times slower
     #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=4), help_heading = "Scan")]
-    pub(crate) samples: u32,
+    pub samples: u32,
     #[command(flatten)]
-    pub(crate) detect: DetectArgs,
+    pub detect: DetectArgs,
     /// Conversion settings (with --convert)
     #[command(flatten)]
-    pub(crate) convert_args: ConvertArgs,
+    pub convert_args: ConvertArgs,
 }
 
 #[derive(clap::Args, Clone)]
-pub(crate) struct ConvertArgs {
+pub struct ConvertArgs {
     /// Film base transmission (0..1): one value for gray scans, r,g,b for
     /// color; default: estimated on the frames (median over a roll)
     #[arg(long, value_parser = parse_base, help_heading = "Tone")]
-    pub(crate) base: Option<BaseArg>,
+    pub base: Option<BaseArg>,
     /// Film contrast: about 0.55-0.7 for normal development (lower = more contrast)
     #[arg(long, default_value_t = 0.6, value_parser = positive_f32, help_heading = "Tone")]
-    pub(crate) film_gamma: f32,
+    pub film_gamma: f32,
     /// Percent of pixels clipped to black
     #[arg(long, default_value_t = 0.1, value_parser = clip_percent, help_heading = "Tone")]
-    pub(crate) black_clip: f64,
+    pub black_clip: f64,
     /// Percent of pixels clipped to white
     #[arg(long, default_value_t = 0.1, value_parser = clip_percent, help_heading = "Tone")]
-    pub(crate) white_clip: f64,
+    pub white_clip: f64,
     /// Exposure of the positive: auto (log-average at 18% grey, less if the
     /// brightest 5% would lose detail) or stops, where 0 puts white on the
     /// brightest highlight
     #[arg(long, default_value = "auto", value_parser = parse_exposure, allow_hyphen_values = true, help_heading = "Tone")]
-    pub(crate) exposure: ExposureArg,
+    pub exposure: ExposureArg,
     /// Highlight shoulder knee (0..1): highlights above it roll off to white
     /// instead of clipping; 1 disables it
     #[arg(long, default_value_t = 0.6, value_parser = fraction_f32, help_heading = "Tone")]
-    pub(crate) shoulder: f32,
+    pub shoulder: f32,
     /// Color: 0..1, how much the per-channel contrast is set to make the
     /// near-gray midtones neutral instead of following the film's density
     /// ranges (removes a cast in the midtones, e.g. on Portra); 0 disables
     #[arg(long, default_value_t = 1.0, value_parser = fraction_f32, help_heading = "Color")]
-    pub(crate) neutral_mids: f32,
+    pub neutral_mids: f32,
     /// Color correction in stops per channel, r,g,b, on top of the automatic
     /// balance (e.g. 0,-0.2,0 removes green; +0.1,0,-0.1 warms)
     #[arg(long, value_parser = parse_rgb, allow_hyphen_values = true, help_heading = "Color")]
-    pub(crate) balance: Option<[f32; 3]>,
+    pub balance: Option<[f32; 3]>,
     /// Mirror the positive left-right before rotating (film scanned emulsion
     /// side up: text reads backwards)
     #[arg(long, help_heading = "Geometry")]
-    pub(crate) mirror: bool,
+    pub mirror: bool,
     /// Crop to the picture: auto trims the clear film and the holder
     /// around it (at most 3 mm a side), before the analysis; none keeps
     /// the whole scan
     #[arg(long, value_enum, default_value_t = CropArg::Auto, help_heading = "Geometry")]
-    pub(crate) crop: CropArg,
+    pub crop: CropArg,
     /// Straighten a frame scanned askew: auto measures the picture's edges
     /// and turns the frame back (up to 3 degrees), before the crop; none
     /// leaves it
     #[arg(long, value_enum, default_value_t = CropArg::Auto, help_heading = "Geometry")]
-    pub(crate) deskew: CropArg,
+    pub deskew: CropArg,
     /// The film's frame format (`convert --frame-size`, or scan-frames'):
     /// the picture size for the crop when the roll cannot measure it.
     #[arg(skip)]
-    pub(crate) frame_size: Option<filmscan::frames::FrameSize>,
+    pub frame_size: Option<filmscan::frames::FrameSize>,
     /// 0..1: soften the luminance grain (edge-preserving, set from the
     /// grain measured on each frame; grain is softened, not removed)
     #[arg(long, default_value_t = 0.0, value_parser = fraction_f32, help_heading = "Sharpness")]
-    pub(crate) grain: f32,
+    pub grain: f32,
     /// 0..1: remove the color speckle of color film grain (the color is
     /// smoothed along the picture's edges; luminance untouched)
     #[arg(long, default_value_t = 1.0, value_parser = fraction_f32, help_heading = "Sharpness")]
-    pub(crate) color_noise: f32,
+    pub color_noise: f32,
     /// Sharpening: unsharp mask on the luminance, amount of detail added
     /// (0 off, 0.5 moderate, 1 the detail doubled). Not on DNG
     #[arg(long, default_value_t = 0.5, value_parser = non_negative_f32, help_heading = "Sharpness")]
-    pub(crate) sharpen: f32,
+    pub sharpen: f32,
     /// Sharpening radius on the film, in µm (the same look at any
     /// resolution; the V850 resolves about 10 µm)
     #[arg(long, default_value_t = 10.0, value_parser = positive_f32, help_heading = "Sharpness")]
-    pub(crate) sharpen_radius: f32,
+    pub sharpen_radius: f32,
     /// Detail fainter than this (0..1 of the output range) is not
     /// sharpened, which spares fine grain and noise
     #[arg(long, default_value_t = 0.01, value_parser = non_negative_f32, help_heading = "Sharpness")]
-    pub(crate) sharpen_threshold: f32,
+    pub sharpen_threshold: f32,
     /// -1..1: contrast around middle grey (the tones' slope times 1 +
     /// contrast/2), on the luminance so hues stay. 0: as analysed
     #[arg(long, default_value_t = 0.0, allow_hyphen_values = true, value_parser = unit_range_f32, help_heading = "Tone")]
-    pub(crate) contrast: f32,
+    pub contrast: f32,
     /// -1..1: color saturation, the luminance kept (-1: gray, 1: colors
     /// twice as far from gray). Color scans only
     #[arg(long, default_value_t = 0.0, allow_hyphen_values = true, value_parser = unit_range_f32, help_heading = "Color")]
-    pub(crate) saturation: f32,
+    pub saturation: f32,
     /// 0..1: local tone, as a printer dodges and burns: large bright and
     /// dark areas move towards middle grey (at 1, half their distance, at
     /// most 2 stops), the detail stays. For white interiors, backlit
     /// windows. 0: off; 1 looks flat
     #[arg(long, default_value_t = 0.5, value_parser = fraction_f32, help_heading = "Tone")]
-    pub(crate) local: f32,
+    pub local: f32,
     /// 0..1: how far each frame of a roll departs from the roll's analysis
     /// towards its own black and white points and exposure (at most 0.15
     /// density, a small part of its color cast, 1 stop); the film base and
     /// contrasts stay the roll's. 0: one setting for the roll
     #[arg(long, default_value_t = 0.0, value_parser = fraction_f32, help_heading = "Tone")]
-    pub(crate) adapt: f32,
+    pub adapt: f32,
     /// Analyse and render each frame on its own instead of the whole roll
     /// with one film base, color balance and exposure
     #[arg(long, help_heading = "Output")]
-    pub(crate) per_frame: bool,
+    pub per_frame: bool,
     /// Rotate the positive clockwise by 0, 90, 180 or 270 degrees, or auto:
     /// the way the camera is held, upright by a roll vote (the light comes
     /// from above), a frame shot with the camera turned turned on its own.
@@ -296,94 +296,94 @@ pub(crate) struct ConvertArgs {
     /// N=angle sets frame N of the roll (its number in the file name):
     /// auto,10=270 corrects one frame
     #[arg(long, default_value = "0", value_delimiter = ',', value_parser = parse_rotate_entry, help_heading = "Geometry")]
-    pub(crate) rotate: Vec<RotateEntry>,
+    pub rotate: Vec<RotateEntry>,
     /// Color space of color positives: srgb, adobe-rgb or prophoto (wider:
     /// saturated colors sRGB clips are kept; for 16-bit TIFF and editing,
     /// with the ICC profile embedded). Not for DNG
     #[arg(long, value_enum, default_value_t = ColorSpaceArg::Srgb, help_heading = "Output")]
-    pub(crate) color_space: ColorSpaceArg,
+    pub color_space: ColorSpaceArg,
     /// Bits per sample of a TIFF positive
     #[arg(long, default_value_t = 16, value_parser = parse_depth, help_heading = "Output")]
-    pub(crate) output_depth: u8,
+    pub output_depth: u8,
     /// Positive file format; by default taken from the -o file name, else
     /// TIFF. dng: linear DNG before the tone curve (exposure as
     /// BaselineExposure, 1 stop of headroom), for raw converters
     #[arg(long, value_enum, help_heading = "Output")]
-    pub(crate) format: Option<OutFormat>,
+    pub format: Option<OutFormat>,
     /// Reduce the positive to this long edge, in pixels, instead of the
     /// scan's full size (never enlarged; not for DNG)
     #[arg(long, value_name = "PX", help_heading = "Output")]
-    pub(crate) resize: Option<u32>,
+    pub resize: Option<u32>,
     /// Also write a reduced copy next to each positive, FORMAT:PX (jpeg or
     /// tiff, long edge in pixels; e.g. jpeg:2048 for the web), named
     /// <positive>-<PX>.<ext>; repeat for several
     #[arg(long, value_name = "FORMAT:PX", value_parser = parse_extra, help_heading = "Output")]
-    pub(crate) extra: Vec<Extra>,
+    pub extra: Vec<Extra>,
     /// JPEG quality (1-100)
     #[arg(long, default_value_t = 92, value_parser = clap::value_parser!(u8).range(1..=100), help_heading = "Output")]
-    pub(crate) jpeg_quality: u8,
+    pub jpeg_quality: u8,
     /// Also write a contact sheet of the roll: a PDF, one A4 page, frames as
     /// on the film (one row per strip), at real size when they fit
     #[arg(long, value_name = "PDF", help_heading = "Contact sheet")]
-    pub(crate) contact: Option<PathBuf>,
+    pub contact: Option<PathBuf>,
     /// Roll information for the contact sheet (camera, film, development,
     /// notes per frame…): a TOML file; default: roll.toml next to the scans
     #[arg(long, value_name = "TOML", help_heading = "Contact sheet")]
-    pub(crate) roll: Option<PathBuf>,
+    pub roll: Option<PathBuf>,
     /// Frames per strip on the contact sheet, for scans that do not record
     /// their place in the holder (made before escil recorded it); default:
     /// from the frame size (6 for 24x36, 12 for half frames, 3 for 6x7…)
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u16).range(1..), help_heading = "Contact sheet")]
-    pub(crate) contact_row: Option<u16>,
+    pub contact_row: Option<u16>,
     /// Turn the strips on the contact sheet: 0 as scanned (frame 1 on the
     /// left), 180 upside down (frame 1 on the right), auto: 180 when most
     /// frames are brighter at the bottom (sky, lit ceilings are usually on top)
     #[arg(long, value_enum, default_value_t = ContactTurn::Auto, value_name = "TURN", help_heading = "Contact sheet")]
-    pub(crate) contact_turn: ContactTurn,
+    pub contact_turn: ContactTurn,
     /// Scanner black level per channel, r,g,b (what the opaque holder reads).
     /// scan-frames measures it on the preview for color negatives.
     #[arg(long, value_parser = parse_black, help_heading = "Tone")]
-    pub(crate) black: Option<[f32; 3]>,
+    pub black: Option<[f32; 3]>,
     /// Infrared cleaning: widest defect removed, in mm
     #[arg(long, default_value_t = 0.4, value_parser = positive_f64, help_heading = "Cleaning")]
-    pub(crate) ice_width: f64,
+    pub ice_width: f64,
     /// Infrared cleaning: drop in infrared that marks a defect (fraction)
     #[arg(long, default_value_t = 0.08, value_parser = fraction_f32, help_heading = "Cleaning")]
-    pub(crate) ice_threshold: f32,
+    pub ice_threshold: f32,
     /// Warn about dusty frames: more than this percent of the frame repaired
     /// by infrared cleaning (clean rolls: 0.2-0.6%). 0 disables
     #[arg(long, default_value_t = 1.5, value_parser = non_negative_f64, help_heading = "Cleaning")]
-    pub(crate) dust_warn: f64,
+    pub dust_warn: f64,
     /// Warn about dusty B&W frames (with --dust): more than this many specks
     /// removed per cm² of film (clean rolls: about 5). 0 disables
     #[arg(long, default_value_t = 15.0, value_parser = non_negative_f64, help_heading = "Cleaning")]
-    pub(crate) dust_warn_specks: f64,
+    pub dust_warn_specks: f64,
     /// Remove dust specks from the positive (gray scans, no infrared)
     #[arg(long, help_heading = "Cleaning")]
-    pub(crate) dust: bool,
+    pub dust: bool,
     #[command(flatten)]
-    pub(crate) dust_args: DustArgs,
+    pub dust_args: DustArgs,
 }
 
 #[derive(clap::Args, Clone)]
-pub(crate) struct DustArgs {
+pub struct DustArgs {
     /// Largest speck removed, in mm
     #[arg(long, default_value_t = 0.5, value_parser = positive_f64, help_heading = "Cleaning")]
-    pub(crate) dust_size: f64,
+    pub dust_size: f64,
     /// Detection threshold (higher removes less), in multiples of the local texture
     #[arg(long, default_value_t = 6.0, value_parser = positive_f32, help_heading = "Cleaning")]
-    pub(crate) dust_strength: f32,
+    pub dust_strength: f32,
     /// Required contrast over the speck's surroundings, in their standard deviations
     /// (higher spares more image highlights; 0 disables)
     #[arg(long, default_value_t = 12.0, value_parser = non_negative_f32, help_heading = "Cleaning")]
-    pub(crate) dust_uniformity: f32,
+    pub dust_uniformity: f32,
 }
 
 impl ConvertArgs {
     /// Rotation of the `i`th frame given (0-based), numbered `number` on
     /// the roll: its `number=` entry, else its place in the list, or the
     /// list's last entry.
-    pub(crate) fn rotation(&self, i: usize, number: u32) -> Rotate {
+    pub fn rotation(&self, i: usize, number: u32) -> Rotate {
         if let Some(r) = self.rotate.iter().find_map(|e| match *e {
             RotateEntry::Frame(n, r) if n == number => Some(r),
             _ => None,
@@ -396,14 +396,14 @@ impl ConvertArgs {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
-pub(crate) enum OutFormat {
+pub enum OutFormat {
     Tiff,
     Jpeg,
     Dng,
 }
 
 impl OutFormat {
-    pub(crate) fn ext(self) -> &'static str {
+    pub fn ext(self) -> &'static str {
         match self {
             OutFormat::Tiff => "tiff",
             OutFormat::Jpeg => "jpg",
@@ -412,7 +412,7 @@ impl OutFormat {
     }
 
     /// From a file name: .jpg/.jpeg, .dng, anything else TIFF.
-    pub(crate) fn of_path(p: &std::path::Path) -> OutFormat {
+    pub fn of_path(p: &std::path::Path) -> OutFormat {
         match p.extension().map(|e| e.to_string_lossy().to_lowercase()).as_deref() {
             Some("jpg" | "jpeg") => OutFormat::Jpeg,
             Some("dng") => OutFormat::Dng,
@@ -422,30 +422,30 @@ impl OutFormat {
 }
 
 #[derive(clap::Args, Clone)]
-pub(crate) struct DetectArgs {
+pub struct DetectArgs {
     /// Film type: negatives have bright gaps between frames, slides dark ones
     #[arg(long, value_enum, default_value_t = FilmArg::Bw, help_heading = "Detection")]
-    pub(crate) film: FilmArg,
+    pub film: FilmArg,
     /// Margin around each frame in mm (negative crops inside)
     #[arg(long, default_value_t = 1.0, allow_hyphen_values = true, value_parser = finite_f64, help_heading = "Detection")]
-    pub(crate) margin: f64,
+    pub margin: f64,
     /// Shortest frame in mm
     #[arg(long, default_value_t = 15.0, value_parser = positive_f64, help_heading = "Detection")]
-    pub(crate) min_frame: f64,
+    pub min_frame: f64,
     /// The film's frame format: 135, half, xpan, 645, 6x6, 6x7, 6x8, 6x9,
     /// 6x12, 6x17, sheets 4x5, 5x7, 8x10, or LxW in mm (along x across the
     /// film). Splits touching frames, keeps blank ones (numbering), sets the
     /// width; with --convert, the picture size for the crop
     #[arg(long, value_parser = parse_frame_size, help_heading = "Detection")]
-    pub(crate) frame_size: Option<filmscan::frames::FrameSize>,
+    pub frame_size: Option<filmscan::frames::FrameSize>,
 }
 
-pub(crate) fn parse_frame_size(s: &str) -> std::result::Result<filmscan::frames::FrameSize, String> {
+pub fn parse_frame_size(s: &str) -> std::result::Result<filmscan::frames::FrameSize, String> {
     filmscan::frames::FrameSize::parse(s)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
-pub(crate) enum ContactTurn {
+pub enum ContactTurn {
     Auto,
     #[value(name = "0")]
     None,
@@ -454,7 +454,7 @@ pub(crate) enum ContactTurn {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
-pub(crate) enum FilmArg {
+pub enum FilmArg {
     /// B&W negatives, scanned as raw transmission
     Bw,
     /// Color negatives: the scanner exposes each channel for the orange mask
@@ -467,7 +467,7 @@ impl FilmArg {
     /// What the scanner is told: per-channel exposure only for the orange
     /// mask of color negatives; the rest is raw transmission (the inversion
     /// is ours).
-    pub(crate) fn film_type(self) -> escil::esci::job::FilmType {
+    pub fn film_type(self) -> escil::esci::job::FilmType {
         match self {
             FilmArg::Color => escil::esci::job::FilmType::Negative,
             FilmArg::Bw | FilmArg::Slide => escil::esci::job::FilmType::Positive,
@@ -476,14 +476,14 @@ impl FilmArg {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
-pub(crate) enum ModeArg {
+pub enum ModeArg {
     Color,
     Gray,
 }
 
 impl ModeArg {
     /// The scan format for this mode at `depth` bits (8 or 16).
-    pub(crate) fn format(self, depth: u8) -> escil::esci::job::ColorFormat {
+    pub fn format(self, depth: u8) -> escil::esci::job::ColorFormat {
         use escil::esci::job::ColorFormat::*;
         match (self, depth) {
             (ModeArg::Color, 8) => Rgb24,
@@ -496,14 +496,14 @@ impl ModeArg {
 
 /// `--color-space`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
-pub(crate) enum ColorSpaceArg {
+pub enum ColorSpaceArg {
     Srgb,
     AdobeRgb,
     Prophoto,
 }
 
 impl ColorSpaceArg {
-    pub(crate) fn space(self) -> filmscan::color::Space {
+    pub fn space(self) -> filmscan::color::Space {
         match self {
             ColorSpaceArg::Srgb => filmscan::color::Space::Srgb,
             ColorSpaceArg::AdobeRgb => filmscan::color::Space::AdobeRgb,
@@ -514,19 +514,19 @@ impl ColorSpaceArg {
 
 /// `--crop`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
-pub(crate) enum CropArg {
+pub enum CropArg {
     Auto,
     None,
 }
 
 /// `--first`: a frame number, or after the frames already scanned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum FirstArg {
+pub enum FirstArg {
     Number(u32),
     Next,
 }
 
-pub(crate) fn parse_first(s: &str) -> std::result::Result<FirstArg, String> {
+pub fn parse_first(s: &str) -> std::result::Result<FirstArg, String> {
     match s {
         "next" => Ok(FirstArg::Next),
         _ => s.parse().ok().filter(|&n| n >= 1).map(FirstArg::Number).ok_or_else(|| "--first is a frame number (1 or more) or `next`".into()),
@@ -535,12 +535,12 @@ pub(crate) fn parse_first(s: &str) -> std::result::Result<FirstArg, String> {
 
 /// `--extra`: a reduced copy of each positive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Extra {
-    pub(crate) format: OutFormat,
-    pub(crate) long_edge: u32,
+pub struct Extra {
+    pub format: OutFormat,
+    pub long_edge: u32,
 }
 
-pub(crate) fn parse_extra(s: &str) -> std::result::Result<Extra, String> {
+pub fn parse_extra(s: &str) -> std::result::Result<Extra, String> {
     let (format, px) = s.split_once(':').ok_or("expected FORMAT:PX, e.g. jpeg:2048")?;
     let format = match format.to_ascii_lowercase().as_str() {
         "jpeg" | "jpg" => OutFormat::Jpeg,
@@ -554,7 +554,7 @@ pub(crate) fn parse_extra(s: &str) -> std::result::Result<Extra, String> {
     Ok(Extra { format, long_edge })
 }
 
-pub(crate) fn parse_depth(s: &str) -> std::result::Result<u8, String> {
+pub fn parse_depth(s: &str) -> std::result::Result<u8, String> {
     match s {
         "8" => Ok(8),
         "16" => Ok(16),
@@ -564,9 +564,9 @@ pub(crate) fn parse_depth(s: &str) -> std::result::Result<u8, String> {
 
 /// `--exposure`: `None` is automatic.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct ExposureArg(pub(crate) Option<f32>);
+pub struct ExposureArg(pub Option<f32>);
 
-pub(crate) fn parse_exposure(s: &str) -> std::result::Result<ExposureArg, String> {
+pub fn parse_exposure(s: &str) -> std::result::Result<ExposureArg, String> {
     if s == "auto" {
         return Ok(ExposureArg(None));
     }
@@ -584,35 +584,35 @@ fn checked<T: std::str::FromStr + Into<f64> + Copy>(s: &str, ok: fn(f64) -> bool
     }
 }
 
-pub(crate) fn fraction_f32(s: &str) -> std::result::Result<f32, String> {
+pub fn fraction_f32(s: &str) -> std::result::Result<f32, String> {
     checked(s, |v| (0.0..=1.0).contains(&v), "must be between 0 and 1")
 }
 
-pub(crate) fn unit_range_f32(s: &str) -> std::result::Result<f32, String> {
+pub fn unit_range_f32(s: &str) -> std::result::Result<f32, String> {
     checked(s, |v| (-1.0..=1.0).contains(&v), "must be between -1 and 1")
 }
 
-pub(crate) fn positive_f32(s: &str) -> std::result::Result<f32, String> {
+pub fn positive_f32(s: &str) -> std::result::Result<f32, String> {
     checked(s, |v| v > 0.0, "must be more than 0")
 }
 
-pub(crate) fn positive_f64(s: &str) -> std::result::Result<f64, String> {
+pub fn positive_f64(s: &str) -> std::result::Result<f64, String> {
     checked(s, |v| v > 0.0, "must be more than 0")
 }
 
-pub(crate) fn finite_f64(s: &str) -> std::result::Result<f64, String> {
+pub fn finite_f64(s: &str) -> std::result::Result<f64, String> {
     checked(s, |_| true, "must be a number")
 }
 
-pub(crate) fn non_negative_f32(s: &str) -> std::result::Result<f32, String> {
+pub fn non_negative_f32(s: &str) -> std::result::Result<f32, String> {
     checked(s, |v| v >= 0.0, "must be 0 or more")
 }
 
-pub(crate) fn non_negative_f64(s: &str) -> std::result::Result<f64, String> {
+pub fn non_negative_f64(s: &str) -> std::result::Result<f64, String> {
     checked(s, |v| v >= 0.0, "must be 0 or more")
 }
 
-pub(crate) fn clip_percent(s: &str) -> std::result::Result<f64, String> {
+pub fn clip_percent(s: &str) -> std::result::Result<f64, String> {
     checked(s, |v| (0.0..50.0).contains(&v), "must be a percentage from 0 to under 50")
 }
 
@@ -626,21 +626,21 @@ fn numbers(s: &str) -> std::result::Result<Vec<f32>, String> {
         .collect()
 }
 
-pub(crate) fn parse_rgb(s: &str) -> std::result::Result<[f32; 3], String> {
+pub fn parse_rgb(s: &str) -> std::result::Result<[f32; 3], String> {
     <[f32; 3]>::try_from(numbers(s)?).map_err(|_| "expected r,g,b".to_string())
 }
 
 /// `--black`: transmissions the opaque holder reads, well under 1.
-pub(crate) fn parse_black(s: &str) -> std::result::Result<[f32; 3], String> {
+pub fn parse_black(s: &str) -> std::result::Result<[f32; 3], String> {
     let v = parse_rgb(s)?;
     if v.iter().all(|b| (0.0..0.5).contains(b)) { Ok(v) } else { Err("black levels must be from 0 to under 0.5".into()) }
 }
 
 /// `--base`: one transmission (gray) or one per channel (color).
 #[derive(Debug, Clone)]
-pub(crate) struct BaseArg(pub(crate) Vec<f32>);
+pub struct BaseArg(pub Vec<f32>);
 
-pub(crate) fn parse_base(s: &str) -> std::result::Result<BaseArg, String> {
+pub fn parse_base(s: &str) -> std::result::Result<BaseArg, String> {
     let v = numbers(s)?;
     if v.len() != 1 && v.len() != 3 {
         return Err("expected one value (gray) or r,g,b (color)".into());
@@ -653,19 +653,19 @@ pub(crate) fn parse_base(s: &str) -> std::result::Result<BaseArg, String> {
 
 /// One `--rotate` entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Rotate {
+pub enum Rotate {
     Angle(u16),
     Auto,
 }
 
 /// One `--rotate` list entry: in order, or for frame N (`N=angle`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RotateEntry {
+pub enum RotateEntry {
     At(Rotate),
     Frame(u32, Rotate),
 }
 
-pub(crate) fn parse_rotate_entry(s: &str) -> std::result::Result<RotateEntry, String> {
+pub fn parse_rotate_entry(s: &str) -> std::result::Result<RotateEntry, String> {
     match s.split_once('=') {
         Some((n, r)) => {
             let n: u32 = n.trim().parse().ok().filter(|&n| n >= 1).ok_or_else(|| format!("{s}: N=angle needs a frame number N (1 or more)"))?;
@@ -675,7 +675,7 @@ pub(crate) fn parse_rotate_entry(s: &str) -> std::result::Result<RotateEntry, St
     }
 }
 
-pub(crate) fn parse_rotation(s: &str) -> std::result::Result<Rotate, String> {
+pub fn parse_rotation(s: &str) -> std::result::Result<Rotate, String> {
     match s {
         "auto" => Ok(Rotate::Auto),
         _ => match s.parse::<u16>() {
@@ -687,7 +687,7 @@ pub(crate) fn parse_rotation(s: &str) -> std::result::Result<Rotate, String> {
 
 /// `--area left,top,width,height` in mm: a position on the source and a
 /// size that is not empty.
-pub(crate) fn parse_area(s: &str) -> std::result::Result<(f64, f64, f64, f64), String> {
+pub fn parse_area(s: &str) -> std::result::Result<(f64, f64, f64, f64), String> {
     let v: Vec<f64> = s.split(',').map(finite_f64).collect::<std::result::Result<_, _>>()
         .map_err(|_| "expected left,top,width,height in mm".to_string())?;
     match v[..] {
@@ -698,7 +698,7 @@ pub(crate) fn parse_area(s: &str) -> std::result::Result<(f64, f64, f64, f64), S
 }
 
 /// `--focus` in mm, within what `ESC p` accepts.
-pub(crate) fn parse_focus(s: &str) -> std::result::Result<f64, String> {
+pub fn parse_focus(s: &str) -> std::result::Result<f64, String> {
     use escil::esci::job::FOCUS_RANGE_MM as RANGE;
     checked(s, |v| (RANGE.0..=RANGE.1).contains(&v), &format!("focus must be from {} to {} mm", RANGE.0, RANGE.1))
 }

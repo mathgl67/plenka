@@ -19,8 +19,8 @@ LGPL-2.1 Epson Scan 2 sources, so the project is LGPL-2.1-or-later.
 cargo build --release                        # binary: target/release/escil
 cargo test                                   # all crates
 cargo test -p filmscan midtone               # one test (substring of its name)
-cargo test -p escil-cli rendering_is_unchanged   # golden hashes of a synthetic roll
-cargo test -p escil-cli detection_on_the_sample  # frame detection on the captures/ previews
+cargo test -p escil-roll rendering_is_unchanged   # golden hashes of a synthetic roll
+cargo test -p escil-roll detection_on_the_sample  # frame detection on the captures/ previews
 cargo clippy --all-targets                   # keep it warning-free
 ESCIL_TRACE=1 target/release/escil info      # print every USB exchange
 ```
@@ -36,7 +36,7 @@ ESCIL_TRACE=1 target/release/escil info      # print every USB exchange
 
 ## Architecture
 
-Three crates (Cargo workspace):
+Four crates (Cargo workspace):
 
 ### `escil`: driver library
 
@@ -47,7 +47,7 @@ Three crates (Cargo workspace):
   - `Trace`, a logging wrapper.
   - `mock`, the scripted transport used by tests (`Unsolicited` bytes
     for `drain`, `Silence` for a timeout). With the `mock` cargo
-    feature it is public: `escil-cli`'s tests use it, with
+    feature it is public: `escil-roll`'s tests use it, with
     `scan_image_script`/`scan_ice_script` (a whole V850 scan exchange)
     and the captured `V850_FS_I`.
 - **`model`:** the `MODELS` table: USB PID → model, `CommandSet`, and
@@ -114,15 +114,18 @@ Three crates (Cargo workspace):
   scene-linear values before the shoulder and the space's curve.
 - **`dust`:** speck removal for B&W, which has no infrared.
 
-### `escil-cli`: the `escil` binary
+### `escil-roll`: rolls, shared by the command line and the GUI
 
-- **`main.rs`:** clap definitions and dispatch.
-- **`args.rs`:** the shared `ConvertArgs`, `ScanArgs`, `ScanFramesArgs`,
-  `DetectArgs`, `DustArgs`.
+Everything the `escil` command does besides parsing its command line, as
+a library (the GUI is to use it too).
+- **`settings.rs`:** `ConvertArgs`, `ScanArgs`, `ScanFramesArgs`,
+  `DetectArgs`, `DustArgs` and their types: the settings, which are also
+  the command line's flags (clap derive, help text). `lib.rs` has
+  `testcli`, parsers of these alone for the tests.
 - **`scanning.rs`:** `scan`, `scan-frames`, frame detection glue.
   Option and model checks run before the scanner is opened;
   `scan_frames_with` does the work on any transport, so tests drive it
-  on the mock.
+  on the mock. **`device.rs`:** opening the scanner.
 - **`convert.rs`:** `convert_roll`, a two-pass roll conversion: analyse
   every frame, then render. It returns per-frame `Dirt` for the
   dusty-frame warnings.
@@ -130,7 +133,7 @@ Three crates (Cargo workspace):
 - **`tiff.rs`:** minimal TIFF reader and writer, raw scans with their
   `ScanMeta` (scanner, date, place in the holder), plus a generic IFD
   writer for DNG.
-- **`icc.rs`:** sRGB and gray ICC profiles.
+- **`icc.rs`:** sRGB, Adobe RGB, ProPhoto and gray ICC profiles.
 - **`contact.rs`:** the contact sheet (`--contact`): frames as on the
   film, one row per strip (from the XPosition/YPosition `scan-frames`
   writes in each raw TIFF), cropped to the picture, strips turned by a
@@ -140,6 +143,10 @@ Three crates (Cargo workspace):
 - **`xmp.rs`:** the XMP packet of each positive from `roll.toml` (tag 700
   in TIFF and DNG, APP1 in JPEG); standard properties, plus film and
   development in escil's namespace.
+
+### `escil-cli`: the `escil` binary
+
+- **`main.rs`:** clap commands and dispatch to `escil-roll`.
 - **`dev.rs`:** protocol tools under `escil dev`.
 
 ### Data conventions

@@ -3,7 +3,7 @@
 //! when they fit, with what `roll.toml` says about the roll and each frame,
 //! and how it was scanned. To print and file with the negatives.
 
-use crate::args::ContactTurn;
+use crate::settings::ContactTurn;
 use crate::imageops::{mirror_plane, rotate_plane};
 use crate::pdf::{self, text_width, Jpeg, Page};
 use crate::roll::{Field, Group, Lang, Roll, Value};
@@ -35,8 +35,8 @@ const LABEL_LINES: usize = 5;
 const LABEL_GAP: f64 = 1.5;
 
 /// One frame for the sheet.
-pub(crate) struct Tile {
-    pub(crate) number: u32,
+pub struct Tile {
+    pub number: u32,
     width: usize,
     height: usize,
     channels: usize,
@@ -46,11 +46,11 @@ pub(crate) struct Tile {
     width_mm: f64,
     height_mm: f64,
     /// Where the scan lies in the holder (from the raw TIFF).
-    pub(crate) position_mm: Option<(f64, f64)>,
+    pub position_mm: Option<(f64, f64)>,
     /// When and on what it was scanned, and at what resolution.
-    pub(crate) scanned: Option<String>,
-    pub(crate) scanner: Option<String>,
-    pub(crate) dpi: u32,
+    pub scanned: Option<String>,
+    pub scanner: Option<String>,
+    pub dpi: u32,
 }
 
 /// Average `plane` (`w` x `h`) down by `k` (>= 1).
@@ -73,7 +73,7 @@ fn downsample(plane: &[f32], w: usize, h: usize, k: f64) -> (usize, usize, Vec<f
 /// scanned: `w` x `h` at `dpi`): reduced to [`TILE_DPI`], mirrored when
 /// the film was scanned emulsion side up, and turned so that the strip,
 /// which runs top to bottom in the holder, runs left to right.
-pub(crate) fn tile(planes: &[Vec<f32>], w: usize, h: usize, dpi: u32, mirror: bool, number: u32) -> Tile {
+pub fn tile(planes: &[Vec<f32>], w: usize, h: usize, dpi: u32, mirror: bool, number: u32) -> Tile {
     let k = (dpi as f64 / TILE_DPI).max(1.0);
     let mut out = Vec::with_capacity(planes.len());
     let (mut tw, mut th) = (w, h);
@@ -425,7 +425,7 @@ fn jpeg(t: &Tile) -> Result<Jpeg> {
 /// `per_row`: frames per strip when the scans do not record their
 /// positions; `command`: printed at the bottom.
 /// `turn`: whether to turn the strips upside down (see [`upside_down`]).
-pub(crate) fn write(path: &Path, mut tiles: Vec<Tile>, roll: &Roll, per_row: Option<usize>, turn: ContactTurn, command: &str) -> Result<()> {
+pub fn write(path: &Path, mut tiles: Vec<Tile>, roll: &Roll, per_row: Option<usize>, turn: ContactTurn, command: &str) -> Result<()> {
     let mut rows = strips(&tiles, per_row);
     let (flip, up, down) = upside_down(&tiles, turn);
     if flip {

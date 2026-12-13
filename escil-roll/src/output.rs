@@ -1,7 +1,7 @@
 //! Writing images: linear TIFF scans, positives (TIFF, JPEG, DNG),
 //! annotated previews.
 
-use crate::args::*;
+use crate::settings::*;
 use crate::imageops::*;
 use crate::{icc, tiff};
 use anyhow::{bail, Context, Result};
@@ -19,12 +19,12 @@ fn quantize16(v: f32) -> u16 {
 }
 
 /// Write a 0..1 gray plane as an 8- or 16-bit TIFF.
-pub(crate) fn write_gray(g: &filmscan::frames::Gray, depth: u8, path: &std::path::Path) -> Result<()> {
+pub fn write_gray(g: &filmscan::frames::Gray, depth: u8, path: &std::path::Path) -> Result<()> {
     write_plane(g.width, g.height, &g.data, depth, g.dpi as u32, None, path)
 }
 
 /// `xmp`: an XMP packet to embed (see [`crate::xmp`]).
-pub(crate) fn write_plane(w: usize, h: usize, data: &[f32], depth: u8, dpi: u32, xmp: Option<&[u8]>, path: &std::path::Path) -> Result<()> {
+pub fn write_plane(w: usize, h: usize, data: &[f32], depth: u8, dpi: u32, xmp: Option<&[u8]>, path: &std::path::Path) -> Result<()> {
     let (color, bytes) = if depth == 8 {
         (ColorFormat::Gray8, data.iter().map(|&v| quantize8(v)).collect::<Vec<u8>>())
     } else {
@@ -36,7 +36,7 @@ pub(crate) fn write_plane(w: usize, h: usize, data: &[f32], depth: u8, dpi: u32,
 
 /// Write a positive encoded in `space` (gray: the sRGB curve) with its ICC
 /// profile and its XMP packet if any.
-pub(crate) fn write_positive(img: &escil::esci::job::Image, space: filmscan::color::Space, xmp: Option<&[u8]>, path: &std::path::Path) -> Result<()> {
+pub fn write_positive(img: &escil::esci::job::Image, space: filmscan::color::Space, xmp: Option<&[u8]>, path: &std::path::Path) -> Result<()> {
     let icc = if img.color.samples_per_pixel() == 1 { icc::gray_srgb() } else { icc::rgb(space) };
     let file = std::io::BufWriter::new(std::fs::File::create(path).with_context(|| format!("create {}", path.display()))?);
     tiff::write_with_extras(file, img, Some(&icc), xmp)?;
@@ -44,20 +44,20 @@ pub(crate) fn write_positive(img: &escil::esci::job::Image, space: filmscan::col
 }
 
 /// Write a raw scan with its [`tiff::ScanMeta`].
-pub(crate) fn write_scan(img: &escil::esci::job::Image, meta: &tiff::ScanMeta, path: &std::path::Path) -> Result<()> {
+pub fn write_scan(img: &escil::esci::job::Image, meta: &tiff::ScanMeta, path: &std::path::Path) -> Result<()> {
     let file = std::io::BufWriter::new(std::fs::File::create(path).with_context(|| format!("create {}", path.display()))?);
     tiff::write_scan(file, img, meta)?;
     Ok(())
 }
 
-pub(crate) fn write_tiff(img: &escil::esci::job::Image, path: &std::path::Path) -> Result<()> {
+pub fn write_tiff(img: &escil::esci::job::Image, path: &std::path::Path) -> Result<()> {
     let file = std::io::BufWriter::new(std::fs::File::create(path).with_context(|| format!("create {}", path.display()))?);
     tiff::write(file, img)?;
     Ok(())
 }
 
 /// 8-bit gray copy with gamma 2.2, strips outlined in gray, frames in white.
-pub(crate) fn write_annotated(img: &escil::esci::job::Image, det: &filmscan::frames::Detection, path: &std::path::Path) -> Result<()> {
+pub fn write_annotated(img: &escil::esci::job::Image, det: &filmscan::frames::Detection, path: &std::path::Path) -> Result<()> {
     let g = to_gray(img);
     let mut data: Vec<u8> = g.data.iter().map(|v| (v.max(0.0).powf(1.0 / 2.2) * 255.0).round() as u8).collect();
     let mut outline = |r: &filmscan::frames::Rect, value: u8, thick: usize| {
@@ -98,7 +98,7 @@ pub(crate) fn write_annotated(img: &escil::esci::job::Image, det: &filmscan::fra
 /// 1 or 3, as a TIFF of `depth` bits or a JPEG, with the matching ICC
 /// profile.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn write_planes(
+pub fn write_planes(
     planes: &[Vec<f32>],
     w: usize,
     h: usize,
@@ -150,7 +150,7 @@ pub(crate) fn write_planes(
 /// Write scene-linear planes (1 = white point) as a 16-bit linear DNG with
 /// one stop of headroom above white; `exposure` (stops) goes in
 /// BaselineExposure.
-pub(crate) fn write_linear_dng(planes: &[Vec<f32>], w: usize, h: usize, dpi: u32, exposure: f32, xmp: Option<&[u8]>, path: &Path) -> Result<()> {
+pub fn write_linear_dng(planes: &[Vec<f32>], w: usize, h: usize, dpi: u32, exposure: f32, xmp: Option<&[u8]>, path: &Path) -> Result<()> {
     // One stop of headroom: 2 is full scale.
     let q = |v: f32| quantize16(v / 2.0);
     let mut data = Vec::with_capacity(w * h * planes.len());

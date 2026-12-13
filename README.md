@@ -39,6 +39,7 @@ What it does:
 |---|---|
 | `escil` | the driver library: USB transport, ESC/I and ESC/I-2 |
 | `filmscan` | hardware-independent processing: frame detection, negative conversion, infrared cleaning, dust |
+| `escil-roll` | rolls: scanning, conversion, outputs, contact sheet; shared by the command and the GUI to come |
 | `escil-cli` | the `escil` command |
 
 ## Install

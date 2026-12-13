@@ -3,24 +3,11 @@ use clap::{Parser, Subcommand};
 use escil::esci::job::ColorFormat;
 use std::path::PathBuf;
 
-mod args;
-mod contact;
-mod convert;
 mod dev;
-mod device;
-mod icc;
-mod imageops;
-mod output;
-mod pdf;
-mod roll;
-mod scanning;
-#[cfg(test)]
-mod testutil;
-mod tiff;
-mod xmp;
 
-use args::*;
-use output::*;
+use escil_roll::settings::*;
+use escil_roll::output::*;
+use escil_roll::{convert, device, imageops, scanning, settings, tiff};
 
 #[derive(Parser)]
 #[command(name = "escil", version, about = "Open-source Epson film scanner tool")]
@@ -73,7 +60,7 @@ enum Command {
         /// The film's frame format (135, half, 645, 6x7, ... or LxW in mm,
         /// along x across the film): the picture size for --crop when the
         /// roll has too few frames to measure it
-        #[arg(long, value_parser = args::parse_frame_size, help_heading = "Geometry")]
+        #[arg(long, value_parser = settings::parse_frame_size, help_heading = "Geometry")]
         frame_size: Option<filmscan::frames::FrameSize>,
         #[command(flatten)]
         convert: ConvertArgs,
@@ -206,15 +193,15 @@ mod tests {
     fn rotation_per_frame() {
         let cli = super::Cli::try_parse_from(["escil", "convert", "in.tiff", "-o", "o.tiff", "--rotate", "180,90"]).unwrap();
         let super::Command::Convert { convert, .. } = cli.command else { panic!() };
-        use crate::args::Rotate::{Angle, Auto};
+        use escil_roll::settings::Rotate::{Angle, Auto};
         assert_eq!((convert.rotation(0, 1), convert.rotation(1, 2), convert.rotation(5, 6)), (Angle(180), Angle(90), Angle(90)));
         // One frame corrected by its number, the others in order.
         let cli = super::Cli::try_parse_from(["escil", "convert", "i", "-o", "o", "--rotate", "auto,10=270,12=auto,180"]).unwrap();
         let super::Command::Convert { convert, .. } = cli.command else { panic!() };
         assert_eq!([convert.rotation(0, 9), convert.rotation(1, 10), convert.rotation(2, 11), convert.rotation(3, 12)], [Auto, Angle(270), Angle(180), Auto]);
-        assert!(crate::args::parse_rotate_entry("0=90").is_err() && crate::args::parse_rotate_entry("3=45").is_err());
-        assert_eq!(crate::args::parse_rotation("auto"), Ok(crate::args::Rotate::Auto));
-        assert!(crate::args::parse_rotation("45").is_err());
+        assert!(escil_roll::settings::parse_rotate_entry("0=90").is_err() && escil_roll::settings::parse_rotate_entry("3=45").is_err());
+        assert_eq!(escil_roll::settings::parse_rotation("auto"), Ok(escil_roll::settings::Rotate::Auto));
+        assert!(escil_roll::settings::parse_rotation("45").is_err());
         assert!(super::Cli::try_parse_from(["escil", "convert", "i", "-o", "o", "--rotate", "45"]).is_err());
     }
 
@@ -287,7 +274,7 @@ mod tests {
 
     #[test]
     fn rescan_command_parses_back() {
-        use super::args::*;
+        use escil_roll::settings::*;
         let a = ScanArgs {
             device: DeviceArgs { device: Some("04b8:0151".into()) },
             output: "my roll/it's-03.tiff".into(),
@@ -310,12 +297,12 @@ mod tests {
         assert_eq!((b.resolution, b.depth, b.ir_depth, b.samples, b.focus, b.ice), (3200, 16, 16, 2, Some(-1.5), true));
         assert_eq!(b.area, Some((12.0, 30.0, 36.5, 24.2)), "the area is printed to 0.1 mm");
         assert!(b.film == Some(FilmArg::Color) && b.gamma == Some(GammaArg::G18) && b.source == SourceArg::Holder);
-        assert_eq!(super::args::shell_quote("roll-01.tiff"), "roll-01.tiff");
+        assert_eq!(escil_roll::settings::shell_quote("roll-01.tiff"), "roll-01.tiff");
     }
 
     #[test]
     fn scans_refused_before_the_scanner_is_opened() {
-        use super::args::*;
+        use escil_roll::settings::*;
         use super::scanning::{check_scan_options, check_scanner};
         let err = |r: anyhow::Result<()>| r.unwrap_err().to_string();
         let (holder, color) = (SourceArg::Holder, ModeArg::Color);
