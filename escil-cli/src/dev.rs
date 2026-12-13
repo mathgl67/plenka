@@ -82,16 +82,7 @@ pub(crate) fn sharpness(img: &escil::esci::job::Image) -> Option<(f64, f64)> {
         return None;
     }
     let spp = img.color.samples_per_pixel() as usize;
-    let sixteen = img.color.bits_per_sample() == 16;
-    let max = if sixteen { 65535.0 } else { 255.0 };
-    let at = |x: usize, y: usize| -> f64 {
-        let i = (y * w + x) * spp;
-        if sixteen {
-            u16::from_le_bytes([img.data[2 * i], img.data[2 * i + 1]]) as f64 / max
-        } else {
-            img.data[i] as f64 / max
-        }
-    };
+    let at = |x: usize, y: usize| crate::imageops::sample(img, (y * w + x) * spp) as f64;
     let (x0, x1, y0, y1) = (w / 20 + 1, w - w / 20 - 1, h / 20 + 1, h - h / 20 - 1);
     let (mut sum, mut sum2, mut level, mut n) = (0.0, 0.0, 0.0, 0.0);
     for y in y0..y1 {

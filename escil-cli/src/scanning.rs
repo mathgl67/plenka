@@ -36,6 +36,23 @@ pub(crate) fn holder_black(preview: &escil::esci::job::Image, det: &filmscan::fr
     }))
 }
 
+/// A scan progress callback that calls `show(got, total)` at most every
+/// `every`, and always when the pass is complete.
+fn throttled(every: Duration, mut show: impl FnMut(u64, u64)) -> impl FnMut(u64, u64) {
+    let mut last = Instant::now();
+    move |got, total| {
+        if last.elapsed() > every || got >= total {
+            last = Instant::now();
+            show(got, total);
+        }
+    }
+}
+
+/// `got` as a percentage of `total`.
+fn percent(got: u64, total: u64) -> f64 {
+    got as f64 * 100.0 / total.max(1) as f64
+}
+
 /// `<dir>/<stem>-ir.tiff` next to `output`.
 pub(crate) fn ir_path(output: &std::path::Path) -> PathBuf {
     let stem = output.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
@@ -46,21 +63,14 @@ pub(crate) fn scan_ice(t: Box<dyn Transport>, req: &ScanRequest, ir_depth: u8, o
     let mut s = Esci::new(t);
     let ir_color = ModeArg::Gray.format(ir_depth);
     let start = Instant::now();
-    let mut last = Instant::now();
     let mut pass = 0;
-    let mut progress = |got: u64, total: u64| {
-        if got == 0 {
-            return;
+    let mut progress = throttled(Duration::from_millis(500), |got, total| {
+        eprint!("\r{:>5.1}%", percent(got, total));
+        if got >= total {
+            pass += 1;
+            eprintln!("  pass {pass} done at {:.0} s", start.elapsed().as_secs_f64());
         }
-        if last.elapsed() > Duration::from_millis(500) || got >= total {
-            last = Instant::now();
-            eprint!("\r{:>5.1}%", got as f64 * 100.0 / total.max(1) as f64);
-            if got >= total {
-                pass += 1;
-                eprintln!("  pass {pass} done at {:.0} s", start.elapsed().as_secs_f64());
-            }
-        }
-    };
+    });
     let Some((rgb, ir)) = s.scan_ice(req, ir_color, false, &mut progress)? else {
         eprintln!("\nCancelled.");
         return Ok(());
@@ -108,14 +118,9 @@ pub(crate) fn print_frames(det: &filmscan::frames::Detection, dpi: f64) {
 pub(crate) fn scan(t: Box<dyn Transport>, req: &ScanRequest, output: &std::path::Path) -> Result<()> {
     let mut s = Esci::new(t);
     let start = Instant::now();
-    let mut last = Instant::now();
-    let mut progress = |got: u64, total: u64| {
-        if last.elapsed() > Duration::from_millis(250) || got >= total {
-            last = Instant::now();
-            eprint!("\r  {:>5.1}%  {:.1} / {:.1} MiB", got as f64 * 100.0 / total.max(1) as f64,
-                got as f64 / 1048576.0, total as f64 / 1048576.0);
-        }
-    };
+    let mut progress = throttled(Duration::from_millis(250), |got, total| {
+        eprint!("\r  {:>5.1}%  {:.1} / {:.1} MiB", percent(got, total), got as f64 / 1048576.0, total as f64 / 1048576.0);
+    });
     eprintln!("Scanning {:?} {:?} at {} dpi...", req.source, req.color, req.resolution);
     let image = s.scan_image(req, &mut progress)?;
     eprintln!();
@@ -288,13 +293,7 @@ pub(crate) fn scan_frames(a: ScanFramesArgs) -> Result<()> {
         );
         eprintln!("Frame {} of {}: {:.1} x {:.1} mm at {} dpi", i + 1, det.frames.len(), w, h, resolution);
         let start = Instant::now();
-        let mut last = Instant::now();
-        let mut progress = |got: u64, total: u64| {
-            if last.elapsed() > Duration::from_millis(500) || got >= total {
-                last = Instant::now();
-                eprint!("\r  {:>5.1}%", got as f64 * 100.0 / total.max(1) as f64);
-            }
-        };
+        let mut progress = throttled(Duration::from_millis(500), |got, total| eprint!("\r  {:>5.1}%", percent(got, total)));
         let (img, ir) = if ice {
             let Some((img, ir)) = s.scan_ice(&req, ModeArg::Gray.format(ir_depth), false, &mut progress)? else {
                 eprintln!("\nCancelled.");

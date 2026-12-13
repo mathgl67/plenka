@@ -26,34 +26,26 @@ pub(crate) fn run_dust(gray: &mut filmscan::frames::Gray, a: &DustArgs) -> films
     rep
 }
 
+/// Sample `i` (counting every channel) of `img`, 0..1.
+pub(crate) fn sample(img: &escil::esci::job::Image, i: usize) -> f32 {
+    if img.color.bits_per_sample() == 16 {
+        u16::from_le_bytes([img.data[2 * i], img.data[2 * i + 1]]) as f32 / 65535.0
+    } else {
+        img.data[i] as f32 / 255.0
+    }
+}
+
 /// Linear samples of one channel, 0..1.
 pub(crate) fn plane(img: &escil::esci::job::Image, channel: usize) -> Vec<f32> {
     let spp = img.color.samples_per_pixel() as usize;
-    let n = (img.width * img.height) as usize;
-    if img.color.bits_per_sample() == 16 {
-        (0..n)
-            .map(|p| {
-                let i = 2 * (p * spp + channel);
-                u16::from_le_bytes([img.data[i], img.data[i + 1]]) as f32 / 65535.0
-            })
-            .collect()
-    } else {
-        (0..n).map(|p| img.data[p * spp + channel] as f32 / 255.0).collect()
-    }
+    let n = img.width as usize * img.height as usize;
+    (0..n).map(|p| sample(img, p * spp + channel)).collect()
 }
 
 pub(crate) fn to_gray(img: &escil::esci::job::Image) -> filmscan::frames::Gray {
     let spp = img.color.samples_per_pixel() as usize;
-    let sixteen = img.color.bits_per_sample() == 16;
-    let n = (img.width * img.height) as usize;
-    let sample = |i: usize| -> f32 {
-        if sixteen {
-            u16::from_le_bytes([img.data[2 * i], img.data[2 * i + 1]]) as f32 / 65535.0
-        } else {
-            img.data[i] as f32 / 255.0
-        }
-    };
-    let data = (0..n).map(|p| (0..spp).map(|c| sample(p * spp + c)).sum::<f32>() / spp as f32).collect();
+    let n = img.width as usize * img.height as usize;
+    let data = (0..n).map(|p| (0..spp).map(|c| sample(img, p * spp + c)).sum::<f32>() / spp as f32).collect();
     filmscan::frames::Gray { width: img.width as usize, height: img.height as usize, dpi: img.resolution as f64, data }
 }
 

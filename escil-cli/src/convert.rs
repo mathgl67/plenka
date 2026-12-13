@@ -60,8 +60,17 @@ impl RollFrame {
     }
 }
 
-/// The scan, its planes, the infrared defect mask and how dusty the frame is.
-pub(crate) type Loaded = (escil::esci::job::Image, Vec<Vec<f32>>, Option<Vec<u8>>, Option<Dirt>);
+/// A frame read for conversion.
+pub(crate) struct Loaded {
+    /// The scan as read (its pixels are in `planes`).
+    pub(crate) img: escil::esci::job::Image,
+    /// Linear planes, 1 or 3, after infrared cleaning.
+    pub(crate) planes: Vec<Vec<f32>>,
+    /// The infrared defects repaired, if any.
+    pub(crate) mask: Option<Vec<u8>>,
+    /// How dusty the frame is, when the infrared pass was measured here.
+    pub(crate) dirt: Option<Dirt>,
+}
 
 /// How dusty a frame is, as measured by the cleaning.
 #[derive(Clone, Copy, Debug)]
@@ -133,14 +142,14 @@ pub(crate) fn load_frame(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>) ->
             eprintln!("  note: infrared cleaning does not work on silver B&W film; ignoring it (try --dust)");
         }
         let planes = vec![to_gray(&img).data];
-        return Ok((img, planes, None, None));
+        return Ok(Loaded { img, planes, mask: None, dirt: None });
     }
     let mut planes: Vec<Vec<f32>> = (0..3).map(|c| plane(&img, c)).collect();
     let Some(ir_path) = &f.ir else {
         if a.dust {
             eprintln!("  note: --dust works on gray scans; for color use the infrared pass");
         }
-        return Ok((img, planes, None, None));
+        return Ok(Loaded { img, planes, mask: None, dirt: None });
     };
     let (mask, dirt) = match mask {
         Some(m) => (m.to_vec(), None),
@@ -166,7 +175,7 @@ pub(crate) fn load_frame(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>) ->
     };
     let [r, g, b] = &mut planes[..] else { unreachable!() };
     filmscan::ice::repair(&mut [r, g, b], w, h, &mask);
-    Ok((img, planes, Some(mask), dirt))
+    Ok(Loaded { img, planes, mask: Some(mask), dirt })
 }
 
 pub(crate) fn refs(planes: &[Vec<f32>]) -> Vec<&[f32]> {
@@ -189,55 +198,7 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<
         bail!("nothing to convert");
     }
     let params = bw_params(a);
-    let render = |i: usize, an: &filmscan::negative::Analysis, img: &escil::esci::job::Image, planes: Vec<Vec<f32>>| -> Result<Option<Dirt>> {
-        let start = Instant::now();
-        let mut dirt = None;
-        let f = &frames[i];
-        let format = f.format(a);
-        let (w, h) = (img.width as usize, img.height as usize);
-        let black = a.black.unwrap_or([0.0; 3]);
-        let black_of = |c: usize| if planes.len() == 3 { black[c] } else { 0.0 };
-        let mut out: Vec<Vec<f32>> = planes.iter().enumerate().map(|(c, p)| an.render(c, p, black_of(c), &params.tone)).collect();
-        let mut linear: Option<Vec<Vec<f32>>> =
-            (format == OutFormat::Dng).then(|| planes.iter().enumerate().map(|(c, p)| an.render_linear(c, p, black_of(c), &params.tone)).collect());
-        drop(planes);
-        if out.len() == 1 && a.dust {
-            let mut positive = filmscan::frames::Gray { width: w, height: h, dpi: img.resolution as f64, data: std::mem::take(&mut out[0]) };
-            let rep = run_dust(&mut positive, &a.dust_args);
-            out[0] = positive.data;
-            let cm2 = (w * h) as f64 * (2.54 / img.resolution.max(1) as f64).powi(2);
-            dirt = Some(Dirt::Specks(rep.removed as f64 / cm2));
-            if let Some(lin) = linear.as_mut() {
-                filmscan::dust::fill(&mut lin[0], w, h, &rep.mask);
-            }
-        }
-        let rot = a.rotation(i);
-        let orient = |d: Vec<f32>| rotate_plane(w, h, mirror_plane(w, d, a.mirror), rot);
-        let mut ow_oh = (0, 0);
-        let mut oriented = |planes: Vec<Vec<f32>>| -> Vec<Vec<f32>> {
-            planes
-                .into_iter()
-                .map(|d| {
-                    let (ow, oh, d) = orient(d);
-                    ow_oh = (ow, oh);
-                    d
-                })
-                .collect()
-        };
-        if format == OutFormat::Dng {
-            drop(out);
-            let lin = oriented(linear.take().unwrap());
-            let (ow, oh) = ow_oh;
-            write_linear_dng(&lin, ow, oh, img.resolution, an.exposure, &f.output)?;
-        } else {
-            let out = oriented(out);
-            let (ow, oh) = ow_oh;
-            write_planes(&out, ow, oh, img.resolution, format, a.output_depth, a.jpeg_quality, &f.output)?;
-        }
-        let (ow, oh) = ow_oh;
-        eprintln!("  positive {} x {} px ({:?}) in {:.1} s -> {}", ow, oh, format, start.elapsed().as_secs_f64(), f.output.display());
-        Ok(dirt)
-    };
+    let render = |i: usize, an: &filmscan::negative::Analysis, frame: Loaded| render_frame(&frames[i], a.rotation(i), an, frame, a);
     let collector = |planes: &[Vec<f32>]| {
         let black = if planes.len() == 3 { a.black.unwrap_or([0.0; 3]).to_vec() } else { vec![0.0] };
         filmscan::negative::Collector::new(&black, params.inset)
@@ -260,13 +221,14 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<
     if a.per_frame || frames.len() == 1 {
         for (i, f) in frames.iter().enumerate() {
             eprintln!("{}:", f.input.display());
-            let (img, planes, _, ice_dirt) = load_frame(f, a, f.mask.as_deref())?;
-            check_base(planes.len())?;
-            let mut col = collector(&planes);
-            col.add(&refs(&planes), img.width as usize, img.height as usize);
+            let frame = load_frame(f, a, f.mask.as_deref())?;
+            check_base(frame.planes.len())?;
+            let mut col = collector(&frame.planes);
+            col.add(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize);
             let an = analyze(&col);
             report_analysis(&an, a);
-            dirt.push(render(i, &an, &img, planes)?.or(ice_dirt));
+            let ice_dirt = frame.dirt;
+            dirt.push(render(i, &an, frame)?.or(ice_dirt));
         }
         return Ok(dirt);
     }
@@ -276,26 +238,67 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<
     let mut masks = Vec::with_capacity(frames.len());
     for f in frames {
         eprintln!("{}:", f.input.display());
-        let (img, planes, mask, ice_dirt) = load_frame(f, a, f.mask.as_deref())?;
-        check_base(planes.len())?;
-        let c = col.get_or_insert_with(|| collector(&planes));
-        if c.channels() != planes.len() {
+        let frame = load_frame(f, a, f.mask.as_deref())?;
+        check_base(frame.planes.len())?;
+        let c = col.get_or_insert_with(|| collector(&frame.planes));
+        if c.channels() != frame.planes.len() {
             bail!("{}: a roll is all gray or all color", f.input.display());
         }
-        c.add(&refs(&planes), img.width as usize, img.height as usize);
-        masks.push(mask);
-        dirt.push(ice_dirt);
+        c.add(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize);
+        masks.push(frame.mask);
+        dirt.push(frame.dirt);
     }
     let an = analyze(col.as_ref().unwrap());
     eprintln!("Roll:");
     report_analysis(&an, a);
     for (i, f) in frames.iter().enumerate() {
         eprintln!("{}:", f.input.display());
-        let (img, planes, _, _) = load_frame(f, a, masks[i].as_deref())?;
-        if let Some(d) = render(i, &an, &img, planes)? {
+        let frame = load_frame(f, a, masks[i].as_deref())?;
+        if let Some(d) = render(i, &an, frame)? {
             dirt[i] = Some(d);
         }
     }
+    Ok(dirt)
+}
+
+/// Render one frame of a roll with the roll's analysis `an`, rotated by
+/// `rotation`, and write its positive. Returns the dust measured by
+/// `--dust` (B&W).
+fn render_frame(f: &RollFrame, rotation: u16, an: &filmscan::negative::Analysis, frame: Loaded, a: &ConvertArgs) -> Result<Option<Dirt>> {
+    let start = Instant::now();
+    let Loaded { img, planes, .. } = frame;
+    let tone = bw_params(a).tone;
+    let format = f.format(a);
+    let (w, h) = (img.width as usize, img.height as usize);
+    let black = a.black.unwrap_or([0.0; 3]);
+    let black_of = |c: usize| if planes.len() == 3 { black[c] } else { 0.0 };
+    let mut out: Vec<Vec<f32>> = planes.iter().enumerate().map(|(c, p)| an.render(c, p, black_of(c), &tone)).collect();
+    let mut linear: Option<Vec<Vec<f32>>> =
+        (format == OutFormat::Dng).then(|| planes.iter().enumerate().map(|(c, p)| an.render_linear(c, p, black_of(c), &tone)).collect());
+    drop(planes);
+    let mut dirt = None;
+    if out.len() == 1 && a.dust {
+        let mut positive = filmscan::frames::Gray { width: w, height: h, dpi: img.resolution as f64, data: std::mem::take(&mut out[0]) };
+        let rep = run_dust(&mut positive, &a.dust_args);
+        out[0] = positive.data;
+        let cm2 = (w * h) as f64 * (2.54 / img.resolution.max(1) as f64).powi(2);
+        dirt = Some(Dirt::Specks(rep.removed as f64 / cm2));
+        if let Some(lin) = linear.as_mut() {
+            filmscan::dust::fill(&mut lin[0], w, h, &rep.mask);
+        }
+    }
+    let (ow, oh) = if rotation % 180 == 90 { (h, w) } else { (w, h) };
+    let orient = |planes: Vec<Vec<f32>>| -> Vec<Vec<f32>> {
+        planes.into_iter().map(|d| rotate_plane(w, h, mirror_plane(w, d, a.mirror), rotation).2).collect()
+    };
+    match linear {
+        Some(lin) => {
+            drop(out);
+            write_linear_dng(&orient(lin), ow, oh, img.resolution, an.exposure, &f.output)?;
+        }
+        None => write_planes(&orient(out), ow, oh, img.resolution, format, a.output_depth, a.jpeg_quality, &f.output)?,
+    }
+    eprintln!("  positive {} x {} px ({:?}) in {:.1} s -> {}", ow, oh, format, start.elapsed().as_secs_f64(), f.output.display());
     Ok(dirt)
 }
 
