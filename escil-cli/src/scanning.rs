@@ -490,7 +490,7 @@ mod tests {
     fn scan_frames_with_infrared_then_convert() {
         let d = tmp_dir("scan-frames");
         let prefix = d.join("roll").display().to_string();
-        let a = scan_frames_args(&["--film", "color", "--ice", "--convert", "-r", "100", "-o", &prefix]);
+        let a = scan_frames_args(&["--film", "color", "--ice", "--convert", "--crop", "none", "-r", "100", "-o", &prefix]);
 
         // The scanner sends the preview, then each frame found in it.
         let preview_req = preview_request(&a);

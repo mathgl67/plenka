@@ -63,7 +63,8 @@ impl RollFrame {
 
 /// A frame read for conversion.
 pub(crate) struct Loaded {
-    /// The scan as read (its pixels are in `planes`).
+    /// The scan as read: its size after `--crop`; its pixels are in
+    /// `planes` (`data` is empty).
     pub(crate) img: escil::esci::job::Image,
     /// Linear planes, 1 or 3, after infrared cleaning.
     pub(crate) planes: Vec<Vec<f32>>,
@@ -71,6 +72,8 @@ pub(crate) struct Loaded {
     pub(crate) mask: Option<Vec<u8>>,
     /// How dusty the frame is, when the infrared pass was measured here.
     pub(crate) dirt: Option<Dirt>,
+    /// The borders found around the picture (`--crop auto`).
+    pub(crate) borders: Option<filmscan::crop::Borders>,
 }
 
 /// How dusty a frame is, as measured by the cleaning.
@@ -135,7 +138,28 @@ pub(crate) fn report_dirt(dirt: &[(usize, String, Dirt)], a: &ConvertArgs, resca
 /// A frame's linear planes (1 or 3), after infrared cleaning when the frame
 /// has an infrared pass. `mask`: the defects found, so that a second load
 /// can repair them without detecting again.
-pub(crate) fn load_frame(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>) -> Result<Loaded> {
+/// With `--crop auto`, the frame is cut to `picture` (the roll's
+/// placement), or else to the borders found on it alone.
+pub(crate) fn load_frame(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, picture: Option<filmscan::frames::Rect>) -> Result<Loaded> {
+    let mut frame = load_whole(f, a, mask)?;
+    frame.img.data = Vec::new();
+    if a.crop == crate::args::CropArg::Auto {
+        let (w, h) = (frame.img.width as usize, frame.img.height as usize);
+        let black = a.black.unwrap_or([0.0; 3]);
+        let black = if frame.planes.len() == 1 { &[0.0f32][..] } else { &black[..] };
+        let b = filmscan::crop::borders(&refs(&frame.planes), w, h, frame.img.resolution as f64, black);
+        frame.borders = Some(b);
+        let r = picture.unwrap_or_else(|| b.rect());
+        if (r.width, r.height) != (w, h) {
+            frame.planes = frame.planes.iter().map(|p| filmscan::crop::crop_plane(p, w, r)).collect();
+            (frame.img.width, frame.img.height) = (r.width as u32, r.height as u32);
+        }
+    }
+    Ok(frame)
+}
+
+/// [`load_frame`] before the crop. `mask` is the whole scan's.
+fn load_whole(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>) -> Result<Loaded> {
     let img = tiff::read(&f.input).with_context(|| format!("read {}", f.input.display()))?;
     let (w, h) = (img.width as usize, img.height as usize);
     if img.color.samples_per_pixel() == 1 {
@@ -143,14 +167,14 @@ pub(crate) fn load_frame(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>) ->
             eprintln!("  note: infrared cleaning does not work on silver B&W film; ignoring it (try --dust)");
         }
         let planes = vec![to_gray(&img).data];
-        return Ok(Loaded { img, planes, mask: None, dirt: None });
+        return Ok(Loaded { img, planes, mask: None, dirt: None, borders: None });
     }
     let mut planes: Vec<Vec<f32>> = (0..3).map(|c| plane(&img, c)).collect();
     let Some(ir_path) = &f.ir else {
         if a.dust {
             eprintln!("  note: --dust works on gray scans; for color use the infrared pass");
         }
-        return Ok(Loaded { img, planes, mask: None, dirt: None });
+        return Ok(Loaded { img, planes, mask: None, dirt: None, borders: None });
     };
     let (mask, dirt) = match mask {
         Some(m) => (m.to_vec(), None),
@@ -176,7 +200,7 @@ pub(crate) fn load_frame(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>) ->
     };
     let [r, g, b] = &mut planes[..] else { unreachable!() };
     filmscan::ice::repair(&mut [r, g, b], w, h, &mask);
-    Ok(Loaded { img, planes, mask: Some(mask), dirt })
+    Ok(Loaded { img, planes, mask: Some(mask), dirt, borders: None })
 }
 
 pub(crate) fn refs(planes: &[Vec<f32>]) -> Vec<&[f32]> {
@@ -232,7 +256,7 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<
     if a.per_frame || frames.len() == 1 {
         for (i, f) in frames.iter().enumerate() {
             eprintln!("{}:", f.input.display());
-            let frame = load_frame(f, a, f.mask.as_deref())?;
+            let frame = load_frame(f, a, f.mask.as_deref(), None)?;
             check_base(frame.planes.len())?;
             let mut col = collector(&frame.planes);
             col.add(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize);
@@ -248,9 +272,10 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<
     eprintln!("Analysing {} frames as one roll...", frames.len());
     let mut col: Option<filmscan::negative::Collector> = None;
     let mut masks = Vec::with_capacity(frames.len());
+    let mut borders = Vec::with_capacity(frames.len());
     for f in frames {
         eprintln!("{}:", f.input.display());
-        let frame = load_frame(f, a, f.mask.as_deref())?;
+        let frame = load_frame(f, a, f.mask.as_deref(), None)?;
         check_base(frame.planes.len())?;
         let c = col.get_or_insert_with(|| collector(&frame.planes));
         if c.channels() != frame.planes.len() {
@@ -258,14 +283,22 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<
         }
         c.add(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize);
         masks.push(frame.mask);
+        borders.push(frame.borders);
         dirt.push(frame.dirt);
     }
     let an = analyze(col.as_ref().unwrap());
     eprintln!("Roll:");
     report_analysis(&an, a);
+    // One camera gate: the frames' pictures have one size, which places
+    // the edges a frame could not find.
+    let found: Vec<_> = borders.iter().flatten().copied().collect();
+    let size = filmscan::crop::picture_size(&found);
+    if let (Some(w), Some(h)) = size {
+        eprintln!("  picture {w:.1} x {h:.1} mm");
+    }
     for (i, f) in frames.iter().enumerate() {
         eprintln!("{}:", f.input.display());
-        let frame = load_frame(f, a, masks[i].as_deref())?;
+        let frame = load_frame(f, a, masks[i].as_deref(), borders[i].map(|b| b.place(size)))?;
         if let Some(d) = render(i, &an, frame)? {
             dirt[i] = Some(d);
         }
@@ -391,7 +424,8 @@ mod tests {
     /// Conversion settings as the command line gives them.
     fn args(extra: &[&str]) -> ConvertArgs {
         use clap::Parser;
-        let mut a = vec!["escil", "convert", "in.tiff", "-o", "out.tiff"];
+        // The synthetic frames have no film border; --crop has its own tests.
+        let mut a = vec!["escil", "convert", "in.tiff", "-o", "out.tiff", "--crop", "none"];
         a.extend_from_slice(extra);
         let crate::Command::Convert { convert, .. } = crate::Cli::try_parse_from(a).unwrap().command else { panic!() };
         convert

@@ -1,0 +1,282 @@
+//! Where the picture is in a frame scan.
+//!
+//! `scan-frames` scans each frame with a margin, so its edges show what
+//! surrounds the picture: the holder (opaque, with some stray light) and
+//! clear film between frames. A border line is flat, where a picture line
+//! has texture, and it is denser than all of the picture's middle (the
+//! holder) or clearer (the film between frames): a flat sky at the edge
+//! goes on into the picture, at levels the middle has too, and is kept.
+//! [`picture_bounds`] trims, from each side, the border lines from the
+//! edge, up to [`MAX_TRIM_MM`]; a slightly skewed edge makes a line or two
+//! uneven inside the border: short gaps are allowed.
+
+use crate::frames::Rect;
+
+/// Most trimmed from each side, in mm: the scan margin, the frame edge and
+/// the rebate between frames.
+pub const MAX_TRIM_MM: f64 = 2.5;
+/// Extra trimmed past the last border line, for the soft edge, in mm.
+const SOFT_EDGE_MM: f64 = 0.2;
+/// Largest uneven stretch inside a border (a skewed edge), in mm.
+const GAP_MM: f64 = 0.3;
+/// Largest standard deviation along a border line, as a fraction of the
+/// film base: border lines measure under 0.02, picture lines 0.03 to 0.2.
+const FLAT: f32 = 0.025;
+/// Share of the picture's middle allowed beyond a border line's level, at
+/// each end (noise, a speck).
+const OUTSIDE: f64 = 0.002;
+/// How far beyond the picture's levels a border line lies: denser than
+/// `DENSER` times its densest, or clearer than `CLEARER` times its clearest.
+const DENSER: f32 = 0.9;
+const CLEARER: f32 = 1.02;
+/// Largest difference from the roll's picture size, in mm, for a frame's
+/// two edges to be believed.
+const SIZE_TOLERANCE_MM: f64 = 0.5;
+
+fn unblack(v: f32, black: f32) -> f32 {
+    ((v - black) / (1.0 - black)).max(0.0)
+}
+
+/// Film base per channel: the brightest film (99.9th percentile of what is
+/// not open glass), as [`crate::negative`] measures it.
+fn bases(planes: &[&[f32]], black: &[f32], step: usize) -> Vec<f32> {
+    planes
+        .iter()
+        .zip(black)
+        .map(|(p, &b)| {
+            let mut v: Vec<f32> = p.iter().step_by(step).map(|&t| unblack(t, b)).filter(|&t| t < 0.995).collect();
+            if v.is_empty() {
+                return 1.0;
+            }
+            v.sort_by(|a, b| a.total_cmp(b));
+            v[((v.len() - 1) as f64 * 0.999) as usize].max(1e-3)
+        })
+        .collect()
+}
+
+/// The borders found around the picture in one frame scan.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Borders {
+    pub width: usize,
+    pub height: usize,
+    pub dpi: f64,
+    /// Pixels to trim from the left, right, top and bottom; `None` where no
+    /// border was found.
+    pub sides: [Option<usize>; 4],
+}
+
+impl Borders {
+    /// The picture from this frame alone: the borders found trimmed.
+    pub fn rect(&self) -> Rect {
+        self.place((None, None))
+    }
+
+    /// The picture, `size` (width, height in mm) being the roll's picture
+    /// size (see [`picture_size`]). On each axis:
+    /// - both edges found and the size right: as found;
+    /// - both found but the picture too small (a flat sky taken for a
+    ///   border): the smaller trim kept, the other edge at the size;
+    /// - one edge found: the other at the size from it;
+    /// - none: the size centred (`scan-frames` centres its margin).
+    ///
+    /// A side is never trimmed past [`MAX_TRIM_MM`].
+    pub fn place(&self, size: (Option<f64>, Option<f64>)) -> Rect {
+        let px = self.dpi / 25.4;
+        let max = (MAX_TRIM_MM * px) as usize;
+        let tol = SIZE_TOLERANCE_MM * px;
+        let axis = |n: usize, a: Option<usize>, b: Option<usize>, size: Option<f64>| -> (usize, usize) {
+            let fits = |t: f64| (t >= 0.0 && t <= max as f64).then_some(t.round() as usize);
+            let Some(s) = size.map(|s| s * px) else { return (a.unwrap_or(0), b.unwrap_or(0)) };
+            let rest = n as f64 - s;
+            match (a, b) {
+                (Some(a), Some(b)) if (n - a - b) as f64 >= s - tol => (a, b),
+                (Some(a), Some(b)) if a <= b => (a, fits(rest - a as f64).unwrap_or(b)),
+                (Some(a), Some(b)) => (fits(rest - b as f64).unwrap_or(a), b),
+                (Some(a), None) => (a, fits(rest - a as f64).unwrap_or(0)),
+                (None, Some(b)) => (fits(rest - b as f64).unwrap_or(0), b),
+                (None, None) => fits(rest / 2.0).map_or((0, 0), |t| (t, (rest - t as f64).round().max(0.0) as usize)),
+            }
+        };
+        let [l, r, t, b] = self.sides;
+        let (left, right) = axis(self.width, l, r, size.0);
+        let (top, bottom) = axis(self.height, t, b, size.1);
+        if left + right >= self.width || top + bottom >= self.height {
+            return Rect { x: 0, y: 0, width: self.width, height: self.height };
+        }
+        Rect { x: left, y: top, width: self.width - left - right, height: self.height - top - bottom }
+    }
+}
+
+/// The picture size of a roll, width and height in mm: the median over the
+/// frames where both edges of that axis were found (at least two frames).
+/// All frames of a roll come from one camera gate.
+pub fn picture_size(frames: &[Borders]) -> (Option<f64>, Option<f64>) {
+    let median = |v: &mut Vec<f64>| {
+        v.sort_by(|a, b| a.total_cmp(b));
+        (v.len() >= 2).then(|| v[v.len() / 2])
+    };
+    let mm = |b: &Borders, n: usize, i: usize| match (b.sides[i], b.sides[i + 1]) {
+        (Some(a), Some(c)) if a + c < n => Some((n - a - c) as f64 * 25.4 / b.dpi),
+        _ => None,
+    };
+    let mut w: Vec<f64> = frames.iter().filter_map(|b| mm(b, b.width, 0)).collect();
+    let mut h: Vec<f64> = frames.iter().filter_map(|b| mm(b, b.height, 2)).collect();
+    (median(&mut w), median(&mut h))
+}
+
+/// The borders around the picture in a frame scan of `w` x `h` pixels at
+/// `dpi`: linear transmission planes (1 or 3) with the scanner's `black`
+/// level per channel.
+pub fn borders(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -> Borders {
+    let none = Borders { width: w, height: h, dpi, sides: [None; 4] };
+    if w < 20 || h < 20 || planes.is_empty() {
+        return none;
+    }
+    let px_per_mm = dpi / 25.4;
+    // Lines are measured on every `step`th pixel: about 150 dpi is plenty.
+    let step = ((dpi / 150.0).floor() as usize).max(1);
+    let bases = bases(planes, black, step * step);
+    // A pixel's transmission relative to the film base, channels averaged.
+    let at = |x: usize, y: usize| -> f32 {
+        let i = y * w + x;
+        planes.iter().enumerate().map(|(c, p)| unblack(p[i], black[c]) / bases[c]).sum::<f32>() / planes.len() as f32
+    };
+    // The levels of the picture's middle 60% x 60%.
+    let mut middle: Vec<f32> =
+        (h / 5..h * 4 / 5).step_by(step).flat_map(|y| (w / 5..w * 4 / 5).step_by(step).map(move |x| (x, y))).map(|(x, y)| at(x, y)).collect();
+    middle.sort_by(|a, b| a.total_cmp(b));
+    let q = |f: f64| middle[((middle.len() - 1) as f64 * f) as usize];
+    let (lo, hi) = (q(OUTSIDE), q(1.0 - OUTSIDE));
+    // A border line varies little along its middle 60%, at a level the
+    // picture does not reach.
+    let flat = |pixels: &mut dyn Iterator<Item = (usize, usize)>| -> bool {
+        let (mut n, mut sum, mut sq) = (0.0f32, 0.0f32, 0.0f32);
+        for (x, y) in pixels {
+            let v = at(x, y);
+            n += 1.0;
+            sum += v;
+            sq += v * v;
+        }
+        let mean = sum / n.max(1.0);
+        (sq / n.max(1.0) - mean * mean).max(0.0).sqrt() < FLAT && (mean < DENSER * lo || mean > CLEARER * hi)
+    };
+    let col = |x: usize| flat(&mut (h / 5..h * 4 / 5).step_by(step).map(|y| (x, y)));
+    let row = |y: usize| flat(&mut (w / 5..w * 4 / 5).step_by(step).map(|x| (x, y)));
+    let max = (MAX_TRIM_MM * px_per_mm) as usize;
+    let soft = (SOFT_EDGE_MM * px_per_mm).ceil() as usize;
+    let gap_max = (GAP_MM * px_per_mm) as usize;
+    // From one side: the last flat line before an uneven stretch longer
+    // than a skewed edge (the picture), plus the soft edge.
+    let trim = |is_flat: &dyn Fn(usize) -> bool, n: usize, from_end: bool| -> Option<usize> {
+        let limit = max.min(n / 4);
+        let (mut last, mut gap) = (None, 0);
+        let mut k = 0;
+        while k < limit {
+            if is_flat(if from_end { n - 1 - k } else { k }) {
+                last = Some(k);
+                gap = 0;
+            } else {
+                gap += step;
+                if gap > gap_max {
+                    break;
+                }
+            }
+            k += step;
+        }
+        last.map(|l| (l + step + soft).min(limit))
+    };
+    Borders { sides: [trim(&col, w, false), trim(&col, w, true), trim(&row, h, false), trim(&row, h, true)], ..none }
+}
+
+/// The picture in a frame scan, from that frame alone.
+pub fn picture_bounds(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -> Rect {
+    borders(planes, w, h, dpi, black).rect()
+}
+
+/// `plane` (`w` wide) cut to `r`.
+pub fn crop_plane(plane: &[f32], w: usize, r: Rect) -> Vec<f32> {
+    let mut out = Vec::with_capacity(r.width * r.height);
+    for y in r.y..r.y + r.height {
+        out.extend_from_slice(&plane[y * w + r.x..y * w + r.x + r.width]);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A 300 dpi frame, 120 x 90 px: a textured picture with clear film
+    /// (base 0.8) on the left, the holder at the bottom. The sky is flat,
+    /// along the top and down into the picture on the left.
+    fn frame(sky_top: bool) -> (Vec<f32>, usize, usize) {
+        let (w, h) = (120, 90);
+        let plane = (0..w * h)
+            .map(|i| {
+                let (x, y) = (i % w, i / w);
+                let texture = ((x * 7 + y * 13) % 17) as f32 / 17.0;
+                if x < 12 {
+                    0.8
+                } else if y >= h - 10 {
+                    0.0008
+                } else if sky_top && (y < 15 || (x < 60 && y < 50)) {
+                    // A burnt-out sky: dense and flat, but not opaque.
+                    0.02
+                } else {
+                    0.1 + 0.5 * texture
+                }
+            })
+            .collect();
+        (plane, w, h)
+    }
+
+    #[test]
+    fn trims_film_and_holder() {
+        let (p, w, h) = frame(false);
+        let r = picture_bounds(&[&p], w, h, 300.0, &[0.0]);
+        // 12 px of film and 10 of holder, each plus 3 px of soft edge (0.2 mm).
+        assert_eq!(r, Rect { x: 15, y: 0, width: w - 15, height: h - 13 });
+        let c = crop_plane(&p, w, r);
+        assert_eq!(c.len(), r.width * r.height);
+        assert!(c.iter().all(|&v| v > 0.05 && v < 0.7));
+    }
+
+    #[test]
+    fn keeps_a_burnt_out_sky() {
+        let (p, w, h) = frame(true);
+        assert_eq!(picture_bounds(&[&p], w, h, 300.0, &[0.0]).y, 0);
+    }
+
+    #[test]
+    fn the_roll_s_picture_size_places_missing_edges() {
+        // 300 dpi: 11.8 px a mm. Three frames 200 x 150 px with a picture
+        // of 180 x 130 px (15.2 x 11.0 mm).
+        let b = |sides| Borders { width: 200, height: 150, dpi: 300.0, sides };
+        let roll = [
+            b([Some(10), Some(10), Some(10), Some(10)]),
+            b([Some(12), Some(8), Some(9), Some(11)]),
+            b([Some(10), None, Some(25), Some(10)]),
+        ];
+        let size = picture_size(&roll);
+        assert!((size.0.unwrap() - 180.0 * 25.4 / 300.0).abs() < 1e-9);
+        assert!((size.1.unwrap() - 130.0 * 25.4 / 300.0).abs() < 1e-9);
+        // The right edge at the size from the left one; the top was a flat
+        // sky (picture 115 px): the bottom kept, the top at the size.
+        assert_eq!(roll[2].place(size), Rect { x: 10, y: 10, width: 180, height: 130 });
+        // Nothing found: centred.
+        assert_eq!(b([None; 4]).place(size), Rect { x: 10, y: 10, width: 180, height: 130 });
+        // One frame or none with both edges: no size.
+        assert_eq!(picture_size(&roll[2..]), (None, None));
+        assert_eq!(roll[2].rect(), Rect { x: 10, y: 25, width: 190, height: 115 });
+    }
+
+    #[test]
+    fn a_frame_without_border_is_kept() {
+        let (w, h) = (100, 80);
+        let p: Vec<f32> = (0..w * h).map(|i| 0.1 + 0.5 * ((i * 7 % 13) as f32 / 13.0)).collect();
+        assert_eq!(picture_bounds(&[&p], w, h, 300.0, &[0.0]), Rect { x: 0, y: 0, width: w, height: h });
+        // A blank frame has no picture to tell its border from.
+        let clear = vec![0.8f32; w * h];
+        assert_eq!(picture_bounds(&[&clear], w, h, 300.0, &[0.0]), Rect { x: 0, y: 0, width: w, height: h });
+    }
+}

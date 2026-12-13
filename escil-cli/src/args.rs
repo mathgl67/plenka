@@ -231,6 +231,11 @@ pub(crate) struct ConvertArgs {
     /// side up: text reads backwards)
     #[arg(long, help_heading = "Geometry")]
     pub(crate) mirror: bool,
+    /// Crop to the picture: auto trims the clear film and the holder
+    /// around it (at most 3 mm a side), before the analysis; none keeps
+    /// the whole scan
+    #[arg(long, value_enum, default_value_t = CropArg::Auto, help_heading = "Geometry")]
+    pub(crate) crop: CropArg,
     /// Analyse and render each frame on its own instead of the whole roll
     /// with one film base, color balance and exposure
     #[arg(long, help_heading = "Output")]
@@ -401,6 +406,13 @@ impl ModeArg {
             (ModeArg::Gray, _) => Gray16,
         }
     }
+}
+
+/// `--crop`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum CropArg {
+    Auto,
+    None,
 }
 
 /// `--first`: a frame number, or after the frames already scanned.

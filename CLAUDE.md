@@ -69,6 +69,11 @@ Three crates (Cargo workspace):
 ### `filmscan`: processing, no hardware
 
 - **`frames`:** strip and frame detection on a 100 dpi linear preview.
+- **`crop`:** the picture in a frame scan (`--crop auto`): border lines
+  are flat and denser or clearer than the picture's middle; a roll's
+  frames share one picture size (`picture_size`, `Borders::place`).
+  `convert_roll` measures the borders in its analysis pass and places
+  them in the render pass; the converter's unit tests use `--crop none`.
 - **`negative`:** conversion in density space.
   - A `Collector` gathers film base and samples over all frames of a
     roll.

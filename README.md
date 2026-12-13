@@ -136,6 +136,7 @@ files are skipped, so a glob over the roll works.
 | `--film-gamma` | 0.6 | film contrast: lower gives more contrast |
 | `--black-clip`, `--white-clip` | 0.1 | percent of pixels clipped |
 | `--per-frame` | | one analysis per frame instead of one per roll |
+| `--crop auto\|none` | auto | cut each frame to the picture: trims the holder and the clear film around it (at most 2.5 mm a side), before the analysis; over a roll, the frames share one picture size, which places the edges a frame could not find |
 | `--rotate 180,90,...` | 0 | clockwise, one angle per frame, the last one repeats |
 | `--mirror` | | flip left-right first, for film scanned emulsion side up (text reads backwards) |
 | `--neutral-mids 0..1` | 1 | color: make the near-gray midtones neutral by adjusting each channel's contrast (removes midtone casts; strongly colored subjects do not count); 0 uses the density ranges only |
