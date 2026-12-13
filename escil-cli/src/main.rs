@@ -778,6 +778,12 @@ mod tests {
     }
 
     #[test]
+    fn mirror() {
+        assert_eq!(super::mirror_plane(3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0], true), vec![3.0, 2.0, 1.0, 6.0, 5.0, 4.0]);
+        assert_eq!(super::mirror_plane(3, vec![1.0, 2.0, 3.0], false), vec![1.0, 2.0, 3.0]);
+    }
+
+    #[test]
     fn rotations() {
         // 3 x 2:  a b c / d e f
         let p = vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
@@ -809,6 +815,14 @@ struct ConvertArgs {
     /// instead of clipping; 1 disables it
     #[arg(long, default_value_t = 0.6)]
     shoulder: f32,
+    /// Color correction in stops per channel, r,g,b, on top of the automatic
+    /// balance (e.g. 0,-0.2,0 removes green; +0.1,0,-0.1 warms)
+    #[arg(long, value_parser = parse_rgb, allow_hyphen_values = true)]
+    balance: Option<[f32; 3]>,
+    /// Mirror the positive left-right before rotating (film scanned emulsion
+    /// side up: text reads backwards)
+    #[arg(long)]
+    mirror: bool,
     /// Analyse and render each frame on its own instead of the whole roll
     /// with one film base, color balance and exposure
     #[arg(long)]
@@ -911,7 +925,7 @@ fn bw_params(a: &ConvertArgs) -> filmscan::negative::BwParams {
         film_gamma: a.film_gamma,
         black_clip: a.black_clip / 100.0,
         white_clip: a.white_clip / 100.0,
-        tone: filmscan::negative::Tone { exposure: a.exposure.0, shoulder: a.shoulder, ..Default::default() },
+        tone: filmscan::negative::Tone { exposure: a.exposure.0, shoulder: a.shoulder, balance: a.balance.unwrap_or([0.0; 3]), ..Default::default() },
         ..Default::default()
     }
 }
@@ -1035,12 +1049,12 @@ fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<()> {
             if a.dust {
                 run_dust(&mut positive, &a.dust_args);
             }
-            let (ow, oh, data) = rotate_plane(w, h, positive.data, rot);
+            let (ow, oh, data) = rotate_plane(w, h, mirror_plane(w, positive.data, a.mirror), rot);
             write_plane(ow, oh, &data, a.out_depth, img.resolution, &f.output)?;
             eprintln!("  positive {} x {} px in {:.1} s -> {}", ow, oh, start.elapsed().as_secs_f64(), f.output.display());
             return Ok(());
         }
-        let mut it = out.into_iter().map(|d| rotate_plane(w, h, d, rot));
+        let mut it = out.into_iter().map(|d| rotate_plane(w, h, mirror_plane(w, d, a.mirror), rot));
         let ((ow, oh, r), (_, _, g), (_, _, b)) = (it.next().unwrap(), it.next().unwrap(), it.next().unwrap());
         let n = ow * oh;
         let (color, bytes) = if a.out_depth == 8 {
@@ -1253,6 +1267,14 @@ fn parse_rotation(s: &str) -> std::result::Result<u16, String> {
 }
 
 /// Rotate a single-channel plane clockwise.
+/// Mirror a plane left-right when `on`.
+fn mirror_plane(w: usize, mut data: Vec<f32>, on: bool) -> Vec<f32> {
+    if on {
+        data.chunks_mut(w).for_each(|row| row.reverse());
+    }
+    data
+}
+
 fn rotate_plane(w: usize, h: usize, data: Vec<f32>, degrees: u16) -> (usize, usize, Vec<f32>) {
     match degrees {
         90 => {

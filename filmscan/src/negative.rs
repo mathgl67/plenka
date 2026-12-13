@@ -50,17 +50,20 @@ pub struct Tone {
     /// Shoulder knee: output values above it are rolled off smoothly
     /// toward 1 instead of clipping. 1 or more disables the shoulder.
     pub shoulder: f32,
+    /// Color correction in stops per channel (R, G, B), on top of the
+    /// automatic balance: +0.1 on red warms the picture. Ignored for B&W.
+    pub balance: [f32; 3],
 }
 
 impl Default for Tone {
     fn default() -> Self {
-        Tone { exposure: None, key: 0.18, shoulder: 0.6 }
+        Tone { exposure: None, key: 0.18, shoulder: 0.6, balance: [0.0; 3] }
     }
 }
 
 impl Tone {
     /// White point = brightest highlight, no shoulder: the plain mapping.
-    pub const NONE: Tone = Tone { exposure: Some(0.0), key: 0.18, shoulder: 1.0 };
+    pub const NONE: Tone = Tone { exposure: Some(0.0), key: 0.18, shoulder: 1.0, balance: [0.0; 3] };
 }
 
 /// Automatic exposure range, in stops.
@@ -316,7 +319,8 @@ impl Analysis {
 
     /// Render one channel of a frame to sRGB-encoded values.
     pub fn render(&self, c: usize, plane: &[f32], black: f32, tone: &Tone) -> Vec<f32> {
-        let k = 2f32.powf(self.exposure);
+        let balance = if self.bases.len() == 3 { tone.balance[c] } else { 0.0 };
+        let k = 2f32.powf(self.exposure + balance);
         let base = self.bases[c];
         plane.iter().map(|&v| srgb_encode(shoulder(self.linear(c, density(unblack(v, black), base)) * k, tone.shoulder))).collect()
     }

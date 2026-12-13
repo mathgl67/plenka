@@ -112,6 +112,8 @@ files are skipped, so a glob over the roll works.
 | `--black-clip`, `--white-clip` | 0.1 | percent of pixels clipped |
 | `--per-frame` | | one analysis per frame instead of one per roll |
 | `--rotate 180,90,...` | 0 | clockwise, one angle per frame, the last one repeats |
+| `--mirror` | | flip left-right first, for film scanned emulsion side up (text reads backwards) |
+| `--balance r,g,b` | 0,0,0 | color correction in stops on top of the automatic balance, e.g. `0.1,-0.15,0` removes a green cast |
 | `--black r,g,b` | measured | scanner black level; `scan-frames` measures it on the holder |
 | `--ice-width`, `--ice-threshold` | 0.4 mm, 0.08 | infrared cleaning |
 | `--dust`, `--dust-size`, `--dust-strength` | | B&W dust removal |
