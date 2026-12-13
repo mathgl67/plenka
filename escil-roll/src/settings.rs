@@ -330,6 +330,11 @@ pub struct ConvertArgs {
     /// notes per frame…): a TOML file; default: roll.toml next to the scans
     #[arg(long, value_name = "TOML", help_heading = "Contact sheet")]
     pub roll: Option<PathBuf>,
+    /// The roll's settings: a TOML file of these options for the roll, and
+    /// [frames.N] tables for a frame's own; default: escil.toml next to
+    /// the scans. Options given here override the file's roll settings
+    #[arg(long, value_name = "TOML", help_heading = "Output")]
+    pub settings: Option<PathBuf>,
     /// Frames per strip on the contact sheet, for scans that do not record
     /// their place in the holder (made before escil recorded it); default:
     /// from the frame size (6 for 24x36, 12 for half frames, 3 for 6x7…)

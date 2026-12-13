@@ -124,7 +124,10 @@ enum DevCommand {
 }
 
 fn main() -> Result<()> {
-    let cli = Cli::parse();
+    // The matches too: which conversion options were given, over the
+    // roll's settings file.
+    let matches = <Cli as clap::CommandFactory>::command().get_matches();
+    let cli = <Cli as clap::FromArgMatches>::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
     // Everything the work reports is printed on stderr.
     let r = &escil_roll::progress::Stderr;
     match cli.command {
@@ -155,7 +158,8 @@ fn main() -> Result<()> {
         }
         Command::Convert { inputs, output, no_ice, frame_size, mut convert } => {
             convert.frame_size = frame_size;
-            convert::convert_files(inputs, output, no_ice, &convert, r)
+            let given = matches.subcommand_matches("convert").map(escil_roll::settings_file::Layer::given).unwrap_or_default();
+            convert::convert_files(inputs, output, no_ice, &convert, &given, r)
         }
         Command::Dust { input, output, mask, dust } => {
             let img = tiff::read(&input).with_context(|| format!("read {}", input.display()))?;

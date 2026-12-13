@@ -6,6 +6,7 @@ use crate::imageops::*;
 use crate::output::*;
 use crate::scanning::*;
 use crate::progress::{Cancelled, Event, Pass, Report};
+use crate::settings_file::{Layer, SettingsFile};
 use crate::tiff;
 use anyhow::{bail, Context, Result};
 use escil::esci::job::ColorFormat;
@@ -63,6 +64,9 @@ pub struct RollFrame {
     pub output: PathBuf,
     /// The infrared defects, when already found (by `scan-frames`).
     pub mask: Option<Vec<u8>>,
+    /// The frame's own settings, when it has some (`[frames.N]` of the
+    /// settings file): the roll's with the frame's differences.
+    pub args: Option<ConvertArgs>,
 }
 
 impl RollFrame {
@@ -267,6 +271,7 @@ fn check_base(channels: usize, a: &ConvertArgs, r: &dyn Report) -> Result<()> {
 /// The analysis pass on one frame of a roll: load it (infrared cleaning,
 /// deskew, borders) and keep what the roll's analysis needs.
 pub fn measure_frame(f: &RollFrame, a: &ConvertArgs, r: &dyn Report) -> Result<Measured> {
+    let a = f.args.as_ref().unwrap_or(a);
     let frame = load_frame(f, a, f.mask.as_deref(), None, r)?;
     check_base(frame.planes.len(), a, r)?;
     let mut samples = collector(&frame.planes, a);
@@ -363,7 +368,16 @@ pub fn convert_roll(frames: &[RollFrame], a: &ConvertArgs, r: &dyn Report) -> Re
         let start = Instant::now();
         let f = &frames[i];
         let number = crate::roll::frame_number(&f.input, i);
-        let mut done = render(frame, an, rotation, f.format(a), a, number, r)?;
+        // A frame's own exposure replaces the roll's.
+        let own;
+        let an = match f.args.as_ref().and_then(|fa| fa.exposure.0) {
+            Some(x) => {
+                own = filmscan::negative::Analysis { exposure: x, ..an.clone() };
+                &own
+            }
+            None => an,
+        };
+        let mut done = render(frame, an, rotation, f.format(a), f.args.as_ref().unwrap_or(a), number, r)?;
         write_positive(&done, f, a, &roll, number, i, start, r)?;
         tiles.extend(done.tile.take());
         Ok(done.dirt)
@@ -374,12 +388,13 @@ pub fn convert_roll(frames: &[RollFrame], a: &ConvertArgs, r: &dyn Report) -> Re
         // Each frame alone, read once.
         for (i, f) in frames.iter().enumerate() {
             frame_event(r, Pass::Render, i, frames.len(), f)?;
-            let frame = load_frame(f, a, f.mask.as_deref(), None, r)?;
-            check_base(frame.planes.len(), a, r)?;
-            let mut col = collector(&frame.planes, a);
+            let fa = f.args.as_ref().unwrap_or(a);
+            let frame = load_frame(f, fa, f.mask.as_deref(), None, r)?;
+            check_base(frame.planes.len(), fa, r)?;
+            let mut col = collector(&frame.planes, fa);
             col.add(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize);
-            let an = col.analyze(&bw_params(a), a.base.as_ref().map(|b| &b.0[..]));
-            report_analysis(&an, a, r);
+            let an = col.analyze(&bw_params(fa), fa.base.as_ref().map(|b| &b.0[..]));
+            report_analysis(&an, fa, r);
             let rotation = rotations(a, &[side_light(&frame)], frames, i, r)[0];
             let ice_dirt = frame.dirt;
             dirt.push(finish(i, frame, &an, rotation)?.or(ice_dirt));
@@ -402,7 +417,7 @@ pub fn convert_roll(frames: &[RollFrame], a: &ConvertArgs, r: &dyn Report) -> Re
     for (i, f) in frames.iter().enumerate() {
         frame_event(r, Pass::Render, i, frames.len(), f)?;
         let m = &measured[i];
-        let frame = load_frame(f, a, m.mask.as_deref(), roll_an.picture(m), r)?;
+        let frame = load_frame(f, f.args.as_ref().unwrap_or(a), m.mask.as_deref(), roll_an.picture(m), r)?;
         if let Some(adapted) = &roll_an.adapted {
             report_adapted(&roll_an.analysis, &adapted[i], r);
         }
@@ -466,7 +481,7 @@ fn rotations(a: &ConvertArgs, lights: &[[f64; 4]], frames: &[RollFrame], first: 
     use crate::settings::Rotate;
     let o = filmscan::orient::orient(lights, a.mirror);
     let number = |i: usize| crate::roll::frame_number(&frames[first + i].input, first + i);
-    let rotation = |i: usize| a.rotation(first + i, number(i));
+    let rotation = |i: usize| frames[first + i].args.as_ref().unwrap_or(a).rotation(first + i, number(i));
     let auto: Vec<usize> = (0..lights.len()).filter(|&i| rotation(i) == Rotate::Auto).collect();
     if !auto.is_empty() {
         let (left, right) = o.votes;
@@ -647,7 +662,9 @@ pub fn extra_path(positive: &std::path::Path, e: &crate::settings::Extra) -> Pat
 
 /// `escil convert`: the scans (skipping `*-ir` and `*-positive` files) as
 /// one roll, each with the infrared pass found next to it unless `no_ice`.
-pub fn convert_files(inputs: Vec<PathBuf>, output: PathBuf, no_ice: bool, args: &ConvertArgs, r: &dyn Report) -> Result<()> {
+/// `given`: the options given on the command line, over the roll's
+/// settings file if there is one.
+pub fn convert_files(inputs: Vec<PathBuf>, output: PathBuf, no_ice: bool, args: &ConvertArgs, given: &Layer, r: &dyn Report) -> Result<()> {
     let stem = |p: &PathBuf| p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     // Not scans: infrared passes, positives and their reduced copies
     // (`<name>-positive-<PX>`).
@@ -659,9 +676,31 @@ pub fn convert_files(inputs: Vec<PathBuf>, output: PathBuf, no_ice: bool, args: 
     if inputs.len() > 1 && !output.is_dir() {
         bail!("with several inputs, -o must be an existing directory");
     }
+    // The roll's settings file, under the command line's options.
+    let file = match inputs.first() {
+        Some(first) => SettingsFile::find(args.settings.as_deref(), first)?,
+        None => None,
+    };
+    let (args, mut own) = match file {
+        Some(file) => {
+            let name = file.path.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
+            r.line(format!("Settings: {name}"));
+            for (n, t) in &file.frames {
+                let own: Vec<String> = t.iter().map(|(k, v)| format!("{k} = {v}")).collect();
+                r.line(format!("  frame {n}: {}", own.join(", ")));
+            }
+            let mut res = file.resolve(given, &name)?;
+            res.roll.frame_size = args.frame_size;
+            res.frames.values_mut().for_each(|f| f.frame_size = args.frame_size);
+            (res.roll, res.frames)
+        }
+        None => (args.clone(), Default::default()),
+    };
+    let args = &args;
     let frames: Vec<RollFrame> = inputs
         .iter()
-        .map(|input| RollFrame {
+        .enumerate()
+        .map(|(i, input)| RollFrame {
             input: input.clone(),
             ir: Some(ir_path(input)).filter(|p| !no_ice && p.exists()),
             output: if output.is_dir() {
@@ -670,6 +709,7 @@ pub fn convert_files(inputs: Vec<PathBuf>, output: PathBuf, no_ice: bool, args: 
                 output.clone()
             },
             mask: None,
+            args: own.remove(&crate::roll::frame_number(input, i)),
         })
         .collect();
     for f in frames.iter().filter(|f| f.ir.is_some()) {
@@ -747,8 +787,8 @@ mod tests {
         save(&ir, &d.join("a-ir.tiff"));
         save(&f2, &d.join("b.tiff"));
         let frames = [
-            RollFrame { input: d.join("a.tiff"), ir: Some(d.join("a-ir.tiff")), output: d.join("a-positive.tiff"), mask: None },
-            RollFrame { input: d.join("b.tiff"), ir: None, output: d.join("b-positive.jpg"), mask: None },
+            RollFrame { input: d.join("a.tiff"), ir: Some(d.join("a-ir.tiff")), output: d.join("a-positive.tiff"), mask: None, args: None },
+            RollFrame { input: d.join("b.tiff"), ir: None, output: d.join("b-positive.jpg"), mask: None, args: None },
         ];
         let dirt = convert_roll(&frames, &args(&["--rotate", "0,90"]), &crate::progress::Stderr).unwrap();
         assert!(matches!(dirt[0], Some(Dirt::Infrared(p)) if (p - 100.0 * 16.0 / (w * h) as f64).abs() < 1e-9), "{dirt:?}");
@@ -772,7 +812,7 @@ mod tests {
         // pass is not read again, and nothing is measured.
         let mut known = vec![0u8; (w * h) as usize];
         known[52 * w as usize + 42] = 255;
-        let again = [RollFrame { input: d.join("a.tiff"), ir: Some(d.join("missing-ir.tiff")), output: d.join("c.tiff"), mask: Some(known) }];
+        let again = [RollFrame { input: d.join("a.tiff"), ir: Some(d.join("missing-ir.tiff")), output: d.join("c.tiff"), mask: Some(known), args: None }];
         assert!(convert_roll(&again, &args(&[]), &crate::progress::Stderr).unwrap()[0].is_none());
 
         // A color film base is one transmission per channel.
@@ -808,6 +848,7 @@ mod tests {
             ir: ir.then(|| d.join("a-ir.tiff")),
             output: d.join(out),
             mask: None,
+            args: None,
         };
         // Positives under their own names: the negatives stay for the DNGs.
         let color = |ext: &str| [frame("a.tiff", true, &format!("a-pos.{ext}")), frame("b.tiff", false, &format!("b-pos.{ext}"))];
@@ -843,15 +884,15 @@ mod tests {
         std::fs::create_dir(&out).unwrap();
         let inputs: Vec<PathBuf> = ["a.tiff", "a-ir.tiff", "b.tiff", "b-positive.tiff"].iter().map(|n| d.join(n)).collect();
         // Several inputs need a directory.
-        let err = convert_files(inputs.clone(), d.join("one.tiff"), false, &args(&[]), &crate::progress::Stderr).unwrap_err();
+        let err = convert_files(inputs.clone(), d.join("one.tiff"), false, &args(&[]), &Layer::default(), &crate::progress::Stderr).unwrap_err();
         assert!(err.to_string().contains("directory"), "{err}");
         // The infrared pass and an earlier positive are not inputs.
-        convert_files(inputs, out.clone(), false, &args(&["--format", "jpeg"]), &crate::progress::Stderr).unwrap();
+        convert_files(inputs, out.clone(), false, &args(&["--format", "jpeg"]), &Layer::default(), &crate::progress::Stderr).unwrap();
         let mut names: Vec<String> = std::fs::read_dir(&out).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         names.sort();
         assert_eq!(names, ["a-positive.jpg", "b-positive.jpg"]);
         // One input: -o is the file.
-        convert_files(vec![d.join("b.tiff")], d.join("single.tiff"), true, &args(&[]), &crate::progress::Stderr).unwrap();
+        convert_files(vec![d.join("b.tiff")], d.join("single.tiff"), true, &args(&[]), &Layer::default(), &crate::progress::Stderr).unwrap();
         assert_eq!(tiff::read(&d.join("single.tiff")).unwrap().width, w);
         std::fs::remove_dir_all(&d).unwrap();
     }
@@ -864,7 +905,7 @@ mod tests {
         save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, 0.0)), &d.join("a.tiff"));
         save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, -0.2)), &d.join("b.tiff"));
         let frames = |out: &str| -> Vec<RollFrame> {
-            ["a", "b"].iter().map(|n| RollFrame { input: d.join(format!("{n}.tiff")), ir: None, output: d.join(format!("{n}-{out}.tiff")), mask: None }).collect()
+            ["a", "b"].iter().map(|n| RollFrame { input: d.join(format!("{n}.tiff")), ir: None, output: d.join(format!("{n}-{out}.tiff")), mask: None, args: None }).collect()
         };
         // Both passes go through the frames in order; each positive is
         // reported as the command line prints it.
@@ -888,7 +929,7 @@ mod tests {
         save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, 0.0)), &d.join("a.tiff"));
         save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, -0.4)), &d.join("b.tiff"));
         let frames: Vec<RollFrame> =
-            ["a", "b"].iter().map(|n| RollFrame { input: d.join(format!("{n}.tiff")), ir: None, output: d.join(format!("{n}-pos.tiff")), mask: None }).collect();
+            ["a", "b"].iter().map(|n| RollFrame { input: d.join(format!("{n}.tiff")), ir: None, output: d.join(format!("{n}-pos.tiff")), mask: None, args: None }).collect();
         let a = args(&["--adapt", "0.5", "--rotate", "90"]);
         convert_roll(&frames, &a, &Stderr).unwrap();
         // The interface's way: measure each frame (kept), analyse the
@@ -910,6 +951,36 @@ mod tests {
     }
 
     #[test]
+    fn the_settings_file_sets_the_roll_and_a_frame() {
+        let d = tmp_dir("settings-file");
+        let (w, h) = (120, 80);
+        for n in ["01", "02"] {
+            save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, 0.0)), &d.join(format!("r-{n}.tiff")));
+        }
+        let out = d.join("out");
+        std::fs::create_dir(&out).unwrap();
+        let inputs = || vec![d.join("r-01.tiff"), d.join("r-02.tiff")];
+        let mean = |name: &str| {
+            let img = tiff::read(&out.join(name)).unwrap();
+            let g = crate::imageops::to_gray(&img);
+            (img.width, img.height, g.data.iter().sum::<f32>() / g.data.len() as f32)
+        };
+        convert_files(inputs(), out.clone(), true, &args(&[]), &Layer::default(), &Stderr).unwrap();
+        let (_, _, plain) = mean("r-02-positive.tiff");
+        // The roll turned, frame 2 kept upright and brighter.
+        std::fs::write(d.join("escil.toml"), "crop = \"none\"\nrotate = 90\n[frames.2]\nrotate = 0\nexposure = 1.5\n").unwrap();
+        convert_files(inputs(), out.clone(), true, &args(&[]), &Layer::default(), &Stderr).unwrap();
+        assert_eq!(mean("r-01-positive.tiff").0, h);
+        let (bw, _, bright) = mean("r-02-positive.tiff");
+        assert!(bw == w && bright > plain + 0.05, "{bw} {bright} {plain}");
+        // The command line's options set the roll over the file's.
+        let given = Layer::given(&<crate::testcli::Convert as clap::CommandFactory>::command().try_get_matches_from(["escil", "x", "-o", "y", "--rotate", "180"]).unwrap());
+        convert_files(inputs(), out.clone(), true, &args(&[]), &given, &Stderr).unwrap();
+        assert_eq!(mean("r-01-positive.tiff").0, w);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
     fn reduced_outputs_instead_and_besides() {
         let d = tmp_dir("reduced");
         let (w, h) = (240, 160);
@@ -917,7 +988,7 @@ mod tests {
         let out = d.join("out");
         std::fs::create_dir(&out).unwrap();
         // Instead: the positive itself at 120 px; besides: a JPEG at 60 px.
-        convert_files(vec![d.join("a.tiff")], out.clone(), true, &args(&["--resize", "120", "--extra", "jpeg:60"]), &crate::progress::Stderr).unwrap();
+        convert_files(vec![d.join("a.tiff")], out.clone(), true, &args(&["--resize", "120", "--extra", "jpeg:60"]), &Layer::default(), &crate::progress::Stderr).unwrap();
         let pos = tiff::read(&out.join("a-positive.tiff")).unwrap();
         assert_eq!((pos.width, pos.height, pos.resolution), (120, 80, 1200));
         assert!(out.join("a-positive-60.jpg").exists());
@@ -927,12 +998,13 @@ mod tests {
             out.clone(),
             true,
             &args(&["--extra", "tiff:1000", "--format", "tiff"]),
+            &Layer::default(),
         &crate::progress::Stderr, )
         .unwrap();
         let copy = tiff::read(&out.join("a-positive-1000.tiff")).unwrap();
         assert_eq!((copy.width, copy.height), (w, h));
         // DNG stays full size.
-        let err = convert_files(vec![d.join("a.tiff")], out.join("a.dng"), true, &args(&["--resize", "100"]), &crate::progress::Stderr).unwrap_err();
+        let err = convert_files(vec![d.join("a.tiff")], out.join("a.dng"), true, &args(&["--resize", "100"]), &Layer::default(), &crate::progress::Stderr).unwrap_err();
         assert!(err.to_string().contains("DNG"), "{err}");
         std::fs::remove_dir_all(&d).unwrap();
     }
@@ -949,7 +1021,7 @@ mod tests {
         }
         std::fs::write(d.join("roll.toml"), "lang = \"fr\"\nnumber = \"2026-014\"\n[frames.2]\nnote = \"La vache\"\n").unwrap();
         let frames: Vec<RollFrame> = (1..=3)
-            .map(|n| RollFrame { input: d.join(format!("roll-{n:02}.tiff")), ir: None, output: d.join(format!("{n}-pos.tiff")), mask: None })
+            .map(|n| RollFrame { input: d.join(format!("roll-{n:02}.tiff")), ir: None, output: d.join(format!("{n}-pos.tiff")), mask: None, args: None })
             .collect();
         let sheet = d.join("sheet.pdf");
         convert_roll(&frames, &args(&["--contact", sheet.to_str().unwrap()]), &crate::progress::Stderr).unwrap();
@@ -980,7 +1052,7 @@ mod tests {
         let has = |path: &std::path::Path, s: &str| std::fs::read(path).unwrap().windows(s.len()).any(|x| x == s.as_bytes());
         let frames = |ext: &str| -> Vec<RollFrame> {
             (1..=2)
-                .map(|n| RollFrame { input: d.join(format!("roll-{n:02}.tiff")), ir: None, output: d.join(format!("{n}.{ext}")), mask: None })
+                .map(|n| RollFrame { input: d.join(format!("roll-{n:02}.tiff")), ir: None, output: d.join(format!("{n}.{ext}")), mask: None, args: None })
                 .collect()
         };
         // No roll file: no XMP.
@@ -1011,7 +1083,7 @@ mod tests {
         }
         let frames: Vec<RollFrame> = ["1", "2"]
             .iter()
-            .map(|n| RollFrame { input: d.join(format!("{n}.tiff")), ir: None, output: d.join(format!("{n}-pos.tiff")), mask: None })
+            .map(|n| RollFrame { input: d.join(format!("{n}.tiff")), ir: None, output: d.join(format!("{n}-pos.tiff")), mask: None, args: None })
             .collect();
         let dirt = convert_roll(&frames, &args(&["--dust", "--output-depth", "8"]), &crate::progress::Stderr).unwrap();
         assert!(dirt.iter().all(|d| matches!(d, Some(Dirt::Specks(n)) if *n > 0.0)), "{dirt:?}");
@@ -1026,7 +1098,7 @@ mod tests {
         let (w, h) = (200, 120);
         let img = image16(w, h, 1, |x, y, _| negative(x, y, 1, w, 0.0));
         save(&img, &d.join("bw.tiff"));
-        let frames = [RollFrame { input: d.join("bw.tiff"), ir: None, output: d.join("bw.dng"), mask: None }];
+        let frames = [RollFrame { input: d.join("bw.tiff"), ir: None, output: d.join("bw.dng"), mask: None, args: None }];
         let dirt = convert_roll(&frames, &args(&["--dust", "--rotate", "270"]), &crate::progress::Stderr).unwrap();
         assert!(matches!(dirt[0], Some(Dirt::Specks(_))));
         let dng = std::fs::read(d.join("bw.dng")).unwrap();

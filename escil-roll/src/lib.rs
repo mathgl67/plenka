@@ -3,6 +3,7 @@
 //!
 //! - [`settings`]: the conversion, scan and detection settings (they are
 //!   also the command line's flags, with their help).
+//! - [`settings_file`]: `escil.toml`, a roll's settings and its frames'.
 //! - [`scanning`]: `scan` and `scan-frames` on any transport; [`device`]
 //!   opens the scanner.
 //! - [`convert`]: a roll's two-pass conversion (analysis, then render).
@@ -23,6 +24,7 @@ pub mod progress;
 pub mod roll;
 pub mod scanning;
 pub mod settings;
+pub mod settings_file;
 #[cfg(test)]
 mod testutil;
 pub mod tiff;

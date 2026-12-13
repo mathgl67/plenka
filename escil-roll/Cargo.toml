@@ -11,7 +11,7 @@ filmscan.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 jpeg-encoder = "0.7.1"
-toml = { version = "1.2.3", default-features = false, features = ["std", "serde", "parse"] }
+toml = { version = "1.2.3", default-features = false, features = ["std", "serde", "parse", "display"] }
 
 [dev-dependencies]
 escil = { workspace = true, features = ["mock"] }

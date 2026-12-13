@@ -206,6 +206,35 @@ A whole roll is analysed together (film base, color balance, exposure),
 like prints made at one enlarger setting; `--per-frame` analyses each
 frame on its own.
 
+### Settings file
+
+A roll's settings can be kept in `escil.toml` next to its scans (or a
+file given with `--settings`), so that a later `escil convert` renders the
+roll the same way. The keys are the options above without their `--`, and
+`[frames.N]` holds what a frame does differently (N is the number in its
+file name):
+
+```toml
+contrast = 0.1
+rotate = "auto"
+extra = ["jpeg:2048", "jpeg:800"]   # an option given several times
+dust = true                         # a switch
+
+[frames.7]
+exposure = 1.2   # this frame only
+rotate = 180
+dust = false
+```
+
+Options given on the command line replace the file's roll settings; a
+frame's own values still win. A frame may set how it is rendered:
+`exposure`, `shoulder`, `balance`, `contrast`, `saturation`, `local`,
+`grain`, `color-noise`, the `sharpen` options, `crop`, `deskew`,
+`rotate`, `mirror`, the `ice` and `dust` options. The rest (the roll's
+analysis, the outputs) is the roll's. A key that is not an option, or a
+value the option refuses, stops the conversion with its place in the
+file. `scan-frames --convert` does not read it yet.
+
 ## Contact sheet
 
 `--contact sheet.pdf` (with `convert`, or `scan-frames --convert`) also

@@ -357,7 +357,7 @@ pub fn scan_frames_with<T: Transport>(s: &mut Esci<T>, a: &ScanFramesArgs, scann
     if convert {
         for (n, input) in earlier.into_iter().filter(|(n, _)| *n < first) {
             let ir = Some(ir_path(&input)).filter(|p| p.exists());
-            scanned.push(RollFrame { output: positive(n), input, ir, mask: None });
+            scanned.push(RollFrame { output: positive(n), input, ir, mask: None, args: None });
         }
     }
     // How dusty each frame is (infrared, measured right after its scan),
@@ -431,6 +431,7 @@ pub fn scan_frames_with<T: Transport>(s: &mut Esci<T>, a: &ScanFramesArgs, scann
                 input: out,
                 // Found above: the conversion repairs without detecting again.
                 mask,
+                args: None,
             });
         }
     }

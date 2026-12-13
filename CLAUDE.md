@@ -146,6 +146,11 @@ a library (the GUI is to use it too).
 - **`xmp.rs`:** the XMP packet of each positive from `roll.toml` (tag 700
   in TIFF and DNG, APP1 in JPEG); standard properties, plus film and
   development in escil's namespace.
+- **`settings_file.rs`:** `escil.toml`, the roll's settings: keys are
+  `convert`'s long option names, parsed by the same clap parsers
+  (`Layer` → tokens → `ConvertArgs`; `ConvertArgs::default()` is the
+  same). Defaults < file < command line (`Layer::given`) < `[frames.N]`
+  (`PER_FRAME` keys only), resolved into `RollFrame::args`.
 - **`progress.rs`:** work reports through `&dyn Report` (`Event`s,
   `cancelled()`), never `eprintln!`; the CLI passes `Stderr`, which prints
   what `escil` always printed. A cancelled job ends with `Cancelled`.

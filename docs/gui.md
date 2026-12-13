@@ -124,10 +124,14 @@ In this order; each step keeps the command line's outputs byte-identical.
    turned) and `write_positive`. Changing a frame's measurement or
    adding one only re-runs `analyse_roll`, which is fast
    (`Collector::merge`).
-4. **Settings as data.** `ConvertArgs` has defaults (`Default`), and the
-   roll and frame settings serialize to the settings file (serde), with
-   per-frame overrides. The command line keeps its flags; they override
-   the file.
+4. **Done: settings as data** (`settings_file.rs`). `ConvertArgs` has
+   `Default` (the command line's). The settings file, `escil.toml` next
+   to the scans, holds the roll's options by their long names and
+   `[frames.N]` tables of a frame's own (render options only); values go
+   through the command line's parsers, not serde, so the checks and the
+   help are shared. The command line's options override the file's roll
+   settings, a frame's own win; `RollFrame::args` carries them. The
+   interface edits `SettingsFile`'s tables, saves them and resolves.
 5. **Scanning as steps.** `scan_frames_with` split likewise: preview and
    detection, then scanning a given list of frames, with events, so the
    interface can show and correct the frames in between.
