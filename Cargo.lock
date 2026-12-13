@@ -1221,6 +1221,7 @@ dependencies = [
  "filmscan",
  "jpeg-encoder",
  "toml",
+ "toml_edit",
 ]
 
 [[package]]
@@ -3587,6 +3588,7 @@ dependencies = [
  "indexmap",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 

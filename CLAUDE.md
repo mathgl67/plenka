@@ -149,7 +149,8 @@ a library (the GUI is to use it too).
   writes in each raw TIFF), cropped to the picture, strips turned by a
   roll vote. **`pdf.rs`:** the minimal one-page PDF writer it uses
   (JPEG images, Helvetica text). **`roll.rs`:** `roll.toml`, the optional
-  roll information (fields, `[frames.N]`, labels in English or French).
+  roll information (fields, `[frames.N]`, labels in English or French);
+  `RollFile` edits it as a `toml_edit` document (the GUI's Information tab).
 - **`xmp.rs`:** the XMP packet of each positive from `roll.toml` (tag 700
   in TIFF and DNG, APP1 in JPEG); standard properties, plus film and
   development in escil's namespace.
@@ -183,6 +184,8 @@ a library (the GUI is to use it too).
   size once the previews are done, in 2048 px tiles and halved levels
   (egui-wgpu makes no mipmaps: a large texture drawn small aliases);
   the scan view draws `Proxy::whole` with `RollAnalysis::picture`.
+  The Information tab edits `roll.toml` through `roll::RollFile`
+  (`toml_edit`: comments, order and untouched values kept).
 - **Tests:** `egui_kittest` runs the app without a window (`settle`
   steps it until the work is done). `a_frame_gets_its_own_exposure`
   clicks through the settings. `shots` (ignored) renders the window with

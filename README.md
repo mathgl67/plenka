@@ -256,9 +256,15 @@ whole frame; ← and → go to the previous and next frame. **Scan** (S)
 shows the negative as scanned, straightened, with the picture's place
 outlined and the rest darkened: how the crop fell. Escape or **Light
 table** returns.
-**Save settings** writes them to the roll's `escil.toml`, which
-`escil convert` reads too; **Export positives** writes the positives in
-`positives/` as `escil convert` would. Scanning from the interface comes
+The **Information** tab edits what is known about the roll and the
+selected frame (the fields of `roll.toml`, below): a frame's field shows
+the roll's value faintly until the frame sets its own; lists are
+comma-separated. The file keeps its comments and layout.
+**Save** writes the settings to the roll's `escil.toml`, which
+`escil convert` reads too, and the information to `roll.toml`;
+**Export positives** writes the positives in `positives/` as
+`escil convert` would (saving the information first: it goes into each
+positive). Scanning from the interface comes
 later.
 
 ## Contact sheet

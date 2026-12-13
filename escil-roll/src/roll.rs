@@ -68,6 +68,18 @@ pub static FIELDS: &[Field] = &[
 ];
 
 impl Field {
+    /// The field's name in an interface, in English (plural for a list).
+    pub fn title(&self) -> &'static str {
+        match self.key {
+            "number" => "Number",
+            "description" => "Description",
+            "aperture" => "Aperture",
+            "speed" => "Speed",
+            _ if self.list => self.labels[0].1,
+            _ => self.labels[0].0,
+        }
+    }
+
     /// Label for `n` values in `lang`.
     pub fn label(&self, lang: Lang, n: usize) -> &'static str {
         let (one, many) = self.labels[lang as usize];
@@ -249,6 +261,170 @@ impl Roll {
     }
 }
 
+/// The name of the roll file next to the scans.
+pub const FILE_NAME: &str = "roll.toml";
+
+/// A roll file to edit: its text as a document, so that what is not
+/// changed (comments, order, layout, numbers and dates) stays as written.
+/// Values are edited as text; a list's items are separated by commas.
+pub struct RollFile {
+    doc: toml_edit::DocumentMut,
+}
+
+/// An item's value as text (lists joined by commas).
+fn item_text(item: &toml_edit::Item) -> Option<String> {
+    fn value_text(v: &toml_edit::Value) -> Option<String> {
+        use toml_edit::Value as V;
+        Some(match v {
+            V::String(s) => s.value().trim().to_string(),
+            V::Integer(i) => i.value().to_string(),
+            V::Float(x) => x.value().to_string(),
+            V::Boolean(b) => b.value().to_string(),
+            V::Datetime(d) => d.value().to_string(),
+            V::Array(a) => a.iter().map(value_text).collect::<Option<Vec<_>>>()?.join(", "),
+            V::InlineTable(_) => return None,
+        })
+    }
+    value_text(item.as_value()?)
+}
+
+impl RollFile {
+    /// Parse the text of a roll file (it is checked as [`Roll::parse`]
+    /// would).
+    pub fn parse(text: &str, name: &str) -> Result<RollFile> {
+        Roll::parse(text, name)?;
+        let doc = text.parse::<toml_edit::DocumentMut>().map_err(|e| anyhow::anyhow!("{name}: {e}"))?;
+        Ok(RollFile { doc })
+    }
+
+    /// The roll file `path`, empty if there is none.
+    pub fn open(path: &Path) -> Result<RollFile> {
+        if !path.exists() {
+            return Ok(RollFile { doc: toml_edit::DocumentMut::new() });
+        }
+        let text = std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
+        RollFile::parse(&text, &path.display().to_string())
+    }
+
+    pub fn lang(&self) -> Lang {
+        match self.doc.get("lang").and_then(|v| v.as_str()) {
+            Some("fr") => Lang::Fr,
+            _ => Lang::En,
+        }
+    }
+
+    pub fn set_lang(&mut self, lang: Lang) {
+        match lang {
+            Lang::Fr => self.put(None, "lang", toml_edit::Value::from("fr")),
+            Lang::En => {
+                self.doc.remove("lang");
+            }
+        }
+    }
+
+    /// The fields a level can set: the roll's, or a frame's.
+    pub fn fields(frame: Option<u32>) -> impl Iterator<Item = &'static Field> {
+        FIELDS.iter().filter(move |f| if frame.is_some() { f.per_frame } else { f.per_roll })
+    }
+
+    fn table(&self, frame: Option<u32>) -> Option<&dyn toml_edit::TableLike> {
+        match frame {
+            None => Some(self.doc.as_table()),
+            Some(n) => self.doc.get("frames")?.get(n.to_string())?.as_table_like(),
+        }
+    }
+
+    fn table_mut(&mut self, frame: Option<u32>) -> Option<&mut dyn toml_edit::TableLike> {
+        match frame {
+            None => Some(self.doc.as_table_mut()),
+            Some(n) => {
+                let mut implicit = toml_edit::Table::new();
+                implicit.set_implicit(true);
+                let frames = self.doc.entry("frames").or_insert(toml_edit::Item::Table(implicit)).as_table_like_mut()?;
+                let key = n.to_string();
+                if frames.get(&key).is_none() {
+                    frames.insert(&key, toml_edit::Item::Table(toml_edit::Table::new()));
+                }
+                frames.get_mut(&key)?.as_table_like_mut()
+            }
+        }
+    }
+
+    /// `key`'s text at a level, empty when it is not set.
+    pub fn text(&self, frame: Option<u32>, key: &str) -> String {
+        let Some(t) = self.table(frame) else { return String::new() };
+        // `lens` at the roll level means a one-lens roll.
+        let item = t.get(key).or_else(|| if frame.is_none() && key == "lenses" { t.get("lens") } else { None });
+        item.and_then(item_text).unwrap_or_default()
+    }
+
+    /// Set `key` at a level from its text; empty text removes it (and a
+    /// frame's table once it is empty).
+    pub fn set(&mut self, frame: Option<u32>, key: &str, text: &str) {
+        let list = FIELDS.iter().any(|f| f.key == key && f.list);
+        if frame.is_none() && key == "lenses" {
+            self.doc.remove("lens");
+        }
+        let text = text.trim();
+        if text.is_empty() {
+            if let Some(t) = self.table_mut(frame) {
+                t.remove(key);
+            }
+            if let Some(n) = frame {
+                self.prune(n);
+            }
+            return;
+        }
+        let v = if list {
+            toml_edit::Value::Array(text.split(',').map(str::trim).filter(|s| !s.is_empty()).collect())
+        } else {
+            toml_edit::Value::from(text)
+        };
+        self.put(frame, key, v);
+    }
+
+    /// Set a value, keeping the comment that followed the old one.
+    fn put(&mut self, frame: Option<u32>, key: &str, mut v: toml_edit::Value) {
+        let Some(t) = self.table_mut(frame) else { return };
+        match t.get_mut(key).and_then(|i| i.as_value_mut()) {
+            Some(old) => {
+                *v.decor_mut() = old.decor().clone();
+                *old = v;
+            }
+            None => {
+                t.insert(key, toml_edit::Item::Value(v));
+            }
+        }
+    }
+
+    /// Remove frame `n`'s table when empty, and `frames` when empty.
+    fn prune(&mut self, n: u32) {
+        let Some(frames) = self.doc.get_mut("frames").and_then(|f| f.as_table_like_mut()) else { return };
+        let key = n.to_string();
+        if frames.get(&key).and_then(|t| t.as_table_like()).is_some_and(|t| t.is_empty()) {
+            frames.remove(&key);
+        }
+        if frames.is_empty() {
+            self.doc.remove("frames");
+        }
+    }
+
+    /// The roll as `escil convert` reads it.
+    pub fn roll(&self) -> Result<Roll> {
+        Roll::parse(&self.to_string(), FILE_NAME)
+    }
+
+    pub fn save(&self, path: &Path) -> Result<()> {
+        std::fs::write(path, self.to_string()).with_context(|| format!("write {}", path.display()))
+    }
+}
+
+impl std::fmt::Display for RollFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.doc)
+    }
+}
+
 /// The frame number of a scan: the digits at the end of its file name
 /// (`roll1-07.tiff` is 7), else `index + 1`.
 pub fn frame_number(path: &Path, index: usize) -> u32 {
@@ -339,5 +515,32 @@ location = "Col de l'Escrinet"
         assert_eq!(frame_number(Path::new("portra160-18.tiff"), 0), 18);
         assert_eq!(frame_number(Path::new("scan.tiff"), 4), 5);
         assert_eq!(frame_number(Path::new("x-00.tiff"), 2), 3);
+    }
+
+    #[test]
+    fn a_roll_file_is_edited_as_written() {
+        let text = "# My roll\nlang = \"fr\"\nfilm = \"HP5+\"   # pushed\nei = 800\ndeveloped = 2026-08-02\nlens = \"38 mm\"\n\n[frames.3]\nnote = \"x\"\n";
+        let mut f = RollFile::parse(text, "roll.toml").unwrap();
+        assert_eq!((f.lang(), f.text(None, "lenses"), f.text(None, "ei"), f.text(Some(3), "note")), (Lang::Fr, "38 mm".to_string(), "800".to_string(), "x".to_string()));
+        f.set(None, "film", "Ilford HP5+");
+        f.set(None, "lenses", "38 mm, 25 mm");
+        f.set(Some(12), "aperture", "f/2.8");
+        f.set(Some(3), "note", "");
+        let out = f.to_string();
+        // Comments, the order and untouched values stay; the frame that
+        // lost its last field goes; a new one is a [frames.N] table.
+        assert!(out.starts_with("# My roll\nlang = \"fr\"\nfilm = \"Ilford HP5+\"   # pushed\nei = 800\ndeveloped = 2026-08-02\n"), "{out}");
+        assert!(out.contains("lenses = [\"38 mm\", \"25 mm\"]") && !out.contains("lens ="), "{out}");
+        assert!(out.contains("[frames.12]\naperture = \"f/2.8\"") && !out.contains("[frames.3]") && !out.contains("[frames]\n"), "{out}");
+        let roll = f.roll().unwrap();
+        assert_eq!(roll.get("lenses"), Some(&Value::List(vec!["38 mm".into(), "25 mm".into()])));
+        assert_eq!(roll.resolved(12).iter().find(|(k, _)| *k == "aperture").map(|(_, v)| v.display()), Some("f/2.8".into()));
+        f.set_lang(Lang::En);
+        f.set(Some(12), "aperture", "");
+        assert!(!f.to_string().contains("frames") && !f.to_string().contains("lang"));
+        // A new file.
+        let mut g = RollFile::open(Path::new("/nonexistent/roll.toml")).unwrap();
+        g.set(None, "camera", "Pen F");
+        assert_eq!(g.to_string(), "camera = \"Pen F\"\n");
     }
 }

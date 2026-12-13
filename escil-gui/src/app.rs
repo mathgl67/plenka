@@ -4,6 +4,7 @@ use crate::work::{self, Item, Msg, ToApp};
 use eframe::egui;
 use escil_roll::convert::{Measured, Proxy, RollAnalysis, RollFrame};
 use escil_roll::progress::Pass;
+use escil_roll::roll::{Lang, RollFile};
 use escil_roll::settings::{ConvertArgs, OutFormat};
 use escil_roll::settings_file::{Layer, Resolved, SettingsFile, FILE_NAME};
 use std::path::{Path, PathBuf};
@@ -68,6 +69,14 @@ struct View {
     scan: bool,
 }
 
+/// What the right panel shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+enum Tab {
+    #[default]
+    Settings,
+    Information,
+}
+
 /// An export under way or finished.
 struct Export {
     cancel: Arc<AtomicBool>,
@@ -85,6 +94,13 @@ pub struct App {
     resolved: Result<Resolved, String>,
     /// The settings as last saved.
     saved: String,
+    /// What is known about the roll (`roll.toml`), and as last saved.
+    info: RollFile,
+    info_saved: String,
+    /// The text of the information field being typed in, by (frame, key):
+    /// what is stored is trimmed, the field shows what was typed.
+    typing: Option<(Option<u32>, &'static str, String)>,
+    tab: Tab,
     analysis: Option<Arc<RollAnalysis>>,
     /// The generation of the last render that finished (its analysis came).
     rendered: u64,
@@ -120,6 +136,10 @@ impl App {
             settings: SettingsFile::default(),
             resolved: Err("no roll".into()),
             saved: String::new(),
+            info: RollFile::open(Path::new("")).expect("an empty roll file"),
+            info_saved: String::new(),
+            typing: None,
+            tab: Tab::default(),
             analysis: None,
             rendered: 0,
             tx,
@@ -163,6 +183,13 @@ impl App {
             }
         };
         self.saved = self.settings.to_toml();
+        let info_path = dir.join(escil_roll::roll::FILE_NAME);
+        self.info = RollFile::open(&info_path).unwrap_or_else(|e| {
+            self.log.push(format!("{e:#}; the information starts empty and saving replaces the file"));
+            RollFile::open(Path::new("")).expect("an empty roll file")
+        });
+        self.info_saved = self.info.to_string();
+        self.typing = None;
         self.frames = scans
             .into_iter()
             .map(|(number, path)| Frame { number, path, measured: None, proxy: None, texture: None, shown: 0, error: None })
@@ -375,8 +402,8 @@ impl App {
                 ui.label("rendering");
             }
             ui.separator();
-            let unsaved = self.settings.to_toml() != self.saved;
-            if ui.add_enabled(self.dir.is_some() && unsaved, egui::Button::new("Save settings")).clicked() {
+            let unsaved = self.settings.to_toml() != self.saved || self.info.to_string() != self.info_saved;
+            if ui.add_enabled(self.dir.is_some() && unsaved, egui::Button::new("Save")).on_hover_text("The settings in escil.toml, the information in roll.toml").clicked() {
                 self.save();
             }
             self.export_controls(ui);
@@ -387,12 +414,33 @@ impl App {
         });
     }
 
+    /// Save what changed: the settings, the information.
     fn save(&mut self) {
-        let Some(dir) = &self.dir else { return };
-        let path = dir.join(FILE_NAME);
-        match self.settings.save(&path) {
+        let Some(dir) = self.dir.clone() else { return };
+        if self.settings.to_toml() != self.saved {
+            let path = dir.join(FILE_NAME);
+            match self.settings.save(&path) {
+                Ok(()) => {
+                    self.saved = self.settings.to_toml();
+                    self.log.push(format!("saved {}", path.display()));
+                }
+                Err(e) => self.log.push(format!("{e:#}")),
+            }
+        }
+        self.save_info(&dir);
+    }
+
+    /// Save the information if it changed (the export reads it from the
+    /// file).
+    fn save_info(&mut self, dir: &Path) {
+        let text = self.info.to_string();
+        if text == self.info_saved {
+            return;
+        }
+        let path = dir.join(escil_roll::roll::FILE_NAME);
+        match self.info.save(&path) {
             Ok(()) => {
-                self.saved = self.settings.to_toml();
+                self.info_saved = text;
                 self.log.push(format!("saved {}", path.display()));
             }
             Err(e) => self.log.push(format!("{e:#}")),
@@ -410,7 +458,14 @@ impl App {
             }
             _ => {
                 let ready = self.dir.is_some() && self.resolved.is_ok() && !self.frames.is_empty();
-                if ui.add_enabled(ready, egui::Button::new("Export positives")).on_hover_text("Write the positives in positives/ (the settings' format)").clicked() {
+                if ui
+                    .add_enabled(ready, egui::Button::new("Export positives"))
+                    .on_hover_text("Write the positives in positives/ (the settings' format), with the roll's information (saved first)")
+                    .clicked()
+                {
+                    if let Some(dir) = self.dir.clone() {
+                        self.save_info(&dir);
+                    }
                     let cancel = Arc::new(AtomicBool::new(false));
                     let roll = self.resolved.as_ref().map(|r| r.roll.clone()).expect("resolved");
                     self.export = Some(Export { cancel: cancel.clone(), pass: Pass::Analysis, at: 0, count: self.frames.len(), done: None });
@@ -582,6 +637,71 @@ impl App {
             // again anyway: it places the frame's own rotation).
             self.changed(Some(i));
         }
+    }
+
+    /// What is known about the roll and the selected frame: `roll.toml`.
+    fn information_panel(&mut self, ui: &mut egui::Ui) {
+        ui.label(egui::RichText::new("Printed on the contact sheet, and written in each positive (XMP).").weak());
+        ui.horizontal(|ui| {
+            ui.label("Labels");
+            let mut lang = self.info.lang();
+            egui::ComboBox::from_id_salt("lang").selected_text(if lang == Lang::Fr { "Français" } else { "English" }).show_ui(ui, |ui| {
+                ui.selectable_value(&mut lang, Lang::En, "English");
+                ui.selectable_value(&mut lang, Lang::Fr, "Français");
+            });
+            if lang != self.info.lang() {
+                self.info.set_lang(lang);
+            }
+        });
+        ui.heading("Roll");
+        self.info_fields(ui, None);
+        ui.separator();
+        match self.selected.and_then(|i| self.frames.get(i)) {
+            Some(f) => {
+                let n = f.number;
+                ui.heading(format!("Frame {n}"));
+                self.info_fields(ui, Some(n));
+            }
+            None => {
+                ui.label("Select a frame for what is known about it.");
+            }
+        }
+        if let Err(e) = self.info.roll() {
+            ui.colored_label(ui.visuals().error_fg_color, format!("{e:#}"));
+        }
+    }
+
+    /// The information fields of the roll, or of frame `n` (the roll's
+    /// value shown faintly where the frame sets none).
+    fn info_fields(&mut self, ui: &mut egui::Ui, frame: Option<u32>) {
+        egui::Grid::new(("info", frame)).num_columns(2).min_col_width(84.0).show(ui, |ui| {
+            for field in RollFile::fields(frame) {
+                let label = ui.label(field.title());
+                let mut text = match &self.typing {
+                    Some((f, k, t)) if *f == frame && *k == field.key => t.clone(),
+                    _ => self.info.text(frame, field.key),
+                };
+                let inherited = match (frame, field.key) {
+                    (None, _) => String::new(),
+                    (Some(_), "lens") => Some(self.info.text(None, "lenses")).filter(|l| !l.contains(',')).unwrap_or_default(),
+                    (Some(_), k) => self.info.text(None, k),
+                };
+                let edit = if matches!(field.key, "description" | "note") {
+                    egui::TextEdit::multiline(&mut text).desired_rows(2)
+                } else {
+                    egui::TextEdit::singleline(&mut text)
+                };
+                let hint = if field.list { "comma-separated" } else { "" };
+                let r = ui.add(edit.desired_width(190.0).hint_text(if inherited.is_empty() { hint } else { &inherited })).labelled_by(label.id);
+                if r.changed() {
+                    self.info.set(frame, field.key, &text);
+                    self.typing = Some((frame, field.key, text));
+                } else if r.lost_focus() && self.typing.as_ref().is_some_and(|(f, k, _)| *f == frame && *k == field.key) {
+                    self.typing = None;
+                }
+                ui.end_row();
+            }
+        });
     }
 
     /// The place of frame `i` among the measured frames (the analysis').
@@ -901,7 +1021,15 @@ impl eframe::App for App {
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
         egui::Panel::bottom("log").show(ui, |ui| self.log_panel(ui));
         egui::Panel::right("settings").default_size(320.0).show(ui, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| self.settings_panel(ui));
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut self.tab, Tab::Settings, "Settings");
+                ui.selectable_value(&mut self.tab, Tab::Information, "Information");
+            });
+            ui.separator();
+            egui::ScrollArea::vertical().show(ui, |ui| match self.tab {
+                Tab::Settings => self.settings_panel(ui),
+                Tab::Information => self.information_panel(ui),
+            });
         });
         self.request_detail(&ctx);
         egui::CentralPanel::default().show(ui, |ui| if self.zoom { self.frame_view(ui) } else { self.light_table(ui) });
@@ -1002,6 +1130,36 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
     }
 
+    #[test]
+    fn the_roll_s_information() {
+        let d = synthetic_roll("info", 3);
+        std::fs::write(d.join("roll.toml"), "# kept\nfilm = \"Portra 400\"   # box speed\n").unwrap();
+        let mut h = harness(d.clone(), false);
+        settle(&mut h);
+        h.get_by_label("Information").click();
+        h.run_steps(2);
+        assert_eq!(h.state().tab, Tab::Information);
+        // The field's last of that name: the frame's under the roll's.
+        let type_in = |h: &mut Harness<'_, App>, field: &str, text: &str| {
+            h.get_all_by_label(field).last().unwrap().click();
+            h.run_steps(2);
+            h.get_all_by_label(field).last().unwrap().type_text(text);
+            h.run_steps(2);
+        };
+        type_in(&mut h, "Camera", "Pentax 645 ");
+        // What was typed stays as typed while typing; it is stored trimmed.
+        assert_eq!(h.state().typing.as_ref().map(|t| t.2.as_str()), Some("Pentax 645 "));
+        type_in(&mut h, "Lenses", "75 mm, 45 mm");
+        h.state_mut().select(1);
+        h.run_steps(2);
+        type_in(&mut h, "Note", "The river");
+        h.state_mut().save();
+        let text = std::fs::read_to_string(d.join("roll.toml")).unwrap();
+        assert!(text.starts_with("# kept\nfilm = \"Portra 400\"   # box speed\ncamera = \"Pentax 645\"\nlenses = [\"75 mm\", \"45 mm\"]\n"), "{text}");
+        assert!(text.contains("[frames.2]\nnote = \"The river\""), "{text}");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     /// Pictures of the window, to look at: the roll in `ESCIL_GUI_ROLL`
     /// (else a synthetic one), written to `target/escil-gui-shots/`.
     /// `cargo test --release -p escil-gui shots -- --ignored`
@@ -1037,5 +1195,8 @@ mod tests {
         h.get_by_label("Scan").click();
         h.run_steps(2);
         shot(&mut h, "7-scan");
+        h.get_by_label("Information").click();
+        h.run_steps(2);
+        shot(&mut h, "8-information");
     }
 }
