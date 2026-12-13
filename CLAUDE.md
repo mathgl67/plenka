@@ -19,6 +19,7 @@ LGPL-2.1 Epson Scan 2 sources, so the project is LGPL-2.1-or-later.
 cargo build --release                        # binary: target/release/escil
 cargo test                                   # all crates
 cargo test -p filmscan midtone               # one test (substring of its name)
+cargo test -p escil-cli rendering_is_unchanged   # golden hashes of a synthetic roll
 cargo clippy --all-targets                   # keep it warning-free
 ESCIL_TRACE=1 target/release/escil info      # print every USB exchange
 ```
@@ -44,7 +45,10 @@ Three crates (Cargo workspace):
   - `UsbTransport` (nusb), with `drain` and `reset`.
   - `Trace`, a logging wrapper.
   - `mock`, the scripted transport used by tests (`Unsolicited` bytes
-    for `drain`, `Silence` for a timeout).
+    for `drain`, `Silence` for a timeout). With the `mock` cargo
+    feature it is public: `escil-cli`'s tests use it, with
+    `scan_image_script`/`scan_ice_script` (a whole V850 scan exchange)
+    and the captured `V850_FS_I`.
 - **`model`:** the `MODELS` table: USB PID → model, `CommandSet`, and
   features (TPU, ICE, focus).
   - Adding a scanner should only add an entry here.
@@ -81,6 +85,9 @@ Three crates (Cargo workspace):
 - **`args.rs`:** the shared `ConvertArgs`, `ScanArgs`, `ScanFramesArgs`,
   `DetectArgs`, `DustArgs`.
 - **`scanning.rs`:** `scan`, `scan-frames`, frame detection glue.
+  Option and model checks run before the scanner is opened;
+  `scan_frames_with` does the work on any transport, so tests drive it
+  on the mock.
 - **`convert.rs`:** `convert_roll`, a two-pass roll conversion: analyse
   every frame, then render. It returns per-frame `Dirt` for the
   dusty-frame warnings.
@@ -123,7 +130,10 @@ tests, VueScan comparisons). Only the READMEs, `filetable.py` and
 - New samples go in a dated folder with a README in the same style. Then
   run `python3 -I captures/filetable.py` and regenerate `SHA256SUMS`.
 - **Regression check:** convert a roll before and after a change. A
-  refactor must give byte-identical outputs (compare checksums).
+  refactor must give byte-identical outputs (compare checksums). The
+  golden test `rendering_is_unchanged` (`convert.rs`) checks the same on
+  a synthetic roll; update its hashes only for an intended rendering
+  change, after checking it on these rolls.
 
 ## Repository rules
 

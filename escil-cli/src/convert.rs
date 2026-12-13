@@ -432,6 +432,54 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
     }
 
+    /// FNV-1a 64, written out here so the hashes below never depend on
+    /// Rust's own hashers.
+    fn fnv1a(bytes: &[u8]) -> u64 {
+        bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3))
+    }
+
+    /// Golden test: the pixels of a synthetic roll's positives. A refactor
+    /// must leave these hashes alone. Update them only for an intended
+    /// rendering change, after checking it on the rolls in `captures/`
+    /// (see CLAUDE.md).
+    #[test]
+    fn rendering_is_unchanged() {
+        let d = tmp_dir("golden");
+        let (w, h) = (160, 100);
+        let speck = |x: u32, y: u32| (40..44).contains(&x) && (50..54).contains(&y);
+        save(&image16(w, h, 3, |x, y, c| if speck(x, y) { 0.0 } else { negative(x, y, c, w, 0.0) }), &d.join("a.tiff"));
+        save(&image16(w, h, 1, |x, y, _| if speck(x, y) { 0.2 } else { 0.9 }), &d.join("a-ir.tiff"));
+        save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, -0.3)), &d.join("b.tiff"));
+        let bw_speck = |x: u32, y: u32| (60..63).contains(&x) && (40..43).contains(&y);
+        save(&image16(w, h, 1, |x, y, _| if bw_speck(x, y) { 0.0005 } else { negative(x, y, 1, w, 0.0) }), &d.join("bw.tiff"));
+
+        let frame = |name: &str, ir: bool, out: &str| RollFrame {
+            input: d.join(name),
+            ir: ir.then(|| d.join("a-ir.tiff")),
+            output: d.join(out),
+            mask: None,
+        };
+        let color = |ext: &str| [frame("a.tiff", true, &format!("a.{ext}")), frame("b.tiff", false, &format!("b.{ext}"))];
+        convert_roll(&color("tiff"), &args(&["--rotate", "0,90", "--black", "0.0002,0.0003,0.0004"])).unwrap();
+        convert_roll(&color("dng"), &args(&[])).unwrap();
+        convert_roll(&[frame("bw.tiff", false, "bw.tiff")], &args(&["--dust", "--mirror", "--exposure", "0.5"])).unwrap();
+
+        let hashes: Vec<(&str, u64)> = ["a.tiff", "b.tiff", "a.dng", "b.dng", "bw.tiff"]
+            .into_iter()
+            .map(|n| (n, fnv1a(&tiff::read(&d.join(n)).unwrap().data)))
+            .collect();
+        assert_eq!(hashes, GOLDEN, "the rendering changed");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    const GOLDEN: [(&str, u64); 5] = [
+        ("a.tiff", 0xfbff9b7db543fbea),
+        ("b.tiff", 0xd2921e353f2cc969),
+        ("a.dng", 0xdc42d35b8388f98e),
+        ("b.dng", 0x1b9156daed32b833),
+        ("bw.tiff", 0x6c9261e5f114c352),
+    ];
+
     #[test]
     fn convert_files_names_and_skips() {
         let d = tmp_dir("files");

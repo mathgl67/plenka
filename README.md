@@ -128,7 +128,8 @@ files are skipped, so a glob over the roll works.
 | `--black r,g,b` | measured | scanner black level; `scan-frames` measures it on the holder |
 | `--base <t>` or `--base r,g,b` | estimated | film base transmission: one value for gray scans, one per channel for color; by default the median of the frames |
 | `--ice-width`, `--ice-threshold` | 0.4 mm, 0.08 | infrared cleaning |
-| `--dust`, `--dust-size`, `--dust-strength` | | B&W dust removal |
+| `--dust`, `--dust-size`, `--dust-strength` | 0.5 mm, 6 | B&W dust removal: largest speck, and threshold (higher removes less) |
+| `--dust-uniformity` | 12 | B&W dust: a speck must stand out this many standard deviations from its surroundings, which spares image highlights; 0 disables |
 | `--dust-warn <percent>` | 1.5 | flag frames whose infrared pass finds more defects than this (clean rolls: 0.2–0.6%); 0 disables |
 | `--dust-warn-specks <per cm²>` | 15 | B&W with `--dust`: flag frames with more specks than this (clean rolls: 5–11); 0 disables |
 | `--output-depth 8` | 16 | bits per sample (TIFF) |
@@ -156,7 +157,9 @@ frame on its own.
 - `escil scan` scans one area: `--source flatbed|holder|glass`,
   `--area left,top,width,height` in mm, `--film bw|color|slide`, `--ice`
   for an infrared pass, `--gamma 1.0|1.8` (default 1.0 for film, 1.8 on
-  the flatbed).
+  the flatbed). `--ice` needs `--source holder`, `--mode color` and color
+  film (or slides): silver B&W film blocks infrared, so `scan` and
+  `scan-frames` refuse it there before touching the scanner.
 - `escil frames` runs frame detection on a preview.
 - `escil dust` cleans a positive gray TIFF.
 - `escil info` queries the scanner; `escil list` and `escil models` list
@@ -167,7 +170,8 @@ frame on its own.
 `escil dev` holds the protocol tools: `dev scan` (with the experimental
 `--scan-mode` and `--table-gain`), `dev focus`, `dev sharpness` (compare
 focus test scans), `dev probe` and `dev raw`. `ESCIL_TRACE=1` prints
-every USB exchange.
+every USB exchange. `ESCIL_ICE_MASK=mask.tiff` makes `convert` write the
+infrared defect mask it finds (white = repaired), to check the cleaning.
 
 ## When the scanner does not answer
 
