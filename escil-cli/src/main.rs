@@ -17,6 +17,7 @@ mod scanning;
 #[cfg(test)]
 mod testutil;
 mod tiff;
+mod xmp;
 
 use args::*;
 use output::*;

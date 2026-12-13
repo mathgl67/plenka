@@ -210,6 +210,29 @@ impl Roll {
         self.fields.iter().find(|(f, _)| f.key == key).map(|(_, v)| v)
     }
 
+    /// What applies to frame `n`, by key: its own fields, else the roll's.
+    /// A roll's `lenses` or `filters` count for a frame only when there
+    /// is one: with several, which one was used is not known. Keys:
+    /// those of [`FIELDS`], `lens` for the lens.
+    pub(crate) fn resolved(&self, n: u32) -> Vec<(&'static str, Value)> {
+        let mut out: Vec<(&'static str, Value)> = Vec::new();
+        for (f, v) in &self.fields {
+            match (f.key, v) {
+                ("lenses", Value::List(l)) if l.len() == 1 => out.push(("lens", Value::Text(l[0].clone()))),
+                ("lenses", _) => {}
+                ("filters", Value::List(l)) if l.len() > 1 => {}
+                _ => out.push((f.key, v.clone())),
+            }
+        }
+        for (f, v) in self.frame(n) {
+            match out.iter_mut().find(|(k, _)| *k == f.key) {
+                Some(slot) => slot.1 = v.clone(),
+                None => out.push((f.key, v.clone())),
+            }
+        }
+        out
+    }
+
     /// What frame `n` sets itself.
     pub(crate) fn frame(&self, n: u32) -> &[(&'static Field, Value)] {
         self.frames.get(&n).map(|v| &v[..]).unwrap_or(&[])
@@ -271,6 +294,22 @@ location = "Col de l'Escrinet"
         assert_eq!(f1[1], ("filters", Value::List(vec![])));
         assert_eq!(r.frame(12).iter().map(|(f, _)| f.key).collect::<Vec<_>>(), ["location", "aperture", "note"]);
         assert!(r.frame(5).is_empty());
+    }
+
+    #[test]
+    fn a_frame_takes_its_own_fields_then_the_roll_s() {
+        let r = Roll::parse(EXAMPLE, "roll.toml").unwrap();
+        let get = |n: u32, k: &str| r.resolved(n).into_iter().find(|(key, _)| *key == k).map(|(_, v)| v.display());
+        // Two lenses on the roll: only frames that say which one have one.
+        assert_eq!(get(1, "lens").as_deref(), Some("G.Zuiko 25 mm f/4"));
+        assert_eq!(get(5, "lens"), None);
+        // One filter on the roll applies, unless the frame says otherwise.
+        assert_eq!(get(5, "filters").as_deref(), Some("jaune"));
+        assert_eq!(get(1, "filters").as_deref(), Some(""));
+        assert_eq!(get(12, "location").as_deref(), Some("Col de l'Escrinet"));
+        assert_eq!(get(12, "film").as_deref(), Some("Ilford HP5+"));
+        let one = Roll::parse("lenses = [\"50 mm\"]", "r").unwrap();
+        assert_eq!(one.resolved(3), vec![("lens", Value::Text("50 mm".into()))]);
     }
 
     #[test]

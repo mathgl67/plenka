@@ -21,7 +21,12 @@ pub fn write(w: impl Write, img: &Image) -> io::Result<()> {
 }
 
 /// As [`write`], embedding an ICC profile (tag 34675) when given.
-pub fn write_with_profile(mut w: impl Write, img: &Image, icc: Option<&[u8]>) -> io::Result<()> {
+pub fn write_with_profile(w: impl Write, img: &Image, icc: Option<&[u8]>) -> io::Result<()> {
+    write_with_extras(w, img, icc, None)
+}
+
+/// As [`write_with_profile`], with an XMP packet (tag 700) when given.
+pub fn write_with_extras(mut w: impl Write, img: &Image, icc: Option<&[u8]>, xmp: Option<&[u8]>) -> io::Result<()> {
     let spp = img.color.samples_per_pixel();
     let bps = img.color.bits_per_sample();
     let data_len = u32::try_from(img.data.len()).map_err(|_| io::Error::other("image too large for TIFF"))?;
@@ -44,7 +49,15 @@ pub fn write_with_profile(mut w: impl Write, img: &Image, icc: Option<&[u8]>) ->
         }
     }
 
-    let entries: u16 = if icc.is_some() { 14 } else { 13 };
+    let xmp_offset = 8 + extra.len() as u32;
+    if let Some(x) = xmp {
+        extra.extend_from_slice(x);
+        if extra.len() % 2 == 1 {
+            extra.push(0);
+        }
+    }
+
+    let entries: u16 = 13 + u16::from(icc.is_some()) + u16::from(xmp.is_some());
     let ifd_offset = 8 + extra.len() as u32;
     let ifd_len = 2 + entries as u32 * 12 + 4;
     let data_offset = ifd_offset + ifd_len;
@@ -69,6 +82,9 @@ pub fn write_with_profile(mut w: impl Write, img: &Image, icc: Option<&[u8]>) ->
     entry(&mut ifd, 283, RATIONAL, 1, res_offset);
     entry(&mut ifd, 284, SHORT, 1, 1); // chunky
     entry(&mut ifd, 296, SHORT, 1, 2); // inches
+    if let Some(x) = xmp {
+        entry(&mut ifd, 700, 1, x.len() as u32, xmp_offset); // XMP, BYTE
+    }
     if let Some(p) = icc {
         entry(&mut ifd, 34675, 7, p.len() as u32, icc_offset); // ICC profile, UNDEFINED
     }
@@ -376,7 +392,8 @@ fn write_ifd(mut w: impl Write, mut tags: Vec<(u16, Val)>, pixels: &[u8]) -> io:
 /// Linear DNG (LinearRaw, 16 bits): gray (1 channel) or RGB in linear sRGB
 /// primaries, D65. `baseline_exposure`: stops the raw converter adds by
 /// default (DNG BaselineExposure).
-pub fn write_dng(w: impl Write, width: u32, height: u32, channels: u32, data: &[u16], dpi: u32, baseline_exposure: f32) -> io::Result<()> {
+#[allow(clippy::too_many_arguments)]
+pub fn write_dng(w: impl Write, width: u32, height: u32, channels: u32, data: &[u16], dpi: u32, baseline_exposure: f32, xmp: Option<&[u8]>) -> io::Result<()> {
     let pixels: Vec<u8> = data.iter().flat_map(|v| v.to_le_bytes()).collect();
     let srat = |v: f32| ((v * 10000.0).round() as i32, 10000);
     let mut tags = vec![
@@ -409,6 +426,9 @@ pub fn write_dng(w: impl Write, width: u32, height: u32, channels: u32, data: &[
         tags.push((50721, Val::SRational(m.iter().map(|&v| srat(v)).collect()))); // ColorMatrix1
         tags.push((50778, Val::Short(vec![21]))); // CalibrationIlluminant1: D65
         tags.push((50728, Val::Rational(vec![(1, 1); 3]))); // AsShotNeutral
+    }
+    if let Some(x) = xmp {
+        tags.push((700, Val::Byte(x.to_vec())));
     }
     write_ifd(w, tags, &pixels)
 }
@@ -548,7 +568,7 @@ mod dng_tests {
     #[test]
     fn dng_is_a_valid_tiff() {
         let mut out = Vec::new();
-        super::write_dng(&mut out, 2, 1, 3, &[1, 2, 3, 4, 5, 6], 2400, 1.5).unwrap();
+        super::write_dng(&mut out, 2, 1, 3, &[1, 2, 3, 4, 5, 6], 2400, 1.5, None).unwrap();
         assert_eq!(&out[..4], b"II*\0");
         let ifd = u32::from_le_bytes(out[4..8].try_into().unwrap()) as usize;
         let n = u16::from_le_bytes(out[ifd..ifd + 2].try_into().unwrap()) as usize;

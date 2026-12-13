@@ -103,6 +103,9 @@ Three crates (Cargo workspace):
   roll vote. **`pdf.rs`:** the minimal one-page PDF writer it uses
   (JPEG images, Helvetica text). **`roll.rs`:** `roll.toml`, the optional
   roll information (fields, `[frames.N]`, labels in English or French).
+- **`xmp.rs`:** the XMP packet of each positive from `roll.toml` (tag 700
+  in TIFF and DNG, APP1 in JPEG); standard properties, plus film and
+  development in escil's namespace.
 - **`dev.rs`:** protocol tools under `escil dev`.
 
 ### Data conventions

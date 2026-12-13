@@ -1,0 +1,188 @@
+//! XMP packet of a positive: what `roll.toml` says about its frame, in the
+//! standard properties photo software reads (Lightroom, darktable,
+//! digiKam, exiftool…), plus the film and development details in escil's
+//! own namespace.
+//!
+//! - title: roll number and frame; description: roll description and the
+//!   frame's note; creator: author; keywords: film and format;
+//! - location (IPTC), camera (`tiff:Model`), lens, aperture, shutter speed,
+//!   EI as ISO, shooting date when it is a single date;
+//! - `escil:` film, format, filters, development (developer, dilution,
+//!   time, temperature, agitation, date, lab).
+
+use crate::roll::{Roll, Value};
+use std::fmt::Write as _;
+
+/// escil's XMP namespace, for what no standard property holds.
+pub(crate) const NS: &str = "urn:x-escil:roll:1.0/";
+
+fn esc(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// A number as an XMP rational: `2.8` → `28/10`.
+fn rational(x: f64) -> String {
+    let tenths = (x * 10.0).round() as i64;
+    if tenths % 10 == 0 { format!("{}/1", tenths / 10) } else { format!("{tenths}/10") }
+}
+
+/// `f/2.8`, `F2.8` or `2.8` → 2.8.
+fn f_number(s: &str) -> Option<f64> {
+    let t = s.trim().trim_start_matches(['f', 'F']).trim_start_matches('/').trim();
+    t.replace(',', ".").parse().ok().filter(|&v: &f64| v > 0.0)
+}
+
+/// `1/30`, `1/30 s`, `2s` or `2` → the rational in seconds.
+fn exposure_time(s: &str) -> Option<String> {
+    let t = s.trim().trim_end_matches(['s', '"']).trim();
+    match t.split_once('/') {
+        Some((a, b)) => {
+            let (a, b): (u32, u32) = (a.trim().parse().ok()?, b.trim().parse().ok()?);
+            (a > 0 && b > 0).then(|| format!("{a}/{b}"))
+        }
+        None => t.replace(',', ".").parse::<f64>().ok().filter(|&v| v > 0.0).map(rational),
+    }
+}
+
+/// A single date, `YYYY`, `YYYY-MM` or `YYYY-MM-DD`, as written.
+fn single_date(s: &str) -> Option<&str> {
+    let t = s.trim();
+    let ok = match t.len() {
+        4 | 7 | 10 => t.chars().enumerate().all(|(i, c)| if i == 4 || i == 7 { c == '-' } else { c.is_ascii_digit() }),
+        _ => false,
+    };
+    ok.then_some(t)
+}
+
+/// The XMP packet of frame `n`, or `None` when the roll file says nothing.
+pub(crate) fn packet(roll: &Roll, n: u32) -> Option<Vec<u8>> {
+    let fields = roll.resolved(n);
+    if fields.is_empty() {
+        return None;
+    }
+    let text = |k: &str| fields.iter().find(|(key, _)| *key == k).map(|(_, v)| v.display()).filter(|s| !s.is_empty());
+    let mut body = String::new();
+    let mut simple = |name: &str, value: Option<String>| {
+        if let Some(v) = value {
+            let _ = writeln!(body, "   <{name}>{}</{name}>", esc(&v));
+        }
+    };
+    simple("tiff:Model", text("camera"));
+    simple("aux:Lens", text("lens"));
+    simple("exifEX:LensModel", text("lens"));
+    simple("exif:FNumber", text("aperture").as_deref().and_then(f_number).map(rational));
+    simple("exif:ExposureTime", text("speed").as_deref().and_then(exposure_time));
+    simple("photoshop:DateCreated", text("shot").as_deref().and_then(single_date).map(str::to_string));
+    simple("Iptc4xmpCore:Location", text("location"));
+    simple("escil:Frame", Some(n.to_string()));
+    for (key, name) in [
+        ("number", "escil:Roll"),
+        ("film", "escil:Film"),
+        ("format", "escil:Format"),
+        ("ei", "escil:EI"),
+        ("shot", "escil:Shot"),
+        ("developer", "escil:Developer"),
+        ("dilution", "escil:Dilution"),
+        ("time", "escil:DevelopmentTime"),
+        ("temperature", "escil:Temperature"),
+        ("agitation", "escil:Agitation"),
+        ("developed", "escil:Developed"),
+        ("lab", "escil:Lab"),
+    ] {
+        simple(name, text(key));
+    }
+    let mut lists = String::new();
+    let mut list = |name: &str, kind: &str, items: Vec<String>, lang: bool| {
+        if items.is_empty() {
+            return;
+        }
+        let _ = writeln!(lists, "   <{name}>\n    <rdf:{kind}>");
+        for i in items {
+            let attr = if lang { " xml:lang=\"x-default\"" } else { "" };
+            let _ = writeln!(lists, "     <rdf:li{attr}>{}</rdf:li>", esc(&i));
+        }
+        let _ = writeln!(lists, "    </rdf:{kind}>\n   </{name}>");
+    };
+    let title = text("number").map(|r| format!("{r} / {n}"));
+    list("dc:title", "Alt", title.into_iter().collect(), true);
+    let description: Vec<String> = [text("description"), text("note")].into_iter().flatten().collect();
+    list("dc:description", "Alt", (!description.is_empty()).then(|| description.join(" — ")).into_iter().collect(), true);
+    list("dc:creator", "Seq", text("author").into_iter().collect(), false);
+    list("dc:subject", "Bag", [text("film"), text("format")].into_iter().flatten().collect(), false);
+    let iso = text("ei").filter(|e| e.parse::<u32>().is_ok());
+    list("exif:ISOSpeedRatings", "Seq", iso.into_iter().collect(), false);
+    let filters = match fields.iter().find(|(k, _)| *k == "filters") {
+        Some((_, Value::List(l))) => l.clone(),
+        _ => Vec::new(),
+    };
+    list("escil:Filters", "Bag", filters, false);
+
+    let xml = format!(
+        "<?xpacket begin=\"\u{feff}\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>
+<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">
+ <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">
+  <rdf:Description rdf:about=\"\"
+    xmlns:dc=\"http://purl.org/dc/elements/1.1/\"
+    xmlns:tiff=\"http://ns.adobe.com/tiff/1.0/\"
+    xmlns:exif=\"http://ns.adobe.com/exif/1.0/\"
+    xmlns:exifEX=\"http://cipa.jp/exif/1.0/\"
+    xmlns:aux=\"http://ns.adobe.com/exif/1.0/aux/\"
+    xmlns:photoshop=\"http://ns.adobe.com/photoshop/1.0/\"
+    xmlns:Iptc4xmpCore=\"http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/\"
+    xmlns:escil=\"{NS}\">
+{body}{lists}  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>
+<?xpacket end=\"w\"?>"
+    );
+    Some(xml.into_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn values_become_xmp_values() {
+        assert_eq!(f_number("f/2.8").map(rational).as_deref(), Some("28/10"));
+        assert_eq!(f_number("F8").map(rational).as_deref(), Some("8/1"));
+        assert_eq!(f_number("grand"), None);
+        assert_eq!(exposure_time("1/30").as_deref(), Some("1/30"));
+        assert_eq!(exposure_time("1/125 s").as_deref(), Some("1/125"));
+        assert_eq!(exposure_time("2s").as_deref(), Some("2/1"));
+        assert_eq!(exposure_time("pose B"), None);
+        assert_eq!(single_date("2026-07-12"), Some("2026-07-12"));
+        assert_eq!(single_date("2026-07"), Some("2026-07"));
+        assert_eq!(single_date("2026-07-12 / 2026-07-20"), None);
+    }
+
+    #[test]
+    fn a_frame_s_packet() {
+        let roll = Roll::parse(
+            "number = \"2026-014\"\ndescription = \"Été & co\"\nauthor = \"M.\"\ncamera = \"Pen F\"\nlenses = [\"38 mm\", \"25 mm\"]\nfilm = \"HP5+\"\nei = 400\ndeveloper = \"Rodinal\"\n\
+             [frames.12]\nnote = \"La vache\"\nlens = \"38 mm\"\nfilters = [\"orange\"]\naperture = \"f/2.8\"\nspeed = \"1/30\"\nshot = 2026-07-20\n",
+            "r",
+        )
+        .unwrap();
+        let xmp = String::from_utf8(packet(&roll, 12).unwrap()).unwrap();
+        for s in [
+            "<rdf:li xml:lang=\"x-default\">2026-014 / 12</rdf:li>",
+            "<rdf:li xml:lang=\"x-default\">Été &amp; co — La vache</rdf:li>",
+            "<tiff:Model>Pen F</tiff:Model>",
+            "<exifEX:LensModel>38 mm</exifEX:LensModel>",
+            "<exif:FNumber>28/10</exif:FNumber>",
+            "<exif:ExposureTime>1/30</exif:ExposureTime>",
+            "<photoshop:DateCreated>2026-07-20</photoshop:DateCreated>",
+            "<rdf:li>400</rdf:li>",
+            "<escil:Developer>Rodinal</escil:Developer>",
+            "<rdf:li>orange</rdf:li>",
+            "<rdf:li>HP5+</rdf:li>",
+        ] {
+            assert!(xmp.contains(s), "{s} in\n{xmp}");
+        }
+        // Frame 3 does not know which of the two lenses.
+        let xmp3 = String::from_utf8(packet(&roll, 3).unwrap()).unwrap();
+        assert!(!xmp3.contains("Lens"));
+        assert!(packet(&Roll::default(), 1).is_none());
+    }
+}

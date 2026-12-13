@@ -199,15 +199,14 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<
         bail!("nothing to convert");
     }
     let params = bw_params(a);
-    // Read first: a mistake in it should stop before the long work.
-    let roll = match &a.contact {
-        Some(_) => Some(crate::roll::Roll::find(a.roll.as_deref(), &frames[0].input)?),
-        None => None,
-    };
+    // What the photographer wrote about the roll, for the positives'
+    // metadata and the contact sheet. Read first: a mistake in it should
+    // stop before the long work.
+    let roll = crate::roll::Roll::find(a.roll.as_deref(), &frames[0].input)?;
     let mut tiles: Vec<contact::Tile> = Vec::new();
     let mut render = |i: usize, an: &filmscan::negative::Analysis, frame: Loaded| -> Result<Option<Dirt>> {
         let number = crate::roll::frame_number(&frames[i].input, i);
-        let (dirt, tile) = render_frame(&frames[i], a.rotation(i), an, frame, a, number)?;
+        let (dirt, tile) = render_frame(&frames[i], a.rotation(i), an, frame, a, number, &roll)?;
         tiles.extend(tile);
         Ok(dirt)
     };
@@ -242,7 +241,7 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<
             let ice_dirt = frame.dirt;
             dirt.push(render(i, &an, frame)?.or(ice_dirt));
         }
-        write_contact(frames, tiles, roll.as_ref(), a)?;
+        write_contact(frames, tiles, &roll, a)?;
         return Ok(dirt);
     }
 
@@ -271,15 +270,15 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<
             dirt[i] = Some(d);
         }
     }
-    write_contact(frames, tiles, roll.as_ref(), a)?;
+    write_contact(frames, tiles, &roll, a)?;
     Ok(dirt)
 }
 
 /// The contact sheet of a converted roll, when asked (`--contact`): what
 /// each raw scan records (place in the holder, scanner, date; the file's
 /// date otherwise) goes with its frame.
-fn write_contact(frames: &[RollFrame], mut tiles: Vec<contact::Tile>, roll: Option<&crate::roll::Roll>, a: &ConvertArgs) -> Result<()> {
-    let (Some(path), Some(roll)) = (&a.contact, roll) else { return Ok(()) };
+fn write_contact(frames: &[RollFrame], mut tiles: Vec<contact::Tile>, roll: &crate::roll::Roll, a: &ConvertArgs) -> Result<()> {
+    let Some(path) = &a.contact else { return Ok(()) };
     for (t, f) in tiles.iter_mut().zip(frames) {
         let meta = tiff::read_meta(&f.input).unwrap_or_default();
         t.position_mm = meta.position_mm;
@@ -297,7 +296,18 @@ fn write_contact(frames: &[RollFrame], mut tiles: Vec<contact::Tile>, roll: Opti
 /// Render one frame of a roll with the roll's analysis `an`, rotated by
 /// `rotation`, and write its positive. Returns the dust measured by
 /// `--dust` (B&W).
-fn render_frame(f: &RollFrame, rotation: u16, an: &filmscan::negative::Analysis, frame: Loaded, a: &ConvertArgs, number: u32) -> Result<(Option<Dirt>, Option<contact::Tile>)> {
+/// `number`: the frame's number on the roll; `roll`: what `roll.toml`
+/// says, written in the positive's XMP.
+#[allow(clippy::too_many_arguments)]
+fn render_frame(
+    f: &RollFrame,
+    rotation: u16,
+    an: &filmscan::negative::Analysis,
+    frame: Loaded,
+    a: &ConvertArgs,
+    number: u32,
+    roll: &crate::roll::Roll,
+) -> Result<(Option<Dirt>, Option<contact::Tile>)> {
     let start = Instant::now();
     let Loaded { img, planes, .. } = frame;
     let tone = bw_params(a).tone;
@@ -320,6 +330,7 @@ fn render_frame(f: &RollFrame, rotation: u16, an: &filmscan::negative::Analysis,
             filmscan::dust::fill(&mut lin[0], w, h, &rep.mask);
         }
     }
+    let xmp = crate::xmp::packet(roll, number);
     // The contact sheet shows the frame as on the film: before rotation.
     let tile = a.contact.is_some().then(|| contact::tile(&out, w, h, img.resolution, a.mirror, number));
     let (ow, oh) = if rotation % 180 == 90 { (h, w) } else { (w, h) };
@@ -329,9 +340,9 @@ fn render_frame(f: &RollFrame, rotation: u16, an: &filmscan::negative::Analysis,
     match linear {
         Some(lin) => {
             drop(out);
-            write_linear_dng(&orient(lin), ow, oh, img.resolution, an.exposure, &f.output)?;
+            write_linear_dng(&orient(lin), ow, oh, img.resolution, an.exposure, xmp.as_deref(), &f.output)?;
         }
-        None => write_planes(&orient(out), ow, oh, img.resolution, format, a.output_depth, a.jpeg_quality, &f.output)?,
+        None => write_planes(&orient(out), ow, oh, img.resolution, format, a.output_depth, a.jpeg_quality, xmp.as_deref(), &f.output)?,
     }
     eprintln!("  positive {} x {} px ({:?}) in {:.1} s -> {}", ow, oh, format, start.elapsed().as_secs_f64(), f.output.display());
     Ok((dirt, tile))
@@ -570,6 +581,35 @@ mod tests {
         std::fs::remove_file(d.join("1-pos.tiff")).unwrap();
         assert!(convert_roll(&frames, &args(&["--contact", sheet.to_str().unwrap()])).is_err());
         assert!(!d.join("1-pos.tiff").exists());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn positives_carry_the_roll_information() {
+        let d = tmp_dir("xmp");
+        let (w, h) = (60, 40);
+        for n in 1..=2 {
+            save(&image16(w, h, 1, |x, y, _| negative(x, y, 1, w, 0.0)), &d.join(format!("roll-{n:02}.tiff")));
+        }
+        let has = |path: &std::path::Path, s: &str| std::fs::read(path).unwrap().windows(s.len()).any(|x| x == s.as_bytes());
+        let frames = |ext: &str| -> Vec<RollFrame> {
+            (1..=2)
+                .map(|n| RollFrame { input: d.join(format!("roll-{n:02}.tiff")), ir: None, output: d.join(format!("{n}.{ext}")), mask: None })
+                .collect()
+        };
+        // No roll file: no XMP.
+        convert_roll(&frames("tiff"), &args(&[])).unwrap();
+        assert!(!has(&d.join("1.tiff"), "xmpmeta"));
+        std::fs::write(d.join("roll.toml"), "camera = \"Pen F\"\n[frames.2]\nnote = \"La vache\"\n").unwrap();
+        for ext in ["tiff", "jpg", "dng"] {
+            convert_roll(&frames(ext), &args(&[])).unwrap();
+            let (one, two) = (d.join(format!("1.{ext}")), d.join(format!("2.{ext}")));
+            assert!(has(&one, "<tiff:Model>Pen F</tiff:Model>") && has(&one, "<escil:Frame>1</escil:Frame>"), "{ext}");
+            assert!(has(&two, "La vache") && !has(&one, "La vache"), "{ext}");
+        }
+        assert!(has(&d.join("1.jpg"), "http://ns.adobe.com/xap/1.0/\0"));
+        // The TIFF positive still reads.
+        assert_eq!(tiff::read(&d.join("2.tiff")).unwrap().width, w);
         std::fs::remove_dir_all(&d).unwrap();
     }
 

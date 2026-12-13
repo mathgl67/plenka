@@ -207,6 +207,20 @@ speed    = "1/30"
 location = "Col de l'Escrinet"           # also: camera, ei, shot
 ```
 
+The same information goes into each positive (TIFF, JPEG, DNG) as XMP,
+which Lightroom, darktable, digiKam or exiftool read, with or without
+`--contact`:
+- title: number / frame;
+- description: the description and the frame's note;
+- creator: the author;
+- keywords: the film and the format;
+- location, camera, lens, aperture, shutter speed, and the EI as ISO;
+- shooting date, when `shot` is a single date.
+
+The film, filters and development go in escil's own XMP namespace.
+A frame gets the roll's lens or filter only when the roll lists one; with
+several, say which in `[frames.N]`.
+
 ## Other commands
 
 - `escil scan` scans one area: `--source flatbed|holder|glass`,
