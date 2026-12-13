@@ -66,11 +66,26 @@ escil scan-frames --film bw --convert --dust -o roll2
 escil scan-frames --film slide -o slides
 ```
 
-`-o` is a prefix; `scan-frames` writes:
+A roll longer than the holder takes several batches: load the next
+strips and run the same command again. The frames are numbered on from
+the ones already scanned (`--first N` sets the number, rarely needed), a
+scan is never overwritten, and `--convert` on the last batch converts the
+whole roll at once. Convert at the end only, so that the roll is analysed
+together and its contact sheet holds every strip:
+
+```sh
+escil scan-frames --film color --ice -o 2026-014/        # strips 1-3
+escil scan-frames --film color --ice -o 2026-014/        # strips 4-6: frames 19-36
+escil scan-frames --film color --ice -o 2026-014/ --convert --contact 2026-014/sheet.pdf
+```
+
+`-o` is a prefix, or a directory (ending with `/`, or existing) that holds
+the roll: `-o 2026-014/` writes `2026-014/2026-014-01.tiff`, … (put
+`roll.toml` there too). `scan-frames` writes:
 
 | File | Content |
 |---|---|
-| `<prefix>-preview.tiff`, `-preview-frames.tiff` | the preview, and the detected frames drawn on it |
+| `<prefix>-preview.tiff`, `-preview-frames.tiff` | the preview, and the detected frames drawn on it (`-preview-NN` for a batch starting at frame NN) |
 | `<prefix>-NN.tiff` | each frame, linear: the raw scan to keep |
 | `<prefix>-NN-ir.tiff` | its infrared pass (`--ice`) |
 | `<prefix>-NN-positive.tiff` | the positive (`--convert`; `.jpg`/`.dng` with `--format`) |

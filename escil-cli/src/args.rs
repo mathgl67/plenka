@@ -147,15 +147,23 @@ pub(crate) struct ScanFramesArgs {
     #[command(flatten)]
     pub(crate) device: DeviceArgs,
     /// Output prefix: files are <prefix>-01.tiff, <prefix>-02.tiff, ...
+    /// A directory (an existing one, or ending with /, created if needed)
+    /// holds the roll: dir/<dir name>-01.tiff, ...
     #[arg(short, long, default_value = "frame")]
     pub(crate) output: String,
     /// Only preview and detect, do not scan the frames
     #[arg(long)]
     pub(crate) dry_run: bool,
     /// Also convert the frames to positives (<prefix>-NN-positive.tiff),
-    /// as one roll
+    /// as one roll: with the frames of earlier batches of the same prefix
     #[arg(long)]
     pub(crate) convert: bool,
+    /// Number of the first frame of this batch. By default the roll goes
+    /// on after the frames already scanned under the prefix (a roll in
+    /// several holder loads); a number is rarely needed. Scans are never
+    /// overwritten
+    #[arg(long, default_value = "next", value_parser = parse_first)]
+    pub(crate) first: FirstArg,
     /// Resolution of the frame scans in dpi
     #[arg(short, long, default_value_t = 2400, help_heading = "Scan")]
     pub(crate) resolution: u32,
@@ -392,6 +400,20 @@ impl ModeArg {
             (ModeArg::Gray, 8) => Gray8,
             (ModeArg::Gray, _) => Gray16,
         }
+    }
+}
+
+/// `--first`: a frame number, or after the frames already scanned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FirstArg {
+    Number(u32),
+    Next,
+}
+
+pub(crate) fn parse_first(s: &str) -> std::result::Result<FirstArg, String> {
+    match s {
+        "next" => Ok(FirstArg::Next),
+        _ => s.parse().ok().filter(|&n| n >= 1).map(FirstArg::Number).ok_or_else(|| "--first is a frame number (1 or more) or `next`".into()),
     }
 }
 
