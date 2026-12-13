@@ -339,6 +339,7 @@ pub(crate) fn convert_files(inputs: Vec<PathBuf>, output: PathBuf, no_ice: bool,
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testutil::tmp_dir;
     use escil::esci::job::Image;
 
     /// Conversion settings as the command line gives them.
@@ -350,12 +351,6 @@ mod tests {
         convert
     }
 
-    fn tmp_dir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("escil-test-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
-    }
 
     fn save(img: &Image, path: &std::path::Path) {
         tiff::write(std::fs::File::create(path).unwrap(), img).unwrap();

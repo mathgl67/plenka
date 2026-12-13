@@ -59,7 +59,7 @@ pub(crate) fn ir_path(output: &std::path::Path) -> PathBuf {
     output.with_file_name(format!("{stem}-ir.tiff"))
 }
 
-pub(crate) fn scan_ice(t: Box<dyn Transport>, req: &ScanRequest, ir_depth: u8, output: &std::path::Path) -> Result<()> {
+pub(crate) fn scan_ice(t: impl Transport, req: &ScanRequest, ir_depth: u8, output: &std::path::Path) -> Result<()> {
     let mut s = Esci::new(t);
     let ir_color = ModeArg::Gray.format(ir_depth);
     let start = Instant::now();
@@ -115,7 +115,7 @@ pub(crate) fn print_frames(det: &filmscan::frames::Detection, dpi: f64) {
     }
 }
 
-pub(crate) fn scan(t: Box<dyn Transport>, req: &ScanRequest, output: &std::path::Path) -> Result<()> {
+pub(crate) fn scan(t: impl Transport, req: &ScanRequest, output: &std::path::Path) -> Result<()> {
     let mut s = Esci::new(t);
     let start = Instant::now();
     let mut progress = throttled(Duration::from_millis(250), |got, total| {
@@ -169,11 +169,10 @@ pub(crate) fn check_scanner(model: Option<&escil::Model>, source: SourceArg, ice
 
 /// `escil scan`; `scan_mode` and `table_gain` come from `escil dev scan`.
 pub(crate) fn scan_command(a: &ScanArgs, scan_mode: u8, table_gain: Option<f64>) -> Result<()> {
-    let ScanArgs { device, output, resolution, source, mode, depth, area, gamma, film, focus, ice, ir_depth, samples } = a;
-    check_scan_options(*source, *film, *mode, *ice)?;
-    let scanner = select(device.get())?;
-    check_scanner(scanner.model, *source, *ice)?;
-    let focus = match (*focus, scanner.model) {
+    check_scan_options(a.source, a.film, a.mode, a.ice)?;
+    let scanner = select(a.device.get())?;
+    check_scanner(scanner.model, a.source, a.ice)?;
+    let focus = match (a.focus, scanner.model) {
         (Some(_), Some(m)) if !m.has_focus => {
             eprintln!(
                 "warning: the {} has no focus command; --focus is ignored. Its focus follows \
@@ -184,14 +183,23 @@ pub(crate) fn scan_command(a: &ScanArgs, scan_mode: u8, table_gain: Option<f64>)
         }
         (f, _) => f,
     };
-    let color = mode.format(*depth);
-    let req = ScanRequest {
+    let req = scan_request(a, focus, scan_mode, table_gain);
+    if a.ice {
+        return scan_ice(transport(&scanner)?, &req, a.ir_depth, &a.output);
+    }
+    scan(transport(&scanner)?, &req, &a.output)
+}
+
+/// The request for `escil scan` (focus as checked against the model).
+pub(crate) fn scan_request(a: &ScanArgs, focus: Option<f64>, scan_mode: u8, table_gain: Option<f64>) -> ScanRequest {
+    let ScanArgs { resolution, source, mode, depth, area, gamma, film, samples, .. } = a;
+    ScanRequest {
         source: match *source {
             SourceArg::Flatbed => Source::Flatbed,
             SourceArg::Holder => Source::Transparency,
             SourceArg::Glass => Source::TransparencyArea2,
         },
-        color,
+        color: mode.format(*depth),
         resolution: *resolution,
         area: area.map(|(l, t, w, h)| (l / 25.4, t / 25.4, w / 25.4, h / 25.4)),
         gamma: gamma.unwrap_or(if *source == SourceArg::Flatbed { GammaArg::G18 } else { GammaArg::Linear }).code(),
@@ -201,48 +209,71 @@ pub(crate) fn scan_command(a: &ScanArgs, scan_mode: u8, table_gain: Option<f64>)
         table_gain,
         samples: *samples,
         ..Default::default()
-    };
-    if *ice {
-        return scan_ice(transport(&scanner)?, &req, *ir_depth, output);
     }
-    scan(transport(&scanner)?, &req, output)
 }
 
 /// `escil scan-frames`: preview the holder, find the frames, scan each one
 /// and with `--convert` turn them into positives as one roll.
 pub(crate) fn scan_frames(a: ScanFramesArgs) -> Result<()> {
-    let ScanFramesArgs { device, output: prefix, dry_run, convert, resolution, mode, depth, gamma, ice, ir_depth, samples, detect, convert_args: conv } = a;
-    if convert && gamma != GammaArg::Linear {
+    if a.convert && a.gamma != GammaArg::Linear {
         bail!("--convert needs linear scans: --gamma 1.0");
     }
-    if convert && detect.film == FilmArg::Slide {
+    if a.convert && a.detect.film == FilmArg::Slide {
         bail!("--convert is for negatives so far");
     }
-    check_scan_options(SourceArg::Holder, Some(detect.film), mode, ice)?;
-    let scanner = select(device.get())?;
-    check_scanner(scanner.model, SourceArg::Holder, ice)?;
-    let mut s = Esci::new(transport(&scanner)?);
-    let film_type = detect.film.film_type();
-    let color_film = detect.film == FilmArg::Color;
-    let preview_req = ScanRequest {
+    check_scan_options(SourceArg::Holder, Some(a.detect.film), a.mode, a.ice)?;
+    let scanner = select(a.device.get())?;
+    check_scanner(scanner.model, SourceArg::Holder, a.ice)?;
+    scan_frames_with(&mut Esci::new(transport(&scanner)?), &a)?;
+    Ok(())
+}
+
+/// The 100 dpi preview of the holder area for `scan-frames`.
+pub(crate) fn preview_request(a: &ScanFramesArgs) -> ScanRequest {
+    ScanRequest {
         source: Source::Transparency,
-        color: if color_film { ColorFormat::Rgb48 } else { ColorFormat::Gray16 },
+        color: if a.detect.film == FilmArg::Color { ColorFormat::Rgb48 } else { ColorFormat::Gray16 },
         resolution: 100,
         gamma: escil::esci::job::gamma::LINEAR,
-        film_type,
+        film_type: a.detect.film.film_type(),
         ..Default::default()
-    };
+    }
+}
+
+/// The scan of one frame found at `area_mm` (left, top, width, height).
+pub(crate) fn frame_request(a: &ScanFramesArgs, (l, t, w, h): (f64, f64, f64, f64)) -> ScanRequest {
+    ScanRequest {
+        source: Source::Transparency,
+        color: a.mode.format(a.depth),
+        resolution: a.resolution,
+        area: Some((l / 25.4, t / 25.4, w / 25.4, h / 25.4)),
+        gamma: a.gamma.code(),
+        film_type: a.detect.film.film_type(),
+        samples: a.samples,
+        ..Default::default()
+    }
+}
+
+/// `scan-frames` on an open scanner, options already checked. Returns
+/// the dusty-frame measures it reported.
+pub(crate) fn scan_frames_with<T: Transport>(s: &mut Esci<T>, a: &ScanFramesArgs) -> Result<Vec<(usize, String, Dirt)>> {
+    let preview_req = preview_request(a);
+    let frame_req = |area| frame_request(a, area);
+    let (device, prefix, detect, conv) = (&a.device, &a.output, &a.detect, &a.convert_args);
+    let (dry_run, convert, resolution, mode, depth, gamma) = (a.dry_run, a.convert, a.resolution, a.mode, a.depth, a.gamma);
+    let (ice, ir_depth, samples) = (a.ice, a.ir_depth, a.samples);
+    let color_film = detect.film == FilmArg::Color;
     eprintln!("Preview at 100 dpi...");
     let preview = s.scan_image(&preview_req, &mut |_, _| {})?.context("preview cancelled")?;
     let preview_path = PathBuf::from(format!("{prefix}-preview.tiff"));
     write_tiff(&preview, &preview_path)?;
-    let det = frames_in(&preview, &detect);
+    let det = frames_in(&preview, detect);
     print_frames(&det, preview.resolution as f64);
     write_annotated(&preview, &det, std::path::Path::new(&format!("{prefix}-preview-frames.tiff")))?;
     if det.frames.is_empty() {
         bail!("no frames found; check {prefix}-preview-frames.tiff");
     }
-    let mut conv = conv;
+    let mut conv = conv.clone();
     if color_film && conv.black.is_none() {
         conv.black = holder_black(&preview, &det);
         if let Some(b) = conv.black {
@@ -250,9 +281,8 @@ pub(crate) fn scan_frames(a: ScanFramesArgs) -> Result<()> {
         }
     }
     if dry_run {
-        return Ok(());
+        return Ok(Vec::new());
     }
-    let color = mode.format(depth);
     let dpi = preview.resolution as f64;
     let mut scanned = Vec::new();
     // How dusty each frame is (infrared, measured right after its scan),
@@ -261,16 +291,7 @@ pub(crate) fn scan_frames(a: ScanFramesArgs) -> Result<()> {
     let mut rescan: Vec<String> = Vec::new();
     for (i, f) in det.frames.iter().enumerate() {
         let (l, t, w, h) = f.to_mm(dpi);
-        let req = ScanRequest {
-            source: Source::Transparency,
-            color,
-            resolution,
-            area: Some((l / 25.4, t / 25.4, w / 25.4, h / 25.4)),
-            gamma: gamma.code(),
-            film_type,
-            samples,
-            ..Default::default()
-        };
+        let req = frame_req((l, t, w, h));
         let out = PathBuf::from(format!("{prefix}-{:02}.tiff", i + 1));
         rescan.push(
             ScanArgs {
@@ -297,13 +318,13 @@ pub(crate) fn scan_frames(a: ScanFramesArgs) -> Result<()> {
         let (img, ir) = if ice {
             let Some((img, ir)) = s.scan_ice(&req, ModeArg::Gray.format(ir_depth), false, &mut progress)? else {
                 eprintln!("\nCancelled.");
-                return Ok(());
+                return Ok(dirt);
             };
             (img, Some(ir))
         } else {
             let Some(img) = s.scan_image(&req, &mut progress)? else {
                 eprintln!("\nCancelled.");
-                return Ok(());
+                return Ok(dirt);
             };
             (img, None)
         };
@@ -340,5 +361,151 @@ pub(crate) fn scan_frames(a: ScanFramesArgs) -> Result<()> {
         }
     }
     report_dirt(&dirt, &conv, &|i| rescan.get(i).cloned());
-    Ok(())
+    Ok(dirt)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::tmp_dir;
+    use clap::Parser;
+    use escil::esci::job::Image;
+    use escil::transport::mock::{scan_ice_script, scan_image_script, v850_identity, MockTransport};
+
+    fn scan_frames_args(extra: &[&str]) -> ScanFramesArgs {
+        let crate::Command::ScanFrames(a) = crate::Cli::try_parse_from([&["escil", "scan-frames"][..], extra].concat()).unwrap().command else {
+            panic!()
+        };
+        a
+    }
+
+    /// Film base per channel of the color negative.
+    const BASE: [f32; 3] = [0.38, 0.26, 0.19];
+    /// What the opaque holder reads.
+    const HOLDER: f32 = 0.001;
+
+    /// Transmission at (x, y) in 100 dpi pixels of the holder area: one
+    /// strip of color negative at x 100..330, y 60..920, with two textured
+    /// frames (rows 80..360 and 390..670, columns 110..320).
+    fn holder(x: u32, y: u32, c: usize) -> f32 {
+        if !(100..330).contains(&x) || !(60..920).contains(&y) {
+            return HOLDER;
+        }
+        let in_frame = (110..320).contains(&x) && ((80..360).contains(&y) || (390..670).contains(&y));
+        if !in_frame {
+            return BASE[c];
+        }
+        let t = ((x * 7 + y * 13) % 17) as f32 / 17.0;
+        BASE[c] * 10f32.powf(-(0.2 + 0.8 * t))
+    }
+
+    /// An RGB 16-bit image of `holder` at the pixels `x0.., y0..`.
+    fn rgb48(x0: u32, y0: u32, w: u32, h: u32) -> Image {
+        let mut data = Vec::new();
+        for y in y0..y0 + h {
+            for x in x0..x0 + w {
+                for c in 0..3 {
+                    data.extend_from_slice(&((holder(x, y, c) * 65535.0).round() as u16).to_le_bytes());
+                }
+            }
+        }
+        Image { width: w, height: h, color: ColorFormat::Rgb48, resolution: 100, data }
+    }
+
+    #[test]
+    fn scan_frames_with_infrared_then_convert() {
+        let d = tmp_dir("scan-frames");
+        let prefix = d.join("roll").display().to_string();
+        let a = scan_frames_args(&["--film", "color", "--ice", "--convert", "-r", "100", "-o", &prefix]);
+
+        // The scanner sends the preview, then each frame found in it.
+        let preview_req = preview_request(&a);
+        let p = preview_req.to_parameters(&v850_identity()).unwrap();
+        let preview = rgb48(0, 0, p.width, p.height);
+        let mut script = scan_image_script(&preview_req, &preview.data, 1 << 16);
+        let det = frames_in(&preview, &a.detect);
+        assert_eq!(det.frames.len(), 2);
+        let mut sizes = Vec::new();
+        for (i, f) in det.frames.iter().enumerate() {
+            let req = frame_request(&a, f.to_mm(100.0));
+            let p = req.to_parameters(&v850_identity()).unwrap();
+            let rgb = rgb48(p.x_offset, p.y_offset, p.width, p.height);
+            // Infrared: clear film, and a 3 x 3 px speck on frame 1.
+            let speck = |x: u32, y: u32| i == 0 && (40..43).contains(&x) && (50..53).contains(&y);
+            let ir: Vec<u8> = (0..p.height).flat_map(|y| (0..p.width).map(move |x| if speck(x, y) { 20 } else { 230 })).collect();
+            script.extend(scan_ice_script(&req, ColorFormat::Gray8, &rgb.data, &ir, 1 << 16));
+            sizes.push((p.width, p.height));
+        }
+
+        let mut s = Esci::new(MockTransport::new(script));
+        let dirt = scan_frames_with(&mut s, &a).unwrap();
+        assert!(s.into_inner().finished());
+
+        // The infrared dirt was measured on each frame, the speck found.
+        assert!(matches!(dirt[..], [(0, _, Dirt::Infrared(p1)), (1, _, Dirt::Infrared(p2))] if p1 > 0.0 && p2 == 0.0), "{dirt:?}");
+        for name in ["preview", "preview-frames", "01", "01-ir", "02", "02-ir"] {
+            assert!(d.join(format!("roll-{name}.tiff")).exists(), "{name}");
+        }
+        for (i, &(w, h)) in sizes.iter().enumerate() {
+            let pos = tiff::read(&d.join(format!("roll-{:02}-positive.tiff", i + 1))).unwrap();
+            assert_eq!((pos.width, pos.height, pos.color), (w, h, ColorFormat::Rgb48));
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn dry_run_only_previews() {
+        let d = tmp_dir("dry-run");
+        let prefix = d.join("roll").display().to_string();
+        let a = scan_frames_args(&["--film", "color", "--dry-run", "-o", &prefix]);
+        let req = preview_request(&a);
+        let p = req.to_parameters(&v850_identity()).unwrap();
+        let preview = rgb48(0, 0, p.width, p.height);
+        let mut s = Esci::new(MockTransport::new(scan_image_script(&req, &preview.data, 1 << 16)));
+        assert!(scan_frames_with(&mut s, &a).unwrap().is_empty());
+        assert!(s.into_inner().finished());
+        assert!(d.join("roll-preview-frames.tiff").exists() && !d.join("roll-01.tiff").exists());
+
+        // The holder's black level, measured outside the strip.
+        let det = frames_in(&preview, &a.detect);
+        let black = holder_black(&preview, &det).unwrap();
+        assert!(black.iter().all(|&b| (b - HOLDER).abs() < 2e-5), "{black:?}");
+        let gray = Image { color: ColorFormat::Gray16, data: crate::imageops::plane(&preview, 1).iter().flat_map(|v| ((v * 65535.0) as u16).to_le_bytes()).collect(), ..preview };
+        assert!(holder_black(&gray, &det).is_none(), "color previews only");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn scan_writes_the_tiff() {
+        let d = tmp_dir("scan");
+        let out = d.join("film.tiff");
+        let cli = crate::Cli::try_parse_from(["escil", "scan", "--source", "holder", "--mode", "gray", "--depth", "16", "-r", "100", "--area", "0,0,5,2.54", "--samples", "2", "-o", out.to_str().unwrap()]);
+        let crate::Command::Scan(a) = cli.unwrap().command else { panic!() };
+        let req = scan_request(&a, None, 0, None);
+        assert_eq!((req.source, req.gamma, req.samples), (Source::Transparency, escil::esci::job::gamma::LINEAR, 2));
+        // 19 x 10 px, two readings per line: 20 rows sent.
+        let rows: Vec<u8> = (0..19 * 20u16).flat_map(|v| (v * 100).to_le_bytes()).collect();
+        let t = MockTransport::new(scan_image_script(&req, &rows, 100));
+        scan(t, &req, &out).unwrap();
+        let img = tiff::read(&out).unwrap();
+        assert_eq!((img.width, img.height, img.color), (19, 10, ColorFormat::Gray16));
+        // Row 0 is the mean of rows 0 and 1 as sent.
+        assert_eq!(u16::from_le_bytes([img.data[0], img.data[1]]), (19 * 100) / 2);
+
+        // Each source and its default transfer curve.
+        let req_for = |src: &str| {
+            let crate::Command::Scan(a) = crate::Cli::try_parse_from(["escil", "scan", "--source", src]).unwrap().command else { panic!() };
+            let r = scan_request(&a, None, 0, None);
+            (r.source, r.gamma)
+        };
+        assert_eq!(req_for("flatbed"), (Source::Flatbed, escil::esci::job::gamma::G18));
+        assert_eq!(req_for("glass"), (Source::TransparencyArea2, escil::esci::job::gamma::LINEAR));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn infrared_file_name() {
+        assert_eq!(ir_path(std::path::Path::new("dir/roll-01.tiff")), PathBuf::from("dir/roll-01-ir.tiff"));
+        assert_eq!(ir_path(std::path::Path::new("scan")), PathBuf::from("scan-ir.tiff"));
+    }
 }

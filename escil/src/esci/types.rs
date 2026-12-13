@@ -552,11 +552,10 @@ pub fn dice_encrypt(plain: &[u8]) -> Vec<u8> {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
+    use crate::transport::mock::V850_FS_I;
 
-    /// `FS I` reply captured from a V850 (firmware 1.11).
-    pub const V850_FS_I: &[u8] = b"B8\x00\x00\xc0\x12\x00\x00\x19\x00\x00\x00\x002\x00\x00`\x9f\x00\x00`\x9f\x00\x00`\xdb\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xa0n\x00\x00\xe0\xb5\x00\x00\x87\x10GT-X980         1.11\x10\x10\x00\x96\x00\x00\x80\xbb\x00\x00\x00\x00\x00\x00";
 
     #[test]
     fn v850_extended_identity() {

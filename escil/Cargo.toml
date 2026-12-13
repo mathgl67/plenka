@@ -5,6 +5,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# transport::mock, the scripted transport, for the tests of other crates.
+mock = []
+
 [dependencies]
 nusb.workspace = true
 thiserror.workspace = true

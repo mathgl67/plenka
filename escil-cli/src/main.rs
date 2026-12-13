@@ -11,6 +11,8 @@ mod icc;
 mod imageops;
 mod output;
 mod scanning;
+#[cfg(test)]
+mod testutil;
 mod tiff;
 
 use args::*;
