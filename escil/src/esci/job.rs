@@ -290,8 +290,9 @@ impl Image {
     }
 }
 
-/// Progress callback: (bytes received, total bytes expected).
-pub type Progress<'a> = &'a mut dyn FnMut(u64, u64);
+/// Progress callback: (bytes received, total bytes expected); it returns
+/// `false` to cancel the scan.
+pub type Progress<'a> = &'a mut dyn FnMut(u64, u64) -> bool;
 
 impl<T: Transport> Esci<T> {
     /// Run a scan (port of `CESCIAccessor::Scan` + `ScanForNormal`).
@@ -320,8 +321,7 @@ impl<T: Transport> Esci<T> {
         let mut data = Vec::with_capacity(total as usize);
         let end = self.scan(|block| {
             data.extend_from_slice(block);
-            progress(data.len() as u64, total);
-            Ok(true)
+            Ok(progress(data.len() as u64, total))
         })?;
         if end == ScanEnd::Cancelled {
             return Ok(None);
@@ -460,7 +460,10 @@ mod tests {
         let rows = gray16(&[10, 20, 30, 40, 12, 22, 32, 42, 100, 200, 300, 400, 300, 400, 500, 600]);
         let mut s = Esci::new(MockTransport::new(scan_script(&req, &rows, 12)));
         let mut calls = Vec::new();
-        let img = s.scan_image(&req, &mut |got, total| calls.push((got, total))).unwrap().unwrap();
+        let img = s.scan_image(&req, &mut |got, total| {
+            calls.push((got, total));
+            true
+        }).unwrap().unwrap();
         assert!(s.into_inner().finished());
         assert_eq!((img.width, img.height, img.resolution), (4, 2, 100));
         assert_eq!(img.data, gray16(&[11, 21, 31, 41, 200, 300, 400, 500]));
@@ -484,7 +487,7 @@ mod tests {
         // parameters, then the infrared pass (ESC e 3) without samples.
         let script = scan_ice_script(&req, ColorFormat::Gray8, &rgb, &ir, 64);
         let mut s = Esci::new(MockTransport::new(script));
-        let (rgb_img, ir_img) = s.scan_ice(&req, ColorFormat::Gray8, false, &mut |_, _| {}).unwrap().unwrap();
+        let (rgb_img, ir_img) = s.scan_ice(&req, ColorFormat::Gray8, false, &mut |_, _| true).unwrap().unwrap();
         assert!(s.into_inner().finished());
         assert_eq!((rgb_img.width, rgb_img.height, rgb_img.color), (2, 2, ColorFormat::Rgb24));
         assert_eq!(rgb_img.data[..6], [3, 4, 5, 6, 7, 8]); // rows 0 and 1 averaged

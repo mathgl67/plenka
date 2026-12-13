@@ -5,6 +5,7 @@ use crate::convert::*;
 use crate::device::*;
 use crate::imageops::*;
 use crate::output::*;
+use crate::progress::{Cancelled, Event, Report};
 use crate::tiff;
 use anyhow::{bail, Context, Result};
 use escil::esci::job::{ColorFormat, FilmType, ScanRequest, Source};
@@ -38,14 +39,22 @@ pub fn holder_black(preview: &escil::esci::job::Image, det: &filmscan::frames::D
 
 /// A scan progress callback that calls `show(got, total)` at most every
 /// `every`, and always when the pass is complete.
-fn throttled(every: Duration, mut show: impl FnMut(u64, u64)) -> impl FnMut(u64, u64) {
+/// A transfer progress callback that shows at most every `every`, and
+/// cancels the scan when `r` is cancelled.
+fn throttled<'a>(r: &'a dyn Report, every: Duration, mut show: impl FnMut(u64, u64) + 'a) -> impl FnMut(u64, u64) -> bool + 'a {
     let mut last = Instant::now();
     move |got, total| {
         if last.elapsed() > every || got >= total {
             last = Instant::now();
             show(got, total);
         }
+        !r.cancelled()
     }
+}
+
+/// A transfer event: `percent` done, shown as `line`.
+fn transfer(r: &dyn Report, got: u64, total: u64, line: String) {
+    r.event(Event::Transfer { percent: percent(got, total), line });
 }
 
 /// `got` as a percentage of `total`.
@@ -59,26 +68,26 @@ pub fn ir_path(output: &std::path::Path) -> PathBuf {
     output.with_file_name(format!("{stem}-ir.tiff"))
 }
 
-pub fn scan_ice(t: impl Transport, req: &ScanRequest, ir_depth: u8, output: &std::path::Path) -> Result<()> {
+pub fn scan_ice(t: impl Transport, req: &ScanRequest, ir_depth: u8, output: &std::path::Path, r: &dyn Report) -> Result<()> {
     let mut s = Esci::new(t);
     let ir_color = ModeArg::Gray.format(ir_depth);
     let start = Instant::now();
     let mut pass = 0;
-    let mut progress = throttled(Duration::from_millis(500), |got, total| {
-        eprint!("\r{:>5.1}%", percent(got, total));
+    let mut progress = throttled(r, Duration::from_millis(500), |got, total| {
+        transfer(r, got, total, format!("\r{:>5.1}%", percent(got, total)));
         if got >= total {
             pass += 1;
-            eprintln!("  pass {pass} done at {:.0} s", start.elapsed().as_secs_f64());
+            r.line(format!("  pass {pass} done at {:.0} s", start.elapsed().as_secs_f64()));
         }
     });
     let Some((rgb, ir)) = s.scan_ice(req, ir_color, false, &mut progress)? else {
-        eprintln!("\nCancelled.");
+        r.line("\nCancelled.".to_string());
         return Ok(());
     };
     write_tiff(&rgb, output)?;
     let irp = ir_path(output);
     write_tiff(&ir, &irp)?;
-    eprintln!(
+    r.line(format!(
         "{} x {} px + infrared {} x {} in {:.0} s -> {}, {}",
         rgb.width,
         rgb.height,
@@ -87,7 +96,7 @@ pub fn scan_ice(t: impl Transport, req: &ScanRequest, ir_depth: u8, output: &std
         start.elapsed().as_secs_f64(),
         output.display(),
         irp.display()
-    );
+    ));
     Ok(())
 }
 
@@ -116,23 +125,23 @@ pub fn print_frames(det: &filmscan::frames::Detection, dpi: f64) {
     }
 }
 
-pub fn scan(t: impl Transport, req: &ScanRequest, output: &std::path::Path) -> Result<()> {
+pub fn scan(t: impl Transport, req: &ScanRequest, output: &std::path::Path, r: &dyn Report) -> Result<()> {
     let mut s = Esci::new(t);
     let start = Instant::now();
-    let mut progress = throttled(Duration::from_millis(250), |got, total| {
-        eprint!("\r  {:>5.1}%  {:.1} / {:.1} MiB", percent(got, total), got as f64 / 1048576.0, total as f64 / 1048576.0);
+    let mut progress = throttled(r, Duration::from_millis(250), |got, total| {
+        transfer(r, got, total, format!("\r  {:>5.1}%  {:.1} / {:.1} MiB", percent(got, total), got as f64 / 1048576.0, total as f64 / 1048576.0));
     });
-    eprintln!("Scanning {:?} {:?} at {} dpi...", req.source, req.color, req.resolution);
+    r.line(format!("Scanning {:?} {:?} at {} dpi...", req.source, req.color, req.resolution));
     let image = s.scan_image(req, &mut progress)?;
-    eprintln!();
+    r.line(String::new());
     let Some(image) = image else {
-        eprintln!("Scan cancelled.");
+        r.line("Scan cancelled.".to_string());
         return Ok(());
     };
-    eprintln!("Got {} x {} px in {:.1} s", image.width, image.height, start.elapsed().as_secs_f64());
+    r.line(format!("Got {} x {} px in {:.1} s", image.width, image.height, start.elapsed().as_secs_f64()));
     let file = std::io::BufWriter::new(std::fs::File::create(output).with_context(|| format!("create {}", output.display()))?);
     tiff::write(file, &image)?;
-    eprintln!("Saved {}", output.display());
+    r.line(format!("Saved {}", output.display()));
     Ok(())
 }
 
@@ -169,26 +178,26 @@ pub fn check_scanner(model: Option<&escil::Model>, source: SourceArg, ice: bool)
 }
 
 /// `escil scan`; `scan_mode` and `table_gain` come from `escil dev scan`.
-pub fn scan_command(a: &ScanArgs, scan_mode: u8, table_gain: Option<f64>) -> Result<()> {
+pub fn scan_command(a: &ScanArgs, scan_mode: u8, table_gain: Option<f64>, r: &dyn Report) -> Result<()> {
     check_scan_options(a.source, a.film, a.mode, a.ice)?;
     let scanner = select(a.device.get())?;
     check_scanner(scanner.model, a.source, a.ice)?;
     let focus = match (a.focus, scanner.model) {
         (Some(_), Some(m)) if !m.has_focus => {
-            eprintln!(
+            r.line(format!(
                 "warning: the {} has no focus command; --focus is ignored. Its focus follows \
                  the source: --source holder focuses on the holders (2.5 mm), --source glass on the glass (0.0 mm).",
                 m.name
-            );
+            ));
             None
         }
         (f, _) => f,
     };
     let req = scan_request(a, focus, scan_mode, table_gain);
     if a.ice {
-        return scan_ice(transport(&scanner)?, &req, a.ir_depth, &a.output);
+        return scan_ice(transport(&scanner)?, &req, a.ir_depth, &a.output, r);
     }
-    scan(transport(&scanner)?, &req, &a.output)
+    scan(transport(&scanner)?, &req, &a.output, r)
 }
 
 /// The request for `escil scan` (focus as checked against the model).
@@ -215,7 +224,7 @@ pub fn scan_request(a: &ScanArgs, focus: Option<f64>, scan_mode: u8, table_gain:
 
 /// `escil scan-frames`: preview the holder, find the frames, scan each one
 /// and with `--convert` turn them into positives as one roll.
-pub fn scan_frames(a: ScanFramesArgs) -> Result<()> {
+pub fn scan_frames(a: ScanFramesArgs, r: &dyn Report) -> Result<()> {
     if a.convert && a.gamma != GammaArg::Linear {
         bail!("--convert needs linear scans: --gamma 1.0");
     }
@@ -225,7 +234,7 @@ pub fn scan_frames(a: ScanFramesArgs) -> Result<()> {
     check_scan_options(SourceArg::Holder, Some(a.detect.film), a.mode, a.ice)?;
     let scanner = select(a.device.get())?;
     check_scanner(scanner.model, SourceArg::Holder, a.ice)?;
-    scan_frames_with(&mut Esci::new(transport(&scanner)?), &a, scanner.model.map(|m| m.name))?;
+    scan_frames_with(&mut Esci::new(transport(&scanner)?), &a, scanner.model.map(|m| m.name), r)?;
     Ok(())
 }
 
@@ -295,7 +304,7 @@ pub fn roll_prefix(output: &str) -> Result<String> {
 /// `scan-frames` on an open scanner, options already checked. `scanner`:
 /// its model name, recorded in each frame's TIFF. Returns the dusty-frame
 /// measures it reported.
-pub fn scan_frames_with<T: Transport>(s: &mut Esci<T>, a: &ScanFramesArgs, scanner: Option<&str>) -> Result<Vec<(usize, String, Dirt)>> {
+pub fn scan_frames_with<T: Transport>(s: &mut Esci<T>, a: &ScanFramesArgs, scanner: Option<&str>, r: &dyn Report) -> Result<Vec<(usize, String, Dirt)>> {
     let preview_req = preview_request(a);
     let frame_req = |area| frame_request(a, area);
     let prefix = &roll_prefix(&a.output)?;
@@ -312,8 +321,8 @@ pub fn scan_frames_with<T: Transport>(s: &mut Esci<T>, a: &ScanFramesArgs, scann
     };
     let batch = if first > 1 { format!("-{first:02}") } else { String::new() };
     let frame_path = |n: u32| PathBuf::from(format!("{prefix}-{n:02}.tiff"));
-    eprintln!("Preview at 100 dpi...");
-    let preview = s.scan_image(&preview_req, &mut |_, _| {})?.context("preview cancelled")?;
+    r.line("Preview at 100 dpi...".to_string());
+    let preview = s.scan_image(&preview_req, &mut |_, _| !r.cancelled())?.ok_or(Cancelled)?;
     let preview_path = PathBuf::from(format!("{prefix}-preview{batch}.tiff"));
     write_tiff(&preview, &preview_path)?;
     let det = frames_in(&preview, detect);
@@ -328,7 +337,7 @@ pub fn scan_frames_with<T: Transport>(s: &mut Esci<T>, a: &ScanFramesArgs, scann
     if color_film && conv.black.is_none() {
         conv.black = holder_black(&preview, &det);
         if let Some(b) = conv.black {
-            eprintln!("black level from the holder: {:.4},{:.4},{:.4}", b[0], b[1], b[2]);
+            r.line(format!("black level from the holder: {:.4},{:.4},{:.4}", b[0], b[1], b[2]));
         }
     }
     if dry_run {
@@ -339,7 +348,7 @@ pub fn scan_frames_with<T: Transport>(s: &mut Esci<T>, a: &ScanFramesArgs, scann
         bail!("{} already exists: for the next batch of the roll use --first next (or a number), or remove the old scans", p.display());
     }
     if first > 1 {
-        eprintln!("Frames {first} to {} of the roll", first + det.frames.len() as u32 - 1);
+        r.line(format!("Frames {first} to {} of the roll", first + det.frames.len() as u32 - 1));
     }
     let dpi = preview.resolution as f64;
     let positive = |n: u32| PathBuf::from(format!("{prefix}-{n:02}-positive.{}", conv.format.unwrap_or(OutFormat::Tiff).ext()));
@@ -379,23 +388,23 @@ pub fn scan_frames_with<T: Transport>(s: &mut Esci<T>, a: &ScanFramesArgs, scann
             }
             .command_line(),
         );
-        eprintln!("Frame {n} ({} of {}): {:.1} x {:.1} mm at {} dpi", i + 1, det.frames.len(), w, h, resolution);
+        r.line(format!("Frame {n} ({} of {}): {:.1} x {:.1} mm at {} dpi", i + 1, det.frames.len(), w, h, resolution));
         let start = Instant::now();
-        let mut progress = throttled(Duration::from_millis(500), |got, total| eprint!("\r  {:>5.1}%", percent(got, total)));
+        let mut progress = throttled(r, Duration::from_millis(500), |got, total| transfer(r, got, total, format!("\r  {:>5.1}%", percent(got, total))));
         let (img, ir) = if ice {
             let Some((img, ir)) = s.scan_ice(&req, ModeArg::Gray.format(ir_depth), false, &mut progress)? else {
-                eprintln!("\nCancelled.");
+                r.line("\nCancelled.".to_string());
                 return Ok(dirt);
             };
             (img, Some(ir))
         } else {
             let Some(img) = s.scan_image(&req, &mut progress)? else {
-                eprintln!("\nCancelled.");
+                r.line("\nCancelled.".to_string());
                 return Ok(dirt);
             };
             (img, None)
         };
-        eprintln!("\r  {} x {} px in {:.0} s -> {}", img.width, img.height, start.elapsed().as_secs_f64(), out.display());
+        r.line(format!("\r  {} x {} px in {:.0} s -> {}", img.width, img.height, start.elapsed().as_secs_f64(), out.display()));
         // Where the frame lies in the holder: frames of one strip share
         // their left edge, which is how the contact sheet finds the strips.
         let meta = tiff::ScanMeta {
@@ -411,7 +420,7 @@ pub fn scan_frames_with<T: Transport>(s: &mut Esci<T>, a: &ScanFramesArgs, scann
             let rep = infrared_defects(&img, &planes, ir, &conv)?;
             let d = Dirt::Infrared(rep.defect_pixels as f64 * 100.0 / (img.width as f64 * img.height as f64));
             let warn = if d.too_much(&conv) { "  <- dusty: clean the film and scan this frame again" } else { "" };
-            eprintln!("  dust: {}{warn}", d.describe());
+            r.line(format!("  dust: {}{warn}", d.describe()));
             dirt.push((n as usize - 1, out.display().to_string(), d));
             mask = Some(rep.mask);
         }
@@ -427,7 +436,7 @@ pub fn scan_frames_with<T: Transport>(s: &mut Esci<T>, a: &ScanFramesArgs, scann
     }
     if convert {
         // Infrared dirt is already measured; the conversion adds B&W dust.
-        let measured = convert_roll(&scanned, &conv)?;
+        let measured = convert_roll(&scanned, &conv, r)?;
         for (i, d) in measured.into_iter().enumerate() {
             if let Some(d @ Dirt::Specks(_)) = d {
                 let n = crate::roll::frame_number(&scanned[i].input, i);
@@ -436,7 +445,7 @@ pub fn scan_frames_with<T: Transport>(s: &mut Esci<T>, a: &ScanFramesArgs, scann
         }
     }
     // `dirt` is by frame number - 1; `rescan` holds this batch's commands.
-    report_dirt(&dirt, &conv, &|i| (i + 1).checked_sub(first as usize).and_then(|k| rescan.get(k)).cloned());
+    report_dirt(&dirt, &conv, &|i| (i + 1).checked_sub(first as usize).and_then(|k| rescan.get(k)).cloned(), r);
     Ok(dirt)
 }
 
@@ -511,7 +520,7 @@ mod tests {
         }
 
         let mut s = Esci::new(MockTransport::new(script));
-        let dirt = scan_frames_with(&mut s, &a, Some("Perfection V850")).unwrap();
+        let dirt = scan_frames_with(&mut s, &a, Some("Perfection V850"), &crate::progress::Stderr).unwrap();
         assert!(s.into_inner().finished());
 
         // The infrared dirt was measured on each frame, the speck found.
@@ -568,7 +577,7 @@ mod tests {
         let prefix = d.join("roll").display().to_string();
         let run = |extra: &[&str]| {
             let a = scan_frames_args(&[&["--film", "color", "-r", "100", "-o", &prefix][..], extra].concat());
-            scan_frames_with(&mut Esci::new(MockTransport::new(batch_script(&a))), &a, None)
+            scan_frames_with(&mut Esci::new(MockTransport::new(batch_script(&a))), &a, None, &crate::progress::Stderr)
         };
         run(&[]).unwrap();
         assert_eq!(scanned_frames(&prefix).iter().map(|f| f.0).collect::<Vec<_>>(), [1, 2]);
@@ -599,7 +608,7 @@ mod tests {
         let p = req.to_parameters(&v850_identity()).unwrap();
         let preview = rgb48(0, 0, p.width, p.height);
         let mut s = Esci::new(MockTransport::new(scan_image_script(&req, &preview.data, 1 << 16)));
-        assert!(scan_frames_with(&mut s, &a, None).unwrap().is_empty());
+        assert!(scan_frames_with(&mut s, &a, None, &crate::progress::Stderr).unwrap().is_empty());
         assert!(s.into_inner().finished());
         assert!(d.join("roll-preview-frames.tiff").exists() && !d.join("roll-01.tiff").exists());
 
@@ -623,7 +632,7 @@ mod tests {
         // 19 x 10 px, two readings per line: 20 rows sent.
         let rows: Vec<u8> = (0..19 * 20u16).flat_map(|v| (v * 100).to_le_bytes()).collect();
         let t = MockTransport::new(scan_image_script(&req, &rows, 100));
-        scan(t, &req, &out).unwrap();
+        scan(t, &req, &out, &crate::progress::Stderr).unwrap();
         let img = tiff::read(&out).unwrap();
         assert_eq!((img.width, img.height, img.color), (19, 10, ColorFormat::Gray16));
         // Row 0 is the mean of rows 0 and 1 as sent.

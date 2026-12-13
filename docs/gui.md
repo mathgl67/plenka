@@ -108,11 +108,13 @@ escil (driver)   filmscan (processing)
 In this order; each step keeps the command line's outputs byte-identical.
 
 1. **Done: the roll code is a library** (`escil-roll`, December 2026).
-2. **Progress as events.** The conversion and the scan print to stderr.
-   They should report through a callback (frame started, pass done,
-   analysis, warnings, dirt), which the command line prints as today and
-   the interface turns into progress and badges. Cancellation through the
-   same object.
+2. **Done: progress as events** (`progress.rs`). Work functions take a
+   `&dyn Report` and send it `Event`s: a line of the report, a frame
+   reached in a pass, a positive written, a transfer's percentage. The
+   command line's `Stderr` prints each one as before. `Report::cancelled`
+   is asked before each frame and during scan transfers, and the work then
+   ends with the `Cancelled` error. Lines are still text: the interface
+   will need the measurements (analysis, dirt) as data in step 3.
 3. **Render to memory.** Split `convert_roll` into steps the interface
    can call: load and measure a frame (cached), analyse a roll, render a
    frame to planes, write a positive. `convert_roll` becomes their

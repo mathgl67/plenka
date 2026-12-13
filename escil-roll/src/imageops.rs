@@ -3,7 +3,7 @@
 use crate::settings::*;
 use std::time::Instant;
 
-pub fn run_dust(gray: &mut filmscan::frames::Gray, a: &DustArgs) -> filmscan::dust::DustReport {
+pub fn run_dust(gray: &mut filmscan::frames::Gray, a: &DustArgs, r: &dyn crate::progress::Report) -> filmscan::dust::DustReport {
     let start = Instant::now();
     let rep = filmscan::dust::remove_dust(
         gray,
@@ -15,14 +15,14 @@ pub fn run_dust(gray: &mut filmscan::frames::Gray, a: &DustArgs) -> filmscan::du
             ..Default::default()
         },
     );
-    eprintln!(
+    r.line(format!(
         "  dust: {} specks removed ({} px); left alone: {} larger marks, {} on texture; {:.1} s",
         rep.removed,
         rep.pixels,
         rep.skipped_large,
         rep.skipped_textured,
         start.elapsed().as_secs_f64()
-    );
+    ));
     rep
 }
 

@@ -114,6 +114,9 @@ pub struct Roll {
     pub frames: BTreeMap<u32, Fields>,
     /// Where it was read from.
     pub path: Option<PathBuf>,
+    /// What reading it noted (a roll file found, a field ignored), for the
+    /// report.
+    pub notes: Vec<String>,
 }
 
 impl std::fmt::Debug for Field {
@@ -136,7 +139,7 @@ fn text_of(v: &toml::Value) -> Option<String> {
     })
 }
 
-fn parse_fields(table: &toml::Table, frame: Option<u32>, where_: &str) -> Result<Fields> {
+fn parse_fields(table: &toml::Table, frame: Option<u32>, where_: &str, notes: &mut Vec<String>) -> Result<Fields> {
     let mut out: Fields = Vec::new();
     for (key, v) in table {
         // `lens` at the roll level means a one-lens roll.
@@ -145,7 +148,7 @@ fn parse_fields(table: &toml::Table, frame: Option<u32>, where_: &str) -> Result
             if frame.is_none() && (key == "lang" || key == "frames") {
                 continue;
             }
-            eprintln!("  note: {where_}: unknown field `{key}`, ignored");
+            notes.push(format!("  note: {where_}: unknown field `{key}`, ignored"));
             continue;
         };
         let value = if field.list {
@@ -175,17 +178,18 @@ impl Roll {
             Some(Some("fr")) => Lang::Fr,
             Some(_) => bail!("{name}: lang must be \"en\" or \"fr\""),
         };
-        let fields = parse_fields(&table, None, name)?;
+        let mut notes = Vec::new();
+        let fields = parse_fields(&table, None, name, &mut notes)?;
         let mut frames = BTreeMap::new();
         if let Some(v) = table.get("frames") {
             let toml::Value::Table(t) = v else { bail!("{name}: `frames` must be tables [frames.N]") };
             for (k, v) in t {
                 let n: u32 = k.parse().ok().filter(|&n| n > 0).with_context(|| format!("{name}: [frames.{k}]: N must be a frame number"))?;
                 let toml::Value::Table(ft) = v else { bail!("{name}: frames.{k} must be a table [frames.{k}]") };
-                frames.insert(n, parse_fields(ft, Some(n), &format!("{name} [frames.{k}]"))?);
+                frames.insert(n, parse_fields(ft, Some(n), &format!("{name} [frames.{k}]"), &mut notes)?);
             }
         }
-        Ok(Roll { lang, fields, frames, path: None })
+        Ok(Roll { lang, fields, frames, path: None, notes })
     }
 
     /// Read a roll file.
@@ -204,8 +208,9 @@ impl Roll {
         }
         let next_to = scan.parent().unwrap_or(Path::new(".")).join("roll.toml");
         if next_to.exists() {
-            eprintln!("Roll information: {}", next_to.display());
-            return Roll::load(&next_to);
+            let mut roll = Roll::load(&next_to)?;
+            roll.notes.insert(0, format!("Roll information: {}", next_to.display()));
+            return Ok(roll);
         }
         Ok(Roll::default())
     }

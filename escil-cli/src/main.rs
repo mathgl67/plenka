@@ -125,6 +125,8 @@ enum DevCommand {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    // Everything the work reports is printed on stderr.
+    let r = &escil_roll::progress::Stderr;
     match cli.command {
         Command::List => device::list(),
         Command::Models => {
@@ -139,8 +141,8 @@ fn main() -> Result<()> {
             Ok(())
         }
         Command::Info { device } => device::info(device.get()),
-        Command::Scan(a) => scanning::scan_command(&a, 0, None),
-        Command::ScanFrames(a) => scanning::scan_frames(a),
+        Command::Scan(a) => scanning::scan_command(&a, 0, None, r),
+        Command::ScanFrames(a) => scanning::scan_frames(a, r),
         Command::Frames { preview, detect, annotate } => {
             let img = tiff::read(&preview).with_context(|| format!("read {}", preview.display()))?;
             let det = scanning::frames_in(&img, &detect);
@@ -153,7 +155,7 @@ fn main() -> Result<()> {
         }
         Command::Convert { inputs, output, no_ice, frame_size, mut convert } => {
             convert.frame_size = frame_size;
-            convert::convert_files(inputs, output, no_ice, &convert)
+            convert::convert_files(inputs, output, no_ice, &convert, r)
         }
         Command::Dust { input, output, mask, dust } => {
             let img = tiff::read(&input).with_context(|| format!("read {}", input.display()))?;
@@ -161,7 +163,7 @@ fn main() -> Result<()> {
                 bail!("dust removal works on gray images for now");
             }
             let mut gray = imageops::to_gray(&img);
-            let rep = imageops::run_dust(&mut gray, &dust);
+            let rep = imageops::run_dust(&mut gray, &dust, r);
             write_gray(&gray, img.color.bits_per_sample() as u8, &output)?;
             if let Some(m) = mask {
                 let out = escil::esci::job::Image {
@@ -176,7 +178,7 @@ fn main() -> Result<()> {
             Ok(())
         }
         Command::Dev(cmd) => match cmd {
-            DevCommand::Scan { scan, scan_mode, table_gain } => scanning::scan_command(&scan, scan_mode, table_gain),
+            DevCommand::Scan { scan, scan_mode, table_gain } => scanning::scan_command(&scan, scan_mode, table_gain, r),
             DevCommand::Focus { device, value, tpu } => dev::focus(device.get(), value, tpu),
             DevCommand::Sharpness { files } => dev::sharpness_files(files),
             DevCommand::Probe { device } => dev::probe(device.get()),

@@ -425,7 +425,7 @@ fn jpeg(t: &Tile) -> Result<Jpeg> {
 /// `per_row`: frames per strip when the scans do not record their
 /// positions; `command`: printed at the bottom.
 /// `turn`: whether to turn the strips upside down (see [`upside_down`]).
-pub fn write(path: &Path, mut tiles: Vec<Tile>, roll: &Roll, per_row: Option<usize>, turn: ContactTurn, command: &str) -> Result<()> {
+pub fn write(path: &Path, mut tiles: Vec<Tile>, roll: &Roll, per_row: Option<usize>, turn: ContactTurn, command: &str, r: &dyn crate::progress::Report) -> Result<()> {
     let mut rows = strips(&tiles, per_row);
     let (flip, up, down) = upside_down(&tiles, turn);
     if flip {
@@ -435,7 +435,7 @@ pub fn write(path: &Path, mut tiles: Vec<Tile>, roll: &Roll, per_row: Option<usi
     }
     if turn == ContactTurn::Auto {
         let how = if flip { "turned upside down" } else { "as scanned" };
-        eprintln!("Contact sheet: strips {how} ({up} frames brighter at the top, {down} at the bottom; --contact-turn to choose)");
+        r.line(format!("Contact sheet: strips {how} ({up} frames brighter at the top, {down} at the bottom; --contact-turn to choose)"));
     }
     let tiles = &tiles[..];
     let portrait = fit(roll, tiles, &rows, command, A4);
@@ -484,7 +484,7 @@ pub fn write(path: &Path, mut tiles: Vec<Tile>, roll: &Roll, per_row: Option<usi
     pdf::write(file, page, &title)?;
     let orientation = if layout.page.0 > layout.page.1 { "landscape" } else { "portrait" };
     let strips = if rows.len() == 1 { "1 strip".to_string() } else { format!("{} strips", rows.len()) };
-    eprintln!("Contact sheet: {} frames in {strips}, A4 {orientation}, scale {s:.2} -> {}", tiles.len(), path.display());
+    r.line(format!("Contact sheet: {} frames in {strips}, A4 {orientation}, scale {s:.2} -> {}", tiles.len(), path.display()));
     Ok(())
 }
 
@@ -612,7 +612,7 @@ mod tests {
         let text: String = label.iter().flat_map(|(_, l)| l.iter().map(|p| p.2.clone())).collect();
         assert_eq!(text, "2  La vachesans filtre");
         let d = tmp_pdf();
-        write(&d, tiles, &roll, None, ContactTurn::None, "escil convert roll-*.tiff --contact sheet.pdf").unwrap();
+        write(&d, tiles, &roll, None, ContactTurn::None, "escil convert roll-*.tiff --contact sheet.pdf", &crate::progress::Stderr).unwrap();
         assert!(std::fs::read(&d).unwrap().starts_with(b"%PDF"));
         std::fs::remove_file(&d).unwrap();
     }

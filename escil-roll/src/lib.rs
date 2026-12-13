@@ -9,6 +9,7 @@
 //! - [`output`], [`tiff`], [`icc`], [`xmp`]: the files written.
 //! - [`roll`]: `roll.toml`, the roll's information; [`contact`] and [`pdf`]:
 //!   the contact sheet.
+//! - [`progress`]: the events work reports, and cancelling it.
 //! - [`imageops`]: small image helpers.
 
 pub mod contact;
@@ -18,6 +19,7 @@ pub mod icc;
 pub mod imageops;
 pub mod output;
 pub mod pdf;
+pub mod progress;
 pub mod roll;
 pub mod scanning;
 pub mod settings;
