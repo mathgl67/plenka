@@ -1,0 +1,300 @@
+# VueScan 9.8.01 option labels, from the flatpak binary (strings), in GUI order.
+# ini key = label without spaces/punctuation (e.g. 'RGB exposure' -> RGBExposure).
+Light box width
+Light box height
+Auto media
+Media size
+Media orientation
+Paper width
+Paper height
+Frame number
+Frame alignment
+Frame offset
+Frame spacing
+Preview area
+Preview X offset
+Preview Y offset
+Preview X size
+Preview Y size
+Preview resolution
+Preview dpi
+Scan dpi
+Bits per pixel
+Make gray from
+Number of samples
+Number of passes
+Grain dissolver
+Fine mode
+Lamp
+Multi exposure
+Lock exposure
+RGB exposure
+Infrared exposure
+Red analog gain
+Green analog gain
+Blue analog gain
+Preview exposure
+Lock film base color
+Lock image color
+Auto focus
+Automation
+Batch scan
+Batch list
+Double feed detect
+Adv. paper protect
+Staple detect
+Overscan
+Page border
+Scan from preview
+Auto scan
+Auto save
+Auto print
+Auto lamp off
+Auto eject
+Auto repeat
+Orientation
+Rotation
+Auto flip
+Auto rotate
+Auto skew
+Blank page removal
+PDF file name
+JPEG file name
+TIFF file name
+OCR file name
+PNG file name
+JPEG-XL file name
+Index file
+Index file name
+Raw file name
+Crop orientation
+All frames
+Crop size
+X center
+Y center
+Skew
+Lock aspect ratio
+Aspect ratio
+Border (%)
+Buffer (%)
+Focus X offset
+Focus Y offset
+Multi crop
+Crop box 0
+Crop box 1
+Crop box 2
+Crop box 3
+Crop box 4
+Crop box 5
+Crop box 6
+Crop box 7
+Crop box 8
+Crop box 9
+Crop box a
+Crop box b
+Crop box c
+Crop box d
+Crop box e
+Crop box f
+Crop box g
+Crop box h
+Crop box i
+Crop box j
+Crop box k
+Crop box l
+Crop box m
+Crop box n
+Crop box o
+Crop box p
+Crop box q
+Crop box r
+Crop box s
+Crop box t
+Crop box u
+Crop box v
+X images
+Y images
+X spacing
+Y spacing
+X padding
+Y padding
+Infrared clean
+Grain reduction
+Descreen
+Descreen dpi
+Hole punch removal
+Auto flatten
+Restore fading
+Auto restore fading
+Restore colors
+Adjustments
+Color balance
+Neutral red
+Neutral green
+Neutral blue
+Black point (%)
+Black point red
+Black point green
+Black point blue
+White point (%)
+White point red
+White point green
+White point blue
+Invert
+Curve low
+Curve high
+Brightness red
+Brightness green
+Brightness blue
+Film base color red
+Film base color green
+Film base color blue
+Slide vendor
+Slide brand
+Slide type
+Negative vendor
+Negative brand
+Negative type
+B/W vendor
+B/W brand
+B/W type
+Color management
+Scanner color space
+Scanner ICC profile
+Scanner ICC description
+Scanner IT8 data
+Printer color space
+Printer ICC profile
+Printer ICC description
+Printer IT8 data
+Film color space
+Film ICC profile
+Film ICC description
+Film IT8 data
+Show IT8 outline
+Output color space
+Monitor color space
+Monitor ICC profile
+Pixel colors
+View color
+Clipped black color
+Clipped white color
+Out of gamut color
+Infrared defect color
+PDF file type
+PDF multi page
+PDF compression
+PDF size reduction
+PDF paper size
+PDF profile
+PDF OCR text
+JPEG file type
+JPEG multi page
+JPEG quality
+JPEG size reduction
+JPEG profile
+JPEG OCR text
+TIFF file type
+TIFF multi page
+TIFF compression
+TIFF size reduction
+TIFF DNG format
+TIFF profile
+TIFF OCR text
+OCR text file
+OCR text file name
+OCR text language
+OCR text multi page
+OCR text RTF format
+PNG file type
+PNG compression
+PNG size reduction
+PNG profile
+JPEG-XL file type
+JPEG-XL compression
+JPEG-XL size reduction
+JPEG-XL profile
+Index frame
+Index width
+Index height
+Index margin
+Index across
+Raw file
+Raw file type
+Raw output with
+Raw save film
+Raw compression
+Raw size reduction
+Raw DNG format
+Printed size
+Magnification (%)
+Printed dpi
+Printed width
+Printed height
+Captions
+Watermark 1
+Watermark 2
+Watermark color
+Watermark opacity (%)
+Caption 1
+Caption 2
+Center captions
+Log file
+Log file max size (MB)
+Appearance
+Dark mode
+Font size (pt)
+Crop units
+Printed units
+Thumbnail type
+Crop box style
+Dim outside crop
+Enable sliders
+Enable popup tips
+Anti alias text
+Image display
+Display raw scan
+Display positive
+Anti alias image
+Graph type
+Histogram type
+Enable density display
+Behavior
+Auto open recent scans
+Auto load options
+Splash screen
+Startup tip
+Button 1 action
+Button 2 action
+Button 3 action
+Button 4 action
+Warn on overwrite
+Warn on not ready
+Warn on no scanner
+Exit when done
+Beep when done
+Beep when auto eject
+VueScanUpdatePrompt
+Files & applications
+Add extensions
+Substitute date
+Use temp file name
+Enable raw from disk
+External viewer
+Viewer
+Browser
+Enable video device
+Disable scanners
+IP address
+USB Vendor ID
+USB Product ID
+Calibration period
+Window maximized
+Window x offset
+Window y offset
+Window x size
+Window y size
+Notebook docked
+Thumbnails docked
+GuidePanelMode
+Privacy
