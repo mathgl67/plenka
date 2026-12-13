@@ -5,6 +5,7 @@
 //!   around it trimmed).
 //! - [`negative`]: B&W and color negative to positive conversion in density
 //!   space.
+//! - [`orient`]: which way up a positive goes.
 //! - [`dust`]: dust and speck removal for film without an infrared channel.
 //! - [`ice`]: dust and scratch removal from the infrared pass (color film).
 
@@ -13,3 +14,4 @@ pub mod frames;
 pub mod ice;
 pub mod dust;
 pub mod negative;
+pub mod orient;

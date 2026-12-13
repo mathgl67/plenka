@@ -240,10 +240,12 @@ pub(crate) struct ConvertArgs {
     /// with one film base, color balance and exposure
     #[arg(long, help_heading = "Output")]
     pub(crate) per_frame: bool,
-    /// Rotate the positive clockwise by 0, 90, 180 or 270 degrees. A list
-    /// (180,90,180) gives one angle per frame; the last one repeats.
+    /// Rotate the positive clockwise by 0, 90, 180 or 270 degrees, or auto:
+    /// the way the camera is held, upright by a roll vote (the light comes
+    /// from above), a frame shot with the camera turned turned on its own.
+    /// A list (auto,auto,90) gives one per frame; the last one repeats
     #[arg(long, default_value = "0", value_delimiter = ',', value_parser = parse_rotation, help_heading = "Geometry")]
-    pub(crate) rotate: Vec<u16>,
+    pub(crate) rotate: Vec<Rotate>,
     /// Bits per sample of a TIFF positive
     #[arg(long, default_value_t = 16, value_parser = parse_depth, help_heading = "Output")]
     pub(crate) output_depth: u8,
@@ -314,8 +316,8 @@ pub(crate) struct DustArgs {
 
 impl ConvertArgs {
     /// Rotation of frame `i` (0-based): its entry, or the last one.
-    pub(crate) fn rotation(&self, i: usize) -> u16 {
-        self.rotate.get(i).or(self.rotate.last()).copied().unwrap_or(0)
+    pub(crate) fn rotation(&self, i: usize) -> Rotate {
+        self.rotate.get(i).or(self.rotate.last()).copied().unwrap_or(Rotate::Angle(0))
     }
 }
 
@@ -522,10 +524,20 @@ pub(crate) fn parse_base(s: &str) -> std::result::Result<BaseArg, String> {
     Ok(BaseArg(v))
 }
 
-pub(crate) fn parse_rotation(s: &str) -> std::result::Result<u16, String> {
-    match s.parse::<u16>() {
-        Ok(r @ (0 | 90 | 180 | 270)) => Ok(r),
-        _ => Err("rotation must be 0, 90, 180 or 270".into()),
+/// One `--rotate` entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Rotate {
+    Angle(u16),
+    Auto,
+}
+
+pub(crate) fn parse_rotation(s: &str) -> std::result::Result<Rotate, String> {
+    match s {
+        "auto" => Ok(Rotate::Auto),
+        _ => match s.parse::<u16>() {
+            Ok(r @ (0 | 90 | 180 | 270)) => Ok(Rotate::Angle(r)),
+            _ => Err("rotation must be 0, 90, 180, 270 or auto".into()),
+        },
     }
 }
 

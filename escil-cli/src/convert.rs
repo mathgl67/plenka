@@ -228,9 +228,9 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<
     // stop before the long work.
     let roll = crate::roll::Roll::find(a.roll.as_deref(), &frames[0].input)?;
     let mut tiles: Vec<contact::Tile> = Vec::new();
-    let mut render = |i: usize, an: &filmscan::negative::Analysis, frame: Loaded| -> Result<Option<Dirt>> {
+    let mut render = |i: usize, rotation: u16, an: &filmscan::negative::Analysis, frame: Loaded| -> Result<Option<Dirt>> {
         let number = crate::roll::frame_number(&frames[i].input, i);
-        let (dirt, tile) = render_frame(&frames[i], a.rotation(i), an, frame, a, number, &roll)?;
+        let (dirt, tile) = render_frame(&frames[i], rotation, an, frame, a, number, &roll)?;
         tiles.extend(tile);
         Ok(dirt)
     };
@@ -262,8 +262,9 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<
             col.add(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize);
             let an = analyze(&col);
             report_analysis(&an, a);
+            let rotation = rotations(a, &[side_light(&frame)], i)[0];
             let ice_dirt = frame.dirt;
-            dirt.push(render(i, &an, frame)?.or(ice_dirt));
+            dirt.push(render(i, rotation, &an, frame)?.or(ice_dirt));
         }
         write_contact(frames, tiles, &roll, a)?;
         return Ok(dirt);
@@ -273,6 +274,7 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<
     let mut col: Option<filmscan::negative::Collector> = None;
     let mut masks = Vec::with_capacity(frames.len());
     let mut borders = Vec::with_capacity(frames.len());
+    let mut lights = Vec::with_capacity(frames.len());
     for f in frames {
         eprintln!("{}:", f.input.display());
         let frame = load_frame(f, a, f.mask.as_deref(), None)?;
@@ -282,6 +284,7 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<
             bail!("{}: a roll is all gray or all color", f.input.display());
         }
         c.add(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize);
+        lights.push(side_light(&frame));
         masks.push(frame.mask);
         borders.push(frame.borders);
         dirt.push(frame.dirt);
@@ -296,10 +299,11 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<
     if let (Some(w), Some(h)) = size {
         eprintln!("  picture {w:.1} x {h:.1} mm");
     }
+    let rotation = rotations(a, &lights, 0);
     for (i, f) in frames.iter().enumerate() {
         eprintln!("{}:", f.input.display());
         let frame = load_frame(f, a, masks[i].as_deref(), borders[i].map(|b| b.place(size)))?;
-        if let Some(d) = render(i, &an, frame)? {
+        if let Some(d) = render(i, rotation[i], &an, frame)? {
             dirt[i] = Some(d);
         }
     }
@@ -324,6 +328,43 @@ fn write_contact(frames: &[RollFrame], mut tiles: Vec<contact::Tile>, roll: &cra
         .collect::<Vec<_>>()
         .join(" ");
     contact::write(path, tiles, roll, a.contact_row.map(usize::from), a.contact_turn, &command)
+}
+
+/// How bright the positive of `frame` is on each side, for `--rotate auto`.
+fn side_light(frame: &Loaded) -> [f64; 4] {
+    filmscan::orient::side_light(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize)
+}
+
+/// The rotation of each frame whose light is in `lights`, the first being
+/// frame `first` of the roll: `--rotate`'s angles, and for `auto` the
+/// roll's orientation (reported).
+fn rotations(a: &ConvertArgs, lights: &[[f64; 4]], first: usize) -> Vec<u16> {
+    use crate::args::Rotate;
+    let o = filmscan::orient::orient(lights, a.mirror);
+    let auto: Vec<usize> = (0..lights.len()).filter(|&i| a.rotation(first + i) == Rotate::Auto).collect();
+    if !auto.is_empty() {
+        let (left, right) = o.votes;
+        eprintln!("  orientation: {} up, rotate {} ({left} frames lighter on the left, {right} on the right)", side_name(o.up), o.up.rotation());
+        for &i in auto.iter().filter(|&&i| o.frames[i] != o.up) {
+            eprintln!("  frame {}: turned on its own, {} up ({})", first + i + 1, side_name(o.frames[i]), o.frames[i].rotation());
+        }
+    }
+    (0..lights.len())
+        .map(|i| match a.rotation(first + i) {
+            Rotate::Angle(r) => r,
+            Rotate::Auto => o.frames[i].rotation(),
+        })
+        .collect()
+}
+
+fn side_name(s: filmscan::orient::Side) -> &'static str {
+    use filmscan::orient::Side;
+    match s {
+        Side::Left => "left side",
+        Side::Right => "right side",
+        Side::Top => "top",
+        Side::Bottom => "bottom",
+    }
 }
 
 /// Render one frame of a roll with the roll's analysis `an`, rotated by

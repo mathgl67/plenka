@@ -83,6 +83,9 @@ Three crates (Cargo workspace):
     `render_linear` feeds the DNG output.
 - **`ice`:** infrared defect mask with crosstalk compensation, and
   inpainting.
+- **`orient`:** `--rotate auto`: side densities per frame (`side_light`,
+  measured in `convert_roll`'s analysis pass), a roll vote for left or
+  right up, a frame turned on its own only on a strong top/bottom cue.
 - **`dust`:** speck removal for B&W, which has no infrared.
 
 ### `escil-cli`: the `escil` binary

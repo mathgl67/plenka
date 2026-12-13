@@ -197,7 +197,10 @@ mod tests {
     fn rotation_per_frame() {
         let cli = super::Cli::try_parse_from(["escil", "convert", "in.tiff", "-o", "o.tiff", "--rotate", "180,90"]).unwrap();
         let super::Command::Convert { convert, .. } = cli.command else { panic!() };
-        assert_eq!((convert.rotation(0), convert.rotation(1), convert.rotation(5)), (180, 90, 90));
+        use crate::args::Rotate::Angle;
+        assert_eq!((convert.rotation(0), convert.rotation(1), convert.rotation(5)), (Angle(180), Angle(90), Angle(90)));
+        assert_eq!(crate::args::parse_rotation("auto"), Ok(crate::args::Rotate::Auto));
+        assert!(crate::args::parse_rotation("45").is_err());
         assert!(super::Cli::try_parse_from(["escil", "convert", "i", "-o", "o", "--rotate", "45"]).is_err());
     }
 

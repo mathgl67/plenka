@@ -125,6 +125,17 @@ rescanning:
 escil convert roll1-*.tiff -o positives/ --rotate 180,180,90
 ```
 
+`--rotate auto` turns the positives the way the camera is held. On the
+film, with the strip horizontal, a frame is upright for the usual hold:
+landscape on 24x36 and 6x7, portrait on half frame and 6x4.5. A vote over
+the roll then decides which way up, from where the frames are brighter
+(the sky, the light). A frame taken with the camera turned is turned on
+its own only when its top or bottom is clearly brighter. The choices are
+printed, and an entry per frame overrides them (`--rotate auto,auto,0`).
+On the sample rolls the roll vote was always right. Frames taken with the
+camera turned are often missed, or turned the wrong way when a bright
+floor or sand misleads the vote; landscapes on 6x4.5 need the list.
+
 With several scans, `-o` is a directory. `<name>-ir.tiff` next to a scan is
 used as its infrared pass (`--no-ice` to skip it), and `*-ir`/`*-positive`
 files are skipped, so a glob over the roll works.
@@ -137,7 +148,7 @@ files are skipped, so a glob over the roll works.
 | `--black-clip`, `--white-clip` | 0.1 | percent of pixels clipped |
 | `--per-frame` | | one analysis per frame instead of one per roll |
 | `--crop auto\|none` | auto | cut each frame to the picture: trims the holder and the clear film around it (at most 2.5 mm a side), before the analysis; over a roll, the frames share one picture size, which places the edges a frame could not find |
-| `--rotate 180,90,...` | 0 | clockwise, one angle per frame, the last one repeats |
+| `--rotate 180,90,...` | 0 | clockwise, one angle per frame, the last one repeats; `auto`: see below |
 | `--mirror` | | flip left-right first, for film scanned emulsion side up (text reads backwards) |
 | `--neutral-mids 0..1` | 1 | color: make the near-gray midtones neutral by adjusting each channel's contrast (removes midtone casts; strongly colored subjects do not count); 0 uses the density ranges only |
 | `--balance r,g,b` | 0,0,0 | color correction in stops on top of the automatic balance, e.g. `0.1,-0.15,0` removes a green cast |
