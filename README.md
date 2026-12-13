@@ -122,6 +122,9 @@ Useful options:
   the same on scans already made.
 - `--ice --ir-depth 16`: 16-bit infrared pass, as VueScan does (default 8,
   as Epson Scan). On the V850 both give the same defect mask.
+- `--preview-resolution 300`: the holder's preview at 300 dpi (a
+  multiple of 100 up to 800; default 100), to see the frames when placing
+  them by hand. Frames are still found on it reduced to 100 dpi.
 - `--samples 2`: read each line twice and average (scan at twice the
   vertical resolution). Cuts the scanner's own noise by 1.5, twice as
   slow; on film, grain usually dominates, so the visible gain is small
@@ -173,6 +176,7 @@ files are skipped, so a glob over the roll works.
 | `--per-frame` | | one analysis per frame instead of one per roll |
 | `--deskew auto\|none` | auto | straighten each frame before the crop: the picture's edges against the clear film are measured, and the top and bottom edges and the sides are made square on their own (V850 scans show the top and bottom edges leaning by 0.2–0.7° while the sides stay upright: a slight shear, not only a turned film); at most 3°; about 1.5 s per frame |
 | `--crop auto\|none` | auto | cut each frame to the picture: trims the holder and the clear film around it (at most 2.5 mm a side), before the analysis: where the picture meets clear film, at the picture's own edge, where the holder covers it, past the holder's edge (its lip and shadow), elsewhere at the flat border lines; over a roll, the frames share one picture size, which places the edges a frame could not find, never back over the holder |
+| `--picture L,T,W,H` | | the picture set by hand instead of `--crop`: left, top, width and height in mm in the straightened scan (a frame's setting in `escil.toml`; the interface's **Negative** view draws it) |
 | `--rotate 180,90,...` | 0 | clockwise, one angle per frame, the last one repeats; `N=angle` sets frame N of the roll (the number in its file name); `auto`: see below |
 | `--mirror` | | flip left-right first, for film scanned emulsion side up (text reads backwards) |
 | `--neutral-mids 0..1` | 1 | color: make the near-gray midtones neutral by adjusting each channel's contrast (removes midtone casts; strongly colored subjects do not count); 0 uses the density ranges only |
@@ -230,7 +234,7 @@ dust = false
 Options given on the command line replace the file's roll settings; a
 frame's own values still win. A frame may set how it is rendered:
 `exposure`, `shoulder`, `balance`, `contrast`, `saturation`, `local`,
-`grain`, `color-noise`, the `sharpen` options, `crop`, `deskew`,
+`grain`, `color-noise`, the `sharpen` options, `crop`, `picture`, `deskew`,
 `rotate`, `mirror`, the `ice` and `dust` options. The rest (the roll's
 analysis, the outputs) is the roll's. A key that is not an option, or a
 value the option refuses, stops the conversion with its place in the
@@ -240,6 +244,7 @@ file. `scan-frames --convert` does not read it yet.
 
 ```sh
 escil-gui roll1/        # a folder of scans: roll1-01.tiff, roll1-02.tiff…
+escil-gui               # the last roll opened
 ```
 
 `escil-gui` shows a scanned roll on a light table. Each frame appears
@@ -254,8 +259,11 @@ zoom around the pointer, drag to move, double-click (or **100%**, key 1)
 for one pixel of the image per pixel of the screen, **Fit** (F) for the
 whole frame; ← and → go to the previous and next frame. **Negative** (N)
 shows the negative as scanned, straightened, with the picture's place
-outlined and the rest darkened: how the crop fell. Escape or **Light
-table** returns.
+outlined and the rest darkened: how the crop fell. Drag the outline's
+edges (or the whole outline) to set the frame's picture by hand: it is
+saved as the frame's `picture` and replaces the automatic crop; **Reset
+crop** in the frame's settings goes back to it. There, drag outside the
+outline to move the view. Escape or **Light table** returns.
 The **Information** tab edits what is known about the roll and the
 selected frame (the fields of `roll.toml`, below): a frame's field shows
 the roll's value faintly until the frame sets its own; lists are
@@ -268,17 +276,21 @@ positive). The **Export** section of the settings sets their format
 (TIFF, JPEG, DNG), color space, TIFF bits, JPEG quality, a reduced size
 and reduced copies (`jpeg:2048`…), saved in `escil.toml` with the other
 settings, and **Contact sheet** adds `positives/<roll>-contact.pdf`
-(not saved: tick it for each export). It shows where the files go.
-**Browse…** chooses a roll's folder.
+(`contact-sheet = true`). It shows where the files go.
+**Browse…** chooses a roll's folder, **Recent** reopens one opened before
+(to change its information, settings or crops and export again); without
+a folder on the command line, the last roll opens. The interface also
+keeps the scan's settings and its window's size.
 
 **Scan** scans a roll in the holder, as `escil scan-frames` does. Set
 the roll's folder (**Browse…** chooses or creates it; the screen shows
 the files' names and the frame the batch starts at), the film, its
-format, the resolution, multisampling (`--samples`) and infrared
-cleaning, then **Preview**: the holder at 100 dpi, with the frames found
-drawn and numbered. Drag a frame to move it, its edges to resize it, or
-drag on the holder to draw one detection missed; Delete removes the
-selected one. **Scan N frames** scans them into the folder, numbered on
+format, the resolution, the preview's resolution, multisampling
+(`--samples`) and infrared cleaning, then **Preview**: the holder, with
+the frames found drawn and numbered. Drag a frame to move it, its edges
+to resize it, or drag on the holder to draw one detection missed; Delete
+removes the selected one. Scroll to zoom, drag with the right (or
+middle) button to move the view. **Scan N frames** scans them into the folder, numbered on
 after the scans already there (a second strip is the next batch); the
 holder's black level goes into `escil.toml`, and the roll opens on the
 light table. Stopped, the frames scanned stay and **Scan** goes on with
@@ -288,7 +300,9 @@ the rest.
 
 `--contact sheet.pdf` (with `convert`, or `scan-frames --convert`) also
 writes a contact sheet of the roll: one A4 page to print and file with the
-negatives.
+negatives. `--contact-sheet` (or `contact-sheet = true` in `escil.toml`)
+writes it as `<roll>-contact.pdf` next to the positives, `<roll>` being
+the scans' folder.
 
 - Frames as on the film: one row per strip, not rotated, at real size when
   they fit (otherwise scaled down to one page, portrait or landscape).

@@ -49,6 +49,31 @@ pub fn to_gray(img: &escil::esci::job::Image) -> filmscan::frames::Gray {
     filmscan::frames::Gray { width: img.width as usize, height: img.height as usize, dpi: img.resolution as f64, data }
 }
 
+/// The image at 1/`k` of its resolution: each `k` x `k` block averaged
+/// (a partial block at the right or bottom edge is dropped).
+pub fn reduce(img: &escil::esci::job::Image, k: u32) -> escil::esci::job::Image {
+    let spp = img.color.samples_per_pixel() as usize;
+    let (w, h, k) = ((img.width / k) as usize, (img.height / k) as usize, k as usize);
+    let sixteen = img.color.bits_per_sample() == 16;
+    let raw = |i: usize| if sixteen { u16::from_le_bytes([img.data[2 * i], img.data[2 * i + 1]]) as u64 } else { img.data[i] as u64 };
+    let n = (k * k) as u64;
+    let mut data = Vec::with_capacity(w * h * spp * if sixteen { 2 } else { 1 });
+    for y in 0..h {
+        for x in 0..w {
+            for c in 0..spp {
+                let sum: u64 = (0..k * k).map(|j| raw(((y * k + j / k) * img.width as usize + x * k + j % k) * spp + c)).sum();
+                let v = (sum + n / 2) / n;
+                if sixteen {
+                    data.extend_from_slice(&(v as u16).to_le_bytes());
+                } else {
+                    data.push(v as u8);
+                }
+            }
+        }
+    }
+    escil::esci::job::Image { width: w as u32, height: h as u32, color: img.color, resolution: img.resolution / k as u32, data }
+}
+
 /// Mirror a plane left-right when `on`.
 pub fn mirror_plane(w: usize, mut data: Vec<f32>, on: bool) -> Vec<f32> {
     if on {

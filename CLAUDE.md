@@ -129,7 +129,8 @@ a library (the GUI is to use it too).
 - **`scanning.rs`:** `scan`, `scan-frames`, frame detection glue.
   Option and model checks run before the scanner is opened;
   `scan_frames_with` does the work on any transport, so tests drive it
-  on the mock: `preview` (scan, detection, holder black), then
+  on the mock: `preview` (scan at `--preview-resolution`; detection and
+  holder black on it reduced to `DETECTION_DPI`, 100), then
   `scan_frame` per area (mm), then `convert_roll`. **`device.rs`:**
   opening the scanner.
 - **`convert.rs`:** `convert_roll`, a two-pass roll conversion: analyse
@@ -179,11 +180,14 @@ a library (the GUI is to use it too).
   without a window.
 - **`app.rs`:** the light table, the roll's and the selected frame's
   settings (edited as `SettingsFile` tables, resolved on every change),
-  save to `escil.toml`, export. The frame view (`frame_view`, `canvas`
-  for zoom and pan): `work::detail` renders the selected frame at full
-  size once the previews are done, in 2048 px tiles and halved levels
-  (egui-wgpu makes no mipmaps: a large texture drawn small aliases);
-  the scan view draws `Proxy::whole` with `RollAnalysis::picture`.
+  save to `escil.toml`, export. The frame view (`frame_view`):
+  `work::detail` renders the selected frame at full size once the
+  previews are done, in 2048 px tiles and halved levels (egui-wgpu makes
+  no mipmaps: a large texture drawn small aliases); the scan view draws
+  `Proxy::whole` with `Proxy::picture`, the outline edited into the
+  frame's `picture` (`--picture`, mm; `crop_loaded` cuts to it first).
+  eframe's storage keeps `Remembered`: recent rolls (the last one opens
+  at start) and the scan's `Choices`.
   The Information tab edits `roll.toml` through `roll::RollFile`
   (`toml_edit`: comments, order and untouched values kept).
 - **`scan.rs`:** the Scan screen: `work::scan_preview` then
@@ -191,6 +195,9 @@ a library (the GUI is to use it too).
   an `Opener` (`work::usb_scanner`, or a scripted scanner in the tests:
   `a_roll_scanned_from_the_interface`); areas edited by hand in mm; the
   holder's black level written to `escil.toml`, then the roll opened.
+- **`rects.rs`:** `canvas` (zoom and pan of an image; a main-button drag
+  it `grabs` is left to the caller) and `Editor` (rectangles in mm moved,
+  resized, drawn), shared by the Scan screen and the scan view.
 - kittest checks that every widget has an accessible name: label sliders
   and combo boxes with `labelled_by`.
 - **Tests:** `egui_kittest` runs the app without a window (`settle`

@@ -261,12 +261,15 @@ pub fn scan_frames_args(options: &[&str]) -> Result<ScanFramesArgs> {
     Options::try_parse_from(std::iter::once("scan-frames").chain(options.iter().copied())).map(|o| o.args).map_err(|e| anyhow::anyhow!("{}", e.to_string().trim()))
 }
 
-/// The 100 dpi preview of the holder area for `scan-frames`.
+/// The resolution frames are found at: a finer preview is reduced to it.
+pub const DETECTION_DPI: u32 = 100;
+
+/// The preview of the holder area for `scan-frames`.
 pub fn preview_request(a: &ScanFramesArgs) -> ScanRequest {
     ScanRequest {
         source: Source::Transparency,
         color: if a.detect.film == FilmArg::Color { ColorFormat::Rgb48 } else { ColorFormat::Gray16 },
-        resolution: 100,
+        resolution: a.preview_resolution,
         gamma: escil::esci::job::gamma::LINEAR,
         film_type: a.detect.film.film_type(),
         ..Default::default()
@@ -344,10 +347,11 @@ pub fn roll_prefix(output: &str) -> Result<String> {
     Ok(path.join(name).display().to_string())
 }
 
-/// The preview of a batch of `scan-frames`: the 100 dpi scan of the
-/// holder, the frames found on it, and the holder's black level.
+/// The preview of a batch of `scan-frames`: the scan of the holder, the
+/// frames found on it, and the holder's black level.
 pub struct Preview {
     pub image: escil::esci::job::Image,
+    /// Found at [`DETECTION_DPI`], in its pixels.
     pub detection: filmscan::frames::Detection,
     /// Measured on the holder (color film), when `--black` is not given.
     pub black: Option<[f32; 3]>,
@@ -359,22 +363,31 @@ pub struct Preview {
 impl Preview {
     /// The frames found, in mm (left, top, width, height) in the holder.
     pub fn areas_mm(&self) -> Vec<(f64, f64, f64, f64)> {
-        self.detection.frames.iter().map(|f| f.to_mm(self.image.resolution as f64)).collect()
+        let dpi = self.image.resolution.min(DETECTION_DPI) as f64;
+        self.detection.frames.iter().map(|f| f.to_mm(dpi)).collect()
     }
 }
 
 /// Scan the preview of a batch (`batch`: the suffix of its files, empty
 /// for the first), write it with its annotated copy, and find the frames.
 pub fn preview<T: Transport>(s: &mut Esci<T>, a: &ScanFramesArgs, prefix: &str, batch: &str, r: &dyn Report) -> Result<Preview> {
-    r.line("Preview at 100 dpi...".to_string());
+    r.line(format!("Preview at {} dpi...", a.preview_resolution));
     let image = s.scan_image(&preview_request(a), &mut |_, _| !r.cancelled())?.ok_or(Cancelled)?;
     let path = PathBuf::from(format!("{prefix}-preview{batch}.tiff"));
     write_tiff(&image, &path)?;
-    let detection = frames_in(&image, &a.detect);
-    print_frames(&detection, image.resolution as f64);
+    // Detection is tuned for 100 dpi: a finer preview is reduced for it.
+    let reduced;
+    let small = if image.resolution > DETECTION_DPI {
+        reduced = reduce(&image, image.resolution / DETECTION_DPI);
+        &reduced
+    } else {
+        &image
+    };
+    let detection = frames_in(small, &a.detect);
+    print_frames(&detection, small.resolution as f64);
     let annotated = PathBuf::from(format!("{prefix}-preview{batch}-frames.tiff"));
-    write_annotated(&image, &detection, &annotated)?;
-    let black = if a.detect.film == FilmArg::Color && a.convert_args.black.is_none() { holder_black(&image, &detection) } else { None };
+    write_annotated(small, &detection, &annotated)?;
+    let black = if a.detect.film == FilmArg::Color && a.convert_args.black.is_none() { holder_black(small, &detection) } else { None };
     if let Some(b) = black {
         r.line(format!("black level from the holder: {:.4},{:.4},{:.4}", b[0], b[1], b[2]));
     }
@@ -688,6 +701,34 @@ mod tests {
         run(&["--first", "11", "--dry-run"]).unwrap();
         assert!(d.join("roll-preview-11.tiff").exists());
         assert!(crate::testcli::ScanFrames::try_parse_from(["escil", "--first", "0"]).is_err());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_finer_preview_finds_the_same_frames() {
+        let d = tmp_dir("scan-preview-200");
+        let prefix = d.join("roll").display().to_string();
+        let a = scan_frames_args(&["--film", "color", "--preview-resolution", "200", "-o", &prefix]);
+        assert!(crate::testcli::ScanFrames::try_parse_from(["escil", "--preview-resolution", "150"]).is_err());
+        let req = preview_request(&a);
+        assert_eq!(req.resolution, 200);
+        let p = req.to_parameters(&v850_identity()).unwrap();
+        // The 100 dpi holder, each pixel as 2 x 2.
+        let coarse = rgb48(0, 0, p.width / 2, p.height / 2);
+        let mut data = Vec::new();
+        for y in 0..p.height {
+            for x in 0..p.width {
+                let i = (((y / 2).min(coarse.height - 1) * coarse.width + (x / 2).min(coarse.width - 1)) * 6) as usize;
+                data.extend_from_slice(&coarse.data[i..i + 6]);
+            }
+        }
+        let mut s = Esci::new(MockTransport::new(scan_image_script(&req, &data, 1 << 16)));
+        let preview = preview(&mut s, &a, &prefix, "", &Stderr).unwrap();
+        assert!(s.into_inner().finished());
+        assert_eq!(preview.image.resolution, 200);
+        let want: Vec<_> = frames_in(&coarse, &a.detect).frames.iter().map(|f| f.to_mm(100.0)).collect();
+        assert_eq!((preview.areas_mm(), want.len()), (want, 2));
+        assert!(preview.black.is_some());
         std::fs::remove_dir_all(&d).unwrap();
     }
 

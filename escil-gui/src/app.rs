@@ -1,9 +1,10 @@
 //! The window: a roll's light table, its settings and the selected frame's.
 
+use crate::rects::{canvas, zoom_label, Editor, MmRect, Placed, Zoom};
 use crate::scan::{ScanScreen, Scanned};
 use crate::work::{self, Item, Msg, ToApp};
 use eframe::egui;
-use escil_roll::convert::{Measured, Proxy, RollAnalysis, RollFrame};
+use escil_roll::convert::{self, Measured, Proxy, RollAnalysis, RollFrame};
 use escil_roll::progress::Pass;
 use escil_roll::roll::{Lang, RollFile};
 use escil_roll::settings::{ColorSpaceArg, ConvertArgs, OutFormat};
@@ -62,10 +63,7 @@ struct DetailView {
 /// Where the frame view looks.
 #[derive(Default)]
 struct View {
-    /// Screen points per pixel of the image; `None`: the whole image fits.
-    scale: Option<f32>,
-    /// The image's point at the middle of the view (when `scale` is set).
-    center: egui::Pos2,
+    zoom: Zoom,
     /// The scan (the negative, uncropped) instead of the positive.
     scan: bool,
 }
@@ -134,19 +132,26 @@ pub struct App {
     detail_failed: Option<(usize, u64)>,
     /// The selected frame's scan, from its reduced copy.
     scan_texture: Option<(usize, egui::TextureHandle)>,
+    /// The picture of a frame being dragged in the Negative view.
+    crop_editor: Editor,
+    crop_edit: Option<(usize, MmRect)>,
+    /// Where the Negative view drew the picture.
+    picture_on_screen: Option<egui::Rect>,
     thumb: f32,
-    /// Export a contact sheet with the positives.
-    contact: bool,
     log: Vec<String>,
+    /// The rolls opened, the latest first.
+    recent: Vec<PathBuf>,
     export: Option<Export>,
 }
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, dir: Option<PathBuf>) -> App {
         let (tx, rx) = channel();
+        let kept: Remembered = cc.storage.and_then(|s| eframe::get_value(s, eframe::APP_KEY)).unwrap_or_default();
         let mut app = App {
             dir: None,
-            path_input: dir.as_ref().map(|d| d.display().to_string()).unwrap_or_default(),
+            path_input: String::new(),
+            recent: kept.recent,
             frames: Vec::new(),
             settings: SettingsFile::default(),
             resolved: Err("no roll".into()),
@@ -172,12 +177,17 @@ impl App {
             detail_job: None,
             detail_failed: None,
             scan_texture: None,
+            crop_editor: Editor::new(false, MIN_PICTURE_MM),
+            crop_edit: None,
+            picture_on_screen: None,
             thumb: 220.0,
-            contact: false,
             log: Vec::new(),
             export: None,
         };
-        if let Some(d) = dir {
+        app.scan.choose(kept.scan);
+        // Else the last roll, when it is still there.
+        if let Some(d) = dir.or_else(|| app.recent.first().filter(|d| d.is_dir()).cloned()) {
+            app.path_input = d.display().to_string();
             app.open(&cc.egui_ctx, &d);
         }
         app
@@ -214,6 +224,7 @@ impl App {
             .map(|(number, path)| Frame { number, path, measured: None, proxy: None, texture: None, shown: 0, error: None })
             .collect();
         self.dir = Some(dir.to_path_buf());
+        remember(&mut self.recent, dir);
         self.analysis = None;
         self.selected = None;
         self.zoom = false;
@@ -455,6 +466,21 @@ impl App {
                 self.path_input = d.display().to_string();
                 self.open(ui.ctx(), &d);
             }
+            let recent: Vec<PathBuf> = self.recent.iter().filter(|d| d.is_dir()).cloned().collect();
+            ui.add_enabled_ui(!recent.is_empty(), |ui| {
+                ui.menu_button("Recent", |ui| {
+                    for d in recent {
+                        if ui.button(d.display().to_string()).clicked() {
+                            self.path_input = d.display().to_string();
+                            self.screen = Screen::Roll;
+                            self.open(ui.ctx(), &d);
+                            ui.close();
+                        }
+                    }
+                })
+                .response
+                .on_hover_text("Open a roll opened before");
+            });
             if ui.button("Open").clicked() || enter {
                 let d = PathBuf::from(self.path_input.trim());
                 if d.is_dir() {
@@ -539,8 +565,7 @@ impl App {
                         self.save_info(&dir);
                     }
                     let cancel = Arc::new(AtomicBool::new(false));
-                    let mut roll = self.resolved.as_ref().map(|r| r.roll.clone()).expect("resolved");
-                    roll.contact = self.contact_path();
+                    let roll = self.resolved.as_ref().map(|r| r.roll.clone()).expect("resolved");
                     self.export = Some(Export { cancel: cancel.clone(), pass: Pass::Analysis, at: 0, count: self.frames.len(), done: None });
                     work::export(self.roll_frames(), roll, self.to_app(ui.ctx(), cancel));
                 }
@@ -643,13 +668,6 @@ impl App {
         self.frame_panel(ui, auto_exposure);
         ui.separator();
         egui::CollapsingHeader::new("Export").default_open(true).show(ui, |ui| self.export_panel(ui));
-    }
-
-    /// Where the contact sheet goes, when it is asked for.
-    fn contact_path(&self) -> Option<PathBuf> {
-        let dir = self.dir.as_ref().filter(|_| self.contact)?;
-        let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "roll".into());
-        Some(dir.join("positives").join(format!("{name}-contact.pdf")))
     }
 
     /// The positives' format and the contact sheet: the roll's settings
@@ -755,7 +773,11 @@ impl App {
             }
             ui.end_row();
             ui.label("");
-            ui.checkbox(&mut self.contact, "Contact sheet").on_hover_text("A one-page PDF of the roll, frames as on the film, with the roll's information");
+            let mut contact = roll.contact_sheet;
+            let check = ui.checkbox(&mut contact, "Contact sheet").on_hover_text("A one-page PDF of the roll, frames as on the film, with the roll's information");
+            if check.changed() {
+                set = Some(("contact-sheet", contact.then_some(toml::Value::Boolean(true))));
+            }
             ui.end_row();
         });
         if let Some((key, v)) = set {
@@ -768,7 +790,8 @@ impl App {
             if let Some(first) = f.first().and_then(|f| f.output.file_name()) {
                 lines.push(format!("as {}…", first.to_string_lossy()));
             }
-            if let Some(c) = self.contact_path().and_then(|c| c.file_name().map(|n| n.to_string_lossy().into_owned())) {
+            let roll = &self.resolved.as_ref().expect("resolved").roll;
+            if let Some(c) = convert::contact_path(f, roll).and_then(|c| c.file_name().map(|n| n.to_string_lossy().into_owned())) {
                 lines.push(format!("and {c}"));
             }
             ui.label(egui::RichText::new(lines.join("\n")).weak());
@@ -791,6 +814,16 @@ impl App {
         }
         if let Some(s) = self.frames[i].measured.as_ref().and_then(|m| m.skew) {
             ui.label(format!("straightened {:+.2}° / {:+.2}°", -s.horizontal, -s.vertical));
+        }
+        if let Some((l, t, w, h)) = fa.picture {
+            ui.horizontal(|ui| {
+                ui.label(format!("picture by hand {w:.1} x {h:.1} mm"))
+                    .on_hover_text(format!("at {l:.1}, {t:.1} mm in the straightened scan; drawn in the Negative view"));
+                if ui.button("Reset crop").clicked() {
+                    self.set(Some(n), "picture", None);
+                    self.changed(Some(i));
+                }
+            });
         }
         let frame_exposure = self.analysis.as_ref().map_or(roll_exposure, |a| a.of_frame(self.item_of(i)).exposure);
         let mut changed = false;
@@ -1053,7 +1086,7 @@ impl App {
                 return;
             }
         };
-        let (area, img, scale) = canvas(ui, &mut self.view, size, scale_to);
+        let (area, img, scale, _) = canvas(ui, &mut self.view.zoom, size, scale_to, &|_, _, _| false);
         let painter = ui.painter_at(area);
         match detail {
             Some(d) => {
@@ -1093,24 +1126,46 @@ impl App {
             self.scan_texture = Some((i, ui.ctx().load_texture("scan", image, egui::TextureOptions::LINEAR)));
         }
         let size = egui::vec2(whole.scan.0 as f32, whole.scan.1 as f32);
-        let (area, img, scale) = canvas(ui, &mut self.view, size, scale_to);
+        let mm = |px: usize| px as f64 / whole.resolution as f64 * 25.4;
+        let size_mm = (mm(whole.scan.0), mm(whole.scan.1));
+        // The picture: as dragged, else as set by hand or placed on the roll.
+        let Ok(res) = &self.resolved else { return };
+        let fa = res.frames.get(&f.number).unwrap_or(&res.roll);
+        let by_hand = fa.picture.is_some();
+        let n = f.number;
+        let mut rects: Vec<MmRect> = match (self.crop_edit, &self.analysis, &f.measured) {
+            (Some((j, r)), _, _) if j == i => vec![r],
+            // Uncropped: the whole scan, to drag inwards.
+            (_, Some(an), Some(m)) => vec![proxy.picture(fa, an, m).map_or((0.0, 0.0, size_mm.0, size_mm.1), |r| (mm(r.x), mm(r.y), mm(r.width), mm(r.height)))],
+            _ => Vec::new(),
+        };
+        let (area, img, scale, resp) = {
+            let grabs = |p, img, _| Placed { img, size_mm }.hit(p, &rects).is_some();
+            canvas(ui, &mut self.view.zoom, size, scale_to, &grabs)
+        };
+        let at = Placed { img, size_mm };
+        if let Some(0) = self.crop_editor.edit(ui, &resp, &at, &mut rects, &mut None) {
+            let r = rects[0];
+            self.crop_edit = None;
+            self.set(Some(n), "picture", Some(toml::Value::String(format!("{:.2},{:.2},{:.2},{:.2}", r.0, r.1, r.2, r.3))));
+            self.changed(Some(i));
+        } else if self.crop_editor.dragging() {
+            self.crop_edit = rects.first().map(|r| (i, *r));
+        }
         let painter = ui.painter_at(area);
         let texture = &self.scan_texture.as_ref().expect("made above").1;
         painter.image(texture.id(), img, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
-        let picture = match (&self.analysis, &f.measured) {
-            (Some(an), Some(m)) => an.picture(m),
-            _ => None,
-        };
-        if let Some(r) = picture {
-            let p = egui::Rect::from_min_size(img.min + egui::vec2(r.x as f32, r.y as f32) * scale, egui::vec2(r.width as f32, r.height as f32) * scale);
+        self.picture_on_screen = rects.first().map(|r| at.on_screen(r));
+        if let Some(r) = rects.first() {
+            let p = at.on_screen(r);
             let shade = egui::Color32::from_black_alpha(140);
             painter.rect_filled(egui::Rect::from_min_max(img.min, egui::pos2(img.max.x, p.min.y)), 0.0, shade);
             painter.rect_filled(egui::Rect::from_min_max(egui::pos2(img.min.x, p.max.y), img.max), 0.0, shade);
             painter.rect_filled(egui::Rect::from_min_max(egui::pos2(img.min.x, p.min.y), egui::pos2(p.min.x, p.max.y)), 0.0, shade);
             painter.rect_filled(egui::Rect::from_min_max(egui::pos2(p.max.x, p.min.y), egui::pos2(img.max.x, p.max.y)), 0.0, shade);
             painter.rect_stroke(p, 0.0, egui::Stroke::new(1.5, egui::Color32::from_rgb(255, 200, 40)), egui::StrokeKind::Outside);
-            let mm = |px: usize| px as f64 / whole.resolution as f64 * 25.4;
-            let text = format!("picture {:.1} x {:.1} mm", mm(r.width), mm(r.height));
+            let how = if by_hand || self.crop_editor.dragging() { "set by hand" } else { "drag its edges to set it by hand" };
+            let text = format!("picture {:.1} x {:.1} mm: {how}", r.2, r.3);
             painter.text(p.left_bottom() + egui::vec2(4.0, 4.0), egui::Align2::LEFT_TOP, text, egui::FontId::proportional(13.0), egui::Color32::from_rgb(255, 200, 40));
         }
         zoom_label(&painter, area, scale);
@@ -1127,73 +1182,34 @@ impl App {
     }
 }
 
+/// What the interface keeps between runs.
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct Remembered {
+    /// The rolls opened, the latest first.
+    recent: Vec<PathBuf>,
+    scan: crate::scan::Choices,
+}
+
+/// How many rolls [`Remembered::recent`] keeps.
+const RECENT: usize = 10;
+
+/// `dir` first in `recent`, once.
+fn remember(recent: &mut Vec<PathBuf>, dir: &Path) {
+    let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    recent.retain(|d| *d != dir);
+    recent.insert(0, dir);
+    recent.truncate(RECENT);
+}
+
+/// The smallest picture set by hand, mm.
+const MIN_PICTURE_MM: f64 = 5.0;
+
 /// A slider that changes its value only when the user moves it: egui's
 /// default also rounds it to the step and the range when drawn, which
 /// would write a setting nobody set.
 fn slider(v: &mut f32, range: std::ops::RangeInclusive<f32>) -> egui::Slider<'_> {
     egui::Slider::new(v, range).clamping(egui::SliderClamping::Edits)
-}
-
-/// Room for an image of `size` pixels, looked at through `view`: dragged
-/// to move, scrolled to zoom around the pointer, double-clicked for 100 %
-/// or the whole image; `scale_to`: a new scale (`None` fits). Gives the
-/// room, the image's place on the screen and its scale (points per pixel).
-fn canvas(ui: &mut egui::Ui, view: &mut View, size: egui::Vec2, scale_to: Option<Option<f32>>) -> (egui::Rect, egui::Rect, f32) {
-    let (area, resp) = ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
-    let painter = ui.painter_at(area);
-    let ppp = ui.ctx().pixels_per_point();
-    let fit = (area.width() / size.x).min(area.height() / size.y);
-    let mut scale = view.scale.unwrap_or(fit);
-    let mut center = if view.scale.is_some() { view.center } else { (size / 2.0).to_pos2() };
-    // The image's point under `p` stays there when the scale becomes `new`.
-    let zoom_at = |p: egui::Pos2, new: f32, center: &mut egui::Pos2, scale: &mut f32| {
-        let at = *center + (p - area.center()) / *scale;
-        *center = at - (p - area.center()) / new;
-        *scale = new;
-    };
-    if let Some(s) = scale_to {
-        scale = s.unwrap_or(fit);
-        if s.is_none() {
-            center = (size / 2.0).to_pos2();
-        }
-    }
-    if resp.dragged() {
-        center -= resp.drag_delta() / scale;
-    }
-    if let Some(p) = resp.hover_pos() {
-        let (zoom, scroll) = ui.input(|i| (i.zoom_delta(), i.smooth_scroll_delta().y));
-        let factor = zoom * (scroll * 0.002).exp();
-        if factor != 1.0 {
-            let new = (scale * factor).clamp(fit.min(1.0 / ppp), 16.0 / ppp);
-            zoom_at(p, new, &mut center, &mut scale);
-        }
-        if resp.double_clicked() {
-            if scale > fit * 1.01 {
-                (scale, center) = (fit, (size / 2.0).to_pos2());
-            } else {
-                zoom_at(p, 1.0 / ppp, &mut center, &mut scale);
-            }
-        }
-    }
-    // The image stays in the room: centred where it is smaller.
-    for (c, s, room) in [(&mut center.x, size.x, area.width()), (&mut center.y, size.y, area.height())] {
-        let half = room / 2.0 / scale;
-        *c = if s * scale <= room { s / 2.0 } else { c.clamp(half, s - half) };
-    }
-    view.scale = (scale > fit * 1.001 || scale < fit * 0.999).then_some(scale);
-    view.center = center;
-    let img = egui::Rect::from_min_size(area.center() - center.to_vec2() * scale, size * scale);
-    painter.rect_filled(area, 0.0, egui::Color32::from_gray(16));
-    (area, img, scale)
-}
-
-/// The scale in a corner of the view, over the image.
-fn zoom_label(painter: &egui::Painter, area: egui::Rect, scale: f32) {
-    let text = format!("{:.0} %", scale * painter.pixels_per_point() * 100.0);
-    let galley = painter.layout_no_wrap(text, egui::FontId::proportional(12.0), egui::Color32::from_gray(220));
-    let at = area.right_bottom() - galley.size() - egui::vec2(8.0, 6.0);
-    painter.rect_filled(egui::Rect::from_min_size(at - egui::vec2(4.0, 2.0), galley.size() + egui::vec2(8.0, 4.0)), 3.0, egui::Color32::from_black_alpha(150));
-    painter.galley(at, galley, egui::Color32::from_gray(220));
 }
 
 /// The scan's linear planes for the screen: the negative as the eye sees
@@ -1222,6 +1238,10 @@ fn value_text(v: &toml::Value) -> String {
 }
 
 impl eframe::App for App {
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), scan: self.scan.choices() });
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.receive(&ctx);
@@ -1328,11 +1348,11 @@ mod tests {
         assert_eq!((detail.index, detail.width, detail.height, detail.levels.len()), (1, 300, 200, 1));
         h.get_by_label("100%").click();
         h.run_steps(2);
-        assert_eq!(h.state().view.scale, Some(1.0));
+        assert_eq!(h.state().view.zoom.scale, Some(1.0));
         // The next frame, whole, then its scan.
         h.get_by_label("›").click();
         h.run_steps(2);
-        assert_eq!((h.state().selected, h.state().view.scale), (Some(2), None));
+        assert_eq!((h.state().selected, h.state().view.zoom.scale), (Some(2), None));
         settle(&mut h);
         assert_eq!(h.state().detail.as_ref().map(|d| d.index), Some(2));
         h.get_by_label("Negative").click();
@@ -1343,6 +1363,56 @@ mod tests {
         h.run_steps(2);
         assert!(!h.state().zoom);
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_picture_drawn_by_hand() {
+        let d = synthetic_roll("picture", 2);
+        let mut h = harness(d.clone(), false);
+        settle(&mut h);
+        h.state_mut().select(0);
+        h.state_mut().zoom = true;
+        settle(&mut h);
+        h.get_by_label("Negative").click();
+        h.run_steps(2);
+        // Uncropped (crop = "none"): the whole scan, its right edge dragged
+        // to the middle.
+        let r = h.state().picture_on_screen.expect("drawn");
+        let (from, to) = (egui::pos2(r.right() - 1.0, r.center().y), egui::pos2(r.center().x, r.center().y));
+        let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        h.event(egui::Event::PointerMoved(from));
+        h.run_steps(1);
+        h.event(button(from, true));
+        h.run_steps(1);
+        for k in 1..=5 {
+            h.event(egui::Event::PointerMoved(from + (to - from) * k as f32 / 5.0));
+            h.run_steps(1);
+        }
+        h.event(button(to, false));
+        h.run_steps(2);
+        let picture = h.state().resolved.as_ref().unwrap().frames.get(&1).and_then(|a| a.picture).expect("set");
+        let whole = 300.0 / 2400.0 * 25.4;
+        assert!(picture.0 == 0.0 && (picture.2 - whole / 2.0).abs() < 0.05 && (picture.3 - 200.0 / 2400.0 * 25.4).abs() < 0.01, "{picture:?}");
+        // The preview follows: half as wide.
+        settle(&mut h);
+        let [w, ht] = h.state().frames[0].texture.as_ref().unwrap().resolution();
+        assert!((w as f32 / ht as f32 - 0.75).abs() < 0.05, "{w} x {ht}");
+        h.get_by_label("Reset crop").click();
+        h.run_steps(2);
+        assert!(h.state().settings.frames.get(&1).is_none_or(|t| !t.contains_key("picture")));
+        settle(&mut h);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn recent_rolls() {
+        let mut recent = Vec::new();
+        for n in 0..12 {
+            remember(&mut recent, Path::new(&format!("/nowhere/{n}")));
+        }
+        remember(&mut recent, Path::new("/nowhere/5"));
+        let names: Vec<_> = recent.iter().map(|d| d.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, ["5", "11", "10", "9", "8", "7", "6", "4", "3", "2"]);
     }
 
     #[test]
@@ -1401,16 +1471,17 @@ mod tests {
         {
             let s = &mut h.state_mut().scan;
             (s.folder, s.resolution, s.ice) = (d.display().to_string(), 100, false);
+            s.preview_resolution = 200;
         }
         h.run_steps(2);
-        // What the scripted scanner sends: the preview, then the frames
-        // found, the second one's top moved down 1 mm by hand.
+        // What the scripted scanner sends: the preview (200 dpi), then the
+        // frames found, the second one's top moved down 1 mm by hand.
         let prefix = roll_prefix(&format!("{}/", d.display())).unwrap();
         let a = h.state().scan.args(&prefix).unwrap();
         let req = preview_request(&a);
         let p = req.to_parameters(&v850_identity()).unwrap();
         let mut areas: Vec<_> = {
-            let det = frames_in(&crate::testroll::holder_image(0, 0, p.width, p.height), &a.detect);
+            let det = frames_in(&crate::testroll::holder_image(0, 0, p.width / 2, p.height / 2), &a.detect);
             det.frames.iter().map(|f| f.to_mm(100.0)).collect()
         };
         assert_eq!(areas.len(), 2);
@@ -1421,7 +1492,7 @@ mod tests {
             let fp = req.to_parameters(&v850_identity()).unwrap();
             frames.extend(scan_image_script(&req, &crate::testroll::holder_image(fp.x_offset, fp.y_offset, fp.width, fp.height).data, 1 << 16));
         }
-        let scripts = Mutex::new(vec![frames, scan_image_script(&req, &crate::testroll::holder_image(0, 0, p.width, p.height).data, 1 << 16)]);
+        let scripts = Mutex::new(vec![frames, scan_image_script(&req, &crate::testroll::holder_preview(2, p.width, p.height).data, 1 << 16)]);
         h.state_mut().scan.opener = Arc::new(move |_| {
             let script = scripts.lock().unwrap().pop().expect("opened twice only");
             Ok((escil::esci::Esci::new(Box::new(MockTransport::new(script)) as Box<dyn escil::transport::Transport>), Some("Perfection V850".into())))
@@ -1467,6 +1538,7 @@ mod tests {
         h.state_mut().save();
         let file = SettingsFile::load(&d.join(FILE_NAME)).unwrap();
         assert_eq!(file.roll.get("format").and_then(|v| v.as_str()), Some("jpeg"));
+        assert_eq!(file.roll.get("contact-sheet").and_then(|v| v.as_bool()), Some(true));
         std::fs::remove_dir_all(&d).unwrap();
     }
 

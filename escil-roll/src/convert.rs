@@ -10,7 +10,7 @@ use crate::settings_file::{Layer, SettingsFile};
 use crate::tiff;
 use anyhow::{bail, Context, Result};
 use escil::esci::job::ColorFormat;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 pub fn bw_params(a: &ConvertArgs) -> filmscan::negative::BwParams {
@@ -183,18 +183,29 @@ fn load_straight(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, r: &dyn Re
     Ok(frame)
 }
 
-/// `frame` cut to `picture` (`--crop auto`), or to the borders found on it
-/// alone.
+/// `frame` cut to the picture set by hand (`--picture`), else to `picture`
+/// (`--crop auto`), or to the borders found on it alone.
 fn crop_loaded(mut frame: Loaded, a: &ConvertArgs, picture: Option<filmscan::frames::Rect>) -> Loaded {
     let (w, h) = (frame.img.width as usize, frame.img.height as usize);
-    if let (CropArg::Auto, Some(b)) = (a.crop, frame.borders) {
-        let r = picture.unwrap_or_else(|| b.place(picture_size(&[], a)));
-        if (r.width, r.height) != (w, h) {
-            frame.planes = frame.planes.iter().map(|p| filmscan::crop::crop_plane(p, w, r)).collect();
-            (frame.img.width, frame.img.height) = (r.width as u32, r.height as u32);
-        }
+    let r = match (manual_picture(a, (w, h), frame.img.resolution as f64), a.crop, frame.borders) {
+        (Some(r), _, _) => r,
+        (None, CropArg::Auto, Some(b)) => picture.unwrap_or_else(|| b.place(picture_size(&[], a))),
+        _ => return frame,
+    };
+    if (r.width, r.height) != (w, h) {
+        frame.planes = frame.planes.iter().map(|p| filmscan::crop::crop_plane(p, w, r)).collect();
+        (frame.img.width, frame.img.height) = (r.width as u32, r.height as u32);
     }
     frame
+}
+
+/// The picture set by hand (`--picture`, mm), in the pixels of a scan of
+/// `size` at `dpi`, within it.
+pub fn manual_picture(a: &ConvertArgs, (w, h): (usize, usize), dpi: f64) -> Option<filmscan::frames::Rect> {
+    let (l, t, pw, ph) = a.picture?;
+    let px = |mm: f64| (mm / 25.4 * dpi).round().max(0.0) as usize;
+    let (x, y) = (px(l).min(w.saturating_sub(1)), px(t).min(h.saturating_sub(1)));
+    Some(filmscan::frames::Rect { x, y, width: px(pw).clamp(1, w - x), height: px(ph).clamp(1, h - y) })
 }
 
 /// A frame reduced for previews: cleaned and straightened, not cropped;
@@ -227,6 +238,12 @@ impl Proxy {
         let (nw, nh) = filmscan::resize::fit(w, h, long_edge);
         let planes = frame.planes.iter().map(|p| if (nw, nh) == (w, h) { p.clone() } else { filmscan::resize::resample(p, w, h, nw, nh) }).collect();
         Proxy { planes, width: nw, height: nh, full: (w, h), resolution: frame.img.resolution }
+    }
+
+    /// Where the picture lies in the scan's pixels: set by hand in `a`
+    /// (`--picture`), else the roll's placement.
+    pub fn picture(&self, a: &ConvertArgs, roll: &RollAnalysis, m: &Measured) -> Option<filmscan::frames::Rect> {
+        manual_picture(a, self.full, self.resolution as f64).or_else(|| roll.picture(m))
     }
 
     /// The reduced frame, straightened and uncropped.
@@ -529,7 +546,7 @@ pub fn convert_roll(frames: &[RollFrame], a: &ConvertArgs, r: &dyn Report) -> Re
 /// each raw scan records (place in the holder, scanner, date; the file's
 /// date otherwise) goes with its frame.
 fn write_contact(frames: &[RollFrame], mut tiles: Vec<contact::Tile>, roll: &crate::roll::Roll, a: &ConvertArgs, r: &dyn Report) -> Result<()> {
-    let Some(path) = &a.contact else { return Ok(()) };
+    let Some(path) = &contact_path(frames, a) else { return Ok(()) };
     for (t, f) in tiles.iter_mut().zip(frames) {
         let meta = tiff::read_meta(&f.input).unwrap_or_default();
         t.position_mm = meta.position_mm;
@@ -542,6 +559,19 @@ fn write_contact(frames: &[RollFrame], mut tiles: Vec<contact::Tile>, roll: &cra
         .collect::<Vec<_>>()
         .join(" ");
     contact::write(path, tiles, roll, a.contact_row.map(usize::from), a.contact_turn, &command, r)
+}
+
+/// Where the contact sheet of `frames` goes, when one is asked for:
+/// `--contact`, else with `--contact-sheet` `<roll>-contact.pdf` next to
+/// the first positive, `<roll>` being the scans' folder.
+pub fn contact_path(frames: &[RollFrame], a: &ConvertArgs) -> Option<PathBuf> {
+    if a.contact.is_some() {
+        return a.contact.clone();
+    }
+    let first = frames.first().filter(|_| a.contact_sheet)?;
+    let name = first.input.canonicalize().ok().as_deref().and_then(Path::parent).and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned());
+    let dir = first.output.parent().unwrap_or(Path::new(""));
+    Some(dir.join(format!("{}-contact.pdf", name.as_deref().unwrap_or("roll"))))
 }
 
 /// The picture size (width, height in mm) of the frames of a roll: as
@@ -686,7 +716,7 @@ pub fn render(frame: Loaded, an: &filmscan::negative::Analysis, rotation: u16, f
     }
     // The contact sheet shows the frame as on the film: before rotation.
     // The sheet's images are sRGB.
-    let tile = a.contact.is_some().then(|| contact::tile(&filmscan::color::to_srgb(&out, space), w, h, img.resolution, a.mirror, number, a.crop == CropArg::None));
+    let tile = (a.contact.is_some() || a.contact_sheet).then(|| contact::tile(&filmscan::color::to_srgb(&out, space), w, h, img.resolution, a.mirror, number, a.crop == CropArg::None && a.picture.is_none()));
     let (ow, oh) = if rotation % 180 == 90 { (h, w) } else { (w, h) };
     let orient = |planes: Vec<Vec<f32>>| -> Vec<Vec<f32>> {
         planes.into_iter().map(|d| rotate_plane(w, h, mirror_plane(w, d, a.mirror), rotation).2).collect()
@@ -1020,6 +1050,28 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_set_by_hand() {
+        let d = tmp_dir("picture");
+        let (w, h) = (120, 80);
+        save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, 0.0)), &d.join("r-01.tiff"));
+        save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, -0.4)), &d.join("r-02.tiff"));
+        // Frame 2's picture in escil.toml, in mm (2400 dpi: 94.5 px a mm),
+        // even where the roll is not cropped.
+        std::fs::write(d.join("escil.toml"), "crop = \"none\"\n[frames.2]\npicture = \"0.1,0.1,0.5,0.4\"\n").unwrap();
+        let out = d.join("out");
+        std::fs::create_dir(&out).unwrap();
+        convert_files(vec![d.join("r-01.tiff"), d.join("r-02.tiff")], out.clone(), true, &args(&[]), &Layer::default(), &Stderr).unwrap();
+        let size = |n: &str| tiff::read(&out.join(n)).map(|i| (i.width, i.height)).unwrap();
+        assert_eq!((size("r-01-positive.tiff"), size("r-02-positive.tiff")), ((120, 80), (47, 38)));
+        // Within the scan.
+        let rect = |x, y, width, height| Some(filmscan::frames::Rect { x, y, width, height });
+        assert_eq!(manual_picture(&args(&["--picture", "0.1,0.1,0.5,0.4"]), (120, 80), 2400.0), rect(9, 9, 47, 38));
+        assert_eq!(manual_picture(&args(&["--picture", "1,0.5,5,5"]), (120, 80), 2400.0), rect(94, 47, 26, 33));
+        assert_eq!(manual_picture(&args(&[]), (120, 80), 2400.0), None);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
     fn the_steps_render_in_memory_what_the_roll_writes() {
         let d = tmp_dir("steps");
         let (w, h) = (120, 80);
@@ -1160,6 +1212,16 @@ mod tests {
             assert!(text.contains(s), "{s}");
         }
         assert_eq!(text.matches(" Do Q").count(), 3);
+        // Asked in escil.toml: <the scans' folder>-contact.pdf next to the
+        // positives.
+        std::fs::write(d.join("escil.toml"), "contact-sheet = true\n").unwrap();
+        let out = d.join("out");
+        std::fs::create_dir(&out).unwrap();
+        let inputs = frames.iter().map(|f| f.input.clone()).collect();
+        convert_files(inputs, out.clone(), true, &args(&[]), &Layer::default(), &crate::progress::Stderr).unwrap();
+        let name = d.file_name().unwrap().to_string_lossy();
+        assert!(out.join(format!("{name}-contact.pdf")).exists());
+        std::fs::remove_file(d.join("escil.toml")).unwrap();
         // A broken roll file stops the conversion before it starts.
         std::fs::write(d.join("roll.toml"), "number = ").unwrap();
         std::fs::remove_file(d.join("1-pos.tiff")).unwrap();

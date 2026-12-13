@@ -56,6 +56,20 @@ fn holder(x: u32, y: u32, c: usize) -> f32 {
 }
 
 /// An RGB 16-bit image of the holder at pixels `x0.., y0..`, 100 dpi.
+/// The holder's preview `w` x `h` at `k` times 100 dpi, each pixel of the
+/// 100 dpi holder as `k` x `k`.
+pub fn holder_preview(k: u32, w: u32, h: u32) -> Image {
+    let mut data = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            for c in 0..3 {
+                data.extend_from_slice(&((holder(x / k, y / k, c) * 65535.0).round() as u16).to_le_bytes());
+            }
+        }
+    }
+    Image { width: w, height: h, color: ColorFormat::Rgb48, resolution: 100 * k, data }
+}
+
 pub fn holder_image(x0: u32, y0: u32, w: u32, h: u32) -> Image {
     let mut data = Vec::new();
     for y in y0..y0 + h {

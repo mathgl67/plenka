@@ -93,6 +93,7 @@ fn preview_args(a: &ConvertArgs) -> ConvertArgs {
     let mut p = a.clone();
     p.color_space = ColorSpaceArg::Srgb;
     p.contact = None;
+    p.contact_sheet = false;
     p.extra.clear();
     p.resize = None;
     p.format = Some(OutFormat::Tiff);
@@ -104,7 +105,7 @@ fn preview(frame: &RollFrame, i: usize, m: &Measured, proxy: &Proxy, roll: &Roll
     let fa = preview_args(frame.args.as_ref().unwrap_or(a));
     let an = convert::with_own_exposure(roll.of_frame(i), frame);
     let number = escil_roll::roll::frame_number(&frame.input, i);
-    let out = convert::render(proxy.frame(roll.picture(m)), &an, roll.rotations[i], OutFormat::Tiff, &fa, number, &Quiet)?;
+    let out = convert::render(proxy.frame(proxy.picture(&fa, roll, m)), &an, roll.rotations[i], OutFormat::Tiff, &fa, number, &Quiet)?;
     Ok(egui::ColorImage::from_rgb([out.width, out.height], &rgb(out)?))
 }
 

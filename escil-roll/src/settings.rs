@@ -167,6 +167,11 @@ pub struct ScanFramesArgs {
     /// Resolution of the frame scans in dpi
     #[arg(short, long, default_value_t = 2400, help_heading = "Scan")]
     pub resolution: u32,
+    /// Resolution of the holder's preview in dpi, a multiple of 100 up to
+    /// 800: finer to see the frames when placing them by hand. Frames are
+    /// found on it reduced to 100 dpi
+    #[arg(long, value_name = "DPI", default_value_t = 100, value_parser = parse_preview_resolution, help_heading = "Scan")]
+    pub preview_resolution: u32,
     /// Color mode
     #[arg(long, value_enum, default_value_t = ModeArg::Color, help_heading = "Scan")]
     pub mode: ModeArg,
@@ -236,6 +241,11 @@ pub struct ConvertArgs {
     /// the whole scan
     #[arg(long, value_enum, default_value_t = CropArg::Auto, help_heading = "Geometry")]
     pub crop: CropArg,
+    /// The picture set by hand, instead of --crop: left,top,width,height in
+    /// mm in the straightened scan (a frame's setting; the interface's
+    /// Negative view draws it)
+    #[arg(long, value_name = "L,T,W,H", value_parser = parse_area, help_heading = "Geometry")]
+    pub picture: Option<(f64, f64, f64, f64)>,
     /// Straighten a frame scanned askew: auto measures the picture's edges
     /// and turns the frame back (up to 3 degrees), before the crop; none
     /// leaves it
@@ -326,6 +336,11 @@ pub struct ConvertArgs {
     /// on the film (one row per strip), at real size when they fit
     #[arg(long, value_name = "PDF", help_heading = "Contact sheet")]
     pub contact: Option<PathBuf>,
+    /// Also write the contact sheet as <roll>-contact.pdf next to the
+    /// positives, <roll> being the scans' folder (a setting for escil.toml;
+    /// --contact names the file instead)
+    #[arg(long, help_heading = "Contact sheet")]
+    pub contact_sheet: bool,
     /// Roll information for the contact sheet (camera, film, development,
     /// notes per frame…): a TOML file; default: roll.toml next to the scans
     #[arg(long, value_name = "TOML", help_heading = "Contact sheet")]
@@ -543,6 +558,13 @@ pub fn parse_first(s: &str) -> std::result::Result<FirstArg, String> {
 pub struct Extra {
     pub format: OutFormat,
     pub long_edge: u32,
+}
+
+pub fn parse_preview_resolution(s: &str) -> std::result::Result<u32, String> {
+    match s.parse::<u32>() {
+        Ok(dpi) if dpi > 0 && dpi <= 800 && dpi % 100 == 0 => Ok(dpi),
+        _ => Err("100, 200, ... 800 dpi".into()),
+    }
 }
 
 pub fn parse_extra(s: &str) -> std::result::Result<Extra, String> {

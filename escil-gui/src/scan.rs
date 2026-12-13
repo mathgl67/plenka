@@ -2,6 +2,7 @@
 //! resized, added or removed by hand), then each frame scanned into the
 //! roll's folder, numbered on after the scans already there.
 
+use crate::rects::{canvas, zoom_label, Editor, Placed, Zoom};
 use crate::work::{self, HolderPreview, Msg, Opener, ToApp};
 use eframe::egui;
 use escil_roll::settings::ScanFramesArgs;
@@ -16,20 +17,12 @@ pub type Area = (f64, f64, f64, f64);
 const MIN_MM: f64 = 5.0;
 
 pub const RESOLUTIONS: &[u32] = &[1200, 2400, 3200, 4800, 6400];
+pub const PREVIEW_RESOLUTIONS: &[u32] = &[100, 200, 300, 400];
 
 /// What is under way.
 enum Job {
     Preview,
     Frames { at: usize, count: usize, percent: f64 },
-}
-
-/// A frame being dragged: moved, some of its edges (left, right, top,
-/// bottom) moved, or drawn from a corner.
-#[derive(Clone, Copy)]
-enum Drag {
-    Move(usize),
-    Edges(usize, [bool; 4]),
-    New(usize, (f64, f64)),
 }
 
 /// The preview shown, and what it was scanned for.
@@ -47,6 +40,24 @@ pub struct Scanned {
     pub black: Option<[f32; 3]>,
 }
 
+/// The scan's settings the interface keeps between runs.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Choices {
+    pub color: bool,
+    pub frame_size: String,
+    pub resolution: u32,
+    pub preview_resolution: u32,
+    pub samples: u32,
+    pub ice: bool,
+}
+
+impl Default for Choices {
+    fn default() -> Choices {
+        Choices { color: true, frame_size: "auto".into(), resolution: 2400, preview_resolution: 100, samples: 1, ice: true }
+    }
+}
+
 pub struct ScanScreen {
     pub folder: String,
     /// Color negative, else black and white.
@@ -54,6 +65,7 @@ pub struct ScanScreen {
     /// A name of `FRAME_SIZES`, or "auto".
     pub frame_size: String,
     pub resolution: u32,
+    pub preview_resolution: u32,
     pub ice: bool,
     /// Multisampling: each line read this many times and averaged.
     pub samples: u32,
@@ -63,7 +75,8 @@ pub struct ScanScreen {
     black: Option<[f32; 3]>,
     /// `<folder>/<name>`, and the number of the first frame of this batch.
     prefix: Option<(String, u32)>,
-    drag: Option<Drag>,
+    editor: Editor,
+    zoom: Zoom,
     job: Option<Job>,
     cancel: Arc<AtomicBool>,
     pub status: Option<Result<String, String>>,
@@ -72,19 +85,22 @@ pub struct ScanScreen {
 
 impl ScanScreen {
     pub fn new(opener: Opener) -> ScanScreen {
+        let c = Choices::default();
         ScanScreen {
             folder: String::new(),
-            color: true,
-            frame_size: "auto".into(),
-            resolution: 2400,
-            ice: true,
-            samples: 1,
+            color: c.color,
+            frame_size: c.frame_size,
+            resolution: c.resolution,
+            preview_resolution: c.preview_resolution,
+            ice: c.ice,
+            samples: c.samples,
             areas: Vec::new(),
             selected: None,
             shown: None,
             black: None,
             prefix: None,
-            drag: None,
+            editor: Editor::new(true, MIN_MM),
+            zoom: Zoom::default(),
             job: None,
             cancel: Arc::new(AtomicBool::new(false)),
             status: None,
@@ -96,6 +112,36 @@ impl ScanScreen {
         self.job.is_some()
     }
 
+    pub fn choices(&self) -> Choices {
+        Choices {
+            color: self.color,
+            frame_size: self.frame_size.clone(),
+            resolution: self.resolution,
+            preview_resolution: self.preview_resolution,
+            samples: self.samples,
+            ice: self.ice,
+        }
+    }
+
+    /// Take `c`, keeping what is not a valid choice any more.
+    pub fn choose(&mut self, c: Choices) {
+        let size = c.frame_size == "auto" || filmscan::frames::FRAME_SIZES.iter().any(|f| f.0 == c.frame_size);
+        self.color = c.color;
+        self.ice = c.ice;
+        if size {
+            self.frame_size = c.frame_size;
+        }
+        if RESOLUTIONS.contains(&c.resolution) {
+            self.resolution = c.resolution;
+        }
+        if PREVIEW_RESOLUTIONS.contains(&c.preview_resolution) {
+            self.preview_resolution = c.preview_resolution;
+        }
+        if (1..=4).contains(&c.samples) {
+            self.samples = c.samples;
+        }
+    }
+
     /// Whether a preview is shown.
     pub fn previewed(&self) -> bool {
         self.shown.is_some()
@@ -105,7 +151,8 @@ impl ScanScreen {
     pub(crate) fn args(&self, prefix: &str) -> anyhow::Result<ScanFramesArgs> {
         let resolution = self.resolution.to_string();
         let samples = self.samples.to_string();
-        let mut o = vec!["--film", if self.color { "color" } else { "bw" }, "-r", &resolution, "--samples", &samples, "-o", prefix];
+        let preview = self.preview_resolution.to_string();
+        let mut o = vec!["--film", if self.color { "color" } else { "bw" }, "-r", &resolution, "--preview-resolution", &preview, "--samples", &samples, "-o", prefix];
         if self.color {
             o.push("--mode");
             o.push("color");
@@ -139,7 +186,7 @@ impl ScanScreen {
                         let texture = ctx.load_texture("holder-preview", image, egui::TextureOptions::LINEAR);
                         self.shown = Some(Shown { texture, size_mm, key: self.key() });
                         self.status = areas.is_empty().then(|| Ok("no frames found".to_string()));
-                        (self.areas, self.black, self.selected) = (areas, black, None);
+                        (self.areas, self.black, self.selected, self.zoom) = (areas, black, None, Zoom::default());
                     }
                     Err(e) => self.status = Some(Err(e)),
                 }
@@ -272,6 +319,13 @@ impl ScanScreen {
                     }
                 }).response.labelled_by(combo_label.id);
                 ui.end_row();
+                let combo_label = ui.label("Preview at");
+                egui::ComboBox::from_id_salt("preview-resolution").selected_text(format!("{} dpi", self.preview_resolution)).show_ui(ui, |ui| {
+                    for &r in PREVIEW_RESOLUTIONS {
+                        ui.selectable_value(&mut self.preview_resolution, r, format!("{r} dpi"));
+                    }
+                }).response.labelled_by(combo_label.id).on_hover_text("The holder's preview: finer to place the frames by hand, slower");
+                ui.end_row();
                 let combo_label = ui.label("Multisampling");
                 egui::ComboBox::from_id_salt("samples")
                     .selected_text(if self.samples == 1 { "off".to_string() } else { format!("{}x", self.samples) })
@@ -292,7 +346,7 @@ impl ScanScreen {
             if let Some(d) = destination(&self.folder) {
                 ui.label(egui::RichText::new(d).weak());
             }
-            if ui.add_enabled(!self.folder.trim().is_empty(), egui::Button::new("Preview")).on_hover_text("Scan the holder at 100 dpi and find the frames").clicked() {
+            if ui.add_enabled(!self.folder.trim().is_empty(), egui::Button::new("Preview")).on_hover_text(format!("Scan the holder at {} dpi and find the frames", self.preview_resolution)).clicked() {
                 self.preview(tx, &ctx);
             }
         });
@@ -304,7 +358,7 @@ impl ScanScreen {
             if n > 0 {
                 ui.label(if first > 1 { format!("Frames {first} to {} of the roll", first + n - 1) } else { format!("{n} frames") });
             }
-            ui.label(egui::RichText::new("Drag a frame to move it, its edges to resize it; drag on the holder to add one; Delete removes the selected one.").weak());
+            ui.label(egui::RichText::new("Drag a frame to move it, its edges to resize it; drag on the holder to add one; Delete removes the selected one. Scroll to zoom, drag with the right button to move the view.").weak());
             if let Some(i) = self.selected.filter(|&i| i < self.areas.len()) {
                 let (_, _, w, h) = self.areas[i];
                 ui.horizontal(|ui| {
@@ -367,107 +421,16 @@ impl ScanScreen {
             });
             return;
         };
-        let (area, resp) = ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
-        let (wmm, hmm) = shown.size_mm;
-        let scale = ((area.width() as f64 / wmm).min(area.height() as f64 / hmm)) as f32; // points per mm
-        let img = egui::Rect::from_center_size(area.center(), egui::vec2(wmm as f32, hmm as f32) * scale);
-        let painter = ui.painter_at(area);
-        painter.rect_filled(area, 0.0, egui::Color32::from_gray(16));
-        painter.image(shown.texture.id(), img, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
-        let to_screen = |a: &Area| egui::Rect::from_min_size(img.min + egui::vec2(a.0 as f32, a.1 as f32) * scale, egui::vec2(a.2 as f32, a.3 as f32) * scale);
-        let to_mm = |p: egui::Pos2| (((p.x - img.min.x) / scale) as f64, ((p.y - img.min.y) / scale) as f64);
-        let tol = 6.0;
-        // What is under the pointer: a frame's edges, or the frame.
-        let hit = |p: egui::Pos2, areas: &[Area]| -> Option<Drag> {
-            for (i, a) in areas.iter().enumerate().rev() {
-                let r = to_screen(a);
-                if !r.expand(tol).contains(p) {
-                    continue;
-                }
-                let e = [(p.x - r.left()).abs() < tol, (p.x - r.right()).abs() < tol, (p.y - r.top()).abs() < tol, (p.y - r.bottom()).abs() < tol];
-                return Some(if e.iter().any(|&b| b) { Drag::Edges(i, e) } else { Drag::Move(i) });
-            }
-            None
-        };
+        let size_mm = shown.size_mm;
+        let size = shown.texture.resolution_vec2();
+        let texture = shown.texture.id();
         let idle = !self.busy();
-        if idle && let Some(p) = resp.hover_pos() {
-            match hit(p, &self.areas) {
-                Some(Drag::Edges(_, e)) if (e[0] || e[1]) && (e[2] || e[3]) => ui.ctx().set_cursor_icon(egui::CursorIcon::Move),
-                Some(Drag::Edges(_, e)) if e[0] || e[1] => ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal),
-                Some(Drag::Edges(..)) => ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical),
-                Some(Drag::Move(_)) => ui.ctx().set_cursor_icon(egui::CursorIcon::Grab),
-                _ => {}
-            }
-        }
-        if idle && resp.drag_started()
-            && let Some(p) = resp.interact_pointer_pos()
-        {
-            self.drag = Some(match hit(p, &self.areas) {
-                Some(d) => d,
-                None => {
-                    let start = to_mm(p);
-                    self.areas.push((start.0, start.1, 0.0, 0.0));
-                    Drag::New(self.areas.len() - 1, start)
-                }
-            });
-            self.selected = match self.drag {
-                Some(Drag::Move(i) | Drag::Edges(i, _) | Drag::New(i, _)) => Some(i),
-                None => None,
-            };
-        }
-        if let Some(d) = self.drag
-            && resp.dragged()
-        {
-            let delta = resp.drag_delta() / scale;
-            let (dx, dy) = (delta.x as f64, delta.y as f64);
-            match d {
-                Drag::Move(i) => {
-                    let a = &mut self.areas[i];
-                    a.0 = (a.0 + dx).clamp(0.0, (wmm - a.2).max(0.0));
-                    a.1 = (a.1 + dy).clamp(0.0, (hmm - a.3).max(0.0));
-                }
-                Drag::Edges(i, [l, r, t, b]) => {
-                    let a = &mut self.areas[i];
-                    if l {
-                        let x = (a.0 + dx).clamp(0.0, a.0 + a.2 - MIN_MM);
-                        a.2 += a.0 - x;
-                        a.0 = x;
-                    }
-                    if r {
-                        a.2 = (a.2 + dx).clamp(MIN_MM, wmm - a.0);
-                    }
-                    if t {
-                        let y = (a.1 + dy).clamp(0.0, a.1 + a.3 - MIN_MM);
-                        a.3 += a.1 - y;
-                        a.1 = y;
-                    }
-                    if b {
-                        a.3 = (a.3 + dy).clamp(MIN_MM, hmm - a.1);
-                    }
-                }
-                Drag::New(i, start) => {
-                    if let Some(p) = resp.interact_pointer_pos() {
-                        let (x, y) = to_mm(p);
-                        let (x, y) = (x.clamp(0.0, wmm), y.clamp(0.0, hmm));
-                        self.areas[i] = (start.0.min(x), start.1.min(y), (x - start.0).abs(), (y - start.1).abs());
-                    }
-                }
-            }
-        }
-        if resp.drag_stopped() {
-            // A frame drawn too small is a slip of the hand.
-            if let Some(Drag::New(i, _)) = self.drag
-                && (self.areas[i].2 < MIN_MM || self.areas[i].3 < MIN_MM)
-            {
-                self.remove(i);
-            }
-            self.drag = None;
-        }
-        if idle && resp.clicked() {
-            self.selected = resp.interact_pointer_pos().and_then(|p| match hit(p, &self.areas) {
-                Some(Drag::Move(i) | Drag::Edges(i, _)) => Some(i),
-                _ => None,
-            });
+        let (area, img, scale, resp) = canvas(ui, &mut self.zoom, size, None, &|_, _, _| idle);
+        let painter = ui.painter_at(area);
+        painter.image(texture, img, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+        let at = Placed { img, size_mm };
+        if idle {
+            self.editor.edit(ui, &resp, &at, &mut self.areas, &mut self.selected);
         }
         if idle
             && !ui.ctx().egui_wants_keyboard_input()
@@ -482,7 +445,7 @@ impl ScanScreen {
             _ => None,
         };
         for (i, a) in self.areas.iter().enumerate() {
-            let r = to_screen(a);
+            let r = at.on_screen(a);
             let (color, width) = if self.selected == Some(i) || scanning == Some(i) {
                 (egui::Color32::from_rgb(80, 200, 255), 2.5)
             } else {
@@ -494,6 +457,7 @@ impl ScanScreen {
             painter.rect_filled(egui::Rect::from_min_size(at - egui::vec2(2.0, 1.0), galley.size() + egui::vec2(4.0, 2.0)), 2.0, color);
             painter.galley(at, galley, egui::Color32::BLACK);
         }
+        zoom_label(&painter, area, scale);
     }
 }
 
