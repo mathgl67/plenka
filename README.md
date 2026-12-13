@@ -159,7 +159,7 @@ files are skipped, so a glob over the roll works.
 | `--shoulder <knee>` | 0.6 | highlights above it roll off to white; `1` disables it |
 | `--film-gamma` | 0.6 | film contrast: lower gives more contrast |
 | `--black-clip`, `--white-clip` | 0.1 | percent of pixels clipped |
-| `--local 0..1` | 0 | local tone, as a printer dodges and burns: large bright and dark areas move towards middle grey, fine detail stays (edge-preserving, no halo around windows). For white interiors, rooms against a window, white skies; `0.5` is a good start, `1` looks flat |
+| `--local 0..1` | 0.5 | local tone, as a printer dodges and burns: large bright and dark areas move towards middle grey, fine detail stays (edge-preserving, no halo around windows): white interiors keep their texture, rooms against a window open up, white skies get their clouds back; `0` turns it off, `1` looks flat |
 | `--adapt 0..1` | 0 | how far each frame of a roll departs from the roll's setting towards its own black and white points and exposure, measured against the roll's typical frame; at most 0.15 density, a small part of its color cast and 1 stop; the film base and contrasts stay the roll's. Small effect; for a roll of very uneven exposures |
 | `--per-frame` | | one analysis per frame instead of one per roll |
 | `--crop auto\|none` | auto | cut each frame to the picture: trims the holder and the clear film around it (at most 2.5 mm a side), before the analysis; over a roll, the frames share one picture size, which places the edges a frame could not find |

@@ -627,12 +627,13 @@ mod tests {
             output: d.join(out),
             mask: None,
         };
-        let color = |ext: &str| [frame("a.tiff", true, &format!("a.{ext}")), frame("b.tiff", false, &format!("b.{ext}"))];
+        // Positives under their own names: the negatives stay for the DNGs.
+        let color = |ext: &str| [frame("a.tiff", true, &format!("a-pos.{ext}")), frame("b.tiff", false, &format!("b-pos.{ext}"))];
         convert_roll(&color("tiff"), &args(&["--rotate", "0,90", "--black", "0.0002,0.0003,0.0004"])).unwrap();
         convert_roll(&color("dng"), &args(&[])).unwrap();
-        convert_roll(&[frame("bw.tiff", false, "bw.tiff")], &args(&["--dust", "--mirror", "--exposure", "0.5"])).unwrap();
+        convert_roll(&[frame("bw.tiff", false, "bw-pos.tiff")], &args(&["--dust", "--mirror", "--exposure", "0.5"])).unwrap();
 
-        let hashes: Vec<(&str, u64)> = ["a.tiff", "b.tiff", "a.dng", "b.dng", "bw.tiff"]
+        let hashes: Vec<(&str, u64)> = ["a-pos.tiff", "b-pos.tiff", "a-pos.dng", "b-pos.dng", "bw-pos.tiff"]
             .into_iter()
             .map(|n| (n, fnv1a(&tiff::read(&d.join(n)).unwrap().data)))
             .collect();
@@ -641,11 +642,11 @@ mod tests {
     }
 
     const GOLDEN: [(&str, u64); 5] = [
-        ("a.tiff", 0x09c15a90921e6ae1),
-        ("b.tiff", 0x252c3b084df2cf3f),
-        ("a.dng", 0x2ee0ae5a14610731),
-        ("b.dng", 0x70a1f9cd0d6a4c38),
-        ("bw.tiff", 0x6c9261e5f114c352),
+        ("a-pos.tiff", 0x6e649158eaabcb17),
+        ("b-pos.tiff", 0x19ed62e29645e348),
+        ("a-pos.dng", 0xfe22f0d5434b7c13),
+        ("b-pos.dng", 0x5d0edbbf32b44529),
+        ("bw-pos.tiff", 0x8e1c3124039998d3),
     ];
 
     #[test]

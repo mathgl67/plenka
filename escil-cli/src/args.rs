@@ -243,8 +243,8 @@ pub(crate) struct ConvertArgs {
     /// 0..1: local tone, as a printer dodges and burns: large bright and
     /// dark areas move towards middle grey (at 1, half their distance, at
     /// most 2 stops), the detail stays. For white interiors, backlit
-    /// windows. 0: off
-    #[arg(long, default_value_t = 0.0, value_parser = fraction_f32, help_heading = "Tone")]
+    /// windows. 0: off; 1 looks flat
+    #[arg(long, default_value_t = 0.5, value_parser = fraction_f32, help_heading = "Tone")]
     pub(crate) local: f32,
     /// 0..1: how far each frame of a roll departs from the roll's analysis
     /// towards its own black and white points and exposure (at most 0.15
