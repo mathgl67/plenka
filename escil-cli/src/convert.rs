@@ -473,10 +473,10 @@ mod tests {
     }
 
     const GOLDEN: [(&str, u64); 5] = [
-        ("a.tiff", 0xfbff9b7db543fbea),
-        ("b.tiff", 0xd2921e353f2cc969),
-        ("a.dng", 0xdc42d35b8388f98e),
-        ("b.dng", 0x1b9156daed32b833),
+        ("a.tiff", 0x09c15a90921e6ae1),
+        ("b.tiff", 0x252c3b084df2cf3f),
+        ("a.dng", 0x2ee0ae5a14610731),
+        ("b.dng", 0x70a1f9cd0d6a4c38),
         ("bw.tiff", 0x6c9261e5f114c352),
     ];
 

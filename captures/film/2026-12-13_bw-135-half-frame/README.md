@@ -54,21 +54,23 @@ escil scan-frames --film bw --mode gray -r 3200 --convert --dust -o roll1
 ## Converting again
 
 ```sh
-escil convert roll1-??.tiff --dust --mirror --rotate 90 --exposure 2.5 -o out/
+escil convert roll1-??.tiff --dust --mirror --rotate 90 -o out/
 ```
 
 - **Orientation:** all frames are portraits shot with the camera held
   normally (a half-frame camera's natural format). In the scan the top
   is on the right; after `--mirror` it is on the left, so `--rotate 90`.
-- **Exposure:** auto gives +3.49 stops, and the high-key interiors
-  (frames 1, 2) lose the texture of white clothes and leather: 40% of
-  their pixels end above 0.95. `--exposure 2.5` keeps it.
+- **Exposure:** the positives in `derived/` were made with
+  `--exposure 2.5`: the auto exposure of then gave +3.49 stops, and the
+  high-key interiors (frames 1, 2) lost the texture of white clothes and
+  leather (40% of their pixels above 0.95). The auto exposure now limits
+  the highlights and gives +2.49 by itself.
 
 The current escil prints for the roll:
 
 ```text
 film base 0.813 (D 0.090), density above base: black 0.241, white 1.566 (range 1.32, 7.3 stops at gamma 0.60)
-exposure +2.50 stops (set), shoulder at 0.6
+exposure +2.49 stops (auto), shoulder at 0.6
 ```
 
 **Dust:** 1–6 specks removed per frame.
@@ -123,6 +125,9 @@ derived/contact-escil-66b6b14.png: contact sheet of the 12 positives
   rebate. Fixed: when a strip has 3 frames or more, all take the
   strip's median left and right edges. Previews of the other rolls give
   the same frames as before.
-- **Auto exposure overexposes high-key frames:** putting the roll's
-  log-average at 18% gray is too bright for a roll of white interiors;
-  about one stop less is right here.
+- **Auto exposure overexposed high-key frames:** putting the roll's
+  log-average at 18% gray was too bright for a roll of white interiors;
+  about one stop less is right here. Fixed: the auto exposure now keeps
+  the brightest 5% of the pixels below 1.35 times the white point (94%
+  after the shoulder). It gives +2.49 here, and takes 0.5 stop off the
+  sunlit Ektar roll, 0.1 off Portra 160; the other rolls are unchanged.

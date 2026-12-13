@@ -201,8 +201,9 @@ pub(crate) struct ConvertArgs {
     /// Percent of pixels clipped to white
     #[arg(long, default_value_t = 0.1, value_parser = clip_percent, help_heading = "Tone")]
     pub(crate) white_clip: f64,
-    /// Exposure of the positive: auto (log-average at 18% grey) or stops,
-    /// where 0 puts white on the brightest highlight
+    /// Exposure of the positive: auto (log-average at 18% grey, less if the
+    /// brightest 5% would lose detail) or stops, where 0 puts white on the
+    /// brightest highlight
     #[arg(long, default_value = "auto", value_parser = parse_exposure, allow_hyphen_values = true, help_heading = "Tone")]
     pub(crate) exposure: ExposureArg,
     /// Highlight shoulder knee (0..1): highlights above it roll off to white

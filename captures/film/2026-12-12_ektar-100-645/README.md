@@ -52,15 +52,16 @@ escil scan-frames --film color --ice --convert --rotate 180 -r 2400 -o ektar
 escil convert ektar-0?.tiff --black 0.0008,0.0016,0.0023 --rotate 180 -o out/
 ```
 
-The infrared passes are found by name. The current escil (5944908)
-prints for the roll:
+The infrared passes are found by name. The current escil prints for the
+roll (the exposure was +2.27 before the highlight limit of the auto
+exposure; the rest is as in 5944908):
 
 ```text
 R: film base 0.500 (D 0.301), density above base: black 0.044, white 1.343 (range 1.30, 9.4 stops at gamma 0.46)
 G: film base 0.545 (D 0.264), density above base: black 0.051, white 1.831 (range 1.78, 9.9 stops at gamma 0.60)
 B: film base 0.587 (D 0.231), density above base: black 0.160, white 2.399 (range 2.24, 9.8 stops at gamma 0.76)
 contrast for neutral midtones: R 0.46, G 0.60, B 0.76 (2% of pixels near gray)
-exposure +2.27 stops (auto), shoulder at 0.6
+exposure +1.49 stops (auto), shoulder at 0.6
 infrared cleaning: 0.47%, 0.35%, 0.25%, 0.21% of the pixels repaired (frames 1-4)
 ```
 

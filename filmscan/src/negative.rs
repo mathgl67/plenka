@@ -7,8 +7,10 @@
 //!    `log10(L) = (d - d_white) / gamma_film`, so the white point is L = 1;
 //! 3. the black point (scene shadows) is mapped to 0;
 //! 4. exposure: by default the scene's log-average luminance is placed at
-//!    18% grey (instead of letting the brightest highlight set it), and a
-//!    soft shoulder rolls the highlights off toward white (see [`Tone`]);
+//!    18% grey (instead of letting the brightest highlight set it), unless
+//!    that pushes the brightest 5% of the pixels too far into the
+//!    highlights; a soft shoulder rolls the highlights off toward white
+//!    (see [`Tone`]);
 //! 5. sRGB encoding for display and storage.
 //!
 //! `d_black` and `d_white` are percentiles of the density in the middle of
@@ -47,7 +49,8 @@ impl Default for BwParams {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Tone {
     /// Exposure in stops. `None`: automatic, putting the log-average
-    /// luminance of the frame (extreme 1% ignored) at `key`.
+    /// luminance of the frame (extreme 1% ignored) at `key`, or lower if
+    /// the highlights need it (see `HIGHLIGHT_LEVEL`).
     pub exposure: Option<f32>,
     /// Target for the automatic exposure (scene-linear grey).
     pub key: f32,
@@ -72,6 +75,24 @@ impl Tone {
 
 /// Automatic exposure range, in stops.
 const AUTO_STOPS: (f32, f32) = (-1.0, 4.0);
+
+/// Highlight limit of the automatic exposure: the brightest
+/// `1 - HIGHLIGHT_PERCENTILE` of the pixels must start at most at
+/// `HIGHLIGHT_LEVEL` times the white point, which the default shoulder
+/// renders at 94%. Bright scenes (white interiors, backlit sunlight) would
+/// otherwise be pushed by the 18% key until their highlights flatten.
+const HIGHLIGHT_PERCENTILE: f64 = 0.95;
+const HIGHLIGHT_LEVEL: f32 = 1.35;
+
+/// The `q` quantile (0..1) of `samples`.
+fn percentile(samples: &[f32], q: f64) -> f32 {
+    let mut v = samples.to_vec();
+    if v.is_empty() {
+        return 0.0;
+    }
+    v.sort_by(|a, b| a.total_cmp(b));
+    v[((v.len() - 1) as f64 * q).round() as usize]
+}
 
 /// Smooth shoulder: identity up to `knee`, then an exponential approach to
 /// 1 with matching slope, so nothing clips.
@@ -99,7 +120,11 @@ fn log_average(samples: &[f32]) -> f32 {
 fn exposure_stops(tone: &Tone, lum: &[f32]) -> f32 {
     match tone.exposure {
         Some(s) => s,
-        None => (tone.key / log_average(lum)).log2().clamp(AUTO_STOPS.0, AUTO_STOPS.1),
+        None => {
+            let key = (tone.key / log_average(lum)).log2();
+            let highlights = (HIGHLIGHT_LEVEL / percentile(lum, HIGHLIGHT_PERCENTILE).max(1e-4)).log2();
+            key.min(highlights).clamp(AUTO_STOPS.0, AUTO_STOPS.1)
+        }
     }
 }
 
@@ -475,12 +500,18 @@ mod tests {
     /// A negative of a scene with luminances 0.01..1 (log ramp), exposed so
     /// that the shadows sit 0.1 above base, gamma 0.6, base 0.85.
     fn negative() -> (Gray, Vec<f32>) {
+        negative_of(|t| t)
+    }
+
+    /// The negative of a scene from 0.01 to 1 (100:1): `shape` maps the
+    /// position across the image (0..1) to the scene's log position (0..1).
+    fn negative_of(shape: impl Fn(f32) -> f32) -> (Gray, Vec<f32>) {
         let (w, h) = (200, 100);
         let mut data = Vec::with_capacity(w * h);
         let mut scene = Vec::with_capacity(w * h);
         for _y in 0..h {
             for x in 0..w {
-                let l = 10f32.powf(-2.0 + 2.0 * x as f32 / (w - 1) as f32);
+                let l = 10f32.powf(-2.0 + 2.0 * shape(x as f32 / (w - 1) as f32));
                 let d = 0.1 + 0.6 * (l.log10() + 2.0);
                 data.push(0.85 * 10f32.powf(-d));
                 scene.push(l);
@@ -525,24 +556,42 @@ mod tests {
         }
     }
 
-    #[test]
-    fn auto_exposure_puts_the_log_average_at_the_key() {
-        let (img, _) = negative();
+    /// Auto exposure of `img` with no clipping and no shoulder, and the
+    /// scene-linear values it meters (after the black point 0.01).
+    fn auto_exposure(img: &Gray, scene: &[f32]) -> (f32, Vec<f32>) {
         let no_shoulder = Tone { shoulder: 1.0, ..Tone::default() };
         let r = invert_bw(
-            &img,
+            img,
             &BwParams { base: Some(0.85), black_clip: 0.0, white_clip: 0.0, inset: 0.0, tone: no_shoulder, ..Default::default() },
         );
-        // Metered on the scene after the black point (0.01) is removed.
-        let (_, scene) = negative();
-        let lin: Vec<f32> = scene.iter().map(|l| (l - 0.01) / 0.99).collect();
+        (r.exposure, scene.iter().map(|l| (l - 0.01) / 0.99).collect())
+    }
+
+    #[test]
+    fn auto_exposure_puts_the_log_average_at_the_key() {
+        // Tones up to 10% of white, and a small white highlight (4%): the
+        // key decides.
+        let (img, scene) = negative_of(|t| if t < 0.96 { 0.5 * t / 0.96 } else { 1.0 });
+        let (exposure, lin) = auto_exposure(&img, &scene);
         let expected = (0.18 / log_average(&lin)).log2();
-        assert!((r.exposure - expected).abs() < 0.05, "{} vs {expected}", r.exposure);
-        assert!(r.exposure > 0.5, "a dark-keyed ramp is brightened");
+        assert!((exposure - expected).abs() < 0.05, "{exposure} vs {expected}");
+        assert!(exposure > 1.0, "a dark-keyed scene is brightened");
         // Auto exposure is bounded.
         let flat = Gray { width: 10, height: 10, dpi: 100.0, data: vec![0.5; 100] };
         let r = invert_bw(&flat, &BwParams { base: Some(0.85), ..Default::default() });
         assert!(r.exposure <= AUTO_STOPS.1 && r.exposure >= AUTO_STOPS.0);
+    }
+
+    #[test]
+    fn auto_exposure_keeps_bright_highlights_off_the_shoulder_top() {
+        // Even tones from 1% to white: the key alone would push the
+        // brightest 5% (90% and up) to 1.6 times the white point.
+        let (img, scene) = negative();
+        let (exposure, lin) = auto_exposure(&img, &scene);
+        let key = (0.18 / log_average(&lin)).log2();
+        let p95 = percentile(&lin, HIGHLIGHT_PERCENTILE);
+        assert!(key > exposure + 0.2, "the highlights limit it: key {key}, got {exposure}");
+        assert!((p95 * 2f32.powf(exposure) - HIGHLIGHT_LEVEL).abs() < 0.02, "p95 {p95} at {exposure} stops");
     }
 
     #[test]

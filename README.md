@@ -116,7 +116,7 @@ files are skipped, so a glob over the roll works.
 
 | Option | Default | |
 |---|---|---|
-| `--exposure auto\|<stops>` | auto | auto puts the log-average at 18% grey; `0` puts white on the brightest highlight |
+| `--exposure auto\|<stops>` | auto | auto puts the log-average at 18% grey, but less on bright scenes (white interiors, backlit sun) so that their brightest 5% keep detail; `0` puts white on the brightest highlight |
 | `--shoulder <knee>` | 0.6 | highlights above it roll off to white; `1` disables it |
 | `--film-gamma` | 0.6 | film contrast: lower gives more contrast |
 | `--black-clip`, `--white-clip` | 0.1 | percent of pixels clipped |

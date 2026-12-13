@@ -84,7 +84,7 @@ R: film base 0.421 (D 0.375), density above base: black 0.055, white 1.096 (rang
 G: film base 0.496 (D 0.305), density above base: black 0.035, white 1.511 (range 1.48, 8.2 stops at gamma 0.60)
 B: film base 0.405 (D 0.393), density above base: black 0.044, white 1.874 (range 1.83, 7.9 stops at gamma 0.77)
 contrast for neutral midtones: R 0.47, G 0.60, B 0.77 (48% of pixels near gray)
-exposure +1.36 stops (auto), shoulder at 0.6
+exposure +1.26 stops (auto), shoulder at 0.6
 ```
 
 **Infrared cleaning:** it repairs 0.7–2.4% of the pixels per frame.
