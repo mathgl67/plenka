@@ -46,6 +46,28 @@ struct Frame {
     error: Option<String>,
 }
 
+/// A frame at full size in the frame view, as textures.
+struct DetailView {
+    index: usize,
+    generation: u64,
+    width: usize,
+    height: usize,
+    /// Level `k`, the frame halved `k` times: its tiles, placed in that
+    /// level's pixels.
+    levels: Vec<Vec<(egui::Rect, egui::TextureHandle)>>,
+}
+
+/// Where the frame view looks.
+#[derive(Default)]
+struct View {
+    /// Screen points per pixel of the image; `None`: the whole image fits.
+    scale: Option<f32>,
+    /// The image's point at the middle of the view (when `scale` is set).
+    center: egui::Pos2,
+    /// The scan (the negative, uncropped) instead of the positive.
+    scan: bool,
+}
+
 /// An export under way or finished.
 struct Export {
     cancel: Arc<AtomicBool>,
@@ -63,7 +85,7 @@ pub struct App {
     resolved: Result<Resolved, String>,
     /// The settings as last saved.
     saved: String,
-    analysis: Option<RollAnalysis>,
+    analysis: Option<Arc<RollAnalysis>>,
     /// The generation of the last render that finished (its analysis came).
     rendered: u64,
     tx: Sender<Msg>,
@@ -73,7 +95,16 @@ pub struct App {
     /// Previews to render again: all of them, or one frame's.
     stale: Option<Option<usize>>,
     selected: Option<usize>,
+    /// The frame view instead of the light table.
     zoom: bool,
+    view: View,
+    detail: Option<DetailView>,
+    /// The full-size render under way: (frame, generation).
+    detail_job: Option<(usize, u64)>,
+    /// The full-size render that failed: (frame, generation).
+    detail_failed: Option<(usize, u64)>,
+    /// The selected frame's scan, from its reduced copy.
+    scan_texture: Option<(usize, egui::TextureHandle)>,
     thumb: f32,
     log: Vec<String>,
     export: Option<Export>,
@@ -98,6 +129,11 @@ impl App {
             stale: None,
             selected: None,
             zoom: false,
+            view: View::default(),
+            detail: None,
+            detail_job: None,
+            detail_failed: None,
+            scan_texture: None,
             thumb: 220.0,
             log: Vec::new(),
             export: None,
@@ -135,6 +171,10 @@ impl App {
         self.analysis = None;
         self.selected = None;
         self.zoom = false;
+        self.view = View::default();
+        self.detail = None;
+        self.detail_failed = None;
+        self.scan_texture = None;
         self.stale = None;
         self.resolve();
         let Ok(res) = &self.resolved else { return };
@@ -211,7 +251,7 @@ impl App {
                 }
                 Msg::Analysis { generation, analysis } => {
                     if generation == self.generation.load(Ordering::Relaxed) {
-                        self.analysis = Some(*analysis);
+                        self.analysis = Some(analysis);
                         self.rendered = generation;
                     }
                 }
@@ -219,6 +259,34 @@ impl App {
                     if let Some(f) = self.frames.get_mut(index).filter(|f| generation >= f.shown) {
                         f.texture = Some(ctx.load_texture(format!("frame-{index}"), image, egui::TextureOptions::LINEAR));
                         f.shown = generation;
+                    }
+                }
+                Msg::Detail { index, generation, result } => {
+                    self.detail_job = None;
+                    match result {
+                        Ok(d) => {
+                            let options = egui::TextureOptions { magnification: egui::TextureFilter::Nearest, ..egui::TextureOptions::LINEAR };
+                            let levels = d
+                                .levels
+                                .into_iter()
+                                .enumerate()
+                                .map(|(k, tiles)| {
+                                    tiles
+                                        .into_iter()
+                                        .map(|([x, y], image)| {
+                                            let [w, h] = image.resolution();
+                                            let at = egui::Rect::from_min_size(egui::pos2(x as f32, y as f32), egui::vec2(w as f32, h as f32));
+                                            (at, ctx.load_texture(format!("detail-{k}-{x}-{y}"), image, options))
+                                        })
+                                        .collect()
+                                })
+                                .collect();
+                            self.detail = Some(DetailView { index, generation, width: d.width, height: d.height, levels });
+                        }
+                        Err(e) => {
+                            self.log.push(format!("frame {}: {e}", index + 1));
+                            self.detail_failed = Some((index, generation));
+                        }
                     }
                 }
                 Msg::ExportFrame { pass, index, count } => {
@@ -258,6 +326,30 @@ impl App {
         }
         let generation = self.generation.fetch_add(1, Ordering::Relaxed) + 1;
         work::render(items, res.roll.clone(), generation, self.generation.clone(), only, self.to_app(ctx, Arc::new(AtomicBool::new(false))));
+    }
+
+    /// The frame the frame view needs rendered at full size, if any: the
+    /// selected one, once the roll's previews are done.
+    fn detail_wanted(&self) -> Option<usize> {
+        let i = self.selected.filter(|_| self.zoom && !self.busy() && self.analysis.is_some())?;
+        self.frames.get(i)?.measured.as_ref()?;
+        let key = (i, self.rendered);
+        let have = self.detail.as_ref().is_some_and(|d| (d.index, d.generation) == key);
+        (!have && self.detail_failed != Some(key)).then_some(i)
+    }
+
+    /// Start the full-size render the frame view needs, one at a time.
+    fn request_detail(&mut self, ctx: &egui::Context) {
+        if self.detail_job.is_some() {
+            return;
+        }
+        let (Some(i), Some(roll), Ok(res)) = (self.detail_wanted(), &self.analysis, &self.resolved) else { return };
+        let f = &self.frames[i];
+        let (Some(measured), Some(proxy)) = (f.measured.clone(), f.proxy.clone()) else { return };
+        let frame = self.roll_frames().swap_remove(i);
+        let item = Item { index: i, frame, measured, proxy };
+        work::detail(item, self.item_of(i), roll.clone(), res.roll.clone(), self.rendered, self.to_app(ctx, Arc::new(AtomicBool::new(false))));
+        self.detail_job = Some((i, self.rendered));
     }
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
@@ -498,16 +590,6 @@ impl App {
     }
 
     fn light_table(&mut self, ui: &mut egui::Ui) {
-        if self.zoom {
-            if let Some(t) = self.selected.and_then(|i| self.frames.get(i)).and_then(|f| f.texture.as_ref()) {
-                let r = ui.add(egui::Image::new(t).shrink_to_fit().sense(egui::Sense::click()));
-                if r.double_clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                    self.zoom = false;
-                }
-                return;
-            }
-            self.zoom = false;
-        }
         if self.dir.is_none() {
             ui.centered_and_justified(|ui| ui.label("Open the folder of a scanned roll (escil-gui <folder>, or the field above)."));
             return;
@@ -558,11 +640,152 @@ impl App {
             });
         });
         if let Some(i) = clicked {
-            self.selected = Some(i);
+            self.select(i);
         }
         if zoom {
             self.zoom = true;
+            self.view = View::default();
         }
+    }
+
+    fn select(&mut self, i: usize) {
+        if self.selected != Some(i) {
+            self.selected = Some(i);
+            self.view = View { scan: self.view.scan, ..View::default() };
+        }
+    }
+
+    /// One frame, large: the positive at full size (the preview until it
+    /// is rendered) or the scan with the picture's place.
+    fn frame_view(&mut self, ui: &mut egui::Ui) {
+        let Some(i) = self.selected.filter(|&i| i < self.frames.len()) else {
+            self.zoom = false;
+            return;
+        };
+        let ctx = ui.ctx().clone();
+        let ppp = ctx.pixels_per_point();
+        let keys = !ctx.egui_wants_keyboard_input();
+        let key = |k: egui::Key| keys && ctx.input(|inp| inp.key_pressed(k));
+        let mut go = None;
+        let mut scale_to = None;
+        ui.horizontal(|ui| {
+            if ui.button("Light table").on_hover_text("Back to the light table (Escape)").clicked() || key(egui::Key::Escape) {
+                self.zoom = false;
+            }
+            ui.separator();
+            if ui.add_enabled(i > 0, egui::Button::new("‹")).on_hover_text("Previous frame (←)").clicked() || (key(egui::Key::ArrowLeft) && i > 0) {
+                go = Some(i - 1);
+            }
+            ui.label(format!("Frame {}", self.frames[i].number));
+            let last = i + 1 >= self.frames.len();
+            if ui.add_enabled(!last, egui::Button::new("›")).on_hover_text("Next frame (→)").clicked() || (key(egui::Key::ArrowRight) && !last) {
+                go = Some(i + 1);
+            }
+            ui.separator();
+            let mut scan = self.view.scan;
+            ui.selectable_value(&mut scan, false, "Positive");
+            ui.selectable_value(&mut scan, true, "Scan").on_hover_text("The negative as scanned, straightened, and the picture's place (S)");
+            if key(egui::Key::S) {
+                scan = !scan;
+            }
+            if scan != self.view.scan {
+                self.view = View { scan, ..View::default() };
+            }
+            ui.separator();
+            if ui.button("Fit").on_hover_text("F").clicked() || key(egui::Key::F) {
+                scale_to = Some(None);
+            }
+            if ui.button("100%").on_hover_text("One pixel of the image per pixel of the screen (1)").clicked() || key(egui::Key::Num1) {
+                scale_to = Some(Some(1.0 / ppp));
+            }
+            if self.detail_job.is_some_and(|(j, _)| j == i) || self.detail_wanted().is_some() && !self.view.scan {
+                ui.spinner();
+                ui.label("rendering at full size");
+            }
+        });
+        if let Some(j) = go {
+            self.select(j);
+            return;
+        }
+        let f = &self.frames[i];
+        if self.view.scan {
+            self.scan_view(ui, i, scale_to);
+            return;
+        }
+        let detail = self.detail.as_ref().filter(|d| d.index == i);
+        let size = match (detail, &f.texture, &f.proxy) {
+            (Some(d), ..) => egui::vec2(d.width as f32, d.height as f32),
+            (None, Some(t), Some(p)) => {
+                // The preview, at the size of the frame.
+                let whole = p.whole();
+                t.resolution_vec2() * (whole.scan.0 as f32 / whole.width as f32)
+            }
+            _ => {
+                ui.centered_and_justified(|ui| ui.spinner());
+                return;
+            }
+        };
+        let (area, img, scale) = canvas(ui, &mut self.view, size, scale_to);
+        let painter = ui.painter_at(area);
+        match detail {
+            Some(d) => {
+                // The smallest level still as fine as the screen.
+                let mut k = 0;
+                while k + 1 < d.levels.len() && 0.5f32.powi(k as i32 + 1) >= scale * ppp {
+                    k += 1;
+                }
+                let s = scale * (1u32 << k) as f32;
+                for (at, t) in &d.levels[k] {
+                    let r = egui::Rect::from_min_size(img.min + at.min.to_vec2() * s, at.size() * s);
+                    if painter.clip_rect().intersects(r) {
+                        painter.image(t.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+                    }
+                }
+            }
+            None => {
+                if let Some(t) = &f.texture {
+                    painter.image(t.id(), img, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+                }
+            }
+        }
+        zoom_label(&painter, area, scale);
+    }
+
+    /// The scan of frame `i` from its reduced copy, and the picture's
+    /// place in it, the rest darkened.
+    fn scan_view(&mut self, ui: &mut egui::Ui, i: usize, scale_to: Option<Option<f32>>) {
+        let f = &self.frames[i];
+        let Some(proxy) = f.proxy.clone() else {
+            ui.centered_and_justified(|ui| ui.spinner());
+            return;
+        };
+        let whole = proxy.whole();
+        if self.scan_texture.as_ref().is_none_or(|(j, _)| *j != i) {
+            let image = scan_image(whole.planes, whole.width, whole.height);
+            self.scan_texture = Some((i, ui.ctx().load_texture("scan", image, egui::TextureOptions::LINEAR)));
+        }
+        let size = egui::vec2(whole.scan.0 as f32, whole.scan.1 as f32);
+        let (area, img, scale) = canvas(ui, &mut self.view, size, scale_to);
+        let painter = ui.painter_at(area);
+        let texture = &self.scan_texture.as_ref().expect("made above").1;
+        painter.image(texture.id(), img, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+        let picture = match (&self.analysis, &f.measured) {
+            (Some(an), Some(m)) => an.picture(m),
+            _ => None,
+        };
+        if let Some(r) = picture {
+            let p = egui::Rect::from_min_size(img.min + egui::vec2(r.x as f32, r.y as f32) * scale, egui::vec2(r.width as f32, r.height as f32) * scale);
+            let shade = egui::Color32::from_black_alpha(140);
+            painter.rect_filled(egui::Rect::from_min_max(img.min, egui::pos2(img.max.x, p.min.y)), 0.0, shade);
+            painter.rect_filled(egui::Rect::from_min_max(egui::pos2(img.min.x, p.max.y), img.max), 0.0, shade);
+            painter.rect_filled(egui::Rect::from_min_max(egui::pos2(img.min.x, p.min.y), egui::pos2(p.min.x, p.max.y)), 0.0, shade);
+            painter.rect_filled(egui::Rect::from_min_max(egui::pos2(p.max.x, p.min.y), egui::pos2(img.max.x, p.max.y)), 0.0, shade);
+            painter.rect_stroke(p, 0.0, egui::Stroke::new(1.5, egui::Color32::from_rgb(255, 200, 40)), egui::StrokeKind::Outside);
+            let mm = |px: usize| px as f64 / whole.resolution as f64 * 25.4;
+            let text = format!("picture {:.1} x {:.1} mm", mm(r.width), mm(r.height));
+            painter.text(p.left_bottom() + egui::vec2(4.0, 4.0), egui::Align2::LEFT_TOP, text, egui::FontId::proportional(13.0), egui::Color32::from_rgb(255, 200, 40));
+        }
+        zoom_label(&painter, area, scale);
     }
 
     fn log_panel(&mut self, ui: &mut egui::Ui) {
@@ -581,6 +804,80 @@ impl App {
 /// would write a setting nobody set.
 fn slider(v: &mut f32, range: std::ops::RangeInclusive<f32>) -> egui::Slider<'_> {
     egui::Slider::new(v, range).clamping(egui::SliderClamping::Edits)
+}
+
+/// Room for an image of `size` pixels, looked at through `view`: dragged
+/// to move, scrolled to zoom around the pointer, double-clicked for 100 %
+/// or the whole image; `scale_to`: a new scale (`None` fits). Gives the
+/// room, the image's place on the screen and its scale (points per pixel).
+fn canvas(ui: &mut egui::Ui, view: &mut View, size: egui::Vec2, scale_to: Option<Option<f32>>) -> (egui::Rect, egui::Rect, f32) {
+    let (area, resp) = ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
+    let painter = ui.painter_at(area);
+    let ppp = ui.ctx().pixels_per_point();
+    let fit = (area.width() / size.x).min(area.height() / size.y);
+    let mut scale = view.scale.unwrap_or(fit);
+    let mut center = if view.scale.is_some() { view.center } else { (size / 2.0).to_pos2() };
+    // The image's point under `p` stays there when the scale becomes `new`.
+    let zoom_at = |p: egui::Pos2, new: f32, center: &mut egui::Pos2, scale: &mut f32| {
+        let at = *center + (p - area.center()) / *scale;
+        *center = at - (p - area.center()) / new;
+        *scale = new;
+    };
+    if let Some(s) = scale_to {
+        scale = s.unwrap_or(fit);
+        if s.is_none() {
+            center = (size / 2.0).to_pos2();
+        }
+    }
+    if resp.dragged() {
+        center -= resp.drag_delta() / scale;
+    }
+    if let Some(p) = resp.hover_pos() {
+        let (zoom, scroll) = ui.input(|i| (i.zoom_delta(), i.smooth_scroll_delta().y));
+        let factor = zoom * (scroll * 0.002).exp();
+        if factor != 1.0 {
+            let new = (scale * factor).clamp(fit.min(1.0 / ppp), 16.0 / ppp);
+            zoom_at(p, new, &mut center, &mut scale);
+        }
+        if resp.double_clicked() {
+            if scale > fit * 1.01 {
+                (scale, center) = (fit, (size / 2.0).to_pos2());
+            } else {
+                zoom_at(p, 1.0 / ppp, &mut center, &mut scale);
+            }
+        }
+    }
+    // The image stays in the room: centred where it is smaller.
+    for (c, s, room) in [(&mut center.x, size.x, area.width()), (&mut center.y, size.y, area.height())] {
+        let half = room / 2.0 / scale;
+        *c = if s * scale <= room { s / 2.0 } else { c.clamp(half, s - half) };
+    }
+    view.scale = (scale > fit * 1.001 || scale < fit * 0.999).then_some(scale);
+    view.center = center;
+    let img = egui::Rect::from_min_size(area.center() - center.to_vec2() * scale, size * scale);
+    painter.rect_filled(area, 0.0, egui::Color32::from_gray(16));
+    (area, img, scale)
+}
+
+/// The scale in a corner of the view, over the image.
+fn zoom_label(painter: &egui::Painter, area: egui::Rect, scale: f32) {
+    let text = format!("{:.0} %", scale * painter.pixels_per_point() * 100.0);
+    let galley = painter.layout_no_wrap(text, egui::FontId::proportional(12.0), egui::Color32::from_gray(220));
+    let at = area.right_bottom() - galley.size() - egui::vec2(8.0, 6.0);
+    painter.rect_filled(egui::Rect::from_min_size(at - egui::vec2(4.0, 2.0), galley.size() + egui::vec2(8.0, 4.0)), 3.0, egui::Color32::from_black_alpha(150));
+    painter.galley(at, galley, egui::Color32::from_gray(220));
+}
+
+/// The scan's linear planes for the screen: the negative as the eye sees
+/// it on a light table, brightest at white.
+fn scan_image(planes: &[Vec<f32>], w: usize, h: usize) -> egui::ColorImage {
+    let top = planes.iter().flat_map(|p| p.iter()).fold(1e-6f32, |m, &v| m.max(v));
+    let byte = |v: f32| ((v / top).clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0).round() as u8;
+    let rgb: Vec<u8> = match planes {
+        [r, g, b] => r.iter().zip(g).zip(b).flat_map(|((&r, &g), &b)| [byte(r), byte(g), byte(b)]).collect(),
+        _ => planes[0].iter().flat_map(|&v| [byte(v); 3]).collect(),
+    };
+    egui::ColorImage::from_rgb([w, h], &rgb)
 }
 
 /// `v` to 3 decimals, for a tidy file.
@@ -606,7 +903,8 @@ impl eframe::App for App {
         egui::Panel::right("settings").default_size(320.0).show(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| self.settings_panel(ui));
         });
-        egui::CentralPanel::default().show(ui, |ui| self.light_table(ui));
+        self.request_detail(&ctx);
+        egui::CentralPanel::default().show(ui, |ui| if self.zoom { self.frame_view(ui) } else { self.light_table(ui) });
     }
 }
 
@@ -625,12 +923,14 @@ mod tests {
         b.build_eframe(move |cc| App::new(cc, Some(dir)))
     }
 
-    /// Step until every frame shows the newest render of the roll.
+    /// Step until every frame shows the newest render of the roll, and the
+    /// frame view its frame at full size.
     fn settle(h: &mut Harness<'_, App>) {
         for _ in 0..1000 {
             h.step();
             let a = h.state();
-            if !a.frames.is_empty() && a.measuring() == 0 && !a.busy() && a.analysis.is_some() {
+            let detail = a.detail_job.is_none() && a.detail_wanted().is_none();
+            if !a.frames.is_empty() && a.measuring() == 0 && !a.busy() && a.analysis.is_some() && detail {
                 h.step();
                 return;
             }
@@ -673,6 +973,35 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
     }
 
+    #[test]
+    fn the_frame_view() {
+        let d = synthetic_roll("view", 3);
+        let mut h = harness(d.clone(), false);
+        settle(&mut h);
+        h.state_mut().select(1);
+        h.state_mut().zoom = true;
+        settle(&mut h);
+        let detail = h.state().detail.as_ref().expect("rendered at full size");
+        assert_eq!((detail.index, detail.width, detail.height, detail.levels.len()), (1, 300, 200, 1));
+        h.get_by_label("100%").click();
+        h.run_steps(2);
+        assert_eq!(h.state().view.scale, Some(1.0));
+        // The next frame, whole, then its scan.
+        h.get_by_label("›").click();
+        h.run_steps(2);
+        assert_eq!((h.state().selected, h.state().view.scale), (Some(2), None));
+        settle(&mut h);
+        assert_eq!(h.state().detail.as_ref().map(|d| d.index), Some(2));
+        h.get_by_label("Scan").click();
+        h.run_steps(2);
+        assert!(h.state().view.scan);
+        assert_eq!(h.state().scan_texture.as_ref().map(|t| t.0), Some(2));
+        h.get_by_label("Light table").click();
+        h.run_steps(2);
+        assert!(!h.state().zoom);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     /// Pictures of the window, to look at: the roll in `ESCIL_GUI_ROLL`
     /// (else a synthetic one), written to `target/escil-gui-shots/`.
     /// `cargo test --release -p escil-gui shots -- --ignored`
@@ -699,6 +1028,14 @@ mod tests {
         shot(&mut h, "3-frame-settings");
         h.state_mut().zoom = true;
         h.run_steps(2);
-        shot(&mut h, "4-zoom");
+        shot(&mut h, "4-frame-preview");
+        settle(&mut h);
+        shot(&mut h, "5-frame");
+        h.get_by_label("100%").click();
+        h.run_steps(2);
+        shot(&mut h, "6-frame-100");
+        h.get_by_label("Scan").click();
+        h.run_steps(2);
+        shot(&mut h, "7-scan");
     }
 }

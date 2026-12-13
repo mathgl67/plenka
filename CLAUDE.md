@@ -170,11 +170,16 @@ a library (the GUI is to use it too).
   through a channel (`ToApp`, a `Report` that wakes the window):
   `measure` (frames a few at a time, `measure_with_proxy`, a provisional
   preview on the frame's own analysis), `render` (the roll's analysis,
-  then previews in parallel; a newer generation stops it), `export`
-  (`convert_roll`). Its test runs all three without a window.
+  then previews in parallel; a newer generation stops it), `detail` (one
+  frame at full size), `export` (`convert_roll`). Its test runs them
+  without a window.
 - **`app.rs`:** the light table, the roll's and the selected frame's
   settings (edited as `SettingsFile` tables, resolved on every change),
-  save to `escil.toml`, export.
+  save to `escil.toml`, export. The frame view (`frame_view`, `canvas`
+  for zoom and pan): `work::detail` renders the selected frame at full
+  size once the previews are done, in 2048 px tiles and halved levels
+  (egui-wgpu makes no mipmaps: a large texture drawn small aliases);
+  the scan view draws `Proxy::whole` with `RollAnalysis::picture`.
 - **Tests:** `egui_kittest` runs the app without a window (`settle`
   steps it until the work is done). `a_frame_gets_its_own_exposure`
   clicks through the settings. `shots` (ignored) renders the window with

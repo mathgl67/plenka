@@ -248,7 +248,14 @@ roll's once all are measured. The panel on the right sets the roll
 (exposure, contrast, saturation, local tone, shoulder, grain, color
 noise, sharpening, adapt, rotation) and, for the selected frame, what it
 does differently: tick a setting to give the frame its own value.
-Double-click a frame to see it larger (Escape to come back).
+Double-click a frame for the frame view: the positive rendered at full
+size, as the export writes it (the preview until it is ready). Scroll to
+zoom around the pointer, drag to move, double-click (or **100%**, key 1)
+for one pixel of the image per pixel of the screen, **Fit** (F) for the
+whole frame; ← and → go to the previous and next frame. **Scan** (S)
+shows the negative as scanned, straightened, with the picture's place
+outlined and the rest darkened: how the crop fell. Escape or **Light
+table** returns.
 **Save settings** writes them to the roll's `escil.toml`, which
 `escil convert` reads too; **Export positives** writes the positives in
 `positives/` as `escil convert` would. Scanning from the interface comes

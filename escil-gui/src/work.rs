@@ -20,7 +20,9 @@ pub enum Msg {
     Measured { index: usize, measured: Arc<Measured>, proxy: Arc<Proxy> },
     Failed { index: usize, error: String },
     /// The roll's analysis behind the previews of `generation`.
-    Analysis { generation: u64, analysis: Box<RollAnalysis> },
+    Analysis { generation: u64, analysis: Arc<RollAnalysis> },
+    /// A frame rendered at full size, for the analysis of `generation`.
+    Detail { index: usize, generation: u64, result: Result<Detail, String> },
     /// A frame's preview; generation 0 is the frame alone, before the roll.
     Preview { index: usize, generation: u64, image: egui::ColorImage },
     /// The export reached frame `index` of `count` in `pass`.
@@ -91,14 +93,95 @@ fn preview(frame: &RollFrame, i: usize, m: &Measured, proxy: &Proxy, roll: &Roll
     let an = convert::with_own_exposure(roll.of_frame(i), frame);
     let number = escil_roll::roll::frame_number(&frame.input, i);
     let out = convert::render(proxy.frame(roll.picture(m)), &an, roll.rotations[i], OutFormat::Tiff, &fa, number, &Quiet)?;
+    Ok(egui::ColorImage::from_rgb([out.width, out.height], &rgb(out)?))
+}
+
+/// A rendered frame's pixels, 8-bit RGB.
+fn rgb(out: convert::Rendered) -> anyhow::Result<Vec<u8>> {
     let planes = out.planes.expect("rendered for the screen");
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-    let rgb: Vec<u8> = match &planes[..] {
+    Ok(match &planes[..] {
         [g] => g.iter().flat_map(|&v| [byte(v); 3]).collect(),
         [r, g, b] => r.iter().zip(g).zip(b).flat_map(|((&r, &g), &b)| [byte(r), byte(g), byte(b)]).collect(),
         _ => anyhow::bail!("{} planes", planes.len()),
-    };
-    Ok(egui::ColorImage::from_rgb([out.width, out.height], &rgb))
+    })
+}
+
+/// Side of the tiles a full-size frame is cut into (textures have a
+/// largest size).
+const TILE: usize = 2048;
+
+/// A frame at full size, for the frame view: the image, and copies
+/// halved down to about the preview's size (the screen's textures have no
+/// mipmaps: drawing a large image small would alias).
+pub struct Detail {
+    pub width: usize,
+    pub height: usize,
+    /// Level `k` is the frame halved `k` times, cut in tiles: each tile's
+    /// place (pixels of that level) and its image.
+    pub levels: Vec<Vec<([usize; 2], egui::ColorImage)>>,
+}
+
+/// `rgb` (`w` x `h`) halved, by 2 x 2 averages.
+fn halve(rgb: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize) {
+    let (nw, nh) = (w.div_ceil(2), h.div_ceil(2));
+    let mut out = Vec::with_capacity(nw * nh * 3);
+    for y in 0..nh {
+        let (y0, y1) = (2 * y, (2 * y + 1).min(h - 1));
+        for x in 0..nw {
+            let (x0, x1) = (2 * x, (2 * x + 1).min(w - 1));
+            for c in 0..3 {
+                let at = |x: usize, y: usize| rgb[(y * w + x) * 3 + c] as u32;
+                out.push(((at(x0, y0) + at(x1, y0) + at(x0, y1) + at(x1, y1) + 2) / 4) as u8);
+            }
+        }
+    }
+    (out, nw, nh)
+}
+
+/// `rgb` (`w` x `h`) cut in tiles of [`TILE`] pixels.
+fn tiles(rgb: &[u8], w: usize, h: usize) -> Vec<([usize; 2], egui::ColorImage)> {
+    let mut out = Vec::new();
+    for y0 in (0..h).step_by(TILE) {
+        for x0 in (0..w).step_by(TILE) {
+            let (tw, th) = (TILE.min(w - x0), TILE.min(h - y0));
+            let mut t = Vec::with_capacity(tw * th * 3);
+            for y in y0..y0 + th {
+                t.extend_from_slice(&rgb[(y * w + x0) * 3..(y * w + x0 + tw) * 3]);
+            }
+            out.push(([x0, y0], egui::ColorImage::from_rgb([tw, th], &t)));
+        }
+    }
+    out
+}
+
+impl Detail {
+    fn new(rgb: Vec<u8>, width: usize, height: usize, smallest: usize) -> Detail {
+        let mut levels = vec![tiles(&rgb, width, height)];
+        let (mut img, mut w, mut h) = (rgb, width, height);
+        while w.max(h) / 2 >= smallest {
+            (img, w, h) = halve(&img, w, h);
+            levels.push(tiles(&img, w, h));
+        }
+        Detail { width, height, levels }
+    }
+}
+
+/// Render frame `it` (index `k` in `roll`'s frames) at full size, as the
+/// export would, and send it.
+pub fn detail(it: Item, k: usize, roll: Arc<RollAnalysis>, a: ConvertArgs, generation: u64, to: ToApp) {
+    std::thread::spawn(move || {
+        let result = (|| {
+            let fa = preview_args(it.frame.args.as_ref().unwrap_or(&a));
+            let frame = convert::load_frame(&it.frame, &fa, it.measured.mask.as_deref(), roll.picture(&it.measured), &Quiet)?;
+            let an = convert::with_own_exposure(roll.of_frame(k), &it.frame);
+            let number = escil_roll::roll::frame_number(&it.frame.input, k);
+            let out = convert::render(frame, &an, roll.rotations[k], OutFormat::Tiff, &fa, number, &Quiet)?;
+            let (w, h) = (out.width, out.height);
+            Ok(Detail::new(rgb(out)?, w, h, PROXY_EDGE))
+        })();
+        to.send(Msg::Detail { index: it.index, generation, result: result.map_err(|e: anyhow::Error| format!("{e:#}")) });
+    });
 }
 
 /// Measure every frame, a few at a time, each with its reduced copy, and
@@ -174,7 +257,7 @@ pub fn render(items: Vec<Item>, a: ConvertArgs, generation: u64, current: Arc<At
                 });
             }
         });
-        to.send(Msg::Analysis { generation, analysis: Box::new(roll) });
+        to.send(Msg::Analysis { generation, analysis: Arc::new(roll) });
     });
 }
 
@@ -243,18 +326,33 @@ mod tests {
                 Item { index, frame: f.clone(), measured, proxy }
             })
             .collect();
-        render(items, a.clone(), 1, Arc::new(AtomicU64::new(1)), None, to.clone());
-        let (mut shown, mut analysed) = (0, false);
-        while shown < 3 || !analysed {
+        render(items.clone(), a.clone(), 1, Arc::new(AtomicU64::new(1)), None, to.clone());
+        let (mut shown, mut analysed) = (0, None);
+        while shown < 3 || analysed.is_none() {
             match next(&rx) {
                 Msg::Preview { generation: 1, .. } => shown += 1,
                 Msg::Analysis { generation: 1, analysis } => {
-                    analysed = true;
                     assert_eq!(analysis.rotations, [90, 90, 90]);
+                    analysed = Some(analysis);
                 }
                 _ => {}
             }
         }
+        // A frame at full size, turned, in tiles of each level.
+        detail(items[1].clone(), 1, analysed.unwrap(), a.clone(), 1, to.clone());
+        loop {
+            if let Msg::Detail { index, generation, result } = next(&rx) {
+                let d = result.unwrap();
+                assert_eq!((index, generation, d.width, d.height), (1, 1, 200, 300));
+                assert_eq!(d.levels.len(), 1);
+                assert_eq!(d.levels[0][0].1.resolution(), [200, 300]);
+                break;
+            }
+        }
+        let big = Detail::new(vec![7; 5000 * 3000 * 3], 5000, 3000, 800);
+        let sizes: Vec<_> = big.levels.iter().map(|l| (l.len(), l.last().unwrap().0)).collect();
+        assert_eq!(sizes, [(6, [4096, 2048]), (2, [2048, 0]), (1, [0, 0])]);
+        assert_eq!(big.levels[2][0].1.resolution(), [1250, 750]);
         // The positives, as `escil convert` writes them.
         export(frames.clone(), a, to);
         loop {

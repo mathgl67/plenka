@@ -209,6 +209,16 @@ pub struct Proxy {
     resolution: u32,
 }
 
+/// A [`Proxy`]'s reduced frame, whole.
+pub struct Whole<'a> {
+    pub planes: &'a [Vec<f32>],
+    pub width: usize,
+    pub height: usize,
+    /// The scan's width and height, and its resolution (dpi).
+    pub scan: (usize, usize),
+    pub resolution: u32,
+}
+
 impl Proxy {
     /// `frame` (straightened, uncropped) reduced to a long edge of
     /// `long_edge` pixels.
@@ -217,6 +227,11 @@ impl Proxy {
         let (nw, nh) = filmscan::resize::fit(w, h, long_edge);
         let planes = frame.planes.iter().map(|p| if (nw, nh) == (w, h) { p.clone() } else { filmscan::resize::resample(p, w, h, nw, nh) }).collect();
         Proxy { planes, width: nw, height: nh, full: (w, h), resolution: frame.img.resolution }
+    }
+
+    /// The reduced frame, straightened and uncropped.
+    pub fn whole(&self) -> Whole<'_> {
+        Whole { planes: &self.planes, width: self.width, height: self.height, scan: self.full, resolution: self.resolution }
     }
 
     /// The frame to render, reduced: cut to `picture` (in the scan's
