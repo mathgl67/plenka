@@ -314,3 +314,108 @@ pub(crate) fn convert_files(inputs: Vec<PathBuf>, output: PathBuf, no_ice: bool,
     report_dirt(&named, args, &|_| None);
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use escil::esci::job::Image;
+
+    /// Conversion settings as the command line gives them.
+    fn args(extra: &[&str]) -> ConvertArgs {
+        use clap::Parser;
+        let mut a = vec!["escil", "convert", "in.tiff", "-o", "out.tiff"];
+        a.extend_from_slice(extra);
+        let crate::Command::Convert { convert, .. } = crate::Cli::try_parse_from(a).unwrap().command else { panic!() };
+        convert
+    }
+
+    fn tmp_dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("escil-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn save(img: &Image, path: &std::path::Path) {
+        tiff::write(std::fs::File::create(path).unwrap(), img).unwrap();
+    }
+
+    fn image16(w: u32, h: u32, spp: usize, f: impl Fn(u32, u32, usize) -> f32) -> Image {
+        let mut data = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                for c in 0..spp {
+                    data.extend_from_slice(&((f(x, y, c).clamp(0.0, 1.0) * 65535.0).round() as u16).to_le_bytes());
+                }
+            }
+        }
+        let color = if spp == 3 { ColorFormat::Rgb48 } else { ColorFormat::Gray16 };
+        Image { width: w, height: h, color, resolution: 2400, data }
+    }
+
+    /// Transmission of a negative of a gray scene whose luminance rises
+    /// from 0.01 (left) to 1 (right), with a little texture; `base` per
+    /// channel, the layers' contrasts differ.
+    fn negative(x: u32, y: u32, c: usize, w: u32, exposure: f32) -> f32 {
+        let base = [0.34, 0.23, 0.17][c];
+        let gamma = [0.52, 0.6, 0.78][c];
+        let tex = ((x * 7 + y * 13) % 11) as f32 / 11.0 * 0.05;
+        let log_l = -2.0 + 2.0 * x as f32 / (w - 1) as f32 + tex + exposure;
+        base * 10f32.powf(-(0.05 + gamma * (log_l + 2.0)))
+    }
+
+    fn luma(img: &Image, x: u32, y: u32) -> f32 {
+        crate::imageops::to_gray(img).at(x as usize, y as usize)
+    }
+
+    #[test]
+    fn color_roll_with_infrared() {
+        let d = tmp_dir("color");
+        let (w, h) = (160, 100);
+        // Frame 1 has a speck: opaque in every channel and in the infrared.
+        let speck = |x: u32, y: u32| (40..44).contains(&x) && (50..54).contains(&y);
+        let f1 = image16(w, h, 3, |x, y, c| if speck(x, y) { 0.0 } else { negative(x, y, c, w, 0.0) });
+        let ir = image16(w, h, 1, |x, y, _| if speck(x, y) { 0.2 } else { 0.9 });
+        let f2 = image16(w, h, 3, |x, y, c| negative(x, y, c, w, -0.3));
+        save(&f1, &d.join("a.tiff"));
+        save(&ir, &d.join("a-ir.tiff"));
+        save(&f2, &d.join("b.tiff"));
+        let frames = [
+            RollFrame { input: d.join("a.tiff"), ir: Some(d.join("a-ir.tiff")), output: d.join("a-positive.tiff") },
+            RollFrame { input: d.join("b.tiff"), ir: None, output: d.join("b-positive.jpg") },
+        ];
+        let dirt = convert_roll(&frames, &args(&["--rotate", "0,90"])).unwrap();
+        assert!(matches!(dirt[0], Some(Dirt::Infrared(p)) if (p - 100.0 * 16.0 / (w * h) as f64).abs() < 1e-9), "{dirt:?}");
+        assert!(dirt[1].is_none());
+
+        let a = tiff::read(&d.join("a-positive.tiff")).unwrap();
+        assert_eq!((a.width, a.height, a.color), (w, h, ColorFormat::Rgb48));
+        // A positive: brighter scene, brighter output; the speck is gone.
+        assert!(luma(&a, 150, 20) > luma(&a, 80, 20) && luma(&a, 80, 20) > luma(&a, 10, 20));
+        let around = (luma(&a, 38, 52) + luma(&a, 46, 52)) / 2.0;
+        assert!((luma(&a, 42, 52) - around).abs() < 0.05, "{} vs {around}", luma(&a, 42, 52));
+        // Near-gray scene, gray positive.
+        let p = crate::imageops::plane(&a, 0);
+        let g = crate::imageops::plane(&a, 1);
+        assert!((p[20 * w as usize + 80] - g[20 * w as usize + 80]).abs() < 0.05);
+
+        let b = std::fs::read(d.join("b-positive.jpg")).unwrap();
+        assert_eq!(&b[..2], &[0xFF, 0xD8], "JPEG from the file name");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn bw_frame_with_dust_to_dng() {
+        let d = tmp_dir("bw");
+        let (w, h) = (200, 120);
+        let img = image16(w, h, 1, |x, y, _| negative(x, y, 1, w, 0.0));
+        save(&img, &d.join("bw.tiff"));
+        let frames = [RollFrame { input: d.join("bw.tiff"), ir: None, output: d.join("bw.dng") }];
+        let dirt = convert_roll(&frames, &args(&["--dust", "--rotate", "270"])).unwrap();
+        assert!(matches!(dirt[0], Some(Dirt::Specks(_))));
+        let dng = std::fs::read(d.join("bw.dng")).unwrap();
+        let back = tiff::parse(&dng).unwrap();
+        assert_eq!((back.width, back.height, back.color), (h, w, ColorFormat::Gray16));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+}

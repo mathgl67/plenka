@@ -84,7 +84,11 @@ pub fn write_with_profile(mut w: impl Write, img: &Image, icc: Option<&[u8]>) ->
 /// Read back a TIFF written by [`write`] (uncompressed, little-endian,
 /// one strip, 8/16-bit gray or RGB).
 pub fn read(path: &std::path::Path) -> io::Result<Image> {
-    let d = std::fs::read(path)?;
+    parse(&std::fs::read(path)?)
+}
+
+/// [`read`] from the bytes of a file.
+pub fn parse(d: &[u8]) -> io::Result<Image> {
     let bad = |m: &str| io::Error::new(io::ErrorKind::InvalidData, m.to_string());
     if d.get(..4) != Some(b"II*\0") {
         return Err(bad("not a little-endian TIFF"));
@@ -249,6 +253,40 @@ pub fn write_dng(w: impl Write, width: u32, height: u32, channels: u32, data: &[
         tags.push((50728, Val::Rational(vec![(1, 1); 3]))); // AsShotNeutral
     }
     write_ifd(w, tags, &pixels)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn image(color: ColorFormat, width: u32, height: u32) -> Image {
+        let n = (width * height * color.bytes_per_pixel()) as usize;
+        Image { width, height, color, resolution: 2400, data: (0..n).map(|i| (i * 7 % 251) as u8).collect() }
+    }
+
+    #[test]
+    fn round_trip() {
+        for color in [ColorFormat::Gray8, ColorFormat::Gray16, ColorFormat::Rgb24, ColorFormat::Rgb48] {
+            for icc in [None, Some(&[1u8, 2, 3][..])] {
+                let img = image(color, 5, 3);
+                let mut out = Vec::new();
+                write_with_profile(&mut out, &img, icc).unwrap();
+                let back = parse(&out).unwrap();
+                assert_eq!((back.width, back.height, back.color, back.resolution), (5, 3, color, 2400));
+                assert_eq!(back.data, img.data, "{color:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_bad_files() {
+        assert!(parse(b"MM\0*\0\0\0\x08").is_err());
+        assert!(parse(b"II*\0").is_err());
+        let mut out = Vec::new();
+        write(&mut out, &image(ColorFormat::Rgb24, 4, 4)).unwrap();
+        out.truncate(out.len() - 1);
+        assert!(parse(&out).is_err(), "truncated pixel data");
+    }
 }
 
 #[cfg(test)]

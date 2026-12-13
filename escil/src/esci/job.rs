@@ -438,6 +438,117 @@ mod tests {
         assert_eq!(focus_mm(0x59), 2.5);
     }
 
+    use crate::esci::types::{dice_encrypt, Status};
+    use crate::esci::{ACK, ESC, FS, STX};
+    use crate::transport::mock::{MockTransport, Step::{self, *}};
+
+    /// The exchanges of one `scan_image` call for `req`, the scanner
+    /// accepting the parameters and sending `image` in blocks of `block`.
+    fn scan_script(req: &ScanRequest, image: &[u8], block: usize) -> Vec<Step> {
+        let p = req.to_parameters(&v850()).unwrap();
+        let mut s = vec![
+            Write(vec![FS, b'I']),
+            Read(super::super::types::tests::V850_FS_I.to_vec()),
+            Write(vec![FS, b'F']),
+            Read(vec![0; Status::SIZE]),
+            Write(vec![ESC, b'e']),
+            Read(vec![ACK]),
+            Write(vec![p.option_control]),
+            Read(vec![ACK]),
+        ];
+        if let Some(g) = req.table_gain {
+            for ch in *b"RGB" {
+                let mut param = vec![ch];
+                param.extend_from_slice(&linear_table(g));
+                s.extend([Write(vec![ESC, b'z']), Read(vec![ACK]), Write(param), Read(vec![ACK])]);
+            }
+        }
+        s.extend([
+            Write(vec![FS, b'W']),
+            Read(vec![ACK]),
+            Write(p.to_bytes().to_vec()),
+            Read(vec![ACK]),
+            Write(vec![FS, b'S']),
+            Read(p.to_bytes().to_vec()),
+            Write(vec![FS, b'G']),
+        ]);
+        let blocks: Vec<&[u8]> = image.chunks(block).collect();
+        let mut info = vec![STX, 0];
+        for v in [block, blocks.len() - 1, blocks.last().unwrap().len()] {
+            info.extend_from_slice(&(v as u32).to_le_bytes());
+        }
+        s.push(Read(info));
+        for (i, b) in blocks.iter().enumerate() {
+            s.push(Read([b, &[0u8][..]].concat()));
+            if i + 1 < blocks.len() {
+                s.push(Write(vec![ACK]));
+            }
+        }
+        s
+    }
+
+    fn gray16(values: &[u16]) -> Vec<u8> {
+        values.iter().flat_map(|v| v.to_le_bytes()).collect()
+    }
+
+    #[test]
+    fn scan_image_sequence() {
+        // 4 x 2 px at 100 dpi, 2 samples: the scanner sends 4 rows.
+        let req = ScanRequest {
+            source: Source::Transparency,
+            color: ColorFormat::Gray16,
+            resolution: 100,
+            area: Some((0.0, 0.0, 0.04, 0.02)),
+            gamma: gamma::LINEAR,
+            table_gain: Some(3.6),
+            samples: 2,
+            ..Default::default()
+        };
+        let rows = gray16(&[10, 20, 30, 40, 12, 22, 32, 42, 100, 200, 300, 400, 300, 400, 500, 600]);
+        let mut s = Esci::new(MockTransport::new(scan_script(&req, &rows, 12)));
+        let mut calls = Vec::new();
+        let img = s.scan_image(&req, &mut |got, total| calls.push((got, total))).unwrap().unwrap();
+        assert!(s.into_inner().finished());
+        assert_eq!((img.width, img.height, img.resolution), (4, 2, 100));
+        assert_eq!(img.data, gray16(&[11, 21, 31, 41, 200, 300, 400, 500]));
+        assert_eq!(calls, vec![(12, 32), (24, 32), (32, 32)]);
+    }
+
+    #[test]
+    fn scan_ice_sequence() {
+        let req = ScanRequest {
+            source: Source::Transparency,
+            color: ColorFormat::Rgb24,
+            resolution: 100,
+            area: Some((0.1, 0.1, 0.02, 0.02)),
+            gamma: gamma::LINEAR,
+            samples: 2,
+            ..Default::default()
+        };
+        let rgb_req = ScanRequest { ice: Some(IcePass::Rgb), ..req.clone() };
+        let ir_req = ScanRequest { ice: Some(IcePass::Infrared), color: ColorFormat::Gray8, samples: 1, ..req.clone() };
+        let rgb: Vec<u8> = (0..24).collect();
+        let ir = vec![200u8, 201, 202, 203];
+        let set = rgb_req.to_parameters(&v850()).unwrap().to_bytes();
+        let mut script = scan_script(&rgb_req, &rgb, 64);
+        script.extend([
+            Write(vec![FS, b'S']),
+            Read(set.to_vec()),
+            Write(vec![ESC, b'#']),
+            Read(vec![ACK]),
+            Write(dice_encrypt(&set[..32])),
+            Read(vec![ACK]),
+        ]);
+        script.extend(scan_script(&ir_req, &ir, 64));
+        let mut s = Esci::new(MockTransport::new(script));
+        let (rgb_img, ir_img) = s.scan_ice(&req, ColorFormat::Gray8, false, &mut |_, _| {}).unwrap().unwrap();
+        assert!(s.into_inner().finished());
+        assert_eq!((rgb_img.width, rgb_img.height, rgb_img.color), (2, 2, ColorFormat::Rgb24));
+        assert_eq!(rgb_img.data[..6], [3, 4, 5, 6, 7, 8]); // rows 0 and 1 averaged
+        assert_eq!((ir_img.width, ir_img.height), (2, 2));
+        assert_eq!(ir_img.data, ir);
+    }
+
     #[test]
     fn resolution_range() {
         let req = ScanRequest { resolution: 20000, ..Default::default() };

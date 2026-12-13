@@ -609,7 +609,12 @@ pub(crate) mod tests {
         // Computed by hand from DICEGetEncryptedBytes for the first byte:
         // 0x00 ^ 0xc6 = 0xc6, ror 3 = 0xd8, ^ 0x81 = 0x59, rol 3 = 0xca.
         assert_eq!(dice_encrypt(&[0x00])[0], 0xca);
-        assert_eq!(dice_encrypt(&[0u8; 32]).len(), 32);
+        // VueScan 9.8.60 on the V850 (captures/vuescan/usb-capture, frame
+        // 324939): the first 32 bytes of the FS S reply, then the ESC #
+        // block it sent, which the scanner ACKed.
+        let fs_s = b"\x20\x03\0\0\x40\x06\0\0\x63\0\0\0\xf0\x08\0\0\0\x07\0\0\x60\x0a\0\0\x13\x10\x01\x01\x02\x03\0\0";
+        let sent = b"\xea\xf8\x77\x71\x60\x10\xda\x09\x3c\x57\x09\x12\xf4\x8b\x76\x77\x3c\x74\x9c\xbe\x1a\xea\x52\xe2\x83\x1d\xfe\x9b\xed\x4f\x2c\x81";
+        assert_eq!(dice_encrypt(fs_s), sent);
     }
 
     #[test]

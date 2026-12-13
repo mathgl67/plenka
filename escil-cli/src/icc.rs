@@ -152,8 +152,18 @@ mod tests {
                 assert!(off.is_multiple_of(4) && off + len <= p.len());
             }
         }
-        // The colorants add up to the D50 white.
-        let sum: f64 = 0.436_066_6 + 0.385_151_5 + 0.143_078_4;
-        assert!((sum - D50.0).abs() < 1e-3);
+        // The colorants stored in the profile add up to its white point.
+        let p = srgb();
+        let tag = |sig: &[u8; 4]| -> [f64; 3] {
+            let n = u32::from_be_bytes(p[128..132].try_into().unwrap()) as usize;
+            let e = (0..n).map(|i| 132 + 12 * i).find(|&e| &p[e..e + 4] == sig).unwrap();
+            let off = u32::from_be_bytes(p[e + 4..e + 8].try_into().unwrap()) as usize;
+            assert_eq!(&p[off..off + 4], b"XYZ ");
+            std::array::from_fn(|k| i32::from_be_bytes(p[off + 8 + 4 * k..off + 12 + 4 * k].try_into().unwrap()) as f64 / 65536.0)
+        };
+        let (r, g, b, w) = (tag(b"rXYZ"), tag(b"gXYZ"), tag(b"bXYZ"), tag(b"wtpt"));
+        for k in 0..3 {
+            assert!((r[k] + g[k] + b[k] - w[k]).abs() < 1e-3, "{k}: {} vs {}", r[k] + g[k] + b[k], w[k]);
+        }
     }
 }
