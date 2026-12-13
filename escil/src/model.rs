@@ -32,25 +32,66 @@ pub struct Model {
     pub has_focus: bool,
 }
 
-pub const MODELS: &[Model] = &[Model {
-    name: "Epson Perfection V850 Pro",
-    alt_name: "GT-X980",
-    es2_id: "ES00FE",
-    vid: crate::EPSON_VID,
-    pid: 0x0151,
-    // Confirmed on the device: NAKs the ESC/I-2 `FS X`/`FS Y`, answers
-    // `FS I` with command level B8, firmware 1.11.
-    command_set: CommandSet::Esci,
-    has_tpu: true,
-    has_ice: true,
-    // ES00FE.json has no ESFocus key. Confirmed on the device: ESC p is
-    // ACKed but ignored (ESC q stays 0x40, same sharpness at 0, 1, 2, 2.5,
-    // 3 mm). Focus follows the TPU area instead: area 1 is focused for the
-    // holders, area 2 for the glass (31% less sharp on film in a holder).
-    has_focus: false,
-}];
+pub const MODELS: &[Model] = &[
+    Model {
+        // The V800 Photo and the V850 Pro are the same scanner for software:
+        // same USB ID, same Epson Scan 2 model file (ES00FE lists both names).
+        name: "Epson Perfection V800 Photo / V850 Pro",
+        alt_name: "GT-X980",
+        es2_id: "ES00FE",
+        vid: crate::EPSON_VID,
+        pid: 0x0151,
+        // Confirmed on the device: NAKs the ESC/I-2 `FS X`/`FS Y`, answers
+        // `FS I` with command level B8, firmware 1.11.
+        command_set: CommandSet::Esci,
+        has_tpu: true,
+        has_ice: true,
+        // ES00FE.json has no ESFocus key. Confirmed on the device: ESC p is
+        // ACKed but ignored (ESC q stays 0x40, same sharpness at 0, 1, 2, 2.5,
+        // 3 mm). Focus follows the TPU area instead: area 1 is focused for the
+        // holders, area 2 for the glass (31% less sharp on film in a holder).
+        has_focus: false,
+    },
+    Model {
+        // Not tested on the device. Epson Scan 2 model file ES0063 ("GT-X900",
+        // "PerfectionV700"; the V750 Pro has the same USB ID): same command set
+        // (FS, kPrvHRD_CommandType_FS) and the same film features as ES00FE:
+        // two lenses (ESDoubleLens), TPU area 2 (ESTPU2Bit 2), Digital ICE and
+        // ICE Lite, all film sizes (ESFilmSizeRange 63), no ESFocus key, no
+        // model-specific quirk in ModelInfo.json. No firmware upload (the udev
+        // rules list none for 012c).
+        name: "Epson Perfection V700 Photo / V750 Pro",
+        alt_name: "GT-X900",
+        es2_id: "ES0063",
+        vid: crate::EPSON_VID,
+        pid: 0x012c,
+        command_set: CommandSet::Esci,
+        has_tpu: true,
+        has_ice: true,
+        has_focus: false,
+    },
+];
 
 /// Look up a known model by USB IDs.
 pub fn lookup(vid: u16, pid: u16) -> Option<&'static Model> {
     MODELS.iter().find(|m| m.vid == vid && m.pid == pid)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn film_scanners() {
+        let v850 = lookup(crate::EPSON_VID, 0x0151).unwrap();
+        assert!(v850.name.contains("V800") && v850.name.contains("V850"));
+        let v700 = lookup(crate::EPSON_VID, 0x012c).unwrap();
+        assert_eq!(
+            (v700.es2_id, v700.command_set),
+            ("ES0063", CommandSet::Esci)
+        );
+        assert!(v700.has_tpu && v700.has_ice);
+        // The V600 needs Epson's closed interpreter and firmware: not listed.
+        assert!(lookup(crate::EPSON_VID, 0x013a).is_none());
+    }
 }

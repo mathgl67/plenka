@@ -6,8 +6,18 @@ LGPL sources describe it, checked against USB captures.
 
 Tested on the **Epson Perfection V850 Pro** (GT-X980, USB `04b8:0151`),
 which speaks legacy ESC/I (`FS` commands, level B8), with its film
-holders. Other ESC/I and ESC/I-2 models are known to the code
-(`escil models`) but untested.
+holders.
+
+| Scanner | USB ID | Status |
+|---|---|---|
+| Perfection V850 Pro | `04b8:0151` | tested |
+| Perfection V800 Photo | `04b8:0151` | same scanner as the V850 for software (same ID, same Epson model file); should work as is |
+| Perfection V700 Photo / V750 Pro | `04b8:012c` | untested; same command set and film features as the V850 in Epson Scan 2 |
+| Perfection V600 Photo | `04b8:013a` | not supported: needs Epson's closed "interpreter" plugin and a firmware upload |
+
+Other ESC/I and ESC/I-2 models are known to the code (`escil models`)
+but untested. Reports from V700/V750 owners are welcome: `escil info`
+and a `scan-frames --dry-run` are a good start.
 
 What it does:
 
