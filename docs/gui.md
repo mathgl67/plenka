@@ -149,6 +149,13 @@ Then the interface itself, screen by screen in the order of the workflow,
 starting with the light table on a roll already scanned (no hardware
 needed), then the holder and the scan queue.
 
+**Begun:** `escil-gui` (eframe 0.38, without craft-ui, which pins egui
+0.36 and brings the Craft suite's identity) opens a roll's folder,
+measures its frames in the background and shows them on a light table;
+roll and frame settings are edited, saved to `escil.toml` and exported.
+Still to do there: the frame view (zoom to 100 %, before/after,
+overlays), the roll information, export presets, then scanning.
+
 ## Points to check
 
 - **Windows and USB.** `nusb` works on Windows through WinUSB; with

@@ -1,0 +1,20 @@
+[package]
+name = "escil-gui"
+description = "The escil film scanning and conversion interface (egui)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "escil-gui"
+path = "src/main.rs"
+
+[dependencies]
+escil-roll.workspace = true
+filmscan.workspace = true
+anyhow.workspace = true
+eframe = "0.38"
+toml = { version = "1.2.3", default-features = false, features = ["std", "parse", "display"] }
+
+[dev-dependencies]
+escil.workspace = true

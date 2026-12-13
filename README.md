@@ -39,13 +39,14 @@ What it does:
 |---|---|
 | `escil` | the driver library: USB transport, ESC/I and ESC/I-2 |
 | `filmscan` | hardware-independent processing: frame detection, negative conversion, infrared cleaning, dust |
-| `escil-roll` | rolls: scanning, conversion, outputs, contact sheet; shared by the command and the GUI to come |
+| `escil-roll` | rolls: scanning, conversion, outputs, contact sheet; shared by the command and the interface |
 | `escil-cli` | the `escil` command |
+| `escil-gui` | the `escil-gui` interface (egui), early: the light table of a scanned roll |
 
 ## Install
 
 ```sh
-cargo build --release          # binary: target/release/escil
+cargo build --release          # binaries: target/release/escil, escil-gui
 sudo cp udev/60-escil.rules /etc/udev/rules.d/ && sudo udevadm control --reload
 ```
 
@@ -234,6 +235,24 @@ frame's own values still win. A frame may set how it is rendered:
 analysis, the outputs) is the roll's. A key that is not an option, or a
 value the option refuses, stops the conversion with its place in the
 file. `scan-frames --convert` does not read it yet.
+
+## Interface (first version)
+
+```sh
+escil-gui roll1/        # a folder of scans: roll1-01.tiff, roll1-02.tiff…
+```
+
+`escil-gui` shows a scanned roll on a light table. Each frame appears
+once it is measured, at first on its own analysis (dimmed), then on the
+roll's once all are measured. The panel on the right sets the roll
+(exposure, contrast, saturation, local tone, shoulder, grain, color
+noise, sharpening, adapt, rotation) and, for the selected frame, what it
+does differently: tick a setting to give the frame its own value.
+Double-click a frame to see it larger (Escape to come back).
+**Save settings** writes them to the roll's `escil.toml`, which
+`escil convert` reads too; **Export positives** writes the positives in
+`positives/` as `escil convert` would. Scanning from the interface comes
+later.
 
 ## Contact sheet
 

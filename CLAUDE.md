@@ -36,7 +36,7 @@ ESCIL_TRACE=1 target/release/escil info      # print every USB exchange
 
 ## Architecture
 
-Four crates (Cargo workspace):
+Five crates (Cargo workspace):
 
 ### `escil`: driver library
 
@@ -162,6 +162,20 @@ a library (the GUI is to use it too).
 
 - **`main.rs`:** clap commands and dispatch to `escil-roll`.
 - **`dev.rs`:** protocol tools under `escil dev`.
+
+### `escil-gui`: the `escil-gui` interface (eframe/egui 0.38)
+
+- **`work.rs`:** the work off the interface thread, results as `Msg`
+  through a channel (`ToApp`, a `Report` that wakes the window):
+  `measure` (frames a few at a time, `measure_with_proxy`, a provisional
+  preview on the frame's own analysis), `render` (the roll's analysis,
+  then previews in parallel; a newer generation stops it), `export`
+  (`convert_roll`). Its test runs all three without a window.
+- **`app.rs`:** the light table, the roll's and the selected frame's
+  settings (edited as `SettingsFile` tables, resolved on every change),
+  save to `escil.toml`, export.
+- On a locked screen the compositor stops asking for frames: the window
+  then does not repaint, which is not a bug.
 
 ### Data conventions
 
