@@ -31,13 +31,13 @@ pub(crate) fn write_plane(w: usize, h: usize, data: &[f32], depth: u8, dpi: u32,
         (ColorFormat::Gray16, data.iter().flat_map(|&v| quantize16(v).to_le_bytes()).collect())
     };
     let out = escil::esci::job::Image { width: w as u32, height: h as u32, color, resolution: dpi, data: bytes };
-    write_positive(&out, xmp, path)
+    write_positive(&out, filmscan::color::Space::Srgb, xmp, path)
 }
 
-/// Write an sRGB-encoded positive with its ICC profile (sRGB or gray) and
-/// its XMP packet if any.
-pub(crate) fn write_positive(img: &escil::esci::job::Image, xmp: Option<&[u8]>, path: &std::path::Path) -> Result<()> {
-    let icc = if img.color.samples_per_pixel() == 1 { icc::gray_srgb() } else { icc::srgb() };
+/// Write a positive encoded in `space` (gray: the sRGB curve) with its ICC
+/// profile and its XMP packet if any.
+pub(crate) fn write_positive(img: &escil::esci::job::Image, space: filmscan::color::Space, xmp: Option<&[u8]>, path: &std::path::Path) -> Result<()> {
+    let icc = if img.color.samples_per_pixel() == 1 { icc::gray_srgb() } else { icc::rgb(space) };
     let file = std::io::BufWriter::new(std::fs::File::create(path).with_context(|| format!("create {}", path.display()))?);
     tiff::write_with_extras(file, img, Some(&icc), xmp)?;
     Ok(())
@@ -94,10 +94,22 @@ pub(crate) fn write_annotated(img: &escil::esci::job::Image, det: &filmscan::fra
     write_tiff(&out, path)
 }
 
-/// Write rendered (sRGB-encoded, 0..1) planes, 1 or 3, as a TIFF of
-/// `depth` bits or a JPEG, with the matching ICC profile.
+/// Write rendered (encoded in `space`, 0..1; gray: the sRGB curve) planes,
+/// 1 or 3, as a TIFF of `depth` bits or a JPEG, with the matching ICC
+/// profile.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn write_planes(planes: &[Vec<f32>], w: usize, h: usize, dpi: u32, format: OutFormat, depth: u8, quality: u8, xmp: Option<&[u8]>, path: &Path) -> Result<()> {
+pub(crate) fn write_planes(
+    planes: &[Vec<f32>],
+    w: usize,
+    h: usize,
+    dpi: u32,
+    format: OutFormat,
+    depth: u8,
+    quality: u8,
+    space: filmscan::color::Space,
+    xmp: Option<&[u8]>,
+    path: &Path,
+) -> Result<()> {
     let n = w * h;
     if format == OutFormat::Jpeg {
         if w > 65535 || h > 65535 {
@@ -110,7 +122,7 @@ pub(crate) fn write_planes(planes: &[Vec<f32>], w: usize, h: usize, dpi: u32, fo
         }
         let mut enc = jpeg_encoder::Encoder::new_file(path, quality).with_context(|| format!("create {}", path.display()))?;
         enc.set_density(jpeg_encoder::PixelDensity::dpi(dpi.min(65535) as u16));
-        enc.add_icc_profile(&if ch == 1 { icc::gray_srgb() } else { icc::srgb() }).map_err(|e| anyhow::anyhow!("{e}"))?;
+        enc.add_icc_profile(&if ch == 1 { icc::gray_srgb() } else { icc::rgb(space) }).map_err(|e| anyhow::anyhow!("{e}"))?;
         if let Some(x) = xmp {
             // XMP in JPEG: APP1 with Adobe's namespace as header.
             let segment = [&b"http://ns.adobe.com/xap/1.0/\0"[..], x].concat();
@@ -132,7 +144,7 @@ pub(crate) fn write_planes(planes: &[Vec<f32>], w: usize, h: usize, dpi: u32, fo
         (ColorFormat::Rgb48, (0..n).flat_map(|i| [q(r[i]), q(g[i]), q(b[i])]).flatten().collect())
     };
     let img = escil::esci::job::Image { width: w as u32, height: h as u32, color, resolution: dpi, data: bytes };
-    write_positive(&img, xmp, path)
+    write_positive(&img, space, xmp, path)
 }
 
 /// Write scene-linear planes (1 = white point) as a 16-bit linear DNG with
@@ -165,18 +177,18 @@ mod tests {
         let gray = vec![ramp.clone()];
         let read = |name: &str| tiff::read(&d.join(name)).unwrap();
 
-        write_planes(&rgb, w, h, 300, OutFormat::Tiff, 8, 90, None, &d.join("rgb8.tiff")).unwrap();
+        write_planes(&rgb, w, h, 300, OutFormat::Tiff, 8, 90, filmscan::color::Space::Srgb, None, &d.join("rgb8.tiff")).unwrap();
         let img = read("rgb8.tiff");
         assert_eq!((img.width, img.height, img.color, img.resolution), (4, 3, ColorFormat::Rgb24, 300));
         assert_eq!(&img.data[3..6], &[23, 128, 255], "quantized, clipped at 1");
 
-        write_planes(&gray, w, h, 300, OutFormat::Tiff, 16, 90, None, &d.join("gray16.tiff")).unwrap();
+        write_planes(&gray, w, h, 300, OutFormat::Tiff, 16, 90, filmscan::color::Space::Srgb, None, &d.join("gray16.tiff")).unwrap();
         let img = read("gray16.tiff");
         assert_eq!(img.color, ColorFormat::Gray16);
         assert_eq!(u16::from_le_bytes([img.data[22], img.data[23]]), 65535);
 
         for (planes, name) in [(&gray, "gray.jpg"), (&rgb, "rgb.jpg")] {
-            write_planes(planes, w, h, 300, OutFormat::Jpeg, 16, 90, None, &d.join(name)).unwrap();
+            write_planes(planes, w, h, 300, OutFormat::Jpeg, 16, 90, filmscan::color::Space::Srgb, None, &d.join(name)).unwrap();
             let b = std::fs::read(d.join(name)).unwrap();
             assert_eq!((&b[..2], &b[b.len() - 2..]), (&[0xFF, 0xD8][..], &[0xFF, 0xD9][..]), "{name}");
             assert!(b.windows(11).any(|x| x == b"ICC_PROFILE"), "{name}: ICC profile");

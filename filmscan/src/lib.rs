@@ -1,5 +1,6 @@
 //! filmscan: hardware-independent film scan processing.
 //!
+//! - [`color`]: output color spaces (sRGB, Adobe RGB, ProPhoto).
 //! - [`frames`]: find strips and frames in a holder preview.
 //! - [`crop`]: where the picture is in a frame scan (film and holder
 //!   around it trimmed).
@@ -12,6 +13,7 @@
 //! - [`dust`]: dust and speck removal for film without an infrared channel.
 //! - [`ice`]: dust and scratch removal from the infrared pass (color film).
 
+pub mod color;
 pub mod crop;
 pub mod frames;
 pub mod grain;

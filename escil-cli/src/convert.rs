@@ -422,16 +422,29 @@ fn render_frame(
     let (w, h) = (img.width as usize, img.height as usize);
     let black = a.black.unwrap_or([0.0; 3]);
     let black_of = |c: usize| if planes.len() == 3 { black[c] } else { 0.0 };
-    let mut out: Vec<Vec<f32>> = if a.local > 0.0 {
-        // Local tone works on the luminance of all channels at once.
+    let space = a.color_space.space();
+    let wide = planes.len() == 3 && space != filmscan::color::Space::Srgb;
+    let mut out: Vec<Vec<f32>> = if a.local > 0.0 || wide {
+        // Local tone works on the luminance of all channels at once, and a
+        // wide color space on all three: on scene-linear values.
         let mut scene: Vec<Vec<f32>> = planes.iter().enumerate().map(|(c, p)| an.render_scene(c, p, black_of(c), &tone)).collect();
-        let lum: Vec<f32> = match &scene[..] {
-            [r, g, b] => r.iter().zip(g).zip(b).map(|((r, g), b)| 0.2126 * r + 0.7152 * g + 0.0722 * b).collect(),
-            _ => scene[0].clone(),
-        };
-        let gain = filmscan::tone::local_gain(&lum, w, h, tone.key, a.local);
+        if a.local > 0.0 {
+            let lum: Vec<f32> = match &scene[..] {
+                [r, g, b] => r.iter().zip(g).zip(b).map(|((r, g), b)| 0.2126 * r + 0.7152 * g + 0.0722 * b).collect(),
+                _ => scene[0].clone(),
+            };
+            let gain = filmscan::tone::local_gain(&lum, w, h, tone.key, a.local);
+            for p in &mut scene {
+                p.iter_mut().zip(&gain).for_each(|(v, g)| *v *= g);
+            }
+        }
+        if wide {
+            filmscan::color::transform(&mut scene, &space.from_srgb());
+        }
         for p in &mut scene {
-            p.iter_mut().zip(&gain).for_each(|(v, g)| *v = filmscan::negative::finish(*v * g, &tone));
+            p.iter_mut().for_each(|v| {
+                *v = if wide { space.encode(filmscan::negative::shoulder(*v, tone.shoulder)) } else { filmscan::negative::finish(*v, &tone) }
+            });
         }
         scene
     } else {
@@ -457,7 +470,8 @@ fn render_frame(
     }
     let xmp = crate::xmp::packet(roll, number);
     // The contact sheet shows the frame as on the film: before rotation.
-    let tile = a.contact.is_some().then(|| contact::tile(&out, w, h, img.resolution, a.mirror, number));
+    // The sheet's images are sRGB.
+    let tile = a.contact.is_some().then(|| contact::tile(&filmscan::color::to_srgb(&out, space), w, h, img.resolution, a.mirror, number));
     let (ow, oh) = if rotation % 180 == 90 { (h, w) } else { (w, h) };
     let orient = |planes: Vec<Vec<f32>>| -> Vec<Vec<f32>> {
         planes.into_iter().map(|d| rotate_plane(w, h, mirror_plane(w, d, a.mirror), rotation).2).collect()
@@ -467,7 +481,7 @@ fn render_frame(
             drop(out);
             write_linear_dng(&orient(lin), ow, oh, img.resolution, an.exposure, xmp.as_deref(), &f.output)?;
         }
-        None => write_planes(&orient(out), ow, oh, img.resolution, format, a.output_depth, a.jpeg_quality, xmp.as_deref(), &f.output)?,
+        None => write_planes(&orient(out), ow, oh, img.resolution, format, a.output_depth, a.jpeg_quality, space, xmp.as_deref(), &f.output)?,
     }
     eprintln!("  positive {} x {} px ({:?}) in {:.1} s -> {}", ow, oh, format, start.elapsed().as_secs_f64(), f.output.display());
     Ok((dirt, tile))

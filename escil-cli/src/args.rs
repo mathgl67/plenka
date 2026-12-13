@@ -284,6 +284,11 @@ pub(crate) struct ConvertArgs {
     /// auto,10=270 corrects one frame
     #[arg(long, default_value = "0", value_delimiter = ',', value_parser = parse_rotate_entry, help_heading = "Geometry")]
     pub(crate) rotate: Vec<RotateEntry>,
+    /// Color space of color positives: srgb, adobe-rgb or prophoto (wider:
+    /// saturated colors sRGB clips are kept; for 16-bit TIFF and editing,
+    /// with the ICC profile embedded). Not for DNG
+    #[arg(long, value_enum, default_value_t = ColorSpaceArg::Srgb, help_heading = "Output")]
+    pub(crate) color_space: ColorSpaceArg,
     /// Bits per sample of a TIFF positive
     #[arg(long, default_value_t = 16, value_parser = parse_depth, help_heading = "Output")]
     pub(crate) output_depth: u8,
@@ -463,6 +468,24 @@ impl ModeArg {
             (ModeArg::Color, _) => Rgb48,
             (ModeArg::Gray, 8) => Gray8,
             (ModeArg::Gray, _) => Gray16,
+        }
+    }
+}
+
+/// `--color-space`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum ColorSpaceArg {
+    Srgb,
+    AdobeRgb,
+    Prophoto,
+}
+
+impl ColorSpaceArg {
+    pub(crate) fn space(self) -> filmscan::color::Space {
+        match self {
+            ColorSpaceArg::Srgb => filmscan::color::Space::Srgb,
+            ColorSpaceArg::AdobeRgb => filmscan::color::Space::AdobeRgb,
+            ColorSpaceArg::Prophoto => filmscan::color::Space::ProPhoto,
         }
     }
 }

@@ -1,0 +1,159 @@
+//! Output color spaces (`--color-space`): sRGB, Adobe RGB (1998) and
+//! ProPhoto RGB (ROMM).
+//!
+//! The rendering works in scene-linear values on sRGB primaries. For a
+//! wider space they are converted by a 3 x 3 matrix before the shoulder
+//! and the encoding, so that saturated colors sRGB would clip (negative
+//! components) are kept. The matrix comes from the same D50-adapted
+//! colorants the ICC profiles carry, so the files and their profiles agree.
+//! The tone curves are the ones the profiles state: sRGB's, and pure gamma
+//! 563/256 (Adobe RGB) and 461/256 (ProPhoto, its ICC `curv` value).
+
+/// An output RGB color space.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Space {
+    Srgb,
+    AdobeRgb,
+    ProPhoto,
+}
+
+/// sRGB colorants, Bradford-adapted to D50 (columns: red, green, blue XYZ).
+pub const SRGB_D50: [[f64; 3]; 3] = [[0.436_066_6, 0.385_151_5, 0.143_078_4], [0.222_504_5, 0.716_878_6, 0.060_616_9], [0.013_932_2, 0.097_104_5, 0.714_173_3]];
+/// Adobe RGB (1998) colorants, adapted to D50.
+pub const ADOBE_D50: [[f64; 3]; 3] = [[0.609_755_9, 0.205_240_1, 0.149_224_0], [0.311_124_2, 0.625_656_0, 0.063_219_7], [0.019_481_1, 0.060_890_2, 0.744_838_7]];
+/// ProPhoto RGB colorants (D50 native).
+pub const PROPHOTO_D50: [[f64; 3]; 3] = [[0.797_674_9, 0.135_191_7, 0.031_353_4], [0.288_040_2, 0.711_874_1, 0.000_085_7], [0.0, 0.0, 0.825_210_0]];
+
+fn mul(a: &[[f64; 3]; 3], b: &[[f64; 3]; 3]) -> [[f64; 3]; 3] {
+    std::array::from_fn(|i| std::array::from_fn(|j| (0..3).map(|k| a[i][k] * b[k][j]).sum()))
+}
+
+fn inverse(m: &[[f64; 3]; 3]) -> [[f64; 3]; 3] {
+    let c = |i: usize, j: usize| m[(i + 1) % 3][(j + 1) % 3] * m[(i + 2) % 3][(j + 2) % 3] - m[(i + 1) % 3][(j + 2) % 3] * m[(i + 2) % 3][(j + 1) % 3];
+    let det: f64 = (0..3).map(|j| m[0][j] * c(0, j)).sum();
+    std::array::from_fn(|i| std::array::from_fn(|j| c(j, i) / det))
+}
+
+impl Space {
+    /// The colorants of the space, D50-adapted.
+    pub fn colorants(self) -> [[f64; 3]; 3] {
+        match self {
+            Space::Srgb => SRGB_D50,
+            Space::AdobeRgb => ADOBE_D50,
+            Space::ProPhoto => PROPHOTO_D50,
+        }
+    }
+
+    /// The pure gamma of the space's tone curve; `None` for sRGB's curve.
+    pub fn gamma(self) -> Option<f64> {
+        match self {
+            Space::Srgb => None,
+            Space::AdobeRgb => Some(563.0 / 256.0),
+            Space::ProPhoto => Some(461.0 / 256.0),
+        }
+    }
+
+    /// Linear sRGB to linear values in this space.
+    pub fn from_srgb(self) -> [[f32; 3]; 3] {
+        let m = mul(&inverse(&self.colorants()), &SRGB_D50);
+        m.map(|row| row.map(|v| v as f32))
+    }
+
+    /// Encode a linear value 0..1 with the space's tone curve.
+    pub fn encode(self, l: f32) -> f32 {
+        let l = l.clamp(0.0, 1.0);
+        match self.gamma() {
+            None => crate::negative::srgb_encode(l),
+            Some(g) => l.powf(1.0 / g as f32),
+        }
+    }
+
+    /// Decode an encoded value back to linear.
+    pub fn decode(self, v: f32) -> f32 {
+        let v = v.clamp(0.0, 1.0);
+        match self.gamma() {
+            None => {
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            }
+            Some(g) => v.powf(g as f32),
+        }
+    }
+}
+
+/// Apply a 3 x 3 matrix to linear planes in place.
+pub fn transform(planes: &mut [Vec<f32>], m: &[[f32; 3]; 3]) {
+    let [r, g, b] = planes else { return };
+    for k in 0..r.len() {
+        let (x, y, z) = (r[k], g[k], b[k]);
+        r[k] = m[0][0] * x + m[0][1] * y + m[0][2] * z;
+        g[k] = m[1][0] * x + m[1][1] * y + m[1][2] * z;
+        b[k] = m[2][0] * x + m[2][1] * y + m[2][2] * z;
+    }
+}
+
+/// Encoded planes in `space` to encoded sRGB (clipped), for previews such
+/// as the contact sheet.
+pub fn to_srgb(planes: &[Vec<f32>], space: Space) -> Vec<Vec<f32>> {
+    if space == Space::Srgb || planes.len() != 3 {
+        return planes.to_vec();
+    }
+    let mut lin: Vec<Vec<f32>> = planes.iter().map(|p| p.iter().map(|&v| space.decode(v)).collect()).collect();
+    let back = mul(&inverse(&SRGB_D50), &space.colorants()).map(|row| row.map(|v| v as f32));
+    transform(&mut lin, &back);
+    lin.iter().map(|p| p.iter().map(|&v| Space::Srgb.encode(v)).collect()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn white_stays_white_and_srgb_is_identity() {
+        for s in [Space::Srgb, Space::AdobeRgb, Space::ProPhoto] {
+            let m = s.from_srgb();
+            for row in m {
+                assert!((row.iter().sum::<f32>() - 1.0).abs() < 2e-3, "{s:?} {row:?}");
+            }
+        }
+        let m = Space::Srgb.from_srgb();
+        for (i, row) in m.iter().enumerate() {
+            for (j, v) in row.iter().enumerate() {
+                assert!((v - if i == j { 1.0 } else { 0.0 }).abs() < 1e-6);
+            }
+        }
+    }
+
+    #[test]
+    fn wider_spaces_hold_what_srgb_clips() {
+        // A saturated green beyond sRGB: negative red and blue in sRGB.
+        let mut p = vec![vec![-0.05f32], vec![0.6], vec![-0.03]];
+        transform(&mut p, &Space::ProPhoto.from_srgb());
+        assert!(p.iter().all(|c| c[0] >= 0.0), "{p:?}");
+        // sRGB red is inside Adobe RGB and ProPhoto, with less red there.
+        for s in [Space::AdobeRgb, Space::ProPhoto] {
+            let mut q = vec![vec![1.0f32], vec![0.0], vec![0.0]];
+            transform(&mut q, &s.from_srgb());
+            assert!(q[0][0] < 1.0 && q.iter().all(|c| c[0] >= -1e-6), "{s:?} {q:?}");
+        }
+    }
+
+    #[test]
+    fn round_trip_to_srgb_for_previews() {
+        let srgb = [vec![0.8f32, 0.2], vec![0.4, 0.5], vec![0.1, 0.9]];
+        for s in [Space::AdobeRgb, Space::ProPhoto] {
+            let mut lin: Vec<Vec<f32>> = srgb.iter().map(|p| p.iter().map(|&v| Space::Srgb.decode(v)).collect()).collect();
+            transform(&mut lin, &s.from_srgb());
+            let enc: Vec<Vec<f32>> = lin.iter().map(|p| p.iter().map(|&v| s.encode(v)).collect()).collect();
+            let back = to_srgb(&enc, s);
+            for c in 0..3 {
+                for k in 0..2 {
+                    assert!((back[c][k] - srgb[c][k]).abs() < 2e-3, "{s:?} {back:?}");
+                }
+            }
+        }
+    }
+}

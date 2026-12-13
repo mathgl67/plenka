@@ -122,6 +122,41 @@ pub fn srgb() -> Vec<u8> {
     )
 }
 
+/// A pure-gamma tone curve, as ICC stores it (u8Fixed8: 563/256 for
+/// Adobe RGB, 461/256 for ProPhoto).
+fn gamma_curve(gamma: f64) -> Vec<u8> {
+    let mut t = b"curv\0\0\0\0".to_vec();
+    t.extend_from_slice(&1u32.to_be_bytes());
+    t.extend_from_slice(&((gamma * 256.0).round() as u16).to_be_bytes());
+    t
+}
+
+/// The RGB profile of an output color space.
+pub fn rgb(space: filmscan::color::Space) -> Vec<u8> {
+    use filmscan::color::Space;
+    let name = match space {
+        Space::Srgb => return srgb(),
+        Space::AdobeRgb => "Adobe RGB (1998) compatible (escil)",
+        Space::ProPhoto => "ProPhoto RGB compatible (escil)",
+    };
+    let trc = gamma_curve(space.gamma().unwrap_or(2.2));
+    let m = space.colorants();
+    profile(
+        b"RGB ",
+        vec![
+            (b"desc", desc(name)),
+            (b"cprt", text("No copyright, use freely")),
+            (b"wtpt", xyz(D50.0, D50.1, D50.2)),
+            (b"rXYZ", xyz(m[0][0], m[1][0], m[2][0])),
+            (b"gXYZ", xyz(m[0][1], m[1][1], m[2][1])),
+            (b"bXYZ", xyz(m[0][2], m[1][2], m[2][2])),
+            (b"rTRC", trc.clone()),
+            (b"gTRC", trc.clone()),
+            (b"bTRC", trc),
+        ],
+    )
+}
+
 /// Gray with the sRGB tone curve (what the B&W positives are encoded in).
 pub fn gray_srgb() -> Vec<u8> {
     profile(
@@ -141,7 +176,8 @@ mod tests {
 
     #[test]
     fn well_formed() {
-        for p in [srgb(), gray_srgb()] {
+        use filmscan::color::Space;
+        for p in [srgb(), gray_srgb(), rgb(Space::AdobeRgb), rgb(Space::ProPhoto)] {
             assert_eq!(u32::from_be_bytes(p[0..4].try_into().unwrap()) as usize, p.len());
             assert_eq!(&p[36..40], b"acsp");
             let n = u32::from_be_bytes(p[128..132].try_into().unwrap()) as usize;

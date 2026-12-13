@@ -179,6 +179,7 @@ files are skipped, so a glob over the roll works.
 | `--dust-uniformity` | 12 | B&W dust: a speck must stand out this many standard deviations from its surroundings, which spares image highlights; 0 disables |
 | `--dust-warn <percent>` | 1.5 | flag frames whose infrared pass finds more defects than this (clean rolls: 0.2–0.6%); 0 disables |
 | `--dust-warn-specks <per cm²>` | 15 | B&W with `--dust`: flag frames with more specks than this (clean rolls: 5–11); 0 disables |
+| `--color-space` | srgb | color positives in `srgb`, `adobe-rgb` or `prophoto`, with the matching ICC profile. The wider spaces keep saturated colors sRGB clips, for editing; use them with 16-bit TIFF (ProPhoto in an 8-bit JPEG bands). The contact sheet stays sRGB; DNG has its own color |
 | `--output-depth 8` | 16 | bits per sample (TIFF) |
 | `--format tiff\|jpeg\|dng` | from `-o`, else tiff | file format of the positives; `-o photo.jpg` picks JPEG |
 | `--jpeg-quality` | 92 | JPEG quality |

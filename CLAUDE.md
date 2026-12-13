@@ -100,6 +100,9 @@ Three crates (Cargo workspace):
   (guided by luminance); before the sharpening, not on DNG.
 - **`sharpen`:** `--sharpen`: unsharp mask on the encoded luminance,
   radius in µm on the film, soft threshold; not on DNG.
+- **`color`:** `--color-space`: sRGB, Adobe RGB, ProPhoto; matrix from
+  the D50 colorants the ICC profiles (`icc::rgb`) carry, applied to
+  scene-linear values before the shoulder and the space's curve.
 - **`dust`:** speck removal for B&W, which has no infrared.
 
 ### `escil-cli`: the `escil` binary
