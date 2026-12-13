@@ -20,6 +20,7 @@ cargo build --release                        # binary: target/release/escil
 cargo test                                   # all crates
 cargo test -p filmscan midtone               # one test (substring of its name)
 cargo test -p escil-cli rendering_is_unchanged   # golden hashes of a synthetic roll
+cargo test -p escil-cli detection_on_the_sample  # frame detection on the captures/ previews
 cargo clippy --all-targets                   # keep it warning-free
 ESCIL_TRACE=1 target/release/escil info      # print every USB exchange
 ```
@@ -129,11 +130,17 @@ tests, VueScan comparisons). Only the READMEs, `filetable.py` and
   to check rendering changes.
 - New samples go in a dated folder with a README in the same style. Then
   run `python3 -I captures/filetable.py` and regenerate `SHA256SUMS`.
+  Add the roll's preview and its detected areas (once checked by eye) to
+  `ROLLS` in `scanning.rs`.
 - **Regression check:** convert a roll before and after a change. A
   refactor must give byte-identical outputs (compare checksums). The
   golden test `rendering_is_unchanged` (`convert.rs`) checks the same on
   a synthetic roll; update its hashes only for an intended rendering
   change, after checking it on these rolls.
+- **Detection check:** `detection_on_the_sample_rolls_is_unchanged`
+  (`scanning.rs`) runs frame detection on each roll's preview and
+  compares with the areas in its README. Where `captures/` is absent it
+  skips the rolls and passes.
 
 ## Repository rules
 

@@ -508,4 +508,72 @@ mod tests {
         assert_eq!(ir_path(std::path::Path::new("dir/roll-01.tiff")), PathBuf::from("dir/roll-01-ir.tiff"));
         assert_eq!(ir_path(std::path::Path::new("scan")), PathBuf::from("scan-ir.tiff"));
     }
+
+    /// The previews of the sample rolls in `captures/` and what detection
+    /// finds on them, checked by eye: strips, then frames, in mm as
+    /// `escil frames` prints them. Each roll's README gives the same areas.
+    const ROLLS: [(&str, &[&str], &[&str]); 6] = [
+        ("film/2026-12-12_bw-120-6x7/roll1-preview.tiff", &["45.5,32.8,58.4,201.2"], &["45.5,35.8,58.4,72.9", "45.5,112.5,58.4,73.2"]),
+        ("film/2026-12-12_bw-120-6x7/roll2-preview.tiff", &["45.5,32.8,58.4,201.2"], &["45.5,36.1,58.4,72.6", "45.5,112.5,58.4,73.2"]),
+        (
+            "film/2026-12-12_ektar-100-645/ektar-preview.tiff",
+            &["2.3,16.5,59.2,223.3"],
+            &["2.3,35.3,59.2,44.5", "2.3,84.3,59.2,44.5", "2.3,131.6,59.2,44.7", "2.3,181.6,59.2,44.5"],
+        ),
+        (
+            "film/2026-12-13_portra-400-645/portra-preview.tiff",
+            &["2.0,16.5,59.2,223.3"],
+            &["2.0,23.9,59.2,44.7", "2.0,74.2,59.2,44.7", "2.0,123.4,59.2,44.7", "2.0,173.2,59.2,44.5"],
+        ),
+        (
+            "film/2026-12-13_portra-160nc-135/portra160-preview.tiff",
+            &["1.8,16.5,25.4,227.3", "62.0,16.3,25.4,227.1", "121.9,16.0,25.4,227.1"],
+            &[
+                "1.8,16.5,25.4,38.1", "1.8,54.1,25.4,38.4", "1.8,91.9,25.4,38.6", "1.8,130.0,25.4,38.4", "1.8,167.9,25.4,38.6", "1.8,206.0,25.4,37.8",
+                "62.0,16.3,25.4,38.6", "62.0,54.1,25.4,38.6", "62.0,91.9,25.4,38.4", "62.0,130.0,25.4,38.4", "62.0,168.1,25.4,38.4", "62.0,206.0,25.4,37.3",
+                "121.9,16.0,25.4,38.1", "121.9,53.3,25.4,38.6", "121.9,91.2,25.4,38.6", "121.9,129.3,25.4,38.6", "121.9,167.1,25.4,38.6", "121.9,205.2,25.4,37.8",
+            ],
+        ),
+        (
+            // Half frames; frames 3, 8 and 12 have edges as light as the base.
+            "film/2026-12-13_bw-135-half-frame/roll1-preview.tiff",
+            &["2.0,19.1,27.2,226.3"],
+            &[
+                "2.0,19.1,27.2,19.3", "2.0,37.8,27.2,19.6", "2.0,56.6,27.2,19.8", "2.0,75.9,27.2,19.3", "2.0,95.0,27.2,19.3", "2.0,113.5,27.2,19.6",
+                "2.0,132.6,27.2,19.6", "2.0,151.9,27.2,19.3", "2.0,170.7,27.2,19.6", "2.0,189.7,27.2,19.6", "2.0,209.0,27.2,19.6", "2.0,227.6,27.2,17.8",
+            ],
+        ),
+    ];
+
+    /// Frame detection on the real previews. The captures are not in git:
+    /// a missing preview is skipped (and said), so the test passes anywhere
+    /// but only checks something where the samples are.
+    #[test]
+    fn detection_on_the_sample_rolls_is_unchanged() {
+        let captures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../captures");
+        let detect = DetectArgs { film: FilmArg::Bw, margin: 1.0, min_frame: 15.0 };
+        let mut checked = 0;
+        for (preview, strips, frames) in ROLLS {
+            let path = captures.join(preview);
+            if !path.exists() {
+                eprintln!("skipped (no sample): {preview}");
+                continue;
+            }
+            let img = crate::tiff::read(&path).unwrap();
+            let det = frames_in(&img, &detect);
+            let mm = |rects: &[filmscan::frames::Rect]| -> Vec<String> {
+                rects
+                    .iter()
+                    .map(|r| {
+                        let (l, t, w, h) = r.to_mm(img.resolution as f64);
+                        format!("{l:.1},{t:.1},{w:.1},{h:.1}")
+                    })
+                    .collect()
+            };
+            assert_eq!(mm(&det.strips), strips, "strips of {preview}");
+            assert_eq!(mm(&det.frames), frames, "frames of {preview}");
+            checked += 1;
+        }
+        eprintln!("{checked} of {} sample previews checked", ROLLS.len());
+    }
 }
