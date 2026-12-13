@@ -1,0 +1,127 @@
+# escil
+
+Open-source film scanning for Epson scanners, without SANE and without
+Epson's driver. Written in Rust from the ESC/I protocol as Epson Scan 2's
+LGPL sources describe it, checked against USB captures.
+
+Tested on the **Epson Perfection V850 Pro** (GT-X980, USB `04b8:0151`),
+which speaks legacy ESC/I (`FS` commands, level B8), with its film
+holders. Other ESC/I and ESC/I-2 models are known to the code
+(`escil models`) but untested.
+
+What it does:
+
+- scans the transparency unit (holders or glass) and the flatbed, 8 or
+  16 bits, linear or gamma 1.8 (tested up to 3200 dpi; the V850 reports a
+  4800 dpi optical resolution);
+- finds the frames on a holder from a 100 dpi preview and scans each one;
+- Digital ICE: an infrared pass, and a defect mask built from it to
+  remove dust and scratches on color film;
+- converts B&W and color negatives to positives (film base and orange
+  mask removed, per-channel contrast, automatic exposure with a highlight
+  shoulder), one rendering for the whole roll;
+- removes dust from B&W scans (no infrared there: silver blocks it);
+- writes TIFFs with an embedded sRGB (or gray) ICC profile.
+
+## Workspace
+
+| Crate | |
+|---|---|
+| `escil` | the driver library: USB transport, ESC/I and ESC/I-2 |
+| `filmscan` | hardware-independent processing: frame detection, negative conversion, infrared cleaning, dust |
+| `escil-cli` | the `escil` command |
+
+## Install
+
+```sh
+cargo build --release          # binary: target/release/escil
+sudo cp udev/60-escil.rules /etc/udev/rules.d/ && sudo udevadm control --reload
+```
+
+Then unplug and replug the scanner. `escil list` should show it and
+`escil info` should answer.
+
+## Scanning film
+
+Put the holder in, then:
+
+```sh
+# Color negatives, with infrared cleaning, converted at the end
+escil scan-frames --film color-negative --ice --invert -p roll1
+
+# B&W negatives, with dust removal
+escil scan-frames --film negative --invert --dust -p roll2
+
+# Slides: frames only, no conversion
+escil scan-frames --film positive --mode color -p slides
+```
+
+`scan-frames` writes:
+
+| File | Content |
+|---|---|
+| `<prefix>-preview.tiff`, `-preview-frames.tiff` | the preview, and the detected frames drawn on it |
+| `<prefix>-NN.tiff` | each frame, linear: the raw scan to keep |
+| `<prefix>-NN-ir.tiff` | its infrared pass (`--ice`) |
+| `<prefix>-NN-positive.tiff` | the positive (`--invert`) |
+
+Useful options:
+
+- `--dry-run`: preview and detection only, to check the frames first.
+- `-r 3200`: resolution (default 2400 dpi). Around 2400 dpi a 645 frame
+  takes about 2 min 20 s with infrared.
+- `--margin -1`: crop 1 mm inside the frames instead of 1 mm outside.
+
+Focus: area 1 of the transparency unit (`--source tpu`, the default) is
+focused for the holders, area 2 (`--source tpu2`) for film on the glass.
+
+## Converting again
+
+The linear scans hold everything, so a conversion can be redone without
+rescanning:
+
+```sh
+escil invert roll1-*.tiff -o positives/ --rotate 180,180,90
+```
+
+With several scans, `-o` is a directory. `<name>-ir.tiff` next to a scan is
+used as its infrared pass (`--no-ir` to skip it), and `*-ir`/`*-positive`
+files are skipped, so a glob over the roll works.
+
+| Option | Default | |
+|---|---|---|
+| `--exposure auto\|<stops>` | auto | auto puts the log-average at 18% grey; `0` puts white on the brightest highlight |
+| `--shoulder <knee>` | 0.6 | highlights above it roll off to white; `1` disables it |
+| `--film-gamma` | 0.6 | film contrast: lower gives more contrast |
+| `--black-clip`, `--white-clip` | 0.1 | percent of pixels clipped |
+| `--per-frame` | | one analysis per frame instead of one per roll |
+| `--rotate 180,90,...` | 0 | clockwise, one angle per frame, the last one repeats |
+| `--black r,g,b` | measured | scanner black level; `scan-frames` measures it on the holder |
+| `--ice-width`, `--ice-threshold` | 0.4 mm, 0.08 | infrared cleaning |
+| `--dust`, `--dust-size`, `--dust-strength` | | B&W dust removal |
+| `--out-depth 8` | 16 | bits per sample |
+
+A whole roll is analysed together (film base, color balance, exposure),
+like prints made at one enlarger setting; `--per-frame` analyses each
+frame on its own.
+
+## Other commands
+
+`escil scan` scans one area (`--area left,top,width,height` in mm,
+`--ice` for an infrared pass); `frames` runs frame detection on a
+preview; `dust` cleans a positive gray TIFF; `sharpness` compares focus
+test scans. `info`, `probe` and `raw` are for protocol work;
+`ESCIL_TRACE=1` prints every USB exchange.
+
+## When the scanner does not answer
+
+A scan interrupted by Ctrl-C, or another program (VueScan, Epson Scan),
+can leave the scanner mid-transfer. escil cancels the pending transfer
+when it opens the scanner, and resets the USB port if that is not
+enough. If another program still holds the scanner, quit it first; if
+nothing helps, switch the scanner off and on.
+
+## License
+
+LGPL-2.1-or-later, like the Epson Scan 2 sources the protocol code is
+based on.

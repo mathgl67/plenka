@@ -126,7 +126,7 @@ enum Command {
         #[command(flatten)]
         convert: ConvertArgs,
     },
-    /// Convert a B&W negative scan (linear TIFF) to a positive
+    /// Convert negative scans (linear TIFFs, B&W or color) to positives
     Invert {
         /// Linear negative scans; several are converted as one roll.
         /// <name>-ir.tiff next to a color scan is used as its infrared pass;
@@ -776,7 +776,7 @@ mod tests {
 
 #[derive(clap::Args, Clone)]
 struct ConvertArgs {
-    /// Film base transmission (0..1); default: estimated from each frame
+    /// Film base transmission (0..1); default: estimated on the frames (median over a roll)
     #[arg(long)]
     base: Option<f32>,
     /// Film contrast: about 0.55-0.7 for normal development (lower = more contrast)
