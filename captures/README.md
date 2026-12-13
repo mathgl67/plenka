@@ -21,6 +21,7 @@ Each folder has a README with:
 | [film/2026-12-12_ektar-100-645](film/2026-12-12_ektar-100-645/) | Kodak Ektar 100, 120, four 6x4.5 frames, RGB 16-bit + infrared at 2400 dpi | color conversion, infrared cleaning, backlit frames (violet sky) |
 | [film/2026-12-13_portra-400-645](film/2026-12-13_portra-400-645/) | Kodak Portra 400, 120, four 6x4.5 frames, RGB 16-bit + infrared at 2400 dpi, loaded emulsion side up | color casts (neutral midtones), mirror and rotation |
 | [film/2026-12-13_portra-160nc-135](film/2026-12-13_portra-160nc-135/) | Kodak Portra 160NC, 135, three strips of six frames, RGB 16-bit + infrared at 3200 dpi, 35 mm holder | 35 mm detection, per-frame rotation, a full roll |
+| [film/2026-12-13_bw-135-half-frame](film/2026-12-13_bw-135-half-frame/) | B&W negative, 135 half frame, one strip of twelve 18x24 frames, gray 16-bit at 3200 dpi, loaded emulsion side up | half-frame detection (frames with light edges), high-key exposure |
 | [tests/2026-12-12_flatbed-first-scan](tests/2026-12-12_flatbed-first-scan/) | first scan ever made by escil, flatbed, 150 dpi | |
 | [tests/2026-12-12_focus-and-areas](tests/2026-12-12_focus-and-areas/) | `ESC p` focus test, transparency unit area 1 vs area 2 | why the V850's focus follows `--source holder` / `glass` |
 | [tests/2026-12-12_ice-first-frame](tests/2026-12-12_ice-first-frame/) | first infrared (Digital ICE) scan, Ektar frame 1 at 600 dpi | infrared cleaning development |

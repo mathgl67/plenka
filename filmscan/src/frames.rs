@@ -244,6 +244,21 @@ fn find_frames(img: &Gray, s: Rect, opt: &Options) -> (Vec<Rect>, f32) {
             frames.push(Rect { x: x0, y: fy0, width: x1 - x0, height: fy1 - fy0 });
         }
     }
+    // One camera made the strip: its frames share the extent across it. A
+    // frame whose edge is as light as the base gets trimmed too far above,
+    // so with enough frames to outvote it, use the strip's median edges.
+    if frames.len() >= 3 {
+        let median = |mut v: Vec<usize>| {
+            v.sort_unstable();
+            v[v.len() / 2]
+        };
+        let x0 = median(frames.iter().map(|f| f.x).collect());
+        let x1 = median(frames.iter().map(|f| f.x + f.width).collect());
+        for f in &mut frames {
+            f.x = x0;
+            f.width = x1 - x0;
+        }
+    }
     (frames, base)
 }
 
@@ -286,6 +301,34 @@ mod tests {
             ]
         );
         assert!((det.base_levels[0] - 0.9).abs() < 1e-6);
+    }
+
+    /// Half frames on 35 mm: one frame's left side is as light as the base
+    /// (overexposed sky in a negative). It keeps the strip's extent.
+    #[test]
+    fn frame_with_a_light_edge_keeps_the_strip_width() {
+        let (w, h) = (590, 970);
+        let mut data = vec![0.005f32; w * h];
+        for y in 60..920 {
+            for x in 100..210 {
+                data[y * w + x] = 0.9;
+            }
+        }
+        for (i, fy0) in [80, 160, 240, 320].into_iter().enumerate() {
+            for y in fy0..fy0 + 72 {
+                for x in 108..202 {
+                    let t = ((x * 7 + y * 13) % 17) as f32 / 17.0;
+                    // Frame 2: its left 30 columns are bare base level.
+                    data[y * w + x] = if i == 1 && x < 138 { 0.9 } else { 0.15 + 0.4 * t };
+                }
+            }
+        }
+        let img = Gray { width: w, height: h, dpi: 100.0, data };
+        let det = detect(&img, &Options { margin_mm: 0.0, ..Default::default() });
+        assert_eq!(det.frames.len(), 4);
+        for f in &det.frames {
+            assert_eq!((f.x, f.width), (108, 94), "{f:?}");
+        }
     }
 
     #[test]
