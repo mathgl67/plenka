@@ -497,4 +497,30 @@ mod tests {
         let req = ScanRequest { resolution: 20000, ..Default::default() };
         assert!(req.to_parameters(&v850()).is_err());
     }
+
+    #[test]
+    fn transparency_area_2_for_film_on_the_glass() {
+        let req = ScanRequest { source: Source::TransparencyArea2, resolution: 100, ..Default::default() };
+        let p = req.to_parameters(&v850()).unwrap();
+        assert_eq!(p.option_control, option_control::TPU_AREA_GUIDE);
+        assert_eq!((p.width, p.height), (800, 1000)); // 8 x 10 in
+        let lite = ScanRequest { source: Source::Transparency, ice: Some(IcePass::InfraredLite), ..req.clone() };
+        assert_eq!(lite.to_parameters(&v850()).unwrap().option_control, option_control::DICE_LITE_INFRARED);
+        let ice = ScanRequest { ice: Some(IcePass::Infrared), ..req };
+        assert!(ice.to_parameters(&v850()).unwrap_err().to_string().contains("area 1"));
+    }
+
+    #[test]
+    fn impossible_requests() {
+        let err = |req: ScanRequest, id: &ExtIdentity| req.to_parameters(id).unwrap_err().to_string();
+        let id = v850();
+        assert!(err(ScanRequest { resolution: 4800, samples: 3, ..Default::default() }, &id).contains("samples"));
+        assert!(err(ScanRequest { resolution: 100, area: Some((20.0, 0.0, 1.0, 1.0)), ..Default::default() }, &id).contains("empty"));
+        let narrow = ExtIdentity { max_width_pixels: 100, ..id.clone() };
+        assert!(err(ScanRequest { resolution: 100, ..Default::default() }, &narrow).contains("exceeds"));
+        assert!(err(ScanRequest { resolution: 100, buffer_size: 10, ..Default::default() }, &id).contains("buffer"));
+        // An odd line count per block is rounded down to an even one.
+        let p = ScanRequest { resolution: 100, buffer_size: 850 * 3 * 5, ..Default::default() }.to_parameters(&id).unwrap();
+        assert_eq!(p.block_line_number, 4);
+    }
 }

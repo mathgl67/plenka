@@ -135,3 +135,60 @@ pub(crate) fn write_linear_dng(planes: &[Vec<f32>], w: usize, h: usize, dpi: u32
     tiff::write_dng(file, w as u32, h as u32, planes.len() as u32, &data, dpi, exposure + 1.0)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::tmp_dir;
+    use filmscan::frames::{Detection, Rect};
+
+    #[test]
+    fn positives_in_each_format() {
+        let d = tmp_dir("output");
+        let (w, h) = (4, 3);
+        let ramp: Vec<f32> = (0..w * h).map(|i| i as f32 / 11.0).collect();
+        let rgb = vec![ramp.clone(), vec![0.5; w * h], vec![2.0; w * h]];
+        let gray = vec![ramp.clone()];
+        let read = |name: &str| tiff::read(&d.join(name)).unwrap();
+
+        write_planes(&rgb, w, h, 300, OutFormat::Tiff, 8, 90, &d.join("rgb8.tiff")).unwrap();
+        let img = read("rgb8.tiff");
+        assert_eq!((img.width, img.height, img.color, img.resolution), (4, 3, ColorFormat::Rgb24, 300));
+        assert_eq!(&img.data[3..6], &[23, 128, 255], "quantized, clipped at 1");
+
+        write_planes(&gray, w, h, 300, OutFormat::Tiff, 16, 90, &d.join("gray16.tiff")).unwrap();
+        let img = read("gray16.tiff");
+        assert_eq!(img.color, ColorFormat::Gray16);
+        assert_eq!(u16::from_le_bytes([img.data[22], img.data[23]]), 65535);
+
+        for (planes, name) in [(&gray, "gray.jpg"), (&rgb, "rgb.jpg")] {
+            write_planes(planes, w, h, 300, OutFormat::Jpeg, 16, 90, &d.join(name)).unwrap();
+            let b = std::fs::read(d.join(name)).unwrap();
+            assert_eq!((&b[..2], &b[b.len() - 2..]), (&[0xFF, 0xD8][..], &[0xFF, 0xD9][..]), "{name}");
+            assert!(b.windows(11).any(|x| x == b"ICC_PROFILE"), "{name}: ICC profile");
+        }
+
+        write_linear_dng(&gray, w, h, 300, 0.5, &d.join("lin.dng")).unwrap();
+        let img = read("lin.dng");
+        assert_eq!(u16::from_le_bytes([img.data[22], img.data[23]]), 32768, "1 is half scale: one stop of headroom");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn annotated_preview() {
+        let d = tmp_dir("annotate");
+        let img = escil::esci::job::Image { width: 20, height: 10, color: ColorFormat::Gray16, resolution: 100, data: vec![0; 400] };
+        let det = Detection {
+            strips: vec![Rect { x: 0, y: 0, width: 20, height: 10 }],
+            frames: vec![Rect { x: 2, y: 2, width: 12, height: 6 }],
+            base_levels: vec![0.9],
+        };
+        write_annotated(&img, &det, &d.join("a.tiff")).unwrap();
+        let a = tiff::read(&d.join("a.tiff")).unwrap();
+        assert_eq!((a.width, a.height, a.color), (20, 10, ColorFormat::Gray8));
+        let at = |x: usize, y: usize| a.data[y * 20 + x];
+        assert_eq!((at(0, 0), at(2, 2), at(3, 3), at(5, 5)), (128, 255, 255, 0), "strip gray, frame white and 2 px thick");
+        assert_eq!(at(4, 2), 0, "dashed every 4 px");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+}

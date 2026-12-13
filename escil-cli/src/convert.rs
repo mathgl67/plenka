@@ -433,6 +433,52 @@ mod tests {
     }
 
     #[test]
+    fn convert_files_names_and_skips() {
+        let d = tmp_dir("files");
+        let (w, h) = (120, 80);
+        save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, 0.0)), &d.join("a.tiff"));
+        save(&image16(w, h, 1, |_, _, _| 0.9), &d.join("a-ir.tiff"));
+        save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, -0.2)), &d.join("b.tiff"));
+        save(&image16(w, h, 3, |_, _, _| 0.5), &d.join("b-positive.tiff"));
+        let out = d.join("out");
+        std::fs::create_dir(&out).unwrap();
+        let inputs: Vec<PathBuf> = ["a.tiff", "a-ir.tiff", "b.tiff", "b-positive.tiff"].iter().map(|n| d.join(n)).collect();
+        // Several inputs need a directory.
+        let err = convert_files(inputs.clone(), d.join("one.tiff"), false, &args(&[])).unwrap_err();
+        assert!(err.to_string().contains("directory"), "{err}");
+        // The infrared pass and an earlier positive are not inputs.
+        convert_files(inputs, out.clone(), false, &args(&["--format", "jpeg"])).unwrap();
+        let mut names: Vec<String> = std::fs::read_dir(&out).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        assert_eq!(names, ["a-positive.jpg", "b-positive.jpg"]);
+        // One input: -o is the file.
+        convert_files(vec![d.join("b.tiff")], d.join("single.tiff"), true, &args(&[])).unwrap();
+        assert_eq!(tiff::read(&d.join("single.tiff")).unwrap().width, w);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn bw_roll_with_dust() {
+        let d = tmp_dir("bw-roll");
+        let (w, h) = (200, 120);
+        // White specks on the positive are dark on the negative.
+        let speck = |x: u32, y: u32| (60..63).contains(&x) && (40..43).contains(&y);
+        for (name, exposure) in [("1", 0.0), ("2", -0.4)] {
+            let img = image16(w, h, 1, |x, y, _| if speck(x, y) { 0.0005 } else { negative(x, y, 1, w, exposure) });
+            save(&img, &d.join(format!("{name}.tiff")));
+        }
+        let frames: Vec<RollFrame> = ["1", "2"]
+            .iter()
+            .map(|n| RollFrame { input: d.join(format!("{n}.tiff")), ir: None, output: d.join(format!("{n}-pos.tiff")), mask: None })
+            .collect();
+        let dirt = convert_roll(&frames, &args(&["--dust", "--output-depth", "8"])).unwrap();
+        assert!(dirt.iter().all(|d| matches!(d, Some(Dirt::Specks(n)) if *n > 0.0)), "{dirt:?}");
+        let pos = tiff::read(&d.join("1-pos.tiff")).unwrap();
+        assert_eq!((pos.width, pos.height, pos.color), (w, h, ColorFormat::Gray8));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
     fn bw_frame_with_dust_to_dng() {
         let d = tmp_dir("bw");
         let (w, h) = (200, 120);

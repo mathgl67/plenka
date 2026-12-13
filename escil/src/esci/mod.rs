@@ -613,6 +613,66 @@ mod tests {
     }
 
     #[test]
+    fn start_reports_a_status_error() {
+        let mut fatal = image_info(4, 0, 4);
+        fatal[1] = info_status::FATAL;
+        let mut open = [0u8; Status::SIZE];
+        open[2] = tpu_status::COVER_OPEN;
+        let mut s = Esci::new(MockTransport::new(vec![Write(vec![FS, b'G']), Read(fatal), Write(vec![FS, b'F']), Read(open.to_vec())]));
+        assert!(matches!(s.start_scanning(), Err(Error::Scanner(StatusError::TpuCoverOpen))));
+        assert!(s.into_inner().finished());
+    }
+
+    #[test]
+    fn warm_up_times_out() {
+        let mut warm = [0u8; Status::SIZE];
+        warm[0] = main_status::WARMING_UP;
+        let mut s = Esci::new(MockTransport::new(vec![Write(vec![FS, b'F']), Read(warm.to_vec())]));
+        s.warmup_timeout = Duration::ZERO;
+        assert!(s.wait_warmup().unwrap_err().to_string().contains("warm-up timed out"));
+    }
+
+    #[test]
+    fn info_block_must_start_with_stx() {
+        let mut s = Esci::new(MockTransport::new(vec![Write(vec![ESC, b'I']), Read(vec![NAK, 0, 0, 0])]));
+        let e = s.identity().unwrap_err().to_string();
+        assert!(e.contains("ESC I") && e.contains("expected STX"), "{e}");
+    }
+
+    #[test]
+    fn focus_replies() {
+        let focus = |status: u8, data: &[u8]| {
+            let mut s = Esci::new(MockTransport::new(vec![Write(vec![ESC, b'q']), Read(info_block(status, data)), Read(data.to_vec())]));
+            s.focus()
+        };
+        assert_eq!(focus(0, &[0, 0x59]).unwrap(), 0x59);
+        assert!(focus(0, &[3, 0]).unwrap_err().to_string().contains("focus error 0x03"));
+        assert!(focus(0, &[]).is_err());
+        assert!(matches!(focus(info_status::NOT_READY, &[0, 0x40]), Err(Error::Busy)));
+    }
+
+    #[test]
+    fn extended_status() {
+        let mut data = vec![0u8; ExtStatus::SIZE];
+        data[0] = 0x80;
+        data[6] = tpu_status::INSTALLED;
+        data[7..9].copy_from_slice(&1234u16.to_le_bytes());
+        data[26..33].copy_from_slice(b"GT-X980");
+        let mut s = Esci::new(MockTransport::new(vec![Write(vec![ESC, b'f']), Read(info_block(0, &data)), Read(data.clone())]));
+        let es = s.extended_status().unwrap();
+        assert_eq!((es.status, es.tpu_status, es.tpu_size.0, es.product_name.as_str()), (0x80, tpu_status::INSTALLED, 1234, "GT-X980"));
+        assert!(ExtStatus::parse(&data[..41]).is_err());
+    }
+
+    #[test]
+    fn refused_before_the_parameters() {
+        let mut s = Esci::new(MockTransport::new(vec![Write(vec![ESC, b'z']), Read(vec![NAK])]));
+        let e = s.set_gamma_table(gamma_channel::RED, &[0; 256]).unwrap_err().to_string();
+        assert!(e.contains("ESC z refused"), "{e}");
+        assert!(s.into_inner().finished(), "the table is not sent");
+    }
+
+    #[test]
     fn start_retries_after_warm_up() {
         let mut warm = [0u8; Status::SIZE];
         warm[0] = main_status::WARMING_UP;

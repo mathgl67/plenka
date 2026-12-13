@@ -327,6 +327,28 @@ mod tests {
     }
 
     #[test]
+    fn slides_have_opaque_gaps() {
+        // A strip of slide film: opaque (0.003) around and between two
+        // frames 30 px (7.6 mm) apart, which do not split the strip.
+        let mut img = synthetic();
+        for v in img.data.iter_mut() {
+            if *v == 0.9 {
+                *v = 0.003;
+            }
+        }
+        let det = detect(&img, &Options { film: Film::Positive, margin_mm: 0.0, ..Default::default() });
+        assert_eq!(det.strips, vec![Rect { x: 110, y: 80, width: 210, height: 590 }]);
+        assert_eq!(
+            det.frames,
+            vec![Rect { x: 110, y: 80, width: 210, height: 280 }, Rect { x: 110, y: 390, width: 210, height: 280 }]
+        );
+        assert_eq!(det.base_levels, vec![0.0]);
+        // Read as negatives, the dark gaps are image: one long frame.
+        let det = detect(&img, &Options { margin_mm: 0.0, ..Default::default() });
+        assert_eq!(det.frames.len(), 1);
+    }
+
+    #[test]
     fn uniform_sky_inside_a_frame_is_not_a_gap() {
         let mut img = synthetic();
         // A uniform, darker band (dense sky on a negative) inside frame 1.
