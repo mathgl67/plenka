@@ -59,7 +59,8 @@ enum Command {
     Convert {
         /// Linear negative scans; several are converted as one roll.
         /// <name>-ir.tiff next to a color scan is used as its infrared pass;
-        /// files named *-ir.tiff or *-positive.* are skipped
+        /// files named *-ir.tiff, *-positive.* or *-positive-<PX>.* are
+        /// skipped
         #[arg(required = true)]
         inputs: Vec<PathBuf>,
         /// Output file, or with several inputs a directory, where each

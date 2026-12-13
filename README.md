@@ -184,6 +184,8 @@ files are skipped, so a glob over the roll works.
 | `--dust-warn-specks <per cm²>` | 15 | B&W with `--dust`: flag frames with more specks than this (clean rolls: 5–11); 0 disables |
 | `--color-space` | srgb | color positives in `srgb`, `adobe-rgb` or `prophoto`, with the matching ICC profile. The wider spaces keep saturated colors sRGB clips, for editing; use them with 16-bit TIFF (ProPhoto in an 8-bit JPEG bands). The contact sheet stays sRGB; DNG has its own color |
 | `--output-depth 8` | 16 | bits per sample (TIFF) |
+| `--resize <px>` | | the positive itself reduced to this long edge, instead of the full scan size (never enlarged; resolution scaled so the print size stays; not for DNG) |
+| `--extra <format:px>` | | also write a reduced copy of each positive, `jpeg` or `tiff`, at this long edge, as `<positive>-<px>.<ext>`; repeat it for several (e.g. `--extra jpeg:2048 --extra jpeg:800`). Works next to a DNG too. Reduced on linear values (Lanczos), so fine light detail keeps its brightness |
 | `--format tiff\|jpeg\|dng` | from `-o`, else tiff | file format of the positives; `-o photo.jpg` picks JPEG |
 | `--jpeg-quality` | 92 | JPEG quality |
 

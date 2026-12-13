@@ -232,6 +232,9 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<
     if frames.is_empty() {
         bail!("nothing to convert");
     }
+    if a.resize.is_some() && frames.iter().any(|f| f.format(a) == OutFormat::Dng) {
+        bail!("--resize does not apply to DNG (a raw file is kept at full size); use --extra for a reduced copy");
+    }
     let params = bw_params(a);
     // What the photographer wrote about the roll, for the positives'
     // metadata and the contact sheet. Read first: a mistake in it should
@@ -484,7 +487,8 @@ fn render_frame(
             filmscan::dust::fill(&mut lin[0], w, h, &rep.mask);
         }
     }
-    if linear.is_none() {
+    // The rendered positive is written, or its reduced copies are.
+    if linear.is_none() || !a.extra.is_empty() {
         filmscan::grain::reduce(&mut out, w, h, img.resolution as f64, a.grain, a.color_noise);
         filmscan::sharpen::unsharp(&mut out, w, h, img.resolution as f64, a.sharpen, a.sharpen_radius, a.sharpen_threshold);
     }
@@ -496,22 +500,54 @@ fn render_frame(
     let orient = |planes: Vec<Vec<f32>>| -> Vec<Vec<f32>> {
         planes.into_iter().map(|d| rotate_plane(w, h, mirror_plane(w, d, a.mirror), rotation).2).collect()
     };
-    match linear {
+    // A reduced size keeps the print size: the resolution scales with it.
+    let dpi_at = |nw: usize| ((img.resolution as f64 * nw as f64 / ow as f64).round() as u32).max(1);
+    let out = (linear.is_none() || !a.extra.is_empty()).then(|| orient(out));
+    let (pw, ph) = match linear {
         Some(lin) => {
-            drop(out);
             write_linear_dng(&orient(lin), ow, oh, img.resolution, an.exposure, xmp.as_deref(), &f.output)?;
+            (ow, oh)
         }
-        None => write_planes(&orient(out), ow, oh, img.resolution, format, a.output_depth, a.jpeg_quality, space, xmp.as_deref(), &f.output)?,
+        None => {
+            let full = out.as_ref().expect("rendered");
+            let reduced = a.resize.map(|px| filmscan::resize::reduce(full, ow, oh, px as usize, space));
+            let (planes, pw, ph) = match &reduced {
+                Some((p, w, h)) => (p, *w, *h),
+                None => (full, ow, oh),
+            };
+            write_planes(planes, pw, ph, dpi_at(pw), format, a.output_depth, a.jpeg_quality, space, xmp.as_deref(), &f.output)?;
+            (pw, ph)
+        }
+    };
+    eprintln!("  positive {} x {} px ({:?}) in {:.1} s -> {}", pw, ph, format, start.elapsed().as_secs_f64(), f.output.display());
+    if let Some(full) = &out {
+        for e in &a.extra {
+            let (planes, ew, eh) = filmscan::resize::reduce(full, ow, oh, e.long_edge as usize, space);
+            let path = extra_path(&f.output, e);
+            write_planes(&planes, ew, eh, dpi_at(ew), e.format, a.output_depth, a.jpeg_quality, space, xmp.as_deref(), &path)?;
+            eprintln!("  reduced {} x {} px ({:?}) -> {}", ew, eh, e.format, path.display());
+        }
     }
-    eprintln!("  positive {} x {} px ({:?}) in {:.1} s -> {}", ow, oh, format, start.elapsed().as_secs_f64(), f.output.display());
     Ok((dirt, tile))
+}
+
+/// Where a reduced copy of `positive` goes: `<positive>-<PX>.<ext>`.
+pub(crate) fn extra_path(positive: &std::path::Path, e: &crate::args::Extra) -> PathBuf {
+    let stem = positive.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    positive.with_file_name(format!("{stem}-{}.{}", e.long_edge, e.format.ext()))
 }
 
 /// `escil convert`: the scans (skipping `*-ir` and `*-positive` files) as
 /// one roll, each with the infrared pass found next to it unless `no_ice`.
 pub(crate) fn convert_files(inputs: Vec<PathBuf>, output: PathBuf, no_ice: bool, args: &ConvertArgs) -> Result<()> {
     let stem = |p: &PathBuf| p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let inputs: Vec<PathBuf> = inputs.into_iter().filter(|p| !stem(p).ends_with("-ir") && !stem(p).ends_with("-positive")).collect();
+    // Not scans: infrared passes, positives and their reduced copies
+    // (`<name>-positive-<PX>`).
+    let is_positive = |s: &str| {
+        s.ends_with("-positive")
+            || s.rsplit_once('-').is_some_and(|(head, px)| head.ends_with("-positive") && !px.is_empty() && px.chars().all(|c| c.is_ascii_digit()))
+    };
+    let inputs: Vec<PathBuf> = inputs.into_iter().filter(|p| !stem(p).ends_with("-ir") && !is_positive(&stem(p))).collect();
     if inputs.len() > 1 && !output.is_dir() {
         bail!("with several inputs, -o must be an existing directory");
     }
@@ -709,6 +745,34 @@ mod tests {
         // One input: -o is the file.
         convert_files(vec![d.join("b.tiff")], d.join("single.tiff"), true, &args(&[])).unwrap();
         assert_eq!(tiff::read(&d.join("single.tiff")).unwrap().width, w);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn reduced_outputs_instead_and_besides() {
+        let d = tmp_dir("reduced");
+        let (w, h) = (240, 160);
+        save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, 0.0)), &d.join("a.tiff"));
+        let out = d.join("out");
+        std::fs::create_dir(&out).unwrap();
+        // Instead: the positive itself at 120 px; besides: a JPEG at 60 px.
+        convert_files(vec![d.join("a.tiff")], out.clone(), true, &args(&["--resize", "120", "--extra", "jpeg:60"])).unwrap();
+        let pos = tiff::read(&out.join("a-positive.tiff")).unwrap();
+        assert_eq!((pos.width, pos.height, pos.resolution), (120, 80, 1200));
+        assert!(out.join("a-positive-60.jpg").exists());
+        // Never enlarged; the reduced copies are not inputs on a second run.
+        convert_files(
+            vec![d.join("a.tiff"), out.join("a-positive-60.jpg")],
+            out.clone(),
+            true,
+            &args(&["--extra", "tiff:1000", "--format", "tiff"]),
+        )
+        .unwrap();
+        let copy = tiff::read(&out.join("a-positive-1000.tiff")).unwrap();
+        assert_eq!((copy.width, copy.height), (w, h));
+        // DNG stays full size.
+        let err = convert_files(vec![d.join("a.tiff")], out.join("a.dng"), true, &args(&["--resize", "100"])).unwrap_err();
+        assert!(err.to_string().contains("DNG"), "{err}");
         std::fs::remove_dir_all(&d).unwrap();
     }
 

@@ -104,6 +104,8 @@ Three crates (Cargo workspace):
 - **`grain`:** `--grain`, `--color-noise`: guided filters on luminance
   (edge threshold from the measured grain) and on the color differences
   (guided by luminance); before the sharpening, not on DNG.
+- **`resize`:** `--resize`, `--extra`: Lanczos-3 on decoded (linear)
+  values; reduced copies are written last in `render_frame`.
 - **`sharpen`:** `--sharpen`: unsharp mask on the encoded luminance,
   radius in µm on the film, soft threshold; not on DNG.
 - **`color`:** `--color-space`: sRGB, Adobe RGB, ProPhoto; matrix from

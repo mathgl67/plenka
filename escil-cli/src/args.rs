@@ -310,6 +310,15 @@ pub(crate) struct ConvertArgs {
     /// BaselineExposure, 1 stop of headroom), for raw converters
     #[arg(long, value_enum, help_heading = "Output")]
     pub(crate) format: Option<OutFormat>,
+    /// Reduce the positive to this long edge, in pixels, instead of the
+    /// scan's full size (never enlarged; not for DNG)
+    #[arg(long, value_name = "PX", help_heading = "Output")]
+    pub(crate) resize: Option<u32>,
+    /// Also write a reduced copy next to each positive, FORMAT:PX (jpeg or
+    /// tiff, long edge in pixels; e.g. jpeg:2048 for the web), named
+    /// <positive>-<PX>.<ext>; repeat for several
+    #[arg(long, value_name = "FORMAT:PX", value_parser = parse_extra, help_heading = "Output")]
+    pub(crate) extra: Vec<Extra>,
     /// JPEG quality (1-100)
     #[arg(long, default_value_t = 92, value_parser = clap::value_parser!(u8).range(1..=100), help_heading = "Output")]
     pub(crate) jpeg_quality: u8,
@@ -522,6 +531,27 @@ pub(crate) fn parse_first(s: &str) -> std::result::Result<FirstArg, String> {
         "next" => Ok(FirstArg::Next),
         _ => s.parse().ok().filter(|&n| n >= 1).map(FirstArg::Number).ok_or_else(|| "--first is a frame number (1 or more) or `next`".into()),
     }
+}
+
+/// `--extra`: a reduced copy of each positive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Extra {
+    pub(crate) format: OutFormat,
+    pub(crate) long_edge: u32,
+}
+
+pub(crate) fn parse_extra(s: &str) -> std::result::Result<Extra, String> {
+    let (format, px) = s.split_once(':').ok_or("expected FORMAT:PX, e.g. jpeg:2048")?;
+    let format = match format.to_ascii_lowercase().as_str() {
+        "jpeg" | "jpg" => OutFormat::Jpeg,
+        "tiff" | "tif" => OutFormat::Tiff,
+        _ => return Err("the format of a reduced copy is jpeg or tiff".into()),
+    };
+    let long_edge: u32 = px.parse().map_err(|_| format!("{px}: not a number of pixels"))?;
+    if long_edge < 16 {
+        return Err("the long edge must be at least 16 px".into());
+    }
+    Ok(Extra { format, long_edge })
 }
 
 pub(crate) fn parse_depth(s: &str) -> std::result::Result<u8, String> {
