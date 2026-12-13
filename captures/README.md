@@ -4,7 +4,7 @@ Scans made while reverse-engineering the Epson Perfection V850 Pro and
 building escil, on 2026-12-12 and 2026-12-13. They are the reference
 material for testing the conversion (B&W, color negatives, infrared
 cleaning, dust) and for comparing with VueScan. They are not versioned
-in git: the folder is about 7 GB.
+in git: the folder is about 9 GB.
 
 Each folder has a README with:
 - the film and how it was loaded;
@@ -20,6 +20,7 @@ Each folder has a README with:
 | [film/2026-12-12_bw-120-6x7](film/2026-12-12_bw-120-6x7/) | B&W negative, 120, two 6x7 frames, gray 16-bit at 2400 dpi, scanned twice | B&W conversion, dust removal without infrared |
 | [film/2026-12-12_ektar-100-645](film/2026-12-12_ektar-100-645/) | Kodak Ektar 100, 120, four 6x4.5 frames, RGB 16-bit + infrared at 2400 dpi | color conversion, infrared cleaning, backlit frames (violet sky) |
 | [film/2026-12-13_portra-400-645](film/2026-12-13_portra-400-645/) | Kodak Portra 400, 120, four 6x4.5 frames, RGB 16-bit + infrared at 2400 dpi, loaded emulsion side up | color casts (neutral midtones), mirror and rotation |
+| [film/2026-12-13_portra-160nc-135](film/2026-12-13_portra-160nc-135/) | Kodak Portra 160NC, 135, three strips of six frames, RGB 16-bit + infrared at 3200 dpi, 35 mm holder | 35 mm detection, per-frame rotation, a full roll |
 | [tests/2026-12-12_flatbed-first-scan](tests/2026-12-12_flatbed-first-scan/) | first scan ever made by escil, flatbed, 150 dpi | |
 | [tests/2026-12-12_focus-and-areas](tests/2026-12-12_focus-and-areas/) | `ESC p` focus test, transparency unit area 1 vs area 2 | why the V850's focus follows `--source holder` / `glass` |
 | [tests/2026-12-12_ice-first-frame](tests/2026-12-12_ice-first-frame/) | first infrared (Digital ICE) scan, Ektar frame 1 at 600 dpi | infrared cleaning development |
@@ -39,7 +40,8 @@ built from this repository.
 
 **Holder:** the medium-format (120) film holder in the transparency unit,
 area 1, which escil now calls `--source holder`. All film scans in this
-folder use it.
+folder use it, except the Portra 160NC, which uses the 35 mm strip
+holder.
 - The holder has two strip slots; the left one starts at x ≈ 2 mm and the
   right one at x ≈ 45 mm in area 1 coordinates.
 - Coordinates are in mm from the top-left of area 1, as `--area` takes
