@@ -103,7 +103,6 @@ fn exposure_stops(tone: &Tone, lum: &[f32]) -> f32 {
     }
 }
 
-
 #[derive(Debug, Clone)]
 pub struct BwResult {
     /// sRGB-encoded values, 0.0 to 1.0, same layout as the input.
@@ -142,8 +141,12 @@ fn hist_percentile(hist: &[u64], pct: f64, lo: f32, hi: f32) -> f32 {
 /// clipped (99.9th percentile below 0.995). On a frame scanned with a
 /// margin this is the border; otherwise the thinnest shadow.
 pub fn estimate_base(img: &Gray) -> f32 {
+    base_of(img.data.iter().copied())
+}
+
+fn base_of(transmissions: impl Iterator<Item = f32>) -> f32 {
     let mut hist = vec![0u64; 65536];
-    for &v in &img.data {
+    for v in transmissions {
         if v < 0.995 {
             hist[(v.clamp(0.0, 1.0) * 65535.0) as usize] += 1;
         }
@@ -204,8 +207,7 @@ impl Collector {
         assert_eq!(planes.len(), self.channels);
         let mut bases = Vec::with_capacity(self.channels);
         for (c, plane) in planes.iter().enumerate() {
-            let t: Vec<f32> = plane.iter().map(|&v| unblack(v, self.black[c])).collect();
-            bases.push(estimate_base(&Gray { width: w, height: h, dpi: 0.0, data: t }));
+            bases.push(base_of(plane.iter().map(|&v| unblack(v, self.black[c]))));
         }
         self.bases.push(bases);
         let (dx, dy) = ((w as f64 * self.inset) as usize, (h as f64 * self.inset) as usize);
@@ -376,10 +378,16 @@ impl Analysis {
     /// Scene-linear value of channel `c` at density `d` above base: 0 at
     /// the black point, 1 at the white point.
     fn linear(&self, c: usize, d: f32) -> f32 {
+        self.linear_fn(c)(d)
+    }
+
+    /// [`Self::linear`] for channel `c`, with its constants computed once.
+    fn linear_fn(&self, c: usize) -> impl Fn(f32) -> f32 {
         let (d_black, d_white) = self.ends[c];
         let g = self.gammas[c];
         let l_black = 10f32.powf((d_black - d_white) / g);
-        (10f32.powf((d - d_white) / g) - l_black) / (1.0 - l_black).max(1e-6)
+        let span = (1.0 - l_black).max(1e-6);
+        move |d| (10f32.powf((d - d_white) / g) - l_black) / span
     }
 
     /// Render one channel of a frame to sRGB-encoded values.
@@ -387,7 +395,8 @@ impl Analysis {
         let balance = if self.bases.len() == 3 { tone.balance[c] } else { 0.0 };
         let k = 2f32.powf(self.exposure + balance);
         let base = self.bases[c];
-        plane.iter().map(|&v| srgb_encode(shoulder(self.linear(c, density(unblack(v, black), base)) * k, tone.shoulder))).collect()
+        let linear = self.linear_fn(c);
+        plane.iter().map(|&v| srgb_encode(shoulder(linear(density(unblack(v, black), base)) * k, tone.shoulder))).collect()
     }
 
     /// Render one channel scene-linear, before the tone curve: 1 at the
@@ -398,7 +407,8 @@ impl Analysis {
         let balance = if self.bases.len() == 3 { tone.balance[c] } else { 0.0 };
         let k = 2f32.powf(balance);
         let base = self.bases[c];
-        plane.iter().map(|&v| (self.linear(c, density(unblack(v, black), base)) * k).max(0.0)).collect()
+        let linear = self.linear_fn(c);
+        plane.iter().map(|&v| (linear(density(unblack(v, black), base)) * k).max(0.0)).collect()
     }
 
     fn result(&self, c: usize, data: Vec<f32>) -> BwResult {

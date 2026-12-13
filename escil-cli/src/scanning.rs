@@ -291,6 +291,7 @@ pub(crate) fn scan_frames(a: ScanFramesArgs) -> Result<()> {
         };
         eprintln!("\r  {} x {} px in {:.0} s -> {}", img.width, img.height, start.elapsed().as_secs_f64(), out.display());
         write_tiff(&img, &out)?;
+        let mut mask = None;
         if let Some(ir) = &ir {
             write_tiff(ir, &ir_path(&out))?;
             let planes: Vec<Vec<f32>> = (0..3).map(|c| plane(&img, c)).collect();
@@ -299,12 +300,15 @@ pub(crate) fn scan_frames(a: ScanFramesArgs) -> Result<()> {
             let warn = if d.too_much(&conv) { "  <- dusty: clean the film and scan this frame again" } else { "" };
             eprintln!("  dust: {}{warn}", d.describe());
             dirt.push((i, out.display().to_string(), d));
+            mask = Some(rep.mask);
         }
         if convert {
             scanned.push(RollFrame {
                 ir: ir.as_ref().map(|_| ir_path(&out)),
                 output: PathBuf::from(format!("{prefix}-{:02}-positive.{}", i + 1, conv.format.unwrap_or(OutFormat::Tiff).ext())),
                 input: out,
+                // Found above: the conversion repairs without detecting again.
+                mask,
             });
         }
     }

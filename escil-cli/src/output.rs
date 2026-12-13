@@ -85,7 +85,10 @@ pub(crate) fn write_planes(planes: &[Vec<f32>], w: usize, h: usize, dpi: u32, fo
         }
         let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
         let ch = planes.len();
-        let data: Vec<u8> = (0..n).flat_map(|p| planes.iter().map(move |o| q(o[p])).collect::<Vec<u8>>()).collect();
+        let mut data = Vec::with_capacity(n * ch);
+        for p in 0..n {
+            data.extend(planes.iter().map(|o| q(o[p])));
+        }
         let mut enc = jpeg_encoder::Encoder::new_file(path, quality).with_context(|| format!("create {}", path.display()))?;
         enc.set_density(jpeg_encoder::PixelDensity::dpi(dpi.min(65535) as u16));
         enc.add_icc_profile(&if ch == 1 { icc::gray_srgb() } else { icc::srgb() }).map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -102,7 +105,7 @@ pub(crate) fn write_planes(planes: &[Vec<f32>], w: usize, h: usize, dpi: u32, fo
         (ColorFormat::Rgb24, (0..n).flat_map(|i| [q(r[i]), q(g[i]), q(b[i])]).collect::<Vec<u8>>())
     } else {
         let q = |v: f32| ((v.clamp(0.0, 1.0) * 65535.0).round() as u16).to_le_bytes();
-        (ColorFormat::Rgb48, (0..n).flat_map(|i| [q(r[i]), q(g[i]), q(b[i])].concat()).collect())
+        (ColorFormat::Rgb48, (0..n).flat_map(|i| [q(r[i]), q(g[i]), q(b[i])]).flatten().collect())
     };
     let img = escil::esci::job::Image { width: w as u32, height: h as u32, color, resolution: dpi, data: bytes };
     write_positive(&img, path)
@@ -113,7 +116,10 @@ pub(crate) fn write_planes(planes: &[Vec<f32>], w: usize, h: usize, dpi: u32, fo
 /// BaselineExposure.
 pub(crate) fn write_linear_dng(planes: &[Vec<f32>], w: usize, h: usize, dpi: u32, exposure: f32, path: &Path) -> Result<()> {
     let q = |v: f32| ((v / 2.0).clamp(0.0, 1.0) * 65535.0).round() as u16;
-    let data: Vec<u16> = (0..w * h).flat_map(|p| planes.iter().map(move |l| q(l[p])).collect::<Vec<u16>>()).collect();
+    let mut data = Vec::with_capacity(w * h * planes.len());
+    for p in 0..w * h {
+        data.extend(planes.iter().map(|l| q(l[p])));
+    }
     let file = std::io::BufWriter::new(std::fs::File::create(path).with_context(|| format!("create {}", path.display()))?);
     tiff::write_dng(file, w as u32, h as u32, planes.len() as u32, &data, dpi, exposure + 1.0)?;
     Ok(())

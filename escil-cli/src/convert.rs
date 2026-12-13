@@ -49,6 +49,8 @@ pub(crate) struct RollFrame {
     pub(crate) input: PathBuf,
     pub(crate) ir: Option<PathBuf>,
     pub(crate) output: PathBuf,
+    /// The infrared defects, when already found (by `scan-frames`).
+    pub(crate) mask: Option<Vec<u8>>,
 }
 
 impl RollFrame {
@@ -253,7 +255,7 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<
     if a.per_frame || frames.len() == 1 {
         for (i, f) in frames.iter().enumerate() {
             eprintln!("{}:", f.input.display());
-            let (img, planes, _, ice_dirt) = load_frame(f, a, None)?;
+            let (img, planes, _, ice_dirt) = load_frame(f, a, f.mask.as_deref())?;
             check_base(planes.len())?;
             let mut col = collector(&planes);
             col.add(&refs(&planes), img.width as usize, img.height as usize);
@@ -269,7 +271,7 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<
     let mut masks = Vec::with_capacity(frames.len());
     for f in frames {
         eprintln!("{}:", f.input.display());
-        let (img, planes, mask, ice_dirt) = load_frame(f, a, None)?;
+        let (img, planes, mask, ice_dirt) = load_frame(f, a, f.mask.as_deref())?;
         check_base(planes.len())?;
         let c = col.get_or_insert_with(|| collector(&planes));
         if c.channels() != planes.len() {
@@ -310,6 +312,7 @@ pub(crate) fn convert_files(inputs: Vec<PathBuf>, output: PathBuf, no_ice: bool,
             } else {
                 output.clone()
             },
+            mask: None,
         })
         .collect();
     for f in frames.iter().filter(|f| f.ir.is_some()) {
@@ -391,8 +394,8 @@ mod tests {
         save(&ir, &d.join("a-ir.tiff"));
         save(&f2, &d.join("b.tiff"));
         let frames = [
-            RollFrame { input: d.join("a.tiff"), ir: Some(d.join("a-ir.tiff")), output: d.join("a-positive.tiff") },
-            RollFrame { input: d.join("b.tiff"), ir: None, output: d.join("b-positive.jpg") },
+            RollFrame { input: d.join("a.tiff"), ir: Some(d.join("a-ir.tiff")), output: d.join("a-positive.tiff"), mask: None },
+            RollFrame { input: d.join("b.tiff"), ir: None, output: d.join("b-positive.jpg"), mask: None },
         ];
         let dirt = convert_roll(&frames, &args(&["--rotate", "0,90"])).unwrap();
         assert!(matches!(dirt[0], Some(Dirt::Infrared(p)) if (p - 100.0 * 16.0 / (w * h) as f64).abs() < 1e-9), "{dirt:?}");
@@ -412,6 +415,13 @@ mod tests {
         let b = std::fs::read(d.join("b-positive.jpg")).unwrap();
         assert_eq!(&b[..2], &[0xFF, 0xD8], "JPEG from the file name");
 
+        // A mask already found (scan-frames) is used as is: the infrared
+        // pass is not read again, and nothing is measured.
+        let mut known = vec![0u8; (w * h) as usize];
+        known[52 * w as usize + 42] = 255;
+        let again = [RollFrame { input: d.join("a.tiff"), ir: Some(d.join("missing-ir.tiff")), output: d.join("c.tiff"), mask: Some(known) }];
+        assert!(convert_roll(&again, &args(&[])).unwrap()[0].is_none());
+
         // A color film base is one transmission per channel.
         let err = convert_roll(&frames, &args(&["--base", "0.3"])).unwrap_err();
         assert!(err.to_string().contains("r,g,b"), "{err}");
@@ -425,7 +435,7 @@ mod tests {
         let (w, h) = (200, 120);
         let img = image16(w, h, 1, |x, y, _| negative(x, y, 1, w, 0.0));
         save(&img, &d.join("bw.tiff"));
-        let frames = [RollFrame { input: d.join("bw.tiff"), ir: None, output: d.join("bw.dng") }];
+        let frames = [RollFrame { input: d.join("bw.tiff"), ir: None, output: d.join("bw.dng"), mask: None }];
         let dirt = convert_roll(&frames, &args(&["--dust", "--rotate", "270"])).unwrap();
         assert!(matches!(dirt[0], Some(Dirt::Specks(_))));
         let dng = std::fs::read(d.join("bw.dng")).unwrap();

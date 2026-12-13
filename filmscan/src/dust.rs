@@ -64,16 +64,21 @@ fn threads() -> usize {
     thread::available_parallelism().map(|n| n.get()).unwrap_or(4)
 }
 
-/// Apply `f(row_index, row)` to every row of `data`, in parallel.
-fn par_rows<F: Fn(usize, &mut [f32]) + Sync>(data: &mut [f32], width: usize, f: F) {
+/// Apply `f(scratch, row)` to every row of `data`, in parallel; each
+/// thread makes its scratch space once with `init`.
+fn par_rows<S, I: Fn() -> S + Sync, F: Fn(&mut S, &mut [f32]) + Sync>(data: &mut [f32], width: usize, init: I, f: F) {
+    if width == 0 {
+        return;
+    }
     let rows = data.len() / width;
     let per = rows.div_ceil(threads()).max(1);
     thread::scope(|s| {
-        for (ci, chunk) in data.chunks_mut(per * width).enumerate() {
-            let f = &f;
+        for chunk in data.chunks_mut(per * width) {
+            let (f, init) = (&f, &init);
             s.spawn(move || {
-                for (i, row) in chunk.chunks_mut(width).enumerate() {
-                    f(ci * per + i, row);
+                let mut scratch = init();
+                for row in chunk.chunks_mut(width) {
+                    f(&mut scratch, row);
                 }
             });
         }
@@ -124,10 +129,7 @@ fn minmax_line(line: &mut [f32], r: usize, max: bool, ext: &mut Vec<f32>, g: &mu
 }
 
 fn minmax_rows(data: &mut [f32], w: usize, r: usize, max: bool) {
-    par_rows(data, w, |_, row| {
-        let (mut e, mut g, mut h) = (Vec::new(), Vec::new(), Vec::new());
-        minmax_line(row, r, max, &mut e, &mut g, &mut h);
-    });
+    par_rows(data, w, || (Vec::new(), Vec::new(), Vec::new()), |(e, g, h), row| minmax_line(row, r, max, e, g, h));
 }
 
 /// Square min (erosion) or max (dilation) filter of radius `r`.
@@ -140,11 +142,9 @@ pub(crate) fn minmax2d(data: Vec<f32>, w: usize, h: usize, r: usize, max: bool) 
 }
 
 fn box_rows(data: &mut [f32], w: usize, r: usize) {
-    par_rows(data, w, |_, row| {
-        let src = row.to_vec();
-        let mut prefix = vec![0f64; w + 1];
+    par_rows(data, w, || vec![0f64; w + 1], |prefix, row| {
         for i in 0..w {
-            prefix[i + 1] = prefix[i] + src[i] as f64;
+            prefix[i + 1] = prefix[i] + row[i] as f64;
         }
         for (i, v) in row.iter_mut().enumerate() {
             let (a, b) = (i.saturating_sub(r), (i + r + 1).min(w));
