@@ -1,0 +1,133 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+escil is a Rust driver and film-scanning tool for Epson scanners, written
+without SANE. Development targets the Perfection V850 Pro (USB 04b8:0151,
+the same scanner as the V800). The protocol code is ported from the
+LGPL-2.1 Epson Scan 2 sources, so the project is LGPL-2.1-or-later.
+- The Epson Scan 2 tarball is in `src/`, unpacked in
+  `vendor/epsonscan2-6.7.94.0-1/`. Both are gitignored.
+- Read `vendor/.../ES2Command/Src/Command/ESCI/` and
+  `Resources/Models/ES00FE/` before guessing protocol behavior.
+
+## Commands
+
+```sh
+cargo build --release                        # binary: target/release/escil
+cargo test                                   # all crates
+cargo test -p filmscan midtone               # one test (substring of its name)
+cargo clippy --all-targets                   # keep it warning-free
+ESCIL_TRACE=1 target/release/escil info      # print every USB exchange
+```
+
+- **Formatting:** do not run `cargo fmt` on whole crates. The code is
+  not rustfmt-formatted, and it would reformat unrelated files; format
+  only what you touch, by hand.
+- **Hardware:** commands that open the scanner (`info`, `scan`,
+  `scan-frames`, `dev …`) need it plugged in and free. Only one program
+  can hold it: VueScan or a user's running escil make it busy.
+- **Other people's processes:** never kill a process you did not start;
+  ask the user to close it.
+
+## Architecture
+
+Three crates (Cargo workspace):
+
+### `escil`: driver library
+
+- **`transport`:**
+  - The `Transport` trait.
+  - `UsbTransport` (nusb), with `drain` and `reset`.
+  - `Trace`, a logging wrapper.
+  - `mock`, the scripted transport used by tests.
+- **`model`:** the `MODELS` table: USB PID → model, `CommandSet`, and
+  features (TPU, ICE, focus).
+  - Adding a scanner should only add an entry here.
+  - Epson Scan 2 maps a PID to a model through `ESProductID` in
+    `Resources/Models/*/*.json`.
+- **`esci`:** legacy ESC/I with FS commands (level B7/B8). This is what
+  the V700–V850 speak.
+  - `job.rs` turns a `ScanRequest` (source, color format, area in
+    inches, gamma, film type, samples, `table_gain`) into FS W
+    parameters.
+  - It runs `scan_image` and `scan_ice`. `scan_ice` is the RGB pass,
+    then `ESC #` with 32 encrypted bytes, then the infrared pass.
+  - `resync` brings back a scanner left mid-transfer.
+- **`esci2`:** ESC/I-2, ported for newer models. **The V850 does not
+  speak it** (it NAKs FS X/FS Y).
+
+### `filmscan`: processing, no hardware
+
+- **`frames`:** strip and frame detection on a 100 dpi linear preview.
+- **`negative`:** conversion in density space.
+  - A `Collector` gathers film base and samples over all frames of a
+    roll.
+  - `Analysis` holds per-channel bases, end points, gammas, optional
+    neutral-midtone gammas and exposure. It renders every frame the same
+    way: `render` applies tone with auto exposure and shoulder;
+    `render_linear` feeds the DNG output.
+- **`ice`:** infrared defect mask with crosstalk compensation, and
+  inpainting.
+- **`dust`:** speck removal for B&W, which has no infrared.
+
+### `escil-cli`: the `escil` binary
+
+- **`main.rs`:** clap definitions and dispatch.
+- **`args.rs`:** the shared `ConvertArgs`, `ScanArgs`, `ScanFramesArgs`,
+  `DetectArgs`, `DustArgs`.
+- **`scanning.rs`:** `scan`, `scan-frames`, frame detection glue.
+- **`convert.rs`:** `convert_roll`, a two-pass roll conversion: analyse
+  every frame, then render. It returns per-frame `Dirt` for the
+  dusty-frame warnings.
+- **`output.rs`:** TIFF, JPEG and DNG writers.
+- **`tiff.rs`:** minimal TIFF reader and writer, plus a generic IFD
+  writer for DNG.
+- **`icc.rs`:** sRGB and gray ICC profiles.
+- **`dev.rs`:** protocol tools under `escil dev`.
+
+### Data conventions
+
+- **Raw scans:** linear 16-bit TIFFs of transmission. Color negatives
+  use film type "negative", which is per-channel exposure in the
+  scanner. B&W uses raw transmission.
+- **Infrared:** `<name>-ir.tiff` next to a scan is its infrared pass.
+  `convert` finds it by name.
+- **Positives:** carry an sRGB or gray ICC profile.
+
+## V850 facts that are easy to get wrong
+
+- **Focus:** `ESC p` is ACKed but ignored. Focus follows the area:
+  `--source holder` (area 1) is set for the holders, `--source glass`
+  (area 2) for film on the glass.
+- **VueScan gets no extra exposure:** its "analog gain" and
+  `RGBExposure` are `ESC z` gamma-table slopes, a digital gain.
+  `docs/vuescan.md` has the measurements.
+- **Holder black levels:** about 0.0006–0.0008 for the 120 holder and
+  0.0002 for the 35 mm holder. `scan-frames` measures it on the preview.
+- **Infrared and B&W:** silver B&W film blocks infrared, so `--ice` is
+  refused there; use `--dust`.
+
+## Sample scans (`captures/`)
+
+`captures/` holds about 9 GB of reference scans (film rolls, protocol
+tests, VueScan comparisons). Only the READMEs, `filetable.py` and
+`SHA256SUMS` are versioned.
+- Each folder's README gives the film, holder slot, frame areas, black
+  level, the escil commit and command, and the findings. Use these rolls
+  to check rendering changes.
+- New samples go in a dated folder with a README in the same style. Then
+  run `python3 -I captures/filetable.py` and regenerate `SHA256SUMS`.
+- **Regression check:** convert a roll before and after a change. A
+  refactor must give byte-identical outputs (compare checksums).
+
+## Repository rules
+
+- **Commits:** `git commit --no-gpg-sign` (the user's rule). Keep the
+  co-author trailer.
+- **Staging:** stage files by name, never `git add -A`. Large scan
+  outputs (`out.tiff`, captures) must not be committed.
+- **Docs:** user-facing options are documented in `README.md`.
+  Protocol findings go in `docs/`.
