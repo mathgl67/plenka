@@ -1,5 +1,6 @@
 //! The window: a roll's light table, its settings and the selected frame's.
 
+use crate::scan::{ScanScreen, Scanned};
 use crate::work::{self, Item, Msg, ToApp};
 use eframe::egui;
 use escil_roll::convert::{Measured, Proxy, RollAnalysis, RollFrame};
@@ -69,6 +70,14 @@ struct View {
     scan: bool,
 }
 
+/// The roll's light table, or scanning.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+enum Screen {
+    #[default]
+    Roll,
+    Scan,
+}
+
 /// What the right panel shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 enum Tab {
@@ -101,6 +110,8 @@ pub struct App {
     /// what is stored is trimmed, the field shows what was typed.
     typing: Option<(Option<u32>, &'static str, String)>,
     tab: Tab,
+    screen: Screen,
+    scan: ScanScreen,
     analysis: Option<Arc<RollAnalysis>>,
     /// The generation of the last render that finished (its analysis came).
     rendered: u64,
@@ -140,6 +151,8 @@ impl App {
             info_saved: String::new(),
             typing: None,
             tab: Tab::default(),
+            screen: Screen::default(),
+            scan: ScanScreen::new(work::usb_scanner()),
             analysis: None,
             rendered: 0,
             tx,
@@ -256,7 +269,15 @@ impl App {
     }
 
     fn receive(&mut self, ctx: &egui::Context) {
+        let mut scanned = None;
         while let Ok(m) = self.rx.try_recv() {
+            let m = match self.scan.receive(m, ctx) {
+                Ok(done) => {
+                    scanned = done.or(scanned);
+                    continue;
+                }
+                Err(m) => m,
+            };
             match m {
                 Msg::Line(s) => self.log.push(s),
                 Msg::Measured { index, measured, proxy } => {
@@ -329,11 +350,43 @@ impl App {
                         e.done = Some(r);
                     }
                 }
+                // The scan's, taken above.
+                Msg::HolderPreview(_) | Msg::ScanFrame { .. } | Msg::Transfer(_) | Msg::ScanDone(_) => {}
             }
+        }
+        if let Some(s) = scanned {
+            self.scanned(ctx, s);
         }
         if self.log.len() > 500 {
             self.log.drain(..self.log.len() - 500);
         }
+    }
+
+    /// A roll was scanned: record its holder's black level in its settings
+    /// (unless they set one), and open it.
+    fn scanned(&mut self, ctx: &egui::Context, s: Scanned) {
+        if self.dir.as_deref() == Some(s.dir.as_path()) {
+            // Reopened below: what was changed is kept.
+            self.save();
+        }
+        if let Some(b) = s.black {
+            let path = s.dir.join(FILE_NAME);
+            let result = (|| {
+                let mut f = if path.exists() { SettingsFile::load(&path)? } else { SettingsFile::default() };
+                if !f.roll.contains_key("black") {
+                    f.roll.insert("black".into(), toml::Value::String(format!("{:.5},{:.5},{:.5}", b[0], b[1], b[2])));
+                    f.save(&path)?;
+                    self.log.push(format!("{}: the holder's black level", path.display()));
+                }
+                anyhow::Ok(())
+            })();
+            if let Err(e) = result {
+                self.log.push(format!("{e:#}"));
+            }
+        }
+        self.screen = Screen::Roll;
+        self.path_input = s.dir.display().to_string();
+        self.open(ctx, &s.dir);
     }
 
     /// Render the stale previews, once every frame is measured.
@@ -381,7 +434,13 @@ impl App {
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.label("Roll");
+            let before = self.screen;
+            ui.selectable_value(&mut self.screen, Screen::Roll, "Roll");
+            ui.selectable_value(&mut self.screen, Screen::Scan, "Scan").on_hover_text("Scan a roll in the holder");
+            if self.screen == Screen::Scan && before != Screen::Scan && self.scan.folder.is_empty() {
+                self.scan.folder = self.path_input.clone();
+            }
+            ui.separator();
             let field = ui.add(egui::TextEdit::singleline(&mut self.path_input).desired_width(360.0).hint_text("folder of the scans"));
             let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             if ui.button("Open").clicked() || enter {
@@ -408,8 +467,9 @@ impl App {
             }
             self.export_controls(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.add(egui::Slider::new(&mut self.thumb, 100.0..=480.0).show_value(false));
-                ui.label("Size");
+                let size = ui.add(egui::Slider::new(&mut self.thumb, 100.0..=480.0).show_value(false));
+                let label = ui.label("Size");
+                size.labelled_by(label.id);
             });
         });
     }
@@ -523,7 +583,7 @@ impl App {
         let mut changed = false;
         egui::Grid::new("roll").num_columns(3).show(ui, |ui| {
             // Exposure: auto, or stops.
-            ui.label("Exposure");
+            let exposure = ui.label("Exposure");
             let mut auto = roll.exposure.0.is_none();
             let mut stops = roll.exposure.0.unwrap_or(auto_exposure);
             ui.horizontal(|ui| {
@@ -532,7 +592,7 @@ impl App {
                     self.set(None, "exposure", v);
                     changed = true;
                 }
-                if ui.add_enabled(!auto, slider(&mut stops, -2.0..=5.0).step_by(0.05).fixed_decimals(2)).changed() {
+                if ui.add_enabled(!auto, slider(&mut stops, -2.0..=5.0).step_by(0.05).fixed_decimals(2)).labelled_by(exposure.id).changed() {
                     self.set(None, "exposure", Some(toml::Value::Float(round(stops))));
                     changed = true;
                 }
@@ -540,8 +600,8 @@ impl App {
             ui.end_row();
             for c in CONTROLS {
                 let mut v = (c.get)(&roll);
-                ui.label(c.label);
-                if ui.add(slider(&mut v, c.range.clone())).changed() {
+                let label = ui.label(c.label);
+                if ui.add(slider(&mut v, c.range.clone())).labelled_by(label.id).changed() {
                     self.set(None, c.key, Some(toml::Value::Float(round(v))));
                     changed = true;
                 }
@@ -551,7 +611,7 @@ impl App {
                 }
                 ui.end_row();
             }
-            ui.label("Rotate");
+            let combo_label = ui.label("Rotate");
             let current = self.settings.roll.get("rotate").map_or("0".to_string(), value_text);
             egui::ComboBox::from_id_salt("rotate").selected_text(&current).show_ui(ui, |ui| {
                 for r in ROTATIONS {
@@ -560,7 +620,7 @@ impl App {
                         changed = true;
                     }
                 }
-            });
+            }).response.labelled_by(combo_label.id);
             ui.end_row();
         });
         if changed {
@@ -592,11 +652,12 @@ impl App {
         egui::Grid::new("frame").num_columns(2).show(ui, |ui| {
             let mut on = own.contains_key("exposure");
             let mut stops = fa.exposure.0.filter(|_| on).unwrap_or(frame_exposure);
-            if ui.checkbox(&mut on, "Exposure").changed() {
+            let check = ui.checkbox(&mut on, "Exposure");
+            if check.changed() {
                 self.set(Some(n), "exposure", on.then(|| toml::Value::Float(round(stops))));
                 changed = true;
             }
-            if ui.add_enabled(on, slider(&mut stops, -2.0..=5.0).step_by(0.05).fixed_decimals(2)).changed() {
+            if ui.add_enabled(on, slider(&mut stops, -2.0..=5.0).step_by(0.05).fixed_decimals(2)).labelled_by(check.id).changed() {
                 self.set(Some(n), "exposure", Some(toml::Value::Float(round(stops))));
                 changed = true;
             }
@@ -604,11 +665,12 @@ impl App {
             for c in CONTROLS.iter().filter(|c| c.per_frame) {
                 let mut on = own.contains_key(c.key);
                 let mut v = (c.get)(&fa);
-                if ui.checkbox(&mut on, c.label).changed() {
+                let check = ui.checkbox(&mut on, c.label);
+                if check.changed() {
                     self.set(Some(n), c.key, on.then(|| toml::Value::Float(round(v))));
                     changed = true;
                 }
-                if ui.add_enabled(on, slider(&mut v, c.range.clone())).changed() {
+                if ui.add_enabled(on, slider(&mut v, c.range.clone())).labelled_by(check.id).changed() {
                     self.set(Some(n), c.key, Some(toml::Value::Float(round(v))));
                     changed = true;
                 }
@@ -616,7 +678,8 @@ impl App {
             }
             let mut on = own.contains_key("rotate");
             let current = own.get("rotate").map_or("0".to_string(), value_text);
-            if ui.checkbox(&mut on, "Rotate").changed() {
+            let check = ui.checkbox(&mut on, "Rotate");
+            if check.changed() {
                 self.set(Some(n), "rotate", on.then(|| toml::Value::String(current.clone())));
                 changed = true;
             }
@@ -628,7 +691,7 @@ impl App {
                             changed = true;
                         }
                     }
-                });
+                }).response.labelled_by(check.id);
             });
             ui.end_row();
         });
@@ -643,12 +706,12 @@ impl App {
     fn information_panel(&mut self, ui: &mut egui::Ui) {
         ui.label(egui::RichText::new("Printed on the contact sheet, and written in each positive (XMP).").weak());
         ui.horizontal(|ui| {
-            ui.label("Labels");
+            let combo_label = ui.label("Labels");
             let mut lang = self.info.lang();
             egui::ComboBox::from_id_salt("lang").selected_text(if lang == Lang::Fr { "Français" } else { "English" }).show_ui(ui, |ui| {
                 ui.selectable_value(&mut lang, Lang::En, "English");
                 ui.selectable_value(&mut lang, Lang::Fr, "Français");
-            });
+            }).response.labelled_by(combo_label.id);
             if lang != self.info.lang() {
                 self.info.set_lang(lang);
             }
@@ -804,8 +867,8 @@ impl App {
             ui.separator();
             let mut scan = self.view.scan;
             ui.selectable_value(&mut scan, false, "Positive");
-            ui.selectable_value(&mut scan, true, "Scan").on_hover_text("The negative as scanned, straightened, and the picture's place (S)");
-            if key(egui::Key::S) {
+            ui.selectable_value(&mut scan, true, "Negative").on_hover_text("The negative as scanned, straightened, and the picture's place (N)");
+            if key(egui::Key::N) {
                 scan = !scan;
             }
             if scan != self.view.scan {
@@ -1020,6 +1083,13 @@ impl eframe::App for App {
         self.render_stale(&ctx);
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
         egui::Panel::bottom("log").show(ui, |ui| self.log_panel(ui));
+        if self.screen == Screen::Scan {
+            egui::Panel::right("scan").default_size(320.0).show(ui, |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| self.scan.controls(ui, &self.tx));
+            });
+            egui::CentralPanel::default().show(ui, |ui| self.scan.preview_ui(ui));
+            return;
+        }
         egui::Panel::right("settings").default_size(320.0).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.tab, Tab::Settings, "Settings");
@@ -1120,7 +1190,7 @@ mod tests {
         assert_eq!((h.state().selected, h.state().view.scale), (Some(2), None));
         settle(&mut h);
         assert_eq!(h.state().detail.as_ref().map(|d| d.index), Some(2));
-        h.get_by_label("Scan").click();
+        h.get_by_label("Negative").click();
         h.run_steps(2);
         assert!(h.state().view.scan);
         assert_eq!(h.state().scan_texture.as_ref().map(|t| t.0), Some(2));
@@ -1160,6 +1230,75 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
     }
 
+    /// Step until `done`, the work running meanwhile.
+    fn wait(h: &mut Harness<'_, App>, what: &str, done: impl Fn(&App) -> bool) {
+        for _ in 0..1000 {
+            h.step();
+            if done(h.state()) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        panic!("{what}: {:?} {:?}", h.state().scan.status, h.state().log);
+    }
+
+    #[test]
+    fn a_roll_scanned_from_the_interface() {
+        use escil::transport::mock::{scan_image_script, v850_identity, MockTransport};
+        use escil_roll::scanning::{frame_request, frames_in, preview_request, roll_prefix};
+        use std::sync::Mutex;
+        let d = std::env::temp_dir().join(format!("escil-gui-scan-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let mut h = harness(std::env::temp_dir().join("escil-gui-no-roll"), false);
+        h.get_by_label("Scan").click();
+        h.run_steps(2);
+        assert_eq!(h.state().screen, Screen::Scan);
+        {
+            let s = &mut h.state_mut().scan;
+            (s.folder, s.resolution, s.ice) = (d.display().to_string(), 100, false);
+        }
+        // What the scripted scanner sends: the preview, then the frames
+        // found, the second one's top moved down 1 mm by hand.
+        let prefix = roll_prefix(&format!("{}/", d.display())).unwrap();
+        let a = h.state().scan.args(&prefix).unwrap();
+        let req = preview_request(&a);
+        let p = req.to_parameters(&v850_identity()).unwrap();
+        let mut areas: Vec<_> = {
+            let det = frames_in(&crate::testroll::holder_image(0, 0, p.width, p.height), &a.detect);
+            det.frames.iter().map(|f| f.to_mm(100.0)).collect()
+        };
+        assert_eq!(areas.len(), 2);
+        areas[1].1 += 1.0;
+        let mut frames = Vec::new();
+        for &area in &areas {
+            let req = frame_request(&a, area);
+            let fp = req.to_parameters(&v850_identity()).unwrap();
+            frames.extend(scan_image_script(&req, &crate::testroll::holder_image(fp.x_offset, fp.y_offset, fp.width, fp.height).data, 1 << 16));
+        }
+        let scripts = Mutex::new(vec![frames, scan_image_script(&req, &crate::testroll::holder_image(0, 0, p.width, p.height).data, 1 << 16)]);
+        h.state_mut().scan.opener = Arc::new(move |_| {
+            let script = scripts.lock().unwrap().pop().expect("opened twice only");
+            Ok((escil::esci::Esci::new(Box::new(MockTransport::new(script)) as Box<dyn escil::transport::Transport>), Some("Perfection V850".into())))
+        });
+
+        h.get_by_label("Preview").click();
+        wait(&mut h, "the preview", |a| !a.scan.busy() && (a.scan.previewed() || a.scan.status.is_some()));
+        assert_eq!(h.state().scan.areas.len(), 2, "{:?}", h.state().scan.status);
+        h.state_mut().scan.areas[1].1 += 1.0;
+        h.run_steps(2);
+        h.get_by_label("Scan 2 frames").click();
+        // Scanned, then opened on the light table.
+        wait(&mut h, "the scan", |a| a.screen == Screen::Roll && a.frames.len() == 2);
+        let name = d.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(d.join(format!("{name}-01.tiff")).exists() && d.join(format!("{name}-preview-frames.tiff")).exists());
+        let meta = escil_roll::tiff::read_meta(&d.join(format!("{name}-02.tiff"))).unwrap();
+        assert!((meta.position_mm.unwrap().1 - areas[1].1).abs() < 1e-6);
+        let settings = SettingsFile::load(&d.join(FILE_NAME)).unwrap();
+        assert!(settings.roll.get("black").and_then(|v| v.as_str()).is_some_and(|b| b.starts_with("0.0010")), "{:?}", settings.roll);
+        settle(&mut h);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     /// Pictures of the window, to look at: the roll in `ESCIL_GUI_ROLL`
     /// (else a synthetic one), written to `target/escil-gui-shots/`.
     /// `cargo test --release -p escil-gui shots -- --ignored`
@@ -1192,11 +1331,32 @@ mod tests {
         h.get_by_label("100%").click();
         h.run_steps(2);
         shot(&mut h, "6-frame-100");
-        h.get_by_label("Scan").click();
+        h.get_by_label("Negative").click();
         h.run_steps(2);
-        shot(&mut h, "7-scan");
+        shot(&mut h, "7-negative");
         h.get_by_label("Information").click();
         h.run_steps(2);
         shot(&mut h, "8-information");
+        // Scanning, on a scripted scanner: the holder's preview.
+        use escil::transport::mock::{scan_image_script, v850_identity, MockTransport};
+        let d = std::env::temp_dir().join(format!("escil-gui-shots-scan-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        h.get_by_label("Scan").click();
+        h.run_steps(2);
+        h.state_mut().scan.folder = d.display().to_string();
+        let a = h.state().scan.args(&d.join("x").display().to_string()).unwrap();
+        let req = escil_roll::scanning::preview_request(&a);
+        let p = req.to_parameters(&v850_identity()).unwrap();
+        let script = std::sync::Mutex::new(Some(scan_image_script(&req, &crate::testroll::holder_image(0, 0, p.width, p.height).data, 1 << 16)));
+        h.state_mut().scan.opener = Arc::new(move |_| {
+            let script = script.lock().unwrap().take().expect("one preview");
+            Ok((escil::esci::Esci::new(Box::new(MockTransport::new(script)) as Box<dyn escil::transport::Transport>), None))
+        });
+        h.get_by_label("Preview").click();
+        wait(&mut h, "the preview", |a| !a.scan.busy() && (a.scan.previewed() || a.scan.status.is_some()));
+        h.state_mut().scan.selected = Some(1);
+        h.run_steps(2);
+        shot(&mut h, "9-scan");
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }

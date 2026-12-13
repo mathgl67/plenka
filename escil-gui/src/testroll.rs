@@ -35,3 +35,35 @@ pub fn synthetic_roll(name: &str, n: u32) -> PathBuf {
     std::fs::write(d.join("escil.toml"), "crop = \"none\"\n").unwrap();
     d
 }
+
+/// What the opaque holder reads.
+const HOLDER: f32 = 0.001;
+
+/// The holder's transmission at (x, y), 100 dpi pixels: one strip of color
+/// negative at x 100..330, y 60..920, with two textured frames (rows
+/// 80..360 and 390..670, columns 110..320).
+fn holder(x: u32, y: u32, c: usize) -> f32 {
+    const BASE: [f32; 3] = [0.38, 0.26, 0.19];
+    if !(100..330).contains(&x) || !(60..920).contains(&y) {
+        return HOLDER;
+    }
+    let in_frame = (110..320).contains(&x) && ((80..360).contains(&y) || (390..670).contains(&y));
+    if !in_frame {
+        return BASE[c];
+    }
+    let t = ((x * 7 + y * 13) % 17) as f32 / 17.0;
+    BASE[c] * 10f32.powf(-(0.2 + 0.8 * t))
+}
+
+/// An RGB 16-bit image of the holder at pixels `x0.., y0..`, 100 dpi.
+pub fn holder_image(x0: u32, y0: u32, w: u32, h: u32) -> Image {
+    let mut data = Vec::new();
+    for y in y0..y0 + h {
+        for x in x0..x0 + w {
+            for c in 0..3 {
+                data.extend_from_slice(&((holder(x, y, c) * 65535.0).round() as u16).to_le_bytes());
+            }
+        }
+    }
+    Image { width: w, height: h, color: ColorFormat::Rgb48, resolution: 100, data }
+}

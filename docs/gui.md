@@ -153,8 +153,15 @@ needed), then the holder and the scan queue.
 0.36 and brings the Craft suite's identity) opens a roll's folder,
 measures its frames in the background and shows them on a light table;
 roll and frame settings are edited, saved to `escil.toml` and exported.
-Still to do there: the frame view (zoom to 100 %, before/after,
-overlays), the roll information, export presets, then scanning.
+Since then: the frame view (full size, zoom and pan, the negative with
+the crop outlined), the roll information (`roll.toml`), and scanning: the
+holder's preview with the frames found, corrected by hand (moved,
+resized, drawn, removed), then each frame scanned into the roll's folder,
+numbered on after the scans there, and the roll opened on the light
+table. Tested on the scripted scanner; **not yet on the V850**.
+Still to do: converting while the next frames scan, rescanning one
+frame, splitting two frames that touch, before/after between settings,
+export presets.
 
 ## Points to check
 

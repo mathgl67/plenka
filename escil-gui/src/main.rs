@@ -4,6 +4,7 @@
 //! positives the way `escil convert` makes them.
 
 mod app;
+mod scan;
 #[cfg(test)]
 mod testroll;
 mod work;

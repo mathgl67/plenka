@@ -186,6 +186,13 @@ a library (the GUI is to use it too).
   the scan view draws `Proxy::whole` with `RollAnalysis::picture`.
   The Information tab edits `roll.toml` through `roll::RollFile`
   (`toml_edit`: comments, order and untouched values kept).
+- **`scan.rs`:** the Scan screen: `work::scan_preview` then
+  `work::scan_frames` (both on `scanning::preview`/`scan_frame`) through
+  an `Opener` (`work::usb_scanner`, or a scripted scanner in the tests:
+  `a_roll_scanned_from_the_interface`); areas edited by hand in mm; the
+  holder's black level written to `escil.toml`, then the roll opened.
+- kittest checks that every widget has an accessible name: label sliders
+  and combo boxes with `labelled_by`.
 - **Tests:** `egui_kittest` runs the app without a window (`settle`
   steps it until the work is done). `a_frame_gets_its_own_exposure`
   clicks through the settings. `shots` (ignored) renders the window with

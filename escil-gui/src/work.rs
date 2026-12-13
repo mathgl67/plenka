@@ -4,8 +4,11 @@
 
 use eframe::egui;
 use escil_roll::convert::{self, Measured, Proxy, RollAnalysis, RollFrame};
-use escil_roll::progress::{Event, Pass, Report};
-use escil_roll::settings::{ColorSpaceArg, ConvertArgs, OutFormat};
+use escil::esci::Esci;
+use escil::transport::Transport;
+use escil_roll::progress::{Cancelled, Event, Pass, Report};
+use escil_roll::scanning;
+use escil_roll::settings::{ColorSpaceArg, ConvertArgs, OutFormat, ScanFramesArgs};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
@@ -28,6 +31,14 @@ pub enum Msg {
     /// The export reached frame `index` of `count` in `pass`.
     ExportFrame { pass: Pass, index: usize, count: usize },
     ExportDone(Result<(), String>),
+    /// The holder's preview, and the frames found on it.
+    HolderPreview(Result<HolderPreview, String>),
+    /// The scan reached frame `index` of `count`.
+    ScanFrame { index: usize, count: usize },
+    /// A transfer from the scanner, percent done.
+    Transfer(f64),
+    /// The frames are scanned (or the scan failed, or was stopped).
+    ScanDone(Result<(), String>),
 }
 
 /// A report that sends to the interface, and wakes it.
@@ -52,8 +63,9 @@ impl Report for ToApp {
                 self.send(Msg::Line(e.to_string()));
                 self.send(Msg::ExportFrame { pass, index, count });
             }
-            Event::Transfer { .. } => {}
-            _ => self.send(Msg::Line(e.to_string())),
+            Event::Transfer { percent, .. } => self.send(Msg::Transfer(percent)),
+            // The command line's lines that overwrite a progress line.
+            _ => self.send(Msg::Line(e.to_string().trim_start_matches('\r').trim_end().to_string())),
         }
     }
 
@@ -271,6 +283,75 @@ pub fn export(frames: Vec<RollFrame>, a: ConvertArgs, to: ToApp) {
             convert::convert_roll(&frames, &a, &to).map(|_| ())
         })();
         to.send(Msg::ExportDone(result.map_err(|e| format!("{e:#}"))));
+    });
+}
+
+/// Opens the scanner for the holder (`ice`: with infrared): the session
+/// and the model's name. Tests give a scripted scanner.
+pub type Opener = Arc<dyn Fn(bool) -> anyhow::Result<(Esci<Box<dyn Transport>>, Option<String>)> + Send + Sync>;
+
+/// The scanner plugged in.
+pub fn usb_scanner() -> Opener {
+    Arc::new(|ice| scanning::open_holder(None, ice).map(|(s, model)| (s, model.map(str::to_string))))
+}
+
+/// The holder's preview for the interface.
+pub struct HolderPreview {
+    pub image: egui::ColorImage,
+    /// Its resolution (dpi).
+    pub dpi: f64,
+    /// The frames found, mm (left, top, width, height) in the holder.
+    pub areas: Vec<(f64, f64, f64, f64)>,
+    /// The holder's black level (color film).
+    pub black: Option<[f32; 3]>,
+}
+
+/// A linear scan for the screen, brightest at white, as on a light table.
+pub fn linear_image(img: &escil::esci::job::Image) -> egui::ColorImage {
+    let planes: Vec<Vec<f32>> = (0..img.color.samples_per_pixel() as usize).map(|c| escil_roll::imageops::plane(img, c)).collect();
+    let top = planes.iter().flat_map(|p| p.iter()).fold(1e-6f32, |m, &v| m.max(v));
+    let byte = |v: f32| ((v / top).clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0).round() as u8;
+    let rgb: Vec<u8> = match &planes[..] {
+        [r, g, b] => r.iter().zip(g).zip(b).flat_map(|((&r, &g), &b)| [byte(r), byte(g), byte(b)]).collect(),
+        _ => planes[0].iter().flat_map(|&v| [byte(v); 3]).collect(),
+    };
+    egui::ColorImage::from_rgb([img.width as usize, img.height as usize], &rgb)
+}
+
+/// Scan the holder's preview (written as `<prefix>-preview<batch>.tiff`
+/// with its annotated copy) and find the frames.
+pub fn scan_preview(open: Opener, a: ScanFramesArgs, prefix: String, batch: String, to: ToApp) {
+    std::thread::spawn(move || {
+        let result = (|| {
+            let (mut s, _) = open(a.ice)?;
+            let p = scanning::preview(&mut s, &a, &prefix, &batch, &to)?;
+            Ok(HolderPreview { image: linear_image(&p.image), dpi: p.image.resolution as f64, areas: p.areas_mm(), black: p.black })
+        })();
+        to.send(Msg::HolderPreview(result.map_err(|e: anyhow::Error| format!("{e:#}"))));
+    });
+}
+
+/// Scan `areas` (mm in the holder) as frames `first`, `first + 1`… of the
+/// roll at `prefix` (`<prefix>-NN.tiff`), never over an earlier scan.
+pub fn scan_frames(open: Opener, a: ScanFramesArgs, areas: Vec<(f64, f64, f64, f64)>, first: u32, prefix: String, to: ToApp) {
+    std::thread::spawn(move || {
+        let result = (|| {
+            let path = |i: usize| std::path::PathBuf::from(format!("{prefix}-{:02}.tiff", first + i as u32));
+            if let Some(p) = (0..areas.len()).map(path).find(|p| p.exists()) {
+                anyhow::bail!("{} already exists", p.display());
+            }
+            let (mut s, model) = open(a.ice)?;
+            for (i, &area) in areas.iter().enumerate() {
+                to.send(Msg::ScanFrame { index: i, count: areas.len() });
+                let n = first + i as u32;
+                to.send(Msg::Line(format!("Frame {n} ({} of {}): {:.1} x {:.1} mm at {} dpi", i + 1, areas.len(), area.2, area.3, a.resolution)));
+                if scanning::scan_frame(&mut s, &a, area, n, &path(i), model.as_deref(), &a.convert_args, &to)?.is_none() {
+                    return Err(Cancelled.into());
+                }
+            }
+            Ok(())
+        })();
+        to.send(Msg::ScanDone(result.map_err(|e: anyhow::Error| format!("{e:#}"))));
     });
 }
 

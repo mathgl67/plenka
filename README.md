@@ -252,7 +252,7 @@ Double-click a frame for the frame view: the positive rendered at full
 size, as the export writes it (the preview until it is ready). Scroll to
 zoom around the pointer, drag to move, double-click (or **100%**, key 1)
 for one pixel of the image per pixel of the screen, **Fit** (F) for the
-whole frame; ← and → go to the previous and next frame. **Scan** (S)
+whole frame; ← and → go to the previous and next frame. **Negative** (N)
 shows the negative as scanned, straightened, with the picture's place
 outlined and the rest darkened: how the crop fell. Escape or **Light
 table** returns.
@@ -264,8 +264,18 @@ comma-separated. The file keeps its comments and layout.
 `escil convert` reads too, and the information to `roll.toml`;
 **Export positives** writes the positives in `positives/` as
 `escil convert` would (saving the information first: it goes into each
-positive). Scanning from the interface comes
-later.
+positive).
+
+**Scan** scans a roll in the holder, as `escil scan-frames` does. Set
+the roll's folder, the film, its format, the resolution and infrared
+cleaning, then **Preview**: the holder at 100 dpi, with the frames found
+drawn and numbered. Drag a frame to move it, its edges to resize it, or
+drag on the holder to draw one detection missed; Delete removes the
+selected one. **Scan N frames** scans them into the folder, numbered on
+after the scans already there (a second strip is the next batch); the
+holder's black level goes into `escil.toml`, and the roll opens on the
+light table. Stopped, the frames scanned stay and **Scan** goes on with
+the rest. (Tested on a scripted scanner so far, not yet on the V850.)
 
 ## Contact sheet
 

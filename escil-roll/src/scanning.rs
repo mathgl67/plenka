@@ -238,6 +238,29 @@ pub fn scan_frames(a: ScanFramesArgs, r: &dyn Report) -> Result<()> {
     Ok(())
 }
 
+/// A session with a scanner, and its model's name.
+pub type Session = (Esci<Box<dyn Transport>>, Option<&'static str>);
+
+/// Open the scanner for frames in the holder (`ice`: with infrared), as
+/// `scan-frames` does.
+pub fn open_holder(device: Option<&str>, ice: bool) -> Result<Session> {
+    let scanner = select(device)?;
+    check_scanner(scanner.model, SourceArg::Holder, ice)?;
+    Ok((Esci::new(transport(&scanner)?), scanner.model.map(|m| m.name)))
+}
+
+/// `scan-frames`' settings from its options, as the command line reads
+/// them (the defaults for what is not given).
+pub fn scan_frames_args(options: &[&str]) -> Result<ScanFramesArgs> {
+    #[derive(clap::Parser)]
+    struct Options {
+        #[command(flatten)]
+        args: ScanFramesArgs,
+    }
+    use clap::Parser;
+    Options::try_parse_from(std::iter::once("scan-frames").chain(options.iter().copied())).map(|o| o.args).map_err(|e| anyhow::anyhow!("{}", e.to_string().trim()))
+}
+
 /// The 100 dpi preview of the holder area for `scan-frames`.
 pub fn preview_request(a: &ScanFramesArgs) -> ScanRequest {
     ScanRequest {
@@ -524,7 +547,10 @@ mod tests {
     use escil::transport::mock::{scan_ice_script, scan_image_script, v850_identity, MockTransport};
 
     fn scan_frames_args(extra: &[&str]) -> ScanFramesArgs {
-        crate::testcli::ScanFrames::try_parse_from([&["escil"][..], extra].concat()).unwrap().args
+        let a = crate::testcli::ScanFrames::try_parse_from([&["escil"][..], extra].concat()).unwrap().args;
+        let b = super::scan_frames_args(extra).unwrap();
+        assert_eq!((a.output.as_str(), a.resolution, a.ice, a.detect.film == b.detect.film), (b.output.as_str(), b.resolution, b.ice, true));
+        a
     }
 
     /// Film base per channel of the color negative.
