@@ -132,9 +132,10 @@ In this order; each step keeps the command line's outputs byte-identical.
    help are shared. The command line's options override the file's roll
    settings, a frame's own win; `RollFrame::args` carries them. The
    interface edits `SettingsFile`'s tables, saves them and resolves.
-5. **Scanning as steps.** `scan_frames_with` split likewise: preview and
-   detection, then scanning a given list of frames, with events, so the
-   interface can show and correct the frames in between.
+5. **Done: scanning as steps.** `scan_frames_with` is `preview` (the
+   100 dpi scan, the frames found, the holder's black level) then
+   `scan_frame` for each area, in mm, which the interface may have
+   corrected in between (tested on the mock; not yet on the scanner).
 6. **The preview path.** Reduced loading and the render on cached data,
    with a test that it matches the full render reduced.
 

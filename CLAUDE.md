@@ -125,7 +125,9 @@ a library (the GUI is to use it too).
 - **`scanning.rs`:** `scan`, `scan-frames`, frame detection glue.
   Option and model checks run before the scanner is opened;
   `scan_frames_with` does the work on any transport, so tests drive it
-  on the mock. **`device.rs`:** opening the scanner.
+  on the mock: `preview` (scan, detection, holder black), then
+  `scan_frame` per area (mm), then `convert_roll`. **`device.rs`:**
+  opening the scanner.
 - **`convert.rs`:** `convert_roll`, a two-pass roll conversion: analyse
   every frame, then render. It returns per-frame `Dirt` for the
   dusty-frame warnings. Its steps are public for the GUI:
