@@ -6,6 +6,7 @@ use escil::esci::job::{ColorFormat, FilmType, ScanRequest, Source};
 use escil::esci::Esci;
 use escil::esci2::{Dict, Esci2, Fcc, Mode};
 use escil::CommandSet;
+mod icc;
 mod tiff;
 
 use std::path::PathBuf;
@@ -812,7 +813,7 @@ fn write_plane(w: usize, h: usize, data: &[f32], depth: u8, dpi: u32, path: &std
         (ColorFormat::Gray16, data.iter().flat_map(|v| ((v.clamp(0.0, 1.0) * 65535.0).round() as u16).to_le_bytes()).collect())
     };
     let out = escil::esci::job::Image { width: w as u32, height: h as u32, color, resolution: dpi, data: bytes };
-    write_tiff(&out, path)
+    write_positive(&out, path)
 }
 
 /// Linear samples of one channel, 0..1.
@@ -930,7 +931,7 @@ fn convert(img: &escil::esci::job::Image, ir: Option<&escil::esci::job::Image>, 
         (ColorFormat::Rgb48, (0..n).flat_map(|i| [q(r[i]), q(g[i]), q(b[i])].concat()).collect())
     };
     let out = escil::esci::job::Image { width: ow as u32, height: oh as u32, color, resolution: img.resolution, data: bytes };
-    write_tiff(&out, output)?;
+    write_positive(&out, output)?;
     eprintln!("  positive {} x {} px in {:.1} s -> {}", ow, oh, start.elapsed().as_secs_f64(), output.display());
     Ok(())
 }
@@ -1002,6 +1003,14 @@ fn print_frames(det: &filmscan::frames::Detection, dpi: f64) {
         let (l, t, w, h) = f.to_mm(dpi);
         println!("frame {}: --area {l:.1},{t:.1},{w:.1},{h:.1}   ({w:.1} x {h:.1} mm)", i + 1);
     }
+}
+
+/// Write an sRGB-encoded positive with its ICC profile (sRGB or gray).
+fn write_positive(img: &escil::esci::job::Image, path: &std::path::Path) -> Result<()> {
+    let icc = if img.color.samples_per_pixel() == 1 { icc::gray_srgb() } else { icc::srgb() };
+    let file = std::io::BufWriter::new(std::fs::File::create(path).with_context(|| format!("create {}", path.display()))?);
+    tiff::write_with_profile(file, img, Some(&icc))?;
+    Ok(())
 }
 
 fn write_tiff(img: &escil::esci::job::Image, path: &std::path::Path) -> Result<()> {

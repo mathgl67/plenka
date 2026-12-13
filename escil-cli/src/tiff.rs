@@ -16,7 +16,12 @@ const SHORT: u16 = 3;
 const LONG: u16 = 4;
 const RATIONAL: u16 = 5;
 
-pub fn write(mut w: impl Write, img: &Image) -> io::Result<()> {
+pub fn write(w: impl Write, img: &Image) -> io::Result<()> {
+    write_with_profile(w, img, None)
+}
+
+/// As [`write`], embedding an ICC profile (tag 34675) when given.
+pub fn write_with_profile(mut w: impl Write, img: &Image, icc: Option<&[u8]>) -> io::Result<()> {
     let spp = img.color.samples_per_pixel();
     let bps = img.color.bits_per_sample();
     let data_len = u32::try_from(img.data.len()).map_err(|_| io::Error::other("image too large for TIFF"))?;
@@ -31,13 +36,21 @@ pub fn write(mut w: impl Write, img: &Image) -> io::Result<()> {
     extra.extend_from_slice(&img.resolution.to_le_bytes());
     extra.extend_from_slice(&1u32.to_le_bytes());
 
-    const ENTRIES: u16 = 13;
+    let icc_offset = 8 + extra.len() as u32;
+    if let Some(p) = icc {
+        extra.extend_from_slice(p);
+        if extra.len() % 2 == 1 {
+            extra.push(0); // IFDs start on a word boundary
+        }
+    }
+
+    let entries: u16 = if icc.is_some() { 14 } else { 13 };
     let ifd_offset = 8 + extra.len() as u32;
-    let ifd_len = 2 + ENTRIES as u32 * 12 + 4;
+    let ifd_len = 2 + entries as u32 * 12 + 4;
     let data_offset = ifd_offset + ifd_len;
 
     let mut ifd = Vec::new();
-    ifd.extend_from_slice(&ENTRIES.to_le_bytes());
+    ifd.extend_from_slice(&entries.to_le_bytes());
     entry(&mut ifd, 256, LONG, 1, img.width);
     entry(&mut ifd, 257, LONG, 1, img.height);
     if spp == 1 {
@@ -55,6 +68,9 @@ pub fn write(mut w: impl Write, img: &Image) -> io::Result<()> {
     entry(&mut ifd, 283, RATIONAL, 1, res_offset);
     entry(&mut ifd, 284, SHORT, 1, 1); // chunky
     entry(&mut ifd, 296, SHORT, 1, 2); // inches
+    if let Some(p) = icc {
+        entry(&mut ifd, 34675, 7, p.len() as u32, icc_offset); // ICC profile, UNDEFINED
+    }
     ifd.extend_from_slice(&0u32.to_le_bytes());
 
     w.write_all(b"II*\0")?;
