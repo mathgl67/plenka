@@ -242,7 +242,7 @@ pub(crate) struct ConvertArgs {
     pub(crate) frame_size: Option<filmscan::frames::FrameSize>,
     /// Sharpening: unsharp mask on the luminance, amount of detail added
     /// (0 off, 0.5 moderate, 1 the detail doubled). Not on DNG
-    #[arg(long, default_value_t = 0.0, value_parser = non_negative_f32, help_heading = "Sharpness")]
+    #[arg(long, default_value_t = 0.5, value_parser = non_negative_f32, help_heading = "Sharpness")]
     pub(crate) sharpen: f32,
     /// Sharpening radius on the film, in µm (the same look at any
     /// resolution; the V850 resolves about 10 µm)

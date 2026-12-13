@@ -159,7 +159,7 @@ files are skipped, so a glob over the roll works.
 | `--shoulder <knee>` | 0.6 | highlights above it roll off to white; `1` disables it |
 | `--film-gamma` | 0.6 | film contrast: lower gives more contrast |
 | `--black-clip`, `--white-clip` | 0.1 | percent of pixels clipped |
-| `--sharpen <amount>` | 0 | unsharp mask on the luminance (no color fringes): `0.5` moderate, `1` the detail doubled; not on DNG |
+| `--sharpen <amount>` | 0.5 | unsharp mask on the luminance (no color fringes): `0` off, `1` the detail doubled; not on DNG |
 | `--sharpen-radius <µm>` | 10 | radius on the film, so a setting looks the same at any resolution (the V850 resolves about 10 µm) |
 | `--sharpen-threshold` | 0.01 | detail fainter than this is not sharpened, which spares fine grain and noise |
 | `--local 0..1` | 0.5 | local tone, as a printer dodges and burns: large bright and dark areas move towards middle grey, fine detail stays (edge-preserving, no halo around windows): white interiors keep their texture, rooms against a window open up, white skies get their clouds back; `0` turns it off, `1` looks flat |

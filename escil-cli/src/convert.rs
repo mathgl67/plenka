@@ -645,11 +645,11 @@ mod tests {
     }
 
     const GOLDEN: [(&str, u64); 5] = [
-        ("a-pos.tiff", 0x6e649158eaabcb17),
-        ("b-pos.tiff", 0x19ed62e29645e348),
+        ("a-pos.tiff", 0x563aea2d12326f33),
+        ("b-pos.tiff", 0x5a3dcdd8338fa0a6),
         ("a-pos.dng", 0xfe22f0d5434b7c13),
         ("b-pos.dng", 0x5d0edbbf32b44529),
-        ("bw-pos.tiff", 0x8e1c3124039998d3),
+        ("bw-pos.tiff", 0x59bc622527bca99a),
     ];
 
     #[test]
