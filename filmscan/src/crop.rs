@@ -9,6 +9,12 @@
 //! [`picture_bounds`] trims, from each side, the border lines from the
 //! edge, up to [`MAX_TRIM_MM`]; a slightly skewed edge makes a line or two
 //! uneven inside the border: short gaps are allowed.
+//!
+//! Where the picture meets clear film, its own edge is found instead
+//! ([`crate::deskew::edges`]): the innermost straight edge with even clear
+//! film outside. It places the side even when the picture's shadows are as
+//! clear as the film, which the levels cannot tell apart, and the roll's
+//! picture size is taken from the frames with both edges found that way.
 
 use crate::frames::Rect;
 
@@ -31,7 +37,7 @@ const DENSER: f32 = 0.9;
 const CLEARER: f32 = 1.02;
 /// Largest difference from the roll's picture size, in mm, for a frame's
 /// two edges to be believed.
-const SIZE_TOLERANCE_MM: f64 = 0.5;
+const SIZE_TOLERANCE_MM: f64 = 0.2;
 
 fn unblack(v: f32, black: f32) -> f32 {
     ((v - black) / (1.0 - black)).max(0.0)
@@ -63,6 +69,10 @@ pub struct Borders {
     /// Pixels to trim from the left, right, top and bottom; `None` where no
     /// border was found.
     pub sides: [Option<usize>; 4],
+    /// Which sides were placed by the picture's own edge against clear
+    /// film (see [`crate::deskew::edges`]), rather than by flat lines,
+    /// which can leave the film's rebate.
+    pub at_edge: [bool; 4],
 }
 
 impl Borders {
@@ -76,6 +86,9 @@ impl Borders {
     /// - both edges found and the size right: as found;
     /// - both found but the picture too small (a flat sky taken for a
     ///   border): the smaller trim kept, the other edge at the size;
+    /// - both found but the picture too large (the film's rebate left in):
+    ///   the picture's own edge kept, the other at the size; with neither
+    ///   or both such, the excess shared;
     /// - one edge found: the other at the size from it;
     /// - none: the size centred (`scan-frames` centres its margin).
     ///
@@ -84,11 +97,22 @@ impl Borders {
         let px = self.dpi / 25.4;
         let max = (MAX_TRIM_MM * px) as usize;
         let tol = SIZE_TOLERANCE_MM * px;
-        let axis = |n: usize, a: Option<usize>, b: Option<usize>, size: Option<f64>| -> (usize, usize) {
+        let axis = |n: usize, a: Option<usize>, b: Option<usize>, exact: (bool, bool), size: Option<f64>| -> (usize, usize) {
             let fits = |t: f64| (t >= 0.0 && t <= max as f64).then_some(t.round() as usize);
             let Some(s) = size.map(|s| s * px) else { return (a.unwrap_or(0), b.unwrap_or(0)) };
             let rest = n as f64 - s;
             match (a, b) {
+                (Some(a), Some(b)) if (n - a - b) as f64 > s + tol => match exact {
+                    (true, false) => (a, fits(rest - a as f64).unwrap_or(b)),
+                    (false, true) => (fits(rest - b as f64).unwrap_or(a), b),
+                    _ => {
+                        let extra = (n - a - b) as f64 - s;
+                        match (fits(a as f64 + extra / 2.0), fits(b as f64 + extra / 2.0)) {
+                            (Some(a2), Some(b2)) => (a2, b2),
+                            _ => (a, b),
+                        }
+                    }
+                },
                 (Some(a), Some(b)) if (n - a - b) as f64 >= s - tol => (a, b),
                 (Some(a), Some(b)) if a <= b => (a, fits(rest - a as f64).unwrap_or(b)),
                 (Some(a), Some(b)) => (fits(rest - b as f64).unwrap_or(a), b),
@@ -98,8 +122,9 @@ impl Borders {
             }
         };
         let [l, r, t, b] = self.sides;
-        let (left, right) = axis(self.width, l, r, size.0);
-        let (top, bottom) = axis(self.height, t, b, size.1);
+        let e = self.at_edge;
+        let (left, right) = axis(self.width, l, r, (e[0], e[1]), size.0);
+        let (top, bottom) = axis(self.height, t, b, (e[2], e[3]), size.1);
         if left + right >= self.width || top + bottom >= self.height {
             return Rect { x: 0, y: 0, width: self.width, height: self.height };
         }
@@ -108,8 +133,9 @@ impl Borders {
 }
 
 /// The picture size of a roll, width and height in mm: the median over the
-/// frames where both edges of that axis were found (at least two frames).
-/// All frames of a roll come from one camera gate.
+/// frames where both edges of that axis were found (at least two frames),
+/// the frames whose two edges are the picture's own when there are two of
+/// them. All frames of a roll come from one camera gate.
 pub fn picture_size(frames: &[Borders]) -> (Option<f64>, Option<f64>) {
     let median = |v: &mut Vec<f64>| {
         v.sort_by(|a, b| a.total_cmp(b));
@@ -119,16 +145,19 @@ pub fn picture_size(frames: &[Borders]) -> (Option<f64>, Option<f64>) {
         (Some(a), Some(c)) if a + c < n => Some((n - a - c) as f64 * 25.4 / b.dpi),
         _ => None,
     };
-    let mut w: Vec<f64> = frames.iter().filter_map(|b| mm(b, b.width, 0)).collect();
-    let mut h: Vec<f64> = frames.iter().filter_map(|b| mm(b, b.height, 2)).collect();
-    (median(&mut w), median(&mut h))
+    let axis = |n: fn(&Borders) -> usize, i: usize| {
+        let exact: Vec<f64> = frames.iter().filter(|b| b.at_edge[i] && b.at_edge[i + 1]).filter_map(|b| mm(b, n(b), i)).collect();
+        let mut v = if exact.len() >= 2 { exact } else { frames.iter().filter_map(|b| mm(b, n(b), i)).collect() };
+        median(&mut v)
+    };
+    (axis(|b| b.width, 0), axis(|b| b.height, 2))
 }
 
 /// The borders around the picture in a frame scan of `w` x `h` pixels at
 /// `dpi`: linear transmission planes (1 or 3) with the scanner's `black`
 /// level per channel.
 pub fn borders(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -> Borders {
-    let none = Borders { width: w, height: h, dpi, sides: [None; 4] };
+    let none = Borders { width: w, height: h, dpi, sides: [None; 4], at_edge: [false; 4] };
     if w < 20 || h < 20 || planes.is_empty() {
         return none;
     }
@@ -185,7 +214,21 @@ pub fn borders(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -
         }
         last.map(|l| (l + step + soft).min(limit))
     };
-    Borders { sides: [trim(&col, w, false), trim(&col, w, true), trim(&row, h, false), trim(&row, h, true)], ..none }
+    // Where the picture's edge against clear film is found, it places the
+    // side; elsewhere (the holder right against the picture), the flat
+    // lines do.
+    let found = crate::deskew::edges(planes, w, h, dpi, black);
+    let at_edge = |side: usize, n: usize| found[side].map(|e| (e.inner().ceil() as usize + soft).min(max.min(n / 4)));
+    Borders {
+        at_edge: std::array::from_fn(|i| found[i].is_some()),
+        sides: [
+            at_edge(0, w).or_else(|| trim(&col, w, false)),
+            at_edge(1, w).or_else(|| trim(&col, w, true)),
+            at_edge(2, h).or_else(|| trim(&row, h, false)),
+            at_edge(3, h).or_else(|| trim(&row, h, true)),
+        ],
+        ..none
+    }
 }
 
 /// The picture in a frame scan, from that frame alone.
@@ -251,7 +294,7 @@ mod tests {
     fn the_roll_s_picture_size_places_missing_edges() {
         // 300 dpi: 11.8 px a mm. Three frames 200 x 150 px with a picture
         // of 180 x 130 px (15.2 x 11.0 mm).
-        let b = |sides| Borders { width: 200, height: 150, dpi: 300.0, sides };
+        let b = |sides| Borders { width: 200, height: 150, dpi: 300.0, sides, at_edge: [false; 4] };
         let roll = [
             b([Some(10), Some(10), Some(10), Some(10)]),
             b([Some(12), Some(8), Some(9), Some(11)]),
@@ -268,6 +311,34 @@ mod tests {
         // One frame or none with both edges: no size.
         assert_eq!(picture_size(&roll[2..]), (None, None));
         assert_eq!(roll[2].rect(), Rect { x: 10, y: 25, width: 190, height: 115 });
+    }
+
+    #[test]
+    fn the_picture_s_edge_places_a_side_the_levels_cannot() {
+        // 1000 dpi: holder 20 px, clear film to 60 px, then a picture whose
+        // middle has highlights as clear as the film: the flat lines of
+        // clear film are not "clearer than the picture", the edge is seen.
+        let (w, h) = (1200, 900);
+        let p: Vec<f32> = (0..w * h)
+            .map(|i| {
+                let (x, y) = (i % w, i / w);
+                let d = x.min(y).min(w - 1 - x).min(h - 1 - y);
+                if d < 20 {
+                    0.001
+                } else if d < 60 {
+                    0.8
+                } else if (500..700).contains(&x) && (350..550).contains(&y) {
+                    0.85
+                } else {
+                    0.35 + 0.1 * ((x as f32 * 0.07).sin() * (y as f32 * 0.05).cos())
+                }
+            })
+            .collect();
+        let b = borders(&[&p], w, h, 1000.0, &[0.0]);
+        for (i, side) in b.sides.iter().enumerate() {
+            let t = side.unwrap();
+            assert!(b.at_edge[i] && (60..=72).contains(&t), "side {i}: {t}");
+        }
     }
 
     #[test]

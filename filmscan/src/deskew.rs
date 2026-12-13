@@ -26,6 +26,8 @@ pub const MIN_DEGREES: f64 = 0.05;
 const BAND_MM: f64 = 1.0;
 /// How far past the crop's largest trim an edge is searched, in mm.
 const MARGIN_MM: f64 = 0.3;
+/// The span an edge's gradient is measured over, in mm.
+const GRADIENT_MM: f64 = 0.03;
 /// An edge is strong from this share of the band's strongest gradient.
 const PEAK: f32 = 0.15;
 /// Clear film, relative to the film base: outside the picture's edge,
@@ -108,11 +110,32 @@ impl Skew {
     }
 }
 
-/// The lean of the picture in a frame scan. `planes` are linear
-/// transmission (1 or 3) with the scanner's `black` per channel.
-pub fn measure(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -> Skew {
+/// The picture's edge on one side of a frame scan, as a line across the
+/// side: `s` pixels in from the scan's edge at `t` pixels along it is
+/// `start + slope * t` (`t` runs down the left and right sides, rightwards
+/// along the top and bottom ones).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Edge {
+    pub start: f64,
+    pub slope: f64,
+    /// The side's length, in pixels.
+    pub len: f64,
+}
+
+impl Edge {
+    /// How far in the edge reaches, at its innermost end.
+    pub fn inner(&self) -> f64 {
+        self.start.max(self.start + self.slope * self.len)
+    }
+}
+
+/// The picture's edges in a frame scan, left, right, top and bottom: the
+/// innermost straight edge with even clear film outside, on each side
+/// where there is one. `planes` are linear transmission (1 or 3) with the
+/// scanner's `black` per channel.
+pub fn edges(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -> [Option<Edge>; 4] {
     if planes.is_empty() || w < 40 || h < 40 {
-        return Skew::default();
+        return [None; 4];
     }
     let px = dpi / 25.4;
     // Transmission relative to the film base (clear film about 1, the
@@ -121,11 +144,12 @@ pub fn measure(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -
     let bases = crate::crop::bases(planes, black, step * step);
     let at = |x: usize, y: usize| -> f32 { planes.iter().enumerate().map(|(c, p)| unblack(p[y * w + x], black[c]) / bases[c]).sum::<f32>() / planes.len() as f32 };
     let band = ((BAND_MM * px).round() as usize).max(2);
+    let span = ((GRADIENT_MM * px).round() as usize).max(1);
     let margin = ((MAX_TRIM_MM + MARGIN_MM) * px).round() as usize;
     let tol = INLIER_MM * px;
     // Side 0..4: left, right, top, bottom. Along a side, `t` runs over its
     // length and `s` inwards from its edge.
-    let lean = |side: usize| -> Option<f64> {
+    let edge = |side: usize| -> Option<Edge> {
         let (len, depth) = if side < 2 { (h, w) } else { (w, h) };
         let pixel = |t: usize, s: usize| -> f32 {
             match side {
@@ -148,16 +172,27 @@ pub fn measure(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -
         while t0 + band <= len - len / 10 {
             // The band's profile across the edge, averaged along it.
             let profile: Vec<f32> = (lo..hi).map(|s| (t0..t0 + band).map(|t| pixel(t, s)).sum::<f32>() / band as f32).collect();
-            let grad: Vec<f32> = (1..profile.len() - 1).map(|i| (profile[i + 1] - profile[i - 1]).abs()).collect();
-            let top = grad.iter().copied().fold(0.0f32, f32::max);
-            let mut edges = Vec::new();
-            for i in 1..grad.len().saturating_sub(1) {
-                if top > 0.0 && grad[i] >= PEAK * top && grad[i] >= grad[i - 1] && grad[i] > grad[i + 1] {
-                    // Sub-pixel: a parabola through the peak and its neighbours.
-                    let (a, b, c) = (grad[i - 1] as f64, grad[i] as f64, grad[i + 1] as f64);
-                    let d = a - 2.0 * b + c;
-                    let off = if d.abs() > 1e-12 { (0.5 * (a - c) / d).clamp(-0.5, 0.5) } else { 0.0 };
-                    edges.push((lo + 1 + i) as f64 + off);
+            // Edges are the gradient's peaks, measured over one pixel (sharp
+            // edges close together stay apart) and over a span on the film
+            // (a soft edge, the gate far from the film, stands out too).
+            let mut edges: Vec<f64> = Vec::new();
+            for k in [1, span] {
+                let grad: Vec<f32> = (1..profile.len() - 1).map(|i| (profile[(i + k).min(profile.len() - 1)] - profile[i.saturating_sub(k)]).abs()).collect();
+                let top = grad.iter().copied().fold(0.0f32, f32::max);
+                for i in 1..grad.len().saturating_sub(1) {
+                    if top > 0.0 && grad[i] >= PEAK * top && grad[i] >= grad[i - 1] && grad[i] > grad[i + 1] {
+                        // Sub-pixel: a parabola through the peak and its neighbours.
+                        let (a, b, c) = (grad[i - 1] as f64, grad[i] as f64, grad[i + 1] as f64);
+                        let d = a - 2.0 * b + c;
+                        let off = if d.abs() > 1e-12 { (0.5 * (a - c) / d).clamp(-0.5, 0.5) } else { 0.0 };
+                        let e = (lo + 1 + i) as f64 + off;
+                        if edges.iter().all(|x| (x - e).abs() > 1.0) {
+                            edges.push(e);
+                        }
+                    }
+                }
+                if span <= 1 {
+                    break;
                 }
             }
             bands.push((t0 as f64 + band as f64 / 2.0, edges));
@@ -229,7 +264,16 @@ pub fn measure(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -
             (CLEAR_FILM..=GLASS).contains(&o) && o > CLEARER * i && spread <= EVEN * o
         };
         let (_, on) = lines.into_iter().find(|(_, on)| clear_outside(on))?;
-        let (_, slope, _) = fit(&on, tol)?;
+        let (start, slope, _) = fit(&on, tol)?;
+        Some(Edge { start, slope, len: len as f64 })
+    };
+    std::array::from_fn(edge)
+}
+
+/// The lean of the picture in a frame scan, from its [`edges`].
+pub fn measure(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -> Skew {
+    let lean = |(side, e): (usize, Option<Edge>)| -> Option<f64> {
+        let slope = e?.slope;
         // `s` grows inwards. Turned clockwise by θ on screen, the top edge
         // goes down to the right (s rises with t: +θ), the bottom one too
         // (s falls: -θ), the left edge goes left downwards (-θ), the right
@@ -242,7 +286,8 @@ pub fn measure(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -
             _ => -deg,
         })
     };
-    let sides: [Option<f64>; 4] = std::array::from_fn(lean);
+    let found = edges(planes, w, h, dpi, black);
+    let sides: [Option<f64>; 4] = std::array::from_fn(|side| lean((side, found[side])));
     // An axis: the mean of its two sides when they agree, or its one side.
     let axis = |a: Option<f64>, b: Option<f64>| -> f64 {
         let v = match (a, b) {
