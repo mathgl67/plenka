@@ -74,9 +74,12 @@ Five crates (Cargo workspace):
   `fit_to_size` splits touching frames, adds blank ones and sheets are
   one frame; without it detection is unchanged.
 - **`crop`:** the picture in a frame scan (`--crop auto`): the picture's
-  edge against clear film (`deskew::edges`) where found, else border lines
-  that are flat and denser or clearer than the picture's middle; a roll's
-  frames share one picture size (`picture_size`, `Borders::place`).
+  edge against clear film (`deskew::sides`) where found, else border lines
+  that are flat and denser or clearer than the picture's middle, and at
+  least past the holder's edge where the holder covers the picture (a
+  straight edge with a much darker outside: the 120 holder's lip and its
+  uneven shadow); a roll's frames share one picture size (`picture_size`,
+  `Borders::place`), never placed back over the holder (`Borders::holder`).
   `convert_roll` measures the borders in its analysis pass and places
   them in the render pass; the converter's unit tests use `--crop none`.
 - **`negative`:** conversion in density space.

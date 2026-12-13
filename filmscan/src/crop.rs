@@ -73,6 +73,10 @@ pub struct Borders {
     /// film (see [`crate::deskew::edges`]), rather than by flat lines,
     /// which can leave the film's rebate.
     pub at_edge: [bool; 4],
+    /// Pixels trimmed at least, where the holder covers the picture's edge
+    /// (see [`crate::deskew::Side::holder`]): the picture is never placed
+    /// past it, whatever the roll's picture size.
+    pub holder: [Option<usize>; 4],
 }
 
 impl Borders {
@@ -125,6 +129,8 @@ impl Borders {
         let e = self.at_edge;
         let (left, right) = axis(self.width, l, r, (e[0], e[1]), size.0);
         let (top, bottom) = axis(self.height, t, b, (e[2], e[3]), size.1);
+        let [hl, hr, ht, hb] = self.holder.map(|v| v.unwrap_or(0));
+        let (left, right, top, bottom) = (left.max(hl), right.max(hr), top.max(ht), bottom.max(hb));
         if left + right >= self.width || top + bottom >= self.height {
             return Rect { x: 0, y: 0, width: self.width, height: self.height };
         }
@@ -157,7 +163,7 @@ pub fn picture_size(frames: &[Borders]) -> (Option<f64>, Option<f64>) {
 /// `dpi`: linear transmission planes (1 or 3) with the scanner's `black`
 /// level per channel.
 pub fn borders(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -> Borders {
-    let none = Borders { width: w, height: h, dpi, sides: [None; 4], at_edge: [false; 4] };
+    let none = Borders { width: w, height: h, dpi, sides: [None; 4], at_edge: [false; 4], holder: [None; 4] };
     if w < 20 || h < 20 || planes.is_empty() {
         return none;
     }
@@ -217,16 +223,27 @@ pub fn borders(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -
     // Where the picture's edge against clear film is found, it places the
     // side; elsewhere (the holder right against the picture), the flat
     // lines do.
-    let found = crate::deskew::edges(planes, w, h, dpi, black);
-    let at_edge = |side: usize, n: usize| found[side].map(|e| (e.inner().ceil() as usize + soft).min(max.min(n / 4)));
+    // Where the holder covers the picture's edge, the side is at least
+    // past the holder's edge.
+    let found = crate::deskew::sides(planes, w, h, dpi, black);
+    let past = |e: Option<crate::deskew::Edge>, n: usize| e.map(|e| (e.inner().ceil() as usize + soft).min(max.min(n / 4)));
+    let holder: [Option<usize>; 4] = std::array::from_fn(|i| past(found[i].holder, if i < 2 { w } else { h }));
+    let side = |i: usize, n: usize, flat: Option<usize>| match past(found[i].clear, n) {
+        Some(s) => Some(s),
+        None => match (flat, holder[i]) {
+            (Some(f), Some(hd)) => Some(f.max(hd)),
+            (f, hd) => f.or(hd),
+        },
+    };
     Borders {
-        at_edge: std::array::from_fn(|i| found[i].is_some()),
+        at_edge: std::array::from_fn(|i| found[i].clear.is_some()),
         sides: [
-            at_edge(0, w).or_else(|| trim(&col, w, false)),
-            at_edge(1, w).or_else(|| trim(&col, w, true)),
-            at_edge(2, h).or_else(|| trim(&row, h, false)),
-            at_edge(3, h).or_else(|| trim(&row, h, true)),
+            side(0, w, trim(&col, w, false)),
+            side(1, w, trim(&col, w, true)),
+            side(2, h, trim(&row, h, false)),
+            side(3, h, trim(&row, h, true)),
         ],
+        holder,
         ..none
     }
 }
@@ -294,7 +311,7 @@ mod tests {
     fn the_roll_s_picture_size_places_missing_edges() {
         // 300 dpi: 11.8 px a mm. Three frames 200 x 150 px with a picture
         // of 180 x 130 px (15.2 x 11.0 mm).
-        let b = |sides| Borders { width: 200, height: 150, dpi: 300.0, sides, at_edge: [false; 4] };
+        let b = |sides| Borders { width: 200, height: 150, dpi: 300.0, sides, at_edge: [false; 4], holder: [None; 4] };
         let roll = [
             b([Some(10), Some(10), Some(10), Some(10)]),
             b([Some(12), Some(8), Some(9), Some(11)]),
@@ -339,6 +356,41 @@ mod tests {
             let t = side.unwrap();
             assert!(b.at_edge[i] && (60..=72).contains(&t), "side {i}: {t}");
         }
+    }
+
+    #[test]
+    fn the_holder_over_the_picture_is_never_kept() {
+        // 1000 dpi, as the V850's 120 holder on the left: black to 30 px,
+        // its translucent ridges to 55, its lip's shadow to 90 (dark, uneven
+        // down the side), then the picture. Elsewhere clear film.
+        let (w, h) = (1200, 900);
+        let p: Vec<f32> = (0..w * h)
+            .map(|i| {
+                let (x, y) = (i % w, i / w);
+                let d = y.min(w - 1 - x).min(h - 1 - y);
+                if x < 30 {
+                    0.001
+                } else if x < 55 {
+                    0.1 + 0.05 * ((x % 6) as f32 / 6.0)
+                } else if x < 90 {
+                    0.02 + 0.06 * (y as f32 / h as f32)
+                } else if d < 20 {
+                    0.001
+                } else if d < 60 {
+                    0.8
+                } else {
+                    0.35 + 0.1 * ((x as f32 * 0.07).sin() * (y as f32 * 0.05).cos())
+                }
+            })
+            .collect();
+        let b = borders(&[&p], w, h, 1000.0, &[0.0]);
+        let left = b.sides[0].unwrap();
+        assert!(!b.at_edge[0] && (90..=102).contains(&left), "{:?}", b);
+        assert_eq!(b.holder[0], Some(left));
+        assert!(b.holder[1..].iter().all(Option::is_none) && b.at_edge[1..].iter().all(|&e| e), "{:?}", b);
+        // A roll's larger picture does not bring the shadow back.
+        let size = Some(b.rect().width as f64 * 25.4 / 1000.0 + 1.0);
+        assert_eq!(b.place((size, None)).x, left);
     }
 
     #[test]

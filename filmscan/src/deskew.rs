@@ -39,6 +39,10 @@ const CLEARER: f32 = 1.3;
 const EVEN: f32 = 0.1;
 /// Brighter than the film base by this: the bare glass, not film.
 const GLASS: f32 = 1.3;
+/// The holder's edge: outside it, darker than the picture inside by this
+/// factor at least, along most of the edge (upper quartile): the holder's
+/// lip, or its shadow, which need not be even.
+const HOLDER: f32 = 0.4;
 /// Largest distance of a band's edge from the fitted line, in mm.
 const INLIER_MM: f64 = 0.05;
 /// Share of the bands that must lie on the line.
@@ -134,8 +138,25 @@ impl Edge {
 /// where there is one. `planes` are linear transmission (1 or 3) with the
 /// scanner's `black` per channel.
 pub fn edges(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -> [Option<Edge>; 4] {
+    sides(planes, w, h, dpi, black).map(|s| s.clear)
+}
+
+/// What bounds the picture on one side of a frame scan.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Side {
+    /// The picture's edge against clear film (see [`edges`]).
+    pub clear: Option<Edge>,
+    /// Where there is none: the holder's edge over the picture, the
+    /// innermost straight edge with an even outside much darker than the
+    /// picture inside (the holder's lip or its shadow, where the holder
+    /// covers the picture's edge). Not the picture's lean: the holder's.
+    pub holder: Option<Edge>,
+}
+
+/// Each side's edges, left, right, top and bottom (see [`Side`]).
+pub fn sides(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -> [Side; 4] {
     if planes.is_empty() || w < 40 || h < 40 {
-        return [None; 4];
+        return [Side::default(); 4];
     }
     let px = dpi / 25.4;
     // Transmission relative to the film base (clear film about 1, the
@@ -149,7 +170,7 @@ pub fn edges(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -> 
     let tol = INLIER_MM * px;
     // Side 0..4: left, right, top, bottom. Along a side, `t` runs over its
     // length and `s` inwards from its edge.
-    let edge = |side: usize| -> Option<Edge> {
+    let edge = |side: usize| -> Side {
         let (len, depth) = if side < 2 { (h, w) } else { (w, h) };
         let pixel = |t: usize, s: usize| -> f32 {
             match side {
@@ -164,7 +185,7 @@ pub fn edges(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -> 
         let (lo, hi) = (0, margin);
         let hi = hi.min(depth / 4);
         if hi <= lo + 4 {
-            return None;
+            return Side::default();
         }
         // Every strong edge of each band: (t along the side, s across).
         let mut bands: Vec<(f64, Vec<f64>)> = Vec::new();
@@ -199,7 +220,7 @@ pub fn edges(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -> 
             t0 += band;
         }
         if bands.len() < MIN_BANDS {
-            return None;
+            return Side::default();
         }
         // The straight edges: lines through an edge of two bands far apart
         // that most bands have an edge on. The picture's is the innermost
@@ -240,7 +261,9 @@ pub fn edges(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -> 
         lines.sort_by(|a, b| b.0.total_cmp(&a.0));
         let off = ((0.05 * px).round() as usize).max(2);
         let deep = ((0.15 * px).round() as usize).max(off + 2);
-        let clear_outside = |on: &[(f64, f64)]| -> bool {
+        // Outside and inside levels of a line, the medians over its bands,
+        // and the quartiles outside.
+        let levels = |on: &[(f64, f64)]| -> Option<(f32, f32, [f32; 2])> {
             let (mut out, mut inn) = (Vec::new(), Vec::new());
             for &(t, s) in on {
                 let (t, s) = (t as usize, s.round() as usize);
@@ -252,20 +275,23 @@ pub fn edges(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -> 
                 inn.push(mean(s + off..s + deep));
             }
             if out.is_empty() {
-                return false;
+                return None;
             }
             let med = |v: &mut Vec<f32>| {
                 v.sort_by(|a, b| a.total_cmp(b));
                 v[v.len() / 2]
             };
-            // Clear film is even along the edge; a picture is not.
             let (o, i) = (med(&mut out), med(&mut inn));
-            let spread = out[out.len() * 3 / 4] - out[out.len() / 4];
-            (CLEAR_FILM..=GLASS).contains(&o) && o > CLEARER * i && spread <= EVEN * o
+            Some((o, i, [out[out.len() / 4], out[out.len() * 3 / 4]]))
         };
-        let (_, on) = lines.into_iter().find(|(_, on)| clear_outside(on))?;
-        let (start, slope, _) = fit(&on, tol)?;
-        Some(Edge { start, slope, len: len as f64 })
+        // Clear film is even along the edge; a picture is not.
+        let clear_outside = |on: &[(f64, f64)]| levels(on).is_some_and(|(o, i, [q1, q3])| (CLEAR_FILM..=GLASS).contains(&o) && o > CLEARER * i && q3 - q1 <= EVEN * o);
+        // The holder is much darker than the picture all along.
+        let holder_outside = |on: &[(f64, f64)]| levels(on).is_some_and(|(_, i, [_, q3])| q3 < HOLDER * i);
+        let line = |on: &[(f64, f64)]| fit(on, tol).map(|(start, slope, _)| Edge { start, slope, len: len as f64 });
+        let clear = lines.iter().find(|(_, on)| clear_outside(on)).and_then(|(_, on)| line(on));
+        let holder = if clear.is_some() { None } else { lines.iter().find(|(_, on)| holder_outside(on)).and_then(|(_, on)| line(on)) };
+        Side { clear, holder }
     };
     std::array::from_fn(edge)
 }
