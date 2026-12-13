@@ -122,3 +122,153 @@ pub fn read(path: &std::path::Path) -> io::Result<Image> {
     let data = d.get(off..off + len).ok_or_else(|| bad("truncated pixel data"))?.to_vec();
     Ok(Image { width: w, height: h, color, resolution: res, data })
 }
+
+/// One TIFF tag value for [`write_ifd`].
+enum Val {
+    Short(Vec<u16>),
+    Long(Vec<u32>),
+    Byte(Vec<u8>),
+    Ascii(String),
+    Rational(Vec<(u32, u32)>),
+    SRational(Vec<(i32, i32)>),
+}
+
+impl Val {
+    fn kind(&self) -> u16 {
+        match self {
+            Val::Byte(_) => 1,
+            Val::Ascii(_) => 2,
+            Val::Short(_) => 3,
+            Val::Long(_) => 4,
+            Val::Rational(_) => 5,
+            Val::SRational(_) => 10,
+        }
+    }
+
+    fn bytes(&self) -> (u32, Vec<u8>) {
+        match self {
+            Val::Byte(v) => (v.len() as u32, v.clone()),
+            Val::Ascii(s) => {
+                let mut b = s.as_bytes().to_vec();
+                b.push(0);
+                (b.len() as u32, b)
+            }
+            Val::Short(v) => (v.len() as u32, v.iter().flat_map(|x| x.to_le_bytes()).collect()),
+            Val::Long(v) => (v.len() as u32, v.iter().flat_map(|x| x.to_le_bytes()).collect()),
+            Val::Rational(v) => (v.len() as u32, v.iter().flat_map(|(n, d)| [n.to_le_bytes(), d.to_le_bytes()].concat()).collect()),
+            Val::SRational(v) => (v.len() as u32, v.iter().flat_map(|(n, d)| [n.to_le_bytes(), d.to_le_bytes()].concat()).collect()),
+        }
+    }
+}
+
+/// Write a little-endian TIFF with one IFD and one strip: `tags` (sorted
+/// here; StripOffsets and StripByteCounts are added) and `pixels`.
+fn write_ifd(mut w: impl Write, mut tags: Vec<(u16, Val)>, pixels: &[u8]) -> io::Result<()> {
+    tags.push((273, Val::Long(vec![0]))); // patched below
+    tags.push((279, Val::Long(vec![pixels.len() as u32])));
+    tags.sort_by_key(|t| t.0);
+    let ifd_len = 2 + 12 * tags.len() + 4;
+    let mut extra = Vec::new();
+    let extra_start = 8 + ifd_len;
+    let mut entries = Vec::new();
+    let mut strip_entry = 0;
+    for (tag, val) in &tags {
+        let (count, bytes) = val.bytes();
+        let field = if bytes.len() <= 4 {
+            let mut f = bytes.clone();
+            f.resize(4, 0);
+            f
+        } else {
+            if extra.len() % 2 == 1 {
+                extra.push(0);
+            }
+            let off = (extra_start + extra.len()) as u32;
+            extra.extend_from_slice(&bytes);
+            off.to_le_bytes().to_vec()
+        };
+        if *tag == 273 {
+            strip_entry = entries.len();
+        }
+        entries.push((*tag, val.kind(), count, field));
+    }
+    if extra.len() % 2 == 1 {
+        extra.push(0);
+    }
+    let data_offset = (extra_start + extra.len()) as u32;
+    entries[strip_entry].3 = data_offset.to_le_bytes().to_vec();
+    w.write_all(b"II*\0")?;
+    w.write_all(&8u32.to_le_bytes())?;
+    w.write_all(&(entries.len() as u16).to_le_bytes())?;
+    for (tag, kind, count, field) in entries {
+        w.write_all(&tag.to_le_bytes())?;
+        w.write_all(&kind.to_le_bytes())?;
+        w.write_all(&count.to_le_bytes())?;
+        w.write_all(&field)?;
+    }
+    w.write_all(&0u32.to_le_bytes())?;
+    w.write_all(&extra)?;
+    w.write_all(pixels)?;
+    w.flush()
+}
+
+/// Linear DNG (LinearRaw, 16 bits): gray (1 channel) or RGB in linear sRGB
+/// primaries, D65. `baseline_exposure`: stops the raw converter adds by
+/// default (DNG BaselineExposure).
+pub fn write_dng(w: impl Write, width: u32, height: u32, channels: u32, data: &[u16], dpi: u32, baseline_exposure: f32) -> io::Result<()> {
+    let pixels: Vec<u8> = data.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let srat = |v: f32| ((v * 10000.0).round() as i32, 10000);
+    let mut tags = vec![
+        (254, Val::Long(vec![0])),
+        (256, Val::Long(vec![width])),
+        (257, Val::Long(vec![height])),
+        (258, Val::Short(vec![16; channels as usize])),
+        (259, Val::Short(vec![1])),
+        (262, Val::Short(vec![34892])), // LinearRaw
+        (271, Val::Ascii("escil".into())),
+        (272, Val::Ascii("film scan".into())),
+        (274, Val::Short(vec![1])),
+        (277, Val::Short(vec![channels as u16])),
+        (278, Val::Long(vec![height])),
+        (282, Val::Rational(vec![(dpi, 1)])),
+        (283, Val::Rational(vec![(dpi, 1)])),
+        (284, Val::Short(vec![1])),
+        (296, Val::Short(vec![2])),
+        (305, Val::Ascii(format!("escil {}", env!("CARGO_PKG_VERSION")))),
+        (50706, Val::Byte(vec![1, 4, 0, 0])), // DNGVersion
+        (50707, Val::Byte(vec![1, 1, 0, 0])), // DNGBackwardVersion
+        (50708, Val::Ascii("escil film scan".into())), // UniqueCameraModel
+        (50714, Val::Long(vec![0; channels as usize])), // BlackLevel
+        (50717, Val::Long(vec![65535; channels as usize])), // WhiteLevel
+        (50730, Val::SRational(vec![srat(baseline_exposure)])), // BaselineExposure
+    ];
+    if channels == 3 {
+        // XYZ (D65) to linear sRGB: the "camera" is linear sRGB.
+        let m = [3.2406f32, -1.5372, -0.4986, -0.9689, 1.8758, 0.0415, 0.0557, -0.2040, 1.0570];
+        tags.push((50721, Val::SRational(m.iter().map(|&v| srat(v)).collect()))); // ColorMatrix1
+        tags.push((50778, Val::Short(vec![21]))); // CalibrationIlluminant1: D65
+        tags.push((50728, Val::Rational(vec![(1, 1); 3]))); // AsShotNeutral
+    }
+    write_ifd(w, tags, &pixels)
+}
+
+#[cfg(test)]
+mod dng_tests {
+    #[test]
+    fn dng_is_a_valid_tiff() {
+        let mut out = Vec::new();
+        super::write_dng(&mut out, 2, 1, 3, &[1, 2, 3, 4, 5, 6], 2400, 1.5).unwrap();
+        assert_eq!(&out[..4], b"II*\0");
+        let ifd = u32::from_le_bytes(out[4..8].try_into().unwrap()) as usize;
+        let n = u16::from_le_bytes(out[ifd..ifd + 2].try_into().unwrap()) as usize;
+        let tags: Vec<u16> = (0..n).map(|i| u16::from_le_bytes(out[ifd + 2 + 12 * i..ifd + 4 + 12 * i].try_into().unwrap())).collect();
+        assert!(tags.windows(2).all(|w| w[0] < w[1]), "tags sorted");
+        for t in [262, 50706, 50708, 50721, 50730] {
+            assert!(tags.contains(&t), "tag {t}");
+        }
+        // The strip holds the samples, last in the file.
+        let e = ifd + 2 + 12 * tags.iter().position(|&t| t == 273).unwrap();
+        let off = u32::from_le_bytes(out[e + 8..e + 12].try_into().unwrap()) as usize;
+        assert_eq!(off + 12, out.len());
+        assert_eq!(&out[off..off + 4], &[1, 0, 2, 0]);
+    }
+}

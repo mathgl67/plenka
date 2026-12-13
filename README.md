@@ -118,7 +118,21 @@ files are skipped, so a glob over the roll works.
 | `--black r,g,b` | measured | scanner black level; `scan-frames` measures it on the holder |
 | `--ice-width`, `--ice-threshold` | 0.4 mm, 0.08 | infrared cleaning |
 | `--dust`, `--dust-size`, `--dust-strength` | | B&W dust removal |
-| `--out-depth 8` | 16 | bits per sample |
+| `--out-depth 8` | 16 | bits per sample (TIFF) |
+| `--format tiff\|jpeg\|dng` | from `-o`, else tiff | file format of the positives; `-o photo.jpg` picks JPEG |
+| `--jpeg-quality` | 92 | JPEG quality |
+
+Output formats:
+
+- **TIFF**: 8 or 16 bits, sRGB (or gray) ICC profile.
+- **JPEG**: 8 bits, sRGB (or gray) ICC profile.
+- **DNG**: linear DNG (LinearRaw, 16 bits) of the positive *before* the
+  tone curve: film base, balance, infrared/dust cleaning, rotation and
+  mirror applied, but no shoulder or sRGB encoding. The automatic
+  exposure is stored as BaselineExposure, with one stop of headroom above
+  the white point, so Lightroom, darktable or RawTherapee open it like a
+  raw file with full latitude. (Tools that ignore BaselineExposure, like
+  ImageMagick, show it darker.)
 
 A whole roll is analysed together (film base, color balance, exposure),
 like prints made at one enlarger setting; `--per-frame` analyses each

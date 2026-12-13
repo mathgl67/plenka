@@ -346,7 +346,7 @@ fn main() -> Result<()> {
                 if invert {
                     scanned.push(RollFrame {
                         ir: ir.as_ref().map(|_| ir_path(&out)),
-                        output: PathBuf::from(format!("{prefix}-{:02}-positive.tiff", i + 1)),
+                        output: PathBuf::from(format!("{prefix}-{:02}-positive.{}", i + 1, conv.format.unwrap_or(OutFormat::Tiff).ext())),
                         input: out,
                     });
                 }
@@ -367,7 +367,11 @@ fn main() -> Result<()> {
                 .map(|input| RollFrame {
                     input: input.clone(),
                     ir: Some(ir_path(input)).filter(|p| !no_ir && p.exists()),
-                    output: if output.is_dir() { output.join(format!("{}-positive.tiff", stem(input))) } else { output.clone() },
+                    output: if output.is_dir() {
+                        output.join(format!("{}-positive.{}", stem(input), args.format.unwrap_or(OutFormat::Tiff).ext()))
+                    } else {
+                        output.clone()
+                    },
                 })
                 .collect();
             for f in frames.iter().filter(|f| f.ir.is_some()) {
@@ -836,9 +840,17 @@ struct ConvertArgs {
     /// (180,90,180) gives one angle per frame; the last one repeats.
     #[arg(long, default_value = "0", value_delimiter = ',', value_parser = parse_rotation)]
     rotate: Vec<u16>,
-    /// Bits per sample of the positive
+    /// Bits per sample of a TIFF positive
     #[arg(long = "out-depth", default_value_t = 16, value_parser = parse_depth)]
     out_depth: u8,
+    /// Positive file format; by default taken from the -o file name, else
+    /// TIFF. dng: linear DNG before the tone curve (exposure as
+    /// BaselineExposure, 1 stop of headroom), for raw converters
+    #[arg(long, value_enum)]
+    format: Option<OutFormat>,
+    /// JPEG quality (1-100)
+    #[arg(long, default_value_t = 92, value_parser = clap::value_parser!(u8).range(1..=100))]
+    jpeg_quality: u8,
     /// Scanner black level per channel, r,g,b (what the opaque holder reads).
     /// scan-frames measures it on the preview for color negatives.
     #[arg(long, value_parser = parse_rgb)]
@@ -966,12 +978,44 @@ impl ConvertArgs {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+enum OutFormat {
+    Tiff,
+    Jpeg,
+    Dng,
+}
+
+impl OutFormat {
+    fn ext(self) -> &'static str {
+        match self {
+            OutFormat::Tiff => "tiff",
+            OutFormat::Jpeg => "jpg",
+            OutFormat::Dng => "dng",
+        }
+    }
+
+    /// From a file name: .jpg/.jpeg, .dng, anything else TIFF.
+    fn of_path(p: &std::path::Path) -> OutFormat {
+        match p.extension().map(|e| e.to_string_lossy().to_lowercase()).as_deref() {
+            Some("jpg" | "jpeg") => OutFormat::Jpeg,
+            Some("dng") => OutFormat::Dng,
+            _ => OutFormat::Tiff,
+        }
+    }
+}
+
 /// One negative to convert: a linear scan, its infrared pass if any, and
 /// where the positive goes.
 struct RollFrame {
     input: PathBuf,
     ir: Option<PathBuf>,
     output: PathBuf,
+}
+
+impl RollFrame {
+    fn format(&self, a: &ConvertArgs) -> OutFormat {
+        a.format.unwrap_or_else(|| OutFormat::of_path(&self.output))
+    }
 }
 
 /// A frame's linear planes (1 or 3), after infrared cleaning when the frame
@@ -1048,34 +1092,84 @@ fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<()> {
     let render = |i: usize, an: &filmscan::negative::Analysis, img: &escil::esci::job::Image, planes: Vec<Vec<f32>>| -> Result<()> {
         let start = Instant::now();
         let f = &frames[i];
+        let format = f.format(a);
         let (w, h) = (img.width as usize, img.height as usize);
         let black = a.black.unwrap_or([0.0; 3]);
-        let out: Vec<Vec<f32>> = planes.iter().enumerate().map(|(c, p)| an.render(c, p, if planes.len() == 3 { black[c] } else { 0.0 }, &params.tone)).collect();
+        let black_of = |c: usize| if planes.len() == 3 { black[c] } else { 0.0 };
+        let mut out: Vec<Vec<f32>> = planes.iter().enumerate().map(|(c, p)| an.render(c, p, black_of(c), &params.tone)).collect();
+        let mut linear: Option<Vec<Vec<f32>>> =
+            (format == OutFormat::Dng).then(|| planes.iter().enumerate().map(|(c, p)| an.render_linear(c, p, black_of(c), &params.tone)).collect());
         drop(planes);
-        let rot = a.rotation(i);
-        if out.len() == 1 {
-            let mut positive = filmscan::frames::Gray { width: w, height: h, dpi: img.resolution as f64, data: out.into_iter().next().unwrap() };
-            if a.dust {
-                run_dust(&mut positive, &a.dust_args);
+        if out.len() == 1 && a.dust {
+            let mut positive = filmscan::frames::Gray { width: w, height: h, dpi: img.resolution as f64, data: std::mem::take(&mut out[0]) };
+            let rep = run_dust(&mut positive, &a.dust_args);
+            out[0] = positive.data;
+            if let Some(lin) = linear.as_mut() {
+                filmscan::dust::fill(&mut lin[0], w, h, &rep.mask, 0);
             }
-            let (ow, oh, data) = rotate_plane(w, h, mirror_plane(w, positive.data, a.mirror), rot);
-            write_plane(ow, oh, &data, a.out_depth, img.resolution, &f.output)?;
-            eprintln!("  positive {} x {} px in {:.1} s -> {}", ow, oh, start.elapsed().as_secs_f64(), f.output.display());
-            return Ok(());
         }
-        let mut it = out.into_iter().map(|d| rotate_plane(w, h, mirror_plane(w, d, a.mirror), rot));
-        let ((ow, oh, r), (_, _, g), (_, _, b)) = (it.next().unwrap(), it.next().unwrap(), it.next().unwrap());
-        let n = ow * oh;
-        let (color, bytes) = if a.out_depth == 8 {
-            let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-            (ColorFormat::Rgb24, (0..n).flat_map(|i| [q(r[i]), q(g[i]), q(b[i])]).collect::<Vec<u8>>())
-        } else {
-            let q = |v: f32| ((v.clamp(0.0, 1.0) * 65535.0).round() as u16).to_le_bytes();
-            (ColorFormat::Rgb48, (0..n).flat_map(|i| [q(r[i]), q(g[i]), q(b[i])].concat()).collect())
+        let rot = a.rotation(i);
+        let orient = |d: Vec<f32>| rotate_plane(w, h, mirror_plane(w, d, a.mirror), rot);
+        let mut ow_oh = (0, 0);
+        let mut oriented = |planes: Vec<Vec<f32>>| -> Vec<Vec<f32>> {
+            planes
+                .into_iter()
+                .map(|d| {
+                    let (ow, oh, d) = orient(d);
+                    ow_oh = (ow, oh);
+                    d
+                })
+                .collect()
         };
-        let out = escil::esci::job::Image { width: ow as u32, height: oh as u32, color, resolution: img.resolution, data: bytes };
-        write_positive(&out, &f.output)?;
-        eprintln!("  positive {} x {} px in {:.1} s -> {}", ow, oh, start.elapsed().as_secs_f64(), f.output.display());
+        match format {
+            OutFormat::Dng => {
+                drop(out);
+                let lin = oriented(linear.take().unwrap());
+                let (ow, oh) = ow_oh;
+                // One stop of headroom above the white point.
+                let q = |v: f32| ((v / 2.0).clamp(0.0, 1.0) * 65535.0).round() as u16;
+                let ch = lin.len();
+                let data: Vec<u16> = (0..ow * oh).flat_map(|p| lin.iter().map(move |l| q(l[p])).collect::<Vec<u16>>()).collect();
+                let file = std::io::BufWriter::new(std::fs::File::create(&f.output).with_context(|| format!("create {}", f.output.display()))?);
+                tiff::write_dng(file, ow as u32, oh as u32, ch as u32, &data, img.resolution, an.exposure + 1.0)?;
+            }
+            OutFormat::Jpeg => {
+                let out = oriented(out);
+                let (ow, oh) = ow_oh;
+                if ow > 65535 || oh > 65535 {
+                    bail!("{} x {} px is too large for JPEG", ow, oh);
+                }
+                let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+                let ch = out.len();
+                let data: Vec<u8> = (0..ow * oh).flat_map(|p| out.iter().map(move |o| q(o[p])).collect::<Vec<u8>>()).collect();
+                let mut enc = jpeg_encoder::Encoder::new_file(&f.output, a.jpeg_quality).with_context(|| format!("create {}", f.output.display()))?;
+                enc.set_density(jpeg_encoder::PixelDensity::dpi(img.resolution.min(65535) as u16));
+                enc.add_icc_profile(&if ch == 1 { icc::gray_srgb() } else { icc::srgb() }).map_err(|e| anyhow::anyhow!("{e}"))?;
+                let color = if ch == 1 { jpeg_encoder::ColorType::Luma } else { jpeg_encoder::ColorType::Rgb };
+                enc.encode(&data, ow as u16, oh as u16, color).map_err(|e| anyhow::anyhow!("JPEG: {e}"))?;
+            }
+            OutFormat::Tiff => {
+                let out = oriented(out);
+                let (ow, oh) = ow_oh;
+                if out.len() == 1 {
+                    write_plane(ow, oh, &out[0], a.out_depth, img.resolution, &f.output)?;
+                } else {
+                    let (r, g, b) = (&out[0], &out[1], &out[2]);
+                    let n = ow * oh;
+                    let (color, bytes) = if a.out_depth == 8 {
+                        let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+                        (ColorFormat::Rgb24, (0..n).flat_map(|i| [q(r[i]), q(g[i]), q(b[i])]).collect::<Vec<u8>>())
+                    } else {
+                        let q = |v: f32| ((v.clamp(0.0, 1.0) * 65535.0).round() as u16).to_le_bytes();
+                        (ColorFormat::Rgb48, (0..n).flat_map(|i| [q(r[i]), q(g[i]), q(b[i])].concat()).collect())
+                    };
+                    let img = escil::esci::job::Image { width: ow as u32, height: oh as u32, color, resolution: img.resolution, data: bytes };
+                    write_positive(&img, &f.output)?;
+                }
+            }
+        }
+        let (ow, oh) = ow_oh;
+        eprintln!("  positive {} x {} px ({:?}) in {:.1} s -> {}", ow, oh, format, start.elapsed().as_secs_f64(), f.output.display());
         Ok(())
     };
     let collector = |planes: &[Vec<f32>]| {

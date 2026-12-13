@@ -14,3 +14,4 @@ escil.workspace = true
 filmscan.workspace = true
 anyhow.workspace = true
 clap.workspace = true
+jpeg-encoder = "0.7.1"

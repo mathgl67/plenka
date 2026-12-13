@@ -388,6 +388,17 @@ impl Analysis {
         plane.iter().map(|&v| srgb_encode(shoulder(self.linear(c, density(unblack(v, black), base)) * k, tone.shoulder))).collect()
     }
 
+    /// Render one channel scene-linear, before the tone curve: 1 at the
+    /// white point, with `tone.balance` but without exposure or shoulder
+    /// (for raw-like outputs that carry the exposure separately). Values
+    /// above 1 (highlights past the white point) are kept.
+    pub fn render_linear(&self, c: usize, plane: &[f32], black: f32, tone: &Tone) -> Vec<f32> {
+        let balance = if self.bases.len() == 3 { tone.balance[c] } else { 0.0 };
+        let k = 2f32.powf(balance);
+        let base = self.bases[c];
+        plane.iter().map(|&v| (self.linear(c, density(unblack(v, black), base)) * k).max(0.0)).collect()
+    }
+
     fn result(&self, c: usize, data: Vec<f32>) -> BwResult {
         BwResult { data, base: self.bases[c], d_black: self.ends[c].0, d_white: self.ends[c].1, exposure: self.exposure }
     }
