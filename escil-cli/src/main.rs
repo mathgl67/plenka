@@ -324,7 +324,7 @@ fn main() -> Result<()> {
                     write_tiff(ir, &ir_path(&out))?;
                 }
                 if invert {
-                    convert(&img, ir.as_ref(), &conv, &PathBuf::from(format!("{prefix}-{:02}-positive.tiff", i + 1)))?;
+                    convert(&img, ir.as_ref(), &conv, i, &PathBuf::from(format!("{prefix}-{:02}-positive.tiff", i + 1)))?;
                 }
             }
             Ok(())
@@ -332,7 +332,7 @@ fn main() -> Result<()> {
         Command::Invert { input, output, ir, convert: args } => {
             let img = tiff::read(&input).with_context(|| format!("read {}", input.display()))?;
             let ir = ir.map(|p| tiff::read(&p).with_context(|| format!("read {}", p.display()))).transpose()?;
-            convert(&img, ir.as_ref(), &args, &output)
+            convert(&img, ir.as_ref(), &args, 0, &output)
         }
         Command::Dust { input, output, mask, dust } => {
             let img = tiff::read(&input).with_context(|| format!("read {}", input.display()))?;
@@ -699,6 +699,15 @@ mod tests {
     use super::rotate_plane;
 
     #[test]
+    fn rotation_per_frame() {
+        use clap::Parser;
+        let cli = super::Cli::try_parse_from(["escil", "invert", "in.tiff", "-o", "o.tiff", "--rotate", "180,90"]).unwrap();
+        let super::Command::Invert { convert, .. } = cli.command else { panic!() };
+        assert_eq!((convert.rotation(0), convert.rotation(1), convert.rotation(5)), (180, 90, 90));
+        assert!(super::Cli::try_parse_from(["escil", "invert", "i", "-o", "o", "--rotate", "45"]).is_err());
+    }
+
+    #[test]
     fn rotations() {
         // 3 x 2:  a b c / d e f
         let p = vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
@@ -730,9 +739,10 @@ struct ConvertArgs {
     /// instead of clipping; 1 disables it
     #[arg(long, default_value_t = 0.6)]
     shoulder: f32,
-    /// Rotate the positive clockwise by 0, 90, 180 or 270 degrees
-    #[arg(long, default_value_t = 0, value_parser = parse_rotation)]
-    rotate: u16,
+    /// Rotate the positive clockwise by 0, 90, 180 or 270 degrees. A list
+    /// (180,90,180) gives one angle per frame; the last one repeats.
+    #[arg(long, default_value = "0", value_delimiter = ',', value_parser = parse_rotation)]
+    rotate: Vec<u16>,
     /// Bits per sample of the positive
     #[arg(long = "out-depth", default_value_t = 16, value_parser = parse_depth)]
     out_depth: u8,
@@ -853,12 +863,19 @@ fn report_channel(name: &str, r: &filmscan::negative::BwResult, gamma: f32) {
 
 /// Negative (linear scan) to an sRGB positive TIFF: gray for a gray scan,
 /// RGB for a color one. `ir`: infrared pass of the same area, for color.
-fn convert(img: &escil::esci::job::Image, ir: Option<&escil::esci::job::Image>, a: &ConvertArgs, output: &std::path::Path) -> Result<()> {
+impl ConvertArgs {
+    /// Rotation of frame `i` (0-based): its entry, or the last one.
+    fn rotation(&self, i: usize) -> u16 {
+        self.rotate.get(i).or(self.rotate.last()).copied().unwrap_or(0)
+    }
+}
+
+fn convert(img: &escil::esci::job::Image, ir: Option<&escil::esci::job::Image>, a: &ConvertArgs, frame: usize, output: &std::path::Path) -> Result<()> {
     if img.color.samples_per_pixel() == 1 {
         if ir.is_some() {
             eprintln!("  note: infrared cleaning does not work on silver B&W film; ignoring it (try --dust)");
         }
-        return convert_bw(img, a, output);
+        return convert_bw(img, a, frame, output);
     }
     let start = Instant::now();
     let (w, h) = (img.width as usize, img.height as usize);
@@ -902,7 +919,7 @@ fn convert(img: &escil::esci::job::Image, ir: Option<&escil::esci::job::Image>, 
     }
     report_exposure(&res[0], a);
     let [r, g, b] = res;
-    let rot = |d: Vec<f32>| rotate_plane(w, h, d, a.rotate);
+    let rot = |d: Vec<f32>| rotate_plane(w, h, d, a.rotation(frame));
     let ((ow, oh, r), (_, _, g), (_, _, b)) = (rot(r.data), rot(g.data), rot(b.data));
     let n = ow * oh;
     let (color, bytes) = if a.out_depth == 8 {
@@ -919,7 +936,7 @@ fn convert(img: &escil::esci::job::Image, ir: Option<&escil::esci::job::Image>, 
 }
 
 /// B&W negative (linear scan) to an sRGB gray positive TIFF.
-fn convert_bw(img: &escil::esci::job::Image, a: &ConvertArgs, output: &std::path::Path) -> Result<()> {
+fn convert_bw(img: &escil::esci::job::Image, a: &ConvertArgs, frame: usize, output: &std::path::Path) -> Result<()> {
     let start = Instant::now();
     let gray = to_gray(img);
     let r = filmscan::negative::invert_bw(&gray, &bw_params(a));
@@ -929,7 +946,7 @@ fn convert_bw(img: &escil::esci::job::Image, a: &ConvertArgs, output: &std::path
     if a.dust {
         run_dust(&mut positive, &a.dust_args);
     }
-    let (w, h, data) = rotate_plane(positive.width, positive.height, positive.data, a.rotate);
+    let (w, h, data) = rotate_plane(positive.width, positive.height, positive.data, a.rotation(frame));
     write_plane(w, h, &data, a.out_depth, img.resolution, output)?;
     eprintln!("  positive {} x {} px in {:.1} s -> {}", w, h, start.elapsed().as_secs_f64(), output.display());
     Ok(())
