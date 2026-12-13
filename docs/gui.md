@@ -136,8 +136,14 @@ In this order; each step keeps the command line's outputs byte-identical.
    100 dpi scan, the frames found, the holder's black level) then
    `scan_frame` for each area, in mm, which the interface may have
    corrected in between (tested on the mock; not yet on the scanner).
-6. **The preview path.** Reduced loading and the render on cached data,
-   with a test that it matches the full render reduced.
+6. **Done: the preview path.** `measure_with_proxy` reads a frame once
+   and keeps, besides its `Measured`, a `Proxy`: the frame cleaned and
+   straightened, reduced (about 1000 px), not cropped. `Proxy::frame`
+   cuts it to the roll's picture at that size, and the same `render`
+   draws it, its resolution reduced so that settings in micrometres look
+   the same. It matches the full render reduced (mean difference 0.004).
+   On the Ektar roll: 3.2 s to measure a frame, 0.16 s per preview of
+   954 x 697 px on one thread.
 
 Then the interface itself, screen by screen in the order of the workflow,
 starting with the light table on a roll already scanned (no hardware

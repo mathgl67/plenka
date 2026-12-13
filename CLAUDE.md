@@ -133,7 +133,8 @@ a library (the GUI is to use it too).
   dusty-frame warnings. Its steps are public for the GUI:
   `measure_frame` → `Measured`, `analyse_roll` → `RollAnalysis`,
   `load_frame`, `render` → `Rendered` (planes in memory),
-  `write_positive`.
+  `write_positive`; previews: `measure_with_proxy` → `Proxy`,
+  `Proxy::frame` → a reduced `Loaded` for the same `render`.
 - **`output.rs`:** TIFF, JPEG and DNG writers.
 - **`tiff.rs`:** minimal TIFF reader and writer, raw scans with their
   `ScanMeta` (scanner, date, place in the holder), plus a generic IFD

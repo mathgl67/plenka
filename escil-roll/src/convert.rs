@@ -157,6 +157,12 @@ pub fn report_dirt(dirt: &[(usize, String, Dirt)], a: &ConvertArgs, rescan: &dyn
 /// With `--crop auto`, the frame is cut to `picture` (the roll's
 /// placement), or else to the borders found on it alone.
 pub fn load_frame(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, picture: Option<filmscan::frames::Rect>, r: &dyn Report) -> Result<Loaded> {
+    Ok(crop_loaded(load_straight(f, a, mask, r)?, a, picture))
+}
+
+/// [`load_frame`] before the crop: cleaned, straightened, its borders
+/// measured.
+fn load_straight(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, r: &dyn Report) -> Result<Loaded> {
     let mut frame = load_whole(f, a, mask, r)?;
     frame.img.data = Vec::new();
     let (w, h) = (frame.img.width as usize, frame.img.height as usize);
@@ -171,15 +177,74 @@ pub fn load_frame(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, picture: 
         }
     }
     if a.crop == crate::settings::CropArg::Auto {
-        let b = filmscan::crop::borders(&refs(&frame.planes), w, h, frame.img.resolution as f64, black);
-        frame.borders = Some(b);
+        frame.borders = Some(filmscan::crop::borders(&refs(&frame.planes), w, h, frame.img.resolution as f64, black));
+    }
+    Ok(frame)
+}
+
+/// `frame` cut to `picture` (`--crop auto`), or to the borders found on it
+/// alone.
+fn crop_loaded(mut frame: Loaded, a: &ConvertArgs, picture: Option<filmscan::frames::Rect>) -> Loaded {
+    let (w, h) = (frame.img.width as usize, frame.img.height as usize);
+    if let (CropArg::Auto, Some(b)) = (a.crop, frame.borders) {
         let r = picture.unwrap_or_else(|| b.place(picture_size(&[], a)));
         if (r.width, r.height) != (w, h) {
             frame.planes = frame.planes.iter().map(|p| filmscan::crop::crop_plane(p, w, r)).collect();
             (frame.img.width, frame.img.height) = (r.width as u32, r.height as u32);
         }
     }
-    Ok(frame)
+    frame
+}
+
+/// A frame reduced for previews: cleaned and straightened, not cropped;
+/// what the rendering settings do not change.
+#[derive(Clone)]
+pub struct Proxy {
+    planes: Vec<Vec<f32>>,
+    width: usize,
+    height: usize,
+    /// The scan's size and resolution.
+    full: (usize, usize),
+    resolution: u32,
+}
+
+impl Proxy {
+    /// `frame` (straightened, uncropped) reduced to a long edge of
+    /// `long_edge` pixels.
+    fn new(frame: &Loaded, long_edge: usize) -> Proxy {
+        let (w, h) = (frame.img.width as usize, frame.img.height as usize);
+        let (nw, nh) = filmscan::resize::fit(w, h, long_edge);
+        let planes = frame.planes.iter().map(|p| if (nw, nh) == (w, h) { p.clone() } else { filmscan::resize::resample(p, w, h, nw, nh) }).collect();
+        Proxy { planes, width: nw, height: nh, full: (w, h), resolution: frame.img.resolution }
+    }
+
+    /// The frame to render, reduced: cut to `picture` (in the scan's
+    /// pixels, as [`RollAnalysis::picture`] gives it), whole without one.
+    /// Its resolution is the reduced one, so that what is set in
+    /// micrometres on the film (grain, sharpening, local tone) looks the
+    /// same as on the full render.
+    pub fn frame(&self, picture: Option<filmscan::frames::Rect>) -> Loaded {
+        let s = self.width as f64 / self.full.0 as f64;
+        let (mut planes, mut w, mut h) = (self.planes.clone(), self.width, self.height);
+        if let Some(r) = picture {
+            let at = |v: usize, max: usize| ((v as f64 * s).round() as usize).min(max);
+            let (x0, y0) = (at(r.x, w), at(r.y, h));
+            let (x1, y1) = (at(r.x + r.width, w).max(x0 + 1), at(r.y + r.height, h).max(y0 + 1));
+            let cut = filmscan::frames::Rect { x: x0, y: y0, width: x1.min(w) - x0, height: y1.min(h) - y0 };
+            planes = planes.iter().map(|p| filmscan::crop::crop_plane(p, w, cut)).collect();
+            (w, h) = (cut.width, cut.height);
+        }
+        let resolution = ((self.resolution as f64 * s).round() as u32).max(1);
+        let color = if planes.len() == 3 { ColorFormat::Rgb48 } else { ColorFormat::Gray16 };
+        Loaded {
+            img: escil::esci::job::Image { width: w as u32, height: h as u32, color, resolution, data: Vec::new() },
+            planes,
+            mask: None,
+            dirt: None,
+            borders: None,
+            skew: None,
+        }
+    }
 }
 
 /// [`load_frame`] before the crop. `mask` is the whole scan's.
@@ -271,8 +336,21 @@ fn check_base(channels: usize, a: &ConvertArgs, r: &dyn Report) -> Result<()> {
 /// The analysis pass on one frame of a roll: load it (infrared cleaning,
 /// deskew, borders) and keep what the roll's analysis needs.
 pub fn measure_frame(f: &RollFrame, a: &ConvertArgs, r: &dyn Report) -> Result<Measured> {
+    Ok(measure(f, a, None, r)?.0)
+}
+
+/// [`measure_frame`], and the frame reduced to a long edge of
+/// `long_edge` pixels for previews: the frame is read once.
+pub fn measure_with_proxy(f: &RollFrame, a: &ConvertArgs, long_edge: usize, r: &dyn Report) -> Result<(Measured, Proxy)> {
+    let (m, p) = measure(f, a, Some(long_edge), r)?;
+    Ok((m, p.expect("asked")))
+}
+
+fn measure(f: &RollFrame, a: &ConvertArgs, proxy: Option<usize>, r: &dyn Report) -> Result<(Measured, Option<Proxy>)> {
     let a = f.args.as_ref().unwrap_or(a);
-    let frame = load_frame(f, a, f.mask.as_deref(), None, r)?;
+    let straight = load_straight(f, a, f.mask.as_deref(), r)?;
+    let proxy = proxy.map(|long_edge| Proxy::new(&straight, long_edge));
+    let frame = crop_loaded(straight, a, None);
     check_base(frame.planes.len(), a, r)?;
     let mut samples = collector(&frame.planes, a);
     samples.add(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize);
@@ -284,7 +362,8 @@ pub fn measure_frame(f: &RollFrame, a: &ConvertArgs, r: &dyn Report) -> Result<M
             .collect();
         r.line(format!("  straightened: {}", axes.join(", ")));
     }
-    Ok(Measured { light: side_light(&frame), samples, mask: frame.mask, borders: frame.borders, skew: frame.skew, dirt: frame.dirt })
+    let m = Measured { light: side_light(&frame), samples, mask: frame.mask, borders: frame.borders, skew: frame.skew, dirt: frame.dirt };
+    Ok((m, proxy))
 }
 
 /// The roll's rendering, from its frames' measurements: one analysis
@@ -977,6 +1056,35 @@ mod tests {
         let given = Layer::given(&<crate::testcli::Convert as clap::CommandFactory>::command().try_get_matches_from(["escil", "x", "-o", "y", "--rotate", "180"]).unwrap());
         convert_files(inputs(), out.clone(), true, &args(&[]), &given, &Stderr).unwrap();
         assert_eq!(mean("r-01-positive.tiff").0, w);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_preview_matches_the_full_render_reduced() {
+        let d = tmp_dir("proxy");
+        let (w, h) = (600, 400);
+        // A scene with detail at several scales, so that grain, sharpening
+        // and local tone all act.
+        let scene = |x: u32, y: u32, c: usize| {
+            let fine = ((x * 7 + y * 13) % 11) as f32 / 11.0 * 0.08;
+            let shape = if (x / 60 + y / 50).is_multiple_of(2) { 0.4 } else { 0.0 };
+            negative(x, y, c, w, shape + fine - 0.2)
+        };
+        save(&image16(w, h, 3, scene), &d.join("a.tiff"));
+        let f = RollFrame { input: d.join("a.tiff"), ir: None, output: d.join("a-pos.tiff"), mask: None, args: None };
+        let a = args(&["--grain", "0.5", "--rotate", "90"]);
+        let (m, proxy) = measure_with_proxy(&f, &a, 150, &Stderr).unwrap();
+        let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
+        let full = render(load_frame(&f, &a, None, roll.picture(&m), &Stderr).unwrap(), roll.of_frame(0), roll.rotations[0], OutFormat::Tiff, &a, 1, &Stderr).unwrap();
+        let space = filmscan::color::Space::Srgb;
+        let (reduced, rw, rh) = filmscan::resize::reduce(full.planes.as_ref().unwrap(), full.width, full.height, 150, space);
+        let preview = render(proxy.frame(roll.picture(&m)), roll.of_frame(0), roll.rotations[0], OutFormat::Tiff, &a, 1, &Stderr).unwrap();
+        assert_eq!((preview.width, preview.height), (rw, rh));
+        assert_eq!((rw, rh), (100, 150));
+        let planes = preview.planes.unwrap();
+        let n = (rw * rh * 3) as f32;
+        let diff: f32 = planes.iter().zip(&reduced).flat_map(|(p, q)| p.iter().zip(q).map(|(a, b)| (a - b).abs())).sum::<f32>() / n;
+        assert!(diff < 0.01, "mean difference {diff}");
         std::fs::remove_dir_all(&d).unwrap();
     }
 
