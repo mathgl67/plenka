@@ -77,7 +77,7 @@ pub(crate) struct ScanArgs {
     #[arg(long, value_enum)]
     pub(crate) film: Option<FilmArg>,
     /// Focus position in mm (-2 to 6; default: leave as is)
-    #[arg(long, allow_hyphen_values = true)]
+    #[arg(long, allow_hyphen_values = true, value_parser = parse_focus)]
     pub(crate) focus: Option<f64>,
     /// Digital ICE: also scan the infrared channel to <output>-ir.tiff (film sources)
     #[arg(long)]
@@ -89,6 +89,56 @@ pub(crate) struct ScanArgs {
     /// vertical resolution (VueScan's "Number of samples"); N times slower
     #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=4))]
     pub(crate) samples: u32,
+}
+
+impl ScanArgs {
+    /// The `escil scan` command line with these settings, quoted for a
+    /// shell. Options at their default are left out.
+    pub(crate) fn command_line(&self) -> String {
+        fn name(v: impl clap::ValueEnum) -> String {
+            v.to_possible_value().map(|p| p.get_name().to_string()).unwrap_or_default()
+        }
+        let mut c = vec!["escil".to_string(), "scan".into()];
+        let mut opt = |k: &str, v: String| c.extend([k.to_string(), shell_quote(&v)]);
+        if let Some(d) = &self.device.device {
+            opt("-d", d.clone());
+        }
+        opt("--source", name(self.source));
+        if let Some(f) = self.film {
+            opt("--film", name(f));
+        }
+        opt("-r", self.resolution.to_string());
+        if self.mode != ModeArg::Color {
+            opt("--mode", name(self.mode));
+        }
+        opt("--depth", self.depth.to_string());
+        if let Some(g) = self.gamma {
+            opt("--gamma", name(g));
+        }
+        if let Some(f) = self.focus {
+            opt("--focus", f.to_string());
+        }
+        if self.samples != 1 {
+            opt("--samples", self.samples.to_string());
+        }
+        if self.ice && self.ir_depth != 8 {
+            opt("--ir-depth", self.ir_depth.to_string());
+        }
+        if let Some((l, t, w, h)) = self.area {
+            opt("--area", format!("{l:.1},{t:.1},{w:.1},{h:.1}"));
+        }
+        opt("-o", self.output.display().to_string());
+        if self.ice {
+            c.push("--ice".into());
+        }
+        c.join(" ")
+    }
+}
+
+/// `s` as one shell word: unchanged when it is plain, else single-quoted.
+pub(crate) fn shell_quote(s: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "_-+=.,:/@%".contains(c);
+    if !s.is_empty() && s.chars().all(plain) { s.to_string() } else { format!("'{}'", s.replace('\'', "'\\''")) }
 }
 
 /// `escil scan-frames`.
@@ -269,10 +319,10 @@ pub(crate) struct DetectArgs {
     #[arg(long, value_enum, default_value_t = FilmArg::Bw, help_heading = "Detection")]
     pub(crate) film: FilmArg,
     /// Margin around each frame in mm (negative crops inside)
-    #[arg(long, default_value_t = 1.0, allow_hyphen_values = true, help_heading = "Detection")]
+    #[arg(long, default_value_t = 1.0, allow_hyphen_values = true, value_parser = finite_f64, help_heading = "Detection")]
     pub(crate) margin: f64,
     /// Shortest frame in mm
-    #[arg(long, default_value_t = 15.0, help_heading = "Detection")]
+    #[arg(long, default_value_t = 15.0, value_parser = positive_f64, help_heading = "Detection")]
     pub(crate) min_frame: f64,
 }
 
@@ -359,6 +409,10 @@ pub(crate) fn positive_f64(s: &str) -> std::result::Result<f64, String> {
     checked(s, |v| v > 0.0, "must be more than 0")
 }
 
+pub(crate) fn finite_f64(s: &str) -> std::result::Result<f64, String> {
+    checked(s, |_| true, "must be a number")
+}
+
 pub(crate) fn non_negative_f32(s: &str) -> std::result::Result<f32, String> {
     checked(s, |v| v >= 0.0, "must be 0 or more")
 }
@@ -413,11 +467,20 @@ pub(crate) fn parse_rotation(s: &str) -> std::result::Result<u16, String> {
     }
 }
 
+/// `--area left,top,width,height` in mm: a position on the source and a
+/// size that is not empty.
 pub(crate) fn parse_area(s: &str) -> std::result::Result<(f64, f64, f64, f64), String> {
-    let v: Vec<f64> = s.split(',').map(|x| x.trim().parse::<f64>()).collect::<std::result::Result<_, _>>()
-        .map_err(|e| e.to_string())?;
+    let v: Vec<f64> = s.split(',').map(finite_f64).collect::<std::result::Result<_, _>>()
+        .map_err(|_| "expected left,top,width,height in mm".to_string())?;
     match v[..] {
-        [l, t, w, h] => Ok((l, t, w, h)),
+        [l, t, w, h] if l >= 0.0 && t >= 0.0 && w > 0.0 && h > 0.0 => Ok((l, t, w, h)),
+        [_, _, _, _] => Err("left and top must be 0 or more, width and height more than 0".into()),
         _ => Err("expected left,top,width,height in mm".into()),
     }
+}
+
+/// `--focus` in mm, within what `ESC p` accepts.
+pub(crate) fn parse_focus(s: &str) -> std::result::Result<f64, String> {
+    use escil::esci::job::FOCUS_RANGE_MM as RANGE;
+    checked(s, |v| (RANGE.0..=RANGE.1).contains(&v), &format!("focus must be from {} to {} mm", RANGE.0, RANGE.1))
 }

@@ -225,6 +225,93 @@ mod tests {
         assert!(!ok(&["--film-gamma", "0"]) && !ok(&["--black-clip", "60"]) && !ok(&["--white-clip", "-1"]));
         assert!(!ok(&["--ice-width", "0"]) && !ok(&["--dust-size", "nan"]) && !ok(&["--exposure", "inf"]));
         assert!(ok(&["--exposure", "-0.5"]) && ok(&["--dust-warn", "0"]) && !ok(&["--dust-warn", "-1"]));
+        let scan = |extra: &[&str]| super::Cli::try_parse_from([&["escil", "scan"][..], extra].concat()).is_ok();
+        assert!(scan(&["--area", "0,12.5,36,24"]) && scan(&["--focus", "-1.5"]) && scan(&["--focus", "6"]));
+        for bad in ["nan,0,1,1", "0,0,inf,1", "-1,0,1,1", "0,0,0,1", "0,0,1", "a,b,c,d"] {
+            assert!(!scan(&["--area", bad]), "--area {bad}");
+        }
+        assert!(!scan(&["--focus", "7"]) && !scan(&["--focus", "-2.5"]));
+        let frames = |extra: &[&str]| super::Cli::try_parse_from([&["escil", "frames", "p.tiff"][..], extra].concat()).is_ok();
+        assert!(frames(&["--margin", "-2"]) && !frames(&["--margin", "nan"]));
+        assert!(!frames(&["--min-frame", "0"]) && !frames(&["--min-frame", "-5"]));
+    }
+
+    /// Split a command line the way a shell does, for single quotes and
+    /// backslashes only.
+    fn shell_words(s: &str) -> Vec<String> {
+        let (mut words, mut cur, mut quoted, mut any) = (Vec::new(), String::new(), false, false);
+        let mut chars = s.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '\'' => quoted = !quoted,
+                '\\' if !quoted => cur.extend(chars.next()),
+                ' ' if !quoted => {
+                    if any {
+                        words.push(std::mem::take(&mut cur));
+                    }
+                    any = false;
+                    continue;
+                }
+                _ => cur.push(c),
+            }
+            any = true;
+        }
+        if any {
+            words.push(cur);
+        }
+        words
+    }
+
+    #[test]
+    fn rescan_command_parses_back() {
+        use super::args::*;
+        let a = ScanArgs {
+            device: DeviceArgs { device: Some("04b8:0151".into()) },
+            output: "my roll/it's-03.tiff".into(),
+            resolution: 3200,
+            source: SourceArg::Holder,
+            mode: ModeArg::Color,
+            depth: 16,
+            area: Some((12.04, 30.0, 36.5, 24.25)),
+            gamma: Some(GammaArg::G18),
+            film: Some(FilmArg::Color),
+            focus: Some(-1.5),
+            ice: true,
+            ir_depth: 16,
+            samples: 2,
+        };
+        let line = a.command_line();
+        let super::Command::Scan(b) = super::Cli::try_parse_from(shell_words(&line)).unwrap().command else { panic!("{line}") };
+        assert_eq!(b.command_line(), line);
+        assert_eq!(b.output, a.output);
+        assert_eq!((b.resolution, b.depth, b.ir_depth, b.samples, b.focus, b.ice), (3200, 16, 16, 2, Some(-1.5), true));
+        assert_eq!(b.area, Some((12.0, 30.0, 36.5, 24.2)), "the area is printed to 0.1 mm");
+        assert!(b.film == Some(FilmArg::Color) && b.gamma == Some(GammaArg::G18) && b.source == SourceArg::Holder);
+        assert_eq!(super::args::shell_quote("roll-01.tiff"), "roll-01.tiff");
+    }
+
+    #[test]
+    fn scans_refused_before_the_scanner_is_opened() {
+        use super::args::*;
+        use super::scanning::{check_scan_options, check_scanner};
+        let err = |r: anyhow::Result<()>| r.unwrap_err().to_string();
+        let (holder, color) = (SourceArg::Holder, ModeArg::Color);
+        assert!(check_scan_options(holder, Some(FilmArg::Color), color, true).is_ok());
+        assert!(check_scan_options(SourceArg::Flatbed, Some(FilmArg::Bw), ModeArg::Gray, false).is_ok());
+        assert!(err(check_scan_options(holder, Some(FilmArg::Bw), color, true)).contains("--dust"));
+        assert!(err(check_scan_options(holder, None, ModeArg::Gray, true)).contains("--mode color"));
+        assert!(err(check_scan_options(SourceArg::Glass, None, color, true)).contains("--source holder"));
+
+        let v850 = escil::model::lookup(escil::EPSON_VID, 0x0151);
+        assert!(check_scanner(v850, holder, true).is_ok());
+        let no_film = escil::Model { has_tpu: false, has_ice: false, ..*v850.unwrap() };
+        assert!(err(check_scanner(Some(&no_film), holder, false)).contains("transparency unit"));
+        assert!(check_scanner(Some(&no_film), SourceArg::Flatbed, false).is_ok());
+        let no_ice = escil::Model { has_ice: false, ..*v850.unwrap() };
+        assert!(err(check_scanner(Some(&no_ice), holder, true)).contains("Digital ICE"));
+        let esci2 = escil::Model { command_set: escil::CommandSet::Esci2, ..*v850.unwrap() };
+        assert!(err(check_scanner(Some(&esci2), holder, false)).contains("ESC/I scanners"));
+        assert!(check_scanner(None, holder, false).is_err());
     }
 
     #[test]

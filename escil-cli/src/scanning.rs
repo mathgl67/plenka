@@ -130,13 +130,44 @@ pub(crate) fn scan(t: Box<dyn Transport>, req: &ScanRequest, output: &std::path:
     Ok(())
 }
 
+/// What a scan asks of the film, checked before the scanner is opened.
+pub(crate) fn check_scan_options(source: SourceArg, film: Option<FilmArg>, mode: ModeArg, ice: bool) -> Result<()> {
+    if !ice {
+        return Ok(());
+    }
+    if film == Some(FilmArg::Bw) {
+        bail!("--ice does not work on silver B&W film (it blocks infrared too); use --dust");
+    }
+    if mode == ModeArg::Gray {
+        bail!("--ice needs --mode color");
+    }
+    if source != SourceArg::Holder {
+        bail!("--ice needs --source holder (Digital ICE works in the film holder area)");
+    }
+    Ok(())
+}
+
+/// What a scan asks of the scanner: a scanner escil can drive, with a
+/// transparency unit for film and Digital ICE for `--ice`.
+pub(crate) fn check_scanner(model: Option<&escil::Model>, source: SourceArg, ice: bool) -> Result<()> {
+    let Some(m) = model.filter(|m| m.command_set == CommandSet::Esci) else {
+        bail!("scanning is only implemented for ESC/I scanners so far");
+    };
+    if source != SourceArg::Flatbed && !m.has_tpu {
+        bail!("the {} has no transparency unit for film", m.name);
+    }
+    if ice && !m.has_ice {
+        bail!("the {} has no Digital ICE (infrared pass)", m.name);
+    }
+    Ok(())
+}
+
 /// `escil scan`; `scan_mode` and `table_gain` come from `escil dev scan`.
 pub(crate) fn scan_command(a: &ScanArgs, scan_mode: u8, table_gain: Option<f64>) -> Result<()> {
     let ScanArgs { device, output, resolution, source, mode, depth, area, gamma, film, focus, ice, ir_depth, samples } = a;
+    check_scan_options(*source, *film, *mode, *ice)?;
     let scanner = select(device.get())?;
-    if scanner.model.map(|m| m.command_set) != Some(CommandSet::Esci) {
-        bail!("scanning is only implemented for ESC/I scanners so far");
-    }
+    check_scanner(scanner.model, *source, *ice)?;
     let focus = match (*focus, scanner.model) {
         (Some(_), Some(m)) if !m.has_focus => {
             eprintln!(
@@ -182,19 +213,12 @@ pub(crate) fn scan_frames(a: ScanFramesArgs) -> Result<()> {
     if convert && detect.film == FilmArg::Slide {
         bail!("--convert is for negatives so far");
     }
+    check_scan_options(SourceArg::Holder, Some(detect.film), mode, ice)?;
     let scanner = select(device.get())?;
-    if scanner.model.map(|m| m.command_set) != Some(CommandSet::Esci) {
-        bail!("scanning is only implemented for ESC/I scanners so far");
-    }
+    check_scanner(scanner.model, SourceArg::Holder, ice)?;
     let mut s = Esci::new(transport(&scanner)?);
     let film_type = detect.film.film_type();
     let color_film = detect.film == FilmArg::Color;
-    if ice && detect.film == FilmArg::Bw {
-        bail!("--ice does not work on silver B&W film (it blocks infrared too); use --dust");
-    }
-    if ice && matches!(mode, ModeArg::Gray) {
-        bail!("--ice needs --mode color");
-    }
     let preview_req = ScanRequest {
         source: Source::Transparency,
         color: if color_film { ColorFormat::Rgb48 } else { ColorFormat::Gray16 },
@@ -243,21 +267,25 @@ pub(crate) fn scan_frames(a: ScanFramesArgs) -> Result<()> {
             ..Default::default()
         };
         let out = PathBuf::from(format!("{prefix}-{:02}.tiff", i + 1));
-        rescan.push(format!(
-            "escil scan{} --source holder --film {} -r {resolution} --depth {depth}{}{}{}{}{} --area {l:.1},{t:.1},{w:.1},{h:.1} -o {}",
-            device.get().map(|d| format!(" -d {d}")).unwrap_or_default(),
-            match detect.film {
-                FilmArg::Bw => "bw",
-                FilmArg::Color => "color",
-                FilmArg::Slide => "slide",
-            },
-            if matches!(mode, ModeArg::Gray) { " --mode gray" } else { "" },
-            if gamma == GammaArg::G18 { " --gamma 1.8" } else { "" },
-            if ice { " --ice" } else { "" },
-            if ice && ir_depth != 8 { format!(" --ir-depth {ir_depth}") } else { String::new() },
-            if samples > 1 { format!(" --samples {samples}") } else { String::new() },
-            out.display()
-        ));
+        rescan.push(
+            ScanArgs {
+                device: device.clone(),
+                output: out.clone(),
+                resolution,
+                source: SourceArg::Holder,
+                mode,
+                depth,
+                area: Some((l, t, w, h)),
+                // Linear is the default for the holder.
+                gamma: Some(gamma).filter(|&g| g != GammaArg::Linear),
+                film: Some(detect.film),
+                focus: None,
+                ice,
+                ir_depth,
+                samples,
+            }
+            .command_line(),
+        );
         eprintln!("Frame {} of {}: {:.1} x {:.1} mm at {} dpi", i + 1, det.frames.len(), w, h, resolution);
         let start = Instant::now();
         let mut last = Instant::now();
