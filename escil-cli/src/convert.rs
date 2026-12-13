@@ -262,7 +262,7 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<
             col.add(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize);
             let an = analyze(&col);
             report_analysis(&an, a);
-            let rotation = rotations(a, &[side_light(&frame)], i)[0];
+            let rotation = rotations(a, &[side_light(&frame)], frames, i)[0];
             let ice_dirt = frame.dirt;
             dirt.push(render(i, rotation, &an, frame)?.or(ice_dirt));
         }
@@ -299,7 +299,7 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<
     if let (Some(w), Some(h)) = size {
         eprintln!("  picture {w:.1} x {h:.1} mm");
     }
-    let rotation = rotations(a, &lights, 0);
+    let rotation = rotations(a, &lights, frames, 0);
     // --adapt: each frame's own settings, around the roll's.
     let adapted = (a.adapt > 0.0).then(|| col.as_ref().unwrap().adapt(&an, &params, a.adapt));
     for (i, f) in frames.iter().enumerate() {
@@ -367,21 +367,23 @@ fn side_light(frame: &Loaded) -> [f64; 4] {
 }
 
 /// The rotation of each frame whose light is in `lights`, the first being
-/// frame `first` of the roll: `--rotate`'s angles, and for `auto` the
-/// roll's orientation (reported).
-fn rotations(a: &ConvertArgs, lights: &[[f64; 4]], first: usize) -> Vec<u16> {
+/// `frames[first]`: `--rotate`'s angles, and for `auto` the roll's
+/// orientation (reported).
+fn rotations(a: &ConvertArgs, lights: &[[f64; 4]], frames: &[RollFrame], first: usize) -> Vec<u16> {
     use crate::args::Rotate;
     let o = filmscan::orient::orient(lights, a.mirror);
-    let auto: Vec<usize> = (0..lights.len()).filter(|&i| a.rotation(first + i) == Rotate::Auto).collect();
+    let number = |i: usize| crate::roll::frame_number(&frames[first + i].input, first + i);
+    let rotation = |i: usize| a.rotation(first + i, number(i));
+    let auto: Vec<usize> = (0..lights.len()).filter(|&i| rotation(i) == Rotate::Auto).collect();
     if !auto.is_empty() {
         let (left, right) = o.votes;
         eprintln!("  orientation: {} up, rotate {} ({left} frames lighter on the left, {right} on the right)", side_name(o.up), o.up.rotation());
         for &i in auto.iter().filter(|&&i| o.frames[i] != o.up) {
-            eprintln!("  frame {}: turned on its own, {} up ({})", first + i + 1, side_name(o.frames[i]), o.frames[i].rotation());
+            eprintln!("  frame {}: turned on its own, {} up ({})", number(i), side_name(o.frames[i]), o.frames[i].rotation());
         }
     }
     (0..lights.len())
-        .map(|i| match a.rotation(first + i) {
+        .map(|i| match rotation(i) {
             Rotate::Angle(r) => r,
             Rotate::Auto => o.frames[i].rotation(),
         })

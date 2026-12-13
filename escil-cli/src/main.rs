@@ -205,8 +205,13 @@ mod tests {
     fn rotation_per_frame() {
         let cli = super::Cli::try_parse_from(["escil", "convert", "in.tiff", "-o", "o.tiff", "--rotate", "180,90"]).unwrap();
         let super::Command::Convert { convert, .. } = cli.command else { panic!() };
-        use crate::args::Rotate::Angle;
-        assert_eq!((convert.rotation(0), convert.rotation(1), convert.rotation(5)), (Angle(180), Angle(90), Angle(90)));
+        use crate::args::Rotate::{Angle, Auto};
+        assert_eq!((convert.rotation(0, 1), convert.rotation(1, 2), convert.rotation(5, 6)), (Angle(180), Angle(90), Angle(90)));
+        // One frame corrected by its number, the others in order.
+        let cli = super::Cli::try_parse_from(["escil", "convert", "i", "-o", "o", "--rotate", "auto,10=270,12=auto,180"]).unwrap();
+        let super::Command::Convert { convert, .. } = cli.command else { panic!() };
+        assert_eq!([convert.rotation(0, 9), convert.rotation(1, 10), convert.rotation(2, 11), convert.rotation(3, 12)], [Auto, Angle(270), Angle(180), Auto]);
+        assert!(crate::args::parse_rotate_entry("0=90").is_err() && crate::args::parse_rotate_entry("3=45").is_err());
         assert_eq!(crate::args::parse_rotation("auto"), Ok(crate::args::Rotate::Auto));
         assert!(crate::args::parse_rotation("45").is_err());
         assert!(super::Cli::try_parse_from(["escil", "convert", "i", "-o", "o", "--rotate", "45"]).is_err());

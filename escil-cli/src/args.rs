@@ -259,9 +259,11 @@ pub(crate) struct ConvertArgs {
     /// Rotate the positive clockwise by 0, 90, 180 or 270 degrees, or auto:
     /// the way the camera is held, upright by a roll vote (the light comes
     /// from above), a frame shot with the camera turned turned on its own.
-    /// A list (auto,auto,90) gives one per frame; the last one repeats
-    #[arg(long, default_value = "0", value_delimiter = ',', value_parser = parse_rotation, help_heading = "Geometry")]
-    pub(crate) rotate: Vec<Rotate>,
+    /// A list (auto,auto,90) gives one per frame; the last one repeats.
+    /// N=angle sets frame N of the roll (its number in the file name):
+    /// auto,10=270 corrects one frame
+    #[arg(long, default_value = "0", value_delimiter = ',', value_parser = parse_rotate_entry, help_heading = "Geometry")]
+    pub(crate) rotate: Vec<RotateEntry>,
     /// Bits per sample of a TIFF positive
     #[arg(long, default_value_t = 16, value_parser = parse_depth, help_heading = "Output")]
     pub(crate) output_depth: u8,
@@ -331,9 +333,18 @@ pub(crate) struct DustArgs {
 }
 
 impl ConvertArgs {
-    /// Rotation of frame `i` (0-based): its entry, or the last one.
-    pub(crate) fn rotation(&self, i: usize) -> Rotate {
-        self.rotate.get(i).or(self.rotate.last()).copied().unwrap_or(Rotate::Angle(0))
+    /// Rotation of the `i`th frame given (0-based), numbered `number` on
+    /// the roll: its `number=` entry, else its place in the list, or the
+    /// list's last entry.
+    pub(crate) fn rotation(&self, i: usize, number: u32) -> Rotate {
+        if let Some(r) = self.rotate.iter().find_map(|e| match *e {
+            RotateEntry::Frame(n, r) if n == number => Some(r),
+            _ => None,
+        }) {
+            return r;
+        }
+        let list: Vec<Rotate> = self.rotate.iter().filter_map(|e| if let RotateEntry::At(r) = *e { Some(r) } else { None }).collect();
+        list.get(i).or(list.last()).copied().unwrap_or(Rotate::Angle(0))
     }
 }
 
@@ -555,6 +566,23 @@ pub(crate) fn parse_base(s: &str) -> std::result::Result<BaseArg, String> {
 pub(crate) enum Rotate {
     Angle(u16),
     Auto,
+}
+
+/// One `--rotate` list entry: in order, or for frame N (`N=angle`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RotateEntry {
+    At(Rotate),
+    Frame(u32, Rotate),
+}
+
+pub(crate) fn parse_rotate_entry(s: &str) -> std::result::Result<RotateEntry, String> {
+    match s.split_once('=') {
+        Some((n, r)) => {
+            let n: u32 = n.trim().parse().ok().filter(|&n| n >= 1).ok_or_else(|| format!("{s}: N=angle needs a frame number N (1 or more)"))?;
+            Ok(RotateEntry::Frame(n, parse_rotation(r.trim())?))
+        }
+        None => parse_rotation(s).map(RotateEntry::At),
+    }
 }
 
 pub(crate) fn parse_rotation(s: &str) -> std::result::Result<Rotate, String> {

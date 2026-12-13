@@ -144,7 +144,7 @@ landscape on 24x36 and 6x7, portrait on half frame and 6x4.5. A vote over
 the roll then decides which way up, from where the frames are brighter
 (the sky, the light). A frame taken with the camera turned is turned on
 its own only when its top or bottom is clearly brighter. The choices are
-printed, and an entry per frame overrides them (`--rotate auto,auto,0`).
+printed; correct a frame by its number: `--rotate auto,10=270`.
 On the sample rolls the roll vote was always right. Frames taken with the
 camera turned are often missed, or turned the wrong way when a bright
 floor or sand misleads the vote; landscapes on 6x4.5 need the list.
@@ -163,7 +163,7 @@ files are skipped, so a glob over the roll works.
 | `--adapt 0..1` | 0 | how far each frame of a roll departs from the roll's setting towards its own black and white points and exposure, measured against the roll's typical frame; at most 0.15 density, a small part of its color cast and 1 stop; the film base and contrasts stay the roll's. Small effect; for a roll of very uneven exposures |
 | `--per-frame` | | one analysis per frame instead of one per roll |
 | `--crop auto\|none` | auto | cut each frame to the picture: trims the holder and the clear film around it (at most 2.5 mm a side), before the analysis; over a roll, the frames share one picture size, which places the edges a frame could not find |
-| `--rotate 180,90,...` | 0 | clockwise, one angle per frame, the last one repeats; `auto`: see below |
+| `--rotate 180,90,...` | 0 | clockwise, one angle per frame, the last one repeats; `N=angle` sets frame N of the roll (the number in its file name); `auto`: see below |
 | `--mirror` | | flip left-right first, for film scanned emulsion side up (text reads backwards) |
 | `--neutral-mids 0..1` | 1 | color: make the near-gray midtones neutral by adjusting each channel's contrast (removes midtone casts; strongly colored subjects do not count); 0 uses the density ranges only |
 | `--balance r,g,b` | 0,0,0 | color correction in stops on top of the automatic balance, e.g. `0.1,-0.15,0` removes a green cast |
