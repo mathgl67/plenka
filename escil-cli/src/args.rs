@@ -200,6 +200,14 @@ pub(crate) struct ConvertArgs {
     /// Infrared cleaning: drop in infrared that marks a defect (fraction)
     #[arg(long, default_value_t = 0.08, help_heading = "Cleaning")]
     pub(crate) ice_threshold: f32,
+    /// Warn about dusty frames: more than this percent of the frame repaired
+    /// by infrared cleaning (clean rolls: 0.2-0.6%). 0 disables
+    #[arg(long, default_value_t = 1.5, help_heading = "Cleaning")]
+    pub(crate) dust_warn: f64,
+    /// Warn about dusty B&W frames (with --dust): more than this many specks
+    /// removed per cm² of film (clean rolls: about 5). 0 disables
+    #[arg(long, default_value_t = 15.0, help_heading = "Cleaning")]
+    pub(crate) dust_warn_specks: f64,
     /// Remove dust specks from the positive (gray scans, no infrared)
     #[arg(long, help_heading = "Cleaning")]
     pub(crate) dust: bool,

@@ -58,8 +58,62 @@ impl RollFrame {
     }
 }
 
-/// The scan, its planes and the infrared defect mask.
-pub(crate) type Loaded = (escil::esci::job::Image, Vec<Vec<f32>>, Option<Vec<u8>>);
+/// The scan, its planes, the infrared defect mask and how dusty the frame is.
+pub(crate) type Loaded = (escil::esci::job::Image, Vec<Vec<f32>>, Option<Vec<u8>>, Option<Dirt>);
+
+/// How dusty a frame is, as measured by the cleaning.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Dirt {
+    /// Percent of the frame's pixels found defective in the infrared pass.
+    Infrared(f64),
+    /// Specks removed per cm² of film by `--dust` (B&W).
+    Specks(f64),
+}
+
+impl Dirt {
+    /// Over the `--dust-warn` thresholds.
+    pub(crate) fn too_much(self, a: &ConvertArgs) -> bool {
+        match self {
+            Dirt::Infrared(p) => a.dust_warn > 0.0 && p > a.dust_warn,
+            Dirt::Specks(n) => a.dust_warn_specks > 0.0 && n > a.dust_warn_specks,
+        }
+    }
+
+    pub(crate) fn describe(self) -> String {
+        match self {
+            Dirt::Infrared(p) => format!("{p:.2}% of the frame defective in infrared"),
+            Dirt::Specks(n) => format!("{n:.1} dust specks per cm²"),
+        }
+    }
+}
+
+/// Defects found in the infrared pass `ir` of a color scan whose linear
+/// planes are `planes`.
+pub(crate) fn infrared_defects(img: &escil::esci::job::Image, planes: &[Vec<f32>], ir: &escil::esci::job::Image, a: &ConvertArgs) -> Result<filmscan::ice::IceReport> {
+    let (w, h) = (img.width as usize, img.height as usize);
+    if (ir.width, ir.height) != (img.width, img.height) {
+        bail!("infrared is {}x{}, image {}x{}", ir.width, ir.height, img.width, img.height);
+    }
+    let p = filmscan::ice::IceParams { max_width_mm: a.ice_width, threshold: a.ice_threshold, ..Default::default() };
+    let vis: Vec<f32> = (0..w * h).map(|i| (planes[0][i] + planes[1][i] + planes[2][i]) / 3.0).collect();
+    Ok(filmscan::ice::defect_mask(&plane(ir, 0), &vis, w, h, img.resolution as f64, &p))
+}
+
+/// Print the frames over the dust thresholds; `rescan(i)` gives the command
+/// to scan frame `i` again, when known.
+pub(crate) fn report_dirt(dirt: &[(usize, String, Dirt)], a: &ConvertArgs, rescan: &dyn Fn(usize) -> Option<String>) {
+    let dusty: Vec<_> = dirt.iter().filter(|(_, _, d)| d.too_much(a)).collect();
+    if dusty.is_empty() {
+        return;
+    }
+    eprintln!("\nDusty frames: clean the film (blower, antistatic brush; the holder too) and scan them again:");
+    for (i, name, d) in dusty {
+        eprintln!("  frame {} ({name}): {}", i + 1, d.describe());
+        if let Some(cmd) = rescan(*i) {
+            eprintln!("    {cmd}");
+        }
+    }
+}
 
 /// A frame's linear planes (1 or 3), after infrared cleaning when the frame
 /// has an infrared pass. `mask`: the defects found, so that a second load
@@ -72,44 +126,41 @@ pub(crate) fn load_frame(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>) ->
             eprintln!("  note: infrared cleaning does not work on silver B&W film; ignoring it (try --dust)");
         }
         let planes = vec![to_gray(&img).data];
-        return Ok((img, planes, None));
+        return Ok((img, planes, None, None));
     }
     let mut planes: Vec<Vec<f32>> = (0..3).map(|c| plane(&img, c)).collect();
     let Some(ir_path) = &f.ir else {
         if a.dust {
             eprintln!("  note: --dust works on gray scans; for color use the infrared pass");
         }
-        return Ok((img, planes, None));
+        return Ok((img, planes, None, None));
     };
     let p = filmscan::ice::IceParams { max_width_mm: a.ice_width, threshold: a.ice_threshold, ..Default::default() };
-    let mask = match mask {
-        Some(m) => m.to_vec(),
+    let (mask, dirt) = match mask {
+        Some(m) => (m.to_vec(), None),
         None => {
             let ir = tiff::read(ir_path).with_context(|| format!("read {}", ir_path.display()))?;
-            if (ir.width, ir.height) != (img.width, img.height) {
-                bail!("infrared is {}x{}, image {}x{}", ir.width, ir.height, img.width, img.height);
-            }
             let t = Instant::now();
-            let vis: Vec<f32> = (0..w * h).map(|i| (planes[0][i] + planes[1][i] + planes[2][i]) / 3.0).collect();
-            let rep = filmscan::ice::defect_mask(&plane(&ir, 0), &vis, w, h, img.resolution as f64, &p);
+            let rep = infrared_defects(&img, &planes, &ir, a)?;
             if let Ok(path) = std::env::var("ESCIL_ICE_MASK") {
                 let m = escil::esci::job::Image { width: img.width, height: img.height, color: ColorFormat::Gray8, resolution: img.resolution, data: rep.mask.clone() };
                 write_tiff(&m, std::path::Path::new(&path))?;
             }
+            let share = rep.defect_pixels as f64 * 100.0 / (w * h) as f64;
             eprintln!(
                 "  infrared cleaning: crosstalk {:.3}, noise {:.4}; {} defect px ({:.2}%), {:.1} s",
                 rep.crosstalk,
                 rep.noise,
                 rep.defect_pixels,
-                rep.defect_pixels as f64 * 100.0 / (w * h) as f64,
+                share,
                 t.elapsed().as_secs_f64()
             );
-            rep.mask
+            (rep.mask, Some(Dirt::Infrared(share)))
         }
     };
     let [r, g, b] = &mut planes[..] else { unreachable!() };
     filmscan::ice::repair(&mut [r, g, b], w, h, &mask, filmscan::ice::fill_radius(img.resolution as f64, &p));
-    Ok((img, planes, Some(mask)))
+    Ok((img, planes, Some(mask), dirt))
 }
 
 pub(crate) fn refs(planes: &[Vec<f32>]) -> Vec<&[f32]> {
@@ -124,13 +175,17 @@ pub(crate) fn refs(planes: &[Vec<f32>]) -> Vec<&[f32]> {
 /// roll gets one rendering, like prints made at one enlarger setting; with
 /// `--per-frame`, each frame gets its own. A roll is read twice: once to
 /// analyse, once to render.
-pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<()> {
+///
+/// Returns how dusty each frame is, when the cleaning measured it
+/// (infrared pass, or `--dust` on B&W).
+pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<Option<Dirt>>> {
     if frames.is_empty() {
         bail!("nothing to convert");
     }
     let params = bw_params(a);
-    let render = |i: usize, an: &filmscan::negative::Analysis, img: &escil::esci::job::Image, planes: Vec<Vec<f32>>| -> Result<()> {
+    let render = |i: usize, an: &filmscan::negative::Analysis, img: &escil::esci::job::Image, planes: Vec<Vec<f32>>| -> Result<Option<Dirt>> {
         let start = Instant::now();
+        let mut dirt = None;
         let f = &frames[i];
         let format = f.format(a);
         let (w, h) = (img.width as usize, img.height as usize);
@@ -144,6 +199,8 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<()> 
             let mut positive = filmscan::frames::Gray { width: w, height: h, dpi: img.resolution as f64, data: std::mem::take(&mut out[0]) };
             let rep = run_dust(&mut positive, &a.dust_args);
             out[0] = positive.data;
+            let cm2 = (w * h) as f64 * (2.54 / img.resolution.max(1) as f64).powi(2);
+            dirt = Some(Dirt::Specks(rep.removed as f64 / cm2));
             if let Some(lin) = linear.as_mut() {
                 filmscan::dust::fill(&mut lin[0], w, h, &rep.mask, 0);
             }
@@ -173,7 +230,7 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<()> 
         }
         let (ow, oh) = ow_oh;
         eprintln!("  positive {} x {} px ({:?}) in {:.1} s -> {}", ow, oh, format, start.elapsed().as_secs_f64(), f.output.display());
-        Ok(())
+        Ok(dirt)
     };
     let collector = |planes: &[Vec<f32>]| {
         let black = if planes.len() == 3 { a.black.unwrap_or([0.0; 3]).to_vec() } else { vec![0.0] };
@@ -184,17 +241,18 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<()> 
         col.analyze(&params, bases.as_deref())
     };
 
+    let mut dirt = Vec::with_capacity(frames.len());
     if a.per_frame || frames.len() == 1 {
         for (i, f) in frames.iter().enumerate() {
             eprintln!("{}:", f.input.display());
-            let (img, planes, _) = load_frame(f, a, None)?;
+            let (img, planes, _, ice_dirt) = load_frame(f, a, None)?;
             let mut col = collector(&planes);
             col.add(&refs(&planes), img.width as usize, img.height as usize);
             let an = analyze(&col);
             report_analysis(&an, a);
-            render(i, &an, &img, planes)?;
+            dirt.push(render(i, &an, &img, planes)?.or(ice_dirt));
         }
-        return Ok(());
+        return Ok(dirt);
     }
 
     eprintln!("Analysing {} frames as one roll...", frames.len());
@@ -202,23 +260,26 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<()> 
     let mut masks = Vec::with_capacity(frames.len());
     for f in frames {
         eprintln!("{}:", f.input.display());
-        let (img, planes, mask) = load_frame(f, a, None)?;
+        let (img, planes, mask, ice_dirt) = load_frame(f, a, None)?;
         let c = col.get_or_insert_with(|| collector(&planes));
         if c.channels() != planes.len() {
             bail!("{}: a roll is all gray or all color", f.input.display());
         }
         c.add(&refs(&planes), img.width as usize, img.height as usize);
         masks.push(mask);
+        dirt.push(ice_dirt);
     }
     let an = analyze(col.as_ref().unwrap());
     eprintln!("Roll:");
     report_analysis(&an, a);
     for (i, f) in frames.iter().enumerate() {
         eprintln!("{}:", f.input.display());
-        let (img, planes, _) = load_frame(f, a, masks[i].as_deref())?;
-        render(i, &an, &img, planes)?;
+        let (img, planes, _, _) = load_frame(f, a, masks[i].as_deref())?;
+        if let Some(d) = render(i, &an, &img, planes)? {
+            dirt[i] = Some(d);
+        }
     }
-    Ok(())
+    Ok(dirt)
 }
 
 /// `escil convert`: the scans (skipping `*-ir` and `*-positive` files) as
@@ -244,5 +305,12 @@ pub(crate) fn convert_files(inputs: Vec<PathBuf>, output: PathBuf, no_ice: bool,
     for f in frames.iter().filter(|f| f.ir.is_some()) {
         eprintln!("{}: infrared pass {}", f.input.display(), f.ir.as_ref().unwrap().display());
     }
-    convert_roll(&frames, args)
+    let dirt = convert_roll(&frames, args)?;
+    let named: Vec<(usize, String, Dirt)> = dirt
+        .iter()
+        .enumerate()
+        .filter_map(|(i, d)| d.map(|d| (i, frames[i].input.display().to_string(), d)))
+        .collect();
+    report_dirt(&named, args, &|_| None);
+    Ok(())
 }

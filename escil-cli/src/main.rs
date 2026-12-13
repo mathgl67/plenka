@@ -196,6 +196,22 @@ mod tests {
     }
 
     #[test]
+    fn dust_warning_thresholds() {
+        use super::convert::Dirt;
+        let args = |extra: &[&str]| {
+            let mut a = vec!["escil", "convert", "i.tiff", "-o", "o.tiff"];
+            a.extend_from_slice(extra);
+            let super::Command::Convert { convert, .. } = super::Cli::try_parse_from(a).unwrap().command else { panic!() };
+            convert
+        };
+        let default = args(&[]);
+        assert!(Dirt::Infrared(2.4).too_much(&default) && !Dirt::Infrared(0.9).too_much(&default));
+        assert!(Dirt::Specks(20.0).too_much(&default) && !Dirt::Specks(11.0).too_much(&default));
+        let off = args(&["--dust-warn", "0", "--dust-warn-specks", "0"]);
+        assert!(!Dirt::Infrared(50.0).too_much(&off) && !Dirt::Specks(500.0).too_much(&off));
+    }
+
+    #[test]
     fn renamed_options() {
         let ok = |a: &[&str]| super::Cli::try_parse_from(a).is_ok();
         assert!(ok(&["escil", "scan", "--source", "holder", "--film", "color", "--gamma", "1.0"]));

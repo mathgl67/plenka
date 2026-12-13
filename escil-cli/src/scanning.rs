@@ -235,6 +235,10 @@ pub(crate) fn scan_frames(a: ScanFramesArgs) -> Result<()> {
     };
     let dpi = preview.resolution as f64;
     let mut scanned = Vec::new();
+    // How dusty each frame is (infrared, measured right after its scan),
+    // and the command that scans it again.
+    let mut dirt: Vec<(usize, String, Dirt)> = Vec::new();
+    let mut rescan: Vec<String> = Vec::new();
     for (i, f) in det.frames.iter().enumerate() {
         let (l, t, w, h) = f.to_mm(dpi);
         let req = ScanRequest {
@@ -248,6 +252,21 @@ pub(crate) fn scan_frames(a: ScanFramesArgs) -> Result<()> {
             ..Default::default()
         };
         let out = PathBuf::from(format!("{prefix}-{:02}.tiff", i + 1));
+        rescan.push(format!(
+            "escil scan{} --source holder --film {} -r {resolution} --depth {depth}{}{}{}{}{} --area {l:.1},{t:.1},{w:.1},{h:.1} -o {}",
+            device.get().map(|d| format!(" -d {d}")).unwrap_or_default(),
+            match detect.film {
+                FilmArg::Bw => "bw",
+                FilmArg::Color => "color",
+                FilmArg::Slide => "slide",
+            },
+            if matches!(mode, ModeArg::Gray) { " --mode gray" } else { "" },
+            if gamma == GammaArg::G18 { " --gamma 1.8" } else { "" },
+            if ice { " --ice" } else { "" },
+            if ice && ir_depth != 8 { format!(" --ir-depth {ir_depth}") } else { String::new() },
+            if samples > 1 { format!(" --samples {samples}") } else { String::new() },
+            out.display()
+        ));
         eprintln!("Frame {} of {}: {:.1} x {:.1} mm at {} dpi", i + 1, det.frames.len(), w, h, resolution);
         let start = Instant::now();
         let mut last = Instant::now();
@@ -274,6 +293,12 @@ pub(crate) fn scan_frames(a: ScanFramesArgs) -> Result<()> {
         write_tiff(&img, &out)?;
         if let Some(ir) = &ir {
             write_tiff(ir, &ir_path(&out))?;
+            let planes: Vec<Vec<f32>> = (0..3).map(|c| plane(&img, c)).collect();
+            let rep = infrared_defects(&img, &planes, ir, &conv)?;
+            let d = Dirt::Infrared(rep.defect_pixels as f64 * 100.0 / (img.width as f64 * img.height as f64));
+            let warn = if d.too_much(&conv) { "  <- dusty: clean the film and scan this frame again" } else { "" };
+            eprintln!("  dust: {}{warn}", d.describe());
+            dirt.push((i, out.display().to_string(), d));
         }
         if convert {
             scanned.push(RollFrame {
@@ -284,7 +309,14 @@ pub(crate) fn scan_frames(a: ScanFramesArgs) -> Result<()> {
         }
     }
     if convert {
-        convert_roll(&scanned, &conv)?;
+        // Infrared dirt is already measured; the conversion adds B&W dust.
+        let measured = convert_roll(&scanned, &conv)?;
+        for (i, d) in measured.into_iter().enumerate() {
+            if let Some(d @ Dirt::Specks(_)) = d {
+                dirt.push((i, scanned[i].input.display().to_string(), d));
+            }
+        }
     }
+    report_dirt(&dirt, &conv, &|i| rescan.get(i).cloned());
     Ok(())
 }

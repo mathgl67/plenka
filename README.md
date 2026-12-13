@@ -75,6 +75,15 @@ escil scan-frames --film slide -o slides
 | `<prefix>-NN-ir.tiff` | its infrared pass (`--ice`) |
 | `<prefix>-NN-positive.tiff` | the positive (`--convert`; `.jpg`/`.dng` with `--format`) |
 
+Dusty film: with `--ice`, each frame's infrared pass is measured right
+after it is scanned, and a frame with too many defects (`--dust-warn`) is
+flagged at once. At the end, `scan-frames` lists the dusty frames with the
+`escil scan` command that scans each one again: clean the strip (blower,
+antistatic brush; Epson's holders collect dust) and run it. B&W frames
+are measured by `--dust` during the conversion. The measure is a guide,
+not a count: it moves by a few tenths of a percent between two scans of
+the same frame, and is a little higher at low resolution.
+
 Useful options:
 
 - `--dry-run`: preview and detection only, to check the frames first.
@@ -119,6 +128,8 @@ files are skipped, so a glob over the roll works.
 | `--black r,g,b` | measured | scanner black level; `scan-frames` measures it on the holder |
 | `--ice-width`, `--ice-threshold` | 0.4 mm, 0.08 | infrared cleaning |
 | `--dust`, `--dust-size`, `--dust-strength` | | B&W dust removal |
+| `--dust-warn <percent>` | 1.5 | flag frames whose infrared pass finds more defects than this (clean rolls: 0.2–0.6%); 0 disables |
+| `--dust-warn-specks <per cm²>` | 15 | B&W with `--dust`: flag frames with more specks than this (clean rolls: 5–11); 0 disables |
 | `--output-depth 8` | 16 | bits per sample (TIFF) |
 | `--format tiff\|jpeg\|dng` | from `-o`, else tiff | file format of the positives; `-o photo.jpg` picks JPEG |
 | `--jpeg-quality` | 92 | JPEG quality |
