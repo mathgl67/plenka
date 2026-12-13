@@ -69,6 +69,11 @@ enum Command {
         /// Do not use the infrared passes found next to the scans
         #[arg(long)]
         no_ice: bool,
+        /// The film's frame format (135, half, 645, 6x7, ... or LxW in mm,
+        /// along x across the film): the picture size for --crop when the
+        /// roll has too few frames to measure it
+        #[arg(long, value_parser = args::parse_frame_size, help_heading = "Geometry")]
+        frame_size: Option<filmscan::frames::FrameSize>,
         #[command(flatten)]
         convert: ConvertArgs,
     },
@@ -158,7 +163,10 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
-        Command::Convert { inputs, output, no_ice, convert } => convert::convert_files(inputs, output, no_ice, &convert),
+        Command::Convert { inputs, output, no_ice, frame_size, mut convert } => {
+            convert.frame_size = frame_size;
+            convert::convert_files(inputs, output, no_ice, &convert)
+        }
         Command::Dust { input, output, mask, dust } => {
             let img = tiff::read(&input).with_context(|| format!("read {}", input.display()))?;
             if img.color.samples_per_pixel() != 1 {

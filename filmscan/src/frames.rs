@@ -55,6 +55,53 @@ pub struct Options {
     pub min_gap_mm: f64,
     /// Added around each frame (negative to crop inside), in mm.
     pub margin_mm: f64,
+    /// The film's frame format, when known (`--frame-size`).
+    pub frame_size: Option<FrameSize>,
+}
+
+/// A frame format: the picture's length along the film and width across
+/// it, in mm (nominal: cameras differ by a millimetre or two).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FrameSize {
+    pub along_mm: f64,
+    pub across_mm: f64,
+    /// Sheet film: one picture per sheet, in either orientation.
+    pub sheet: bool,
+}
+
+/// Named formats: name, length along the film, width across, sheet film.
+pub const FRAME_SIZES: &[(&str, f64, f64, bool)] = &[
+    ("135", 36.0, 24.0, false),
+    ("half", 18.0, 24.0, false),
+    ("xpan", 65.0, 24.0, false),
+    ("645", 41.5, 56.0, false),
+    ("6x6", 56.0, 56.0, false),
+    ("6x7", 69.5, 56.0, false),
+    ("6x8", 76.0, 56.0, false),
+    ("6x9", 84.0, 56.0, false),
+    ("6x12", 112.0, 56.0, false),
+    ("6x17", 168.0, 56.0, false),
+    ("4x5", 120.0, 95.0, true),
+    ("5x7", 170.0, 120.0, true),
+    ("8x10", 245.0, 195.0, true),
+];
+
+impl FrameSize {
+    /// A name from [`FRAME_SIZES`], or `LxW` in mm (length along the film
+    /// by width across).
+    pub fn parse(s: &str) -> Result<FrameSize, String> {
+        if let Some(&(_, along_mm, across_mm, sheet)) = FRAME_SIZES.iter().find(|f| f.0.eq_ignore_ascii_case(s)) {
+            return Ok(FrameSize { along_mm, across_mm, sheet });
+        }
+        let names: Vec<&str> = FRAME_SIZES.iter().map(|f| f.0).collect();
+        let err = || format!("frame size: one of {}, or LxW in mm (length along the film x width across)", names.join(", "));
+        let (l, w) = s.split_once(['x', 'X']).ok_or_else(err)?;
+        let (along_mm, across_mm): (f64, f64) = (l.trim().parse().map_err(|_| err())?, w.trim().parse().map_err(|_| err())?);
+        if !(along_mm.is_finite() && across_mm.is_finite() && along_mm >= 5.0 && across_mm >= 5.0) {
+            return Err(err());
+        }
+        Ok(FrameSize { along_mm, across_mm, sheet: false })
+    }
 }
 
 impl Default for Options {
@@ -68,6 +115,7 @@ impl Default for Options {
             min_frame_mm: 15.0,
             min_gap_mm: 0.8,
             margin_mm: 1.0,
+            frame_size: None,
         }
     }
 }
@@ -107,6 +155,52 @@ pub fn detect(img: &Gray, opt: &Options) -> Detection {
         det.frames.extend(frames);
     }
     det
+}
+
+/// Frames (row ranges in a strip, and whether blank) fitted to a known
+/// format:
+/// - sheet film: one frame over everything found;
+/// - a run about k frames long (touching frames, a dark night shot) is
+///   split in k;
+/// - a gap between two frames that holds whole frames gets blank ones
+///   (unexposed: they look like film base), so that the numbering follows
+///   the film.
+fn fit_to_size(found: Vec<(usize, usize, bool)>, f: FrameSize, img: &Gray) -> Vec<(usize, usize, bool)> {
+    if found.is_empty() {
+        return found;
+    }
+    if f.sheet {
+        return vec![(found[0].0, found.last().unwrap().1, false)];
+    }
+    let (along, gap) = (img.px(f.along_mm) as f64, img.px(2.0) as f64);
+    let mut split = Vec::new();
+    for (a, b, blank) in found {
+        let len = (b - a) as f64;
+        let k = ((len + gap) / (along + gap)).round().max(1.0) as usize;
+        if k >= 2 && len > 1.5 * along {
+            let piece = (len - (k - 1) as f64 * gap) / k as f64;
+            for i in 0..k {
+                let start = a as f64 + i as f64 * (piece + gap);
+                split.push((start.round() as usize, (start + piece).round() as usize, blank));
+            }
+        } else {
+            split.push((a, b, blank));
+        }
+    }
+    let mut out = vec![split[0]];
+    for &next in &split[1..] {
+        let prev = *out.last().unwrap();
+        let space = (next.0 - prev.1) as f64;
+        if space > 0.8 * along + 2.0 * gap {
+            let k = ((space - gap) / (along + gap)).round().max(1.0) as usize;
+            for i in 0..k {
+                let centre = prev.1 as f64 + space * (2 * i + 1) as f64 / (2 * k) as f64;
+                out.push(((centre - along / 2.0).round() as usize, (centre + along / 2.0).round() as usize, true));
+            }
+        }
+        out.push(next);
+    }
+    out
 }
 
 /// Runs of `true` as (start, end exclusive), merging gaps shorter than `bridge`.
@@ -220,20 +314,63 @@ fn find_frames(img: &Gray, s: Rect, opt: &Options) -> (Vec<Rect>, f32) {
     let separator: Vec<bool> = rows.iter().map(|&r| is_base_level(r.0) && (uniform(r) || opt.film == Film::Positive)).collect();
     let image: Vec<bool> = separator.iter().map(|s| !s).collect();
 
-    let mut frames = Vec::new();
-    for (r0, r1) in runs(&image, img.px(opt.min_gap_mm)) {
-        if r1 - r0 < img.px(opt.min_frame_mm) {
-            continue;
+    let min_frame = match opt.frame_size {
+        // A sheet is one frame however its picture splits: see below.
+        Some(f) if f.sheet => img.px(opt.min_frame_mm),
+        Some(f) => img.px(0.6 * f.along_mm),
+        None => img.px(opt.min_frame_mm),
+    };
+    let found: Vec<(usize, usize, bool)> =
+        runs(&image, img.px(opt.min_gap_mm)).into_iter().filter(|(r0, r1)| r1 - r0 >= min_frame).map(|(a, b)| (a, b, false)).collect();
+    let ranges = match opt.frame_size {
+        Some(f) => fit_to_size(found, f, img),
+        None => found,
+    };
+    // Across the strip: trim the rebate, keeping the columns where most
+    // pixels are image. A blank frame takes its neighbours' columns.
+    let mut cols: Vec<Option<(usize, usize)>> = ranges
+        .iter()
+        .map(|&(r0, r1, blank)| {
+            if blank {
+                return None;
+            }
+            let (y0, y1) = (s.y + r0, s.y + r1);
+            let cols: Vec<bool> = (s.x..s.x + s.width)
+                .map(|x| {
+                    let img_px = (y0..y1).filter(|&y| !is_base_level(img.at(x, y)) && img.at(x, y) > opt.opaque).count();
+                    img_px * 2 > y1 - y0
+                })
+                .collect();
+            let (a, b) = runs(&cols, img.px(1.0)).into_iter().max_by_key(|(a, b)| b - a)?;
+            // The format's width (1 mm more: cameras differ), when the trim
+            // is far from it.
+            match opt.frame_size {
+                Some(f) if !f.sheet && (b - a).abs_diff(img.px(f.across_mm)) > img.px(3.0) => {
+                    let w = img.px(f.across_mm + 1.0).min(s.width);
+                    let a = ((a + b) / 2).saturating_sub(w / 2).min(s.width - w);
+                    Some((a, a + w))
+                }
+                _ => Some((a, b)),
+            }
+        })
+        .collect();
+    let known: Vec<(usize, usize)> = cols.iter().flatten().copied().collect();
+    if !known.is_empty() {
+        let median = |mut v: Vec<usize>| {
+            v.sort_unstable();
+            v[v.len() / 2]
+        };
+        let typical = (median(known.iter().map(|c| c.0).collect()), median(known.iter().map(|c| c.1).collect()));
+        for (c, r) in cols.iter_mut().zip(&ranges) {
+            if r.2 {
+                *c = Some(typical);
+            }
         }
+    }
+    let mut frames = Vec::new();
+    for (&(r0, r1, _), c) in ranges.iter().zip(&cols) {
+        let Some((a, b)) = *c else { continue };
         let (y0, y1) = (s.y + r0, s.y + r1);
-        // Trim the rebate: keep columns where most pixels are image.
-        let cols: Vec<bool> = (s.x..s.x + s.width)
-            .map(|x| {
-                let img_px = (y0..y1).filter(|&y| !is_base_level(img.at(x, y)) && img.at(x, y) > opt.opaque).count();
-                img_px * 2 > y1 - y0
-            })
-            .collect();
-        let Some((a, b)) = runs(&cols, img.px(1.0)).into_iter().max_by_key(|(a, b)| b - a) else { continue };
         let m = img.px(opt.margin_mm.abs()) as isize * opt.margin_mm.signum() as isize;
         let clamp = |v: isize, lo: usize, hi: usize| v.clamp(lo as isize, hi as isize) as usize;
         let x0 = clamp((s.x + a) as isize - m, s.x, s.x + s.width);
@@ -265,6 +402,86 @@ fn find_frames(img: &Gray, s: Rect, opt: &Options) -> (Vec<Rect>, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A 100 dpi 35 mm strip (columns 100..238) of five frames 36 x 24 mm
+    /// on a 38 mm pitch from row 60; `blank` frames are left at base,
+    /// `touching` makes frame 2 run into frame 3.
+    fn strip_135(blank: &[usize], touching: bool) -> Gray {
+        let (w, h) = (340, 900);
+        let mut data = vec![0.002f32; w * h];
+        for y in 40..860 {
+            for x in 100..238 {
+                data[y * w + x] = 0.85;
+            }
+        }
+        for i in 0..5 {
+            if blank.contains(&i) {
+                continue;
+            }
+            let y0 = 60 + i * 150;
+            let y1 = if touching && i == 1 { y0 + 150 } else { y0 + 142 };
+            for y in y0..y1 {
+                for x in 122..217 {
+                    data[y * w + x] = 0.1 + 0.4 * ((x * 7 + y * 13) % 17) as f32 / 17.0;
+                }
+            }
+        }
+        Gray { width: w, height: h, dpi: 100.0, data }
+    }
+
+    fn rows(det: &Detection) -> Vec<(usize, usize)> {
+        det.frames.iter().map(|f| (f.y, f.y + f.height)).collect()
+    }
+
+    #[test]
+    fn the_format_keeps_blank_frames_and_splits_touching_ones() {
+        let size = FrameSize::parse("135").unwrap();
+        let plain = Options { margin_mm: 0.0, ..Default::default() };
+        let hinted = Options { frame_size: Some(size), ..plain.clone() };
+        // A blank frame: missed without the format, kept with it.
+        let img = strip_135(&[2], false);
+        assert_eq!(detect(&img, &plain).frames.len(), 4);
+        let det = detect(&img, &hinted);
+        assert_eq!(rows(&det)[2], (360, 502));
+        assert_eq!(det.frames[2].x, det.frames[1].x);
+        assert_eq!(det.frames.len(), 5);
+        // Touching frames: one long run without the format, two with it.
+        let img = strip_135(&[], true);
+        assert_eq!(detect(&img, &plain).frames.len(), 4);
+        let r = rows(&detect(&img, &hinted));
+        assert_eq!(r.len(), 5);
+        assert!(r[1].0 == 210 && r[2].1 == 502 && r[2].0 > r[1].1, "{r:?}");
+        // Widths close to the format's are kept as found.
+        assert!(det.frames.iter().all(|f| f.width == 95), "{:?}", det.frames);
+        // A strip without a visible rebate: the width comes from the format
+        // (24 mm and 1 mm of tolerance), centred.
+        let mut img = strip_135(&[], false);
+        for y in 0..img.height {
+            for x in 100..238 {
+                if img.data[y * img.width + 150] < 0.6 {
+                    img.data[y * img.width + x] = 0.1 + 0.4 * ((x * 7 + y * 13) % 17) as f32 / 17.0;
+                }
+            }
+        }
+        assert!(detect(&img, &plain).frames.iter().all(|f| f.width == 138));
+        assert!(detect(&img, &hinted).frames.iter().all(|f| f.width == 98 && f.x == 120), "{:?}", detect(&img, &hinted).frames);
+    }
+
+    #[test]
+    fn a_sheet_is_one_frame() {
+        // Two pictures-like runs inside one sheet: one frame with 4x5.
+        let img = strip_135(&[2], false);
+        let det = detect(&img, &Options { margin_mm: 0.0, frame_size: Some(FrameSize::parse("4x5").unwrap()), ..Default::default() });
+        assert_eq!(rows(&det), [(60, 802)]);
+    }
+
+    #[test]
+    fn frame_sizes_parse() {
+        assert_eq!(FrameSize::parse("645").unwrap(), FrameSize { along_mm: 41.5, across_mm: 56.0, sheet: false });
+        assert!(FrameSize::parse("8X10").unwrap().sheet);
+        assert_eq!(FrameSize::parse("40x56").unwrap(), FrameSize { along_mm: 40.0, across_mm: 56.0, sheet: false });
+        assert!(FrameSize::parse("6x").is_err() && FrameSize::parse("big").is_err() && FrameSize::parse("1x2").is_err());
+    }
 
     /// A 100 dpi holder: opaque, one strip at x 100..330 (58 mm) with film
     /// base 0.9, two textured frames, a blank tail.

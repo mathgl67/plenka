@@ -99,6 +99,7 @@ pub(crate) fn frames_in(img: &escil::esci::job::Image, a: &DetectArgs) -> filmsc
         },
         margin_mm: a.margin,
         min_frame_mm: a.min_frame,
+        frame_size: a.frame_size,
         ..Default::default()
     };
     filmscan::frames::detect(&to_gray(img), &opt)
@@ -323,6 +324,7 @@ pub(crate) fn scan_frames_with<T: Transport>(s: &mut Esci<T>, a: &ScanFramesArgs
         bail!("no frames found; check {annotated}");
     }
     let mut conv = conv.clone();
+    conv.frame_size = detect.frame_size;
     if color_film && conv.black.is_none() {
         conv.black = holder_black(&preview, &det);
         if let Some(b) = conv.black {
@@ -689,7 +691,7 @@ mod tests {
     #[test]
     fn detection_on_the_sample_rolls_is_unchanged() {
         let captures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../captures");
-        let detect = DetectArgs { film: FilmArg::Bw, margin: 1.0, min_frame: 15.0 };
+        let detect = DetectArgs { film: FilmArg::Bw, margin: 1.0, min_frame: 15.0, frame_size: None };
         let mut checked = 0;
         for (preview, strips, frames) in ROLLS {
             let path = captures.join(preview);

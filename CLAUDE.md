@@ -69,6 +69,9 @@ Three crates (Cargo workspace):
 ### `filmscan`: processing, no hardware
 
 - **`frames`:** strip and frame detection on a 100 dpi linear preview.
+  With `Options::frame_size` (`--frame-size`, `FRAME_SIZES`),
+  `fit_to_size` splits touching frames, adds blank ones and sheets are
+  one frame; without it detection is unchanged.
 - **`crop`:** the picture in a frame scan (`--crop auto`): border lines
   are flat and denser or clearer than the picture's middle; a roll's
   frames share one picture size (`picture_size`, `Borders::place`).

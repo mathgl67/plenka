@@ -105,6 +105,19 @@ Useful options:
 - `-r 3200`: resolution (default 2400 dpi). Around 2400 dpi a 645 frame
   takes about 2 min 20 s with infrared.
 - `--margin -1`: crop 1 mm inside the frames instead of 1 mm outside.
+- `--frame-size 135`: the film's format: `135`, `half`, `xpan`, `645`,
+  `6x6`, `6x7`, `6x8`, `6x9`, `6x12`, `6x17`, sheets `4x5`, `5x7`, `8x10`,
+  or `LxW` in mm (along the film x across). Detection then:
+  - splits frames that touch (a dark night shot runs into its neighbour);
+  - keeps blank frames between two pictures, so that the numbering
+    follows the film;
+  - sets the width across the film to the format's (1 mm more, cameras
+    differ) where the film's rebate could not be seen;
+  - takes a sheet as one frame.
+
+  With `--convert`, the format also gives the crop its picture size when
+  the roll has too few frames to measure it. `convert --frame-size` does
+  the same on scans already made.
 - `--ice --ir-depth 16`: 16-bit infrared pass, as VueScan does (default 8,
   as Epson Scan). On the V850 both give the same defect mask.
 - `--samples 2`: read each line twice and average (scan at twice the

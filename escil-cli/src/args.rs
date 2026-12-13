@@ -236,6 +236,10 @@ pub(crate) struct ConvertArgs {
     /// the whole scan
     #[arg(long, value_enum, default_value_t = CropArg::Auto, help_heading = "Geometry")]
     pub(crate) crop: CropArg,
+    /// The film's frame format (`convert --frame-size`, or scan-frames'):
+    /// the picture size for the crop when the roll cannot measure it.
+    #[arg(skip)]
+    pub(crate) frame_size: Option<filmscan::frames::FrameSize>,
     /// 0..1: how far each frame of a roll departs from the roll's analysis
     /// towards its own black and white points and exposure (at most 0.15
     /// density, a small part of its color cast, 1 stop); the film base and
@@ -364,6 +368,16 @@ pub(crate) struct DetectArgs {
     /// Shortest frame in mm
     #[arg(long, default_value_t = 15.0, value_parser = positive_f64, help_heading = "Detection")]
     pub(crate) min_frame: f64,
+    /// The film's frame format: 135, half, xpan, 645, 6x6, 6x7, 6x8, 6x9,
+    /// 6x12, 6x17, sheets 4x5, 5x7, 8x10, or LxW in mm (along x across the
+    /// film). Splits touching frames, keeps blank ones (numbering), sets the
+    /// width; with --convert, the picture size for the crop
+    #[arg(long, value_parser = parse_frame_size, help_heading = "Detection")]
+    pub(crate) frame_size: Option<filmscan::frames::FrameSize>,
+}
+
+pub(crate) fn parse_frame_size(s: &str) -> std::result::Result<filmscan::frames::FrameSize, String> {
+    filmscan::frames::FrameSize::parse(s)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]

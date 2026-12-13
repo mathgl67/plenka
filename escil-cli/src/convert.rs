@@ -149,7 +149,7 @@ pub(crate) fn load_frame(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, pi
         let black = if frame.planes.len() == 1 { &[0.0f32][..] } else { &black[..] };
         let b = filmscan::crop::borders(&refs(&frame.planes), w, h, frame.img.resolution as f64, black);
         frame.borders = Some(b);
-        let r = picture.unwrap_or_else(|| b.rect());
+        let r = picture.unwrap_or_else(|| b.place(picture_size(&[], a)));
         if (r.width, r.height) != (w, h) {
             frame.planes = frame.planes.iter().map(|p| filmscan::crop::crop_plane(p, w, r)).collect();
             (frame.img.width, frame.img.height) = (r.width as u32, r.height as u32);
@@ -295,7 +295,7 @@ pub(crate) fn convert_roll(frames: &[RollFrame], a: &ConvertArgs) -> Result<Vec<
     // One camera gate: the frames' pictures have one size, which places
     // the edges a frame could not find.
     let found: Vec<_> = borders.iter().flatten().copied().collect();
-    let size = filmscan::crop::picture_size(&found);
+    let size = picture_size(&found, a);
     if let (Some(w), Some(h)) = size {
         eprintln!("  picture {w:.1} x {h:.1} mm");
     }
@@ -337,6 +337,17 @@ fn write_contact(frames: &[RollFrame], mut tiles: Vec<contact::Tile>, roll: &cra
         .collect::<Vec<_>>()
         .join(" ");
     contact::write(path, tiles, roll, a.contact_row.map(usize::from), a.contact_turn, &command)
+}
+
+/// The picture size (width, height in mm) of the frames of a roll: as
+/// measured on them, else from `--frame-size` (strips run down the
+/// holder: the width is across the film). Sheets can lie either way.
+fn picture_size(found: &[filmscan::crop::Borders], a: &ConvertArgs) -> (Option<f64>, Option<f64>) {
+    let (w, h) = filmscan::crop::picture_size(found);
+    match a.frame_size {
+        Some(f) if !f.sheet => (w.or(Some(f.across_mm)), h.or(Some(f.along_mm))),
+        _ => (w, h),
+    }
 }
 
 /// What `--adapt` changed for a frame.
