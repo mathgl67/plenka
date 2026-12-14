@@ -3,7 +3,7 @@
 # plenka
 
 [![CI](https://github.com/mathgl67/plenka/actions/workflows/ci.yml/badge.svg)](https://github.com/mathgl67/plenka/actions/workflows/ci.yml)
-[![codecov](https://codecov.io/gh/mathgl67/plenka/graph/badge.svg)](https://codecov.io/gh/mathgl67/plenka)
+[![Coverage ≥88%](https://img.shields.io/badge/coverage-%E2%89%A588%25-green)](https://github.com/mathgl67/plenka/actions/workflows/ci.yml)
 [![crates.io](https://img.shields.io/crates/v/plenka.svg)](https://crates.io/crates/plenka)
 [![docs.rs](https://img.shields.io/docsrs/plenka-epson?label=docs.rs)](https://docs.rs/plenka-epson)
 [![User guide](https://img.shields.io/badge/user%20guide-en%20%7C%20fr-blue)](https://mathgl67.github.io/plenka/)

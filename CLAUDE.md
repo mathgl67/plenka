@@ -376,8 +376,9 @@ tests, VueScan comparisons). Only the READMEs, `filetable.py` and
   change, after checking it on these rolls. The hashes are checked on
   Linux only: macOS and Windows maths libraries differ in the last bit.
 - **CI** (`.github/workflows/ci.yml`): build and tests on Linux, macOS
-  and Windows, clippy on Linux, coverage (cargo-llvm-cov, sent to
-  Codecov) and `cargo package --workspace`.
+  and Windows, clippy on Linux, coverage (cargo-llvm-cov: summary on the
+  run's page, HTML report as its artifact, `--fail-under-lines 88`; raise
+  the floor and the README's badge together) and `cargo package --workspace`.
 - **Detection check:** `detection_on_the_sample_rolls_is_unchanged`
   (`scanning.rs`) runs frame detection on each roll's preview and
   compares with the areas in its README. Where `captures/` is absent it
