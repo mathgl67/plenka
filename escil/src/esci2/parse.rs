@@ -557,4 +557,84 @@ mod tests {
         let d = p(b"#ZZZ#PRDh002ok\0\0", INFO);
         assert_eq!(d[&info::PRODUCT_NAME].as_str(), Some("ok"));
     }
+
+    #[test]
+    fn page_numbers_and_flags() {
+        let d = p(b"#pstd001i0004800d002#pend001d003#sus#---", HEADER);
+        assert_eq!(d[&header::PAGE_START], Value::Nums(vec![1, 4800, 2]));
+        assert_eq!(d[&header::PAGE_END], Value::Nums(vec![1, 3]));
+        assert_eq!(d[&header::SUSPEND_NOTIFY], Value::Bool(true));
+        // A page start cut short: what came before is kept.
+        let d = p(b"#sus#pstd001", HEADER);
+        assert!(d.contains_key(&header::SUSPEND_NOTIFY) && !d.contains_key(&header::PAGE_START));
+    }
+
+    #[test]
+    fn status_focus_and_errors() {
+        let d = p(b"#FCSVALDd025#ERRADF PJ  #WRNTPU LMP ", STATUS);
+        let focus = d[&stat::FOCUS].as_map().unwrap();
+        assert_eq!(focus[&stat::FOCUS_VALID].as_num(), Some(25));
+        assert_eq!(d[&stat::ERROR].as_map().unwrap()[&Fcc::new(b"ADF ")].as_code(), Some(Fcc::new(b"PJ  ")));
+        assert!(d[&stat::WARNING].as_map().is_some());
+        // An invalid focus reads 0; an unknown part is left out.
+        let d = p(b"#FCSINVD", STATUS);
+        assert_eq!(d[&stat::FOCUS].as_map().unwrap()[&stat::FOCUS_INVALID], Value::Num(0));
+        let d = p(b"#FCSWHAT#FCSINVD", STATUS);
+        assert_eq!(d[&stat::FOCUS].as_map().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn boolean_lists_and_nested_tables() {
+        // A table's key comes again before each of its elements.
+        let d = p(b"#ADFCRP CRPI#TPUFAST#TPURSMSRANGd050d100#COLC024", CAPABILITIES);
+        let adf = d[&cap::ADF].as_map().unwrap();
+        assert_eq!(adf[&cap::CROPPING], Value::Bool(true));
+        assert_eq!(adf[&cap::ADF_CROPPING_INSCRIBED], Value::Bool(true));
+        let tpu = d[&cap::TPU].as_map().unwrap();
+        assert_eq!(tpu[&cap::SCAN_SPEED_SELECTION], Value::Bool(true));
+        assert_eq!(tpu[&cap::RESOLUTION], Value::Range { min: 50, max: 100 });
+        // A list-or-range key followed by neither: skipped.
+        assert!(!d.contains_key(&cap::COLOR_FORMAT));
+    }
+
+    #[test]
+    fn short_and_empty_replies() {
+        assert!(parse(&mut Tokenizer::new(&b""[..]), INFO).is_err(), "an empty reply");
+        // A size without its height, a blank string: left out.
+        let d = p(b"#PRDh004    #FB AREAi0021590", INFO);
+        assert!(!d.contains_key(&info::PRODUCT_NAME));
+        assert!(!d[&info::FB].as_map().unwrap().contains_key(&info::SCAN_AREA));
+        // A range without its maximum.
+        let d = p(b"#RSMRANGd050", CAPABILITIES);
+        assert!(!d.contains_key(&cap::RESOLUTION_MAIN));
+    }
+
+    #[test]
+    fn values_as_text() {
+        let mut m = Dict::new();
+        m.insert(Fcc::new(b"A   "), Value::Num(1));
+        let cases = [
+            (Value::Bool(true), "true"),
+            (Value::Num(-3), "-3"),
+            (Value::Code(Fcc::new(b"RAW ")), "'RAW '"),
+            (Value::Str("V850".into()), "\"V850\""),
+            (Value::Data(vec![b'a', 0]), "h\"a\\x00\""),
+            (Value::Size { width: 2, height: 3 }, "2 x 3"),
+            (Value::Rect { x: 1, y: 2, width: 3, height: 4 }, "(1, 2) 3 x 4"),
+            (Value::Range { min: 50, max: 6400 }, "50..=6400"),
+            (Value::List(vec![Value::Num(1), Value::Num(2)]), "[1, 2]"),
+            (Value::Nums(vec![1, 2]), "[1, 2]"),
+            (Value::Map(m.clone()), "{'A   ': 1}"),
+        ];
+        for (v, text) in cases {
+            assert_eq!(v.to_string(), text);
+        }
+        assert_eq!((Value::Num(1).as_str(), Value::Num(1).as_code(), Value::Num(1).as_map()), (None, None, None));
+        let mut top = Dict::new();
+        top.insert(Fcc::new(b"#FB "), Value::Map(m));
+        top.insert(Fcc::new(b"#VER"), Value::Str("1.11".into()));
+        let mut out = String::new();
+        write_tree(&mut out, &top, 2).unwrap();
+        assert_eq!(out, "  #FB \n    A     1\n  #VER  \"1.11\"\n");
+    }
 }

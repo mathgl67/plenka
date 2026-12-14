@@ -40,3 +40,17 @@ impl fmt::Debug for Fcc {
         write!(f, "'{self}'")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codes_as_text() {
+        let c = Fcc::new(b"#FB ");
+        assert!(c.is_key() && !Fcc::new(b"RAW ").is_key());
+        assert_eq!(c.as_bytes(), b"#FB ");
+        assert_eq!(format!("{c} {c:?}"), "#FB  '#FB '");
+        assert_eq!(Fcc([b'A', 0, 0x7f, b'z']).to_string(), "A\\x00\\x7fz");
+    }
+}

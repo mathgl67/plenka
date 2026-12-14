@@ -556,7 +556,6 @@ mod tests {
     use super::*;
     use crate::transport::mock::V850_FS_I;
 
-
     #[test]
     fn v850_extended_identity() {
         assert_eq!(V850_FS_I.len(), ExtIdentity::SIZE);
@@ -622,5 +621,42 @@ mod tests {
         assert_eq!(s.error(), Some(StatusError::TpuCoverOpen));
         assert!(s.tpu_installed());
         assert_eq!(Status::default().error(), None);
+    }
+
+    #[test]
+    fn short_and_wrong_replies() {
+        assert!(ExtIdentity::parse(&V850_FS_I[..20]).is_err());
+        assert!(ImageInfo::parse(&[0x02, 0, 1, 0]).is_err(), "cut short");
+        let err = ImageInfo::parse(&[0x15; ImageInfo::SIZE]).unwrap_err().to_string();
+        assert!(err.contains("expected STX"), "{err}");
+        let info = ImageInfo::parse(&[0x02, 0, 0x10, 0, 0, 0, 2, 0, 0, 0, 0x08, 0, 0, 0]).unwrap();
+        assert_eq!(info.total_bytes(), 16 * 2 + 8);
+        // Identity: a dumb scanner, no resolutions, no area.
+        let id = Identity::parse(b"D1").unwrap();
+        assert!(id.is_dumb() && id.resolutions.is_empty() && (id.max_width, id.max_height) == (0, 0));
+        assert!(!Identity::parse(b"B8").unwrap().is_dumb());
+    }
+
+    #[test]
+    fn hardware_property() {
+        let mut b = vec![0x60, 0x09, 1, 2, 3, 4];
+        b.extend([0; 8]);
+        for list in [&[300u16, 600][..], &[300]] {
+            list.iter().for_each(|v| b.extend(v.to_le_bytes()));
+            b.extend([0, 0]);
+        }
+        let hw = HwProperty::parse(&b).unwrap();
+        assert_eq!((hw.standard_resolution, hw.sensor, hw.color_sequence, hw.line_spacing), (2400, 1, 2, (3, 4)));
+        assert_eq!((hw.x_resolutions, hw.y_resolutions), (vec![300, 600], vec![300]));
+        assert!(HwProperty::parse(&b[..b.len() - 2]).is_err(), "a list without its end");
+    }
+
+    #[test]
+    fn errors_as_text() {
+        use StatusError::*;
+        let all = [TrayClose, DoubleFeed, AdfCoverOpen, PaperEmpty, PaperJam, AdfError, LampError, TpuCoverOpen, TpuError, Busy, Fatal];
+        let texts: Vec<String> = all.iter().map(|e| e.to_string()).collect();
+        assert!(texts.iter().all(|t| !t.is_empty()));
+        assert_eq!(texts.iter().collect::<std::collections::BTreeSet<_>>().len(), all.len(), "each its own");
     }
 }
