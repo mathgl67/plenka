@@ -14,7 +14,7 @@ mod views;
 use crate::scan::{ScanScreen, Scanned};
 use crate::work::{self, Item, Msg, ToApp};
 use eframe::egui;
-use plenka_roll::convert::{Dirt, Measured, Proxy, RollAnalysis, RollFrame};
+use plenka_roll::convert::{AnalysisCache, Dirt, Measured, Proxy, RollAnalysis, RollFrame};
 use plenka_roll::progress::Pass;
 use plenka_roll::roll::RollFile;
 use plenka_roll::settings::OutFormat;
@@ -82,8 +82,15 @@ pub struct App {
     screen: Screen,
     scan: ScanScreen,
     analysis: Option<Arc<RollAnalysis>>,
-    /// The generation of the last render that finished (its analysis came).
+    /// The generation of `analysis`.
+    analysed: u64,
+    /// The slow part of the roll's analysis, kept while the measurements
+    /// stay the same.
+    analysis_cache: Arc<AnalysisCache>,
+    /// The generation of the last render that finished.
     rendered: u64,
+    /// The frame view's renders.
+    viewer: work::Viewer,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
     generation: Arc<AtomicU64>,
@@ -97,6 +104,10 @@ pub struct App {
     infrared: bool,
     /// Previews to render again: all of them, or one frame's.
     stale: Option<Option<usize>>,
+    /// The other frames' previews, left while the frame view is open.
+    deferred: bool,
+    /// The frames the light table showed last, rendered first.
+    visible: Vec<usize>,
     selected: Option<usize>,
     view: FrameView,
     thumb: f32,
@@ -124,7 +135,10 @@ impl App {
             screen: Screen::default(),
             scan: ScanScreen::new(work::usb_scanner()),
             analysis: None,
+            analysed: 0,
+            analysis_cache: Default::default(),
             rendered: 0,
+            viewer: work::Viewer::new(ToApp { tx: tx.clone(), ctx: cc.egui_ctx.clone(), cancel: Arc::new(AtomicBool::new(false)) }),
             tx,
             rx,
             generation: Arc::new(AtomicU64::new(0)),
@@ -133,6 +147,8 @@ impl App {
             remeasure: None,
             infrared: false,
             stale: None,
+            deferred: false,
+            visible: Vec::new(),
             selected: None,
             view: FrameView::default(),
             thumb: 220.0,
@@ -185,9 +201,12 @@ impl App {
         self.dir = Some(dir.to_path_buf());
         remember(&mut self.recent, dir);
         self.analysis = None;
+        self.analysis_cache = Default::default();
         self.selected = None;
         self.view = FrameView::default();
+        self.viewer.forget();
         self.stale = None;
+        self.deferred = false;
         self.texts.clear();
         self.resolve();
         self.measure(ctx, None);
@@ -213,6 +232,7 @@ impl App {
             let f = &mut self.frames[*i];
             (f.measured, f.proxy, f.error, f.dirt) = (None, None, None, None);
         }
+        self.analysis_cache = Default::default();
         work::measure(todo, roll, self.measure_round, self.to_app(ctx, self.measure_cancel.clone()));
     }
 
@@ -280,6 +300,7 @@ impl App {
                         f.dirt = measured.dirt;
                         (f.measured, f.proxy) = (Some(measured), Some(proxy));
                     }
+                    self.analysis_cache = Default::default();
                     if self.measuring() == 0 {
                         self.stale = Some(None);
                     }
@@ -296,6 +317,11 @@ impl App {
                 Msg::Analysis { generation, analysis } => {
                     if generation == self.generation.load(Ordering::Relaxed) {
                         self.analysis = Some(analysis);
+                        self.analysed = generation;
+                    }
+                }
+                Msg::Rendered { generation } => {
+                    if generation == self.generation.load(Ordering::Relaxed) {
                         self.rendered = generation;
                     }
                 }
@@ -305,8 +331,16 @@ impl App {
                         f.shown = generation;
                     }
                 }
-                Msg::Detail { index, generation, result } => {
-                    self.view.detail_job = None;
+                Msg::Detail { index, generation, edge, result } => {
+                    if self.view.asked == Some((index, generation, edge)) {
+                        self.view.asked = None;
+                    }
+                    // Its pixels per pixel of the scan at full size.
+                    let full = self.frames.get(index).and_then(|f| f.proxy.as_ref()).map(|p| p.whole().scan);
+                    let per_full = match (edge, full) {
+                        (Some(e), Some((w, h))) => e as f32 / w.max(h) as f32,
+                        _ => 1.0,
+                    };
                     match result {
                         Ok(d) => {
                             let options = egui::TextureOptions { magnification: egui::TextureFilter::Nearest, ..egui::TextureOptions::LINEAR };
@@ -325,11 +359,11 @@ impl App {
                                         .collect()
                                 })
                                 .collect();
-                            self.view.detail = Some(DetailView { index, generation, width: d.width, height: d.height, levels });
+                            self.view.detail = Some(DetailView { index, generation, edge, per_full, width: d.width, height: d.height, levels });
                         }
                         Err(e) => {
                             self.log.push(format!("frame {}: {e}", index + 1));
-                            self.view.detail_failed = Some((index, generation));
+                            self.view.failed = Some((index, generation, edge));
                         }
                     }
                 }
@@ -461,9 +495,21 @@ impl App {
         work::measure(vec![(i, frame)], res.roll.clone(), self.measure_round, self.to_app(ctx, self.measure_cancel.clone()));
     }
 
-    /// Render the stale previews, once every frame is measured.
+    /// Render the stale previews, once every frame is measured: while the
+    /// frame view is open, the selected frame's alone (the others when
+    /// the light table is back).
     fn render_stale(&mut self, ctx: &egui::Context) {
-        let (Some(only), 0, Ok(res)) = (self.stale, self.measuring(), &self.resolved) else { return };
+        if !self.view.open && std::mem::take(&mut self.deferred) {
+            self.stale = Some(None);
+        }
+        let (Some(mut only), 0, Ok(res)) = (self.stale, self.measuring(), &self.resolved) else { return };
+        if self.view.open
+            && let Some(i) = self.selected
+            && only != Some(i)
+        {
+            self.deferred = true;
+            only = Some(i);
+        }
         self.stale = None;
         let frames = self.roll_frames();
         let items: Vec<Item> = self
@@ -477,7 +523,9 @@ impl App {
             return;
         }
         let generation = self.generation.fetch_add(1, Ordering::Relaxed) + 1;
-        work::render(items, res.roll.clone(), generation, self.generation.clone(), only, self.to_app(ctx, Arc::new(AtomicBool::new(false))));
+        let first: Vec<usize> = self.selected.into_iter().chain(self.visible.iter().copied()).collect();
+        let cache = self.analysis_cache.clone();
+        work::render(items, res.roll.clone(), generation, self.generation.clone(), only, first, cache, self.to_app(ctx, Arc::new(AtomicBool::new(false))));
     }
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {

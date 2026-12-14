@@ -278,8 +278,12 @@ command line: the paths given for one run (`--contact`, `--roll`,
 Frames dustier than the thresholds (infrared, or specks removed by the
 last export) are marked **dusty** on the light table, and listed in the
 report after an export.
-Double-click a frame for the frame view: the positive rendered at full
-size, as the export writes it (the preview until it is ready). Scroll to
+Double-click a frame for the frame view: the positive as the export
+writes it, rendered at the size the zoom shows (at full size close up,
+once the pointer is released); the frame is read and cleaned once, so a
+setting changed there shows within a fraction of a second, and the other
+frames' previews wait for the light table, where the frames in view are
+rendered first. Scroll to
 zoom around the pointer, drag to move, double-click (or **100%**, key 1)
 for one pixel of the image per pixel of the screen, **Fit** (F) for the
 whole frame; ← and → go to the previous and next frame. **Negative** (N)

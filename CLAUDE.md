@@ -149,7 +149,11 @@ a library (the GUI is to use it too).
   `measure_frame` → `Measured`, `analyse_roll` → `RollAnalysis`,
   `load_frame`, `render` → `Rendered` (planes in memory),
   `write_positive`; previews: `measure_with_proxy` → `Proxy`,
-  `Proxy::frame` → a reduced `Loaded` for the same `render`.
+  `Proxy::frame` → a reduced `Loaded` for the same `render`;
+  `load_proxy` keeps a frame loaded (full size: what `load_frame` gives,
+  `Proxy::reduced` for the screen); `analyse_roll_cached` keeps the slow
+  part (`Collector::analyze`, about 2 s for 18 frames) in an
+  `AnalysisCache`, one per set of measurements.
   `--per-frame` (and a one-frame roll) takes its own path in
   `convert_roll` (each frame read once); `analyse_roll` gives the same
   per-frame analyses, crops and rotations for the steps, which
@@ -196,9 +200,11 @@ a library (the GUI is to use it too).
   through a channel (`ToApp`, a `Report` that wakes the window):
   `measure` (frames a few at a time, `measure_with_proxy`, a provisional
   preview on the frame's own analysis), `render` (the roll's analysis,
-  then previews in parallel; a newer generation stops it), `detail` (one
-  frame at full size), `export` (`convert_roll`). Its test runs them
-  without a window.
+  sent first, then previews in parallel, those in view first; a newer
+  generation stops it), `Viewer` (the frame view's thread: the frame
+  loaded once, rendered at the zoom's size or full size, the latest
+  request replacing one waiting), `export` (`convert_roll`). Its test
+  runs them without a window.
 - **`app/`:** `mod.rs` (the `App`, top bar, messages, save),
   `settings_panel.rs`, `views.rs` (`FrameView`: light table, frame and
   scan views), `information.rs` (`Info`), `tests.rs`.
@@ -211,9 +217,11 @@ a library (the GUI is to use it too).
   ice, black) measure the frames again (`App::measure`, a `round` drops
   older results) once the pointer is released. A frame's `dirt` (its
   infrared measure, or the export's specks) marks it dusty. The frame view (`frame_view`):
-  `work::detail` renders the selected frame at full size once the
-  previews are done, in 2048 px tiles and halved levels (egui-wgpu makes
-  no mipmaps: a large texture drawn small aliases); the scan view draws
+  `App::detail_wanted` asks the `Viewer` for the selected frame on the
+  newest analysis, reduced to what the zoom needs (`screen_edge`) or at
+  full size once the pointer is released, in 2048 px tiles and halved
+  levels (egui-wgpu makes no mipmaps: a large texture drawn small
+  aliases); while it is open, the other frames' previews are deferred; the scan view draws
   `Proxy::whole` with `Proxy::picture`, the outline edited into the
   frame's `picture` (`--picture`, mm; `crop_loaded` cuts to it first).
   eframe's storage keeps `Remembered`: recent rolls (the Recent menu)

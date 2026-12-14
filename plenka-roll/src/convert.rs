@@ -240,6 +240,22 @@ impl Proxy {
         Proxy { planes, width: nw, height: nh, full: (w, h), resolution: frame.img.resolution }
     }
 
+    /// A copy reduced to a long edge of `long_edge` pixels (from this
+    /// one's; itself if it is no larger).
+    pub fn reduced(&self, long_edge: usize) -> Proxy {
+        let (nw, nh) = filmscan::resize::fit(self.width, self.height, long_edge);
+        if (nw, nh) == (self.width, self.height) {
+            return self.clone();
+        }
+        let planes = self.planes.iter().map(|p| filmscan::resize::resample(p, self.width, self.height, nw, nh)).collect();
+        Proxy { planes, width: nw, height: nh, ..*self }
+    }
+
+    /// Its long edge, pixels.
+    pub fn long_edge(&self) -> usize {
+        self.width.max(self.height)
+    }
+
     /// Where the picture lies in the scan's pixels: set by hand in `a`
     /// (`--picture`), else the roll's placement.
     pub fn picture(&self, a: &ConvertArgs, roll: &RollAnalysis, m: &Measured) -> Option<filmscan::frames::Rect> {
@@ -280,6 +296,21 @@ impl Proxy {
             skew: None,
         }
     }
+}
+
+/// [`load_frame`] kept uncropped, for rendering again and again without
+/// reading the scan: cleaned and straightened, at full size (`long_edge`
+/// None) or reduced. Through [`Proxy::frame`] at full size, it is what
+/// [`load_frame`] gives.
+pub fn load_proxy(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, long_edge: Option<usize>, r: &dyn Report) -> Result<Proxy> {
+    let frame = load_straight(f, a, mask, r)?;
+    Ok(match long_edge {
+        Some(e) => Proxy::new(&frame, e),
+        None => {
+            let (w, h) = (frame.img.width as usize, frame.img.height as usize);
+            Proxy { planes: frame.planes, width: w, height: h, full: (w, h), resolution: frame.img.resolution }
+        }
+    })
 }
 
 /// [`load_frame`] before the crop. `mask` is the whole scan's.
@@ -437,17 +468,76 @@ pub fn with_own_exposure<'a>(an: &'a filmscan::negative::Analysis, f: &RollFrame
     }
 }
 
+/// The slow part of [`analyse_roll`], kept between calls on the same
+/// measurements: the frames' samples merged, and their analysis for the
+/// settings it depends on (a roll of 18 frames takes about 2 s). Use one
+/// cache per set of measurements: a new one when a frame is measured again
+/// or added.
+#[derive(Default)]
+pub struct AnalysisCache {
+    merged: std::sync::OnceLock<filmscan::negative::Collector>,
+    analysis: std::sync::Mutex<Option<(AnalysisKey, filmscan::negative::Analysis)>>,
+}
+
+/// What the roll's analysis depends on besides its samples (its exposure,
+/// when given, only replaces the automatic one).
+#[derive(Clone, PartialEq)]
+struct AnalysisKey {
+    film_gamma: f32,
+    black_clip: f64,
+    white_clip: f64,
+    neutral_mids: f32,
+    base: Option<Vec<f32>>,
+}
+
+impl AnalysisCache {
+    /// The analysis of the roll's samples (`measured`, the same each
+    /// call) with the settings `a`.
+    fn analysis(&self, measured: &[&Measured], a: &ConvertArgs) -> filmscan::negative::Analysis {
+        let col = self.merged.get_or_init(|| {
+            let mut col = measured[0].samples.clone();
+            for m in &measured[1..] {
+                col.merge(&m.samples);
+            }
+            col
+        });
+        let base = a.base.as_ref().map(|b| b.0.clone());
+        let key = AnalysisKey { film_gamma: a.film_gamma, black_clip: a.black_clip, white_clip: a.white_clip, neutral_mids: a.neutral_mids, base };
+        let mut kept = self.analysis.lock().unwrap_or_else(|e| e.into_inner());
+        let mut an = match &*kept {
+            Some((k, an)) if *k == key => an.clone(),
+            _ => {
+                // With the automatic exposure: a given one replaces it below.
+                let mut params = bw_params(a);
+                params.tone.exposure = None;
+                let an = col.analyze(&params, key.base.as_deref());
+                *kept = Some((key, an.clone()));
+                an
+            }
+        };
+        if let Some(x) = a.exposure.0 {
+            an.exposure = x;
+        }
+        an
+    }
+}
+
 /// Analyse a roll from its frames' measurements (`measured[i]` is
 /// `frames[i]`'s), and report it.
 pub fn analyse_roll<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measured: &[M], a: &ConvertArgs, r: &dyn Report) -> Result<RollAnalysis> {
+    analyse_roll_cached(frames, measured, a, &AnalysisCache::default(), r)
+}
+
+/// [`analyse_roll`], the slow part kept in `cache` for the next call on
+/// the same measurements.
+pub fn analyse_roll_cached<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measured: &[M], a: &ConvertArgs, cache: &AnalysisCache, r: &dyn Report) -> Result<RollAnalysis> {
     let params = bw_params(a);
     let measured: Vec<&Measured> = measured.iter().map(|m| m.borrow()).collect();
-    let Some(first) = measured.first() else { bail!("nothing to convert") };
-    let mut col = first.samples.clone();
-    for m in &measured[1..] {
-        col.merge(&m.samples);
+    if measured.is_empty() {
+        bail!("nothing to convert");
     }
-    let analysis = col.analyze(&params, a.base.as_ref().map(|b| &b.0[..]));
+    let analysis = cache.analysis(&measured, a);
+    let col = cache.merged.get().expect("merged by the analysis");
     r.line("Roll:".to_string());
     report_analysis(&analysis, a, r);
     // One camera gate: the frames' pictures have one size, which places
@@ -1070,6 +1160,26 @@ mod tests {
         assert_eq!(manual_picture(&args(&[]), (120, 80), 2400.0), None);
     }
 
+    /// The analysis kept between settings gives what a fresh one does.
+    #[test]
+    fn a_kept_analysis_is_a_fresh_one() {
+        let d = tmp_dir("cache");
+        let (w, h) = (120, 80);
+        save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, 0.0)), &d.join("a.tiff"));
+        save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, -0.4)), &d.join("b.tiff"));
+        let frames: Vec<RollFrame> =
+            ["a", "b"].iter().map(|n| RollFrame { input: d.join(format!("{n}.tiff")), ir: None, output: d.join(format!("{n}-pos.tiff")), mask: None, args: None }).collect();
+        let measured: Vec<Measured> = frames.iter().map(|f| measure_frame(f, &args(&[]), &Stderr).unwrap()).collect();
+        let cache = AnalysisCache::default();
+        let shown = |r: &RollAnalysis| format!("{:?} {:?} {:?}", r.analysis, r.adapted, r.rotations);
+        for flags in [&[][..], &["--exposure", "1.5"], &["--white-clip", "0.5"], &["--exposure", "-1", "--white-clip", "0.5", "--adapt", "0.5"], &["--neutral-mids", "0"], &[]] {
+            let a = args(flags);
+            let kept = analyse_roll_cached(&frames, &measured, &a, &cache, &Stderr).unwrap();
+            let fresh = analyse_roll(&frames, &measured, &a, &Stderr).unwrap();
+            assert_eq!(shown(&kept), shown(&fresh), "{flags:?}");
+        }
+    }
+
     #[test]
     fn the_steps_render_in_memory_what_the_roll_writes() {
         let d = tmp_dir("steps");
@@ -1164,6 +1274,30 @@ mod tests {
         let n = (rw * rh * 3) as f32;
         let diff: f32 = planes.iter().zip(&reduced).flat_map(|(p, q)| p.iter().zip(q).map(|(a, b)| (a - b).abs())).sum::<f32>() / n;
         assert!(diff < 0.01, "mean difference {diff}");
+    }
+
+    /// The frame kept at full size renders what the frame loaded does.
+    #[test]
+    fn a_kept_frame_renders_as_the_loaded_one() {
+        let d = tmp_dir("kept");
+        let (w, h) = (300, 200);
+        save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, if (x / 40 + y / 30) % 2 == 0 { 0.3 } else { -0.2 })), &d.join("a.tiff"));
+        let f = RollFrame { input: d.join("a.tiff"), ir: None, output: d.join("a-pos.tiff"), mask: None, args: None };
+        for flags in [&["--grain", "0.5", "--rotate", "90"][..], &["--picture", "1,1,20,15"], &[]] {
+            let mut a = args(flags);
+            if flags.is_empty() {
+                a.crop = CropArg::Auto;
+            }
+            let m = measure_frame(&f, &a, &Stderr).unwrap();
+            let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
+            let loaded = render(load_frame(&f, &a, None, roll.picture(&m), &Stderr).unwrap(), roll.of_frame(0), roll.rotations[0], OutFormat::Tiff, &a, 1, &Stderr).unwrap();
+            let kept = load_proxy(&f, &a, None, None, &Stderr).unwrap();
+            let again = render(kept.frame(kept.picture(&a, &roll, &m)), roll.of_frame(0), roll.rotations[0], OutFormat::Tiff, &a, 1, &Stderr).unwrap();
+            assert_eq!((again.width, again.height), (loaded.width, loaded.height), "{flags:?}");
+            assert!(again.planes == loaded.planes, "{flags:?}");
+            let half = kept.reduced(150);
+            assert_eq!((half.long_edge(), half.whole().scan), (150, (300, 200)));
+        }
     }
 
     #[test]

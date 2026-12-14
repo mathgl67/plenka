@@ -20,10 +20,11 @@ fn harness_sized(dir: PathBuf, render: bool, size: egui::Vec2) -> Harness<'stati
 /// Step until every frame shows the newest render of the roll, and the
 /// frame view its frame at full size.
 fn settle(h: &mut Harness<'_, App>) {
-    for _ in 0..1000 {
+    // Up to 2 minutes: a real roll (`PLENKA_GUI_ROLL`) takes a while.
+    for _ in 0..6000 {
         h.step();
         let a = h.state();
-        let detail = a.view.detail_job.is_none() && a.detail_wanted().is_none();
+        let detail = a.view.asked.is_none() && a.detail_wanted(&h.ctx).is_none();
         if !a.frames.is_empty() && a.measuring() == 0 && !a.busy() && a.analysis.is_some() && detail {
             h.step();
             return;
@@ -146,6 +147,15 @@ fn the_frame_view() {
     assert_eq!((h.state().selected, h.state().view.look.zoom.scale), (Some(2), None));
     settle(&mut h);
     assert_eq!(h.state().view.detail.as_ref().map(|d| d.index), Some(2));
+    // A setting changed there: the frame shown is rendered again, the
+    // other frames' previews wait for the light table.
+    let shown: Vec<u64> = h.state().frames.iter().map(|f| f.shown).collect();
+    h.state_mut().set(None, "contrast", Some(toml::Value::Float(0.3)));
+    h.state_mut().changed(None);
+    settle(&mut h);
+    let now: Vec<u64> = h.state().frames.iter().map(|f| f.shown).collect();
+    assert!(now[2] > shown[2] && now[0] == shown[0] && now[1] == shown[1], "{shown:?} {now:?}");
+    assert_eq!(h.state().view.detail.as_ref().map(|d| (d.index, d.generation)), Some((2, now[2])));
     h.get_by_label("Negative").click();
     h.run_steps(2);
     assert!(h.state().view.look.scan);
@@ -153,7 +163,22 @@ fn the_frame_view() {
     h.get_by_label("Light table").click();
     h.run_steps(2);
     assert!(!h.state().view.open);
+    settle(&mut h);
+    assert!(h.state().frames.iter().all(|f| f.shown >= now[2]), "the others rendered");
     std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// The frame view renders what the zoom shows: reduced while the whole
+/// frame fits, at full size close up.
+#[test]
+fn the_render_follows_the_zoom() {
+    use views::screen_edge;
+    assert_eq!(screen_edge(0.2, 5000), Some(1024));
+    assert_eq!(screen_edge(0.5, 5000), Some(2560));
+    assert_eq!(screen_edge(0.7, 5000), Some(3584));
+    assert_eq!(screen_edge(0.8, 5000), None);
+    assert_eq!(screen_edge(0.01, 5000), Some(1024));
+    assert_eq!(screen_edge(0.1, 300), None);
 }
 
 #[test]
@@ -439,3 +464,4 @@ fn shots() {
     shot(&mut h, "9-scan");
     std::fs::remove_dir_all(&d).unwrap();
 }
+

@@ -3,7 +3,7 @@
 //! back as [`Msg`]s; each job is stopped by its own flag or generation.
 
 use eframe::egui;
-use plenka_roll::convert::{self, Measured, Proxy, RollAnalysis, RollFrame};
+use plenka_roll::convert::{self, AnalysisCache, Measured, Proxy, RollAnalysis, RollFrame};
 use plenka_epson::esci::Esci;
 use plenka_epson::transport::Transport;
 use plenka_roll::progress::{Event, Pass, Report};
@@ -11,7 +11,7 @@ use plenka_roll::scanning;
 use plenka_roll::settings::{AreaMm, ColorSpaceArg, ConvertArgs, OutFormat, ScanFramesArgs};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex};
 
 /// Long edge of the reduced frames kept for previews, in pixels.
 pub const PROXY_EDGE: usize = 800;
@@ -23,10 +23,16 @@ pub enum Msg {
     /// Frame `index` measured, by the measuring started as `round`.
     Measured { round: u64, index: usize, measured: Arc<Measured>, proxy: Arc<Proxy> },
     Failed { round: u64, index: usize, error: String },
-    /// The roll's analysis behind the previews of `generation`.
+    /// The roll's analysis behind the previews of `generation`, before
+    /// they are rendered.
     Analysis { generation: u64, analysis: Arc<RollAnalysis> },
-    /// A frame rendered at full size, for the analysis of `generation`.
-    Detail { index: usize, generation: u64, result: Result<Detail, String> },
+    /// The previews of `generation` are rendered (or a newer one stopped
+    /// them).
+    Rendered { generation: u64 },
+    /// A frame rendered for the frame view, for the analysis of
+    /// `generation`: reduced to a long edge of `edge` pixels, or at full
+    /// size (None).
+    Detail { index: usize, generation: u64, edge: Option<usize>, result: Result<Detail, String> },
     /// A frame's preview; generation 0 is the frame alone, before the roll.
     Preview { index: usize, generation: u64, image: egui::ColorImage },
     /// The export reached frame `index` of `count` in `pass`.
@@ -184,21 +190,122 @@ impl Detail {
     }
 }
 
-/// Render frame `it` (index `k` in `roll`'s frames) at full size, as the
-/// export would, and send it.
-pub fn detail(it: Item, k: usize, roll: Arc<RollAnalysis>, a: ConvertArgs, generation: u64, to: ToApp) {
-    std::thread::spawn(move || {
-        let result = (|| {
-            let fa = preview_args(it.frame.args.as_ref().unwrap_or(&a));
-            let frame = convert::load_frame(&it.frame, &fa, it.measured.mask.as_deref(), roll.picture(&it.measured), &Quiet)?;
-            let an = convert::with_own_exposure(roll.of_frame(k), &it.frame);
-            let number = plenka_roll::files::frame_number(&it.frame.input, k);
-            let out = convert::render(frame, &an, roll.rotations[k], OutFormat::Tiff, &fa, number, &Quiet)?;
-            let (w, h) = (out.width, out.height);
-            Ok(Detail::new(rgb(out)?, w, h, PROXY_EDGE))
-        })();
-        to.send(Msg::Detail { index: it.index, generation, result: result.map_err(|e: anyhow::Error| format!("{e:#}")) });
-    });
+/// What the frame view asks to be rendered: frame `item` (index `k` in
+/// `roll`'s frames) with the settings `args` of `generation`, reduced to a
+/// long edge of `edge` pixels, or at full size (None).
+pub struct ViewRequest {
+    pub item: Item,
+    pub k: usize,
+    pub roll: Arc<RollAnalysis>,
+    pub args: ConvertArgs,
+    pub generation: u64,
+    pub edge: Option<usize>,
+}
+
+/// The frame view's frame, loaded once (cleaned and straightened, at full
+/// size) for the renders that follow: the measurement it was loaded for,
+/// and its copy reduced for the screen.
+struct Kept {
+    index: usize,
+    measured: Arc<Measured>,
+    full: Proxy,
+    screen: Option<Proxy>,
+}
+
+/// What the viewer's thread is asked.
+#[derive(Default)]
+struct Asked {
+    request: Option<ViewRequest>,
+    /// Drop the frame kept (the frame view closed).
+    forget: bool,
+}
+
+/// Renders the frame view's frame on a thread of its own, one request at
+/// a time, the latest asked replacing one still waiting. The frame is read
+/// and cleaned once, then each request only renders it.
+pub struct Viewer {
+    asked: Arc<(Mutex<Asked>, Condvar)>,
+}
+
+impl Viewer {
+    pub fn new(to: ToApp) -> Viewer {
+        let asked: Arc<(Mutex<Asked>, Condvar)> = Default::default();
+        let mine = asked.clone();
+        std::thread::spawn(move || {
+            let mut kept: Option<Kept> = None;
+            loop {
+                let request = {
+                    let (lock, ready) = &*mine;
+                    let mut a = lock.lock().unwrap_or_else(|e| e.into_inner());
+                    loop {
+                        if std::mem::take(&mut a.forget) {
+                            kept = None;
+                        }
+                        if let Some(r) = a.request.take() {
+                            break r;
+                        }
+                        a = ready.wait(a).unwrap_or_else(|e| e.into_inner());
+                    }
+                };
+                let (index, generation, edge) = (request.item.index, request.generation, request.edge);
+                let result = view_render(request, &mut kept, &mine.0);
+                if let Some(result) = result {
+                    to.send(Msg::Detail { index, generation, edge, result: result.map_err(|e: anyhow::Error| format!("{e:#}")) });
+                }
+            }
+        });
+        Viewer { asked }
+    }
+
+    /// Render `r` once the work under way is done, instead of a request
+    /// still waiting.
+    pub fn ask(&self, r: ViewRequest) {
+        let (lock, ready) = &*self.asked;
+        lock.lock().unwrap_or_else(|e| e.into_inner()).request = Some(r);
+        ready.notify_one();
+    }
+
+    /// Drop the frame kept, and what waits.
+    pub fn forget(&self) {
+        let (lock, ready) = &*self.asked;
+        let mut a = lock.lock().unwrap_or_else(|e| e.into_inner());
+        (a.request, a.forget) = (None, true);
+        ready.notify_one();
+    }
+}
+
+/// Render `r` from the frame kept (loaded first if it is another one).
+/// None: a newer request came after the loading, which goes first.
+fn view_render(r: ViewRequest, kept: &mut Option<Kept>, asked: &Mutex<Asked>) -> Option<anyhow::Result<Detail>> {
+    let fa = preview_args(r.item.frame.args.as_ref().unwrap_or(&r.args));
+    let same = kept.as_ref().is_some_and(|k| k.index == r.item.index && Arc::ptr_eq(&k.measured, &r.item.measured));
+    if !same {
+        *kept = None;
+        match convert::load_proxy(&r.item.frame, &fa, r.item.measured.mask.as_deref(), None, &Quiet) {
+            Ok(full) => *kept = Some(Kept { index: r.item.index, measured: r.item.measured.clone(), full, screen: None }),
+            Err(e) => return Some(Err(e)),
+        }
+        if asked.lock().unwrap_or_else(|e| e.into_inner()).request.is_some() {
+            return None;
+        }
+    }
+    let k = kept.as_mut().expect("loaded");
+    let proxy = match r.edge {
+        Some(e) if e < k.full.long_edge() => {
+            if k.screen.as_ref().is_none_or(|s| s.long_edge() != e) {
+                k.screen = Some(k.full.reduced(e));
+            }
+            k.screen.as_ref().expect("reduced")
+        }
+        _ => &k.full,
+    };
+    Some((|| {
+        let an = convert::with_own_exposure(r.roll.of_frame(r.k), &r.item.frame);
+        let number = plenka_roll::files::frame_number(&r.item.frame.input, r.k);
+        let out = convert::render(proxy.frame(proxy.picture(&fa, &r.roll, &r.item.measured)), &an, r.roll.rotations[r.k], OutFormat::Tiff, &fa, number, &Quiet)?;
+        let (w, h) = (out.width, out.height);
+        Ok(Detail::new(rgb(out)?, w, h, PROXY_EDGE))
+    })())
 }
 
 /// Measure the frames (each with its index in the roll), a few at a time,
@@ -245,17 +352,25 @@ pub struct Item {
     pub proxy: Arc<Proxy>,
 }
 
-/// Analyse the roll and render the previews of `only` (all without it),
-/// unless a newer generation starts.
-pub fn render(items: Vec<Item>, a: ConvertArgs, generation: u64, current: Arc<AtomicU64>, only: Option<usize>, to: ToApp) {
+/// Analyse the roll (its slow part kept in `cache`, for these
+/// measurements) and send it, then render the previews of `only` (all
+/// without it; those of `first` first, in its order), unless a newer
+/// generation starts.
+#[allow(clippy::too_many_arguments)]
+pub fn render(items: Vec<Item>, a: ConvertArgs, generation: u64, current: Arc<AtomicU64>, only: Option<usize>, first: Vec<usize>, cache: Arc<AnalysisCache>, to: ToApp) {
     std::thread::spawn(move || {
         let frames: Vec<RollFrame> = items.iter().map(|it| it.frame.clone()).collect();
         let measured: Vec<&Measured> = items.iter().map(|it| &*it.measured).collect();
-        let roll = match convert::analyse_roll(&frames, &measured, &a, &Quiet) {
-            Ok(r) => r,
-            Err(e) => return to.send(Msg::Line(format!("analysis: {e:#}"))),
+        let roll = match convert::analyse_roll_cached(&frames, &measured, &a, &cache, &Quiet) {
+            Ok(r) => Arc::new(r),
+            Err(e) => {
+                to.send(Msg::Line(format!("analysis: {e:#}")));
+                return to.send(Msg::Rendered { generation });
+            }
         };
-        let todo: Vec<usize> = (0..items.len()).filter(|&k| only.is_none_or(|i| items[k].index == i)).collect();
+        to.send(Msg::Analysis { generation, analysis: roll.clone() });
+        let mut todo: Vec<usize> = (0..items.len()).filter(|&k| only.is_none_or(|i| items[k].index == i)).collect();
+        todo.sort_by_key(|&k| first.iter().position(|&i| i == items[k].index).unwrap_or(usize::MAX));
         let next = AtomicUsize::new(0);
         std::thread::scope(|s| {
             for _ in 0..workers(8) {
@@ -275,7 +390,7 @@ pub fn render(items: Vec<Item>, a: ConvertArgs, generation: u64, current: Arc<At
                 });
             }
         });
-        to.send(Msg::Analysis { generation, analysis: Arc::new(roll) });
+        to.send(Msg::Rendered { generation });
     });
 }
 
@@ -413,27 +528,37 @@ mod tests {
                 Item { index, frame: f.clone(), measured, proxy }
             })
             .collect();
-        render(items.clone(), a.clone(), 1, Arc::new(AtomicU64::new(1)), None, to.clone());
-        let (mut shown, mut analysed) = (0, None);
-        while shown < 3 || analysed.is_none() {
+        render(items.clone(), a.clone(), 1, Arc::new(AtomicU64::new(1)), None, vec![2], Default::default(), to.clone());
+        let (mut shown, mut analysed, mut done) = (Vec::new(), None, false);
+        while !done {
             match next(&rx) {
-                Msg::Preview { generation: 1, .. } => shown += 1,
+                Msg::Preview { generation: 1, index, .. } => shown.push(index),
                 Msg::Analysis { generation: 1, analysis } => {
+                    assert!(shown.is_empty(), "the analysis first");
                     assert_eq!(analysis.rotations, [90, 90, 90]);
                     analysed = Some(analysis);
                 }
+                Msg::Rendered { generation: 1 } => done = true,
                 _ => {}
             }
         }
-        // A frame at full size, turned, in tiles of each level.
-        detail(items[1].clone(), 1, analysed.unwrap(), a.clone(), 1, to.clone());
-        loop {
-            if let Msg::Detail { index, generation, result } = next(&rx) {
-                let d = result.unwrap();
-                assert_eq!((index, generation, d.width, d.height), (1, 1, 200, 300));
-                assert_eq!(d.levels.len(), 1);
-                assert_eq!(d.levels[0][0].1.resolution(), [200, 300]);
-                break;
+        assert_eq!(shown.len(), 3);
+        let roll = analysed.unwrap();
+        // A frame for the frame view: at full size, turned, in tiles of
+        // each level; then reduced.
+        let viewer = Viewer::new(to.clone());
+        for edge in [None, Some(150)] {
+            viewer.ask(ViewRequest { item: items[1].clone(), k: 1, roll: roll.clone(), args: a.clone(), generation: 1, edge });
+            loop {
+                if let Msg::Detail { index, generation, edge: e, result } = next(&rx) {
+                    let d = result.unwrap();
+                    assert_eq!((index, generation, e), (1, 1, edge));
+                    let (w, h) = if edge.is_none() { (200, 300) } else { (100, 150) };
+                    assert_eq!((d.width, d.height), (w, h));
+                    assert_eq!(d.levels.len(), 1);
+                    assert_eq!(d.levels[0][0].1.resolution(), [w, h]);
+                    break;
+                }
             }
         }
         let big = Detail::new(vec![7; 5000 * 3000 * 3], 5000, 3000, 800);

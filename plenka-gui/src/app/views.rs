@@ -6,13 +6,16 @@ use crate::rects::{canvas, zoom_label, Editor, Placed, Zoom};
 use crate::work::{self, Item};
 use eframe::egui;
 use plenka_roll::settings::AreaMm;
-use std::sync::atomic::AtomicBool;
-use std::sync::Arc;
 
-/// A frame at full size in the frame view, as textures.
+/// A frame rendered for the frame view, as textures: at full size, or
+/// reduced for the screen.
 pub(super) struct DetailView {
     pub(super) index: usize,
     pub(super) generation: u64,
+    /// The long edge of the scan it was rendered from; None: full size.
+    pub(super) edge: Option<usize>,
+    /// Its pixels per pixel of the full size.
+    pub(super) per_full: f32,
     pub(super) width: usize,
     pub(super) height: usize,
     /// Level `k`, the frame halved `k` times: its tiles, placed in that
@@ -33,10 +36,15 @@ pub(super) struct FrameView {
     pub(super) open: bool,
     pub(super) look: Look,
     pub(super) detail: Option<DetailView>,
-    /// The full-size render under way: (frame, generation).
-    pub(super) detail_job: Option<(usize, u64)>,
-    /// The full-size render that failed: (frame, generation).
-    pub(super) detail_failed: Option<(usize, u64)>,
+    /// The render asked and not come yet: (frame, generation, edge).
+    pub(super) asked: Option<(usize, u64, Option<usize>)>,
+    /// The render that failed: (frame, generation, edge).
+    pub(super) failed: Option<(usize, u64, Option<usize>)>,
+    /// Pixels of the screen per pixel of the full-size frame, as last
+    /// drawn (0 before).
+    pub(super) zoom_px: f32,
+    /// The viewer keeps a frame loaded.
+    pub(super) kept: bool,
     /// The selected frame's scan, from its reduced copy.
     pub(super) scan_texture: Option<(usize, egui::TextureHandle)>,
     /// The picture of a frame being dragged in the Negative view.
@@ -52,8 +60,10 @@ impl Default for FrameView {
             open: false,
             look: Look::default(),
             detail: None,
-            detail_job: None,
-            detail_failed: None,
+            asked: None,
+            failed: None,
+            zoom_px: 0.0,
+            kept: false,
             scan_texture: None,
             crop_editor: Editor::new(false, MIN_PICTURE_MM),
             crop_edit: None,
@@ -62,31 +72,63 @@ impl Default for FrameView {
     }
 }
 
+/// The long edge of the scan to render for a zoom of `zoom_px` screen
+/// pixels per pixel of the scan (long edge `full`): in steps of 512 pixels,
+/// at least 1024; None: full size, once that is most of it.
+pub(super) fn screen_edge(zoom_px: f32, full: usize) -> Option<usize> {
+    let need = (zoom_px.max(0.0) * full as f32).ceil() as usize;
+    let edge = need.div_ceil(512).max(2) * 512;
+    (edge * 4 < full * 3).then_some(edge)
+}
+
 /// The smallest picture set by hand, mm.
 const MIN_PICTURE_MM: f64 = 5.0;
 
 impl App {
-    /// The frame the frame view needs rendered at full size, if any: the
-    /// selected one, once the roll's previews are done.
-    pub(super) fn detail_wanted(&self) -> Option<usize> {
-        let i = self.selected.filter(|_| self.view.open && !self.busy() && self.analysis.is_some())?;
-        self.frames.get(i)?.measured.as_ref()?;
-        let key = (i, self.rendered);
-        let have = self.view.detail.as_ref().is_some_and(|d| (d.index, d.generation) == key);
-        (!have && self.view.detail_failed != Some(key)).then_some(i)
-    }
-    /// Start the full-size render the frame view needs, one at a time.
-    pub(super) fn request_detail(&mut self, ctx: &egui::Context) {
-        if self.view.detail_job.is_some() {
-            return;
+    /// The render the frame view needs, if any: the selected frame, on
+    /// the roll's newest analysis, reduced to what the zoom shows (`Some`
+    /// long edge of the scan) or at full size (None, once the pointer is
+    /// released).
+    pub(super) fn detail_wanted(&self, ctx: &egui::Context) -> Option<(usize, Option<usize>)> {
+        let i = self.selected.filter(|_| self.view.open && !self.view.look.scan && self.view.zoom_px > 0.0)?;
+        if self.analysis.is_none() || self.stale.is_some() || self.analysed != self.generation.load(std::sync::atomic::Ordering::Relaxed) {
+            return None;
         }
-        let (Some(i), Some(roll), Ok(res)) = (self.detail_wanted(), &self.analysis, &self.resolved) else { return };
+        let f = self.frames.get(i)?;
+        f.measured.as_ref()?;
+        let (w, h) = f.proxy.as_ref()?.whole().scan;
+        let edge = screen_edge(self.view.zoom_px, w.max(h));
+        let key = (i, self.analysed, edge);
+        let fine = |d: &DetailView| match (d.edge, edge) {
+            (None, _) => true,
+            (Some(_), None) => false,
+            (Some(have), Some(want)) => have >= want,
+        };
+        let enough = |d: &DetailView| (d.index, d.generation) == (i, self.analysed) && fine(d);
+        if self.view.detail.as_ref().is_some_and(enough) || self.view.failed == Some(key) || self.view.asked == Some(key) {
+            return None;
+        }
+        // Full size waits for the pointer: not at each step of a drag.
+        if edge.is_none() && ctx.input(|i| i.pointer.any_down()) {
+            return None;
+        }
+        Some((i, edge))
+    }
+    /// Ask the render the frame view needs, instead of one still waiting.
+    pub(super) fn request_detail(&mut self, ctx: &egui::Context) {
+        if !self.view.open && self.view.kept {
+            self.viewer.forget();
+            (self.view.kept, self.view.asked) = (false, None);
+        }
+        let (Some((i, edge)), Some(roll), Ok(res)) = (self.detail_wanted(ctx), &self.analysis, &self.resolved) else { return };
         let f = &self.frames[i];
         let (Some(measured), Some(proxy)) = (f.measured.clone(), f.proxy.clone()) else { return };
         let frame = self.roll_frames().swap_remove(i);
         let item = Item { index: i, frame, measured, proxy };
-        work::detail(item, self.item_of(i), roll.clone(), res.roll.clone(), self.rendered, self.to_app(ctx, Arc::new(AtomicBool::new(false))));
-        self.view.detail_job = Some((i, self.rendered));
+        let request = work::ViewRequest { item, k: self.item_of(i), roll: roll.clone(), args: res.roll.clone(), generation: self.analysed, edge };
+        self.viewer.ask(request);
+        self.view.asked = Some((i, self.analysed, edge));
+        self.view.kept = true;
     }
     pub(super) fn light_table(&mut self, ui: &mut egui::Ui) {
         if self.dir.is_none() {
@@ -96,11 +138,15 @@ impl App {
         let size = egui::vec2(self.thumb, self.thumb);
         let mut clicked = None;
         let mut zoom = false;
+        let mut visible = Vec::new();
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.spacing_mut().item_spacing = egui::vec2(10.0, 10.0);
             ui.horizontal_wrapped(|ui| {
                 for (i, f) in self.frames.iter().enumerate() {
                     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+                    if ui.is_rect_visible(rect) {
+                        visible.push(i);
+                    }
                     let painter = ui.painter().clone();
                     let selected = self.selected == Some(i);
                     painter.rect_filled(rect, 4.0, if selected { egui::Color32::from_gray(58) } else { egui::Color32::from_gray(36) });
@@ -150,6 +196,7 @@ impl App {
                 }
             });
         });
+        self.visible = visible;
         if let Some(i) = clicked {
             self.select(i);
         }
@@ -207,9 +254,9 @@ impl App {
             if ui.button("100%").on_hover_text("One pixel of the image per pixel of the screen (1)").clicked() || key(egui::Key::Num1) {
                 scale_to = Some(Some(1.0 / ppp));
             }
-            if self.view.detail_job.is_some_and(|(j, _)| j == i) || self.detail_wanted().is_some() && !self.view.look.scan {
+            if !self.view.look.scan && (self.view.asked.is_some_and(|(j, ..)| j == i) || self.detail_wanted(&ctx).is_some()) {
                 ui.spinner();
-                ui.label("rendering at full size");
+                ui.label("rendering");
             }
         });
         if let Some(j) = go {
@@ -221,9 +268,11 @@ impl App {
             self.scan_view(ui, i, scale_to);
             return;
         }
-        let detail = self.view.detail.as_ref().filter(|d| d.index == i);
+        // The newest of the render and the preview (which comes first
+        // after a change).
+        let detail = self.view.detail.as_ref().filter(|d| d.index == i && (d.generation >= f.shown || f.texture.is_none()));
         let size = match (detail, &f.texture, &f.proxy) {
-            (Some(d), ..) => egui::vec2(d.width as f32, d.height as f32),
+            (Some(d), ..) => egui::vec2(d.width as f32, d.height as f32) / d.per_full,
             (None, Some(t), Some(p)) => {
                 // The preview, at the size of the frame.
                 let whole = p.whole();
@@ -235,10 +284,12 @@ impl App {
             }
         };
         let (area, img, scale, _) = canvas(ui, &mut self.view.look.zoom, size, scale_to, &|_, _, _| false);
+        self.view.zoom_px = scale * ppp;
         let painter = ui.painter_at(area);
         match detail {
             Some(d) => {
                 // The smallest level still as fine as the screen.
+                let scale = scale / d.per_full;
                 let mut k = 0;
                 while k + 1 < d.levels.len() && 0.5f32.powi(k as i32 + 1) >= scale * ppp {
                     k += 1;
