@@ -3,7 +3,7 @@
 use super::*;
 use crate::testroll::synthetic_roll;
 use egui::accesskit::Role;
-use egui_kittest::kittest::{By, Queryable};
+use egui_kittest::kittest::{By, NodeT, Queryable};
 use egui_kittest::Harness;
 use std::time::Duration;
 
@@ -65,6 +65,34 @@ fn a_frame_gets_its_own_exposure() {
     assert_eq!(file.roll.get("crop").and_then(|v| v.as_str()), Some("none"));
     assert!(file.frames[&2].contains_key("exposure"));
     std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// A value moved without its tick first: the move makes it the frame's
+/// (or the roll's, for its automatic exposure); unticked, it is the
+/// roll's again.
+#[test]
+fn moving_a_value_ticks_it() {
+    let d = synthetic_roll("tick", 2);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1400.0));
+    settle(&mut h);
+    h.state_mut().selected = Some(1);
+    h.run_steps(2);
+    let exposure = || By::new().role(Role::Slider).label("Exposure");
+    // The roll's, then the frame's.
+    assert_eq!(h.get_all(exposure()).count(), 2);
+    h.get_all(exposure()).nth(1).unwrap().set_value_accesskit(1.5);
+    h.run_steps(2);
+    assert_eq!(h.state().settings.frames[&2].get("exposure").and_then(|v| v.as_float()), Some(1.5));
+    assert!(!h.state().settings.roll.contains_key("exposure"));
+    assert!(h.get_by_role_and_label(Role::CheckBox, "Exposure").accesskit_node().toggled() == Some(egui::accesskit::Toggled::True));
+    h.get_by_role_and_label(Role::CheckBox, "Exposure").click();
+    h.run_steps(2);
+    assert!(!h.state().settings.frames.contains_key(&2));
+    // The roll's automatic exposure: moved, set by hand.
+    h.get_all(exposure()).next().unwrap().set_value_accesskit(2.0);
+    h.run_steps(2);
+    assert_eq!(h.state().settings.roll.get("exposure").and_then(|v| v.as_float()), Some(2.0));
+    settle(&mut h);
 }
 
 #[test]

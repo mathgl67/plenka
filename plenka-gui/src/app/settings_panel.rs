@@ -119,6 +119,20 @@ const CONTROLS: &[Control] = &[
     control("base", "Film base", G::Advanced, W::Always, K::Text(base, "measured"), "Film base transmission: one value (B&W) or r,g,b; empty: measured on the roll"),
 ];
 
+/// The exposure sliders' range, stops.
+const EXPOSURE: RangeInclusive<f32> = -3.0..=8.0;
+
+/// The hint of a frame's ticks.
+const OWN: &str = "Ticked: this frame's own value (changing the value ticks it); untick for the roll's";
+
+/// Draw what follows weak: a value taken from elsewhere (the roll's, or
+/// automatic), still editable.
+fn weak(ui: &mut egui::Ui) {
+    let c = ui.visuals().weak_text_color();
+    ui.visuals_mut().override_text_color = Some(c);
+    ui.style_mut().visuals.widgets.inactive.fg_stroke.color = c;
+}
+
 /// Settings the frames' measurement depends on: they are measured again.
 const REMEASURE: &[&str] = &["crop", "deskew", "ice-width", "ice-threshold", "black"];
 
@@ -183,22 +197,34 @@ impl App {
     }
 
     /// The widget of setting `c`, its value from `args` (the roll's, or
-    /// frame `frame`'s resolved settings); `enabled`: a frame's own.
-    /// Returns the new value when it changed (`None` inside: unset).
-    fn widget(&mut self, ui: &mut egui::Ui, c: &Control, args: &ConvertArgs, frame: Option<u32>, enabled: bool, label: egui::Id) -> Option<Option<toml::Value>> {
+    /// frame `frame`'s resolved settings); `inherited`: a frame's value
+    /// taken from the roll, drawn weak (still editable: a change makes it
+    /// the frame's own). Returns the new value when it changed (`None`
+    /// inside: unset).
+    fn widget(&mut self, ui: &mut egui::Ui, c: &Control, args: &ConvertArgs, frame: Option<u32>, inherited: bool, label: egui::Id) -> Option<Option<toml::Value>> {
         let mut out = None;
-        ui.add_enabled_ui(enabled, |ui| match &c.kind {
+        ui.scope(|ui| {
+            if inherited {
+                weak(ui);
+            }
+            self.widget_inner(ui, c, args, frame, label, &mut out);
+        });
+        out
+    }
+
+    fn widget_inner(&mut self, ui: &mut egui::Ui, c: &Control, args: &ConvertArgs, frame: Option<u32>, label: egui::Id, out: &mut Option<Option<toml::Value>>) {
+        match &c.kind {
             Kind::Number(range, get) => {
                 let mut v = get(args);
                 if ui.add(slider(&mut v, range.clone())).labelled_by(label).on_hover_text(c.hint).changed() {
-                    out = Some(Some(toml::Value::Float(round(v))));
+                    *out = Some(Some(toml::Value::Float(round(v))));
                 }
             }
             Kind::Switch(get) => {
                 let mut on = get(args);
                 if ui.checkbox(&mut on, "").labelled_by(label).on_hover_text(c.hint).changed() {
                     // A frame's off turns off the roll's on.
-                    out = Some((on || frame.is_some()).then_some(toml::Value::Boolean(on)));
+                    *out = Some((on || frame.is_some()).then_some(toml::Value::Boolean(on)));
                 }
             }
             Kind::Choice(values, default) => {
@@ -209,7 +235,7 @@ impl App {
                         // A frame turns by its own angle, not by a vote of its own.
                         for v in values().into_iter().filter(|v| !(frame.is_some() && c.key == "rotate" && *v == "auto")) {
                             if ui.selectable_label(current == v, v).clicked() {
-                                out = Some((frame.is_some() || v != *default).then(|| toml::Value::String(v.to_string())));
+                                *out = Some((frame.is_some() || v != *default).then(|| toml::Value::String(v.to_string())));
                             }
                         }
                     })
@@ -230,7 +256,7 @@ impl App {
                 });
                 if moved {
                     let v = v.map(|x| round(x) as f32);
-                    out = Some((frame.is_some() || v != [0.0; 3]).then(|| toml::Value::String(format!("{},{},{}", v[0], v[1], v[2]))));
+                    *out = Some((frame.is_some() || v != [0.0; 3]).then(|| toml::Value::String(format!("{},{},{}", v[0], v[1], v[2]))));
                 }
             }
             Kind::Text(check, hint) => {
@@ -240,17 +266,16 @@ impl App {
                 if r.changed() {
                     let t = text.trim();
                     if t.is_empty() {
-                        out = Some(None);
+                        *out = Some(None);
                     } else if check(t).is_ok() {
-                        out = Some(Some(toml::Value::String(t.to_string())));
+                        *out = Some(Some(toml::Value::String(t.to_string())));
                     }
                     self.texts.insert(tk, text);
                 } else if r.lost_focus() {
                     self.texts.remove(&tk);
                 }
             }
-        });
-        out
+        }
     }
 
     /// A setting was set: render again, or measure again first.
@@ -272,7 +297,7 @@ impl App {
         let mut changed = None;
         for c in CONTROLS.iter().filter(|c| c.group == which && film.shows(c.when)) {
             let label = ui.label(c.label).on_hover_text(c.hint);
-            if let Some(v) = self.widget(ui, c, roll, None, true, label.id) {
+            if let Some(v) = self.widget(ui, c, roll, None, false, label.id) {
                 self.set(None, c.key, v);
                 changed = Some(c.key);
             }
@@ -325,7 +350,14 @@ impl App {
                             self.set(None, "exposure", v);
                             changed = Some("exposure");
                         }
-                        if ui.add_enabled(!auto, slider(&mut stops, -2.0..=5.0).step_by(0.05).fixed_decimals(2)).labelled_by(exposure.id).changed() {
+                        // Moved while auto: the value set by hand, auto off.
+                        let r = ui.scope(|ui| {
+                            if auto {
+                                weak(ui);
+                            }
+                            ui.add(slider(&mut stops, EXPOSURE).step_by(0.05).fixed_decimals(2)).labelled_by(exposure.id)
+                        });
+                        if r.inner.changed() {
                             self.set(None, "exposure", Some(toml::Value::Float(round(stops))));
                             changed = Some("exposure");
                         }
@@ -424,8 +456,11 @@ impl App {
                     set = Some(("resize", on.then_some(toml::Value::Integer(3000))));
                 }
                 ui.horizontal(|ui| {
+                    if !on {
+                        weak(ui);
+                    }
                     let mut px = roll.resize.unwrap_or(3000);
-                    if ui.add_enabled(on, egui::DragValue::new(&mut px).range(16..=20000).speed(10).suffix(" px")).labelled_by(check.id).changed() {
+                    if ui.add(egui::DragValue::new(&mut px).range(16..=20000).speed(10).suffix(" px")).labelled_by(check.id).changed() {
                         set = Some(("resize", Some(toml::Value::Integer(px as i64))));
                     }
                     ui.label("long edge");
@@ -466,9 +501,14 @@ impl App {
                     set = Some(("contact-row", on.then_some(toml::Value::Integer(6))));
                 }
                 let mut n = roll.contact_row.unwrap_or(6);
-                if ui.add_enabled(on, egui::DragValue::new(&mut n).range(1..=40).suffix(" frames")).labelled_by(check.id).changed() {
-                    set = Some(("contact-row", Some(toml::Value::Integer(n as i64))));
-                }
+                ui.scope(|ui| {
+                    if !on {
+                        weak(ui);
+                    }
+                    if ui.add(egui::DragValue::new(&mut n).range(1..=40).suffix(" frames")).labelled_by(check.id).changed() {
+                        set = Some(("contact-row", Some(toml::Value::Integer(n as i64))));
+                    }
+                });
                 ui.end_row();
                 let combo_label = ui.label("Strips");
                 let turns = [("auto", "auto"), ("0", "as scanned"), ("180", "upside down")];
@@ -514,7 +554,7 @@ impl App {
         let mut changed = None;
         for c in CONTROLS.iter().filter(|c| PER_FRAME.contains(&c.key) && film.shows(c.when) && keep(c)) {
             let mut on = own.contains_key(c.key);
-            let check = ui.checkbox(&mut on, c.label).on_hover_text(c.hint);
+            let check = ui.checkbox(&mut on, c.label).on_hover_text(format!("{}\n{OWN}", c.hint));
             if check.changed() {
                 let v = if on {
                     // Its own value: the roll's, until changed.
@@ -535,7 +575,8 @@ impl App {
                 self.texts.remove(&text_key(Some(n), c.key));
                 changed = Some(c.key);
             }
-            if let Some(v) = self.widget(ui, c, fa, Some(n), on, check.id) {
+            // Changed without the tick first: the change makes it its own.
+            if let Some(v) = self.widget(ui, c, fa, Some(n), !on, check.id) {
                 self.set(Some(n), c.key, v);
                 changed = Some(c.key);
             }
@@ -585,12 +626,18 @@ impl App {
         egui::Grid::new(("frame", film.color)).num_columns(2).show(ui, |ui| {
             let mut on = own.contains_key("exposure");
             let mut stops = fa.exposure.0.filter(|_| on).unwrap_or(frame_exposure);
-            let check = ui.checkbox(&mut on, "Exposure");
+            let check = ui.checkbox(&mut on, "Exposure").on_hover_text(OWN);
             if check.changed() {
                 self.set(Some(n), "exposure", on.then(|| toml::Value::Float(round(stops))));
                 changed = Some("exposure");
             }
-            if ui.add_enabled(on, slider(&mut stops, -2.0..=5.0).step_by(0.05).fixed_decimals(2)).labelled_by(check.id).changed() {
+            let r = ui.scope(|ui| {
+                if !on {
+                    weak(ui);
+                }
+                ui.add(slider(&mut stops, EXPOSURE).step_by(0.05).fixed_decimals(2)).labelled_by(check.id)
+            });
+            if r.inner.changed() {
                 self.set(Some(n), "exposure", Some(toml::Value::Float(round(stops))));
                 changed = Some("exposure");
             }

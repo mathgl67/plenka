@@ -253,8 +253,10 @@ plenka-gui               # scan a new roll
 `plenka-gui` shows a scanned roll on a light table. Each frame appears
 once it is measured, at first on its own analysis (dimmed), then on the
 roll's once all are measured. The panel on the right sets the roll and,
-for the selected frame, what it does differently: tick a setting to give
-the frame its own value. Every option of `plenka convert` that changes the
+for the selected frame, what it does differently: a frame's control shows
+the roll's value faintly, and changing it (or ticking it) gives the frame
+its own value; untick it to take the roll's again. Moving the exposure
+slider turns the automatic exposure off (tick **auto** to go back). Every option of `plenka convert` that changes the
 positives has a control there, by group: tone (exposure, contrast, local
 tone, shoulder), color (saturation, balance), geometry (rotation, mirror,
 crop, straightening, frame size), sharpness (sharpening, grain, color
