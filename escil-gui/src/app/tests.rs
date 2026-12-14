@@ -1,0 +1,340 @@
+//! The window driven without a screen (kittest).
+
+use super::*;
+use crate::testroll::synthetic_roll;
+use egui::accesskit::Role;
+use egui_kittest::kittest::Queryable;
+use egui_kittest::Harness;
+use std::time::Duration;
+
+fn harness(dir: PathBuf, render: bool) -> Harness<'static, App> {
+    let b = Harness::builder().with_size(egui::vec2(1400.0, 900.0));
+    let b = if render { b.wgpu() } else { b };
+    b.build_eframe(move |cc| App::new(cc, Some(dir)))
+}
+
+/// Step until every frame shows the newest render of the roll, and the
+/// frame view its frame at full size.
+fn settle(h: &mut Harness<'_, App>) {
+    for _ in 0..1000 {
+        h.step();
+        let a = h.state();
+        let detail = a.view.detail_job.is_none() && a.detail_wanted().is_none();
+        if !a.frames.is_empty() && a.measuring() == 0 && !a.busy() && a.analysis.is_some() && detail {
+            h.step();
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let a = h.state();
+    let shown: Vec<u64> = a.frames.iter().map(|f| f.shown).collect();
+    panic!(
+        "the roll's previews did not come: generation {}, stale {:?}, measuring {}, shown {shown:?}, log {:?}",
+        a.generation.load(Ordering::Relaxed),
+        a.stale,
+        a.measuring(),
+        a.log
+    );
+}
+
+#[test]
+fn a_frame_gets_its_own_exposure() {
+    let d = synthetic_roll("app", 3);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    assert!(h.state().frames.iter().all(|f| f.texture.is_some()));
+    // Showing the settings sets none.
+    assert!(!h.state().settings.roll.contains_key("exposure"), "{:?}", h.state().settings.roll);
+    assert!(h.state().analysis.is_some());
+    // Frame 2 selected: its exposure ticked, then moved.
+    h.state_mut().selected = Some(1);
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::CheckBox, "Exposure").click();
+    h.run_steps(2);
+    let roll = h.state().analysis.as_ref().unwrap().analysis.exposure;
+    let own = h.state().settings.frames[&2]["exposure"].as_float().unwrap();
+    assert!((own - roll as f64).abs() < 0.01, "{own} {roll}");
+    settle(&mut h);
+    // Saved as escil convert reads it.
+    h.state_mut().save();
+    let file = SettingsFile::load(&d.join(FILE_NAME)).unwrap();
+    assert_eq!(file.roll.get("crop").and_then(|v| v.as_str()), Some("none"));
+    assert!(file.frames[&2].contains_key("exposure"));
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn the_frame_view() {
+    let d = synthetic_roll("view", 3);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(1);
+    h.state_mut().view.open = true;
+    settle(&mut h);
+    let detail = h.state().view.detail.as_ref().expect("rendered at full size");
+    assert_eq!((detail.index, detail.width, detail.height, detail.levels.len()), (1, 300, 200, 1));
+    h.get_by_label("100%").click();
+    h.run_steps(2);
+    assert_eq!(h.state().view.look.zoom.scale, Some(1.0));
+    // The next frame, whole, then its scan.
+    h.get_by_label("›").click();
+    h.run_steps(2);
+    assert_eq!((h.state().selected, h.state().view.look.zoom.scale), (Some(2), None));
+    settle(&mut h);
+    assert_eq!(h.state().view.detail.as_ref().map(|d| d.index), Some(2));
+    h.get_by_label("Negative").click();
+    h.run_steps(2);
+    assert!(h.state().view.look.scan);
+    assert_eq!(h.state().view.scan_texture.as_ref().map(|t| t.0), Some(2));
+    h.get_by_label("Light table").click();
+    h.run_steps(2);
+    assert!(!h.state().view.open);
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn a_picture_drawn_by_hand() {
+    let d = synthetic_roll("picture", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.state_mut().view.open = true;
+    settle(&mut h);
+    h.get_by_label("Negative").click();
+    h.run_steps(2);
+    // Uncropped (crop = "none"): the whole scan, its right edge dragged
+    // to the middle.
+    let r = h.state().view.picture_on_screen.expect("drawn");
+    let (from, to) = (egui::pos2(r.right() - 1.0, r.center().y), egui::pos2(r.center().x, r.center().y));
+    let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    h.event(egui::Event::PointerMoved(from));
+    h.run_steps(1);
+    h.event(button(from, true));
+    h.run_steps(1);
+    for k in 1..=5 {
+        h.event(egui::Event::PointerMoved(from + (to - from) * k as f32 / 5.0));
+        h.run_steps(1);
+    }
+    h.event(button(to, false));
+    h.run_steps(2);
+    let picture = h.state().resolved.as_ref().unwrap().frames.get(&1).and_then(|a| a.picture).expect("set");
+    let whole = 300.0 / 2400.0 * 25.4;
+    assert!(picture.0 == 0.0 && (picture.2 - whole / 2.0).abs() < 0.05 && (picture.3 - 200.0 / 2400.0 * 25.4).abs() < 0.01, "{picture:?}");
+    // The preview follows: half as wide.
+    settle(&mut h);
+    let [w, ht] = h.state().frames[0].texture.as_ref().unwrap().resolution();
+    assert!((w as f32 / ht as f32 - 0.75).abs() < 0.05, "{w} x {ht}");
+    h.get_by_label("Reset crop").click();
+    h.run_steps(2);
+    assert!(h.state().settings.frames.get(&1).is_none_or(|t| !t.contains_key("picture")));
+    settle(&mut h);
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn without_a_roll_a_new_one_is_scanned() {
+    let h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| App::new(cc, None));
+    assert_eq!((h.state().screen, h.state().dir.is_none()), (Screen::Scan, true));
+}
+
+#[test]
+fn recent_rolls() {
+    let mut recent = Vec::new();
+    for n in 0..12 {
+        remember(&mut recent, Path::new(&format!("/nowhere/{n}")));
+    }
+    remember(&mut recent, Path::new("/nowhere/5"));
+    let names: Vec<_> = recent.iter().map(|d| d.file_name().unwrap().to_string_lossy().into_owned()).collect();
+    assert_eq!(names, ["5", "11", "10", "9", "8", "7", "6", "4", "3", "2"]);
+}
+
+#[test]
+fn the_roll_s_information() {
+    let d = synthetic_roll("info", 3);
+    std::fs::write(d.join("roll.toml"), "# kept\nfilm = \"Portra 400\"   # box speed\n").unwrap();
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.get_by_label("Information").click();
+    h.run_steps(2);
+    assert_eq!(h.state().tab, Tab::Information);
+    // The field's last of that name: the frame's under the roll's.
+    let type_in = |h: &mut Harness<'_, App>, field: &str, text: &str| {
+        h.get_all_by_label(field).last().unwrap().click();
+        h.run_steps(2);
+        h.get_all_by_label(field).last().unwrap().type_text(text);
+        h.run_steps(2);
+    };
+    type_in(&mut h, "Camera", "Pentax 645 ");
+    // What was typed stays as typed while typing; it is stored trimmed.
+    assert_eq!(h.state().info.typing.as_ref().map(|t| t.2.as_str()), Some("Pentax 645 "));
+    type_in(&mut h, "Lenses", "75 mm, 45 mm");
+    h.state_mut().select(1);
+    h.run_steps(2);
+    type_in(&mut h, "Note", "The river");
+    h.state_mut().save();
+    let text = std::fs::read_to_string(d.join("roll.toml")).unwrap();
+    assert!(text.starts_with("# kept\nfilm = \"Portra 400\"   # box speed\ncamera = \"Pentax 645\"\nlenses = [\"75 mm\", \"45 mm\"]\n"), "{text}");
+    assert!(text.contains("[frames.2]\nnote = \"The river\""), "{text}");
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// Step until `done`, the work running meanwhile.
+fn wait(h: &mut Harness<'_, App>, what: &str, done: impl Fn(&App) -> bool) {
+    for _ in 0..1000 {
+        h.step();
+        if done(h.state()) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("{what}: {:?} {:?}", h.state().scan.status, h.state().log);
+}
+
+#[test]
+fn a_roll_scanned_from_the_interface() {
+    use escil::transport::mock::{scan_image_script, v850_identity, MockTransport};
+    use escil_roll::files::roll_prefix;
+    use escil_roll::scanning::{frame_request, frames_in, preview_request};
+    use std::sync::Mutex;
+    let d = std::env::temp_dir().join(format!("escil-gui-scan-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    let mut h = harness(std::env::temp_dir().join("escil-gui-no-roll"), false);
+    h.get_by_label("Scan").click();
+    h.run_steps(2);
+    assert_eq!(h.state().screen, Screen::Scan);
+    {
+        let s = &mut h.state_mut().scan;
+        (s.folder, s.resolution, s.ice) = (d.display().to_string(), 100, false);
+        s.preview_resolution = 200;
+    }
+    h.run_steps(2);
+    // What the scripted scanner sends: the preview (200 dpi), then the
+    // frames found, the second one's top moved down 1 mm by hand.
+    let prefix = roll_prefix(&format!("{}/", d.display())).unwrap();
+    let a = h.state().scan.args(&prefix).unwrap();
+    let req = preview_request(&a);
+    let p = req.to_parameters(&v850_identity()).unwrap();
+    let mut areas: Vec<_> = {
+        let det = frames_in(&crate::testroll::holder_image(0, 0, p.width / 2, p.height / 2), &a.detect);
+        det.frames.iter().map(|f| f.to_mm(100.0)).collect()
+    };
+    assert_eq!(areas.len(), 2);
+    areas[1].1 += 1.0;
+    let mut frames = Vec::new();
+    for &area in &areas {
+        let req = frame_request(&a, area);
+        let fp = req.to_parameters(&v850_identity()).unwrap();
+        frames.extend(scan_image_script(&req, &crate::testroll::holder_image(fp.x_offset, fp.y_offset, fp.width, fp.height).data, 1 << 16));
+    }
+    let scripts = Mutex::new(vec![frames, scan_image_script(&req, &crate::testroll::holder_preview(2, p.width, p.height).data, 1 << 16)]);
+    h.state_mut().scan.opener = Arc::new(move |_, _| {
+        let script = scripts.lock().unwrap().pop().expect("opened twice only");
+        Ok((escil::esci::Esci::new(Box::new(MockTransport::new(script)) as Box<dyn escil::transport::Transport>), Some("Perfection V850".into())))
+    });
+
+    h.get_by_label("Preview").click();
+    wait(&mut h, "the preview", |a| !a.scan.busy() && (a.scan.previewed() || a.scan.status.is_some()));
+    assert_eq!(h.state().scan.areas.len(), 2, "{:?}", h.state().scan.status);
+    h.state_mut().scan.areas[1].1 += 1.0;
+    h.run_steps(2);
+    h.get_by_label("Scan 2 frames").click();
+    // Scanned, then opened on the light table.
+    wait(&mut h, "the scan", |a| a.screen == Screen::Roll && a.frames.len() == 2);
+    let name = d.file_name().unwrap().to_string_lossy().into_owned();
+    assert!(d.join(format!("{name}-01.tiff")).exists() && d.join(format!("{name}-preview-frames.tiff")).exists());
+    let meta = escil_roll::tiff::read_meta(&d.join(format!("{name}-02.tiff"))).unwrap();
+    assert!((meta.position_mm.unwrap().1 - areas[1].1).abs() < 1e-6);
+    let settings = SettingsFile::load(&d.join(FILE_NAME)).unwrap();
+    assert!(settings.roll.get("black").and_then(|v| v.as_str()).is_some_and(|b| b.starts_with("0.0010")), "{:?}", settings.roll);
+    settle(&mut h);
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn export_as_jpeg_with_a_contact_sheet() {
+    let d = synthetic_roll("export", 3);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.get_by_label("Format").click();
+    h.run_steps(2);
+    h.get_by_label("JPEG").click();
+    h.run_steps(2);
+    assert_eq!(h.state().resolved.as_ref().unwrap().roll.format, Some(OutFormat::Jpeg));
+    // Not a rendering setting: no preview drawn again.
+    assert!(!h.state().busy());
+    h.get_by_label("Contact sheet").click();
+    h.run_steps(2);
+    h.get_by_label("Export positives").click();
+    wait(&mut h, "the export", |a| a.export.as_ref().is_some_and(|e| e.done.is_some()));
+    assert_eq!(h.state().export.as_ref().unwrap().done, Some(Ok(())));
+    let name = d.file_name().unwrap().to_string_lossy().into_owned();
+    assert!(d.join("positives/r-01-positive.jpg").exists() && d.join(format!("positives/{name}-contact.pdf")).exists());
+    h.state_mut().save();
+    let file = SettingsFile::load(&d.join(FILE_NAME)).unwrap();
+    assert_eq!(file.roll.get("format").and_then(|v| v.as_str()), Some("jpeg"));
+    assert_eq!(file.roll.get("contact-sheet").and_then(|v| v.as_bool()), Some(true));
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// Pictures of the window, to look at: the roll in `ESCIL_GUI_ROLL`
+/// (else a synthetic one), written to `target/escil-gui-shots/`.
+/// `cargo test --release -p escil-gui shots -- --ignored`
+#[test]
+#[ignore]
+fn shots() {
+    let dir = std::env::var_os("ESCIL_GUI_ROLL").map(PathBuf::from).unwrap_or_else(|| synthetic_roll("shots", 6));
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/escil-gui-shots");
+    std::fs::create_dir_all(&out).unwrap();
+    let mut h = harness(dir, true);
+    let shot = |h: &mut Harness<'_, App>, name: &str| {
+        let img = h.render().expect("rendered");
+        img.save(out.join(format!("{name}.png"))).unwrap();
+    };
+    h.run_steps(3);
+    shot(&mut h, "1-measuring");
+    settle(&mut h);
+    shot(&mut h, "2-light-table");
+    h.state_mut().selected = Some(1);
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::CheckBox, "Exposure").click();
+    h.run_steps(2);
+    settle(&mut h);
+    shot(&mut h, "3-frame-settings");
+    h.state_mut().view.open = true;
+    h.run_steps(2);
+    shot(&mut h, "4-frame-preview");
+    settle(&mut h);
+    shot(&mut h, "5-frame");
+    h.get_by_label("100%").click();
+    h.run_steps(2);
+    shot(&mut h, "6-frame-100");
+    h.get_by_label("Negative").click();
+    h.run_steps(2);
+    shot(&mut h, "7-negative");
+    h.get_by_label("Information").click();
+    h.run_steps(2);
+    shot(&mut h, "8-information");
+    // Scanning, on a scripted scanner: the holder's preview.
+    use escil::transport::mock::{scan_image_script, v850_identity, MockTransport};
+    let d = std::env::temp_dir().join(format!("escil-gui-shots-scan-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    h.get_by_label("Scan").click();
+    h.run_steps(2);
+    h.state_mut().scan.folder = d.display().to_string();
+    let a = h.state().scan.args(&d.join("x").display().to_string()).unwrap();
+    let req = escil_roll::scanning::preview_request(&a);
+    let p = req.to_parameters(&v850_identity()).unwrap();
+    let script = std::sync::Mutex::new(Some(scan_image_script(&req, &crate::testroll::holder_image(0, 0, p.width, p.height).data, 1 << 16)));
+    h.state_mut().scan.opener = Arc::new(move |_, _| {
+        let script = script.lock().unwrap().take().expect("one preview");
+        Ok((escil::esci::Esci::new(Box::new(MockTransport::new(script)) as Box<dyn escil::transport::Transport>), None))
+    });
+    // The window laid out for the new folder before the click.
+    h.run_steps(2);
+    h.get_by_label("Preview").click();
+    wait(&mut h, "the preview", |a| !a.scan.busy() && (a.scan.previewed() || a.scan.status.is_some()));
+    h.state_mut().scan.selected = Some(1);
+    h.run_steps(2);
+    shot(&mut h, "9-scan");
+    std::fs::remove_dir_all(&d).unwrap();
+}

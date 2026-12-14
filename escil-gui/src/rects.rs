@@ -172,8 +172,6 @@ impl Editor {
         let (wmm, hmm) = at.size_mm;
         // A small image allows smaller rectangles.
         let min_mm = self.min_mm.min(wmm.min(hmm) / 4.0);
-        // Never panics where the bounds cross: the lower one wins.
-        let clamp = |v: f64, lo: f64, hi: f64| v.min(hi).max(lo);
         if self.drag.is_none() && let Some(p) = resp.hover_pos() {
             match at.hit(p, rects) {
                 Some(Drag::Edges(_, e)) if (e[0] || e[1]) && (e[2] || e[3]) => ui.ctx().set_cursor_icon(egui::CursorIcon::Move),
@@ -205,35 +203,11 @@ impl Editor {
             let delta = resp.drag_delta() / at.scale();
             let (dx, dy) = (delta.x as f64, delta.y as f64);
             match d {
-                Drag::Move(i) => {
-                    let a = &mut rects[i];
-                    a.0 = clamp(a.0 + dx, 0.0, wmm - a.2);
-                    a.1 = clamp(a.1 + dy, 0.0, hmm - a.3);
-                }
-                Drag::Edges(i, [l, r, t, b]) => {
-                    let a = &mut rects[i];
-                    if l {
-                        let x = clamp(a.0 + dx, 0.0, a.0 + a.2 - min_mm);
-                        a.2 += a.0 - x;
-                        a.0 = x;
-                    }
-                    if r {
-                        a.2 = clamp(a.2 + dx, min_mm, wmm - a.0);
-                    }
-                    if t {
-                        let y = clamp(a.1 + dy, 0.0, a.1 + a.3 - min_mm);
-                        a.3 += a.1 - y;
-                        a.1 = y;
-                    }
-                    if b {
-                        a.3 = clamp(a.3 + dy, min_mm, hmm - a.1);
-                    }
-                }
+                Drag::Move(i) => rects[i] = moved(rects[i], (dx, dy), at.size_mm),
+                Drag::Edges(i, edges) => rects[i] = resized(rects[i], edges, (dx, dy), at.size_mm, min_mm),
                 Drag::New(i, start) => {
                     if let Some(p) = resp.interact_pointer_pos() {
-                        let (x, y) = at.mm_at(p);
-                        let (x, y) = (x.clamp(0.0, wmm), y.clamp(0.0, hmm));
-                        rects[i] = (start.0.min(x), start.1.min(y), (x - start.0).abs(), (y - start.1).abs());
+                        rects[i] = drawn(start, at.mm_at(p), at.size_mm);
                     }
                 }
             }
@@ -244,7 +218,7 @@ impl Editor {
         {
             match d {
                 // A rectangle drawn too small is a slip of the hand.
-                Drag::New(i, _) if rects[i].2 < min_mm || rects[i].3 < min_mm => {
+                Drag::New(i, _) if too_small(rects[i], min_mm) => {
                     rects.remove(i);
                     *selected = None;
                 }
@@ -258,5 +232,103 @@ impl Editor {
             });
         }
         done
+    }
+}
+
+/// `v` within `lo..=hi`; where the bounds cross, the lower one wins
+/// (never panics, unlike `f64::clamp`).
+fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
+    v.min(hi).max(lo)
+}
+
+/// `a` moved by `(dx, dy)` mm, within an image of `size` mm.
+fn moved(a: AreaMm, (dx, dy): (f64, f64), (wmm, hmm): (f64, f64)) -> AreaMm {
+    (clamp(a.0 + dx, 0.0, wmm - a.2), clamp(a.1 + dy, 0.0, hmm - a.3), a.2, a.3)
+}
+
+/// `a` with its `edges` (left, right, top, bottom) moved by `(dx, dy)` mm,
+/// within an image of `size` mm, no smaller than `min_mm`; the opposite
+/// edges stay.
+fn resized(mut a: AreaMm, [l, r, t, b]: [bool; 4], (dx, dy): (f64, f64), (wmm, hmm): (f64, f64), min_mm: f64) -> AreaMm {
+    if l {
+        let x = clamp(a.0 + dx, 0.0, a.0 + a.2 - min_mm);
+        a.2 += a.0 - x;
+        a.0 = x;
+    }
+    if r {
+        a.2 = clamp(a.2 + dx, min_mm, wmm - a.0);
+    }
+    if t {
+        let y = clamp(a.1 + dy, 0.0, a.1 + a.3 - min_mm);
+        a.3 += a.1 - y;
+        a.1 = y;
+    }
+    if b {
+        a.3 = clamp(a.3 + dy, min_mm, hmm - a.1);
+    }
+    a
+}
+
+/// The rectangle drawn from corner `start` to the pointer at `to` (mm),
+/// within an image of `size` mm, whichever way it is dragged.
+fn drawn(start: (f64, f64), to: (f64, f64), (wmm, hmm): (f64, f64)) -> AreaMm {
+    let (x, y) = (to.0.clamp(0.0, wmm), to.1.clamp(0.0, hmm));
+    (start.0.min(x), start.1.min(y), (x - start.0).abs(), (y - start.1).abs())
+}
+
+/// A rectangle drawn this small is a slip of the hand.
+fn too_small(a: AreaMm, min_mm: f64) -> bool {
+    a.2 < min_mm || a.3 < min_mm
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const IMAGE: (f64, f64) = (100.0, 50.0);
+
+    #[test]
+    fn a_moved_rectangle_stays_in_the_image() {
+        let a = (10.0, 10.0, 30.0, 20.0);
+        assert_eq!(moved(a, (5.0, -2.0), IMAGE), (15.0, 8.0, 30.0, 20.0));
+        assert_eq!(moved(a, (-50.0, 100.0), IMAGE), (0.0, 30.0, 30.0, 20.0));
+        // Larger than the image: pinned to its corner, not a panic.
+        assert_eq!(moved((0.0, 0.0, 120.0, 20.0), (5.0, 0.0), IMAGE).0, 0.0);
+    }
+
+    #[test]
+    fn edges_move_alone_and_keep_a_least_size() {
+        let a = (10.0, 10.0, 30.0, 20.0);
+        // The left edge: the right one stays.
+        assert_eq!(resized(a, [true, false, false, false], (4.0, 0.0), IMAGE, 5.0), (14.0, 10.0, 26.0, 20.0));
+        // No narrower than the least size, from either side.
+        assert_eq!(resized(a, [true, false, false, false], (40.0, 0.0), IMAGE, 5.0), (35.0, 10.0, 5.0, 20.0));
+        assert_eq!(resized(a, [false, true, false, false], (-40.0, 0.0), IMAGE, 5.0), (10.0, 10.0, 5.0, 20.0));
+        // Corners: two edges; never past the image.
+        assert_eq!(resized(a, [false, true, false, true], (100.0, 100.0), IMAGE, 5.0), (10.0, 10.0, 90.0, 40.0));
+        assert_eq!(resized(a, [true, false, true, false], (-100.0, -100.0), IMAGE, 5.0), (0.0, 0.0, 40.0, 30.0));
+    }
+
+    #[test]
+    fn drawn_either_way_within_the_image() {
+        assert_eq!(drawn((20.0, 30.0), (10.0, 5.0), IMAGE), (10.0, 5.0, 10.0, 25.0));
+        assert_eq!(drawn((20.0, 30.0), (150.0, 80.0), IMAGE), (20.0, 30.0, 80.0, 20.0));
+        assert!(too_small(drawn((20.0, 30.0), (22.0, 50.0), IMAGE), 5.0));
+        assert!(!too_small(drawn((20.0, 30.0), (30.0, 40.0), IMAGE), 5.0));
+    }
+
+    #[test]
+    fn what_is_under_the_pointer() {
+        // 2 points per mm.
+        let at = Placed { img: egui::Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(200.0, 100.0)), size_mm: IMAGE };
+        let rects = [(10.0, 10.0, 30.0, 20.0), (20.0, 15.0, 10.0, 10.0)];
+        assert_eq!(at.mm_at(egui::pos2(120.0, 140.0)), (10.0, 20.0));
+        assert_eq!(at.on_screen(&rects[0]), egui::Rect::from_min_size(egui::pos2(120.0, 120.0), egui::vec2(60.0, 40.0)));
+        // Inside the last drawn: it is taken first.
+        assert!(matches!(at.hit(egui::pos2(150.0, 140.0), &rects), Some(Drag::Move(1))));
+        // On the first one's left edge, then its bottom-right corner.
+        assert!(matches!(at.hit(egui::pos2(121.0, 130.0), &rects), Some(Drag::Edges(0, [true, false, false, false]))));
+        assert!(matches!(at.hit(egui::pos2(179.0, 159.0), &rects), Some(Drag::Edges(0, [false, true, false, true]))));
+        assert!(at.hit(egui::pos2(250.0, 180.0), &rects).is_none());
     }
 }
