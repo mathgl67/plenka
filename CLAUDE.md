@@ -46,8 +46,9 @@ Five crates (Cargo workspace):
     `esci::resync`.
   - `UsbTransport` (nusb), with `drain` and `reset`.
   - `Trace`, a logging wrapper.
-  - `mock`, the scripted transport used by tests (`Unsolicited` bytes
-    for `drain`, `Silence` for a timeout). With the `mock` cargo
+  - `mock` (`transport/mock.rs`), the scripted transport used by
+    tests (`Unsolicited` bytes for `drain`, `Silence` for a timeout).
+    With the `mock` cargo
     feature it is public: `escil-roll`'s tests use it, with
     `scan_image_script`/`scan_ice_script` (a whole V850 scan exchange)
     and the captured `V850_FS_I`.
@@ -117,6 +118,10 @@ Five crates (Cargo workspace):
   the D50 colorants the ICC profiles (`icc::rgb`) carry, applied to
   scene-linear values before the shoulder and the space's curve.
 - **`dust`:** speck removal for B&W, which has no infrared.
+- **`filter`:** the filters the others share: box mean, running
+  min/max, guided filter, percentile, mask dilation and hole filling,
+  rows in parallel (`par_rows`). `tone::local_gain` keeps its own guided
+  fit (not byte-identical to `guided`).
 
 ### `escil-roll`: rolls, shared by the command line and the GUI
 
@@ -131,8 +136,13 @@ a library (the GUI is to use it too).
   `scan_frames_with` does the work on any transport, so tests drive it
   on the mock: `preview` (scan at `--preview-resolution`; detection and
   holder black on it reduced to `DETECTION_DPI`, 100), then
-  `scan_frame` per area (mm), then `convert_roll`. **`device.rs`:**
-  opening the scanner.
+  `scan_frame` per area (mm, `AreaMm`), then `convert_roll`. The frame
+  list goes to the report (`frame_lines`). **`device.rs`:** opening the
+  scanner; `scanner_lines` and `info` return text, notes go to the
+  report: nothing in `escil-roll` prints.
+- **`files.rs`:** a roll's file names: `-NN` scans, `-ir` passes,
+  positives and previews told apart (`is_scan`), `frame_number`,
+  `roll_scans`, `roll_prefix`.
 - **`convert.rs`:** `convert_roll`, a two-pass roll conversion: analyse
   every frame, then render. It returns per-frame `Dirt` for the
   dusty-frame warnings. Its steps are public for the GUI:
@@ -162,7 +172,11 @@ a library (the GUI is to use it too).
   (`PER_FRAME` keys only), resolved into `RollFrame::args`.
 - **`progress.rs`:** work reports through `&dyn Report` (`Event`s,
   `cancelled()`), never `eprintln!`; the CLI passes `Stderr`, which prints
-  what `escil` always printed. A cancelled job ends with `Cancelled`.
+  what `escil` always printed. Transfers are `Event::Transfer { got,
+  total }` (bytes; `Stderr` rewrites one line). A cancelled job, scans
+  included, ends with `Err(Cancelled)`; the CLI prints "Cancelled.".
+- **`testutil.rs`:** `tmp_dir(name)`, a `TmpDir` removed when the test
+  ends.
 
 ### `escil-cli`: the `escil` binary
 
@@ -178,7 +192,10 @@ a library (the GUI is to use it too).
   then previews in parallel; a newer generation stops it), `detail` (one
   frame at full size), `export` (`convert_roll`). Its test runs them
   without a window.
-- **`app.rs`:** the light table, the roll's and the selected frame's
+- **`app/`:** `mod.rs` (the `App`, top bar, messages, save),
+  `settings_panel.rs`, `views.rs` (`FrameView`: light table, frame and
+  scan views), `information.rs` (`Info`), `tests.rs`.
+  The light table, the roll's and the selected frame's
   settings (edited as `SettingsFile` tables, resolved on every change),
   save to `escil.toml`, export. The frame view (`frame_view`):
   `work::detail` renders the selected frame at full size once the
@@ -198,7 +215,9 @@ a library (the GUI is to use it too).
   holder's black level written to `escil.toml`, then the roll opened.
 - **`rects.rs`:** `canvas` (zoom and pan of an image; a main-button drag
   it `grabs` is left to the caller) and `Editor` (rectangles in mm moved,
-  resized, drawn), shared by the Scan screen and the scan view.
+  resized, drawn), shared by the Scan screen and the scan view; the
+  geometry (`moved`, `resized`, `drawn`, `clamp`) is in pure, tested
+  functions.
 - kittest checks that every widget has an accessible name: label sliders
   and combo boxes with `labelled_by`.
 - **Tests:** `egui_kittest` runs the app without a window (`settle`
