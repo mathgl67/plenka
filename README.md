@@ -312,9 +312,11 @@ to resize it, or drag on the holder to draw one detection missed; Delete
 removes the selected one. Scroll to zoom, drag with the right (or
 middle) button to move the view. **Scan N frames** scans them into the folder, numbered on
 after the scans already there (a second strip is the next batch); the
-holder's black level and the format chosen go into `plenka.toml`, and the
-roll opens on the light table. Stopped, the frames scanned stay and **Scan** goes on with
-the rest.
+holder's black level and the format chosen go into `plenka.toml`. The
+roll opens on the light table with the first frame, and each next frame
+appears there as soon as it is scanned, its preview converted while the
+scan goes on (the top bar shows the scan's progress and **Stop scan**).
+Stopped, the frames scanned stay and **Scan** goes on with the rest.
 
 ## Contact sheet
 

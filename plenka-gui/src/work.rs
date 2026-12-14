@@ -39,6 +39,9 @@ pub enum Msg {
     ScanFrame { index: usize, count: usize },
     /// A transfer from the scanner, percent done.
     Transfer(f64),
+    /// A frame's scan is written (with its infrared pass): the roll can
+    /// show it while the next ones are scanned.
+    FrameScanned(std::path::PathBuf),
     /// The frames are scanned (or the scan failed, or was stopped).
     ScanDone(Result<(), String>),
 }
@@ -350,6 +353,7 @@ pub fn scan_frames(open: Opener, a: ScanFramesArgs, areas: Vec<AreaMm>, first: u
                 let n = first + i as u32;
                 to.send(Msg::Line(format!("Frame {n} ({} of {}): {:.1} x {:.1} mm at {} dpi", i + 1, areas.len(), area.2, area.3, a.resolution)));
                 scanning::scan_frame(&mut s, &a, area, &path(i), model.as_deref(), &a.convert_args, &to)?;
+                to.send(Msg::FrameScanned(path(i)));
             }
             Ok(())
         })();

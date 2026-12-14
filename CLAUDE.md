@@ -225,8 +225,11 @@ a library (the GUI is to use it too).
   `work::scan_frames` (both on `scanning::preview`/`scan_frame`) through
   an `Opener` (`work::usb_scanner`, or a scripted scanner in the tests:
   `a_roll_scanned_from_the_interface`); areas edited by hand in mm; the
-  holder's black level and the format written to `plenka.toml`, then the
-  roll opened.
+  holder's black level and the format written to `plenka.toml`. Each
+  frame is sent as written (`Msg::FrameScanned`): a batch's first opens
+  the roll (an open roll takes the keys in memory, not reopened), the
+  others join it (`App::add_frame`, measured alone), so previews are
+  converted while the scan goes on (`frames_join_the_roll_as_they_are_scanned`).
 - **`rects.rs`:** `canvas` (zoom and pan of an image; a main-button drag
   it `grabs` is left to the caller) and `Editor` (rectangles in mm moved,
   resized, drawn), shared by the Scan screen and the scan view; the

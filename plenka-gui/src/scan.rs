@@ -36,9 +36,12 @@ struct Shown {
     key: (bool, String),
 }
 
-/// The roll scanned: its folder, the black level of its holder, and the
-/// frame format chosen (not "auto").
+/// A frame scanned: its file, whether it is the batch's first, the roll's
+/// folder, the black level of its holder, and the frame format chosen (not
+/// "auto").
 pub struct Scanned {
+    pub path: PathBuf,
+    pub first: bool,
     pub dir: PathBuf,
     pub black: Option<[f32; 3]>,
     pub frame_size: Option<String>,
@@ -219,6 +222,12 @@ impl ScanScreen {
                     *percent = p;
                 }
             }
+            Msg::FrameScanned(path) => {
+                let first = matches!(self.job, Some(Job::Frames { at: 0, .. }));
+                let dir = PathBuf::from(self.folder.trim());
+                let frame_size = (self.frame_size != "auto").then(|| self.frame_size.clone());
+                return Ok(Some(Scanned { path, first, dir, black: self.black, frame_size }));
+            }
             Msg::ScanDone(r) => {
                 let started = match self.job.take() {
                     Some(Job::Frames { at, .. }) => at,
@@ -227,11 +236,8 @@ impl ScanScreen {
                 match r {
                     Ok(()) => {
                         self.status = Some(Ok(format!("{} frames scanned", self.areas.len())));
-                        let dir = PathBuf::from(self.folder.trim());
                         // The next batch goes on after these.
                         (self.shown, self.areas, self.prefix) = (None, Vec::new(), None);
-                        let frame_size = (self.frame_size != "auto").then(|| self.frame_size.clone());
-                        return Ok(Some(Scanned { dir, black: self.black, frame_size }));
                     }
                     Err(e) => {
                         // The frames scanned are kept: Scan goes on with the rest.
@@ -414,6 +420,20 @@ impl ScanScreen {
                 self.scan(tx, &ctx);
             }
         }
+        self.progress(ui);
+        match &self.status {
+            Some(Ok(s)) => {
+                ui.label(s);
+            }
+            Some(Err(e)) => {
+                ui.colored_label(ui.visuals().error_fg_color, e);
+            }
+            None => {}
+        }
+    }
+
+    /// What the scan is doing, and its Stop button.
+    pub fn progress(&mut self, ui: &mut egui::Ui) {
         match &self.job {
             Some(Job::Preview) => {
                 ui.horizontal(|ui| {
@@ -423,21 +443,12 @@ impl ScanScreen {
             }
             Some(Job::Frames { at, count, percent }) => {
                 let done = (*at as f64 + percent / 100.0) / (*count).max(1) as f64;
-                ui.add(egui::ProgressBar::new(done as f32).text(format!("frame {} of {count}, {percent:.0} %", at + 1)));
+                ui.add(egui::ProgressBar::new(done as f32).desired_width(200.0).text(format!("scanning frame {} of {count}, {percent:.0} %", at + 1)));
             }
             None => {}
         }
-        if self.busy() && ui.button("Stop").clicked() {
+        if self.busy() && ui.button("Stop scan").on_hover_text("The frames scanned are kept").clicked() {
             self.cancel.store(true, Ordering::Relaxed);
-        }
-        match &self.status {
-            Some(Ok(s)) => {
-                ui.label(s);
-            }
-            Some(Err(e)) => {
-                ui.colored_label(ui.visuals().error_fg_color, e);
-            }
-            None => {}
         }
     }
 

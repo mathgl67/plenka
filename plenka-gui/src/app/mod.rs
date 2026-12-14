@@ -263,11 +263,11 @@ impl App {
     }
 
     fn receive(&mut self, ctx: &egui::Context) {
-        let mut scanned = None;
+        let mut scanned = Vec::new();
         while let Ok(m) = self.rx.try_recv() {
             let m = match self.scan.receive(m, ctx) {
                 Ok(done) => {
-                    scanned = done.or(scanned);
+                    scanned.extend(done);
                     continue;
                 }
                 Err(m) => m,
@@ -348,10 +348,10 @@ impl App {
                     }
                 }
                 // The scan's, taken above.
-                Msg::HolderPreview(_) | Msg::ScanFrame { .. } | Msg::Transfer(_) | Msg::ScanDone(_) => {}
+                Msg::HolderPreview(_) | Msg::ScanFrame { .. } | Msg::Transfer(_) | Msg::FrameScanned(_) | Msg::ScanDone(_) => {}
             }
         }
-        if let Some(s) = scanned {
+        for s in scanned {
             self.scanned(ctx, s);
         }
         if self.log.len() > 500 {
@@ -376,12 +376,18 @@ impl App {
         self.log.extend(lines.0.into_inner().into_iter().map(|l| l.trim_start_matches('\n').to_string()));
     }
 
-    /// A roll was scanned: record its holder's black level and its frame
-    /// format in its settings (unless they set them), and open it.
+    /// A frame was scanned. The first of a batch records the holder's black
+    /// level and the frame format in the roll's settings (unless they set
+    /// them) and opens the roll, unless it is open; each frame then joins
+    /// it, if it is still the roll open, measured as it comes.
     fn scanned(&mut self, ctx: &egui::Context, s: Scanned) {
-        if self.dir.as_deref() == Some(s.dir.as_path()) {
-            // Reopened below: what was changed is kept.
-            self.save();
+        let open = self.dir.as_deref() == Some(s.dir.as_path());
+        if !s.first {
+            // Another roll opened meanwhile is left alone.
+            if open {
+                self.add_frame(ctx, &s.path);
+            }
+            return;
         }
         let mut add = Vec::new();
         if let Some(b) = s.black {
@@ -389,6 +395,26 @@ impl App {
         }
         if let Some(f) = &s.frame_size {
             add.push((plenka_roll::settings_file::FRAME_SIZE, "the frame format", toml::Value::String(f.clone())));
+        }
+        self.screen = Screen::Roll;
+        if open {
+            // Its settings as edited, with what the scan adds: the frames
+            // measured again if it adds any (both change the crop).
+            let mut what = Vec::new();
+            for (key, text, v) in add {
+                if !self.settings.roll.contains_key(key) {
+                    self.settings.roll.insert(key.into(), v);
+                    what.push(text);
+                }
+            }
+            if !what.is_empty() {
+                self.log.push(format!("{}: {}", s.dir.join(FILE_NAME).display(), what.join(", ")));
+                self.save();
+                self.resolve();
+                self.remeasure = Some(None);
+            }
+            self.add_frame(ctx, &s.path);
+            return;
         }
         if !add.is_empty() {
             let path = s.dir.join(FILE_NAME);
@@ -411,9 +437,28 @@ impl App {
                 self.log.push(format!("{e:#}"));
             }
         }
-        self.screen = Screen::Roll;
         self.path_input = s.dir.display().to_string();
         self.open(ctx, &s.dir);
+    }
+
+    /// A frame scanned into the roll open: shown and measured, without
+    /// stopping the measuring of the others.
+    fn add_frame(&mut self, ctx: &egui::Context, path: &Path) {
+        if self.frames.iter().any(|f| f.path == path) {
+            return;
+        }
+        let number = plenka_roll::files::frame_number(path, self.frames.len());
+        self.frames.push(Frame { number, path: path.to_path_buf(), measured: None, proxy: None, texture: None, shown: 0, error: None, dirt: None });
+        self.infrared |= plenka_roll::files::ir_path(path).exists();
+        self.log.push(format!("{}: scanned", path.display()));
+        // A measuring of every frame waits for the pointer: it takes this one.
+        if self.remeasure.is_some() {
+            return;
+        }
+        let Ok(res) = &self.resolved else { return };
+        let i = self.frames.len() - 1;
+        let frame = self.roll_frames().swap_remove(i);
+        work::measure(vec![(i, frame)], res.roll.clone(), self.measure_round, self.to_app(ctx, self.measure_cancel.clone()));
     }
 
     /// Render the stale previews, once every frame is measured.
@@ -476,6 +521,10 @@ impl App {
                 }
             }
             ui.separator();
+            if self.screen == Screen::Roll && self.scan.busy() {
+                self.scan.progress(ui);
+                ui.separator();
+            }
             let left = self.measuring();
             if self.dir.is_some() && left > 0 {
                 ui.spinner();

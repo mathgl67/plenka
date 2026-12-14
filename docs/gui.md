@@ -157,10 +157,11 @@ Since then: the frame view (full size, zoom and pan, the negative with
 the crop outlined), the roll information (`roll.toml`), and scanning: the
 holder's preview with the frames found, corrected by hand (moved,
 resized, drawn, removed), then each frame scanned into the roll's folder,
-numbered on after the scans there, and the roll opened on the light
-table. Tested on the scripted scanner, and tried on the V850 (works; the
+numbered on after the scans there, the roll opened on the light table
+at the first frame and each next one converted as soon as it is
+scanned. Tested on the scripted scanner, and tried on the V850 (works; the
 interface has much to improve).
-Still to do: converting while the next frames scan, rescanning one
+Still to do: rescanning one
 frame, splitting two frames that touch, before/after between settings,
 export presets.
 

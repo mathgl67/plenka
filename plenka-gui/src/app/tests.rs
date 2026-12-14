@@ -274,8 +274,9 @@ fn a_roll_scanned_from_the_interface() {
     h.state_mut().scan.areas[1].1 += 1.0;
     h.run_steps(2);
     h.get_by_label("Scan 2 frames").click();
-    // Scanned, then opened on the light table.
-    wait(&mut h, "the scan", |a| a.screen == Screen::Roll && a.frames.len() == 2);
+    // The roll opens on the light table at the first frame; the second
+    // joins it as it is scanned.
+    wait(&mut h, "the scan", |a| a.screen == Screen::Roll && a.frames.len() == 2 && !a.scan.busy());
     let name = d.file_name().unwrap().to_string_lossy().into_owned();
     assert!(d.join(format!("{name}-01.tiff")).exists() && d.join(format!("{name}-preview-frames.tiff")).exists());
     let meta = plenka_roll::tiff::read_meta(&d.join(format!("{name}-02.tiff"))).unwrap();
@@ -283,6 +284,42 @@ fn a_roll_scanned_from_the_interface() {
     let settings = SettingsFile::load(&d.join(FILE_NAME)).unwrap();
     assert!(settings.roll.get("black").and_then(|v| v.as_str()).is_some_and(|b| b.starts_with("0.0010")), "{:?}", settings.roll);
     settle(&mut h);
+    assert!(h.state().frames.iter().all(|f| f.measured.is_some() && f.texture.is_some()));
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// Frames scanned into the roll open join it one by one; a new batch's
+/// black level goes into its settings without reopening it.
+#[test]
+fn frames_join_the_roll_as_they_are_scanned() {
+    let d = synthetic_roll("join", 3);
+    // Frame 3 is "scanned" later.
+    let later = d.join("r-03.tiff");
+    let kept = d.join("later.bin");
+    std::fs::rename(&later, &kept).unwrap();
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    assert_eq!(h.state().frames.len(), 2);
+    let before = h.state().measure_round;
+    std::fs::rename(&kept, &later).unwrap();
+    let ctx = h.ctx.clone();
+    let scanned = |first, black| Scanned { path: later.clone(), first, dir: d.clone(), black, frame_size: None };
+    h.state_mut().scanned(&ctx, scanned(false, None));
+    assert_eq!(h.state().frames.len(), 3);
+    settle(&mut h);
+    // Measured alone: the others were not measured again.
+    assert_eq!(h.state().measure_round, before);
+    assert!(h.state().frames.iter().all(|f| f.measured.is_some() && f.texture.is_some()));
+    // The same frame again (a batch's first, with the holder's black): the
+    // black level set, the roll not reopened, every frame measured again.
+    let shown = h.state().frames[0].shown;
+    h.state_mut().scanned(&ctx, scanned(true, Some([0.001; 3])));
+    assert_eq!((h.state().frames.len(), h.state().frames[0].shown), (3, shown));
+    assert_eq!(h.state().settings.roll.get("black").and_then(|v| v.as_str()), Some("0.00100,0.00100,0.00100"));
+    let file = SettingsFile::load(&d.join(FILE_NAME)).unwrap();
+    assert!(file.roll.contains_key("black"));
+    settle(&mut h);
+    assert!(h.state().measure_round > before);
     std::fs::remove_dir_all(&d).unwrap();
 }
 
