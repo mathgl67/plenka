@@ -71,7 +71,7 @@ use the Device Manager:
 
 To come back to plenka, run Zadig again.
 
-Releases after 0.1.0 need nothing else; 0.1.0 needs Microsoft's
+Since 0.2.0 nothing else is needed; 0.1.0 needs Microsoft's
 `vc_redist.x64.exe`.
 
 ## Check

@@ -73,7 +73,7 @@ des pilotes génériques), passez par le Gestionnaire de périphériques :
 
 Pour revenir à plenka, refaites le passage par Zadig.
 
-Les versions après la 0.1.0 n'ont besoin de rien d'autre ; la 0.1.0 a
+Depuis la 0.2.0, rien d'autre n'est nécessaire ; la 0.1.0 a
 besoin de `vc_redist.x64.exe` de Microsoft.
 
 ## Vérifier

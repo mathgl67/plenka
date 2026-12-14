@@ -1272,7 +1272,7 @@ dependencies = [
 
 [[package]]
 name = "filmscan"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rayon",
 ]
@@ -2810,7 +2810,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "plenka"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2823,7 +2823,7 @@ dependencies = [
 
 [[package]]
 name = "plenka-epson"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nusb",
  "thiserror 2.0.21",
@@ -2831,7 +2831,7 @@ dependencies = [
 
 [[package]]
 name = "plenka-gui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "eframe",
@@ -2848,7 +2848,7 @@ dependencies = [
 
 [[package]]
 name = "plenka-roll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",

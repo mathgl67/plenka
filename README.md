@@ -91,7 +91,7 @@ Then give plenka access to the scanner, and check with `plenka list`
      unplug and replug the scanner. Windows installs Epson's driver again
      (if it does not, reinstall Epson Scan 2).
 
-  Back to plenka: Zadig again. After 0.1.0, the Windows
+  Back to plenka: Zadig again. Since 0.2.0, the Windows
   binaries need no Visual C++ Redistributable; 0.1.0 needs
   `vc_redist.x64.exe` from Microsoft.
 
