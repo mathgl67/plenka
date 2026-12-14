@@ -102,9 +102,13 @@ Five crates (Cargo workspace):
   outside (not the holder's). Horizontal and vertical lean are corrected
   separately (the V850 shears: top/bottom edges lean, sides upright), in
   `load_frame` before the crop.
-- **`orient`:** `--rotate auto`: side densities per frame (`side_light`,
-  measured in `convert_roll`'s analysis pass), a roll vote for left or
-  right up, a frame turned on its own only on a strong top/bottom cue.
+- **`orient`:** `--rotate auto`: per frame, each side's density,
+  smoothness and (color) blueness on a coarse grid (`side_cues` →
+  `Sides`, `Measured::sides`, measured in the analysis pass), each cue
+  scaled by its RMS over the roll; a frame's best side, pulled by the log
+  share of the roll's votes (`PULL`). Scored on the sample rolls by the
+  ignored `orientation_on_the_sample_rolls` (convert.rs; frames cached
+  in target/orient-cache): 47/52.
 - **`tone`:** `--local`: gain map from a fast guided filter of log
   luminance (base towards grey, detail kept), applied between
   `Analysis::render_scene` and `negative::finish`; `contrast_saturation`

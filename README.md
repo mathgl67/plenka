@@ -176,16 +176,18 @@ rescanning:
 plenka convert roll1-*.tiff -o positives/ --rotate 180,180,90
 ```
 
-`--rotate auto` turns the positives the way the camera is held. On the
-film, with the strip horizontal, a frame is upright for the usual hold:
-landscape on 24x36 and 6x7, portrait on half frame and 6x4.5. A vote over
-the roll then decides which way up, from where the frames are brighter
-(the sky, the light). A frame taken with the camera turned is turned on
-its own only when its top or bottom is clearly brighter. The choices are
-printed; correct a frame by its number: `--rotate auto,10=270`.
-On the sample rolls the roll vote was always right. Frames taken with the
-camera turned are often missed, or turned the wrong way when a bright
-floor or sand misleads the vote; landscapes on 6x4.5 need the list.
+`--rotate auto` turns the positives the way the camera was held. Each
+side of each frame is measured: how bright the positive is there, how
+smooth (sky, ceilings and walls above, a busier ground below) and, on
+color film, how blue (the sky). A frame takes the side its cues point to,
+pulled towards the side most frames of the roll point to: a roll shot
+with the camera held one way follows it unless a frame clearly says
+otherwise, and in a roll with no common side each frame decides alone.
+The choices are printed; correct a frame by its number:
+`--rotate auto,10=270`. On the sample rolls it is right on 47 of 52
+frames (all 12 half frames, 16 of 18 on a 35 mm color roll, every 6x4.5
+frame, 11 of 14 on 6x7 B&W). A portrait among many landscapes is often
+missed: one frame must say more than the whole roll.
 
 With several scans, `-o` is a directory. `<name>-ir.tiff` next to a scan is
 used as its infrared pass (`--no-ice` to skip it), and `*-ir`/`*-positive`

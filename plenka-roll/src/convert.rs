@@ -374,8 +374,8 @@ pub struct Measured {
     pub borders: Option<filmscan::crop::Borders>,
     /// The lean corrected (`--deskew auto`).
     pub skew: Option<filmscan::deskew::Skew>,
-    /// How bright each side is, for `--rotate auto`.
-    pub light: [f64; 4],
+    /// What each side shows, for `--rotate auto`.
+    pub sides: filmscan::orient::Sides,
     /// How dusty the frame is, when its infrared pass was measured.
     pub dirt: Option<Dirt>,
 }
@@ -428,7 +428,7 @@ fn measure(f: &RollFrame, a: &ConvertArgs, proxy: Option<usize>, r: &dyn Report)
             .collect();
         r.line(format!("  straightened: {}", axes.join(", ")));
     }
-    let m = Measured { light: side_light(&frame), samples, mask: frame.mask, borders: frame.borders, skew: frame.skew, dirt: frame.dirt };
+    let m = Measured { sides: side_cues(&frame), samples, mask: frame.mask, borders: frame.borders, skew: frame.skew, dirt: frame.dirt };
     Ok((m, proxy))
 }
 
@@ -542,7 +542,7 @@ pub fn analyse_roll_cached<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame
     report_analysis(&analysis, a, r);
     // One camera gate: the frames' pictures have one size, which places
     // the edges a frame could not find.
-    let lights: Vec<[f64; 4]> = measured.iter().map(|m| m.light).collect();
+    let sides: Vec<filmscan::orient::Sides> = measured.iter().map(|m| m.sides).collect();
     if a.per_frame {
         // As `convert_roll` renders with --per-frame: each frame analysed
         // alone with its own settings, its picture on its own borders, its
@@ -555,7 +555,7 @@ pub fn analyse_roll_cached<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame
                 m.samples.analyze(&bw_params(fa), fa.base.as_ref().map(|b| &b.0[..]))
             })
             .collect();
-        let rotations = (0..frames.len()).map(|i| rotations(a, &lights[i..=i], frames, i, r)[0]).collect();
+        let rotations = (0..frames.len()).map(|i| rotations(a, &sides[i..=i], frames, i, r)[0]).collect();
         return Ok(RollAnalysis { analysis, adapted: Some(alone), size: picture_size(&[], a), rotations });
     }
     let found: Vec<_> = measured.iter().filter_map(|m| m.borders).collect();
@@ -563,7 +563,7 @@ pub fn analyse_roll_cached<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame
     if let (Some(w), Some(h)) = size {
         r.line(format!("  picture {w:.1} x {h:.1} mm"));
     }
-    let rotations = rotations(a, &lights, frames, 0, r);
+    let rotations = rotations(a, &sides, frames, 0, r);
     let adapted = (a.adapt > 0.0).then(|| col.adapt(&analysis, &params, a.adapt));
     Ok(RollAnalysis { analysis, adapted, size, rotations })
 }
@@ -617,7 +617,7 @@ pub fn convert_roll(frames: &[RollFrame], a: &ConvertArgs, r: &dyn Report) -> Re
             col.add(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize);
             let an = col.analyze(&bw_params(fa), fa.base.as_ref().map(|b| &b.0[..]));
             report_analysis(&an, fa, r);
-            let rotation = rotations(a, &[side_light(&frame)], frames, i, r)[0];
+            let rotation = rotations(a, &[side_cues(&frame)], frames, i, r)[0];
             let ice_dirt = frame.dirt;
             dirt.push(finish(i, frame, &an, rotation)?.or(ice_dirt));
         }
@@ -704,27 +704,31 @@ fn report_adapted(roll: &filmscan::negative::Analysis, frame: &filmscan::negativ
     ));
 }
 
-/// How bright the positive of `frame` is on each side, for `--rotate auto`.
-fn side_light(frame: &Loaded) -> [f64; 4] {
-    filmscan::orient::side_light(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize)
+/// What each side of `frame` shows, for `--rotate auto`.
+fn side_cues(frame: &Loaded) -> filmscan::orient::Sides {
+    filmscan::orient::side_cues(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize)
 }
 
-/// The rotation of each frame whose light is in `lights`, the first being
+/// The rotation of each frame whose sides are in `sides`, the first being
 /// `frames[first]`: `--rotate`'s angles, and for `auto` the roll's
 /// orientation (reported).
-fn rotations(a: &ConvertArgs, lights: &[[f64; 4]], frames: &[RollFrame], first: usize, r: &dyn Report) -> Vec<u16> {
-    let o = filmscan::orient::orient(lights, a.mirror);
+fn rotations(a: &ConvertArgs, sides: &[filmscan::orient::Sides], frames: &[RollFrame], first: usize, r: &dyn Report) -> Vec<u16> {
+    let o = filmscan::orient::orient(sides, a.mirror);
     let number = |i: usize| frame_number(&frames[first + i].input, first + i);
     let rotation = |i: usize| frames[first + i].args.as_ref().unwrap_or(a).rotation(first + i, number(i));
-    let auto: Vec<usize> = (0..lights.len()).filter(|&i| rotation(i) == Rotate::Auto).collect();
+    let auto: Vec<usize> = (0..sides.len()).filter(|&i| rotation(i) == Rotate::Auto).collect();
     if !auto.is_empty() {
-        let (left, right) = o.votes;
-        r.line(format!("  orientation: {} up, rotate {} ({left} frames lighter on the left, {right} on the right)", side_name(o.up), o.up.rotation()));
+        let [left, right, top, bottom] = o.votes;
+        r.line(format!(
+            "  orientation: {} up, rotate {} (frames pointing up on their own: {left} left, {right} right, {top} top, {bottom} bottom)",
+            side_name(o.up),
+            o.up.rotation()
+        ));
         for &i in auto.iter().filter(|&&i| o.frames[i] != o.up) {
             r.line(format!("  frame {}: turned on its own, {} up ({})", number(i), side_name(o.frames[i]), o.frames[i].rotation()));
         }
     }
-    (0..lights.len())
+    (0..sides.len())
         .map(|i| match rotation(i) {
             Rotate::Angle(r) => r,
             Rotate::Auto => o.frames[i].rotation(),
@@ -1484,5 +1488,73 @@ mod tests {
         // A picture smaller than a reduced pixel, or past the edge: never empty.
         let tiny = proxy.frame(Some(filmscan::frames::Rect { x: 399, y: 199, width: 1, height: 1 }));
         assert!(tiny.img.width >= 1 && tiny.img.height >= 1 && tiny.planes[0].len() == (tiny.img.width * tiny.img.height) as usize);
+    }
+
+    /// The sample rolls with the rotation each frame needs (as their
+    /// READMEs and plenka.toml give it): folder, file prefix, mirrored,
+    /// angles.
+    const ORIENTED: [(&str, &str, bool, &[u16]); 7] = [
+        ("2026-12-12_bw-120-6x7", "roll1", false, &[180, 90]),
+        ("2026-12-12_bw-120-6x7", "roll2", false, &[180, 90]),
+        ("2026-12-12_ektar-100-645", "ektar", false, &[180, 180, 180, 180]),
+        ("2026-12-13_bw-135-half-frame", "roll1", true, &[90; 12]),
+        ("2026-12-13_portra-160nc-135", "portra160", false, &[270, 270, 180, 270, 270, 270, 180, 180, 180, 270, 270, 270, 270, 270, 270, 270, 270, 180]),
+        ("2026-12-13_portra-400-645", "portra", true, &[0, 0, 270, 270]),
+        ("2026-12-14_bw_6x7_hp5", "2026-12-14_bw_6x7_hp5", true, &[180, 270, 180, 90, 180, 270, 90, 180, 90, 0]),
+    ];
+
+    /// A sample frame as `--rotate auto` measures it: cleaned of nothing
+    /// (dust does not turn a picture), straightened, cropped, reduced to a
+    /// long edge of 600 px. Kept in target/orient-cache: reading the scans
+    /// takes minutes.
+    fn oriented_frame(scan: &std::path::Path, name: &str) -> Option<(Vec<Vec<f32>>, usize, usize)> {
+        let cache = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/orient-cache");
+        let file = cache.join(format!("{name}.bin"));
+        let word = |b: &[u8], i: usize| u32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap()) as usize;
+        if let Ok(b) = std::fs::read(&file) {
+            let (w, h, n) = (word(&b, 0), word(&b, 1), word(&b, 2));
+            let floats: Vec<f32> = b[12..].as_chunks::<4>().0.iter().map(|&c| f32::from_le_bytes(c)).collect();
+            return Some((floats.chunks_exact(w * h).take(n).map(|p| p.to_vec()).collect(), w, h));
+        }
+        if !scan.exists() {
+            return None;
+        }
+        let f = RollFrame { input: scan.to_path_buf(), ir: None, output: PathBuf::from("out.tiff"), mask: None, args: None };
+        use clap::Parser;
+        let a = crate::testcli::Convert::try_parse_from(["plenka", "in.tiff", "-o", "out.tiff"]).unwrap().convert;
+        let frame = load_frame(&f, &a, None, None, &crate::progress::tests::Recorder::default()).unwrap();
+        let p = Proxy::new(&frame, 600);
+        let mut b: Vec<u8> = [p.width, p.height, p.planes.len()].iter().flat_map(|&v| (v as u32).to_le_bytes()).collect();
+        b.extend(p.planes.iter().flatten().flat_map(|v| v.to_le_bytes()));
+        std::fs::create_dir_all(&cache).unwrap();
+        std::fs::write(&file, b).unwrap();
+        Some((p.planes, p.width, p.height))
+    }
+
+    /// `--rotate auto` on the sample rolls, against the rotations they
+    /// need. Slow the first time (the scans are read), then cached:
+    /// `cargo test --release -p plenka-roll orientation_on -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn orientation_on_the_sample_rolls() {
+        let captures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../captures/film");
+        let (mut right, mut total) = (0, 0);
+        for (dir, prefix, mirror, truth) in ORIENTED {
+            let frames: Option<Vec<_>> = (1..=truth.len())
+                .map(|n| oriented_frame(&captures.join(dir).join(format!("{prefix}-{n:02}.tiff")), &format!("{dir}-{prefix}-{n:02}")))
+                .collect();
+            let Some(frames) = frames else {
+                eprintln!("skipped (no sample): {dir}");
+                continue;
+            };
+            let sides: Vec<_> = frames.iter().map(|(p, w, h)| filmscan::orient::side_cues(&p.iter().map(|p| &p[..]).collect::<Vec<_>>(), *w, *h)).collect();
+            let o = filmscan::orient::orient(&sides, mirror);
+            let got: Vec<u16> = o.frames.iter().map(|s| s.rotation()).collect();
+            let ok = got.iter().zip(truth).filter(|(g, t)| g == t).count();
+            let wrong: Vec<String> = got.iter().zip(truth).enumerate().filter(|(_, (g, t))| g != t).map(|(i, (g, t))| format!("{}: {g} not {t}", i + 1)).collect();
+            eprintln!("{dir} {prefix}: {ok}/{}  {}", truth.len(), wrong.join(", "));
+            (right, total) = (right + ok, total + truth.len());
+        }
+        eprintln!("all: {right}/{total}");
     }
 }
