@@ -206,6 +206,7 @@ mod tests {
         let det = Detection {
             strips: vec![Rect { x: 0, y: 0, width: 20, height: 10 }],
             frames: vec![Rect { x: 2, y: 2, width: 12, height: 6 }],
+            fits: vec![filmscan::frames::Fit::Found],
             base_levels: vec![0.9],
         };
         write_annotated(&img, &det, &d.join("a.tiff")).unwrap();

@@ -137,6 +137,12 @@ Useful options:
     differ) where the film's rebate could not be seen;
   - takes a sheet as one frame.
 
+  Without it, a strip with at least three pictures of the same length
+  (within 5%) gives its own pitch, and the first two are done with it:
+  touching frames split, blank frames kept. The frame list says which
+  frames were split or are blank; a blank frame is scanned too, so that
+  the numbers follow the film.
+
   With `--convert`, the format also gives the crop its picture size when
   the roll has too few frames to measure it. `convert --frame-size` does
   the same on scans already made, and so does `frame-size = "half"` in

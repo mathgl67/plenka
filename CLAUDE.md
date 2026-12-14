@@ -72,8 +72,10 @@ Five crates (Cargo workspace):
 
 - **`frames`:** strip and frame detection on a 100 dpi linear preview.
   With `Options::frame_size` (`--frame-size`, `FRAME_SIZES`),
-  `fit_to_size` splits touching frames, adds blank ones and sheets are
-  one frame; without it detection is unchanged.
+  `fit_pitch` splits touching frames and adds blank ones, sheets are
+  one frame; without it, `measured_pitch` (≥3 frames of one length on a
+  strip) gives the pitch for the same. `Detection::fits` says how each
+  frame came (`Found`, `Split`, `Blank`).
 - **`crop`:** the picture in a frame scan (`--crop auto`): the picture's
   edge against clear film (`deskew::sides`) where found, else border lines
   that are flat and denser or clearer than the picture's middle, and at

@@ -138,54 +138,68 @@ impl Rect {
     }
 }
 
+/// How a frame came to be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fit {
+    /// A picture found between separators.
+    Found,
+    /// Part of a run as long as several frames (touching frames, a dark
+    /// night shot), split at the strip's pitch.
+    Split,
+    /// No picture: a whole frame's space between two pictures (unexposed
+    /// film looks like the base), kept so that the numbering follows the
+    /// film.
+    Blank,
+}
+
 #[derive(Debug, Clone)]
 pub struct Detection {
     pub strips: Vec<Rect>,
     /// Frames in reading order: strip by strip, top to bottom.
     pub frames: Vec<Rect>,
+    /// How each frame came to be, as `frames`.
+    pub fits: Vec<Fit>,
     /// Estimated film base level (transmission) per strip.
     pub base_levels: Vec<f32>,
 }
 
 pub fn detect(img: &Gray, opt: &Options) -> Detection {
-    let mut det = Detection { strips: Vec::new(), frames: Vec::new(), base_levels: Vec::new() };
+    let mut det = Detection { strips: Vec::new(), frames: Vec::new(), fits: Vec::new(), base_levels: Vec::new() };
     for strip in find_strips(img, opt) {
         let (frames, base) = find_frames(img, strip, opt);
         det.strips.push(strip);
         det.base_levels.push(base);
-        det.frames.extend(frames);
+        for (f, fit) in frames {
+            det.frames.push(f);
+            det.fits.push(fit);
+        }
     }
     det
 }
 
-/// Frames (row ranges in a strip, and whether blank) fitted to a known
-/// format:
-/// - sheet film: one frame over everything found;
+/// Frames (row ranges in a strip) fitted to a pitch: frames `along` long
+/// with `gap` between them, in pixels.
 /// - a run about k frames long (touching frames, a dark night shot) is
 ///   split in k;
 /// - a gap between two frames that holds whole frames gets blank ones
 ///   (unexposed: they look like film base), so that the numbering follows
 ///   the film.
-fn fit_to_size(found: Vec<(usize, usize, bool)>, f: FrameSize, img: &Gray) -> Vec<(usize, usize, bool)> {
+fn fit_pitch(found: Vec<(usize, usize, Fit)>, along: f64, gap: f64) -> Vec<(usize, usize, Fit)> {
     if found.is_empty() {
         return found;
     }
-    if f.sheet {
-        return vec![(found[0].0, found.last().unwrap().1, false)];
-    }
-    let (along, gap) = (img.px(f.along_mm) as f64, img.px(2.0) as f64);
     let mut split = Vec::new();
-    for (a, b, blank) in found {
+    for (a, b, fit) in found {
         let len = (b - a) as f64;
         let k = ((len + gap) / (along + gap)).round().max(1.0) as usize;
         if k >= 2 && len > 1.5 * along {
             let piece = (len - (k - 1) as f64 * gap) / k as f64;
             for i in 0..k {
                 let start = a as f64 + i as f64 * (piece + gap);
-                split.push((start.round() as usize, (start + piece).round() as usize, blank));
+                split.push((start.round() as usize, (start + piece).round() as usize, Fit::Split));
             }
         } else {
-            split.push((a, b, blank));
+            split.push((a, b, fit));
         }
     }
     let mut out = vec![split[0]];
@@ -196,13 +210,41 @@ fn fit_to_size(found: Vec<(usize, usize, bool)>, f: FrameSize, img: &Gray) -> Ve
             let k = ((space - gap) / (along + gap)).round().max(1.0) as usize;
             for i in 0..k {
                 let centre = prev.1 as f64 + space * (2 * i + 1) as f64 / (2 * k) as f64;
-                out.push(((centre - along / 2.0).round() as usize, (centre + along / 2.0).round() as usize, true));
+                out.push(((centre - along / 2.0).round() as usize, (centre + along / 2.0).round() as usize, Fit::Blank));
             }
         }
         out.push(next);
     }
     out
 }
+
+/// The strip's own pitch, without a format: the frame length and the gap
+/// between frames (pixels), when at least [`PITCH_FRAMES`] pictures are
+/// within 5% of their median length. Gaps are those between two such
+/// frames that follow each other closely; 2 mm when there are none.
+fn measured_pitch(found: &[(usize, usize, Fit)], img: &Gray) -> Option<(f64, f64)> {
+    let median = |mut v: Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        v[v.len() / 2]
+    };
+    if found.len() < PITCH_FRAMES {
+        return None;
+    }
+    let len = |r: &(usize, usize, Fit)| (r.1 - r.0) as f64;
+    let m = median(found.iter().map(len).collect());
+    let regular = |r: &(usize, usize, Fit)| (len(r) - m).abs() <= 0.05 * m;
+    let along = found.iter().filter(|r| regular(r)).map(len).collect::<Vec<_>>();
+    if along.len() < PITCH_FRAMES {
+        return None;
+    }
+    let gaps: Vec<f64> =
+        found.windows(2).filter(|w| regular(&w[0]) && regular(&w[1])).map(|w| (w[1].0 - w[0].1) as f64).filter(|&g| g < 0.5 * m).collect();
+    let gap = if gaps.is_empty() { img.px(2.0) as f64 } else { median(gaps) };
+    Some((median(along), gap))
+}
+
+/// Pictures of the same length a strip needs for its pitch to be trusted.
+const PITCH_FRAMES: usize = 3;
 
 /// Runs of `true` as (start, end exclusive), merging gaps shorter than `bridge`.
 fn runs(flags: &[bool], bridge: usize) -> Vec<(usize, usize)> {
@@ -259,7 +301,7 @@ fn find_strips(img: &Gray, opt: &Options) -> Vec<Rect> {
         .collect()
 }
 
-fn find_frames(img: &Gray, s: Rect, opt: &Options) -> (Vec<Rect>, f32) {
+fn find_frames(img: &Gray, s: Rect, opt: &Options) -> (Vec<(Rect, Fit)>, f32) {
     // Row statistics over the strip's inner 80%, away from the edges.
     let inset = s.width / 10;
     let (c0, c1) = (s.x + inset, s.x + s.width - inset);
@@ -313,18 +355,26 @@ fn find_frames(img: &Gray, s: Rect, opt: &Options) -> (Vec<Rect>, f32) {
         Some(f) => img.px(0.6 * f.along_mm),
         None => img.px(opt.min_frame_mm),
     };
-    let found: Vec<(usize, usize, bool)> =
-        runs(&image, img.px(opt.min_gap_mm)).into_iter().filter(|(r0, r1)| r1 - r0 >= min_frame).map(|(a, b)| (a, b, false)).collect();
+    let found: Vec<(usize, usize, Fit)> =
+        runs(&image, img.px(opt.min_gap_mm)).into_iter().filter(|(r0, r1)| r1 - r0 >= min_frame).map(|(a, b)| (a, b, Fit::Found)).collect();
     let ranges = match opt.frame_size {
-        Some(f) => fit_to_size(found, f, img),
-        None => found,
+        // A sheet: one frame over everything found.
+        Some(f) if f.sheet => match (found.first(), found.last()) {
+            (Some(first), Some(last)) => vec![(first.0, last.1, Fit::Found)],
+            _ => found,
+        },
+        Some(f) => fit_pitch(found, img.px(f.along_mm) as f64, img.px(2.0) as f64),
+        None => match measured_pitch(&found, img) {
+            Some((along, gap)) => fit_pitch(found, along, gap),
+            None => found,
+        },
     };
     // Across the strip: trim the rebate, keeping the columns where most
     // pixels are image. A blank frame takes its neighbours' columns.
     let mut cols: Vec<Option<(usize, usize)>> = ranges
         .iter()
-        .map(|&(r0, r1, blank)| {
-            if blank {
+        .map(|&(r0, r1, fit)| {
+            if fit == Fit::Blank {
                 return None;
             }
             let (y0, y1) = (s.y + r0, s.y + r1);
@@ -355,13 +405,13 @@ fn find_frames(img: &Gray, s: Rect, opt: &Options) -> (Vec<Rect>, f32) {
         };
         let typical = (median(known.iter().map(|c| c.0).collect()), median(known.iter().map(|c| c.1).collect()));
         for (c, r) in cols.iter_mut().zip(&ranges) {
-            if r.2 {
+            if r.2 == Fit::Blank {
                 *c = Some(typical);
             }
         }
     }
     let mut frames = Vec::new();
-    for (&(r0, r1, _), c) in ranges.iter().zip(&cols) {
+    for (&(r0, r1, fit), c) in ranges.iter().zip(&cols) {
         let Some((a, b)) = *c else { continue };
         let (y0, y1) = (s.y + r0, s.y + r1);
         let m = img.px(opt.margin_mm.abs()) as isize * opt.margin_mm.signum() as isize;
@@ -371,7 +421,7 @@ fn find_frames(img: &Gray, s: Rect, opt: &Options) -> (Vec<Rect>, f32) {
         let fy0 = clamp(y0 as isize - m, s.y, s.y + s.height);
         let fy1 = clamp(y1 as isize + m, s.y, s.y + s.height);
         if x1 > x0 && fy1 > fy0 {
-            frames.push(Rect { x: x0, y: fy0, width: x1 - x0, height: fy1 - fy0 });
+            frames.push((Rect { x: x0, y: fy0, width: x1 - x0, height: fy1 - fy0 }, fit));
         }
     }
     // One camera made the strip: its frames share the extent across it. A
@@ -382,9 +432,9 @@ fn find_frames(img: &Gray, s: Rect, opt: &Options) -> (Vec<Rect>, f32) {
             v.sort_unstable();
             v[v.len() / 2]
         };
-        let x0 = median(frames.iter().map(|f| f.x).collect());
-        let x1 = median(frames.iter().map(|f| f.x + f.width).collect());
-        for f in &mut frames {
+        let x0 = median(frames.iter().map(|f| f.0.x).collect());
+        let x1 = median(frames.iter().map(|f| f.0.x + f.0.width).collect());
+        for (f, _) in &mut frames {
             f.x = x0;
             f.width = x1 - x0;
         }
@@ -431,19 +481,26 @@ mod tests {
         let size = FrameSize::parse("135").unwrap();
         let plain = Options { margin_mm: 0.0, ..Default::default() };
         let hinted = Options { frame_size: Some(size), ..plain.clone() };
-        // A blank frame: missed without the format, kept with it.
+        // A blank frame: kept with the format.
         let img = strip_135(&[2], false);
-        assert_eq!(detect(&img, &plain).frames.len(), 4);
         let det = detect(&img, &hinted);
         assert_eq!(rows(&det)[2], (360, 502));
         assert_eq!(det.frames[2].x, det.frames[1].x);
         assert_eq!(det.frames.len(), 5);
-        // Touching frames: one long run without the format, two with it.
+        assert_eq!(det.fits, [Fit::Found, Fit::Found, Fit::Blank, Fit::Found, Fit::Found]);
+        // Without it too: four frames of the same length give the pitch.
+        let det = detect(&img, &plain);
+        assert_eq!(rows(&det)[2], (360, 502));
+        assert_eq!(det.fits[2], Fit::Blank);
+        // Touching frames: split in two.
         let img = strip_135(&[], true);
-        assert_eq!(detect(&img, &plain).frames.len(), 4);
-        let r = rows(&detect(&img, &hinted));
-        assert_eq!(r.len(), 5);
-        assert!(r[1].0 == 210 && r[2].1 == 502 && r[2].0 > r[1].1, "{r:?}");
+        for opt in [&hinted, &plain] {
+            let det = detect(&img, opt);
+            let r = rows(&det);
+            assert_eq!(r.len(), 5);
+            assert!(r[1].0 == 210 && r[2].1 == 502 && r[2].0 > r[1].1, "{r:?}");
+            assert_eq!(det.fits, [Fit::Found, Fit::Split, Fit::Split, Fit::Found, Fit::Found]);
+        }
         // Widths close to the format's are kept as found.
         assert!(det.frames.iter().all(|f| f.width == 95), "{:?}", det.frames);
         // A strip without a visible rebate: the width comes from the format
@@ -458,6 +515,27 @@ mod tests {
         }
         assert!(detect(&img, &plain).frames.iter().all(|f| f.width == 138));
         assert!(detect(&img, &hinted).frames.iter().all(|f| f.width == 98 && f.x == 120), "{:?}", detect(&img, &hinted).frames);
+    }
+
+    #[test]
+    fn a_pitch_needs_three_frames_of_one_length() {
+        let plain = Options { margin_mm: 0.0, ..Default::default() };
+        // Two frames and a gap: too few to know the pitch.
+        let img = strip_135(&[1, 2, 4], false);
+        assert_eq!(rows(&detect(&img, &plain)), [(60, 202), (510, 652)]);
+        // Frames of different lengths, a frame's space empty: nothing is
+        // inserted.
+        let mut img = strip_135(&[0, 1, 2, 3, 4], false);
+        for (y0, y1) in [(60, 202), (220, 330), (520, 690), (700, 842)] {
+            for y in y0..y1 {
+                for x in 122..217 {
+                    img.data[y * img.width + x] = 0.1 + 0.4 * ((x * 7 + y * 13) % 17) as f32 / 17.0;
+                }
+            }
+        }
+        let det = detect(&img, &plain);
+        assert_eq!(rows(&det), [(60, 202), (220, 330), (520, 690), (700, 842)]);
+        assert!(det.fits.iter().all(|&f| f == Fit::Found), "{:?}", det.fits);
     }
 
     #[test]

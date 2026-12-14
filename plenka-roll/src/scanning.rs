@@ -14,6 +14,7 @@ use plenka_epson::esci::Esci;
 use plenka_epson::transport::Transport;
 use plenka_epson::CommandSet;
 use std::path::PathBuf;
+use filmscan::frames::Fit;
 use std::time::{Duration, Instant};
 
 /// Per-channel median of the opaque holder in a color preview: pixels
@@ -101,9 +102,14 @@ pub fn frame_lines(det: &filmscan::frames::Detection, dpi: f64) -> Vec<String> {
         let (l, t, w, h) = s.to_mm(dpi);
         format!("strip {}: {l:.1},{t:.1},{w:.1},{h:.1} mm  (film base {:.3})", i + 1, det.base_levels[i])
     });
-    let frames = det.frames.iter().enumerate().map(|(i, f)| {
+    let frames = det.frames.iter().zip(&det.fits).enumerate().map(|(i, (f, fit))| {
         let (l, t, w, h) = f.to_mm(dpi);
-        format!("frame {}: --area {l:.1},{t:.1},{w:.1},{h:.1}   ({w:.1} x {h:.1} mm)", i + 1)
+        let how = match fit {
+            Fit::Found => "",
+            Fit::Split => ", split from a longer run",
+            Fit::Blank => ", blank: no picture there",
+        };
+        format!("frame {}: --area {l:.1},{t:.1},{w:.1},{h:.1}   ({w:.1} x {h:.1} mm{how})", i + 1)
     });
     strips.chain(frames).collect()
 }
@@ -715,7 +721,7 @@ mod tests {
         let gray = Image { color: ColorFormat::Gray16, data: crate::imageops::plane(&preview, 1).iter().flat_map(|v| ((v * 65535.0) as u16).to_le_bytes()).collect(), ..preview };
         assert!(holder_black(&gray, &det).is_none(), "color previews only");
         // Too little of the holder to measure: no level.
-        let no_strips = filmscan::frames::Detection { strips: Vec::new(), frames: Vec::new(), base_levels: Vec::new() };
+        let no_strips = filmscan::frames::Detection { strips: Vec::new(), frames: Vec::new(), fits: Vec::new(), base_levels: Vec::new() };
         assert!(holder_black(&rgb48(0, 0, 9, 9), &no_strips).is_none(), "81 pixels of holder");
     }
 
