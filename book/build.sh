@@ -8,4 +8,5 @@ for lang in en fr; do
     mdbook build "$lang"
 done
 cp index.html site/index.html
+cp theme/favicon.svg site/logo.svg
 echo "book/site/ is ready"

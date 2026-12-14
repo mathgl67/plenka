@@ -13,13 +13,26 @@ pendant la saisie d'un texte.
 |---|---|
 | <kbd>Gauche</kbd> <kbd>Droite</kbd> <kbd>Début</kbd> <kbd>Fin</kbd> | vue précédente, suivante, première, dernière (table lumineuse et vue en grand) |
 | <kbd>Entrée</kbd>, <kbd>Échap</kbd> | la vue sélectionnée en grand, retour à la table lumineuse |
+| <kbd>Ctrl</kbd>+<kbd>L</kbd> | la table lumineuse, depuis n'importe quel écran, même en cours de saisie |
 | <kbd>E</kbd> <kbd>T</kbd> <kbd>S</kbd> <kbd>L</kbd> | rendre actif Exposition, Contraste, Saturation ou Ton local (ou cliquer sur le nom d'un réglage) |
 | <kbd>Haut</kbd> <kbd>Bas</kbd> | changer le réglage actif d'un pas (<kbd>Maj</kbd> : un cinquième de pas), pour le rouleau ou la vue |
 | <kbd>V</kbd> | les réglages du rouleau entier, ou ceux de la vue sélectionnée |
 | <kbd>R</kbd>, <kbd>Maj</kbd>+<kbd>R</kbd> | tourner la vue sélectionnée d'un quart de tour à droite, à gauche |
 | <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | copier les réglages propres de la vue, les coller sur une autre |
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>Z</kbd> | annuler, rétablir |
+| <kbd>Ctrl</kbd>+<kbd>I</kbd> | l'onglet Informations, la saisie dans son premier champ ; à nouveau (même en cours de saisie) : retour aux réglages |
+| <kbd>+</kbd> <kbd>-</kbd> | agrandir ou réduire les vues de la table lumineuse |
 | <kbd>F1</kbd> | cette aide |
+
+## Numérisation
+
+Sur n'importe quel écran, pour numériser le lot suivant en travaillant sur
+le rouleau :
+
+| Touche | Fait |
+|---|---|
+| <kbd>Ctrl</kbd>+<kbd>P</kbd> | l'aperçu du porte-film (dans le rouleau ouvert, si l'écran Numériser n'a pas encore de dossier), et les vues trouvées sur l'écran Numériser |
+| <kbd>Ctrl</kbd>+<kbd>Entrée</kbd> | numériser les vues de l'aperçu ; le rouleau revient sur la table lumineuse avec la première |
 
 ## La vue en grand
 
@@ -39,8 +52,8 @@ pendant la saisie d'un texte.
   valeur par défaut.
 - Un **clic droit sur une vue** de la table lumineuse la tourne, copie ou
   colle ses réglages, ou les réinitialise.
-- <kbd>Ctrl</kbd>+**molette** agrandit ou réduit les vues de la table
-  lumineuse.
+- <kbd>Ctrl</kbd>+**molette** sur la table lumineuse agrandit ou réduit
+  ses vues.
 - Dans la vue en grand et sur l'écran Numériser : la molette zoome, un
   glisser (avec <kbd>Espace</kbd> enfoncée, ou le bouton droit ou du milieu
   sur les vues du scan) déplace l'image.

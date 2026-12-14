@@ -241,6 +241,12 @@ a library (the GUI is to use it too).
   `REMEASURE` key changed), `keys.rs` (the roll screen's keys in
   `App::shortcuts`: frames, the active setting moved by Up/Down through
   `step_setting`, V, R, Ctrl+C/V as `Event::Copy`/`Event::Paste` text;
+  on any screen, `scan_keys`: Ctrl+P previews the next batch, Ctrl+Enter
+  scans it (`scan::PREVIEW_KEY`, `SCAN_KEY`); Ctrl+I (`INFO_KEY`, taken
+  even while typing) toggles the Information tab, its first field focused
+  (`focus_info`), Ctrl+L (`LIGHT_TABLE_KEY`, also while typing) goes to
+  the light table; + - size the light table's
+  frames, in `light_table`;
   `HELP`, the F1 window: a new key goes in both),
   `settings_panel.rs` (the roll's or the selected frame's settings,
   `Target`; each number's step in `Kind::Number`, for the keys and the
@@ -268,8 +274,10 @@ a library (the GUI is to use it too).
   the render, or the preview) when the first change came (`keep_before`,
   from `App::changed`), drawn left of a split you drag; textures shared,
   nothing rendered again; cleared on another frame or when the view closes.
-  eframe's storage keeps `Remembered`: recent rolls (the Recent menu)
-  and the scan's `Choices`. Started without a folder, it shows the Scan
+  eframe's storage keeps `Remembered`: recent rolls (the Recent menu),
+  the scan's `Choices`, the language and the theme (`theme_toggle`, a
+  painted sun or moon; the "?" menu also has the system's; `style` sets
+  the amber accent of both themes). Started without a folder, it shows the Scan
   screen.
   The Information tab edits `roll.toml` through `roll::RollFile`
   (`toml_edit`: comments, order and untouched values kept).
@@ -316,6 +324,9 @@ a library (the GUI is to use it too).
 - **Sliders** go through `slider()` (`SliderClamping::Edits`). egui's
   default rounds a value to the step when it is drawn, which counts as a
   change and would write a setting nobody set.
+- **Logo:** `assets/logo.svg`; `assets/logo-256.png` (the window icon,
+  `main.rs`), `book/theme/favicon.{svg,png}` and the books'
+  `images/logo.svg` are made from it (`magick -background none`).
 - On a locked screen the compositor stops asking for frames: the window
   then does not repaint, which is not a bug.
 

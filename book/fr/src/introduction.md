@@ -1,5 +1,7 @@
 # plenka
 
+<img class="logo" src="images/logo.svg" alt="" width="128" height="128">
+
 <p class="lead">La numérisation de film libre, rouleau par rouleau : numériser
 un porte-film de négatifs, trouver les vues, les nettoyer à l'infrarouge,
 et faire de tout un rouleau des positifs qui se ressemblent, comme des

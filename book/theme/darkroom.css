@@ -252,3 +252,9 @@ code, pre, kbd {
     font-size: 1.15em;
     opacity: 0.9;
 }
+
+/* The logo at the top of the introduction. */
+img.logo {
+    float: right;
+    margin: 0 0 1em 1.5em;
+}

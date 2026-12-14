@@ -22,6 +22,10 @@ pub const PREVIEW_RESOLUTIONS: &[u32] = &[100, 200, 300, 400];
 const MARGIN_MM: std::ops::RangeInclusive<f64> = -3.0..=5.0;
 const MIN_FRAME_MM: std::ops::RangeInclusive<f64> = 5.0..=100.0;
 
+/// The keys that preview and scan, on any screen.
+pub const PREVIEW_KEY: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::P);
+pub const SCAN_KEY: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Enter);
+
 /// What is under way.
 enum Job {
     Preview,
@@ -320,6 +324,11 @@ impl ScanScreen {
         }
     }
 
+    /// Whether the frames of the preview can be scanned now.
+    pub fn ready(&self) -> bool {
+        !self.busy() && self.prefix.is_some() && self.not_ready().is_none()
+    }
+
     /// Why the frames cannot be scanned now, if they cannot.
     fn not_ready(&self) -> Option<&'static str> {
         let shown = self.shown.as_ref()?;
@@ -422,7 +431,9 @@ impl ScanScreen {
             if let Some(d) = destination(&self.folder) {
                 ui.label(egui::RichText::new(d).weak());
             }
-            if ui.add_enabled(!self.folder.trim().is_empty(), egui::Button::new(tr!("Preview"))).on_hover_text(if self.glass { tr!("Scan the glass at {} dpi and find the frames", self.preview_resolution) } else { tr!("Scan the holder at {} dpi and find the frames", self.preview_resolution) }).clicked() {
+            let what = if self.glass { tr!("Scan the glass at {} dpi and find the frames", self.preview_resolution) } else { tr!("Scan the holder at {} dpi and find the frames", self.preview_resolution) };
+            let hover = format!("{what} ({})", ctx.format_shortcut(&PREVIEW_KEY));
+            if ui.add_enabled(!self.folder.trim().is_empty(), egui::Button::new(tr!("Preview"))).on_hover_text(hover).clicked() {
                 self.preview(tx, &ctx);
             }
         });
@@ -449,7 +460,8 @@ impl ScanScreen {
                 ui.label(w);
             }
             let scan = ui.add_enabled(idle && why.is_none(), egui::Button::new(tr!("Scan {} frames", n)));
-            if scan.on_hover_text(tr!("Each frame at the resolution set, into the folder")).clicked() {
+            let hover = format!("{} ({})", tr!("Each frame at the resolution set, into the folder"), ctx.format_shortcut(&SCAN_KEY));
+            if scan.on_hover_text(hover).clicked() {
                 self.scan(tx, &ctx);
             }
         }

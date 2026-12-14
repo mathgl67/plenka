@@ -8,6 +8,7 @@ src = "src"
 build-dir = "../site/fr"
 
 [output.html]
+theme = "../theme"
 default-theme = "coal"
 preferred-dark-theme = "coal"
 additional-css = ["../theme/darkroom.css"]

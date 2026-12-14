@@ -1,5 +1,7 @@
 # plenka
 
+<img class="logo" src="images/logo.svg" alt="" width="128" height="128">
+
 <p class="lead">Open-source film scanning, roll by roll: scan a holder of
 negatives, find the frames, clean them with infrared, and turn a whole roll
 into positives that look alike, as prints made at one enlarger setting.</p>

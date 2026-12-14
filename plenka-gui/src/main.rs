@@ -21,7 +21,11 @@ fn main() -> eframe::Result {
     let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
     let _ = rayon::ThreadPoolBuilder::new().num_threads(cores.saturating_sub(1).max(1)).build_global();
     let options = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1400.0, 900.0]).with_title("plenka"),
+        viewport: eframe::egui::ViewportBuilder::default()
+            .with_inner_size([1400.0, 900.0])
+            .with_title("plenka")
+            .with_app_id("plenka")
+            .with_icon(eframe::icon_data::from_png_bytes(include_bytes!("../../assets/logo-256.png")).expect("the logo is a PNG")),
         ..Default::default()
     };
     eframe::run_native("plenka", options, Box::new(|cc| Ok(Box::new(app::App::new(cc, dir)))))

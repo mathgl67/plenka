@@ -12,13 +12,25 @@ A few keys do most of the work on a roll; **?** in the top bar (or
 |---|---|
 | <kbd>Left</kbd> <kbd>Right</kbd> <kbd>Home</kbd> <kbd>End</kbd> | previous, next, first, last frame (light table and frame view) |
 | <kbd>Enter</kbd>, <kbd>Escape</kbd> | the selected frame large, back to the light table |
+| <kbd>Ctrl</kbd>+<kbd>L</kbd> | the light table, from any screen, even while typing |
 | <kbd>E</kbd> <kbd>T</kbd> <kbd>S</kbd> <kbd>L</kbd> | make Exposure, Contrast, Saturation or Local tone the active setting (or click any setting's name) |
 | <kbd>Up</kbd> <kbd>Down</kbd> | move the active setting a step (<kbd>Shift</kbd>: a fifth of a step), for the roll or the frame |
 | <kbd>V</kbd> | the whole roll's settings, or the selected frame's |
 | <kbd>R</kbd>, <kbd>Shift</kbd>+<kbd>R</kbd> | turn the selected frame a quarter turn right, left |
 | <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | copy the selected frame's own settings, paste them on another frame |
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | undo, redo |
+| <kbd>Ctrl</kbd>+<kbd>I</kbd> | the Information tab, typing in its first field; again (even while typing): back to the settings |
+| <kbd>+</kbd> <kbd>-</kbd> | larger or smaller frames on the light table |
 | <kbd>F1</kbd> | this help |
+
+## Scanning
+
+On any screen, to scan the next batch while working on the roll:
+
+| Key | Does |
+|---|---|
+| <kbd>Ctrl</kbd>+<kbd>P</kbd> | preview the holder (into the roll open, if the Scan screen has no folder yet) and show the frames found on the Scan screen |
+| <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | scan the frames of the preview; the roll comes back on the light table with the first one |
 
 ## The frame view
 
@@ -37,7 +49,8 @@ A few keys do most of the work on a roll; **?** in the top bar (or
   default.
 - A **right click on a frame** of the light table turns it, copies or
   pastes its settings, or resets them.
-- <kbd>Ctrl</kbd>+**wheel** makes the light table's frames larger or smaller.
+- <kbd>Ctrl</kbd>+**wheel** over the light table makes its frames larger
+  or smaller.
 - In the frame view and on the Scan screen: the wheel zooms, a drag (with
   <kbd>Space</kbd> held, or the right or middle button on the scan's
   frames) moves the image.

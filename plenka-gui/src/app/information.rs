@@ -58,7 +58,7 @@ impl App {
     /// value shown faintly where the frame sets none).
     fn info_fields(&mut self, ui: &mut egui::Ui, frame: Option<u32>) {
         egui::Grid::new(("info", frame)).num_columns(2).min_col_width(84.0).show(ui, |ui| {
-            for field in RollFile::fields(frame) {
+            for (i, field) in RollFile::fields(frame).enumerate() {
                 let label = ui.label(t(field.title()));
                 let mut text = match &self.info.typing {
                     Some((f, k, t)) if *f == frame && *k == field.key => t.clone(),
@@ -76,6 +76,9 @@ impl App {
                 };
                 let hint = if field.list { tr!("comma-separated") } else { "" };
                 let r = ui.add(edit.desired_width(190.0).hint_text(if inherited.is_empty() { hint } else { &inherited })).labelled_by(label.id);
+                if frame.is_none() && i == 0 && std::mem::take(&mut self.focus_info) {
+                    r.request_focus();
+                }
                 if r.changed() {
                     self.info.file.set(frame, field.key, &text);
                     self.info.typing = Some((frame, field.key, text));

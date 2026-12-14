@@ -153,6 +153,8 @@ enum FrameAction {
 
 /// The light table's frames, smallest and largest, points.
 pub(super) const THUMBS: (f32, f32) = (100.0, 480.0);
+/// How much + and - change the frames' size on the light table.
+const THUMB_STEP: f32 = 1.25;
 
 /// The smallest picture set by hand, mm.
 const MIN_PICTURE_MM: f64 = 5.0;
@@ -209,12 +211,19 @@ impl App {
             ui.centered_and_justified(|ui| ui.label(tr!("Open the folder of a scanned roll (plenka-gui <folder>, or the field above).")));
             return;
         }
-        // Ctrl+wheel (or a pinch): larger or smaller frames.
-        if ui.rect_contains_pointer(ui.max_rect()) {
-            let factor = ui.input(|i| i.zoom_delta());
-            if factor != 1.0 {
-                self.thumb = (self.thumb * factor).clamp(THUMBS.0, THUMBS.1);
+        // Ctrl+wheel (or a pinch) over the frames, + and - anywhere: larger
+        // or smaller frames.
+        let mut factor = if ui.rect_contains_pointer(ui.max_rect()) { ui.input(|i| i.zoom_delta()) } else { 1.0 };
+        if !ui.ctx().egui_wants_keyboard_input() && !ui.ctx().any_popup_open() {
+            let key = |k: egui::Key| ui.input(|i| i.key_pressed(k) && !i.modifiers.command);
+            if key(egui::Key::Plus) || key(egui::Key::Equals) {
+                factor *= THUMB_STEP;
+            } else if key(egui::Key::Minus) {
+                factor /= THUMB_STEP;
             }
+        }
+        if factor != 1.0 {
+            self.thumb = (self.thumb * factor).clamp(THUMBS.0, THUMBS.1);
         }
         let size = egui::vec2(self.thumb, self.thumb);
         let mut clicked = None;
@@ -232,7 +241,13 @@ impl App {
                     }
                     let painter = ui.painter().clone();
                     let selected = self.selected == Some(i);
-                    painter.rect_filled(rect, 4.0, if selected { egui::Color32::from_gray(58) } else { egui::Color32::from_gray(36) });
+                    let cell = match (ui.visuals().dark_mode, selected) {
+                        (true, true) => 58,
+                        (true, false) => 36,
+                        (false, true) => 178,
+                        (false, false) => 208,
+                    };
+                    painter.rect_filled(rect, 4.0, egui::Color32::from_gray(cell));
                     if let Some(t) = &f.texture {
                         let room = rect.shrink(10.0);
                         let img = t.resolution_vec2() * (room.size() / t.resolution_vec2()).min_elem();

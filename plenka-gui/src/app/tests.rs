@@ -331,10 +331,7 @@ fn wait(h: &mut Harness<'_, App>, what: &str, done: impl Fn(&App) -> bool) {
 
 #[test]
 fn a_roll_scanned_from_the_interface() {
-    use plenka_epson::transport::mock::{scan_image_script, v850_identity, MockTransport};
     use plenka_roll::files::roll_prefix;
-    use plenka_roll::scanning::{frame_request, frames_in, preview_request};
-    use std::sync::Mutex;
     let d = std::env::temp_dir().join(format!("plenka-gui-scan-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     let mut h = harness(std::env::temp_dir().join("plenka-gui-no-roll"), false);
@@ -347,29 +344,9 @@ fn a_roll_scanned_from_the_interface() {
         s.preview_resolution = 200;
     }
     h.run_steps(2);
-    // What the scripted scanner sends: the preview (200 dpi), then the
-    // frames found, the second one's top moved down 1 mm by hand.
+    // The second frame's top moved down 1 mm by hand.
     let prefix = roll_prefix(&format!("{}/", d.display())).unwrap();
-    let a = h.state().scan.args(&prefix).unwrap();
-    let req = preview_request(&a);
-    let p = req.to_parameters(&v850_identity()).unwrap();
-    let mut areas: Vec<_> = {
-        let det = frames_in(&crate::testroll::holder_image(0, 0, p.width / 2, p.height / 2), &a.detect);
-        det.frames.iter().map(|f| f.to_mm(100.0)).collect()
-    };
-    assert_eq!(areas.len(), 2);
-    areas[1].1 += 1.0;
-    let mut frames = Vec::new();
-    for &area in &areas {
-        let req = frame_request(&a, area);
-        let fp = req.to_parameters(&v850_identity()).unwrap();
-        frames.extend(scan_image_script(&req, &crate::testroll::holder_image(fp.x_offset, fp.y_offset, fp.width, fp.height).data, 1 << 16));
-    }
-    let scripts = Mutex::new(vec![frames, scan_image_script(&req, &crate::testroll::holder_preview(2, p.width, p.height).data, 1 << 16)]);
-    h.state_mut().scan.opener = Arc::new(move |_, _| {
-        let script = scripts.lock().unwrap().pop().expect("opened twice only");
-        Ok((plenka_epson::esci::Esci::new(Box::new(MockTransport::new(script)) as Box<dyn plenka_epson::transport::Transport>), Some("Perfection V850".into())))
-    });
+    let areas = scripted_holder(&mut h, &prefix, 1.0);
 
     h.get_by_label("Preview").click();
     wait(&mut h, "the preview", |a| !a.scan.busy() && (a.scan.previewed() || a.scan.status.is_some()));
@@ -388,6 +365,61 @@ fn a_roll_scanned_from_the_interface() {
     assert!(settings.roll.get("black").and_then(|v| v.as_str()).is_some_and(|b| b.starts_with("0.0010")), "{:?}", settings.roll);
     settle(&mut h);
     assert!(h.state().frames.iter().all(|f| f.measured.is_some() && f.texture.is_some()));
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// A scripted scanner for the scan's settings: the holder's preview with
+/// two frames, then those frames, the second one's top moved down `nudge`
+/// mm (as by hand, before the scan). Gives the areas scanned.
+fn scripted_holder(h: &mut Harness<'_, App>, prefix: &str, nudge: f64) -> Vec<plenka_roll::settings::AreaMm> {
+    use plenka_epson::transport::mock::{scan_image_script, v850_identity, MockTransport};
+    use plenka_roll::scanning::{frame_request, frames_in, preview_request};
+    use std::sync::Mutex;
+    let a = h.state().scan.args(prefix).unwrap();
+    let req = preview_request(&a);
+    let p = req.to_parameters(&v850_identity()).unwrap();
+    let mut areas: Vec<_> = {
+        let det = frames_in(&crate::testroll::holder_image(0, 0, p.width / 2, p.height / 2), &a.detect);
+        det.frames.iter().map(|f| f.to_mm(100.0)).collect()
+    };
+    assert_eq!(areas.len(), 2);
+    areas[1].1 += nudge;
+    let mut frames = Vec::new();
+    for &area in &areas {
+        let req = frame_request(&a, area);
+        let fp = req.to_parameters(&v850_identity()).unwrap();
+        frames.extend(scan_image_script(&req, &crate::testroll::holder_image(fp.x_offset, fp.y_offset, fp.width, fp.height).data, 1 << 16));
+    }
+    let scripts = Mutex::new(vec![frames, scan_image_script(&req, &crate::testroll::holder_preview(2, p.width, p.height).data, 1 << 16)]);
+    h.state_mut().scan.opener = Arc::new(move |_, _| {
+        let script = scripts.lock().unwrap().pop().expect("opened twice only");
+        Ok((plenka_epson::esci::Esci::new(Box::new(MockTransport::new(script)) as Box<dyn plenka_epson::transport::Transport>), Some("Perfection V850".into())))
+    });
+    areas
+}
+
+/// The next batch from the roll's screen: Ctrl+P previews the holder into
+/// the roll open and shows the Scan screen, Ctrl+Enter scans the frames,
+/// which join the roll.
+#[test]
+fn the_next_batch_from_the_keys() {
+    let d = synthetic_roll("next-batch", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let before = h.state().frames.len();
+    {
+        let s = &mut h.state_mut().scan;
+        (s.resolution, s.ice, s.preview_resolution) = (100, false, 200);
+    }
+    let prefix = plenka_roll::files::roll_prefix(&format!("{}/", d.display())).unwrap();
+    scripted_holder(&mut h, &prefix, 0.0);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::P);
+    h.run_steps(2);
+    assert_eq!((h.state().screen, h.state().scan.folder.as_str()), (Screen::Scan, d.display().to_string().as_str()));
+    wait(&mut h, "the preview", |a| !a.scan.busy() && (a.scan.previewed() || a.scan.status.is_some()));
+    assert!(h.state().scan.ready(), "{:?}", h.state().scan.status);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
+    wait(&mut h, "the scan", |a| a.screen == Screen::Roll && a.frames.len() == before + 2 && !a.scan.busy());
     std::fs::remove_dir_all(&d).unwrap();
 }
 
@@ -503,6 +535,14 @@ fn shots() {
     shot(&mut h, "8b-help");
     h.key_press(egui::Key::F1);
     h.run_steps(2);
+    // The light theme, on the light table.
+    h.get_by_label("Settings").click();
+    h.state_mut().view.open = false;
+    h.get_by_label("Light theme").click();
+    h.run_steps(2);
+    shot(&mut h, "8c-light");
+    h.get_by_label("Dark theme").click();
+    h.run_steps(2);
     // Scanning, on a scripted scanner: the holder's preview.
     use plenka_epson::transport::mock::{scan_image_script, v850_identity, MockTransport};
     let d = std::env::temp_dir().join(format!("plenka-gui-shots-scan-{}", std::process::id()));
@@ -538,6 +578,12 @@ fn shots() {
     h.state_mut().help = true;
     h.run_steps(2);
     shot(&mut h, "12-fr-frame-help");
+    h.state_mut().help = false;
+    h.get_by_label("Thème clair").click();
+    h.run_steps(2);
+    shot(&mut h, "13-fr-light");
+    h.get_by_label("Thème sombre").click();
+    h.run_steps(2);
     crate::i18n::set(crate::i18n::Lang::En);
     std::fs::remove_dir_all(&d).unwrap();
 }
@@ -546,6 +592,23 @@ fn shots() {
 /// A change is saved without a click; a snapshot restored brings its
 /// settings back (the state before kept as a version too); undo and redo
 /// go back and forth.
+#[test]
+fn the_theme_is_toggled_and_kept() {
+    let d = synthetic_roll("theme", 1);
+    let mut h = harness(d.clone(), false);
+    h.run_steps(2);
+    let start = h.ctx.theme();
+    let (to, label) = match start {
+        egui::Theme::Dark => (egui::Theme::Light, "Light theme"),
+        egui::Theme::Light => (egui::Theme::Dark, "Dark theme"),
+    };
+    h.get_by_label(label).click();
+    h.run_steps(2);
+    assert_eq!(h.ctx.theme(), to);
+    assert_eq!(h.state().theme, to.into());
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
 #[test]
 fn settings_are_saved_kept_and_restored() {
     let d = synthetic_roll("history", 2);
@@ -754,6 +817,75 @@ fn wheel(lines: f32, modifiers: egui::Modifiers) -> egui::Event {
         source: egui::MouseWheelSource::Wheel,
         modifiers,
     }
+}
+
+/// Ctrl+I shows the Information tab, typing in its first field; again,
+/// even while typing there, back to the settings.
+#[test]
+fn ctrl_i_toggles_the_information() {
+    let d = synthetic_roll("info-key", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::I);
+    h.run_steps(3);
+    assert_eq!(h.state().tab, Tab::Information);
+    assert!(h.get_by_label("Number").is_focused());
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::I);
+    h.run_steps(3);
+    assert_eq!(h.state().tab, Tab::Settings);
+    assert_eq!(h.ctx.memory(|m| m.focused()), None);
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// Ctrl+L goes back to the light table: from a field typed in, from the
+/// frame view, from the Scan screen.
+#[test]
+fn ctrl_l_goes_to_the_light_table() {
+    let d = synthetic_roll("light-table-key", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let ctrl_l = |h: &mut Harness<'_, App>| {
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::L);
+        h.run_steps(3);
+        assert_eq!((h.state().screen, h.state().view.open), (Screen::Roll, false));
+        assert_eq!(h.ctx.memory(|m| m.focused()), None);
+    };
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::I);
+    h.run_steps(3);
+    assert!(h.get_by_label("Number").is_focused());
+    ctrl_l(&mut h);
+    h.state_mut().select(0);
+    h.state_mut().open_view();
+    h.run_steps(2);
+    ctrl_l(&mut h);
+    h.get_by_label("Scan").click();
+    h.run_steps(2);
+    assert_eq!(h.state().screen, Screen::Scan);
+    ctrl_l(&mut h);
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// + and - and Ctrl+wheel make the light table's frames larger or smaller.
+#[test]
+fn the_light_table_zooms() {
+    let d = synthetic_roll("thumbs", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let start = h.state().thumb;
+    h.key_press(egui::Key::Plus);
+    h.run_steps(2);
+    let larger = h.state().thumb;
+    assert!(larger > start, "+ makes them larger");
+    h.key_press(egui::Key::Minus);
+    h.key_press(egui::Key::Minus);
+    h.run_steps(2);
+    assert!(h.state().thumb < start, "- smaller");
+    let before = h.state().thumb;
+    h.event(egui::Event::PointerMoved(egui::pos2(300.0, 300.0)));
+    h.event(wheel(3.0, egui::Modifiers::COMMAND));
+    h.run_steps(10);
+    assert!(h.state().thumb > before, "Ctrl+wheel larger");
+    std::fs::remove_dir_all(&d).unwrap();
 }
 
 /// The wheel and + − zoom the frame view and the holder's preview.

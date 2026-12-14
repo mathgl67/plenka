@@ -49,6 +49,11 @@ pendant que la numérisation continue. La barre du haut montre
 l'avancement et **Arrêter le scan**. Arrêtée, les vues numérisées restent,
 et **Numériser** reprend avec le reste.
 
+Le lot suivant ne demande pas de passer d'écran en écran :
+<kbd>Ctrl</kbd>+<kbd>P</kbd>, sur n'importe quel écran, fait l'aperçu du
+porte-film et montre ici les vues trouvées ; <kbd>Ctrl</kbd>+<kbd>Entrée</kbd>
+les numérise. Sans dossier choisi, le dossier est celui du rouleau ouvert.
+
 L'écran se souvient de ses réglages et de la taille de la fenêtre pour la
 prochaine fois.
 

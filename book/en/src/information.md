@@ -6,6 +6,9 @@ The **Information** tab, beside **Settings**, edits what is known about the
 roll and the selected frame: camera, lenses, film, development, dates,
 places, notes. It is saved in `roll.toml`, printed on the
 [contact sheet](contact-sheet.md) and written into each positive as XMP.
+<kbd>Ctrl</kbd>+<kbd>I</kbd> opens it from anywhere, ready to type in its
+first field; pressed again, even while typing, it goes back to the
+settings.
 
 ![The Information tab](images/8-information.png)
 *The roll's information; a frame's fields show the roll's value faintly.*

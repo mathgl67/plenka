@@ -24,10 +24,11 @@ The window has two screens, chosen at the top left:
 | **Recent** | a roll opened before |
 | **Recompute** | measure every frame again from the scans on disk, taking new ones, and render the roll again |
 | **History** | undo, redo, and the versions of the settings kept in the roll (see [History](information.md#history)) |
-| **?** | keyboard and mouse help (also <kbd>F1</kbd>), and the language |
+| **?** | keyboard and mouse help (also <kbd>F1</kbd>), the theme and the language |
 | **saved** | the roll's settings are on disk |
 | **Export positives** | write the positives (see [Exporting](export.md)) |
 | **Size** | the size of the frames on the light table (or <kbd>Ctrl</kbd>+wheel) |
+| sun or moon | switch to the light or the dark theme |
 
 At the bottom, **Report** unfolds what the work said: frames measured,
 dusty frames, files written, errors.
@@ -40,6 +41,16 @@ change (once the mouse button is released), and when the window closes or
 another roll opens. The top bar then shows **saved**. `plenka convert`
 reads the same files, so the command line renders the roll exactly as the
 interface shows it.
+
+## Theme
+
+The interface is dark or light. At first it follows the system; the sun
+or the moon at the right of the top bar switches to the light or the dark
+theme, and the **?** menu also has **As the system**. The choice is kept
+between runs. The theme changes only the interface, never the frames.
+
+![The light theme](images/8c-light.png)
+*The light theme.*
 
 ## Language
 

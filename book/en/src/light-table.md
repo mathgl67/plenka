@@ -13,8 +13,8 @@ are rendered first.
 - Click a frame to select it; double-click it (or <kbd>Enter</kbd>) for
   the [frame view](frame-view.md).
 - Right-click a frame to turn it, copy or paste its settings, or reset them.
-- <kbd>Ctrl</kbd>+wheel, or **Size** in the top bar, makes the frames
-  larger or smaller.
+- <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+wheel, or **Size** in the top
+  bar, makes the frames larger or smaller.
 - A frame marked **dusty** has more defects than the dusty-frame
   thresholds: in its infrared pass, or (B&W) in the specks removed by the
   last export. Clean the strip and scan that frame again.

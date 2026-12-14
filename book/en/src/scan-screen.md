@@ -43,6 +43,11 @@ frame appears as soon as it is scanned, its preview converted while the
 scan goes on. The top bar shows the progress and **Stop scan**. Stopped,
 the frames scanned stay, and **Scan** goes on with the rest.
 
+The next batch needs no trip through the screens: <kbd>Ctrl</kbd>+<kbd>P</kbd>,
+on any screen, previews the holder and shows the frames found here;
+<kbd>Ctrl</kbd>+<kbd>Enter</kbd> scans them. With no folder set yet, the
+roll open is the folder.
+
 The screen remembers its settings and the window's size for next time.
 
 > [!TIP]

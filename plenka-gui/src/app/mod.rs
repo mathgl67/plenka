@@ -161,6 +161,10 @@ pub struct App {
     reveal: bool,
     /// The interface's language, if chosen (else the system's).
     lang: Option<i18n::Lang>,
+    /// Light, dark, or the system's.
+    theme: egui::ThemePreference,
+    /// The Information tab's first field takes the keyboard when next drawn.
+    focus_info: bool,
 }
 
 impl App {
@@ -168,6 +172,8 @@ impl App {
         let (tx, rx) = channel();
         let kept: Remembered = cc.storage.and_then(|s| eframe::get_value(s, eframe::APP_KEY)).unwrap_or_default();
         i18n::set(kept.lang.unwrap_or_else(i18n::system));
+        style(&cc.egui_ctx);
+        cc.egui_ctx.set_theme(kept.theme);
         let mut app = App {
             dir: None,
             path_input: String::new(),
@@ -216,6 +222,8 @@ impl App {
             toast: None,
             reveal: false,
             lang: kept.lang,
+            theme: kept.theme,
+            focus_info: false,
         };
         app.scan.choose(kept.scan);
         // Without a roll to open, a new one is to be scanned.
@@ -711,7 +719,8 @@ impl App {
             ui.separator();
             self.export_controls(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let size = ui.add(egui::Slider::new(&mut self.thumb, views::THUMBS.0..=views::THUMBS.1).show_value(false)).on_hover_text(tr!("The frames' size on the light table (Ctrl+wheel)"));
+                self.theme_toggle(ui);
+                let size = ui.add(egui::Slider::new(&mut self.thumb, views::THUMBS.0..=views::THUMBS.1).show_value(false)).on_hover_text(tr!("The frames' size on the light table (+ -, Ctrl+wheel)"));
                 let label = ui.label(tr!("Size"));
                 size.labelled_by(label.id);
             });
@@ -727,6 +736,14 @@ impl App {
                 ui.close();
             }
             ui.separator();
+            ui.label(tr!("Theme"));
+            for (t, name) in [(egui::ThemePreference::System, tr!("As the system")), (egui::ThemePreference::Light, tr!("Light")), (egui::ThemePreference::Dark, tr!("Dark"))] {
+                if ui.radio(self.theme == t, name).clicked() {
+                    self.set_theme(ui.ctx(), t);
+                    ui.close();
+                }
+            }
+            ui.separator();
             ui.label(tr!("The interface's language"));
             let now = i18n::lang();
             for &(l, name) in i18n::LANGS {
@@ -738,7 +755,37 @@ impl App {
             }
         })
         .response
-        .on_hover_text(tr!("Keyboard and mouse (F1), language"));
+        .on_hover_text(tr!("Keyboard and mouse (F1), theme, language"));
+    }
+
+    /// The top bar's button between the light and the dark theme (the
+    /// "?" menu also has the system's): a sun or a moon, painted (egui's
+    /// fonts have neither).
+    fn theme_toggle(&mut self, ui: &mut egui::Ui) {
+        let dark = ui.ctx().theme() == egui::Theme::Dark;
+        let (hover, other) = if dark { (tr!("Light theme"), egui::ThemePreference::Light) } else { (tr!("Dark theme"), egui::ThemePreference::Dark) };
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, hover));
+        let color = ui.style().interact(&resp).fg_stroke.color;
+        let (c, painter) = (rect.center(), ui.painter());
+        if dark {
+            painter.circle_filled(c, 4.0, color);
+            for i in 0..8 {
+                let d = egui::Vec2::angled(i as f32 * std::f32::consts::FRAC_PI_4);
+                painter.line_segment([c + d * 6.5, c + d * 9.0], egui::Stroke::new(1.5, color));
+            }
+        } else {
+            painter.circle_filled(c, 7.0, color);
+            painter.circle_filled(c + egui::vec2(3.5, -3.0), 6.0, ui.visuals().panel_fill);
+        }
+        if resp.on_hover_text(hover).clicked() {
+            self.set_theme(ui.ctx(), other);
+        }
+    }
+
+    fn set_theme(&mut self, ctx: &egui::Context, theme: egui::ThemePreference) {
+        self.theme = theme;
+        ctx.set_theme(theme);
     }
 
     /// The texts of the settings and the information as edited.
@@ -925,6 +972,21 @@ struct Remembered {
     scan: crate::scan::Choices,
     /// The interface's language, if chosen.
     lang: Option<i18n::Lang>,
+    theme: egui::ThemePreference,
+}
+
+/// plenka's accent in both themes: the safelight amber of its logo.
+fn style(ctx: &egui::Context) {
+    ctx.style_mut_of(egui::Theme::Dark, |s| {
+        s.visuals.selection.bg_fill = egui::Color32::from_rgb(138, 84, 22);
+        s.visuals.selection.stroke.color = egui::Color32::from_rgb(255, 214, 160);
+        s.visuals.hyperlink_color = egui::Color32::from_rgb(240, 162, 58);
+    });
+    ctx.style_mut_of(egui::Theme::Light, |s| {
+        s.visuals.selection.bg_fill = egui::Color32::from_rgb(246, 200, 130);
+        s.visuals.selection.stroke.color = egui::Color32::from_rgb(110, 58, 0);
+        s.visuals.hyperlink_color = egui::Color32::from_rgb(168, 92, 0);
+    });
 }
 
 /// How many steps undo keeps.
@@ -965,7 +1027,7 @@ impl eframe::App for App {
     /// Also called when the window closes: the roll's files are saved.
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         App::save(self);
-        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), scan: self.scan.choices(), lang: self.lang });
+        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), scan: self.scan.choices(), lang: self.lang, theme: self.theme });
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {

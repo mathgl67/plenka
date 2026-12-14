@@ -14,8 +14,8 @@ visibles sont rendues en premier.
   <kbd>Entrée</kbd>) pour la [vue en grand](frame-view.md).
 - Un clic droit sur une vue la tourne, copie ou colle ses réglages, ou les
   réinitialise.
-- <kbd>Ctrl</kbd>+molette, ou **Taille** dans la barre du haut, agrandit ou
-  réduit les vues.
+- <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+molette, ou **Taille** dans la
+  barre du haut, agrandit ou réduit les vues.
 - Une vue marquée « dusty » (poussiéreuse) a plus de défauts que les
   seuils : dans sa passe infrarouge, ou (N&B) en poussières retirées par
   le dernier export. Nettoyez la bande et numérisez cette vue à nouveau.

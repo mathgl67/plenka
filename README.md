@@ -1,3 +1,5 @@
+<img src="assets/logo.svg" alt="" width="128" height="128" align="right">
+
 # plenka
 
 Open-source film scanning, starting with Epson scanners: without SANE

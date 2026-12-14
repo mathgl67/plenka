@@ -1,12 +1,19 @@
 //! The keyboard on the roll's screen: through the frames, the active
 //! setting moved, a frame turned, a frame's settings copied to another; and
-//! the help that lists the keys and what the mouse does.
+//! the help that lists the keys and what the mouse does. On any screen, the
+//! scan's keys: the next batch previewed, its frames scanned; and, even
+//! while typing, Ctrl+I (the Information tab) and Ctrl+L (the light table).
 //!
 //! A new key goes in [`App::shortcuts`] and in [`HELP`].
 
 use crate::i18n::{t, tr};
 use super::settings_panel::{label_of, stepped, FINE};
-use super::{value_text, App, Screen, Target};
+use super::{value_text, App, Screen, Tab, Target};
+
+/// The key to the Information tab and back.
+const INFO_KEY: egui::KeyboardShortcut = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::I);
+/// The key to the light table, from any screen.
+const LIGHT_TABLE_KEY: egui::KeyboardShortcut = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::L);
 use eframe::egui;
 use egui::{Key, Modifiers};
 use plenka_roll::settings::Rotate;
@@ -28,10 +35,11 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("Left, Right", "previous, next frame"),
             ("Home End", "first, last frame"),
             ("Enter", "the frame large; Escape: back to the light table"),
+            ("Ctrl+L", "the light table, from any screen, even while typing"),
             ("R, Shift+R", "turn the frame right, left"),
             ("Ctrl+C, Ctrl+V", "copy the frame's own settings, paste them on another"),
             ("right click", "the same on a frame of the light table"),
-            ("Ctrl+wheel", "larger or smaller frames on the light table"),
+            ("+ -, Ctrl+wheel", "larger or smaller frames on the light table"),
         ],
     ),
     (
@@ -43,6 +51,14 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("wheel on a setting", "move it a step a notch; with Shift, a fine step"),
             ("double-click a name", "the roll's setting back to its default"),
             ("Ctrl+Z, Ctrl+Shift+Z", "undo, redo"),
+            ("Ctrl+I", "the Information tab, typing in its first field; again: back to the settings"),
+        ],
+    ),
+    (
+        "Scanning",
+        &[
+            ("Ctrl+P", "preview the holder, for the next batch, from any screen"),
+            ("Ctrl+Enter", "scan the frames of the preview; the roll comes back with the first one"),
         ],
     ),
     (
@@ -65,6 +81,15 @@ pub(super) fn texts() -> Vec<&'static str> {
     HELP.iter().flat_map(|(title, rows)| std::iter::once(*title).chain(rows.iter().flat_map(|(k, w)| [*k, *w]))).collect()
 }
 
+/// The widget that has the keyboard gives it up (a field typed in).
+fn surrender_focus(ctx: &egui::Context) {
+    ctx.memory_mut(|m| {
+        if let Some(id) = m.focused() {
+            m.surrender_focus(id);
+        }
+    });
+}
+
 /// How long what a key did stays shown.
 const TOAST: Duration = Duration::from_millis(1200);
 
@@ -72,6 +97,12 @@ impl App {
     /// The keys of the roll's screen, unless text is being typed or a menu
     /// is open.
     pub(super) fn shortcuts(&mut self, ctx: &egui::Context) {
+        if ctx.input_mut(|i| i.consume_shortcut(&INFO_KEY)) {
+            self.toggle_information(ctx);
+        }
+        if ctx.input_mut(|i| i.consume_shortcut(&LIGHT_TABLE_KEY)) {
+            self.show_light_table(ctx);
+        }
         if ctx.egui_wants_keyboard_input() {
             return;
         }
@@ -81,12 +112,64 @@ impl App {
         if self.help && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.help = false;
         }
-        if self.screen != Screen::Roll || self.dir.is_none() || self.frames.is_empty() || ctx.any_popup_open() {
+        if ctx.any_popup_open() {
+            return;
+        }
+        self.scan_keys(ctx);
+        if self.screen != Screen::Roll || self.dir.is_none() || self.frames.is_empty() {
             return;
         }
         self.frame_keys(ctx);
         self.setting_keys(ctx);
         self.clipboard(ctx);
+    }
+
+    /// Ctrl+L: the roll's screen, its light table, the keyboard left to it
+    /// (a field typed in loses it).
+    fn show_light_table(&mut self, ctx: &egui::Context) {
+        (self.screen, self.view.open, self.focus_info) = (Screen::Roll, false, false);
+        self.reveal = true;
+        surrender_focus(ctx);
+    }
+
+    /// Ctrl+I: the Information tab with its first field typed in, or back
+    /// to the settings from it (the field left).
+    fn toggle_information(&mut self, ctx: &egui::Context) {
+        if self.screen == Screen::Roll && self.tab == Tab::Information {
+            self.tab = Tab::Settings;
+            self.focus_info = false;
+            surrender_focus(ctx);
+        } else {
+            (self.screen, self.tab, self.focus_info) = (Screen::Roll, Tab::Information, true);
+        }
+    }
+
+    /// The next batch: Ctrl+P previews the holder into the scan's folder
+    /// (the roll open, if none is set) and shows the Scan screen to check
+    /// the frames found; Ctrl+Enter scans them.
+    fn scan_keys(&mut self, ctx: &egui::Context) {
+        let (preview, scan) = ctx.input_mut(|i| (i.consume_shortcut(&crate::scan::PREVIEW_KEY), i.consume_shortcut(&crate::scan::SCAN_KEY)));
+        if preview {
+            if self.scan.busy() {
+                self.say(tr!("a scan is under way").into());
+                return;
+            }
+            if self.scan.folder.trim().is_empty()
+                && let Some(d) = &self.dir
+            {
+                self.scan.folder = d.display().to_string();
+            }
+            self.screen = Screen::Scan;
+            if !self.scan.folder.trim().is_empty() {
+                self.scan.preview(&self.tx, ctx);
+            }
+        } else if scan {
+            if self.scan.ready() {
+                self.scan.scan(&self.tx, ctx);
+            } else if !self.scan.busy() {
+                self.screen = Screen::Scan;
+            }
+        }
     }
 
     /// Through the frames: arrows, Home, End; Enter shows the frame large;
