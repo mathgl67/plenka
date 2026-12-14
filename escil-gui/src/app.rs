@@ -1,6 +1,7 @@
 //! The window: a roll's light table, its settings and the selected frame's.
 
-use crate::rects::{canvas, zoom_label, Editor, MmRect, Placed, Zoom};
+use crate::rects::{canvas, zoom_label, Editor, Placed, Zoom};
+use escil_roll::settings::AreaMm;
 use crate::scan::{ScanScreen, Scanned};
 use crate::work::{self, Item, Msg, ToApp};
 use eframe::egui;
@@ -134,7 +135,7 @@ pub struct App {
     scan_texture: Option<(usize, egui::TextureHandle)>,
     /// The picture of a frame being dragged in the Negative view.
     crop_editor: Editor,
-    crop_edit: Option<(usize, MmRect)>,
+    crop_edit: Option<(usize, AreaMm)>,
     /// Where the Negative view drew the picture.
     picture_on_screen: Option<egui::Rect>,
     thumb: f32,
@@ -205,7 +206,7 @@ impl App {
         self.measure_cancel.store(true, Ordering::Relaxed);
         // Older renders stop; nothing is being rendered for this roll yet.
         self.rendered = self.generation.fetch_add(1, Ordering::Relaxed) + 1;
-        let scans = escil_roll::scanning::roll_scans(dir);
+        let scans = escil_roll::files::roll_scans(dir);
         self.log.push(format!("{}: {} frames", dir.display(), scans.len()));
         self.settings = match SettingsFile::find(None, &dir.join("x")) {
             Ok(file) => file.unwrap_or_default(),
@@ -256,7 +257,7 @@ impl App {
             .iter()
             .map(|f| {
                 let stem = f.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-                let ir = escil_roll::scanning::ir_path(&f.path);
+                let ir = escil_roll::files::ir_path(&f.path);
                 RollFrame {
                     input: f.path.clone(),
                     ir: ir.exists().then_some(ir),
@@ -1136,7 +1137,7 @@ impl App {
         let fa = res.frames.get(&f.number).unwrap_or(&res.roll);
         let by_hand = fa.picture.is_some();
         let n = f.number;
-        let mut rects: Vec<MmRect> = match (self.crop_edit, &self.analysis, &f.measured) {
+        let mut rects: Vec<AreaMm> = match (self.crop_edit, &self.analysis, &f.measured) {
             (Some((j, r)), _, _) if j == i => vec![r],
             // Uncropped: the whole scan, to drag inwards.
             (_, Some(an), Some(m)) => vec![proxy.picture(fa, an, m).map_or((0.0, 0.0, size_mm.0, size_mm.1), |r| (mm(r.x), mm(r.y), mm(r.width), mm(r.height)))],
@@ -1469,7 +1470,8 @@ mod tests {
     #[test]
     fn a_roll_scanned_from_the_interface() {
         use escil::transport::mock::{scan_image_script, v850_identity, MockTransport};
-        use escil_roll::scanning::{frame_request, frames_in, preview_request, roll_prefix};
+        use escil_roll::files::roll_prefix;
+        use escil_roll::scanning::{frame_request, frames_in, preview_request};
         use std::sync::Mutex;
         let d = std::env::temp_dir().join(format!("escil-gui-scan-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);

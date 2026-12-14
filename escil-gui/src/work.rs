@@ -8,7 +8,7 @@ use escil::esci::Esci;
 use escil::transport::Transport;
 use escil_roll::progress::{Event, Pass, Report};
 use escil_roll::scanning;
-use escil_roll::settings::{ColorSpaceArg, ConvertArgs, OutFormat, ScanFramesArgs};
+use escil_roll::settings::{AreaMm, ColorSpaceArg, ConvertArgs, OutFormat, ScanFramesArgs};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
@@ -103,7 +103,7 @@ fn preview_args(a: &ConvertArgs) -> ConvertArgs {
 fn preview(frame: &RollFrame, i: usize, m: &Measured, proxy: &Proxy, roll: &RollAnalysis, a: &ConvertArgs) -> anyhow::Result<egui::ColorImage> {
     let fa = preview_args(frame.args.as_ref().unwrap_or(a));
     let an = convert::with_own_exposure(roll.of_frame(i), frame);
-    let number = escil_roll::roll::frame_number(&frame.input, i);
+    let number = escil_roll::files::frame_number(&frame.input, i);
     let out = convert::render(proxy.frame(proxy.picture(&fa, roll, m)), &an, roll.rotations[i], OutFormat::Tiff, &fa, number, &Quiet)?;
     Ok(egui::ColorImage::from_rgb([out.width, out.height], &rgb(out)?))
 }
@@ -187,7 +187,7 @@ pub fn detail(it: Item, k: usize, roll: Arc<RollAnalysis>, a: ConvertArgs, gener
             let fa = preview_args(it.frame.args.as_ref().unwrap_or(&a));
             let frame = convert::load_frame(&it.frame, &fa, it.measured.mask.as_deref(), roll.picture(&it.measured), &Quiet)?;
             let an = convert::with_own_exposure(roll.of_frame(k), &it.frame);
-            let number = escil_roll::roll::frame_number(&it.frame.input, k);
+            let number = escil_roll::files::frame_number(&it.frame.input, k);
             let out = convert::render(frame, &an, roll.rotations[k], OutFormat::Tiff, &fa, number, &Quiet)?;
             let (w, h) = (out.width, out.height);
             Ok(Detail::new(rgb(out)?, w, h, PROXY_EDGE))
@@ -302,7 +302,7 @@ pub struct HolderPreview {
     /// Its resolution (dpi).
     pub dpi: f64,
     /// The frames found, mm (left, top, width, height) in the holder.
-    pub areas: Vec<(f64, f64, f64, f64)>,
+    pub areas: Vec<AreaMm>,
     /// The holder's black level (color film).
     pub black: Option<[f32; 3]>,
 }
@@ -334,7 +334,7 @@ pub fn scan_preview(open: Opener, a: ScanFramesArgs, prefix: String, batch: Stri
 
 /// Scan `areas` (mm in the holder) as frames `first`, `first + 1`… of the
 /// roll at `prefix` (`<prefix>-NN.tiff`), never over an earlier scan.
-pub fn scan_frames(open: Opener, a: ScanFramesArgs, areas: Vec<(f64, f64, f64, f64)>, first: u32, prefix: String, to: ToApp) {
+pub fn scan_frames(open: Opener, a: ScanFramesArgs, areas: Vec<AreaMm>, first: u32, prefix: String, to: ToApp) {
     std::thread::spawn(move || {
         let result = (|| {
             let path = |i: usize| std::path::PathBuf::from(format!("{prefix}-{:02}.tiff", first + i as u32));
@@ -346,7 +346,7 @@ pub fn scan_frames(open: Opener, a: ScanFramesArgs, areas: Vec<(f64, f64, f64, f
                 to.send(Msg::ScanFrame { index: i, count: areas.len() });
                 let n = first + i as u32;
                 to.send(Msg::Line(format!("Frame {n} ({} of {}): {:.1} x {:.1} mm at {} dpi", i + 1, areas.len(), area.2, area.3, a.resolution)));
-                scanning::scan_frame(&mut s, &a, area, n, &path(i), model.as_deref(), &a.convert_args, &to)?;
+                scanning::scan_frame(&mut s, &a, area, &path(i), model.as_deref(), &a.convert_args, &to)?;
             }
             Ok(())
         })();
@@ -369,11 +369,11 @@ mod tests {
     #[test]
     fn measure_then_render_then_export() {
         let d = synthetic_roll("work", 3);
-        let frames: Vec<RollFrame> = escil_roll::scanning::roll_scans(&d)
+        let frames: Vec<RollFrame> = escil_roll::files::roll_scans(&d)
             .into_iter()
             .map(|(n, input)| RollFrame { output: d.join("positives").join(format!("r-{n:02}-positive.tiff")), input, ir: None, mask: None, args: None })
             .collect();
-        assert_eq!(escil_roll::scanning::roll_scans(&d).len(), 3);
+        assert_eq!(escil_roll::files::roll_scans(&d).len(), 3);
         let a = ConvertArgs {
             crop: CropArg::None,
             rotate: vec![escil_roll::settings::RotateEntry::At(escil_roll::settings::Rotate::Angle(90))],

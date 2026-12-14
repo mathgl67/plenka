@@ -10,8 +10,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-/// A frame's place in the holder, mm: left, top, width, height.
-pub type Area = (f64, f64, f64, f64);
+use escil_roll::settings::AreaMm;
 
 /// The smallest frame, mm.
 const MIN_MM: f64 = 5.0;
@@ -69,7 +68,7 @@ pub struct ScanScreen {
     pub ice: bool,
     /// Multisampling: each line read this many times and averaged.
     pub samples: u32,
-    pub areas: Vec<Area>,
+    pub areas: Vec<AreaMm>,
     pub selected: Option<usize>,
     shown: Option<Shown>,
     black: Option<[f32; 3]>,
@@ -237,8 +236,8 @@ impl ScanScreen {
     pub fn preview(&mut self, tx: &std::sync::mpsc::Sender<Msg>, ctx: &egui::Context) {
         let folder = self.folder.trim().to_string();
         let result = (|| {
-            let prefix = escil_roll::scanning::roll_prefix(&format!("{}/", folder.trim_end_matches('/')))?;
-            let first = escil_roll::scanning::scanned_frames(&prefix).last().map_or(1, |(n, _)| n + 1);
+            let prefix = escil_roll::files::roll_prefix(&format!("{}/", folder.trim_end_matches('/')))?;
+            let first = escil_roll::files::scanned_frames(&prefix).last().map_or(1, |(n, _)| n + 1);
             let a = self.args(&prefix)?;
             Ok::<_, anyhow::Error>((prefix, first, a))
         })();
@@ -487,7 +486,7 @@ fn destination(folder: &str) -> Option<String> {
     if !dir.exists() {
         lines.push("The folder is created.".into());
     } else {
-        let earlier = escil_roll::scanning::scanned_frames(&dir.join(&name).display().to_string());
+        let earlier = escil_roll::files::scanned_frames(&dir.join(&name).display().to_string());
         if let Some((last, _)) = earlier.last() {
             lines.push(format!("{} scans there already: this batch starts at frame {}.", earlier.len(), last + 1));
         }

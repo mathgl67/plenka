@@ -4,8 +4,7 @@
 
 use eframe::egui;
 
-/// A rectangle in mm: left, top, width, height.
-pub type MmRect = (f64, f64, f64, f64);
+use escil_roll::settings::AreaMm;
 
 /// How an image is looked at.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -115,7 +114,7 @@ impl Placed {
         self.img.width() / self.size_mm.0 as f32
     }
 
-    pub fn on_screen(&self, a: &MmRect) -> egui::Rect {
+    pub fn on_screen(&self, a: &AreaMm) -> egui::Rect {
         let s = self.scale();
         egui::Rect::from_min_size(self.img.min + egui::vec2(a.0 as f32, a.1 as f32) * s, egui::vec2(a.2 as f32, a.3 as f32) * s)
     }
@@ -127,7 +126,7 @@ impl Placed {
 
     /// What is under `p`: a rectangle's edges, or the rectangle (the last
     /// drawn first).
-    pub fn hit(&self, p: egui::Pos2, rects: &[MmRect]) -> Option<Drag> {
+    pub fn hit(&self, p: egui::Pos2, rects: &[AreaMm]) -> Option<Drag> {
         for (i, a) in rects.iter().enumerate().rev() {
             let r = self.on_screen(a);
             if !r.expand(TOLERANCE).contains(p) {
@@ -169,7 +168,7 @@ impl Editor {
     /// Edit `rects` over `at` through `resp` (the room's, from [`canvas`]).
     /// `selected` follows the clicks and drags. Gives the rectangle whose
     /// drag just ended.
-    pub fn edit(&mut self, ui: &egui::Ui, resp: &egui::Response, at: &Placed, rects: &mut Vec<MmRect>, selected: &mut Option<usize>) -> Option<usize> {
+    pub fn edit(&mut self, ui: &egui::Ui, resp: &egui::Response, at: &Placed, rects: &mut Vec<AreaMm>, selected: &mut Option<usize>) -> Option<usize> {
         let (wmm, hmm) = at.size_mm;
         // A small image allows smaller rectangles.
         let min_mm = self.min_mm.min(wmm.min(hmm) / 4.0);

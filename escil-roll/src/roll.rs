@@ -425,14 +425,6 @@ impl std::fmt::Display for RollFile {
     }
 }
 
-/// The frame number of a scan: the digits at the end of its file name
-/// (`roll1-07.tiff` is 7), else `index + 1`.
-pub fn frame_number(path: &Path, index: usize) -> u32 {
-    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let digits: String = stem.chars().rev().take_while(char::is_ascii_digit).collect::<Vec<_>>().into_iter().rev().collect();
-    digits.parse().ok().filter(|&n| n > 0).unwrap_or(index as u32 + 1)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -507,14 +499,6 @@ location = "Col de l'Escrinet"
         // Roll-only fields are not per frame (ignored there, with a note).
         assert!(Roll::parse("[frames.2]\nfilm = \"HP5\"", "r").unwrap().frame(2).is_empty());
         assert!(Roll::parse("", "r").unwrap().fields.is_empty());
-    }
-
-    #[test]
-    fn frame_numbers_come_from_file_names() {
-        assert_eq!(frame_number(Path::new("dir/roll1-07.tiff"), 0), 7);
-        assert_eq!(frame_number(Path::new("portra160-18.tiff"), 0), 18);
-        assert_eq!(frame_number(Path::new("scan.tiff"), 4), 5);
-        assert_eq!(frame_number(Path::new("x-00.tiff"), 2), 3);
     }
 
     #[test]

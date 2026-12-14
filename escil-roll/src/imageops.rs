@@ -1,6 +1,7 @@
 //! Plane operations: channel extraction, rotation, mirror, dust.
 
-use crate::settings::*;
+use crate::settings::DustArgs;
+use escil::esci::job::Image;
 use std::time::Instant;
 
 pub fn run_dust(gray: &mut filmscan::frames::Gray, a: &DustArgs, r: &dyn crate::progress::Report) -> filmscan::dust::DustReport {
@@ -27,7 +28,7 @@ pub fn run_dust(gray: &mut filmscan::frames::Gray, a: &DustArgs, r: &dyn crate::
 }
 
 /// Sample `i` (counting every channel) of `img`, 0..1.
-pub fn sample(img: &escil::esci::job::Image, i: usize) -> f32 {
+pub fn sample(img: &Image, i: usize) -> f32 {
     if img.color.bits_per_sample() == 16 {
         u16::from_le_bytes([img.data[2 * i], img.data[2 * i + 1]]) as f32 / 65535.0
     } else {
@@ -36,13 +37,13 @@ pub fn sample(img: &escil::esci::job::Image, i: usize) -> f32 {
 }
 
 /// Linear samples of one channel, 0..1.
-pub fn plane(img: &escil::esci::job::Image, channel: usize) -> Vec<f32> {
+pub fn plane(img: &Image, channel: usize) -> Vec<f32> {
     let spp = img.color.samples_per_pixel() as usize;
     let n = img.width as usize * img.height as usize;
     (0..n).map(|p| sample(img, p * spp + channel)).collect()
 }
 
-pub fn to_gray(img: &escil::esci::job::Image) -> filmscan::frames::Gray {
+pub fn to_gray(img: &Image) -> filmscan::frames::Gray {
     let spp = img.color.samples_per_pixel() as usize;
     let n = img.width as usize * img.height as usize;
     let data = (0..n).map(|p| (0..spp).map(|c| sample(img, p * spp + c)).sum::<f32>() / spp as f32).collect();
@@ -51,7 +52,7 @@ pub fn to_gray(img: &escil::esci::job::Image) -> filmscan::frames::Gray {
 
 /// The image at 1/`k` of its resolution: each `k` x `k` block averaged
 /// (a partial block at the right or bottom edge is dropped).
-pub fn reduce(img: &escil::esci::job::Image, k: u32) -> escil::esci::job::Image {
+pub fn reduce(img: &Image, k: u32) -> Image {
     let spp = img.color.samples_per_pixel() as usize;
     let (w, h, k) = ((img.width / k) as usize, (img.height / k) as usize, k as usize);
     let sixteen = img.color.bits_per_sample() == 16;
@@ -71,7 +72,7 @@ pub fn reduce(img: &escil::esci::job::Image, k: u32) -> escil::esci::job::Image 
             }
         }
     }
-    escil::esci::job::Image { width: w as u32, height: h as u32, color: img.color, resolution: img.resolution / k as u32, data }
+    Image { width: w as u32, height: h as u32, color: img.color, resolution: img.resolution / k as u32, data }
 }
 
 /// Mirror a plane left-right when `on`.

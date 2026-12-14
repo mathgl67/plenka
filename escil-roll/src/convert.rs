@@ -1,15 +1,15 @@
 //! Negative to positive conversion of a roll.
 
-use crate::settings::*;
 use crate::contact;
-use crate::imageops::*;
-use crate::output::*;
-use crate::scanning::*;
+use crate::files::{self, frame_number, ir_path};
+use crate::imageops::{plane, rotate_plane, mirror_plane, run_dust, to_gray};
+use crate::output::{write_linear_dng, write_planes, write_tiff};
+use crate::settings::{ConvertArgs, CropArg, Extra, OutFormat, Rotate};
 use crate::progress::{Cancelled, Event, Pass, Report};
 use crate::settings_file::{Layer, SettingsFile};
 use crate::tiff;
 use anyhow::{bail, Context, Result};
-use escil::esci::job::ColorFormat;
+use escil::esci::job::{ColorFormat, Image};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -80,7 +80,7 @@ impl RollFrame {
 pub struct Loaded {
     /// The scan as read: its size after `--crop`; its pixels are in
     /// `planes` (`data` is empty).
-    pub img: escil::esci::job::Image,
+    pub img: Image,
     /// Linear planes, 1 or 3, after infrared cleaning.
     pub planes: Vec<Vec<f32>>,
     /// The infrared defects repaired, if any.
@@ -126,7 +126,7 @@ fn ice_params(a: &ConvertArgs) -> filmscan::ice::IceParams {
 
 /// Defects found in the infrared pass `ir` of a color scan whose linear
 /// planes are `planes`.
-pub fn infrared_defects(img: &escil::esci::job::Image, planes: &[Vec<f32>], ir: &escil::esci::job::Image, a: &ConvertArgs) -> Result<filmscan::ice::IceReport> {
+pub fn infrared_defects(img: &Image, planes: &[Vec<f32>], ir: &Image, a: &ConvertArgs) -> Result<filmscan::ice::IceReport> {
     let (w, h) = (img.width as usize, img.height as usize);
     if (ir.width, ir.height) != (img.width, img.height) {
         bail!("infrared is {}x{}, image {}x{}", ir.width, ir.height, img.width, img.height);
@@ -169,7 +169,7 @@ fn load_straight(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, r: &dyn Re
     let (w, h) = (frame.img.width as usize, frame.img.height as usize);
     let black = a.black.unwrap_or([0.0; 3]);
     let black = if frame.planes.len() == 1 { &[0.0f32][..] } else { &black[..] };
-    if a.deskew == crate::settings::CropArg::Auto {
+    if a.deskew == CropArg::Auto {
         let dpi = frame.img.resolution as f64;
         let skew = filmscan::deskew::measure(&refs(&frame.planes), w, h, dpi, black);
         if !skew.is_straight() {
@@ -177,7 +177,7 @@ fn load_straight(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, r: &dyn Re
             frame.skew = Some(skew);
         }
     }
-    if a.crop == crate::settings::CropArg::Auto {
+    if a.crop == CropArg::Auto {
         frame.borders = Some(filmscan::crop::borders(&refs(&frame.planes), w, h, frame.img.resolution as f64, black));
     }
     Ok(frame)
@@ -270,7 +270,7 @@ impl Proxy {
         let resolution = ((self.resolution as f64 * s).round() as u32).max(1);
         let color = if planes.len() == 3 { ColorFormat::Rgb48 } else { ColorFormat::Gray16 };
         Loaded {
-            img: escil::esci::job::Image { width: w as u32, height: h as u32, color, resolution, data: Vec::new() },
+            img: Image { width: w as u32, height: h as u32, color, resolution, data: Vec::new() },
             planes,
             mask: None,
             dirt: None,
@@ -305,7 +305,7 @@ fn load_whole(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, r: &dyn Repor
             let t = Instant::now();
             let rep = infrared_defects(&img, &planes, &ir, a)?;
             if let Ok(path) = std::env::var("ESCIL_ICE_MASK") {
-                let m = escil::esci::job::Image { width: img.width, height: img.height, color: ColorFormat::Gray8, resolution: img.resolution, data: rep.mask.clone() };
+                let m = Image { width: img.width, height: img.height, color: ColorFormat::Gray8, resolution: img.resolution, data: rep.mask.clone() };
                 write_tiff(&m, std::path::Path::new(&path))?;
             }
             let share = rep.defect_pixels as f64 * 100.0 / (w * h) as f64;
@@ -489,10 +489,10 @@ pub fn convert_roll(frames: &[RollFrame], a: &ConvertArgs, r: &dyn Report) -> Re
     let mut finish = |i: usize, frame: Loaded, an: &filmscan::negative::Analysis, rotation: u16| -> Result<Option<Dirt>> {
         let start = Instant::now();
         let f = &frames[i];
-        let number = crate::roll::frame_number(&f.input, i);
+        let number = frame_number(&f.input, i);
         let an = with_own_exposure(an, f);
         let mut done = render(frame, &an, rotation, f.format(a), f.args.as_ref().unwrap_or(a), number, r)?;
-        write_positive(&done, f, a, &roll, number, i, start, r)?;
+        write_positive(&done, f, a, &roll, i, start, r)?;
         tiles.extend(done.tile.take());
         Ok(done.dirt)
     };
@@ -605,9 +605,8 @@ fn side_light(frame: &Loaded) -> [f64; 4] {
 /// `frames[first]`: `--rotate`'s angles, and for `auto` the roll's
 /// orientation (reported).
 fn rotations(a: &ConvertArgs, lights: &[[f64; 4]], frames: &[RollFrame], first: usize, r: &dyn Report) -> Vec<u16> {
-    use crate::settings::Rotate;
     let o = filmscan::orient::orient(lights, a.mirror);
-    let number = |i: usize| crate::roll::frame_number(&frames[first + i].input, first + i);
+    let number = |i: usize| frame_number(&frames[first + i].input, first + i);
     let rotation = |i: usize| frames[first + i].args.as_ref().unwrap_or(a).rotation(first + i, number(i));
     let auto: Vec<usize> = (0..lights.len()).filter(|&i| rotation(i) == Rotate::Auto).collect();
     if !auto.is_empty() {
@@ -734,20 +733,10 @@ pub fn render(frame: Loaded, an: &filmscan::negative::Analysis, rotation: u16, f
     })
 }
 
-/// Write the positive of frame `f` (number `number`, `index` in the
-/// roll), and its reduced copies (`--extra`); `start`: when its work
-/// began, for the report.
-#[allow(clippy::too_many_arguments)]
-pub fn write_positive(
-    p: &Rendered,
-    f: &RollFrame,
-    a: &ConvertArgs,
-    roll: &crate::roll::Roll,
-    number: u32,
-    index: usize,
-    start: Instant,
-    r: &dyn Report,
-) -> Result<()> {
+/// Write the positive of frame `f` (`index` in the roll), and its reduced
+/// copies (`--extra`); `start`: when its work began, for the report.
+pub fn write_positive(p: &Rendered, f: &RollFrame, a: &ConvertArgs, roll: &crate::roll::Roll, index: usize, start: Instant, r: &dyn Report) -> Result<()> {
+    let number = frame_number(&f.input, index);
     let format = f.format(a);
     let (ow, oh, space) = (p.width, p.height, p.space);
     let xmp = crate::xmp::packet(roll, number);
@@ -782,7 +771,7 @@ pub fn write_positive(
 }
 
 /// Where a reduced copy of `positive` goes: `<positive>-<PX>.<ext>`.
-pub fn extra_path(positive: &std::path::Path, e: &crate::settings::Extra) -> PathBuf {
+pub fn extra_path(positive: &Path, e: &Extra) -> PathBuf {
     let stem = positive.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     positive.with_file_name(format!("{stem}-{}.{}", e.long_edge, e.format.ext()))
 }
@@ -793,13 +782,7 @@ pub fn extra_path(positive: &std::path::Path, e: &crate::settings::Extra) -> Pat
 /// settings file if there is one.
 pub fn convert_files(inputs: Vec<PathBuf>, output: PathBuf, no_ice: bool, args: &ConvertArgs, given: &Layer, r: &dyn Report) -> Result<()> {
     let stem = |p: &PathBuf| p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    // Not scans: infrared passes, positives and their reduced copies
-    // (`<name>-positive-<PX>`).
-    let is_positive = |s: &str| {
-        s.ends_with("-positive")
-            || s.rsplit_once('-').is_some_and(|(head, px)| head.ends_with("-positive") && !px.is_empty() && px.chars().all(|c| c.is_ascii_digit()))
-    };
-    let inputs: Vec<PathBuf> = inputs.into_iter().filter(|p| !stem(p).ends_with("-ir") && !is_positive(&stem(p))).collect();
+    let inputs: Vec<PathBuf> = inputs.into_iter().filter(|p| files::is_scan(p)).collect();
     if inputs.len() > 1 && !output.is_dir() {
         bail!("with several inputs, -o must be an existing directory");
     }
@@ -836,11 +819,13 @@ pub fn convert_files(inputs: Vec<PathBuf>, output: PathBuf, no_ice: bool, args: 
                 output.clone()
             },
             mask: None,
-            args: own.remove(&crate::roll::frame_number(input, i)),
+            args: own.remove(&frame_number(input, i)),
         })
         .collect();
-    for f in frames.iter().filter(|f| f.ir.is_some()) {
-        r.line(format!("{}: infrared pass {}", f.input.display(), f.ir.as_ref().unwrap().display()));
+    for f in &frames {
+        if let Some(ir) = &f.ir {
+            r.line(format!("{}: infrared pass {}", f.input.display(), ir.display()));
+        }
     }
     let dirt = convert_roll(&frames, args, r)?;
     let named: Vec<(usize, String, Dirt)> = dirt
@@ -857,7 +842,6 @@ mod tests {
     use super::*;
     use crate::progress::Stderr;
     use crate::testutil::tmp_dir;
-    use escil::esci::job::Image;
 
     /// Conversion settings as the command line gives them.
     fn args(extra: &[&str]) -> ConvertArgs {
@@ -869,7 +853,7 @@ mod tests {
     }
 
 
-    fn save(img: &Image, path: &std::path::Path) {
+    fn save(img: &Image, path: &Path) {
         tiff::write(std::fs::File::create(path).unwrap(), img).unwrap();
     }
 
@@ -1237,7 +1221,7 @@ mod tests {
         for n in 1..=2 {
             save(&image16(w, h, 1, |x, y, _| negative(x, y, 1, w, 0.0)), &d.join(format!("roll-{n:02}.tiff")));
         }
-        let has = |path: &std::path::Path, s: &str| std::fs::read(path).unwrap().windows(s.len()).any(|x| x == s.as_bytes());
+        let has = |path: &Path, s: &str| std::fs::read(path).unwrap().windows(s.len()).any(|x| x == s.as_bytes());
         let frames = |ext: &str| -> Vec<RollFrame> {
             (1..=2)
                 .map(|n| RollFrame { input: d.join(format!("roll-{n:02}.tiff")), ir: None, output: d.join(format!("{n}.{ext}")), mask: None, args: None })

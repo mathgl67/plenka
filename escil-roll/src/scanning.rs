@@ -1,14 +1,15 @@
 //! Scanning: previews, frame detection, scans with or without infrared.
 
-use crate::settings::*;
-use crate::convert::*;
-use crate::device::*;
-use crate::imageops::*;
-use crate::output::*;
+use crate::convert::{convert_roll, infrared_defects, report_dirt, Dirt, RollFrame};
+use crate::device::{select, transport};
+use crate::files::{frame_number, ir_path, roll_prefix, scanned_frames};
+use crate::imageops::{plane, reduce, to_gray};
+use crate::output::{write_annotated, write_scan, write_tiff};
+use crate::settings::{AreaMm, ConvertArgs, DetectArgs, FilmArg, FirstArg, GammaArg, ModeArg, OutFormat, ScanArgs, ScanFramesArgs, SourceArg};
 use crate::progress::{Cancelled, Event, Report};
 use crate::tiff;
 use anyhow::{bail, Context, Result};
-use escil::esci::job::{ColorFormat, FilmType, ScanRequest, Source};
+use escil::esci::job::{ColorFormat, FilmType, Image, ScanRequest, Source};
 use escil::esci::Esci;
 use escil::transport::Transport;
 use escil::CommandSet;
@@ -17,7 +18,7 @@ use std::time::{Duration, Instant};
 
 /// Per-channel median of the opaque holder in a color preview: pixels
 /// outside every strip that let almost no light through.
-pub fn holder_black(preview: &escil::esci::job::Image, det: &filmscan::frames::Detection) -> Option<[f32; 3]> {
+pub fn holder_black(preview: &Image, det: &filmscan::frames::Detection) -> Option<[f32; 3]> {
     if preview.color.samples_per_pixel() != 3 {
         return None;
     }
@@ -54,12 +55,6 @@ fn throttled<'a>(r: &'a dyn Report, every: Duration, mut done: impl FnMut() + 'a
     }
 }
 
-/// `<dir>/<stem>-ir.tiff` next to `output`.
-pub fn ir_path(output: &std::path::Path) -> PathBuf {
-    let stem = output.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    output.with_file_name(format!("{stem}-ir.tiff"))
-}
-
 pub fn scan_ice(t: impl Transport, req: &ScanRequest, ir_depth: u8, output: &std::path::Path, r: &dyn Report) -> Result<()> {
     let mut s = Esci::new(t);
     let ir_color = ModeArg::Gray.format(ir_depth);
@@ -86,7 +81,7 @@ pub fn scan_ice(t: impl Transport, req: &ScanRequest, ir_depth: u8, output: &std
     Ok(())
 }
 
-pub fn frames_in(img: &escil::esci::job::Image, a: &DetectArgs) -> filmscan::frames::Detection {
+pub fn frames_in(img: &Image, a: &DetectArgs) -> filmscan::frames::Detection {
     let opt = filmscan::frames::Options {
         film: match a.film {
             FilmArg::Bw | FilmArg::Color => filmscan::frames::Film::Negative,
@@ -258,7 +253,7 @@ pub fn preview_request(a: &ScanFramesArgs) -> ScanRequest {
 }
 
 /// The scan of one frame found at `area_mm` (left, top, width, height).
-pub fn frame_request(a: &ScanFramesArgs, (l, t, w, h): (f64, f64, f64, f64)) -> ScanRequest {
+pub fn frame_request(a: &ScanFramesArgs, (l, t, w, h): AreaMm) -> ScanRequest {
     ScanRequest {
         source: Source::Transparency,
         color: a.mode.format(a.depth),
@@ -271,67 +266,10 @@ pub fn frame_request(a: &ScanFramesArgs, (l, t, w, h): (f64, f64, f64, f64)) -> 
     }
 }
 
-/// The frame scans already made under `prefix` (`<prefix>-NN.tiff`), by
-/// number.
-pub fn scanned_frames(prefix: &str) -> Vec<(u32, PathBuf)> {
-    let path = PathBuf::from(prefix);
-    let dir = match path.parent() {
-        Some(d) if !d.as_os_str().is_empty() => d.to_path_buf(),
-        _ => PathBuf::from("."),
-    };
-    let stem = format!("{}-", path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
-    let mut found: Vec<(u32, PathBuf)> = std::fs::read_dir(&dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| {
-            let name = e.file_name().to_string_lossy().into_owned();
-            let digits = name.strip_prefix(&stem)?.strip_suffix(".tiff")?;
-            let ok = digits.len() >= 2 && digits.chars().all(|c| c.is_ascii_digit());
-            ok.then(|| (digits.parse().ok(), PathBuf::from(format!("{prefix}-{digits}.tiff"))))
-                .and_then(|(n, p)| Some((n?, p)))
-        })
-        .collect();
-    found.sort();
-    found
-}
-
-/// The frame scans of a roll's folder, by number: `<name>-NN.tiff` (two
-/// digits or more), not previews (`*-preview-NN`).
-pub fn roll_scans(dir: &std::path::Path) -> Vec<(u32, PathBuf)> {
-    let mut found: Vec<(u32, PathBuf)> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| {
-            let path = e.path();
-            let name = path.file_name()?.to_str()?.to_string();
-            let stem = name.strip_suffix(".tiff").or_else(|| name.strip_suffix(".tif"))?;
-            let (head, digits) = stem.rsplit_once('-')?;
-            let ok = digits.len() >= 2 && digits.chars().all(|c| c.is_ascii_digit()) && !head.ends_with("-preview") && head != "preview";
-            ok.then(|| digits.parse().ok().map(|n| (n, path))).flatten()
-        })
-        .collect();
-    found.sort();
-    found
-}
-
-/// The file prefix for `-o`: as given, or for a directory (an existing
-/// one, or a name ending with `/`, created here) `dir/<dir name>`.
-pub fn roll_prefix(output: &str) -> Result<String> {
-    let path = std::path::Path::new(output);
-    if !(output.ends_with('/') || path.is_dir()) {
-        return Ok(output.to_string());
-    }
-    std::fs::create_dir_all(path).with_context(|| format!("create {}", path.display()))?;
-    let name = path.canonicalize()?.file_name().map(|n| n.to_string_lossy().into_owned()).context("-o: a directory with a name")?;
-    Ok(path.join(name).display().to_string())
-}
-
 /// The preview of a batch of `scan-frames`: the scan of the holder, the
 /// frames found on it, and the holder's black level.
 pub struct Preview {
-    pub image: escil::esci::job::Image,
+    pub image: Image,
     /// Found at [`DETECTION_DPI`], in its pixels.
     pub detection: filmscan::frames::Detection,
     /// Measured on the holder (color film), when `--black` is not given.
@@ -343,7 +281,7 @@ pub struct Preview {
 
 impl Preview {
     /// The frames found, in mm (left, top, width, height) in the holder.
-    pub fn areas_mm(&self) -> Vec<(f64, f64, f64, f64)> {
+    pub fn areas_mm(&self) -> Vec<AreaMm> {
         let dpi = self.image.resolution.min(DETECTION_DPI) as f64;
         self.detection.frames.iter().map(|f| f.to_mm(dpi)).collect()
     }
@@ -387,16 +325,14 @@ pub struct ScannedFrame {
     pub dirt: Option<Dirt>,
 }
 
-/// Scan frame `number` of the roll at `area` (mm in the holder) to
-/// `path`, with its infrared pass and its dust measured (`--ice`; `conv`
-/// for the thresholds); [`Cancelled`] when `r` stops it. `scanner`: the
-/// model name recorded in the TIFF.
-#[allow(clippy::too_many_arguments)]
+/// Scan the frame at `area` (mm in the holder) to `path` (its number on
+/// the roll is in the name: `<roll>-NN.tiff`), with its infrared pass and
+/// its dust measured (`--ice`; `conv` for the thresholds); [`Cancelled`]
+/// when `r` stops it. `scanner`: the model name recorded in the TIFF.
 pub fn scan_frame<T: Transport>(
     s: &mut Esci<T>,
     a: &ScanFramesArgs,
-    area: (f64, f64, f64, f64),
-    number: u32,
+    area: AreaMm,
     path: &std::path::Path,
     scanner: Option<&str>,
     conv: &ConvertArgs,
@@ -420,7 +356,7 @@ pub fn scan_frame<T: Transport>(
         position_mm: Some((area.0, area.1)),
     };
     write_scan(&img, &meta, path)?;
-    let mut frame = ScannedFrame { number, path: path.to_path_buf(), ir: None, mask: None, dirt: None };
+    let mut frame = ScannedFrame { number: frame_number(path, 0), path: path.to_path_buf(), ir: None, mask: None, dirt: None };
     if let Some(ir) = &ir {
         let irp = ir_path(path);
         write_tiff(ir, &irp)?;
@@ -507,7 +443,7 @@ pub fn scan_frames_with<T: Transport>(s: &mut Esci<T>, a: &ScanFramesArgs, scann
         r.line(format!("Frame {n} ({} of {}): {:.1} x {:.1} mm at {} dpi", i + 1, areas.len(), w, h, a.resolution));
         // Cancelled: the frames scanned so far are kept, a next batch
         // goes on after them.
-        let frame = scan_frame(s, a, (l, t, w, h), n, &out, scanner, &conv, r)?;
+        let frame = scan_frame(s, a, (l, t, w, h), &out, scanner, &conv, r)?;
         if let Some(d) = frame.dirt {
             dirt.push((n as usize - 1, out.display().to_string(), d));
         }
@@ -521,7 +457,7 @@ pub fn scan_frames_with<T: Transport>(s: &mut Esci<T>, a: &ScanFramesArgs, scann
         let measured = convert_roll(&scanned, &conv, r)?;
         for (i, d) in measured.into_iter().enumerate() {
             if let Some(d @ Dirt::Specks(_)) = d {
-                let n = crate::roll::frame_number(&scanned[i].input, i);
+                let n = frame_number(&scanned[i].input, i);
                 dirt.push((n as usize - 1, scanned[i].input.display().to_string(), d));
             }
         }
@@ -537,7 +473,6 @@ mod tests {
     use crate::progress::Stderr;
     use crate::testutil::tmp_dir;
     use clap::Parser;
-    use escil::esci::job::Image;
     use escil::transport::mock::{scan_ice_script, scan_image_script, v850_identity, MockTransport};
 
     fn scan_frames_args(extra: &[&str]) -> ScanFramesArgs {
@@ -645,19 +580,6 @@ mod tests {
     }
 
     #[test]
-    fn a_directory_holds_the_roll() {
-        let d = tmp_dir("roll-dir");
-        let dir = d.join("2026-014");
-        let prefix = roll_prefix(&format!("{}/", dir.display())).unwrap();
-        assert!(dir.is_dir());
-        assert!(prefix.ends_with("2026-014/2026-014"), "{prefix}");
-        // An existing directory without the slash, and a plain prefix.
-        assert_eq!(roll_prefix(&dir.display().to_string()).unwrap(), prefix);
-        assert_eq!(roll_prefix("out/roll1").unwrap(), "out/roll1");
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    #[test]
     fn a_roll_in_two_batches() {
         let d = tmp_dir("batches");
         let prefix = d.join("roll").display().to_string();
@@ -734,23 +656,12 @@ mod tests {
         assert_eq!(preview.areas_mm().len(), 2);
         assert!(preview.black.is_some() && preview.annotated.exists());
         let out = d.join("roll-02.tiff");
-        let frame = scan_frame(&mut s, &a, moved, 2, &out, Some("Perfection V850"), &a.convert_args, &Stderr).unwrap();
+        let frame = scan_frame(&mut s, &a, moved, &out, Some("Perfection V850"), &a.convert_args, &Stderr).unwrap();
         assert!(s.into_inner().finished());
         assert_eq!((frame.number, frame.ir.is_none(), frame.dirt.is_none()), (2, true, true));
         let meta = tiff::read_meta(&out).unwrap();
         let (x, y) = meta.position_mm.unwrap();
         assert!((x - l).abs() < 1e-6 && (y - (t + 1.0)).abs() < 1e-6, "{x} {y}");
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    #[test]
-    fn the_scans_of_a_roll_s_folder() {
-        let d = tmp_dir("roll-scans");
-        for name in ["roll-02.tiff", "roll-01.tiff", "roll-01-ir.tiff", "roll-01-positive.tiff", "roll-preview.tiff", "roll-preview-11.tiff", "roll-1.tiff", "notes.txt"] {
-            std::fs::write(d.join(name), b"").unwrap();
-        }
-        let found: Vec<u32> = roll_scans(&d).into_iter().map(|(n, _)| n).collect();
-        assert_eq!(found, [1, 2]);
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -802,12 +713,6 @@ mod tests {
         assert_eq!(req_for("flatbed"), (Source::Flatbed, escil::esci::job::gamma::G18));
         assert_eq!(req_for("glass"), (Source::TransparencyArea2, escil::esci::job::gamma::LINEAR));
         std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    #[test]
-    fn infrared_file_name() {
-        assert_eq!(ir_path(std::path::Path::new("dir/roll-01.tiff")), PathBuf::from("dir/roll-01-ir.tiff"));
-        assert_eq!(ir_path(std::path::Path::new("scan")), PathBuf::from("scan-ir.tiff"));
     }
 
     /// The previews of the sample rolls in `captures/` and what detection

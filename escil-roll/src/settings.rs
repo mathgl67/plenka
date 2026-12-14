@@ -2,6 +2,10 @@
 
 use std::path::PathBuf;
 
+/// A rectangle in mm: left, top, width, height (a scan's `--area`, a
+/// frame's place in the holder, a picture in its scan).
+pub type AreaMm = (f64, f64, f64, f64);
+
 /// Which scanner, for the commands that talk to one.
 #[derive(clap::Args, Clone)]
 pub struct DeviceArgs {
@@ -69,7 +73,7 @@ pub struct ScanArgs {
     pub depth: u8,
     /// Area in millimetres: left,top,width,height (default: whole source)
     #[arg(long, value_parser = parse_area)]
-    pub area: Option<(f64, f64, f64, f64)>,
+    pub area: Option<AreaMm>,
     /// Transfer curve (default: 1.0 for film, 1.8 for the flatbed)
     #[arg(long, value_enum)]
     pub gamma: Option<GammaArg>,
@@ -245,7 +249,7 @@ pub struct ConvertArgs {
     /// mm in the straightened scan (a frame's setting; the interface's
     /// Negative view draws it)
     #[arg(long, value_name = "L,T,W,H", value_parser = parse_area, help_heading = "Geometry")]
-    pub picture: Option<(f64, f64, f64, f64)>,
+    pub picture: Option<AreaMm>,
     /// Straighten a frame scanned askew: auto measures the picture's edges
     /// and turns the frame back (up to 3 degrees), before the crop; none
     /// leaves it
@@ -714,7 +718,7 @@ pub fn parse_rotation(s: &str) -> std::result::Result<Rotate, String> {
 
 /// `--area left,top,width,height` in mm: a position on the source and a
 /// size that is not empty.
-pub fn parse_area(s: &str) -> std::result::Result<(f64, f64, f64, f64), String> {
+pub fn parse_area(s: &str) -> std::result::Result<AreaMm, String> {
     let v: Vec<f64> = s.split(',').map(finite_f64).collect::<std::result::Result<_, _>>()
         .map_err(|_| "expected left,top,width,height in mm".to_string())?;
     match v[..] {

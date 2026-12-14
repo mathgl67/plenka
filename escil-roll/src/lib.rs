@@ -7,6 +7,7 @@
 //! - [`scanning`]: `scan` and `scan-frames` on any transport; [`device`]
 //!   opens the scanner.
 //! - [`convert`]: a roll's two-pass conversion (analysis, then render).
+//! - [`files`]: the names of a roll's files (scans, infrared, positives).
 //! - [`output`], [`tiff`], [`icc`], [`xmp`]: the files written.
 //! - [`roll`]: `roll.toml`, the roll's information; [`contact`] and [`pdf`]:
 //!   the contact sheet.
@@ -16,6 +17,7 @@
 pub mod contact;
 pub mod convert;
 pub mod device;
+pub mod files;
 pub mod icc;
 pub mod imageops;
 pub mod output;
