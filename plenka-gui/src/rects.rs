@@ -19,11 +19,12 @@ pub struct Zoom {
 
 /// Room for an image of `size` pixels, looked at through `zoom`: dragged
 /// to move, scrolled to zoom around the pointer, double-clicked for 100 %
-/// or the whole image; `scale_to`: a new scale (`None` fits). A drag of
-/// the main button that `grabs` (from where it started, given the image's
-/// place and scale) is left to the caller, and the other buttons' drags
-/// move the image. Gives the room, the image's place on the screen, its
-/// scale (points per pixel) and the room's response.
+/// or the whole image, + and − to zoom, F to fit, 1 for 100 %; `scale_to`:
+/// a new scale (`None` fits). A drag of the main button that `grabs` (from
+/// where it started, given the image's place and scale) is left to the
+/// caller, unless Space is held; the other buttons' drags move the image.
+/// Gives the room, the image's place on the screen, its scale (points per
+/// pixel) and the room's response.
 pub fn canvas(
     ui: &mut egui::Ui,
     zoom: &mut Zoom,
@@ -43,16 +44,37 @@ pub fn canvas(
         *center = at - (p - area.center()) / new;
         *scale = new;
     };
+    let (min, max) = (fit.min(1.0 / ppp), (16.0 / ppp).max(fit));
+    let keys = !ui.ctx().egui_wants_keyboard_input();
+    let key = |k: egui::Key| keys && ui.input(|i| i.key_pressed(k) && !i.modifiers.command);
+    let scale_to = scale_to.or_else(|| {
+        if key(egui::Key::F) {
+            Some(None)
+        } else if key(egui::Key::Num1) {
+            Some(Some(1.0 / ppp))
+        } else if key(egui::Key::Plus) || key(egui::Key::Equals) {
+            Some(Some((scale * ZOOM_STEP).clamp(min, max)))
+        } else if key(egui::Key::Minus) {
+            Some(Some((scale / ZOOM_STEP).clamp(min, max)))
+        } else {
+            None
+        }
+    });
     if let Some(s) = scale_to {
         scale = s.unwrap_or(fit);
         if s.is_none() {
             center = (size / 2.0).to_pos2();
         }
     }
+    // Space held: the main button moves the image too.
+    let space = keys && ui.input(|i| i.key_down(egui::Key::Space));
+    if space && resp.hovered() {
+        ui.ctx().set_cursor_icon(if resp.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
+    }
     if resp.drag_started() {
         let img = egui::Rect::from_min_size(area.center() - center.to_vec2() * scale, size * scale);
         let from = ui.input(|i| i.pointer.press_origin()).unwrap_or(area.center());
-        zoom.panning = !resp.drag_started_by(egui::PointerButton::Primary) || !grabs(from, img, scale);
+        zoom.panning = space || !resp.drag_started_by(egui::PointerButton::Primary) || !grabs(from, img, scale);
     }
     if zoom.panning && resp.dragged() {
         center -= resp.drag_delta() / scale;
@@ -64,7 +86,7 @@ pub fn canvas(
         let (factor, scroll) = ui.input(|i| (i.zoom_delta(), i.smooth_scroll_delta().y));
         let factor = factor * (scroll * 0.002).exp();
         if factor != 1.0 {
-            let new = (scale * factor).clamp(fit.min(1.0 / ppp), (16.0 / ppp).max(fit));
+            let new = (scale * factor).clamp(min, max);
             zoom_at(p, new, &mut center, &mut scale);
         }
         if resp.double_clicked() {
@@ -88,6 +110,9 @@ pub fn canvas(
     painter.rect_filled(area, 0.0, egui::Color32::from_gray(16));
     (area, img, scale, resp)
 }
+
+/// How much + and − zoom.
+const ZOOM_STEP: f32 = 1.25;
 
 /// The scale in a corner of the view, over the image.
 pub fn zoom_label(painter: &egui::Painter, area: egui::Rect, scale: f32) {
@@ -242,7 +267,7 @@ fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
 }
 
 /// `a` moved by `(dx, dy)` mm, within an image of `size` mm.
-fn moved(a: AreaMm, (dx, dy): (f64, f64), (wmm, hmm): (f64, f64)) -> AreaMm {
+pub fn moved(a: AreaMm, (dx, dy): (f64, f64), (wmm, hmm): (f64, f64)) -> AreaMm {
     (clamp(a.0 + dx, 0.0, wmm - a.2), clamp(a.1 + dy, 0.0, hmm - a.3), a.2, a.3)
 }
 

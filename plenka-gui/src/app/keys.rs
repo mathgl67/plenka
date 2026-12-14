@@ -1,0 +1,255 @@
+//! The keyboard on the roll's screen: through the frames, the active
+//! setting moved, a frame turned, a frame's settings copied to another; and
+//! the help that lists the keys and what the mouse does.
+//!
+//! A new key goes in [`App::shortcuts`] and in [`HELP`].
+
+use super::settings_panel::{label_of, stepped, FINE};
+use super::{value_text, App, Screen, Target};
+use eframe::egui;
+use egui::{Key, Modifiers};
+use plenka_roll::settings::Rotate;
+use std::time::{Duration, Instant};
+
+/// The settings a letter makes active.
+const LETTERS: &[(Key, &str, &str)] = &[(Key::E, "E", "exposure"), (Key::T, "T", "contrast"), (Key::S, "S", "saturation"), (Key::L, "L", "local")];
+
+/// The letter that makes setting `key` active, if one does.
+pub(super) fn letter(key: &str) -> Option<&'static str> {
+    LETTERS.iter().find(|l| l.2 == key).map(|l| l.1)
+}
+
+/// The keys and the mouse, as the help shows them.
+const HELP: &[(&str, &[(&str, &str)])] = &[
+    (
+        "Frames",
+        &[
+            ("Left, Right", "previous, next frame"),
+            ("Home End", "first, last frame"),
+            ("Enter", "the frame large; Escape: back to the light table"),
+            ("R, Shift+R", "turn the frame right, left"),
+            ("Ctrl+C, Ctrl+V", "copy the frame's own settings, paste them on another"),
+            ("right click", "the same on a frame of the light table"),
+            ("Ctrl+wheel", "larger or smaller frames on the light table"),
+        ],
+    ),
+    (
+        "Settings",
+        &[
+            ("V", "the whole roll's settings, or the selected frame's"),
+            ("E T S L", "make Exposure, Contrast, Saturation, Local tone the active setting (or click a setting's name)"),
+            ("Up, Down", "move the active setting a step; with Shift, a fine step"),
+            ("wheel on a setting", "move it a step a notch; with Shift, a fine step"),
+            ("double-click a name", "the roll's setting back to its default"),
+            ("Ctrl+Z, Ctrl+Shift+Z", "undo, redo"),
+        ],
+    ),
+    (
+        "Frame view and scan",
+        &[
+            ("wheel, + -", "zoom in, out"),
+            ("F, 1", "the whole image, 100 %"),
+            ("drag, Space+drag", "move the image (right or middle button on the scan's frames)"),
+            ("double-click", "100 %, or the whole image"),
+            ("N", "the negative and the picture's place"),
+            ("C", "compare before and after"),
+            ("Delete, arrows", "remove, move the selected frame of the holder (Shift: 1 mm)"),
+        ],
+    ),
+];
+
+/// How long what a key did stays shown.
+const TOAST: Duration = Duration::from_millis(1200);
+
+impl App {
+    /// The keys of the roll's screen, unless text is being typed or a menu
+    /// is open.
+    pub(super) fn shortcuts(&mut self, ctx: &egui::Context) {
+        if ctx.egui_wants_keyboard_input() {
+            return;
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F1) || i.consume_key(Modifiers::NONE, Key::Questionmark)) {
+            self.help = !self.help;
+        }
+        if self.help && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            self.help = false;
+        }
+        if self.screen != Screen::Roll || self.dir.is_none() || self.frames.is_empty() || ctx.any_popup_open() {
+            return;
+        }
+        self.frame_keys(ctx);
+        self.setting_keys(ctx);
+        self.clipboard(ctx);
+    }
+
+    /// Through the frames: arrows, Home, End; Enter shows the frame large;
+    /// R turns it.
+    fn frame_keys(&mut self, ctx: &egui::Context) {
+        let last = self.frames.len() - 1;
+        let (left, right, home, end, enter) = ctx.input_mut(|i| {
+            (
+                i.count_and_consume_key(Modifiers::NONE, Key::ArrowLeft),
+                i.count_and_consume_key(Modifiers::NONE, Key::ArrowRight),
+                i.consume_key(Modifiers::NONE, Key::Home),
+                i.consume_key(Modifiers::NONE, Key::End),
+                i.consume_key(Modifiers::NONE, Key::Enter),
+            )
+        });
+        let at = self.selected.filter(|&i| i <= last);
+        let to = if home {
+            Some(0)
+        } else if end {
+            Some(last)
+        } else if left + right > 0 {
+            Some(match at {
+                Some(i) => (i + right).saturating_sub(left).min(last),
+                None => 0,
+            })
+        } else {
+            None
+        };
+        if let Some(j) = to {
+            self.select(j);
+            self.reveal = true;
+        }
+        if enter && self.selected.is_some() && !self.view.open {
+            self.open_view();
+        }
+        let (left_turn, right_turn) = ctx.input_mut(|i| (i.consume_key(Modifiers::SHIFT, Key::R), i.consume_key(Modifiers::NONE, Key::R)));
+        if let Some(i) = self.selected {
+            if left_turn {
+                self.turn(i, -1);
+            } else if right_turn {
+                self.turn(i, 1);
+            }
+        }
+    }
+
+    /// The active setting chosen (its letter) and moved (Up, Down), for the roll
+    /// or the selected frame (V switches).
+    fn setting_keys(&mut self, ctx: &egui::Context) {
+        let (letter, switch) = ctx.input_mut(|i| (LETTERS.iter().find(|l| i.consume_key(Modifiers::NONE, l.0)).map(|l| l.2), i.consume_key(Modifiers::NONE, Key::V)));
+        if let Some(key) = letter {
+            self.active = key;
+            self.say(format!("{}: Up, Down to change it", label_of(key)));
+        }
+        if switch && self.selected.is_some() {
+            self.target = if self.target == Target::Roll { Target::Frame } else { Target::Roll };
+            self.say(match self.target {
+                Target::Roll => "the whole roll's settings".to_string(),
+                Target::Frame => format!("frame {}'s own settings", self.frames[self.selected.unwrap_or_default()].number),
+            });
+        }
+        let steps = ctx.input_mut(|i| {
+            let fine = i.count_and_consume_key(Modifiers::SHIFT, Key::ArrowUp) as f32 - i.count_and_consume_key(Modifiers::SHIFT, Key::ArrowDown) as f32;
+            let whole = i.count_and_consume_key(Modifiers::NONE, Key::ArrowUp) as f32 - i.count_and_consume_key(Modifiers::NONE, Key::ArrowDown) as f32;
+            whole + fine * FINE
+        });
+        if steps != 0.0 && stepped(self.active) {
+            self.nudge(self.active, steps);
+        }
+    }
+
+    /// Move setting `key` `steps` steps, for the target, and say so.
+    pub(super) fn nudge(&mut self, key: &'static str, steps: f32) {
+        let frame = self.selected.filter(|_| self.target == Target::Frame);
+        let Some(v) = self.step_setting(frame, key, steps) else { return };
+        self.setting_changed(key, frame);
+        let whose = frame.map_or(String::new(), |i| format!(" (frame {})", self.frames[i].number));
+        self.say(format!("{} {}{whose}", label_of(key), super::round(v)));
+    }
+
+    /// Turn frame `i` a quarter turn right (1) or left (-1): its own
+    /// rotation, from the one it has.
+    pub(super) fn turn(&mut self, i: usize, quarters: i32) {
+        let Ok(res) = &self.resolved else { return };
+        let n = self.frames[i].number;
+        let own = self.settings.frames.get(&n).and_then(|t| t.get("rotate")).map(value_text).and_then(|s| s.parse::<i32>().ok());
+        let voted = self.frames[i].measured.as_ref().and_then(|_| self.analysis.as_ref()?.rotations.get(self.item_of(i))).map(|&r| r as i32);
+        let set = match res.roll.rotation(i, n) {
+            Rotate::Angle(a) => Some(a as i32),
+            Rotate::Auto => None,
+        };
+        let now = own.or(voted).or(set).unwrap_or(0);
+        let angle = (now + 90 * quarters).rem_euclid(360);
+        self.set(Some(n), "rotate", Some(toml::Value::String(angle.to_string())));
+        self.setting_changed("rotate", Some(i));
+        self.say(format!("frame {n} turned to {angle}°"));
+    }
+
+    /// Ctrl+C copies the selected frame's own settings (as text, also for
+    /// plenka.toml), Ctrl+V pastes settings on it.
+    fn clipboard(&mut self, ctx: &egui::Context) {
+        let Some(i) = self.selected else { return };
+        let (copy, paste) = ctx.input(|inp| {
+            let copy = inp.events.iter().any(|e| matches!(e, egui::Event::Copy));
+            let paste = inp.events.iter().find_map(|e| match e {
+                egui::Event::Paste(t) => Some(t.clone()),
+                _ => None,
+            });
+            (copy, paste)
+        });
+        if copy {
+            self.copy_frame(ctx, i);
+        }
+        if let Some(text) = paste {
+            self.paste_frame(i, &text);
+        }
+    }
+
+    pub(super) fn copy_frame(&mut self, ctx: &egui::Context, i: usize) {
+        let text = self.frame_settings_text(i);
+        let n = self.frames[i].number;
+        self.say(if text.is_empty() { format!("frame {n} has no settings of its own: the roll's copied") } else { format!("frame {n}'s settings copied") });
+        ctx.copy_text(text);
+    }
+
+    pub(super) fn paste_frame(&mut self, i: usize, text: &str) {
+        let n = self.frames[i].number;
+        match self.paste_frame_settings(i, text) {
+            Ok(()) => self.say(format!("settings pasted on frame {n}")),
+            Err(e) => {
+                self.log.push(format!("paste: {e}"));
+                self.say(format!("not pasted: {e}"));
+            }
+        }
+    }
+
+    /// Show what a key did, a moment.
+    pub(super) fn say(&mut self, text: String) {
+        self.toast = Some((text, Instant::now()));
+    }
+
+    /// What a key just did, over the top of the view.
+    pub(super) fn show_toast(&mut self, ui: &egui::Ui) {
+        let Some((text, at)) = &self.toast else { return };
+        let left = TOAST.saturating_sub(at.elapsed());
+        if left.is_zero() {
+            self.toast = None;
+            return;
+        }
+        let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("toast")));
+        super::views::tag(&painter, ui.max_rect().center_top() + egui::vec2(0.0, 40.0), egui::Align2::CENTER_TOP, text);
+        ui.ctx().request_repaint_after(left);
+    }
+
+    /// The keys and the mouse, in a window (F1, ?).
+    pub(super) fn help_window(&mut self, ctx: &egui::Context) {
+        let mut open = self.help;
+        egui::Window::new("Keyboard and mouse").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+            // One grid: the columns aligned across the sections.
+            egui::Grid::new("help").num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
+                for (title, rows) in HELP {
+                    ui.strong(*title);
+                    ui.end_row();
+                    for (keys, what) in *rows {
+                        ui.monospace(*keys);
+                        ui.label(*what);
+                        ui.end_row();
+                    }
+                }
+            });
+        });
+        self.help &= open;
+    }
+}

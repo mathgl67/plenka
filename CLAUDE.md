@@ -238,8 +238,13 @@ a library (the GUI is to use it too).
   **Recompute**: new scans added, every frame measured again),
   `history.rs` (undo/redo of the saved texts, Ctrl+Z; the History menu:
   snapshots, restore through `apply`, which measures again only if a
-  `REMEASURE` key changed),
-  `settings_panel.rs`, `views.rs` (`FrameView`: light table, frame and
+  `REMEASURE` key changed), `keys.rs` (the roll screen's keys in
+  `App::shortcuts`: frames, the active setting moved by Up/Down through
+  `step_setting`, V, R, Ctrl+C/V as `Event::Copy`/`Event::Paste` text;
+  `HELP`, the F1 window: a new key goes in both),
+  `settings_panel.rs` (the roll's or the selected frame's settings,
+  `Target`; each number's step in `Kind::Number`, for the keys and the
+  wheel, `wheel_over`), `views.rs` (`FrameView`: light table, frame and
   scan views), `information.rs` (`Info`), `tests.rs`.
   The light table, the roll's and the selected frame's
   settings (edited as `SettingsFile` tables, resolved on every change),
@@ -286,8 +291,12 @@ a library (the GUI is to use it too).
   and combo boxes with `labelled_by`. Its label queries skip a widget
   that labels another (a frame's own checkbox): find it with
   `By::new().label(..).include_labels()`.
-- Text drawn must be in egui's fonts (no "↺": a test panics on a
-  missing glyph).
+- Text drawn must be in egui's fonts (no "↺", no arrows "←↑", no "−": a
+  test panics on a missing glyph; hover texts are not drawn in tests, so
+  check those by eye).
+- **Keys:** a slider gives the keyboard back after a drag
+  (`pointer_slider`), else egui gives it the arrows. `canvas` (rects.rs)
+  takes + - F 1 and Space+drag itself.
 - **Tests:** `egui_kittest` runs the app without a window (`settle`
   steps it until the work is done). `a_frame_gets_its_own_exposure`
   clicks through the settings. `shots` (ignored) renders the window with

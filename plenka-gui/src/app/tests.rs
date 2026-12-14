@@ -54,6 +54,8 @@ fn a_frame_gets_its_own_exposure() {
     // Frame 2 selected: its exposure ticked, then moved.
     h.state_mut().selected = Some(1);
     h.run_steps(2);
+    h.get_by_label("Frame 2").click();
+    h.run_steps(2);
     h.get_by_role_and_label(Role::CheckBox, "Exposure").click();
     h.run_steps(2);
     let roll = h.state().analysis.as_ref().unwrap().analysis.exposure;
@@ -79,9 +81,11 @@ fn moving_a_value_ticks_it() {
     h.state_mut().selected = Some(1);
     h.run_steps(2);
     let exposure = || By::new().role(Role::Slider).label("Exposure");
-    // The roll's, then the frame's.
-    assert_eq!(h.get_all(exposure()).count(), 2);
-    h.get_all(exposure()).nth(1).unwrap().set_value_accesskit(1.5);
+    // The frame's: one exposure shown.
+    h.get_by_label("Frame 2").click();
+    h.run_steps(2);
+    assert_eq!(h.get_all(exposure()).count(), 1);
+    h.get(exposure()).set_value_accesskit(1.5);
     h.run_steps(2);
     assert_eq!(h.state().settings.frames[&2].get("exposure").and_then(|v| v.as_float()), Some(1.5));
     assert!(!h.state().settings.roll.contains_key("exposure"));
@@ -90,7 +94,9 @@ fn moving_a_value_ticks_it() {
     h.run_steps(2);
     assert!(!h.state().settings.frames.contains_key(&2));
     // The roll's automatic exposure: moved, set by hand.
-    h.get_all(exposure()).next().unwrap().set_value_accesskit(2.0);
+    h.get_by_label("Whole roll").click();
+    h.run_steps(2);
+    h.get(exposure()).set_value_accesskit(2.0);
     h.run_steps(2);
     assert_eq!(h.state().settings.roll.get("exposure").and_then(|v| v.as_float()), Some(2.0));
     settle(&mut h);
@@ -104,15 +110,16 @@ fn a_frame_mirrored_and_cropped_on_its_own() {
     settle(&mut h);
     h.state_mut().selected = Some(1);
     h.run_steps(2);
-    // The roll's Mirror, then the frame's: its own (the roll's value),
-    // then its value on. The frame's own labels its value: found with the
-    // labels.
+    // The frame's Mirror: its own (the roll's value), then its value on.
+    // The frame's own labels its value: found with the labels.
+    h.get_by_label("Frame 2").click();
+    h.run_steps(2);
     let mirror = || By::new().role(Role::CheckBox).label("Mirror").include_labels();
-    assert_eq!(h.get_all(mirror()).count(), 3);
-    h.get_all(mirror()).nth(1).unwrap().click();
+    assert_eq!(h.get_all(mirror()).count(), 2);
+    h.get_all(mirror()).next().unwrap().click();
     h.run_steps(2);
     assert_eq!(h.state().settings.frames[&2].get("mirror").and_then(|v| v.as_bool()), Some(false));
-    h.get_all(mirror()).nth(2).unwrap().click();
+    h.get_all(mirror()).nth(1).unwrap().click();
     h.run_steps(2);
     assert_eq!(h.state().settings.frames[&2].get("mirror").and_then(|v| v.as_bool()), Some(true));
     assert!(h.state().resolved.as_ref().unwrap().frames[&2].mirror);
@@ -253,6 +260,9 @@ fn a_picture_drawn_by_hand() {
     settle(&mut h);
     let [w, ht] = h.state().frames[0].texture.as_ref().unwrap().resolution();
     assert!((w as f32 / ht as f32 - 0.75).abs() < 0.05, "{w} x {ht}");
+    // The frame's settings (the frame view shows "Frame 1" too).
+    h.state_mut().target = Target::Frame;
+    h.run_steps(2);
     h.get_by_label("Reset crop").click();
     h.run_steps(2);
     assert!(h.state().settings.frames.get(&1).is_none_or(|t| !t.contains_key("picture")));
@@ -462,6 +472,8 @@ fn shots() {
     shot(&mut h, "2-light-table");
     h.state_mut().selected = Some(1);
     h.run_steps(2);
+    h.get_by_label("Frame 2").click();
+    h.run_steps(2);
     h.get_by_role_and_label(Role::CheckBox, "Exposure").click();
     h.run_steps(2);
     settle(&mut h);
@@ -486,6 +498,11 @@ fn shots() {
     h.get_by_label("Information").click();
     h.run_steps(2);
     shot(&mut h, "8-information");
+    h.key_press(egui::Key::F1);
+    h.run_steps(2);
+    shot(&mut h, "8b-help");
+    h.key_press(egui::Key::F1);
+    h.run_steps(2);
     // Scanning, on a scripted scanner: the holder's preview.
     use plenka_epson::transport::mock::{scan_image_script, v850_identity, MockTransport};
     let d = std::env::temp_dir().join(format!("plenka-gui-shots-scan-{}", std::process::id()));
@@ -577,5 +594,203 @@ fn recompute_measures_the_roll_again() {
     let a = h.state();
     assert!(a.frames.iter().all(|f| f.measured.is_some() && f.texture.is_some()));
     assert_eq!(a.frames.iter().map(|f| f.number).collect::<Vec<_>>(), [1, 2, 3]);
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// E, T and the arrows: the active setting moved, the roll's then the
+/// frame's (V); ← → through the frames, Enter and Escape.
+#[test]
+fn keys_adjust_the_active_setting() {
+    let d = synthetic_roll("keys", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let auto = h.state().analysis.as_ref().unwrap().analysis.exposure as f64;
+    let roll = |h: &Harness<'_, App>, k: &str| h.state().settings.roll.get(k).and_then(|v| v.as_float());
+    // The exposure is active first: two steps up, set by hand.
+    h.key_press(egui::Key::ArrowUp);
+    h.key_press(egui::Key::ArrowUp);
+    h.run_steps(2);
+    let set = roll(&h, "exposure").expect("set");
+    assert!((set - (auto + 0.2)).abs() < 0.002, "{set} {auto}");
+    // The contrast, a fine step.
+    h.key_press(egui::Key::T);
+    h.run_steps(1);
+    assert_eq!(h.state().active, "contrast");
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::ArrowUp);
+    h.run_steps(2);
+    assert_eq!(roll(&h, "contrast"), Some(0.004));
+    // To the second frame, its own contrast a step down.
+    h.key_press(egui::Key::ArrowRight);
+    h.run_steps(1);
+    assert_eq!(h.state().selected, Some(0));
+    h.key_press(egui::Key::ArrowRight);
+    h.run_steps(1);
+    assert_eq!(h.state().selected, Some(1));
+    h.key_press(egui::Key::V);
+    h.run_steps(1);
+    assert_eq!(h.state().target, Target::Frame);
+    h.key_press(egui::Key::ArrowDown);
+    h.run_steps(2);
+    assert_eq!(h.state().settings.frames[&2].get("contrast").and_then(|v| v.as_float()), Some(-0.016));
+    assert_eq!(roll(&h, "contrast"), Some(0.004));
+    h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    assert!(h.state().view.open);
+    h.key_press(egui::Key::ArrowLeft);
+    h.run_steps(2);
+    assert_eq!(h.state().selected, Some(0));
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(!h.state().view.open);
+    settle(&mut h);
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// R turns the selected frame right from the angle it has, Shift+R left.
+#[test]
+fn r_turns_the_selected_frame() {
+    let d = synthetic_roll("turn", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(1);
+    let angle = |h: &Harness<'_, App>| h.state().settings.frames.get(&2).and_then(|t| t.get("rotate")).map(value_text);
+    h.key_press(egui::Key::R);
+    h.run_steps(2);
+    assert_eq!(angle(&h).as_deref(), Some("90"));
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::R);
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::R);
+    h.run_steps(2);
+    assert_eq!(angle(&h).as_deref(), Some("270"), "one turn a frame");
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::R);
+    h.run_steps(2);
+    assert_eq!(angle(&h).as_deref(), Some("180"));
+    settle(&mut h);
+    // Its preview turned: taller than wide.
+    let [w, ht] = h.state().frames[1].texture.as_ref().unwrap().resolution();
+    assert!(w > ht, "{w} x {ht}");
+    h.key_press(egui::Key::R);
+    h.run_steps(2);
+    settle(&mut h);
+    let [w, ht] = h.state().frames[1].texture.as_ref().unwrap().resolution();
+    assert!(w < ht, "{w} x {ht}");
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// A frame's settings copied (as text) and pasted on another, its picture
+/// drawn by hand kept.
+#[test]
+fn settings_copied_to_another_frame() {
+    let d = synthetic_roll("copy", 3);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    {
+        let a = h.state_mut();
+        a.set(Some(1), "contrast", Some(toml::Value::Float(0.3)));
+        a.set(Some(1), "picture", Some(toml::Value::String("0,0,2,2".into())));
+        a.set(Some(3), "picture", Some(toml::Value::String("0,0,3,3".into())));
+        a.changed(None);
+        a.select(0);
+    }
+    h.event(egui::Event::Copy);
+    h.run_steps(2);
+    let text = h.state().frame_settings_text(0);
+    assert_eq!(text, "contrast = 0.3\n");
+    h.state_mut().select(2);
+    h.event(egui::Event::Paste(text));
+    h.run_steps(2);
+    let f3 = &h.state().settings.frames[&3];
+    assert_eq!((f3.get("contrast").and_then(|v| v.as_float()), f3.get("picture").and_then(|v| v.as_str())), (Some(0.3), Some("0,0,3,3")));
+    // Not settings: nothing changes.
+    h.event(egui::Event::Paste("output = \"x\"".into()));
+    h.run_steps(2);
+    assert_eq!(h.state().settings.frames[&3].len(), 2);
+    settle(&mut h);
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// The wheel: a notch over a slider moves it a step, the panel not
+/// scrolled.
+#[test]
+fn the_wheel_over_a_slider() {
+    let d = synthetic_roll("wheel", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let slider = h.get_by_role_and_label(Role::Slider, "Contrast").rect();
+    let at = slider.center();
+    h.event(egui::Event::PointerMoved(at));
+    h.run_steps(1);
+    h.event(wheel(1.0, egui::Modifiers::NONE));
+    h.run_steps(3);
+    assert_eq!(h.state().settings.roll.get("contrast").and_then(|v| v.as_float()), Some(0.02));
+    assert_eq!(h.state().panel_offset, 0.0);
+    // Shift: a fine step down.
+    h.event(wheel(-1.0, egui::Modifiers::SHIFT));
+    h.run_steps(3);
+    assert_eq!(h.state().settings.roll.get("contrast").and_then(|v| v.as_float()), Some(0.016));
+    settle(&mut h);
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// A notch of the wheel, up (`lines` > 0) or down.
+fn wheel(lines: f32, modifiers: egui::Modifiers) -> egui::Event {
+    egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: egui::vec2(0.0, lines),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers,
+    }
+}
+
+/// The wheel and + − zoom the frame view and the holder's preview.
+#[test]
+fn the_wheel_zooms() {
+    let d = synthetic_roll("zoom", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.state_mut().open_view();
+    settle(&mut h);
+    let middle = egui::pos2(500.0, 450.0);
+    let zoomed = |h: &mut Harness<'_, App>, scale: &dyn Fn(&App) -> Option<f32>| {
+        h.event(egui::Event::PointerMoved(middle));
+        h.run_steps(1);
+        assert_eq!(scale(h.state()), None, "fits first");
+        h.event(wheel(3.0, egui::Modifiers::NONE));
+        h.run_steps(10);
+        let s = scale(h.state()).expect("zoomed in by the wheel");
+        h.key_press(egui::Key::Minus);
+        h.run_steps(2);
+        assert!(scale(h.state()).is_none_or(|t| t < s), "and out by −");
+        h.key_press(egui::Key::Plus);
+        h.key_press(egui::Key::Plus);
+        h.run_steps(2);
+        assert!(scale(h.state()).is_some(), "in by +");
+        h.key_press(egui::Key::F);
+        h.run_steps(2);
+        assert_eq!(scale(h.state()), None, "F fits");
+    };
+    zoomed(&mut h, &|a| a.view.look.zoom.scale);
+    // The holder's preview, from a scripted scanner.
+    use plenka_epson::transport::mock::{scan_image_script, v850_identity, MockTransport};
+    let scan = std::env::temp_dir().join(format!("plenka-gui-zoom-scan-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&scan);
+    h.get_by_label("Scan").click();
+    h.run_steps(2);
+    h.state_mut().scan.folder = scan.display().to_string();
+    let a = h.state().scan.args(&scan.join("x").display().to_string()).unwrap();
+    let req = plenka_roll::scanning::preview_request(&a);
+    let p = req.to_parameters(&v850_identity()).unwrap();
+    let script = std::sync::Mutex::new(Some(scan_image_script(&req, &crate::testroll::holder_image(0, 0, p.width, p.height).data, 1 << 16)));
+    h.state_mut().scan.opener = Arc::new(move |_, _| {
+        let script = script.lock().unwrap().take().expect("one preview");
+        Ok((plenka_epson::esci::Esci::new(Box::new(MockTransport::new(script)) as Box<dyn plenka_epson::transport::Transport>), None))
+    });
+    h.run_steps(2);
+    h.get_by_label("Preview").click();
+    wait(&mut h, "the preview", |a| !a.scan.busy() && (a.scan.previewed() || a.scan.status.is_some()));
+    assert!(h.state().scan.previewed(), "{:?}", h.state().scan.status);
+    zoomed(&mut h, &|a| a.scan.zoom().scale);
+    std::fs::remove_dir_all(&scan).unwrap();
     std::fs::remove_dir_all(&d).unwrap();
 }

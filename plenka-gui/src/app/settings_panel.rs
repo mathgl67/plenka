@@ -5,7 +5,7 @@
 //! control here ([`CONTROLS`], the export's by hand), except the paths
 //! given for one run (`--contact`, `--roll`, `--settings`).
 
-use super::{round, slider, value_text, App};
+use super::{keys, round, slider, value_text, App, Target};
 use eframe::egui;
 use plenka_roll::convert;
 use plenka_roll::settings::{self, ColorSpaceArg, ConvertArgs, OutFormat};
@@ -14,8 +14,9 @@ use std::ops::RangeInclusive;
 
 /// How a setting is edited.
 enum Kind {
-    /// A number, its value in the resolved settings.
-    Number(RangeInclusive<f32>, fn(&ConvertArgs) -> f32),
+    /// A number in a range, its step for the keys and the wheel, its value
+    /// in the resolved settings.
+    Number(RangeInclusive<f32>, f32, fn(&ConvertArgs) -> f32),
     /// On or off.
     Switch(fn(&ConvertArgs) -> bool),
     /// One of these texts; the second is the default.
@@ -86,42 +87,65 @@ fn base(s: &str) -> Result<(), String> {
 
 /// The settings with a control, in their order on the panel.
 const CONTROLS: &[Control] = &[
-    control("contrast", "Contrast", G::Tone, W::Always, K::Number(-1.0..=1.0, |a| a.contrast), "Contrast around middle grey, on the luminance (hues stay)"),
-    control("local", "Local tone", G::Tone, W::Always, K::Number(0.0..=1.0, |a| a.local), "Dodge and burn: large bright and dark areas towards middle grey, the detail kept"),
-    control("clarity", "Clarity", G::Tone, W::Always, K::Number(0.0..=1.0, |a| a.clarity), "Local contrast: mid-scale texture brought out, no halos, grain left alone"),
-    control("shoulder", "Shoulder", G::Tone, W::Always, K::Number(0.0..=1.0, |a| a.shoulder), "Highlights above this knee roll off to white instead of clipping; 1: off"),
-    control("saturation", "Saturation", G::Color, W::Color, K::Number(-1.0..=1.0, |a| a.saturation), "-1: gray, 1: colors twice as far from gray"),
+    control("contrast", "Contrast", G::Tone, W::Always, K::Number(-1.0..=1.0, 0.02, |a| a.contrast), "Contrast around middle grey, on the luminance (hues stay)"),
+    control("local", "Local tone", G::Tone, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.local), "Dodge and burn: large bright and dark areas towards middle grey, the detail kept"),
+    control("clarity", "Clarity", G::Tone, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.clarity), "Local contrast: mid-scale texture brought out, no halos, grain left alone"),
+    control("shoulder", "Shoulder", G::Tone, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.shoulder), "Highlights above this knee roll off to white instead of clipping; 1: off"),
+    control("saturation", "Saturation", G::Color, W::Color, K::Number(-1.0..=1.0, 0.02, |a| a.saturation), "-1: gray, 1: colors twice as far from gray"),
     control("balance", "Balance", G::Color, W::Color, K::Rgb(-1.0..=1.0, |a| a.balance), "Stops per channel on top of the automatic balance: +R warms, -G removes green"),
     control("rotate", "Rotate", G::Geometry, W::Always, K::Choice(rotations, "0"), "auto: the roll's vote, a frame turned on its own only on a strong cue"),
     control("mirror", "Mirror", G::Geometry, W::Always, K::Switch(|a| a.mirror), "Left-right, before rotating (film scanned emulsion side up)"),
     control("crop", "Crop", G::Geometry, W::Always, K::Choice(auto_none, "auto"), "auto: the picture alone, without the film's rebate and the holder"),
     control("deskew", "Straighten", G::Geometry, W::Always, K::Choice(auto_none, "auto"), "auto: the picture's edges made straight"),
     control(FRAME_SIZE, "Frame size", G::Geometry, W::Always, K::Choice(frame_sizes, "auto"), "The picture size for the crop when the roll has too few frames to measure it"),
-    control("sharpen", "Sharpen", G::Sharpness, W::Always, K::Number(0.0..=2.0, |a| a.sharpen), "Detail added: 0 off, 0.5 moderate, 1 doubled (not on DNG)"),
-    control("grain", "Grain", G::Sharpness, W::Always, K::Number(0.0..=1.0, |a| a.grain), "Soften the luminance grain (edges kept)"),
-    control("color-noise", "Color noise", G::Sharpness, W::Color, K::Number(0.0..=1.0, |a| a.color_noise), "Remove the color speckle of the grain"),
+    control("sharpen", "Sharpen", G::Sharpness, W::Always, K::Number(0.0..=2.0, 0.05, |a| a.sharpen), "Detail added: 0 off, 0.5 moderate, 1 doubled (not on DNG)"),
+    control("grain", "Grain", G::Sharpness, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.grain), "Soften the luminance grain (edges kept)"),
+    control("color-noise", "Color noise", G::Sharpness, W::Color, K::Number(0.0..=1.0, 0.02, |a| a.color_noise), "Remove the color speckle of the grain"),
     control("dust", "Dust specks", G::Cleaning, W::Gray, K::Switch(|a| a.dust), "Remove dust specks (B&W film, which has no infrared cleaning)"),
-    control("film-gamma", "Film gamma", G::Advanced, W::Always, K::Number(0.3..=1.2, |a| a.film_gamma), "Film contrast: about 0.55-0.7 for normal development (lower: more contrast)"),
-    control("neutral-mids", "Neutral mids", G::Advanced, W::Color, K::Number(0.0..=1.0, |a| a.neutral_mids), "How much the near-gray midtones are made neutral (removes a cast); 0: off"),
-    control("black-clip", "Black clip %", G::Advanced, W::Always, K::Number(0.0..=2.0, |a| a.black_clip as f32), "Percent of pixels clipped to black"),
-    control("white-clip", "White clip %", G::Advanced, W::Always, K::Number(0.0..=2.0, |a| a.white_clip as f32), "Percent of pixels clipped to white"),
-    control("adapt", "Adapt frames", G::Advanced, W::Always, K::Number(0.0..=1.0, |a| a.adapt), "How far each frame departs from the roll's analysis towards its own (not with Each frame alone)"),
+    control("film-gamma", "Film gamma", G::Advanced, W::Always, K::Number(0.3..=1.2, 0.01, |a| a.film_gamma), "Film contrast: about 0.55-0.7 for normal development (lower: more contrast)"),
+    control("neutral-mids", "Neutral mids", G::Advanced, W::Color, K::Number(0.0..=1.0, 0.02, |a| a.neutral_mids), "How much the near-gray midtones are made neutral (removes a cast); 0: off"),
+    control("black-clip", "Black clip %", G::Advanced, W::Always, K::Number(0.0..=2.0, 0.05, |a| a.black_clip as f32), "Percent of pixels clipped to black"),
+    control("white-clip", "White clip %", G::Advanced, W::Always, K::Number(0.0..=2.0, 0.05, |a| a.white_clip as f32), "Percent of pixels clipped to white"),
+    control("adapt", "Adapt frames", G::Advanced, W::Always, K::Number(0.0..=1.0, 0.05, |a| a.adapt), "How far each frame departs from the roll's analysis towards its own (not with Each frame alone)"),
     control("per-frame", "Each frame alone", G::Advanced, W::Always, K::Switch(|a| a.per_frame), "Analyse each frame alone (its own film base, black and white points, contrast, exposure, crop and orientation) instead of the roll as a whole: for frames of different films or test strips"),
-    control("sharpen-radius", "Sharpen µm", G::Advanced, W::Always, K::Number(2.0..=40.0, |a| a.sharpen_radius), "Sharpening radius on the film, µm (the V850 resolves about 10)"),
-    control("sharpen-threshold", "Sharpen threshold", G::Advanced, W::Always, K::Number(0.0..=0.1, |a| a.sharpen_threshold), "Fainter detail is not sharpened (spares grain and noise)"),
-    control("ice-width", "Infrared mm", G::Advanced, W::Infrared, K::Number(0.1..=1.5, |a| a.ice_width as f32), "Infrared cleaning: widest defect removed, mm"),
-    control("ice-threshold", "Infrared threshold", G::Advanced, W::Infrared, K::Number(0.01..=0.3, |a| a.ice_threshold), "Infrared cleaning: drop in infrared that marks a defect"),
-    control("dust-size", "Dust mm", G::Advanced, W::Gray, K::Number(0.1..=2.0, |a| a.dust_args.dust_size as f32), "Largest speck removed, mm"),
-    control("dust-strength", "Dust strength", G::Advanced, W::Gray, K::Number(1.0..=20.0, |a| a.dust_args.dust_strength), "Detection threshold (higher removes less)"),
-    control("dust-uniformity", "Dust uniformity", G::Advanced, W::Gray, K::Number(0.0..=30.0, |a| a.dust_args.dust_uniformity), "Contrast required over the speck's surroundings (higher spares highlights); 0: off"),
-    control("dust-warn", "Dusty over %", G::Advanced, W::Infrared, K::Number(0.0..=10.0, |a| a.dust_warn as f32), "Mark frames with more than this percent repaired by infrared (clean rolls: 0.2-0.6); 0: off"),
-    control("dust-warn-specks", "Dusty over /cm²", G::Advanced, W::Gray, K::Number(0.0..=100.0, |a| a.dust_warn_specks as f32), "Mark frames with more specks removed per cm² (clean rolls: about 5); 0: off"),
+    control("sharpen-radius", "Sharpen µm", G::Advanced, W::Always, K::Number(2.0..=40.0, 1.0, |a| a.sharpen_radius), "Sharpening radius on the film, µm (the V850 resolves about 10)"),
+    control("sharpen-threshold", "Sharpen threshold", G::Advanced, W::Always, K::Number(0.0..=0.1, 0.002, |a| a.sharpen_threshold), "Fainter detail is not sharpened (spares grain and noise)"),
+    control("ice-width", "Infrared mm", G::Advanced, W::Infrared, K::Number(0.1..=1.5, 0.05, |a| a.ice_width as f32), "Infrared cleaning: widest defect removed, mm"),
+    control("ice-threshold", "Infrared threshold", G::Advanced, W::Infrared, K::Number(0.01..=0.3, 0.005, |a| a.ice_threshold), "Infrared cleaning: drop in infrared that marks a defect"),
+    control("dust-size", "Dust mm", G::Advanced, W::Gray, K::Number(0.1..=2.0, 0.05, |a| a.dust_args.dust_size as f32), "Largest speck removed, mm"),
+    control("dust-strength", "Dust strength", G::Advanced, W::Gray, K::Number(1.0..=20.0, 0.5, |a| a.dust_args.dust_strength), "Detection threshold (higher removes less)"),
+    control("dust-uniformity", "Dust uniformity", G::Advanced, W::Gray, K::Number(0.0..=30.0, 1.0, |a| a.dust_args.dust_uniformity), "Contrast required over the speck's surroundings (higher spares highlights); 0: off"),
+    control("dust-warn", "Dusty over %", G::Advanced, W::Infrared, K::Number(0.0..=10.0, 0.1, |a| a.dust_warn as f32), "Mark frames with more than this percent repaired by infrared (clean rolls: 0.2-0.6); 0: off"),
+    control("dust-warn-specks", "Dusty over /cm²", G::Advanced, W::Gray, K::Number(0.0..=100.0, 1.0, |a| a.dust_warn_specks as f32), "Mark frames with more specks removed per cm² (clean rolls: about 5); 0: off"),
     control("black", "Black level", G::Advanced, W::Color, K::Text(black, "r,g,b"), "What the opaque holder reads, measured on the preview when scanned here"),
     control("base", "Film base", G::Advanced, W::Always, K::Text(base, "measured"), "Film base transmission: one value (B&W) or r,g,b; empty: measured on the roll"),
 ];
 
 /// The exposure sliders' range, stops.
 const EXPOSURE: RangeInclusive<f32> = -3.0..=8.0;
+
+/// The exposure's step for the keys and the wheel, stops.
+const EXPOSURE_STEP: f32 = 0.1;
+
+/// A step with Shift held, of the setting's step.
+pub(super) const FINE: f32 = 0.2;
+
+/// The name of setting `key` on the panel.
+pub(super) fn label_of(key: &str) -> &'static str {
+    if key == "exposure" {
+        return "Exposure";
+    }
+    CONTROLS.iter().find(|c| c.key == key).map_or("", |c| c.label)
+}
+
+/// Whether `key` is moved by steps (the keys, the wheel): a number.
+pub(super) fn stepped(key: &str) -> bool {
+    key == "exposure" || CONTROLS.iter().any(|c| c.key == key && matches!(c.kind, Kind::Number(..)))
+}
+
+/// Settings that are a frame's own but not copied to another frame: the
+/// picture drawn by hand is that frame's.
+const NOT_COPIED: &[&str] = &["picture"];
 
 /// The hint of a frame's ticks.
 const OWN: &str = "Ticked: this frame's own value (changing the value ticks it); untick for the roll's";
@@ -202,22 +226,25 @@ impl App {
     /// taken from the roll, drawn weak (still editable: a change makes it
     /// the frame's own). Returns the new value when it changed (`None`
     /// inside: unset).
-    fn widget(&mut self, ui: &mut egui::Ui, c: &Control, args: &ConvertArgs, frame: Option<u32>, inherited: bool, label: egui::Id) -> Option<Option<toml::Value>> {
+    fn widget(&mut self, ui: &mut egui::Ui, c: &Control, args: &ConvertArgs, frame: Option<u32>, inherited: bool, label: egui::Id) -> (Option<Option<toml::Value>>, egui::Rect) {
         let mut out = None;
-        ui.scope(|ui| {
-            if inherited {
-                weak(ui);
-            }
-            self.widget_inner(ui, c, args, frame, label, &mut out);
-        });
-        out
+        let rect = ui
+            .scope(|ui| {
+                if inherited {
+                    weak(ui);
+                }
+                self.widget_inner(ui, c, args, frame, label, &mut out);
+            })
+            .response
+            .rect;
+        (out, rect)
     }
 
     fn widget_inner(&mut self, ui: &mut egui::Ui, c: &Control, args: &ConvertArgs, frame: Option<u32>, label: egui::Id, out: &mut Option<Option<toml::Value>>) {
         match &c.kind {
-            Kind::Number(range, get) => {
+            Kind::Number(range, _, get) => {
                 let mut v = get(args);
-                if ui.add(slider(&mut v, range.clone())).labelled_by(label).on_hover_text(c.hint).changed() {
+                if pointer_slider(ui, slider(&mut v, range.clone()), label).on_hover_text(c.hint).changed() {
                     *out = Some(Some(toml::Value::Float(round(v))));
                 }
             }
@@ -251,7 +278,7 @@ impl App {
                     for (k, name) in ["R", "G", "B"].iter().enumerate() {
                         ui.horizontal(|ui| {
                             let l = ui.label(*name);
-                            moved |= ui.add(slider(&mut v[k], range.clone()).step_by(0.01)).labelled_by(l.id).on_hover_text(c.hint).changed();
+                            moved |= pointer_slider(ui, slider(&mut v[k], range.clone()).step_by(0.01), l.id).on_hover_text(c.hint).changed();
                         });
                     }
                 });
@@ -293,25 +320,154 @@ impl App {
         }
     }
 
+    /// The name of setting `key` at the start of its row, its shortcut
+    /// letter after it: a number clicked becomes the active setting (↑/↓
+    /// and the wheel move it), highlighted.
+    fn name(&mut self, ui: &mut egui::Ui, key: &'static str, label: &str, hint: &str) -> egui::Response {
+        let bg = ui.painter().add(egui::Shape::Noop);
+        let row = ui.horizontal(|ui| {
+            let r = ui.add(egui::Label::new(label).sense(egui::Sense::click())).on_hover_text(hint);
+            if let Some(l) = keys::letter(key) {
+                ui.weak(l);
+            }
+            r
+        });
+        self.activate(ui, key, &row.inner, bg, row.response.rect);
+        row.inner
+    }
+
+    /// A frame's tick of setting `key` (its own value, or the roll's), its
+    /// shortcut letter after it; clicked, the setting becomes the active
+    /// one, as [`App::name`].
+    fn own_box(&mut self, ui: &mut egui::Ui, key: &'static str, label: &str, on: &mut bool, hint: &str) -> egui::Response {
+        let bg = ui.painter().add(egui::Shape::Noop);
+        let row = ui.horizontal(|ui| {
+            let r = ui.checkbox(on, label).on_hover_text(hint);
+            if let Some(l) = keys::letter(key) {
+                ui.weak(l);
+            }
+            r
+        });
+        self.activate(ui, key, &row.inner, bg, row.response.rect);
+        row.inner
+    }
+
+    fn activate(&mut self, ui: &egui::Ui, key: &'static str, name: &egui::Response, bg: egui::layers::ShapeIdx, rect: egui::Rect) {
+        if !stepped(key) {
+            return;
+        }
+        if name.clicked() {
+            self.active = key;
+        }
+        if self.active == key {
+            let fill = ui.visuals().selection.bg_fill.gamma_multiply(0.45);
+            ui.painter().set(bg, egui::Shape::rect_filled(rect.expand(2.0), 3.0, fill));
+        }
+    }
+
+    /// The steps the wheel turned over `rect` this frame (a notch a step,
+    /// Shift: [`FINE`]), the scroll taken from the panel; none while the
+    /// panel is scrolling (the pointer only passing over the row).
+    fn wheel_over(&mut self, ui: &egui::Ui, rect: egui::Rect) -> f32 {
+        if !ui.rect_contains_pointer(rect) || self.panel_scrolled.is_some_and(|t| t.elapsed() < WHEEL_GRACE) {
+            return 0.0;
+        }
+        // Notches, a fine one FINE of a notch (Shift).
+        let notches: f32 = ui.input(|i| {
+            i.events
+                .iter()
+                .filter_map(|e| match e {
+                    egui::Event::MouseWheel { unit, delta, modifiers, .. } if !modifiers.command => {
+                        let d = delta.x + delta.y;
+                        let n = match unit {
+                            egui::MouseWheelUnit::Line => d,
+                            egui::MouseWheelUnit::Point => d / LINE_POINTS,
+                            egui::MouseWheelUnit::Page => d * 5.0,
+                        };
+                        Some(if modifiers.shift { n * FINE } else { n })
+                    }
+                    _ => None,
+                })
+                .sum()
+        });
+        ui.ctx().input_mut(|i| i.smooth_scroll_delta = egui::Vec2::ZERO);
+        // Whole steps of the fine step: a touchpad's small moves add up.
+        self.wheel += notches / FINE;
+        let fine_steps = self.wheel.trunc();
+        self.wheel -= fine_steps;
+        fine_steps * FINE
+    }
+
+    /// The value of a number setting (or the exposure) for the roll, or
+    /// frame `i`'s (its own, else what it gets), its range and step.
+    fn number(&self, frame: Option<usize>, key: &str) -> Option<(f32, RangeInclusive<f32>, f32)> {
+        let res = self.resolved.as_ref().ok()?;
+        let n = frame.map(|i| self.frames[i].number);
+        let args = n.and_then(|n| res.frames.get(&n)).unwrap_or(&res.roll);
+        if key == "exposure" {
+            let roll_auto = self.analysis.as_ref().map_or(0.0, |a| a.analysis.exposure);
+            let v = match frame {
+                None => res.roll.exposure.0.unwrap_or(roll_auto),
+                Some(i) => {
+                    let own = n.and_then(|n| self.settings.frames.get(&n)).is_some_and(|t| t.contains_key("exposure"));
+                    args.exposure.0.filter(|_| own).unwrap_or_else(|| self.frame_exposure(i, roll_auto))
+                }
+            };
+            return Some((v, EXPOSURE, EXPOSURE_STEP));
+        }
+        match &CONTROLS.iter().find(|c| c.key == key)?.kind {
+            Kind::Number(range, step, get) => Some((get(args), range.clone(), *step)),
+            _ => None,
+        }
+    }
+
+    /// The exposure frame `i` is rendered with.
+    fn frame_exposure(&self, i: usize, roll: f32) -> f32 {
+        self.analysis.as_ref().map_or(roll, |a| a.of_frame(self.item_of(i)).exposure)
+    }
+
+    /// Move a number setting (or the exposure) `steps` of its step, for the
+    /// roll or frame `i` (which then has it as its own). Gives the new
+    /// value, if it changed.
+    pub(super) fn step_setting(&mut self, frame: Option<usize>, key: &str, steps: f32) -> Option<f32> {
+        let (v, range, step) = self.number(frame, key)?;
+        let new = round((v + steps * step).clamp(*range.start(), *range.end())) as f32;
+        let own = frame.is_none_or(|i| self.settings.frames.get(&self.frames[i].number).is_some_and(|t| t.contains_key(key)));
+        if new == v && own {
+            return None;
+        }
+        self.set(frame.map(|i| self.frames[i].number), key, Some(toml::Value::Float(round(new))));
+        Some(new)
+    }
+
     /// The roll's rows of the settings in `which` group.
     fn roll_rows(&mut self, ui: &mut egui::Ui, roll: &ConvertArgs, film: Film, which: Group) -> Option<&'static str> {
         let mut changed = None;
         for c in CONTROLS.iter().filter(|c| c.group == which && film.shows(c.when)) {
-            let label = ui.label(c.label).on_hover_text(c.hint);
-            if let Some(v) = self.widget(ui, c, roll, None, false, label.id) {
+            let label = self.name(ui, c.key, c.label, c.hint);
+            let (v, rect) = self.widget(ui, c, roll, None, false, label.id);
+            if let Some(v) = v {
                 self.set(None, c.key, v);
                 changed = Some(c.key);
             }
-            if self.settings.roll.contains_key(c.key) && ui.small_button("reset").on_hover_text("Back to the default").clicked() {
+            let set = self.settings.roll.contains_key(c.key);
+            if set && (label.double_clicked() || ui.small_button("reset").on_hover_text("Back to the default (or double-click the name)").clicked()) {
                 self.set(None, c.key, None);
                 self.texts.remove(&text_key(None, c.key));
                 changed = Some(c.key);
+            }
+            if matches!(c.kind, Kind::Number(..)) {
+                let steps = self.wheel_over(ui, label.rect.union(rect));
+                if steps != 0.0 && self.step_setting(None, c.key, steps).is_some() {
+                    changed = Some(c.key);
+                }
             }
             ui.end_row();
         }
         changed
     }
 
+    /// The Settings tab: the whole roll's, or the selected frame's.
     pub(super) fn settings_panel(&mut self, ui: &mut egui::Ui) {
         let Ok(res) = &self.resolved else {
             let e = self.resolved.as_ref().err().cloned().unwrap_or_default();
@@ -320,7 +476,23 @@ impl App {
         };
         let roll = res.roll.clone();
         let film = self.film();
-        ui.heading("Roll");
+        let frame = self.selected.and_then(|i| self.frames.get(i)).map(|f| f.number);
+        if frame.is_none() {
+            self.target = Target::Roll;
+        }
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut self.target, Target::Roll, "Whole roll").on_hover_text("The settings of every frame (V)");
+            ui.add_enabled_ui(frame.is_some(), |ui| {
+                let text = frame.map_or("Frame".to_string(), |n| format!("Frame {n}"));
+                ui.selectable_value(&mut self.target, Target::Frame, text).on_hover_text("The selected frame's own settings, over the roll's (V)");
+            });
+        });
+        ui.separator();
+        let auto_exposure = self.analysis.as_ref().map_or(0.0, |a| a.analysis.exposure);
+        if self.target == Target::Frame {
+            self.frame_panel(ui, auto_exposure, film);
+            return;
+        }
         if let Some(an) = &self.analysis {
             ui.label(format!("exposure {:+.2} stops{}", an.analysis.exposure, if roll.exposure.0.is_none() { " (auto)" } else { "" }));
             if roll.per_frame {
@@ -329,7 +501,6 @@ impl App {
                 ui.label(format!("picture {w:.1} x {h:.1} mm"));
             }
         }
-        let auto_exposure = self.analysis.as_ref().map_or(0.0, |a| a.analysis.exposure);
         let mut changed = None;
         // Its rows depend on the film: a grid of their own (a grid keeps
         // its rows' heights).
@@ -342,10 +513,10 @@ impl App {
                 ui.end_row();
                 if group == Group::Tone {
                     // Exposure: auto, or stops.
-                    let exposure = ui.label("Exposure");
+                    let exposure = self.name(ui, "exposure", "Exposure", "Stops of exposure; auto: the roll's analysis");
                     let mut auto = roll.exposure.0.is_none();
                     let mut stops = roll.exposure.0.unwrap_or(auto_exposure);
-                    ui.horizontal(|ui| {
+                    let row = ui.horizontal(|ui| {
                         if ui.checkbox(&mut auto, "auto").changed() {
                             let v = if auto { None } else { Some(toml::Value::Float(round(stops))) };
                             self.set(None, "exposure", v);
@@ -356,13 +527,21 @@ impl App {
                             if auto {
                                 weak(ui);
                             }
-                            ui.add(slider(&mut stops, EXPOSURE).step_by(0.05).fixed_decimals(2)).labelled_by(exposure.id)
+                            pointer_slider(ui, slider(&mut stops, EXPOSURE).step_by(0.05).fixed_decimals(2), exposure.id)
                         });
                         if r.inner.changed() {
                             self.set(None, "exposure", Some(toml::Value::Float(round(stops))));
                             changed = Some("exposure");
                         }
                     });
+                    if exposure.double_clicked() && !auto {
+                        self.set(None, "exposure", None);
+                        changed = Some("exposure");
+                    }
+                    let steps = self.wheel_over(ui, exposure.rect.union(row.response.rect));
+                    if steps != 0.0 && self.step_setting(None, "exposure", steps).is_some() {
+                        changed = Some("exposure");
+                    }
                     ui.end_row();
                 }
                 changed = self.roll_rows(ui, &roll, film, group).or(changed);
@@ -376,8 +555,6 @@ impl App {
         if let Some(key) = changed {
             self.setting_changed(key, None);
         }
-        ui.separator();
-        self.frame_panel(ui, auto_exposure, film);
         ui.separator();
         egui::CollapsingHeader::new("Export").default_open(true).show(ui, |ui| self.export_panel(ui));
     }
@@ -550,40 +727,49 @@ impl App {
 
     /// The frame's rows of the settings `c` passes: each one its own (a
     /// checkbox) or the roll's.
-    fn frame_rows(&mut self, ui: &mut egui::Ui, n: u32, fa: &ConvertArgs, film: Film, keep: impl Fn(&Control) -> bool) -> Option<&'static str> {
+    fn frame_rows(&mut self, ui: &mut egui::Ui, i: usize, fa: &ConvertArgs, film: Film, keep: impl Fn(&Control) -> bool) -> Option<&'static str> {
+        let n = self.frames[i].number;
         let own = self.settings.frames.get(&n).cloned().unwrap_or_default();
         let mut changed = None;
         for c in CONTROLS.iter().filter(|c| PER_FRAME.contains(&c.key) && film.shows(c.when) && keep(c)) {
             let mut on = own.contains_key(c.key);
-            let check = ui.checkbox(&mut on, c.label).on_hover_text(format!("{}\n{OWN}", c.hint));
+            let check = self.own_box(ui, c.key, c.label, &mut on, &format!("{}\n{OWN}", c.hint));
             if check.changed() {
-                let v = if on {
-                    // Its own value: the roll's, until changed.
-                    match &c.kind {
-                        Kind::Number(_, get) => Some(toml::Value::Float(round(get(fa)))),
-                        Kind::Switch(get) => Some(toml::Value::Boolean(get(fa))),
-                        Kind::Choice(_, default) => Some(toml::Value::String(self.text_of(Some(n), c.key).unwrap_or_else(|| default.to_string()))),
-                        Kind::Rgb(_, get) => {
-                            let v = get(fa).unwrap_or([0.0; 3]);
-                            Some(toml::Value::String(format!("{},{},{}", v[0], v[1], v[2])))
-                        }
-                        Kind::Text(..) => self.text_of(Some(n), c.key).map(toml::Value::String),
-                    }
-                } else {
-                    None
-                };
+                let v = if on { self.own_value(n, c, fa) } else { None };
                 self.set(Some(n), c.key, v);
                 self.texts.remove(&text_key(Some(n), c.key));
                 changed = Some(c.key);
             }
             // Changed without the tick first: the change makes it its own.
-            if let Some(v) = self.widget(ui, c, fa, Some(n), !on, check.id) {
+            let (v, rect) = self.widget(ui, c, fa, Some(n), !on, check.id);
+            if let Some(v) = v {
                 self.set(Some(n), c.key, v);
                 changed = Some(c.key);
+            }
+            if matches!(c.kind, Kind::Number(..)) {
+                let steps = self.wheel_over(ui, check.rect.union(rect));
+                if steps != 0.0 && self.step_setting(Some(i), c.key, steps).is_some() {
+                    changed = Some(c.key);
+                }
             }
             ui.end_row();
         }
         changed
+    }
+
+    /// Frame `n`'s own value of setting `c` when ticked: the one it gets
+    /// from the roll, until changed.
+    fn own_value(&self, n: u32, c: &Control, fa: &ConvertArgs) -> Option<toml::Value> {
+        match &c.kind {
+            Kind::Number(_, _, get) => Some(toml::Value::Float(round(get(fa)))),
+            Kind::Switch(get) => Some(toml::Value::Boolean(get(fa))),
+            Kind::Choice(_, default) => Some(toml::Value::String(self.text_of(Some(n), c.key).unwrap_or_else(|| default.to_string()))),
+            Kind::Rgb(_, get) => {
+                let v = get(fa).unwrap_or([0.0; 3]);
+                Some(toml::Value::String(format!("{},{},{}", v[0], v[1], v[2])))
+            }
+            Kind::Text(..) => self.text_of(Some(n), c.key).map(toml::Value::String),
+        }
     }
 
     /// The selected frame's own settings: each one on or off.
@@ -597,7 +783,7 @@ impl App {
         let fa = res.frames.get(&n).cloned().unwrap_or_else(|| res.roll.clone());
         let roll = res.roll.clone();
         let own = self.settings.frames.get(&n).cloned().unwrap_or_default();
-        ui.heading(format!("Frame {n}"));
+        ui.label(egui::RichText::new("Ticked: this frame's own value; unticked: the roll's.").weak());
         if let Some(e) = &self.frames[i].error {
             ui.colored_label(ui.visuals().error_fg_color, e);
         }
@@ -622,12 +808,15 @@ impl App {
                 }
             });
         }
-        let frame_exposure = self.analysis.as_ref().map_or(roll_exposure, |a| a.of_frame(self.item_of(i)).exposure);
+        if !own.is_empty() && ui.button("Reset frame").on_hover_text("The roll's settings for this frame (its picture drawn by hand kept)").clicked() {
+            self.reset_frame(i);
+        }
+        let frame_exposure = self.frame_exposure(i, roll_exposure);
         let mut changed = None;
         egui::Grid::new(("frame", film.color)).num_columns(2).show(ui, |ui| {
             let mut on = own.contains_key("exposure");
             let mut stops = fa.exposure.0.filter(|_| on).unwrap_or(frame_exposure);
-            let check = ui.checkbox(&mut on, "Exposure").on_hover_text(OWN);
+            let check = self.own_box(ui, "exposure", "Exposure", &mut on, OWN);
             if check.changed() {
                 self.set(Some(n), "exposure", on.then(|| toml::Value::Float(round(stops))));
                 changed = Some("exposure");
@@ -636,18 +825,22 @@ impl App {
                 if !on {
                     weak(ui);
                 }
-                ui.add(slider(&mut stops, EXPOSURE).step_by(0.05).fixed_decimals(2)).labelled_by(check.id)
+                pointer_slider(ui, slider(&mut stops, EXPOSURE).step_by(0.05).fixed_decimals(2), check.id)
             });
             if r.inner.changed() {
                 self.set(Some(n), "exposure", Some(toml::Value::Float(round(stops))));
                 changed = Some("exposure");
             }
+            let steps = self.wheel_over(ui, check.rect.union(r.response.rect));
+            if steps != 0.0 && self.step_setting(Some(i), "exposure", steps).is_some() {
+                changed = Some("exposure");
+            }
             ui.end_row();
-            changed = self.frame_rows(ui, n, &fa, film, |c| c.group != Group::Advanced).or(changed);
+            changed = self.frame_rows(ui, i, &fa, film, |c| c.group != Group::Advanced).or(changed);
         });
         egui::CollapsingHeader::new("Advanced").id_salt("frame-advanced").show(ui, |ui| {
             egui::Grid::new(("frame-advanced-grid", film.color)).num_columns(2).show(ui, |ui| {
-                changed = self.frame_rows(ui, n, &fa, film, |c| c.group == Group::Advanced).or(changed);
+                changed = self.frame_rows(ui, i, &fa, film, |c| c.group == Group::Advanced).or(changed);
             });
         });
         if let Some(key) = changed {
@@ -656,7 +849,81 @@ impl App {
             self.setting_changed(key, Some(i));
         }
     }
+
+    /// Frame `i` back to the roll's settings, its picture drawn by hand
+    /// kept.
+    pub(super) fn reset_frame(&mut self, i: usize) {
+        let n = self.frames[i].number;
+        let Some(own) = self.settings.frames.get(&n).cloned() else { return };
+        let kept: toml::Table = own.iter().filter(|(k, _)| NOT_COPIED.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
+        self.replace_frame(i, kept);
+    }
+
+    /// The settings copied from frame `i`, as `plenka.toml` has them.
+    pub(super) fn frame_settings_text(&self, i: usize) -> String {
+        let own = self.settings.frames.get(&self.frames[i].number).cloned().unwrap_or_default();
+        let copied: toml::Table = own.into_iter().filter(|(k, _)| !NOT_COPIED.contains(&k.as_str())).collect();
+        toml::to_string(&copied).unwrap_or_default()
+    }
+
+    /// Settings pasted on frame `i` (text as [`App::frame_settings_text`]
+    /// gives it): its own settings become these, its picture kept. An error
+    /// if the text is not a frame's settings.
+    pub(super) fn paste_frame_settings(&mut self, i: usize, text: &str) -> Result<(), String> {
+        let n = self.frames[i].number;
+        let table: toml::Table = text.parse().map_err(|e| format!("not settings: {e}"))?;
+        if let Some(k) = table.keys().find(|k| !PER_FRAME.contains(&k.as_str())) {
+            return Err(format!("{k}: not a frame's setting"));
+        }
+        // Checked as the file would be read.
+        let mut doc = toml::Table::new();
+        doc.insert("frames".into(), toml::Value::Table([(n.to_string(), toml::Value::Table(table.clone()))].into_iter().collect()));
+        plenka_roll::settings_file::SettingsFile::parse(&toml::to_string(&doc).unwrap_or_default(), "the clipboard").map_err(|e| format!("{e:#}"))?;
+        let mut new: toml::Table = table.into_iter().filter(|(k, _)| !NOT_COPIED.contains(&k.as_str())).collect();
+        if let Some(own) = self.settings.frames.get(&n) {
+            new.extend(own.iter().filter(|(k, _)| NOT_COPIED.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())));
+        }
+        self.replace_frame(i, new);
+        Ok(())
+    }
+
+    /// Frame `i`'s own settings replaced: measured again if a setting the
+    /// measurement depends on changed, else rendered again.
+    fn replace_frame(&mut self, i: usize, new: toml::Table) {
+        let n = self.frames[i].number;
+        let old = self.settings.frames.get(&n).cloned().unwrap_or_default();
+        if old == new {
+            return;
+        }
+        // A setting the measurement depends on, if one changed.
+        let measured = REMEASURE.iter().copied().find(|k| old.get(*k) != new.get(*k));
+        if new.is_empty() {
+            self.settings.frames.remove(&n);
+        } else {
+            self.settings.frames.insert(n, new);
+        }
+        self.texts.retain(|k, _| !k.starts_with(&format!("{n}:")));
+        self.setting_changed(measured.unwrap_or_default(), Some(i));
+    }
 }
+
+/// A slider that gives the keyboard back once the pointer is done with it:
+/// the arrows move through the frames and the active setting, not the
+/// slider last dragged.
+fn pointer_slider(ui: &mut egui::Ui, s: egui::Slider<'_>, label: egui::Id) -> egui::Response {
+    let r = ui.add(s).labelled_by(label);
+    if r.drag_stopped() || r.clicked() {
+        r.surrender_focus();
+    }
+    r
+}
+
+/// The wheel's notch, points (egui's line).
+const LINE_POINTS: f32 = 40.0;
+
+/// After the panel scrolled, the wheel goes on scrolling it this long,
+/// even over a slider.
+const WHEEL_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
 
 #[cfg(test)]
 mod tests {
@@ -668,7 +935,7 @@ mod tests {
     fn every_control_is_a_setting() {
         for c in CONTROLS {
             let text = match &c.kind {
-                Kind::Number(range, _) => format!("{} = {}", c.key, range.start().max(0.01)),
+                Kind::Number(range, _, _) => format!("{} = {}", c.key, range.start().max(0.01)),
                 Kind::Switch(_) => format!("{} = true", c.key),
                 Kind::Choice(values, default) => {
                     assert!(values().contains(default), "{}", c.key);

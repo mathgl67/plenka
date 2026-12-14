@@ -133,12 +133,25 @@ fn paint_detail(painter: &egui::Painter, d: &DetailView, center: egui::Pos2, sca
 }
 
 /// A label over the image, at `at` (anchored by `align`).
-fn tag(painter: &egui::Painter, at: egui::Pos2, align: egui::Align2, text: &str) {
+pub(super) fn tag(painter: &egui::Painter, at: egui::Pos2, align: egui::Align2, text: &str) {
     let galley = painter.layout_no_wrap(text.into(), egui::FontId::proportional(13.0), egui::Color32::from_gray(230));
     let r = align.anchor_size(at, galley.size());
     painter.rect_filled(r.expand2(egui::vec2(4.0, 2.0)), 3.0, egui::Color32::from_black_alpha(150));
     painter.galley(r.min, galley, egui::Color32::from_gray(230));
 }
+
+/// What the light table's menu does to a frame.
+#[derive(Clone, Copy)]
+enum FrameAction {
+    TurnLeft,
+    TurnRight,
+    Copy,
+    Paste,
+    Reset,
+}
+
+/// The light table's frames, smallest and largest, points.
+pub(super) const THUMBS: (f32, f32) = (100.0, 480.0);
 
 /// The smallest picture set by hand, mm.
 const MIN_PICTURE_MM: f64 = 5.0;
@@ -195,10 +208,19 @@ impl App {
             ui.centered_and_justified(|ui| ui.label("Open the folder of a scanned roll (plenka-gui <folder>, or the field above)."));
             return;
         }
+        // Ctrl+wheel (or a pinch): larger or smaller frames.
+        if ui.rect_contains_pointer(ui.max_rect()) {
+            let factor = ui.input(|i| i.zoom_delta());
+            if factor != 1.0 {
+                self.thumb = (self.thumb * factor).clamp(THUMBS.0, THUMBS.1);
+            }
+        }
         let size = egui::vec2(self.thumb, self.thumb);
         let mut clicked = None;
         let mut zoom = false;
+        let mut menu = None;
         let mut visible = Vec::new();
+        let reveal = std::mem::take(&mut self.reveal);
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.spacing_mut().item_spacing = egui::vec2(10.0, 10.0);
             ui.horizontal_wrapped(|ui| {
@@ -227,9 +249,19 @@ impl App {
                     if selected {
                         painter.rect_stroke(rect, 4.0, egui::Stroke::new(2.0, ui.visuals().selection.stroke.color), egui::StrokeKind::Inside);
                     }
-                    // The frame's number, and a dot when it has settings of its own.
-                    let own = self.settings.frames.contains_key(&f.number);
-                    let label = if own { format!("{} •", f.number) } else { f.number.to_string() };
+                    if selected && reveal {
+                        resp.scroll_to_me(None);
+                    }
+                    // The frame's number, a dot when it has settings of its
+                    // own, and its own rotation.
+                    let own = self.settings.frames.get(&f.number);
+                    let mut label = f.number.to_string();
+                    if own.is_some() {
+                        label.push_str(" •");
+                    }
+                    if let Some(r) = own.and_then(|t| t.get("rotate")) {
+                        label.push_str(&format!(" {}°", super::value_text(r)));
+                    }
                     let galley = painter.layout_no_wrap(label, egui::FontId::proportional(13.0), egui::Color32::from_gray(220));
                     let at = rect.left_top() + egui::vec2(6.0, 4.0);
                     painter.rect_filled(egui::Rect::from_min_size(at - egui::vec2(3.0, 1.0), galley.size() + egui::vec2(6.0, 2.0)), 3.0, egui::Color32::from_black_alpha(150));
@@ -247,9 +279,24 @@ impl App {
                         None => f.path.display().to_string(),
                     };
                     let resp = resp.on_hover_text(hover);
-                    if resp.clicked() {
+                    if resp.clicked() || resp.secondary_clicked() {
                         clicked = Some(i);
                     }
+                    resp.context_menu(|ui| {
+                        let items = [
+                            (FrameAction::TurnLeft, "Turn left", "Shift+R"),
+                            (FrameAction::TurnRight, "Turn right", "R"),
+                            (FrameAction::Copy, "Copy settings", "Ctrl+C"),
+                            (FrameAction::Paste, "Paste settings", "Ctrl+V"),
+                            (FrameAction::Reset, "Reset frame settings", ""),
+                        ];
+                        for (action, text, keys) in items {
+                            if ui.add(egui::Button::new(text).shortcut_text(keys)).clicked() {
+                                menu = Some((i, action));
+                                ui.close();
+                            }
+                        }
+                    });
                     if resp.double_clicked() {
                         zoom = true;
                     }
@@ -261,9 +308,24 @@ impl App {
             self.select(i);
         }
         if zoom {
-            self.view.open = true;
-            self.view.look = Look::default();
+            self.open_view();
         }
+        if let Some((i, action)) = menu {
+            self.select(i);
+            match action {
+                FrameAction::TurnLeft => self.turn(i, -1),
+                FrameAction::TurnRight => self.turn(i, 1),
+                FrameAction::Copy => self.copy_frame(ui.ctx(), i),
+                // The system's clipboard, read in the next frame.
+                FrameAction::Paste => ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestPaste),
+                FrameAction::Reset => self.reset_frame(i),
+            }
+        }
+    }
+    /// The selected frame large, whole.
+    pub(super) fn open_view(&mut self) {
+        self.view.open = true;
+        self.view.look = Look::default();
     }
     /// What the frame view shows of frame `i`: its render, unless the
     /// preview is newer (it comes first after a change).
@@ -309,12 +371,13 @@ impl App {
                 self.view.open = false;
             }
             ui.separator();
-            if ui.add_enabled(i > 0, egui::Button::new("‹")).on_hover_text("Previous frame (←)").clicked() || (key(egui::Key::ArrowLeft) && i > 0) {
+            // The arrows are the roll screen's (keys.rs).
+            if ui.add_enabled(i > 0, egui::Button::new("‹")).on_hover_text("Previous frame (Left arrow)").clicked() {
                 go = Some(i - 1);
             }
             ui.label(format!("Frame {}", self.frames[i].number));
             let last = i + 1 >= self.frames.len();
-            if ui.add_enabled(!last, egui::Button::new("›")).on_hover_text("Next frame (→)").clicked() || (key(egui::Key::ArrowRight) && !last) {
+            if ui.add_enabled(!last, egui::Button::new("›")).on_hover_text("Next frame (Right arrow)").clicked() {
                 go = Some(i + 1);
             }
             ui.separator();
@@ -328,10 +391,11 @@ impl App {
                 self.view.look = Look { scan, ..Look::default() };
             }
             ui.separator();
-            if ui.button("Fit").on_hover_text("F").clicked() || key(egui::Key::F) {
+            // F, 1, + and − are the canvas'.
+            if ui.button("Fit").on_hover_text("The whole image (F); zoom with the wheel or + -").clicked() {
                 scale_to = Some(None);
             }
-            if ui.button("100%").on_hover_text("One pixel of the image per pixel of the screen (1)").clicked() || key(egui::Key::Num1) {
+            if ui.button("100%").on_hover_text("One pixel of the image per pixel of the screen (1)").clicked() {
                 scale_to = Some(Some(1.0 / ppp));
             }
             if !self.view.look.scan {

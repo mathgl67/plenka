@@ -298,10 +298,11 @@ plenka-gui               # scan a new roll
 
 `plenka-gui` shows a scanned roll on a light table. Each frame appears
 once it is measured, at first on its own analysis (dimmed), then on the
-roll's once all are measured. The panel on the right sets the roll and,
-for the selected frame, what it does differently: a frame's control shows
-the roll's value faintly, and changing it (or ticking it) gives the frame
-its own value; untick it to take the roll's again. Moving the exposure
+roll's once all are measured. The panel on the right sets the whole
+roll (**Whole roll**) or, with **Frame N**, what the selected frame does
+differently (V switches): a frame's control shows the roll's value
+faintly, and changing it (or ticking it) gives the frame its own value;
+untick it to take the roll's again (**Reset frame** unticks them all). Moving the exposure
 slider turns the automatic exposure off (tick **auto** to go back). Every option of `plenka convert` that changes the
 positives has a control there, by group: tone (exposure, contrast, local
 tone, shoulder), color (saturation, balance), geometry (rotation, mirror,
@@ -326,7 +327,8 @@ frames' previews wait for the light table, where the frames in view are
 rendered first. Scroll to
 zoom around the pointer, drag to move, double-click (or **100%**, key 1)
 for one pixel of the image per pixel of the screen, **Fit** (F) for the
-whole frame; ← and → go to the previous and next frame. **Compare** (C)
+whole frame, + and - zoom in and out, Space and a drag move the view; the
+left and right arrows go to the previous and next frame. **Compare** (C)
 shows before and after: on the left the frame as it was before the first
 change since the frame view showed it, on the right as it is now, at the
 same zoom; drag the line between them. **Set as before** takes the frame
@@ -365,6 +367,29 @@ the strips' turn (`--contact-turn`). It shows where the files go.
 a folder on the command line, the interface starts on **Scan**, for a new
 roll. It keeps the scan's settings and its window's size.
 
+### Keyboard and mouse
+
+A few keys do most of the work on a roll; **?** in the top bar (or F1)
+lists them all. They act unless text is being typed.
+
+| Key | Does |
+|---|---|
+| Left, Right, Home, End | previous, next, first, last frame (light table and frame view) |
+| Enter, Escape | the selected frame large, back to the light table |
+| E, T, S, L | make Exposure, Contrast, Saturation or Local tone the active setting, highlighted in the panel (or click any setting's name) |
+| Up, Down | move the active setting a step (Shift: a fifth of a step), for the whole roll or the frame, as the panel shows |
+| V | the whole roll's settings, or the selected frame's |
+| R, Shift+R | turn the selected frame a quarter turn right, left (its own rotation) |
+| Ctrl+C, Ctrl+V | copy the selected frame's own settings (as `plenka.toml` text), paste them on another frame (its picture drawn by hand kept) |
+| Ctrl+Z, Ctrl+Shift+Z | undo, redo |
+
+The mouse wheel over a setting moves it a step a notch (Shift: a fine
+step); the panel goes on scrolling when the wheel was scrolling it. A
+double-click on a setting's name sets the roll's back to its default. A
+right click on a frame of the light table turns it, copies or pastes its
+settings, or resets them. Ctrl+wheel makes the light table's frames larger
+or smaller. A short note over the view says what a key did.
+
 **Scan** scans a roll in the holder, as `plenka scan-frames` does. Set
 the roll's folder (**Browse…** chooses or creates it; the screen shows
 the files' names and the frame the batch starts at), the film, where it
@@ -375,8 +400,9 @@ each frame and the shortest frame, `--margin` and `--min-frame`), then
 **Preview**: the holder, with
 the frames found drawn and numbered. Drag a frame to move it, its edges
 to resize it, or drag on the holder to draw one detection missed; Delete
-removes the selected one. Scroll to zoom, drag with the right (or
-middle) button to move the view. **Scan N frames** scans them into the folder, numbered on
+removes the selected one, the arrows move it 0.1 mm (1 mm with Shift).
+Scroll (or + and -) to zoom, drag with Space held, or with the right (or
+middle) button, to move the view. **Scan N frames** scans them into the folder, numbered on
 after the scans already there (a second strip is the next batch); the
 holder's black level and the format chosen go into `plenka.toml`. The
 roll opens on the light table with the first frame, and each next frame

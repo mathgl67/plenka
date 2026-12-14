@@ -10,6 +10,7 @@
 
 mod history;
 mod information;
+mod keys;
 mod settings_panel;
 #[cfg(test)]
 mod tests;
@@ -60,6 +61,16 @@ enum Tab {
     #[default]
     Settings,
     Information,
+}
+
+/// Whose settings the Settings tab shows, and the keys and the wheel
+/// change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+enum Target {
+    #[default]
+    Roll,
+    /// The selected frame's own.
+    Frame,
 }
 
 /// An export under way or finished.
@@ -132,6 +143,21 @@ pub struct App {
     /// The rolls opened, the latest first.
     recent: Vec<PathBuf>,
     export: Option<Export>,
+    /// Whose settings are edited: the roll's or the selected frame's.
+    target: Target,
+    /// The setting ↑/↓ move (a number, or "exposure").
+    active: &'static str,
+    /// The wheel's turn over a setting not yet a whole step.
+    wheel: f32,
+    /// When the settings panel last scrolled, and where it was.
+    panel_scrolled: Option<Instant>,
+    panel_offset: f32,
+    /// The keyboard and mouse help shown.
+    help: bool,
+    /// What a key just did, shown a moment over the view.
+    toast: Option<(String, Instant)>,
+    /// The light table scrolls to the selected frame (moved by the keys).
+    reveal: bool,
 }
 
 impl App {
@@ -177,6 +203,14 @@ impl App {
             thumb: 220.0,
             log: Vec::new(),
             export: None,
+            target: Target::default(),
+            active: "exposure",
+            wheel: 0.0,
+            panel_scrolled: None,
+            panel_offset: 0.0,
+            help: false,
+            toast: None,
+            reveal: false,
         };
         app.scan.choose(kept.scan);
         // Without a roll to open, a new one is to be scanned.
@@ -667,11 +701,14 @@ impl App {
                 self.recompute(ui.ctx());
             }
             self.history_menu(ui);
+            if ui.button("?").on_hover_text("Keyboard and mouse (F1)").clicked() {
+                self.help = !self.help;
+            }
             self.save_state(ui);
             ui.separator();
             self.export_controls(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let size = ui.add(egui::Slider::new(&mut self.thumb, 100.0..=480.0).show_value(false));
+                let size = ui.add(egui::Slider::new(&mut self.thumb, views::THUMBS.0..=views::THUMBS.1).show_value(false)).on_hover_text("The frames' size on the light table (Ctrl+wheel)");
                 let label = ui.label("Size");
                 size.labelled_by(label.id);
             });
@@ -897,9 +934,11 @@ impl eframe::App for App {
         }
         self.autosave(&ctx);
         self.undo_keys(&ctx);
+        self.shortcuts(&ctx);
         self.render_stale(&ctx);
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
         egui::Panel::bottom("log").show(ui, |ui| self.log_panel(ui));
+        self.help_window(&ctx);
         if self.screen == Screen::Scan {
             egui::Panel::right("scan").default_size(320.0).show(ui, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| self.scan.controls(ui, &self.tx));
@@ -913,12 +952,22 @@ impl eframe::App for App {
                 ui.selectable_value(&mut self.tab, Tab::Information, "Information");
             });
             ui.separator();
-            egui::ScrollArea::vertical().show(ui, |ui| match self.tab {
+            let out = egui::ScrollArea::vertical().show(ui, |ui| match self.tab {
                 Tab::Settings => self.settings_panel(ui),
                 Tab::Information => self.information_panel(ui),
             });
+            if out.state.clamped_offset().y != self.panel_offset {
+                (self.panel_offset, self.panel_scrolled) = (out.state.clamped_offset().y, Some(Instant::now()));
+            }
         });
         self.request_detail(&ctx);
-        egui::CentralPanel::default().show(ui, |ui| if self.view.open { self.frame_view(ui) } else { self.light_table(ui) });
+        egui::CentralPanel::default().show(ui, |ui| {
+            if self.view.open {
+                self.frame_view(ui)
+            } else {
+                self.light_table(ui)
+            }
+            self.show_toast(ui);
+        });
     }
 }

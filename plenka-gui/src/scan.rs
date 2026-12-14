@@ -177,6 +177,12 @@ impl ScanScreen {
         }
     }
 
+    /// How the preview is looked at.
+    #[cfg(test)]
+    pub fn zoom(&self) -> Zoom {
+        self.zoom
+    }
+
     /// Whether a preview is shown.
     pub fn previewed(&self) -> bool {
         self.shown.is_some()
@@ -427,7 +433,7 @@ impl ScanScreen {
             if n > 0 {
                 ui.label(if first > 1 { format!("Frames {first} to {} of the roll", first + n - 1) } else { format!("{n} frames") });
             }
-            ui.label(egui::RichText::new("Drag a frame to move it, its edges to resize it; drag on the holder to add one; Delete removes the selected one. Scroll to zoom, drag with the right button to move the view.").weak());
+            ui.label(egui::RichText::new("Drag a frame to move it, its edges to resize it; drag on the holder to add one; Delete removes the selected one, the arrows move it (Shift: 1 mm). Scroll or + - to zoom; drag with Space held or the right button to move the view.").weak());
             if let Some(i) = self.selected.filter(|&i| i < self.areas.len()) {
                 let (_, _, w, h) = self.areas[i];
                 ui.horizontal(|ui| {
@@ -506,12 +512,23 @@ impl ScanScreen {
         if idle {
             self.editor.edit(ui, &resp, &at, &mut self.areas, &mut self.selected);
         }
-        if idle
-            && !ui.ctx().egui_wants_keyboard_input()
+        let keys = idle && !ui.ctx().egui_wants_keyboard_input();
+        if keys
             && ui.input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace))
             && let Some(i) = self.selected
         {
             self.remove(i);
+        }
+        // The arrows move the selected frame: 0.1 mm, 1 mm with Shift.
+        if keys && let Some(i) = self.selected.filter(|&i| i < self.areas.len()) {
+            let (dx, dy) = ui.input_mut(|inp| {
+                let mm = if inp.modifiers.shift { 1.0 } else { 0.1 };
+                let mut n = |k| inp.count_and_consume_key(egui::Modifiers::NONE, k) as f64 * mm;
+                (n(egui::Key::ArrowRight) - n(egui::Key::ArrowLeft), n(egui::Key::ArrowDown) - n(egui::Key::ArrowUp))
+            });
+            if dx != 0.0 || dy != 0.0 {
+                self.areas[i] = crate::rects::moved(self.areas[i], (dx, dy), size_mm);
+            }
         }
         let first = self.prefix.as_ref().map_or(1, |p| p.1);
         let scanning = match self.job {
