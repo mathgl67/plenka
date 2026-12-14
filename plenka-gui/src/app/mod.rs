@@ -303,6 +303,7 @@ impl App {
     /// The settings changed: resolve them and render again (`frame`: only
     /// that frame's preview changed).
     fn changed(&mut self, frame: Option<usize>) {
+        self.keep_before();
         self.resolve();
         self.stale = match (self.stale, frame) {
             (None, Some(i)) => Some(Some(i)),

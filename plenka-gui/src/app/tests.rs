@@ -168,6 +168,46 @@ fn the_frame_view() {
     std::fs::remove_dir_all(&d).unwrap();
 }
 
+/// Before and after: the frame as it was before the first change since
+/// it was shown, kept through the next changes; Set as before takes the
+/// frame as it is; another frame starts again.
+#[test]
+fn before_and_after() {
+    let d = synthetic_roll("before", 3);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(1);
+    h.state_mut().view.open = true;
+    settle(&mut h);
+    assert!(h.state().view.before.is_none());
+    h.get_by_label("Compare").click();
+    h.run_steps(2);
+    assert!(h.state().view.compare);
+    let first = h.state().view.detail.as_ref().map(|d| d.generation).expect("rendered");
+    let change = |h: &mut Harness<'_, App>, v: f64| {
+        h.state_mut().set(None, "contrast", Some(toml::Value::Float(v)));
+        h.state_mut().changed(Some(1));
+        settle(h);
+    };
+    change(&mut h, 0.3);
+    let gens = |h: &Harness<'_, App>| (h.state().view.before.as_ref().map(|b| (b.index, b.generation)), h.state().view.detail.as_ref().map(|d| d.generation));
+    let (before, now) = gens(&h);
+    assert_eq!(before, Some((1, first)));
+    assert!(now > Some(first));
+    change(&mut h, 0.5);
+    assert_eq!(gens(&h).0, Some((1, first)), "kept through the next change");
+    h.get_by_label("Set as before").click();
+    h.run_steps(2);
+    let (before, now) = gens(&h);
+    assert_eq!(before.map(|b| b.1), now);
+    h.get_by_label("›").click();
+    h.run_steps(2);
+    assert!(h.state().view.before.is_none() && h.state().view.compare);
+    h.get_by_label("Light table").click();
+    h.run_steps(2);
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
 /// The frame view renders what the zoom shows: reduced while the whole
 /// frame fits, at full size close up.
 #[test]
@@ -434,6 +474,12 @@ fn shots() {
     h.get_by_label("100%").click();
     h.run_steps(2);
     shot(&mut h, "6-frame-100");
+    h.get_by_label("Fit").click();
+    h.state_mut().set(None, "contrast", Some(toml::Value::Float(0.4)));
+    h.state_mut().changed(None);
+    h.get_by_label("Compare").click();
+    settle(&mut h);
+    shot(&mut h, "6b-compare");
     h.get_by_label("Negative").click();
     h.run_steps(2);
     shot(&mut h, "7-negative");

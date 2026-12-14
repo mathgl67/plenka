@@ -8,7 +8,9 @@ use eframe::egui;
 use plenka_roll::settings::AreaMm;
 
 /// A frame rendered for the frame view, as textures: at full size, or
-/// reduced for the screen.
+/// reduced for the screen (or the light table's preview). A clone shares
+/// the textures.
+#[derive(Clone)]
 pub(super) struct DetailView {
     pub(super) index: usize,
     pub(super) generation: u64,
@@ -52,6 +54,15 @@ pub(super) struct FrameView {
     pub(super) crop_edit: Option<(usize, AreaMm)>,
     /// Where the Negative view drew the picture.
     pub(super) picture_on_screen: Option<egui::Rect>,
+    /// The frame as it was before the first change since the frame view
+    /// showed it (or as Set as before kept it).
+    pub(super) before: Option<DetailView>,
+    /// Before and after side by side: before left of `split` (0 to 1 of
+    /// the image's width on the screen), after right of it.
+    pub(super) compare: bool,
+    pub(super) split: f32,
+    /// The drag under way moves the split.
+    pub(super) splitting: bool,
 }
 
 impl Default for FrameView {
@@ -68,6 +79,10 @@ impl Default for FrameView {
             crop_editor: Editor::new(false, MIN_PICTURE_MM),
             crop_edit: None,
             picture_on_screen: None,
+            before: None,
+            compare: false,
+            split: 0.5,
+            splitting: false,
         }
     }
 }
@@ -79,6 +94,35 @@ pub(super) fn screen_edge(zoom_px: f32, full: usize) -> Option<usize> {
     let need = (zoom_px.max(0.0) * full as f32).ceil() as usize;
     let edge = need.div_ceil(512).max(2) * 512;
     (edge * 4 < full * 3).then_some(edge)
+}
+
+/// How near the split a drag takes it, points.
+const SPLIT_GRAB: f32 = 8.0;
+
+/// Paint `d` at `scale` (points per pixel of the full-size frame), centred
+/// on `center`: the smallest of its levels still as fine as the screen.
+fn paint_detail(painter: &egui::Painter, d: &DetailView, center: egui::Pos2, scale: f32, ppp: f32) {
+    let img = egui::Rect::from_center_size(center, egui::vec2(d.width as f32, d.height as f32) / d.per_full * scale);
+    let scale = scale / d.per_full;
+    let mut k = 0;
+    while k + 1 < d.levels.len() && 0.5f32.powi(k as i32 + 1) >= scale * ppp {
+        k += 1;
+    }
+    let s = scale * (1u32 << k) as f32;
+    for (at, t) in &d.levels[k] {
+        let r = egui::Rect::from_min_size(img.min + at.min.to_vec2() * s, at.size() * s);
+        if painter.clip_rect().intersects(r) {
+            painter.image(t.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+        }
+    }
+}
+
+/// A label over the image, at `at` (anchored by `align`).
+fn tag(painter: &egui::Painter, at: egui::Pos2, align: egui::Align2, text: &str) {
+    let galley = painter.layout_no_wrap(text.into(), egui::FontId::proportional(13.0), egui::Color32::from_gray(230));
+    let r = align.anchor_size(at, galley.size());
+    painter.rect_filled(r.expand2(egui::vec2(4.0, 2.0)), 3.0, egui::Color32::from_black_alpha(150));
+    painter.galley(r.min, galley, egui::Color32::from_gray(230));
 }
 
 /// The smallest picture set by hand, mm.
@@ -118,7 +162,7 @@ impl App {
     pub(super) fn request_detail(&mut self, ctx: &egui::Context) {
         if !self.view.open && self.view.kept {
             self.viewer.forget();
-            (self.view.kept, self.view.asked) = (false, None);
+            (self.view.kept, self.view.asked, self.view.before) = (false, None, None);
         }
         let (Some((i, edge)), Some(roll), Ok(res)) = (self.detail_wanted(ctx), &self.analysis, &self.resolved) else { return };
         let f = &self.frames[i];
@@ -205,9 +249,29 @@ impl App {
             self.view.look = Look::default();
         }
     }
+    /// What the frame view shows of frame `i`: its render, unless the
+    /// preview is newer (it comes first after a change).
+    pub(super) fn on_screen(&self, i: usize) -> Option<DetailView> {
+        let f = self.frames.get(i)?;
+        if let Some(d) = self.view.detail.as_ref().filter(|d| d.index == i && (d.generation >= f.shown || f.texture.is_none())) {
+            return Some(d.clone());
+        }
+        let (t, whole) = (f.texture.as_ref()?, f.proxy.as_ref()?.whole());
+        let [w, h] = t.resolution();
+        let at = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w as f32, h as f32));
+        let per_full = whole.width as f32 / whole.scan.0 as f32;
+        Some(DetailView { index: i, generation: f.shown, edge: Some(w.max(h)), per_full, width: w, height: h, levels: vec![vec![(at, t.clone())]] })
+    }
+    /// Keep what the frame view shows as the frame before the changes,
+    /// unless it keeps one already.
+    pub(super) fn keep_before(&mut self) {
+        let Some(i) = self.selected.filter(|_| self.view.open && !self.view.before.as_ref().is_some_and(|b| Some(b.index) == self.selected)) else { return };
+        self.view.before = self.on_screen(i);
+    }
     pub(super) fn select(&mut self, i: usize) {
         if self.selected != Some(i) {
             self.selected = Some(i);
+            self.view.before = None;
             self.view.look = Look { scan: self.view.look.scan, ..Look::default() };
         }
     }
@@ -254,6 +318,21 @@ impl App {
             if ui.button("100%").on_hover_text("One pixel of the image per pixel of the screen (1)").clicked() || key(egui::Key::Num1) {
                 scale_to = Some(Some(1.0 / ppp));
             }
+            if !self.view.look.scan {
+                ui.separator();
+                let hint = if self.view.before.is_some() {
+                    "Before and after: the frame before your changes on the left, as it is now on the right; drag the line between them (C)"
+                } else {
+                    "Before and after, once a setting has changed (C)"
+                };
+                ui.toggle_value(&mut self.view.compare, "Compare").on_hover_text(hint);
+                if key(egui::Key::C) {
+                    self.view.compare = !self.view.compare;
+                }
+                if self.view.compare && ui.button("Set as before").on_hover_text("Compare the next changes with the frame as it is now").clicked() {
+                    self.view.before = self.on_screen(i);
+                }
+            }
             if !self.view.look.scan && (self.view.asked.is_some_and(|(j, ..)| j == i) || self.detail_wanted(&ctx).is_some()) {
                 ui.spinner();
                 ui.label("rendering");
@@ -263,48 +342,61 @@ impl App {
             self.select(j);
             return;
         }
-        let f = &self.frames[i];
         if self.view.look.scan {
             self.scan_view(ui, i, scale_to);
             return;
         }
-        // The newest of the render and the preview (which comes first
-        // after a change).
-        let detail = self.view.detail.as_ref().filter(|d| d.index == i && (d.generation >= f.shown || f.texture.is_none()));
-        let size = match (detail, &f.texture, &f.proxy) {
-            (Some(d), ..) => egui::vec2(d.width as f32, d.height as f32) / d.per_full,
-            (None, Some(t), Some(p)) => {
-                // The preview, at the size of the frame.
-                let whole = p.whole();
-                t.resolution_vec2() * (whole.scan.0 as f32 / whole.width as f32)
-            }
-            _ => {
-                ui.centered_and_justified(|ui| ui.spinner());
-                return;
-            }
+        let Some(now) = self.on_screen(i) else {
+            ui.centered_and_justified(|ui| ui.spinner());
+            return;
         };
-        let (area, img, scale, _) = canvas(ui, &mut self.view.look.zoom, size, scale_to, &|_, _, _| false);
+        let size = egui::vec2(now.width as f32, now.height as f32) / now.per_full;
+        let before = self.view.before.clone().filter(|b| self.view.compare && b.index == i);
+        // The split's place on the screen: across the part of the image seen.
+        let room = ui.available_rect_before_wrap();
+        let split_x = |img: egui::Rect, split: f32| {
+            let seen = img.intersect(room);
+            seen.min.x + split * seen.width()
+        };
+        let split = self.view.split;
+        let grabs = |p: egui::Pos2, img: egui::Rect, _| before.is_some() && (p.x - split_x(img, split)).abs() <= SPLIT_GRAB;
+        let (area, img, scale, resp) = canvas(ui, &mut self.view.look.zoom, size, scale_to, &grabs);
         self.view.zoom_px = scale * ppp;
+        if resp.drag_started() {
+            let from = ctx.input(|inp| inp.pointer.press_origin());
+            self.view.splitting = from.is_some_and(|p| grabs(p, img, scale));
+        }
+        let seen = img.intersect(area);
+        if self.view.splitting && seen.width() > 0.0 {
+            if let Some(p) = resp.interact_pointer_pos() {
+                self.view.split = ((p.x - seen.min.x) / seen.width()).clamp(0.0, 1.0);
+            }
+            if resp.drag_stopped() || !resp.dragged() {
+                self.view.splitting = false;
+            }
+        }
         let painter = ui.painter_at(area);
-        match detail {
-            Some(d) => {
-                // The smallest level still as fine as the screen.
-                let scale = scale / d.per_full;
-                let mut k = 0;
-                while k + 1 < d.levels.len() && 0.5f32.powi(k as i32 + 1) >= scale * ppp {
-                    k += 1;
+        match &before {
+            Some(b) => {
+                let x = split_x(img, self.view.split);
+                let left = painter.with_clip_rect(area.intersect(egui::Rect::everything_left_of(x)));
+                let right = painter.with_clip_rect(area.intersect(egui::Rect::everything_right_of(x)));
+                paint_detail(&left, b, img.center(), scale, ppp);
+                paint_detail(&right, &now, img.center(), scale, ppp);
+                let (top, bottom) = (seen.min.y.max(area.min.y), seen.max.y.min(area.max.y));
+                let near = resp.hover_pos().is_some_and(|p| (p.x - x).abs() <= SPLIT_GRAB);
+                if near || self.view.splitting {
+                    ctx.set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
                 }
-                let s = scale * (1u32 << k) as f32;
-                for (at, t) in &d.levels[k] {
-                    let r = egui::Rect::from_min_size(img.min + at.min.to_vec2() * s, at.size() * s);
-                    if painter.clip_rect().intersects(r) {
-                        painter.image(t.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
-                    }
-                }
+                painter.line_segment([egui::pos2(x, top), egui::pos2(x, bottom)], egui::Stroke::new(1.5, egui::Color32::from_gray(235)));
+                painter.circle(egui::pos2(x, (top + bottom) / 2.0), 6.0, egui::Color32::from_gray(235), egui::Stroke::new(1.0, egui::Color32::from_gray(40)));
+                tag(&left, egui::pos2(x - 8.0, top + 8.0), egui::Align2::RIGHT_TOP, "before");
+                tag(&right, egui::pos2(x + 8.0, top + 8.0), egui::Align2::LEFT_TOP, "after");
             }
             None => {
-                if let Some(t) = &f.texture {
-                    painter.image(t.id(), img, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+                paint_detail(&painter, &now, img.center(), scale, ppp);
+                if self.view.compare {
+                    tag(&painter, area.center_top() + egui::vec2(0.0, 8.0), egui::Align2::CENTER_TOP, "no change yet: before and after once a setting changes");
                 }
             }
         }

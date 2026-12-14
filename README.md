@@ -286,7 +286,11 @@ frames' previews wait for the light table, where the frames in view are
 rendered first. Scroll to
 zoom around the pointer, drag to move, double-click (or **100%**, key 1)
 for one pixel of the image per pixel of the screen, **Fit** (F) for the
-whole frame; ← and → go to the previous and next frame. **Negative** (N)
+whole frame; ← and → go to the previous and next frame. **Compare** (C)
+shows before and after: on the left the frame as it was before the first
+change since the frame view showed it, on the right as it is now, at the
+same zoom; drag the line between them. **Set as before** takes the frame
+as it is now as the new before; another frame starts again. **Negative** (N)
 shows the negative as scanned, straightened, with the picture's place
 outlined and the rest darkened: how the crop fell. Drag the outline's
 edges (or the whole outline) to set the frame's picture by hand: it is

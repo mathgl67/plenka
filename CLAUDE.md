@@ -234,6 +234,10 @@ a library (the GUI is to use it too).
   aliases); while it is open, the other frames' previews are deferred; the scan view draws
   `Proxy::whole` with `Proxy::picture`, the outline edited into the
   frame's `picture` (`--picture`, mm; `crop_loaded` cuts to it first).
+  Compare (C): `FrameView::before`, what the view showed (`on_screen`:
+  the render, or the preview) when the first change came (`keep_before`,
+  from `App::changed`), drawn left of a split you drag; textures shared,
+  nothing rendered again; cleared on another frame or when the view closes.
   eframe's storage keeps `Remembered`: recent rolls (the Recent menu)
   and the scan's `Choices`. Started without a folder, it shows the Scan
   screen.
