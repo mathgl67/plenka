@@ -297,10 +297,19 @@ The **Information** tab edits what is known about the roll and the
 selected frame (the fields of `roll.toml`, below): a frame's field shows
 the roll's value faintly until the frame sets its own; lists are
 comma-separated. The file keeps its comments and layout.
-**Save** writes the settings to the roll's `plenka.toml`, which
-`plenka convert` reads too, and the information to `roll.toml`;
+The settings are saved to the roll's `plenka.toml`, which `plenka
+convert` reads too, and the information to `roll.toml`, a second after
+the last change (once the mouse button is released), and when the window
+closes or another roll opens; the top bar shows **saved**. Ctrl+Z undoes
+a change, Ctrl+Shift+Z (or Ctrl+Y) redoes it. **History** keeps versions
+of both files in the roll's `.plenka/history/`: one when the roll opens
+(as it was before), one at each export, one before a restore (the newest
+50 of these), and the snapshots kept by name (**Snapshot**, **Keep**:
+never removed); **Restore** brings one back (undo undoes it).
+**Recompute** measures every frame again from the scans on disk, taking
+the scans that came in the folder since, then renders the roll again.
 **Export positives** writes the positives in `positives/` as
-`plenka convert` would (saving the information first: it goes into each
+`plenka convert` would (with the information: it goes into each
 positive). The **Export** section of the settings sets their format
 (TIFF, JPEG, DNG), color space, TIFF bits, JPEG quality, a reduced size
 and reduced copies (`jpeg:2048`…), saved in `plenka.toml` with the other

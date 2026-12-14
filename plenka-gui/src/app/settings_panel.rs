@@ -134,7 +134,7 @@ fn weak(ui: &mut egui::Ui) {
 }
 
 /// Settings the frames' measurement depends on: they are measured again.
-const REMEASURE: &[&str] = &["crop", "deskew", "ice-width", "ice-threshold", "black"];
+pub(super) const REMEASURE: &[&str] = &["crop", "deskew", "ice-width", "ice-threshold", "black"];
 
 /// The key of a text being typed: the roll's (`frame` None) or a frame's.
 pub(super) fn text_key(frame: Option<u32>, key: &str) -> String {

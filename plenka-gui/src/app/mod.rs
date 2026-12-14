@@ -1,10 +1,14 @@
 //! The window: a roll's light table, its settings and the selected frame's.
 //!
-//! - this module: the state, the work's messages, the top bar, saving;
+//! - this module: the state, the work's messages, the top bar, saving
+//!   (automatic, a second after the last change);
+//! - [`history`]: undo, redo, and the History menu (the versions kept in
+//!   `.plenka/history`);
 //! - [`settings_panel`]: the Settings tab;
 //! - [`information`]: the Information tab (`roll.toml`);
 //! - [`views`]: the light table and the frame view.
 
+mod history;
 mod information;
 mod settings_panel;
 #[cfg(test)]
@@ -23,6 +27,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use information::Info;
 use views::{DetailView, FrameView};
 
@@ -74,6 +79,18 @@ pub struct App {
     resolved: Result<Resolved, String>,
     /// The settings as last saved.
     saved: String,
+    /// Since when the settings or the information differ from the files:
+    /// saved once `autosave_delay` passed with the pointer released.
+    dirty_since: Option<Instant>,
+    autosave_delay: Duration,
+    /// The texts (settings, information) a save failed to write: not tried
+    /// again until they change.
+    failed: Option<(String, String)>,
+    /// The texts saved before each save, for undo; and those undone.
+    undo: Vec<(String, String)>,
+    redo: Vec<(String, String)>,
+    /// The name typed for a snapshot.
+    snapshot_name: String,
     info: Info,
     tab: Tab,
     /// Text settings while they are typed (not valid yet), by
@@ -129,6 +146,12 @@ impl App {
             settings: SettingsFile::default(),
             resolved: Err("no roll".into()),
             saved: String::new(),
+            dirty_since: None,
+            autosave_delay: Duration::from_secs(1),
+            failed: None,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            snapshot_name: String::new(),
             info: Info::new(RollFile::open(Path::new("")).expect("an empty roll file")),
             tab: Tab::default(),
             texts: Default::default(),
@@ -173,6 +196,8 @@ impl App {
 
     /// Open the roll in `dir`: its scans, its settings, and start measuring.
     fn open(&mut self, ctx: &egui::Context, dir: &Path) {
+        // The roll open keeps its changes.
+        self.save();
         self.measure_cancel.store(true, Ordering::Relaxed);
         // Older renders stop; nothing is being rendered for this roll yet.
         self.rendered = self.generation.fetch_add(1, Ordering::Relaxed) + 1;
@@ -192,6 +217,10 @@ impl App {
             RollFile::open(Path::new("")).expect("an empty roll file")
         });
         self.info = Info::new(file);
+        (self.dirty_since, self.failed) = (None, None);
+        self.undo.clear();
+        self.redo.clear();
+        self.snapshot(dir, false, "opened");
         self.frames = scans
             .into_iter()
             .map(|(number, path)| Frame { number, path, measured: None, proxy: None, texture: None, shown: 0, error: None, dirt: None })
@@ -528,6 +557,31 @@ impl App {
         work::render(items, res.roll.clone(), generation, self.generation.clone(), only, first, cache, self.to_app(ctx, Arc::new(AtomicBool::new(false))));
     }
 
+    /// Measure every frame again from the files (the scans that came in the
+    /// folder since added), then the roll's analysis and its previews.
+    fn recompute(&mut self, ctx: &egui::Context) {
+        let Some(dir) = self.dir.clone() else { return };
+        let mut added = 0;
+        for (number, path) in plenka_roll::files::roll_scans(&dir) {
+            if !self.frames.iter().any(|f| f.path == path) {
+                self.frames.push(Frame { number, path, measured: None, proxy: None, texture: None, shown: 0, error: None, dirt: None });
+                added += 1;
+            }
+        }
+        if added > 0 {
+            // In the roll's order: the indices change.
+            self.frames.sort_by(|a, b| (a.number, &a.path).cmp(&(b.number, &b.path)));
+            self.selected = None;
+            self.view = FrameView::default();
+            self.visible.clear();
+            self.log.push(format!("{}: {added} new frames", dir.display()));
+        }
+        self.infrared = self.frames.iter().any(|f| plenka_roll::files::ir_path(&f.path).exists());
+        self.viewer.forget();
+        self.remeasure = None;
+        self.measure(ctx, None);
+    }
+
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             let before = self.screen;
@@ -582,10 +636,17 @@ impl App {
                 ui.label("rendering");
             }
             ui.separator();
-            let unsaved = self.settings.to_toml() != self.saved || self.info.file.to_string() != self.info.saved;
-            if ui.add_enabled(self.dir.is_some() && unsaved, egui::Button::new("Save")).on_hover_text("The settings in plenka.toml, the information in roll.toml").clicked() {
-                self.save();
+            let idle = self.dir.is_some() && left == 0 && self.export.as_ref().is_none_or(|e| e.done.is_some());
+            if ui
+                .add_enabled(idle, egui::Button::new("Recompute"))
+                .on_hover_text("Measure every frame again from the scans on disk (new ones included) and render the roll again")
+                .clicked()
+            {
+                self.recompute(ui.ctx());
             }
+            self.history_menu(ui);
+            self.save_state(ui);
+            ui.separator();
             self.export_controls(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let size = ui.add(egui::Slider::new(&mut self.thumb, 100.0..=480.0).show_value(false));
@@ -595,9 +656,27 @@ impl App {
         });
     }
 
-    /// Save what changed: the settings, the information.
+    /// The texts of the settings and the information as edited.
+    fn texts_now(&self) -> (String, String) {
+        (self.settings.to_toml(), self.info.file.to_string())
+    }
+
+    /// The texts as last saved.
+    fn texts_saved(&self) -> (String, String) {
+        (self.saved.clone(), self.info.saved.clone())
+    }
+
+    /// Save what changed (the settings, the information), a step for undo.
     fn save(&mut self) {
+        self.write(true);
+    }
+
+    /// Save what changed; `record`: the texts saved before are a step for
+    /// undo (not when undoing).
+    fn write(&mut self, record: bool) {
         let Some(dir) = self.dir.clone() else { return };
+        let before = self.texts_saved();
+        let mut ok = true;
         if self.settings.to_toml() != self.saved {
             let path = dir.join(FILE_NAME);
             match self.settings.save(&path) {
@@ -605,26 +684,68 @@ impl App {
                     self.saved = self.settings.to_toml();
                     self.log.push(format!("saved {}", path.display()));
                 }
-                Err(e) => self.log.push(format!("{e:#}")),
+                Err(e) => {
+                    self.log.push(format!("{e:#}"));
+                    ok = false;
+                }
             }
         }
-        self.save_info(&dir);
+        ok &= self.save_info(&dir);
+        self.dirty_since = None;
+        self.failed = (!ok).then(|| self.texts_now());
+        if record && before != self.texts_saved() {
+            self.undo.push(before);
+            self.redo.clear();
+            if self.undo.len() > UNDO {
+                self.undo.remove(0);
+            }
+        }
+    }
+
+    /// Save a second after the last change, once the pointer is released
+    /// (not at each step of a drag, nor at each key typed).
+    fn autosave(&mut self, ctx: &egui::Context) {
+        let now = self.texts_now();
+        if self.dir.is_none() || now == self.texts_saved() || self.failed.as_ref() == Some(&now) {
+            self.dirty_since = None;
+            return;
+        }
+        let since = *self.dirty_since.get_or_insert_with(Instant::now);
+        let left = self.autosave_delay.saturating_sub(since.elapsed());
+        if !left.is_zero() || ctx.input(|i| i.pointer.any_down()) {
+            ctx.request_repaint_after(left.max(Duration::from_millis(100)));
+            return;
+        }
+        self.save();
+    }
+
+    /// Keep the roll's files as a version in its history.
+    fn snapshot(&mut self, dir: &Path, named: bool, label: &str) {
+        match plenka_roll::history::snapshot(dir, named, label) {
+            Ok(Some(v)) if named => self.log.push(format!("snapshot {}", v.path.display())),
+            Ok(_) => {}
+            Err(e) => self.log.push(format!("history: {e:#}")),
+        }
     }
 
     /// Save the information if it changed (the export reads it from the
-    /// file).
-    fn save_info(&mut self, dir: &Path) {
+    /// file). False if it could not be written.
+    fn save_info(&mut self, dir: &Path) -> bool {
         let text = self.info.file.to_string();
         if text == self.info.saved {
-            return;
+            return true;
         }
         let path = dir.join(plenka_roll::roll::FILE_NAME);
         match self.info.file.save(&path) {
             Ok(()) => {
                 self.info.saved = text;
                 self.log.push(format!("saved {}", path.display()));
+                true
             }
-            Err(e) => self.log.push(format!("{e:#}")),
+            Err(e) => {
+                self.log.push(format!("{e:#}"));
+                false
+            }
         }
     }
 
@@ -641,11 +762,13 @@ impl App {
                 let ready = self.dir.is_some() && self.resolved.is_ok() && !self.frames.is_empty();
                 if ui
                     .add_enabled(ready, egui::Button::new("Export positives"))
-                    .on_hover_text("Write the positives in positives/ (the settings' format), with the roll's information (saved first)")
+                    .on_hover_text("Write the positives in positives/ (the settings' format), with the roll's information")
                     .clicked()
                 {
+                    // The settings and information exported, kept.
+                    self.save();
                     if let Some(dir) = self.dir.clone() {
-                        self.save_info(&dir);
+                        self.snapshot(&dir, false, "export");
                     }
                     let cancel = Arc::new(AtomicBool::new(false));
                     let roll = self.resolved.as_ref().map(|r| r.roll.clone()).expect("resolved");
@@ -700,6 +823,9 @@ struct Remembered {
     scan: crate::scan::Choices,
 }
 
+/// How many steps undo keeps.
+const UNDO: usize = 200;
+
 /// How many rolls [`Remembered::recent`] keeps.
 const RECENT: usize = 10;
 
@@ -732,7 +858,9 @@ fn value_text(v: &toml::Value) -> String {
 }
 
 impl eframe::App for App {
+    /// Also called when the window closes: the roll's files are saved.
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        App::save(self);
         eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), scan: self.scan.choices() });
     }
 
@@ -745,6 +873,8 @@ impl eframe::App for App {
             self.remeasure = None;
             self.measure(&ctx, only);
         }
+        self.autosave(&ctx);
+        self.undo_keys(&ctx);
         self.render_stale(&ctx);
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
         egui::Panel::bottom("log").show(ui, |ui| self.log_panel(ui));

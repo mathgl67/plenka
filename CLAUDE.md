@@ -170,6 +170,10 @@ a library (the GUI is to use it too).
   (JPEG images, Helvetica text). **`roll.rs`:** `roll.toml`, the optional
   roll information (fields, `[frames.N]`, labels in English or French);
   `RollFile` edits it as a `toml_edit` document (the GUI's Information tab).
+- **`history.rs`:** versions of `plenka.toml` and `roll.toml` in the
+  roll's `.plenka/history/<time>[ name]/` (`snapshot`, `list`, `load`):
+  automatic ones (not taken when unchanged, the newest `KEEP` kept) and
+  named ones (never pruned).
 - **`xmp.rs`:** the XMP packet of each positive from `roll.toml` (tag 700
   in TIFF and DNG, APP1 in JPEG); standard properties, plus film and
   development in plenka's namespace.
@@ -205,12 +209,18 @@ a library (the GUI is to use it too).
   loaded once, rendered at the zoom's size or full size, the latest
   request replacing one waiting), `export` (`convert_roll`). Its test
   runs them without a window.
-- **`app/`:** `mod.rs` (the `App`, top bar, messages, save),
+- **`app/`:** `mod.rs` (the `App`, top bar, messages, saving: automatic,
+  `autosave` a second after the last change with the pointer released,
+  also on `open` and eframe's `save` at exit; `recompute`, the top bar's
+  **Recompute**: new scans added, every frame measured again),
+  `history.rs` (undo/redo of the saved texts, Ctrl+Z; the History menu:
+  snapshots, restore through `apply`, which measures again only if a
+  `REMEASURE` key changed),
   `settings_panel.rs`, `views.rs` (`FrameView`: light table, frame and
   scan views), `information.rs` (`Info`), `tests.rs`.
   The light table, the roll's and the selected frame's
   settings (edited as `SettingsFile` tables, resolved on every change),
-  save to `plenka.toml`, export. `settings_panel::CONTROLS` lists every
+  saved to `plenka.toml`, export. `settings_panel::CONTROLS` lists every
   convert option with a control (kind, group, film it shows for); a new
   option gets a line there (`every_control_is_a_setting` checks the
   keys). Settings the measurement depends on (`REMEASURE`: crop, deskew,

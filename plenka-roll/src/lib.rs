@@ -9,6 +9,7 @@
 //! - [`convert`]: a roll's two-pass conversion (analysis, then render).
 //! - [`files`]: the names of a roll's files (scans, infrared, positives).
 //! - [`output`], [`tiff`], [`icc`], [`xmp`]: the files written.
+//! - [`history`]: the versions of a roll's settings and information.
 //! - [`roll`]: `roll.toml`, the roll's information; [`contact`] and [`pdf`]:
 //!   the contact sheet.
 //! - [`progress`]: the events work reports, and cancelling it.
@@ -18,6 +19,7 @@ pub mod contact;
 pub mod convert;
 pub mod device;
 pub mod files;
+pub mod history;
 pub mod icc;
 pub mod imageops;
 pub mod output;

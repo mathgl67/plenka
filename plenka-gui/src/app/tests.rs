@@ -465,3 +465,71 @@ fn shots() {
     std::fs::remove_dir_all(&d).unwrap();
 }
 
+
+/// A change is saved without a click; a snapshot restored brings its
+/// settings back (the state before kept as a version too); undo and redo
+/// go back and forth.
+#[test]
+fn settings_are_saved_kept_and_restored() {
+    let d = synthetic_roll("history", 2);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1400.0));
+    h.state_mut().autosave_delay = Duration::ZERO;
+    settle(&mut h);
+    let on_disk = || SettingsFile::load(&d.join(FILE_NAME)).unwrap().roll.get("exposure").and_then(|v| v.as_float());
+    let exposure = || By::new().role(Role::Slider).label("Exposure");
+    h.get_all(exposure()).next().unwrap().set_value_accesskit(1.5);
+    h.run_steps(3);
+    assert_eq!(on_disk(), Some(1.5));
+    h.get_by_label("saved");
+    let dir = d.clone();
+    h.state_mut().snapshot(&dir, true, "bright");
+    h.get_all(exposure()).next().unwrap().set_value_accesskit(2.0);
+    h.run_steps(3);
+    assert_eq!(on_disk(), Some(2.0));
+    // Restored: the version named, the state before kept automatically.
+    let versions = plenka_roll::history::list(&d);
+    assert_eq!(versions.iter().map(|v| v.label.as_str()).collect::<Vec<_>>(), ["bright", "opened"]);
+    let ctx = h.ctx.clone();
+    h.state_mut().restore(&ctx, &versions[0]);
+    h.run_steps(2);
+    assert_eq!(on_disk(), Some(1.5));
+    assert_eq!(plenka_roll::history::list(&d)[0].label, "before restore");
+    settle(&mut h);
+    // Undo the restore (with the keys), redo it.
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(2);
+    assert_eq!(on_disk(), Some(2.0));
+    assert_eq!(h.state().settings.roll.get("exposure").and_then(|v| v.as_float()), Some(2.0));
+    h.state_mut().redo(&ctx);
+    h.run_steps(2);
+    assert_eq!(on_disk(), Some(1.5));
+    // Undone to the start: the file as it was opened.
+    while !h.state().undo.is_empty() {
+        h.state_mut().undo(&ctx);
+    }
+    h.run_steps(2);
+    assert_eq!(on_disk(), None);
+    assert_eq!(std::fs::read_to_string(d.join(FILE_NAME)).unwrap(), "crop = \"none\"\n");
+    settle(&mut h);
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// Recompute measures every frame again, and takes a scan that came in
+/// the folder.
+#[test]
+fn recompute_measures_the_roll_again() {
+    let d = synthetic_roll("recompute", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let round = h.state().measure_round;
+    std::fs::copy(d.join("r-01.tiff"), d.join("r-03.tiff")).unwrap();
+    h.get_by_role_and_label(Role::Button, "Recompute").click();
+    h.run_steps(2);
+    assert_eq!(h.state().measure_round, round + 1);
+    assert_eq!(h.state().frames.len(), 3);
+    settle(&mut h);
+    let a = h.state();
+    assert!(a.frames.iter().all(|f| f.measured.is_some() && f.texture.is_some()));
+    assert_eq!(a.frames.iter().map(|f| f.number).collect::<Vec<_>>(), [1, 2, 3]);
+    std::fs::remove_dir_all(&d).unwrap();
+}

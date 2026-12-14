@@ -1,0 +1,172 @@
+//! Undo, redo, and the History menu: snapshots of the roll's files
+//! (`plenka.toml`, `roll.toml`) kept in `.plenka/history`, restored.
+
+use super::information::Info;
+use super::settings_panel::REMEASURE;
+use super::App;
+use eframe::egui;
+use plenka_roll::history::{self, Version};
+use plenka_roll::roll::RollFile;
+use plenka_roll::settings_file::{SettingsFile, FILE_NAME};
+
+impl App {
+    /// Whether the settings or the information differ from the files.
+    pub(super) fn unsaved(&self) -> bool {
+        self.texts_now() != self.texts_saved()
+    }
+
+    /// Saved, or not yet, or not written.
+    pub(super) fn save_state(&self, ui: &mut egui::Ui) {
+        if self.dir.is_none() {
+            return;
+        }
+        if self.failed.is_some() {
+            ui.colored_label(ui.visuals().error_fg_color, "not saved").on_hover_text("plenka.toml or roll.toml could not be written: see the report");
+        } else if self.unsaved() {
+            ui.weak("unsaved");
+        } else {
+            ui.weak("saved").on_hover_text("The settings in plenka.toml, the information in roll.toml: saved as they change");
+        }
+    }
+
+    /// Ctrl+Z, Ctrl+Shift+Z (and Ctrl+Y), unless a text is being typed.
+    pub(super) fn undo_keys(&mut self, ctx: &egui::Context) {
+        if self.dir.is_none() || ctx.egui_wants_keyboard_input() {
+            return;
+        }
+        let (undo, redo) = ctx.input_mut(|i| {
+            let redo = i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::Z) || i.consume_key(egui::Modifiers::COMMAND, egui::Key::Y);
+            (i.consume_key(egui::Modifiers::COMMAND, egui::Key::Z), redo)
+        });
+        if undo {
+            self.undo(ctx);
+        } else if redo {
+            self.redo(ctx);
+        }
+    }
+
+    /// Back to the settings and information before the last change.
+    pub(super) fn undo(&mut self, ctx: &egui::Context) {
+        // A change not saved yet is the step undone.
+        self.save();
+        let Some(texts) = self.undo.pop() else { return };
+        self.redo.push(self.texts_saved());
+        self.apply(ctx, texts);
+    }
+
+    pub(super) fn redo(&mut self, ctx: &egui::Context) {
+        // A change not saved yet starts a new history: nothing to redo.
+        self.save();
+        let Some(texts) = self.redo.pop() else { return };
+        self.undo.push(self.texts_saved());
+        self.apply(ctx, texts);
+    }
+
+    /// Edit these texts (settings, information) and save them, without a
+    /// step for undo; the frames are measured again if a setting the
+    /// measurement depends on changed, else rendered again.
+    fn apply(&mut self, ctx: &egui::Context, (settings, info): (String, String)) {
+        let settings = match SettingsFile::parse(&settings, FILE_NAME) {
+            Ok(s) => s,
+            Err(e) => return self.log.push(format!("{e:#}")),
+        };
+        let info = match RollFile::parse(&info, plenka_roll::roll::FILE_NAME) {
+            Ok(f) => f,
+            Err(e) => return self.log.push(format!("{e:#}")),
+        };
+        let remeasure = measured_differ(&self.settings, &settings);
+        self.settings = settings;
+        let saved = std::mem::take(&mut self.info.saved);
+        self.info = Info::new(info);
+        self.info.saved = saved;
+        self.texts.clear();
+        self.write(false);
+        if remeasure {
+            self.resolve();
+            self.remeasure = Some(None);
+        } else {
+            self.changed(None);
+        }
+        ctx.request_repaint();
+    }
+
+    /// Restore version `v`, the files as they are kept first (and the
+    /// restore a step for undo).
+    pub(super) fn restore(&mut self, ctx: &egui::Context, v: &Version) {
+        let Some(dir) = self.dir.clone() else { return };
+        let files = match history::load(v) {
+            Ok(f) => f,
+            Err(e) => return self.log.push(format!("history: {e:#}")),
+        };
+        self.save();
+        self.snapshot(&dir, false, "before restore");
+        let before = self.texts_saved();
+        self.apply(ctx, (files.settings.unwrap_or_default(), files.info.unwrap_or_default()));
+        if self.texts_saved() != before {
+            self.undo.push(before);
+            self.redo.clear();
+        }
+        self.log.push(format!("restored {}", v.path.display()));
+    }
+
+    /// The History menu: undo, redo, a named snapshot, the versions kept.
+    pub(super) fn history_menu(&mut self, ui: &mut egui::Ui) {
+        ui.add_enabled_ui(self.dir.is_some(), |ui| {
+            ui.menu_button("History", |ui| {
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(!self.undo.is_empty() || self.unsaved(), egui::Button::new("Undo")).on_hover_text("Ctrl+Z").clicked() {
+                        self.undo(ui.ctx());
+                    }
+                    if ui.add_enabled(!self.redo.is_empty(), egui::Button::new("Redo")).on_hover_text("Ctrl+Shift+Z").clicked() {
+                        self.redo(ui.ctx());
+                    }
+                });
+                ui.separator();
+                ui.horizontal(|ui| {
+                    let label = ui.label("Snapshot");
+                    ui.add(egui::TextEdit::singleline(&mut self.snapshot_name).desired_width(160.0).hint_text("name")).labelled_by(label.id);
+                    let name = self.snapshot_name.trim().to_string();
+                    if ui.add_enabled(!name.is_empty(), egui::Button::new("Keep")).on_hover_text("Keep the settings and information as they are, by this name").clicked()
+                        && let Some(dir) = self.dir.clone()
+                    {
+                        self.save();
+                        self.snapshot(&dir, true, &name);
+                        self.snapshot_name.clear();
+                    }
+                });
+                ui.separator();
+                let versions = self.dir.as_deref().map(history::list).unwrap_or_default();
+                if versions.is_empty() {
+                    ui.weak("no versions kept yet");
+                }
+                egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+                    egui::Grid::new("versions").num_columns(3).show(ui, |ui| {
+                        for v in &versions {
+                            if v.named {
+                                ui.strong(&v.label);
+                            } else {
+                                ui.weak(&v.label);
+                            }
+                            ui.label(history::age(v.time));
+                            if ui.button("Restore").on_hover_text(v.path.display().to_string()).clicked() {
+                                self.restore(ui.ctx(), v);
+                                ui.close();
+                            }
+                            ui.end_row();
+                        }
+                    });
+                });
+            })
+            .response
+            .on_hover_text("Undo, redo, and the versions of the settings and information kept in .plenka/history");
+        });
+    }
+}
+
+/// Whether the settings the measurement depends on differ, for the roll or
+/// a frame.
+fn measured_differ(a: &SettingsFile, b: &SettingsFile) -> bool {
+    let frames = a.frames.keys().chain(b.frames.keys());
+    let tables = std::iter::once((Some(&a.roll), Some(&b.roll))).chain(frames.map(|n| (a.frames.get(n), b.frames.get(n))));
+    tables.into_iter().any(|(x, y)| REMEASURE.iter().any(|k| x.and_then(|t| t.get(*k)) != y.and_then(|t| t.get(*k))))
+}
