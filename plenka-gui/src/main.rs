@@ -12,6 +12,9 @@ mod work;
 
 fn main() -> eframe::Result {
     let dir = std::env::args_os().nth(1).map(std::path::PathBuf::from);
+    // The work leaves a core to the interface.
+    let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
+    let _ = rayon::ThreadPoolBuilder::new().num_threads(cores.saturating_sub(1).max(1)).build_global();
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1400.0, 900.0]).with_title("plenka"),
         ..Default::default()

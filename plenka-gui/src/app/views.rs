@@ -25,6 +25,18 @@ pub(super) struct DetailView {
     pub(super) levels: Vec<Vec<(egui::Rect, egui::TextureHandle)>>,
 }
 
+/// A render on its way to the screen: its tiles go to the graphics card a
+/// few per frame of the interface, the coarsest level first (a full-size
+/// 4x5 sheet is half a gigabyte), and it is shown once all are there.
+pub(super) struct Uploading {
+    pub(super) view: DetailView,
+    /// Level, place, pixels.
+    pub(super) tiles: std::collections::VecDeque<(usize, egui::Rect, egui::ColorImage)>,
+}
+
+/// Bytes of tiles sent to the graphics card per frame of the interface.
+pub(super) const UPLOAD_PER_FRAME: usize = 48 << 20;
+
 /// Where the frame view looks.
 #[derive(Default)]
 pub(super) struct Look {
@@ -38,6 +50,8 @@ pub(super) struct FrameView {
     pub(super) open: bool,
     pub(super) look: Look,
     pub(super) detail: Option<DetailView>,
+    /// The render that replaces it, being uploaded.
+    pub(super) uploading: Option<Uploading>,
     /// The render asked and not come yet: (frame, generation, edge).
     pub(super) asked: Option<(usize, u64, Option<usize>)>,
     /// The render that failed: (frame, generation, edge).
@@ -71,6 +85,7 @@ impl Default for FrameView {
             open: false,
             look: Look::default(),
             detail: None,
+            uploading: None,
             asked: None,
             failed: None,
             zoom_px: 0.0,
@@ -149,7 +164,8 @@ impl App {
             (Some(have), Some(want)) => have >= want,
         };
         let enough = |d: &DetailView| (d.index, d.generation) == (i, self.analysed) && fine(d);
-        if self.view.detail.as_ref().is_some_and(enough) || self.view.failed == Some(key) || self.view.asked == Some(key) {
+        let uploading = self.view.uploading.as_ref().is_some_and(|u| enough(&u.view));
+        if self.view.detail.as_ref().is_some_and(enough) || uploading || self.view.failed == Some(key) || self.view.asked == Some(key) {
             return None;
         }
         // Full size waits for the pointer: not at each step of a drag.

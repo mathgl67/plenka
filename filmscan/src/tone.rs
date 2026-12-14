@@ -13,6 +13,7 @@
 //! its coefficients are interpolated back to full size, which keeps the
 //! base's edges where the picture's are (the "fast guided filter").
 
+use rayon::prelude::*;
 use crate::filter::box_mean;
 /// How much of the base's distance from grey is removed at strength 1.
 const COMPRESSION: f32 = 0.5;
@@ -28,16 +29,20 @@ const EPS: f32 = 0.25;
 
 fn reduce(v: &[f32], w: usize, h: usize, f: usize) -> (Vec<f32>, usize, usize) {
     let (rw, rh) = (w.div_ceil(f), h.div_ceil(f));
-    let mut sum = vec![0f32; rw * rh];
-    let mut n = vec![0u32; rw * rh];
-    for y in 0..h {
-        for x in 0..w {
-            let i = (y / f) * rw + x / f;
-            sum[i] += v[y * w + x];
-            n[i] += 1;
+    // Each reduced row on its own, its sums in the same order.
+    let mut out = vec![0f32; rw * rh];
+    out.par_chunks_mut(rw).enumerate().for_each(|(ry, row)| {
+        let mut n = vec![0u32; rw];
+        let mut sum = vec![0f32; rw];
+        for y in ry * f..((ry + 1) * f).min(h) {
+            for x in 0..w {
+                sum[x / f] += v[y * w + x];
+                n[x / f] += 1;
+            }
         }
-    }
-    (sum.iter().zip(&n).map(|(s, &n)| s / n.max(1) as f32).collect(), rw, rh)
+        row.iter_mut().zip(sum.iter().zip(&n)).for_each(|(o, (s, &n))| *o = s / n.max(1) as f32);
+    });
+    (out, rw, rh)
 }
 
 /// Bilinear sample of the reduced `v` (`rw` x `rh`, factor `f`) at full
@@ -61,7 +66,7 @@ pub fn local_gain(lum: &[f32], w: usize, h: usize, key: f32, strength: f32) -> V
     if s == 0.0 || w < 4 || h < 4 {
         return vec![1.0; lum.len()];
     }
-    let log: Vec<f32> = lum.iter().map(|&l| l.max(1e-4).log2()).collect();
+    let log: Vec<f32> = lum.par_iter().map(|&l| l.max(1e-4).log2()).collect();
     let f = w.max(h).div_ceil(WORK_SIZE).max(1);
     let (small, rw, rh) = reduce(&log, w, h, f);
     let r = ((rw.max(rh) as f32 * RADIUS).round() as usize).max(1);
@@ -75,13 +80,14 @@ pub fn local_gain(lum: &[f32], w: usize, h: usize, key: f32, strength: f32) -> V
     let (a, b) = (box_mean(&a, rw, rh, r), box_mean(&b, rw, rh, r));
     let key = key.max(1e-4).log2();
     let limit = MAX_STOPS * s;
-    (0..h)
-        .flat_map(|y| (0..w).map(move |x| (x, y)))
-        .map(|(x, y)| {
+    let mut gain = vec![0f32; w * h];
+    gain.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+        for (x, g) in row.iter_mut().enumerate() {
             let base = sample(&a, rw, rh, f, x, y) * log[y * w + x] + sample(&b, rw, rh, f, x, y);
-            2f32.powf((-COMPRESSION * s * (base - key)).clamp(-limit, limit))
-        })
-        .collect()
+            *g = 2f32.powf((-COMPRESSION * s * (base - key)).clamp(-limit, limit));
+        }
+    });
+    gain
 }
 
 /// Global contrast and saturation (`--contrast`, `--saturation`) on
@@ -98,15 +104,19 @@ pub fn contrast_saturation(planes: &mut [Vec<f32>], key: f32, contrast: f32, sat
     }
     let slope = 1.0 + 0.5 * contrast;
     let key = key.max(1e-4);
-    let color = planes.len() == 3;
-    for k in 0..planes[0].len() {
-        let y = if color { 0.2126 * planes[0][k] + 0.7152 * planes[1][k] + 0.0722 * planes[2][k] } else { planes[0][k] };
-        let gain = if contrast != 0.0 && y > 1e-6 { (y / key).powf(slope - 1.0) } else { 1.0 };
-        let y = y * gain;
-        for p in planes.iter_mut() {
-            let v = p[k] * gain;
-            p[k] = if color { y + (1.0 + saturation) * (v - y) } else { v };
-        }
+    let gain = |y: f32| if contrast != 0.0 && y > 1e-6 { (y / key).powf(slope - 1.0) } else { 1.0 };
+    match planes {
+        [r, g, b] => (r, g, b).into_par_iter().for_each(|(r, g, b)| {
+            let y = 0.2126 * *r + 0.7152 * *g + 0.0722 * *b;
+            let k = gain(y);
+            let y = y * k;
+            for p in [r, g, b] {
+                let v = *p * k;
+                *p = y + (1.0 + saturation) * (v - y);
+            }
+        }),
+        [p] => p.par_iter_mut().for_each(|v| *v *= gain(*v)),
+        _ => {}
     }
 }
 

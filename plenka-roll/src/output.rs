@@ -6,6 +6,7 @@ use crate::imageops::*;
 use crate::{icc, tiff};
 use anyhow::{bail, Context, Result};
 use plenka_epson::esci::job::ColorFormat;
+use rayon::prelude::*;
 use std::path::Path;
 
 /// A 0..1 value as an 8-bit sample.
@@ -26,9 +27,9 @@ pub fn write_gray(g: &filmscan::frames::Gray, depth: u8, path: &std::path::Path)
 /// `xmp`: an XMP packet to embed (see [`crate::xmp`]).
 pub fn write_plane(w: usize, h: usize, data: &[f32], depth: u8, dpi: u32, xmp: Option<&[u8]>, path: &std::path::Path) -> Result<()> {
     let (color, bytes) = if depth == 8 {
-        (ColorFormat::Gray8, data.iter().map(|&v| quantize8(v)).collect::<Vec<u8>>())
+        (ColorFormat::Gray8, data.par_iter().map(|&v| quantize8(v)).collect::<Vec<u8>>())
     } else {
-        (ColorFormat::Gray16, data.iter().flat_map(|&v| quantize16(v).to_le_bytes()).collect())
+        (ColorFormat::Gray16, data.par_iter().flat_map_iter(|&v| quantize16(v).to_le_bytes()).collect())
     };
     let out = plenka_epson::esci::job::Image { width: w as u32, height: h as u32, color, resolution: dpi, data: bytes };
     write_positive(&out, filmscan::color::Space::Srgb, xmp, path)
@@ -116,10 +117,7 @@ pub fn write_planes(
             bail!("{} x {} px is too large for JPEG", w, h);
         }
         let ch = planes.len();
-        let mut data = Vec::with_capacity(n * ch);
-        for p in 0..n {
-            data.extend(planes.iter().map(|o| quantize8(o[p])));
-        }
+        let data: Vec<u8> = (0..n).into_par_iter().flat_map_iter(|p| planes.iter().map(move |o| quantize8(o[p]))).collect();
         let mut enc = jpeg_encoder::Encoder::new_file(path, quality).with_context(|| format!("create {}", path.display()))?;
         enc.set_density(jpeg_encoder::PixelDensity::dpi(dpi.min(65535) as u16));
         enc.add_icc_profile(&if ch == 1 { icc::gray_srgb() } else { icc::rgb(space) }).map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -138,10 +136,10 @@ pub fn write_planes(
     let (r, g, b) = (&planes[0], &planes[1], &planes[2]);
     let (color, bytes) = if depth == 8 {
         let q = quantize8;
-        (ColorFormat::Rgb24, (0..n).flat_map(|i| [q(r[i]), q(g[i]), q(b[i])]).collect::<Vec<u8>>())
+        (ColorFormat::Rgb24, (0..n).into_par_iter().flat_map_iter(|i| [q(r[i]), q(g[i]), q(b[i])]).collect::<Vec<u8>>())
     } else {
         let q = |v: f32| quantize16(v).to_le_bytes();
-        (ColorFormat::Rgb48, (0..n).flat_map(|i| [q(r[i]), q(g[i]), q(b[i])]).flatten().collect())
+        (ColorFormat::Rgb48, (0..n).into_par_iter().flat_map_iter(|i| [q(r[i]), q(g[i]), q(b[i])].into_iter().flatten()).collect())
     };
     let img = plenka_epson::esci::job::Image { width: w as u32, height: h as u32, color, resolution: dpi, data: bytes };
     write_positive(&img, space, xmp, path)
@@ -153,10 +151,7 @@ pub fn write_planes(
 pub fn write_linear_dng(planes: &[Vec<f32>], w: usize, h: usize, dpi: u32, exposure: f32, xmp: Option<&[u8]>, path: &Path) -> Result<()> {
     // One stop of headroom: 2 is full scale.
     let q = |v: f32| quantize16(v / 2.0);
-    let mut data = Vec::with_capacity(w * h * planes.len());
-    for p in 0..w * h {
-        data.extend(planes.iter().map(|l| q(l[p])));
-    }
+    let data: Vec<u16> = (0..w * h).into_par_iter().flat_map_iter(|p| planes.iter().map(move |l| q(l[p]))).collect();
     let file = std::io::BufWriter::new(std::fs::File::create(path).with_context(|| format!("create {}", path.display()))?);
     tiff::write_dng(file, w as u32, h as u32, planes.len() as u32, &data, dpi, exposure + 1.0, xmp)?;
     Ok(())

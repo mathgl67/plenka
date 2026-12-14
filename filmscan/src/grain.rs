@@ -14,6 +14,7 @@
 //! Radii are given on the film, in µm, so a setting looks the same at any
 //! scan resolution.
 
+use rayon::prelude::*;
 use crate::filter::{box_mean, guided};
 
 /// Luminance weights of the encoded channels (Rec. 709).
@@ -57,7 +58,7 @@ pub fn reduce(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, grain: f32,
         return;
     }
     let mut y: Vec<f32> = match &planes[..] {
-        [r, g, b] => r.iter().zip(g).zip(b).map(|((r, g), b)| WEIGHTS[0] * r + WEIGHTS[1] * g + WEIGHTS[2] * b).collect(),
+        [r, g, b] => (r, g, b).into_par_iter().map(|(r, g, b)| WEIGHTS[0] * r + WEIGHTS[1] * g + WEIGHTS[2] * b).collect(),
         _ => planes[0].clone(),
     };
     let y0 = y.clone();
@@ -65,29 +66,31 @@ pub fn reduce(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, grain: f32,
         let sigma = grain_level(&y, w, h);
         let eps = (GRAIN_EDGE * sigma).powi(2).max(1e-8);
         let smooth = guided(&y0, &y0, w, h, radius(GRAIN_RADIUS_UM, dpi), eps);
-        y.iter_mut().zip(&smooth).for_each(|(v, s)| *v += grain * (s - *v));
+        y.par_iter_mut().zip(&smooth).for_each(|(v, s)| *v += grain * (s - *v));
     }
     if planes.len() != 3 {
-        planes[0] = y.iter().map(|v| v.clamp(0.0, 1.0)).collect();
+        planes[0] = y.par_iter().map(|v| v.clamp(0.0, 1.0)).collect();
         return;
     }
     // Color differences, filtered or not, rebuilt around the new luminance.
-    let mut cr: Vec<f32> = planes[0].iter().zip(&y0).map(|(r, y)| r - y).collect();
-    let mut cb: Vec<f32> = planes[2].iter().zip(&y0).map(|(b, y)| b - y).collect();
+    let difference = |c: usize| -> Vec<f32> { planes[c].par_iter().zip(&y0).map(|(v, y)| v - y).collect() };
+    let (mut cr, mut cb) = (difference(0), difference(2));
     if color > 0.0 {
         let r = radius(COLOR_RADIUS_UM, dpi);
-        for c in [&mut cr, &mut cb] {
-            let smooth = guided(&y0, c, w, h, r, COLOR_EPS);
-            c.iter_mut().zip(&smooth).for_each(|(v, s)| *v += color * (s - *v));
-        }
+        let smooth = |c: &mut Vec<f32>| {
+            let s = guided(&y0, c, w, h, r, COLOR_EPS);
+            c.par_iter_mut().zip(&s).for_each(|(v, s)| *v += color * (s - *v));
+        };
+        rayon::join(|| smooth(&mut cr), || smooth(&mut cb));
     }
-    for k in 0..y.len() {
-        let (r, b) = (y[k] + cr[k], y[k] + cb[k]);
-        let g = (y[k] - WEIGHTS[0] * r - WEIGHTS[2] * b) / WEIGHTS[1];
-        planes[0][k] = r.clamp(0.0, 1.0);
-        planes[1][k] = g.clamp(0.0, 1.0);
-        planes[2][k] = b.clamp(0.0, 1.0);
-    }
+    let [pr, pg, pb] = planes else { unreachable!("three planes") };
+    (pr, pg, pb, &y, &cr, &cb).into_par_iter().for_each(|(pr, pg, pb, y, cr, cb)| {
+        let (r, b) = (y + cr, y + cb);
+        let g = (y - WEIGHTS[0] * r - WEIGHTS[2] * b) / WEIGHTS[1];
+        *pr = r.clamp(0.0, 1.0);
+        *pg = g.clamp(0.0, 1.0);
+        *pb = b.clamp(0.0, 1.0);
+    });
 }
 
 #[cfg(test)]

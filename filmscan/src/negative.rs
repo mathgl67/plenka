@@ -16,6 +16,7 @@
 //! `d_black` and `d_white` are percentiles of the density in the middle of
 //! the frame, so the film border left by the scan margin does not count.
 
+use rayon::prelude::*;
 use crate::filter::percentile;
 use crate::frames::Gray;
 
@@ -157,16 +158,33 @@ fn hist_percentile(hist: &[u64], pct: f64, lo: f32, hi: f32) -> f32 {
 /// clipped (99.9th percentile below 0.995). On a frame scanned with a
 /// margin this is the border; otherwise the thinnest shadow.
 pub fn estimate_base(img: &Gray) -> f32 {
-    base_of(img.data.iter().copied())
+    base_of(&img.data, |v| v)
 }
 
-fn base_of(transmissions: impl Iterator<Item = f32>) -> f32 {
-    let mut hist = vec![0u64; 65536];
-    for v in transmissions {
-        if v < 0.995 {
-            hist[(v.clamp(0.0, 1.0) * 65535.0) as usize] += 1;
-        }
-    }
+/// The film base of `values`, transmissions through `t`: a high percentile
+/// of their histogram (counts, the same in any order: built in parallel).
+fn base_of(values: &[f32], t: impl Fn(f32) -> f32 + Sync) -> f32 {
+    let hist = values
+        .par_chunks(1 << 16)
+        .fold(
+            || vec![0u64; 65536],
+            |mut hist, chunk| {
+                for &v in chunk {
+                    let v = t(v);
+                    if v < 0.995 {
+                        hist[(v.clamp(0.0, 1.0) * 65535.0) as usize] += 1;
+                    }
+                }
+                hist
+            },
+        )
+        .reduce(
+            || vec![0u64; 65536],
+            |mut a, b| {
+                a.iter_mut().zip(&b).for_each(|(a, b)| *a += b);
+                a
+            },
+        );
     hist_percentile(&hist, 0.999, 0.0, 1.0)
 }
 
@@ -234,10 +252,7 @@ impl Collector {
             assert_eq!(p.len(), w * h, "plane of {} values for a {w} x {h} frame", p.len());
         }
         let first = self.samples[0].len();
-        let mut bases = Vec::with_capacity(self.channels);
-        for (c, plane) in planes.iter().enumerate() {
-            bases.push(base_of(plane.iter().map(|&v| unblack(v, self.black[c]))));
-        }
+        let bases: Vec<f32> = planes.iter().enumerate().map(|(c, plane)| base_of(plane, |v| unblack(v, self.black[c]))).collect();
         self.bases.push(bases);
         let (dx, dy) = ((w as f64 * self.inset) as usize, (h as f64 * self.inset) as usize);
         let inner = (w - 2 * dx) * (h - 2 * dy);
@@ -521,7 +536,7 @@ impl Analysis {
         let k = 2f32.powf(self.exposure + balance);
         let base = self.bases[c];
         let linear = self.linear_fn(c);
-        plane.iter().map(|&v| srgb_encode(shoulder(linear(density(unblack(v, black), base)) * k, tone.shoulder))).collect()
+        plane.par_iter().map(|&v| srgb_encode(shoulder(linear(density(unblack(v, black), base)) * k, tone.shoulder))).collect()
     }
 
     /// Render one channel scene-linear, before the tone curve: 1 at the
@@ -536,7 +551,7 @@ impl Analysis {
         let k = 2f32.powf(self.exposure + balance);
         let base = self.bases[c];
         let linear = self.linear_fn(c);
-        plane.iter().map(|&v| linear(density(unblack(v, black), base)) * k).collect()
+        plane.par_iter().map(|&v| linear(density(unblack(v, black), base)) * k).collect()
     }
 
     pub fn render_linear(&self, c: usize, plane: &[f32], black: f32, tone: &Tone) -> Vec<f32> {
@@ -544,7 +559,7 @@ impl Analysis {
         let k = 2f32.powf(balance);
         let base = self.bases[c];
         let linear = self.linear_fn(c);
-        plane.iter().map(|&v| (linear(density(unblack(v, black), base)) * k).max(0.0)).collect()
+        plane.par_iter().map(|&v| (linear(density(unblack(v, black), base)) * k).max(0.0)).collect()
     }
 
     fn result(&self, c: usize, data: Vec<f32>) -> BwResult {

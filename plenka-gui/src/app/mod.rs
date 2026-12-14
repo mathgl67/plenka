@@ -29,7 +29,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use information::Info;
-use views::{DetailView, FrameView};
+use views::{DetailView, FrameView, Uploading, UPLOAD_PER_FRAME};
 
 /// A frame of the roll as the window knows it.
 struct Frame {
@@ -251,7 +251,7 @@ impl App {
         self.measure_cancel.store(true, Ordering::Relaxed);
         self.measure_cancel = Arc::new(AtomicBool::new(false));
         self.measure_round += 1;
-        let todo: Vec<(usize, RollFrame)> = self
+        let mut todo: Vec<(usize, RollFrame)> = self
             .roll_frames()
             .into_iter()
             .enumerate()
@@ -261,6 +261,9 @@ impl App {
             let f = &mut self.frames[*i];
             (f.measured, f.proxy, f.error, f.dirt) = (None, None, None, None);
         }
+        // The selected frame and those in view first.
+        let first: Vec<usize> = self.selected.into_iter().chain(self.visible.iter().copied()).collect();
+        todo.sort_by_key(|(i, _)| first.iter().position(|j| j == i).unwrap_or(usize::MAX));
         self.analysis_cache = Default::default();
         work::measure(todo, roll, self.measure_round, self.to_app(ctx, self.measure_cancel.clone()));
     }
@@ -310,6 +313,24 @@ impl App {
             (Some(Some(j)), Some(i)) if i == j => Some(Some(i)),
             _ => Some(None),
         };
+    }
+
+    /// Send the next tiles of the render being uploaded to the graphics
+    /// card, and show it once they are all there.
+    fn upload(&mut self, ctx: &egui::Context) {
+        let Some(u) = &mut self.view.uploading else { return };
+        let options = egui::TextureOptions { magnification: egui::TextureFilter::Nearest, ..egui::TextureOptions::LINEAR };
+        let mut sent = 0;
+        while sent < UPLOAD_PER_FRAME {
+            let Some((k, at, image)) = u.tiles.pop_front() else { break };
+            sent += image.width() * image.height() * 4;
+            let name = format!("detail-{k}-{}-{}", at.min.x, at.min.y);
+            u.view.levels[k].push((at, ctx.load_texture(name, image, options)));
+        }
+        if u.tiles.is_empty() {
+            self.view.detail = self.view.uploading.take().map(|u| u.view);
+        }
+        ctx.request_repaint();
     }
 
     fn receive(&mut self, ctx: &egui::Context) {
@@ -373,23 +394,22 @@ impl App {
                     };
                     match result {
                         Ok(d) => {
-                            let options = egui::TextureOptions { magnification: egui::TextureFilter::Nearest, ..egui::TextureOptions::LINEAR };
-                            let levels = d
+                            // Coarsest level first: the tiles go up a few at a time.
+                            let n = d.levels.len();
+                            let tiles = d
                                 .levels
                                 .into_iter()
                                 .enumerate()
-                                .map(|(k, tiles)| {
-                                    tiles
-                                        .into_iter()
-                                        .map(|([x, y], image)| {
-                                            let [w, h] = image.resolution();
-                                            let at = egui::Rect::from_min_size(egui::pos2(x as f32, y as f32), egui::vec2(w as f32, h as f32));
-                                            (at, ctx.load_texture(format!("detail-{k}-{x}-{y}"), image, options))
-                                        })
-                                        .collect()
+                                .rev()
+                                .flat_map(|(k, tiles)| {
+                                    tiles.into_iter().map(move |([x, y], image)| {
+                                        let [w, h] = image.resolution();
+                                        (k, egui::Rect::from_min_size(egui::pos2(x as f32, y as f32), egui::vec2(w as f32, h as f32)), image)
+                                    })
                                 })
                                 .collect();
-                            self.view.detail = Some(DetailView { index, generation, edge, per_full, width: d.width, height: d.height, levels });
+                            let view = DetailView { index, generation, edge, per_full, width: d.width, height: d.height, levels: vec![Vec::new(); n] };
+                            self.view.uploading = Some(Uploading { view, tiles });
                         }
                         Err(e) => {
                             self.log.push(format!("frame {}: {e}", index + 1));
@@ -418,6 +438,7 @@ impl App {
         for s in scanned {
             self.scanned(ctx, s);
         }
+        self.upload(ctx);
         if self.log.len() > 500 {
             self.log.drain(..self.log.len() - 500);
         }

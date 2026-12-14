@@ -1273,6 +1273,9 @@ dependencies = [
 [[package]]
 name = "filmscan"
 version = "0.1.0"
+dependencies = [
+ "rayon",
+]
 
 [[package]]
 name = "find-msvc-tools"
@@ -2836,6 +2839,7 @@ dependencies = [
  "filmscan",
  "plenka-epson",
  "plenka-roll",
+ "rayon",
  "rfd",
  "serde",
  "toml",
@@ -2850,6 +2854,7 @@ dependencies = [
  "filmscan",
  "jpeg-encoder",
  "plenka-epson",
+ "rayon",
  "toml",
  "toml_edit",
 ]

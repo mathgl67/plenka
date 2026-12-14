@@ -21,6 +21,7 @@
 //! Silver B&W film blocks infrared like visible light: use
 //! [`crate::dust`] for it instead.
 
+use rayon::prelude::*;
 use crate::filter::{box_mean_vec, dilate_mask, fill};
 
 #[derive(Debug, Clone)]
@@ -69,12 +70,28 @@ const OPAQUE_IR: f32 = 0.3;
 /// dense means opaque to infrared. The correction is bounded to 0.7..1.
 fn compensate(ir: &[f32], vis_d: &[f32]) -> (Vec<f32>, f32) {
     let bin = |d: f32| ((d.clamp(0.0, DMAX - 1e-3) / DMAX) * DBINS as f32) as usize;
-    let mut hist = vec![vec![0u32; 256]; DBINS];
-    for (&v, &d) in ir.iter().zip(vis_d) {
-        if v >= OPAQUE_IR {
-            hist[bin(d)][(v.clamp(0.0, 1.0) * 255.0) as usize] += 1;
-        }
-    }
+    // Counts: the same in any order, so built in parallel.
+    let hist = ir
+        .par_chunks(1 << 16)
+        .zip(vis_d.par_chunks(1 << 16))
+        .fold(
+            || vec![vec![0u32; 256]; DBINS],
+            |mut hist, (ir, vis_d)| {
+                for (&v, &d) in ir.iter().zip(vis_d) {
+                    if v >= OPAQUE_IR {
+                        hist[bin(d)][(v.clamp(0.0, 1.0) * 255.0) as usize] += 1;
+                    }
+                }
+                hist
+            },
+        )
+        .reduce(
+            || vec![vec![0u32; 256]; DBINS],
+            |mut a, b| {
+                a.iter_mut().zip(&b).for_each(|(a, b)| a.iter_mut().zip(b).for_each(|(a, b)| *a += b));
+                a
+            },
+        );
     let mut med: Vec<Option<f32>> = hist
         .iter()
         .map(|h| {
@@ -103,31 +120,30 @@ fn compensate(ir: &[f32], vis_d: &[f32]) -> (Vec<f32>, f32) {
     let top = known.iter().map(|k| k.1).fold(0.0, f32::max);
     let med: Vec<f32> = med.into_iter().map(|m| m.unwrap().clamp(0.7 * top, top) / top).collect();
     let crosstalk = med.iter().cloned().fold(1.0, f32::min);
-    (ir.iter().zip(vis_d).map(|(&v, &d)| v / med[bin(d)]).collect(), crosstalk)
+    (ir.par_iter().zip(vis_d).map(|(&v, &d)| v / med[bin(d)]).collect(), crosstalk)
 }
 
 /// Find defects in `ir` (0..1, w x h) at `dpi`. `vis` is the visible
 /// transmission (one channel or the mean), used for the crosstalk.
 pub fn defect_mask(ir: &[f32], vis: &[f32], w: usize, h: usize, dpi: f64, p: &IceParams) -> IceReport {
     assert!(ir.len() == w * h && vis.len() == w * h, "infrared {} and visible {} values for a {w} x {h} frame", ir.len(), vis.len());
-    let vis_d: Vec<f32> = vis.iter().map(|&t| -(t.max(1e-4)).log10()).collect();
+    let vis_d: Vec<f32> = vis.par_iter().map(|&t| -(t.max(1e-4)).log10()).collect();
     let (c, crosstalk) = compensate(ir, &vis_d);
     drop(vis_d);
     let r = ((p.max_width_mm / 25.4 * dpi).round() as usize).max(2) * 2;
 
     // Outside the film: large areas opaque to infrared (the holder). They
     // hold no defects and stay out of the background.
-    let opaque: Vec<f32> = ir.iter().map(|&v| if v < OPAQUE_IR { 1.0 } else { 0.0 }).collect();
-    let outside: Vec<bool> = box_mean_vec(opaque, w, h, r).iter().map(|&m| m > 0.3).collect();
+    let opaque: Vec<f32> = ir.par_iter().map(|&v| if v < OPAQUE_IR { 1.0 } else { 0.0 }).collect();
+    let outside: Vec<bool> = box_mean_vec(opaque, w, h, r).par_iter().map(|&m| m > 0.3).collect();
 
     // Background, first pass (film only), and noise from the residual.
-    let film: Vec<f32> = outside.iter().map(|&o| if o { 0.0 } else { 1.0 }).collect();
+    let film: Vec<f32> = outside.par_iter().map(|&o| if o { 0.0 } else { 1.0 }).collect();
     let bg = {
-        let num = box_mean_vec(c.iter().zip(&film).map(|(v, f)| v * f).collect(), w, h, r);
-        let den = box_mean_vec(film.clone(), w, h, r);
-        num.iter().zip(&den).zip(&c).map(|((n, d), v)| if *d > 0.05 { n / d } else { *v }).collect::<Vec<f32>>()
+        let (num, den) = rayon::join(|| box_mean_vec(c.par_iter().zip(&film).map(|(v, f)| v * f).collect(), w, h, r), || box_mean_vec(film.clone(), w, h, r));
+        (&num, &den, &c).into_par_iter().map(|(n, d, v)| if *d > 0.05 { n / d } else { *v }).collect::<Vec<f32>>()
     };
-    let mut res: Vec<f32> = c.iter().zip(&bg).map(|(v, b)| v - b).collect();
+    let mut res: Vec<f32> = c.par_iter().zip(&bg).map(|(v, b)| v - b).collect();
     let noise = {
         let mut a: Vec<f32> = res.iter().zip(&outside).step_by(7).filter(|(_, o)| !**o).map(|(v, _)| v.abs()).collect();
         if a.is_empty() {
@@ -139,18 +155,20 @@ pub fn defect_mask(ir: &[f32], vis: &[f32], w: usize, h: usize, dpi: f64, p: &Ic
     let seed_t = p.threshold.max(p.noise_k * noise);
     // Second pass: background without the seeds. Where they fill most of
     // the window this is not a defect but a smooth dip: keep the first pass.
-    let keep: Vec<f32> = res.iter().zip(&film).map(|(&v, &f)| if v < -seed_t { 0.0 } else { f }).collect();
-    let num = box_mean_vec(c.iter().zip(&keep).map(|(v, k)| v * k).collect(), w, h, r);
-    let den = box_mean_vec(keep, w, h, r);
-    let film_den = box_mean_vec(film, w, h, r);
-    for i in 0..w * h {
-        let b = if den[i] > 0.5 * film_den[i] && den[i] > 0.05 { num[i] / den[i] } else { bg[i] };
-        res[i] = if outside[i] { 0.0 } else { c[i] - b };
-    }
+    let keep: Vec<f32> = res.par_iter().zip(&film).map(|(&v, &f)| if v < -seed_t { 0.0 } else { f }).collect();
+    let ((num, den), film_den) = rayon::join(
+        || rayon::join(|| box_mean_vec(c.par_iter().zip(&keep).map(|(v, k)| v * k).collect(), w, h, r), || box_mean_vec(keep.clone(), w, h, r)),
+        || box_mean_vec(film, w, h, r),
+    );
+    drop(keep);
+    (&mut res, (&num, &den, &film_den), (&bg, &outside, &c)).into_par_iter().for_each(|(res, (num, den, film_den), (bg, outside, c))| {
+        let b = if *den > 0.5 * film_den && *den > 0.05 { num / den } else { *bg };
+        *res = if *outside { 0.0 } else { c - b };
+    });
     drop((bg, num, den, film_den, c));
 
     // Hysteresis: seeds, grown into pixels half as far down.
-    let mut state: Vec<u8> = res.iter().map(|&v| if v < -seed_t { 2 } else if v < -seed_t / 2.0 { 1 } else { 0 }).collect();
+    let mut state: Vec<u8> = res.par_iter().map(|&v| if v < -seed_t { 2 } else if v < -seed_t / 2.0 { 1 } else { 0 }).collect();
     let mut mask = vec![0u8; w * h];
     let mut stack = Vec::new();
     for s in 0..w * h {
@@ -185,9 +203,7 @@ pub fn defect_mask(ir: &[f32], vis: &[f32], w: usize, h: usize, dpi: f64, p: &Ic
 /// Fill the defects of `mask` in each plane (w x h) from the clean pixels
 /// around them (see [`fill`]).
 pub fn repair(planes: &mut [&mut [f32]], w: usize, h: usize, mask: &[u8]) {
-    for p in planes.iter_mut() {
-        fill(p, w, h, mask);
-    }
+    planes.par_iter_mut().for_each(|p| fill(p, w, h, mask));
 }
 
 #[cfg(test)]

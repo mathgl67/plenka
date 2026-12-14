@@ -7,6 +7,7 @@
 //! threshold (fine grain, scanner noise) is spared: it fades in over twice
 //! the threshold rather than being cut off.
 
+use rayon::prelude::*;
 /// Luminance weights of the encoded channels (Rec. 709).
 const WEIGHTS: [f32; 3] = [0.2126, 0.7152, 0.0722];
 
@@ -24,17 +25,17 @@ fn blur(v: &[f32], w: usize, h: usize, sigma: f32) -> Vec<f32> {
     let k = kernel(sigma);
     let r = (k.len() / 2) as isize;
     let mut tmp = vec![0f32; v.len()];
-    for y in 0..h {
-        for x in 0..w {
-            tmp[y * w + x] = k.iter().enumerate().map(|(j, kj)| kj * v[y * w + (x as isize + j as isize - r).clamp(0, w as isize - 1) as usize]).sum();
+    tmp.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+        for (x, t) in row.iter_mut().enumerate() {
+            *t = k.iter().enumerate().map(|(j, kj)| kj * v[y * w + (x as isize + j as isize - r).clamp(0, w as isize - 1) as usize]).sum();
         }
-    }
+    });
     let mut out = vec![0f32; v.len()];
-    for y in 0..h {
-        for x in 0..w {
-            out[y * w + x] = k.iter().enumerate().map(|(j, kj)| kj * tmp[(y as isize + j as isize - r).clamp(0, h as isize - 1) as usize * w + x]).sum();
+    out.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+        for (x, o) in row.iter_mut().enumerate() {
+            *o = k.iter().enumerate().map(|(j, kj)| kj * tmp[(y as isize + j as isize - r).clamp(0, h as isize - 1) as usize * w + x]).sum();
         }
-    }
+    });
     out
 }
 
@@ -47,13 +48,13 @@ pub fn unsharp(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, amount: f3
     }
     let sigma = (radius_um as f64 / (25_400.0 / dpi.max(1.0))).max(0.3) as f32;
     let lum: Vec<f32> = match planes {
-        [r, g, b] => r.iter().zip(g.iter()).zip(b.iter()).map(|((r, g), b)| WEIGHTS[0] * r + WEIGHTS[1] * g + WEIGHTS[2] * b).collect(),
+        [r, g, b] => (&*r, &*g, &*b).into_par_iter().map(|(r, g, b)| WEIGHTS[0] * r + WEIGHTS[1] * g + WEIGHTS[2] * b).collect(),
         _ => planes[0].clone(),
     };
     let soft = blur(&lum, w, h, sigma);
     let t = threshold.max(0.0);
     let delta: Vec<f32> = lum
-        .iter()
+        .par_iter()
         .zip(&soft)
         .map(|(l, s)| {
             let d = l - s;
@@ -63,7 +64,7 @@ pub fn unsharp(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, amount: f3
         })
         .collect();
     for p in planes.iter_mut() {
-        p.iter_mut().zip(&delta).for_each(|(v, d)| *v = (*v + d).clamp(0.0, 1.0));
+        p.par_iter_mut().zip(&delta).for_each(|(v, d)| *v = (*v + d).clamp(0.0, 1.0));
     }
 }
 

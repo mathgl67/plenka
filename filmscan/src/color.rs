@@ -9,6 +9,7 @@
 //! The tone curves are the ones the profiles state: sRGB's, and pure gamma
 //! 563/256 (Adobe RGB) and 461/256 (ProPhoto, its ICC `curv` value).
 
+use rayon::prelude::*;
 /// An output RGB color space.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Space {
@@ -87,12 +88,12 @@ impl Space {
 /// Apply a 3 x 3 matrix to linear planes in place.
 pub fn transform(planes: &mut [Vec<f32>], m: &[[f32; 3]; 3]) {
     let [r, g, b] = planes else { return };
-    for k in 0..r.len() {
-        let (x, y, z) = (r[k], g[k], b[k]);
-        r[k] = m[0][0] * x + m[0][1] * y + m[0][2] * z;
-        g[k] = m[1][0] * x + m[1][1] * y + m[1][2] * z;
-        b[k] = m[2][0] * x + m[2][1] * y + m[2][2] * z;
-    }
+    (r, g, b).into_par_iter().for_each(|(r, g, b)| {
+        let (x, y, z) = (*r, *g, *b);
+        *r = m[0][0] * x + m[0][1] * y + m[0][2] * z;
+        *g = m[1][0] * x + m[1][1] * y + m[1][2] * z;
+        *b = m[2][0] * x + m[2][1] * y + m[2][2] * z;
+    });
 }
 
 /// Encoded planes in `space` to encoded sRGB (clipped), for previews such
@@ -101,10 +102,10 @@ pub fn to_srgb(planes: &[Vec<f32>], space: Space) -> Vec<Vec<f32>> {
     if space == Space::Srgb || planes.len() != 3 {
         return planes.to_vec();
     }
-    let mut lin: Vec<Vec<f32>> = planes.iter().map(|p| p.iter().map(|&v| space.decode(v)).collect()).collect();
+    let mut lin: Vec<Vec<f32>> = planes.iter().map(|p| p.par_iter().map(|&v| space.decode(v)).collect()).collect();
     let back = mul(&inverse(&SRGB_D50), &space.colorants()).map(|row| row.map(|v| v as f32));
     transform(&mut lin, &back);
-    lin.iter().map(|p| p.iter().map(|&v| Space::Srgb.encode(v)).collect()).collect()
+    lin.iter().map(|p| p.par_iter().map(|&v| Space::Srgb.encode(v)).collect()).collect()
 }
 
 #[cfg(test)]

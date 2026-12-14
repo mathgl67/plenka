@@ -2,45 +2,36 @@
 //! running min/max, quantiles, and masks (dilation, inpainting).
 //! Rows are filtered in parallel; columns by transposing.
 
-use std::thread;
-
-fn threads() -> usize {
-    thread::available_parallelism().map(|n| n.get()).unwrap_or(4)
-}
+use rayon::prelude::*;
 
 /// Apply `f(scratch, row)` to every row of `data`, in parallel; each
-/// thread makes its scratch space once with `init`.
-fn par_rows<S, I: Fn() -> S + Sync, F: Fn(&mut S, &mut [f32]) + Sync>(data: &mut [f32], width: usize, init: I, f: F) {
+/// worker makes its scratch space with `init`.
+fn par_rows<S, I: Fn() -> S + Sync + Send, F: Fn(&mut S, &mut [f32]) + Sync + Send>(data: &mut [f32], width: usize, init: I, f: F) {
     if width == 0 {
         return;
     }
-    let rows = data.len() / width;
-    let per = rows.div_ceil(threads()).max(1);
-    thread::scope(|s| {
-        for chunk in data.chunks_mut(per * width) {
-            let (f, init) = (&f, &init);
-            s.spawn(move || {
-                let mut scratch = init();
-                for row in chunk.chunks_mut(width) {
-                    f(&mut scratch, row);
-                }
-            });
-        }
-    });
+    data.par_chunks_mut(width).for_each_init(init, |scratch, row| f(scratch, row));
 }
 
+/// `src` (`w` x `h`) transposed, by blocks (`h` x `w`), the destination's
+/// rows in parallel.
 fn transpose(src: &[f32], w: usize, h: usize) -> Vec<f32> {
     const B: usize = 64;
     let mut dst = vec![0.0f32; w * h];
-    for by in (0..h).step_by(B) {
-        for bx in (0..w).step_by(B) {
+    if w == 0 || h == 0 {
+        return dst;
+    }
+    dst.par_chunks_mut(B * h).enumerate().for_each(|(block, rows)| {
+        let bx = block * B;
+        let xs = rows.len() / h;
+        for by in (0..h).step_by(B) {
             for y in by..(by + B).min(h) {
-                for x in bx..(bx + B).min(w) {
-                    dst[x * h + y] = src[y * w + x];
+                for x in 0..xs {
+                    rows[x * h + y] = src[y * w + bx + x];
                 }
             }
         }
-    }
+    });
     dst
 }
 
@@ -115,15 +106,24 @@ pub(crate) fn box_mean(v: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
 
 /// Guided filter of `p` by `guide`, radius `r`, edge threshold `eps`.
 pub(crate) fn guided(guide: &[f32], p: &[f32], w: usize, h: usize, r: usize, eps: f32) -> Vec<f32> {
-    let mean_i = box_mean(guide, w, h, r);
-    let mean_p = box_mean(p, w, h, r);
-    let ip: Vec<f32> = guide.iter().zip(p).map(|(i, p)| i * p).collect();
-    let ii: Vec<f32> = guide.iter().map(|i| i * i).collect();
-    let (corr_ip, corr_ii) = (box_mean(&ip, w, h, r), box_mean(&ii, w, h, r));
-    let a: Vec<f32> = (0..p.len()).map(|k| (corr_ip[k] - mean_i[k] * mean_p[k]) / ((corr_ii[k] - mean_i[k] * mean_i[k]).max(0.0) + eps)).collect();
-    let b: Vec<f32> = (0..p.len()).map(|k| mean_p[k] - a[k] * mean_i[k]).collect();
-    let (a, b) = (box_mean(&a, w, h, r), box_mean(&b, w, h, r));
-    (0..p.len()).map(|k| a[k] * guide[k] + b[k]).collect()
+    let ((mean_i, mean_p), (corr_ip, corr_ii)) = rayon::join(
+        || rayon::join(|| box_mean(guide, w, h, r), || box_mean(p, w, h, r)),
+        || {
+            rayon::join(
+                || box_mean_vec(guide.par_iter().zip(p).map(|(i, p)| i * p).collect(), w, h, r),
+                || box_mean_vec(guide.par_iter().map(|i| i * i).collect(), w, h, r),
+            )
+        },
+    );
+    let (a, b): (Vec<f32>, Vec<f32>) = (mean_i, mean_p, corr_ip, corr_ii)
+        .into_par_iter()
+        .map(|(mi, mp, cip, cii)| {
+            let a = (cip - mi * mp) / ((cii - mi * mi).max(0.0) + eps);
+            (a, mp - a * mi)
+        })
+        .unzip();
+    let (a, b) = rayon::join(|| box_mean_vec(a, w, h, r), || box_mean_vec(b, w, h, r));
+    (a, b, guide).into_par_iter().map(|(a, b, g)| a * g + b).collect()
 }
 
 /// The `q` quantile (0..1) of `samples`.
@@ -181,8 +181,8 @@ pub fn fill(data: &mut [f32], w: usize, h: usize, mask: &[u8]) {
 
 /// Dilate a 0/255 mask by a square of radius `r`.
 pub fn dilate_mask(mask: &[u8], w: usize, h: usize, r: usize) -> Vec<u8> {
-    let m: Vec<f32> = mask.iter().map(|&v| v as f32).collect();
-    minmax2d(m, w, h, r, true).iter().map(|&v| if v > 0.0 { 255 } else { 0 }).collect()
+    let m: Vec<f32> = mask.par_iter().map(|&v| v as f32).collect();
+    minmax2d(m, w, h, r, true).par_iter().map(|&v| if v > 0.0 { 255 } else { 0 }).collect()
 }
 
 #[cfg(test)]

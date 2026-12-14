@@ -6,7 +6,7 @@ use eframe::egui;
 use plenka_roll::convert::{self, AnalysisCache, Measured, Proxy, RollAnalysis, RollFrame};
 use plenka_epson::esci::Esci;
 use plenka_epson::transport::Transport;
-use plenka_roll::progress::{Event, Pass, Report};
+use plenka_roll::progress::{Cancelled, Event, Pass, Report};
 use plenka_roll::scanning;
 use plenka_roll::settings::{AreaMm, ColorSpaceArg, ConvertArgs, OutFormat, ScanFramesArgs};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -87,14 +87,32 @@ impl Report for ToApp {
 /// A report that keeps nothing (provisional analyses).
 struct Quiet;
 
+/// With PLENKA_TRACE set, how long the interface's work takes, on stderr.
+fn trace(line: impl FnOnce() -> String) {
+    if std::env::var_os("PLENKA_TRACE").is_some() {
+        eprintln!("{}", line());
+    }
+}
+
 impl Report for Quiet {
     fn event(&self, _: Event<'_>) {}
 }
 
-/// How many frames to work on at once: a full frame at 4800 dpi takes
-/// about a gigabyte while it is measured.
+/// How many frames to work on at once (each one's work is parallel
+/// within).
 fn workers(limit: usize) -> usize {
     std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, limit)
+}
+
+/// Memory for the frames measured at once.
+const MEASURE_MEMORY: u64 = 6 << 30;
+
+/// How many of `frames` to measure at once: a frame takes about ten times
+/// its scan's size while it is measured (2 GB for a 4x5 sheet in gray at
+/// 2800 dpi), so large scans go fewer at a time.
+fn measure_workers(frames: &[(usize, RollFrame)]) -> usize {
+    let largest = frames.iter().filter_map(|(_, f)| std::fs::metadata(&f.input).ok()).map(|m| m.len()).max().unwrap_or(0);
+    workers(3).min((MEASURE_MEMORY / (10 * largest).max(1)).max(1) as usize)
 }
 
 /// The settings a preview is rendered with: the frame's, drawn in sRGB on
@@ -110,12 +128,26 @@ fn preview_args(a: &ConvertArgs) -> ConvertArgs {
     p
 }
 
+/// The previews of a generation stop once a newer one starts.
+struct Stale<'a> {
+    current: &'a AtomicU64,
+    generation: u64,
+}
+
+impl Report for Stale<'_> {
+    fn event(&self, _: Event<'_>) {}
+
+    fn cancelled(&self) -> bool {
+        self.current.load(Ordering::Relaxed) != self.generation
+    }
+}
+
 /// Render the preview of `frame` (index `i` in `roll`'s frames).
-fn preview(frame: &RollFrame, i: usize, m: &Measured, proxy: &Proxy, roll: &RollAnalysis, a: &ConvertArgs) -> anyhow::Result<egui::ColorImage> {
+fn preview(frame: &RollFrame, i: usize, m: &Measured, proxy: &Proxy, roll: &RollAnalysis, a: &ConvertArgs, r: &dyn Report) -> anyhow::Result<egui::ColorImage> {
     let fa = preview_args(frame.args.as_ref().unwrap_or(a));
     let an = convert::with_own_exposure(roll.of_frame(i), frame);
     let number = plenka_roll::files::frame_number(&frame.input, i);
-    let out = convert::render(proxy.frame(proxy.picture(&fa, roll, m)), &an, roll.rotations[i], OutFormat::Tiff, &fa, number, &Quiet)?;
+    let out = convert::render(proxy.frame(proxy.picture(&fa, roll, m)), &an, roll.rotations[i], OutFormat::Tiff, &fa, number, r)?;
     Ok(egui::ColorImage::from_rgb([out.width, out.height], &rgb(out)?))
 }
 
@@ -248,7 +280,10 @@ impl Viewer {
                     }
                 };
                 let (index, generation, edge) = (request.item.index, request.generation, request.edge);
+                let start = std::time::Instant::now();
                 let result = view_render(request, &mut kept, &mine.0);
+                let how = if result.is_some() { "rendered" } else { "superseded" };
+                trace(|| format!("frame view: frame {} at {}, {how} in {:.0} ms", index + 1, edge.map_or("full size".into(), |e| format!("{e} px")), start.elapsed().as_secs_f64() * 1e3));
                 if let Some(result) = result {
                     to.send(Msg::Detail { index, generation, edge, result: result.map_err(|e: anyhow::Error| format!("{e:#}")) });
                 }
@@ -274,18 +309,33 @@ impl Viewer {
     }
 }
 
+/// The viewer's work is cancelled as soon as a newer request waits: a
+/// slider moved, the zoom changed, another frame chosen.
+struct Superseded<'a>(&'a Mutex<Asked>);
+
+impl Report for Superseded<'_> {
+    fn event(&self, _: Event<'_>) {}
+
+    fn cancelled(&self) -> bool {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).request.is_some()
+    }
+}
+
 /// Render `r` from the frame kept (loaded first if it is another one).
-/// None: a newer request came after the loading, which goes first.
+/// None: a newer request came meanwhile, which goes first.
 fn view_render(r: ViewRequest, kept: &mut Option<Kept>, asked: &Mutex<Asked>) -> Option<anyhow::Result<Detail>> {
     let fa = preview_args(r.item.frame.args.as_ref().unwrap_or(&r.args));
+    let report = Superseded(asked);
+    let superseded = |e: &anyhow::Error| e.downcast_ref::<Cancelled>().is_some();
     let same = kept.as_ref().is_some_and(|k| k.index == r.item.index && Arc::ptr_eq(&k.measured, &r.item.measured));
     if !same {
         *kept = None;
-        match convert::load_proxy(&r.item.frame, &fa, r.item.measured.mask.as_deref(), None, &Quiet) {
+        match convert::load_proxy(&r.item.frame, &fa, r.item.measured.mask.as_deref(), None, &report) {
             Ok(full) => *kept = Some(Kept { index: r.item.index, measured: r.item.measured.clone(), full, screen: None }),
+            Err(e) if superseded(&e) => return None,
             Err(e) => return Some(Err(e)),
         }
-        if asked.lock().unwrap_or_else(|e| e.into_inner()).request.is_some() {
+        if report.cancelled() {
             return None;
         }
     }
@@ -299,13 +349,17 @@ fn view_render(r: ViewRequest, kept: &mut Option<Kept>, asked: &Mutex<Asked>) ->
         }
         _ => &k.full,
     };
-    Some((|| {
+    let result = (|| {
         let an = convert::with_own_exposure(r.roll.of_frame(r.k), &r.item.frame);
         let number = plenka_roll::files::frame_number(&r.item.frame.input, r.k);
-        let out = convert::render(proxy.frame(proxy.picture(&fa, &r.roll, &r.item.measured)), &an, r.roll.rotations[r.k], OutFormat::Tiff, &fa, number, &Quiet)?;
+        let out = convert::render(proxy.frame(proxy.picture(&fa, &r.roll, &r.item.measured)), &an, r.roll.rotations[r.k], OutFormat::Tiff, &fa, number, &report)?;
         let (w, h) = (out.width, out.height);
         Ok(Detail::new(rgb(out)?, w, h, PROXY_EDGE))
-    })())
+    })();
+    match result {
+        Err(e) if superseded(&e) => None,
+        r => Some(r),
+    }
 }
 
 /// Measure the frames (each with its index in the roll), a few at a time,
@@ -316,7 +370,7 @@ pub fn measure(frames: Vec<(usize, RollFrame)>, a: ConvertArgs, round: u64, to: 
     std::thread::spawn(move || {
         let next = AtomicUsize::new(0);
         std::thread::scope(|s| {
-            for _ in 0..workers(3) {
+            for _ in 0..measure_workers(&frames) {
                 s.spawn(|| {
                     loop {
                         let i = next.fetch_add(1, Ordering::Relaxed);
@@ -327,7 +381,7 @@ pub fn measure(frames: Vec<(usize, RollFrame)>, a: ConvertArgs, round: u64, to: 
                         match convert::measure_with_proxy(f, &a, PROXY_EDGE, &to) {
                             Ok((m, proxy)) => {
                                 let alone = convert::analyse_roll(std::slice::from_ref(f), std::slice::from_ref(&m), &a, &Quiet)
-                                    .and_then(|roll| preview(f, 0, &m, &proxy, &roll, &a));
+                                    .and_then(|roll| preview(f, 0, &m, &proxy, &roll, &a, &Quiet));
                                 to.send(Msg::Measured { round, index, measured: Arc::new(m), proxy: Arc::new(proxy) });
                                 match alone {
                                     Ok(image) => to.send(Msg::Preview { index, generation: 0, image }),
@@ -359,6 +413,7 @@ pub struct Item {
 #[allow(clippy::too_many_arguments)]
 pub fn render(items: Vec<Item>, a: ConvertArgs, generation: u64, current: Arc<AtomicU64>, only: Option<usize>, first: Vec<usize>, cache: Arc<AnalysisCache>, to: ToApp) {
     std::thread::spawn(move || {
+        let start = std::time::Instant::now();
         let frames: Vec<RollFrame> = items.iter().map(|it| it.frame.clone()).collect();
         let measured: Vec<&Measured> = items.iter().map(|it| &*it.measured).collect();
         let roll = match convert::analyse_roll_cached(&frames, &measured, &a, &cache, &Quiet) {
@@ -382,14 +437,16 @@ pub fn render(items: Vec<Item>, a: ConvertArgs, generation: u64, current: Arc<At
                         }
                         let k = todo[n];
                         let it = &items[k];
-                        match preview(&it.frame, k, &it.measured, &it.proxy, &roll, &a) {
+                        match preview(&it.frame, k, &it.measured, &it.proxy, &roll, &a, &Stale { current: &current, generation }) {
                             Ok(image) => to.send(Msg::Preview { index: it.index, generation, image }),
+                            Err(e) if e.downcast_ref::<Cancelled>().is_some() => break,
                             Err(e) => to.send(Msg::Line(format!("{}: {e:#}", it.frame.input.display()))),
                         }
                     }
                 });
             }
         });
+        trace(|| format!("previews of generation {generation}: {} frames in {:.0} ms", items.len(), start.elapsed().as_secs_f64() * 1e3));
         to.send(Msg::Rendered { generation });
     });
 }
@@ -557,6 +614,20 @@ mod tests {
                     assert_eq!((d.width, d.height), (w, h));
                     assert_eq!(d.levels.len(), 1);
                     assert_eq!(d.levels[0][0].1.resolution(), [w, h]);
+                    break;
+                }
+            }
+        }
+        // Asked in a burst (a slider dragged): the last is answered; the
+        // others are answered before it or stopped, never failed.
+        let burst = [Some(120), Some(130), None];
+        for edge in burst {
+            viewer.ask(ViewRequest { item: items[1].clone(), k: 1, roll: roll.clone(), args: a.clone(), generation: 1, edge });
+        }
+        loop {
+            if let Msg::Detail { edge, result, .. } = next(&rx) {
+                assert!(result.is_ok() && burst.contains(&edge), "{edge:?}");
+                if edge.is_none() {
                     break;
                 }
             }

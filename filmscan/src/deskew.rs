@@ -16,6 +16,7 @@
 //! measured and cropped ([`crate::crop`]).
 
 use crate::crop::MAX_TRIM_MM;
+use rayon::prelude::*;
 
 /// Largest angle corrected, in degrees: beyond, it is not a skew.
 pub const MAX_DEGREES: f64 = 3.0;
@@ -226,36 +227,7 @@ pub fn sides(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -> 
         // that most bands have an edge on. The picture's is the innermost
         // (the holder's and the film's lie outside it, and need not be
         // parallel to it).
-        let n = bands.len();
-        let mut lines: Vec<(f64, Vec<(f64, f64)>)> = Vec::new();
-        for i in 0..n {
-            for j in i + n / 3..n {
-                for &si in &bands[i].1 {
-                    for &sj in &bands[j].1 {
-                        let b = (sj - si) / (bands[j].0 - bands[i].0);
-                        if b.abs() > MAX_DEGREES.to_radians().tan() {
-                            continue;
-                        }
-                        let on: Vec<(f64, f64)> = bands
-                            .iter()
-                            .filter_map(|(t, es)| {
-                                let want = si + b * (t - bands[i].0);
-                                es.iter().copied().filter(|s| (s - want).abs() <= tol).min_by(|x, y| (x - want).abs().total_cmp(&(y - want).abs())).map(|s| (*t, s))
-                            })
-                            .collect();
-                        if (on.len() as f64) < INLIERS * n as f64 {
-                            continue;
-                        }
-                        let middle = si + b * (len as f64 / 2.0 - bands[i].0);
-                        match lines.iter_mut().find(|(m, _)| (m - middle).abs() <= tol) {
-                            Some(l) if l.1.len() < on.len() => *l = (middle, on),
-                            Some(_) => {}
-                            None => lines.push((middle, on)),
-                        }
-                    }
-                }
-            }
-        }
+        let mut lines = straight_lines(&bands, tol, len as f64 / 2.0);
         // From the innermost, the first with clear film outside it: the
         // holder's edge has opaque holder outside, and is not the picture's.
         lines.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -293,7 +265,116 @@ pub fn sides(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -> 
         let holder = if clear.is_some() { None } else { lines.iter().find(|(_, on)| holder_outside(on)).and_then(|(_, on)| line(on)) };
         Side { clear, holder }
     };
-    std::array::from_fn(edge)
+    let found: Vec<Side> = (0..4).into_par_iter().map(edge).collect();
+    std::array::from_fn(|side| found[side])
+}
+
+/// One merged line: where it crosses the middle of the side, and its
+/// bands' edges on it (t along the side, s across).
+type Line = (f64, Vec<(f64, f64)>);
+
+/// The straight edges of a side whose `bands` hold their edges (t along
+/// the side, the edges' s across): lines through an edge of two bands
+/// far apart that most bands (`INLIERS`) have an edge on, within `tol`.
+/// Lines that cross the side's middle (`mid` along it) within `tol` of
+/// each other are one, the one with the most bands kept.
+///
+/// Every candidate line is tried, as a plain search would; it is dropped
+/// as soon as too many bands miss it, the band's nearest edge is found by
+/// bisection, and the first bands are searched in parallel, their lines
+/// merged in the plain search's order, so the result is the same.
+fn straight_lines(bands: &[(f64, Vec<f64>)], tol: f64, mid: f64) -> Vec<Line> {
+    let n = bands.len();
+    // Fewest bands on a line: `on.len() as f64 >= INLIERS * n`.
+    let Some(need) = (0..=n).find(|&k| k as f64 >= INLIERS * n as f64) else { return Vec::new() };
+    let max_slope = MAX_DEGREES.to_radians().tan();
+    // Each band's edges in order across the side, with their place in the
+    // band: of two as near, the first in the band is taken.
+    let sorted: Vec<Vec<(f64, usize)>> = bands
+        .iter()
+        .map(|(_, es)| {
+            let mut v: Vec<(f64, usize)> = es.iter().copied().zip(0..).collect();
+            v.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            v
+        })
+        .collect();
+    // The edge of band `k` nearest `want`, within `tol`. `s - want` is
+    // `-(want - s)` exactly, and grows along the sorted edges, so the
+    // search stops at the first one too far on each side.
+    let nearest = |k: usize, want: f64| -> Option<f64> {
+        let v = &sorted[k];
+        let at = v.partition_point(|e| e.0 < want);
+        let mut best: Option<(f64, usize, f64)> = None;
+        let mut consider = |&(s, i): &(f64, usize)| {
+            let d = (s - want).abs();
+            if d <= tol && best.is_none_or(|(bd, bi, _)| d < bd || (d == bd && i < bi)) {
+                best = Some((d, i, s));
+            }
+        };
+        v[..at].iter().rev().take_while(|e| want - e.0 <= tol).for_each(&mut consider);
+        v[at..].iter().take_while(|e| e.0 - want <= tol).for_each(&mut consider);
+        best.map(|b| b.2)
+    };
+    // The bands' edges on the line through edge `si` of band `i` at slope
+    // `b`; None once more than `misses` bands have none.
+    let on_line = |i: usize, si: f64, b: f64, misses: usize| -> Option<Vec<(f64, f64)>> {
+        let mut on = Vec::with_capacity(n);
+        let mut missed = 0;
+        for (k, (t, _)) in bands.iter().enumerate() {
+            match nearest(k, si + b * (t - bands[i].0)) {
+                Some(s) => on.push((*t, s)),
+                None => {
+                    missed += 1;
+                    if missed > misses {
+                        return None;
+                    }
+                }
+            }
+        }
+        Some(on)
+    };
+    // A line found from band `i`: where it crosses the middle, its number
+    // of bands, and what makes it again (its edges are only kept for the
+    // lines merged).
+    struct Found {
+        middle: f64,
+        count: usize,
+        i: usize,
+        si: f64,
+        b: f64,
+    }
+    let from_band = |i: usize| -> Vec<Found> {
+        let mut found = Vec::new();
+        for j in i + n / 3..n {
+            for &si in &bands[i].1 {
+                for &sj in &bands[j].1 {
+                    let b = (sj - si) / (bands[j].0 - bands[i].0);
+                    if b.abs() > max_slope {
+                        continue;
+                    }
+                    if let Some(on) = on_line(i, si, b, n - need) {
+                        found.push(Found { middle: si + b * (mid - bands[i].0), count: on.len(), i, si, b });
+                    }
+                }
+            }
+        }
+        found
+    };
+    // Merged in the plain search's order, a few bands' lines at a time
+    // (on grainy film a band can give many).
+    let mut merged: Vec<Found> = Vec::new();
+    let batch = rayon::current_num_threads().max(1) * 2;
+    for start in (0..n).step_by(batch) {
+        let found: Vec<Vec<Found>> = (start..(start + batch).min(n)).into_par_iter().map(from_band).collect();
+        for f in found.into_iter().flatten() {
+            match merged.iter_mut().find(|m| (m.middle - f.middle).abs() <= tol) {
+                Some(m) if m.count < f.count => *m = f,
+                Some(_) => {}
+                None => merged.push(f),
+            }
+        }
+    }
+    merged.into_iter().map(|f| (f.middle, on_line(f.i, f.si, f.b, n).expect("found before"))).collect()
 }
 
 /// The lean of the picture in a frame scan, from its [`edges`].
@@ -332,18 +413,21 @@ pub fn measure(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -
 pub fn straighten(plane: &[f32], w: usize, h: usize, skew: Skew) -> Vec<f32> {
     let (th, tv) = (skew.horizontal.to_radians().tan(), skew.vertical.to_radians().tan());
     let (cx, cy) = ((w as f64 - 1.0) / 2.0, (h as f64 - 1.0) / 2.0);
-    let mut out = Vec::with_capacity(w * h);
-    for y in 0..h {
+    let mut out = vec![0.0; w * h];
+    if w == 0 {
+        return out;
+    }
+    out.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
         let dy = y as f64 - cy;
-        for x in 0..w {
+        for (x, o) in row.iter_mut().enumerate() {
             let dx = x as f64 - cx;
             // Where an output pixel was: further left lower down by the
             // vertical lean, lower further right by the horizontal one.
             let sx = (x as f64 - tv * dy).clamp(0.0, w as f64 - 1.0);
             let sy = (y as f64 + th * dx).clamp(0.0, h as f64 - 1.0);
-            out.push(bilinear(plane, w, h, sx, sy));
+            *o = bilinear(plane, w, h, sx, sy);
         }
-    }
+    });
     out
 }
 
@@ -424,6 +508,79 @@ mod tests {
         let sheared = straighten(&p, w, h, Skew { horizontal: -0.5, vertical: 0.0 });
         let s = skew_of(&sheared, w, h);
         assert!((s.horizontal - 0.5).abs() < 0.05 && s.vertical.abs() < 0.05, "{s:?}");
+    }
+
+    /// The plain search [`straight_lines`] replaces: every candidate line
+    /// checked against every band.
+    fn straight_lines_plain(bands: &[(f64, Vec<f64>)], tol: f64, mid: f64) -> Vec<Line> {
+        let n = bands.len();
+        let mut lines: Vec<Line> = Vec::new();
+        for i in 0..n {
+            for j in i + n / 3..n {
+                for &si in &bands[i].1 {
+                    for &sj in &bands[j].1 {
+                        let b = (sj - si) / (bands[j].0 - bands[i].0);
+                        if b.abs() > MAX_DEGREES.to_radians().tan() {
+                            continue;
+                        }
+                        let on: Vec<(f64, f64)> = bands
+                            .iter()
+                            .filter_map(|(t, es)| {
+                                let want = si + b * (t - bands[i].0);
+                                es.iter().copied().filter(|s| (s - want).abs() <= tol).min_by(|x, y| (x - want).abs().total_cmp(&(y - want).abs())).map(|s| (*t, s))
+                            })
+                            .collect();
+                        if (on.len() as f64) < INLIERS * n as f64 {
+                            continue;
+                        }
+                        let middle = si + b * (mid - bands[i].0);
+                        match lines.iter_mut().find(|(m, _)| (m - middle).abs() <= tol) {
+                            Some(l) if l.1.len() < on.len() => *l = (middle, on),
+                            Some(_) => {}
+                            None => lines.push((middle, on)),
+                        }
+                    }
+                }
+            }
+        }
+        lines
+    }
+
+    #[test]
+    fn the_line_search_finds_what_the_plain_one_does() {
+        // Bands of 40 px with two leaning edges each (one with a gap),
+        // grain peaks around them, and ties: an edge twice in a band, and
+        // edges exactly as far either side of a line.
+        let mut z = 0x2545_f491_4f6c_dd1du64;
+        let mut rnd = || {
+            z ^= z << 13;
+            z ^= z >> 7;
+            z ^= z << 17;
+            (z >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let tol = 3.0;
+        for (n, peaks) in [(12, 2), (40, 6), (90, 12)] {
+            let bands: Vec<(f64, Vec<f64>)> = (0..n)
+                .map(|k| {
+                    let t = 40.0 * k as f64 + 20.0;
+                    let mut es: Vec<f64> = (0..peaks).map(|_| (300.0 * rnd() * 4.0).round() / 4.0).collect();
+                    es.push(120.0 + 0.01 * t + rnd() - 0.5);
+                    if k % 5 != 0 {
+                        es.push(60.0 - 0.008 * t + 0.5 * rnd());
+                    }
+                    if k % 7 == 0 {
+                        es.push(es[0]);
+                        es.push(es[1.min(es.len() - 1)] + 2.0);
+                        es.push(es[1.min(es.len() - 1)] - 2.0);
+                    }
+                    (t, es)
+                })
+                .collect();
+            let mid = 20.0 * n as f64;
+            let fast = straight_lines(&bands, tol, mid);
+            assert!(!fast.is_empty(), "{n} bands: no line");
+            assert_eq!(fast, straight_lines_plain(&bands, tol, mid), "{n} bands");
+        }
     }
 
     #[test]

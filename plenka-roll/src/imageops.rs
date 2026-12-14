@@ -2,6 +2,7 @@
 
 use crate::settings::DustArgs;
 use plenka_epson::esci::job::Image;
+use rayon::prelude::*;
 use std::time::Instant;
 
 pub fn run_dust(gray: &mut filmscan::frames::Gray, a: &DustArgs, r: &dyn crate::progress::Report) -> filmscan::dust::DustReport {
@@ -40,13 +41,13 @@ pub fn sample(img: &Image, i: usize) -> f32 {
 pub fn plane(img: &Image, channel: usize) -> Vec<f32> {
     let spp = img.color.samples_per_pixel() as usize;
     let n = img.width as usize * img.height as usize;
-    (0..n).map(|p| sample(img, p * spp + channel)).collect()
+    (0..n).into_par_iter().map(|p| sample(img, p * spp + channel)).collect()
 }
 
 pub fn to_gray(img: &Image) -> filmscan::frames::Gray {
     let spp = img.color.samples_per_pixel() as usize;
     let n = img.width as usize * img.height as usize;
-    let data = (0..n).map(|p| (0..spp).map(|c| sample(img, p * spp + c)).sum::<f32>() / spp as f32).collect();
+    let data = (0..n).into_par_iter().map(|p| (0..spp).map(|c| sample(img, p * spp + c)).sum::<f32>() / spp as f32).collect();
     filmscan::frames::Gray { width: img.width as usize, height: img.height as usize, dpi: img.resolution as f64, data }
 }
 
@@ -78,7 +79,7 @@ pub fn reduce(img: &Image, k: u32) -> Image {
 /// Mirror a plane left-right when `on`.
 pub fn mirror_plane(w: usize, mut data: Vec<f32>, on: bool) -> Vec<f32> {
     if on {
-        data.chunks_mut(w).for_each(|row| row.reverse());
+        data.par_chunks_mut(w).for_each(|row| row.reverse());
     }
     data
 }
@@ -87,12 +88,13 @@ pub fn mirror_plane(w: usize, mut data: Vec<f32>, on: bool) -> Vec<f32> {
 pub fn rotate_plane(w: usize, h: usize, data: Vec<f32>, degrees: u16) -> (usize, usize, Vec<f32>) {
     match degrees {
         90 => {
+            // Output row x is input column x, bottom to top.
             let mut out = vec![0.0; w * h];
-            for y in 0..h {
-                for x in 0..w {
-                    out[x * h + (h - 1 - y)] = data[y * w + x];
+            out.par_chunks_mut(h.max(1)).enumerate().for_each(|(x, row)| {
+                for y in 0..h {
+                    row[h - 1 - y] = data[y * w + x];
                 }
-            }
+            });
             (h, w, out)
         }
         180 => {
@@ -101,12 +103,13 @@ pub fn rotate_plane(w: usize, h: usize, data: Vec<f32>, degrees: u16) -> (usize,
             (w, h, out)
         }
         270 => {
+            // Output row r is input column w - 1 - r, top to bottom.
             let mut out = vec![0.0; w * h];
-            for y in 0..h {
-                for x in 0..w {
-                    out[(w - 1 - x) * h + y] = data[y * w + x];
+            out.par_chunks_mut(h.max(1)).enumerate().for_each(|(r, row)| {
+                for y in 0..h {
+                    row[y] = data[y * w + (w - 1 - r)];
                 }
-            }
+            });
             (h, w, out)
         }
         _ => (w, h, data),

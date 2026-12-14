@@ -24,7 +24,7 @@ fn settle(h: &mut Harness<'_, App>) {
     for _ in 0..6000 {
         h.step();
         let a = h.state();
-        let detail = a.view.asked.is_none() && a.detail_wanted(&h.ctx).is_none();
+        let detail = a.view.asked.is_none() && a.view.uploading.is_none() && a.detail_wanted(&h.ctx).is_none();
         if !a.frames.is_empty() && a.measuring() == 0 && !a.busy() && a.analysis.is_some() && detail {
             h.step();
             return;

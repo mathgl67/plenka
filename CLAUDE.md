@@ -101,7 +101,11 @@ Five crates (Cargo workspace):
   bands agree on; the picture's is the innermost with even clear film
   outside (not the holder's). Horizontal and vertical lean are corrected
   separately (the V850 shears: top/bottom edges lean, sides upright), in
-  `load_frame` before the crop.
+  `load_frame` before the crop. `straight_lines` tries every candidate
+  as the plain search did (its test keeps that search as the oracle),
+  with early exits and in parallel, merged in the same order: grainy B&W
+  at 2800 dpi peaks every few pixels (a 4x5 sheet took 8 minutes, now
+  40 s).
 - **`orient`:** `--rotate auto`: per frame, each side's density,
   smoothness and (color) blueness on a coarse grid (`side_cues` →
   `Sides`, `Measured::sides`, measured in the analysis pass), each cue
@@ -128,6 +132,12 @@ Five crates (Cargo workspace):
   min/max, guided filter, percentile, mask dilation and hole filling,
   rows in parallel (`par_rows`). `tone::local_gain` keeps its own guided
   fit (not byte-identical to `guided`).
+- **Parallelism:** rayon, in `filmscan` and `plenka-roll`, with outputs
+  byte-identical to serial code: per-pixel maps, rows, planes and
+  independent filters in parallel; histograms of counts folded per chunk;
+  float sums and other reductions keep their order (serial, or per
+  reduced row as in `tone::reduce`). Check a change of this kind with
+  checksums of sample-roll outputs, not only the golden test.
 
 ### `plenka-roll`: rolls, shared by the command line and the GUI
 
@@ -211,9 +221,14 @@ a library (the GUI is to use it too).
   `measure` (frames a few at a time, `measure_with_proxy`, a provisional
   preview on the frame's own analysis), `render` (the roll's analysis,
   sent first, then previews in parallel, those in view first; a newer
-  generation stops it), `Viewer` (the frame view's thread: the frame
-  loaded once, rendered at the zoom's size or full size, the latest
-  request replacing one waiting), `export` (`convert_roll`). Its test
+  generation stops it, mid-render too: `Stale`), `Viewer` (the frame
+  view's thread: the frame loaded once, rendered at the zoom's size or
+  full size, the latest request replacing one waiting and stopping the
+  one under way: `Superseded`, checked between the steps of
+  `convert::render` and `load_proxy`), `export` (`convert_roll`).
+  `measure_workers` measures fewer frames at once for large scans;
+  `main` leaves a core out of rayon's pool for the interface. With
+  `PLENKA_TRACE` set, the time of each render goes to stderr. Its test
   runs them without a window.
 - **`app/`:** `mod.rs` (the `App`, top bar, messages, saving: automatic,
   `autosave` a second after the last change with the pointer released,
@@ -237,7 +252,9 @@ a library (the GUI is to use it too).
   newest analysis, reduced to what the zoom needs (`screen_edge`) or at
   full size once the pointer is released, in 2048 px tiles and halved
   levels (egui-wgpu makes no mipmaps: a large texture drawn small
-  aliases); while it is open, the other frames' previews are deferred; the scan view draws
+  aliases), sent to the graphics card `UPLOAD_PER_FRAME` bytes a frame,
+  coarsest first (`FrameView::uploading`), shown once all are there;
+  while it is open, the other frames' previews are deferred; the scan view draws
   `Proxy::whole` with `Proxy::picture`, the outline edited into the
   frame's `picture` (`--picture`, mm; `crop_loaded` cuts to it first).
   Compare (C): `FrameView::before`, what the view showed (`on_screen`:

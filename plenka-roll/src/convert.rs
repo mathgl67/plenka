@@ -10,6 +10,7 @@ use crate::settings_file::{Layer, SettingsFile};
 use crate::tiff;
 use anyhow::{bail, Context, Result};
 use plenka_epson::esci::job::{ColorFormat, Image};
+use rayon::prelude::*;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -47,11 +48,18 @@ pub fn report_analysis(an: &filmscan::negative::Analysis, a: &ConvertArgs, r: &d
     r.line(format!("  exposure {:+.2} stops ({how}), {knee}", an.exposure));
 }
 
-/// A conversion pass reaches a frame; the work stops here if cancelled.
-fn frame_event(r: &dyn Report, pass: Pass, index: usize, count: usize, f: &RollFrame) -> Result<()> {
+/// Stop here if the work is cancelled (between the steps of a frame: a
+/// newer render asked, in the interface).
+fn check(r: &dyn Report) -> Result<()> {
     if r.cancelled() {
         return Err(Cancelled.into());
     }
+    Ok(())
+}
+
+/// A conversion pass reaches a frame; the work stops here if cancelled.
+fn frame_event(r: &dyn Report, pass: Pass, index: usize, count: usize, f: &RollFrame) -> Result<()> {
+    check(r)?;
     r.event(Event::Frame { pass, index, count, input: &f.input });
     Ok(())
 }
@@ -165,6 +173,7 @@ pub fn load_frame(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, picture: 
 /// measured.
 fn load_straight(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, r: &dyn Report) -> Result<Loaded> {
     let mut frame = load_whole(f, a, mask, r)?;
+    check(r)?;
     frame.img.data = Vec::new();
     let (w, h) = (frame.img.width as usize, frame.img.height as usize);
     let black = a.black.unwrap_or([0.0; 3]);
@@ -173,9 +182,10 @@ fn load_straight(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, r: &dyn Re
         let dpi = frame.img.resolution as f64;
         let skew = filmscan::deskew::measure(&refs(&frame.planes), w, h, dpi, black);
         if !skew.is_straight() {
-            frame.planes = frame.planes.iter().map(|p| filmscan::deskew::straighten(p, w, h, skew)).collect();
+            frame.planes = frame.planes.par_iter().map(|p| filmscan::deskew::straighten(p, w, h, skew)).collect();
             frame.skew = Some(skew);
         }
+        check(r)?;
     }
     if a.crop == CropArg::Auto {
         frame.borders = Some(filmscan::crop::borders(&refs(&frame.planes), w, h, frame.img.resolution as f64, black));
@@ -193,7 +203,7 @@ fn crop_loaded(mut frame: Loaded, a: &ConvertArgs, picture: Option<filmscan::fra
         _ => return frame,
     };
     if (r.width, r.height) != (w, h) {
-        frame.planes = frame.planes.iter().map(|p| filmscan::crop::crop_plane(p, w, r)).collect();
+        frame.planes = frame.planes.par_iter().map(|p| filmscan::crop::crop_plane(p, w, r)).collect();
         (frame.img.width, frame.img.height) = (r.width as u32, r.height as u32);
     }
     frame
@@ -324,7 +334,7 @@ fn load_whole(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, r: &dyn Repor
         let planes = vec![to_gray(&img).data];
         return Ok(Loaded { img, planes, mask: None, dirt: None, borders: None, skew: None });
     }
-    let mut planes: Vec<Vec<f32>> = (0..3).map(|c| plane(&img, c)).collect();
+    let mut planes: Vec<Vec<f32>> = (0..3).into_par_iter().map(|c| plane(&img, c)).collect();
     let Some(ir_path) = &f.ir else {
         if a.dust {
             r.line("  note: --dust works on gray scans; for color use the infrared pass".to_string());
@@ -778,18 +788,20 @@ pub fn render(frame: Loaded, an: &filmscan::negative::Analysis, rotation: u16, f
     let space = a.color_space.space();
     let wide = planes.len() == 3 && space != filmscan::color::Space::Srgb;
     let adjust = a.contrast != 0.0 || (a.saturation != 0.0 && planes.len() == 3);
+    check(r)?;
     let mut out: Vec<Vec<f32>> = if a.local > 0.0 || wide || adjust {
         // Local tone works on the luminance of all channels at once, and a
         // wide color space on all three: on scene-linear values.
-        let mut scene: Vec<Vec<f32>> = planes.iter().enumerate().map(|(c, p)| an.render_scene(c, p, black_of(c), &tone)).collect();
+        let mut scene: Vec<Vec<f32>> = planes.par_iter().enumerate().map(|(c, p)| an.render_scene(c, p, black_of(c), &tone)).collect();
         if a.local > 0.0 {
             let lum: Vec<f32> = match &scene[..] {
-                [r, g, b] => r.iter().zip(g).zip(b).map(|((r, g), b)| 0.2126 * r + 0.7152 * g + 0.0722 * b).collect(),
+                [r, g, b] => (r, g, b).into_par_iter().map(|(r, g, b)| 0.2126 * r + 0.7152 * g + 0.0722 * b).collect(),
                 _ => scene[0].clone(),
             };
+            check(r)?;
             let gain = filmscan::tone::local_gain(&lum, w, h, tone.key, a.local);
             for p in &mut scene {
-                p.iter_mut().zip(&gain).for_each(|(v, g)| *v *= g);
+                p.par_iter_mut().zip(&gain).for_each(|(v, g)| *v *= g);
             }
         }
         filmscan::tone::contrast_saturation(&mut scene, tone.key, a.contrast, a.saturation);
@@ -797,16 +809,16 @@ pub fn render(frame: Loaded, an: &filmscan::negative::Analysis, rotation: u16, f
             filmscan::color::transform(&mut scene, &space.from_srgb());
         }
         for p in &mut scene {
-            p.iter_mut().for_each(|v| {
+            p.par_iter_mut().for_each(|v| {
                 *v = if wide { space.encode(filmscan::negative::shoulder(*v, tone.shoulder)) } else { filmscan::negative::finish(*v, &tone) }
             });
         }
         scene
     } else {
-        planes.iter().enumerate().map(|(c, p)| an.render(c, p, black_of(c), &tone)).collect()
+        planes.par_iter().enumerate().map(|(c, p)| an.render(c, p, black_of(c), &tone)).collect()
     };
     let mut linear: Option<Vec<Vec<f32>>> =
-        (format == OutFormat::Dng).then(|| planes.iter().enumerate().map(|(c, p)| an.render_linear(c, p, black_of(c), &tone)).collect());
+        (format == OutFormat::Dng).then(|| planes.par_iter().enumerate().map(|(c, p)| an.render_linear(c, p, black_of(c), &tone)).collect());
     drop(planes);
     let mut dirt = None;
     if out.len() == 1 && a.dust {
@@ -822,15 +834,18 @@ pub fn render(frame: Loaded, an: &filmscan::negative::Analysis, rotation: u16, f
     // The rendered positive is written, or its reduced copies are.
     let display = linear.is_none() || !a.extra.is_empty();
     if display {
+        check(r)?;
         filmscan::grain::reduce(&mut out, w, h, img.resolution as f64, a.grain, a.color_noise);
+        check(r)?;
         filmscan::sharpen::unsharp(&mut out, w, h, img.resolution as f64, a.sharpen, a.sharpen_radius, a.sharpen_threshold);
     }
+    check(r)?;
     // The contact sheet shows the frame as on the film: before rotation.
     // The sheet's images are sRGB.
     let tile = (a.contact.is_some() || a.contact_sheet).then(|| contact::tile(&filmscan::color::to_srgb(&out, space), w, h, img.resolution, a.mirror, number, a.crop == CropArg::None && a.picture.is_none()));
     let (ow, oh) = if rotation % 180 == 90 { (h, w) } else { (w, h) };
     let orient = |planes: Vec<Vec<f32>>| -> Vec<Vec<f32>> {
-        planes.into_iter().map(|d| rotate_plane(w, h, mirror_plane(w, d, a.mirror), rotation).2).collect()
+        planes.into_par_iter().map(|d| rotate_plane(w, h, mirror_plane(w, d, a.mirror), rotation).2).collect()
     };
     Ok(Rendered {
         planes: display.then(|| orient(out)),
@@ -1225,6 +1240,33 @@ mod tests {
                 assert!(mem.iter().zip(&file).all(|(m, f)| (m.clamp(0.0, 1.0) - f).abs() <= 1.0 / 65535.0), "{flags:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_render_stops_when_cancelled() {
+        // The interface's renders stop between their steps once a newer one
+        // is asked.
+        struct Stop;
+        impl Report for Stop {
+            fn event(&self, _: Event<'_>) {}
+            fn cancelled(&self) -> bool {
+                true
+            }
+        }
+        let d = tmp_dir("render-cancelled");
+        let (w, h) = (120, 80);
+        save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, 0.0)), &d.join("a.tiff"));
+        let a = args(&[]);
+        let f = RollFrame { input: d.join("a.tiff"), ir: None, output: d.join("a-pos.tiff"), mask: None, args: None };
+        let m = measure_frame(&f, &a, &Stderr).unwrap();
+        let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
+        let cancelled = |e: anyhow::Error| e.downcast_ref::<Cancelled>().is_some();
+        assert!(load_proxy(&f, &a, None, None, &Stop).err().is_some_and(cancelled));
+        let frame = load_frame(&f, &a, None, roll.picture(&m), &Stderr).unwrap();
+        assert!(render(frame, roll.of_frame(0), 0, OutFormat::Tiff, &a, 1, &Stop).err().is_some_and(cancelled));
+        // Not cancelled: rendered.
+        let frame = load_frame(&f, &a, None, roll.picture(&m), &Stderr).unwrap();
+        assert!(render(frame, roll.of_frame(0), 0, OutFormat::Tiff, &a, 1, &Stderr).is_ok());
     }
 
     #[test]
