@@ -1,6 +1,7 @@
 //! The Information tab: what is known about the roll and its frames
 //! (`roll.toml`).
 
+use crate::i18n::{t, tr};
 use super::App;
 use eframe::egui;
 use plenka_roll::roll::{Lang, RollFile};
@@ -24,9 +25,9 @@ impl Info {
 impl App {
     /// What is known about the roll and the selected frame: `roll.toml`.
     pub(super) fn information_panel(&mut self, ui: &mut egui::Ui) {
-        ui.label(egui::RichText::new("Printed on the contact sheet, and written in each positive (XMP).").weak());
+        ui.label(egui::RichText::new(tr!("Printed on the contact sheet, and written in each positive (XMP).")).weak());
         ui.horizontal(|ui| {
-            let combo_label = ui.label("Labels");
+            let combo_label = ui.label(tr!("Contact sheet labels"));
             let mut lang = self.info.file.lang();
             egui::ComboBox::from_id_salt("lang").selected_text(if lang == Lang::Fr { "Français" } else { "English" }).show_ui(ui, |ui| {
                 ui.selectable_value(&mut lang, Lang::En, "English");
@@ -36,17 +37,17 @@ impl App {
                 self.info.file.set_lang(lang);
             }
         });
-        ui.heading("Roll");
+        ui.heading(tr!("Roll"));
         self.info_fields(ui, None);
         ui.separator();
         match self.selected.and_then(|i| self.frames.get(i)) {
             Some(f) => {
                 let n = f.number;
-                ui.heading(format!("Frame {n}"));
+                ui.heading(tr!("Frame {}", n));
                 self.info_fields(ui, Some(n));
             }
             None => {
-                ui.label("Select a frame for what is known about it.");
+                ui.label(tr!("Select a frame for what is known about it."));
             }
         }
         if let Err(e) = self.info.file.roll() {
@@ -58,7 +59,7 @@ impl App {
     fn info_fields(&mut self, ui: &mut egui::Ui, frame: Option<u32>) {
         egui::Grid::new(("info", frame)).num_columns(2).min_col_width(84.0).show(ui, |ui| {
             for field in RollFile::fields(frame) {
-                let label = ui.label(field.title());
+                let label = ui.label(t(field.title()));
                 let mut text = match &self.info.typing {
                     Some((f, k, t)) if *f == frame && *k == field.key => t.clone(),
                     _ => self.info.file.text(frame, field.key),
@@ -73,7 +74,7 @@ impl App {
                 } else {
                     egui::TextEdit::singleline(&mut text)
                 };
-                let hint = if field.list { "comma-separated" } else { "" };
+                let hint = if field.list { tr!("comma-separated") } else { "" };
                 let r = ui.add(edit.desired_width(190.0).hint_text(if inherited.is_empty() { hint } else { &inherited })).labelled_by(label.id);
                 if r.changed() {
                     self.info.file.set(frame, field.key, &text);

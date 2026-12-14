@@ -1,6 +1,7 @@
 //! Undo, redo, and the History menu: snapshots of the roll's files
 //! (`plenka.toml`, `roll.toml`) kept in `.plenka/history`, restored.
 
+use crate::i18n::tr;
 use super::information::Info;
 use super::settings_panel::REMEASURE;
 use super::App;
@@ -21,11 +22,11 @@ impl App {
             return;
         }
         if self.failed.is_some() {
-            ui.colored_label(ui.visuals().error_fg_color, "not saved").on_hover_text("plenka.toml or roll.toml could not be written: see the report");
+            ui.colored_label(ui.visuals().error_fg_color, tr!("not saved")).on_hover_text(tr!("plenka.toml or roll.toml could not be written: see the report"));
         } else if self.unsaved() {
-            ui.weak("unsaved");
+            ui.weak(tr!("unsaved"));
         } else {
-            ui.weak("saved").on_hover_text("The settings in plenka.toml, the information in roll.toml: saved as they change");
+            ui.weak(tr!("saved")).on_hover_text(tr!("The settings in plenka.toml, the information in roll.toml: saved as they change"));
         }
     }
 
@@ -112,21 +113,21 @@ impl App {
     /// The History menu: undo, redo, a named snapshot, the versions kept.
     pub(super) fn history_menu(&mut self, ui: &mut egui::Ui) {
         ui.add_enabled_ui(self.dir.is_some(), |ui| {
-            ui.menu_button("History", |ui| {
+            ui.menu_button(tr!("History"), |ui| {
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(!self.undo.is_empty() || self.unsaved(), egui::Button::new("Undo")).on_hover_text("Ctrl+Z").clicked() {
+                    if ui.add_enabled(!self.undo.is_empty() || self.unsaved(), egui::Button::new(tr!("Undo"))).on_hover_text("Ctrl+Z").clicked() {
                         self.undo(ui.ctx());
                     }
-                    if ui.add_enabled(!self.redo.is_empty(), egui::Button::new("Redo")).on_hover_text("Ctrl+Shift+Z").clicked() {
+                    if ui.add_enabled(!self.redo.is_empty(), egui::Button::new(tr!("Redo"))).on_hover_text("Ctrl+Shift+Z").clicked() {
                         self.redo(ui.ctx());
                     }
                 });
                 ui.separator();
                 ui.horizontal(|ui| {
-                    let label = ui.label("Snapshot");
-                    ui.add(egui::TextEdit::singleline(&mut self.snapshot_name).desired_width(160.0).hint_text("name")).labelled_by(label.id);
+                    let label = ui.label(tr!("Snapshot"));
+                    ui.add(egui::TextEdit::singleline(&mut self.snapshot_name).desired_width(160.0).hint_text(tr!("name"))).labelled_by(label.id);
                     let name = self.snapshot_name.trim().to_string();
-                    if ui.add_enabled(!name.is_empty(), egui::Button::new("Keep")).on_hover_text("Keep the settings and information as they are, by this name").clicked()
+                    if ui.add_enabled(!name.is_empty(), egui::Button::new(tr!("Keep"))).on_hover_text(tr!("Keep the settings and information as they are, by this name")).clicked()
                         && let Some(dir) = self.dir.clone()
                     {
                         self.save();
@@ -137,7 +138,7 @@ impl App {
                 ui.separator();
                 let versions = self.dir.as_deref().map(history::list).unwrap_or_default();
                 if versions.is_empty() {
-                    ui.weak("no versions kept yet");
+                    ui.weak(tr!("no versions kept yet"));
                 }
                 egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
                     egui::Grid::new("versions").num_columns(3).show(ui, |ui| {
@@ -145,10 +146,10 @@ impl App {
                             if v.named {
                                 ui.strong(&v.label);
                             } else {
-                                ui.weak(&v.label);
+                                ui.weak(automatic(&v.label));
                             }
-                            ui.label(history::age(v.time));
-                            if ui.button("Restore").on_hover_text(v.path.display().to_string()).clicked() {
+                            ui.label(age(v.time));
+                            if ui.button(tr!("Restore")).on_hover_text(v.path.display().to_string()).clicked() {
                                 self.restore(ui.ctx(), v);
                                 ui.close();
                             }
@@ -158,8 +159,30 @@ impl App {
                 });
             })
             .response
-            .on_hover_text("Undo, redo, and the versions of the settings and information kept in .plenka/history");
+            .on_hover_text(tr!("Undo, redo, and the versions of the settings and information kept in .plenka/history"));
         });
+    }
+}
+
+/// The name of a version kept automatically, as shown (the folder's in
+/// English).
+fn automatic(label: &str) -> &str {
+    match label {
+        "opened" => tr!("opened"),
+        "export" => tr!("export"),
+        "before restore" => tr!("before restore"),
+        other => other,
+    }
+}
+
+/// How long ago `time` (seconds since 1970) was.
+fn age(time: u64) -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    match now.saturating_sub(time) {
+        0..60 => tr!("just now").to_string(),
+        s @ 60..3600 => tr!("{} min ago", s / 60),
+        s @ 3600..86400 => tr!("{} h ago", s / 3600),
+        s => tr!("{} days ago", s / 86400),
     }
 }
 

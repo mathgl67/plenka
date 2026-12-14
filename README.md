@@ -367,6 +367,15 @@ the strips' turn (`--contact-turn`). It shows where the files go.
 a folder on the command line, the interface starts on **Scan**, for a new
 roll. It keeps the scan's settings and its window's size.
 
+### Language
+
+The interface is in English or French: the system's language at first,
+then the one chosen in the **?** menu of the top bar (kept between runs).
+Only what is shown changes: the keys and values of `plenka.toml` and
+`roll.toml` stay in English, as does the report. (The **Contact sheet
+labels** of the Information tab are another matter: the language printed
+on the contact sheet, `lang` in `roll.toml`.)
+
 ### Keyboard and mouse
 
 A few keys do most of the work on a roll; **?** in the top bar (or F1)

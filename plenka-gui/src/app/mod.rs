@@ -16,6 +16,7 @@ mod settings_panel;
 mod tests;
 mod views;
 
+use crate::i18n::{self, tr};
 use crate::scan::{ScanScreen, Scanned};
 use crate::work::{self, Item, Msg, ToApp};
 use eframe::egui;
@@ -158,19 +159,22 @@ pub struct App {
     toast: Option<(String, Instant)>,
     /// The light table scrolls to the selected frame (moved by the keys).
     reveal: bool,
+    /// The interface's language, if chosen (else the system's).
+    lang: Option<i18n::Lang>,
 }
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, dir: Option<PathBuf>) -> App {
         let (tx, rx) = channel();
         let kept: Remembered = cc.storage.and_then(|s| eframe::get_value(s, eframe::APP_KEY)).unwrap_or_default();
+        i18n::set(kept.lang.unwrap_or_else(i18n::system));
         let mut app = App {
             dir: None,
             path_input: String::new(),
             recent: kept.recent,
             frames: Vec::new(),
             settings: SettingsFile::default(),
-            resolved: Err("no roll".into()),
+            resolved: Err(tr!("no roll").into()),
             saved: String::new(),
             dirty_since: None,
             autosave_delay: Duration::from_secs(1),
@@ -211,6 +215,7 @@ impl App {
             help: false,
             toast: None,
             reveal: false,
+            lang: kept.lang,
         };
         app.scan.choose(kept.scan);
         // Without a roll to open, a new one is to be scanned.
@@ -641,15 +646,15 @@ impl App {
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             let before = self.screen;
-            ui.selectable_value(&mut self.screen, Screen::Roll, "Roll");
-            ui.selectable_value(&mut self.screen, Screen::Scan, "Scan").on_hover_text("Scan a roll in the holder");
+            ui.selectable_value(&mut self.screen, Screen::Roll, tr!("Roll"));
+            ui.selectable_value(&mut self.screen, Screen::Scan, tr!("Scan")).on_hover_text(tr!("Scan a roll in the holder"));
             if self.screen == Screen::Scan && before != Screen::Scan && self.scan.folder.is_empty() {
                 self.scan.folder = self.path_input.clone();
             }
             ui.separator();
-            let field = ui.add(egui::TextEdit::singleline(&mut self.path_input).desired_width(360.0).hint_text("folder of the scans"));
+            let field = ui.add(egui::TextEdit::singleline(&mut self.path_input).desired_width(300.0).hint_text(tr!("folder of the scans")));
             let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if ui.button("Browse…").on_hover_text("Choose the folder of a scanned roll").clicked()
+            if ui.button(tr!("Browse…")).on_hover_text(tr!("Choose the folder of a scanned roll")).clicked()
                 && let Some(d) = crate::scan::pick_folder(&self.path_input)
             {
                 self.path_input = d.display().to_string();
@@ -657,7 +662,7 @@ impl App {
             }
             let recent: Vec<PathBuf> = self.recent.iter().filter(|d| d.is_dir()).cloned().collect();
             ui.add_enabled_ui(!recent.is_empty(), |ui| {
-                ui.menu_button("Recent", |ui| {
+                ui.menu_button(tr!("Recent"), |ui| {
                     for d in recent {
                         if ui.button(d.display().to_string()).clicked() {
                             self.path_input = d.display().to_string();
@@ -668,9 +673,9 @@ impl App {
                     }
                 })
                 .response
-                .on_hover_text("Open a roll opened before");
+                .on_hover_text(tr!("Open a roll opened before"));
             });
-            if ui.button("Open").clicked() || enter {
+            if ui.button(tr!("Open")).clicked() || enter {
                 let d = PathBuf::from(self.path_input.trim());
                 if d.is_dir() {
                     self.open(ui.ctx(), &d);
@@ -686,33 +691,54 @@ impl App {
             let left = self.measuring();
             if self.dir.is_some() && left > 0 {
                 ui.spinner();
-                ui.label(format!("measuring: {} of {} frames", self.frames.len() - left, self.frames.len()));
+                ui.label(tr!("measuring: {} of {} frames", self.frames.len() - left, self.frames.len()));
             } else if self.busy() {
                 ui.spinner();
-                ui.label("rendering");
+                ui.label(tr!("rendering"));
             }
             ui.separator();
             let idle = self.dir.is_some() && left == 0 && self.export.as_ref().is_none_or(|e| e.done.is_some());
             if ui
-                .add_enabled(idle, egui::Button::new("Recompute"))
-                .on_hover_text("Measure every frame again from the scans on disk (new ones included) and render the roll again")
+                .add_enabled(idle, egui::Button::new(tr!("Recompute")))
+                .on_hover_text(tr!("Measure every frame again from the scans on disk (new ones included) and render the roll again"))
                 .clicked()
             {
                 self.recompute(ui.ctx());
             }
             self.history_menu(ui);
-            if ui.button("?").on_hover_text("Keyboard and mouse (F1)").clicked() {
-                self.help = !self.help;
-            }
+            self.help_menu(ui);
             self.save_state(ui);
             ui.separator();
             self.export_controls(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let size = ui.add(egui::Slider::new(&mut self.thumb, views::THUMBS.0..=views::THUMBS.1).show_value(false)).on_hover_text("The frames' size on the light table (Ctrl+wheel)");
-                let label = ui.label("Size");
+                let size = ui.add(egui::Slider::new(&mut self.thumb, views::THUMBS.0..=views::THUMBS.1).show_value(false)).on_hover_text(tr!("The frames' size on the light table (Ctrl+wheel)"));
+                let label = ui.label(tr!("Size"));
                 size.labelled_by(label.id);
             });
         });
+    }
+
+    /// The "?" menu: the keys and the mouse (F1), the interface's
+    /// language.
+    fn help_menu(&mut self, ui: &mut egui::Ui) {
+        ui.menu_button("?", |ui| {
+            if ui.add(egui::Button::new(tr!("Keyboard and mouse")).shortcut_text("F1")).clicked() {
+                self.help = !self.help;
+                ui.close();
+            }
+            ui.separator();
+            ui.label(tr!("The interface's language"));
+            let now = i18n::lang();
+            for &(l, name) in i18n::LANGS {
+                if ui.radio(now == l, name).clicked() {
+                    i18n::set(l);
+                    self.lang = Some(l);
+                    ui.close();
+                }
+            }
+        })
+        .response
+        .on_hover_text(tr!("Keyboard and mouse (F1), language"));
     }
 
     /// The texts of the settings and the information as edited.
@@ -811,17 +837,17 @@ impl App {
     fn export_controls(&mut self, ui: &mut egui::Ui) {
         match &self.export {
             Some(e) if e.done.is_none() => {
-                let what = if e.pass == Pass::Analysis { "measuring" } else { "writing" };
-                ui.add(egui::ProgressBar::new(e.at as f32 / e.count.max(1) as f32).desired_width(160.0).text(format!("{what} {} / {}", e.at, e.count)));
-                if ui.button("Stop").clicked() {
+                let text = if e.pass == Pass::Analysis { tr!("measuring {} / {}", e.at, e.count) } else { tr!("writing {} / {}", e.at, e.count) };
+                ui.add(egui::ProgressBar::new(e.at as f32 / e.count.max(1) as f32).desired_width(160.0).text(text));
+                if ui.button(tr!("Stop")).clicked() {
                     e.cancel.store(true, Ordering::Relaxed);
                 }
             }
             _ => {
                 let ready = self.dir.is_some() && self.resolved.is_ok() && !self.frames.is_empty();
                 if ui
-                    .add_enabled(ready, egui::Button::new("Export positives"))
-                    .on_hover_text("Write the positives in positives/ (the settings' format), with the roll's information")
+                    .add_enabled(ready, egui::Button::new(tr!("Export positives")))
+                    .on_hover_text(tr!("Write the positives in positives/ (the settings' format), with the roll's information"))
                     .clicked()
                 {
                     // The settings and information exported, kept.
@@ -836,10 +862,10 @@ impl App {
                 }
                 match self.export.as_ref().and_then(|e| e.done.as_ref()) {
                     Some(Ok(())) => {
-                        ui.label("exported");
+                        ui.label(tr!("exported"));
                     }
                     Some(Err(_)) => {
-                        ui.colored_label(ui.visuals().error_fg_color, "export failed (see the log)");
+                        ui.colored_label(ui.visuals().error_fg_color, tr!("export failed (see the report)"));
                     }
                     None => {}
                 }
@@ -853,13 +879,30 @@ impl App {
     }
 
     fn log_panel(&mut self, ui: &mut egui::Ui) {
-        egui::CollapsingHeader::new(format!("Report ({} lines)", self.log.len())).show(ui, |ui| {
+        egui::CollapsingHeader::new(tr!("Report ({} lines)", self.log.len())).id_salt("report").show(ui, |ui| {
             egui::ScrollArea::vertical().max_height(160.0).stick_to_bottom(true).show(ui, |ui| {
                 for l in &self.log {
                     ui.monospace(l);
                 }
             });
         });
+    }
+}
+
+/// The texts of the interface's tables (not `tr!` literals), to translate.
+#[cfg(test)]
+pub(crate) fn texts() -> Vec<&'static str> {
+    let mut v = settings_panel::texts();
+    v.extend(keys::texts());
+    v.extend(plenka_roll::roll::FIELDS.iter().map(|f| f.title()));
+    v
+}
+
+/// How dusty a frame is, in words.
+fn dust(d: Dirt) -> String {
+    match d {
+        Dirt::Infrared(p) => tr!("{}% of the frame defective in infrared", format!("{p:.2}")),
+        Dirt::Specks(n) => tr!("{} dust specks per cm²", format!("{n:.1}")),
     }
 }
 
@@ -880,6 +923,8 @@ struct Remembered {
     /// The rolls opened, the latest first.
     recent: Vec<PathBuf>,
     scan: crate::scan::Choices,
+    /// The interface's language, if chosen.
+    lang: Option<i18n::Lang>,
 }
 
 /// How many steps undo keeps.
@@ -920,7 +965,7 @@ impl eframe::App for App {
     /// Also called when the window closes: the roll's files are saved.
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         App::save(self);
-        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), scan: self.scan.choices() });
+        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), scan: self.scan.choices(), lang: self.lang });
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -948,8 +993,8 @@ impl eframe::App for App {
         }
         egui::Panel::right("settings").default_size(320.0).show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.tab, Tab::Settings, "Settings");
-                ui.selectable_value(&mut self.tab, Tab::Information, "Information");
+                ui.selectable_value(&mut self.tab, Tab::Settings, tr!("Settings"));
+                ui.selectable_value(&mut self.tab, Tab::Information, tr!("Information"));
             });
             ui.separator();
             let out = egui::ScrollArea::vertical().show(ui, |ui| match self.tab {

@@ -291,6 +291,15 @@ a library (the GUI is to use it too).
   and combo boxes with `labelled_by`. Its label queries skip a widget
   that labels another (a frame's own checkbox): find it with
   `By::new().label(..).include_labels()`.
+- **Translation** (`i18n.rs`): every text shown goes through `tr!("English
+  {}", v)` (a literal) or `i18n::t` (a table's text, listed in that
+  module's `texts()`); the English is the key of its line in
+  `plenka-gui/i18n/fr.toml`. `every_text_has_its_french` reads the
+  sources: a text added or changed needs its French, and a French line
+  no longer used fails too. Never translate what is written to
+  `plenka.toml`/`roll.toml` (keys, values such as "auto") nor the report's
+  lines. The tests run in English (`i18n::system` gives English under
+  `cfg(test)`); `shots` ends with French pictures (`10-fr-*`…).
 - Text drawn must be in egui's fonts (no "↺", no arrows "←↑", no "−": a
   test panics on a missing glyph; hover texts are not drawn in tests, so
   check those by eye).

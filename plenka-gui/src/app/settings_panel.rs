@@ -5,6 +5,7 @@
 //! control here ([`CONTROLS`], the export's by hand), except the paths
 //! given for one run (`--contact`, `--roll`, `--settings`).
 
+use crate::i18n::{t, tr};
 use super::{keys, round, slider, value_text, App, Target};
 use eframe::egui;
 use plenka_roll::convert;
@@ -124,6 +125,33 @@ const CONTROLS: &[Control] = &[
 /// The exposure sliders' range, stops.
 const EXPOSURE: RangeInclusive<f32> = -3.0..=8.0;
 
+/// The contact sheet's turns of the strips: value, name.
+const TURNS: [(&str, &str); 3] = [("auto", "auto"), ("0", "as scanned"), ("180", "upside down")];
+
+/// A choice's value as shown: "auto" and "none" translated, the others
+/// (angles, formats) as written.
+fn t_value(v: &str) -> String {
+    match v {
+        "auto" => tr!("auto").to_string(),
+        "none" => tr!("none").to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// The texts of the panel's tables, to translate.
+#[cfg(test)]
+pub(super) fn texts() -> Vec<&'static str> {
+    let mut v: Vec<&'static str> = CONTROLS.iter().flat_map(|c| [c.label, c.hint]).collect();
+    v.extend(CONTROLS.iter().filter_map(|c| match c.kind {
+        Kind::Text(_, hint) => Some(hint),
+        _ => None,
+    }));
+    v.extend(GROUPS.iter().map(|g| g.1));
+    v.extend(TURNS.iter().map(|x| x.1));
+    v.push(OWN);
+    v
+}
+
 /// The exposure's step for the keys and the wheel, stops.
 const EXPOSURE_STEP: f32 = 0.1;
 
@@ -133,9 +161,9 @@ pub(super) const FINE: f32 = 0.2;
 /// The name of setting `key` on the panel.
 pub(super) fn label_of(key: &str) -> &'static str {
     if key == "exposure" {
-        return "Exposure";
+        return tr!("Exposure");
     }
-    CONTROLS.iter().find(|c| c.key == key).map_or("", |c| c.label)
+    CONTROLS.iter().find(|c| c.key == key).map_or("", |c| t(c.label))
 }
 
 /// Whether `key` is moved by steps (the keys, the wheel): a number.
@@ -244,13 +272,13 @@ impl App {
         match &c.kind {
             Kind::Number(range, _, get) => {
                 let mut v = get(args);
-                if pointer_slider(ui, slider(&mut v, range.clone()), label).on_hover_text(c.hint).changed() {
+                if pointer_slider(ui, slider(&mut v, range.clone()), label).on_hover_text(t(c.hint)).changed() {
                     *out = Some(Some(toml::Value::Float(round(v))));
                 }
             }
             Kind::Switch(get) => {
                 let mut on = get(args);
-                if ui.checkbox(&mut on, "").labelled_by(label).on_hover_text(c.hint).changed() {
+                if ui.checkbox(&mut on, "").labelled_by(label).on_hover_text(t(c.hint)).changed() {
                     // A frame's off turns off the roll's on.
                     *out = Some((on || frame.is_some()).then_some(toml::Value::Boolean(on)));
                 }
@@ -258,18 +286,18 @@ impl App {
             Kind::Choice(values, default) => {
                 let current = self.text_of(frame, c.key).unwrap_or_else(|| default.to_string());
                 egui::ComboBox::from_id_salt((c.key, frame))
-                    .selected_text(&current)
+                    .selected_text(t_value(&current))
                     .show_ui(ui, |ui| {
                         // A frame turns by its own angle, not by a vote of its own.
                         for v in values().into_iter().filter(|v| !(frame.is_some() && c.key == "rotate" && *v == "auto")) {
-                            if ui.selectable_label(current == v, v).clicked() {
+                            if ui.selectable_label(current == v, t_value(v)).clicked() {
                                 *out = Some((frame.is_some() || v != *default).then(|| toml::Value::String(v.to_string())));
                             }
                         }
                     })
                     .response
                     .labelled_by(label)
-                    .on_hover_text(c.hint);
+                    .on_hover_text(t(c.hint));
             }
             Kind::Rgb(range, get) => {
                 let mut v = get(args).unwrap_or([0.0; 3]);
@@ -278,7 +306,7 @@ impl App {
                     for (k, name) in ["R", "G", "B"].iter().enumerate() {
                         ui.horizontal(|ui| {
                             let l = ui.label(*name);
-                            moved |= pointer_slider(ui, slider(&mut v[k], range.clone()).step_by(0.01), l.id).on_hover_text(c.hint).changed();
+                            moved |= pointer_slider(ui, slider(&mut v[k], range.clone()).step_by(0.01), l.id).on_hover_text(t(c.hint)).changed();
                         });
                     }
                 });
@@ -290,7 +318,7 @@ impl App {
             Kind::Text(check, hint) => {
                 let tk = text_key(frame, c.key);
                 let mut text = self.texts.get(&tk).cloned().unwrap_or_else(|| self.text_of(frame, c.key).unwrap_or_default());
-                let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(150.0).hint_text(*hint)).labelled_by(label).on_hover_text(c.hint);
+                let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(150.0).hint_text(t(hint))).labelled_by(label).on_hover_text(t(c.hint));
                 if r.changed() {
                     let t = text.trim();
                     if t.is_empty() {
@@ -444,14 +472,14 @@ impl App {
     fn roll_rows(&mut self, ui: &mut egui::Ui, roll: &ConvertArgs, film: Film, which: Group) -> Option<&'static str> {
         let mut changed = None;
         for c in CONTROLS.iter().filter(|c| c.group == which && film.shows(c.when)) {
-            let label = self.name(ui, c.key, c.label, c.hint);
+            let label = self.name(ui, c.key, t(c.label), t(c.hint));
             let (v, rect) = self.widget(ui, c, roll, None, false, label.id);
             if let Some(v) = v {
                 self.set(None, c.key, v);
                 changed = Some(c.key);
             }
             let set = self.settings.roll.contains_key(c.key);
-            if set && (label.double_clicked() || ui.small_button("reset").on_hover_text("Back to the default (or double-click the name)").clicked()) {
+            if set && (label.double_clicked() || ui.small_button(tr!("reset")).on_hover_text(tr!("Back to the default (or double-click the name)")).clicked()) {
                 self.set(None, c.key, None);
                 self.texts.remove(&text_key(None, c.key));
                 changed = Some(c.key);
@@ -481,10 +509,10 @@ impl App {
             self.target = Target::Roll;
         }
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.target, Target::Roll, "Whole roll").on_hover_text("The settings of every frame (V)");
+            ui.selectable_value(&mut self.target, Target::Roll, tr!("Whole roll")).on_hover_text(tr!("The settings of every frame (V)"));
             ui.add_enabled_ui(frame.is_some(), |ui| {
-                let text = frame.map_or("Frame".to_string(), |n| format!("Frame {n}"));
-                ui.selectable_value(&mut self.target, Target::Frame, text).on_hover_text("The selected frame's own settings, over the roll's (V)");
+                let text = frame.map_or(tr!("Frame").to_string(), |n| tr!("Frame {}", n));
+                ui.selectable_value(&mut self.target, Target::Frame, text).on_hover_text(tr!("The selected frame's own settings, over the roll's (V)"));
             });
         });
         ui.separator();
@@ -494,11 +522,12 @@ impl App {
             return;
         }
         if let Some(an) = &self.analysis {
-            ui.label(format!("exposure {:+.2} stops{}", an.analysis.exposure, if roll.exposure.0.is_none() { " (auto)" } else { "" }));
+            let stops = format!("{:+.2}", an.analysis.exposure);
+            ui.label(if roll.exposure.0.is_none() { tr!("exposure {} stops (auto)", stops) } else { tr!("exposure {} stops", stops) });
             if roll.per_frame {
-                ui.label("each frame analysed alone");
+                ui.label(tr!("each frame analysed alone"));
             } else if let (Some(w), Some(h)) = an.size {
-                ui.label(format!("picture {w:.1} x {h:.1} mm"));
+                ui.label(tr!("picture {} mm", format!("{w:.1} x {h:.1}")));
             }
         }
         let mut changed = None;
@@ -509,15 +538,15 @@ impl App {
                 if !CONTROLS.iter().any(|c| c.group == group && film.shows(c.when)) {
                     continue;
                 }
-                ui.label(egui::RichText::new(name).strong());
+                ui.label(egui::RichText::new(t(name)).strong());
                 ui.end_row();
                 if group == Group::Tone {
                     // Exposure: auto, or stops.
-                    let exposure = self.name(ui, "exposure", "Exposure", "Stops of exposure; auto: the roll's analysis");
+                    let exposure = self.name(ui, "exposure", tr!("Exposure"), tr!("Stops of exposure; auto: the roll's analysis"));
                     let mut auto = roll.exposure.0.is_none();
                     let mut stops = roll.exposure.0.unwrap_or(auto_exposure);
                     let row = ui.horizontal(|ui| {
-                        if ui.checkbox(&mut auto, "auto").changed() {
+                        if ui.checkbox(&mut auto, tr!("auto")).changed() {
                             let v = if auto { None } else { Some(toml::Value::Float(round(stops))) };
                             self.set(None, "exposure", v);
                             changed = Some("exposure");
@@ -547,7 +576,7 @@ impl App {
                 changed = self.roll_rows(ui, &roll, film, group).or(changed);
             }
         });
-        egui::CollapsingHeader::new("Advanced").id_salt("roll-advanced").show(ui, |ui| {
+        egui::CollapsingHeader::new(tr!("Advanced")).id_salt("roll-advanced").show(ui, |ui| {
             egui::Grid::new(("roll-advanced-grid", film.color)).num_columns(3).show(ui, |ui| {
                 changed = self.roll_rows(ui, &roll, film, Group::Advanced).or(changed);
             });
@@ -556,7 +585,7 @@ impl App {
             self.setting_changed(key, None);
         }
         ui.separator();
-        egui::CollapsingHeader::new("Export").default_open(true).show(ui, |ui| self.export_panel(ui));
+        egui::CollapsingHeader::new(tr!("Export")).id_salt("export").default_open(true).show(ui, |ui| self.export_panel(ui));
     }
 
     /// The positives' format and the contact sheet: the roll's settings
@@ -567,7 +596,7 @@ impl App {
         let format = roll.format.unwrap_or(OutFormat::Tiff);
         let mut set = None;
         egui::Grid::new("export").num_columns(2).min_col_width(84.0).show(ui, |ui| {
-            let combo_label = ui.label("Format");
+            let combo_label = ui.label(tr!("Format"));
             let names = [(OutFormat::Tiff, "TIFF"), (OutFormat::Jpeg, "JPEG"), (OutFormat::Dng, "DNG")];
             let name = |f: OutFormat| names.iter().find(|n| n.0 == f).map_or("", |n| n.1);
             egui::ComboBox::from_id_salt("out-format")
@@ -581,10 +610,10 @@ impl App {
                 })
                 .response
                 .labelled_by(combo_label.id)
-                .on_hover_text("DNG: linear, before the tone curve, for raw converters");
+                .on_hover_text(tr!("DNG: linear, before the tone curve, for raw converters"));
             ui.end_row();
             if format != OutFormat::Dng {
-                let combo_label = ui.label("Color space");
+                let combo_label = ui.label(tr!("Color space"));
                 let spaces = [(ColorSpaceArg::Srgb, "sRGB", "srgb"), (ColorSpaceArg::AdobeRgb, "Adobe RGB", "adobe-rgb"), (ColorSpaceArg::Prophoto, "ProPhoto", "prophoto")];
                 let now = spaces.iter().find(|s| s.0 == roll.color_space).map_or("", |s| s.1);
                 egui::ComboBox::from_id_salt("color-space")
@@ -598,12 +627,12 @@ impl App {
                     })
                     .response
                     .labelled_by(combo_label.id)
-                    .on_hover_text("Wider spaces keep saturated colors sRGB clips: for 16-bit TIFF and editing");
+                    .on_hover_text(tr!("Wider spaces keep saturated colors sRGB clips: for 16-bit TIFF and editing"));
                 ui.end_row();
             }
             match format {
                 OutFormat::Tiff => {
-                    let combo_label = ui.label("Bits");
+                    let combo_label = ui.label(tr!("Bits"));
                     egui::ComboBox::from_id_salt("output-depth")
                         .selected_text(roll.output_depth.to_string())
                         .show_ui(ui, |ui| {
@@ -618,7 +647,7 @@ impl App {
                     ui.end_row();
                 }
                 OutFormat::Jpeg => {
-                    let label = ui.label("Quality");
+                    let label = ui.label(tr!("Quality"));
                     let mut q = roll.jpeg_quality as f32;
                     if ui.add(slider(&mut q, 50.0..=100.0).step_by(1.0).fixed_decimals(0)).labelled_by(label.id).changed() {
                         set = Some(("jpeg-quality", Some(toml::Value::Integer(q.round() as i64))));
@@ -629,7 +658,7 @@ impl App {
             }
             if format != OutFormat::Dng {
                 let mut on = roll.resize.is_some();
-                let check = ui.checkbox(&mut on, "Reduce to");
+                let check = ui.checkbox(&mut on, tr!("Reduce to"));
                 if check.changed() {
                     set = Some(("resize", on.then_some(toml::Value::Integer(3000))));
                 }
@@ -641,11 +670,11 @@ impl App {
                     if ui.add(egui::DragValue::new(&mut px).range(16..=20000).speed(10).suffix(" px")).labelled_by(check.id).changed() {
                         set = Some(("resize", Some(toml::Value::Integer(px as i64))));
                     }
-                    ui.label("long edge");
+                    ui.label(tr!("long edge"));
                 });
                 ui.end_row();
             }
-            let label = ui.label("Copies");
+            let label = ui.label(tr!("Copies"));
             let tk = text_key(None, "extra");
             let mut text = self.texts.get(&tk).cloned().unwrap_or_else(|| {
                 self.settings.roll.get("extra").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join(", ")).unwrap_or_default()
@@ -653,7 +682,7 @@ impl App {
             let r = ui
                 .add(egui::TextEdit::singleline(&mut text).desired_width(150.0).hint_text("jpeg:2048"))
                 .labelled_by(label.id)
-                .on_hover_text("Reduced copies next to each positive, FORMAT:PX (jpeg or tiff, long edge), comma-separated");
+                .on_hover_text(tr!("Reduced copies next to each positive, FORMAT:PX (jpeg or tiff, long edge), comma-separated"));
             if r.changed() {
                 let items: Vec<&str> = text.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
                 if items.iter().all(|i| settings::parse_extra(i).is_ok()) {
@@ -667,14 +696,14 @@ impl App {
             ui.end_row();
             ui.label("");
             let mut contact = roll.contact_sheet;
-            let check = ui.checkbox(&mut contact, "Contact sheet").on_hover_text("A one-page PDF of the roll, frames as on the film, with the roll's information");
+            let check = ui.checkbox(&mut contact, tr!("Contact sheet")).on_hover_text(tr!("A one-page PDF of the roll, frames as on the film, with the roll's information"));
             if check.changed() {
                 set = Some(("contact-sheet", contact.then_some(toml::Value::Boolean(true))));
             }
             ui.end_row();
             if contact {
                 let mut on = roll.contact_row.is_some();
-                let check = ui.checkbox(&mut on, "Per strip").on_hover_text("Frames per strip, for scans that do not record their place in the holder; off: from the frame size");
+                let check = ui.checkbox(&mut on, tr!("Per strip")).on_hover_text(tr!("Frames per strip, for scans that do not record their place in the holder; off: from the frame size"));
                 if check.changed() {
                     set = Some(("contact-row", on.then_some(toml::Value::Integer(6))));
                 }
@@ -683,27 +712,27 @@ impl App {
                     if !on {
                         weak(ui);
                     }
-                    if ui.add(egui::DragValue::new(&mut n).range(1..=40).suffix(" frames")).labelled_by(check.id).changed() {
+                    if ui.add(egui::DragValue::new(&mut n).range(1..=40).suffix(tr!(" frames"))).labelled_by(check.id).changed() {
                         set = Some(("contact-row", Some(toml::Value::Integer(n as i64))));
                     }
                 });
                 ui.end_row();
-                let combo_label = ui.label("Strips");
-                let turns = [("auto", "auto"), ("0", "as scanned"), ("180", "upside down")];
+                let combo_label = ui.label(tr!("Strips"));
+                let turns = TURNS;
                 let now = self.settings.roll.get("contact-turn").map_or("auto".to_string(), value_text);
-                let shown = turns.iter().find(|t| t.0 == now).map_or(now.as_str(), |t| t.1);
+                let shown = turns.iter().find(|x| x.0 == now).map_or(now.as_str(), |x| t(x.1));
                 egui::ComboBox::from_id_salt("contact-turn")
                     .selected_text(shown)
                     .show_ui(ui, |ui| {
                         for (v, n) in turns {
-                            if ui.selectable_label(now == v, n).clicked() {
+                            if ui.selectable_label(now == v, t(n)).clicked() {
                                 set = Some(("contact-turn", (v != "auto").then(|| toml::Value::String(v.into()))));
                             }
                         }
                     })
                     .response
                     .labelled_by(combo_label.id)
-                    .on_hover_text("Turn the strips: auto, upside down when most frames are brighter at the bottom");
+                    .on_hover_text(tr!("Turn the strips: auto, upside down when most frames are brighter at the bottom"));
                 ui.end_row();
             }
         });
@@ -713,13 +742,13 @@ impl App {
         }
         if let Some(dir) = &self.dir {
             let f = &self.roll_frames();
-            let mut lines = vec![format!("Into {}/", dir.join("positives").display())];
+            let mut lines = vec![tr!("Into {}/", dir.join("positives").display())];
             if let Some(first) = f.first().and_then(|f| f.output.file_name()) {
-                lines.push(format!("as {}…", first.to_string_lossy()));
+                lines.push(tr!("as {}…", first.to_string_lossy()));
             }
             let roll = &self.resolved.as_ref().expect("resolved").roll;
             if let Some(c) = convert::contact_path(f, roll).and_then(|c| c.file_name().map(|n| n.to_string_lossy().into_owned())) {
-                lines.push(format!("and {c}"));
+                lines.push(tr!("and {}", c));
             }
             ui.label(egui::RichText::new(lines.join("\n")).weak());
         }
@@ -733,7 +762,7 @@ impl App {
         let mut changed = None;
         for c in CONTROLS.iter().filter(|c| PER_FRAME.contains(&c.key) && film.shows(c.when) && keep(c)) {
             let mut on = own.contains_key(c.key);
-            let check = self.own_box(ui, c.key, c.label, &mut on, &format!("{}\n{OWN}", c.hint));
+            let check = self.own_box(ui, c.key, t(c.label), &mut on, &format!("{}\n{}", t(c.hint), t(OWN)));
             if check.changed() {
                 let v = if on { self.own_value(n, c, fa) } else { None };
                 self.set(Some(n), c.key, v);
@@ -775,7 +804,7 @@ impl App {
     /// The selected frame's own settings: each one on or off.
     fn frame_panel(&mut self, ui: &mut egui::Ui, roll_exposure: f32, film: Film) {
         let Some(i) = self.selected else {
-            ui.label("Select a frame for its own settings.");
+            ui.label(tr!("Select a frame for its own settings."));
             return;
         };
         let Ok(res) = &self.resolved else { return };
@@ -783,32 +812,32 @@ impl App {
         let fa = res.frames.get(&n).cloned().unwrap_or_else(|| res.roll.clone());
         let roll = res.roll.clone();
         let own = self.settings.frames.get(&n).cloned().unwrap_or_default();
-        ui.label(egui::RichText::new("Ticked: this frame's own value; unticked: the roll's.").weak());
+        ui.label(egui::RichText::new(tr!("Ticked: this frame's own value; unticked: the roll's.")).weak());
         if let Some(e) = &self.frames[i].error {
             ui.colored_label(ui.visuals().error_fg_color, e);
         }
         if let Some(d) = self.frames[i].dirt {
-            let text = format!("dust: {}", d.describe());
+            let text = tr!("dust: {}", super::dust(d));
             if d.too_much(&roll) {
-                ui.colored_label(ui.visuals().warn_fg_color, format!("{text}: clean the film and scan it again"));
+                ui.colored_label(ui.visuals().warn_fg_color, tr!("{}: clean the film and scan it again", text));
             } else {
                 ui.label(text);
             }
         }
         if let Some(s) = self.frames[i].measured.as_ref().and_then(|m| m.skew) {
-            ui.label(format!("straightened {:+.2}° / {:+.2}°", -s.horizontal, -s.vertical));
+            ui.label(tr!("straightened {}° / {}°", format!("{:+.2}", -s.horizontal), format!("{:+.2}", -s.vertical)));
         }
         if let Some((l, t, w, h)) = fa.picture {
             ui.horizontal(|ui| {
-                ui.label(format!("picture by hand {w:.1} x {h:.1} mm"))
-                    .on_hover_text(format!("at {l:.1}, {t:.1} mm in the straightened scan; drawn in the Negative view"));
-                if ui.button("Reset crop").clicked() {
+                ui.label(tr!("picture by hand {} mm", format!("{w:.1} x {h:.1}")))
+                    .on_hover_text(tr!("at {} mm in the straightened scan; drawn in the Negative view", format!("{l:.1}, {t:.1}")));
+                if ui.button(tr!("Reset crop")).clicked() {
                     self.set(Some(n), "picture", None);
                     self.changed(Some(i));
                 }
             });
         }
-        if !own.is_empty() && ui.button("Reset frame").on_hover_text("The roll's settings for this frame (its picture drawn by hand kept)").clicked() {
+        if !own.is_empty() && ui.button(tr!("Reset frame")).on_hover_text(tr!("The roll's settings for this frame (its picture drawn by hand kept)")).clicked() {
             self.reset_frame(i);
         }
         let frame_exposure = self.frame_exposure(i, roll_exposure);
@@ -816,7 +845,7 @@ impl App {
         egui::Grid::new(("frame", film.color)).num_columns(2).show(ui, |ui| {
             let mut on = own.contains_key("exposure");
             let mut stops = fa.exposure.0.filter(|_| on).unwrap_or(frame_exposure);
-            let check = self.own_box(ui, "exposure", "Exposure", &mut on, OWN);
+            let check = self.own_box(ui, "exposure", tr!("Exposure"), &mut on, t(OWN));
             if check.changed() {
                 self.set(Some(n), "exposure", on.then(|| toml::Value::Float(round(stops))));
                 changed = Some("exposure");
@@ -838,7 +867,7 @@ impl App {
             ui.end_row();
             changed = self.frame_rows(ui, i, &fa, film, |c| c.group != Group::Advanced).or(changed);
         });
-        egui::CollapsingHeader::new("Advanced").id_salt("frame-advanced").show(ui, |ui| {
+        egui::CollapsingHeader::new(tr!("Advanced")).id_salt("frame-advanced").show(ui, |ui| {
             egui::Grid::new(("frame-advanced-grid", film.color)).num_columns(2).show(ui, |ui| {
                 changed = self.frame_rows(ui, i, &fa, film, |c| c.group == Group::Advanced).or(changed);
             });
@@ -871,9 +900,9 @@ impl App {
     /// if the text is not a frame's settings.
     pub(super) fn paste_frame_settings(&mut self, i: usize, text: &str) -> Result<(), String> {
         let n = self.frames[i].number;
-        let table: toml::Table = text.parse().map_err(|e| format!("not settings: {e}"))?;
+        let table: toml::Table = text.parse().map_err(|e| tr!("not settings: {}", e))?;
         if let Some(k) = table.keys().find(|k| !PER_FRAME.contains(&k.as_str())) {
-            return Err(format!("{k}: not a frame's setting"));
+            return Err(tr!("{}: not a frame's setting", k));
         }
         // Checked as the file would be read.
         let mut doc = toml::Table::new();

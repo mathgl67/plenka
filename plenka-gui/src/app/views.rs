@@ -1,6 +1,7 @@
 //! The central views: the light table, and one frame large (the
 //! positive at full size, or the negative with the picture's place).
 
+use crate::i18n::tr;
 use super::App;
 use crate::rects::{canvas, zoom_label, Editor, Placed, Zoom};
 use crate::work::{self, Item};
@@ -205,7 +206,7 @@ impl App {
     }
     pub(super) fn light_table(&mut self, ui: &mut egui::Ui) {
         if self.dir.is_none() {
-            ui.centered_and_justified(|ui| ui.label("Open the folder of a scanned roll (plenka-gui <folder>, or the field above)."));
+            ui.centered_and_justified(|ui| ui.label(tr!("Open the folder of a scanned roll (plenka-gui <folder>, or the field above).")));
             return;
         }
         // Ctrl+wheel (or a pinch): larger or smaller frames.
@@ -275,7 +276,7 @@ impl App {
                         painter.galley(at, galley, egui::Color32::from_rgb(255, 200, 90));
                     }
                     let hover = match dusty {
-                        Some(d) => format!("{}\ndust: {}", f.path.display(), d.describe()),
+                        Some(d) => tr!("{}\ndust: {}", f.path.display(), super::dust(d)),
                         None => f.path.display().to_string(),
                     };
                     let resp = resp.on_hover_text(hover);
@@ -284,11 +285,11 @@ impl App {
                     }
                     resp.context_menu(|ui| {
                         let items = [
-                            (FrameAction::TurnLeft, "Turn left", "Shift+R"),
-                            (FrameAction::TurnRight, "Turn right", "R"),
-                            (FrameAction::Copy, "Copy settings", "Ctrl+C"),
-                            (FrameAction::Paste, "Paste settings", "Ctrl+V"),
-                            (FrameAction::Reset, "Reset frame settings", ""),
+                            (FrameAction::TurnLeft, tr!("Turn left"), "Shift+R"),
+                            (FrameAction::TurnRight, tr!("Turn right"), "R"),
+                            (FrameAction::Copy, tr!("Copy settings"), "Ctrl+C"),
+                            (FrameAction::Paste, tr!("Paste settings"), "Ctrl+V"),
+                            (FrameAction::Reset, tr!("Reset frame settings"), ""),
                         ];
                         for (action, text, keys) in items {
                             if ui.add(egui::Button::new(text).shortcut_text(keys)).clicked() {
@@ -367,23 +368,23 @@ impl App {
         let mut go = None;
         let mut scale_to = None;
         ui.horizontal(|ui| {
-            if ui.button("Light table").on_hover_text("Back to the light table (Escape)").clicked() || key(egui::Key::Escape) {
+            if ui.button(tr!("Light table")).on_hover_text(tr!("Back to the light table (Escape)")).clicked() || key(egui::Key::Escape) {
                 self.view.open = false;
             }
             ui.separator();
             // The arrows are the roll screen's (keys.rs).
-            if ui.add_enabled(i > 0, egui::Button::new("‹")).on_hover_text("Previous frame (Left arrow)").clicked() {
+            if ui.add_enabled(i > 0, egui::Button::new("‹")).on_hover_text(tr!("Previous frame (Left arrow)")).clicked() {
                 go = Some(i - 1);
             }
-            ui.label(format!("Frame {}", self.frames[i].number));
+            ui.label(tr!("Frame {}", self.frames[i].number));
             let last = i + 1 >= self.frames.len();
-            if ui.add_enabled(!last, egui::Button::new("›")).on_hover_text("Next frame (Right arrow)").clicked() {
+            if ui.add_enabled(!last, egui::Button::new("›")).on_hover_text(tr!("Next frame (Right arrow)")).clicked() {
                 go = Some(i + 1);
             }
             ui.separator();
             let mut scan = self.view.look.scan;
-            ui.selectable_value(&mut scan, false, "Positive");
-            ui.selectable_value(&mut scan, true, "Negative").on_hover_text("The negative as scanned, straightened, and the picture's place (N)");
+            ui.selectable_value(&mut scan, false, tr!("Positive"));
+            ui.selectable_value(&mut scan, true, tr!("Negative")).on_hover_text(tr!("The negative as scanned, straightened, and the picture's place (N)"));
             if key(egui::Key::N) {
                 scan = !scan;
             }
@@ -392,30 +393,30 @@ impl App {
             }
             ui.separator();
             // F, 1, + and − are the canvas'.
-            if ui.button("Fit").on_hover_text("The whole image (F); zoom with the wheel or + -").clicked() {
+            if ui.button(tr!("Fit")).on_hover_text(tr!("The whole image (F); zoom with the wheel or + -")).clicked() {
                 scale_to = Some(None);
             }
-            if ui.button("100%").on_hover_text("One pixel of the image per pixel of the screen (1)").clicked() {
+            if ui.button("100%").on_hover_text(tr!("One pixel of the image per pixel of the screen (1)")).clicked() {
                 scale_to = Some(Some(1.0 / ppp));
             }
             if !self.view.look.scan {
                 ui.separator();
                 let hint = if self.view.before.is_some() {
-                    "Before and after: the frame before your changes on the left, as it is now on the right; drag the line between them (C)"
+                    tr!("Before and after: the frame before your changes on the left, as it is now on the right; drag the line between them (C)")
                 } else {
-                    "Before and after, once a setting has changed (C)"
+                    tr!("Before and after, once a setting has changed (C)")
                 };
-                ui.toggle_value(&mut self.view.compare, "Compare").on_hover_text(hint);
+                ui.toggle_value(&mut self.view.compare, tr!("Compare")).on_hover_text(hint);
                 if key(egui::Key::C) {
                     self.view.compare = !self.view.compare;
                 }
-                if self.view.compare && ui.button("Set as before").on_hover_text("Compare the next changes with the frame as it is now").clicked() {
+                if self.view.compare && ui.button(tr!("Set as before")).on_hover_text(tr!("Compare the next changes with the frame as it is now")).clicked() {
                     self.view.before = self.on_screen(i);
                 }
             }
             if !self.view.look.scan && (self.view.asked.is_some_and(|(j, ..)| j == i) || self.detail_wanted(&ctx).is_some()) {
                 ui.spinner();
-                ui.label("rendering");
+                ui.label(tr!("rendering"));
             }
         });
         if let Some(j) = go {
@@ -470,13 +471,13 @@ impl App {
                 }
                 painter.line_segment([egui::pos2(x, top), egui::pos2(x, bottom)], egui::Stroke::new(1.5, egui::Color32::from_gray(235)));
                 painter.circle(egui::pos2(x, (top + bottom) / 2.0), 6.0, egui::Color32::from_gray(235), egui::Stroke::new(1.0, egui::Color32::from_gray(40)));
-                tag(&left, egui::pos2(x - 8.0, top + 8.0), egui::Align2::RIGHT_TOP, "before");
-                tag(&right, egui::pos2(x + 8.0, top + 8.0), egui::Align2::LEFT_TOP, "after");
+                tag(&left, egui::pos2(x - 8.0, top + 8.0), egui::Align2::RIGHT_TOP, tr!("before"));
+                tag(&right, egui::pos2(x + 8.0, top + 8.0), egui::Align2::LEFT_TOP, tr!("after"));
             }
             None => {
                 paint_detail(&painter, &now, img.center(), scale, ppp);
                 if self.view.compare {
-                    tag(&painter, area.center_top() + egui::vec2(0.0, 8.0), egui::Align2::CENTER_TOP, "no change yet: before and after once a setting changes");
+                    tag(&painter, area.center_top() + egui::vec2(0.0, 8.0), egui::Align2::CENTER_TOP, tr!("no change yet: before and after once a setting changes"));
                 }
             }
         }
@@ -534,8 +535,12 @@ impl App {
             painter.rect_filled(egui::Rect::from_min_max(egui::pos2(img.min.x, p.min.y), egui::pos2(p.min.x, p.max.y)), 0.0, shade);
             painter.rect_filled(egui::Rect::from_min_max(egui::pos2(p.max.x, p.min.y), egui::pos2(img.max.x, p.max.y)), 0.0, shade);
             painter.rect_stroke(p, 0.0, egui::Stroke::new(1.5, egui::Color32::from_rgb(255, 200, 40)), egui::StrokeKind::Outside);
-            let how = if by_hand || self.view.crop_editor.dragging() { "set by hand" } else { "drag its edges to set it by hand" };
-            let text = format!("picture {:.1} x {:.1} mm: {how}", r.2, r.3);
+            let size = format!("{:.1} x {:.1}", r.2, r.3);
+            let text = if by_hand || self.view.crop_editor.dragging() {
+                tr!("picture {} mm: set by hand", size)
+            } else {
+                tr!("picture {} mm: drag its edges to set it by hand", size)
+            };
             painter.text(p.left_bottom() + egui::vec2(4.0, 4.0), egui::Align2::LEFT_TOP, text, egui::FontId::proportional(13.0), egui::Color32::from_rgb(255, 200, 40));
         }
         zoom_label(&painter, area, scale);

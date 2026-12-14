@@ -525,6 +525,20 @@ fn shots() {
     h.state_mut().scan.selected = Some(1);
     h.run_steps(2);
     shot(&mut h, "9-scan");
+    // In French: the scan, then the roll and a frame's settings.
+    crate::i18n::set(crate::i18n::Lang::Fr);
+    h.run_steps(2);
+    shot(&mut h, "10-fr-scan");
+    h.state_mut().screen = Screen::Roll;
+    h.state_mut().tab = Tab::Settings;
+    h.state_mut().view.open = false;
+    h.run_steps(2);
+    shot(&mut h, "11-fr-roll");
+    h.state_mut().target = Target::Frame;
+    h.state_mut().help = true;
+    h.run_steps(2);
+    shot(&mut h, "12-fr-frame-help");
+    crate::i18n::set(crate::i18n::Lang::En);
     std::fs::remove_dir_all(&d).unwrap();
 }
 

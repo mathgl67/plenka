@@ -4,6 +4,7 @@
 //!
 //! A new key goes in [`App::shortcuts`] and in [`HELP`].
 
+use crate::i18n::{t, tr};
 use super::settings_panel::{label_of, stepped, FINE};
 use super::{value_text, App, Screen, Target};
 use eframe::egui;
@@ -57,6 +58,12 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
 ];
+
+/// The help's texts, to translate.
+#[cfg(test)]
+pub(super) fn texts() -> Vec<&'static str> {
+    HELP.iter().flat_map(|(title, rows)| std::iter::once(*title).chain(rows.iter().flat_map(|(k, w)| [*k, *w]))).collect()
+}
 
 /// How long what a key did stays shown.
 const TOAST: Duration = Duration::from_millis(1200);
@@ -131,13 +138,13 @@ impl App {
         let (letter, switch) = ctx.input_mut(|i| (LETTERS.iter().find(|l| i.consume_key(Modifiers::NONE, l.0)).map(|l| l.2), i.consume_key(Modifiers::NONE, Key::V)));
         if let Some(key) = letter {
             self.active = key;
-            self.say(format!("{}: Up, Down to change it", label_of(key)));
+            self.say(tr!("{}: Up, Down to change it", label_of(key)));
         }
         if switch && self.selected.is_some() {
             self.target = if self.target == Target::Roll { Target::Frame } else { Target::Roll };
             self.say(match self.target {
-                Target::Roll => "the whole roll's settings".to_string(),
-                Target::Frame => format!("frame {}'s own settings", self.frames[self.selected.unwrap_or_default()].number),
+                Target::Roll => tr!("the whole roll's settings").to_string(),
+                Target::Frame => tr!("frame {}'s own settings", self.frames[self.selected.unwrap_or_default()].number),
             });
         }
         let steps = ctx.input_mut(|i| {
@@ -155,8 +162,11 @@ impl App {
         let frame = self.selected.filter(|_| self.target == Target::Frame);
         let Some(v) = self.step_setting(frame, key, steps) else { return };
         self.setting_changed(key, frame);
-        let whose = frame.map_or(String::new(), |i| format!(" (frame {})", self.frames[i].number));
-        self.say(format!("{} {}{whose}", label_of(key), super::round(v)));
+        let v = super::round(v);
+        self.say(match frame {
+            Some(i) => tr!("{} {} (frame {})", label_of(key), v, self.frames[i].number),
+            None => format!("{} {v}", label_of(key)),
+        });
     }
 
     /// Turn frame `i` a quarter turn right (1) or left (-1): its own
@@ -174,7 +184,7 @@ impl App {
         let angle = (now + 90 * quarters).rem_euclid(360);
         self.set(Some(n), "rotate", Some(toml::Value::String(angle.to_string())));
         self.setting_changed("rotate", Some(i));
-        self.say(format!("frame {n} turned to {angle}°"));
+        self.say(tr!("frame {} turned to {}°", n, angle));
     }
 
     /// Ctrl+C copies the selected frame's own settings (as text, also for
@@ -200,17 +210,17 @@ impl App {
     pub(super) fn copy_frame(&mut self, ctx: &egui::Context, i: usize) {
         let text = self.frame_settings_text(i);
         let n = self.frames[i].number;
-        self.say(if text.is_empty() { format!("frame {n} has no settings of its own: the roll's copied") } else { format!("frame {n}'s settings copied") });
+        self.say(if text.is_empty() { tr!("frame {} has no settings of its own: the roll's copied", n) } else { tr!("frame {}'s settings copied", n) });
         ctx.copy_text(text);
     }
 
     pub(super) fn paste_frame(&mut self, i: usize, text: &str) {
         let n = self.frames[i].number;
         match self.paste_frame_settings(i, text) {
-            Ok(()) => self.say(format!("settings pasted on frame {n}")),
+            Ok(()) => self.say(tr!("settings pasted on frame {}", n)),
             Err(e) => {
                 self.log.push(format!("paste: {e}"));
-                self.say(format!("not pasted: {e}"));
+                self.say(tr!("not pasted: {}", e));
             }
         }
     }
@@ -236,15 +246,15 @@ impl App {
     /// The keys and the mouse, in a window (F1, ?).
     pub(super) fn help_window(&mut self, ctx: &egui::Context) {
         let mut open = self.help;
-        egui::Window::new("Keyboard and mouse").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+        egui::Window::new(tr!("Keyboard and mouse")).id(egui::Id::unique("help")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
             // One grid: the columns aligned across the sections.
             egui::Grid::new("help").num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
                 for (title, rows) in HELP {
-                    ui.strong(*title);
+                    ui.strong(t(title));
                     ui.end_row();
                     for (keys, what) in *rows {
-                        ui.monospace(*keys);
-                        ui.label(*what);
+                        ui.monospace(t(keys));
+                        ui.label(t(what));
                         ui.end_row();
                     }
                 }
