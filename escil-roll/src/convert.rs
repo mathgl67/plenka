@@ -1294,4 +1294,14 @@ mod tests {
         assert_eq!((back.width, back.height, back.color), (h, w, ColorFormat::Gray16));
         std::fs::remove_dir_all(&d).unwrap();
     }
+
+    #[test]
+    fn dust_warning_thresholds() {
+        let default = args(&[]);
+        assert!(Dirt::Infrared(2.4).too_much(&default) && !Dirt::Infrared(0.9).too_much(&default));
+        assert!(Dirt::Specks(20.0).too_much(&default) && !Dirt::Specks(11.0).too_much(&default));
+        let off = args(&["--dust-warn", "0", "--dust-warn-specks", "0"]);
+        assert!(!Dirt::Infrared(50.0).too_much(&off) && !Dirt::Specks(500.0).too_much(&off));
+        assert_eq!(Dirt::Infrared(1.234).describe(), "1.23% of the frame defective in infrared");
+    }
 }

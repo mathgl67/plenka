@@ -729,3 +729,159 @@ pub fn parse_focus(s: &str) -> std::result::Result<f64, String> {
     use escil::esci::job::FOCUS_RANGE_MM as RANGE;
     checked(s, |v| (RANGE.0..=RANGE.1).contains(&v), &format!("focus must be from {} to {} mm", RANGE.0, RANGE.1))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testcli;
+    use clap::Parser;
+
+    fn convert(extra: &[&str]) -> Result<ConvertArgs, clap::Error> {
+        testcli::Convert::try_parse_from([&["convert", "i.tiff", "-o", "o.tiff"][..], extra].concat()).map(|c| c.convert)
+    }
+
+    fn scan(extra: &[&str]) -> Result<ScanArgs, clap::Error> {
+        testcli::Scan::try_parse_from([&["scan"][..], extra].concat()).map(|s| s.args)
+    }
+
+    fn scan_frames(extra: &[&str]) -> Result<ScanFramesArgs, clap::Error> {
+        testcli::ScanFrames::try_parse_from([&["scan-frames"][..], extra].concat()).map(|s| s.args)
+    }
+
+    #[test]
+    fn rotation_per_frame() {
+        use Rotate::{Angle, Auto};
+        let a = convert(&["--rotate", "180,90"]).unwrap();
+        assert_eq!((a.rotation(0, 1), a.rotation(1, 2), a.rotation(5, 6)), (Angle(180), Angle(90), Angle(90)));
+        // One frame corrected by its number, the others in order.
+        let a = convert(&["--rotate", "auto,10=270,12=auto,180"]).unwrap();
+        assert_eq!([a.rotation(0, 9), a.rotation(1, 10), a.rotation(2, 11), a.rotation(3, 12)], [Auto, Angle(270), Angle(180), Auto]);
+        // Only `number=` entries: the others are not turned.
+        assert_eq!(convert(&["--rotate", "3=90"]).unwrap().rotation(0, 1), Angle(0));
+        assert!(parse_rotate_entry("0=90").is_err() && parse_rotate_entry("3=45").is_err());
+        assert_eq!(parse_rotation("auto"), Ok(Auto));
+        assert!(parse_rotation("45").is_err());
+        assert!(convert(&["--rotate", "45"]).is_err());
+    }
+
+    #[test]
+    fn option_ranges() {
+        let ok = |extra: &[&str]| convert(extra).is_ok();
+        assert!(ok(&["--base", "0.8"]) && ok(&["--base", "0.34,0.23,0.17"]));
+        assert!(!ok(&["--base", "0.3,0.2"]) && !ok(&["--base", "0"]) && !ok(&["--base", "1.5"]));
+        assert!(ok(&["--black", "0.0006,0.0013,0.0019"]) && !ok(&["--black", "1,1,1"]) && !ok(&["--black", "-0.1,0,0"]));
+        assert!(ok(&["--shoulder", "1"]) && !ok(&["--shoulder", "1.5"]) && !ok(&["--neutral-mids", "-1"]));
+        assert!(!ok(&["--film-gamma", "0"]) && !ok(&["--black-clip", "60"]) && !ok(&["--white-clip", "-1"]));
+        assert!(!ok(&["--ice-width", "0"]) && !ok(&["--dust-size", "nan"]) && !ok(&["--exposure", "inf"]));
+        assert!(ok(&["--exposure", "-0.5"]) && ok(&["--dust-warn", "0"]) && !ok(&["--dust-warn", "-1"]));
+        assert!(ok(&["--contrast", "-1"]) && !ok(&["--contrast", "1.1"]) && !ok(&["--jpeg-quality", "0"]));
+        let scan = |extra: &[&str]| scan(extra).is_ok();
+        assert!(scan(&["--area", "0,12.5,36,24"]) && scan(&["--focus", "-1.5"]) && scan(&["--focus", "6"]));
+        for bad in ["nan,0,1,1", "0,0,inf,1", "-1,0,1,1", "0,0,0,1", "0,0,1", "a,b,c,d"] {
+            assert!(!scan(&["--area", bad]), "--area {bad}");
+        }
+        assert!(!scan(&["--focus", "7"]) && !scan(&["--focus", "-2.5"]));
+        assert!(!scan(&["--depth", "12"]) && !scan(&["--samples", "5"]));
+        let frames = |extra: &[&str]| scan_frames(extra).is_ok();
+        assert!(frames(&["--margin", "-2"]) && !frames(&["--margin", "nan"]));
+        assert!(!frames(&["--min-frame", "0"]) && !frames(&["--min-frame", "-5"]));
+        assert!(frames(&["--preview-resolution", "800"]) && !frames(&["--preview-resolution", "150"]));
+    }
+
+    #[test]
+    fn small_parsers() {
+        assert_eq!(parse_extra("JPG:2048"), Ok(Extra { format: OutFormat::Jpeg, long_edge: 2048 }));
+        assert_eq!(parse_extra("tif:16"), Ok(Extra { format: OutFormat::Tiff, long_edge: 16 }));
+        for bad in ["jpeg", "dng:1024", "jpeg:15", "jpeg:-3", "jpeg:"] {
+            assert!(parse_extra(bad).is_err(), "{bad}");
+        }
+        assert_eq!(parse_preview_resolution("100"), Ok(100));
+        for bad in ["0", "50", "900", "x"] {
+            assert!(parse_preview_resolution(bad).is_err(), "{bad}");
+        }
+        assert_eq!(parse_first("next"), Ok(FirstArg::Next));
+        assert_eq!(parse_first("7"), Ok(FirstArg::Number(7)));
+        assert!(parse_first("0").is_err() && parse_first("-1").is_err());
+        assert_eq!(parse_depth("16"), Ok(16));
+        assert!(parse_depth("12").is_err());
+        assert_eq!(parse_area(" 1, 2,3 ,4"), Ok((1.0, 2.0, 3.0, 4.0)));
+        assert!(matches!(parse_exposure("auto"), Ok(ExposureArg(None))));
+        assert!(matches!(parse_exposure("-1.5"), Ok(ExposureArg(Some(v))) if v == -1.5));
+    }
+
+    #[test]
+    fn output_formats() {
+        use std::path::Path;
+        assert_eq!(OutFormat::of_path(Path::new("a.JPEG")), OutFormat::Jpeg);
+        assert_eq!(OutFormat::of_path(Path::new("a.jpg")), OutFormat::Jpeg);
+        assert_eq!(OutFormat::of_path(Path::new("a.dng")), OutFormat::Dng);
+        assert_eq!(OutFormat::of_path(Path::new("a.tif")), OutFormat::Tiff);
+        assert_eq!(OutFormat::of_path(Path::new("dir/")), OutFormat::Tiff);
+        assert_eq!([OutFormat::Tiff, OutFormat::Jpeg, OutFormat::Dng].map(OutFormat::ext), ["tiff", "jpg", "dng"]);
+    }
+
+    #[test]
+    fn shell_words() {
+        assert_eq!(shell_quote("roll-01.tiff"), "roll-01.tiff");
+        assert_eq!(shell_quote(""), "''");
+        assert_eq!(shell_quote("my roll"), "'my roll'");
+        assert_eq!(shell_quote("it's"), r"'it'\''s'");
+    }
+
+    /// Split a command line the way a shell does, for single quotes and
+    /// backslashes only.
+    fn split(s: &str) -> Vec<String> {
+        let (mut words, mut cur, mut quoted, mut any) = (Vec::new(), String::new(), false, false);
+        let mut chars = s.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '\'' => quoted = !quoted,
+                '\\' if !quoted => cur.extend(chars.next()),
+                ' ' if !quoted => {
+                    if any {
+                        words.push(std::mem::take(&mut cur));
+                    }
+                    any = false;
+                    continue;
+                }
+                _ => cur.push(c),
+            }
+            any = true;
+        }
+        if any {
+            words.push(cur);
+        }
+        words
+    }
+
+    #[test]
+    fn rescan_command_parses_back() {
+        let a = ScanArgs {
+            device: DeviceArgs { device: Some("04b8:0151".into()) },
+            output: "my roll/it's-03.tiff".into(),
+            resolution: 3200,
+            source: SourceArg::Holder,
+            mode: ModeArg::Color,
+            depth: 16,
+            area: Some((12.04, 30.0, 36.5, 24.25)),
+            gamma: Some(GammaArg::G18),
+            film: Some(FilmArg::Color),
+            focus: Some(-1.5),
+            ice: true,
+            ir_depth: 16,
+            samples: 2,
+        };
+        let line = a.command_line();
+        let words = split(&line);
+        assert_eq!(&words[..2], ["escil", "scan"]);
+        let b = testcli::Scan::try_parse_from(&words[1..]).unwrap_or_else(|e| panic!("{line}: {e}")).args;
+        assert_eq!(b.command_line(), line);
+        assert_eq!(b.output, a.output);
+        assert_eq!((b.resolution, b.depth, b.ir_depth, b.samples, b.focus, b.ice), (3200, 16, 16, 2, Some(-1.5), true));
+        assert_eq!(b.area, Some((12.0, 30.0, 36.5, 24.2)), "the area is printed to 0.1 mm");
+        assert!(b.film == Some(FilmArg::Color) && b.gamma == Some(GammaArg::G18) && b.source == SourceArg::Holder);
+        // The defaults are left out.
+        let plain = scan(&[]).unwrap().command_line();
+        assert_eq!(plain, "escil scan --source flatbed -r 150 --depth 8 -o scan.tiff");
+    }
+}

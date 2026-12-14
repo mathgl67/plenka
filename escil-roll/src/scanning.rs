@@ -896,4 +896,26 @@ mod tests {
         }
         eprintln!("{checked} of {} sample previews checked", ROLLS.len());
     }
+
+    #[test]
+    fn scans_refused_before_the_scanner_is_opened() {
+        let err = |r: Result<()>| r.unwrap_err().to_string();
+        let (holder, color) = (SourceArg::Holder, ModeArg::Color);
+        assert!(check_scan_options(holder, Some(FilmArg::Color), color, true).is_ok());
+        assert!(check_scan_options(SourceArg::Flatbed, Some(FilmArg::Bw), ModeArg::Gray, false).is_ok());
+        assert!(err(check_scan_options(holder, Some(FilmArg::Bw), color, true)).contains("--dust"));
+        assert!(err(check_scan_options(holder, None, ModeArg::Gray, true)).contains("--mode color"));
+        assert!(err(check_scan_options(SourceArg::Glass, None, color, true)).contains("--source holder"));
+
+        let v850 = escil::model::lookup(escil::EPSON_VID, 0x0151);
+        assert!(check_scanner(v850, holder, true).is_ok());
+        let no_film = escil::Model { has_tpu: false, has_ice: false, ..*v850.unwrap() };
+        assert!(err(check_scanner(Some(&no_film), holder, false)).contains("transparency unit"));
+        assert!(check_scanner(Some(&no_film), SourceArg::Flatbed, false).is_ok());
+        let no_ice = escil::Model { has_ice: false, ..*v850.unwrap() };
+        assert!(err(check_scanner(Some(&no_ice), holder, true)).contains("Digital ICE"));
+        let esci2 = escil::Model { command_set: escil::CommandSet::Esci2, ..*v850.unwrap() };
+        assert!(err(check_scanner(Some(&esci2), holder, false)).contains("ESC/I scanners"));
+        assert!(check_scanner(None, holder, false).is_err());
+    }
 }
