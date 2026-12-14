@@ -243,6 +243,21 @@ fn measured_pitch(found: &[(usize, usize, Fit)], img: &Gray) -> Option<(f64, f64
     Some((median(along), gap))
 }
 
+/// The widest rebate trimmed off a sheet's edge, in mm (a 4x5 sheet's is
+/// about 3 mm).
+const SHEET_REBATE_MM: f64 = 6.0;
+
+/// Lines to trim off each end of `n` where `rebate` holds from the edge
+/// inwards: none at an end where it holds over more than `max` (that is
+/// picture, not rebate).
+fn edge_trim(n: usize, rebate: impl Fn(usize) -> bool, max: usize) -> (usize, usize) {
+    let from = |line: &dyn Fn(usize) -> usize| {
+        let k = (0..n).take_while(|&i| rebate(line(i))).count();
+        if k <= max { k } else { 0 }
+    };
+    (from(&|i| i), from(&|i| n - 1 - i))
+}
+
 /// Pictures of the same length a strip needs for its pitch to be trusted.
 const PITCH_FRAMES: usize = 3;
 
@@ -349,20 +364,38 @@ fn find_frames(img: &Gray, s: Rect, opt: &Options) -> (Vec<(Rect, Fit)>, f32) {
     let separator: Vec<bool> = rows.iter().map(|&r| is_base_level(r.0) && (uniform(r) || opt.film == Film::Positive)).collect();
     let image: Vec<bool> = separator.iter().map(|s| !s).collect();
 
+    // A sheet is one frame: all the film its window shows, lit (not the
+    // holder) and not open glass, from the first such row or column to the
+    // last. A holder may hide the rebate (the V850's 4x5 does): the "base"
+    // found is then an even part of the picture. So a rebate is trimmed
+    // off only where the base is the film's lightest level (as on a
+    // negative), and only along the film's edges, up to `SHEET_REBATE_MM`.
+    // `--crop auto` finds the picture inside.
+    let sheet = opt.frame_size.is_some_and(|f| f.sheet);
+    let film_px = |v: f32| v > opt.opaque && v < opt.open;
     let min_frame = match opt.frame_size {
-        // A sheet is one frame however its picture splits: see below.
-        Some(f) if f.sheet => img.px(opt.min_frame_mm),
-        Some(f) => img.px(0.6 * f.along_mm),
-        None => img.px(opt.min_frame_mm),
+        Some(f) if !f.sheet => img.px(0.6 * f.along_mm),
+        _ => img.px(opt.min_frame_mm),
     };
-    let found: Vec<(usize, usize, Fit)> =
-        runs(&image, img.px(opt.min_gap_mm)).into_iter().filter(|(r0, r1)| r1 - r0 >= min_frame).map(|(a, b)| (a, b, Fit::Found)).collect();
+    let mut rebate = false;
+    let found: Vec<(usize, usize, Fit)> = if sheet {
+        let film: Vec<bool> = (s.y..s.y + s.height).map(|y| (c0..c1).filter(|&x| film_px(img.at(x, y))).count() * 2 > c1 - c0).collect();
+        let film = runs(&film, 0);
+        match (film.first(), film.last()) {
+            (Some(first), Some(last)) if last.1 - first.0 >= min_frame => {
+                let (r0, r1) = (first.0, last.1);
+                let px: Vec<f32> = (s.y + r0..s.y + r1).flat_map(|y| (c0..c1).map(move |x| img.at(x, y))).filter(|&v| film_px(v)).collect();
+                rebate = opt.film == Film::Negative && !px.is_empty() && percentile(&px, 0.99) <= base + 0.1 * base + 0.01;
+                let (t0, t1) = if rebate { edge_trim(r1 - r0, |i| separator[r0 + i], img.px(SHEET_REBATE_MM)) } else { (0, 0) };
+                vec![(r0 + t0, r1 - t1, Fit::Found)]
+            }
+            _ => Vec::new(),
+        }
+    } else {
+        runs(&image, img.px(opt.min_gap_mm)).into_iter().filter(|(r0, r1)| r1 - r0 >= min_frame).map(|(a, b)| (a, b, Fit::Found)).collect()
+    };
     let ranges = match opt.frame_size {
-        // A sheet: one frame over everything found.
-        Some(f) if f.sheet => match (found.first(), found.last()) {
-            (Some(first), Some(last)) => vec![(first.0, last.1, Fit::Found)],
-            _ => found,
-        },
+        Some(f) if f.sheet => found,
         Some(f) => fit_pitch(found, img.px(f.along_mm) as f64, img.px(2.0) as f64),
         None => match measured_pitch(&found, img) {
             Some((along, gap)) => fit_pitch(found, along, gap),
@@ -384,7 +417,15 @@ fn find_frames(img: &Gray, s: Rect, opt: &Options) -> (Vec<(Rect, Fit)>, f32) {
                     img_px * 2 > y1 - y0
                 })
                 .collect();
-            let (a, b) = runs(&cols, img.px(1.0)).into_iter().max_by_key(|(a, b)| b - a)?;
+            let (a, b) = if sheet {
+                let film: Vec<bool> = (s.x..s.x + s.width).map(|x| (y0..y1).filter(|&y| film_px(img.at(x, y))).count() * 2 > y1 - y0).collect();
+                let film = runs(&film, 0);
+                let (a, b) = (film.first()?.0, film.last()?.1);
+                let (t0, t1) = if rebate { edge_trim(b - a, |i| !cols[a + i], img.px(SHEET_REBATE_MM)) } else { (0, 0) };
+                (a + t0, b - t1)
+            } else {
+                runs(&cols, img.px(1.0)).into_iter().max_by_key(|(a, b)| b - a)?
+            };
             // The format's width (1 mm more: cameras differ), when the trim
             // is far from it.
             match opt.frame_size {
@@ -538,12 +579,66 @@ mod tests {
         assert!(det.fits.iter().all(|&f| f == Fit::Found), "{:?}", det.fits);
     }
 
+    /// A 100 dpi 4x5 sheet with its rebate showing (base 0.85, 3 mm), the
+    /// picture 96 x 120 mm with an even band at base level across it:
+    /// two picture-like runs.
+    fn sheet_with_rebate() -> Gray {
+        let (w, h) = (590, 970);
+        let mut data = vec![0.002f32; w * h];
+        for y in 100..596 {
+            for x in 100..490 {
+                let t = ((x * 7 + y * 13) % 17) as f32 / 17.0;
+                let picture = (112..584).contains(&y) && (112..478).contains(&x) && !(300..330).contains(&y);
+                data[y * w + x] = if picture { 0.1 + 0.4 * t } else { 0.85 };
+            }
+        }
+        Gray { width: w, height: h, dpi: 100.0, data }
+    }
+
     #[test]
     fn a_sheet_is_one_frame() {
-        // Two pictures-like runs inside one sheet: one frame with 4x5.
-        let img = strip_135(&[2], false);
-        let det = detect(&img, &Options { margin_mm: 0.0, frame_size: Some(FrameSize::parse("4x5").unwrap()), ..Default::default() });
-        assert_eq!(rows(&det), [(60, 802)]);
+        // The rebate showing: trimmed, and one frame over both runs.
+        let sheet = Options { margin_mm: 0.0, frame_size: Some(FrameSize::parse("4x5").unwrap()), ..Default::default() };
+        let det = detect(&sheet_with_rebate(), &sheet);
+        assert_eq!(det.frames, [Rect { x: 112, y: 112, width: 366, height: 472 }]);
+        // Picture as light as the base, along an edge and wider than a
+        // rebate: kept.
+        let mut img = sheet_with_rebate();
+        for y in 112..584 {
+            for x in 112..150 {
+                img.data[y * img.width + x] = 0.85;
+            }
+        }
+        assert_eq!(detect(&img, &sheet).frames, [Rect { x: 100, y: 112, width: 378, height: 472 }]);
+    }
+
+    /// The 4x5 holder hides the sheet's rebate: the picture fills the
+    /// window, and no film base shows. Even, light parts of the picture (a
+    /// band across, rows along its top edge: what a base-level search
+    /// would take for the base) do not cut the sheet; open glass past its
+    /// end is not film.
+    #[test]
+    fn a_sheet_filling_the_window_keeps_its_size() {
+        let (w, h) = (590, 970);
+        let mut data = vec![0.002f32; w * h];
+        for y in 137..700 {
+            for x in 14..390 {
+                let t = ((x * 7 + y * 13) % 17) as f32 / 17.0;
+                data[y * w + x] = if y >= 610 {
+                    1.0
+                } else if (140..210).contains(&x) || y < 180 {
+                    0.33
+                } else if x < 140 {
+                    0.06 + 0.04 * t
+                } else {
+                    0.15 + 0.1 * t
+                };
+            }
+        }
+        let img = Gray { width: w, height: h, dpi: 100.0, data };
+        let sheet = Options { margin_mm: 0.0, frame_size: Some(FrameSize::parse("4x5").unwrap()), ..Default::default() };
+        let det = detect(&img, &sheet);
+        assert_eq!(det.frames, [Rect { x: 14, y: 137, width: 376, height: 473 }]);
     }
 
     #[test]
