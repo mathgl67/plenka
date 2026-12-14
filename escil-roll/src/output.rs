@@ -197,7 +197,6 @@ mod tests {
         write_linear_dng(&gray, w, h, 300, 0.5, None, &d.join("lin.dng")).unwrap();
         let img = read("lin.dng");
         assert_eq!(u16::from_le_bytes([img.data[22], img.data[23]]), 32768, "1 is half scale: one stop of headroom");
-        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
@@ -215,6 +214,5 @@ mod tests {
         let at = |x: usize, y: usize| a.data[y * 20 + x];
         assert_eq!((at(0, 0), at(2, 2), at(3, 3), at(5, 5)), (128, 255, 255, 0), "strip gray, frame white and 2 px thick");
         assert_eq!(at(4, 2), 0, "dashed every 4 px");
-        std::fs::remove_dir_all(&d).unwrap();
     }
 }

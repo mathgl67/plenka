@@ -261,7 +261,9 @@ impl Proxy {
         let (mut planes, mut w, mut h) = (self.planes.clone(), self.width, self.height);
         if let Some(r) = picture {
             let at = |v: usize, max: usize| ((v as f64 * s).round() as usize).min(max);
-            let (x0, y0) = (at(r.x, w), at(r.y, h));
+            // At least one reduced pixel, within the frame, even for a
+            // picture against its far edge.
+            let (x0, y0) = (at(r.x, w - 1), at(r.y, h - 1));
             let (x1, y1) = (at(r.x + r.width, w).max(x0 + 1), at(r.y + r.height, h).max(y0 + 1));
             let cut = filmscan::frames::Rect { x: x0, y: y0, width: x1.min(w) - x0, height: y1.min(h) - y0 };
             planes = planes.iter().map(|p| filmscan::crop::crop_plane(p, w, cut)).collect();
@@ -930,7 +932,6 @@ mod tests {
         let err = convert_roll(&frames, &args(&["--base", "0.3"]), &crate::progress::Stderr).unwrap_err();
         assert!(err.to_string().contains("r,g,b"), "{err}");
         convert_roll(&frames[1..], &args(&["--base", "0.34,0.23,0.17"]), &crate::progress::Stderr).unwrap();
-        std::fs::remove_dir_all(&d).unwrap();
     }
 
     /// FNV-1a 64, written out here so the hashes below never depend on
@@ -972,7 +973,6 @@ mod tests {
             .map(|n| (n, fnv1a(&tiff::read(&d.join(n)).unwrap().data)))
             .collect();
         assert_eq!(hashes, GOLDEN, "the rendering changed");
-        std::fs::remove_dir_all(&d).unwrap();
     }
 
     const GOLDEN: [(&str, u64); 5] = [
@@ -1005,7 +1005,6 @@ mod tests {
         // One input: -o is the file.
         convert_files(vec![d.join("b.tiff")], d.join("single.tiff"), true, &args(&[]), &Layer::default(), &crate::progress::Stderr).unwrap();
         assert_eq!(tiff::read(&d.join("single.tiff")).unwrap().width, w);
-        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
@@ -1030,7 +1029,6 @@ mod tests {
         assert!(err.downcast_ref::<Cancelled>().is_some(), "{err}");
         assert_eq!(*rec.frames.borrow(), [(Pass::Analysis, 0)]);
         assert!(!d.join("a-stopped.tiff").exists());
-        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
@@ -1052,7 +1050,6 @@ mod tests {
         assert_eq!(manual_picture(&args(&["--picture", "0.1,0.1,0.5,0.4"]), (120, 80), 2400.0), rect(9, 9, 47, 38));
         assert_eq!(manual_picture(&args(&["--picture", "1,0.5,5,5"]), (120, 80), 2400.0), rect(94, 47, 26, 33));
         assert_eq!(manual_picture(&args(&[]), (120, 80), 2400.0), None);
-        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
@@ -1080,7 +1077,6 @@ mod tests {
             let file = plane(&written, c);
             assert!(mem.iter().zip(&file).all(|(m, f)| (m.clamp(0.0, 1.0) - f).abs() <= 1.0 / 65535.0));
         }
-        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
@@ -1110,7 +1106,6 @@ mod tests {
         let given = Layer::given(&<crate::testcli::Convert as clap::CommandFactory>::command().try_get_matches_from(["escil", "x", "-o", "y", "--rotate", "180"]).unwrap());
         convert_files(inputs(), out.clone(), true, &args(&[]), &given, &Stderr).unwrap();
         assert_eq!(mean("r-01-positive.tiff").0, w);
-        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
@@ -1139,7 +1134,6 @@ mod tests {
         let n = (rw * rh * 3) as f32;
         let diff: f32 = planes.iter().zip(&reduced).flat_map(|(p, q)| p.iter().zip(q).map(|(a, b)| (a - b).abs())).sum::<f32>() / n;
         assert!(diff < 0.01, "mean difference {diff}");
-        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
@@ -1168,7 +1162,6 @@ mod tests {
         // DNG stays full size.
         let err = convert_files(vec![d.join("a.tiff")], out.join("a.dng"), true, &args(&["--resize", "100"]), &Layer::default(), &crate::progress::Stderr).unwrap_err();
         assert!(err.to_string().contains("DNG"), "{err}");
-        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
@@ -1211,7 +1204,6 @@ mod tests {
         std::fs::remove_file(d.join("1-pos.tiff")).unwrap();
         assert!(convert_roll(&frames, &args(&["--contact", sheet.to_str().unwrap()]), &crate::progress::Stderr).is_err());
         assert!(!d.join("1-pos.tiff").exists());
-        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
@@ -1240,7 +1232,6 @@ mod tests {
         assert!(has(&d.join("1.jpg"), "http://ns.adobe.com/xap/1.0/\0"));
         // The TIFF positive still reads.
         assert_eq!(tiff::read(&d.join("2.tiff")).unwrap().width, w);
-        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
@@ -1261,7 +1252,6 @@ mod tests {
         assert!(dirt.iter().all(|d| matches!(d, Some(Dirt::Specks(n)) if *n > 0.0)), "{dirt:?}");
         let pos = tiff::read(&d.join("1-pos.tiff")).unwrap();
         assert_eq!((pos.width, pos.height, pos.color), (w, h, ColorFormat::Gray8));
-        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
@@ -1276,7 +1266,6 @@ mod tests {
         let dng = std::fs::read(d.join("bw.dng")).unwrap();
         let back = tiff::parse(&dng).unwrap();
         assert_eq!((back.width, back.height, back.color), (h, w, ColorFormat::Gray16));
-        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
@@ -1287,5 +1276,45 @@ mod tests {
         let off = args(&["--dust-warn", "0", "--dust-warn-specks", "0"]);
         assert!(!Dirt::Infrared(50.0).too_much(&off) && !Dirt::Specks(500.0).too_much(&off));
         assert_eq!(Dirt::Infrared(1.234).describe(), "1.23% of the frame defective in infrared");
+    }
+
+    #[test]
+    fn where_the_contact_sheet_goes() {
+        let d = tmp_dir("contact-path");
+        let roll = d.join("2026-014");
+        std::fs::create_dir_all(&roll).unwrap();
+        std::fs::write(roll.join("r-01.tiff"), b"").unwrap();
+        let frames = [RollFrame { input: roll.join("r-01.tiff"), ir: None, output: d.join("out/r-01-positive.tiff"), mask: None, args: None }];
+        assert_eq!(contact_path(&frames, &args(&[])), None);
+        assert_eq!(contact_path(&frames, &args(&["--contact", "s.pdf"])), Some(PathBuf::from("s.pdf")));
+        // Named after the scans' folder, next to the positives.
+        assert_eq!(contact_path(&frames, &args(&["--contact-sheet"])), Some(d.join("out/2026-014-contact.pdf")));
+        assert_eq!(contact_path(&[], &args(&["--contact-sheet"])), None);
+    }
+
+    #[test]
+    fn a_preview_cut_to_the_picture() {
+        // A 400 x 200 scan at 2400 dpi, kept at 100 x 50.
+        let (w, h) = (400usize, 200usize);
+        let loaded = Loaded {
+            img: Image { width: w as u32, height: h as u32, color: ColorFormat::Gray16, resolution: 2400, data: Vec::new() },
+            planes: vec![(0..w * h).map(|i| (i % w) as f32 / w as f32).collect()],
+            mask: None,
+            dirt: None,
+            borders: None,
+            skew: None,
+        };
+        let proxy = Proxy::new(&loaded, 100);
+        let whole = proxy.whole();
+        assert_eq!((whole.width, whole.height, whole.scan, whole.resolution), (100, 50, (400, 200), 2400));
+        let all = proxy.frame(None);
+        assert_eq!((all.img.width, all.img.height, all.img.resolution), (100, 50, 600));
+        // The picture in the scan's pixels, a quarter of them here.
+        let cut = proxy.frame(Some(filmscan::frames::Rect { x: 40, y: 20, width: 200, height: 100 }));
+        assert_eq!((cut.img.width, cut.img.height), (50, 25));
+        assert!((cut.planes[0][0] - 0.1).abs() < 0.02, "{}", cut.planes[0][0]);
+        // A picture smaller than a reduced pixel, or past the edge: never empty.
+        let tiny = proxy.frame(Some(filmscan::frames::Rect { x: 399, y: 199, width: 1, height: 1 }));
+        assert!(tiny.img.width >= 1 && tiny.img.height >= 1 && tiny.planes[0].len() == (tiny.img.width * tiny.img.height) as usize);
     }
 }

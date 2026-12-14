@@ -620,13 +620,9 @@ mod tests {
         let label = frame_label(&roll, &tiles[1], 40.0);
         let text: String = label.iter().flat_map(|(_, l)| l.iter().map(|p| p.2.clone())).collect();
         assert_eq!(text, "2  La vachesans filtre");
-        let d = tmp_pdf();
-        write(&d, tiles, &roll, None, ContactTurn::None, "escil convert roll-*.tiff --contact sheet.pdf", &crate::progress::Stderr).unwrap();
-        assert!(std::fs::read(&d).unwrap().starts_with(b"%PDF"));
-        std::fs::remove_file(&d).unwrap();
-    }
-
-    fn tmp_pdf() -> std::path::PathBuf {
-        std::env::temp_dir().join(format!("escil-test-{}-contact.pdf", std::process::id()))
+        let d = crate::testutil::tmp_dir("contact-pdf");
+        let pdf = d.join("sheet.pdf");
+        write(&pdf, tiles, &roll, None, ContactTurn::None, "escil convert roll-*.tiff --contact sheet.pdf", &crate::progress::Stderr).unwrap();
+        assert!(std::fs::read(&pdf).unwrap().starts_with(b"%PDF"));
     }
 }

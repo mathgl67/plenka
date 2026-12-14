@@ -100,7 +100,6 @@ mod tests {
         // An existing directory without the slash, and a plain prefix.
         assert_eq!(roll_prefix(&dir.display().to_string()).unwrap(), prefix);
         assert_eq!(roll_prefix("out/roll1").unwrap(), "out/roll1");
-        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
@@ -111,7 +110,6 @@ mod tests {
         }
         let found: Vec<u32> = roll_scans(&d).into_iter().map(|(n, _)| n).collect();
         assert_eq!(found, [1, 2]);
-        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
@@ -149,6 +147,5 @@ mod tests {
         assert_eq!(found.iter().map(|f| f.0).collect::<Vec<_>>(), [1, 3]);
         assert_eq!(found[0].1, PathBuf::from(format!("{prefix}-01.tiff")));
         assert!(scanned_frames(&d.join("none").display().to_string()).is_empty());
-        std::fs::remove_dir_all(&d).unwrap();
     }
 }

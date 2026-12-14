@@ -561,7 +561,6 @@ mod tests {
             let pos = tiff::read(&d.join(format!("roll-{:02}-positive.tiff", i + 1))).unwrap();
             assert_eq!((pos.width, pos.height, pos.color), (w, h, ColorFormat::Rgb48));
         }
-        std::fs::remove_dir_all(&d).unwrap();
     }
 
     /// What the mock scanner sends for `a`: the preview, then each frame
@@ -604,7 +603,6 @@ mod tests {
         run(&["--first", "11", "--dry-run"]).unwrap();
         assert!(d.join("roll-preview-11.tiff").exists());
         assert!(crate::testcli::ScanFrames::try_parse_from(["escil", "--first", "0"]).is_err());
-        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
@@ -632,7 +630,6 @@ mod tests {
         let want: Vec<_> = frames_in(&coarse, &a.detect).frames.iter().map(|f| f.to_mm(100.0)).collect();
         assert_eq!((preview.areas_mm(), want.len()), (want, 2));
         assert!(preview.black.is_some());
-        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
@@ -662,7 +659,6 @@ mod tests {
         let meta = tiff::read_meta(&out).unwrap();
         let (x, y) = meta.position_mm.unwrap();
         assert!((x - l).abs() < 1e-6 && (y - (t + 1.0)).abs() < 1e-6, "{x} {y}");
-        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
@@ -684,7 +680,9 @@ mod tests {
         assert!(black.iter().all(|&b| (b - HOLDER).abs() < 2e-5), "{black:?}");
         let gray = Image { color: ColorFormat::Gray16, data: crate::imageops::plane(&preview, 1).iter().flat_map(|v| ((v * 65535.0) as u16).to_le_bytes()).collect(), ..preview };
         assert!(holder_black(&gray, &det).is_none(), "color previews only");
-        std::fs::remove_dir_all(&d).unwrap();
+        // Too little of the holder to measure: no level.
+        let no_strips = filmscan::frames::Detection { strips: Vec::new(), frames: Vec::new(), base_levels: Vec::new() };
+        assert!(holder_black(&rgb48(0, 0, 9, 9), &no_strips).is_none(), "81 pixels of holder");
     }
 
     #[test]
@@ -712,7 +710,6 @@ mod tests {
         };
         assert_eq!(req_for("flatbed"), (Source::Flatbed, escil::esci::job::gamma::G18));
         assert_eq!(req_for("glass"), (Source::TransparencyArea2, escil::esci::job::gamma::LINEAR));
-        std::fs::remove_dir_all(&d).unwrap();
     }
 
     /// The previews of the sample rolls in `captures/` and what detection
@@ -842,7 +839,6 @@ mod tests {
         // Frame 1 is kept, frame 2 not written, nothing converted.
         assert_eq!(scanned_frames(&prefix).iter().map(|f| f.0).collect::<Vec<_>>(), [1]);
         assert!(!d.join("roll-01-positive.tiff").exists());
-        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

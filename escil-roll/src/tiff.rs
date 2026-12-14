@@ -457,7 +457,8 @@ mod tests {
         let mut buf = Vec::new();
         write_scan(&mut buf, &img, &meta).unwrap();
         assert_eq!(parse(&buf).unwrap().data, img.data);
-        let path = std::env::temp_dir().join(format!("escil-test-{}-meta.tiff", std::process::id()));
+        let d = crate::testutil::tmp_dir("meta");
+        let path = d.join("scan.tiff");
         std::fs::write(&path, &buf).unwrap();
         let back = read_meta(&path).unwrap();
         assert_eq!(back.scanner, meta.scanner);
@@ -469,7 +470,6 @@ mod tests {
         write(&mut plain, &img).unwrap();
         std::fs::write(&path, &plain).unwrap();
         assert_eq!(read_meta(&path).unwrap(), ScanMeta::default());
-        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]
