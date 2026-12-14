@@ -111,7 +111,11 @@ impl Default for Options {
             film: Film::Negative,
             // The V850 holder reads ~0.001; dense color negative areas ~0.01.
             opaque: 0.005,
-            open: 0.995,
+            // Open glass reads 0.97 to 1.0 (clipped at 1.0 under gamma
+            // tables with some gain, 0.99 under the identity ones plenka
+            // sends). Film passes at most ~0.92 of it (two surfaces reflect
+            // ~4% each); the lightest base seen reads 0.88.
+            open: 0.95,
             min_strip_mm: 8.0,
             min_frame_mm: 15.0,
             min_gap_mm: 0.8,
@@ -725,31 +729,42 @@ mod tests {
         assert!((w - 55.372).abs() < 1e-3 && (h - 73.152).abs() < 1e-3);
     }
 
+    /// Open glass: clipped at 1.0 (gamma tables with some gain), or as
+    /// the identity tables give it, 0.97 to 1.0 (the 6x6 sample preview).
+    fn glass(clipped: bool, x: usize, y: usize) -> f32 {
+        if clipped { 1.0 } else { 0.97 + 0.03 * ((x * 7 + y * 13) % 17) as f32 / 17.0 }
+    }
+
     #[test]
     fn open_glass_beside_the_holder_is_not_a_strip() {
-        let mut img = synthetic();
-        for y in 0..img.height {
-            for x in 450..img.width {
-                img.data[y * img.width + x] = 1.0;
+        for clipped in [true, false] {
+            let mut img = synthetic();
+            for y in 0..img.height {
+                for x in 450..img.width {
+                    img.data[y * img.width + x] = glass(clipped, x, y);
+                }
             }
+            let det = detect(&img, &Options { margin_mm: 0.0, ..Default::default() });
+            assert_eq!(det.strips.len(), 1);
+            assert_eq!(det.frames.len(), 2);
         }
-        let det = detect(&img, &Options { margin_mm: 0.0, ..Default::default() });
-        assert_eq!(det.strips.len(), 1);
-        assert_eq!(det.frames.len(), 2);
     }
 
     #[test]
     fn open_holder_window_is_not_the_base() {
-        let mut img = synthetic();
-        // Film ends at row 740; below it the holder window is open (1.0).
-        for y in 740..920 {
-            for x in 100..330 {
-                img.data[y * img.width + x] = 1.0;
+        for clipped in [true, false] {
+            let mut img = synthetic();
+            // The film starts at row 75 and ends at row 740: the holder
+            // window is open past both ends.
+            for y in (60..75).chain(740..920) {
+                for x in 100..330 {
+                    img.data[y * img.width + x] = glass(clipped, x, y);
+                }
             }
+            let det = detect(&img, &Options { margin_mm: 0.0, ..Default::default() });
+            assert!((det.base_levels[0] - 0.9).abs() < 1e-6, "{:?}", det.base_levels);
+            assert_eq!(det.frames.len(), 2);
         }
-        let det = detect(&img, &Options { margin_mm: 0.0, ..Default::default() });
-        assert!((det.base_levels[0] - 0.9).abs() < 1e-6);
-        assert_eq!(det.frames.len(), 2);
     }
 
     #[test]

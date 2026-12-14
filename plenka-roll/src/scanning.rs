@@ -755,7 +755,7 @@ mod tests {
     /// The previews of the sample rolls in `captures/` and what detection
     /// finds on them, checked by eye: strips, then frames, in mm as
     /// `plenka frames` prints them. Each roll's README gives the same areas.
-    const ROLLS: [(&str, &[&str], &[&str]); 6] = [
+    const ROLLS: [(&str, &[&str], &[&str]); 7] = [
         ("film/2026-12-12_bw-120-6x7/roll1-preview.tiff", &["45.5,32.8,58.4,201.2"], &["45.5,35.8,58.4,72.9", "45.5,112.5,58.4,73.2"]),
         ("film/2026-12-12_bw-120-6x7/roll2-preview.tiff", &["45.5,32.8,58.4,201.2"], &["45.5,36.1,58.4,72.6", "45.5,112.5,58.4,73.2"]),
         (
@@ -785,6 +785,13 @@ mod tests {
                 "2.0,19.1,27.2,19.3", "2.0,37.8,27.2,19.6", "2.0,56.6,27.2,19.8", "2.0,75.9,27.2,19.3", "2.0,95.0,27.2,19.3", "2.0,113.5,27.2,19.6",
                 "2.0,132.6,27.2,19.6", "2.0,151.9,27.2,19.3", "2.0,170.7,27.2,19.6", "2.0,189.7,27.2,19.6", "2.0,209.0,27.2,19.6", "2.0,227.6,27.2,17.8",
             ],
+        ),
+        (
+            // Three frames: the holder's window is open glass past both
+            // ends, read 0.99 (not clipped) under identity gamma tables.
+            "film/2026-12-14-bw_6x6/2026-12-14-bw_6x6-preview.tiff",
+            &["2.3,16.8,59.2,222.8"],
+            &["2.3,37.1,59.2,59.7", "2.3,99.1,59.2,59.7", "2.3,160.0,59.2,59.7"],
         ),
     ];
 
