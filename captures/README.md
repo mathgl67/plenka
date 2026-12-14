@@ -90,5 +90,6 @@ equivalent today.
 The file tables in the READMEs are filled by `python3 -I filetable.py`
 (sizes and image headers); the descriptions are in each README.
 
-`SHA256SUMS` holds the checksums of every data file, as of 2026-12-13.
+`SHA256SUMS` holds the checksums of every data file as of 2026-12-13,
+and of the HP5 roll of 2026-12-14.
 Check with `sha256sum -c SHA256SUMS` after a copy or a restore.
