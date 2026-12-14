@@ -30,6 +30,27 @@ pub enum SourceArg {
     Glass,
 }
 
+/// Where `scan-frames` finds the film.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, clap::ValueEnum)]
+pub enum FilmSourceArg {
+    /// In the film holders (transparency unit, area 1; V850: focus at 2.5 mm)
+    #[default]
+    Holder,
+    /// Laid on the glass, e.g. 8x10 sheets (transparency unit, area 2;
+    /// V850: focus at 0.0 mm); no infrared pass there
+    Glass,
+}
+
+impl FilmSourceArg {
+    /// As `plenka scan --source` takes it.
+    pub fn source(self) -> SourceArg {
+        match self {
+            FilmSourceArg::Holder => SourceArg::Holder,
+            FilmSourceArg::Glass => SourceArg::Glass,
+        }
+    }
+}
+
 /// Transfer curve of a scan.
 #[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum GammaArg {
@@ -168,6 +189,10 @@ pub struct ScanFramesArgs {
     /// overwritten
     #[arg(long, default_value = "next", value_parser = parse_first)]
     pub first: FirstArg,
+    /// Where the film lies: in the holders, or on the glass (8x10 and
+    /// other sheets; focus on the glass, no infrared pass)
+    #[arg(long, value_enum, default_value_t = FilmSourceArg::Holder, help_heading = "Scan")]
+    pub source: FilmSourceArg,
     /// Resolution of the frame scans in dpi
     #[arg(short, long, default_value_t = 2400, help_heading = "Scan")]
     pub resolution: u32,

@@ -5,7 +5,7 @@ use crate::device::{select, transport};
 use crate::files::{frame_number, ir_path, roll_prefix, scanned_frames};
 use crate::imageops::{plane, reduce, to_gray};
 use crate::output::{write_annotated, write_scan, write_tiff};
-use crate::settings::{AreaMm, ConvertArgs, DetectArgs, FilmArg, FirstArg, GammaArg, ModeArg, OutFormat, ScanArgs, ScanFramesArgs, SourceArg};
+use crate::settings::{AreaMm, ConvertArgs, DetectArgs, FilmArg, FilmSourceArg, FirstArg, GammaArg, ModeArg, OutFormat, ScanArgs, ScanFramesArgs, SourceArg};
 use crate::progress::{Cancelled, Event, Report};
 use crate::tiff;
 use anyhow::{bail, Context, Result};
@@ -207,9 +207,9 @@ pub fn scan_frames(a: ScanFramesArgs, r: &dyn Report) -> Result<()> {
     if a.convert && a.detect.film == FilmArg::Slide {
         bail!("--convert is for negatives so far");
     }
-    check_scan_options(SourceArg::Holder, Some(a.detect.film), a.mode, a.ice)?;
+    check_scan_options(a.source.source(), Some(a.detect.film), a.mode, a.ice)?;
     let scanner = select(a.device.get(), r)?;
-    check_scanner(scanner.model, SourceArg::Holder, a.ice)?;
+    check_scanner(scanner.model, a.source.source(), a.ice)?;
     scan_frames_with(&mut Esci::new(transport(&scanner, r)?), &a, scanner.model.map(|m| m.name), r)?;
     Ok(())
 }
@@ -217,8 +217,8 @@ pub fn scan_frames(a: ScanFramesArgs, r: &dyn Report) -> Result<()> {
 /// A session with a scanner, and its model's name.
 pub type Session = (Esci<Box<dyn Transport>>, Option<&'static str>);
 
-/// Open the scanner for frames in the holder (`ice`: with infrared), as
-/// `scan-frames` does; its notes go to `r`.
+/// Open the scanner for film, in the holder or on the glass (`ice`: with
+/// infrared), as `scan-frames` does; its notes go to `r`.
 pub fn open_holder(device: Option<&str>, ice: bool, r: &dyn Report) -> Result<Session> {
     let scanner = select(device, r)?;
     check_scanner(scanner.model, SourceArg::Holder, ice)?;
@@ -240,10 +240,18 @@ pub fn scan_frames_args(options: &[&str]) -> Result<ScanFramesArgs> {
 /// The resolution frames are found at: a finer preview is reduced to it.
 pub const DETECTION_DPI: u32 = 100;
 
-/// The preview of the holder area for `scan-frames`.
+/// The film area `scan-frames` scans: the holder's or the glass'.
+fn film_source(a: &ScanFramesArgs) -> Source {
+    match a.source {
+        FilmSourceArg::Holder => Source::Transparency,
+        FilmSourceArg::Glass => Source::TransparencyArea2,
+    }
+}
+
+/// The preview of the film area (holder or glass) for `scan-frames`.
 pub fn preview_request(a: &ScanFramesArgs) -> ScanRequest {
     ScanRequest {
-        source: Source::Transparency,
+        source: film_source(a),
         color: if a.detect.film == FilmArg::Color { ColorFormat::Rgb48 } else { ColorFormat::Gray16 },
         resolution: a.preview_resolution,
         gamma: plenka_epson::esci::job::gamma::LINEAR,
@@ -255,7 +263,7 @@ pub fn preview_request(a: &ScanFramesArgs) -> ScanRequest {
 /// The scan of one frame found at `area_mm` (left, top, width, height).
 pub fn frame_request(a: &ScanFramesArgs, (l, t, w, h): AreaMm) -> ScanRequest {
     ScanRequest {
-        source: Source::Transparency,
+        source: film_source(a),
         color: a.mode.format(a.depth),
         resolution: a.resolution,
         area: Some((l / 25.4, t / 25.4, w / 25.4, h / 25.4)),
@@ -306,7 +314,9 @@ pub fn preview<T: Transport>(s: &mut Esci<T>, a: &ScanFramesArgs, prefix: &str, 
     frame_lines(&detection, small.resolution as f64).into_iter().for_each(|l| r.line(l));
     let annotated = PathBuf::from(format!("{prefix}-preview{batch}-frames.tiff"));
     write_annotated(small, &detection, &annotated)?;
-    let black = if a.detect.film == FilmArg::Color && a.convert_args.black.is_none() { holder_black(small, &detection) } else { None };
+    // On the glass, no opaque holder reads the scanner's black.
+    let holder = a.source == FilmSourceArg::Holder;
+    let black = if holder && a.detect.film == FilmArg::Color && a.convert_args.black.is_none() { holder_black(small, &detection) } else { None };
     if let Some(b) = black {
         r.line(format!("black level from the holder: {:.4},{:.4},{:.4}", b[0], b[1], b[2]));
     }
@@ -659,6 +669,30 @@ mod tests {
         let meta = tiff::read_meta(&out).unwrap();
         let (x, y) = meta.position_mm.unwrap();
         assert!((x - l).abs() < 1e-6 && (y - (t + 1.0)).abs() < 1e-6, "{x} {y}");
+    }
+
+    /// Film on the glass: area 2 (the glass' focus), no holder's black,
+    /// no infrared pass.
+    #[test]
+    fn film_on_the_glass() {
+        let d = tmp_dir("scan-glass");
+        let prefix = d.join("roll").display().to_string();
+        let a = scan_frames_args(&["--film", "color", "--source", "glass", "-o", &prefix]);
+        let req = preview_request(&a);
+        assert_eq!(req.source, Source::TransparencyArea2);
+        let p = req.to_parameters(&v850_identity()).unwrap();
+        let mut script = scan_image_script(&req, &rgb48(0, 0, p.width, p.height).data, 1 << 16);
+        let area = (10.0, 10.0, 30.0, 20.0);
+        let fr = frame_request(&a, area);
+        assert_eq!(fr.source, Source::TransparencyArea2);
+        let fp = fr.to_parameters(&v850_identity()).unwrap();
+        script.extend(scan_image_script(&fr, &rgb48(fp.x_offset, fp.y_offset, fp.width, fp.height).data, 1 << 16));
+        let mut s = Esci::new(MockTransport::new(script));
+        let preview = preview(&mut s, &a, &prefix, "", &Stderr).unwrap();
+        assert!(preview.black.is_none());
+        scan_frame(&mut s, &a, area, &d.join("roll-01.tiff"), None, &a.convert_args, &Stderr).unwrap();
+        assert!(s.into_inner().finished());
+        assert!(check_scan_options(a.source.source(), Some(FilmArg::Color), ModeArg::Color, true).unwrap_err().to_string().contains("--source holder"));
     }
 
     #[test]

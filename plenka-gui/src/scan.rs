@@ -32,9 +32,12 @@ struct Shown {
     texture: egui::TextureHandle,
     /// Its size, mm.
     size_mm: (f64, f64),
-    /// The film and format it was detected for.
-    key: (bool, String),
+    /// The film, the place and the format it was detected for.
+    key: Key,
 }
+
+/// Color, on the glass, the frame format.
+type Key = (bool, bool, String);
 
 /// A frame scanned: its file, whether it is the batch's first, the roll's
 /// folder, the black level of its holder, and the frame format chosen (not
@@ -52,6 +55,8 @@ pub struct Scanned {
 #[serde(default)]
 pub struct Choices {
     pub color: bool,
+    /// Film on the glass (area 2), else in the holder.
+    pub glass: bool,
     pub frame_size: String,
     pub resolution: u32,
     pub preview_resolution: u32,
@@ -65,7 +70,7 @@ pub struct Choices {
 
 impl Default for Choices {
     fn default() -> Choices {
-        Choices { color: true, frame_size: "auto".into(), resolution: 2400, preview_resolution: 100, samples: 1, ice: true, margin: 1.0, min_frame: 15.0 }
+        Choices { color: true, glass: false, frame_size: "auto".into(), resolution: 2400, preview_resolution: 100, samples: 1, ice: true, margin: 1.0, min_frame: 15.0 }
     }
 }
 
@@ -73,6 +78,9 @@ pub struct ScanScreen {
     pub folder: String,
     /// Color negative, else black and white.
     pub color: bool,
+    /// Film on the glass (area 2: 8x10 and other sheets), else in the
+    /// holder.
+    pub glass: bool,
     /// A name of `FRAME_SIZES`, or "auto".
     pub frame_size: String,
     pub resolution: u32,
@@ -103,6 +111,7 @@ impl ScanScreen {
         ScanScreen {
             folder: String::new(),
             color: c.color,
+            glass: c.glass,
             frame_size: c.frame_size,
             resolution: c.resolution,
             preview_resolution: c.preview_resolution,
@@ -131,6 +140,7 @@ impl ScanScreen {
     pub fn choices(&self) -> Choices {
         Choices {
             color: self.color,
+            glass: self.glass,
             frame_size: self.frame_size.clone(),
             resolution: self.resolution,
             preview_resolution: self.preview_resolution,
@@ -145,6 +155,7 @@ impl ScanScreen {
     pub fn choose(&mut self, c: Choices) {
         let size = c.frame_size == "auto" || filmscan::frames::FRAME_SIZES.iter().any(|f| f.0 == c.frame_size);
         self.color = c.color;
+        self.glass = c.glass;
         self.ice = c.ice;
         if size {
             self.frame_size = c.frame_size;
@@ -185,7 +196,11 @@ impl ScanScreen {
             o.push("--mode");
             o.push("gray");
         }
-        if self.ice && self.color {
+        if self.glass {
+            o.push("--source");
+            o.push("glass");
+        }
+        if self.ice && self.color && !self.glass {
             o.push("--ice");
         }
         if self.frame_size != "auto" {
@@ -195,8 +210,8 @@ impl ScanScreen {
         plenka_roll::scanning::scan_frames_args(&o)
     }
 
-    fn key(&self) -> (bool, String) {
-        (self.color, self.frame_size.clone())
+    fn key(&self) -> Key {
+        (self.color, self.glass, self.frame_size.clone())
     }
 
     /// Take a message of the scan's; give back the others.
@@ -210,7 +225,7 @@ impl ScanScreen {
                         let size_mm = (w as f64 / dpi * 25.4, h as f64 / dpi * 25.4);
                         let texture = ctx.load_texture("holder-preview", image, egui::TextureOptions::LINEAR);
                         self.shown = Some(Shown { texture, size_mm, key: self.key() });
-                        self.status = areas.is_empty().then(|| Ok("no frames found".to_string()));
+                        self.status = areas.is_empty().then(|| Ok("no frames found: draw them on the preview".to_string()));
                         (self.areas, self.black, self.selected, self.zoom) = (areas, black, None, Zoom::default());
                     }
                     Err(e) => self.status = Some(Err(e)),
@@ -302,7 +317,7 @@ impl ScanScreen {
     fn not_ready(&self) -> Option<&'static str> {
         let shown = self.shown.as_ref()?;
         if shown.key != self.key() {
-            Some("the film or the format changed: preview again")
+            Some("the film, its place or the format changed: preview again")
         } else if self.areas.is_empty() {
             Some("no frames: draw them on the preview")
         } else {
@@ -314,7 +329,7 @@ impl ScanScreen {
     pub fn controls(&mut self, ui: &mut egui::Ui, tx: &std::sync::mpsc::Sender<Msg>) {
         let ctx = ui.ctx().clone();
         ui.heading("Scan a roll");
-        ui.label(egui::RichText::new("Film in the holder, the scanner plugged in and free.").weak());
+        ui.label(egui::RichText::new("Film in the holder or on the glass, the scanner plugged in and free.").weak());
         let idle = !self.busy();
         ui.add_enabled_ui(idle, |ui| {
             egui::Grid::new("scan").num_columns(2).min_col_width(84.0).show(ui, |ui| {
@@ -333,6 +348,17 @@ impl ScanScreen {
                     ui.selectable_value(&mut self.color, true, "Color negative");
                     ui.selectable_value(&mut self.color, false, "B&W negative");
                 }).response.labelled_by(combo_label.id);
+                ui.end_row();
+                let combo_label = ui.label("Film on");
+                egui::ComboBox::from_id_salt("source")
+                    .selected_text(if self.glass { "Glass" } else { "Holder" })
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.glass, false, "Holder");
+                        ui.selectable_value(&mut self.glass, true, "Glass");
+                    })
+                    .response
+                    .labelled_by(combo_label.id)
+                    .on_hover_text("Holder: film in the holders. Glass: film laid on the glass (8x10 and other sheets), focused on the glass, without infrared cleaning");
                 ui.end_row();
                 let combo_label = ui.label("Format");
                 egui::ComboBox::from_id_salt("format").selected_text(&self.frame_size).show_ui(ui, |ui| {
@@ -368,8 +394,8 @@ impl ScanScreen {
                     .on_hover_text("Each line read several times and averaged: less noise in the shadows, as many times slower");
                 ui.end_row();
                 ui.label("");
-                ui.add_enabled(self.color, egui::Checkbox::new(&mut self.ice, "Infrared cleaning"))
-                    .on_hover_text("Digital ICE: an infrared pass finds the dust (not for silver B&W film, which blocks infrared)");
+                ui.add_enabled(self.color && !self.glass, egui::Checkbox::new(&mut self.ice, "Infrared cleaning"))
+                    .on_hover_text("Digital ICE: an infrared pass finds the dust (not for silver B&W film, which blocks infrared, nor on the glass)");
                 ui.end_row();
             });
             egui::CollapsingHeader::new("Detection").show(ui, |ui| {
@@ -389,7 +415,7 @@ impl ScanScreen {
             if let Some(d) = destination(&self.folder) {
                 ui.label(egui::RichText::new(d).weak());
             }
-            if ui.add_enabled(!self.folder.trim().is_empty(), egui::Button::new("Preview")).on_hover_text(format!("Scan the holder at {} dpi and find the frames", self.preview_resolution)).clicked() {
+            if ui.add_enabled(!self.folder.trim().is_empty(), egui::Button::new("Preview")).on_hover_text(format!("Scan the {} at {} dpi and find the frames", if self.glass { "glass" } else { "holder" }, self.preview_resolution)).clicked() {
                 self.preview(tx, &ctx);
             }
         });
@@ -541,4 +567,23 @@ fn destination(folder: &str) -> Option<String> {
         }
     }
     Some(lines.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use plenka_roll::settings::FilmSourceArg;
+
+    /// Film on the glass: area 2, never an infrared pass.
+    #[test]
+    fn film_on_the_glass_has_no_infrared() {
+        let mut s = ScanScreen::new(work::usb_scanner());
+        (s.color, s.ice) = (true, true);
+        let a = s.args("roll/roll").unwrap();
+        assert!(a.ice && a.source == FilmSourceArg::Holder);
+        s.glass = true;
+        let a = s.args("roll/roll").unwrap();
+        assert!(!a.ice && a.source == FilmSourceArg::Glass);
+        assert!(s.choices().glass);
+    }
 }

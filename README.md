@@ -126,14 +126,20 @@ Useful options:
 - `--preview-resolution 300`: the holder's preview at 300 dpi (a
   multiple of 100 up to 800; default 100), to see the frames when placing
   them by hand. Frames are still found on it reduced to 100 dpi.
+- `--source glass`: film laid on the glass instead of in a holder (8x10
+  and other sheets, or film no holder takes): the glass' area, focused on
+  the glass. No infrared pass there (the scanner's Digital ICE works in
+  the holders' area only), and no holder's black level is measured (set
+  `--black` if needed). Detection looks for the film as in a holder; if
+  it misses, draw the frame by hand in the interface.
 - `--samples 2`: read each line twice and average (scan at twice the
   vertical resolution). Cuts the scanner's own noise by 1.5, twice as
   slow; on film, grain usually dominates, so the visible gain is small
   except in very dense areas (blue of color negatives).
 
 Focus: the V850 focuses for the holders when scanning with `--source
-holder` (what `scan-frames` uses) and for film laid on the glass with
-`--source glass`.
+holder` (`scan-frames`' default) and for film laid on the glass with
+`--source glass` (for `scan` and `scan-frames`).
 
 ## Converting again
 
@@ -304,8 +310,9 @@ roll. It keeps the scan's settings and its window's size.
 
 **Scan** scans a roll in the holder, as `plenka scan-frames` does. Set
 the roll's folder (**Browse…** chooses or creates it; the screen shows
-the files' names and the frame the batch starts at), the film, its
-format, the resolution, the preview's resolution, multisampling
+the files' names and the frame the batch starts at), the film, where it
+lies (**Film on**: the holder, or the glass for 8x10 and other sheets,
+`--source glass`, without infrared cleaning), its format, the resolution, the preview's resolution, multisampling
 (`--samples`) and infrared cleaning (**Detection** has the margin around
 each frame and the shortest frame, `--margin` and `--min-frame`), then
 **Preview**: the holder, with
