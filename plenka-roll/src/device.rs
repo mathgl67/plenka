@@ -24,7 +24,7 @@ pub fn scanner_lines() -> Result<Vec<String>> {
                 Some(m) => m.name.to_string(),
                 None => format!("unknown ({})", d.product_string().unwrap_or("?")),
             };
-            format!("{:04x}:{:04x}  bus {} addr {}  {}", d.vendor_id(), d.product_id(), d.bus_id(), d.device_address(), name)
+            format!("{:04x}:{:04x}  bus {} addr {}  {name}{}", d.vendor_id(), d.product_id(), d.bus_id(), d.device_address(), driver_note(d))
         })
         .collect())
 }
@@ -53,8 +53,30 @@ pub fn open_usb(device: Option<&str>, r: &dyn Report) -> Result<UsbTransport> {
     open_scanner(&select(device, r)?)
 }
 
+/// On Windows, the driver the scanner is on: plenka needs WinUSB.
+#[cfg(windows)]
+fn driver_note(d: &plenka_epson::nusb::DeviceInfo) -> String {
+    match d.driver() {
+        Some(drv) if drv.eq_ignore_ascii_case("winusb") => "  (driver WinUSB)".to_string(),
+        Some(drv) => format!("  (driver {drv}: plenka needs WinUSB, install it with Zadig, see the README)"),
+        None => "  (no driver: install WinUSB with Zadig, see the README)".to_string(),
+    }
+}
+
+#[cfg(not(windows))]
+fn driver_note(_: &plenka_epson::nusb::DeviceInfo) -> String {
+    String::new()
+}
+
 fn open_scanner(s: &plenka_epson::FoundScanner) -> Result<UsbTransport> {
-    UsbTransport::open(&s.info).context("cannot open the scanner (permissions? see udev/60-plenka.rules)")
+    #[cfg(windows)]
+    let hint = format!(
+        "cannot open the scanner (driver {}; plenka needs WinUSB: install it with Zadig, see the README)",
+        s.info.driver().unwrap_or("none")
+    );
+    #[cfg(not(windows))]
+    let hint = "cannot open the scanner (permissions? see udev/60-plenka.rules)".to_string();
+    UsbTransport::open(&s.info).context(hint)
 }
 
 /// Open the USB transport. Set PLENKA_TRACE=1 to print every exchange.

@@ -67,11 +67,22 @@ Then give plenka access to the scanner, and check with `plenka list`
   `xattr -d com.apple.quarantine plenka plenka-gui`. Scanning on macOS
   has not been tried yet.
 - **Windows:** plenka talks to the scanner through the WinUSB driver,
-  not Epson's. Install it with [Zadig](https://zadig.akeo.ie/): Options >
-  List All Devices, pick the scanner (USB ID 04B8 0151), WinUSB, Replace
-  Driver. Epson Scan 2 then no longer sees the scanner, until Epson's
-  driver is put back (Device Manager > the scanner > Roll Back Driver).
-  Scanning on Windows has not been tried yet; converting works.
+  not Epson's (`plenka list` shows which driver the scanner is on).
+  Install it with [Zadig](https://zadig.akeo.ie/): Options > List All
+  Devices, pick the scanner (USB ID 04B8 0151), WinUSB, Replace Driver.
+  Epson Scan 2 and VueScan then no longer see the scanner, until Epson's
+  driver is put back. Zadig cannot do that (it installs only generic
+  drivers); use the Device Manager:
+  1. Find the scanner, now under *Universal Serial Bus devices*, open
+     it, *Driver* tab, **Roll Back Driver**.
+  2. If that button is greyed out: right-click the scanner, **Uninstall
+     device**, tick *Attempt to remove the driver for this device*, then
+     unplug and replug the scanner. Windows installs Epson's driver again
+     (if it does not, reinstall Epson Scan 2).
+
+  Back to plenka: Zadig again. After 0.1.0, the Windows
+  binaries need no Visual C++ Redistributable; 0.1.0 needs
+  `vc_redist.x64.exe` from Microsoft.
 
 ## Scanning film
 

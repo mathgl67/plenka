@@ -11,6 +11,8 @@ pub mod model;
 pub mod transport;
 
 pub use device::{find_scanners, FoundScanner};
+/// The USB library, for what [`FoundScanner::info`] tells.
+pub use nusb;
 pub use model::{CommandSet, Model, MODELS};
 
 /// Epson's USB vendor ID.

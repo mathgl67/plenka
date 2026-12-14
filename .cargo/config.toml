@@ -1,0 +1,7 @@
+# The C runtime linked into the Windows binaries, so they run without
+# the Visual C++ Redistributable (vc_redist.x64.exe).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

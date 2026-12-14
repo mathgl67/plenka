@@ -3,6 +3,10 @@
 //! are edited here, saved in the roll's `plenka.toml` and exported as
 //! positives the way `plenka convert` makes them.
 
+// No console window next to the interface on Windows (release builds:
+// a debug build keeps it, for the traces).
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod app;
 mod rects;
 mod scan;
