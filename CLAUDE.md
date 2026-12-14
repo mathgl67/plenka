@@ -377,5 +377,12 @@ tests, VueScan comparisons). Only the READMEs, `filetable.py` and
   co-author trailer.
 - **Staging:** stage files by name, never `git add -A`. Large scan
   outputs (`out.tiff`, captures) must not be committed.
-- **Docs:** user-facing options are documented in `README.md`.
-  Protocol findings go in `docs/`.
+- **Docs:** user-facing options and the interface are documented in the
+  user guide, `book/` (mdbook 0.5, published to GitHub Pages by
+  `.github/workflows/book.yml`; `book/build.sh` builds it into
+  `book/site/`). `book/en/src` and `book/fr/src` have the same files and
+  are kept in step: a change goes in both; the French names the buttons as
+  `plenka-gui/i18n/fr.toml` does. Screenshots come from the `shots` test
+  (synthetic roll), reduced with `magick … -colors 256 PNG8:`. `README.md`
+  stays short (overview, install, a link to the guide). Protocol findings
+  go in `docs/`.

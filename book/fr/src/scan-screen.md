@@ -1,0 +1,58 @@
+# Numériser un rouleau
+
+**Numériser** numérise le film dans le porte-film, comme
+[`plenka scan-frames`](scanning.md), et ouvre le rouleau sur la table
+lumineuse au fil des vues.
+
+![L'écran Numériser après un aperçu](images/10-fr-scan.png)
+*L'écran Numériser : l'aperçu du porte-film avec les vues trouvées, et les réglages de la numérisation.*
+
+## Réglages
+
+| Réglage | |
+|---|---|
+| **Dossier** | le dossier du rouleau ; **Parcourir…** le choisit ou le crée. L'écran montre le nom des scans et la vue par laquelle ce lot commence |
+| **Film** | Négatif N&B ou Négatif couleur (diapositives : par la ligne de commande) |
+| **Film sur** | **Porte-film**, ou **Vitre** pour les 8x10 et autres plan-films posés sur la vitre (mise au point sur la vitre, sans nettoyage infrarouge) |
+| **Format** | le format de vue du film (`135`, `half`, `645`, `6x7`, `4x5`…) ou `auto` : voir [format de vue](scanning.md#format-de-vue) |
+| **Résolution** | des vues ; 2400 dpi par défaut |
+| **Aperçu à** | la résolution de l'aperçu : plus fine pour placer les vues à la main, plus lente |
+| **Échantillons** | chaque ligne lue plusieurs fois et moyennée : moins de bruit dans les zones denses, autant de fois plus lent |
+| **Nettoyage infrarouge** | Digital ICE (film couleur dans le porte-film) |
+| **Détection** | la marge gardée autour de chaque vue, et la vue la plus courte |
+
+## Aperçu et vues
+
+**Aperçu** numérise le porte-film et dessine les vues trouvées,
+numérotées.
+
+- Faites glisser une vue pour la déplacer, ses bords pour la
+  redimensionner.
+- Glissez sur le porte-film pour dessiner une vue que la détection a
+  manquée.
+- <kbd>Suppr</kbd> retire la vue sélectionnée ; les flèches la déplacent de
+  0,1 mm (1 mm avec <kbd>Maj</kbd>).
+- Molette (ou <kbd>+</kbd> <kbd>-</kbd>) pour zoomer ; glissez avec
+  <kbd>Espace</kbd> enfoncée, ou avec le bouton droit ou du milieu, pour
+  déplacer la vue.
+
+## Numérisation
+
+**Numériser N vues** les numérise dans le dossier, numérotées à la suite
+des scans déjà là : un second chargement de bandes est simplement le lot
+suivant. Le niveau du noir du porte-film et le format vont dans
+`plenka.toml`.
+
+Le rouleau s'ouvre sur la table lumineuse avec la première vue, et chaque
+vue suivante y apparaît dès qu'elle est numérisée, son aperçu converti
+pendant que la numérisation continue. La barre du haut montre
+l'avancement et **Arrêter le scan**. Arrêtée, les vues numérisées restent,
+et **Numériser** reprend avec le reste.
+
+L'écran se souvient de ses réglages et de la taille de la fenêtre pour la
+prochaine fois.
+
+> [!TIP]
+> Les porte-films d'Epson ramassent la poussière. Avec le nettoyage
+> infrarouge, une vue avec trop de défauts est marquée comme
+> poussiéreuse : soufflez la bande, puis numérisez cette vue à nouveau.

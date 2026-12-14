@@ -1,0 +1,48 @@
+# Clavier et souris
+
+Quelques touches font l'essentiel du travail sur un rouleau ; **?** dans
+la barre du haut (ou <kbd>F1</kbd>) les liste toutes. Elles agissent sauf
+pendant la saisie d'un texte.
+
+![L'aide du clavier](images/12-fr-frame-help.png)
+*F1 : les touches, dans la fenêtre.*
+
+## Le rouleau
+
+| Touche | Fait |
+|---|---|
+| <kbd>Gauche</kbd> <kbd>Droite</kbd> <kbd>Début</kbd> <kbd>Fin</kbd> | vue précédente, suivante, première, dernière (table lumineuse et vue en grand) |
+| <kbd>Entrée</kbd>, <kbd>Échap</kbd> | la vue sélectionnée en grand, retour à la table lumineuse |
+| <kbd>E</kbd> <kbd>T</kbd> <kbd>S</kbd> <kbd>L</kbd> | rendre actif Exposition, Contraste, Saturation ou Ton local (ou cliquer sur le nom d'un réglage) |
+| <kbd>Haut</kbd> <kbd>Bas</kbd> | changer le réglage actif d'un pas (<kbd>Maj</kbd> : un cinquième de pas), pour le rouleau ou la vue |
+| <kbd>V</kbd> | les réglages du rouleau entier, ou ceux de la vue sélectionnée |
+| <kbd>R</kbd>, <kbd>Maj</kbd>+<kbd>R</kbd> | tourner la vue sélectionnée d'un quart de tour à droite, à gauche |
+| <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | copier les réglages propres de la vue, les coller sur une autre |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>Z</kbd> | annuler, rétablir |
+| <kbd>F1</kbd> | cette aide |
+
+## La vue en grand
+
+| Touche | Fait |
+|---|---|
+| <kbd>F</kbd>, <kbd>1</kbd> | l'image entière, 100 % |
+| <kbd>+</kbd> <kbd>-</kbd> | zoomer, dézoomer |
+| <kbd>C</kbd> | comparer avant et après |
+| <kbd>N</kbd> | le négatif et la place de l'image |
+
+## La souris
+
+- La **molette sur un réglage** le change d'un pas par cran
+  (<kbd>Maj</kbd> : un pas fin) ; le panneau continue de défiler quand la
+  molette le faisait défiler.
+- Un **double-clic sur le nom d'un réglage** remet celui du rouleau à sa
+  valeur par défaut.
+- Un **clic droit sur une vue** de la table lumineuse la tourne, copie ou
+  colle ses réglages, ou les réinitialise.
+- <kbd>Ctrl</kbd>+**molette** agrandit ou réduit les vues de la table
+  lumineuse.
+- Dans la vue en grand et sur l'écran Numériser : la molette zoome, un
+  glisser (avec <kbd>Espace</kbd> enfoncée, ou le bouton droit ou du milieu
+  sur les vues du scan) déplace l'image.
+
+Une courte note sur la vue dit ce qu'une touche a fait.

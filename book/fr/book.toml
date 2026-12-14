@@ -1,0 +1,20 @@
+[book]
+title = "plenka — guide d'utilisation"
+authors = ["plenka contributors"]
+language = "fr"
+src = "src"
+
+[build]
+build-dir = "../site/fr"
+
+[output.html]
+default-theme = "coal"
+preferred-dark-theme = "coal"
+additional-css = ["../theme/darkroom.css"]
+additional-js = ["../theme/lang.js"]
+git-repository-url = "https://github.com/mathgl67/plenka"
+edit-url-template = "https://github.com/mathgl67/plenka/edit/main/book/fr/{path}"
+site-url = "/plenka/fr/"
+
+[output.html.search]
+enable = true

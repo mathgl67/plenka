@@ -1,0 +1,32 @@
+# Contact sheet
+
+A contact sheet is one A4 page of the roll, in PDF, to print and file with
+the negatives.
+
+```sh
+plenka convert roll1/roll1-[0-9]*.tiff -o roll1/positives/ --contact roll1/sheet.pdf
+plenka scan-frames --film color --ice -o roll1/ --convert --contact-sheet
+```
+
+- `--contact sheet.pdf` writes it to that file.
+- `--contact-sheet` (or `contact-sheet = true` in `plenka.toml`, the
+  **Contact sheet** box of the interface's export) writes it as
+  `<roll>-contact.pdf` next to the positives, `<roll>` being the scans'
+  folder.
+
+## What is on it
+
+- **Frames as on the film**: one row per strip, not rotated, at real size
+  when they fit (otherwise scaled down to one page, portrait or landscape).
+  Each frame is cropped to its picture and drawn in an even black border.
+- **Strips**: `scan-frames` records where each frame lies in the holder, so
+  the rows follow the real strips, also when a roll is scanned in several
+  batches. Older scans get rows of 6 (24x36), 12 (half frame), 4 (645) or
+  3 (6x6 to 6x9) frames; `--contact-row N` sets it.
+- **Turn**: `--contact-turn auto|0|180` draws the strips as scanned (frame
+  1 on the left) or upside down (frame 1 on the right). `auto` turns them
+  when most frames are brighter at the bottom than at the top.
+- **The roll's information** from [roll.toml](roll-information.md), and
+  each frame's note and details under it.
+- **At the bottom**: scan date, scanner, resolution, scale, plenka version
+  and the command.

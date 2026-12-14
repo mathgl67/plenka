@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>plenka — user guide</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+  // French readers get the French book, everyone else the English one.
+  var fr = (navigator.languages || [navigator.language || ""]).some(function (l) { return /^fr\b/i.test(l); });
+  window.location.replace(fr ? "fr/" : "en/");
+</script>
+<style>
+  body { background: #121110; color: #d6d0c8; font-family: system-ui, sans-serif; display: grid; place-items: center; min-height: 100vh; margin: 0; }
+  a { color: #f0a23a; margin: 0 0.6em; font-size: 1.2em; }
+</style>
+</head>
+<body>
+<p><a href="en/">English</a> · <a href="fr/">Français</a></p>
+</body>
+</html>

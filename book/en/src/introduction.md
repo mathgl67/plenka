@@ -1,0 +1,65 @@
+# plenka
+
+<p class="lead">Open-source film scanning, roll by roll: scan a holder of
+negatives, find the frames, clean them with infrared, and turn a whole roll
+into positives that look alike, as prints made at one enlarger setting.</p>
+
+plenka talks to the scanner itself, over USB: it needs neither SANE nor
+Epson's driver. It runs on Linux, macOS and Windows, and comes as two
+programs that share everything:
+
+- **`plenka-gui`**, the interface: a scan screen, a light table of the
+  roll, a frame view with before/after comparison, and an export;
+- **`plenka`**, the command line: the same scans and conversions, for
+  scripts and batches.
+
+## Scanners
+
+plenka is tested on the **Epson Perfection V850 Pro**, with its film
+holders.
+
+| Scanner | USB ID | Status |
+|---|---|---|
+| Perfection V850 Pro | `04b8:0151` | tested |
+| Perfection V800 Photo | `04b8:0151` | the same scanner as the V850 for software; should work as is |
+| Perfection V700 Photo / V750 Pro | `04b8:012c` | untested; same commands and film features as the V850 |
+| Perfection V600 Photo | `04b8:013a` | not supported: it needs Epson's closed plugin and a firmware upload |
+
+Other Epson models are known to the code (`plenka models`) but untested.
+If you own a V700 or V750, a report is welcome: the output of
+`plenka info` and of `plenka scan-frames --dry-run` is a good start.
+
+## What it does
+
+- **Scans** the transparency unit (film holders or film on the glass) and
+  the flatbed, in 8 or 16 bits, linear or gamma 1.8, tested up to 3200 dpi.
+- **Finds the frames** on a 100 dpi preview of the holder and scans each
+  one; touching frames are split, blank ones kept so the numbering
+  follows the film.
+- **Digital ICE**: an infrared pass, and a defect mask made from it that
+  removes dust and scratches on color film.
+- **Converts negatives** (B&W and color) to positives: film base and orange
+  mask removed, per-channel contrast, automatic exposure with a soft
+  highlight shoulder, local tone, clarity, sharpening, grain and color
+  noise reduction, all from one analysis of the whole roll.
+- **Straightens and crops** each frame to its picture, and turns it the
+  way the camera was held.
+- **Removes dust from B&W** scans, which have no infrared (silver blocks
+  it).
+- **Writes** TIFF, JPEG or linear DNG positives with an ICC profile
+  (sRGB, Adobe RGB, ProPhoto) and the roll's information as XMP, plus an
+  A4 **contact sheet** in PDF.
+
+The raw scans are kept: every conversion can be done again later, with
+other settings, without scanning again.
+
+## How this guide is organised
+
+- [Getting started](install.md): install, give plenka access to the
+  scanner, scan and convert a first roll.
+- [The interface](interface.md): everything `plenka-gui` does, screen by
+  screen.
+- [The command line](scanning.md): `scan-frames`, `convert` and the other
+  commands, with every option.
+- [Reference](settings-file.md): the files plenka reads and writes next to
+  a roll, and what to do when the scanner does not answer.

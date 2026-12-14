@@ -1,0 +1,34 @@
+# Planche contact
+
+Une planche contact est une page A4 du rouleau, en PDF, à imprimer et à
+ranger avec les négatifs.
+
+```sh
+plenka convert rouleau1/rouleau1-[0-9]*.tiff -o rouleau1/positives/ --contact rouleau1/planche.pdf
+plenka scan-frames --film color --ice -o rouleau1/ --convert --contact-sheet
+```
+
+- `--contact planche.pdf` l'écrit dans ce fichier.
+- `--contact-sheet` (ou `contact-sheet = true` dans `plenka.toml`, la case
+  **Planche contact** de l'export de l'interface) l'écrit en
+  `<rouleau>-contact.pdf` à côté des positifs, `<rouleau>` étant le
+  dossier des scans.
+
+## Ce qu'elle porte
+
+- **Les vues comme sur le film** : une rangée par bande, sans rotation, à
+  la taille réelle quand elles tiennent (sinon réduites à une page, en
+  portrait ou en paysage). Chaque vue est recadrée sur son image et
+  entourée d'un bord noir régulier.
+- **Les bandes** : `scan-frames` enregistre où chaque vue se trouve dans le
+  porte-film, si bien que les rangées suivent les vraies bandes, même
+  quand un rouleau est numérisé en plusieurs lots. Les scans plus anciens
+  ont des rangées de 6 (24x36), 12 (demi-format), 4 (645) ou 3 (6x6 à
+  6x9) vues ; `--contact-row N` le fixe.
+- **Le sens** : `--contact-turn auto|0|180` dessine les bandes comme
+  numérisées (vue 1 à gauche) ou retournées (vue 1 à droite). `auto` les
+  retourne quand la plupart des vues sont plus claires en bas qu'en haut.
+- **Les informations du rouleau** venant de [roll.toml](roll-information.md),
+  et la note et les détails de chaque vue sous elle.
+- **En bas** : date de numérisation, scanner, résolution, échelle, version
+  de plenka et la commande.

@@ -1,0 +1,129 @@
+# Converting: convert
+
+The linear scans hold everything, so a roll can be converted again at any
+time, without scanning:
+
+```sh
+plenka convert roll1/roll1-[0-9]*.tiff -o roll1/positives/
+plenka convert roll1/roll1-[0-9]*.tiff -o positives/ --rotate auto --format jpeg
+```
+
+- With several scans, `-o` is a directory; with one, a file name
+  (`-o photo.jpg` picks JPEG).
+- `<name>-ir.tiff` next to a scan is used as its infrared pass (`--no-ice`
+  to skip it). Infrared passes and positives are skipped, but not the
+  previews: `roll1-[0-9]*.tiff` takes the frames only.
+- The roll's [`plenka.toml`](settings-file.md) is read if it is there:
+  the settings made in the interface apply.
+
+## One roll, one rendering
+
+The whole roll is analysed together: film base, color balance, contrast
+and exposure, like prints made at one enlarger setting. Frames of one
+scene then look alike, and a dark frame stays dark. `--per-frame` analyses
+each frame on its own instead (frames of different films, test strips),
+and `--adapt` lets each frame depart a little from the roll.
+
+## Turning the frames
+
+`--rotate auto` turns the positives the way the camera was held. Each side
+of each frame is measured: how bright the positive is there, how smooth
+(sky, ceilings and walls above, a busier ground below) and, on color film,
+how blue (the sky). A frame takes the side its cues point to, pulled
+towards the side most frames of the roll point to: a roll shot with the
+camera held one way follows it unless a frame clearly says otherwise.
+
+The choices are printed; correct a frame by its number:
+`--rotate auto,10=270`. A list gives one angle per frame, the last one
+repeating: `--rotate 180,180,90`.
+
+> [!NOTE]
+> On the sample rolls it is right on 47 of 52 frames. A portrait among
+> many landscapes is often missed: one frame must say more than the whole
+> roll.
+
+## Options
+
+Every option below is also a setting of the interface and a key of
+[`plenka.toml`](settings-file.md) (without its `--`).
+
+### Tone
+
+| Option | Default | |
+|---|---|---|
+| `--exposure auto\|<stops>` | auto | auto puts the log-average at 18% grey, but less on bright scenes (white interiors, backlit sun) so that their brightest 5% keep detail; `0` puts white on the brightest highlight |
+| `--contrast -1..1` | 0 | contrast around middle grey (the tones' slope × 1 + contrast/2), on the luminance so hues stay |
+| `--local 0..1` | 0.5 | local tone, as a printer dodges and burns: large bright and dark areas move towards middle grey, fine detail stays, no halo around windows. White interiors keep their texture, rooms against a window open up, white skies get their clouds back. `0` off, `1` looks flat |
+| `--clarity 0..1` | 0 | local contrast: texture of a few hundredths of the picture (a face's modelling, bark, clouds) stands out; strong edges get no halo, grain is left alone, the boost fades in deep shadows and near white. `1` doubles that texture's contrast (at most 1 stop) |
+| `--shoulder <knee>` | 0.6 | highlights above it roll off to white instead of clipping; `1` disables it |
+| `--film-gamma` | 0.6 | film contrast, about 0.55–0.7 for normal development: lower gives more contrast |
+| `--black-clip`, `--white-clip` | 0.1 | percent of pixels clipped to black, to white |
+| `--adapt 0..1` | 0 | how far each frame departs from the roll's analysis towards its own black and white points and exposure (at most 0.15 density, a small part of its color cast and 1 stop). Small effect, for a roll of very uneven exposures |
+| `--per-frame` | | one analysis per frame instead of one per roll |
+| `--black r,g,b` | measured | the scanner's black level; `scan-frames` measures it on the holder |
+| `--base <t>` or `--base r,g,b` | estimated | film base transmission: one value for B&W, one per channel for color; by default the median of the frames |
+
+### Color
+
+| Option | Default | |
+|---|---|---|
+| `--saturation -1..1` | 0 | saturation with the luminance kept; `-1` gives gray, `1` doubles the colors' distance from gray |
+| `--balance r,g,b` | 0,0,0 | correction in stops on top of the automatic balance: `0,-0.15,0` removes a green cast, `+0.1,0,-0.1` warms |
+| `--neutral-mids 0..1` | 1 | make the near-gray midtones neutral by adjusting each channel's contrast (removes midtone casts; strongly colored subjects do not count); `0` uses the density ranges only |
+| `--color-space` | srgb | `srgb`, `adobe-rgb` or `prophoto`: see [Output formats](output-formats.md#color-spaces) |
+
+### Geometry
+
+| Option | Default | |
+|---|---|---|
+| `--crop auto\|none` | auto | cut each frame to the picture: the holder and the clear film around it are trimmed (at most 2.5 mm a side). Over a roll, the frames share one picture size, which places the edges a frame could not find |
+| `--picture L,T,W,H` | | the picture set by hand instead of `--crop`: left, top, width, height in mm in the straightened scan (a frame's setting; the interface's Negative view draws it) |
+| `--deskew auto\|none` | auto | straighten each frame before the crop, from the picture's edges against the clear film (at most 3°; about 1.5 s a frame) |
+| `--rotate` | 0 | clockwise: `0`, `90`, `180`, `270` or `auto`, one per frame, `N=angle` for frame N (see above) |
+| `--mirror` | | flip left-right first, for film scanned emulsion side up (text reads backwards) |
+| `--frame-size` | | the film's format: the picture size for the crop when the roll has too few frames to measure it |
+
+### Sharpness and grain
+
+| Option | Default | |
+|---|---|---|
+| `--sharpen <amount>` | 0.5 | unsharp mask on the luminance (no color fringes): `0` off, `1` the detail doubled. Not on DNG |
+| `--sharpen-radius <µm>` | 10 | radius on the film, so a setting looks the same at any resolution (the V850 resolves about 10 µm) |
+| `--sharpen-threshold` | 0.01 | detail fainter than this is not sharpened, which spares fine grain and noise |
+| `--grain 0..1` | 0 | softens the luminance grain, edge-preserving, set from the grain measured on each frame; `0.5` softens, `1` starts to look smooth |
+| `--color-noise 0..1` | 1 | color film: removes the colored speckle of the grain, the color smoothed along the picture's edges, the luminance untouched |
+
+### Cleaning
+
+| Option | Default | |
+|---|---|---|
+| `--no-ice` | | do not use the infrared passes found next to the scans |
+| `--ice-width`, `--ice-threshold` | 0.4 mm, 0.08 | infrared cleaning: widest defect removed, and the drop in infrared that marks a defect |
+| `--dust` | | B&W dust removal (no infrared on silver film) |
+| `--dust-size`, `--dust-strength` | 0.5 mm, 6 | largest speck removed, and threshold (higher removes less) |
+| `--dust-uniformity` | 12 | a speck must stand out this many standard deviations from its surroundings, which spares image highlights; `0` disables |
+| `--dust-warn <percent>` | 1.5 | flag frames whose infrared pass finds more defects than this (clean rolls: 0.2–0.6%); `0` disables |
+| `--dust-warn-specks <per cm²>` | 15 | B&W with `--dust`: flag frames with more specks than this (clean rolls: 5–11); `0` disables |
+
+### Output
+
+| Option | Default | |
+|---|---|---|
+| `--format tiff\|jpeg\|dng` | from `-o`, else tiff | file format of the positives |
+| `--output-depth 8\|16` | 16 | bits per sample of a TIFF |
+| `--jpeg-quality` | 92 | JPEG quality |
+| `--resize <px>` | | the positive reduced to this long edge (never enlarged; not for DNG) |
+| `--extra <format:px>` | | also a reduced copy, `jpeg` or `tiff`, as `<positive>-<px>.<ext>`; repeat it for several |
+| `--settings <file>` | `plenka.toml` | the roll's settings file |
+
+### Contact sheet
+
+| Option | Default | |
+|---|---|---|
+| `--contact <file.pdf>` | | also write a contact sheet |
+| `--contact-sheet` | | the same, as `<roll>-contact.pdf` next to the positives |
+| `--roll <file>` | `roll.toml` | the roll's information |
+| `--contact-row N` | | frames per strip, for scans that do not record their place |
+| `--contact-turn auto\|0\|180` | auto | strips as scanned, or upside down |
+
+See [Contact sheet](contact-sheet.md).

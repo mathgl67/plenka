@@ -1,0 +1,254 @@
+/* plenka's book: a darkroom. "coal" is restyled as the dark default
+   (safelight amber on near black), "light" as warm paper. The other
+   built-in themes are left as mdbook draws them. */
+
+.coal {
+    --bg: #121110;
+    --fg: #d6d0c8;
+
+    --sidebar-bg: #0b0a09;
+    --sidebar-fg: #a79f95;
+    --sidebar-non-existant: #5a544d;
+    --sidebar-active: #f0a23a;
+    --sidebar-spacer: #26221e;
+    --sidebar-header-border-color: #f0a23a;
+
+    --scrollbar: #4a443d;
+
+    --icons: #6f665c;
+    --icons-hover: #f0a23a;
+
+    --links: #f0a23a;
+
+    --inline-code-color: #f3c98b;
+
+    --theme-popup-bg: #1b1916;
+    --theme-popup-border: #3a342e;
+    --theme-hover: #2a2520;
+
+    --quote-bg: #1c1915;
+    --quote-border: #3a2f22;
+
+    --warning-border: #e0661f;
+
+    --table-border-color: #2a2622;
+    --table-header-bg: #2c2620;
+    --table-alternate-bg: #171513;
+
+    --searchbar-border-color: #3a342e;
+    --searchbar-bg: #1d1a17;
+    --searchbar-fg: #e8e2da;
+    --searchbar-shadow-color: #000;
+    --searchresults-header-fg: #a79f95;
+    --searchresults-border-color: #3a342e;
+    --searchresults-li-bg: #1b1916;
+    --search-mark-bg: #8a4b12;
+
+    --copy-button-filter: invert(45%) sepia(10%) saturate(400%) hue-rotate(350deg);
+    --copy-button-filter-hover: invert(70%) sepia(60%) saturate(800%) hue-rotate(350deg);
+
+    --footnote-highlight: #f0a23a;
+    --overlay-bg: rgba(0, 0, 0, 0.5);
+
+    --blockquote-note-color: #6aa6d8;
+    --blockquote-tip-color: #7fb069;
+    --blockquote-important-color: #f0a23a;
+    --blockquote-warning-color: #e0661f;
+    --blockquote-caution-color: #d9412b;
+
+    --accent: #f0a23a;
+    --accent-dim: rgba(240, 162, 58, 0.14);
+    --figure-border: #2e2924;
+}
+
+.light, html:not(.js) {
+    --bg: #fbf8f3;
+    --fg: #2b2622;
+
+    --sidebar-bg: #f1ebe2;
+    --sidebar-fg: #4b433b;
+    --sidebar-non-existant: #a9a096;
+    --sidebar-active: #b5560c;
+    --sidebar-spacer: #e2d9cc;
+    --sidebar-header-border-color: #b5560c;
+
+    --icons: #9b9086;
+    --icons-hover: #b5560c;
+
+    --links: #b5560c;
+
+    --inline-code-color: #8a3f06;
+
+    --quote-bg: #f4ede2;
+    --quote-border: #e4d6c2;
+
+    --table-border-color: #e6ddd0;
+    --table-header-bg: #ece2d4;
+    --table-alternate-bg: #f6f1ea;
+
+    --search-mark-bg: #f6c98e;
+
+    --blockquote-important-color: #b5560c;
+
+    --accent: #b5560c;
+    --accent-dim: rgba(181, 86, 12, 0.10);
+    --figure-border: #e2d9cc;
+}
+
+html {
+    font-family: "Inter", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+}
+
+code, pre, kbd {
+    font-family: "JetBrains Mono", "Cascadia Code", "Fira Code", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+.content main {
+    max-width: 56rem;
+}
+
+.menu-bar .right-buttons {
+    display: flex;
+    align-items: center;
+}
+
+.content {
+    line-height: 1.65;
+}
+
+/* Headings: the first one carries a thin amber rule, like the edge of a
+   negative's rebate. */
+.content h1 {
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    padding-bottom: 0.35em;
+    border-bottom: 2px solid var(--accent);
+}
+
+.content h2 {
+    font-weight: 650;
+    margin-top: 2.2em;
+}
+
+.content h3 {
+    font-weight: 600;
+}
+
+.content a, .content a:visited {
+    text-decoration: none;
+    border-bottom: 1px solid transparent;
+}
+
+.content a:hover {
+    border-bottom-color: var(--links);
+}
+
+.content :not(pre) > code {
+    white-space: nowrap;
+    background: var(--accent-dim);
+    padding: 0.08em 0.35em;
+    border-radius: 4px;
+}
+
+.content kbd {
+    display: inline-block;
+    padding: 0.05em 0.45em;
+    border: 1px solid var(--figure-border);
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    font-size: 0.85em;
+    background: var(--quote-bg);
+}
+
+.content pre {
+    border-radius: 6px;
+    border: 1px solid var(--figure-border);
+}
+
+/* Tables: no heavy grid, a header band. */
+.content table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: 0.93em;
+}
+
+.content table td, .content table th {
+    padding: 0.45em 0.8em;
+    vertical-align: top;
+}
+
+.content table td:first-child {
+    white-space: nowrap;
+}
+
+/* Screenshots: a framed print with a caption under it. */
+.content img {
+    display: block;
+    max-width: 100%;
+    margin: 1.2em auto 0.4em;
+    border: 1px solid var(--figure-border);
+    border-radius: 6px;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+}
+
+.light .content img {
+    box-shadow: 0 4px 16px rgba(60, 40, 20, 0.15);
+}
+
+.content img + em {
+    display: block;
+    text-align: center;
+    font-size: 0.88em;
+    opacity: 0.75;
+    margin-bottom: 1.6em;
+}
+
+/* The sidebar: the current chapter marked by an amber bar. */
+.sidebar .chapter li a.active {
+    font-weight: 600;
+}
+
+.sidebar .chapter li.chapter-item a.active {
+    box-shadow: inset 3px 0 0 var(--sidebar-active);
+    padding-left: 6px;
+}
+
+.sidebar .part-title {
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    font-size: 0.78em;
+    opacity: 0.8;
+    margin-top: 1.2em;
+}
+
+/* The language switch lang.js puts in the menu bar. */
+.lang-switch {
+    display: flex;
+    align-items: center;
+    gap: 0.2em;
+    font-size: 0.85em;
+    margin-right: 0.6em;
+}
+
+.lang-switch a, .lang-switch span {
+    padding: 0.15em 0.5em;
+    border-radius: 4px;
+    color: var(--icons);
+    text-decoration: none;
+}
+
+.lang-switch a:hover {
+    color: var(--icons-hover);
+}
+
+.lang-switch .current {
+    color: var(--accent);
+    background: var(--accent-dim);
+    font-weight: 600;
+}
+
+/* The first page's lead paragraph. */
+.content .lead {
+    font-size: 1.15em;
+    opacity: 0.9;
+}

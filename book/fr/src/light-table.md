@@ -1,0 +1,84 @@
+# La table lumineuse
+
+Un rouleau s'ouvre sur la table lumineuse : toutes les vues du rouleau,
+rendues comme l'export les écrira.
+
+![La table lumineuse pendant la mesure des vues](images/1-measuring.png)
+*À l'ouverture du rouleau, chaque vue apparaît une fois mesurée (capture en anglais).*
+
+Chaque vue apparaît une fois mesurée, d'abord sur sa propre analyse
+(atténuée), puis sur celle du rouleau une fois toutes mesurées. Les vues
+visibles sont rendues en premier.
+
+- Cliquez sur une vue pour la sélectionner ; double-cliquez (ou
+  <kbd>Entrée</kbd>) pour la [vue en grand](frame-view.md).
+- Un clic droit sur une vue la tourne, copie ou colle ses réglages, ou les
+  réinitialise.
+- <kbd>Ctrl</kbd>+molette, ou **Taille** dans la barre du haut, agrandit ou
+  réduit les vues.
+- Une vue marquée « dusty » (poussiéreuse) a plus de défauts que les
+  seuils : dans sa passe infrarouge, ou (N&B) en poussières retirées par
+  le dernier export. Nettoyez la bande et numérisez cette vue à nouveau.
+
+## Les réglages du rouleau et ceux d'une vue
+
+Le panneau de droite porte les **Réglages** (et l'onglet
+[Informations](information.md)). Il règle :
+
+- **Rouleau entier** : ce que font toutes les vues ;
+- **Vue N** : ce que la vue sélectionnée fait autrement.
+
+<kbd>V</kbd> passe de l'un à l'autre.
+
+![Les réglages propres d'une vue](images/12-fr-frame-help.png)
+*La vue 2 avec sa propre exposition : le réglage coché est celui de la vue, les autres montrent la valeur du rouleau en grisé. Par-dessus, l'aide du clavier (F1).*
+
+Sur une vue, chaque réglage montre en grisé la valeur du rouleau. Le
+changer (ou le cocher) donne à la vue sa propre valeur ; le décocher
+reprend celle du rouleau. **Réinitialiser la vue** les décoche tous.
+Bouger le curseur d'exposition désactive l'exposition automatique ;
+cochez **auto** pour y revenir.
+
+Un double-clic sur le nom d'un réglage le remet à sa valeur par défaut ;
+le bouton **défaut** à côté aussi.
+
+## Les réglages
+
+Chaque option de [`plenka convert`](converting.md) qui change les positifs
+a un réglage, par groupe. Les réglages n'apparaissent que pour le film
+auquel ils s'appliquent (couleur, N&B, scans avec passe infrarouge).
+
+| Groupe | Réglages |
+|---|---|
+| **Ton** | Exposition (auto ou en diaphs), Contraste, Ton local, Clarté, Épaule |
+| **Couleur** | Saturation, Balance (R, G, B en diaphs) |
+| **Géométrie** | Rotation, Miroir, Recadrage, Redresser, Format de vue |
+| **Détail** | Netteté, Grain, Bruit couleur |
+| **Nettoyage** | Poussières (N&B) |
+| **Avancé** | Gamma du film, Tons moyens neutres, Écrêtage noir %, Écrêtage blanc %, Adapter les vues, Chaque vue seule, Netteté µm, Seuil de netteté, Infrarouge mm, Seuil infrarouge, le détail des poussières, les seuils de vue poussiéreuse, Niveau du noir, Base du film |
+| **Export** | format et fichiers des positifs : voir [Exporter](export.md) |
+
+Ce que fait chacun est dit avec son option dans
+[Convertir](converting.md#options) ; survoler le nom d'un réglage le dit
+aussi.
+
+Changer le recadrage, le redressement, le nettoyage infrarouge ou le
+niveau du noir mesure à nouveau les vues, une fois le bouton de la souris
+relâché.
+
+## Copier des réglages
+
+<kbd>Ctrl</kbd>+<kbd>C</kbd> copie les réglages propres de la vue
+sélectionnée, <kbd>Ctrl</kbd>+<kbd>V</kbd> les colle sur une autre vue
+(une image dessinée à la main n'est pas copiée). La copie est le texte
+`plenka.toml` de la vue : elle peut aussi être collée dans un éditeur de
+texte, ou venir de là.
+
+## Changements rapides au clavier
+
+<kbd>E</kbd>, <kbd>T</kbd>, <kbd>S</kbd> et <kbd>L</kbd> rendent actif
+Exposition, Contraste, Saturation ou Ton local (ou cliquez sur le nom de
+n'importe quel réglage) ; <kbd>Haut</kbd> et <kbd>Bas</kbd> le changent
+alors d'un pas, pour le rouleau ou la vue selon ce que montre le panneau.
+La molette sur un réglage fait de même. Voir [Clavier et
+souris](keyboard.md).

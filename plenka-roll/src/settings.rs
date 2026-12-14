@@ -266,7 +266,7 @@ pub struct ConvertArgs {
     #[arg(long, help_heading = "Geometry")]
     pub mirror: bool,
     /// Crop to the picture: auto trims the clear film and the holder
-    /// around it (at most 3 mm a side), before the analysis; none keeps
+    /// around it (at most 2.5 mm a side), before the analysis; none keeps
     /// the whole scan
     #[arg(long, value_enum, default_value_t = CropArg::Auto, help_heading = "Geometry")]
     pub crop: CropArg,

@@ -1,0 +1,54 @@
+# Le fichier de réglages : plenka.toml
+
+Les réglages d'un rouleau sont gardés dans `plenka.toml`, à côté de ses
+scans, pour que le rouleau soit rendu de la même façon à chaque fois : par
+l'interface, qui l'écrit, et par `plenka convert`, qui le lit (ou un autre
+fichier donné avec `--settings`).
+
+Les clés sont les [options de convert](converting.md#options) sans leur
+`--` ; `[frames.N]` porte ce que la vue N fait autrement (N est le numéro
+dans le nom de son fichier) :
+
+```toml
+contrast = 0.1
+rotate = "auto"
+extra = ["jpeg:2048", "jpeg:800"]   # une option donnée plusieurs fois
+dust = true                         # un interrupteur
+frame-size = "half"                 # le format du rouleau, pour le recadrage
+
+[frames.7]
+exposure = 1.2   # cette vue seulement
+rotate = 180
+dust = false
+```
+
+## Quelle valeur l'emporte
+
+De la plus faible à la plus forte :
+
+1. les valeurs par défaut ;
+2. les réglages du rouleau dans le fichier ;
+3. la ligne de commande ;
+4. les valeurs propres d'une vue dans `[frames.N]`.
+
+## Les réglages propres d'une vue
+
+Une vue peut régler son rendu : `exposure`, `shoulder`, `balance`,
+`contrast`, `saturation`, `local`, `clarity`, `grain`, `color-noise`, les
+options `sharpen`, `crop`, `picture`, `deskew`, `rotate`, `mirror`, les
+options `ice` et `dust`. Le reste (l'analyse du rouleau, les sorties)
+appartient au rouleau, comme `frame-size`.
+
+## Erreurs
+
+Une clé qui n'est pas une option, ou une valeur que l'option refuse,
+arrête la conversion en indiquant sa place dans le fichier.
+
+> [!NOTE]
+> `scan-frames --convert` ne lit pas encore `plenka.toml` ; `convert` et
+> l'interface le lisent.
+
+## Historique
+
+L'interface garde les versions précédentes du fichier dans
+`.plenka/history/` : voir [Historique](information.md#historique).

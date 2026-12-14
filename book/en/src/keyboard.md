@@ -1,0 +1,45 @@
+# Keyboard and mouse
+
+A few keys do most of the work on a roll; **?** in the top bar (or
+<kbd>F1</kbd>) lists them all. They act unless text is being typed.
+
+![The keyboard help](images/8b-help.png)
+*F1: the keys, in the window.*
+
+## The roll
+
+| Key | Does |
+|---|---|
+| <kbd>Left</kbd> <kbd>Right</kbd> <kbd>Home</kbd> <kbd>End</kbd> | previous, next, first, last frame (light table and frame view) |
+| <kbd>Enter</kbd>, <kbd>Escape</kbd> | the selected frame large, back to the light table |
+| <kbd>E</kbd> <kbd>T</kbd> <kbd>S</kbd> <kbd>L</kbd> | make Exposure, Contrast, Saturation or Local tone the active setting (or click any setting's name) |
+| <kbd>Up</kbd> <kbd>Down</kbd> | move the active setting a step (<kbd>Shift</kbd>: a fifth of a step), for the roll or the frame |
+| <kbd>V</kbd> | the whole roll's settings, or the selected frame's |
+| <kbd>R</kbd>, <kbd>Shift</kbd>+<kbd>R</kbd> | turn the selected frame a quarter turn right, left |
+| <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | copy the selected frame's own settings, paste them on another frame |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | undo, redo |
+| <kbd>F1</kbd> | this help |
+
+## The frame view
+
+| Key | Does |
+|---|---|
+| <kbd>F</kbd>, <kbd>1</kbd> | the whole image, 100 % |
+| <kbd>+</kbd> <kbd>-</kbd> | zoom in, out |
+| <kbd>C</kbd> | compare before and after |
+| <kbd>N</kbd> | the negative and the picture's place |
+
+## The mouse
+
+- The **wheel over a setting** moves it a step a notch (<kbd>Shift</kbd>: a
+  fine step); the panel goes on scrolling when the wheel was scrolling it.
+- A **double-click on a setting's name** sets the roll's back to its
+  default.
+- A **right click on a frame** of the light table turns it, copies or
+  pastes its settings, or resets them.
+- <kbd>Ctrl</kbd>+**wheel** makes the light table's frames larger or smaller.
+- In the frame view and on the Scan screen: the wheel zooms, a drag (with
+  <kbd>Space</kbd> held, or the right or middle button on the scan's
+  frames) moves the image.
+
+A short note over the view says what a key did.

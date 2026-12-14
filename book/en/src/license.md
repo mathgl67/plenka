@@ -1,0 +1,10 @@
+# License
+
+plenka is free software, under the **GNU Lesser General Public License,
+version 2.1 or later** (LGPL-2.1-or-later): see `COPYING` in the sources.
+
+Its scanner protocol code is based on Epson Scan 2's sources, published
+under the same license, and checked against USB captures.
+
+The sources, releases and issue tracker are on
+[GitHub](https://github.com/mathgl67/plenka).

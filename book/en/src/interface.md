@@ -1,0 +1,49 @@
+# The interface
+
+```sh
+plenka-gui 2026-014/     # a folder of scans: 2026-014-01.tiff, 2026-014-02.tiff…
+plenka-gui               # no folder: the Scan screen, for a new roll
+```
+
+The window has two screens, chosen at the top left:
+
+- **Roll**: the [light table](light-table.md) of a scanned roll, its
+  [frames one by one](frame-view.md), its [information](information.md),
+  and the [export](export.md);
+- **Scan**: [scanning a roll](scan-screen.md) in the holder.
+
+![The light table of a roll](images/2-light-table.png)
+*The light table: the frames of the roll, and the roll's settings on the right.*
+
+## The top bar
+
+| | |
+|---|---|
+| **Roll**, **Scan** | the two screens |
+| folder field, **Browse…**, **Open** | the roll's folder: type it, or choose it |
+| **Recent** | a roll opened before |
+| **Recompute** | measure every frame again from the scans on disk, taking new ones, and render the roll again |
+| **History** | undo, redo, and the versions of the settings kept in the roll (see [History](information.md#history)) |
+| **?** | keyboard and mouse help (also <kbd>F1</kbd>), and the language |
+| **saved** | the roll's settings are on disk |
+| **Export positives** | write the positives (see [Exporting](export.md)) |
+| **Size** | the size of the frames on the light table (or <kbd>Ctrl</kbd>+wheel) |
+
+At the bottom, **Report** unfolds what the work said: frames measured,
+dusty frames, files written, errors.
+
+## Saving
+
+There is no Save button. The roll's settings go to `plenka.toml` and its
+information to `roll.toml`, in the roll's folder, a second after the last
+change (once the mouse button is released), and when the window closes or
+another roll opens. The top bar then shows **saved**. `plenka convert`
+reads the same files, so the command line renders the roll exactly as the
+interface shows it.
+
+## Language
+
+The interface is in English or French: the system's language at first,
+then the one chosen in the **?** menu, kept between runs. Only what is
+shown changes: the keys and values written in `plenka.toml` and
+`roll.toml` stay in English, as does the report.

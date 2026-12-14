@@ -1,0 +1,79 @@
+# Installation
+
+## Télécharger ou compiler
+
+Chaque [version sur GitHub](https://github.com/mathgl67/plenka/releases) a
+des archives pour Linux (x86_64), macOS (Apple Silicon) et Windows
+(x86_64), avec les deux programmes, `plenka` et `plenka-gui`.
+
+Pour les compiler depuis les sources, avec une chaîne Rust récente :
+
+```sh
+git clone https://github.com/mathgl67/plenka
+cd plenka
+cargo build --release      # target/release/plenka et target/release/plenka-gui
+```
+
+## Donner le scanner à plenka
+
+plenka ouvre le scanner directement en USB : le système doit le lui
+permettre.
+
+### Linux
+
+Installez la règle udev (elle est dans l'archive, et dans `udev/` dans les
+sources), puis débranchez et rebranchez le scanner :
+
+```sh
+sudo cp udev/60-plenka.rules /etc/udev/rules.d/
+sudo udevadm control --reload
+```
+
+### macOS
+
+Les programmes ne sont pas signés. Retirez la quarantaine une fois :
+
+```sh
+xattr -d com.apple.quarantine plenka plenka-gui
+```
+
+> [!NOTE]
+> La numérisation sous macOS n'a pas encore été essayée. La conversion
+> fonctionne.
+
+### Windows
+
+plenka parle au scanner par le pilote générique **WinUSB** de Microsoft,
+pas par celui d'Epson. `plenka list` montre sur quel pilote est le scanner.
+
+1. Téléchargez [Zadig](https://zadig.akeo.ie/).
+2. *Options > List All Devices*, choisissez le scanner (ID USB `04B8 0151`
+   pour le V850), **WinUSB**, puis **Replace Driver**.
+
+> [!WARNING]
+> Avec WinUSB, Epson Scan 2 et VueScan ne voient plus le scanner, jusqu'à
+> ce que le pilote d'Epson soit remis.
+
+Pour remettre le pilote d'Epson (Zadig ne le peut pas : il n'installe que
+des pilotes génériques), passez par le Gestionnaire de périphériques :
+
+1. Trouvez le scanner, maintenant sous *Périphériques USB (Universal Serial
+   Bus)*, ouvrez-le, onglet *Pilote*, **Restaurer le pilote**.
+2. Si ce bouton est grisé : clic droit sur le scanner, **Désinstaller
+   l'appareil**, cochez *Tenter de supprimer le pilote de ce périphérique*,
+   puis débranchez et rebranchez le scanner. Windows réinstalle le pilote
+   d'Epson (sinon, réinstallez Epson Scan 2).
+
+Pour revenir à plenka, refaites le passage par Zadig.
+
+Les versions après la 0.1.0 n'ont besoin de rien d'autre ; la 0.1.0 a
+besoin de `vc_redist.x64.exe` de Microsoft.
+
+## Vérifier
+
+```sh
+plenka list     # le scanner doit apparaître
+plenka info     # et répondre
+```
+
+Si `plenka info` ne répond pas, voir [Dépannage](troubleshooting.md).

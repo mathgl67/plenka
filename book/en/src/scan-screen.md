@@ -1,0 +1,51 @@
+# Scanning a roll
+
+**Scan** scans the film in the holder, as
+[`plenka scan-frames`](scanning.md) does, and opens the roll on the light
+table as the frames come in.
+
+![The Scan screen after a preview](images/9-scan.png)
+*The Scan screen: the holder's preview with the frames found, and the scan's settings.*
+
+## Settings
+
+| Setting | |
+|---|---|
+| **Folder** | the roll's folder; **Browse…** chooses or creates it. The screen shows the scans' names and the frame this batch starts at |
+| **Film** | B&W negative or color negative (slides: with the command line) |
+| **Film on** | **Holder**, or **Glass** for 8x10 and other sheets laid on the glass (focused on the glass, no infrared cleaning) |
+| **Format** | the film's frame format (`135`, `half`, `645`, `6x7`, `4x5`…) or `auto`: see [frame sizes](scanning.md#frame-size) |
+| **Resolution** | of the frame scans; 2400 dpi by default |
+| **Preview at** | the preview's resolution: finer to place frames by hand, slower |
+| **Multisampling** | each line read several times and averaged: less noise in dense areas, as many times slower |
+| **Infrared cleaning** | Digital ICE (color film and slides in the holder) |
+| **Detection** | the margin kept around each frame, and the shortest frame |
+
+## Preview and frames
+
+**Preview** scans the holder and draws the frames found, numbered.
+
+- Drag a frame to move it, its edges to resize it.
+- Drag on the holder to draw a frame detection missed.
+- <kbd>Delete</kbd> removes the selected frame; the arrows move it 0.1 mm
+  (1 mm with <kbd>Shift</kbd>).
+- Scroll (or <kbd>+</kbd> <kbd>-</kbd>) to zoom; drag with <kbd>Space</kbd>
+  held, or with the right or middle button, to move the view.
+
+## Scanning
+
+**Scan N frames** scans them into the folder, numbered on after the scans
+already there: a second load of strips is simply the next batch. The
+holder's black level and the format go into `plenka.toml`.
+
+The roll opens on the light table with the first frame, and each next
+frame appears as soon as it is scanned, its preview converted while the
+scan goes on. The top bar shows the progress and **Stop scan**. Stopped,
+the frames scanned stay, and **Scan** goes on with the rest.
+
+The screen remembers its settings and the window's size for next time.
+
+> [!TIP]
+> Epson's holders collect dust. With infrared cleaning, a frame with too
+> many defects is marked **dusty**: blow the strip, then scan that frame
+> again.

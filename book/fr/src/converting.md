@@ -1,0 +1,131 @@
+# Convertir : convert
+
+Les scans linéaires gardent tout : un rouleau peut être converti à
+nouveau à tout moment, sans numériser :
+
+```sh
+plenka convert rouleau1/rouleau1-[0-9]*.tiff -o rouleau1/positives/
+plenka convert rouleau1/rouleau1-[0-9]*.tiff -o positifs/ --rotate auto --format jpeg
+```
+
+- Avec plusieurs scans, `-o` est un dossier ; avec un seul, un nom de
+  fichier (`-o photo.jpg` choisit le JPEG).
+- `<nom>-ir.tiff` à côté d'un scan sert de passe infrarouge (`--no-ice`
+  pour s'en passer). Les passes infrarouges et les positifs sont ignorés,
+  mais pas les aperçus : `rouleau1-[0-9]*.tiff` ne prend que les vues.
+- Le [`plenka.toml`](settings-file.md) du rouleau est lu s'il est là : les
+  réglages faits dans l'interface s'appliquent.
+
+## Un rouleau, un rendu
+
+Le rouleau entier est analysé ensemble : base du film, balance des
+couleurs, contraste et exposition, comme des tirages faits au même réglage
+d'agrandisseur. Les vues d'une même scène se ressemblent alors, et une vue
+sombre reste sombre. `--per-frame` analyse au contraire chaque vue seule
+(vues de films différents, bandes d'essai), et `--adapt` laisse chaque vue
+s'écarter un peu du rouleau.
+
+## Tourner les vues
+
+`--rotate auto` tourne les positifs dans le sens où l'appareil était tenu.
+Chaque côté de chaque vue est mesuré : sa luminosité, son uniformité (le
+ciel, les plafonds et les murs en haut, un sol plus chargé en bas) et, en
+couleur, son bleu (le ciel). Une vue prend le côté que ses indices
+désignent, tirée vers le côté que désignent la plupart des vues du
+rouleau : un rouleau pris l'appareil tenu d'une façon la suit, sauf si une
+vue dit clairement autre chose.
+
+Les choix sont affichés ; corrigez une vue par son numéro :
+`--rotate auto,10=270`. Une liste donne un angle par vue, le dernier se
+répétant : `--rotate 180,180,90`.
+
+> [!NOTE]
+> Sur les rouleaux d'essai, il a raison sur 47 vues sur 52. Un portrait
+> parmi beaucoup de paysages est souvent manqué : une vue doit en dire
+> plus que tout le rouleau.
+
+## Options
+
+Chaque option ci-dessous est aussi un réglage de l'interface et une clé de
+[`plenka.toml`](settings-file.md) (sans son `--`).
+
+### Ton
+
+| Option | Défaut | |
+|---|---|---|
+| `--exposure auto\|<diaphs>` | auto | auto met la moyenne logarithmique à 18 % de gris, mais moins sur les scènes claires (intérieurs blancs, contre-jour) pour que leurs 5 % les plus clairs gardent du détail ; `0` met le blanc sur la plus haute lumière |
+| `--contrast -1..1` | 0 | contraste autour du gris moyen (pente des tons × 1 + contraste/2), sur la luminance pour que les teintes restent |
+| `--local 0..1` | 0.5 | ton local, comme le masquage d'un tireur : les grandes zones claires et sombres vont vers le gris moyen, le détail fin reste, sans halo autour des fenêtres. Les intérieurs blancs gardent leur texture, les pièces à contre-jour s'ouvrent, les ciels blancs retrouvent leurs nuages. `0` désactivé, `1` paraît plat |
+| `--clarity 0..1` | 0 | contraste local : la texture de quelques centièmes de l'image (le modelé d'un visage, l'écorce, les nuages) ressort ; pas de halo sur les bords forts, le grain est épargné, l'effet s'efface dans les ombres profondes et près du blanc. `1` double le contraste de cette texture (au plus 1 diaph) |
+| `--shoulder <coude>` | 0.6 | les hautes lumières au-dessus s'adoucissent vers le blanc au lieu d'être écrêtées ; `1` le désactive |
+| `--film-gamma` | 0.6 | contraste du film, environ 0,55–0,7 pour un développement normal : plus bas donne plus de contraste |
+| `--black-clip`, `--white-clip` | 0.1 | pourcentage de pixels écrêtés au noir, au blanc |
+| `--adapt 0..1` | 0 | à quel point chaque vue s'écarte de l'analyse du rouleau vers ses propres points noir et blanc et sa propre exposition (au plus 0,15 de densité, une petite part de sa dominante et 1 diaph). Effet faible, pour un rouleau aux expositions très inégales |
+| `--per-frame` | | une analyse par vue au lieu d'une par rouleau |
+| `--black r,g,b` | mesuré | le niveau du noir du scanner ; `scan-frames` le mesure sur le porte-film |
+| `--base <t>` ou `--base r,g,b` | estimée | transmission de la base du film : une valeur en N&B, une par canal en couleur ; par défaut la médiane des vues |
+
+### Couleur
+
+| Option | Défaut | |
+|---|---|---|
+| `--saturation -1..1` | 0 | saturation, la luminance gardée ; `-1` donne du gris, `1` double la distance des couleurs au gris |
+| `--balance r,g,b` | 0,0,0 | correction en diaphs en plus de la balance automatique : `0,-0.15,0` retire une dominante verte, `+0.1,0,-0.1` réchauffe |
+| `--neutral-mids 0..1` | 1 | neutraliser les tons moyens presque gris en ajustant le contraste de chaque canal (retire les dominantes des tons moyens ; les sujets très colorés ne comptent pas) ; `0` s'en tient aux plages de densité |
+| `--color-space` | srgb | `srgb`, `adobe-rgb` ou `prophoto` : voir [Formats de sortie](output-formats.md#espaces-couleur) |
+
+### Géométrie
+
+| Option | Défaut | |
+|---|---|---|
+| `--crop auto\|none` | auto | recadrer chaque vue sur l'image : le porte-film et le film clair autour sont rognés (au plus 2,5 mm par côté). Sur un rouleau, les vues partagent une taille d'image, qui place les bords qu'une vue n'a pas trouvés |
+| `--picture L,T,W,H` | | l'image réglée à la main au lieu de `--crop` : gauche, haut, largeur, hauteur en mm dans le scan redressé (un réglage de vue ; la vue Négatif de l'interface la dessine) |
+| `--deskew auto\|none` | auto | redresser chaque vue avant le recadrage, d'après les bords de l'image sur le film clair (au plus 3° ; environ 1,5 s par vue) |
+| `--rotate` | 0 | sens horaire : `0`, `90`, `180`, `270` ou `auto`, un par vue, `N=angle` pour la vue N (voir plus haut) |
+| `--mirror` | | retourner gauche-droite d'abord, pour un film numérisé côté émulsion vers le haut (le texte se lit à l'envers) |
+| `--frame-size` | | le format du film : la taille de l'image pour le recadrage quand le rouleau a trop peu de vues pour la mesurer |
+
+### Netteté et grain
+
+| Option | Défaut | |
+|---|---|---|
+| `--sharpen <quantité>` | 0.5 | masque flou sur la luminance (sans franges colorées) : `0` désactivé, `1` le détail doublé. Pas en DNG |
+| `--sharpen-radius <µm>` | 10 | rayon sur le film, pour qu'un réglage ait le même effet à toute résolution (le V850 résout environ 10 µm) |
+| `--sharpen-threshold` | 0.01 | le détail plus faible n'est pas renforcé, ce qui épargne le grain fin et le bruit |
+| `--grain 0..1` | 0 | adoucit le grain de luminance, en gardant les contours, d'après le grain mesuré sur chaque vue ; `0.5` adoucit, `1` commence à paraître lisse |
+| `--color-noise 0..1` | 1 | film couleur : retire les marbrures colorées du grain, la couleur lissée le long des contours de l'image, la luminance intacte |
+
+### Nettoyage
+
+| Option | Défaut | |
+|---|---|---|
+| `--no-ice` | | ne pas utiliser les passes infrarouges trouvées à côté des scans |
+| `--ice-width`, `--ice-threshold` | 0.4 mm, 0.08 | nettoyage infrarouge : plus grand défaut retiré, et baisse d'infrarouge qui marque un défaut |
+| `--dust` | | retrait des poussières en N&B (pas d'infrarouge sur le film argentique) |
+| `--dust-size`, `--dust-strength` | 0.5 mm, 6 | plus grande poussière retirée, et seuil (plus haut en retire moins) |
+| `--dust-uniformity` | 12 | une poussière doit ressortir de ce nombre d'écarts types sur ses abords, ce qui épargne les hautes lumières de l'image ; `0` le désactive |
+| `--dust-warn <pour cent>` | 1.5 | signaler les vues dont la passe infrarouge trouve plus de défauts (rouleaux propres : 0,2–0,6 %) ; `0` le désactive |
+| `--dust-warn-specks <par cm²>` | 15 | N&B avec `--dust` : signaler les vues avec plus de poussières (rouleaux propres : 5–11) ; `0` le désactive |
+
+### Sortie
+
+| Option | Défaut | |
+|---|---|---|
+| `--format tiff\|jpeg\|dng` | d'après `-o`, sinon tiff | format des positifs |
+| `--output-depth 8\|16` | 16 | bits par échantillon d'un TIFF |
+| `--jpeg-quality` | 92 | qualité JPEG |
+| `--resize <px>` | | le positif réduit à ce grand côté (jamais agrandi ; pas en DNG) |
+| `--extra <format:px>` | | aussi une copie réduite, `jpeg` ou `tiff`, en `<positif>-<px>.<ext>` ; à répéter pour plusieurs |
+| `--settings <fichier>` | `plenka.toml` | le fichier de réglages du rouleau |
+
+### Planche contact
+
+| Option | Défaut | |
+|---|---|---|
+| `--contact <fichier.pdf>` | | écrire aussi une planche contact |
+| `--contact-sheet` | | la même, en `<rouleau>-contact.pdf` à côté des positifs |
+| `--roll <fichier>` | `roll.toml` | les informations du rouleau |
+| `--contact-row N` | | vues par bande, pour les scans qui n'enregistrent pas leur place |
+| `--contact-turn auto\|0\|180` | auto | bandes comme numérisées, ou retournées |
+
+Voir [Planche contact](contact-sheet.md).

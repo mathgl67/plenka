@@ -10,3 +10,5 @@
 !/captures/SHA256SUMS
 /out.jpg
 /out.tiff
+# the built user guide
+/book/site/

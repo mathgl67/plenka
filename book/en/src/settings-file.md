@@ -1,0 +1,54 @@
+# The settings file: plenka.toml
+
+A roll's settings are kept in `plenka.toml`, next to its scans, so that the
+roll is rendered the same way every time: by the interface, which writes
+it, and by `plenka convert`, which reads it (or another file given with
+`--settings`).
+
+The keys are the [options of convert](converting.md#options) without their
+`--`; `[frames.N]` holds what frame N does differently (N is the number in
+its file name):
+
+```toml
+contrast = 0.1
+rotate = "auto"
+extra = ["jpeg:2048", "jpeg:800"]   # an option given several times
+dust = true                         # a switch
+frame-size = "half"                 # the roll's format, for the crop
+
+[frames.7]
+exposure = 1.2   # this frame only
+rotate = 180
+dust = false
+```
+
+## Which value wins
+
+From the weakest to the strongest:
+
+1. the defaults;
+2. the file's roll settings;
+3. the command line;
+4. a frame's own values in `[frames.N]`.
+
+## A frame's own settings
+
+A frame may set how it is rendered: `exposure`, `shoulder`, `balance`,
+`contrast`, `saturation`, `local`, `clarity`, `grain`, `color-noise`, the
+`sharpen` options, `crop`, `picture`, `deskew`, `rotate`, `mirror`, the
+`ice` and `dust` options. The rest (the roll's analysis, the outputs) is the
+roll's, and so is `frame-size`.
+
+## Errors
+
+A key that is not an option, or a value the option refuses, stops the
+conversion with its place in the file.
+
+> [!NOTE]
+> `scan-frames --convert` does not read `plenka.toml` yet; `convert` and
+> the interface do.
+
+## History
+
+The interface keeps earlier versions of the file in `.plenka/history/`:
+see [History](information.md#history).
