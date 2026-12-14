@@ -12,6 +12,7 @@
 //!
 //! Strips are assumed to run vertically, as in the Epson V-series holders.
 
+use crate::filter::percentile;
 /// A single-channel linear image, values 0.0 (opaque) to 1.0 (full light).
 #[derive(Debug, Clone)]
 pub struct Gray {
@@ -258,14 +259,6 @@ fn find_strips(img: &Gray, opt: &Options) -> Vec<Rect> {
         .collect()
 }
 
-fn percentile(mut v: Vec<f32>, p: f64) -> f32 {
-    if v.is_empty() {
-        return 0.0;
-    }
-    v.sort_by(|a, b| a.total_cmp(b));
-    v[((v.len() - 1) as f64 * p).round() as usize]
-}
-
 fn find_frames(img: &Gray, s: Rect, opt: &Options) -> (Vec<Rect>, f32) {
     // Row statistics over the strip's inner 80%, away from the edges.
     let inset = s.width / 10;
@@ -281,7 +274,7 @@ fn find_frames(img: &Gray, s: Rect, opt: &Options) -> (Vec<Rect>, f32) {
     let uniform = |(m, sd): (f32, f32)| sd <= 0.06 * m.max(0.01) + 0.004;
 
     let means: Vec<f32> = rows.iter().map(|r| r.0).collect();
-    let low = percentile(means.clone(), 0.05);
+    let low = percentile(&means, 0.05);
     // The film base is the brightest uniform level that is not an open
     // area (holder window past the end of the film).
     let base = match opt.film {
@@ -299,7 +292,7 @@ fn find_frames(img: &Gray, s: Rect, opt: &Options) -> (Vec<Rect>, f32) {
                     && (i - k..=i + k).all(|j| uniform(rows[j]) && (rows[j].0 - r.0).abs() <= 0.02)
             };
             let b = (0..rows.len()).filter(|&i| plateau(i)).map(|i| rows[i].0).fold(0.0, f32::max);
-            if b > 0.0 { b } else { percentile(means.iter().copied().filter(|&m| m < opt.open).collect(), 0.99) }
+            if b > 0.0 { b } else { percentile(&means.iter().copied().filter(|&m| m < opt.open).collect::<Vec<_>>(), 0.99) }
         }
         Film::Positive => 0.0,
     };

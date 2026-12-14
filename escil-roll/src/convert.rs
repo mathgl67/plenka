@@ -704,7 +704,7 @@ pub fn render(frame: Loaded, an: &filmscan::negative::Analysis, rotation: u16, f
         let cm2 = (w * h) as f64 * (2.54 / img.resolution.max(1) as f64).powi(2);
         dirt = Some(Dirt::Specks(rep.removed as f64 / cm2));
         if let Some(lin) = linear.as_mut() {
-            filmscan::dust::fill(&mut lin[0], w, h, &rep.mask);
+            filmscan::filter::fill(&mut lin[0], w, h, &rep.mask);
         }
     }
     // The rendered positive is written, or its reduced copies are.

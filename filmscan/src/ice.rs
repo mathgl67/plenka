@@ -21,7 +21,7 @@
 //! Silver B&W film blocks infrared like visible light: use
 //! [`crate::dust`] for it instead.
 
-use crate::dust::{box2d, dilate_mask, fill};
+use crate::filter::{box_mean_vec, dilate_mask, fill};
 
 #[derive(Debug, Clone)]
 pub struct IceParams {
@@ -118,13 +118,13 @@ pub fn defect_mask(ir: &[f32], vis: &[f32], w: usize, h: usize, dpi: f64, p: &Ic
     // Outside the film: large areas opaque to infrared (the holder). They
     // hold no defects and stay out of the background.
     let opaque: Vec<f32> = ir.iter().map(|&v| if v < OPAQUE_IR { 1.0 } else { 0.0 }).collect();
-    let outside: Vec<bool> = box2d(opaque, w, h, r).iter().map(|&m| m > 0.3).collect();
+    let outside: Vec<bool> = box_mean_vec(opaque, w, h, r).iter().map(|&m| m > 0.3).collect();
 
     // Background, first pass (film only), and noise from the residual.
     let film: Vec<f32> = outside.iter().map(|&o| if o { 0.0 } else { 1.0 }).collect();
     let bg = {
-        let num = box2d(c.iter().zip(&film).map(|(v, f)| v * f).collect(), w, h, r);
-        let den = box2d(film.clone(), w, h, r);
+        let num = box_mean_vec(c.iter().zip(&film).map(|(v, f)| v * f).collect(), w, h, r);
+        let den = box_mean_vec(film.clone(), w, h, r);
         num.iter().zip(&den).zip(&c).map(|((n, d), v)| if *d > 0.05 { n / d } else { *v }).collect::<Vec<f32>>()
     };
     let mut res: Vec<f32> = c.iter().zip(&bg).map(|(v, b)| v - b).collect();
@@ -140,9 +140,9 @@ pub fn defect_mask(ir: &[f32], vis: &[f32], w: usize, h: usize, dpi: f64, p: &Ic
     // Second pass: background without the seeds. Where they fill most of
     // the window this is not a defect but a smooth dip: keep the first pass.
     let keep: Vec<f32> = res.iter().zip(&film).map(|(&v, &f)| if v < -seed_t { 0.0 } else { f }).collect();
-    let num = box2d(c.iter().zip(&keep).map(|(v, k)| v * k).collect(), w, h, r);
-    let den = box2d(keep, w, h, r);
-    let film_den = box2d(film, w, h, r);
+    let num = box_mean_vec(c.iter().zip(&keep).map(|(v, k)| v * k).collect(), w, h, r);
+    let den = box_mean_vec(keep, w, h, r);
+    let film_den = box_mean_vec(film, w, h, r);
     for i in 0..w * h {
         let b = if den[i] > 0.5 * film_den[i] && den[i] > 0.05 { num[i] / den[i] } else { bg[i] };
         res[i] = if outside[i] { 0.0 } else { c[i] - b };

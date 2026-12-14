@@ -13,6 +13,7 @@
 //! its coefficients are interpolated back to full size, which keeps the
 //! base's edges where the picture's are (the "fast guided filter").
 
+use crate::filter::box_mean;
 /// How much of the base's distance from grey is removed at strength 1.
 const COMPRESSION: f32 = 0.5;
 /// Largest change, in stops, at strength 1.
@@ -25,28 +26,6 @@ const RADIUS: f32 = 1.0 / 40.0;
 /// than about a stop are kept in the base.
 const EPS: f32 = 0.25;
 
-/// Mean over a square of side `2r + 1` around each pixel (clamped at the
-/// borders), by running sums: rows, then columns.
-pub(crate) fn box_mean(v: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
-    let pass = |src: &[f32], len: usize, count: usize, at: &dyn Fn(usize, usize) -> usize| -> Vec<f32> {
-        let mut out = vec![0f32; src.len()];
-        let mut sums = vec![0f64; len + 1];
-        for line in 0..count {
-            for i in 0..len {
-                sums[i + 1] = sums[i] + src[at(line, i)] as f64;
-            }
-            for i in 0..len {
-                let (a, b) = (i.saturating_sub(r), (i + r + 1).min(len));
-                out[at(line, i)] = ((sums[b] - sums[a]) / (b - a) as f64) as f32;
-            }
-        }
-        out
-    };
-    let rows = pass(v, w, h, &|y, x| y * w + x);
-    pass(&rows, h, w, &|x, y| y * w + x)
-}
-
-/// `v` (`w` x `h`) reduced by `f` in each direction, block means.
 fn reduce(v: &[f32], w: usize, h: usize, f: usize) -> (Vec<f32>, usize, usize) {
     let (rw, rh) = (w.div_ceil(f), h.div_ceil(f));
     let mut sum = vec![0f32; rw * rh];

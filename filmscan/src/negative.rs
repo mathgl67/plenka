@@ -16,6 +16,7 @@
 //! `d_black` and `d_white` are percentiles of the density in the middle of
 //! the frame, so the film border left by the scan margin does not count.
 
+use crate::filter::percentile;
 use crate::frames::Gray;
 
 #[derive(Debug, Clone)]
@@ -83,16 +84,6 @@ const AUTO_STOPS: (f32, f32) = (-1.0, 4.0);
 /// otherwise be pushed by the 18% key until their highlights flatten.
 const HIGHLIGHT_PERCENTILE: f64 = 0.95;
 const HIGHLIGHT_LEVEL: f32 = 1.35;
-
-/// The `q` quantile (0..1) of `samples`.
-fn percentile(samples: &[f32], q: f64) -> f32 {
-    let mut v = samples.to_vec();
-    if v.is_empty() {
-        return 0.0;
-    }
-    v.sort_by(|a, b| a.total_cmp(b));
-    v[((v.len() - 1) as f64 * q).round() as usize]
-}
 
 /// Smooth shoulder: identity up to `knee`, then an exponential approach to
 /// 1 with matching slope, so nothing clips.

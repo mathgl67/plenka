@@ -14,7 +14,7 @@
 //! Radii are given on the film, in µm, so a setting looks the same at any
 //! scan resolution.
 
-use crate::tone::box_mean;
+use crate::filter::{box_mean, guided};
 
 /// Luminance weights of the encoded channels (Rec. 709).
 const WEIGHTS: [f32; 3] = [0.2126, 0.7152, 0.0722];
@@ -30,19 +30,6 @@ const COLOR_EPS: f32 = 0.02 * 0.02;
 
 fn radius(um: f64, dpi: f64) -> usize {
     ((um / (25_400.0 / dpi.max(1.0))).round() as usize).max(1)
-}
-
-/// Guided filter of `p` by `guide`, radius `r`, edge threshold `eps`.
-fn guided(guide: &[f32], p: &[f32], w: usize, h: usize, r: usize, eps: f32) -> Vec<f32> {
-    let mean_i = box_mean(guide, w, h, r);
-    let mean_p = box_mean(p, w, h, r);
-    let ip: Vec<f32> = guide.iter().zip(p).map(|(i, p)| i * p).collect();
-    let ii: Vec<f32> = guide.iter().map(|i| i * i).collect();
-    let (corr_ip, corr_ii) = (box_mean(&ip, w, h, r), box_mean(&ii, w, h, r));
-    let a: Vec<f32> = (0..p.len()).map(|k| (corr_ip[k] - mean_i[k] * mean_p[k]) / ((corr_ii[k] - mean_i[k] * mean_i[k]).max(0.0) + eps)).collect();
-    let b: Vec<f32> = (0..p.len()).map(|k| mean_p[k] - a[k] * mean_i[k]).collect();
-    let (a, b) = (box_mean(&a, w, h, r), box_mean(&b, w, h, r));
-    (0..p.len()).map(|k| a[k] * guide[k] + b[k]).collect()
 }
 
 /// The grain's standard deviation on `y`: the median absolute difference
