@@ -1,6 +1,7 @@
 //! Protocol exploration and test tools.
 
 use escil_roll::device::*;
+use escil_roll::progress::Report;
 use escil_roll::tiff;
 use anyhow::{bail, Context, Result};
 use escil::esci::Esci;
@@ -10,8 +11,8 @@ use escil::transport::{Transport, UsbTransport};
 use std::path::PathBuf;
 use std::time::Duration;
 
-pub(crate) fn probe(device: Option<&str>) -> Result<()> {
-    let mut usb = open_usb(device)?;
+pub(crate) fn probe(device: Option<&str>, r: &dyn Report) -> Result<()> {
+    let mut usb = open_usb(device, r)?;
     let wait = Duration::from_secs(3);
     usb.set_timeout(wait);
 
@@ -131,8 +132,8 @@ pub(crate) fn hexdump(data: &[u8]) {
 
 /// `escil dev focus`: optionally select the transparency unit, set ESC p,
 /// read ESC q.
-pub(crate) fn focus(device: Option<&str>, value: Option<String>, tpu: bool) -> Result<()> {
-    let mut s = Esci::new(transport(&select(device)?)?);
+pub(crate) fn focus(device: Option<&str>, value: Option<String>, tpu: bool, r: &dyn Report) -> Result<()> {
+    let mut s = Esci::new(transport(&select(device, r)?, r)?);
     if tpu {
         s.set_option_unit(escil::esci::option_control::ENABLE)?;
         println!("ESC e 01 -> ACK");
@@ -155,14 +156,14 @@ pub(crate) fn focus(device: Option<&str>, value: Option<String>, tpu: bool) -> R
 }
 
 /// `escil dev raw`: one ESC/I-2 request, reply dumped.
-pub(crate) fn raw(device: Option<&str>, code: &str, control: bool) -> Result<()> {
+pub(crate) fn raw(device: Option<&str>, code: &str, control: bool, r: &dyn Report) -> Result<()> {
     let code = parse_fcc(code)?;
-    let mut s = open(device)?;
+    let mut s = open(device, r)?;
     let modes: &[Mode] = if control { &[Mode::Control] } else { &[Mode::Inquiry] };
     let reply = s.request_in(modes, code, None)?;
     s.close()?;
     println!("reply  '{}'  payload {} bytes", reply.code, reply.payload.len());
-    section("header", &reply.header);
+    print!("{}", section("header", &reply.header));
     println!("tokens:");
     match Tokenizer::new(reply.payload.clone()).collect_all() {
         Ok(tokens) => {

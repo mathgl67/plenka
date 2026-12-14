@@ -114,15 +114,17 @@ pub fn frames_in(img: &escil::esci::job::Image, a: &DetectArgs) -> filmscan::fra
     filmscan::frames::detect(&to_gray(img), &opt)
 }
 
-pub fn print_frames(det: &filmscan::frames::Detection, dpi: f64) {
-    for (i, s) in det.strips.iter().enumerate() {
+/// The strips and frames found, in mm, one line each (`escil frames`).
+pub fn frame_lines(det: &filmscan::frames::Detection, dpi: f64) -> Vec<String> {
+    let strips = det.strips.iter().enumerate().map(|(i, s)| {
         let (l, t, w, h) = s.to_mm(dpi);
-        println!("strip {}: {l:.1},{t:.1},{w:.1},{h:.1} mm  (film base {:.3})", i + 1, det.base_levels[i]);
-    }
-    for (i, f) in det.frames.iter().enumerate() {
+        format!("strip {}: {l:.1},{t:.1},{w:.1},{h:.1} mm  (film base {:.3})", i + 1, det.base_levels[i])
+    });
+    let frames = det.frames.iter().enumerate().map(|(i, f)| {
         let (l, t, w, h) = f.to_mm(dpi);
-        println!("frame {}: --area {l:.1},{t:.1},{w:.1},{h:.1}   ({w:.1} x {h:.1} mm)", i + 1);
-    }
+        format!("frame {}: --area {l:.1},{t:.1},{w:.1},{h:.1}   ({w:.1} x {h:.1} mm)", i + 1)
+    });
+    strips.chain(frames).collect()
 }
 
 pub fn scan(t: impl Transport, req: &ScanRequest, output: &std::path::Path, r: &dyn Report) -> Result<()> {
@@ -180,7 +182,7 @@ pub fn check_scanner(model: Option<&escil::Model>, source: SourceArg, ice: bool)
 /// `escil scan`; `scan_mode` and `table_gain` come from `escil dev scan`.
 pub fn scan_command(a: &ScanArgs, scan_mode: u8, table_gain: Option<f64>, r: &dyn Report) -> Result<()> {
     check_scan_options(a.source, a.film, a.mode, a.ice)?;
-    let scanner = select(a.device.get())?;
+    let scanner = select(a.device.get(), r)?;
     check_scanner(scanner.model, a.source, a.ice)?;
     let focus = match (a.focus, scanner.model) {
         (Some(_), Some(m)) if !m.has_focus => {
@@ -195,9 +197,9 @@ pub fn scan_command(a: &ScanArgs, scan_mode: u8, table_gain: Option<f64>, r: &dy
     };
     let req = scan_request(a, focus, scan_mode, table_gain);
     if a.ice {
-        return scan_ice(transport(&scanner)?, &req, a.ir_depth, &a.output, r);
+        return scan_ice(transport(&scanner, r)?, &req, a.ir_depth, &a.output, r);
     }
-    scan(transport(&scanner)?, &req, &a.output, r)
+    scan(transport(&scanner, r)?, &req, &a.output, r)
 }
 
 /// The request for `escil scan` (focus as checked against the model).
@@ -232,9 +234,9 @@ pub fn scan_frames(a: ScanFramesArgs, r: &dyn Report) -> Result<()> {
         bail!("--convert is for negatives so far");
     }
     check_scan_options(SourceArg::Holder, Some(a.detect.film), a.mode, a.ice)?;
-    let scanner = select(a.device.get())?;
+    let scanner = select(a.device.get(), r)?;
     check_scanner(scanner.model, SourceArg::Holder, a.ice)?;
-    scan_frames_with(&mut Esci::new(transport(&scanner)?), &a, scanner.model.map(|m| m.name), r)?;
+    scan_frames_with(&mut Esci::new(transport(&scanner, r)?), &a, scanner.model.map(|m| m.name), r)?;
     Ok(())
 }
 
@@ -242,11 +244,11 @@ pub fn scan_frames(a: ScanFramesArgs, r: &dyn Report) -> Result<()> {
 pub type Session = (Esci<Box<dyn Transport>>, Option<&'static str>);
 
 /// Open the scanner for frames in the holder (`ice`: with infrared), as
-/// `scan-frames` does.
-pub fn open_holder(device: Option<&str>, ice: bool) -> Result<Session> {
-    let scanner = select(device)?;
+/// `scan-frames` does; its notes go to `r`.
+pub fn open_holder(device: Option<&str>, ice: bool, r: &dyn Report) -> Result<Session> {
+    let scanner = select(device, r)?;
     check_scanner(scanner.model, SourceArg::Holder, ice)?;
-    Ok((Esci::new(transport(&scanner)?), scanner.model.map(|m| m.name)))
+    Ok((Esci::new(transport(&scanner, r)?), scanner.model.map(|m| m.name)))
 }
 
 /// `scan-frames`' settings from its options, as the command line reads
@@ -384,7 +386,7 @@ pub fn preview<T: Transport>(s: &mut Esci<T>, a: &ScanFramesArgs, prefix: &str, 
         &image
     };
     let detection = frames_in(small, &a.detect);
-    print_frames(&detection, small.resolution as f64);
+    frame_lines(&detection, small.resolution as f64).into_iter().for_each(|l| r.line(l));
     let annotated = PathBuf::from(format!("{prefix}-preview{batch}-frames.tiff"));
     write_annotated(small, &detection, &annotated)?;
     let black = if a.detect.film == FilmArg::Color && a.convert_args.black.is_none() { holder_black(small, &detection) } else { None };

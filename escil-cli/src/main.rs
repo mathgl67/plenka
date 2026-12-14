@@ -131,7 +131,10 @@ fn main() -> Result<()> {
     // Everything the work reports is printed on stderr.
     let r = &escil_roll::progress::Stderr;
     match cli.command {
-        Command::List => device::list(),
+        Command::List => {
+            device::scanner_lines()?.iter().for_each(|l| println!("{l}"));
+            Ok(())
+        }
         Command::Models => {
             for m in escil::MODELS {
                 println!(
@@ -143,13 +146,16 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
-        Command::Info { device } => device::info(device.get()),
+        Command::Info { device } => {
+            print!("{}", device::info(device.get(), r)?);
+            Ok(())
+        }
         Command::Scan(a) => scanning::scan_command(&a, 0, None, r),
         Command::ScanFrames(a) => scanning::scan_frames(a, r),
         Command::Frames { preview, detect, annotate } => {
             let img = tiff::read(&preview).with_context(|| format!("read {}", preview.display()))?;
             let det = scanning::frames_in(&img, &detect);
-            scanning::print_frames(&det, img.resolution as f64);
+            scanning::frame_lines(&det, img.resolution as f64).iter().for_each(|l| println!("{l}"));
             if let Some(out) = annotate {
                 write_annotated(&img, &det, &out)?;
                 eprintln!("Annotated preview: {}", out.display());
@@ -183,10 +189,10 @@ fn main() -> Result<()> {
         }
         Command::Dev(cmd) => match cmd {
             DevCommand::Scan { scan, scan_mode, table_gain } => scanning::scan_command(&scan, scan_mode, table_gain, r),
-            DevCommand::Focus { device, value, tpu } => dev::focus(device.get(), value, tpu),
+            DevCommand::Focus { device, value, tpu } => dev::focus(device.get(), value, tpu, r),
             DevCommand::Sharpness { files } => dev::sharpness_files(files),
-            DevCommand::Probe { device } => dev::probe(device.get()),
-            DevCommand::Raw { device, code, control } => dev::raw(device.get(), &code, control),
+            DevCommand::Probe { device } => dev::probe(device.get(), r),
+            DevCommand::Raw { device, code, control } => dev::raw(device.get(), &code, control, r),
         },
     }
 }

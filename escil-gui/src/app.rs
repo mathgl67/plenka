@@ -1502,7 +1502,7 @@ mod tests {
             frames.extend(scan_image_script(&req, &crate::testroll::holder_image(fp.x_offset, fp.y_offset, fp.width, fp.height).data, 1 << 16));
         }
         let scripts = Mutex::new(vec![frames, scan_image_script(&req, &crate::testroll::holder_preview(2, p.width, p.height).data, 1 << 16)]);
-        h.state_mut().scan.opener = Arc::new(move |_| {
+        h.state_mut().scan.opener = Arc::new(move |_, _| {
             let script = scripts.lock().unwrap().pop().expect("opened twice only");
             Ok((escil::esci::Esci::new(Box::new(MockTransport::new(script)) as Box<dyn escil::transport::Transport>), Some("Perfection V850".into())))
         });
@@ -1600,7 +1600,7 @@ mod tests {
         let req = escil_roll::scanning::preview_request(&a);
         let p = req.to_parameters(&v850_identity()).unwrap();
         let script = std::sync::Mutex::new(Some(scan_image_script(&req, &crate::testroll::holder_image(0, 0, p.width, p.height).data, 1 << 16)));
-        h.state_mut().scan.opener = Arc::new(move |_| {
+        h.state_mut().scan.opener = Arc::new(move |_, _| {
             let script = script.lock().unwrap().take().expect("one preview");
             Ok((escil::esci::Esci::new(Box::new(MockTransport::new(script)) as Box<dyn escil::transport::Transport>), None))
         });

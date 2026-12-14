@@ -1,5 +1,7 @@
-//! Finding and opening scanners, and the `info` command.
+//! Finding and opening scanners, and the `info` command. Nothing is
+//! printed here: notes go to the [`Report`], what is asked for is returned.
 
+use crate::progress::Report;
 use anyhow::{bail, Context, Result};
 use escil::esci::Esci;
 use escil::esci2::parse::write_tree;
@@ -8,26 +10,27 @@ use escil::transport::{Trace, Transport, UsbTransport};
 use escil::CommandSet;
 use std::time::Duration;
 
-pub fn list() -> Result<()> {
+/// The Epson devices plugged in, one line each (`escil list`).
+pub fn scanner_lines() -> Result<Vec<String>> {
     let found = escil::find_scanners()?;
     if found.is_empty() {
-        println!("No Epson device found.");
+        return Ok(vec!["No Epson device found.".to_string()]);
     }
-    for s in found {
-        let d = &s.info;
-        let name = match s.model {
-            Some(m) => m.name.to_string(),
-            None => format!("unknown ({})", d.product_string().unwrap_or("?")),
-        };
-        println!(
-            "{:04x}:{:04x}  bus {} addr {}  {}",
-            d.vendor_id(), d.product_id(), d.bus_id(), d.device_address(), name
-        );
-    }
-    Ok(())
+    Ok(found
+        .iter()
+        .map(|s| {
+            let d = &s.info;
+            let name = match s.model {
+                Some(m) => m.name.to_string(),
+                None => format!("unknown ({})", d.product_string().unwrap_or("?")),
+            };
+            format!("{:04x}:{:04x}  bus {} addr {}  {}", d.vendor_id(), d.product_id(), d.bus_id(), d.device_address(), name)
+        })
+        .collect())
 }
 
-pub fn select(device: Option<&str>) -> Result<escil::FoundScanner> {
+/// The scanner `device` (VID:PID in hex) names, else the first known one.
+pub fn select(device: Option<&str>, r: &dyn Report) -> Result<escil::FoundScanner> {
     let found = escil::find_scanners()?;
     let chosen = match device {
         Some(spec) => {
@@ -39,13 +42,15 @@ pub fn select(device: Option<&str>) -> Result<escil::FoundScanner> {
     };
     let Some(scanner) = chosen else { bail!("no matching scanner found (try `escil list`)") };
     if let Some(m) = scanner.model {
-        eprintln!("Using {} ({:04x}:{:04x})", m.name, m.vid, m.pid);
+        r.line(format!("Using {} ({:04x}:{:04x})", m.name, m.vid, m.pid));
     }
     Ok(scanner)
 }
 
-pub fn open_usb(device: Option<&str>) -> Result<UsbTransport> {
-    open_scanner(&select(device)?)
+/// The USB transport of the scanner `device` names, as it is: not
+/// brought back to a known state (`escil dev probe`).
+pub fn open_usb(device: Option<&str>, r: &dyn Report) -> Result<UsbTransport> {
+    open_scanner(&select(device, r)?)
 }
 
 fn open_scanner(s: &escil::FoundScanner) -> Result<UsbTransport> {
@@ -58,16 +63,16 @@ fn open_scanner(s: &escil::FoundScanner) -> Result<UsbTransport> {
 /// [`escil::esci::resync`]): an interrupted scan or another program can
 /// leave them mid-transfer. If that fails, the USB port is reset and the
 /// scanner opened again.
-pub fn transport(scanner: &escil::FoundScanner) -> Result<Box<dyn Transport>> {
+pub fn transport(scanner: &escil::FoundScanner, r: &dyn Report) -> Result<Box<dyn Transport>> {
     let mut usb = open_scanner(scanner)?;
     if scanner.model.map(|m| m.command_set) == Some(CommandSet::Esci) {
         match escil::esci::resync(&mut usb) {
             Ok(escil::esci::Resync::Clean) => {}
             Ok(escil::esci::Resync::Recovered { drained }) => {
-                eprintln!("note: the scanner was left mid-transfer; cancelled it ({drained} bytes discarded)");
+                r.line(format!("note: the scanner was left mid-transfer; cancelled it ({drained} bytes discarded)"));
             }
             Err(e) => {
-                eprintln!("note: the scanner does not answer ({e}); resetting its USB port...");
+                r.line(format!("note: the scanner does not answer ({e}); resetting its USB port..."));
                 usb.reset().context("USB reset")?;
                 std::thread::sleep(Duration::from_secs(3));
                 let (vid, pid) = (scanner.info.vendor_id(), scanner.info.product_id());
@@ -77,7 +82,7 @@ pub fn transport(scanner: &escil::FoundScanner) -> Result<Box<dyn Transport>> {
                     .context("the scanner did not come back after the USB reset")?;
                 usb = open_scanner(&again)?;
                 escil::esci::resync(&mut usb).context("the scanner still does not answer after a USB reset; switch it off and on")?;
-                eprintln!("note: the scanner answers again after the USB reset");
+                r.line("note: the scanner answers again after the USB reset".to_string());
             }
         }
     }
@@ -85,98 +90,85 @@ pub fn transport(scanner: &escil::FoundScanner) -> Result<Box<dyn Transport>> {
 }
 
 /// Open an ESC/I-2 session.
-pub fn open(device: Option<&str>) -> Result<Esci2<Box<dyn Transport>>> {
-    Ok(Esci2::new(transport(&select(device)?)?))
+pub fn open(device: Option<&str>, r: &dyn Report) -> Result<Esci2<Box<dyn Transport>>> {
+    Ok(Esci2::new(transport(&select(device, r)?, r)?))
 }
 
-pub fn esci_info(t: Box<dyn Transport>) -> Result<()> {
+/// What an ESC/I scanner says about itself (`escil info`).
+pub fn esci_info<T: Transport>(t: T) -> Result<String> {
     let mut s = Esci::new(t);
+    let mut out: Vec<String> = Vec::new();
 
     let ext = s.extended_identity().context("FS I")?;
     let inches = |px: u32| px as f64 / ext.basic_resolution.max(1) as f64;
-    let area = |name: &str, (w, h): (u32, u32)| {
+    out.push("== FS I (extended identity)".into());
+    out.push(format!("  product         {}", ext.product_name));
+    out.push(format!("  firmware        {}", ext.rom_version));
+    out.push(format!("  command level   {}", ext.command_level_str()));
+    out.push(format!("  resolution      basic {} dpi, {}..={} dpi", ext.basic_resolution, ext.min_resolution, ext.max_resolution));
+    out.push(format!("  bit depth       in {}, out {}", ext.input_bit_depth, ext.output_bit_depth));
+    out.push(format!("  max width       {} px", ext.max_width_pixels));
+    for (name, (w, h)) in [("flatbed", ext.fb_area), ("ADF", ext.adf_area), ("TPU area 1", ext.tpu_area), ("TPU area 2", ext.tpu2_area)] {
         if w > 0 && h > 0 {
-            println!(
-                "  {name:<16}{w} x {h} px  ({:.2} x {:.2} in, {:.1} x {:.1} mm)",
-                inches(w), inches(h), inches(w) * 25.4, inches(h) * 25.4
-            );
+            let (wi, hi) = (inches(w), inches(h));
+            out.push(format!("  {name:<16}{w} x {h} px  ({wi:.2} x {hi:.2} in, {:.1} x {:.1} mm)", wi * 25.4, hi * 25.4));
         }
-    };
-    println!("== FS I (extended identity)");
-    println!("  product         {}", ext.product_name);
-    println!("  firmware        {}", ext.rom_version);
-    println!("  command level   {}", ext.command_level_str());
-    println!("  resolution      basic {} dpi, {}..={} dpi", ext.basic_resolution, ext.min_resolution, ext.max_resolution);
-    println!("  bit depth       in {}, out {}", ext.input_bit_depth, ext.output_bit_depth);
-    println!("  max width       {} px", ext.max_width_pixels);
-    area("flatbed", ext.fb_area);
-    area("ADF", ext.adf_area);
-    area("TPU area 1", ext.tpu_area);
-    area("TPU area 2", ext.tpu2_area);
-    println!(
-        "  status bytes    {:#04x} {:#04x} {:#04x}",
-        ext.main_status, ext.main_status2, ext.main_status3
-    );
+    }
+    out.push(format!("  status bytes    {:#04x} {:#04x} {:#04x}", ext.main_status, ext.main_status2, ext.main_status3));
 
     let id = s.identity().context("ESC I")?;
-    println!("== ESC I (identity)");
-    println!("  command level   {}", String::from_utf8_lossy(&id.command_level));
-    println!("  resolutions     {:?}", id.resolutions);
-    println!("  max area        {} x {}", id.max_width, id.max_height);
+    out.push("== ESC I (identity)".into());
+    out.push(format!("  command level   {}", String::from_utf8_lossy(&id.command_level)));
+    out.push(format!("  resolutions     {:?}", id.resolutions));
+    out.push(format!("  max area        {} x {}", id.max_width, id.max_height));
 
     let st = s.status().context("FS F")?;
-    println!("== FS F (status)");
-    println!(
+    out.push("== FS F (status)".into());
+    out.push(format!(
         "  main {:#04x}  main2 {:#04x}  ADF {:#04x}/{:#04x}  TPU {:#04x}/{:#04x}  holder {:#04x}",
         st.main, st.main2, st.adf, st.adf2, st.tpu, st.tpu2, st.holder
-    );
-    println!("  transparency unit {}", if st.tpu_installed() { "installed" } else { "not installed" });
-    println!("  warming up        {}", st.is_warming_up());
-    println!("  error             {}", st.error().map_or("none".to_string(), |e| e.to_string()));
+    ));
+    out.push(format!("  transparency unit {}", if st.tpu_installed() { "installed" } else { "not installed" }));
+    out.push(format!("  warming up        {}", st.is_warming_up()));
+    out.push(format!("  error             {}", st.error().map_or("none".to_string(), |e| e.to_string())));
 
     match s.extended_status() {
         Ok(es) => {
-            println!("== ESC f (extended status)");
-            println!("  product         {}", es.product_name);
-            println!("  main size       {} x {}  (status {:#04x}/{:#04x})", es.size.0, es.size.1, es.status, es.status2);
-            println!("  TPU size        {} x {}  (status {:#04x})", es.tpu_size.0, es.tpu_size.1, es.tpu_status);
+            out.push("== ESC f (extended status)".into());
+            out.push(format!("  product         {}", es.product_name));
+            out.push(format!("  main size       {} x {}  (status {:#04x}/{:#04x})", es.size.0, es.size.1, es.status, es.status2));
+            out.push(format!("  TPU size        {} x {}  (status {:#04x})", es.tpu_size.0, es.tpu_size.1, es.tpu_status));
         }
-        Err(e) => println!("== ESC f failed: {e}"),
+        Err(e) => out.push(format!("== ESC f failed: {e}")),
     }
-
     match s.scanning_parameters() {
-        Ok(p) => {
-            println!("== FS S (current scanning parameters)");
-            println!("  {p:#?}");
-        }
-        Err(e) => println!("== FS S failed: {e}"),
+        Ok(p) => out.push(format!("== FS S (current scanning parameters)\n  {p:#?}")),
+        Err(e) => out.push(format!("== FS S failed: {e}")),
     }
-
     match s.focus() {
-        Ok(f) => println!("== ESC q (focus)\n  position {f:#04x}"),
-        Err(e) => println!("== ESC q failed: {e}"),
+        Ok(f) => out.push(format!("== ESC q (focus)\n  position {f:#04x}")),
+        Err(e) => out.push(format!("== ESC q failed: {e}")),
     }
-    Ok(())
+    out.push(String::new());
+    Ok(out.join("\n"))
 }
 
-pub fn section(title: &str, dict: &Dict) {
-    println!("== {title}");
-    let mut out = String::new();
-    write_tree(&mut out, dict, 2).unwrap();
-    print!("{out}");
+/// An ESC/I-2 reply's dictionary under a title.
+pub fn section(title: &str, dict: &Dict) -> String {
+    let mut out = format!("== {title}\n");
+    write_tree(&mut out, dict, 2).expect("writing to a String");
+    out
 }
 
 /// `escil info`.
-pub fn info(device: Option<&str>) -> Result<()> {
-    let scanner = select(device)?;
+pub fn info(device: Option<&str>, r: &dyn Report) -> Result<String> {
+    let scanner = select(device, r)?;
     let set = scanner.model.map_or(CommandSet::Esci2, |m| m.command_set);
     if set == CommandSet::Esci {
-        return esci_info(transport(&scanner)?);
+        return esci_info(transport(&scanner, r)?);
     }
-    let mut s = Esci2::new(transport(&scanner)?);
-    section("INFO", &s.info()?);
-    section("CAPA", &s.capabilities()?);
-    section("STAT", &s.status()?);
+    let mut s = Esci2::new(transport(&scanner, r)?);
+    let out = [section("INFO", &s.info()?), section("CAPA", &s.capabilities()?), section("STAT", &s.status()?)].concat();
     s.close()?;
-    Ok(())
+    Ok(out)
 }

@@ -287,13 +287,14 @@ pub fn export(frames: Vec<RollFrame>, a: ConvertArgs, to: ToApp) {
     });
 }
 
-/// Opens the scanner for the holder (`ice`: with infrared): the session
-/// and the model's name. Tests give a scripted scanner.
-pub type Opener = Arc<dyn Fn(bool) -> anyhow::Result<(Esci<Box<dyn Transport>>, Option<String>)> + Send + Sync>;
+/// Opens the scanner for the holder (`ice`: with infrared), its notes to
+/// the report: the session and the model's name. Tests give a scripted
+/// scanner.
+pub type Opener = Arc<dyn Fn(bool, &dyn Report) -> anyhow::Result<(Esci<Box<dyn Transport>>, Option<String>)> + Send + Sync>;
 
 /// The scanner plugged in.
 pub fn usb_scanner() -> Opener {
-    Arc::new(|ice| scanning::open_holder(None, ice).map(|(s, model)| (s, model.map(str::to_string))))
+    Arc::new(|ice, r| scanning::open_holder(None, ice, r).map(|(s, model)| (s, model.map(str::to_string))))
 }
 
 /// The holder's preview for the interface.
@@ -324,7 +325,7 @@ pub fn linear_image(img: &escil::esci::job::Image) -> egui::ColorImage {
 pub fn scan_preview(open: Opener, a: ScanFramesArgs, prefix: String, batch: String, to: ToApp) {
     std::thread::spawn(move || {
         let result = (|| {
-            let (mut s, _) = open(a.ice)?;
+            let (mut s, _) = open(a.ice, &to)?;
             let p = scanning::preview(&mut s, &a, &prefix, &batch, &to)?;
             Ok(HolderPreview { image: linear_image(&p.image), dpi: p.image.resolution as f64, areas: p.areas_mm(), black: p.black })
         })();
@@ -341,7 +342,7 @@ pub fn scan_frames(open: Opener, a: ScanFramesArgs, areas: Vec<(f64, f64, f64, f
             if let Some(p) = (0..areas.len()).map(path).find(|p| p.exists()) {
                 anyhow::bail!("{} already exists", p.display());
             }
-            let (mut s, model) = open(a.ice)?;
+            let (mut s, model) = open(a.ice, &to)?;
             for (i, &area) in areas.iter().enumerate() {
                 to.send(Msg::ScanFrame { index: i, count: areas.len() });
                 let n = first + i as u32;
