@@ -1,0 +1,73 @@
+name: Release
+
+# A tag v* builds plenka and plenka-gui for Linux, macOS and Windows and
+# attaches them to a GitHub release of that tag. Run by hand (Actions >
+# Release > Run workflow), it only builds: the archives are the run's
+# artifacts.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # 22.04: an older glibc, so the binaries run on more distributions.
+          - os: ubuntu-22.04
+            target: linux-x86_64
+          - os: macos-latest
+            target: macos-arm64
+          - os: windows-latest
+            target: windows-x86_64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --locked -p plenka-cli -p plenka-gui
+      - name: Package
+        shell: bash
+        run: |
+          name="plenka-${GITHUB_REF_NAME}-${{ matrix.target }}"
+          mkdir "$name"
+          cp README.md COPYING "$name"/
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp target/release/plenka.exe target/release/plenka-gui.exe "$name"/
+            7z a "$name.zip" "$name" > /dev/null
+            echo "ARCHIVE=$name.zip" >> "$GITHUB_ENV"
+          else
+            cp target/release/plenka target/release/plenka-gui "$name"/
+            if [ "$RUNNER_OS" = Linux ]; then cp udev/60-plenka.rules "$name"/; fi
+            tar czf "$name.tar.gz" "$name"
+            echo "ARCHIVE=$name.tar.gz" >> "$GITHUB_ENV"
+          fi
+          "$name/plenka" --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: ${{ env.ARCHIVE }}
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "plenka $GITHUB_REF_NAME" --generate-notes plenka-*

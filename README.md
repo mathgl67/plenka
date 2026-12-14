@@ -45,13 +45,33 @@ What it does:
 
 ## Install
 
+Each release on GitHub has archives for Linux (x86_64), macOS (Apple
+Silicon) and Windows (x86_64), with both programs, `plenka` and
+`plenka-gui`. Or build them:
+
 ```sh
 cargo build --release          # binaries: target/release/plenka, plenka-gui
-sudo cp udev/60-plenka.rules /etc/udev/rules.d/ && sudo udevadm control --reload
 ```
 
-Then unplug and replug the scanner. `plenka list` should show it and
-`plenka info` should answer.
+Then give plenka access to the scanner, and check with `plenka list`
+(it should show the scanner) and `plenka info` (it should answer).
+
+- **Linux:** install the udev rule (it is in the archive), then unplug
+  and replug the scanner:
+
+  ```sh
+  sudo cp udev/60-plenka.rules /etc/udev/rules.d/ && sudo udevadm control --reload
+  ```
+
+- **macOS:** the binaries are not signed: remove the quarantine once,
+  `xattr -d com.apple.quarantine plenka plenka-gui`. Scanning on macOS
+  has not been tried yet.
+- **Windows:** plenka talks to the scanner through the WinUSB driver,
+  not Epson's. Install it with [Zadig](https://zadig.akeo.ie/): Options >
+  List All Devices, pick the scanner (USB ID 04B8 0151), WinUSB, Replace
+  Driver. Epson Scan 2 then no longer sees the scanner, until Epson's
+  driver is put back (Device Manager > the scanner > Roll Back Driver).
+  Scanning on Windows has not been tried yet; converting works.
 
 ## Scanning film
 
@@ -446,5 +466,5 @@ nothing helps, switch the scanner off and on.
 
 ## License
 
-LGPL-2.1-or-later, like the Epson Scan 2 sources the protocol code is
-based on.
+LGPL-2.1-or-later (`COPYING`), like the Epson Scan 2 sources the
+protocol code is based on.
