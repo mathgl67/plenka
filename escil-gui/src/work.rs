@@ -6,7 +6,7 @@ use eframe::egui;
 use escil_roll::convert::{self, Measured, Proxy, RollAnalysis, RollFrame};
 use escil::esci::Esci;
 use escil::transport::Transport;
-use escil_roll::progress::{Cancelled, Event, Pass, Report};
+use escil_roll::progress::{Event, Pass, Report};
 use escil_roll::scanning;
 use escil_roll::settings::{ColorSpaceArg, ConvertArgs, OutFormat, ScanFramesArgs};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -63,9 +63,8 @@ impl Report for ToApp {
                 self.send(Msg::Line(e.to_string()));
                 self.send(Msg::ExportFrame { pass, index, count });
             }
-            Event::Transfer { percent, .. } => self.send(Msg::Transfer(percent)),
-            // The command line's lines that overwrite a progress line.
-            _ => self.send(Msg::Line(e.to_string().trim_start_matches('\r').trim_end().to_string())),
+            Event::Transfer { got, total } => self.send(Msg::Transfer(escil_roll::progress::percent(got, total))),
+            _ => self.send(Msg::Line(e.to_string())),
         }
     }
 
@@ -347,9 +346,7 @@ pub fn scan_frames(open: Opener, a: ScanFramesArgs, areas: Vec<(f64, f64, f64, f
                 to.send(Msg::ScanFrame { index: i, count: areas.len() });
                 let n = first + i as u32;
                 to.send(Msg::Line(format!("Frame {n} ({} of {}): {:.1} x {:.1} mm at {} dpi", i + 1, areas.len(), area.2, area.3, a.resolution)));
-                if scanning::scan_frame(&mut s, &a, area, n, &path(i), model.as_deref(), &a.convert_args, &to)?.is_none() {
-                    return Err(Cancelled.into());
-                }
+                scanning::scan_frame(&mut s, &a, area, n, &path(i), model.as_deref(), &a.convert_args, &to)?;
             }
             Ok(())
         })();

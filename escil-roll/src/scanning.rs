@@ -37,29 +37,21 @@ pub fn holder_black(preview: &escil::esci::job::Image, det: &filmscan::frames::D
     }))
 }
 
-/// A scan progress callback that calls `show(got, total)` at most every
-/// `every`, and always when the pass is complete.
-/// A transfer progress callback that shows at most every `every`, and
-/// cancels the scan when `r` is cancelled.
-fn throttled<'a>(r: &'a dyn Report, every: Duration, mut show: impl FnMut(u64, u64) + 'a) -> impl FnMut(u64, u64) -> bool + 'a {
+/// A transfer progress callback: reports the transfer at most every
+/// `every` and when a pass is complete (then calls `done`), and cancels
+/// the scan when `r` is cancelled.
+fn throttled<'a>(r: &'a dyn Report, every: Duration, mut done: impl FnMut() + 'a) -> impl FnMut(u64, u64) -> bool + 'a {
     let mut last = Instant::now();
     move |got, total| {
         if last.elapsed() > every || got >= total {
             last = Instant::now();
-            show(got, total);
+            r.event(Event::Transfer { got, total });
+            if got >= total {
+                done();
+            }
         }
         !r.cancelled()
     }
-}
-
-/// A transfer event: `percent` done, shown as `line`.
-fn transfer(r: &dyn Report, got: u64, total: u64, line: String) {
-    r.event(Event::Transfer { percent: percent(got, total), line });
-}
-
-/// `got` as a percentage of `total`.
-fn percent(got: u64, total: u64) -> f64 {
-    got as f64 * 100.0 / total.max(1) as f64
 }
 
 /// `<dir>/<stem>-ir.tiff` next to `output`.
@@ -73,17 +65,11 @@ pub fn scan_ice(t: impl Transport, req: &ScanRequest, ir_depth: u8, output: &std
     let ir_color = ModeArg::Gray.format(ir_depth);
     let start = Instant::now();
     let mut pass = 0;
-    let mut progress = throttled(r, Duration::from_millis(500), |got, total| {
-        transfer(r, got, total, format!("\r{:>5.1}%", percent(got, total)));
-        if got >= total {
-            pass += 1;
-            r.line(format!("  pass {pass} done at {:.0} s", start.elapsed().as_secs_f64()));
-        }
+    let mut progress = throttled(r, Duration::from_millis(500), || {
+        pass += 1;
+        r.line(format!("  pass {pass} done at {:.0} s", start.elapsed().as_secs_f64()));
     });
-    let Some((rgb, ir)) = s.scan_ice(req, ir_color, false, &mut progress)? else {
-        r.line("\nCancelled.".to_string());
-        return Ok(());
-    };
+    let (rgb, ir) = s.scan_ice(req, ir_color, false, &mut progress)?.ok_or(Cancelled)?;
     write_tiff(&rgb, output)?;
     let irp = ir_path(output);
     write_tiff(&ir, &irp)?;
@@ -130,16 +116,9 @@ pub fn frame_lines(det: &filmscan::frames::Detection, dpi: f64) -> Vec<String> {
 pub fn scan(t: impl Transport, req: &ScanRequest, output: &std::path::Path, r: &dyn Report) -> Result<()> {
     let mut s = Esci::new(t);
     let start = Instant::now();
-    let mut progress = throttled(r, Duration::from_millis(250), |got, total| {
-        transfer(r, got, total, format!("\r  {:>5.1}%  {:.1} / {:.1} MiB", percent(got, total), got as f64 / 1048576.0, total as f64 / 1048576.0));
-    });
+    let mut progress = throttled(r, Duration::from_millis(250), || {});
     r.line(format!("Scanning {:?} {:?} at {} dpi...", req.source, req.color, req.resolution));
-    let image = s.scan_image(req, &mut progress)?;
-    r.line(String::new());
-    let Some(image) = image else {
-        r.line("Scan cancelled.".to_string());
-        return Ok(());
-    };
+    let image = s.scan_image(req, &mut progress)?.ok_or(Cancelled)?;
     r.line(format!("Got {} x {} px in {:.1} s", image.width, image.height, start.elapsed().as_secs_f64()));
     let file = std::io::BufWriter::new(std::fs::File::create(output).with_context(|| format!("create {}", output.display()))?);
     tiff::write(file, &image)?;
@@ -410,8 +389,8 @@ pub struct ScannedFrame {
 
 /// Scan frame `number` of the roll at `area` (mm in the holder) to
 /// `path`, with its infrared pass and its dust measured (`--ice`; `conv`
-/// for the thresholds). `None` when cancelled. `scanner`: the model name
-/// recorded in the TIFF.
+/// for the thresholds); [`Cancelled`] when `r` stops it. `scanner`: the
+/// model name recorded in the TIFF.
 #[allow(clippy::too_many_arguments)]
 pub fn scan_frame<T: Transport>(
     s: &mut Esci<T>,
@@ -422,17 +401,17 @@ pub fn scan_frame<T: Transport>(
     scanner: Option<&str>,
     conv: &ConvertArgs,
     r: &dyn Report,
-) -> Result<Option<ScannedFrame>> {
+) -> Result<ScannedFrame> {
     let req = frame_request(a, area);
     let start = Instant::now();
-    let mut progress = throttled(r, Duration::from_millis(500), |got, total| transfer(r, got, total, format!("\r  {:>5.1}%", percent(got, total))));
+    let mut progress = throttled(r, Duration::from_millis(500), || {});
     let scanned = if a.ice {
         s.scan_ice(&req, ModeArg::Gray.format(a.ir_depth), false, &mut progress)?.map(|(img, ir)| (img, Some(ir)))
     } else {
         s.scan_image(&req, &mut progress)?.map(|img| (img, None))
     };
-    let Some((img, ir)) = scanned else { return Ok(None) };
-    r.line(format!("\r  {} x {} px in {:.0} s -> {}", img.width, img.height, start.elapsed().as_secs_f64(), path.display()));
+    let (img, ir) = scanned.ok_or(Cancelled)?;
+    r.line(format!("  {} x {} px in {:.0} s -> {}", img.width, img.height, start.elapsed().as_secs_f64(), path.display()));
     // Where the frame lies in the holder: frames of one strip share
     // their left edge, which is how the contact sheet finds the strips.
     let meta = tiff::ScanMeta {
@@ -452,13 +431,14 @@ pub fn scan_frame<T: Transport>(
         r.line(format!("  dust: {}{warn}", d.describe()));
         (frame.ir, frame.mask, frame.dirt) = (Some(irp), Some(rep.mask), Some(d));
     }
-    Ok(Some(frame))
+    Ok(frame)
 }
 
 /// `scan-frames` on an open scanner, options already checked: [`preview`],
 /// then [`scan_frame`] for each frame found, then the conversion
 /// (`--convert`). `scanner`: its model name, recorded in each frame's
-/// TIFF. Returns the dusty-frame measures it reported.
+/// TIFF. Returns the dusty-frame measures it reported; [`Cancelled`] when
+/// `r` stops it.
 pub fn scan_frames_with<T: Transport>(s: &mut Esci<T>, a: &ScanFramesArgs, scanner: Option<&str>, r: &dyn Report) -> Result<Vec<(usize, String, Dirt)>> {
     let prefix = &roll_prefix(&a.output)?;
     let (device, detect) = (&a.device, &a.detect);
@@ -525,10 +505,9 @@ pub fn scan_frames_with<T: Transport>(s: &mut Esci<T>, a: &ScanFramesArgs, scann
             .command_line(),
         );
         r.line(format!("Frame {n} ({} of {}): {:.1} x {:.1} mm at {} dpi", i + 1, areas.len(), w, h, a.resolution));
-        let Some(frame) = scan_frame(s, a, (l, t, w, h), n, &out, scanner, &conv, r)? else {
-            r.line("\nCancelled.".to_string());
-            return Ok(dirt);
-        };
+        // Cancelled: the frames scanned so far are kept, a next batch
+        // goes on after them.
+        let frame = scan_frame(s, a, (l, t, w, h), n, &out, scanner, &conv, r)?;
         if let Some(d) = frame.dirt {
             dirt.push((n as usize - 1, out.display().to_string(), d));
         }
@@ -755,7 +734,7 @@ mod tests {
         assert_eq!(preview.areas_mm().len(), 2);
         assert!(preview.black.is_some() && preview.annotated.exists());
         let out = d.join("roll-02.tiff");
-        let frame = scan_frame(&mut s, &a, moved, 2, &out, Some("Perfection V850"), &a.convert_args, &Stderr).unwrap().unwrap();
+        let frame = scan_frame(&mut s, &a, moved, 2, &out, Some("Perfection V850"), &a.convert_args, &Stderr).unwrap();
         assert!(s.into_inner().finished());
         assert_eq!((frame.number, frame.ir.is_none(), frame.dirt.is_none()), (2, true, true));
         let meta = tiff::read_meta(&out).unwrap();
@@ -919,5 +898,52 @@ mod tests {
         let esci2 = escil::Model { command_set: escil::CommandSet::Esci2, ..*v850.unwrap() };
         assert!(err(check_scanner(Some(&esci2), holder, false)).contains("ESC/I scanners"));
         assert!(check_scanner(None, holder, false).is_err());
+    }
+
+    /// Stops the work once frame `n`'s scan has begun.
+    struct StopAtFrame(u32, std::cell::Cell<bool>);
+
+    impl Report for StopAtFrame {
+        fn event(&self, e: Event<'_>) {
+            if let Event::Line(l) = &e
+                && l.starts_with(&format!("Frame {} ", self.0))
+            {
+                self.1.set(true);
+            }
+        }
+
+        fn cancelled(&self) -> bool {
+            self.1.get()
+        }
+    }
+
+    #[test]
+    fn a_cancelled_batch_keeps_its_scans() {
+        use escil::transport::mock::Step;
+        let d = tmp_dir("cancelled");
+        let prefix = d.join("roll").display().to_string();
+        let a = scan_frames_args(&["--film", "color", "-r", "100", "-o", &prefix, "--convert"]);
+        // Frame 2 is cancelled after its first block: the scanner is sent
+        // CAN, which it acknowledges.
+        let mut script = batch_script(&a);
+        let started = script.iter().rposition(|s| matches!(s, Step::Write(w) if w == b"\x1cG")).unwrap();
+        script.truncate(started + 3);
+        script.extend([Step::Write(vec![0x18]), Step::Read(vec![0x06])]);
+        let mut s = Esci::new(MockTransport::new(script));
+        let r = StopAtFrame(2, Default::default());
+        let err = scan_frames_with(&mut s, &a, None, &r).unwrap_err();
+        assert!(err.downcast_ref::<Cancelled>().is_some(), "{err}");
+        assert!(s.into_inner().finished(), "the script is played to its end");
+        // Frame 1 is kept, frame 2 not written, nothing converted.
+        assert_eq!(scanned_frames(&prefix).iter().map(|f| f.0).collect::<Vec<_>>(), [1]);
+        assert!(!d.join("roll-01-positive.tiff").exists());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn transfers_are_shown_in_mib() {
+        let e = Event::Transfer { got: 3 << 20, total: 12 << 20 };
+        assert_eq!(e.to_string(), " 25.0%  3.0 / 12.0 MiB");
+        assert_eq!(crate::progress::percent(5, 0), 500.0, "an empty total does not divide by zero");
     }
 }

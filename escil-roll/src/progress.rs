@@ -10,6 +10,7 @@
 use crate::settings::OutFormat;
 use std::fmt;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The pass of a roll conversion.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,8 +30,8 @@ pub enum Event<'a> {
     Frame { pass: Pass, index: usize, count: usize, input: &'a Path },
     /// A positive was written.
     Positive { index: usize, output: &'a Path, width: usize, height: usize, format: OutFormat, seconds: f64 },
-    /// A scan transfer: `percent` done; `line` rewrites the last one.
-    Transfer { percent: f64, line: String },
+    /// A scan transfer: `got` of `total` bytes.
+    Transfer { got: u64, total: u64 },
 }
 
 impl fmt::Display for Event<'_> {
@@ -41,9 +42,17 @@ impl fmt::Display for Event<'_> {
             Event::Positive { output, width, height, format, seconds, .. } => {
                 write!(f, "  positive {width} x {height} px ({format:?}) in {seconds:.1} s -> {}", output.display())
             }
-            Event::Transfer { line, .. } => f.write_str(line),
+            Event::Transfer { got, total } => {
+                const MIB: f64 = 1048576.0;
+                write!(f, "{:>5.1}%  {:.1} / {:.1} MiB", percent(*got, *total), *got as f64 / MIB, *total as f64 / MIB)
+            }
         }
     }
+}
+
+/// `got` as a percentage of `total`.
+pub fn percent(got: u64, total: u64) -> f64 {
+    got as f64 * 100.0 / total.max(1) as f64
 }
 
 /// Where the events go.
@@ -61,15 +70,24 @@ pub trait Report {
     }
 }
 
-/// The command line's report: every event printed on stderr.
+/// The command line's report: every event printed on stderr, a transfer
+/// as one line rewritten in place.
 pub struct Stderr;
+
+/// A transfer's line is on the terminal, unfinished.
+static TRANSFER_SHOWN: AtomicBool = AtomicBool::new(false);
 
 impl Report for Stderr {
     fn event(&self, e: Event<'_>) {
-        match e {
-            Event::Transfer { .. } => eprint!("{e}"),
-            _ => eprintln!("{e}"),
+        if let Event::Transfer { .. } = e {
+            TRANSFER_SHOWN.store(true, Ordering::Relaxed);
+            eprint!("\r  {e}");
+            return;
         }
+        if TRANSFER_SHOWN.swap(false, Ordering::Relaxed) {
+            eprintln!();
+        }
+        eprintln!("{e}");
     }
 }
 

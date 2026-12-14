@@ -124,6 +124,17 @@ enum DevCommand {
 }
 
 fn main() -> Result<()> {
+    match run() {
+        // Stopped on the scanner: not a failure.
+        Err(e) if e.downcast_ref::<escil_roll::progress::Cancelled>().is_some() => {
+            eprintln!("Cancelled.");
+            Ok(())
+        }
+        other => other,
+    }
+}
+
+fn run() -> Result<()> {
     // The matches too: which conversion options were given, over the
     // roll's settings file.
     let matches = <Cli as clap::CommandFactory>::command().get_matches();
