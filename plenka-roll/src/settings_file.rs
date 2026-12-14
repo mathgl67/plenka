@@ -1,0 +1,352 @@
+//! The roll's settings file, `plenka.toml` next to the scans: the
+//! conversion settings of the roll, and each frame's differences.
+//!
+//! Keys are the long names of `plenka convert`'s options, values what the
+//! option takes: a number or text, `true` for a switch, a list for an
+//! option given several times (`extra`). They go through the same parsers
+//! as the command line, so they have its checks and its defaults.
+//!
+//! ```toml
+//! exposure = 0.5
+//! local = 0.3
+//! rotate = "auto"
+//!
+//! [frames.7]
+//! exposure = 1.2
+//! rotate = 180
+//! ```
+//!
+//! From the weakest: the defaults, the file's roll settings, the command
+//! line's options (which set the roll's), a frame's own values. A frame
+//! sets only what renders it alone ([`PER_FRAME`]); the analysis of the
+//! roll and its outputs are the roll's.
+
+use crate::settings::ConvertArgs;
+use anyhow::{bail, Context, Result};
+use clap::{Args, FromArgMatches};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+/// The settings file's name, next to the scans.
+pub const FILE_NAME: &str = "plenka.toml";
+
+/// Options that do not go in the file: paths given for one run.
+const NOT_IN_FILE: &[&str] = &["contact", "roll", "settings"];
+
+/// The roll's frame format (`--frame-size` of `convert` and of
+/// `scan-frames`' detection): not a [`ConvertArgs`] flag, as `scan-frames`
+/// takes it with the detection's, but kept in the file for the crop.
+pub const FRAME_SIZE: &str = "frame-size";
+
+/// The options a frame may set on its own: how it is loaded and rendered.
+pub const PER_FRAME: &[&str] = &[
+    "exposure",
+    "shoulder",
+    "balance",
+    "contrast",
+    "saturation",
+    "local",
+    "grain",
+    "color-noise",
+    "sharpen",
+    "sharpen-radius",
+    "sharpen-threshold",
+    "crop",
+    "picture",
+    "deskew",
+    "rotate",
+    "mirror",
+    "ice-width",
+    "ice-threshold",
+    "dust",
+    "dust-size",
+    "dust-strength",
+    "dust-uniformity",
+];
+
+/// Options by long name: `None` for a switch given, else its values (one
+/// per occurrence).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Layer(BTreeMap<String, Option<Vec<String>>>);
+
+impl Layer {
+    /// The conversion options given on a command line (`matches` of a
+    /// command that flattens [`ConvertArgs`]), not their defaults.
+    pub fn given(matches: &clap::ArgMatches) -> Layer {
+        let mut layer = BTreeMap::new();
+        for arg in command().get_arguments() {
+            let (id, Some(long)) = (arg.get_id(), arg.get_long()) else { continue };
+            if matches.value_source(id.as_str()) != Some(clap::parser::ValueSource::CommandLine) {
+                continue;
+            }
+            let values = arg.get_action().takes_values().then(|| {
+                matches.get_raw_occurrences(id.as_str()).into_iter().flatten().flatten().map(|v| v.to_string_lossy().into_owned()).collect()
+            });
+            layer.insert(long.to_string(), values);
+        }
+        Layer(layer)
+    }
+
+    /// A table of the file as options; `frame`: only per-frame options.
+    fn of_table(table: &toml::Table, frame: bool, place: &str) -> Result<Layer> {
+        let cmd = command();
+        let mut layer = BTreeMap::new();
+        for (key, value) in table {
+            if key == FRAME_SIZE {
+                if frame {
+                    bail!("{place}: `{key}` is the roll's, not a frame's");
+                }
+                continue;
+            }
+            let arg = cmd
+                .get_arguments()
+                .find(|a| a.get_long() == Some(key.as_str()) && !NOT_IN_FILE.contains(&key.as_str()))
+                .with_context(|| format!("{place}: `{key}` is not a conversion setting"))?;
+            if frame && !PER_FRAME.contains(&key.as_str()) {
+                bail!("{place}: `{key}` is the roll's, not a frame's");
+            }
+            let text = |v: &toml::Value| -> Result<String> {
+                Ok(match v {
+                    toml::Value::String(s) => s.clone(),
+                    toml::Value::Integer(i) => i.to_string(),
+                    toml::Value::Float(f) => f.to_string(),
+                    toml::Value::Datetime(d) => d.to_string(),
+                    _ => bail!("{place}: `{key}` must be a number or text, or a list of them"),
+                })
+            };
+            if !arg.get_action().takes_values() {
+                match value {
+                    toml::Value::Boolean(true) => {
+                        layer.insert(key.clone(), None);
+                    }
+                    // Off: a frame turns off what the roll turned on.
+                    toml::Value::Boolean(false) => {
+                        layer.remove(key);
+                    }
+                    _ => bail!("{place}: `{key}` is a switch: true or false"),
+                }
+                continue;
+            }
+            let values = match value {
+                toml::Value::Array(items) => items.iter().map(text).collect::<Result<Vec<_>>>()?,
+                v => vec![text(v)?],
+            };
+            layer.insert(key.clone(), Some(values));
+        }
+        Ok(Layer(layer))
+    }
+
+    /// `self` with `over`'s options instead of its own.
+    fn and(&self, over: &Layer) -> Layer {
+        let mut l = self.0.clone();
+        l.extend(over.0.iter().map(|(k, v)| (k.clone(), v.clone())));
+        Layer(l)
+    }
+
+    /// Switches a frame's table turns off.
+    fn without_switches_off(mut self, table: &toml::Table) -> Layer {
+        for (k, v) in table {
+            if v.as_bool() == Some(false) {
+                self.0.remove(k);
+            }
+        }
+        self
+    }
+
+    /// The settings these options make, the others at their defaults.
+    fn args(&self, place: &str) -> Result<ConvertArgs> {
+        let mut tokens = Vec::new();
+        for (long, values) in &self.0 {
+            match values {
+                None => tokens.push(format!("--{long}")),
+                Some(vs) => tokens.extend(vs.iter().map(|v| format!("--{long}={v}"))),
+            }
+        }
+        let m = command().try_get_matches_from(tokens).map_err(|e| {
+            let text = e.to_string();
+            let first = text.lines().next().unwrap_or_default().trim_start_matches("error: ");
+            anyhow::anyhow!("{place}: {first}")
+        })?;
+        Ok(ConvertArgs::from_arg_matches(&m)?)
+    }
+}
+
+/// The conversion options alone, as a command.
+fn command() -> clap::Command {
+    ConvertArgs::augment_args(clap::Command::new("settings").no_binary_name(true))
+}
+
+impl Default for ConvertArgs {
+    /// The command line's defaults.
+    fn default() -> Self {
+        Layer::default().args("defaults").expect("the defaults parse")
+    }
+}
+
+/// A settings file: the roll's table and each frame's (`[frames.N]`).
+#[derive(Debug, Clone, Default)]
+pub struct SettingsFile {
+    pub roll: toml::Table,
+    pub frames: BTreeMap<u32, toml::Table>,
+    /// Where it was read from.
+    pub path: Option<PathBuf>,
+}
+
+/// Settings resolved for a roll: the roll's, and those of each frame that
+/// has its own (by frame number).
+#[derive(Clone)]
+pub struct Resolved {
+    pub roll: ConvertArgs,
+    pub frames: BTreeMap<u32, ConvertArgs>,
+}
+
+impl SettingsFile {
+    /// Parse the text of a settings file, and check every value.
+    pub fn parse(text: &str, name: &str) -> Result<SettingsFile> {
+        let mut roll: toml::Table = text.parse().map_err(|e| anyhow::anyhow!("{name}: {e}"))?;
+        let mut frames = BTreeMap::new();
+        if let Some(v) = roll.remove("frames") {
+            let toml::Value::Table(t) = v else { bail!("{name}: `frames` must be tables [frames.N]") };
+            for (k, v) in t {
+                let n: u32 = k.parse().ok().filter(|&n| n > 0).with_context(|| format!("{name}: [frames.{k}]: N must be a frame number"))?;
+                let toml::Value::Table(ft) = v else { bail!("{name}: frames.{k} must be a table [frames.{k}]") };
+                frames.insert(n, ft);
+            }
+        }
+        let file = SettingsFile { roll, frames, path: None };
+        file.resolve(&Layer::default(), name)?;
+        Ok(file)
+    }
+
+    /// Read a settings file.
+    pub fn load(path: &Path) -> Result<SettingsFile> {
+        let text = std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
+        let mut file = SettingsFile::parse(&text, &path.display().to_string())?;
+        file.path = Some(path.to_path_buf());
+        Ok(file)
+    }
+
+    /// The settings file: `explicit` if given (it must exist), else
+    /// [`FILE_NAME`] next to `scan` if there is one.
+    pub fn find(explicit: Option<&Path>, scan: &Path) -> Result<Option<SettingsFile>> {
+        if let Some(p) = explicit {
+            return SettingsFile::load(p).map(Some);
+        }
+        let next_to = scan.parent().unwrap_or(Path::new(".")).join(FILE_NAME);
+        next_to.exists().then(|| SettingsFile::load(&next_to)).transpose()
+    }
+
+    /// The settings of the roll and of its frames, with `given` (the
+    /// command line's options) over the file's roll settings.
+    pub fn resolve(&self, given: &Layer, name: &str) -> Result<Resolved> {
+        let roll_layer = Layer::of_table(&self.roll, false, name)?.and(given);
+        let frame_size = match self.roll.get(FRAME_SIZE) {
+            None => None,
+            Some(toml::Value::String(s)) => Some(crate::settings::parse_frame_size(s).map_err(|e| anyhow::anyhow!("{name}: `{FRAME_SIZE}`: {e}"))?),
+            Some(_) => bail!("{name}: `{FRAME_SIZE}` must be text: \"135\", \"645\", \"60x70\"…"),
+        };
+        let mut roll = roll_layer.args(name)?;
+        roll.frame_size = frame_size;
+        let mut frames = BTreeMap::new();
+        for (&n, t) in &self.frames {
+            let place = format!("{name} [frames.{n}]");
+            let own = Layer::of_table(t, true, &place)?;
+            let mut f = roll_layer.and(&own).without_switches_off(t).args(&place)?;
+            f.frame_size = frame_size;
+            frames.insert(n, f);
+        }
+        Ok(Resolved { roll, frames })
+    }
+
+    /// The file's text.
+    pub fn to_toml(&self) -> String {
+        let mut t = self.roll.clone();
+        if !self.frames.is_empty() {
+            let frames: toml::Table = self.frames.iter().map(|(n, f)| (n.to_string(), toml::Value::Table(f.clone()))).collect();
+            t.insert("frames".into(), toml::Value::Table(frames));
+        }
+        t.to_string()
+    }
+
+    /// Write the file.
+    pub fn save(&self, path: &Path) -> Result<()> {
+        std::fs::write(path, self.to_toml()).with_context(|| format!("write {}", path.display()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::{CropArg, Rotate, RotateEntry};
+
+    const EXAMPLE: &str = r#"
+exposure = 0.5
+local = 0.3
+rotate = "auto"
+dust = true
+extra = ["jpeg:2048", "jpeg:800"]
+
+[frames.7]
+exposure = 1.2
+rotate = 180
+dust = false
+"#;
+
+    fn given(flags: &[&str]) -> Layer {
+        let cmd = command();
+        Layer::given(&cmd.try_get_matches_from(flags).unwrap())
+    }
+
+    #[test]
+    fn defaults_are_the_command_line_s() {
+        let d = ConvertArgs::default();
+        assert_eq!((d.local, d.crop, d.exposure.0, d.output_depth), (0.5, CropArg::Auto, None, 16));
+    }
+
+    #[test]
+    fn the_roll_then_the_command_line_then_a_frame() {
+        let f = SettingsFile::parse(EXAMPLE, "plenka.toml").unwrap();
+        let r = f.resolve(&given(&["--local", "0.7", "--contrast=-0.2"]), "plenka.toml").unwrap();
+        // The file's roll settings, the command line's over them.
+        assert_eq!((r.roll.exposure.0, r.roll.local, r.roll.contrast, r.roll.dust), (Some(0.5), 0.7, -0.2, true));
+        assert_eq!(r.roll.extra.len(), 2);
+        assert!(matches!(r.roll.rotate[..], [RotateEntry::At(Rotate::Auto)]));
+        // Frame 7: its own, the roll's for the rest.
+        let f7 = &r.frames[&7];
+        assert_eq!((f7.exposure.0, f7.local, f7.contrast, f7.dust), (Some(1.2), 0.7, -0.2, false));
+        assert!(matches!(f7.rotate[..], [RotateEntry::At(Rotate::Angle(180))]));
+        assert_eq!(r.frames.len(), 1);
+        // Without a file, the command line's options alone.
+        let r = SettingsFile::default().resolve(&given(&["--grain", "0.4"]), "-").unwrap();
+        assert_eq!((r.roll.grain, r.roll.local), (0.4, 0.5));
+    }
+
+    #[test]
+    fn what_it_refuses() {
+        let err = |text: &str| SettingsFile::parse(text, "f").unwrap_err().to_string();
+        assert!(err("expsure = 1").contains("`expsure` is not a conversion setting"));
+        assert!(err("contact = \"a.pdf\"").contains("not a conversion setting"));
+        assert!(err("[frames.2]\nfilm-gamma = 0.7").contains("`film-gamma` is the roll's"));
+        assert!(err("local = 3").starts_with("f: invalid value '3' for '--local"), "{}", err("local = 3"));
+        assert!(err("dust = 1").contains("switch"));
+        assert!(err("[frames.x]\nlocal = 0.1").contains("frame number"));
+        assert!(err("[frames.2]\nframe-size = \"135\"").contains("`frame-size` is the roll's"));
+        assert!(err("frame-size = \"7x\"").contains("`frame-size`"));
+    }
+
+    #[test]
+    fn the_frame_size_is_the_roll_s() {
+        let f = SettingsFile::parse("frame-size = \"645\"\n[frames.2]\nlocal = 0.1", "f").unwrap();
+        let r = f.resolve(&Layer::default(), "f").unwrap();
+        let size = r.roll.frame_size.expect("a frame size");
+        assert_eq!((size.along_mm, size.across_mm), (41.5, 56.0));
+        assert_eq!(r.frames[&2].frame_size.map(|s| s.along_mm), Some(41.5));
+    }
+
+    #[test]
+    fn written_and_read_back() {
+        let f = SettingsFile::parse(EXAMPLE, "a").unwrap();
+        let g = SettingsFile::parse(&f.to_toml(), "b").unwrap();
+        assert_eq!((g.roll, g.frames), (f.roll, f.frames));
+    }
+}

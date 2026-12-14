@@ -6,6 +6,9 @@ material for testing the conversion (B&W, color negatives, infrared
 cleaning, dust) and for comparing with VueScan. They are not versioned
 in git: the folder is about 9 GB.
 
+escil was plenka's name until 2026-12-14: the READMEs, commands and
+file names here keep it.
+
 Each folder has a README with:
 - the film and how it was loaded;
 - the escil version (commit) and the exact command;

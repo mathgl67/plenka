@@ -1,0 +1,49 @@
+//! plenka-epson: open-source driver library for Epson scanners.
+//!
+//! The protocol implementations are ported from the LGPL-2.1 sources of
+//! Epson Scan 2 (`ES2Command`): [`esci`] for legacy ESC/I scanners such as
+//! the Perfection V850, [`esci2`] for recent models.
+
+pub mod device;
+pub mod esci;
+pub mod esci2;
+pub mod model;
+pub mod transport;
+
+pub use device::{find_scanners, FoundScanner};
+pub use model::{CommandSet, Model, MODELS};
+
+/// Epson's USB vendor ID.
+pub const EPSON_VID: u16 = 0x04b8;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("USB error: {0}")]
+    Usb(#[from] nusb::Error),
+    #[error("USB transfer failed: {0}")]
+    Transfer(nusb::transfer::TransferError),
+    #[error("protocol error: {0}")]
+    Protocol(String),
+    #[error("cannot encode: {0}")]
+    Encode(String),
+    #[error("scanner does not know request {0}")]
+    UnknownRequest(esci2::Fcc),
+    #[error("request {0} is not allowed in the current mode")]
+    InvalidInMode(esci2::Fcc),
+    #[error("scanner error: {part} {factor}")]
+    Device { part: esci2::Fcc, factor: esci2::Fcc },
+    #[error("scanner stayed busy")]
+    Busy,
+    #[error("scanner is in use by another program")]
+    DeviceInUse,
+    #[error("scanner requires authentication")]
+    AuthRequired,
+    #[error("{command} refused (reply {reply:#04x})")]
+    Refused { command: String, reply: u8 },
+    #[error("scanner error: {0}")]
+    Scanner(esci::StatusError),
+    #[error("invalid request: {0}")]
+    Invalid(String),
+}
+
+pub type Result<T> = std::result::Result<T, Error>;

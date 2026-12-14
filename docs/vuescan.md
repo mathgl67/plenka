@@ -2,26 +2,26 @@
 
 Notes from USB captures of VueScan 9.8.60 (Flatpak `com.hamrick.VueScan`,
 Professional edition) driving the Epson Perfection V850 Pro, December 2026,
-and from comparisons with escil on the same film (Kodak Ektar 100, 645, in
+and from comparisons with plenka on the same film (Kodak Ektar 100, 645, in
 the medium-format holder). They show which VueScan settings reach the
-scanner and which are software, and what escil does about each.
+scanner and which are software, and what plenka does about each.
 
 ## Summary
 
-- VueScan speaks the same legacy ESC/I as escil (`FS` commands, level B8).
-  Nothing it sends is unknown to escil.
+- VueScan speaks the same legacy ESC/I as plenka (`FS` commands, level B8).
+  Nothing it sends is unknown to plenka.
 - On the V850, its only settings that change what the scanner measures are
   the source/mode, resolution, bit depth, focus, infrared (Digital ICE) and
   *Number of samples*. Everything else is processing on the computer.
 - **"Analog gain" and "RGB exposure" are not analog**: they are the slope
   of the `ESC z` gamma tables, a digital gain with clipping.
 - **"Number of samples = N"** scans at N times the vertical resolution and
-  averages the lines. This is a real noise reduction; escil has it as
+  averages the lines. This is a real noise reduction; plenka has it as
   `--samples N`.
-- Same signal-to-noise as escil once scaled to the same resolution: there
+- Same signal-to-noise as plenka once scaled to the same resolution: there
   is no hidden exposure control.
 - Its rendering of color negatives is brighter and less saturated than
-  escil's; escil's automatic exposure with a highlight shoulder came from
+  plenka's; plenka's automatic exposure with a highlight shoulder came from
   that comparison.
 
 ## Commands on the wire
@@ -58,7 +58,7 @@ FS W          800 x 800 dpi (same area, offsets halved vertically),
 FS F, FS G    infrared pass
 ```
 
-Compared with Epson Scan 2 (`ScanForFilmICE`), which escil follows by
+Compared with Epson Scan 2 (`ScanForFilmICE`), which plenka follows by
 default: VueScan does the RGB pass with option 0x01 instead of 0x04, and the
 infrared pass in 16 bits instead of 8. Both work. Option 0x04 vs 0x01 and
 scanning mode 0 vs 1 made no measurable difference to the data (800 dpi
@@ -66,14 +66,14 @@ tests on the same area).
 
 ## Settings, one by one
 
-| VueScan setting (Input tab) | What reaches the scanner | escil |
+| VueScan setting (Input tab) | What reaches the scanner | plenka |
 |---|---|---|
 | Mode: Transparency, Media | `ESC e`, `FS W` option, film type 1 for color negatives (per-channel exposure in the scanner) | `--source holder`, `--film` |
 | Preview / Scan dpi | `FS W` resolution | `-r` |
 | Bits per pixel | `FS W` data format (16 bits for 48/64-bit) | `--depth` |
 | Number of samples | `FS W` y resolution × N, lines averaged in software | `--samples N` |
-| Red/Green/Blue analog gain | `ESC z` table slope per channel (2 → `00 02 04 ...`, saturating at mid-range) | `escil dev scan --table-gain` (all three) |
-| RGB exposure (ini `RGBExposure`, ×1000) | `ESC z` table slope: 3568 → gain 3.57 | `escil dev scan --table-gain 3.6` |
+| Red/Green/Blue analog gain | `ESC z` table slope per channel (2 → `00 02 04 ...`, saturating at mid-range) | `plenka dev scan --table-gain` (all three) |
+| RGB exposure (ini `RGBExposure`, ×1000) | `ESC z` table slope: 3568 → gain 3.57 | `plenka dev scan --table-gain 3.6` |
 | Infrared clean | Infrared pass after `ESC #`, option 0x03, 16 bits | `--ice`, `--ir-depth 16` |
 | Auto focus / Focus | Holder vs glass focus (area 1 / area 2) | `--source holder` / `glass` |
 | Lock exposure, Lock film base color | Software (reuse values between frames) | roll analysis (one rendering per roll) |
@@ -106,7 +106,7 @@ blocks:
 
 Red and green do not change: the gain is applied after the
 analog-to-digital conversion, then clips. VueScan's raw files at the same
-resolution have the same noise as escil's. (An earlier claim of a 4×
+resolution have the same noise as plenka's. (An earlier claim of a 4×
 better blue in VueScan came from comparing 2400 and 3200 dpi scans
 without scaling: it was wrong.)
 
@@ -127,31 +127,31 @@ fixed-pattern noise, which the second reading repeats, dominate there.
 ### Infrared in 8 or 16 bits
 
 Same 20 x 15 mm area of frame 1 at 2400 dpi, infrared pass in 8 bits
-(Epson Scan 2, escil's default) and in 16 bits (VueScan), cleaned by
-escil: infrared noise 0.0062 vs 0.0060, defect masks of 16,160 vs
+(Epson Scan 2, plenka's default) and in 16 bits (VueScan), cleaned by
+plenka: infrared noise 0.0062 vs 0.0060, defect masks of 16,160 vs
 15,848 px finding the same specks and hairs; the differences are edge
 pixels, as between any two scans. The infrared noise is well above the
-8-bit step, so 16 bits does not help; escil keeps 8 (`--ir-depth 16`
+8-bit step, so 16 bits does not help; plenka keeps 8 (`--ir-depth 16`
 is there).
 
 ### Rendering
 
-Frame 1 (2400 dpi), VueScan's final TIFF against escil's positive:
+Frame 1 (2400 dpi), VueScan's final TIFF against plenka's positive:
 
 | | mean lightness | mean saturation |
 |---|---|---|
 | VueScan | 0.55 | 0.42 |
-| escil, white on the brightest highlight | 0.27 | 0.53 |
-| escil, automatic exposure + shoulder (now the default) | 0.43 | 0.54 |
+| plenka, white on the brightest highlight | 0.27 | 0.53 |
+| plenka, automatic exposure + shoulder (now the default) | 0.43 | 0.54 |
 
 Hues are close; the difference is the tone curve.
 
 ## Practical notes
 
-- VueScan and escil cannot use the scanner at the same time: the second
+- VueScan and plenka cannot use the scanner at the same time: the second
   one gets "Device or resource busy" (VueScan: "No scanner found").
 - After VueScan quits, the V850 has stopped answering once (60 s timeouts)
-  until it was switched off and on. escil now cancels a pending transfer
+  until it was switched off and on. plenka now cancels a pending transfer
   and resets the USB port when it opens the scanner.
 - VueScan's settings live in
   `~/.var/app/com.hamrick.VueScan/.vuescan/vuescan.ini`; only values that

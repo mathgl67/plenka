@@ -1,0 +1,131 @@
+//! What scanning and conversion report while they work, and how they are
+//! stopped.
+//!
+//! Work functions take a [`Report`] and send it [`Event`]s instead of
+//! printing. The command line prints them ([`Stderr`]: each event's
+//! `Display` is the line `plenka` has always printed); the interface turns
+//! them into progress and badges. [`Report::cancelled`] is asked between
+//! frames and during transfers: the work then stops with [`Cancelled`].
+
+use crate::settings::OutFormat;
+use std::fmt;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// The pass of a roll conversion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pass {
+    /// Measuring every frame for the roll's analysis.
+    Analysis,
+    /// Rendering the positives.
+    Render,
+}
+
+/// Something that happened.
+#[derive(Debug)]
+pub enum Event<'a> {
+    /// A line of the report (a measurement, a note, a warning).
+    Line(String),
+    /// A conversion pass reaches frame `index` (from 0) of `count`.
+    Frame { pass: Pass, index: usize, count: usize, input: &'a Path },
+    /// A positive was written.
+    Positive { index: usize, output: &'a Path, width: usize, height: usize, format: OutFormat, seconds: f64 },
+    /// A scan transfer: `got` of `total` bytes.
+    Transfer { got: u64, total: u64 },
+}
+
+impl fmt::Display for Event<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Event::Line(s) => f.write_str(s),
+            Event::Frame { input, .. } => write!(f, "{}:", input.display()),
+            Event::Positive { output, width, height, format, seconds, .. } => {
+                write!(f, "  positive {width} x {height} px ({format:?}) in {seconds:.1} s -> {}", output.display())
+            }
+            Event::Transfer { got, total } => {
+                const MIB: f64 = 1048576.0;
+                write!(f, "{:>5.1}%  {:.1} / {:.1} MiB", percent(*got, *total), *got as f64 / MIB, *total as f64 / MIB)
+            }
+        }
+    }
+}
+
+/// `got` as a percentage of `total`.
+pub fn percent(got: u64, total: u64) -> f64 {
+    got as f64 * 100.0 / total.max(1) as f64
+}
+
+/// Where the events go.
+pub trait Report {
+    fn event(&self, e: Event<'_>);
+
+    /// Whether the work should stop.
+    fn cancelled(&self) -> bool {
+        false
+    }
+
+    /// A line of the report.
+    fn line(&self, s: String) {
+        self.event(Event::Line(s));
+    }
+}
+
+/// The command line's report: every event printed on stderr, a transfer
+/// as one line rewritten in place.
+pub struct Stderr;
+
+/// A transfer's line is on the terminal, unfinished.
+static TRANSFER_SHOWN: AtomicBool = AtomicBool::new(false);
+
+impl Report for Stderr {
+    fn event(&self, e: Event<'_>) {
+        if let Event::Transfer { .. } = e {
+            TRANSFER_SHOWN.store(true, Ordering::Relaxed);
+            eprint!("\r  {e}");
+            return;
+        }
+        if TRANSFER_SHOWN.swap(false, Ordering::Relaxed) {
+            eprintln!();
+        }
+        eprintln!("{e}");
+    }
+}
+
+/// The work was stopped by [`Report::cancelled`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cancelled;
+
+impl fmt::Display for Cancelled {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("cancelled")
+    }
+}
+
+impl std::error::Error for Cancelled {}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    /// Keeps the events as text, and cancels after `stop_after` frames.
+    #[derive(Default)]
+    pub struct Recorder {
+        pub lines: RefCell<Vec<String>>,
+        pub frames: RefCell<Vec<(Pass, usize)>>,
+        pub stop_after: Option<usize>,
+    }
+
+    impl Report for Recorder {
+        fn event(&self, e: Event<'_>) {
+            if let Event::Frame { pass, index, .. } = e {
+                self.frames.borrow_mut().push((pass, index));
+            }
+            self.lines.borrow_mut().push(e.to_string());
+        }
+
+        fn cancelled(&self) -> bool {
+            self.stop_after.is_some_and(|n| self.frames.borrow().len() >= n)
+        }
+    }
+}

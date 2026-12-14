@@ -1,7 +1,7 @@
-# escil
+# plenka
 
-Open-source film scanning for Epson scanners, without SANE and without
-Epson's driver. Written in Rust from the ESC/I protocol as Epson Scan 2's
+Open-source film scanning, starting with Epson scanners: without SANE
+and without Epson's driver. Written in Rust from the ESC/I protocol as Epson Scan 2's
 LGPL sources describe it, checked against USB captures.
 
 Tested on the **Epson Perfection V850 Pro** (GT-X980, USB `04b8:0151`),
@@ -15,8 +15,8 @@ holders.
 | Perfection V700 Photo / V750 Pro | `04b8:012c` | untested; same command set and film features as the V850 in Epson Scan 2 |
 | Perfection V600 Photo | `04b8:013a` | not supported: needs Epson's closed "interpreter" plugin and a firmware upload |
 
-Other ESC/I and ESC/I-2 models are known to the code (`escil models`)
-but untested. Reports from V700/V750 owners are welcome: `escil info`
+Other ESC/I and ESC/I-2 models are known to the code (`plenka models`)
+but untested. Reports from V700/V750 owners are welcome: `plenka info`
 and a `scan-frames --dry-run` are a good start.
 
 What it does:
@@ -37,21 +37,21 @@ What it does:
 
 | Crate | |
 |---|---|
-| `escil` | the driver library: USB transport, ESC/I and ESC/I-2 |
+| `plenka-epson` | the Epson driver library: USB transport, ESC/I and ESC/I-2 |
 | `filmscan` | hardware-independent processing: frame detection, negative conversion, infrared cleaning, dust |
-| `escil-roll` | rolls: scanning, conversion, outputs, contact sheet; shared by the command and the interface |
-| `escil-cli` | the `escil` command |
-| `escil-gui` | the `escil-gui` interface (egui), early: the light table of a scanned roll |
+| `plenka-roll` | rolls: scanning, conversion, outputs, contact sheet; shared by the command and the interface |
+| `plenka-cli` | the `plenka` command |
+| `plenka-gui` | the `plenka-gui` interface (egui), early: the light table of a scanned roll |
 
 ## Install
 
 ```sh
-cargo build --release          # binaries: target/release/escil, escil-gui
-sudo cp udev/60-escil.rules /etc/udev/rules.d/ && sudo udevadm control --reload
+cargo build --release          # binaries: target/release/plenka, plenka-gui
+sudo cp udev/60-plenka.rules /etc/udev/rules.d/ && sudo udevadm control --reload
 ```
 
-Then unplug and replug the scanner. `escil list` should show it and
-`escil info` should answer.
+Then unplug and replug the scanner. `plenka list` should show it and
+`plenka info` should answer.
 
 ## Scanning film
 
@@ -59,13 +59,13 @@ Put the holder in, then:
 
 ```sh
 # Color negatives, with infrared cleaning, converted at the end
-escil scan-frames --film color --ice --convert -o roll1
+plenka scan-frames --film color --ice --convert -o roll1
 
 # B&W negatives, with dust removal
-escil scan-frames --film bw --convert --dust -o roll2
+plenka scan-frames --film bw --convert --dust -o roll2
 
 # Slides: frames only, no conversion
-escil scan-frames --film slide -o slides
+plenka scan-frames --film slide -o slides
 ```
 
 A roll longer than the holder takes several batches: load the next
@@ -76,9 +76,9 @@ whole roll at once. Convert at the end only, so that the roll is analysed
 together and its contact sheet holds every strip:
 
 ```sh
-escil scan-frames --film color --ice -o 2026-014/        # strips 1-3
-escil scan-frames --film color --ice -o 2026-014/        # strips 4-6: frames 19-36
-escil scan-frames --film color --ice -o 2026-014/ --convert --contact 2026-014/sheet.pdf
+plenka scan-frames --film color --ice -o 2026-014/        # strips 1-3
+plenka scan-frames --film color --ice -o 2026-014/        # strips 4-6: frames 19-36
+plenka scan-frames --film color --ice -o 2026-014/ --convert --contact 2026-014/sheet.pdf
 ```
 
 `-o` is a prefix, or a directory (ending with `/`, or existing) that holds
@@ -95,7 +95,7 @@ the roll: `-o 2026-014/` writes `2026-014/2026-014-01.tiff`, … (put
 Dusty film: with `--ice`, each frame's infrared pass is measured right
 after it is scanned, and a frame with too many defects (`--dust-warn`) is
 flagged at once. At the end, `scan-frames` lists the dusty frames with the
-`escil scan` command that scans each one again: clean the strip (blower,
+`plenka scan` command that scans each one again: clean the strip (blower,
 antistatic brush; Epson's holders collect dust) and run it. B&W frames
 are measured by `--dust` during the conversion. The measure is a guide,
 not a count: it moves by a few tenths of a percent between two scans of
@@ -120,7 +120,7 @@ Useful options:
   With `--convert`, the format also gives the crop its picture size when
   the roll has too few frames to measure it. `convert --frame-size` does
   the same on scans already made, and so does `frame-size = "half"` in
-  the roll's `escil.toml` (written by the interface's Scan screen).
+  the roll's `plenka.toml` (written by the interface's Scan screen).
 - `--ice --ir-depth 16`: 16-bit infrared pass, as VueScan does (default 8,
   as Epson Scan). On the V850 both give the same defect mask.
 - `--preview-resolution 300`: the holder's preview at 300 dpi (a
@@ -141,7 +141,7 @@ The linear scans hold everything, so a conversion can be redone without
 rescanning:
 
 ```sh
-escil convert roll1-*.tiff -o positives/ --rotate 180,180,90
+plenka convert roll1-*.tiff -o positives/ --rotate 180,180,90
 ```
 
 `--rotate auto` turns the positives the way the camera is held. On the
@@ -177,7 +177,7 @@ files are skipped, so a glob over the roll works.
 | `--per-frame` | | one analysis per frame instead of one per roll |
 | `--deskew auto\|none` | auto | straighten each frame before the crop: the picture's edges against the clear film are measured, and the top and bottom edges and the sides are made square on their own (V850 scans show the top and bottom edges leaning by 0.2–0.7° while the sides stay upright: a slight shear, not only a turned film); at most 3°; about 1.5 s per frame |
 | `--crop auto\|none` | auto | cut each frame to the picture: trims the holder and the clear film around it (at most 2.5 mm a side), before the analysis: where the picture meets clear film, at the picture's own edge, where the holder covers it, past the holder's edge (its lip and shadow), elsewhere at the flat border lines; over a roll, the frames share one picture size, which places the edges a frame could not find, never back over the holder |
-| `--picture L,T,W,H` | | the picture set by hand instead of `--crop`: left, top, width and height in mm in the straightened scan (a frame's setting in `escil.toml`; the interface's **Negative** view draws it) |
+| `--picture L,T,W,H` | | the picture set by hand instead of `--crop`: left, top, width and height in mm in the straightened scan (a frame's setting in `plenka.toml`; the interface's **Negative** view draws it) |
 | `--rotate 180,90,...` | 0 | clockwise, one angle per frame, the last one repeats; `N=angle` sets frame N of the roll (the number in its file name); `auto`: see below |
 | `--mirror` | | flip left-right first, for film scanned emulsion side up (text reads backwards) |
 | `--neutral-mids 0..1` | 1 | color: make the near-gray midtones neutral by adjusting each channel's contrast (removes midtone casts; strongly colored subjects do not count); 0 uses the density ranges only |
@@ -214,8 +214,8 @@ frame on its own.
 
 ### Settings file
 
-A roll's settings can be kept in `escil.toml` next to its scans (or a
-file given with `--settings`), so that a later `escil convert` renders the
+A roll's settings can be kept in `plenka.toml` next to its scans (or a
+file given with `--settings`), so that a later `plenka convert` renders the
 roll the same way. The keys are the options above without their `--`, and
 `[frames.N]` holds what a frame does differently (N is the number in its
 file name):
@@ -246,15 +246,15 @@ file. `scan-frames --convert` does not read it yet.
 ## Interface (first version)
 
 ```sh
-escil-gui roll1/        # a folder of scans: roll1-01.tiff, roll1-02.tiff…
-escil-gui               # scan a new roll
+plenka-gui roll1/        # a folder of scans: roll1-01.tiff, roll1-02.tiff…
+plenka-gui               # scan a new roll
 ```
 
-`escil-gui` shows a scanned roll on a light table. Each frame appears
+`plenka-gui` shows a scanned roll on a light table. Each frame appears
 once it is measured, at first on its own analysis (dimmed), then on the
 roll's once all are measured. The panel on the right sets the roll and,
 for the selected frame, what it does differently: tick a setting to give
-the frame its own value. Every option of `escil convert` that changes the
+the frame its own value. Every option of `plenka convert` that changes the
 positives has a control there, by group: tone (exposure, contrast, local
 tone, shoulder), color (saturation, balance), geometry (rotation, mirror,
 crop, straightening, frame size), sharpness (sharpening, grain, color
@@ -266,7 +266,7 @@ Controls show for the film they apply to (color, B&W, scans with an
 infrared pass). Changing the crop, the straightening, the infrared
 cleaning or the black level measures the frames again. Left to the
 command line: the paths given for one run (`--contact`, `--roll`,
-`--settings`); any option can also be written in `escil.toml` by hand.
+`--settings`); any option can also be written in `plenka.toml` by hand.
 Frames dustier than the thresholds (infrared, or specks removed by the
 last export) are marked **dusty** on the light table, and listed in the
 report after an export.
@@ -285,13 +285,13 @@ The **Information** tab edits what is known about the roll and the
 selected frame (the fields of `roll.toml`, below): a frame's field shows
 the roll's value faintly until the frame sets its own; lists are
 comma-separated. The file keeps its comments and layout.
-**Save** writes the settings to the roll's `escil.toml`, which
-`escil convert` reads too, and the information to `roll.toml`;
+**Save** writes the settings to the roll's `plenka.toml`, which
+`plenka convert` reads too, and the information to `roll.toml`;
 **Export positives** writes the positives in `positives/` as
-`escil convert` would (saving the information first: it goes into each
+`plenka convert` would (saving the information first: it goes into each
 positive). The **Export** section of the settings sets their format
 (TIFF, JPEG, DNG), color space, TIFF bits, JPEG quality, a reduced size
-and reduced copies (`jpeg:2048`…), saved in `escil.toml` with the other
+and reduced copies (`jpeg:2048`…), saved in `plenka.toml` with the other
 settings, and **Contact sheet** adds `positives/<roll>-contact.pdf`
 (`contact-sheet = true`), with the frames per strip (`--contact-row`) and
 the strips' turn (`--contact-turn`). It shows where the files go.
@@ -300,7 +300,7 @@ the strips' turn (`--contact-turn`). It shows where the files go.
 a folder on the command line, the interface starts on **Scan**, for a new
 roll. It keeps the scan's settings and its window's size.
 
-**Scan** scans a roll in the holder, as `escil scan-frames` does. Set
+**Scan** scans a roll in the holder, as `plenka scan-frames` does. Set
 the roll's folder (**Browse…** chooses or creates it; the screen shows
 the files' names and the frame the batch starts at), the film, its
 format, the resolution, the preview's resolution, multisampling
@@ -312,7 +312,7 @@ to resize it, or drag on the holder to draw one detection missed; Delete
 removes the selected one. Scroll to zoom, drag with the right (or
 middle) button to move the view. **Scan N frames** scans them into the folder, numbered on
 after the scans already there (a second strip is the next batch); the
-holder's black level and the format chosen go into `escil.toml`, and the
+holder's black level and the format chosen go into `plenka.toml`, and the
 roll opens on the light table. Stopped, the frames scanned stay and **Scan** goes on with
 the rest.
 
@@ -320,7 +320,7 @@ the rest.
 
 `--contact sheet.pdf` (with `convert`, or `scan-frames --convert`) also
 writes a contact sheet of the roll: one A4 page to print and file with the
-negatives. `--contact-sheet` (or `contact-sheet = true` in `escil.toml`)
+negatives. `--contact-sheet` (or `contact-sheet = true` in `plenka.toml`)
 writes it as `<roll>-contact.pdf` next to the positives, `<roll>` being
 the scans' folder.
 
@@ -334,7 +334,7 @@ the scans' folder.
 - `--contact-turn auto|0|180`: strips as scanned (frame 1 on the left) or
   turned upside down (frame 1 on the right). `auto` turns them when most
   frames are brighter at the bottom than at the top.
-- At the bottom: scan date, scanner, resolution, scale, escil version and
+- At the bottom: scan date, scanner, resolution, scale, plenka version and
   the command.
 
 What you know about the roll goes in an optional `roll.toml` next to the
@@ -383,35 +383,35 @@ which Lightroom, darktable, digiKam or exiftool read, with or without
 - location, camera, lens, aperture, shutter speed, and the EI as ISO;
 - shooting date, when `shot` is a single date.
 
-The film, filters and development go in escil's own XMP namespace.
+The film, filters and development go in plenka's own XMP namespace.
 A frame gets the roll's lens or filter only when the roll lists one; with
 several, say which in `[frames.N]`.
 
 ## Other commands
 
-- `escil scan` scans one area: `--source flatbed|holder|glass`,
+- `plenka scan` scans one area: `--source flatbed|holder|glass`,
   `--area left,top,width,height` in mm, `--film bw|color|slide`, `--ice`
   for an infrared pass, `--gamma 1.0|1.8` (default 1.0 for film, 1.8 on
   the flatbed). `--ice` needs `--source holder`, `--mode color` and color
   film (or slides): silver B&W film blocks infrared, so `scan` and
   `scan-frames` refuse it there before touching the scanner.
-- `escil frames` runs frame detection on a preview.
-- `escil dust` cleans a positive gray TIFF.
-- `escil info` queries the scanner; `escil list` and `escil models` list
+- `plenka frames` runs frame detection on a preview.
+- `plenka dust` cleans a positive gray TIFF.
+- `plenka info` queries the scanner; `plenka list` and `plenka models` list
   the connected and the known scanners.
 - `-d VID:PID` picks a scanner when several are connected (`info`,
   `scan`, `scan-frames`, `dev`).
 
-`escil dev` holds the protocol tools: `dev scan` (with the experimental
+`plenka dev` holds the protocol tools: `dev scan` (with the experimental
 `--scan-mode` and `--table-gain`), `dev focus`, `dev sharpness` (compare
-focus test scans), `dev probe` and `dev raw`. `ESCIL_TRACE=1` prints
-every USB exchange. `ESCIL_ICE_MASK=mask.tiff` makes `convert` write the
+focus test scans), `dev probe` and `dev raw`. `PLENKA_TRACE=1` prints
+every USB exchange. `PLENKA_ICE_MASK=mask.tiff` makes `convert` write the
 infrared defect mask it finds (white = repaired), to check the cleaning.
 
 ## When the scanner does not answer
 
 A scan interrupted by Ctrl-C, or another program (VueScan, Epson Scan),
-can leave the scanner mid-transfer. escil cancels the pending transfer
+can leave the scanner mid-transfer. plenka cancels the pending transfer
 when it opens the scanner, and resets the USB port if that is not
 enough. If another program still holds the scanner, quit it first; if
 nothing helps, switch the scanner off and on.

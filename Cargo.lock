@@ -1204,55 +1204,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b5343afd4a8365a643ac588dab4cf234a190c7f6c88c9f6dd6ffe00837661b7"
 
 [[package]]
-name = "escil"
-version = "0.1.0"
-dependencies = [
- "nusb",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "escil-cli"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "escil",
- "escil-roll",
- "filmscan",
- "jpeg-encoder",
- "toml",
-]
-
-[[package]]
-name = "escil-gui"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "eframe",
- "egui_kittest",
- "escil",
- "escil-roll",
- "filmscan",
- "rfd",
- "serde",
- "toml",
-]
-
-[[package]]
-name = "escil-roll"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "escil",
- "filmscan",
- "jpeg-encoder",
- "toml",
- "toml_edit",
-]
-
-[[package]]
 name = "euclid"
 version = "0.22.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2853,6 +2804,55 @@ name = "plain"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
+
+[[package]]
+name = "plenka-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "filmscan",
+ "jpeg-encoder",
+ "plenka-epson",
+ "plenka-roll",
+ "toml",
+]
+
+[[package]]
+name = "plenka-epson"
+version = "0.1.0"
+dependencies = [
+ "nusb",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "plenka-gui"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "eframe",
+ "egui_kittest",
+ "filmscan",
+ "plenka-epson",
+ "plenka-roll",
+ "rfd",
+ "serde",
+ "toml",
+]
+
+[[package]]
+name = "plenka-roll"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "filmscan",
+ "jpeg-encoder",
+ "plenka-epson",
+ "toml",
+ "toml_edit",
+]
 
 [[package]]
 name = "png"

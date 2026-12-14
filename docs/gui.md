@@ -1,4 +1,4 @@
-# A graphical interface for escil
+# A graphical interface for plenka
 
 Design notes, December 2026. Nothing here is built yet; the order of
 work is at the end.
@@ -9,12 +9,12 @@ Scanning a roll of negatives, not one picture at a time. VueScan and
 Epson Scan are built around a single preview and a single image: the
 user frames it, sets it, scans it, and starts again. A roll is different:
 its frames share a film, a development and a camera, and they should be
-rendered alike. escil already works that way on the command line
+rendered alike. plenka already works that way on the command line
 (`scan-frames`, the roll analysis, the contact sheet); the interface
 should make that workflow quick and visible.
 
 Decided:
-- **egui** (eframe, wgpu backend), in Rust, sharing `escil-roll` and
+- **egui** (eframe, wgpu backend), in Rust, sharing `plenka-roll` and
   `filmscan` with the command line.
 - **Linux, macOS and Windows.** A native look is welcome but not needed:
   it must be functional and pleasant to use.
@@ -77,11 +77,11 @@ darker than its neighbours shows at a glance.
 ## Architecture
 
 ```
-escil (driver)   filmscan (processing)
-        \             /
-         escil-roll (rolls: settings, scanning, conversion, outputs)
+plenka-epson (driver)   filmscan (processing)
+           \              /
+         plenka-roll (rolls: settings, scanning, conversion, outputs)
           /                 \
-   escil-cli (escil)     escil-gui (egui)
+   plenka-cli (plenka)     plenka-gui (egui)
 ```
 
 - **One code path.** Whatever the command line does, the interface does
@@ -93,7 +93,7 @@ escil (driver)   filmscan (processing)
   `NN-ir.tiff`), `roll.toml` (information), and a settings file next to
   it: the roll's settings and each frame's overrides, with the frames'
   geometry (crop, rotation). The command line can read it too, so a roll
-  set up in the interface converts the same with `escil convert`.
+  set up in the interface converts the same with `plenka convert`.
 - **Previews.** Opening a roll loads each frame reduced (about 1000 px)
   and keeps what the settings do not change: the cleaned planes, the
   borders, the side densities. The roll analysis runs once on them. A
@@ -103,11 +103,11 @@ escil (driver)   filmscan (processing)
 - **Colour.** Previews are shown as sRGB. Display profiles can come
   later (the positives already carry their ICC profiles).
 
-## What escil-roll needs first
+## What plenka-roll needs first
 
 In this order; each step keeps the command line's outputs byte-identical.
 
-1. **Done: the roll code is a library** (`escil-roll`, December 2026).
+1. **Done: the roll code is a library** (`plenka-roll`, December 2026).
 2. **Done: progress as events** (`progress.rs`). Work functions take a
    `&dyn Report` and send it `Event`s: a line of the report, a frame
    reached in a pass, a positive written, a transfer's percentage. The
@@ -125,7 +125,7 @@ In this order; each step keeps the command line's outputs byte-identical.
    adding one only re-runs `analyse_roll`, which is fast
    (`Collector::merge`).
 4. **Done: settings as data** (`settings_file.rs`). `ConvertArgs` has
-   `Default` (the command line's). The settings file, `escil.toml` next
+   `Default` (the command line's). The settings file, `plenka.toml` next
    to the scans, holds the roll's options by their long names and
    `[frames.N]` tables of a frame's own (render options only); values go
    through the command line's parsers, not serde, so the checks and the
@@ -149,10 +149,10 @@ Then the interface itself, screen by screen in the order of the workflow,
 starting with the light table on a roll already scanned (no hardware
 needed), then the holder and the scan queue.
 
-**Begun:** `escil-gui` (eframe 0.38, without craft-ui, which pins egui
+**Begun:** `plenka-gui` (eframe 0.38, without craft-ui, which pins egui
 0.36 and brings the Craft suite's identity) opens a roll's folder,
 measures its frames in the background and shows them on a light table;
-roll and frame settings are edited, saved to `escil.toml` and exported.
+roll and frame settings are edited, saved to `plenka.toml` and exported.
 Since then: the frame view (full size, zoom and pan, the negative with
 the crop outlined), the roll information (`roll.toml`), and scanning: the
 holder's preview with the frames found, corrected by hand (moved,

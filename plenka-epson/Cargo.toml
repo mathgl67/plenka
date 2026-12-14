@@ -1,0 +1,14 @@
+[package]
+name = "plenka-epson"
+description = "Open-source driver library for Epson scanners (ESC/I, ESC/I-2)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+# transport::mock, the scripted transport, for the tests of other crates.
+mock = []
+
+[dependencies]
+nusb.workspace = true
+thiserror.workspace = true

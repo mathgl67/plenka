@@ -4,8 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-escil is a Rust driver and film-scanning tool for Epson scanners, written
-without SANE. Development targets the Perfection V850 Pro (USB 04b8:0151,
+plenka (formerly escil) is a Rust film-scanning tool, written without
+SANE; its driver supports Epson scanners for now. Development targets the Perfection V850 Pro (USB 04b8:0151,
 the same scanner as the V800). The protocol code is ported from the
 LGPL-2.1 Epson Scan 2 sources, so the project is LGPL-2.1-or-later.
 - The Epson Scan 2 tarball is in `src/`, unpacked in
@@ -16,14 +16,14 @@ LGPL-2.1 Epson Scan 2 sources, so the project is LGPL-2.1-or-later.
 ## Commands
 
 ```sh
-cargo build --release                        # binary: target/release/escil
+cargo build --release                        # binary: target/release/plenka
 cargo test                                   # all crates
 cargo test -p filmscan midtone               # one test (substring of its name)
-cargo test -p escil-roll rendering_is_unchanged   # golden hashes of a synthetic roll
-cargo test -p escil-roll detection_on_the_sample  # frame detection on the captures/ previews
-cargo test --release -p escil-gui shots -- --ignored   # pictures of the interface in target/escil-gui-shots/
+cargo test -p plenka-roll rendering_is_unchanged   # golden hashes of a synthetic roll
+cargo test -p plenka-roll detection_on_the_sample  # frame detection on the captures/ previews
+cargo test --release -p plenka-gui shots -- --ignored   # pictures of the interface in target/plenka-gui-shots/
 cargo clippy --all-targets                   # keep it warning-free
-ESCIL_TRACE=1 target/release/escil info      # print every USB exchange
+PLENKA_TRACE=1 target/release/plenka info      # print every USB exchange
 ```
 
 - **Formatting:** do not run `cargo fmt` on whole crates. The code is
@@ -31,7 +31,7 @@ ESCIL_TRACE=1 target/release/escil info      # print every USB exchange
   only what you touch, by hand.
 - **Hardware:** commands that open the scanner (`info`, `scan`,
   `scan-frames`, `dev …`) need it plugged in and free. Only one program
-  can hold it: VueScan or a user's running escil make it busy.
+  can hold it: VueScan or a user's running plenka make it busy.
 - **Other people's processes:** never kill a process you did not start;
   ask the user to close it.
 
@@ -39,7 +39,7 @@ ESCIL_TRACE=1 target/release/escil info      # print every USB exchange
 
 Five crates (Cargo workspace):
 
-### `escil`: driver library
+### `plenka-epson`: Epson driver library
 
 - **`transport`:**
   - The `Transport` trait, and `Drain` (discard input, timeouts) for
@@ -49,7 +49,7 @@ Five crates (Cargo workspace):
   - `mock` (`transport/mock.rs`), the scripted transport used by
     tests (`Unsolicited` bytes for `drain`, `Silence` for a timeout).
     With the `mock` cargo
-    feature it is public: `escil-roll`'s tests use it, with
+    feature it is public: `plenka-roll`'s tests use it, with
     `scan_image_script`/`scan_ice_script` (a whole V850 scan exchange)
     and the captured `V850_FS_I`.
 - **`model`:** the `MODELS` table: USB PID → model, `CommandSet`, and
@@ -123,9 +123,9 @@ Five crates (Cargo workspace):
   rows in parallel (`par_rows`). `tone::local_gain` keeps its own guided
   fit (not byte-identical to `guided`).
 
-### `escil-roll`: rolls, shared by the command line and the GUI
+### `plenka-roll`: rolls, shared by the command line and the GUI
 
-Everything the `escil` command does besides parsing its command line, as
+Everything the `plenka` command does besides parsing its command line, as
 a library (the GUI is to use it too).
 - **`settings.rs`:** `ConvertArgs`, `ScanArgs`, `ScanFramesArgs`,
   `DetectArgs`, `DustArgs` and their types: the settings, which are also
@@ -139,7 +139,7 @@ a library (the GUI is to use it too).
   `scan_frame` per area (mm, `AreaMm`), then `convert_roll`. The frame
   list goes to the report (`frame_lines`). **`device.rs`:** opening the
   scanner; `scanner_lines` and `info` return text, notes go to the
-  report: nothing in `escil-roll` prints.
+  report: nothing in `plenka-roll` prints.
 - **`files.rs`:** a roll's file names: `-NN` scans, `-ir` passes,
   positives and previews told apart (`is_scan`), `frame_number`,
   `roll_scans`, `roll_prefix`.
@@ -168,8 +168,8 @@ a library (the GUI is to use it too).
   `RollFile` edits it as a `toml_edit` document (the GUI's Information tab).
 - **`xmp.rs`:** the XMP packet of each positive from `roll.toml` (tag 700
   in TIFF and DNG, APP1 in JPEG); standard properties, plus film and
-  development in escil's namespace.
-- **`settings_file.rs`:** `escil.toml`, the roll's settings: keys are
+  development in plenka's namespace.
+- **`settings_file.rs`:** `plenka.toml`, the roll's settings: keys are
   `convert`'s long option names, parsed by the same clap parsers
   (`Layer` → tokens → `ConvertArgs`; `ConvertArgs::default()` is the
   same). Defaults < file < command line (`Layer::given`) < `[frames.N]`
@@ -179,18 +179,18 @@ a library (the GUI is to use it too).
   with the detection's.
 - **`progress.rs`:** work reports through `&dyn Report` (`Event`s,
   `cancelled()`), never `eprintln!`; the CLI passes `Stderr`, which prints
-  what `escil` always printed. Transfers are `Event::Transfer { got,
+  what `plenka` always printed. Transfers are `Event::Transfer { got,
   total }` (bytes; `Stderr` rewrites one line). A cancelled job, scans
   included, ends with `Err(Cancelled)`; the CLI prints "Cancelled.".
 - **`testutil.rs`:** `tmp_dir(name)`, a `TmpDir` removed when the test
   ends.
 
-### `escil-cli`: the `escil` binary
+### `plenka-cli`: the `plenka` binary
 
-- **`main.rs`:** clap commands and dispatch to `escil-roll`.
-- **`dev.rs`:** protocol tools under `escil dev`.
+- **`main.rs`:** clap commands and dispatch to `plenka-roll`.
+- **`dev.rs`:** protocol tools under `plenka dev`.
 
-### `escil-gui`: the `escil-gui` interface (eframe/egui 0.38)
+### `plenka-gui`: the `plenka-gui` interface (eframe/egui 0.38)
 
 - **`work.rs`:** the work off the interface thread, results as `Msg`
   through a channel (`ToApp`, a `Report` that wakes the window):
@@ -204,7 +204,7 @@ a library (the GUI is to use it too).
   scan views), `information.rs` (`Info`), `tests.rs`.
   The light table, the roll's and the selected frame's
   settings (edited as `SettingsFile` tables, resolved on every change),
-  save to `escil.toml`, export. `settings_panel::CONTROLS` lists every
+  save to `plenka.toml`, export. `settings_panel::CONTROLS` lists every
   convert option with a control (kind, group, film it shows for); a new
   option gets a line there (`every_control_is_a_setting` checks the
   keys). Settings the measurement depends on (`REMEASURE`: crop, deskew,
@@ -225,7 +225,7 @@ a library (the GUI is to use it too).
   `work::scan_frames` (both on `scanning::preview`/`scan_frame`) through
   an `Opener` (`work::usb_scanner`, or a scripted scanner in the tests:
   `a_roll_scanned_from_the_interface`); areas edited by hand in mm; the
-  holder's black level and the format written to `escil.toml`, then the
+  holder's black level and the format written to `plenka.toml`, then the
   roll opened.
 - **`rects.rs`:** `canvas` (zoom and pan of an image; a main-button drag
   it `grabs` is left to the caller) and `Editor` (rectangles in mm moved,
@@ -241,9 +241,9 @@ a library (the GUI is to use it too).
 - **Tests:** `egui_kittest` runs the app without a window (`settle`
   steps it until the work is done). `a_frame_gets_its_own_exposure`
   clicks through the settings. `shots` (ignored) renders the window with
-  wgpu to `target/escil-gui-shots/*.png`, without a compositor. It uses
-  the roll in `ESCIL_GUI_ROLL`, else a synthetic one:
-  `ESCIL_GUI_ROLL=dir cargo test --release -p escil-gui shots -- --ignored`.
+  wgpu to `target/plenka-gui-shots/*.png`, without a compositor. It uses
+  the roll in `PLENKA_GUI_ROLL`, else a synthetic one:
+  `PLENKA_GUI_ROLL=dir cargo test --release -p plenka-gui shots -- --ignored`.
   Look at these PNGs after a change to the interface.
 - **Sliders** go through `slider()` (`SliderClamping::Edits`). egui's
   default rounds a value to the step when it is drawn, which counts as a
@@ -279,7 +279,8 @@ a library (the GUI is to use it too).
 tests, VueScan comparisons). Only the READMEs, `filetable.py` and
 `SHA256SUMS` are versioned.
 - Each folder's README gives the film, holder slot, frame areas, black
-  level, the escil commit and command, and the findings. Use these rolls
+  level, the commit and command (escil, plenka's former name, in the
+  older ones), and the findings. Use these rolls
   to check rendering changes.
 - New samples go in a dated folder with a README in the same style. Then
   run `python3 -I captures/filetable.py` and regenerate `SHA256SUMS`.
