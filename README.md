@@ -7,7 +7,7 @@
 [![crates.io](https://img.shields.io/crates/v/plenka.svg)](https://crates.io/crates/plenka)
 [![docs.rs](https://img.shields.io/docsrs/plenka-epson?label=docs.rs)](https://docs.rs/plenka-epson)
 [![User guide](https://img.shields.io/badge/user%20guide-en%20%7C%20fr-blue)](https://mathgl67.github.io/plenka/)
-[![License: LGPL-2.1-or-later](https://img.shields.io/crates/l/plenka.svg)](COPYING)
+[![License: LGPL-2.1-or-later](https://img.shields.io/badge/license-LGPL--2.1--or--later-blue.svg)](COPYING)
 [![MSRV](https://img.shields.io/badge/rustc-1.96%2B-orange.svg)](https://www.rust-lang.org)
 
 Open-source film scanning, starting with Epson scanners: without SANE
