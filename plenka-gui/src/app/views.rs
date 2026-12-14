@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! The central views: the light table, and one frame large (the
 //! positive at full size, or the negative with the picture's place).
 

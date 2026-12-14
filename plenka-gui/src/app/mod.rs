@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! The window: a roll's light table, its settings and the selected frame's.
 //!
 //! - this module: the state, the work's messages, the top bar, saving

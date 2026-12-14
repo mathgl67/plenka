@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! Protocol exploration and test tools.
 
 use plenka_roll::device::*;

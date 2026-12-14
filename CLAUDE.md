@@ -211,7 +211,7 @@ a library (the GUI is to use it too).
 - **`testutil.rs`:** `tmp_dir(name)`, a `TmpDir` removed when the test
   ends.
 
-### `plenka-cli`: the `plenka` binary
+### `plenka-cli/`: the `plenka` crate and binary
 
 - **`main.rs`:** clap commands and dispatch to `plenka-roll`.
 - **`dev.rs`:** protocol tools under `plenka dev`.
@@ -324,7 +324,7 @@ a library (the GUI is to use it too).
 - **Sliders** go through `slider()` (`SliderClamping::Edits`). egui's
   default rounds a value to the step when it is drawn, which counts as a
   change and would write a setting nobody set.
-- **Logo:** `assets/logo.svg`; `assets/logo-256.png` (the window icon,
+- **Logo:** `assets/logo.svg`; `plenka-gui/assets/logo-256.png` (the window icon,
   `main.rs`), `book/theme/favicon.{svg,png}` and the books'
   `images/logo.svg` are made from it (`magick -background none`).
 - On a locked screen the compositor stops asking for frames: the window
@@ -376,13 +376,25 @@ tests, VueScan comparisons). Only the READMEs, `filetable.py` and
   change, after checking it on these rolls. The hashes are checked on
   Linux only: macOS and Windows maths libraries differ in the last bit.
 - **CI** (`.github/workflows/ci.yml`): build and tests on Linux, macOS
-  and Windows, clippy on Linux.
+  and Windows, clippy on Linux, coverage (cargo-llvm-cov, sent to
+  Codecov) and `cargo package --workspace`.
 - **Detection check:** `detection_on_the_sample_rolls_is_unchanged`
   (`scanning.rs`) runs frame detection on each roll's preview and
   compares with the areas in its README. Where `captures/` is absent it
   skips the rolls and passes.
 
 ## Repository rules
+
+- **License headers:** every `.rs` file starts with
+  `// SPDX-License-Identifier: LGPL-2.1-or-later` and
+  `// Copyright (C) 2026 mathgl67`; code ported from Epson Scan 2 adds a
+  line crediting SEIKO EPSON. A new file gets the same.
+- **crates.io:** the five crates publish together (one workspace
+  version; path dependencies carry `version`). Each crate has a `COPYING`
+  symlink and a README (the binaries use the root one). CI runs
+  `cargo package --workspace`; files read with `include_bytes!` must be
+  inside their crate. Publish in dependency order: `filmscan`,
+  `plenka-epson`, `plenka-roll`, `plenka`, `plenka-gui`.
 
 - **Commits:** `git commit --no-gpg-sign` (the user's rule). Keep the
   co-author trailer.

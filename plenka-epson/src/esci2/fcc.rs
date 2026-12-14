@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+// Ported from Epson Scan 2, Copyright (C) SEIKO EPSON Corporation (LGPL-2.1).
+
 //! Four-character codes, the keys and enum values of ESC/I-2.
 
 use std::fmt;

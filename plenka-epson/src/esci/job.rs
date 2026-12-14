@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+// Ported from Epson Scan 2, Copyright (C) SEIKO EPSON Corporation (LGPL-2.1).
+
 //! High-level scan requests for ESC/I scanners (subset of `CESCIAccessor`).
 
 use super::types::{gamma_channel, option_control, ExtIdentity, ScanParameters};

@@ -33,7 +33,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build
-        run: cargo build --release --locked -p plenka-cli -p plenka-gui
+        run: cargo build --release --locked -p plenka -p plenka-gui
       - name: Package
         shell: bash
         run: |

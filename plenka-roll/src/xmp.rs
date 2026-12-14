@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! XMP packet of a positive: what `roll.toml` says about its frame, in the
 //! standard properties photo software reads (Lightroom, darktable,
 //! digiKam, exiftool…), plus the film and development details in plenka's

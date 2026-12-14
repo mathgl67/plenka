@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+// Ported from Epson Scan 2, Copyright (C) SEIKO EPSON Corporation (LGPL-2.1).
+
 //! ESC/I-2 primitive encoding.
 //!
 //! Every primitive is a multiple of 4 bytes, tagged by its first byte:

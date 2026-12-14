@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+// Ported from Epson Scan 2, Copyright (C) SEIKO EPSON Corporation (LGPL-2.1).
+
 //! ESC/I-2 command layer (port of `CESCI2Command`).
 //!
 //! A session is a sequence of modes. `FS Y` enters inquiry mode, `FS X`

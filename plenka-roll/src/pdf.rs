@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! Minimal PDF writer: pages of JPEG images and Helvetica text, which is
 //! what a contact sheet needs. Text uses the standard Helvetica fonts
 //! (every PDF reader has them) in WinAnsiEncoding, so French accents

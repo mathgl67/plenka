@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+// Ported from Epson Scan 2, Copyright (C) SEIKO EPSON Corporation (LGPL-2.1).
+
 //! Rule-driven parsing of ESC/I-2 replies into a tree of values.
 //!
 //! A reply is a flat stream of primitives; the grammar of what follows each

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! Scanning: previews, frame detection, scans with or without infrared.
 
 use crate::convert::{convert_roll, infrared_defects, report_dirt, Dirt, RollFrame};

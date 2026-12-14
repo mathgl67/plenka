@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! The work done off the interface thread: measuring the frames of a roll
 //! (with their reduced copies), rendering previews, exporting. Results come
 //! back as [`Msg`]s; each job is stopped by its own flag or generation.

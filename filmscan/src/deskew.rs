@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! Straightening a frame scanned askew (`--deskew`).
 //!
 //! The picture's edges, where the camera's gate stopped the light, are

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! Minimal ICC v2 display profiles for the sRGB-encoded positives: sRGB
 //! (primaries Bradford-adapted to D50, as ICC profiles require) and a gray
 //! profile with the same tone curve, so viewers and editors read the files

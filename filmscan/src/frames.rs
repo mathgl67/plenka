@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! Find film strips and frames in a transmission preview.
 //!
 //! Works on a linear luminance image of a whole holder area:

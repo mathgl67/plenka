@@ -1,6 +1,14 @@
-<img src="assets/logo.svg" alt="" width="128" height="128" align="right">
+<img src="https://raw.githubusercontent.com/mathgl67/plenka/main/assets/logo.svg" alt="" width="128" height="128" align="right">
 
 # plenka
+
+[![CI](https://github.com/mathgl67/plenka/actions/workflows/ci.yml/badge.svg)](https://github.com/mathgl67/plenka/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/mathgl67/plenka/graph/badge.svg)](https://codecov.io/gh/mathgl67/plenka)
+[![crates.io](https://img.shields.io/crates/v/plenka.svg)](https://crates.io/crates/plenka)
+[![docs.rs](https://img.shields.io/docsrs/plenka-epson?label=docs.rs)](https://docs.rs/plenka-epson)
+[![User guide](https://img.shields.io/badge/user%20guide-en%20%7C%20fr-blue)](https://mathgl67.github.io/plenka/)
+[![License: LGPL-2.1-or-later](https://img.shields.io/crates/l/plenka.svg)](COPYING)
+[![MSRV](https://img.shields.io/badge/rustc-1.96%2B-orange.svg)](https://www.rust-lang.org)
 
 Open-source film scanning, starting with Epson scanners: without SANE
 and without Epson's driver. Written in Rust from the ESC/I protocol as Epson Scan 2's
@@ -37,13 +45,13 @@ What it does:
 
 ## Workspace
 
-| Crate | |
-|---|---|
-| `plenka-epson` | the Epson driver library: USB transport, ESC/I and ESC/I-2 |
-| `filmscan` | hardware-independent processing: frame detection, negative conversion, infrared cleaning, dust |
-| `plenka-roll` | rolls: scanning, conversion, outputs, contact sheet; shared by the command and the interface |
-| `plenka-cli` | the `plenka` command |
-| `plenka-gui` | the `plenka-gui` interface (egui), early: the light table of a scanned roll |
+| Crate | | |
+|---|---|---|
+| [`plenka-epson`](https://crates.io/crates/plenka-epson) | the Epson driver library: USB transport, ESC/I and ESC/I-2 | [docs](https://docs.rs/plenka-epson) |
+| [`filmscan`](https://crates.io/crates/filmscan) | hardware-independent processing: frame detection, negative conversion, infrared cleaning, dust | [docs](https://docs.rs/filmscan) |
+| [`plenka-roll`](https://crates.io/crates/plenka-roll) | rolls: scanning, conversion, outputs, contact sheet; shared by the command and the interface | [docs](https://docs.rs/plenka-roll) |
+| [`plenka`](https://crates.io/crates/plenka) (`plenka-cli/`) | the `plenka` command | |
+| [`plenka-gui`](https://crates.io/crates/plenka-gui) | the `plenka-gui` interface (egui) | |
 
 ## Install
 
@@ -52,14 +60,15 @@ Silicon) and Windows (x86_64), with both programs, `plenka` and
 `plenka-gui`. Or build them:
 
 ```sh
-cargo build --release          # binaries: target/release/plenka, plenka-gui
+cargo install plenka plenka-gui   # from crates.io
+cargo build --release             # or from a checkout: target/release/plenka, plenka-gui
 ```
 
 Then give plenka access to the scanner, and check with `plenka list`
 (it should show the scanner) and `plenka info` (it should answer).
 
-- **Linux:** install the udev rule (it is in the archive), then unplug
-  and replug the scanner:
+- **Linux:** install the udev rule (in the archive, or `udev/` in the
+  repository), then unplug and replug the scanner:
 
   ```sh
   sudo cp udev/60-plenka.rules /etc/udev/rules.d/ && sudo udevadm control --reload
@@ -119,4 +128,4 @@ nothing helps, switch the scanner off and on.
 ## License
 
 LGPL-2.1-or-later (`COPYING`), like the Epson Scan 2 sources the
-protocol code is based on.
+protocol code is based on. Each source file carries an SPDX header.

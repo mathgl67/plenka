@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! The keyboard on the roll's screen: through the frames, the active
 //! setting moved, a frame turned, a frame's settings copied to another; and
 //! the help that lists the keys and what the mouse does. On any screen, the

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! Sharpening (`--sharpen`): an unsharp mask on the positive's luminance.
 //!
 //! The detail is the luminance minus a Gaussian blur of it; `amount` times

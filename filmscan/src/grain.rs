@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! Grain and noise reduction (`--grain`, `--color-noise`) on the positive.
 //!
 //! The picture is split into luminance and two color differences (red and

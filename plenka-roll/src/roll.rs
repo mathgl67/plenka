@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! What the photographer knows about a roll: an optional TOML file
 //! (`roll.toml` next to the scans) with the camera, film, development…
 //! Every field is optional. `[frames.N]` tables add or override fields for

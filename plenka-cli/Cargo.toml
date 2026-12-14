@@ -1,9 +1,16 @@
 [package]
-name = "plenka-cli"
-description = "Command-line tool for plenka"
+name = "plenka"
+description = "Film scanning for Epson scanners without SANE: frame detection, infrared cleaning, negative conversion (the plenka command)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "../README.md"
+keywords = ["film", "scanner", "negative", "epson", "photography"]
+categories = ["command-line-utilities", "multimedia::images", "hardware-support"]
 
 [[bin]]
 name = "plenka"

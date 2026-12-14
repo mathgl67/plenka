@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! The Information tab: what is known about the roll and its frames
 //! (`roll.toml`).
 

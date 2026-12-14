@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! The interface's language: English, or French from `i18n/fr.toml`.
 //!
 //! A text shown is written in English in the code, through [`tr!`] (a

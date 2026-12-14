@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! Looking at an image (zoom and pan), and rectangles in mm over it:
 //! moved, their edges dragged, drawn on empty space. The holder's frames
 //! on the Scan screen, a frame's picture in the Negative view.

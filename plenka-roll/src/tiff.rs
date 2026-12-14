@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! Minimal baseline TIFF writer: uncompressed, little-endian, one strip.
 //! Enough for 8/16-bit gray and RGB. Files over 4 GiB would need BigTIFF.
 

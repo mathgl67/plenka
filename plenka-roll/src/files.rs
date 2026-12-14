@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! The files of a roll, by name: the frame scans (`<roll>-NN.tiff`),
 //! their infrared passes (`-ir`), the previews (`-preview`), the
 //! positives (`-positive`, and reduced copies `-positive-<PX>`).

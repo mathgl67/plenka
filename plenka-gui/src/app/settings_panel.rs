@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! The Settings tab: the roll's settings, the selected frame's, the
 //! export's (all written to `plenka.toml`).
 //!

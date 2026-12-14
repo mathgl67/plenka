@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! Local tone (`--local`): large bright and dark areas brought towards
 //! middle grey, as a printer dodges and burns. A white interior keeps its
 //! texture, a room seen against a window opens up, and the window keeps

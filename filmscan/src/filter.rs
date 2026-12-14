@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! Image filters shared by the processing: box means, the guided filter,
 //! running min/max, quantiles, and masks (dilation, inpainting).
 //! Rows are filtered in parallel; columns by transposing.

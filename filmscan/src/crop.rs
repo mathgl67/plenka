@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! Where the picture is in a frame scan.
 //!
 //! `scan-frames` scans each frame with a margin, so its edges show what

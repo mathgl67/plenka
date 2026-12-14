@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! Scripted transport for tests: checks writes and plays back replies.
 //! Also built with the `mock` feature, for the tests of other crates.
 

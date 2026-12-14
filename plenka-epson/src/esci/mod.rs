@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+// Ported from Epson Scan 2, Copyright (C) SEIKO EPSON Corporation (LGPL-2.1).
+
 //! Legacy ESC/I command layer with `FS` extended commands (port of
 //! `CESCICommand`). Used by the Perfection V700/V750/V800/V850 and other
 //! level B7/B8 scanners.

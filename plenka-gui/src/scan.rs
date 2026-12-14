@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! Scanning a roll: the holder's preview, the frames found on it (moved,
 //! resized, added or removed by hand), then each frame scanned into the
 //! roll's folder, numbered on after the scans already there.

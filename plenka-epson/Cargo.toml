@@ -4,6 +4,13 @@ description = "Open-source driver library for Epson scanners (ESC/I, ESC/I-2)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["epson", "scanner", "esci", "usb", "driver"]
+categories = ["hardware-support", "multimedia::images"]
 
 [features]
 # transport::mock, the scripted transport, for the tests of other crates.
@@ -12,3 +19,6 @@ mock = []
 [dependencies]
 nusb.workspace = true
 thiserror.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true

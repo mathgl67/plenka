@@ -6,7 +6,14 @@ Each [release on GitHub](https://github.com/mathgl67/plenka/releases) has
 archives for Linux (x86_64), macOS (Apple Silicon) and Windows (x86_64),
 with both programs, `plenka` and `plenka-gui`.
 
-To build them from the sources instead, with a recent Rust toolchain:
+To build them from the sources instead (Rust 1.96 or later), install
+them from crates.io:
+
+```sh
+cargo install plenka plenka-gui
+```
+
+or build a checkout:
 
 ```sh
 git clone https://github.com/mathgl67/plenka

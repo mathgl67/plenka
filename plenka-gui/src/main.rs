@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! plenka-gui: the film interface. For now, the light table of a roll
 //! already scanned: its frames rendered with the roll's settings, which
 //! are edited here, saved in the roll's `plenka.toml` and exported as
@@ -25,7 +28,7 @@ fn main() -> eframe::Result {
             .with_inner_size([1400.0, 900.0])
             .with_title("plenka")
             .with_app_id("plenka")
-            .with_icon(eframe::icon_data::from_png_bytes(include_bytes!("../../assets/logo-256.png")).expect("the logo is a PNG")),
+            .with_icon(eframe::icon_data::from_png_bytes(include_bytes!("../assets/logo-256.png")).expect("the logo is a PNG")),
         ..Default::default()
     };
     eframe::run_native("plenka", options, Box::new(|cc| Ok(Box::new(app::App::new(cc, dir)))))

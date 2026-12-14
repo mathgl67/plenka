@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! Negative to positive conversion, B&W and color.
 //!
 //! Works in density, the film's natural space:

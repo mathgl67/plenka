@@ -1,9 +1,16 @@
 [package]
 name = "filmscan"
-description = "Film scan processing: negative conversion, IR dust removal (hardware-independent)"
+description = "Film scan processing: frame detection, negative conversion, infrared dust removal, crop, deskew (hardware-independent)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["film", "negative", "scanning", "image-processing", "photography"]
+categories = ["multimedia::images", "graphics"]
 
 [dependencies]
 rayon.workspace = true

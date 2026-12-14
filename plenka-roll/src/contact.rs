@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! Contact sheet: the positives of a roll on one A4 page, as on the film
 //! (one row per strip, frame 1 on the left, not rotated), at real size
 //! when they fit, with what `roll.toml` says about the roll and each frame,

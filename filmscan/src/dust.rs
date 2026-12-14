@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! Dust and speck removal without an infrared channel (silver B&W film).
 //!
 //! Works on a positive where dust is brighter than its surroundings (dust

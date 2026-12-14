@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! What scanning and conversion report while they work, and how they are
 //! stopped.
 //!

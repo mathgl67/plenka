@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! A roll's settings history: copies of `plenka.toml` and `roll.toml` kept
 //! in `.plenka/history/` in the roll's folder, one folder per version.
 //!

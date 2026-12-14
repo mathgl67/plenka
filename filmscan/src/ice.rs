@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
 //! Infrared dust and scratch removal (the idea behind Digital ICE).
 //!
 //! Color film dyes are nearly transparent to infrared, so the infrared
