@@ -273,7 +273,8 @@ a library (the GUI is to use it too).
   Compare (C): `FrameView::before`, what the view showed (`on_screen`:
   the render, or the preview) when the first change came (`keep_before`,
   from `App::changed`), drawn left of a split you drag; textures shared,
-  nothing rendered again; cleared on another frame or when the view closes.
+  nothing rendered again (each render carries its `work::Orient`, mirror
+  and quarter turns: the before is drawn turned to the after's); cleared on another frame or when the view closes.
   eframe's storage keeps `Remembered`: recent rolls (the Recent menu),
   the scan's `Choices`, the language and the theme (`theme_toggle`, a
   painted sun or moon; the "?" menu also has the system's; `style` sets

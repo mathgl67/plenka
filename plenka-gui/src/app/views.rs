@@ -24,6 +24,9 @@ pub(super) struct DetailView {
     pub(super) per_full: f32,
     pub(super) width: usize,
     pub(super) height: usize,
+    /// How it is turned and mirrored: the before of Compare is drawn
+    /// turned to the frame as it is now.
+    pub(super) orient: work::Orient,
     /// Level `k`, the frame halved `k` times: its tiles, placed in that
     /// level's pixels.
     pub(super) levels: Vec<Vec<(egui::Rect, egui::TextureHandle)>>,
@@ -120,19 +123,32 @@ const SPLIT_GRAB: f32 = 8.0;
 
 /// Paint `d` at `scale` (points per pixel of the full-size frame), centred
 /// on `center`: the smallest of its levels still as fine as the screen.
-fn paint_detail(painter: &egui::Painter, d: &DetailView, center: egui::Pos2, scale: f32, ppp: f32) {
-    let img = egui::Rect::from_center_size(center, egui::vec2(d.width as f32, d.height as f32) / d.per_full * scale);
+/// Draw `d` centered on `center`, turned to `to` (the orientation of what
+/// it is compared with) if it is not.
+fn paint_detail(painter: &egui::Painter, d: &DetailView, to: work::Orient, center: egui::Pos2, scale: f32, ppp: f32) {
+    let half = egui::vec2(d.width as f32, d.height as f32) / d.per_full * scale / 2.0;
     let scale = scale / d.per_full;
     let mut k = 0;
     while k + 1 < d.levels.len() && 0.5f32.powi(k as i32 + 1) >= scale * ppp {
         k += 1;
     }
     let s = scale * (1u32 << k) as f32;
-    for (at, t) in &d.levels[k] {
-        let r = egui::Rect::from_min_size(img.min + at.min.to_vec2() * s, at.size() * s);
-        if painter.clip_rect().intersects(r) {
-            painter.image(t.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+    let t = d.orient.towards(to);
+    // A point of `d`, from its center, to the screen.
+    let place = |p: egui::Vec2| center + egui::vec2(t[0][0] as f32 * p.x + t[0][1] as f32 * p.y, t[1][0] as f32 * p.x + t[1][1] as f32 * p.y);
+    for (at, tex) in &d.levels[k] {
+        let r = egui::Rect::from_min_size((at.min.to_vec2() * s - half).to_pos2(), at.size() * s);
+        let corners = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()].map(|p| place(p.to_vec2()));
+        if !painter.clip_rect().intersects(egui::Rect::from_points(&corners)) {
+            continue;
         }
+        let mut mesh = egui::Mesh::with_texture(tex.id());
+        for (p, uv) in corners.into_iter().zip([egui::pos2(0.0, 0.0), egui::pos2(1.0, 0.0), egui::pos2(1.0, 1.0), egui::pos2(0.0, 1.0)]) {
+            mesh.vertices.push(egui::epaint::Vertex { pos: p, uv, color: egui::Color32::WHITE });
+        }
+        mesh.add_triangle(0, 1, 2);
+        mesh.add_triangle(0, 2, 3);
+        painter.add(mesh);
     }
 }
 
@@ -362,7 +378,7 @@ impl App {
         let [w, h] = t.resolution();
         let at = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w as f32, h as f32));
         let per_full = whole.width as f32 / whole.scan.0 as f32;
-        Some(DetailView { index: i, generation: f.shown, edge: Some(w.max(h)), per_full, width: w, height: h, levels: vec![vec![(at, t.clone())]] })
+        Some(DetailView { index: i, generation: f.shown, edge: Some(w.max(h)), per_full, width: w, height: h, orient: f.orient, levels: vec![vec![(at, t.clone())]] })
     }
     /// Keep what the frame view shows as the frame before the changes,
     /// unless it keeps one already.
@@ -485,8 +501,8 @@ impl App {
                 let x = split_x(img, self.view.split);
                 let left = painter.with_clip_rect(area.intersect(egui::Rect::everything_left_of(x)));
                 let right = painter.with_clip_rect(area.intersect(egui::Rect::everything_right_of(x)));
-                paint_detail(&left, b, img.center(), scale, ppp);
-                paint_detail(&right, &now, img.center(), scale, ppp);
+                paint_detail(&left, b, now.orient, img.center(), scale, ppp);
+                paint_detail(&right, &now, now.orient, img.center(), scale, ppp);
                 let (top, bottom) = (seen.min.y.max(area.min.y), seen.max.y.min(area.max.y));
                 let near = resp.hover_pos().is_some_and(|p| (p.x - x).abs() <= SPLIT_GRAB);
                 if near || self.view.splitting {
@@ -498,7 +514,7 @@ impl App {
                 tag(&right, egui::pos2(x + 8.0, top + 8.0), egui::Align2::LEFT_TOP, tr!("after"));
             }
             None => {
-                paint_detail(&painter, &now, img.center(), scale, ppp);
+                paint_detail(&painter, &now, now.orient, img.center(), scale, ppp);
                 if self.view.compare {
                     tag(&painter, area.center_top() + egui::vec2(0.0, 8.0), egui::Align2::CENTER_TOP, tr!("no change yet: before and after once a setting changes"));
                 }

@@ -37,7 +37,7 @@ pub enum Msg {
     /// size (None).
     Detail { index: usize, generation: u64, edge: Option<usize>, result: Result<Detail, String> },
     /// A frame's preview; generation 0 is the frame alone, before the roll.
-    Preview { index: usize, generation: u64, image: egui::ColorImage },
+    Preview { index: usize, generation: u64, image: egui::ColorImage, orient: Orient },
     /// The export reached frame `index` of `count` in `pass`.
     ExportFrame { pass: Pass, index: usize, count: usize },
     /// The export finished: how dusty each frame is, where measured.
@@ -145,13 +145,52 @@ impl Report for Stale<'_> {
     }
 }
 
+/// How a positive is turned: mirrored left-right, then turned clockwise a
+/// number of quarter turns, as `convert::render` does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Orient {
+    pub mirror: bool,
+    pub quarters: u8,
+}
+
+impl Orient {
+    pub fn new(mirror: bool, degrees: u16) -> Orient {
+        Orient { mirror, quarters: (degrees / 90 % 4) as u8 }
+    }
+
+    /// As a matrix on coordinates from the picture's center, y down.
+    fn matrix(self) -> [[i32; 2]; 2] {
+        let mut m = if self.mirror { [[-1, 0], [0, 1]] } else { [[1, 0], [0, 1]] };
+        for _ in 0..self.quarters {
+            // A quarter turn clockwise: (x, y) to (-y, x).
+            m = [[-m[1][0], -m[1][1]], [m[0][0], m[0][1]]];
+        }
+        m
+    }
+
+    /// What turns a picture oriented as `self` into one oriented as `to`
+    /// (the same render, mirrored or turned since), as a matrix on
+    /// coordinates from the picture's center, y down.
+    pub fn towards(self, to: Orient) -> [[i32; 2]; 2] {
+        let (a, b) = (to.matrix(), self.matrix());
+        // `to` times `self` inverted (transposed: these are orthogonal).
+        let mut t = [[0; 2]; 2];
+        for (r, row) in t.iter_mut().enumerate() {
+            for (c, v) in row.iter_mut().enumerate() {
+                *v = a[r][0] * b[c][0] + a[r][1] * b[c][1];
+            }
+        }
+        t
+    }
+}
+
 /// Render the preview of `frame` (index `i` in `roll`'s frames).
-fn preview(frame: &RollFrame, i: usize, m: &Measured, proxy: &Proxy, roll: &RollAnalysis, a: &ConvertArgs, r: &dyn Report) -> anyhow::Result<egui::ColorImage> {
+fn preview(frame: &RollFrame, i: usize, m: &Measured, proxy: &Proxy, roll: &RollAnalysis, a: &ConvertArgs, r: &dyn Report) -> anyhow::Result<(egui::ColorImage, Orient)> {
     let fa = preview_args(frame.args.as_ref().unwrap_or(a));
     let an = convert::with_own_exposure(roll.of_frame(i), frame);
     let number = plenka_roll::files::frame_number(&frame.input, i);
     let out = convert::render(proxy.frame(proxy.picture(&fa, roll, m)), &an, roll.rotations[i], OutFormat::Tiff, &fa, number, r)?;
-    Ok(egui::ColorImage::from_rgb([out.width, out.height], &rgb(out)?))
+    Ok((egui::ColorImage::from_rgb([out.width, out.height], &rgb(out)?), Orient::new(fa.mirror, roll.rotations[i])))
 }
 
 /// A rendered frame's pixels, 8-bit RGB.
@@ -175,6 +214,7 @@ const TILE: usize = 2048;
 pub struct Detail {
     pub width: usize,
     pub height: usize,
+    pub orient: Orient,
     /// Level `k` is the frame halved `k` times, cut in tiles: each tile's
     /// place (pixels of that level) and its image.
     pub levels: Vec<Vec<([usize; 2], egui::ColorImage)>>,
@@ -214,14 +254,14 @@ fn tiles(rgb: &[u8], w: usize, h: usize) -> Vec<([usize; 2], egui::ColorImage)> 
 }
 
 impl Detail {
-    fn new(rgb: Vec<u8>, width: usize, height: usize, smallest: usize) -> Detail {
+    fn new(rgb: Vec<u8>, width: usize, height: usize, orient: Orient, smallest: usize) -> Detail {
         let mut levels = vec![tiles(&rgb, width, height)];
         let (mut img, mut w, mut h) = (rgb, width, height);
         while w.max(h) / 2 >= smallest {
             (img, w, h) = halve(&img, w, h);
             levels.push(tiles(&img, w, h));
         }
-        Detail { width, height, levels }
+        Detail { width, height, orient, levels }
     }
 }
 
@@ -357,7 +397,7 @@ fn view_render(r: ViewRequest, kept: &mut Option<Kept>, asked: &Mutex<Asked>) ->
         let number = plenka_roll::files::frame_number(&r.item.frame.input, r.k);
         let out = convert::render(proxy.frame(proxy.picture(&fa, &r.roll, &r.item.measured)), &an, r.roll.rotations[r.k], OutFormat::Tiff, &fa, number, &report)?;
         let (w, h) = (out.width, out.height);
-        Ok(Detail::new(rgb(out)?, w, h, PROXY_EDGE))
+        Ok(Detail::new(rgb(out)?, w, h, Orient::new(fa.mirror, r.roll.rotations[r.k]), PROXY_EDGE))
     })();
     match result {
         Err(e) if superseded(&e) => None,
@@ -387,7 +427,7 @@ pub fn measure(frames: Vec<(usize, RollFrame)>, a: ConvertArgs, round: u64, to: 
                                     .and_then(|roll| preview(f, 0, &m, &proxy, &roll, &a, &Quiet));
                                 to.send(Msg::Measured { round, index, measured: Arc::new(m), proxy: Arc::new(proxy) });
                                 match alone {
-                                    Ok(image) => to.send(Msg::Preview { index, generation: 0, image }),
+                                    Ok((image, orient)) => to.send(Msg::Preview { index, generation: 0, image, orient }),
                                     Err(e) => to.send(Msg::Line(format!("{}: {e:#}", f.input.display()))),
                                 }
                             }
@@ -441,7 +481,7 @@ pub fn render(items: Vec<Item>, a: ConvertArgs, generation: u64, current: Arc<At
                         let k = todo[n];
                         let it = &items[k];
                         match preview(&it.frame, k, &it.measured, &it.proxy, &roll, &a, &Stale { current: &current, generation }) {
-                            Ok(image) => to.send(Msg::Preview { index: it.index, generation, image }),
+                            Ok((image, orient)) => to.send(Msg::Preview { index: it.index, generation, image, orient }),
                             Err(e) if e.downcast_ref::<Cancelled>().is_some() => break,
                             Err(e) => to.send(Msg::Line(format!("{}: {e:#}", it.frame.input.display()))),
                         }
@@ -544,6 +584,34 @@ mod tests {
     use std::sync::mpsc::{channel, Receiver};
     use std::time::Duration;
 
+    /// `towards` takes a picture rendered one way to the same picture
+    /// rendered another, as `convert::render` turns and mirrors: checked
+    /// on a 3 x 2 plane, every pixel moved through the matrix.
+    #[test]
+    fn orientations_compose_as_the_render_does() {
+        use plenka_roll::imageops::{mirror_plane, rotate_plane};
+        let (w, h) = (3usize, 2usize);
+        let raw: Vec<f32> = (0..w * h).map(|v| v as f32).collect();
+        let render = |o: Orient| rotate_plane(w, h, mirror_plane(w, raw.clone(), o.mirror), o.quarters as u16 * 90);
+        let all: Vec<Orient> = (0..8).map(|k| Orient::new(k >= 4, (k % 4) as u16 * 90)).collect();
+        for &from in &all {
+            for &to in &all {
+                let (fw, fh, a) = render(from);
+                let (tw, th, b) = render(to);
+                let t = from.towards(to);
+                for y in 0..fh {
+                    for x in 0..fw {
+                        // Pixel centers from the picture's center, doubled to stay whole.
+                        let (px, py) = (2 * x as i32 + 1 - fw as i32, 2 * y as i32 + 1 - fh as i32);
+                        let (qx, qy) = (t[0][0] * px + t[0][1] * py, t[1][0] * px + t[1][1] * py);
+                        let (x2, y2) = ((qx + tw as i32 - 1) / 2, (qy + th as i32 - 1) / 2);
+                        assert_eq!(a[y * fw + x], b[y2 as usize * tw + x2 as usize], "{from:?} to {to:?} at {x},{y}");
+                    }
+                }
+            }
+        }
+    }
+
     fn next(rx: &Receiver<Msg>) -> Msg {
         rx.recv_timeout(Duration::from_secs(120)).expect("the work answers")
     }
@@ -635,7 +703,7 @@ mod tests {
                 }
             }
         }
-        let big = Detail::new(vec![7; 5000 * 3000 * 3], 5000, 3000, 800);
+        let big = Detail::new(vec![7; 5000 * 3000 * 3], 5000, 3000, Orient::default(), 800);
         let sizes: Vec<_> = big.levels.iter().map(|l| (l.len(), l.last().unwrap().0)).collect();
         assert_eq!(sizes, [(6, [4096, 2048]), (2, [2048, 0]), (1, [0, 0])]);
         assert_eq!(big.levels[2][0].1.resolution(), [1250, 750]);

@@ -206,6 +206,20 @@ fn before_and_after() {
     assert!(now > Some(first));
     change(&mut h, 0.5);
     assert_eq!(gens(&h).0, Some((1, first)), "kept through the next change");
+    // Mirrored and turned after the before was kept: the before is drawn
+    // turned as the frame is now, not as it was rendered.
+    h.state_mut().set(Some(2), "mirror", Some(toml::Value::Boolean(true)));
+    h.state_mut().set(Some(2), "rotate", Some(toml::Value::String("90".into())));
+    h.state_mut().changed(Some(1));
+    settle(&mut h);
+    let (b, now) = (h.state().view.before.clone().unwrap(), h.state().view.detail.clone().unwrap());
+    assert_eq!(b.generation, first, "still the one kept");
+    assert_eq!(now.orient, crate::work::Orient::new(true, 90));
+    assert!(!b.orient.mirror);
+    // A quarter turn between them: the before's sides swap, as the frame's did.
+    let t = b.orient.towards(now.orient);
+    assert_eq!(t[0][0], 0);
+    assert_eq!((now.width as f32 / now.per_full).round(), (b.height as f32 / b.per_full).round());
     h.get_by_label("Set as before").click();
     h.run_steps(2);
     let (before, now) = gens(&h);

@@ -45,6 +45,8 @@ struct Frame {
     texture: Option<egui::TextureHandle>,
     /// The generation of the preview shown.
     shown: u64,
+    /// How the preview is turned and mirrored.
+    orient: work::Orient,
     error: Option<String>,
     /// How dusty it is: its infrared pass measured, or specks removed by
     /// the last export.
@@ -277,7 +279,7 @@ impl App {
         self.snapshot(dir, false, "opened");
         self.frames = scans
             .into_iter()
-            .map(|(number, path)| Frame { number, path, measured: None, proxy: None, texture: None, shown: 0, error: None, dirt: None })
+            .map(|(number, path)| Frame { number, path, measured: None, proxy: None, texture: None, shown: 0, orient: work::Orient::default(), error: None, dirt: None })
             .collect();
         self.infrared = self.frames.iter().any(|f| plenka_roll::files::ir_path(&f.path).exists());
         self.remeasure = None;
@@ -430,10 +432,10 @@ impl App {
                         self.rendered = generation;
                     }
                 }
-                Msg::Preview { index, generation, image } => {
+                Msg::Preview { index, generation, image, orient } => {
                     if let Some(f) = self.frames.get_mut(index).filter(|f| generation >= f.shown) {
                         f.texture = Some(ctx.load_texture(format!("frame-{index}"), image, egui::TextureOptions::LINEAR));
-                        f.shown = generation;
+                        (f.shown, f.orient) = (generation, orient);
                     }
                 }
                 Msg::Detail { index, generation, edge, result } => {
@@ -462,7 +464,7 @@ impl App {
                                     })
                                 })
                                 .collect();
-                            let view = DetailView { index, generation, edge, per_full, width: d.width, height: d.height, levels: vec![Vec::new(); n] };
+                            let view = DetailView { index, generation, edge, per_full, width: d.width, height: d.height, orient: d.orient, levels: vec![Vec::new(); n] };
                             self.view.uploading = Some(Uploading { view, tiles });
                         }
                         Err(e) => {
@@ -587,7 +589,7 @@ impl App {
             return;
         }
         let number = plenka_roll::files::frame_number(path, self.frames.len());
-        self.frames.push(Frame { number, path: path.to_path_buf(), measured: None, proxy: None, texture: None, shown: 0, error: None, dirt: None });
+        self.frames.push(Frame { number, path: path.to_path_buf(), measured: None, proxy: None, texture: None, shown: 0, orient: work::Orient::default(), error: None, dirt: None });
         self.infrared |= plenka_roll::files::ir_path(path).exists();
         self.log.push(format!("{}: scanned", path.display()));
         // A measuring of every frame waits for the pointer: it takes this one.
@@ -640,7 +642,7 @@ impl App {
         let mut added = 0;
         for (number, path) in plenka_roll::files::roll_scans(&dir) {
             if !self.frames.iter().any(|f| f.path == path) {
-                self.frames.push(Frame { number, path, measured: None, proxy: None, texture: None, shown: 0, error: None, dirt: None });
+                self.frames.push(Frame { number, path, measured: None, proxy: None, texture: None, shown: 0, orient: work::Orient::default(), error: None, dirt: None });
                 added += 1;
             }
         }
