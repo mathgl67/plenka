@@ -90,7 +90,7 @@ enum DevCommand {
         /// FS W scanning mode byte (VueScan uses 1)
         #[arg(long, default_value_t = 0, help_heading = "Experimental")]
         scan_mode: u8,
-        /// Send linear R,G,B gamma tables with this gain (VueScan: 3.6)
+        /// Gain of the linear gamma tables sent before every scan (default 1; VueScan: 3.6)
         #[arg(long, help_heading = "Experimental")]
         table_gain: Option<f64>,
     },

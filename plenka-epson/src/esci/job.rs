@@ -127,9 +127,10 @@ pub struct ScanRequest {
     /// `FS W` scanning mode byte: 0 normal, 1 "high speed" for Epson Scan 2.
     /// VueScan uses 1 on the V850.
     pub scanning_mode: u8,
-    /// Linear R, G, B gamma tables (`ESC z`) with this gain, sent before
-    /// `FS W` (VueScan sends 3.6 for color negatives). `None`: leave the
-    /// scanner's tables alone.
+    /// Gain of the linear gamma tables (`ESC z`) sent before `FS W`
+    /// (VueScan sends 3.6 for color negatives). `None`: identity tables.
+    /// They are sent every time: the scanner keeps the last ones, even
+    /// through `ESC @`, and Epson Scan leaves inverted ones.
     pub table_gain: Option<f64>,
     /// Readings per output line: the scan runs at `samples` times the
     /// vertical resolution and each group of lines is averaged (VueScan's
@@ -137,6 +138,14 @@ pub struct ScanRequest {
     pub samples: u32,
     pub buffer_size: u32,
 }
+
+/// `ESC m` identity matrix (1.0 = 0x20 on the diagonal), as VueScan and
+/// Epson Scan 2 send it.
+pub const IDENTITY_MATRIX: [u8; 9] = [0x20, 0, 0, 0, 0x20, 0, 0, 0, 0x20];
+
+/// The gamma tables sent before every scan, by channel: the master table
+/// too, which Epson Scan 2 uses (it would apply over R, G and B).
+pub const TABLE_CHANNELS: [u8; 4] = [gamma_channel::MASTER, gamma_channel::RED, gamma_channel::GREEN, gamma_channel::BLUE];
 
 /// A linear 256-entry gamma table with `gain`, clipped at 255.
 pub fn linear_table(gain: f64) -> [u8; 256] {
@@ -307,12 +316,13 @@ impl<T: Transport> Esci<T> {
         if let Some(mm) = req.focus {
             self.set_focus(focus_command(mm))?;
         }
-        if let Some(g) = req.table_gain {
-            let t = linear_table(g);
-            for ch in [gamma_channel::RED, gamma_channel::GREEN, gamma_channel::BLUE] {
-                self.set_gamma_table(ch, &t)?;
-            }
+        // Tables and matrix every time: the scanner keeps whatever the
+        // last program loaded (Epson Scan's inverted tables included).
+        let t = linear_table(req.table_gain.unwrap_or(1.0));
+        for ch in TABLE_CHANNELS {
+            self.set_gamma_table(ch, &t)?;
         }
+        self.set_color_matrix_raw(&IDENTITY_MATRIX)?;
         self.set_scanning_parameters(&params)?;
 
         // What the scanner actually accepted.

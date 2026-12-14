@@ -107,14 +107,16 @@ pub fn scan_image_script(req: &ScanRequest, image: &[u8], block: usize) -> Vec<S
         Write(vec![p.option_control]),
         Read(vec![ACK]),
     ];
-    if let Some(g) = req.table_gain {
-        for ch in *b"RGB" {
-            let mut param = vec![ch];
-            param.extend_from_slice(&linear_table(g));
-            s.extend([Write(vec![ESC, b'z']), Read(vec![ACK]), Write(param), Read(vec![ACK])]);
-        }
+    for ch in crate::esci::job::TABLE_CHANNELS {
+        let mut param = vec![ch];
+        param.extend_from_slice(&linear_table(req.table_gain.unwrap_or(1.0)));
+        s.extend([Write(vec![ESC, b'z']), Read(vec![ACK]), Write(param), Read(vec![ACK])]);
     }
     s.extend([
+        Write(vec![ESC, b'm']),
+        Read(vec![ACK]),
+        Write(crate::esci::job::IDENTITY_MATRIX.to_vec()),
+        Read(vec![ACK]),
         Write(vec![FS, b'W']),
         Read(vec![ACK]),
         Write(p.to_bytes().to_vec()),

@@ -318,6 +318,10 @@ a library (the GUI is to use it too).
 - **VueScan gets no extra exposure:** its "analog gain" and
   `RGBExposure` are `ESC z` gamma-table slopes, a digital gain.
   `docs/vuescan.md` has the measurements.
+- **Gamma tables persist:** the scanner keeps the last `ESC z` tables,
+  even through `ESC @`; Epson Scan leaves inverted ones. `scan_image`
+  sends master, R, G, B tables and the identity `ESC m` every time
+  (`docs/epsonscan.md`).
 - **Holder black levels:** about 0.0006–0.0008 for the 120 holder and
   0.0002 for the 35 mm holder. `scan-frames` measures it on the preview.
 - **Infrared and B&W:** silver B&W film blocks infrared, so `--ice` is
