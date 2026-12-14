@@ -239,8 +239,8 @@ a library (the GUI is to use it too).
   `history.rs` (undo/redo of the saved texts, Ctrl+Z; the History menu:
   snapshots, restore through `apply`, which measures again only if a
   `REMEASURE` key changed), `keys.rs` (the roll screen's keys in
-  `App::shortcuts`: frames, the active setting moved by Up/Down through
-  `step_setting`, V, R, Ctrl+C/V as `Event::Copy`/`Event::Paste` text;
+  `App::shortcuts`: frames, the active setting moved by Page Up/Down through
+  `step_setting` (Up/Down: a row of the light table, `row_moved`), V, R, Ctrl+C/V as `Event::Copy`/`Event::Paste` text;
   on any screen, `scan_keys`: Ctrl+P previews the next batch, Ctrl+Enter
   scans it (`scan::PREVIEW_KEY`, `SCAN_KEY`); Ctrl+I (`INFO_KEY`, taken
   even while typing) toggles the Information tab, its first field focused

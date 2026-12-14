@@ -36,6 +36,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         "Frames",
         &[
             ("Left, Right", "previous, next frame"),
+            ("Up, Down", "the frame above, below on the light table"),
             ("Home End", "first, last frame"),
             ("Enter", "the frame large; Escape: back to the light table"),
             ("Ctrl+L", "the light table, from any screen, even while typing"),
@@ -50,7 +51,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         &[
             ("V", "the whole roll's settings, or the selected frame's"),
             ("E T S L", "make Exposure, Contrast, Saturation, Local tone the active setting (or click a setting's name)"),
-            ("Up, Down", "move the active setting a step; with Shift, a fine step"),
+            ("Page Up, Page Down", "move the active setting a step; with Shift, a fine step"),
             ("wheel on a setting", "move it a step a notch; with Shift, a fine step"),
             ("double-click a name", "the roll's setting back to its default"),
             ("Ctrl+Z, Ctrl+Shift+Z", "undo, redo"),
@@ -91,6 +92,24 @@ fn surrender_focus(ctx: &egui::Context) {
             m.surrender_focus(id);
         }
     });
+}
+
+/// Frame `i` moved `rows` rows (down if positive) in a grid of `columns`
+/// frames a row, `last` the last frame: where there is no frame in that
+/// column, the last one of a lower row; no row there, `i` stays.
+fn row_moved(i: usize, rows: isize, columns: usize, last: usize) -> usize {
+    let columns = columns.max(1) as isize;
+    let to = i as isize + rows * columns;
+    if to < 0 {
+        // Above the first row: as far up as whole rows go.
+        i % columns as usize
+    } else if to as usize > last {
+        // A row below, shorter: its last frame; else stay.
+        let below = (last / columns as usize) as isize;
+        if (i as isize / columns) < below { last } else { i }
+    } else {
+        to as usize
+    }
 }
 
 /// How long what a key did stays shown.
@@ -175,14 +194,16 @@ impl App {
         }
     }
 
-    /// Through the frames: arrows, Home, End; Enter shows the frame large;
-    /// R turns it.
+    /// Through the frames: arrows (Up and Down a row of the light table),
+    /// Home, End; Enter shows the frame large; R turns it.
     fn frame_keys(&mut self, ctx: &egui::Context) {
         let last = self.frames.len() - 1;
-        let (left, right, home, end, enter) = ctx.input_mut(|i| {
+        let (left, right, up, down, home, end, enter) = ctx.input_mut(|i| {
             (
                 i.count_and_consume_key(Modifiers::NONE, Key::ArrowLeft),
                 i.count_and_consume_key(Modifiers::NONE, Key::ArrowRight),
+                i.count_and_consume_key(Modifiers::NONE, Key::ArrowUp),
+                i.count_and_consume_key(Modifiers::NONE, Key::ArrowDown),
                 i.consume_key(Modifiers::NONE, Key::Home),
                 i.consume_key(Modifiers::NONE, Key::End),
                 i.consume_key(Modifiers::NONE, Key::Enter),
@@ -196,6 +217,11 @@ impl App {
         } else if left + right > 0 {
             Some(match at {
                 Some(i) => (i + right).saturating_sub(left).min(last),
+                None => 0,
+            })
+        } else if (up + down > 0) && !self.view.open {
+            Some(match at {
+                Some(i) => row_moved(i, down as isize - up as isize, self.columns, last),
                 None => 0,
             })
         } else {
@@ -218,13 +244,13 @@ impl App {
         }
     }
 
-    /// The active setting chosen (its letter) and moved (Up, Down), for the roll
-    /// or the selected frame (V switches).
+    /// The active setting chosen (its letter) and moved (Page Up, Page
+    /// Down), for the roll or the selected frame (V switches).
     fn setting_keys(&mut self, ctx: &egui::Context) {
         let (letter, switch) = ctx.input_mut(|i| (LETTERS.iter().find(|l| i.consume_key(Modifiers::NONE, l.0)).map(|l| l.2), i.consume_key(Modifiers::NONE, Key::V)));
         if let Some(key) = letter {
             self.active = key;
-            self.say(tr!("{}: Up, Down to change it", label_of(key)));
+            self.say(tr!("{}: Page Up, Page Down to change it", label_of(key)));
         }
         if switch && self.selected.is_some() {
             self.target = if self.target == Target::Roll { Target::Frame } else { Target::Roll };
@@ -234,8 +260,8 @@ impl App {
             });
         }
         let steps = ctx.input_mut(|i| {
-            let fine = i.count_and_consume_key(Modifiers::SHIFT, Key::ArrowUp) as f32 - i.count_and_consume_key(Modifiers::SHIFT, Key::ArrowDown) as f32;
-            let whole = i.count_and_consume_key(Modifiers::NONE, Key::ArrowUp) as f32 - i.count_and_consume_key(Modifiers::NONE, Key::ArrowDown) as f32;
+            let fine = i.count_and_consume_key(Modifiers::SHIFT, Key::PageUp) as f32 - i.count_and_consume_key(Modifiers::SHIFT, Key::PageDown) as f32;
+            let whole = i.count_and_consume_key(Modifiers::NONE, Key::PageUp) as f32 - i.count_and_consume_key(Modifiers::NONE, Key::PageDown) as f32;
             whole + fine * FINE
         });
         if steps != 0.0 && stepped(self.active) {
@@ -347,5 +373,28 @@ impl App {
             });
         });
         self.help &= open;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::row_moved;
+
+    /// 10 frames, 4 a row: 0-3, 4-7, 8-9.
+    #[test]
+    fn up_and_down_move_a_row() {
+        assert_eq!(row_moved(1, 1, 4, 9), 5);
+        assert_eq!(row_moved(5, -1, 4, 9), 1);
+        assert_eq!(row_moved(1, 2, 4, 9), 9);
+        // The last row is short: its last frame.
+        assert_eq!(row_moved(6, 1, 4, 9), 9);
+        assert_eq!(row_moved(9, -1, 4, 9), 5);
+        // No row there: the frame stays, or goes up as far as rows go.
+        assert_eq!(row_moved(2, -1, 4, 9), 2);
+        assert_eq!(row_moved(9, 1, 4, 9), 9);
+        assert_eq!(row_moved(6, -3, 4, 9), 2);
+        // One column: previous, next.
+        assert_eq!(row_moved(3, 1, 1, 9), 4);
+        assert_eq!(row_moved(0, 1, 0, 9), 1);
     }
 }

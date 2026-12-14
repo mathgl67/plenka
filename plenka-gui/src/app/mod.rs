@@ -143,6 +143,9 @@ pub struct App {
     selected: Option<usize>,
     view: FrameView,
     thumb: f32,
+    /// The frames in a row of the light table, as last laid out: how far
+    /// Up and Down move.
+    columns: usize,
     log: Vec<String>,
     /// The rolls opened, the latest first.
     recent: Vec<PathBuf>,
@@ -214,6 +217,7 @@ impl App {
             selected: None,
             view: FrameView::default(),
             thumb: 220.0,
+            columns: 1,
             log: Vec::new(),
             export: None,
             target: Target::default(),

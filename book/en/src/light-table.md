@@ -73,6 +73,6 @@ can also be pasted into a text editor, or from one.
 
 <kbd>E</kbd>, <kbd>T</kbd>, <kbd>S</kbd> and <kbd>L</kbd> make Exposure,
 Contrast, Saturation or Local tone the active setting (or click any
-setting's name); <kbd>Up</kbd> and <kbd>Down</kbd> then move it a step, for
-the roll or the frame as the panel shows. The mouse wheel over a setting
+setting's name); <kbd>Page Up</kbd> and <kbd>Page Down</kbd> then move it
+a step, for the roll or the frame as the panel shows. The mouse wheel over a setting
 does the same. See [Keyboard and mouse](keyboard.md).

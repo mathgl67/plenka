@@ -11,10 +11,11 @@ A few keys do most of the work on a roll; **?** in the top bar (or
 | Key | Does |
 |---|---|
 | <kbd>Left</kbd> <kbd>Right</kbd> <kbd>Home</kbd> <kbd>End</kbd> | previous, next, first, last frame (light table and frame view) |
+| <kbd>Up</kbd> <kbd>Down</kbd> | the frame above, below on the light table |
 | <kbd>Enter</kbd>, <kbd>Escape</kbd> | the selected frame large, back to the light table |
 | <kbd>Ctrl</kbd>+<kbd>L</kbd> | the light table, from any screen, even while typing |
 | <kbd>E</kbd> <kbd>T</kbd> <kbd>S</kbd> <kbd>L</kbd> | make Exposure, Contrast, Saturation or Local tone the active setting (or click any setting's name) |
-| <kbd>Up</kbd> <kbd>Down</kbd> | move the active setting a step (<kbd>Shift</kbd>: a fifth of a step), for the roll or the frame |
+| <kbd>Page Up</kbd> <kbd>Page Down</kbd> | move the active setting a step (<kbd>Shift</kbd>: a fifth of a step), for the roll or the frame |
 | <kbd>V</kbd> | the whole roll's settings, or the selected frame's |
 | <kbd>R</kbd>, <kbd>Shift</kbd>+<kbd>R</kbd> | turn the selected frame a quarter turn right, left |
 | <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | copy the selected frame's own settings, paste them on another frame |

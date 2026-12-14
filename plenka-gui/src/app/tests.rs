@@ -677,8 +677,9 @@ fn recompute_measures_the_roll_again() {
     std::fs::remove_dir_all(&d).unwrap();
 }
 
-/// E, T and the arrows: the active setting moved, the roll's then the
-/// frame's (V); ← → through the frames, Enter and Escape.
+/// E, T and Page Up, Page Down: the active setting moved, the roll's then
+/// the frame's (V); Left, Right through the frames, Enter and Escape; Up and
+/// Down within the light table's rows.
 #[test]
 fn keys_adjust_the_active_setting() {
     let d = synthetic_roll("keys", 2);
@@ -687,8 +688,8 @@ fn keys_adjust_the_active_setting() {
     let auto = h.state().analysis.as_ref().unwrap().analysis.exposure as f64;
     let roll = |h: &Harness<'_, App>, k: &str| h.state().settings.roll.get(k).and_then(|v| v.as_float());
     // The exposure is active first: two steps up, set by hand.
-    h.key_press(egui::Key::ArrowUp);
-    h.key_press(egui::Key::ArrowUp);
+    h.key_press(egui::Key::PageUp);
+    h.key_press(egui::Key::PageUp);
     h.run_steps(2);
     let set = roll(&h, "exposure").expect("set");
     assert!((set - (auto + 0.2)).abs() < 0.002, "{set} {auto}");
@@ -696,7 +697,7 @@ fn keys_adjust_the_active_setting() {
     h.key_press(egui::Key::T);
     h.run_steps(1);
     assert_eq!(h.state().active, "contrast");
-    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::ArrowUp);
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::PageUp);
     h.run_steps(2);
     assert_eq!(roll(&h, "contrast"), Some(0.004));
     // To the second frame, its own contrast a step down.
@@ -709,9 +710,16 @@ fn keys_adjust_the_active_setting() {
     h.key_press(egui::Key::V);
     h.run_steps(1);
     assert_eq!(h.state().target, Target::Frame);
-    h.key_press(egui::Key::ArrowDown);
+    h.key_press(egui::Key::PageDown);
     h.run_steps(2);
     assert_eq!(h.state().settings.frames[&2].get("contrast").and_then(|v| v.as_float()), Some(-0.016));
+    assert_eq!(roll(&h, "contrast"), Some(0.004));
+    // Up and Down change no setting: both frames are in one row, they stay.
+    assert_eq!(h.state().columns, 2);
+    h.key_press(egui::Key::ArrowUp);
+    h.key_press(egui::Key::ArrowDown);
+    h.run_steps(2);
+    assert_eq!(h.state().selected, Some(1));
     assert_eq!(roll(&h, "contrast"), Some(0.004));
     h.key_press(egui::Key::Enter);
     h.run_steps(2);

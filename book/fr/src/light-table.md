@@ -78,7 +78,7 @@ texte, ou venir de là.
 
 <kbd>E</kbd>, <kbd>T</kbd>, <kbd>S</kbd> et <kbd>L</kbd> rendent actif
 Exposition, Contraste, Saturation ou Ton local (ou cliquez sur le nom de
-n'importe quel réglage) ; <kbd>Haut</kbd> et <kbd>Bas</kbd> le changent
-alors d'un pas, pour le rouleau ou la vue selon ce que montre le panneau.
+n'importe quel réglage) ; <kbd>Page préc.</kbd> et <kbd>Page suiv.</kbd> le
+changent alors d'un pas, pour le rouleau ou la vue selon ce que montre le panneau.
 La molette sur un réglage fait de même. Voir [Clavier et
 souris](keyboard.md).

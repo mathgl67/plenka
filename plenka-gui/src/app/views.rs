@@ -237,8 +237,13 @@ impl App {
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.spacing_mut().item_spacing = egui::vec2(10.0, 10.0);
             ui.horizontal_wrapped(|ui| {
+                let mut first_row = None;
                 for (i, f) in self.frames.iter().enumerate() {
                     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+                    // The frames in the first row: the grid's columns.
+                    if *first_row.get_or_insert(rect.top()) == rect.top() {
+                        self.columns = i + 1;
+                    }
                     if ui.is_rect_visible(rect) {
                         visible.push(i);
                     }

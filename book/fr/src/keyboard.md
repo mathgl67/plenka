@@ -12,10 +12,11 @@ pendant la saisie d'un texte.
 | Touche | Fait |
 |---|---|
 | <kbd>Gauche</kbd> <kbd>Droite</kbd> <kbd>Début</kbd> <kbd>Fin</kbd> | vue précédente, suivante, première, dernière (table lumineuse et vue en grand) |
+| <kbd>Haut</kbd> <kbd>Bas</kbd> | la vue au-dessus, en dessous sur la table lumineuse |
 | <kbd>Entrée</kbd>, <kbd>Échap</kbd> | la vue sélectionnée en grand, retour à la table lumineuse |
 | <kbd>Ctrl</kbd>+<kbd>L</kbd> | la table lumineuse, depuis n'importe quel écran, même en cours de saisie |
 | <kbd>E</kbd> <kbd>T</kbd> <kbd>S</kbd> <kbd>L</kbd> | rendre actif Exposition, Contraste, Saturation ou Ton local (ou cliquer sur le nom d'un réglage) |
-| <kbd>Haut</kbd> <kbd>Bas</kbd> | changer le réglage actif d'un pas (<kbd>Maj</kbd> : un cinquième de pas), pour le rouleau ou la vue |
+| <kbd>Page préc.</kbd> <kbd>Page suiv.</kbd> | changer le réglage actif d'un pas (<kbd>Maj</kbd> : un cinquième de pas), pour le rouleau ou la vue |
 | <kbd>V</kbd> | les réglages du rouleau entier, ou ceux de la vue sélectionnée |
 | <kbd>R</kbd>, <kbd>Maj</kbd>+<kbd>R</kbd> | tourner la vue sélectionnée d'un quart de tour à droite, à gauche |
 | <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | copier les réglages propres de la vue, les coller sur une autre |
