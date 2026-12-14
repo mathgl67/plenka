@@ -74,12 +74,14 @@ pub fn roll_scans(dir: &Path) -> Vec<(u32, PathBuf)> {
 }
 
 /// The file prefix for `-o`: as given, or for a directory (an existing
-/// one, or a name ending with `/`, created here) `dir/<dir name>`.
+/// one, or a name ending with `/` (or `\` on Windows), created here)
+/// `dir/<dir name>`.
 pub fn roll_prefix(output: &str) -> Result<String> {
-    let path = Path::new(output);
-    if !(output.ends_with('/') || path.is_dir()) {
+    if !(output.ends_with(std::path::is_separator) || Path::new(output).is_dir()) {
         return Ok(output.to_string());
     }
+    // Joined with the system's separator, with or without the last one.
+    let path = Path::new(output.trim_end_matches(std::path::is_separator));
     std::fs::create_dir_all(path).with_context(|| format!("create {}", path.display()))?;
     let name = path.canonicalize()?.file_name().map(|n| n.to_string_lossy().into_owned()).context("-o: a directory with a name")?;
     Ok(path.join(name).display().to_string())
@@ -96,7 +98,7 @@ mod tests {
         let dir = d.join("2026-014");
         let prefix = roll_prefix(&format!("{}/", dir.display())).unwrap();
         assert!(dir.is_dir());
-        assert!(prefix.ends_with("2026-014/2026-014"), "{prefix}");
+        assert!(Path::new(&prefix).ends_with(Path::new("2026-014").join("2026-014")), "{prefix}");
         // An existing directory without the slash, and a plain prefix.
         assert_eq!(roll_prefix(&dir.display().to_string()).unwrap(), prefix);
         assert_eq!(roll_prefix("out/roll1").unwrap(), "out/roll1");

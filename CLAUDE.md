@@ -315,7 +315,10 @@ tests, VueScan comparisons). Only the READMEs, `filetable.py` and
   refactor must give byte-identical outputs (compare checksums). The
   golden test `rendering_is_unchanged` (`convert.rs`) checks the same on
   a synthetic roll; update its hashes only for an intended rendering
-  change, after checking it on these rolls.
+  change, after checking it on these rolls. The hashes are checked on
+  Linux only: macOS and Windows maths libraries differ in the last bit.
+- **CI** (`.github/workflows/ci.yml`): build and tests on Linux, macOS
+  and Windows, clippy on Linux.
 - **Detection check:** `detection_on_the_sample_rolls_is_unchanged`
   (`scanning.rs`) runs frame detection on each roll's preview and
   compares with the areas in its README. Where `captures/` is absent it
