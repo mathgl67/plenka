@@ -14,7 +14,7 @@ mod views;
 use crate::scan::{ScanScreen, Scanned};
 use crate::work::{self, Item, Msg, ToApp};
 use eframe::egui;
-use escil_roll::convert::{Measured, Proxy, RollAnalysis, RollFrame};
+use escil_roll::convert::{Dirt, Measured, Proxy, RollAnalysis, RollFrame};
 use escil_roll::progress::Pass;
 use escil_roll::roll::RollFile;
 use escil_roll::settings::OutFormat;
@@ -36,6 +36,9 @@ struct Frame {
     /// The generation of the preview shown.
     shown: u64,
     error: Option<String>,
+    /// How dusty it is: its infrared pass measured, or specks removed by
+    /// the last export.
+    dirt: Option<Dirt>,
 }
 
 /// The roll's light table, or scanning.
@@ -73,8 +76,9 @@ pub struct App {
     saved: String,
     info: Info,
     tab: Tab,
-    /// The reduced copies' text while it is typed.
-    extra_text: Option<String>,
+    /// Text settings while they are typed (not valid yet), by
+    /// [`settings_panel::text_key`].
+    texts: std::collections::BTreeMap<String, String>,
     screen: Screen,
     scan: ScanScreen,
     analysis: Option<Arc<RollAnalysis>>,
@@ -84,6 +88,13 @@ pub struct App {
     rx: Receiver<Msg>,
     generation: Arc<AtomicU64>,
     measure_cancel: Arc<AtomicBool>,
+    /// The measuring under way: older results are dropped.
+    measure_round: u64,
+    /// Frames to measure again once the pointer is released (a setting the
+    /// measurement depends on changed): all of them, or one frame's.
+    remeasure: Option<Option<usize>>,
+    /// Whether some frame has an infrared pass.
+    infrared: bool,
     /// Previews to render again: all of them, or one frame's.
     stale: Option<Option<usize>>,
     selected: Option<usize>,
@@ -109,7 +120,7 @@ impl App {
             saved: String::new(),
             info: Info::new(RollFile::open(Path::new("")).expect("an empty roll file")),
             tab: Tab::default(),
-            extra_text: None,
+            texts: Default::default(),
             screen: Screen::default(),
             scan: ScanScreen::new(work::usb_scanner()),
             analysis: None,
@@ -118,6 +129,9 @@ impl App {
             rx,
             generation: Arc::new(AtomicU64::new(0)),
             measure_cancel: Arc::new(AtomicBool::new(false)),
+            measure_round: 0,
+            remeasure: None,
+            infrared: false,
             stale: None,
             selected: None,
             view: FrameView::default(),
@@ -164,18 +178,42 @@ impl App {
         self.info = Info::new(file);
         self.frames = scans
             .into_iter()
-            .map(|(number, path)| Frame { number, path, measured: None, proxy: None, texture: None, shown: 0, error: None })
+            .map(|(number, path)| Frame { number, path, measured: None, proxy: None, texture: None, shown: 0, error: None, dirt: None })
             .collect();
+        self.infrared = self.frames.iter().any(|f| escil_roll::files::ir_path(&f.path).exists());
+        self.remeasure = None;
         self.dir = Some(dir.to_path_buf());
         remember(&mut self.recent, dir);
         self.analysis = None;
         self.selected = None;
         self.view = FrameView::default();
         self.stale = None;
+        self.texts.clear();
         self.resolve();
+        self.measure(ctx, None);
+    }
+
+    /// Measure the frames again (`only`: that one, besides those still to
+    /// measure), for settings the measurement depends on (crop, deskew,
+    /// infrared cleaning, black level). Their previews stay until the new
+    /// ones come.
+    fn measure(&mut self, ctx: &egui::Context, only: Option<usize>) {
         let Ok(res) = &self.resolved else { return };
+        let roll = res.roll.clone();
+        self.measure_cancel.store(true, Ordering::Relaxed);
         self.measure_cancel = Arc::new(AtomicBool::new(false));
-        work::measure(self.roll_frames(), res.roll.clone(), self.to_app(ctx, self.measure_cancel.clone()));
+        self.measure_round += 1;
+        let todo: Vec<(usize, RollFrame)> = self
+            .roll_frames()
+            .into_iter()
+            .enumerate()
+            .filter(|(i, _)| only.is_none_or(|j| j == *i) || (self.frames[*i].measured.is_none() && self.frames[*i].error.is_none()))
+            .collect();
+        for (i, _) in &todo {
+            let f = &mut self.frames[*i];
+            (f.measured, f.proxy, f.error, f.dirt) = (None, None, None, None);
+        }
+        work::measure(todo, roll, self.measure_round, self.to_app(ctx, self.measure_cancel.clone()));
     }
 
     /// The settings of the roll and its frames, from the file's tables.
@@ -236,15 +274,17 @@ impl App {
             };
             match m {
                 Msg::Line(s) => self.log.push(s),
-                Msg::Measured { index, measured, proxy } => {
+                Msg::Measured { round, .. } | Msg::Failed { round, .. } if round != self.measure_round => {}
+                Msg::Measured { index, measured, proxy, .. } => {
                     if let Some(f) = self.frames.get_mut(index) {
+                        f.dirt = measured.dirt;
                         (f.measured, f.proxy) = (Some(measured), Some(proxy));
                     }
                     if self.measuring() == 0 {
                         self.stale = Some(None);
                     }
                 }
-                Msg::Failed { index, error } => {
+                Msg::Failed { index, error, .. } => {
                     self.log.push(format!("frame {}: {error}", index + 1));
                     if let Some(f) = self.frames.get_mut(index) {
                         f.error = Some(error);
@@ -299,11 +339,12 @@ impl App {
                     }
                 }
                 Msg::ExportDone(r) => {
-                    if let Err(e) = &r {
-                        self.log.push(format!("export: {e}"));
+                    match &r {
+                        Ok(dirt) => self.exported(dirt),
+                        Err(e) => self.log.push(format!("export: {e}")),
                     }
                     if let Some(e) = &mut self.export {
-                        e.done = Some(r);
+                        e.done = Some(r.map(|_| ()));
                     }
                 }
                 // The scan's, taken above.
@@ -318,21 +359,51 @@ impl App {
         }
     }
 
-    /// A roll was scanned: record its holder's black level in its settings
-    /// (unless they set one), and open it.
+    /// The export is done: each frame's dirt, the dusty ones reported.
+    fn exported(&mut self, dirt: &[Option<Dirt>]) {
+        for (f, d) in self.frames.iter_mut().zip(dirt) {
+            f.dirt = d.or(f.dirt);
+        }
+        let Ok(res) = &self.resolved else { return };
+        let named: Vec<(usize, String, Dirt)> = self
+            .frames
+            .iter()
+            .enumerate()
+            .filter_map(|(i, f)| Some((i, f.path.file_name()?.to_string_lossy().into_owned(), f.dirt?)))
+            .collect();
+        let lines = Lines::default();
+        escil_roll::convert::report_dirt(&named, &res.roll, &|_| None, &lines);
+        self.log.extend(lines.0.into_inner().into_iter().map(|l| l.trim_start_matches('\n').to_string()));
+    }
+
+    /// A roll was scanned: record its holder's black level and its frame
+    /// format in its settings (unless they set them), and open it.
     fn scanned(&mut self, ctx: &egui::Context, s: Scanned) {
         if self.dir.as_deref() == Some(s.dir.as_path()) {
             // Reopened below: what was changed is kept.
             self.save();
         }
+        let mut add = Vec::new();
         if let Some(b) = s.black {
+            add.push(("black", "the holder's black level", toml::Value::String(format!("{:.5},{:.5},{:.5}", b[0], b[1], b[2]))));
+        }
+        if let Some(f) = &s.frame_size {
+            add.push((escil_roll::settings_file::FRAME_SIZE, "the frame format", toml::Value::String(f.clone())));
+        }
+        if !add.is_empty() {
             let path = s.dir.join(FILE_NAME);
             let result = (|| {
                 let mut f = if path.exists() { SettingsFile::load(&path)? } else { SettingsFile::default() };
-                if !f.roll.contains_key("black") {
-                    f.roll.insert("black".into(), toml::Value::String(format!("{:.5},{:.5},{:.5}", b[0], b[1], b[2])));
+                let mut what = Vec::new();
+                for (key, text, v) in add {
+                    if !f.roll.contains_key(key) {
+                        f.roll.insert(key.into(), v);
+                        what.push(text);
+                    }
+                }
+                if !what.is_empty() {
                     f.save(&path)?;
-                    self.log.push(format!("{}: the holder's black level", path.display()));
+                    self.log.push(format!("{}: {}", path.display(), what.join(", ")));
                 }
                 anyhow::Ok(())
             })();
@@ -513,6 +584,16 @@ impl App {
     }
 }
 
+/// A report kept as lines, for the log.
+#[derive(Default)]
+struct Lines(std::cell::RefCell<Vec<String>>);
+
+impl escil_roll::progress::Report for Lines {
+    fn event(&self, e: escil_roll::progress::Event<'_>) {
+        self.0.borrow_mut().push(e.to_string());
+    }
+}
+
 /// What the interface keeps between runs.
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -561,6 +642,12 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.receive(&ctx);
+        if let Some(only) = self.remeasure
+            && !ctx.input(|i| i.pointer.any_down())
+        {
+            self.remeasure = None;
+            self.measure(&ctx, only);
+        }
         self.render_stale(&ctx);
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
         egui::Panel::bottom("log").show(ui, |ui| self.log_panel(ui));

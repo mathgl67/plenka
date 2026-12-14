@@ -33,6 +33,11 @@ pub const FILE_NAME: &str = "escil.toml";
 /// Options that do not go in the file: paths given for one run.
 const NOT_IN_FILE: &[&str] = &["contact", "roll", "settings"];
 
+/// The roll's frame format (`--frame-size` of `convert` and of
+/// `scan-frames`' detection): not a [`ConvertArgs`] flag, as `scan-frames`
+/// takes it with the detection's, but kept in the file for the crop.
+pub const FRAME_SIZE: &str = "frame-size";
+
 /// The options a frame may set on its own: how it is loaded and rendered.
 pub const PER_FRAME: &[&str] = &[
     "exposure",
@@ -87,6 +92,12 @@ impl Layer {
         let cmd = command();
         let mut layer = BTreeMap::new();
         for (key, value) in table {
+            if key == FRAME_SIZE {
+                if frame {
+                    bail!("{place}: `{key}` is the roll's, not a frame's");
+                }
+                continue;
+            }
             let arg = cmd
                 .get_arguments()
                 .find(|a| a.get_long() == Some(key.as_str()) && !NOT_IN_FILE.contains(&key.as_str()))
@@ -229,12 +240,20 @@ impl SettingsFile {
     /// command line's options) over the file's roll settings.
     pub fn resolve(&self, given: &Layer, name: &str) -> Result<Resolved> {
         let roll_layer = Layer::of_table(&self.roll, false, name)?.and(given);
-        let roll = roll_layer.args(name)?;
+        let frame_size = match self.roll.get(FRAME_SIZE) {
+            None => None,
+            Some(toml::Value::String(s)) => Some(crate::settings::parse_frame_size(s).map_err(|e| anyhow::anyhow!("{name}: `{FRAME_SIZE}`: {e}"))?),
+            Some(_) => bail!("{name}: `{FRAME_SIZE}` must be text: \"135\", \"645\", \"60x70\"…"),
+        };
+        let mut roll = roll_layer.args(name)?;
+        roll.frame_size = frame_size;
         let mut frames = BTreeMap::new();
         for (&n, t) in &self.frames {
             let place = format!("{name} [frames.{n}]");
             let own = Layer::of_table(t, true, &place)?;
-            frames.insert(n, roll_layer.and(&own).without_switches_off(t).args(&place)?);
+            let mut f = roll_layer.and(&own).without_switches_off(t).args(&place)?;
+            f.frame_size = frame_size;
+            frames.insert(n, f);
         }
         Ok(Resolved { roll, frames })
     }
@@ -311,6 +330,17 @@ dust = false
         assert!(err("local = 3").starts_with("f: invalid value '3' for '--local"), "{}", err("local = 3"));
         assert!(err("dust = 1").contains("switch"));
         assert!(err("[frames.x]\nlocal = 0.1").contains("frame number"));
+        assert!(err("[frames.2]\nframe-size = \"135\"").contains("`frame-size` is the roll's"));
+        assert!(err("frame-size = \"7x\"").contains("`frame-size`"));
+    }
+
+    #[test]
+    fn the_frame_size_is_the_roll_s() {
+        let f = SettingsFile::parse("frame-size = \"645\"\n[frames.2]\nlocal = 0.1", "f").unwrap();
+        let r = f.resolve(&Layer::default(), "f").unwrap();
+        let size = r.roll.frame_size.expect("a frame size");
+        assert_eq!((size.along_mm, size.across_mm), (41.5, 56.0));
+        assert_eq!(r.frames[&2].frame_size.map(|s| s.along_mm), Some(41.5));
     }
 
     #[test]

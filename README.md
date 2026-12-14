@@ -119,7 +119,8 @@ Useful options:
 
   With `--convert`, the format also gives the crop its picture size when
   the roll has too few frames to measure it. `convert --frame-size` does
-  the same on scans already made.
+  the same on scans already made, and so does `frame-size = "half"` in
+  the roll's `escil.toml` (written by the interface's Scan screen).
 - `--ice --ir-depth 16`: 16-bit infrared pass, as VueScan does (default 8,
   as Epson Scan). On the V850 both give the same defect mask.
 - `--preview-resolution 300`: the holder's preview at 300 dpi (a
@@ -236,7 +237,9 @@ frame's own values still win. A frame may set how it is rendered:
 `exposure`, `shoulder`, `balance`, `contrast`, `saturation`, `local`,
 `grain`, `color-noise`, the `sharpen` options, `crop`, `picture`, `deskew`,
 `rotate`, `mirror`, the `ice` and `dust` options. The rest (the roll's
-analysis, the outputs) is the roll's. A key that is not an option, or a
+analysis, the outputs) is the roll's, and so is `frame-size` (as
+`--frame-size`: the picture size for the crop). The command line's
+`--frame-size` replaces the file's. A key that is not an option, or a
 value the option refuses, stops the conversion with its place in the
 file. `scan-frames --convert` does not read it yet.
 
@@ -249,10 +252,24 @@ escil-gui               # scan a new roll
 
 `escil-gui` shows a scanned roll on a light table. Each frame appears
 once it is measured, at first on its own analysis (dimmed), then on the
-roll's once all are measured. The panel on the right sets the roll
-(exposure, contrast, saturation, local tone, shoulder, grain, color
-noise, sharpening, adapt, rotation) and, for the selected frame, what it
-does differently: tick a setting to give the frame its own value.
+roll's once all are measured. The panel on the right sets the roll and,
+for the selected frame, what it does differently: tick a setting to give
+the frame its own value. Every option of `escil convert` that changes the
+positives has a control there, by group: tone (exposure, contrast, local
+tone, shoulder), color (saturation, balance), geometry (rotation, mirror,
+crop, straightening, frame size), sharpness (sharpening, grain, color
+noise), cleaning (dust specks, B&W); **Advanced** holds the others
+(film gamma, neutral midtones, clipping, adapt, each frame alone
+(`--per-frame`), the sharpening, infrared and dust details, the
+dusty-frame thresholds, black level, film base).
+Controls show for the film they apply to (color, B&W, scans with an
+infrared pass). Changing the crop, the straightening, the infrared
+cleaning or the black level measures the frames again. Left to the
+command line: the paths given for one run (`--contact`, `--roll`,
+`--settings`); any option can also be written in `escil.toml` by hand.
+Frames dustier than the thresholds (infrared, or specks removed by the
+last export) are marked **dusty** on the light table, and listed in the
+report after an export.
 Double-click a frame for the frame view: the positive rendered at full
 size, as the export writes it (the preview until it is ready). Scroll to
 zoom around the pointer, drag to move, double-click (or **100%**, key 1)
@@ -276,7 +293,8 @@ positive). The **Export** section of the settings sets their format
 (TIFF, JPEG, DNG), color space, TIFF bits, JPEG quality, a reduced size
 and reduced copies (`jpeg:2048`…), saved in `escil.toml` with the other
 settings, and **Contact sheet** adds `positives/<roll>-contact.pdf`
-(`contact-sheet = true`). It shows where the files go.
+(`contact-sheet = true`), with the frames per strip (`--contact-row`) and
+the strips' turn (`--contact-turn`). It shows where the files go.
 **Browse…** chooses a roll's folder, **Recent** reopens one opened before
 (to change its information, settings or crops and export again). Without
 a folder on the command line, the interface starts on **Scan**, for a new
@@ -286,14 +304,16 @@ roll. It keeps the scan's settings and its window's size.
 the roll's folder (**Browse…** chooses or creates it; the screen shows
 the files' names and the frame the batch starts at), the film, its
 format, the resolution, the preview's resolution, multisampling
-(`--samples`) and infrared cleaning, then **Preview**: the holder, with
+(`--samples`) and infrared cleaning (**Detection** has the margin around
+each frame and the shortest frame, `--margin` and `--min-frame`), then
+**Preview**: the holder, with
 the frames found drawn and numbered. Drag a frame to move it, its edges
 to resize it, or drag on the holder to draw one detection missed; Delete
 removes the selected one. Scroll to zoom, drag with the right (or
 middle) button to move the view. **Scan N frames** scans them into the folder, numbered on
 after the scans already there (a second strip is the next batch); the
-holder's black level goes into `escil.toml`, and the roll opens on the
-light table. Stopped, the frames scanned stay and **Scan** goes on with
+holder's black level and the format chosen go into `escil.toml`, and the
+roll opens on the light table. Stopped, the frames scanned stay and **Scan** goes on with
 the rest.
 
 ## Contact sheet

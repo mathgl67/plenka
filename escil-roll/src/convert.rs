@@ -402,12 +402,13 @@ fn measure(f: &RollFrame, a: &ConvertArgs, proxy: Option<usize>, r: &dyn Report)
 }
 
 /// The roll's rendering, from its frames' measurements: one analysis
-/// (or one per frame around it, `--adapt`), one picture size, the
-/// rotations.
+/// (or one per frame around it, `--adapt`; or each frame's alone,
+/// `--per-frame`), one picture size, the rotations.
 #[derive(Debug, Clone)]
 pub struct RollAnalysis {
     pub analysis: filmscan::negative::Analysis,
-    /// `--adapt`: each frame's own, around the roll's.
+    /// `--adapt`: each frame's own, around the roll's; `--per-frame`:
+    /// each frame's alone.
     pub adapted: Option<Vec<filmscan::negative::Analysis>>,
     /// The size (mm) of the frames' pictures, where known.
     pub size: (Option<f64>, Option<f64>),
@@ -451,12 +452,27 @@ pub fn analyse_roll<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], meas
     report_analysis(&analysis, a, r);
     // One camera gate: the frames' pictures have one size, which places
     // the edges a frame could not find.
+    let lights: Vec<[f64; 4]> = measured.iter().map(|m| m.light).collect();
+    if a.per_frame {
+        // As `convert_roll` renders with --per-frame: each frame analysed
+        // alone with its own settings, its picture on its own borders, its
+        // own orientation.
+        let alone = frames
+            .iter()
+            .zip(&measured)
+            .map(|(f, m)| {
+                let fa = f.args.as_ref().unwrap_or(a);
+                m.samples.analyze(&bw_params(fa), fa.base.as_ref().map(|b| &b.0[..]))
+            })
+            .collect();
+        let rotations = (0..frames.len()).map(|i| rotations(a, &lights[i..=i], frames, i, r)[0]).collect();
+        return Ok(RollAnalysis { analysis, adapted: Some(alone), size: picture_size(&[], a), rotations });
+    }
     let found: Vec<_> = measured.iter().filter_map(|m| m.borders).collect();
     let size = picture_size(&found, a);
     if let (Some(w), Some(h)) = size {
         r.line(format!("  picture {w:.1} x {h:.1} mm"));
     }
-    let lights: Vec<[f64; 4]> = measured.iter().map(|m| m.light).collect();
     let rotations = rotations(a, &lights, frames, 0, r);
     let adapted = (a.adapt > 0.0).then(|| col.adapt(&analysis, &params, a.adapt));
     Ok(RollAnalysis { analysis, adapted, size, rotations })
@@ -802,8 +818,10 @@ pub fn convert_files(inputs: Vec<PathBuf>, output: PathBuf, no_ice: bool, args: 
                 r.line(format!("  frame {n}: {}", own.join(", ")));
             }
             let mut res = file.resolve(given, &name)?;
-            res.roll.frame_size = args.frame_size;
-            res.frames.values_mut().for_each(|f| f.frame_size = args.frame_size);
+            // The command line's frame size, else the file's.
+            let size = args.frame_size.or(res.roll.frame_size);
+            res.roll.frame_size = size;
+            res.frames.values_mut().for_each(|f| f.frame_size = size);
             (res.roll, res.frames)
         }
         None => (args.clone(), Default::default()),
@@ -1058,24 +1076,36 @@ mod tests {
         let (w, h) = (120, 80);
         save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, 0.0)), &d.join("a.tiff"));
         save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, -0.4)), &d.join("b.tiff"));
-        let frames: Vec<RollFrame> =
-            ["a", "b"].iter().map(|n| RollFrame { input: d.join(format!("{n}.tiff")), ir: None, output: d.join(format!("{n}-pos.tiff")), mask: None, args: None }).collect();
-        let a = args(&["--adapt", "0.5", "--rotate", "90"]);
-        convert_roll(&frames, &a, &Stderr).unwrap();
-        // The interface's way: measure each frame (kept), analyse the
-        // roll, render a frame in memory.
-        let measured: Vec<Measured> = frames.iter().map(|f| measure_frame(f, &a, &Stderr).unwrap()).collect();
-        let roll = analyse_roll(&frames, &measured, &a, &Stderr).unwrap();
-        let frame = load_frame(&frames[1], &a, measured[1].mask.as_deref(), roll.picture(&measured[1]), &Stderr).unwrap();
-        let shown = render(frame, roll.of_frame(1), roll.rotations[1], OutFormat::Tiff, &a, 2, &Stderr).unwrap();
-        let planes = shown.planes.unwrap();
-        // The same pixels as the positive written, turned.
-        let written = tiff::read(&d.join("b-pos.tiff")).unwrap();
-        assert_eq!((shown.width, shown.height), (written.width as usize, written.height as usize));
-        assert_eq!((shown.width, shown.height), (h as usize, w as usize));
-        for (c, mem) in planes.iter().enumerate() {
-            let file = plane(&written, c);
-            assert!(mem.iter().zip(&file).all(|(m, f)| (m.clamp(0.0, 1.0) - f).abs() <= 1.0 / 65535.0));
+        // The roll's analysis around it, then each frame's alone (frame 2
+        // with its own contrast).
+        for (flags, own) in [(&["--adapt", "0.5", "--rotate", "90"][..], None), (&["--per-frame", "--rotate", "auto"][..], Some(&["--film-gamma", "0.7"][..]))] {
+            let a = args(flags);
+            let mut frames: Vec<RollFrame> =
+                ["a", "b"].iter().map(|n| RollFrame { input: d.join(format!("{n}.tiff")), ir: None, output: d.join(format!("{n}-pos.tiff")), mask: None, args: None }).collect();
+            frames[1].args = own.map(|o| args(&[flags, o].concat()));
+            convert_roll(&frames, &a, &Stderr).unwrap();
+            // The interface's way: measure each frame (kept), analyse the
+            // roll, render a frame in memory.
+            let measured: Vec<Measured> = frames.iter().map(|f| measure_frame(f, &a, &Stderr).unwrap()).collect();
+            let roll = analyse_roll(&frames, &measured, &a, &Stderr).unwrap();
+            // Alone, frame 2 is analysed otherwise than the roll.
+            if own.is_some() {
+                assert_ne!(format!("{:?}", roll.of_frame(1)), format!("{:?}", roll.analysis));
+            }
+            let fa = frames[1].args.as_ref().unwrap_or(&a);
+            let frame = load_frame(&frames[1], fa, measured[1].mask.as_deref(), roll.picture(&measured[1]), &Stderr).unwrap();
+            let shown = render(frame, roll.of_frame(1), roll.rotations[1], OutFormat::Tiff, fa, 2, &Stderr).unwrap();
+            let planes = shown.planes.unwrap();
+            // The same pixels as the positive written.
+            let written = tiff::read(&d.join("b-pos.tiff")).unwrap();
+            assert_eq!((shown.width, shown.height), (written.width as usize, written.height as usize), "{flags:?}");
+            if own.is_none() {
+                assert_eq!((shown.width, shown.height), (h as usize, w as usize), "turned");
+            }
+            for (c, mem) in planes.iter().enumerate() {
+                let file = plane(&written, c);
+                assert!(mem.iter().zip(&file).all(|(m, f)| (m.clamp(0.0, 1.0) - f).abs() <= 1.0 / 65535.0), "{flags:?}");
+            }
         }
     }
 

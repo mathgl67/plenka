@@ -17,6 +17,9 @@ const MIN_MM: f64 = 5.0;
 
 pub const RESOLUTIONS: &[u32] = &[1200, 2400, 3200, 4800, 6400];
 pub const PREVIEW_RESOLUTIONS: &[u32] = &[100, 200, 300, 400];
+/// The detection's margin and shortest frame offered, mm.
+const MARGIN_MM: std::ops::RangeInclusive<f64> = -3.0..=5.0;
+const MIN_FRAME_MM: std::ops::RangeInclusive<f64> = 5.0..=100.0;
 
 /// What is under way.
 enum Job {
@@ -33,10 +36,12 @@ struct Shown {
     key: (bool, String),
 }
 
-/// The roll scanned: its folder, and the black level of its holder.
+/// The roll scanned: its folder, the black level of its holder, and the
+/// frame format chosen (not "auto").
 pub struct Scanned {
     pub dir: PathBuf,
     pub black: Option<[f32; 3]>,
+    pub frame_size: Option<String>,
 }
 
 /// The scan's settings the interface keeps between runs.
@@ -49,11 +54,15 @@ pub struct Choices {
     pub preview_resolution: u32,
     pub samples: u32,
     pub ice: bool,
+    /// Detection: film kept around each frame found, mm.
+    pub margin: f64,
+    /// Detection: the shortest frame, mm.
+    pub min_frame: f64,
 }
 
 impl Default for Choices {
     fn default() -> Choices {
-        Choices { color: true, frame_size: "auto".into(), resolution: 2400, preview_resolution: 100, samples: 1, ice: true }
+        Choices { color: true, frame_size: "auto".into(), resolution: 2400, preview_resolution: 100, samples: 1, ice: true, margin: 1.0, min_frame: 15.0 }
     }
 }
 
@@ -68,6 +77,9 @@ pub struct ScanScreen {
     pub ice: bool,
     /// Multisampling: each line read this many times and averaged.
     pub samples: u32,
+    /// Detection: film kept around each frame, mm; the shortest frame, mm.
+    pub margin: f64,
+    pub min_frame: f64,
     pub areas: Vec<AreaMm>,
     pub selected: Option<usize>,
     shown: Option<Shown>,
@@ -93,6 +105,8 @@ impl ScanScreen {
             preview_resolution: c.preview_resolution,
             ice: c.ice,
             samples: c.samples,
+            margin: c.margin,
+            min_frame: c.min_frame,
             areas: Vec::new(),
             selected: None,
             shown: None,
@@ -119,6 +133,8 @@ impl ScanScreen {
             preview_resolution: self.preview_resolution,
             samples: self.samples,
             ice: self.ice,
+            margin: self.margin,
+            min_frame: self.min_frame,
         }
     }
 
@@ -139,6 +155,12 @@ impl ScanScreen {
         if (1..=4).contains(&c.samples) {
             self.samples = c.samples;
         }
+        if (MARGIN_MM).contains(&c.margin) {
+            self.margin = c.margin;
+        }
+        if (MIN_FRAME_MM).contains(&c.min_frame) {
+            self.min_frame = c.min_frame;
+        }
     }
 
     /// Whether a preview is shown.
@@ -151,7 +173,8 @@ impl ScanScreen {
         let resolution = self.resolution.to_string();
         let samples = self.samples.to_string();
         let preview = self.preview_resolution.to_string();
-        let mut o = vec!["--film", if self.color { "color" } else { "bw" }, "-r", &resolution, "--preview-resolution", &preview, "--samples", &samples, "-o", prefix];
+        let (margin, min_frame) = (format!("--margin={}", self.margin), self.min_frame.to_string());
+        let mut o = vec!["--min-frame", &min_frame, &margin, "--film", if self.color { "color" } else { "bw" }, "-r", &resolution, "--preview-resolution", &preview, "--samples", &samples, "-o", prefix];
         if self.color {
             o.push("--mode");
             o.push("color");
@@ -207,7 +230,8 @@ impl ScanScreen {
                         let dir = PathBuf::from(self.folder.trim());
                         // The next batch goes on after these.
                         (self.shown, self.areas, self.prefix) = (None, Vec::new(), None);
-                        return Ok(Some(Scanned { dir, black: self.black }));
+                        let frame_size = (self.frame_size != "auto").then(|| self.frame_size.clone());
+                        return Ok(Some(Scanned { dir, black: self.black, frame_size }));
                     }
                     Err(e) => {
                         // The frames scanned are kept: Scan goes on with the rest.
@@ -341,6 +365,20 @@ impl ScanScreen {
                 ui.add_enabled(self.color, egui::Checkbox::new(&mut self.ice, "Infrared cleaning"))
                     .on_hover_text("Digital ICE: an infrared pass finds the dust (not for silver B&W film, which blocks infrared)");
                 ui.end_row();
+            });
+            egui::CollapsingHeader::new("Detection").show(ui, |ui| {
+                egui::Grid::new("scan-detection").num_columns(2).min_col_width(84.0).show(ui, |ui| {
+                    let label = ui.label("Margin");
+                    ui.add(egui::DragValue::new(&mut self.margin).range(MARGIN_MM).speed(0.1).fixed_decimals(1).suffix(" mm"))
+                        .labelled_by(label.id)
+                        .on_hover_text("Film kept around each frame found (negative: inside it); at the next preview");
+                    ui.end_row();
+                    let label = ui.label("Shortest frame");
+                    ui.add(egui::DragValue::new(&mut self.min_frame).range(MIN_FRAME_MM).speed(0.5).fixed_decimals(0).suffix(" mm"))
+                        .labelled_by(label.id)
+                        .on_hover_text("Shorter pieces of film are not frames; at the next preview");
+                    ui.end_row();
+                });
             });
             if let Some(d) = destination(&self.folder) {
                 ui.label(egui::RichText::new(d).weak());

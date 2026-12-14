@@ -20,8 +20,9 @@ pub const PROXY_EDGE: usize = 800;
 pub enum Msg {
     /// A line of the report.
     Line(String),
-    Measured { index: usize, measured: Arc<Measured>, proxy: Arc<Proxy> },
-    Failed { index: usize, error: String },
+    /// Frame `index` measured, by the measuring started as `round`.
+    Measured { round: u64, index: usize, measured: Arc<Measured>, proxy: Arc<Proxy> },
+    Failed { round: u64, index: usize, error: String },
     /// The roll's analysis behind the previews of `generation`.
     Analysis { generation: u64, analysis: Arc<RollAnalysis> },
     /// A frame rendered at full size, for the analysis of `generation`.
@@ -30,7 +31,8 @@ pub enum Msg {
     Preview { index: usize, generation: u64, image: egui::ColorImage },
     /// The export reached frame `index` of `count` in `pass`.
     ExportFrame { pass: Pass, index: usize, count: usize },
-    ExportDone(Result<(), String>),
+    /// The export finished: how dusty each frame is, where measured.
+    ExportDone(Result<Vec<Option<convert::Dirt>>, String>),
     /// The holder's preview, and the frames found on it.
     HolderPreview(Result<HolderPreview, String>),
     /// The scan reached frame `index` of `count`.
@@ -196,10 +198,11 @@ pub fn detail(it: Item, k: usize, roll: Arc<RollAnalysis>, a: ConvertArgs, gener
     });
 }
 
-/// Measure every frame, a few at a time, each with its reduced copy, and
-/// show it at once on its own analysis (the roll's comes when all are
-/// measured).
-pub fn measure(frames: Vec<RollFrame>, a: ConvertArgs, to: ToApp) {
+/// Measure the frames (each with its index in the roll), a few at a time,
+/// each with its reduced copy, and show it at once on its own analysis (the
+/// roll's comes when all are measured). `round` tells this measuring's
+/// results from an older one's.
+pub fn measure(frames: Vec<(usize, RollFrame)>, a: ConvertArgs, round: u64, to: ToApp) {
     std::thread::spawn(move || {
         let next = AtomicUsize::new(0);
         std::thread::scope(|s| {
@@ -210,18 +213,18 @@ pub fn measure(frames: Vec<RollFrame>, a: ConvertArgs, to: ToApp) {
                         if i >= frames.len() || to.cancelled() {
                             break;
                         }
-                        let f = &frames[i];
+                        let (index, f) = (frames[i].0, &frames[i].1);
                         match convert::measure_with_proxy(f, &a, PROXY_EDGE, &to) {
                             Ok((m, proxy)) => {
                                 let alone = convert::analyse_roll(std::slice::from_ref(f), std::slice::from_ref(&m), &a, &Quiet)
                                     .and_then(|roll| preview(f, 0, &m, &proxy, &roll, &a));
-                                to.send(Msg::Measured { index: i, measured: Arc::new(m), proxy: Arc::new(proxy) });
+                                to.send(Msg::Measured { round, index, measured: Arc::new(m), proxy: Arc::new(proxy) });
                                 match alone {
-                                    Ok(image) => to.send(Msg::Preview { index: i, generation: 0, image }),
+                                    Ok(image) => to.send(Msg::Preview { index, generation: 0, image }),
                                     Err(e) => to.send(Msg::Line(format!("{}: {e:#}", f.input.display()))),
                                 }
                             }
-                            Err(e) => to.send(Msg::Failed { index: i, error: format!("{e:#}") }),
+                            Err(e) => to.send(Msg::Failed { round, index, error: format!("{e:#}") }),
                         }
                     }
                 });
@@ -280,7 +283,7 @@ pub fn export(frames: Vec<RollFrame>, a: ConvertArgs, to: ToApp) {
             if let Some(dir) = frames.first().and_then(|f| f.output.parent()) {
                 std::fs::create_dir_all(dir)?;
             }
-            convert::convert_roll(&frames, &a, &to).map(|_| ())
+            convert::convert_roll(&frames, &a, &to)
         })();
         to.send(Msg::ExportDone(result.map_err(|e| format!("{e:#}"))));
     });
@@ -383,11 +386,11 @@ mod tests {
         let to = ToApp { tx, ctx: egui::Context::default(), cancel: Arc::new(AtomicBool::new(false)) };
 
         // Each frame measured, then shown on its own analysis.
-        measure(frames.clone(), a.clone(), to.clone());
+        measure(frames.iter().cloned().enumerate().collect(), a.clone(), 1, to.clone());
         let (mut measured, mut provisional) = (vec![None; 3], 0);
         while measured.iter().any(Option::is_none) || provisional < 3 {
             match next(&rx) {
-                Msg::Measured { index, measured: m, proxy } => measured[index] = Some((m, proxy)),
+                Msg::Measured { index, measured: m, proxy, .. } => measured[index] = Some((m, proxy)),
                 Msg::Preview { generation: 0, image, .. } => {
                     assert_eq!(image.resolution(), [200, 300], "turned a quarter");
                     provisional += 1;

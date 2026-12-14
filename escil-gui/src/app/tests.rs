@@ -3,12 +3,16 @@
 use super::*;
 use crate::testroll::synthetic_roll;
 use egui::accesskit::Role;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{By, Queryable};
 use egui_kittest::Harness;
 use std::time::Duration;
 
 fn harness(dir: PathBuf, render: bool) -> Harness<'static, App> {
-    let b = Harness::builder().with_size(egui::vec2(1400.0, 900.0));
+    harness_sized(dir, render, egui::vec2(1400.0, 900.0))
+}
+
+fn harness_sized(dir: PathBuf, render: bool, size: egui::Vec2) -> Harness<'static, App> {
+    let b = Harness::builder().with_size(size);
     let b = if render { b.wgpu() } else { b };
     b.build_eframe(move |cc| App::new(cc, Some(dir)))
 }
@@ -60,6 +64,38 @@ fn a_frame_gets_its_own_exposure() {
     let file = SettingsFile::load(&d.join(FILE_NAME)).unwrap();
     assert_eq!(file.roll.get("crop").and_then(|v| v.as_str()), Some("none"));
     assert!(file.frames[&2].contains_key("exposure"));
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn a_frame_mirrored_and_cropped_on_its_own() {
+    let d = synthetic_roll("own", 2);
+    // Tall enough for the frame's settings without scrolling.
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1400.0));
+    settle(&mut h);
+    h.state_mut().selected = Some(1);
+    h.run_steps(2);
+    // The roll's Mirror, then the frame's: its own (the roll's value),
+    // then its value on. The frame's own labels its value: found with the
+    // labels.
+    let mirror = || By::new().role(Role::CheckBox).label("Mirror").include_labels();
+    assert_eq!(h.get_all(mirror()).count(), 3);
+    h.get_all(mirror()).nth(1).unwrap().click();
+    h.run_steps(2);
+    assert_eq!(h.state().settings.frames[&2].get("mirror").and_then(|v| v.as_bool()), Some(false));
+    h.get_all(mirror()).nth(2).unwrap().click();
+    h.run_steps(2);
+    assert_eq!(h.state().settings.frames[&2].get("mirror").and_then(|v| v.as_bool()), Some(true));
+    assert!(h.state().resolved.as_ref().unwrap().frames[&2].mirror);
+    settle(&mut h);
+    // Its crop on (the roll's is off): measured again, that frame alone.
+    let round = h.state().measure_round;
+    h.state_mut().set(Some(2), "crop", Some(toml::Value::String("auto".into())));
+    h.state_mut().setting_changed("crop", Some(1));
+    h.run_steps(2);
+    assert_eq!(h.state().measure_round, round + 1);
+    settle(&mut h);
+    assert!(h.state().frames.iter().all(|f| f.measured.is_some() && f.texture.is_some()));
     std::fs::remove_dir_all(&d).unwrap();
 }
 

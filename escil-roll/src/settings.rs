@@ -255,8 +255,9 @@ pub struct ConvertArgs {
     /// leaves it
     #[arg(long, value_enum, default_value_t = CropArg::Auto, help_heading = "Geometry")]
     pub deskew: CropArg,
-    /// The film's frame format (`convert --frame-size`, or scan-frames'):
-    /// the picture size for the crop when the roll cannot measure it.
+    /// The film's frame format (`convert --frame-size`, scan-frames', or
+    /// `frame-size` in escil.toml): the picture size for the crop when the
+    /// roll cannot measure it.
     #[arg(skip)]
     pub frame_size: Option<filmscan::frames::FrameSize>,
     /// 0..1: soften the luminance grain (edge-preserving, set from the

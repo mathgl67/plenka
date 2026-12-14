@@ -1,33 +1,153 @@
 //! The Settings tab: the roll's settings, the selected frame's, the
 //! export's (all written to `escil.toml`).
+//!
+//! Every conversion option of `escil convert` that changes a positive has a
+//! control here ([`CONTROLS`], the export's by hand), except the paths
+//! given for one run (`--contact`, `--roll`, `--settings`).
 
 use super::{round, slider, value_text, App};
 use eframe::egui;
 use escil_roll::convert;
-use escil_roll::settings::{ColorSpaceArg, ConvertArgs, OutFormat};
+use escil_roll::settings::{self, ColorSpaceArg, ConvertArgs, OutFormat};
+use escil_roll::settings_file::{FRAME_SIZE, PER_FRAME};
+use std::ops::RangeInclusive;
 
-/// A slider setting: its option, its label and range, how to read it.
+/// How a setting is edited.
+enum Kind {
+    /// A number, its value in the resolved settings.
+    Number(RangeInclusive<f32>, fn(&ConvertArgs) -> f32),
+    /// On or off.
+    Switch(fn(&ConvertArgs) -> bool),
+    /// One of these texts; the second is the default.
+    Choice(fn() -> Vec<&'static str>, &'static str),
+    /// r,g,b, each in the range.
+    Rgb(RangeInclusive<f32>, fn(&ConvertArgs) -> Option<[f32; 3]>),
+    /// Text checked by the option's parser; a hint shown when empty.
+    Text(fn(&str) -> Result<(), String>, &'static str),
+}
+
+/// When a setting is shown.
+#[derive(Clone, Copy, PartialEq)]
+enum When {
+    Always,
+    /// Color film.
+    Color,
+    /// B&W film.
+    Gray,
+    /// Scans with an infrared pass.
+    Infrared,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Group {
+    Tone,
+    Color,
+    Geometry,
+    Sharpness,
+    Cleaning,
+    Advanced,
+}
+
+const GROUPS: &[(Group, &str)] = &[(Group::Tone, "Tone"), (Group::Color, "Color"), (Group::Geometry, "Geometry"), (Group::Sharpness, "Sharpness"), (Group::Cleaning, "Cleaning")];
+
+/// A setting: its option, label, help, place and how it is edited.
 struct Control {
     key: &'static str,
     label: &'static str,
-    range: std::ops::RangeInclusive<f32>,
-    get: fn(&ConvertArgs) -> f32,
-    /// Shown for the selected frame too.
-    per_frame: bool,
+    hint: &'static str,
+    group: Group,
+    when: When,
+    kind: Kind,
 }
 
+const fn control(key: &'static str, label: &'static str, group: Group, when: When, kind: Kind, hint: &'static str) -> Control {
+    Control { key, label, hint, group, when, kind }
+}
+
+use Group as G;
+use Kind as K;
+use When as W;
+
+fn rotations() -> Vec<&'static str> {
+    vec!["auto", "0", "90", "180", "270"]
+}
+fn auto_none() -> Vec<&'static str> {
+    vec!["auto", "none"]
+}
+fn frame_sizes() -> Vec<&'static str> {
+    std::iter::once("auto").chain(filmscan::frames::FRAME_SIZES.iter().map(|f| f.0)).collect()
+}
+fn black(s: &str) -> Result<(), String> {
+    settings::parse_black(s).map(|_| ())
+}
+fn base(s: &str) -> Result<(), String> {
+    settings::parse_base(s).map(|_| ())
+}
+
+/// The settings with a control, in their order on the panel.
 const CONTROLS: &[Control] = &[
-    Control { key: "contrast", label: "Contrast", range: -1.0..=1.0, get: |a| a.contrast, per_frame: true },
-    Control { key: "saturation", label: "Saturation", range: -1.0..=1.0, get: |a| a.saturation, per_frame: true },
-    Control { key: "local", label: "Local tone", range: 0.0..=1.0, get: |a| a.local, per_frame: true },
-    Control { key: "shoulder", label: "Shoulder", range: 0.0..=1.0, get: |a| a.shoulder, per_frame: true },
-    Control { key: "grain", label: "Grain", range: 0.0..=1.0, get: |a| a.grain, per_frame: true },
-    Control { key: "color-noise", label: "Color noise", range: 0.0..=1.0, get: |a| a.color_noise, per_frame: true },
-    Control { key: "sharpen", label: "Sharpen", range: 0.0..=2.0, get: |a| a.sharpen, per_frame: true },
-    Control { key: "adapt", label: "Adapt frames", range: 0.0..=1.0, get: |a| a.adapt, per_frame: false },
+    control("contrast", "Contrast", G::Tone, W::Always, K::Number(-1.0..=1.0, |a| a.contrast), "Contrast around middle grey, on the luminance (hues stay)"),
+    control("local", "Local tone", G::Tone, W::Always, K::Number(0.0..=1.0, |a| a.local), "Dodge and burn: large bright and dark areas towards middle grey, the detail kept"),
+    control("shoulder", "Shoulder", G::Tone, W::Always, K::Number(0.0..=1.0, |a| a.shoulder), "Highlights above this knee roll off to white instead of clipping; 1: off"),
+    control("saturation", "Saturation", G::Color, W::Color, K::Number(-1.0..=1.0, |a| a.saturation), "-1: gray, 1: colors twice as far from gray"),
+    control("balance", "Balance", G::Color, W::Color, K::Rgb(-1.0..=1.0, |a| a.balance), "Stops per channel on top of the automatic balance: +R warms, -G removes green"),
+    control("rotate", "Rotate", G::Geometry, W::Always, K::Choice(rotations, "0"), "auto: the roll's vote, a frame turned on its own only on a strong cue"),
+    control("mirror", "Mirror", G::Geometry, W::Always, K::Switch(|a| a.mirror), "Left-right, before rotating (film scanned emulsion side up)"),
+    control("crop", "Crop", G::Geometry, W::Always, K::Choice(auto_none, "auto"), "auto: the picture alone, without the film's rebate and the holder"),
+    control("deskew", "Straighten", G::Geometry, W::Always, K::Choice(auto_none, "auto"), "auto: the picture's edges made straight"),
+    control(FRAME_SIZE, "Frame size", G::Geometry, W::Always, K::Choice(frame_sizes, "auto"), "The picture size for the crop when the roll has too few frames to measure it"),
+    control("sharpen", "Sharpen", G::Sharpness, W::Always, K::Number(0.0..=2.0, |a| a.sharpen), "Detail added: 0 off, 0.5 moderate, 1 doubled (not on DNG)"),
+    control("grain", "Grain", G::Sharpness, W::Always, K::Number(0.0..=1.0, |a| a.grain), "Soften the luminance grain (edges kept)"),
+    control("color-noise", "Color noise", G::Sharpness, W::Color, K::Number(0.0..=1.0, |a| a.color_noise), "Remove the color speckle of the grain"),
+    control("dust", "Dust specks", G::Cleaning, W::Gray, K::Switch(|a| a.dust), "Remove dust specks (B&W film, which has no infrared cleaning)"),
+    control("film-gamma", "Film gamma", G::Advanced, W::Always, K::Number(0.3..=1.2, |a| a.film_gamma), "Film contrast: about 0.55-0.7 for normal development (lower: more contrast)"),
+    control("neutral-mids", "Neutral mids", G::Advanced, W::Color, K::Number(0.0..=1.0, |a| a.neutral_mids), "How much the near-gray midtones are made neutral (removes a cast); 0: off"),
+    control("black-clip", "Black clip %", G::Advanced, W::Always, K::Number(0.0..=2.0, |a| a.black_clip as f32), "Percent of pixels clipped to black"),
+    control("white-clip", "White clip %", G::Advanced, W::Always, K::Number(0.0..=2.0, |a| a.white_clip as f32), "Percent of pixels clipped to white"),
+    control("adapt", "Adapt frames", G::Advanced, W::Always, K::Number(0.0..=1.0, |a| a.adapt), "How far each frame departs from the roll's analysis towards its own (not with Each frame alone)"),
+    control("per-frame", "Each frame alone", G::Advanced, W::Always, K::Switch(|a| a.per_frame), "Analyse each frame alone (its own film base, black and white points, contrast, exposure, crop and orientation) instead of the roll as a whole: for frames of different films or test strips"),
+    control("sharpen-radius", "Sharpen µm", G::Advanced, W::Always, K::Number(2.0..=40.0, |a| a.sharpen_radius), "Sharpening radius on the film, µm (the V850 resolves about 10)"),
+    control("sharpen-threshold", "Sharpen threshold", G::Advanced, W::Always, K::Number(0.0..=0.1, |a| a.sharpen_threshold), "Fainter detail is not sharpened (spares grain and noise)"),
+    control("ice-width", "Infrared mm", G::Advanced, W::Infrared, K::Number(0.1..=1.5, |a| a.ice_width as f32), "Infrared cleaning: widest defect removed, mm"),
+    control("ice-threshold", "Infrared threshold", G::Advanced, W::Infrared, K::Number(0.01..=0.3, |a| a.ice_threshold), "Infrared cleaning: drop in infrared that marks a defect"),
+    control("dust-size", "Dust mm", G::Advanced, W::Gray, K::Number(0.1..=2.0, |a| a.dust_args.dust_size as f32), "Largest speck removed, mm"),
+    control("dust-strength", "Dust strength", G::Advanced, W::Gray, K::Number(1.0..=20.0, |a| a.dust_args.dust_strength), "Detection threshold (higher removes less)"),
+    control("dust-uniformity", "Dust uniformity", G::Advanced, W::Gray, K::Number(0.0..=30.0, |a| a.dust_args.dust_uniformity), "Contrast required over the speck's surroundings (higher spares highlights); 0: off"),
+    control("dust-warn", "Dusty over %", G::Advanced, W::Infrared, K::Number(0.0..=10.0, |a| a.dust_warn as f32), "Mark frames with more than this percent repaired by infrared (clean rolls: 0.2-0.6); 0: off"),
+    control("dust-warn-specks", "Dusty over /cm²", G::Advanced, W::Gray, K::Number(0.0..=100.0, |a| a.dust_warn_specks as f32), "Mark frames with more specks removed per cm² (clean rolls: about 5); 0: off"),
+    control("black", "Black level", G::Advanced, W::Color, K::Text(black, "r,g,b"), "What the opaque holder reads, measured on the preview when scanned here"),
+    control("base", "Film base", G::Advanced, W::Always, K::Text(base, "measured"), "Film base transmission: one value (B&W) or r,g,b; empty: measured on the roll"),
 ];
 
-const ROTATIONS: &[&str] = &["auto", "0", "90", "180", "270"];
+/// Settings the frames' measurement depends on: they are measured again.
+const REMEASURE: &[&str] = &["crop", "deskew", "ice-width", "ice-threshold", "black"];
+
+/// The key of a text being typed: the roll's (`frame` None) or a frame's.
+pub(super) fn text_key(frame: Option<u32>, key: &str) -> String {
+    match frame {
+        None => format!("roll:{key}"),
+        Some(n) => format!("{n}:{key}"),
+    }
+}
+
+/// What the panel knows of the roll.
+#[derive(Clone, Copy)]
+struct Film {
+    /// Color or B&W, once a frame is measured.
+    color: Option<bool>,
+    infrared: bool,
+}
+
+impl Film {
+    fn shows(self, w: When) -> bool {
+        match w {
+            When::Always => true,
+            When::Color => self.color != Some(false),
+            When::Gray => self.color != Some(true),
+            When::Infrared => self.infrared,
+        }
+    }
+}
 
 impl App {
     /// Set `key` in a settings table: the roll's, or frame `n`'s.
@@ -50,6 +170,122 @@ impl App {
             self.settings.frames.remove(&n);
         }
     }
+
+    fn film(&self) -> Film {
+        let color = self.frames.iter().find_map(|f| f.measured.as_ref()).map(|m| m.samples.channels() == 3);
+        Film { color, infrared: self.infrared }
+    }
+
+    /// A setting's text as the file has it: the frame's own, else the
+    /// roll's.
+    fn text_of(&self, frame: Option<u32>, key: &str) -> Option<String> {
+        frame.and_then(|n| self.settings.frames.get(&n)).and_then(|t| t.get(key)).or_else(|| self.settings.roll.get(key)).map(value_text)
+    }
+
+    /// The widget of setting `c`, its value from `args` (the roll's, or
+    /// frame `frame`'s resolved settings); `enabled`: a frame's own.
+    /// Returns the new value when it changed (`None` inside: unset).
+    fn widget(&mut self, ui: &mut egui::Ui, c: &Control, args: &ConvertArgs, frame: Option<u32>, enabled: bool, label: egui::Id) -> Option<Option<toml::Value>> {
+        let mut out = None;
+        ui.add_enabled_ui(enabled, |ui| match &c.kind {
+            Kind::Number(range, get) => {
+                let mut v = get(args);
+                if ui.add(slider(&mut v, range.clone())).labelled_by(label).on_hover_text(c.hint).changed() {
+                    out = Some(Some(toml::Value::Float(round(v))));
+                }
+            }
+            Kind::Switch(get) => {
+                let mut on = get(args);
+                if ui.checkbox(&mut on, "").labelled_by(label).on_hover_text(c.hint).changed() {
+                    // A frame's off turns off the roll's on.
+                    out = Some((on || frame.is_some()).then_some(toml::Value::Boolean(on)));
+                }
+            }
+            Kind::Choice(values, default) => {
+                let current = self.text_of(frame, c.key).unwrap_or_else(|| default.to_string());
+                egui::ComboBox::from_id_salt((c.key, frame))
+                    .selected_text(&current)
+                    .show_ui(ui, |ui| {
+                        // A frame turns by its own angle, not by a vote of its own.
+                        for v in values().into_iter().filter(|v| !(frame.is_some() && c.key == "rotate" && *v == "auto")) {
+                            if ui.selectable_label(current == v, v).clicked() {
+                                out = Some((frame.is_some() || v != *default).then(|| toml::Value::String(v.to_string())));
+                            }
+                        }
+                    })
+                    .response
+                    .labelled_by(label)
+                    .on_hover_text(c.hint);
+            }
+            Kind::Rgb(range, get) => {
+                let mut v = get(args).unwrap_or([0.0; 3]);
+                let mut moved = false;
+                ui.vertical(|ui| {
+                    for (k, name) in ["R", "G", "B"].iter().enumerate() {
+                        ui.horizontal(|ui| {
+                            let l = ui.label(*name);
+                            moved |= ui.add(slider(&mut v[k], range.clone()).step_by(0.01)).labelled_by(l.id).on_hover_text(c.hint).changed();
+                        });
+                    }
+                });
+                if moved {
+                    let v = v.map(|x| round(x) as f32);
+                    out = Some((frame.is_some() || v != [0.0; 3]).then(|| toml::Value::String(format!("{},{},{}", v[0], v[1], v[2]))));
+                }
+            }
+            Kind::Text(check, hint) => {
+                let tk = text_key(frame, c.key);
+                let mut text = self.texts.get(&tk).cloned().unwrap_or_else(|| self.text_of(frame, c.key).unwrap_or_default());
+                let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(150.0).hint_text(*hint)).labelled_by(label).on_hover_text(c.hint);
+                if r.changed() {
+                    let t = text.trim();
+                    if t.is_empty() {
+                        out = Some(None);
+                    } else if check(t).is_ok() {
+                        out = Some(Some(toml::Value::String(t.to_string())));
+                    }
+                    self.texts.insert(tk, text);
+                } else if r.lost_focus() {
+                    self.texts.remove(&tk);
+                }
+            }
+        });
+        out
+    }
+
+    /// A setting was set: render again, or measure again first.
+    pub(super) fn setting_changed(&mut self, key: &str, frame: Option<usize>) {
+        if REMEASURE.contains(&key) {
+            self.resolve();
+            self.remeasure = match (self.remeasure, frame) {
+                (None, Some(i)) => Some(Some(i)),
+                (Some(Some(j)), Some(i)) if i == j => Some(Some(i)),
+                _ => Some(None),
+            };
+        } else {
+            self.changed(frame);
+        }
+    }
+
+    /// The roll's rows of the settings in `which` group.
+    fn roll_rows(&mut self, ui: &mut egui::Ui, roll: &ConvertArgs, film: Film, which: Group) -> Option<&'static str> {
+        let mut changed = None;
+        for c in CONTROLS.iter().filter(|c| c.group == which && film.shows(c.when)) {
+            let label = ui.label(c.label).on_hover_text(c.hint);
+            if let Some(v) = self.widget(ui, c, roll, None, true, label.id) {
+                self.set(None, c.key, v);
+                changed = Some(c.key);
+            }
+            if self.settings.roll.contains_key(c.key) && ui.small_button("reset").on_hover_text("Back to the default").clicked() {
+                self.set(None, c.key, None);
+                self.texts.remove(&text_key(None, c.key));
+                changed = Some(c.key);
+            }
+            ui.end_row();
+        }
+        changed
+    }
+
     pub(super) fn settings_panel(&mut self, ui: &mut egui::Ui) {
         let Ok(res) = &self.resolved else {
             let e = self.resolved.as_ref().err().cloned().unwrap_or_default();
@@ -57,65 +293,62 @@ impl App {
             return;
         };
         let roll = res.roll.clone();
+        let film = self.film();
         ui.heading("Roll");
         if let Some(an) = &self.analysis {
             ui.label(format!("exposure {:+.2} stops{}", an.analysis.exposure, if roll.exposure.0.is_none() { " (auto)" } else { "" }));
-            if let (Some(w), Some(h)) = an.size {
+            if roll.per_frame {
+                ui.label("each frame analysed alone");
+            } else if let (Some(w), Some(h)) = an.size {
                 ui.label(format!("picture {w:.1} x {h:.1} mm"));
             }
         }
         let auto_exposure = self.analysis.as_ref().map_or(0.0, |a| a.analysis.exposure);
-        let mut changed = false;
-        egui::Grid::new("roll").num_columns(3).show(ui, |ui| {
-            // Exposure: auto, or stops.
-            let exposure = ui.label("Exposure");
-            let mut auto = roll.exposure.0.is_none();
-            let mut stops = roll.exposure.0.unwrap_or(auto_exposure);
-            ui.horizontal(|ui| {
-                if ui.checkbox(&mut auto, "auto").changed() {
-                    let v = if auto { None } else { Some(toml::Value::Float(round(stops))) };
-                    self.set(None, "exposure", v);
-                    changed = true;
+        let mut changed = None;
+        // Its rows depend on the film: a grid of their own (a grid keeps
+        // its rows' heights).
+        egui::Grid::new(("roll", film.color)).num_columns(3).show(ui, |ui| {
+            for &(group, name) in GROUPS {
+                if !CONTROLS.iter().any(|c| c.group == group && film.shows(c.when)) {
+                    continue;
                 }
-                if ui.add_enabled(!auto, slider(&mut stops, -2.0..=5.0).step_by(0.05).fixed_decimals(2)).labelled_by(exposure.id).changed() {
-                    self.set(None, "exposure", Some(toml::Value::Float(round(stops))));
-                    changed = true;
-                }
-            });
-            ui.end_row();
-            for c in CONTROLS {
-                let mut v = (c.get)(&roll);
-                let label = ui.label(c.label);
-                if ui.add(slider(&mut v, c.range.clone())).labelled_by(label.id).changed() {
-                    self.set(None, c.key, Some(toml::Value::Float(round(v))));
-                    changed = true;
-                }
-                if self.settings.roll.contains_key(c.key) && ui.small_button("↺").on_hover_text("Default").clicked() {
-                    self.set(None, c.key, None);
-                    changed = true;
-                }
+                ui.label(egui::RichText::new(name).strong());
                 ui.end_row();
-            }
-            let combo_label = ui.label("Rotate");
-            let current = self.settings.roll.get("rotate").map_or("0".to_string(), value_text);
-            egui::ComboBox::from_id_salt("rotate").selected_text(&current).show_ui(ui, |ui| {
-                for r in ROTATIONS {
-                    if ui.selectable_label(current == *r, *r).clicked() {
-                        self.set(None, "rotate", (*r != "0").then(|| toml::Value::String(r.to_string())));
-                        changed = true;
-                    }
+                if group == Group::Tone {
+                    // Exposure: auto, or stops.
+                    let exposure = ui.label("Exposure");
+                    let mut auto = roll.exposure.0.is_none();
+                    let mut stops = roll.exposure.0.unwrap_or(auto_exposure);
+                    ui.horizontal(|ui| {
+                        if ui.checkbox(&mut auto, "auto").changed() {
+                            let v = if auto { None } else { Some(toml::Value::Float(round(stops))) };
+                            self.set(None, "exposure", v);
+                            changed = Some("exposure");
+                        }
+                        if ui.add_enabled(!auto, slider(&mut stops, -2.0..=5.0).step_by(0.05).fixed_decimals(2)).labelled_by(exposure.id).changed() {
+                            self.set(None, "exposure", Some(toml::Value::Float(round(stops))));
+                            changed = Some("exposure");
+                        }
+                    });
+                    ui.end_row();
                 }
-            }).response.labelled_by(combo_label.id);
-            ui.end_row();
+                changed = self.roll_rows(ui, &roll, film, group).or(changed);
+            }
         });
-        if changed {
-            self.changed(None);
+        egui::CollapsingHeader::new("Advanced").id_salt("roll-advanced").show(ui, |ui| {
+            egui::Grid::new(("roll-advanced-grid", film.color)).num_columns(3).show(ui, |ui| {
+                changed = self.roll_rows(ui, &roll, film, Group::Advanced).or(changed);
+            });
+        });
+        if let Some(key) = changed {
+            self.setting_changed(key, None);
         }
         ui.separator();
-        self.frame_panel(ui, auto_exposure);
+        self.frame_panel(ui, auto_exposure, film);
         ui.separator();
         egui::CollapsingHeader::new("Export").default_open(true).show(ui, |ui| self.export_panel(ui));
     }
+
     /// The positives' format and the contact sheet: the roll's settings
     /// (saved in escil.toml), which change no preview.
     fn export_panel(&mut self, ui: &mut egui::Ui) {
@@ -200,7 +433,8 @@ impl App {
                 ui.end_row();
             }
             let label = ui.label("Copies");
-            let mut text = self.extra_text.clone().unwrap_or_else(|| {
+            let tk = text_key(None, "extra");
+            let mut text = self.texts.get(&tk).cloned().unwrap_or_else(|| {
                 self.settings.roll.get("extra").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join(", ")).unwrap_or_default()
             });
             let r = ui
@@ -209,13 +443,13 @@ impl App {
                 .on_hover_text("Reduced copies next to each positive, FORMAT:PX (jpeg or tiff, long edge), comma-separated");
             if r.changed() {
                 let items: Vec<&str> = text.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
-                if items.iter().all(|i| escil_roll::settings::parse_extra(i).is_ok()) {
+                if items.iter().all(|i| settings::parse_extra(i).is_ok()) {
                     let v = (!items.is_empty()).then(|| toml::Value::Array(items.iter().map(|s| toml::Value::String(s.to_string())).collect()));
                     set = Some(("extra", v));
                 }
-                self.extra_text = Some(text);
+                self.texts.insert(tk, text);
             } else if r.lost_focus() {
-                self.extra_text = None;
+                self.texts.remove(&tk);
             }
             ui.end_row();
             ui.label("");
@@ -225,6 +459,35 @@ impl App {
                 set = Some(("contact-sheet", contact.then_some(toml::Value::Boolean(true))));
             }
             ui.end_row();
+            if contact {
+                let mut on = roll.contact_row.is_some();
+                let check = ui.checkbox(&mut on, "Per strip").on_hover_text("Frames per strip, for scans that do not record their place in the holder; off: from the frame size");
+                if check.changed() {
+                    set = Some(("contact-row", on.then_some(toml::Value::Integer(6))));
+                }
+                let mut n = roll.contact_row.unwrap_or(6);
+                if ui.add_enabled(on, egui::DragValue::new(&mut n).range(1..=40).suffix(" frames")).labelled_by(check.id).changed() {
+                    set = Some(("contact-row", Some(toml::Value::Integer(n as i64))));
+                }
+                ui.end_row();
+                let combo_label = ui.label("Strips");
+                let turns = [("auto", "auto"), ("0", "as scanned"), ("180", "upside down")];
+                let now = self.settings.roll.get("contact-turn").map_or("auto".to_string(), value_text);
+                let shown = turns.iter().find(|t| t.0 == now).map_or(now.as_str(), |t| t.1);
+                egui::ComboBox::from_id_salt("contact-turn")
+                    .selected_text(shown)
+                    .show_ui(ui, |ui| {
+                        for (v, n) in turns {
+                            if ui.selectable_label(now == v, n).clicked() {
+                                set = Some(("contact-turn", (v != "auto").then(|| toml::Value::String(v.into()))));
+                            }
+                        }
+                    })
+                    .response
+                    .labelled_by(combo_label.id)
+                    .on_hover_text("Turn the strips: auto, upside down when most frames are brighter at the bottom");
+                ui.end_row();
+            }
         });
         if let Some((key, v)) = set {
             self.set(None, key, v);
@@ -243,8 +506,46 @@ impl App {
             ui.label(egui::RichText::new(lines.join("\n")).weak());
         }
     }
+
+    /// The frame's rows of the settings `c` passes: each one its own (a
+    /// checkbox) or the roll's.
+    fn frame_rows(&mut self, ui: &mut egui::Ui, n: u32, fa: &ConvertArgs, film: Film, keep: impl Fn(&Control) -> bool) -> Option<&'static str> {
+        let own = self.settings.frames.get(&n).cloned().unwrap_or_default();
+        let mut changed = None;
+        for c in CONTROLS.iter().filter(|c| PER_FRAME.contains(&c.key) && film.shows(c.when) && keep(c)) {
+            let mut on = own.contains_key(c.key);
+            let check = ui.checkbox(&mut on, c.label).on_hover_text(c.hint);
+            if check.changed() {
+                let v = if on {
+                    // Its own value: the roll's, until changed.
+                    match &c.kind {
+                        Kind::Number(_, get) => Some(toml::Value::Float(round(get(fa)))),
+                        Kind::Switch(get) => Some(toml::Value::Boolean(get(fa))),
+                        Kind::Choice(_, default) => Some(toml::Value::String(self.text_of(Some(n), c.key).unwrap_or_else(|| default.to_string()))),
+                        Kind::Rgb(_, get) => {
+                            let v = get(fa).unwrap_or([0.0; 3]);
+                            Some(toml::Value::String(format!("{},{},{}", v[0], v[1], v[2])))
+                        }
+                        Kind::Text(..) => self.text_of(Some(n), c.key).map(toml::Value::String),
+                    }
+                } else {
+                    None
+                };
+                self.set(Some(n), c.key, v);
+                self.texts.remove(&text_key(Some(n), c.key));
+                changed = Some(c.key);
+            }
+            if let Some(v) = self.widget(ui, c, fa, Some(n), on, check.id) {
+                self.set(Some(n), c.key, v);
+                changed = Some(c.key);
+            }
+            ui.end_row();
+        }
+        changed
+    }
+
     /// The selected frame's own settings: each one on or off.
-    fn frame_panel(&mut self, ui: &mut egui::Ui, roll_exposure: f32) {
+    fn frame_panel(&mut self, ui: &mut egui::Ui, roll_exposure: f32, film: Film) {
         let Some(i) = self.selected else {
             ui.label("Select a frame for its own settings.");
             return;
@@ -252,10 +553,19 @@ impl App {
         let Ok(res) = &self.resolved else { return };
         let n = self.frames[i].number;
         let fa = res.frames.get(&n).cloned().unwrap_or_else(|| res.roll.clone());
+        let roll = res.roll.clone();
         let own = self.settings.frames.get(&n).cloned().unwrap_or_default();
         ui.heading(format!("Frame {n}"));
         if let Some(e) = &self.frames[i].error {
             ui.colored_label(ui.visuals().error_fg_color, e);
+        }
+        if let Some(d) = self.frames[i].dirt {
+            let text = format!("dust: {}", d.describe());
+            if d.too_much(&roll) {
+                ui.colored_label(ui.visuals().warn_fg_color, format!("{text}: clean the film and scan it again"));
+            } else {
+                ui.label(text);
+            }
         }
         if let Some(s) = self.frames[i].measured.as_ref().and_then(|m| m.skew) {
             ui.label(format!("straightened {:+.2}° / {:+.2}°", -s.horizontal, -s.vertical));
@@ -271,57 +581,56 @@ impl App {
             });
         }
         let frame_exposure = self.analysis.as_ref().map_or(roll_exposure, |a| a.of_frame(self.item_of(i)).exposure);
-        let mut changed = false;
-        egui::Grid::new("frame").num_columns(2).show(ui, |ui| {
+        let mut changed = None;
+        egui::Grid::new(("frame", film.color)).num_columns(2).show(ui, |ui| {
             let mut on = own.contains_key("exposure");
             let mut stops = fa.exposure.0.filter(|_| on).unwrap_or(frame_exposure);
             let check = ui.checkbox(&mut on, "Exposure");
             if check.changed() {
                 self.set(Some(n), "exposure", on.then(|| toml::Value::Float(round(stops))));
-                changed = true;
+                changed = Some("exposure");
             }
             if ui.add_enabled(on, slider(&mut stops, -2.0..=5.0).step_by(0.05).fixed_decimals(2)).labelled_by(check.id).changed() {
                 self.set(Some(n), "exposure", Some(toml::Value::Float(round(stops))));
-                changed = true;
+                changed = Some("exposure");
             }
             ui.end_row();
-            for c in CONTROLS.iter().filter(|c| c.per_frame) {
-                let mut on = own.contains_key(c.key);
-                let mut v = (c.get)(&fa);
-                let check = ui.checkbox(&mut on, c.label);
-                if check.changed() {
-                    self.set(Some(n), c.key, on.then(|| toml::Value::Float(round(v))));
-                    changed = true;
-                }
-                if ui.add_enabled(on, slider(&mut v, c.range.clone())).labelled_by(check.id).changed() {
-                    self.set(Some(n), c.key, Some(toml::Value::Float(round(v))));
-                    changed = true;
-                }
-                ui.end_row();
-            }
-            let mut on = own.contains_key("rotate");
-            let current = own.get("rotate").map_or("0".to_string(), value_text);
-            let check = ui.checkbox(&mut on, "Rotate");
-            if check.changed() {
-                self.set(Some(n), "rotate", on.then(|| toml::Value::String(current.clone())));
-                changed = true;
-            }
-            ui.add_enabled_ui(on, |ui| {
-                egui::ComboBox::from_id_salt("frame-rotate").selected_text(&current).show_ui(ui, |ui| {
-                    for r in &ROTATIONS[1..] {
-                        if ui.selectable_label(current == *r, *r).clicked() {
-                            self.set(Some(n), "rotate", Some(toml::Value::String(r.to_string())));
-                            changed = true;
-                        }
-                    }
-                }).response.labelled_by(check.id);
-            });
-            ui.end_row();
+            changed = self.frame_rows(ui, n, &fa, film, |c| c.group != Group::Advanced).or(changed);
         });
-        if changed {
+        egui::CollapsingHeader::new("Advanced").id_salt("frame-advanced").show(ui, |ui| {
+            egui::Grid::new(("frame-advanced-grid", film.color)).num_columns(2).show(ui, |ui| {
+                changed = self.frame_rows(ui, n, &fa, film, |c| c.group == Group::Advanced).or(changed);
+            });
+        });
+        if let Some(key) = changed {
             // Only this frame's preview changes (the roll's analysis runs
             // again anyway: it places the frame's own rotation).
-            self.changed(Some(i));
+            self.setting_changed(key, Some(i));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every control is a conversion setting the file takes, and those of
+    /// a frame are per-frame settings or the roll's alone.
+    #[test]
+    fn every_control_is_a_setting() {
+        for c in CONTROLS {
+            let text = match &c.kind {
+                Kind::Number(range, _) => format!("{} = {}", c.key, range.start().max(0.01)),
+                Kind::Switch(_) => format!("{} = true", c.key),
+                Kind::Choice(values, default) => {
+                    assert!(values().contains(default), "{}", c.key);
+                    format!("{} = \"{}\"", c.key, values()[1])
+                }
+                Kind::Rgb(..) => format!("{} = \"0.1,0,-0.1\"", c.key),
+                Kind::Text(..) => format!("{} = \"0.001,0.001,0.001\"", c.key),
+            };
+            escil_roll::settings_file::SettingsFile::parse(&text, "t").unwrap_or_else(|e| panic!("{}: {e:#}", c.key));
+        }
+        assert!(REMEASURE.iter().all(|k| CONTROLS.iter().any(|c| c.key == *k)));
     }
 }

@@ -150,6 +150,10 @@ a library (the GUI is to use it too).
   `load_frame`, `render` → `Rendered` (planes in memory),
   `write_positive`; previews: `measure_with_proxy` → `Proxy`,
   `Proxy::frame` → a reduced `Loaded` for the same `render`.
+  `--per-frame` (and a one-frame roll) takes its own path in
+  `convert_roll` (each frame read once); `analyse_roll` gives the same
+  per-frame analyses, crops and rotations for the steps, which
+  `the_steps_render_in_memory_what_the_roll_writes` checks.
 - **`output.rs`:** TIFF, JPEG and DNG writers.
 - **`tiff.rs`:** minimal TIFF reader and writer, raw scans with their
   `ScanMeta` (scanner, date, place in the holder), plus a generic IFD
@@ -169,7 +173,10 @@ a library (the GUI is to use it too).
   `convert`'s long option names, parsed by the same clap parsers
   (`Layer` → tokens → `ConvertArgs`; `ConvertArgs::default()` is the
   same). Defaults < file < command line (`Layer::given`) < `[frames.N]`
-  (`PER_FRAME` keys only), resolved into `RollFrame::args`.
+  (`PER_FRAME` keys only), resolved into `RollFrame::args`. One key is
+  not a `ConvertArgs` flag: `frame-size` (`FRAME_SIZE`, the roll's,
+  into `ConvertArgs::frame_size`), as `scan-frames` takes `--frame-size`
+  with the detection's.
 - **`progress.rs`:** work reports through `&dyn Report` (`Event`s,
   `cancelled()`), never `eprintln!`; the CLI passes `Stderr`, which prints
   what `escil` always printed. Transfers are `Event::Transfer { got,
@@ -197,7 +204,13 @@ a library (the GUI is to use it too).
   scan views), `information.rs` (`Info`), `tests.rs`.
   The light table, the roll's and the selected frame's
   settings (edited as `SettingsFile` tables, resolved on every change),
-  save to `escil.toml`, export. The frame view (`frame_view`):
+  save to `escil.toml`, export. `settings_panel::CONTROLS` lists every
+  convert option with a control (kind, group, film it shows for); a new
+  option gets a line there (`every_control_is_a_setting` checks the
+  keys). Settings the measurement depends on (`REMEASURE`: crop, deskew,
+  ice, black) measure the frames again (`App::measure`, a `round` drops
+  older results) once the pointer is released. A frame's `dirt` (its
+  infrared measure, or the export's specks) marks it dusty. The frame view (`frame_view`):
   `work::detail` renders the selected frame at full size once the
   previews are done, in 2048 px tiles and halved levels (egui-wgpu makes
   no mipmaps: a large texture drawn small aliases); the scan view draws
@@ -212,14 +225,19 @@ a library (the GUI is to use it too).
   `work::scan_frames` (both on `scanning::preview`/`scan_frame`) through
   an `Opener` (`work::usb_scanner`, or a scripted scanner in the tests:
   `a_roll_scanned_from_the_interface`); areas edited by hand in mm; the
-  holder's black level written to `escil.toml`, then the roll opened.
+  holder's black level and the format written to `escil.toml`, then the
+  roll opened.
 - **`rects.rs`:** `canvas` (zoom and pan of an image; a main-button drag
   it `grabs` is left to the caller) and `Editor` (rectangles in mm moved,
   resized, drawn), shared by the Scan screen and the scan view; the
   geometry (`moved`, `resized`, `drawn`, `clamp`) is in pure, tested
   functions.
 - kittest checks that every widget has an accessible name: label sliders
-  and combo boxes with `labelled_by`.
+  and combo boxes with `labelled_by`. Its label queries skip a widget
+  that labels another (a frame's own checkbox): find it with
+  `By::new().label(..).include_labels()`.
+- Text drawn must be in egui's fonts (no "↺": a test panics on a
+  missing glyph).
 - **Tests:** `egui_kittest` runs the app without a window (`settle`
   steps it until the work is done). `a_frame_gets_its_own_exposure`
   clicks through the settings. `shots` (ignored) renders the window with

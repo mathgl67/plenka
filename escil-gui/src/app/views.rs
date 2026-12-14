@@ -128,7 +128,19 @@ impl App {
                     let at = rect.left_top() + egui::vec2(6.0, 4.0);
                     painter.rect_filled(egui::Rect::from_min_size(at - egui::vec2(3.0, 1.0), galley.size() + egui::vec2(6.0, 2.0)), 3.0, egui::Color32::from_black_alpha(150));
                     painter.galley(at, galley, egui::Color32::from_gray(220));
-                    let resp = resp.on_hover_text(f.path.display().to_string());
+                    // Too dusty: to clean and scan again.
+                    let dusty = f.dirt.filter(|d| self.resolved.as_ref().is_ok_and(|r| d.too_much(&r.roll)));
+                    if dusty.is_some() {
+                        let galley = painter.layout_no_wrap("dusty".into(), egui::FontId::proportional(13.0), egui::Color32::from_rgb(255, 200, 90));
+                        let at = rect.left_bottom() + egui::vec2(6.0, -4.0 - galley.size().y);
+                        painter.rect_filled(egui::Rect::from_min_size(at - egui::vec2(3.0, 1.0), galley.size() + egui::vec2(6.0, 2.0)), 3.0, egui::Color32::from_black_alpha(150));
+                        painter.galley(at, galley, egui::Color32::from_rgb(255, 200, 90));
+                    }
+                    let hover = match dusty {
+                        Some(d) => format!("{}\ndust: {}", f.path.display(), d.describe()),
+                        None => f.path.display().to_string(),
+                    };
+                    let resp = resp.on_hover_text(hover);
                     if resp.clicked() {
                         clicked = Some(i);
                     }
