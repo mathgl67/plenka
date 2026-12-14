@@ -789,19 +789,24 @@ pub fn render(frame: Loaded, an: &filmscan::negative::Analysis, rotation: u16, f
     let wide = planes.len() == 3 && space != filmscan::color::Space::Srgb;
     let adjust = a.contrast != 0.0 || (a.saturation != 0.0 && planes.len() == 3);
     check(r)?;
-    let mut out: Vec<Vec<f32>> = if a.local > 0.0 || wide || adjust {
+    let mut out: Vec<Vec<f32>> = if a.local > 0.0 || a.clarity > 0.0 || wide || adjust {
         // Local tone works on the luminance of all channels at once, and a
         // wide color space on all three: on scene-linear values.
         let mut scene: Vec<Vec<f32>> = planes.par_iter().enumerate().map(|(c, p)| an.render_scene(c, p, black_of(c), &tone)).collect();
-        if a.local > 0.0 {
-            let lum: Vec<f32> = match &scene[..] {
+        let lum = |scene: &[Vec<f32>]| -> Vec<f32> {
+            match scene {
                 [r, g, b] => (r, g, b).into_par_iter().map(|(r, g, b)| 0.2126 * r + 0.7152 * g + 0.0722 * b).collect(),
                 _ => scene[0].clone(),
-            };
-            check(r)?;
-            let gain = filmscan::tone::local_gain(&lum, w, h, tone.key, a.local);
-            for p in &mut scene {
-                p.par_iter_mut().zip(&gain).for_each(|(v, g)| *v *= g);
+            }
+        };
+        // Local tone, then clarity on what local tone gave.
+        for (strength, gain_of) in [(a.local, filmscan::tone::local_gain as fn(&[f32], usize, usize, f32, f32) -> Vec<f32>), (a.clarity, filmscan::tone::clarity_gain)] {
+            if strength > 0.0 {
+                check(r)?;
+                let gain = gain_of(&lum(&scene), w, h, tone.key, strength);
+                for p in &mut scene {
+                    p.par_iter_mut().zip(&gain).for_each(|(v, g)| *v *= g);
+                }
             }
         }
         filmscan::tone::contrast_saturation(&mut scene, tone.key, a.contrast, a.saturation);

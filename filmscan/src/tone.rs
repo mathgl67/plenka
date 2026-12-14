@@ -27,6 +27,21 @@ const RADIUS: f32 = 1.0 / 40.0;
 /// than about a stop are kept in the base.
 const EPS: f32 = 0.25;
 
+/// Clarity: the detail's log contrast added at strength 1 (1: doubled).
+const CLARITY_AMOUNT: f32 = 1.0;
+/// Clarity: largest change, in stops, at strength 1.
+const CLARITY_MAX_STOPS: f32 = 1.0;
+/// Clarity: filter radius, as a share of the long side (texture finer
+/// than this is brought out).
+const CLARITY_RADIUS: f32 = 1.0 / 100.0;
+/// Clarity: edge threshold in stops squared: edges of more than about a
+/// third of a stop stay in the base (no halo).
+const CLARITY_EPS: f32 = 0.1;
+/// Clarity: stops under middle grey where the boost is full, and none.
+const SHADOW_FADE: (f32, f32) = (4.0, 6.0);
+/// Clarity: stops over middle grey where the boost is full, and none.
+const HIGHLIGHT_FADE: (f32, f32) = (2.5, 3.5);
+
 fn reduce(v: &[f32], w: usize, h: usize, f: usize) -> (Vec<f32>, usize, usize) {
     let (rw, rh) = (w.div_ceil(f), h.div_ceil(f));
     // Each reduced row on its own, its sums in the same order.
@@ -58,6 +73,18 @@ fn sample(v: &[f32], rw: usize, rh: usize, f: usize, x: usize, y: usize) -> f32 
     top * (1.0 - ty) + bottom * ty
 }
 
+/// Guided filter of `small` (`rw` x `rh`) by itself: per window of radius
+/// `r`, a linear fit a * I + b that follows edges stronger than `eps`; the
+/// coefficients, averaged over the windows.
+fn self_fit(small: &[f32], rw: usize, rh: usize, r: usize, eps: f32) -> (Vec<f32>, Vec<f32>) {
+    let mean = box_mean(small, rw, rh, r);
+    let sq: Vec<f32> = small.iter().map(|v| v * v).collect();
+    let mean_sq = box_mean(&sq, rw, rh, r);
+    let a: Vec<f32> = mean.iter().zip(&mean_sq).map(|(m, m2)| (m2 - m * m).max(0.0)).map(|var| var / (var + eps)).collect();
+    let b: Vec<f32> = mean.iter().zip(&a).map(|(m, a)| m - a * m).collect();
+    (box_mean(&a, rw, rh, r), box_mean(&b, rw, rh, r))
+}
+
 /// The gain for each pixel of a picture whose scene-linear luminance
 /// (exposure applied, white about 1) is `lum`, `w` x `h`: large areas move
 /// towards `key` by `strength` 0..1.
@@ -70,14 +97,7 @@ pub fn local_gain(lum: &[f32], w: usize, h: usize, key: f32, strength: f32) -> V
     let f = w.max(h).div_ceil(WORK_SIZE).max(1);
     let (small, rw, rh) = reduce(&log, w, h, f);
     let r = ((rw.max(rh) as f32 * RADIUS).round() as usize).max(1);
-    // Guided filter of the log luminance by itself: per window, a linear
-    // fit a * I + b that follows edges stronger than EPS.
-    let mean = box_mean(&small, rw, rh, r);
-    let sq: Vec<f32> = small.iter().map(|v| v * v).collect();
-    let mean_sq = box_mean(&sq, rw, rh, r);
-    let a: Vec<f32> = mean.iter().zip(&mean_sq).map(|(m, m2)| (m2 - m * m).max(0.0)).map(|var| var / (var + EPS)).collect();
-    let b: Vec<f32> = mean.iter().zip(&a).map(|(m, a)| m - a * m).collect();
-    let (a, b) = (box_mean(&a, rw, rh, r), box_mean(&b, rw, rh, r));
+    let (a, b) = self_fit(&small, rw, rh, r, EPS);
     let key = key.max(1e-4).log2();
     let limit = MAX_STOPS * s;
     let mut gain = vec![0f32; w * h];
@@ -85,6 +105,53 @@ pub fn local_gain(lum: &[f32], w: usize, h: usize, key: f32, strength: f32) -> V
         for (x, g) in row.iter_mut().enumerate() {
             let base = sample(&a, rw, rh, f, x, y) * log[y * w + x] + sample(&b, rw, rh, f, x, y);
             *g = 2f32.powf((-COMPRESSION * s * (base - key)).clamp(-limit, limit));
+        }
+    });
+    gain
+}
+
+/// The clarity gain (`--clarity`, local contrast) for each pixel of a
+/// picture whose scene-linear luminance (exposure applied, white about 1) is
+/// `lum`, `w` x `h`: texture of a few hundredths of the picture (a face's
+/// modelling, bark, clouds) stands out, by `strength` 0..1 (1: its
+/// contrast doubled, at most 1 stop).
+///
+/// The detail is the log luminance minus its guided-filter base on the
+/// reduced picture, smoothed over a few of its pixels: grain is left to
+/// `--sharpen` and `--grain`; edges of more than about a third of a stop
+/// stay in the base, so they get no halo. The boost fades out in deep
+/// shadows and near white, where it would make blotches and clip.
+pub fn clarity_gain(lum: &[f32], w: usize, h: usize, key: f32, strength: f32) -> Vec<f32> {
+    let s = strength.clamp(0.0, 1.0);
+    if s == 0.0 || w < 4 || h < 4 {
+        return vec![1.0; lum.len()];
+    }
+    let log: Vec<f32> = lum.par_iter().map(|&l| l.max(1e-4).log2()).collect();
+    let f = w.max(h).div_ceil(WORK_SIZE).max(1);
+    let (small, rw, rh) = reduce(&log, w, h, f);
+    drop(log);
+    let r = ((rw.max(rh) as f32 * CLARITY_RADIUS).round() as usize).max(1);
+    let (a, b) = self_fit(&small, rw, rh, r, CLARITY_EPS);
+    // The detail starts at a few reduced pixels (a 3x3 box twice): grain is
+    // left out even where the picture was not reduced.
+    let fine = crate::filter::box_mean_vec(box_mean(&small, rw, rh, 1), rw, rh, 1);
+    let key = key.max(1e-4).log2();
+    let limit = CLARITY_MAX_STOPS * s;
+    // The change in stops, on the reduced picture.
+    let stops: Vec<f32> = fine
+        .iter()
+        .zip(a.iter().zip(&b))
+        .map(|(&v, (a, b))| {
+            let base = a * v + b;
+            let t = base - key;
+            let weight = ((t + SHADOW_FADE.1) / (SHADOW_FADE.1 - SHADOW_FADE.0)).clamp(0.0, 1.0) * ((HIGHLIGHT_FADE.1 - t) / (HIGHLIGHT_FADE.1 - HIGHLIGHT_FADE.0)).clamp(0.0, 1.0);
+            (CLARITY_AMOUNT * s * (v - base) * weight).clamp(-limit, limit)
+        })
+        .collect();
+    let mut gain = vec![0f32; w * h];
+    gain.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+        for (x, g) in row.iter_mut().enumerate() {
+            *g = 2f32.powf(sample(&stops, rw, rh, f, x, y));
         }
     });
     gain
@@ -182,6 +249,33 @@ mod tests {
         let mut gray = vec![vec![0.3f32, 0.6]];
         contrast_saturation(&mut gray, 0.18, 0.0, 1.0);
         assert_eq!(gray, vec![vec![0.3f32, 0.6]]);
+    }
+
+    #[test]
+    fn clarity_brings_out_texture_and_spares_grain_and_edges() {
+        let (w, h) = (500, 400);
+        assert!(clarity_gain(&room(w, h), w, h, 0.18, 0.0).iter().all(|&g| g == 1.0));
+        assert!(clarity_gain(&vec![0.18f32; w * h], w, h, 0.18, 1.0).iter().all(|&g| (g - 1.0).abs() < 1e-3));
+        // Texture of 10 px (2 % of the side), ±0.3 stop around grey: its
+        // contrast grows, within the limit.
+        let texture: Vec<f32> = (0..w * h).map(|i| 0.18 * 2f32.powf(0.3 * ((i % w) as f32 * std::f32::consts::TAU / 10.0).sin())).collect();
+        let g = clarity_gain(&texture, w, h, 0.18, 1.0);
+        let out = |k: usize| (texture[k] * g[k]).log2();
+        let (lo, hi) = (200 * w + 247, 200 * w + 252);
+        assert!(texture[hi] > texture[lo]);
+        assert!(out(hi) - out(lo) > 1.3 * (texture[hi] / texture[lo]).log2(), "{} {}", g[hi], g[lo]);
+        assert!(g.iter().all(|&g| (0.5 - 1e-4..=2.0 + 1e-4).contains(&g)));
+        // One-pixel grain: neighbours get the same gain.
+        let grain: Vec<f32> = (0..w * h).map(|i| if (i % w + i / w) % 2 == 0 { 0.2 } else { 0.16 }).collect();
+        let g = clarity_gain(&grain, w, h, 0.18, 1.0);
+        assert!((g[200 * w + 200] / g[200 * w + 201] - 1.0).abs() < 0.01);
+        // A strong edge (the window) gets no halo: each side near it keeps
+        // its area's gain.
+        let lum = room(w, h);
+        let g = clarity_gain(&lum, w, h, 0.18, 1.0);
+        let at = |x: usize, y: usize| g[y * w + x];
+        assert!((at(120, 100) / at(60, 300) - 1.0).abs() < 0.1, "{} {}", at(120, 100), at(60, 300));
+        assert!((at(130, 100) / at(250, 100) - 1.0).abs() < 0.1, "{} {}", at(130, 100), at(250, 100));
     }
 
     #[test]

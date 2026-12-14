@@ -319,6 +319,12 @@ pub struct ConvertArgs {
     /// windows. 0: off; 1 looks flat
     #[arg(long, default_value_t = 0.5, value_parser = fraction_f32, help_heading = "Tone")]
     pub local: f32,
+    /// 0..1: clarity, local contrast: texture of a few hundredths of the
+    /// picture (a face's modelling, bark, clouds) stands out, edges get no
+    /// halo, grain is left alone (at 1, that texture's contrast doubled, at
+    /// most 1 stop). 0: off
+    #[arg(long, default_value_t = 0.0, value_parser = fraction_f32, help_heading = "Tone")]
+    pub clarity: f32,
     /// 0..1: how far each frame of a roll departs from the roll's analysis
     /// towards its own black and white points and exposure (at most 0.15
     /// density, a small part of its color cast, 1 stop); the film base and
@@ -804,7 +810,7 @@ mod tests {
         assert!(!ok(&["--film-gamma", "0"]) && !ok(&["--black-clip", "60"]) && !ok(&["--white-clip", "-1"]));
         assert!(!ok(&["--ice-width", "0"]) && !ok(&["--dust-size", "nan"]) && !ok(&["--exposure", "inf"]));
         assert!(ok(&["--exposure", "-0.5"]) && ok(&["--dust-warn", "0"]) && !ok(&["--dust-warn", "-1"]));
-        assert!(ok(&["--contrast", "-1"]) && !ok(&["--contrast", "1.1"]) && !ok(&["--jpeg-quality", "0"]));
+        assert!(ok(&["--contrast", "-1"]) && !ok(&["--contrast", "1.1"]) && ok(&["--clarity", "1"]) && !ok(&["--clarity", "1.1"]) && !ok(&["--jpeg-quality", "0"]));
         let scan = |extra: &[&str]| scan(extra).is_ok();
         assert!(scan(&["--area", "0,12.5,36,24"]) && scan(&["--focus", "-1.5"]) && scan(&["--focus", "6"]));
         for bad in ["nan,0,1,1", "0,0,inf,1", "-1,0,1,1", "0,0,0,1", "0,0,1", "a,b,c,d"] {

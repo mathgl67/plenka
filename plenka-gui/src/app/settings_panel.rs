@@ -88,6 +88,7 @@ fn base(s: &str) -> Result<(), String> {
 const CONTROLS: &[Control] = &[
     control("contrast", "Contrast", G::Tone, W::Always, K::Number(-1.0..=1.0, |a| a.contrast), "Contrast around middle grey, on the luminance (hues stay)"),
     control("local", "Local tone", G::Tone, W::Always, K::Number(0.0..=1.0, |a| a.local), "Dodge and burn: large bright and dark areas towards middle grey, the detail kept"),
+    control("clarity", "Clarity", G::Tone, W::Always, K::Number(0.0..=1.0, |a| a.clarity), "Local contrast: mid-scale texture brought out, no halos, grain left alone"),
     control("shoulder", "Shoulder", G::Tone, W::Always, K::Number(0.0..=1.0, |a| a.shoulder), "Highlights above this knee roll off to white instead of clipping; 1: off"),
     control("saturation", "Saturation", G::Color, W::Color, K::Number(-1.0..=1.0, |a| a.saturation), "-1: gray, 1: colors twice as far from gray"),
     control("balance", "Balance", G::Color, W::Color, K::Rgb(-1.0..=1.0, |a| a.balance), "Stops per channel on top of the automatic balance: +R warms, -G removes green"),
