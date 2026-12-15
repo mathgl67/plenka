@@ -10,7 +10,8 @@ use plenka_epson::esci::Esci;
 use plenka_epson::esci2::parse::write_tree;
 use plenka_epson::esci2::{Dict, Esci2};
 use plenka_epson::transport::{Trace, Transport, UsbTransport};
-use plenka_epson::CommandSet;
+use plenka_epson::hostbase::{self, HostBase};
+use plenka_epson::{CommandSet, Scanner};
 use std::time::Duration;
 
 /// The Epson devices plugged in, one line each (`plenka list`).
@@ -41,7 +42,8 @@ pub fn select(device: Option<&str>, r: &dyn Report) -> Result<plenka_epson::Foun
             let (vid, pid) = (u16::from_str_radix(vid, 16)?, u16::from_str_radix(pid, 16)?);
             found.into_iter().find(|s| s.info.vendor_id() == vid && s.info.product_id() == pid)
         }
-        None => found.into_iter().find(|s| s.model.is_some()),
+        // One plenka can scan with first, if there are several.
+        None => found.into_iter().filter(|s| s.model.is_some()).min_by_key(|s| s.model.is_some_and(|m| m.command_set == CommandSet::HostBase)),
     };
     let Some(scanner) = chosen else { bail!("no matching scanner found (try `plenka list`)") };
     if let Some(m) = scanner.model {
@@ -112,6 +114,48 @@ pub fn transport(scanner: &plenka_epson::FoundScanner, r: &dyn Report) -> Result
         }
     }
     Ok(if std::env::var_os("PLENKA_TRACE").is_some() { Box::new(Trace(usb)) } else { Box::new(usb) })
+}
+
+/// Open a scanner to scan with it.
+pub fn session(scanner: &plenka_epson::FoundScanner, r: &dyn Report) -> Result<Box<dyn Scanner>> {
+    match scanner.model.map(|m| m.command_set) {
+        Some(CommandSet::Esci) => Ok(Box::new(Esci::new(transport(scanner, r)?))),
+        _ => bail!("plenka cannot scan with this scanner yet"),
+    }
+}
+
+/// What a host based scanner (V600) says about itself.
+pub fn hostbase_info<T: Transport>(s: &mut HostBase<T>) -> Result<String> {
+    let st = s.status().context("ESC 03")?;
+    let mut out = format!("status: {:02x} {:02x}", st.0[0], st.0[1]);
+    if st.needs_firmware() {
+        out.push_str("\nno firmware: the scanner needs it uploaded after each start (docs/v600.md)\n");
+        return Ok(out);
+    }
+    let id = s.identity().context("ESC 13")?;
+    out.push_str(&format!("{}\n{} {}, firmware {}\n", if st.is_busy() { " (busy)" } else { "" }, id.vendor, id.product, id.version));
+    Ok(out)
+}
+
+/// `plenka dev v600`: its status, after uploading `firmware` if given.
+pub fn v600(device: Option<&str>, firmware: Option<&std::path::Path>, r: &dyn Report) -> Result<String> {
+    // Read and checked before the scanner is opened.
+    let fw = firmware
+        .map(|p| -> Result<_> {
+            let data = std::fs::read(p).with_context(|| format!("read {}", p.display()))?;
+            hostbase::firmware::Firmware::new(data).with_context(|| p.display().to_string())
+        })
+        .transpose()?;
+    let scanner = select(device.or(Some("04b8:013a")), r)?;
+    if scanner.model.map(|m| m.command_set) != Some(CommandSet::HostBase) {
+        bail!("this is not a Perfection V600");
+    }
+    let mut s = HostBase::new(transport(&scanner, r)?);
+    if let Some(fw) = fw {
+        r.line("Uploading the firmware; the scanner then starts and may move its carriage...".to_string());
+        s.upload_firmware(&fw)?;
+    }
+    hostbase_info(&mut s)
 }
 
 /// Open an ESC/I-2 session.
@@ -192,8 +236,30 @@ pub fn info(device: Option<&str>, r: &dyn Report) -> Result<String> {
     if set == CommandSet::Esci {
         return esci_info(transport(&scanner, r)?);
     }
+    if set == CommandSet::HostBase {
+        return hostbase_info(&mut HostBase::new(transport(&scanner, r)?));
+    }
     let mut s = Esci2::new(transport(&scanner, r)?);
     let out = [section("INFO", &s.info()?), section("CAPA", &s.capabilities()?), section("STAT", &s.status()?)].concat();
     s.close()?;
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use plenka_epson::transport::mock::{MockTransport, Step};
+
+    #[test]
+    fn a_v600_with_and_without_its_firmware() {
+        let info = |status: [u8; 2], more: Vec<Step>| {
+            let mut script = vec![Step::Write(vec![0x1B, 3]), Step::Read(status.to_vec())];
+            script.extend(more);
+            hostbase_info(&mut HostBase::new(MockTransport::new(script))).unwrap()
+        };
+        // Without it, nothing more is asked.
+        assert!(info([0x28, 0], vec![]).contains("no firmware"));
+        let id = vec![Step::Write(vec![0x1B, 0x13]), Step::Read(b"EPSON   GT-X820         1.10".to_vec())];
+        assert_eq!(info([0x18, 0x81], id), "status: 18 81\nEPSON GT-X820, firmware 1.10\n");
+    }
 }

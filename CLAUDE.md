@@ -65,6 +65,16 @@ Five crates (Cargo workspace):
   - It runs `scan_image` and `scan_ice`. `scan_ice` is the RGB pass,
     then `ESC #` with 32 encrypted bytes, then the infrared pass.
   - `resync` brings back a scanner left mid-transfer.
+- **`scanner`:** the `Scanner` trait (`scan_image`, `scan_ice`), what
+  `plenka-roll` and the GUI scan with (`device::session` opens it);
+  `Esci` implements it.
+- **`hostbase`:** the Perfection V600, whose motor and calibration the
+  computer drives; from USB captures, as Epson's code for it is closed
+  (`docs/v600.md`; captures still needed: `docs/v600-captures.md`).
+  **It cannot scan yet** (`check_scanner` refuses it): status, identity,
+  firmware upload (`plenka dev v600 --firmware`) and `image::realign`
+  only. The firmware is Epson's: never commit it, nor the captures.
+  `captures/usbseq.py` reads the captures.
 - **`esci2`:** ESC/I-2, ported for newer models. **The V850 does not
   speak it** (it NAKs FS X/FS Y).
 
@@ -360,8 +370,8 @@ a library (the GUI is to use it too).
 ## Sample scans (`captures/`)
 
 `captures/` holds about 9 GB of reference scans (film rolls, protocol
-tests, VueScan comparisons). Only the READMEs, `filetable.py` and
-`SHA256SUMS` are versioned.
+tests, VueScan comparisons). Only the READMEs, `filetable.py`,
+`usbseq.py` and `SHA256SUMS` are versioned.
 - Each folder's README gives the film, holder slot, frame areas, black
   level, the commit and command (escil, plenka's former name, in the
   older ones), and the findings. Use these rolls

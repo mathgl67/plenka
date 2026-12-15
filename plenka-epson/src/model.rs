@@ -13,6 +13,10 @@ pub enum CommandSet {
     Esci,
     /// ESC/I-2 (model JSON value 4).
     Esci2,
+    /// Low-level commands, the computer driving the motor and calibrating
+    /// (model JSON value 3, Epson's closed interpreter): `docs/v600.md`.
+    /// plenka cannot scan with it yet.
+    HostBase,
 }
 
 /// Static description of a supported scanner model.
@@ -74,6 +78,19 @@ pub const MODELS: &[Model] = &[
         has_ice: true,
         has_focus: false,
     },
+    Model {
+        // Not supported yet: recognised, so that `plenka info` and
+        // `plenka dev v600` can talk to it. One lens, no TPU area 2.
+        name: "Epson Perfection V600 Photo",
+        alt_name: "GT-X820",
+        es2_id: "ES00A1",
+        vid: crate::EPSON_VID,
+        pid: 0x013a,
+        command_set: CommandSet::HostBase,
+        has_tpu: true,
+        has_ice: true,
+        has_focus: false,
+    },
 ];
 
 /// Look up a known model by USB IDs.
@@ -95,7 +112,6 @@ mod tests {
             ("ES0063", CommandSet::Esci)
         );
         assert!(v700.has_tpu && v700.has_ice);
-        // The V600 needs Epson's closed interpreter and firmware: not listed.
-        assert!(lookup(crate::EPSON_VID, 0x013a).is_none());
+        assert_eq!(lookup(crate::EPSON_VID, 0x013a).unwrap().command_set, CommandSet::HostBase);
     }
 }

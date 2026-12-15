@@ -5,18 +5,22 @@
 //!
 //! The protocol implementations are ported from the LGPL-2.1 sources of
 //! Epson Scan 2 (`ES2Command`): [`esci`] for legacy ESC/I scanners such as
-//! the Perfection V850, [`esci2`] for recent models.
+//! the Perfection V850, [`esci2`] for recent models. [`hostbase`] is the
+//! Perfection V600's, from USB captures.
 
 pub mod device;
 pub mod esci;
 pub mod esci2;
+pub mod hostbase;
 pub mod model;
+pub mod scanner;
 pub mod transport;
 
 pub use device::{find_scanners, FoundScanner};
 /// The USB library, for what [`FoundScanner::info`] tells.
 pub use nusb;
 pub use model::{CommandSet, Model, MODELS};
+pub use scanner::Scanner;
 
 /// Epson's USB vendor ID.
 pub const EPSON_VID: u16 = 0x04b8;

@@ -4,7 +4,7 @@
 //! Scanning: previews, frame detection, scans with or without infrared.
 
 use crate::convert::{convert_roll, infrared_defects, report_dirt, Dirt, RollFrame};
-use crate::device::{select, transport};
+use crate::device::{select, session};
 use crate::files::{frame_number, ir_path, roll_prefix, scanned_frames};
 use crate::imageops::{plane, reduce, to_gray};
 use crate::output::{write_annotated, write_scan, write_tiff};
@@ -13,9 +13,7 @@ use crate::progress::{Cancelled, Event, Report};
 use crate::tiff;
 use anyhow::{bail, Context, Result};
 use plenka_epson::esci::job::{ColorFormat, FilmType, Image, ScanRequest, Source};
-use plenka_epson::esci::Esci;
-use plenka_epson::transport::Transport;
-use plenka_epson::CommandSet;
+use plenka_epson::{CommandSet, Scanner};
 use std::path::PathBuf;
 use filmscan::frames::Fit;
 use std::time::{Duration, Instant};
@@ -59,8 +57,7 @@ fn throttled<'a>(r: &'a dyn Report, every: Duration, mut done: impl FnMut() + 'a
     }
 }
 
-pub fn scan_ice(t: impl Transport, req: &ScanRequest, ir_depth: u8, output: &std::path::Path, r: &dyn Report) -> Result<()> {
-    let mut s = Esci::new(t);
+pub fn scan_ice(s: &mut dyn Scanner, req: &ScanRequest, ir_depth: u8, output: &std::path::Path, r: &dyn Report) -> Result<()> {
     let ir_color = ModeArg::Gray.format(ir_depth);
     let start = Instant::now();
     let mut pass = 0;
@@ -117,8 +114,7 @@ pub fn frame_lines(det: &filmscan::frames::Detection, dpi: f64) -> Vec<String> {
     strips.chain(frames).collect()
 }
 
-pub fn scan(t: impl Transport, req: &ScanRequest, output: &std::path::Path, r: &dyn Report) -> Result<()> {
-    let mut s = Esci::new(t);
+pub fn scan(s: &mut dyn Scanner, req: &ScanRequest, output: &std::path::Path, r: &dyn Report) -> Result<()> {
     let start = Instant::now();
     let mut progress = throttled(r, Duration::from_millis(250), || {});
     r.line(format!("Scanning {:?} {:?} at {} dpi...", req.source, req.color, req.resolution));
@@ -150,6 +146,9 @@ pub fn check_scan_options(source: SourceArg, film: Option<FilmArg>, mode: ModeAr
 /// What a scan asks of the scanner: a scanner plenka can drive, with a
 /// transparency unit for film and Digital ICE for `--ice`.
 pub fn check_scanner(model: Option<&plenka_epson::Model>, source: SourceArg, ice: bool) -> Result<()> {
+    if let Some(m) = model.filter(|m| m.command_set == CommandSet::HostBase) {
+        bail!("plenka cannot scan with the {} yet: its driver is being written", m.name);
+    }
     let Some(m) = model.filter(|m| m.command_set == CommandSet::Esci) else {
         bail!("scanning is only implemented for ESC/I scanners so far");
     };
@@ -180,9 +179,9 @@ pub fn scan_command(a: &ScanArgs, scan_mode: u8, table_gain: Option<f64>, r: &dy
     };
     let req = scan_request(a, focus, scan_mode, table_gain);
     if a.ice {
-        return scan_ice(transport(&scanner, r)?, &req, a.ir_depth, &a.output, r);
+        return scan_ice(session(&scanner, r)?.as_mut(), &req, a.ir_depth, &a.output, r);
     }
-    scan(transport(&scanner, r)?, &req, &a.output, r)
+    scan(session(&scanner, r)?.as_mut(), &req, &a.output, r)
 }
 
 /// The request for `plenka scan` (focus as checked against the model).
@@ -219,19 +218,19 @@ pub fn scan_frames(a: ScanFramesArgs, r: &dyn Report) -> Result<()> {
     check_scan_options(a.source.source(), Some(a.detect.film), a.mode, a.ice)?;
     let scanner = select(a.device.get(), r)?;
     check_scanner(scanner.model, a.source.source(), a.ice)?;
-    scan_frames_with(&mut Esci::new(transport(&scanner, r)?), &a, scanner.model.map(|m| m.name), r)?;
+    scan_frames_with(session(&scanner, r)?.as_mut(), &a, scanner.model.map(|m| m.name), r)?;
     Ok(())
 }
 
 /// A session with a scanner, and its model's name.
-pub type Session = (Esci<Box<dyn Transport>>, Option<&'static str>);
+pub type Session = (Box<dyn Scanner>, Option<&'static str>);
 
 /// Open the scanner for film, in the holder or on the glass (`ice`: with
 /// infrared), as `scan-frames` does; its notes go to `r`.
 pub fn open_holder(device: Option<&str>, ice: bool, r: &dyn Report) -> Result<Session> {
     let scanner = select(device, r)?;
     check_scanner(scanner.model, SourceArg::Holder, ice)?;
-    Ok((Esci::new(transport(&scanner, r)?), scanner.model.map(|m| m.name)))
+    Ok((session(&scanner, r)?, scanner.model.map(|m| m.name)))
 }
 
 /// `scan-frames`' settings from its options, as the command line reads
@@ -306,7 +305,7 @@ impl Preview {
 
 /// Scan the preview of a batch (`batch`: the suffix of its files, empty
 /// for the first), write it with its annotated copy, and find the frames.
-pub fn preview<T: Transport>(s: &mut Esci<T>, a: &ScanFramesArgs, prefix: &str, batch: &str, r: &dyn Report) -> Result<Preview> {
+pub fn preview(s: &mut dyn Scanner, a: &ScanFramesArgs, prefix: &str, batch: &str, r: &dyn Report) -> Result<Preview> {
     r.line(format!("Preview at {} dpi...", a.preview_resolution));
     let image = s.scan_image(&preview_request(a), &mut |_, _| !r.cancelled())?.ok_or(Cancelled)?;
     let path = PathBuf::from(format!("{prefix}-preview{batch}.tiff"));
@@ -348,8 +347,8 @@ pub struct ScannedFrame {
 /// the roll is in the name: `<roll>-NN.tiff`), with its infrared pass and
 /// its dust measured (`--ice`; `conv` for the thresholds); [`Cancelled`]
 /// when `r` stops it. `scanner`: the model name recorded in the TIFF.
-pub fn scan_frame<T: Transport>(
-    s: &mut Esci<T>,
+pub fn scan_frame(
+    s: &mut dyn Scanner,
     a: &ScanFramesArgs,
     area: AreaMm,
     path: &std::path::Path,
@@ -394,7 +393,7 @@ pub fn scan_frame<T: Transport>(
 /// (`--convert`). `scanner`: its model name, recorded in each frame's
 /// TIFF. Returns the dusty-frame measures it reported; [`Cancelled`] when
 /// `r` stops it.
-pub fn scan_frames_with<T: Transport>(s: &mut Esci<T>, a: &ScanFramesArgs, scanner: Option<&str>, r: &dyn Report) -> Result<Vec<(usize, String, Dirt)>> {
+pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option<&str>, r: &dyn Report) -> Result<Vec<(usize, String, Dirt)>> {
     let prefix = &roll_prefix(&a.output)?;
     let (device, detect) = (&a.device, &a.detect);
     // A roll in several batches: this one's frames are numbered on from
@@ -489,6 +488,7 @@ pub fn scan_frames_with<T: Transport>(s: &mut Esci<T>, a: &ScanFramesArgs, scann
 #[cfg(test)]
 mod tests {
     use super::*;
+    use plenka_epson::esci::Esci;
     use crate::progress::Stderr;
     use crate::testutil::tmp_dir;
     use clap::Parser;
@@ -739,7 +739,7 @@ mod tests {
         // 19 x 10 px, two readings per line: 20 rows sent.
         let rows: Vec<u8> = (0..19 * 20u16).flat_map(|v| (v * 100).to_le_bytes()).collect();
         let t = MockTransport::new(scan_image_script(&req, &rows, 100));
-        scan(t, &req, &out, &crate::progress::Stderr).unwrap();
+        scan(&mut Esci::new(t), &req, &out, &crate::progress::Stderr).unwrap();
         let img = tiff::read(&out).unwrap();
         assert_eq!((img.width, img.height, img.color), (19, 10, ColorFormat::Gray16));
         // Row 0 is the mean of rows 0 and 1 as sent.
@@ -850,6 +850,8 @@ mod tests {
         let esci2 = plenka_epson::Model { command_set: plenka_epson::CommandSet::Esci2, ..*v850.unwrap() };
         assert!(err(check_scanner(Some(&esci2), holder, false)).contains("ESC/I scanners"));
         assert!(check_scanner(None, holder, false).is_err());
+        let v600 = plenka_epson::model::lookup(plenka_epson::EPSON_VID, 0x013a);
+        assert!(err(check_scanner(v600, holder, false)).contains("V600 Photo yet"));
     }
 
     /// Stops the work once frame `n`'s scan has begun.

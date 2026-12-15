@@ -7,8 +7,7 @@
 
 use eframe::egui;
 use plenka_roll::convert::{self, AnalysisCache, Measured, Proxy, RollAnalysis, RollFrame};
-use plenka_epson::esci::Esci;
-use plenka_epson::transport::Transport;
+use plenka_epson::Scanner;
 use plenka_roll::progress::{Cancelled, Event, Pass, Report};
 use plenka_roll::scanning;
 use plenka_roll::settings::{AreaMm, ColorSpaceArg, ConvertArgs, OutFormat, ScanFramesArgs};
@@ -510,7 +509,7 @@ pub fn export(frames: Vec<RollFrame>, a: ConvertArgs, to: ToApp) {
 /// Opens the scanner for the holder (`ice`: with infrared), its notes to
 /// the report: the session and the model's name. Tests give a scripted
 /// scanner.
-pub type Opener = Arc<dyn Fn(bool, &dyn Report) -> anyhow::Result<(Esci<Box<dyn Transport>>, Option<String>)> + Send + Sync>;
+pub type Opener = Arc<dyn Fn(bool, &dyn Report) -> anyhow::Result<(Box<dyn Scanner>, Option<String>)> + Send + Sync>;
 
 /// The scanner plugged in.
 pub fn usb_scanner() -> Opener {
@@ -546,7 +545,7 @@ pub fn scan_preview(open: Opener, a: ScanFramesArgs, prefix: String, batch: Stri
     std::thread::spawn(move || {
         let result = (|| {
             let (mut s, _) = open(a.ice, &to)?;
-            let p = scanning::preview(&mut s, &a, &prefix, &batch, &to)?;
+            let p = scanning::preview(s.as_mut(), &a, &prefix, &batch, &to)?;
             Ok(HolderPreview { image: linear_image(&p.image), dpi: p.image.resolution as f64, areas: p.areas_mm(), black: p.black })
         })();
         to.send(Msg::HolderPreview(result.map_err(|e: anyhow::Error| format!("{e:#}"))));
@@ -567,7 +566,7 @@ pub fn scan_frames(open: Opener, a: ScanFramesArgs, areas: Vec<AreaMm>, first: u
                 to.send(Msg::ScanFrame { index: i, count: areas.len() });
                 let n = first + i as u32;
                 to.send(Msg::Line(format!("Frame {n} ({} of {}): {:.1} x {:.1} mm at {} dpi", i + 1, areas.len(), area.2, area.3, a.resolution)));
-                scanning::scan_frame(&mut s, &a, area, &path(i), model.as_deref(), &a.convert_args, &to)?;
+                scanning::scan_frame(s.as_mut(), &a, area, &path(i), model.as_deref(), &a.convert_args, &to)?;
                 to.send(Msg::FrameScanned(path(i)));
             }
             Ok(())

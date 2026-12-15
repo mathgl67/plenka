@@ -410,7 +410,7 @@ fn scripted_holder(h: &mut Harness<'_, App>, prefix: &str, nudge: f64) -> Vec<pl
     let scripts = Mutex::new(vec![frames, scan_image_script(&req, &crate::testroll::holder_preview(2, p.width, p.height).data, 1 << 16)]);
     h.state_mut().scan.opener = Arc::new(move |_, _| {
         let script = scripts.lock().unwrap().pop().expect("opened twice only");
-        Ok((plenka_epson::esci::Esci::new(Box::new(MockTransport::new(script)) as Box<dyn plenka_epson::transport::Transport>), Some("Perfection V850".into())))
+        Ok((Box::new(plenka_epson::esci::Esci::new(MockTransport::new(script))), Some("Perfection V850".into())))
     });
     areas
 }
@@ -573,7 +573,7 @@ fn shots() {
     let script = std::sync::Mutex::new(Some(scan_image_script(&req, &crate::testroll::holder_image(0, 0, p.width, p.height).data, 1 << 16)));
     h.state_mut().scan.opener = Arc::new(move |_, _| {
         let script = script.lock().unwrap().take().expect("one preview");
-        Ok((plenka_epson::esci::Esci::new(Box::new(MockTransport::new(script)) as Box<dyn plenka_epson::transport::Transport>), None))
+        Ok((Box::new(plenka_epson::esci::Esci::new(MockTransport::new(script))), None))
     });
     // The window laid out for the new folder before the click.
     h.run_steps(2);
@@ -955,7 +955,7 @@ fn the_wheel_zooms() {
     let script = std::sync::Mutex::new(Some(scan_image_script(&req, &crate::testroll::holder_image(0, 0, p.width, p.height).data, 1 << 16)));
     h.state_mut().scan.opener = Arc::new(move |_, _| {
         let script = script.lock().unwrap().take().expect("one preview");
-        Ok((plenka_epson::esci::Esci::new(Box::new(MockTransport::new(script)) as Box<dyn plenka_epson::transport::Transport>), None))
+        Ok((Box::new(plenka_epson::esci::Esci::new(MockTransport::new(script))), None))
     });
     h.run_steps(2);
     h.get_by_label("Preview").click();

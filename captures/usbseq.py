@@ -8,6 +8,8 @@ ESC 03 status polls are left out. docs/v600.md explains the commands.
 Usage: python3 -I usbseq.py [options] file.pcapng
   --device N       USB device address (default: the one with most bulk bytes)
   --scans          only the summary of each scan, checked against docs/v600.md
+  --raw DIR        write each 16-bit film scan's data to DIR, missing bytes as
+                   zeros, for the test captured_scans of plenka-epson
   --firmware OUT   write the firmware the capture uploads to OUT. It belongs
                    to Epson: keep it to yourself, never commit it
 """
@@ -142,6 +144,30 @@ def print_scans(cmds):
                 print(f'            formulas give {want}: {"agree" if moves[-2:] == want else "DIFFER"}')
 
 
+def write_raw(cmds, folder):
+    os.makedirs(folder, exist_ok=True)
+    scan = window = None
+    for t, c, parts in cmds:
+        sent = [d for s, _, d in parts if s]
+        if c == b'\x1e\x57' and sent:
+            scan = sent[0]
+        elif c == b'\x1e\x41' and sent:
+            window = [u16(sent[0], i) for i in (0, 2, 4)]
+        elif c == b'\x1e\x47' and scan and window and window[2] > 1000 and scan[25] == 16:
+            data = b''.join(d + bytes(n - len(d)) for s, n, d in parts if not s)
+            first, last, lines = window
+            # The infrared pass counts its block lines in one channel.
+            block = scan[28] // (1 if scan[24] == 0x13 else 3)
+            blocks = -(-lines // block)
+            width = (len(data) - 8 * blocks) // lines // 6
+            xres, yres = struct.unpack('<2I', scan[:8])
+            name = f'{int(t)}-{xres}-{yres}-{first}-{width}-{block}.raw'
+            # Rewritten on purpose: made from the capture each time.
+            with open(os.path.join(folder, name), 'wb') as f:
+                f.write(data)
+            print(name, len(data))
+
+
 def firmware(cmds):
     for _, c, parts in cmds:
         sent = [d for s, _, d in parts if s]
@@ -157,6 +183,7 @@ def main():
     a.add_argument('file')
     a.add_argument('--device', type=int)
     a.add_argument('--scans', action='store_true')
+    a.add_argument('--raw', metavar='DIR')
     a.add_argument('--firmware', metavar='OUT')
     a = a.parse_args()
     cmds = commands(transfers(a.file, a.device))
@@ -169,6 +196,8 @@ def main():
             f.write(data)
         total = sum(data) & 0xFF
         print(f'{os.path.basename(a.firmware)}: {len(data)} bytes, sum {total:#04x}, checksum sent {check[0]:#04x}')
+    elif a.raw:
+        write_raw(cmds, a.raw)
     elif a.scans:
         print_scans(cmds)
     else:

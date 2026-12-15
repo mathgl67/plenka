@@ -107,6 +107,15 @@ enum DevCommand {
         #[arg(long)]
         tpu: bool,
     },
+    /// The Perfection V600's status and identity (plenka cannot scan with it yet)
+    V600 {
+        #[command(flatten)]
+        device: DeviceArgs,
+        /// Upload this firmware first, if the scanner has none: Epson's file,
+        /// or the one captures/usbseq.py takes out of a USB capture
+        #[arg(long)]
+        firmware: Option<PathBuf>,
+    },
     /// Compare the sharpness of TIFF files written by `plenka scan`
     Sharpness { files: Vec<PathBuf> },
     /// Try safe handshakes with short timeouts and print the raw replies
@@ -152,10 +161,11 @@ fn run() -> Result<()> {
         Command::Models => {
             for m in plenka_epson::MODELS {
                 println!(
-                    "{:04x}:{:04x}  {} ({}, {})  {:?}{}{}",
+                    "{:04x}:{:04x}  {} ({}, {})  {:?}{}{}{}",
                     m.vid, m.pid, m.name, m.alt_name, m.es2_id, m.command_set,
                     if m.has_tpu { " TPU" } else { "" },
                     if m.has_ice { " ICE" } else { "" },
+                    if m.command_set == plenka_epson::CommandSet::HostBase { "  (cannot scan yet)" } else { "" },
                 );
             }
             Ok(())
@@ -204,6 +214,10 @@ fn run() -> Result<()> {
         Command::Dev(cmd) => match cmd {
             DevCommand::Scan { scan, scan_mode, table_gain } => scanning::scan_command(&scan, scan_mode, table_gain, r),
             DevCommand::Focus { device, value, tpu } => dev::focus(device.get(), value, tpu, r),
+            DevCommand::V600 { device, firmware } => {
+                print!("{}", device::v600(device.get(), firmware.as_deref(), r)?);
+                Ok(())
+            }
             DevCommand::Sharpness { files } => dev::sharpness_files(files),
             DevCommand::Probe { device } => dev::probe(device.get(), r),
             DevCommand::Raw { device, code, control } => dev::raw(device.get(), &code, control, r),
@@ -224,6 +238,7 @@ mod tests {
         assert!(ok(&["plenka", "scan", "--source", "holder", "--film", "color", "--gamma", "1.0"]));
         assert!(ok(&["plenka", "scan-frames", "--film", "bw", "-o", "roll", "--convert", "--output-depth", "8"]));
         assert!(ok(&["plenka", "dev", "scan", "--table-gain", "3.6"]));
+        assert!(ok(&["plenka", "dev", "v600", "--firmware", "esfwa1.bin"]));
         assert!(!ok(&["plenka", "invert", "a.tiff", "-o", "b.tiff"]));
         assert!(!ok(&["plenka", "scan", "--source", "tpu"]));
         assert!(!ok(&["plenka", "scan", "--film", "negative"]));
