@@ -5,13 +5,16 @@
 //! printed here: notes go to the [`Report`], what is asked for is returned.
 
 use crate::progress::Report;
+use crate::settings::AreaMm;
 use anyhow::{bail, Context, Result};
+use plenka_epson::esci::job::{gamma, ColorFormat, FilmType, ScanRequest, Source};
 use plenka_epson::esci::Esci;
 use plenka_epson::esci2::parse::write_tree;
 use plenka_epson::esci2::{Dict, Esci2};
 use plenka_epson::transport::{Trace, Transport, UsbTransport};
 use plenka_epson::hostbase::{self, HostBase};
 use plenka_epson::{CommandSet, Scanner};
+use std::path::PathBuf;
 use std::time::Duration;
 
 /// The Epson devices plugged in, one line each (`plenka list`).
@@ -137,8 +140,63 @@ pub fn hostbase_info<T: Transport>(s: &mut HostBase<T>) -> Result<String> {
     Ok(out)
 }
 
-/// `plenka dev v600`: its status, after uploading `firmware` if given.
-pub fn v600(device: Option<&str>, firmware: Option<&std::path::Path>, r: &dyn Report) -> Result<String> {
+/// A first scan with a V600, which the other commands refuse: the driver
+/// was only checked on captures.
+#[derive(Debug, Clone, Default)]
+pub struct V600Trial {
+    /// The whole film area at 400 dpi, written here.
+    pub preview: Option<PathBuf>,
+    /// A frame at 3200 dpi, written here.
+    pub frame: Option<PathBuf>,
+    /// The frame's place in the holder, else the captures' first one.
+    pub area: Option<AreaMm>,
+    /// The frame's infrared pass too.
+    pub ice: bool,
+}
+
+impl V600Trial {
+    /// The scans asked for, the preview first.
+    fn requests(&self) -> Vec<(&std::path::Path, bool, ScanRequest)> {
+        let request = |resolution, area| ScanRequest {
+            source: Source::Transparency,
+            color: ColorFormat::Rgb48,
+            resolution,
+            area,
+            gamma: gamma::LINEAR,
+            film_type: FilmType::Negative,
+            ..Default::default()
+        };
+        let area = self.area.map_or(hostbase::job::CAPTURED_FRAME, |(l, t, w, h)| (l / 25.4, t / 25.4, w / 25.4, h / 25.4));
+        let preview = self.preview.as_deref().map(|p| (p, false, request(400, None)));
+        let frame = self.frame.as_deref().map(|p| (p, self.ice, request(3200, Some(area))));
+        preview.into_iter().chain(frame).collect()
+    }
+
+    /// What would fail after the scan, or before it, told at once.
+    fn check(&self) -> Result<()> {
+        for (path, ice, req) in self.requests() {
+            hostbase::job::check(&req, ice)?;
+            let folder = path.parent().filter(|p| !p.as_os_str().is_empty());
+            if folder.is_some_and(|f| !f.is_dir()) {
+                bail!("{}: no such folder", path.display());
+            }
+        }
+        Ok(())
+    }
+
+    /// Scan on a scanner that is ready.
+    pub fn run<T: Transport>(&self, s: &mut HostBase<T>, r: &dyn Report) -> Result<()> {
+        for (path, ice, req) in self.requests() {
+            let done = if ice { crate::scanning::scan_ice(s, &req, 16, path, r) } else { crate::scanning::scan(s, &req, path, r) };
+            done.context("the V600 trial stopped: if the scanner is not back at rest, switch it off and on")?;
+        }
+        Ok(())
+    }
+}
+
+/// `plenka dev v600`: its status, after uploading `firmware` if given, then
+/// the scans of `trial`.
+pub fn v600(device: Option<&str>, firmware: Option<&std::path::Path>, trial: &V600Trial, r: &dyn Report) -> Result<String> {
     // Read and checked before the scanner is opened.
     let fw = firmware
         .map(|p| -> Result<_> {
@@ -146,6 +204,7 @@ pub fn v600(device: Option<&str>, firmware: Option<&std::path::Path>, r: &dyn Re
             hostbase::firmware::Firmware::new(data).with_context(|| p.display().to_string())
         })
         .transpose()?;
+    trial.check()?;
     let scanner = select(device.or(Some("04b8:013a")), r)?;
     if scanner.model.map(|m| m.command_set) != Some(CommandSet::HostBase) {
         bail!("this is not a Perfection V600");
@@ -155,7 +214,17 @@ pub fn v600(device: Option<&str>, firmware: Option<&std::path::Path>, r: &dyn Re
         r.line("Uploading the firmware; the scanner then starts and may move its carriage...".to_string());
         s.upload_firmware(&fw)?;
     }
-    hostbase_info(&mut s)
+    let info = hostbase_info(&mut s)?;
+    if trial.requests().is_empty() {
+        return Ok(info);
+    }
+    if s.status()?.needs_firmware() {
+        bail!("the scanner has no firmware: give it with --firmware");
+    }
+    r.line(info.trim_end().to_string());
+    r.line("This driver has never run on a scanner: stay by it, and switch it off at any unusual noise.".to_string());
+    trial.run(&mut s, r)?;
+    Ok(String::new())
 }
 
 /// Open an ESC/I-2 session.
@@ -249,6 +318,21 @@ pub fn info(device: Option<&str>, r: &dyn Report) -> Result<String> {
 mod tests {
     use super::*;
     use plenka_epson::transport::mock::{MockTransport, Step};
+
+    #[test]
+    fn a_v600_trial_is_checked_before_the_scanner_is_opened() {
+        let dir = crate::testutil::tmp_dir("v600-trial");
+        let at = |name: &str| Some(dir.join(name));
+        let all = V600Trial { preview: at("p.tiff"), frame: at("f.tiff"), area: None, ice: true };
+        all.check().unwrap();
+        let of: Vec<_> = all.requests().iter().map(|(_, ice, q)| (q.resolution, *ice, q.area.is_some())).collect();
+        assert_eq!(of, [(400, false, false), (3200, true, true)]);
+        assert!(V600Trial::default().requests().is_empty());
+        let top = V600Trial { area: Some((39.0, 1.0, 24.0, 36.0)), ..all.clone() };
+        assert!(top.check().unwrap_err().to_string().contains("close to the top"));
+        let lost = V600Trial { frame: at("no/f.tiff"), ..all };
+        assert!(lost.check().unwrap_err().to_string().contains("no such folder"));
+    }
 
     #[test]
     fn a_v600_with_and_without_its_firmware() {

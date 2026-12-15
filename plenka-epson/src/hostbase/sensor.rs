@@ -17,6 +17,9 @@ pub struct Window {
     pub kind: Read,
     /// 3200 over the vertical resolution, or 3 on the sensor's test.
     pub y_divisor: u8,
+    /// The preview's: pixels of 1/800 inch, two of them for a column of
+    /// the film's image.
+    pub coarse: bool,
 }
 
 /// What is done to the samples before they are sent.
@@ -45,7 +48,13 @@ impl Window {
 
     pub fn bytes_per_row(&self) -> usize {
         let sample = if matches!(self.kind, Read::Mark | Read::Light | Read::InfraredLight { .. }) { 1 } else { 2 };
-        self.width() * 3 * sample
+        self.columns() * 3 * sample
+    }
+
+    /// Pixels in each line sent.
+    pub fn columns(&self) -> usize {
+        let halved = self.coarse && matches!(self.kind, Read::Image { .. });
+        self.width() / if halved { 2 } else { 1 }
     }
 
     pub fn to_bytes(self) -> [u8; 22] {
@@ -65,6 +74,12 @@ impl Window {
             Read::Plain => {}
             Read::White => (b[11], b[17]) = (0x40, 0x80),
             Read::Image { white_step } => (b[11], b[12], b[15], b[16], b[17]) = (0x83, 0x80, if white_step == 8 { 0x30 } else { 0x20 }, 0, 0xA0),
+        }
+        if self.coarse && self.kind != Read::White {
+            b[10] = 4;
+            if matches!(self.kind, Read::Image { .. }) {
+                b[8] = 0x10;
+            }
         }
         b
     }
@@ -93,7 +108,7 @@ impl Exposure {
 
     /// The sensor's events over a line (the table of type 7): a time, in
     /// half ticks, and what happens then. `window`: the pixels read, told
-    /// in all reads but the mark's.
+    /// in all reads but the mark's and the preview's.
     pub fn events(&self, window: Option<(u16, u16)>) -> Vec<u8> {
         const FROM: u16 = 0x1000;
         const TO: u16 = 0x2000;
@@ -115,7 +130,9 @@ impl Exposure {
         if self.colors != [0; 3] {
             let ends = self.colors.map(|c| 2 * c);
             let (first, last) = (*ends.iter().min().unwrap(), *ends.iter().max().unwrap());
-            e.push((first - 4, 0x3000));
+            if window.is_some() {
+                e.push((first - 4, 0x3000));
+            }
             let mut shut: Vec<(u32, u16)> = Vec::new();
             for (t, color) in ends.into_iter().zip([0x40, 0x80, 0x100]) {
                 for t in [t, t + 200] {
@@ -127,7 +144,9 @@ impl Exposure {
             }
             shut.sort_unstable();
             e.extend(shut);
-            e.push((last + 204, TO));
+            if window.is_some() {
+                e.push((last + 204, TO));
+            }
         }
         if window.is_some() {
             e.push((2 * self.period - 8, FROM));
@@ -205,17 +224,17 @@ mod tests {
     #[test]
     fn windows_as_captured() {
         let hex = |w: Window| w.to_bytes().iter().map(|b| format!("{b:02x}")).collect::<String>();
-        let w = Window { start: 7224, end: 10216, lines: 32, block: 32, kind: Read::White, y_divisor: 2 };
+        let w = Window { start: 7224, end: 10216, lines: 32, block: 32, kind: Read::White, y_divisor: 2, coarse: false };
         assert_eq!(hex(w), "381ce827200000000002014000000000808020000000");
         assert_eq!(w.bytes_per_row(), 2992 * 6);
         let image = Window { lines: 4698, block: 14, kind: Read::Image { white_step: 8 }, ..w };
         assert_eq!(hex(image), "381ce8275a120000000201838000003000a00e000000");
-        let mark = Window { start: 3215, end: 3599, lines: 150, block: 150, kind: Read::Mark, y_divisor: 1 };
+        let mark = Window { start: 3215, end: 3599, lines: 150, block: 150, kind: Read::Mark, y_divisor: 1, coarse: false };
         assert_eq!(hex(mark), "8f0c0f0e960000000101080000000000808096000000");
         assert_eq!(mark.bytes_per_row(), 1152);
-        let w = Window { start: 2641, end: 4257, lines: 4, block: 4, kind: Read::Unknown, y_divisor: 1 };
+        let w = Window { start: 2641, end: 4257, lines: 4, block: 4, kind: Read::Unknown, y_divisor: 1, coarse: false };
         assert_eq!(hex(w), "510aa110040000000001020000000000800004000000");
-        let w = Window { start: 4543, end: 13887, lines: 490, block: 245, kind: Read::InfraredLight { moving: true }, y_divisor: 3 };
+        let w = Window { start: 4543, end: 13887, lines: 490, block: 245, kind: Read::InfraredLight { moving: true }, y_divisor: 3, coarse: false };
         assert_eq!(hex(w), "bf113f36ea01000001030200000000008080f5000000");
     }
 

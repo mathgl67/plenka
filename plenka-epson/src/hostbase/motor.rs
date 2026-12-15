@@ -23,8 +23,10 @@ pub struct Positions {
 }
 
 /// The farthest each carriage went in the captures (the previews of the
-/// whole film area).
-pub const FARTHEST: Positions = Positions { lamp: 17501, sensor: 16791 };
+/// whole film area). The sensor's went to 16791, counted from home, with
+/// the mark found at line 69: the same place is 8 further on the passes
+/// that find it at line 70.
+pub const FARTHEST: Positions = Positions { lamp: 17501, sensor: 16799 };
 
 impl Positions {
     pub fn parse(reply: &[u8]) -> Self {
@@ -105,6 +107,11 @@ impl Move {
     /// The read of the reference mark, with the [`mark`] table.
     pub const MARK: Move = Move { steps: 1328, lead: 128, accelerate: 256, stop: 256, backward: false, kind: 0x02 };
 
+    /// The preview's read, four steps a line, with the [`preview`] table.
+    pub fn preview(lines: u32) -> Self {
+        Move { steps: 4 * lines + 128, ..Self::MARK }
+    }
+
     /// Steps made in all.
     pub fn distance(&self) -> i32 {
         self.steps as i32 + self.accelerate as i32 + self.stop as i32
@@ -156,6 +163,11 @@ pub fn mark() -> Vec<u8> {
     bytes(&ramp(512, 1249.85, 359.52, 360, &[(8, 1), (407, -1)]))
 }
 
+/// The table of the preview's read.
+pub fn preview() -> Vec<u8> {
+    bytes(&ramp(512, 1250.0, 479.4, 480, &[]))
+}
+
 /// The table of the infrared pass's short moves.
 pub fn lamp() -> Vec<u8> {
     let c = [
@@ -175,6 +187,7 @@ mod tests {
         assert_eq!(crc32(&travel()), 0x0641_9ccd);
         assert_eq!(crc32(&mark()), 0x2e49_10aa);
         assert_eq!(crc32(&lamp()), 0x8460_866a);
+        assert_eq!(crc32(&preview()), 0x5c3f_99f8);
     }
 
     #[test]
@@ -185,6 +198,7 @@ mod tests {
         assert_eq!(hex(Move::travel(1120).unwrap().back()), "600100000000ff01ff003000");
         assert_eq!(hex(Move::short(720).unwrap().back()), "d00000000000ff00ff003000");
         assert_eq!(hex(Move::slow(554)), "2a0200000000000000001800");
+        assert_eq!(hex(Move::preview(3836)), "703c00008000ff00ff000200");
         assert_eq!(hex(Move::read(2381, 32)), "4d0900002000000000000800");
         assert!(Move::travel(768).is_err());
     }
@@ -197,7 +211,7 @@ mod tests {
         assert_eq!(p.after(Carriage::Lamp, &m.back()).unwrap(), Positions { lamp: 310, sensor: 720 });
         let e = p.after(Carriage::Both, &m.back()).unwrap_err().to_string();
         assert!(e.contains("outside 0 to 17501"), "{e}");
-        assert!(p.after(Carriage::Sensor, &Move::travel(16072).unwrap()).is_err());
-        assert!(p.after(Carriage::Sensor, &Move::travel(16071).unwrap()).is_ok());
+        assert!(p.after(Carriage::Sensor, &Move::travel(16080).unwrap()).is_err());
+        assert!(p.after(Carriage::Sensor, &Move::travel(16079).unwrap()).is_ok());
     }
 }

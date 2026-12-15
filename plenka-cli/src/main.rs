@@ -107,7 +107,8 @@ enum DevCommand {
         #[arg(long)]
         tpu: bool,
     },
-    /// The Perfection V600's status and identity (plenka cannot scan with it yet)
+    /// The Perfection V600's status and identity, and its driver's first scans:
+    /// it was never tried on a scanner, stay by it (docs/v600.md)
     V600 {
         #[command(flatten)]
         device: DeviceArgs,
@@ -115,6 +116,19 @@ enum DevCommand {
         /// or the one captures/usbseq.py takes out of a USB capture
         #[arg(long)]
         firmware: Option<PathBuf>,
+        /// Scan the whole film area at 400 dpi to this TIFF file
+        #[arg(long, value_name = "FILE")]
+        preview: Option<PathBuf>,
+        /// Scan a frame at 3200 dpi to this TIFF file (color negative)
+        #[arg(long, value_name = "FILE")]
+        frame: Option<PathBuf>,
+        /// The frame's place, in mm: a captured one if not given
+        /// (39.15,11.24,23.69,35.94)
+        #[arg(long, value_name = "L,T,W,H", value_parser = plenka_roll::settings::parse_area, requires = "frame")]
+        area: Option<plenka_roll::settings::AreaMm>,
+        /// Scan the frame's infrared too
+        #[arg(long, requires = "frame")]
+        ice: bool,
     },
     /// Compare the sharpness of TIFF files written by `plenka scan`
     Sharpness { files: Vec<PathBuf> },
@@ -214,8 +228,9 @@ fn run() -> Result<()> {
         Command::Dev(cmd) => match cmd {
             DevCommand::Scan { scan, scan_mode, table_gain } => scanning::scan_command(&scan, scan_mode, table_gain, r),
             DevCommand::Focus { device, value, tpu } => dev::focus(device.get(), value, tpu, r),
-            DevCommand::V600 { device, firmware } => {
-                print!("{}", device::v600(device.get(), firmware.as_deref(), r)?);
+            DevCommand::V600 { device, firmware, preview, frame, area, ice } => {
+                let trial = device::V600Trial { preview, frame, area, ice };
+                print!("{}", device::v600(device.get(), firmware.as_deref(), &trial, r)?);
                 Ok(())
             }
             DevCommand::Sharpness { files } => dev::sharpness_files(files),
@@ -239,6 +254,8 @@ mod tests {
         assert!(ok(&["plenka", "scan-frames", "--film", "bw", "-o", "roll", "--convert", "--output-depth", "8"]));
         assert!(ok(&["plenka", "dev", "scan", "--table-gain", "3.6"]));
         assert!(ok(&["plenka", "dev", "v600", "--firmware", "esfwa1.bin"]));
+        assert!(ok(&["plenka", "dev", "v600", "--preview", "p.tiff", "--frame", "f.tiff", "--ice", "--area", "39.2,11.2,23.7,35.9"]));
+        assert!(!ok(&["plenka", "dev", "v600", "--ice"]));
         assert!(!ok(&["plenka", "invert", "a.tiff", "-o", "b.tiff"]));
         assert!(!ok(&["plenka", "scan", "--source", "tpu"]));
         assert!(!ok(&["plenka", "scan", "--film", "negative"]));

@@ -188,7 +188,7 @@ def write_replay(cmds, folder):
     for k, start in enumerate(starts):
         first = [d for s, _, d in cmds[start][2] if s][0]
         yres = struct.unpack('<I', first[4:8])[0]
-        if first[26] not in (1, 3) or yres < 1600:
+        if first[26] not in (1, 3) or yres not in (400, 1600, 3200):
             continue
         # From the three gamma tables sent before.
         i = max(i for i in range(start) if cmds[i][1] == b'\x1e\x84') - 2
@@ -200,13 +200,13 @@ def write_replay(cmds, folder):
                 window = sent
                 film = sent[11] == 0x83
             if c == b'\x1e\x47':
-                row = (u16(window, 2) - u16(window, 0)) * 3 * (1 if window[8] else 2)
+                row = (u16(window, 2) - u16(window, 0)) * 3 * (1 if window[8] == 1 else 2) // (2 if film and window[10] == 4 else 1)
                 reply = whole(parts, row)
             else:
                 reply = b''.join(d for s, _, d in parts if not s)[1 if sent else 0:]
             out.append((c[1:], sent, reply))
             i += 1
-        name = f'{int(cmds[start][0]):04}-{yres}-{"infrared" if first[26] == 3 else "visible"}.replay'
+        name = f'{int(cmds[start][0]):04}-{yres:04}-{"infrared" if first[26] == 3 else "visible"}.replay'
         # Rewritten on purpose: made from the capture each time.
         with open(os.path.join(folder, name), 'wb') as f:
             for x in out:

@@ -13,15 +13,12 @@ use crate::{Error, Result};
 const BRIGHT: f64 = 226.0;
 
 /// The brightest level of each color in a read of a few 8-bit lines: the
-/// lines averaged, a thousandth of the pixels left out (dust, noise).
+/// mean of the lines' highest samples, without its decimals.
 pub fn bright_levels(rgb: &[u8], width: usize) -> [f64; 3] {
     let lines = rgb.len() / (width * 3);
     std::array::from_fn(|c| {
-        let mut m: Vec<u32> = (0..width).map(|x| (0..lines).map(|y| rgb[(y * width + x) * 3 + c] as u32).sum()).collect();
-        m.sort_unstable();
-        let top = m[(width - 1) - width / 1000] as f64 / lines as f64;
-        // What the captured searches act as if they had read, within 1.
-        (top + 2.8).min(255.0).floor()
+        let highest = |line: &[u8]| line.iter().skip(c).step_by(3).copied().max().unwrap_or(0) as usize;
+        (rgb.chunks_exact(width * 3).map(highest).sum::<usize>() / lines.max(1)) as f64
     })
 }
 
@@ -34,10 +31,12 @@ pub fn next_light(time: u32, level: f64) -> u32 {
     (time as f64 * BRIGHT / level.max(1.0)) as u32
 }
 
-/// Lamp times a V600 in order needs, with room around those seen (2783 to
-/// 4264): others mean something is in the light or the lamp is failing.
-pub fn check_light(time: u32) -> Result<()> {
-    if (1800..=6000).contains(&time) {
+/// Lamp times a V600 in order needs, with room around those seen from
+/// `first`, the search's first one (2783 to 4264 from 4000, 1361 to 2092
+/// from 1500): others mean something is in the light or the lamp is
+/// failing.
+pub fn check_light(time: u32, first: u32) -> Result<()> {
+    if (first * 45 / 100..=first * 3 / 2).contains(&time) {
         return Ok(());
     }
     Err(Error::Protocol(format!("the lamp would have to light {time} ticks: is the film area clear? Nothing may cover its calibration area")))
@@ -59,7 +58,7 @@ impl Default for Offsets {
 
 impl Offsets {
     /// Dark levels to reach, above the zero where samples are cut.
-    const WANTED: std::ops::RangeInclusive<f64> = 1000.0..=1400.0;
+    const WANTED: std::ops::RangeInclusive<f64> = 1000.0..=1500.0;
 
     /// Take the `dark` levels read with [`Offsets::codes`]: true when all
     /// are right, else the codes changed and have to be read again.
@@ -88,10 +87,10 @@ impl Offsets {
 /// instead: the codes after a read of the brightest `levels` with `codes`.
 pub fn infrared_gains(codes: [u8; 3], levels: [f64; 3]) -> [u8; 3] {
     std::array::from_fn(|c| {
-        if (220.0..=235.0).contains(&levels[c]) {
+        if (221.0..=235.0).contains(&levels[c]) {
             return codes[c];
         }
-        gain_code(gain(codes[c]) * 226.3 / levels[c].max(1.0))
+        gain_code(gain(codes[c]) * 227.5 / levels[c].max(1.0))
     })
 }
 
@@ -160,6 +159,12 @@ impl Levels {
         Levels { white: [0; 3], dark }
     }
 
+    /// [`Levels::dark`] for the preview.
+    pub fn dark_coarse(covered: &[[f64; 3]]) -> Self {
+        let m = mean(covered);
+        Levels { white: [0; 3], dark: m.map(|v| [v as u16; 2]) }
+    }
+
     pub fn to_bytes(self) -> [u8; 24] {
         let mut b = [0; 24];
         let all = self.white.into_iter().chain(self.dark.into_iter().flatten());
@@ -189,7 +194,8 @@ pub fn white_columns(data: &[u8], width: usize) -> Vec<[f64; 3]> {
 /// sample a word, its white level above [`Levels::white`] in steps of
 /// `white_step` (11 bits), and its dark level above [`Levels::dark`] (5
 /// bits). `used`: columns asked for, the others are padding and get 0.
-pub fn shading(white: &[[f64; 3]], dark: &[[f64; 3]], balance: [f64; 3], white_step: u8, used: usize) -> Result<(Levels, Vec<u8>)> {
+/// `coarse`: the preview's, odd and even columns alike.
+pub fn shading(white: &[[f64; 3]], dark: &[[f64; 3]], balance: [f64; 3], white_step: u8, used: usize, coarse: bool) -> Result<(Levels, Vec<u8>)> {
     let n = white.len();
     let used = used.min(n);
     if dark.len() != n || used < 32 {
@@ -213,6 +219,9 @@ pub fn shading(white: &[[f64; 3]], dark: &[[f64; 3]], balance: [f64; 3], white_s
                 return Err(Error::Protocol(format!("the dark read is wrong ({least:.0}): is light getting in?")));
             }
             *level = least as u16;
+        }
+        if coarse {
+            levels.dark[c] = [levels.dark[c][0].min(levels.dark[c][1]); 2];
         }
         for x in 0..used {
             let hi = ((w[x] - levels.white[c] as f64) / white_step as f64).round().clamp(0.0, 2047.0) as u16;
@@ -269,15 +278,18 @@ mod tests {
         for (level, time) in [(214.0, 4224), (213.0, 4244), (212.0, 4264)] {
             assert_eq!(next_light(4000, level), time, "red");
         }
-        assert!(check_light(4264).is_ok() && check_light(2783).is_ok());
-        assert!(check_light(900).is_err() && check_light(9000).is_err());
+        assert!(check_light(4264, 4000).is_ok() && check_light(2783, 4000).is_ok());
+        assert!(check_light(900, 4000).is_err() && check_light(9000, 4000).is_err());
     }
 
     #[test]
-    fn bright_levels_ignore_dust() {
+    fn bright_levels_are_the_lines_highest() {
+        // Lines up to 214, 214, 214 and 215 in red: 214, as captured.
         let mut rgb = vec![200u8; 4 * 2000 * 3];
-        rgb[0] = 255;
-        assert_eq!(bright_levels(&rgb, 2000), [202.0; 3]);
+        for (line, v) in [214, 214, 214, 215].into_iter().enumerate() {
+            rgb[(line * 2000 + 500 * line) * 3] = v;
+        }
+        assert_eq!(bright_levels(&rgb, 2000), [214.0, 200.0, 200.0]);
         assert_eq!(bright_levels(&[255; 4 * 100 * 3], 100), [255.0; 3]);
     }
 
@@ -329,10 +341,14 @@ mod tests {
     }
 
     #[test]
-    fn infrared_gains_near_the_captured_ones() {
-        // VueScan went to 2, 10, 5 and 3, 11, 6: within one unit.
-        assert_eq!(infrared_gains([0; 3], [219.0, 193.3, 210.4]), [2, 11, 5]);
-        assert_eq!(infrared_gains([0; 3], [216.4, 191.3, 208.3]), [3, 11, 6]);
+    fn infrared_gains_as_captured() {
+        for (levels, codes) in [
+            ([220.0, 195.0, 212.0], [2, 10, 5]),
+            ([218.0, 193.0, 210.0], [3, 11, 5]),
+            ([217.0, 192.0, 209.0], [3, 11, 6]),
+        ] {
+            assert_eq!(infrared_gains([0; 3], levels), codes);
+        }
         assert_eq!(infrared_gains([15, 22, 17], [227.0, 227.5, 226.0]), [15, 22, 17], "already right");
     }
 
@@ -341,7 +357,7 @@ mod tests {
         let n = 64;
         let white: Vec<[f64; 3]> = (0..n).map(|x| [50000.0 + 40.0 * x as f64, 52000.0, 51000.0]).collect();
         let dark: Vec<[f64; 3]> = (0..n).map(|x| [1200.0 + 50.0 * (x % 2) as f64, 1600.0, 1900.0]).collect();
-        let (l, table) = shading(&white, &dark, [1.0; 3], 8, 60).unwrap();
+        let (l, table) = shading(&white, &dark, [1.0; 3], 8, 60, false).unwrap();
         assert_eq!(table.len(), n * 6);
         assert_eq!(l.dark, [[1200, 1250], [1600; 2], [1900; 2]]);
         let word = |x: usize, c: usize| u16::from_le_bytes([table[6 * x + 2 * c], table[6 * x + 2 * c + 1]]);
@@ -350,8 +366,8 @@ mod tests {
             assert!((w - p[0]).abs() <= 5.0);
         }
         assert_eq!(word(61, 0), 0, "padding");
-        assert!(shading(&vec![[3000.0; 3]; n], &dark, [1.0; 3], 8, 60).is_err(), "no light");
-        assert!(shading(&white, &white, [1.0; 3], 8, 60).is_err(), "light in the dark read");
+        assert!(shading(&vec![[3000.0; 3]; n], &dark, [1.0; 3], 8, 60, false).is_err(), "no light");
+        assert!(shading(&white, &white, [1.0; 3], 8, 60, false).is_err(), "light in the dark read");
     }
 
     #[test]

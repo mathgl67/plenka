@@ -47,6 +47,48 @@ fn passes_bring_the_film_back_line_by_line() {
 }
 
 #[test]
+fn the_preview_starts_at_the_holders_corner() {
+    let req = ScanRequest {
+        source: Source::Transparency,
+        color: ColorFormat::Rgb48,
+        resolution: 400,
+        gamma: gamma::LINEAR,
+        film_type: FilmType::Negative,
+        ..Default::default()
+    };
+    let mut s = session(V600::new(film));
+    let image = s.scan_image(&req, &mut |_, _| true).unwrap().unwrap();
+    assert_eq!((image.width, image.height, image.resolution), (1077, 3815, 400));
+    assert_eq!(image.data.len(), 1077 * 3815 * 6);
+    // 740 steps after the calibration, then 67 slowly and 128 to start;
+    // three columns and a line are left out.
+    for (x, y) in [(0, 0), (1, 0), (0, 1), (1076, 3814)] {
+        let at = (y * 1077 + x) * 6;
+        let want: Vec<u8> = (0..3).flat_map(|c| film(2360 + 2 * (x as i64 + 3), 740 + 67 + 128 + 4 * (y as i64 + 1), c).to_le_bytes()).collect();
+        assert_eq!(image.data[at..at + 6], want, "{x}, {y}");
+    }
+    let mut s = session(V600::new(film));
+    let part = ScanRequest { area: Some((0.0, 0.0, 1.0, 1.0)), ..req.clone() };
+    assert!(s.scan_image(&part, &mut |_, _| true).is_err());
+    assert!(s.scan_ice(&req, ColorFormat::Gray16, false, &mut |_, _| true).is_err());
+    assert!(s.transport.log.is_empty());
+}
+
+#[test]
+fn both_passes_start_in_the_same_24_pixels() {
+    for x in 3000..3100 {
+        let area = Some(((x as f64 + 0.5) / 3200.0, 1.0, 1.0, 1.0));
+        let req = ScanRequest { source: Source::Transparency, color: ColorFormat::Rgb48, resolution: 3200, area, gamma: gamma::LINEAR, film_type: FilmType::Negative, ..Default::default() };
+        let p = full_pass(&req, Beam::Visible).unwrap();
+        let start = p.mode.first_pixel() + p.x;
+        assert_eq!(start / 24, (start + 6) / 24);
+        assert!(p.x <= x && p.x + 7 >= x);
+    }
+    let captured = ScanRequest { source: Source::Transparency, color: ColorFormat::Rgb48, resolution: 3200, area: Some(CAPTURED_FRAME), gamma: gamma::LINEAR, film_type: FilmType::Negative, ..Default::default() };
+    assert_eq!(full_pass(&captured, Beam::Visible).unwrap(), Pass { mode: Mode::Full, light: Beam::Visible, x: 4932, y: 1416, width: 2984, height: 4528 });
+}
+
+#[test]
 fn a_request_with_its_infrared_pass() {
     let req = ScanRequest {
         source: Source::Transparency,
@@ -117,16 +159,17 @@ fn it_stops_at_the_first_thing_wrong() {
     }
 }
 
-/// VueScan's commands for a frame, then for its infrared pass, as captured
+/// VueScan's commands for a preview, a frame and its infrared pass, as captured
 /// up to the film's read: a code and its parameters, a table as its header
 /// and CRC-32. The searches being the simulator's, they follow the capture.
 #[test]
 fn the_commands_are_the_captured_ones() {
-    for (light, list, settled) in [
-        (Beam::Visible, include_str!("testdata/visible.txt"), vec![("red", 4244), ("blue", 2816)]),
-        (Beam::Infrared, include_str!("testdata/infrared.txt"), vec![("gains", 0x0F1510), ("gains", 0x0F1510), ("gains", 0x020A05), ("gains", 0x020A05)]),
+    let frame = |light| Pass { mode: Mode::Full, light, x: 4932, y: 1416, width: 2984, height: 4528 };
+    for (p, list, settled) in [
+        (Pass { mode: Mode::Preview, light: Beam::Visible, x: 0, y: 0, width: 1080, height: 3816 }, include_str!("testdata/preview.txt"), vec![("red", 2092), ("green", 1372), ("blue", 1406)]),
+        (frame(Beam::Visible), include_str!("testdata/visible.txt"), vec![("red", 4244), ("blue", 2816)]),
+        (frame(Beam::Infrared), include_str!("testdata/infrared.txt"), vec![("gains", 0x0F1510), ("gains", 0x0F1510), ("gains", 0x020A05), ("gains", 0x020A05)]),
     ] {
-        let p = Pass { mode: Mode::Full, light, x: 4932, y: 1416, width: 2984, height: 4528 };
         let mut v = V600::new(film);
         v.no_film = true;
         let mut s = session(v);
@@ -160,7 +203,7 @@ fn the_commands_are_the_captured_ones() {
                 0x42 => (got, want) = (got[..2].into(), want[..2].into()),
                 _ => {}
             }
-            assert_eq!(got.trim(), want, "command {i} of the {light:?} pass");
+            assert_eq!(got.trim(), want, "command {i} of {p:?}");
         }
         assert_eq!(log.len(), list.len());
     }
@@ -336,7 +379,11 @@ fn captured_passes() {
         let script = load(&path);
         let p = ScanParameters::parse(&[&script.iter().find(|x| x.sent.0 == 0x57).unwrap().sent.1[..], &[0; 22]].concat()).unwrap();
         let pass = Pass {
-            mode: if p.y_resolution == 1600 { Mode::Half } else { Mode::Full },
+            mode: match p.y_resolution {
+                400 => Mode::Preview,
+                1600 => Mode::Half,
+                _ => Mode::Full,
+            },
             light: if p.option_control == 3 { Beam::Infrared } else { Beam::Visible },
             x: p.x_offset,
             y: p.y_offset,

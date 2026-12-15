@@ -201,13 +201,18 @@ impl V600 {
         let mut data = Vec::new();
         let mut in_block = 0;
         for y in 0..lines {
-            for x in start..end {
+            let coarse = w[10] == 4;
+            for x in (start..end).step_by(if film && coarse { 2 } else { 1 }) {
                 for c in 0..3 {
                     if w[8] == 1 {
-                        data.push(self.light(w[10], y, c, infrared));
+                        data.push(self.light(w[10], c, y, infrared));
                         continue;
                     }
-                    let v = if film {
+                    let v = if film && coarse {
+                        // Four steps a line, the colors ten lines apart.
+                        let y = self.read_from as i64 + 4 * (y as i64 - (2 - c as i64) * 10);
+                        (self.film)(x as i64, y, c)
+                    } else if film {
                         let y_res = 1600 * w[9] as i64;
                         let late = (2 - c as i64) * (y_res / 40) + (x as i64 % 2) * (y_res / 400);
                         let y = self.read_from as i64 * (y_res / 1600) + y as i64 - late;
@@ -217,7 +222,11 @@ impl V600 {
                     } else {
                         // Dark: the offset's, pixels of noise.
                         let noise = (x * 7 + y * 3) % 5;
-                        let at_9000 = if infrared { [1310.0, 1244.0, 1680.0] } else { [1544.0, 1330.0, 1835.0] };
+                        let at_9000 = if infrared {
+                            [1310.0, 1244.0, 1680.0]
+                        } else if coarse {
+                            [2074.0, 1591.0, 2012.0]
+                        } else { [1544.0, 1330.0, 1835.0] };
                         (at_9000[c] + 0.3 * (code(c) - 36864.0)).max(0.0) as u16 + noise as u16
                     };
                     data.extend_from_slice(&v.to_le_bytes());
@@ -239,7 +248,7 @@ impl V600 {
     }
 
     /// The light alone, on 8 bits: levels as in the captures.
-    fn light(&self, kind: u8, line: u32, c: usize, infrared: bool) -> u8 {
+    fn light(&self, kind: u8, c: usize, line: u32, infrared: bool) -> u8 {
         if kind == 8 {
             // The reference mark.
             return if (10..69).contains(&line) { 255 } else { 60 };
@@ -247,6 +256,8 @@ impl V600 {
         let level = if infrared {
             let code = self.analog[8 + c];
             super::sensor::gain(code) * [217.0, 192.0, 209.0][c] * if kind == 2 { 0.9 } else { 1.0 }
+        } else if kind == 4 {
+            self.lamp.0 as f64 * [162.5, 247.5, 241.5][c] / 1500.0
         } else {
             self.lamp.0 as f64 * [211.7 / 4000.0, 228.0 / 2783.0, 222.0 / 2783.0][c]
         };
