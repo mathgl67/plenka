@@ -1,3 +1,7 @@
+27bbd991f4dd8d2f9188950e6c46d88228fa19cff0f78e41aa4cd2c02f3e78d9  ./dumps/epsonscan2.pcapng
+2e6e62cff3211a794c92cb853c8dab8436766f0745d5894cc4f674a7a39a78d5  ./dumps/epsonscan.pcapng
+ff6fc6341122aa059bdf857bed970bc7d25fbac57340c6faecf76d1bdd91e52a  ./dumps/epson-v600-epson-scan.pcapng
+4ef6b314e60108ad292fec2bfdfd634ce8672ba8a585dca1b429efed991b3f2f  ./dumps/epson-v600-vuescan.pcapng
 979243280badf762cc1231e8568ea6ca295158a7c2def62979043267950d6747  ./filetable.py
 6c7226f647f512209160422ba71b8622e83347fb93c23969d5338321fba2eed2  ./film/2026-12-12_bw-120-6x7/derived/contact-escil-5944908.png
 9495a42e592a3f4735afa2cd8482c5c03df97dad16ee383197edaba7146f80cd  ./film/2026-12-12_bw-120-6x7/derived/hiker-dust.png
