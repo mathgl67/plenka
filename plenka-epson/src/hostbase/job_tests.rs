@@ -1,0 +1,380 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
+use std::collections::{HashMap, VecDeque};
+
+use super::super::simulator::{Commands, Heard, Sent, V600};
+use super::*;
+
+fn session<T: Transport>(t: T) -> HostBase<T> {
+    let mut s = HostBase::new(t);
+    s.poll = Duration::ZERO;
+    s
+}
+
+/// A film whose samples tell where they were taken.
+fn film(x: i64, y: i64, c: usize) -> u16 {
+    ((x * 31 + y * 7 + c as i64 * 5000) & 0xFFFF) as u16
+}
+
+const SMALL: Pass = Pass { mode: Mode::Full, light: Beam::Visible, x: 4932, y: 1416, width: 61, height: 30 };
+
+/// The film's lines, from the sensor's home at the scan's line 0: where
+/// the calibration ends (740 steps, 1780 in infrared) and the way there.
+fn expected(p: &Pass, calibrated: i64) -> Vec<u8> {
+    let d = p.mode.y_divisor() as i64;
+    let top = (calibrated + 768 - 349 + 32) * d + p.y as i64;
+    let late = LineOffsets::at(3200, p.mode.y_resolution()).unwrap();
+    let left = (p.mode.first_pixel() + p.x) as i64 + if p.light == Beam::Infrared { 6 } else { 0 };
+    assert!(late.extra_lines() > 0);
+    (0..p.height as i64)
+        .flat_map(|y| (0..p.width as i64).flat_map(move |x| (0..3).flat_map(move |c| film(left + x, top + y, c).to_le_bytes())))
+        .collect()
+}
+
+#[test]
+fn passes_bring_the_film_back_line_by_line() {
+    for (mode, light, home) in [(Mode::Full, Beam::Visible, 740), (Mode::Half, Beam::Visible, 740), (Mode::Full, Beam::Infrared, 1780)] {
+        let p = Pass { mode, light, ..SMALL };
+        let mut s = session(V600::new(film));
+        let mut last = (0, 0);
+        let image = s.pass(&p, &mut |got, total| { last = (got, total); true }).unwrap().unwrap();
+        assert_eq!(last.0, last.1);
+        assert!(image.columns(p.width as usize) == expected(&p, home), "{mode:?} {light:?}");
+        // And again, from home.
+        assert!(s.pass(&p, &mut |_, _| true).unwrap().is_some());
+    }
+}
+
+#[test]
+fn a_request_with_its_infrared_pass() {
+    let req = ScanRequest {
+        source: Source::Transparency,
+        color: ColorFormat::Rgb48,
+        resolution: 3200,
+        area: Some((4932.5 / 3200.0, 1416.5 / 3200.0, 40.5 / 3200.0, 20.5 / 3200.0)),
+        gamma: gamma::LINEAR,
+        film_type: FilmType::Negative,
+        ..Default::default()
+    };
+    let mut s = session(V600::new(film));
+    let (rgb, ir) = s.scan_ice(&req, ColorFormat::Gray16, false, &mut |_, _| true).unwrap().unwrap();
+    assert_eq!((rgb.width, rgb.height, rgb.data.len()), (40, 20, 40 * 20 * 6));
+    assert_eq!((ir.width, ir.height, ir.data.len()), (40, 20, 40 * 20 * 2));
+    // What no capture shows is refused, before anything is sent.
+    let mut s = session(V600::new(film));
+    for bad in [
+        ScanRequest { source: Source::TransparencyArea2, ..req.clone() },
+        ScanRequest { resolution: 1600, ..req.clone() },
+        ScanRequest { film_type: FilmType::Positive, ..req.clone() },
+        ScanRequest { color: ColorFormat::Gray16, ..req.clone() },
+        ScanRequest { area: None, ..req.clone() },
+        ScanRequest { area: Some((1.5, 0.1, 0.5, 0.5)), ..req.clone() },
+        ScanRequest { area: Some((1.5, 9.9, 0.5, 2.0)), ..req.clone() },
+        ScanRequest { area: Some((3.4, 1.0, 0.5, 0.5)), ..req.clone() },
+    ] {
+        assert!(matches!(s.scan_image(&bad, &mut |_, _| true), Err(Error::Invalid(_))), "{bad:?}");
+    }
+    assert!(s.transport.log.is_empty());
+}
+
+#[test]
+fn a_cancelled_pass_is_read_to_its_end() {
+    let mut s = session(V600::new(film));
+    assert_eq!(s.pass(&SMALL, &mut |_, _| false).unwrap(), None);
+    assert!(s.pass(&SMALL, &mut |_, _| true).unwrap().is_some(), "the scanner is left in order");
+}
+
+/// The commands sent before the error, and the error.
+fn failing(v: V600) -> (Vec<Sent>, String) {
+    let mut s = session(v);
+    let e = s.pass(&SMALL, &mut |_, _| true).map(|_| ()).unwrap_err().to_string();
+    (s.transport.log, e)
+}
+
+#[test]
+fn it_stops_at_the_first_thing_wrong() {
+    let with = |change: &dyn Fn(&mut V600)| {
+        let mut v = V600::new(film);
+        change(&mut v);
+        v
+    };
+    let moves = |log: &[Sent]| log.iter().filter(|c| c.0 == 0x01).count();
+    // A carriage that is not where it should be: before any move, then
+    // after the first.
+    let (log, e) = failing(with(&|v| v.lost = -8));
+    assert!(e.contains("carriages are at 0 and 8"), "{e}");
+    assert_eq!(moves(&log), 0);
+    // An error status, after the first move.
+    let (log, e) = failing(with(&|v| v.fail = Some((12, 0x98))));
+    assert!(e.contains("reports an error"), "{e}");
+    assert_eq!(moves(&log), 1);
+    // Too little light, or too much: the film is never reached.
+    for brightness in [0.1, 1.8] {
+        let (log, e) = failing(with(&|v| v.brightness = brightness));
+        assert!(e.contains("light"), "{e}");
+        assert_eq!(moves(&log), 3, "{e}");
+    }
+}
+
+/// VueScan's commands for a frame, then for its infrared pass, as captured
+/// up to the film's read: a code and its parameters, a table as its header
+/// and CRC-32. The searches being the simulator's, they follow the capture.
+#[test]
+fn the_commands_are_the_captured_ones() {
+    for (light, list, settled) in [
+        (Beam::Visible, include_str!("testdata/visible.txt"), vec![("red", 4244), ("blue", 2816)]),
+        (Beam::Infrared, include_str!("testdata/infrared.txt"), vec![("gains", 0x0F1510), ("gains", 0x0F1510), ("gains", 0x020A05), ("gains", 0x020A05)]),
+    ] {
+        let p = Pass { mode: Mode::Full, light, x: 4932, y: 1416, width: 2984, height: 4528 };
+        let mut v = V600::new(film);
+        v.no_film = true;
+        let mut s = session(v);
+        let mut settled = settled.into_iter();
+        s.settle = Some(Box::new(move |what, ours| {
+            if what == "first pixel" {
+                return ours;
+            }
+            let (name, value) = settled.next().unwrap_or((what, ours));
+            assert_eq!(name, what);
+            value
+        }));
+        let e = s.pass(&p, &mut |_, _| true).unwrap_err().to_string();
+        assert!(e.contains("timeout"), "{e}");
+        let log = &s.transport.log;
+        let list: Vec<&str> = list.lines().collect();
+        for (i, ((code, sent), want)) in log.iter().zip(&list).enumerate() {
+            let hex = |b: &[u8]| b.iter().map(|b| format!("{b:02x}")).collect::<String>();
+            let mut got = format!("{code:02x} {}", hex(&sent[..sent.len().min(42)]));
+            let mut want = want.to_string();
+            match code {
+                0x84 => {
+                    got = format!("84 {} {:08x}", hex(&sent[..8]), super::super::firmware::crc32(&sent[8..]));
+                    // The shading is the sensor's, the first tables the
+                    // program's curves: their headers only.
+                    if [3, 6].contains(&sent[0]) {
+                        (got, want) = (got[..19].into(), want[..19].into());
+                    }
+                }
+                // The sensor's levels.
+                0x42 => (got, want) = (got[..2].into(), want[..2].into()),
+                _ => {}
+            }
+            assert_eq!(got.trim(), want, "command {i} of the {light:?} pass");
+        }
+        assert_eq!(log.len(), list.len());
+    }
+}
+
+// The replay of the captured passes: `captures/usbseq.py --replay
+// target/v600-replay` writes them, with the bytes the capture lost filled
+// from the line before. They hold pictures of the user's film: not in the
+// repository.
+
+struct Exchange {
+    sent: Sent,
+    reply: Vec<u8>,
+}
+
+struct Replay {
+    commands: Commands,
+    script: VecDeque<Exchange>,
+    n: usize,
+    out: VecDeque<u8>,
+    /// Differences allowed, by what they are in: the largest seen.
+    worst: HashMap<&'static str, i32>,
+    /// The last levels (`1E 42`), ours and theirs, and the table's step.
+    levels: Option<(Vec<i32>, Vec<i32>)>,
+    white_step: i32,
+}
+
+fn words(b: &[u8]) -> Vec<i32> {
+    b.as_chunks::<2>().0.iter().map(|w| u16::from_le_bytes([w[0], w[1]]) as i32).collect()
+}
+
+impl Replay {
+    fn compare(&mut self, ours: &Sent, theirs: &Sent, n: usize) {
+        if ours == theirs {
+            return;
+        }
+        assert_eq!(ours.0, theirs.0, "command {n}");
+        assert_eq!(ours.1.len(), theirs.1.len(), "command {n}, 1E {:02X}", ours.0);
+        let mut worst = |what, d: i32, most: i32| {
+            assert!(d <= most, "command {n}: {what} differ by {d}");
+            let w = self.worst.entry(what).or_default();
+            *w = d.max(*w);
+        };
+        match ours.0 {
+            // Levels measured on reads the capture cut. The white ones are
+            // each color's lowest pixel: compared with the table, below.
+            0x42 => {
+                let (a, b) = (words(&ours.1), words(&theirs.1));
+                for i in 3..9 {
+                    worst("dark references", (a[i] - b[i]).abs(), 8);
+                }
+                self.levels = Some((a, b));
+            }
+            0x84 if ours.1[0] == 6 => {
+                assert_eq!(ours.1[..8], theirs.1[..8], "command {n}");
+                let (a, b) = self.levels.take().expect("the levels come before the table");
+                let step = self.white_step;
+                let (ours, theirs) = (words(&ours.1[8..]), words(&theirs.1[8..]));
+                for c in 0..3 {
+                    let white = |l: &[i32], t: &[i32], x: usize| l[c] + step * (t[3 * x + c] >> 5);
+                    let dark = |l: &[i32], t: &[i32], x: usize| l[3 + 2 * c + x % 2] + (t[3 * x + c] & 31);
+                    // Padding has no word; the lowest pixel, 0, has a level.
+                    let used: Vec<usize> = (0..ours.len() / 3).filter(|&x| ours[3 * x + c] > 31 && theirs[3 * x + c] > 31).collect();
+                    let spread = |mut d: Vec<i32>| {
+                        d.sort_unstable();
+                        (d[d.len() / 2], d[d.len() * 99 / 100].max(-d[d.len() / 100]))
+                    };
+                    let (middle, most) = spread(used.iter().map(|&x| white(&a, &ours, x) - white(&b, &theirs, x)).collect());
+                    worst(["red's white", "green's white", "blue's white"][c], middle.abs(), 150);
+                    worst("white, 99 % of the pixels", most, 300);
+                    let (middle, most) = spread(used.iter().map(|&x| dark(&a, &ours, x) - dark(&b, &theirs, x)).collect());
+                    worst("dark", middle.abs(), 3);
+                    worst("dark, 99 % of the pixels", most, 12);
+                }
+            }
+            // The tables before the scan are the program's own curves.
+            0x84 if ours.1[0] == 3 => assert_eq!(ours.1[..8], theirs.1[..8], "command {n}"),
+            c => panic!("command {n}, 1E {c:02X}:\n  ours   {:02x?}\n  theirs {:02x?}", &ours.1[..ours.1.len().min(80)], &theirs.1[..theirs.1.len().min(80)]),
+        }
+    }
+}
+
+impl Transport for Replay {
+    fn write(&mut self, data: &[u8]) -> Result<()> {
+        assert!(self.out.is_empty(), "command {}: {} bytes left unread", self.n, self.out.len());
+        match self.commands.write(data) {
+            Heard::Ack => self.out.push_back(6),
+            Heard::Silent => {}
+            Heard::Status => self.out.extend([0x18, 1]),
+            Heard::Done(ours) => {
+                let x = self.script.pop_front().unwrap_or_else(|| panic!("one command too many: 1E {:02X}", ours.0));
+                self.compare(&ours, &x.sent, self.n);
+                self.n += 1;
+                self.out.extend(x.reply);
+            }
+        }
+        Ok(())
+    }
+
+    fn read_exact(&mut self, len: usize) -> Result<Vec<u8>> {
+        assert!(self.out.len() >= len, "command {}: {} bytes to read instead of {len}", self.n, self.out.len());
+        Ok(self.out.drain(..len).collect())
+    }
+}
+
+/// The passes of a file: for each command its code, what was sent and what
+/// came, each after its length (u32).
+fn load(path: &std::path::Path) -> Vec<Exchange> {
+    let d = std::fs::read(path).unwrap();
+    let mut at = 0;
+    let mut part = || {
+        let n = u32::from_le_bytes(d[at..at + 4].try_into().unwrap()) as usize;
+        at += 4 + n;
+        (d[at - n..at].to_vec(), at == d.len())
+    };
+    let mut out = Vec::new();
+    loop {
+        let (command, (sent, _), (reply, end)) = (part().0[0], part(), part());
+        out.push(Exchange { sent: (command, sent), reply });
+        if end {
+            return out;
+        }
+    }
+}
+
+/// What the capture's searches found, for the driver to go on with.
+fn found(script: &[Exchange]) -> HashMap<&'static str, VecDeque<u32>> {
+    let mut f: HashMap<&'static str, VecDeque<u32>> = HashMap::new();
+    let mut lit = VecDeque::from(["red", "green", "blue"]);
+    // The last lamp time, gains and window; the lamp time of the last read
+    // of the light.
+    let (mut lamp, mut gains, mut window, mut read) = (0, 0, Vec::new(), 0);
+    for (i, x) in script.iter().enumerate() {
+        let p = &x.sent.1;
+        let code = |p: &[u8]| u32::from_be_bytes([0, p[8], p[9], p[10]]);
+        match x.sent.0 {
+            0x22 => lamp = u16::from_le_bytes([p[6], p[7]]) as u32,
+            0x41 => window = p.clone(),
+            0x31 => gains = code(p),
+            // 8 bits, 4 lines: the light.
+            0x47 if window[8] == 1 && window[4..6] == [4, 0] => {
+                read = lamp;
+                if lamp == 0 {
+                    // New gains at once, or the same for good.
+                    let next = &script[i + 1].sent;
+                    f.entry("gains").or_default().push_back(if next.0 == 0x31 { code(&next.1) } else { gains });
+                }
+            }
+            // The end of a search of the lamp's time.
+            0x5A if read > 0 => {
+                if let Some(color) = lit.pop_front() {
+                    f.entry(color).or_default().push_back(read);
+                }
+                read = 0;
+            }
+            _ => {}
+        }
+    }
+    let start = u16::from_le_bytes([window[0], window[1]]) as u32;
+    f.entry("first pixel").or_default().push_back(start);
+    f
+}
+
+#[test]
+#[ignore]
+fn captured_passes() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/v600-replay");
+    let mut files: Vec<_> = std::fs::read_dir(&dir).expect("run usbseq.py --replay first").map(|f| f.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "replay")).collect();
+    files.sort();
+    assert!(!files.is_empty());
+    let mut visible: Option<Scanned> = None;
+    for path in files {
+        let script = load(&path);
+        let p = ScanParameters::parse(&[&script.iter().find(|x| x.sent.0 == 0x57).unwrap().sent.1[..], &[0; 22]].concat()).unwrap();
+        let pass = Pass {
+            mode: if p.y_resolution == 1600 { Mode::Half } else { Mode::Full },
+            light: if p.option_control == 3 { Beam::Infrared } else { Beam::Visible },
+            x: p.x_offset,
+            y: p.y_offset,
+            width: p.width,
+            height: p.height,
+        };
+        let mut theirs = found(&script);
+        let total = script.len();
+        let script: VecDeque<Exchange> = script.into();
+        let mut s = session(Replay { commands: Commands::default(), script, n: 0, out: VecDeque::new(), worst: HashMap::new(), levels: None, white_step: if pass.light == Beam::Infrared { 4 } else { 8 } });
+        let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+        let label = name.clone();
+        s.settle = Some(Box::new(move |what, ours| {
+            let t = theirs.get_mut(what).and_then(|q| q.pop_front()).unwrap_or_else(|| panic!("{label}: no {what} left"));
+            if t != ours {
+                eprintln!("{label}: {what} {ours:#x} here, {t:#x} there");
+            }
+            if ["red", "green", "blue"].contains(&what) {
+                assert!((t as f64 / ours as f64 - 1.0).abs() < 0.012, "{label}: {what} {ours} here, {t} there");
+            }
+            t
+        }));
+        let image = s.pass(&pass, &mut |_, _| true).unwrap().unwrap();
+        assert_eq!(s.transport.script.len(), 0, "{name}");
+        eprintln!("{name}: {total} commands, {:?}", s.transport.worst);
+        let width = pass.width as usize;
+        let data: Vec<u8> = if let (Beam::Infrared, Some(v)) = (pass.light, &visible) {
+            // Over the visible pass before it, the same frame's.
+            let ir = over(v, &image, width);
+            let green: Vec<u16> = words(&v.columns(width)).as_chunks::<3>().0.iter().map(|p| p[1] as u16).collect();
+            assert_eq!(line_shift(&green, &ir, width), 0, "{name}");
+            ir.iter().flat_map(|v| v.to_le_bytes().repeat(3)).collect()
+        } else {
+            image.columns(width)
+        };
+        let mut ppm = format!("P6\n{} {}\n65535\n", pass.width, pass.height).into_bytes();
+        ppm.extend(data.as_chunks::<2>().0.iter().flat_map(|b| [b[1], b[0]]));
+        visible = Some(image);
+        std::fs::write(path.with_extension("ppm"), ppm).unwrap();
+    }
+}

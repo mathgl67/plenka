@@ -5,12 +5,24 @@
 //! motor, calibrates and realigns the image; Epson's own code for it is
 //! closed. What is known comes from USB captures: see `docs/v600.md`.
 //!
-//! Only what does not move the carriage on its own is here so far: the
-//! status, the identity and the firmware upload ([`firmware`]), and the
-//! image's realignment ([`image`]). It cannot scan yet.
+//! - [`firmware`]: the upload after each start.
+//! - [`motor`]: the moves, kept within the range seen in the captures.
+//! - [`sensor`]: the windows, exposures and gains.
+//! - [`calibrate`]: what is computed from the calibration reads.
+//! - [`job`]: a whole pass, checked against the captured ones.
+//! - [`image`]: the image's realignment.
+//!
+//! **No pass was ever run on a scanner**: `plenka-roll` refuses to scan
+//! with it until one was.
 
+pub mod calibrate;
 pub mod firmware;
 pub mod image;
+pub mod job;
+pub mod motor;
+pub mod sensor;
+#[cfg(test)]
+mod simulator;
 
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -65,11 +77,26 @@ pub struct HostBase<T: Transport> {
     pub start_timeout: Duration,
     /// How often to ask whether it has.
     pub poll: Duration,
+    /// Where the carriages should be, and which of them moves.
+    at: motor::Positions,
+    moving: motor::Carriage,
+    /// The tests' replay of a capture: what a search found there, for the
+    /// one found here (noise makes them differ a little).
+    #[cfg(test)]
+    settle: Option<Box<dyn FnMut(&'static str, u32) -> u32>>,
 }
 
 impl<T: Transport> HostBase<T> {
     pub fn new(transport: T) -> Self {
-        HostBase { transport, start_timeout: Duration::from_secs(60), poll: Duration::from_millis(200) }
+        HostBase {
+            transport,
+            start_timeout: Duration::from_secs(60),
+            poll: Duration::from_millis(200),
+            at: motor::Positions::default(),
+            moving: motor::Carriage::Both,
+            #[cfg(test)]
+            settle: None,
+        }
     }
 
     pub fn into_inner(self) -> T {

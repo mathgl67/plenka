@@ -83,9 +83,128 @@ pub fn realign(raw: &[u8], width: usize, first_pixel: usize, o: LineOffsets) -> 
     Ok(out)
 }
 
+/// The lens makes the infrared image wider than the visible one: what a
+/// sensor pixel sees in visible light is on this one in infrared. Measured
+/// on 4 pairs of captured passes, within a pixel.
+fn infrared_pixel(visible: f64) -> f64 {
+    visible + 0.00767 * (visible - 7247.0)
+}
+
+/// The sensor pixels a visible and an infrared image start at.
+#[derive(Debug, Clone, Copy)]
+pub struct Starts {
+    pub visible: usize,
+    pub infrared: usize,
+}
+
+/// One channel (16-bit) of the infrared image, `from` pixels wide, put on
+/// the columns of a visible one `width` wide; each line is interpolated.
+pub fn infrared_columns(rgb: &[u8], from: usize, width: usize, at: Starts, channel: usize) -> Vec<u16> {
+    let columns: Vec<(usize, f32)> = (0..width)
+        .map(|x| {
+            let p = (infrared_pixel((at.visible + x) as f64) - at.infrared as f64).clamp(0.0, (from - 2) as f64);
+            (p as usize, p.fract() as f32)
+        })
+        .collect();
+    let mut out = Vec::with_capacity(rgb.len() / (from * 6) * width);
+    for line in rgb.chunks_exact(from * 6) {
+        let v = |x: usize| u16::from_le_bytes([line[6 * x + 2 * channel], line[6 * x + 2 * channel + 1]]) as f32;
+        out.extend(columns.iter().map(|&(x, t)| (v(x) * (1.0 - t) + v(x + 1) * t).round() as u16));
+    }
+    out
+}
+
+/// Lines from the visible image down to the infrared one, looked for this
+/// far both ways.
+const FARTHEST_SHIFT: isize = 12;
+/// When the film has nothing to compare: the middle of those seen, -2 to -7.
+const USUAL_SHIFT: isize = -4;
+
+/// How many lines lower the infrared pass saw what the visible one did:
+/// each stops its carriage where it can. Found on the edges both have
+/// (dust, scratches, the frame's border).
+pub fn line_shift(visible: &[u16], infrared: &[u16], width: usize) -> isize {
+    let height = visible.len() / width;
+    let margin = FARTHEST_SHIFT as usize + 1;
+    if width < 8 || height < 4 * margin || infrared.len() != visible.len() {
+        return USUAL_SHIFT;
+    }
+    // Vertical differences of the square roots: edges count alike in the
+    // dark and in the light; a lone speck must not decide for all.
+    let edges = |p: &[u16], y: usize, x: usize| -> f32 {
+        let v = |y: usize| (p[y * width + x] as f32).sqrt();
+        (v(y + 1) - v(y - 1)).abs().min(40.0)
+    };
+    // About half a million places, enough for a shift of the whole image.
+    let step = (((height * width) as f64 / 5e5).sqrt() as usize).max(1);
+    let places: Vec<(usize, usize)> =
+        (margin..height - margin).step_by(step).flat_map(|y| (y % 3..width).step_by(step).map(move |x| (y, x))).collect();
+    let n = places.len() as f32;
+    let a: Vec<f32> = places.iter().map(|&(y, x)| edges(visible, y, x)).collect();
+    let mean = a.iter().sum::<f32>() / n;
+    let spread = a.iter().map(|v| (v - mean).powi(2)).sum::<f32>();
+    let score = |s: isize| {
+        let b: Vec<f32> = places.iter().map(|&(y, x)| edges(infrared, y.wrapping_add_signed(s), x)).collect();
+        let m = b.iter().sum::<f32>() / n;
+        let (both, own) = a.iter().zip(&b).fold((0.0, 0.0), |(c, o), (a, b)| (c + (a - mean) * (b - m), o + (b - m).powi(2)));
+        both / (spread * own).sqrt().max(1e-6)
+    };
+    let scores: Vec<(isize, f32)> = (-FARTHEST_SHIFT..=FARTHEST_SHIFT).map(|s| (s, score(s))).collect();
+    let best = scores.iter().copied().fold((0, f32::MIN), |b, s| if s.1 > b.1 { s } else { b });
+    let others = scores.iter().filter(|s| (s.0 - best.0).abs() > 3).map(|s| s.1).fold(f32::MIN, f32::max);
+    // A peak, above what the other shifts give.
+    if best.1 > 0.03 && best.1 > 1.5 * others.max(0.0) { best.0 } else { USUAL_SHIFT }
+}
+
+/// The image moved up by `shift` lines, its last line repeated (or its
+/// first, for a negative shift).
+pub fn shift_lines(p: &[u16], width: usize, shift: isize) -> Vec<u16> {
+    let height = p.len() / width;
+    (0..height)
+        .flat_map(|y| {
+            let y = (y as isize + shift).clamp(0, height as isize - 1) as usize;
+            p[y * width..(y + 1) * width].iter().copied()
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Specks both images see, the infrared one wider and lower.
+    #[test]
+    fn the_infrared_image_is_put_over_the_visible_one() {
+        let (w, h) = (900, 400);
+        let at = Starts { visible: 9000, infrared: 9006 };
+        let dust = |x: f64, y: f64| (0..60).any(|i| {
+            let (cx, cy) = ((i * 137 % 880 + 10) as f64, (i * 89 % 380 + 10) as f64);
+            (x - cx).powi(2) + (y - cy).powi(2) < 9.0
+        });
+        for shift in [-6i32, 0, 5] {
+            let visible: Vec<u16> = (0..h * w).map(|i| if dust((i % w) as f64, (i / w) as f64) { 3000 } else { 30000 }).collect();
+            let from = w + 32;
+            let mut raw = Vec::new();
+            for y in 0..h {
+                for x in 0..from {
+                    // The film's column this sensor pixel sees.
+                    let p = (at.infrared + x) as f64;
+                    let film = (p + 0.00767 * 7247.0) / 1.00767 - at.visible as f64;
+                    let v: u16 = if dust(film, y as f64 - shift as f64) { 5000 } else { 50000 };
+                    raw.extend(v.to_le_bytes().repeat(3));
+                }
+            }
+            let ir = infrared_columns(&raw, from, w, at, 1);
+            let found = line_shift(&visible, &ir, w);
+            assert_eq!(found, shift as isize);
+            let ir = shift_lines(&ir, w, found);
+            let wrong = visible.iter().zip(&ir).filter(|(v, i)| (**v < 15000) != (**i < 27000)).count();
+            assert!(wrong < h * w / 500, "shift {shift}: {wrong} pixels");
+        }
+        assert_eq!(line_shift(&vec![9; w * h], &vec![9; w * h], w), USUAL_SHIFT, "nothing to compare");
+        assert_eq!(shift_lines(&[1, 2, 3], 1, 1), [2, 3, 3]);
+        assert_eq!(shift_lines(&[1, 2, 3], 1, -1), [1, 1, 2]);
+    }
 
     #[test]
     fn offsets_give_the_lines_epson_scan_reads() {

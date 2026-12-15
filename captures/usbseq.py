@@ -10,6 +10,9 @@ Usage: python3 -I usbseq.py [options] file.pcapng
   --scans          only the summary of each scan, checked against docs/v600.md
   --raw DIR        write each 16-bit film scan's data to DIR, missing bytes as
                    zeros, for the test captured_scans of plenka-epson
+  --replay DIR     write each film pass, commands and replies, to DIR for the test
+                   captured_passes of plenka-epson; the bytes the capture lost
+                   are those of the line before
   --firmware OUT   write the firmware the capture uploads to OUT. It belongs
                    to Epson: keep it to yourself, never commit it
 """
@@ -168,6 +171,50 @@ def write_raw(cmds, folder):
             print(name, len(data))
 
 
+def whole(parts, row):
+    """The replies of a read, what the capture lost taken a line before."""
+    out = bytearray()
+    for sent, n, d in parts:
+        if not sent:
+            out += d
+            for _ in range(n - len(d)):
+                out.append(out[-row])
+    return bytes(out)
+
+
+def write_replay(cmds, folder):
+    os.makedirs(folder, exist_ok=True)
+    starts = [i for i, (_, c, _) in enumerate(cmds) if c == b'\x1e\x57']
+    for k, start in enumerate(starts):
+        first = [d for s, _, d in cmds[start][2] if s][0]
+        yres = struct.unpack('<I', first[4:8])[0]
+        if first[26] not in (1, 3) or yres < 1600:
+            continue
+        # From the three gamma tables sent before.
+        i = max(i for i in range(start) if cmds[i][1] == b'\x1e\x84') - 2
+        window, film, out = None, False, []
+        while i < len(cmds) and not (film and out[-1][0] == b'\x47'):
+            _, c, parts = cmds[i]
+            sent = b''.join(d for s, _, d in parts if s)
+            if c == b'\x1e\x41':
+                window = sent
+                film = sent[11] == 0x83
+            if c == b'\x1e\x47':
+                row = (u16(window, 2) - u16(window, 0)) * 3 * (1 if window[8] else 2)
+                reply = whole(parts, row)
+            else:
+                reply = b''.join(d for s, _, d in parts if not s)[1 if sent else 0:]
+            out.append((c[1:], sent, reply))
+            i += 1
+        name = f'{int(cmds[start][0]):04}-{yres}-{"infrared" if first[26] == 3 else "visible"}.replay'
+        # Rewritten on purpose: made from the capture each time.
+        with open(os.path.join(folder, name), 'wb') as f:
+            for x in out:
+                for part in x:
+                    f.write(struct.pack('<I', len(part)) + part)
+        print(name, len(out), 'commands')
+
+
 def firmware(cmds):
     for _, c, parts in cmds:
         sent = [d for s, _, d in parts if s]
@@ -184,6 +231,7 @@ def main():
     a.add_argument('--device', type=int)
     a.add_argument('--scans', action='store_true')
     a.add_argument('--raw', metavar='DIR')
+    a.add_argument('--replay', metavar='DIR')
     a.add_argument('--firmware', metavar='OUT')
     a = a.parse_args()
     cmds = commands(transfers(a.file, a.device))
@@ -198,6 +246,8 @@ def main():
         print(f'{os.path.basename(a.firmware)}: {len(data)} bytes, sum {total:#04x}, checksum sent {check[0]:#04x}')
     elif a.raw:
         write_raw(cmds, a.raw)
+    elif a.replay:
+        write_replay(cmds, a.replay)
     elif a.scans:
         print_scans(cmds)
     else:

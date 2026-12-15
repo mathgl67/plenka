@@ -71,9 +71,16 @@ Five crates (Cargo workspace):
 - **`hostbase`:** the Perfection V600, whose motor and calibration the
   computer drives; from USB captures, as Epson's code for it is closed
   (`docs/v600.md`; captures still needed: `docs/v600-captures.md`).
-  **It cannot scan yet** (`check_scanner` refuses it): status, identity,
-  firmware upload (`plenka dev v600 --firmware`) and `image::realign`
-  only. The firmware is Epson's: never commit it, nor the captures.
+  **It never ran on a scanner, and `check_scanner` refuses it** until it
+  has. `firmware` (`plenka dev v600 --firmware`), `motor` (moves bounded
+  to the range captured, positions checked against `1E 86`), `sensor`
+  (windows, timing), `calibrate` (pure computations), `job` (a pass at
+  3200 dpi, color negatives; infrared put over the visible), `image`.
+  Tests: `simulator.rs`, a V600 that panics at an unsafe move;
+  `testdata/*.txt`, two captured command lists; the ignored
+  `captured_passes` replays all 12 captured passes byte for byte
+  (`usbseq.py --replay target/v600-replay` first): run it after any
+  change there. The firmware is Epson's: never commit it, nor the captures.
   `captures/usbseq.py` reads the captures.
 - **`esci2`:** ESC/I-2, ported for newer models. **The V850 does not
   speak it** (it NAKs FS X/FS Y).

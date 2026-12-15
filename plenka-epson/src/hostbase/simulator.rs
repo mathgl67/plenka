@@ -1,0 +1,283 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
+//! A V600 for the tests, as far as its captures tell: it lights, moves and
+//! reads a made-up film, and panics at whatever a real one was never
+//! asked.
+
+use std::collections::VecDeque;
+
+use super::motor::{Positions, FARTHEST};
+use crate::transport::Transport;
+use crate::{Error, Result};
+
+fn u16_at(b: &[u8], i: usize) -> u32 {
+    u16::from_le_bytes([b[i], b[i + 1]]) as u32
+}
+
+/// A command: its code, what was sent after it.
+pub(crate) type Sent = (u8, Vec<u8>);
+
+/// How long the parameters of a command are; `None` when it has none.
+fn params(command: u8) -> Option<usize> {
+    Some(match command {
+        0x57 => 42,
+        0x25 | 0x11 | 0xA2 | 0x87 => 1,
+        0x01 | 0x31 | 0x22 => 12,
+        0x5A | 0x8A => 4,
+        0x21 => 26,
+        0x41 => 22,
+        0x42 => 24,
+        0x43 => 18,
+        0x84 => 8,
+        _ => return None,
+    })
+}
+
+/// The commands a host sends, taken out of its writes, with the
+/// acknowledgments; what they mean is for [`V600`] and the replay.
+#[derive(Default)]
+pub(crate) struct Commands {
+    waiting: Option<(u8, Vec<u8>, usize)>,
+    pub status_polls: usize,
+}
+
+pub(crate) enum Heard {
+    /// Nothing to do yet but acknowledge, or not even that.
+    Ack,
+    Silent,
+    Status,
+    Done(Sent),
+}
+
+impl Commands {
+    pub fn write(&mut self, data: &[u8]) -> Heard {
+        if let Some((command, mut got, want)) = self.waiting.take() {
+            got.extend_from_slice(data);
+            let mut want = want;
+            if command == 0x84 && got.len() == 8 {
+                want = 8 + u32::from_le_bytes([got[5], got[6], got[7], 0]) as usize;
+            }
+            assert!(got.len() <= want, "too much for 1E {command:02X}");
+            if got.len() < want {
+                self.waiting = Some((command, got, want));
+                return Heard::Silent;
+            }
+            return Heard::Done((command, got));
+        }
+        match *data {
+            [0x1B, 0x03] => {
+                self.status_polls += 1;
+                Heard::Status
+            }
+            [0x1E, c] => match params(c) {
+                Some(n) => {
+                    self.waiting = Some((c, Vec::new(), n));
+                    Heard::Ack
+                }
+                None => Heard::Done((c, Vec::new())),
+            },
+            _ => panic!("unexpected write: {}", data.escape_ascii()),
+        }
+    }
+}
+
+/// The film: a level for a sensor pixel and a place along the way (1/3200
+/// inch from the sensor's home).
+pub(crate) type Film = fn(x: i64, y: i64, c: usize) -> u16;
+
+pub(crate) struct V600 {
+    commands: Commands,
+    out: VecDeque<u8>,
+    pub log: Vec<Sent>,
+    pub at: Positions,
+    moving: u8,
+    /// The move prepared, and where the film's read starts.
+    planned: Option<(i32, bool, u32)>,
+    read_from: i32,
+    film: Film,
+    analog: Vec<u8>,
+    lamp: (u32, bool),
+    window: Vec<u8>,
+    /// The carriage is this many steps short of where it counts (a lost
+    /// step, a jam).
+    pub lost: i32,
+    /// Report this status from this command on.
+    pub fail: Option<(usize, u8)>,
+    /// How bright the lamp is, 1 in order.
+    pub brightness: f64,
+    homing: bool,
+    /// Do not answer the film's read.
+    pub no_film: bool,
+}
+
+impl V600 {
+    pub fn new(film: Film) -> Self {
+        V600 {
+            commands: Commands::default(),
+            out: VecDeque::new(),
+            log: Vec::new(),
+            at: Positions::default(),
+            moving: 3,
+            planned: None,
+            read_from: 0,
+            film,
+            analog: vec![0; 12],
+            lamp: (0, false),
+            window: vec![0; 22],
+            lost: 0,
+            fail: None,
+            brightness: 1.0,
+            homing: false,
+            no_film: false,
+        }
+    }
+
+    fn travel(&mut self, distance: i32) {
+        if self.moving != 2 {
+            self.at.lamp += distance;
+        }
+        if self.moving != 0 {
+            self.at.sensor += distance;
+        }
+        let p = self.at;
+        assert!((0..=FARTHEST.lamp).contains(&p.lamp) && (0..=FARTHEST.sensor).contains(&p.sensor), "the carriage hits its stop: {p:?}");
+    }
+
+    fn run(&mut self, (c, p): Sent) {
+        self.log.push((c, p.clone()));
+        match c {
+            0x53 => self.out.extend([0u8; 42]),
+            0x86 => {
+                let sensor = self.at.sensor - self.lost;
+                self.out.extend((self.at.lamp as u16).to_le_bytes());
+                self.out.extend((sensor as u16).to_le_bytes());
+            }
+            0x92 => self.out.extend([0u8; 16]),
+            0x97 => self.out.extend([0u8; 28]),
+            0xA1 | 0x65 => self.out.push_back(3),
+            0x87 => self.out.extend(vec![0u8; if p[0] == 0 { 10 } else { 18 }]),
+            0x05 => {
+                let (d, read, _) = self.planned.take().expect("a move without its steps");
+                assert!(!read, "a read's move started alone");
+                self.travel(d);
+                self.out.push_back(6);
+            }
+            0x47 => self.read(),
+            _ => {
+                match c {
+                    0x25 => self.moving = p[0],
+                    0x31 => self.analog = p,
+                    0x22 => self.lamp = (u16_at(&p, 6), p[9] == 4),
+                    0x41 => self.window = p,
+                    0x01 => {
+                        let ramps: i32 = [6, 8].iter().map(|&i| u16_at(&p, i) as i32).map(|v| if v > 0 { v + 1 } else { 0 }).sum();
+                        let d = u32::from_le_bytes([p[0], p[1], p[2], p[3]]) as i32 + ramps;
+                        let read = p[10] & 0x10 == 0;
+                        self.planned = Some((if p[10] & 0x20 != 0 { -d } else { d }, read, u16_at(&p, 4)));
+                    }
+                    _ => {}
+                }
+                self.out.push_back(6);
+            }
+        }
+    }
+
+    fn read(&mut self) {
+        let w = self.window.clone();
+        let (start, end) = (u16_at(&w, 0), u16_at(&w, 2));
+        let (lines, block) = (u16_at(&w, 4), u16_at(&w, 18));
+        if let Some((d, read, lead)) = self.planned.take() {
+            assert!(read, "a move left undone before a read");
+            self.read_from = self.at.sensor + lead as i32;
+            self.travel(d);
+        }
+        let film = w[11] == 0x83;
+        if film && self.no_film {
+            return;
+        }
+        let infrared = self.lamp.0 == 0;
+        let code = |c: usize| u16::from_be_bytes([self.analog[2 * c], self.analog[2 * c + 1]]) as f64;
+        let mut data = Vec::new();
+        let mut in_block = 0;
+        for y in 0..lines {
+            for x in start..end {
+                for c in 0..3 {
+                    if w[8] == 1 {
+                        data.push(self.light(w[10], y, c, infrared));
+                        continue;
+                    }
+                    let v = if film {
+                        let y_res = 1600 * w[9] as i64;
+                        let late = (2 - c as i64) * (y_res / 40) + (x as i64 % 2) * (y_res / 400);
+                        let y = self.read_from as i64 * (y_res / 1600) + y as i64 - late;
+                        (self.film)(x as i64, y, c)
+                    } else if w[11] == 0x40 {
+                        51000 + (x % 64 * 20) as u16 + 500 * c as u16
+                    } else {
+                        // Dark: the offset's, pixels of noise.
+                        let noise = (x * 7 + y * 3) % 5;
+                        let at_9000 = if infrared { [1310.0, 1244.0, 1680.0] } else { [1544.0, 1330.0, 1835.0] };
+                        (at_9000[c] + 0.3 * (code(c) - 36864.0)).max(0.0) as u16 + noise as u16
+                    };
+                    data.extend_from_slice(&v.to_le_bytes());
+                }
+            }
+            in_block += 1;
+            if in_block == block || y + 1 == lines {
+                let n = data.len() as u32;
+                self.out.extend(data.drain(..));
+                self.out.push_back(2);
+                self.out.extend(n.to_le_bytes());
+                self.out.extend([0, 0x80, 0]);
+                in_block = 0;
+            }
+        }
+        if film {
+            self.homing = true;
+        }
+    }
+
+    /// The light alone, on 8 bits: levels as in the captures.
+    fn light(&self, kind: u8, line: u32, c: usize, infrared: bool) -> u8 {
+        if kind == 8 {
+            // The reference mark.
+            return if (10..69).contains(&line) { 255 } else { 60 };
+        }
+        let level = if infrared {
+            let code = self.analog[8 + c];
+            super::sensor::gain(code) * [217.0, 192.0, 209.0][c] * if kind == 2 { 0.9 } else { 1.0 }
+        } else {
+            self.lamp.0 as f64 * [211.7 / 4000.0, 228.0 / 2783.0, 222.0 / 2783.0][c]
+        };
+        (level * self.brightness).min(255.0) as u8
+    }
+}
+
+impl Transport for V600 {
+    fn write(&mut self, data: &[u8]) -> Result<()> {
+        assert!(self.out.is_empty(), "{} bytes left unread before {}", self.out.len(), data.escape_ascii());
+        match self.commands.write(data) {
+            Heard::Ack => self.out.push_back(6),
+            Heard::Silent => {}
+            Heard::Status => {
+                let failed = self.fail.filter(|f| self.log.len() >= f.0).map(|f| f.1);
+                // Home by itself after the film, busy for a while.
+                let busy = std::mem::take(&mut self.homing);
+                if busy {
+                    self.at = Positions::default();
+                }
+                self.out.extend([failed.unwrap_or(if busy { 0x58 } else { 0x18 }), 1]);
+            }
+            Heard::Done(sent) => self.run(sent),
+        }
+        Ok(())
+    }
+
+    fn read_exact(&mut self, len: usize) -> Result<Vec<u8>> {
+        if self.out.len() < len {
+            return Err(Error::Protocol(format!("timeout: {} of {len} bytes", self.out.len())));
+        }
+        Ok(self.out.drain(..len).collect())
+    }
+}
