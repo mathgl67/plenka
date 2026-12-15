@@ -3,8 +3,8 @@
 USB captures of Epson Scan 1 and Epson Scan 2 on Windows (in a KVM
 guest, recorded with usbmon on the Linux host), one preview and one
 scan of a color negative in the 35 mm holder each:
-`captures/epsonscan.pcapng` (Epson Scan 1) and
-`captures/epsonscan2.pcapng` (Epson Scan 2), scanner at USB device 22.
+`captures/dumps/epsonscan.pcapng` (Epson Scan 1) and
+`captures/dumps/epsonscan2.pcapng` (Epson Scan 2), scanner at USB device 22.
 
 ## Epson Scan 1
 
