@@ -112,8 +112,9 @@ enum DevCommand {
     V600 {
         #[command(flatten)]
         device: DeviceArgs,
-        /// Upload this firmware first, if the scanner has none: Epson's file,
-        /// or the one captures/usbseq.py takes out of a USB capture
+        /// The scanner's firmware (Epson's file, or the one captures/usbseq.py
+        /// takes out of a USB capture): kept for the next times, and sent if
+        /// the scanner has none
         #[arg(long)]
         firmware: Option<PathBuf>,
         /// Scan the whole film area at 400 dpi to this TIFF file
@@ -179,7 +180,7 @@ fn run() -> Result<()> {
                     m.vid, m.pid, m.name, m.alt_name, m.es2_id, m.command_set,
                     if m.has_tpu { " TPU" } else { "" },
                     if m.has_ice { " ICE" } else { "" },
-                    if m.command_set == plenka_epson::CommandSet::HostBase { "  (cannot scan yet)" } else { "" },
+                    if m.command_set == plenka_epson::CommandSet::HostBase { "  (color negatives only)" } else { "" },
                 );
             }
             Ok(())
@@ -230,7 +231,7 @@ fn run() -> Result<()> {
             DevCommand::Focus { device, value, tpu } => dev::focus(device.get(), value, tpu, r),
             DevCommand::V600 { device, firmware, preview, frame, area, ice } => {
                 let trial = device::V600Trial { preview, frame, area, ice };
-                print!("{}", device::v600(device.get(), firmware.as_deref(), &trial, r)?);
+                print!("{}", device::v600_command(device.get(), firmware.as_deref(), &trial, r)?);
                 Ok(())
             }
             DevCommand::Sharpness { files } => dev::sharpness_files(files),

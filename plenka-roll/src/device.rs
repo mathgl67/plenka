@@ -6,6 +6,7 @@
 
 use crate::progress::Report;
 use crate::settings::AreaMm;
+use crate::v600;
 use anyhow::{bail, Context, Result};
 use plenka_epson::esci::job::{gamma, ColorFormat, FilmType, ScanRequest, Source};
 use plenka_epson::esci::Esci;
@@ -123,6 +124,7 @@ pub fn transport(scanner: &plenka_epson::FoundScanner, r: &dyn Report) -> Result
 pub fn session(scanner: &plenka_epson::FoundScanner, r: &dyn Report) -> Result<Box<dyn Scanner>> {
     match scanner.model.map(|m| m.command_set) {
         Some(CommandSet::Esci) => Ok(Box::new(Esci::new(transport(scanner, r)?))),
+        Some(CommandSet::HostBase) => Ok(Box::new(v600::open(transport(scanner, r)?, &v600::firmware_path()?, r)?)),
         _ => bail!("plenka cannot scan with this scanner yet"),
     }
 }
@@ -140,8 +142,7 @@ pub fn hostbase_info<T: Transport>(s: &mut HostBase<T>) -> Result<String> {
     Ok(out)
 }
 
-/// A first scan with a V600, which the other commands refuse: the driver
-/// was only checked on captures.
+/// The V600's scans as its driver makes them (`plenka dev v600`).
 #[derive(Debug, Clone, Default)]
 pub struct V600Trial {
     /// The whole film area at 400 dpi, written here.
@@ -196,21 +197,22 @@ impl V600Trial {
 
 /// `plenka dev v600`: its status, after uploading `firmware` if given, then
 /// the scans of `trial`.
-pub fn v600(device: Option<&str>, firmware: Option<&std::path::Path>, trial: &V600Trial, r: &dyn Report) -> Result<String> {
+pub fn v600_command(device: Option<&str>, firmware: Option<&std::path::Path>, trial: &V600Trial, r: &dyn Report) -> Result<String> {
     // Read and checked before the scanner is opened.
-    let fw = firmware
-        .map(|p| -> Result<_> {
-            let data = std::fs::read(p).with_context(|| format!("read {}", p.display()))?;
-            hostbase::firmware::Firmware::new(data).with_context(|| p.display().to_string())
-        })
-        .transpose()?;
+    let fw = firmware.map(v600::read_firmware).transpose()?;
+    if let Some(fw) = &fw {
+        let kept = v600::firmware_path()?;
+        v600::keep_firmware(fw, &kept)?;
+        r.line(format!("Firmware kept in {}", kept.display()));
+    }
     trial.check()?;
     let scanner = select(device.or(Some("04b8:013a")), r)?;
     if scanner.model.map(|m| m.command_set) != Some(CommandSet::HostBase) {
         bail!("this is not a Perfection V600");
     }
     let mut s = HostBase::new(transport(&scanner, r)?);
-    if let Some(fw) = fw {
+    let needed = s.status()?.needs_firmware();
+    if let Some(fw) = fw.filter(|_| needed) {
         r.line("Uploading the firmware; the scanner then starts and may move its carriage...".to_string());
         s.upload_firmware(&fw)?;
     }

@@ -146,17 +146,41 @@ pub fn check_scan_options(source: SourceArg, film: Option<FilmArg>, mode: ModeAr
 /// What a scan asks of the scanner: a scanner plenka can drive, with a
 /// transparency unit for film and Digital ICE for `--ice`.
 pub fn check_scanner(model: Option<&plenka_epson::Model>, source: SourceArg, ice: bool) -> Result<()> {
-    if let Some(m) = model.filter(|m| m.command_set == CommandSet::HostBase) {
-        bail!("plenka cannot scan with the {} yet: its driver is being written", m.name);
-    }
-    let Some(m) = model.filter(|m| m.command_set == CommandSet::Esci) else {
-        bail!("scanning is only implemented for ESC/I scanners so far");
+    let Some(m) = model.filter(|m| matches!(m.command_set, CommandSet::Esci | CommandSet::HostBase)) else {
+        bail!("scanning is only implemented for ESC/I scanners and the V600 so far");
     };
+    if m.command_set == CommandSet::HostBase && source != SourceArg::Holder {
+        bail!("plenka scans only film in the holder with the {} (--source holder)", m.name);
+    }
     if source != SourceArg::Flatbed && !m.has_tpu {
         bail!("the {} has no transparency unit for film", m.name);
     }
     if ice && !m.has_ice {
         bail!("the {} has no Digital ICE (infrared pass)", m.name);
+    }
+    Ok(())
+}
+
+/// What a request asks of the scanner's model, before it is opened.
+fn check_request(model: Option<&plenka_epson::Model>, req: &ScanRequest, ice: bool) -> Result<()> {
+    if model.is_some_and(|m| m.command_set == CommandSet::HostBase) {
+        crate::v600::check(req, ice)?;
+    }
+    Ok(())
+}
+
+/// The same for `scan-frames`: its preview, and a frame anywhere.
+fn check_frames_request(model: Option<&plenka_epson::Model>, a: &ScanFramesArgs) -> Result<()> {
+    check_scanner(model, a.source.source(), a.ice)?;
+    check_request(model, &preview_request(a), false)?;
+    check_request(model, &frame_request(a, (40.0, 40.0, 24.0, 36.0)), a.ice)
+}
+
+/// Whether the scanner can scan every one of `areas`: told before the first
+/// rather than in the middle of the roll.
+pub fn check_areas(s: &dyn Scanner, a: &ScanFramesArgs, areas: &[AreaMm]) -> Result<()> {
+    for (i, &area) in areas.iter().enumerate() {
+        s.check(&frame_request(a, area), a.ice).with_context(|| format!("frame {} of {}", i + 1, areas.len()))?;
     }
     Ok(())
 }
@@ -178,6 +202,7 @@ pub fn scan_command(a: &ScanArgs, scan_mode: u8, table_gain: Option<f64>, r: &dy
         (f, _) => f,
     };
     let req = scan_request(a, focus, scan_mode, table_gain);
+    check_request(scanner.model, &req, a.ice)?;
     if a.ice {
         return scan_ice(session(&scanner, r)?.as_mut(), &req, a.ir_depth, &a.output, r);
     }
@@ -217,7 +242,7 @@ pub fn scan_frames(a: ScanFramesArgs, r: &dyn Report) -> Result<()> {
     }
     check_scan_options(a.source.source(), Some(a.detect.film), a.mode, a.ice)?;
     let scanner = select(a.device.get(), r)?;
-    check_scanner(scanner.model, a.source.source(), a.ice)?;
+    check_frames_request(scanner.model, &a)?;
     scan_frames_with(session(&scanner, r)?.as_mut(), &a, scanner.model.map(|m| m.name), r)?;
     Ok(())
 }
@@ -225,11 +250,11 @@ pub fn scan_frames(a: ScanFramesArgs, r: &dyn Report) -> Result<()> {
 /// A session with a scanner, and its model's name.
 pub type Session = (Box<dyn Scanner>, Option<&'static str>);
 
-/// Open the scanner for film, in the holder or on the glass (`ice`: with
-/// infrared), as `scan-frames` does; its notes go to `r`.
-pub fn open_holder(device: Option<&str>, ice: bool, r: &dyn Report) -> Result<Session> {
-    let scanner = select(device, r)?;
-    check_scanner(scanner.model, SourceArg::Holder, ice)?;
+/// Open the scanner for `a`, film in the holder or on the glass, as
+/// `scan-frames` does; its notes go to `r`.
+pub fn open_for(a: &ScanFramesArgs, r: &dyn Report) -> Result<Session> {
+    let scanner = select(a.device.get(), r)?;
+    check_frames_request(scanner.model, a)?;
     Ok((session(&scanner, r)?, scanner.model.map(|m| m.name)))
 }
 
@@ -416,6 +441,7 @@ pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option
         return Ok(Vec::new());
     }
     let areas = preview.areas_mm();
+    check_areas(s, a, &areas)?;
     // A scan is never overwritten: a second batch must say where it goes.
     if let Some(p) = (0..areas.len() as u32).map(|i| frame_path(first + i)).find(|p| p.exists()) {
         bail!("{} already exists: for the next batch of the roll use --first next (or a number), or remove the old scans", p.display());
@@ -851,7 +877,12 @@ mod tests {
         assert!(err(check_scanner(Some(&esci2), holder, false)).contains("ESC/I scanners"));
         assert!(check_scanner(None, holder, false).is_err());
         let v600 = plenka_epson::model::lookup(plenka_epson::EPSON_VID, 0x013a);
-        assert!(err(check_scanner(v600, holder, false)).contains("V600 Photo yet"));
+        assert!(check_scanner(v600, holder, true).is_ok());
+        assert!(err(check_scanner(v600, SourceArg::Flatbed, false)).contains("only film in the holder"));
+        let asked = |o: &[&str]| check_frames_request(v600, &scan_frames_args(&[&["--film", "color", "-o", "x"][..], o].concat()));
+        assert!(asked(&["-r", "2400", "--ice"]).is_ok());
+        assert!(err(asked(&["-r", "4800"])).contains("3200 dpi at most"));
+        assert!(err(asked(&["-r", "3200", "--samples", "2"])).contains("read once"));
     }
 
     /// Stops the work once frame `n`'s scan has begun.

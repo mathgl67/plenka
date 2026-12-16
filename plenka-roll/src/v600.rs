@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
+//! The Perfection V600 for the rest of plenka: its driver scans at 400 dpi
+//! (the whole film area) and 3200 dpi (a frame), reduced here to what is
+//! asked; its firmware is kept in plenka's configuration folder.
+
+use crate::imageops::reduce;
+use crate::progress::Report;
+use anyhow::{bail, Context, Result};
+use filmscan::resize::resample;
+use plenka_epson::esci::job::{ColorFormat, Image, Progress, ScanRequest};
+use plenka_epson::hostbase::firmware::Firmware;
+use plenka_epson::hostbase::{job, HostBase};
+use plenka_epson::transport::Transport;
+use plenka_epson::{Error, Scanner};
+use std::path::{Path, PathBuf};
+
+const PREVIEW_DPI: u32 = 400;
+const FRAME_DPI: u32 = 3200;
+
+/// The scan the V600 makes for `req`.
+fn native(req: &ScanRequest) -> plenka_epson::Result<ScanRequest> {
+    let resolution = match req.resolution {
+        0 => return Err(Error::Invalid("a resolution of 0 dpi".into())),
+        r if r <= PREVIEW_DPI && req.area.is_none() => PREVIEW_DPI,
+        r if r <= FRAME_DPI => FRAME_DPI,
+        r => return Err(Error::Invalid(format!("{r} dpi: plenka scans at {FRAME_DPI} dpi at most with the V600"))),
+    };
+    Ok(ScanRequest { resolution, ..req.clone() })
+}
+
+/// Whether the V600 can do `req`, with infrared or not; nothing is sent.
+pub fn check(req: &ScanRequest, ice: bool) -> plenka_epson::Result<()> {
+    job::check(&native(req)?, ice)
+}
+
+/// `img` at `dpi`, at most its own.
+fn at_resolution(img: Image, dpi: u32) -> Image {
+    if dpi >= img.resolution {
+        return img;
+    }
+    if img.resolution.is_multiple_of(dpi) {
+        return reduce(&img, img.resolution / dpi);
+    }
+    let spp = img.color.samples_per_pixel() as usize;
+    let (w, h) = (img.width as usize, img.height as usize);
+    let size = |n: usize| ((n as f64 * dpi as f64 / img.resolution as f64).round() as usize).max(1);
+    let (nw, nh) = (size(w), size(h));
+    let samples: Vec<f32> = img.data.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b) as f32).collect();
+    let mut data = vec![0; nw * nh * spp * 2];
+    for c in 0..spp {
+        let plane: Vec<f32> = samples.iter().skip(c).step_by(spp).copied().collect();
+        for (i, v) in resample(&plane, w, h, nw, nh).into_iter().enumerate() {
+            let at = 2 * (i * spp + c);
+            data[at..at + 2].copy_from_slice(&(v.round().clamp(0.0, 65535.0) as u16).to_le_bytes());
+        }
+    }
+    Image { width: nw as u32, height: nh as u32, color: img.color, resolution: dpi, data }
+}
+
+/// A V600 that takes the resolutions the other scanners do.
+pub struct V600<S>(pub S);
+
+impl<S: Scanner> Scanner for V600<S> {
+    fn check(&self, req: &ScanRequest, ice: bool) -> plenka_epson::Result<()> {
+        check(req, ice)
+    }
+
+    fn scan_image(&mut self, req: &ScanRequest, progress: Progress<'_>) -> plenka_epson::Result<Option<Image>> {
+        let image = self.0.scan_image(&native(req)?, progress)?;
+        Ok(image.map(|i| at_resolution(i, req.resolution)))
+    }
+
+    fn scan_ice(&mut self, req: &ScanRequest, ir_color: ColorFormat, lite: bool, progress: Progress<'_>) -> plenka_epson::Result<Option<(Image, Image)>> {
+        if ir_color != ColorFormat::Gray16 {
+            return Err(Error::Invalid("the V600's infrared pass is read on 16 bits".into()));
+        }
+        let images = self.0.scan_ice(&native(req)?, ir_color, lite, progress)?;
+        Ok(images.map(|(rgb, ir)| (at_resolution(rgb, req.resolution), at_resolution(ir, req.resolution))))
+    }
+}
+
+/// Where the firmware is kept: `plenka/v600-firmware.bin` in the user's
+/// configuration folder.
+pub fn firmware_path() -> Result<PathBuf> {
+    let folder = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let config = if cfg!(windows) {
+        folder("APPDATA")
+    } else if cfg!(target_os = "macos") {
+        folder("HOME").map(|h| h.join("Library/Application Support"))
+    } else {
+        folder("XDG_CONFIG_HOME").or_else(|| folder("HOME").map(|h| h.join(".config")))
+    };
+    Ok(config.context("no configuration folder: HOME is not set")?.join("plenka").join("v600-firmware.bin"))
+}
+
+/// Read and check a firmware file.
+pub fn read_firmware(path: &Path) -> Result<Firmware> {
+    let data = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
+    Firmware::new(data).with_context(|| path.display().to_string())
+}
+
+/// Keep `fw` at `path`, where [`open`] finds it.
+pub fn keep_firmware(fw: &Firmware, path: &Path) -> Result<()> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder).with_context(|| format!("create {}", folder.display()))?;
+    }
+    std::fs::write(path, fw.bytes()).with_context(|| format!("write {}", path.display()))
+}
+
+/// Make the scanner ready to scan: its firmware sent if it has none, its
+/// carriages at home.
+pub fn open<T: Transport>(transport: T, firmware: &Path, r: &dyn Report) -> Result<V600<HostBase<T>>> {
+    let mut s = HostBase::new(transport);
+    if s.status()?.needs_firmware() {
+        if !firmware.exists() {
+            bail!(
+                "the V600 needs its firmware, which is Epson's and does not come with plenka: give it once with \
+                 `plenka dev v600 --firmware FILE` (kept in {}; the user guide tells where to find it)",
+                firmware.display()
+            );
+        }
+        let fw = read_firmware(firmware)?;
+        r.line("Sending the V600 its firmware: it starts, and may move its carriage...".to_string());
+        s.upload_firmware(&fw)?;
+    }
+    s.start()?;
+    let at = s.state()?.at;
+    if (at.lamp, at.sensor) != (0, 0) {
+        bail!("the V600's carriages are not at rest (a scan was interrupted): switch the scanner off and on");
+    }
+    Ok(V600(s))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::tmp_dir;
+    use plenka_epson::esci::job::{FilmType, Source};
+
+    /// Gives a flat image of the size asked, and keeps the requests.
+    #[derive(Default)]
+    struct Flat(Vec<ScanRequest>);
+
+    impl Flat {
+        fn image(&mut self, req: &ScanRequest, color: ColorFormat) -> Image {
+            self.0.push(req.clone());
+            let (_, _, w, h) = req.area.unwrap_or((0.0, 0.0, 1.0, 2.0));
+            let px = |v: f64| (v * req.resolution as f64) as u32;
+            let (width, height) = (px(w), px(h));
+            let data = [0x34u8, 0x12].repeat((width * height * color.samples_per_pixel()) as usize);
+            Image { width, height, color, resolution: req.resolution, data }
+        }
+    }
+
+    impl Scanner for Flat {
+        fn scan_image(&mut self, req: &ScanRequest, _: Progress<'_>) -> plenka_epson::Result<Option<Image>> {
+            Ok(Some(self.image(req, req.color)))
+        }
+
+        fn scan_ice(&mut self, req: &ScanRequest, ir: ColorFormat, _: bool, _: Progress<'_>) -> plenka_epson::Result<Option<(Image, Image)>> {
+            Ok(Some((self.image(req, req.color), self.image(req, ir))))
+        }
+    }
+
+    fn request(resolution: u32, area: Option<(f64, f64, f64, f64)>) -> ScanRequest {
+        ScanRequest { source: Source::Transparency, color: ColorFormat::Rgb48, resolution, area, film_type: FilmType::Negative, gamma: plenka_epson::esci::job::gamma::LINEAR, ..Default::default() }
+    }
+
+    #[test]
+    fn scans_are_reduced_to_what_is_asked() {
+        let mut s = V600(Flat::default());
+        for (dpi, size) in [(100, (100, 200)), (300, (300, 600)), (400, (400, 800))] {
+            let i = s.scan_image(&request(dpi, None), &mut |_, _| true).unwrap().unwrap();
+            assert_eq!((i.width, i.height, i.resolution), (size.0, size.1, dpi));
+            assert!(i.data.as_chunks::<2>().0.iter().all(|b| *b == [0x34, 0x12]), "{dpi}");
+        }
+        let frame = Some((1.5, 1.0, 0.1, 0.2));
+        for (dpi, size) in [(1600, (160, 320)), (2400, (240, 480)), (3200, (320, 640)), (300, (30, 60))] {
+            let (rgb, ir) = s.scan_ice(&request(dpi, frame), ColorFormat::Gray16, false, &mut |_, _| true).unwrap().unwrap();
+            for i in [rgb, ir] {
+                assert_eq!((i.width, i.height, i.resolution), (size.0, size.1, dpi));
+                assert!(i.data.as_chunks::<2>().0.iter().all(|b| *b == [0x34, 0x12]), "{dpi}");
+            }
+        }
+        assert!(s.0.0.iter().all(|q| q.resolution == if q.area.is_some() { 3200 } else { 400 }));
+    }
+
+    #[test]
+    fn what_it_cannot_do_is_told_first() {
+        let frame = Some((1.5, 1.0, 1.0, 1.4));
+        assert!(check(&request(2400, frame), true).is_ok() && check(&request(100, None), false).is_ok());
+        let err = |q: ScanRequest| check(&q, false).unwrap_err().to_string();
+        assert!(err(request(4800, frame)).contains("3200 dpi at most"));
+        assert!(err(request(3200, None)).contains("area"));
+        assert!(err(ScanRequest { film_type: FilmType::Positive, ..request(3200, frame) }).contains("color negatives"));
+        assert!(err(ScanRequest { samples: 2, ..request(3200, frame) }).contains("read once"));
+        assert!(err(request(3200, Some((1.5, 0.0, 1.0, 1.4)))).contains("close to the top"));
+        assert!(check(&request(3200, Some((1.5, 8.6, 1.0, 1.4))), false).is_err(), "beyond the end");
+    }
+
+    #[test]
+    fn a_missing_firmware_is_explained() {
+        use plenka_epson::transport::mock::{MockTransport, Step};
+        let d = tmp_dir("firmware");
+        let none = MockTransport::new(vec![Step::Write(vec![0x1B, 3]), Step::Read(vec![0x28, 0])]);
+        let e = open(none, &d.join("none.bin"), &crate::progress::Stderr).err().unwrap().to_string();
+        assert!(e.contains("dev v600 --firmware"), "{e}");
+        assert!(read_firmware(&d.join("none.bin")).is_err());
+        assert!(firmware_path().unwrap().ends_with("plenka/v600-firmware.bin"));
+    }
+
+    #[test]
+    fn carriages_left_away_stop_everything() {
+        use plenka_epson::transport::mock::{MockTransport, Step};
+        let (w, r) = (|b: &[u8]| Step::Write(b.to_vec()), |b: &[u8]| Step::Read(b.to_vec()));
+        let script = |at: [u8; 4]| {
+            MockTransport::new(vec![
+                w(&[0x1B, 3]), r(&[0x18, 1]),
+                w(&[0x1E, 0xE1]), r(&[6]), w(&[0x0B, 0, 0x64, 0x65, 0, 0]), r(&[6]), w(&[0x1B, 0x40]), r(&[6]),
+                w(&[0x1E, 0xA1]), r(&[3]), w(&[0x1E, 0x65]), r(&[0]), w(&[0x1E, 0x86]), r(&at),
+            ])
+        };
+        let open = |at| open(script(at), Path::new("unused"), &crate::progress::Stderr).err().map(|e| e.to_string());
+        assert_eq!(open([0; 4]), None);
+        assert!(open([0x96, 5, 0x30, 7]).unwrap().contains("off and on"));
+    }
+}

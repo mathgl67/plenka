@@ -35,6 +35,7 @@ pub mod settings_file;
 #[cfg(test)]
 mod testutil;
 pub mod tiff;
+pub mod v600;
 pub mod xmp;
 
 /// Parsers for the settings alone, as the command line reads them, for

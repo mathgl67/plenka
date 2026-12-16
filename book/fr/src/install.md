@@ -76,6 +76,31 @@ Pour revenir à plenka, refaites le passage par Zadig.
 Depuis la 0.2.0, rien d'autre n'est nécessaire ; la 0.1.0 a
 besoin de `vc_redist.x64.exe` de Microsoft.
 
+## Le micrologiciel du Perfection V600
+
+Le V600 oublie son micrologiciel quand on l'éteint : c'est le programme
+qui numérise qui le lui envoie. Il appartient à Epson, plenka ne le
+fournit donc pas. Donnez-le une fois :
+
+```sh
+plenka dev v600 --firmware v600-firmware.bin
+```
+
+plenka vérifie le fichier, le garde dans son dossier de configuration
+(`~/.config/plenka/` sous Linux) et l'envoie ensuite tout seul, depuis
+l'interface aussi. Le seul moyen connu d'avoir ce fichier est de l'extraire
+d'une capture USB de VueScan ou d'Epson Scan commencée scanner tout juste
+allumé : `captures/usbseq.py --firmware`, dans les sources, le fait.
+
+Ce qui marche avec le V600 pour l'instant : les négatifs couleur dans le
+porte-film, avec ou sans infrarouge, jusqu'à 3200 dpi. Le scanner lit
+toujours à 3200 dpi (400 pour l'aperçu) et plenka réduit l'image : une
+résolution plus basse n'est pas plus rapide. Retirez le fond blanc du
+couvercle.
+
+> plenka commande lui-même le moteur du V600, et c'est nouveau : restez à
+> côté du scanner, et éteignez-le au moindre bruit inhabituel.
+
 ## Vérifier
 
 ```sh

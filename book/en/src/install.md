@@ -74,6 +74,30 @@ To come back to plenka, run Zadig again.
 Since 0.2.0 nothing else is needed; 0.1.0 needs Microsoft's
 `vc_redist.x64.exe`.
 
+## The Perfection V600's firmware
+
+The V600 forgets its firmware when it is switched off: the program that
+scans sends it. It belongs to Epson, so plenka does not come with it. Give
+it once:
+
+```sh
+plenka dev v600 --firmware v600-firmware.bin
+```
+
+plenka checks the file, keeps it in its configuration folder
+(`~/.config/plenka/` on Linux) and sends it from then on, from the
+interface too. The only known way to get the file is to take it out of a
+USB capture of VueScan or Epson Scan started with the scanner just switched
+on: `captures/usbseq.py --firmware` in the sources does it.
+
+What works with the V600 so far: color negatives in the holder, with or
+without infrared, up to 3200 dpi. The scanner always reads at 3200 dpi (400
+for the preview) and plenka reduces the image, so a lower resolution is not
+faster. Take the document mat out of the lid.
+
+> The V600's motor is driven by plenka itself, and this is new: stay by the
+> scanner, and switch it off at any unusual noise.
+
 ## Check
 
 ```sh

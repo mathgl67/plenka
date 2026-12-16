@@ -15,7 +15,6 @@ pub enum CommandSet {
     Esci2,
     /// Low-level commands, the computer driving the motor and calibrating
     /// (model JSON value 3, Epson's closed interpreter): `docs/v600.md`.
-    /// plenka cannot scan with it yet.
     HostBase,
 }
 
@@ -79,8 +78,7 @@ pub const MODELS: &[Model] = &[
         has_focus: false,
     },
     Model {
-        // Not supported yet: recognised, so that `plenka info` and
-        // `plenka dev v600` can talk to it. One lens, no TPU area 2.
+        // Color negatives in the holder only so far. One lens, no TPU area 2.
         name: "Epson Perfection V600 Photo",
         alt_name: "GT-X820",
         es2_id: "ES00A1",

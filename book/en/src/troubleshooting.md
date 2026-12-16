@@ -10,6 +10,9 @@ the USB port if that is not enough.
 - If another program still holds the scanner, quit it first: only one
   program at a time can use it, plenka included: one scan at a time.
 - If nothing helps, switch the scanner off and on.
+- **Perfection V600**: a scan interrupted by <kbd>Ctrl</kbd>+<kbd>C</kbd>
+  leaves its carriages away from their place. plenka then asks to switch
+  the scanner off and on.
 
 ## The scanner is not listed
 

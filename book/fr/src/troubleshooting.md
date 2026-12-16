@@ -11,6 +11,9 @@ scanner, et réinitialise le port USB si cela ne suffit pas.
   seul programme à la fois peut s'en servir, plenka compris : une
   numérisation à la fois.
 - Si rien n'y fait, éteignez et rallumez le scanner.
+- **Perfection V600** : une numérisation interrompue par
+  <kbd>Ctrl</kbd>+<kbd>C</kbd> laisse ses chariots hors de leur place.
+  plenka demande alors d'éteindre et de rallumer le scanner.
 
 ## Le scanner n'apparaît pas
 

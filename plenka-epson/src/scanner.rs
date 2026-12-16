@@ -10,6 +10,12 @@ use crate::Result;
 
 /// An open scanner that can scan.
 pub trait Scanner {
+    /// Whether it can do this scan, with its infrared pass or not, as far
+    /// as is known before it starts. Nothing is sent.
+    fn check(&self, _req: &ScanRequest, _ice: bool) -> Result<()> {
+        Ok(())
+    }
+
     /// Run a scan; `None` when it was cancelled.
     fn scan_image(&mut self, req: &ScanRequest, progress: Progress<'_>) -> Result<Option<Image>>;
 

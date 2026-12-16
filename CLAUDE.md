@@ -71,8 +71,10 @@ Five crates (Cargo workspace):
 - **`hostbase`:** the Perfection V600, whose motor and calibration the
   computer drives; from USB captures, as Epson's code for it is closed
   (`docs/v600.md`; captures still needed: `docs/v600-captures.md`).
-  **It ran on a scanner on 2026-12-16 (preview, one frame with infrared)
-  through `plenka dev v600` only; `check_scanner` still refuses it**.
+  It ran on a scanner on 2026-12-16 (preview, frames with infrared,
+  through `plenka dev v600`); `plenka-roll`'s `v600.rs` opens it to the
+  other commands and the GUI, color negatives only (a whole roll: not yet
+  tried on the scanner).
   `firmware` (`plenka dev v600 --firmware`), `motor` (moves bounded
   to the range captured, positions checked against `1E 86`), `sensor`
   (windows, timing), `calibrate` (pure computations), `job` (a pass at
@@ -178,6 +180,10 @@ a library (the GUI is to use it too).
   list goes to the report (`frame_lines`). **`device.rs`:** opening the
   scanner; `scanner_lines` and `info` return text, notes go to the
   report: nothing in `plenka-roll` prints.
+- **`v600.rs`:** the V600 as a `Scanner` for any resolution up to 3200
+  dpi (scanned at 400 or 3200, reduced), its firmware kept in the user's
+  configuration folder and sent when missing, refusals before anything
+  moves (`check`; `scanning::check_areas` for a roll's frames).
 - **`files.rs`:** a roll's file names: `-NN` scans, `-ir` passes,
   positives and previews told apart (`is_scan`), `frame_number`,
   `roll_scans`, `roll_prefix`.
