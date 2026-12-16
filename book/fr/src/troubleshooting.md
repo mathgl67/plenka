@@ -21,7 +21,8 @@ scanner, et réinitialise le port USB si cela ne suffit pas.
   après son installation. Voir [Installation](install.md#linux).
 - **Windows** : le scanner est encore sur le pilote d'Epson. `plenka list`
   montre le pilote ; installez WinUSB avec Zadig, voir
-  [Installation](install.md#windows).
+  [Installation](install.md#windows). S'il est déjà sur WinUSB et ne
+  s'ouvre pas, un autre programme s'en sert sans doute.
 - Vérifiez le câble et que le scanner est allumé : `plenka list` montre
   chaque appareil Epson branché.
 

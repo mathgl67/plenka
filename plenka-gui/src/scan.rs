@@ -31,6 +31,35 @@ const MIN_FRAME_MM: std::ops::RangeInclusive<f64> = 5.0..=100.0;
 pub const PREVIEW_KEY: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::P);
 pub const SCAN_KEY: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Enter);
 
+/// The film to scan.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Film {
+    Color,
+    Bw,
+    Slide,
+}
+
+impl Film {
+    const ALL: [Film; 3] = [Film::Color, Film::Bw, Film::Slide];
+
+    fn name(self) -> &'static str {
+        match self {
+            Film::Color => tr!("Color negative"),
+            Film::Bw => tr!("B&W negative"),
+            Film::Slide => tr!("Slide"),
+        }
+    }
+
+    /// `--film` and `--mode`.
+    fn options(self) -> [&'static str; 4] {
+        match self {
+            Film::Color => ["--film", "color", "--mode", "color"],
+            Film::Bw => ["--film", "bw", "--mode", "gray"],
+            Film::Slide => ["--film", "slide", "--mode", "color"],
+        }
+    }
+}
+
 /// What is under way.
 enum Job {
     Preview,
@@ -46,8 +75,8 @@ struct Shown {
     key: Key,
 }
 
-/// Color, on the glass, the frame format.
-type Key = (bool, bool, String);
+/// The film, on the glass, the frame format.
+type Key = (Film, bool, String);
 
 /// A frame scanned: its file, whether it is the batch's first, the roll's
 /// folder, the black level of its holder, and the frame format chosen (not
@@ -64,7 +93,7 @@ pub struct Scanned {
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Choices {
-    pub color: bool,
+    pub film: Film,
     /// Film on the glass (area 2), else in the holder.
     pub glass: bool,
     pub frame_size: String,
@@ -80,14 +109,13 @@ pub struct Choices {
 
 impl Default for Choices {
     fn default() -> Choices {
-        Choices { color: true, glass: false, frame_size: "auto".into(), resolution: 2400, preview_resolution: 100, samples: 1, ice: true, margin: 1.0, min_frame: 15.0 }
+        Choices { film: Film::Color, glass: false, frame_size: "auto".into(), resolution: 2400, preview_resolution: 100, samples: 1, ice: true, margin: 1.0, min_frame: 15.0 }
     }
 }
 
 pub struct ScanScreen {
     pub folder: String,
-    /// Color negative, else black and white.
-    pub color: bool,
+    pub film: Film,
     /// Film on the glass (area 2: 8x10 and other sheets), else in the
     /// holder.
     pub glass: bool,
@@ -120,7 +148,7 @@ impl ScanScreen {
         let c = Choices::default();
         ScanScreen {
             folder: String::new(),
-            color: c.color,
+            film: c.film,
             glass: c.glass,
             frame_size: c.frame_size,
             resolution: c.resolution,
@@ -149,7 +177,7 @@ impl ScanScreen {
 
     pub fn choices(&self) -> Choices {
         Choices {
-            color: self.color,
+            film: self.film,
             glass: self.glass,
             frame_size: self.frame_size.clone(),
             resolution: self.resolution,
@@ -164,7 +192,7 @@ impl ScanScreen {
     /// Take `c`, keeping what is not a valid choice any more.
     pub fn choose(&mut self, c: Choices) {
         let size = c.frame_size == "auto" || filmscan::frames::FRAME_SIZES.iter().any(|f| f.0 == c.frame_size);
-        self.color = c.color;
+        self.film = c.film;
         self.glass = c.glass;
         self.ice = c.ice;
         if size {
@@ -204,19 +232,13 @@ impl ScanScreen {
         let samples = self.samples.to_string();
         let preview = self.preview_resolution.to_string();
         let (margin, min_frame) = (format!("--margin={}", self.margin), self.min_frame.to_string());
-        let mut o = vec!["--min-frame", &min_frame, &margin, "--film", if self.color { "color" } else { "bw" }, "-r", &resolution, "--preview-resolution", &preview, "--samples", &samples, "-o", prefix];
-        if self.color {
-            o.push("--mode");
-            o.push("color");
-        } else {
-            o.push("--mode");
-            o.push("gray");
-        }
+        let mut o = vec!["--min-frame", &min_frame, &margin, "-r", &resolution, "--preview-resolution", &preview, "--samples", &samples, "-o", prefix];
+        o.extend(self.film.options());
         if self.glass {
             o.push("--source");
             o.push("glass");
         }
-        if self.ice && self.color && !self.glass {
+        if self.ice && self.film != Film::Bw && !self.glass {
             o.push("--ice");
         }
         if self.frame_size != "auto" {
@@ -227,7 +249,7 @@ impl ScanScreen {
     }
 
     fn key(&self) -> Key {
-        (self.color, self.glass, self.frame_size.clone())
+        (self.film, self.glass, self.frame_size.clone())
     }
 
     /// Take a message of the scan's; give back the others.
@@ -253,6 +275,8 @@ impl ScanScreen {
                     *percent = p;
                 }
             }
+            // Slides stay scans: the roll's conversion is for negatives.
+            Msg::FrameScanned(_) if self.film == Film::Slide => {}
             Msg::FrameScanned(path) => {
                 let first = matches!(self.job, Some(Job::Frames { at: 0, .. }));
                 let dir = PathBuf::from(self.folder.trim());
@@ -266,7 +290,11 @@ impl ScanScreen {
                 };
                 match r {
                     Ok(()) => {
-                        self.status = Some(Ok(tr!("{} frames scanned", self.areas.len())));
+                        self.status = Some(Ok(if self.film == Film::Slide {
+                            tr!("{} slides scanned, as linear TIFFs (dark on screen): plenka does not convert slides yet", self.areas.len())
+                        } else {
+                            tr!("{} frames scanned", self.areas.len())
+                        }));
                         // The next batch goes on after these.
                         (self.shown, self.areas, self.prefix) = (None, Vec::new(), None);
                     }
@@ -365,10 +393,11 @@ impl ScanScreen {
                 });
                 ui.end_row();
                 let combo_label = ui.label(tr!("Film"));
-                egui::ComboBox::from_id_salt("film").selected_text(if self.color { tr!("Color negative") } else { tr!("B&W negative") }).show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.color, true, tr!("Color negative"));
-                    ui.selectable_value(&mut self.color, false, tr!("B&W negative"));
-                }).response.labelled_by(combo_label.id);
+                egui::ComboBox::from_id_salt("film").selected_text(self.film.name()).show_ui(ui, |ui| {
+                    for f in Film::ALL {
+                        ui.selectable_value(&mut self.film, f, f.name());
+                    }
+                }).response.labelled_by(combo_label.id).on_hover_text(tr!("Slides are scanned only: plenka does not convert them yet"));
                 ui.end_row();
                 let combo_label = ui.label(tr!("Film on"));
                 egui::ComboBox::from_id_salt("source")
@@ -421,7 +450,7 @@ impl ScanScreen {
                     .on_hover_text(tr!("Each line read several times and averaged: less noise in the shadows, as many times slower"));
                 ui.end_row();
                 ui.label("");
-                ui.add_enabled(self.color && !self.glass, egui::Checkbox::new(&mut self.ice, tr!("Infrared cleaning")))
+                ui.add_enabled(self.film != Film::Bw && !self.glass, egui::Checkbox::new(&mut self.ice, tr!("Infrared cleaning")))
                     .on_hover_text(tr!("Digital ICE: an infrared pass finds the dust (not for silver B&W film, which blocks infrared, nor on the glass)"));
                 ui.end_row();
             });
@@ -613,18 +642,47 @@ fn destination(folder: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use plenka_roll::settings::FilmSourceArg;
+    use plenka_roll::settings::{FilmArg, FilmSourceArg, ModeArg};
 
     /// Film on the glass: area 2, never an infrared pass.
     #[test]
     fn film_on_the_glass_has_no_infrared() {
         let mut s = ScanScreen::new(work::usb_scanner());
-        (s.color, s.ice) = (true, true);
+        (s.film, s.ice) = (Film::Color, true);
         let a = s.args("roll/roll").unwrap();
         assert!(a.ice && a.source == FilmSourceArg::Holder);
         s.glass = true;
         let a = s.args("roll/roll").unwrap();
         assert!(!a.ice && a.source == FilmSourceArg::Glass);
         assert!(s.choices().glass);
+    }
+
+    /// Slides: raw transmission in color, infrared allowed, dark gaps.
+    #[test]
+    fn each_film_is_scanned_as_itself() {
+        let mut s = ScanScreen::new(work::usb_scanner());
+        s.ice = true;
+        for (film, arg, mode, ice) in [
+            (Film::Color, FilmArg::Color, ModeArg::Color, true),
+            (Film::Bw, FilmArg::Bw, ModeArg::Gray, false),
+            (Film::Slide, FilmArg::Slide, ModeArg::Color, true),
+        ] {
+            s.film = film;
+            let a = s.args("roll/roll").unwrap();
+            assert!(a.detect.film == arg && a.mode == mode && a.ice == ice, "{film:?}");
+        }
+    }
+
+    /// Slides do not open a roll, which would turn them into negatives.
+    #[test]
+    fn slides_stay_scans() {
+        let ctx = egui::Context::default();
+        let mut s = ScanScreen::new(work::usb_scanner());
+        s.film = Film::Slide;
+        s.areas = vec![(0.0, 0.0, 24.0, 36.0)];
+        s.job = Some(Job::Frames { at: 0, count: 1, percent: 0.0 });
+        assert!(matches!(s.receive(Msg::FrameScanned("a-01.tiff".into()), &ctx), Ok(None)));
+        assert!(matches!(s.receive(Msg::ScanDone(Ok(())), &ctx), Ok(None)));
+        assert!(matches!(&s.status, Some(Ok(t)) if t.starts_with("1 slides scanned")));
     }
 }

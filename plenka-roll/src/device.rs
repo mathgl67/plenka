@@ -77,12 +77,21 @@ fn driver_note(_: &plenka_epson::nusb::DeviceInfo) -> String {
     String::new()
 }
 
+/// Why Windows did not open a scanner on `driver`: the driver, or with
+/// WinUSB most likely another program.
+#[cfg(any(windows, test))]
+fn windows_hint(driver: Option<&str>) -> String {
+    match driver {
+        Some(d) if d.eq_ignore_ascii_case("winusb") => {
+            "cannot open the scanner (its driver is WinUSB, as needed; another program may be using it, another plenka included: close it, or unplug the scanner and plug it in again)".to_string()
+        }
+        d => format!("cannot open the scanner (driver {}; plenka needs WinUSB: install it with Zadig, see the README)", d.unwrap_or("none")),
+    }
+}
+
 fn open_scanner(s: &plenka_epson::FoundScanner) -> Result<UsbTransport> {
     #[cfg(windows)]
-    let hint = format!(
-        "cannot open the scanner (driver {}; plenka needs WinUSB: install it with Zadig, see the README)",
-        s.info.driver().unwrap_or("none")
-    );
+    let hint = windows_hint(s.info.driver());
     #[cfg(not(windows))]
     let hint = "cannot open the scanner (permissions? see udev/60-plenka.rules)".to_string();
     UsbTransport::open(&s.info).context(hint)
@@ -339,6 +348,12 @@ mod tests {
         assert!(top.check().unwrap_err().to_string().contains("close to the top"));
         let lost = V600Trial { frame: at("no/f.tiff"), ..all };
         assert!(lost.check().unwrap_err().to_string().contains("no such folder"));
+    }
+
+    #[test]
+    fn zadig_is_advised_only_without_winusb() {
+        assert!(!windows_hint(Some("WinUSB")).contains("Zadig"));
+        assert!(windows_hint(Some("usbscan")).contains("driver usbscan") && windows_hint(None).contains("Zadig"));
     }
 
     #[test]

@@ -12,13 +12,13 @@ lumineuse au fil des vues.
 | Réglage | |
 |---|---|
 | **Dossier** | le dossier du rouleau ; **Parcourir…** le choisit ou le crée. L'écran montre le nom des scans et la vue par laquelle ce lot commence |
-| **Film** | Négatif N&B ou Négatif couleur (diapositives : par la ligne de commande) |
+| **Film** | Négatif couleur, Négatif N&B ou Diapositive. Les diapositives sont seulement numérisées, en TIFF linéaires (sombres à l'écran) : plenka ne les convertit pas encore, et elles ne s'ouvrent pas sur la table lumineuse |
 | **Film sur** | **Porte-film**, ou **Vitre** pour les 8x10 et autres plan-films posés sur la vitre (mise au point sur la vitre, sans nettoyage infrarouge) |
 | **Format** | le format de vue du film (`135`, `half`, `645`, `6x7`, `4x5`…) ou `auto` : voir [format de vue](scanning.md#format-de-vue) |
 | **Résolution** | des vues ; 2400 dpi par défaut. Choisissez-la dans la liste, ou tapez-en une autre à côté |
 | **Aperçu à** | la résolution de l'aperçu : plus fine pour placer les vues à la main, plus lente |
 | **Échantillons** | chaque ligne lue plusieurs fois et moyennée : moins de bruit dans les zones denses, autant de fois plus lent |
-| **Nettoyage infrarouge** | Digital ICE (film couleur dans le porte-film) |
+| **Nettoyage infrarouge** | Digital ICE (film couleur et diapositives dans le porte-film) |
 | **Détection** | la marge gardée autour de chaque vue, et la vue la plus courte |
 
 ## Aperçu et vues
