@@ -84,13 +84,14 @@ pub fn realign(raw: &[u8], width: usize, first_pixel: usize, o: LineOffsets) -> 
 }
 
 /// The lens makes the infrared image wider than the visible one: what a
-/// sensor pixel sees in visible light is on this one in infrared. Measured
-/// on 4 pairs of captured passes, within a pixel.
-fn infrared_pixel(visible: f64) -> f64 {
-    visible + 0.00767 * (visible - 7247.0)
+/// sensor pixel (`Place::pixel`) sees in visible light is on this one in
+/// infrared. Measured on captured pairs of passes, within a pixel.
+pub fn infrared_pixel(visible: f64) -> f64 {
+    visible + 0.00767 * (visible - 14471.0)
 }
 
-/// The sensor pixels a visible and an infrared image start at.
+/// The sensor pixels (`Place::pixel`) a visible and an infrared image
+/// start at.
 #[derive(Debug, Clone, Copy)]
 pub struct Starts {
     pub visible: usize,
@@ -176,7 +177,7 @@ mod tests {
     #[test]
     fn the_infrared_image_is_put_over_the_visible_one() {
         let (w, h) = (900, 400);
-        let at = Starts { visible: 9000, infrared: 9006 };
+        let at = Starts { visible: 16224, infrared: 16230 };
         let dust = |x: f64, y: f64| (0..60).any(|i| {
             let (cx, cy) = ((i * 137 % 880 + 10) as f64, (i * 89 % 380 + 10) as f64);
             (x - cx).powi(2) + (y - cy).powi(2) < 9.0
@@ -189,7 +190,7 @@ mod tests {
                 for x in 0..from {
                     // The film's column this sensor pixel sees.
                     let p = (at.infrared + x) as f64;
-                    let film = (p + 0.00767 * 7247.0) / 1.00767 - at.visible as f64;
+                    let film = (p + 0.00767 * 14471.0) / 1.00767 - at.visible as f64;
                     let v: u16 = if dust(film, y as f64 - shift as f64) { 5000 } else { 50000 };
                     raw.extend(v.to_le_bytes().repeat(3));
                 }

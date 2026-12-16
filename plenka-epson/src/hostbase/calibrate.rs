@@ -25,7 +25,7 @@ pub fn bright_levels(rgb: &[u8], width: usize) -> [f64; 3] {
 /// The lamp's time after a read of one color's brightest level: the same
 /// when it is right, else in proportion. A saturated level takes steps.
 pub fn next_light(time: u32, level: f64) -> u32 {
-    if (level - BRIGHT).abs() <= 9.0 {
+    if (level - BRIGHT).abs() <= 8.0 {
         return time;
     }
     (time as f64 * BRIGHT / level.max(1.0)) as u32
@@ -192,10 +192,11 @@ pub fn white_columns(data: &[u8], width: usize) -> Vec<[f64; 3]> {
 
 /// The shading table (type 6) and the levels it counts from: for each
 /// sample a word, its white level above [`Levels::white`] in steps of
-/// `white_step` (11 bits), and its dark level above [`Levels::dark`] (5
-/// bits). `used`: columns asked for, the others are padding and get 0.
+/// the number given back (11 bits), and its dark level above [`Levels::dark`] (5
+/// bits). The step is the finest the whole line fits in, as in the
+/// captures. `used`: columns asked for, the others are padding and get 0.
 /// `coarse`: the preview's, odd and even columns alike.
-pub fn shading(white: &[[f64; 3]], dark: &[[f64; 3]], balance: [f64; 3], white_step: u8, used: usize, coarse: bool) -> Result<(Levels, Vec<u8>)> {
+pub fn shading(white: &[[f64; 3]], dark: &[[f64; 3]], balance: [f64; 3], used: usize, coarse: bool) -> Result<(Levels, u8, Vec<u8>)> {
     let n = white.len();
     let used = used.min(n);
     if dark.len() != n || used < 32 {
@@ -203,6 +204,12 @@ pub fn shading(white: &[[f64; 3]], dark: &[[f64; 3]], balance: [f64; 3], white_s
     }
     let mut levels = Levels::default();
     let mut words = vec![0u16; n * 3];
+    let above = (0..3).map(|c| {
+        let w = || white[..used].iter().map(|p| p[c] * balance[c]);
+        w().fold(0.0, f64::max) - w().fold(f64::MAX, f64::min).floor()
+    });
+    let above = above.fold(0.0, f64::max);
+    let white_step = [2u8, 4, 8, 16, 32].into_iter().find(|&s| (above / s as f64).round() <= 2047.0).unwrap_or(32);
     for c in 0..3 {
         let w: Vec<f64> = white[..used].iter().map(|p| p[c] * balance[c]).collect();
         let lowest = w.iter().copied().fold(f64::MAX, f64::min);
@@ -229,7 +236,7 @@ pub fn shading(white: &[[f64; 3]], dark: &[[f64; 3]], balance: [f64; 3], white_s
             words[3 * x + c] = hi << 5 | lo;
         }
     }
-    Ok((levels, words.iter().flat_map(|v| v.to_le_bytes()).collect()))
+    Ok((levels, white_step, words.iter().flat_map(|v| v.to_le_bytes()).collect()))
 }
 
 /// The dark level along the line, parity by parity: what differs from one
@@ -357,17 +364,17 @@ mod tests {
         let n = 64;
         let white: Vec<[f64; 3]> = (0..n).map(|x| [50000.0 + 40.0 * x as f64, 52000.0, 51000.0]).collect();
         let dark: Vec<[f64; 3]> = (0..n).map(|x| [1200.0 + 50.0 * (x % 2) as f64, 1600.0, 1900.0]).collect();
-        let (l, table) = shading(&white, &dark, [1.0; 3], 8, 60, false).unwrap();
+        let (l, step, table) = shading(&white, &dark, [1.0; 3], 60, false).unwrap();
         assert_eq!(table.len(), n * 6);
         assert_eq!(l.dark, [[1200, 1250], [1600; 2], [1900; 2]]);
         let word = |x: usize, c: usize| u16::from_le_bytes([table[6 * x + 2 * c], table[6 * x + 2 * c + 1]]);
         for (x, p) in white.iter().enumerate().take(60) {
-            let w = l.white[0] as f64 + 8.0 * (word(x, 0) >> 5) as f64;
+            let w = l.white[0] as f64 + step as f64 * (word(x, 0) >> 5) as f64;
             assert!((w - p[0]).abs() <= 5.0);
         }
         assert_eq!(word(61, 0), 0, "padding");
-        assert!(shading(&vec![[3000.0; 3]; n], &dark, [1.0; 3], 8, 60, false).is_err(), "no light");
-        assert!(shading(&white, &white, [1.0; 3], 8, 60, false).is_err(), "light in the dark read");
+        assert!(shading(&vec![[3000.0; 3]; n], &dark, [1.0; 3], 60, false).is_err(), "no light");
+        assert!(shading(&white, &white, [1.0; 3], 60, false).is_err(), "light in the dark read");
     }
 
     #[test]

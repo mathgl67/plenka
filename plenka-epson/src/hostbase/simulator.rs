@@ -109,6 +109,12 @@ pub(crate) struct V600 {
     homing: bool,
     /// Do not answer the film's read.
     pub no_film: bool,
+    /// The document mat is in the lid.
+    pub mat: bool,
+    /// Where the last window opened.
+    slot: i64,
+    /// The rest of a film's read that was cancelled is not sent.
+    pub cancelled: bool,
 }
 
 impl V600 {
@@ -130,6 +136,9 @@ impl V600 {
             brightness: 1.0,
             homing: false,
             no_film: false,
+            mat: false,
+            slot: 0,
+            cancelled: false,
         }
     }
 
@@ -164,8 +173,15 @@ impl V600 {
                 self.out.push_back(6);
             }
             0x47 => self.read(),
+            0x18 => {
+                self.cancelled = true;
+                self.homing = true;
+                self.out.clear();
+                self.out.push_back(6);
+            }
             _ => {
                 match c {
+                    0x84 if p[0] == 7 && p[25] & 0x30 == 0x10 => self.slot = (u16_at(&p, 24) as i64 - 16) / 24 - 12,
                     0x25 => self.moving = p[0],
                     0x31 => self.analog = p,
                     0x22 => self.lamp = (u16_at(&p, 6), p[9] == 4),
@@ -208,7 +224,9 @@ impl V600 {
                         data.push(self.light(w[10], c, y, infrared));
                         continue;
                     }
-                    let v = if film && coarse {
+                    let v = if w[10] == 2 {
+                        if self.mat { 400 } else { 65535 }
+                    } else if film && coarse {
                         // Four steps a line, the colors ten lines apart.
                         let y = self.read_from as i64 + 4 * (y as i64 - (2 - c as i64) * 10);
                         (self.film)(x as i64, y, c)
@@ -216,7 +234,7 @@ impl V600 {
                         let y_res = 1600 * w[9] as i64;
                         let late = (2 - c as i64) * (y_res / 40) + (x as i64 % 2) * (y_res / 400);
                         let y = self.read_from as i64 * (y_res / 1600) + y as i64 - late;
-                        (self.film)(x as i64, y, c)
+                        (self.film)(x as i64 + 24 * self.slot, y, c)
                     } else if w[11] == 0x40 {
                         51000 + (x % 64 * 20) as u16 + 500 * c as u16
                     } else {
@@ -267,7 +285,7 @@ impl V600 {
 
 impl Transport for V600 {
     fn write(&mut self, data: &[u8]) -> Result<()> {
-        assert!(self.out.is_empty(), "{} bytes left unread before {}", self.out.len(), data.escape_ascii());
+        assert!(self.out.is_empty() || data == [0x1E, 0x18], "{} bytes left unread before {}", self.out.len(), data.escape_ascii());
         match self.commands.write(data) {
             Heard::Ack => self.out.push_back(6),
             Heard::Silent => {}

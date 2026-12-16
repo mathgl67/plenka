@@ -80,7 +80,7 @@ Five crates (Cargo workspace):
   (`device::V600Trial`) runs them on a scanner for the first session.
   Tests: `simulator.rs`, a V600 that panics at an unsafe move;
   `testdata/*.txt`, three captured command lists; the ignored
-  `captured_passes` replays all 13 captured passes byte for byte
+  `captured_passes` replays the captured passes byte for byte
   (`usbseq.py --replay target/v600-replay` first): run it after any
   change there. The firmware is Epson's: never commit it, nor the captures.
   `captures/usbseq.py` reads the captures.

@@ -73,7 +73,7 @@ impl Window {
             Read::Unknown => b[10] = 2,
             Read::Plain => {}
             Read::White => (b[11], b[17]) = (0x40, 0x80),
-            Read::Image { white_step } => (b[11], b[12], b[15], b[16], b[17]) = (0x83, 0x80, if white_step == 8 { 0x30 } else { 0x20 }, 0, 0xA0),
+            Read::Image { white_step } => (b[11], b[12], b[15], b[16], b[17]) = (0x83, 0x80, (white_step.ilog2() as u8) << 4, 0, 0xA0),
         }
         if self.coarse && self.kind != Read::White {
             b[10] = 4;
@@ -82,6 +82,40 @@ impl Window {
             }
         }
         b
+    }
+}
+
+/// The sensor's windows open every 24 ticks, 48 pixels.
+const SLOT: u32 = 24;
+
+fn opening(slot: u32) -> u32 {
+    SLOT * (slot + 12) + 16
+}
+
+/// Where a 3200 dpi window is on the sensor: its first pixel as `1E 41`
+/// counts it is only true with the slot it opens at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Place {
+    pub start: u16,
+    pub slot: u32,
+}
+
+impl Place {
+    /// The place of a pixel, counted along the whole sensor: as both
+    /// captured programs choose it.
+    pub fn of(pixel: u32) -> Self {
+        let slot = (pixel + SLOT - 8) / (2 * SLOT);
+        Place { start: (pixel - SLOT * slot) as u16, slot }
+    }
+
+    pub fn pixel(self) -> u32 {
+        self.start as u32 + SLOT * self.slot
+    }
+
+    /// The time of a line `width` pixels wide.
+    pub fn line_time(self, width: u32) -> u32 {
+        let closing = (self.start as u32 + width).next_multiple_of(2) + 480;
+        (closing - opening(self.slot)).div_ceil(4) + 7395
     }
 }
 
@@ -110,15 +144,20 @@ impl Exposure {
     /// half ticks, and what happens then. `window`: the pixels read, told
     /// in all reads but the mark's and the preview's.
     pub fn events(&self, window: Option<(u16, u16)>) -> Vec<u8> {
+        // The fixed windows': an odd first pixel goes with the slot before.
+        self.events_from(window.map_or(0, |(a, _)| a as u32 / SLOT - a as u32 % 2), window)
+    }
+
+    /// The same, the window opening at `slot`: see [`Place`].
+    pub fn events_from(&self, slot: u32, window: Option<(u16, u16)>) -> Vec<u8> {
         const FROM: u16 = 0x1000;
         const TO: u16 = 0x2000;
         let mut e: Vec<(u32, u16)> = vec![(0, 0), (40, 0x39C0), (200, 0x39C0), (400, TO)];
         match window {
             None => e[3].1 = FROM,
-            Some((a, b)) => {
-                let (a, b) = (a as u32, b as u32);
-                // An odd first pixel starts one unit of 24 earlier.
-                let from = 24 * (a / 24 + 12 - a % 2) + 16;
+            Some((_, b)) => {
+                let b = b as u32;
+                let from = opening(slot);
                 if from <= 400 {
                     e[3].1 = FROM;
                 } else {
@@ -196,7 +235,14 @@ mod tests {
     use super::*;
 
     fn events(e: Exposure, w: Option<(u16, u16)>) -> Vec<(u16, u16)> {
-        let b = e.events(w);
+        read(e.events(w))
+    }
+
+    fn from_slot(e: Exposure, slot: u32, w: (u16, u16)) -> Vec<(u16, u16)> {
+        read(e.events_from(slot, Some(w)))
+    }
+
+    fn read(b: Vec<u8>) -> Vec<(u16, u16)> {
         assert_eq!(b.len(), 256);
         let u = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
         (0..64).map(|i| (u(4 * i), u(4 * i + 2))).take_while(|e| e.0 != 0xFFFF).collect()
@@ -216,9 +262,33 @@ mod tests {
         // Blue before green, an odd first pixel.
         let e = Exposure { period: 17216, colors: [8144, 9605, 9594] };
         assert_eq!(
-            events(e, Some((7301, 10037)))[4..],
+            from_slot(e, 303, (7301, 10037))[4..],
             [(7576, 0x1000), (10518, 0x2000), (16284, 0x3000), (16288, 0x40), (16488, 0x40), (19188, 0x100), (19210, 0x80), (19388, 0x100), (19410, 0x80), (19414, 0x2000), (34424, 0x1000)]
         );
+    }
+
+    #[test]
+    fn places_as_captured() {
+        // Epson Scan's origin was at 9515, 9501 or 9517, VueScan's at 9516
+        // or 9501.
+        for (origin, x, start, slot, width, time) in [
+            (9515, 276, 4895, 204, 2960, 8184),
+            (9515, 306, 4925, 204, 2928, 8184),
+            (9515, 102, 4817, 200, 3120, 8224),
+            (9515, 4907, 7222, 300, 2864, 8168),
+            (9515, 306, 4925, 204, 7472, 9320),
+            (9501, 359, 4940, 205, 2880, 8168),
+            (9501, 373, 4930, 206, 2784, 8136),
+            (9501, 216, 4869, 202, 3040, 8208),
+            (9517, 5056, 7301, 303, 2736, 8136),
+            (9516, 4932, 7224, 301, 2992, 8192),
+            (9516, 4900, 7216, 300, 3040, 8208),
+        ] {
+            let p = Place::of(origin + x);
+            assert_eq!(p, Place { start, slot });
+            assert_eq!(p.pixel(), origin + x);
+            assert_eq!(p.line_time(width).next_multiple_of(8), time, "{x}");
+        }
     }
 
     #[test]
