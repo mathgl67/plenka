@@ -59,6 +59,12 @@ fn at_resolution(img: Image, dpi: u32) -> Image {
     Image { width: nw as u32, height: nh as u32, color: img.color, resolution: dpi, data }
 }
 
+/// A 16-bit image on 8 bits.
+fn on_8_bits(img: Image) -> Image {
+    let data = img.data.as_chunks::<2>().0.iter().map(|b| ((u16::from_le_bytes(*b) as u32 + 128) / 257) as u8).collect();
+    Image { color: ColorFormat::Gray8, data, ..img }
+}
+
 /// A V600 that takes the resolutions the other scanners do.
 pub struct V600<S>(pub S);
 
@@ -73,11 +79,12 @@ impl<S: Scanner> Scanner for V600<S> {
     }
 
     fn scan_ice(&mut self, req: &ScanRequest, ir_color: ColorFormat, lite: bool, progress: Progress<'_>) -> plenka_epson::Result<Option<(Image, Image)>> {
-        if ir_color != ColorFormat::Gray16 {
-            return Err(Error::Invalid("the V600's infrared pass is read on 16 bits".into()));
-        }
-        let images = self.0.scan_ice(&native(req)?, ir_color, lite, progress)?;
-        Ok(images.map(|(rgb, ir)| (at_resolution(rgb, req.resolution), at_resolution(ir, req.resolution))))
+        // Read on 16 bits whatever is asked.
+        let images = self.0.scan_ice(&native(req)?, ColorFormat::Gray16, lite, progress)?;
+        Ok(images.map(|(rgb, ir)| {
+            let ir = at_resolution(ir, req.resolution);
+            (at_resolution(rgb, req.resolution), if ir_color == ColorFormat::Gray8 { on_8_bits(ir) } else { ir })
+        }))
     }
 }
 
@@ -184,6 +191,10 @@ mod tests {
                 assert!(i.data.as_chunks::<2>().0.iter().all(|b| *b == [0x34, 0x12]), "{dpi}");
             }
         }
+        // The infrared on 8 bits, the default of scan-frames.
+        let (_, ir) = s.scan_ice(&request(2400, frame), ColorFormat::Gray8, false, &mut |_, _| true).unwrap().unwrap();
+        assert_eq!((ir.color, ir.data.len()), (ColorFormat::Gray8, 240 * 480));
+        assert!(ir.data.iter().all(|&v| v == 0x12), "0x1234 / 257");
         assert!(s.0.0.iter().all(|q| q.resolution == if q.area.is_some() { 3200 } else { 400 }));
     }
 
