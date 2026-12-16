@@ -92,10 +92,14 @@ l'interface aussi. Le seul moyen connu d'avoir ce fichier est de l'extraire
 d'une capture USB de VueScan ou d'Epson Scan commencée scanner tout juste
 allumé : `captures/usbseq.py --firmware`, dans les sources, le fait.
 
-Ce qui marche avec le V600 pour l'instant : le film dans le porte-film,
-jusqu'à 3200 dpi ; les négatifs couleur avec ou sans infrarouge, les
-diapositives et le N&B (ces deux-là pas encore essayés sur un scanner). Le scanner lit
-toujours à 3200 dpi (400 pour l'aperçu) et plenka réduit l'image : une
+Ce qui marche avec le V600 pour l'instant : le film dans le porte-film, à
+toute résolution jusqu'à 6400 dpi ; les négatifs couleur avec ou sans
+infrarouge, les diapositives et le N&B. Seuls les négatifs couleur à 3200 dpi
+ont été essayés sur un scanner ; le reste a été vérifié sur des captures USB
+d'Epson Scan. Le scanner lit à 1600, 3200 ou 6400 dpi et plenka réduit
+l'image à ce que vous demandez : jusqu'à 1600 dpi c'est le plus rapide,
+au-dessus de 3200 c'est environ trois fois plus long qu'à 3200 pour peu de
+détail en plus. L'infrarouge est toujours lu à 3200 dpi : avec lui, une
 résolution plus basse n'est pas plus rapide. Retirez le fond blanc du
 couvercle.
 

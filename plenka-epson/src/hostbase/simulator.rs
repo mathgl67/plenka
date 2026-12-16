@@ -225,7 +225,8 @@ impl V600 {
             self.rolling = true;
             self.travel(d);
         }
-        let film = w[11] == 0x83;
+        let film = w[11] & 0x80 != 0;
+        assert!(!film || w[11] == if w[9] == 4 { 0x80 } else { 0x83 }, "a shading format never seen");
         if film && self.no_film {
             return;
         }
@@ -250,8 +251,11 @@ impl V600 {
                     } else if film {
                         let y_res = 1600 * w[9] as i64;
                         let late = (2 - c as i64) * (y_res / 40) + (x as i64 % 2) * (y_res / 400);
+                        // Four kinds of pixels at 6400 dpi.
+                        let fine = y_res == 6400;
+                        let late = if fine { (2 - c as i64) * 160 + (x as i64 % 2) * 80 + i64::from(x % 4 < 2) * 16 } else { late };
                         let y = self.read_from as i64 * (y_res / 1600) + y as i64 - late;
-                        (self.film)(x as i64 + 24 * self.slot, y, c)
+                        (self.film)(x as i64 + if fine { 72 } else { 24 } * self.slot, y, c)
                     } else if w[11] == 0x40 {
                         51000 + (x % 64 * 20) as u16 + 500 * c as u16
                     } else {

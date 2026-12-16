@@ -34,6 +34,8 @@ pub struct LineOffsets {
     pub color: usize,
     /// From the sensor's even pixels to its odd ones.
     pub stagger: usize,
+    /// At 6400 dpi, from the pixels 2 and 3 of each four to 0 and 1.
+    pub fine: usize,
 }
 
 impl LineOffsets {
@@ -44,21 +46,22 @@ impl LineOffsets {
         let stagger = match (x_resolution, y_resolution) {
             (400, 400) => 0,
             (3200, 1600 | 3200) => y / 400,
+            (6400, 6400) => return Ok(LineOffsets { color: 160, stagger: 80, fine: 16 }),
             _ => return Err(Error::Invalid(format!("{x_resolution} x {y_resolution} dpi is not known yet on this scanner"))),
         };
-        Ok(LineOffsets { color: y / 40, stagger })
+        Ok(LineOffsets { color: y / 40, stagger, fine: 0 })
     }
 
     /// Lines to read more than the image has.
     pub fn extra_lines(self) -> usize {
-        2 * self.color + self.stagger
+        2 * self.color + self.stagger + self.fine
     }
 }
 
 /// Put the samples of `raw` (16-bit RGB, `width` pixels a line, as read)
 /// back on their lines: [`LineOffsets::extra_lines`] fewer come out.
-/// `first_pixel` is the sensor pixel of the first column: its parity says
-/// which columns are late.
+/// `first_pixel` is the sensor pixel of the first column: it says which
+/// columns are late.
 pub fn realign(raw: &[u8], width: usize, first_pixel: usize, o: LineOffsets) -> Result<Vec<u8>> {
     let row = width * 6;
     if row == 0 || !raw.len().is_multiple_of(row) || raw.len() / row <= o.extra_lines() {
@@ -68,12 +71,12 @@ pub fn realign(raw: &[u8], width: usize, first_pixel: usize, o: LineOffsets) -> 
     let mut out = vec![0; height * row];
     for (y, line) in out.chunks_exact_mut(row).enumerate() {
         for (c, late) in [2 * o.color, o.color, 0].into_iter().enumerate() {
-            for odd in 0..2 {
-                // The columns of this parity on the sensor.
-                let start = (first_pixel + odd) % 2;
-                let from = (y + late + odd * o.stagger) * row;
+            for pixel in 0..4 {
+                // The columns of this pixel of each four on the sensor.
+                let start = (pixel + 4 - first_pixel % 4) % 4;
+                let from = (y + late + pixel % 2 * o.stagger + usize::from(pixel < 2) * o.fine) * row;
                 let source = &raw[from..from + row];
-                for x in (start..width).step_by(2) {
+                for x in (start..width).step_by(4) {
                     let i = x * 6 + c * 2;
                     line[i..i + 2].copy_from_slice(&source[i..i + 2]);
                 }
@@ -211,9 +214,10 @@ mod tests {
     fn offsets_give_the_lines_epson_scan_reads() {
         // 2207 lines asked for, 2291 read (3200x1600 dpi).
         assert_eq!(LineOffsets::at(3200, 1600).unwrap().extra_lines(), 84);
-        assert_eq!(LineOffsets::at(3200, 3200).unwrap(), LineOffsets { color: 80, stagger: 8 });
+        assert_eq!(LineOffsets::at(3200, 3200).unwrap(), LineOffsets { color: 80, stagger: 8, fine: 0 });
         assert_eq!(LineOffsets::at(400, 400).unwrap().extra_lines(), 20);
-        assert!(LineOffsets::at(6400, 6400).is_err());
+        assert_eq!(LineOffsets::at(6400, 6400).unwrap().extra_lines(), 416);
+        assert!(LineOffsets::at(6400, 4800).is_err());
     }
 
     #[test]
@@ -230,7 +234,7 @@ mod tests {
     #[test]
     fn samples_go_back_to_their_lines() {
         let (w, h) = (5, 7);
-        let o = LineOffsets { color: 3, stagger: 2 };
+        let o = LineOffsets { color: 3, stagger: 2, fine: 1 };
         let scene = |y: usize, x: usize, c: usize| (y * 100 + x * 10 + c) as u16;
         for first in [0, 1] {
             let lines = h + o.extra_lines();
@@ -238,7 +242,7 @@ mod tests {
             for y in 0..h {
                 for x in 0..w {
                     for c in 0..3 {
-                        let late = (2 - c) * o.color + (first + x) % 2 * o.stagger;
+                        let late = (2 - c) * o.color + (first + x) % 2 * o.stagger + usize::from((first + x) % 4 < 2) * o.fine;
                         let i = ((y + late) * w + x) * 6 + c * 2;
                         raw[i..i + 2].copy_from_slice(&scene(y, x, c).to_le_bytes());
                     }

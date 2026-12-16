@@ -23,7 +23,7 @@ holders.
 | Perfection V850 Pro | `04b8:0151` | tested |
 | Perfection V800 Photo | `04b8:0151` | same scanner as the V850 for software (same ID, same Epson model file); should work as is |
 | Perfection V700 Photo / V750 Pro | `04b8:012c` | untested; same command set and film features as the V850 in Epson Scan 2 |
-| Perfection V600 Photo | `04b8:013a` | experimental: film in the holder up to 3200 dpi, infrared included; needs Epson's firmware file (see the guide) |
+| Perfection V600 Photo | `04b8:013a` | experimental: film in the holder, infrared included; needs Epson's firmware file (see the guide) |
 
 Other ESC/I and ESC/I-2 models are known to the code (`plenka models`)
 but untested. Reports from V700/V750 owners are welcome: `plenka info`

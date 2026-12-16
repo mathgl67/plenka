@@ -24,7 +24,7 @@ const SMALL: Pass = Pass { mode: Mode::Full, light: Beam::Visible, film: FilmTyp
 fn expected(p: &Pass, calibrated: i64) -> Vec<u8> {
     let d = p.mode.y_divisor() as i64;
     let top = (calibrated + 768 - 349 + 32) * d + p.y as i64;
-    let late = LineOffsets::at(3200, p.mode.y_resolution()).unwrap();
+    let late = LineOffsets::at(p.mode.x_resolution(), p.mode.y_resolution()).unwrap();
     let left = p.mode.first_pixel() + p.x;
     let left = if p.light == Beam::Infrared { infrared_pixel(left as f64) as i64 - 2 } else { left as i64 };
     assert!(late.extra_lines() > 0);
@@ -35,8 +35,10 @@ fn expected(p: &Pass, calibrated: i64) -> Vec<u8> {
 
 #[test]
 fn passes_bring_the_film_back_line_by_line() {
-    for (mode, light, home) in [(Mode::Full, Beam::Visible, 740), (Mode::Half, Beam::Visible, 740), (Mode::Full, Beam::Infrared, 1780)] {
+    for (mode, light, home) in [(Mode::Full, Beam::Visible, 740), (Mode::Quad, Beam::Visible, 740), (Mode::Half, Beam::Visible, 740), (Mode::Full, Beam::Infrared, 1780)] {
         let p = Pass { mode, light, ..SMALL };
+        // Twice as far on the same film, and on the pixel read first.
+        let p = if mode == Mode::Quad { Pass { x: 2 * p.x, y: 2 * p.y, width: 122, height: 60, ..p } } else { p };
         let mut s = session(V600::new(film));
         let mut last = (0, 0);
         let image = s.pass(&p, &mut |got, total| { last = (got, total); true }).unwrap().unwrap();
@@ -88,12 +90,16 @@ fn the_preview_starts_at_the_holders_corner() {
 /// Slides and B&W: the colors lit alike, the same image.
 #[test]
 fn slides_are_lit_alike_in_the_three_colors() {
-    for mode in [Mode::Full, Mode::Preview] {
+    for mode in [Mode::Full, Mode::Quad, Mode::Preview] {
         let small = Pass { mode, film: FilmType::Positive, ..SMALL };
-        let p = if mode == Mode::Preview { Pass { x: 0, y: 0, width: PREVIEW.0, height: PREVIEW.1, ..small } } else { small };
+        let p = match mode {
+            Mode::Preview => Pass { x: 0, y: 0, width: PREVIEW.0, height: PREVIEW.1, ..small },
+            Mode::Quad => Pass { x: 2 * small.x, y: 2 * small.y, ..small },
+            _ => small,
+        };
         let mut s = session(V600::new(film));
         let image = s.pass(&p, &mut |_, _| true).unwrap().unwrap();
-        if mode == Mode::Full {
+        if mode != Mode::Preview {
             assert!(image.columns(p.width as usize) == expected(&p, 740));
         }
         let log = &s.transport.log;
@@ -102,7 +108,7 @@ fn slides_are_lit_alike_in_the_three_colors() {
         assert_eq!(log.iter().find(|c| c.0 == 0x57).unwrap().1[37], 0, "film type");
         let lamp = log.iter().rev().find(|c| c.0 == 0x22).unwrap();
         let time = u16::from_le_bytes([lamp.1[6], lamp.1[7]]);
-        let near = if mode == Mode::Full { 2300..2600 } else { 1200..1400 };
+        let near = if mode != Mode::Preview { 2300..2600 } else { 1200..1400 };
         assert!(near.contains(&time), "{time}");
     }
 }
@@ -147,7 +153,7 @@ fn a_request_with_its_infrared_pass() {
     let mut s = session(V600::new(film));
     for bad in [
         ScanRequest { source: Source::TransparencyArea2, ..req.clone() },
-        ScanRequest { resolution: 1600, ..req.clone() },
+        ScanRequest { resolution: 2400, ..req.clone() },
         ScanRequest { color: ColorFormat::Gray16, ..req.clone() },
         ScanRequest { area: None, ..req.clone() },
         ScanRequest { area: Some((1.5, 0.1, 0.5, 0.5)), ..req.clone() },
@@ -157,6 +163,42 @@ fn a_request_with_its_infrared_pass() {
         assert!(matches!(s.scan_image(&bad, &mut |_, _| true), Err(Error::Invalid(_))), "{bad:?}");
     }
     assert!(s.transport.log.is_empty());
+}
+
+/// 1600 dpi is read at 3200 x 1600, 6400 has its infrared from 3200.
+#[test]
+fn the_other_resolutions() {
+    let smooth: crate::hostbase::simulator::Film = |x, _, _| x as u16;
+    let req = ScanRequest {
+        source: Source::Transparency,
+        color: ColorFormat::Rgb48,
+        resolution: 1600,
+        area: Some((1.5414, 0.4427, 0.0251, 0.0251)),
+        gamma: gamma::LINEAR,
+        film_type: FilmType::Negative,
+        ..Default::default()
+    };
+    let mut s = session(V600::new(smooth));
+    let i = s.scan_image(&req, &mut |_, _| true).unwrap().unwrap();
+    assert_eq!((i.width, i.height, i.resolution, i.data.len()), (40, 40, 1600, 40 * 40 * 6));
+    let at = |d: &[u8], i: usize| u16::from_le_bytes([d[i], d[i + 1]]) as i64;
+    let left = 9517 + 4932;
+    assert!((0..40).all(|x| at(&i.data, 6 * x) == left + 2 * x as i64 + 1), "the mean of two columns");
+    assert!(s.scan_ice(&req, ColorFormat::Gray16, false, &mut |_, _| true).is_err());
+
+    let req = ScanRequest { resolution: 6400, ..req };
+    let mut s = session(V600::new(smooth));
+    let (rgb, ir) = s.scan_ice(&req, ColorFormat::Gray16, false, &mut |_, _| true).unwrap().unwrap();
+    assert_eq!((rgb.width, rgb.height, rgb.resolution, rgb.data.len()), (160, 160, 6400, 160 * 160 * 6));
+    assert_eq!((ir.width, ir.height, ir.resolution, ir.data.len()), (160, 160, 6400, 160 * 160 * 2));
+    // Both see the same place of the film, counted in 3200 dpi pixels.
+    for x in [4, 80, 150] {
+        let visible = (at(&rgb.data, 6 * x) as f64 - FINE_ORIGIN as f64) / 2.0;
+        let seen = infrared_pixel(visible);
+        assert!((at(&ir.data, 2 * x) as f64 - seen).abs() < 1.5, "{x}: {} for {seen}", at(&ir.data, 2 * x));
+    }
+    let asked: Vec<u8> = s.transport.log.iter().filter(|c| c.0 == 0x57).map(|c| c.1[1]).collect();
+    assert_eq!(asked, [0x19, 0x0C], "6400, then 3200 dpi");
 }
 
 #[test]
@@ -309,9 +351,16 @@ struct Replay {
     levels: Option<(Vec<i32>, Vec<i32>)>,
     white_step: i32,
     their_step: i32,
-    /// Epson Scan's passes at 3200 x 3200 dpi: what it sends otherwise
-    /// than VueScan, which plenka copies there, is let through.
+    dark_bits: u32,
+    /// Epson Scan's passes: the parameters it sends otherwise than VueScan,
+    /// which plenka copies at 3200 dpi, or from one day to another, are let
+    /// through.
     epson: bool,
+}
+
+/// The shading's dark bits, from its window's bytes.
+fn dark_bits(window: &[u8]) -> u32 {
+    8 - (window[11] & 3) as u32
 }
 
 fn words(b: &[u8]) -> Vec<i32> {
@@ -320,7 +369,8 @@ fn words(b: &[u8]) -> Vec<i32> {
 
 impl Replay {
     fn compare(&mut self, ours: &Sent, theirs: &Sent, n: usize) {
-        if ours.0 == 0x41 && ours.1[11] == 0x83 {
+        if ours.0 == 0x41 && ours.1[11] & 0x80 != 0 {
+            self.dark_bits = dark_bits(&theirs.1);
             let step = |s: &Sent| 1 << (s.1[15] >> 4);
             (self.white_step, self.their_step) = (step(ours), step(theirs));
         }
@@ -359,12 +409,14 @@ impl Replay {
                 assert_eq!(ours.1[..8], theirs.1[..8], "command {n}");
                 let (a, b) = self.levels.take().expect("the levels come before the table");
                 let (step, their_step) = (self.white_step, self.their_step);
+                let bits = self.dark_bits;
+                let low = (1 << bits) - 1;
                 let (ours, theirs) = (words(&ours.1[8..]), words(&theirs.1[8..]));
                 for c in 0..3 {
-                    let white = |step: i32, l: &[i32], t: &[i32], x: usize| l[c] + step * (t[3 * x + c] >> 5);
-                    let dark = |l: &[i32], t: &[i32], x: usize| l[3 + 2 * c + x % 2] + (t[3 * x + c] & 31);
+                    let white = |step: i32, l: &[i32], t: &[i32], x: usize| l[c] + step * (t[3 * x + c] >> bits);
+                    let dark = |l: &[i32], t: &[i32], x: usize| l[3 + 2 * c + x % 2] + (t[3 * x + c] & low);
                     // Padding has no word; the lowest pixel, 0, has a level.
-                    let used: Vec<usize> = (0..ours.len() / 3).filter(|&x| ours[3 * x + c] > 31 && theirs[3 * x + c] > 31).collect();
+                    let used: Vec<usize> = (0..ours.len() / 3).filter(|&x| ours[3 * x + c] > low && theirs[3 * x + c] > low).collect();
                     let spread = |mut d: Vec<i32>| {
                         d.sort_unstable();
                         (d[d.len() / 2], d[d.len() * 99 / 100].max(-d[d.len() / 100]))
@@ -472,8 +524,12 @@ fn found(script: &[Exchange]) -> HashMap<&'static str, VecDeque<u32>> {
     let slot = (u16::from_le_bytes([table[24], table[25]]) as u32).saturating_sub(16) / 24;
     let start = u16::from_le_bytes([window[0], window[1]]) as u32;
     // The preview's lines do not tell a slot.
-    let preview = sent[..2] == [0x90, 1];
-    f.entry("first pixel").or_default().push_back(start + if preview { 0 } else { 24 * slot.saturating_sub(12) });
+    let each = match sent[..2] {
+        [0x90, 1] => 0,
+        [0, 0x19] => 72,
+        _ => 24,
+    };
+    f.entry("first pixel").or_default().push_back(start + each * slot.saturating_sub(12));
     if neutral {
         f.entry("dimmed").or_default().extend(dimmed);
         f.entry("film's light").or_default().push_back(lamp);
@@ -492,10 +548,15 @@ fn captured_passes() {
     for path in files {
         let script = load(&path);
         let p = ScanParameters::parse(&[&script.iter().find(|x| x.sent.0 == 0x57).unwrap().sent.1[..], &[0; 22]].concat()).unwrap();
-        let epson = p.y_resolution != 1600 && p.gamma_correction == gamma::G18;
+        let epson = p.gamma_correction == gamma::G18;
         // Epson Scan reads 168 to 171 lines more than the image's.
         let film = script.iter().rev().find(|x| x.sent.0 == 0x41).unwrap();
-        let height = if epson && p.y_resolution == 3200 { u16::from_le_bytes([film.sent.1[4], film.sent.1[5]]) as u32 - 170 } else { p.height };
+        let read = u16::from_le_bytes([film.sent.1[4], film.sent.1[5]]) as u32;
+        let height = match p.y_resolution {
+            3200 if epson => read - 170,
+            6400 => read - 420,
+            _ => p.height,
+        };
         // The programs start some infrared passes a few lines before the
         // visible one: the way to the film tells.
         let way = &script.iter().filter(|x| x.sent.0 == 1).nth_back(1).unwrap().sent.1;
@@ -505,6 +566,7 @@ fn captured_passes() {
             mode: match p.y_resolution {
                 400 => Mode::Preview,
                 1600 => Mode::Half,
+                6400 => Mode::Quad,
                 _ => Mode::Full,
             },
             light: if p.option_control == 3 { Beam::Infrared } else { Beam::Visible },
@@ -517,7 +579,7 @@ fn captured_passes() {
         let mut theirs = found(&script);
         let total = script.len();
         let script: VecDeque<Exchange> = script.into();
-        let mut s = session(Replay { commands: Commands::default(), script, n: 0, out: VecDeque::new(), worst: HashMap::new(), levels: None, white_step: 8, their_step: 8, epson });
+        let mut s = session(Replay { commands: Commands::default(), script, n: 0, out: VecDeque::new(), worst: HashMap::new(), levels: None, white_step: 8, their_step: 8, dark_bits: 5, epson });
         let name = path.file_stem().unwrap().to_string_lossy().into_owned();
         let label = name.clone();
         s.settle = Some(Box::new(move |what, ours| {

@@ -15,7 +15,7 @@ pub struct Window {
     /// Lines sent together, with one trailer.
     pub block: u32,
     pub kind: Read,
-    /// 3200 over the vertical resolution, or 3 on the sensor's test.
+    /// The vertical resolution over 1600, or 3 on the sensor's test.
     pub y_divisor: u8,
     /// The preview's: pixels of 1/800 inch, two of them for a column of
     /// the film's image.
@@ -73,7 +73,11 @@ impl Window {
             Read::Unknown => b[10] = 2,
             Read::Plain => {}
             Read::White => (b[11], b[17]) = (0x40, 0x80),
-            Read::Image { white_step } => (b[11], b[12], b[15], b[16], b[17]) = (0x83, 0x80, (white_step.ilog2() as u8) << 4, 0, 0xA0),
+            Read::Image { white_step } => {
+                // The low bits: 8 less those of the shading's dark levels.
+                let format = 0x80 | (8 - dark_bits(self.y_divisor)) as u8;
+                (b[11], b[12], b[15], b[16], b[17]) = (format, 0x80, (white_step.ilog2() as u8) << 4, 0, 0xA0);
+            }
         }
         if self.coarse && self.kind != Read::White {
             b[10] = 4;
@@ -84,6 +88,15 @@ impl Window {
         b
     }
 }
+
+/// The bits of a shading word that hold its dark level: more at 6400 dpi,
+/// whose pixels differ more.
+pub fn dark_bits(y_divisor: u8) -> u32 {
+    if y_divisor == FINE { 8 } else { 5 }
+}
+
+/// [`Window::y_divisor`] at 6400 dpi.
+pub const FINE: u8 = 4;
 
 /// The sensor's windows open every 24 ticks, 48 pixels.
 const SLOT: u32 = 24;
@@ -106,6 +119,25 @@ impl Place {
     pub fn of(pixel: u32) -> Self {
         let slot = (pixel + SLOT - 8) / (2 * SLOT);
         Place { start: (pixel - SLOT * slot) as u16, slot }
+    }
+
+    /// [`Place::of`] at 6400 dpi, a slot being 96 pixels: the first of the
+    /// four kinds of pixels must be the captured one, the others' lines
+    /// were measured from it.
+    pub fn of_fine(pixel: u32) -> Self {
+        let slot = (pixel + 32) / (4 * SLOT);
+        Place { start: (pixel - 3 * SLOT * slot) as u16, slot }
+    }
+
+    /// The pixel of [`Place::of_fine`].
+    pub fn fine_pixel(self) -> u32 {
+        self.start as u32 + 3 * SLOT * self.slot
+    }
+
+    /// [`Place::line_time`] at 6400 dpi.
+    pub fn fine_line_time(self, width: u32) -> u32 {
+        let closing = (self.start as u32 + width).next_multiple_of(4) + 480;
+        (3 * (closing - opening(self.slot))).div_ceil(8) + 7395
     }
 
     pub fn pixel(self) -> u32 {
@@ -292,6 +324,17 @@ mod tests {
     }
 
     #[test]
+    fn places_at_6400_dpi_as_captured() {
+        for (pixel, start, slot) in [(19125 + 613, 4978, 205), (19125 + 511, 4948, 204)] {
+            let p = Place::of_fine(pixel);
+            assert_eq!((p, p.fine_pixel()), (Place { start, slot }, pixel));
+            assert_eq!(p.fine_line_time(5728).next_multiple_of(8), 9632);
+        }
+        // The whole film area, to set the light.
+        assert_eq!(Place { start: 4820, slot: 200 }.fine_line_time(17280).next_multiple_of(8), 13952);
+    }
+
+    #[test]
     fn windows_as_captured() {
         let hex = |w: Window| w.to_bytes().iter().map(|b| format!("{b:02x}")).collect::<String>();
         let w = Window { start: 7224, end: 10216, lines: 32, block: 32, kind: Read::White, y_divisor: 2, coarse: false };
@@ -299,6 +342,8 @@ mod tests {
         assert_eq!(w.bytes_per_row(), 2992 * 6);
         let image = Window { lines: 4698, block: 14, kind: Read::Image { white_step: 8 }, ..w };
         assert_eq!(hex(image), "381ce8275a120000000201838000003000a00e000000");
+        let fine = Window { start: 4978, end: 10706, lines: 9200, block: 7, kind: Read::Image { white_step: 32 }, y_divisor: 4, coarse: false };
+        assert_eq!(hex(fine), "7213d229f0230000000401808000005000a007000000");
         let mark = Window { start: 3215, end: 3599, lines: 150, block: 150, kind: Read::Mark, y_divisor: 1, coarse: false };
         assert_eq!(hex(mark), "8f0c0f0e960000000101080000000000808096000000");
         assert_eq!(mark.bytes_per_row(), 1152);

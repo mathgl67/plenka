@@ -2,8 +2,8 @@
 // Copyright (C) 2026 mathgl67
 
 //! The Perfection V600 for the rest of plenka: its driver scans at 400 dpi
-//! (the whole film area) and 3200 dpi (a frame), reduced here to what is
-//! asked; its firmware is kept in plenka's configuration folder.
+//! (the whole film area), 1600, 3200 and 6400 dpi (a frame), reduced here
+//! to what is asked; its firmware is kept in plenka's configuration folder.
 
 use crate::imageops::reduce;
 use crate::progress::Report;
@@ -17,15 +17,22 @@ use plenka_epson::{Error, Scanner};
 use std::path::{Path, PathBuf};
 
 const PREVIEW_DPI: u32 = 400;
-const FRAME_DPI: u32 = 3200;
+const FRAME_DPI: [u32; 3] = [1600, 3200, 6400];
+/// The infrared pass's, and the least of a scan with one.
+const INFRARED_DPI: u32 = 3200;
 
-/// The scan the V600 makes for `req`.
-fn native(req: &ScanRequest) -> plenka_epson::Result<ScanRequest> {
+/// The scan the V600 makes for `req`, with infrared or not.
+fn native(req: &ScanRequest, ice: bool) -> plenka_epson::Result<ScanRequest> {
     let resolution = match req.resolution {
         0 => return Err(Error::Invalid("a resolution of 0 dpi".into())),
         r if r <= PREVIEW_DPI && req.area.is_none() => PREVIEW_DPI,
-        r if r <= FRAME_DPI => FRAME_DPI,
-        r => return Err(Error::Invalid(format!("{r} dpi: plenka scans at {FRAME_DPI} dpi at most with the V600"))),
+        r => {
+            let least = if ice { r.max(INFRARED_DPI) } else { r };
+            match FRAME_DPI.into_iter().find(|&d| d >= least) {
+                Some(d) => d,
+                None => return Err(Error::Invalid(format!("{r} dpi: the V600 scans at 6400 dpi at most"))),
+            }
+        }
     };
     // Scanned in color, as Epson Scan does: see `on_gray`.
     let color = if req.color == ColorFormat::Gray16 { ColorFormat::Rgb48 } else { req.color };
@@ -34,7 +41,7 @@ fn native(req: &ScanRequest) -> plenka_epson::Result<ScanRequest> {
 
 /// Whether the V600 can do `req`, with infrared or not; nothing is sent.
 pub fn check(req: &ScanRequest, ice: bool) -> plenka_epson::Result<()> {
-    job::check(&native(req)?, ice)
+    job::check(&native(req, ice)?, ice)
 }
 
 /// `img` at `dpi`, at most its own.
@@ -84,14 +91,14 @@ impl<S: Scanner> Scanner for V600<S> {
     }
 
     fn scan_image(&mut self, req: &ScanRequest, progress: Progress<'_>) -> plenka_epson::Result<Option<Image>> {
-        let image = self.0.scan_image(&native(req)?, progress)?;
+        let image = self.0.scan_image(&native(req, false)?, progress)?;
         let image = if req.color == ColorFormat::Gray16 { image.map(on_gray) } else { image };
         Ok(image.map(|i| at_resolution(i, req.resolution)))
     }
 
     fn scan_ice(&mut self, req: &ScanRequest, ir_color: ColorFormat, lite: bool, progress: Progress<'_>) -> plenka_epson::Result<Option<(Image, Image)>> {
         // Read on 16 bits whatever is asked.
-        let images = self.0.scan_ice(&native(req)?, ColorFormat::Gray16, lite, progress)?;
+        let images = self.0.scan_ice(&native(req, true)?, ColorFormat::Gray16, lite, progress)?;
         Ok(images.map(|(rgb, ir)| {
             let ir = at_resolution(ir, req.resolution);
             (at_resolution(rgb, req.resolution), if ir_color == ColorFormat::Gray8 { on_8_bits(ir) } else { ir })
@@ -195,7 +202,9 @@ mod tests {
             assert!(i.data.as_chunks::<2>().0.iter().all(|b| *b == [0x34, 0x12]), "{dpi}");
         }
         let frame = Some((1.5, 1.0, 0.1, 0.2));
-        for (dpi, size) in [(1600, (160, 320)), (2400, (240, 480)), (3200, (320, 640)), (300, (30, 60))] {
+        for (dpi, size) in [(1600, (160, 320)), (2400, (240, 480)), (3200, (320, 640)), (4800, (480, 960)), (5000, (500, 1000)), (6400, (640, 1280)), (300, (30, 60))] {
+            let alone = s.scan_image(&request(dpi, frame), &mut |_, _| true).unwrap().unwrap();
+            assert_eq!((alone.width, alone.height, alone.resolution), (size.0, size.1, dpi));
             let (rgb, ir) = s.scan_ice(&request(dpi, frame), ColorFormat::Gray16, false, &mut |_, _| true).unwrap().unwrap();
             for i in [rgb, ir] {
                 assert_eq!((i.width, i.height, i.resolution), (size.0, size.1, dpi));
@@ -212,7 +221,9 @@ mod tests {
         let (_, ir) = s.scan_ice(&request(2400, frame), ColorFormat::Gray8, false, &mut |_, _| true).unwrap().unwrap();
         assert_eq!((ir.color, ir.data.len()), (ColorFormat::Gray8, 240 * 480));
         assert!(ir.data.iter().all(|&v| v == 0x12), "0x1234 / 257");
-        assert!(s.0.0.iter().all(|q| q.resolution == if q.area.is_some() { 3200 } else { 400 }));
+        let scanned = |dpi, ice| native(&request(dpi, frame), ice).unwrap().resolution;
+        assert_eq!([300, 1600, 1601, 3200, 3201, 4800, 6400].map(|d| scanned(d, false)), [1600, 1600, 3200, 3200, 6400, 6400, 6400]);
+        assert_eq!([300, 1600, 3200, 4800].map(|d| scanned(d, true)), [3200, 3200, 3200, 6400]);
     }
 
     #[test]
@@ -220,7 +231,8 @@ mod tests {
         let frame = Some((1.5, 1.0, 1.0, 1.4));
         assert!(check(&request(2400, frame), true).is_ok() && check(&request(100, None), false).is_ok());
         let err = |q: ScanRequest| check(&q, false).unwrap_err().to_string();
-        assert!(err(request(4800, frame)).contains("3200 dpi at most"));
+        assert!(check(&request(4800, frame), true).is_ok());
+        assert!(err(request(9600, frame)).contains("6400 dpi at most"));
         assert!(err(request(3200, None)).contains("area"));
         assert!(check(&ScanRequest { film_type: FilmType::Positive, color: ColorFormat::Gray16, ..request(3200, frame) }, false).is_ok());
         assert!(err(ScanRequest { color: ColorFormat::Rgb24, ..request(3200, frame) }).contains("48-bit"));

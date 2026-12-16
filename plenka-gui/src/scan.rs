@@ -19,7 +19,9 @@ use plenka_roll::settings::AreaMm;
 /// The smallest frame, mm.
 const MIN_MM: f64 = 5.0;
 
-pub const RESOLUTIONS: &[u32] = &[1200, 2400, 3200, 4800, 6400];
+/// The usual ones; any other in `RESOLUTION_DPI` can be typed.
+pub const RESOLUTIONS: &[u32] = &[800, 1200, 1600, 2400, 3200, 4800, 6400];
+pub const RESOLUTION_DPI: std::ops::RangeInclusive<u32> = 100..=6400;
 pub const PREVIEW_RESOLUTIONS: &[u32] = &[100, 200, 300, 400];
 /// The detection's margin and shortest frame offered, mm.
 const MARGIN_MM: std::ops::RangeInclusive<f64> = -3.0..=5.0;
@@ -168,7 +170,7 @@ impl ScanScreen {
         if size {
             self.frame_size = c.frame_size;
         }
-        if RESOLUTIONS.contains(&c.resolution) {
+        if RESOLUTION_DPI.contains(&c.resolution) {
             self.resolution = c.resolution;
         }
         if PREVIEW_RESOLUTIONS.contains(&c.preview_resolution) {
@@ -387,11 +389,17 @@ impl ScanScreen {
                 }).response.labelled_by(combo_label.id);
                 ui.end_row();
                 let combo_label = ui.label(tr!("Resolution"));
-                egui::ComboBox::from_id_salt("resolution").selected_text(format!("{} dpi", self.resolution)).show_ui(ui, |ui| {
-                    for &r in RESOLUTIONS {
-                        ui.selectable_value(&mut self.resolution, r, format!("{r} dpi"));
-                    }
-                }).response.labelled_by(combo_label.id);
+                ui.horizontal(|ui| {
+                    egui::ComboBox::from_id_salt("resolution").selected_text(format!("{} dpi", self.resolution)).show_ui(ui, |ui| {
+                        for &r in RESOLUTIONS {
+                            ui.selectable_value(&mut self.resolution, r, format!("{r} dpi"));
+                        }
+                    }).response.labelled_by(combo_label.id);
+                    // Not while typing: "3" on the way to 3000 is no choice.
+                    ui.add(egui::DragValue::new(&mut self.resolution).range(RESOLUTION_DPI).speed(10).update_while_editing(false))
+                        .labelled_by(combo_label.id)
+                        .on_hover_text(tr!("Any other resolution: type it here"));
+                });
                 ui.end_row();
                 let combo_label = ui.label(tr!("Preview at"));
                 egui::ComboBox::from_id_salt("preview-resolution").selected_text(format!("{} dpi", self.preview_resolution)).show_ui(ui, |ui| {

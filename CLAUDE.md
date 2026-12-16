@@ -78,7 +78,7 @@ Five crates (Cargo workspace):
   `firmware` (`plenka dev v600 --firmware`), `motor` (moves bounded
   to the range captured, positions checked against `1E 86`), `sensor`
   (windows, timing), `calibrate` (pure computations), `job` (a pass at
-  3200 dpi, `FilmType` choosing the light; infrared put over the visible; the 400 dpi
+  1600, 3200 or 6400 dpi (`Mode`), `FilmType` choosing the light; infrared put over the visible; the 400 dpi
   preview), `image`. `plenka dev v600 --preview/--frame [--ice]`
   (`device::V600Trial`) runs them on a scanner for the first session.
   Tests: `simulator.rs`, a V600 that panics at an unsafe move;
@@ -180,8 +180,8 @@ a library (the GUI is to use it too).
   list goes to the report (`frame_lines`). **`device.rs`:** opening the
   scanner; `scanner_lines` and `info` return text, notes go to the
   report: nothing in `plenka-roll` prints.
-- **`v600.rs`:** the V600 as a `Scanner` for any resolution up to 3200
-  dpi (scanned at 400 or 3200, reduced), its firmware kept in the user's
+- **`v600.rs`:** the V600 as a `Scanner` for any resolution up to 6400
+  dpi (scanned at 400, 1600, 3200 or 6400, reduced; infrared at 3200), its firmware kept in the user's
   configuration folder and sent when missing, refusals before anything
   moves (`check`; `scanning::check_areas` for a roll's frames).
 - **`files.rs`:** a roll's file names: `-NN` scans, `-ir` passes,

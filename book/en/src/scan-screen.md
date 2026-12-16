@@ -15,7 +15,7 @@ table as the frames come in.
 | **Film** | B&W negative or color negative (slides: with the command line) |
 | **Film on** | **Holder**, or **Glass** for 8x10 and other sheets laid on the glass (focused on the glass, no infrared cleaning) |
 | **Format** | the film's frame format (`135`, `half`, `645`, `6x7`, `4x5`…) or `auto`: see [frame sizes](scanning.md#frame-size) |
-| **Resolution** | of the frame scans; 2400 dpi by default |
+| **Resolution** | of the frame scans; 2400 dpi by default. Choose one in the list, or type any other beside it |
 | **Preview at** | the preview's resolution: finer to place frames by hand, slower |
 | **Multisampling** | each line read several times and averaged: less noise in dense areas, as many times slower |
 | **Infrared cleaning** | Digital ICE (color film and slides in the holder) |

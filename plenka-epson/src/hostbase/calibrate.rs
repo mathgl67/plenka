@@ -203,11 +203,12 @@ pub fn white_columns(data: &[u8], width: usize) -> Vec<[f64; 3]> {
 
 /// The shading table (type 6) and the levels it counts from: for each
 /// sample a word, its white level above [`Levels::white`] in steps of
-/// the number given back (11 bits), and its dark level above [`Levels::dark`] (5
-/// bits). The step is the finest the whole line fits in, as in the
+/// the number given back, and its dark level above [`Levels::dark`] in the low
+/// `dark_bits` (5, or 8 at 6400 dpi). The step is the finest the whole line fits in, as in the
 /// captures. `used`: columns asked for, the others are padding and get 0.
 /// `coarse`: the preview's, odd and even columns alike.
-pub fn shading(white: &[[f64; 3]], dark: &[[f64; 3]], balance: [f64; 3], used: usize, coarse: bool) -> Result<(Levels, u8, Vec<u8>)> {
+pub fn shading(white: &[[f64; 3]], dark: &[[f64; 3]], balance: [f64; 3], used: usize, coarse: bool, dark_bits: u32) -> Result<(Levels, u8, Vec<u8>)> {
+    let (most_white, most_dark) = ((0xFFFFu32 >> dark_bits) as f64, ((1u32 << dark_bits) - 1) as f64);
     let n = white.len();
     let used = used.min(n);
     if dark.len() != n || used < 32 {
@@ -220,11 +221,11 @@ pub fn shading(white: &[[f64; 3]], dark: &[[f64; 3]], balance: [f64; 3], used: u
         w().fold(0.0, f64::max) - w().fold(f64::MAX, f64::min).floor()
     });
     let above = above.fold(0.0, f64::max);
-    let white_step = [2u8, 4, 8, 16, 32].into_iter().find(|&s| (above / s as f64).round() <= 2047.0).unwrap_or(32);
+    let white_step = [2u8, 4, 8, 16, 32, 64, 128].into_iter().find(|&s| (above / s as f64).round() <= most_white).unwrap_or(128);
     for c in 0..3 {
         let w: Vec<f64> = white[..used].iter().map(|p| p[c] * balance[c]).collect();
         let lowest = w.iter().copied().fold(f64::MAX, f64::min);
-        let d = smooth_dark(dark, c);
+        let d = smooth_dark(dark, c, if dark_bits > 5 { 4 } else { 2 });
         // A dead or covered pixel would put the others out of reach.
         let mean_white = w.iter().sum::<f64>() / used as f64;
         if lowest < 20000.0 || mean_white > 64000.0 {
@@ -242,21 +243,22 @@ pub fn shading(white: &[[f64; 3]], dark: &[[f64; 3]], balance: [f64; 3], used: u
             levels.dark[c] = [levels.dark[c][0].min(levels.dark[c][1]); 2];
         }
         for x in 0..used {
-            let hi = ((w[x] - levels.white[c] as f64) / white_step as f64).round().clamp(0.0, 2047.0) as u16;
-            let lo = (d[x] - levels.dark[c][x % 2] as f64).round().clamp(0.0, 31.0) as u16;
-            words[3 * x + c] = hi << 5 | lo;
+            let hi = ((w[x] - levels.white[c] as f64) / white_step as f64).round().clamp(0.0, most_white) as u16;
+            let lo = (d[x] - levels.dark[c][x % 2] as f64).round().clamp(0.0, most_dark) as u16;
+            words[3 * x + c] = hi << dark_bits | lo;
         }
     }
     Ok((levels, white_step, words.iter().flat_map(|v| v.to_le_bytes()).collect()))
 }
 
-/// The dark level along the line, parity by parity: what differs from one
+/// The dark level along the line, for each kind of pixel apart (`kinds`:
+/// odd and even ones, or four at 6400 dpi): what differs from one
 /// pixel to the next is noise (two halves of a read do not agree on it).
-fn smooth_dark(dark: &[[f64; 3]], c: usize) -> Vec<f64> {
+fn smooth_dark(dark: &[[f64; 3]], c: usize, kinds: isize) -> Vec<f64> {
     let n = dark.len() as isize;
     (0..n)
         .map(|x| {
-            let near = (-10..=10).map(|i| x + 2 * i).filter(|i| (0..n).contains(i));
+            let near = (-10..=10).map(|i| x + kinds * i).filter(|i| (0..n).contains(i));
             let (k, sum) = near.fold((0, 0.0), |(k, s), i| (k + 1, s + dark[i as usize][c]));
             sum / k as f64
         })
@@ -378,7 +380,7 @@ mod tests {
         let n = 64;
         let white: Vec<[f64; 3]> = (0..n).map(|x| [50000.0 + 40.0 * x as f64, 52000.0, 51000.0]).collect();
         let dark: Vec<[f64; 3]> = (0..n).map(|x| [1200.0 + 50.0 * (x % 2) as f64, 1600.0, 1900.0]).collect();
-        let (l, step, table) = shading(&white, &dark, [1.0; 3], 60, false).unwrap();
+        let (l, step, table) = shading(&white, &dark, [1.0; 3], 60, false, 5).unwrap();
         assert_eq!(table.len(), n * 6);
         assert_eq!(l.dark, [[1200, 1250], [1600; 2], [1900; 2]]);
         let word = |x: usize, c: usize| u16::from_le_bytes([table[6 * x + 2 * c], table[6 * x + 2 * c + 1]]);
@@ -387,8 +389,8 @@ mod tests {
             assert!((w - p[0]).abs() <= 5.0);
         }
         assert_eq!(word(61, 0), 0, "padding");
-        assert!(shading(&vec![[3000.0; 3]; n], &dark, [1.0; 3], 60, false).is_err(), "no light");
-        assert!(shading(&white, &white, [1.0; 3], 60, false).is_err(), "light in the dark read");
+        assert!(shading(&vec![[3000.0; 3]; n], &dark, [1.0; 3], 60, false, 5).is_err(), "no light");
+        assert!(shading(&white, &white, [1.0; 3], 60, false, 5).is_err(), "light in the dark read");
     }
 
     #[test]
