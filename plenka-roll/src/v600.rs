@@ -27,7 +27,9 @@ fn native(req: &ScanRequest) -> plenka_epson::Result<ScanRequest> {
         r if r <= FRAME_DPI => FRAME_DPI,
         r => return Err(Error::Invalid(format!("{r} dpi: plenka scans at {FRAME_DPI} dpi at most with the V600"))),
     };
-    Ok(ScanRequest { resolution, ..req.clone() })
+    // Scanned in color, as Epson Scan does: see `on_gray`.
+    let color = if req.color == ColorFormat::Gray16 { ColorFormat::Rgb48 } else { req.color };
+    Ok(ScanRequest { resolution, color, ..req.clone() })
 }
 
 /// Whether the V600 can do `req`, with infrared or not; nothing is sent.
@@ -59,6 +61,14 @@ fn at_resolution(img: Image, dpi: u32) -> Image {
     Image { width: nw as u32, height: nh as u32, color: img.color, resolution: dpi, data }
 }
 
+/// A gray image from a 16-bit color one: the mean of the three colors, for
+/// the least noise.
+fn on_gray(img: Image) -> Image {
+    let sample = |p: &[u8; 6], c: usize| u16::from_le_bytes([p[2 * c], p[2 * c + 1]]) as u32;
+    let data = img.data.as_chunks::<6>().0.iter().flat_map(|p| (((0..3).map(|c| sample(p, c)).sum::<u32>() + 1) / 3).to_le_bytes()[..2].to_vec()).collect();
+    Image { color: ColorFormat::Gray16, data, ..img }
+}
+
 /// A 16-bit image on 8 bits.
 fn on_8_bits(img: Image) -> Image {
     let data = img.data.as_chunks::<2>().0.iter().map(|b| ((u16::from_le_bytes(*b) as u32 + 128) / 257) as u8).collect();
@@ -75,6 +85,7 @@ impl<S: Scanner> Scanner for V600<S> {
 
     fn scan_image(&mut self, req: &ScanRequest, progress: Progress<'_>) -> plenka_epson::Result<Option<Image>> {
         let image = self.0.scan_image(&native(req)?, progress)?;
+        let image = if req.color == ColorFormat::Gray16 { image.map(on_gray) } else { image };
         Ok(image.map(|i| at_resolution(i, req.resolution)))
     }
 
@@ -191,6 +202,12 @@ mod tests {
                 assert!(i.data.as_chunks::<2>().0.iter().all(|b| *b == [0x34, 0x12]), "{dpi}");
             }
         }
+        // B&W: scanned in color.
+        let gray = ScanRequest { color: ColorFormat::Gray16, film_type: FilmType::Positive, ..request(2400, frame) };
+        let i = s.scan_image(&gray, &mut |_, _| true).unwrap().unwrap();
+        assert_eq!((i.width, i.height, i.color, i.data.len()), (240, 480, ColorFormat::Gray16, 240 * 480 * 2));
+        assert!(i.data.as_chunks::<2>().0.iter().all(|b| *b == [0x34, 0x12]));
+        assert_eq!(s.0.0.last().unwrap().color, ColorFormat::Rgb48);
         // The infrared on 8 bits, the default of scan-frames.
         let (_, ir) = s.scan_ice(&request(2400, frame), ColorFormat::Gray8, false, &mut |_, _| true).unwrap().unwrap();
         assert_eq!((ir.color, ir.data.len()), (ColorFormat::Gray8, 240 * 480));
@@ -205,7 +222,8 @@ mod tests {
         let err = |q: ScanRequest| check(&q, false).unwrap_err().to_string();
         assert!(err(request(4800, frame)).contains("3200 dpi at most"));
         assert!(err(request(3200, None)).contains("area"));
-        assert!(err(ScanRequest { film_type: FilmType::Positive, ..request(3200, frame) }).contains("color negatives"));
+        assert!(check(&ScanRequest { film_type: FilmType::Positive, color: ColorFormat::Gray16, ..request(3200, frame) }, false).is_ok());
+        assert!(err(ScanRequest { color: ColorFormat::Rgb24, ..request(3200, frame) }).contains("48-bit"));
         assert!(err(ScanRequest { samples: 2, ..request(3200, frame) }).contains("read once"));
         assert!(err(request(3200, Some((1.5, 0.0, 1.0, 1.4)))).contains("close to the top"));
         assert!(check(&request(3200, Some((1.5, 8.6, 1.0, 1.4))), false).is_err(), "beyond the end");

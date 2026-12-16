@@ -17,7 +17,7 @@ fn film(x: i64, y: i64, c: usize) -> u16 {
     ((x * 31 + y * 7 + c as i64 * 5000) & 0xFFFF) as u16
 }
 
-const SMALL: Pass = Pass { mode: Mode::Full, light: Beam::Visible, x: 4932, y: 1416, width: 61, height: 30 };
+const SMALL: Pass = Pass { mode: Mode::Full, light: Beam::Visible, film: FilmType::Negative, x: 4932, y: 1416, width: 61, height: 30 };
 
 /// The film's lines, from the sensor's home at the scan's line 0: where
 /// the calibration ends (740 steps, 1780 in infrared) and the way there.
@@ -85,6 +85,28 @@ fn the_preview_starts_at_the_holders_corner() {
     assert!(s.transport.log.is_empty());
 }
 
+/// Slides and B&W: the colors lit alike, the same image.
+#[test]
+fn slides_are_lit_alike_in_the_three_colors() {
+    for mode in [Mode::Full, Mode::Preview] {
+        let small = Pass { mode, film: FilmType::Positive, ..SMALL };
+        let p = if mode == Mode::Preview { Pass { x: 0, y: 0, width: PREVIEW.0, height: PREVIEW.1, ..small } } else { small };
+        let mut s = session(V600::new(film));
+        let image = s.pass(&p, &mut |_, _| true).unwrap().unwrap();
+        if mode == Mode::Full {
+            assert!(image.columns(p.width as usize) == expected(&p, 740));
+        }
+        let log = &s.transport.log;
+        // No color has a time of its own.
+        assert!(log.iter().filter(|c| c.0 == 0x21).all(|c| c.1[3..12] == [0; 9]));
+        assert_eq!(log.iter().find(|c| c.0 == 0x57).unwrap().1[37], 0, "film type");
+        let lamp = log.iter().rev().find(|c| c.0 == 0x22).unwrap();
+        let time = u16::from_le_bytes([lamp.1[6], lamp.1[7]]);
+        let near = if mode == Mode::Full { 2300..2600 } else { 1200..1400 };
+        assert!(near.contains(&time), "{time}");
+    }
+}
+
 #[test]
 fn a_medium_format_frame_with_its_infrared() {
     let p = Pass { x: 400, width: 7087, height: 20, ..SMALL };
@@ -103,7 +125,7 @@ fn a_medium_format_frame_with_its_infrared() {
 #[test]
 fn the_captured_frame_is_asked_for() {
     let captured = ScanRequest { source: Source::Transparency, color: ColorFormat::Rgb48, resolution: 3200, area: Some(CAPTURED_FRAME), gamma: gamma::LINEAR, film_type: FilmType::Negative, ..Default::default() };
-    assert_eq!(full_pass(&captured, Beam::Visible).unwrap(), Pass { mode: Mode::Full, light: Beam::Visible, x: 4932, y: 1416, width: 2984, height: 4528 });
+    assert_eq!(full_pass(&captured, Beam::Visible).unwrap(), Pass { width: 2984, height: 4528, ..SMALL });
 }
 
 #[test]
@@ -126,7 +148,6 @@ fn a_request_with_its_infrared_pass() {
     for bad in [
         ScanRequest { source: Source::TransparencyArea2, ..req.clone() },
         ScanRequest { resolution: 1600, ..req.clone() },
-        ScanRequest { film_type: FilmType::Positive, ..req.clone() },
         ScanRequest { color: ColorFormat::Gray16, ..req.clone() },
         ScanRequest { area: None, ..req.clone() },
         ScanRequest { area: Some((1.5, 0.1, 0.5, 0.5)), ..req.clone() },
@@ -212,9 +233,9 @@ fn it_stops_at_the_first_thing_wrong() {
 /// and CRC-32. The searches being the simulator's, they follow the capture.
 #[test]
 fn the_commands_are_the_captured_ones() {
-    let frame = |light| Pass { mode: Mode::Full, light, x: 4932, y: 1416, width: 2984, height: 4528 };
+    let frame = |light| Pass { light, width: 2984, height: 4528, ..SMALL };
     for (p, list, settled) in [
-        (Pass { mode: Mode::Preview, light: Beam::Visible, x: 0, y: 0, width: 1080, height: 3816 }, include_str!("testdata/preview.txt"), vec![("red", 2092), ("green", 1372), ("blue", 1406)]),
+        (Pass { mode: Mode::Preview, x: 0, y: 0, width: 1080, height: 3816, ..SMALL }, include_str!("testdata/preview.txt"), vec![("red", 2092), ("green", 1372), ("blue", 1406)]),
         (frame(Beam::Visible), include_str!("testdata/visible.txt"), vec![("red", 4244), ("blue", 2816)]),
         (frame(Beam::Infrared), include_str!("testdata/infrared.txt"), vec![("gains", 0x0F1510), ("gains", 0x0F1510), ("gains", 0x020A05), ("gains", 0x020A05)]),
     ] {
@@ -409,10 +430,14 @@ fn load(path: &std::path::Path) -> Vec<Exchange> {
 /// What the capture's searches found, for the driver to go on with.
 fn found(script: &[Exchange]) -> HashMap<&'static str, VecDeque<u32>> {
     let mut f: HashMap<&'static str, VecDeque<u32>> = HashMap::new();
-    let mut lit = VecDeque::from(["red", "green", "blue"]);
+    // Slides and B&W: gains follow red's time, in two goes.
+    let sent = &script.iter().find(|x| x.sent.0 == 0x57).unwrap().sent.1;
+    let neutral = sent[26] != 3 && sent[37] == 0;
+    let mut lit = VecDeque::from(if neutral { vec!["red"] } else { vec!["red", "green", "blue"] });
     // The last lamp time, gains and window; the lamp time of the last read
     // of the light.
     let (mut lamp, mut gains, mut window, mut read) = (0, 0, Vec::new(), 0);
+    let mut dimmed = None;
     for (i, x) in script.iter().enumerate() {
         let p = &x.sent.1;
         let code = |p: &[u8]| u32::from_be_bytes([0, p[8], p[9], p[10]]);
@@ -424,7 +449,7 @@ fn found(script: &[Exchange]) -> HashMap<&'static str, VecDeque<u32>> {
             // 8 bits, 4 lines: the light.
             0x47 if window[8] == 1 && window[4..6] == [4, 0] => {
                 read = lamp;
-                if lamp == 0 {
+                if lamp == 0 || lit.is_empty() && neutral {
                     // New gains at once, or the same for good.
                     let next = &script[i + 1].sent;
                     f.entry("gains").or_default().push_back(if next.0 == 0x31 { code(&next.1) } else { gains });
@@ -434,6 +459,9 @@ fn found(script: &[Exchange]) -> HashMap<&'static str, VecDeque<u32>> {
             0x5A if read > 0 => {
                 if let Some(color) = lit.pop_front() {
                     f.entry(color).or_default().push_back(read);
+                } else if neutral && dimmed.is_none() {
+                    // The lamp's time that comes next.
+                    dimmed = script[i..].iter().find(|x| x.sent.0 == 0x22).map(|x| u16::from_le_bytes([x.sent.1[6], x.sent.1[7]]) as u32);
                 }
                 read = 0;
             }
@@ -443,7 +471,13 @@ fn found(script: &[Exchange]) -> HashMap<&'static str, VecDeque<u32>> {
     let table = &script.iter().rev().find(|x| x.sent.0 == 0x84 && x.sent.1[0] == 7).unwrap().sent.1;
     let slot = (u16::from_le_bytes([table[24], table[25]]) as u32).saturating_sub(16) / 24;
     let start = u16::from_le_bytes([window[0], window[1]]) as u32;
-    f.entry("first pixel").or_default().push_back(start + 24 * slot.saturating_sub(12));
+    // The preview's lines do not tell a slot.
+    let preview = sent[..2] == [0x90, 1];
+    f.entry("first pixel").or_default().push_back(start + if preview { 0 } else { 24 * slot.saturating_sub(12) });
+    if neutral {
+        f.entry("dimmed").or_default().extend(dimmed);
+        f.entry("film's light").or_default().push_back(lamp);
+    }
     f
 }
 
@@ -458,10 +492,10 @@ fn captured_passes() {
     for path in files {
         let script = load(&path);
         let p = ScanParameters::parse(&[&script.iter().find(|x| x.sent.0 == 0x57).unwrap().sent.1[..], &[0; 22]].concat()).unwrap();
-        let epson = p.y_resolution == 3200 && p.gamma_correction == gamma::G18;
+        let epson = p.y_resolution != 1600 && p.gamma_correction == gamma::G18;
         // Epson Scan reads 168 to 171 lines more than the image's.
         let film = script.iter().rev().find(|x| x.sent.0 == 0x41).unwrap();
-        let height = if epson { u16::from_le_bytes([film.sent.1[4], film.sent.1[5]]) as u32 - 170 } else { p.height };
+        let height = if epson && p.y_resolution == 3200 { u16::from_le_bytes([film.sent.1[4], film.sent.1[5]]) as u32 - 170 } else { p.height };
         // The programs start some infrared passes a few lines before the
         // visible one: the way to the film tells.
         let way = &script.iter().filter(|x| x.sent.0 == 1).nth_back(1).unwrap().sent.1;
@@ -474,6 +508,7 @@ fn captured_passes() {
                 _ => Mode::Full,
             },
             light: if p.option_control == 3 { Beam::Infrared } else { Beam::Visible },
+            film: if p.film_type == 0 { FilmType::Positive } else { FilmType::Negative },
             x: p.x_offset,
             y,
             width: p.width,

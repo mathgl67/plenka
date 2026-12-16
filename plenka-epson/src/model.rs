@@ -78,7 +78,7 @@ pub const MODELS: &[Model] = &[
         has_focus: false,
     },
     Model {
-        // Color negatives in the holder only so far. One lens, no TPU area 2.
+        // Film in the holder only. One lens, no TPU area 2.
         name: "Epson Perfection V600 Photo",
         alt_name: "GT-X820",
         es2_id: "ES00A1",

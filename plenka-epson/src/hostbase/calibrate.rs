@@ -98,6 +98,17 @@ pub fn infrared_gains(codes: [u8; 3], levels: [f64; 3]) -> [u8; 3] {
 /// exposure.
 pub const WHITE_GAINS: [u8; 3] = [0x10, 0x11, 0x11];
 
+/// The gains the light of slides and B&W film is searched with.
+pub const NEUTRAL_GAINS: [u8; 3] = [0x1C, 0x17, 0x13];
+
+/// The lamp's time for slides and B&W film, from the one that gives red its
+/// level with [`NEUTRAL_GAINS`]: 2432 for 3324, 2440 for 3338 in the
+/// captures, 1280 for 1637 in the previews.
+pub fn dimmed(red: u32, preview: bool) -> u32 {
+    let t = red as f64 * if preview { 0.782 } else { 0.7312 };
+    (t / 8.0).round() as u32 * 8
+}
+
 /// How much more than red's the image's green and blue are amplified, for
 /// the mask of color negatives: measured on the captures of two programs,
 /// all done with this film type.

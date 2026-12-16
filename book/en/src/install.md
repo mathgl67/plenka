@@ -90,8 +90,9 @@ interface too. The only known way to get the file is to take it out of a
 USB capture of VueScan or Epson Scan started with the scanner just switched
 on: `captures/usbseq.py --firmware` in the sources does it.
 
-What works with the V600 so far: color negatives in the holder, with or
-without infrared, up to 3200 dpi. The scanner always reads at 3200 dpi (400
+What works with the V600 so far: film in the holder, up to 3200 dpi; color
+negatives with or without infrared, slides and B&W (these two not yet
+tried on a scanner). The scanner always reads at 3200 dpi (400
 for the preview) and plenka reduces the image, so a lower resolution is not
 faster. Take the document mat out of the lid.
 

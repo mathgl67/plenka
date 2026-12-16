@@ -292,13 +292,15 @@ impl V600 {
                 _ => 60,
             };
         }
+        // The lamp's levels below were read with the negatives' gains.
+        let amplified = super::sensor::gain(self.analog[8 + c]) / super::sensor::gain(super::calibrate::WHITE_GAINS[c]);
         let level = if infrared {
             let code = self.analog[8 + c];
             super::sensor::gain(code) * [217.0, 192.0, 209.0][c] * if kind == 2 { 0.9 } else { 1.0 }
         } else if kind == 4 {
-            self.lamp.0 as f64 * [162.5, 247.5, 241.5][c] / 1500.0
+            self.lamp.0 as f64 * [162.5, 247.5, 241.5][c] / 1500.0 * amplified
         } else {
-            self.lamp.0 as f64 * [211.7 / 4000.0, 228.0 / 2783.0, 222.0 / 2783.0][c]
+            self.lamp.0 as f64 * [211.7 / 4000.0, 228.0 / 2783.0, 222.0 / 2783.0][c] * amplified
         };
         (level * self.brightness).min(255.0) as u8
     }

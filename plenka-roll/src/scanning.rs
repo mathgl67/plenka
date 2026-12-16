@@ -881,6 +881,8 @@ mod tests {
         assert!(err(check_scanner(v600, SourceArg::Flatbed, false)).contains("only film in the holder"));
         let asked = |o: &[&str]| check_frames_request(v600, &scan_frames_args(&[&["--film", "color", "-o", "x"][..], o].concat()));
         assert!(asked(&["-r", "2400", "--ice"]).is_ok());
+        let other = |o: &[&str]| check_frames_request(v600, &scan_frames_args(&[&["-o", "x", "-r", "3200"][..], o].concat()));
+        assert!(other(&["--film", "bw"]).is_ok() && other(&["--film", "slide", "--ice"]).is_ok());
         assert!(err(asked(&["-r", "4800"])).contains("3200 dpi at most"));
         assert!(err(asked(&["-r", "3200", "--samples", "2"])).contains("read once"));
     }

@@ -138,6 +138,8 @@ pub(crate) enum Beam {
 pub(crate) struct Pass {
     pub mode: Mode,
     pub light: Beam,
+    /// The visible light's: for the mask of color negatives, or neutral.
+    pub film: FilmType,
     pub x: u32,
     pub y: u32,
     pub width: u32,
@@ -187,7 +189,7 @@ impl Pass {
             return Err(Error::Invalid("scan area is empty".into()));
         }
         if self.mode == Mode::Preview {
-            if (self.light, self.x, self.y, self.width) != (Beam::Visible, 0, 0, PREVIEW.0) || !(PREVIEW.1..=PREVIEW.1 + 2).contains(&self.height) {
+            if (self.light, self.x, self.y) != (Beam::Visible, 0, 0) || !(PREVIEW.0 - 8..=PREVIEW.0).contains(&self.width) || !(PREVIEW.1 - 8..=PREVIEW.1 + 2).contains(&self.height) {
                 return Err(Error::Invalid("the V600's preview is of the whole film area".into()));
             }
             return Ok(());
@@ -228,7 +230,7 @@ impl Pass {
             block_line_number: lines.min(255) as u8,
             gamma_correction: if self.mode == Mode::Half { gamma::G18 } else { gamma::LINEAR },
             scanning_mode: (self.mode == Mode::Preview) as u8,
-            film_type: if visible { FilmType::Negative as u8 } else { 0 },
+            film_type: if visible { self.film as u8 } else { 0 },
             ..Default::default()
         };
         p.to_bytes()[..42].to_vec()
@@ -488,7 +490,8 @@ impl<T: Transport> HostBase<T> {
         if p.light == Beam::Infrared {
             pixel = infrared_pixel(pixel as f64) as u32 - 2;
         }
-        let place = if p.mode == Mode::Preview { Place { start: pixel as u16, slot: 0 } } else { Place::of(self.settled("first pixel", pixel)) };
+        let pixel = self.settled("first pixel", pixel);
+        let place = if p.mode == Mode::Preview { Place { start: pixel as u16, slot: 0 } } else { Place::of(pixel) };
         let start = place.start;
         let film_window = Window {
             start,
@@ -570,14 +573,17 @@ impl<T: Transport> HostBase<T> {
     }
 
     /// The offsets, on the sensor's covered pixels; then their levels.
-    fn find_offsets(&mut self, gains: [u8; 3], w: Window, lamp: u32, light: Beam) -> Result<(Offsets, Vec<[f64; 3]>)> {
+    /// `set`: the sensor has `gains` already.
+    fn find_offsets(&mut self, gains: [u8; 3], w: Window, lamp: u32, light: Beam, set: bool) -> Result<(Offsets, Vec<[f64; 3]>)> {
         let visible = light == Beam::Visible;
         let mut o = Offsets::default();
         loop {
             // The infrared pass has its first ones set already.
             let first = o.codes == [0x8000; 3];
             if visible || !first {
-                self.analog(Analog { offsets: o.codes, gains })?;
+                if !(first && set) {
+                    self.analog(Analog { offsets: o.codes, gains })?;
+                }
                 if visible {
                     self.set(0xA2, &[3])?;
                 }
@@ -674,7 +680,8 @@ impl<T: Transport> HostBase<T> {
         self.check_positions()?;
 
         // The lamp's time, red first.
-        self.analog(Analog::gains(calibrate::WHITE_GAINS))?;
+        let neutral = p.film != FilmType::Negative;
+        self.analog(Analog::gains(if neutral { calibrate::NEUTRAL_GAINS } else { calibrate::WHITE_GAINS }))?;
         self.set(0x5A, &[0; 4])?;
         let w = Window { start: l.lit.0, end: l.lit.1, lines: 4, block: 4, kind: Read::Light, y_divisor: d, coarse: preview };
         if preview {
@@ -688,6 +695,9 @@ impl<T: Transport> HostBase<T> {
         // The preview's lines do not say which pixels are read.
         let window = |a: u16, b: u16| (!preview).then_some((a, b));
         let red = self.find_light(0, l.first, w)?;
+        if neutral {
+            return self.calibrate_neutral(p, film, place, w, red);
+        }
         self.set(0x5A, &[0; 4])?;
         let green = self.find_light(1, l.first, w)?;
         self.set(0x5A, &[0; 4])?;
@@ -713,7 +723,7 @@ impl<T: Transport> HostBase<T> {
         let w = Window { start: l.covered.0, end: l.covered.1, lines: 4, block: 4, kind: Read::Plain, y_divisor: d, coarse: preview };
         self.plain_window(w, FINE)?;
         self.ask([RS, 0x92], 16)?;
-        let (offsets, covered) = self.find_offsets(calibrate::WHITE_GAINS, w, lamp, p.light)?;
+        let (offsets, covered) = self.find_offsets(calibrate::WHITE_GAINS, w, lamp, p.light, false)?;
 
         // White, then dark. The preview's lines keep their time.
         self.set(0x5A, &[0; 4])?;
@@ -750,6 +760,59 @@ impl<T: Transport> HostBase<T> {
         let used = p.used() * if preview { 2 } else { 1 };
         let (levels, white_step, shading) = calibrate::shading(&white, &dark, balance, used, preview)?;
         Ok(Calibration { levels, white_step, shading, period, lamp: red })
+    }
+
+    /// The rest of [`HostBase::calibrate_visible`] for slides and B&W: one
+    /// time of the lamp for the three colors, their gains making them alike.
+    /// `lit`: the window the light is looked at through.
+    fn calibrate_neutral(&mut self, p: &Pass, film: Window, place: Place, lit: Window, red: u32) -> Result<Calibration> {
+        let preview = p.mode == Mode::Preview;
+        let l = p.mode.light();
+        let mut gains = calibrate::NEUTRAL_GAINS;
+        // Then less light and more gain, as Epson Scan does.
+        let dimmed = self.settled("dimmed", calibrate::dimmed(red, preview));
+        for lamp in [red, dimmed] {
+            self.set(0x5A, &[0; 4])?;
+            self.lamp(lamp, false)?;
+            self.plain_window(lit, FINE)?;
+            gains = self.find_gains(gains, lit)?;
+        }
+
+        self.set(0x5A, &[0; 4])?;
+        let period = if preview { l.base } else { place.line_time(film.width() as u32).next_multiple_of(p.mode.period_step()) };
+        let e = Exposure::whole(period);
+        let w = Window { start: l.covered.0, end: l.covered.1, kind: Read::Plain, ..lit };
+        if !preview {
+            self.exposure(e)?;
+            self.events(e, Some((w.start, w.end)))?;
+        }
+        self.lamp(dimmed, true)?;
+        self.plain_window(w, FINE)?;
+        self.ask([RS, 0x92], 16)?;
+        let (_, covered) = self.find_offsets(gains, w, dimmed, p.light, true)?;
+
+        self.set(0x5A, &[0; 4])?;
+        if !preview {
+            self.exposure(e)?;
+            self.film_events(e, film, place.slot)?;
+        }
+        self.lamp(dimmed, false)?;
+        let white = self.read_white(film, &covered, period)?;
+        self.set(0xA2, &[3])?;
+        self.set(0x5A, &[0; 4])?;
+        // The bare light is then just under the highest level. Epson Scan
+        // lit one film 1.5 times longer, its automatic exposure it seems.
+        let lamp = self.settled("film's light", dimmed);
+        self.lamp(lamp, true)?;
+        let dark = self.read_dark(film)?;
+        self.set(0xA2, &[2])?;
+        self.check_positions()?;
+        if p.mode == Mode::Full {
+            self.ask([RS, 0x97], 28)?;
+        }
+        let used = p.used() * if preview { 2 } else { 1 };
+        let (levels, white_step, shading) = calibrate::shading(&white, &dark, [1.0; 3], used, preview)?;
+        Ok(Calibration { levels, white_step, shading, period, lamp })
     }
 
     fn calibrate_infrared(&mut self, p: &Pass, film: Window, slot: u32) -> Result<Calibration> {
@@ -840,7 +903,7 @@ impl<T: Transport> HostBase<T> {
         let w = Window { start: 100, end: 196, lines: 4, block: 4, kind: Read::Plain, y_divisor: d, coarse: false };
         self.plain_window(w, FINE)?;
         self.ask([RS, 0x92], 16)?;
-        let (_, covered) = self.find_offsets(gains, w, 0, p.light)?;
+        let (_, covered) = self.find_offsets(gains, w, 0, p.light, true)?;
 
         self.set(0x5A, &[0; 4])?;
         self.exposure(e)?;
@@ -857,7 +920,7 @@ impl<T: Transport> HostBase<T> {
         Ok(Calibration { levels, white_step, shading, period, lamp: 0 })
     }
 
-    /// The infrared pass's gains, and their check.
+    /// The gains that bring the light of the three colors to its level.
     fn find_gains(&mut self, start: [u8; 3], w: Window) -> Result<[u8; 3]> {
         let mut gains = start;
         self.window(w)?;
@@ -873,7 +936,7 @@ impl<T: Transport> HostBase<T> {
             self.analog(Analog::gains(gains))?;
             self.window(w)?;
         }
-        Err(Error::Protocol("the infrared light's gains cannot be set".into()))
+        Err(Error::Protocol("the light's gains cannot be set".into()))
     }
 
     /// A command with one byte, acknowledged, then answered at length.
@@ -914,8 +977,8 @@ impl<T: Transport> HostBase<T> {
     }
 }
 
-/// What a pass can do, from a request: 3200 dpi, color negatives in the
-/// holder, 16 bits. The rest waits for captures (`docs/v600-captures.md`).
+/// What a pass can do, from a request: 3200 dpi, film in the holder, 16
+/// bits. B&W is lit as slides are, as Epson Scan does.
 fn full_pass(req: &ScanRequest, light: Beam) -> Result<Pass> {
     let not_yet = |what: &str| Err(Error::Invalid(format!("the V600 cannot do this yet: {what}")));
     if req.source != Source::Transparency {
@@ -924,17 +987,15 @@ fn full_pass(req: &ScanRequest, light: Beam) -> Result<Pass> {
     if ![400, 3200].contains(&req.resolution) || req.samples > 1 {
         return not_yet("only 3200 dpi, and 400 for a preview, read once, are known");
     }
-    if req.film_type != FilmType::Negative {
-        return not_yet("only color negatives are known");
-    }
     if req.color != ColorFormat::Rgb48 || req.gamma != gamma::LINEAR || req.table_gain.is_some_and(|g| g != 1.0) {
         return not_yet("only linear 48-bit color is known");
     }
+    let film = if req.film_type == FilmType::Negative { FilmType::Negative } else { FilmType::Positive };
     if req.resolution == 400 {
         if light == Beam::Infrared || req.area.is_some() {
             return not_yet("400 dpi is for a preview of the whole film area, without infrared");
         }
-        let pass = Pass { mode: Mode::Preview, light, x: 0, y: 0, width: PREVIEW.0, height: PREVIEW.1 };
+        let pass = Pass { mode: Mode::Preview, light, film, x: 0, y: 0, width: PREVIEW.0, height: PREVIEW.1 };
         pass.stays_in_range(*calibrate::MARK_LINES.end())?;
         return Ok(pass);
     }
@@ -943,7 +1004,7 @@ fn full_pass(req: &ScanRequest, light: Beam) -> Result<Pass> {
     };
     let px = |inches: f64| (inches * 3200.0).floor().max(0.0) as u32;
     // The motor's steps are two lines.
-    let pass = Pass { mode: Mode::Full, light, x: px(left), y: px(top) & !1, width: px(width), height: px(height) };
+    let pass = Pass { mode: Mode::Full, light, film, x: px(left), y: px(top) & !1, width: px(width), height: px(height) };
     pass.check()?;
     pass.stays_in_range(*calibrate::MARK_LINES.end())?;
     Ok(pass)

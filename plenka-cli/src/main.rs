@@ -180,7 +180,7 @@ fn run() -> Result<()> {
                     m.vid, m.pid, m.name, m.alt_name, m.es2_id, m.command_set,
                     if m.has_tpu { " TPU" } else { "" },
                     if m.has_ice { " ICE" } else { "" },
-                    if m.command_set == plenka_epson::CommandSet::HostBase { "  (color negatives only)" } else { "" },
+                    if m.command_set == plenka_epson::CommandSet::HostBase { "  (film in the holder only)" } else { "" },
                 );
             }
             Ok(())

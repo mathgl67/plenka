@@ -27,7 +27,7 @@ porte-films.
 | Perfection V850 Pro | `04b8:0151` | testé |
 | Perfection V800 Photo | `04b8:0151` | le même scanner que le V850 pour le logiciel ; devrait fonctionner tel quel |
 | Perfection V700 Photo / V750 Pro | `04b8:012c` | non testé ; mêmes commandes et mêmes fonctions film que le V850 |
-| Perfection V600 Photo | `04b8:013a` | expérimental : négatifs couleur dans le porte-film, infrarouge compris ; voir [son micrologiciel](install.md#le-micrologiciel-du-perfection-v600) |
+| Perfection V600 Photo | `04b8:013a` | expérimental : film dans le porte-film jusqu'à 3200 dpi, infrarouge compris ; voir [son micrologiciel](install.md#le-micrologiciel-du-perfection-v600) |
 
 D'autres modèles Epson sont connus du code (`plenka models`) mais non
 testés. Si vous avez un V700 ou un V750, un retour est le bienvenu : la
