@@ -288,6 +288,10 @@ pub struct ConvertArgs {
     /// roll cannot measure it.
     #[arg(skip)]
     pub frame_size: Option<filmscan::frames::FrameSize>,
+    /// Negatives or slides (`convert --film`, scan-frames', or `film` in
+    /// plenka.toml).
+    #[arg(skip)]
+    pub film: RollFilm,
     /// 0..1: soften the luminance grain (edge-preserving, set from the
     /// grain measured on each frame; grain is softened, not removed)
     #[arg(long, default_value_t = 0.0, value_parser = fraction_f32, help_heading = "Sharpness")]
@@ -512,6 +516,17 @@ pub enum ContactTurn {
     Half,
 }
 
+/// What the conversion makes of a roll.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum)]
+pub enum RollFilm {
+    /// Negatives, inverted
+    #[default]
+    #[value(aliases = ["color", "bw"])]
+    Negative,
+    /// Slides (positive film): exposed, not inverted
+    Slide,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum FilmArg {
     /// B&W negatives, scanned as raw transmission
@@ -523,6 +538,10 @@ pub enum FilmArg {
 }
 
 impl FilmArg {
+    pub fn roll(self) -> RollFilm {
+        if self == FilmArg::Slide { RollFilm::Slide } else { RollFilm::Negative }
+    }
+
     /// What the scanner is told: per-channel exposure only for the orange
     /// mask of color negatives; the rest is raw transmission (the inversion
     /// is ours).

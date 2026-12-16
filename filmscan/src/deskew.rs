@@ -17,8 +17,11 @@
 //! edge has the opaque holder outside, and is not square to the picture).
 //! The planes are then resampled (bilinear), before the borders are
 //! measured and cropped ([`crate::crop`]).
+//!
+//! Slides have dark film outside the picture instead of clear film.
 
-use crate::crop::MAX_TRIM_MM;
+use crate::crop::max_trim_mm;
+use crate::frames::Film;
 use rayon::prelude::*;
 
 /// Largest angle corrected, in degrees: beyond, it is not a skew.
@@ -47,6 +50,10 @@ const GLASS: f32 = 1.3;
 /// factor at least, along most of the edge (upper quartile): the holder's
 /// lip, or its shadow, which need not be even.
 const HOLDER: f32 = 0.4;
+/// Slides: the film outside the picture passes at most this much light.
+const DARK_FILM: f32 = 0.03;
+/// No film at all, from this transmission.
+const OPEN_GLASS: f32 = 0.95;
 /// Largest distance of a band's edge from the fitted line, in mm.
 const INLIER_MM: f64 = 0.05;
 /// Share of the bands that must lie on the line.
@@ -141,14 +148,15 @@ impl Edge {
 /// innermost straight edge with even clear film outside, on each side
 /// where there is one. `planes` are linear transmission (1 or 3) with the
 /// scanner's `black` per channel.
-pub fn edges(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -> [Option<Edge>; 4] {
-    sides(planes, w, h, dpi, black).map(|s| s.clear)
+pub fn edges(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32], film: Film) -> [Option<Edge>; 4] {
+    sides(planes, w, h, dpi, black, film).map(|s| s.clear)
 }
 
 /// What bounds the picture on one side of a frame scan.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Side {
-    /// The picture's edge against clear film (see [`edges`]).
+    /// The picture's edge against clear film (see [`edges`]), dark on a
+    /// slide.
     pub clear: Option<Edge>,
     /// Where there is none: the holder's edge over the picture, the
     /// innermost straight edge with an even outside much darker than the
@@ -158,7 +166,7 @@ pub struct Side {
 }
 
 /// Each side's edges, left, right, top and bottom (see [`Side`]).
-pub fn sides(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -> [Side; 4] {
+pub fn sides(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32], film: Film) -> [Side; 4] {
     if planes.is_empty() || w < 40 || h < 40 {
         return [Side::default(); 4];
     }
@@ -166,11 +174,11 @@ pub fn sides(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -> 
     // Transmission relative to the film base (clear film about 1, the
     // holder about 0), channels averaged.
     let step = ((dpi / 150.0).floor() as usize).max(1);
-    let bases = crate::crop::bases(planes, black, step * step);
+    let bases = if film == Film::Positive { vec![1.0; planes.len()] } else { crate::crop::bases(planes, black, step * step) };
     let at = |x: usize, y: usize| -> f32 { planes.iter().enumerate().map(|(c, p)| unblack(p[y * w + x], black[c]) / bases[c]).sum::<f32>() / planes.len() as f32 };
     let band = ((BAND_MM * px).round() as usize).max(2);
     let span = ((GRADIENT_MM * px).round() as usize).max(1);
-    let margin = ((MAX_TRIM_MM + MARGIN_MM) * px).round() as usize;
+    let margin = ((max_trim_mm(film) + MARGIN_MM) * px).round() as usize;
     let tol = INLIER_MM * px;
     // Side 0..4: left, right, top, bottom. Along a side, `t` runs over its
     // length and `s` inwards from its edge.
@@ -261,9 +269,15 @@ pub fn sides(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -> 
         };
         // Clear film is even along the edge; a picture is not.
         let clear_outside = |on: &[(f64, f64)]| levels(on).is_some_and(|(o, i, [q1, q3])| (CLEAR_FILM..=GLASS).contains(&o) && o > CLEARER * i && q3 - q1 <= EVEN * o);
+        // A slide's unexposed film: dark all along (the holder too, but
+        // not around the open glass past the film's end).
+        let dark_outside = |on: &[(f64, f64)]| levels(on).is_some_and(|(_, i, [_, q3])| q3 <= DARK_FILM && q3 < HOLDER * i && i < OPEN_GLASS);
         // The holder is much darker than the picture all along.
         let holder_outside = |on: &[(f64, f64)]| levels(on).is_some_and(|(_, i, [_, q3])| q3 < HOLDER * i);
         let line = |on: &[(f64, f64)]| fit(on, tol).map(|(start, slope, _)| Edge { start, slope, len: len as f64 });
+        if film == Film::Positive {
+            return Side { clear: lines.iter().find(|(_, on)| dark_outside(on)).and_then(|(_, on)| line(on)), holder: None };
+        }
         let clear = lines.iter().find(|(_, on)| clear_outside(on)).and_then(|(_, on)| line(on));
         let holder = if clear.is_some() { None } else { lines.iter().find(|(_, on)| holder_outside(on)).and_then(|(_, on)| line(on)) };
         Side { clear, holder }
@@ -381,7 +395,7 @@ fn straight_lines(bands: &[(f64, Vec<f64>)], tol: f64, mid: f64) -> Vec<Line> {
 }
 
 /// The lean of the picture in a frame scan, from its [`edges`].
-pub fn measure(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -> Skew {
+pub fn measure(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32], film: Film) -> Skew {
     let lean = |(side, e): (usize, Option<Edge>)| -> Option<f64> {
         let slope = e?.slope;
         // `s` grows inwards. Turned clockwise by θ on screen, the top edge
@@ -396,7 +410,7 @@ pub fn measure(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -
             _ => -deg,
         })
     };
-    let found = edges(planes, w, h, dpi, black);
+    let found = edges(planes, w, h, dpi, black, film);
     let sides: [Option<f64>; 4] = std::array::from_fn(|side| lean((side, found[side])));
     // An axis: the mean of its two sides when they agree, or its one side.
     let axis = |a: Option<f64>, b: Option<f64>| -> f64 {
@@ -489,7 +503,7 @@ mod tests {
     }
 
     fn skew_of(p: &[f32], w: usize, h: usize) -> Skew {
-        measure(&[p], w, h, 1000.0, &[0.0])
+        measure(&[p], w, h, 1000.0, &[0.0], Film::Negative)
     }
 
     #[test]

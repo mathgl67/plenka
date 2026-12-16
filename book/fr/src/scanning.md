@@ -10,8 +10,8 @@ plenka scan-frames --film color --ice --convert -o rouleau1/
 # Négatifs N&B, avec retrait des poussières
 plenka scan-frames --film bw --convert --dust -o rouleau2/
 
-# Diapositives : les vues seulement, sans conversion
-plenka scan-frames --film slide -o diapos/
+# Diapositives
+plenka scan-frames --film slide --ice --convert -o diapos/
 ```
 
 > [!TIP]

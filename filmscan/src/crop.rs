@@ -18,19 +18,39 @@
 //! film outside. It places the side even when the picture's shadows are as
 //! clear as the film, which the levels cannot tell apart, and the roll's
 //! picture size is taken from the frames with both edges found that way.
+//!
+//! Around a slide's picture the film is unexposed, so opaque: the edge is
+//! the innermost one with even dark film outside, and border lines are
+//! dark (or open glass, past the end of the film).
 
-use crate::frames::Rect;
+use crate::frames::{Film, Rect};
 
 /// Most trimmed from each side, in mm: the scan margin, the frame edge and
 /// the rebate between frames.
 pub const MAX_TRIM_MM: f64 = 2.5;
+/// The same on slides: their dark rebate is told from the picture more
+/// surely, and an end of film may show the whole of it.
+const MAX_TRIM_SLIDE_MM: f64 = 8.0;
+
+pub(crate) fn max_trim_mm(film: Film) -> f64 {
+    match film {
+        Film::Negative => MAX_TRIM_MM,
+        Film::Positive => MAX_TRIM_SLIDE_MM,
+    }
+}
 /// Extra trimmed past the last border line, for the soft edge, in mm.
 const SOFT_EDGE_MM: f64 = 0.2;
 /// Largest uneven stretch inside a border (a skewed edge), in mm.
 const GAP_MM: f64 = 0.3;
+/// The same on slides: the end of the film, cut askew over open glass.
+const GAP_SLIDE_MM: f64 = 1.5;
 /// Largest standard deviation along a border line, as a fraction of the
 /// film base: border lines measure under 0.02, picture lines 0.03 to 0.2.
 const FLAT: f32 = 0.025;
+/// On slides, whose dark borders all vary little: as a fraction of the
+/// line's level, above the scanner's noise.
+const FLAT_SLIDE: f32 = 0.25;
+const NOISE: f32 = 0.001;
 /// Share of the picture's middle allowed beyond a border line's level, at
 /// each end (noise, a speck).
 const OUTSIDE: f64 = 0.002;
@@ -80,6 +100,8 @@ pub struct Borders {
     /// (see [`crate::deskew::Side::holder`]): the picture is never placed
     /// past it, whatever the roll's picture size.
     pub holder: [Option<usize>; 4],
+    /// Negatives or slides.
+    pub film: Film,
 }
 
 impl Borders {
@@ -99,10 +121,10 @@ impl Borders {
     /// - one edge found: the other at the size from it;
     /// - none: the size centred (`scan-frames` centres its margin).
     ///
-    /// A side is never trimmed past [`MAX_TRIM_MM`].
+    /// A side is never trimmed past [`MAX_TRIM_MM`] (more on slides).
     pub fn place(&self, size: (Option<f64>, Option<f64>)) -> Rect {
         let px = self.dpi / 25.4;
-        let max = (MAX_TRIM_MM * px) as usize;
+        let max = (max_trim_mm(self.film) * px) as usize;
         let tol = SIZE_TOLERANCE_MM * px;
         let axis = |n: usize, a: Option<usize>, b: Option<usize>, exact: (bool, bool), size: Option<f64>| -> (usize, usize) {
             let fits = |t: f64| (t >= 0.0 && t <= max as f64).then_some(t.round() as usize);
@@ -165,15 +187,15 @@ pub fn picture_size(frames: &[Borders]) -> (Option<f64>, Option<f64>) {
 /// The borders around the picture in a frame scan of `w` x `h` pixels at
 /// `dpi`: linear transmission planes (1 or 3) with the scanner's `black`
 /// level per channel.
-pub fn borders(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -> Borders {
-    let none = Borders { width: w, height: h, dpi, sides: [None; 4], at_edge: [false; 4], holder: [None; 4] };
+pub fn borders(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32], film: Film) -> Borders {
+    let none = Borders { width: w, height: h, dpi, sides: [None; 4], at_edge: [false; 4], holder: [None; 4], film };
     if w < 20 || h < 20 || planes.is_empty() {
         return none;
     }
     let px_per_mm = dpi / 25.4;
     // Lines are measured on every `step`th pixel: about 150 dpi is plenty.
     let step = ((dpi / 150.0).floor() as usize).max(1);
-    let bases = bases(planes, black, step * step);
+    let bases = if film == Film::Positive { vec![1.0; planes.len()] } else { bases(planes, black, step * step) };
     // A pixel's transmission relative to the film base, channels averaged.
     let at = |x: usize, y: usize| -> f32 {
         let i = y * w + x;
@@ -196,13 +218,14 @@ pub fn borders(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -
             sq += v * v;
         }
         let mean = sum / n.max(1.0);
-        (sq / n.max(1.0) - mean * mean).max(0.0).sqrt() < FLAT && (mean < DENSER * lo || mean > CLEARER * hi)
+        let even = if film == Film::Positive { FLAT_SLIDE * mean + NOISE } else { FLAT };
+        (sq / n.max(1.0) - mean * mean).max(0.0).sqrt() < even && (mean < DENSER * lo || mean > CLEARER * hi)
     };
     let col = |x: usize| flat(&mut (h / 5..h * 4 / 5).step_by(step).map(|y| (x, y)));
     let row = |y: usize| flat(&mut (w / 5..w * 4 / 5).step_by(step).map(|x| (x, y)));
-    let max = (MAX_TRIM_MM * px_per_mm) as usize;
+    let max = (max_trim_mm(film) * px_per_mm) as usize;
     let soft = (SOFT_EDGE_MM * px_per_mm).ceil() as usize;
-    let gap_max = (GAP_MM * px_per_mm) as usize;
+    let gap_max = (if film == Film::Positive { GAP_SLIDE_MM } else { GAP_MM } * px_per_mm) as usize;
     // From one side: the last flat line before an uneven stretch longer
     // than a skewed edge (the picture), plus the soft edge.
     let trim = |is_flat: &dyn Fn(usize) -> bool, n: usize, from_end: bool| -> Option<usize> {
@@ -228,7 +251,7 @@ pub fn borders(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -
     // lines do.
     // Where the holder covers the picture's edge, the side is at least
     // past the holder's edge.
-    let found = crate::deskew::sides(planes, w, h, dpi, black);
+    let found = crate::deskew::sides(planes, w, h, dpi, black, film);
     let past = |e: Option<crate::deskew::Edge>, n: usize| e.map(|e| (e.inner().ceil() as usize + soft).min(max.min(n / 4)));
     let holder: [Option<usize>; 4] = std::array::from_fn(|i| past(found[i].holder, if i < 2 { w } else { h }));
     let side = |i: usize, n: usize, flat: Option<usize>| match past(found[i].clear, n) {
@@ -252,8 +275,8 @@ pub fn borders(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -
 }
 
 /// The picture in a frame scan, from that frame alone.
-pub fn picture_bounds(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32]) -> Rect {
-    borders(planes, w, h, dpi, black).rect()
+pub fn picture_bounds(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32], film: Film) -> Rect {
+    borders(planes, w, h, dpi, black, film).rect()
 }
 
 /// `plane` (`w` wide) cut to `r`.
@@ -293,10 +316,32 @@ mod tests {
         (plane, w, h)
     }
 
+    /// A slide: dark film around the picture, up to 5 mm of it, open glass
+    /// past the film's end; a dark corner of the picture stays.
+    #[test]
+    fn trims_a_slide_s_dark_rebate() {
+        let (w, h, dpi) = (600, 500, 300.0);
+        let p: Vec<f32> = (0..w * h)
+            .map(|i| {
+                let (x, y) = (i % w, i / w);
+                let grain = 1.0 + 0.1 * ((x * 7 + y * 13) % 5) as f32 / 5.0;
+                match (x, y) {
+                    (_, y) if y > 488 => 1.0,
+                    (x, y) if !(12..576).contains(&x) || !(30..430).contains(&y) => 0.007 * grain,
+                    (x, y) if x < 150 && y > 350 => 0.02 * grain,
+                    _ => (0.2 + 0.4 * ((x / 9 + y / 7) % 4) as f32 / 4.0) * grain,
+                }
+            })
+            .collect();
+        let r = picture_bounds(&[&p], w, h, dpi, &[0.0], Film::Positive);
+        let near = |a: usize, b: usize| a.abs_diff(b) <= 4;
+        assert!(near(r.x, 12) && near(r.x + r.width, 576) && near(r.y, 30) && near(r.y + r.height, 430), "{r:?}");
+    }
+
     #[test]
     fn trims_film_and_holder() {
         let (p, w, h) = frame(false);
-        let r = picture_bounds(&[&p], w, h, 300.0, &[0.0]);
+        let r = picture_bounds(&[&p], w, h, 300.0, &[0.0], Film::Negative);
         // 12 px of film and 10 of holder, each plus 3 px of soft edge (0.2 mm).
         assert_eq!(r, Rect { x: 15, y: 0, width: w - 15, height: h - 13 });
         let c = crop_plane(&p, w, r);
@@ -307,14 +352,14 @@ mod tests {
     #[test]
     fn keeps_a_burnt_out_sky() {
         let (p, w, h) = frame(true);
-        assert_eq!(picture_bounds(&[&p], w, h, 300.0, &[0.0]).y, 0);
+        assert_eq!(picture_bounds(&[&p], w, h, 300.0, &[0.0], Film::Negative).y, 0);
     }
 
     #[test]
     fn the_roll_s_picture_size_places_missing_edges() {
         // 300 dpi: 11.8 px a mm. Three frames 200 x 150 px with a picture
         // of 180 x 130 px (15.2 x 11.0 mm).
-        let b = |sides| Borders { width: 200, height: 150, dpi: 300.0, sides, at_edge: [false; 4], holder: [None; 4] };
+        let b = |sides| Borders { width: 200, height: 150, dpi: 300.0, sides, at_edge: [false; 4], holder: [None; 4], film: Film::Negative };
         let roll = [
             b([Some(10), Some(10), Some(10), Some(10)]),
             b([Some(12), Some(8), Some(9), Some(11)]),
@@ -354,7 +399,7 @@ mod tests {
                 }
             })
             .collect();
-        let b = borders(&[&p], w, h, 1000.0, &[0.0]);
+        let b = borders(&[&p], w, h, 1000.0, &[0.0], Film::Negative);
         for (i, side) in b.sides.iter().enumerate() {
             let t = side.unwrap();
             assert!(b.at_edge[i] && (60..=72).contains(&t), "side {i}: {t}");
@@ -386,7 +431,7 @@ mod tests {
                 }
             })
             .collect();
-        let b = borders(&[&p], w, h, 1000.0, &[0.0]);
+        let b = borders(&[&p], w, h, 1000.0, &[0.0], Film::Negative);
         let left = b.sides[0].unwrap();
         assert!(!b.at_edge[0] && (90..=102).contains(&left), "{:?}", b);
         assert_eq!(b.holder[0], Some(left));
@@ -400,9 +445,9 @@ mod tests {
     fn a_frame_without_border_is_kept() {
         let (w, h) = (100, 80);
         let p: Vec<f32> = (0..w * h).map(|i| 0.1 + 0.5 * ((i * 7 % 13) as f32 / 13.0)).collect();
-        assert_eq!(picture_bounds(&[&p], w, h, 300.0, &[0.0]), Rect { x: 0, y: 0, width: w, height: h });
+        assert_eq!(picture_bounds(&[&p], w, h, 300.0, &[0.0], Film::Negative), Rect { x: 0, y: 0, width: w, height: h });
         // A blank frame has no picture to tell its border from.
         let clear = vec![0.8f32; w * h];
-        assert_eq!(picture_bounds(&[&clear], w, h, 300.0, &[0.0]), Rect { x: 0, y: 0, width: w, height: h });
+        assert_eq!(picture_bounds(&[&clear], w, h, 300.0, &[0.0], Film::Negative), Rect { x: 0, y: 0, width: w, height: h });
     }
 }

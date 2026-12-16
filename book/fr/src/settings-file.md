@@ -15,6 +15,7 @@ rotate = "auto"
 extra = ["jpeg:2048", "jpeg:800"]   # une option donnée plusieurs fois
 dust = true                         # un interrupteur
 frame-size = "half"                 # le format du rouleau, pour le recadrage
+film = "negative"                   # ou "slide" (diapositives)
 
 [frames.7]
 exposure = 1.2   # cette vue seulement
@@ -37,7 +38,7 @@ Une vue peut régler son rendu : `exposure`, `shoulder`, `balance`,
 `contrast`, `saturation`, `local`, `clarity`, `grain`, `color-noise`, les
 options `sharpen`, `crop`, `picture`, `deskew`, `rotate`, `mirror`, les
 options `ice` et `dust`. Le reste (l'analyse du rouleau, les sorties)
-appartient au rouleau, comme `frame-size`.
+appartient au rouleau, comme `frame-size` et `film`.
 
 ## Erreurs
 

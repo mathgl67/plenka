@@ -537,6 +537,9 @@ impl App {
         if let Some(f) = &s.frame_size {
             add.push((plenka_roll::settings_file::FRAME_SIZE, "the frame format", toml::Value::String(f.clone())));
         }
+        if s.slide {
+            add.push((plenka_roll::settings_file::FILM, "slides", toml::Value::String("slide".into())));
+        }
         self.screen = Screen::Roll;
         if open {
             // Its settings as edited, with what the scan adds: the frames

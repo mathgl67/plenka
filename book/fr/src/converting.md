@@ -25,6 +25,25 @@ sombre reste sombre. `--per-frame` analyse au contraire chaque vue seule
 (vues de films différents, bandes d'essai), et `--adapt` laisse chaque vue
 s'écarter un peu du rouleau.
 
+## Diapositives
+
+`--film slide` (noté `film = "slide"` dans `plenka.toml` quand le rouleau
+est numérisé en diapositives, et **Film** dans les réglages de l'interface)
+n'inverse pas : les couleurs et le contraste de la diapositive sont gardés,
+et une seule exposition est réglée pour tout le rouleau. Le ton local est
+alors désactivé et l'épaule des hautes lumières à 0.85, sauf si vous les
+réglez ; la base et le gamma du film, les tons moyens neutres et les
+options d'écrêtage ne font rien.
+
+Numérisez-les aussi en diapositives : numérisées en négatif couleur, leurs
+ciels sont surexposés et leurs couleurs fausses.
+
+> [!NOTE]
+> C'est nouveau : les couleurs n'ont pas encore été comparées à une
+> diapositive sur une table lumineuse. Le nettoyage infrarouge peut prendre
+> les traces d'argent de la Kodachrome pour des poussières : `--no-ice`
+> dans ce cas.
+
 ## Tourner les vues
 
 `--rotate auto` tourne les positifs dans le sens où l'appareil était tenu.

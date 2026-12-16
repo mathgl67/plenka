@@ -57,6 +57,14 @@ pub struct Sides {
 }
 
 impl Sides {
+    /// The cues of a slide, measured as a negative's: its sky is clear and
+    /// its blue passes, where a negative's are dense.
+    pub fn of_slide(mut self) -> Sides {
+        self.density = self.density.map(|d| -d);
+        self.blue = self.blue.map(|b| b.map(|v| -v));
+        self
+    }
+
     fn mirrored(mut self) -> Sides {
         self.density.swap(0, 1);
         self.smooth.swap(0, 1);

@@ -24,6 +24,23 @@ scene then look alike, and a dark frame stays dark. `--per-frame` analyses
 each frame on its own instead (frames of different films, test strips),
 and `--adapt` lets each frame depart a little from the roll.
 
+## Slides
+
+`--film slide` (recorded as `film = "slide"` in `plenka.toml` when the roll
+is scanned as slides, and **Film** in the interface's settings) does not
+invert: the slide's own colors and contrast are kept, and one exposure is
+set for the whole roll. Local tone is then off and the highlight shoulder
+at 0.85, unless you set them; the film base, film gamma, neutral midtones
+and clipping options do nothing.
+
+Scan them as slides too: scanned as color negatives, their skies are
+overexposed and their colors wrong.
+
+> [!NOTE]
+> This is new: the colors have not been compared with a slide on a light
+> table yet. Infrared cleaning may mistake Kodachrome's silver traces for
+> dust: use `--no-ice` if it does.
+
 ## Turning the frames
 
 `--rotate auto` turns the positives the way the camera was held. Each side

@@ -3,6 +3,9 @@
 
 //! Negative to positive conversion, B&W and color.
 //!
+//! Slides ([`BwParams::positive`]) are not inverted: their transmission is
+//! the picture, only exposed (see [`Collector::analyze`]).
+//!
 //! Works in density, the film's natural space:
 //!
 //! 1. density above the film base: `d = log10(T_base / T)`;
@@ -41,11 +44,14 @@ pub struct BwParams {
     /// the midtones neutral on average (1) rather than from its density
     /// range between the neutral black and white points (0).
     pub neutral_mids: f32,
+    /// Slides: the film is the positive already. Nothing is inverted, no
+    /// end point, contrast nor balance is measured; only the exposure is.
+    pub positive: bool,
 }
 
 impl Default for BwParams {
     fn default() -> Self {
-        BwParams { base: None, black_clip: 0.001, white_clip: 0.001, film_gamma: 0.6, inset: 0.04, tone: Tone::default(), neutral_mids: 1.0 }
+        BwParams { base: None, black_clip: 0.001, white_clip: 0.001, film_gamma: 0.6, inset: 0.04, tone: Tone::default(), neutral_mids: 1.0, positive: false }
     }
 }
 
@@ -121,6 +127,26 @@ fn exposure_stops(tone: &Tone, lum: &[f32]) -> f32 {
             key.min(highlights).clamp(AUTO_STOPS.0, AUTO_STOPS.1)
         }
     }
+}
+
+/// A slide's automatic exposure puts this percentile of the roll's
+/// luminance at 1, which the shoulder renders just under white, within
+/// these stops: a slide is never darkened, and a dark roll stays dark.
+const SLIDE_WHITE: f64 = 0.995;
+const SLIDE_STOPS: (f32, f32) = (0.0, 2.0);
+
+/// Exposure in stops of slides whose linear luminances are `lum`.
+fn slide_stops(tone: &Tone, lum: &[f32]) -> f32 {
+    match tone.exposure {
+        Some(s) => s,
+        None if lum.is_empty() => 0.0,
+        None => (1.0 / percentile(lum, SLIDE_WHITE).max(1e-4)).log2().clamp(SLIDE_STOPS.0, SLIDE_STOPS.1),
+    }
+}
+
+/// Linear luminance of one pixel (1 or 3 channels).
+fn luminance(lin: impl Fn(usize) -> f32, channels: usize) -> f32 {
+    if channels == 3 { 0.2126 * lin(0) + 0.7152 * lin(1) + 0.0722 * lin(2) } else { lin(0) }
 }
 
 #[derive(Debug, Clone)]
@@ -284,9 +310,20 @@ impl Collector {
     }
 
     /// The analysis of everything added. `bases`: film base per channel to
-    /// use instead of the frames' median.
+    /// use instead of the frames' median (not for slides).
     pub fn analyze(&self, p: &BwParams, bases: Option<&[f32]>) -> Analysis {
         let ch = self.channels;
+        if p.positive {
+            return Analysis {
+                bases: vec![1.0; ch],
+                ends: vec![(0.0, 0.0); ch],
+                gammas: vec![1.0; ch],
+                mid_gammas: None,
+                neutral_share: 0.0,
+                exposure: slide_stops(&p.tone, &self.luminances(0..self.samples[0].len())),
+                positive: true,
+            };
+        }
         let bases: Vec<f32> = match bases {
             Some(b) => b.to_vec(),
             None => (0..ch)
@@ -317,9 +354,14 @@ impl Collector {
             }
             mid_gammas = Some(m);
         }
-        let mut a = Analysis { bases, ends, gammas, mid_gammas, neutral_share, exposure: 0.0 };
+        let mut a = Analysis { bases, ends, gammas, mid_gammas, neutral_share, exposure: 0.0, positive: false };
         a.exposure = exposure_stops(&p.tone, &a.luminance(&dens));
         a
+    }
+
+    /// The samples' linear luminances.
+    fn luminances(&self, range: std::ops::Range<usize>) -> Vec<f32> {
+        range.map(|i| luminance(|c| self.samples[c][i], self.channels)).collect()
     }
 
     /// The roll's analysis `roll` adapted to each frame (in the order
@@ -335,11 +377,26 @@ impl Collector {
     ///
     /// Measured against the typical frame, not the whole roll: a frame's
     /// white point is always below the roll's, the brightest of all frames.
+    ///
+    /// Slides have their exposure alone.
     pub fn adapt(&self, roll: &Analysis, p: &BwParams, strength: f32) -> Vec<Analysis> {
         let s = strength.clamp(0.0, 1.0);
         let ch = self.channels;
         if s == 0.0 || self.ranges.len() < 2 {
             return vec![roll.clone(); self.ranges.len()];
+        }
+        let median = |mut v: Vec<f32>| {
+            v.sort_by(|a, b| a.total_cmp(b));
+            v[v.len() / 2]
+        };
+        let shift = |own: f32, typical: f32| match p.tone.exposure {
+            Some(_) => roll.exposure,
+            None => roll.exposure + (s * (own - typical)).clamp(-ADAPT_STOPS, ADAPT_STOPS),
+        };
+        if roll.positive {
+            let own: Vec<f32> = self.ranges.iter().map(|r| slide_stops(&p.tone, &self.luminances(r.clone()))).collect();
+            let typical = median(own.clone());
+            return own.iter().map(|&e| Analysis { exposure: shift(e, typical), ..roll.clone() }).collect();
         }
         // Each frame alone: end points, exposure with them.
         let own: Vec<(Vec<(f32, f32)>, f32)> = self
@@ -353,10 +410,6 @@ impl Collector {
                 (ends, exposure_stops(&p.tone, &a.luminance(&dens)))
             })
             .collect();
-        let median = |mut v: Vec<f32>| {
-            v.sort_by(|a, b| a.total_cmp(b));
-            v[v.len() / 2]
-        };
         let mean = |e: &[(f32, f32)], f: fn(&(f32, f32)) -> f32| e.iter().map(f).sum::<f32>() / ch as f32;
         // Per end (black, white): the typical frame's tone, and its cast per
         // channel.
@@ -381,11 +434,7 @@ impl Collector {
                         (b, end(c, |e| e.1, tw, &cw).max(b + 0.01))
                     })
                     .collect();
-                let exposure = match p.tone.exposure {
-                    Some(_) => roll.exposure,
-                    None => roll.exposure + (s * (exposure - e_typical)).clamp(-ADAPT_STOPS, ADAPT_STOPS),
-                };
-                Analysis { ends, exposure, ..roll.clone() }
+                Analysis { ends, exposure: shift(*exposure, e_typical), ..roll.clone() }
             })
             .collect()
     }
@@ -504,6 +553,9 @@ pub struct Analysis {
     pub neutral_share: f64,
     /// Exposure in stops.
     pub exposure: f32,
+    /// Slides: transmission is the scene, the fields above but the exposure
+    /// unused.
+    pub positive: bool,
 }
 
 impl Analysis {
@@ -512,8 +564,7 @@ impl Analysis {
         let ch = dens.len();
         (0..dens[0].len())
             .map(|i| {
-                let lin = |c: usize| self.linear(c, dens[c][i]);
-                if ch == 3 { 0.2126 * lin(0) + 0.7152 * lin(1) + 0.0722 * lin(2) } else { lin(0) }
+                luminance(|c| self.linear(c, dens[c][i]), ch)
             })
             .collect()
     }
@@ -533,13 +584,21 @@ impl Analysis {
         move |d| (10f32.powf((d - d_white) / g) - l_black) / span
     }
 
+    /// Scene-linear value of a scanned transmission of channel `c`.
+    fn scene_fn(&self, c: usize, black: f32) -> impl Fn(f32) -> f32 {
+        let (positive, base, linear) = (self.positive, self.bases[c], self.linear_fn(c));
+        move |v| {
+            let t = unblack(v, black);
+            if positive { t } else { linear(density(t, base)) }
+        }
+    }
+
     /// Render one channel of a frame to sRGB-encoded values.
     pub fn render(&self, c: usize, plane: &[f32], black: f32, tone: &Tone) -> Vec<f32> {
         let balance = if self.bases.len() == 3 { tone.balance[c] } else { 0.0 };
         let k = 2f32.powf(self.exposure + balance);
-        let base = self.bases[c];
-        let linear = self.linear_fn(c);
-        plane.par_iter().map(|&v| srgb_encode(shoulder(linear(density(unblack(v, black), base)) * k, tone.shoulder))).collect()
+        let scene = self.scene_fn(c, black);
+        plane.par_iter().map(|&v| srgb_encode(shoulder(scene(v) * k, tone.shoulder))).collect()
     }
 
     /// Render one channel scene-linear, before the tone curve: 1 at the
@@ -552,17 +611,15 @@ impl Analysis {
     pub fn render_scene(&self, c: usize, plane: &[f32], black: f32, tone: &Tone) -> Vec<f32> {
         let balance = if self.bases.len() == 3 { tone.balance[c] } else { 0.0 };
         let k = 2f32.powf(self.exposure + balance);
-        let base = self.bases[c];
-        let linear = self.linear_fn(c);
-        plane.par_iter().map(|&v| linear(density(unblack(v, black), base)) * k).collect()
+        let scene = self.scene_fn(c, black);
+        plane.par_iter().map(|&v| scene(v) * k).collect()
     }
 
     pub fn render_linear(&self, c: usize, plane: &[f32], black: f32, tone: &Tone) -> Vec<f32> {
         let balance = if self.bases.len() == 3 { tone.balance[c] } else { 0.0 };
         let k = 2f32.powf(balance);
-        let base = self.bases[c];
-        let linear = self.linear_fn(c);
-        plane.par_iter().map(|&v| (linear(density(unblack(v, black), base)) * k).max(0.0)).collect()
+        let scene = self.scene_fn(c, black);
+        plane.par_iter().map(|&v| (scene(v) * k).max(0.0)).collect()
     }
 
     fn result(&self, c: usize, data: Vec<f32>) -> BwResult {
@@ -621,6 +678,35 @@ pub fn invert_color(planes: [&[f32]; 3], w: usize, h: usize, p: &ColorParams) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Slides: brighter stays brighter and colors keep their ratios; the
+    /// roll's brightest parts come near white.
+    #[test]
+    fn slides_are_exposed_not_inverted() {
+        let (w, h) = (100, 100);
+        let red: Vec<f32> = (0..w * h).map(|i| 0.001 + 0.4 * (i % w) as f32 / w as f32).collect();
+        let blue: Vec<f32> = red.iter().map(|v| v / 2.0).collect();
+        let p = BwParams { positive: true, inset: 0.0, ..Default::default() };
+        let mut col = Collector::new(&[0.0; 3], 0.0);
+        col.add(&[&red, &red, &blue], w, h);
+        let a = col.analyze(&p, None);
+        assert!((1.2..1.6).contains(&a.exposure), "{}", a.exposure);
+        let (r, b) = (a.render_scene(0, &red, 0.0, &p.tone), a.render_scene(2, &blue, 0.0, &p.tone));
+        assert!(r[..w].windows(2).all(|v| v[1] > v[0]));
+        assert!(r.iter().zip(&b).all(|(r, b)| (r / b - 2.0).abs() < 1e-3));
+        // The scanner's black level is black.
+        assert_eq!(a.render(0, &[0.001], 0.001, &p.tone), [0.0]);
+        // Never darkened; a given exposure is kept.
+        assert_eq!(slide_stops(&p.tone, &[1.0; 10]), 0.0);
+        assert_eq!(slide_stops(&Tone { exposure: Some(-1.0), ..p.tone }, &red), -1.0);
+        // A darker frame, adapted: brighter than the roll, its balance kept.
+        let dark: Vec<f32> = red.iter().map(|v| v / 1.5).collect();
+        col.add(&[&red, &red, &blue], w, h);
+        col.add(&[&dark, &dark, &dark], w, h);
+        let roll = col.analyze(&p, None);
+        let own = col.adapt(&roll, &p, 1.0);
+        assert!(own[2].exposure > own[0].exposure + 0.4 && own[0].exposure == roll.exposure);
+    }
 
     /// A negative of a scene with luminances 0.01..1 (log ramp), exposed so
     /// that the shadows sit 0.1 above base, gamma 0.6, base 0.85.

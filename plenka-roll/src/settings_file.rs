@@ -24,9 +24,9 @@
 //! sets only what renders it alone ([`PER_FRAME`]); the analysis of the
 //! roll and its outputs are the roll's.
 
-use crate::settings::ConvertArgs;
+use crate::settings::{ConvertArgs, RollFilm};
 use anyhow::{bail, Context, Result};
-use clap::{Args, FromArgMatches};
+use clap::{Args, FromArgMatches, ValueEnum};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -40,6 +40,17 @@ const NOT_IN_FILE: &[&str] = &["contact", "roll", "settings"];
 /// `scan-frames`' detection): not a [`ConvertArgs`] flag, as `scan-frames`
 /// takes it with the detection's, but kept in the file for the crop.
 pub const FRAME_SIZE: &str = "frame-size";
+
+/// The roll's film, "negative" or "slide": like [`FRAME_SIZE`], given to
+/// `scan-frames` with the detection's options.
+pub const FILM: &str = "film";
+
+/// The roll's keys that are not [`ConvertArgs`] flags.
+const ROLL_ONLY: &[&str] = &[FRAME_SIZE, FILM];
+
+/// What slides default to, where negatives have other defaults: a slide
+/// has its own contrast and highlight roll-off already.
+const SLIDE_DEFAULTS: &[(&str, &str)] = &[("local", "0"), ("shoulder", "0.85")];
 
 /// The options a frame may set on its own: how it is loaded and rendered.
 pub const PER_FRAME: &[&str] = &[
@@ -96,7 +107,7 @@ impl Layer {
         let cmd = command();
         let mut layer = BTreeMap::new();
         for (key, value) in table {
-            if key == FRAME_SIZE {
+            if ROLL_ONLY.contains(&key.as_str()) {
                 if frame {
                     bail!("{place}: `{key}` is the roll's, not a frame's");
                 }
@@ -180,6 +191,13 @@ fn command() -> clap::Command {
     ConvertArgs::augment_args(clap::Command::new("settings").no_binary_name(true))
 }
 
+/// The conversion settings of slides, with the options `given`.
+pub fn slides(given: &Layer) -> Result<ConvertArgs> {
+    let mut file = SettingsFile::default();
+    file.roll.insert(FILM.into(), toml::Value::String("slide".into()));
+    Ok(file.resolve(given, "slides")?.roll)
+}
+
 impl Default for ConvertArgs {
     /// The command line's defaults.
     fn default() -> Self {
@@ -243,20 +261,28 @@ impl SettingsFile {
     /// The settings of the roll and of its frames, with `given` (the
     /// command line's options) over the file's roll settings.
     pub fn resolve(&self, given: &Layer, name: &str) -> Result<Resolved> {
-        let roll_layer = Layer::of_table(&self.roll, false, name)?.and(given);
+        let film = match self.roll.get(FILM) {
+            None => RollFilm::Negative,
+            Some(v) => v.as_str().and_then(|s| RollFilm::from_str(s, true).ok()).with_context(|| format!("{name}: `{FILM}` must be \"negative\" or \"slide\""))?,
+        };
+        let mut defaults = Layer::default();
+        if film == RollFilm::Slide {
+            defaults.0.extend(SLIDE_DEFAULTS.iter().map(|(k, v)| (k.to_string(), Some(vec![v.to_string()]))));
+        }
+        let roll_layer = defaults.and(&Layer::of_table(&self.roll, false, name)?).and(given);
         let frame_size = match self.roll.get(FRAME_SIZE) {
             None => None,
             Some(toml::Value::String(s)) => Some(crate::settings::parse_frame_size(s).map_err(|e| anyhow::anyhow!("{name}: `{FRAME_SIZE}`: {e}"))?),
             Some(_) => bail!("{name}: `{FRAME_SIZE}` must be text: \"135\", \"645\", \"60x70\"…"),
         };
         let mut roll = roll_layer.args(name)?;
-        roll.frame_size = frame_size;
+        (roll.frame_size, roll.film) = (frame_size, film);
         let mut frames = BTreeMap::new();
         for (&n, t) in &self.frames {
             let place = format!("{name} [frames.{n}]");
             let own = Layer::of_table(t, true, &place)?;
             let mut f = roll_layer.and(&own).without_switches_off(t).args(&place)?;
-            f.frame_size = frame_size;
+            (f.frame_size, f.film) = (frame_size, film);
             frames.insert(n, f);
         }
         Ok(Resolved { roll, frames })
@@ -345,6 +371,21 @@ dust = false
         let size = r.roll.frame_size.expect("a frame size");
         assert_eq!((size.along_mm, size.across_mm), (41.5, 56.0));
         assert_eq!(r.frames[&2].frame_size.map(|s| s.along_mm), Some(41.5));
+    }
+
+    #[test]
+    fn slides_have_their_own_defaults() {
+        let of = |text: &str, flags: &[&str]| SettingsFile::parse(text, "f").unwrap().resolve(&given(flags), "f").unwrap();
+        let r = of("film = \"slide\"\n[frames.2]\nexposure = 1", &[]);
+        assert_eq!((r.roll.film, r.roll.local, r.roll.shoulder), (RollFilm::Slide, 0.0, 0.85));
+        assert_eq!((r.frames[&2].film, r.frames[&2].local), (RollFilm::Slide, 0.0));
+        // The file's and the command line's values over them.
+        assert_eq!(of("film = \"slide\"\nlocal = 0.3", &["--shoulder", "0.5"]).roll.local, 0.3);
+        assert_eq!(of("film = \"slide\"\nlocal = 0.3", &["--shoulder", "0.5"]).roll.shoulder, 0.5);
+        assert_eq!(of("film = \"negative\"", &[]).roll.local, 0.5);
+        let err = |text: &str| SettingsFile::parse(text, "f").unwrap_err().to_string();
+        assert!(err("film = \"velvia\"").contains("\"slide\""));
+        assert!(err("[frames.2]\nfilm = \"slide\"").contains("`film` is the roll's"));
     }
 
     #[test]

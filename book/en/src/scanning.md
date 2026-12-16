@@ -10,8 +10,8 @@ plenka scan-frames --film color --ice --convert -o roll1/
 # B&W negatives, with dust removal
 plenka scan-frames --film bw --convert --dust -o roll2/
 
-# Slides: frames only, no conversion
-plenka scan-frames --film slide -o slides/
+# Slides
+plenka scan-frames --film slide --ice --convert -o slides/
 ```
 
 > [!TIP]

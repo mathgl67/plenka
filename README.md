@@ -39,7 +39,8 @@ What it does:
   remove dust and scratches on color film;
 - converts B&W and color negatives to positives (film base and orange
   mask removed, per-channel contrast, automatic exposure with a highlight
-  shoulder), one rendering for the whole roll;
+  shoulder), one rendering for the whole roll; slides are exposed, not
+  inverted;
 - removes dust from B&W scans (no infrared there: silver blocks it);
 - writes TIFFs with an embedded sRGB (or gray) ICC profile.
 

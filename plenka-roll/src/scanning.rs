@@ -8,7 +8,8 @@ use crate::device::{select, session};
 use crate::files::{frame_number, ir_path, roll_prefix, scanned_frames};
 use crate::imageops::{plane, reduce, to_gray};
 use crate::output::{write_annotated, write_scan, write_tiff};
-use crate::settings::{AreaMm, ConvertArgs, DetectArgs, FilmArg, FilmSourceArg, FirstArg, GammaArg, ModeArg, OutFormat, ScanArgs, ScanFramesArgs, SourceArg};
+use crate::settings::{AreaMm, ConvertArgs, DetectArgs, FilmArg, FilmSourceArg, FirstArg, GammaArg, ModeArg, OutFormat, ScanArgs, RollFilm, ScanFramesArgs, SourceArg};
+use crate::settings_file::{SettingsFile, FILE_NAME, FILM};
 use crate::progress::{Cancelled, Event, Report};
 use crate::tiff;
 use anyhow::{bail, Context, Result};
@@ -237,9 +238,6 @@ pub fn scan_frames(a: ScanFramesArgs, r: &dyn Report) -> Result<()> {
     if a.convert && a.gamma != GammaArg::Linear {
         bail!("--convert needs linear scans: --gamma 1.0");
     }
-    if a.convert && a.detect.film == FilmArg::Slide {
-        bail!("--convert is for negatives so far");
-    }
     check_scan_options(a.source.source(), Some(a.detect.film), a.mode, a.ice)?;
     let scanner = select(a.device.get(), r)?;
     check_frames_request(scanner.model, &a)?;
@@ -285,7 +283,7 @@ fn film_source(a: &ScanFramesArgs) -> Source {
 pub fn preview_request(a: &ScanFramesArgs) -> ScanRequest {
     ScanRequest {
         source: film_source(a),
-        color: if a.detect.film == FilmArg::Color { ColorFormat::Rgb48 } else { ColorFormat::Gray16 },
+        color: if a.detect.film != FilmArg::Bw { ColorFormat::Rgb48 } else { ColorFormat::Gray16 },
         resolution: a.preview_resolution,
         gamma: plenka_epson::esci::job::gamma::LINEAR,
         film_type: a.detect.film.film_type(),
@@ -313,7 +311,7 @@ pub struct Preview {
     pub image: Image,
     /// Found at [`DETECTION_DPI`], in its pixels.
     pub detection: filmscan::frames::Detection,
-    /// Measured on the holder (color film), when `--black` is not given.
+    /// Measured on the holder (color film, slides), when `--black` is not given.
     pub black: Option<[f32; 3]>,
     /// Where the preview and its annotated copy were written.
     pub path: PathBuf,
@@ -349,7 +347,7 @@ pub fn preview(s: &mut dyn Scanner, a: &ScanFramesArgs, prefix: &str, batch: &st
     write_annotated(small, &detection, &annotated)?;
     // On the glass, no opaque holder reads the scanner's black.
     let holder = a.source == FilmSourceArg::Holder;
-    let black = if holder && a.detect.film == FilmArg::Color && a.convert_args.black.is_none() { holder_black(small, &detection) } else { None };
+    let black = if holder && a.detect.film != FilmArg::Bw && a.convert_args.black.is_none() { holder_black(small, &detection) } else { None };
     if let Some(b) = black {
         r.line(format!("black level from the holder: {:.4},{:.4},{:.4}", b[0], b[1], b[2]));
     }
@@ -413,6 +411,26 @@ pub fn scan_frame(
     Ok(frame)
 }
 
+/// Slides are recorded in the roll's settings, so that `convert` and the
+/// interface do not invert them: in a roll's own folder (`-o dir/`), as
+/// elsewhere other rolls may lie next to the scans.
+fn keep_film(a: &ScanFramesArgs, prefix: &str, r: &dyn Report) -> Result<()> {
+    let dir = std::path::Path::new(prefix).parent().unwrap_or(std::path::Path::new(""));
+    if !(a.output.ends_with(['/', '\\']) || std::path::Path::new(&a.output).is_dir()) {
+        r.line("note: to convert these slides later, give `convert` --film slide".to_string());
+        return Ok(());
+    }
+    let path = dir.join(FILE_NAME);
+    let text = if path.exists() { std::fs::read_to_string(&path)? } else { String::new() };
+    if SettingsFile::parse(&text, &path.display().to_string())?.roll.contains_key(FILM) {
+        return Ok(());
+    }
+    // First, before any table; the rest of the file as it is.
+    std::fs::write(&path, format!("{FILM} = \"slide\"\n{text}")).with_context(|| format!("write {}", path.display()))?;
+    r.line(format!("Slides: recorded in {}", path.display()));
+    Ok(())
+}
+
 /// `scan-frames` on an open scanner, options already checked: [`preview`],
 /// then [`scan_frame`] for each frame found, then the conversion
 /// (`--convert`). `scanner`: its model name, recorded in each frame's
@@ -436,6 +454,7 @@ pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option
     }
     let mut conv = a.convert_args.clone();
     conv.frame_size = detect.frame_size;
+    conv.film = detect.film.roll();
     conv.black = conv.black.or(preview.black);
     if a.dry_run {
         return Ok(Vec::new());
@@ -445,6 +464,9 @@ pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option
     // A scan is never overwritten: a second batch must say where it goes.
     if let Some(p) = (0..areas.len() as u32).map(|i| frame_path(first + i)).find(|p| p.exists()) {
         bail!("{} already exists: for the next batch of the roll use --first next (or a number), or remove the old scans", p.display());
+    }
+    if conv.film == RollFilm::Slide {
+        keep_film(a, prefix, r)?;
     }
     if first > 1 {
         r.line(format!("Frames {first} to {} of the roll", first + areas.len() as u32 - 1));
@@ -648,6 +670,28 @@ mod tests {
         run(&["--first", "11", "--dry-run"]).unwrap();
         assert!(d.join("roll-preview-11.tiff").exists());
         assert!(crate::testcli::ScanFrames::try_parse_from(["plenka", "--first", "0"]).is_err());
+    }
+
+    /// Slides in a roll's own folder are recorded in its settings, the
+    /// rest of the file as it was; a lone prefix writes no settings.
+    #[test]
+    fn slides_are_recorded_in_the_roll() {
+        let d = tmp_dir("slide-film");
+        let dir = d.join("roll");
+        std::fs::create_dir(&dir).unwrap();
+        let file = dir.join(FILE_NAME);
+        let keep = |output: String| {
+            let a = scan_frames_args(&["--film", "slide", "-o", &output]);
+            keep_film(&a, &roll_prefix(&a.output).unwrap(), &Stderr).unwrap();
+        };
+        keep(dir.join("lone").display().to_string());
+        assert!(!file.exists());
+        std::fs::write(&file, "# mine\nlocal = 0.2\n\n[frames.2]\nlocal = 0.1\n").unwrap();
+        keep(format!("{}/", dir.display()));
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(text, "film = \"slide\"\n# mine\nlocal = 0.2\n\n[frames.2]\nlocal = 0.1\n");
+        keep(format!("{}/", dir.display()));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
     }
 
     #[test]

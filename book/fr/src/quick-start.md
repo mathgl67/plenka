@@ -9,7 +9,7 @@ Epson Scan).
 1. Lancez `plenka-gui` sans dossier : il s'ouvre sur **Numériser**.
 2. **Parcourir…** pour choisir ou créer le dossier du rouleau, par exemple
    `2026-014/`.
-3. Réglez **Film** (Négatif N&B ou Négatif couleur),
+3. Réglez **Film** (Négatif couleur, Négatif N&B ou Diapositive),
    **Format** (`135`, `6x7`… ou `auto`), la **Résolution**, et le
    **Nettoyage infrarouge** pour le film couleur.
 4. **Aperçu** : le porte-film est numérisé à 100 dpi et les vues trouvées y
@@ -43,7 +43,7 @@ Autres films :
 
 ```sh
 plenka scan-frames --film bw --convert --dust -o rouleau2/   # N&B, poussières retirées
-plenka scan-frames --film slide -o diapos/                   # diapositives : scans seulement
+plenka scan-frames --film slide --convert -o diapos/         # diapositives
 ```
 
 ## Plus tard

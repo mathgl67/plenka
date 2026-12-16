@@ -79,14 +79,15 @@ struct Shown {
 type Key = (Film, bool, String);
 
 /// A frame scanned: its file, whether it is the batch's first, the roll's
-/// folder, the black level of its holder, and the frame format chosen (not
-/// "auto").
+/// folder, the black level of its holder, the frame format chosen (not
+/// "auto"), and whether it is a slide.
 pub struct Scanned {
     pub path: PathBuf,
     pub first: bool,
     pub dir: PathBuf,
     pub black: Option<[f32; 3]>,
     pub frame_size: Option<String>,
+    pub slide: bool,
 }
 
 /// The scan's settings the interface keeps between runs.
@@ -275,13 +276,11 @@ impl ScanScreen {
                     *percent = p;
                 }
             }
-            // Slides stay scans: the roll's conversion is for negatives.
-            Msg::FrameScanned(_) if self.film == Film::Slide => {}
             Msg::FrameScanned(path) => {
                 let first = matches!(self.job, Some(Job::Frames { at: 0, .. }));
                 let dir = PathBuf::from(self.folder.trim());
                 let frame_size = (self.frame_size != "auto").then(|| self.frame_size.clone());
-                return Ok(Some(Scanned { path, first, dir, black: self.black, frame_size }));
+                return Ok(Some(Scanned { path, first, dir, black: self.black, frame_size, slide: self.film == Film::Slide }));
             }
             Msg::ScanDone(r) => {
                 let started = match self.job.take() {
@@ -290,11 +289,7 @@ impl ScanScreen {
                 };
                 match r {
                     Ok(()) => {
-                        self.status = Some(Ok(if self.film == Film::Slide {
-                            tr!("{} slides scanned, as linear TIFFs (dark on screen): plenka does not convert slides yet", self.areas.len())
-                        } else {
-                            tr!("{} frames scanned", self.areas.len())
-                        }));
+                        self.status = Some(Ok(tr!("{} frames scanned", self.areas.len())));
                         // The next batch goes on after these.
                         (self.shown, self.areas, self.prefix) = (None, Vec::new(), None);
                     }
@@ -397,7 +392,7 @@ impl ScanScreen {
                     for f in Film::ALL {
                         ui.selectable_value(&mut self.film, f, f.name());
                     }
-                }).response.labelled_by(combo_label.id).on_hover_text(tr!("Slides are scanned only: plenka does not convert them yet"));
+                }).response.labelled_by(combo_label.id);
                 ui.end_row();
                 let combo_label = ui.label(tr!("Film on"));
                 egui::ComboBox::from_id_salt("source")
@@ -671,18 +666,5 @@ mod tests {
             let a = s.args("roll/roll").unwrap();
             assert!(a.detect.film == arg && a.mode == mode && a.ice == ice, "{film:?}");
         }
-    }
-
-    /// Slides do not open a roll, which would turn them into negatives.
-    #[test]
-    fn slides_stay_scans() {
-        let ctx = egui::Context::default();
-        let mut s = ScanScreen::new(work::usb_scanner());
-        s.film = Film::Slide;
-        s.areas = vec![(0.0, 0.0, 24.0, 36.0)];
-        s.job = Some(Job::Frames { at: 0, count: 1, percent: 0.0 });
-        assert!(matches!(s.receive(Msg::FrameScanned("a-01.tiff".into()), &ctx), Ok(None)));
-        assert!(matches!(s.receive(Msg::ScanDone(Ok(())), &ctx), Ok(None)));
-        assert!(matches!(&s.status, Some(Ok(t)) if t.starts_with("1 slides scanned")));
     }
 }

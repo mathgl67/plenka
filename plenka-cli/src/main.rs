@@ -45,9 +45,9 @@ enum Command {
         #[arg(long)]
         annotate: Option<PathBuf>,
     },
-    /// Convert negative scans (linear TIFFs, B&W or color) to positives
+    /// Convert scans (linear TIFFs) to positives: negatives, B&W or color, and slides
     Convert {
-        /// Linear negative scans; several are converted as one roll.
+        /// Linear scans; several are converted as one roll.
         /// <name>-ir.tiff next to a color scan is used as its infrared pass;
         /// files named *-ir.tiff, *-positive.* or *-positive-<PX>.* are
         /// skipped
@@ -65,6 +65,10 @@ enum Command {
         /// roll has too few frames to measure it
         #[arg(long, value_parser = settings::parse_frame_size, help_heading = "Geometry")]
         frame_size: Option<filmscan::frames::FrameSize>,
+        /// The film: negative, inverted, or slide, only exposed (default:
+        /// `film` in plenka.toml, else negative)
+        #[arg(long, value_enum)]
+        film: Option<settings::RollFilm>,
         #[command(flatten)]
         convert: ConvertArgs,
     },
@@ -190,7 +194,13 @@ fn run() -> Result<()> {
             Ok(())
         }
         Command::Scan(a) => scanning::scan_command(&a, 0, None, r),
-        Command::ScanFrames(a) => scanning::scan_frames(a, r),
+        Command::ScanFrames(mut a) => {
+            if a.detect.film == FilmArg::Slide {
+                let given = matches.subcommand_matches("scan-frames").map(plenka_roll::settings_file::Layer::given).unwrap_or_default();
+                a.convert_args = plenka_roll::settings_file::slides(&given)?;
+            }
+            scanning::scan_frames(a, r)
+        }
         Command::Frames { preview, detect, annotate } => {
             let img = tiff::read(&preview).with_context(|| format!("read {}", preview.display()))?;
             let det = scanning::frames_in(&img, &detect);
@@ -201,10 +211,10 @@ fn run() -> Result<()> {
             }
             Ok(())
         }
-        Command::Convert { inputs, output, no_ice, frame_size, mut convert } => {
+        Command::Convert { inputs, output, no_ice, frame_size, film, mut convert } => {
             convert.frame_size = frame_size;
             let given = matches.subcommand_matches("convert").map(plenka_roll::settings_file::Layer::given).unwrap_or_default();
-            convert::convert_files(inputs, output, no_ice, &convert, &given, r)
+            convert::convert_files(inputs, output, no_ice, film, &convert, &given, r)
         }
         Command::Dust { input, output, mask, dust } => {
             let img = tiff::read(&input).with_context(|| format!("read {}", input.display()))?;

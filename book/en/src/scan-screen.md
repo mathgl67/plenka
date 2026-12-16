@@ -12,7 +12,7 @@ table as the frames come in.
 | Setting | |
 |---|---|
 | **Folder** | the roll's folder; **Browse…** chooses or creates it. The screen shows the scans' names and the frame this batch starts at |
-| **Film** | color negative, B&W negative or slide. Slides are scanned only, to linear TIFFs (dark on screen): plenka does not convert them yet, and they do not open on the light table |
+| **Film** | color negative, B&W negative or slide |
 | **Film on** | **Holder**, or **Glass** for 8x10 and other sheets laid on the glass (focused on the glass, no infrared cleaning) |
 | **Format** | the film's frame format (`135`, `half`, `645`, `6x7`, `4x5`…) or `auto`: see [frame sizes](scanning.md#frame-size) |
 | **Resolution** | of the frame scans; 2400 dpi by default. Choose one in the list, or type any other beside it |

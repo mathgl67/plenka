@@ -13,7 +13,7 @@ use super::{keys, round, slider, value_text, App, Target};
 use eframe::egui;
 use plenka_roll::convert;
 use plenka_roll::settings::{self, ColorSpaceArg, ConvertArgs, OutFormat};
-use plenka_roll::settings_file::{FRAME_SIZE, PER_FRAME};
+use plenka_roll::settings_file::{FILM, FRAME_SIZE, PER_FRAME};
 use std::ops::RangeInclusive;
 
 /// How a setting is edited.
@@ -41,6 +41,9 @@ enum When {
     Gray,
     /// Scans with an infrared pass.
     Infrared,
+    /// Negatives: slides are not analysed.
+    Negative,
+    ColorNegative,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -79,6 +82,9 @@ fn rotations() -> Vec<&'static str> {
 fn auto_none() -> Vec<&'static str> {
     vec!["auto", "none"]
 }
+fn films() -> Vec<&'static str> {
+    vec!["negative", "slide"]
+}
 fn frame_sizes() -> Vec<&'static str> {
     std::iter::once("auto").chain(filmscan::frames::FRAME_SIZES.iter().map(|f| f.0)).collect()
 }
@@ -101,15 +107,16 @@ const CONTROLS: &[Control] = &[
     control("mirror", "Mirror", G::Geometry, W::Always, K::Switch(|a| a.mirror), "Left-right, before rotating (film scanned emulsion side up)"),
     control("crop", "Crop", G::Geometry, W::Always, K::Choice(auto_none, "auto"), "auto: the picture alone, without the film's rebate and the holder"),
     control("deskew", "Straighten", G::Geometry, W::Always, K::Choice(auto_none, "auto"), "auto: the picture's edges made straight"),
+    control(FILM, "Film", G::Geometry, W::Always, K::Choice(films, "negative"), "negative: inverted; slide: the film's own colors, only exposed"),
     control(FRAME_SIZE, "Frame size", G::Geometry, W::Always, K::Choice(frame_sizes, "auto"), "The picture size for the crop when the roll has too few frames to measure it"),
     control("sharpen", "Sharpen", G::Sharpness, W::Always, K::Number(0.0..=2.0, 0.05, |a| a.sharpen), "Detail added: 0 off, 0.5 moderate, 1 doubled (not on DNG)"),
     control("grain", "Grain", G::Sharpness, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.grain), "Soften the luminance grain (edges kept)"),
     control("color-noise", "Color noise", G::Sharpness, W::Color, K::Number(0.0..=1.0, 0.02, |a| a.color_noise), "Remove the color speckle of the grain"),
     control("dust", "Dust specks", G::Cleaning, W::Gray, K::Switch(|a| a.dust), "Remove dust specks (B&W film, which has no infrared cleaning)"),
-    control("film-gamma", "Film gamma", G::Advanced, W::Always, K::Number(0.3..=1.2, 0.01, |a| a.film_gamma), "Film contrast: about 0.55-0.7 for normal development (lower: more contrast)"),
-    control("neutral-mids", "Neutral mids", G::Advanced, W::Color, K::Number(0.0..=1.0, 0.02, |a| a.neutral_mids), "How much the near-gray midtones are made neutral (removes a cast); 0: off"),
-    control("black-clip", "Black clip %", G::Advanced, W::Always, K::Number(0.0..=2.0, 0.05, |a| a.black_clip as f32), "Percent of pixels clipped to black"),
-    control("white-clip", "White clip %", G::Advanced, W::Always, K::Number(0.0..=2.0, 0.05, |a| a.white_clip as f32), "Percent of pixels clipped to white"),
+    control("film-gamma", "Film gamma", G::Advanced, W::Negative, K::Number(0.3..=1.2, 0.01, |a| a.film_gamma), "Film contrast: about 0.55-0.7 for normal development (lower: more contrast)"),
+    control("neutral-mids", "Neutral mids", G::Advanced, W::ColorNegative, K::Number(0.0..=1.0, 0.02, |a| a.neutral_mids), "How much the near-gray midtones are made neutral (removes a cast); 0: off"),
+    control("black-clip", "Black clip %", G::Advanced, W::Negative, K::Number(0.0..=2.0, 0.05, |a| a.black_clip as f32), "Percent of pixels clipped to black"),
+    control("white-clip", "White clip %", G::Advanced, W::Negative, K::Number(0.0..=2.0, 0.05, |a| a.white_clip as f32), "Percent of pixels clipped to white"),
     control("adapt", "Adapt frames", G::Advanced, W::Always, K::Number(0.0..=1.0, 0.05, |a| a.adapt), "How far each frame departs from the roll's analysis towards its own (not with Each frame alone)"),
     control("per-frame", "Each frame alone", G::Advanced, W::Always, K::Switch(|a| a.per_frame), "Analyse each frame alone (its own film base, black and white points, contrast, exposure, crop and orientation) instead of the roll as a whole: for frames of different films or test strips"),
     control("sharpen-radius", "Sharpen µm", G::Advanced, W::Always, K::Number(2.0..=40.0, 1.0, |a| a.sharpen_radius), "Sharpening radius on the film, µm (the V850 resolves about 10)"),
@@ -122,7 +129,7 @@ const CONTROLS: &[Control] = &[
     control("dust-warn", "Dusty over %", G::Advanced, W::Infrared, K::Number(0.0..=10.0, 0.1, |a| a.dust_warn as f32), "Mark frames with more than this percent repaired by infrared (clean rolls: 0.2-0.6); 0: off"),
     control("dust-warn-specks", "Dusty over /cm²", G::Advanced, W::Gray, K::Number(0.0..=100.0, 1.0, |a| a.dust_warn_specks as f32), "Mark frames with more specks removed per cm² (clean rolls: about 5); 0: off"),
     control("black", "Black level", G::Advanced, W::Color, K::Text(black, "r,g,b"), "What the opaque holder reads, measured on the preview when scanned here"),
-    control("base", "Film base", G::Advanced, W::Always, K::Text(base, "measured"), "Film base transmission: one value (B&W) or r,g,b; empty: measured on the roll"),
+    control("base", "Film base", G::Advanced, W::Negative, K::Text(base, "measured"), "Film base transmission: one value (B&W) or r,g,b; empty: measured on the roll"),
 ];
 
 /// The exposure sliders' range, stops.
@@ -137,6 +144,8 @@ fn t_value(v: &str) -> String {
     match v {
         "auto" => tr!("auto").to_string(),
         "none" => tr!("none").to_string(),
+        "negative" => tr!("negative").to_string(),
+        "slide" => tr!("slide").to_string(),
         other => other.to_string(),
     }
 }
@@ -190,7 +199,7 @@ fn weak(ui: &mut egui::Ui) {
 }
 
 /// Settings the frames' measurement depends on: they are measured again.
-pub(super) const REMEASURE: &[&str] = &["crop", "deskew", "ice-width", "ice-threshold", "black"];
+pub(super) const REMEASURE: &[&str] = &["crop", "deskew", "ice-width", "ice-threshold", "black", FILM];
 
 /// The key of a text being typed: the roll's (`frame` None) or a frame's.
 pub(super) fn text_key(frame: Option<u32>, key: &str) -> String {
@@ -206,6 +215,7 @@ struct Film {
     /// Color or B&W, once a frame is measured.
     color: Option<bool>,
     infrared: bool,
+    slide: bool,
 }
 
 impl Film {
@@ -213,8 +223,10 @@ impl Film {
         match w {
             When::Always => true,
             When::Color => self.color != Some(false),
-            When::Gray => self.color != Some(true),
+            When::Gray => !self.slide && self.color != Some(true),
             When::Infrared => self.infrared,
+            When::Negative => !self.slide,
+            When::ColorNegative => !self.slide && self.color != Some(false),
         }
     }
 }
@@ -243,7 +255,7 @@ impl App {
 
     fn film(&self) -> Film {
         let color = self.frames.iter().find_map(|f| f.measured.as_ref()).map(|m| m.samples.channels() == 3);
-        Film { color, infrared: self.infrared }
+        Film { color, infrared: self.infrared, slide: self.resolved.as_ref().is_ok_and(|r| r.roll.film == settings::RollFilm::Slide) }
     }
 
     /// A setting's text as the file has it: the frame's own, else the
@@ -536,7 +548,7 @@ impl App {
         let mut changed = None;
         // Its rows depend on the film: a grid of their own (a grid keeps
         // its rows' heights).
-        egui::Grid::new(("roll", film.color)).num_columns(3).show(ui, |ui| {
+        egui::Grid::new(("roll", film.color, film.slide)).num_columns(3).show(ui, |ui| {
             for &(group, name) in GROUPS {
                 if !CONTROLS.iter().any(|c| c.group == group && film.shows(c.when)) {
                     continue;
@@ -580,7 +592,7 @@ impl App {
             }
         });
         egui::CollapsingHeader::new(tr!("Advanced")).id_salt("roll-advanced").show(ui, |ui| {
-            egui::Grid::new(("roll-advanced-grid", film.color)).num_columns(3).show(ui, |ui| {
+            egui::Grid::new(("roll-advanced-grid", film.color, film.slide)).num_columns(3).show(ui, |ui| {
                 changed = self.roll_rows(ui, &roll, film, Group::Advanced).or(changed);
             });
         });
@@ -845,7 +857,7 @@ impl App {
         }
         let frame_exposure = self.frame_exposure(i, roll_exposure);
         let mut changed = None;
-        egui::Grid::new(("frame", film.color)).num_columns(2).show(ui, |ui| {
+        egui::Grid::new(("frame", film.color, film.slide)).num_columns(2).show(ui, |ui| {
             let mut on = own.contains_key("exposure");
             let mut stops = fa.exposure.0.filter(|_| on).unwrap_or(frame_exposure);
             let check = self.own_box(ui, "exposure", tr!("Exposure"), &mut on, t(OWN));
@@ -871,7 +883,7 @@ impl App {
             changed = self.frame_rows(ui, i, &fa, film, |c| c.group != Group::Advanced).or(changed);
         });
         egui::CollapsingHeader::new(tr!("Advanced")).id_salt("frame-advanced").show(ui, |ui| {
-            egui::Grid::new(("frame-advanced-grid", film.color)).num_columns(2).show(ui, |ui| {
+            egui::Grid::new(("frame-advanced-grid", film.color, film.slide)).num_columns(2).show(ui, |ui| {
                 changed = self.frame_rows(ui, i, &fa, film, |c| c.group == Group::Advanced).or(changed);
             });
         });

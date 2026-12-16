@@ -455,7 +455,7 @@ fn frames_join_the_roll_as_they_are_scanned() {
     let before = h.state().measure_round;
     std::fs::rename(&kept, &later).unwrap();
     let ctx = h.ctx.clone();
-    let scanned = |first, black| Scanned { path: later.clone(), first, dir: d.clone(), black, frame_size: None };
+    let scanned = |first, black| Scanned { path: later.clone(), first, dir: d.clone(), black, frame_size: None, slide: first };
     h.state_mut().scanned(&ctx, scanned(false, None));
     assert_eq!(h.state().frames.len(), 3);
     settle(&mut h);
@@ -470,6 +470,9 @@ fn frames_join_the_roll_as_they_are_scanned() {
     assert_eq!(h.state().settings.roll.get("black").and_then(|v| v.as_str()), Some("0.00100,0.00100,0.00100"));
     let file = SettingsFile::load(&d.join(FILE_NAME)).unwrap();
     assert!(file.roll.contains_key("black"));
+    // Slides are not inverted.
+    assert_eq!(file.roll.get("film").and_then(|v| v.as_str()), Some("slide"));
+    assert_eq!(h.state().resolved.as_ref().unwrap().roll.film, plenka_roll::settings::RollFilm::Slide);
     settle(&mut h);
     assert!(h.state().measure_round > before);
     std::fs::remove_dir_all(&d).unwrap();

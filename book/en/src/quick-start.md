@@ -8,7 +8,7 @@ nothing else using it (quit VueScan or Epson Scan).
 1. Start `plenka-gui` without a folder: it opens on **Scan**.
 2. **Browse…** to choose or create the roll's folder, for example
    `2026-014/`.
-3. Set **Film** (B&W negative or color negative), **Format** (`135`,
+3. Set **Film** (color negative, B&W negative or slide), **Format** (`135`,
    `6x7`… or `auto`), the **Resolution**, and **Infrared cleaning** for
    color film.
 4. **Preview**: the holder is scanned at 100 dpi and the frames found are
@@ -39,7 +39,7 @@ Other films:
 
 ```sh
 plenka scan-frames --film bw --convert --dust -o roll2/   # B&W, dust removed
-plenka scan-frames --film slide -o slides/                # slides: scans only
+plenka scan-frames --film slide --convert -o slides/      # slides
 ```
 
 ## Later

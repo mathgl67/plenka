@@ -117,6 +117,11 @@ Five crates (Cargo workspace):
   - `Collector::adapt` (`--adapt`) gives each frame bounded black/white
     points and exposure around the roll's, measured against the median
     frame.
+  - Slides (`BwParams::positive`, from `ConvertArgs::film`, key `film` of
+    plenka.toml): no inversion, only a roll exposure (`slide_stops`);
+    `SLIDE_DEFAULTS` (settings_file.rs) replace some defaults; crop and
+    deskew look for dark film around the picture (`Film::Positive`). Colors
+    not tuned yet: no scan made with `--film slide` to compare.
 - **`ice`:** infrared defect mask with crosstalk compensation, and
   inpainting.
 - **`deskew`:** `--deskew auto`: per side, the straight edges most 1 mm
@@ -225,7 +230,7 @@ a library (the GUI is to use it too).
   `convert`'s long option names, parsed by the same clap parsers
   (`Layer` → tokens → `ConvertArgs`; `ConvertArgs::default()` is the
   same). Defaults < file < command line (`Layer::given`) < `[frames.N]`
-  (`PER_FRAME` keys only), resolved into `RollFrame::args`. One key is
+  (`PER_FRAME` keys only), resolved into `RollFrame::args`. Two keys (with `film`) are
   not a `ConvertArgs` flag: `frame-size` (`FRAME_SIZE`, the roll's,
   into `ConvertArgs::frame_size`), as `scan-frames` takes `--frame-size`
   with the detection's.
