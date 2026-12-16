@@ -1,0 +1,13 @@
+# cargo deny check advisories (.github/workflows/audit.yml): the
+# dependencies of Cargo.lock against the RustSec database.
+
+[advisories]
+# Known vulnerabilities and unsound code always fail. An unmaintained
+# crate fails only if plenka depends on it directly: the others are not
+# ours to replace.
+unmaintained = "workspace"
+unsound = "all"
+yanked = "warn"
+# An advisory that does not concern plenka goes here, with the reason:
+# { id = "RUSTSEC-0000-0000", reason = "..." }
+ignore = []

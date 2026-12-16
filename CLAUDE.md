@@ -407,6 +407,8 @@ tests, VueScan comparisons). Only the READMEs, `filetable.py`,
   a synthetic roll; update its hashes only for an intended rendering
   change, after checking it on these rolls. The hashes are checked on
   Linux only: macOS and Windows maths libraries differ in the last bit.
+- **Audit** (`.github/workflows/audit.yml`, `deny.toml`): `cargo deny check
+  advisories` (RustSec) when the dependencies change and every Monday.
 - **Nightly:** `gh workflow run release.yml` on main replaces the public
   `nightly` prerelease (`plenka_roll::VERSION` then has the commit).
 - **CI** (`.github/workflows/ci.yml`): build and tests on Linux, macOS
