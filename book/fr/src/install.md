@@ -6,6 +6,12 @@ Chaque [version sur GitHub](https://github.com/mathgl67/plenka/releases) a
 des archives pour Linux (x86_64), macOS (Apple Silicon) et Windows
 (x86_64), avec les deux programmes, `plenka` et `plenka-gui`.
 
+Pour essayer la suite, la
+[nightly](https://github.com/mathgl67/plenka/releases/tag/nightly) a les
+mêmes archives, compilées depuis la branche principale et moins éprouvées.
+`plenka --version`, ou le menu **?** de l'interface, montre la version et
+le commit de la nightly : donnez-les en signalant un problème.
+
 Pour les compiler depuis les sources (Rust 1.96 ou plus récent),
 installez-les depuis crates.io :
 

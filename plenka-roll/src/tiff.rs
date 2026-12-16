@@ -129,7 +129,7 @@ pub fn write_scan(w: impl Write, img: &Image, meta: &ScanMeta) -> io::Result<()>
         (283, Val::Rational(vec![(img.resolution, 1)])),
         (284, Val::Short(vec![1])),
         (296, Val::Short(vec![2])),
-        (305, Val::Ascii(format!("plenka {}", env!("CARGO_PKG_VERSION")))),
+        (305, Val::Ascii(format!("plenka {}", crate::VERSION))),
     ];
     if let Some(m) = &meta.scanner {
         tags.push((271, Val::Ascii("Epson".into())));
@@ -415,7 +415,7 @@ pub fn write_dng(w: impl Write, width: u32, height: u32, channels: u32, data: &[
         (283, Val::Rational(vec![(dpi, 1)])),
         (284, Val::Short(vec![1])),
         (296, Val::Short(vec![2])),
-        (305, Val::Ascii(format!("plenka {}", env!("CARGO_PKG_VERSION")))),
+        (305, Val::Ascii(format!("plenka {}", crate::VERSION))),
         (50706, Val::Byte(vec![1, 4, 0, 0])), // DNGVersion
         (50707, Val::Byte(vec![1, 1, 0, 0])), // DNGBackwardVersion
         (50708, Val::Ascii("plenka film scan".into())), // UniqueCameraModel

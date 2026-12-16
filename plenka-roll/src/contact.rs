@@ -343,7 +343,7 @@ fn blocks(roll: &Roll, tiles: &[Tile], command: &str, scale: f64, width: f64) ->
     facts.extend(distinct(tiles.iter().map(|t| format!("{} dpi", t.dpi)).collect()));
     let scale = if scale >= 0.999 { "1:1".to_string() } else { format!("{:.2}", scale).replace('.', if lang == Lang::Fr { "," } else { "." }) };
     facts.push(format!("{} {scale}", word(lang, "scale", "échelle")));
-    facts.push(format!("plenka {}", env!("CARGO_PKG_VERSION")));
+    facts.push(format!("plenka {}", crate::VERSION));
     let footer = vec![
         (FOOTER, wrap(&[(false, facts.join("  ·  "))], FOOTER, width)),
         (FOOTER, wrap(&[(false, command.to_string())], FOOTER, width)),

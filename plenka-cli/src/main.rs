@@ -13,7 +13,7 @@ use plenka_roll::output::*;
 use plenka_roll::{convert, device, imageops, scanning, settings, tiff};
 
 #[derive(Parser)]
-#[command(name = "plenka", version, about = "Open-source film scanning tool")]
+#[command(name = "plenka", version = plenka_roll::VERSION, about = "Open-source film scanning tool")]
 struct Cli {
     #[command(subcommand)]
     command: Command,

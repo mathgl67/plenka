@@ -183,7 +183,7 @@ pub fn write(mut w: impl Write, page: Page, title: &str) -> io::Result<()> {
     content.extend_from_slice(page.content.as_bytes());
     content.extend_from_slice(b"\nendstream");
     objects.push(content);
-    objects.push(format!("<< /Title {} /Producer (plenka {}) >>", info_string(title), env!("CARGO_PKG_VERSION")).into_bytes());
+    objects.push(format!("<< /Title {} /Producer (plenka {}) >>", info_string(title), crate::VERSION).into_bytes());
     for img in page.images {
         let space = if img.channels == 1 { "DeviceGray" } else { "DeviceRGB" };
         let mut o = format!(

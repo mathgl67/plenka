@@ -38,6 +38,14 @@ pub mod tiff;
 pub mod v600;
 pub mod xmp;
 
+/// plenka's version, as the programs show it and the files record it. A
+/// nightly build (`.github/workflows/release.yml`) sets `PLENKA_VERSION`,
+/// with its commit: "0.2.0 (3d401f4)".
+pub const VERSION: &str = match option_env!("PLENKA_VERSION") {
+    Some(v) => v,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 /// Parsers for the settings alone, as the command line reads them, for
 /// the tests.
 #[cfg(test)]

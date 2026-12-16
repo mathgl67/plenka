@@ -762,6 +762,8 @@ impl App {
                     ui.close();
                 }
             }
+            ui.separator();
+            ui.weak(format!("plenka {}", plenka_roll::VERSION));
         })
         .response
         .on_hover_text(tr!("Keyboard and mouse (F1), theme, language"));
