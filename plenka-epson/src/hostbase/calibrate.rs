@@ -252,6 +252,10 @@ fn smooth_dark(dark: &[[f64; 3]], c: usize) -> Vec<f64> {
         .collect()
 }
 
+/// Where the mark is looked for: 68 to 70 in the captures, 72 once on the
+/// scanner. A line is 1/200 inch.
+pub const MARK_LINES: std::ops::RangeInclusive<usize> = 67..=72;
+
 /// The line of the reference mark's read (150 lines, 8 bits) where green
 /// gets dark again: where the sensor's carriage really is.
 pub fn find_mark(rgb: &[u8], width: usize) -> Result<usize> {
@@ -261,8 +265,7 @@ pub fn find_mark(rgb: &[u8], width: usize) -> Result<usize> {
         .collect();
     let edge = green.iter().skip(40).position(|&v| v < 128.0).map(|i| i + 40);
     match edge {
-        // 69 and 70 were seen: a line is 1/200 inch.
-        Some(line) if (67..=72).contains(&line) && green[40] > 200.0 => Ok(line),
+        Some(line) if MARK_LINES.contains(&line) && green[40] > 200.0 => Ok(line),
         _ => Err(Error::Protocol(format!("the scanner's reference mark is not where expected (line {edge:?})"))),
     }
 }

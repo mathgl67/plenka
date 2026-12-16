@@ -63,7 +63,9 @@ pub(crate) enum Mode {
 /// The preview's image as scanned, and what it has before the holder's
 /// corner as the 3200 dpi scans count: measured on the 4 frames of a
 /// capture, within a column and a line.
-const PREVIEW: (u32, u32) = (1080, 3816);
+/// Two lines less than VueScan's: the sensor's carriage then stays in the
+/// range seen even with the mark found at its last line.
+const PREVIEW: (u32, u32) = (1080, 3814);
 const PREVIEW_BEFORE: (u32, u32) = (3, 1);
 
 /// The frame the captures' first 3200 dpi pass scanned, in inches: the one
@@ -185,7 +187,7 @@ impl Pass {
             return Err(Error::Invalid("scan area is empty".into()));
         }
         if self.mode == Mode::Preview {
-            if (self.light, self.x, self.y, self.width, self.height) != (Beam::Visible, 0, 0, PREVIEW.0, PREVIEW.1) {
+            if (self.light, self.x, self.y, self.width) != (Beam::Visible, 0, 0, PREVIEW.0) || !(PREVIEW.1..=PREVIEW.1 + 2).contains(&self.height) {
                 return Err(Error::Invalid("the V600's preview is of the whole film area".into()));
             }
             return Ok(());
@@ -196,6 +198,15 @@ impl Pass {
         if self.x.saturating_add(self.width) > FILM_WIDTH {
             return Err(Error::Invalid("the area is wider than the V600's film area".into()));
         }
+        Ok(())
+    }
+
+    /// Whether the film's moves stay in the range seen, from where the
+    /// calibration ends with the mark found at `line`.
+    fn stays_in_range(&self, line: usize) -> Result<()> {
+        let sensor = if self.light == Beam::Visible { 740 } else { 1780 };
+        let start = Positions { lamp: 1450, sensor: sensor + 8 * (line as i32 - 69) };
+        film_moves(self)?.iter().try_fold(start, |at, m| at.after(Carriage::Both, m))?;
         Ok(())
     }
 
@@ -430,8 +441,12 @@ impl<T: Transport> HostBase<T> {
         Ok((!cancelled).then_some(out))
     }
 
+    /// A calibration read. The carriages may still roll after its last
+    /// block, and the scanner answers nothing but `ESC 03` then.
     fn read_all(&mut self, w: Window) -> Result<Vec<u8>> {
-        Ok(self.read(w, None)?.unwrap_or_default())
+        let data = self.read(w, None)?.unwrap_or_default();
+        self.ready()?;
+        Ok(data)
     }
 
     /// What a search found: in the tests' replays, what it did then.
@@ -447,19 +462,20 @@ impl<T: Transport> HostBase<T> {
     /// cancelled.
     pub(crate) fn pass(&mut self, p: &Pass, progress: Progress<'_>) -> Result<Option<Scanned>> {
         p.check()?;
-        // The way to the film and through it, before anything moves: from
-        // where the calibration ends, with the infrared pass's longer one.
-        let start = Positions { lamp: 1450, sensor: if p.light == Beam::Visible { 748 } else { 1788 } };
+        // The way to the film and through it, before anything moves.
+        p.stays_in_range(69)?;
         let film = film_moves(p)?;
-        film.iter().try_fold(start, |at, m| at.after(Carriage::Both, m))?;
 
         self.ready()?;
         for channel in [0xFC, 0xFD, 0xFE] {
             self.table([3, 0, channel, 0x1F, 2], &linear_table(1.0))?;
         }
-        // What these two say is not known; asked as the programs do.
+        // Whether the lid's light unit is there, and the last fault.
         self.ready()?;
-        self.ask([RS, 0xA1], 1)?;
+        let light = self.ask([RS, 0xA1], 1)?[0];
+        if light & 1 == 0 {
+            return Err(Error::Protocol(format!("the lid's light unit is not ready ({light:02x}): switch the scanner off and on; if it comes back, check the lid's cable")));
+        }
         self.ask([RS, 0x65], 1)?;
         self.scanning_parameters()?;
         self.set(0x57, &p.parameters())?;
@@ -513,7 +529,11 @@ impl<T: Transport> HostBase<T> {
         self.plain_window(w, FINE_MARK)?;
         self.motor_table(&motor::mark())?;
         self.prepare(Move::MARK)?;
-        let line = calibrate::find_mark(&self.read_all(w)?, w.width())?;
+        let mark = self.read_all(w)?;
+        // No light at all, as with the document mat in the lid: Epson Scan
+        // goes on from the usual line to the read that tells it.
+        let dark = visible && mark.iter().all(|&v| v < 16);
+        let line = if dark { 69 } else { calibrate::find_mark(&mark, w.width())? };
         self.ready()?;
         let back = (1120 + 8 * 69 - 8 * line) as u32;
         self.travel(Move::travel(back)?.back())?;
@@ -639,6 +659,14 @@ impl<T: Transport> HostBase<T> {
         self.plain_window(w, FINE_MARK)?;
         let through = calibrate::mean(&calibrate::columns(&self.read_all(w)?, w.width()));
         if through.iter().any(|&v| v < MAT) {
+            // Home, as Epson Scan does then; `ESC @` clears the error.
+            self.set(0x45, &[1])?;
+            let start = Instant::now();
+            while self.status()?.is_busy() && start.elapsed() < READY_TIMEOUT {
+                sleep(self.poll);
+            }
+            self.transport.write(&[crate::esci::ESC, 0x40])?;
+            self.ack("ESC @")?;
             return Err(Error::Protocol("no light comes from the lid: take the document mat out of it".into()));
         }
         self.carriage(Carriage::Both)?;
@@ -779,7 +807,6 @@ impl<T: Transport> HostBase<T> {
         self.rate(1563)?;
         self.prepare(Move::read(358, 32))?;
         self.read_all(w)?;
-        self.ready()?;
         self.ask_with(0x87, 1, 18)?;
         self.check_positions()?;
         self.rate(138)?;
@@ -907,7 +934,9 @@ fn full_pass(req: &ScanRequest, light: Beam) -> Result<Pass> {
         if light == Beam::Infrared || req.area.is_some() {
             return not_yet("400 dpi is for a preview of the whole film area, without infrared");
         }
-        return Ok(Pass { mode: Mode::Preview, light, x: 0, y: 0, width: PREVIEW.0, height: PREVIEW.1 });
+        let pass = Pass { mode: Mode::Preview, light, x: 0, y: 0, width: PREVIEW.0, height: PREVIEW.1 };
+        pass.stays_in_range(*calibrate::MARK_LINES.end())?;
+        return Ok(pass);
     }
     let Some((left, top, width, height)) = req.area else {
         return not_yet("the area to scan has to be given");
@@ -916,6 +945,7 @@ fn full_pass(req: &ScanRequest, light: Beam) -> Result<Pass> {
     // The motor's steps are two lines.
     let pass = Pass { mode: Mode::Full, light, x: px(left), y: px(top) & !1, width: px(width), height: px(height) };
     pass.check()?;
+    pass.stays_in_range(*calibrate::MARK_LINES.end())?;
     Ok(pass)
 }
 

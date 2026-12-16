@@ -214,7 +214,12 @@ pub fn v600(device: Option<&str>, firmware: Option<&std::path::Path>, trial: &V6
         r.line("Uploading the firmware; the scanner then starts and may move its carriage...".to_string());
         s.upload_firmware(&fw)?;
     }
-    let info = hostbase_info(&mut s)?;
+    let mut info = hostbase_info(&mut s)?;
+    if !s.status()?.needs_firmware() {
+        s.start()?;
+        let st = s.state()?;
+        info.push_str(&format!("light unit {:02x}, fault {:02x}, carriages at {} (lamp) and {} (sensor)\n", st.light, st.fault, st.at.lamp, st.at.sensor));
+    }
     if trial.requests().is_empty() {
         return Ok(info);
     }
@@ -222,7 +227,7 @@ pub fn v600(device: Option<&str>, firmware: Option<&std::path::Path>, trial: &V6
         bail!("the scanner has no firmware: give it with --firmware");
     }
     r.line(info.trim_end().to_string());
-    r.line("This driver has never run on a scanner: stay by it, and switch it off at any unusual noise.".to_string());
+    r.line("This driver is new: stay by the scanner, and switch it off at any unusual noise.".to_string());
     trial.run(&mut s, r)?;
     Ok(String::new())
 }

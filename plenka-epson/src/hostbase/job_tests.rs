@@ -59,14 +59,24 @@ fn the_preview_starts_at_the_holders_corner() {
     };
     let mut s = session(V600::new(film));
     let image = s.scan_image(&req, &mut |_, _| true).unwrap().unwrap();
-    assert_eq!((image.width, image.height, image.resolution), (1077, 3815, 400));
-    assert_eq!(image.data.len(), 1077 * 3815 * 6);
+    assert_eq!((image.width, image.height, image.resolution), (1077, 3813, 400));
+    assert_eq!(image.data.len(), 1077 * 3813 * 6);
     // 740 steps after the calibration, then 67 slowly and 128 to start;
     // three columns and a line are left out.
-    for (x, y) in [(0, 0), (1, 0), (0, 1), (1076, 3814)] {
+    for (x, y) in [(0, 0), (1, 0), (0, 1), (1076, 3812)] {
         let at = (y * 1077 + x) * 6;
         let want: Vec<u8> = (0..3).flat_map(|c| film(2360 + 2 * (x as i64 + 3), 740 + 67 + 128 + 4 * (y as i64 + 1), c).to_le_bytes()).collect();
         assert_eq!(image.data[at..at + 6], want, "{x}, {y}");
+    }
+    // The mark moves the whole scan with it, and the carriages stay in
+    // their range (the simulator panics outside).
+    for mark in calibrate::MARK_LINES {
+        let mut v = V600::new(film);
+        v.mark = mark as u32;
+        let mut s = session(v);
+        let image = s.scan_image(&req, &mut |_, _| true).unwrap().unwrap();
+        let y = 740 + 8 * (mark as i64 - 69) + 67 + 128 + 4;
+        assert_eq!(image.data[..2], film(2360 + 6, y, 0).to_le_bytes(), "{mark}");
     }
     let mut s = session(V600::new(film));
     let part = ScanRequest { area: Some((0.0, 0.0, 1.0, 1.0)), ..req.clone() };
@@ -180,10 +190,15 @@ fn it_stops_at_the_first_thing_wrong() {
     let (log, e) = failing(with(&|v| v.fail = Some((12, 0x98))));
     assert!(e.contains("reports an error"), "{e}");
     assert_eq!(moves(&log), 1);
+    // No light unit: nothing moves.
+    let (log, e) = failing(with(&|v| v.no_lid = true));
+    assert!(e.contains("lid's cable"), "{e}");
+    assert_eq!(moves(&log), 0);
     // The document mat, as in the capture with it.
     let (log, e) = failing(with(&|v| v.mat = true));
     assert!(e.contains("document mat"), "{e}");
     assert_eq!(moves(&log), 3);
+    assert_eq!(log.last().unwrap(), &(0x45, vec![1]), "sent home");
     // Too little light, or too much: the film is never reached.
     for brightness in [0.1, 1.8] {
         let (log, e) = failing(with(&|v| v.brightness = brightness));

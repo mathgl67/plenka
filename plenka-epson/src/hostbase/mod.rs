@@ -61,6 +61,18 @@ impl Status {
     }
 }
 
+/// What the scanner says of itself, without moving.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct State {
+    /// `1E A1`: the lid's light unit: 3, 5 or 0x0B in all the captures, 0
+    /// or 2 the time its lamp stayed dark.
+    pub light: u8,
+    /// `1E 65`: 0, or 2 after a scan with the document mat in the lid.
+    pub fault: u8,
+    /// `1E 86`: where the carriages are.
+    pub at: motor::Positions,
+}
+
 /// `ESC 13`: who the scanner is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Identity {
@@ -133,6 +145,23 @@ impl<T: Transport> HostBase<T> {
         let mut d = self.ask([RS, 0x53], 42)?;
         d.resize(ScanParameters::SIZE, 0);
         ScanParameters::parse(&d)
+    }
+
+    /// Questions only: nothing moves.
+    pub fn state(&mut self) -> Result<State> {
+        let light = self.ask([RS, 0xA1], 1)?[0];
+        let fault = self.ask([RS, 0x65], 1)?[0];
+        Ok(State { light, fault, at: motor::Positions::parse(&self.ask([RS, 0x86], 4)?) })
+    }
+
+    /// What the captured programs send when they open the scanner.
+    pub fn start(&mut self) -> Result<()> {
+        self.transport.write(&[RS, 0xE1])?;
+        self.ack("1E E1")?;
+        self.transport.write(&[0x0B, 0, 0x64, 0x65, 0, 0])?;
+        self.ack("1E E1")?;
+        self.transport.write(&[ESC, 0x40])?;
+        self.ack("ESC @")
     }
 
     /// Load the firmware, start it and wait until the scanner is ready.

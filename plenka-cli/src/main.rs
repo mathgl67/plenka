@@ -108,7 +108,7 @@ enum DevCommand {
         tpu: bool,
     },
     /// The Perfection V600's status and identity, and its driver's first scans:
-    /// it was never tried on a scanner, stay by it (docs/v600.md)
+    /// it is new, stay by the scanner (docs/v600.md)
     V600 {
         #[command(flatten)]
         device: DeviceArgs,

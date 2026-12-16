@@ -22,7 +22,7 @@ pub(crate) type Sent = (u8, Vec<u8>);
 fn params(command: u8) -> Option<usize> {
     Some(match command {
         0x57 => 42,
-        0x25 | 0x11 | 0xA2 | 0x87 => 1,
+        0x25 | 0x11 | 0xA2 | 0x87 | 0x45 => 1,
         0x01 | 0x31 | 0x22 => 12,
         0x5A | 0x8A => 4,
         0x21 => 26,
@@ -70,6 +70,7 @@ impl Commands {
                 self.status_polls += 1;
                 Heard::Status
             }
+            [0x1B, 0x40] => Heard::Ack,
             [0x1E, c] => match params(c) {
                 Some(n) => {
                     self.waiting = Some((c, Vec::new(), n));
@@ -107,10 +108,16 @@ pub(crate) struct V600 {
     /// How bright the lamp is, 1 in order.
     pub brightness: f64,
     homing: bool,
+    /// Moving, until a status tells it stopped: it answers nothing else.
+    rolling: bool,
     /// Do not answer the film's read.
     pub no_film: bool,
     /// The document mat is in the lid.
     pub mat: bool,
+    /// The line where the mark's read gets dark.
+    pub mark: u32,
+    /// The lid's light unit is not there.
+    pub no_lid: bool,
     /// Where the last window opened.
     slot: i64,
     /// The rest of a film's read that was cancelled is not sent.
@@ -135,8 +142,11 @@ impl V600 {
             fail: None,
             brightness: 1.0,
             homing: false,
+            rolling: false,
             no_film: false,
             mat: false,
+            mark: 69,
+            no_lid: false,
             slot: 0,
             cancelled: false,
         }
@@ -164,12 +174,14 @@ impl V600 {
             }
             0x92 => self.out.extend([0u8; 16]),
             0x97 => self.out.extend([0u8; 28]),
-            0xA1 | 0x65 => self.out.push_back(3),
+            0xA1 => self.out.push_back(if self.no_lid { 2 } else { 3 }),
+            0x65 => self.out.push_back(0),
             0x87 => self.out.extend(vec![0u8; if p[0] == 0 { 10 } else { 18 }]),
             0x05 => {
                 let (d, read, _) = self.planned.take().expect("a move without its steps");
                 assert!(!read, "a read's move started alone");
                 self.travel(d);
+                self.rolling = true;
                 self.out.push_back(6);
             }
             0x47 => self.read(),
@@ -181,6 +193,10 @@ impl V600 {
             }
             _ => {
                 match c {
+                    0x45 => {
+                        self.at = Positions::default();
+                        self.rolling = true;
+                    }
                     0x84 if p[0] == 7 && p[25] & 0x30 == 0x10 => self.slot = (u16_at(&p, 24) as i64 - 16) / 24 - 12,
                     0x25 => self.moving = p[0],
                     0x31 => self.analog = p,
@@ -206,6 +222,7 @@ impl V600 {
         if let Some((d, read, lead)) = self.planned.take() {
             assert!(read, "a move left undone before a read");
             self.read_from = self.at.sensor + lead as i32;
+            self.rolling = true;
             self.travel(d);
         }
         let film = w[11] == 0x83;
@@ -269,7 +286,11 @@ impl V600 {
     fn light(&self, kind: u8, c: usize, line: u32, infrared: bool) -> u8 {
         if kind == 8 {
             // The reference mark.
-            return if (10..69).contains(&line) { 255 } else { 60 };
+            return match line {
+                _ if self.mat => 3,
+                l if (10..self.mark).contains(&l) => 255,
+                _ => 60,
+            };
         }
         let level = if infrared {
             let code = self.analog[8 + c];
@@ -286,16 +307,18 @@ impl V600 {
 impl Transport for V600 {
     fn write(&mut self, data: &[u8]) -> Result<()> {
         assert!(self.out.is_empty() || data == [0x1E, 0x18], "{} bytes left unread before {}", self.out.len(), data.escape_ascii());
+        assert!(!self.rolling || data == [0x1B, 0x03] || data == [0x1E, 0x18], "{} while the scanner moves", data.escape_ascii());
         match self.commands.write(data) {
             Heard::Ack => self.out.push_back(6),
             Heard::Silent => {}
             Heard::Status => {
                 let failed = self.fail.filter(|f| self.log.len() >= f.0).map(|f| f.1);
                 // Home by itself after the film, busy for a while.
-                let busy = std::mem::take(&mut self.homing);
-                if busy {
+                let homing = std::mem::take(&mut self.homing);
+                if homing {
                     self.at = Positions::default();
                 }
+                let busy = std::mem::take(&mut self.rolling) || homing;
                 self.out.extend([failed.unwrap_or(if busy { 0x58 } else { 0x18 }), 1]);
             }
             Heard::Done(sent) => self.run(sent),

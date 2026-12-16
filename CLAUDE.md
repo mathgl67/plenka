@@ -71,8 +71,9 @@ Five crates (Cargo workspace):
 - **`hostbase`:** the Perfection V600, whose motor and calibration the
   computer drives; from USB captures, as Epson's code for it is closed
   (`docs/v600.md`; captures still needed: `docs/v600-captures.md`).
-  **It never ran on a scanner, and `check_scanner` refuses it** until it
-  has. `firmware` (`plenka dev v600 --firmware`), `motor` (moves bounded
+  **It ran on a scanner on 2026-12-16 (preview, one frame with infrared)
+  through `plenka dev v600` only; `check_scanner` still refuses it**.
+  `firmware` (`plenka dev v600 --firmware`), `motor` (moves bounded
   to the range captured, positions checked against `1E 86`), `sensor`
   (windows, timing), `calibrate` (pure computations), `job` (a pass at
   3200 dpi, color negatives; infrared put over the visible; the 400 dpi
