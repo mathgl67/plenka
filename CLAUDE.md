@@ -73,8 +73,8 @@ Five crates (Cargo workspace):
   (`docs/v600.md`; captures still needed: `docs/v600-captures.md`).
   It ran on a scanner on 2026-12-16 (preview, frames with infrared,
   through `plenka dev v600`); `plenka-roll`'s `v600.rs` opens it to the
-  other commands and the GUI (`scan-frames` tried on 5 color negatives in
-  a row; slides, B&W and the GUI not yet).
+  other commands and the GUI (a holder of 12 color negatives scanned with
+  infrared from the GUI on 2026-12-17).
   `firmware` (`plenka dev v600 --firmware`), `motor` (moves bounded
   to the range captured, positions checked against `1E 86`), `sensor`
   (windows, timing), `calibrate` (pure computations), `job` (a pass at

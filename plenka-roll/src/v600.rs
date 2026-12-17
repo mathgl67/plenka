@@ -239,6 +239,9 @@ mod tests {
         assert!(err(ScanRequest { samples: 2, ..request(3200, frame) }).contains("read once"));
         assert!(err(request(3200, Some((1.5, 0.0, 1.0, 1.4)))).contains("close to the top"));
         assert!(check(&request(3200, Some((1.5, 8.6, 1.0, 1.4))), false).is_err(), "beyond the end");
+        // The last frame of a 35 mm strip, its infrared pass included.
+        let last = [1.0, 197.4, 25.1, 38.1].map(|mm| mm / 25.4);
+        assert!(check(&request(3200, Some((last[0], last[1], last[2], last[3]))), true).is_ok());
     }
 
     #[test]

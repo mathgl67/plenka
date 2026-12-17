@@ -22,11 +22,12 @@ pub struct Positions {
     pub sensor: i32,
 }
 
-/// The farthest each carriage went in the captures (the previews of the
-/// whole film area), counted from home: Epson Scan's preview of the cold
-/// start, with the mark at line 69. The mark is 8 steps a line further from
-/// home when it is found later (line 72 once on the scanner).
-pub const FARTHEST: Positions = Positions { lamp: 17517, sensor: 16807 };
+/// The farthest each carriage went in the captures, counted from home. The
+/// lamp's: Epson Scan's preview of the whole film area, from the cold start.
+/// The sensor's: Epson Scan's scan of the whole document glass (capture D5);
+/// the infrared pass of a frame at the film's end needs more than the
+/// preview's 16807, as it starts 1040 steps further.
+pub const FARTHEST: Positions = Positions { lamp: 17517, sensor: 20053 };
 
 impl Positions {
     pub fn parse(reply: &[u8]) -> Self {
@@ -211,7 +212,7 @@ mod tests {
         assert_eq!(p.after(Carriage::Lamp, &m.back()).unwrap(), Positions { lamp: 310, sensor: 720 });
         let e = p.after(Carriage::Both, &m.back()).unwrap_err().to_string();
         assert!(e.contains("outside 0 to 17517"), "{e}");
-        assert!(p.after(Carriage::Sensor, &Move::travel(16088).unwrap()).is_err());
-        assert!(p.after(Carriage::Sensor, &Move::travel(16087).unwrap()).is_ok());
+        assert!(p.after(Carriage::Sensor, &Move::travel(19334).unwrap()).is_err());
+        assert!(p.after(Carriage::Sensor, &Move::travel(19333).unwrap()).is_ok());
     }
 }
