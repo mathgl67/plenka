@@ -52,7 +52,9 @@ xattr -d com.apple.quarantine plenka plenka-gui
 
 > [!NOTE]
 > La numérisation sous macOS n'a pas encore été essayée. La conversion
-> fonctionne.
+> fonctionne. Si le scanner ne s'ouvre pas (« exclusive access »), un
+> autre programme le tient : voir
+> [Dépannage](troubleshooting.md#macos---could-not-open-interface-for-exclusive-access-).
 
 ### Windows
 

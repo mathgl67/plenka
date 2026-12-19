@@ -101,10 +101,17 @@ fn windows_hint(driver: Option<&str>) -> String {
     }
 }
 
+/// Why macOS did not open a scanner: another program holds its interface
+/// (`kIOReturnExclusiveAccess`, 0xe00002c5), most often Epson's own.
+#[cfg(any(target_os = "macos", test))]
+const MACOS_HINT: &str = "cannot open the scanner (another program is using it: quit Epson Event Manager, Epson Scan 2, Image Capture, VueScan or another plenka, then unplug the scanner and plug it in again; see Troubleshooting in the guide)";
+
 fn open_scanner(s: &plenka_epson::FoundScanner) -> Result<UsbTransport> {
     #[cfg(windows)]
     let hint = windows_hint(s.info.driver());
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let hint = MACOS_HINT.to_string();
+    #[cfg(not(any(windows, target_os = "macos")))]
     let hint = "cannot open the scanner (permissions? see udev/60-plenka.rules)".to_string();
     UsbTransport::open(&s.info).context(hint)
 }
@@ -529,6 +536,11 @@ mod tests {
     fn zadig_is_advised_only_without_winusb() {
         assert!(!windows_hint(Some("WinUSB")).contains("Zadig"));
         assert!(windows_hint(Some("usbscan")).contains("driver usbscan") && windows_hint(None).contains("Zadig"));
+    }
+
+    #[test]
+    fn macos_names_the_programs_that_hold_the_scanner() {
+        assert!(MACOS_HINT.contains("Epson Event Manager") && !MACOS_HINT.contains("udev"));
     }
 
     #[test]

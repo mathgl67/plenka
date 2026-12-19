@@ -15,6 +15,30 @@ scanner, et réinitialise le port USB si cela ne suffit pas.
   <kbd>Ctrl</kbd>+<kbd>C</kbd> laisse ses chariots hors de leur place.
   plenka demande alors d'éteindre et de rallumer le scanner.
 
+## macOS : « could not open interface for exclusive access »
+
+L'erreur finit par `(error 0xe00002c5)` : un autre programme du Mac a le
+scanner ouvert, et macOS ne laisse qu'un programme à la fois s'en servir.
+Ce n'est pas une question de permissions.
+
+1. Fermez les programmes qui peuvent le tenir :
+   - **Epson Event Manager**, qu'installe Epson Scan 2. Il tourne en tâche
+     de fond, pour les boutons du scanner, et démarre avec la session :
+     quittez-le, et retirez-le de Réglages Système → Général → Ouverture.
+   - **Epson Scan 2**, **VueScan**, un autre **plenka** (la ligne de
+     commande et l'interface en même temps).
+   - **Transfert d'images**, **Aperçu** et **Photos**, qui ouvrent le
+     scanner par le pilote d'Epson. Dans Transfert d'images, choisissez le
+     scanner et réglez ce qu'ouvre son branchement sur **Aucune
+     application**.
+2. Débranchez le scanner, rebranchez-le, et essayez à nouveau.
+
+Pour voir lesquels tournent, dans le Terminal :
+
+```sh
+ps aux | grep -i -E 'epson|vuescan|plenka|image ?capture' | grep -v grep
+```
+
 ## Le scanner n'apparaît pas
 
 - **Linux** : la règle udev manque, ou le scanner n'a pas été rebranché
