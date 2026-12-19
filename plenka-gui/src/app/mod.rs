@@ -670,7 +670,8 @@ impl App {
         let generation = self.generation.fetch_add(1, Ordering::Relaxed) + 1;
         let first: Vec<usize> = self.selected.into_iter().chain(self.visible.iter().copied()).collect();
         let cache = self.analysis_cache.clone();
-        work::render(items, res.roll.clone(), generation, self.generation.clone(), only, first, cache, self.to_app(ctx, Arc::new(AtomicBool::new(false))));
+        let job = work::RenderJob { items, args: res.roll.clone(), generation, only, first };
+        work::render(job, self.generation.clone(), cache, self.to_app(ctx, Arc::new(AtomicBool::new(false))));
     }
 
     /// Measure every frame again from the files (the scans that came in the

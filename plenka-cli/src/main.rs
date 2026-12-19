@@ -235,7 +235,7 @@ fn run() -> Result<()> {
         Command::Convert { inputs, output, no_ice, frame_size, film, mut convert } => {
             convert.frame_size = frame_size;
             let given = matches.subcommand_matches("convert").map(plenka_roll::settings_file::Layer::given).unwrap_or_default();
-            convert::convert_files(inputs, output, no_ice, film, &convert, &given, &recipes()?, r)
+            convert::convert_files(convert::ConvertFiles { inputs, output, no_ice, film }, &convert, &given, &recipes()?, r)
         }
         Command::Dust { input, output, mask, dust } => {
             let img = tiff::read(&input).with_context(|| format!("read {}", input.display()))?;

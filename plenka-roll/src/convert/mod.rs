@@ -188,12 +188,26 @@ fn older_positives(frames: &[RollFrame], r: &dyn Report) {
     }
 }
 
-/// `plenka convert`: the scans (a folder: its frame scans; skipping
-/// previews, `*-ir` and `*-positive` files) as one roll, each with the infrared pass found next to it unless `no_ice`.
-/// `film`: negatives or slides, over the file's. `given`: the options given on the command line, over the roll's
-/// settings file if there is one.
-#[allow(clippy::too_many_arguments)]
-pub fn convert_files(inputs: Vec<PathBuf>, output: Option<PathBuf>, no_ice: bool, film: Option<RollFilm>, args: &ConvertArgs, given: &Layer, recipes: &Recipes, r: &dyn Report) -> Result<()> {
+/// What `plenka convert` is given besides the conversion settings.
+pub struct ConvertFiles {
+    /// Scans, or a roll's folder (its frame scans; previews, `*-ir` and
+    /// `*-positive` files skipped).
+    pub inputs: Vec<PathBuf>,
+    /// `-o`: a file, or a folder for several inputs; none: the roll's
+    /// recipes, into its folder.
+    pub output: Option<PathBuf>,
+    /// Leave the infrared passes found next to the scans unused.
+    pub no_ice: bool,
+    /// Negatives or slides, over the settings file's.
+    pub film: Option<RollFilm>,
+}
+
+/// `plenka convert`: the scans of `job` as one roll, each with the
+/// infrared pass found next to it unless `no_ice`. `given`: the options
+/// given on the command line, over the roll's settings file if there is
+/// one.
+pub fn convert_files(job: ConvertFiles, args: &ConvertArgs, given: &Layer, recipes: &Recipes, r: &dyn Report) -> Result<()> {
+    let ConvertFiles { inputs, output, no_ice, film } = job;
     let inputs: Vec<PathBuf> = inputs
         .into_iter()
         .flat_map(|p| if p.is_dir() { files::roll_scans(&p).into_iter().map(|(_, s)| s).collect() } else { vec![p] })

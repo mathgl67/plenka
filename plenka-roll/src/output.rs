@@ -98,22 +98,31 @@ pub fn write_annotated(img: &plenka_epson::esci::job::Image, det: &filmscan::fra
     write_tiff(&out, path)
 }
 
-/// Write rendered (encoded in `space`, 0..1; gray: the sRGB curve) planes,
-/// 1 or 3, as a TIFF of `depth` bits or a JPEG, with the matching ICC
+/// Planes to write, 1 or 3, `width` x `height`, at `dpi`.
+#[derive(Clone, Copy)]
+pub struct Planes<'a> {
+    pub data: &'a [Vec<f32>],
+    pub width: usize,
+    pub height: usize,
+    pub dpi: u32,
+}
+
+/// How rendered planes are written: `format`, bits per sample of a TIFF
+/// (`depth`), JPEG `quality`, and the color space they are encoded in.
+#[derive(Clone, Copy)]
+pub struct Encoding {
+    pub format: OutFormat,
+    pub depth: u8,
+    pub quality: u8,
+    pub space: filmscan::color::Space,
+}
+
+/// Write rendered (encoded in `e.space`, 0..1; gray: the sRGB curve)
+/// planes as a TIFF of `e.depth` bits or a JPEG, with the matching ICC
 /// profile.
-#[allow(clippy::too_many_arguments)]
-pub fn write_planes(
-    planes: &[Vec<f32>],
-    w: usize,
-    h: usize,
-    dpi: u32,
-    format: OutFormat,
-    depth: u8,
-    quality: u8,
-    space: filmscan::color::Space,
-    xmp: Option<&[u8]>,
-    path: &Path,
-) -> Result<()> {
+pub fn write_planes(p: Planes<'_>, e: Encoding, xmp: Option<&[u8]>, path: &Path) -> Result<()> {
+    let Planes { data: planes, width: w, height: h, dpi } = p;
+    let Encoding { format, depth, quality, space } = e;
     let n = w * h;
     if format == OutFormat::Jpeg {
         if w > 65535 || h > 65535 {
@@ -151,12 +160,13 @@ pub fn write_planes(
 /// Write scene-linear planes (1 = white point) as a 16-bit linear DNG with
 /// one stop of headroom above white; `exposure` (stops) goes in
 /// BaselineExposure.
-pub fn write_linear_dng(planes: &[Vec<f32>], w: usize, h: usize, dpi: u32, exposure: f32, xmp: Option<&[u8]>, path: &Path) -> Result<()> {
+pub fn write_linear_dng(p: Planes<'_>, exposure: f32, xmp: Option<&[u8]>, path: &Path) -> Result<()> {
+    let Planes { data: planes, width: w, height: h, dpi } = p;
     // One stop of headroom: 2 is full scale.
     let q = |v: f32| quantize16(v / 2.0);
     let data: Vec<u16> = (0..w * h).into_par_iter().flat_map_iter(|p| planes.iter().map(move |l| q(l[p]))).collect();
     let file = std::io::BufWriter::new(std::fs::File::create(path).with_context(|| format!("create {}", path.display()))?);
-    tiff::write_dng(file, w as u32, h as u32, planes.len() as u32, &data, dpi, exposure + 1.0, xmp)?;
+    tiff::write_dng(file, &tiff::Dng { width: w as u32, height: h as u32, channels: planes.len() as u32, data: &data, dpi }, exposure + 1.0, xmp)?;
     Ok(())
 }
 
@@ -175,24 +185,24 @@ mod tests {
         let gray = vec![ramp.clone()];
         let read = |name: &str| tiff::read(&d.join(name)).unwrap();
 
-        write_planes(&rgb, w, h, 300, OutFormat::Tiff, 8, 90, filmscan::color::Space::Srgb, None, &d.join("rgb8.tiff")).unwrap();
+        write_planes(Planes { data: &rgb, width: w, height: h, dpi: 300 }, Encoding { format: OutFormat::Tiff, depth: 8, quality: 90, space: filmscan::color::Space::Srgb }, None, &d.join("rgb8.tiff")).unwrap();
         let img = read("rgb8.tiff");
         assert_eq!((img.width, img.height, img.color, img.resolution), (4, 3, ColorFormat::Rgb24, 300));
         assert_eq!(&img.data[3..6], &[23, 128, 255], "quantized, clipped at 1");
 
-        write_planes(&gray, w, h, 300, OutFormat::Tiff, 16, 90, filmscan::color::Space::Srgb, None, &d.join("gray16.tiff")).unwrap();
+        write_planes(Planes { data: &gray, width: w, height: h, dpi: 300 }, Encoding { format: OutFormat::Tiff, depth: 16, quality: 90, space: filmscan::color::Space::Srgb }, None, &d.join("gray16.tiff")).unwrap();
         let img = read("gray16.tiff");
         assert_eq!(img.color, ColorFormat::Gray16);
         assert_eq!(u16::from_le_bytes([img.data[22], img.data[23]]), 65535);
 
         for (planes, name) in [(&gray, "gray.jpg"), (&rgb, "rgb.jpg")] {
-            write_planes(planes, w, h, 300, OutFormat::Jpeg, 16, 90, filmscan::color::Space::Srgb, None, &d.join(name)).unwrap();
+            write_planes(Planes { data: planes, width: w, height: h, dpi: 300 }, Encoding { format: OutFormat::Jpeg, depth: 16, quality: 90, space: filmscan::color::Space::Srgb }, None, &d.join(name)).unwrap();
             let b = std::fs::read(d.join(name)).unwrap();
             assert_eq!((&b[..2], &b[b.len() - 2..]), (&[0xFF, 0xD8][..], &[0xFF, 0xD9][..]), "{name}");
             assert!(b.windows(11).any(|x| x == b"ICC_PROFILE"), "{name}: ICC profile");
         }
 
-        write_linear_dng(&gray, w, h, 300, 0.5, None, &d.join("lin.dng")).unwrap();
+        write_linear_dng(Planes { data: &gray, width: w, height: h, dpi: 300 }, 0.5, None, &d.join("lin.dng")).unwrap();
         let img = read("lin.dng");
         assert_eq!(u16::from_le_bytes([img.data[22], img.data[23]]), 32768, "1 is half scale: one stop of headroom");
     }

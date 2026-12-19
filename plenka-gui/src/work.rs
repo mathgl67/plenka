@@ -448,13 +448,23 @@ pub struct Item {
     pub proxy: Arc<Proxy>,
 }
 
+/// A render of the roll's previews: its frames, settings and generation.
+pub struct RenderJob {
+    pub items: Vec<Item>,
+    pub args: ConvertArgs,
+    pub generation: u64,
+    /// The one frame (by its index) to render; all without it.
+    pub only: Option<usize>,
+    /// The frames rendered first, in this order.
+    pub first: Vec<usize>,
+}
+
 /// Analyse the roll (its slow part kept in `cache`, for these
-/// measurements) and send it, then render the previews of `only` (all
-/// without it; those of `first` first, in its order), unless a newer
-/// generation starts.
-#[allow(clippy::too_many_arguments)]
-pub fn render(items: Vec<Item>, a: ConvertArgs, generation: u64, current: Arc<AtomicU64>, only: Option<usize>, first: Vec<usize>, cache: Arc<AnalysisCache>, to: ToApp) {
+/// measurements) and send it, then render the job's previews, unless a
+/// newer generation than its own is in `current`.
+pub fn render(job: RenderJob, current: Arc<AtomicU64>, cache: Arc<AnalysisCache>, to: ToApp) {
     std::thread::spawn(move || {
+        let RenderJob { items, args: a, generation, only, first } = job;
         let start = std::time::Instant::now();
         let frames: Vec<RollFrame> = items.iter().map(|it| it.frame.clone()).collect();
         let measured: Vec<&Measured> = items.iter().map(|it| &*it.measured).collect();
@@ -618,7 +628,7 @@ mod tests {
     fn refused_before_any_work() {
         let (tx, rx) = channel();
         let to = ToApp { tx, ctx: egui::Context::default(), cancel: Arc::new(AtomicBool::new(false)) };
-        render(Vec::new(), ConvertArgs::default(), 4, Arc::new(AtomicU64::new(4)), None, Vec::new(), Default::default(), to.clone());
+        render(RenderJob { items: Vec::new(), args: ConvertArgs::default(), generation: 4, only: None, first: Vec::new() }, Arc::new(AtomicU64::new(4)), Default::default(), to.clone());
         let Msg::Line(line) = next(&rx) else { panic!("a line first") };
         assert!(line.starts_with("analysis: "), "{line}");
         assert!(matches!(next(&rx), Msg::Rendered { generation: 4 }));
@@ -673,7 +683,7 @@ mod tests {
                 Item { index, frame: f.clone(), measured, proxy }
             })
             .collect();
-        render(items.clone(), a.clone(), 1, Arc::new(AtomicU64::new(1)), None, vec![2], Default::default(), to.clone());
+        render(RenderJob { items: items.clone(), args: a.clone(), generation: 1, only: None, first: vec![2] }, Arc::new(AtomicU64::new(1)), Default::default(), to.clone());
         let (mut shown, mut analysed, mut done) = (Vec::new(), None, false);
         while !done {
             match next(&rx) {

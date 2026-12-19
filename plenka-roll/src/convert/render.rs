@@ -6,7 +6,7 @@
 use super::{check, run_dust, Dirt, Loaded, Output};
 use crate::contact;
 use crate::imageops::{mirror_plane, rotate_plane};
-use crate::output::{write_linear_dng, write_planes};
+use crate::output::{write_linear_dng, write_planes, Encoding, Planes};
 use crate::progress::{Event, Report};
 use crate::settings::{ColorSpaceArg, ConvertArgs, CropArg, OutFormat, RollFilm};
 use anyhow::{bail, Context, Result};
@@ -221,7 +221,7 @@ pub fn write_outputs(p: &Rendered, outputs: &[&Output], roll: &crate::roll::Roll
         }
         let (pw, ph) = match (o.format, &p.linear, &p.planes) {
             (OutFormat::Dng, Some(lin), _) => {
-                write_linear_dng(lin, ow, oh, p.dpi, p.exposure, xmp.as_deref(), &o.path)?;
+                write_linear_dng(Planes { data: lin, width: ow, height: oh, dpi: p.dpi }, p.exposure, xmp.as_deref(), &o.path)?;
                 (ow, oh)
             }
             (_, _, Some(full)) if o.format != OutFormat::Dng => {
@@ -230,7 +230,8 @@ pub fn write_outputs(p: &Rendered, outputs: &[&Output], roll: &crate::roll::Roll
                     Some((p, w, h)) => (p, *w, *h),
                     None => (full, ow, oh),
                 };
-                write_planes(planes, pw, ph, dpi_at(pw), o.format, o.bits, o.quality, space, xmp.as_deref(), &o.path)?;
+                let e = Encoding { format: o.format, depth: o.bits, quality: o.quality, space };
+                write_planes(Planes { data: planes, width: pw, height: ph, dpi: dpi_at(pw) }, e, xmp.as_deref(), &o.path)?;
                 (pw, ph)
             }
             _ => bail!("{}: not rendered for this output", o.path.display()),

@@ -392,11 +392,21 @@ fn write_ifd(mut w: impl Write, mut tags: Vec<(u16, Val)>, pixels: &[u8]) -> io:
     w.flush()
 }
 
+/// A linear image for [`write_dng`]: `channels` (1 or 3) 16-bit samples
+/// per pixel, interleaved.
+pub struct Dng<'a> {
+    pub width: u32,
+    pub height: u32,
+    pub channels: u32,
+    pub data: &'a [u16],
+    pub dpi: u32,
+}
+
 /// Linear DNG (LinearRaw, 16 bits): gray (1 channel) or RGB in linear sRGB
 /// primaries, D65. `baseline_exposure`: stops the raw converter adds by
 /// default (DNG BaselineExposure).
-#[allow(clippy::too_many_arguments)]
-pub fn write_dng(w: impl Write, width: u32, height: u32, channels: u32, data: &[u16], dpi: u32, baseline_exposure: f32, xmp: Option<&[u8]>) -> io::Result<()> {
+pub fn write_dng(w: impl Write, img: &Dng<'_>, baseline_exposure: f32, xmp: Option<&[u8]>) -> io::Result<()> {
+    let &Dng { width, height, channels, data, dpi } = img;
     let pixels: Vec<u8> = data.iter().flat_map(|v| v.to_le_bytes()).collect();
     let srat = |v: f32| ((v * 10000.0).round() as i32, 10000);
     let mut tags = vec![
@@ -575,7 +585,7 @@ mod dng_tests {
     #[test]
     fn dng_is_a_valid_tiff() {
         let mut out = Vec::new();
-        super::write_dng(&mut out, 2, 1, 3, &[1, 2, 3, 4, 5, 6], 2400, 1.5, None).unwrap();
+        super::write_dng(&mut out, &super::Dng { width: 2, height: 1, channels: 3, data: &[1, 2, 3, 4, 5, 6], dpi: 2400 }, 1.5, None).unwrap();
         assert_eq!(&out[..4], b"II*\0");
         let ifd = u32::from_le_bytes(out[4..8].try_into().unwrap()) as usize;
         let n = u16::from_le_bytes(out[ifd..ifd + 2].try_into().unwrap()) as usize;
