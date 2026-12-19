@@ -253,6 +253,16 @@ mod tests {
         assert!(e.contains("dev v600 --firmware"), "{e}");
         assert!(read_firmware(&d.join("none.bin")).is_err());
         assert!(firmware_path().unwrap().ends_with("plenka/v600-firmware.bin"));
+        // Kept, its folder made; a file that is not the known firmware
+        // refused, before anything is sent.
+        let kept = d.join("config/plenka/v600-firmware.bin");
+        keep_firmware(&Firmware::unchecked(vec![1; 16]), &kept).unwrap();
+        assert_eq!(std::fs::read(&kept).unwrap(), [1; 16]);
+        let e = format!("{:#}", read_firmware(&kept).err().unwrap());
+        assert!(e.contains("not a V600 firmware: 16 bytes"), "{e}");
+        let some = MockTransport::new(vec![Step::Write(vec![0x1B, 3]), Step::Read(vec![0x28, 0])]);
+        assert!(open(some, &kept, &crate::progress::Stderr).is_err());
+        assert!(keep_firmware(&Firmware::unchecked(vec![1]), &kept.join("under-a-file")).is_err());
     }
 
     #[test]

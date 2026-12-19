@@ -1562,6 +1562,47 @@ mod tests {
     }
 
     #[test]
+    fn dusty_frames_are_told_with_the_command_to_scan_them_again() {
+        use crate::progress::tests::Recorder;
+        let a = args(&[]);
+        let dirt = [(0, "a".to_string(), Dirt::Infrared(5.0)), (1, "b".to_string(), Dirt::Infrared(0.1)), (2, "c".to_string(), Dirt::Specks(40.0))];
+        let rec = Recorder::default();
+        report_dirt(&dirt, &a, &|i| (i == 0).then(|| "plenka scan-frames --first 1".to_string()), &rec);
+        let lines = rec.lines.take();
+        assert_eq!(lines[1..], ["  frame 1 (a): 5.00% of the frame defective in infrared", "    plenka scan-frames --first 1", "  frame 3 (c): 40.0 dust specks per cm²"]);
+        let clean = Recorder::default();
+        report_dirt(&dirt[1..2], &a, &|_| None, &clean);
+        assert!(clean.lines.take().is_empty());
+    }
+
+    /// What does not apply is told and left out; what cannot be is refused.
+    #[test]
+    fn options_that_do_not_apply_and_rolls_that_cannot_be() {
+        use crate::progress::tests::Recorder;
+        let d = tmp_dir("notes");
+        let (w, h) = (120, 80);
+        save(&image16(w, h, 1, |x, y, _| negative(x, y, 1, w, 0.0)), &d.join("gray.tiff"));
+        save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, 0.0)), &d.join("color.tiff"));
+        save(&image16(w / 2, h, 1, |_, _, _| 0.9), &d.join("small-ir.tiff"));
+        let frame = |name: &str, ir: Option<&str>| RollFrame { input: d.join(name), ir: ir.map(|i| d.join(i)), output: d.join(format!("{name}-pos.tiff")), mask: None, args: None };
+        let rec = Recorder::default();
+        convert_roll(&[frame("gray.tiff", Some("small-ir.tiff"))], &args(&["--black", "0.001,0.001,0.001"]), &rec).unwrap();
+        let said = rec.lines.take().join("\n");
+        assert!(said.contains("infrared cleaning does not work on silver B&W film") && said.contains("--black is for color scans"), "{said}");
+        let rec = Recorder::default();
+        convert_roll(&[frame("color.tiff", None)], &args(&["--dust"]), &rec).unwrap();
+        assert!(rec.lines.take().join("\n").contains("--dust works on gray scans"));
+
+        let e = convert_roll(&[frame("color.tiff", Some("small-ir.tiff"))], &args(&[]), &Recorder::default()).unwrap_err();
+        assert!(format!("{e:#}").contains("infrared is 60x80, image 120x80"), "{e:#}");
+        let e = convert_roll(&[frame("color.tiff", None), frame("gray.tiff", None)], &args(&[]), &Recorder::default()).unwrap_err();
+        assert!(e.to_string().contains("a roll is all gray or all color"), "{e}");
+        assert!(convert_roll(&[], &args(&[]), &Recorder::default()).unwrap_err().to_string().contains("nothing to convert"));
+        let none: [Measured; 0] = [];
+        assert!(analyse_roll(&[], &none, &args(&[]), &Recorder::default()).is_err());
+    }
+
+    #[test]
     fn where_the_contact_sheet_goes() {
         let d = tmp_dir("contact-path");
         let roll = d.join("2026-014");

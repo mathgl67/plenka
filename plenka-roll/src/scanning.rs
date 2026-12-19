@@ -190,8 +190,13 @@ pub fn check_areas(s: &dyn Scanner, a: &ScanFramesArgs, areas: &[AreaMm]) -> Res
 pub fn scan_command(a: &ScanArgs, scan_mode: u8, table_gain: Option<f64>, r: &dyn Report) -> Result<()> {
     check_scan_options(a.source, a.film, a.mode, a.ice)?;
     let scanner = select(a.device.get(), r)?;
-    check_scanner(scanner.model, a.source, a.ice)?;
-    let focus = match (a.focus, scanner.model) {
+    scan_on(scanner.model, || session(&scanner, r), a, scan_mode, table_gain, r)
+}
+
+/// [`scan_command`] on the scanner `model`, which `open` opens once checked.
+fn scan_on(model: Option<&plenka_epson::Model>, open: impl FnOnce() -> Result<Box<dyn Scanner>>, a: &ScanArgs, scan_mode: u8, table_gain: Option<f64>, r: &dyn Report) -> Result<()> {
+    check_scanner(model, a.source, a.ice)?;
+    let focus = match (a.focus, model) {
         (Some(_), Some(m)) if !m.has_focus => {
             r.line(format!(
                 "warning: the {} has no focus command; --focus is ignored. Its focus follows \
@@ -203,14 +208,13 @@ pub fn scan_command(a: &ScanArgs, scan_mode: u8, table_gain: Option<f64>, r: &dy
         (f, _) => f,
     };
     let req = scan_request(a, focus, scan_mode, table_gain);
-    check_request(scanner.model, &req, a.ice)?;
+    check_request(model, &req, a.ice)?;
     if a.ice {
-        return scan_ice(session(&scanner, r)?.as_mut(), &req, a.ir_depth, &a.output, r);
+        return scan_ice(open()?.as_mut(), &req, a.ir_depth, &a.output, r);
     }
-    scan(session(&scanner, r)?.as_mut(), &req, &a.output, r)
+    scan(open()?.as_mut(), &req, &a.output, r)
 }
 
-/// The request for `plenka scan` (focus as checked against the model).
 pub fn scan_request(a: &ScanArgs, focus: Option<f64>, scan_mode: u8, table_gain: Option<f64>) -> ScanRequest {
     let ScanArgs { resolution, source, mode, depth, area, gamma, film, samples, .. } = a;
     ScanRequest {
@@ -719,6 +723,35 @@ mod tests {
         let want: Vec<_> = frames_in(&coarse, &a.detect).frames.iter().map(|f| f.to_mm(100.0)).collect();
         assert_eq!((preview.areas_mm(), want.len()), (want, 2));
         assert!(preview.black.is_some());
+    }
+
+    /// `plenka scan` on a V850: its --focus told and ignored, the scan
+    /// written; a request it cannot do refused before it is opened.
+    #[test]
+    fn a_scan_on_a_v850_without_its_focus() {
+        use crate::progress::tests::Recorder;
+        let d = tmp_dir("scan-one");
+        let out = d.join("one.tiff").display().to_string();
+        let parse = |extra: &[&str]| crate::testcli::Scan::try_parse_from([&["plenka", "-r", "100", "--depth", "16", "--source", "holder", "--area", "10,10,5,4", "-o", &out][..], extra].concat()).unwrap().args;
+        let v850 = plenka_epson::MODELS.iter().find(|m| m.pid == 0x0151);
+        let a = parse(&["--focus", "2.5"]);
+        let req = scan_request(&a, None, 0, None);
+        let p = req.to_parameters(&v850_identity()).unwrap();
+        let script = scan_image_script(&req, &rgb48(0, 0, p.width, p.height).data, 1 << 16);
+        let rec = Recorder::default();
+        let open = || Ok(Box::new(Esci::new(MockTransport::new(script))) as Box<dyn Scanner>);
+        scan_on(v850, open, &a, 0, None, &rec).unwrap();
+        assert!(rec.lines.take().join("\n").contains("V850 Pro has no focus command; --focus is ignored"));
+        assert_eq!(tiff::read(std::path::Path::new(&out)).unwrap().width, p.width);
+        let never = || -> Result<Box<dyn Scanner>> { panic!("not opened") };
+        let e = scan_on(None, never, &a, 0, None, &Recorder::default()).unwrap_err();
+        assert!(e.to_string().contains("only implemented for ESC/I scanners and the V600"), "{e}");
+        // On a V600: the flatbed refused, then a frame too close to the top.
+        let v600 = plenka_epson::MODELS.iter().find(|m| m.pid == 0x013a);
+        let flatbed = crate::testcli::Scan::try_parse_from(["plenka", "-o", &out]).unwrap().args;
+        assert!(scan_on(v600, never, &flatbed, 0, None, &Recorder::default()).unwrap_err().to_string().contains("--source holder"));
+        let top = crate::testcli::Scan::try_parse_from(["plenka", "-r", "3200", "--source", "holder", "--area", "40,1,24,36", "-o", &out]).unwrap().args;
+        assert!(scan_on(v600, never, &top, 0, None, &Recorder::default()).is_err());
     }
 
     #[test]

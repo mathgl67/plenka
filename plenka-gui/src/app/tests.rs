@@ -1090,3 +1090,148 @@ fn versions_named_and_dated() {
 }
 
 
+
+/// The Scan screen's choices, and the frames of a preview edited: one
+/// removed with its button, one moved with the arrows, one deleted with
+/// the key; a choice changed after the preview asks for another.
+#[test]
+fn the_scan_screen_s_choices_and_frames() {
+    let tmp = plenka_roll::testutil::tmp_dir("gui-scan-choices");
+    let d = tmp.join("roll");
+    let mut h = harness_sized(tmp.join("no-roll"), false, egui::vec2(1400.0, 1200.0));
+    h.get_by_label("Scan").click();
+    h.run_steps(2);
+    let pick = |h: &mut Harness<'_, App>, combo: &str, item: &str| {
+        h.get(By::new().role(Role::ComboBox).label(combo)).click();
+        h.run_steps(2);
+        h.get_by_label(item).click();
+        h.run_steps(2);
+    };
+    pick(&mut h, "Multisampling", "2x");
+    pick(&mut h, "Preview at", "200 dpi");
+    pick(&mut h, "Resolution", "1200 dpi");
+    pick(&mut h, "Format", "6x7");
+    pick(&mut h, "Film on", "Glass");
+    pick(&mut h, "Film", "B&W negative");
+    h.get_by_label("Detection").click();
+    h.run_steps(2);
+    h.get(By::new().role(Role::SpinButton).label("Margin")).set_value_accesskit(1.5);
+    h.get(By::new().role(Role::SpinButton).label("Shortest frame")).set_value_accesskit(30.0);
+    h.run_steps(2);
+    let c = h.state().scan.choices();
+    assert_eq!((c.samples, c.preview_resolution, c.resolution, c.frame_size.as_str(), c.glass, c.film), (2, 200, 1200, "6x7", true, crate::scan::Film::Bw));
+    assert_eq!((c.margin, c.min_frame), (1.5, 30.0));
+    // Back to what the scripted holder has.
+    pick(&mut h, "Film", "Color negative");
+    pick(&mut h, "Film on", "Holder");
+    pick(&mut h, "Format", "auto");
+    {
+        let s = &mut h.state_mut().scan;
+        (s.folder, s.resolution, s.ice, s.margin, s.min_frame) = (d.display().to_string(), 100, false, 0.5, 15.0);
+    }
+    h.run_steps(2);
+    let prefix = plenka_roll::files::roll_prefix(&format!("{}/", d.display())).unwrap();
+    scripted_holder(&mut h, &prefix, 0.0);
+    h.get_by_label("Preview").click();
+    wait(&mut h, "the preview", |a| !a.scan.busy() && (a.scan.previewed() || a.scan.status.is_some()));
+    assert_eq!(h.state().scan.areas.len(), 2, "{:?}", h.state().scan.status);
+    let first = h.state().scan.areas[0];
+    // Moved: right 0.1 mm, down 1 mm.
+    h.state_mut().scan.selected = Some(0);
+    h.run_steps(2);
+    h.get_by_label("Frame 1: 0.0 x 0.0 mm".replace("0.0 x 0.0", &format!("{:.1} x {:.1}", first.2, first.3)).as_str());
+    h.key_press(egui::Key::ArrowRight);
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::ArrowDown);
+    h.run_steps(2);
+    let moved = h.state().scan.areas[0];
+    assert!((moved.0 - first.0 - 0.1).abs() < 1e-9 && (moved.1 - first.1 - 1.0).abs() < 1e-9, "{first:?} {moved:?}");
+    h.get_by_label("Remove").click();
+    h.run_steps(2);
+    assert_eq!(h.state().scan.areas.len(), 1);
+    h.state_mut().scan.selected = Some(0);
+    h.run_steps(1);
+    h.key_press(egui::Key::Delete);
+    h.run_steps(2);
+    assert!(h.state().scan.areas.is_empty());
+    h.get_by_label("no frames: draw them on the preview");
+    pick(&mut h, "Film", "Slide");
+    h.get_by_label("the film, its place or the format changed: preview again");
+    assert!(!h.state().scan.ready());
+}
+
+#[derive(Default)]
+struct Storage(std::collections::HashMap<String, String>);
+
+impl eframe::Storage for Storage {
+    fn get_string(&self, key: &str) -> Option<String> {
+        self.0.get(key).cloned()
+    }
+
+    fn set_string(&mut self, key: &str, value: String) {
+        self.0.insert(key.to_owned(), value);
+    }
+
+    fn remove_string(&mut self, key: &str) {
+        self.0.remove(key);
+    }
+
+    fn flush(&mut self) {}
+}
+
+/// A roll whose files do not read: told in the report, and the frame that
+/// does not read marked; the top bar's Open, Recent and "?" menu; what is
+/// remembered at exit.
+#[test]
+fn the_top_bar_the_report_and_broken_files() {
+    let d = synthetic_roll("broken", 2);
+    std::fs::write(d.join(FILE_NAME), "crop = [").unwrap();
+    std::fs::write(d.join(plenka_roll::roll::FILE_NAME), "title = ").unwrap();
+    std::fs::write(d.join("r-03.tiff"), b"not a tiff").unwrap();
+    let other = synthetic_roll("other", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let log = h.state().log.join("\n");
+    assert!(log.contains("the settings start from the defaults") && log.contains("the information starts empty"), "{log}");
+    assert!(log.contains("frame 3: "), "{log}");
+    assert!(h.state().frames[2].error.is_some());
+    h.get_by_label_contains("Report (").click();
+    h.run_steps(2);
+    h.get_by_label_contains("the settings start from the defaults");
+
+    // Open: a folder that is not one, then the other roll.
+    h.state_mut().path_input = d.join("none").display().to_string();
+    h.get(By::new().role(Role::Button).label("Open")).click();
+    h.run_steps(2);
+    assert!(h.state().log.last().unwrap().ends_with("not a folder"));
+    h.state_mut().path_input = other.display().to_string();
+    h.get(By::new().role(Role::Button).label("Open")).click();
+    h.run_steps(2);
+    assert_eq!(h.state().dir.as_deref(), Some(other.as_path()));
+    settle(&mut h);
+    // Back through Recent.
+    h.get_by_label("Recent").click();
+    h.run_steps(2);
+    h.get_by_label(&d.display().to_string()).click();
+    h.run_steps(2);
+    assert_eq!(h.state().dir.as_deref(), Some(d.as_path()));
+    settle(&mut h);
+
+    // The "?" menu: the keys' help, a theme.
+    h.get_by_label("?").click();
+    h.run_steps(2);
+
+    h.get_by_label("Keyboard and mouse F1").click();
+    h.run_steps(2);
+    assert!(h.state().help);
+    h.get_by_label("?").click();
+    h.run_steps(2);
+    h.get_by_label("Light").click();
+    h.run_steps(2);
+    assert_eq!(h.state().theme, egui::ThemePreference::Light);
+
+    let mut storage = Storage::default();
+    eframe::App::save(h.state_mut(), &mut storage);
+    let kept: Remembered = eframe::get_value(&storage, eframe::APP_KEY).unwrap();
+    assert_eq!(kept.recent.first().map(PathBuf::as_path), Some(d.as_path()));
+    assert_eq!(kept.theme, egui::ThemePreference::Light);
+}

@@ -667,4 +667,59 @@ mod tests {
             assert!(a.detect.film == arg && a.mode == mode && a.ice == ice, "{film:?}");
         }
     }
+
+    /// The scan's messages: the preview, each frame, the end; an error
+    /// keeps the frames scanned and goes on with the others.
+    #[test]
+    fn a_batch_s_messages() {
+        let ctx = egui::Context::default();
+        let mut s = ScanScreen::new(work::usb_scanner());
+        (s.folder, s.film, s.frame_size) = ("roll".into(), Film::Slide, "135".into());
+        s.prefix = Some(("roll/roll".into(), 1));
+        let image = egui::ColorImage::new([100, 50], vec![egui::Color32::GRAY; 5000]);
+        let areas = vec![(1.0, 1.0, 24.0, 36.0), (30.0, 1.0, 24.0, 36.0), (60.0, 1.0, 24.0, 36.0)];
+        let preview = |areas: Vec<AreaMm>| Msg::HolderPreview(Ok(HolderPreview { image: image.clone(), dpi: 100.0, areas, black: Some([0.001; 3]) }));
+        s.job = Some(Job::Preview);
+        assert!(s.receive(preview(Vec::new()), &ctx).ok().unwrap().is_none());
+        assert_eq!(s.status, Some(Ok("no frames found: draw them on the preview".into())));
+        assert_eq!(s.not_ready(), Some("no frames: draw them on the preview"));
+        s.receive(preview(areas.clone()), &ctx).ok().unwrap();
+        assert!(s.previewed() && s.ready() && s.status.is_none());
+        assert!((s.shown.as_ref().unwrap().size_mm.0 - 25.4).abs() < 1e-9);
+
+        // The first frame, then the second, which fails half way.
+        s.receive(Msg::ScanFrame { index: 0, count: 3 }, &ctx).ok().unwrap();
+        s.receive(Msg::Transfer(40.0), &ctx).ok().unwrap();
+        assert!(matches!(s.job, Some(Job::Frames { at: 0, percent: 40.0, .. })));
+        let first = s.receive(Msg::FrameScanned("roll/roll-01.tiff".into()), &ctx).ok().unwrap().unwrap();
+        assert!(first.first && first.slide && first.black == Some([0.001; 3]) && first.frame_size.as_deref() == Some("135"));
+        s.receive(Msg::ScanFrame { index: 1, count: 3 }, &ctx).ok().unwrap();
+        assert!(!s.receive(Msg::FrameScanned("roll/roll-02.tiff".into()), &ctx).ok().unwrap().unwrap().first);
+        s.receive(Msg::ScanDone(Err("the scanner stopped".into())), &ctx).ok().unwrap();
+        assert_eq!(s.status, Some(Err("the scanner stopped (1 frames scanned and kept)".into())));
+        assert_eq!((s.areas.len(), s.prefix.as_ref().unwrap().1, s.busy()), (2, 2, false));
+        // Scanned again: the rest, then the next batch starts afresh.
+        s.receive(Msg::ScanDone(Ok(())), &ctx).ok().unwrap();
+        assert_eq!(s.status, Some(Ok("2 frames scanned".into())));
+        assert!(!s.previewed() && s.areas.is_empty() && s.prefix.is_none());
+        s.receive(Msg::HolderPreview(Err("no scanner".into())), &ctx).ok().unwrap();
+        assert_eq!(s.status, Some(Err("no scanner".into())));
+        assert!(matches!(s.receive(Msg::Transfer(1.0), &ctx), Ok(None)));
+        assert!(matches!(s.receive(Msg::Line("x".into()), &ctx), Err(Msg::Line(_))));
+    }
+
+    /// The choices kept from the last time, those no longer valid left out.
+    #[test]
+    fn choices_kept_if_valid() {
+        let mut s = ScanScreen::new(work::usb_scanner());
+        let mine = Choices { film: Film::Bw, glass: true, frame_size: "6x7".into(), resolution: 3200, preview_resolution: 200, samples: 2, ice: false, margin: 1.0, min_frame: 20.0 };
+        s.choose(mine.clone());
+        assert_eq!(s.choices(), mine);
+        s.choose(Choices { frame_size: "9x9".into(), resolution: 1, preview_resolution: 150, samples: 9, margin: 1e9, min_frame: -1.0, ..Choices::default() });
+        let kept = s.choices();
+        assert_eq!((kept.frame_size.as_str(), kept.resolution, kept.preview_resolution, kept.samples), ("6x7", 3200, 200, 2));
+        assert_eq!((kept.margin, kept.min_frame, kept.film), (1.0, 20.0, Film::Color));
+        assert_eq!(s.args("roll/roll").unwrap().detect.frame_size.map(|f| f.along_mm), Some(69.5));
+        assert_eq!(Film::ALL.map(Film::name), ["Color negative", "B&W negative", "Slide"]);
+    }
 }
