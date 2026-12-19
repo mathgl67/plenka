@@ -21,8 +21,9 @@ pub mod image;
 pub mod job;
 pub mod motor;
 pub mod sensor;
-#[cfg(test)]
-mod simulator;
+/// A simulated V600 for the tests (also with the `mock` feature).
+#[cfg(any(test, feature = "mock"))]
+pub mod simulator;
 
 use std::thread::sleep;
 use std::time::{Duration, Instant};

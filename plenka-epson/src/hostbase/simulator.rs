@@ -85,9 +85,9 @@ impl Commands {
 
 /// The film: a level for a sensor pixel and a place along the way (1/3200
 /// inch from the sensor's home).
-pub(crate) type Film = fn(x: i64, y: i64, c: usize) -> u16;
+pub type Film = fn(x: i64, y: i64, c: usize) -> u16;
 
-pub(crate) struct V600 {
+pub struct V600 {
     commands: Commands,
     out: VecDeque<u8>,
     pub log: Vec<Sent>,

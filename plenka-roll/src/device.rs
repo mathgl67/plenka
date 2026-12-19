@@ -12,7 +12,8 @@ use plenka_epson::esci::job::{gamma, ColorFormat, FilmType, ScanRequest, Source}
 use plenka_epson::esci::Esci;
 use plenka_epson::esci2::parse::write_tree;
 use plenka_epson::esci2::{Dict, Esci2};
-use plenka_epson::transport::{Trace, Transport, UsbTransport};
+use plenka_epson::transport::{Drain, Trace, Transport, UsbTransport};
+use plenka_epson::hostbase::firmware::Firmware;
 use plenka_epson::hostbase::{self, HostBase};
 use plenka_epson::{CommandSet, Scanner};
 use std::path::PathBuf;
@@ -40,20 +41,31 @@ pub fn scanner_lines() -> Result<Vec<String>> {
 /// The scanner `device` (VID:PID in hex) names, else the first known one.
 pub fn select(device: Option<&str>, r: &dyn Report) -> Result<plenka_epson::FoundScanner> {
     let found = plenka_epson::find_scanners()?;
-    let chosen = match device {
-        Some(spec) => {
-            let (vid, pid) = spec.split_once(':').context("--device must be VID:PID")?;
-            let (vid, pid) = (u16::from_str_radix(vid, 16)?, u16::from_str_radix(pid, 16)?);
-            found.into_iter().find(|s| s.info.vendor_id() == vid && s.info.product_id() == pid)
-        }
-        // One plenka can scan with first, if there are several.
-        None => found.into_iter().filter(|s| s.model.is_some()).min_by_key(|s| s.model.is_some_and(|m| m.command_set == CommandSet::HostBase)),
-    };
-    let Some(scanner) = chosen else { bail!("no matching scanner found (try `plenka list`)") };
+    let ids: Vec<_> = found.iter().map(|s| (s.info.vendor_id(), s.info.product_id(), s.model)).collect();
+    let Some(i) = choose(&ids, device)? else { bail!("no matching scanner found (try `plenka list`)") };
+    let scanner = found.into_iter().nth(i).context("the scanner chosen")?;
     if let Some(m) = scanner.model {
         r.line(format!("Using {} ({:04x}:{:04x})", m.name, m.vid, m.pid));
     }
     Ok(scanner)
+}
+
+/// Which of the devices `found` (VID, PID, model) `device` names: with
+/// none, the first known one, an ESC/I scanner before a host based one
+/// (one plenka can scan with first, if there are several).
+fn choose(found: &[(u16, u16, Option<&plenka_epson::Model>)], device: Option<&str>) -> Result<Option<usize>> {
+    let all = found.iter().enumerate();
+    Ok(match device {
+        Some(spec) => {
+            let (vid, pid) = spec.split_once(':').context("--device must be VID:PID")?;
+            let (vid, pid) = (u16::from_str_radix(vid, 16)?, u16::from_str_radix(pid, 16)?);
+            all.clone().find(|(_, s)| (s.0, s.1) == (vid, pid)).map(|(i, _)| i)
+        }
+        None => all
+            .filter(|(_, s)| s.2.is_some())
+            .min_by_key(|(_, s)| s.2.is_some_and(|m| m.command_set == CommandSet::HostBase))
+            .map(|(i, _)| i),
+    })
 }
 
 /// The USB transport of the scanner `device` names, as it is: not
@@ -106,27 +118,37 @@ fn open_scanner(s: &plenka_epson::FoundScanner) -> Result<UsbTransport> {
 pub fn transport(scanner: &plenka_epson::FoundScanner, r: &dyn Report) -> Result<Box<dyn Transport>> {
     let mut usb = open_scanner(scanner)?;
     if scanner.model.map(|m| m.command_set) == Some(CommandSet::Esci) {
-        match plenka_epson::esci::resync(&mut usb) {
-            Ok(plenka_epson::esci::Resync::Clean) => {}
-            Ok(plenka_epson::esci::Resync::Recovered { drained }) => {
-                r.line(format!("note: the scanner was left mid-transfer; cancelled it ({drained} bytes discarded)"));
-            }
-            Err(e) => {
-                r.line(format!("note: the scanner does not answer ({e}); resetting its USB port..."));
-                usb.reset().context("USB reset")?;
-                std::thread::sleep(Duration::from_secs(3));
-                let (vid, pid) = (scanner.info.vendor_id(), scanner.info.product_id());
-                let again = plenka_epson::find_scanners()?
-                    .into_iter()
-                    .find(|s| s.info.vendor_id() == vid && s.info.product_id() == pid)
-                    .context("the scanner did not come back after the USB reset")?;
-                usb = open_scanner(&again)?;
-                plenka_epson::esci::resync(&mut usb).context("the scanner still does not answer after a USB reset; switch it off and on")?;
-                r.line("note: the scanner answers again after the USB reset".to_string());
-            }
-        }
+        usb = resynced(usb, |usb| {
+            usb.reset().context("USB reset")?;
+            std::thread::sleep(Duration::from_secs(3));
+            let (vid, pid) = (scanner.info.vendor_id(), scanner.info.product_id());
+            let again = plenka_epson::find_scanners()?
+                .into_iter()
+                .find(|s| s.info.vendor_id() == vid && s.info.product_id() == pid)
+                .context("the scanner did not come back after the USB reset")?;
+            open_scanner(&again)
+        }, r)?;
     }
     Ok(if std::env::var_os("PLENKA_TRACE").is_some() { Box::new(Trace(usb)) } else { Box::new(usb) })
+}
+
+/// The ESC/I scanner on `port` brought back to a known state; if it does
+/// not answer, `reopen` resets its port and opens it again, once.
+fn resynced<T: Drain>(mut port: T, reopen: impl FnOnce(T) -> Result<T>, r: &dyn Report) -> Result<T> {
+    match plenka_epson::esci::resync(&mut port) {
+        Ok(plenka_epson::esci::Resync::Clean) => Ok(port),
+        Ok(plenka_epson::esci::Resync::Recovered { drained }) => {
+            r.line(format!("note: the scanner was left mid-transfer; cancelled it ({drained} bytes discarded)"));
+            Ok(port)
+        }
+        Err(e) => {
+            r.line(format!("note: the scanner does not answer ({e}); resetting its USB port..."));
+            let mut port = reopen(port)?;
+            plenka_epson::esci::resync(&mut port).context("the scanner still does not answer after a USB reset; switch it off and on")?;
+            r.line("note: the scanner answers again after the USB reset".to_string());
+            Ok(port)
+        }
+    }
 }
 
 /// Open a scanner to scan with it.
@@ -219,13 +241,17 @@ pub fn v600_command(device: Option<&str>, firmware: Option<&std::path::Path>, tr
     if scanner.model.map(|m| m.command_set) != Some(CommandSet::HostBase) {
         bail!("this is not a Perfection V600");
     }
-    let mut s = HostBase::new(transport(&scanner, r)?);
+    v600_session(&mut HostBase::new(transport(&scanner, r)?), fw, trial, r)
+}
+
+/// [`v600_command`] on a scanner opened.
+fn v600_session<T: Transport>(s: &mut HostBase<T>, fw: Option<Firmware>, trial: &V600Trial, r: &dyn Report) -> Result<String> {
     let needed = s.status()?.needs_firmware();
     if let Some(fw) = fw.filter(|_| needed) {
         r.line("Uploading the firmware; the scanner then starts and may move its carriage...".to_string());
         s.upload_firmware(&fw)?;
     }
-    let mut info = hostbase_info(&mut s)?;
+    let mut info = hostbase_info(s)?;
     if !s.status()?.needs_firmware() {
         s.start()?;
         let st = s.state()?;
@@ -239,7 +265,7 @@ pub fn v600_command(device: Option<&str>, firmware: Option<&std::path::Path>, tr
     }
     r.line(info.trim_end().to_string());
     r.line("This driver is new: stay by the scanner, and switch it off at any unusual noise.".to_string());
-    trial.run(&mut s, r)?;
+    trial.run(s, r)?;
     Ok(String::new())
 }
 
@@ -333,6 +359,7 @@ pub fn info(device: Option<&str>, r: &dyn Report) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::progress::tests::Recorder;
     use plenka_epson::transport::mock::{MockTransport, Step};
 
     #[test]
@@ -348,6 +375,154 @@ mod tests {
         assert!(top.check().unwrap_err().to_string().contains("close to the top"));
         let lost = V600Trial { frame: at("no/f.tiff"), ..all };
         assert!(lost.check().unwrap_err().to_string().contains("no such folder"));
+    }
+
+    fn model(pid: u16) -> Option<&'static plenka_epson::Model> {
+        plenka_epson::MODELS.iter().find(|m| m.pid == pid)
+    }
+
+    #[test]
+    fn the_scanner_named_else_the_first_known() {
+        let (v850, v600) = ((0x04b8, 0x0151, model(0x0151)), (0x04b8, 0x013a, model(0x013a)));
+        let unknown = (0x04b8, 0x0001, None);
+        // An ESC/I scanner first, whatever the order; an unknown one never.
+        assert_eq!(choose(&[unknown, v600, v850], None).unwrap(), Some(2));
+        assert_eq!(choose(&[unknown, v600], None).unwrap(), Some(1));
+        assert_eq!(choose(&[unknown], None).unwrap(), None);
+        // Named, even unknown.
+        assert_eq!(choose(&[v850, unknown], Some("04b8:0001")).unwrap(), Some(1));
+        assert_eq!(choose(&[v850], Some("04B8:013A")).unwrap(), None);
+        assert!(choose(&[v850], Some("04b8")).unwrap_err().to_string().contains("VID:PID"));
+        assert!(choose(&[v850], Some("04b8:zz")).is_err());
+    }
+
+    #[test]
+    fn a_scanner_that_does_not_answer_is_reset_once() {
+        use plenka_epson::esci::{FS, CAN};
+        use Step::{Read, Silence, Unsolicited, Write};
+        let status = || vec![Write(vec![FS, b'F']), Read(vec![0; 16])];
+        let silent = || vec![Write(vec![FS, b'F']), Silence, Write(vec![CAN]), Write(vec![FS, b'F']), Silence];
+        let run = |first: Vec<Step>, after: Option<Vec<Step>>| {
+            let rec = Recorder::default();
+            let reopened = std::cell::Cell::new(false);
+            let got = resynced(MockTransport::new(first), |_| {
+                reopened.set(true);
+                Ok(MockTransport::new(after.expect("no reset expected")))
+            }, &rec);
+            (got.map(|t| t.finished()), reopened.get(), rec.lines.take().join("\n"))
+        };
+        let (ok, reset, said) = run(status(), None);
+        assert!(ok.unwrap() && !reset && said.is_empty());
+        let mut mid = vec![Unsolicited(vec![7; 9]), Write(vec![CAN]), Unsolicited(vec![6])];
+        mid.extend(status());
+        let (ok, reset, said) = run(mid, None);
+        assert!(ok.unwrap() && !reset && said.contains("mid-transfer; cancelled it (10 bytes"), "{said}");
+        let (ok, reset, said) = run(silent(), Some(status()));
+        assert!(ok.unwrap() && reset && said.contains("resetting its USB port") && said.contains("answers again"), "{said}");
+        let (ok, _, _) = run(silent(), Some(silent()));
+        assert!(ok.unwrap_err().to_string().contains("switch it off and on"));
+    }
+
+    /// An ESC/I info block and its data.
+    fn block(status: u8, data: &[u8]) -> Step {
+        let mut v = vec![0x02, status];
+        v.extend((data.len() as u16).to_le_bytes());
+        v.extend(data);
+        Step::Read(v)
+    }
+
+    #[test]
+    fn what_an_esci_scanner_says_about_itself() {
+        use plenka_epson::esci::{ESC, FS};
+        use plenka_epson::transport::mock::V850_FS_I;
+        use Step::{Read, Write};
+        let mut ext = vec![0u8; 42];
+        ext[26..33].copy_from_slice(b"GT-X980");
+        let first = || {
+            vec![
+                Write(vec![FS, b'I']),
+                Read(V850_FS_I.to_vec()),
+                Write(vec![ESC, b'I']),
+                block(0, b"B8R2\x00A@j@\x92"),
+                Write(vec![FS, b'F']),
+                Read(vec![0; 16]),
+            ]
+        };
+        let mut script = first();
+        script.extend([Write(vec![ESC, b'f']), block(0, &ext), Write(vec![FS, b'S']), Read(vec![0; 64]), Write(vec![ESC, b'q']), block(0, &[0, 0x59])]);
+        let info = esci_info(MockTransport::new(script)).unwrap();
+        for part in ["product         GT-X980", "firmware        1.11", "== ESC I", "resolutions     [50]", "error             none", "TPU size", "== FS S", "position 0x59"] {
+            assert!(info.contains(part), "{part} in\n{info}");
+        }
+        // The last three may fail: told, not stopped.
+        let mut script = first();
+        script.extend([Write(vec![ESC, b'f']), Read(vec![0x15, 0, 0, 0]), Write(vec![FS, b'S']), Step::Silence, Write(vec![ESC, b'q']), block(0, &[3, 0])]);
+        let info = esci_info(MockTransport::new(script)).unwrap();
+        for part in ["== ESC f failed", "== FS S failed", "== ESC q failed: protocol error: focus error 0x03"] {
+            assert!(info.contains(part), "{part} in\n{info}");
+        }
+    }
+
+    /// The exchanges of a V600 telling its status, `a`.
+    fn v600_status(a: u8) -> [Step; 2] {
+        [Step::Write(vec![0x1B, 3]), Step::Read(vec![a, if a == 0x28 { 0 } else { 0x81 }])]
+    }
+
+    fn v600_command_on(script: Vec<Step>, fw: Option<Firmware>, trial: &V600Trial) -> (Result<String>, String) {
+        let rec = Recorder::default();
+        let mut s = HostBase::new(MockTransport::new(script));
+        s.poll = Duration::ZERO;
+        let out = v600_session(&mut s, fw, trial, &rec);
+        (out, rec.lines.take().join("\n"))
+    }
+
+    #[test]
+    fn the_v600_command_starts_the_scanner_and_tells_its_state() {
+        use Step::{Read, Write};
+        let mut script: Vec<Step> = v600_status(0x18).into();
+        script.extend(v600_status(0x18));
+        script.extend([Write(vec![0x1B, 0x13]), Read(b"EPSON   GT-X820         1.10".to_vec())]);
+        script.extend(v600_status(0x18));
+        for w in [vec![0x1E, 0xE1], vec![0x0B, 0, 0x64, 0x65, 0, 0], vec![0x1B, 0x40]] {
+            script.extend([Write(w), Read(vec![6])]);
+        }
+        script.extend([Write(vec![0x1E, 0xA1]), Read(vec![3]), Write(vec![0x1E, 0x65]), Read(vec![0]), Write(vec![0x1E, 0x86]), Read(vec![10, 0, 20, 0])]);
+        // The firmware is there: not sent again.
+        let (out, said) = v600_command_on(script, Some(Firmware::unchecked(vec![0; 16])), &V600Trial::default());
+        assert_eq!(out.unwrap(), "status: 18 81\nEPSON GT-X820, firmware 1.10\nlight unit 03, fault 00, carriages at 10 (lamp) and 20 (sensor)\n");
+        assert!(said.is_empty(), "{said}");
+    }
+
+    #[test]
+    fn the_v600_trial_needs_the_firmware() {
+        let dir = crate::testutil::tmp_dir("v600-no-firmware");
+        let trial = V600Trial { preview: Some(dir.join("p.tiff")), ..Default::default() };
+        let script = [0; 4].iter().flat_map(|_| v600_status(0x28)).collect();
+        let (out, _) = v600_command_on(script, None, &trial);
+        assert!(out.unwrap_err().to_string().contains("give it with --firmware"));
+        assert!(!dir.join("p.tiff").exists());
+    }
+
+    #[test]
+    fn a_v600_trial_scans_on_the_simulator() {
+        use plenka_epson::hostbase::simulator::V600;
+        let dir = crate::testutil::tmp_dir("v600-trial-run");
+        let film = |x: i64, y: i64, c: usize| ((x * 31 + y * 7 + c as i64 * 5000) & 0xFFFF) as u16;
+        let mut s = HostBase::new(V600::new(film));
+        s.poll = Duration::ZERO;
+        let trial = V600Trial { frame: Some(dir.join("f.tiff")), area: Some((40.0, 12.0, 1.0, 1.0)), ice: true, ..Default::default() };
+        trial.check().unwrap();
+        trial.run(&mut s, &Recorder::default()).unwrap();
+        let scan = crate::tiff::read(&dir.join("f.tiff")).unwrap();
+        assert_eq!((scan.width, scan.height, scan.resolution), (125, 125, 3200));
+        assert!(dir.join("f-ir.tiff").exists());
+        // A carriage that lost its way stops the trial, with what to do.
+        let mut lost = V600::new(film);
+        lost.lost = 40;
+        let mut s = HostBase::new(lost);
+        s.poll = Duration::ZERO;
+        let e = format!("{:#}", trial.run(&mut s, &Recorder::default()).unwrap_err());
+        assert!(e.contains("switch it off and on"), "{e}");
     }
 
     #[test]

@@ -32,8 +32,9 @@ impl Firmware {
         Ok(Firmware(data))
     }
 
-    #[cfg(test)]
-    pub(crate) fn unchecked(data: Vec<u8>) -> Self {
+    /// Any bytes, for the tests (also with the `mock` feature).
+    #[cfg(any(test, feature = "mock"))]
+    pub fn unchecked(data: Vec<u8>) -> Self {
         Firmware(data)
     }
 

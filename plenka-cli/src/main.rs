@@ -244,7 +244,7 @@ fn run() -> Result<()> {
                 print!("{}", device::v600_command(device.get(), firmware.as_deref(), &trial, r)?);
                 Ok(())
             }
-            DevCommand::Sharpness { files } => dev::sharpness_files(files),
+            DevCommand::Sharpness { files } => dev::sharpness_files(files, &mut std::io::stdout()),
             DevCommand::Probe { device } => dev::probe(device.get(), r),
             DevCommand::Raw { device, code, control } => dev::raw(device.get(), &code, control, r),
         },

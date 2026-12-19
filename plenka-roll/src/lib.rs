@@ -32,8 +32,9 @@ pub mod roll;
 pub mod scanning;
 pub mod settings;
 pub mod settings_file;
-#[cfg(test)]
-mod testutil;
+/// Helpers of the tests (also with the `testutil` feature).
+#[cfg(any(test, feature = "testutil"))]
+pub mod testutil;
 pub mod tiff;
 pub mod v600;
 pub mod xmp;
