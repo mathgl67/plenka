@@ -416,8 +416,11 @@ tests, VueScan comparisons). Only the READMEs, `filetable.py`,
   `nightly` prerelease (`plenka_roll::VERSION` then has the commit).
 - **CI** (`.github/workflows/ci.yml`): build and tests on Linux, macOS
   and Windows, clippy on Linux, coverage (cargo-llvm-cov: summary on the
-  run's page, HTML report as its artifact, `--fail-under-lines 88`; raise
+  run's page, HTML report as its artifact, `--fail-under-lines 95`; raise
   the floor and the README's badge together) and `cargo package --workspace`.
+  Measure as CI does: `cargo llvm-cov clean --workspace` first (old
+  profiles inflate the count), and in a worktree without `captures/` (CI
+  has none: the sample-roll tests skip there).
 - **Detection check:** `detection_on_the_sample_rolls_is_unchanged`
   (`scanning.rs`) runs frame detection on each roll's preview and
   compares with the areas in its README. Where `captures/` is absent it

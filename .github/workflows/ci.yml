@@ -32,7 +32,7 @@ jobs:
   # Coverage without an outside service: the per-file table goes to the
   # run's summary, the HTML report and lcov.info are the run's artifact, and
   # the job fails below a floor of line coverage, set just under the
-  # measured figure (88.85% on 2026-12-14) and raised as tests are added;
+  # measured figure (95.10% on 2026-12-19) and raised as tests are added;
   # the README's badge states the floor. main.rs files are left out (command
   # line and window wiring), and so is nothing else: the USB code that needs
   # a scanner counts, uncovered. One test run (--no-report), then views of
@@ -68,7 +68,7 @@ jobs:
         run: >
           cargo llvm-cov --no-run --workspace --summary-only
           --ignore-filename-regex 'src/main\.rs'
-          --fail-under-lines 88
+          --fail-under-lines 95
       # Also when the floor is missed: that report says which file lost lines.
       - name: Upload the coverage report
         if: always()
