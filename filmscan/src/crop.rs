@@ -24,6 +24,7 @@
 //! dark (or open glass, past the end of the film).
 
 use crate::frames::{Film, Rect};
+use crate::negative::unblack;
 
 /// Most trimmed from each side, in mm: the scan margin, the frame edge and
 /// the rebate between frames.
@@ -61,10 +62,6 @@ const CLEARER: f32 = 1.02;
 /// Largest difference from the roll's picture size, in mm, for a frame's
 /// two edges to be believed.
 const SIZE_TOLERANCE_MM: f64 = 0.2;
-
-fn unblack(v: f32, black: f32) -> f32 {
-    ((v - black) / (1.0 - black)).max(0.0)
-}
 
 /// Film base per channel: the brightest film (99.9th percentile of what is
 /// not open glass), as [`crate::negative`] measures it.

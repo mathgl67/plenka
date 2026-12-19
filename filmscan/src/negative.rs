@@ -233,7 +233,7 @@ pub fn srgb_encode(l: f32) -> f32 {
 }
 
 /// Transmission after removing the scanner's black level.
-fn unblack(v: f32, black: f32) -> f32 {
+pub(crate) fn unblack(v: f32, black: f32) -> f32 {
     ((v - black) / (1.0 - black)).max(0.0)
 }
 

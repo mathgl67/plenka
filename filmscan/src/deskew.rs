@@ -22,6 +22,7 @@
 
 use crate::crop::max_trim_mm;
 use crate::frames::Film;
+use crate::negative::unblack;
 use rayon::prelude::*;
 
 /// Largest angle corrected, in degrees: beyond, it is not a skew.
@@ -62,10 +63,6 @@ const INLIERS: f64 = 0.6;
 const MIN_BANDS: usize = 8;
 /// Largest disagreement between the two sides of an axis, in degrees.
 const AGREE_DEGREES: f64 = 0.3;
-
-fn unblack(v: f32, black: f32) -> f32 {
-    ((v - black) / (1.0 - black)).max(0.0)
-}
 
 /// Line fit of `pts` (t, s): s = a + b t. Theil-Sen, then least squares on
 /// the points within `tol`. Returns (a, b, inlier share).
