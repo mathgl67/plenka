@@ -166,9 +166,9 @@ impl App {
         }
     }
 
-    /// The next batch: Ctrl+P previews the holder into the scan's folder
-    /// (the roll open, if none is set) and shows the Scan screen to check
-    /// the frames found; Ctrl+Enter scans them.
+    /// The next batch: Ctrl+P previews the holder for the roll open and
+    /// shows the Scan screen to check the frames found; Ctrl+Enter scans
+    /// them.
     fn scan_keys(&mut self, ctx: &egui::Context) {
         let (preview, scan) = ctx.input_mut(|i| (i.consume_shortcut(&crate::scan::PREVIEW_KEY), i.consume_shortcut(&crate::scan::SCAN_KEY)));
         if preview {
@@ -176,15 +176,8 @@ impl App {
                 self.say(tr!("a scan is under way").into());
                 return;
             }
-            if self.scan.folder.trim().is_empty()
-                && let Some(d) = &self.dir
-            {
-                self.scan.folder = d.display().to_string();
-            }
             self.screen = Screen::Scan;
-            if !self.scan.folder.trim().is_empty() {
-                self.scan.preview(&self.tx, ctx);
-            }
+            self.scan.preview(&self.tx, ctx);
         } else if scan {
             if self.scan.ready() {
                 self.scan.scan(&self.tx, ctx);

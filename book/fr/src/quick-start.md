@@ -7,8 +7,9 @@ Epson Scan).
 ## Avec l'interface
 
 1. Lancez `plenka-gui` sans dossier : il s'ouvre sur **Numériser**.
-2. **Parcourir…** pour choisir ou créer le dossier du rouleau, par exemple
-   `2026-014/`.
+2. **Parcourir…** dans la barre du haut pour choisir ou créer le dossier
+   du rouleau, par exemple `2026-014/` : les scans vont dans le rouleau
+   ouvert.
 3. Réglez **Film** (Négatif couleur, Négatif N&B ou Diapositive),
    **Format** (`135`, `6x7`… ou `auto`), la **Résolution**, et le
    **Nettoyage infrarouge** pour le film couleur.

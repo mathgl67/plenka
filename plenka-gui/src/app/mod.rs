@@ -284,6 +284,7 @@ impl App {
         self.infrared = self.frames.iter().any(|f| plenka_roll::files::ir_path(&f.path).exists());
         self.remeasure = None;
         self.dir = Some(dir.to_path_buf());
+        self.scan.set_folder(Some(dir));
         remember(&mut self.recent, dir);
         self.analysis = None;
         self.analysis_cache = Default::default();
@@ -665,16 +666,12 @@ impl App {
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            let before = self.screen;
             ui.selectable_value(&mut self.screen, Screen::Roll, tr!("Roll"));
-            ui.selectable_value(&mut self.screen, Screen::Scan, tr!("Scan")).on_hover_text(tr!("Scan a roll in the holder"));
-            if self.screen == Screen::Scan && before != Screen::Scan && self.scan.folder.is_empty() {
-                self.scan.folder = self.path_input.clone();
-            }
+            ui.selectable_value(&mut self.screen, Screen::Scan, tr!("Scan")).on_hover_text(tr!("Scan into the roll open"));
             ui.separator();
-            let field = ui.add(egui::TextEdit::singleline(&mut self.path_input).desired_width(300.0).hint_text(tr!("folder of the scans")));
+            let field = ui.add(egui::TextEdit::singleline(&mut self.path_input).desired_width(300.0).hint_text(tr!("the roll's folder")));
             let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if ui.button(tr!("Browse…")).on_hover_text(tr!("Choose the folder of a scanned roll")).clicked()
+            if ui.button(tr!("Browse…")).on_hover_text(tr!("Open a roll's folder, or create one for a new roll")).clicked()
                 && let Some(d) = crate::scan::pick_folder(&self.path_input)
             {
                 self.path_input = d.display().to_string();

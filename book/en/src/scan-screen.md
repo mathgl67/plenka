@@ -1,8 +1,10 @@
 # Scanning a roll
 
 **Scan** scans the film in the holder, as
-[`plenka scan-frames`](scanning.md) does, and opens the roll on the light
-table as the frames come in.
+[`plenka scan-frames`](scanning.md) does, into the roll open, which shows
+the frames on the light table as they come in. For a new roll, open its
+folder first: **Browse…** in the top bar chooses or creates it. The screen
+shows the scans' names and the frame this batch starts at.
 
 ![The Scan screen after a preview](images/9-scan.png)
 *The Scan screen: the holder's preview with the frames found, and the scan's settings.*
@@ -11,7 +13,6 @@ table as the frames come in.
 
 | Setting | |
 |---|---|
-| **Folder** | the roll's folder; **Browse…** chooses or creates it. The screen shows the scans' names and the frame this batch starts at |
 | **Film** | color negative, B&W negative or slide |
 | **Film on** | **Holder**, or **Glass** for 8x10 and other sheets laid on the glass (focused on the glass, no infrared cleaning) |
 | **Format** | the film's frame format (`135`, `half`, `645`, `6x7`, `4x5`…) or `auto`: see [frame sizes](scanning.md#frame-size) |
@@ -34,7 +35,7 @@ table as the frames come in.
 
 ## Scanning
 
-**Scan N frames** scans them into the folder, numbered on after the scans
+**Scan N frames** scans them into the roll's folder, numbered on after the scans
 already there: a second load of strips is simply the next batch. The
 holder's black level and the format go into `plenka.toml`.
 
@@ -45,8 +46,10 @@ the frames scanned stay, and **Scan** goes on with the rest.
 
 The next batch needs no trip through the screens: <kbd>Ctrl</kbd>+<kbd>P</kbd>,
 on any screen, previews the holder and shows the frames found here;
-<kbd>Ctrl</kbd>+<kbd>Enter</kbd> scans them. With no folder set yet, the
-roll open is the folder.
+<kbd>Ctrl</kbd>+<kbd>Enter</kbd> scans them.
+
+A batch under way goes on into its roll if another one is opened
+meanwhile; the next batch goes to the roll open.
 
 The screen remembers its settings and the window's size for next time.
 

@@ -30,7 +30,7 @@ On any screen, to scan the next batch while working on the roll:
 
 | Key | Does |
 |---|---|
-| <kbd>Ctrl</kbd>+<kbd>P</kbd> | preview the holder (into the roll open, if the Scan screen has no folder yet) and show the frames found on the Scan screen |
+| <kbd>Ctrl</kbd>+<kbd>P</kbd> | preview the holder for the roll open and show the frames found on the Scan screen |
 | <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | scan the frames of the preview; the roll comes back on the light table with the first one |
 
 ## The frame view

@@ -3,14 +3,14 @@
 
 //! Scanning a roll: the holder's preview, the frames found on it (moved,
 //! resized, added or removed by hand), then each frame scanned into the
-//! roll's folder, numbered on after the scans already there.
+//! folder of the roll open, numbered on after the scans already there.
 
 use crate::i18n::tr;
 use crate::rects::{canvas, zoom_label, Editor, Placed, Zoom};
 use crate::work::{self, HolderPreview, Msg, Opener, ToApp};
 use eframe::egui;
 use plenka_roll::settings::ScanFramesArgs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -115,7 +115,8 @@ impl Default for Choices {
 }
 
 pub struct ScanScreen {
-    pub folder: String,
+    /// The roll open, where the scans go (`App::open` sets it).
+    folder: Option<PathBuf>,
     pub film: Film,
     /// Film on the glass (area 2: 8x10 and other sheets), else in the
     /// holder.
@@ -134,8 +135,9 @@ pub struct ScanScreen {
     pub selected: Option<usize>,
     shown: Option<Shown>,
     black: Option<[f32; 3]>,
-    /// `<folder>/<name>`, and the number of the first frame of this batch.
-    prefix: Option<(String, u32)>,
+    /// The batch under way: `<folder>/<name>`, and its first frame's
+    /// number (its own, should another roll be opened meanwhile).
+    running: Option<(String, u32)>,
     editor: Editor,
     zoom: Zoom,
     job: Option<Job>,
@@ -148,7 +150,7 @@ impl ScanScreen {
     pub fn new(opener: Opener) -> ScanScreen {
         let c = Choices::default();
         ScanScreen {
-            folder: String::new(),
+            folder: None,
             film: c.film,
             glass: c.glass,
             frame_size: c.frame_size,
@@ -162,7 +164,7 @@ impl ScanScreen {
             selected: None,
             shown: None,
             black: None,
-            prefix: None,
+            running: None,
             editor: Editor::new(true, MIN_MM),
             zoom: Zoom::default(),
             job: None,
@@ -174,6 +176,28 @@ impl ScanScreen {
 
     pub fn busy(&self) -> bool {
         self.job.is_some()
+    }
+
+    /// The roll open: the next batch goes there (a batch under way goes
+    /// on into its own).
+    pub fn set_folder(&mut self, dir: Option<&Path>) {
+        self.folder = dir.map(Path::to_path_buf);
+    }
+
+    #[cfg(test)]
+    pub fn folder(&self) -> Option<&Path> {
+        self.folder.as_deref()
+    }
+
+    /// Where the frames go: `<folder>/<name>` and the number of the first
+    /// (after the scans there already; the batch under way's while it is).
+    fn batch(&self) -> Option<(String, u32)> {
+        if self.running.is_some() {
+            return self.running.clone();
+        }
+        let prefix = name_prefix(self.folder.as_deref()?)?;
+        let first = plenka_roll::files::scanned_frames(&prefix).last().map_or(1, |(n, _)| n + 1);
+        Some((prefix, first))
     }
 
     pub fn choices(&self) -> Choices {
@@ -278,11 +302,12 @@ impl ScanScreen {
             }
             Msg::FrameScanned(path) => {
                 let first = matches!(self.job, Some(Job::Frames { at: 0, .. }));
-                let dir = PathBuf::from(self.folder.trim());
+                let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
                 let frame_size = (self.frame_size != "auto").then(|| self.frame_size.clone());
                 return Ok(Some(Scanned { path, first, dir, black: self.black, frame_size, slide: self.film == Film::Slide }));
             }
             Msg::ScanDone(r) => {
+                self.running = None;
                 let started = match self.job.take() {
                     Some(Job::Frames { at, .. }) => at,
                     _ => 0,
@@ -291,15 +316,13 @@ impl ScanScreen {
                     Ok(()) => {
                         self.status = Some(Ok(tr!("{} frames scanned", self.areas.len())));
                         // The next batch goes on after these.
-                        (self.shown, self.areas, self.prefix) = (None, Vec::new(), None);
+                        (self.shown, self.areas) = (None, Vec::new());
                     }
                     Err(e) => {
-                        // The frames scanned are kept: Scan goes on with the rest.
+                        // The frames scanned are kept: Scan goes on with the
+                        // rest, numbered after them.
                         let done = started.min(self.areas.len());
                         self.areas.drain(..done);
-                        if let Some(p) = &mut self.prefix {
-                            p.1 += done as u32;
-                        }
                         self.selected = None;
                         let kept = if done > 0 { tr!(" ({} frames scanned and kept)", done) } else { String::new() };
                         self.status = Some(Err(format!("{e}{kept}")));
@@ -316,11 +339,15 @@ impl ScanScreen {
         ToApp { tx: tx.clone(), ctx: ctx.clone(), cancel: self.cancel.clone() }
     }
 
-    /// Scan the holder's preview into the folder.
+    /// Scan the holder's preview into the roll's folder (created if it is
+    /// missing).
     pub fn preview(&mut self, tx: &std::sync::mpsc::Sender<Msg>, ctx: &egui::Context) {
-        let folder = self.folder.trim().to_string();
+        let Some(folder) = self.folder.clone() else {
+            self.status = Some(Err(tr!("No roll open: choose or create its folder with Browse… at the top").into()));
+            return;
+        };
         let result = (|| {
-            let prefix = plenka_roll::files::roll_prefix(&format!("{}/", folder.trim_end_matches('/')))?;
+            let prefix = plenka_roll::files::roll_prefix(&format!("{}/", folder.display()))?;
             let first = plenka_roll::files::scanned_frames(&prefix).last().map_or(1, |(n, _)| n + 1);
             let a = self.args(&prefix)?;
             Ok::<_, anyhow::Error>((prefix, first, a))
@@ -328,7 +355,6 @@ impl ScanScreen {
         match result {
             Ok((prefix, first, a)) => {
                 let batch = if first > 1 { format!("-{first:02}") } else { String::new() };
-                self.prefix = Some((prefix.clone(), first));
                 self.job = Some(Job::Preview);
                 self.status = None;
                 let to = self.job_report(tx, ctx);
@@ -340,9 +366,10 @@ impl ScanScreen {
 
     /// Scan the frames.
     pub fn scan(&mut self, tx: &std::sync::mpsc::Sender<Msg>, ctx: &egui::Context) {
-        let Some((prefix, first)) = self.prefix.clone() else { return };
+        let Some((prefix, first)) = self.batch() else { return };
         match self.args(&prefix) {
             Ok(a) => {
+                self.running = Some((prefix.clone(), first));
                 self.job = Some(Job::Frames { at: 0, count: self.areas.len(), percent: 0.0 });
                 self.status = None;
                 let to = self.job_report(tx, ctx);
@@ -354,7 +381,7 @@ impl ScanScreen {
 
     /// Whether the frames of the preview can be scanned now.
     pub fn ready(&self) -> bool {
-        !self.busy() && self.prefix.is_some() && self.not_ready().is_none()
+        !self.busy() && self.folder.is_some() && self.previewed() && self.not_ready().is_none()
     }
 
     /// Why the frames cannot be scanned now, if they cannot.
@@ -377,16 +404,6 @@ impl ScanScreen {
         let idle = !self.busy();
         ui.add_enabled_ui(idle, |ui| {
             egui::Grid::new("scan").num_columns(2).min_col_width(84.0).show(ui, |ui| {
-                let label = ui.label(tr!("Folder"));
-                ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut self.folder).desired_width(150.0).hint_text(tr!("the roll's folder"))).labelled_by(label.id);
-                    if ui.button(tr!("Browse…")).on_hover_text(tr!("Choose or create the roll's folder")).clicked()
-                        && let Some(d) = pick_folder(&self.folder)
-                    {
-                        self.folder = d.display().to_string();
-                    }
-                });
-                ui.end_row();
                 let combo_label = ui.label(tr!("Film"));
                 egui::ComboBox::from_id_salt("film").selected_text(self.film.name()).show_ui(ui, |ui| {
                     for f in Film::ALL {
@@ -463,16 +480,21 @@ impl ScanScreen {
                     ui.end_row();
                 });
             });
-            if let Some(d) = destination(&self.folder) {
-                ui.label(egui::RichText::new(d).weak());
+            match &self.folder {
+                Some(dir) => {
+                    ui.label(egui::RichText::new(destination(dir)).weak());
+                }
+                None => {
+                    ui.label(tr!("No roll open: choose or create its folder with Browse… at the top"));
+                }
             }
             let what = if self.glass { tr!("Scan the glass at {} dpi and find the frames", self.preview_resolution) } else { tr!("Scan the holder at {} dpi and find the frames", self.preview_resolution) };
             let hover = format!("{what} ({})", ctx.format_shortcut(&PREVIEW_KEY));
-            if ui.add_enabled(!self.folder.trim().is_empty(), egui::Button::new(tr!("Preview"))).on_hover_text(hover).clicked() {
+            if ui.add_enabled(self.folder.is_some(), egui::Button::new(tr!("Preview"))).on_hover_text(hover).clicked() {
                 self.preview(tx, &ctx);
             }
         });
-        if let Some(first) = self.prefix.as_ref().map(|p| p.1)
+        if let Some((_, first)) = self.batch()
             && self.previewed()
         {
             ui.separator();
@@ -495,7 +517,7 @@ impl ScanScreen {
                 ui.label(w);
             }
             let scan = ui.add_enabled(idle && why.is_none(), egui::Button::new(tr!("Scan {} frames", n)));
-            let hover = format!("{} ({})", tr!("Each frame at the resolution set, into the folder"), ctx.format_shortcut(&SCAN_KEY));
+            let hover = format!("{} ({})", tr!("Each frame at the resolution set, into the roll's folder"), ctx.format_shortcut(&SCAN_KEY));
             if scan.on_hover_text(hover).clicked() {
                 self.scan(tx, &ctx);
             }
@@ -578,7 +600,7 @@ impl ScanScreen {
                 self.areas[i] = crate::rects::moved(self.areas[i], (dx, dy), size_mm);
             }
         }
-        let first = self.prefix.as_ref().map_or(1, |p| p.1);
+        let first = self.batch().map_or(1, |b| b.1);
         let scanning = match self.job {
             Some(Job::Frames { at, .. }) => Some(at),
             _ => None,
@@ -612,16 +634,18 @@ pub fn pick_folder(from: &str) -> Option<PathBuf> {
     dialog.pick_folder()
 }
 
-/// Where the scans of `folder` go, in words: the files' names, the folder
-/// (created when missing), and the frame this batch starts at.
-fn destination(folder: &str) -> Option<String> {
-    let folder = folder.trim().trim_end_matches('/');
-    if folder.is_empty() {
-        return None;
-    }
-    let dir = std::path::Path::new(folder);
-    let dir = if dir.is_absolute() { dir.to_path_buf() } else { std::env::current_dir().ok()?.join(dir) };
-    let name = dir.file_name()?.to_string_lossy().into_owned();
+/// `<folder>/<name>`, as `roll_prefix` gives it, without creating the
+/// folder.
+fn name_prefix(dir: &Path) -> Option<String> {
+    let name = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf()).file_name()?.to_string_lossy().into_owned();
+    Some(dir.join(name).display().to_string())
+}
+
+/// Where the scans of the roll in `dir` go, in words: the files' names,
+/// the folder (created when missing), and the frame this batch starts at.
+fn destination(dir: &Path) -> String {
+    let dir = if dir.is_absolute() { dir.to_path_buf() } else { std::env::current_dir().map(|c| c.join(dir)).unwrap_or_else(|_| dir.to_path_buf()) };
+    let name = dir.canonicalize().unwrap_or_else(|_| dir.clone()).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let mut lines = vec![tr!("Scans: {0}-01.tiff, {0}-02.tiff… in {1}", name, dir.display())];
     if !dir.exists() {
         lines.push(tr!("The folder is created.").into());
@@ -631,7 +655,7 @@ fn destination(folder: &str) -> Option<String> {
             lines.push(tr!("{} scans there already: this batch starts at frame {}.", earlier.len(), last + 1));
         }
     }
-    Some(lines.join("\n"))
+    lines.join("\n")
 }
 
 #[cfg(test)]
@@ -674,8 +698,8 @@ mod tests {
     fn a_batch_s_messages() {
         let ctx = egui::Context::default();
         let mut s = ScanScreen::new(work::usb_scanner());
-        (s.folder, s.film, s.frame_size) = ("roll".into(), Film::Slide, "135".into());
-        s.prefix = Some(("roll/roll".into(), 1));
+        (s.film, s.frame_size) = (Film::Slide, "135".into());
+        s.set_folder(Some(Path::new("roll")));
         let image = egui::ColorImage::new([100, 50], vec![egui::Color32::GRAY; 5000]);
         let areas = vec![(1.0, 1.0, 24.0, 36.0), (30.0, 1.0, 24.0, 36.0), (60.0, 1.0, 24.0, 36.0)];
         let preview = |areas: Vec<AreaMm>| Msg::HolderPreview(Ok(HolderPreview { image: image.clone(), dpi: 100.0, areas, black: Some([0.001; 3]) }));
@@ -687,21 +711,24 @@ mod tests {
         assert!(s.previewed() && s.ready() && s.status.is_none());
         assert!((s.shown.as_ref().unwrap().size_mm.0 - 25.4).abs() < 1e-9);
 
-        // The first frame, then the second, which fails half way.
+        // The first frame, then the second, which fails half way; the
+        // frames go to the batch's folder whatever roll is opened meanwhile.
+        s.running = Some(("roll/roll".into(), 1));
+        s.set_folder(Some(Path::new("other")));
         s.receive(Msg::ScanFrame { index: 0, count: 3 }, &ctx).ok().unwrap();
         s.receive(Msg::Transfer(40.0), &ctx).ok().unwrap();
         assert!(matches!(s.job, Some(Job::Frames { at: 0, percent: 40.0, .. })));
         let first = s.receive(Msg::FrameScanned("roll/roll-01.tiff".into()), &ctx).ok().unwrap().unwrap();
-        assert!(first.first && first.slide && first.black == Some([0.001; 3]) && first.frame_size.as_deref() == Some("135"));
+        assert!(first.first && first.dir == Path::new("roll") && first.slide && first.black == Some([0.001; 3]) && first.frame_size.as_deref() == Some("135"));
         s.receive(Msg::ScanFrame { index: 1, count: 3 }, &ctx).ok().unwrap();
         assert!(!s.receive(Msg::FrameScanned("roll/roll-02.tiff".into()), &ctx).ok().unwrap().unwrap().first);
         s.receive(Msg::ScanDone(Err("the scanner stopped".into())), &ctx).ok().unwrap();
         assert_eq!(s.status, Some(Err("the scanner stopped (1 frames scanned and kept)".into())));
-        assert_eq!((s.areas.len(), s.prefix.as_ref().unwrap().1, s.busy()), (2, 2, false));
+        assert_eq!((s.areas.len(), s.running.is_none(), s.busy()), (2, true, false));
         // Scanned again: the rest, then the next batch starts afresh.
         s.receive(Msg::ScanDone(Ok(())), &ctx).ok().unwrap();
         assert_eq!(s.status, Some(Ok("2 frames scanned".into())));
-        assert!(!s.previewed() && s.areas.is_empty() && s.prefix.is_none());
+        assert!(!s.previewed() && s.areas.is_empty());
         s.receive(Msg::HolderPreview(Err("no scanner".into())), &ctx).ok().unwrap();
         assert_eq!(s.status, Some(Err("no scanner".into())));
         assert!(matches!(s.receive(Msg::Transfer(1.0), &ctx), Ok(None)));

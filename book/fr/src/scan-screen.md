@@ -1,8 +1,11 @@
 # Numériser un rouleau
 
 **Numériser** numérise le film dans le porte-film, comme
-[`plenka scan-frames`](scanning.md), et ouvre le rouleau sur la table
-lumineuse au fil des vues.
+[`plenka scan-frames`](scanning.md), dans le rouleau ouvert, dont la table
+lumineuse montre les vues au fil de la numérisation. Pour un nouveau
+rouleau, ouvrez d'abord son dossier : **Parcourir…** dans la barre du haut
+le choisit ou le crée. L'écran montre le nom des scans et la vue par
+laquelle ce lot commence.
 
 ![L'écran Numériser après un aperçu](images/10-fr-scan.png)
 *L'écran Numériser : l'aperçu du porte-film avec les vues trouvées, et les réglages de la numérisation.*
@@ -11,7 +14,6 @@ lumineuse au fil des vues.
 
 | Réglage | |
 |---|---|
-| **Dossier** | le dossier du rouleau ; **Parcourir…** le choisit ou le crée. L'écran montre le nom des scans et la vue par laquelle ce lot commence |
 | **Film** | Négatif couleur, Négatif N&B ou Diapositive |
 | **Film sur** | **Porte-film**, ou **Vitre** pour les 8x10 et autres plan-films posés sur la vitre (mise au point sur la vitre, sans nettoyage infrarouge) |
 | **Format** | le format de vue du film (`135`, `half`, `645`, `6x7`, `4x5`…) ou `auto` : voir [format de vue](scanning.md#format-de-vue) |
@@ -38,7 +40,7 @@ numérotées.
 
 ## Numérisation
 
-**Numériser N vues** les numérise dans le dossier, numérotées à la suite
+**Numériser N vues** les numérise dans le dossier du rouleau, numérotées à la suite
 des scans déjà là : un second chargement de bandes est simplement le lot
 suivant. Le niveau du noir du porte-film et le format vont dans
 `plenka.toml`.
@@ -52,7 +54,10 @@ et **Numériser** reprend avec le reste.
 Le lot suivant ne demande pas de passer d'écran en écran :
 <kbd>Ctrl</kbd>+<kbd>P</kbd>, sur n'importe quel écran, fait l'aperçu du
 porte-film et montre ici les vues trouvées ; <kbd>Ctrl</kbd>+<kbd>Entrée</kbd>
-les numérise. Sans dossier choisi, le dossier est celui du rouleau ouvert.
+les numérise.
+
+Un lot en cours continue dans son rouleau si un autre est ouvert entre-temps ;
+le lot suivant va dans le rouleau ouvert.
 
 L'écran se souvient de ses réglages et de la taille de la fenêtre pour la
 prochaine fois.

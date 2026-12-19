@@ -20,7 +20,7 @@ The window has two screens, chosen at the top left:
 | | |
 |---|---|
 | **Roll**, **Scan** | the two screens |
-| folder field, **Browse…**, **Open** | the roll's folder: type it, or choose it |
+| folder field, **Browse…**, **Open** | the roll's folder: type it, or choose it; **Browse…** also creates one for a new roll. The scans go to the roll open |
 | **Recent** | a roll opened before |
 | **Recompute** | measure every frame again from the scans on disk, taking new ones, and render the roll again |
 | **History** | undo, redo, and the versions of the settings kept in the roll (see [History](information.md#history)) |

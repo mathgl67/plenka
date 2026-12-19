@@ -284,8 +284,16 @@ fn a_picture_drawn_by_hand() {
 
 #[test]
 fn without_a_roll_a_new_one_is_scanned() {
-    let h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| App::new(cc, None));
+    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| App::new(cc, None));
     assert_eq!((h.state().screen, h.state().dir.is_none()), (Screen::Scan, true));
+    // Nowhere to scan to until a roll's folder is opened: Preview waits,
+    // its key says why.
+    h.run_steps(2);
+    assert!(h.get_by_label("Preview").accesskit_node().is_disabled());
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::P);
+    h.run_steps(2);
+    assert!(!h.state().scan.busy());
+    assert_eq!(h.get_all_by_label("No roll open: choose or create its folder with Browse… at the top").count(), 2);
 }
 
 #[test]
@@ -344,14 +352,16 @@ fn wait(h: &mut Harness<'_, App>, what: &str, done: impl Fn(&App) -> bool) {
 fn a_roll_scanned_from_the_interface() {
     use plenka_roll::files::roll_prefix;
     let tmp = plenka_roll::testutil::tmp_dir("gui-scan");
+    // A new roll: its folder opened before it exists, created by the scan.
     let d = tmp.join("roll");
-    let mut h = harness(tmp.join("no-roll"), false);
+    let mut h = harness(d.clone(), false);
     h.get_by_label("Scan").click();
     h.run_steps(2);
     assert_eq!(h.state().screen, Screen::Scan);
+    h.get_by_label_contains("The folder is created.");
     {
         let s = &mut h.state_mut().scan;
-        (s.folder, s.resolution, s.ice) = (d.display().to_string(), 100, false);
+        (s.resolution, s.ice) = (100, false);
         s.preview_resolution = 200;
     }
     h.run_steps(2);
@@ -425,7 +435,7 @@ fn the_next_batch_from_the_keys() {
     scripted_holder(&mut h, &prefix, 0.0);
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::P);
     h.run_steps(2);
-    assert_eq!((h.state().screen, h.state().scan.folder.as_str()), (Screen::Scan, d.display().to_string().as_str()));
+    assert_eq!((h.state().screen, h.state().scan.folder()), (Screen::Scan, Some(d.as_path())));
     wait(&mut h, "the preview", |a| !a.scan.busy() && (a.scan.previewed() || a.scan.status.is_some()));
     assert!(h.state().scan.ready(), "{:?}", h.state().scan.status);
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
@@ -560,7 +570,10 @@ fn shots() {
     let d = tmp.join("roll");
     h.get_by_label("Scan").click();
     h.run_steps(2);
-    h.state_mut().scan.folder = d.display().to_string();
+    // Not into the roll shown, which may be the user's; the top bar
+    // shows the folder the pictures scan into.
+    h.state_mut().scan.set_folder(Some(&d));
+    let shown = std::mem::replace(&mut h.state_mut().path_input, d.display().to_string());
     let a = h.state().scan.args(&d.join("x").display().to_string()).unwrap();
     let req = plenka_roll::scanning::preview_request(&a);
     let p = req.to_parameters(&v850_identity()).unwrap();
@@ -580,6 +593,7 @@ fn shots() {
     crate::i18n::set(crate::i18n::Lang::Fr);
     h.run_steps(2);
     shot(&mut h, "10-fr-scan");
+    h.state_mut().path_input = shown;
     h.state_mut().screen = Screen::Roll;
     h.state_mut().tab = Tab::Settings;
     h.state_mut().view.open = false;
@@ -931,7 +945,7 @@ fn the_wheel_zooms() {
     let scan = tmp.join("roll");
     h.get_by_label("Scan").click();
     h.run_steps(2);
-    h.state_mut().scan.folder = scan.display().to_string();
+    h.state_mut().scan.set_folder(Some(&scan));
     let a = h.state().scan.args(&scan.join("x").display().to_string()).unwrap();
     let req = plenka_roll::scanning::preview_request(&a);
     let p = req.to_parameters(&v850_identity()).unwrap();
@@ -1098,7 +1112,7 @@ fn versions_named_and_dated() {
 fn the_scan_screen_s_choices_and_frames() {
     let tmp = plenka_roll::testutil::tmp_dir("gui-scan-choices");
     let d = tmp.join("roll");
-    let mut h = harness_sized(tmp.join("no-roll"), false, egui::vec2(1400.0, 1200.0));
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1200.0));
     h.get_by_label("Scan").click();
     h.run_steps(2);
     let pick = |h: &mut Harness<'_, App>, combo: &str, item: &str| {
@@ -1127,7 +1141,7 @@ fn the_scan_screen_s_choices_and_frames() {
     pick(&mut h, "Format", "auto");
     {
         let s = &mut h.state_mut().scan;
-        (s.folder, s.resolution, s.ice, s.margin, s.min_frame) = (d.display().to_string(), 100, false, 0.5, 15.0);
+        (s.resolution, s.ice, s.margin, s.min_frame) = (100, false, 0.5, 15.0);
     }
     h.run_steps(2);
     let prefix = plenka_roll::files::roll_prefix(&format!("{}/", d.display())).unwrap();
@@ -1207,6 +1221,8 @@ fn the_top_bar_the_report_and_broken_files() {
     h.get(By::new().role(Role::Button).label("Open")).click();
     h.run_steps(2);
     assert_eq!(h.state().dir.as_deref(), Some(other.as_path()));
+    // The next scans go to the roll open.
+    assert_eq!(h.state().scan.folder(), Some(other.as_path()));
     settle(&mut h);
     // Back through Recent.
     h.get_by_label("Recent").click();

@@ -32,7 +32,7 @@ le rouleau :
 
 | Touche | Fait |
 |---|---|
-| <kbd>Ctrl</kbd>+<kbd>P</kbd> | l'aperçu du porte-film (dans le rouleau ouvert, si l'écran Numériser n'a pas encore de dossier), et les vues trouvées sur l'écran Numériser |
+| <kbd>Ctrl</kbd>+<kbd>P</kbd> | l'aperçu du porte-film pour le rouleau ouvert, et les vues trouvées sur l'écran Numériser |
 | <kbd>Ctrl</kbd>+<kbd>Entrée</kbd> | numériser les vues de l'aperçu ; le rouleau revient sur la table lumineuse avec la première |
 
 ## La vue en grand

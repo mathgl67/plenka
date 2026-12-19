@@ -21,7 +21,7 @@ La fenêtre a deux écrans, choisis en haut à gauche :
 | | |
 |---|---|
 | **Rouleau**, **Numériser** | les deux écrans |
-| champ du dossier, **Parcourir…**, **Ouvrir** | le dossier du rouleau : tapez-le, ou choisissez-le |
+| champ du dossier, **Parcourir…**, **Ouvrir** | le dossier du rouleau : tapez-le, ou choisissez-le ; **Parcourir…** en crée aussi un pour un nouveau rouleau. Les scans vont dans le rouleau ouvert |
 | **Récents** | un rouleau déjà ouvert |
 | **Recalculer** | mesurer à nouveau chaque vue à partir des scans sur le disque, nouveaux compris, et refaire le rendu du rouleau |
 | **Historique** | annuler, rétablir, et les versions des réglages gardées dans le rouleau (voir [Historique](information.md#historique)) |
