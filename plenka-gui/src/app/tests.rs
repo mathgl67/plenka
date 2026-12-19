@@ -1602,3 +1602,39 @@ fn the_ring_takes_the_color_clicked() {
     h.run_steps(2);
     assert!(!h.state().view.ring.open);
 }
+
+/// A frame scanned out of focus is marked soft; the others are not.
+#[test]
+fn a_blurred_frame_is_soft() {
+    let d = synthetic_roll("soft", 4);
+    // Frame 2 blurred: a 5 x 5 box, three times.
+    let path = d.join("r-02.tiff");
+    let mut img = plenka_roll::tiff::read(&path).unwrap();
+    let (w, h) = (img.width as usize, img.height as usize);
+    let at = |data: &[u8], i: usize| u16::from_le_bytes([data[2 * i], data[2 * i + 1]]) as f32;
+    for _ in 0..3 {
+        let src = img.data.clone();
+        for y in 2..h - 2 {
+            for x in 2..w - 2 {
+                for c in 0..3 {
+                    let sum: f32 = (0..25).map(|k| at(&src, ((y + k / 5 - 2) * w + x + k % 5 - 2) * 3 + c)).sum();
+                    let v = (sum / 25.0).round() as u16;
+                    img.data[2 * ((y * w + x) * 3 + c)..][..2].copy_from_slice(&v.to_le_bytes());
+                }
+            }
+        }
+    }
+    plenka_roll::tiff::write(std::fs::File::create(&path).unwrap(), &img).unwrap();
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let a = h.state();
+    let median = a.focus_median();
+    let shares: Vec<f32> = (0..4).map(|i| a.focus_of(i, median).expect("measured").1).collect();
+    assert!(shares[1] < SOFT, "{shares:?}");
+    assert!(shares.iter().enumerate().all(|(i, s)| i == 1 || *s >= SOFT), "{shares:?}");
+    // Said in the frame's settings.
+    h.state_mut().select(1);
+    h.state_mut().panel.target = Target::Frame;
+    h.run_steps(2);
+    assert!(h.query_all(By::new().label_contains("soft, or little detail")).count() == 1);
+}

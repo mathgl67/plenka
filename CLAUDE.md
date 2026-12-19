@@ -166,6 +166,11 @@ Five crates (Cargo workspace):
 - **`color`:** `--color-space`: sRGB, Adobe RGB, ProPhoto; matrix from
   the D50 colorants the ICC profiles (`icc::rgb`) carry, applied to
   scene-linear values before the shoulder and the space's curve.
+- **`focus`:** `score`, the SD of the Laplacian over the mean level
+  (`plenka dev sharpness`; `Loaded::focus` → `Measured::focus`, the green
+  plane's middle half before deskew). It follows the picture as much as
+  the focus: the GUI marks a frame "soft?" under `SOFT` (0.7) of the
+  roll's median.
 - **`dust`:** speck removal for B&W, which has no infrared.
 - **`filter`:** the filters the others share: box mean, running
   min/max, guided filter, percentile, mask dilation and hole filling,

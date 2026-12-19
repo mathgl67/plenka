@@ -25,6 +25,8 @@ pub struct Measured {
     pub sides: filmscan::orient::Sides,
     /// How dusty the frame is, when its infrared pass was measured.
     pub dirt: Option<Dirt>,
+    /// How sharp it is (`Loaded::focus`).
+    pub focus: Option<f32>,
 }
 
 /// An empty collector for frames with `planes`' channels.
@@ -75,7 +77,7 @@ fn measure(f: &RollFrame, a: &ConvertArgs, proxy: Option<usize>, r: &dyn Report)
             .collect();
         r.line(format!("  straightened: {}", axes.join(", ")));
     }
-    let m = Measured { sides: side_cues(&frame, a), samples, mask: frame.mask, borders: frame.borders, skew: frame.skew, dirt: frame.dirt };
+    let m = Measured { sides: side_cues(&frame, a), samples, mask: frame.mask, borders: frame.borders, skew: frame.skew, dirt: frame.dirt, focus: frame.focus };
     Ok((m, proxy))
 }
 

@@ -712,6 +712,7 @@ fn a_preview_cut_to_the_picture() {
         dirt: None,
         borders: None,
         skew: None,
+        focus: None,
     };
     let proxy = Proxy::new(&loaded, 100);
     let whole = proxy.whole();

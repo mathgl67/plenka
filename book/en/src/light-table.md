@@ -18,6 +18,10 @@ are rendered first.
 - A frame marked **dusty** has more defects than the dusty-frame
   thresholds: in its infrared pass, or (B&W) in the specks removed by the
   last export. Clean the strip and scan that frame again.
+- A frame marked **soft?** holds less fine detail than 70% of the roll's
+  median: out of focus, moved, or a picture with little detail (sky, a
+  plain wall). Look at it at 100%. Its score is in its hover text and its
+  settings; it compares the frames of one roll only.
 
 ## The roll's settings and a frame's own
 

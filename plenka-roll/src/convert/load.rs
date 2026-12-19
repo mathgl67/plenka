@@ -31,6 +31,9 @@ pub struct Loaded {
     pub borders: Option<filmscan::crop::Borders>,
     /// The lean corrected (`--deskew auto`).
     pub skew: Option<filmscan::deskew::Skew>,
+    /// How sharp the scan is ([`filmscan::focus::score`] of its green or
+    /// gray plane, its middle half, before it is straightened).
+    pub focus: Option<f32>,
 }
 
 /// A frame's linear planes (1 or 3), after infrared cleaning when the frame
@@ -55,6 +58,9 @@ pub(super) fn load_straight(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>,
         RollFilm::Negative => filmscan::frames::Film::Negative,
         RollFilm::Slide => filmscan::frames::Film::Positive,
     };
+    // Before the straightening, whose interpolation softens the frames it
+    // turns only.
+    frame.focus = filmscan::focus::score(&frame.planes[frame.planes.len() / 2], w, h, 4).map(|s| s.0 as f32);
     if a.deskew == CropArg::Auto {
         let dpi = frame.img.resolution as f64;
         let skew = filmscan::deskew::measure(&refs(&frame.planes), w, h, dpi, black, film);
@@ -181,6 +187,7 @@ impl Proxy {
             dirt: None,
             borders: None,
             skew: None,
+            focus: None,
         }
     }
 }
@@ -209,14 +216,14 @@ fn load_whole(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, r: &dyn Repor
             r.line("  note: infrared cleaning does not work on silver B&W film; ignoring it (try --dust)".to_string());
         }
         let planes = vec![to_gray(&img).data];
-        return Ok(Loaded { img, planes, mask: None, dirt: None, borders: None, skew: None });
+        return Ok(Loaded { img, planes, mask: None, dirt: None, borders: None, skew: None, focus: None });
     }
     let mut planes: Vec<Vec<f32>> = (0..3).into_par_iter().map(|c| plane(&img, c)).collect();
     let Some(ir_path) = &f.ir else {
         if a.dust {
             r.line("  note: --dust works on gray scans; for color use the infrared pass".to_string());
         }
-        return Ok(Loaded { img, planes, mask: None, dirt: None, borders: None, skew: None });
+        return Ok(Loaded { img, planes, mask: None, dirt: None, borders: None, skew: None, focus: None });
     };
     let (mask, dirt) = match mask {
         Some(m) => (m.to_vec(), None),
@@ -242,7 +249,7 @@ fn load_whole(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, r: &dyn Repor
     };
     let [r, g, b] = &mut planes[..] else { unreachable!() };
     filmscan::ice::repair(&mut [r, g, b], w, h, &mask);
-    Ok(Loaded { img, planes, mask: Some(mask), dirt, borders: None, skew: None })
+    Ok(Loaded { img, planes, mask: Some(mask), dirt, borders: None, skew: None, focus: None })
 }
 
 pub fn refs(planes: &[Vec<f32>]) -> Vec<&[f32]> {

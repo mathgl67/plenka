@@ -19,6 +19,10 @@ visibles sont rendues en premier.
 - Une vue marquée « dusty » (poussiéreuse) a plus de défauts que les
   seuils : dans sa passe infrarouge, ou (N&B) en poussières retirées par
   le dernier export. Nettoyez la bande et numérisez cette vue à nouveau.
+- Une vue marquée « floue ? » a moins de détails fins que 70 % de la
+  médiane du rouleau : mise au point, bougé, ou image avec peu de détails
+  (ciel, mur uni). Regardez-la à 100 %. Sa note est dans sa bulle d'aide
+  et ses réglages ; elle ne compare que les vues d'un même rouleau.
 
 ## Les réglages du rouleau et ceux d'une vue
 

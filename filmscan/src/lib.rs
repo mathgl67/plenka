@@ -23,6 +23,7 @@ pub mod color;
 pub mod crop;
 pub mod deskew;
 pub mod filter;
+pub mod focus;
 pub mod frames;
 pub mod grain;
 pub mod ice;

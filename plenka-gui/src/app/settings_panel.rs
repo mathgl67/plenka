@@ -863,6 +863,11 @@ impl App {
                 ui.label(text);
             }
         }
+        if let Some(focus) = self.focus_of(i, self.focus_median()) {
+            let text = super::focus_text(focus);
+            let r = if focus.1 < super::SOFT { ui.colored_label(ui.visuals().warn_fg_color, tr!("{}: soft, or little detail", text)) } else { ui.label(text) };
+            r.on_hover_text(tr!("How much fine detail the scan holds, against the roll's other frames: low for a soft frame (focus, movement), and also for a picture with little detail (sky, a plain wall)"));
+        }
         if let Some(s) = self.frames[i].measured.as_ref().and_then(|m| m.skew) {
             ui.label(tr!("straightened {}° / {}°", format!("{:+.2}", -s.horizontal), format!("{:+.2}", -s.vertical)));
         }

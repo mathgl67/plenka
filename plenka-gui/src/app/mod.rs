@@ -498,6 +498,33 @@ pub(crate) fn texts() -> Vec<&'static str> {
     v
 }
 
+/// Frames whose focus score is under this share of the roll's median are
+/// marked soft.
+const SOFT: f32 = 0.7;
+
+impl App {
+    /// The median of the frames' focus scores, from 3 frames measured.
+    fn focus_median(&self) -> Option<f32> {
+        let mut all: Vec<f32> = self.frames.iter().filter_map(|f| f.measured.as_ref()?.focus).collect();
+        if all.len() < 3 {
+            return None;
+        }
+        all.sort_by(f32::total_cmp);
+        Some(all[all.len() / 2]).filter(|m| *m > 0.0)
+    }
+
+    /// Frame `i`'s focus score and its share of `median`.
+    fn focus_of(&self, i: usize, median: Option<f32>) -> Option<(f32, f32)> {
+        let own = self.frames[i].measured.as_ref()?.focus?;
+        Some((own, own / median?))
+    }
+}
+
+/// A focus score and its share of the roll's median, in words.
+fn focus_text((score, share): (f32, f32)) -> String {
+    tr!("focus {}: {}% of the roll's median", format!("{score:.4}"), format!("{:.0}", share * 100.0))
+}
+
 /// How dusty a frame is, in words.
 fn dust(d: Dirt) -> String {
     match d {

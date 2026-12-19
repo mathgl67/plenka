@@ -337,6 +337,7 @@ impl App {
         let mut menu = None;
         let mut visible = Vec::new();
         let reveal = std::mem::take(&mut self.reveal);
+        let median = self.focus_median();
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.spacing_mut().item_spacing = egui::vec2(10.0, 10.0);
             ui.horizontal_wrapped(|ui| {
@@ -359,11 +360,17 @@ impl App {
                     }
                     // Too dusty: to clean and scan again.
                     let dusty = f.dirt.filter(|d| self.resolved.as_ref().is_ok_and(|r| d.too_much(&r.roll)));
-                    paint_frame(ui, rect, f, selected, self.settings.frames.get(&f.number), dusty.is_some());
-                    let hover = match dusty {
+                    let focus = self.focus_of(i, median);
+                    let soft = focus.is_some_and(|f| f.1 < super::SOFT);
+                    paint_frame(ui, rect, f, selected, self.settings.frames.get(&f.number), dusty.is_some(), soft);
+                    let mut hover = match dusty {
                         Some(d) => tr!("{}\ndust: {}", f.path.display(), super::dust(d)),
                         None => f.path.display().to_string(),
                     };
+                    if let Some(focus) = focus {
+                        hover.push('\n');
+                        hover.push_str(&super::focus_text(focus));
+                    }
                     let resp = resp.on_hover_text(hover);
                     if resp.clicked() || resp.secondary_clicked() {
                         clicked = Some(i);
@@ -585,8 +592,8 @@ fn scan_image(planes: &[Vec<f32>], w: usize, h: usize) -> egui::ColorImage {
 
 /// Paint frame `f` of the light table in `rect`: its preview (a spinner
 /// while it comes), its number with a dot when it has settings of its own
-/// (`own`) and its own rotation, and the `dusty` mark.
-fn paint_frame(ui: &egui::Ui, rect: egui::Rect, f: &super::Frame, selected: bool, own: Option<&toml::Table>, dusty: bool) {
+/// (`own`) and its own rotation, the `dusty` and `soft` marks.
+fn paint_frame(ui: &egui::Ui, rect: egui::Rect, f: &super::Frame, selected: bool, own: Option<&toml::Table>, dusty: bool, soft: bool) {
     let painter = ui.painter().clone();
     let cell = match (ui.visuals().dark_mode, selected) {
         (true, true) => 58,
@@ -628,6 +635,12 @@ fn paint_frame(ui: &egui::Ui, rect: egui::Rect, f: &super::Frame, selected: bool
     if dusty {
         let galley = painter.layout_no_wrap("dusty".into(), egui::FontId::proportional(13.0), egui::Color32::from_rgb(255, 200, 90));
         let at = rect.left_bottom() + egui::vec2(6.0, -4.0 - galley.size().y);
+        painter.rect_filled(egui::Rect::from_min_size(at - egui::vec2(3.0, 1.0), galley.size() + egui::vec2(6.0, 2.0)), 3.0, egui::Color32::from_black_alpha(150));
+        painter.galley(at, galley, egui::Color32::from_rgb(255, 200, 90));
+    }
+    if soft {
+        let galley = painter.layout_no_wrap(tr!("soft?").into(), egui::FontId::proportional(13.0), egui::Color32::from_rgb(255, 200, 90));
+        let at = rect.right_bottom() + egui::vec2(-6.0 - galley.size().x, -4.0 - galley.size().y);
         painter.rect_filled(egui::Rect::from_min_size(at - egui::vec2(3.0, 1.0), galley.size() + egui::vec2(6.0, 2.0)), 3.0, egui::Color32::from_black_alpha(150));
         painter.galley(at, galley, egui::Color32::from_rgb(255, 200, 90));
     }

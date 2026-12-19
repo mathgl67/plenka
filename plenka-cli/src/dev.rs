@@ -93,32 +93,13 @@ pub(crate) fn probe_on(port: &mut dyn Probe, wait: Duration, out: &mut dyn Write
     Ok(())
 }
 
-/// Standard deviation of the Laplacian of the first channel, divided by the
-/// mean level, over the central 90% of the image. Higher is sharper.
-/// `None` for an image too small to measure (under 3 x 3).
+/// [`filmscan::focus::score`] of the first channel, over the central 90%
+/// of the image. `None` for an image too small to measure.
 pub(crate) fn sharpness(img: &plenka_epson::esci::job::Image) -> Option<(f64, f64)> {
     let (w, h) = (img.width as usize, img.height as usize);
-    if w < 3 || h < 3 {
-        return None;
-    }
     let spp = img.color.samples_per_pixel() as usize;
-    let at = |x: usize, y: usize| plenka_roll::imageops::sample(img, (y * w + x) * spp) as f64;
-    let (x0, x1, y0, y1) = (w / 20 + 1, w - w / 20 - 1, h / 20 + 1, h - h / 20 - 1);
-    let (mut sum, mut sum2, mut level, mut n) = (0.0, 0.0, 0.0, 0.0);
-    for y in y0..y1 {
-        for x in x0..x1 {
-            let c = at(x, y);
-            let lap = at(x - 1, y) + at(x + 1, y) + at(x, y - 1) + at(x, y + 1) - 4.0 * c;
-            sum += lap;
-            sum2 += lap * lap;
-            level += c;
-            n += 1.0;
-        }
-    }
-    let mean_lap = sum / n;
-    let sd = (sum2 / n - mean_lap * mean_lap).max(0.0).sqrt();
-    let mean = level / n;
-    Some((sd / mean.max(1e-9), mean))
+    let plane: Vec<f32> = (0..w * h).map(|i| plenka_roll::imageops::sample(img, i * spp)).collect();
+    filmscan::focus::score(&plane, w, h, 20)
 }
 
 pub(crate) fn describe(b: &[u8]) -> &'static str {
