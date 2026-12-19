@@ -3,6 +3,9 @@
 
 //! Command-line argument types shared by several commands.
 
+mod parse;
+
+pub use parse::*;
 use std::path::PathBuf;
 
 /// A rectangle in mm: left, top, width, height (a scan's `--area`, a
@@ -161,12 +164,6 @@ impl ScanArgs {
         }
         c.join(" ")
     }
-}
-
-/// `s` as one shell word: unchanged when it is plain, else single-quoted.
-pub fn shell_quote(s: &str) -> String {
-    let plain = |c: char| c.is_ascii_alphanumeric() || "_-+=.,:/@%".contains(c);
-    if !s.is_empty() && s.chars().all(plain) { s.to_string() } else { format!("'{}'", s.replace('\'', "'\\''")) }
 }
 
 /// `plenka scan-frames`.
@@ -516,10 +513,6 @@ pub struct DetectArgs {
     pub frame_size: Option<filmscan::frames::FrameSize>,
 }
 
-pub fn parse_frame_size(s: &str) -> std::result::Result<filmscan::frames::FrameSize, String> {
-    filmscan::frames::FrameSize::parse(s)
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum ContactTurn {
     Auto,
@@ -617,13 +610,6 @@ pub enum FirstArg {
     Next,
 }
 
-pub fn parse_first(s: &str) -> std::result::Result<FirstArg, String> {
-    match s {
-        "next" => Ok(FirstArg::Next),
-        _ => s.parse().ok().filter(|&n| n >= 1).map(FirstArg::Number).ok_or_else(|| "--first is a frame number (1 or more) or `next`".into()),
-    }
-}
-
 /// `--extra`: a reduced copy of each positive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Extra {
@@ -631,123 +617,13 @@ pub struct Extra {
     pub long_edge: u32,
 }
 
-pub fn parse_preview_resolution(s: &str) -> std::result::Result<u32, String> {
-    match s.parse::<u32>() {
-        Ok(dpi) if dpi > 0 && dpi <= 800 && dpi % 100 == 0 => Ok(dpi),
-        _ => Err("100, 200, ... 800 dpi".into()),
-    }
-}
-
-pub fn parse_extra(s: &str) -> std::result::Result<Extra, String> {
-    let (format, px) = s.split_once(':').ok_or("expected FORMAT:PX, e.g. jpeg:2048")?;
-    let format = match format.to_ascii_lowercase().as_str() {
-        "jpeg" | "jpg" => OutFormat::Jpeg,
-        "tiff" | "tif" => OutFormat::Tiff,
-        _ => return Err("the format of a reduced copy is jpeg or tiff".into()),
-    };
-    let long_edge: u32 = px.parse().map_err(|_| format!("{px}: not a number of pixels"))?;
-    if long_edge < 16 {
-        return Err("the long edge must be at least 16 px".into());
-    }
-    Ok(Extra { format, long_edge })
-}
-
-pub fn parse_depth(s: &str) -> std::result::Result<u8, String> {
-    match s {
-        "8" => Ok(8),
-        "16" => Ok(16),
-        _ => Err("depth must be 8 or 16".into()),
-    }
-}
-
 /// `--exposure`: `None` is automatic.
 #[derive(Debug, Clone, Copy)]
 pub struct ExposureArg(pub Option<f32>);
 
-pub fn parse_exposure(s: &str) -> std::result::Result<ExposureArg, String> {
-    if s == "auto" {
-        return Ok(ExposureArg(None));
-    }
-    match s.parse::<f32>() {
-        Ok(v) if v.is_finite() => Ok(ExposureArg(Some(v))),
-        _ => Err("exposure must be auto or a number of stops".to_string()),
-    }
-}
-
-/// A finite number for which `ok` holds, else `what` as the error.
-fn checked<T: std::str::FromStr + Into<f64> + Copy>(s: &str, ok: fn(f64) -> bool, what: &str) -> std::result::Result<T, String> {
-    match s.trim().parse::<T>() {
-        Ok(v) if v.into().is_finite() && ok(v.into()) => Ok(v),
-        _ => Err(what.to_string()),
-    }
-}
-
-pub fn fraction_f32(s: &str) -> std::result::Result<f32, String> {
-    checked(s, |v| (0.0..=1.0).contains(&v), "must be between 0 and 1")
-}
-
-pub fn unit_range_f32(s: &str) -> std::result::Result<f32, String> {
-    checked(s, |v| (-1.0..=1.0).contains(&v), "must be between -1 and 1")
-}
-
-pub fn positive_f32(s: &str) -> std::result::Result<f32, String> {
-    checked(s, |v| v > 0.0, "must be more than 0")
-}
-
-pub fn positive_f64(s: &str) -> std::result::Result<f64, String> {
-    checked(s, |v| v > 0.0, "must be more than 0")
-}
-
-pub fn finite_f64(s: &str) -> std::result::Result<f64, String> {
-    checked(s, |_| true, "must be a number")
-}
-
-pub fn non_negative_f32(s: &str) -> std::result::Result<f32, String> {
-    checked(s, |v| v >= 0.0, "must be 0 or more")
-}
-
-pub fn non_negative_f64(s: &str) -> std::result::Result<f64, String> {
-    checked(s, |v| v >= 0.0, "must be 0 or more")
-}
-
-pub fn clip_percent(s: &str) -> std::result::Result<f64, String> {
-    checked(s, |v| (0.0..50.0).contains(&v), "must be a percentage from 0 to under 50")
-}
-
-/// Comma-separated finite numbers.
-fn numbers(s: &str) -> std::result::Result<Vec<f32>, String> {
-    s.split(',')
-        .map(|p| match p.trim().parse::<f32>() {
-            Ok(v) if v.is_finite() => Ok(v),
-            _ => Err(format!("{p:?} is not a number")),
-        })
-        .collect()
-}
-
-pub fn parse_rgb(s: &str) -> std::result::Result<[f32; 3], String> {
-    <[f32; 3]>::try_from(numbers(s)?).map_err(|_| "expected r,g,b".to_string())
-}
-
-/// `--black`: transmissions the opaque holder reads, well under 1.
-pub fn parse_black(s: &str) -> std::result::Result<[f32; 3], String> {
-    let v = parse_rgb(s)?;
-    if v.iter().all(|b| (0.0..0.5).contains(b)) { Ok(v) } else { Err("black levels must be from 0 to under 0.5".into()) }
-}
-
 /// `--base`: one transmission (gray) or one per channel (color).
 #[derive(Debug, Clone)]
 pub struct BaseArg(pub Vec<f32>);
-
-pub fn parse_base(s: &str) -> std::result::Result<BaseArg, String> {
-    let v = numbers(s)?;
-    if v.len() != 1 && v.len() != 3 {
-        return Err("expected one value (gray) or r,g,b (color)".into());
-    }
-    if v.iter().any(|b| *b <= 0.0 || *b > 1.0) {
-        return Err("film base transmission must be above 0 and at most 1".into());
-    }
-    Ok(BaseArg(v))
-}
 
 /// One `--rotate` entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -761,44 +637,6 @@ pub enum Rotate {
 pub enum RotateEntry {
     At(Rotate),
     Frame(u32, Rotate),
-}
-
-pub fn parse_rotate_entry(s: &str) -> std::result::Result<RotateEntry, String> {
-    match s.split_once('=') {
-        Some((n, r)) => {
-            let n: u32 = n.trim().parse().ok().filter(|&n| n >= 1).ok_or_else(|| format!("{s}: N=angle needs a frame number N (1 or more)"))?;
-            Ok(RotateEntry::Frame(n, parse_rotation(r.trim())?))
-        }
-        None => parse_rotation(s).map(RotateEntry::At),
-    }
-}
-
-pub fn parse_rotation(s: &str) -> std::result::Result<Rotate, String> {
-    match s {
-        "auto" => Ok(Rotate::Auto),
-        _ => match s.parse::<u16>() {
-            Ok(r @ (0 | 90 | 180 | 270)) => Ok(Rotate::Angle(r)),
-            _ => Err("rotation must be 0, 90, 180, 270 or auto".into()),
-        },
-    }
-}
-
-/// `--area left,top,width,height` in mm: a position on the source and a
-/// size that is not empty.
-pub fn parse_area(s: &str) -> std::result::Result<AreaMm, String> {
-    let v: Vec<f64> = s.split(',').map(finite_f64).collect::<std::result::Result<_, _>>()
-        .map_err(|_| "expected left,top,width,height in mm".to_string())?;
-    match v[..] {
-        [l, t, w, h] if l >= 0.0 && t >= 0.0 && w > 0.0 && h > 0.0 => Ok((l, t, w, h)),
-        [_, _, _, _] => Err("left and top must be 0 or more, width and height more than 0".into()),
-        _ => Err("expected left,top,width,height in mm".into()),
-    }
-}
-
-/// `--focus` in mm, within what `ESC p` accepts.
-pub fn parse_focus(s: &str) -> std::result::Result<f64, String> {
-    use plenka_epson::esci::job::FOCUS_RANGE_MM as RANGE;
-    checked(s, |v| (RANGE.0..=RANGE.1).contains(&v), &format!("focus must be from {} to {} mm", RANGE.0, RANGE.1))
 }
 
 #[cfg(test)]
@@ -861,27 +699,6 @@ mod tests {
     }
 
     #[test]
-    fn small_parsers() {
-        assert_eq!(parse_extra("JPG:2048"), Ok(Extra { format: OutFormat::Jpeg, long_edge: 2048 }));
-        assert_eq!(parse_extra("tif:16"), Ok(Extra { format: OutFormat::Tiff, long_edge: 16 }));
-        for bad in ["jpeg", "dng:1024", "jpeg:15", "jpeg:-3", "jpeg:"] {
-            assert!(parse_extra(bad).is_err(), "{bad}");
-        }
-        assert_eq!(parse_preview_resolution("100"), Ok(100));
-        for bad in ["0", "50", "900", "x"] {
-            assert!(parse_preview_resolution(bad).is_err(), "{bad}");
-        }
-        assert_eq!(parse_first("next"), Ok(FirstArg::Next));
-        assert_eq!(parse_first("7"), Ok(FirstArg::Number(7)));
-        assert!(parse_first("0").is_err() && parse_first("-1").is_err());
-        assert_eq!(parse_depth("16"), Ok(16));
-        assert!(parse_depth("12").is_err());
-        assert_eq!(parse_area(" 1, 2,3 ,4"), Ok((1.0, 2.0, 3.0, 4.0)));
-        assert!(matches!(parse_exposure("auto"), Ok(ExposureArg(None))));
-        assert!(matches!(parse_exposure("-1.5"), Ok(ExposureArg(Some(v))) if v == -1.5));
-    }
-
-    #[test]
     fn output_formats() {
         use std::path::Path;
         assert_eq!(OutFormat::of_path(Path::new("a.JPEG")), OutFormat::Jpeg);
@@ -890,14 +707,6 @@ mod tests {
         assert_eq!(OutFormat::of_path(Path::new("a.tif")), OutFormat::Tiff);
         assert_eq!(OutFormat::of_path(Path::new("dir/")), OutFormat::Tiff);
         assert_eq!([OutFormat::Tiff, OutFormat::Jpeg, OutFormat::Dng].map(OutFormat::ext), ["tiff", "jpg", "dng"]);
-    }
-
-    #[test]
-    fn shell_words() {
-        assert_eq!(shell_quote("roll-01.tiff"), "roll-01.tiff");
-        assert_eq!(shell_quote(""), "''");
-        assert_eq!(shell_quote("my roll"), "'my roll'");
-        assert_eq!(shell_quote("it's"), r"'it'\''s'");
     }
 
     /// Split a command line the way a shell does, for single quotes and

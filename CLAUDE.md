@@ -175,9 +175,11 @@ Five crates (Cargo workspace):
 
 Everything the `plenka` command does besides parsing its command line, as
 a library (the GUI is to use it too).
-- **`settings.rs`:** `ConvertArgs`, `ScanArgs`, `ScanFramesArgs`,
+- **`settings/`:** `ConvertArgs`, `ScanArgs`, `ScanFramesArgs`,
   `DetectArgs`, `DustArgs` and their types: the settings, which are also
-  the command line's flags (clap derive, help text). `lib.rs` has
+  the command line's flags (clap derive, help text); `parse.rs`, their
+  value parsers (`parse_*`, `positive_f32`…, `shell_quote`), re-exported
+  from `settings`. `lib.rs` has
   `testcli`, parsers of these alone for the tests.
 - **`scanning.rs`:** `scan`, `scan-frames`, frame detection glue.
   Option and model checks run before the scanner is opened;
