@@ -134,6 +134,7 @@ Chaque option ci-dessous est aussi un réglage de l'interface et une clé de
 
 | Option | Défaut | |
 |---|---|---|
+| `--name <modèle>` | `{number}-{frame}` | le nom des positifs dans le dossier de sortie (voir [Noms](export.md#noms)) |
 | `--format tiff\|jpeg\|dng` | d'après `-o`, sinon tiff | format des positifs |
 | `--output-depth 8\|16` | 16 | bits par échantillon d'un TIFF |
 | `--jpeg-quality` | 92 | qualité JPEG |

@@ -3,19 +3,19 @@
 
 //! Scanning: previews, frame detection, scans with or without infrared.
 
-use crate::convert::{convert_roll, infrared_defects, report_dirt, Dirt, RollFrame};
+use crate::convert::{convert_roll, infrared_defects, positive_paths, report_dirt, Dirt, RollFrame};
 use crate::device::{select, session};
 use crate::files::{frame_number, ir_path, prefix_dir, roll_file, roll_prefix, scanned_frames};
 use crate::imageops::{plane, reduce, to_gray};
 use crate::output::{write_annotated, write_scan, write_tiff};
-use crate::settings::{AreaMm, ConvertArgs, DetectArgs, FilmArg, FilmSourceArg, FirstArg, GammaArg, ModeArg, OutFormat, ScanArgs, RollFilm, ScanFramesArgs, SourceArg};
+use crate::settings::{AreaMm, ConvertArgs, DetectArgs, FilmArg, FilmSourceArg, FirstArg, GammaArg, ModeArg, ScanArgs, RollFilm, ScanFramesArgs, SourceArg};
 use crate::settings_file::{SettingsFile, FILE_NAME, FILM};
 use crate::progress::{Cancelled, Event, Report};
 use crate::tiff;
 use anyhow::{bail, Context, Result};
 use plenka_epson::esci::job::{ColorFormat, FilmType, Image, ScanRequest, Source};
 use plenka_epson::{CommandSet, Scanner};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use filmscan::frames::Fit;
 use std::time::{Duration, Instant};
 
@@ -475,8 +475,18 @@ pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option
     if first > 1 {
         r.line(format!("Frames {first} to {} of the roll", first + areas.len() as u32 - 1));
     }
-    let positive = |n: u32| roll_file(prefix, &format!("{n:02}-positive.{}", conv.format.unwrap_or(OutFormat::Tiff).ext()));
-    // With --convert, the roll is converted whole: the earlier batches too.
+    // With --convert, the roll is converted whole, the earlier batches
+    // too, into positives/ under the names --name gives (checked first).
+    let positives = prefix_dir(prefix).join("positives");
+    let names: std::collections::BTreeMap<u32, PathBuf> = if a.convert {
+        let roll = crate::roll::Roll::find(conv.roll.as_deref(), &frame_path(first))?;
+        let all: Vec<(u32, PathBuf)> = earlier.iter().filter(|(n, _)| *n < first).cloned().chain((0..areas.len() as u32).map(|i| (first + i, frame_path(first + i)))).collect();
+        let numbered: Vec<(u32, &Path)> = all.iter().map(|(n, p)| (*n, p.as_path())).collect();
+        all.iter().map(|(n, _)| *n).zip(positive_paths(&numbered, &positives, &conv, &roll)?).collect()
+    } else {
+        Default::default()
+    };
+    let positive = |n: u32| names[&n].clone();
     let mut scanned: Vec<RollFrame> = Vec::new();
     if a.convert {
         for (n, input) in earlier.into_iter().filter(|(n, _)| *n < first) {
@@ -523,6 +533,7 @@ pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option
         }
     }
     if a.convert {
+        std::fs::create_dir_all(&positives).with_context(|| format!("create {}", positives.display()))?;
         // Infrared dirt is already measured; the conversion adds B&W dust.
         let measured = convert_roll(&scanned, &conv, r)?;
         for (i, d) in measured.into_iter().enumerate() {
@@ -612,6 +623,7 @@ mod tests {
     fn scan_frames_with_infrared_then_convert() {
         let d = tmp_dir("scan-frames");
         let prefix = d.join("roll").display().to_string();
+        std::fs::write(d.join(crate::roll::FILE_NAME), "number = \"2026-06\"\n").unwrap();
         let a = scan_frames_args(&["--film", "color", "--ice", "--convert", "--crop", "none", "--rotate", "0", "-r", "100", "-o", &prefix]);
 
         // The scanner sends the preview, then each frame found in it.
@@ -651,7 +663,7 @@ mod tests {
             assert!((x - l).abs() < 1e-3 && (y - t).abs() < 1e-3, "{x},{y} vs {l},{t}");
         }
         for (i, &(w, h)) in sizes.iter().enumerate() {
-            let pos = tiff::read(&d.join(format!("roll-{:02}-positive.tiff", i + 1))).unwrap();
+            let pos = tiff::read(&d.join(format!("positives/2026-06-{:02}.tiff", i + 1))).unwrap();
             assert_eq!((pos.width, pos.height, pos.color), (w, h, ColorFormat::Rgb48));
         }
     }
@@ -676,6 +688,7 @@ mod tests {
         // A roll's folder: the generic names.
         let d = tmp_dir("batches");
         let prefix = format!("{}/", d.display());
+        std::fs::write(d.join(crate::roll::FILE_NAME), "number = \"r7\"\n").unwrap();
         let run = |extra: &[&str]| {
             let a = scan_frames_args(&[&["--film", "color", "-r", "100", "-o", &prefix][..], extra].concat());
             scan_frames_with(&mut Esci::new(MockTransport::new(batch_script(&a))), &a, None, &crate::progress::Stderr)
@@ -689,7 +702,7 @@ mod tests {
         // keeps its own preview, and --convert takes the whole roll.
         run(&["--convert"]).unwrap();
         assert_eq!(scanned_frames(&prefix).iter().map(|f| f.0).collect::<Vec<_>>(), [1, 2, 3, 4]);
-        for name in ["preview", "preview-03", "preview-03-frames", "01-positive", "02-positive", "03-positive", "04-positive"] {
+        for name in ["preview", "preview-03", "preview-03-frames", "positives/r7-01", "positives/r7-02", "positives/r7-03", "positives/r7-04"] {
             assert!(d.join(format!("{name}.tiff")).exists(), "{name}");
         }
         // A number works too, and is checked.

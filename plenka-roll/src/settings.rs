@@ -183,7 +183,7 @@ pub struct ScanFramesArgs {
     /// Only preview and detect, do not scan the frames
     #[arg(long)]
     pub dry_run: bool,
-    /// Also convert the frames to positives (<prefix>-NN-positive.tiff),
+    /// Also convert the frames to positives (positives/, named by --name),
     /// as one roll: with the frames of earlier batches of the same prefix
     #[arg(long)]
     pub convert: bool,
@@ -374,6 +374,12 @@ pub struct ConvertArgs {
     /// <positive>-<PX>.<ext>; repeat for several
     #[arg(long, value_name = "FORMAT:PX", value_parser = parse_extra, help_heading = "Output")]
     pub extra: Vec<Extra>,
+    /// The positives' names, written to a folder: {number} (the roll's
+    /// number in roll.toml, else its folder's name), {frame} (01, 02…),
+    /// {roll} (the scans' folder), {scan} (the scan's file name); default
+    /// {number}-{frame}, as 2026-06-01.jpg
+    #[arg(long, value_name = "TEMPLATE", value_parser = crate::files::parse_name, help_heading = "Output")]
+    pub name: Option<String>,
     /// JPEG quality (1-100)
     #[arg(long, default_value_t = 92, value_parser = clap::value_parser!(u8).range(1..=100), help_heading = "Output")]
     pub jpeg_quality: u8,

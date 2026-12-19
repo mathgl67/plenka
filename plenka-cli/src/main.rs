@@ -53,8 +53,8 @@ enum Command {
         /// *-positive.* or *-positive-<PX>.* are skipped
         #[arg(required = true)]
         inputs: Vec<PathBuf>,
-        /// Output file, or with several inputs a directory, where each
-        /// positive is named <name>-positive.tiff (or .jpg, .dng)
+        /// Output file, or with several inputs a directory, where the
+        /// positives are named by --name (2026-06-01.tiff, or .jpg, .dng)
         #[arg(short, long)]
         output: PathBuf,
         /// Do not use the infrared passes found next to the scans

@@ -493,11 +493,27 @@ fn export_as_jpeg_with_a_contact_sheet() {
     assert!(!h.state().busy());
     h.get_by_label("Contact sheet").click();
     h.run_steps(2);
+    // Named after the folder, without a number; then after the roll's
+    // number in the information, by a name of the roll's.
+    let name = d.file_name().unwrap().to_string_lossy().into_owned();
+    h.get_by_label_contains(&format!("as {name}-01.jpg…"));
+    h.state_mut().info.file.set(None, "number", "2026-06");
+    h.state_mut().set(None, "name", Some(toml::Value::String("{number}_{frame}".into())));
+    h.state_mut().resolve();
+    h.run_steps(2);
+    h.get_by_label_contains("as 2026-06_01.jpg…");
+    // A name that will not do: told, no export.
+    h.state_mut().set(None, "name", Some(toml::Value::String("{number}".into())));
+    h.state_mut().resolve();
+    h.run_steps(2);
+    assert!(h.state().resolved.is_err() && h.get_by_label("Export positives").accesskit_node().is_disabled());
+    h.state_mut().set(None, "name", Some(toml::Value::String("{number}_{frame}".into())));
+    h.state_mut().resolve();
+    h.run_steps(2);
     h.get_by_label("Export positives").click();
     wait(&mut h, "the export", |a| a.export.as_ref().is_some_and(|e| e.done.is_some()));
     assert_eq!(h.state().export.as_ref().unwrap().done, Some(Ok(())));
-    let name = d.file_name().unwrap().to_string_lossy().into_owned();
-    assert!(d.join("positives/r-01-positive.jpg").exists() && d.join(format!("positives/{name}-contact.pdf")).exists());
+    assert!(d.join("positives/2026-06_01.jpg").exists() && d.join(format!("positives/{name}-contact.pdf")).exists());
     h.state_mut().save();
     let file = SettingsFile::load(&d.join(FILE_NAME)).unwrap();
     assert_eq!(file.roll.get("format").and_then(|v| v.as_str()), Some("jpeg"));

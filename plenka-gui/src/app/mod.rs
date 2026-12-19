@@ -330,25 +330,36 @@ impl App {
         self.resolved = self.settings.resolve(&Layer::default(), FILE_NAME).map_err(|e| format!("{e:#}"));
     }
 
-    /// The frames as the conversion takes them.
+    /// The frames as the conversion takes them; their positives in
+    /// positives/, named by the roll's `name` (a name that will not do
+    /// leaves the scans' own, `positive_names` tells why).
     fn roll_frames(&self) -> Vec<RollFrame> {
         let Ok(res) = &self.resolved else { return Vec::new() };
-        let ext = res.roll.format.unwrap_or(OutFormat::Tiff).ext();
-        let dir = self.dir.clone().unwrap_or_default().join("positives");
+        let names = self.positive_names().unwrap_or_else(|_| {
+            let ext = res.roll.format.unwrap_or(OutFormat::Tiff).ext();
+            self.frames.iter().map(|f| self.positives_dir().join(format!("{}-positive.{ext}", f.path.file_stem().unwrap_or_default().to_string_lossy()))).collect()
+        });
         self.frames
             .iter()
-            .map(|f| {
-                let stem = f.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            .zip(names)
+            .map(|(f, output)| {
                 let ir = plenka_roll::files::ir_path(&f.path);
-                RollFrame {
-                    input: f.path.clone(),
-                    ir: ir.exists().then_some(ir),
-                    output: dir.join(format!("{stem}-positive.{ext}")),
-                    mask: None,
-                    args: res.frames.get(&f.number).cloned(),
-                }
+                RollFrame { input: f.path.clone(), ir: ir.exists().then_some(ir), output, mask: None, args: res.frames.get(&f.number).cloned() }
             })
             .collect()
+    }
+
+    fn positives_dir(&self) -> PathBuf {
+        self.dir.clone().unwrap_or_default().join("positives")
+    }
+
+    /// The positives' files, by the roll's `name` and the number in the
+    /// information as edited.
+    fn positive_names(&self) -> Result<Vec<PathBuf>, String> {
+        let res = self.resolved.as_ref().map_err(Clone::clone)?;
+        let roll = self.info.file.roll().map_err(|e| format!("{e:#}"))?;
+        let scans: Vec<(u32, &Path)> = self.frames.iter().map(|f| (f.number, f.path.as_path())).collect();
+        plenka_roll::convert::positive_paths(&scans, &self.positives_dir(), &res.roll, &roll).map_err(|e| format!("{e:#}"))
     }
 
     /// Whether previews are being rendered, or wait to be.
@@ -904,7 +915,7 @@ impl App {
                 }
             }
             _ => {
-                let ready = self.dir.is_some() && self.resolved.is_ok() && !self.frames.is_empty();
+                let ready = self.dir.is_some() && self.resolved.is_ok() && !self.frames.is_empty() && self.positive_names().is_ok();
                 if ui
                     .add_enabled(ready, egui::Button::new(tr!("Export positives")))
                     .on_hover_text(tr!("Write the positives in positives/ (the settings' format), with the roll's information"))

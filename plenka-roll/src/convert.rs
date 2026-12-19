@@ -614,6 +614,7 @@ pub fn convert_roll(frames: &[RollFrame], a: &ConvertArgs, r: &dyn Report) -> Re
     // stop before the long work.
     let roll = crate::roll::Roll::find(a.roll.as_deref(), &frames[0].input)?;
     roll.notes.iter().for_each(|n| r.line(n.clone()));
+    older_positives(frames, r);
     let mut tiles: Vec<contact::Tile> = Vec::new();
     // Render frame `i` and write its positive; the dust `--dust` found.
     let mut finish = |i: usize, frame: Loaded, an: &filmscan::negative::Analysis, rotation: u16| -> Result<Option<Dirt>> {
@@ -689,6 +690,46 @@ fn write_contact(frames: &[RollFrame], mut tiles: Vec<contact::Tile>, roll: &cra
         .collect::<Vec<_>>()
         .join(" ");
     contact::write(path, tiles, roll, a.contact_row.map(usize::from), a.contact_turn, &command, r)
+}
+
+/// Tell of the positives an earlier export left under their former names
+/// (`<scan>-positive`) beside the new ones: they are not replaced.
+fn older_positives(frames: &[RollFrame], r: &dyn Report) {
+    let positive = |p: &Path| p.file_stem().is_some_and(|s| s.to_string_lossy().ends_with("-positive"));
+    let Some(first) = frames.first().filter(|f| !positive(&f.output)) else { return };
+    let Some(dir) = first.output.parent().filter(|d| !d.as_os_str().is_empty()) else { return };
+    let older = std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| positive(&e.path())).count();
+    if older > 0 {
+        let name = first.output.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        r.line(format!("note: {} holds {older} positives under their former names (…-positive); these are named {name}…, the older ones are left as they are", dir.display()));
+    }
+}
+
+/// The positives of `scans` (each with its frame number) in the folder
+/// `dir`, named by `--name` (else [`files::NAME`]) with the roll's number
+/// from `roll`. Refused when two frames would get one name, or a name
+/// would be read back as a scan of the roll.
+pub fn positive_paths(scans: &[(u32, &Path)], dir: &Path, a: &ConvertArgs, roll: &crate::roll::Roll) -> Result<Vec<PathBuf>> {
+    let template = a.name.as_deref().unwrap_or(files::NAME);
+    let ext = a.format.unwrap_or(OutFormat::Tiff).ext();
+    let number = roll.get("number").map(|v| v.display());
+    let canonical = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let mut out: Vec<PathBuf> = Vec::new();
+    for &(frame, scan) in scans {
+        let folder = canonical(scan).parent().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "roll".into());
+        let stem = scan.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let fields = files::NameFields { number: number.as_deref(), roll: &folder, frame, scan: &stem };
+        let p = dir.join(format!("{}.{ext}", files::positive_name(template, &fields)));
+        if out.contains(&p) {
+            bail!("two frames would be written to {}: give each its own name (--name with {{frame}} or {{scan}})", p.display());
+        }
+        let scans_dir = scan.parent().map(canonical);
+        if scans.iter().any(|(_, s)| *s == p) || (files::read_as_scan(&p) && dir.exists() && scans_dir == Some(canonical(dir))) {
+            bail!("{} would be taken for a scan of the roll: write the positives to another folder (positives/), or name them otherwise (--name)", p.display());
+        }
+        out.push(p);
+    }
+    Ok(out)
 }
 
 /// Where the contact sheet of `frames` goes, when one is asked for:
@@ -927,7 +968,6 @@ pub fn extra_path(positive: &Path, e: &Extra) -> PathBuf {
 /// `film`: negatives or slides, over the file's. `given`: the options given on the command line, over the roll's
 /// settings file if there is one.
 pub fn convert_files(inputs: Vec<PathBuf>, output: PathBuf, no_ice: bool, film: Option<RollFilm>, args: &ConvertArgs, given: &Layer, r: &dyn Report) -> Result<()> {
-    let stem = |p: &PathBuf| p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let inputs: Vec<PathBuf> = inputs
         .into_iter()
         .flat_map(|p| if p.is_dir() { files::roll_scans(&p).into_iter().map(|(_, s)| s).collect() } else { vec![p] })
@@ -970,17 +1010,21 @@ pub fn convert_files(inputs: Vec<PathBuf>, output: PathBuf, no_ice: bool, film: 
         None => (args.clone(), Default::default()),
     };
     let args = &args;
+    let outputs = if output.is_dir() {
+        let roll = crate::roll::Roll::find(args.roll.as_deref(), &inputs[0])?;
+        let numbered: Vec<(u32, &Path)> = inputs.iter().enumerate().map(|(i, p)| (frame_number(p, i), p.as_path())).collect();
+        positive_paths(&numbered, &output, args, &roll)?
+    } else {
+        vec![output.clone()]
+    };
     let frames: Vec<RollFrame> = inputs
         .iter()
+        .zip(outputs)
         .enumerate()
-        .map(|(i, input)| RollFrame {
+        .map(|(i, (input, output))| RollFrame {
             input: input.clone(),
             ir: Some(ir_path(input)).filter(|p| !no_ice && p.exists()),
-            output: if output.is_dir() {
-                output.join(format!("{}-positive.{}", stem(input), args.format.unwrap_or(OutFormat::Tiff).ext()))
-            } else {
-                output.clone()
-            },
+            output,
             mask: None,
             args: own.remove(&frame_number(input, i)),
         })
@@ -1007,6 +1051,12 @@ mod tests {
     use crate::testutil::tmp_dir;
 
     /// Conversion settings as the command line gives them.
+    /// The positive of frame `n` of the scans in `d` by the default name
+    /// (no roll number: the folder's name), in `out`.
+    fn positive(d: &Path, out: &Path, n: u32) -> PathBuf {
+        out.join(format!("{}-{n:02}.tiff", d.canonicalize().unwrap().file_name().unwrap().to_string_lossy()))
+    }
+
     fn args(extra: &[&str]) -> ConvertArgs {
         use clap::Parser;
         // The synthetic frames have no film border and no up; --crop and
@@ -1166,11 +1216,37 @@ mod tests {
         // Several inputs need a directory.
         let err = convert_files(inputs.clone(), d.join("one.tiff"), false, None, &args(&[]), &Layer::default(), &crate::progress::Stderr).unwrap_err();
         assert!(err.to_string().contains("directory"), "{err}");
-        // The infrared pass and an earlier positive are not inputs.
-        convert_files(inputs, out.clone(), false, None, &args(&["--format", "jpeg"]), &Layer::default(), &crate::progress::Stderr).unwrap();
-        let mut names: Vec<String> = std::fs::read_dir(&out).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
-        names.sort();
-        assert_eq!(names, ["a-positive.jpg", "b-positive.jpg"]);
+        // The infrared pass and an earlier positive are not inputs; the
+        // positives are named after the roll's number.
+        std::fs::write(d.join(crate::roll::FILE_NAME), "number = \"2026-06\"\n").unwrap();
+        convert_files(inputs.clone(), out.clone(), false, None, &args(&["--format", "jpeg"]), &Layer::default(), &crate::progress::Stderr).unwrap();
+        let names = || {
+            let mut names: Vec<String> = std::fs::read_dir(&out).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+            names.sort();
+            names
+        };
+        assert_eq!(names(), ["2026-06-01.jpg", "2026-06-02.jpg"]);
+        // Named otherwise; the former names told of.
+        #[derive(Default)]
+        struct Lines(std::sync::Mutex<Vec<String>>);
+        impl Report for Lines {
+            fn event(&self, e: Event<'_>) {
+                self.0.lock().unwrap().push(e.to_string());
+            }
+        }
+        let lines = Lines::default();
+        convert_files(inputs.clone(), out.clone(), true, None, &args(&["--name", "{scan}-positive"]), &Layer::default(), &lines).unwrap();
+        let older = |r: &Lines| r.0.lock().unwrap().iter().any(|l| l.contains("under their former names"));
+        assert!(names().contains(&"a-positive.tiff".to_string()) && !older(&lines));
+        let lines = Lines::default();
+        convert_files(inputs.clone(), out.clone(), true, None, &args(&[]), &Layer::default(), &lines).unwrap();
+        assert!(older(&lines));
+        // Refused: names that the roll would read as its scans, one name for all.
+        let err = convert_files(inputs.clone(), d.to_path_buf(), true, None, &args(&[]), &Layer::default(), &Stderr).unwrap_err().to_string();
+        assert!(err.contains("taken for a scan"), "{err}");
+        let one = ConvertArgs { name: Some("{number}".into()), ..args(&[]) };
+        let err = convert_files(vec![d.join("a.tiff"), d.join("b.tiff")], out.clone(), true, None, &one, &Layer::default(), &Stderr).unwrap_err().to_string();
+        assert!(err.contains("two frames would be written"), "{err}");
         // One input: -o is the file.
         convert_files(vec![d.join("b.tiff")], d.join("single.tiff"), true, None, &args(&[]), &Layer::default(), &crate::progress::Stderr).unwrap();
         assert_eq!(tiff::read(&d.join("single.tiff")).unwrap().width, w);
@@ -1222,18 +1298,18 @@ mod tests {
         let a = args(&[]);
         let given = Layer::default();
         convert_files(scans(), out.clone(), true, None, &a, &given, &Stderr).unwrap();
-        assert!(!rises(&out.join("r-01-positive.tiff")), "a negative");
+        assert!(!rises(&positive(&d, &out, 1)), "a negative");
         convert_files(scans(), out.clone(), true, Some(RollFilm::Slide), &a, &given, &Stderr).unwrap();
-        assert!(rises(&out.join("r-01-positive.tiff")));
-        let by_option = tiff::read(&out.join("r-02-positive.tiff")).unwrap().data;
+        assert!(rises(&positive(&d, &out, 1)));
+        let by_option = tiff::read(&positive(&d, &out, 2)).unwrap().data;
         std::fs::write(d.join("plenka.toml"), "film = \"slide\"\nrotate = \"0\"\n").unwrap();
         // The roll's folder for its scans.
-        std::fs::remove_file(out.join("r-02-positive.tiff")).unwrap();
+        std::fs::remove_file(positive(&d, &out, 2)).unwrap();
         convert_files(vec![d.to_path_buf()], out.clone(), true, None, &a, &given, &Stderr).unwrap();
-        assert_eq!(tiff::read(&out.join("r-02-positive.tiff")).unwrap().data, by_option);
+        assert_eq!(tiff::read(&positive(&d, &out, 2)).unwrap().data, by_option);
         // The option over the file.
         convert_files(scans(), out.clone(), true, Some(RollFilm::Negative), &a, &given, &Stderr).unwrap();
-        assert!(!rises(&out.join("r-01-positive.tiff")));
+        assert!(!rises(&positive(&d, &out, 1)));
     }
 
     #[test]
@@ -1248,8 +1324,8 @@ mod tests {
         let out = d.join("out");
         std::fs::create_dir(&out).unwrap();
         convert_files(vec![d.join("r-01.tiff"), d.join("r-02.tiff")], out.clone(), true, None, &args(&[]), &Layer::default(), &Stderr).unwrap();
-        let size = |n: &str| tiff::read(&out.join(n)).map(|i| (i.width, i.height)).unwrap();
-        assert_eq!((size("r-01-positive.tiff"), size("r-02-positive.tiff")), ((120, 80), (47, 38)));
+        let size = |n: u32| tiff::read(&positive(&d, &out, n)).map(|i| (i.width, i.height)).unwrap();
+        assert_eq!((size(1), size(2)), ((120, 80), (47, 38)));
         // Within the scan.
         let rect = |x, y, width, height| Some(filmscan::frames::Rect { x, y, width, height });
         assert_eq!(manual_picture(&args(&["--picture", "0.1,0.1,0.5,0.4"]), (120, 80), 2400.0), rect(9, 9, 47, 38));
@@ -1353,23 +1429,23 @@ mod tests {
         let out = d.join("out");
         std::fs::create_dir(&out).unwrap();
         let inputs = || vec![d.join("r-01.tiff"), d.join("r-02.tiff")];
-        let mean = |name: &str| {
-            let img = tiff::read(&out.join(name)).unwrap();
+        let mean = |n: u32| {
+            let img = tiff::read(&positive(&d, &out, n)).unwrap();
             let g = crate::imageops::to_gray(&img);
             (img.width, img.height, g.data.iter().sum::<f32>() / g.data.len() as f32)
         };
         convert_files(inputs(), out.clone(), true, None, &args(&[]), &Layer::default(), &Stderr).unwrap();
-        let (_, _, plain) = mean("r-02-positive.tiff");
+        let (_, _, plain) = mean(2);
         // The roll turned, frame 2 kept upright and brighter.
         std::fs::write(d.join("plenka.toml"), "crop = \"none\"\nrotate = 90\n[frames.2]\nrotate = 0\nexposure = 1.5\n").unwrap();
         convert_files(inputs(), out.clone(), true, None, &args(&[]), &Layer::default(), &Stderr).unwrap();
-        assert_eq!(mean("r-01-positive.tiff").0, h);
-        let (bw, _, bright) = mean("r-02-positive.tiff");
+        assert_eq!(mean(1).0, h);
+        let (bw, _, bright) = mean(2);
         assert!(bw == w && bright > plain + 0.05, "{bw} {bright} {plain}");
         // The command line's options set the roll over the file's.
         let given = Layer::given(&<crate::testcli::Convert as clap::CommandFactory>::command().try_get_matches_from(["plenka", "x", "-o", "y", "--rotate", "180"]).unwrap());
         convert_files(inputs(), out.clone(), true, None, &args(&[]), &given, &Stderr).unwrap();
-        assert_eq!(mean("r-01-positive.tiff").0, w);
+        assert_eq!(mean(1).0, w);
     }
 
     #[test]
@@ -1432,7 +1508,7 @@ mod tests {
         let out = d.join("out");
         std::fs::create_dir(&out).unwrap();
         // Instead: the positive itself at 120 px; besides: a JPEG at 60 px.
-        convert_files(vec![d.join("a.tiff")], out.clone(), true, None, &args(&["--resize", "120", "--extra", "jpeg:60"]), &Layer::default(), &crate::progress::Stderr).unwrap();
+        convert_files(vec![d.join("a.tiff")], out.clone(), true, None, &args(&["--resize", "120", "--extra", "jpeg:60", "--name", "{scan}-positive"]), &Layer::default(), &crate::progress::Stderr).unwrap();
         let pos = tiff::read(&out.join("a-positive.tiff")).unwrap();
         assert_eq!((pos.width, pos.height, pos.resolution), (120, 80, 1200));
         assert!(out.join("a-positive-60.jpg").exists());
@@ -1442,7 +1518,7 @@ mod tests {
             out.clone(),
             true,
             None,
-            &args(&["--extra", "tiff:1000", "--format", "tiff"]),
+            &args(&["--extra", "tiff:1000", "--format", "tiff", "--name", "{scan}-positive"]),
             &Layer::default(),
         &crate::progress::Stderr, )
         .unwrap();

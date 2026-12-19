@@ -46,7 +46,7 @@ a folder whose scans have a prefix goes on with it.
 | `preview.tiff`, `preview-frames.tiff` | the preview, and the frames found drawn on it (`preview-NN` for a batch starting at frame NN) |
 | `NN.tiff` | each frame, linear 16-bit: the raw scan to keep |
 | `NN-ir.tiff` | its infrared pass (`--ice`) |
-| `NN-positive.tiff` | the positive (`--convert`; `.jpg`/`.dng` with `--format`) |
+| `positives/<number>-NN.tiff` | the positive (`--convert`; `.jpg`/`.dng` with `--format`; named as [exported](export.md#names)) |
 
 ## Options
 

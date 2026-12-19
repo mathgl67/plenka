@@ -82,21 +82,98 @@ pub fn scanned_frames(prefix: &str) -> Vec<(u32, PathBuf)> {
 /// The frame scans of a roll's folder, by number: `NN.tiff` or
 /// `<name>-NN.tiff` (two digits or more), not previews (`*-preview-NN`).
 pub fn roll_scans(dir: &Path) -> Vec<(u32, PathBuf)> {
-    let mut found: Vec<(u32, PathBuf)> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| {
-            let path = e.path();
-            let name = path.file_name()?.to_str()?.to_string();
-            let stem = name.strip_suffix(".tiff").or_else(|| name.strip_suffix(".tif"))?;
-            let (head, digits) = stem.rsplit_once('-').unwrap_or(("", stem));
-            let ok = digits.len() >= 2 && digits.chars().all(|c| c.is_ascii_digit()) && !head.ends_with("-preview") && head != "preview";
-            ok.then(|| digits.parse().ok().map(|n| (n, path))).flatten()
-        })
-        .collect();
+    let mut found: Vec<(u32, PathBuf)> = std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| Some((scan_number(&e.path())?, e.path()))).collect();
     found.sort();
     found
+}
+
+/// The frame number of a file `roll_scans` takes for a scan: `NN.tiff` or
+/// `<name>-NN.tiff`, not a preview.
+fn scan_number(path: &Path) -> Option<u32> {
+    let name = path.file_name()?.to_str()?;
+    let stem = name.strip_suffix(".tiff").or_else(|| name.strip_suffix(".tif"))?;
+    let (head, digits) = stem.rsplit_once('-').unwrap_or(("", stem));
+    let ok = digits.len() >= 2 && digits.chars().all(|c| c.is_ascii_digit()) && !head.ends_with("-preview") && head != "preview";
+    ok.then(|| digits.parse().ok()).flatten()
+}
+
+/// The positives' names when none is set (`--name`): the roll's number
+/// and the frame's, `2026-06-01`.
+pub const NAME: &str = "{number}-{frame}";
+
+/// The fields of a name: the roll's number (roll.toml, else the folder's
+/// name), the frame's (two digits), the scans' folder, the scan's file.
+const NAME_FIELDS: &[&str] = &["number", "frame", "roll", "scan"];
+
+/// `--name`: a name for each positive, its fields known, each frame's apart
+/// ({frame} or {scan} in it), not a path.
+pub fn parse_name(s: &str) -> std::result::Result<String, String> {
+    let fields = name_fields(s)?;
+    if s.contains(['/', '\\']) {
+        return Err("a name, not a path: the positives go to the output folder".into());
+    }
+    if !fields.iter().any(|f| *f == "frame" || *f == "scan") {
+        return Err("each frame needs its own name: put {frame} (or {scan}) in it".into());
+    }
+    Ok(s.to_string())
+}
+
+/// The fields of `template`, checked.
+fn name_fields(template: &str) -> std::result::Result<Vec<&str>, String> {
+    let mut fields = Vec::new();
+    let mut rest = template;
+    while let Some(open) = rest.find(['{', '}']) {
+        if rest[open..].starts_with('}') {
+            return Err(format!("{template}: a }} without its {{"));
+        }
+        let close = rest[open..].find('}').ok_or_else(|| format!("{template}: a {{ without its }}"))? + open;
+        let field = &rest[open + 1..close];
+        if !NAME_FIELDS.contains(&field) {
+            return Err(format!("{{{field}}}: not a field of the name (those are {})", NAME_FIELDS.iter().map(|f| format!("{{{f}}}")).collect::<Vec<_>>().join(", ")));
+        }
+        fields.push(field);
+        rest = &rest[close + 1..];
+    }
+    Ok(fields)
+}
+
+/// What the fields of a name stand for, for one frame.
+pub struct NameFields<'a> {
+    /// The roll's number, from roll.toml.
+    pub number: Option<&'a str>,
+    /// The name of the scans' folder.
+    pub roll: &'a str,
+    pub frame: u32,
+    /// The scan's file name, without its extension.
+    pub scan: &'a str,
+}
+
+/// The positive's name (without its extension) by `template` (checked by
+/// [`parse_name`]); what would not do in a file name (`/`, `:`…) is a `-`.
+pub fn positive_name(template: &str, f: &NameFields) -> String {
+    let clean = |v: &str| v.trim().chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '-' } else { c }).collect::<String>();
+    let mut out = String::new();
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        let Some(close) = rest[open..].find('}').map(|c| c + open) else { break };
+        out.push_str(&rest[..open]);
+        out.push_str(&match &rest[open + 1..close] {
+            "number" => clean(f.number.filter(|n| !n.trim().is_empty()).unwrap_or(f.roll)),
+            "roll" => clean(f.roll),
+            "frame" => format!("{:02}", f.frame),
+            "scan" => f.scan.to_string(),
+            other => format!("{{{other}}}"),
+        });
+        rest = &rest[close + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Whether a file written at `path` would be read as one of the roll's
+/// scans in its folder.
+pub fn read_as_scan(path: &Path) -> bool {
+    scan_number(path).is_some() && is_scan(path)
 }
 
 /// The file prefix for `-o`: as given, or for a directory (an existing
@@ -163,6 +240,22 @@ mod tests {
             std::fs::write(g.join(name), b"").unwrap();
         }
         assert_eq!(roll_scans(&g), [(1, g.join("01.tiff")), (2, g.join("02.tiff"))]);
+    }
+
+    #[test]
+    fn names_of_the_positives() {
+        let f = NameFields { number: Some("2026-06"), roll: "film", frame: 1, scan: "01" };
+        assert_eq!(positive_name(NAME, &f), "2026-06-01");
+        assert_eq!(positive_name("{roll}_{frame}-{scan}", &f), "film_01-01");
+        // Without a number, the folder's; what a file name cannot hold.
+        assert_eq!(positive_name(NAME, &NameFields { number: Some(" "), ..f }), "film-01");
+        assert_eq!(positive_name("{number} {frame}", &NameFields { number: Some("12/06: x"), frame: 7, ..f }), "12-06- x 07");
+        assert_eq!(parse_name("{number}-{frame}").as_deref(), Ok("{number}-{frame}"));
+        for (bad, why) in [("{number}", "its own name"), ("{date}-{frame}", "not a field"), ("{frame", "without its }"), ("frame}", "without its {"), ("a/{frame}", "not a path")] {
+            assert!(parse_name(bad).is_err_and(|e| e.contains(why)), "{bad}: {:?}", parse_name(bad));
+        }
+        assert!(read_as_scan(Path::new("r/2026-06-01.tiff")) && read_as_scan(Path::new("01.tif")));
+        assert!(!read_as_scan(Path::new("2026-06-01.jpg")) && !read_as_scan(Path::new("01-positive.tiff")) && !read_as_scan(Path::new("x.tiff")));
     }
 
     #[test]

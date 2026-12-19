@@ -611,6 +611,25 @@ impl App {
         let format = roll.format.unwrap_or(OutFormat::Tiff);
         let mut set = None;
         egui::Grid::new("export").num_columns(2).min_col_width(84.0).show(ui, |ui| {
+            let label = ui.label(tr!("Name"));
+            let tk = text_key(None, "name");
+            let mut text = self.texts.get(&tk).cloned().unwrap_or_else(|| roll.name.clone().unwrap_or_else(|| plenka_roll::files::NAME.into()));
+            let r = ui
+                .add(egui::TextEdit::singleline(&mut text).desired_width(150.0).hint_text(plenka_roll::files::NAME))
+                .labelled_by(label.id)
+                .on_hover_text(tr!("The positives' names: {number} (the roll's, else its folder's name), {frame} (01, 02…), {roll} (the folder's name), {scan} (the scan's file name)"));
+            if r.changed() {
+                let name = text.trim();
+                if name.is_empty() || name == plenka_roll::files::NAME {
+                    set = Some(("name", None));
+                } else if plenka_roll::files::parse_name(name).is_ok() {
+                    set = Some(("name", Some(toml::Value::String(name.into()))));
+                }
+                self.texts.insert(tk, text);
+            } else if r.lost_focus() {
+                self.texts.remove(&tk);
+            }
+            ui.end_row();
             let combo_label = ui.label(tr!("Format"));
             let names = [(OutFormat::Tiff, "TIFF"), (OutFormat::Jpeg, "JPEG"), (OutFormat::Dng, "DNG")];
             let name = |f: OutFormat| names.iter().find(|n| n.0 == f).map_or("", |n| n.1);
@@ -758,8 +777,17 @@ impl App {
         if let Some(dir) = &self.dir {
             let f = &self.roll_frames();
             let mut lines = vec![tr!("Into {}/", dir.join("positives").display())];
-            if let Some(first) = f.first().and_then(|f| f.output.file_name()) {
-                lines.push(tr!("as {}…", first.to_string_lossy()));
+            // The name being typed, or the one set.
+            let typed = self.texts.get(&text_key(None, "name")).filter(|t| !t.trim().is_empty()).map(|t| plenka_roll::files::parse_name(t.trim()).map(|_| ()));
+            match (typed, self.positive_names()) {
+                (Some(Err(e)), _) | (_, Err(e)) => {
+                    ui.colored_label(ui.visuals().error_fg_color, e);
+                }
+                _ => {
+                    if let Some(first) = f.first().and_then(|f| f.output.file_name()) {
+                        lines.push(tr!("as {}…", first.to_string_lossy()));
+                    }
+                }
             }
             let roll = &self.resolved.as_ref().expect("resolved").roll;
             if let Some(c) = convert::contact_path(f, roll).and_then(|c| c.file_name().map(|n| n.to_string_lossy().into_owned())) {

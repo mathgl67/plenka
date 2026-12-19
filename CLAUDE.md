@@ -196,7 +196,12 @@ a library (the GUI is to use it too).
   `NN.tiff` (older rolls `<name>-NN.tiff`, kept for their next batches:
   `folder_prefix`; a prefix ending with a separator is a folder,
   `roll_file`), `-ir` passes, positives and previews told apart
-  (`is_scan`), `frame_number`, `roll_scans`, `roll_prefix`.
+  (`is_scan`), `frame_number`, `roll_scans`, `roll_prefix`. The
+  positives' names: `--name` (key `name`, `parse_name`, default `NAME`,
+  `{number}-{frame}` from roll.toml's `number`, else the folder's name),
+  given by `convert::positive_paths` to `convert`, `scan-frames --convert`
+  (into `positives/`) and the GUI's export; refused where they would be
+  read back as scans (`read_as_scan`).
 - **`convert.rs`:** `convert_roll`, a two-pass roll conversion: analyse
   every frame, then render. It returns per-frame `Dirt` for the
   dusty-frame warnings. Its steps are public for the GUI:

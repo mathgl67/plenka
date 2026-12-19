@@ -128,6 +128,7 @@ Every option below is also a setting of the interface and a key of
 
 | Option | Default | |
 |---|---|---|
+| `--name <template>` | `{number}-{frame}` | the positives' names in the output folder (see [Names](export.md#names)) |
 | `--format tiff\|jpeg\|dng` | from `-o`, else tiff | file format of the positives |
 | `--output-depth 8\|16` | 16 | bits per sample of a TIFF |
 | `--jpeg-quality` | 92 | JPEG quality |
