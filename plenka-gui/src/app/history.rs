@@ -116,7 +116,9 @@ impl App {
     /// The History menu: undo, redo, a named snapshot, the versions kept.
     pub(super) fn history_menu(&mut self, ui: &mut egui::Ui) {
         ui.add_enabled_ui(self.dir.is_some(), |ui| {
-            ui.menu_button(tr!("History"), |ui| {
+            // Open through clicks inside: the snapshot's name is typed in it.
+            let config = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+            egui::containers::menu::MenuButton::new(tr!("History")).config(config).ui(ui, |ui| {
                 ui.horizontal(|ui| {
                     if ui.add_enabled(!self.undo.is_empty() || self.unsaved(), egui::Button::new(tr!("Undo"))).on_hover_text("Ctrl+Z").clicked() {
                         self.undo(ui.ctx());
@@ -161,7 +163,7 @@ impl App {
                     });
                 });
             })
-            .response
+            .0
             .on_hover_text(tr!("Undo, redo, and the versions of the settings and information kept in .plenka/history"));
         });
     }
@@ -169,7 +171,7 @@ impl App {
 
 /// The name of a version kept automatically, as shown (the folder's in
 /// English).
-fn automatic(label: &str) -> &str {
+pub(super) fn automatic(label: &str) -> &str {
     match label {
         "opened" => tr!("opened"),
         "export" => tr!("export"),
@@ -179,7 +181,7 @@ fn automatic(label: &str) -> &str {
 }
 
 /// How long ago `time` (seconds since 1970) was.
-fn age(time: u64) -> String {
+pub(super) fn age(time: u64) -> String {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     match now.saturating_sub(time) {
         0..60 => tr!("just now").to_string(),

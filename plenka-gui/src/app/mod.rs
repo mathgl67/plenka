@@ -704,19 +704,7 @@ impl App {
                 }
             }
             ui.separator();
-            if self.screen == Screen::Roll && self.scan.busy() {
-                self.scan.progress(ui);
-                ui.separator();
-            }
             let left = self.measuring();
-            if self.dir.is_some() && left > 0 {
-                ui.spinner();
-                ui.label(tr!("measuring: {} of {} frames", self.frames.len() - left, self.frames.len()));
-            } else if self.busy() {
-                ui.spinner();
-                ui.label(tr!("rendering"));
-            }
-            ui.separator();
             let idle = self.dir.is_some() && left == 0 && self.export.as_ref().is_none_or(|e| e.done.is_some());
             if ui
                 .add_enabled(idle, egui::Button::new(tr!("Recompute")))
@@ -735,6 +723,20 @@ impl App {
                 let size = ui.add(egui::Slider::new(&mut self.thumb, views::THUMBS.0..=views::THUMBS.1).show_value(false)).on_hover_text(tr!("The frames' size on the light table (+ -, Ctrl+wheel)"));
                 let label = ui.label(tr!("Size"));
                 size.labelled_by(label.id);
+                // What comes and goes, on the right: the buttons and menus
+                // on the left stay where they are (an open menu with them).
+                ui.separator();
+                if self.dir.is_some() && left > 0 {
+                    ui.label(tr!("measuring: {} of {} frames", self.frames.len() - left, self.frames.len()));
+                    ui.spinner();
+                } else if self.busy() {
+                    ui.label(tr!("rendering"));
+                    ui.spinner();
+                }
+                if self.screen == Screen::Roll && self.scan.busy() {
+                    ui.separator();
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| self.scan.progress(ui));
+                }
             });
         });
     }

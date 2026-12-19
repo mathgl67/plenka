@@ -30,4 +30,5 @@ toml = { version = "1.2.3", default-features = false, features = ["std", "parse"
 
 [dev-dependencies]
 plenka-epson = { workspace = true, features = ["mock"] }
+plenka-roll = { workspace = true, features = ["testutil"] }
 egui_kittest = { version = "0.38", features = ["eframe", "wgpu", "snapshot"] }

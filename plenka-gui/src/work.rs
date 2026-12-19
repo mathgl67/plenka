@@ -716,6 +716,5 @@ mod tests {
             }
         }
         assert!(frames.iter().all(|f| f.output.exists()));
-        std::fs::remove_dir_all(&d).unwrap();
     }
 }

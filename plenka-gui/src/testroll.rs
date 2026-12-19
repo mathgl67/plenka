@@ -4,7 +4,7 @@
 //! Rolls for the tests.
 
 use plenka_epson::esci::job::{ColorFormat, Image};
-use std::path::PathBuf;
+use plenka_roll::testutil::TmpDir;
 
 /// A color negative of a gray ramp with texture, `exposure` stops off.
 fn negative(w: u32, h: u32, exposure: f32) -> Image {
@@ -28,10 +28,9 @@ fn negative(w: u32, h: u32, exposure: f32) -> Image {
 /// A fresh folder of `n` frames, `r-01.tiff`…, 300 x 200 px, with an
 /// `plenka.toml` that turns off the crop (they have no film border) and
 /// keeps the frames as scanned (their texture has no up).
-pub fn synthetic_roll(name: &str, n: u32) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("plenka-gui-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
+/// Removed when dropped.
+pub fn synthetic_roll(name: &str, n: u32) -> TmpDir {
+    let d = plenka_roll::testutil::tmp_dir(&format!("gui-{name}"));
     for k in 1..=n {
         let path = d.join(format!("r-{k:02}.tiff"));
         plenka_roll::tiff::write(std::fs::File::create(&path).unwrap(), &negative(300, 200, -0.2 * k as f32)).unwrap();

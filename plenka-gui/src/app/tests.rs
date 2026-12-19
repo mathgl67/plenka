@@ -70,7 +70,6 @@ fn a_frame_gets_its_own_exposure() {
     let file = SettingsFile::load(&d.join(FILE_NAME)).unwrap();
     assert_eq!(file.roll.get("crop").and_then(|v| v.as_str()), Some("none"));
     assert!(file.frames[&2].contains_key("exposure"));
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 /// A value moved without its tick first: the move makes it the frame's
@@ -135,7 +134,6 @@ fn a_frame_mirrored_and_cropped_on_its_own() {
     assert_eq!(h.state().measure_round, round + 1);
     settle(&mut h);
     assert!(h.state().frames.iter().all(|f| f.measured.is_some() && f.texture.is_some()));
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 #[test]
@@ -175,7 +173,6 @@ fn the_frame_view() {
     assert!(!h.state().view.open);
     settle(&mut h);
     assert!(h.state().frames.iter().all(|f| f.shown >= now[2]), "the others rendered");
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 /// Before and after: the frame as it was before the first change since
@@ -229,7 +226,6 @@ fn before_and_after() {
     assert!(h.state().view.before.is_none() && h.state().view.compare);
     h.get_by_label("Light table").click();
     h.run_steps(2);
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 /// The frame view renders what the zoom shows: reduced while the whole
@@ -284,7 +280,6 @@ fn a_picture_drawn_by_hand() {
     h.run_steps(2);
     assert!(h.state().settings.frames.get(&1).is_none_or(|t| !t.contains_key("picture")));
     settle(&mut h);
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 #[test]
@@ -331,7 +326,6 @@ fn the_roll_s_information() {
     let text = std::fs::read_to_string(d.join("roll.toml")).unwrap();
     assert!(text.starts_with("# kept\nfilm = \"Portra 400\"   # box speed\ncamera = \"Pentax 645\"\nlenses = [\"75 mm\", \"45 mm\"]\n"), "{text}");
     assert!(text.contains("[frames.2]\nnote = \"The river\""), "{text}");
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 /// Step until `done`, the work running meanwhile.
@@ -349,9 +343,9 @@ fn wait(h: &mut Harness<'_, App>, what: &str, done: impl Fn(&App) -> bool) {
 #[test]
 fn a_roll_scanned_from_the_interface() {
     use plenka_roll::files::roll_prefix;
-    let d = std::env::temp_dir().join(format!("plenka-gui-scan-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    let mut h = harness(std::env::temp_dir().join("plenka-gui-no-roll"), false);
+    let tmp = plenka_roll::testutil::tmp_dir("gui-scan");
+    let d = tmp.join("roll");
+    let mut h = harness(tmp.join("no-roll"), false);
     h.get_by_label("Scan").click();
     h.run_steps(2);
     assert_eq!(h.state().screen, Screen::Scan);
@@ -382,7 +376,6 @@ fn a_roll_scanned_from_the_interface() {
     assert!(settings.roll.get("black").and_then(|v| v.as_str()).is_some_and(|b| b.starts_with("0.0010")), "{:?}", settings.roll);
     settle(&mut h);
     assert!(h.state().frames.iter().all(|f| f.measured.is_some() && f.texture.is_some()));
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 /// A scripted scanner for the scan's settings: the holder's preview with
@@ -437,7 +430,6 @@ fn the_next_batch_from_the_keys() {
     assert!(h.state().scan.ready(), "{:?}", h.state().scan.status);
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
     wait(&mut h, "the scan", |a| a.screen == Screen::Roll && a.frames.len() == before + 2 && !a.scan.busy());
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 /// Frames scanned into the roll open join it one by one; a new batch's
@@ -475,7 +467,6 @@ fn frames_join_the_roll_as_they_are_scanned() {
     assert_eq!(h.state().resolved.as_ref().unwrap().roll.film, plenka_roll::settings::RollFilm::Slide);
     settle(&mut h);
     assert!(h.state().measure_round > before);
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 #[test]
@@ -501,7 +492,6 @@ fn export_as_jpeg_with_a_contact_sheet() {
     let file = SettingsFile::load(&d.join(FILE_NAME)).unwrap();
     assert_eq!(file.roll.get("format").and_then(|v| v.as_str()), Some("jpeg"));
     assert_eq!(file.roll.get("contact-sheet").and_then(|v| v.as_bool()), Some(true));
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 /// Pictures of the window, to look at: the roll in `PLENKA_GUI_ROLL`
@@ -510,7 +500,8 @@ fn export_as_jpeg_with_a_contact_sheet() {
 #[test]
 #[ignore]
 fn shots() {
-    let dir = std::env::var_os("PLENKA_GUI_ROLL").map(PathBuf::from).unwrap_or_else(|| synthetic_roll("shots", 6));
+    let synthetic = synthetic_roll("shots", 6);
+    let dir = std::env::var_os("PLENKA_GUI_ROLL").map_or_else(|| synthetic.to_path_buf(), PathBuf::from);
     let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/plenka-gui-shots");
     std::fs::create_dir_all(&out).unwrap();
     let mut h = harness(dir, true);
@@ -565,8 +556,8 @@ fn shots() {
     h.run_steps(2);
     // Scanning, on a scripted scanner: the holder's preview.
     use plenka_epson::transport::mock::{scan_image_script, v850_identity, MockTransport};
-    let d = std::env::temp_dir().join(format!("plenka-gui-shots-scan-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
+    let tmp = plenka_roll::testutil::tmp_dir("gui-shots-scan");
+    let d = tmp.join("roll");
     h.get_by_label("Scan").click();
     h.run_steps(2);
     h.state_mut().scan.folder = d.display().to_string();
@@ -605,7 +596,6 @@ fn shots() {
     h.get_by_label("Thème sombre").click();
     h.run_steps(2);
     crate::i18n::set(crate::i18n::Lang::En);
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 
@@ -626,7 +616,6 @@ fn the_theme_is_toggled_and_kept() {
     h.run_steps(2);
     assert_eq!(h.ctx.theme(), to);
     assert_eq!(h.state().theme, to.into());
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 #[test]
@@ -671,7 +660,6 @@ fn settings_are_saved_kept_and_restored() {
     assert_eq!(on_disk(), None);
     assert_eq!(std::fs::read_to_string(d.join(FILE_NAME)).unwrap(), "crop = \"none\"\nrotate = \"0\"\n");
     settle(&mut h);
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 /// Recompute measures every frame again, and takes a scan that came in
@@ -691,7 +679,6 @@ fn recompute_measures_the_roll_again() {
     let a = h.state();
     assert!(a.frames.iter().all(|f| f.measured.is_some() && f.texture.is_some()));
     assert_eq!(a.frames.iter().map(|f| f.number).collect::<Vec<_>>(), [1, 2, 3]);
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 /// E, T and Page Up, Page Down: the active setting moved, the roll's then
@@ -748,7 +735,6 @@ fn keys_adjust_the_active_setting() {
     h.run_steps(2);
     assert!(!h.state().view.open);
     settle(&mut h);
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 /// R turns the selected frame right from the angle it has, Shift+R left.
@@ -778,7 +764,6 @@ fn r_turns_the_selected_frame() {
     settle(&mut h);
     let [w, ht] = h.state().frames[1].texture.as_ref().unwrap().resolution();
     assert!(w < ht, "{w} x {ht}");
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 /// A frame's settings copied (as text) and pasted on another, its picture
@@ -810,7 +795,6 @@ fn settings_copied_to_another_frame() {
     h.run_steps(2);
     assert_eq!(h.state().settings.frames[&3].len(), 2);
     settle(&mut h);
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 /// The wheel: a notch over a slider moves it a step, the panel not
@@ -833,7 +817,6 @@ fn the_wheel_over_a_slider() {
     h.run_steps(3);
     assert_eq!(h.state().settings.roll.get("contrast").and_then(|v| v.as_float()), Some(0.016));
     settle(&mut h);
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 /// A notch of the wheel, up (`lines` > 0) or down.
@@ -862,7 +845,6 @@ fn ctrl_i_toggles_the_information() {
     h.run_steps(3);
     assert_eq!(h.state().tab, Tab::Settings);
     assert_eq!(h.ctx.memory(|m| m.focused()), None);
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 /// Ctrl+L goes back to the light table: from a field typed in, from the
@@ -890,7 +872,6 @@ fn ctrl_l_goes_to_the_light_table() {
     h.run_steps(2);
     assert_eq!(h.state().screen, Screen::Scan);
     ctrl_l(&mut h);
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 /// + and - and Ctrl+wheel make the light table's frames larger or smaller.
@@ -913,7 +894,6 @@ fn the_light_table_zooms() {
     h.event(wheel(3.0, egui::Modifiers::COMMAND));
     h.run_steps(10);
     assert!(h.state().thumb > before, "Ctrl+wheel larger");
-    std::fs::remove_dir_all(&d).unwrap();
 }
 
 /// The wheel and + − zoom the frame view and the holder's preview.
@@ -947,8 +927,8 @@ fn the_wheel_zooms() {
     zoomed(&mut h, &|a| a.view.look.zoom.scale);
     // The holder's preview, from a scripted scanner.
     use plenka_epson::transport::mock::{scan_image_script, v850_identity, MockTransport};
-    let scan = std::env::temp_dir().join(format!("plenka-gui-zoom-scan-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&scan);
+    let tmp = plenka_roll::testutil::tmp_dir("gui-zoom-scan");
+    let scan = tmp.join("roll");
     h.get_by_label("Scan").click();
     h.run_steps(2);
     h.state_mut().scan.folder = scan.display().to_string();
@@ -965,6 +945,148 @@ fn the_wheel_zooms() {
     wait(&mut h, "the preview", |a| !a.scan.busy() && (a.scan.previewed() || a.scan.status.is_some()));
     assert!(h.state().scan.previewed(), "{:?}", h.state().scan.status);
     zoomed(&mut h, &|a| a.scan.zoom().scale);
-    std::fs::remove_dir_all(&scan).unwrap();
-    std::fs::remove_dir_all(&d).unwrap();
 }
+
+/// Each kind of control (text, three sliders, choice), the roll's and the
+/// frame's, for a negative and a slide; the export panel's every choice.
+#[test]
+fn every_kind_of_control_and_the_export_choices() {
+    let d = synthetic_roll("controls", 2);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 2600.0));
+    settle(&mut h);
+    let roll = |h: &Harness<'_, App>, k: &str| h.state().settings.roll.get(k).map(|v| v.to_string());
+    h.get_by_label("Advanced").click();
+    h.run_steps(2);
+    // A text: kept as typed until it reads, then set.
+    let black = || By::new().role(Role::TextInput).label("Black level");
+    h.get(black()).focus();
+    h.get(black()).type_text("0.1,x");
+    h.run_steps(2);
+    assert_eq!(roll(&h, "black"), None);
+    h.key_press(egui::Key::Backspace);
+    h.run_steps(1);
+    h.get(black()).type_text("0.1,0.1");
+    h.run_steps(2);
+    assert_eq!(roll(&h, "black"), Some("\"0.1,0.1,0.1\"".into()));
+    // The balance's three sliders.
+    h.get(By::new().role(Role::Slider).label("R")).set_value_accesskit(0.5);
+    h.run_steps(2);
+    assert_eq!(roll(&h, "balance"), Some("\"0.5,0,0\"".into()));
+    settle(&mut h);
+
+    // The export panel.
+    let pick = |h: &mut Harness<'_, App>, combo: &str, item: &str| {
+        h.get_by_label(combo).click();
+        h.run_steps(2);
+        h.get_by_label(item).click();
+        h.run_steps(2);
+    };
+    pick(&mut h, "Color space", "ProPhoto");
+    pick(&mut h, "Bits", "8");
+    h.get(By::new().role(Role::CheckBox).label("Reduce to").include_labels()).click();
+    h.run_steps(2);
+    let copies = || By::new().role(Role::TextInput).label("Copies");
+    h.get(copies()).focus();
+    h.get(copies()).type_text("jpeg:2048, tiff:1000");
+    h.run_steps(2);
+    h.get_by_label("Contact sheet").click();
+    h.run_steps(2);
+    h.get(By::new().role(Role::CheckBox).label("Per strip").include_labels()).click();
+    h.run_steps(2);
+    pick(&mut h, "Strips", "upside down");
+    pick(&mut h, "Format", "JPEG");
+    h.get(By::new().role(Role::Slider).label("Quality")).set_value_accesskit(80.0);
+    h.run_steps(2);
+    let r = h.state().resolved.as_ref().unwrap().roll.clone();
+    assert_eq!((r.color_space, r.output_depth, r.resize, r.jpeg_quality), (plenka_roll::settings::ColorSpaceArg::Prophoto, 8, Some(3000), 80));
+    assert_eq!((r.contact_sheet, r.contact_row), (true, Some(6)));
+    assert_eq!(roll(&h, "extra"), Some("[\"jpeg:2048\", \"tiff:1000\"]".into()));
+    assert_eq!(roll(&h, "contact-turn"), Some("\"180\"".into()));
+    pick(&mut h, "Format", "DNG");
+    assert_eq!(h.state().resolved.as_ref().unwrap().roll.format, Some(OutFormat::Dng));
+    assert!(h.query_by_label("Color space").is_none() && h.query_by_label("Reduce to").is_none());
+    assert!(!h.state().busy(), "no preview drawn again");
+
+    // The frame's own: its balance, moved from the roll's, and its Advanced rows.
+    h.state_mut().selected = Some(1);
+    h.run_steps(2);
+    h.get_by_label("Frame 2").click();
+    h.run_steps(2);
+    h.get_by_label("Advanced").click();
+    h.run_steps(2);
+    h.get(By::new().role(Role::Slider).label("G")).set_value_accesskit(-0.25);
+    h.run_steps(2);
+    assert_eq!(h.state().settings.frames[&2].get("balance").map(|v| v.to_string()), Some("\"0.5,-0.25,0\"".into()));
+    assert!(h.query_all_by_label("Sharpen µm").next().is_some());
+
+    // A slide: its own controls.
+    h.get_by_label("Whole roll").click();
+    h.run_steps(2);
+    pick(&mut h, "Film", "slide");
+    assert_eq!(roll(&h, "film"), Some("\"slide\"".into()));
+    assert!(h.query_by_label("Film base").is_none());
+    settle(&mut h);
+}
+
+/// The History menu: a version kept by name (typed in the menu, which
+/// stays open), undo and redo, a version restored.
+#[test]
+fn the_history_menu() {
+    let d = synthetic_roll("history-menu", 2);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1400.0));
+    h.state_mut().autosave_delay = Duration::ZERO;
+    settle(&mut h);
+    let exposure = || By::new().role(Role::Slider).label("Exposure");
+    let now = |h: &Harness<'_, App>| h.state().settings.roll.get("exposure").and_then(|v| v.as_float());
+    let click = |h: &mut Harness<'_, App>, label: &str| {
+        h.get_by_label(label).click();
+        h.run_steps(3);
+    };
+    let open = |h: &mut Harness<'_, App>| {
+        for _ in 0..2 {
+            if h.query_by_label("Keep").is_none() {
+                h.get_by_label("History").click();
+                h.run_steps(3);
+            }
+        }
+        assert!(h.query_by_label("Keep").is_some(), "the menu opens");
+    };
+    open(&mut h);
+    h.get_by_label("opened");
+    h.get_by_label("just now");
+    // A change from elsewhere closes it.
+    h.get_all(exposure()).next().unwrap().set_value_accesskit(1.5);
+    h.run_steps(3);
+    open(&mut h);
+    let name = || By::new().role(Role::TextInput).label("Snapshot");
+    h.get(name()).click();
+    h.run_steps(2);
+    h.get(name()).type_text("bright");
+    h.run_steps(2);
+    click(&mut h, "Keep");
+    assert!(h.state().snapshot_name.is_empty(), "{:?}", h.state().snapshot_name);
+    assert_eq!(plenka_roll::history::list(&d)[0].label, "bright");
+    click(&mut h, "Undo");
+    assert_eq!(now(&h), None);
+    click(&mut h, "Redo");
+    assert_eq!(now(&h), Some(1.5));
+    h.get_all(exposure()).next().unwrap().set_value_accesskit(2.0);
+    h.run_steps(3);
+    // Restored from the menu: the newest version, the one named.
+    open(&mut h);
+    h.get_all_by_label("Restore").next().unwrap().click();
+    h.run_steps(3);
+    assert_eq!(now(&h), Some(1.5));
+    assert!(h.query_by_label("Keep").is_none(), "closed");
+    settle(&mut h);
+}
+
+#[test]
+fn versions_named_and_dated() {
+    assert_eq!((history::automatic("opened"), history::automatic("mine")), ("opened", "mine"));
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let ages: Vec<String> = [10, 300, 7200, 3 * 86400].iter().map(|s| history::age(now - s)).collect();
+    assert_eq!(ages, ["just now", "5 min ago", "2 h ago", "3 days ago"]);
+}
+
+
