@@ -55,6 +55,16 @@ soit juste.
   quand **Vue N** est choisi dans les réglages ou que la vue a sa propre
   balance.
 
+**Ton** montre huit variantes à la place : plus clair en haut, plus
+sombre en bas, moins contrasté à gauche, plus à droite. Son **pas** (0,1,
+0,2 ou 0,4) déplace l'exposition d'autant de diaphs et le contraste
+d'autant. Un clic règle **Exposition** et **Contraste** de la même façon,
+celles du rouleau ou de la vue ; l'exposition automatique du rouleau
+devient alors une exposition réglée. **Couleur** revient aux six couleurs.
+
+![L'anneau en ton](images/16-fr-ring-tone.png)
+*L'anneau en ton : l'exposition en haut et en bas, le contraste à gauche et à droite.*
+
 ## Négatif : le recadrage à la main
 
 **Négatif** (<kbd>N</kbd>) montre le négatif tel que numérisé et redressé,

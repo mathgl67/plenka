@@ -40,7 +40,7 @@ On any screen, to scan the next batch while working on the roll:
 | <kbd>F</kbd>, <kbd>1</kbd> | the whole image, 100 % |
 | <kbd>+</kbd> <kbd>-</kbd> | zoom in, out |
 | <kbd>C</kbd> | compare before and after |
-| <kbd>G</kbd> | the ring: the frame among six color variants |
+| <kbd>G</kbd> | the ring: the frame among variants of its color or tone |
 | <kbd>N</kbd> | the negative and the picture's place |
 
 ## The mouse

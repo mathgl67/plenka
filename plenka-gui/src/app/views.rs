@@ -236,14 +236,21 @@ impl App {
             if !self.view.look.scan {
                 ui.separator();
                 let ring = &mut self.view.ring;
-                ui.toggle_value(&mut ring.open, tr!("Ring")).on_hover_text(tr!("The frame among six color variants: click the one that looks right, again until it is (G)"));
+                ui.toggle_value(&mut ring.open, tr!("Ring")).on_hover_text(tr!("The frame among variants of its color or tone: click the one that looks right, again until it is (G)"));
                 if key(egui::Key::G) {
                     ring.open = !ring.open;
                 }
                 if ring.open {
+                    use super::ring::Mode;
+                    ui.selectable_value(&mut ring.mode, Mode::Color, tr!("Color")).on_hover_text(tr!("Six variants of color balance"));
+                    ui.selectable_value(&mut ring.mode, Mode::Tone, tr!("Tone")).on_hover_text(tr!("Eight variants of exposure and contrast"));
                     ui.label(tr!("step"));
-                    for s in super::ring::STEPS {
-                        ui.selectable_value(&mut ring.step, s, format!("{s}")).on_hover_text(tr!("Stops of color a click moves"));
+                    let (step, steps, hint) = match ring.mode {
+                        Mode::Color => (&mut ring.step, super::ring::STEPS, tr!("Stops of color a click moves")),
+                        Mode::Tone => (&mut ring.tone_step, super::ring::TONE_STEPS, tr!("Stops of exposure, and as much contrast, a click moves")),
+                    };
+                    for s in steps {
+                        ui.selectable_value(step, s, format!("{s}")).on_hover_text(hint);
                     }
                     return;
                 }

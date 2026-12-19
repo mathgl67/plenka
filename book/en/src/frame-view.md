@@ -51,6 +51,16 @@ starts again around it. Click until the middle looks right.
 - A click sets **Balance**: the whole roll's, or the frame's when
   **Frame N** is chosen in the settings or the frame has its own balance.
 
+**Tone** shows eight variants instead: lighter on top, darker below, less
+contrast on the left, more on the right. Its **step** (0.1, 0.2 or 0.4)
+moves the exposure by that many stops and the contrast by as much. A click
+sets **Exposure** and **Contrast** the same way, the roll's or the frame's;
+the roll's automatic exposure then becomes a set one. **Color** goes back
+to the six colors.
+
+![The ring in tone](images/6d-ring-tone.png)
+*The ring in tone: exposure up and down, contrast left and right.*
+
 ## Negative: the crop by hand
 
 **Negative** (<kbd>N</kbd>) shows the negative as scanned and straightened,

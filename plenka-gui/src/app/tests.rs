@@ -590,6 +590,10 @@ fn shots() {
     h.get_by_label("Ring").click();
     ring_rendered(&mut h);
     shot(&mut h, "6c-ring");
+    h.state_mut().view.ring.mode = ring::Mode::Tone;
+    ring_rendered(&mut h);
+    shot(&mut h, "6d-ring-tone");
+    h.state_mut().view.ring.mode = ring::Mode::Color;
     h.get_by_label("Ring").click();
     h.run_steps(2);
     h.get_by_label("Negative").click();
@@ -674,6 +678,9 @@ fn shots() {
     h.run_steps(2);
     ring_rendered(&mut h);
     shot(&mut h, "15-fr-ring");
+    h.state_mut().view.ring.mode = ring::Mode::Tone;
+    ring_rendered(&mut h);
+    shot(&mut h, "16-fr-ring-tone");
     crate::i18n::set(crate::i18n::Lang::En);
 }
 
@@ -1548,7 +1555,7 @@ fn more_keys_of_the_roll_screen() {
 fn ring_rendered(h: &mut Harness<'_, App>) {
     for _ in 0..3000 {
         h.step();
-        if h.state().view.ring.tiles.iter().all(Option::is_some) {
+        if h.state().view.ring.ready() {
             h.step();
             return;
         }
@@ -1637,4 +1644,42 @@ fn a_blurred_frame_is_soft() {
     h.state_mut().panel.target = Target::Frame;
     h.run_steps(2);
     assert!(h.query_all(By::new().label_contains("soft, or little detail")).count() == 1);
+}
+
+/// The ring in tone: a click moves the exposure and the contrast, the
+/// roll's (its automatic exposure then set) or the frame's.
+#[test]
+fn the_tone_ring_takes_exposure_and_contrast() {
+    let d = synthetic_roll("tone-ring", 3);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(1);
+    h.state_mut().view.open = true;
+    h.state_mut().view.ring.open = true;
+    h.state_mut().view.ring.mode = ring::Mode::Tone;
+    settle(&mut h);
+    ring_rendered(&mut h);
+    let value = |h: &Harness<'_, App>, frame: Option<usize>, key: &str| h.state().number(frame, key).unwrap().0;
+    let (e, c) = (value(&h, None, "exposure"), value(&h, None, "contrast"));
+    assert!(!h.state().settings.roll.contains_key("exposure"), "automatic");
+    h.get_by_role_and_label(Role::Button, "Lighter, more contrast").click();
+    h.run_steps(2);
+    let float = |t: &toml::Table, key: &str| t.get(key).and_then(|v| v.as_float()).map(|v| v as f32);
+    let roll = &h.state().settings.roll;
+    assert_eq!(float(roll, "exposure"), Some(round(e + 0.2) as f32));
+    assert_eq!(float(roll, "contrast"), Some(round(c + 0.2) as f32));
+    assert!(!h.state().settings.frames.contains_key(&2));
+    settle(&mut h);
+    // The frame's own: only its exposure, as Darker leaves the contrast.
+    h.state_mut().panel.target = Target::Frame;
+    ring_rendered(&mut h);
+    let e2 = value(&h, Some(1), "exposure");
+    h.get_by_role_and_label(Role::Button, "Darker").click();
+    h.run_steps(2);
+    let own = &h.state().settings.frames[&2];
+    assert_eq!(float(own, "exposure"), Some(round(e2 - 0.2) as f32));
+    assert!(!own.contains_key("contrast"), "{own:?}");
+    settle(&mut h);
+    ring_rendered(&mut h);
+    assert!((value(&h, Some(1), "exposure") - (e2 - 0.2)).abs() < 1e-3);
 }

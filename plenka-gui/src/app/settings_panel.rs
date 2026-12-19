@@ -167,7 +167,7 @@ const CONTROLS: &[Control] = &[
 ];
 
 /// The exposure sliders' range, stops.
-const EXPOSURE: RangeInclusive<f32> = -3.0..=8.0;
+pub(super) const EXPOSURE: RangeInclusive<f32> = -3.0..=8.0;
 
 /// The contact sheet's turns of the strips: value, name.
 const TURNS: [(&str, &str); 3] = [("auto", "auto"), ("0", "as scanned"), ("180", "upside down")];
@@ -477,7 +477,7 @@ impl App {
 
     /// The value of a number setting (or the exposure) for the roll, or
     /// frame `i`'s (its own, else what it gets), its range and step.
-    fn number(&self, frame: Option<usize>, key: &str) -> Option<(f32, RangeInclusive<f32>, f32)> {
+    pub(super) fn number(&self, frame: Option<usize>, key: &str) -> Option<(f32, RangeInclusive<f32>, f32)> {
         let res = self.resolved.as_ref().ok()?;
         let n = frame.map(|i| self.frames[i].number);
         let args = n.and_then(|n| res.frames.get(&n)).unwrap_or(&res.roll);

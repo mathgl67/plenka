@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! The ring-around: the selected frame in the middle, six variants around
-//! it, each a step of color balance away (redder, yellower, greener, more
-//! cyan, bluer, more magenta), as a darkroom's ring-around print. A click
-//! on the one that looks right makes it the frame's color, and the ring
-//! goes on around it.
+//! The ring-around: the selected frame in the middle, variants around it,
+//! as a darkroom's ring-around print. In color, six a step of balance away
+//! (redder, yellower, greener, more cyan, bluer, more magenta); in tone,
+//! eight a step of exposure and of contrast away. A click on the one that
+//! looks right makes it the frame's, and the ring goes on around it.
 
 use crate::i18n::{t, tr};
+use super::settings_panel::EXPOSURE;
 use super::App;
 use crate::work::{self, Item};
 use eframe::egui;
@@ -29,6 +30,39 @@ pub(super) const SECTORS: [(&str, [f32; 3]); 6] = [
 /// The steps offered, in stops.
 pub(super) const STEPS: [f32; 3] = [0.05, 0.1, 0.2];
 
+/// The tone variants, by rows from the top, lighter to darker, and from
+/// the left, less to more contrast: name, steps of exposure and of
+/// contrast.
+pub(super) const TONES: [(&str, f32, f32); 8] = [
+    ("Lighter, less contrast", 1.0, -1.0),
+    ("Lighter", 1.0, 0.0),
+    ("Lighter, more contrast", 1.0, 1.0),
+    ("Less contrast", 0.0, -1.0),
+    ("More contrast", 0.0, 1.0),
+    ("Darker, less contrast", -1.0, -1.0),
+    ("Darker", -1.0, 0.0),
+    ("Darker, more contrast", -1.0, 1.0),
+];
+
+/// The tone steps offered: stops of exposure, and as much contrast.
+pub(super) const TONE_STEPS: [f32; 3] = [0.1, 0.2, 0.4];
+
+/// What the ring varies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub(super) enum Mode {
+    #[default]
+    Color,
+    Tone,
+}
+
+/// What a variant is: the balance, or the exposure and contrast, it gives
+/// the frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Change {
+    Balance([f32; 3]),
+    Tone { exposure: f32, contrast: f32 },
+}
+
 /// Luminance of linear red, green and blue (Rec. 709).
 const LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722];
 
@@ -44,11 +78,14 @@ pub(super) fn moved(base: [f32; 3], k: usize, step: f32) -> [f32; 3] {
 /// The ring's state.
 pub(super) struct Ring {
     pub(super) open: bool,
+    pub(super) mode: Mode,
     /// Stops a click moves the balance.
     pub(super) step: f32,
+    /// Stops of exposure, and as much contrast, a click moves.
+    pub(super) tone_step: f32,
     /// What the tiles are, or are being rendered, for: (frame, generation
-    /// of the analysis, step).
-    asked: Option<(usize, u64, u32)>,
+    /// of the analysis, mode, step).
+    asked: Option<(usize, u64, Mode, u32)>,
     /// The key of the tiles wanted: a newer one stops the older work.
     key: Arc<AtomicU64>,
     pub(super) tiles: Vec<Option<egui::TextureHandle>>,
@@ -57,18 +94,60 @@ pub(super) struct Ring {
 
 impl Default for Ring {
     fn default() -> Ring {
-        Ring { open: false, step: STEPS[1], asked: None, key: Default::default(), tiles: vec![None; SECTORS.len()], failed: None }
+        Ring { open: false, mode: Mode::Color, step: STEPS[1], tone_step: TONE_STEPS[1], asked: None, key: Default::default(), tiles: vec![None; TONES.len()], failed: None }
+    }
+}
+
+impl Ring {
+    /// Whether every variant of the mode shown is rendered.
+    #[cfg(test)]
+    pub(super) fn ready(&self) -> bool {
+        let n = match self.mode {
+            Mode::Color => SECTORS.len(),
+            Mode::Tone => TONES.len(),
+        };
+        self.tiles[..n].iter().all(Option::is_some)
+    }
+
+    /// The step of the mode shown.
+    fn step(&self) -> f32 {
+        match self.mode {
+            Mode::Color => self.step,
+            Mode::Tone => self.tone_step,
+        }
     }
 }
 
 impl App {
-    /// The frame whose balance a ring click on frame `i` changes: the
-    /// frame's own when the frame's settings are edited or it has its own
-    /// balance, else the roll's (None).
-    fn ring_target(&self, i: usize) -> Option<u32> {
+    /// The frame whose setting `key` a ring click on frame `i` changes:
+    /// the frame's own when the frame's settings are edited or it has its
+    /// own, else the roll's (None).
+    fn ring_target(&self, i: usize, key: &str) -> Option<u32> {
         let n = self.frames[i].number;
-        let own = self.settings.frames.get(&n).is_some_and(|t| t.contains_key("balance"));
+        let own = self.settings.frames.get(&n).is_some_and(|t| t.contains_key(key));
         (own || self.panel.target == super::Target::Frame).then_some(n)
+    }
+
+    /// The exposure and contrast frame `i` is rendered with now.
+    fn tone_base(&self, i: usize) -> (f32, f32) {
+        let v = |key| self.number(Some(i), key).map_or(0.0, |n| n.0);
+        (v("exposure"), v("contrast"))
+    }
+
+    /// The variants of frame `i`'s ring, in the mode shown: name, change.
+    fn variants(&self, i: usize) -> Vec<(&'static str, Change)> {
+        let step = self.view.ring.step();
+        match self.view.ring.mode {
+            Mode::Color => {
+                let base = self.ring_base(i);
+                SECTORS.iter().enumerate().map(|(k, (name, _))| (*name, Change::Balance(moved(base, k, step)))).collect()
+            }
+            Mode::Tone => {
+                let (e, c) = self.tone_base(i);
+                let to = |v: f32, lo: f32, hi: f32| super::round(v.clamp(lo, hi)) as f32;
+                TONES.iter().map(|(name, de, dc)| (*name, Change::Tone { exposure: to(e + de * step, *EXPOSURE.start(), *EXPOSURE.end()), contrast: to(c + dc * step, -1.0, 1.0) })).collect()
+            }
+        }
     }
 
     /// The balance frame `i` is rendered with now.
@@ -82,7 +161,7 @@ impl App {
         if self.work.analysis.is_none() || self.work.stale.is_some() || self.work.analysed != self.work.generation.load(Ordering::Relaxed) {
             return;
         }
-        let want = (i, self.work.analysed, self.view.ring.step.to_bits());
+        let want = (i, self.work.analysed, self.view.ring.mode, self.view.ring.step().to_bits());
         if self.view.ring.asked == Some(want) {
             return;
         }
@@ -90,8 +169,14 @@ impl App {
         let f = &self.frames[i];
         let (Some(measured), Some(proxy)) = (f.measured.clone(), f.proxy.clone()) else { return };
         let fa = res.frames.get(&f.number).unwrap_or(&res.roll).clone();
-        let base = self.ring_base(i);
-        let variants = (0..SECTORS.len()).map(|k| plenka_roll::settings::ConvertArgs { balance: Some(moved(base, k, self.view.ring.step)), ..fa.clone() }).collect();
+        let variants = self
+            .variants(i)
+            .into_iter()
+            .map(|(_, change)| match change {
+                Change::Balance(b) => plenka_roll::settings::ConvertArgs { balance: Some(b), ..fa.clone() },
+                Change::Tone { exposure, contrast } => plenka_roll::settings::ConvertArgs { exposure: plenka_roll::settings::ExposureArg(Some(exposure)), contrast, ..fa.clone() },
+            })
+            .collect();
         let frame = self.roll_frames().swap_remove(i);
         let key = self.view.ring.key.fetch_add(1, Ordering::Relaxed) + 1;
         let job = work::RingJob { item: Item { index: i, frame, measured, proxy }, k: self.item_of(i), roll: roll.clone(), variants, key };
@@ -125,22 +210,32 @@ impl App {
             return;
         };
         // Tiles shaped as the frame, three across and three down: the
-        // middle one, and six on a hexagon around it.
+        // middle one, and the variants on a hexagon (color) or in a grid
+        // (tone) around it.
         let gap = 12.0;
         let aspect = center.aspect_ratio();
         let tw = ((room.width() - 4.0 * gap) / 3.0).min((room.height() - 4.0 * gap) / 3.0 * aspect).max(16.0);
         let size = egui::vec2(tw, tw / aspect);
         let (dx, dy) = (size.x + gap, size.y + gap);
         let c = room.center();
-        let places = [egui::vec2(dx, 0.0), egui::vec2(dx / 2.0, -dy), egui::vec2(-dx / 2.0, -dy), egui::vec2(-dx, 0.0), egui::vec2(-dx / 2.0, dy), egui::vec2(dx / 2.0, dy)];
+        let places: Vec<egui::Vec2> = match self.view.ring.mode {
+            Mode::Color => vec![egui::vec2(dx, 0.0), egui::vec2(dx / 2.0, -dy), egui::vec2(-dx / 2.0, -dy), egui::vec2(-dx, 0.0), egui::vec2(-dx / 2.0, dy), egui::vec2(dx / 2.0, dy)],
+            Mode::Tone => TONES.iter().map(|(_, e, c)| egui::vec2(c * dx, -e * dy)).collect(),
+        };
         let painter = ui.painter_at(room);
         let cell = egui::Rect::from_center_size(c, size);
         egui::Image::new(&center).paint_at(ui, cell);
         painter.rect_stroke(cell, 0.0, egui::Stroke::new(2.0, ui.visuals().selection.stroke.color), egui::StrokeKind::Outside);
-        let base = self.ring_base(i);
-        super::views::tag(&painter, cell.center_bottom() - egui::vec2(0.0, 6.0), egui::Align2::CENTER_BOTTOM, &balance_text(base));
+        let now = match self.view.ring.mode {
+            Mode::Color => Change::Balance(self.ring_base(i)),
+            Mode::Tone => {
+                let (exposure, contrast) = self.tone_base(i);
+                Change::Tone { exposure, contrast }
+            }
+        };
+        super::views::tag(&painter, cell.center_bottom() - egui::vec2(0.0, 6.0), egui::Align2::CENTER_BOTTOM, &change_text(now));
         let mut chosen = None;
-        for (k, (name, _)) in SECTORS.iter().enumerate() {
+        for (k, (name, to)) in self.variants(i).into_iter().enumerate() {
             let rect = egui::Rect::from_center_size(c + places[k], size);
             let resp = ui.interact(rect, ui.scope_id().with(("ring", k)), egui::Sense::click());
             let label = t(name);
@@ -158,8 +253,7 @@ impl App {
                 painter.rect_stroke(rect, 0.0, egui::Stroke::new(2.0, ui.visuals().widgets.hovered.fg_stroke.color), egui::StrokeKind::Outside);
             }
             super::views::tag(&painter, rect.center_bottom() - egui::vec2(0.0, 6.0), egui::Align2::CENTER_BOTTOM, label);
-            let to = moved(base, k, self.view.ring.step);
-            if resp.on_hover_text(tr!("Click to take this color: {}", balance_text(to))).clicked() {
+            if resp.on_hover_text(tr!("Click to take this: {}", change_text(to))).clicked() {
                 chosen = Some(to);
             }
         }
@@ -167,28 +261,57 @@ impl App {
             super::views::tag(&painter, room.center_top() + egui::vec2(0.0, 8.0), egui::Align2::CENTER_TOP, e);
         }
         if let Some(to) = chosen {
-            self.take_balance(i, to);
+            self.take(i, to);
         }
     }
 
-    /// Frame `i`'s color becomes `to`: the frame's own balance or the
-    /// roll's (see [`App::ring_target`]).
-    fn take_balance(&mut self, i: usize, to: [f32; 3]) {
-        let target = self.ring_target(i);
-        let value = (target.is_some() || to != [0.0; 3]).then(|| toml::Value::String(format!("{},{},{}", to[0], to[1], to[2])));
-        self.set(target, "balance", value);
-        self.setting_changed("balance", target.map(|_| i));
-        self.say(match target {
-            Some(n) => tr!("frame {}: {}", n, balance_text(to)),
-            None => tr!("whole roll: {}", balance_text(to)),
-        });
+    /// Frame `i` takes variant `to`: each setting it changes, the frame's
+    /// own or the roll's (see [`App::ring_target`]).
+    fn take(&mut self, i: usize, to: Change) {
+        let mut roll = false;
+        match to {
+            Change::Balance(b) => {
+                let target = self.ring_target(i, "balance");
+                let value = (target.is_some() || b != [0.0; 3]).then(|| toml::Value::String(format!("{},{},{}", b[0], b[1], b[2])));
+                self.set(target, "balance", value);
+                self.setting_changed("balance", target.map(|_| i));
+                roll |= target.is_none();
+            }
+            Change::Tone { exposure, contrast } => {
+                let (e, c) = self.tone_base(i);
+                for (key, from, to) in [("exposure", e, exposure), ("contrast", c, contrast)] {
+                    if from == to {
+                        continue;
+                    }
+                    let target = self.ring_target(i, key);
+                    // The roll's moves by the same step from its own value.
+                    let value = match target {
+                        Some(_) => to,
+                        None => self.number(None, key).map_or(to, |n| super::round(n.0 + to - from) as f32),
+                    };
+                    self.set(target, key, Some(toml::Value::Float(super::round(value))));
+                    self.setting_changed(key, target.map(|_| i));
+                    roll |= target.is_none();
+                }
+            }
+        }
+        let n = self.frames[i].number;
+        self.say(if roll { tr!("whole roll: {}", change_text(to)) } else { tr!("frame {}: {}", n, change_text(to)) });
     }
 }
 
 /// The names translated, for `every_text_has_its_french`.
 #[cfg(test)]
 pub(super) fn texts() -> Vec<&'static str> {
-    SECTORS.iter().map(|s| s.0).collect()
+    SECTORS.iter().map(|s| s.0).chain(TONES.iter().map(|t| t.0)).collect()
+}
+
+/// A variant in words: its balance, or its exposure and contrast.
+fn change_text(c: Change) -> String {
+    match c {
+        Change::Balance(b) => balance_text(b),
+        Change::Tone { exposure, contrast } => tr!("exposure {}, contrast {}", format!("{exposure:+.2}"), format!("{contrast:.2}")),
+    }
 }
 
 /// A balance as the ring writes it: "R +0.1 G 0 B -0.1".
