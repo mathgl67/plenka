@@ -294,10 +294,14 @@ a library (the GUI is to use it too).
   `main` leaves a core out of rayon's pool for the interface. With
   `PLENKA_TRACE` set, the time of each render goes to stderr. Its test
   runs them without a window.
-- **`app/`:** `mod.rs` (the `App`, top bar, messages, saving: automatic,
-  `autosave` a second after the last change with the pointer released,
-  also on `open` and eframe's `save` at exit; `recompute`, the top bar's
-  **Recompute**: new scans added, every frame measured again),
+- **`app/`:** `mod.rs` (the `App`, `open`, the top bar; its state in
+  parts: `saving`, `work`, `panel`, `recipes_window`), `messages.rs`
+  (`Work`: generations, channel, `Viewer`, what is stale; `measure`,
+  `receive`, one method per message, `scanned`, `render_stale`;
+  `recompute`, the top bar's **Recompute**: new scans added, every frame
+  measured again), `saving.rs` (`Saving`; automatic, `autosave` a second
+  after the last change with the pointer released, also on `open` and
+  eframe's `save` at exit),
   `history.rs` (undo/redo of the saved texts, Ctrl+Z; the History menu:
   snapshots, restore through `apply`, which measures again only if a
   `REMEASURE` key changed), `keys.rs` (the roll screen's keys in

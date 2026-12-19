@@ -177,10 +177,10 @@ impl App {
                 return;
             }
             self.screen = Screen::Scan;
-            self.scan.preview(&self.tx, ctx);
+            self.scan.preview(&self.work.tx, ctx);
         } else if scan {
             if self.scan.ready() {
-                self.scan.scan(&self.tx, ctx);
+                self.scan.scan(&self.work.tx, ctx);
             } else if !self.scan.busy() {
                 self.screen = Screen::Scan;
             }
@@ -242,12 +242,12 @@ impl App {
     fn setting_keys(&mut self, ctx: &egui::Context) {
         let (letter, switch) = ctx.input_mut(|i| (LETTERS.iter().find(|l| i.consume_key(Modifiers::NONE, l.0)).map(|l| l.2), i.consume_key(Modifiers::NONE, Key::V)));
         if let Some(key) = letter {
-            self.active = key;
+            self.panel.active = key;
             self.say(tr!("{}: Page Up, Page Down to change it", label_of(key)));
         }
         if switch && self.selected.is_some() {
-            self.target = if self.target == Target::Roll { Target::Frame } else { Target::Roll };
-            self.say(match self.target {
+            self.panel.target = if self.panel.target == Target::Roll { Target::Frame } else { Target::Roll };
+            self.say(match self.panel.target {
                 Target::Roll => tr!("the whole roll's settings").to_string(),
                 Target::Frame => tr!("frame {}'s own settings", self.frames[self.selected.unwrap_or_default()].number),
             });
@@ -257,14 +257,14 @@ impl App {
             let whole = i.count_and_consume_key(Modifiers::NONE, Key::PageUp) as f32 - i.count_and_consume_key(Modifiers::NONE, Key::PageDown) as f32;
             whole + fine * FINE
         });
-        if steps != 0.0 && stepped(self.active) {
-            self.nudge(self.active, steps);
+        if steps != 0.0 && stepped(self.panel.active) {
+            self.nudge(self.panel.active, steps);
         }
     }
 
     /// Move setting `key` `steps` steps, for the target, and say so.
     pub(super) fn nudge(&mut self, key: &'static str, steps: f32) {
-        let frame = self.selected.filter(|_| self.target == Target::Frame);
+        let frame = self.selected.filter(|_| self.panel.target == Target::Frame);
         let Some(v) = self.step_setting(frame, key, steps) else { return };
         self.setting_changed(key, frame);
         let v = super::round(v);
@@ -280,7 +280,7 @@ impl App {
         let Ok(res) = &self.resolved else { return };
         let n = self.frames[i].number;
         let own = self.settings.frames.get(&n).and_then(|t| t.get("rotate")).map(value_text).and_then(|s| s.parse::<i32>().ok());
-        let voted = self.frames[i].measured.as_ref().and_then(|_| self.analysis.as_ref()?.rotations.get(self.item_of(i))).map(|&r| r as i32);
+        let voted = self.frames[i].measured.as_ref().and_then(|_| self.work.analysis.as_ref()?.rotations.get(self.item_of(i))).map(|&r| r as i32);
         let set = match res.roll.rotation(i, n) {
             Rotate::Angle(a) => Some(a as i32),
             Rotate::Auto => None,

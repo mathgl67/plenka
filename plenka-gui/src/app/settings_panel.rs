@@ -9,7 +9,7 @@
 //! given for one run (`--contact`, `--roll`, `--settings`).
 
 use crate::i18n::{t, tr};
-use super::{keys, round, slider, value_text, App, Target};
+use super::{keys, round, slider, value_text, App};
 use eframe::egui;
 use plenka_roll::settings::{self, ConvertArgs};
 use plenka_roll::settings_file::{FILM, FRAME_SIZE, PER_FRAME};
@@ -31,6 +31,38 @@ enum Kind {
 }
 
 /// When a setting is shown.
+/// Whose settings the Settings tab shows, and the keys and the wheel
+/// change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub(super) enum Target {
+    #[default]
+    Roll,
+    /// The selected frame's own.
+    Frame,
+}
+
+/// The Settings tab's state.
+pub(super) struct Panel {
+    /// Whose settings are edited: the roll's or the selected frame's.
+    pub(super) target: Target,
+    /// The setting Page Up/Down move (a number, or "exposure").
+    pub(super) active: &'static str,
+    /// The wheel's turn over a setting not yet a whole step.
+    pub(super) wheel: f32,
+    /// When the panel last scrolled, and where it was.
+    pub(super) scrolled: Option<std::time::Instant>,
+    pub(super) offset: f32,
+    /// Text settings while they are typed (not valid yet), by
+    /// [`text_key`].
+    pub(super) texts: std::collections::BTreeMap<String, String>,
+}
+
+impl Default for Panel {
+    fn default() -> Panel {
+        Panel { target: Target::default(), active: "exposure", wheel: 0.0, scrolled: None, offset: 0.0, texts: Default::default() }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum When {
     Always,
@@ -331,7 +363,7 @@ impl App {
             }
             Kind::Text(check, hint) => {
                 let tk = text_key(frame, c.key);
-                let mut text = self.texts.get(&tk).cloned().unwrap_or_else(|| self.text_of(frame, c.key).unwrap_or_default());
+                let mut text = self.panel.texts.get(&tk).cloned().unwrap_or_else(|| self.text_of(frame, c.key).unwrap_or_default());
                 let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(150.0).hint_text(t(hint))).labelled_by(label).on_hover_text(t(c.hint));
                 if r.changed() {
                     let t = text.trim();
@@ -340,9 +372,9 @@ impl App {
                     } else if check(t).is_ok() {
                         *out = Some(Some(toml::Value::String(t.to_string())));
                     }
-                    self.texts.insert(tk, text);
+                    self.panel.texts.insert(tk, text);
                 } else if r.lost_focus() {
-                    self.texts.remove(&tk);
+                    self.panel.texts.remove(&tk);
                 }
             }
         }
@@ -352,7 +384,7 @@ impl App {
     pub(super) fn setting_changed(&mut self, key: &str, frame: Option<usize>) {
         if REMEASURE.contains(&key) {
             self.resolve();
-            self.remeasure = match (self.remeasure, frame) {
+            self.work.remeasure = match (self.work.remeasure, frame) {
                 (None, Some(i)) => Some(Some(i)),
                 (Some(Some(j)), Some(i)) if i == j => Some(Some(i)),
                 _ => Some(None),
@@ -399,9 +431,9 @@ impl App {
             return;
         }
         if name.clicked() {
-            self.active = key;
+            self.panel.active = key;
         }
-        if self.active == key {
+        if self.panel.active == key {
             let fill = ui.visuals().selection.bg_fill.gamma_multiply(0.45);
             ui.painter().set(bg, egui::Shape::rect_filled(rect.expand(2.0), 3.0, fill));
         }
@@ -411,7 +443,7 @@ impl App {
     /// Shift: [`FINE`]), the scroll taken from the panel; none while the
     /// panel is scrolling (the pointer only passing over the row).
     fn wheel_over(&mut self, ui: &egui::Ui, rect: egui::Rect) -> f32 {
-        if !ui.rect_contains_pointer(rect) || self.panel_scrolled.is_some_and(|t| t.elapsed() < WHEEL_GRACE) {
+        if !ui.rect_contains_pointer(rect) || self.panel.scrolled.is_some_and(|t| t.elapsed() < WHEEL_GRACE) {
             return 0.0;
         }
         // Notches, a fine one FINE of a notch (Shift).
@@ -434,9 +466,9 @@ impl App {
         });
         ui.ctx().input_mut(|i| i.smooth_scroll_delta = egui::Vec2::ZERO);
         // Whole steps of the fine step: a touchpad's small moves add up.
-        self.wheel += notches / FINE;
-        let fine_steps = self.wheel.trunc();
-        self.wheel -= fine_steps;
+        self.panel.wheel += notches / FINE;
+        let fine_steps = self.panel.wheel.trunc();
+        self.panel.wheel -= fine_steps;
         fine_steps * FINE
     }
 
@@ -447,7 +479,7 @@ impl App {
         let n = frame.map(|i| self.frames[i].number);
         let args = n.and_then(|n| res.frames.get(&n)).unwrap_or(&res.roll);
         if key == "exposure" {
-            let roll_auto = self.analysis.as_ref().map_or(0.0, |a| a.analysis.exposure);
+            let roll_auto = self.work.analysis.as_ref().map_or(0.0, |a| a.analysis.exposure);
             let v = match frame {
                 None => res.roll.exposure.0.unwrap_or(roll_auto),
                 Some(i) => {
@@ -465,7 +497,7 @@ impl App {
 
     /// The exposure frame `i` is rendered with.
     fn frame_exposure(&self, i: usize, roll: f32) -> f32 {
-        self.analysis.as_ref().map_or(roll, |a| a.of_frame(self.item_of(i)).exposure)
+        self.work.analysis.as_ref().map_or(roll, |a| a.of_frame(self.item_of(i)).exposure)
     }
 
     /// Move a number setting (or the exposure) `steps` of its step, for the
@@ -495,7 +527,7 @@ impl App {
             let set = self.settings.roll.contains_key(c.key);
             if set && (label.double_clicked() || ui.small_button(tr!("reset")).on_hover_text(tr!("Back to the default (or double-click the name)")).clicked()) {
                 self.set(None, c.key, None);
-                self.texts.remove(&text_key(None, c.key));
+                self.panel.texts.remove(&text_key(None, c.key));
                 changed = Some(c.key);
             }
             if matches!(c.kind, Kind::Number(..)) {
@@ -520,22 +552,22 @@ impl App {
         let film = self.film();
         let frame = self.selected.and_then(|i| self.frames.get(i)).map(|f| f.number);
         if frame.is_none() {
-            self.target = Target::Roll;
+            self.panel.target = Target::Roll;
         }
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.target, Target::Roll, tr!("Whole roll")).on_hover_text(tr!("The settings of every frame (V)"));
+            ui.selectable_value(&mut self.panel.target, Target::Roll, tr!("Whole roll")).on_hover_text(tr!("The settings of every frame (V)"));
             ui.add_enabled_ui(frame.is_some(), |ui| {
                 let text = frame.map_or(tr!("Frame").to_string(), |n| tr!("Frame {}", n));
-                ui.selectable_value(&mut self.target, Target::Frame, text).on_hover_text(tr!("The selected frame's own settings, over the roll's (V)"));
+                ui.selectable_value(&mut self.panel.target, Target::Frame, text).on_hover_text(tr!("The selected frame's own settings, over the roll's (V)"));
             });
         });
         ui.separator();
-        let auto_exposure = self.analysis.as_ref().map_or(0.0, |a| a.analysis.exposure);
-        if self.target == Target::Frame {
+        let auto_exposure = self.work.analysis.as_ref().map_or(0.0, |a| a.analysis.exposure);
+        if self.panel.target == Target::Frame {
             self.frame_panel(ui, auto_exposure, film);
             return;
         }
-        if let Some(an) = &self.analysis {
+        if let Some(an) = &self.work.analysis {
             let stops = format!("{:+.2}", an.analysis.exposure);
             ui.label(if roll.exposure.0.is_none() { tr!("exposure {} stops (auto)", stops) } else { tr!("exposure {} stops", stops) });
             if roll.per_frame {
@@ -614,7 +646,7 @@ impl App {
         egui::Grid::new("export").num_columns(2).min_col_width(84.0).show(ui, |ui| {
             let label = ui.label(tr!("Name"));
             let tk = text_key(None, "name");
-            let mut text = self.texts.get(&tk).cloned().unwrap_or_else(|| roll.name.clone().unwrap_or_else(|| plenka_roll::files::NAME.into()));
+            let mut text = self.panel.texts.get(&tk).cloned().unwrap_or_else(|| roll.name.clone().unwrap_or_else(|| plenka_roll::files::NAME.into()));
             let r = ui
                 .add(egui::TextEdit::singleline(&mut text).desired_width(150.0).hint_text(plenka_roll::files::NAME))
                 .labelled_by(label.id)
@@ -626,9 +658,9 @@ impl App {
                 } else if plenka_roll::files::parse_name(name).is_ok() {
                     set = Some(("name", Some(toml::Value::String(name.into()))));
                 }
-                self.texts.insert(tk, text);
+                self.panel.texts.insert(tk, text);
             } else if r.lost_focus() {
-                self.texts.remove(&tk);
+                self.panel.texts.remove(&tk);
             }
             ui.end_row();
             let mut label = Some(ui.label(tr!("Recipes")));
@@ -658,7 +690,7 @@ impl App {
             }
             ui.label("");
             if ui.button(tr!("Recipes…")).on_hover_text(tr!("Your export recipes: what each one writes, into which folder")).clicked() {
-                self.recipes_open = true;
+                self.recipes_window.open = true;
             }
             ui.end_row();
             ui.label("");
@@ -709,7 +741,7 @@ impl App {
         }
         if let Some(dir) = &self.dir {
             // The name being typed, or the one set; each recipe's first file.
-            let typed = self.texts.get(&text_key(None, "name")).filter(|t| !t.trim().is_empty()).map(|t| plenka_roll::files::parse_name(t.trim()).map(|_| ()));
+            let typed = self.panel.texts.get(&text_key(None, "name")).filter(|t| !t.trim().is_empty()).map(|t| plenka_roll::files::parse_name(t.trim()).map(|_| ()));
             match (typed, self.export_outputs()) {
                 (Some(Err(e)), _) | (_, Err(e)) => {
                     ui.colored_label(ui.visuals().error_fg_color, e);
@@ -738,7 +770,7 @@ impl App {
             if check.changed() {
                 let v = if on { self.own_value(n, c, fa) } else { None };
                 self.set(Some(n), c.key, v);
-                self.texts.remove(&text_key(Some(n), c.key));
+                self.panel.texts.remove(&text_key(Some(n), c.key));
                 changed = Some(c.key);
             }
             // Changed without the tick first: the change makes it its own.
@@ -903,7 +935,7 @@ impl App {
         } else {
             self.settings.frames.insert(n, new);
         }
-        self.texts.retain(|k, _| !k.starts_with(&format!("{n}:")));
+        self.panel.texts.retain(|k, _| !k.starts_with(&format!("{n}:")));
         self.setting_changed(measured.unwrap_or_default(), Some(i));
     }
 }

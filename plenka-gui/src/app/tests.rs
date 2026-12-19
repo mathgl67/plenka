@@ -4,7 +4,9 @@
 //! The window driven without a screen (kittest).
 
 use super::*;
+use crate::scan::Scanned;
 use crate::testroll::synthetic_roll;
+use crate::work::Msg;
 use egui::accesskit::Role;
 use egui_kittest::kittest::{By, NodeT, Queryable};
 use egui_kittest::Harness;
@@ -28,7 +30,7 @@ fn settle(h: &mut Harness<'_, App>) {
         h.step();
         let a = h.state();
         let detail = a.view.asked.is_none() && a.view.uploading.is_none() && a.detail_wanted(&h.ctx).is_none();
-        if !a.frames.is_empty() && a.measuring() == 0 && !a.busy() && a.analysis.is_some() && detail {
+        if !a.frames.is_empty() && a.measuring() == 0 && !a.busy() && a.work.analysis.is_some() && detail {
             h.step();
             return;
         }
@@ -38,8 +40,8 @@ fn settle(h: &mut Harness<'_, App>) {
     let shown: Vec<u64> = a.frames.iter().map(|f| f.shown).collect();
     panic!(
         "the roll's previews did not come: generation {}, stale {:?}, measuring {}, shown {shown:?}, log {:?}",
-        a.generation.load(Ordering::Relaxed),
-        a.stale,
+        a.work.generation.load(Ordering::Relaxed),
+        a.work.stale,
         a.measuring(),
         a.log
     );
@@ -53,7 +55,7 @@ fn a_frame_gets_its_own_exposure() {
     assert!(h.state().frames.iter().all(|f| f.texture.is_some()));
     // Showing the settings sets none.
     assert!(!h.state().settings.roll.contains_key("exposure"), "{:?}", h.state().settings.roll);
-    assert!(h.state().analysis.is_some());
+    assert!(h.state().work.analysis.is_some());
     // Frame 2 selected: its exposure ticked, then moved.
     h.state_mut().selected = Some(1);
     h.run_steps(2);
@@ -61,7 +63,7 @@ fn a_frame_gets_its_own_exposure() {
     h.run_steps(2);
     h.get_by_role_and_label(Role::CheckBox, "Exposure").click();
     h.run_steps(2);
-    let roll = h.state().analysis.as_ref().unwrap().analysis.exposure;
+    let roll = h.state().work.analysis.as_ref().unwrap().analysis.exposure;
     let own = h.state().settings.frames[&2]["exposure"].as_float().unwrap();
     assert!((own - roll as f64).abs() < 0.01, "{own} {roll}");
     settle(&mut h);
@@ -127,11 +129,11 @@ fn a_frame_mirrored_and_cropped_on_its_own() {
     assert!(h.state().resolved.as_ref().unwrap().frames[&2].mirror);
     settle(&mut h);
     // Its crop on (the roll's is off): measured again, that frame alone.
-    let round = h.state().measure_round;
+    let round = h.state().work.measure_round;
     h.state_mut().set(Some(2), "crop", Some(toml::Value::String("auto".into())));
     h.state_mut().setting_changed("crop", Some(1));
     h.run_steps(2);
-    assert_eq!(h.state().measure_round, round + 1);
+    assert_eq!(h.state().work.measure_round, round + 1);
     settle(&mut h);
     assert!(h.state().frames.iter().all(|f| f.measured.is_some() && f.texture.is_some()));
 }
@@ -274,7 +276,7 @@ fn a_picture_drawn_by_hand() {
     let [w, ht] = h.state().frames[0].texture.as_ref().unwrap().resolution();
     assert!((w as f32 / ht as f32 - 0.75).abs() < 0.05, "{w} x {ht}");
     // The frame's settings (the frame view shows "Frame 1" too).
-    h.state_mut().target = Target::Frame;
+    h.state_mut().panel.target = Target::Frame;
     h.run_steps(2);
     h.get_by_label("Reset crop").click();
     h.run_steps(2);
@@ -454,7 +456,7 @@ fn frames_join_the_roll_as_they_are_scanned() {
     let mut h = harness(d.clone(), false);
     settle(&mut h);
     assert_eq!(h.state().frames.len(), 2);
-    let before = h.state().measure_round;
+    let before = h.state().work.measure_round;
     std::fs::rename(&kept, &later).unwrap();
     let ctx = h.ctx.clone();
     let scanned = |first, black| Scanned { path: later.clone(), first, dir: d.clone(), black, frame_size: None, slide: first };
@@ -462,7 +464,7 @@ fn frames_join_the_roll_as_they_are_scanned() {
     assert_eq!(h.state().frames.len(), 3);
     settle(&mut h);
     // Measured alone: the others were not measured again.
-    assert_eq!(h.state().measure_round, before);
+    assert_eq!(h.state().work.measure_round, before);
     assert!(h.state().frames.iter().all(|f| f.measured.is_some() && f.texture.is_some()));
     // The same frame again (a batch's first, with the holder's black): the
     // black level set, the roll not reopened, every frame measured again.
@@ -476,7 +478,7 @@ fn frames_join_the_roll_as_they_are_scanned() {
     assert_eq!(file.roll.get("film").and_then(|v| v.as_str()), Some("slide"));
     assert_eq!(h.state().resolved.as_ref().unwrap().roll.film, plenka_roll::settings::RollFilm::Slide);
     settle(&mut h);
-    assert!(h.state().measure_round > before);
+    assert!(h.state().work.measure_round > before);
 }
 
 /// A recipe added in the recipes' window (saved in the user's file), the
@@ -487,7 +489,7 @@ fn export_by_recipes_with_a_contact_sheet() {
     let d = synthetic_roll("export", 3);
     let conf = plenka_roll::testutil::tmp_dir("gui-recipes");
     let mut h = harness(d.clone(), false);
-    h.state_mut().recipes_path = Some(conf.join("recipes.toml"));
+    h.state_mut().recipes_window.path = Some(conf.join("recipes.toml"));
     settle(&mut h);
     h.get_by_label("Recipes…").click();
     h.run_steps(2);
@@ -511,7 +513,7 @@ fn export_by_recipes_with_a_contact_sheet() {
     h.get_by_label_contains("the folder is a name");
     assert_eq!(plenka_roll::recipes::Recipes::load(&conf.join("recipes.toml")).unwrap(), saved);
     h.state_mut().recipes_changed(saved);
-    h.state_mut().recipes_open = false;
+    h.state_mut().recipes_window.open = false;
     h.run_steps(2);
     h.get(By::new().role(Role::CheckBox).label("recipe").include_labels()).click();
     h.run_steps(2);
@@ -606,11 +608,11 @@ fn shots() {
     h.run_steps(2);
     // The export recipes' window (laid out over a few frames), as saved
     // in the user's configuration (nothing is changed here).
-    h.state_mut().recipes_path = Some(PathBuf::from("~/.config/plenka/recipes.toml"));
-    h.state_mut().recipes_open = true;
+    h.state_mut().recipes_window.path = Some(PathBuf::from("~/.config/plenka/recipes.toml"));
+    h.state_mut().recipes_window.open = true;
     h.run_steps(6);
     shot(&mut h, "8d-recipes");
-    h.state_mut().recipes_open = false;
+    h.state_mut().recipes_window.open = false;
     h.run_steps(2);
     // Scanning, on a scripted scanner: the holder's preview.
     use plenka_epson::transport::mock::{scan_image_script, v850_identity, MockTransport};
@@ -647,7 +649,7 @@ fn shots() {
     h.state_mut().view.open = false;
     h.run_steps(2);
     shot(&mut h, "11-fr-roll");
-    h.state_mut().target = Target::Frame;
+    h.state_mut().panel.target = Target::Frame;
     h.state_mut().help = true;
     h.run_steps(2);
     shot(&mut h, "12-fr-frame-help");
@@ -657,10 +659,10 @@ fn shots() {
     shot(&mut h, "13-fr-light");
     h.get_by_label("Thème sombre").click();
     h.run_steps(2);
-    h.state_mut().recipes_open = true;
+    h.state_mut().recipes_window.open = true;
     h.run_steps(6);
     shot(&mut h, "14-fr-recipes");
-    h.state_mut().recipes_open = false;
+    h.state_mut().recipes_window.open = false;
     crate::i18n::set(crate::i18n::Lang::En);
 }
 
@@ -688,7 +690,7 @@ fn the_theme_is_toggled_and_kept() {
 fn settings_are_saved_kept_and_restored() {
     let d = synthetic_roll("history", 2);
     let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1400.0));
-    h.state_mut().autosave_delay = Duration::ZERO;
+    h.state_mut().saving.autosave_delay = Duration::ZERO;
     settle(&mut h);
     let on_disk = || SettingsFile::load(&d.join(FILE_NAME)).unwrap().roll.get("exposure").and_then(|v| v.as_float());
     let exposure = || By::new().role(Role::Slider).label("Exposure");
@@ -719,7 +721,7 @@ fn settings_are_saved_kept_and_restored() {
     h.run_steps(2);
     assert_eq!(on_disk(), Some(1.5));
     // Undone to the start: the file as it was opened.
-    while !h.state().undo.is_empty() {
+    while !h.state().saving.undo.is_empty() {
         h.state_mut().undo(&ctx);
     }
     h.run_steps(2);
@@ -735,11 +737,11 @@ fn recompute_measures_the_roll_again() {
     let d = synthetic_roll("recompute", 2);
     let mut h = harness(d.clone(), false);
     settle(&mut h);
-    let round = h.state().measure_round;
+    let round = h.state().work.measure_round;
     std::fs::copy(d.join("r-01.tiff"), d.join("r-03.tiff")).unwrap();
     h.get_by_role_and_label(Role::Button, "Recompute").click();
     h.run_steps(2);
-    assert_eq!(h.state().measure_round, round + 1);
+    assert_eq!(h.state().work.measure_round, round + 1);
     assert_eq!(h.state().frames.len(), 3);
     settle(&mut h);
     let a = h.state();
@@ -755,7 +757,7 @@ fn keys_adjust_the_active_setting() {
     let d = synthetic_roll("keys", 2);
     let mut h = harness(d.clone(), false);
     settle(&mut h);
-    let auto = h.state().analysis.as_ref().unwrap().analysis.exposure as f64;
+    let auto = h.state().work.analysis.as_ref().unwrap().analysis.exposure as f64;
     let roll = |h: &Harness<'_, App>, k: &str| h.state().settings.roll.get(k).and_then(|v| v.as_float());
     // The exposure is active first: two steps up, set by hand.
     h.key_press(egui::Key::PageUp);
@@ -766,7 +768,7 @@ fn keys_adjust_the_active_setting() {
     // The contrast, a fine step.
     h.key_press(egui::Key::T);
     h.run_steps(1);
-    assert_eq!(h.state().active, "contrast");
+    assert_eq!(h.state().panel.active, "contrast");
     h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::PageUp);
     h.run_steps(2);
     assert_eq!(roll(&h, "contrast"), Some(0.004));
@@ -779,7 +781,7 @@ fn keys_adjust_the_active_setting() {
     assert_eq!(h.state().selected, Some(1));
     h.key_press(egui::Key::V);
     h.run_steps(1);
-    assert_eq!(h.state().target, Target::Frame);
+    assert_eq!(h.state().panel.target, Target::Frame);
     h.key_press(egui::Key::PageDown);
     h.run_steps(2);
     assert_eq!(h.state().settings.frames[&2].get("contrast").and_then(|v| v.as_float()), Some(-0.016));
@@ -877,7 +879,7 @@ fn the_wheel_over_a_slider() {
     h.event(wheel(1.0, egui::Modifiers::NONE));
     h.run_steps(3);
     assert_eq!(h.state().settings.roll.get("contrast").and_then(|v| v.as_float()), Some(0.02));
-    assert_eq!(h.state().panel_offset, 0.0);
+    assert_eq!(h.state().panel.offset, 0.0);
     // Shift: a fine step down.
     h.event(wheel(-1.0, egui::Modifiers::SHIFT));
     h.run_steps(3);
@@ -1106,7 +1108,7 @@ fn every_kind_of_control_and_the_export_choices() {
 fn the_history_menu() {
     let d = synthetic_roll("history-menu", 2);
     let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1400.0));
-    h.state_mut().autosave_delay = Duration::ZERO;
+    h.state_mut().saving.autosave_delay = Duration::ZERO;
     settle(&mut h);
     let exposure = || By::new().role(Role::Slider).label("Exposure");
     let now = |h: &Harness<'_, App>| h.state().settings.roll.get("exposure").and_then(|v| v.as_float());
@@ -1136,7 +1138,7 @@ fn the_history_menu() {
     h.get(name()).type_text("bright");
     h.run_steps(2);
     click(&mut h, "Keep");
-    assert!(h.state().snapshot_name.is_empty(), "{:?}", h.state().snapshot_name);
+    assert!(h.state().saving.snapshot_name.is_empty(), "{:?}", h.state().saving.snapshot_name);
     assert_eq!(plenka_roll::history::list(&d)[0].label, "bright");
     click(&mut h, "Undo");
     assert_eq!(now(&h), None);
@@ -1463,7 +1465,7 @@ fn an_export_stopped_and_a_long_report() {
     h.get_by_label("Stop").click();
     h.run_steps(2);
     assert!(cancel.load(Ordering::Relaxed));
-    h.state().tx.send(Msg::ExportDone(Err("Cancelled".into()))).unwrap();
+    h.state().work.tx.send(Msg::ExportDone(Err("Cancelled".into()))).unwrap();
     h.run_steps(2);
     let done = h.state().export.as_ref().and_then(|e| e.done.clone());
     assert!(matches!(done, Some(Err(_))), "{done:?}");
@@ -1472,7 +1474,7 @@ fn an_export_stopped_and_a_long_report() {
     assert!(h.state().log.iter().any(|l| l.starts_with("export: ")), "{:?}", h.state().log);
 
     for i in 0..600 {
-        h.state().tx.send(Msg::Line(format!("line {i}"))).unwrap();
+        h.state().work.tx.send(Msg::Line(format!("line {i}"))).unwrap();
     }
     h.run_steps(2);
     assert_eq!((h.state().log.len(), h.state().log.last().map(String::as_str)), (500, Some("line 599")));
@@ -1493,7 +1495,7 @@ fn an_export_stopped_and_a_long_report() {
 fn more_keys_of_the_roll_screen() {
     let d = synthetic_roll("more-keys", 3);
     let mut h = harness(d.clone(), false);
-    h.state_mut().autosave_delay = Duration::ZERO;
+    h.state_mut().saving.autosave_delay = Duration::ZERO;
     settle(&mut h);
     let press = |h: &mut Harness<'_, App>, m: egui::Modifiers, k: egui::Key| {
         h.key_press_modifiers(m, k);
@@ -1504,9 +1506,9 @@ fn more_keys_of_the_roll_screen() {
     press(&mut h, egui::Modifiers::NONE, egui::Key::Home);
     assert_eq!(h.state().selected, Some(0));
     press(&mut h, egui::Modifiers::NONE, egui::Key::V);
-    assert_eq!(h.state().target, Target::Frame);
+    assert_eq!(h.state().panel.target, Target::Frame);
     press(&mut h, egui::Modifiers::NONE, egui::Key::V);
-    assert_eq!(h.state().target, Target::Roll);
+    assert_eq!(h.state().panel.target, Target::Roll);
     assert_eq!(h.state().toast.as_ref().map(|t| t.0.as_str()), Some("the whole roll's settings"));
     press(&mut h, egui::Modifiers::NONE, egui::Key::F1);
     assert!(h.state().help);

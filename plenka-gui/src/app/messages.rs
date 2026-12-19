@@ -1,0 +1,424 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
+//! The work off the interface thread, seen from the window: measuring
+//! and rendering started, their messages received.
+
+use super::{App, Frame, Screen};
+use crate::scan::Scanned;
+use crate::work::{self, Item, Msg, ToApp};
+use eframe::egui;
+use plenka_roll::convert::{AnalysisCache, Dirt, Measured, Proxy, RollAnalysis, RollFrame};
+use plenka_roll::settings_file::{SettingsFile, FILE_NAME};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
+use super::views::{DetailView, FrameView, Uploading, UPLOAD_PER_FRAME};
+
+/// The measuring and rendering under way, and their results.
+pub(super) struct Work {
+    pub(super) analysis: Option<Arc<RollAnalysis>>,
+    /// The generation of `analysis`.
+    pub(super) analysed: u64,
+    /// The slow part of the roll's analysis, kept while the measurements
+    /// stay the same.
+    pub(super) analysis_cache: Arc<AnalysisCache>,
+    /// The generation of the last render that finished.
+    pub(super) rendered: u64,
+    /// The frame view's renders.
+    pub(super) viewer: work::Viewer,
+    pub(super) tx: Sender<Msg>,
+    pub(super) rx: Receiver<Msg>,
+    pub(super) generation: Arc<AtomicU64>,
+    pub(super) measure_cancel: Arc<AtomicBool>,
+    /// The measuring under way: older results are dropped.
+    pub(super) measure_round: u64,
+    /// Frames to measure again once the pointer is released (a setting the
+    /// measurement depends on changed): all of them, or one frame's.
+    pub(super) remeasure: Option<Option<usize>>,
+    /// Previews to render again: all of them, or one frame's.
+    pub(super) stale: Option<Option<usize>>,
+    /// The other frames' previews, left while the frame view is open.
+    pub(super) deferred: bool,
+}
+
+impl Work {
+    pub(super) fn new(ctx: &egui::Context) -> Work {
+        let (tx, rx) = channel();
+        Work {
+            analysis: None,
+            analysed: 0,
+            analysis_cache: Default::default(),
+            rendered: 0,
+            viewer: work::Viewer::new(ToApp { tx: tx.clone(), ctx: ctx.clone(), cancel: Arc::new(AtomicBool::new(false)) }),
+            tx,
+            rx,
+            generation: Arc::new(AtomicU64::new(0)),
+            measure_cancel: Arc::new(AtomicBool::new(false)),
+            measure_round: 0,
+            remeasure: None,
+            stale: None,
+            deferred: false,
+        }
+    }
+}
+
+/// A report kept as lines, for the log.
+#[derive(Default)]
+struct Lines(std::cell::RefCell<Vec<String>>);
+
+impl plenka_roll::progress::Report for Lines {
+    fn event(&self, e: plenka_roll::progress::Event<'_>) {
+        self.0.borrow_mut().push(e.to_string());
+    }
+}
+
+impl App {
+    pub(super) fn to_app(&self, ctx: &egui::Context, cancel: Arc<AtomicBool>) -> ToApp {
+        ToApp { tx: self.work.tx.clone(), ctx: ctx.clone(), cancel }
+    }
+
+    /// Measure the frames again (`only`: that one, besides those still to
+    /// measure), for settings the measurement depends on (crop, deskew,
+    /// infrared cleaning, black level). Their previews stay until the new
+    /// ones come.
+    pub(super) fn measure(&mut self, ctx: &egui::Context, only: Option<usize>) {
+        let Ok(res) = &self.resolved else { return };
+        let roll = res.roll.clone();
+        self.work.measure_cancel.store(true, Ordering::Relaxed);
+        self.work.measure_cancel = Arc::new(AtomicBool::new(false));
+        self.work.measure_round += 1;
+        let mut todo: Vec<(usize, RollFrame)> = self
+            .roll_frames()
+            .into_iter()
+            .enumerate()
+            .filter(|(i, _)| only.is_none_or(|j| j == *i) || (self.frames[*i].measured.is_none() && self.frames[*i].error.is_none()))
+            .collect();
+        for (i, _) in &todo {
+            let f = &mut self.frames[*i];
+            (f.measured, f.proxy, f.error, f.dirt) = (None, None, None, None);
+        }
+        // The selected frame and those in view first.
+        let first: Vec<usize> = self.selected.into_iter().chain(self.visible.iter().copied()).collect();
+        todo.sort_by_key(|(i, _)| first.iter().position(|j| j == i).unwrap_or(usize::MAX));
+        self.work.analysis_cache = Default::default();
+        work::measure(todo, roll, self.work.measure_round, self.to_app(ctx, self.work.measure_cancel.clone()));
+    }
+
+    /// Whether previews are being rendered, or wait to be.
+    pub(super) fn busy(&self) -> bool {
+        self.work.stale.is_some() || self.work.rendered != self.work.generation.load(Ordering::Relaxed)
+    }
+
+    pub(super) fn measuring(&self) -> usize {
+        self.frames.iter().filter(|f| f.measured.is_none() && f.error.is_none()).count()
+    }
+
+    /// Send the next tiles of the render being uploaded to the graphics
+    /// card, and show it once they are all there.
+    pub(super) fn upload(&mut self, ctx: &egui::Context) {
+        let Some(u) = &mut self.view.uploading else { return };
+        let options = egui::TextureOptions { magnification: egui::TextureFilter::Nearest, ..egui::TextureOptions::LINEAR };
+        let mut sent = 0;
+        while sent < UPLOAD_PER_FRAME {
+            let Some((k, at, image)) = u.tiles.pop_front() else { break };
+            sent += image.width() * image.height() * 4;
+            let name = format!("detail-{k}-{}-{}", at.min.x, at.min.y);
+            u.view.levels[k].push((at, ctx.load_texture(name, image, options)));
+        }
+        if u.tiles.is_empty() {
+            self.view.detail = self.view.uploading.take().map(|u| u.view);
+        }
+        ctx.request_repaint();
+    }
+
+    pub(super) fn receive(&mut self, ctx: &egui::Context) {
+        let mut scanned = Vec::new();
+        while let Ok(m) = self.work.rx.try_recv() {
+            let m = match self.scan.receive(m, ctx) {
+                Ok(done) => {
+                    scanned.extend(done);
+                    continue;
+                }
+                Err(m) => m,
+            };
+            match m {
+                Msg::Line(s) => self.log.push(s),
+                Msg::Measured { round, .. } | Msg::Failed { round, .. } if round != self.work.measure_round => {}
+                Msg::Measured { index, measured, proxy, .. } => self.frame_measured(index, Ok((measured, proxy))),
+                Msg::Failed { index, error, .. } => self.frame_measured(index, Err(error)),
+                Msg::Analysis { generation, analysis } => {
+                    if generation == self.work.generation.load(Ordering::Relaxed) {
+                        self.work.analysis = Some(analysis);
+                        self.work.analysed = generation;
+                    }
+                }
+                Msg::Rendered { generation } => {
+                    if generation == self.work.generation.load(Ordering::Relaxed) {
+                        self.work.rendered = generation;
+                    }
+                }
+                Msg::Preview { index, generation, image, orient } => {
+                    if let Some(f) = self.frames.get_mut(index).filter(|f| generation >= f.shown) {
+                        f.texture = Some(ctx.load_texture(format!("frame-{index}"), image, egui::TextureOptions::LINEAR));
+                        (f.shown, f.orient) = (generation, orient);
+                    }
+                }
+                Msg::Detail { index, generation, edge, result } => self.detail_rendered(index, generation, edge, result),
+                Msg::ExportFrame { pass, index, count } => {
+                    if let Some(e) = &mut self.export {
+                        (e.pass, e.at, e.count) = (pass, index + 1, count);
+                    }
+                }
+                Msg::ExportDone(r) => self.export_done(r),
+                // The scan's, taken above.
+                Msg::HolderPreview(_) | Msg::ScanFrame { .. } | Msg::Transfer(_) | Msg::FrameScanned(_) | Msg::ScanDone(_) => {}
+            }
+        }
+        for s in scanned {
+            self.scanned(ctx, s);
+        }
+        self.upload(ctx);
+        if self.log.len() > 500 {
+            self.log.drain(..self.log.len() - 500);
+        }
+    }
+
+    /// Frame `index` measured (its measurements and its preview's proxy),
+    /// or not; once every frame is, the previews are rendered.
+    fn frame_measured(&mut self, index: usize, result: Result<(Arc<Measured>, Arc<Proxy>), String>) {
+        match result {
+            Ok((measured, proxy)) => {
+                if let Some(f) = self.frames.get_mut(index) {
+                    f.dirt = measured.dirt;
+                    (f.measured, f.proxy) = (Some(measured), Some(proxy));
+                }
+                self.work.analysis_cache = Default::default();
+            }
+            Err(error) => {
+                self.log.push(format!("frame {}: {error}", index + 1));
+                if let Some(f) = self.frames.get_mut(index) {
+                    f.error = Some(error);
+                }
+            }
+        }
+        if self.measuring() == 0 {
+            self.work.stale = Some(None);
+        }
+    }
+
+    /// The frame view's render of frame `index` (for the analysis of
+    /// `generation`, at a long edge of `edge` pixels or full size): its
+    /// tiles to upload, coarsest first.
+    fn detail_rendered(&mut self, index: usize, generation: u64, edge: Option<usize>, result: Result<work::Detail, String>) {
+        if self.view.asked == Some((index, generation, edge)) {
+            self.view.asked = None;
+        }
+        // Its pixels per pixel of the scan at full size.
+        let full = self.frames.get(index).and_then(|f| f.proxy.as_ref()).map(|p| p.whole().scan);
+        let per_full = match (edge, full) {
+            (Some(e), Some((w, h))) => e as f32 / w.max(h) as f32,
+            _ => 1.0,
+        };
+        match result {
+            Ok(d) => {
+                // Coarsest level first: the tiles go up a few at a time.
+                let n = d.levels.len();
+                let tiles = d
+                    .levels
+                    .into_iter()
+                    .enumerate()
+                    .rev()
+                    .flat_map(|(k, tiles)| {
+                        tiles.into_iter().map(move |([x, y], image)| {
+                            let [w, h] = image.resolution();
+                            (k, egui::Rect::from_min_size(egui::pos2(x as f32, y as f32), egui::vec2(w as f32, h as f32)), image)
+                        })
+                    })
+                    .collect();
+                let view = DetailView { index, generation, edge, per_full, width: d.width, height: d.height, orient: d.orient, levels: vec![Vec::new(); n] };
+                self.view.uploading = Some(Uploading { view, tiles });
+            }
+            Err(e) => {
+                self.log.push(format!("frame {}: {e}", index + 1));
+                self.view.failed = Some((index, generation, edge));
+            }
+        }
+    }
+
+    /// The export finished: the frames' dirt, or why it failed.
+    fn export_done(&mut self, r: Result<Vec<Option<Dirt>>, String>) {
+        match &r {
+            Ok(dirt) => self.exported(dirt),
+            Err(e) => self.log.push(format!("export: {e}")),
+        }
+        if let Some(e) = &mut self.export {
+            e.done = Some(r.map(|_| ()));
+        }
+    }
+
+    /// The export is done: each frame's dirt, the dusty ones reported.
+    pub(super) fn exported(&mut self, dirt: &[Option<Dirt>]) {
+        for (f, d) in self.frames.iter_mut().zip(dirt) {
+            f.dirt = d.or(f.dirt);
+        }
+        let Ok(res) = &self.resolved else { return };
+        let named: Vec<(usize, String, Dirt)> = self
+            .frames
+            .iter()
+            .enumerate()
+            .filter_map(|(i, f)| Some((i, f.path.file_name()?.to_string_lossy().into_owned(), f.dirt?)))
+            .collect();
+        let lines = Lines::default();
+        plenka_roll::convert::report_dirt(&named, &res.roll, &|_| None, &lines);
+        self.log.extend(lines.0.into_inner().into_iter().map(|l| l.trim_start_matches('\n').to_string()));
+    }
+
+    /// A frame was scanned. The first of a batch records the holder's black
+    /// level and the frame format in the roll's settings (unless they set
+    /// them) and opens the roll, unless it is open; each frame then joins
+    /// it, if it is still the roll open, measured as it comes.
+    pub(super) fn scanned(&mut self, ctx: &egui::Context, s: Scanned) {
+        let open = self.dir.as_deref() == Some(s.dir.as_path());
+        if !s.first {
+            // Another roll opened meanwhile is left alone.
+            if open {
+                self.add_frame(ctx, &s.path);
+            }
+            return;
+        }
+        let mut add = Vec::new();
+        if let Some(b) = s.black {
+            add.push(("black", "the holder's black level", toml::Value::String(format!("{:.5},{:.5},{:.5}", b[0], b[1], b[2]))));
+        }
+        if let Some(f) = &s.frame_size {
+            add.push((plenka_roll::settings_file::FRAME_SIZE, "the frame format", toml::Value::String(f.clone())));
+        }
+        if s.slide {
+            add.push((plenka_roll::settings_file::FILM, "slides", toml::Value::String("slide".into())));
+        }
+        self.screen = Screen::Roll;
+        if open {
+            // Its settings as edited, with what the scan adds: the frames
+            // measured again if it adds any (both change the crop).
+            let mut what = Vec::new();
+            for (key, text, v) in add {
+                if !self.settings.roll.contains_key(key) {
+                    self.settings.roll.insert(key.into(), v);
+                    what.push(text);
+                }
+            }
+            if !what.is_empty() {
+                self.log.push(format!("{}: {}", s.dir.join(FILE_NAME).display(), what.join(", ")));
+                self.save();
+                self.resolve();
+                self.work.remeasure = Some(None);
+            }
+            self.add_frame(ctx, &s.path);
+            return;
+        }
+        if !add.is_empty() {
+            let path = s.dir.join(FILE_NAME);
+            let result = (|| {
+                let mut f = if path.exists() { SettingsFile::load(&path)? } else { SettingsFile::default() };
+                let mut what = Vec::new();
+                for (key, text, v) in add {
+                    if !f.roll.contains_key(key) {
+                        f.roll.insert(key.into(), v);
+                        what.push(text);
+                    }
+                }
+                if !what.is_empty() {
+                    f.save(&path)?;
+                    self.log.push(format!("{}: {}", path.display(), what.join(", ")));
+                }
+                anyhow::Ok(())
+            })();
+            if let Err(e) = result {
+                self.log.push(format!("{e:#}"));
+            }
+        }
+        self.path_input = s.dir.display().to_string();
+        self.open(ctx, &s.dir);
+    }
+
+    /// A frame scanned into the roll open: shown and measured, without
+    /// stopping the measuring of the others.
+    pub(super) fn add_frame(&mut self, ctx: &egui::Context, path: &Path) {
+        if self.frames.iter().any(|f| f.path == path) {
+            return;
+        }
+        let number = plenka_roll::files::frame_number(path, self.frames.len());
+        self.frames.push(Frame::new(number, path.to_path_buf()));
+        self.infrared |= plenka_roll::files::ir_path(path).exists();
+        self.log.push(format!("{}: scanned", path.display()));
+        // A measuring of every frame waits for the pointer: it takes this one.
+        if self.work.remeasure.is_some() {
+            return;
+        }
+        let Ok(res) = &self.resolved else { return };
+        let i = self.frames.len() - 1;
+        let frame = self.roll_frames().swap_remove(i);
+        work::measure(vec![(i, frame)], res.roll.clone(), self.work.measure_round, self.to_app(ctx, self.work.measure_cancel.clone()));
+    }
+
+    /// Render the stale previews, once every frame is measured: while the
+    /// frame view is open, the selected frame's alone (the others when
+    /// the light table is back).
+    pub(super) fn render_stale(&mut self, ctx: &egui::Context) {
+        if !self.view.open && std::mem::take(&mut self.work.deferred) {
+            self.work.stale = Some(None);
+        }
+        let (Some(mut only), 0, Ok(res)) = (self.work.stale, self.measuring(), &self.resolved) else { return };
+        if self.view.open
+            && let Some(i) = self.selected
+            && only != Some(i)
+        {
+            self.work.deferred = true;
+            only = Some(i);
+        }
+        self.work.stale = None;
+        let frames = self.roll_frames();
+        let items: Vec<Item> = self
+            .frames
+            .iter()
+            .zip(frames)
+            .enumerate()
+            .filter_map(|(index, (f, frame))| Some(Item { index, frame, measured: f.measured.clone()?, proxy: f.proxy.clone()? }))
+            .collect();
+        if items.is_empty() {
+            return;
+        }
+        let generation = self.work.generation.fetch_add(1, Ordering::Relaxed) + 1;
+        let first: Vec<usize> = self.selected.into_iter().chain(self.visible.iter().copied()).collect();
+        let cache = self.work.analysis_cache.clone();
+        let job = work::RenderJob { items, args: res.roll.clone(), generation, only, first };
+        work::render(job, self.work.generation.clone(), cache, self.to_app(ctx, Arc::new(AtomicBool::new(false))));
+    }
+
+    /// Measure every frame again from the files (the scans that came in the
+    /// folder since added), then the roll's analysis and its previews.
+    pub(super) fn recompute(&mut self, ctx: &egui::Context) {
+        let Some(dir) = self.dir.clone() else { return };
+        let mut added = 0;
+        for (number, path) in plenka_roll::files::roll_scans(&dir) {
+            if !self.frames.iter().any(|f| f.path == path) {
+                self.frames.push(Frame::new(number, path));
+                added += 1;
+            }
+        }
+        if added > 0 {
+            // In the roll's order: the indices change.
+            self.frames.sort_by(|a, b| (a.number, &a.path).cmp(&(b.number, &b.path)));
+            self.selected = None;
+            self.view = FrameView::default();
+            self.visible.clear();
+            self.log.push(format!("{}: {added} new frames", dir.display()));
+        }
+        self.infrared = self.frames.iter().any(|f| plenka_roll::files::ir_path(&f.path).exists());
+        self.work.viewer.forget();
+        self.work.remeasure = None;
+        self.measure(ctx, None);
+    }
+}

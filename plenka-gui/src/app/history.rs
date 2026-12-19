@@ -24,7 +24,7 @@ impl App {
         if self.dir.is_none() {
             return;
         }
-        if self.failed.is_some() {
+        if self.saving.failed.is_some() {
             ui.colored_label(ui.visuals().error_fg_color, tr!("not saved")).on_hover_text(tr!("plenka.toml or roll.toml could not be written: see the report"));
         } else if self.unsaved() {
             ui.weak(tr!("unsaved"));
@@ -53,16 +53,16 @@ impl App {
     pub(super) fn undo(&mut self, ctx: &egui::Context) {
         // A change not saved yet is the step undone.
         self.save();
-        let Some(texts) = self.undo.pop() else { return };
-        self.redo.push(self.texts_saved());
+        let Some(texts) = self.saving.undo.pop() else { return };
+        self.saving.redo.push(self.texts_saved());
         self.apply(ctx, texts);
     }
 
     pub(super) fn redo(&mut self, ctx: &egui::Context) {
         // A change not saved yet starts a new history: nothing to redo.
         self.save();
-        let Some(texts) = self.redo.pop() else { return };
-        self.undo.push(self.texts_saved());
+        let Some(texts) = self.saving.redo.pop() else { return };
+        self.saving.undo.push(self.texts_saved());
         self.apply(ctx, texts);
     }
 
@@ -83,11 +83,11 @@ impl App {
         let saved = std::mem::take(&mut self.info.saved);
         self.info = Info::new(info);
         self.info.saved = saved;
-        self.texts.clear();
+        self.panel.texts.clear();
         self.write(false);
         if remeasure {
             self.resolve();
-            self.remeasure = Some(None);
+            self.work.remeasure = Some(None);
         } else {
             self.changed(None);
         }
@@ -107,8 +107,8 @@ impl App {
         let before = self.texts_saved();
         self.apply(ctx, (files.settings.unwrap_or_default(), files.info.unwrap_or_default()));
         if self.texts_saved() != before {
-            self.undo.push(before);
-            self.redo.clear();
+            self.saving.undo.push(before);
+            self.saving.redo.clear();
         }
         self.log.push(format!("restored {}", v.path.display()));
     }
@@ -120,24 +120,24 @@ impl App {
             let config = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
             egui::containers::menu::MenuButton::new(tr!("History")).config(config).ui(ui, |ui| {
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(!self.undo.is_empty() || self.unsaved(), egui::Button::new(tr!("Undo"))).on_hover_text("Ctrl+Z").clicked() {
+                    if ui.add_enabled(!self.saving.undo.is_empty() || self.unsaved(), egui::Button::new(tr!("Undo"))).on_hover_text("Ctrl+Z").clicked() {
                         self.undo(ui.ctx());
                     }
-                    if ui.add_enabled(!self.redo.is_empty(), egui::Button::new(tr!("Redo"))).on_hover_text("Ctrl+Shift+Z").clicked() {
+                    if ui.add_enabled(!self.saving.redo.is_empty(), egui::Button::new(tr!("Redo"))).on_hover_text("Ctrl+Shift+Z").clicked() {
                         self.redo(ui.ctx());
                     }
                 });
                 ui.separator();
                 ui.horizontal(|ui| {
                     let label = ui.label(tr!("Snapshot"));
-                    ui.add(egui::TextEdit::singleline(&mut self.snapshot_name).desired_width(160.0).hint_text(tr!("name"))).labelled_by(label.id);
-                    let name = self.snapshot_name.trim().to_string();
+                    ui.add(egui::TextEdit::singleline(&mut self.saving.snapshot_name).desired_width(160.0).hint_text(tr!("name"))).labelled_by(label.id);
+                    let name = self.saving.snapshot_name.trim().to_string();
                     if ui.add_enabled(!name.is_empty(), egui::Button::new(tr!("Keep"))).on_hover_text(tr!("Keep the settings and information as they are, by this name")).clicked()
                         && let Some(dir) = self.dir.clone()
                     {
                         self.save();
                         self.snapshot(&dir, true, &name);
-                        self.snapshot_name.clear();
+                        self.saving.snapshot_name.clear();
                     }
                 });
                 ui.separator();

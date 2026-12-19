@@ -14,6 +14,16 @@ use plenka_roll::settings::{ColorSpaceArg, OutFormat};
 const FORMATS: [(OutFormat, &str); 3] = [(OutFormat::Tiff, "TIFF"), (OutFormat::Jpeg, "JPEG"), (OutFormat::Dng, "DNG")];
 const SPACES: [(ColorSpaceArg, &str); 3] = [(ColorSpaceArg::Srgb, "sRGB"), (ColorSpaceArg::AdobeRgb, "Adobe RGB"), (ColorSpaceArg::Prophoto, "ProPhoto")];
 
+/// The recipes' window: open, the recipe shown, what does not do; and
+/// where the recipes are saved (none in the tests, or when the file did
+/// not read: it is left as it is).
+pub(super) struct RecipesWindow {
+    pub(super) path: Option<std::path::PathBuf>,
+    pub(super) open: bool,
+    pub(super) shown: usize,
+    pub(super) error: Option<String>,
+}
+
 /// A name not taken yet: `base`, else `base 2`, `base 3`…
 fn free_name(recipes: &Recipes, base: &str) -> String {
     (1..).map(|n| if n == 1 { base.to_string() } else { format!("{base} {n}") }).find(|n| recipes.get(n).is_none()).expect("a free name")
@@ -35,7 +45,7 @@ fn problem(recipes: &Recipes) -> Option<String> {
 impl App {
     /// The recipes' window, when open.
     pub(super) fn recipes_window(&mut self, ctx: &egui::Context) {
-        if !self.recipes_open {
+        if !self.recipes_window.open {
             return;
         }
         let mut open = true;
@@ -46,23 +56,23 @@ impl App {
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     for (i, r) in edited.list.iter().enumerate() {
-                        if ui.selectable_label(self.recipe_shown == i, &r.name).clicked() {
-                            self.recipe_shown = i;
+                        if ui.selectable_label(self.recipes_window.shown == i, &r.name).clicked() {
+                            self.recipes_window.shown = i;
                         }
                     }
                     ui.add_space(6.0);
                     if ui.button(tr!("Add")).clicked() {
                         let name = free_name(&edited, tr!("recipe"));
                         edited.list.push(Recipe::new(&name, OutFormat::Jpeg));
-                        self.recipe_shown = edited.list.len() - 1;
+                        self.recipes_window.shown = edited.list.len() - 1;
                     }
-                    let shown = self.recipe_shown.min(edited.list.len().saturating_sub(1));
+                    let shown = self.recipes_window.shown.min(edited.list.len().saturating_sub(1));
                     if ui.button(tr!("Duplicate")).clicked()
                         && let Some(r) = edited.list.get(shown).cloned()
                     {
                         let name = free_name(&edited, &r.name);
                         edited.list.insert(shown + 1, Recipe { folder: name.clone(), name, ..r });
-                        self.recipe_shown = shown + 1;
+                        self.recipes_window.shown = shown + 1;
                     }
                     if ui.add_enabled(edited.list.len() > 1, egui::Button::new(tr!("Remove"))).clicked() {
                         let gone = edited.list.remove(shown);
@@ -70,25 +80,25 @@ impl App {
                         if edited.default.is_empty() {
                             edited.default.push(edited.list[0].name.clone());
                         }
-                        self.recipe_shown = shown.min(edited.list.len() - 1);
+                        self.recipes_window.shown = shown.min(edited.list.len() - 1);
                     }
                 });
                 ui.add_space(16.0);
-                let shown = self.recipe_shown.min(edited.list.len().saturating_sub(1));
+                let shown = self.recipes_window.shown.min(edited.list.len().saturating_sub(1));
                 if edited.list.get(shown).is_some() {
                     renamed = self.recipe_fields(ui, &mut edited, shown);
                 }
             });
-            if let Some(e) = &self.recipe_error {
+            if let Some(e) = &self.recipes_window.error {
                 ui.colored_label(ui.visuals().error_fg_color, e);
             }
-            let saved = match &self.recipes_path {
+            let saved = match &self.recipes_window.path {
                 Some(p) => tr!("Saved in {}", p.display()),
                 None => tr!("Not saved: the recipes' file did not read (see the report)").to_string(),
             };
             ui.label(egui::RichText::new(saved).weak());
         });
-        self.recipes_open = open;
+        self.recipes_window.open = open;
         if let Some((from, to)) = renamed {
             self.recipe_renamed(&from, &to);
         }
@@ -216,12 +226,12 @@ impl App {
     /// The recipes edited: kept, and saved when they do.
     pub(super) fn recipes_changed(&mut self, edited: Recipes) {
         self.recipes = edited;
-        self.recipe_error = problem(&self.recipes);
-        if self.recipe_error.is_none()
-            && let Some(path) = &self.recipes_path
+        self.recipes_window.error = problem(&self.recipes);
+        if self.recipes_window.error.is_none()
+            && let Some(path) = &self.recipes_window.path
             && let Err(e) = self.recipes.save(path)
         {
-            self.recipe_error = Some(format!("{e:#}"));
+            self.recipes_window.error = Some(format!("{e:#}"));
         }
     }
 

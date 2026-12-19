@@ -185,20 +185,20 @@ impl App {
     /// released).
     pub(super) fn detail_wanted(&self, ctx: &egui::Context) -> Option<(usize, Option<usize>)> {
         let i = self.selected.filter(|_| self.view.open && !self.view.look.scan && self.view.zoom_px > 0.0)?;
-        if self.analysis.is_none() || self.stale.is_some() || self.analysed != self.generation.load(std::sync::atomic::Ordering::Relaxed) {
+        if self.work.analysis.is_none() || self.work.stale.is_some() || self.work.analysed != self.work.generation.load(std::sync::atomic::Ordering::Relaxed) {
             return None;
         }
         let f = self.frames.get(i)?;
         f.measured.as_ref()?;
         let (w, h) = f.proxy.as_ref()?.whole().scan;
         let edge = screen_edge(self.view.zoom_px, w.max(h));
-        let key = (i, self.analysed, edge);
+        let key = (i, self.work.analysed, edge);
         let fine = |d: &DetailView| match (d.edge, edge) {
             (None, _) => true,
             (Some(_), None) => false,
             (Some(have), Some(want)) => have >= want,
         };
-        let enough = |d: &DetailView| (d.index, d.generation) == (i, self.analysed) && fine(d);
+        let enough = |d: &DetailView| (d.index, d.generation) == (i, self.work.analysed) && fine(d);
         let uploading = self.view.uploading.as_ref().is_some_and(|u| enough(&u.view));
         if self.view.detail.as_ref().is_some_and(enough) || uploading || self.view.failed == Some(key) || self.view.asked == Some(key) {
             return None;
@@ -212,17 +212,17 @@ impl App {
     /// Ask the render the frame view needs, instead of one still waiting.
     pub(super) fn request_detail(&mut self, ctx: &egui::Context) {
         if !self.view.open && self.view.kept {
-            self.viewer.forget();
+            self.work.viewer.forget();
             (self.view.kept, self.view.asked, self.view.before) = (false, None, None);
         }
-        let (Some((i, edge)), Some(roll), Ok(res)) = (self.detail_wanted(ctx), &self.analysis, &self.resolved) else { return };
+        let (Some((i, edge)), Some(roll), Ok(res)) = (self.detail_wanted(ctx), &self.work.analysis, &self.resolved) else { return };
         let f = &self.frames[i];
         let (Some(measured), Some(proxy)) = (f.measured.clone(), f.proxy.clone()) else { return };
         let frame = self.roll_frames().swap_remove(i);
         let item = Item { index: i, frame, measured, proxy };
-        let request = work::ViewRequest { item, k: self.item_of(i), roll: roll.clone(), args: res.roll.clone(), generation: self.analysed, edge };
-        self.viewer.ask(request);
-        self.view.asked = Some((i, self.analysed, edge));
+        let request = work::ViewRequest { item, k: self.item_of(i), roll: roll.clone(), args: res.roll.clone(), generation: self.work.analysed, edge };
+        self.work.viewer.ask(request);
+        self.view.asked = Some((i, self.work.analysed, edge));
         self.view.kept = true;
     }
     pub(super) fn light_table(&mut self, ui: &mut egui::Ui) {
@@ -546,7 +546,7 @@ impl App {
         let fa = res.frames.get(&f.number).unwrap_or(&res.roll);
         let by_hand = fa.picture.is_some();
         let n = f.number;
-        let mut rects: Vec<AreaMm> = match (self.view.crop_edit, &self.analysis, &f.measured) {
+        let mut rects: Vec<AreaMm> = match (self.view.crop_edit, &self.work.analysis, &f.measured) {
             (Some((j, r)), _, _) if j == i => vec![r],
             // Uncropped: the whole scan, to drag inwards.
             (_, Some(an), Some(m)) => vec![proxy.picture(fa, an, m).map_or((0.0, 0.0, size_mm.0, size_mm.1), |r| (mm(r.x), mm(r.y), mm(r.width), mm(r.height)))],

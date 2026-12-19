@@ -3,39 +3,45 @@
 
 //! The window: a roll's light table, its settings and the selected frame's.
 //!
-//! - this module: the state, the work's messages, the top bar, saving
-//!   (automatic, a second after the last change);
+//! - this module: the state, opening a roll, the top bar;
+//! - [`messages`]: measuring and rendering started, the work's messages
+//!   received ([`messages::Work`]);
+//! - [`saving`]: saving (automatic, a second after the last change);
 //! - [`history`]: undo, redo, and the History menu (the versions kept in
 //!   `.plenka/history`);
-//! - [`settings_panel`]: the Settings tab;
+//! - [`settings_panel`]: the Settings tab ([`settings_panel::Panel`]);
+//! - [`recipes`]: the recipes' window;
 //! - [`information`]: the Information tab (`roll.toml`);
+//! - [`keys`]: the keyboard;
 //! - [`views`]: the light table and the frame view.
 
 mod history;
 mod information;
 mod keys;
+mod messages;
 mod recipes;
+mod saving;
 mod settings_panel;
 #[cfg(test)]
 mod tests;
 mod views;
 
 use crate::i18n::{self, tr};
-use crate::scan::{ScanScreen, Scanned};
-use crate::work::{self, Item, Msg, ToApp};
+use crate::scan::ScanScreen;
+use crate::work;
 use eframe::egui;
-use plenka_roll::convert::{AnalysisCache, Dirt, Measured, Proxy, RollAnalysis, RollFrame};
+use plenka_roll::convert::{Dirt, Measured, Proxy, RollFrame};
 use plenka_roll::progress::Pass;
 use plenka_roll::recipes::Recipes;
 use plenka_roll::roll::RollFile;
 use plenka_roll::settings_file::{Layer, Resolved, SettingsFile, FILE_NAME};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use information::Info;
-use views::{DetailView, FrameView, Uploading, UPLOAD_PER_FRAME};
+use settings_panel::Target;
+use views::FrameView;
 
 /// A frame of the roll as the window knows it.
 struct Frame {
@@ -54,6 +60,13 @@ struct Frame {
     dirt: Option<Dirt>,
 }
 
+impl Frame {
+    /// A scan of the roll, not measured yet.
+    fn new(number: u32, path: PathBuf) -> Frame {
+        Frame { number, path, measured: None, proxy: None, texture: None, shown: 0, orient: work::Orient::default(), error: None, dirt: None }
+    }
+}
+
 /// The roll's light table, or scanning.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 enum Screen {
@@ -70,16 +83,6 @@ enum Tab {
     Information,
 }
 
-/// Whose settings the Settings tab shows, and the keys and the wheel
-/// change.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-enum Target {
-    #[default]
-    Roll,
-    /// The selected frame's own.
-    Frame,
-}
-
 /// An export under way or finished.
 struct Export {
     cancel: Arc<AtomicBool>,
@@ -93,62 +96,21 @@ pub struct App {
     dir: Option<PathBuf>,
     path_input: String,
     frames: Vec<Frame>,
-    settings: SettingsFile,
-    resolved: Result<Resolved, String>,
-    /// The settings as last saved.
-    saved: String,
-    /// Since when the settings or the information differ from the files:
-    /// saved once `autosave_delay` passed with the pointer released.
-    dirty_since: Option<Instant>,
-    autosave_delay: Duration,
-    /// The texts (settings, information) a save failed to write: not tried
-    /// again until they change.
-    failed: Option<(String, String)>,
-    /// The texts saved before each save, for undo; and those undone.
-    undo: Vec<(String, String)>,
-    redo: Vec<(String, String)>,
-    /// The name typed for a snapshot.
-    snapshot_name: String,
-    info: Info,
-    /// The user's export recipes, and where they are saved (none in the
-    /// tests, or when the file did not read: it is left as it is).
-    recipes: Recipes,
-    recipes_path: Option<PathBuf>,
-    /// The recipes' window: open, the recipe shown, what does not do.
-    recipes_open: bool,
-    recipe_shown: usize,
-    recipe_error: Option<String>,
-    tab: Tab,
-    /// Text settings while they are typed (not valid yet), by
-    /// [`settings_panel::text_key`].
-    texts: std::collections::BTreeMap<String, String>,
-    screen: Screen,
-    scan: ScanScreen,
-    analysis: Option<Arc<RollAnalysis>>,
-    /// The generation of `analysis`.
-    analysed: u64,
-    /// The slow part of the roll's analysis, kept while the measurements
-    /// stay the same.
-    analysis_cache: Arc<AnalysisCache>,
-    /// The generation of the last render that finished.
-    rendered: u64,
-    /// The frame view's renders.
-    viewer: work::Viewer,
-    tx: Sender<Msg>,
-    rx: Receiver<Msg>,
-    generation: Arc<AtomicU64>,
-    measure_cancel: Arc<AtomicBool>,
-    /// The measuring under way: older results are dropped.
-    measure_round: u64,
-    /// Frames to measure again once the pointer is released (a setting the
-    /// measurement depends on changed): all of them, or one frame's.
-    remeasure: Option<Option<usize>>,
     /// Whether some frame has an infrared pass.
     infrared: bool,
-    /// Previews to render again: all of them, or one frame's.
-    stale: Option<Option<usize>>,
-    /// The other frames' previews, left while the frame view is open.
-    deferred: bool,
+    settings: SettingsFile,
+    resolved: Result<Resolved, String>,
+    /// What was saved, and when to save next; undo and redo.
+    saving: saving::Saving,
+    info: Info,
+    /// The user's export recipes.
+    recipes: Recipes,
+    recipes_window: recipes::RecipesWindow,
+    tab: Tab,
+    screen: Screen,
+    scan: ScanScreen,
+    /// The measuring and rendering under way, and their results.
+    work: messages::Work,
     /// The frames the light table showed last, rendered first.
     visible: Vec<usize>,
     selected: Option<usize>,
@@ -161,15 +123,9 @@ pub struct App {
     /// The rolls opened, the latest first.
     recent: Vec<PathBuf>,
     export: Option<Export>,
-    /// Whose settings are edited: the roll's or the selected frame's.
-    target: Target,
-    /// The setting ↑/↓ move (a number, or "exposure").
-    active: &'static str,
-    /// The wheel's turn over a setting not yet a whole step.
-    wheel: f32,
-    /// When the settings panel last scrolled, and where it was.
-    panel_scrolled: Option<Instant>,
-    panel_offset: f32,
+    /// The Settings tab's state: whose settings, the active one, texts
+    /// being typed.
+    panel: settings_panel::Panel,
     /// The keyboard and mouse help shown.
     help: bool,
     /// What a key just did, shown a moment over the view.
@@ -186,7 +142,6 @@ pub struct App {
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, dir: Option<PathBuf>) -> App {
-        let (tx, rx) = channel();
         let kept: Remembered = cc.storage.and_then(|s| eframe::get_value(s, eframe::APP_KEY)).unwrap_or_default();
         i18n::set(kept.lang.unwrap_or_else(i18n::system));
         style(&cc.egui_ctx);
@@ -194,42 +149,20 @@ impl App {
         let (recipes, recipes_path, recipes_log) = user_recipes();
         let mut app = App {
             recipes,
-            recipes_path,
-            recipes_open: false,
-            recipe_shown: 0,
-            recipe_error: None,
+            recipes_window: recipes::RecipesWindow { path: recipes_path, open: false, shown: 0, error: None },
             dir: None,
             path_input: String::new(),
             recent: kept.recent,
             frames: Vec::new(),
+            infrared: false,
             settings: SettingsFile::default(),
             resolved: Err(tr!("no roll").into()),
-            saved: String::new(),
-            dirty_since: None,
-            autosave_delay: Duration::from_secs(1),
-            failed: None,
-            undo: Vec::new(),
-            redo: Vec::new(),
-            snapshot_name: String::new(),
+            saving: saving::Saving::default(),
             info: Info::new(RollFile::open(Path::new("")).expect("an empty roll file")),
             tab: Tab::default(),
-            texts: Default::default(),
             screen: Screen::default(),
             scan: ScanScreen::new(work::usb_scanner()),
-            analysis: None,
-            analysed: 0,
-            analysis_cache: Default::default(),
-            rendered: 0,
-            viewer: work::Viewer::new(ToApp { tx: tx.clone(), ctx: cc.egui_ctx.clone(), cancel: Arc::new(AtomicBool::new(false)) }),
-            tx,
-            rx,
-            generation: Arc::new(AtomicU64::new(0)),
-            measure_cancel: Arc::new(AtomicBool::new(false)),
-            measure_round: 0,
-            remeasure: None,
-            infrared: false,
-            stale: None,
-            deferred: false,
+            work: messages::Work::new(&cc.egui_ctx),
             visible: Vec::new(),
             selected: None,
             view: FrameView::default(),
@@ -237,11 +170,7 @@ impl App {
             columns: 1,
             log: Vec::new(),
             export: None,
-            target: Target::default(),
-            active: "exposure",
-            wheel: 0.0,
-            panel_scrolled: None,
-            panel_offset: 0.0,
+            panel: settings_panel::Panel::default(),
             help: false,
             toast: None,
             reveal: false,
@@ -262,17 +191,13 @@ impl App {
         app
     }
 
-    fn to_app(&self, ctx: &egui::Context, cancel: Arc<AtomicBool>) -> ToApp {
-        ToApp { tx: self.tx.clone(), ctx: ctx.clone(), cancel }
-    }
-
     /// Open the roll in `dir`: its scans, its settings, and start measuring.
     fn open(&mut self, ctx: &egui::Context, dir: &Path) {
         // The roll open keeps its changes.
         self.save();
-        self.measure_cancel.store(true, Ordering::Relaxed);
+        self.work.measure_cancel.store(true, Ordering::Relaxed);
         // Older renders stop; nothing is being rendered for this roll yet.
-        self.rendered = self.generation.fetch_add(1, Ordering::Relaxed) + 1;
+        self.work.rendered = self.work.generation.fetch_add(1, Ordering::Relaxed) + 1;
         let scans = plenka_roll::files::roll_scans(dir);
         self.log.push(format!("{}: {} frames", dir.display(), scans.len()));
         self.settings = match SettingsFile::find(None, &dir.join("x")) {
@@ -282,63 +207,36 @@ impl App {
                 SettingsFile::default()
             }
         };
-        self.saved = self.settings.to_toml();
+        self.saving.saved = self.settings.to_toml();
         let info_path = dir.join(plenka_roll::roll::FILE_NAME);
         let file = RollFile::open(&info_path).unwrap_or_else(|e| {
             self.log.push(format!("{e:#}; the information starts empty and saving replaces the file"));
             RollFile::open(Path::new("")).expect("an empty roll file")
         });
         self.info = Info::new(file);
-        (self.dirty_since, self.failed) = (None, None);
-        self.undo.clear();
-        self.redo.clear();
+        (self.saving.dirty_since, self.saving.failed) = (None, None);
+        self.saving.undo.clear();
+        self.saving.redo.clear();
         self.snapshot(dir, false, "opened");
         self.frames = scans
             .into_iter()
-            .map(|(number, path)| Frame { number, path, measured: None, proxy: None, texture: None, shown: 0, orient: work::Orient::default(), error: None, dirt: None })
+            .map(|(number, path)| Frame::new(number, path))
             .collect();
         self.infrared = self.frames.iter().any(|f| plenka_roll::files::ir_path(&f.path).exists());
-        self.remeasure = None;
+        self.work.remeasure = None;
         self.dir = Some(dir.to_path_buf());
         self.scan.set_folder(Some(dir));
         remember(&mut self.recent, dir);
-        self.analysis = None;
-        self.analysis_cache = Default::default();
+        self.work.analysis = None;
+        self.work.analysis_cache = Default::default();
         self.selected = None;
         self.view = FrameView::default();
-        self.viewer.forget();
-        self.stale = None;
-        self.deferred = false;
-        self.texts.clear();
+        self.work.viewer.forget();
+        self.work.stale = None;
+        self.work.deferred = false;
+        self.panel.texts.clear();
         self.resolve();
         self.measure(ctx, None);
-    }
-
-    /// Measure the frames again (`only`: that one, besides those still to
-    /// measure), for settings the measurement depends on (crop, deskew,
-    /// infrared cleaning, black level). Their previews stay until the new
-    /// ones come.
-    fn measure(&mut self, ctx: &egui::Context, only: Option<usize>) {
-        let Ok(res) = &self.resolved else { return };
-        let roll = res.roll.clone();
-        self.measure_cancel.store(true, Ordering::Relaxed);
-        self.measure_cancel = Arc::new(AtomicBool::new(false));
-        self.measure_round += 1;
-        let mut todo: Vec<(usize, RollFrame)> = self
-            .roll_frames()
-            .into_iter()
-            .enumerate()
-            .filter(|(i, _)| only.is_none_or(|j| j == *i) || (self.frames[*i].measured.is_none() && self.frames[*i].error.is_none()))
-            .collect();
-        for (i, _) in &todo {
-            let f = &mut self.frames[*i];
-            (f.measured, f.proxy, f.error, f.dirt) = (None, None, None, None);
-        }
-        // The selected frame and those in view first.
-        let first: Vec<usize> = self.selected.into_iter().chain(self.visible.iter().copied()).collect();
-        todo.sort_by_key(|(i, _)| first.iter().position(|j| j == i).unwrap_or(usize::MAX));
-        self.analysis_cache = Default::default();
-        work::measure(todo, roll, self.measure_round, self.to_app(ctx, self.measure_cancel.clone()));
     }
 
     /// The settings of the roll and its frames, from the file's tables.
@@ -385,318 +283,16 @@ impl App {
         Some(a)
     }
 
-    /// Whether previews are being rendered, or wait to be.
-    fn busy(&self) -> bool {
-        self.stale.is_some() || self.rendered != self.generation.load(Ordering::Relaxed)
-    }
-
-    fn measuring(&self) -> usize {
-        self.frames.iter().filter(|f| f.measured.is_none() && f.error.is_none()).count()
-    }
-
     /// The settings changed: resolve them and render again (`frame`: only
     /// that frame's preview changed).
     fn changed(&mut self, frame: Option<usize>) {
         self.keep_before();
         self.resolve();
-        self.stale = match (self.stale, frame) {
+        self.work.stale = match (self.work.stale, frame) {
             (None, Some(i)) => Some(Some(i)),
             (Some(Some(j)), Some(i)) if i == j => Some(Some(i)),
             _ => Some(None),
         };
-    }
-
-    /// Send the next tiles of the render being uploaded to the graphics
-    /// card, and show it once they are all there.
-    fn upload(&mut self, ctx: &egui::Context) {
-        let Some(u) = &mut self.view.uploading else { return };
-        let options = egui::TextureOptions { magnification: egui::TextureFilter::Nearest, ..egui::TextureOptions::LINEAR };
-        let mut sent = 0;
-        while sent < UPLOAD_PER_FRAME {
-            let Some((k, at, image)) = u.tiles.pop_front() else { break };
-            sent += image.width() * image.height() * 4;
-            let name = format!("detail-{k}-{}-{}", at.min.x, at.min.y);
-            u.view.levels[k].push((at, ctx.load_texture(name, image, options)));
-        }
-        if u.tiles.is_empty() {
-            self.view.detail = self.view.uploading.take().map(|u| u.view);
-        }
-        ctx.request_repaint();
-    }
-
-    fn receive(&mut self, ctx: &egui::Context) {
-        let mut scanned = Vec::new();
-        while let Ok(m) = self.rx.try_recv() {
-            let m = match self.scan.receive(m, ctx) {
-                Ok(done) => {
-                    scanned.extend(done);
-                    continue;
-                }
-                Err(m) => m,
-            };
-            match m {
-                Msg::Line(s) => self.log.push(s),
-                Msg::Measured { round, .. } | Msg::Failed { round, .. } if round != self.measure_round => {}
-                Msg::Measured { index, measured, proxy, .. } => {
-                    if let Some(f) = self.frames.get_mut(index) {
-                        f.dirt = measured.dirt;
-                        (f.measured, f.proxy) = (Some(measured), Some(proxy));
-                    }
-                    self.analysis_cache = Default::default();
-                    if self.measuring() == 0 {
-                        self.stale = Some(None);
-                    }
-                }
-                Msg::Failed { index, error, .. } => {
-                    self.log.push(format!("frame {}: {error}", index + 1));
-                    if let Some(f) = self.frames.get_mut(index) {
-                        f.error = Some(error);
-                    }
-                    if self.measuring() == 0 {
-                        self.stale = Some(None);
-                    }
-                }
-                Msg::Analysis { generation, analysis } => {
-                    if generation == self.generation.load(Ordering::Relaxed) {
-                        self.analysis = Some(analysis);
-                        self.analysed = generation;
-                    }
-                }
-                Msg::Rendered { generation } => {
-                    if generation == self.generation.load(Ordering::Relaxed) {
-                        self.rendered = generation;
-                    }
-                }
-                Msg::Preview { index, generation, image, orient } => {
-                    if let Some(f) = self.frames.get_mut(index).filter(|f| generation >= f.shown) {
-                        f.texture = Some(ctx.load_texture(format!("frame-{index}"), image, egui::TextureOptions::LINEAR));
-                        (f.shown, f.orient) = (generation, orient);
-                    }
-                }
-                Msg::Detail { index, generation, edge, result } => {
-                    if self.view.asked == Some((index, generation, edge)) {
-                        self.view.asked = None;
-                    }
-                    // Its pixels per pixel of the scan at full size.
-                    let full = self.frames.get(index).and_then(|f| f.proxy.as_ref()).map(|p| p.whole().scan);
-                    let per_full = match (edge, full) {
-                        (Some(e), Some((w, h))) => e as f32 / w.max(h) as f32,
-                        _ => 1.0,
-                    };
-                    match result {
-                        Ok(d) => {
-                            // Coarsest level first: the tiles go up a few at a time.
-                            let n = d.levels.len();
-                            let tiles = d
-                                .levels
-                                .into_iter()
-                                .enumerate()
-                                .rev()
-                                .flat_map(|(k, tiles)| {
-                                    tiles.into_iter().map(move |([x, y], image)| {
-                                        let [w, h] = image.resolution();
-                                        (k, egui::Rect::from_min_size(egui::pos2(x as f32, y as f32), egui::vec2(w as f32, h as f32)), image)
-                                    })
-                                })
-                                .collect();
-                            let view = DetailView { index, generation, edge, per_full, width: d.width, height: d.height, orient: d.orient, levels: vec![Vec::new(); n] };
-                            self.view.uploading = Some(Uploading { view, tiles });
-                        }
-                        Err(e) => {
-                            self.log.push(format!("frame {}: {e}", index + 1));
-                            self.view.failed = Some((index, generation, edge));
-                        }
-                    }
-                }
-                Msg::ExportFrame { pass, index, count } => {
-                    if let Some(e) = &mut self.export {
-                        (e.pass, e.at, e.count) = (pass, index + 1, count);
-                    }
-                }
-                Msg::ExportDone(r) => {
-                    match &r {
-                        Ok(dirt) => self.exported(dirt),
-                        Err(e) => self.log.push(format!("export: {e}")),
-                    }
-                    if let Some(e) = &mut self.export {
-                        e.done = Some(r.map(|_| ()));
-                    }
-                }
-                // The scan's, taken above.
-                Msg::HolderPreview(_) | Msg::ScanFrame { .. } | Msg::Transfer(_) | Msg::FrameScanned(_) | Msg::ScanDone(_) => {}
-            }
-        }
-        for s in scanned {
-            self.scanned(ctx, s);
-        }
-        self.upload(ctx);
-        if self.log.len() > 500 {
-            self.log.drain(..self.log.len() - 500);
-        }
-    }
-
-    /// The export is done: each frame's dirt, the dusty ones reported.
-    fn exported(&mut self, dirt: &[Option<Dirt>]) {
-        for (f, d) in self.frames.iter_mut().zip(dirt) {
-            f.dirt = d.or(f.dirt);
-        }
-        let Ok(res) = &self.resolved else { return };
-        let named: Vec<(usize, String, Dirt)> = self
-            .frames
-            .iter()
-            .enumerate()
-            .filter_map(|(i, f)| Some((i, f.path.file_name()?.to_string_lossy().into_owned(), f.dirt?)))
-            .collect();
-        let lines = Lines::default();
-        plenka_roll::convert::report_dirt(&named, &res.roll, &|_| None, &lines);
-        self.log.extend(lines.0.into_inner().into_iter().map(|l| l.trim_start_matches('\n').to_string()));
-    }
-
-    /// A frame was scanned. The first of a batch records the holder's black
-    /// level and the frame format in the roll's settings (unless they set
-    /// them) and opens the roll, unless it is open; each frame then joins
-    /// it, if it is still the roll open, measured as it comes.
-    fn scanned(&mut self, ctx: &egui::Context, s: Scanned) {
-        let open = self.dir.as_deref() == Some(s.dir.as_path());
-        if !s.first {
-            // Another roll opened meanwhile is left alone.
-            if open {
-                self.add_frame(ctx, &s.path);
-            }
-            return;
-        }
-        let mut add = Vec::new();
-        if let Some(b) = s.black {
-            add.push(("black", "the holder's black level", toml::Value::String(format!("{:.5},{:.5},{:.5}", b[0], b[1], b[2]))));
-        }
-        if let Some(f) = &s.frame_size {
-            add.push((plenka_roll::settings_file::FRAME_SIZE, "the frame format", toml::Value::String(f.clone())));
-        }
-        if s.slide {
-            add.push((plenka_roll::settings_file::FILM, "slides", toml::Value::String("slide".into())));
-        }
-        self.screen = Screen::Roll;
-        if open {
-            // Its settings as edited, with what the scan adds: the frames
-            // measured again if it adds any (both change the crop).
-            let mut what = Vec::new();
-            for (key, text, v) in add {
-                if !self.settings.roll.contains_key(key) {
-                    self.settings.roll.insert(key.into(), v);
-                    what.push(text);
-                }
-            }
-            if !what.is_empty() {
-                self.log.push(format!("{}: {}", s.dir.join(FILE_NAME).display(), what.join(", ")));
-                self.save();
-                self.resolve();
-                self.remeasure = Some(None);
-            }
-            self.add_frame(ctx, &s.path);
-            return;
-        }
-        if !add.is_empty() {
-            let path = s.dir.join(FILE_NAME);
-            let result = (|| {
-                let mut f = if path.exists() { SettingsFile::load(&path)? } else { SettingsFile::default() };
-                let mut what = Vec::new();
-                for (key, text, v) in add {
-                    if !f.roll.contains_key(key) {
-                        f.roll.insert(key.into(), v);
-                        what.push(text);
-                    }
-                }
-                if !what.is_empty() {
-                    f.save(&path)?;
-                    self.log.push(format!("{}: {}", path.display(), what.join(", ")));
-                }
-                anyhow::Ok(())
-            })();
-            if let Err(e) = result {
-                self.log.push(format!("{e:#}"));
-            }
-        }
-        self.path_input = s.dir.display().to_string();
-        self.open(ctx, &s.dir);
-    }
-
-    /// A frame scanned into the roll open: shown and measured, without
-    /// stopping the measuring of the others.
-    fn add_frame(&mut self, ctx: &egui::Context, path: &Path) {
-        if self.frames.iter().any(|f| f.path == path) {
-            return;
-        }
-        let number = plenka_roll::files::frame_number(path, self.frames.len());
-        self.frames.push(Frame { number, path: path.to_path_buf(), measured: None, proxy: None, texture: None, shown: 0, orient: work::Orient::default(), error: None, dirt: None });
-        self.infrared |= plenka_roll::files::ir_path(path).exists();
-        self.log.push(format!("{}: scanned", path.display()));
-        // A measuring of every frame waits for the pointer: it takes this one.
-        if self.remeasure.is_some() {
-            return;
-        }
-        let Ok(res) = &self.resolved else { return };
-        let i = self.frames.len() - 1;
-        let frame = self.roll_frames().swap_remove(i);
-        work::measure(vec![(i, frame)], res.roll.clone(), self.measure_round, self.to_app(ctx, self.measure_cancel.clone()));
-    }
-
-    /// Render the stale previews, once every frame is measured: while the
-    /// frame view is open, the selected frame's alone (the others when
-    /// the light table is back).
-    fn render_stale(&mut self, ctx: &egui::Context) {
-        if !self.view.open && std::mem::take(&mut self.deferred) {
-            self.stale = Some(None);
-        }
-        let (Some(mut only), 0, Ok(res)) = (self.stale, self.measuring(), &self.resolved) else { return };
-        if self.view.open
-            && let Some(i) = self.selected
-            && only != Some(i)
-        {
-            self.deferred = true;
-            only = Some(i);
-        }
-        self.stale = None;
-        let frames = self.roll_frames();
-        let items: Vec<Item> = self
-            .frames
-            .iter()
-            .zip(frames)
-            .enumerate()
-            .filter_map(|(index, (f, frame))| Some(Item { index, frame, measured: f.measured.clone()?, proxy: f.proxy.clone()? }))
-            .collect();
-        if items.is_empty() {
-            return;
-        }
-        let generation = self.generation.fetch_add(1, Ordering::Relaxed) + 1;
-        let first: Vec<usize> = self.selected.into_iter().chain(self.visible.iter().copied()).collect();
-        let cache = self.analysis_cache.clone();
-        let job = work::RenderJob { items, args: res.roll.clone(), generation, only, first };
-        work::render(job, self.generation.clone(), cache, self.to_app(ctx, Arc::new(AtomicBool::new(false))));
-    }
-
-    /// Measure every frame again from the files (the scans that came in the
-    /// folder since added), then the roll's analysis and its previews.
-    fn recompute(&mut self, ctx: &egui::Context) {
-        let Some(dir) = self.dir.clone() else { return };
-        let mut added = 0;
-        for (number, path) in plenka_roll::files::roll_scans(&dir) {
-            if !self.frames.iter().any(|f| f.path == path) {
-                self.frames.push(Frame { number, path, measured: None, proxy: None, texture: None, shown: 0, orient: work::Orient::default(), error: None, dirt: None });
-                added += 1;
-            }
-        }
-        if added > 0 {
-            // In the roll's order: the indices change.
-            self.frames.sort_by(|a, b| (a.number, &a.path).cmp(&(b.number, &b.path)));
-            self.selected = None;
-            self.view = FrameView::default();
-            self.visible.clear();
-            self.log.push(format!("{}: {added} new frames", dir.display()));
-        }
-        self.infrared = self.frames.iter().any(|f| plenka_roll::files::ir_path(&f.path).exists());
-        self.viewer.forget();
-        self.remeasure = None;
-        self.measure(ctx, None);
     }
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
@@ -836,99 +432,6 @@ impl App {
         ctx.set_theme(theme);
     }
 
-    /// The texts of the settings and the information as edited.
-    fn texts_now(&self) -> (String, String) {
-        (self.settings.to_toml(), self.info.file.to_string())
-    }
-
-    /// The texts as last saved.
-    fn texts_saved(&self) -> (String, String) {
-        (self.saved.clone(), self.info.saved.clone())
-    }
-
-    /// Save what changed (the settings, the information), a step for undo.
-    fn save(&mut self) {
-        self.write(true);
-    }
-
-    /// Save what changed; `record`: the texts saved before are a step for
-    /// undo (not when undoing).
-    fn write(&mut self, record: bool) {
-        let Some(dir) = self.dir.clone() else { return };
-        let before = self.texts_saved();
-        let mut ok = true;
-        if self.settings.to_toml() != self.saved {
-            let path = dir.join(FILE_NAME);
-            match self.settings.save(&path) {
-                Ok(()) => {
-                    self.saved = self.settings.to_toml();
-                    self.log.push(format!("saved {}", path.display()));
-                }
-                Err(e) => {
-                    self.log.push(format!("{e:#}"));
-                    ok = false;
-                }
-            }
-        }
-        ok &= self.save_info(&dir);
-        self.dirty_since = None;
-        self.failed = (!ok).then(|| self.texts_now());
-        if record && before != self.texts_saved() {
-            self.undo.push(before);
-            self.redo.clear();
-            if self.undo.len() > UNDO {
-                self.undo.remove(0);
-            }
-        }
-    }
-
-    /// Save a second after the last change, once the pointer is released
-    /// (not at each step of a drag, nor at each key typed).
-    fn autosave(&mut self, ctx: &egui::Context) {
-        let now = self.texts_now();
-        if self.dir.is_none() || now == self.texts_saved() || self.failed.as_ref() == Some(&now) {
-            self.dirty_since = None;
-            return;
-        }
-        let since = *self.dirty_since.get_or_insert_with(Instant::now);
-        let left = self.autosave_delay.saturating_sub(since.elapsed());
-        if !left.is_zero() || ctx.input(|i| i.pointer.any_down()) {
-            ctx.request_repaint_after(left.max(Duration::from_millis(100)));
-            return;
-        }
-        self.save();
-    }
-
-    /// Keep the roll's files as a version in its history.
-    fn snapshot(&mut self, dir: &Path, named: bool, label: &str) {
-        match plenka_roll::history::snapshot(dir, named, label) {
-            Ok(Some(v)) if named => self.log.push(format!("snapshot {}", v.path.display())),
-            Ok(_) => {}
-            Err(e) => self.log.push(format!("history: {e:#}")),
-        }
-    }
-
-    /// Save the information if it changed (the export reads it from the
-    /// file). False if it could not be written.
-    fn save_info(&mut self, dir: &Path) -> bool {
-        let text = self.info.file.to_string();
-        if text == self.info.saved {
-            return true;
-        }
-        let path = dir.join(plenka_roll::roll::FILE_NAME);
-        match self.info.file.save(&path) {
-            Ok(()) => {
-                self.info.saved = text;
-                self.log.push(format!("saved {}", path.display()));
-                true
-            }
-            Err(e) => {
-                self.log.push(format!("{e:#}"));
-                false
-            }
-        }
-    }
-
     fn export_controls(&mut self, ui: &mut egui::Ui) {
         match &self.export {
             Some(e) if e.done.is_none() => {
@@ -1001,16 +504,6 @@ fn dust(d: Dirt) -> String {
     }
 }
 
-/// A report kept as lines, for the log.
-#[derive(Default)]
-struct Lines(std::cell::RefCell<Vec<String>>);
-
-impl plenka_roll::progress::Report for Lines {
-    fn event(&self, e: plenka_roll::progress::Event<'_>) {
-        self.0.borrow_mut().push(e.to_string());
-    }
-}
-
 /// The user's export recipes and their file; the tests have the ones
 /// plenka comes with, and save none. A line for the report if the file
 /// does not read.
@@ -1049,9 +542,6 @@ fn style(ctx: &egui::Context) {
         s.visuals.hyperlink_color = egui::Color32::from_rgb(168, 92, 0);
     });
 }
-
-/// How many steps undo keeps.
-const UNDO: usize = 200;
 
 /// How many rolls [`Remembered::recent`] keeps.
 const RECENT: usize = 10;
@@ -1094,10 +584,10 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.receive(&ctx);
-        if let Some(only) = self.remeasure
+        if let Some(only) = self.work.remeasure
             && !ctx.input(|i| i.pointer.any_down())
         {
-            self.remeasure = None;
+            self.work.remeasure = None;
             self.measure(&ctx, only);
         }
         self.autosave(&ctx);
@@ -1110,7 +600,7 @@ impl eframe::App for App {
         self.recipes_window(&ctx);
         if self.screen == Screen::Scan {
             egui::Panel::right("scan").default_size(320.0).show(ui, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| self.scan.controls(ui, &self.tx));
+                egui::ScrollArea::vertical().show(ui, |ui| self.scan.controls(ui, &self.work.tx));
             });
             egui::CentralPanel::default().show(ui, |ui| self.scan.preview_ui(ui));
             return;
@@ -1125,8 +615,8 @@ impl eframe::App for App {
                 Tab::Settings => self.settings_panel(ui),
                 Tab::Information => self.information_panel(ui),
             });
-            if out.state.clamped_offset().y != self.panel_offset {
-                (self.panel_offset, self.panel_scrolled) = (out.state.clamped_offset().y, Some(Instant::now()));
+            if out.state.clamped_offset().y != self.panel.offset {
+                (self.panel.offset, self.panel.scrolled) = (out.state.clamped_offset().y, Some(Instant::now()));
             }
         });
         self.request_detail(&ctx);
