@@ -1005,8 +1005,12 @@ mod tests {
     /// Conversion settings as the command line gives them.
     fn args(extra: &[&str]) -> ConvertArgs {
         use clap::Parser;
-        // The synthetic frames have no film border; --crop has its own tests.
+        // The synthetic frames have no film border and no up; --crop and
+        // --rotate have their own tests.
         let mut a = vec!["plenka", "in.tiff", "-o", "out.tiff", "--crop", "none"];
+        if !extra.contains(&"--rotate") {
+            a.extend_from_slice(&["--rotate", "0"]);
+        }
         a.extend_from_slice(extra);
         crate::testcli::Convert::try_parse_from(a).unwrap().convert
     }
@@ -1209,6 +1213,8 @@ mod tests {
         };
         let out = d.join("out");
         std::fs::create_dir(&out).unwrap();
+        // The roll's file, read over the defaults: frames without an up.
+        std::fs::write(d.join("plenka.toml"), "rotate = \"0\"\n").unwrap();
         let a = args(&[]);
         let given = Layer::default();
         convert_files(scans(), out.clone(), true, None, &a, &given, &Stderr).unwrap();
@@ -1216,7 +1222,7 @@ mod tests {
         convert_files(scans(), out.clone(), true, Some(RollFilm::Slide), &a, &given, &Stderr).unwrap();
         assert!(rises(&out.join("r-01-positive.tiff")));
         let by_option = tiff::read(&out.join("r-02-positive.tiff")).unwrap().data;
-        std::fs::write(d.join("plenka.toml"), "film = \"slide\"\n").unwrap();
+        std::fs::write(d.join("plenka.toml"), "film = \"slide\"\nrotate = \"0\"\n").unwrap();
         convert_files(scans(), out.clone(), true, None, &a, &given, &Stderr).unwrap();
         assert_eq!(tiff::read(&out.join("r-02-positive.tiff")).unwrap().data, by_option);
         // The option over the file.
@@ -1232,7 +1238,7 @@ mod tests {
         save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, -0.4)), &d.join("r-02.tiff"));
         // Frame 2's picture in plenka.toml, in mm (2400 dpi: 94.5 px a mm),
         // even where the roll is not cropped.
-        std::fs::write(d.join("plenka.toml"), "crop = \"none\"\n[frames.2]\npicture = \"0.1,0.1,0.5,0.4\"\n").unwrap();
+        std::fs::write(d.join("plenka.toml"), "crop = \"none\"\nrotate = \"0\"\n[frames.2]\npicture = \"0.1,0.1,0.5,0.4\"\n").unwrap();
         let out = d.join("out");
         std::fs::create_dir(&out).unwrap();
         convert_files(vec![d.join("r-01.tiff"), d.join("r-02.tiff")], out.clone(), true, None, &args(&[]), &Layer::default(), &Stderr).unwrap();

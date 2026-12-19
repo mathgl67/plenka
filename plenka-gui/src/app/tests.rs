@@ -669,7 +669,7 @@ fn settings_are_saved_kept_and_restored() {
     }
     h.run_steps(2);
     assert_eq!(on_disk(), None);
-    assert_eq!(std::fs::read_to_string(d.join(FILE_NAME)).unwrap(), "crop = \"none\"\n");
+    assert_eq!(std::fs::read_to_string(d.join(FILE_NAME)).unwrap(), "crop = \"none\"\nrotate = \"0\"\n");
     settle(&mut h);
     std::fs::remove_dir_all(&d).unwrap();
 }

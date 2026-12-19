@@ -26,7 +26,8 @@ fn negative(w: u32, h: u32, exposure: f32) -> Image {
 }
 
 /// A fresh folder of `n` frames, `r-01.tiff`…, 300 x 200 px, with an
-/// `plenka.toml` that turns off the crop (they have no film border).
+/// `plenka.toml` that turns off the crop (they have no film border) and
+/// keeps the frames as scanned (their texture has no up).
 pub fn synthetic_roll(name: &str, n: u32) -> PathBuf {
     let d = std::env::temp_dir().join(format!("plenka-gui-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
@@ -35,7 +36,7 @@ pub fn synthetic_roll(name: &str, n: u32) -> PathBuf {
         let path = d.join(format!("r-{k:02}.tiff"));
         plenka_roll::tiff::write(std::fs::File::create(&path).unwrap(), &negative(300, 200, -0.2 * k as f32)).unwrap();
     }
-    std::fs::write(d.join("plenka.toml"), "crop = \"none\"\n").unwrap();
+    std::fs::write(d.join("plenka.toml"), "crop = \"none\"\nrotate = \"0\"\n").unwrap();
     d
 }
 

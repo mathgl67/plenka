@@ -5,7 +5,7 @@ nouveau à tout moment, sans numériser :
 
 ```sh
 plenka convert rouleau1/rouleau1-[0-9]*.tiff -o rouleau1/positives/
-plenka convert rouleau1/rouleau1-[0-9]*.tiff -o positifs/ --rotate auto --format jpeg
+plenka convert rouleau1/rouleau1-[0-9]*.tiff -o positifs/ --format jpeg
 ```
 
 - Avec plusieurs scans, `-o` est un dossier ; avec un seul, un nom de
@@ -46,7 +46,9 @@ ciels sont surexposés et leurs couleurs fausses.
 
 ## Tourner les vues
 
-`--rotate auto` tourne les positifs dans le sens où l'appareil était tenu.
+Par défaut (`--rotate auto`), les positifs sont tournés dans le sens où
+l'appareil était tenu ; `--rotate 0` les laisse comme ils ont été
+numérisés.
 Chaque côté de chaque vue est mesuré : sa luminosité, son uniformité (le
 ciel, les plafonds et les murs en haut, un sol plus chargé en bas) et, en
 couleur, son bleu (le ciel). Une vue prend le côté que ses indices
@@ -100,7 +102,7 @@ Chaque option ci-dessous est aussi un réglage de l'interface et une clé de
 | `--crop auto\|none` | auto | recadrer chaque vue sur l'image : le porte-film et le film clair autour sont rognés (au plus 2,5 mm par côté). Sur un rouleau, les vues partagent une taille d'image, qui place les bords qu'une vue n'a pas trouvés |
 | `--picture L,T,W,H` | | l'image réglée à la main au lieu de `--crop` : gauche, haut, largeur, hauteur en mm dans le scan redressé (un réglage de vue ; la vue Négatif de l'interface la dessine) |
 | `--deskew auto\|none` | auto | redresser chaque vue avant le recadrage, d'après les bords de l'image sur le film clair (au plus 3° ; environ 1,5 s par vue) |
-| `--rotate` | 0 | sens horaire : `0`, `90`, `180`, `270` ou `auto`, un par vue, `N=angle` pour la vue N (voir plus haut) |
+| `--rotate` | auto | sens horaire : `0`, `90`, `180`, `270` ou `auto`, un par vue, `N=angle` pour la vue N (voir plus haut) |
 | `--mirror` | | retourner gauche-droite d'abord, pour un film numérisé côté émulsion vers le haut (le texte se lit à l'envers) |
 | `--frame-size` | | le format du film : la taille de l'image pour le recadrage quand le rouleau a trop peu de vues pour la mesurer |
 

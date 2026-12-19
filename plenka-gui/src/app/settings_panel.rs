@@ -103,7 +103,7 @@ const CONTROLS: &[Control] = &[
     control("shoulder", "Shoulder", G::Tone, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.shoulder), "Highlights above this knee roll off to white instead of clipping; 1: off"),
     control("saturation", "Saturation", G::Color, W::Color, K::Number(-1.0..=1.0, 0.02, |a| a.saturation), "-1: gray, 1: colors twice as far from gray"),
     control("balance", "Balance", G::Color, W::Color, K::Rgb(-1.0..=1.0, |a| a.balance), "Stops per channel on top of the automatic balance: +R warms, -G removes green"),
-    control("rotate", "Rotate", G::Geometry, W::Always, K::Choice(rotations, "0"), "auto: the roll's vote, a frame turned on its own only on a strong cue"),
+    control("rotate", "Rotate", G::Geometry, W::Always, K::Choice(rotations, "auto"), "auto: the roll's vote, a frame turned on its own only on a strong cue"),
     control("mirror", "Mirror", G::Geometry, W::Always, K::Switch(|a| a.mirror), "Left-right, before rotating (film scanned emulsion side up)"),
     control("crop", "Crop", G::Geometry, W::Always, K::Choice(auto_none, "auto"), "auto: the picture alone, without the film's rebate and the holder"),
     control("deskew", "Straighten", G::Geometry, W::Always, K::Choice(auto_none, "auto"), "auto: the picture's edges made straight"),

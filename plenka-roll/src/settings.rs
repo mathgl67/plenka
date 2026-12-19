@@ -344,11 +344,12 @@ pub struct ConvertArgs {
     pub per_frame: bool,
     /// Rotate the positive clockwise by 0, 90, 180 or 270 degrees, or auto:
     /// the way the camera is held, upright by a roll vote (the light comes
-    /// from above), a frame shot with the camera turned turned on its own.
+    /// from above), a frame shot with the camera turned turned on its own;
+    /// 0 keeps the frames as scanned.
     /// A list (auto,auto,90) gives one per frame; the last one repeats.
     /// N=angle sets frame N of the roll (its number in the file name):
     /// auto,10=270 corrects one frame
-    #[arg(long, default_value = "0", value_delimiter = ',', value_parser = parse_rotate_entry, help_heading = "Geometry")]
+    #[arg(long, default_value = "auto", value_delimiter = ',', value_parser = parse_rotate_entry, help_heading = "Geometry")]
     pub rotate: Vec<RotateEntry>,
     /// Color space of color positives: srgb, adobe-rgb or prophoto (wider:
     /// saturated colors sRGB clips are kept; for 16-bit TIFF and editing,
@@ -454,7 +455,7 @@ impl ConvertArgs {
             return r;
         }
         let list: Vec<Rotate> = self.rotate.iter().filter_map(|e| if let RotateEntry::At(r) = *e { Some(r) } else { None }).collect();
-        list.get(i).or(list.last()).copied().unwrap_or(Rotate::Angle(0))
+        list.get(i).or(list.last()).copied().unwrap_or(Rotate::Auto)
     }
 }
 
@@ -814,8 +815,9 @@ mod tests {
         // One frame corrected by its number, the others in order.
         let a = convert(&["--rotate", "auto,10=270,12=auto,180"]).unwrap();
         assert_eq!([a.rotation(0, 9), a.rotation(1, 10), a.rotation(2, 11), a.rotation(3, 12)], [Auto, Angle(270), Angle(180), Auto]);
-        // Only `number=` entries: the others are not turned.
-        assert_eq!(convert(&["--rotate", "3=90"]).unwrap().rotation(0, 1), Angle(0));
+        // Only `number=` entries: the others are turned automatically.
+        assert_eq!(convert(&["--rotate", "3=90"]).unwrap().rotation(0, 1), Auto);
+        assert_eq!(convert(&[]).unwrap().rotation(0, 1), Auto, "the default");
         assert!(parse_rotate_entry("0=90").is_err() && parse_rotate_entry("3=45").is_err());
         assert_eq!(parse_rotation("auto"), Ok(Auto));
         assert!(parse_rotation("45").is_err());

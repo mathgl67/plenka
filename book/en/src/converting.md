@@ -5,7 +5,7 @@ time, without scanning:
 
 ```sh
 plenka convert roll1/roll1-[0-9]*.tiff -o roll1/positives/
-plenka convert roll1/roll1-[0-9]*.tiff -o positives/ --rotate auto --format jpeg
+plenka convert roll1/roll1-[0-9]*.tiff -o positives/ --format jpeg
 ```
 
 - With several scans, `-o` is a directory; with one, a file name
@@ -43,7 +43,8 @@ overexposed and their colors wrong.
 
 ## Turning the frames
 
-`--rotate auto` turns the positives the way the camera was held. Each side
+By default (`--rotate auto`) the positives are turned the way the camera
+was held; `--rotate 0` keeps them as scanned. Each side
 of each frame is measured: how bright the positive is there, how smooth
 (sky, ceilings and walls above, a busier ground below) and, on color film,
 how blue (the sky). A frame takes the side its cues point to, pulled
@@ -96,7 +97,7 @@ Every option below is also a setting of the interface and a key of
 | `--crop auto\|none` | auto | cut each frame to the picture: the holder and the clear film around it are trimmed (at most 2.5 mm a side). Over a roll, the frames share one picture size, which places the edges a frame could not find |
 | `--picture L,T,W,H` | | the picture set by hand instead of `--crop`: left, top, width, height in mm in the straightened scan (a frame's setting; the interface's Negative view draws it) |
 | `--deskew auto\|none` | auto | straighten each frame before the crop, from the picture's edges against the clear film (at most 3°; about 1.5 s a frame) |
-| `--rotate` | 0 | clockwise: `0`, `90`, `180`, `270` or `auto`, one per frame, `N=angle` for frame N (see above) |
+| `--rotate` | auto | clockwise: `0`, `90`, `180`, `270` or `auto`, one per frame, `N=angle` for frame N (see above) |
 | `--mirror` | | flip left-right first, for film scanned emulsion side up (text reads backwards) |
 | `--frame-size` | | the film's format: the picture size for the crop when the roll has too few frames to measure it |
 
