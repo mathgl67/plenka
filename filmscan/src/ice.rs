@@ -19,15 +19,26 @@
 //!    `threshold` below the background and also well outside the noise; it
 //!    grows into neighbours half as far below. Shape does not matter: hairs
 //!    and scratches go too.
-//! 4. **Fill**: the dilated mask is filled in every color channel with the
-//!    mean of the clean pixels around it, on the linear scan, before
-//!    inversion.
+//! 4. **Repair**, on the linear scan, before inversion. Each defect pixel
+//!    keeps how much infrared it lets through (`t`, relative to the
+//!    background). A defect with an opaque core (`t` under [`CORE`]) is
+//!    filled from the clean pixels around it, with the grain of a clean
+//!    pixel mirrored across its edge put back. A faint one (large faint
+//!    smudges, mostly) is divided out: each channel by `t^γ`, `γ` fitted
+//!    per frame and channel against the clean surroundings, never above
+//!    the brightest clean pixel nearby; the picture under it is kept. It
+//!    is filled instead when, divided, it would still stand out of the
+//!    grain around it: the infrared pass is blurrier than the visible one,
+//!    so a small opaque speck can look faint in it.
 //!
 //! Silver B&W film blocks infrared like visible light: use
 //! [`crate::dust`] for it instead.
 
 use rayon::prelude::*;
 use crate::filter::{box_mean_vec, dilate_mask, fill};
+
+/// Infrared transmission under which a defect is filled, not divided out.
+pub const CORE: f32 = 0.5;
 
 #[derive(Debug, Clone)]
 pub struct IceParams {
@@ -53,14 +64,15 @@ impl Default for IceParams {
 pub struct IceReport {
     /// Defect pixels found, before dilation.
     pub defect_pixels: usize,
-    /// Pixels filled, after dilation.
+    /// Pixels repaired, after dilation.
     pub pixels: usize,
     /// Measured infrared noise (standard deviation, relative).
     pub noise: f32,
     /// Lowest infrared level across densities, relative to the highest:
     /// how strong the crosstalk was (1 = none).
     pub crosstalk: f32,
-    /// 255 where filled.
+    /// 0 where clean; 255 where filled; 1 to 254 where the infrared
+    /// passes partly, `t = m / 254` of the background (see [`repair`]).
     pub mask: Vec<u8>,
 }
 
@@ -215,9 +227,11 @@ pub fn defect_mask(ir: &[f32], vis: &[f32], w: usize, h: usize, dpi: f64, p: &Ic
         || box_mean_vec(film, w, h, r),
     );
     drop(keep);
-    (&mut res, (&num, &den, &film_den), (&bg, &outside, &c)).into_par_iter().for_each(|(res, (num, den, film_den), (bg, outside, c))| {
+    let mut ratio = vec![1.0f32; w * h];
+    (&mut res, &mut ratio, (&num, &den, &film_den), (&bg, &outside, &c)).into_par_iter().for_each(|(res, ratio, (num, den, film_den), (bg, outside, c))| {
         let b = if *den > 0.5 * film_den && *den > 0.05 { num / den } else { *bg };
         *res = if *outside { 0.0 } else { c - b };
+        *ratio = if *outside || b <= 1e-6 { 1.0 } else { c / b };
     });
     drop((bg, num, den, film_den, c));
 
@@ -247,17 +261,254 @@ pub fn defect_mask(ir: &[f32], vis: &[f32], w: usize, h: usize, dpi: f64, p: &Ic
         }
     }
     let defect_pixels = mask.iter().filter(|&&m| m != 0).count();
-    if p.dilate > 0 && defect_pixels > 0 {
-        mask = dilate_mask(&mask, w, h, p.dilate);
-    }
+    // Opaque cores and the band dilated around them are filled; the other
+    // defects, and the band around them, keep their transmission.
+    let core: Vec<u8> = mask.par_iter().zip(&ratio).map(|(&m, &t)| if m != 0 && t < CORE { 255 } else { 0 }).collect();
+    let (core, around) = if p.dilate > 0 && defect_pixels > 0 { (dilate_mask(&core, w, h, p.dilate), dilate_mask(&mask, w, h, p.dilate)) } else { (core, mask) };
+    let mask: Vec<u8> = (&core, &around, &ratio).into_par_iter().map(|(&c, &a, &t)| if c != 0 { 255 } else if a != 0 { encode(t) } else { 0 }).collect();
     let pixels = mask.iter().filter(|&&m| m != 0).count();
     IceReport { defect_pixels, pixels, noise, crosstalk, mask }
 }
 
-/// Fill the defects of `mask` in each plane (w x h) from the clean pixels
-/// around them (see [`fill`]).
+/// A transmission in a mask byte, 1 to 254.
+fn encode(t: f32) -> u8 {
+    (t.clamp(0.0, 1.0) * 254.0).round().clamp(1.0, 254.0) as u8
+}
+
+/// The transmission of a mask byte under 255.
+fn decode(m: u8) -> f32 {
+    m as f32 / 254.0
+}
+
+/// Radius of the clean surroundings a faint defect is measured against, in
+/// pixels.
+const AROUND: usize = 12;
+/// Radius of the mean a donor's grain is measured against, in pixels.
+const GRAIN: usize = 2;
+
+/// Repair the defects of `mask` (see [`IceReport::mask`]) in each linear
+/// plane (w x h). A defect (a connected group of defect pixels) that is
+/// faint everywhere is divided out when that leaves it no more visible than
+/// the grain around it; the others are filled, with grain.
 pub fn repair(planes: &mut [&mut [f32]], w: usize, h: usize, mask: &[u8]) {
-    planes.par_iter_mut().for_each(|p| fill(p, w, h, mask));
+    assert_eq!(mask.len(), w * h, "a mask of {} for a {w} x {h} frame", mask.len());
+    let defects: Vec<usize> = (0..w * h).into_par_iter().filter(|&i| mask[i] != 0).collect();
+    if defects.is_empty() {
+        return;
+    }
+    let (near, groups) = nearest_and_groups(mask, w, h, &defects);
+    let donors = mirrored(&defects, &near, mask, w, h);
+    // Faint groups: no opaque core.
+    let faint: Vec<bool> = groups.iter().map(|g| g.iter().all(|&k| mask[defects[k]] != 255)).collect();
+    let plans: Vec<Plan> = planes.par_iter().map(|p| plan(p, w, h, mask, &defects, &near, &groups, &faint)).collect();
+    let divide: Vec<bool> = (0..groups.len()).map(|g| faint[g] && plans.iter().all(|pl| pl.blends[g])).collect();
+    let mut fill_mask = vec![0u8; w * h];
+    for (g, members) in groups.iter().enumerate() {
+        if !divide[g] {
+            members.iter().for_each(|&k| fill_mask[defects[k]] = 255);
+        }
+    }
+    planes.par_iter_mut().zip(&plans).for_each(|(p, pl)| {
+        // Divided first: the fill then takes them as known pixels.
+        for (g, members) in groups.iter().enumerate() {
+            if divide[g] {
+                for &k in members {
+                    let i = defects[k];
+                    p[i] = pl.divided(k, decode(mask[i]), p[i]);
+                }
+            }
+        }
+        let grain: Vec<f32> = donors.iter().map(|&d| relative_grain(p, mask, w, h, d)).collect();
+        fill(p, w, h, &fill_mask);
+        for (k, &i) in defects.iter().enumerate() {
+            if fill_mask[i] != 0 {
+                p[i] *= 1.0 + grain[k];
+            }
+        }
+    });
+}
+
+/// What one plane needs to repair its faint defects.
+struct Plan {
+    /// How much more a faint defect dims this channel than the infrared.
+    gamma: f32,
+    /// Per defect pixel, its clean surroundings: mean and brightest.
+    around: Vec<Option<(f32, f32)>>,
+    /// Per group: divided out, it is no more visible than the grain.
+    blends: Vec<bool>,
+}
+
+impl Plan {
+    fn divided(&self, k: usize, t: f32, v: f32) -> f32 {
+        let d = v / t.max(CORE).powf(self.gamma);
+        match self.around[k] {
+            Some((_, brightest)) => d.min(brightest.max(v)),
+            None => d,
+        }
+    }
+}
+
+/// Faint groups with fewer pixels measured than this are filled.
+const MIN_MEASURED: usize = 12;
+/// Infrared transmission under which a pixel of a faint group is measured.
+const DIMMED: f32 = 0.9;
+
+#[allow(clippy::too_many_arguments)]
+fn plan(p: &[f32], w: usize, h: usize, mask: &[u8], defects: &[usize], near: &[usize], groups: &[Vec<usize>], faint: &[bool]) -> Plan {
+    let mut around: Vec<Option<(f32, f32)>> = vec![None; defects.len()];
+    let todo: Vec<usize> = groups.iter().zip(faint).filter(|(_, f)| **f).flat_map(|(g, _)| g.iter().copied()).collect();
+    let found: Vec<Option<(f32, f32)>> = todo.par_iter().map(|&k| clean_around(p, mask, w, h, defects[k], AROUND, 2)).collect();
+    todo.iter().zip(found).for_each(|(&k, a)| around[k] = a);
+    // The frame's gamma: the median of ln(v / mean) / ln(t) over the faint
+    // pixels; 1 with too few of them.
+    let mut g: Vec<f32> = todo
+        .iter()
+        .filter_map(|&k| {
+            let (t, v, (mean, _)) = (decode(mask[defects[k]]), p[defects[k]], around[k]?);
+            (t < 0.95 && v > 0.0 && mean > 0.0).then(|| (v / mean).ln() / t.ln())
+        })
+        .collect();
+    let gamma = if g.len() < 50 {
+        1.0
+    } else {
+        let mid = g.len() / 2;
+        g.select_nth_unstable_by(mid, |a, b| a.total_cmp(b)).1.clamp(0.5, 2.5)
+    };
+    let mut pl = Plan { gamma, around, blends: vec![false; groups.len()] };
+    pl.blends = groups
+        .par_iter()
+        .zip(faint)
+        .map(|(members, &f)| {
+            if !f {
+                return false;
+            }
+            // How far the divided pixels and the clean ones beside the group
+            // stand from their surroundings' mean. Only the pixels clearly
+            // dimmed count: the band dilated around a speck would hide it.
+            let (mut off, mut n, mut grain, mut m) = (0.0f32, 0usize, 0.0f32, 0usize);
+            for &k in members {
+                let i = defects[k];
+                if let Some((mean, _)) = pl.around[k].filter(|a| a.0 > 0.0 && decode(mask[i]) < DIMMED) {
+                    off += (pl.divided(k, decode(mask[i]), p[i]) / mean - 1.0).abs();
+                    n += 1;
+                }
+                // (`clean_around` takes no pixel for `usize::MAX`.)
+                if let Some((mean, _)) = clean_around(p, mask, w, h, near[k], AROUND, 2).filter(|a| a.0 > 0.0) {
+                    grain += (p[near[k]] / mean - 1.0).abs();
+                    m += 1;
+                }
+            }
+            n >= MIN_MEASURED && m > 0 && off / n as f32 <= 1.5 * grain / m as f32 + 0.02
+        })
+        .collect();
+    pl
+}
+
+/// The grain of the clean pixel `d`: its value relative to the mean of the
+/// clean pixels around it.
+fn relative_grain(p: &[f32], mask: &[u8], w: usize, h: usize, d: usize) -> f32 {
+    if d == usize::MAX {
+        return 0.0;
+    }
+    match clean_around(p, mask, w, h, d, GRAIN, 1) {
+        Some((mean, _)) if mean > 0.0 => (p[d] / mean - 1.0).clamp(-0.5, 0.5),
+        _ => 0.0,
+    }
+}
+
+/// The mean and the largest clean pixel within `r` of pixel `i`, every
+/// `step`-th; `None` when there are too few.
+fn clean_around(p: &[f32], mask: &[u8], w: usize, h: usize, i: usize, r: usize, step: usize) -> Option<(f32, f32)> {
+    if i == usize::MAX {
+        return None;
+    }
+    let (x, y) = (i % w, i / w);
+    let (mut sum, mut n, mut max) = (0.0f32, 0usize, f32::MIN);
+    for yy in (y.saturating_sub(r)..(y + r + 1).min(h)).step_by(step) {
+        for xx in (x.saturating_sub(r)..(x + r + 1).min(w)).step_by(step) {
+            let j = yy * w + xx;
+            if mask[j] == 0 {
+                sum += p[j];
+                n += 1;
+                max = max.max(p[j]);
+            }
+        }
+    }
+    (n >= 4).then(|| (sum / n as f32, max))
+}
+
+/// For each defect pixel, the nearest clean pixel, found from the defect's
+/// edge inward (`usize::MAX` when none is reached); and the groups of
+/// connected defect pixels (indices into `defects`).
+fn nearest_and_groups(mask: &[u8], w: usize, h: usize, defects: &[usize]) -> (Vec<usize>, Vec<Vec<usize>>) {
+    let pos = |i: usize| defects.binary_search(&i).ok();
+    let neighbours = |i: usize| {
+        let (x, y) = ((i % w) as isize, (i / w) as isize);
+        [(-1isize, 0isize), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)].into_iter().filter_map(move |(dx, dy)| {
+            let (nx, ny) = (x + dx, y + dy);
+            (nx >= 0 && ny >= 0 && (nx as usize) < w && (ny as usize) < h).then(|| ny as usize * w + nx as usize)
+        })
+    };
+    let mut near = vec![usize::MAX; defects.len()];
+    let mut queue = std::collections::VecDeque::new();
+    for (k, &i) in defects.iter().enumerate() {
+        if let Some(j) = neighbours(i).find(|&j| mask[j] == 0) {
+            near[k] = j;
+            queue.push_back(k);
+        }
+    }
+    while let Some(k) = queue.pop_front() {
+        for n in neighbours(defects[k]).filter_map(pos) {
+            if near[n] == usize::MAX {
+                near[n] = near[k];
+                queue.push_back(n);
+            }
+        }
+    }
+    let mut group = vec![usize::MAX; defects.len()];
+    let mut groups = Vec::new();
+    for start in 0..defects.len() {
+        if group[start] != usize::MAX {
+            continue;
+        }
+        let g = groups.len();
+        let mut members = vec![start];
+        group[start] = g;
+        let mut next = 0;
+        while next < members.len() {
+            let k = members[next];
+            next += 1;
+            for n in neighbours(defects[k]).filter_map(pos) {
+                if group[n] == usize::MAX {
+                    group[n] = g;
+                    members.push(n);
+                }
+            }
+        }
+        members.sort_unstable();
+        groups.push(members);
+    }
+    (near, groups)
+}
+
+/// For each defect pixel `p`, a clean donor of grain: its nearest clean
+/// pixel `q` mirrored, `2q - p` (or `q` when that is not clean). Mirroring
+/// takes each line across a hair from a different place, so the repair
+/// does not streak.
+fn mirrored(defects: &[usize], near: &[usize], mask: &[u8], w: usize, h: usize) -> Vec<usize> {
+    defects
+        .par_iter()
+        .zip(near)
+        .map(|(&i, &q)| {
+            if q == usize::MAX {
+                return q;
+            }
+            let (px, py, qx, qy) = ((i % w) as isize, (i / w) as isize, (q % w) as isize, (q / w) as isize);
+            let (dx, dy) = ((2 * qx - px).clamp(0, w as isize - 1), (2 * qy - py).clamp(0, h as isize - 1));
+            let d = dy as usize * w + dx as usize;
+            if mask[d] == 0 { d } else { q }
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -337,21 +588,129 @@ mod tests {
             }
         }
         for x in 20..280 {
-            ir[70 * w + x] = 0.5;
-            ir[71 * w + x] = 0.5;
+            ir[70 * w + x] = 0.4;
+            ir[71 * w + x] = 0.4;
         }
         let rep = defect_mask(&ir, &vis, w, h, dpi, &IceParams { dilate: 0, ..Default::default() });
         assert_eq!(rep.defect_pixels, 36 + 2 * 260, "{}", rep.defect_pixels);
-        assert_eq!(rep.mask[42 * w + 202], 255);
-        assert_eq!(rep.mask[70 * w + 100], 255);
+        assert_ne!(rep.mask[70 * w + 100], 0);
         assert_eq!(rep.mask[150 * w + 50], 0);
         assert!(rep.mask[100 * w..].iter().all(|&m| m == 0), "ghost of thin dense lines flagged");
+        assert_eq!(rep.mask[42 * w + 202], 255, "an opaque speck is filled");
 
         let mut red: Vec<f32> = ir.iter().map(|&v| if v < 0.6 { 0.0 } else { 0.4 }).collect();
         // (the fill only reads `red` around the defects, far from the ghost)
         repair(&mut [&mut red], w, h, &rep.mask);
         assert!((red[42 * w + 202] - 0.4).abs() < 1e-5);
         assert!((red[70 * w + 100] - 0.4).abs() < 1e-5);
+    }
+
+    /// Grain: values around 1 spread by `amount`, the same every run.
+    fn grain(n: usize, seed: u64, amount: f32) -> Vec<f32> {
+        let mut s = seed;
+        (0..n)
+            .map(|_| {
+                s ^= s << 13;
+                s ^= s >> 7;
+                s ^= s << 17;
+                1.0 + amount * ((s >> 40) as f32 / (1u64 << 24) as f32 - 0.5)
+            })
+            .collect()
+    }
+
+    fn spread(v: &[f32]) -> f32 {
+        let m = v.iter().sum::<f32>() / v.len() as f32;
+        (v.iter().map(|x| (x - m) * (x - m)).sum::<f32>() / v.len() as f32).sqrt()
+    }
+
+    /// Faint dust over grainy film: the picture under it comes back, each
+    /// channel dimmed more than the infrared (gamma 1.4 here).
+    #[test]
+    fn faint_dust_is_divided_out() {
+        let (w, h) = (400, 300);
+        let mut ir: Vec<f32> = grain(w * h, 1, 0.01).iter().map(|g| 0.9 * g).collect();
+        let film: Vec<f32> = grain(w * h, 2, 0.2).iter().map(|g| 0.3 * g).collect();
+        let mut dusty = film.clone();
+        // Twelve faint specks, 70% to 85% of the infrared through.
+        let mut specks = Vec::new();
+        for k in 0..12 {
+            let (cx, cy, t) = (40 + (k % 6) * 60, 80 + (k / 6) * 120, 0.70 + 0.015 * k as f32);
+            for y in cy - 4..cy + 4 {
+                for x in cx - 4..cx + 4 {
+                    let i = y * w + x;
+                    ir[i] *= t;
+                    dusty[i] *= t.powf(1.4);
+                    specks.push(i);
+                }
+            }
+        }
+        let vis = vec![0.3f32; w * h];
+        let rep = defect_mask(&ir, &vis, w, h, 2400.0, &IceParams::default());
+        assert!(specks.iter().all(|&i| (1..255).contains(&rep.mask[i])), "faint, not filled");
+        let mut out = dusty.clone();
+        repair(&mut [&mut out], w, h, &rep.mask);
+        let err = |v: &[f32]| specks.iter().map(|&i| (v[i] / film[i] - 1.0).abs()).sum::<f32>() / specks.len() as f32;
+        assert!(err(&out) < 0.04, "restored within {:.3} (dusty: {:.3})", err(&out), err(&dusty));
+        // The grain under the dust is the film's own, not a fill.
+        let corr = {
+            let (a, b): (Vec<f32>, Vec<f32>) = specks.iter().map(|&i| (out[i], film[i])).unzip();
+            let (ma, mb) = (a.iter().sum::<f32>() / a.len() as f32, b.iter().sum::<f32>() / b.len() as f32);
+            let cov: f32 = a.iter().zip(&b).map(|(x, y)| (x - ma) * (y - mb)).sum();
+            cov / (spread(&a) * spread(&b) * a.len() as f32)
+        };
+        assert!(corr > 0.95, "correlation with the film {corr}");
+    }
+
+    /// An opaque speck on grainy film is filled with grain like that around
+    /// it, not a smooth patch.
+    #[test]
+    fn a_filled_speck_has_grain() {
+        let (w, h) = (300, 300);
+        let mut ir = vec![0.9f32; w * h];
+        let mut film: Vec<f32> = grain(w * h, 3, 0.3).iter().map(|g| 0.4 * g).collect();
+        let mut speck = Vec::new();
+        for y in 140..160 {
+            for x in 140..160 {
+                ir[y * w + x] = 0.1;
+                film[y * w + x] = 0.01;
+                speck.push(y * w + x);
+            }
+        }
+        let rep = defect_mask(&ir, &vec![0.4; w * h], w, h, 2400.0, &IceParams::default());
+        assert!(speck.iter().all(|&i| rep.mask[i] == 255));
+        repair(&mut [&mut film], w, h, &rep.mask);
+        let inside: Vec<f32> = speck.iter().map(|&i| film[i]).collect();
+        let outside: Vec<f32> = (100..120).flat_map(|y| (100..120).map(move |x| y * w + x)).map(|i| film[i]).collect();
+        let mean = inside.iter().sum::<f32>() / inside.len() as f32;
+        assert!((mean / 0.4 - 1.0).abs() < 0.05, "level {mean}");
+        let ratio = spread(&inside) / spread(&outside);
+        assert!(ratio > 0.6, "grain inside {:.4}, around {:.4}", spread(&inside), spread(&outside));
+    }
+
+    /// A hair across the edge between dark and light film: each side keeps
+    /// its own level.
+    #[test]
+    fn a_hair_across_an_edge_keeps_both_sides() {
+        let (w, h) = (300, 200);
+        let mut ir = vec![0.9f32; w * h];
+        let mut film: Vec<f32> = (0..w * h).map(|i| if i % w < 150 { 0.1 } else { 0.6 }).collect();
+        for x in 20..280 {
+            for y in 99..102 {
+                ir[y * w + x] = 0.2;
+                film[y * w + x] = 0.0;
+            }
+        }
+        let rep = defect_mask(&ir, &vec![0.4; w * h], w, h, 2400.0, &IceParams::default());
+        repair(&mut [&mut film], w, h, &rep.mask);
+        assert!((film[100 * w + 60] - 0.1).abs() < 1e-4, "{}", film[100 * w + 60]);
+        assert!((film[100 * w + 240] - 0.6).abs() < 1e-4, "{}", film[100 * w + 240]);
+    }
+
+    #[test]
+    fn mask_bytes() {
+        assert_eq!(encode(0.0), 1);
+        assert_eq!(encode(1.3), 254);
+        assert!((decode(encode(0.73)) - 0.73).abs() < 0.003);
     }
 
     #[test]

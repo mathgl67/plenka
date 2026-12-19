@@ -154,10 +154,10 @@ fn rendering_is_unchanged() {
 }
 
 const GOLDEN: [(&str, u64); 5] = [
-    ("a-pos.tiff", 0xaf9c1885a6f7a923),
-    ("b-pos.tiff", 0x4eb6dcd32bf90804),
-    ("a-pos.dng", 0xfe22f0d5434b7c13),
-    ("b-pos.dng", 0x5d0edbbf32b44529),
+    ("a-pos.tiff", 0xd043d203df36f2cb),
+    ("b-pos.tiff", 0xe3447b2377ed1e8f),
+    ("a-pos.dng", 0x67bcf374264f9867),
+    ("b-pos.dng", 0xfe97d9e59b853e3e),
     ("bw-pos.tiff", 0x59bc622527bca99a),
 ];
 

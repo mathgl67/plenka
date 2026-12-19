@@ -128,8 +128,12 @@ Five crates (Cargo workspace):
     deskew look for dark film around the picture (`Film::Positive`). Colors
     scanned on a V700 (`captures/film/jmk/`), not yet compared with a
     reference (another program's scan, or the slide on a light box).
-- **`ice`:** infrared defect mask with crosstalk compensation, and
-  inpainting.
+- **`ice`:** infrared defect mask with crosstalk compensation; the mask
+  keeps each defect pixel's infrared transmission (0 clean, 255 filled,
+  1–254 faint). `repair` fills a defect with an opaque core (with grain
+  from a mirrored clean donor) and divides a faint one out (`t^γ`, γ per
+  frame and channel), unless divided it would still stand out of the
+  grain (the infrared pass is blurrier than the visible).
 - **`deskew`:** `--deskew auto`: per side, the straight edges most 1 mm
   bands agree on; the picture's is the innermost with even clear film
   outside (not the holder's). Horizontal and vertical lean are corrected
