@@ -166,6 +166,7 @@ impl App {
                     }
                 }
                 Msg::Detail { index, generation, edge, result } => self.detail_rendered(index, generation, edge, result),
+                Msg::RingTile { key, slot, result } => self.ring_tile(ctx, key, slot, result),
                 Msg::ExportFrame { pass, index, count } => {
                     if let Some(e) = &mut self.export {
                         (e.pass, e.at, e.count) = (pass, index + 1, count);

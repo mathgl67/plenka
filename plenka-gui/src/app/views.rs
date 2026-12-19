@@ -84,6 +84,8 @@ pub(super) struct FrameView {
     pub(super) split: f32,
     /// The drag under way moves the split.
     pub(super) splitting: bool,
+    /// The ring-around instead of the frame alone.
+    pub(super) ring: super::ring::Ring,
 }
 
 impl Default for FrameView {
@@ -105,6 +107,7 @@ impl Default for FrameView {
             compare: false,
             split: 0.5,
             splitting: false,
+            ring: Default::default(),
         }
     }
 }
@@ -230,6 +233,21 @@ impl App {
             if scan != self.view.look.scan {
                 self.view.look = Look { scan, ..Look::default() };
             }
+            if !self.view.look.scan {
+                ui.separator();
+                let ring = &mut self.view.ring;
+                ui.toggle_value(&mut ring.open, tr!("Ring")).on_hover_text(tr!("The frame among six color variants: click the one that looks right, again until it is (G)"));
+                if key(egui::Key::G) {
+                    ring.open = !ring.open;
+                }
+                if ring.open {
+                    ui.label(tr!("step"));
+                    for s in super::ring::STEPS {
+                        ui.selectable_value(&mut ring.step, s, format!("{s}")).on_hover_text(tr!("Stops of color a click moves"));
+                    }
+                    return;
+                }
+            }
             ui.separator();
             // F, 1, + and − are the canvas'.
             if ui.button(tr!("Fit")).on_hover_text(tr!("The whole image (F); zoom with the wheel or + -")).clicked() {
@@ -266,7 +284,7 @@ impl App {
     /// long edge of the scan) or at full size (None, once the pointer is
     /// released).
     pub(super) fn detail_wanted(&self, ctx: &egui::Context) -> Option<(usize, Option<usize>)> {
-        let i = self.selected.filter(|_| self.view.open && !self.view.look.scan && self.view.zoom_px > 0.0)?;
+        let i = self.selected.filter(|_| self.view.open && !self.view.look.scan && !self.view.ring.open && self.view.zoom_px > 0.0)?;
         if self.work.analysis.is_none() || self.work.stale.is_some() || self.work.analysed != self.work.generation.load(std::sync::atomic::Ordering::Relaxed) {
             return None;
         }
@@ -427,6 +445,10 @@ impl App {
         }
         if self.view.look.scan {
             self.scan_view(ui, i, scale_to);
+            return;
+        }
+        if self.view.ring.open {
+            self.ring_view(ui, i);
             return;
         }
         let Some(now) = self.on_screen(i) else {

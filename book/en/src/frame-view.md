@@ -34,6 +34,23 @@ is now, at the same zoom. Drag the line between them.
 **Set as before** takes the frame as it is now as the new "before".
 Another frame starts again.
 
+## Ring: the color by eye
+
+**Ring** (<kbd>G</kbd>) shows the frame in the middle, with six variants
+around it: redder, yellower, greener, more cyan, bluer, more magenta. Click
+the one that looks right: its color becomes the frame's, and the ring
+starts again around it. Click until the middle looks right.
+
+![The ring](images/6c-ring.png)
+*The ring: the frame in the middle, its balance under it.*
+
+- **step** chooses how far a click moves the color: 0.05, 0.1 or 0.2
+  stops.
+- Each step keeps the brightness: what one channel gains, the others lose.
+  Two opposite clicks (bluer, then yellower) cancel.
+- A click sets **Balance**: the whole roll's, or the frame's when
+  **Frame N** is chosen in the settings or the frame has its own balance.
+
 ## Negative: the crop by hand
 
 **Negative** (<kbd>N</kbd>) shows the negative as scanned and straightened,

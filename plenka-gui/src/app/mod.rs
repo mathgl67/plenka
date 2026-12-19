@@ -20,6 +20,7 @@ mod information;
 mod keys;
 mod messages;
 mod recipes;
+mod ring;
 mod saving;
 mod settings_panel;
 #[cfg(test)]
@@ -492,6 +493,7 @@ impl App {
 pub(crate) fn texts() -> Vec<&'static str> {
     let mut v = settings_panel::texts();
     v.extend(keys::texts());
+    v.extend(ring::texts());
     v.extend(plenka_roll::roll::FIELDS.iter().map(|f| f.title()));
     v
 }

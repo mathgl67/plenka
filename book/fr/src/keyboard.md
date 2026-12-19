@@ -42,6 +42,7 @@ le rouleau :
 | <kbd>F</kbd>, <kbd>1</kbd> | l'image entière, 100 % |
 | <kbd>+</kbd> <kbd>-</kbd> | zoomer, dézoomer |
 | <kbd>C</kbd> | comparer avant et après |
+| <kbd>G</kbd> | l'anneau : la vue entourée de six variantes de couleur |
 | <kbd>N</kbd> | le négatif et la place de l'image |
 
 ## La souris

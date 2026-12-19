@@ -587,6 +587,11 @@ fn shots() {
     h.get_by_label("Compare").click();
     settle(&mut h);
     shot(&mut h, "6b-compare");
+    h.get_by_label("Ring").click();
+    ring_rendered(&mut h);
+    shot(&mut h, "6c-ring");
+    h.get_by_label("Ring").click();
+    h.run_steps(2);
     h.get_by_label("Negative").click();
     h.run_steps(2);
     shot(&mut h, "7-negative");
@@ -663,6 +668,12 @@ fn shots() {
     h.run_steps(6);
     shot(&mut h, "14-fr-recipes");
     h.state_mut().recipes_window.open = false;
+    h.state_mut().view.open = true;
+    h.state_mut().view.look = Default::default();
+    h.state_mut().view.ring.open = true;
+    h.run_steps(2);
+    ring_rendered(&mut h);
+    shot(&mut h, "15-fr-ring");
     crate::i18n::set(crate::i18n::Lang::En);
 }
 
@@ -1531,4 +1542,63 @@ fn more_keys_of_the_roll_screen() {
     press(&mut h, egui::Modifiers::COMMAND, egui::Key::Enter);
     assert_eq!(h.state().screen, Screen::Scan);
     settle(&mut h);
+}
+
+/// Step until the ring's six variants are rendered.
+fn ring_rendered(h: &mut Harness<'_, App>) {
+    for _ in 0..3000 {
+        h.step();
+        if h.state().view.ring.tiles.iter().all(Option::is_some) {
+            h.step();
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("the ring's variants did not come: {:?}", h.state().log);
+}
+
+/// The ring-around: a click on a variant takes its color, the roll's or
+/// the frame's, and the ring goes on around it.
+#[test]
+fn the_ring_takes_the_color_clicked() {
+    let d = synthetic_roll("ring", 3);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(1);
+    h.state_mut().view.open = true;
+    settle(&mut h);
+    h.get_by_label("Ring").click();
+    h.run_steps(2);
+    assert!(h.state().view.ring.open);
+    ring_rendered(&mut h);
+    h.get_by_role_and_label(Role::Button, "Bluer").click();
+    h.run_steps(2);
+    // The roll's, the brightness kept.
+    assert_eq!(h.state().settings.roll.get("balance").and_then(|v| v.as_str()), Some("-0.01,-0.01,0.09"));
+    assert!(!h.state().settings.frames.contains_key(&2));
+    settle(&mut h);
+    ring_rendered(&mut h);
+    // Its opposite takes it back: no balance left to write.
+    h.get_by_role_and_label(Role::Button, "Yellower").click();
+    h.run_steps(2);
+    assert!(!h.state().settings.roll.contains_key("balance"), "{:?}", h.state().settings.roll);
+    settle(&mut h);
+    // The frame's own, when its settings are edited.
+    h.state_mut().panel.target = Target::Frame;
+    ring_rendered(&mut h);
+    h.get_by_label("0.2").click();
+    h.run_steps(2);
+    ring_rendered(&mut h);
+    h.get_by_role_and_label(Role::Button, "Redder").click();
+    h.run_steps(2);
+    assert_eq!(h.state().settings.frames[&2].get("balance").and_then(|v| v.as_str()), Some("0.16,-0.04,-0.04"));
+    assert!(!h.state().settings.roll.contains_key("balance"));
+    settle(&mut h);
+    h.state_mut().save();
+    let file = SettingsFile::load(&d.join(FILE_NAME)).unwrap();
+    assert_eq!(file.frames[&2].get("balance").and_then(|v| v.as_str()), Some("0.16,-0.04,-0.04"));
+    // G closes it.
+    h.key_press(egui::Key::G);
+    h.run_steps(2);
+    assert!(!h.state().view.ring.open);
 }

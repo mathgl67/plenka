@@ -1,0 +1,222 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
+//! The ring-around: the selected frame in the middle, six variants around
+//! it, each a step of color balance away (redder, yellower, greener, more
+//! cyan, bluer, more magenta), as a darkroom's ring-around print. A click
+//! on the one that looks right makes it the frame's color, and the ring
+//! goes on around it.
+
+use crate::i18n::{t, tr};
+use super::App;
+use crate::work::{self, Item};
+use eframe::egui;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+
+/// The variants, around the ring from the right, counterclockwise (each
+/// opposite its complement): name, and the stops it adds to red, green
+/// and blue before the brightness is taken back out.
+pub(super) const SECTORS: [(&str, [f32; 3]); 6] = [
+    ("Redder", [1.0, 0.0, 0.0]),
+    ("Yellower", [0.0, 0.0, -1.0]),
+    ("Greener", [0.0, 1.0, 0.0]),
+    ("More cyan", [-1.0, 0.0, 0.0]),
+    ("Bluer", [0.0, 0.0, 1.0]),
+    ("More magenta", [0.0, -1.0, 0.0]),
+];
+
+/// The steps offered, in stops.
+pub(super) const STEPS: [f32; 3] = [0.05, 0.1, 0.2];
+
+/// Luminance of linear red, green and blue (Rec. 709).
+const LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722];
+
+/// The balance `base` moved towards sector `k` by `step` stops, with the
+/// brightness kept (the luminance-weighted mean of the change taken off
+/// the three), in hundredths of a stop, within the setting's range.
+pub(super) fn moved(base: [f32; 3], k: usize, step: f32) -> [f32; 3] {
+    let d = SECTORS[k].1.map(|v| v * step);
+    let mean: f32 = d.iter().zip(LUMA).map(|(d, l)| d * l).sum();
+    std::array::from_fn(|c| ((base[c] + d[c] - mean) * 100.0).round().clamp(-100.0, 100.0) / 100.0 + 0.0)
+}
+
+/// The ring's state.
+pub(super) struct Ring {
+    pub(super) open: bool,
+    /// Stops a click moves the balance.
+    pub(super) step: f32,
+    /// What the tiles are, or are being rendered, for: (frame, generation
+    /// of the analysis, step).
+    asked: Option<(usize, u64, u32)>,
+    /// The key of the tiles wanted: a newer one stops the older work.
+    key: Arc<AtomicU64>,
+    pub(super) tiles: Vec<Option<egui::TextureHandle>>,
+    failed: Option<String>,
+}
+
+impl Default for Ring {
+    fn default() -> Ring {
+        Ring { open: false, step: STEPS[1], asked: None, key: Default::default(), tiles: vec![None; SECTORS.len()], failed: None }
+    }
+}
+
+impl App {
+    /// The frame whose balance a ring click on frame `i` changes: the
+    /// frame's own when the frame's settings are edited or it has its own
+    /// balance, else the roll's (None).
+    fn ring_target(&self, i: usize) -> Option<u32> {
+        let n = self.frames[i].number;
+        let own = self.settings.frames.get(&n).is_some_and(|t| t.contains_key("balance"));
+        (own || self.panel.target == super::Target::Frame).then_some(n)
+    }
+
+    /// The balance frame `i` is rendered with now.
+    fn ring_base(&self, i: usize) -> [f32; 3] {
+        let Ok(res) = &self.resolved else { return [0.0; 3] };
+        res.frames.get(&self.frames[i].number).unwrap_or(&res.roll).balance.unwrap_or([0.0; 3])
+    }
+
+    /// Ask the tiles of frame `i`'s ring, unless they are there or asked.
+    fn ask_ring(&mut self, ctx: &egui::Context, i: usize) {
+        if self.work.analysis.is_none() || self.work.stale.is_some() || self.work.analysed != self.work.generation.load(Ordering::Relaxed) {
+            return;
+        }
+        let want = (i, self.work.analysed, self.view.ring.step.to_bits());
+        if self.view.ring.asked == Some(want) {
+            return;
+        }
+        let (Some(roll), Ok(res)) = (&self.work.analysis, &self.resolved) else { return };
+        let f = &self.frames[i];
+        let (Some(measured), Some(proxy)) = (f.measured.clone(), f.proxy.clone()) else { return };
+        let fa = res.frames.get(&f.number).unwrap_or(&res.roll).clone();
+        let base = self.ring_base(i);
+        let variants = (0..SECTORS.len()).map(|k| plenka_roll::settings::ConvertArgs { balance: Some(moved(base, k, self.view.ring.step)), ..fa.clone() }).collect();
+        let frame = self.roll_frames().swap_remove(i);
+        let key = self.view.ring.key.fetch_add(1, Ordering::Relaxed) + 1;
+        let job = work::RingJob { item: Item { index: i, frame, measured, proxy }, k: self.item_of(i), roll: roll.clone(), variants, key };
+        let to = work::ToApp { tx: self.work.tx.clone(), ctx: ctx.clone(), cancel: Default::default() };
+        work::ring(job, self.view.ring.key.clone(), to);
+        let r = &mut self.view.ring;
+        (r.asked, r.failed) = (Some(want), None);
+        r.tiles.iter_mut().for_each(|t| *t = None);
+    }
+
+    /// A tile rendered (or not) for the ring asked as `key`.
+    pub(super) fn ring_tile(&mut self, ctx: &egui::Context, key: u64, slot: usize, result: Result<egui::ColorImage, String>) {
+        let r = &mut self.view.ring;
+        if key != r.key.load(Ordering::Relaxed) {
+            return;
+        }
+        match result {
+            Ok(image) => r.tiles[slot] = Some(ctx.load_texture(format!("ring-{slot}"), image, egui::TextureOptions::LINEAR)),
+            Err(e) => r.failed = Some(e),
+        }
+    }
+
+    /// The ring of frame `i`: the frame as it is in the middle, the
+    /// variants around it; a click on one takes its balance.
+    pub(super) fn ring_view(&mut self, ui: &mut egui::Ui, i: usize) {
+        self.ask_ring(&ui.ctx().clone(), i);
+        let room = ui.available_rect_before_wrap();
+        ui.allocate_rect(room, egui::Sense::hover());
+        let Some(center) = self.frames[i].texture.clone() else {
+            ui.put(room, egui::Spinner::new());
+            return;
+        };
+        // Tiles shaped as the frame, three across and three down: the
+        // middle one, and six on a hexagon around it.
+        let gap = 12.0;
+        let aspect = center.aspect_ratio();
+        let tw = ((room.width() - 4.0 * gap) / 3.0).min((room.height() - 4.0 * gap) / 3.0 * aspect).max(16.0);
+        let size = egui::vec2(tw, tw / aspect);
+        let (dx, dy) = (size.x + gap, size.y + gap);
+        let c = room.center();
+        let places = [egui::vec2(dx, 0.0), egui::vec2(dx / 2.0, -dy), egui::vec2(-dx / 2.0, -dy), egui::vec2(-dx, 0.0), egui::vec2(-dx / 2.0, dy), egui::vec2(dx / 2.0, dy)];
+        let painter = ui.painter_at(room);
+        let cell = egui::Rect::from_center_size(c, size);
+        egui::Image::new(&center).paint_at(ui, cell);
+        painter.rect_stroke(cell, 0.0, egui::Stroke::new(2.0, ui.visuals().selection.stroke.color), egui::StrokeKind::Outside);
+        let base = self.ring_base(i);
+        super::views::tag(&painter, cell.center_bottom() - egui::vec2(0.0, 6.0), egui::Align2::CENTER_BOTTOM, &balance_text(base));
+        let mut chosen = None;
+        for (k, (name, _)) in SECTORS.iter().enumerate() {
+            let rect = egui::Rect::from_center_size(c + places[k], size);
+            let resp = ui.interact(rect, ui.scope_id().with(("ring", k)), egui::Sense::click());
+            let label = t(name);
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+            match &self.view.ring.tiles[k] {
+                Some(tex) => {
+                    egui::Image::new(tex).paint_at(ui, rect);
+                }
+                None => {
+                    painter.rect_filled(rect, 0.0, egui::Color32::from_gray(if ui.visuals().dark_mode { 36 } else { 208 }));
+                    egui::Spinner::new().paint_at(ui, egui::Rect::from_center_size(rect.center(), egui::vec2(20.0, 20.0)));
+                }
+            }
+            if resp.hovered() {
+                painter.rect_stroke(rect, 0.0, egui::Stroke::new(2.0, ui.visuals().widgets.hovered.fg_stroke.color), egui::StrokeKind::Outside);
+            }
+            super::views::tag(&painter, rect.center_bottom() - egui::vec2(0.0, 6.0), egui::Align2::CENTER_BOTTOM, label);
+            let to = moved(base, k, self.view.ring.step);
+            if resp.on_hover_text(tr!("Click to take this color: {}", balance_text(to))).clicked() {
+                chosen = Some(to);
+            }
+        }
+        if let Some(e) = &self.view.ring.failed {
+            super::views::tag(&painter, room.center_top() + egui::vec2(0.0, 8.0), egui::Align2::CENTER_TOP, e);
+        }
+        if let Some(to) = chosen {
+            self.take_balance(i, to);
+        }
+    }
+
+    /// Frame `i`'s color becomes `to`: the frame's own balance or the
+    /// roll's (see [`App::ring_target`]).
+    fn take_balance(&mut self, i: usize, to: [f32; 3]) {
+        let target = self.ring_target(i);
+        let value = (target.is_some() || to != [0.0; 3]).then(|| toml::Value::String(format!("{},{},{}", to[0], to[1], to[2])));
+        self.set(target, "balance", value);
+        self.setting_changed("balance", target.map(|_| i));
+        self.say(match target {
+            Some(n) => tr!("frame {}: {}", n, balance_text(to)),
+            None => tr!("whole roll: {}", balance_text(to)),
+        });
+    }
+}
+
+/// The names translated, for `every_text_has_its_french`.
+#[cfg(test)]
+pub(super) fn texts() -> Vec<&'static str> {
+    SECTORS.iter().map(|s| s.0).collect()
+}
+
+/// A balance as the ring writes it: "R +0.1 G 0 B -0.1".
+fn balance_text(b: [f32; 3]) -> String {
+    let one = |v: f32| if v == 0.0 { "0".to_string() } else { format!("{v:+}") };
+    format!("R {} G {} B {}", one(b[0]), one(b[1]), one(b[2]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_step_keeps_the_brightness() {
+        for (k, (name, _)) in SECTORS.iter().enumerate() {
+            let b = moved([0.0; 3], k, 0.2);
+            let luma: f32 = b.iter().zip(LUMA).map(|(v, l)| v * l).sum();
+            assert!(luma.abs() < 0.006, "{name}: {b:?} {luma}");
+        }
+        // Opposite sectors undo each other.
+        assert_eq!(moved(moved([0.1, 0.0, -0.1], 4, 0.1), 1, 0.1), [0.1, 0.0, -0.1]);
+        assert_eq!(moved([0.0; 3], 4, 0.1), [-0.01, -0.01, 0.09]);
+        // Within the setting's range.
+        assert_eq!(moved([1.0, 0.0, 0.0], 0, 0.2)[0], 1.0);
+    }
+
+    #[test]
+    fn balance_as_text() {
+        assert_eq!(balance_text([0.1, 0.0, -0.07]), "R +0.1 G 0 B -0.07");
+    }
+}

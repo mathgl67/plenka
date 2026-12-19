@@ -37,6 +37,8 @@ pub enum Msg {
     Detail { index: usize, generation: u64, edge: Option<usize>, result: Result<Detail, String> },
     /// A frame's preview; generation 0 is the frame alone, before the roll.
     Preview { index: usize, generation: u64, image: egui::ColorImage, orient: Orient },
+    /// Variant `slot` of the ring-around asked as `key`.
+    RingTile { key: u64, slot: usize, result: Result<egui::ColorImage, String> },
     /// The export reached frame `index` of `count` in `pass`.
     ExportFrame { pass: Pass, index: usize, count: usize },
     /// The export finished: how dusty each frame is, where measured.
@@ -402,6 +404,36 @@ fn view_render(r: ViewRequest, kept: &mut Option<Kept>, asked: &Mutex<Asked>) ->
         Err(e) if superseded(&e) => None,
         r => Some(r),
     }
+}
+
+/// The ring-around's variants of a frame: `item` (index `k` in `roll`'s
+/// frames) rendered from its reduced copy with each of `variants` (its
+/// settings, a little changed), asked as `key`.
+pub struct RingJob {
+    pub item: Item,
+    pub k: usize,
+    pub roll: Arc<RollAnalysis>,
+    pub variants: Vec<ConvertArgs>,
+    pub key: u64,
+}
+
+/// Render the variants of `job`, sent one by one; stopped once `current`
+/// is another key.
+pub fn ring(job: RingJob, current: Arc<AtomicU64>, to: ToApp) {
+    std::thread::spawn(move || {
+        let report = Stale { current: &current, generation: job.key };
+        use rayon::prelude::*;
+        job.variants.par_iter().enumerate().for_each(|(slot, v)| {
+            if report.cancelled() {
+                return;
+            }
+            let frame = RollFrame { args: Some(v.clone()), ..job.item.frame.clone() };
+            match preview(&frame, job.k, &job.item.measured, &job.item.proxy, &job.roll, v, &report) {
+                Err(e) if e.downcast_ref::<Cancelled>().is_some() => {}
+                result => to.send(Msg::RingTile { key: job.key, slot, result: result.map(|(image, _)| image).map_err(|e| format!("{e:#}")) }),
+            }
+        });
+    });
 }
 
 /// Measure the frames (each with its index in the roll), a few at a time,

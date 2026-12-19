@@ -359,6 +359,11 @@ a library (the GUI is to use it too).
   from `App::changed`), drawn left of a split you drag; textures shared,
   nothing rendered again (each render carries its `work::Orient`, mirror
   and quarter turns: the before is drawn turned to the after's); cleared on another frame or when the view closes.
+  Ring (G, `ring.rs`): the frame's preview among six `balance` variants
+  (`ring::moved`, a step in stops made luminance-neutral), rendered from
+  its `Proxy` by `work::ring` (`Msg::RingTile`, a newer key stops it); a
+  click writes the roll's `balance`, or the frame's (`Target::Frame`, or
+  the frame has its own).
   eframe's storage keeps `Remembered`: recent rolls (the Recent menu),
   the scan's `Choices`, the language and the theme (`theme_toggle`, a
   painted sun or moon; the "?" menu also has the system's; `style` sets

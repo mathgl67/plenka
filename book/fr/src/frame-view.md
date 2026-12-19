@@ -36,6 +36,25 @@ les deux.
 **Prendre comme avant** fait de la vue telle qu'elle est maintenant le
 nouvel « avant ». Une autre vue recommence.
 
+## Anneau : la couleur à l'œil
+
+**Anneau** (<kbd>G</kbd>) montre la vue au milieu, entourée de six
+variantes : plus rouge, plus jaune, plus vert, plus cyan, plus bleu, plus
+magenta. Cliquez celle qui convient : sa couleur devient celle de la vue,
+et l'anneau recommence autour d'elle. Cliquez jusqu'à ce que le milieu
+soit juste.
+
+![L'anneau](images/15-fr-ring.png)
+*L'anneau : la vue au milieu, sa balance dessous.*
+
+- **pas** choisit de combien un clic déplace la couleur : 0,05, 0,1 ou
+  0,2 diaph.
+- Chaque pas garde la luminosité : ce qu'un canal gagne, les autres le
+  perdent. Deux clics opposés (plus bleu, puis plus jaune) s'annulent.
+- Un clic règle **Balance** : celle du rouleau entier, ou celle de la vue
+  quand **Vue N** est choisi dans les réglages ou que la vue a sa propre
+  balance.
+
 ## Négatif : le recadrage à la main
 
 **Négatif** (<kbd>N</kbd>) montre le négatif tel que numérisé et redressé,
