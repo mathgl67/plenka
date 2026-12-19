@@ -12,7 +12,9 @@
 //!    a ghost of the image. The infrared is divided by its median at each
 //!    visible density, measured on the frame itself.
 //! 2. **Background**: a wide local mean of the compensated infrared, taken
-//!    twice, the second time without the defects found the first time.
+//!    twice, the second time without the defects found the first time. The
+//!    holder is left out: its large opaque areas, and the thin band along
+//!    the sides of a scan framed tightly, with its soft shadow.
 //! 3. **Threshold**: a pixel is a defect seed when the infrared is
 //!    `threshold` below the background and also well outside the noise; it
 //!    grows into neighbours half as far below. Shape does not matter: hairs
@@ -126,6 +128,53 @@ fn compensate(ir: &[f32], vis_d: &[f32]) -> (Vec<f32>, f32) {
     (ir.par_iter().zip(vis_d).map(|(&v, &d)| v / med[bin(d)]).collect(), crosstalk)
 }
 
+/// Deepest holder band taken at a side of the scan, in mm: as far as the
+/// crop goes.
+const EDGE_DEPTH_MM: f64 = 2.5;
+/// Added to the band, in mm, for the soft edge of the holder's shadow.
+const EDGE_MARGIN_MM: f64 = 0.1;
+
+/// The holder along the sides of a scan framed tightly: a band too thin for
+/// the large opaque areas of [`defect_mask`], with the holder's soft shadow
+/// on the film beside it. From each side, each line is followed inward while
+/// the infrared stays under half the film's level, to at most
+/// [`EDGE_DEPTH_MM`], and no deeper than the median of the `k` lines on each
+/// side: a hair or a scratch touching the side does not open a way into the
+/// picture. The band then gets [`EDGE_MARGIN_MM`] more.
+fn holder_at_edges(ir: &[f32], w: usize, h: usize, dpi: f64, k: usize) -> Vec<bool> {
+    let mut outside = vec![false; w * h];
+    let mut film: Vec<f32> = ir.iter().step_by(7).copied().filter(|&v| v >= OPAQUE_IR).collect();
+    if film.is_empty() {
+        return outside;
+    }
+    let half = film.len() / 2;
+    let level = 0.5 * *film.select_nth_unstable_by(half, |a, b| a.total_cmp(b)).1;
+    let mm = |v: f64| (v / 25.4 * dpi).round() as usize;
+    let margin = mm(EDGE_MARGIN_MM).max(2);
+    // A side: `lines` lines of `len` pixels, `at(line, i)` the index of the
+    // i-th pixel from the side.
+    let mut side = |lines: usize, len: usize, at: &dyn Fn(usize, usize) -> usize| {
+        let cap = mm(EDGE_DEPTH_MM).min(len);
+        let runs: Vec<usize> = (0..lines).map(|l| (0..cap).take_while(|&i| ir[at(l, i)] < level).count()).collect();
+        for l in 0..lines {
+            let mut near = runs[l.saturating_sub(k)..(l + k + 1).min(lines)].to_vec();
+            let mid = near.len() / 2;
+            let median = *near.select_nth_unstable(mid).1;
+            let depth = runs[l].min(median);
+            if depth > 0 {
+                for i in 0..(depth + margin).min(len) {
+                    outside[at(l, i)] = true;
+                }
+            }
+        }
+    };
+    side(h, w, &|y, i| y * w + i);
+    side(h, w, &|y, i| y * w + w - 1 - i);
+    side(w, h, &|x, i| i * w + x);
+    side(w, h, &|x, i| (h - 1 - i) * w + x);
+    outside
+}
+
 /// Find defects in `ir` (0..1, w x h) at `dpi`. `vis` is the visible
 /// transmission (one channel or the mean), used for the crosstalk.
 pub fn defect_mask(ir: &[f32], vis: &[f32], w: usize, h: usize, dpi: f64, p: &IceParams) -> IceReport {
@@ -138,7 +187,9 @@ pub fn defect_mask(ir: &[f32], vis: &[f32], w: usize, h: usize, dpi: f64, p: &Ic
     // Outside the film: large areas opaque to infrared (the holder). They
     // hold no defects and stay out of the background.
     let opaque: Vec<f32> = ir.par_iter().map(|&v| if v < OPAQUE_IR { 1.0 } else { 0.0 }).collect();
-    let outside: Vec<bool> = box_mean_vec(opaque, w, h, r).par_iter().map(|&m| m > 0.3).collect();
+    let edges = holder_at_edges(ir, w, h, dpi, r);
+    let outside: Vec<bool> = box_mean_vec(opaque, w, h, r).par_iter().zip(&edges).map(|(&m, &e)| m > 0.3 || e).collect();
+    drop(edges);
 
     // Background, first pass (film only), and noise from the residual.
     let film: Vec<f32> = outside.par_iter().map(|&o| if o { 0.0 } else { 1.0 }).collect();
@@ -226,6 +277,37 @@ mod tests {
         }
         let rep = defect_mask(&ir, &vis, w, h, 2400.0, &IceParams { dilate: 0, ..Default::default() });
         assert_eq!(rep.defect_pixels, 0);
+    }
+
+    /// A frame scanned tightly: a few pixels of holder at two sides, with
+    /// its soft shadow on the film, and a hair from a side into the picture.
+    #[test]
+    fn a_thin_holder_band_is_not_a_defect_but_a_hair_from_it_is() {
+        let (w, h) = (300, 400);
+        let mut ir = vec![0.8f32; w * h];
+        let vis = vec![0.5f32; w * h];
+        // The holder's soft shadow, then the film (as on a V700 scan).
+        let profile = [0.02, 0.03, 0.05, 0.1, 0.2, 0.3, 0.3, 0.32, 0.4, 0.55, 0.7, 0.76];
+        for y in 0..h {
+            for (i, &v) in profile.iter().enumerate() {
+                ir[y * w + i] = v;
+            }
+        }
+        for x in 0..w {
+            for (i, &v) in profile.iter().enumerate() {
+                ir[i * w + x] = ir[i * w + x].min(v);
+            }
+        }
+        // A hair from the left side, two lines thick, along 200 pixels.
+        for x in 0..200 {
+            ir[300 * w + x] = 0.1;
+            ir[301 * w + x] = 0.1;
+        }
+        let rep = defect_mask(&ir, &vis, w, h, 2400.0, &IceParams { dilate: 0, ..Default::default() });
+        assert!(rep.mask[150 * w..299 * w].iter().all(|&m| m == 0), "the holder band at the left side");
+        assert!(rep.mask[..30 * w].iter().all(|&m| m == 0), "the holder band at the top");
+        assert_eq!(rep.mask[300 * w + 100], 255, "the hair");
+        assert_eq!(rep.mask[301 * w + 199], 255, "its end");
     }
 
     #[test]
