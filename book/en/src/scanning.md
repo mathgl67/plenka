@@ -35,16 +35,18 @@ plenka scan-frames --film color --ice -o 2026-014/ --convert --contact-sheet
 
 ## Files written
 
-`-o` is a prefix, or a directory (ending with `/`, or existing) that holds
-the roll: `-o 2026-014/` writes `2026-014/2026-014-01.tiff`… Put the
-roll's `roll.toml` there too.
+`-o` is a directory (ending with `/`, or existing) that holds the roll:
+`-o 2026-014/` writes `2026-014/01.tiff`, `02.tiff`… The folder is the
+roll: its name is not repeated in the scans'. Put the roll's `roll.toml`
+there too. `-o` can also be a prefix, `-o roll1` writing `roll1-01.tiff`…;
+a folder whose scans have a prefix goes on with it.
 
 | File | Content |
 |---|---|
-| `<prefix>-preview.tiff`, `-preview-frames.tiff` | the preview, and the frames found drawn on it (`-preview-NN` for a batch starting at frame NN) |
-| `<prefix>-NN.tiff` | each frame, linear 16-bit: the raw scan to keep |
-| `<prefix>-NN-ir.tiff` | its infrared pass (`--ice`) |
-| `<prefix>-NN-positive.tiff` | the positive (`--convert`; `.jpg`/`.dng` with `--format`) |
+| `preview.tiff`, `preview-frames.tiff` | the preview, and the frames found drawn on it (`preview-NN` for a batch starting at frame NN) |
+| `NN.tiff` | each frame, linear 16-bit: the raw scan to keep |
+| `NN-ir.tiff` | its infrared pass (`--ice`) |
+| `NN-positive.tiff` | the positive (`--convert`; `.jpg`/`.dng` with `--format`) |
 
 ## Options
 

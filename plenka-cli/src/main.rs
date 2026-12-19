@@ -47,10 +47,10 @@ enum Command {
     },
     /// Convert scans (linear TIFFs) to positives: negatives, B&W or color, and slides
     Convert {
-        /// Linear scans; several are converted as one roll.
-        /// <name>-ir.tiff next to a color scan is used as its infrared pass;
-        /// files named *-ir.tiff, *-positive.* or *-positive-<PX>.* are
-        /// skipped
+        /// Linear scans, or a roll's folder (its frame scans); several are
+        /// converted as one roll. <name>-ir.tiff next to a color scan is used
+        /// as its infrared pass; previews and files named *-ir.tiff,
+        /// *-positive.* or *-positive-<PX>.* are skipped
         #[arg(required = true)]
         inputs: Vec<PathBuf>,
         /// Output file, or with several inputs a directory, where each

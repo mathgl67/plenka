@@ -176,7 +176,8 @@ pub struct ScanFramesArgs {
     pub device: DeviceArgs,
     /// Output prefix: files are <prefix>-01.tiff, <prefix>-02.tiff, ...
     /// A directory (an existing one, or ending with /, created if needed)
-    /// holds the roll: dir/<dir name>-01.tiff, ...
+    /// holds the roll: dir/01.tiff, dir/02.tiff, ... (a roll begun with
+    /// a prefix there goes on with it)
     #[arg(short, long, default_value = "frame")]
     pub output: String,
     /// Only preview and detect, do not scan the frames

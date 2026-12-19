@@ -115,7 +115,7 @@ plenka scan-frames --film color --ice -o roll1/
 plenka scan-frames --film color --ice -o roll1/ --convert --contact-sheet
 
 # Convert again later, without scanning
-plenka convert roll1/roll1-[0-9]*.tiff -o roll1/positives/
+plenka convert roll1/ -o roll1/positives/
 ```
 
 ## When the scanner does not answer

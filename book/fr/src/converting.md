@@ -4,15 +4,17 @@ Les scans linéaires gardent tout : un rouleau peut être converti à
 nouveau à tout moment, sans numériser :
 
 ```sh
-plenka convert rouleau1/rouleau1-[0-9]*.tiff -o rouleau1/positives/
-plenka convert rouleau1/rouleau1-[0-9]*.tiff -o positifs/ --format jpeg
+plenka convert rouleau1/ -o rouleau1/positives/
+plenka convert rouleau1/ -o positifs/ --format jpeg
+plenka convert rouleau1/03.tiff -o vue3.jpg
 ```
 
-- Avec plusieurs scans, `-o` est un dossier ; avec un seul, un nom de
-  fichier (`-o photo.jpg` choisit le JPEG).
+- Le dossier d'un rouleau vaut pour ses scans de vues. Avec plusieurs
+  scans, `-o` est un dossier ; avec un seul, un nom de fichier
+  (`-o photo.jpg` choisit le JPEG).
 - `<nom>-ir.tiff` à côté d'un scan sert de passe infrarouge (`--no-ice`
-  pour s'en passer). Les passes infrarouges et les positifs sont ignorés,
-  mais pas les aperçus : `rouleau1-[0-9]*.tiff` ne prend que les vues.
+  pour s'en passer). Les passes infrarouges, les aperçus et les positifs
+  sont ignorés : `rouleau1/*.tiff` ne prend que les vues.
 - Le [`plenka.toml`](settings-file.md) du rouleau est lu s'il est là : les
   réglages faits dans l'interface s'appliquent.
 

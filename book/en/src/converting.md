@@ -4,15 +4,16 @@ The linear scans hold everything, so a roll can be converted again at any
 time, without scanning:
 
 ```sh
-plenka convert roll1/roll1-[0-9]*.tiff -o roll1/positives/
-plenka convert roll1/roll1-[0-9]*.tiff -o positives/ --format jpeg
+plenka convert roll1/ -o roll1/positives/
+plenka convert roll1/ -o positives/ --format jpeg
+plenka convert roll1/03.tiff -o frame3.jpg
 ```
 
-- With several scans, `-o` is a directory; with one, a file name
-  (`-o photo.jpg` picks JPEG).
+- A roll's folder stands for its frame scans. With several scans, `-o` is
+  a directory; with one, a file name (`-o photo.jpg` picks JPEG).
 - `<name>-ir.tiff` next to a scan is used as its infrared pass (`--no-ice`
-  to skip it). Infrared passes and positives are skipped, but not the
-  previews: `roll1-[0-9]*.tiff` takes the frames only.
+  to skip it). Infrared passes, previews and positives are skipped:
+  `roll1/*.tiff` takes the frames only.
 - The roll's [`plenka.toml`](settings-file.md) is read if it is there:
   the settings made in the interface apply.
 

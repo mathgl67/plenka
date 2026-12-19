@@ -258,7 +258,7 @@
 "Scan {} frames" = "Numériser {} vues"
 "Scanning" = "Numérisation"
 "scanning frame {} of {}, {} %" = "numérisation de la vue {} sur {}, {} %"
-"Scans: {0}-01.tiff, {0}-02.tiff… in {1}" = "Scans : {0}-01.tiff, {0}-02.tiff… dans {1}"
+"Scans: {0}, {1}… in {2}" = "Scans : {0}, {1}… dans {2}"
 "Select a frame for its own settings." = "Sélectionner une vue pour ses réglages propres."
 "Select a frame for what is known about it." = "Sélectionner une vue pour ses informations."
 "Set as before" = "Prendre comme avant"

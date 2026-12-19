@@ -1,7 +1,7 @@
 # The interface
 
 ```sh
-plenka-gui 2026-014/     # a folder of scans: 2026-014-01.tiff, 2026-014-02.tiff…
+plenka-gui 2026-014/     # a folder of scans: 01.tiff, 02.tiff…
 plenka-gui               # no folder: the Scan screen, for a new roll
 ```
 

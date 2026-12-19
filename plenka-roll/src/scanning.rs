@@ -5,7 +5,7 @@
 
 use crate::convert::{convert_roll, infrared_defects, report_dirt, Dirt, RollFrame};
 use crate::device::{select, session};
-use crate::files::{frame_number, ir_path, roll_prefix, scanned_frames};
+use crate::files::{frame_number, ir_path, prefix_dir, roll_file, roll_prefix, scanned_frames};
 use crate::imageops::{plane, reduce, to_gray};
 use crate::output::{write_annotated, write_scan, write_tiff};
 use crate::settings::{AreaMm, ConvertArgs, DetectArgs, FilmArg, FilmSourceArg, FirstArg, GammaArg, ModeArg, OutFormat, ScanArgs, RollFilm, ScanFramesArgs, SourceArg};
@@ -335,7 +335,7 @@ impl Preview {
 pub fn preview(s: &mut dyn Scanner, a: &ScanFramesArgs, prefix: &str, batch: &str, r: &dyn Report) -> Result<Preview> {
     r.line(format!("Preview at {} dpi...", a.preview_resolution));
     let image = s.scan_image(&preview_request(a), &mut |_, _| !r.cancelled())?.ok_or(Cancelled)?;
-    let path = PathBuf::from(format!("{prefix}-preview{batch}.tiff"));
+    let path = roll_file(prefix, &format!("preview{batch}.tiff"));
     write_tiff(&image, &path)?;
     // Detection is tuned for 100 dpi: a finer preview is reduced for it.
     let reduced;
@@ -347,7 +347,7 @@ pub fn preview(s: &mut dyn Scanner, a: &ScanFramesArgs, prefix: &str, batch: &st
     };
     let detection = frames_in(small, &a.detect);
     frame_lines(&detection, small.resolution as f64).into_iter().for_each(|l| r.line(l));
-    let annotated = PathBuf::from(format!("{prefix}-preview{batch}-frames.tiff"));
+    let annotated = roll_file(prefix, &format!("preview{batch}-frames.tiff"));
     write_annotated(small, &detection, &annotated)?;
     // On the glass, no opaque holder reads the scanner's black.
     let holder = a.source == FilmSourceArg::Holder;
@@ -371,7 +371,7 @@ pub struct ScannedFrame {
 }
 
 /// Scan the frame at `area` (mm in the holder) to `path` (its number on
-/// the roll is in the name: `<roll>-NN.tiff`), with its infrared pass and
+/// the roll is in the name: `NN.tiff`, `<roll>-NN.tiff`), with its infrared pass and
 /// its dust measured (`--ice`; `conv` for the thresholds); [`Cancelled`]
 /// when `r` stops it. `scanner`: the model name recorded in the TIFF.
 pub fn scan_frame(
@@ -419,7 +419,7 @@ pub fn scan_frame(
 /// interface do not invert them: in a roll's own folder (`-o dir/`), as
 /// elsewhere other rolls may lie next to the scans.
 fn keep_film(a: &ScanFramesArgs, prefix: &str, r: &dyn Report) -> Result<()> {
-    let dir = std::path::Path::new(prefix).parent().unwrap_or(std::path::Path::new(""));
+    let dir = prefix_dir(prefix);
     if !(a.output.ends_with(['/', '\\']) || std::path::Path::new(&a.output).is_dir()) {
         r.line("note: to convert these slides later, give `convert` --film slide".to_string());
         return Ok(());
@@ -451,7 +451,7 @@ pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option
         FirstArg::Next => earlier.last().map_or(1, |(n, _)| n + 1),
     };
     let batch = if first > 1 { format!("-{first:02}") } else { String::new() };
-    let frame_path = |n: u32| PathBuf::from(format!("{prefix}-{n:02}.tiff"));
+    let frame_path = |n: u32| roll_file(prefix, &format!("{n:02}.tiff"));
     let preview = preview(s, a, prefix, &batch, r)?;
     if preview.detection.frames.is_empty() {
         bail!("no frames found; check {}", preview.annotated.display());
@@ -475,7 +475,7 @@ pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option
     if first > 1 {
         r.line(format!("Frames {first} to {} of the roll", first + areas.len() as u32 - 1));
     }
-    let positive = |n: u32| PathBuf::from(format!("{prefix}-{n:02}-positive.{}", conv.format.unwrap_or(OutFormat::Tiff).ext()));
+    let positive = |n: u32| roll_file(prefix, &format!("{n:02}-positive.{}", conv.format.unwrap_or(OutFormat::Tiff).ext()));
     // With --convert, the roll is converted whole: the earlier batches too.
     let mut scanned: Vec<RollFrame> = Vec::new();
     if a.convert {
@@ -673,8 +673,9 @@ mod tests {
 
     #[test]
     fn a_roll_in_two_batches() {
+        // A roll's folder: the generic names.
         let d = tmp_dir("batches");
-        let prefix = d.join("roll").display().to_string();
+        let prefix = format!("{}/", d.display());
         let run = |extra: &[&str]| {
             let a = scan_frames_args(&[&["--film", "color", "-r", "100", "-o", &prefix][..], extra].concat());
             scan_frames_with(&mut Esci::new(MockTransport::new(batch_script(&a))), &a, None, &crate::progress::Stderr)
@@ -683,18 +684,19 @@ mod tests {
         assert_eq!(scanned_frames(&prefix).iter().map(|f| f.0).collect::<Vec<_>>(), [1, 2]);
         // A number that would overwrite the first batch: refused.
         let err = run(&["--first", "1"]).unwrap_err().to_string();
-        assert!(err.contains("roll-01.tiff already exists"), "{err}");
+        assert!(err.contains("01.tiff already exists"), "{err}");
         // The same command again is the next batch: it goes on from 3,
         // keeps its own preview, and --convert takes the whole roll.
         run(&["--convert"]).unwrap();
         assert_eq!(scanned_frames(&prefix).iter().map(|f| f.0).collect::<Vec<_>>(), [1, 2, 3, 4]);
         for name in ["preview", "preview-03", "preview-03-frames", "01-positive", "02-positive", "03-positive", "04-positive"] {
-            assert!(d.join(format!("roll-{name}.tiff")).exists(), "{name}");
+            assert!(d.join(format!("{name}.tiff")).exists(), "{name}");
         }
         // A number works too, and is checked.
-        assert!(run(&["--first", "4"]).unwrap_err().to_string().contains("roll-04.tiff"));
+        assert!(run(&["--first", "4"]).unwrap_err().to_string().contains("04.tiff"));
         run(&["--first", "11", "--dry-run"]).unwrap();
-        assert!(d.join("roll-preview-11.tiff").exists());
+        assert!(d.join("preview-11.tiff").exists());
+        assert_eq!(crate::files::roll_scans(&d).len(), 4);
         assert!(crate::testcli::ScanFrames::try_parse_from(["plenka", "--first", "0"]).is_err());
     }
 

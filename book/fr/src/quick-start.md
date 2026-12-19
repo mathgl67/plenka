@@ -38,7 +38,7 @@ plenka scan-frames --film color --ice -o 2026-014/ --convert --contact-sheet
 `--convert` sur le dernier lot convertit tout le rouleau d'un coup
 (convertissez à la fin seulement, pour que le rouleau soit analysé
 ensemble). Les positifs sont écrits à côté des scans, en
-`2026-014-01-positive.tiff`…
+`01-positive.tiff`…
 
 Autres films :
 

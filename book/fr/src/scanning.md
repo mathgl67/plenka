@@ -36,16 +36,19 @@ plenka scan-frames --film color --ice -o 2026-014/ --convert --contact-sheet
 
 ## Fichiers écrits
 
-`-o` est un préfixe, ou un dossier (finissant par `/`, ou existant) qui
-contient le rouleau : `-o 2026-014/` écrit `2026-014/2026-014-01.tiff`…
-Mettez-y aussi le `roll.toml` du rouleau.
+`-o` est un dossier (finissant par `/`, ou existant) qui contient le
+rouleau : `-o 2026-014/` écrit `2026-014/01.tiff`, `02.tiff`… Le dossier
+est le rouleau : son nom n'est pas répété dans celui des scans. Mettez-y
+aussi le `roll.toml` du rouleau. `-o` peut aussi être un préfixe,
+`-o rouleau1` écrivant `rouleau1-01.tiff`… ; un dossier dont les scans ont
+un préfixe continue avec lui.
 
 | Fichier | Contenu |
 |---|---|
-| `<préfixe>-preview.tiff`, `-preview-frames.tiff` | l'aperçu, et les vues trouvées dessinées dessus (`-preview-NN` pour un lot commençant à la vue NN) |
-| `<préfixe>-NN.tiff` | chaque vue, linéaire 16 bits : le scan brut à garder |
-| `<préfixe>-NN-ir.tiff` | sa passe infrarouge (`--ice`) |
-| `<préfixe>-NN-positive.tiff` | le positif (`--convert` ; `.jpg`/`.dng` avec `--format`) |
+| `preview.tiff`, `preview-frames.tiff` | l'aperçu, et les vues trouvées dessinées dessus (`preview-NN` pour un lot commençant à la vue NN) |
+| `NN.tiff` | chaque vue, linéaire 16 bits : le scan brut à garder |
+| `NN-ir.tiff` | sa passe infrarouge (`--ice`) |
+| `NN-positive.tiff` | le positif (`--convert` ; `.jpg`/`.dng` avec `--format`) |
 
 ## Options
 

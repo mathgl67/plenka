@@ -195,7 +195,7 @@ impl ScanScreen {
         if self.running.is_some() {
             return self.running.clone();
         }
-        let prefix = name_prefix(self.folder.as_deref()?)?;
+        let prefix = plenka_roll::files::folder_prefix(self.folder.as_deref()?);
         let first = plenka_roll::files::scanned_frames(&prefix).last().map_or(1, |(n, _)| n + 1);
         Some((prefix, first))
     }
@@ -634,23 +634,17 @@ pub fn pick_folder(from: &str) -> Option<PathBuf> {
     dialog.pick_folder()
 }
 
-/// `<folder>/<name>`, as `roll_prefix` gives it, without creating the
-/// folder.
-fn name_prefix(dir: &Path) -> Option<String> {
-    let name = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf()).file_name()?.to_string_lossy().into_owned();
-    Some(dir.join(name).display().to_string())
-}
-
 /// Where the scans of the roll in `dir` go, in words: the files' names,
 /// the folder (created when missing), and the frame this batch starts at.
 fn destination(dir: &Path) -> String {
     let dir = if dir.is_absolute() { dir.to_path_buf() } else { std::env::current_dir().map(|c| c.join(dir)).unwrap_or_else(|_| dir.to_path_buf()) };
-    let name = dir.canonicalize().unwrap_or_else(|_| dir.clone()).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let mut lines = vec![tr!("Scans: {0}-01.tiff, {0}-02.tiff… in {1}", name, dir.display())];
+    let prefix = plenka_roll::files::folder_prefix(&dir);
+    let name = |n: &str| plenka_roll::files::roll_file(&prefix, n).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut lines = vec![tr!("Scans: {0}, {1}… in {2}", name("01.tiff"), name("02.tiff"), dir.display())];
     if !dir.exists() {
         lines.push(tr!("The folder is created.").into());
     } else {
-        let earlier = plenka_roll::files::scanned_frames(&dir.join(&name).display().to_string());
+        let earlier = plenka_roll::files::scanned_frames(&prefix);
         if let Some((last, _)) = earlier.last() {
             lines.push(tr!("{} scans there already: this batch starts at frame {}.", earlier.len(), last + 1));
         }

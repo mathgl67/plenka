@@ -378,9 +378,9 @@ fn a_roll_scanned_from_the_interface() {
     // The roll opens on the light table at the first frame; the second
     // joins it as it is scanned.
     wait(&mut h, "the scan", |a| a.screen == Screen::Roll && a.frames.len() == 2 && !a.scan.busy());
-    let name = d.file_name().unwrap().to_string_lossy().into_owned();
-    assert!(d.join(format!("{name}-01.tiff")).exists() && d.join(format!("{name}-preview-frames.tiff")).exists());
-    let meta = plenka_roll::tiff::read_meta(&d.join(format!("{name}-02.tiff"))).unwrap();
+    // The generic names in a new roll.
+    assert!(d.join("01.tiff").exists() && d.join("preview-frames.tiff").exists());
+    let meta = plenka_roll::tiff::read_meta(&d.join("02.tiff")).unwrap();
     assert!((meta.position_mm.unwrap().1 - areas[1].1).abs() < 1e-6);
     let settings = SettingsFile::load(&d.join(FILE_NAME)).unwrap();
     assert!(settings.roll.get("black").and_then(|v| v.as_str()).is_some_and(|b| b.starts_with("0.0010")), "{:?}", settings.roll);

@@ -4,7 +4,7 @@ Une planche contact est une page A4 du rouleau, en PDF, à imprimer et à
 ranger avec les négatifs.
 
 ```sh
-plenka convert rouleau1/rouleau1-[0-9]*.tiff -o rouleau1/positives/ --contact rouleau1/planche.pdf
+plenka convert rouleau1/ -o rouleau1/positives/ --contact rouleau1/planche.pdf
 plenka scan-frames --film color --ice -o rouleau1/ --convert --contact-sheet
 ```
 

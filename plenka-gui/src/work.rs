@@ -539,7 +539,7 @@ pub fn linear_image(img: &plenka_epson::esci::job::Image) -> egui::ColorImage {
     egui::ColorImage::from_rgb([img.width as usize, img.height as usize], &rgb)
 }
 
-/// Scan the holder's preview (written as `<prefix>-preview<batch>.tiff`
+/// Scan the holder's preview (written as `preview<batch>.tiff` under `prefix`
 /// with its annotated copy) and find the frames.
 pub fn scan_preview(open: Opener, a: ScanFramesArgs, prefix: String, batch: String, to: ToApp) {
     std::thread::spawn(move || {
@@ -553,11 +553,11 @@ pub fn scan_preview(open: Opener, a: ScanFramesArgs, prefix: String, batch: Stri
 }
 
 /// Scan `areas` (mm in the holder) as frames `first`, `first + 1`… of the
-/// roll at `prefix` (`<prefix>-NN.tiff`), never over an earlier scan.
+/// roll at `prefix` (`files::roll_file`), never over an earlier scan.
 pub fn scan_frames(open: Opener, a: ScanFramesArgs, areas: Vec<AreaMm>, first: u32, prefix: String, to: ToApp) {
     std::thread::spawn(move || {
         let result = (|| {
-            let path = |i: usize| std::path::PathBuf::from(format!("{prefix}-{:02}.tiff", first + i as u32));
+            let path = |i: usize| plenka_roll::files::roll_file(&prefix, &format!("{:02}.tiff", first + i as u32));
             if let Some(p) = (0..areas.len()).map(path).find(|p| p.exists()) {
                 anyhow::bail!("{} already exists", p.display());
             }

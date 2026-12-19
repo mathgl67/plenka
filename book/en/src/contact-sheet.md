@@ -4,7 +4,7 @@ A contact sheet is one A4 page of the roll, in PDF, to print and file with
 the negatives.
 
 ```sh
-plenka convert roll1/roll1-[0-9]*.tiff -o roll1/positives/ --contact roll1/sheet.pdf
+plenka convert roll1/ -o roll1/positives/ --contact roll1/sheet.pdf
 plenka scan-frames --film color --ice -o roll1/ --convert --contact-sheet
 ```
 

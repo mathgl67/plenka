@@ -922,13 +922,17 @@ pub fn extra_path(positive: &Path, e: &Extra) -> PathBuf {
     positive.with_file_name(format!("{stem}-{}.{}", e.long_edge, e.format.ext()))
 }
 
-/// `plenka convert`: the scans (skipping `*-ir` and `*-positive` files) as
-/// one roll, each with the infrared pass found next to it unless `no_ice`.
+/// `plenka convert`: the scans (a folder: its frame scans; skipping
+/// previews, `*-ir` and `*-positive` files) as one roll, each with the infrared pass found next to it unless `no_ice`.
 /// `film`: negatives or slides, over the file's. `given`: the options given on the command line, over the roll's
 /// settings file if there is one.
 pub fn convert_files(inputs: Vec<PathBuf>, output: PathBuf, no_ice: bool, film: Option<RollFilm>, args: &ConvertArgs, given: &Layer, r: &dyn Report) -> Result<()> {
     let stem = |p: &PathBuf| p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let inputs: Vec<PathBuf> = inputs.into_iter().filter(|p| files::is_scan(p)).collect();
+    let inputs: Vec<PathBuf> = inputs
+        .into_iter()
+        .flat_map(|p| if p.is_dir() { files::roll_scans(&p).into_iter().map(|(_, s)| s).collect() } else { vec![p] })
+        .filter(|p| files::is_scan(p))
+        .collect();
     if inputs.len() > 1 && !output.is_dir() {
         bail!("with several inputs, -o must be an existing directory");
     }
@@ -1223,7 +1227,9 @@ mod tests {
         assert!(rises(&out.join("r-01-positive.tiff")));
         let by_option = tiff::read(&out.join("r-02-positive.tiff")).unwrap().data;
         std::fs::write(d.join("plenka.toml"), "film = \"slide\"\nrotate = \"0\"\n").unwrap();
-        convert_files(scans(), out.clone(), true, None, &a, &given, &Stderr).unwrap();
+        // The roll's folder for its scans.
+        std::fs::remove_file(out.join("r-02-positive.tiff")).unwrap();
+        convert_files(vec![d.to_path_buf()], out.clone(), true, None, &a, &given, &Stderr).unwrap();
         assert_eq!(tiff::read(&out.join("r-02-positive.tiff")).unwrap().data, by_option);
         // The option over the file.
         convert_files(scans(), out.clone(), true, Some(RollFilm::Negative), &a, &given, &Stderr).unwrap();

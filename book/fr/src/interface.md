@@ -1,7 +1,7 @@
 # L'interface
 
 ```sh
-plenka-gui 2026-014/     # un dossier de scans : 2026-014-01.tiff, 2026-014-02.tiff…
+plenka-gui 2026-014/     # un dossier de scans : 01.tiff, 02.tiff…
 plenka-gui               # sans dossier : l'écran Numériser, pour un nouveau rouleau
 ```
 

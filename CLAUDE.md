@@ -192,9 +192,11 @@ a library (the GUI is to use it too).
   dpi (scanned at 400, 1600, 3200 or 6400, reduced; infrared at 3200), its firmware kept in the user's
   configuration folder and sent when missing, refusals before anything
   moves (`check`; `scanning::check_areas` for a roll's frames).
-- **`files.rs`:** a roll's file names: `-NN` scans, `-ir` passes,
-  positives and previews told apart (`is_scan`), `frame_number`,
-  `roll_scans`, `roll_prefix`.
+- **`files.rs`:** a roll's file names: the folder is the roll, its scans
+  `NN.tiff` (older rolls `<name>-NN.tiff`, kept for their next batches:
+  `folder_prefix`; a prefix ending with a separator is a folder,
+  `roll_file`), `-ir` passes, positives and previews told apart
+  (`is_scan`), `frame_number`, `roll_scans`, `roll_prefix`.
 - **`convert.rs`:** `convert_roll`, a two-pass roll conversion: analyse
   every frame, then render. It returns per-frame `Dirt` for the
   dusty-frame warnings. Its steps are public for the GUI:

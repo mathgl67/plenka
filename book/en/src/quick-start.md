@@ -33,7 +33,7 @@ plenka scan-frames --film color --ice -o 2026-014/ --convert --contact-sheet
 
 `--convert` on the last batch converts the whole roll at once (convert at
 the end only, so the roll is analysed together). The positives are written
-next to the scans, as `2026-014-01-positive.tiff`…
+next to the scans, as `01-positive.tiff`…
 
 Other films:
 
