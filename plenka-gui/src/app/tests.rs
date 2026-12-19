@@ -1052,8 +1052,8 @@ fn the_history_menu() {
         assert!(h.query_by_label("Keep").is_some(), "the menu opens");
     };
     open(&mut h);
+    // Its age is told too (`age`, tested alone: a slow run makes it "1 min ago").
     h.get_by_label("opened");
-    h.get_by_label("just now");
     // A change from elsewhere closes it.
     h.get_all(exposure()).next().unwrap().set_value_accesskit(1.5);
     h.run_steps(3);
@@ -1278,5 +1278,136 @@ fn the_light_table_s_frame_menu_and_a_dusty_frame() {
     h.get_by_label("Reset frame").click();
     h.run_steps(2);
     assert!(!h.state().settings.frames.contains_key(&2));
+    settle(&mut h);
+}
+
+/// The roll's exposure: auto unticked (the value kept), ticked again,
+/// moved by hand; a setting's reset button; a frame's exposure
+/// moved; a light dust note.
+#[test]
+fn exposure_by_hand_and_settings_reset() {
+    let d = synthetic_roll("reset", 2);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1400.0));
+    settle(&mut h);
+    let roll = |h: &Harness<'_, App>, k: &str| h.state().settings.roll.get(k).cloned();
+    let auto = || By::new().role(Role::CheckBox).label("auto").include_labels();
+    h.get(auto()).click();
+    h.run_steps(2);
+    assert!(roll(&h, "exposure").is_some());
+    h.get(auto()).click();
+    h.run_steps(2);
+    assert!(roll(&h, "exposure").is_none());
+    let exposure = || By::new().role(Role::Slider).label("Exposure");
+    h.get_all(exposure()).next().unwrap().set_value_accesskit(1.25);
+    h.run_steps(2);
+    assert_eq!(roll(&h, "exposure").and_then(|v| v.as_float()), Some(1.25));
+    h.get(auto()).click();
+    h.run_steps(2);
+    assert!(roll(&h, "exposure").is_none());
+    // Contrast set, then reset.
+    let contrast = || By::new().role(Role::Slider).label("Contrast");
+    h.get_all(contrast()).next().unwrap().set_value_accesskit(0.3);
+    h.run_steps(2);
+    assert!(roll(&h, "contrast").is_some());
+    // The reset on its row (crop has one too).
+    let y = h.get_all(contrast()).next().unwrap().rect().center().y;
+    h.get_all_by_label("reset").min_by_key(|n| (n.rect().center().y - y).abs() as i32).unwrap().click();
+    h.run_steps(2);
+    assert!(roll(&h, "contrast").is_none());
+    assert!(roll(&h, "crop").is_some());
+    settle(&mut h);
+
+    // Frame 1: a little dust, its own exposure moved.
+    h.state_mut().frames[0].dirt = Some(plenka_roll::convert::Dirt::Infrared(0.01));
+    h.state_mut().selected = Some(0);
+    h.run_steps(2);
+    h.get_by_label("Frame 1").click();
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("clean the film").is_none());
+    h.get_by_label_contains("dust: ");
+    h.get_all(exposure()).last().unwrap().set_value_accesskit(-0.5);
+    h.run_steps(2);
+    assert_eq!(h.state().settings.frames[&1].get("exposure").and_then(|v| v.as_float()), Some(-0.5));
+    settle(&mut h);
+}
+
+/// The frame view's buttons and keys: previous and next, N for the
+/// negative, C to compare, Set as before, Fit, Escape; closed when no
+/// frame is selected.
+#[test]
+fn the_frame_view_s_buttons_and_keys() {
+    let d = synthetic_roll("view-keys", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().selected = Some(1);
+    h.state_mut().view.open = true;
+    h.run_steps(2);
+    h.get_by_label("‹").click();
+    h.run_steps(2);
+    assert_eq!(h.state().selected, Some(0));
+    h.get_by_label("›").click();
+    h.run_steps(2);
+    assert_eq!(h.state().selected, Some(1));
+    h.key_press(egui::Key::N);
+    h.run_steps(2);
+    assert!(h.state().view.look.scan);
+    h.key_press(egui::Key::N);
+    h.run_steps(2);
+    assert!(!h.state().view.look.scan);
+    h.key_press(egui::Key::C);
+    h.run_steps(2);
+    assert!(h.state().view.compare);
+    settle(&mut h);
+    h.get_by_label("Set as before").click();
+    h.get_by_label("Fit").click();
+    h.run_steps(2);
+    h.key_press(egui::Key::C);
+    h.run_steps(2);
+    assert!(!h.state().view.compare);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(!h.state().view.open);
+    h.state_mut().view.open = true;
+    h.state_mut().selected = None;
+    h.run_steps(2);
+    assert!(!h.state().view.open);
+    settle(&mut h);
+}
+
+/// An export stopped: told as failed, in the report too; the report keeps
+/// its last 500 lines; dust counted in specks.
+#[test]
+fn an_export_stopped_and_a_long_report() {
+    let d = synthetic_roll("export-stopped", 3);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    // An export under way (set here: a small roll is exported before Stop
+    // could be clicked), stopped, then told it failed.
+    let cancel = Arc::new(AtomicBool::new(false));
+    h.state_mut().export = Some(Export { cancel: cancel.clone(), pass: Pass::Render, at: 1, count: 3, done: None });
+    h.run_steps(2);
+    h.get_by_label("Stop").click();
+    h.run_steps(2);
+    assert!(cancel.load(Ordering::Relaxed));
+    h.state().tx.send(Msg::ExportDone(Err("Cancelled".into()))).unwrap();
+    h.run_steps(2);
+    let done = h.state().export.as_ref().and_then(|e| e.done.clone());
+    assert!(matches!(done, Some(Err(_))), "{done:?}");
+    h.run_steps(2);
+    h.get_by_label("export failed (see the report)");
+    assert!(h.state().log.iter().any(|l| l.starts_with("export: ")), "{:?}", h.state().log);
+
+    for i in 0..600 {
+        h.state().tx.send(Msg::Line(format!("line {i}"))).unwrap();
+    }
+    h.run_steps(2);
+    assert_eq!((h.state().log.len(), h.state().log.last().map(String::as_str)), (500, Some("line 599")));
+
+    h.state_mut().frames[0].dirt = Some(plenka_roll::convert::Dirt::Specks(3.0));
+    h.state_mut().selected = Some(0);
+    h.run_steps(2);
+    h.get_by_label("Frame 1").click();
+    h.run_steps(2);
+    h.get_by_label_contains("dust specks per cm²");
     settle(&mut h);
 }

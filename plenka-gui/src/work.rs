@@ -616,6 +616,28 @@ mod tests {
         rx.recv_timeout(Duration::from_secs(120)).expect("the work answers")
     }
 
+    /// What stops a job before it starts: no frame to analyse, a scan
+    /// that would overwrite an earlier one (refused before the scanner
+    /// is opened).
+    #[test]
+    fn refused_before_any_work() {
+        let (tx, rx) = channel();
+        let to = ToApp { tx, ctx: egui::Context::default(), cancel: Arc::new(AtomicBool::new(false)) };
+        render(Vec::new(), ConvertArgs::default(), 4, Arc::new(AtomicU64::new(4)), None, Vec::new(), Default::default(), to.clone());
+        let Msg::Line(line) = next(&rx) else { panic!("a line first") };
+        assert!(line.starts_with("analysis: "), "{line}");
+        assert!(matches!(next(&rx), Msg::Rendered { generation: 4 }));
+
+        let d = plenka_roll::testutil::tmp_dir("gui-work-refused");
+        std::fs::write(d.join("r-02.tiff"), b"").unwrap();
+        let prefix = d.join("r").display().to_string();
+        let open: Opener = Arc::new(|_, _| panic!("not opened"));
+        let a = crate::scan::ScanScreen::new(open.clone()).args(&prefix).unwrap();
+        scan_frames(open, a, vec![(0.0, 0.0, 10.0, 10.0); 2], 1, prefix, to);
+        let Msg::ScanDone(Err(e)) = next(&rx) else { panic!("refused") };
+        assert!(e.ends_with("r-02.tiff already exists"), "{e}");
+    }
+
     #[test]
     fn measure_then_render_then_export() {
         let d = synthetic_roll("work", 3);

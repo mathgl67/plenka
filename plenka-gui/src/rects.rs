@@ -359,4 +359,173 @@ mod tests {
         assert!(matches!(at.hit(egui::pos2(179.0, 159.0), &rects), Some(Drag::Edges(0, [false, true, false, true]))));
         assert!(at.hit(egui::pos2(250.0, 180.0), &rects).is_none());
     }
+
+    /// The room and its rectangles driven by the pointer and the keys, as a
+    /// user would.
+    mod by_hand {
+        use super::*;
+        use egui_kittest::Harness;
+
+        struct State {
+            zoom: Zoom,
+            editor: Editor,
+            rects: Vec<AreaMm>,
+            selected: Option<usize>,
+            done: Option<usize>,
+            img: egui::Rect,
+        }
+
+        // A 1000 x 500 px image of 100 x 50 mm.
+        fn harness(can_add: bool) -> Harness<'static, State> {
+            let state = State { zoom: Zoom::default(), editor: Editor::new(can_add, 2.0), rects: Vec::new(), selected: None, done: None, img: egui::Rect::NOTHING };
+            let mut h = Harness::builder().with_size(egui::vec2(400.0, 300.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+                move |ui, s: &mut State| {
+                    let editing = s.editor.dragging();
+                    let (_, img, _, resp) = canvas(ui, &mut s.zoom, egui::vec2(1000.0, 500.0), None, &|_, _, _| editing || can_add);
+                    s.img = img;
+                    let at = Placed { img, size_mm: (100.0, 50.0) };
+                    if let Some(i) = s.editor.edit(ui, &resp, &at, &mut s.rects, &mut s.selected) {
+                        s.done = Some(i);
+                    }
+                },
+                state,
+            );
+            h.run_steps(2);
+            h
+        }
+
+        fn at(h: &Harness<'_, State>, mm: (f32, f32)) -> egui::Pos2 {
+            let img = h.state().img;
+            img.min + egui::vec2(mm.0, mm.1) * img.width() / 100.0
+        }
+
+        fn button(h: &mut Harness<'_, State>, pos: egui::Pos2, button: egui::PointerButton, pressed: bool) {
+            h.event(egui::Event::PointerButton { pos, button, pressed, modifiers: egui::Modifiers::NONE });
+        }
+
+        fn drag(h: &mut Harness<'_, State>, from: egui::Pos2, to: egui::Pos2, b: egui::PointerButton) {
+            h.event(egui::Event::PointerMoved(from));
+            h.run_steps(1);
+            button(h, from, b, true);
+            h.run_steps(1);
+            for k in 1..=4 {
+                h.event(egui::Event::PointerMoved(from + (to - from) * k as f32 / 4.0));
+                h.run_steps(1);
+            }
+            button(h, to, b, false);
+            h.run_steps(2);
+        }
+
+        fn double_click(h: &mut Harness<'_, State>, pos: egui::Pos2) {
+            // Apart from the clicks before.
+            h.run_steps(30);
+            h.event(egui::Event::PointerMoved(pos));
+            h.run_steps(1);
+            for _ in 0..2 {
+                button(h, pos, egui::PointerButton::Primary, true);
+                h.step();
+                button(h, pos, egui::PointerButton::Primary, false);
+                h.step();
+            }
+            h.run_steps(2);
+        }
+
+        #[test]
+        fn rectangles_drawn_selected_and_moved() {
+            let mut h = harness(true);
+            let (from, to) = (at(&h, (10.0, 10.0)), at(&h, (40.0, 30.0)));
+            drag(&mut h, from, to, egui::PointerButton::Primary);
+            assert_eq!((h.state().rects.len(), h.state().done, h.state().selected), (1, Some(0), Some(0)));
+            let r = h.state().rects[0];
+            assert!((r.0 - 10.0).abs() < 1.0 && (r.2 - 30.0).abs() < 1.0, "{r:?}");
+            // A slip of the hand draws nothing.
+            let p = at(&h, (70.0, 40.0));
+            drag(&mut h, p, p + egui::vec2(8.0, 0.0), egui::PointerButton::Primary);
+            assert_eq!((h.state().rects.len(), h.state().selected), (1, None));
+            // Clicked: selected; clicked beside: not.
+            for (mm, selected) in [((25.0, 20.0), Some(0)), ((80.0, 45.0), None)] {
+                let p = at(&h, mm);
+                h.event(egui::Event::PointerMoved(p));
+                h.run_steps(1);
+                button(&mut h, p, egui::PointerButton::Primary, true);
+                button(&mut h, p, egui::PointerButton::Primary, false);
+                h.run_steps(2);
+                assert_eq!(h.state().selected, selected);
+            }
+            // Moved by its middle; its right edge, then its corner, dragged.
+            let (a, b) = (at(&h, (25.0, 20.0)), at(&h, (35.0, 20.0)));
+            drag(&mut h, a, b, egui::PointerButton::Primary);
+            assert!((h.state().rects[0].0 - 20.0).abs() < 1.0, "{:?}", h.state().rects[0]);
+            let (a, b) = (at(&h, (50.0, 20.0)), at(&h, (60.0, 20.0)));
+            drag(&mut h, a, b, egui::PointerButton::Primary);
+            assert!((h.state().rects[0].2 - 40.0).abs() < 1.0, "{:?}", h.state().rects[0]);
+            for mm in [(20.0, 15.0), (40.0, 10.0), (20.0, 10.0)] {
+                h.event(egui::Event::PointerMoved(at(&h, mm)));
+                h.run_steps(1);
+            }
+            let (a, b) = (at(&h, (20.0, 10.0)), at(&h, (15.0, 5.0)));
+            drag(&mut h, a, b, egui::PointerButton::Primary);
+            assert!((h.state().rects[0].1 - 5.0).abs() < 1.0, "{:?}", h.state().rects[0]);
+
+            // Without adding, a drag on empty space does nothing.
+            let mut h = harness(false);
+            let (a, b) = (at(&h, (10.0, 10.0)), at(&h, (40.0, 30.0)));
+            drag(&mut h, a, b, egui::PointerButton::Primary);
+            assert!(h.state().rects.is_empty());
+        }
+
+        #[test]
+        fn zoomed_panned_and_fitted() {
+            let mut h = harness(false);
+            let fit = h.state().img.width() / 1000.0;
+            // Double-click: 100 %; again: the whole image.
+            let middle = at(&h, (50.0, 25.0));
+            double_click(&mut h, middle);
+            assert_eq!(h.state().zoom.scale, Some(1.0));
+            double_click(&mut h, middle);
+            assert_eq!(h.state().zoom.scale, None);
+            // + zooms, the other button pans, F fits, 1 is 100 %, - zooms out.
+            h.key_press(egui::Key::Plus);
+            h.run_steps(1);
+            assert_eq!(h.state().zoom.scale, Some(fit * ZOOM_STEP));
+            h.key_press(egui::Key::Num1);
+            h.run_steps(1);
+            let center = h.state().zoom.center;
+            let p = egui::pos2(200.0, 150.0);
+            drag(&mut h, p, p + egui::vec2(50.0, 0.0), egui::PointerButton::Secondary);
+            // (less the first move, which starts the drag)
+            let panned = h.state().zoom.center;
+            assert!(center.x - panned.x > 30.0 && (panned.y - center.y).abs() < 1.0, "{panned:?} {center:?}");
+            // Space held: the main button pans too.
+            h.event(egui::Event::Key { key: egui::Key::Space, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE });
+            drag(&mut h, p, p + egui::vec2(-20.0, 0.0), egui::PointerButton::Primary);
+            h.event(egui::Event::Key { key: egui::Key::Space, physical_key: None, pressed: false, repeat: false, modifiers: egui::Modifiers::NONE });
+            assert!(h.state().zoom.center.x - panned.x > 10.0, "{:?} {panned:?}", h.state().zoom.center);
+            h.key_press(egui::Key::Minus);
+            h.run_steps(1);
+            assert_eq!(h.state().zoom.scale, Some(1.0 / ZOOM_STEP));
+            h.key_press(egui::Key::F);
+            h.run_steps(1);
+            assert_eq!(h.state().zoom.scale, None);
+            // A small image: twice as near on the double click.
+            let mut h = Harness::builder().with_size(egui::vec2(400.0, 300.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+                |ui, z: &mut Zoom| {
+                    canvas(ui, z, egui::vec2(100.0, 50.0), None, &|_, _, _| false);
+                },
+                Zoom::default(),
+            );
+            h.run_steps(1);
+            h.event(egui::Event::PointerMoved(egui::pos2(200.0, 150.0)));
+            h.run_steps(1);
+            for _ in 0..2 {
+                for pressed in [true, false] {
+                    h.event(egui::Event::PointerButton { pos: egui::pos2(200.0, 150.0), button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
+                    h.step();
+                }
+            }
+            h.run_steps(2);
+            let s = h.state().scale.unwrap();
+            assert!(s > 7.0, "{s}");
+        }
+    }
 }
