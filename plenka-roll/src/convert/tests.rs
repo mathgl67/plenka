@@ -321,6 +321,44 @@ fn slides_are_not_inverted() {
     assert!(!rises(&positive(&d, &out, 1)));
 }
 
+/// Faded slides (red's dye faded, not in proportion) come back gray with
+/// `--restore`, and the report says so; a faded negative too.
+#[test]
+fn faded_colors_are_restored() {
+    use crate::progress::tests::Recorder;
+    let d = tmp_dir("faded");
+    let (w, h) = (120, 80);
+    let slide = |x: u32, y: u32, c: usize| {
+        let tex = ((x * 7 + y * 13) % 11) as f32 / 11.0 * 0.05;
+        let d = 2.5 * (1.0 - x as f32 / (w - 1) as f32) + tex;
+        10f32.powf(-[0.5 * d.powf(1.1), d, 0.85 * d][c])
+    };
+    save(&image16(w, h, 3, slide), &d.join("s-01.tiff"));
+    // The negative's red bent: its dense end faded most.
+    let bent = |x: u32, y: u32, c: usize| {
+        let t = negative(x, y, c, w, 0.0);
+        if c == 0 { 0.34 * 10f32.powf(-0.9 * (0.34 / t).log10().powf(1.6)) } else { t }
+    };
+    save(&image16(w, h, 3, bent), &d.join("n-01.tiff"));
+    let frame = |n: &str, out: &str| RollFrame { input: d.join(format!("{n}.tiff")), ir: None, outputs: Output::of_args(&d.join(format!("{out}.tiff")), &ConvertArgs::default()), mask: None, args: None };
+    // Worst red over green (log) across the middle of the first row.
+    let cast = |out: &str| {
+        let img = tiff::read(&d.join(format!("{out}.tiff"))).unwrap();
+        let (r, g) = (plane(&img, 0), plane(&img, 1));
+        (30..90).map(|x| (r[x].max(1e-3) / g[x].max(1e-3)).log10().abs()).fold(0.0, f32::max)
+    };
+    for (film, scan) in [(RollFilm::Slide, "s-01"), (RollFilm::Negative, "n-01")] {
+        let rec = Recorder::default();
+        for (restore, out) in [("0", "plain"), ("1", "restored")] {
+            let a = ConvertArgs { film, ..args(&["--restore", restore]) };
+            convert_roll(&[frame(scan, &format!("{scan}-{out}"))], &a, &rec).unwrap();
+        }
+        let (plain, restored) = (cast(&format!("{scan}-plain")), cast(&format!("{scan}-restored")));
+        assert!(restored < 0.05 && plain > 2.0 * restored, "{film:?}: {plain} then {restored}");
+        assert_eq!(rec.lines.borrow().iter().filter(|l| l.contains("faded colors restored (1)")).count(), 1, "{film:?}");
+    }
+}
+
 #[test]
 fn a_picture_set_by_hand() {
     let d = tmp_dir("picture");
@@ -354,7 +392,7 @@ fn a_kept_analysis_is_a_fresh_one() {
     let measured: Vec<Measured> = frames.iter().map(|f| measure_frame(f, &args(&[]), &Stderr).unwrap()).collect();
     let cache = AnalysisCache::default();
     let shown = |r: &RollAnalysis| format!("{:?} {:?} {:?}", r.analysis, r.adapted, r.rotations);
-    for flags in [&[][..], &["--exposure", "1.5"], &["--white-clip", "0.5"], &["--exposure", "-1", "--white-clip", "0.5", "--adapt", "0.5"], &["--neutral-mids", "0"], &[]] {
+    for flags in [&[][..], &["--exposure", "1.5"], &["--white-clip", "0.5"], &["--exposure", "-1", "--white-clip", "0.5", "--adapt", "0.5"], &["--neutral-mids", "0"], &["--restore", "1"], &[]] {
         let a = args(flags);
         let kept = analyse_roll_cached(&frames, &measured, &a, &cache, &Stderr).unwrap();
         let fresh = analyse_roll(&frames, &measured, &a, &Stderr).unwrap();

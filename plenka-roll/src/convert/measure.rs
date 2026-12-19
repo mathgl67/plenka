@@ -136,6 +136,7 @@ struct AnalysisKey {
     black_clip: f64,
     white_clip: f64,
     neutral_mids: f32,
+    restore: f32,
     base: Option<Vec<f32>>,
     film: RollFilm,
 }
@@ -152,7 +153,7 @@ impl AnalysisCache {
             col
         });
         let base = a.base.as_ref().map(|b| b.0.clone());
-        let key = AnalysisKey { film_gamma: a.film_gamma, black_clip: a.black_clip, white_clip: a.white_clip, neutral_mids: a.neutral_mids, base, film: a.film };
+        let key = AnalysisKey { film_gamma: a.film_gamma, black_clip: a.black_clip, white_clip: a.white_clip, neutral_mids: a.neutral_mids, restore: a.restore, base, film: a.film };
         let mut kept = self.analysis.lock().unwrap_or_else(|e| e.into_inner());
         let mut an = match &*kept {
             Some((k, an)) if *k == key => an.clone(),
@@ -214,7 +215,8 @@ pub fn analyse_roll_cached<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame
         r.line(format!("  picture {w:.1} x {h:.1} mm"));
     }
     let rotations = rotations(a, &sides, frames, 0, r);
-    let adapted = (a.adapt > 0.0).then(|| col.adapt(&analysis, &params, a.adapt));
+    // Restored slides get their own curves each, even without --adapt.
+    let adapted = (a.adapt > 0.0 || (analysis.positive && analysis.curves.is_some())).then(|| col.adapt(&analysis, &params, a.adapt));
     Ok(RollAnalysis { analysis, adapted, size, rotations })
 }
 

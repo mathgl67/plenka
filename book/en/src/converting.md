@@ -49,6 +49,28 @@ overexposed and their colors wrong.
 > been compared with a slide on a light table yet. Infrared cleaning may
 > mistake Kodachrome's silver traces for dust: use `--no-ice` if it does.
 
+## Faded colors
+
+The dyes of old color film fade, each at its own pace and not in
+proportion (the dense parts lose more), while a stain rises: old
+Ektachromes turn red or magenta, old negatives lose a layer's contrast.
+`--restore 0..1` (**Restore faded colors** in the interface) matches each
+layer's densities back to the least faded layer's (green on a negative),
+measured over the near-gray pixels of the whole roll, so strongly colored
+subjects do not vote. A faded negative also gets back the contrast it
+lost, and the colors are made livelier as much as the film faded. Each
+slide is restored half on its own (slides fade by how long each was
+projected), half as the roll. `1` goes the whole way, `0` (the default)
+leaves the rendering as it was.
+
+On film that did not fade it acts as a strong gray balance over the roll:
+a roll that mixes warm interiors with daylight comes out cooler in
+daylight. Keep it for faded film.
+
+> [!NOTE]
+> Tried on synthetic faded film and on slides scanned with a cast, not yet
+> on a really faded roll: a scan of one is welcome.
+
 ## Turning the frames
 
 By default (`--rotate auto`) the positives are turned the way the camera
@@ -95,6 +117,7 @@ Every option below is also a setting of the interface and a key of
 |---|---|---|
 | `--saturation -1..1` | 0 | saturation with the luminance kept; `-1` gives gray, `1` doubles the colors' distance from gray |
 | `--balance r,g,b` | 0,0,0 | correction in stops on top of the automatic balance: `0,-0.15,0` removes a green cast, `+0.1,0,-0.1` warms |
+| `--restore 0..1` | 0 | restore the colors of faded film: see [Faded colors](#faded-colors) |
 | `--neutral-mids 0..1` | 1 | make the near-gray midtones neutral by adjusting each channel's contrast (removes midtone casts; strongly colored subjects do not count); `0` uses the density ranges only |
 | `--color-space` | srgb | `srgb`, `adobe-rgb` or `prophoto`: see [Output formats](output-formats.md#color-spaces) |
 

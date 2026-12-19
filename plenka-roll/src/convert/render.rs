@@ -19,6 +19,7 @@ pub fn bw_params(a: &ConvertArgs) -> filmscan::negative::BwParams {
         black_clip: a.black_clip / 100.0,
         white_clip: a.white_clip / 100.0,
         neutral_mids: a.neutral_mids,
+        restore: a.restore,
         positive: a.film == RollFilm::Slide,
         tone: filmscan::negative::Tone { exposure: a.exposure.0, shoulder: a.shoulder, balance: a.balance.unwrap_or([0.0; 3]), ..Default::default() },
         ..Default::default()
@@ -45,6 +46,19 @@ pub fn report_analysis(an: &filmscan::negative::Analysis, a: &ConvertArgs, r: &d
     }
     if let Some(m) = &an.mid_gammas {
         r.line(format!("  contrast for neutral midtones: R {:.2}, G {:.2}, B {:.2} ({:.0}% of pixels near gray)", m[0], m[1], m[2], an.neutral_share * 100.0));
+    }
+    if let Some(k) = &an.curves {
+        let shift = |c: usize| k[c].iter().map(|(x, y)| (y - x).abs()).fold(0.0, f32::max);
+        let named = |c: usize| ["R", "G", "B"][c];
+        let reference = k.iter().position(|c| c.is_empty()).unwrap_or(1);
+        let others: Vec<String> = (0..3).filter(|&c| c != reference).map(|c| format!("{} {:.2}", named(c), shift(c))).collect();
+        r.line(format!(
+            "  faded colors restored ({}): reference {}, curves move {} density at most, saturation {:+.2}",
+            a.restore,
+            named(reference),
+            others.join(", "),
+            an.saturation
+        ));
     }
     let how = if a.exposure.0.is_none() { "auto" } else { "set" };
     let knee = if a.shoulder >= 1.0 { "no shoulder".to_string() } else { format!("shoulder at {}", a.shoulder) };
@@ -89,6 +103,12 @@ pub(super) fn by_space(outputs: &[Output]) -> Vec<(ColorSpaceArg, Vec<&Output>)>
 
 /// What `--adapt` changed for a frame.
 pub(super) fn report_adapted(roll: &filmscan::negative::Analysis, frame: &filmscan::negative::Analysis, r: &dyn Report) {
+    if frame.positive {
+        // Slides have no end points; restored, each its own curves.
+        let own = if frame.curves.is_some() { format!(", its own faded colors restored (saturation {:+.2})", frame.saturation) } else { String::new() };
+        r.line(format!("  adapted: exposure {:+.2} stops{own}", frame.exposure - roll.exposure));
+        return;
+    }
     let mean = |a: &filmscan::negative::Analysis, f: fn(&(f32, f32)) -> f32| a.ends.iter().map(f).sum::<f32>() / a.ends.len() as f32;
     r.line(format!(
         "  adapted: exposure {:+.2} stops, black {:+.3}, white {:+.3} density",
@@ -129,7 +149,9 @@ pub fn render(frame: Loaded, an: &filmscan::negative::Analysis, rotation: u16, n
     let black_of = |c: usize| if planes.len() == 3 { black[c] } else { 0.0 };
     let space = a.color_space.space();
     let wide = planes.len() == 3 && space != filmscan::color::Space::Srgb;
-    let adjust = a.contrast != 0.0 || (a.saturation != 0.0 && planes.len() == 3);
+    // The restoration of faded colors adds its own saturation.
+    let saturation = (a.saturation + an.saturation).clamp(-1.0, 1.0);
+    let adjust = a.contrast != 0.0 || (saturation != 0.0 && planes.len() == 3);
     check(r)?;
     let mut out: Vec<Vec<f32>> = if a.local > 0.0 || a.clarity > 0.0 || wide || adjust {
         // Local tone works on the luminance of all channels at once, and a
@@ -151,7 +173,7 @@ pub fn render(frame: Loaded, an: &filmscan::negative::Analysis, rotation: u16, n
                 }
             }
         }
-        filmscan::tone::contrast_saturation(&mut scene, tone.key, a.contrast, a.saturation);
+        filmscan::tone::contrast_saturation(&mut scene, tone.key, a.contrast, saturation);
         if wide {
             filmscan::color::transform(&mut scene, &space.from_srgb());
         }

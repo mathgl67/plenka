@@ -55,7 +55,7 @@ auquel ils s'appliquent (couleur, N&B, scans avec passe infrarouge).
 | Groupe | Réglages |
 |---|---|
 | **Ton** | Exposition (auto ou en diaphs), Contraste, Ton local, Clarté, Épaule |
-| **Couleur** | Saturation, Balance (R, G, B en diaphs) |
+| **Couleur** | Saturation, Restaurer les couleurs délavées, Balance (R, G, B en diaphs) |
 | **Géométrie** | Rotation, Miroir, Recadrage, Redresser, Format de vue |
 | **Détail** | Netteté, Grain, Bruit couleur |
 | **Nettoyage** | Poussières (N&B) |

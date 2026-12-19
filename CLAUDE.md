@@ -128,6 +128,17 @@ Five crates (Cargo workspace):
     deskew look for dark film around the picture (`Film::Positive`). Colors
     scanned on a V700 (`captures/film/jmk/`), not yet compared with a
     reference (another program's scan, or the slide on a light box).
+  - Faded colors (`BwParams::restore`, `--restore`, color only, 0 by
+    default: `curves: None`, rendering unchanged): `fade_curves` matches
+    each layer's densities (a slide's `light_density`) at `RESTORE_KNOTS`
+    percentiles to the reference layer's (slides: the widest; negatives:
+    green), over the pixels the curves so far make near-gray
+    (`Collector::percentiles`); then a negative's short scene range is
+    stretched towards `RESTORE_SPAN`, and `Analysis::saturation` is added
+    to `--saturation` in `render`. Restored slides get half their own
+    curves in `adapt` (run without `--adapt` too). Idea of the percentile
+    match from optiscan135 (`src/optiscan135`, MIT). On healthy film it is a
+    strong roll gray balance; not yet tried on a really faded roll.
 - **`ice`:** infrared defect mask with crosstalk compensation; the mask
   keeps each defect pixel's infrared transmission (0 clean, 255 filled,
   1–254 faint). `repair` fills a defect with an opaque core (with grain

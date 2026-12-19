@@ -265,6 +265,13 @@ pub struct ConvertArgs {
     /// ranges (removes a cast in the midtones, e.g. on Portra); 0 disables
     #[arg(long, default_value_t = 1.0, value_parser = fraction_f32, help_heading = "Color")]
     pub neutral_mids: f32,
+    /// Color: 0..1, restore the colors of faded film (old slides and
+    /// negatives): each layer's densities matched to the least faded one's
+    /// over the roll's near-gray pixels (each slide's half its own), a
+    /// faded negative's contrast brought back up, the colors made livelier
+    /// as much as the film faded; 0 disables
+    #[arg(long, default_value_t = 0.0, value_parser = fraction_f32, help_heading = "Color")]
+    pub restore: f32,
     /// Color correction in stops per channel, r,g,b, on top of the automatic
     /// balance (e.g. 0,-0.2,0 removes green; +0.1,0,-0.1 warms)
     #[arg(long, value_parser = parse_rgb, allow_hyphen_values = true, help_heading = "Color")]
@@ -711,6 +718,7 @@ mod tests {
         assert!(!ok(&["--base", "0.3,0.2"]) && !ok(&["--base", "0"]) && !ok(&["--base", "1.5"]));
         assert!(ok(&["--black", "0.0006,0.0013,0.0019"]) && !ok(&["--black", "1,1,1"]) && !ok(&["--black", "-0.1,0,0"]));
         assert!(ok(&["--shoulder", "1"]) && !ok(&["--shoulder", "1.5"]) && !ok(&["--neutral-mids", "-1"]));
+        assert!(ok(&["--restore", "1"]) && !ok(&["--restore", "1.5"]) && !ok(&["--restore", "-0.1"]));
         assert!(!ok(&["--film-gamma", "0"]) && !ok(&["--black-clip", "60"]) && !ok(&["--white-clip", "-1"]));
         assert!(!ok(&["--ice-width", "0"]) && !ok(&["--dust-size", "nan"]) && !ok(&["--exposure", "inf"]));
         assert!(ok(&["--exposure", "-0.5"]) && ok(&["--dust-warn", "0"]) && !ok(&["--dust-warn", "-1"]));

@@ -54,6 +54,30 @@ ciels sont surexposés et leurs couleurs fausses.
 > lumineuse. Le nettoyage infrarouge peut prendre les traces d'argent de
 > la Kodachrome pour des poussières : `--no-ice` dans ce cas.
 
+## Couleurs délavées
+
+Les colorants des vieux films couleur pâlissent, chacun à son rythme et
+pas en proportion (les parties denses perdent davantage), et un voile
+monte : les vieilles Ektachrome virent au rouge ou au magenta, les vieux
+négatifs perdent le contraste d'une couche. `--restore 0..1` (**Restaurer
+les couleurs délavées** dans l'interface) ramène les densités de chaque
+couche sur celles de la couche la moins délavée (le vert sur un négatif),
+mesurées sur les pixels presque gris de tout le rouleau : les sujets très
+colorés ne votent pas. Un négatif délavé retrouve aussi le contraste
+perdu, et les couleurs sont ravivées d'autant que le film a pâli. Chaque
+diapositive est restaurée pour moitié seule (une diapositive pâlit selon
+le temps qu'elle a été projetée), pour moitié comme le rouleau. `1` va
+jusqu'au bout, `0` (par défaut) laisse le rendu tel qu'il était.
+
+Sur un film qui n'a pas pâli, elle agit comme un fort équilibre du gris
+sur le rouleau : un rouleau qui mêle intérieurs chauds et plein jour sort
+plus froid au jour. Gardez-la pour les films délavés.
+
+> [!NOTE]
+> Essayée sur des films délavés synthétiques et sur des diapositives
+> numérisées avec une dominante, pas encore sur un rouleau vraiment
+> délavé : une numérisation d'un tel rouleau est bienvenue.
+
 ## Tourner les vues
 
 Par défaut (`--rotate auto`), les positifs sont tournés dans le sens où
@@ -102,6 +126,7 @@ Chaque option ci-dessous est aussi un réglage de l'interface et une clé de
 |---|---|---|
 | `--saturation -1..1` | 0 | saturation, la luminance gardée ; `-1` donne du gris, `1` double la distance des couleurs au gris |
 | `--balance r,g,b` | 0,0,0 | correction en diaphs en plus de la balance automatique : `0,-0.15,0` retire une dominante verte, `+0.1,0,-0.1` réchauffe |
+| `--restore 0..1` | 0 | restaurer les couleurs d'un film délavé : voir [Couleurs délavées](#couleurs-délavées) |
 | `--neutral-mids 0..1` | 1 | neutraliser les tons moyens presque gris en ajustant le contraste de chaque canal (retire les dominantes des tons moyens ; les sujets très colorés ne comptent pas) ; `0` s'en tient aux plages de densité |
 | `--color-space` | srgb | `srgb`, `adobe-rgb` ou `prophoto` : voir [Formats de sortie](output-formats.md#espaces-couleur) |
 

@@ -47,11 +47,14 @@ pub struct BwParams {
     /// Slides: the film is the positive already. Nothing is inverted, no
     /// end point, contrast nor balance is measured; only the exposure is.
     pub positive: bool,
+    /// Color only, 0..1: how much the colors of faded film are restored
+    /// (see [`fade_curves`]); 0 leaves the rendering as it was.
+    pub restore: f32,
 }
 
 impl Default for BwParams {
     fn default() -> Self {
-        BwParams { base: None, black_clip: 0.001, white_clip: 0.001, film_gamma: 0.6, inset: 0.04, tone: Tone::default(), neutral_mids: 1.0, positive: false }
+        BwParams { base: None, black_clip: 0.001, white_clip: 0.001, film_gamma: 0.6, inset: 0.04, tone: Tone::default(), neutral_mids: 1.0, positive: false, restore: 0.0 }
     }
 }
 
@@ -313,16 +316,29 @@ impl Collector {
     /// use instead of the frames' median (not for slides).
     pub fn analyze(&self, p: &BwParams, bases: Option<&[f32]>) -> Analysis {
         let ch = self.channels;
+        let restore = if ch == 3 { p.restore.clamp(0.0, 1.0) } else { 0.0 };
         if p.positive {
-            return Analysis {
+            let mut a = Analysis {
                 bases: vec![1.0; ch],
                 ends: vec![(0.0, 0.0); ch],
                 gammas: vec![1.0; ch],
                 mid_gammas: None,
                 neutral_share: 0.0,
-                exposure: slide_stops(&p.tone, &self.luminances(0..self.samples[0].len())),
+                exposure: 0.0,
                 positive: true,
+                curves: None,
+                saturation: 0.0,
             };
+            let all = 0..self.samples[0].len();
+            if restore > 0.0 {
+                let reference = widest(&self.percentiles(all.clone(), 1, |t, _| light_density(t)));
+                let pct = self.percentiles(all.clone(), reference, |t, _| light_density(t));
+                (a.curves, a.saturation) = (Some(fade_curves(&pct, reference, restore)), restore * RESTORE_SATURATION * fading(&pct));
+                a.exposure = slide_stops(&p.tone, &a.slide_luminances(&self.samples, all));
+            } else {
+                a.exposure = slide_stops(&p.tone, &self.luminances(all));
+            }
+            return a;
         }
         let bases: Vec<f32> = match bases {
             Some(b) => b.to_vec(),
@@ -335,7 +351,14 @@ impl Collector {
                 .collect(),
         };
         let dens: Vec<Vec<f32>> = (0..ch).map(|c| self.samples[c].iter().map(|&t| density(t, bases[c])).collect()).collect();
-        let ends = ends_of(&dens, &self.samples, p);
+        // Faded film: each layer's densities matched to green's first.
+        let curves = (restore > 0.0).then(|| fade_curves(&self.percentiles(0..dens[0].len(), 1, |t, c| density(t, bases[c])), 1, restore));
+        let curved: Vec<Vec<f32>> = match &curves {
+            Some(k) => (0..ch).map(|c| dens[c].iter().map(|&d| curve(&k[c], d)).collect()).collect(),
+            None => Vec::new(),
+        };
+        let measured = if curves.is_some() { &curved } else { &dens };
+        let ends = ends_of(measured, &self.samples, p);
         // Per-channel contrast: the film's layers differ (blue the most), so
         // each channel gets the contrast that gives it green's exposure span.
         let g = p.film_gamma.max(0.05);
@@ -344,7 +367,7 @@ impl Collector {
         let mut mid_gammas = None;
         let mut neutral_share = 0.0;
         if ch == 3 {
-            let (m, share) = midtone_gammas(&dens, &self.samples, &ends, &gammas);
+            let (m, share) = midtone_gammas(measured, &self.samples, &ends, &gammas);
             neutral_share = share;
             if p.neutral_mids > 0.0 {
                 let s = p.neutral_mids.clamp(0.0, 1.0);
@@ -354,7 +377,16 @@ impl Collector {
             }
             mid_gammas = Some(m);
         }
-        let mut a = Analysis { bases, ends, gammas, mid_gammas, neutral_share, exposure: 0.0, positive: false };
+        // Faded film also lost contrast: green's scene range is brought up
+        // towards RESTORE_SPAN, and the colors made livelier as much.
+        let mut saturation = 0.0;
+        if curves.is_some() {
+            let span = (ends[1].1 - ends[1].0) / gammas[1];
+            let short = (span / RESTORE_SPAN).clamp(0.05, 1.0);
+            gammas.iter_mut().for_each(|g| *g *= short.powf(restore));
+            saturation = restore * RESTORE_SATURATION * (1.0 - short);
+        }
+        let mut a = Analysis { bases, ends, gammas, mid_gammas, neutral_share, exposure: 0.0, positive: false, curves, saturation };
         a.exposure = exposure_stops(&p.tone, &a.luminance(&dens));
         a
     }
@@ -362,6 +394,40 @@ impl Collector {
     /// The samples' linear luminances.
     fn luminances(&self, range: std::ops::Range<usize>) -> Vec<f32> {
         range.map(|i| luminance(|c| self.samples[c][i], self.channels)).collect()
+    }
+
+    /// Per channel, the [`RESTORE_KNOTS`] percentiles of the densities
+    /// `q(t, c)` that match the layers, over the samples in `range`
+    /// measurable in every channel: first all of them, then (a few times)
+    /// those the curves so far bring within [`RESTORE_NEAR`] of the
+    /// `reference` layer, so that strongly colored subjects do not vote.
+    fn percentiles(&self, range: std::ops::Range<usize>, reference: usize, q: impl Fn(f32, usize) -> f32) -> Vec<Vec<f32>> {
+        let ch = self.channels;
+        let reliable: Vec<usize> = range.filter(|&i| (0..ch).all(|c| self.samples[c][i] >= MIN_T)).collect();
+        let qs = |i: usize| -> Vec<f32> { (0..ch).map(|c| q(self.samples[c][i], c)).collect() };
+        let measure = |near: &dyn Fn(&[f32]) -> bool| -> (Vec<Vec<f32>>, usize) {
+            let bin = |d: f32| ((d.clamp(0.0, MAX_D) / MAX_D) * (BINS - 1) as f32) as usize;
+            let mut hists = vec![vec![0u64; BINS]; ch];
+            let mut n = 0;
+            for &i in &reliable {
+                let v = qs(i);
+                if near(&v) {
+                    n += 1;
+                    v.iter().zip(&mut hists).for_each(|(&d, h)| h[bin(d)] += 1);
+                }
+            }
+            (hists.iter().map(|h| RESTORE_KNOTS.iter().map(|&k| hist_percentile(h, k, 0.0, MAX_D)).collect()).collect(), n)
+        };
+        let (mut pct, _) = measure(&|_| true);
+        for _ in 0..3 {
+            let k = fade_curves(&pct, reference, 1.0);
+            let near = |v: &[f32]| (0..ch).all(|c| (curve(&k[c], v[c]) - v[reference]).abs() <= RESTORE_NEAR);
+            match measure(&near) {
+                (p, n) if n >= 1000.max(reliable.len() / 20) => pct = p,
+                _ => break,
+            }
+        }
+        pct
     }
 
     /// The roll's analysis `roll` adapted to each frame (in the order
@@ -382,7 +448,8 @@ impl Collector {
     pub fn adapt(&self, roll: &Analysis, p: &BwParams, strength: f32) -> Vec<Analysis> {
         let s = strength.clamp(0.0, 1.0);
         let ch = self.channels;
-        if s == 0.0 || self.ranges.len() < 2 {
+        let own_curves = roll.positive && roll.curves.is_some();
+        if (s == 0.0 && !own_curves) || self.ranges.len() < 2 {
             return vec![roll.clone(); self.ranges.len()];
         }
         let median = |mut v: Vec<f32>| {
@@ -394,9 +461,28 @@ impl Collector {
             None => roll.exposure + (s * (own - typical)).clamp(-ADAPT_STOPS, ADAPT_STOPS),
         };
         if roll.positive {
-            let own: Vec<f32> = self.ranges.iter().map(|r| slide_stops(&p.tone, &self.luminances(r.clone()))).collect();
-            let typical = median(own.clone());
-            return own.iter().map(|&e| Analysis { exposure: shift(e, typical), ..roll.clone() }).collect();
+            // Restored slides: each faded in its own way (light, storage),
+            // so each gets curves half its own, half the roll's.
+            let frames: Vec<Analysis> = match &roll.curves {
+                Some(k) => {
+                    let reference = k.iter().position(|c| c.is_empty()).unwrap_or(1);
+                    let whole = self.percentiles(0..self.samples[0].len(), reference, |t, _| light_density(t));
+                    let r = p.restore.clamp(0.0, 1.0);
+                    self.ranges
+                        .iter()
+                        .map(|range| {
+                            let own = self.percentiles(range.clone(), reference, |t, _| light_density(t));
+                            let mixed: Vec<Vec<f32>> = own.iter().zip(&whole).map(|(o, w)| o.iter().zip(w).map(|(o, w)| RESTORE_OWN * o + (1.0 - RESTORE_OWN) * w).collect()).collect();
+                            let mut a = Analysis { curves: Some(fade_curves(&mixed, reference, r)), saturation: r * RESTORE_SATURATION * fading(&mixed), ..roll.clone() };
+                            a.exposure = slide_stops(&p.tone, &a.slide_luminances(&self.samples, range.clone()));
+                            a
+                        })
+                        .collect()
+                }
+                None => self.ranges.iter().map(|r| Analysis { exposure: slide_stops(&p.tone, &self.luminances(r.clone())), ..roll.clone() }).collect(),
+            };
+            let typical = median(frames.iter().map(|a| a.exposure).collect());
+            return frames.into_iter().map(|a| Analysis { exposure: shift(a.exposure, typical), ..a }).collect();
         }
         // Each frame alone: end points, exposure with them.
         let own: Vec<(Vec<(f32, f32)>, f32)> = self
@@ -405,7 +491,8 @@ impl Collector {
             .map(|r| {
                 let samples: Vec<Vec<f32>> = (0..ch).map(|c| self.samples[c][r.clone()].to_vec()).collect();
                 let dens: Vec<Vec<f32>> = (0..ch).map(|c| samples[c].iter().map(|&t| density(t, roll.bases[c])).collect()).collect();
-                let ends = ends_of(&dens, &samples, p);
+                let curved: Vec<Vec<f32>> = (0..ch).map(|c| dens[c].iter().map(|&d| roll.curved(c, d)).collect()).collect();
+                let ends = ends_of(&curved, &samples, p);
                 let a = Analysis { ends: ends.clone(), ..roll.clone() };
                 (ends, exposure_stops(&p.tone, &a.luminance(&dens)))
             })
@@ -445,6 +532,87 @@ impl Collector {
 pub const ADAPT_TONE: f32 = 0.15;
 pub const ADAPT_CAST: f32 = 0.05;
 pub const ADAPT_STOPS: f32 = 1.0;
+
+/// Percentiles where a faded layer's densities are matched to the
+/// reference layer's (see [`fade_curves`]).
+pub const RESTORE_KNOTS: [f64; 15] = [0.001, 0.01, 0.03, 0.07, 0.15, 0.25, 0.35, 0.5, 0.65, 0.75, 0.85, 0.93, 0.97, 0.99, 0.999];
+/// Scene range (decades) of green below which a restored negative gets
+/// more contrast: about 8 stops.
+pub const RESTORE_SPAN: f32 = 2.4;
+/// Density within which a pixel counts as gray, its layers matched, for
+/// the percentiles of the restoration.
+pub const RESTORE_NEAR: f32 = 0.15;
+/// Saturation added at full restoration of fully faded film.
+pub const RESTORE_SATURATION: f32 = 0.3;
+/// Share of a slide's own curves in its restoration (the rest: the roll's).
+pub const RESTORE_OWN: f32 = 0.5;
+
+/// A slide's density of light: 0 at transmission 1e-4, `MAX_D` at 1,
+/// growing with the scene's light as a negative's density does.
+fn light_density(t: f32) -> f32 {
+    (MAX_D + t.max(1e-6).log10()).clamp(0.0, MAX_D)
+}
+
+/// # Faded colors
+///
+/// Dyes fade each at its own pace, and not in proportion (the dense parts
+/// lose more), while a stain rises: a layer's densities no longer match
+/// the others'. Restoration matches them back: each layer's densities at
+/// the percentiles [`RESTORE_KNOTS`] (over the roll, the pixels measurable
+/// in every layer) are mapped onto the reference layer's, piecewise
+/// linearly; `strength` 0..1 goes that share of the way. The reference
+/// layer's curve is empty (unchanged).
+///
+/// Measured over the roll, not a frame: a frame alone of one color (a warm
+/// room) would lose it. The idea of matching the layers at percentiles
+/// comes from optiscan135's balance curves.
+///
+/// `pct[c]` are the percentiles of layer `c`; knots `(own, target)`.
+pub fn fade_curves(pct: &[Vec<f32>], reference: usize, strength: f32) -> Vec<Vec<(f32, f32)>> {
+    let target = &pct[reference];
+    (0..pct.len())
+        .map(|c| {
+            if c == reference {
+                return Vec::new();
+            }
+            let mut knots: Vec<(f32, f32)> = Vec::new();
+            for (&x, &y) in pct[c].iter().zip(target) {
+                // Strictly rising, both ways (a flat histogram repeats values).
+                if knots.last().is_none_or(|&(px, py)| x > px + 1e-3 && y > py) {
+                    knots.push((x, x + strength * (y - x)));
+                }
+            }
+            if knots.len() < 2 { Vec::new() } else { knots }
+        })
+        .collect()
+}
+
+/// `d` through the curve `knots` (empty: unchanged), the end slopes going
+/// on past the end knots.
+fn curve(knots: &[(f32, f32)], d: f32) -> f32 {
+    let n = knots.len();
+    if n < 2 {
+        return d;
+    }
+    let i = knots[1..n - 1].iter().take_while(|k| k.0 < d).count();
+    let ((x0, y0), (x1, y1)) = (knots[i], knots[i + 1]);
+    y0 + (d - x0) * (y1 - y0) / (x1 - x0)
+}
+
+/// The layer with the widest density range (the least faded, for slides
+/// whose layers share one range when new).
+fn widest(pct: &[Vec<f32>]) -> usize {
+    let range = |p: &Vec<f32>| p[p.len() - 1] - p[0];
+    (0..pct.len()).max_by(|&a, &b| range(&pct[a]).total_cmp(&range(&pct[b]))).unwrap_or(0)
+}
+
+/// How faded the layers look, 0..1: one minus the narrowest density
+/// range over the widest.
+fn fading(pct: &[Vec<f32>]) -> f32 {
+    let ranges: Vec<f32> = pct.iter().map(|p| p[p.len() - 1] - p[0]).collect();
+    let max = ranges.iter().cloned().fold(0.0, f32::max);
+    if max <= 0.0 { 0.0 } else { 1.0 - ranges.iter().cloned().fold(f32::MAX, f32::min) / max }
+}
 
 /// Black and white points: from the density histogram (gray), or from the
 /// same pixels in all channels (color, [`neutral_ends`]).
@@ -556,6 +724,12 @@ pub struct Analysis {
     /// Slides: transmission is the scene, the fields above but the exposure
     /// unused.
     pub positive: bool,
+    /// Faded film restored (`BwParams::restore`): per channel, the curve its
+    /// densities (a slide's: [`light_density`]) go through first, see
+    /// [`fade_curves`].
+    pub curves: Option<Vec<Vec<(f32, f32)>>>,
+    /// Saturation the restoration adds (to `--saturation`, -1..1).
+    pub saturation: f32,
 }
 
 impl Analysis {
@@ -564,9 +738,28 @@ impl Analysis {
         let ch = dens.len();
         (0..dens[0].len())
             .map(|i| {
-                luminance(|c| self.linear(c, dens[c][i]), ch)
+                luminance(|c| self.linear(c, self.curved(c, dens[c][i])), ch)
             })
             .collect()
+    }
+
+    /// Density `d` of channel `c` through its restoration curve.
+    fn curved(&self, c: usize, d: f32) -> f32 {
+        match &self.curves {
+            Some(k) => curve(&k[c], d),
+            None => d,
+        }
+    }
+
+    /// Restored slides: the linear luminances of `samples` in `range`.
+    fn slide_luminances(&self, samples: &[Vec<f32>], range: std::ops::Range<usize>) -> Vec<f32> {
+        let ch = samples.len();
+        range.map(|i| luminance(|c| self.slide_scene(c, samples[c][i]), ch)).collect()
+    }
+
+    /// Restored slide: the scene's light of transmission `t` of channel `c`.
+    fn slide_scene(&self, c: usize, t: f32) -> f32 {
+        if t <= 0.0 { 0.0 } else { 10f32.powf(self.curved(c, light_density(t)) - MAX_D) }
     }
 
     /// Scene-linear value of channel `c` at density `d` above base: 0 at
@@ -585,11 +778,17 @@ impl Analysis {
     }
 
     /// Scene-linear value of a scanned transmission of channel `c`.
-    fn scene_fn(&self, c: usize, black: f32) -> impl Fn(f32) -> f32 {
+    fn scene_fn(&self, c: usize, black: f32) -> impl Fn(f32) -> f32 + '_ {
         let (positive, base, linear) = (self.positive, self.bases[c], self.linear_fn(c));
+        let knots = self.curves.as_ref().map(|k| &k[c][..]);
         move |v| {
             let t = unblack(v, black);
-            if positive { t } else { linear(density(t, base)) }
+            match (positive, knots) {
+                (true, None) => t,
+                (false, None) => linear(density(t, base)),
+                (true, Some(_)) => self.slide_scene(c, t),
+                (false, Some(k)) => linear(curve(k, density(t, base))),
+            }
         }
     }
 
@@ -706,6 +905,138 @@ mod tests {
         let roll = col.analyze(&p, None);
         let own = col.adapt(&roll, &p, 1.0);
         assert!(own[2].exposure > own[0].exposure + 0.4 && own[0].exposure == roll.exposure);
+    }
+
+    /// A faded slide, 300 x 100: a gray ramp of the scene from 1/300 to 1
+    /// (log), with 10% of colored patches. A layer of density `dens(c, d)`
+    /// where the new slide had `d` (its transmission the scene). The scene's
+    /// R, G, B per pixel come back too.
+    fn faded_slide(dens: impl Fn(usize, f32) -> f32) -> (Vec<Vec<f32>>, Vec<[f32; 3]>) {
+        let (w, h) = (300, 100);
+        let mut planes: Vec<Vec<f32>> = (0..3).map(|_| Vec::with_capacity(w * h)).collect();
+        let mut scene = Vec::with_capacity(w * h);
+        for y in 0..h {
+            for x in 0..w {
+                let l = 10f32.powf(-2.5 * (1.0 - x as f32 / (w - 1) as f32));
+                let rgb = if y < 90 { [l; 3] } else { [l, l * 0.3, l * 0.6] };
+                for c in 0..3 {
+                    planes[c].push(10f32.powf(-dens(c, -rgb[c].log10())));
+                }
+                scene.push(rgb);
+            }
+        }
+        (planes, scene)
+    }
+
+    /// Worst |log10| of red and blue over green on the gray ramp's middle.
+    fn gray_error(a: &Analysis, planes: &[Vec<f32>], tone: &Tone) -> f32 {
+        let out: Vec<Vec<f32>> = (0..3).map(|c| a.render_scene(c, &planes[c], 0.0, tone)).collect();
+        (0..90 * 300)
+            .filter(|i| (60..240).contains(&(i % 300)))
+            .map(|i| [0, 2].iter().map(|&c| (out[c][i] / out[1][i]).log10().abs()).fold(0.0, f32::max))
+            .fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn faded_slides_are_restored() {
+        // Red (cyan dye) faded most, not in proportion; blue faded and stained.
+        let k = [(0.55, 1.15, 0.0), (1.0, 1.0, 0.0), (0.8, 0.9, 0.12)];
+        let (planes, _) = faded_slide(|c, d| k[c].0 * d.powf(k[c].1) + k[c].2);
+        let mut col = Collector::new(&[0.0; 3], 0.0);
+        col.add(&[&planes[0], &planes[1], &planes[2]], 300, 100);
+        let tone = Tone { exposure: Some(0.0), ..Tone::default() };
+        let p = BwParams { positive: true, tone, ..Default::default() };
+        let plain = col.analyze(&p, None);
+        assert_eq!((plain.curves.clone(), plain.saturation), (None, 0.0));
+        let restored = col.analyze(&BwParams { restore: 1.0, ..p.clone() }, None);
+        let (before, after) = (gray_error(&plain, &planes, &tone), gray_error(&restored, &planes, &tone));
+        // The colored patches do not vote (they are far from gray).
+        assert!(before > 0.4 && after < 0.01, "gray off by {before} before, {after} after");
+        // Green, the least faded, is the reference; the colors get livelier.
+        let curves = restored.curves.as_ref().unwrap();
+        assert!(curves[1].is_empty() && !curves[0].is_empty() && !curves[2].is_empty());
+        assert!(restored.saturation > 0.1 && restored.saturation <= RESTORE_SATURATION);
+        // Half the strength, about half the way (in log).
+        let half = col.analyze(&BwParams { restore: 0.5, ..p.clone() }, None);
+        let mid = gray_error(&half, &planes, &tone);
+        assert!(mid > after && mid < before, "{mid}");
+        // A slide whose layers did not fade is left as it was.
+        let (new, _) = faded_slide(|_, d| d);
+        let mut col = Collector::new(&[0.0; 3], 0.0);
+        col.add(&[&new[0], &new[1], &new[2]], 300, 100);
+        let a = col.analyze(&BwParams { restore: 1.0, ..p.clone() }, None);
+        assert!(a.saturation < 0.01 && gray_error(&a, &new, &tone) < 0.005, "{} {}", a.saturation, gray_error(&a, &new, &tone));
+        // Gray film has nothing to restore.
+        let mut gray = Collector::new(&[0.0], 0.0);
+        gray.add(&[&planes[1]], 300, 100);
+        assert_eq!(gray.analyze(&BwParams { restore: 1.0, ..p.clone() }, None), gray.analyze(&p, None));
+    }
+
+    #[test]
+    fn restored_slides_each_get_their_own_curves() {
+        let fade = |red: f32| faded_slide(move |c, d| if c == 0 { red * d } else { d }).0;
+        let (a, b) = (fade(0.5), fade(0.9));
+        let mut col = Collector::new(&[0.0; 3], 0.0);
+        for f in [&a, &b] {
+            col.add(&[&f[0], &f[1], &f[2]], 300, 100);
+        }
+        let p = BwParams { positive: true, restore: 1.0, ..Default::default() };
+        let roll = col.analyze(&p, None);
+        let own = col.adapt(&roll, &p, 0.0);
+        // The more faded slide's red is taken further down: its red at light
+        // density 3 was green's 2 (0.9 faded: 2.9).
+        let at = |a: &Analysis| curve(&a.curves.as_ref().unwrap()[0], 3.0);
+        assert!(at(&own[0]) < at(&roll) && at(&roll) < at(&own[1]), "{} {} {}", at(&own[0]), at(&roll), at(&own[1]));
+        // Without --adapt, the exposure stays the roll's.
+        assert!(own.iter().all(|f| f.exposure == roll.exposure));
+        // Not restored, nothing changes per frame.
+        let plain = BwParams { restore: 0.0, ..p };
+        assert_eq!(col.adapt(&col.analyze(&plain, None), &plain, 0.0), vec![col.analyze(&plain, None); 2]);
+    }
+
+    #[test]
+    fn faded_negatives_are_restored() {
+        // A gray scene 0.01..1 on a negative whose layers faded: short and
+        // unlike ranges, red bent (its dense end faded most).
+        let (img, _) = negative();
+        let lift = |c: usize, d: f32| match c {
+            0 => 0.08 + 0.45 * (d / 1.3).powf(1.4),
+            1 => 0.1 + 0.6 * d / 1.3,
+            _ => 0.15 + 0.5 * d / 1.3,
+        };
+        let planes: Vec<Vec<f32>> = (0..3).map(|c| img.data.iter().map(|&t| 0.8 * 10f32.powf(-lift(c, (0.85 / t).log10()))).collect()).collect();
+        let mut col = Collector::new(&[0.0; 3], 0.0);
+        col.add(&[&planes[0], &planes[1], &planes[2]], img.width, img.height);
+        // Clips of whole columns: the ramp has 200 values.
+        let p = BwParams { black_clip: 0.01, white_clip: 0.01, inset: 0.0, ..Default::default() };
+        let plain = col.analyze(&p, Some(&[0.8; 3]));
+        let restored = col.analyze(&BwParams { restore: 1.0, ..p.clone() }, Some(&[0.8; 3]));
+        let tone = Tone { exposure: Some(0.0), ..Tone::default() };
+        let error = |a: &Analysis| {
+            let out: Vec<Vec<f32>> = (0..3).map(|c| a.render_scene(c, &planes[c], 0.0, &tone)).collect();
+            (40..160).map(|i| (out[0][i] / out[1][i]).log10().abs()).fold(0.0, f32::max)
+        };
+        assert!(error(&restored) < 0.01 && error(&plain) > 0.1, "{} {}", error(&plain), error(&restored));
+        // A short range: more contrast, livelier colors.
+        assert!(restored.gammas[1] < plain.gammas[1] && restored.saturation > 0.05, "{:?} {}", restored.gammas, restored.saturation);
+        assert_eq!((plain.curves.clone(), plain.saturation), (None, 0.0));
+        // Frames adapted keep the roll's curves, their end points measured
+        // through them.
+        col.add(&[&planes[0], &planes[1], &planes[2]], img.width, img.height);
+        let roll = col.analyze(&BwParams { restore: 1.0, ..p.clone() }, Some(&[0.8; 3]));
+        let a = col.adapt(&roll, &BwParams { restore: 1.0, ..p.clone() }, 1.0);
+        assert!(a.iter().all(|f| f.curves == roll.curves && f.ends.iter().zip(&roll.ends).all(|(x, y)| (x.0 - y.0).abs() < 1e-3 && (x.1 - y.1).abs() < 1e-3)));
+    }
+
+    #[test]
+    fn curves_follow_their_knots_and_go_on_past_them() {
+        let k = [(0.0, 0.0), (1.0, 2.0), (2.0, 3.0)];
+        assert_eq!([curve(&k, -1.0), curve(&k, 0.5), curve(&k, 1.5), curve(&k, 3.0)], [-2.0, 1.0, 2.5, 4.0]);
+        assert_eq!(curve(&[], 1.7), 1.7);
+        // Repeated percentiles make no knot; the reference is unchanged.
+        let c = fade_curves(&[vec![1.0, 1.0, 2.0], vec![0.5, 1.0, 3.0]], 1, 1.0);
+        assert_eq!(c, vec![vec![(1.0, 0.5), (2.0, 3.0)], vec![]]);
+        assert_eq!(fade_curves(&[vec![1.0, 2.0], vec![0.0, 4.0]], 1, 0.5)[0], vec![(1.0, 0.5), (2.0, 3.0)]);
     }
 
     /// A negative of a scene with luminances 0.01..1 (log ramp), exposed so
