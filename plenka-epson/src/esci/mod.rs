@@ -668,6 +668,27 @@ mod tests {
         assert!(ExtStatus::parse(&data[..41]).is_err());
     }
 
+    /// The one-byte commands: what each answer means.
+    #[test]
+    fn capture_release_button_and_refusals() {
+        let one = |command: Vec<u8>, reply: u8| Esci::new(MockTransport::new(vec![Write(command), Read(vec![reply])]));
+        assert!(one(vec![ESC, b'('], capture_reply::SUCCESS).capture().unwrap());
+        assert!(!one(vec![ESC, b'('], capture_reply::NO_PERMISSION).capture().unwrap());
+        assert!(matches!(one(vec![ESC, b'('], capture_reply::NOT_READY).capture(), Err(Error::DeviceInUse)));
+        one(vec![ESC, b')'], capture_reply::SUCCESS).release().unwrap();
+        assert!(one(vec![ESC, b')'], NAK).release().unwrap_err().to_string().contains("ESC ) refused"));
+        one(vec![EOT], ACK).end_transmission().unwrap();
+        assert!(one(vec![EOT], NAK).end_transmission().unwrap_err().to_string().contains("EOT refused"));
+        assert!(one(vec![ESC, b'@'], NAK).initialize().unwrap_err().to_string().contains("ESC @ refused"));
+        assert_eq!((control_name(FS), control_name(CAN), control_name(0x99)), ("FS", "CAN", "?"));
+
+        let block = |command: u8, data: &[u8]| Esci::new(MockTransport::new(vec![Write(vec![ESC, command]), Read(info_block(0, data)), Read(data.to_vec())]));
+        assert_eq!(block(b'!', &[3]).button_status().unwrap(), 3);
+        assert!(block(b'!', &[]).button_status().is_err());
+        assert!(block(b'i', &[1, 2]).hw_property().is_err());
+        assert!(matches!(check_info_status(info_status::FATAL), Err(Error::Protocol(_))));
+    }
+
     #[test]
     fn refused_before_the_parameters() {
         let mut s = Esci::new(MockTransport::new(vec![Write(vec![ESC, b'z']), Read(vec![NAK])]));

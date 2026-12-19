@@ -297,6 +297,60 @@ mod tests {
         assert!(s.into_inner().finished());
     }
 
+    /// What a request may get back instead of its reply: each told as its
+    /// own error, the mode left afterwards.
+    #[test]
+    fn replies_that_are_not_the_request_s() {
+        let run = |reply: Vec<u8>| {
+            let script = vec![
+                Write(vec![0x1C, b'Y']),
+                Read(vec![0x06]),
+                Write(b"CAPAx0000000".to_vec()),
+                Read(reply),
+                Write(b"FIN x0000000".to_vec()),
+                Read(header(b"FIN ", 0, b"")),
+            ];
+            let mut s = Esci2::new(MockTransport::new(script));
+            s.busy_retries = 0;
+            let e = s.capabilities().unwrap_err();
+            assert!(s.into_inner().finished());
+            e
+        };
+        assert!(matches!(run(header(b"UNKN", 0, b"")), Error::UnknownRequest(_)));
+        assert!(matches!(run(header(b"INVD", 0, b"")), Error::InvalidInMode(_)));
+        assert!(run(header(b"INFO", 0, b"")).to_string().contains("expected reply CAPA, got INFO"));
+        assert!(matches!(run(header(b"CAPA", 0, b"#nrdBUSY")), Error::Busy));
+        assert!(matches!(run(header(b"CAPA", 0, b"#nrdRSVD")), Error::DeviceInUse));
+        assert!(matches!(run(header(b"CAPA", 0, b"#nrdAFEN")), Error::AuthRequired));
+    }
+
+    #[test]
+    fn modes_refused_and_requests_outside_them() {
+        let mut s = Esci2::new(MockTransport::new(vec![Write(vec![0x1C, b'X']), Read(vec![0x15])]));
+        let e = s.request_in(&[Mode::Control], Fcc::new(b"INFO"), None).unwrap_err();
+        assert!(e.to_string().contains("mode Control refused: got 0x15"), "{e}");
+        assert!(s.run_sequence(Fcc::new(b"INFO"), None).unwrap_err().to_string().contains("outside of any mode"));
+        // Parameters follow the request.
+        let script = vec![
+            Write(vec![0x1C, b'Z']),
+            Read(vec![0x06]),
+            Write(b"PARAx0000004".to_vec()),
+            Write(b"#ABC".to_vec()),
+            Read(header(b"PARA", 0, b"")),
+            Write(b"FIN x0000000".to_vec()),
+            Read(header(b"FIN ", 0, b"")),
+        ];
+        let mut s = Esci2::new(MockTransport::new(script));
+        s.request_in(&[Mode::Maintenance], Fcc::new(b"PARA"), Some(b"#ABC")).unwrap();
+        assert!(s.into_inner().finished());
+        // A reply without its code, or its size.
+        for bad in [vec![0u8; 64], { let mut v = b"CAPA".to_vec(); v.resize(64, 0); v }] {
+            let script = vec![Write(vec![0x1C, b'Y']), Read(vec![0x06]), Write(b"CAPAx0000000".to_vec()), Read(bad), Write(b"FIN x0000000".to_vec()), Read(header(b"FIN ", 0, b""))];
+            let e = Esci2::new(MockTransport::new(script)).capabilities().unwrap_err();
+            assert!(e.to_string().contains("reply without"), "{e}");
+        }
+    }
+
     #[test]
     fn long_header_is_refilled() {
         // 60 bytes of fields + terminator: the terminator lands past byte 64.

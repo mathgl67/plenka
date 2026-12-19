@@ -530,4 +530,36 @@ location = "Col de l'Escrinet"
         g.set(None, "camera", "Pen F");
         assert_eq!(g.to_string(), "camera = \"Pen F\"\n");
     }
+
+    /// Values of every TOML kind read as text; a file named, found next to
+    /// the scan, or none.
+    #[test]
+    fn values_of_every_kind_and_where_the_file_is() {
+        let r = Roll::parse("lang = \"en\"\nei = 3.5\nnumber = true\ncamera = [\"Pen\", 2]", "r").unwrap();
+        assert_eq!(r.lang, Lang::En);
+        assert_eq!((r.get("ei").map(Value::display), r.get("number").map(Value::display)), (Some("3.5".into()), Some("true".into())));
+        assert_eq!(r.get("camera").map(Value::display), Some("Pen – 2".into()));
+        assert!(Roll::parse("note = { a = 1 }", "r").unwrap_err().to_string().contains("must be text"));
+        assert!(!Value::Text("x".into()).is_empty() && Value::List(Vec::new()).is_empty());
+        assert_eq!(format!("{:?}", FIELDS[0]), FIELDS[0].key);
+
+        let d = crate::testutil::tmp_dir("roll-find");
+        let scan = d.join("r-01.tiff");
+        assert!(Roll::find(None, &scan).unwrap().fields.is_empty());
+        assert!(Roll::find(Some(&d.join("other.toml")), &scan).is_err());
+        std::fs::write(d.join("roll.toml"), "camera = \"Pen F\"\n").unwrap();
+        let found = Roll::find(None, &scan).unwrap();
+        assert!(found.notes[0].starts_with("Roll information: "), "{:?}", found.notes);
+        assert_eq!(Roll::find(Some(&d.join("roll.toml")), &scan).unwrap().get("camera").map(Value::display), Some("Pen F".into()));
+
+        // Edited: other kinds shown as text, French set.
+        let mut f = RollFile::parse("ei = 3.5\nnumber = true\ndeveloped = 2026-08-02\n", "r").unwrap();
+        assert_eq!((f.text(None, "ei"), f.text(None, "number"), f.text(None, "developed")), ("3.5".into(), "true".into(), "2026-08-02".into()));
+        f.set_lang(Lang::Fr);
+        assert!(f.to_string().contains("lang = \"fr\""));
+        f.set(None, "ei", "");
+        assert!(!f.to_string().contains("ei ="));
+        f.save(&d.join("saved.toml")).unwrap();
+        assert!(std::fs::read_to_string(d.join("saved.toml")).unwrap().contains("lang = \"fr\""));
+    }
 }

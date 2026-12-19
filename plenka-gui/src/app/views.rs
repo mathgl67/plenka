@@ -256,6 +256,9 @@ impl App {
                 let mut first_row = None;
                 for (i, f) in self.frames.iter().enumerate() {
                     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+                    // Named for screen readers (and the tests): its scan's file.
+                    let name = f.path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
                     // The frames in the first row: the grid's columns.
                     if *first_row.get_or_insert(rect.top()) == rect.top() {
                         self.columns = i + 1;

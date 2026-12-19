@@ -228,6 +228,21 @@ mod tests {
         assert!(text_width("Hello", 10.0, true) > text_width("Hello", 10.0, false));
     }
 
+    /// Accented letters as wide as their base letter; the typographic
+    /// signs French text uses, by their own widths.
+    #[test]
+    fn accents_and_signs() {
+        let w = |s: &str| text_width(s, 10.0, false);
+        for (accented, plain) in [("àçìñòùÿ", "acinouy"), ("ÀÇÎÔÙ", "ACIOU")] {
+            assert_eq!(w(accented), w(plain), "{accented}");
+        }
+        let em = w("—");
+        assert_eq!((w("…"), w("œ"), w("Œ"), w("æ")), (em, em, em, em));
+        assert!(w("°") < w("×") && w("×") > w("–") && w("“”") > w("‘’"));
+        assert_eq!(w("✓"), w("–"));
+        assert_eq!(win_ansi("‘’“”•–—Œ"), vec![0x91, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x8c]);
+    }
+
     #[test]
     fn text_is_win_ansi_and_escaped() {
         assert_eq!(escape(&win_ansi("Révélateur (1+50) 20 °C")), "R\\351v\\351lateur \\(1+50\\) 20 \\260C");

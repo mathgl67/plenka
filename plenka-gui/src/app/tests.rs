@@ -1235,3 +1235,48 @@ fn the_top_bar_the_report_and_broken_files() {
     assert_eq!(kept.recent.first().map(PathBuf::as_path), Some(d.as_path()));
     assert_eq!(kept.theme, egui::ThemePreference::Light);
 }
+
+/// A frame's menu on the light table (the right button): turned, copied
+/// onto another, reset; a dusty frame told on its tile and in its panel.
+#[test]
+fn the_light_table_s_frame_menu_and_a_dusty_frame() {
+    let d = synthetic_roll("frame-menu", 2);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1400.0));
+    settle(&mut h);
+    let action = |h: &mut Harness<'_, App>, tile: &str, item: &str| {
+        h.get_by_label(tile).click_secondary();
+        h.run_steps(2);
+        h.get_by_label_contains(item).click();
+        h.run_steps(2);
+    };
+    action(&mut h, "r-01.tiff", "Turn right");
+    assert_eq!(h.state().selected, Some(0));
+    assert_eq!(h.state().settings.frames[&1].get("rotate").map(|v| v.to_string()), Some("\"90\"".into()));
+    action(&mut h, "r-01.tiff", "Turn left");
+    action(&mut h, "r-01.tiff", "Turn left");
+    assert_eq!(h.state().settings.frames[&1].get("rotate").map(|v| v.to_string()), Some("\"270\"".into()));
+    action(&mut h, "r-01.tiff", "Copy settings");
+    assert_eq!(h.state().toast.as_ref().map(|t| t.0.as_str()), Some("frame 1's settings copied"));
+    let copied = h.state().frame_settings_text(0);
+    h.state_mut().select(1);
+    h.event(egui::Event::Paste(copied));
+    h.run_steps(2);
+    assert_eq!(h.state().settings.frames[&2].get("rotate").map(|v| v.to_string()), Some("\"270\"".into()));
+    action(&mut h, "r-02.tiff", "Reset frame settings");
+    assert!(!h.state().settings.frames.contains_key(&2));
+    action(&mut h, "r-02.tiff", "Paste settings");
+    settle(&mut h);
+
+    // Dusty: on its tile, and in its own panel.
+    h.state_mut().frames[1].dirt = Some(plenka_roll::convert::Dirt::Infrared(5.0));
+    h.state_mut().set(Some(2), "contrast", Some(toml::Value::Float(0.3)));
+    h.state_mut().changed(Some(1));
+    h.run_steps(2);
+    h.get_by_label("Frame 2").click();
+    h.run_steps(2);
+    h.get_by_label_contains("clean the film and scan it again");
+    h.get_by_label("Reset frame").click();
+    h.run_steps(2);
+    assert!(!h.state().settings.frames.contains_key(&2));
+    settle(&mut h);
+}
