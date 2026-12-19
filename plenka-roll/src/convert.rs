@@ -7,7 +7,8 @@ use crate::contact;
 use crate::files::{self, frame_number, ir_path};
 use crate::imageops::{plane, rotate_plane, mirror_plane, run_dust, to_gray};
 use crate::output::{write_linear_dng, write_planes, write_tiff};
-use crate::settings::{ConvertArgs, CropArg, Extra, OutFormat, RollFilm, Rotate};
+use crate::recipes::{Recipe, Recipes};
+use crate::settings::{ColorSpaceArg, ConvertArgs, CropArg, Extra, OutFormat, RollFilm, Rotate};
 use crate::progress::{Cancelled, Event, Pass, Report};
 use crate::settings_file::{Layer, SettingsFile, FILM};
 use crate::tiff;
@@ -72,12 +73,12 @@ fn frame_event(r: &dyn Report, pass: Pass, index: usize, count: usize, f: &RollF
 }
 
 /// One negative to convert: a linear scan, its infrared pass if any, and
-/// where the positive goes.
+/// the files its positive goes to.
 #[derive(Clone)]
 pub struct RollFrame {
     pub input: PathBuf,
     pub ir: Option<PathBuf>,
-    pub output: PathBuf,
+    pub outputs: Vec<Output>,
     /// The infrared defects, when already found (by `scan-frames`).
     pub mask: Option<Vec<u8>>,
     /// The frame's own settings, when it has some (`[frames.N]` of the
@@ -85,13 +86,73 @@ pub struct RollFrame {
     pub args: Option<ConvertArgs>,
 }
 
-impl RollFrame {
-    pub fn format(&self, a: &ConvertArgs) -> OutFormat {
-        a.format.unwrap_or_else(|| OutFormat::of_path(&self.output))
+/// A file a positive is written to.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Output {
+    pub path: PathBuf,
+    pub format: OutFormat,
+    /// The long edge, pixels; none: the scan's full size.
+    pub size: Option<u32>,
+    pub quality: u8,
+    /// Bits per sample of a TIFF.
+    pub bits: u8,
+    pub space: ColorSpaceArg,
+}
+
+impl Output {
+    /// The positive at `path` as the conversion options say (`--format`,
+    /// else from the name; `--resize`…), then its reduced copies
+    /// (`--extra`).
+    pub fn of_args(path: &Path, a: &ConvertArgs) -> Vec<Output> {
+        let main = Output { path: path.to_path_buf(), format: a.format.unwrap_or_else(|| OutFormat::of_path(path)), size: a.resize, quality: a.jpeg_quality, bits: a.output_depth, space: a.color_space };
+        let extras = a.extra.iter().map(|e| Output { path: extra_path(path, e), format: e.format, size: Some(e.long_edge), ..main.clone() });
+        std::iter::once(main.clone()).chain(extras).collect()
+    }
+
+    /// The positive at `path` as `recipe` makes it.
+    pub fn of_recipe(path: PathBuf, recipe: &Recipe) -> Output {
+        Output { path, format: recipe.format, size: recipe.size, quality: recipe.quality, bits: recipe.bits, space: recipe.color_space }
     }
 }
 
+/// What a render is for: the encoded positive (`display`: TIFF, JPEG, the
+/// screen), the linear values of a DNG (`linear`), or both.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Need {
+    pub display: bool,
+    pub linear: bool,
+}
+
+impl Need {
+    pub const DISPLAY: Need = Need { display: true, linear: false };
+
+    fn of(outputs: &[&Output]) -> Need {
+        Need { display: outputs.iter().any(|o| o.format != OutFormat::Dng), linear: outputs.iter().any(|o| o.format == OutFormat::Dng) }
+    }
+}
+
+/// The outputs by the color space they are rendered in, in their order; a
+/// DNG (linear, its own colors) goes with the first.
+fn by_space(outputs: &[Output]) -> Vec<(ColorSpaceArg, Vec<&Output>)> {
+    let mut groups: Vec<(ColorSpaceArg, Vec<&Output>)> = Vec::new();
+    for o in outputs.iter().filter(|o| o.format != OutFormat::Dng) {
+        match groups.iter_mut().find(|g| g.0 == o.space) {
+            Some(g) => g.1.push(o),
+            None => groups.push((o.space, vec![o])),
+        }
+    }
+    let dng: Vec<&Output> = outputs.iter().filter(|o| o.format == OutFormat::Dng).collect();
+    if !dng.is_empty() {
+        match groups.first_mut() {
+            Some(g) => g.1.extend(dng),
+            None => groups.push((ColorSpaceArg::Srgb, dng)),
+        }
+    }
+    groups
+}
+
 /// A frame read for conversion.
+#[derive(Clone)]
 pub struct Loaded {
     /// The scan as read: its size after `--crop`; its pixels are in
     /// `planes` (`data` is empty).
@@ -598,7 +659,7 @@ pub fn analyse_roll_cached<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame
 /// roll gets one rendering, like prints made at one enlarger setting; with
 /// `--per-frame`, each frame gets its own. A roll is read twice: once to
 /// measure ([`measure_frame`], then [`analyse_roll`]), once to render
-/// ([`load_frame`], [`render`], [`write_positive`]).
+/// ([`load_frame`], [`render`], [`write_outputs`]).
 ///
 /// Returns how dusty each frame is, when the cleaning measured it
 /// (infrared pass, or `--dust` on B&W).
@@ -606,7 +667,7 @@ pub fn convert_roll(frames: &[RollFrame], a: &ConvertArgs, r: &dyn Report) -> Re
     if frames.is_empty() {
         bail!("nothing to convert");
     }
-    if a.resize.is_some() && frames.iter().any(|f| f.format(a) == OutFormat::Dng) {
+    if frames.iter().flat_map(|f| &f.outputs).any(|o| o.format == OutFormat::Dng && o.size.is_some()) {
         bail!("--resize does not apply to DNG (a raw file is kept at full size); use --extra for a reduced copy");
     }
     // What the photographer wrote about the roll, for the positives'
@@ -616,16 +677,27 @@ pub fn convert_roll(frames: &[RollFrame], a: &ConvertArgs, r: &dyn Report) -> Re
     roll.notes.iter().for_each(|n| r.line(n.clone()));
     older_positives(frames, r);
     let mut tiles: Vec<contact::Tile> = Vec::new();
-    // Render frame `i` and write its positive; the dust `--dust` found.
+    // Render frame `i` (once for each color space its outputs use) and
+    // write its outputs; the dust `--dust` found.
     let mut finish = |i: usize, frame: Loaded, an: &filmscan::negative::Analysis, rotation: u16| -> Result<Option<Dirt>> {
         let start = Instant::now();
         let f = &frames[i];
         let number = frame_number(&f.input, i);
         let an = with_own_exposure(an, f);
-        let mut done = render(frame, &an, rotation, f.format(a), f.args.as_ref().unwrap_or(a), number, r)?;
-        write_positive(&done, f, a, &roll, i, start, r)?;
-        tiles.extend(done.tile.take());
-        Ok(done.dirt)
+        let fa = f.args.as_ref().unwrap_or(a);
+        let groups = by_space(&f.outputs);
+        let (mut frame, mut dirt) = (Some(frame), None);
+        for (k, (space, outputs)) in groups.iter().enumerate() {
+            let this = if k + 1 < groups.len() { frame.clone() } else { frame.take() }.expect("a frame for each render");
+            let sa = ConvertArgs { color_space: *space, ..fa.clone() };
+            let mut done = render(this, &an, rotation, Need::of(outputs), &sa, number, r)?;
+            write_outputs(&done, outputs, &roll, number, i, start, r)?;
+            if k == 0 {
+                tiles.extend(done.tile.take());
+                dirt = done.dirt;
+            }
+        }
+        Ok(dirt)
     };
 
     let mut dirt = Vec::with_capacity(frames.len());
@@ -696,22 +768,46 @@ fn write_contact(frames: &[RollFrame], mut tiles: Vec<contact::Tile>, roll: &cra
 /// (`<scan>-positive`) beside the new ones: they are not replaced.
 fn older_positives(frames: &[RollFrame], r: &dyn Report) {
     let positive = |p: &Path| p.file_stem().is_some_and(|s| s.to_string_lossy().ends_with("-positive"));
-    let Some(first) = frames.first().filter(|f| !positive(&f.output)) else { return };
-    let Some(dir) = first.output.parent().filter(|d| !d.as_os_str().is_empty()) else { return };
+    let Some(first) = frames.first().and_then(|f| f.outputs.first()).filter(|o| !positive(&o.path)) else { return };
+    let Some(dir) = first.path.parent().filter(|d| !d.as_os_str().is_empty()) else { return };
     let older = std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| positive(&e.path())).count();
     if older > 0 {
-        let name = first.output.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let name = first.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         r.line(format!("note: {} holds {older} positives under their former names (…-positive); these are named {name}…, the older ones are left as they are", dir.display()));
     }
 }
 
+/// The outputs of `scans` (each with its frame number) by `recipes`, each
+/// into its folder of `base`, the files named by the recipe's name, else
+/// `--name`. Refused when two recipes would write one file.
+pub fn recipe_outputs(scans: &[(u32, &Path)], base: &Path, recipes: &[&Recipe], a: &ConvertArgs, roll: &crate::roll::Roll) -> Result<Vec<Vec<Output>>> {
+    let mut out: Vec<Vec<Output>> = vec![Vec::new(); scans.len()];
+    for recipe in recipes {
+        let template = recipe.file_name.as_deref().or(a.name.as_deref()).unwrap_or(files::NAME);
+        let paths = positive_paths(scans, &base.join(&recipe.folder), template, recipe.format.ext(), roll).with_context(|| format!("recipe {}", recipe.name))?;
+        for (k, p) in paths.into_iter().enumerate() {
+            if out.iter().flatten().any(|o| o.path == p) {
+                bail!("{}: two recipes write this file; give recipe {} another folder", p.display(), recipe.name);
+            }
+            out[k].push(Output::of_recipe(p, recipe));
+        }
+    }
+    Ok(out)
+}
+
+/// The contact sheet's file name: `<number>-contact.pdf`, the roll's
+/// number as the positives' names have it.
+pub fn contact_name(roll: &crate::roll::Roll, scan: &Path) -> String {
+    let number = roll.get("number").map(|v| v.display());
+    let folder = scan.canonicalize().unwrap_or_else(|_| scan.to_path_buf()).parent().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "roll".into());
+    format!("{}-contact.pdf", files::positive_name("{number}", &files::NameFields { number: number.as_deref(), roll: &folder, frame: 0, scan: "" }))
+}
+
 /// The positives of `scans` (each with its frame number) in the folder
-/// `dir`, named by `--name` (else [`files::NAME`]) with the roll's number
-/// from `roll`. Refused when two frames would get one name, or a name
-/// would be read back as a scan of the roll.
-pub fn positive_paths(scans: &[(u32, &Path)], dir: &Path, a: &ConvertArgs, roll: &crate::roll::Roll) -> Result<Vec<PathBuf>> {
-    let template = a.name.as_deref().unwrap_or(files::NAME);
-    let ext = a.format.unwrap_or(OutFormat::Tiff).ext();
+/// `dir`, named by `template` (`--name`'s fields) with the roll's number
+/// from `roll`, with the extension `ext`. Refused when two frames would get
+/// one name, or a name would be read back as a scan of the roll.
+pub fn positive_paths(scans: &[(u32, &Path)], dir: &Path, template: &str, ext: &str, roll: &crate::roll::Roll) -> Result<Vec<PathBuf>> {
     let number = roll.get("number").map(|v| v.display());
     let canonical = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
     let mut out: Vec<PathBuf> = Vec::new();
@@ -741,7 +837,7 @@ pub fn contact_path(frames: &[RollFrame], a: &ConvertArgs) -> Option<PathBuf> {
     }
     let first = frames.first().filter(|_| a.contact_sheet)?;
     let name = first.input.canonicalize().ok().as_deref().and_then(Path::parent).and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned());
-    let dir = first.output.parent().unwrap_or(Path::new(""));
+    let dir = first.outputs.first().and_then(|o| o.path.parent()).unwrap_or(Path::new(""));
     Some(dir.join(format!("{}-contact.pdf", name.as_deref().unwrap_or("roll"))))
 }
 
@@ -833,7 +929,7 @@ pub struct Rendered {
 
 /// Render a loaded frame with analysis `an`, turned by `rotation`, for a
 /// positive in `format`; `number` is its number on the roll.
-pub fn render(frame: Loaded, an: &filmscan::negative::Analysis, rotation: u16, format: OutFormat, a: &ConvertArgs, number: u32, r: &dyn Report) -> Result<Rendered> {
+pub fn render(frame: Loaded, an: &filmscan::negative::Analysis, rotation: u16, need: Need, a: &ConvertArgs, number: u32, r: &dyn Report) -> Result<Rendered> {
     let Loaded { img, planes, .. } = frame;
     let tone = bw_params(a).tone;
     let (w, h) = (img.width as usize, img.height as usize);
@@ -877,7 +973,7 @@ pub fn render(frame: Loaded, an: &filmscan::negative::Analysis, rotation: u16, f
         planes.par_iter().enumerate().map(|(c, p)| an.render(c, p, black_of(c), &tone)).collect()
     };
     let mut linear: Option<Vec<Vec<f32>>> =
-        (format == OutFormat::Dng).then(|| planes.par_iter().enumerate().map(|(c, p)| an.render_linear(c, p, black_of(c), &tone)).collect());
+        need.linear.then(|| planes.par_iter().enumerate().map(|(c, p)| an.render_linear(c, p, black_of(c), &tone)).collect());
     drop(planes);
     let mut dirt = None;
     // Dust is a bright speck on a negative's positive; on a slide, dark.
@@ -891,8 +987,8 @@ pub fn render(frame: Loaded, an: &filmscan::negative::Analysis, rotation: u16, f
             filmscan::filter::fill(&mut lin[0], w, h, &rep.mask);
         }
     }
-    // The rendered positive is written, or its reduced copies are.
-    let display = linear.is_none() || !a.extra.is_empty();
+    // The encoded positive, when an output or the screen takes it.
+    let display = need.display || linear.is_none();
     if display {
         check(r)?;
         filmscan::grain::reduce(&mut out, w, h, img.resolution as f64, a.grain, a.color_noise);
@@ -920,39 +1016,34 @@ pub fn render(frame: Loaded, an: &filmscan::negative::Analysis, rotation: u16, f
     })
 }
 
-/// Write the positive of frame `f` (`index` in the roll), and its reduced
-/// copies (`--extra`); `start`: when its work began, for the report.
-pub fn write_positive(p: &Rendered, f: &RollFrame, a: &ConvertArgs, roll: &crate::roll::Roll, index: usize, start: Instant, r: &dyn Report) -> Result<()> {
-    let number = frame_number(&f.input, index);
-    let format = f.format(a);
+/// Write the outputs of frame `number` (`index` in the roll) from its
+/// render; `start`: when its work began, for the report.
+pub fn write_outputs(p: &Rendered, outputs: &[&Output], roll: &crate::roll::Roll, number: u32, index: usize, start: Instant, r: &dyn Report) -> Result<()> {
     let (ow, oh, space) = (p.width, p.height, p.space);
     let xmp = crate::xmp::packet(roll, number);
     // A reduced size keeps the print size: the resolution scales with it.
     let dpi_at = |nw: usize| ((p.dpi as f64 * nw as f64 / ow as f64).round() as u32).max(1);
-    let (pw, ph) = match &p.linear {
-        Some(lin) => {
-            write_linear_dng(lin, ow, oh, p.dpi, p.exposure, xmp.as_deref(), &f.output)?;
-            (ow, oh)
+    for o in outputs {
+        if let Some(dir) = o.path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
         }
-        None => {
-            let full = p.planes.as_ref().expect("rendered");
-            let reduced = a.resize.map(|px| filmscan::resize::reduce(full, ow, oh, px as usize, space));
-            let (planes, pw, ph) = match &reduced {
-                Some((p, w, h)) => (p, *w, *h),
-                None => (full, ow, oh),
-            };
-            write_planes(planes, pw, ph, dpi_at(pw), format, a.output_depth, a.jpeg_quality, space, xmp.as_deref(), &f.output)?;
-            (pw, ph)
-        }
-    };
-    r.event(Event::Positive { index, output: &f.output, width: pw, height: ph, format, seconds: start.elapsed().as_secs_f64() });
-    if let Some(full) = &p.planes {
-        for e in &a.extra {
-            let (planes, ew, eh) = filmscan::resize::reduce(full, ow, oh, e.long_edge as usize, space);
-            let path = extra_path(&f.output, e);
-            write_planes(&planes, ew, eh, dpi_at(ew), e.format, a.output_depth, a.jpeg_quality, space, xmp.as_deref(), &path)?;
-            r.line(format!("  reduced {} x {} px ({:?}) -> {}", ew, eh, e.format, path.display()));
-        }
+        let (pw, ph) = match (o.format, &p.linear, &p.planes) {
+            (OutFormat::Dng, Some(lin), _) => {
+                write_linear_dng(lin, ow, oh, p.dpi, p.exposure, xmp.as_deref(), &o.path)?;
+                (ow, oh)
+            }
+            (_, _, Some(full)) if o.format != OutFormat::Dng => {
+                let reduced = o.size.map(|px| filmscan::resize::reduce(full, ow, oh, px as usize, space));
+                let (planes, pw, ph) = match &reduced {
+                    Some((p, w, h)) => (p, *w, *h),
+                    None => (full, ow, oh),
+                };
+                write_planes(planes, pw, ph, dpi_at(pw), o.format, o.bits, o.quality, space, xmp.as_deref(), &o.path)?;
+                (pw, ph)
+            }
+            _ => bail!("{}: not rendered for this output", o.path.display()),
+        };
+        r.event(Event::Positive { index, output: &o.path, width: pw, height: ph, format: o.format, seconds: start.elapsed().as_secs_f64() });
     }
     Ok(())
 }
@@ -967,15 +1058,13 @@ pub fn extra_path(positive: &Path, e: &Extra) -> PathBuf {
 /// previews, `*-ir` and `*-positive` files) as one roll, each with the infrared pass found next to it unless `no_ice`.
 /// `film`: negatives or slides, over the file's. `given`: the options given on the command line, over the roll's
 /// settings file if there is one.
-pub fn convert_files(inputs: Vec<PathBuf>, output: PathBuf, no_ice: bool, film: Option<RollFilm>, args: &ConvertArgs, given: &Layer, r: &dyn Report) -> Result<()> {
+#[allow(clippy::too_many_arguments)]
+pub fn convert_files(inputs: Vec<PathBuf>, output: Option<PathBuf>, no_ice: bool, film: Option<RollFilm>, args: &ConvertArgs, given: &Layer, recipes: &Recipes, r: &dyn Report) -> Result<()> {
     let inputs: Vec<PathBuf> = inputs
         .into_iter()
         .flat_map(|p| if p.is_dir() { files::roll_scans(&p).into_iter().map(|(_, s)| s).collect() } else { vec![p] })
         .filter(|p| files::is_scan(p))
         .collect();
-    if inputs.len() > 1 && !output.is_dir() {
-        bail!("with several inputs, -o must be an existing directory");
-    }
     // The roll's settings file, under the command line's options.
     let file = match inputs.first() {
         Some(first) => SettingsFile::find(args.settings.as_deref(), first)?,
@@ -1009,22 +1098,44 @@ pub fn convert_files(inputs: Vec<PathBuf>, output: PathBuf, no_ice: bool, film: 
         }
         None => (args.clone(), Default::default()),
     };
-    let args = &args;
-    let outputs = if output.is_dir() {
-        let roll = crate::roll::Roll::find(args.roll.as_deref(), &inputs[0])?;
-        let numbered: Vec<(u32, &Path)> = inputs.iter().enumerate().map(|(i, p)| (frame_number(p, i), p.as_path())).collect();
-        positive_paths(&numbered, &output, args, &roll)?
-    } else {
-        vec![output.clone()]
+    let mut args = args;
+    let Some(first) = inputs.first() else { bail!("nothing to convert") };
+    let roll = crate::roll::Roll::find(args.roll.as_deref(), first)?;
+    let numbered: Vec<(u32, &Path)> = inputs.iter().enumerate().map(|(i, p)| (frame_number(p, i), p.as_path())).collect();
+    // The roll's recipes (or --export's), into the roll's folder (or -o's);
+    // else -o as the options say.
+    let outputs: Vec<Vec<Output>> = match &output {
+        Some(o) if !given.has("export") => {
+            if inputs.len() > 1 && !o.is_dir() {
+                bail!("with several inputs, -o must be an existing directory (or a recipe's base folder, with --export)");
+            }
+            if o.is_dir() {
+                let ext = args.format.unwrap_or(OutFormat::Tiff).ext();
+                let paths = positive_paths(&numbered, o, args.name.as_deref().unwrap_or(files::NAME), ext, &roll)?;
+                paths.iter().map(|p| Output::of_args(p, &args)).collect()
+            } else {
+                vec![Output::of_args(o, &args)]
+            }
+        }
+        _ => {
+            let base = output.clone().unwrap_or_else(|| first.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new(".")).to_path_buf());
+            let chosen = recipes.chosen(&args.export)?;
+            r.line(format!("Export: {}", chosen.iter().map(|c| format!("{} ({}/: {})", c.name, c.folder, c.summary())).collect::<Vec<_>>().join(", ")));
+            if args.contact_sheet && args.contact.is_none() {
+                args.contact = Some(base.join(contact_name(&roll, first)));
+            }
+            recipe_outputs(&numbered, &base, &chosen, &args, &roll)?
+        }
     };
+    let args = &args;
     let frames: Vec<RollFrame> = inputs
         .iter()
         .zip(outputs)
         .enumerate()
-        .map(|(i, (input, output))| RollFrame {
+        .map(|(i, (input, outputs))| RollFrame {
             input: input.clone(),
             ir: Some(ir_path(input)).filter(|p| !no_ice && p.exists()),
-            output,
+            outputs,
             mask: None,
             args: own.remove(&frame_number(input, i)),
         })
@@ -1115,8 +1226,8 @@ mod tests {
         save(&ir, &d.join("a-ir.tiff"));
         save(&f2, &d.join("b.tiff"));
         let frames = [
-            RollFrame { input: d.join("a.tiff"), ir: Some(d.join("a-ir.tiff")), output: d.join("a-positive.tiff"), mask: None, args: None },
-            RollFrame { input: d.join("b.tiff"), ir: None, output: d.join("b-positive.jpg"), mask: None, args: None },
+            RollFrame { input: d.join("a.tiff"), ir: Some(d.join("a-ir.tiff")), outputs: Output::of_args(&d.join("a-positive.tiff"), &ConvertArgs::default()), mask: None, args: None },
+            RollFrame { input: d.join("b.tiff"), ir: None, outputs: Output::of_args(&d.join("b-positive.jpg"), &ConvertArgs::default()), mask: None, args: None },
         ];
         let dirt = convert_roll(&frames, &args(&["--rotate", "0,90"]), &crate::progress::Stderr).unwrap();
         assert!(matches!(dirt[0], Some(Dirt::Infrared(p)) if (p - 100.0 * 16.0 / (w * h) as f64).abs() < 1e-9), "{dirt:?}");
@@ -1140,7 +1251,7 @@ mod tests {
         // pass is not read again, and nothing is measured.
         let mut known = vec![0u8; (w * h) as usize];
         known[52 * w as usize + 42] = 255;
-        let again = [RollFrame { input: d.join("a.tiff"), ir: Some(d.join("missing-ir.tiff")), output: d.join("c.tiff"), mask: Some(known), args: None }];
+        let again = [RollFrame { input: d.join("a.tiff"), ir: Some(d.join("missing-ir.tiff")), outputs: Output::of_args(&d.join("c.tiff"), &ConvertArgs::default()), mask: Some(known), args: None }];
         assert!(convert_roll(&again, &args(&[]), &crate::progress::Stderr).unwrap()[0].is_none());
 
         // A color film base is one transmission per channel.
@@ -1175,7 +1286,7 @@ mod tests {
         let frame = |name: &str, ir: bool, out: &str| RollFrame {
             input: d.join(name),
             ir: ir.then(|| d.join("a-ir.tiff")),
-            output: d.join(out),
+            outputs: Output::of_args(&d.join(out), &ConvertArgs::default()),
             mask: None,
             args: None,
         };
@@ -1202,6 +1313,57 @@ mod tests {
         ("bw-pos.tiff", 0x59bc622527bca99a),
     ];
 
+    /// The roll exported by its recipes, each into its folder of the roll:
+    /// sizes, formats and color spaces of their own, the contact sheet at
+    /// the roll's root; recipes that would write one file refused.
+    #[test]
+    fn a_roll_exported_by_its_recipes() {
+        use crate::recipes::Recipe;
+        let d = tmp_dir("recipes-export");
+        let (w, h) = (240, 160);
+        for n in ["01", "02"] {
+            save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, 0.0)), &d.join(format!("{n}.tiff")));
+        }
+        std::fs::write(d.join(crate::roll::FILE_NAME), "number = \"2026-06\"\n").unwrap();
+        std::fs::write(d.join("plenka.toml"), "crop = \"none\"\nrotate = \"0\"\nexport = [\"web\", \"tirages\", \"raw\"]\ncontact-sheet = true\n").unwrap();
+        let recipes = Recipes {
+            list: vec![
+                Recipe { folder: "jpeg-120".into(), size: Some(120), ..Recipe::new("web", OutFormat::Jpeg) },
+                Recipe { color_space: ColorSpaceArg::AdobeRgb, bits: 8, ..Recipe::new("tirages", OutFormat::Tiff) },
+                Recipe { file_name: Some("{number}-{frame}-raw".into()), ..Recipe::new("raw", OutFormat::Dng) },
+            ],
+            default: vec!["web".into()],
+        };
+        convert_files(vec![d.to_path_buf()], None, true, None, &args(&[]), &Layer::default(), &recipes, &Stderr).unwrap();
+        // The JPEG's size, from its frame header (SOF0).
+        let jpeg = std::fs::read(d.join("jpeg-120/2026-06-01.jpg")).unwrap();
+        let sof = jpeg.windows(2).position(|m| m == [0xFF, 0xC0]).unwrap();
+        let be = |i: usize| u16::from_be_bytes([jpeg[sof + i], jpeg[sof + i + 1]]);
+        assert_eq!((be(7), be(5)), (120, 80));
+        let print = tiff::read(&d.join("tirages/2026-06-02.tiff")).unwrap();
+        assert_eq!((print.width, print.color), (w, ColorFormat::Rgb24));
+        assert!(d.join("raw/2026-06-01-raw.dng").exists() && d.join("2026-06-contact.pdf").exists());
+        // Its own space: the Adobe RGB print differs from an sRGB one.
+        let srgb = Recipes { list: vec![Recipe { folder: "srgb".into(), ..recipes.list[1].clone() }], default: vec!["tirages".into()] };
+        let mut srgb = srgb;
+        srgb.list[0].color_space = ColorSpaceArg::Srgb;
+        let given = Layer::given(&<crate::testcli::Convert as clap::CommandFactory>::command().try_get_matches_from(["plenka", "x", "-o", "y", "--export", "tirages"]).unwrap());
+        convert_files(vec![d.to_path_buf()], None, true, None, &args(&[]), &given, &srgb, &Stderr).unwrap();
+        assert_ne!(tiff::read(&d.join("srgb/2026-06-02.tiff")).unwrap().data, print.data);
+        // --export with -o: into -o's folder.
+        let out = d.join("out");
+        std::fs::create_dir(&out).unwrap();
+        convert_files(vec![d.to_path_buf()], Some(out.clone()), true, None, &args(&[]), &given, &recipes, &Stderr).unwrap();
+        assert!(out.join("tirages/2026-06-01.tiff").exists());
+        // Two recipes into one file; an unknown recipe.
+        let twice = Recipes { list: vec![Recipe::new("a", OutFormat::Tiff), Recipe { folder: "a".into(), ..Recipe::new("b", OutFormat::Tiff) }], default: vec!["a".into(), "b".into()] };
+        std::fs::write(d.join("plenka.toml"), "crop = \"none\"\nrotate = \"0\"\n").unwrap();
+        let err = format!("{:#}", convert_files(vec![d.to_path_buf()], None, true, None, &args(&[]), &Layer::default(), &twice, &Stderr).unwrap_err());
+        assert!(err.contains("two recipes write this file"), "{err}");
+        let err = format!("{:#}", convert_files(vec![d.to_path_buf()], None, true, None, &args(&[]), &given, &twice, &Stderr).unwrap_err());
+        assert!(err.contains("no export recipe named \"tirages\""), "{err}");
+    }
+
     #[test]
     fn convert_files_names_and_skips() {
         let d = tmp_dir("files");
@@ -1214,12 +1376,12 @@ mod tests {
         std::fs::create_dir(&out).unwrap();
         let inputs: Vec<PathBuf> = ["a.tiff", "a-ir.tiff", "b.tiff", "b-positive.tiff"].iter().map(|n| d.join(n)).collect();
         // Several inputs need a directory.
-        let err = convert_files(inputs.clone(), d.join("one.tiff"), false, None, &args(&[]), &Layer::default(), &crate::progress::Stderr).unwrap_err();
+        let err = convert_files(inputs.clone(), Some(d.join("one.tiff")), false, None, &args(&[]), &Layer::default(), &Recipes::default(), &crate::progress::Stderr).unwrap_err();
         assert!(err.to_string().contains("directory"), "{err}");
         // The infrared pass and an earlier positive are not inputs; the
         // positives are named after the roll's number.
         std::fs::write(d.join(crate::roll::FILE_NAME), "number = \"2026-06\"\n").unwrap();
-        convert_files(inputs.clone(), out.clone(), false, None, &args(&["--format", "jpeg"]), &Layer::default(), &crate::progress::Stderr).unwrap();
+        convert_files(inputs.clone(), Some(out.clone()), false, None, &args(&["--format", "jpeg"]), &Layer::default(), &Recipes::default(), &crate::progress::Stderr).unwrap();
         let names = || {
             let mut names: Vec<String> = std::fs::read_dir(&out).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
             names.sort();
@@ -1235,20 +1397,20 @@ mod tests {
             }
         }
         let lines = Lines::default();
-        convert_files(inputs.clone(), out.clone(), true, None, &args(&["--name", "{scan}-positive"]), &Layer::default(), &lines).unwrap();
+        convert_files(inputs.clone(), Some(out.clone()), true, None, &args(&["--name", "{scan}-positive"]), &Layer::default(), &Recipes::default(), &lines).unwrap();
         let older = |r: &Lines| r.0.lock().unwrap().iter().any(|l| l.contains("under their former names"));
         assert!(names().contains(&"a-positive.tiff".to_string()) && !older(&lines));
         let lines = Lines::default();
-        convert_files(inputs.clone(), out.clone(), true, None, &args(&[]), &Layer::default(), &lines).unwrap();
+        convert_files(inputs.clone(), Some(out.clone()), true, None, &args(&[]), &Layer::default(), &Recipes::default(), &lines).unwrap();
         assert!(older(&lines));
         // Refused: names that the roll would read as its scans, one name for all.
-        let err = convert_files(inputs.clone(), d.to_path_buf(), true, None, &args(&[]), &Layer::default(), &Stderr).unwrap_err().to_string();
+        let err = convert_files(inputs.clone(), Some(d.to_path_buf()), true, None, &args(&[]), &Layer::default(), &Recipes::default(), &Stderr).unwrap_err().to_string();
         assert!(err.contains("taken for a scan"), "{err}");
         let one = ConvertArgs { name: Some("{number}".into()), ..args(&[]) };
-        let err = convert_files(vec![d.join("a.tiff"), d.join("b.tiff")], out.clone(), true, None, &one, &Layer::default(), &Stderr).unwrap_err().to_string();
+        let err = convert_files(vec![d.join("a.tiff"), d.join("b.tiff")], Some(out.clone()), true, None, &one, &Layer::default(), &Recipes::default(), &Stderr).unwrap_err().to_string();
         assert!(err.contains("two frames would be written"), "{err}");
         // One input: -o is the file.
-        convert_files(vec![d.join("b.tiff")], d.join("single.tiff"), true, None, &args(&[]), &Layer::default(), &crate::progress::Stderr).unwrap();
+        convert_files(vec![d.join("b.tiff")], Some(d.join("single.tiff")), true, None, &args(&[]), &Layer::default(), &Recipes::default(), &crate::progress::Stderr).unwrap();
         assert_eq!(tiff::read(&d.join("single.tiff")).unwrap().width, w);
     }
 
@@ -1260,7 +1422,7 @@ mod tests {
         save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, 0.0)), &d.join("a.tiff"));
         save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, -0.2)), &d.join("b.tiff"));
         let frames = |out: &str| -> Vec<RollFrame> {
-            ["a", "b"].iter().map(|n| RollFrame { input: d.join(format!("{n}.tiff")), ir: None, output: d.join(format!("{n}-{out}.tiff")), mask: None, args: None }).collect()
+            ["a", "b"].iter().map(|n| RollFrame { input: d.join(format!("{n}.tiff")), ir: None, outputs: Output::of_args(&d.join(format!("{n}-{out}.tiff")), &ConvertArgs::default()), mask: None, args: None }).collect()
         };
         // Both passes go through the frames in order; each positive is
         // reported as the command line prints it.
@@ -1297,18 +1459,18 @@ mod tests {
         std::fs::write(d.join("plenka.toml"), "rotate = \"0\"\n").unwrap();
         let a = args(&[]);
         let given = Layer::default();
-        convert_files(scans(), out.clone(), true, None, &a, &given, &Stderr).unwrap();
+        convert_files(scans(), Some(out.clone()), true, None, &a, &given, &Recipes::default(), &Stderr).unwrap();
         assert!(!rises(&positive(&d, &out, 1)), "a negative");
-        convert_files(scans(), out.clone(), true, Some(RollFilm::Slide), &a, &given, &Stderr).unwrap();
+        convert_files(scans(), Some(out.clone()), true, Some(RollFilm::Slide), &a, &given, &Recipes::default(), &Stderr).unwrap();
         assert!(rises(&positive(&d, &out, 1)));
         let by_option = tiff::read(&positive(&d, &out, 2)).unwrap().data;
         std::fs::write(d.join("plenka.toml"), "film = \"slide\"\nrotate = \"0\"\n").unwrap();
         // The roll's folder for its scans.
         std::fs::remove_file(positive(&d, &out, 2)).unwrap();
-        convert_files(vec![d.to_path_buf()], out.clone(), true, None, &a, &given, &Stderr).unwrap();
+        convert_files(vec![d.to_path_buf()], Some(out.clone()), true, None, &a, &given, &Recipes::default(), &Stderr).unwrap();
         assert_eq!(tiff::read(&positive(&d, &out, 2)).unwrap().data, by_option);
         // The option over the file.
-        convert_files(scans(), out.clone(), true, Some(RollFilm::Negative), &a, &given, &Stderr).unwrap();
+        convert_files(scans(), Some(out.clone()), true, Some(RollFilm::Negative), &a, &given, &Recipes::default(), &Stderr).unwrap();
         assert!(!rises(&positive(&d, &out, 1)));
     }
 
@@ -1323,7 +1485,7 @@ mod tests {
         std::fs::write(d.join("plenka.toml"), "crop = \"none\"\nrotate = \"0\"\n[frames.2]\npicture = \"0.1,0.1,0.5,0.4\"\n").unwrap();
         let out = d.join("out");
         std::fs::create_dir(&out).unwrap();
-        convert_files(vec![d.join("r-01.tiff"), d.join("r-02.tiff")], out.clone(), true, None, &args(&[]), &Layer::default(), &Stderr).unwrap();
+        convert_files(vec![d.join("r-01.tiff"), d.join("r-02.tiff")], Some(out.clone()), true, None, &args(&[]), &Layer::default(), &Recipes::default(), &Stderr).unwrap();
         let size = |n: u32| tiff::read(&positive(&d, &out, n)).map(|i| (i.width, i.height)).unwrap();
         assert_eq!((size(1), size(2)), ((120, 80), (47, 38)));
         // Within the scan.
@@ -1341,7 +1503,7 @@ mod tests {
         save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, 0.0)), &d.join("a.tiff"));
         save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, -0.4)), &d.join("b.tiff"));
         let frames: Vec<RollFrame> =
-            ["a", "b"].iter().map(|n| RollFrame { input: d.join(format!("{n}.tiff")), ir: None, output: d.join(format!("{n}-pos.tiff")), mask: None, args: None }).collect();
+            ["a", "b"].iter().map(|n| RollFrame { input: d.join(format!("{n}.tiff")), ir: None, outputs: Output::of_args(&d.join(format!("{n}-pos.tiff")), &ConvertArgs::default()), mask: None, args: None }).collect();
         let measured: Vec<Measured> = frames.iter().map(|f| measure_frame(f, &args(&[]), &Stderr).unwrap()).collect();
         let cache = AnalysisCache::default();
         let shown = |r: &RollAnalysis| format!("{:?} {:?} {:?}", r.analysis, r.adapted, r.rotations);
@@ -1364,7 +1526,7 @@ mod tests {
         for (flags, own) in [(&["--adapt", "0.5", "--rotate", "90"][..], None), (&["--per-frame", "--rotate", "auto"][..], Some(&["--film-gamma", "0.7"][..]))] {
             let a = args(flags);
             let mut frames: Vec<RollFrame> =
-                ["a", "b"].iter().map(|n| RollFrame { input: d.join(format!("{n}.tiff")), ir: None, output: d.join(format!("{n}-pos.tiff")), mask: None, args: None }).collect();
+                ["a", "b"].iter().map(|n| RollFrame { input: d.join(format!("{n}.tiff")), ir: None, outputs: Output::of_args(&d.join(format!("{n}-pos.tiff")), &ConvertArgs::default()), mask: None, args: None }).collect();
             frames[1].args = own.map(|o| args(&[flags, o].concat()));
             convert_roll(&frames, &a, &Stderr).unwrap();
             // The interface's way: measure each frame (kept), analyse the
@@ -1377,7 +1539,7 @@ mod tests {
             }
             let fa = frames[1].args.as_ref().unwrap_or(&a);
             let frame = load_frame(&frames[1], fa, measured[1].mask.as_deref(), roll.picture(&measured[1]), &Stderr).unwrap();
-            let shown = render(frame, roll.of_frame(1), roll.rotations[1], OutFormat::Tiff, fa, 2, &Stderr).unwrap();
+            let shown = render(frame, roll.of_frame(1), roll.rotations[1], Need::DISPLAY, fa, 2, &Stderr).unwrap();
             let planes = shown.planes.unwrap();
             // The same pixels as the positive written.
             let written = tiff::read(&d.join("b-pos.tiff")).unwrap();
@@ -1407,16 +1569,16 @@ mod tests {
         let (w, h) = (120, 80);
         save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, 0.0)), &d.join("a.tiff"));
         let a = args(&[]);
-        let f = RollFrame { input: d.join("a.tiff"), ir: None, output: d.join("a-pos.tiff"), mask: None, args: None };
+        let f = RollFrame { input: d.join("a.tiff"), ir: None, outputs: Output::of_args(&d.join("a-pos.tiff"), &ConvertArgs::default()), mask: None, args: None };
         let m = measure_frame(&f, &a, &Stderr).unwrap();
         let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
         let cancelled = |e: anyhow::Error| e.downcast_ref::<Cancelled>().is_some();
         assert!(load_proxy(&f, &a, None, None, &Stop).err().is_some_and(cancelled));
         let frame = load_frame(&f, &a, None, roll.picture(&m), &Stderr).unwrap();
-        assert!(render(frame, roll.of_frame(0), 0, OutFormat::Tiff, &a, 1, &Stop).err().is_some_and(cancelled));
+        assert!(render(frame, roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &Stop).err().is_some_and(cancelled));
         // Not cancelled: rendered.
         let frame = load_frame(&f, &a, None, roll.picture(&m), &Stderr).unwrap();
-        assert!(render(frame, roll.of_frame(0), 0, OutFormat::Tiff, &a, 1, &Stderr).is_ok());
+        assert!(render(frame, roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &Stderr).is_ok());
     }
 
     #[test]
@@ -1434,17 +1596,17 @@ mod tests {
             let g = crate::imageops::to_gray(&img);
             (img.width, img.height, g.data.iter().sum::<f32>() / g.data.len() as f32)
         };
-        convert_files(inputs(), out.clone(), true, None, &args(&[]), &Layer::default(), &Stderr).unwrap();
+        convert_files(inputs(), Some(out.clone()), true, None, &args(&[]), &Layer::default(), &Recipes::default(), &Stderr).unwrap();
         let (_, _, plain) = mean(2);
         // The roll turned, frame 2 kept upright and brighter.
         std::fs::write(d.join("plenka.toml"), "crop = \"none\"\nrotate = 90\n[frames.2]\nrotate = 0\nexposure = 1.5\n").unwrap();
-        convert_files(inputs(), out.clone(), true, None, &args(&[]), &Layer::default(), &Stderr).unwrap();
+        convert_files(inputs(), Some(out.clone()), true, None, &args(&[]), &Layer::default(), &Recipes::default(), &Stderr).unwrap();
         assert_eq!(mean(1).0, h);
         let (bw, _, bright) = mean(2);
         assert!(bw == w && bright > plain + 0.05, "{bw} {bright} {plain}");
         // The command line's options set the roll over the file's.
         let given = Layer::given(&<crate::testcli::Convert as clap::CommandFactory>::command().try_get_matches_from(["plenka", "x", "-o", "y", "--rotate", "180"]).unwrap());
-        convert_files(inputs(), out.clone(), true, None, &args(&[]), &given, &Stderr).unwrap();
+        convert_files(inputs(), Some(out.clone()), true, None, &args(&[]), &given, &Recipes::default(), &Stderr).unwrap();
         assert_eq!(mean(1).0, w);
     }
 
@@ -1460,14 +1622,14 @@ mod tests {
             negative(x, y, c, w, shape + fine - 0.2)
         };
         save(&image16(w, h, 3, scene), &d.join("a.tiff"));
-        let f = RollFrame { input: d.join("a.tiff"), ir: None, output: d.join("a-pos.tiff"), mask: None, args: None };
+        let f = RollFrame { input: d.join("a.tiff"), ir: None, outputs: Output::of_args(&d.join("a-pos.tiff"), &ConvertArgs::default()), mask: None, args: None };
         let a = args(&["--grain", "0.5", "--rotate", "90"]);
         let (m, proxy) = measure_with_proxy(&f, &a, 150, &Stderr).unwrap();
         let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
-        let full = render(load_frame(&f, &a, None, roll.picture(&m), &Stderr).unwrap(), roll.of_frame(0), roll.rotations[0], OutFormat::Tiff, &a, 1, &Stderr).unwrap();
+        let full = render(load_frame(&f, &a, None, roll.picture(&m), &Stderr).unwrap(), roll.of_frame(0), roll.rotations[0], Need::DISPLAY, &a, 1, &Stderr).unwrap();
         let space = filmscan::color::Space::Srgb;
         let (reduced, rw, rh) = filmscan::resize::reduce(full.planes.as_ref().unwrap(), full.width, full.height, 150, space);
-        let preview = render(proxy.frame(roll.picture(&m)), roll.of_frame(0), roll.rotations[0], OutFormat::Tiff, &a, 1, &Stderr).unwrap();
+        let preview = render(proxy.frame(roll.picture(&m)), roll.of_frame(0), roll.rotations[0], Need::DISPLAY, &a, 1, &Stderr).unwrap();
         assert_eq!((preview.width, preview.height), (rw, rh));
         assert_eq!((rw, rh), (100, 150));
         let planes = preview.planes.unwrap();
@@ -1482,7 +1644,7 @@ mod tests {
         let d = tmp_dir("kept");
         let (w, h) = (300, 200);
         save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, if (x / 40 + y / 30) % 2 == 0 { 0.3 } else { -0.2 })), &d.join("a.tiff"));
-        let f = RollFrame { input: d.join("a.tiff"), ir: None, output: d.join("a-pos.tiff"), mask: None, args: None };
+        let f = RollFrame { input: d.join("a.tiff"), ir: None, outputs: Output::of_args(&d.join("a-pos.tiff"), &ConvertArgs::default()), mask: None, args: None };
         for flags in [&["--grain", "0.5", "--rotate", "90"][..], &["--picture", "1,1,20,15"], &[]] {
             let mut a = args(flags);
             if flags.is_empty() {
@@ -1490,9 +1652,9 @@ mod tests {
             }
             let m = measure_frame(&f, &a, &Stderr).unwrap();
             let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
-            let loaded = render(load_frame(&f, &a, None, roll.picture(&m), &Stderr).unwrap(), roll.of_frame(0), roll.rotations[0], OutFormat::Tiff, &a, 1, &Stderr).unwrap();
+            let loaded = render(load_frame(&f, &a, None, roll.picture(&m), &Stderr).unwrap(), roll.of_frame(0), roll.rotations[0], Need::DISPLAY, &a, 1, &Stderr).unwrap();
             let kept = load_proxy(&f, &a, None, None, &Stderr).unwrap();
-            let again = render(kept.frame(kept.picture(&a, &roll, &m)), roll.of_frame(0), roll.rotations[0], OutFormat::Tiff, &a, 1, &Stderr).unwrap();
+            let again = render(kept.frame(kept.picture(&a, &roll, &m)), roll.of_frame(0), roll.rotations[0], Need::DISPLAY, &a, 1, &Stderr).unwrap();
             assert_eq!((again.width, again.height), (loaded.width, loaded.height), "{flags:?}");
             assert!(again.planes == loaded.planes, "{flags:?}");
             let half = kept.reduced(150);
@@ -1508,24 +1670,17 @@ mod tests {
         let out = d.join("out");
         std::fs::create_dir(&out).unwrap();
         // Instead: the positive itself at 120 px; besides: a JPEG at 60 px.
-        convert_files(vec![d.join("a.tiff")], out.clone(), true, None, &args(&["--resize", "120", "--extra", "jpeg:60", "--name", "{scan}-positive"]), &Layer::default(), &crate::progress::Stderr).unwrap();
+        convert_files(vec![d.join("a.tiff")], Some(out.clone()), true, None, &args(&["--resize", "120", "--extra", "jpeg:60", "--name", "{scan}-positive"]), &Layer::default(), &Recipes::default(), &crate::progress::Stderr).unwrap();
         let pos = tiff::read(&out.join("a-positive.tiff")).unwrap();
         assert_eq!((pos.width, pos.height, pos.resolution), (120, 80, 1200));
         assert!(out.join("a-positive-60.jpg").exists());
         // Never enlarged; the reduced copies are not inputs on a second run.
-        convert_files(
-            vec![d.join("a.tiff"), out.join("a-positive-60.jpg")],
-            out.clone(),
-            true,
-            None,
-            &args(&["--extra", "tiff:1000", "--format", "tiff", "--name", "{scan}-positive"]),
-            &Layer::default(),
-        &crate::progress::Stderr, )
+        convert_files(vec![d.join("a.tiff"), out.join("a-positive-60.jpg")], Some(out.clone()), true, None, &args(&["--extra", "tiff:1000", "--format", "tiff", "--name", "{scan}-positive"]), &Layer::default(), &Recipes::default(), &crate::progress::Stderr)
         .unwrap();
         let copy = tiff::read(&out.join("a-positive-1000.tiff")).unwrap();
         assert_eq!((copy.width, copy.height), (w, h));
         // DNG stays full size.
-        let err = convert_files(vec![d.join("a.tiff")], out.join("a.dng"), true, None, &args(&["--resize", "100"]), &Layer::default(), &crate::progress::Stderr).unwrap_err();
+        let err = convert_files(vec![d.join("a.tiff")], Some(out.join("a.dng")), true, None, &args(&["--resize", "100"]), &Layer::default(), &Recipes::default(), &crate::progress::Stderr).unwrap_err();
         assert!(err.to_string().contains("DNG"), "{err}");
     }
 
@@ -1541,7 +1696,7 @@ mod tests {
         }
         std::fs::write(d.join("roll.toml"), "lang = \"fr\"\nnumber = \"2026-014\"\n[frames.2]\nnote = \"La vache\"\n").unwrap();
         let frames: Vec<RollFrame> = (1..=3)
-            .map(|n| RollFrame { input: d.join(format!("roll-{n:02}.tiff")), ir: None, output: d.join(format!("{n}-pos.tiff")), mask: None, args: None })
+            .map(|n| RollFrame { input: d.join(format!("roll-{n:02}.tiff")), ir: None, outputs: Output::of_args(&d.join(format!("{n}-pos.tiff")), &ConvertArgs::default()), mask: None, args: None })
             .collect();
         let sheet = d.join("sheet.pdf");
         convert_roll(&frames, &args(&["--contact", sheet.to_str().unwrap()]), &crate::progress::Stderr).unwrap();
@@ -1560,7 +1715,7 @@ mod tests {
         let out = d.join("out");
         std::fs::create_dir(&out).unwrap();
         let inputs = frames.iter().map(|f| f.input.clone()).collect();
-        convert_files(inputs, out.clone(), true, None, &args(&[]), &Layer::default(), &crate::progress::Stderr).unwrap();
+        convert_files(inputs, Some(out.clone()), true, None, &args(&[]), &Layer::default(), &Recipes::default(), &crate::progress::Stderr).unwrap();
         let name = d.file_name().unwrap().to_string_lossy();
         assert!(out.join(format!("{name}-contact.pdf")).exists());
         std::fs::remove_file(d.join("plenka.toml")).unwrap();
@@ -1581,7 +1736,7 @@ mod tests {
         let has = |path: &Path, s: &str| std::fs::read(path).unwrap().windows(s.len()).any(|x| x == s.as_bytes());
         let frames = |ext: &str| -> Vec<RollFrame> {
             (1..=2)
-                .map(|n| RollFrame { input: d.join(format!("roll-{n:02}.tiff")), ir: None, output: d.join(format!("{n}.{ext}")), mask: None, args: None })
+                .map(|n| RollFrame { input: d.join(format!("roll-{n:02}.tiff")), ir: None, outputs: Output::of_args(&d.join(format!("{n}.{ext}")), &ConvertArgs::default()), mask: None, args: None })
                 .collect()
         };
         // No roll file: no XMP.
@@ -1609,11 +1764,12 @@ mod tests {
             let img = image16(w, h, 1, |x, y, _| if speck(x, y) { 0.0005 } else { negative(x, y, 1, w, exposure) });
             save(&img, &d.join(format!("{name}.tiff")));
         }
+        let a = args(&["--dust", "--output-depth", "8"]);
         let frames: Vec<RollFrame> = ["1", "2"]
             .iter()
-            .map(|n| RollFrame { input: d.join(format!("{n}.tiff")), ir: None, output: d.join(format!("{n}-pos.tiff")), mask: None, args: None })
+            .map(|n| RollFrame { input: d.join(format!("{n}.tiff")), ir: None, outputs: Output::of_args(&d.join(format!("{n}-pos.tiff")), &a), mask: None, args: None })
             .collect();
-        let dirt = convert_roll(&frames, &args(&["--dust", "--output-depth", "8"]), &crate::progress::Stderr).unwrap();
+        let dirt = convert_roll(&frames, &a, &crate::progress::Stderr).unwrap();
         assert!(dirt.iter().all(|d| matches!(d, Some(Dirt::Specks(n)) if *n > 0.0)), "{dirt:?}");
         let pos = tiff::read(&d.join("1-pos.tiff")).unwrap();
         assert_eq!((pos.width, pos.height, pos.color), (w, h, ColorFormat::Gray8));
@@ -1625,7 +1781,7 @@ mod tests {
         let (w, h) = (200, 120);
         let img = image16(w, h, 1, |x, y, _| negative(x, y, 1, w, 0.0));
         save(&img, &d.join("bw.tiff"));
-        let frames = [RollFrame { input: d.join("bw.tiff"), ir: None, output: d.join("bw.dng"), mask: None, args: None }];
+        let frames = [RollFrame { input: d.join("bw.tiff"), ir: None, outputs: Output::of_args(&d.join("bw.dng"), &ConvertArgs::default()), mask: None, args: None }];
         let dirt = convert_roll(&frames, &args(&["--dust", "--rotate", "270"]), &crate::progress::Stderr).unwrap();
         assert!(matches!(dirt[0], Some(Dirt::Specks(_))));
         let dng = std::fs::read(d.join("bw.dng")).unwrap();
@@ -1666,7 +1822,7 @@ mod tests {
         save(&image16(w, h, 1, |x, y, _| negative(x, y, 1, w, 0.0)), &d.join("gray.tiff"));
         save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, 0.0)), &d.join("color.tiff"));
         save(&image16(w / 2, h, 1, |_, _, _| 0.9), &d.join("small-ir.tiff"));
-        let frame = |name: &str, ir: Option<&str>| RollFrame { input: d.join(name), ir: ir.map(|i| d.join(i)), output: d.join(format!("{name}-pos.tiff")), mask: None, args: None };
+        let frame = |name: &str, ir: Option<&str>| RollFrame { input: d.join(name), ir: ir.map(|i| d.join(i)), outputs: Output::of_args(&d.join(format!("{name}-pos.tiff")), &ConvertArgs::default()), mask: None, args: None };
         let rec = Recorder::default();
         convert_roll(&[frame("gray.tiff", Some("small-ir.tiff"))], &args(&["--black", "0.001,0.001,0.001"]), &rec).unwrap();
         let said = rec.lines.take().join("\n");
@@ -1690,7 +1846,7 @@ mod tests {
         let roll = d.join("2026-014");
         std::fs::create_dir_all(&roll).unwrap();
         std::fs::write(roll.join("r-01.tiff"), b"").unwrap();
-        let frames = [RollFrame { input: roll.join("r-01.tiff"), ir: None, output: d.join("out/r-01-positive.tiff"), mask: None, args: None }];
+        let frames = [RollFrame { input: roll.join("r-01.tiff"), ir: None, outputs: Output::of_args(&d.join("out/r-01-positive.tiff"), &ConvertArgs::default()), mask: None, args: None }];
         assert_eq!(contact_path(&frames, &args(&[])), None);
         assert_eq!(contact_path(&frames, &args(&["--contact", "s.pdf"])), Some(PathBuf::from("s.pdf")));
         // Named after the scans' folder, next to the positives.
@@ -1753,7 +1909,7 @@ mod tests {
         if !scan.exists() {
             return None;
         }
-        let f = RollFrame { input: scan.to_path_buf(), ir: None, output: PathBuf::from("out.tiff"), mask: None, args: None };
+        let f = RollFrame { input: scan.to_path_buf(), ir: None, outputs: Output::of_args(&PathBuf::from("out.tiff"), &ConvertArgs::default()), mask: None, args: None };
         use clap::Parser;
         let a = crate::testcli::Convert::try_parse_from(["plenka", "in.tiff", "-o", "out.tiff"]).unwrap().convert;
         let frame = load_frame(&f, &a, None, None, &crate::progress::tests::Recorder::default()).unwrap();

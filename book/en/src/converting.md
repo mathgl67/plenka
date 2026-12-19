@@ -4,13 +4,20 @@ The linear scans hold everything, so a roll can be converted again at any
 time, without scanning:
 
 ```sh
-plenka convert roll1/ -o roll1/positives/
-plenka convert roll1/ -o positives/ --format jpeg
+plenka convert roll1/
+plenka convert roll1/ --export jpeg --export dng
+plenka convert roll1/ -o elsewhere/ --format jpeg --resize 2048
 plenka convert roll1/03.tiff -o frame3.jpg
 ```
 
-- A roll's folder stands for its frame scans. With several scans, `-o` is
-  a directory; with one, a file name (`-o photo.jpg` picks JPEG).
+- A roll's folder stands for its frame scans.
+- Without `-o`, the roll is exported by its [recipes](export.md#recipes)
+  (the `export` key of its `plenka.toml`, else the recipes exported by
+  default), each into its folder of the roll: `roll1/tiff/`… `--export`
+  names the recipes instead; with `-o` too, their folders go there.
+- With `-o` and no `--export`, the positives are written as the options
+  say (`--format`, `--resize`, `--extra`…): with several scans `-o` is an
+  existing directory, with one a file name (`-o photo.jpg` picks JPEG).
 - `<name>-ir.tiff` next to a scan is used as its infrared pass (`--no-ice`
   to skip it). Infrared passes, previews and positives are skipped:
   `roll1/*.tiff` takes the frames only.
@@ -129,11 +136,21 @@ Every option below is also a setting of the interface and a key of
 | Option | Default | |
 |---|---|---|
 | `--name <template>` | `{number}-{frame}` | the positives' names in the output folder (see [Names](export.md#names)) |
+| `--export <recipe>` | the roll's, else the default ones | export by this [recipe](export.md#recipes), into its folder; repeat it for several |
+
+With `-o` and no `--export` only:
+
+| Option | Default | |
+|---|---|---|
 | `--format tiff\|jpeg\|dng` | from `-o`, else tiff | file format of the positives |
 | `--output-depth 8\|16` | 16 | bits per sample of a TIFF |
 | `--jpeg-quality` | 92 | JPEG quality |
 | `--resize <px>` | | the positive reduced to this long edge (never enlarged; not for DNG) |
 | `--extra <format:px>` | | also a reduced copy, `jpeg` or `tiff`, as `<positive>-<px>.<ext>`; repeat it for several |
+| `--color-space` | srgb | see above |
+
+| Option | Default | |
+|---|---|---|
 | `--settings <file>` | `plenka.toml` | the roll's settings file |
 
 ### Contact sheet
@@ -141,7 +158,7 @@ Every option below is also a setting of the interface and a key of
 | Option | Default | |
 |---|---|---|
 | `--contact <file.pdf>` | | also write a contact sheet |
-| `--contact-sheet` | | the same, as `<roll>-contact.pdf` next to the positives |
+| `--contact-sheet` | | the same, as `<number>-contact.pdf` in the roll's folder (or next to the positives, with `-o` alone) |
 | `--roll <file>` | `roll.toml` | the roll's information |
 | `--contact-row N` | | frames per strip, for scans that do not record their place |
 | `--contact-turn auto\|0\|180` | auto | strips as scanned, or upside down |

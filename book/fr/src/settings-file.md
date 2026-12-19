@@ -12,7 +12,7 @@ dans le nom de son fichier) :
 ```toml
 contrast = 0.1
 rotate = "auto"
-extra = ["jpeg:2048", "jpeg:800"]   # une option donnée plusieurs fois
+export = ["tiff", "web"]            # une option donnée plusieurs fois
 dust = true                         # un interrupteur
 frame-size = "half"                 # le format du rouleau, pour le recadrage
 film = "negative"                   # ou "slide" (diapositives)
@@ -39,6 +39,10 @@ Une vue peut régler son rendu : `exposure`, `shoulder`, `balance`,
 options `sharpen`, `crop`, `picture`, `deskew`, `rotate`, `mirror`, les
 options `ice` et `dust`. Le reste (l'analyse du rouleau, les sorties)
 appartient au rouleau, comme `frame-size` et `film`.
+
+`export` nomme les [recettes](export.md#recettes) du rouleau. `format`,
+`resize`, `extra`, `color-space`, `output-depth` et `jpeg-quality` ne
+valent que pour `plenka convert -o` : l'export les prend de ses recettes.
 
 ## Erreurs
 

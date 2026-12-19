@@ -48,7 +48,7 @@ un préfixe continue avec lui.
 | `preview.tiff`, `preview-frames.tiff` | l'aperçu, et les vues trouvées dessinées dessus (`preview-NN` pour un lot commençant à la vue NN) |
 | `NN.tiff` | chaque vue, linéaire 16 bits : le scan brut à garder |
 | `NN-ir.tiff` | sa passe infrarouge (`--ice`) |
-| `positives/<numéro>-NN.tiff` | le positif (`--convert` ; `.jpg`/`.dng` avec `--format` ; nommé comme à l'[export](export.md#noms)) |
+| `tiff/<numéro>-NN.tiff` | le positif (`--convert`), dans le dossier de chaque [recette](export.md#recettes) (`--export`, sinon celles par défaut) ; nommé comme à l'[export](export.md#noms) |
 
 ## Options
 

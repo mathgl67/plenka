@@ -4,15 +4,16 @@ A contact sheet is one A4 page of the roll, in PDF, to print and file with
 the negatives.
 
 ```sh
-plenka convert roll1/ -o roll1/positives/ --contact roll1/sheet.pdf
+plenka convert roll1/ --contact roll1/sheet.pdf
 plenka scan-frames --film color --ice -o roll1/ --convert --contact-sheet
 ```
 
 - `--contact sheet.pdf` writes it to that file.
 - `--contact-sheet` (or `contact-sheet = true` in `plenka.toml`, the
   **Contact sheet** box of the interface's export) writes it as
-  `<roll>-contact.pdf` next to the positives, `<roll>` being the scans'
-  folder.
+  `<number>-contact.pdf` in the roll's folder, `<number>` being the roll's
+  number (else the folder's name); next to the positives with
+  `convert -o` alone.
 
 ## What is on it
 

@@ -6,8 +6,9 @@
 | **JPEG** | 8 bits, avec les mêmes profils ICC ; qualité `--jpeg-quality` (92) |
 | **DNG** | DNG linéaire du positif *avant* la courbe de tons, pour les dérawtiseurs |
 
-Chaque positif porte les informations du rouleau en XMP : voir
-[roll.toml](roll-information.md#dans-les-positifs).
+Une [recette](export.md#recettes) d'export les règle pour ses positifs ;
+les options ci-dessous sont celles de `plenka convert -o`. Chaque positif
+porte les informations du rouleau en XMP : voir [roll.toml](roll-information.md#dans-les-positifs).
 
 ## DNG
 

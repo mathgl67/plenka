@@ -54,7 +54,7 @@ apply to (color, B&W, scans with an infrared pass).
 | **Sharpness** | Sharpen, Grain, Color noise |
 | **Cleaning** | Dust specks (B&W) |
 | **Advanced** | Film gamma, Neutral mids, Black clip %, White clip %, Adapt frames, Each frame alone, Sharpen µm, Sharpen threshold, Infrared mm, Infrared threshold, the dust details, the dusty-frame thresholds, Black level, Film base |
-| **Export** | format and files of the positives: see [Exporting](export.md) |
+| **Export** | names, recipes and contact sheet of the positives: see [Exporting](export.md) |
 
 What each one does is told with its option in
 [Converting](converting.md#options); hovering a setting's name tells it too.

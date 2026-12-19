@@ -39,6 +39,15 @@ plenka dust positive.tiff -o clean.tiff --mask mask.tiff
 Removes dust specks from a positive gray TIFF, with the same `--dust-*`
 options as `convert`.
 
+## recipes: the export recipes
+
+```sh
+plenka recipes
+```
+
+Shows where your [recipes](export.md#recipes) file is, and lists the
+recipes: name, folder, what they write, and those exported by default.
+
 ## The scanner
 
 | Command | |

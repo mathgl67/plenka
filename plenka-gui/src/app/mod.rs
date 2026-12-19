@@ -14,6 +14,7 @@
 mod history;
 mod information;
 mod keys;
+mod recipes;
 mod settings_panel;
 #[cfg(test)]
 mod tests;
@@ -25,8 +26,8 @@ use crate::work::{self, Item, Msg, ToApp};
 use eframe::egui;
 use plenka_roll::convert::{AnalysisCache, Dirt, Measured, Proxy, RollAnalysis, RollFrame};
 use plenka_roll::progress::Pass;
+use plenka_roll::recipes::Recipes;
 use plenka_roll::roll::RollFile;
-use plenka_roll::settings::OutFormat;
 use plenka_roll::settings_file::{Layer, Resolved, SettingsFile, FILE_NAME};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -109,6 +110,14 @@ pub struct App {
     /// The name typed for a snapshot.
     snapshot_name: String,
     info: Info,
+    /// The user's export recipes, and where they are saved (none in the
+    /// tests, or when the file did not read: it is left as it is).
+    recipes: Recipes,
+    recipes_path: Option<PathBuf>,
+    /// The recipes' window: open, the recipe shown, what does not do.
+    recipes_open: bool,
+    recipe_shown: usize,
+    recipe_error: Option<String>,
     tab: Tab,
     /// Text settings while they are typed (not valid yet), by
     /// [`settings_panel::text_key`].
@@ -182,7 +191,13 @@ impl App {
         i18n::set(kept.lang.unwrap_or_else(i18n::system));
         style(&cc.egui_ctx);
         cc.egui_ctx.set_theme(kept.theme);
+        let (recipes, recipes_path, recipes_log) = user_recipes();
         let mut app = App {
+            recipes,
+            recipes_path,
+            recipes_open: false,
+            recipe_shown: 0,
+            recipe_error: None,
             dir: None,
             path_input: String::new(),
             recent: kept.recent,
@@ -235,6 +250,7 @@ impl App {
             focus_info: false,
         };
         app.scan.choose(kept.scan);
+        app.log.extend(recipes_log);
         // Without a roll to open, a new one is to be scanned.
         match dir {
             Some(d) => {
@@ -330,36 +346,43 @@ impl App {
         self.resolved = self.settings.resolve(&Layer::default(), FILE_NAME).map_err(|e| format!("{e:#}"));
     }
 
-    /// The frames as the conversion takes them; their positives in
-    /// positives/, named by the roll's `name` (a name that will not do
-    /// leaves the scans' own, `positive_names` tells why).
+    /// The frames as the conversion takes them, with the files the
+    /// roll's recipes write (none when they will not do: `export_outputs`
+    /// tells why).
     fn roll_frames(&self) -> Vec<RollFrame> {
         let Ok(res) = &self.resolved else { return Vec::new() };
-        let names = self.positive_names().unwrap_or_else(|_| {
-            let ext = res.roll.format.unwrap_or(OutFormat::Tiff).ext();
-            self.frames.iter().map(|f| self.positives_dir().join(format!("{}-positive.{ext}", f.path.file_stem().unwrap_or_default().to_string_lossy()))).collect()
-        });
+        let mut outputs = self.export_outputs().unwrap_or_default().into_iter();
         self.frames
             .iter()
-            .zip(names)
-            .map(|(f, output)| {
+            .map(|f| {
                 let ir = plenka_roll::files::ir_path(&f.path);
-                RollFrame { input: f.path.clone(), ir: ir.exists().then_some(ir), output, mask: None, args: res.frames.get(&f.number).cloned() }
+                RollFrame { input: f.path.clone(), ir: ir.exists().then_some(ir), outputs: outputs.next().unwrap_or_default(), mask: None, args: res.frames.get(&f.number).cloned() }
             })
             .collect()
     }
 
-    fn positives_dir(&self) -> PathBuf {
-        self.dir.clone().unwrap_or_default().join("positives")
+    /// The files of each frame by the roll's recipes, each in its folder
+    /// of the roll, named by the roll's `name` and the number in the
+    /// information as edited.
+    fn export_outputs(&self) -> Result<Vec<Vec<plenka_roll::convert::Output>>, String> {
+        let res = self.resolved.as_ref().map_err(Clone::clone)?;
+        let dir = self.dir.as_deref().ok_or_else(|| tr!("no roll").to_string())?;
+        let roll = self.info.file.roll().map_err(|e| format!("{e:#}"))?;
+        let chosen = self.recipes.chosen(&res.roll.export).map_err(|e| format!("{e:#}"))?;
+        let scans: Vec<(u32, &Path)> = self.frames.iter().map(|f| (f.number, f.path.as_path())).collect();
+        plenka_roll::convert::recipe_outputs(&scans, dir, &chosen, &res.roll, &roll).map_err(|e| format!("{e:#}"))
     }
 
-    /// The positives' files, by the roll's `name` and the number in the
-    /// information as edited.
-    fn positive_names(&self) -> Result<Vec<PathBuf>, String> {
-        let res = self.resolved.as_ref().map_err(Clone::clone)?;
-        let roll = self.info.file.roll().map_err(|e| format!("{e:#}"))?;
-        let scans: Vec<(u32, &Path)> = self.frames.iter().map(|f| (f.number, f.path.as_path())).collect();
-        plenka_roll::convert::positive_paths(&scans, &self.positives_dir(), &res.roll, &roll).map_err(|e| format!("{e:#}"))
+    /// The roll's settings for the export: the contact sheet (asked) at
+    /// the roll's root, named after its number.
+    fn export_args(&self) -> Option<plenka_roll::settings::ConvertArgs> {
+        let mut a = self.resolved.as_ref().ok()?.roll.clone();
+        if a.contact_sheet && a.contact.is_none() {
+            let (dir, first) = (self.dir.as_ref()?, self.frames.first()?);
+            let roll = self.info.file.roll().unwrap_or_default();
+            a.contact = Some(dir.join(plenka_roll::convert::contact_name(&roll, &first.path)));
+        }
+        Some(a)
     }
 
     /// Whether previews are being rendered, or wait to be.
@@ -915,10 +938,10 @@ impl App {
                 }
             }
             _ => {
-                let ready = self.dir.is_some() && self.resolved.is_ok() && !self.frames.is_empty() && self.positive_names().is_ok();
+                let ready = self.dir.is_some() && self.resolved.is_ok() && !self.frames.is_empty() && self.export_outputs().is_ok();
                 if ui
                     .add_enabled(ready, egui::Button::new(tr!("Export positives")))
-                    .on_hover_text(tr!("Write the positives in positives/ (the settings' format), with the roll's information"))
+                    .on_hover_text(tr!("Write the positives by the roll's recipes, each into its folder, with the roll's information"))
                     .clicked()
                 {
                     // The settings and information exported, kept.
@@ -927,7 +950,7 @@ impl App {
                         self.snapshot(&dir, false, "export");
                     }
                     let cancel = Arc::new(AtomicBool::new(false));
-                    let roll = self.resolved.as_ref().map(|r| r.roll.clone()).expect("resolved");
+                    let roll = self.export_args().expect("resolved");
                     self.export = Some(Export { cancel: cancel.clone(), pass: Pass::Analysis, at: 0, count: self.frames.len(), done: None });
                     work::export(self.roll_frames(), roll, self.to_app(ui.ctx(), cancel));
                 }
@@ -984,6 +1007,19 @@ struct Lines(std::cell::RefCell<Vec<String>>);
 impl plenka_roll::progress::Report for Lines {
     fn event(&self, e: plenka_roll::progress::Event<'_>) {
         self.0.borrow_mut().push(e.to_string());
+    }
+}
+
+/// The user's export recipes and their file; the tests have the ones
+/// plenka comes with, and save none. A line for the report if the file
+/// does not read.
+fn user_recipes() -> (Recipes, Option<PathBuf>, Option<String>) {
+    if cfg!(test) {
+        return (Recipes::default(), None, None);
+    }
+    match plenka_roll::recipes::user_path().and_then(|p| Recipes::load(&p).map(|r| (r, p))) {
+        Ok((r, p)) => (r, Some(p), None),
+        Err(e) => (Recipes::default(), None, Some(format!("{e:#}; the recipes plenka comes with are used, and the file is left as it is"))),
     }
 }
 
@@ -1070,6 +1106,7 @@ impl eframe::App for App {
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
         egui::Panel::bottom("log").show(ui, |ui| self.log_panel(ui));
         self.help_window(&ctx);
+        self.recipes_window(&ctx);
         if self.screen == Screen::Scan {
             egui::Panel::right("scan").default_size(320.0).show(ui, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| self.scan.controls(ui, &self.tx));

@@ -16,7 +16,8 @@ nothing else using it (quit VueScan or Epson Scan).
 5. **Scan N frames**. The roll opens on the light table, and each frame
    appears as soon as it is scanned.
 6. Adjust the roll's settings on the right, a frame's own if one needs it,
-   then **Export positives**: they are written to `2026-014/positives/`.
+   then **Export positives**: they are written to `2026-014/tiff/`, or the
+   folders of the [recipes](export.md#recipes) ticked.
 
 More strips than the holder takes? Load the next ones and go back to
 **Scan**: the next batch is numbered on from the frames already there.
@@ -33,8 +34,9 @@ plenka scan-frames --film color --ice -o 2026-014/ --convert --contact-sheet
 
 `--convert` on the last batch converts the whole roll at once (convert at
 the end only, so the roll is analysed together). The positives are written
-to `2026-014/positives/`, as `2026-014-01.tiff`… (after the roll's number,
-see [Names](export.md#names)).
+by the roll's [recipes](export.md#recipes), to `2026-014/tiff/` by default,
+as `2026-014-01.tiff`… (after the roll's number, see
+[Names](export.md#names)).
 
 Other films:
 

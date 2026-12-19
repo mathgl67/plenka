@@ -4,13 +4,21 @@ Les scans linéaires gardent tout : un rouleau peut être converti à
 nouveau à tout moment, sans numériser :
 
 ```sh
-plenka convert rouleau1/ -o rouleau1/positives/
-plenka convert rouleau1/ -o positifs/ --format jpeg
+plenka convert rouleau1/
+plenka convert rouleau1/ --export jpeg --export dng
+plenka convert rouleau1/ -o ailleurs/ --format jpeg --resize 2048
 plenka convert rouleau1/03.tiff -o vue3.jpg
 ```
 
-- Le dossier d'un rouleau vaut pour ses scans de vues. Avec plusieurs
-  scans, `-o` est un dossier ; avec un seul, un nom de fichier
+- Le dossier d'un rouleau vaut pour ses scans de vues.
+- Sans `-o`, le rouleau est exporté par ses [recettes](export.md#recettes)
+  (la clé `export` de son `plenka.toml`, sinon les recettes exportées par
+  défaut), chacune dans son dossier du rouleau : `rouleau1/tiff/`…
+  `--export` nomme les recettes à la place ; avec `-o` aussi, leurs
+  dossiers vont là.
+- Avec `-o` et sans `--export`, les positifs sont écrits comme le disent
+  les options (`--format`, `--resize`, `--extra`…) : avec plusieurs scans
+  `-o` est un dossier existant, avec un seul un nom de fichier
   (`-o photo.jpg` choisit le JPEG).
 - `<nom>-ir.tiff` à côté d'un scan sert de passe infrarouge (`--no-ice`
   pour s'en passer). Les passes infrarouges, les aperçus et les positifs
@@ -135,11 +143,21 @@ Chaque option ci-dessous est aussi un réglage de l'interface et une clé de
 | Option | Défaut | |
 |---|---|---|
 | `--name <modèle>` | `{number}-{frame}` | le nom des positifs dans le dossier de sortie (voir [Noms](export.md#noms)) |
+| `--export <recette>` | celles du rouleau, sinon celles par défaut | exporter par cette [recette](export.md#recettes), dans son dossier ; à répéter pour plusieurs |
+
+Avec `-o` et sans `--export` seulement :
+
+| Option | Défaut | |
+|---|---|---|
 | `--format tiff\|jpeg\|dng` | d'après `-o`, sinon tiff | format des positifs |
 | `--output-depth 8\|16` | 16 | bits par échantillon d'un TIFF |
 | `--jpeg-quality` | 92 | qualité JPEG |
 | `--resize <px>` | | le positif réduit à ce grand côté (jamais agrandi ; pas en DNG) |
 | `--extra <format:px>` | | aussi une copie réduite, `jpeg` ou `tiff`, en `<positif>-<px>.<ext>` ; à répéter pour plusieurs |
+| `--color-space` | srgb | voir plus haut |
+
+| Option | Défaut | |
+|---|---|---|
 | `--settings <fichier>` | `plenka.toml` | le fichier de réglages du rouleau |
 
 ### Planche contact
@@ -147,7 +165,7 @@ Chaque option ci-dessous est aussi un réglage de l'interface et une clé de
 | Option | Défaut | |
 |---|---|---|
 | `--contact <fichier.pdf>` | | écrire aussi une planche contact |
-| `--contact-sheet` | | la même, en `<rouleau>-contact.pdf` à côté des positifs |
+| `--contact-sheet` | | la même, en `<numéro>-contact.pdf` dans le dossier du rouleau (ou à côté des positifs, avec `-o` seul) |
 | `--roll <fichier>` | `roll.toml` | les informations du rouleau |
 | `--contact-row N` | | vues par bande, pour les scans qui n'enregistrent pas leur place |
 | `--contact-turn auto\|0\|180` | auto | bandes comme numérisées, ou retournées |

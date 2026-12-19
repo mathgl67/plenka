@@ -42,6 +42,16 @@ plenka dust positif.tiff -o propre.tiff --mask masque.tiff
 Retire les poussières d'un positif TIFF en gris, avec les mêmes options
 `--dust-*` que `convert`.
 
+## recipes : les recettes d'export
+
+```sh
+plenka recipes
+```
+
+Montre où est votre fichier de [recettes](export.md#recettes), et liste
+les recettes : nom, dossier, ce qu'elles écrivent, et celles exportées par
+défaut.
+
 ## Le scanner
 
 | Commande | |

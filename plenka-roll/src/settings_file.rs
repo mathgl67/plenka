@@ -85,6 +85,11 @@ pub const PER_FRAME: &[&str] = &[
 pub struct Layer(BTreeMap<String, Option<Vec<String>>>);
 
 impl Layer {
+    /// Whether the option `long` (its long name) is set here.
+    pub fn has(&self, long: &str) -> bool {
+        self.0.contains_key(long)
+    }
+
     /// The conversion options given on a command line (`matches` of a
     /// command that flattens [`ConvertArgs`]), not their defaults.
     pub fn given(matches: &clap::ArgMatches) -> Layer {

@@ -199,15 +199,27 @@ a library (the GUI is to use it too).
   (`is_scan`), `frame_number`, `roll_scans`, `roll_prefix`. The
   positives' names: `--name` (key `name`, `parse_name`, default `NAME`,
   `{number}-{frame}` from roll.toml's `number`, else the folder's name),
-  given by `convert::positive_paths` to `convert`, `scan-frames --convert`
-  (into `positives/`) and the GUI's export; refused where they would be
-  read back as scans (`read_as_scan`).
+  given by `convert::recipe_outputs` (or `positive_paths` for `convert -o`)
+  to `convert`, `scan-frames --convert` and the GUI's export (a recipe's
+  own `name` first); refused where they would be read back as scans
+  (`read_as_scan`).
+- **`recipes.rs`:** the export recipes (`Recipe`: folder, format, size,
+  quality, bits, color space, own names), the user's, in
+  `config_dir()/recipes.toml` (`toml_edit`; without it the built-in
+  tiff/jpeg/dng, `default = ["tiff"]`). A roll names those it is
+  exported by (`export` key, `--export`; `Recipes::chosen`, empty: the
+  default ones); each writes into its folder of the roll, the contact
+  sheet at the roll's root (`convert::contact_name`). `plenka recipes`
+  lists them. Without `--export`, `convert -o` writes as `--format`,
+  `--resize`, `--extra` say (`Output::of_args`).
 - **`convert.rs`:** `convert_roll`, a two-pass roll conversion: analyse
   every frame, then render. It returns per-frame `Dirt` for the
   dusty-frame warnings. Its steps are public for the GUI:
   `measure_frame` → `Measured`, `analyse_roll` → `RollAnalysis`,
-  `load_frame`, `render` → `Rendered` (planes in memory),
-  `write_positive`; previews: `measure_with_proxy` → `Proxy`,
+  `load_frame`, `render` → `Rendered` (planes in memory, `Need` says
+  display and/or linear), `write_outputs` (each `RollFrame::outputs`, an
+  `Output` per file: path, format, size, bits, quality, space; a frame is
+  rendered once per color space, `by_space`); previews: `measure_with_proxy` → `Proxy`,
   `Proxy::frame` → a reduced `Loaded` for the same `render`;
   `load_proxy` keeps a frame loaded (full size: what `load_frame` gives,
   `Proxy::reduced` for the screen); `analyse_roll_cached` keeps the slow
@@ -291,8 +303,12 @@ a library (the GUI is to use it too).
   `HELP`, the F1 window: a new key goes in both),
   `settings_panel.rs` (the roll's or the selected frame's settings,
   `Target`; each number's step in `Kind::Number`, for the keys and the
-  wheel, `wheel_over`), `views.rs` (`FrameView`: light table, frame and
-  scan views), `information.rs` (`Info`), `tests.rs`.
+  wheel, `wheel_over`; the Export section: a box per recipe, the `export`
+  key), `recipes.rs` (the recipes' window: added, duplicated, removed,
+  edited, saved to `App::recipes_path` on each change that does; the
+  tests use the built-in recipes and save none), `views.rs` (`FrameView`:
+  light table, frame and scan views), `information.rs` (`Info`),
+  `tests.rs`.
   The light table, the roll's and the selected frame's
   settings (edited as `SettingsFile` tables, resolved on every change),
   saved to `plenka.toml`, export. `settings_panel::CONTROLS` lists every

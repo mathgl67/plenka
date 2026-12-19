@@ -56,7 +56,7 @@ auquel ils s'appliquent (couleur, N&B, scans avec passe infrarouge).
 | **Détail** | Netteté, Grain, Bruit couleur |
 | **Nettoyage** | Poussières (N&B) |
 | **Avancé** | Gamma du film, Tons moyens neutres, Écrêtage noir %, Écrêtage blanc %, Adapter les vues, Chaque vue seule, Netteté µm, Seuil de netteté, Infrarouge mm, Seuil infrarouge, le détail des poussières, les seuils de vue poussiéreuse, Niveau du noir, Base du film |
-| **Export** | format et fichiers des positifs : voir [Exporter](export.md) |
+| **Export** | noms, recettes et planche contact des positifs : voir [Exporter](export.md) |
 
 Ce que fait chacun est dit avec son option dans
 [Convertir](converting.md#options) ; survoler le nom d'un réglage le dit

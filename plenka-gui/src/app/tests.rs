@@ -479,29 +479,53 @@ fn frames_join_the_roll_as_they_are_scanned() {
     assert!(h.state().measure_round > before);
 }
 
+/// A recipe added in the recipes' window (saved in the user's file), the
+/// roll exported by it and the default one, each into its folder, with the
+/// contact sheet at the roll's root.
 #[test]
-fn export_as_jpeg_with_a_contact_sheet() {
+fn export_by_recipes_with_a_contact_sheet() {
     let d = synthetic_roll("export", 3);
+    let conf = plenka_roll::testutil::tmp_dir("gui-recipes");
     let mut h = harness(d.clone(), false);
+    h.state_mut().recipes_path = Some(conf.join("recipes.toml"));
     settle(&mut h);
-    h.get_by_label("Format").click();
+    h.get_by_label("Recipes…").click();
     h.run_steps(2);
-    h.get_by_label("JPEG").click();
+    // A window takes a few frames to be laid out.
+    h.run_steps(4);
+    h.get_by_label("Add").click();
     h.run_steps(2);
-    assert_eq!(h.state().resolved.as_ref().unwrap().roll.format, Some(OutFormat::Jpeg));
-    // Not a rendering setting: no preview drawn again.
-    assert!(!h.state().busy());
+    let folder = || By::new().role(Role::TextInput).label("Folder");
+    h.get(folder()).focus();
+    h.get(folder()).type_text("-web");
+    h.run_steps(2);
+    h.get(By::new().role(Role::CheckBox).label("Reduce to").include_labels()).click();
+    h.run_steps(2);
+    let added = h.state().recipes.get("recipe").cloned().unwrap();
+    assert_eq!((added.folder.as_str(), added.format, added.size), ("recipe-web", plenka_roll::settings::OutFormat::Jpeg, Some(1920)));
+    let saved = plenka_roll::recipes::Recipes::load(&conf.join("recipes.toml")).unwrap();
+    assert_eq!(saved, h.state().recipes);
+    // One that will not do: told, not saved.
+    h.state_mut().recipes_changed(plenka_roll::recipes::Recipes { list: vec![plenka_roll::recipes::Recipe { folder: "../x".into(), ..added.clone() }], default: vec!["recipe".into()] });
+    h.run_steps(2);
+    h.get_by_label_contains("the folder is a name");
+    assert_eq!(plenka_roll::recipes::Recipes::load(&conf.join("recipes.toml")).unwrap(), saved);
+    h.state_mut().recipes_changed(saved);
+    h.state_mut().recipes_open = false;
+    h.run_steps(2);
+    h.get(By::new().role(Role::CheckBox).label("recipe").include_labels()).click();
+    h.run_steps(2);
     h.get_by_label("Contact sheet").click();
     h.run_steps(2);
     // Named after the folder, without a number; then after the roll's
     // number in the information, by a name of the roll's.
     let name = d.file_name().unwrap().to_string_lossy().into_owned();
-    h.get_by_label_contains(&format!("as {name}-01.jpg…"));
+    h.get_by_label_contains(&format!("tiff/{name}-01.tiff…\nrecipe-web/{name}-01.jpg…"));
     h.state_mut().info.file.set(None, "number", "2026-06");
     h.state_mut().set(None, "name", Some(toml::Value::String("{number}_{frame}".into())));
     h.state_mut().resolve();
     h.run_steps(2);
-    h.get_by_label_contains("as 2026-06_01.jpg…");
+    h.get_by_label_contains("recipe-web/2026-06_01.jpg…\n2026-06-contact.pdf");
     // A name that will not do: told, no export.
     h.state_mut().set(None, "name", Some(toml::Value::String("{number}".into())));
     h.state_mut().resolve();
@@ -513,10 +537,10 @@ fn export_as_jpeg_with_a_contact_sheet() {
     h.get_by_label("Export positives").click();
     wait(&mut h, "the export", |a| a.export.as_ref().is_some_and(|e| e.done.is_some()));
     assert_eq!(h.state().export.as_ref().unwrap().done, Some(Ok(())));
-    assert!(d.join("positives/2026-06_01.jpg").exists() && d.join(format!("positives/{name}-contact.pdf")).exists());
+    assert!(d.join("tiff/2026-06_01.tiff").exists() && d.join("recipe-web/2026-06_03.jpg").exists() && d.join("2026-06-contact.pdf").exists());
     h.state_mut().save();
     let file = SettingsFile::load(&d.join(FILE_NAME)).unwrap();
-    assert_eq!(file.roll.get("format").and_then(|v| v.as_str()), Some("jpeg"));
+    assert_eq!(file.roll.get("export").map(|v| v.to_string()), Some("[\"tiff\", \"recipe\"]".into()));
     assert_eq!(file.roll.get("contact-sheet").and_then(|v| v.as_bool()), Some(true));
 }
 
@@ -580,6 +604,14 @@ fn shots() {
     shot(&mut h, "8c-light");
     h.get_by_label("Dark theme").click();
     h.run_steps(2);
+    // The export recipes' window (laid out over a few frames), as saved
+    // in the user's configuration (nothing is changed here).
+    h.state_mut().recipes_path = Some(PathBuf::from("~/.config/plenka/recipes.toml"));
+    h.state_mut().recipes_open = true;
+    h.run_steps(6);
+    shot(&mut h, "8d-recipes");
+    h.state_mut().recipes_open = false;
+    h.run_steps(2);
     // Scanning, on a scripted scanner: the holder's preview.
     use plenka_epson::transport::mock::{scan_image_script, v850_identity, MockTransport};
     let tmp = plenka_roll::testutil::tmp_dir("gui-shots-scan");
@@ -625,6 +657,10 @@ fn shots() {
     shot(&mut h, "13-fr-light");
     h.get_by_label("Thème sombre").click();
     h.run_steps(2);
+    h.state_mut().recipes_open = true;
+    h.run_steps(6);
+    shot(&mut h, "14-fr-recipes");
+    h.state_mut().recipes_open = false;
     crate::i18n::set(crate::i18n::Lang::En);
 }
 
@@ -1011,30 +1047,36 @@ fn every_kind_of_control_and_the_export_choices() {
         h.get_by_label(item).click();
         h.run_steps(2);
     };
-    pick(&mut h, "Color space", "ProPhoto");
-    pick(&mut h, "Bits", "8");
-    h.get(By::new().role(Role::CheckBox).label("Reduce to").include_labels()).click();
+    // The recipes: the default one ticked, which stays while it is the only one.
+    let recipe = |name: &'static str| By::new().role(Role::CheckBox).label(name).include_labels();
+    assert!(h.get(recipe("tiff")).accesskit_node().is_disabled());
+    h.get(recipe("jpeg")).click();
     h.run_steps(2);
-    let copies = || By::new().role(Role::TextInput).label("Copies");
-    h.get(copies()).focus();
-    h.get(copies()).type_text("jpeg:2048, tiff:1000");
+    assert_eq!(roll(&h, "export"), Some("[\"tiff\", \"jpeg\"]".into()));
+    h.get(recipe("tiff")).click();
     h.run_steps(2);
+    assert_eq!(roll(&h, "export"), Some("[\"jpeg\"]".into()));
+    assert_eq!(h.state().resolved.as_ref().unwrap().roll.export, ["jpeg"]);
     h.get_by_label("Contact sheet").click();
     h.run_steps(2);
     h.get(By::new().role(Role::CheckBox).label("Per strip").include_labels()).click();
     h.run_steps(2);
     pick(&mut h, "Strips", "upside down");
-    pick(&mut h, "Format", "JPEG");
-    h.get(By::new().role(Role::Slider).label("Quality")).set_value_accesskit(80.0);
-    h.run_steps(2);
     let r = h.state().resolved.as_ref().unwrap().roll.clone();
-    assert_eq!((r.color_space, r.output_depth, r.resize, r.jpeg_quality), (plenka_roll::settings::ColorSpaceArg::Prophoto, 8, Some(3000), 80));
     assert_eq!((r.contact_sheet, r.contact_row), (true, Some(6)));
-    assert_eq!(roll(&h, "extra"), Some("[\"jpeg:2048\", \"tiff:1000\"]".into()));
     assert_eq!(roll(&h, "contact-turn"), Some("\"180\"".into()));
-    pick(&mut h, "Format", "DNG");
-    assert_eq!(h.state().resolved.as_ref().unwrap().roll.format, Some(OutFormat::Dng));
-    assert!(h.query_by_label("Color space").is_none() && h.query_by_label("Reduce to").is_none());
+    // Where they go: each recipe's first file, the sheet at the roll's root.
+    let name = h.state().dir.as_ref().unwrap().file_name().unwrap().to_string_lossy().into_owned();
+    h.get_by_label_contains(&format!("jpeg/{name}-01.jpg…\n{name}-contact.pdf"));
+    // A recipe the roll names, gone from the user's.
+    h.state_mut().set(None, "export", Some(toml::Value::Array(vec![toml::Value::String("web".into())])));
+    h.state_mut().resolve();
+    h.run_steps(2);
+    h.get_by_label("web: no such recipe");
+    h.get_by_label_contains("no export recipe named \"web\"");
+    h.state_mut().set(None, "export", Some(toml::Value::Array(vec![toml::Value::String("jpeg".into())])));
+    h.state_mut().resolve();
+    h.run_steps(2);
     assert!(!h.state().busy(), "no preview drawn again");
 
     // The frame's own: its balance, moved from the roll's, and its Advanced rows.

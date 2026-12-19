@@ -380,6 +380,11 @@ pub struct ConvertArgs {
     /// {number}-{frame}, as 2026-06-01.jpg
     #[arg(long, value_name = "TEMPLATE", value_parser = crate::files::parse_name, help_heading = "Output")]
     pub name: Option<String>,
+    /// Export by this recipe (of the user's recipes.toml: tiff, jpeg, dng
+    /// unless it says otherwise), into its folder of the roll; repeat for
+    /// several. Without it nor -o, the roll's, else the default ones
+    #[arg(long, value_name = "RECIPE", help_heading = "Output")]
+    pub export: Vec<String>,
     /// JPEG quality (1-100)
     #[arg(long, default_value_t = 92, value_parser = clap::value_parser!(u8).range(1..=100), help_heading = "Output")]
     pub jpeg_quality: u8,

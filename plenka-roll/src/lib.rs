@@ -28,6 +28,7 @@ pub mod imageops;
 pub mod output;
 pub mod pdf;
 pub mod progress;
+pub mod recipes;
 pub mod roll;
 pub mod scanning;
 pub mod settings;

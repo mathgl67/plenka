@@ -3,7 +3,8 @@
 
 //! Scanning: previews, frame detection, scans with or without infrared.
 
-use crate::convert::{convert_roll, infrared_defects, positive_paths, report_dirt, Dirt, RollFrame};
+use crate::convert::{contact_name, convert_roll, infrared_defects, recipe_outputs, report_dirt, Dirt, Output, RollFrame};
+use crate::recipes::Recipes;
 use crate::device::{select, session};
 use crate::files::{frame_number, ir_path, prefix_dir, roll_file, roll_prefix, scanned_frames};
 use crate::imageops::{plane, reduce, to_gray};
@@ -238,14 +239,17 @@ pub fn scan_request(a: &ScanArgs, focus: Option<f64>, scan_mode: u8, table_gain:
 
 /// `plenka scan-frames`: preview the holder, find the frames, scan each one
 /// and with `--convert` turn them into positives as one roll.
-pub fn scan_frames(a: ScanFramesArgs, r: &dyn Report) -> Result<()> {
+pub fn scan_frames(a: ScanFramesArgs, recipes: &Recipes, r: &dyn Report) -> Result<()> {
     if a.convert && a.gamma != GammaArg::Linear {
         bail!("--convert needs linear scans: --gamma 1.0");
+    }
+    if a.convert {
+        recipes.chosen(&a.convert_args.export)?;
     }
     check_scan_options(a.source.source(), Some(a.detect.film), a.mode, a.ice)?;
     let scanner = select(a.device.get(), r)?;
     check_frames_request(scanner.model, &a)?;
-    scan_frames_with(session(&scanner, r)?.as_mut(), &a, scanner.model.map(|m| m.name), r)?;
+    scan_frames_with(session(&scanner, r)?.as_mut(), &a, scanner.model.map(|m| m.name), recipes, r)?;
     Ok(())
 }
 
@@ -440,7 +444,7 @@ fn keep_film(a: &ScanFramesArgs, prefix: &str, r: &dyn Report) -> Result<()> {
 /// (`--convert`). `scanner`: its model name, recorded in each frame's
 /// TIFF. Returns the dusty-frame measures it reported; [`Cancelled`] when
 /// `r` stops it.
-pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option<&str>, r: &dyn Report) -> Result<Vec<(usize, String, Dirt)>> {
+pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option<&str>, recipes: &Recipes, r: &dyn Report) -> Result<Vec<(usize, String, Dirt)>> {
     let prefix = &roll_prefix(&a.output)?;
     let (device, detect) = (&a.device, &a.detect);
     // A roll in several batches: this one's frames are numbered on from
@@ -476,13 +480,18 @@ pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option
         r.line(format!("Frames {first} to {} of the roll", first + areas.len() as u32 - 1));
     }
     // With --convert, the roll is converted whole, the earlier batches
-    // too, into positives/ under the names --name gives (checked first).
-    let positives = prefix_dir(prefix).join("positives");
-    let names: std::collections::BTreeMap<u32, PathBuf> = if a.convert {
+    // too, by its recipes (--export, else the default ones) into their
+    // folders of the roll (the names checked first).
+    let names: std::collections::BTreeMap<u32, Vec<Output>> = if a.convert {
+        let base = prefix_dir(prefix);
         let roll = crate::roll::Roll::find(conv.roll.as_deref(), &frame_path(first))?;
+        let chosen = recipes.chosen(&conv.export)?;
+        if conv.contact_sheet && conv.contact.is_none() {
+            conv.contact = Some(base.join(contact_name(&roll, &frame_path(first))));
+        }
         let all: Vec<(u32, PathBuf)> = earlier.iter().filter(|(n, _)| *n < first).cloned().chain((0..areas.len() as u32).map(|i| (first + i, frame_path(first + i)))).collect();
         let numbered: Vec<(u32, &Path)> = all.iter().map(|(n, p)| (*n, p.as_path())).collect();
-        all.iter().map(|(n, _)| *n).zip(positive_paths(&numbered, &positives, &conv, &roll)?).collect()
+        all.iter().map(|(n, _)| *n).zip(recipe_outputs(&numbered, &base, &chosen, &conv, &roll)?).collect()
     } else {
         Default::default()
     };
@@ -491,7 +500,7 @@ pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option
     if a.convert {
         for (n, input) in earlier.into_iter().filter(|(n, _)| *n < first) {
             let ir = Some(ir_path(&input)).filter(|p| p.exists());
-            scanned.push(RollFrame { output: positive(n), input, ir, mask: None, args: None });
+            scanned.push(RollFrame { outputs: positive(n), input, ir, mask: None, args: None });
         }
     }
     // How dusty each frame is (infrared, measured right after its scan),
@@ -529,11 +538,10 @@ pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option
         }
         if a.convert {
             // The defects found: the conversion repairs without detecting again.
-            scanned.push(RollFrame { ir: frame.ir, output: positive(n), input: frame.path, mask: frame.mask, args: None });
+            scanned.push(RollFrame { ir: frame.ir, outputs: positive(n), input: frame.path, mask: frame.mask, args: None });
         }
     }
     if a.convert {
-        std::fs::create_dir_all(&positives).with_context(|| format!("create {}", positives.display()))?;
         // Infrared dirt is already measured; the conversion adds B&W dust.
         let measured = convert_roll(&scanned, &conv, r)?;
         for (i, d) in measured.into_iter().enumerate() {
@@ -562,9 +570,9 @@ mod tests {
     #[test]
     fn refused_before_the_scanner_is_looked_for() {
         let r = &crate::progress::Stderr;
-        let e = scan_frames(scan_frames_args(&["--convert", "--gamma", "1.8"]), r).unwrap_err();
+        let e = scan_frames(scan_frames_args(&["--convert", "--gamma", "1.8"]), &Recipes::default(), r).unwrap_err();
         assert!(e.to_string().contains("--convert needs linear scans"), "{e}");
-        let e = scan_frames(scan_frames_args(&["--ice", "--film", "bw"]), r).unwrap_err();
+        let e = scan_frames(scan_frames_args(&["--ice", "--film", "bw"]), &Recipes::default(), r).unwrap_err();
         assert!(e.to_string().contains("silver B&W"), "{e}");
         let scan = crate::testcli::Scan::try_parse_from(["plenka", "--ice", "--mode", "gray", "-o", "x.tiff"]).unwrap().args;
         assert!(scan_command(&scan, 0, None, r).unwrap_err().to_string().contains("--mode color"));
@@ -646,7 +654,7 @@ mod tests {
         }
 
         let mut s = Esci::new(MockTransport::new(script));
-        let dirt = scan_frames_with(&mut s, &a, Some("Perfection V850"), &crate::progress::Stderr).unwrap();
+        let dirt = scan_frames_with(&mut s, &a, Some("Perfection V850"), &Recipes::default(), &crate::progress::Stderr).unwrap();
         assert!(s.into_inner().finished());
 
         // The infrared dirt was measured on each frame, the speck found.
@@ -663,7 +671,7 @@ mod tests {
             assert!((x - l).abs() < 1e-3 && (y - t).abs() < 1e-3, "{x},{y} vs {l},{t}");
         }
         for (i, &(w, h)) in sizes.iter().enumerate() {
-            let pos = tiff::read(&d.join(format!("positives/2026-06-{:02}.tiff", i + 1))).unwrap();
+            let pos = tiff::read(&d.join(format!("tiff/2026-06-{:02}.tiff", i + 1))).unwrap();
             assert_eq!((pos.width, pos.height, pos.color), (w, h, ColorFormat::Rgb48));
         }
     }
@@ -691,7 +699,7 @@ mod tests {
         std::fs::write(d.join(crate::roll::FILE_NAME), "number = \"r7\"\n").unwrap();
         let run = |extra: &[&str]| {
             let a = scan_frames_args(&[&["--film", "color", "-r", "100", "-o", &prefix][..], extra].concat());
-            scan_frames_with(&mut Esci::new(MockTransport::new(batch_script(&a))), &a, None, &crate::progress::Stderr)
+            scan_frames_with(&mut Esci::new(MockTransport::new(batch_script(&a))), &a, None, &Recipes::default(), &crate::progress::Stderr)
         };
         run(&[]).unwrap();
         assert_eq!(scanned_frames(&prefix).iter().map(|f| f.0).collect::<Vec<_>>(), [1, 2]);
@@ -702,7 +710,7 @@ mod tests {
         // keeps its own preview, and --convert takes the whole roll.
         run(&["--convert"]).unwrap();
         assert_eq!(scanned_frames(&prefix).iter().map(|f| f.0).collect::<Vec<_>>(), [1, 2, 3, 4]);
-        for name in ["preview", "preview-03", "preview-03-frames", "positives/r7-01", "positives/r7-02", "positives/r7-03", "positives/r7-04"] {
+        for name in ["preview", "preview-03", "preview-03-frames", "tiff/r7-01", "tiff/r7-02", "tiff/r7-03", "tiff/r7-04"] {
             assert!(d.join(format!("{name}.tiff")).exists(), "{name}");
         }
         // A number works too, and is checked.
@@ -853,7 +861,7 @@ mod tests {
         let p = req.to_parameters(&v850_identity()).unwrap();
         let preview = rgb48(0, 0, p.width, p.height);
         let mut s = Esci::new(MockTransport::new(scan_image_script(&req, &preview.data, 1 << 16)));
-        assert!(scan_frames_with(&mut s, &a, None, &crate::progress::Stderr).unwrap().is_empty());
+        assert!(scan_frames_with(&mut s, &a, None, &Recipes::default(), &crate::progress::Stderr).unwrap().is_empty());
         assert!(s.into_inner().finished());
         assert!(d.join("roll-preview-frames.tiff").exists() && !d.join("roll-01.tiff").exists());
 
@@ -1033,7 +1041,7 @@ mod tests {
         script.extend([Step::Write(vec![0x18]), Step::Read(vec![0x06])]);
         let mut s = Esci::new(MockTransport::new(script));
         let r = StopAtFrame(2, Default::default());
-        let err = scan_frames_with(&mut s, &a, None, &r).unwrap_err();
+        let err = scan_frames_with(&mut s, &a, None, &Recipes::default(), &r).unwrap_err();
         assert!(err.downcast_ref::<Cancelled>().is_some(), "{err}");
         assert!(s.into_inner().finished(), "the script is played to its end");
         // Frame 1 is kept, frame 2 not written, nothing converted.

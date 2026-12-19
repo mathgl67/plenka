@@ -19,7 +19,8 @@ Epson Scan).
    chaque vue y apparaît dès qu'elle est numérisée.
 6. Ajustez les réglages du rouleau à droite, ceux d'une vue si elle en a
    besoin, puis **Exporter les positifs** : ils sont écrits dans
-   `2026-014/positives/`.
+   `2026-014/tiff/`, ou les dossiers des [recettes](export.md#recettes)
+   cochées.
 
 Plus de bandes que le porte-film n'en prend ? Chargez les suivantes et
 revenez à **Numériser** : le lot suivant est numéroté à la suite des vues
@@ -37,8 +38,9 @@ plenka scan-frames --film color --ice -o 2026-014/ --convert --contact-sheet
 
 `--convert` sur le dernier lot convertit tout le rouleau d'un coup
 (convertissez à la fin seulement, pour que le rouleau soit analysé
-ensemble). Les positifs sont écrits dans `2026-014/positives/`, en
-`2026-014-01.tiff`… (d'après le numéro du rouleau, voir
+ensemble). Les positifs sont écrits par les
+[recettes](export.md#recettes) du rouleau, dans `2026-014/tiff/` par
+défaut, en `2026-014-01.tiff`… (d'après le numéro du rouleau, voir
 [Noms](export.md#noms)).
 
 Autres films :

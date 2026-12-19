@@ -109,15 +109,7 @@ impl<S: Scanner> Scanner for V600<S> {
 /// Where the firmware is kept: `plenka/v600-firmware.bin` in the user's
 /// configuration folder.
 pub fn firmware_path() -> Result<PathBuf> {
-    let folder = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
-    let config = if cfg!(windows) {
-        folder("APPDATA")
-    } else if cfg!(target_os = "macos") {
-        folder("HOME").map(|h| h.join("Library/Application Support"))
-    } else {
-        folder("XDG_CONFIG_HOME").or_else(|| folder("HOME").map(|h| h.join(".config")))
-    };
-    Ok(config.context("no configuration folder: HOME is not set")?.join("plenka").join("v600-firmware.bin"))
+    Ok(crate::recipes::config_dir()?.join("v600-firmware.bin"))
 }
 
 /// Read and check a firmware file.

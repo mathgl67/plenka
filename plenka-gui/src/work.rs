@@ -188,7 +188,7 @@ fn preview(frame: &RollFrame, i: usize, m: &Measured, proxy: &Proxy, roll: &Roll
     let fa = preview_args(frame.args.as_ref().unwrap_or(a));
     let an = convert::with_own_exposure(roll.of_frame(i), frame);
     let number = plenka_roll::files::frame_number(&frame.input, i);
-    let out = convert::render(proxy.frame(proxy.picture(&fa, roll, m)), &an, roll.rotations[i], OutFormat::Tiff, &fa, number, r)?;
+    let out = convert::render(proxy.frame(proxy.picture(&fa, roll, m)), &an, roll.rotations[i], convert::Need::DISPLAY, &fa, number, r)?;
     Ok((egui::ColorImage::from_rgb([out.width, out.height], &rgb(out)?), Orient::new(fa.mirror, roll.rotations[i])))
 }
 
@@ -394,7 +394,7 @@ fn view_render(r: ViewRequest, kept: &mut Option<Kept>, asked: &Mutex<Asked>) ->
     let result = (|| {
         let an = convert::with_own_exposure(r.roll.of_frame(r.k), &r.item.frame);
         let number = plenka_roll::files::frame_number(&r.item.frame.input, r.k);
-        let out = convert::render(proxy.frame(proxy.picture(&fa, &r.roll, &r.item.measured)), &an, r.roll.rotations[r.k], OutFormat::Tiff, &fa, number, &report)?;
+        let out = convert::render(proxy.frame(proxy.picture(&fa, &r.roll, &r.item.measured)), &an, r.roll.rotations[r.k], convert::Need::DISPLAY, &fa, number, &report)?;
         let (w, h) = (out.width, out.height);
         Ok(Detail::new(rgb(out)?, w, h, Orient::new(fa.mirror, r.roll.rotations[r.k]), PROXY_EDGE))
     })();
@@ -496,12 +496,7 @@ pub fn render(items: Vec<Item>, a: ConvertArgs, generation: u64, current: Arc<At
 /// Convert the roll to its positives, as `plenka convert` does.
 pub fn export(frames: Vec<RollFrame>, a: ConvertArgs, to: ToApp) {
     std::thread::spawn(move || {
-        let result = (|| {
-            if let Some(dir) = frames.first().and_then(|f| f.output.parent()) {
-                std::fs::create_dir_all(dir)?;
-            }
-            convert::convert_roll(&frames, &a, &to)
-        })();
+        let result = convert::convert_roll(&frames, &a, &to);
         to.send(Msg::ExportDone(result.map_err(|e| format!("{e:#}"))));
     });
 }
@@ -643,7 +638,7 @@ mod tests {
         let d = synthetic_roll("work", 3);
         let frames: Vec<RollFrame> = plenka_roll::files::roll_scans(&d)
             .into_iter()
-            .map(|(n, input)| RollFrame { output: d.join("positives").join(format!("r-{n:02}-positive.tiff")), input, ir: None, mask: None, args: None })
+            .map(|(n, input)| RollFrame { outputs: convert::Output::of_args(&d.join("positives").join(format!("r-{n:02}-positive.tiff")), &ConvertArgs::default()), input, ir: None, mask: None, args: None })
             .collect();
         assert_eq!(plenka_roll::files::roll_scans(&d).len(), 3);
         let a = ConvertArgs {
@@ -737,6 +732,6 @@ mod tests {
                 break;
             }
         }
-        assert!(frames.iter().all(|f| f.output.exists()));
+        assert!(frames.iter().all(|f| f.outputs[0].path.exists()));
     }
 }

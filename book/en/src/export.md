@@ -1,26 +1,83 @@
 # Exporting
 
-**Export positives** writes the positives in the roll's `positives/`
-folder, as [`plenka convert`](converting.md) would, with the roll's
-information written into each one.
+**Export positives** writes the positives into the roll's folder, as
+[`plenka convert`](converting.md) would, with the roll's information
+written into each one. What is written comes from **recipes**: each
+recipe is a format, a size and a color space, and writes into its own
+folder of the roll. A roll can be exported by several at once: full-size
+TIFFs in `tiff/` and 1920-pixel JPEGs in `jpeg-1920/`, for example.
 
-The **Export** section of the settings, below the others, sets what is
-written; it is saved in `plenka.toml` with the other settings.
+The **Export** section of the settings, below the others, sets the roll's
+export; it is saved in `plenka.toml` with the other settings.
 
 | Setting | |
 |---|---|
 | **Name** | the positives' names, `{number}-{frame}` by default: see [Names](#names) |
-| **Format** | TIFF, JPEG or DNG (see [Output formats](output-formats.md)) |
-| **Color space** | sRGB, Adobe RGB or ProPhoto, for color positives |
-| **Bits** | 8 or 16, for TIFF |
-| **Quality** | JPEG quality |
-| **Reduce to** | the positive itself reduced to this long edge |
-| **Copies** | reduced copies next to each positive, such as `jpeg:2048, jpeg:800` |
-| **Contact sheet** | also `positives/<roll>-contact.pdf`, with the frames per strip (**Per strip**) and the strips' turn (**Strips**) |
+| **Recipes** | a box per recipe: those ticked export the roll (the `export` key of `plenka.toml`); none ticked, the recipes exported by default |
+| **Recipes…** | the recipes' window: see [Recipes](#recipes) |
+| **Contact sheet** | also `<number>-contact.pdf` at the roll's root, with the frames per strip (**Per strip**) and the strips' turn (**Strips**) |
 
-The section shows where the files go. After an export, the report lists
-the files and the dusty frames, and a version of the settings is kept in
-the [history](information.md#history).
+The section shows where the files go: each recipe's first file and the
+contact sheet. After an export, the report lists the files and the dusty
+frames, and a version of the settings is kept in the
+[history](information.md#history).
+
+## Recipes
+
+The recipes are yours, not the roll's: every roll can use them. plenka
+comes with three, `tiff` (16 bits, full size, exported by default), `jpeg`
+and `dng`. **Recipes…** opens a window where they are added, duplicated,
+removed and set:
+
+![The export recipes](images/8d-recipes.png)
+
+| Field | |
+|---|---|
+| **Recipe** | its name, the one rolls tick |
+| **Folder** | the folder it writes into, in the roll's folder (its name by default) |
+| **Format** | TIFF, JPEG or DNG (see [Output formats](output-formats.md)) |
+| **Reduce to** | the positives reduced to this long edge (not for DNG) |
+| **Color space** | sRGB, Adobe RGB or ProPhoto, for color positives (not for DNG) |
+| **Quality** | JPEG quality |
+| **Bits** | 8 or 16, for TIFF |
+| **File names** | names of its own, as the roll's **Name**; empty, the roll's |
+| **Exported by default** | by the rolls that tick none |
+
+A frame is rendered once for each color space its recipes use, then each
+recipe writes its file from it. Changing a recipe changes what the next
+export of every roll that uses it writes.
+
+The recipes are saved, as soon as they are changed, in `recipes.toml` in
+plenka's configuration folder (`~/.config/plenka/` on Linux,
+`~/Library/Application Support/plenka/` on macOS, `%APPDATA%\plenka\` on
+Windows); `plenka recipes` shows where, and lists them. The file can be
+written by hand:
+
+```toml
+default = ["tiff"]
+
+[tiff]
+format = "tiff"
+
+[web]
+folder = "jpeg-1920"
+format = "jpeg"
+size = 1920
+quality = 90
+
+[prints]
+format = "tiff"
+bits = 16
+color-space = "adobe-rgb"
+name = "{number}-{frame}-print"
+```
+
+Each table is a recipe, its name the table's. Its keys: `folder` (the
+recipe's name if not given), `format` (`tiff`, `jpeg`, `dng`), `size`
+(pixels, long edge), `quality` (92), `bits` (16), `color-space` (`srgb`,
+`adobe-rgb`, `prophoto`) and `name`. `default` lists the recipes exported
+by default. Once the file is there, it holds all the recipes: those
+plenka comes with are only used without it.
 
 ## Names
 
@@ -37,9 +94,10 @@ folder name stands in for it. The name can hold:
 | `{scan}` | the scan's file name, without `.tiff` |
 
 `{frame}` (or `{scan}`) must be in it, so that each frame gets its own
-file. The section shows the first name, or why a name will not do. It is
+file. The section shows the first names, or why a name will not do. It is
 the `name` key of `plenka.toml`, and `--name` of `plenka convert` and
-`plenka scan-frames --convert`.
+`plenka scan-frames --convert`. A recipe with names of its own uses them
+instead.
 
 Positives exported before under other names stay as they are: the report
 says so, and they can be removed by hand.

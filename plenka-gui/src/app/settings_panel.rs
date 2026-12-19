@@ -11,8 +11,7 @@
 use crate::i18n::{t, tr};
 use super::{keys, round, slider, value_text, App, Target};
 use eframe::egui;
-use plenka_roll::convert;
-use plenka_roll::settings::{self, ColorSpaceArg, ConvertArgs, OutFormat};
+use plenka_roll::settings::{self, ConvertArgs};
 use plenka_roll::settings_file::{FILM, FRAME_SIZE, PER_FRAME};
 use std::ops::RangeInclusive;
 
@@ -603,13 +602,15 @@ impl App {
         egui::CollapsingHeader::new(tr!("Export")).id_salt("export").default_open(true).show(ui, |ui| self.export_panel(ui));
     }
 
-    /// The positives' format and the contact sheet: the roll's settings
-    /// (saved in plenka.toml), which change no preview.
+    /// The positives' names, the recipes the roll is exported by, and the
+    /// contact sheet: the roll's settings (saved in plenka.toml), which
+    /// change no preview.
     fn export_panel(&mut self, ui: &mut egui::Ui) {
         let Ok(res) = &self.resolved else { return };
         let roll = res.roll.clone();
-        let format = roll.format.unwrap_or(OutFormat::Tiff);
         let mut set = None;
+        // The recipes ticked: the roll's, else the user's default ones.
+        let chosen: Vec<String> = if roll.export.is_empty() { self.recipes.default.clone() } else { roll.export.clone() };
         egui::Grid::new("export").num_columns(2).min_col_width(84.0).show(ui, |ui| {
             let label = ui.label(tr!("Name"));
             let tk = text_key(None, "name");
@@ -630,102 +631,34 @@ impl App {
                 self.texts.remove(&tk);
             }
             ui.end_row();
-            let combo_label = ui.label(tr!("Format"));
-            let names = [(OutFormat::Tiff, "TIFF"), (OutFormat::Jpeg, "JPEG"), (OutFormat::Dng, "DNG")];
-            let name = |f: OutFormat| names.iter().find(|n| n.0 == f).map_or("", |n| n.1);
-            egui::ComboBox::from_id_salt("out-format")
-                .selected_text(name(format))
-                .show_ui(ui, |ui| {
-                    for (f, n) in names {
-                        if ui.selectable_label(f == format, n).clicked() {
-                            set = Some(("format", (f != OutFormat::Tiff).then(|| toml::Value::String(n.to_lowercase()))));
-                        }
-                    }
-                })
-                .response
-                .labelled_by(combo_label.id)
-                .on_hover_text(tr!("DNG: linear, before the tone curve, for raw converters"));
-            ui.end_row();
-            if format != OutFormat::Dng {
-                let combo_label = ui.label(tr!("Color space"));
-                let spaces = [(ColorSpaceArg::Srgb, "sRGB", "srgb"), (ColorSpaceArg::AdobeRgb, "Adobe RGB", "adobe-rgb"), (ColorSpaceArg::Prophoto, "ProPhoto", "prophoto")];
-                let now = spaces.iter().find(|s| s.0 == roll.color_space).map_or("", |s| s.1);
-                egui::ComboBox::from_id_salt("color-space")
-                    .selected_text(now)
-                    .show_ui(ui, |ui| {
-                        for (c, n, key) in spaces {
-                            if ui.selectable_label(c == roll.color_space, n).clicked() {
-                                set = Some(("color-space", (c != ColorSpaceArg::Srgb).then(|| toml::Value::String(key.into()))));
-                            }
-                        }
-                    })
-                    .response
-                    .labelled_by(combo_label.id)
-                    .on_hover_text(tr!("Wider spaces keep saturated colors sRGB clips: for 16-bit TIFF and editing"));
-                ui.end_row();
-            }
-            match format {
-                OutFormat::Tiff => {
-                    let combo_label = ui.label(tr!("Bits"));
-                    egui::ComboBox::from_id_salt("output-depth")
-                        .selected_text(roll.output_depth.to_string())
-                        .show_ui(ui, |ui| {
-                            for d in [8u8, 16] {
-                                if ui.selectable_label(roll.output_depth == d, d.to_string()).clicked() {
-                                    set = Some(("output-depth", (d != 16).then_some(toml::Value::Integer(d as i64))));
-                                }
-                            }
-                        })
-                        .response
-                        .labelled_by(combo_label.id);
-                    ui.end_row();
+            let mut label = Some(ui.label(tr!("Recipes")));
+            for recipe in &self.recipes.list {
+                if label.is_none() {
+                    ui.label("");
                 }
-                OutFormat::Jpeg => {
-                    let label = ui.label(tr!("Quality"));
-                    let mut q = roll.jpeg_quality as f32;
-                    if ui.add(slider(&mut q, 50.0..=100.0).step_by(1.0).fixed_decimals(0)).labelled_by(label.id).changed() {
-                        set = Some(("jpeg-quality", Some(toml::Value::Integer(q.round() as i64))));
-                    }
-                    ui.end_row();
-                }
-                OutFormat::Dng => {}
-            }
-            if format != OutFormat::Dng {
-                let mut on = roll.resize.is_some();
-                let check = ui.checkbox(&mut on, tr!("Reduce to"));
+                label = None;
+                let mut on = chosen.contains(&recipe.name);
+                // The last one stays: a roll is exported by one at least.
+                let last = on && chosen.len() == 1;
+                let check = ui
+                    .add_enabled(!last, egui::Checkbox::new(&mut on, &recipe.name))
+                    .on_hover_text(format!("{}/: {}", recipe.folder, recipe.summary()))
+                    .on_disabled_hover_text(tr!("The roll is exported by one recipe at least"));
                 if check.changed() {
-                    set = Some(("resize", on.then_some(toml::Value::Integer(3000))));
+                    let names: Vec<toml::Value> = self.recipes.list.iter().filter(|r| if r.name == recipe.name { on } else { chosen.contains(&r.name) }).map(|r| toml::Value::String(r.name.clone())).collect();
+                    set = Some(("export", Some(toml::Value::Array(names))));
                 }
-                ui.horizontal(|ui| {
-                    if !on {
-                        weak(ui);
-                    }
-                    let mut px = roll.resize.unwrap_or(3000);
-                    if ui.add(egui::DragValue::new(&mut px).range(16..=20000).speed(10).suffix(" px")).labelled_by(check.id).changed() {
-                        set = Some(("resize", Some(toml::Value::Integer(px as i64))));
-                    }
-                    ui.label(tr!("long edge"));
-                });
                 ui.end_row();
             }
-            let label = ui.label(tr!("Copies"));
-            let tk = text_key(None, "extra");
-            let mut text = self.texts.get(&tk).cloned().unwrap_or_else(|| {
-                self.settings.roll.get("extra").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join(", ")).unwrap_or_default()
-            });
-            let r = ui
-                .add(egui::TextEdit::singleline(&mut text).desired_width(150.0).hint_text("jpeg:2048"))
-                .labelled_by(label.id)
-                .on_hover_text(tr!("Reduced copies next to each positive, FORMAT:PX (jpeg or tiff, long edge), comma-separated"));
-            if r.changed() {
-                let items: Vec<&str> = text.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
-                if items.iter().all(|i| settings::parse_extra(i).is_ok()) {
-                    let v = (!items.is_empty()).then(|| toml::Value::Array(items.iter().map(|s| toml::Value::String(s.to_string())).collect()));
-                    set = Some(("extra", v));
-                }
-                self.texts.insert(tk, text);
-            } else if r.lost_focus() {
-                self.texts.remove(&tk);
+            // Named by the roll, not among the recipes.
+            for gone in chosen.iter().filter(|n| self.recipes.get(n).is_none()) {
+                ui.label("");
+                ui.colored_label(ui.visuals().error_fg_color, tr!("{}: no such recipe", gone));
+                ui.end_row();
+            }
+            ui.label("");
+            if ui.button(tr!("Recipes…")).on_hover_text(tr!("Your export recipes: what each one writes, into which folder")).clicked() {
+                self.recipes_open = true;
             }
             ui.end_row();
             ui.label("");
@@ -775,25 +708,21 @@ impl App {
             self.resolve();
         }
         if let Some(dir) = &self.dir {
-            let f = &self.roll_frames();
-            let mut lines = vec![tr!("Into {}/", dir.join("positives").display())];
-            // The name being typed, or the one set.
+            // The name being typed, or the one set; each recipe's first file.
             let typed = self.texts.get(&text_key(None, "name")).filter(|t| !t.trim().is_empty()).map(|t| plenka_roll::files::parse_name(t.trim()).map(|_| ()));
-            match (typed, self.positive_names()) {
+            match (typed, self.export_outputs()) {
                 (Some(Err(e)), _) | (_, Err(e)) => {
                     ui.colored_label(ui.visuals().error_fg_color, e);
                 }
-                _ => {
-                    if let Some(first) = f.first().and_then(|f| f.output.file_name()) {
-                        lines.push(tr!("as {}…", first.to_string_lossy()));
+                (_, Ok(outputs)) => {
+                    let mut lines: Vec<String> = outputs.first().into_iter().flatten().map(|o| o.path.strip_prefix(dir).unwrap_or(&o.path).display().to_string()).map(|p| format!("{p}…")).collect();
+                    if let Some(c) = self.export_args().and_then(|a| a.contact).filter(|_| roll.contact_sheet) {
+                        lines.push(c.strip_prefix(dir).unwrap_or(&c).display().to_string());
                     }
+                    lines.insert(0, tr!("Into {}/:", dir.display()));
+                    ui.label(egui::RichText::new(lines.join("\n")).weak());
                 }
             }
-            let roll = &self.resolved.as_ref().expect("resolved").roll;
-            if let Some(c) = convert::contact_path(f, roll).and_then(|c| c.file_name().map(|n| n.to_string_lossy().into_owned())) {
-                lines.push(tr!("and {}", c));
-            }
-            ui.label(egui::RichText::new(lines.join("\n")).weak());
         }
     }
 

@@ -12,7 +12,7 @@ its file name):
 ```toml
 contrast = 0.1
 rotate = "auto"
-extra = ["jpeg:2048", "jpeg:800"]   # an option given several times
+export = ["tiff", "web"]            # an option given several times
 dust = true                         # a switch
 frame-size = "half"                 # the roll's format, for the crop
 film = "negative"                   # or "slide"
@@ -39,6 +39,10 @@ A frame may set how it is rendered: `exposure`, `shoulder`, `balance`,
 `sharpen` options, `crop`, `picture`, `deskew`, `rotate`, `mirror`, the
 `ice` and `dust` options. The rest (the roll's analysis, the outputs) is the
 roll's, and so are `frame-size` and `film`.
+
+`export` names the roll's [recipes](export.md#recipes). `format`,
+`resize`, `extra`, `color-space`, `output-depth` and `jpeg-quality` only
+apply to `plenka convert -o`: the export takes them from its recipes.
 
 ## Errors
 

@@ -6,7 +6,9 @@
 | **JPEG** | 8 bits, with the same ICC profiles; quality `--jpeg-quality` (92) |
 | **DNG** | linear DNG of the positive *before* the tone curve, for raw converters |
 
-Every positive carries the roll's information as XMP: see
+An export [recipe](export.md#recipes) sets these for its positives; the
+options below are those of `plenka convert -o`. Every positive carries
+the roll's information as XMP: see
 [roll.toml](roll-information.md#in-the-positives).
 
 ## DNG

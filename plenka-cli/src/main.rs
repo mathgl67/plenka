@@ -35,6 +35,8 @@ enum Command {
     /// Preview the film holder, find the frames, scan each one
     /// (and with --convert make the positives)
     ScanFrames(ScanFramesArgs),
+    /// List the export recipes (the user's recipes.toml)
+    Recipes,
     /// Find the frames in a preview TIFF of the film holder
     Frames {
         /// Preview written by `plenka scan --source holder ...`
@@ -54,9 +56,11 @@ enum Command {
         #[arg(required = true)]
         inputs: Vec<PathBuf>,
         /// Output file, or with several inputs a directory, where the
-        /// positives are named by --name (2026-06-01.tiff, or .jpg, .dng)
+        /// positives are named by --name (2026-06-01.tiff, or .jpg, .dng),
+        /// as --format, --resize, --extra say. Without it, the roll is
+        /// exported by its recipes (--export) into its folder
         #[arg(short, long)]
-        output: PathBuf,
+        output: Option<PathBuf>,
         /// Do not use the infrared passes found next to the scans
         #[arg(long)]
         no_ice: bool,
@@ -165,6 +169,11 @@ fn main() -> Result<()> {
     }
 }
 
+/// The user's export recipes.
+fn recipes() -> Result<plenka_roll::recipes::Recipes> {
+    plenka_roll::recipes::Recipes::load(&plenka_roll::recipes::user_path()?)
+}
+
 fn run() -> Result<()> {
     // The matches too: which conversion options were given, over the
     // roll's settings file.
@@ -199,7 +208,19 @@ fn run() -> Result<()> {
                 let given = matches.subcommand_matches("scan-frames").map(plenka_roll::settings_file::Layer::given).unwrap_or_default();
                 a.convert_args = plenka_roll::settings_file::slides(&given)?;
             }
-            scanning::scan_frames(a, r)
+            scanning::scan_frames(a, &recipes()?, r)
+        }
+        Command::Recipes => {
+            let path = plenka_roll::recipes::user_path()?;
+            let all = recipes()?;
+            println!("{}{}", path.display(), if path.exists() { "" } else { " (not there: the recipes plenka comes with)" });
+            let name = all.list.iter().map(|c| c.name.chars().count()).max().unwrap_or(0);
+            let folder = all.list.iter().map(|c| c.folder.chars().count() + 1).max().unwrap_or(0);
+            for c in &all.list {
+                let default = if all.default.contains(&c.name) { "  (default)" } else { "" };
+                println!("  {:<name$}  {:<folder$}  {}{default}", c.name, format!("{}/", c.folder), c.summary());
+            }
+            Ok(())
         }
         Command::Frames { preview, detect, annotate } => {
             let img = tiff::read(&preview).with_context(|| format!("read {}", preview.display()))?;
@@ -214,7 +235,7 @@ fn run() -> Result<()> {
         Command::Convert { inputs, output, no_ice, frame_size, film, mut convert } => {
             convert.frame_size = frame_size;
             let given = matches.subcommand_matches("convert").map(plenka_roll::settings_file::Layer::given).unwrap_or_default();
-            convert::convert_files(inputs, output, no_ice, film, &convert, &given, r)
+            convert::convert_files(inputs, output, no_ice, film, &convert, &given, &recipes()?, r)
         }
         Command::Dust { input, output, mask, dust } => {
             let img = tiff::read(&input).with_context(|| format!("read {}", input.display()))?;
