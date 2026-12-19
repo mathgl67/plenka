@@ -25,6 +25,7 @@ pub mod files;
 pub mod history;
 pub mod icc;
 pub mod imageops;
+mod ljpeg;
 pub mod output;
 pub mod pdf;
 pub mod progress;

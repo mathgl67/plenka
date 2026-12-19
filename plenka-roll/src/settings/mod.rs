@@ -120,6 +120,10 @@ pub struct ScanArgs {
     /// vertical resolution (VueScan's "Number of samples"); N times slower
     #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=4))]
     pub samples: u32,
+    /// How the TIFF is stored: lossless (Deflate: smaller, the pixels kept
+    /// exactly) or none (uncompressed)
+    #[arg(long, value_enum, default_value_t = Compression::Lossless)]
+    pub compression: Compression,
 }
 
 impl ScanArgs {
@@ -154,6 +158,9 @@ impl ScanArgs {
         }
         if self.ice && self.ir_depth != 8 {
             opt("--ir-depth", self.ir_depth.to_string());
+        }
+        if self.compression != Compression::Lossless {
+            opt("--compression", name(self.compression));
         }
         if let Some((l, t, w, h)) = self.area {
             opt("--area", format!("{l:.1},{t:.1},{w:.1},{h:.1}"));
@@ -357,6 +364,11 @@ pub struct ConvertArgs {
     /// Bits per sample of a TIFF positive
     #[arg(long, default_value_t = 16, value_parser = parse_depth, help_heading = "Output")]
     pub output_depth: u8,
+    /// How TIFF and DNG files are stored: lossless (TIFF: Deflate, DNG:
+    /// lossless JPEG; smaller, the pixels kept exactly) or none
+    /// (uncompressed). With scan-frames, the raw scans too
+    #[arg(long, value_enum, default_value_t = Compression::Lossless, help_heading = "Output")]
+    pub compression: Compression,
     /// Positive file format; by default taken from the -o file name, else
     /// TIFF. dng: linear DNG before the tone curve (exposure as
     /// BaselineExposure, 1 stop of headroom), for raw converters
@@ -490,6 +502,24 @@ impl OutFormat {
             Some("jpg" | "jpeg") => OutFormat::Jpeg,
             Some("dng") => OutFormat::Dng,
             _ => OutFormat::Tiff,
+        }
+    }
+}
+
+/// How TIFF and DNG files are stored: lossless (TIFF: Deflate with the
+/// horizontal predictor; DNG: lossless JPEG) or uncompressed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum)]
+pub enum Compression {
+    None,
+    #[default]
+    Lossless,
+}
+
+impl Compression {
+    pub fn name(self) -> &'static str {
+        match self {
+            Compression::None => "none",
+            Compression::Lossless => "lossless",
         }
     }
 }
@@ -751,6 +781,7 @@ mod tests {
             ice: true,
             ir_depth: 16,
             samples: 2,
+            compression: Compression::None,
         };
         let line = a.command_line();
         let words = split(&line);
@@ -759,6 +790,7 @@ mod tests {
         assert_eq!(b.command_line(), line);
         assert_eq!(b.output, a.output);
         assert_eq!((b.resolution, b.depth, b.ir_depth, b.samples, b.focus, b.ice), (3200, 16, 16, 2, Some(-1.5), true));
+        assert_eq!(b.compression, Compression::None);
         assert_eq!(b.area, Some((12.0, 30.0, 36.5, 24.2)), "the area is printed to 0.1 mm");
         assert!(b.film == Some(FilmArg::Color) && b.gamma == Some(GammaArg::G18) && b.source == SourceArg::Holder);
         // The defaults are left out.

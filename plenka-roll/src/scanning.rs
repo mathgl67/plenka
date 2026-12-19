@@ -9,6 +9,7 @@ use crate::device::{select, session};
 use crate::files::{frame_number, ir_path, prefix_dir, roll_file, roll_prefix, scanned_frames};
 use crate::imageops::{plane, reduce, to_gray};
 use crate::output::{write_annotated, write_scan, write_tiff};
+use crate::tiff::Compression;
 use crate::settings::{AreaMm, ConvertArgs, DetectArgs, FilmArg, FilmSourceArg, FirstArg, GammaArg, ModeArg, ScanArgs, RollFilm, ScanFramesArgs, SourceArg};
 use crate::settings_file::{SettingsFile, FILE_NAME, FILM};
 use crate::progress::{Cancelled, Event, Report};
@@ -59,7 +60,7 @@ fn throttled<'a>(r: &'a dyn Report, every: Duration, mut done: impl FnMut() + 'a
     }
 }
 
-pub fn scan_ice(s: &mut dyn Scanner, req: &ScanRequest, ir_depth: u8, output: &std::path::Path, r: &dyn Report) -> Result<()> {
+pub fn scan_ice(s: &mut dyn Scanner, req: &ScanRequest, ir_depth: u8, output: &std::path::Path, c: Compression, r: &dyn Report) -> Result<()> {
     let ir_color = ModeArg::Gray.format(ir_depth);
     let start = Instant::now();
     let mut pass = 0;
@@ -68,9 +69,9 @@ pub fn scan_ice(s: &mut dyn Scanner, req: &ScanRequest, ir_depth: u8, output: &s
         r.line(format!("  pass {pass} done at {:.0} s", start.elapsed().as_secs_f64()));
     });
     let (rgb, ir) = s.scan_ice(req, ir_color, false, &mut progress)?.ok_or(Cancelled)?;
-    write_tiff(&rgb, output)?;
+    write_scan(&rgb, &tiff::ScanMeta::default(), c, output)?;
     let irp = ir_path(output);
-    write_tiff(&ir, &irp)?;
+    write_scan(&ir, &tiff::ScanMeta::default(), c, &irp)?;
     r.line(format!(
         "{} x {} px + infrared {} x {} in {:.0} s -> {}, {}",
         rgb.width,
@@ -116,14 +117,13 @@ pub fn frame_lines(det: &filmscan::frames::Detection, dpi: f64) -> Vec<String> {
     strips.chain(frames).collect()
 }
 
-pub fn scan(s: &mut dyn Scanner, req: &ScanRequest, output: &std::path::Path, r: &dyn Report) -> Result<()> {
+pub fn scan(s: &mut dyn Scanner, req: &ScanRequest, output: &std::path::Path, c: Compression, r: &dyn Report) -> Result<()> {
     let start = Instant::now();
     let mut progress = throttled(r, Duration::from_millis(250), || {});
     r.line(format!("Scanning {:?} {:?} at {} dpi...", req.source, req.color, req.resolution));
     let image = s.scan_image(req, &mut progress)?.ok_or(Cancelled)?;
     r.line(format!("Got {} x {} px in {:.1} s", image.width, image.height, start.elapsed().as_secs_f64()));
-    let file = std::io::BufWriter::new(std::fs::File::create(output).with_context(|| format!("create {}", output.display()))?);
-    tiff::write(file, &image)?;
+    write_scan(&image, &tiff::ScanMeta::default(), c, output)?;
     r.line(format!("Saved {}", output.display()));
     Ok(())
 }
@@ -211,9 +211,9 @@ fn scan_on(model: Option<&plenka_epson::Model>, open: impl FnOnce() -> Result<Bo
     let req = scan_request(a, focus, scan_mode, table_gain);
     check_request(model, &req, a.ice)?;
     if a.ice {
-        return scan_ice(open()?.as_mut(), &req, a.ir_depth, &a.output, r);
+        return scan_ice(open()?.as_mut(), &req, a.ir_depth, &a.output, a.compression, r);
     }
-    scan(open()?.as_mut(), &req, &a.output, r)
+    scan(open()?.as_mut(), &req, &a.output, a.compression, r)
 }
 
 pub fn scan_request(a: &ScanArgs, focus: Option<f64>, scan_mode: u8, table_gain: Option<f64>) -> ScanRequest {
@@ -404,11 +404,11 @@ pub fn scan_frame(
         date: Some(tiff::exif_date(std::time::SystemTime::now())),
         position_mm: Some((area.0, area.1)),
     };
-    write_scan(&img, &meta, path)?;
+    write_scan(&img, &meta, conv.compression, path)?;
     let mut frame = ScannedFrame { number: frame_number(path, 0), path: path.to_path_buf(), ir: None, mask: None, dirt: None };
     if let Some(ir) = &ir {
         let irp = ir_path(path);
-        write_tiff(ir, &irp)?;
+        write_scan(ir, &tiff::ScanMeta::default(), conv.compression, &irp)?;
         let planes: Vec<Vec<f32>> = (0..3).map(|c| plane(&img, c)).collect();
         let rep = infrared_defects(&img, &planes, ir, conv)?;
         let d = Dirt::Infrared(rep.defect_pixels as f64 * 100.0 / (img.width as f64 * img.height as f64));
@@ -475,6 +475,7 @@ fn rescan_command(a: &ScanFramesArgs, area: AreaMm, out: &Path) -> String {
         ice: a.ice,
         ir_depth: a.ir_depth,
         samples: a.samples,
+        compression: a.convert_args.compression,
     }
     .command_line()
 }
@@ -897,7 +898,7 @@ mod tests {
         // 19 x 10 px, two readings per line: 20 rows sent.
         let rows: Vec<u8> = (0..19 * 20u16).flat_map(|v| (v * 100).to_le_bytes()).collect();
         let t = MockTransport::new(scan_image_script(&req, &rows, 100));
-        scan(&mut Esci::new(t), &req, &out, &crate::progress::Stderr).unwrap();
+        scan(&mut Esci::new(t), &req, &out, Compression::default(), &crate::progress::Stderr).unwrap();
         let img = tiff::read(&out).unwrap();
         assert_eq!((img.width, img.height, img.color), (19, 10, ColorFormat::Gray16));
         // Row 0 is the mean of rows 0 and 1 as sent.

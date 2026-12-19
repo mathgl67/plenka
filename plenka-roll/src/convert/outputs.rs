@@ -6,7 +6,7 @@
 use super::RollFrame;
 use crate::files;
 use crate::recipes::Recipe;
-use crate::settings::{ColorSpaceArg, ConvertArgs, Extra, OutFormat};
+use crate::settings::{ColorSpaceArg, Compression, ConvertArgs, Extra, OutFormat};
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
 
@@ -21,6 +21,8 @@ pub struct Output {
     /// Bits per sample of a TIFF.
     pub bits: u8,
     pub space: ColorSpaceArg,
+    /// Of a TIFF or DNG.
+    pub compression: Compression,
 }
 
 impl Output {
@@ -28,14 +30,14 @@ impl Output {
     /// else from the name; `--resize`…), then its reduced copies
     /// (`--extra`).
     pub fn of_args(path: &Path, a: &ConvertArgs) -> Vec<Output> {
-        let main = Output { path: path.to_path_buf(), format: a.format.unwrap_or_else(|| OutFormat::of_path(path)), size: a.resize, quality: a.jpeg_quality, bits: a.output_depth, space: a.color_space };
+        let main = Output { path: path.to_path_buf(), format: a.format.unwrap_or_else(|| OutFormat::of_path(path)), size: a.resize, quality: a.jpeg_quality, bits: a.output_depth, space: a.color_space, compression: a.compression };
         let extras = a.extra.iter().map(|e| Output { path: extra_path(path, e), format: e.format, size: Some(e.long_edge), ..main.clone() });
         std::iter::once(main.clone()).chain(extras).collect()
     }
 
     /// The positive at `path` as `recipe` makes it.
     pub fn of_recipe(path: PathBuf, recipe: &Recipe) -> Output {
-        Output { path, format: recipe.format, size: recipe.size, quality: recipe.quality, bits: recipe.bits, space: recipe.color_space }
+        Output { path, format: recipe.format, size: recipe.size, quality: recipe.quality, bits: recipe.bits, space: recipe.color_space, compression: recipe.compression }
     }
 }
 

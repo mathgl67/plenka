@@ -2,9 +2,9 @@
 
 | Format | |
 |---|---|
-| **TIFF** | 8 or 16 bits (`--output-depth`), with an ICC profile: sRGB, Adobe RGB or ProPhoto for color, gray for B&W |
+| **TIFF** | 8 or 16 bits (`--output-depth`), with an ICC profile: sRGB, Adobe RGB or ProPhoto for color, gray for B&W; compressed without loss (see [Compression](#compression)) |
 | **JPEG** | 8 bits, with the same ICC profiles; quality `--jpeg-quality` (92) |
-| **DNG** | linear DNG of the positive *before* the tone curve, for raw converters |
+| **DNG** | linear DNG of the positive *before* the tone curve, for raw converters; compressed without loss |
 
 An export [recipe](export.md#recipes) sets these for its positives; the
 options below are those of `plenka convert -o`. Every positive carries
@@ -20,6 +20,20 @@ stored as BaselineExposure, with one stop of headroom above the white
 point, so Lightroom, darktable or RawTherapee open it like a raw file with
 full latitude. Tools that ignore BaselineExposure, such as ImageMagick,
 show it darker.
+
+## Compression
+
+TIFF and DNG files are compressed without loss by default: the pixels read
+back are exactly those written. A TIFF uses Deflate with the horizontal
+predictor (which every program that reads TIFF knows, as "ZIP"), a DNG
+lossless JPEG (the usual compression of DNG files). The gain depends on
+the grain: a 16-bit color scan takes about 70% of its uncompressed size, a
+grainy 16-bit B&W scan about 85%, an 8-bit infrared pass about 40%, a
+16-bit positive about 80%, a DNG about 60%. `--compression none` writes
+them uncompressed, which is a little faster; a [recipe](export.md#recipes)
+has the same choice. The raw scans of `scan-frames` and `scan` are
+compressed the same way, and plenka reads uncompressed, Deflate and LZW
+TIFFs.
 
 ## Color spaces
 

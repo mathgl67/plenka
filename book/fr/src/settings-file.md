@@ -41,8 +41,9 @@ options `ice` et `dust`. Le reste (l'analyse du rouleau, les sorties)
 appartient au rouleau, comme `frame-size` et `film`.
 
 `export` nomme les [recettes](export.md#recettes) du rouleau. `format`,
-`resize`, `extra`, `color-space`, `output-depth` et `jpeg-quality` ne
-valent que pour `plenka convert -o` : l'export les prend de ses recettes.
+`resize`, `extra`, `color-space`, `output-depth`, `compression` et
+`jpeg-quality` ne valent que pour `plenka convert -o` : l'export les prend
+de ses recettes.
 
 ## Erreurs
 

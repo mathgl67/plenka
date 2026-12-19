@@ -244,7 +244,14 @@ a library (the GUI is to use it too).
 - **`output.rs`:** TIFF, JPEG and DNG writers.
 - **`tiff.rs`:** minimal TIFF reader and writer, raw scans with their
   `ScanMeta` (scanner, date, place in the holder), plus a generic IFD
-  writer for DNG.
+  writer for DNG. `Compression` (`--compression`, a recipe's
+  `compression`; `lossless` by default): TIFF in Deflate strips with the
+  horizontal predictor (level 6, strips compressed in parallel), DNG in
+  256 px lossless JPEG tiles (`ljpeg.rs`, SOF3, predictor 1); `none`
+  writes one uncompressed strip. The reader takes uncompressed, Deflate,
+  LZW and lossless JPEG, strips or tiles (the tests read the DNGs back).
+  Measured: 16-bit color scans ~69% of their size, grainy 16-bit B&W
+  ~86%, 8-bit infrared ~42%, 16-bit positives ~82%, DNG ~60%.
 - **`icc.rs`:** sRGB, Adobe RGB, ProPhoto and gray ICC profiles.
 - **`contact.rs`:** the contact sheet (`--contact`): frames as on the
   film, one row per strip (from the XPosition/YPosition `scan-frames`

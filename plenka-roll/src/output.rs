@@ -24,33 +24,35 @@ fn quantize16(v: f32) -> u16 {
 
 /// Write a 0..1 gray plane as an 8- or 16-bit TIFF.
 pub fn write_gray(g: &filmscan::frames::Gray, depth: u8, path: &std::path::Path) -> Result<()> {
-    write_plane(g.width, g.height, &g.data, depth, g.dpi as u32, None, path)
+    write_plane(g.width, g.height, &g.data, (depth, tiff::Compression::default()), g.dpi as u32, None, path)
 }
 
-/// `xmp`: an XMP packet to embed (see [`crate::xmp`]).
-pub fn write_plane(w: usize, h: usize, data: &[f32], depth: u8, dpi: u32, xmp: Option<&[u8]>, path: &std::path::Path) -> Result<()> {
+/// `store`: bits per sample and compression; `xmp`: an XMP packet to embed
+/// (see [`crate::xmp`]).
+pub fn write_plane(w: usize, h: usize, data: &[f32], store: (u8, tiff::Compression), dpi: u32, xmp: Option<&[u8]>, path: &std::path::Path) -> Result<()> {
+    let (depth, compression) = store;
     let (color, bytes) = if depth == 8 {
         (ColorFormat::Gray8, data.par_iter().map(|&v| quantize8(v)).collect::<Vec<u8>>())
     } else {
         (ColorFormat::Gray16, data.par_iter().flat_map_iter(|&v| quantize16(v).to_le_bytes()).collect())
     };
     let out = plenka_epson::esci::job::Image { width: w as u32, height: h as u32, color, resolution: dpi, data: bytes };
-    write_positive(&out, filmscan::color::Space::Srgb, xmp, path)
+    write_positive(&out, filmscan::color::Space::Srgb, xmp, compression, path)
 }
 
 /// Write a positive encoded in `space` (gray: the sRGB curve) with its ICC
 /// profile and its XMP packet if any.
-pub fn write_positive(img: &plenka_epson::esci::job::Image, space: filmscan::color::Space, xmp: Option<&[u8]>, path: &std::path::Path) -> Result<()> {
+pub fn write_positive(img: &plenka_epson::esci::job::Image, space: filmscan::color::Space, xmp: Option<&[u8]>, c: tiff::Compression, path: &std::path::Path) -> Result<()> {
     let icc = if img.color.samples_per_pixel() == 1 { icc::gray_srgb() } else { icc::rgb(space) };
     let file = std::io::BufWriter::new(std::fs::File::create(path).with_context(|| format!("create {}", path.display()))?);
-    tiff::write_with_extras(file, img, Some(&icc), xmp)?;
+    tiff::write_with_extras(file, img, Some(&icc), xmp, c)?;
     Ok(())
 }
 
 /// Write a raw scan with its [`tiff::ScanMeta`].
-pub fn write_scan(img: &plenka_epson::esci::job::Image, meta: &tiff::ScanMeta, path: &std::path::Path) -> Result<()> {
+pub fn write_scan(img: &plenka_epson::esci::job::Image, meta: &tiff::ScanMeta, c: tiff::Compression, path: &std::path::Path) -> Result<()> {
     let file = std::io::BufWriter::new(std::fs::File::create(path).with_context(|| format!("create {}", path.display()))?);
-    tiff::write_scan(file, img, meta)?;
+    tiff::write_scan(file, img, meta, c)?;
     Ok(())
 }
 
@@ -108,13 +110,15 @@ pub struct Planes<'a> {
 }
 
 /// How rendered planes are written: `format`, bits per sample of a TIFF
-/// (`depth`), JPEG `quality`, and the color space they are encoded in.
+/// (`depth`), JPEG `quality`, the color space they are encoded in, and the
+/// TIFF's compression.
 #[derive(Clone, Copy)]
 pub struct Encoding {
     pub format: OutFormat,
     pub depth: u8,
     pub quality: u8,
     pub space: filmscan::color::Space,
+    pub compression: tiff::Compression,
 }
 
 /// Write rendered (encoded in `e.space`, 0..1; gray: the sRGB curve)
@@ -122,7 +126,7 @@ pub struct Encoding {
 /// profile.
 pub fn write_planes(p: Planes<'_>, e: Encoding, xmp: Option<&[u8]>, path: &Path) -> Result<()> {
     let Planes { data: planes, width: w, height: h, dpi } = p;
-    let Encoding { format, depth, quality, space } = e;
+    let Encoding { format, depth, quality, space, compression } = e;
     let n = w * h;
     if format == OutFormat::Jpeg {
         if w > 65535 || h > 65535 {
@@ -143,7 +147,7 @@ pub fn write_planes(p: Planes<'_>, e: Encoding, xmp: Option<&[u8]>, path: &Path)
         return Ok(());
     }
     if planes.len() == 1 {
-        return write_plane(w, h, &planes[0], depth, dpi, xmp, path);
+        return write_plane(w, h, &planes[0], (depth, compression), dpi, xmp, path);
     }
     let (r, g, b) = (&planes[0], &planes[1], &planes[2]);
     let (color, bytes) = if depth == 8 {
@@ -154,19 +158,19 @@ pub fn write_planes(p: Planes<'_>, e: Encoding, xmp: Option<&[u8]>, path: &Path)
         (ColorFormat::Rgb48, (0..n).into_par_iter().flat_map_iter(|i| [q(r[i]), q(g[i]), q(b[i])].into_iter().flatten()).collect())
     };
     let img = plenka_epson::esci::job::Image { width: w as u32, height: h as u32, color, resolution: dpi, data: bytes };
-    write_positive(&img, space, xmp, path)
+    write_positive(&img, space, xmp, compression, path)
 }
 
 /// Write scene-linear planes (1 = white point) as a 16-bit linear DNG with
 /// one stop of headroom above white; `exposure` (stops) goes in
-/// BaselineExposure.
-pub fn write_linear_dng(p: Planes<'_>, exposure: f32, xmp: Option<&[u8]>, path: &Path) -> Result<()> {
+/// BaselineExposure; compressed (lossless JPEG) unless `c` says none.
+pub fn write_linear_dng(p: Planes<'_>, exposure: f32, xmp: Option<&[u8]>, c: tiff::Compression, path: &Path) -> Result<()> {
     let Planes { data: planes, width: w, height: h, dpi } = p;
     // One stop of headroom: 2 is full scale.
     let q = |v: f32| quantize16(v / 2.0);
     let data: Vec<u16> = (0..w * h).into_par_iter().flat_map_iter(|p| planes.iter().map(move |l| q(l[p]))).collect();
     let file = std::io::BufWriter::new(std::fs::File::create(path).with_context(|| format!("create {}", path.display()))?);
-    tiff::write_dng(file, &tiff::Dng { width: w as u32, height: h as u32, channels: planes.len() as u32, data: &data, dpi }, exposure + 1.0, xmp)?;
+    tiff::write_dng(file, &tiff::Dng { width: w as u32, height: h as u32, channels: planes.len() as u32, data: &data, dpi }, exposure + 1.0, xmp, c)?;
     Ok(())
 }
 
@@ -185,24 +189,24 @@ mod tests {
         let gray = vec![ramp.clone()];
         let read = |name: &str| tiff::read(&d.join(name)).unwrap();
 
-        write_planes(Planes { data: &rgb, width: w, height: h, dpi: 300 }, Encoding { format: OutFormat::Tiff, depth: 8, quality: 90, space: filmscan::color::Space::Srgb }, None, &d.join("rgb8.tiff")).unwrap();
+        write_planes(Planes { data: &rgb, width: w, height: h, dpi: 300 }, Encoding { format: OutFormat::Tiff, depth: 8, quality: 90, space: filmscan::color::Space::Srgb, compression: tiff::Compression::default() }, None, &d.join("rgb8.tiff")).unwrap();
         let img = read("rgb8.tiff");
         assert_eq!((img.width, img.height, img.color, img.resolution), (4, 3, ColorFormat::Rgb24, 300));
         assert_eq!(&img.data[3..6], &[23, 128, 255], "quantized, clipped at 1");
 
-        write_planes(Planes { data: &gray, width: w, height: h, dpi: 300 }, Encoding { format: OutFormat::Tiff, depth: 16, quality: 90, space: filmscan::color::Space::Srgb }, None, &d.join("gray16.tiff")).unwrap();
+        write_planes(Planes { data: &gray, width: w, height: h, dpi: 300 }, Encoding { format: OutFormat::Tiff, depth: 16, quality: 90, space: filmscan::color::Space::Srgb, compression: tiff::Compression::default() }, None, &d.join("gray16.tiff")).unwrap();
         let img = read("gray16.tiff");
         assert_eq!(img.color, ColorFormat::Gray16);
         assert_eq!(u16::from_le_bytes([img.data[22], img.data[23]]), 65535);
 
         for (planes, name) in [(&gray, "gray.jpg"), (&rgb, "rgb.jpg")] {
-            write_planes(Planes { data: planes, width: w, height: h, dpi: 300 }, Encoding { format: OutFormat::Jpeg, depth: 16, quality: 90, space: filmscan::color::Space::Srgb }, None, &d.join(name)).unwrap();
+            write_planes(Planes { data: planes, width: w, height: h, dpi: 300 }, Encoding { format: OutFormat::Jpeg, depth: 16, quality: 90, space: filmscan::color::Space::Srgb, compression: tiff::Compression::default() }, None, &d.join(name)).unwrap();
             let b = std::fs::read(d.join(name)).unwrap();
             assert_eq!((&b[..2], &b[b.len() - 2..]), (&[0xFF, 0xD8][..], &[0xFF, 0xD9][..]), "{name}");
             assert!(b.windows(11).any(|x| x == b"ICC_PROFILE"), "{name}: ICC profile");
         }
 
-        write_linear_dng(Planes { data: &gray, width: w, height: h, dpi: 300 }, 0.5, None, &d.join("lin.dng")).unwrap();
+        write_linear_dng(Planes { data: &gray, width: w, height: h, dpi: 300 }, 0.5, None, tiff::Compression::default(), &d.join("lin.dng")).unwrap();
         let img = read("lin.dng");
         assert_eq!(u16::from_le_bytes([img.data[22], img.data[23]]), 32768, "1 is half scale: one stop of headroom");
     }

@@ -41,8 +41,9 @@ A frame may set how it is rendered: `exposure`, `shoulder`, `balance`,
 roll's, and so are `frame-size` and `film`.
 
 `export` names the roll's [recipes](export.md#recipes). `format`,
-`resize`, `extra`, `color-space`, `output-depth` and `jpeg-quality` only
-apply to `plenka convert -o`: the export takes them from its recipes.
+`resize`, `extra`, `color-space`, `output-depth`, `compression` and
+`jpeg-quality` only apply to `plenka convert -o`: the export takes them
+from its recipes.
 
 ## Errors
 

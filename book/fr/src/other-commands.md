@@ -17,7 +17,7 @@ Numérise une zone en TIFF.
 - `--ice` : une passe infrarouge vers `<sortie>-ir.tiff`. Il faut
   `--source holder`, `--mode color` et un film couleur ou des
   diapositives.
-- `--samples N`, `--ir-depth`.
+- `--samples N`, `--ir-depth`, `--compression lossless|none`.
 - `--focus <mm>` règle la mise au point sur les scanners qui l'acceptent ;
   le V850 l'ignore et fait la mise au point selon la source.
 

@@ -15,7 +15,7 @@ Scans one area to a TIFF.
 - `--gamma 1.0|1.8`: default 1.0 for film, 1.8 on the flatbed.
 - `--ice`: an infrared pass to `<output>-ir.tiff`. It needs `--source
   holder`, `--mode color` and color film or slides.
-- `--samples N`, `--ir-depth`.
+- `--samples N`, `--ir-depth`, `--compression lossless|none`.
 - `--focus <mm>` sets the focus on scanners that take it; the V850
   ignores it and focuses by the source.
 

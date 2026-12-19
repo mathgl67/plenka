@@ -9,7 +9,7 @@ use super::{slider, App};
 use crate::i18n::tr;
 use eframe::egui;
 use plenka_roll::recipes::{Recipe, Recipes};
-use plenka_roll::settings::{ColorSpaceArg, OutFormat};
+use plenka_roll::settings::{ColorSpaceArg, Compression, OutFormat};
 
 const FORMATS: [(OutFormat, &str); 3] = [(OutFormat::Tiff, "TIFF"), (OutFormat::Jpeg, "JPEG"), (OutFormat::Dng, "DNG")];
 const SPACES: [(ColorSpaceArg, &str); 3] = [(ColorSpaceArg::Srgb, "sRGB"), (ColorSpaceArg::AdobeRgb, "Adobe RGB"), (ColorSpaceArg::Prophoto, "ProPhoto")];
@@ -191,6 +191,15 @@ impl App {
                     ui.end_row();
                 }
                 OutFormat::Dng => {}
+            }
+            if r.format != OutFormat::Jpeg {
+                ui.label(tr!("Compression"));
+                let mut on = r.compression == Compression::Lossless;
+                let hint = tr!("Smaller files, the pixels kept exactly (16-bit color scans about a third smaller, grainy B&W less); every program reads them. Without it the files write faster");
+                if ui.checkbox(&mut on, tr!("lossless")).on_hover_text(hint).changed() {
+                    r.compression = if on { Compression::Lossless } else { Compression::None };
+                }
+                ui.end_row();
             }
             let label = ui.label(tr!("File names"));
             let mut names = r.file_name.clone().unwrap_or_default();

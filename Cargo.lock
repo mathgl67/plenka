@@ -2836,11 +2836,13 @@ dependencies = [
  "anyhow",
  "clap",
  "filmscan",
+ "flate2",
  "jpeg-encoder",
  "plenka-epson",
  "rayon",
  "toml",
  "toml_edit",
+ "weezl",
 ]
 
 [[package]]

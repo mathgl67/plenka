@@ -221,7 +221,7 @@ pub fn write_outputs(p: &Rendered, outputs: &[&Output], roll: &crate::roll::Roll
         }
         let (pw, ph) = match (o.format, &p.linear, &p.planes) {
             (OutFormat::Dng, Some(lin), _) => {
-                write_linear_dng(Planes { data: lin, width: ow, height: oh, dpi: p.dpi }, p.exposure, xmp.as_deref(), &o.path)?;
+                write_linear_dng(Planes { data: lin, width: ow, height: oh, dpi: p.dpi }, p.exposure, xmp.as_deref(), o.compression, &o.path)?;
                 (ow, oh)
             }
             (_, _, Some(full)) if o.format != OutFormat::Dng => {
@@ -230,7 +230,7 @@ pub fn write_outputs(p: &Rendered, outputs: &[&Output], roll: &crate::roll::Roll
                     Some((p, w, h)) => (p, *w, *h),
                     None => (full, ow, oh),
                 };
-                let e = Encoding { format: o.format, depth: o.bits, quality: o.quality, space };
+                let e = Encoding { format: o.format, depth: o.bits, quality: o.quality, space, compression: o.compression };
                 write_planes(Planes { data: planes, width: pw, height: ph, dpi: dpi_at(pw) }, e, xmp.as_deref(), &o.path)?;
                 (pw, ph)
             }

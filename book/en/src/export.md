@@ -40,6 +40,7 @@ removed and set:
 | **Color space** | sRGB, Adobe RGB or ProPhoto, for color positives (not for DNG) |
 | **Quality** | JPEG quality |
 | **Bits** | 8 or 16, for TIFF |
+| **Compression** | lossless (ticked by default) or none, for TIFF and DNG (see [Compression](output-formats.md#compression)) |
 | **File names** | names of its own, as the roll's **Name**; empty, the roll's |
 | **Exported by default** | by the rolls that tick none |
 
@@ -75,7 +76,7 @@ name = "{number}-{frame}-print"
 Each table is a recipe, its name the table's. Its keys: `folder` (the
 recipe's name if not given), `format` (`tiff`, `jpeg`, `dng`), `size`
 (pixels, long edge), `quality` (92), `bits` (16), `color-space` (`srgb`,
-`adobe-rgb`, `prophoto`) and `name`. `default` lists the recipes exported
+`adobe-rgb`, `prophoto`), `compression` (`lossless`, `none`) and `name`. `default` lists the recipes exported
 by default. Once the file is there, it holds all the recipes: those
 plenka comes with are only used without it.
 

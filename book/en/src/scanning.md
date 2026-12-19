@@ -64,6 +64,7 @@ a folder whose scans have a prefix goes on with it.
 | `--min-frame` | 15 | shortest frame, mm |
 | `--mode color\|gray` | color | color mode |
 | `--depth` | 16 | bits per channel |
+| `--compression lossless\|none` | lossless | the scans compressed without loss (Deflate), or not: see [Compression](output-formats.md#compression) |
 | `--gamma 1.0\|1.8` | 1.0 | linear (what conversion needs) or gamma 1.8 to look at the scan as it is |
 | `--dry-run` | | preview and detection only |
 | `--first N` | next | number of this batch's first frame |

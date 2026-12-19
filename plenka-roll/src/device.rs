@@ -226,7 +226,7 @@ impl V600Trial {
     /// Scan on a scanner that is ready.
     pub fn run<T: Transport>(&self, s: &mut HostBase<T>, r: &dyn Report) -> Result<()> {
         for (path, ice, req) in self.requests() {
-            let done = if ice { crate::scanning::scan_ice(s, &req, 16, path, r) } else { crate::scanning::scan(s, &req, path, r) };
+            let done = if ice { crate::scanning::scan_ice(s, &req, 16, path, Default::default(), r) } else { crate::scanning::scan(s, &req, path, Default::default(), r) };
             done.context("the V600 trial stopped: if the scanner is not back at rest, switch it off and on")?;
         }
         Ok(())

@@ -144,6 +144,7 @@ With `-o` and no `--export` only:
 |---|---|---|
 | `--format tiff\|jpeg\|dng` | from `-o`, else tiff | file format of the positives |
 | `--output-depth 8\|16` | 16 | bits per sample of a TIFF |
+| `--compression lossless\|none` | lossless | TIFF and DNG compressed without loss, or not (see [Compression](output-formats.md#compression)) |
 | `--jpeg-quality` | 92 | JPEG quality |
 | `--resize <px>` | | the positive reduced to this long edge (never enlarged; not for DNG) |
 | `--extra <format:px>` | | also a reduced copy, `jpeg` or `tiff`, as `<positive>-<px>.<ext>`; repeat it for several |

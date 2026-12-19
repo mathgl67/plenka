@@ -66,6 +66,7 @@ un préfixe continue avec lui.
 | `--min-frame` | 15 | vue la plus courte, en mm |
 | `--mode color\|gray` | color | mode couleur |
 | `--depth` | 16 | bits par canal |
+| `--compression lossless\|none` | lossless | les scans compressés sans perte (Deflate), ou non : voir [Compression](output-formats.md#compression) |
 | `--gamma 1.0\|1.8` | 1.0 | linéaire (ce que demande la conversion) ou gamma 1,8 pour regarder le scan tel quel |
 | `--dry-run` | | aperçu et détection seulement |
 | `--first N` | next | numéro de la première vue de ce lot |

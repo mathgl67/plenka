@@ -2,9 +2,9 @@
 
 | Format | |
 |---|---|
-| **TIFF** | 8 ou 16 bits (`--output-depth`), avec un profil ICC : sRGB, Adobe RGB ou ProPhoto en couleur, gris en N&B |
+| **TIFF** | 8 ou 16 bits (`--output-depth`), avec un profil ICC : sRGB, Adobe RGB ou ProPhoto en couleur, gris en N&B ; compressé sans perte (voir [Compression](#compression)) |
 | **JPEG** | 8 bits, avec les mêmes profils ICC ; qualité `--jpeg-quality` (92) |
-| **DNG** | DNG linéaire du positif *avant* la courbe de tons, pour les dérawtiseurs |
+| **DNG** | DNG linéaire du positif *avant* la courbe de tons, pour les dérawtiseurs ; compressé sans perte |
 
 Une [recette](export.md#recettes) d'export les règle pour ses positifs ;
 les options ci-dessous sont celles de `plenka convert -o`. Chaque positif
@@ -20,6 +20,21 @@ diaph de marge au-dessus du point blanc : Lightroom, darktable ou
 RawTherapee l'ouvrent comme un fichier raw, avec toute la latitude. Les
 outils qui ignorent BaselineExposure, comme ImageMagick, le montrent plus
 sombre.
+
+## Compression
+
+Les fichiers TIFF et DNG sont compressés sans perte par défaut : les
+pixels relus sont exactement ceux écrits. Un TIFF utilise Deflate avec le
+prédicteur horizontal (que connaissent tous les logiciels qui lisent le
+TIFF, sous le nom « ZIP »), un DNG le JPEG sans perte (la compression
+habituelle des DNG). Le gain dépend du grain : un scan couleur 16 bits
+prend environ 70 % de sa taille non compressée, un scan N&B 16 bits
+granuleux environ 85 %, une passe infrarouge 8 bits environ 40 %, un
+positif 16 bits environ 80 %, un DNG environ 60 %. `--compression none`
+les écrit sans compression, un peu plus vite ; une
+[recette](export.md#recettes) offre le même choix. Les scans bruts de
+`scan-frames` et `scan` sont compressés de la même façon, et plenka lit
+les TIFF non compressés, Deflate et LZW.
 
 ## Espaces couleur
 

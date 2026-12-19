@@ -1,104 +1,143 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! Minimal baseline TIFF writer: uncompressed, little-endian, one strip.
-//! Enough for 8/16-bit gray and RGB. Files over 4 GiB would need BigTIFF.
+//! Minimal TIFF reader and writer, little-endian, 8/16-bit gray and RGB:
+//! uncompressed in one strip, or Deflate with the horizontal predictor in
+//! strips of about 1 MiB compressed in parallel. Files over 4 GiB would need
+//! BigTIFF.
 
-use std::io::{self, Write};
+use std::borrow::Cow;
+use std::io::{self, Read, Write};
 
 use plenka_epson::esci::job::{ColorFormat, Image};
+use rayon::prelude::*;
 
-fn entry(out: &mut Vec<u8>, tag: u16, kind: u16, count: u32, value: u32) {
-    out.extend_from_slice(&tag.to_le_bytes());
-    out.extend_from_slice(&kind.to_le_bytes());
-    out.extend_from_slice(&count.to_le_bytes());
-    out.extend_from_slice(&value.to_le_bytes());
-}
+pub use crate::settings::Compression;
 
 const SHORT: u16 = 3;
 const LONG: u16 = 4;
-const RATIONAL: u16 = 5;
 
-pub fn write(w: impl Write, img: &Image) -> io::Result<()> {
-    write_with_profile(w, img, None)
+/// The Deflate level: on 16-bit scans, whose low bits are grain, higher
+/// levels take much longer for a file a few percent smaller.
+const LEVEL: u32 = 6;
+
+/// Bytes of pixels in a compressed strip, about.
+const STRIP_BYTES: usize = 1 << 20;
+
+/// Pixels to store, row by row: `samples` per pixel of `bytes` each.
+#[derive(Clone, Copy)]
+struct Raster<'a> {
+    data: &'a [u8],
+    width: u32,
+    height: u32,
+    samples: u32,
+    bytes: u32,
 }
 
-/// As [`write`], embedding an ICC profile (tag 34675) when given.
-pub fn write_with_profile(w: impl Write, img: &Image, icc: Option<&[u8]>) -> io::Result<()> {
-    write_with_extras(w, img, icc, None)
+impl<'a> Raster<'a> {
+    fn of(img: &'a Image) -> Raster<'a> {
+        let color = img.color;
+        Raster { data: &img.data, width: img.width, height: img.height, samples: color.samples_per_pixel(), bytes: color.bits_per_sample() / 8 }
+    }
+
+    fn row_bytes(&self) -> usize {
+        self.width as usize * (self.samples * self.bytes) as usize
+    }
 }
 
-/// As [`write_with_profile`], with an XMP packet (tag 700) when given.
-pub fn write_with_extras(mut w: impl Write, img: &Image, icc: Option<&[u8]>, xmp: Option<&[u8]>) -> io::Result<()> {
-    let spp = img.color.samples_per_pixel();
-    let bps = img.color.bits_per_sample();
-    let data_len = u32::try_from(img.data.len()).map_err(|_| io::Error::other("image too large for TIFF"))?;
-
-    // Layout: header (8) | extra values | IFD | pixel data.
-    let mut extra = Vec::new();
-    let bps_offset = 8 + extra.len() as u32;
-    for _ in 0..spp {
-        extra.extend_from_slice(&(bps as u16).to_le_bytes());
-    }
-    let res_offset = 8 + extra.len() as u32;
-    extra.extend_from_slice(&img.resolution.to_le_bytes());
-    extra.extend_from_slice(&1u32.to_le_bytes());
-
-    let icc_offset = 8 + extra.len() as u32;
-    if let Some(p) = icc {
-        extra.extend_from_slice(p);
-        if extra.len() % 2 == 1 {
-            extra.push(0); // IFDs start on a word boundary
+/// Horizontal differencing (TIFF Predictor 2) of one row, in place.
+fn predict(row: &mut [u8], samples: usize, bytes: usize) {
+    if bytes == 2 {
+        for i in (samples..row.len() / 2).rev() {
+            let (a, b) = (u16::from_le_bytes([row[2 * i], row[2 * i + 1]]), u16::from_le_bytes([row[2 * (i - samples)], row[2 * (i - samples) + 1]]));
+            row[2 * i..2 * i + 2].copy_from_slice(&a.wrapping_sub(b).to_le_bytes());
         }
-    }
-
-    let xmp_offset = 8 + extra.len() as u32;
-    if let Some(x) = xmp {
-        extra.extend_from_slice(x);
-        if extra.len() % 2 == 1 {
-            extra.push(0);
-        }
-    }
-
-    let entries: u16 = 13 + u16::from(icc.is_some()) + u16::from(xmp.is_some());
-    let ifd_offset = 8 + extra.len() as u32;
-    let ifd_len = 2 + entries as u32 * 12 + 4;
-    let data_offset = ifd_offset + ifd_len;
-    data_offset.checked_add(data_len).ok_or_else(|| io::Error::other("image too large for TIFF"))?;
-
-    let mut ifd = Vec::new();
-    ifd.extend_from_slice(&entries.to_le_bytes());
-    entry(&mut ifd, 256, LONG, 1, img.width);
-    entry(&mut ifd, 257, LONG, 1, img.height);
-    if spp == 1 {
-        entry(&mut ifd, 258, SHORT, 1, bps);
     } else {
-        entry(&mut ifd, 258, SHORT, spp, bps_offset);
+        for i in (samples..row.len()).rev() {
+            row[i] = row[i].wrapping_sub(row[i - samples]);
+        }
     }
-    entry(&mut ifd, 259, SHORT, 1, 1); // no compression
-    entry(&mut ifd, 262, SHORT, 1, if spp == 1 { 1 } else { 2 }); // BlackIsZero / RGB
-    entry(&mut ifd, 273, LONG, 1, data_offset);
-    entry(&mut ifd, 277, SHORT, 1, spp);
-    entry(&mut ifd, 278, LONG, 1, img.height);
-    entry(&mut ifd, 279, LONG, 1, data_len);
-    entry(&mut ifd, 282, RATIONAL, 1, res_offset);
-    entry(&mut ifd, 283, RATIONAL, 1, res_offset);
-    entry(&mut ifd, 284, SHORT, 1, 1); // chunky
-    entry(&mut ifd, 296, SHORT, 1, 2); // inches
+}
+
+/// The inverse of [`predict`].
+fn unpredict(row: &mut [u8], samples: usize, bytes: usize) {
+    if bytes == 2 {
+        for i in samples..row.len() / 2 {
+            let (a, b) = (u16::from_le_bytes([row[2 * i], row[2 * i + 1]]), u16::from_le_bytes([row[2 * (i - samples)], row[2 * (i - samples) + 1]]));
+            row[2 * i..2 * i + 2].copy_from_slice(&a.wrapping_add(b).to_le_bytes());
+        }
+    } else {
+        for i in samples..row.len() {
+            row[i] = row[i].wrapping_add(row[i - samples]);
+        }
+    }
+}
+
+fn deflate(data: &[u8]) -> Vec<u8> {
+    let mut e = flate2::write::ZlibEncoder::new(Vec::with_capacity(data.len() / 2), flate2::Compression::new(LEVEL));
+    e.write_all(data).and_then(|()| e.finish()).expect("compressing in memory")
+}
+
+/// Write `r` with `tags` (and the strip tags, added here): one strip as it
+/// is, or strips of [`STRIP_BYTES`] each predicted and deflated.
+fn write_raster(w: impl Write, mut tags: Vec<(u16, Val)>, r: Raster<'_>, c: Compression) -> io::Result<()> {
+    let row = r.row_bytes();
+    let strips: Vec<Cow<[u8]>> = match c {
+        Compression::None => {
+            tags.extend([(259, Val::Short(vec![1])), (278, Val::Long(vec![r.height]))]);
+            vec![Cow::Borrowed(r.data)]
+        }
+        Compression::Lossless => {
+            let rows = (STRIP_BYTES / row.max(1)).clamp(1, r.height.max(1) as usize);
+            tags.extend([(259, Val::Short(vec![8])), (278, Val::Long(vec![rows as u32])), (317, Val::Short(vec![2]))]);
+            let (samples, bytes) = (r.samples as usize, r.bytes as usize);
+            r.data
+                .par_chunks((rows * row).max(1))
+                .map(|strip| {
+                    let mut strip = strip.to_vec();
+                    for line in strip.chunks_mut(row.max(1)) {
+                        predict(line, samples, bytes);
+                    }
+                    Cow::Owned(deflate(&strip))
+                })
+                .collect()
+        }
+    };
+    write_ifd(w, tags, &strips, false)
+}
+
+/// The tags every image has: size, samples, photometric, resolution.
+fn image_tags(img: &Image) -> Vec<(u16, Val)> {
+    let spp = img.color.samples_per_pixel();
+    vec![
+        (256, Val::Long(vec![img.width])),
+        (257, Val::Long(vec![img.height])),
+        (258, Val::Short(vec![img.color.bits_per_sample() as u16; spp as usize])),
+        (262, Val::Short(vec![if spp == 1 { 1 } else { 2 }])), // BlackIsZero / RGB
+        (277, Val::Short(vec![spp as u16])),
+        (282, Val::Rational(vec![(img.resolution, 1)])),
+        (283, Val::Rational(vec![(img.resolution, 1)])),
+        (284, Val::Short(vec![1])), // chunky
+        (296, Val::Short(vec![2])), // inches
+    ]
+}
+
+/// `img`, compressed (lossless).
+pub fn write(w: impl Write, img: &Image) -> io::Result<()> {
+    write_with_extras(w, img, None, None, Compression::default())
+}
+
+/// `img` with an ICC profile (tag 34675) and an XMP packet (tag 700) when
+/// given.
+pub fn write_with_extras(w: impl Write, img: &Image, icc: Option<&[u8]>, xmp: Option<&[u8]>, c: Compression) -> io::Result<()> {
+    let mut tags = image_tags(img);
     if let Some(x) = xmp {
-        entry(&mut ifd, 700, 1, x.len() as u32, xmp_offset); // XMP, BYTE
+        tags.push((700, Val::Byte(x.to_vec())));
     }
     if let Some(p) = icc {
-        entry(&mut ifd, 34675, 7, p.len() as u32, icc_offset); // ICC profile, UNDEFINED
+        tags.push((34675, Val::Undefined(p.to_vec())));
     }
-    ifd.extend_from_slice(&0u32.to_le_bytes());
-
-    w.write_all(b"II*\0")?;
-    w.write_all(&ifd_offset.to_le_bytes())?;
-    w.write_all(&extra)?;
-    w.write_all(&ifd)?;
-    w.write_all(&img.data)?;
-    w.flush()
+    write_raster(w, tags, Raster::of(img), c)
 }
 
 /// What a raw scan records besides its pixels.
@@ -115,22 +154,9 @@ pub struct ScanMeta {
 
 /// A raw scan with its [`ScanMeta`]: as [`write`], plus Make, Model,
 /// DateTime, Software, XPosition and YPosition when known.
-pub fn write_scan(w: impl Write, img: &Image, meta: &ScanMeta) -> io::Result<()> {
-    let spp = img.color.samples_per_pixel();
-    let mut tags = vec![
-        (256, Val::Long(vec![img.width])),
-        (257, Val::Long(vec![img.height])),
-        (258, Val::Short(vec![img.color.bits_per_sample() as u16; spp as usize])),
-        (259, Val::Short(vec![1])),
-        (262, Val::Short(vec![if spp == 1 { 1 } else { 2 }])),
-        (277, Val::Short(vec![spp as u16])),
-        (278, Val::Long(vec![img.height])),
-        (282, Val::Rational(vec![(img.resolution, 1)])),
-        (283, Val::Rational(vec![(img.resolution, 1)])),
-        (284, Val::Short(vec![1])),
-        (296, Val::Short(vec![2])),
-        (305, Val::Ascii(format!("plenka {}", crate::VERSION))),
-    ];
+pub fn write_scan(w: impl Write, img: &Image, meta: &ScanMeta, c: Compression) -> io::Result<()> {
+    let mut tags = image_tags(img);
+    tags.push((305, Val::Ascii(format!("plenka {}", crate::VERSION))));
     if let Some(m) = &meta.scanner {
         tags.push((271, Val::Ascii("Epson".into())));
         tags.push((272, Val::Ascii(m.clone())));
@@ -144,7 +170,7 @@ pub fn write_scan(w: impl Write, img: &Image, meta: &ScanMeta) -> io::Result<()>
         tags.push((286, Val::Rational(vec![inch(x)])));
         tags.push((287, Val::Rational(vec![inch(y)])));
     }
-    write_ifd(w, tags, &img.data)
+    write_raster(w, tags, Raster::of(img), c)
 }
 
 /// `t` as a TIFF/EXIF date, `YYYY:MM:DD HH:MM:SS`, in UTC.
@@ -210,12 +236,17 @@ pub fn read_meta(path: &std::path::Path) -> io::Result<ScanMeta> {
     Ok(meta)
 }
 
-/// Read an uncompressed little-endian TIFF, 8/16-bit gray or RGB, chunky
-/// (what [`write`] produces, and most raw scans). Anything else is refused
-/// rather than misread.
+/// Read a little-endian TIFF, 8/16-bit gray or RGB, chunky, uncompressed
+/// or Deflate or LZW, with or without the horizontal predictor (what
+/// [`write`] produces, and most raw scans). Anything else is refused rather
+/// than misread.
 pub fn read(path: &std::path::Path) -> io::Result<Image> {
     parse(&std::fs::read(path)?)
 }
+
+/// The largest image [`parse`] decompresses (a corrupt header must not ask
+/// for more): 4 GiB, the most a TIFF holds.
+const MAX_PIXEL_BYTES: usize = 1 << 32;
 
 /// [`read`] from the bytes of a file.
 pub fn parse(d: &[u8]) -> io::Result<Image> {
@@ -241,7 +272,8 @@ pub fn parse(d: &[u8]) -> io::Result<Image> {
     let ifd = u32_at(4).ok_or_else(|| bad("truncated"))? as usize;
     let n = u16_at(ifd).ok_or_else(|| bad("truncated"))? as usize;
     let (mut w, mut h, mut bps, mut spp, mut res, mut unit) = (0, 0, vec![1], 1, 0.0, 2);
-    let (mut offsets, mut counts) = (Vec::new(), Vec::new());
+    let (mut offsets, mut counts, mut compression, mut predictor, mut rows) = (Vec::new(), Vec::new(), 1, 1, u32::MAX);
+    let mut tile = (0, 0);
     for i in 0..n {
         let e = ifd + 2 + 12 * i;
         let (tag, kind, count) = (u16_at(e), u16_at(e + 2), u32_at(e + 4));
@@ -252,11 +284,12 @@ pub fn parse(d: &[u8]) -> io::Result<Image> {
             256 => w = first()?,
             257 => h = first()?,
             258 => bps = all()?,
-            259 if first()? != 1 => return Err(bad("compressed TIFF not supported")),
+            259 => compression = first()?,
             262 if !matches!(first()?, 1 | 2 | 34892) => return Err(bad("only BlackIsZero gray and RGB TIFFs are supported")),
-            273 => offsets = all()?,
+            273 | 324 => offsets = all()?,
             277 => spp = first()?,
-            279 => counts = all()?,
+            278 => rows = first()?,
+            279 | 325 => counts = all()?,
             282 => {
                 let at = u32_at(e + 8).ok_or_else(|| bad("truncated"))? as usize;
                 let (num, den) = (u32_at(at).unwrap_or(0), u32_at(at + 4).unwrap_or(1));
@@ -265,9 +298,18 @@ pub fn parse(d: &[u8]) -> io::Result<Image> {
             274 if first()? != 1 => return Err(bad("rotated or mirrored TIFFs (Orientation tag) are not supported")),
             284 if first()? != 1 => return Err(bad("planar TIFF not supported")),
             296 => unit = first()?,
+            317 => predictor = first()?,
+            322 => tile.0 = first()?,
+            323 => tile.1 = first()?,
             339 if all()?.iter().any(|&f| f != 1) => return Err(bad("only unsigned integer samples are supported")),
             _ => {}
         }
+    }
+    if !matches!(compression, 1 | 5 | 7 | 8 | 32946) {
+        return Err(bad(&format!("compressed TIFF not supported (compression {compression}; only Deflate, LZW and lossless JPEG are)")));
+    }
+    if !matches!(predictor, 1 | 2) {
+        return Err(bad(&format!("TIFF predictor {predictor} not supported")));
     }
     if bps.windows(2).any(|b| b[0] != b[1]) {
         return Err(bad("channels of different bit depths"));
@@ -284,29 +326,139 @@ pub fn parse(d: &[u8]) -> io::Result<Image> {
     }
     // Checked against the file before allocating: a corrupt header must
     // not ask for gigabytes.
-    let expected = (w as usize)
-        .checked_mul(h as usize)
-        .and_then(|n| n.checked_mul(color.bytes_per_pixel() as usize))
-        .filter(|&n| n <= d.len())
-        .ok_or_else(|| bad("image size larger than the file"))?;
-    let mut data = Vec::with_capacity(expected);
-    for (&o, &c) in offsets.iter().zip(&counts) {
-        let strip = d.get(o as usize..o as usize + c as usize).ok_or_else(|| bad("truncated pixel data"))?;
-        data.extend_from_slice(strip);
+    let px = color.bytes_per_pixel() as usize;
+    let row = (w as usize).checked_mul(px).ok_or_else(|| bad("image size larger than the file"))?;
+    let limit = if compression == 1 && tile == (0, 0) { d.len() } else { MAX_PIXEL_BYTES };
+    let expected = row.checked_mul(h as usize).filter(|&n| n <= limit).ok_or_else(|| bad("image size larger than the file"))?;
+    let chunk = |i: usize| -> io::Result<&[u8]> {
+        let (o, c) = (offsets[i] as usize, counts[i] as usize);
+        d.get(o..o.saturating_add(c)).ok_or_else(|| bad("truncated pixel data"))
+    };
+    if compression == 1 && tile == (0, 0) {
+        let mut data = Vec::with_capacity(expected);
+        for i in 0..offsets.len() {
+            data.extend_from_slice(chunk(i)?);
+        }
+        if data.len() < expected {
+            return Err(bad("truncated pixel data"));
+        }
+        data.truncate(expected);
+        if predictor == 2 {
+            let (samples, bytes) = (spp as usize, color.bits_per_sample() as usize / 8);
+            data.par_chunks_mut(row.max(1)).for_each(|line| unpredict(line, samples, bytes));
+        }
+        let dpi = if unit == 3 { res * 2.54 } else { res };
+        return Ok(Image { width: w, height: h, color, resolution: dpi.round() as u32, data });
     }
-    if data.len() < expected {
+    // Bands of rows: a strip each, or a row of tiles.
+    let (cw, ch) = match tile {
+        (0, 0) => (w as usize, rows.clamp(1, h.max(1)) as usize),
+        (tw, th) if tw > 0 && th > 0 && tw <= 1 << 16 && th <= 1 << 16 => (tw as usize, th as usize),
+        _ => return Err(bad("bad tile size")),
+    };
+    let across = (w as usize).div_ceil(cw);
+    if (h as usize).div_ceil(ch) * across > offsets.len() {
         return Err(bad("truncated pixel data"));
     }
-    data.truncate(expected);
+    let (samples, bytes) = (spp as usize, color.bits_per_sample() as usize / 8);
+    let mut data = vec![0; expected];
+    data.par_chunks_mut((ch * row).max(1)).enumerate().try_for_each(|(band, out)| -> io::Result<()> {
+        let band_rows = out.len() / row.max(1);
+        // A strip holds its rows only; a tile always its full size.
+        let chunk_rows = if tile == (0, 0) { band_rows } else { ch };
+        let mut buf = vec![0u8; cw * px * chunk_rows];
+        for k in 0..across {
+            let input = chunk(band * across + k)?;
+            let got = match compression {
+                1 => {
+                    let n = input.len().min(buf.len());
+                    buf[..n].copy_from_slice(&input[..n]);
+                    n
+                }
+                5 => lzw(input, &mut buf)?,
+                7 => lossless_jpeg(input, &mut buf, cw * samples, bytes)?,
+                _ => inflate(input, &mut buf)?,
+            };
+            if got < buf.len() {
+                return Err(bad("truncated pixel data"));
+            }
+            if predictor == 2 {
+                buf.chunks_mut(cw * px).for_each(|line| unpredict(line, samples, bytes));
+            }
+            let x0 = k * cw * px;
+            let width = (cw * px).min(row - x0);
+            for y in 0..band_rows {
+                out[y * row + x0..][..width].copy_from_slice(&buf[y * cw * px..][..width]);
+            }
+        }
+        Ok(())
+    })?;
     let dpi = if unit == 3 { res * 2.54 } else { res };
     Ok(Image { width: w, height: h, color, resolution: dpi.round() as u32, data })
 }
 
+/// A zlib stream into `out`, at most its length; the bytes written. Its
+/// checksum is checked once `out` is full.
+fn inflate(input: &[u8], out: &mut [u8]) -> io::Result<usize> {
+    let bad = |e: io::Error| io::Error::new(io::ErrorKind::InvalidData, format!("bad Deflate data: {e}"));
+    let mut z = flate2::read::ZlibDecoder::new(input);
+    let mut got = 0;
+    while got < out.len() {
+        match z.read(&mut out[got..]) {
+            Ok(0) => return Ok(got),
+            Ok(k) => got += k,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(bad(e)),
+        }
+    }
+    // To the end of the stream, for its checksum; rows past the image (a
+    // last strip written whole) are left.
+    io::copy(&mut z.take(out.len() as u64), &mut io::sink()).map_err(bad)?;
+    Ok(got)
+}
+
+/// A lossless JPEG chunk into `out` (16-bit samples, `row` per row); the
+/// bytes written.
+fn lossless_jpeg(input: &[u8], out: &mut [u8], row: usize, bytes: usize) -> io::Result<usize> {
+    let bad = |m: &str| io::Error::new(io::ErrorKind::InvalidData, m.to_string());
+    if bytes != 2 {
+        return Err(bad("lossless JPEG of 8-bit samples not supported"));
+    }
+    let (w, _, n, samples) = crate::ljpeg::decode(input).map_err(bad)?;
+    if w * n != row {
+        return Err(bad("lossless JPEG of another width than its tile"));
+    }
+    let k = samples.len().min(out.len() / 2);
+    for (o, v) in out.as_chunks_mut::<2>().0.iter_mut().zip(&samples[..k]) {
+        o.copy_from_slice(&v.to_le_bytes());
+    }
+    Ok(2 * k)
+}
+
+/// A TIFF LZW strip into `out`, at most its length; the bytes written.
+fn lzw(input: &[u8], out: &mut [u8]) -> io::Result<usize> {
+    let mut z = weezl::decode::Decoder::with_tiff_size_switch(weezl::BitOrder::Msb, 8);
+    let (mut read, mut got) = (0, 0);
+    while got < out.len() {
+        let r = z.decode_bytes(&input[read..], &mut out[got..]);
+        read += r.consumed_in;
+        got += r.consumed_out;
+        match r.status {
+            Ok(weezl::LzwStatus::Ok) if r.consumed_in + r.consumed_out > 0 => {}
+            Ok(_) => break,
+            Err(e) => return Err(io::Error::new(io::ErrorKind::InvalidData, format!("bad LZW data: {e}"))),
+        }
+    }
+    Ok(got)
+}
+
 /// One TIFF tag value for [`write_ifd`].
+#[derive(Clone)]
 enum Val {
     Short(Vec<u16>),
     Long(Vec<u32>),
     Byte(Vec<u8>),
+    Undefined(Vec<u8>),
     Ascii(String),
     Rational(Vec<(u32, u32)>),
     SRational(Vec<(i32, i32)>),
@@ -316,6 +468,7 @@ impl Val {
     fn kind(&self) -> u16 {
         match self {
             Val::Byte(_) => 1,
+            Val::Undefined(_) => 7,
             Val::Ascii(_) => 2,
             Val::Short(_) => 3,
             Val::Long(_) => 4,
@@ -326,7 +479,7 @@ impl Val {
 
     fn bytes(&self) -> (u32, Vec<u8>) {
         match self {
-            Val::Byte(v) => (v.len() as u32, v.clone()),
+            Val::Byte(v) | Val::Undefined(v) => (v.len() as u32, v.clone()),
             Val::Ascii(s) => {
                 let mut b = s.as_bytes().to_vec();
                 b.push(0);
@@ -340,18 +493,22 @@ impl Val {
     }
 }
 
-/// Write a little-endian TIFF with one IFD and one strip: `tags` (sorted
-/// here; StripOffsets and StripByteCounts are added) and `pixels`.
-fn write_ifd(mut w: impl Write, mut tags: Vec<(u16, Val)>, pixels: &[u8]) -> io::Result<()> {
-    tags.push((273, Val::Long(vec![0]))); // patched below
+/// Write a little-endian TIFF with one IFD: `tags` (sorted here; the
+/// offsets and byte counts of `chunks` are added: strips, or tiles when
+/// `tiled`) and the chunks, last in the file.
+fn write_ifd(mut w: impl Write, mut tags: Vec<(u16, Val)>, chunks: &[impl AsRef<[u8]>], tiled: bool) -> io::Result<()> {
     let too_large = || io::Error::other("image too large for TIFF");
-    tags.push((279, Val::Long(vec![u32::try_from(pixels.len()).map_err(|_| too_large())?])));
+    let (offsets_tag, counts_tag) = if tiled { (324, 325) } else { (273, 279) };
+    let counts = chunks.iter().map(|c| u32::try_from(c.as_ref().len()).map_err(|_| too_large())).collect::<io::Result<Vec<u32>>>()?;
+    tags.push((offsets_tag, Val::Long(vec![0; chunks.len()]))); // filled below
+    tags.push((counts_tag, Val::Long(counts.clone())));
     tags.sort_by_key(|t| t.0);
     let ifd_len = 2 + 12 * tags.len() + 4;
     let mut extra = Vec::new();
     let extra_start = 8 + ifd_len;
     let mut entries = Vec::new();
-    let mut strip_entry = 0;
+    // Where the offsets go: in their entry's field, or in `extra`.
+    let mut offsets_at = (0, None);
     for (tag, val) in &tags {
         let (count, bytes) = val.bytes();
         let field = if bytes.len() <= 4 {
@@ -362,21 +519,31 @@ fn write_ifd(mut w: impl Write, mut tags: Vec<(u16, Val)>, pixels: &[u8]) -> io:
             if extra.len() % 2 == 1 {
                 extra.push(0);
             }
+            if *tag == offsets_tag {
+                offsets_at.1 = Some(extra.len());
+            }
             let off = (extra_start + extra.len()) as u32;
             extra.extend_from_slice(&bytes);
             off.to_le_bytes().to_vec()
         };
-        if *tag == 273 {
-            strip_entry = entries.len();
+        if *tag == offsets_tag {
+            offsets_at.0 = entries.len();
         }
         entries.push((*tag, val.kind(), count, field));
     }
     if extra.len() % 2 == 1 {
         extra.push(0);
     }
-    let data_offset = u32::try_from(extra_start + extra.len()).map_err(|_| too_large())?;
-    data_offset.checked_add(pixels.len() as u32).ok_or_else(too_large)?;
-    entries[strip_entry].3 = data_offset.to_le_bytes().to_vec();
+    let mut at = u32::try_from(extra_start + extra.len()).map_err(|_| too_large())?;
+    let mut offsets = Vec::with_capacity(4 * chunks.len());
+    for &n in &counts {
+        offsets.extend_from_slice(&at.to_le_bytes());
+        at = at.checked_add(n).ok_or_else(too_large)?;
+    }
+    match offsets_at {
+        (_, Some(i)) => extra[i..i + offsets.len()].copy_from_slice(&offsets),
+        (e, None) => entries[e].3[..offsets.len()].copy_from_slice(&offsets),
+    }
     w.write_all(b"II*\0")?;
     w.write_all(&8u32.to_le_bytes())?;
     w.write_all(&(entries.len() as u16).to_le_bytes())?;
@@ -388,9 +555,14 @@ fn write_ifd(mut w: impl Write, mut tags: Vec<(u16, Val)>, pixels: &[u8]) -> io:
     }
     w.write_all(&0u32.to_le_bytes())?;
     w.write_all(&extra)?;
-    w.write_all(pixels)?;
+    for c in chunks {
+        w.write_all(c.as_ref())?;
+    }
     w.flush()
 }
+
+/// The side of a DNG's tiles.
+const TILE: usize = 256;
 
 /// A linear image for [`write_dng`]: `channels` (1 or 3) 16-bit samples
 /// per pixel, interleaved.
@@ -404,23 +576,21 @@ pub struct Dng<'a> {
 
 /// Linear DNG (LinearRaw, 16 bits): gray (1 channel) or RGB in linear sRGB
 /// primaries, D65. `baseline_exposure`: stops the raw converter adds by
-/// default (DNG BaselineExposure).
-pub fn write_dng(w: impl Write, img: &Dng<'_>, baseline_exposure: f32, xmp: Option<&[u8]>) -> io::Result<()> {
+/// default (DNG BaselineExposure). Compressed: lossless JPEG in tiles of
+/// [`TILE`] pixels, edge tiles padded with their last row and column.
+pub fn write_dng(w: impl Write, img: &Dng<'_>, baseline_exposure: f32, xmp: Option<&[u8]>, c: Compression) -> io::Result<()> {
     let &Dng { width, height, channels, data, dpi } = img;
-    let pixels: Vec<u8> = data.iter().flat_map(|v| v.to_le_bytes()).collect();
     let srat = |v: f32| ((v * 10000.0).round() as i32, 10000);
     let mut tags = vec![
         (254, Val::Long(vec![0])),
         (256, Val::Long(vec![width])),
         (257, Val::Long(vec![height])),
         (258, Val::Short(vec![16; channels as usize])),
-        (259, Val::Short(vec![1])),
         (262, Val::Short(vec![34892])), // LinearRaw
         (271, Val::Ascii("plenka".into())),
         (272, Val::Ascii("film scan".into())),
         (274, Val::Short(vec![1])),
         (277, Val::Short(vec![channels as u16])),
-        (278, Val::Long(vec![height])),
         (282, Val::Rational(vec![(dpi, 1)])),
         (283, Val::Rational(vec![(dpi, 1)])),
         (284, Val::Short(vec![1])),
@@ -443,7 +613,34 @@ pub fn write_dng(w: impl Write, img: &Dng<'_>, baseline_exposure: f32, xmp: Opti
     if let Some(x) = xmp {
         tags.push((700, Val::Byte(x.to_vec())));
     }
-    write_ifd(w, tags, &pixels)
+    match c {
+        Compression::None => {
+            tags.extend([(259, Val::Short(vec![1])), (278, Val::Long(vec![height]))]);
+            let pixels: Vec<u8> = data.iter().flat_map(|v| v.to_le_bytes()).collect();
+            write_ifd(w, tags, &[pixels], false)
+        }
+        Compression::Lossless => {
+            tags.extend([(259, Val::Short(vec![7])), (322, Val::Long(vec![TILE as u32])), (323, Val::Long(vec![TILE as u32]))]);
+            let (w_px, h_px, n) = (width as usize, height as usize, channels as usize);
+            let across = w_px.div_ceil(TILE);
+            let tiles: Vec<Vec<u8>> = (0..across * h_px.div_ceil(TILE))
+                .into_par_iter()
+                .map(|t| {
+                    let (x0, y0) = (t % across * TILE, t / across * TILE);
+                    let mut tile = Vec::with_capacity(TILE * TILE * n);
+                    for y in 0..TILE {
+                        let row = (y0 + y).min(h_px - 1) * w_px;
+                        for x in 0..TILE {
+                            let p = (row + (x0 + x).min(w_px - 1)) * n;
+                            tile.extend_from_slice(&data[p..p + n]);
+                        }
+                    }
+                    crate::ljpeg::encode(&tile, TILE, TILE, n)
+                })
+                .collect();
+            write_ifd(w, tags, &tiles, true)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -468,7 +665,7 @@ mod tests {
         let img = image(ColorFormat::Gray16, 5, 3);
         let meta = ScanMeta { scanner: Some("Perfection V850".into()), date: Some("2026:12:13 15:15:00".into()), position_mm: Some((2.0, 56.6)) };
         let mut buf = Vec::new();
-        write_scan(&mut buf, &img, &meta).unwrap();
+        write_scan(&mut buf, &img, &meta, Compression::Lossless).unwrap();
         assert_eq!(parse(&buf).unwrap().data, img.data);
         let d = crate::testutil::tmp_dir("meta");
         let path = d.join("scan.tiff");
@@ -488,15 +685,92 @@ mod tests {
     #[test]
     fn round_trip() {
         for color in [ColorFormat::Gray8, ColorFormat::Gray16, ColorFormat::Rgb24, ColorFormat::Rgb48] {
-            for icc in [None, Some(&[1u8, 2, 3][..])] {
-                let img = image(color, 5, 3);
-                let mut out = Vec::new();
-                write_with_profile(&mut out, &img, icc).unwrap();
-                let back = parse(&out).unwrap();
-                assert_eq!((back.width, back.height, back.color, back.resolution), (5, 3, color, 2400));
-                assert_eq!(back.data, img.data, "{color:?}");
+            // One strip; several, the last one shorter.
+            for (w, h) in [(5, 3), (1000, 300)] {
+                for icc in [None, Some(&[1u8, 2, 3][..])] {
+                    for c in [Compression::None, Compression::Lossless] {
+                        let img = image(color, w, h);
+                        let mut out = Vec::new();
+                        write_with_extras(&mut out, &img, icc, Some(b"<x/>"), c).unwrap();
+                        let back = parse(&out).unwrap();
+                        assert_eq!((back.width, back.height, back.color, back.resolution), (w, h, color, 2400));
+                        assert_eq!(back.data, img.data, "{color:?} {w} x {h} {c:?}");
+                    }
+                }
             }
         }
+    }
+
+    /// Smooth 16-bit pixels take much less room compressed.
+    #[test]
+    fn compresses() {
+        let mut img = image(ColorFormat::Rgb48, 600, 400);
+        for (i, px) in img.data.chunks_mut(2).enumerate() {
+            px.copy_from_slice(&(20000 + (i % 1800) as u16 * 7 + (i / 1800) as u16 * 3).to_le_bytes());
+        }
+        let size = |c| {
+            let mut out = Vec::new();
+            write_with_extras(&mut out, &img, None, None, c).unwrap();
+            assert_eq!(parse(&out).unwrap().data, img.data);
+            out.len()
+        };
+        let (plain, packed) = (size(Compression::None), size(Compression::Lossless));
+        assert!(plain > img.data.len() && packed < plain / 10, "{plain} -> {packed}");
+    }
+
+    /// LZW with the predictor, in two strips: what other programs write.
+    #[test]
+    fn reads_lzw() {
+        let img = image(ColorFormat::Rgb48, 7, 4);
+        let row = 7 * 6;
+        let strips: Vec<Vec<u8>> = img
+            .data
+            .chunks(3 * row)
+            .map(|s| {
+                let mut s = s.to_vec();
+                s.chunks_mut(row).for_each(|l| predict(l, 3, 2));
+                weezl::encode::Encoder::with_tiff_size_switch(weezl::BitOrder::Msb, 8).encode(&s).unwrap()
+            })
+            .collect();
+        let mut tags = image_tags(&img);
+        tags.extend([(259, Val::Short(vec![5])), (278, Val::Short(vec![3])), (317, Val::Short(vec![2]))]);
+        let mut out = Vec::new();
+        write_ifd(&mut out, tags, &strips, false).unwrap();
+        assert_eq!(parse(&out).unwrap().data, img.data);
+    }
+
+    /// Damaged compressed files are refused, never read short or allocated
+    /// for beyond reason.
+    #[test]
+    fn rejects_bad_compressed_files() {
+        let img = image(ColorFormat::Gray16, 600, 900);
+        let mut out = Vec::new();
+        write_with_extras(&mut out, &img, None, None, Compression::Lossless).unwrap();
+        let mut cut = out.clone();
+        cut.truncate(out.len() - 100);
+        assert!(parse(&cut).unwrap_err().to_string().contains("truncated"));
+        let mut garbled = out.clone();
+        let n = garbled.len();
+        garbled[n - 2000..n - 1000].fill(0x55);
+        assert!(parse(&garbled).is_err(), "{n} bytes");
+        // A strip that holds less than its rows.
+        let short = deflate(&[0; 10]);
+        let mut tags = image_tags(&image(ColorFormat::Gray8, 4, 4));
+        tags.push((259, Val::Short(vec![8])));
+        let mut out = Vec::new();
+        write_ifd(&mut out, tags.clone(), std::slice::from_ref(&short), false).unwrap();
+        assert!(parse(&out).unwrap_err().to_string().contains("truncated"));
+        // More strips needed than given.
+        tags.push((278, Val::Short(vec![1])));
+        let mut out = Vec::new();
+        write_ifd(&mut out, tags.clone(), &[deflate(&[0; 4])], false).unwrap();
+        assert!(parse(&out).unwrap_err().to_string().contains("truncated"));
+        // A huge size in a small compressed file.
+        tags.retain(|t| t.0 != 256);
+        tags.push((256, Val::Long(vec![u32::MAX])));
+        let mut out = Vec::new();
+        write_ifd(&mut out, tags, &[short], false).unwrap();
+        assert!(parse(&out).unwrap_err().to_string().contains("larger than the file"));
     }
 
     #[test]
@@ -504,7 +778,7 @@ mod tests {
         assert!(parse(b"MM\0*\0\0\0\x08").is_err());
         assert!(parse(b"II*\0").is_err());
         let mut out = Vec::new();
-        write(&mut out, &image(ColorFormat::Rgb24, 4, 4)).unwrap();
+        write_with_extras(&mut out, &image(ColorFormat::Rgb24, 4, 4), None, None, Compression::None).unwrap();
         out.truncate(out.len() - 1);
         assert!(parse(&out).is_err(), "truncated pixel data");
         // A 1 x 1 RGB file with one tag replaced or added: the error.
@@ -519,14 +793,16 @@ mod tests {
             tags.retain(|t| t.0 != tag.0);
             tags.push(tag);
             let mut out = Vec::new();
-            write_ifd(&mut out, tags, &[1, 2, 3]).unwrap();
+            write_ifd(&mut out, tags, &[[1u8, 2, 3]], false).unwrap();
             parse(&out).unwrap_err().to_string()
         };
         assert!(error((284, Val::Short(vec![2]))).contains("planar"));
         assert!(error((274, Val::Short(vec![3]))).contains("Orientation"));
         assert!(error((339, Val::Short(vec![3; 3]))).contains("unsigned"));
         assert!(error((258, Val::Short(vec![8, 16, 8]))).contains("bit depths"));
-        assert!(error((259, Val::Short(vec![5]))).contains("compressed"));
+        assert!(error((259, Val::Short(vec![6]))).contains("compression 6"));
+        assert!(error((317, Val::Short(vec![3]))).contains("predictor 3"));
+        assert!(error((322, Val::Long(vec![256]))).contains("tile size"));
         assert!(error((277, Val::Short(vec![4]))).contains("sample format"));
         // A header claiming a huge image is refused before anything is
         // allocated for it.
@@ -553,7 +829,7 @@ mod tests {
             (282, Val::Rational(vec![(1000, 10)])),
             (296, Val::Short(vec![3])),
         ];
-        write_ifd(&mut out, tags, &pixels).unwrap();
+        write_ifd(&mut out, tags, &[&pixels], false).unwrap();
         // Split the single strip into two of two rows each.
         let img = parse(&out).unwrap();
         assert_eq!((img.width, img.height, img.resolution), (3, 4, 254));
@@ -582,22 +858,71 @@ mod tests {
 
 #[cfg(test)]
 mod dng_tests {
-    #[test]
-    fn dng_is_a_valid_tiff() {
-        let mut out = Vec::new();
-        super::write_dng(&mut out, &super::Dng { width: 2, height: 1, channels: 3, data: &[1, 2, 3, 4, 5, 6], dpi: 2400 }, 1.5, None).unwrap();
+    use super::*;
+
+    /// The tags of a TIFF in `out`, and where the first IFD is.
+    fn tags(out: &[u8]) -> (usize, Vec<u16>) {
         assert_eq!(&out[..4], b"II*\0");
         let ifd = u32::from_le_bytes(out[4..8].try_into().unwrap()) as usize;
         let n = u16::from_le_bytes(out[ifd..ifd + 2].try_into().unwrap()) as usize;
-        let tags: Vec<u16> = (0..n).map(|i| u16::from_le_bytes(out[ifd + 2 + 12 * i..ifd + 4 + 12 * i].try_into().unwrap())).collect();
+        (ifd, (0..n).map(|i| u16::from_le_bytes(out[ifd + 2 + 12 * i..ifd + 4 + 12 * i].try_into().unwrap())).collect())
+    }
+
+    /// The values of LONG tag `tag`.
+    fn longs(out: &[u8], tag: u16) -> Vec<u32> {
+        let (ifd, t) = tags(out);
+        let e = ifd + 2 + 12 * t.iter().position(|&x| x == tag).unwrap();
+        let count = u32::from_le_bytes(out[e + 4..e + 8].try_into().unwrap()) as usize;
+        let at = if count == 1 { e + 8 } else { u32::from_le_bytes(out[e + 8..e + 12].try_into().unwrap()) as usize };
+        (0..count).map(|i| u32::from_le_bytes(out[at + 4 * i..at + 4 * i + 4].try_into().unwrap())).collect()
+    }
+
+    #[test]
+    fn dng_is_a_valid_tiff() {
+        let mut out = Vec::new();
+        write_dng(&mut out, &Dng { width: 2, height: 1, channels: 3, data: &[1, 2, 3, 4, 5, 6], dpi: 2400 }, 1.5, None, Compression::None).unwrap();
+        let (_, tags) = tags(&out);
         assert!(tags.windows(2).all(|w| w[0] < w[1]), "tags sorted");
         for t in [262, 50706, 50708, 50721, 50730] {
             assert!(tags.contains(&t), "tag {t}");
         }
         // The strip holds the samples, last in the file.
-        let e = ifd + 2 + 12 * tags.iter().position(|&t| t == 273).unwrap();
-        let off = u32::from_le_bytes(out[e + 8..e + 12].try_into().unwrap()) as usize;
+        let off = longs(&out, 273)[0] as usize;
         assert_eq!(off + 12, out.len());
         assert_eq!(&out[off..off + 4], &[1, 0, 2, 0]);
+    }
+
+    /// Compressed, in lossless JPEG tiles that give the samples back, edge
+    /// tiles padded.
+    #[test]
+    fn dng_tiles() {
+        for (w, h, n) in [(300usize, 260usize, 3usize), (256, 10, 1)] {
+            let data: Vec<u16> = (0..w * h * n).map(|i| (i as u16).wrapping_mul(31) ^ (i / 7) as u16).collect();
+            let mut out = Vec::new();
+            write_dng(&mut out, &Dng { width: w as u32, height: h as u32, channels: n as u32, data: &data, dpi: 2400 }, 0.0, None, Compression::Lossless).unwrap();
+            let (_, t) = tags(&out);
+            assert!(t.windows(2).all(|w| w[0] < w[1]) && !t.contains(&273) && !t.contains(&278));
+            assert_eq!(longs(&out, 322), [TILE as u32]);
+            // Read back whole by the reader.
+            let back = parse(&out).unwrap();
+            assert_eq!((back.width as usize, back.height as usize), (w, h));
+            assert_eq!(back.data, data.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>());
+            let (offsets, counts) = (longs(&out, 324), longs(&out, 325));
+            let across = w.div_ceil(TILE);
+            assert_eq!(offsets.len(), across * h.div_ceil(TILE));
+            assert_eq!(*offsets.last().unwrap() as usize + *counts.last().unwrap() as usize, out.len());
+            for (k, (&o, &c)) in offsets.iter().zip(&counts).enumerate() {
+                let (tw, th, tn, tile) = crate::ljpeg::decode(&out[o as usize..(o + c) as usize]).unwrap();
+                assert_eq!((tw, th, tn), (TILE, TILE, n));
+                let (x0, y0) = (k % across * TILE, k / across * TILE);
+                for y in 0..TILE {
+                    for x in 0..TILE {
+                        let (sx, sy) = ((x0 + x).min(w - 1), (y0 + y).min(h - 1));
+                        let want = &data[(sy * w + sx) * n..][..n];
+                        assert_eq!(&tile[(y * TILE + x) * n..][..n], want, "tile {k} at {x}, {y}");
+                    }
+                }
+            }
+        }
     }
 }

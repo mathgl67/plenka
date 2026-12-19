@@ -151,6 +151,7 @@ Avec `-o` et sans `--export` seulement :
 |---|---|---|
 | `--format tiff\|jpeg\|dng` | d'après `-o`, sinon tiff | format des positifs |
 | `--output-depth 8\|16` | 16 | bits par échantillon d'un TIFF |
+| `--compression lossless\|none` | lossless | TIFF et DNG compressés sans perte, ou non (voir [Compression](output-formats.md#compression)) |
 | `--jpeg-quality` | 92 | qualité JPEG |
 | `--resize <px>` | | le positif réduit à ce grand côté (jamais agrandi ; pas en DNG) |
 | `--extra <format:px>` | | aussi une copie réduite, `jpeg` ou `tiff`, en `<positif>-<px>.<ext>` ; à répéter pour plusieurs |

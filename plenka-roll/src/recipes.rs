@@ -7,7 +7,7 @@
 //! it is exported by (`export` in plenka.toml, `--export`); without them,
 //! the user's `default` ones.
 
-use crate::settings::{ColorSpaceArg, OutFormat};
+use crate::settings::{ColorSpaceArg, Compression, OutFormat};
 use anyhow::{bail, Context, Result};
 use clap::ValueEnum;
 use std::path::{Path, PathBuf};
@@ -30,15 +30,17 @@ pub struct Recipe {
     /// Bits per sample of a TIFF.
     pub bits: u8,
     pub color_space: ColorSpaceArg,
+    /// Of a TIFF or DNG: lossless by default.
+    pub compression: Compression,
     /// Its own file names (`--name`'s fields), else the roll's.
     pub file_name: Option<String>,
 }
 
 impl Recipe {
     /// A recipe named `name` in a folder of that name, TIFF 16 bits, sRGB,
-    /// full size.
+    /// full size, compressed.
     pub fn new(name: &str, format: OutFormat) -> Recipe {
-        Recipe { name: name.into(), folder: name.into(), format, size: None, quality: 92, bits: 16, color_space: ColorSpaceArg::Srgb, file_name: None }
+        Recipe { name: name.into(), folder: name.into(), format, size: None, quality: 92, bits: 16, color_space: ColorSpaceArg::Srgb, compression: Compression::Lossless, file_name: None }
     }
 
     /// What does not do: told with `place`, where it was read.
@@ -69,15 +71,17 @@ impl Recipe {
         Ok(())
     }
 
-    /// What it writes, in words: "JPEG 1920 px, sRGB".
+    /// What it writes, in words: "JPEG 1920 px, sRGB"; "uncompressed" for
+    /// a TIFF or DNG stored so.
     pub fn summary(&self) -> String {
+        let plain = if self.compression == Compression::None && self.format != OutFormat::Jpeg { ", uncompressed" } else { "" };
         let format = match self.format {
             OutFormat::Tiff => format!("TIFF {} bits", self.bits),
             OutFormat::Jpeg => format!("JPEG {}", self.quality),
-            OutFormat::Dng => return "DNG".into(),
+            OutFormat::Dng => return format!("DNG{plain}"),
         };
         let size = self.size.map_or_else(|| "full size".to_string(), |s| format!("{s} px"));
-        format!("{format}, {size}, {}", space_name(self.color_space))
+        format!("{format}, {size}, {}{plain}", space_name(self.color_space))
     }
 }
 
@@ -143,8 +147,9 @@ impl Recipes {
                     "quality" => r.quality = number(v, field)?.min(255) as u8,
                     "bits" => r.bits = number(v, field)?.min(255) as u8,
                     "color-space" => r.color_space = ColorSpaceArg::from_str(&text(v, field)?, true).map_err(|_| anyhow::anyhow!("{place}: [{key}] color-space is srgb, adobe-rgb or prophoto"))?,
+                    "compression" => r.compression = Compression::from_str(&text(v, field)?, true).map_err(|_| anyhow::anyhow!("{place}: [{key}] compression is lossless or none"))?,
                     "name" => r.file_name = Some(text(v, field)?),
-                    _ => bail!("{place}: [{key}] {field}: not a field of a recipe (folder, format, size, quality, bits, color-space, name)"),
+                    _ => bail!("{place}: [{key}] {field}: not a field of a recipe (folder, format, size, quality, bits, color-space, compression, name)"),
                 }
             }
             r.check().with_context(|| place.to_string())?;
@@ -177,6 +182,9 @@ impl Recipes {
             }
             if r.format != OutFormat::Dng {
                 t["color-space"] = toml_edit::value(space_name(r.color_space));
+            }
+            if r.compression != Compression::default() && r.format != OutFormat::Jpeg {
+                t["compression"] = toml_edit::value(r.compression.name());
             }
             if let Some(n) = &r.file_name {
                 t["name"] = toml_edit::value(n);
@@ -227,14 +235,15 @@ mod tests {
 
     #[test]
     fn recipes_read_and_written() {
-        let text = "default = [\"web\", \"raw\"]\n\n[web]\nfolder = \"jpeg-1920\"\nformat = \"jpeg\"\nsize = 1920\nquality = 90\n\n[tirages]\nformat = \"tiff\"\nbits = 8\ncolor-space = \"adobe-rgb\"\n\n[raw]\nfolder = \"dng\"\nformat = \"dng\"\nname = \"{number}-{frame}-raw\"\n";
+        let text = "default = [\"web\", \"raw\"]\n\n[web]\nfolder = \"jpeg-1920\"\nformat = \"jpeg\"\nsize = 1920\nquality = 90\n\n[tirages]\nformat = \"tiff\"\nbits = 8\ncolor-space = \"adobe-rgb\"\ncompression = \"none\"\n\n[raw]\nfolder = \"dng\"\nformat = \"dng\"\nname = \"{number}-{frame}-raw\"\n";
         let r = Recipes::parse(text, "t").unwrap();
         assert_eq!(r.names(), ["web", "tirages", "raw"]);
         assert_eq!(r.default, ["web", "raw"]);
         let web = r.get("web").unwrap();
         assert_eq!((web.folder.as_str(), web.format, web.size, web.quality, web.color_space), ("jpeg-1920", OutFormat::Jpeg, Some(1920), 90, ColorSpaceArg::Srgb));
         let t = r.get("tirages").unwrap();
-        assert_eq!((t.folder.as_str(), t.bits, t.color_space, t.summary().as_str()), ("tirages", 8, ColorSpaceArg::AdobeRgb, "TIFF 8 bits, full size, adobe-rgb"));
+        assert_eq!((t.folder.as_str(), t.bits, t.color_space, t.summary().as_str()), ("tirages", 8, ColorSpaceArg::AdobeRgb, "TIFF 8 bits, full size, adobe-rgb, uncompressed"));
+        assert_eq!((t.compression, r.get("raw").unwrap().compression), (Compression::None, Compression::Lossless));
         assert_eq!(r.get("raw").unwrap().file_name.as_deref(), Some("{number}-{frame}-raw"));
         assert_eq!(web.summary(), "JPEG 90, 1920 px, srgb");
         // Written and read back the same.
@@ -256,6 +265,7 @@ mod tests {
             ("[a]\nbits = 12\n", "8 or 16"),
             ("[a]\nquality = 0\n", "1 to 100"),
             ("[a]\nsize = 4\n", "16 px"),
+            ("[a]\ncompression = \"lzw\"\n", "lossless or none"),
             ("[a]\ncolour = 1\n", "not a field"),
             ("[a]\nname = \"{number}\"\n", "its own name"),
             ("default = [\"b\"]\n[a]\n", "not a recipe"),
