@@ -546,6 +546,28 @@ mod tests {
     use clap::Parser;
     use plenka_epson::transport::mock::{scan_ice_script, scan_image_script, v850_identity, MockTransport};
 
+    /// What `scan-frames` and `scan` refuse before looking for a scanner;
+    /// frames told as split or blank.
+    #[test]
+    fn refused_before_the_scanner_is_looked_for() {
+        let r = &crate::progress::Stderr;
+        let e = scan_frames(scan_frames_args(&["--convert", "--gamma", "1.8"]), r).unwrap_err();
+        assert!(e.to_string().contains("--convert needs linear scans"), "{e}");
+        let e = scan_frames(scan_frames_args(&["--ice", "--film", "bw"]), r).unwrap_err();
+        assert!(e.to_string().contains("silver B&W"), "{e}");
+        let scan = crate::testcli::Scan::try_parse_from(["plenka", "--ice", "--mode", "gray", "-o", "x.tiff"]).unwrap().args;
+        assert!(scan_command(&scan, 0, None, r).unwrap_err().to_string().contains("--mode color"));
+
+        let rect = |x| filmscan::frames::Rect { x, y: 0, width: 100, height: 70 };
+        let det = filmscan::frames::Detection { strips: vec![rect(0)], frames: vec![rect(0), rect(100)], fits: vec![Fit::Split, Fit::Blank], base_levels: vec![0.5] };
+        let lines = frame_lines(&det, 100.0);
+        assert!(lines[1].ends_with("split from a longer run)") && lines[2].ends_with("blank: no picture there)"), "{lines:?}");
+        // Slides: dark film around the pictures; none on an empty preview.
+        let img = Image { width: 50, height: 50, color: ColorFormat::Gray16, resolution: 100, data: vec![255; 50 * 50 * 2] };
+        let detect = scan_frames_args(&["--film", "slide"]).detect;
+        assert!(frames_in(&img, &detect).frames.is_empty());
+    }
+
     fn scan_frames_args(extra: &[&str]) -> ScanFramesArgs {
         let a = crate::testcli::ScanFrames::try_parse_from([&["plenka"][..], extra].concat()).unwrap().args;
         let b = super::scan_frames_args(extra).unwrap();

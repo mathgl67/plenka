@@ -1411,3 +1411,48 @@ fn an_export_stopped_and_a_long_report() {
     h.get_by_label_contains("dust specks per cm²");
     settle(&mut h);
 }
+
+/// Keys of the roll screen not tried elsewhere: Home and End, V both
+/// ways, F1 then Escape, Ctrl+Z then Ctrl+Y on a setting the measurement
+/// depends on, Ctrl+Enter with nothing to scan.
+#[test]
+fn more_keys_of_the_roll_screen() {
+    let d = synthetic_roll("more-keys", 3);
+    let mut h = harness(d.clone(), false);
+    h.state_mut().autosave_delay = Duration::ZERO;
+    settle(&mut h);
+    let press = |h: &mut Harness<'_, App>, m: egui::Modifiers, k: egui::Key| {
+        h.key_press_modifiers(m, k);
+        h.run_steps(2);
+    };
+    press(&mut h, egui::Modifiers::NONE, egui::Key::End);
+    assert_eq!(h.state().selected, Some(2));
+    press(&mut h, egui::Modifiers::NONE, egui::Key::Home);
+    assert_eq!(h.state().selected, Some(0));
+    press(&mut h, egui::Modifiers::NONE, egui::Key::V);
+    assert_eq!(h.state().target, Target::Frame);
+    press(&mut h, egui::Modifiers::NONE, egui::Key::V);
+    assert_eq!(h.state().target, Target::Roll);
+    assert_eq!(h.state().toast.as_ref().map(|t| t.0.as_str()), Some("the whole roll's settings"));
+    press(&mut h, egui::Modifiers::NONE, egui::Key::F1);
+    assert!(h.state().help);
+    press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
+    assert!(!h.state().help);
+
+    // Deskew changed (it is measured): undone and redone, measured again.
+    h.state_mut().set(None, "deskew", Some(toml::Value::String("auto".into())));
+    h.state_mut().changed(None);
+    settle(&mut h);
+    let deskew = |h: &Harness<'_, App>| h.state().settings.roll.get("deskew").and_then(|v| v.as_str().map(str::to_string));
+    press(&mut h, egui::Modifiers::COMMAND, egui::Key::Z);
+    assert_eq!(deskew(&h), None);
+    settle(&mut h);
+    press(&mut h, egui::Modifiers::COMMAND, egui::Key::Y);
+    assert_eq!(deskew(&h).as_deref(), Some("auto"));
+    settle(&mut h);
+
+    // Nothing previewed: Ctrl+Enter shows the Scan screen.
+    press(&mut h, egui::Modifiers::COMMAND, egui::Key::Enter);
+    assert_eq!(h.state().screen, Screen::Scan);
+    settle(&mut h);
+}
