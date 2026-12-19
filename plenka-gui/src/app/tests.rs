@@ -255,7 +255,7 @@ fn a_picture_drawn_by_hand() {
     h.run_steps(2);
     // Uncropped (crop = "none"): the whole scan, its right edge dragged
     // to the middle.
-    let r = h.state().view.picture_on_screen.expect("drawn");
+    let r = h.state().view.crop.on_screen.expect("drawn");
     let (from, to) = (egui::pos2(r.right() - 1.0, r.center().y), egui::pos2(r.center().x, r.center().y));
     let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
     h.event(egui::Event::PointerMoved(from));
@@ -278,9 +278,131 @@ fn a_picture_drawn_by_hand() {
     // The frame's settings (the frame view shows "Frame 1" too).
     h.state_mut().panel.target = Target::Frame;
     h.run_steps(2);
-    h.get_by_label("Reset crop").click();
+    // On the panel, and on the crop bar of the Negative view.
+    assert_eq!(h.get_all_by_label("Reset crop").count(), 2);
+    h.get_all_by_label("Reset crop").next().unwrap().click();
     h.run_steps(2);
     assert!(h.state().settings.frames.get(&1).is_none_or(|t| !t.contains_key("picture")));
+    settle(&mut h);
+}
+
+/// A drag of the main button from `from` to `to`, in steps.
+fn drag(h: &mut Harness<'_, App>, from: egui::Pos2, to: egui::Pos2) {
+    let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    h.event(egui::Event::PointerMoved(from));
+    h.run_steps(1);
+    h.event(button(from, true));
+    h.run_steps(1);
+    for k in 1..=5 {
+        h.event(egui::Event::PointerMoved(from + (to - from) * k as f32 / 5.0));
+        h.run_steps(1);
+    }
+    h.event(button(to, false));
+    h.run_steps(2);
+}
+
+/// The picture frame `n` has, set by hand.
+fn picture_of(h: &Harness<'_, App>, n: u32) -> plenka_roll::settings::AreaMm {
+    h.state().resolved.as_ref().unwrap().frames.get(&n).and_then(|a| a.picture).expect("set by hand")
+}
+
+/// Choose `item` in the crop bar's ratio list.
+fn choose_ratio(h: &mut Harness<'_, App>, item: &str) {
+    h.get(By::new().role(Role::ComboBox).label("Ratio")).click();
+    h.run_steps(2);
+    // A long list: scrolled to the item first.
+    h.get(By::new().label(item).role(Role::Button)).scroll_to_me();
+    h.run_steps(20);
+    h.get(By::new().label(item).role(Role::Button)).click();
+    h.run_steps(2);
+}
+
+#[test]
+fn cropped_to_a_ratio_on_the_negative_and_the_positive() {
+    let d = synthetic_roll("ratio", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.state_mut().view.open = true;
+    settle(&mut h);
+    // The Negative view: square, the roll's.
+    h.get_by_label("Negative").click();
+    h.run_steps(2);
+    choose_ratio(&mut h, "1:1");
+    assert_eq!(h.state().settings.roll.get("ratio").and_then(|v| v.as_str()), Some("1:1"));
+    settle(&mut h);
+    h.run_steps(2);
+    // The whole scan cut to a square; its right edge dragged in, the
+    // height follows.
+    let r = h.state().view.crop.on_screen.expect("drawn");
+    assert!((r.width() - r.height()).abs() < 2.0, "{r:?}");
+    drag(&mut h, egui::pos2(r.right() - 1.0, r.center().y), egui::pos2(r.right() - r.width() / 4.0, r.center().y));
+    let p = picture_of(&h, 1);
+    let side = 200.0 / 2400.0 * 25.4;
+    assert!((p.2 - p.3).abs() < 0.02 && p.2 < side * 0.9, "{p:?}");
+    // The positive, cropped (K): the whole frame rendered, the outline
+    // over it; a corner dragged out, still square.
+    h.get_by_label("Positive").click();
+    h.run_steps(2);
+    h.key_press(egui::Key::K);
+    settle(&mut h);
+    h.run_steps(2);
+    assert!(h.state().view.cropping);
+    assert!(h.state().view.detail.as_ref().is_some_and(|d| d.whole), "the whole frame");
+    let r = h.state().view.crop.on_screen.expect("drawn on the positive");
+    drag(&mut h, r.right_bottom() - egui::vec2(1.0, 1.0), r.right_bottom() + egui::vec2(10.0, 10.0));
+    let q = picture_of(&h, 1);
+    assert!((q.2 - q.3).abs() < 0.02 && q.2 > p.2, "{q:?} after {p:?}");
+    // Any ratio, typed.
+    choose_ratio(&mut h, "Custom…");
+    // The field opened takes the keyboard.
+    h.event(egui::Event::Text("7:5".into()));
+    h.run_steps(1);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    assert_eq!(h.state().settings.roll.get("ratio").and_then(|v| v.as_str()), Some("7:5"));
+    // Escape: cropping done, the frame view still open.
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(!h.state().view.cropping && h.state().view.open);
+    settle(&mut h);
+}
+
+#[test]
+fn a_frame_cropped_freely_in_a_roll_of_one_ratio() {
+    let d = synthetic_roll("ratio-free", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().set(None, "ratio", Some(toml::Value::String("3:2".into())));
+    h.state_mut().changed(None);
+    h.state_mut().select(1);
+    h.state_mut().view.open = true;
+    settle(&mut h);
+    h.get_by_label("Negative").click();
+    h.run_steps(2);
+    // Frame 2's own ratio: free.
+    h.get_by_label("For this frame").click();
+    h.run_steps(2);
+    assert_eq!(h.state().settings.frames.get(&2).and_then(|t| t.get("ratio")).and_then(|v| v.as_str()), Some("3:2"));
+    choose_ratio(&mut h, "free");
+    assert_eq!(h.state().settings.frames.get(&2).and_then(|t| t.get("ratio")).and_then(|v| v.as_str()), Some("free"));
+    assert_eq!(h.state().settings.roll.get("ratio").and_then(|v| v.as_str()), Some("3:2"));
+    settle(&mut h);
+    h.run_steps(2);
+    // The whole scan (3:2 already); its right edge dragged in alone: any
+    // proportions, kept.
+    let r = h.state().view.crop.on_screen.expect("drawn");
+    drag(&mut h, egui::pos2(r.right() - 1.0, r.center().y), egui::pos2(r.right() - r.width() * 0.07, r.center().y));
+    let p = picture_of(&h, 2);
+    let k = p.2 / p.3;
+    assert!((k - 1.4).abs() < 0.03, "{p:?}: {k}");
+    let res = h.state().resolved.as_ref().unwrap();
+    assert_eq!(res.frames[&2].ratio, plenka_roll::settings::Ratio::Free);
+    assert_eq!(res.roll.ratio.value(), Some(1.5));
+    // Back to the roll's: the frame's own ratio goes.
+    h.get_by_label("For the roll").click();
+    h.run_steps(2);
+    assert!(h.state().settings.frames.get(&2).is_none_or(|t| !t.contains_key("ratio")));
     settle(&mut h);
 }
 
@@ -517,6 +639,9 @@ fn export_by_recipes_with_a_contact_sheet() {
     h.run_steps(2);
     h.get(By::new().role(Role::CheckBox).label("recipe").include_labels()).click();
     h.run_steps(2);
+    // Below the settings: scrolled to first (egui scrolls smoothly).
+    h.get_by_label("Contact sheet").scroll_to_me();
+    h.run_steps(20);
     h.get_by_label("Contact sheet").click();
     h.run_steps(2);
     // Named after the folder, without a number; then after the roll's
@@ -596,6 +721,16 @@ fn shots() {
     h.state_mut().view.ring.mode = ring::Mode::Color;
     h.get_by_label("Ring").click();
     h.run_steps(2);
+    // Cropped on the positive, square (6x6).
+    h.get_by_label("Crop picture").click();
+    h.state_mut().set(None, "ratio", Some(toml::Value::String("6x6".into())));
+    h.state_mut().changed(None);
+    settle(&mut h);
+    shot(&mut h, "6e-crop");
+    h.state_mut().set(None, "ratio", None);
+    h.state_mut().changed(None);
+    h.get_by_label("Crop picture").click();
+    settle(&mut h);
     h.get_by_label("Negative").click();
     h.run_steps(2);
     shot(&mut h, "7-negative");
@@ -681,6 +816,12 @@ fn shots() {
     h.state_mut().view.ring.mode = ring::Mode::Tone;
     ring_rendered(&mut h);
     shot(&mut h, "16-fr-ring-tone");
+    h.state_mut().view.ring = Default::default();
+    h.state_mut().view.cropping = true;
+    h.state_mut().set(None, "ratio", Some(toml::Value::String("6x6".into())));
+    h.state_mut().changed(None);
+    settle(&mut h);
+    shot(&mut h, "17-fr-crop");
     crate::i18n::set(crate::i18n::Lang::En);
 }
 

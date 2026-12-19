@@ -34,7 +34,7 @@ pub enum Msg {
     /// A frame rendered for the frame view, for the analysis of
     /// `generation`: reduced to a long edge of `edge` pixels, or at full
     /// size (None).
-    Detail { index: usize, generation: u64, edge: Option<usize>, result: Result<Detail, String> },
+    Detail { index: usize, generation: u64, edge: Option<usize>, whole: bool, result: Result<Detail, String> },
     /// A frame's preview; generation 0 is the frame alone, before the roll.
     Preview { index: usize, generation: u64, image: egui::ColorImage, orient: Orient },
     /// Variant `slot` of the ring-around asked as `key`.
@@ -160,7 +160,7 @@ impl Orient {
     }
 
     /// As a matrix on coordinates from the picture's center, y down.
-    fn matrix(self) -> [[i32; 2]; 2] {
+    pub fn matrix(self) -> [[i32; 2]; 2] {
         let mut m = if self.mirror { [[-1, 0], [0, 1]] } else { [[1, 0], [0, 1]] };
         for _ in 0..self.quarters {
             // A quarter turn clockwise: (x, y) to (-y, x).
@@ -268,7 +268,8 @@ impl Detail {
 
 /// What the frame view asks to be rendered: frame `item` (index `k` in
 /// `roll`'s frames) with the settings `args` of `generation`, reduced to a
-/// long edge of `edge` pixels, or at full size (None).
+/// long edge of `edge` pixels, or at full size (None); `whole`: the whole
+/// scan, not cut to the picture (to crop it on the positive).
 pub struct ViewRequest {
     pub item: Item,
     pub k: usize,
@@ -276,6 +277,7 @@ pub struct ViewRequest {
     pub args: ConvertArgs,
     pub generation: u64,
     pub edge: Option<usize>,
+    pub whole: bool,
 }
 
 /// The frame view's frame, loaded once (cleaned and straightened, at full
@@ -323,13 +325,13 @@ impl Viewer {
                         a = ready.wait(a).unwrap_or_else(|e| e.into_inner());
                     }
                 };
-                let (index, generation, edge) = (request.item.index, request.generation, request.edge);
+                let (index, generation, edge, whole) = (request.item.index, request.generation, request.edge, request.whole);
                 let start = std::time::Instant::now();
                 let result = view_render(request, &mut kept, &mine.0);
                 let how = if result.is_some() { "rendered" } else { "superseded" };
                 trace(|| format!("frame view: frame {} at {}, {how} in {:.0} ms", index + 1, edge.map_or("full size".into(), |e| format!("{e} px")), start.elapsed().as_secs_f64() * 1e3));
                 if let Some(result) = result {
-                    to.send(Msg::Detail { index, generation, edge, result: result.map_err(|e: anyhow::Error| format!("{e:#}")) });
+                    to.send(Msg::Detail { index, generation, edge, whole, result: result.map_err(|e: anyhow::Error| format!("{e:#}")) });
                 }
             }
         });
@@ -396,7 +398,8 @@ fn view_render(r: ViewRequest, kept: &mut Option<Kept>, asked: &Mutex<Asked>) ->
     let result = (|| {
         let an = convert::with_own_exposure(r.roll.of_frame(r.k), &r.item.frame);
         let number = plenka_roll::files::frame_number(&r.item.frame.input, r.k);
-        let out = convert::render(proxy.frame(proxy.picture(&fa, &r.roll, &r.item.measured)), &an, r.roll.rotations[r.k], convert::Need::DISPLAY, &fa, number, &report)?;
+        let picture = if r.whole { None } else { proxy.picture(&fa, &r.roll, &r.item.measured) };
+        let out = convert::render(proxy.frame(picture), &an, r.roll.rotations[r.k], convert::Need::DISPLAY, &fa, number, &report)?;
         let (w, h) = (out.width, out.height);
         Ok(Detail::new(rgb(out)?, w, h, Orient::new(fa.mirror, r.roll.rotations[r.k]), PROXY_EDGE))
     })();
@@ -735,9 +738,9 @@ mod tests {
         // each level; then reduced.
         let viewer = Viewer::new(to.clone());
         for edge in [None, Some(150)] {
-            viewer.ask(ViewRequest { item: items[1].clone(), k: 1, roll: roll.clone(), args: a.clone(), generation: 1, edge });
+            viewer.ask(ViewRequest { item: items[1].clone(), k: 1, roll: roll.clone(), args: a.clone(), generation: 1, edge, whole: false });
             loop {
-                if let Msg::Detail { index, generation, edge: e, result } = next(&rx) {
+                if let Msg::Detail { index, generation, edge: e, result, .. } = next(&rx) {
                     let d = result.unwrap();
                     assert_eq!((index, generation, e), (1, 1, edge));
                     let (w, h) = if edge.is_none() { (200, 300) } else { (100, 150) };
@@ -752,7 +755,7 @@ mod tests {
         // others are answered before it or stopped, never failed.
         let burst = [Some(120), Some(130), None];
         for edge in burst {
-            viewer.ask(ViewRequest { item: items[1].clone(), k: 1, roll: roll.clone(), args: a.clone(), generation: 1, edge });
+            viewer.ask(ViewRequest { item: items[1].clone(), k: 1, roll: roll.clone(), args: a.clone(), generation: 1, edge, whole: false });
         }
         loop {
             if let Msg::Detail { edge, result, .. } = next(&rx) {

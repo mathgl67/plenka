@@ -285,9 +285,45 @@ pub fn crop_plane(plane: &[f32], w: usize, r: Rect) -> Vec<f32> {
     out
 }
 
+/// The largest rectangle within `r`, centered in it, whose long side is
+/// `long_over_short` times its short one, turned as `r` is (a square `r`
+/// gives a landscape one). `r` already at that ratio, to the pixel, is
+/// given back unchanged.
+pub fn fit_ratio(r: Rect, long_over_short: f64) -> Rect {
+    let wide = r.width >= r.height;
+    let (long, short) = if wide { (r.width, r.height) } else { (r.height, r.width) };
+    let k = long_over_short.max(1.0);
+    let (mut l, mut s) = (long, short);
+    if (long as f64) > short as f64 * k {
+        l = ((short as f64 * k).round() as usize).clamp(1, long);
+    } else {
+        s = ((long as f64 / k).round() as usize).clamp(1, short);
+    }
+    let (width, height) = if wide { (l, s) } else { (s, l) };
+    Rect { x: r.x + (r.width - width) / 2, y: r.y + (r.height - height) / 2, width, height }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ratio_is_fitted_centered_and_turned_as_the_rectangle() {
+        let r = |x, y, width, height| Rect { x, y, width, height };
+        // Landscape 36 x 30 at 3:2: the height gives way.
+        assert_eq!(fit_ratio(r(10, 20, 36, 30), 1.5), r(10, 23, 36, 24));
+        // Portrait: the same ratio, turned.
+        assert_eq!(fit_ratio(r(10, 20, 30, 36), 1.5), r(13, 20, 24, 36));
+        // Too long for the ratio: the long side gives way.
+        assert_eq!(fit_ratio(r(0, 0, 100, 40), 1.5), r(20, 0, 60, 40));
+        // Already at the ratio: unchanged.
+        assert_eq!(fit_ratio(r(5, 5, 60, 40), 1.5), r(5, 5, 60, 40));
+        // A square at 1:1 stays; a square at 3:2 becomes landscape.
+        assert_eq!(fit_ratio(r(0, 0, 50, 50), 1.0), r(0, 0, 50, 50));
+        assert_eq!(fit_ratio(r(0, 0, 60, 60), 1.5), r(0, 10, 60, 40));
+        // Never empty.
+        assert_eq!(fit_ratio(r(0, 0, 1, 1), 10.0).width, 1);
+    }
 
     /// A 300 dpi frame, 120 x 90 px: a textured picture with clear film
     /// (base 0.8) on the left, the holder at the bottom. The sky is flat,

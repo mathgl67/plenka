@@ -42,6 +42,7 @@ On any screen, to scan the next batch while working on the roll:
 | <kbd>C</kbd> | compare before and after |
 | <kbd>G</kbd> | the ring: the frame among variants of its color or tone |
 | <kbd>N</kbd> | the negative and the picture's place |
+| <kbd>K</kbd> | crop on the positive, to a ratio; <kbd>Escape</kbd>: done |
 
 ## The mouse
 

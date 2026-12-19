@@ -83,13 +83,19 @@ pub(super) fn crop_loaded(mut frame: Loaded, a: &ConvertArgs, picture: Option<fi
     let r = match (manual_picture(a, (w, h), frame.img.resolution as f64), a.crop, frame.borders) {
         (Some(r), _, _) => r,
         (None, CropArg::Auto, Some(b)) => picture.unwrap_or_else(|| b.place(picture_size(&[], a))),
-        _ => return frame,
+        _ => filmscan::frames::Rect { x: 0, y: 0, width: w, height: h },
     };
+    let r = framed(r, a);
     if (r.width, r.height) != (w, h) {
         frame.planes = frame.planes.par_iter().map(|p| filmscan::crop::crop_plane(p, w, r)).collect();
         (frame.img.width, frame.img.height) = (r.width as u32, r.height as u32);
     }
     frame
+}
+
+/// `r` cut to `--ratio` about its center.
+pub fn framed(r: filmscan::frames::Rect, a: &ConvertArgs) -> filmscan::frames::Rect {
+    a.ratio.value().map_or(r, |k| filmscan::crop::fit_ratio(r, k))
 }
 
 /// The picture set by hand (`--picture`, mm), in the pixels of a scan of
@@ -150,9 +156,15 @@ impl Proxy {
     }
 
     /// Where the picture lies in the scan's pixels: set by hand in `a`
-    /// (`--picture`), else the roll's placement.
+    /// (`--picture`), else the roll's placement; cut to `--ratio`. `None`:
+    /// the whole scan.
     pub fn picture(&self, a: &ConvertArgs, roll: &RollAnalysis, m: &Measured) -> Option<filmscan::frames::Rect> {
-        manual_picture(a, self.full, self.resolution as f64).or_else(|| roll.picture(m))
+        let found = manual_picture(a, self.full, self.resolution as f64).or_else(|| roll.picture(m));
+        if found.is_none() && a.ratio == crate::settings::Ratio::Free {
+            return None;
+        }
+        let whole = filmscan::frames::Rect { x: 0, y: 0, width: self.full.0, height: self.full.1 };
+        Some(framed(found.unwrap_or(whole), a))
     }
 
     /// The reduced frame, straightened and uncropped.

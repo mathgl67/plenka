@@ -4,7 +4,7 @@
 //! The settings' value parsers (clap's `value_parser`, also used by
 //! `plenka.toml`), and `shell_quote` for the commands written back.
 
-use super::{AreaMm, BaseArg, ExposureArg, Extra, FirstArg, OutFormat, Rotate, RotateEntry};
+use super::{AreaMm, BaseArg, ExposureArg, Extra, FirstArg, OutFormat, Ratio, Rotate, RotateEntry};
 
 /// `s` as one shell word: unchanged when it is plain, else single-quoted.
 pub fn shell_quote(s: &str) -> String {
@@ -14,6 +14,33 @@ pub fn shell_quote(s: &str) -> String {
 
 pub fn parse_frame_size(s: &str) -> std::result::Result<filmscan::frames::FrameSize, String> {
     filmscan::frames::FrameSize::parse(s)
+}
+
+/// `--ratio`: `free` (or `none`), a film format of
+/// [`filmscan::frames::FRAME_SIZES`], `W:H` (or `WxH`, a frame size in mm)
+/// or a number; either way round.
+pub fn parse_ratio(s: &str) -> std::result::Result<Ratio, String> {
+    let t = s.trim();
+    if t.eq_ignore_ascii_case("free") || t.eq_ignore_ascii_case("none") {
+        return Ok(Ratio::Free);
+    }
+    let names: Vec<&str> = filmscan::frames::FRAME_SIZES.iter().map(|f| f.0).collect();
+    let err = || format!("ratio: free, a film format ({}), W:H such as 3:2, or a number such as 1.5", names.join(", "));
+    let (a, b) = if let Some(&(_, along, across, _)) = filmscan::frames::FRAME_SIZES.iter().find(|f| f.0.eq_ignore_ascii_case(t)) {
+        (along, across)
+    } else if let Some((w, h)) = t.split_once([':', 'x', 'X']) {
+        (w.trim().parse().map_err(|_| err())?, h.trim().parse().map_err(|_| err())?)
+    } else {
+        (t.parse().map_err(|_| err())?, 1.0)
+    };
+    if !(a.is_finite() && b.is_finite() && a > 0.0 && b > 0.0) {
+        return Err(err());
+    }
+    let value = a.max(b) / a.min(b);
+    if value > 10.0 {
+        return Err("ratio: at most 10:1".into());
+    }
+    Ok(Ratio::Fixed { text: t.to_string(), value })
 }
 
 pub fn parse_first(s: &str) -> std::result::Result<FirstArg, String> {
@@ -194,6 +221,26 @@ mod tests {
         assert_eq!(parse_area(" 1, 2,3 ,4"), Ok((1.0, 2.0, 3.0, 4.0)));
         assert!(matches!(parse_exposure("auto"), Ok(ExposureArg(None))));
         assert!(matches!(parse_exposure("-1.5"), Ok(ExposureArg(Some(v))) if v == -1.5));
+    }
+
+    #[test]
+    fn ratios() {
+        let v = |s: &str| parse_ratio(s).unwrap().value();
+        assert_eq!(parse_ratio("free"), Ok(Ratio::Free));
+        assert_eq!(parse_ratio("None"), Ok(Ratio::Free));
+        assert_eq!(v("3:2"), Some(1.5));
+        assert_eq!(v("2:3"), Some(1.5));
+        assert_eq!(v("1.5"), Some(1.5));
+        assert_eq!(v("2.35:1"), Some(2.35));
+        assert_eq!(v("6x6"), Some(1.0));
+        assert_eq!(v("6x7"), Some(69.5 / 56.0));
+        assert_eq!(v("645"), Some(56.0 / 41.5));
+        assert_eq!(v("4X5"), Some(120.0 / 95.0));
+        assert_eq!(v("60x45"), Some(60.0 / 45.0));
+        assert_eq!(parse_ratio(" 7:5 "), Ok(Ratio::Fixed { text: "7:5".into(), value: 1.4 }));
+        for bad in ["", "0:2", "-3:2", "3:", "x", "11:1", "inf:1", "6x"] {
+            assert!(parse_ratio(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

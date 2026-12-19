@@ -136,6 +136,7 @@ Chaque option ci-dessous est aussi un réglage de l'interface et une clé de
 |---|---|---|
 | `--crop auto\|none` | auto | recadrer chaque vue sur l'image : le porte-film et le film clair autour sont rognés (au plus 2,5 mm par côté). Sur un rouleau, les vues partagent une taille d'image, qui place les bords qu'une vue n'a pas trouvés |
 | `--picture L,T,W,H` | | l'image réglée à la main au lieu de `--crop` : gauche, haut, largeur, hauteur en mm dans le scan redressé (un réglage de vue ; la vue Négatif de l'interface la dessine) |
+| `--ratio` | free | les proportions de l'image, du grand côté au petit : un format de film (`135`, `645`, `6x6`, `6x7`, `4x5`…), `L:H` (`3:2`, `7:5`, `2.35:1`) ou un nombre ; tournées comme l'image, qui y est recadrée autour de son centre (trouvée ou réglée à la main) ; `free` la garde telle quelle. Une vue peut avoir les siennes, `free` compris |
 | `--deskew auto\|none` | auto | redresser chaque vue avant le recadrage, d'après les bords de l'image sur le film clair (au plus 3° ; environ 1,5 s par vue) |
 | `--rotate` | auto | sens horaire : `0`, `90`, `180`, `270` ou `auto`, un par vue, `N=angle` pour la vue N (voir plus haut) |
 | `--mirror` | | retourner gauche-droite d'abord, pour un film numérisé côté émulsion vers le haut (le texte se lit à l'envers) |

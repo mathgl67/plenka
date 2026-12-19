@@ -44,6 +44,7 @@ le rouleau :
 | <kbd>C</kbd> | comparer avant et après |
 | <kbd>G</kbd> | l'anneau : la vue entourée de variantes de sa couleur ou de son ton |
 | <kbd>N</kbd> | le négatif et la place de l'image |
+| <kbd>K</kbd> | recadrer sur le positif, à des proportions ; <kbd>Échap</kbd> : terminé |
 
 ## La souris
 

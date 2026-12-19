@@ -77,5 +77,38 @@ automatique est tombé. **Positif** revient.
 Faites glisser les bords du contour, ou le contour entier, pour régler
 l'image de la vue à la main. Elle est enregistrée comme réglage `picture`
 de la vue et remplace le recadrage automatique ; **Réinitialiser le
-recadrage** dans les réglages de la vue revient à l'automatique. Glissez
-en dehors du contour pour déplacer l'image.
+recadrage** (dans la barre de recadrage, ou dans les réglages de la vue)
+revient à l'automatique. Glissez en dehors du contour pour déplacer
+l'image.
+
+## Recadrer : sur le positif, à des proportions
+
+**Recadrer** (<kbd>K</kbd>) recadre plutôt sur le positif : la vue entière
+est rendue, tournée comme elle le sera, avec le contour de l'image
+par-dessus et les tiers tracés dedans. C'est le même contour que sur le
+négatif, qui se fait glisser de la même façon ; <kbd>Échap</kbd> ou
+<kbd>K</kbd> termine.
+
+![Recadrer sur le positif](images/17-fr-crop.png)
+*Recadrer sur le positif : un carré (6x6) pris dans une vue 3:2.*
+
+La barre de recadrage, au-dessus de la vue dans les deux cas, tient l'image
+à des proportions :
+
+- **Proportions** : un format de film (135, demi-format, XPan, 645, 6x6,
+  6x7, 6x9, 4x5…), des proportions courantes (3:2, 4:3, 5:4, 1:1, 16:9,
+  2:1), **Personnalisé…** pour n'importe quel L:H (7:5, 2.35:1), ou
+  **libre**. Le format de vue du rouleau, s'il est réglé, vient en premier.
+- Les proportions vont du grand côté au petit et suivent l'image : le même
+  3:2 pour une vue en paysage ou en portrait. L'image, trouvée ou tracée, y
+  est recadrée autour de son centre ; quand on la fait glisser, l'autre
+  côté suit.
+- **Pour le rouleau** ou **Pour cette vue** : les proportions du rouleau,
+  pour chaque vue sans les siennes, ou celles de cette vue seule. Une vue
+  d'un rouleau en 3:2 peut être en 6x6, ou **libre** : n'importe quelles
+  proportions tracées à la main.
+- **Tourner** : l'image dans l'autre sens, portrait pour paysage (une image
+  verticale prise dans une vue horizontale).
+
+Sous le contour, sa taille en mm et ses proportions (`1.50:1 ~3:2`, les
+proportions courantes dont elle est proche).

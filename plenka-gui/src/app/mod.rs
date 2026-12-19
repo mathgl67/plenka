@@ -15,6 +15,7 @@
 //! - [`keys`]: the keyboard;
 //! - [`views`]: the light table and the frame view.
 
+mod crop;
 mod history;
 mod information;
 mod keys;

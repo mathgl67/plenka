@@ -112,6 +112,12 @@ Five crates (Cargo workspace):
   `Borders::place`), never placed back over the holder (`Borders::holder`).
   `convert_roll` measures the borders in its analysis pass and places
   them in the render pass; the converter's unit tests use `--crop none`.
+  `fit_ratio`: the largest rectangle of a ratio (long over short) centered
+  in one, turned as it is: `--ratio` (`settings::Ratio`, `parse_ratio`:
+  `free`, a `FRAME_SIZES` name, `W:H`, a number; a frame may have its own,
+  `free` included), applied by `convert::framed` in `crop_loaded` and
+  `Proxy::picture` to whatever picture was chosen (by hand, auto, the whole
+  scan).
 - **`negative`:** conversion in density space.
   - A `Collector` gathers film base and samples over all frames of a
     roll.
@@ -370,6 +376,13 @@ a library (the GUI is to use it too).
   while it is open, the other frames' previews are deferred; the scan view draws
   `Proxy::whole` with `Proxy::picture`, the outline edited into the
   frame's `picture` (`--picture`, mm; `crop_loaded` cuts to it first).
+  Cropping (`app/crop.rs`, `CropTool`): one tool for the Negative view
+  and the positive (`cropping`, K: `ViewRequest::whole` renders the whole
+  scan, `DetailView::whole`): the picture kept in mm of the straightened
+  scan, shown through the render's `Orient` (`to_shown`/`to_scan`), the
+  outline held to the ratio (`rects::resized_keeping`), thirds drawn; the
+  crop bar (`crop_bar`: ratio list of film formats and `RATIOS`, custom
+  W:H, for the roll or this frame, Turn, Reset crop).
   Compare (C): `FrameView::before`, what the view showed (`on_screen`:
   the render, or the preview) when the first change came (`keep_before`,
   from `App::changed`), drawn left of a split you drag; textures shared,

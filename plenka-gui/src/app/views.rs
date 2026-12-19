@@ -6,10 +6,9 @@
 
 use crate::i18n::tr;
 use super::App;
-use crate::rects::{canvas, zoom_label, Editor, Placed, Zoom};
+use crate::rects::{canvas, zoom_label, Zoom};
 use crate::work::{self, Item};
 use eframe::egui;
-use plenka_roll::settings::AreaMm;
 
 /// A frame rendered for the frame view, as textures: at full size, or
 /// reduced for the screen (or the light table's preview). A clone shares
@@ -20,6 +19,8 @@ pub(super) struct DetailView {
     pub(super) generation: u64,
     /// The long edge of the scan it was rendered from; None: full size.
     pub(super) edge: Option<usize>,
+    /// The whole scan, not cut to the picture (to crop on the positive).
+    pub(super) whole: bool,
     /// Its pixels per pixel of the full size.
     pub(super) per_full: f32,
     pub(super) width: usize,
@@ -59,10 +60,11 @@ pub(super) struct FrameView {
     pub(super) detail: Option<DetailView>,
     /// The render that replaces it, being uploaded.
     pub(super) uploading: Option<Uploading>,
-    /// The render asked and not come yet: (frame, generation, edge).
-    pub(super) asked: Option<(usize, u64, Option<usize>)>,
-    /// The render that failed: (frame, generation, edge).
-    pub(super) failed: Option<(usize, u64, Option<usize>)>,
+    /// The render asked and not come yet: (frame, generation, edge,
+    /// whole).
+    pub(super) asked: Option<(usize, u64, Option<usize>, bool)>,
+    /// The render that failed: (frame, generation, edge, whole).
+    pub(super) failed: Option<(usize, u64, Option<usize>, bool)>,
     /// Pixels of the screen per pixel of the full-size frame, as last
     /// drawn (0 before).
     pub(super) zoom_px: f32,
@@ -70,11 +72,12 @@ pub(super) struct FrameView {
     pub(super) kept: bool,
     /// The selected frame's scan, from its reduced copy.
     pub(super) scan_texture: Option<(usize, egui::TextureHandle)>,
-    /// The picture of a frame being dragged in the Negative view.
-    pub(super) crop_editor: Editor,
-    pub(super) crop_edit: Option<(usize, AreaMm)>,
-    /// Where the Negative view drew the picture.
-    pub(super) picture_on_screen: Option<egui::Rect>,
+    /// The picture's outline, dragged in the Negative view or on the
+    /// positive.
+    pub(super) crop: super::crop::CropTool,
+    /// Cropping on the positive (K): the whole scan rendered, the
+    /// picture's outline over it.
+    pub(super) cropping: bool,
     /// The frame as it was before the first change since the frame view
     /// showed it (or as Set as before kept it).
     pub(super) before: Option<DetailView>,
@@ -100,9 +103,8 @@ impl Default for FrameView {
             zoom_px: 0.0,
             kept: false,
             scan_texture: None,
-            crop_editor: Editor::new(false, MIN_PICTURE_MM),
-            crop_edit: None,
-            picture_on_screen: None,
+            crop: Default::default(),
+            cropping: false,
             before: None,
             compare: false,
             split: 0.5,
@@ -178,9 +180,6 @@ pub(super) const THUMBS: (f32, f32) = (100.0, 480.0);
 /// How much + and - change the frames' size on the light table.
 const THUMB_STEP: f32 = 1.25;
 
-/// The smallest picture set by hand, mm.
-const MIN_PICTURE_MM: f64 = 5.0;
-
 impl App {
     /// Ctrl+wheel (or a pinch) over the frames, + and - anywhere: larger
     /// or smaller frames.
@@ -210,7 +209,10 @@ impl App {
         let mut go = None;
         let mut scale_to = None;
         ui.horizontal(|ui| {
-            if ui.button(tr!("Light table")).on_hover_text(tr!("Back to the light table (Escape)")).clicked() || key(egui::Key::Escape) {
+            let escape = key(egui::Key::Escape);
+            if escape && self.view.cropping && !self.view.look.scan {
+                self.view.cropping = false;
+            } else if ui.button(tr!("Light table")).on_hover_text(tr!("Back to the light table (Escape)")).clicked() || escape {
                 self.view.open = false;
             }
             ui.separator();
@@ -235,10 +237,21 @@ impl App {
             }
             if !self.view.look.scan {
                 ui.separator();
+                let was = self.view.cropping;
+                ui.toggle_value(&mut self.view.cropping, tr!("Crop picture")).on_hover_text(tr!("Crop on the positive: the whole frame, the picture's outline to drag, held to a ratio (K)"));
+                if key(egui::Key::K) {
+                    self.view.cropping = !self.view.cropping;
+                }
+                if self.view.cropping && !was {
+                    (self.view.ring.open, self.view.compare) = (false, false);
+                }
                 let ring = &mut self.view.ring;
                 ui.toggle_value(&mut ring.open, tr!("Ring")).on_hover_text(tr!("The frame among variants of its color or tone: click the one that looks right, again until it is (G)"));
                 if key(egui::Key::G) {
                     ring.open = !ring.open;
+                }
+                if ring.open {
+                    self.view.cropping = false;
                 }
                 if ring.open {
                     use super::ring::Mode;
@@ -274,6 +287,9 @@ impl App {
                 if key(egui::Key::C) {
                     self.view.compare = !self.view.compare;
                 }
+                if self.view.compare {
+                    self.view.cropping = false;
+                }
                 if self.view.compare && ui.button(tr!("Set as before")).on_hover_text(tr!("Compare the next changes with the frame as it is now")).clicked() {
                     self.view.before = self.on_screen(i);
                 }
@@ -289,8 +305,8 @@ impl App {
     /// The render the frame view needs, if any: the selected frame, on
     /// the roll's newest analysis, reduced to what the zoom shows (`Some`
     /// long edge of the scan) or at full size (None, once the pointer is
-    /// released).
-    pub(super) fn detail_wanted(&self, ctx: &egui::Context) -> Option<(usize, Option<usize>)> {
+    /// released); the whole scan while cropping.
+    pub(super) fn detail_wanted(&self, ctx: &egui::Context) -> Option<(usize, Option<usize>, bool)> {
         let i = self.selected.filter(|_| self.view.open && !self.view.look.scan && !self.view.ring.open && self.view.zoom_px > 0.0)?;
         if self.work.analysis.is_none() || self.work.stale.is_some() || self.work.analysed != self.work.generation.load(std::sync::atomic::Ordering::Relaxed) {
             return None;
@@ -299,13 +315,14 @@ impl App {
         f.measured.as_ref()?;
         let (w, h) = f.proxy.as_ref()?.whole().scan;
         let edge = screen_edge(self.view.zoom_px, w.max(h));
-        let key = (i, self.work.analysed, edge);
+        let whole = self.view.cropping;
+        let key = (i, self.work.analysed, edge, whole);
         let fine = |d: &DetailView| match (d.edge, edge) {
             (None, _) => true,
             (Some(_), None) => false,
             (Some(have), Some(want)) => have >= want,
         };
-        let enough = |d: &DetailView| (d.index, d.generation) == (i, self.work.analysed) && fine(d);
+        let enough = |d: &DetailView| (d.index, d.generation, d.whole) == (i, self.work.analysed, whole) && fine(d);
         let uploading = self.view.uploading.as_ref().is_some_and(|u| enough(&u.view));
         if self.view.detail.as_ref().is_some_and(enough) || uploading || self.view.failed == Some(key) || self.view.asked == Some(key) {
             return None;
@@ -314,7 +331,7 @@ impl App {
         if edge.is_none() && ctx.input(|i| i.pointer.any_down()) {
             return None;
         }
-        Some((i, edge))
+        Some((i, edge, whole))
     }
     /// Ask the render the frame view needs, instead of one still waiting.
     pub(super) fn request_detail(&mut self, ctx: &egui::Context) {
@@ -322,14 +339,14 @@ impl App {
             self.work.viewer.forget();
             (self.view.kept, self.view.asked, self.view.before) = (false, None, None);
         }
-        let (Some((i, edge)), Some(roll), Ok(res)) = (self.detail_wanted(ctx), &self.work.analysis, &self.resolved) else { return };
+        let (Some((i, edge, whole)), Some(roll), Ok(res)) = (self.detail_wanted(ctx), &self.work.analysis, &self.resolved) else { return };
         let f = &self.frames[i];
         let (Some(measured), Some(proxy)) = (f.measured.clone(), f.proxy.clone()) else { return };
         let frame = self.roll_frames().swap_remove(i);
         let item = Item { index: i, frame, measured, proxy };
-        let request = work::ViewRequest { item, k: self.item_of(i), roll: roll.clone(), args: res.roll.clone(), generation: self.work.analysed, edge };
+        let request = work::ViewRequest { item, k: self.item_of(i), roll: roll.clone(), args: res.roll.clone(), generation: self.work.analysed, edge, whole };
         self.work.viewer.ask(request);
-        self.view.asked = Some((i, self.work.analysed, edge));
+        self.view.asked = Some((i, self.work.analysed, edge, whole));
         self.view.kept = true;
     }
     pub(super) fn light_table(&mut self, ui: &mut egui::Ui) {
@@ -418,23 +435,33 @@ impl App {
         self.view.look = Look::default();
     }
     /// What the frame view shows of frame `i`: its render, unless the
-    /// preview is newer (it comes first after a change).
+    /// preview is newer (it comes first after a change); while cropping,
+    /// only the render of the whole scan.
     pub(super) fn on_screen(&self, i: usize) -> Option<DetailView> {
+        self.on_screen_as(i, self.view.cropping)
+    }
+    /// What the frame view shows of frame `i` cut to its picture, or of
+    /// its whole scan (`whole`).
+    fn on_screen_as(&self, i: usize, whole: bool) -> Option<DetailView> {
         let f = self.frames.get(i)?;
-        if let Some(d) = self.view.detail.as_ref().filter(|d| d.index == i && (d.generation >= f.shown || f.texture.is_none())) {
+        if let Some(d) = self.view.detail.as_ref().filter(|d| d.index == i && d.whole == whole && (whole || d.generation >= f.shown || f.texture.is_none())) {
             return Some(d.clone());
+        }
+        if whole {
+            return None;
         }
         let (t, whole) = (f.texture.as_ref()?, f.proxy.as_ref()?.whole());
         let [w, h] = t.resolution();
         let at = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w as f32, h as f32));
         let per_full = whole.width as f32 / whole.scan.0 as f32;
-        Some(DetailView { index: i, generation: f.shown, edge: Some(w.max(h)), per_full, width: w, height: h, orient: f.orient, levels: vec![vec![(at, t.clone())]] })
+        Some(DetailView { index: i, generation: f.shown, edge: Some(w.max(h)), whole: false, per_full, width: w, height: h, orient: f.orient, levels: vec![vec![(at, t.clone())]] })
     }
     /// Keep what the frame view shows as the frame before the changes,
     /// unless it keeps one already.
     pub(super) fn keep_before(&mut self) {
         let Some(i) = self.selected.filter(|_| self.view.open && !self.view.before.as_ref().is_some_and(|b| Some(b.index) == self.selected)) else { return };
-        self.view.before = self.on_screen(i);
+        // The picture, not the whole scan being cropped.
+        self.view.before = self.on_screen_as(i, false);
     }
     pub(super) fn select(&mut self, i: usize) {
         if self.selected != Some(i) {
@@ -457,6 +484,9 @@ impl App {
             self.select(j);
             return;
         }
+        if self.view.look.scan || self.view.cropping {
+            self.crop_bar(ui, i);
+        }
         if self.view.look.scan {
             self.scan_view(ui, i, scale_to);
             return;
@@ -470,6 +500,12 @@ impl App {
             return;
         };
         let size = egui::vec2(now.width as f32, now.height as f32) / now.per_full;
+        if self.view.cropping {
+            let paint = |painter: &egui::Painter, img: egui::Rect, scale: f32| paint_detail(painter, &now, now.orient, img.center(), scale, ppp);
+            let (_, scale) = self.crop_canvas(ui, i, now.orient, size, scale_to, &paint);
+            self.view.zoom_px = scale * ppp;
+            return;
+        }
         let before = self.view.before.clone().filter(|b| self.view.compare && b.index == i);
         // The split's place on the screen: across the part of the image seen.
         let room = ui.available_rect_before_wrap();
@@ -535,53 +571,11 @@ impl App {
             self.view.scan_texture = Some((i, ui.ctx().load_texture("scan", image, egui::TextureOptions::LINEAR)));
         }
         let size = egui::vec2(whole.scan.0 as f32, whole.scan.1 as f32);
-        let mm = |px: usize| px as f64 / whole.resolution as f64 * 25.4;
-        let size_mm = (mm(whole.scan.0), mm(whole.scan.1));
-        // The picture: as dragged, else as set by hand or placed on the roll.
-        let Ok(res) = &self.resolved else { return };
-        let fa = res.frames.get(&f.number).unwrap_or(&res.roll);
-        let by_hand = fa.picture.is_some();
-        let n = f.number;
-        let mut rects: Vec<AreaMm> = match (self.view.crop_edit, &self.work.analysis, &f.measured) {
-            (Some((j, r)), _, _) if j == i => vec![r],
-            // Uncropped: the whole scan, to drag inwards.
-            (_, Some(an), Some(m)) => vec![proxy.picture(fa, an, m).map_or((0.0, 0.0, size_mm.0, size_mm.1), |r| (mm(r.x), mm(r.y), mm(r.width), mm(r.height)))],
-            _ => Vec::new(),
+        let texture = self.view.scan_texture.as_ref().expect("made above").1.clone();
+        let paint = |painter: &egui::Painter, img: egui::Rect, _| {
+            painter.image(texture.id(), img, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
         };
-        let (area, img, scale, resp) = {
-            let grabs = |p, img, _| Placed { img, size_mm }.hit(p, &rects).is_some();
-            canvas(ui, &mut self.view.look.zoom, size, scale_to, &grabs)
-        };
-        let at = Placed { img, size_mm };
-        if let Some(0) = self.view.crop_editor.edit(ui, &resp, &at, &mut rects, &mut None) {
-            let r = rects[0];
-            self.view.crop_edit = None;
-            self.set(Some(n), "picture", Some(toml::Value::String(format!("{:.2},{:.2},{:.2},{:.2}", r.0, r.1, r.2, r.3))));
-            self.changed(Some(i));
-        } else if self.view.crop_editor.dragging() {
-            self.view.crop_edit = rects.first().map(|r| (i, *r));
-        }
-        let painter = ui.painter_at(area);
-        let texture = &self.view.scan_texture.as_ref().expect("made above").1;
-        painter.image(texture.id(), img, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
-        self.view.picture_on_screen = rects.first().map(|r| at.on_screen(r));
-        if let Some(r) = rects.first() {
-            let p = at.on_screen(r);
-            let shade = egui::Color32::from_black_alpha(140);
-            painter.rect_filled(egui::Rect::from_min_max(img.min, egui::pos2(img.max.x, p.min.y)), 0.0, shade);
-            painter.rect_filled(egui::Rect::from_min_max(egui::pos2(img.min.x, p.max.y), img.max), 0.0, shade);
-            painter.rect_filled(egui::Rect::from_min_max(egui::pos2(img.min.x, p.min.y), egui::pos2(p.min.x, p.max.y)), 0.0, shade);
-            painter.rect_filled(egui::Rect::from_min_max(egui::pos2(p.max.x, p.min.y), egui::pos2(img.max.x, p.max.y)), 0.0, shade);
-            painter.rect_stroke(p, 0.0, egui::Stroke::new(1.5, egui::Color32::from_rgb(255, 200, 40)), egui::StrokeKind::Outside);
-            let size = format!("{:.1} x {:.1}", r.2, r.3);
-            let text = if by_hand || self.view.crop_editor.dragging() {
-                tr!("picture {} mm: set by hand", size)
-            } else {
-                tr!("picture {} mm: drag its edges to set it by hand", size)
-            };
-            painter.text(p.left_bottom() + egui::vec2(4.0, 4.0), egui::Align2::LEFT_TOP, text, egui::FontId::proportional(13.0), egui::Color32::from_rgb(255, 200, 40));
-        }
-        zoom_label(&painter, area, scale);
+        self.crop_canvas(ui, i, work::Orient::default(), size, scale_to, &paint);
     }
 }
 

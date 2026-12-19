@@ -68,6 +68,7 @@ pub const PER_FRAME: &[&str] = &[
     "sharpen-threshold",
     "crop",
     "picture",
+    "ratio",
     "deskew",
     "rotate",
     "mirror",
@@ -376,6 +377,18 @@ dust = false
         let size = r.roll.frame_size.expect("a frame size");
         assert_eq!((size.along_mm, size.across_mm), (41.5, 56.0));
         assert_eq!(r.frames[&2].frame_size.map(|s| s.along_mm), Some(41.5));
+    }
+
+    #[test]
+    fn a_frame_has_its_own_ratio_or_none() {
+        use crate::settings::Ratio;
+        let f = SettingsFile::parse("ratio = \"3:2\"\n[frames.2]\nratio = \"6x6\"\n[frames.3]\nratio = \"free\"\n[frames.4]\nlocal = 0.1", "f").unwrap();
+        let r = f.resolve(&Layer::default(), "f").unwrap();
+        assert_eq!(r.roll.ratio.value(), Some(1.5));
+        assert_eq!(r.frames[&2].ratio.value(), Some(1.0));
+        assert_eq!(r.frames[&3].ratio, Ratio::Free);
+        assert_eq!(r.frames[&4].ratio.value(), Some(1.5));
+        assert_eq!(SettingsFile::parse("", "f").unwrap().resolve(&Layer::default(), "f").unwrap().roll.ratio, Ratio::Free);
     }
 
     #[test]

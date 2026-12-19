@@ -15,11 +15,13 @@ rotate = "auto"
 export = ["tiff", "web"]            # an option given several times
 dust = true                         # a switch
 frame-size = "half"                 # the roll's format, for the crop
+ratio = "3:2"                       # the pictures' proportions
 film = "negative"                   # or "slide"
 
 [frames.7]
 exposure = 1.2   # this frame only
 rotate = 180
+ratio = "free"   # cropped by hand, any proportions
 dust = false
 ```
 
@@ -36,7 +38,7 @@ From the weakest to the strongest:
 
 A frame may set how it is rendered: `exposure`, `shoulder`, `balance`,
 `contrast`, `saturation`, `local`, `clarity`, `grain`, `color-noise`, the
-`sharpen` options, `crop`, `picture`, `deskew`, `rotate`, `mirror`, the
+`sharpen` options, `crop`, `picture`, `ratio`, `deskew`, `rotate`, `mirror`, the
 `ice` and `dust` options. The rest (the roll's analysis, the outputs) is the
 roll's, and so are `frame-size` and `film`.
 

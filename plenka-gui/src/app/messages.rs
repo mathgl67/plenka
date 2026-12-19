@@ -165,7 +165,7 @@ impl App {
                         (f.shown, f.orient) = (generation, orient);
                     }
                 }
-                Msg::Detail { index, generation, edge, result } => self.detail_rendered(index, generation, edge, result),
+                Msg::Detail { index, generation, edge, whole, result } => self.detail_rendered(index, generation, edge, whole, result),
                 Msg::RingTile { key, slot, result } => self.ring_tile(ctx, key, slot, result),
                 Msg::ExportFrame { pass, index, count } => {
                     if let Some(e) = &mut self.export {
@@ -212,8 +212,8 @@ impl App {
     /// The frame view's render of frame `index` (for the analysis of
     /// `generation`, at a long edge of `edge` pixels or full size): its
     /// tiles to upload, coarsest first.
-    fn detail_rendered(&mut self, index: usize, generation: u64, edge: Option<usize>, result: Result<work::Detail, String>) {
-        if self.view.asked == Some((index, generation, edge)) {
+    fn detail_rendered(&mut self, index: usize, generation: u64, edge: Option<usize>, whole: bool, result: Result<work::Detail, String>) {
+        if self.view.asked == Some((index, generation, edge, whole)) {
             self.view.asked = None;
         }
         // Its pixels per pixel of the scan at full size.
@@ -238,12 +238,12 @@ impl App {
                         })
                     })
                     .collect();
-                let view = DetailView { index, generation, edge, per_full, width: d.width, height: d.height, orient: d.orient, levels: vec![Vec::new(); n] };
+                let view = DetailView { index, generation, edge, whole, per_full, width: d.width, height: d.height, orient: d.orient, levels: vec![Vec::new(); n] };
                 self.view.uploading = Some(Uploading { view, tiles });
             }
             Err(e) => {
                 self.log.push(format!("frame {}: {e}", index + 1));
-                self.view.failed = Some((index, generation, edge));
+                self.view.failed = Some((index, generation, edge, whole));
             }
         }
     }

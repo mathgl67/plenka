@@ -290,6 +290,12 @@ pub struct ConvertArgs {
     /// Negative view draws it)
     #[arg(long, value_name = "L,T,W,H", value_parser = parse_area, help_heading = "Geometry")]
     pub picture: Option<AreaMm>,
+    /// The picture's proportions, long side to short: a film format (135,
+    /// 645, 6x6, 6x7, 6x9, 4x5…), W:H (3:2, 7:5, 2.35:1) or a number;
+    /// turned as the picture is; the picture, found or set by hand, is cut
+    /// to it about its center; free keeps it as it is
+    #[arg(long, default_value = "free", value_parser = parse_ratio, help_heading = "Geometry")]
+    pub ratio: Ratio,
     /// Straighten a frame scanned askew: auto measures the picture's edges
     /// and turns the frame back (up to 3 degrees), before the crop; none
     /// leaves it
@@ -661,6 +667,26 @@ pub struct ExposureArg(pub Option<f32>);
 /// `--base`: one transmission (gray) or one per channel (color).
 #[derive(Debug, Clone)]
 pub struct BaseArg(pub Vec<f32>);
+
+/// `--ratio`: the picture's proportions.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum Ratio {
+    /// The picture as found or set by hand.
+    #[default]
+    Free,
+    /// Cut to `value`, long side over short (1 or more), written `text`.
+    Fixed { text: String, value: f64 },
+}
+
+impl Ratio {
+    /// Long side over short, if fixed.
+    pub fn value(&self) -> Option<f64> {
+        match self {
+            Ratio::Free => None,
+            Ratio::Fixed { value, .. } => Some(*value),
+        }
+    }
+}
 
 /// One `--rotate` entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

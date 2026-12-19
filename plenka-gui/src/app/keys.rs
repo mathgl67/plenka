@@ -74,6 +74,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("double-click", "100 %, or the whole image"),
             ("N", "the negative and the picture's place"),
             ("C", "compare before and after"),
+            ("K", "crop on the positive: the picture's outline to drag, held to a ratio; Escape: done"),
             ("G", "the ring-around: the frame among variants of its color or tone, click the one that looks right"),
             ("Delete, arrows", "remove, move the selected frame of the holder (Shift: 1 mm)"),
         ],

@@ -467,6 +467,32 @@ fn a_render_stops_when_cancelled() {
 }
 
 #[test]
+fn a_ratio_cuts_the_picture_about_its_center() {
+    let d = tmp_dir("ratio");
+    let (w, h) = (120, 80);
+    save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, 0.0)), &d.join("a.tiff"));
+    let f = RollFrame { input: d.join("a.tiff"), ir: None, outputs: Output::of_args(&d.join("a-pos.tiff"), &ConvertArgs::default()), mask: None, args: None };
+    for (flags, want) in [(&["--ratio", "1:1"][..], (80, 80)), (&["--ratio", "6x7"], (99, 80)), (&["--picture", "0,0,0.5,0.6", "--ratio", "2:3"], (38, 57))] {
+        let a = args(flags);
+        let (m, proxy) = measure_with_proxy(&f, &a, 60, &Stderr).unwrap();
+        let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
+        let frame = load_frame(&f, &a, None, roll.picture(&m), &Stderr).unwrap();
+        assert_eq!((frame.img.width as usize, frame.img.height as usize), want, "{flags:?}");
+        // The previews have the same proportions.
+        let at = proxy.picture(&a, &roll, &m).unwrap();
+        assert_eq!((at.width, at.height), want, "{flags:?}");
+        let preview = proxy.frame(Some(at));
+        let k = preview.img.width as f64 / preview.img.height as f64;
+        assert!((k - want.0 as f64 / want.1 as f64).abs() < 0.05, "{flags:?}: {k}");
+    }
+    // Free: the whole scan, as without the option.
+    let a = args(&[]);
+    let (m, proxy) = measure_with_proxy(&f, &a, 60, &Stderr).unwrap();
+    let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
+    assert_eq!(proxy.picture(&a, &roll, &m), None);
+}
+
+#[test]
 fn the_settings_file_sets_the_roll_and_a_frame() {
     let d = tmp_dir("settings-file");
     let (w, h) = (120, 80);

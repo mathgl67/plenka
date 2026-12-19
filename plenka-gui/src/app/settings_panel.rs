@@ -125,6 +125,9 @@ fn frame_sizes() -> Vec<&'static str> {
 fn black(s: &str) -> Result<(), String> {
     settings::parse_black(s).map(|_| ())
 }
+fn ratio(s: &str) -> Result<(), String> {
+    settings::parse_ratio(s).map(|_| ())
+}
 fn base(s: &str) -> Result<(), String> {
     settings::parse_base(s).map(|_| ())
 }
@@ -141,6 +144,7 @@ const CONTROLS: &[Control] = &[
     control("rotate", "Rotate", G::Geometry, W::Always, K::Choice(rotations, "auto"), "auto: the roll's vote, a frame turned on its own only on a strong cue"),
     control("mirror", "Mirror", G::Geometry, W::Always, K::Switch(|a| a.mirror), "Left-right, before rotating (film scanned emulsion side up)"),
     control("crop", "Crop", G::Geometry, W::Always, K::Choice(auto_none, "auto"), "auto: the picture alone, without the film's rebate and the holder"),
+    control("ratio", "Ratio", G::Geometry, W::Always, K::Text(ratio, "free"), "The picture's proportions, long side to short: a film format (135, 645, 6x7, 4x5…), W:H (3:2, 7:5) or free; the crop bar of the frame view offers them"),
     control("deskew", "Straighten", G::Geometry, W::Always, K::Choice(auto_none, "auto"), "auto: the picture's edges made straight"),
     control(FILM, "Film", G::Geometry, W::Always, K::Choice(films, "negative"), "negative: inverted; slide: the film's own colors, only exposed"),
     control(FRAME_SIZE, "Frame size", G::Geometry, W::Always, K::Choice(frame_sizes, "auto"), "The picture size for the crop when the roll has too few frames to measure it"),
@@ -875,7 +879,7 @@ impl App {
         if let Some((l, t, w, h)) = fa.picture {
             ui.horizontal(|ui| {
                 ui.label(tr!("picture by hand {} mm", format!("{w:.1} x {h:.1}")))
-                    .on_hover_text(tr!("at {} mm in the straightened scan; drawn in the Negative view", format!("{l:.1}, {t:.1}")));
+                    .on_hover_text(tr!("at {} mm in the straightened scan; drawn in the Negative view or on the positive (K)", format!("{l:.1}, {t:.1}")));
                 if ui.button(tr!("Reset crop")).clicked() {
                     self.set(Some(n), "picture", None);
                     self.changed(Some(i));
@@ -1016,6 +1020,7 @@ mod tests {
                     format!("{} = \"{}\"", c.key, values()[1])
                 }
                 Kind::Rgb(..) => format!("{} = \"0.1,0,-0.1\"", c.key),
+                Kind::Text(..) if c.key == "ratio" => format!("{} = \"3:2\"", c.key),
                 Kind::Text(..) => format!("{} = \"0.001,0.001,0.001\"", c.key),
             };
             plenka_roll::settings_file::SettingsFile::parse(&text, "t").unwrap_or_else(|e| panic!("{}: {e:#}", c.key));

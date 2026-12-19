@@ -72,5 +72,35 @@ crop fell. **Positive** goes back.
 
 Drag the outline's edges, or the whole outline, to set the frame's picture
 by hand. It is saved as the frame's `picture` setting and replaces the
-automatic crop; **Reset crop** in the frame's settings goes back to the
-automatic one. Drag outside the outline to move the view.
+automatic crop; **Reset crop** (on the crop bar, or in the frame's
+settings) goes back to the automatic one. Drag outside the outline to move
+the view.
+
+## Crop: on the positive, to a ratio
+
+**Crop picture** (<kbd>K</kbd>) crops on the positive instead: the whole
+frame is rendered, turned as it will be, with the picture's outline over it
+and the thirds drawn inside. It is the same outline as on the negative,
+dragged the same way; <kbd>Escape</kbd> or <kbd>K</kbd> ends it.
+
+![Cropping on the positive](images/6e-crop.png)
+*Cropping on the positive: a square (6x6) cut from a 3:2 frame.*
+
+The crop bar, over the frame in both views, holds the picture to
+proportions:
+
+- **Ratio**: a film format (135, half, XPan, 645, 6x6, 6x7, 6x9, 4x5…), a
+  common ratio (3:2, 4:3, 5:4, 1:1, 16:9, 2:1), **Custom…** for any W:H
+  (7:5, 2.35:1), or **free**. The roll's frame size, when it is set, comes
+  first.
+- The ratio is long side to short and follows the picture: the same 3:2
+  for a landscape and a portrait frame. The picture, found or drawn, is cut
+  to it about its center; dragged, its other side follows.
+- **For the roll** or **For this frame**: the roll's ratio, for every
+  frame without its own, or this frame's alone. A frame of a 3:2 roll may
+  be 6x6, or **free**: any proportions drawn by hand.
+- **Turn**: the picture the other way, portrait for landscape (a vertical
+  picture cut from a horizontal frame).
+
+Under the outline, its size in mm and its proportions (`1.50:1 ~3:2`, the
+common one it is close to).

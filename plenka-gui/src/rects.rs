@@ -182,11 +182,17 @@ pub struct Editor {
     drag: Option<Drag>,
     can_add: bool,
     min_mm: f64,
+    ratio: Option<f64>,
 }
 
 impl Editor {
     pub fn new(can_add: bool, min_mm: f64) -> Editor {
-        Editor { drag: None, can_add, min_mm }
+        Editor { drag: None, can_add, min_mm, ratio: None }
+    }
+
+    /// Edges dragged keep the rectangles' width over height at `ratio`.
+    pub fn set_ratio(&mut self, ratio: Option<f64>) {
+        self.ratio = ratio;
     }
 
     pub fn dragging(&self) -> bool {
@@ -232,7 +238,12 @@ impl Editor {
             let (dx, dy) = (delta.x as f64, delta.y as f64);
             match d {
                 Drag::Move(i) => rects[i] = moved(rects[i], (dx, dy), at.size_mm),
-                Drag::Edges(i, edges) => rects[i] = resized(rects[i], edges, (dx, dy), at.size_mm, min_mm),
+                Drag::Edges(i, edges) => {
+                    rects[i] = match self.ratio {
+                        Some(k) => resized_keeping(rects[i], edges, (dx, dy), at.size_mm, min_mm, k),
+                        None => resized(rects[i], edges, (dx, dy), at.size_mm, min_mm),
+                    }
+                }
                 Drag::New(i, start) => {
                     if let Some(p) = resp.interact_pointer_pos() {
                         rects[i] = drawn(start, at.mm_at(p), at.size_mm);
@@ -297,6 +308,29 @@ fn resized(mut a: AreaMm, [l, r, t, b]: [bool; 4], (dx, dy): (f64, f64), (wmm, h
     a
 }
 
+/// `a` with its `edges` moved by `(dx, dy)` mm, keeping its width over
+/// height at `k`: an edge alone takes the other side along, about its
+/// middle; a corner follows the larger of the two moves, the opposite
+/// corner staying. Within an image of `size` mm (both sides made smaller
+/// together rather than cut), no smaller than `min_mm` where it fits.
+fn resized_keeping(a: AreaMm, [l, r, t, b]: [bool; 4], (dx, dy): (f64, f64), (wmm, hmm): (f64, f64), min_mm: f64, k: f64) -> AreaMm {
+    let (horizontal, vertical) = (l || r, t || b);
+    let dw = if l { -dx } else if r { dx } else { 0.0 };
+    let dh = if t { -dy } else if b { dy } else { 0.0 };
+    // The new width, from the edge (or the larger move of a corner).
+    let mut w = if horizontal && (!vertical || dw.abs() >= (dh * k).abs()) { a.2 + dw } else { (a.3 + dh) * k };
+    w = w.max(min_mm.max(min_mm * k));
+    // Room: from the edges that stay, or about the middle.
+    let (cx, cy) = (a.0 + a.2 / 2.0, a.1 + a.3 / 2.0);
+    let room_w = if l { a.0 + a.2 } else if r { wmm - a.0 } else { 2.0 * cx.min(wmm - cx) };
+    let room_h = if t { a.1 + a.3 } else if b { hmm - a.1 } else { 2.0 * cy.min(hmm - cy) };
+    w = w.min(room_w).min(room_h * k);
+    let h = w / k;
+    let x = if l { a.0 + a.2 - w } else if r { a.0 } else { cx - w / 2.0 };
+    let y = if t { a.1 + a.3 - h } else if b { a.1 } else { cy - h / 2.0 };
+    (x, y, w, h)
+}
+
 /// The rectangle drawn from corner `start` to the pointer at `to` (mm),
 /// within an image of `size` mm, whichever way it is dragged.
 fn drawn(start: (f64, f64), to: (f64, f64), (wmm, hmm): (f64, f64)) -> AreaMm {
@@ -335,6 +369,28 @@ mod tests {
         // Corners: two edges; never past the image.
         assert_eq!(resized(a, [false, true, false, true], (100.0, 100.0), IMAGE, 5.0), (10.0, 10.0, 90.0, 40.0));
         assert_eq!(resized(a, [true, false, true, false], (-100.0, -100.0), IMAGE, 5.0), (0.0, 0.0, 40.0, 30.0));
+    }
+
+    #[test]
+    fn edges_keep_the_ratio() {
+        let close = |a: AreaMm, b: AreaMm| [a.0 - b.0, a.1 - b.1, a.2 - b.2, a.3 - b.3].iter().all(|d| d.abs() < 1e-9);
+        let a = (20.0, 10.0, 30.0, 20.0);
+        // The right edge: the height follows about the middle.
+        assert!(close(resized_keeping(a, [false, true, false, false], (6.0, 0.0), IMAGE, 2.0, 1.5), (20.0, 8.0, 36.0, 24.0)));
+        // The top edge: the width follows about the middle, the bottom stays.
+        assert!(close(resized_keeping(a, [false, false, true, false], (0.0, -4.0), IMAGE, 2.0, 1.5), (17.0, 6.0, 36.0, 24.0)));
+        // A corner: the larger move decides, the opposite corner stays;
+        // smaller too.
+        assert!(close(resized_keeping(a, [false, true, false, true], (3.0, 4.0), IMAGE, 2.0, 1.5), (20.0, 10.0, 36.0, 24.0)));
+        assert!(close(resized_keeping(a, [true, false, true, false], (6.0, 1.0), IMAGE, 2.0, 1.5), (26.0, 14.0, 24.0, 16.0)));
+        // Never past the image: both sides held back together.
+        let big = resized_keeping(a, [false, true, false, true], (100.0, 100.0), IMAGE, 2.0, 1.5);
+        assert!(close(big, (20.0, 10.0, 60.0, 40.0)), "{big:?}");
+        let wide = resized_keeping(a, [false, true, false, false], (100.0, 0.0), IMAGE, 2.0, 1.5);
+        assert!(close(wide, (20.0, 0.0, 60.0, 40.0)), "{wide:?}");
+        // Not smaller than the least size.
+        let small = resized_keeping(a, [false, true, false, false], (-40.0, 0.0), IMAGE, 2.0, 1.5);
+        assert!(close(small, (20.0, 19.0, 3.0, 2.0)), "{small:?}");
     }
 
     #[test]
