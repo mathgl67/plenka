@@ -396,104 +396,95 @@ impl ScanScreen {
         }
     }
 
-    /// The scan's settings and actions, for the side panel.
-    pub fn controls(&mut self, ui: &mut egui::Ui, tx: &std::sync::mpsc::Sender<Msg>) {
-        let ctx = ui.ctx().clone();
-        ui.heading(tr!("Scan a roll"));
-        ui.label(egui::RichText::new(tr!("Film in the holder or on the glass, the scanner plugged in and free.")).weak());
-        let idle = !self.busy();
-        ui.add_enabled_ui(idle, |ui| {
-            egui::Grid::new("scan").num_columns(2).min_col_width(84.0).show(ui, |ui| {
-                let combo_label = ui.label(tr!("Film"));
-                egui::ComboBox::from_id_salt("film").selected_text(self.film.name()).show_ui(ui, |ui| {
-                    for f in Film::ALL {
-                        ui.selectable_value(&mut self.film, f, f.name());
+    /// The scan's choices: film, source, format, resolutions, samples,
+    /// infrared.
+    fn choice_grid(&mut self, ui: &mut egui::Ui) {
+        egui::Grid::new("scan").num_columns(2).min_col_width(84.0).show(ui, |ui| {
+            let combo_label = ui.label(tr!("Film"));
+            egui::ComboBox::from_id_salt("film").selected_text(self.film.name()).show_ui(ui, |ui| {
+                for f in Film::ALL {
+                    ui.selectable_value(&mut self.film, f, f.name());
+                }
+            }).response.labelled_by(combo_label.id);
+            ui.end_row();
+            let combo_label = ui.label(tr!("Film on"));
+            egui::ComboBox::from_id_salt("source")
+                .selected_text(if self.glass { tr!("Glass") } else { tr!("Holder") })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.glass, false, tr!("Holder"));
+                    ui.selectable_value(&mut self.glass, true, tr!("Glass"));
+                })
+                .response
+                .labelled_by(combo_label.id)
+                .on_hover_text(tr!("Holder: film in the holders. Glass: film laid on the glass (8x10 and other sheets), focused on the glass, without infrared cleaning"));
+            ui.end_row();
+            let combo_label = ui.label(tr!("Format"));
+            egui::ComboBox::from_id_salt("format").selected_text(if self.frame_size == "auto" { tr!("auto").to_string() } else { self.frame_size.clone() }).show_ui(ui, |ui| {
+                for name in std::iter::once("auto").chain(filmscan::frames::FRAME_SIZES.iter().map(|f| f.0)) {
+                    ui.selectable_value(&mut self.frame_size, name.to_string(), if name == "auto" { tr!("auto") } else { name });
+                }
+            }).response.labelled_by(combo_label.id);
+            ui.end_row();
+            let combo_label = ui.label(tr!("Resolution"));
+            ui.horizontal(|ui| {
+                egui::ComboBox::from_id_salt("resolution").selected_text(format!("{} dpi", self.resolution)).show_ui(ui, |ui| {
+                    for &r in RESOLUTIONS {
+                        ui.selectable_value(&mut self.resolution, r, format!("{r} dpi"));
                     }
                 }).response.labelled_by(combo_label.id);
-                ui.end_row();
-                let combo_label = ui.label(tr!("Film on"));
-                egui::ComboBox::from_id_salt("source")
-                    .selected_text(if self.glass { tr!("Glass") } else { tr!("Holder") })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut self.glass, false, tr!("Holder"));
-                        ui.selectable_value(&mut self.glass, true, tr!("Glass"));
-                    })
-                    .response
+                // Not while typing: "3" on the way to 3000 is no choice.
+                ui.add(egui::DragValue::new(&mut self.resolution).range(RESOLUTION_DPI).speed(10).update_while_editing(false))
                     .labelled_by(combo_label.id)
-                    .on_hover_text(tr!("Holder: film in the holders. Glass: film laid on the glass (8x10 and other sheets), focused on the glass, without infrared cleaning"));
-                ui.end_row();
-                let combo_label = ui.label(tr!("Format"));
-                egui::ComboBox::from_id_salt("format").selected_text(if self.frame_size == "auto" { tr!("auto").to_string() } else { self.frame_size.clone() }).show_ui(ui, |ui| {
-                    for name in std::iter::once("auto").chain(filmscan::frames::FRAME_SIZES.iter().map(|f| f.0)) {
-                        ui.selectable_value(&mut self.frame_size, name.to_string(), if name == "auto" { tr!("auto") } else { name });
-                    }
-                }).response.labelled_by(combo_label.id);
-                ui.end_row();
-                let combo_label = ui.label(tr!("Resolution"));
-                ui.horizontal(|ui| {
-                    egui::ComboBox::from_id_salt("resolution").selected_text(format!("{} dpi", self.resolution)).show_ui(ui, |ui| {
-                        for &r in RESOLUTIONS {
-                            ui.selectable_value(&mut self.resolution, r, format!("{r} dpi"));
-                        }
-                    }).response.labelled_by(combo_label.id);
-                    // Not while typing: "3" on the way to 3000 is no choice.
-                    ui.add(egui::DragValue::new(&mut self.resolution).range(RESOLUTION_DPI).speed(10).update_while_editing(false))
-                        .labelled_by(combo_label.id)
-                        .on_hover_text(tr!("Any other resolution: type it here"));
-                });
-                ui.end_row();
-                let combo_label = ui.label(tr!("Preview at"));
-                egui::ComboBox::from_id_salt("preview-resolution").selected_text(format!("{} dpi", self.preview_resolution)).show_ui(ui, |ui| {
-                    for &r in PREVIEW_RESOLUTIONS {
-                        ui.selectable_value(&mut self.preview_resolution, r, format!("{r} dpi"));
-                    }
-                }).response.labelled_by(combo_label.id).on_hover_text(tr!("The holder's preview: finer to place the frames by hand, slower"));
-                ui.end_row();
-                let combo_label = ui.label(tr!("Multisampling"));
-                egui::ComboBox::from_id_salt("samples")
-                    .selected_text(if self.samples == 1 { tr!("off").to_string() } else { format!("{}x", self.samples) })
-                    .show_ui(ui, |ui| {
-                        for n in 1..=4u32 {
-                            ui.selectable_value(&mut self.samples, n, if n == 1 { tr!("off").to_string() } else { format!("{n}x") });
-                        }
-                    })
-                    .response
-                    .labelled_by(combo_label.id)
-                    .on_hover_text(tr!("Each line read several times and averaged: less noise in the shadows, as many times slower"));
-                ui.end_row();
-                ui.label("");
-                ui.add_enabled(self.film != Film::Bw && !self.glass, egui::Checkbox::new(&mut self.ice, tr!("Infrared cleaning")))
-                    .on_hover_text(tr!("Digital ICE: an infrared pass finds the dust (not for silver B&W film, which blocks infrared, nor on the glass)"));
-                ui.end_row();
+                    .on_hover_text(tr!("Any other resolution: type it here"));
             });
-            egui::CollapsingHeader::new(tr!("Detection")).id_salt("detection").show(ui, |ui| {
-                egui::Grid::new("scan-detection").num_columns(2).min_col_width(84.0).show(ui, |ui| {
-                    let label = ui.label(tr!("Margin"));
-                    ui.add(egui::DragValue::new(&mut self.margin).range(MARGIN_MM).speed(0.1).fixed_decimals(1).suffix(" mm"))
-                        .labelled_by(label.id)
-                        .on_hover_text(tr!("Film kept around each frame found (negative: inside it); at the next preview"));
-                    ui.end_row();
-                    let label = ui.label(tr!("Shortest frame"));
-                    ui.add(egui::DragValue::new(&mut self.min_frame).range(MIN_FRAME_MM).speed(0.5).fixed_decimals(0).suffix(" mm"))
-                        .labelled_by(label.id)
-                        .on_hover_text(tr!("Shorter pieces of film are not frames; at the next preview"));
-                    ui.end_row();
-                });
-            });
-            match &self.folder {
-                Some(dir) => {
-                    ui.label(egui::RichText::new(destination(dir)).weak());
+            ui.end_row();
+            let combo_label = ui.label(tr!("Preview at"));
+            egui::ComboBox::from_id_salt("preview-resolution").selected_text(format!("{} dpi", self.preview_resolution)).show_ui(ui, |ui| {
+                for &r in PREVIEW_RESOLUTIONS {
+                    ui.selectable_value(&mut self.preview_resolution, r, format!("{r} dpi"));
                 }
-                None => {
-                    ui.label(tr!("No roll open: choose or create its folder with Browse… at the top"));
-                }
-            }
-            let what = if self.glass { tr!("Scan the glass at {} dpi and find the frames", self.preview_resolution) } else { tr!("Scan the holder at {} dpi and find the frames", self.preview_resolution) };
-            let hover = format!("{what} ({})", ctx.format_shortcut(&PREVIEW_KEY));
-            if ui.add_enabled(self.folder.is_some(), egui::Button::new(tr!("Preview"))).on_hover_text(hover).clicked() {
-                self.preview(tx, &ctx);
-            }
+            }).response.labelled_by(combo_label.id).on_hover_text(tr!("The holder's preview: finer to place the frames by hand, slower"));
+            ui.end_row();
+            let combo_label = ui.label(tr!("Multisampling"));
+            egui::ComboBox::from_id_salt("samples")
+                .selected_text(if self.samples == 1 { tr!("off").to_string() } else { format!("{}x", self.samples) })
+                .show_ui(ui, |ui| {
+                    for n in 1..=4u32 {
+                        ui.selectable_value(&mut self.samples, n, if n == 1 { tr!("off").to_string() } else { format!("{n}x") });
+                    }
+                })
+                .response
+                .labelled_by(combo_label.id)
+                .on_hover_text(tr!("Each line read several times and averaged: less noise in the shadows, as many times slower"));
+            ui.end_row();
+            ui.label("");
+            ui.add_enabled(self.film != Film::Bw && !self.glass, egui::Checkbox::new(&mut self.ice, tr!("Infrared cleaning")))
+                .on_hover_text(tr!("Digital ICE: an infrared pass finds the dust (not for silver B&W film, which blocks infrared, nor on the glass)"));
+            ui.end_row();
         });
+    }
+
+    /// The detection's settings, folded.
+    fn detection(&mut self, ui: &mut egui::Ui) {
+        egui::CollapsingHeader::new(tr!("Detection")).id_salt("detection").show(ui, |ui| {
+            egui::Grid::new("scan-detection").num_columns(2).min_col_width(84.0).show(ui, |ui| {
+                let label = ui.label(tr!("Margin"));
+                ui.add(egui::DragValue::new(&mut self.margin).range(MARGIN_MM).speed(0.1).fixed_decimals(1).suffix(" mm"))
+                    .labelled_by(label.id)
+                    .on_hover_text(tr!("Film kept around each frame found (negative: inside it); at the next preview"));
+                ui.end_row();
+                let label = ui.label(tr!("Shortest frame"));
+                ui.add(egui::DragValue::new(&mut self.min_frame).range(MIN_FRAME_MM).speed(0.5).fixed_decimals(0).suffix(" mm"))
+                    .labelled_by(label.id)
+                    .on_hover_text(tr!("Shorter pieces of film are not frames; at the next preview"));
+                ui.end_row();
+            });
+        });
+    }
+
+    /// After a preview: the frames found, the selected one, and the Scan
+    /// button.
+    fn frames_found(&mut self, ui: &mut egui::Ui, tx: &std::sync::mpsc::Sender<Msg>, ctx: &egui::Context, idle: bool) {
         if let Some((_, first)) = self.batch()
             && self.previewed()
         {
@@ -519,9 +510,35 @@ impl ScanScreen {
             let scan = ui.add_enabled(idle && why.is_none(), egui::Button::new(tr!("Scan {} frames", n)));
             let hover = format!("{} ({})", tr!("Each frame at the resolution set, into the roll's folder"), ctx.format_shortcut(&SCAN_KEY));
             if scan.on_hover_text(hover).clicked() {
-                self.scan(tx, &ctx);
+                self.scan(tx, ctx);
             }
         }
+    }
+
+    /// The scan's settings and actions, for the side panel.
+    pub fn controls(&mut self, ui: &mut egui::Ui, tx: &std::sync::mpsc::Sender<Msg>) {
+        let ctx = ui.ctx().clone();
+        ui.heading(tr!("Scan a roll"));
+        ui.label(egui::RichText::new(tr!("Film in the holder or on the glass, the scanner plugged in and free.")).weak());
+        let idle = !self.busy();
+        ui.add_enabled_ui(idle, |ui| {
+            self.choice_grid(ui);
+            self.detection(ui);
+            match &self.folder {
+                Some(dir) => {
+                    ui.label(egui::RichText::new(destination(dir)).weak());
+                }
+                None => {
+                    ui.label(tr!("No roll open: choose or create its folder with Browse… at the top"));
+                }
+            }
+            let what = if self.glass { tr!("Scan the glass at {} dpi and find the frames", self.preview_resolution) } else { tr!("Scan the holder at {} dpi and find the frames", self.preview_resolution) };
+            let hover = format!("{what} ({})", ctx.format_shortcut(&PREVIEW_KEY));
+            if ui.add_enabled(self.folder.is_some(), egui::Button::new(tr!("Preview"))).on_hover_text(hover).clicked() {
+                self.preview(tx, &ctx);
+            }
+        });
+        self.frames_found(ui, tx, &ctx, idle);
         self.progress(ui);
         match &self.status {
             Some(Ok(s)) => {

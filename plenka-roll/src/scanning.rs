@@ -439,6 +439,46 @@ fn keep_film(a: &ScanFramesArgs, prefix: &str, r: &dyn Report) -> Result<()> {
     Ok(())
 }
 
+/// The outputs of each frame of the roll in `prefix`, by number: the
+/// earlier batches' (`earlier`, those before `first`) and this one's
+/// `count` frames from `first`, by the roll's recipes (`--export`, else the
+/// default ones) into their folders of the roll; the contact sheet at its
+/// root when asked.
+fn roll_outputs(prefix: &str, earlier: &[(u32, PathBuf)], first: u32, count: usize, recipes: &Recipes, conv: &mut ConvertArgs) -> Result<std::collections::BTreeMap<u32, Vec<Output>>> {
+    let frame_path = |n: u32| roll_file(prefix, &format!("{n:02}.tiff"));
+    let base = prefix_dir(prefix);
+    let roll = crate::roll::Roll::find(conv.roll.as_deref(), &frame_path(first))?;
+    let chosen = recipes.chosen(&conv.export)?;
+    if conv.contact_sheet && conv.contact.is_none() {
+        conv.contact = Some(base.join(contact_name(&roll, &frame_path(first))));
+    }
+    let all: Vec<(u32, PathBuf)> = earlier.iter().filter(|(n, _)| *n < first).cloned().chain((0..count as u32).map(|i| (first + i, frame_path(first + i)))).collect();
+    let numbered: Vec<(u32, &Path)> = all.iter().map(|(n, p)| (*n, p.as_path())).collect();
+    Ok(all.iter().map(|(n, _)| *n).zip(recipe_outputs(&numbered, &base, &chosen, conv, &roll)?).collect())
+}
+
+/// The `plenka scan` command that scans the frame at `area` (mm) again
+/// into `out`, as `scan-frames` scanned it.
+fn rescan_command(a: &ScanFramesArgs, area: AreaMm, out: &Path) -> String {
+    ScanArgs {
+        device: a.device.clone(),
+        output: out.to_path_buf(),
+        resolution: a.resolution,
+        source: SourceArg::Holder,
+        mode: a.mode,
+        depth: a.depth,
+        area: Some(area),
+        // Linear is the default for the holder.
+        gamma: Some(a.gamma).filter(|&g| g != GammaArg::Linear),
+        film: Some(a.detect.film),
+        focus: None,
+        ice: a.ice,
+        ir_depth: a.ir_depth,
+        samples: a.samples,
+    }
+    .command_line()
+}
+
 /// `scan-frames` on an open scanner, options already checked: [`preview`],
 /// then [`scan_frame`] for each frame found, then the conversion
 /// (`--convert`). `scanner`: its model name, recorded in each frame's
@@ -446,7 +486,7 @@ fn keep_film(a: &ScanFramesArgs, prefix: &str, r: &dyn Report) -> Result<()> {
 /// `r` stops it.
 pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option<&str>, recipes: &Recipes, r: &dyn Report) -> Result<Vec<(usize, String, Dirt)>> {
     let prefix = &roll_prefix(&a.output)?;
-    let (device, detect) = (&a.device, &a.detect);
+    let detect = &a.detect;
     // A roll in several batches: this one's frames are numbered on from
     // `first`, and its preview gets that number.
     let earlier = scanned_frames(prefix);
@@ -482,19 +522,7 @@ pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option
     // With --convert, the roll is converted whole, the earlier batches
     // too, by its recipes (--export, else the default ones) into their
     // folders of the roll (the names checked first).
-    let names: std::collections::BTreeMap<u32, Vec<Output>> = if a.convert {
-        let base = prefix_dir(prefix);
-        let roll = crate::roll::Roll::find(conv.roll.as_deref(), &frame_path(first))?;
-        let chosen = recipes.chosen(&conv.export)?;
-        if conv.contact_sheet && conv.contact.is_none() {
-            conv.contact = Some(base.join(contact_name(&roll, &frame_path(first))));
-        }
-        let all: Vec<(u32, PathBuf)> = earlier.iter().filter(|(n, _)| *n < first).cloned().chain((0..areas.len() as u32).map(|i| (first + i, frame_path(first + i)))).collect();
-        let numbered: Vec<(u32, &Path)> = all.iter().map(|(n, p)| (*n, p.as_path())).collect();
-        all.iter().map(|(n, _)| *n).zip(recipe_outputs(&numbered, &base, &chosen, &conv, &roll)?).collect()
-    } else {
-        Default::default()
-    };
+    let names = if a.convert { roll_outputs(prefix, &earlier, first, areas.len(), recipes, &mut conv)? } else { Default::default() };
     let positive = |n: u32| names[&n].clone();
     let mut scanned: Vec<RollFrame> = Vec::new();
     if a.convert {
@@ -510,25 +538,7 @@ pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option
     for (i, &(l, t, w, h)) in areas.iter().enumerate() {
         let n = first + i as u32;
         let out = frame_path(n);
-        rescan.push(
-            ScanArgs {
-                device: device.clone(),
-                output: out.clone(),
-                resolution: a.resolution,
-                source: SourceArg::Holder,
-                mode: a.mode,
-                depth: a.depth,
-                area: Some((l, t, w, h)),
-                // Linear is the default for the holder.
-                gamma: Some(a.gamma).filter(|&g| g != GammaArg::Linear),
-                film: Some(detect.film),
-                focus: None,
-                ice: a.ice,
-                ir_depth: a.ir_depth,
-                samples: a.samples,
-            }
-            .command_line(),
-        );
+        rescan.push(rescan_command(a, (l, t, w, h), &out));
         r.line(format!("Frame {n} ({} of {}): {:.1} x {:.1} mm at {} dpi", i + 1, areas.len(), w, h, a.resolution));
         // Cancelled: the frames scanned so far are kept, a next batch
         // goes on after them.

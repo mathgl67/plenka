@@ -41,6 +41,9 @@ pub(super) enum Target {
     Frame,
 }
 
+/// A setting changed in a panel: its key, and its value (none: unset).
+type Change = (&'static str, Option<toml::Value>);
+
 /// The Settings tab's state.
 pub(super) struct Panel {
     /// Whose settings are edited: the roll's or the selected frame's.
@@ -640,105 +643,137 @@ impl App {
     fn export_panel(&mut self, ui: &mut egui::Ui) {
         let Ok(res) = &self.resolved else { return };
         let roll = res.roll.clone();
-        let mut set = None;
         // The recipes ticked: the roll's, else the user's default ones.
         let chosen: Vec<String> = if roll.export.is_empty() { self.recipes.default.clone() } else { roll.export.clone() };
+        let mut set = None;
         egui::Grid::new("export").num_columns(2).min_col_width(84.0).show(ui, |ui| {
-            let label = ui.label(tr!("Name"));
-            let tk = text_key(None, "name");
-            let mut text = self.panel.texts.get(&tk).cloned().unwrap_or_else(|| roll.name.clone().unwrap_or_else(|| plenka_roll::files::NAME.into()));
-            let r = ui
-                .add(egui::TextEdit::singleline(&mut text).desired_width(150.0).hint_text(plenka_roll::files::NAME))
-                .labelled_by(label.id)
-                .on_hover_text(tr!("The positives' names: {number} (the roll's, else its folder's name), {frame} (01, 02…), {roll} (the folder's name), {scan} (the scan's file name)"));
-            if r.changed() {
-                let name = text.trim();
-                if name.is_empty() || name == plenka_roll::files::NAME {
-                    set = Some(("name", None));
-                } else if plenka_roll::files::parse_name(name).is_ok() {
-                    set = Some(("name", Some(toml::Value::String(name.into()))));
-                }
-                self.panel.texts.insert(tk, text);
-            } else if r.lost_focus() {
-                self.panel.texts.remove(&tk);
-            }
-            ui.end_row();
-            let mut label = Some(ui.label(tr!("Recipes")));
-            for recipe in &self.recipes.list {
-                if label.is_none() {
-                    ui.label("");
-                }
-                label = None;
-                let mut on = chosen.contains(&recipe.name);
-                // The last one stays: a roll is exported by one at least.
-                let last = on && chosen.len() == 1;
-                let check = ui
-                    .add_enabled(!last, egui::Checkbox::new(&mut on, &recipe.name))
-                    .on_hover_text(format!("{}/: {}", recipe.folder, recipe.summary()))
-                    .on_disabled_hover_text(tr!("The roll is exported by one recipe at least"));
-                if check.changed() {
-                    let names: Vec<toml::Value> = self.recipes.list.iter().filter(|r| if r.name == recipe.name { on } else { chosen.contains(&r.name) }).map(|r| toml::Value::String(r.name.clone())).collect();
-                    set = Some(("export", Some(toml::Value::Array(names))));
-                }
-                ui.end_row();
-            }
-            // Named by the roll, not among the recipes.
-            for gone in chosen.iter().filter(|n| self.recipes.get(n).is_none()) {
-                ui.label("");
-                ui.colored_label(ui.visuals().error_fg_color, tr!("{}: no such recipe", gone));
-                ui.end_row();
-            }
-            ui.label("");
-            if ui.button(tr!("Recipes…")).on_hover_text(tr!("Your export recipes: what each one writes, into which folder")).clicked() {
-                self.recipes_window.open = true;
-            }
-            ui.end_row();
-            ui.label("");
-            let mut contact = roll.contact_sheet;
-            let check = ui.checkbox(&mut contact, tr!("Contact sheet")).on_hover_text(tr!("A one-page PDF of the roll, frames as on the film, with the roll's information"));
-            if check.changed() {
-                set = Some(("contact-sheet", contact.then_some(toml::Value::Boolean(true))));
-            }
-            ui.end_row();
-            if contact {
-                let mut on = roll.contact_row.is_some();
-                let check = ui.checkbox(&mut on, tr!("Per strip")).on_hover_text(tr!("Frames per strip, for scans that do not record their place in the holder; off: from the frame size"));
-                if check.changed() {
-                    set = Some(("contact-row", on.then_some(toml::Value::Integer(6))));
-                }
-                let mut n = roll.contact_row.unwrap_or(6);
-                ui.scope(|ui| {
-                    if !on {
-                        weak(ui);
-                    }
-                    if ui.add(egui::DragValue::new(&mut n).range(1..=40).suffix(tr!(" frames"))).labelled_by(check.id).changed() {
-                        set = Some(("contact-row", Some(toml::Value::Integer(n as i64))));
-                    }
-                });
-                ui.end_row();
-                let combo_label = ui.label(tr!("Strips"));
-                let turns = TURNS;
-                let now = self.settings.roll.get("contact-turn").map_or("auto".to_string(), value_text);
-                let shown = turns.iter().find(|x| x.0 == now).map_or(now.as_str(), |x| t(x.1));
-                egui::ComboBox::from_id_salt("contact-turn")
-                    .selected_text(shown)
-                    .show_ui(ui, |ui| {
-                        for (v, n) in turns {
-                            if ui.selectable_label(now == v, t(n)).clicked() {
-                                set = Some(("contact-turn", (v != "auto").then(|| toml::Value::String(v.into()))));
-                            }
-                        }
-                    })
-                    .response
-                    .labelled_by(combo_label.id)
-                    .on_hover_text(tr!("Turn the strips: auto, upside down when most frames are brighter at the bottom"));
-                ui.end_row();
-            }
+            // Each row drawn; the last one changed wins, as one change
+            // comes at a time.
+            let name = self.name_row(ui, &roll);
+            let recipes = self.recipe_rows(ui, &chosen);
+            let contact = self.contact_rows(ui, &roll);
+            set = contact.or(recipes).or(name);
         });
         if let Some((key, v)) = set {
             self.set(None, key, v);
             self.resolve();
         }
+        self.export_files(ui, &roll);
+    }
+
+    /// The positives' name (`--name`), typed: the setting it changes.
+    fn name_row(&mut self, ui: &mut egui::Ui, roll: &ConvertArgs) -> Option<Change> {
+        let mut set = None;
+        let label = ui.label(tr!("Name"));
+        let tk = text_key(None, "name");
+        let mut text = self.panel.texts.get(&tk).cloned().unwrap_or_else(|| roll.name.clone().unwrap_or_else(|| plenka_roll::files::NAME.into()));
+        let r = ui
+            .add(egui::TextEdit::singleline(&mut text).desired_width(150.0).hint_text(plenka_roll::files::NAME))
+            .labelled_by(label.id)
+            .on_hover_text(tr!("The positives' names: {number} (the roll's, else its folder's name), {frame} (01, 02…), {roll} (the folder's name), {scan} (the scan's file name)"));
+        if r.changed() {
+            let name = text.trim();
+            if name.is_empty() || name == plenka_roll::files::NAME {
+                set = Some(("name", None));
+            } else if plenka_roll::files::parse_name(name).is_ok() {
+                set = Some(("name", Some(toml::Value::String(name.into()))));
+            }
+            self.panel.texts.insert(tk, text);
+        } else if r.lost_focus() {
+            self.panel.texts.remove(&tk);
+        }
+        ui.end_row();
+        set
+    }
+
+    /// A box per recipe, the roll's ticked; those the roll names that do
+    /// not exist; the recipes' window. The setting changed.
+    fn recipe_rows(&mut self, ui: &mut egui::Ui, chosen: &[String]) -> Option<Change> {
+        let mut set = None;
+        let mut label = Some(ui.label(tr!("Recipes")));
+        for recipe in &self.recipes.list {
+            if label.is_none() {
+                ui.label("");
+            }
+            label = None;
+            let mut on = chosen.contains(&recipe.name);
+            // The last one stays: a roll is exported by one at least.
+            let last = on && chosen.len() == 1;
+            let check = ui
+                .add_enabled(!last, egui::Checkbox::new(&mut on, &recipe.name))
+                .on_hover_text(format!("{}/: {}", recipe.folder, recipe.summary()))
+                .on_disabled_hover_text(tr!("The roll is exported by one recipe at least"));
+            if check.changed() {
+                let names: Vec<toml::Value> = self.recipes.list.iter().filter(|r| if r.name == recipe.name { on } else { chosen.contains(&r.name) }).map(|r| toml::Value::String(r.name.clone())).collect();
+                set = Some(("export", Some(toml::Value::Array(names))));
+            }
+            ui.end_row();
+        }
+        // Named by the roll, not among the recipes.
+        for gone in chosen.iter().filter(|n| self.recipes.get(n).is_none()) {
+            ui.label("");
+            ui.colored_label(ui.visuals().error_fg_color, tr!("{}: no such recipe", gone));
+            ui.end_row();
+        }
+        ui.label("");
+        if ui.button(tr!("Recipes…")).on_hover_text(tr!("Your export recipes: what each one writes, into which folder")).clicked() {
+            self.recipes_window.open = true;
+        }
+        ui.end_row();
+        set
+    }
+
+    /// The contact sheet, and how it is laid out when asked. The setting
+    /// changed.
+    fn contact_rows(&mut self, ui: &mut egui::Ui, roll: &ConvertArgs) -> Option<Change> {
+        let mut set = None;
+        ui.label("");
+        let mut contact = roll.contact_sheet;
+        let check = ui.checkbox(&mut contact, tr!("Contact sheet")).on_hover_text(tr!("A one-page PDF of the roll, frames as on the film, with the roll's information"));
+        if check.changed() {
+            set = Some(("contact-sheet", contact.then_some(toml::Value::Boolean(true))));
+        }
+        ui.end_row();
+        if contact {
+            let mut on = roll.contact_row.is_some();
+            let check = ui.checkbox(&mut on, tr!("Per strip")).on_hover_text(tr!("Frames per strip, for scans that do not record their place in the holder; off: from the frame size"));
+            if check.changed() {
+                set = Some(("contact-row", on.then_some(toml::Value::Integer(6))));
+            }
+            let mut n = roll.contact_row.unwrap_or(6);
+            ui.scope(|ui| {
+                if !on {
+                    weak(ui);
+                }
+                if ui.add(egui::DragValue::new(&mut n).range(1..=40).suffix(tr!(" frames"))).labelled_by(check.id).changed() {
+                    set = Some(("contact-row", Some(toml::Value::Integer(n as i64))));
+                }
+            });
+            ui.end_row();
+            let combo_label = ui.label(tr!("Strips"));
+            let turns = TURNS;
+            let now = self.settings.roll.get("contact-turn").map_or("auto".to_string(), value_text);
+            let shown = turns.iter().find(|x| x.0 == now).map_or(now.as_str(), |x| t(x.1));
+            egui::ComboBox::from_id_salt("contact-turn")
+                .selected_text(shown)
+                .show_ui(ui, |ui| {
+                    for (v, n) in turns {
+                        if ui.selectable_label(now == v, t(n)).clicked() {
+                            set = Some(("contact-turn", (v != "auto").then(|| toml::Value::String(v.into()))));
+                        }
+                    }
+                })
+                .response
+                .labelled_by(combo_label.id)
+                .on_hover_text(tr!("Turn the strips: auto, upside down when most frames are brighter at the bottom"));
+            ui.end_row();
+        }
+        set
+    }
+
+    /// Where the export writes: each recipe's first file, the contact
+    /// sheet; or why it cannot.
+    fn export_files(&self, ui: &mut egui::Ui, roll: &ConvertArgs) {
         if let Some(dir) = &self.dir {
             // The name being typed, or the one set; each recipe's first file.
             let typed = self.panel.texts.get(&text_key(None, "name")).filter(|t| !t.trim().is_empty()).map(|t| plenka_roll::files::parse_name(t.trim()).map(|_| ()));

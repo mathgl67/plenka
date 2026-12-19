@@ -254,6 +254,88 @@ fn measured_pitch(found: &[(usize, usize, Fit)], img: &Gray) -> Option<(f64, f64
 /// about 3 mm).
 const SHEET_REBATE_MM: f64 = 6.0;
 
+/// Each row's mean and standard deviation over the columns `c0..c1` of
+/// the strip `s`.
+fn row_stats(img: &Gray, s: Rect, (c0, c1): (usize, usize)) -> Vec<(f32, f32)> {
+    let n = (c1 - c0) as f32;
+    (s.y..s.y + s.height)
+        .map(|y| {
+            let mean = (c0..c1).map(|x| img.at(x, y)).sum::<f32>() / n;
+            let var = (c0..c1).map(|x| (img.at(x, y) - mean).powi(2)).sum::<f32>() / n;
+            (mean, var.sqrt())
+        })
+        .collect()
+}
+
+/// Whether a row of this mean and standard deviation is even.
+fn uniform((m, sd): (f32, f32)) -> bool {
+    sd <= 0.06 * m.max(0.01) + 0.004
+}
+
+/// The film base of a negative strip whose rows are `rows` (their means:
+/// `means`): the brightest uniform level that is not an open area (holder
+/// window past the end of the film). 0 for slides.
+fn film_base(img: &Gray, rows: &[(f32, f32)], means: &[f32], opt: &Options) -> f32 {
+    if opt.film == Film::Positive {
+        return 0.0;
+    }
+    // Only rows on a plateau: uniform, not open, and with neighbours
+    // within 0.5 mm at the same level. Transitions next to the open
+    // window are excluded that way.
+    let k = img.px(0.5).max(1);
+    let plateau = |i: usize| {
+        let r = rows[i];
+        uniform(r)
+            && r.0 < opt.open
+            && i >= k
+            && i + k < rows.len()
+            && (i - k..=i + k).all(|j| uniform(rows[j]) && (rows[j].0 - r.0).abs() <= 0.02)
+    };
+    let b = (0..rows.len()).filter(|&i| plateau(i)).map(|i| rows[i].0).fold(0.0, f32::max);
+    if b > 0.0 { b } else { percentile(&means.iter().copied().filter(|&m| m < opt.open).collect::<Vec<_>>(), 0.99) }
+}
+
+/// The frames of the strip `s`: rows `ranges` (from the strip's top) and
+/// columns `cols` (from its left; none: skipped), with `--margin` around,
+/// within the strip.
+fn frame_rects(s: Rect, ranges: &[(usize, usize, Fit)], cols: &[Option<(usize, usize)>], img: &Gray, opt: &Options) -> Vec<(Rect, Fit)> {
+    let mut frames = Vec::new();
+    for (&(r0, r1, fit), c) in ranges.iter().zip(cols) {
+        let Some((a, b)) = *c else { continue };
+        let (y0, y1) = (s.y + r0, s.y + r1);
+        let m = img.px(opt.margin_mm.abs()) as isize * opt.margin_mm.signum() as isize;
+        let clamp = |v: isize, lo: usize, hi: usize| v.clamp(lo as isize, hi as isize) as usize;
+        let x0 = clamp((s.x + a) as isize - m, s.x, s.x + s.width);
+        let x1 = clamp((s.x + b) as isize + m, s.x, s.x + s.width);
+        let fy0 = clamp(y0 as isize - m, s.y, s.y + s.height);
+        let fy1 = clamp(y1 as isize + m, s.y, s.y + s.height);
+        if x1 > x0 && fy1 > fy0 {
+            frames.push((Rect { x: x0, y: fy0, width: x1 - x0, height: fy1 - fy0 }, fit));
+        }
+    }
+    frames
+}
+
+/// One camera made the strip: its frames share the extent across it. A
+/// frame whose edge is as light as the base gets trimmed too far above,
+/// so with enough frames to outvote it, use the strip's median edges.
+fn share_extent(frames: &mut [(Rect, Fit)]) {
+    if frames.len() >= 3 {
+        let x0 = median(frames.iter().map(|f| f.0.x).collect());
+        let x1 = median(frames.iter().map(|f| f.0.x + f.0.width).collect());
+        for (f, _) in frames.iter_mut() {
+            f.x = x0;
+            f.width = x1 - x0;
+        }
+    }
+}
+
+/// The middle value of `v` (the upper one of an even count).
+fn median(mut v: Vec<usize>) -> usize {
+    v.sort_unstable();
+    v[v.len() / 2]
+}
+
 /// Lines to trim off each end of `n` where `rebate` holds from the edge
 /// inwards: none at an end where it holds over more than `max` (that is
 /// picture, not rebate).
@@ -327,39 +409,10 @@ fn find_frames(img: &Gray, s: Rect, opt: &Options) -> (Vec<(Rect, Fit)>, f32) {
     // Row statistics over the strip's inner 80%, away from the edges.
     let inset = s.width / 10;
     let (c0, c1) = (s.x + inset, s.x + s.width - inset);
-    let n = (c1 - c0) as f32;
-    let rows: Vec<(f32, f32)> = (s.y..s.y + s.height)
-        .map(|y| {
-            let mean = (c0..c1).map(|x| img.at(x, y)).sum::<f32>() / n;
-            let var = (c0..c1).map(|x| (img.at(x, y) - mean).powi(2)).sum::<f32>() / n;
-            (mean, var.sqrt())
-        })
-        .collect();
-    let uniform = |(m, sd): (f32, f32)| sd <= 0.06 * m.max(0.01) + 0.004;
-
+    let rows = row_stats(img, s, (c0, c1));
     let means: Vec<f32> = rows.iter().map(|r| r.0).collect();
     let low = percentile(&means, 0.05);
-    // The film base is the brightest uniform level that is not an open
-    // area (holder window past the end of the film).
-    let base = match opt.film {
-        Film::Negative => {
-            // Only rows on a plateau: uniform, not open, and with neighbours
-            // within 0.5 mm at the same level. Transitions next to the open
-            // window are excluded that way.
-            let k = img.px(0.5).max(1);
-            let plateau = |i: usize| {
-                let r = rows[i];
-                uniform(r)
-                    && r.0 < opt.open
-                    && i >= k
-                    && i + k < rows.len()
-                    && (i - k..=i + k).all(|j| uniform(rows[j]) && (rows[j].0 - r.0).abs() <= 0.02)
-            };
-            let b = (0..rows.len()).filter(|&i| plateau(i)).map(|i| rows[i].0).fold(0.0, f32::max);
-            if b > 0.0 { b } else { percentile(&means.iter().copied().filter(|&m| m < opt.open).collect::<Vec<_>>(), 0.99) }
-        }
-        Film::Positive => 0.0,
-    };
+    let base = film_base(img, &rows, &means, opt);
     // Open areas count as separators too.
     let is_base_level = |v: f32| {
         v >= opt.open
@@ -447,10 +500,6 @@ fn find_frames(img: &Gray, s: Rect, opt: &Options) -> (Vec<(Rect, Fit)>, f32) {
         .collect();
     let known: Vec<(usize, usize)> = cols.iter().flatten().copied().collect();
     if !known.is_empty() {
-        let median = |mut v: Vec<usize>| {
-            v.sort_unstable();
-            v[v.len() / 2]
-        };
         let typical = (median(known.iter().map(|c| c.0).collect()), median(known.iter().map(|c| c.1).collect()));
         for (c, r) in cols.iter_mut().zip(&ranges) {
             if r.2 == Fit::Blank {
@@ -458,35 +507,8 @@ fn find_frames(img: &Gray, s: Rect, opt: &Options) -> (Vec<(Rect, Fit)>, f32) {
             }
         }
     }
-    let mut frames = Vec::new();
-    for (&(r0, r1, fit), c) in ranges.iter().zip(&cols) {
-        let Some((a, b)) = *c else { continue };
-        let (y0, y1) = (s.y + r0, s.y + r1);
-        let m = img.px(opt.margin_mm.abs()) as isize * opt.margin_mm.signum() as isize;
-        let clamp = |v: isize, lo: usize, hi: usize| v.clamp(lo as isize, hi as isize) as usize;
-        let x0 = clamp((s.x + a) as isize - m, s.x, s.x + s.width);
-        let x1 = clamp((s.x + b) as isize + m, s.x, s.x + s.width);
-        let fy0 = clamp(y0 as isize - m, s.y, s.y + s.height);
-        let fy1 = clamp(y1 as isize + m, s.y, s.y + s.height);
-        if x1 > x0 && fy1 > fy0 {
-            frames.push((Rect { x: x0, y: fy0, width: x1 - x0, height: fy1 - fy0 }, fit));
-        }
-    }
-    // One camera made the strip: its frames share the extent across it. A
-    // frame whose edge is as light as the base gets trimmed too far above,
-    // so with enough frames to outvote it, use the strip's median edges.
-    if frames.len() >= 3 {
-        let median = |mut v: Vec<usize>| {
-            v.sort_unstable();
-            v[v.len() / 2]
-        };
-        let x0 = median(frames.iter().map(|f| f.0.x).collect());
-        let x1 = median(frames.iter().map(|f| f.0.x + f.0.width).collect());
-        for (f, _) in &mut frames {
-            f.x = x0;
-            f.width = x1 - x0;
-        }
-    }
+    let mut frames = frame_rects(s, &ranges, &cols, img, opt);
+    share_extent(&mut frames);
     (frames, base)
 }
 
