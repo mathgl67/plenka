@@ -47,8 +47,8 @@ ir16-ir.tiff: infrared pass, 16-bit
 <!-- files -->
 | File | Size | Image | Content |
 |---|---|---|---|
-| `ir16-ir.tiff` | 5.1 MB | 1889 x 1417, gray 16-bit, 2400 dpi | infrared pass, 16-bit |
-| `ir16.tiff` | 15.3 MB | 1889 x 1417, RGB 16-bit, 2400 dpi | RGB pass |
-| `ir8-ir.tiff` | 2.6 MB | 1889 x 1417, gray 8-bit, 2400 dpi | infrared pass, 8-bit |
-| `ir8.tiff` | 15.3 MB | 1889 x 1417, RGB 16-bit, 2400 dpi | RGB pass |
+| `ir16-ir.tiff` | 3.9 MB | 1889 x 1417, gray 16-bit, 2400 dpi | infrared pass, 16-bit |
+| `ir16.tiff` | 11.2 MB | 1889 x 1417, RGB 16-bit, 2400 dpi | RGB pass |
+| `ir8-ir.tiff` | 928.8 KB | 1889 x 1417, gray 8-bit, 2400 dpi | infrared pass, 8-bit |
+| `ir8.tiff` | 11.2 MB | 1889 x 1417, RGB 16-bit, 2400 dpi | RGB pass |
 <!-- /files -->

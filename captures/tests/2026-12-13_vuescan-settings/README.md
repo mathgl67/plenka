@@ -66,12 +66,12 @@ snr.py: the signal-to-noise measurement used for the table
 <!-- files -->
 | File | Size | Image | Content |
 |---|---|---|---|
-| `snr.py` | 1.6 KB |  | the signal-to-noise measurement used for the table |
-| `vtest-a.tiff` | 13.6 MB | 1782 x 1329, RGB 16-bit, 800 dpi | plain scan |
-| `vtest-b.tiff` | 13.6 MB | 1782 x 1329, RGB 16-bit, 800 dpi | --scan-mode 1 |
-| `vtest-c.tiff` | 13.6 MB | 1782 x 1329, RGB 16-bit, 800 dpi | --table-gain 3.6 |
-| `vtest-d.tiff` | 13.6 MB | 1782 x 1329, RGB 16-bit, 800 dpi | --scan-mode 1 --table-gain 3.6 |
-| `vtest-e.tiff` | 13.6 MB | 1782 x 1329, RGB 16-bit, 800 dpi | --table-gain 1 |
-| `vtest-f-ir.tiff` | 2.3 MB | 1782 x 1329, gray 8-bit, 800 dpi | --ice: its infrared pass, 8-bit |
-| `vtest-f.tiff` | 13.6 MB | 1782 x 1329, RGB 16-bit, 800 dpi | --ice: RGB pass of the ICE sequence (option 0x04) |
+| `snr.py` | 2.2 KB |  | the signal-to-noise measurement used for the table |
+| `vtest-a.tiff` | 11.1 MB | 1782 x 1329, RGB 16-bit, 800 dpi | plain scan |
+| `vtest-b.tiff` | 11.1 MB | 1782 x 1329, RGB 16-bit, 800 dpi | --scan-mode 1 |
+| `vtest-c.tiff` | 12.0 MB | 1782 x 1329, RGB 16-bit, 800 dpi | --table-gain 3.6 |
+| `vtest-d.tiff` | 12.0 MB | 1782 x 1329, RGB 16-bit, 800 dpi | --scan-mode 1 --table-gain 3.6 |
+| `vtest-e.tiff` | 10.9 MB | 1782 x 1329, RGB 16-bit, 800 dpi | --table-gain 1 |
+| `vtest-f-ir.tiff` | 851.4 KB | 1782 x 1329, gray 8-bit, 800 dpi | --ice: its infrared pass, 8-bit |
+| `vtest-f.tiff` | 10.9 MB | 1782 x 1329, RGB 16-bit, 800 dpi | --ice: RGB pass of the ICE sequence (option 0x04) |
 <!-- /files -->

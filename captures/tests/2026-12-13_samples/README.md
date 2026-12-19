@@ -56,9 +56,9 @@ tnoise.py: the temporal noise measurement used for the table
 <!-- files -->
 | File | Size | Image | Content |
 |---|---|---|---|
-| `samples-1-b.tiff` | 13.6 MB | 1782 x 1329, RGB 16-bit, 800 dpi | 1 sample, second identical scan |
-| `samples-1.tiff` | 13.6 MB | 1782 x 1329, RGB 16-bit, 800 dpi | 1 sample, first scan |
-| `samples-2-b.tiff` | 13.6 MB | 1782 x 1329, RGB 16-bit, 800 dpi | 2 samples, second identical scan |
-| `samples-2.tiff` | 13.6 MB | 1782 x 1329, RGB 16-bit, 800 dpi | 2 samples, first scan |
-| `tnoise.py` | 1.3 KB |  | the temporal noise measurement used for the table |
+| `samples-1-b.tiff` | 10.9 MB | 1782 x 1329, RGB 16-bit, 800 dpi | 1 sample, second identical scan |
+| `samples-1.tiff` | 10.9 MB | 1782 x 1329, RGB 16-bit, 800 dpi | 1 sample, first scan |
+| `samples-2-b.tiff` | 10.9 MB | 1782 x 1329, RGB 16-bit, 800 dpi | 2 samples, second identical scan |
+| `samples-2.tiff` | 10.9 MB | 1782 x 1329, RGB 16-bit, 800 dpi | 2 samples, first scan |
+| `tnoise.py` | 1.9 KB |  | the temporal noise measurement used for the table |
 <!-- /files -->

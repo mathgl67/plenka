@@ -87,20 +87,21 @@ derived/contact-escil-66b6b14.png: contact sheet of the 12 positives
 <!-- files -->
 | File | Size | Image | Content |
 |---|---|---|---|
-| `roll1-01.tiff` | 15.9 MB | 3424 x 2432, gray 16-bit, 3200 dpi | frame scan, 3200 dpi linear gray: **the sample to keep** |
-| `roll1-02.tiff` | 16.1 MB | 3424 x 2464, gray 16-bit, 3200 dpi | frame scan, 3200 dpi linear gray: **the sample to keep** |
-| `roll1-03.tiff` | 16.3 MB | 3424 x 2495, gray 16-bit, 3200 dpi | frame scan, 3200 dpi linear gray: **the sample to keep** |
-| `roll1-04.tiff` | 15.9 MB | 3424 x 2432, gray 16-bit, 3200 dpi | frame scan, 3200 dpi linear gray: **the sample to keep** |
-| `roll1-05.tiff` | 15.9 MB | 3424 x 2432, gray 16-bit, 3200 dpi | frame scan, 3200 dpi linear gray: **the sample to keep** |
-| `roll1-06.tiff` | 16.1 MB | 3424 x 2464, gray 16-bit, 3200 dpi | frame scan, 3200 dpi linear gray: **the sample to keep** |
-| `roll1-07.tiff` | 16.1 MB | 3424 x 2464, gray 16-bit, 3200 dpi | frame scan, 3200 dpi linear gray: **the sample to keep** |
-| `roll1-08.tiff` | 15.9 MB | 3424 x 2432, gray 16-bit, 3200 dpi | frame scan, 3200 dpi linear gray: **the sample to keep** |
-| `roll1-09.tiff` | 16.1 MB | 3424 x 2464, gray 16-bit, 3200 dpi | frame scan, 3200 dpi linear gray: **the sample to keep** |
-| `roll1-10.tiff` | 16.1 MB | 3424 x 2464, gray 16-bit, 3200 dpi | frame scan, 3200 dpi linear gray: **the sample to keep** |
-| `roll1-11.tiff` | 16.1 MB | 3424 x 2464, gray 16-bit, 3200 dpi | frame scan, 3200 dpi linear gray: **the sample to keep** |
-| `roll1-12.tiff` | 14.6 MB | 3424 x 2240, gray 16-bit, 3200 dpi | frame scan, 3200 dpi linear gray: **the sample to keep** |
-| `roll1-preview-frames.tiff` | 558.5 KB | 590 x 969, gray 8-bit, 100 dpi | preview with the detected strips (gray) and frames (white) |
-| `roll1-preview.tiff` | 1.1 MB | 590 x 969, gray 16-bit, 100 dpi | preview of area 1, 100 dpi gray 16-bit linear |
+| `plenka.toml` | 100 B |  |  |
+| `roll1-01.tiff` | 11.0 MB | 3424 x 2432, gray 16-bit, 3200 dpi | frame scan, 3200 dpi linear gray: **the sample to keep** |
+| `roll1-02.tiff` | 11.2 MB | 3424 x 2464, gray 16-bit, 3200 dpi | frame scan, 3200 dpi linear gray: **the sample to keep** |
+| `roll1-03.tiff` | 11.7 MB | 3424 x 2495, gray 16-bit, 3200 dpi | frame scan, 3200 dpi linear gray: **the sample to keep** |
+| `roll1-04.tiff` | 12.2 MB | 3424 x 2432, gray 16-bit, 3200 dpi | frame scan, 3200 dpi linear gray: **the sample to keep** |
+| `roll1-05.tiff` | 11.5 MB | 3424 x 2432, gray 16-bit, 3200 dpi | frame scan, 3200 dpi linear gray: **the sample to keep** |
+| `roll1-06.tiff` | 12.5 MB | 3424 x 2464, gray 16-bit, 3200 dpi | frame scan, 3200 dpi linear gray: **the sample to keep** |
+| `roll1-07.tiff` | 12.2 MB | 3424 x 2464, gray 16-bit, 3200 dpi | frame scan, 3200 dpi linear gray: **the sample to keep** |
+| `roll1-08.tiff` | 11.7 MB | 3424 x 2432, gray 16-bit, 3200 dpi | frame scan, 3200 dpi linear gray: **the sample to keep** |
+| `roll1-09.tiff` | 12.3 MB | 3424 x 2464, gray 16-bit, 3200 dpi | frame scan, 3200 dpi linear gray: **the sample to keep** |
+| `roll1-10.tiff` | 11.8 MB | 3424 x 2464, gray 16-bit, 3200 dpi | frame scan, 3200 dpi linear gray: **the sample to keep** |
+| `roll1-11.tiff` | 11.8 MB | 3424 x 2464, gray 16-bit, 3200 dpi | frame scan, 3200 dpi linear gray: **the sample to keep** |
+| `roll1-12.tiff` | 10.5 MB | 3424 x 2240, gray 16-bit, 3200 dpi | frame scan, 3200 dpi linear gray: **the sample to keep** |
+| `roll1-preview-frames.tiff` | 132.9 KB | 590 x 969, gray 8-bit, 100 dpi | preview with the detected strips (gray) and frames (white) |
+| `roll1-preview.tiff` | 763.1 KB | 590 x 969, gray 16-bit, 100 dpi | preview of area 1, 100 dpi gray 16-bit linear |
 | `derived/contact-escil-66b6b14.png` | 755.5 KB | 1836 x 852, gray 8-bit PNG | contact sheet of the 12 positives |
 | `derived/roll1-01-positive.jpg` | 757.1 KB |  | positive, JPEG quality 92, gray, from the command above |
 | `derived/roll1-02-positive.jpg` | 870.1 KB |  | positive, JPEG quality 92, gray, from the command above |

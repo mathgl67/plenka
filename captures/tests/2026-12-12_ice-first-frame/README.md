@@ -62,20 +62,20 @@ blob.png: crop x2: RGB / infrared / mask, used to tune the detection (holder edg
 | File | Size | Image | Content |
 |---|---|---|---|
 | `blob.png` | 231.9 KB | 1800 x 440, RGB 8-bit PNG | crop x2: RGB / infrared / mask, used to tune the detection (holder edges, crosstalk) |
-| `c645-f1-ice600-ir.tiff` | 1.4 MB | 1398 x 1044, gray 8-bit, 600 dpi | its infrared pass, 8-bit |
-| `c645-f1-ice600.tiff` | 8.4 MB | 1398 x 1044, RGB 16-bit, 600 dpi | frame 1, 600 dpi, RGB 16-bit linear, film type negative: the RGB pass of the ICE sequence |
-| `c645-f1-pos-noice.tiff` | 8.4 MB | 1398 x 1044, RGB 16-bit, 600 dpi | positive without infrared cleaning (old renderer, no ICC) |
+| `c645-f1-ice600-ir.tiff` | 636.1 KB | 1398 x 1044, gray 8-bit, 600 dpi | its infrared pass, 8-bit |
+| `c645-f1-ice600.tiff` | 6.9 MB | 1398 x 1044, RGB 16-bit, 600 dpi | frame 1, 600 dpi, RGB 16-bit linear, film type negative: the RGB pass of the ICE sequence |
+| `c645-f1-pos-noice.tiff` | 6.9 MB | 1398 x 1044, RGB 16-bit, 600 dpi | positive without infrared cleaning (old renderer, no ICC) |
 | `c645-f1-pos.png` | 968.0 KB | 839 x 626, RGB 8-bit PNG | the cleaned positive, viewable |
-| `c645-f1-pos.tiff` | 8.4 MB | 1398 x 1044, RGB 16-bit, 600 dpi | positive with infrared cleaning (old renderer, no ICC) |
+| `c645-f1-pos.tiff` | 7.0 MB | 1398 x 1044, RGB 16-bit, 600 dpi | positive with infrared cleaning (old renderer, no ICC) |
 | `c645-f1-rgb-ir.png` | 881.6 KB | 1398 x 522, RGB 8-bit PNG | RGB (auto-levelled) and infrared side by side, 50% |
 | `c645-frames.png` | 74.2 KB | 413 x 678, gray 8-bit PNG | the same, viewable |
-| `c645-frames.tiff` | 558.5 KB | 590 x 969, gray 8-bit, 100 dpi | frame detection on the preview (strip gray, frames white) |
-| `c645-preview-neg.tiff` | 3.3 MB | 590 x 969, RGB 16-bit, 100 dpi | same preview with film type negative (per-channel exposure), to compare the two |
+| `c645-frames.tiff` | 146.0 KB | 590 x 969, gray 8-bit, 100 dpi | frame detection on the preview (strip gray, frames white) |
+| `c645-preview-neg.tiff` | 1.4 MB | 590 x 969, RGB 16-bit, 100 dpi | same preview with film type negative (per-channel exposure), to compare the two |
 | `c645-preview.png` | 426.4 KB | 590 x 969, RGB 8-bit PNG | the same, viewable |
-| `c645-preview.tiff` | 3.3 MB | 590 x 969, RGB 16-bit, 100 dpi | preview of area 1, RGB 16-bit linear, 100 dpi, film type positive (raw) |
+| `c645-preview.tiff` | 1.3 MB | 590 x 969, RGB 16-bit, 100 dpi | preview of area 1, RGB 16-bit linear, 100 dpi, film type positive (raw) |
 | `ice-crop.png` | 1.0 MB | 1470 x 525, RGB 8-bit PNG | crop: without cleaning / with cleaning / infrared |
 | `ice-mask.png` | 20.7 KB | 699 x 522, gray 8-bit PNG | the mask at 50% |
-| `ice-mask.tiff` | 1.4 MB | 1398 x 1044, gray 8-bit, 600 dpi | the defect mask found in the infrared (white = repaired), dumped with ESCIL_ICE_MASK |
+| `ice-mask.tiff` | 9.6 KB | 1398 x 1044, gray 8-bit, 600 dpi | the defect mask found in the infrared (white = repaired), dumped with ESCIL_ICE_MASK |
 <!-- /files -->
 
 ## What was learned

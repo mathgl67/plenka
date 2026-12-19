@@ -21,7 +21,7 @@ first-scan-preview.png: the same at 50%
 <!-- files -->
 | File | Size | Image | Content |
 |---|---|---|---|
-| `first-scan-150.tiff` | 6.4 MB | 1275 x 1755, RGB 8-bit, 150 dpi | the scan, RGB 8-bit, gamma 1.8, whole flatbed |
+| `first-scan-150.tiff` | 1.4 MB | 1275 x 1755, RGB 8-bit, 150 dpi | the scan, RGB 8-bit, gamma 1.8, whole flatbed |
 | `first-scan-preview.png` | 334.1 KB | 638 x 878, RGB 8-bit PNG | the same at 50% |
 <!-- /files -->
 

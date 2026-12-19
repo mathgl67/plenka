@@ -94,3 +94,11 @@ The file tables in the READMEs are filled by `python3 -I filetable.py`
 `SHA256SUMS` holds the checksums of every data file as of 2026-12-13,
 of the HP5 roll of 2026-12-14 and of `dumps/`.
 Check with `sha256sum -c SHA256SUMS` after a copy or a restore.
+
+On 2026-12-19 the uncompressed TIFFs (434 files, those plenka wrote and
+the uncompressed others with one image) were recompressed without loss:
+Deflate with the horizontal predictor, every tag kept byte for byte, the
+pixels checked identical before each file was replaced (19.95 GB down to
+14.75 GB). The checksums above were updated to the compressed files.
+VueScan's compressed files and its multi-image TIFFs were left as they
+were.

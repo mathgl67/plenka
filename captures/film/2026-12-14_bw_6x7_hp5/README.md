@@ -76,24 +76,24 @@ positives/*-contact.pdf: contact sheet of the same export
 <!-- files -->
 | File | Size | Image | Content |
 |---|---|---|---|
-| `2026-12-14_bw_6x7_hp5-01.tiff` | 71.9 MB | 5592 x 6744, gray 16-bit, 2400 dpi | frame scan, linear gray, mirror image: **the sample to keep** |
-| `2026-12-14_bw_6x7_hp5-02.tiff` | 72.4 MB | 5592 x 6792, gray 16-bit, 2400 dpi | frame scan, linear gray, mirror image: **the sample to keep** |
-| `2026-12-14_bw_6x7_hp5-03.tiff` | 70.1 MB | 5592 x 6575, gray 16-bit, 2400 dpi | frame scan, linear gray, mirror image: **the sample to keep** |
-| `2026-12-14_bw_6x7_hp5-04.tiff` | 70.7 MB | 5592 x 6624, gray 16-bit, 2400 dpi | frame scan, linear gray, mirror image: **the sample to keep** |
-| `2026-12-14_bw_6x7_hp5-05.tiff` | 73.0 MB | 5592 x 6840, gray 16-bit, 2400 dpi | frame scan, linear gray, mirror image: **the sample to keep** |
-| `2026-12-14_bw_6x7_hp5-06.tiff` | 71.9 MB | 5592 x 6744, gray 16-bit, 2400 dpi | frame scan, linear gray, mirror image: **the sample to keep** |
-| `2026-12-14_bw_6x7_hp5-07.tiff` | 72.7 MB | 5592 x 6816, gray 16-bit, 2400 dpi | frame scan, linear gray, mirror image: **the sample to keep** |
-| `2026-12-14_bw_6x7_hp5-08.tiff` | 73.0 MB | 5592 x 6840, gray 16-bit, 2400 dpi | frame scan, linear gray, mirror image: **the sample to keep** |
-| `2026-12-14_bw_6x7_hp5-09.tiff` | 71.2 MB | 5592 x 6671, gray 16-bit, 2400 dpi | frame scan, linear gray, mirror image: **the sample to keep** |
-| `2026-12-14_bw_6x7_hp5-10.tiff` | 73.0 MB | 5616 x 6816, gray 16-bit, 2400 dpi | frame scan, linear gray, mirror image: **the sample to keep** |
-| `2026-12-14_bw_6x7_hp5-preview-04-frames.tiff` | 558.5 KB | 590 x 969, gray 8-bit, 100 dpi | preview with the detected strip (gray) and frames (white) |
-| `2026-12-14_bw_6x7_hp5-preview-04.tiff` | 1.1 MB | 590 x 969, gray 16-bit, 100 dpi | preview of the holder for the batch from that frame on, 100 dpi gray 16-bit linear |
-| `2026-12-14_bw_6x7_hp5-preview-07-frames.tiff` | 558.5 KB | 590 x 969, gray 8-bit, 100 dpi | preview with the detected strip (gray) and frames (white) |
-| `2026-12-14_bw_6x7_hp5-preview-07.tiff` | 1.1 MB | 590 x 969, gray 16-bit, 100 dpi | preview of the holder for the batch from that frame on, 100 dpi gray 16-bit linear |
-| `2026-12-14_bw_6x7_hp5-preview-10-frames.tiff` | 558.5 KB | 590 x 969, gray 8-bit, 100 dpi | preview with the detected strip (gray) and frames (white) |
-| `2026-12-14_bw_6x7_hp5-preview-10.tiff` | 1.1 MB | 590 x 969, gray 16-bit, 100 dpi | preview of the holder for the batch from that frame on, 100 dpi gray 16-bit linear |
-| `2026-12-14_bw_6x7_hp5-preview-frames.tiff` | 558.5 KB | 590 x 969, gray 8-bit, 100 dpi | preview with the detected strip (gray) and frames (white) |
-| `2026-12-14_bw_6x7_hp5-preview.tiff` | 1.1 MB | 590 x 969, gray 16-bit, 100 dpi | preview of the holder for frames 1-3, 100 dpi gray 16-bit linear |
+| `2026-12-14_bw_6x7_hp5-01.tiff` | 61.5 MB | 5592 x 6744, gray 16-bit, 2400 dpi | frame scan, linear gray, mirror image: **the sample to keep** |
+| `2026-12-14_bw_6x7_hp5-02.tiff` | 58.0 MB | 5592 x 6792, gray 16-bit, 2400 dpi | frame scan, linear gray, mirror image: **the sample to keep** |
+| `2026-12-14_bw_6x7_hp5-03.tiff` | 55.8 MB | 5592 x 6575, gray 16-bit, 2400 dpi | frame scan, linear gray, mirror image: **the sample to keep** |
+| `2026-12-14_bw_6x7_hp5-04.tiff` | 58.7 MB | 5592 x 6624, gray 16-bit, 2400 dpi | frame scan, linear gray, mirror image: **the sample to keep** |
+| `2026-12-14_bw_6x7_hp5-05.tiff` | 62.4 MB | 5592 x 6840, gray 16-bit, 2400 dpi | frame scan, linear gray, mirror image: **the sample to keep** |
+| `2026-12-14_bw_6x7_hp5-06.tiff` | 54.7 MB | 5592 x 6744, gray 16-bit, 2400 dpi | frame scan, linear gray, mirror image: **the sample to keep** |
+| `2026-12-14_bw_6x7_hp5-07.tiff` | 56.8 MB | 5592 x 6816, gray 16-bit, 2400 dpi | frame scan, linear gray, mirror image: **the sample to keep** |
+| `2026-12-14_bw_6x7_hp5-08.tiff` | 57.0 MB | 5592 x 6840, gray 16-bit, 2400 dpi | frame scan, linear gray, mirror image: **the sample to keep** |
+| `2026-12-14_bw_6x7_hp5-09.tiff` | 56.2 MB | 5592 x 6671, gray 16-bit, 2400 dpi | frame scan, linear gray, mirror image: **the sample to keep** |
+| `2026-12-14_bw_6x7_hp5-10.tiff` | 56.5 MB | 5616 x 6816, gray 16-bit, 2400 dpi | frame scan, linear gray, mirror image: **the sample to keep** |
+| `2026-12-14_bw_6x7_hp5-preview-04-frames.tiff` | 182.3 KB | 590 x 969, gray 8-bit, 100 dpi | preview with the detected strip (gray) and frames (white) |
+| `2026-12-14_bw_6x7_hp5-preview-04.tiff` | 529.9 KB | 590 x 969, gray 16-bit, 100 dpi | preview of the holder for the batch from that frame on, 100 dpi gray 16-bit linear |
+| `2026-12-14_bw_6x7_hp5-preview-07-frames.tiff` | 173.3 KB | 590 x 969, gray 8-bit, 100 dpi | preview with the detected strip (gray) and frames (white) |
+| `2026-12-14_bw_6x7_hp5-preview-07.tiff` | 519.5 KB | 590 x 969, gray 16-bit, 100 dpi | preview of the holder for the batch from that frame on, 100 dpi gray 16-bit linear |
+| `2026-12-14_bw_6x7_hp5-preview-10-frames.tiff` | 92.3 KB | 590 x 969, gray 8-bit, 100 dpi | preview with the detected strip (gray) and frames (white) |
+| `2026-12-14_bw_6x7_hp5-preview-10.tiff` | 307.4 KB | 590 x 969, gray 16-bit, 100 dpi | preview of the holder for the batch from that frame on, 100 dpi gray 16-bit linear |
+| `2026-12-14_bw_6x7_hp5-preview-frames.tiff` | 183.2 KB | 590 x 969, gray 8-bit, 100 dpi | preview with the detected strip (gray) and frames (white) |
+| `2026-12-14_bw_6x7_hp5-preview.tiff` | 533.4 KB | 590 x 969, gray 16-bit, 100 dpi | preview of the holder for frames 1-3, 100 dpi gray 16-bit linear |
 | `plenka.toml` | 598 B |  | the roll's settings, as the interface saved them |
 | `.plenka/history/2026-12-14_11-56-59/plenka.toml` | 598 B |  | the interface's history of plenka.toml |
 | `.plenka/history/2026-12-14_11-56-59/version.toml` | 77 B |  | the interface's history of plenka.toml |

@@ -99,23 +99,23 @@ tpu1-frames.png: the same at 70%
 |---|---|---|---|
 | `area1-vs-area2-crop.png` | 190.9 KB | 1200 x 400, gray 8-bit PNG | the two crops side by side, normalised: area 2 is visibly softer |
 | `focus-0-crop.png` | 86.6 KB | 600 x 400, gray 8-bit PNG | crop of focus-0 (area 1) |
-| `focus-0.tiff` | 9.9 MB | 3600 x 1436, gray 16-bit, 2400 dpi | frame 1 patch at 2400 dpi with --focus 0/1/2/3 mm (old ESC p mapping) |
-| `focus-1.tiff` | 9.9 MB | 3600 x 1436, gray 16-bit, 2400 dpi | frame 1 patch at 2400 dpi with --focus 0/1/2/3 mm (old ESC p mapping) |
-| `focus-2.tiff` | 9.9 MB | 3600 x 1436, gray 16-bit, 2400 dpi | frame 1 patch at 2400 dpi with --focus 0/1/2/3 mm (old ESC p mapping) |
-| `focus-3.tiff` | 9.9 MB | 3600 x 1436, gray 16-bit, 2400 dpi | frame 1 patch at 2400 dpi with --focus 0/1/2/3 mm (old ESC p mapping) |
+| `focus-0.tiff` | 8.4 MB | 3600 x 1436, gray 16-bit, 2400 dpi | frame 1 patch at 2400 dpi with --focus 0/1/2/3 mm (old ESC p mapping) |
+| `focus-1.tiff` | 8.4 MB | 3600 x 1436, gray 16-bit, 2400 dpi | frame 1 patch at 2400 dpi with --focus 0/1/2/3 mm (old ESC p mapping) |
+| `focus-2.tiff` | 8.4 MB | 3600 x 1436, gray 16-bit, 2400 dpi | frame 1 patch at 2400 dpi with --focus 0/1/2/3 mm (old ESC p mapping) |
+| `focus-3.tiff` | 8.4 MB | 3600 x 1436, gray 16-bit, 2400 dpi | frame 1 patch at 2400 dpi with --focus 0/1/2/3 mm (old ESC p mapping) |
 | `focus-area2-crop.png` | 78.1 KB | 600 x 400, gray 8-bit PNG | same crop of focus-area2 (area 2) |
-| `focus-area2.tiff` | 9.9 MB | 3600 x 1436, gray 16-bit, 2400 dpi | same patch through area 2 (--source tpu2, now glass) |
+| `focus-area2.tiff` | 8.3 MB | 3600 x 1436, gray 16-bit, 2400 dpi | same patch through area 2 (--source tpu2, now glass) |
 | `focus-crop-100pct.png` | 141.5 KB | 700 x 450, gray 8-bit PNG | 100% crop of focus-0, negated |
-| `focus-exact-0.tiff` | 9.9 MB | 3600 x 1436, gray 16-bit, 2400 dpi | same patch with --focus 0 / 2.5 mm (ESC p 0x40 / 0x59) |
-| `focus-exact-2.5.tiff` | 9.9 MB | 3600 x 1436, gray 16-bit, 2400 dpi | same patch with --focus 0 / 2.5 mm (ESC p 0x40 / 0x59) |
-| `tpu-preview-200-48bit.tiff` | 13.1 MB | 1180 x 1939, RGB 16-bit, 200 dpi | first holder preview, area 1, RGB 16-bit linear at 200 dpi |
+| `focus-exact-0.tiff` | 8.4 MB | 3600 x 1436, gray 16-bit, 2400 dpi | same patch with --focus 0 / 2.5 mm (ESC p 0x40 / 0x59) |
+| `focus-exact-2.5.tiff` | 8.4 MB | 3600 x 1436, gray 16-bit, 2400 dpi | same patch with --focus 0 / 2.5 mm (ESC p 0x40 / 0x59) |
+| `tpu-preview-200-48bit.tiff` | 5.3 MB | 1180 x 1939, RGB 16-bit, 200 dpi | first holder preview, area 1, RGB 16-bit linear at 200 dpi |
 | `tpu-preview.png` | 439.8 KB | 590 x 970, RGB 8-bit PNG | the same, gamma 2.2, 50% |
 | `tpu-strip-positive.png` | 255.3 KB | 460 x 1200, gray 8-bit PNG | the strip negated (quick look, ImageMagick) |
 | `tpu1-frames.png` | 80.8 KB | 413 x 678, gray 8-bit PNG | the same at 70% |
-| `tpu1-frames.tiff` | 558.5 KB | 590 x 969, gray 8-bit, 100 dpi | first frame detection on the area 1 preview (190f48a): strip gray, frames white |
+| `tpu1-frames.tiff` | 162.2 KB | 590 x 969, gray 8-bit, 100 dpi | first frame detection on the area 1 preview (190f48a): strip gray, frames white |
 | `tpu1-preview-100.png` | 163.6 KB | 590 x 969, gray 8-bit PNG | tpu1 preview, gamma 2.2 |
-| `tpu1-preview-100.tiff` | 1.1 MB | 590 x 969, gray 16-bit, 100 dpi | whole area 1 at 100 dpi, gray 16-bit linear |
+| `tpu1-preview-100.tiff` | 510.9 KB | 590 x 969, gray 16-bit, 100 dpi | whole area 1 at 100 dpi, gray 16-bit linear |
 | `tpu1-vs-tpu2.png` | 131.1 KB | 845 x 600, gray 8-bit PNG | the two previews side by side |
 | `tpu2-preview-100.png` | 290.5 KB | 800 x 1000, gray 8-bit PNG | tpu2 preview, gamma 2.2 |
-| `tpu2-preview-100.tiff` | 1.5 MB | 800 x 1000, gray 16-bit, 100 dpi | whole area 2 at 100 dpi, gray 16-bit linear (larger, offset area) |
+| `tpu2-preview-100.tiff` | 808.4 KB | 800 x 1000, gray 16-bit, 100 dpi | whole area 2 at 100 dpi, gray 16-bit linear (larger, offset area) |
 <!-- /files -->

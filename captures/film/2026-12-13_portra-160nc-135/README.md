@@ -108,44 +108,44 @@ derived/contact-escil-d644bdd.png: contact sheet of the 18 positives
 <!-- files -->
 | File | Size | Image | Content |
 |---|---|---|---|
-| `portra160-01-ir.tiff` | 14.6 MB | 3200 x 4800, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
-| `portra160-01.tiff` | 87.9 MB | 3200 x 4800, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
-| `portra160-02-ir.tiff` | 14.7 MB | 3200 x 4832, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
-| `portra160-02.tiff` | 88.5 MB | 3200 x 4832, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
-| `portra160-03-ir.tiff` | 14.8 MB | 3200 x 4864, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
-| `portra160-03.tiff` | 89.1 MB | 3200 x 4864, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
-| `portra160-04-ir.tiff` | 14.7 MB | 3200 x 4832, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
-| `portra160-04.tiff` | 88.5 MB | 3200 x 4832, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
-| `portra160-05-ir.tiff` | 14.8 MB | 3200 x 4864, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
-| `portra160-05.tiff` | 89.1 MB | 3200 x 4864, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
-| `portra160-06-ir.tiff` | 14.6 MB | 3200 x 4768, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
-| `portra160-06.tiff` | 87.3 MB | 3200 x 4768, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
-| `portra160-07-ir.tiff` | 14.8 MB | 3200 x 4864, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
-| `portra160-07.tiff` | 89.1 MB | 3200 x 4864, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
-| `portra160-08-ir.tiff` | 14.8 MB | 3200 x 4864, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
-| `portra160-08.tiff` | 89.1 MB | 3200 x 4864, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
-| `portra160-09-ir.tiff` | 14.7 MB | 3200 x 4832, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
-| `portra160-09.tiff` | 88.5 MB | 3200 x 4832, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
-| `portra160-10-ir.tiff` | 14.7 MB | 3200 x 4832, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
-| `portra160-10.tiff` | 88.5 MB | 3200 x 4832, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
-| `portra160-11-ir.tiff` | 14.7 MB | 3200 x 4832, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
-| `portra160-11.tiff` | 88.5 MB | 3200 x 4832, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
-| `portra160-12-ir.tiff` | 14.4 MB | 3200 x 4703, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
-| `portra160-12.tiff` | 86.1 MB | 3200 x 4703, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
-| `portra160-13-ir.tiff` | 14.6 MB | 3200 x 4800, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
-| `portra160-13.tiff` | 87.9 MB | 3200 x 4800, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
-| `portra160-14-ir.tiff` | 14.8 MB | 3200 x 4864, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
-| `portra160-14.tiff` | 89.1 MB | 3200 x 4864, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
-| `portra160-15-ir.tiff` | 14.8 MB | 3200 x 4864, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
-| `portra160-15.tiff` | 89.1 MB | 3200 x 4864, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
-| `portra160-16-ir.tiff` | 14.8 MB | 3200 x 4864, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
-| `portra160-16.tiff` | 89.1 MB | 3200 x 4864, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
-| `portra160-17-ir.tiff` | 14.8 MB | 3200 x 4864, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
-| `portra160-17.tiff` | 89.1 MB | 3200 x 4864, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
-| `portra160-18-ir.tiff` | 14.6 MB | 3200 x 4768, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
-| `portra160-18.tiff` | 87.3 MB | 3200 x 4768, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
-| `portra160-preview-frames.tiff` | 558.5 KB | 590 x 969, gray 8-bit, 100 dpi | preview with the detected strips (gray) and frames (white) |
-| `portra160-preview.tiff` | 3.3 MB | 590 x 969, RGB 16-bit, 100 dpi | preview of area 1, 100 dpi RGB 16-bit linear, film type negative |
+| `portra160-01-ir.tiff` | 4.5 MB | 3200 x 4800, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
+| `portra160-01.tiff` | 66.5 MB | 3200 x 4800, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
+| `portra160-02-ir.tiff` | 4.5 MB | 3200 x 4832, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
+| `portra160-02.tiff` | 67.0 MB | 3200 x 4832, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
+| `portra160-03-ir.tiff` | 4.5 MB | 3200 x 4864, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
+| `portra160-03.tiff` | 63.8 MB | 3200 x 4864, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
+| `portra160-04-ir.tiff` | 4.5 MB | 3200 x 4832, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
+| `portra160-04.tiff` | 63.9 MB | 3200 x 4832, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
+| `portra160-05-ir.tiff` | 4.5 MB | 3200 x 4864, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
+| `portra160-05.tiff` | 67.3 MB | 3200 x 4864, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
+| `portra160-06-ir.tiff` | 4.4 MB | 3200 x 4768, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
+| `portra160-06.tiff` | 65.9 MB | 3200 x 4768, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
+| `portra160-07-ir.tiff` | 4.3 MB | 3200 x 4864, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
+| `portra160-07.tiff` | 60.3 MB | 3200 x 4864, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
+| `portra160-08-ir.tiff` | 4.4 MB | 3200 x 4864, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
+| `portra160-08.tiff` | 63.9 MB | 3200 x 4864, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
+| `portra160-09-ir.tiff` | 4.3 MB | 3200 x 4832, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
+| `portra160-09.tiff` | 62.7 MB | 3200 x 4832, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
+| `portra160-10-ir.tiff` | 4.3 MB | 3200 x 4832, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
+| `portra160-10.tiff` | 62.2 MB | 3200 x 4832, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
+| `portra160-11-ir.tiff` | 4.3 MB | 3200 x 4832, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
+| `portra160-11.tiff` | 65.4 MB | 3200 x 4832, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
+| `portra160-12-ir.tiff` | 4.2 MB | 3200 x 4703, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
+| `portra160-12.tiff` | 60.6 MB | 3200 x 4703, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
+| `portra160-13-ir.tiff` | 4.5 MB | 3200 x 4800, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
+| `portra160-13.tiff` | 62.8 MB | 3200 x 4800, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
+| `portra160-14-ir.tiff` | 4.6 MB | 3200 x 4864, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
+| `portra160-14.tiff` | 65.5 MB | 3200 x 4864, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
+| `portra160-15-ir.tiff` | 4.5 MB | 3200 x 4864, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
+| `portra160-15.tiff` | 64.0 MB | 3200 x 4864, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
+| `portra160-16-ir.tiff` | 4.5 MB | 3200 x 4864, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
+| `portra160-16.tiff` | 64.6 MB | 3200 x 4864, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
+| `portra160-17-ir.tiff` | 4.5 MB | 3200 x 4864, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
+| `portra160-17.tiff` | 65.1 MB | 3200 x 4864, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
+| `portra160-18-ir.tiff` | 4.4 MB | 3200 x 4768, gray 8-bit, 3200 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
+| `portra160-18.tiff` | 61.3 MB | 3200 x 4768, RGB 16-bit, 3200 dpi | frame scan, 3200 dpi linear RGB: **the sample to keep** |
+| `portra160-preview-frames.tiff` | 234.6 KB | 590 x 969, gray 8-bit, 100 dpi | preview with the detected strips (gray) and frames (white) |
+| `portra160-preview.tiff` | 2.1 MB | 590 x 969, RGB 16-bit, 100 dpi | preview of area 1, 100 dpi RGB 16-bit linear, film type negative |
 | `derived/contact-escil-d644bdd.png` | 2.9 MB | 2484 x 1242, RGB 8-bit PNG | contact sheet of the 18 positives |
 | `derived/portra160-01-positive.jpg` | 3.6 MB |  | positive, JPEG quality 92, sRGB, from the command above (escil d644bdd) |
 | `derived/portra160-02-positive.jpg` | 3.5 MB |  | positive, JPEG quality 92, sRGB, from the command above (escil d644bdd) |

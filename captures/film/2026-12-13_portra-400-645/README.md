@@ -85,22 +85,23 @@ derived/contact-escil-5944908.png: the four frames as converted by escil 5944908
 <!-- files -->
 | File | Size | Image | Content |
 |---|---|---|---|
-| `portra-01-ir.tiff` | 22.5 MB | 5592 x 4223, gray 8-bit, 2400 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
-| `portra-01.tiff` | 135.1 MB | 5592 x 4223, RGB 16-bit, 2400 dpi | frame scan, linear RGB, mirror image: **the sample to keep** |
-| `portra-02-ir.tiff` | 22.5 MB | 5592 x 4223, gray 8-bit, 2400 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
-| `portra-02.tiff` | 135.1 MB | 5592 x 4223, RGB 16-bit, 2400 dpi | frame scan, linear RGB, mirror image: **the sample to keep** |
-| `portra-03-ir.tiff` | 22.5 MB | 5592 x 4223, gray 8-bit, 2400 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
-| `portra-03.tiff` | 135.1 MB | 5592 x 4223, RGB 16-bit, 2400 dpi | frame scan, linear RGB, mirror image: **the sample to keep** |
-| `portra-04-ir.tiff` | 22.4 MB | 5592 x 4200, gray 8-bit, 2400 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
-| `portra-04.tiff` | 134.4 MB | 5592 x 4200, RGB 16-bit, 2400 dpi | frame scan, linear RGB, mirror image: **the sample to keep** |
-| `portra-preview-frames.tiff` | 558.5 KB | 590 x 969, gray 8-bit, 100 dpi | preview with the detected strip (gray) and frames (white) |
-| `portra-preview.tiff` | 3.3 MB | 590 x 969, RGB 16-bit, 100 dpi | preview of area 1, 100 dpi RGB 16-bit linear, film type negative |
+| `portra-01-ir.tiff` | 9.4 MB | 5592 x 4223, gray 8-bit, 2400 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
+| `portra-01.tiff` | 92.7 MB | 5592 x 4223, RGB 16-bit, 2400 dpi | frame scan, linear RGB, mirror image: **the sample to keep** |
+| `portra-02-ir.tiff` | 9.3 MB | 5592 x 4223, gray 8-bit, 2400 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
+| `portra-02.tiff` | 91.7 MB | 5592 x 4223, RGB 16-bit, 2400 dpi | frame scan, linear RGB, mirror image: **the sample to keep** |
+| `portra-03-ir.tiff` | 9.3 MB | 5592 x 4223, gray 8-bit, 2400 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
+| `portra-03.tiff` | 96.4 MB | 5592 x 4223, RGB 16-bit, 2400 dpi | frame scan, linear RGB, mirror image: **the sample to keep** |
+| `portra-04-ir.tiff` | 9.1 MB | 5592 x 4200, gray 8-bit, 2400 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
+| `portra-04.tiff` | 95.8 MB | 5592 x 4200, RGB 16-bit, 2400 dpi | frame scan, linear RGB, mirror image: **the sample to keep** |
+| `portra-preview-frames.tiff` | 121.1 KB | 590 x 969, gray 8-bit, 100 dpi | preview with the detected strip (gray) and frames (white) |
+| `portra-preview.tiff` | 1.3 MB | 590 x 969, RGB 16-bit, 100 dpi | preview of area 1, 100 dpi RGB 16-bit linear, film type negative |
 | `derived/contact-escil-5944908.png` | 1.5 MB | 2400 x 600, RGB 8-bit PNG | the four frames as converted by escil 5944908 (2026-12-13) with the command above, no manual balance |
-| `derived/portra-01-positive.tiff` | 135.1 MB | 5592 x 4223, RGB 16-bit, 2400 dpi | `escil invert portra-0?.tiff --black 0.0006,0.0013,0.0019 --mirror --rotate 0,0,270,270 --balance 0.1,-0.15,0` (06c1401, roll analysis, before neutral midtones), sRGB ICC |
-| `derived/portra-02-positive.tiff` | 135.1 MB | 5592 x 4223, RGB 16-bit, 2400 dpi | `escil invert portra-0?.tiff --black 0.0006,0.0013,0.0019 --mirror --rotate 0,0,270,270 --balance 0.1,-0.15,0` (06c1401, roll analysis, before neutral midtones), sRGB ICC |
-| `derived/portra-03-positive.tiff` | 135.1 MB | 4223 x 5592, RGB 16-bit, 2400 dpi | `escil invert portra-0?.tiff --black 0.0006,0.0013,0.0019 --mirror --rotate 0,0,270,270 --balance 0.1,-0.15,0` (06c1401, roll analysis, before neutral midtones), sRGB ICC |
+| `derived/portra-01-positive.tiff` | 106.8 MB | 5592 x 4223, RGB 16-bit, 2400 dpi | `escil invert portra-0?.tiff --black 0.0006,0.0013,0.0019 --mirror --rotate 0,0,270,270 --balance 0.1,-0.15,0` (06c1401, roll analysis, before neutral midtones), sRGB ICC |
+| `derived/portra-02-positive.tiff` | 109.3 MB | 5592 x 4223, RGB 16-bit, 2400 dpi | `escil invert portra-0?.tiff --black 0.0006,0.0013,0.0019 --mirror --rotate 0,0,270,270 --balance 0.1,-0.15,0` (06c1401, roll analysis, before neutral midtones), sRGB ICC |
+| `derived/portra-03-positive.jpg` | 3.2 MB |  |  |
+| `derived/portra-03-positive.tiff` | 111.1 MB | 4223 x 5592, RGB 16-bit, 2400 dpi | `escil invert portra-0?.tiff --black 0.0006,0.0013,0.0019 --mirror --rotate 0,0,270,270 --balance 0.1,-0.15,0` (06c1401, roll analysis, before neutral midtones), sRGB ICC |
 | `derived/portra-04-positive.jpg` | 3.6 MB |  | JPEG copy of the frame 4 positive (made before escil wrote JPEG; carries escil's sRGB profile) |
-| `derived/portra-04-positive.tiff` | 134.4 MB | 4200 x 5592, RGB 16-bit, 2400 dpi | `escil invert portra-0?.tiff --black 0.0006,0.0013,0.0019 --mirror --rotate 0,0,270,270 --balance 0.1,-0.15,0` (06c1401, roll analysis, before neutral midtones), sRGB ICC |
+| `derived/portra-04-positive.tiff` | 111.7 MB | 4200 x 5592, RGB 16-bit, 2400 dpi | `escil invert portra-0?.tiff --black 0.0006,0.0013,0.0019 --mirror --rotate 0,0,270,270 --balance 0.1,-0.15,0` (06c1401, roll analysis, before neutral midtones), sRGB ICC |
 | `derived/portra-contact.png` | 1.1 MB | 1000 x 907, RGB 8-bit PNG | the four positives above |
 | `derived/portra-neutral-mids.png` | 1.2 MB | 1052 x 840, RGB 8-bit PNG | roll without / with neutral midtones (8c01d1f): the green-teal cast in the midtones goes |
 | `derived/portra-vs-vuescan.png` | 1.0 MB | 1230 x 820, RGB 8-bit PNG | escil positives vs VueScan's final TIFFs (auto levels) |

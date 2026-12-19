@@ -91,26 +91,26 @@ derived/contact-escil-5944908.png: the four frames as converted by escil 5944908
 <!-- files -->
 | File | Size | Image | Content |
 |---|---|---|---|
-| `ektar-01-ir.tiff` | 22.4 MB | 5592 x 4200, gray 8-bit, 2400 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
-| `ektar-01.tiff` | 134.4 MB | 5592 x 4200, RGB 16-bit, 2400 dpi | frame scan, linear RGB: **the sample to keep** |
-| `ektar-02-ir.tiff` | 22.4 MB | 5592 x 4200, gray 8-bit, 2400 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
-| `ektar-02.tiff` | 134.4 MB | 5592 x 4200, RGB 16-bit, 2400 dpi | frame scan, linear RGB: **the sample to keep** |
-| `ektar-03-ir.tiff` | 22.5 MB | 5592 x 4223, gray 8-bit, 2400 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
-| `ektar-03.tiff` | 135.1 MB | 5592 x 4223, RGB 16-bit, 2400 dpi | frame scan, linear RGB: **the sample to keep** |
-| `ektar-04-ir.tiff` | 22.4 MB | 5592 x 4200, gray 8-bit, 2400 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
-| `ektar-04.tiff` | 134.4 MB | 5592 x 4200, RGB 16-bit, 2400 dpi | frame scan, linear RGB: **the sample to keep** |
-| `ektar-preview-frames.tiff` | 558.5 KB | 590 x 969, gray 8-bit, 100 dpi | preview with the detected strip (gray) and frames (white) |
-| `ektar-preview.tiff` | 3.3 MB | 590 x 969, RGB 16-bit, 100 dpi | preview of area 1, 100 dpi RGB 16-bit linear, film type negative |
+| `ektar-01-ir.tiff` | 8.6 MB | 5592 x 4200, gray 8-bit, 2400 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
+| `ektar-01.tiff` | 100.8 MB | 5592 x 4200, RGB 16-bit, 2400 dpi | frame scan, linear RGB: **the sample to keep** |
+| `ektar-02-ir.tiff` | 8.7 MB | 5592 x 4200, gray 8-bit, 2400 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
+| `ektar-02.tiff` | 100.0 MB | 5592 x 4200, RGB 16-bit, 2400 dpi | frame scan, linear RGB: **the sample to keep** |
+| `ektar-03-ir.tiff` | 8.7 MB | 5592 x 4223, gray 8-bit, 2400 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
+| `ektar-03.tiff` | 97.7 MB | 5592 x 4223, RGB 16-bit, 2400 dpi | frame scan, linear RGB: **the sample to keep** |
+| `ektar-04-ir.tiff` | 8.6 MB | 5592 x 4200, gray 8-bit, 2400 dpi | infrared pass of the frame (Digital ICE), 8-bit: **keep with the scan** |
+| `ektar-04.tiff` | 99.6 MB | 5592 x 4200, RGB 16-bit, 2400 dpi | frame scan, linear RGB: **the sample to keep** |
+| `ektar-preview-frames.tiff` | 159.4 KB | 590 x 969, gray 8-bit, 100 dpi | preview with the detected strip (gray) and frames (white) |
+| `ektar-preview.tiff` | 1.4 MB | 590 x 969, RGB 16-bit, 100 dpi | preview of area 1, 100 dpi RGB 16-bit linear, film type negative |
 | `derived/auto-final.png` | 682.7 KB | 640 x 473, RGB 8-bit PNG | frame 1, escil c7767f7 (auto exposure + shoulder), same crop |
 | `derived/contact-escil-5944908.png` | 1.9 MB | 2400 x 600, RGB 8-bit PNG | the four frames as converted by escil 5944908 (2026-12-13) with the command above |
-| `derived/ektar-01-auto.tiff` | 134.4 MB | 5592 x 4200, RGB 16-bit, 2400 dpi | `escil invert ektar-NN.tiff --ir ektar-NN-ir.tiff --black 0.0008,0.0016,0.0023 --rotate 180` (c7767f7, first auto exposure + shoulder, per frame) |
-| `derived/ektar-01-positive.tiff` | 134.4 MB | 5592 x 4200, RGB 16-bit, 2400 dpi | written by the `scan-frames --invert` above (10b4106): per frame, white on the brightest highlight, no auto exposure, no ICC |
-| `derived/ektar-02-auto.tiff` | 134.4 MB | 5592 x 4200, RGB 16-bit, 2400 dpi | `escil invert ektar-NN.tiff --ir ektar-NN-ir.tiff --black 0.0008,0.0016,0.0023 --rotate 180` (c7767f7, first auto exposure + shoulder, per frame) |
-| `derived/ektar-02-positive.tiff` | 134.4 MB | 5592 x 4200, RGB 16-bit, 2400 dpi | written by the `scan-frames --invert` above (10b4106): per frame, white on the brightest highlight, no auto exposure, no ICC |
-| `derived/ektar-03-auto.tiff` | 135.1 MB | 5592 x 4223, RGB 16-bit, 2400 dpi | `escil invert ektar-NN.tiff --ir ektar-NN-ir.tiff --black 0.0008,0.0016,0.0023 --rotate 180` (c7767f7, first auto exposure + shoulder, per frame) |
-| `derived/ektar-03-positive.tiff` | 135.1 MB | 5592 x 4223, RGB 16-bit, 2400 dpi | written by the `scan-frames --invert` above (10b4106): per frame, white on the brightest highlight, no auto exposure, no ICC |
-| `derived/ektar-04-auto.tiff` | 134.4 MB | 5592 x 4200, RGB 16-bit, 2400 dpi | `escil invert ektar-NN.tiff --ir ektar-NN-ir.tiff --black 0.0008,0.0016,0.0023 --rotate 180` (c7767f7, first auto exposure + shoulder, per frame) |
-| `derived/ektar-04-positive.tiff` | 134.4 MB | 5592 x 4200, RGB 16-bit, 2400 dpi | written by the `scan-frames --invert` above (10b4106): per frame, white on the brightest highlight, no auto exposure, no ICC |
+| `derived/ektar-01-auto.tiff` | 105.5 MB | 5592 x 4200, RGB 16-bit, 2400 dpi | `escil invert ektar-NN.tiff --ir ektar-NN-ir.tiff --black 0.0008,0.0016,0.0023 --rotate 180` (c7767f7, first auto exposure + shoulder, per frame) |
+| `derived/ektar-01-positive.tiff` | 103.2 MB | 5592 x 4200, RGB 16-bit, 2400 dpi | written by the `scan-frames --invert` above (10b4106): per frame, white on the brightest highlight, no auto exposure, no ICC |
+| `derived/ektar-02-auto.tiff` | 101.3 MB | 5592 x 4200, RGB 16-bit, 2400 dpi | `escil invert ektar-NN.tiff --ir ektar-NN-ir.tiff --black 0.0008,0.0016,0.0023 --rotate 180` (c7767f7, first auto exposure + shoulder, per frame) |
+| `derived/ektar-02-positive.tiff` | 100.3 MB | 5592 x 4200, RGB 16-bit, 2400 dpi | written by the `scan-frames --invert` above (10b4106): per frame, white on the brightest highlight, no auto exposure, no ICC |
+| `derived/ektar-03-auto.tiff` | 102.0 MB | 5592 x 4223, RGB 16-bit, 2400 dpi | `escil invert ektar-NN.tiff --ir ektar-NN-ir.tiff --black 0.0008,0.0016,0.0023 --rotate 180` (c7767f7, first auto exposure + shoulder, per frame) |
+| `derived/ektar-03-positive.tiff` | 100.6 MB | 5592 x 4223, RGB 16-bit, 2400 dpi | written by the `scan-frames --invert` above (10b4106): per frame, white on the brightest highlight, no auto exposure, no ICC |
+| `derived/ektar-04-auto.tiff` | 101.2 MB | 5592 x 4200, RGB 16-bit, 2400 dpi | `escil invert ektar-NN.tiff --ir ektar-NN-ir.tiff --black 0.0008,0.0016,0.0023 --rotate 180` (c7767f7, first auto exposure + shoulder, per frame) |
+| `derived/ektar-04-positive.tiff` | 102.8 MB | 5592 x 4200, RGB 16-bit, 2400 dpi | written by the `scan-frames --invert` above (10b4106): per frame, white on the brightest highlight, no auto exposure, no ICC |
 | `derived/ektar-auto-contact.png` | 1.4 MB | 1006 x 758, RGB 8-bit PNG | the four `-auto` frames (c7767f7) |
 | `derived/ektar-contact.png` | 1.3 MB | 1006 x 758, RGB 8-bit PNG | the four `-positive` frames (10b4106) |
 | `derived/ektar-ice-crop.png` | 729.2 KB | 1400 x 450, RGB 8-bit PNG | crop of frame 4: without / with infrared cleaning |
