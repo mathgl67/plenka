@@ -628,4 +628,25 @@ mod tests {
         write(&pdf, tiles, &roll, None, ContactTurn::None, "plenka convert roll-*.tiff --contact sheet.pdf", &crate::progress::Stderr).unwrap();
         assert!(std::fs::read(&pdf).unwrap().starts_with(b"%PDF"));
     }
+
+    /// The header lists the roll's fields by group, the footer the days it
+    /// was scanned; a frame's filters and EI read as words; a long label is
+    /// cut short.
+    #[test]
+    fn the_roll_s_fields_and_each_frame_s() {
+        let roll = Roll::parse("camera = \"Pen F\"\nlenses = [\"38 mm\", \"25 mm\"]\nfilm = \"HP5\"\nei = 800\n[frames.2]\nfilters = [\"yellow\"]\nei = 1600\n[frames.1]\nnote = \"a very long note that goes on and on, well past what a frame's label holds under a small frame, line after line after line\"", "r").unwrap();
+        let mut tiles: Vec<Tile> = (0..2).map(|i| tile_at(i + 1, 125.0, None)).collect();
+        tiles[1].scanned = Some("2026:12:15 09:00:00".into());
+        let b = blocks(&roll, &tiles, "plenka convert", 1.0, 180.0);
+        let text = |blocks: &[(f64, Vec<Line>)]| blocks.iter().flat_map(|(_, ls)| ls.iter().flatten().map(|p| p.2.clone())).collect::<String>();
+        let header = text(&b.header);
+        assert!(header.contains("Pen F") && header.contains("38 mm, 25 mm") && header.contains("800"), "{header}");
+        let footer = text(&b.footer);
+        assert!(footer.contains("Scanned 2026-12-13 – 2026-12-15"), "{footer}");
+        let label = |i: usize| frame_label(&roll, &tiles[i], 20.0).iter().flat_map(|(_, l)| l.iter().map(|p| p.2.clone())).collect::<String>();
+        assert!(label(0).ends_with('…'), "{}", label(0));
+        assert!(label(1).contains("filter yellow") && label(1).contains("EI 1600"), "{}", label(1));
+        // 4 x 5 sheets: two to a row; longer, one.
+        assert_eq!((guess_per_row(125.0), guess_per_row(250.0)), (2, 1));
+    }
 }

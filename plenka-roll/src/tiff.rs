@@ -522,6 +522,10 @@ mod tests {
         // allocated for it.
         assert!(error((256, Val::Long(vec![200_000]))).contains("larger than the file"));
         assert!(error((257, Val::Long(vec![u32::MAX]))).contains("larger than the file"));
+        // The metadata reader refuses the same.
+        let d = crate::testutil::tmp_dir("tiff-bad");
+        std::fs::write(d.join("mm.tiff"), b"MM\0*\0\0\0\x08").unwrap();
+        assert!(read_meta(&d.join("mm.tiff")).unwrap_err().to_string().contains("little-endian"));
     }
 
     /// Several strips, SHORT offsets, resolution in centimetres: what other
