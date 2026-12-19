@@ -1,0 +1,250 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
+//! A frame read for conversion: cleaned, straightened, cut to its
+//! picture; and kept reduced for previews ([`Proxy`]).
+
+use super::{check, infrared_defects, picture_size, Dirt, Measured, RollAnalysis, RollFrame};
+use crate::imageops::{plane, to_gray};
+use crate::output::write_tiff;
+use crate::progress::Report;
+use crate::settings::{ConvertArgs, CropArg, RollFilm};
+use crate::tiff;
+use anyhow::{Context, Result};
+use plenka_epson::esci::job::{ColorFormat, Image};
+use rayon::prelude::*;
+use std::time::Instant;
+
+/// A frame read for conversion.
+#[derive(Clone)]
+pub struct Loaded {
+    /// The scan as read: its size after `--crop`; its pixels are in
+    /// `planes` (`data` is empty).
+    pub img: Image,
+    /// Linear planes, 1 or 3, after infrared cleaning.
+    pub planes: Vec<Vec<f32>>,
+    /// The infrared defects repaired, if any.
+    pub mask: Option<Vec<u8>>,
+    /// How dusty the frame is, when the infrared pass was measured here.
+    pub dirt: Option<Dirt>,
+    /// The borders found around the picture (`--crop auto`).
+    pub borders: Option<filmscan::crop::Borders>,
+    /// The lean corrected (`--deskew auto`).
+    pub skew: Option<filmscan::deskew::Skew>,
+}
+
+/// A frame's linear planes (1 or 3), after infrared cleaning when the frame
+/// has an infrared pass. `mask`: the defects found, so that a second load
+/// can repair them without detecting again.
+/// With `--crop auto`, the frame is cut to `picture` (the roll's
+/// placement), or else to the borders found on it alone.
+pub fn load_frame(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, picture: Option<filmscan::frames::Rect>, r: &dyn Report) -> Result<Loaded> {
+    Ok(crop_loaded(load_straight(f, a, mask, r)?, a, picture))
+}
+
+/// [`load_frame`] before the crop: cleaned, straightened, its borders
+/// measured.
+pub(super) fn load_straight(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, r: &dyn Report) -> Result<Loaded> {
+    let mut frame = load_whole(f, a, mask, r)?;
+    check(r)?;
+    frame.img.data = Vec::new();
+    let (w, h) = (frame.img.width as usize, frame.img.height as usize);
+    let black = a.black.unwrap_or([0.0; 3]);
+    let black = if frame.planes.len() == 1 { &[0.0f32][..] } else { &black[..] };
+    let film = match a.film {
+        RollFilm::Negative => filmscan::frames::Film::Negative,
+        RollFilm::Slide => filmscan::frames::Film::Positive,
+    };
+    if a.deskew == CropArg::Auto {
+        let dpi = frame.img.resolution as f64;
+        let skew = filmscan::deskew::measure(&refs(&frame.planes), w, h, dpi, black, film);
+        if !skew.is_straight() {
+            frame.planes = frame.planes.par_iter().map(|p| filmscan::deskew::straighten(p, w, h, skew)).collect();
+            frame.skew = Some(skew);
+        }
+        check(r)?;
+    }
+    if a.crop == CropArg::Auto {
+        frame.borders = Some(filmscan::crop::borders(&refs(&frame.planes), w, h, frame.img.resolution as f64, black, film));
+    }
+    Ok(frame)
+}
+
+/// `frame` cut to the picture set by hand (`--picture`), else to `picture`
+/// (`--crop auto`), or to the borders found on it alone.
+pub(super) fn crop_loaded(mut frame: Loaded, a: &ConvertArgs, picture: Option<filmscan::frames::Rect>) -> Loaded {
+    let (w, h) = (frame.img.width as usize, frame.img.height as usize);
+    let r = match (manual_picture(a, (w, h), frame.img.resolution as f64), a.crop, frame.borders) {
+        (Some(r), _, _) => r,
+        (None, CropArg::Auto, Some(b)) => picture.unwrap_or_else(|| b.place(picture_size(&[], a))),
+        _ => return frame,
+    };
+    if (r.width, r.height) != (w, h) {
+        frame.planes = frame.planes.par_iter().map(|p| filmscan::crop::crop_plane(p, w, r)).collect();
+        (frame.img.width, frame.img.height) = (r.width as u32, r.height as u32);
+    }
+    frame
+}
+
+/// The picture set by hand (`--picture`, mm), in the pixels of a scan of
+/// `size` at `dpi`, within it.
+pub fn manual_picture(a: &ConvertArgs, (w, h): (usize, usize), dpi: f64) -> Option<filmscan::frames::Rect> {
+    let (l, t, pw, ph) = a.picture?;
+    let px = |mm: f64| (mm / 25.4 * dpi).round().max(0.0) as usize;
+    let (x, y) = (px(l).min(w.saturating_sub(1)), px(t).min(h.saturating_sub(1)));
+    Some(filmscan::frames::Rect { x, y, width: px(pw).clamp(1, w - x), height: px(ph).clamp(1, h - y) })
+}
+
+/// A frame reduced for previews: cleaned and straightened, not cropped;
+/// what the rendering settings do not change.
+#[derive(Clone)]
+pub struct Proxy {
+    planes: Vec<Vec<f32>>,
+    width: usize,
+    height: usize,
+    /// The scan's size and resolution.
+    full: (usize, usize),
+    resolution: u32,
+}
+
+/// A [`Proxy`]'s reduced frame, whole.
+pub struct Whole<'a> {
+    pub planes: &'a [Vec<f32>],
+    pub width: usize,
+    pub height: usize,
+    /// The scan's width and height, and its resolution (dpi).
+    pub scan: (usize, usize),
+    pub resolution: u32,
+}
+
+impl Proxy {
+    /// `frame` (straightened, uncropped) reduced to a long edge of
+    /// `long_edge` pixels.
+    pub(super) fn new(frame: &Loaded, long_edge: usize) -> Proxy {
+        let (w, h) = (frame.img.width as usize, frame.img.height as usize);
+        let (nw, nh) = filmscan::resize::fit(w, h, long_edge);
+        let planes = frame.planes.iter().map(|p| if (nw, nh) == (w, h) { p.clone() } else { filmscan::resize::resample(p, w, h, nw, nh) }).collect();
+        Proxy { planes, width: nw, height: nh, full: (w, h), resolution: frame.img.resolution }
+    }
+
+    /// A copy reduced to a long edge of `long_edge` pixels (from this
+    /// one's; itself if it is no larger).
+    pub fn reduced(&self, long_edge: usize) -> Proxy {
+        let (nw, nh) = filmscan::resize::fit(self.width, self.height, long_edge);
+        if (nw, nh) == (self.width, self.height) {
+            return self.clone();
+        }
+        let planes = self.planes.iter().map(|p| filmscan::resize::resample(p, self.width, self.height, nw, nh)).collect();
+        Proxy { planes, width: nw, height: nh, ..*self }
+    }
+
+    /// Its long edge, pixels.
+    pub fn long_edge(&self) -> usize {
+        self.width.max(self.height)
+    }
+
+    /// Where the picture lies in the scan's pixels: set by hand in `a`
+    /// (`--picture`), else the roll's placement.
+    pub fn picture(&self, a: &ConvertArgs, roll: &RollAnalysis, m: &Measured) -> Option<filmscan::frames::Rect> {
+        manual_picture(a, self.full, self.resolution as f64).or_else(|| roll.picture(m))
+    }
+
+    /// The reduced frame, straightened and uncropped.
+    pub fn whole(&self) -> Whole<'_> {
+        Whole { planes: &self.planes, width: self.width, height: self.height, scan: self.full, resolution: self.resolution }
+    }
+
+    /// The frame to render, reduced: cut to `picture` (in the scan's
+    /// pixels, as [`RollAnalysis::picture`] gives it), whole without one.
+    /// Its resolution is the reduced one, so that what is set in
+    /// micrometres on the film (grain, sharpening, local tone) looks the
+    /// same as on the full render.
+    pub fn frame(&self, picture: Option<filmscan::frames::Rect>) -> Loaded {
+        let s = self.width as f64 / self.full.0 as f64;
+        let (mut planes, mut w, mut h) = (self.planes.clone(), self.width, self.height);
+        if let Some(r) = picture {
+            let at = |v: usize, max: usize| ((v as f64 * s).round() as usize).min(max);
+            // At least one reduced pixel, within the frame, even for a
+            // picture against its far edge.
+            let (x0, y0) = (at(r.x, w - 1), at(r.y, h - 1));
+            let (x1, y1) = (at(r.x + r.width, w).max(x0 + 1), at(r.y + r.height, h).max(y0 + 1));
+            let cut = filmscan::frames::Rect { x: x0, y: y0, width: x1.min(w) - x0, height: y1.min(h) - y0 };
+            planes = planes.iter().map(|p| filmscan::crop::crop_plane(p, w, cut)).collect();
+            (w, h) = (cut.width, cut.height);
+        }
+        let resolution = ((self.resolution as f64 * s).round() as u32).max(1);
+        let color = if planes.len() == 3 { ColorFormat::Rgb48 } else { ColorFormat::Gray16 };
+        Loaded {
+            img: Image { width: w as u32, height: h as u32, color, resolution, data: Vec::new() },
+            planes,
+            mask: None,
+            dirt: None,
+            borders: None,
+            skew: None,
+        }
+    }
+}
+
+/// [`load_frame`] kept uncropped, for rendering again and again without
+/// reading the scan: cleaned and straightened, at full size (`long_edge`
+/// None) or reduced. Through [`Proxy::frame`] at full size, it is what
+/// [`load_frame`] gives.
+pub fn load_proxy(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, long_edge: Option<usize>, r: &dyn Report) -> Result<Proxy> {
+    let frame = load_straight(f, a, mask, r)?;
+    Ok(match long_edge {
+        Some(e) => Proxy::new(&frame, e),
+        None => {
+            let (w, h) = (frame.img.width as usize, frame.img.height as usize);
+            Proxy { planes: frame.planes, width: w, height: h, full: (w, h), resolution: frame.img.resolution }
+        }
+    })
+}
+
+/// [`load_frame`] before the crop. `mask` is the whole scan's.
+fn load_whole(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, r: &dyn Report) -> Result<Loaded> {
+    let img = tiff::read(&f.input).with_context(|| format!("read {}", f.input.display()))?;
+    let (w, h) = (img.width as usize, img.height as usize);
+    if img.color.samples_per_pixel() == 1 {
+        if f.ir.is_some() {
+            r.line("  note: infrared cleaning does not work on silver B&W film; ignoring it (try --dust)".to_string());
+        }
+        let planes = vec![to_gray(&img).data];
+        return Ok(Loaded { img, planes, mask: None, dirt: None, borders: None, skew: None });
+    }
+    let mut planes: Vec<Vec<f32>> = (0..3).into_par_iter().map(|c| plane(&img, c)).collect();
+    let Some(ir_path) = &f.ir else {
+        if a.dust {
+            r.line("  note: --dust works on gray scans; for color use the infrared pass".to_string());
+        }
+        return Ok(Loaded { img, planes, mask: None, dirt: None, borders: None, skew: None });
+    };
+    let (mask, dirt) = match mask {
+        Some(m) => (m.to_vec(), None),
+        None => {
+            let ir = tiff::read(ir_path).with_context(|| format!("read {}", ir_path.display()))?;
+            let t = Instant::now();
+            let rep = infrared_defects(&img, &planes, &ir, a)?;
+            if let Ok(path) = std::env::var("PLENKA_ICE_MASK") {
+                let m = Image { width: img.width, height: img.height, color: ColorFormat::Gray8, resolution: img.resolution, data: rep.mask.clone() };
+                write_tiff(&m, std::path::Path::new(&path))?;
+            }
+            let share = rep.defect_pixels as f64 * 100.0 / (w * h) as f64;
+            r.line(format!(
+                "  infrared cleaning: crosstalk {:.3}, noise {:.4}; {} defect px ({:.2}%), {:.1} s",
+                rep.crosstalk,
+                rep.noise,
+                rep.defect_pixels,
+                share,
+                t.elapsed().as_secs_f64()
+            ));
+            (rep.mask, Some(Dirt::Infrared(share)))
+        }
+    };
+    let [r, g, b] = &mut planes[..] else { unreachable!() };
+    filmscan::ice::repair(&mut [r, g, b], w, h, &mask);
+    Ok(Loaded { img, planes, mask: Some(mask), dirt, borders: None, skew: None })
+}
+
+pub fn refs(planes: &[Vec<f32>]) -> Vec<&[f32]> {
+    planes.iter().map(|p| &p[..]).collect()
+}

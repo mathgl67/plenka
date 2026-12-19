@@ -141,7 +141,7 @@ Five crates (Cargo workspace):
   `Sides`, `Measured::sides`, measured in the analysis pass), each cue
   scaled by its RMS over the roll; a frame's best side, pulled by the log
   share of the roll's votes (`PULL`). Scored on the sample rolls by the
-  ignored `orientation_on_the_sample_rolls` (convert.rs; frames cached
+  ignored `orientation_on_the_sample_rolls` (convert/tests.rs; frames cached
   in target/orient-cache): 47/52.
 - **`tone`:** `--local`: gain map from a fast guided filter of log
   luminance (base towards grey, detail kept), then `--clarity`
@@ -212,7 +212,7 @@ a library (the GUI is to use it too).
   sheet at the roll's root (`convert::contact_name`). `plenka recipes`
   lists them. Without `--export`, `convert -o` writes as `--format`,
   `--resize`, `--extra` say (`Output::of_args`).
-- **`convert.rs`:** `convert_roll`, a two-pass roll conversion: analyse
+- **`convert/`:** `convert_roll`, a two-pass roll conversion: analyse
   every frame, then render. It returns per-frame `Dirt` for the
   dusty-frame warnings. Its steps are public for the GUI:
   `measure_frame` → `Measured`, `analyse_roll` → `RollAnalysis`,
@@ -229,6 +229,13 @@ a library (the GUI is to use it too).
   `convert_roll` (each frame read once); `analyse_roll` gives the same
   per-frame analyses, crops and rotations for the steps, which
   `the_steps_render_in_memory_what_the_roll_writes` checks.
+  Files: `convert/mod.rs` (`RollFrame`, `convert_roll`, `convert_files`),
+  `load.rs` (`Loaded`, `Proxy`), `measure.rs` (`Measured`,
+  `RollAnalysis`, `AnalysisCache`, rotations), `render.rs` (`render`,
+  `write_outputs`), `outputs.rs` (`Output`, the positives' and contact
+  sheet's paths), `dirt.rs` (`Dirt`, infrared defects, `run_dust`),
+  `tests.rs`; `mod.rs` re-exports them all, so callers write
+  `convert::render`.
 - **`output.rs`:** TIFF, JPEG and DNG writers.
 - **`tiff.rs`:** minimal TIFF reader and writer, raw scans with their
   `ScanMeta` (scanner, date, place in the holder), plus a generic IFD
@@ -430,7 +437,7 @@ tests, VueScan comparisons). Only the READMEs, `filetable.py`,
   `ROLLS` in `scanning.rs`.
 - **Regression check:** convert a roll before and after a change. A
   refactor must give byte-identical outputs (compare checksums). The
-  golden test `rendering_is_unchanged` (`convert.rs`) checks the same on
+  golden test `rendering_is_unchanged` (`convert/tests.rs`) checks the same on
   a synthetic roll; update its hashes only for an intended rendering
   change, after checking it on these rolls. The hashes are checked on
   Linux only: macOS and Windows maths libraries differ in the last bit.

@@ -1,35 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! Plane operations: channel extraction, rotation, mirror, dust.
+//! Plane operations: channel extraction, reduction, rotation, mirror.
 
-use crate::settings::DustArgs;
 use plenka_epson::esci::job::Image;
 use rayon::prelude::*;
-use std::time::Instant;
-
-pub fn run_dust(gray: &mut filmscan::frames::Gray, a: &DustArgs, r: &dyn crate::progress::Report) -> filmscan::dust::DustReport {
-    let start = Instant::now();
-    let rep = filmscan::dust::remove_dust(
-        gray,
-        &filmscan::dust::DustParams {
-            max_size_mm: a.dust_size,
-            strength: a.dust_strength,
-            grow: a.dust_strength / 2.0,
-            uniformity: a.dust_uniformity,
-            ..Default::default()
-        },
-    );
-    r.line(format!(
-        "  dust: {} specks removed ({} px); left alone: {} larger marks, {} on texture; {:.1} s",
-        rep.removed,
-        rep.pixels,
-        rep.skipped_large,
-        rep.skipped_textured,
-        start.elapsed().as_secs_f64()
-    ));
-    rep
-}
 
 /// Sample `i` (counting every channel) of `img`, 0..1.
 pub fn sample(img: &Image, i: usize) -> f32 {

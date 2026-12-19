@@ -1,0 +1,271 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
+//! The analysis pass: what each frame shows, then the roll's analysis.
+
+use super::{bw_params, crop_loaded, load_straight, refs, report_analysis, Dirt, Loaded, Proxy, RollFrame};
+use crate::files::frame_number;
+use crate::progress::Report;
+use crate::settings::{ConvertArgs, RollFilm, Rotate};
+use anyhow::{bail, Result};
+
+/// What the analysis pass measures on a frame: all the roll's analysis
+/// needs from it, small enough to keep for every frame of a roll.
+#[derive(Debug, Clone)]
+pub struct Measured {
+    /// The frame's samples for the roll's analysis (one frame).
+    pub samples: filmscan::negative::Collector,
+    /// The infrared defects, found once, repaired again for the render.
+    pub mask: Option<Vec<u8>>,
+    /// The borders found around the picture (`--crop auto`).
+    pub borders: Option<filmscan::crop::Borders>,
+    /// The lean corrected (`--deskew auto`).
+    pub skew: Option<filmscan::deskew::Skew>,
+    /// What each side shows, for `--rotate auto`.
+    pub sides: filmscan::orient::Sides,
+    /// How dusty the frame is, when its infrared pass was measured.
+    pub dirt: Option<Dirt>,
+}
+
+/// An empty collector for frames with `planes`' channels.
+pub(super) fn collector(planes: &[Vec<f32>], a: &ConvertArgs) -> filmscan::negative::Collector {
+    let black = if planes.len() == 3 { a.black.unwrap_or([0.0; 3]).to_vec() } else { vec![0.0] };
+    filmscan::negative::Collector::new(&black, bw_params(a).inset)
+}
+
+/// `--base` must give one value per channel; `--black` is for color.
+pub(super) fn check_base(channels: usize, a: &ConvertArgs, r: &dyn Report) -> Result<()> {
+    if channels == 1 && a.black.is_some() {
+        r.line("  note: --black is for color scans; ignored on this gray scan".to_string());
+    }
+    match &a.base {
+        Some(b) if b.0.len() != channels => {
+            bail!("--base needs {} for {} scans", if channels == 3 { "r,g,b" } else { "one value" }, if channels == 3 { "color" } else { "gray" })
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The analysis pass on one frame of a roll: load it (infrared cleaning,
+/// deskew, borders) and keep what the roll's analysis needs.
+pub fn measure_frame(f: &RollFrame, a: &ConvertArgs, r: &dyn Report) -> Result<Measured> {
+    Ok(measure(f, a, None, r)?.0)
+}
+
+/// [`measure_frame`], and the frame reduced to a long edge of
+/// `long_edge` pixels for previews: the frame is read once.
+pub fn measure_with_proxy(f: &RollFrame, a: &ConvertArgs, long_edge: usize, r: &dyn Report) -> Result<(Measured, Proxy)> {
+    let (m, p) = measure(f, a, Some(long_edge), r)?;
+    Ok((m, p.expect("asked")))
+}
+
+fn measure(f: &RollFrame, a: &ConvertArgs, proxy: Option<usize>, r: &dyn Report) -> Result<(Measured, Option<Proxy>)> {
+    let a = f.args.as_ref().unwrap_or(a);
+    let straight = load_straight(f, a, f.mask.as_deref(), r)?;
+    let proxy = proxy.map(|long_edge| Proxy::new(&straight, long_edge));
+    let frame = crop_loaded(straight, a, None);
+    check_base(frame.planes.len(), a, r)?;
+    let mut samples = collector(&frame.planes, a);
+    samples.add(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize);
+    if let Some(s) = frame.skew {
+        let axes: Vec<String> = [("horizontal edges", s.horizontal), ("vertical edges", s.vertical)]
+            .iter()
+            .filter(|(_, a)| a.abs() >= filmscan::deskew::MIN_DEGREES)
+            .map(|(n, a)| format!("{n} {:+.2}°", -a))
+            .collect();
+        r.line(format!("  straightened: {}", axes.join(", ")));
+    }
+    let m = Measured { sides: side_cues(&frame, a), samples, mask: frame.mask, borders: frame.borders, skew: frame.skew, dirt: frame.dirt };
+    Ok((m, proxy))
+}
+
+/// The roll's rendering, from its frames' measurements: one analysis
+/// (or one per frame around it, `--adapt`; or each frame's alone,
+/// `--per-frame`), one picture size, the rotations.
+#[derive(Debug, Clone)]
+pub struct RollAnalysis {
+    pub analysis: filmscan::negative::Analysis,
+    /// `--adapt`: each frame's own, around the roll's; `--per-frame`:
+    /// each frame's alone.
+    pub adapted: Option<Vec<filmscan::negative::Analysis>>,
+    /// The size (mm) of the frames' pictures, where known.
+    pub size: (Option<f64>, Option<f64>),
+    /// Each frame's rotation, degrees.
+    pub rotations: Vec<u16>,
+}
+
+impl RollAnalysis {
+    /// The analysis frame `i` is rendered with.
+    pub fn of_frame(&self, i: usize) -> &filmscan::negative::Analysis {
+        self.adapted.as_ref().map_or(&self.analysis, |f| &f[i])
+    }
+
+    /// Where the picture of a frame lies in its scan (`--crop auto`).
+    pub fn picture(&self, m: &Measured) -> Option<filmscan::frames::Rect> {
+        m.borders.map(|b| b.place(self.size))
+    }
+}
+
+/// The analysis `f` is rendered with: `an`, with the frame's own exposure
+/// when it sets one.
+pub fn with_own_exposure<'a>(an: &'a filmscan::negative::Analysis, f: &RollFrame) -> std::borrow::Cow<'a, filmscan::negative::Analysis> {
+    match f.args.as_ref().and_then(|fa| fa.exposure.0) {
+        Some(x) => std::borrow::Cow::Owned(filmscan::negative::Analysis { exposure: x, ..an.clone() }),
+        None => std::borrow::Cow::Borrowed(an),
+    }
+}
+
+/// The slow part of [`analyse_roll`], kept between calls on the same
+/// measurements: the frames' samples merged, and their analysis for the
+/// settings it depends on (a roll of 18 frames takes about 2 s). Use one
+/// cache per set of measurements: a new one when a frame is measured again
+/// or added.
+#[derive(Default)]
+pub struct AnalysisCache {
+    merged: std::sync::OnceLock<filmscan::negative::Collector>,
+    analysis: std::sync::Mutex<Option<(AnalysisKey, filmscan::negative::Analysis)>>,
+}
+
+/// What the roll's analysis depends on besides its samples (its exposure,
+/// when given, only replaces the automatic one).
+#[derive(Clone, PartialEq)]
+struct AnalysisKey {
+    film_gamma: f32,
+    black_clip: f64,
+    white_clip: f64,
+    neutral_mids: f32,
+    base: Option<Vec<f32>>,
+    film: RollFilm,
+}
+
+impl AnalysisCache {
+    /// The analysis of the roll's samples (`measured`, the same each
+    /// call) with the settings `a`.
+    fn analysis(&self, measured: &[&Measured], a: &ConvertArgs) -> filmscan::negative::Analysis {
+        let col = self.merged.get_or_init(|| {
+            let mut col = measured[0].samples.clone();
+            for m in &measured[1..] {
+                col.merge(&m.samples);
+            }
+            col
+        });
+        let base = a.base.as_ref().map(|b| b.0.clone());
+        let key = AnalysisKey { film_gamma: a.film_gamma, black_clip: a.black_clip, white_clip: a.white_clip, neutral_mids: a.neutral_mids, base, film: a.film };
+        let mut kept = self.analysis.lock().unwrap_or_else(|e| e.into_inner());
+        let mut an = match &*kept {
+            Some((k, an)) if *k == key => an.clone(),
+            _ => {
+                // With the automatic exposure: a given one replaces it below.
+                let mut params = bw_params(a);
+                params.tone.exposure = None;
+                let an = col.analyze(&params, key.base.as_deref());
+                *kept = Some((key, an.clone()));
+                an
+            }
+        };
+        if let Some(x) = a.exposure.0 {
+            an.exposure = x;
+        }
+        an
+    }
+}
+
+/// Analyse a roll from its frames' measurements (`measured[i]` is
+/// `frames[i]`'s), and report it.
+pub fn analyse_roll<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measured: &[M], a: &ConvertArgs, r: &dyn Report) -> Result<RollAnalysis> {
+    analyse_roll_cached(frames, measured, a, &AnalysisCache::default(), r)
+}
+
+/// [`analyse_roll`], the slow part kept in `cache` for the next call on
+/// the same measurements.
+pub fn analyse_roll_cached<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measured: &[M], a: &ConvertArgs, cache: &AnalysisCache, r: &dyn Report) -> Result<RollAnalysis> {
+    let params = bw_params(a);
+    let measured: Vec<&Measured> = measured.iter().map(|m| m.borrow()).collect();
+    if measured.is_empty() {
+        bail!("nothing to convert");
+    }
+    let analysis = cache.analysis(&measured, a);
+    let col = cache.merged.get().expect("merged by the analysis");
+    r.line("Roll:".to_string());
+    report_analysis(&analysis, a, r);
+    // One camera gate: the frames' pictures have one size, which places
+    // the edges a frame could not find.
+    let sides: Vec<filmscan::orient::Sides> = measured.iter().map(|m| m.sides).collect();
+    if a.per_frame {
+        // As `convert_roll` renders with --per-frame: each frame analysed
+        // alone with its own settings, its picture on its own borders, its
+        // own orientation.
+        let alone = frames
+            .iter()
+            .zip(&measured)
+            .map(|(f, m)| {
+                let fa = f.args.as_ref().unwrap_or(a);
+                m.samples.analyze(&bw_params(fa), fa.base.as_ref().map(|b| &b.0[..]))
+            })
+            .collect();
+        let rotations = (0..frames.len()).map(|i| rotations(a, &sides[i..=i], frames, i, r)[0]).collect();
+        return Ok(RollAnalysis { analysis, adapted: Some(alone), size: picture_size(&[], a), rotations });
+    }
+    let found: Vec<_> = measured.iter().filter_map(|m| m.borders).collect();
+    let size = picture_size(&found, a);
+    if let (Some(w), Some(h)) = size {
+        r.line(format!("  picture {w:.1} x {h:.1} mm"));
+    }
+    let rotations = rotations(a, &sides, frames, 0, r);
+    let adapted = (a.adapt > 0.0).then(|| col.adapt(&analysis, &params, a.adapt));
+    Ok(RollAnalysis { analysis, adapted, size, rotations })
+}
+
+/// The picture size (width, height in mm) of the frames of a roll: as
+/// measured on them, else from `--frame-size` (strips run down the
+/// holder: the width is across the film). Sheets can lie either way.
+pub(super) fn picture_size(found: &[filmscan::crop::Borders], a: &ConvertArgs) -> (Option<f64>, Option<f64>) {
+    let (w, h) = filmscan::crop::picture_size(found);
+    match a.frame_size {
+        Some(f) if !f.sheet => (w.or(Some(f.across_mm)), h.or(Some(f.along_mm))),
+        _ => (w, h),
+    }
+}
+
+/// What each side of `frame` shows, for `--rotate auto`.
+pub(super) fn side_cues(frame: &Loaded, a: &ConvertArgs) -> filmscan::orient::Sides {
+    let sides = filmscan::orient::side_cues(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize);
+    if a.film == RollFilm::Slide { sides.of_slide() } else { sides }
+}
+
+/// The rotation of each frame whose sides are in `sides`, the first being
+/// `frames[first]`: `--rotate`'s angles, and for `auto` the roll's
+/// orientation (reported).
+pub(super) fn rotations(a: &ConvertArgs, sides: &[filmscan::orient::Sides], frames: &[RollFrame], first: usize, r: &dyn Report) -> Vec<u16> {
+    let o = filmscan::orient::orient(sides, a.mirror);
+    let number = |i: usize| frame_number(&frames[first + i].input, first + i);
+    let rotation = |i: usize| frames[first + i].args.as_ref().unwrap_or(a).rotation(first + i, number(i));
+    let auto: Vec<usize> = (0..sides.len()).filter(|&i| rotation(i) == Rotate::Auto).collect();
+    if !auto.is_empty() {
+        let [left, right, top, bottom] = o.votes;
+        r.line(format!(
+            "  orientation: {} up, rotate {} (frames pointing up on their own: {left} left, {right} right, {top} top, {bottom} bottom)",
+            side_name(o.up),
+            o.up.rotation()
+        ));
+        for &i in auto.iter().filter(|&&i| o.frames[i] != o.up) {
+            r.line(format!("  frame {}: turned on its own, {} up ({})", number(i), side_name(o.frames[i]), o.frames[i].rotation()));
+        }
+    }
+    (0..sides.len())
+        .map(|i| match rotation(i) {
+            Rotate::Angle(r) => r,
+            Rotate::Auto => o.frames[i].rotation(),
+        })
+        .collect()
+}
+
+fn side_name(s: filmscan::orient::Side) -> &'static str {
+    use filmscan::orient::Side;
+    match s {
+        Side::Left => "left side",
+        Side::Right => "right side",
+        Side::Top => "top",
+        Side::Bottom => "bottom",
+    }
+}

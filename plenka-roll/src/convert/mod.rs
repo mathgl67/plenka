@@ -1,0 +1,293 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
+//! Negative to positive conversion of a roll, or slides to pictures.
+//!
+//! - [`load`]: a frame read, cleaned, straightened and cut; its [`Proxy`].
+//! - [`measure`]: the analysis pass, and the roll's analysis.
+//! - [`render`]: a frame rendered in memory, and its files written.
+//! - [`outputs`]: the files a positive goes to, and their names.
+//! - [`dirt`]: infrared defects and dust.
+
+mod dirt;
+mod load;
+mod measure;
+mod outputs;
+mod render;
+
+pub use dirt::*;
+pub use load::*;
+pub use measure::*;
+pub use outputs::*;
+pub use render::*;
+
+use crate::contact;
+use crate::files::{self, frame_number, ir_path};
+use crate::recipes::Recipes;
+use crate::settings::{ConvertArgs, OutFormat, RollFilm};
+use crate::progress::{Cancelled, Event, Pass, Report};
+use crate::settings_file::{Layer, SettingsFile, FILM};
+use crate::tiff;
+use anyhow::{bail, Result};
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+/// Stop here if the work is cancelled (between the steps of a frame: a
+/// newer render asked, in the interface).
+fn check(r: &dyn Report) -> Result<()> {
+    if r.cancelled() {
+        return Err(Cancelled.into());
+    }
+    Ok(())
+}
+
+/// A conversion pass reaches a frame; the work stops here if cancelled.
+fn frame_event(r: &dyn Report, pass: Pass, index: usize, count: usize, f: &RollFrame) -> Result<()> {
+    check(r)?;
+    r.event(Event::Frame { pass, index, count, input: &f.input });
+    Ok(())
+}
+
+/// One negative to convert: a linear scan, its infrared pass if any, and
+/// the files its positive goes to.
+#[derive(Clone)]
+pub struct RollFrame {
+    pub input: PathBuf,
+    pub ir: Option<PathBuf>,
+    pub outputs: Vec<Output>,
+    /// The infrared defects, when already found (by `scan-frames`).
+    pub mask: Option<Vec<u8>>,
+    /// The frame's own settings, when it has some (`[frames.N]` of the
+    /// settings file): the roll's with the frame's differences.
+    pub args: Option<ConvertArgs>,
+}
+
+/// Negatives (linear scans) to positives (TIFF, JPEG or DNG): gray for gray scans,
+/// RGB for color ones.
+///
+/// The frames are analysed together (film base, end points, per-channel
+/// contrast, exposure: see [`filmscan::negative::Collector`]) so the whole
+/// roll gets one rendering, like prints made at one enlarger setting; with
+/// `--per-frame`, each frame gets its own. A roll is read twice: once to
+/// measure ([`measure_frame`], then [`analyse_roll`]), once to render
+/// ([`load_frame`], [`render`], [`write_outputs`]).
+///
+/// Returns how dusty each frame is, when the cleaning measured it
+/// (infrared pass, or `--dust` on B&W).
+pub fn convert_roll(frames: &[RollFrame], a: &ConvertArgs, r: &dyn Report) -> Result<Vec<Option<Dirt>>> {
+    if frames.is_empty() {
+        bail!("nothing to convert");
+    }
+    if frames.iter().flat_map(|f| &f.outputs).any(|o| o.format == OutFormat::Dng && o.size.is_some()) {
+        bail!("--resize does not apply to DNG (a raw file is kept at full size); use --extra for a reduced copy");
+    }
+    // What the photographer wrote about the roll, for the positives'
+    // metadata and the contact sheet. Read first: a mistake in it should
+    // stop before the long work.
+    let roll = crate::roll::Roll::find(a.roll.as_deref(), &frames[0].input)?;
+    roll.notes.iter().for_each(|n| r.line(n.clone()));
+    older_positives(frames, r);
+    let mut tiles: Vec<contact::Tile> = Vec::new();
+    // Render frame `i` (once for each color space its outputs use) and
+    // write its outputs; the dust `--dust` found.
+    let mut finish = |i: usize, frame: Loaded, an: &filmscan::negative::Analysis, rotation: u16| -> Result<Option<Dirt>> {
+        let start = Instant::now();
+        let f = &frames[i];
+        let number = frame_number(&f.input, i);
+        let an = with_own_exposure(an, f);
+        let fa = f.args.as_ref().unwrap_or(a);
+        let groups = by_space(&f.outputs);
+        let (mut frame, mut dirt) = (Some(frame), None);
+        for (k, (space, outputs)) in groups.iter().enumerate() {
+            let this = if k + 1 < groups.len() { frame.clone() } else { frame.take() }.expect("a frame for each render");
+            let sa = ConvertArgs { color_space: *space, ..fa.clone() };
+            let mut done = render(this, &an, rotation, Need::of(outputs), &sa, number, r)?;
+            write_outputs(&done, outputs, &roll, number, i, start, r)?;
+            if k == 0 {
+                tiles.extend(done.tile.take());
+                dirt = done.dirt;
+            }
+        }
+        Ok(dirt)
+    };
+
+    let mut dirt = Vec::with_capacity(frames.len());
+    if a.per_frame || frames.len() == 1 {
+        // Each frame alone, read once.
+        for (i, f) in frames.iter().enumerate() {
+            frame_event(r, Pass::Render, i, frames.len(), f)?;
+            let fa = f.args.as_ref().unwrap_or(a);
+            let frame = load_frame(f, fa, f.mask.as_deref(), None, r)?;
+            check_base(frame.planes.len(), fa, r)?;
+            let mut col = collector(&frame.planes, fa);
+            col.add(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize);
+            let an = col.analyze(&bw_params(fa), fa.base.as_ref().map(|b| &b.0[..]));
+            report_analysis(&an, fa, r);
+            let rotation = rotations(a, &[side_cues(&frame, fa)], frames, i, r)[0];
+            let ice_dirt = frame.dirt;
+            dirt.push(finish(i, frame, &an, rotation)?.or(ice_dirt));
+        }
+        write_contact(frames, tiles, &roll, a, r)?;
+        return Ok(dirt);
+    }
+
+    r.line(format!("Analysing {} frames as one roll...", frames.len()));
+    let mut measured: Vec<Measured> = Vec::with_capacity(frames.len());
+    for (i, f) in frames.iter().enumerate() {
+        frame_event(r, Pass::Analysis, i, frames.len(), f)?;
+        let m = measure_frame(f, a, r)?;
+        if measured.first().is_some_and(|first| first.samples.channels() != m.samples.channels()) {
+            bail!("{}: a roll is all gray or all color", f.input.display());
+        }
+        measured.push(m);
+    }
+    let roll_an = analyse_roll(frames, &measured, a, r)?;
+    for (i, f) in frames.iter().enumerate() {
+        frame_event(r, Pass::Render, i, frames.len(), f)?;
+        let m = &measured[i];
+        let frame = load_frame(f, f.args.as_ref().unwrap_or(a), m.mask.as_deref(), roll_an.picture(m), r)?;
+        if let Some(adapted) = &roll_an.adapted {
+            report_adapted(&roll_an.analysis, &adapted[i], r);
+        }
+        let d = finish(i, frame, roll_an.of_frame(i), roll_an.rotations[i])?;
+        dirt.push(d.or(m.dirt));
+    }
+    write_contact(frames, tiles, &roll, a, r)?;
+    Ok(dirt)
+}
+
+/// The contact sheet of a converted roll, when asked (`--contact`): what
+/// each raw scan records (place in the holder, scanner, date; the file's
+/// date otherwise) goes with its frame.
+fn write_contact(frames: &[RollFrame], mut tiles: Vec<contact::Tile>, roll: &crate::roll::Roll, a: &ConvertArgs, r: &dyn Report) -> Result<()> {
+    let Some(path) = &contact_path(frames, a) else { return Ok(()) };
+    for (t, f) in tiles.iter_mut().zip(frames) {
+        let meta = tiff::read_meta(&f.input).unwrap_or_default();
+        t.position_mm = meta.position_mm;
+        t.scanner = meta.scanner;
+        t.scanned = meta.date.or_else(|| std::fs::metadata(&f.input).and_then(|m| m.modified()).ok().map(tiff::exif_date));
+    }
+    // The command as typed, the program as `plenka`.
+    let command = std::iter::once("plenka".to_string())
+        .chain(std::env::args().skip(1).map(|s| if s.contains(' ') { format!("'{s}'") } else { s }))
+        .collect::<Vec<_>>()
+        .join(" ");
+    contact::write(path, tiles, roll, a.contact_row.map(usize::from), a.contact_turn, &command, r)
+}
+
+/// Tell of the positives an earlier export left under their former names
+/// (`<scan>-positive`) beside the new ones: they are not replaced.
+fn older_positives(frames: &[RollFrame], r: &dyn Report) {
+    let positive = |p: &Path| p.file_stem().is_some_and(|s| s.to_string_lossy().ends_with("-positive"));
+    let Some(first) = frames.first().and_then(|f| f.outputs.first()).filter(|o| !positive(&o.path)) else { return };
+    let Some(dir) = first.path.parent().filter(|d| !d.as_os_str().is_empty()) else { return };
+    let older = std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| positive(&e.path())).count();
+    if older > 0 {
+        let name = first.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        r.line(format!("note: {} holds {older} positives under their former names (…-positive); these are named {name}…, the older ones are left as they are", dir.display()));
+    }
+}
+
+/// `plenka convert`: the scans (a folder: its frame scans; skipping
+/// previews, `*-ir` and `*-positive` files) as one roll, each with the infrared pass found next to it unless `no_ice`.
+/// `film`: negatives or slides, over the file's. `given`: the options given on the command line, over the roll's
+/// settings file if there is one.
+#[allow(clippy::too_many_arguments)]
+pub fn convert_files(inputs: Vec<PathBuf>, output: Option<PathBuf>, no_ice: bool, film: Option<RollFilm>, args: &ConvertArgs, given: &Layer, recipes: &Recipes, r: &dyn Report) -> Result<()> {
+    let inputs: Vec<PathBuf> = inputs
+        .into_iter()
+        .flat_map(|p| if p.is_dir() { files::roll_scans(&p).into_iter().map(|(_, s)| s).collect() } else { vec![p] })
+        .filter(|p| files::is_scan(p))
+        .collect();
+    // The roll's settings file, under the command line's options.
+    let file = match inputs.first() {
+        Some(first) => SettingsFile::find(args.settings.as_deref(), first)?,
+        None => None,
+    };
+    // The command line's film, else the file's.
+    let file = match (file, film) {
+        (None, Some(RollFilm::Slide)) => Some(SettingsFile::default()),
+        (file, _) => file,
+    };
+    let (args, mut own) = match file {
+        Some(mut file) => {
+            if let Some(film) = film {
+                let name = if film == RollFilm::Slide { "slide" } else { "negative" };
+                file.roll.insert(FILM.into(), toml::Value::String(name.into()));
+            }
+            let name = file.path.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
+            if file.path.is_some() {
+                r.line(format!("Settings: {name}"));
+            }
+            for (n, t) in &file.frames {
+                let own: Vec<String> = t.iter().map(|(k, v)| format!("{k} = {v}")).collect();
+                r.line(format!("  frame {n}: {}", own.join(", ")));
+            }
+            let mut res = file.resolve(given, &name)?;
+            // The command line's frame size, else the file's.
+            let size = args.frame_size.or(res.roll.frame_size);
+            res.roll.frame_size = size;
+            res.frames.values_mut().for_each(|f| f.frame_size = size);
+            (res.roll, res.frames)
+        }
+        None => (args.clone(), Default::default()),
+    };
+    let mut args = args;
+    let Some(first) = inputs.first() else { bail!("nothing to convert") };
+    let roll = crate::roll::Roll::find(args.roll.as_deref(), first)?;
+    let numbered: Vec<(u32, &Path)> = inputs.iter().enumerate().map(|(i, p)| (frame_number(p, i), p.as_path())).collect();
+    // The roll's recipes (or --export's), into the roll's folder (or -o's);
+    // else -o as the options say.
+    let outputs: Vec<Vec<Output>> = match &output {
+        Some(o) if !given.has("export") => {
+            if inputs.len() > 1 && !o.is_dir() {
+                bail!("with several inputs, -o must be an existing directory (or a recipe's base folder, with --export)");
+            }
+            if o.is_dir() {
+                let ext = args.format.unwrap_or(OutFormat::Tiff).ext();
+                let paths = positive_paths(&numbered, o, args.name.as_deref().unwrap_or(files::NAME), ext, &roll)?;
+                paths.iter().map(|p| Output::of_args(p, &args)).collect()
+            } else {
+                vec![Output::of_args(o, &args)]
+            }
+        }
+        _ => {
+            let base = output.clone().unwrap_or_else(|| first.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new(".")).to_path_buf());
+            let chosen = recipes.chosen(&args.export)?;
+            r.line(format!("Export: {}", chosen.iter().map(|c| format!("{} ({}/: {})", c.name, c.folder, c.summary())).collect::<Vec<_>>().join(", ")));
+            if args.contact_sheet && args.contact.is_none() {
+                args.contact = Some(base.join(contact_name(&roll, first)));
+            }
+            recipe_outputs(&numbered, &base, &chosen, &args, &roll)?
+        }
+    };
+    let args = &args;
+    let frames: Vec<RollFrame> = inputs
+        .iter()
+        .zip(outputs)
+        .enumerate()
+        .map(|(i, (input, outputs))| RollFrame {
+            input: input.clone(),
+            ir: Some(ir_path(input)).filter(|p| !no_ice && p.exists()),
+            outputs,
+            mask: None,
+            args: own.remove(&frame_number(input, i)),
+        })
+        .collect();
+    for f in &frames {
+        if let Some(ir) = &f.ir {
+            r.line(format!("{}: infrared pass {}", f.input.display(), ir.display()));
+        }
+    }
+    let dirt = convert_roll(&frames, args, r)?;
+    let named: Vec<(usize, String, Dirt)> = dirt
+        .iter()
+        .enumerate()
+        .filter_map(|(i, d)| d.map(|d| (i, frames[i].input.display().to_string(), d)))
+        .collect();
+    report_dirt(&named, args, &|_| None, r);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

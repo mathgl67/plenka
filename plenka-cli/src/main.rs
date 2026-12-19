@@ -243,7 +243,7 @@ fn run() -> Result<()> {
                 bail!("dust removal works on gray images for now");
             }
             let mut gray = imageops::to_gray(&img);
-            let rep = imageops::run_dust(&mut gray, &dust, r);
+            let rep = plenka_roll::convert::run_dust(&mut gray, &dust, r);
             write_gray(&gray, img.color.bits_per_sample() as u8, &output)?;
             if let Some(m) = mask {
                 let out = plenka_epson::esci::job::Image {
