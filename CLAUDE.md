@@ -79,7 +79,10 @@ Five crates (Cargo workspace):
   captured, not written).
   `firmware` (`plenka dev v600 --firmware`), `motor` (moves bounded
   to the range captured, positions checked against `1E 86`), `sensor`
-  (windows, timing), `calibrate` (pure computations), `job` (a pass at
+  (windows, timing), `calibrate` (pure computations), `commands` (one
+  exchange each: settings, tables, moves, lamp, windows, reads),
+  `calibration` (mark, light, gains, offsets, white and dark, on the
+  scanner), `job` (a pass at
   1600, 3200 or 6400 dpi (`Mode`), `FilmType` choosing the light; infrared put over the visible; the 400 dpi
   preview), `image`. `plenka dev v600 --preview/--frame [--ice]`
   (`device::V600Trial`) runs them on a scanner for the first session.

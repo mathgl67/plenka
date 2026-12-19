@@ -16,6 +16,8 @@
 //! with it until one was.
 
 pub mod calibrate;
+mod calibration;
+mod commands;
 pub mod firmware;
 pub mod image;
 pub mod job;

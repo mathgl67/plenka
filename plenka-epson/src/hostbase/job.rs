@@ -10,13 +10,13 @@
 //! compared with those the scanner tells: a pass stops at the first
 //! difference, error or unexpected level.
 
-use std::thread::sleep;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use super::calibrate::{self, Offsets};
-use super::image::{infrared_columns, infrared_pixel, line_shift, realign, shift_lines, LineOffsets, Starts, TRAILER};
+use super::calibrate;
+use super::calibration::Calibration;
+use super::image::{infrared_columns, infrared_pixel, line_shift, realign, shift_lines, LineOffsets, Starts};
 use super::motor::{self, Carriage, Move, Positions};
-use super::sensor::{self, Analog, Exposure, Place, Read, Window};
+use super::sensor::{Place, Read, Window};
 use super::{HostBase, RS};
 use crate::esci::job::{gamma, linear_table, ColorFormat, FilmType, Image, Progress, ScanRequest, Source};
 use crate::esci::{option_control, ScanParameters};
@@ -25,27 +25,27 @@ use crate::{Error, Result, Scanner};
 
 /// The longest a move or a read's start may take: a preview's return home
 /// is the longest seen, under a minute.
-const READY_TIMEOUT: Duration = Duration::from_secs(120);
+pub(super) const READY_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The film's first line, in the scan's coordinates, is this far before
 /// the position the calibration ends at (1/1600 inch).
-const ORIGIN: u32 = 349;
+pub(super) const ORIGIN: u32 = 349;
 
 /// The nearest first line, in 1/1600 inch: the way there is then the
 /// shortest fast move captured, 703 steps.
-const FIRST_LINE: u32 = ORIGIN + 703 - 768;
+pub(super) const FIRST_LINE: u32 = ORIGIN + 703 - 768;
 
 /// The film area's width, in 1/3200 inch.
-const FILM_WIDTH: u32 = 8640;
+pub(super) const FILM_WIDTH: u32 = 8640;
 
 /// The level of the read that tells whether the document mat is still in
 /// the lid: at its highest without it, some hundreds with it.
-const MAT: f64 = 30000.0;
+pub(super) const MAT: f64 = 30000.0;
 
 /// `1E 43` in the reads for the mark; what it does is not known.
-const FINE_MARK: [u8; 18] = [0, 0x80, 0, 0x80, 0, 0x80, 0x09, 0x78, 0xEC, 0x79, 0xF2, 0x7A, 0, 0, 0, 0, 0, 0];
+pub(super) const FINE_MARK: [u8; 18] = [0, 0x80, 0, 0x80, 0, 0x80, 0x09, 0x78, 0xEC, 0x79, 0xF2, 0x7A, 0, 0, 0, 0, 0, 0];
 /// `1E 43` in the other reads.
-const FINE: [u8; 18] = [0, 0x80, 0, 0x80, 0, 0x80, 0, 0x80, 0, 0x80, 0, 0x80, 0, 0, 0, 0, 0, 0];
+pub(super) const FINE: [u8; 18] = [0, 0x80, 0, 0x80, 0, 0x80, 0, 0x80, 0, 0x80, 0, 0x80, 0, 0, 0, 0, 0, 0];
 
 /// The resolutions captured, with what depends on them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,8 +65,8 @@ pub(crate) enum Mode {
 /// capture, within a column and a line.
 /// Two lines less than VueScan's: the sensor's carriage then stays in the
 /// range seen even with the mark found at its last line.
-const PREVIEW: (u32, u32) = (1080, 3814);
-const PREVIEW_BEFORE: (u32, u32) = (3, 1);
+pub(super) const PREVIEW: (u32, u32) = (1080, 3814);
+pub(super) const PREVIEW_BEFORE: (u32, u32) = (3, 1);
 
 /// The frame the captures' first 3200 dpi pass scanned, in inches: the one
 /// to try first on a scanner.
@@ -90,12 +90,12 @@ impl Mode {
         }
     }
 
-    fn y_divisor(self) -> u8 {
+    pub(super) fn y_divisor(self) -> u8 {
         (self.y_resolution() / 1600).max(1) as u8
     }
 
     /// Its calibration's windows and times.
-    fn light(self) -> Light {
+    pub(super) fn light(self) -> Light {
         if self == Mode::Preview {
             return Light { lit: (2371, 4531), covered: (32, 48), first: 1500, base: 3840, rest: 4012 };
         }
@@ -111,12 +111,12 @@ impl Mode {
     }
 
     /// What the calibration's line times are rounded up to.
-    fn rounding(self) -> u32 {
+    pub(super) fn rounding(self) -> u32 {
         self.period_step().max(8)
     }
 
     /// The time of a film line, `width` sensor pixels wide.
-    fn line_time(self, place: Place, width: usize) -> u32 {
+    pub(super) fn line_time(self, place: Place, width: usize) -> u32 {
         let t = if self == Mode::Quad { place.fine_line_time(width as u32) } else { place.line_time(width as u32) };
         t.next_multiple_of(self.rounding())
     }
@@ -135,16 +135,16 @@ impl Mode {
 }
 
 /// What the light's and the offsets' searches go by.
-struct Light {
+pub(super) struct Light {
     /// The sensor pixels of the film area, and covered ones.
-    lit: (u16, u16),
-    covered: (u16, u16),
+    pub(super) lit: (u16, u16),
+    pub(super) covered: (u16, u16),
     /// The first lamp time tried.
-    first: u32,
+    pub(super) first: u32,
     /// The exposure of red while the offsets are searched, and the least
     /// time from the end of the longest one to the line's.
-    base: u32,
-    rest: u32,
+    pub(super) base: u32,
+    pub(super) rest: u32,
 }
 
 /// What lights the film.
@@ -180,7 +180,7 @@ impl Pass {
     }
 
     /// Those that count, of the padded ones.
-    fn used(&self) -> usize {
+    pub(super) fn used(&self) -> usize {
         (self.width + self.wider()) as usize
     }
 
@@ -325,7 +325,7 @@ fn over(visible: &Scanned, infrared: &Scanned, width: usize) -> Vec<u16> {
 
 /// Where the pixels at 6400 dpi start, counted by halves of 3200 dpi ones:
 /// measured on a frame captured at both, within a quarter of a pixel.
-const FINE_ORIGIN: usize = 86;
+pub(super) const FINE_ORIGIN: usize = 86;
 
 /// Samples of an image `width` wide, twice as many both ways.
 fn doubled(p: &[u16], width: usize) -> Vec<u16> {
@@ -347,204 +347,7 @@ fn doubled(p: &[u16], width: usize) -> Vec<u16> {
         .collect()
 }
 
-/// What the calibration leaves for the film.
-struct Calibration {
-    levels: calibrate::Levels,
-    white_step: u8,
-    shading: Vec<u8>,
-    /// The time of a line, and the lamp's in it.
-    period: u32,
-    lamp: u32,
-}
-
 impl<T: Transport> HostBase<T> {
-    /// A command with parameters, both acknowledged.
-    fn set(&mut self, command: u8, params: &[u8]) -> Result<()> {
-        let what = format!("1E {command:02X}");
-        self.transport.write(&[RS, command])?;
-        self.ack(&what)?;
-        self.transport.write(params)?;
-        self.ack(&what)
-    }
-
-    /// `1E 84`: a table, after its kind and its size.
-    fn table(&mut self, kind: [u8; 5], data: &[u8]) -> Result<()> {
-        self.transport.write(&[RS, 0x84])?;
-        self.ack("1E 84")?;
-        let size = (data.len() as u32).to_le_bytes();
-        self.transport.write(&[&kind[..], &size[..3]].concat())?;
-        self.transport.write(data)?;
-        self.ack("a table")
-    }
-
-    fn motor_table(&mut self, data: &[u8]) -> Result<()> {
-        self.table([5, 0, 0, 1, 2], data)
-    }
-
-    /// The time of a motor step while lines are read.
-    fn rate(&mut self, step: u32) -> Result<()> {
-        let step = u16::try_from(step).map_err(|_| Error::Invalid(format!("motor step of {step}")))?;
-        self.motor_table(&step.to_le_bytes())
-    }
-
-    /// Wait until the scanner is neither moving nor warming up.
-    fn ready(&mut self) -> Result<()> {
-        let start = Instant::now();
-        loop {
-            let s = self.status()?;
-            if s.is_fatal() || s.needs_firmware() {
-                return Err(Error::Protocol(format!("the scanner reports an error (status {:02x} {:02x}): turn it off and on again", s.0[0], s.0[1])));
-            }
-            if !s.is_busy() {
-                return Ok(());
-            }
-            if start.elapsed() >= READY_TIMEOUT {
-                return Err(Error::Busy);
-            }
-            sleep(self.poll);
-        }
-    }
-
-    /// `1E 86`: the carriages must be where the moves brought them.
-    fn check_positions(&mut self) -> Result<()> {
-        let p = Positions::parse(&self.ask([RS, 0x86], 4)?);
-        if p != self.at {
-            return Err(Error::Protocol(format!(
-                "the carriages are at {} and {} instead of {} and {}: scan stopped, turn the scanner off and on again",
-                p.lamp, p.sensor, self.at.lamp, self.at.sensor
-            )));
-        }
-        Ok(())
-    }
-
-    fn carriage(&mut self, c: Carriage) -> Result<()> {
-        self.set(0x25, &[c as u8])?;
-        self.moving = c;
-        Ok(())
-    }
-
-    /// Prepare a move; `go` or a read starts it. Nothing is sent when it
-    /// would leave the range known to be safe.
-    fn prepare(&mut self, m: Move) -> Result<()> {
-        let to = self.at.after(self.moving, &m)?;
-        self.set(0x01, &m.to_bytes())?;
-        self.at = to;
-        Ok(())
-    }
-
-    /// `1E 05`: make the move and wait for its end.
-    fn go(&mut self) -> Result<()> {
-        self.transport.write(&[RS, 0x05])?;
-        self.ack("1E 05")?;
-        self.ready()
-    }
-
-    /// A long fast move.
-    fn travel(&mut self, m: Move) -> Result<()> {
-        // Checked before its table is sent too.
-        self.at.after(self.moving, &m)?;
-        self.motor_table(&motor::travel())?;
-        self.prepare(m)?;
-        self.go()
-    }
-
-    /// `1E 22`: the lamp's time; `dark`, the reads without its light.
-    fn lamp(&mut self, time: u32, dark: bool) -> Result<()> {
-        let mut b = [0; 12];
-        b[6..9].copy_from_slice(&time.to_le_bytes()[..3]);
-        b[9] = if dark { 4 } else { 0 };
-        self.set(0x22, &b)
-    }
-
-    fn analog(&mut self, a: Analog) -> Result<()> {
-        self.set(0x31, &a.to_bytes())
-    }
-
-    fn exposure(&mut self, e: Exposure) -> Result<()> {
-        self.set(0x21, &e.to_bytes())
-    }
-
-    /// The film's.
-    fn film_events(&mut self, e: Exposure, film: Window, slot: u32) -> Result<()> {
-        let end = if film.y_divisor == sensor::FINE { film.end.next_multiple_of(4) } else { film.end };
-        self.table([7, 0, 0, 0, 0], &e.events_from(slot, Some((film.start, end))))
-    }
-
-    /// The covered pixels': their window opens at once.
-    fn covered_events(&mut self, e: Exposure, w: Window) -> Result<()> {
-        self.table([7, 0, 0, 0, 0], &e.events_from(4, Some((w.start, w.end))))
-    }
-
-    fn events(&mut self, e: Exposure, window: Option<(u16, u16)>) -> Result<()> {
-        self.table([7, 0, 0, 0, 0], &e.events(window))
-    }
-
-    fn window(&mut self, w: Window) -> Result<()> {
-        self.set(0x41, &w.to_bytes())
-    }
-
-    fn levels(&mut self, l: calibrate::Levels) -> Result<()> {
-        self.set(0x42, &l.to_bytes())
-    }
-
-    /// The window of a raw read, its levels and fine settings.
-    fn plain_window(&mut self, w: Window, fine: [u8; 18]) -> Result<()> {
-        self.window(w)?;
-        self.levels(Default::default())?;
-        self.set(0x43, &fine)
-    }
-
-    /// `1E 47`: read the window's lines. Cancelled, the scanner is told
-    /// between two blocks, as Epson Scan does.
-    fn read(&mut self, w: Window, progress: Option<Progress<'_>>) -> Result<Option<Vec<u8>>> {
-        self.ready()?;
-        self.transport.write(&[RS, 0x47])?;
-        let row = w.bytes_per_row();
-        let total = row * w.lines as usize;
-        let mut out = Vec::with_capacity(total);
-        let mut left = w.lines;
-        let mut progress = progress;
-        let mut cancelled = false;
-        while left > 0 {
-            let lines = left.min(w.block);
-            let n = row * lines as usize;
-            let mut block = self.transport.read_exact(n + TRAILER)?;
-            let t = &block[n..];
-            if t[0] != 0x02 || u32::from_le_bytes([t[1], t[2], t[3], t[4]]) as usize != n {
-                return Err(Error::Protocol(format!("image block of {n} bytes ends with {}", t.escape_ascii())));
-            }
-            block.truncate(n);
-            out.extend_from_slice(&block);
-            left -= lines;
-            if let Some(p) = &mut progress {
-                cancelled = !p(out.len() as u64, total as u64);
-            }
-            if cancelled && left > 0 {
-                self.transport.write(&[RS, 0x18])?;
-                self.ack("1E 18 (cancel)")?;
-                break;
-            }
-        }
-        Ok((!cancelled).then_some(out))
-    }
-
-    /// A calibration read. The carriages may still roll after its last
-    /// block, and the scanner answers nothing but `ESC 03` then.
-    fn read_all(&mut self, w: Window) -> Result<Vec<u8>> {
-        let data = self.read(w, None)?.unwrap_or_default();
-        self.ready()?;
-        Ok(data)
-    }
-
-    /// What a search found: in the tests' replays, what it did then.
-    fn settled(&mut self, _what: &'static str, value: u32) -> u32 {
-        #[cfg(test)]
-        if let Some(f) = &mut self.settle {
-            return f(_what, value);
-        }
-        value
-    }
-
     /// One pass: its image, put back line by line; `None` when it was
     /// cancelled.
     pub(crate) fn pass(&mut self, p: &Pass, progress: Progress<'_>) -> Result<Option<Scanned>> {
@@ -609,442 +412,6 @@ impl<T: Transport> HostBase<T> {
         let mut data = realign(&raw, width, start as usize, offsets)?;
         data.truncate(width * 6 * p.height as usize);
         Ok(Some(Scanned { data, width, start: pixel as usize }))
-    }
-
-    /// Read the reference mark and bring the sensor's carriage back to
-    /// where the white is read.
-    fn find_mark(&mut self, light: Beam) -> Result<()> {
-        let visible = light == Beam::Visible;
-        self.set(0x11, &[3])?;
-        self.analog(Analog::gains(if visible { [0x1E; 3] } else { [0x32; 3] }))?;
-        let e = Exposure::whole(5760);
-        self.exposure(e)?;
-        self.events(e, None)?;
-        self.lamp(if visible { 5760 } else { 0 }, false)?;
-        let w = Window { start: 3215, end: 3599, lines: 150, block: 150, kind: Read::Mark, y_divisor: 1, coarse: false };
-        self.plain_window(w, FINE_MARK)?;
-        self.motor_table(&motor::mark())?;
-        self.prepare(Move::MARK)?;
-        let mark = self.read_all(w)?;
-        // No light at all, as with the document mat in the lid: Epson Scan
-        // goes on from the usual line to the read that tells it.
-        let dark = visible && mark.iter().all(|&v| v < 16);
-        let line = if dark { 69 } else { calibrate::find_mark(&mark, w.width())? };
-        self.ready()?;
-        let back = (1120 + 8 * 69 - 8 * line) as u32;
-        self.travel(Move::travel(back)?.back())?;
-        if visible {
-            // The same distance. VueScan's last byte is not always 0.
-            let [low, high] = (back as u16).to_le_bytes();
-            self.set(0x8A, &[low, high, 0, 0])?;
-        }
-        Ok(())
-    }
-
-    /// The brightest levels of the light alone.
-    fn light_levels(&mut self, w: Window) -> Result<[f64; 3]> {
-        Ok(calibrate::bright_levels(&self.read_all(w)?, w.width()))
-    }
-
-    /// The lamp's time for color `c`.
-    fn find_light(&mut self, c: usize, first: u32, w: Window) -> Result<u32> {
-        let mut time = first;
-        self.lamp(time, false)?;
-        self.plain_window(w, FINE)?;
-        for _ in 0..10 {
-            self.lamp(time, false)?;
-            self.window(w)?;
-            let level = self.light_levels(w)?[c];
-            let next = calibrate::next_light(time, level);
-            if next == time {
-                return Ok(time);
-            }
-            time = if level < 255.0 { self.settled(["red", "green", "blue"][c], next) } else { next };
-            calibrate::check_light(time, first)?;
-        }
-        Err(Error::Protocol("the light cannot be set: the lamp is not steady".into()))
-    }
-
-    /// The offsets, on the sensor's covered pixels; then their levels.
-    /// `set`: the sensor has `gains` already.
-    fn find_offsets(&mut self, gains: [u8; 3], w: Window, lamp: u32, light: Beam, set: bool) -> Result<(Offsets, Vec<[f64; 3]>)> {
-        let visible = light == Beam::Visible;
-        let mut o = Offsets::default();
-        loop {
-            // The infrared pass has its first ones set already.
-            let first = o.codes == [0x8000; 3];
-            if visible || !first {
-                if !(first && set) {
-                    self.analog(Analog { offsets: o.codes, gains })?;
-                }
-                if visible {
-                    self.set(0xA2, &[3])?;
-                }
-                self.window(w)?;
-            }
-            let dark = calibrate::mean(&calibrate::columns(&self.read_all(w)?, w.width()));
-            if o.read(dark)? {
-                break;
-            }
-        }
-        if visible {
-            self.set(0xA2, &[2])?;
-            self.set(0xA2, &[3])?;
-        }
-        self.set(0x5A, &[0; 4])?;
-        self.lamp(lamp, visible)?;
-        let w = Window { lines: 8, block: 8, ..w };
-        self.plain_window(w, FINE)?;
-        let covered = calibrate::columns(&self.read_all(w)?, w.width());
-        if visible {
-            self.set(0xA2, &[2])?;
-        }
-        Ok((o, covered))
-    }
-
-    /// The white read: 32 lines while moving a little.
-    fn read_white(&mut self, film: Window, covered: &[[f64; 3]], period: u32) -> Result<Vec<[f64; 3]>> {
-        let w = Window { lines: 32, block: 32, kind: Read::White, y_divisor: 2, ..film };
-        self.window(w)?;
-        self.levels(if film.coarse || film.y_divisor == sensor::FINE { calibrate::Levels::dark_coarse(covered) } else { calibrate::Levels::dark(covered, film.start) })?;
-        self.set(0x43, &FINE)?;
-        self.rate(period / 8)?;
-        self.prepare(Move::read(20, 4))?;
-        Ok(calibrate::white_columns(&self.read_all(w)?, w.width()))
-    }
-
-    /// The dark read: 64 lines, in two halves for a wide area (at 7472
-    /// pixels in the captures, not at 3120: the limit is between).
-    fn read_dark(&mut self, film: Window) -> Result<Vec<[f64; 3]>> {
-        let reads = if film.width() > 3200 { 2 } else { 1 };
-        let lines = 64 / reads;
-        let w = Window { lines, block: lines, kind: Read::Plain, ..film };
-        self.plain_window(w, FINE)?;
-        let mut data = Vec::new();
-        for _ in 0..reads {
-            self.window(w)?;
-            data.extend(self.read_all(w)?);
-        }
-        Ok(calibrate::columns(&data, w.width()))
-    }
-
-    fn calibrate_visible(&mut self, p: &Pass, film: Window, place: Place) -> Result<Calibration> {
-        let d = p.mode.y_divisor();
-        let round = |t: u32| t.next_multiple_of(p.mode.rounding());
-        let preview = p.mode == Mode::Preview;
-        let l = p.mode.light();
-        let start = match p.mode {
-            Mode::Full => [0, 2, 2, 2],
-            Mode::Half => [0, 1, 1, 2],
-            Mode::Quad => [0, 1, 0, 1],
-            Mode::Preview => [0; 4],
-        };
-
-        self.carriage(Carriage::Lamp)?;
-        self.travel(Move::travel(1430)?)?;
-        self.check_positions()?;
-        self.set(0xA2, &[2])?;
-        self.carriage(Carriage::Sensor)?;
-        self.set(0x5A, &start)?;
-        self.find_mark(p.light)?;
-
-        // Whether the light comes through the lid's window.
-        self.analog(Analog::gains([1; 3]))?;
-        self.ask([RS, 0x92], 16)?;
-        self.set(0x5A, &start)?;
-        self.exposure(Exposure::whole(8064))?;
-        self.lamp(8064, false)?;
-        let w = Window { start: 2641, end: 4257, lines: 4, block: 4, kind: Read::Unknown, y_divisor: 1, coarse: false };
-        self.plain_window(w, FINE_MARK)?;
-        let through = calibrate::mean(&calibrate::columns(&self.read_all(w)?, w.width()));
-        if through.iter().any(|&v| v < MAT) {
-            // Home, as Epson Scan does then; `ESC @` clears the error.
-            self.set(0x45, &[1])?;
-            let start = Instant::now();
-            while self.status()?.is_busy() && start.elapsed() < READY_TIMEOUT {
-                sleep(self.poll);
-            }
-            self.transport.write(&[crate::esci::ESC, 0x40])?;
-            self.ack("ESC @")?;
-            return Err(Error::Protocol("no light comes from the lid: take the document mat out of it".into()));
-        }
-        self.carriage(Carriage::Both)?;
-        self.ask_with(0x87, 0, 10)?;
-        self.check_positions()?;
-
-        // The lamp's time, red first.
-        let neutral = p.film != FilmType::Negative;
-        self.analog(Analog::gains(if neutral { calibrate::NEUTRAL_GAINS } else { calibrate::WHITE_GAINS }))?;
-        self.set(0x5A, &[0; 4])?;
-        let w = Window { start: l.lit.0, end: l.lit.1, lines: 4, block: 4, kind: Read::Light, y_divisor: d, coarse: preview };
-        if preview {
-            self.exposure(Exposure::whole(l.base))?;
-        } else {
-            self.set(0x11, &[u8::from(p.mode != Mode::Quad)])?;
-            let e = Exposure::whole(match p.mode {
-                Mode::Full => 9608,
-                Mode::Quad => 13952,
-                _ => 9616,
-            });
-            self.exposure(e)?;
-            self.events(e, Some((w.start, w.end)))?;
-        }
-        let red = self.find_light(0, l.first, w)?;
-        if neutral {
-            return self.calibrate_neutral(p, film, place, w, red);
-        }
-        self.set(0x5A, &[0; 4])?;
-        let green = self.find_light(1, l.first, w)?;
-        self.set(0x5A, &[0; 4])?;
-        let blue = self.find_light(2, l.first, w)?;
-        if green > red || blue > red {
-            return Err(Error::Protocol(format!("unexpected light: {red}, {green} and {blue} ticks for red, green and blue")));
-        }
-        let (gains, balance) = calibrate::image_gains([red, green, blue]);
-
-        // The offsets, each color having its own exposure.
-        let longer = [0, red - green, red - blue];
-        let exposures = |base: u32| {
-            let colors = longer.map(|l| base + l);
-            Exposure { period: round(colors[1].max(colors[2]) + l.rest), colors }
-        };
-        self.set(0x5A, &[0; 4])?;
-        self.analog(Analog::gains(gains))?;
-        let lamp = red + l.base;
-        let e = exposures(l.base);
-        self.exposure(e)?;
-        let w = Window { start: l.covered.0, end: l.covered.1, lines: 4, block: 4, kind: Read::Plain, y_divisor: d, coarse: preview };
-        if preview {
-            // Its lines do not say which pixels are read.
-            self.events(e, None)?;
-        } else {
-            self.covered_events(e, w)?;
-        }
-        self.lamp(lamp, true)?;
-        self.plain_window(w, FINE)?;
-        self.ask([RS, 0x92], 16)?;
-        let (offsets, covered) = self.find_offsets(calibrate::WHITE_GAINS, w, lamp, p.light, false)?;
-
-        // White, then dark. The preview's lines keep their time.
-        self.set(0x5A, &[0; 4])?;
-        let (period, white_period) = if preview {
-            self.lamp(lamp, false)?;
-            (l.base, e.period)
-        } else {
-            let period = p.mode.line_time(place, film.width());
-            let lamp = red + period;
-            let e = exposures(period);
-            self.exposure(e)?;
-            self.film_events(e, film, place.slot)?;
-            self.lamp(lamp, false)?;
-            (period, e.period)
-        };
-        let white = self.read_white(film, &covered, white_period)?;
-        self.set(0xA2, &[3])?;
-        self.set(0x5A, &[0; 4])?;
-        self.analog(Analog { offsets: offsets.codes, gains })?;
-        let e = Exposure::whole(period);
-        self.exposure(e)?;
-        if preview {
-            self.events(e, None)?;
-        } else {
-            self.film_events(e, film, place.slot)?;
-        }
-        self.lamp(red, true)?;
-        let dark = self.read_dark(film)?;
-        self.set(0xA2, &[2])?;
-        self.check_positions()?;
-        if matches!(p.mode, Mode::Full | Mode::Quad) {
-            self.ask([RS, 0x97], 28)?;
-        }
-        let used = p.used() * if preview { 2 } else { 1 };
-        let (levels, white_step, shading) = calibrate::shading(&white, &dark, balance, used, preview, sensor::dark_bits(d))?;
-        Ok(Calibration { levels, white_step, shading, period, lamp: red })
-    }
-
-    /// The rest of [`HostBase::calibrate_visible`] for slides and B&W: one
-    /// time of the lamp for the three colors, their gains making them alike.
-    /// `lit`: the window the light is looked at through.
-    fn calibrate_neutral(&mut self, p: &Pass, film: Window, place: Place, lit: Window, red: u32) -> Result<Calibration> {
-        let preview = p.mode == Mode::Preview;
-        let l = p.mode.light();
-        let mut gains = calibrate::NEUTRAL_GAINS;
-        // Then less light and more gain, as Epson Scan does.
-        let dimmed = self.settled("dimmed", calibrate::dimmed(red, preview));
-        for lamp in [red, dimmed] {
-            self.set(0x5A, &[0; 4])?;
-            self.lamp(lamp, false)?;
-            self.plain_window(lit, FINE)?;
-            gains = self.find_gains(gains, lit)?;
-        }
-
-        self.set(0x5A, &[0; 4])?;
-        let period = if preview { l.base } else { p.mode.line_time(place, film.width()) };
-        let e = Exposure::whole(period);
-        let w = Window { start: l.covered.0, end: l.covered.1, kind: Read::Plain, ..lit };
-        if !preview {
-            self.exposure(e)?;
-            self.covered_events(e, w)?;
-        }
-        self.lamp(dimmed, true)?;
-        self.plain_window(w, FINE)?;
-        self.ask([RS, 0x92], 16)?;
-        let (_, covered) = self.find_offsets(gains, w, dimmed, p.light, true)?;
-
-        self.set(0x5A, &[0; 4])?;
-        if !preview {
-            self.exposure(e)?;
-            self.film_events(e, film, place.slot)?;
-        }
-        self.lamp(dimmed, false)?;
-        let white = self.read_white(film, &covered, period)?;
-        self.set(0xA2, &[3])?;
-        self.set(0x5A, &[0; 4])?;
-        // The bare light is then just under the highest level. Epson Scan
-        // lit one film 1.5 times longer, its automatic exposure it seems.
-        let lamp = self.settled("film's light", dimmed);
-        self.lamp(lamp, true)?;
-        let dark = self.read_dark(film)?;
-        self.set(0xA2, &[2])?;
-        self.check_positions()?;
-        if matches!(p.mode, Mode::Full | Mode::Quad) {
-            self.ask([RS, 0x97], 28)?;
-        }
-        let used = p.used() * if preview { 2 } else { 1 };
-        let (levels, white_step, shading) = calibrate::shading(&white, &dark, [1.0; 3], used, preview, sensor::dark_bits(p.mode.y_divisor()))?;
-        Ok(Calibration { levels, white_step, shading, period, lamp })
-    }
-
-    fn calibrate_infrared(&mut self, p: &Pass, film: Window, slot: u32) -> Result<Calibration> {
-        let d = p.mode.y_divisor();
-        self.check_positions()?;
-        self.carriage(Carriage::Sensor)?;
-        self.travel(Move::travel(1040)?)?;
-        self.set(0xA2, &[6])?;
-        self.check_positions()?;
-        self.carriage(Carriage::Lamp)?;
-        self.travel(Move::travel(1430)?)?;
-        self.set(0xA2, &[6])?;
-        self.carriage(Carriage::Sensor)?;
-        self.set(0x5A, &[0; 4])?;
-        self.find_mark(p.light)?;
-        self.check_positions()?;
-        self.check_positions()?;
-        self.carriage(Carriage::Lamp)?;
-        self.ask_with(0x87, 0, 10)?;
-
-        // The lamp unit's infrared light, looked at along its length: what
-        // the read is for is not known, its result is not used here.
-        let w = Window { start: 4786, end: 13426, lines: 4, block: 4, kind: Read::InfraredLight { moving: false }, y_divisor: 3, coarse: false };
-        let gains = [0x13, 0x1B, 0x13];
-        self.analog(Analog::gains(gains))?;
-        self.set(0x5A, &[0; 4])?;
-        self.set(0x11, &[1])?;
-        let e = Exposure::whole(9792);
-        self.exposure(e)?;
-        self.events(e, Some((w.start, w.end)))?;
-        self.lamp(0, false)?;
-        self.plain_window(w, FINE_MARK)?;
-        self.find_gains(gains, w)?;
-        self.check_positions()?;
-        let short = |s: &mut Self, distance: u32, back: bool| -> Result<()> {
-            let m = Move::short(distance)?;
-            s.motor_table(&motor::lamp())?;
-            s.prepare(if back { m.back() } else { m })?;
-            s.go()
-        };
-        self.carriage(Carriage::Sensor)?;
-        short(self, 720, true)?;
-        self.carriage(Carriage::Lamp)?;
-        self.check_positions()?;
-        short(self, 912, true)?;
-        self.set(0x5A, &[0; 4])?;
-        // It follows the origin of the day in the captures.
-        let start = self.settled("lamp unit", 4543) as u16;
-        let w = Window { start, end: start + 9344, lines: 490, block: 245, kind: Read::InfraredLight { moving: true }, y_divisor: 3, coarse: false };
-        let e = Exposure::whole(16672);
-        self.exposure(e)?;
-        self.events(e, Some((w.start, w.end)))?;
-        self.lamp(0, false)?;
-        self.plain_window(w, FINE)?;
-        self.rate(1563)?;
-        self.prepare(Move::read(358, 32))?;
-        self.read_all(w)?;
-        self.ask_with(0x87, 1, 18)?;
-        self.check_positions()?;
-        self.rate(138)?;
-        self.prepare(Move::slow(554))?;
-        self.go()?;
-        self.check_positions()?;
-        self.carriage(Carriage::Sensor)?;
-        short(self, 720, false)?;
-        self.ask_with(0x87, 1, 18)?;
-        self.ask_with(0x87, 0, 10)?;
-        self.carriage(Carriage::Both)?;
-        self.ask_with(0x87, 0, 10)?;
-        self.check_positions()?;
-
-        // The gains, at the film's line time.
-        let period = 12000;
-        let e = Exposure::whole(period);
-        self.analog(Analog::gains([0; 3]))?;
-        self.set(0x5A, &[0; 4])?;
-        self.exposure(e)?;
-        self.events(e, Some((4786, 13426)))?;
-        self.lamp(0, false)?;
-        let w = Window { start: 4786, end: 13426, lines: 4, block: 4, kind: Read::Light, y_divisor: d, coarse: false };
-        self.plain_window(w, FINE_MARK)?;
-        let gains = self.find_gains([0; 3], w)?;
-
-        self.set(0x5A, &[0; 4])?;
-        self.exposure(e)?;
-        self.events(e, Some((100, 196)))?;
-        self.lamp(0, false)?;
-        let w = Window { start: 100, end: 196, lines: 4, block: 4, kind: Read::Plain, y_divisor: d, coarse: false };
-        self.plain_window(w, FINE)?;
-        self.ask([RS, 0x92], 16)?;
-        let (_, covered) = self.find_offsets(gains, w, 0, p.light, true)?;
-
-        self.set(0x5A, &[0; 4])?;
-        self.exposure(e)?;
-        self.film_events(e, film, slot)?;
-        self.lamp(0, false)?;
-        let white = self.read_white(film, &covered, period)?;
-        self.set(0xA2, &[5])?;
-        self.set(0x5A, &[0; 4])?;
-        self.lamp(0, false)?;
-        let dark = self.read_dark(film)?;
-        self.set(0xA2, &[4])?;
-        self.check_positions()?;
-        let (levels, white_step, shading) = calibrate::shading(&white, &dark, [1.0; 3], p.used(), false, sensor::dark_bits(d))?;
-        Ok(Calibration { levels, white_step, shading, period, lamp: 0 })
-    }
-
-    /// The gains that bring the light of the three colors to its level.
-    fn find_gains(&mut self, start: [u8; 3], w: Window) -> Result<[u8; 3]> {
-        let mut gains = start;
-        self.window(w)?;
-        for _ in 0..6 {
-            let levels = self.light_levels(w)?;
-            let next = calibrate::infrared_gains(gains, levels);
-            let next = self.settled("gains", u32::from_be_bytes([0, next[0], next[1], next[2]])).to_be_bytes();
-            let next = [next[1], next[2], next[3]];
-            if next == gains {
-                return Ok(gains);
-            }
-            gains = next;
-            self.analog(Analog::gains(gains))?;
-            self.window(w)?;
-        }
-        Err(Error::Protocol("the light's gains cannot be set".into()))
-    }
-
-    /// A command with one byte, acknowledged, then answered at length.
-    fn ask_with(&mut self, command: u8, param: u8, len: usize) -> Result<Vec<u8>> {
-        self.transport.write(&[RS, command])?;
-        self.ack(&format!("1E {command:02X}"))?;
-        self.transport.write(&[param])?;
-        self.transport.read_exact(len)
     }
 
     /// Go to the film and read it.
