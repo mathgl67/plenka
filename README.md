@@ -22,11 +22,11 @@ holders.
 |---|---|---|
 | Perfection V850 Pro | `04b8:0151` | tested |
 | Perfection V800 Photo | `04b8:0151` | same scanner as the V850 for software (same ID, same Epson model file); should work as is |
-| Perfection V700 Photo / V750 Pro | `04b8:012c` | untested; same command set and film features as the V850 in Epson Scan 2 |
-| Perfection V600 Photo | `04b8:013a` | experimental: film in the holder, infrared included; needs Epson's firmware file (see the guide) |
+| Perfection V700 Photo / V750 Pro | `04b8:012c` | tested on a V700 by a user: slides and color negatives, infrared included; the V750 Pro has the same ID and should work as is |
+| Perfection V600 Photo | `04b8:013a` | experimental: film in the holder; color negatives with infrared and B&W tried on a scanner; needs Epson's firmware file (see the guide) |
 
 Other ESC/I and ESC/I-2 models are known to the code (`plenka models`)
-but untested. Reports from V700/V750 owners are welcome: `plenka info`
+but untested. Reports from their owners are welcome: `plenka info`
 and a `scan-frames --dry-run` are a good start.
 
 What it does:

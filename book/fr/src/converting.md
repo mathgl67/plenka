@@ -39,10 +39,10 @@ Numérisez-les aussi en diapositives : numérisées en négatif couleur, leurs
 ciels sont surexposés et leurs couleurs fausses.
 
 > [!NOTE]
-> C'est nouveau : les couleurs n'ont pas encore été comparées à une
-> diapositive sur une table lumineuse. Le nettoyage infrarouge peut prendre
-> les traces d'argent de la Kodachrome pour des poussières : `--no-ice`
-> dans ce cas.
+> Des diapositives ont été numérisées ainsi sur un V700, mais leurs
+> couleurs n'ont pas encore été comparées à une diapositive sur une table
+> lumineuse. Le nettoyage infrarouge peut prendre les traces d'argent de
+> la Kodachrome pour des poussières : `--no-ice` dans ce cas.
 
 ## Tourner les vues
 

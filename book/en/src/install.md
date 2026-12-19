@@ -98,8 +98,10 @@ on: `captures/usbseq.py --firmware` in the sources does it.
 
 What works with the V600 so far: film in the holder, at any resolution up
 to 6400 dpi; color negatives with or without infrared, slides and B&W.
-Only color negatives at 3200 dpi were tried on a scanner; the rest was
-checked against USB captures of Epson Scan. The scanner reads at 1600, 3200
+Tried on a scanner: color negatives with infrared and B&W, at 2400 and 3200
+dpi, in the 35 mm and 120 holders, from the interface too. Slides and 1600
+and 6400 dpi were only checked against USB captures of Epson Scan.
+Documents on the glass (reflective scans) are not supported yet. The scanner reads at 1600, 3200
 or 6400 dpi and plenka reduces the image to what you ask: up to 1600 dpi is
 the fastest, above 3200 takes about three times longer than 3200 and shows
 little more detail. The infrared pass is always read at 3200 dpi, so with

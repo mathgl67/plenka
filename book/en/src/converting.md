@@ -37,9 +37,9 @@ Scan them as slides too: scanned as color negatives, their skies are
 overexposed and their colors wrong.
 
 > [!NOTE]
-> This is new: the colors have not been compared with a slide on a light
-> table yet. Infrared cleaning may mistake Kodachrome's silver traces for
-> dust: use `--no-ice` if it does.
+> Slides have been scanned this way on a V700, but their colors have not
+> been compared with a slide on a light table yet. Infrared cleaning may
+> mistake Kodachrome's silver traces for dust: use `--no-ice` if it does.
 
 ## Turning the frames
 

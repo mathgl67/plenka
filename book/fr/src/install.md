@@ -100,9 +100,11 @@ allumé : `captures/usbseq.py --firmware`, dans les sources, le fait.
 
 Ce qui marche avec le V600 pour l'instant : le film dans le porte-film, à
 toute résolution jusqu'à 6400 dpi ; les négatifs couleur avec ou sans
-infrarouge, les diapositives et le N&B. Seuls les négatifs couleur à 3200 dpi
-ont été essayés sur un scanner ; le reste a été vérifié sur des captures USB
-d'Epson Scan. Le scanner lit à 1600, 3200 ou 6400 dpi et plenka réduit
+infrarouge, les diapositives et le N&B. Essayés sur un scanner : les négatifs
+couleur avec infrarouge et le N&B, à 2400 et 3200 dpi, dans les porte-films
+35 mm et 120, depuis l'interface aussi. Les diapositives, 1600 et 6400 dpi
+n'ont été vérifiés que sur des captures USB d'Epson Scan. Les documents sur
+la vitre (numérisation en réflexion) ne sont pas encore pris en charge. Le scanner lit à 1600, 3200 ou 6400 dpi et plenka réduit
 l'image à ce que vous demandez : jusqu'à 1600 dpi c'est le plus rapide,
 au-dessus de 3200 c'est environ trois fois plus long qu'à 3200 pour peu de
 détail en plus. L'infrarouge est toujours lu à 3200 dpi : avec lui, une

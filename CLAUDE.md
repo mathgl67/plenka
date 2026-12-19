@@ -74,7 +74,9 @@ Five crates (Cargo workspace):
   It ran on a scanner on 2026-12-16 (preview, frames with infrared,
   through `plenka dev v600`); `plenka-roll`'s `v600.rs` opens it to the
   other commands and the GUI (a holder of 12 color negatives scanned with
-  infrared from the GUI on 2026-12-17).
+  infrared from the GUI on 2026-12-17, and B&W 6x7 on the 120 holder, both at
+  2400 dpi; slides, 1600 and 6400 dpi not run on a scanner; reflective
+  captured, not written).
   `firmware` (`plenka dev v600 --firmware`), `motor` (moves bounded
   to the range captured, positions checked against `1E 86`), `sensor`
   (windows, timing), `calibrate` (pure computations), `job` (a pass at
@@ -121,7 +123,8 @@ Five crates (Cargo workspace):
     plenka.toml): no inversion, only a roll exposure (`slide_stops`);
     `SLIDE_DEFAULTS` (settings_file.rs) replace some defaults; crop and
     deskew look for dark film around the picture (`Film::Positive`). Colors
-    not tuned yet: no scan made with `--film slide` to compare.
+    scanned on a V700 (`captures/film/jmk/`), not yet compared with a
+    reference (another program's scan, or the slide on a light box).
 - **`ice`:** infrared defect mask with crosstalk compensation, and
   inpainting.
 - **`deskew`:** `--deskew auto`: per side, the straight edges most 1 mm
