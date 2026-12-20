@@ -19,27 +19,11 @@ pub(super) const NAMES: &[(&str, &str)] = &[
     ("open-shadows", "Open shadows"),
 ];
 
-/// The histogram's bins.
-pub(super) const BINS: usize = 64;
-
 /// How near a point the pointer takes it, points.
 const GRAB: f32 = 8.0;
 
 /// Nearest two points may come, in x.
 const GAP: f32 = 0.01;
-
-/// The luminance histogram of a preview (sRGB-encoded), `BINS` bins, the
-/// square root of the counts scaled to 1 at the highest: the shape of the
-/// tones, the clipped ends not dwarfing the rest.
-pub(super) fn histogram(image: &egui::ColorImage) -> Vec<f32> {
-    let mut counts = vec![0u32; BINS];
-    for p in image.pixels() {
-        let y = 0.2126 * p.r() as f32 + 0.7152 * p.g() as f32 + 0.0722 * p.b() as f32;
-        counts[((y / 256.0 * BINS as f32) as usize).min(BINS - 1)] += 1;
-    }
-    let max = counts.iter().copied().max().unwrap_or(0).max(1) as f32;
-    counts.iter().map(|&n| (n as f32 / max).sqrt()).collect()
-}
 
 /// What a press at `at` (0..1 in x and y) does to `points`: the point it
 /// takes (the nearest within `grab`, in the same units), or one added
@@ -80,17 +64,6 @@ fn removed(points: &mut Vec<(f32, f32)>, i: usize) -> bool {
     }
     points.remove(i);
     true
-}
-
-/// The mean of the frames' histograms (`None`: none yet).
-pub(super) fn mean(hists: &[&[f32]]) -> Option<Vec<f32>> {
-    let first = hists.first()?;
-    let mut sum = vec![0.0; first.len()];
-    for h in hists {
-        sum.iter_mut().zip(h.iter()).for_each(|(s, v)| *s += v);
-    }
-    let max = sum.iter().cloned().fold(0.0, f32::max).max(1e-6);
-    Some(sum.iter().map(|s| s / max).collect())
 }
 
 /// The editor of `curve`, `side` points square, `hist` drawn behind it,
@@ -212,16 +185,5 @@ mod tests {
     fn every_classic_curve_has_a_name() {
         let ids: Vec<&str> = plenka_filmscan::curve::PRESETS.iter().map(|p| p.0).collect();
         assert_eq!(ids, NAMES.iter().map(|n| n.0).collect::<Vec<_>>());
-    }
-
-    #[test]
-    fn the_histogram_peaks_at_one() {
-        let mut px = vec![egui::Color32::from_gray(10); 4];
-        px[3] = egui::Color32::from_gray(250);
-        let img = egui::ColorImage::new([4, 1], px);
-        let h = histogram(&img);
-        assert_eq!(h.len(), BINS);
-        assert_eq!(h[2], 1.0);
-        assert!((h[BINS - 2] - (1.0f32 / 3.0).sqrt()).abs() < 1e-6);
     }
 }

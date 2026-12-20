@@ -11,6 +11,7 @@
 use crate::i18n::{t, tr};
 use super::{keys, notice, round, slider, value_text, App};
 use crate::widgets::{self, Segment};
+use super::histogram::{self, Histogram};
 use eframe::egui;
 use plenka_roll::settings::{self, ConvertArgs};
 use plenka_roll::settings_file::{FILM, FRAME_SIZE, PER_FRAME};
@@ -789,8 +790,9 @@ impl App {
         let curve = args.curve.clone().unwrap_or_default();
         let hist = match frame {
             Some(n) => self.frames.iter().find(|f| f.number == n).and_then(|f| f.histogram.clone()),
-            None => super::curve::mean(&self.frames.iter().filter_map(|f| f.histogram.as_deref()).collect::<Vec<_>>()),
-        };
+            None => Histogram::mean(&self.frames.iter().filter_map(|f| f.histogram.as_ref()).collect::<Vec<_>>()),
+        }
+        .map(|h| h.luma);
         let side = (ui.available_width() - SCROLL_GAP).min(CURVE_MAX);
         let hint = CONTROLS.iter().find(|c| c.key == "curve").map_or("", |c| t(c.hint));
         let mut out = super::curve::editor(ui, side, &curve, hist.as_deref(), &mut self.panel.curve_drag, label, hint).map(|new| (frame.is_some() || !new.is_identity()).then(|| toml::Value::String(new.text())));
@@ -892,6 +894,16 @@ impl App {
         let reset = widgets::section_header(ui, title, ui.available_width() - SCROLL_GAP, &mut state, can_reset.then(|| tr!("These settings back to their defaults (a frame's: back to the roll's)")));
         state.show_body_unindented(ui, |ui| body(self, ui));
         reset
+    }
+
+    /// The histogram at the top of the panel: the selected frame's, else
+    /// the roll's (all its frames').
+    pub(super) fn histogram_view(&mut self, ui: &mut egui::Ui) {
+        let (hist, what) = match self.selected.and_then(|i| self.frames.get(i)) {
+            Some(f) => (f.histogram.clone(), tr!("frame {}", f.number)),
+            None => (Histogram::mean(&self.frames.iter().filter_map(|f| f.histogram.as_ref()).collect::<Vec<_>>()), tr!("the roll").to_string()),
+        };
+        histogram::show(ui, hist.as_ref(), &what, HISTOGRAM_HEIGHT);
     }
 
     /// Whose settings the tab edits, above them (not scrolled away): the
@@ -1436,6 +1448,8 @@ const RESET_W: f32 = 18.0;
 const LETTER_W: f32 = 12.0;
 /// The curve's graph at most, points.
 const CURVE_MAX: f32 = 300.0;
+/// The histogram's height, points.
+const HISTOGRAM_HEIGHT: f32 = 84.0;
 /// Room left on the right for the scroll bar, points.
 const SCROLL_GAP: f32 = 12.0;
 

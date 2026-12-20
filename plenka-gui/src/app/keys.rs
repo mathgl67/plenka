@@ -56,6 +56,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("wheel on a setting", "move it a step a notch; with Shift, a fine step"),
             ("double-click a name", "the roll's setting back to its default"),
             ("Ctrl+Z, Ctrl+Shift+Z", "undo, redo"),
+            ("H", "show or hide the histogram"),
             ("Ctrl+I", "the Information tab, typing in its first field; again: back to the settings"),
         ],
     ),
@@ -143,6 +144,9 @@ impl App {
         self.scan_keys(ctx);
         if self.screen != Screen::Roll || self.dir.is_none() || self.frames.is_empty() {
             return;
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::H)) {
+            self.hide_histogram = !self.hide_histogram;
         }
         self.frame_keys(ctx);
         self.setting_keys(ctx);

@@ -18,6 +18,7 @@
 mod crop;
 mod curve;
 mod delete;
+mod histogram;
 mod history;
 mod information;
 mod keys;
@@ -65,8 +66,9 @@ struct Frame {
     /// How dusty it is: its infrared pass measured, or specks removed by
     /// the last export.
     dirt: Option<Dirt>,
-    /// The luminance histogram of its preview, for the curve's editor.
-    histogram: Option<Vec<f32>>,
+    /// The histogram of its preview (the curve's editor draws its
+    /// luminance).
+    histogram: Option<histogram::Histogram>,
 }
 
 impl Frame {
@@ -163,6 +165,8 @@ pub struct App {
     lang: Option<i18n::Lang>,
     /// Light, dark, or the system's.
     theme: egui::ThemePreference,
+    /// The histogram hidden (H), kept between runs.
+    hide_histogram: bool,
     /// The Information tab's first field takes the keyboard when next drawn.
     focus_info: bool,
 }
@@ -211,6 +215,7 @@ impl App {
             reveal: false,
             lang: kept.lang,
             theme: kept.theme,
+            hide_histogram: kept.hide_histogram,
             focus_info: false,
         };
         app.scan.choose(kept.scan);
@@ -751,6 +756,8 @@ struct Remembered {
     /// The interface's language, if chosen.
     lang: Option<i18n::Lang>,
     theme: egui::ThemePreference,
+    /// The histogram hidden (H).
+    hide_histogram: bool,
 }
 
 /// plenka's accent in both themes: the safelight amber of its logo.
@@ -811,7 +818,7 @@ impl eframe::App for App {
     /// Also called when the window closes: the roll's files are saved.
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         App::save(self);
-        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), scan: self.scan.choices(), lang: self.lang, theme: self.theme });
+        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), scan: self.scan.choices(), lang: self.lang, theme: self.theme, hide_histogram: self.hide_histogram });
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -849,6 +856,10 @@ impl eframe::App for App {
             panel = panel.fill(widgets::mix(panel.fill, ctx.global_style().visuals.selection.bg_fill, 0.10));
         }
         egui::Panel::right("settings").default_size(360.0).frame(panel).show(ui, |ui| {
+            if !self.hide_histogram && self.dir.is_some() {
+                self.histogram_view(ui);
+                ui.add_space(6.0);
+            }
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.tab, Tab::Settings, tr!("Settings"));
                 ui.selectable_value(&mut self.tab, Tab::Information, tr!("Information"));

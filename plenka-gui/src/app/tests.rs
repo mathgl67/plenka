@@ -575,6 +575,8 @@ fn the_roll_s_information() {
     assert_eq!(h.state().tab, Tab::Information);
     // The field's last of that name: the frame's under the roll's.
     let type_in = |h: &mut Harness<'_, App>, field: &str, text: &str| {
+        h.get_all_by_label(field).last().unwrap().scroll_to_me();
+        h.run_steps(4);
         h.get_all_by_label(field).last().unwrap().click();
         h.run_steps(2);
         h.get_all_by_label(field).last().unwrap().type_text(text);

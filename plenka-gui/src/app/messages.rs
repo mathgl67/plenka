@@ -161,7 +161,7 @@ impl App {
                 }
                 Msg::Preview { index, generation, image, orient } => {
                     if let Some(f) = self.frames.get_mut(index).filter(|f| generation >= f.shown) {
-                        f.histogram = Some(super::curve::histogram(&image));
+                        f.histogram = Some(super::histogram::Histogram::of(&image));
                         f.texture = Some(ctx.load_texture(format!("frame-{index}"), image, egui::TextureOptions::LINEAR));
                         (f.shown, f.orient) = (generation, orient);
                     }
