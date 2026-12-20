@@ -18,7 +18,7 @@ plenka scan-frames --film color --ice -o roll1/ --convert --contact-sheet
 ## What is on it
 
 - **Frames as on the film**: one row per strip, not rotated, at real size
-  when they fit (otherwise scaled down to one page, portrait or landscape).
+  when they fit (otherwise scaled down to one page).
   Each frame is cropped to its picture and drawn in an even black border.
 - **Strips**: `scan-frames` records where each frame lies in the holder, so
   the rows follow the real strips, also when a roll is scanned in several
@@ -27,6 +27,8 @@ plenka scan-frames --film color --ice -o roll1/ --convert --contact-sheet
 - **Turn**: `--contact-turn auto|0|180` draws the strips as scanned (frame
   1 on the left) or upside down (frame 1 on the right). `auto` turns them
   when most frames are brighter at the bottom than at the top.
+- **Page**: A4, `--contact-orientation auto|portrait|landscape`; `auto`
+  takes the orientation where the frames are drawn larger.
 - **The roll's information** from [roll.toml](roll-information.md), and
   each frame's note and details under it.
 - **At the bottom**: scan date, scanner, resolution, scale, plenka version

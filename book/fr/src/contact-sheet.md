@@ -18,8 +18,8 @@ plenka scan-frames --film color --ice -o rouleau1/ --convert --contact-sheet
 ## Ce qu'elle porte
 
 - **Les vues comme sur le film** : une rangée par bande, sans rotation, à
-  la taille réelle quand elles tiennent (sinon réduites à une page, en
-  portrait ou en paysage). Chaque vue est recadrée sur son image et
+  la taille réelle quand elles tiennent (sinon réduites à une page).
+  Chaque vue est recadrée sur son image et
   entourée d'un bord noir régulier.
 - **Les bandes** : `scan-frames` enregistre où chaque vue se trouve dans le
   porte-film, si bien que les rangées suivent les vraies bandes, même
@@ -29,6 +29,9 @@ plenka scan-frames --film color --ice -o rouleau1/ --convert --contact-sheet
 - **Le sens** : `--contact-turn auto|0|180` dessine les bandes comme
   numérisées (vue 1 à gauche) ou retournées (vue 1 à droite). `auto` les
   retourne quand la plupart des vues sont plus claires en bas qu'en haut.
+- **La page** : A4, `--contact-orientation auto|portrait|landscape`
+  (portrait ou paysage) ; `auto` prend le sens où les vues sont dessinées
+  plus grandes.
 - **Les informations du rouleau** venant de [roll.toml](roll-information.md),
   et la note et les détails de chaque vue sous elle.
 - **En bas** : date de numérisation, scanner, résolution, échelle, version

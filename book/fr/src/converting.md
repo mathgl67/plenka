@@ -196,5 +196,6 @@ Avec `-o` et sans `--export` seulement :
 | `--roll <fichier>` | `roll.toml` | les informations du rouleau |
 | `--contact-row N` | | vues par bande, pour les scans qui n'enregistrent pas leur place |
 | `--contact-turn auto\|0\|180` | auto | bandes comme numérisées, ou retournées |
+| `--contact-orientation auto\|portrait\|landscape` | auto | le sens de la page A4 (portrait, paysage) |
 
 Voir [Planche contact](contact-sheet.md).

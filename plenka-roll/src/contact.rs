@@ -6,7 +6,7 @@
 //! when they fit, with what `roll.toml` says about the roll and each frame,
 //! and how it was scanned. To print and file with the negatives.
 
-use crate::settings::ContactTurn;
+use crate::settings::{ContactPage, ContactTurn};
 use crate::imageops::{mirror_plane, rotate_plane};
 use crate::pdf::{self, text_width, Jpeg, Page};
 use crate::roll::{Field, Group, Lang, Roll, Value};
@@ -413,6 +413,20 @@ fn fit(roll: &Roll, tiles: &[Tile], rows: &[Vec<usize>], command: &str, page: (f
     Layout { page, scale: s, blocks: blocks(roll, tiles, command, s, w) }
 }
 
+/// The sheet on A4 turned as `page` says; auto: landscape when the frames
+/// are drawn larger there.
+fn layout(roll: &Roll, tiles: &[Tile], rows: &[Vec<usize>], command: &str, page: ContactPage) -> Layout {
+    let landscape = || fit(roll, tiles, rows, command, (A4.1, A4.0));
+    match page {
+        ContactPage::Portrait => fit(roll, tiles, rows, command, A4),
+        ContactPage::Landscape => landscape(),
+        ContactPage::Auto => {
+            let (portrait, landscape) = (fit(roll, tiles, rows, command, A4), landscape());
+            if landscape.scale > portrait.scale * 1.01 { landscape } else { portrait }
+        }
+    }
+}
+
 fn draw_lines(page: &mut Page, x: f64, y: &mut f64, size: f64, gray: f64, lines: &[Line]) {
     for line in lines {
         *y += leading(size);
@@ -429,11 +443,20 @@ fn jpeg(t: &Tile) -> Result<Jpeg> {
     Ok(Jpeg { data, width: t.width as u32, height: t.height as u32, channels: t.channels as u8 })
 }
 
-/// Write the contact sheet of `tiles` (in roll order) to `path` as a PDF.
-/// `per_row`: frames per strip when the scans do not record their
-/// positions; `command`: printed at the bottom.
-/// `turn`: whether to turn the strips upside down (see [`upside_down`]).
-pub fn write(path: &Path, mut tiles: Vec<Tile>, roll: &Roll, per_row: Option<usize>, turn: ContactTurn, command: &str, r: &dyn crate::progress::Report) -> Result<()> {
+/// How the sheet is laid out: frames per strip (else from the scans), the
+/// strips' turn, the page's orientation.
+#[derive(Clone, Copy, Debug)]
+pub struct Sheet {
+    pub per_row: Option<usize>,
+    pub turn: ContactTurn,
+    pub page: ContactPage,
+}
+
+/// Write the contact sheet of `tiles` (in roll order) to `path` as a PDF,
+/// laid out as `sheet` says (the turn: see [`upside_down`]); `command`:
+/// printed at the bottom.
+pub fn write(path: &Path, mut tiles: Vec<Tile>, roll: &Roll, sheet: Sheet, command: &str, r: &dyn crate::progress::Report) -> Result<()> {
+    let Sheet { per_row, turn, page } = sheet;
     let mut rows = strips(&tiles, per_row);
     let (flip, up, down) = upside_down(&tiles, turn);
     if flip {
@@ -446,9 +469,7 @@ pub fn write(path: &Path, mut tiles: Vec<Tile>, roll: &Roll, per_row: Option<usi
         r.line(format!("Contact sheet: strips {how} ({up} frames brighter at the top, {down} at the bottom; --contact-turn to choose)"));
     }
     let tiles = &tiles[..];
-    let portrait = fit(roll, tiles, &rows, command, A4);
-    let landscape = fit(roll, tiles, &rows, command, (A4.1, A4.0));
-    let layout = if landscape.scale > portrait.scale * 1.01 { landscape } else { portrait };
+    let layout = layout(roll, tiles, &rows, command, page);
     let s = layout.scale;
     let mut page = Page::new(layout.page.0, layout.page.1);
     let width = layout.page.0 - 2.0 * MARGIN;
@@ -619,13 +640,18 @@ mod tests {
         let big: Vec<Tile> = (0..6).map(|i| tile_at(i + 1, 72.0, None)).collect();
         assert!(fit(&roll, &big, &strips(&big, None), "", A4).scale < 1.0);
         assert_eq!(fit(&roll, &big, &strips(&big, None), "", (A4.1, A4.0)).scale, 1.0);
+        // Auto takes landscape for them; portrait when asked.
+        let page = |p| layout(&roll, &big, &strips(&big, None), "", p).page;
+        assert_eq!(page(ContactPage::Auto), (A4.1, A4.0));
+        assert_eq!(page(ContactPage::Portrait), A4);
+        assert_eq!(page(ContactPage::Landscape), (A4.1, A4.0));
         // The label of frame 2 reads in French.
         let label = frame_label(&roll, &tiles[1], 40.0);
         let text: String = label.iter().flat_map(|(_, l)| l.iter().map(|p| p.2.clone())).collect();
         assert_eq!(text, "2  La vachesans filtre");
         let d = crate::testutil::tmp_dir("contact-pdf");
         let pdf = d.join("sheet.pdf");
-        write(&pdf, tiles, &roll, None, ContactTurn::None, "plenka convert roll-*.tiff --contact sheet.pdf", &crate::progress::Stderr).unwrap();
+        write(&pdf, tiles, &roll, Sheet { per_row: None, turn: ContactTurn::None, page: ContactPage::Auto }, "plenka convert roll-*.tiff --contact sheet.pdf", &crate::progress::Stderr).unwrap();
         assert!(std::fs::read(&pdf).unwrap().starts_with(b"%PDF"));
     }
 

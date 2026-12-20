@@ -438,6 +438,10 @@ pub struct ConvertArgs {
     /// frames are brighter at the bottom (sky, lit ceilings are usually on top)
     #[arg(long, value_enum, default_value_t = ContactTurn::Auto, value_name = "TURN", help_heading = "Contact sheet")]
     pub contact_turn: ContactTurn,
+    /// The contact sheet's page: A4 portrait or landscape; auto: the one
+    /// where the frames are drawn larger (portrait when equal)
+    #[arg(long, value_enum, default_value_t = ContactPage::Auto, value_name = "PAGE", help_heading = "Contact sheet")]
+    pub contact_orientation: ContactPage,
     /// Scanner black level per channel, r,g,b (what the opaque holder reads).
     /// scan-frames measures it on the preview for color negatives.
     #[arg(long, value_parser = parse_black, help_heading = "Tone")]
@@ -563,6 +567,14 @@ pub enum ContactTurn {
     None,
     #[value(name = "180")]
     Half,
+}
+
+/// The contact sheet's page orientation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum ContactPage {
+    Auto,
+    Portrait,
+    Landscape,
 }
 
 /// What the conversion makes of a roll.

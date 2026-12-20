@@ -1226,6 +1226,9 @@ fn every_kind_of_control_and_the_export_choices() {
     let r = h.state().resolved.as_ref().unwrap().roll.clone();
     assert_eq!((r.contact_sheet, r.contact_row), (true, Some(6)));
     assert_eq!(roll(&h, "contact-turn"), Some("\"180\"".into()));
+    pick(&mut h, "Page", "landscape");
+    assert_eq!(roll(&h, "contact-orientation"), Some("\"landscape\"".into()));
+    assert_eq!(h.state().resolved.as_ref().unwrap().roll.contact_orientation, plenka_roll::settings::ContactPage::Landscape);
     // Where they go: each recipe's first file, the sheet at the roll's root.
     let name = h.state().dir.as_ref().unwrap().file_name().unwrap().to_string_lossy().into_owned();
     h.get_by_label_contains(&format!("jpeg/{name}-01.jpg…\n{name}-contact.pdf"));

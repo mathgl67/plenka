@@ -15,7 +15,7 @@ export; it is saved in `plenka.toml` with the other settings.
 | **Name** | the positives' names, `{number}-{frame}` by default: see [Names](#names) |
 | **Recipes** | a box per recipe: those ticked export the roll (the `export` key of `plenka.toml`); none ticked, the recipes exported by default |
 | **Recipes…** | the recipes' window: see [Recipes](#recipes) |
-| **Contact sheet** | also `<number>-contact.pdf` at the roll's root, with the frames per strip (**Per strip**) and the strips' turn (**Strips**) |
+| **Contact sheet** | also `<number>-contact.pdf` at the roll's root, with the frames per strip (**Per strip**), the strips' turn (**Strips**) and the page's orientation (**Page**) |
 
 The section shows where the files go: each recipe's first file and the
 contact sheet. After an export, the report lists the files and the dusty

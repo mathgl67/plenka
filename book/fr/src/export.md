@@ -16,7 +16,7 @@ rouleau ; elle est enregistrée dans `plenka.toml` avec les autres réglages.
 | **Nom** | le nom des positifs, `{number}-{frame}` par défaut : voir [Noms](#noms) |
 | **Recettes** | une case par recette : celles cochées exportent le rouleau (la clé `export` de `plenka.toml`) ; aucune cochée, les recettes exportées par défaut |
 | **Recettes…** | la fenêtre des recettes : voir [Recettes](#recettes) |
-| **Planche contact** | aussi `<numéro>-contact.pdf` à la racine du rouleau, avec les vues par bande (**Par bande**) et le sens des bandes (**Bandes**) |
+| **Planche contact** | aussi `<numéro>-contact.pdf` à la racine du rouleau, avec les vues par bande (**Par bande**), le sens des bandes (**Bandes**) et celui de la page (**Page**) |
 
 La section montre où vont les fichiers : le premier fichier de chaque
 recette et la planche contact. Après un export, le rapport liste les

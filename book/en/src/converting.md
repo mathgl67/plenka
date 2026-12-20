@@ -187,5 +187,6 @@ With `-o` and no `--export` only:
 | `--roll <file>` | `roll.toml` | the roll's information |
 | `--contact-row N` | | frames per strip, for scans that do not record their place |
 | `--contact-turn auto\|0\|180` | auto | strips as scanned, or upside down |
+| `--contact-orientation auto\|portrait\|landscape` | auto | the A4 page's orientation |
 
 See [Contact sheet](contact-sheet.md).

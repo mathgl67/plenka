@@ -172,7 +172,7 @@ fn write_contact(frames: &[RollFrame], mut tiles: Vec<contact::Tile>, roll: &cra
         .chain(std::env::args().skip(1).map(|s| if s.contains(' ') { format!("'{s}'") } else { s }))
         .collect::<Vec<_>>()
         .join(" ");
-    contact::write(path, tiles, roll, a.contact_row.map(usize::from), a.contact_turn, &command, r)
+    contact::write(path, tiles, roll, contact::Sheet { per_row: a.contact_row.map(usize::from), turn: a.contact_turn, page: a.contact_orientation }, &command, r)
 }
 
 /// Tell of the positives an earlier export left under their former names

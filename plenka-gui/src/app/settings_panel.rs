@@ -177,6 +177,9 @@ pub(super) const EXPOSURE: RangeInclusive<f32> = -3.0..=8.0;
 /// The contact sheet's turns of the strips: value, name.
 const TURNS: [(&str, &str); 3] = [("auto", "auto"), ("0", "as scanned"), ("180", "upside down")];
 
+/// The contact sheet's page orientations: value, name.
+const PAGES: [(&str, &str); 3] = [("auto", "auto"), ("portrait", "portrait"), ("landscape", "landscape")];
+
 /// A choice's value as shown: "auto" and "none" translated, the others
 /// (angles, formats) as written.
 fn t_value(v: &str) -> String {
@@ -198,7 +201,7 @@ pub(super) fn texts() -> Vec<&'static str> {
         _ => None,
     }));
     v.extend(GROUPS.iter().map(|g| g.1));
-    v.extend(TURNS.iter().map(|x| x.1));
+    v.extend(TURNS.iter().chain(&PAGES).map(|x| x.1));
     v.push(OWN);
     v
 }
@@ -768,24 +771,34 @@ impl App {
                 }
             });
             ui.end_row();
-            let combo_label = ui.label(tr!("Strips"));
-            let turns = TURNS;
-            let now = self.settings.roll.get("contact-turn").map_or("auto".to_string(), value_text);
-            let shown = turns.iter().find(|x| x.0 == now).map_or(now.as_str(), |x| t(x.1));
-            egui::ComboBox::from_id_salt("contact-turn")
-                .selected_text(shown)
-                .show_ui(ui, |ui| {
-                    for (v, n) in turns {
-                        if ui.selectable_label(now == v, t(n)).clicked() {
-                            set = Some(("contact-turn", (v != "auto").then(|| toml::Value::String(v.into()))));
-                        }
-                    }
-                })
-                .response
-                .labelled_by(combo_label.id)
-                .on_hover_text(tr!("Turn the strips: auto, upside down when most frames are brighter at the bottom"));
-            ui.end_row();
+            let hover = tr!("Turn the strips: auto, upside down when most frames are brighter at the bottom");
+            set = self.choice_row(ui, tr!("Strips"), "contact-turn", &TURNS, hover).or(set);
+            let hover = tr!("The page: auto, landscape when the frames are drawn larger");
+            set = self.choice_row(ui, tr!("Page"), "contact-orientation", &PAGES, hover).or(set);
         }
+        set
+    }
+
+    /// A row choosing the roll's `key` among `choices` (value, name), "auto"
+    /// written as no key. The setting changed.
+    fn choice_row(&self, ui: &mut egui::Ui, label: &str, key: &'static str, choices: &[(&'static str, &'static str)], hover: &str) -> Option<Change> {
+        let mut set = None;
+        let combo_label = ui.label(label);
+        let now = self.settings.roll.get(key).map_or("auto".to_string(), value_text);
+        let shown = choices.iter().find(|x| x.0 == now).map_or(now.as_str(), |x| t(x.1));
+        egui::ComboBox::from_id_salt(key)
+            .selected_text(shown)
+            .show_ui(ui, |ui| {
+                for &(v, n) in choices {
+                    if ui.selectable_label(now == v, t(n)).clicked() {
+                        set = Some((key, (v != "auto").then(|| toml::Value::String(v.into()))));
+                    }
+                }
+            })
+            .response
+            .labelled_by(combo_label.id)
+            .on_hover_text(hover);
+        ui.end_row();
         set
     }
 
