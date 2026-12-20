@@ -206,7 +206,7 @@ pub fn render(frame: Loaded, an: &plenka_filmscan::negative::Analysis, rotation:
         let cm2 = (w * h) as f64 * (2.54 / img.resolution.max(1) as f64).powi(2);
         dirt = Some(Dirt::Specks(rep.removed as f64 / cm2));
         if let Some(lin) = linear.as_mut() {
-            plenka_filmscan::filter::fill(&mut lin[0], w, h, &rep.mask);
+            plenka_filmscan::ice::fill_with_grain(&mut lin[0], w, h, &rep.mask);
         }
     }
     // The encoded positive, when an output or the screen takes it.

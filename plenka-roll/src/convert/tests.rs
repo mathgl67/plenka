@@ -158,7 +158,7 @@ const GOLDEN: [(&str, u64); 5] = [
     ("b-pos.tiff", 0xe3447b2377ed1e8f),
     ("a-pos.dng", 0x67bcf374264f9867),
     ("b-pos.dng", 0xfe97d9e59b853e3e),
-    ("bw-pos.tiff", 0x59bc622527bca99a),
+    ("bw-pos.tiff", 0x9adf6eb534318937),
 ];
 
 /// The roll exported by its recipes, each into its folder of the roll:

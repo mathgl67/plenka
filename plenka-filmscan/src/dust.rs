@@ -21,9 +21,10 @@
 //!    A candidate is removed only if its contrast over the ring around it is
 //!    at least `uniformity` times the ring's standard deviation.
 //! 5. **Fill**: the dilated mask is filled with the mean of the clean pixels
-//!    around it (normalized box filter).
+//!    around it (normalized box filter), and the grain of a clean pixel
+//!    mirrored across its edge put back ([`crate::ice::fill_with_grain`]).
 
-use crate::filter::{box_mean_vec, dilate_mask, fill, minmax2d};
+use crate::filter::{box_mean_vec, dilate_mask, minmax2d};
 use crate::frames::Gray;
 
 #[derive(Debug, Clone)]
@@ -167,7 +168,7 @@ pub fn remove_dust(img: &mut Gray, p: &DustParams) -> DustReport {
     }
     report.pixels = report.mask.iter().filter(|&&v| v != 0).count();
 
-    fill(&mut img.data, w, h, &report.mask);
+    crate::ice::fill_with_grain(&mut img.data, w, h, &report.mask);
     report
 }
 
@@ -221,6 +222,24 @@ mod tests {
         // Nothing but the specks changed much.
         let changed = img.data.iter().zip(&orig.data).filter(|(a, b)| (*a - *b).abs() > 0.1).count();
         assert!(changed < 300, "{changed}");
+    }
+
+    #[test]
+    fn a_removed_speck_has_grain() {
+        // The largest speck (radius 8, dilated): its fill is as grainy as
+        // the sky around it, not a smooth blot.
+        let mut img = scene();
+        let rep = remove_dust(&mut img, &DustParams::default());
+        let sd = |v: Vec<f32>| {
+            let m = v.iter().sum::<f32>() / v.len() as f32;
+            (v.iter().map(|x| (x - m) * (x - m)).sum::<f32>() / v.len() as f32).sqrt()
+        };
+        let w = img.width;
+        let filled: Vec<f32> = (0..w * img.height).filter(|&i| rep.mask[i] != 0 && (i % w).abs_diff(200) < 12 && (i / w).abs_diff(80) < 12).map(|i| img.data[i]).collect();
+        let sky: Vec<f32> = (60..100).flat_map(|y| (20..60).map(move |x| y * w + x)).map(|i| img.data[i]).collect();
+        assert!(filled.len() > 200);
+        let (f, s) = (sd(filled), sd(sky));
+        assert!(f > 0.6 * s && f < 1.5 * s, "filled {f}, sky {s}");
     }
 
     #[test]
