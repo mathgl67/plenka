@@ -7,6 +7,7 @@
 use crate::i18n::tr;
 use super::{App, Target};
 use crate::rects::{canvas, zoom_label, Zoom};
+use crate::widgets::{segmented, Segment};
 use crate::work::{self, Item};
 use eframe::egui;
 
@@ -284,8 +285,8 @@ impl App {
             }
             ui.separator();
             let mut scan = self.view.look.scan;
-            ui.selectable_value(&mut scan, false, tr!("Positive"));
-            ui.selectable_value(&mut scan, true, tr!("Negative")).on_hover_text(tr!("The negative as scanned, straightened, and the picture's place (N)"));
+            let looks = [Segment::new(false, tr!("Positive")), Segment::new(true, tr!("Negative")).hover(tr!("The negative as scanned, straightened, and the picture's place (N)"))];
+            segmented(ui, &mut scan, &looks, false);
             if key(egui::Key::N) {
                 scan = !scan;
             }
@@ -465,7 +466,7 @@ impl App {
         let dusty = f.dirt.filter(|d| self.resolved.as_ref().is_ok_and(|r| d.too_much(&r.roll)));
         let focus = self.focus_of(i, median);
         let soft = focus.is_some_and(|f| f.1 < super::SOFT);
-        paint_frame(ui, rect, f, self.selected == Some(i), self.settings.frames.get(&f.number), dusty.is_some(), soft);
+        paint_frame(ui, rect, f, self.selected == Some(i), resp.hovered(), self.settings.frames.get(&f.number), dusty.is_some(), soft);
         let mut hover = match dusty {
             Some(d) => tr!("{}\ndust: {}", f.path.display(), super::dust(d)),
             None => f.path.display().to_string(),
@@ -789,13 +790,20 @@ fn scan_image(planes: &[Vec<f32>], w: usize, h: usize) -> egui::ColorImage {
 /// Paint frame `f` of the light table in `rect`: its preview (a spinner
 /// while it comes), its number with a dot when it has settings of its own
 /// (`own`) and its own rotation, the `dusty` and `soft` marks.
-fn paint_frame(ui: &egui::Ui, rect: egui::Rect, f: &super::Frame, selected: bool, own: Option<&toml::Table>, dusty: bool, soft: bool) {
+#[allow(clippy::too_many_arguments)]
+fn paint_frame(ui: &egui::Ui, rect: egui::Rect, f: &super::Frame, selected: bool, hovered: bool, own: Option<&toml::Table>, dusty: bool, soft: bool) {
     let painter = ui.painter().clone();
+    // The cell, lighter under the pointer (darker on the light theme).
     let cell = match (ui.visuals().dark_mode, selected) {
         (true, true) => 58,
         (true, false) => 36,
         (false, true) => 178,
         (false, false) => 208,
+    };
+    let cell = match (hovered && !selected, ui.visuals().dark_mode) {
+        (true, true) => cell + 12,
+        (true, false) => cell - 14,
+        _ => cell,
     };
     painter.rect_filled(rect, 4.0, egui::Color32::from_gray(cell));
     if let Some(t) = &f.texture {

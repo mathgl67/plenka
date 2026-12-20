@@ -400,8 +400,8 @@ impl App {
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.screen, Screen::Roll, tr!("Roll"));
-            ui.selectable_value(&mut self.screen, Screen::Scan, tr!("Scan")).on_hover_text(tr!("Scan into the roll open"));
+            let screens = [widgets::Segment::new(Screen::Roll, tr!("Roll")), widgets::Segment::new(Screen::Scan, tr!("Scan")).hover(tr!("Scan into the roll open"))];
+            widgets::segmented(ui, &mut self.screen, &screens, false);
             ui.separator();
             self.roll_menu(ui);
             let roll = self.screen == Screen::Roll;
@@ -735,6 +735,19 @@ struct Remembered {
 
 /// plenka's accent in both themes: the safelight amber of its logo.
 fn style(ctx: &egui::Context) {
+    // Both themes: a little more air, rounder corners.
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        ctx.style_mut_of(theme, |s| {
+            s.spacing.item_spacing = egui::vec2(8.0, 5.0);
+            s.spacing.button_padding = egui::vec2(7.0, 3.0);
+            s.spacing.window_margin = egui::Margin::same(12);
+            for w in [&mut s.visuals.widgets.inactive, &mut s.visuals.widgets.hovered, &mut s.visuals.widgets.active, &mut s.visuals.widgets.open, &mut s.visuals.widgets.noninteractive] {
+                w.corner_radius = egui::CornerRadius::same(4);
+            }
+            s.visuals.window_corner_radius = egui::CornerRadius::same(8);
+            s.visuals.menu_corner_radius = egui::CornerRadius::same(6);
+        });
+    }
     ctx.style_mut_of(egui::Theme::Dark, |s| {
         s.visuals.selection.bg_fill = egui::Color32::from_rgb(138, 84, 22);
         s.visuals.selection.stroke.color = egui::Color32::from_rgb(255, 214, 160);
@@ -835,12 +848,13 @@ impl eframe::App for App {
                     self.histogram_view(ui);
                     ui.add_space(6.0);
                 }
-                ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.tab, Tab::Settings, tr!("Settings"));
-                    ui.selectable_value(&mut self.tab, Tab::Information, tr!("Information"));
-                    ui.selectable_value(&mut self.tab, Tab::Export, tr!("Export")).on_hover_text(tr!("The positives' names, the recipes, the contact sheet"));
-                });
-                ui.separator();
+                let tabs = [
+                    widgets::Segment::new(Tab::Settings, tr!("Settings")),
+                    widgets::Segment::new(Tab::Information, tr!("Information")).hover(tr!("The roll's information, written in each positive (Ctrl+I)")),
+                    widgets::Segment::new(Tab::Export, tr!("Export")).hover(tr!("The positives' names, the recipes, the contact sheet")),
+                ];
+                widgets::segmented(ui, &mut self.tab, &tabs, true);
+                ui.add_space(6.0);
                 if self.tab == Tab::Settings && self.resolved.is_ok() {
                     self.target_header(ui);
                     ui.add_space(4.0);

@@ -357,6 +357,7 @@
 "the previous, the next setting active" = "le réglage actif précédent, suivant"
 "the roll" = "le rouleau"
 "The roll's frames under this one (B)" = "Les vues du rouleau sous celle-ci (B)"
+"The roll's information, written in each positive (Ctrl+I)" = "Les informations du rouleau, écrites dans chaque positif (Ctrl+I)"
 "The settings edit every frame of the roll; click (or V) to edit this frame alone" = "Les réglages changent toutes les vues du rouleau ; cliquez (ou V) pour ne régler que cette vue"
 "The settings edit this frame alone; click (or V) to edit the whole roll" = "Les réglages ne changent que cette vue ; cliquez (ou V) pour régler le rouleau entier"
 "the window full screen, or back" = "la fenêtre en plein écran, ou non"

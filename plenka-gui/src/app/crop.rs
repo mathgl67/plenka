@@ -148,7 +148,11 @@ impl CropTool {
             tr!("picture {} mm: drag its edges to set it by hand", size)
         };
         let text = format!("{text}, {}", proportion(r.2, r.3));
-        painter.text(p.left_bottom() + egui::vec2(4.0, 4.0), egui::Align2::LEFT_TOP, text, egui::FontId::proportional(13.0), AMBER);
+        // Under the outline where there is room, else inside it (the picture
+        // fit to the view reaches its bottom), on a tag's ground.
+        let room = painter.clip_rect().bottom() - p.bottom() > 24.0;
+        let (at, align) = if room { (p.left_bottom() + egui::vec2(0.0, 6.0), egui::Align2::LEFT_TOP) } else { (p.left_bottom() + egui::vec2(6.0, -6.0), egui::Align2::LEFT_BOTTOM) };
+        super::views::tag(painter, at, align, &text);
         self.on_screen = Some(p);
     }
 }
