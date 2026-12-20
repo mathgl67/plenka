@@ -13,7 +13,7 @@ keywords = ["film", "scanner", "negative", "epson", "photography"]
 categories = ["command-line-utilities", "multimedia::images", "hardware-support"]
 
 [[bin]]
-name = "plenka-cli"
+name = "plenka"
 path = "src/main.rs"
 
 [dependencies]
