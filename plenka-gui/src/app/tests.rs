@@ -1711,7 +1711,7 @@ fn the_top_bar_the_report_and_broken_files() {
     let mut storage = Storage::default();
     eframe::App::save(h.state_mut(), &mut storage);
     let kept: Remembered = eframe::get_value(&storage, eframe::APP_KEY).unwrap();
-    assert_eq!(kept.recent.first().map(PathBuf::as_path), Some(d.as_path()));
+    assert_eq!(kept.recent.first().map(PathBuf::as_path), Some(real.as_path()));
     assert_eq!(kept.theme, egui::ThemePreference::Light);
 }
 
