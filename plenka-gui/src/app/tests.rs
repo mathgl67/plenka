@@ -760,6 +760,9 @@ fn export_by_recipes_with_a_contact_sheet() {
     let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1500.0));
     h.state_mut().recipes_window.path = Some(conf.join("recipes.toml"));
     settle(&mut h);
+    h.get_by_label("Recipes…").scroll_to_me();
+    // Scrolled to, smoothly.
+    h.run_steps(4);
     h.get_by_label("Recipes…").click();
     h.run_steps(2);
     // A window takes a few frames to be laid out.
@@ -872,6 +875,12 @@ fn shots() {
     h.run_steps(2);
     settle(&mut h);
     shot(&mut h, "3-frame-settings");
+    // Further down: the color, the geometry.
+    h.get(By::new().role(Role::Slider).label("G")).scroll_to_me();
+    h.run_steps(6);
+    shot(&mut h, "3b-frame-color");
+    h.get_by_role_and_label(Role::CheckBox, "Exposure").scroll_to_me();
+    h.run_steps(6);
     h.state_mut().view.open = true;
     h.run_steps(2);
     shot(&mut h, "4-frame-preview");
@@ -1486,8 +1495,7 @@ fn every_kind_of_control_and_the_export_choices() {
     h.run_steps(2);
     h.get_by_label("Frame 2").click();
     h.run_steps(2);
-    h.get_by_label("Advanced").click();
-    h.run_steps(2);
+    // Advanced stays open, as the roll's was.
     h.get(By::new().role(Role::Slider).label("G")).set_value_accesskit(-0.25);
     h.run_steps(2);
     assert_eq!(h.state().settings.frames[&2].get("balance").map(|v| v.to_string()), Some("\"0.5,-0.25,0\"".into()));

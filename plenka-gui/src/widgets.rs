@@ -75,6 +75,62 @@ pub fn band(ui: &mut egui::Ui, fill: egui::Color32, color: egui::Color32, text: 
         .inner
 }
 
+/// A section's title across the panel: a triangle (folded or not), the
+/// title, a line to the end; the whole of it folds and unfolds the section.
+/// With `reset` (its hover text), a reset at the end: true when clicked.
+/// `width`: the header's.
+pub fn section_header(ui: &mut egui::Ui, title: &str, width: f32, state: &mut egui::collapsing_header::CollapsingState, reset: Option<&str>) -> bool {
+    let h = ui.spacing().interact_size.y + 2.0;
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, h), egui::Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, title));
+    if resp.clicked() {
+        state.toggle(ui);
+    }
+    let openness = state.openness(ui.ctx());
+    let v = ui.visuals();
+    let color = if resp.hovered() { v.strong_text_color() } else { v.text_color() };
+    let painter = ui.painter();
+    // The triangle, from pointing right (folded) to down.
+    let c = egui::pos2(rect.left() + 6.0, rect.center().y);
+    let angle = (1.0 - openness) * -std::f32::consts::FRAC_PI_2;
+    let rot = egui::emath::Rot2::from_angle(angle);
+    let tri = [egui::vec2(-4.0, -2.5), egui::vec2(4.0, -2.5), egui::vec2(0.0, 3.0)].map(|p| c + rot * p).to_vec();
+    painter.add(egui::Shape::convex_polygon(tri, color, egui::Stroke::NONE));
+    let galley = egui::WidgetText::from(egui::RichText::new(title).strong()).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body);
+    let text_at = egui::pos2(rect.left() + 16.0, rect.center().y - galley.size().y / 2.0);
+    let text_end = text_at.x + galley.size().x;
+    painter.galley(text_at, galley, color);
+    let end = rect.right() - if reset.is_some() { 24.0 } else { 0.0 };
+    if end > text_end + 8.0 {
+        let line = egui::Stroke::new(1.0, v.widgets.noninteractive.bg_stroke.color);
+        painter.hline(text_end + 8.0..=end, rect.center().y, line);
+    }
+    let Some(hover) = reset else { return false };
+    let r = egui::Rect::from_center_size(egui::pos2(rect.right() - 9.0, rect.center().y), egui::vec2(18.0, 18.0));
+    let resp = ui.interact(r, resp.id.with("reset"), egui::Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::tr!("reset {}", title)));
+    reset_icon(ui.painter(), r, ui.style().interact(&resp).fg_stroke.color);
+    resp.on_hover_text(hover).clicked()
+}
+
+/// A round arrow turning back, in `rect`: what a reset looks like.
+pub fn reset_icon(painter: &egui::Painter, rect: egui::Rect, color: egui::Color32) {
+    let (c, r) = (rect.center(), rect.width().min(rect.height()) * 0.3);
+    let at = |a: f32| c + egui::vec2(a.cos(), a.sin()) * r;
+    // From the upper right, round the bottom, to the upper left: the gap
+    // at the top, the head at the start, pointing back up.
+    let (from, to) = (-60f32.to_radians(), 210f32.to_radians());
+    let line: Vec<egui::Pos2> = (0..=24).map(|k| at(from + (to - from) * k as f32 / 24.0)).collect();
+    let stroke = egui::Stroke::new(1.5, color);
+    painter.add(egui::Shape::line(line, stroke));
+    // The line leaves its start along `along`: the head points the other way.
+    let tip = at(from);
+    let along = egui::vec2(-from.sin(), from.cos());
+    let out = egui::vec2(from.cos(), from.sin());
+    let head = vec![tip - along * 3.5, tip + out * 3.0, tip - out * 3.0];
+    painter.add(egui::Shape::convex_polygon(head, color, egui::Stroke::NONE));
+}
+
 /// The accent's fill and its text's color, for the theme of `ui`.
 pub fn accent(ui: &egui::Ui) -> (egui::Color32, egui::Color32) {
     let v = ui.visuals();

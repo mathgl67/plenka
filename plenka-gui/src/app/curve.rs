@@ -22,10 +22,6 @@ pub(super) const NAMES: &[(&str, &str)] = &[
 /// The histogram's bins.
 pub(super) const BINS: usize = 64;
 
-/// The editor's side, points: a slider and its value's width, so that its
-/// reset button fits beside it without widening the panel.
-const SIDE: f32 = 160.0;
-
 /// How near a point the pointer takes it, points.
 const GRAB: f32 = 8.0;
 
@@ -97,10 +93,11 @@ pub(super) fn mean(hists: &[&[f32]]) -> Option<Vec<f32>> {
     Some(sum.iter().map(|s| s / max).collect())
 }
 
-/// The editor of `curve`, `hist` drawn behind it, the point being dragged
-/// kept in `drag`; labelled by `label`. The new curve when it changed.
-pub(super) fn editor(ui: &mut egui::Ui, curve: &Curve, hist: Option<&[f32]>, drag: &mut Option<usize>, label: egui::Id, hint: &str) -> Option<Curve> {
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(SIDE, SIDE), egui::Sense::click_and_drag());
+/// The editor of `curve`, `side` points square, `hist` drawn behind it,
+/// the point being dragged kept in `drag`; labelled by `label`. The new
+/// curve when it changed.
+pub(super) fn editor(ui: &mut egui::Ui, side: f32, curve: &Curve, hist: Option<&[f32]>, drag: &mut Option<usize>, label: egui::Id, hint: &str) -> Option<Curve> {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::click_and_drag());
     let resp = resp.labelled_by(label).on_hover_text(hint);
     let to_screen = |p: (f32, f32)| egui::pos2(rect.left() + p.0 * rect.width(), rect.bottom() - p.1 * rect.height());
     let of_screen = |p: egui::Pos2| ((p.x - rect.left()) / rect.width(), (rect.bottom() - p.y) / rect.height());
