@@ -160,16 +160,24 @@ pub fn clarity_gain(lum: &[f32], w: usize, h: usize, key: f32, strength: f32) ->
     gain
 }
 
-/// Global contrast and saturation (`--contrast`, `--saturation`) on
-/// scene-linear planes (1 or 3, exposure applied, white about 1):
+/// Global contrast and saturation (`--contrast`, `--saturation`,
+/// `--vibrance`) on scene-linear planes (1 or 3, exposure applied, white
+/// about 1):
 /// - contrast -1..1 scales the slope of the tones in log around `key`
 ///   (middle grey stays): 1 + contrast / 2, so 0.5 to 1.5. It acts on the
 ///   luminance, the same gain on every channel, so hues stay;
-/// - saturation -1..1 moves the colors away from the luminance (1:
-///   twice as far) or towards it (-1: gray), the luminance kept.
-pub fn contrast_saturation(planes: &mut [Vec<f32>], key: f32, contrast: f32, saturation: f32) {
-    let (contrast, saturation) = (contrast.clamp(-1.0, 1.0), saturation.clamp(-1.0, 1.0));
-    if planes.is_empty() || (contrast == 0.0 && (saturation == 0.0 || planes.len() != 3)) {
+/// - saturation -1..1 scales the colors' chroma (1: twice, -1: gray);
+/// - vibrance -1..1 does the same for muted colors only, fading out as a
+///   color's chroma nears [`VIBRANCE_CHROMA`]: skin and foliage gain, an
+///   already vivid color is left as it is.
+///
+/// The chroma is scaled in Oklab (Björn Ottosson's perceptual space), at
+/// constant lightness and hue: in linear RGB a blue moved away from gray
+/// turns purple. The luminance is then put back exactly.
+pub fn contrast_saturation(planes: &mut [Vec<f32>], key: f32, contrast: f32, saturation: f32, vibrance: f32) {
+    let (contrast, saturation, vibrance) = (contrast.clamp(-1.0, 1.0), saturation.clamp(-1.0, 1.0), vibrance.clamp(-1.0, 1.0));
+    let color = planes.len() == 3 && (saturation != 0.0 || vibrance != 0.0);
+    if planes.is_empty() || (contrast == 0.0 && !color) {
         return;
     }
     let slope = 1.0 + 0.5 * contrast;
@@ -177,17 +185,62 @@ pub fn contrast_saturation(planes: &mut [Vec<f32>], key: f32, contrast: f32, sat
     let gain = |y: f32| if contrast != 0.0 && y > 1e-6 { (y / key).powf(slope - 1.0) } else { 1.0 };
     match planes {
         [r, g, b] => (r, g, b).into_par_iter().for_each(|(r, g, b)| {
-            let y = 0.2126 * *r + 0.7152 * *g + 0.0722 * *b;
-            let k = gain(y);
-            let y = y * k;
-            for p in [r, g, b] {
-                let v = *p * k;
-                *p = y + (1.0 + saturation) * (v - y);
+            let k = gain(luminance([*r, *g, *b]));
+            let mut v = [*r * k, *g * k, *b * k];
+            if color {
+                v = saturate(v, saturation, vibrance);
             }
+            (*r, *g, *b) = (v[0], v[1], v[2]);
         }),
         [p] => p.par_iter_mut().for_each(|v| *v *= gain(*v)),
         _ => {}
     }
+}
+
+/// Oklab chroma at which vibrance no longer acts (a vivid color).
+pub const VIBRANCE_CHROMA: f32 = 0.2;
+
+fn luminance(v: [f32; 3]) -> f32 {
+    0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
+}
+
+/// One linear sRGB pixel's chroma scaled in Oklab by `1 + saturation`, and
+/// by `1 + vibrance` where it is muted; its luminance kept.
+fn saturate(v: [f32; 3], saturation: f32, vibrance: f32) -> [f32; 3] {
+    let y = luminance(v);
+    if y <= 0.0 {
+        return v;
+    }
+    let [l, a, b] = oklab(v);
+    let c = (a * a + b * b).sqrt();
+    let k = (1.0 + saturation) * (1.0 + vibrance * (1.0 - c / VIBRANCE_CHROMA).clamp(0.0, 1.0));
+    let out = linear_srgb([l, a * k, b * k]);
+    let y1 = luminance(out);
+    if y1 <= 1e-9 { [y; 3] } else { out.map(|c| c * y / y1) }
+}
+
+/// Linear sRGB to Oklab (Björn Ottosson, 2020; public domain).
+pub fn oklab([r, g, b]: [f32; 3]) -> [f32; 3] {
+    let l = (0.412_221_47 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
+    let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();
+    let s = (0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b).cbrt();
+    [
+        0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s,
+        1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s,
+        0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s,
+    ]
+}
+
+/// Oklab to linear sRGB.
+pub fn linear_srgb([l, a, b]: [f32; 3]) -> [f32; 3] {
+    let l_ = (l + 0.396_337_78 * a + 0.215_803_76 * b).powi(3);
+    let m_ = (l - 0.105_561_346 * a - 0.063_854_17 * b).powi(3);
+    let s_ = (l - 0.089_484_18 * a - 1.291_485_5 * b).powi(3);
+    [
+        4.076_741_7 * l_ - 3.307_711_6 * m_ + 0.230_969_94 * s_,
+        -1.268_438 * l_ + 2.609_757_4 * m_ - 0.341_319_38 * s_,
+        -0.004_196_086_3 * l_ - 0.703_418_6 * m_ + 1.707_614_7 * s_,
+    ]
 }
 
 #[cfg(test)]
@@ -231,7 +284,7 @@ mod tests {
         // Grey 0.18, a light 0.72 and a dark 0.045 neutral, and a color.
         let mut p = vec![vec![0.18, 0.72, 0.045, 0.4], vec![0.18, 0.72, 0.045, 0.2], vec![0.18, 0.72, 0.045, 0.1]];
         let before = p.clone();
-        contrast_saturation(&mut p, 0.18, 1.0, 0.0);
+        contrast_saturation(&mut p, 0.18, 1.0, 0.0, 0.0);
         // Middle grey stays; two stops above become three, two below too.
         assert!((p[1][0] - 0.18).abs() < 1e-6);
         assert!((p[1][1] / 0.18).log2() > 2.9 && (p[1][2] / 0.18).log2() < -2.9);
@@ -239,19 +292,50 @@ mod tests {
         assert!((p[0][3] / p[2][3] - 4.0).abs() < 1e-4);
         // Saturation: farther from luminance, same luminance; -1 is gray.
         let mut q = before.clone();
-        contrast_saturation(&mut q, 0.18, 0.0, 0.5);
+        contrast_saturation(&mut q, 0.18, 0.0, 0.5, 0.0);
         assert!((lum(&q, 3) - lum(&before, 3)).abs() < 1e-6);
         assert!(q[0][3] - q[2][3] > before[0][3] - before[2][3]);
         let mut g = before.clone();
-        contrast_saturation(&mut g, 0.18, 0.0, -1.0);
+        contrast_saturation(&mut g, 0.18, 0.0, -1.0, 0.0);
         assert!((g[0][3] - g[2][3]).abs() < 1e-6);
         // Off: untouched; gray pictures ignore saturation.
         let mut o = before.clone();
-        contrast_saturation(&mut o, 0.18, 0.0, 0.0);
+        contrast_saturation(&mut o, 0.18, 0.0, 0.0, 0.0);
         assert_eq!(o, before);
         let mut gray = vec![vec![0.3f32, 0.6]];
-        contrast_saturation(&mut gray, 0.18, 0.0, 1.0);
+        contrast_saturation(&mut gray, 0.18, 0.0, 1.0, 1.0);
         assert_eq!(gray, vec![vec![0.3f32, 0.6]]);
+    }
+
+    /// Hue angle in Oklab, degrees.
+    fn hue(v: [f32; 3]) -> f32 {
+        let [_, a, b] = oklab(v);
+        b.atan2(a).to_degrees()
+    }
+
+    #[test]
+    fn saturation_keeps_the_hue_and_vibrance_spares_vivid_colors() {
+        // Oklab round trip.
+        let blue = [0.05f32, 0.08, 0.4];
+        let back = linear_srgb(oklab(blue));
+        assert!(back.iter().zip(blue).all(|(a, b)| (a - b).abs() < 1e-4), "{back:?}");
+        // A blue saturated keeps its hue in Oklab (in linear RGB away from
+        // gray it turns purple), and its luminance.
+        let more = saturate(blue, 0.8, 0.0);
+        assert!((hue(more) - hue(blue)).abs() < 1.0, "{} {}", hue(more), hue(blue));
+        assert!((luminance(more) - luminance(blue)).abs() < 1e-5);
+        let c = |v: [f32; 3]| {
+            let [_, a, b] = oklab(v);
+            (a * a + b * b).sqrt()
+        };
+        assert!(c(more) > 1.3 * c(blue));
+        // Vibrance: a muted color gains, a vivid one hardly moves.
+        let (muted, vivid) = ([0.2f32, 0.18, 0.15], [0.5f32, 0.01, 0.0]);
+        let gain = |v: [f32; 3]| c(saturate(v, 0.0, 1.0)) / c(v);
+        assert!(gain(muted) > 1.8 && gain(vivid) < 1.05, "{} {}", gain(muted), gain(vivid));
+        // Gray stays gray.
+        let g = saturate([0.3; 3], 1.0, 1.0);
+        assert!(g.iter().all(|v| (v - 0.3).abs() < 1e-5), "{g:?}");
     }
 
     #[test]

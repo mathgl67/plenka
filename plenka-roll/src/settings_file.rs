@@ -60,6 +60,7 @@ pub const PER_FRAME: &[&str] = &[
     "balance",
     "contrast",
     "saturation",
+    "vibrance",
     "local",
     "clarity",
     "grain",

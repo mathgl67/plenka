@@ -116,7 +116,8 @@ Every option below is also a setting of the interface and a key of
 
 | Option | Default | |
 |---|---|---|
-| `--saturation -1..1` | 0 | saturation with the luminance kept; `-1` gives gray, `1` doubles the colors' distance from gray |
+| `--saturation -1..1` | 0 | saturation: the colors' chroma scaled in a perceptual space (Oklab), hue and luminance kept; `-1` gives gray, `1` doubles the chroma. A color made more vivid than the output space holds is brought to its edge with its hue |
+| `--vibrance -1..1` | 0 | saturation of the muted colors only: skin and foliage gain, vivid colors are left as they are |
 | `--balance r,g,b` | 0,0,0 | correction in stops on top of the automatic balance: `0,-0.15,0` removes a green cast, `+0.1,0,-0.1` warms |
 | `--restore 0..1` | 0 | restore the colors of faded film: see [Faded colors](#faded-colors) |
 | `--neutral-mids 0..1` | 1 | make the near-gray midtones neutral by adjusting each channel's contrast (removes midtone casts; strongly colored subjects do not count); `0` uses the density ranges only |

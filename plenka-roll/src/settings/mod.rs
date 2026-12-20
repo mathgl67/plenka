@@ -346,10 +346,14 @@ pub struct ConvertArgs {
     /// contrast/2), on the luminance so hues stay. 0: as analysed
     #[arg(long, default_value_t = 0.0, allow_hyphen_values = true, value_parser = unit_range_f32, help_heading = "Tone")]
     pub contrast: f32,
-    /// -1..1: color saturation, the luminance kept (-1: gray, 1: colors
-    /// twice as far from gray). Color scans only
+    /// -1..1: color saturation, the colors' chroma scaled at constant hue
+    /// and luminance (-1: gray, 1: twice the chroma). Color scans only
     #[arg(long, default_value_t = 0.0, allow_hyphen_values = true, value_parser = unit_range_f32, help_heading = "Color")]
     pub saturation: f32,
+    /// -1..1: vibrance, saturation of the muted colors only (skin, foliage
+    /// gain; vivid colors are left as they are). Color scans only
+    #[arg(long, default_value_t = 0.0, allow_hyphen_values = true, value_parser = unit_range_f32, help_heading = "Color")]
+    pub vibrance: f32,
     /// 0..1: local tone, as a printer dodges and burns: large bright and
     /// dark areas move towards middle grey (at 1, half their distance, at
     /// most 2 stops), the detail stays. For white interiors, backlit

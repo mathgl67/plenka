@@ -155,7 +155,8 @@ pub fn render(frame: Loaded, an: &plenka_filmscan::negative::Analysis, rotation:
     let wide = planes.len() == 3 && space != plenka_filmscan::color::Space::Srgb;
     // The restoration of faded colors adds its own saturation.
     let saturation = (a.saturation + an.saturation).clamp(-1.0, 1.0);
-    let adjust = a.contrast != 0.0 || (planes.len() == 3 && (saturation != 0.0 || a.preserve_hue > 0.0));
+    let colors = planes.len() == 3 && (saturation != 0.0 || a.vibrance != 0.0);
+    let adjust = a.contrast != 0.0 || colors || (planes.len() == 3 && a.preserve_hue > 0.0);
     check(r)?;
     let mut out: Vec<Vec<f32>> = if a.local > 0.0 || a.clarity > 0.0 || wide || adjust {
         // Local tone works on the luminance of all channels at once, and a
@@ -177,9 +178,13 @@ pub fn render(frame: Loaded, an: &plenka_filmscan::negative::Analysis, rotation:
                 }
             }
         }
-        plenka_filmscan::tone::contrast_saturation(&mut scene, tone.key, a.contrast, saturation);
+        plenka_filmscan::tone::contrast_saturation(&mut scene, tone.key, a.contrast, saturation, a.vibrance);
         if wide {
             plenka_filmscan::color::transform(&mut scene, &space.from_srgb());
+        }
+        // Colors made more vivid than the space holds keep their hue.
+        if colors {
+            plenka_filmscan::color::into_gamut(&mut scene, space);
         }
         if let ([r, g, b], true) = (&mut scene[..], a.preserve_hue > 0.0) {
             let encode = |v: f32| if wide { space.encode(v) } else { plenka_filmscan::negative::srgb_encode(v) };

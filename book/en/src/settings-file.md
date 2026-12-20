@@ -37,10 +37,11 @@ From the weakest to the strongest:
 ## A frame's own settings
 
 A frame may set how it is rendered: `exposure`, `shoulder`, `preserve-hue`,
-`balance`, `contrast`, `saturation`, `local`, `clarity`, `grain`,
-`color-noise`, `deblur`, the `sharpen` options, `crop`, `picture`, `ratio`, `deskew`,
-`rotate`, `mirror`, the `ice` and `dust` options. The rest (the roll's
-analysis, the outputs) is the roll's, and so are `frame-size` and `film`.
+`balance`, `contrast`, `saturation`, `vibrance`, `local`, `clarity`,
+`grain`, `color-noise`, `deblur`, the `sharpen` options, `crop`, `picture`,
+`ratio`, `deskew`, `rotate`, `mirror`, the `ice` and `dust` options. The
+rest (the roll's analysis, the outputs) is the roll's, and so are
+`frame-size` and `film`.
 
 `export` names the roll's [recipes](export.md#recipes). `format`,
 `resize`, `extra`, `color-space`, `output-depth`, `compression` and

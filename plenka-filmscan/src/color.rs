@@ -99,6 +99,33 @@ pub fn transform(planes: &mut [Vec<f32>], m: &[[f32; 3]; 3]) {
     });
 }
 
+/// Bring linear planes in `space` within its gamut at the bottom: a color
+/// with a channel below 0 (more saturated than the space's primaries) is
+/// moved towards the gray of its luminance until that channel is 0, instead
+/// of the channel being clipped, which turns its hue and raises its
+/// luminance. Highlights past 1 are the shoulder's.
+pub fn into_gamut(planes: &mut [Vec<f32>], space: Space) {
+    let [r, g, b] = planes else { return };
+    let w = space.colorants()[1];
+    let sum: f64 = w.iter().sum();
+    let w = w.map(|v| (v / sum) as f32);
+    (r, g, b).into_par_iter().for_each(|(r, g, b)| {
+        let min = r.min(*g).min(*b);
+        if min >= 0.0 {
+            return;
+        }
+        let y = w[0] * *r + w[1] * *g + w[2] * *b;
+        if y <= 0.0 {
+            (*r, *g, *b) = (0.0, 0.0, 0.0);
+            return;
+        }
+        let t = y / (y - min);
+        for v in [r, g, b] {
+            *v = y + t * (*v - y);
+        }
+    });
+}
+
 /// Encoded planes in `space` to encoded sRGB (clipped), for previews such
 /// as the contact sheet.
 pub fn to_srgb(planes: &[Vec<f32>], space: Space) -> Vec<Vec<f32>> {
@@ -114,6 +141,23 @@ pub fn to_srgb(planes: &[Vec<f32>], space: Space) -> Vec<Vec<f32>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn colors_past_the_gamut_keep_their_hue_and_luminance() {
+        // A cyan more saturated than sRGB: red below 0.
+        let mut p = vec![vec![-0.1f32, 0.3, 0.5], vec![0.4, 0.2, 0.5], vec![0.5, 0.2, 0.5]];
+        let w = Space::Srgb.colorants()[1];
+        let s: f64 = w.iter().sum();
+        let y = |p: &[Vec<f32>], i: usize| (0..3).map(|c| p[c][i] * (w[c] / s) as f32).sum::<f32>();
+        let before = p.clone();
+        into_gamut(&mut p, Space::Srgb);
+        assert!((0..3).all(|i| p[0][i] >= -1e-6 && p[1][i] >= 0.0 && p[2][i] >= 0.0));
+        assert!((y(&p, 0) - y(&before, 0)).abs() < 1e-6);
+        // Still cyan: green and blue keep their order, red the lowest.
+        assert!(p[0][0].abs() < 1e-6 && p[2][0] > p[1][0] && p[1][0] > 0.0);
+        // Colors in gamut are untouched.
+        assert_eq!([p[0][1], p[0][2], p[1][1], p[2][2]], [before[0][1], before[0][2], before[1][1], before[2][2]]);
+    }
 
     #[test]
     fn white_stays_white_and_srgb_is_identity() {
