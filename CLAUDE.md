@@ -57,7 +57,7 @@ Five crates (Cargo workspace):
   - Adding a scanner should only add an entry here.
   - Epson Scan 2 maps a PID to a model through `ESProductID` in
     `Resources/Models/*/*.json`.
-  - The 4870, 4990, GT-X970 and Expression XL entries are untested,
+  - The 4870, 4990, GT-X970, Expression 1680 and Expression XL entries are untested,
     from SANE's facts (its code is GPL-2.0: never port it):
     `docs/other-models.md`, with the models not added and why.
 - **`esci`:** legacy ESC/I with FS commands (level B7/B8). This is what

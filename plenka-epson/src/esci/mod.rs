@@ -415,10 +415,16 @@ pub enum Resync {
 pub fn resync<T: crate::transport::Drain>(t: &mut T) -> Result<Resync> {
     let saved = t.timeout();
     t.set_timeout(Duration::from_secs(3));
+    // A scanner without the FS commands (ESC/I below level B7) answers
+    // FS F with a lone NAK: read one byte, then the rest.
     let probe = |t: &mut T| -> Result<()> {
         t.write(&[FS, cmd::STATUS])?;
-        let r = t.read_exact(Status::SIZE)?;
-        Status::parse(&r).map(|_| ())
+        let first = t.read_exact(1)?;
+        match t.read_exact(Status::SIZE - 1) {
+            Ok(rest) => Status::parse(&[first, rest].concat()).map(|_| ()),
+            Err(_) if first[0] == NAK => Err(Error::Refused { command: command_name(FS, cmd::STATUS), reply: NAK }),
+            Err(e) => Err(e),
+        }
     };
     let result = (|| {
         let mut drained = t.drain(Duration::from_millis(300))?;
@@ -561,6 +567,22 @@ mod tests {
         // Still silent after CAN: an error, for the caller to reset USB.
         let mut t = MockTransport::new(vec![Write(vec![FS, b'F']), Silence, Write(vec![CAN]), Write(vec![FS, b'F']), Silence]);
         assert!(resync(&mut t).is_err());
+
+        // A lone NAK, before and after CAN: no FS commands.
+        let mut t = MockTransport::new(vec![
+            Write(vec![FS, b'F']),
+            Read(vec![NAK]),
+            Silence,
+            Write(vec![CAN]),
+            Write(vec![FS, b'F']),
+            Read(vec![NAK]),
+            Silence,
+        ]);
+        assert!(matches!(resync(&mut t), Err(Error::Refused { reply: NAK, .. })));
+        assert!(t.finished());
+        // A status that starts with 0x15 is still a status.
+        let mut t = MockTransport::new(vec![Write(vec![FS, b'F']), Read(vec![NAK]), Read(vec![0; Status::SIZE - 1])]);
+        assert_eq!(resync(&mut t).unwrap(), Resync::Clean);
     }
 
     #[test]

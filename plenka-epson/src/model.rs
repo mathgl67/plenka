@@ -123,6 +123,24 @@ pub const MODELS: &[Model] = &[
         has_focus: false,
     },
     Model {
+        // Not tested on the device, nor in Epson Scan 2 (no model file).
+        // SANE's epson2 lists 010e as the ES-2200 / Expression 1680, status
+        // "complete" (the 1680 Pro is the same scanner sold with the
+        // transparency unit, IEEE 1394 an option), and reads its images
+        // with FS G as for the Expression 1600 before it. Whether it takes
+        // FS I and FS W is not known: a refusal is reported at the opening
+        // (`esci::resync`). No Digital ICE.
+        name: "Epson Expression 1680 / 1680 Pro",
+        alt_name: "ES-2200",
+        es2_id: "",
+        vid: crate::EPSON_VID,
+        pid: 0x010e,
+        command_set: CommandSet::Esci,
+        has_tpu: true,
+        has_ice: false,
+        has_focus: false,
+    },
+    Model {
         // Not tested on the device. A3 flatbeds speaking FS (ESCommandType 1
         // in their Epson Scan 2 model files), the transparency unit an
         // option: without it FS I gives no TPU area and film is refused.
@@ -195,7 +213,7 @@ mod tests {
         );
         assert!(v700.has_tpu && v700.has_ice);
         assert_eq!(lookup(crate::EPSON_VID, 0x013a).unwrap().command_set, CommandSet::HostBase);
-        for pid in [0x012a, 0x0128, 0x0135, 0x0129, 0x014b, 0x015b] {
+        for pid in [0x012a, 0x0128, 0x0135, 0x010e, 0x0129, 0x014b, 0x015b] {
             let m = lookup(crate::EPSON_VID, pid).unwrap();
             assert!(m.command_set == CommandSet::Esci && m.has_tpu && !m.has_focus, "{}", m.name);
         }

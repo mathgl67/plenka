@@ -336,7 +336,12 @@ impl<T: Transport> Esci<T> {
         // last program loaded (Epson Scan's inverted tables included).
         let t = linear_table(req.table_gain.unwrap_or(1.0));
         for ch in TABLE_CHANNELS {
-            self.set_gamma_table(ch, &t)?;
+            match self.set_gamma_table(ch, &t) {
+                // Older scanners may have no master table (SANE's epson2
+                // loads only R, G and B): theirs are enough.
+                Err(Error::Refused { .. }) if ch == gamma_channel::MASTER => {}
+                r => r?,
+            }
         }
         self.set_color_matrix_raw(&IDENTITY_MATRIX)?;
         self.set_scanning_parameters(&params)?;
@@ -494,6 +499,26 @@ mod tests {
         assert_eq!((img.width, img.height, img.resolution), (4, 2, 100));
         assert_eq!(img.data, gray16(&[11, 21, 31, 41, 200, 300, 400, 500]));
         assert_eq!(calls, vec![(12, 32), (24, 32), (32, 32)]);
+    }
+
+    #[test]
+    fn a_refused_master_table_is_skipped() {
+        use crate::esci::{ESC, NAK};
+        use crate::transport::mock::Step::{Read, Write};
+        let req = ScanRequest { resolution: 100, area: Some((0.0, 0.0, 0.02, 0.01)), ..Default::default() };
+        let mut script = scan_script(&req, &[0; 6], 6);
+        // The master table's ESC z (the first): NAK, its table not sent.
+        let z = script.iter().position(|s| matches!(s, Write(w) if w[..] == [ESC, b'z'])).unwrap();
+        script.splice(z..z + 4, [Write(vec![ESC, b'z']), Read(vec![NAK])]);
+        let mut s = Esci::new(MockTransport::new(script));
+        assert!(s.scan_image(&req, &mut |_, _| true).unwrap().is_some());
+        assert!(s.into_inner().finished());
+        // Any other table refused stops the scan.
+        let mut script = scan_script(&req, &[0; 6], 6);
+        script.splice(z + 4..z + 8, [Write(vec![ESC, b'z']), Read(vec![NAK])]);
+        script.truncate(z + 6);
+        let mut s = Esci::new(MockTransport::new(script));
+        assert!(s.scan_image(&req, &mut |_, _| true).unwrap_err().to_string().contains("ESC z"));
     }
 
     #[test]

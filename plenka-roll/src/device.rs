@@ -148,6 +148,15 @@ fn resynced<T: Drain>(mut port: T, reopen: impl FnOnce(T) -> Result<T>, r: &dyn 
             r.line(format!("note: the scanner was left mid-transfer; cancelled it ({drained} bytes discarded)"));
             Ok(port)
         }
+        Err(plenka_epson::Error::Refused { .. }) => {
+            // It answers, but not to FS: an older ESC/I level.
+            let mut s = Esci::new(port);
+            let level = s.identity().map_or("unknown".to_string(), |id| String::from_utf8_lossy(&id.command_level).into_owned());
+            bail!(
+                "the scanner refuses the FS commands (it reports ESC/I level {level}): plenka scans only \
+                 with them (levels B7 and B8), so it cannot drive this scanner yet"
+            )
+        }
         Err(e) => {
             r.line(format!("note: the scanner does not answer ({e}); resetting its USB port..."));
             let mut port = reopen(port)?;
@@ -405,7 +414,7 @@ mod tests {
 
     #[test]
     fn a_scanner_that_does_not_answer_is_reset_once() {
-        use plenka_epson::esci::{FS, CAN};
+        use plenka_epson::esci::{FS, CAN, NAK};
         use Step::{Read, Silence, Unsolicited, Write};
         let status = || vec![Write(vec![FS, b'F']), Read(vec![0; 16])];
         let silent = || vec![Write(vec![FS, b'F']), Silence, Write(vec![CAN]), Write(vec![FS, b'F']), Silence];
@@ -428,6 +437,21 @@ mod tests {
         assert!(ok.unwrap() && reset && said.contains("resetting its USB port") && said.contains("answers again"), "{said}");
         let (ok, _, _) = run(silent(), Some(silent()));
         assert!(ok.unwrap_err().to_string().contains("switch it off and on"));
+        // No FS commands: told, with the level, and no USB reset.
+        let mut old = vec![
+            Write(vec![FS, b'F']),
+            Read(vec![NAK]),
+            Silence,
+            Write(vec![CAN]),
+            Write(vec![FS, b'F']),
+            Read(vec![NAK]),
+            Silence,
+            Write(vec![plenka_epson::esci::ESC, b'I']),
+        ];
+        old.push(block(0, b"B5R2\x00A@j@\x92"));
+        let (ok, reset, _) = run(old, None);
+        let e = ok.unwrap_err().to_string();
+        assert!(!reset && e.contains("refuses the FS commands") && e.contains("level B5"), "{e}");
     }
 
     /// An ESC/I info block and its data.

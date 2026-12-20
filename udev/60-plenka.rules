@@ -28,3 +28,6 @@ SUBSYSTEM=="usb", ATTR{idVendor}=="04b8", ATTR{idProduct}=="014b", TAG+="uaccess
 
 # Epson Expression 12000XL (DS-G20000), untested
 SUBSYSTEM=="usb", ATTR{idVendor}=="04b8", ATTR{idProduct}=="015b", TAG+="uaccess"
+
+# Epson Expression 1680 / 1680 Pro (ES-2200), untested
+SUBSYSTEM=="usb", ATTR{idVendor}=="04b8", ATTR{idProduct}=="010e", TAG+="uaccess"

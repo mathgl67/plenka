@@ -21,12 +21,24 @@ from `FS I`, so these are entries of `MODELS` only:
 | Perfection 4990 Photo (GT-X800) | 012a | SANE ("good") | TPU area 2 read from `FS I` as for the GT-X900/X980; Digital ICE |
 | Perfection 4870 Photo (GT-X700) | 0128 | SANE ("complete") | Digital ICE; SANE adds 4800–12800 dpi to the list the scanner reports |
 | GT-X970 (Japan) | 0135 | SANE ("good") | Digital ICE |
+| Expression 1680 / 1680 Pro (ES-2200) | 010e | SANE ("complete") | images read with `FS G`, as for the Expression 1600; `FS I`/`FS W` not known; no ICE |
 | Expression 10000XL | 0129 | ES003F, SANE ("good") | A3; optional transparency unit, no ICE |
 | Expression 11000XL | 014b | ES00DF, SANE ("good") | as the 10000XL |
 | Expression 12000XL | 015b | ES012C, SANE ("complete") | as the 10000XL |
 
 `ScanRequest::to_parameters` refuses a source `FS I` gives no area for
-(no transparency unit attached, no second film area).
+(no transparency unit attached, no second film area). A scanner that
+answers `FS F` with a lone NAK, before and after `CAN`, lacks the FS
+commands: `esci::resync` returns `Refused` and the opening says so with
+the `ESC I` level, without a USB reset. A refused master gamma table
+(`ESC z` `M`) is skipped, the R, G and B tables loaded: SANE loads only
+those three.
+
+Owners' checks, in order: `PLENKA_TRACE=1 plenka info`, a preview
+(`plenka scan-frames --dry-run`), then a frame. SANE masks a wrong
+cancel bit in the block status of the Expression 1600 (and a few
+others); if a scan of another of these models ends at once with
+"Cancelled.", that is the same bug, to be masked per model.
 
 ## Not added
 
@@ -38,7 +50,7 @@ from `FS I`, so these are entries of `MODELS` only:
   (`docs/v600-captures.md`) and a scanner to try on. SANE has nothing on
   them.
 - **Older ESC/I models** (Perfection 1640, 1650, 1660, 2400, 2450, 3200,
-  Expression 1600, 1680): not in Epson Scan 2, and not known to answer
+  Expression 1600): not in Epson Scan 2, and not known to answer
   `FS I`/`FS W`; plenka would need the older `ESC` setting commands.
 - **SnapScan models** (Perfection 2480/2580, 3490/3590, 0121/0122):
   another protocol with a firmware upload (SANE's `snapscan` backend);
