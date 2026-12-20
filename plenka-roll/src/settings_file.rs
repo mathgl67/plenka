@@ -56,6 +56,7 @@ const SLIDE_DEFAULTS: &[(&str, &str)] = &[("local", "0"), ("shoulder", "0.85")];
 pub const PER_FRAME: &[&str] = &[
     "exposure",
     "shoulder",
+    "preserve-hue",
     "balance",
     "contrast",
     "saturation",

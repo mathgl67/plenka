@@ -108,6 +108,40 @@ pub fn shoulder(x: f32, knee: f32) -> f32 {
     knee + r * (1.0 - (-(x - knee) / r).exp())
 }
 
+/// [`shoulder`] of one color pixel (scene-linear R, G, B), its hue kept by
+/// `strength` 0..1.
+///
+/// Each channel rolled off alone takes bright colors towards white, as a
+/// print does, but also turns their hue: the middle channel catches up
+/// with the top one (an orange sunset goes yellow, a blue sky cyan). Here
+/// the top and bottom channels are the per-channel roll-off's, and the
+/// middle one is put back `strength` of the way to its place between them
+/// in the scene (`(mid - min) / (max - min)`), as darktable's sigmoid and
+/// filmic preserve the hue (the idea, not their code). Pixels below the
+/// knee, and grays, are left as [`shoulder`] gives them.
+pub fn shoulder_rgb(rgb: [f32; 3], knee: f32, strength: f32) -> [f32; 3] {
+    let out = rgb.map(|v| shoulder(v, knee));
+    let (mut hi, mut lo) = (0, 0);
+    for c in 1..3 {
+        if rgb[c] > rgb[hi] {
+            hi = c;
+        }
+        if rgb[c] < rgb[lo] {
+            lo = c;
+        }
+    }
+    let span = rgb[hi] - rgb[lo];
+    if strength <= 0.0 || knee >= 1.0 || rgb[hi] <= knee || hi == lo || span <= 1e-6 * rgb[hi].abs().max(1e-6) {
+        return out;
+    }
+    let mid = 3 - hi - lo;
+    let place = ((rgb[mid] - rgb[lo]) / span).clamp(0.0, 1.0);
+    let kept = out[lo] + place * (out[hi] - out[lo]);
+    let mut res = out;
+    res[mid] = out[mid] + strength.min(1.0) * (kept - out[mid]);
+    res
+}
+
 /// Log-average of luminance samples, ignoring the darkest and brightest 1%.
 fn log_average(samples: &[f32]) -> f32 {
     let mut logs: Vec<f32> = samples.iter().map(|&v| v.max(1e-4).ln()).collect();
@@ -1196,6 +1230,41 @@ mod tests {
         let v: Vec<f32> = (0..100).map(|i| shoulder(i as f32 * 0.05, 0.6)).collect();
         assert!(v.windows(2).all(|w| w[1] >= w[0]));
         assert_eq!(shoulder(0.9, 1.0), 0.9);
+    }
+
+    /// Hue of an RGB triple, in degrees.
+    fn hue(c: [f32; 3]) -> f32 {
+        let [r, g, b] = c;
+        let h = (3f32.sqrt() * (g - b)).atan2(2.0 * r - g - b).to_degrees();
+        if h < 0.0 { h + 360.0 } else { h }
+    }
+
+    #[test]
+    fn the_shoulder_keeps_the_hue_of_bright_colors() {
+        // An orange getting brighter: per channel, green catches up with red
+        // and the hue drifts to yellow; kept, it stays orange.
+        let orange = [1.0, 0.5, 0.1];
+        let h0 = hue(orange);
+        let mut worst = (0.0f32, 0.0f32);
+        for k in 1..40 {
+            let v = orange.map(|c| c * k as f32 * 0.1);
+            let plain = v.map(|c| shoulder(c, 0.6));
+            let kept = shoulder_rgb(v, 0.6, 1.0);
+            worst = (worst.0.max((hue(plain) - h0).abs()), worst.1.max((hue(kept) - h0).abs()));
+            // Still rolled off: never above 1, top and bottom channels as
+            // per channel.
+            assert!(kept.iter().all(|&c| (0.0..=1.0).contains(&c)));
+            assert_eq!((kept[0], kept[2]), (plain[0], plain[2]));
+        }
+        assert!(worst.0 > 8.0 && worst.1 < 0.5, "hue drift per channel {}, kept {}", worst.0, worst.1);
+        // Half the strength, the middle channel halfway.
+        let v = orange.map(|c| c * 2.0);
+        let (plain, kept, half) = (v.map(|c| shoulder(c, 0.6)), shoulder_rgb(v, 0.6, 1.0), shoulder_rgb(v, 0.6, 0.5));
+        assert!((half[1] - 0.5 * (plain[1] + kept[1])).abs() < 1e-6);
+        // Below the knee, grays, no shoulder and strength 0: unchanged.
+        for (v, knee, s) in [([0.5, 0.3, 0.1], 0.6, 1.0), ([2.0, 2.0, 2.0], 0.6, 1.0), ([2.0, 1.0, 0.5], 1.0, 1.0), ([2.0, 1.0, 0.5], 0.6, 0.0)] {
+            assert_eq!(shoulder_rgb(v, knee, s), v.map(|c| shoulder(c, knee)));
+        }
     }
 
     #[test]

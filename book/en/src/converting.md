@@ -104,6 +104,7 @@ Every option below is also a setting of the interface and a key of
 | `--local 0..1` | 0.5 | local tone, as a printer dodges and burns: large bright and dark areas move towards middle grey, fine detail stays, no halo around windows. White interiors keep their texture, rooms against a window open up, white skies get their clouds back. `0` off, `1` looks flat |
 | `--clarity 0..1` | 0 | local contrast: texture of a few hundredths of the picture (a face's modelling, bark, clouds) stands out; strong edges get no halo, grain is left alone, the boost fades in deep shadows and near white. `1` doubles that texture's contrast (at most 1 stop) |
 | `--shoulder <knee>` | 0.6 | highlights above it roll off to white instead of clipping; `1` disables it |
+| `--preserve-hue <0..1>` | 0 | color: how much the shoulder keeps the hue of bright colors (rolled off channel by channel, an orange sunset goes yellow and a blue sky cyan) |
 | `--film-gamma` | 0.6 | film contrast, about 0.55–0.7 for normal development: lower gives more contrast |
 | `--black-clip`, `--white-clip` | 0.1 | percent of pixels clipped to black, to white |
 | `--adapt 0..1` | 0 | how far each frame departs from the roll's analysis towards its own black and white points and exposure (at most 0.15 density, a small part of its color cast and 1 stop). Small effect, for a roll of very uneven exposures |

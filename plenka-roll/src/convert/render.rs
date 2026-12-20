@@ -151,7 +151,7 @@ pub fn render(frame: Loaded, an: &plenka_filmscan::negative::Analysis, rotation:
     let wide = planes.len() == 3 && space != plenka_filmscan::color::Space::Srgb;
     // The restoration of faded colors adds its own saturation.
     let saturation = (a.saturation + an.saturation).clamp(-1.0, 1.0);
-    let adjust = a.contrast != 0.0 || (saturation != 0.0 && planes.len() == 3);
+    let adjust = a.contrast != 0.0 || (planes.len() == 3 && (saturation != 0.0 || a.preserve_hue > 0.0));
     check(r)?;
     let mut out: Vec<Vec<f32>> = if a.local > 0.0 || a.clarity > 0.0 || wide || adjust {
         // Local tone works on the luminance of all channels at once, and a
@@ -177,10 +177,18 @@ pub fn render(frame: Loaded, an: &plenka_filmscan::negative::Analysis, rotation:
         if wide {
             plenka_filmscan::color::transform(&mut scene, &space.from_srgb());
         }
-        for p in &mut scene {
-            p.par_iter_mut().for_each(|v| {
-                *v = if wide { space.encode(plenka_filmscan::negative::shoulder(*v, tone.shoulder)) } else { plenka_filmscan::negative::finish(*v, &tone) }
+        if let ([r, g, b], true) = (&mut scene[..], a.preserve_hue > 0.0) {
+            let encode = |v: f32| if wide { space.encode(v) } else { plenka_filmscan::negative::srgb_encode(v) };
+            (r, g, b).into_par_iter().for_each(|(r, g, b)| {
+                let [x, y, z] = plenka_filmscan::negative::shoulder_rgb([*r, *g, *b], tone.shoulder, a.preserve_hue);
+                (*r, *g, *b) = (encode(x), encode(y), encode(z));
             });
+        } else {
+            for p in &mut scene {
+                p.par_iter_mut().for_each(|v| {
+                    *v = if wide { space.encode(plenka_filmscan::negative::shoulder(*v, tone.shoulder)) } else { plenka_filmscan::negative::finish(*v, &tone) }
+                });
+            }
         }
         scene
     } else {

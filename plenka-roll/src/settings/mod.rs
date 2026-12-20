@@ -260,6 +260,11 @@ pub struct ConvertArgs {
     /// instead of clipping; 1 disables it
     #[arg(long, default_value_t = 0.6, value_parser = fraction_f32, help_heading = "Tone")]
     pub shoulder: f32,
+    /// Color: 0..1, how much the shoulder keeps the hue of bright colors
+    /// (rolled off channel by channel, an orange sunset goes yellow and a
+    /// blue sky cyan); 0: channel by channel
+    #[arg(long, default_value_t = 0.0, value_parser = fraction_f32, help_heading = "Tone")]
+    pub preserve_hue: f32,
     /// Color: 0..1, how much the per-channel contrast is set to make the
     /// near-gray midtones neutral instead of following the film's density
     /// ranges (removes a cast in the midtones, e.g. on Portra); 0 disables

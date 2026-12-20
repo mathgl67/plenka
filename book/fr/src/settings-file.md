@@ -36,11 +36,11 @@ De la plus faible à la plus forte :
 
 ## Les réglages propres d'une vue
 
-Une vue peut régler son rendu : `exposure`, `shoulder`, `balance`,
-`contrast`, `saturation`, `local`, `clarity`, `grain`, `color-noise`, les
-options `sharpen`, `crop`, `picture`, `ratio`, `deskew`, `rotate`, `mirror`, les
-options `ice` et `dust`. Le reste (l'analyse du rouleau, les sorties)
-appartient au rouleau, comme `frame-size` et `film`.
+Une vue peut régler son rendu : `exposure`, `shoulder`, `preserve-hue`,
+`balance`, `contrast`, `saturation`, `local`, `clarity`, `grain`,
+`color-noise`, les options `sharpen`, `crop`, `picture`, `ratio`, `deskew`,
+`rotate`, `mirror`, les options `ice` et `dust`. Le reste (l'analyse du
+rouleau, les sorties) appartient au rouleau, comme `frame-size` et `film`.
 
 `export` nomme les [recettes](export.md#recettes) du rouleau. `format`,
 `resize`, `extra`, `color-space`, `output-depth`, `compression` et

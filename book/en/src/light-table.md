@@ -54,7 +54,7 @@ apply to (color, B&W, scans with an infrared pass).
 
 | Group | Settings |
 |---|---|
-| **Tone** | Exposure (auto or stops), Contrast, Local tone, Clarity, Shoulder |
+| **Tone** | Exposure (auto or stops), Contrast, Local tone, Clarity, Shoulder, Keep hue (color) |
 | **Color** | Saturation, Restore faded colors, Balance (R, G, B in stops) |
 | **Geometry** | Rotate, Mirror, Crop, Straighten, Frame size |
 | **Sharpness** | Sharpen, Grain, Color noise |
