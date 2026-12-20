@@ -154,5 +154,25 @@ mod tests {
         assert!(format!("{err:#}").starts_with("curves.toml: mine:"), "{err:#}");
         assert!(CurvePresets::parse("mine = \"0.5:0.6\"\n", "curves.toml").is_err());
         assert_eq!(CurvePresets::parse("[curves]\nmine = \"0.5:0.6\"\n", "t").unwrap().list.len(), 1);
+        let err = |text: &str| format!("{:#}", CurvePresets::parse(text, "c").unwrap_err());
+        assert!(err("[curves").contains("not TOML"));
+        assert!(err("curves = 1\n").contains("[curves]"));
+        assert!(err("[curves]\nmine = 0.5\n").contains("a text of points"));
+        assert!(err("[curves]\nnone = \"0.5:0.6\"\n").contains("comes with"));
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_told() {
+        let d = crate::testutil::tmp_dir("curves-unreadable");
+        // A folder in place of the file.
+        let path = d.join(FILE_NAME);
+        std::fs::create_dir(&path).unwrap();
+        assert!(CurvePresets::load(&path).is_err());
+        assert!(CurvePresets::default().save(&path).is_err());
+        // Removing a curve that is not there, from a file without curves.
+        let mut c = CurvePresets::parse("", "c").unwrap();
+        c.remove("mine");
+        assert!(c.list.is_empty() && c.to_toml().is_empty());
+        assert!(user_path().map_or(true, |p| p.ends_with(FILE_NAME)));
     }
 }

@@ -143,18 +143,6 @@ fn file_safe(name: &str) -> String {
     if s.is_empty() { "snapshot".into() } else { s }
 }
 
-/// How long ago `time` (seconds since 1970) was, in words.
-pub fn age(time: u64) -> String {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let s = now.saturating_sub(time);
-    match s {
-        0..60 => "just now".into(),
-        60..3600 => format!("{} min ago", s / 60),
-        3600..86400 => format!("{} h ago", s / 3600),
-        _ => format!("{} days ago", s / 86400),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1026,7 +1026,7 @@ impl App {
                     if let Some(c) = self.export_args().and_then(|a| a.contact).filter(|_| roll.contact_sheet) {
                         lines.push(c.strip_prefix(dir).unwrap_or(&c).display().to_string());
                     }
-                    lines.insert(0, tr!("Into {}/:", dir.display()));
+                    lines.insert(0, tr!("Into {}:", format!("{}{}", dir.display(), std::path::MAIN_SEPARATOR)));
                     ui.label(egui::RichText::new(lines.join("\n")).weak());
                 }
             }

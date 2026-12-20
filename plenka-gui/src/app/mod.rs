@@ -773,10 +773,17 @@ const RECENT: usize = 10;
 
 /// `dir` first in `recent`, once.
 fn remember(recent: &mut Vec<PathBuf>, dir: &Path) {
-    let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    let dir = dir.canonicalize().map(plain).unwrap_or_else(|_| dir.to_path_buf());
     recent.retain(|d| *d != dir);
     recent.insert(0, dir);
     recent.truncate(RECENT);
+}
+
+/// A canonical path as people write it: on Windows, without the `\\?\`
+/// that `canonicalize` puts before a drive (a network path keeps it).
+fn plain(path: PathBuf) -> PathBuf {
+    let drive = path.to_str().and_then(|t| t.strip_prefix(r"\\?\")).filter(|rest| cfg!(windows) && rest.as_bytes().get(1) == Some(&b':')).map(PathBuf::from);
+    drive.unwrap_or(path)
 }
 
 /// A slider that changes its value only when the user moves it: egui's

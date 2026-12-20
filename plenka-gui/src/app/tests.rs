@@ -24,6 +24,11 @@ fn harness_sized(dir: PathBuf, render: bool, size: egui::Vec2) -> Harness<'stati
 
 /// Step until every frame shows the newest render of the roll, and the
 /// frame view its frame at full size.
+/// `path` with the system's separator, as the interface shows paths.
+fn sep(path: &str) -> String {
+    path.replace('/', std::path::MAIN_SEPARATOR_STR)
+}
+
 fn settle(h: &mut Harness<'_, App>) {
     // Up to 2 minutes: a real roll (`PLENKA_GUI_ROLL`) takes a while.
     for _ in 0..6000 {
@@ -552,6 +557,11 @@ fn recent_rolls() {
     remember(&mut recent, Path::new("/nowhere/5"));
     let names: Vec<_> = recent.iter().map(|d| d.file_name().unwrap().to_string_lossy().into_owned()).collect();
     assert_eq!(names, ["5", "11", "10", "9", "8", "7", "6", "4", "3", "2"]);
+    // Without Windows' verbatim prefix before a drive; a network path keeps it.
+    let drive = if cfg!(windows) { r"C:\rolls\a" } else { r"\\?\C:\rolls\a" };
+    assert_eq!(plain(PathBuf::from(r"\\?\C:\rolls\a")), PathBuf::from(drive));
+    assert_eq!(plain(PathBuf::from(r"\\?\UNC\host\rolls")), PathBuf::from(r"\\?\UNC\host\rolls"));
+    assert_eq!(plain(PathBuf::from("/var/rolls")), PathBuf::from("/var/rolls"));
 }
 
 #[test]
@@ -583,9 +593,11 @@ fn the_roll_s_information() {
     assert!(text.contains("[frames.2]\nnote = \"The river\""), "{text}");
 }
 
-/// Step until `done`, the work running meanwhile.
+/// Step until `done`, the work running meanwhile (a minute at most: an
+/// instrumented build on a loaded machine is slow).
 fn wait(h: &mut Harness<'_, App>, what: &str, done: impl Fn(&App) -> bool) {
-    for _ in 0..1000 {
+    let end = std::time::Instant::now() + Duration::from_secs(60);
+    while std::time::Instant::now() < end {
         h.step();
         if done(h.state()) {
             return;
@@ -724,6 +736,17 @@ fn frames_join_the_roll_as_they_are_scanned() {
     assert_eq!(h.state().resolved.as_ref().unwrap().roll.film, plenka_roll::settings::RollFilm::Slide);
     settle(&mut h);
     assert!(h.state().work.measure_round > before);
+    // A batch's first frame into another roll: what the scan adds goes to
+    // its file, then it opens.
+    let other = synthetic_roll("join-other", 1);
+    let first = Scanned { path: other.join("r-01.tiff"), first: true, dir: other.clone(), black: Some([0.002; 3]), frame_size: Some("135".into()), slide: false };
+    h.state_mut().scanned(&ctx, first);
+    let file = SettingsFile::load(&other.join(FILE_NAME)).unwrap();
+    assert_eq!(file.roll.get("black").and_then(|v| v.as_str()), Some("0.00200,0.00200,0.00200"));
+    assert_eq!(file.roll.get(plenka_roll::settings_file::FRAME_SIZE).and_then(|v| v.as_str()), Some("135"));
+    assert_eq!(h.state().dir.as_deref(), Some(other.as_path()));
+    assert!(h.state().log.iter().any(|l| l.ends_with("the holder's black level, the frame format")), "{:?}", h.state().log);
+    settle(&mut h);
 }
 
 /// A recipe added in the recipes' window (saved in the user's file), the
@@ -753,6 +776,15 @@ fn export_by_recipes_with_a_contact_sheet() {
     assert_eq!((added.folder.as_str(), added.format, added.size), ("recipe-web", plenka_roll::settings::OutFormat::Jpeg, Some(1920)));
     let saved = plenka_roll::recipes::Recipes::load(&conf.join("recipes.toml")).unwrap();
     assert_eq!(saved, h.state().recipes);
+    // Duplicated under a free name, then removed.
+    h.get_by_label("Duplicate").click();
+    h.run_steps(2);
+    let names = |h: &Harness<'_, App>| h.state().recipes.list.iter().map(|r| r.name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&h).len(), saved.list.len() + 1);
+    assert!(h.state().recipes.list.iter().any(|r| r.name != "recipe" && r.folder == r.name && r.size == Some(1920)), "{:?}", names(&h));
+    h.get(By::new().role(Role::Button).label("Remove")).click();
+    h.run_steps(2);
+    assert_eq!(h.state().recipes, saved);
     // One that will not do: told, not saved.
     h.state_mut().recipes_changed(plenka_roll::recipes::Recipes { list: vec![plenka_roll::recipes::Recipe { folder: "../x".into(), ..added.clone() }], default: vec!["recipe".into()] });
     h.run_steps(2);
@@ -771,12 +803,12 @@ fn export_by_recipes_with_a_contact_sheet() {
     // Named after the folder, without a number; then after the roll's
     // number in the information, by a name of the roll's.
     let name = d.file_name().unwrap().to_string_lossy().into_owned();
-    h.get_by_label_contains(&format!("tiff/{name}-01.tiff…\nrecipe-web/{name}-01.jpg…"));
+    h.get_by_label_contains(&sep(&format!("tiff/{name}-01.tiff…\nrecipe-web/{name}-01.jpg…")));
     h.state_mut().info.file.set(None, "number", "2026-06");
     h.state_mut().set(None, "name", Some(toml::Value::String("{number}_{frame}".into())));
     h.state_mut().resolve();
     h.run_steps(2);
-    h.get_by_label_contains("recipe-web/2026-06_01.jpg…\n2026-06-contact.pdf");
+    h.get_by_label_contains(&sep("recipe-web/2026-06_01.jpg…\n2026-06-contact.pdf"));
     // A name that will not do: told, no export.
     h.state_mut().set(None, "name", Some(toml::Value::String("{number}".into())));
     h.state_mut().resolve();
@@ -1423,7 +1455,7 @@ fn every_kind_of_control_and_the_export_choices() {
     assert_eq!(h.state().resolved.as_ref().unwrap().roll.contact_orientation, plenka_roll::settings::ContactPage::Landscape);
     // Where they go: each recipe's first file, the sheet at the roll's root.
     let name = h.state().dir.as_ref().unwrap().file_name().unwrap().to_string_lossy().into_owned();
-    h.get_by_label_contains(&format!("jpeg/{name}-01.jpg…\n{name}-contact.pdf"));
+    h.get_by_label_contains(&sep(&format!("jpeg/{name}-01.jpg…\n{name}-contact.pdf")));
     // A recipe the roll names, gone from the user's.
     h.state_mut().set(None, "export", Some(toml::Value::Array(vec![toml::Value::String("web".into())])));
     h.state_mut().resolve();
@@ -1656,9 +1688,11 @@ fn the_top_bar_the_report_and_broken_files() {
     h.get(By::new().role(Role::Button).label(&name(&other))).click();
     h.run_steps(2);
     h.get_by_label("Recent");
-    h.get_by_label(&d.display().to_string()).click();
+    // Listed as the folder's real path (macOS: /private/var/…).
+    let real = plain(d.canonicalize().unwrap());
+    h.get_by_label(&real.display().to_string()).click();
     h.run_steps(2);
-    assert_eq!(h.state().dir.as_deref(), Some(d.as_path()));
+    assert_eq!(h.state().dir.as_deref(), Some(real.as_path()));
     settle(&mut h);
 
     // The "?" menu: the keys' help, a theme.
@@ -1771,6 +1805,17 @@ fn a_frame_deleted() {
     h.run_steps(2);
     assert_eq!((h.state().delete, h.state().frames.len()), (None, 2));
     assert!(d.join("r-03.tiff").exists());
+    // Not while a frame is measured.
+    let measured = h.state_mut().frames[1].measured.take();
+    h.state_mut().delete_frame(1);
+    assert_eq!(h.state().frames.len(), 2);
+    assert!(h.state().toast.as_ref().unwrap().0.starts_with("not while"));
+    h.state_mut().frames[1].measured = measured;
+    // A scan that cannot be removed: told, the frame kept.
+    std::fs::remove_file(d.join("r-03.tiff")).unwrap();
+    h.state_mut().delete_frame(1);
+    assert_eq!(h.state().frames.len(), 2);
+    assert!(h.state().errors.last().unwrap().contains("r-03.tiff"), "{:?}", h.state().errors);
 }
 
 /// The roll's exposure: auto unticked (the value kept), ticked again,
