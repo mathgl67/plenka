@@ -71,12 +71,15 @@ struct Frame {
     /// The histogram of its preview (the curve's editor draws its
     /// luminance).
     histogram: Option<histogram::Histogram>,
+    /// Being measured again for a crop, its former measurements kept
+    /// meanwhile.
+    remeasuring: bool,
 }
 
 impl Frame {
     /// A scan of the roll, not measured yet.
     fn new(number: u32, path: PathBuf) -> Frame {
-        Frame { number, path, measured: None, proxy: None, texture: None, shown: 0, orient: work::Orient::default(), error: None, dirt: None, histogram: None }
+        Frame { number, path, measured: None, proxy: None, texture: None, shown: 0, orient: work::Orient::default(), error: None, dirt: None, histogram: None, remeasuring: false }
     }
 }
 
@@ -284,6 +287,7 @@ impl App {
             .collect();
         self.infrared = self.frames.iter().any(|f| plenka_roll::files::ir_path(&f.path).exists());
         self.work.remeasure = None;
+        self.work.recrop = false;
         self.dir = Some(dir.to_path_buf());
         self.scan.set_folder(Some(dir));
         remember(&mut self.recent, dir);
@@ -346,8 +350,12 @@ impl App {
         self.snapshot(&dir, false, "export");
         let cancel = Arc::new(AtomicBool::new(false));
         let roll = self.export_args().expect("resolved");
-        self.export = Some(Export { cancel: cancel.clone(), pass: Pass::Analysis, at: 0, count: self.frames.len(), done: None });
-        work::export(self.roll_frames(), roll, clear, dir, self.to_app(ctx, cancel));
+        // Every frame measured for the settings as they are: not again.
+        let current = self.work.remeasure.is_none() && self.measuring() == 0;
+        let measured: Option<Vec<Arc<Measured>>> = current.then(|| self.frames.iter().map(|f| f.measured.clone()).collect::<Option<Vec<_>>>()).flatten();
+        let pass = if measured.is_some() { Pass::Render } else { Pass::Analysis };
+        self.export = Some(Export { cancel: cancel.clone(), pass, at: 0, count: self.frames.len(), done: None });
+        work::export(self.roll_frames(), measured, roll, clear, dir, self.to_app(ctx, cancel));
     }
 
     /// Asks before an export empties folders that hold files.
@@ -828,7 +836,8 @@ impl eframe::App for App {
             && !ctx.input(|i| i.pointer.any_down())
         {
             self.work.remeasure = None;
-            self.measure(&ctx, only);
+            let recrop = std::mem::take(&mut self.work.recrop);
+            self.measure_again(&ctx, only, recrop);
         }
         self.autosave(&ctx);
         self.undo_keys(&ctx);

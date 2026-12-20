@@ -393,6 +393,13 @@ fn straight_lines(bands: &[(f64, Vec<f64>)], tol: f64, mid: f64) -> Vec<Line> {
 
 /// The lean of the picture in a frame scan, from its [`edges`].
 pub fn measure(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32], film: Film) -> Skew {
+    skew_of(&sides(planes, w, h, dpi, black, film))
+}
+
+/// The lean of the picture whose [`sides`] are `found`: what [`measure`]
+/// gives, for a caller that keeps the sides (`crate::crop::borders_with`
+/// takes them too).
+pub fn skew_of(found: &[Side; 4]) -> Skew {
     let lean = |(side, e): (usize, Option<Edge>)| -> Option<f64> {
         let slope = e?.slope;
         // `s` grows inwards. Turned clockwise by θ on screen, the top edge
@@ -407,8 +414,7 @@ pub fn measure(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32], f
             _ => -deg,
         })
     };
-    let found = edges(planes, w, h, dpi, black, film);
-    let sides: [Option<f64>; 4] = std::array::from_fn(|side| lean((side, found[side])));
+    let sides: [Option<f64>; 4] = std::array::from_fn(|side| lean((side, found[side].clear)));
     // An axis: the mean of its two sides when they agree, or its one side.
     let axis = |a: Option<f64>, b: Option<f64>| -> f64 {
         let v = match (a, b) {

@@ -185,6 +185,13 @@ pub fn picture_size(frames: &[Borders]) -> (Option<f64>, Option<f64>) {
 /// `dpi`: linear transmission planes (1 or 3) with the scanner's `black`
 /// level per channel.
 pub fn borders(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32], film: Film) -> Borders {
+    borders_with(planes, w, h, dpi, black, film, None)
+}
+
+/// [`borders`], with the scan's [`crate::deskew::sides`] when already
+/// found (on these very planes: a frame not straightened), not searched
+/// again.
+pub fn borders_with(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32], film: Film, found: Option<&[crate::deskew::Side; 4]>) -> Borders {
     let none = Borders { width: w, height: h, dpi, sides: [None; 4], at_edge: [false; 4], holder: [None; 4], film };
     if w < 20 || h < 20 || planes.is_empty() {
         return none;
@@ -248,7 +255,10 @@ pub fn borders(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32], f
     // lines do.
     // Where the holder covers the picture's edge, the side is at least
     // past the holder's edge.
-    let found = crate::deskew::sides(planes, w, h, dpi, black, film);
+    let found = match found {
+        Some(f) => *f,
+        None => crate::deskew::sides(planes, w, h, dpi, black, film),
+    };
     let past = |e: Option<crate::deskew::Edge>, n: usize| e.map(|e| (e.inner().ceil() as usize + soft).min(max.min(n / 4)));
     let holder: [Option<usize>; 4] = std::array::from_fn(|i| past(found[i].holder, if i < 2 { w } else { h }));
     let side = |i: usize, n: usize, flat: Option<usize>| match past(found[i].clear, n) {

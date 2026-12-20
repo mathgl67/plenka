@@ -103,15 +103,19 @@ fn workers(limit: usize) -> usize {
     std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, limit)
 }
 
-/// Memory for the frames measured at once.
-const MEASURE_MEMORY: u64 = 6 << 30;
+/// Memory for the frames measured at once: three quarters of what the
+/// system has free now (6 GiB where it cannot be read).
+fn measure_memory() -> u64 {
+    plenka_roll::perf::available_mb().map_or(6 << 30, |mb| (mb << 20) / 4 * 3)
+}
 
 /// How many of `frames` to measure at once: a frame takes about ten times
 /// its scan's size while it is measured (2 GB for a 4x5 sheet in gray at
-/// 2800 dpi), so large scans go fewer at a time.
-fn measure_workers(frames: &[(usize, RollFrame)]) -> usize {
-    let largest = frames.iter().filter_map(|(_, f)| std::fs::metadata(&f.input).ok()).map(|m| m.len()).max().unwrap_or(0);
-    workers(3).min((MEASURE_MEMORY / (10 * largest).max(1)).max(1) as usize)
+/// 2800 dpi), so large scans go fewer at a time, and fewer on a machine
+/// with little memory free.
+fn measure_workers(frames: &[(usize, RollFrame, Option<convert::Known>)]) -> usize {
+    let largest = frames.iter().filter_map(|(_, f, _)| std::fs::metadata(&f.input).ok()).map(|m| m.len()).max().unwrap_or(0);
+    workers(3).min((measure_memory() / (10 * largest).max(1)).max(1) as usize)
 }
 
 /// The settings a preview is rendered with: the frame's, drawn in sRGB on
@@ -281,10 +285,68 @@ pub struct ViewRequest {
 /// size) for the renders that follow: the measurement it was loaded for,
 /// and its copy reduced for the screen.
 struct Kept {
-    index: usize,
+    input: PathBuf,
     measured: Arc<Measured>,
     full: Proxy,
     screen: Option<Proxy>,
+}
+
+impl Kept {
+    /// Whether it is `item`'s frame as `item` loads it: the same scan,
+    /// cleaned of the same defects, turned by the same lean (what the
+    /// loading does; the crop, black level and film only measure).
+    fn holds(&self, item: &Item) -> bool {
+        self.input == item.frame.input && (Arc::ptr_eq(&self.measured, &item.measured) || (self.measured.skew == item.measured.skew && self.measured.mask == item.measured.mask))
+    }
+
+    /// Its size in memory, bytes.
+    fn bytes(&self) -> usize {
+        let size = |p: &Proxy| {
+            let w = p.whole();
+            w.width * w.height * w.planes.len() * 4
+        };
+        size(&self.full) + self.screen.as_ref().map_or(0, size)
+    }
+}
+
+/// The frames the viewer keeps loaded, the latest first: going back to the
+/// previous frame does not read it again. As many as fit in a quarter of
+/// the memory free when the viewer started (one at least).
+struct KeptFrames {
+    frames: Vec<Kept>,
+    budget: usize,
+}
+
+impl KeptFrames {
+    fn new() -> KeptFrames {
+        let free = plenka_roll::perf::available_mb().unwrap_or(4096) as usize;
+        KeptFrames { frames: Vec::new(), budget: free / 4 * (1 << 20) }
+    }
+
+    /// `item`'s frame put first, if kept.
+    fn take(&mut self, item: &Item) -> bool {
+        match self.frames.iter().position(|k| k.holds(item)) {
+            Some(i) => {
+                let k = self.frames.remove(i);
+                self.frames.insert(0, k);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Keep `k` first, the oldest dropped past the budget.
+    fn keep(&mut self, k: Kept) {
+        self.frames.insert(0, k);
+        let mut total = 0;
+        let budget = self.budget;
+        let mut n = 0;
+        self.frames.retain(|k| {
+            total += k.bytes();
+            n += 1;
+            n == 1 || total <= budget
+        });
+    }
 }
 
 /// What the viewer's thread is asked.
@@ -307,14 +369,14 @@ impl Viewer {
         let asked: Arc<(Mutex<Asked>, Condvar)> = Default::default();
         let mine = asked.clone();
         std::thread::spawn(move || {
-            let mut kept: Option<Kept> = None;
+            let mut kept = KeptFrames::new();
             loop {
                 let request = {
                     let (lock, ready) = &*mine;
                     let mut a = lock.lock().unwrap_or_else(|e| e.into_inner());
                     loop {
                         if std::mem::take(&mut a.forget) {
-                            kept = None;
+                            kept.frames.clear();
                         }
                         if let Some(r) = a.request.take() {
                             break r;
@@ -370,15 +432,13 @@ impl Report for Superseded<'_> {
 
 /// Render `r` from the frame kept (loaded first if it is another one).
 /// None: a newer request came meanwhile, which goes first.
-fn view_render(r: ViewRequest, kept: &mut Option<Kept>, asked: &Mutex<Asked>) -> Option<anyhow::Result<Detail>> {
+fn view_render(r: ViewRequest, kept: &mut KeptFrames, asked: &Mutex<Asked>) -> Option<anyhow::Result<Detail>> {
     let fa = preview_args(r.item.frame.args.as_ref().unwrap_or(&r.args));
     let report = Superseded(asked);
     let superseded = |e: &anyhow::Error| e.downcast_ref::<Cancelled>().is_some();
-    let same = kept.as_ref().is_some_and(|k| k.index == r.item.index && Arc::ptr_eq(&k.measured, &r.item.measured));
-    if !same {
-        *kept = None;
-        match convert::load_proxy(&r.item.frame, &fa, r.item.measured.mask.as_deref(), None, &report) {
-            Ok(full) => *kept = Some(Kept { index: r.item.index, measured: r.item.measured.clone(), full, screen: None }),
+    if !kept.take(&r.item) {
+        match convert::load_proxy(&r.item.frame, &fa, r.item.measured.mask.as_deref(), Some(&r.item.measured.known()), None, &report) {
+            Ok(full) => kept.keep(Kept { input: r.item.frame.input.clone(), measured: r.item.measured.clone(), full, screen: None }),
             Err(e) if superseded(&e) => return None,
             Err(e) => return Some(Err(e)),
         }
@@ -386,7 +446,7 @@ fn view_render(r: ViewRequest, kept: &mut Option<Kept>, asked: &Mutex<Asked>) ->
             return None;
         }
     }
-    let k = kept.as_mut().expect("loaded");
+    let k = &mut kept.frames[0];
     let proxy = match r.edge {
         Some(e) if e < k.full.long_edge() => {
             if k.screen.as_ref().is_none_or(|s| s.long_edge() != e) {
@@ -448,7 +508,8 @@ pub fn ring(job: RingJob, current: Arc<AtomicU64>, to: ToApp) {
 /// each with its reduced copy, and show it at once on its own analysis (the
 /// roll's comes when all are measured). `round` tells this measuring's
 /// results from an older one's.
-pub fn measure(frames: Vec<(usize, RollFrame)>, a: ConvertArgs, round: u64, to: ToApp) {
+/// `Known`: what the frame's earlier measuring found that still holds.
+pub fn measure(frames: Vec<(usize, RollFrame, Option<convert::Known>)>, a: ConvertArgs, round: u64, to: ToApp) {
     std::thread::spawn(move || {
         let next = AtomicUsize::new(0);
         std::thread::scope(|s| {
@@ -459,9 +520,9 @@ pub fn measure(frames: Vec<(usize, RollFrame)>, a: ConvertArgs, round: u64, to: 
                         if i >= frames.len() || to.cancelled() {
                             break;
                         }
-                        let (index, f) = (frames[i].0, &frames[i].1);
+                        let (index, f, known) = (frames[i].0, &frames[i].1, frames[i].2.as_ref());
                         let job = perf::job("measure", Some(index));
-                        let result = convert::measure_with_proxy(f, &a, PROXY_EDGE, &to);
+                        let result = convert::measure_with_proxy(f, &a, PROXY_EDGE, known, &to);
                         if let Ok((_, p)) = &result {
                             let (w, h) = p.whole().scan;
                             job.pixels(w * h);
@@ -557,8 +618,10 @@ pub fn render(job: RenderJob, current: Arc<AtomicU64>, cache: Arc<AnalysisCache>
 }
 
 /// Convert the roll to its positives, as `plenka convert` does, after
-/// emptying the export folders `clear` of the roll in `dir`.
-pub fn export(frames: Vec<RollFrame>, a: ConvertArgs, clear: Vec<PathBuf>, dir: PathBuf, to: ToApp) {
+/// emptying the export folders `clear` of the roll in `dir`; `measured`:
+/// every frame's measurements, when current (the analysis pass is then
+/// skipped).
+pub fn export(frames: Vec<RollFrame>, measured: Option<Vec<Arc<Measured>>>, a: ConvertArgs, clear: Vec<PathBuf>, dir: PathBuf, to: ToApp) {
     std::thread::spawn(move || {
         let scans: Vec<PathBuf> = frames.iter().flat_map(|f| std::iter::once(f.input.clone()).chain(f.ir.clone())).collect();
         let emptied = clear.iter().try_for_each(|folder| {
@@ -566,7 +629,7 @@ pub fn export(frames: Vec<RollFrame>, a: ConvertArgs, clear: Vec<PathBuf>, dir: 
             to.line(format!("Emptied {}: {n} files removed", folder.strip_prefix(&dir).unwrap_or(folder).display()));
             anyhow::Ok(())
         });
-        let result = emptied.and_then(|()| convert::convert_roll(&frames, &a, &to));
+        let result = emptied.and_then(|()| convert::convert_roll_measured(&frames, measured.as_deref(), &a, &to));
         to.send(Msg::ExportDone(result.map_err(|e| format!("{e:#}"))));
     });
 }
@@ -720,7 +783,7 @@ mod tests {
         let to = ToApp { tx, ctx: egui::Context::default(), cancel: Arc::new(AtomicBool::new(false)) };
 
         // Each frame measured, then shown on its own analysis.
-        measure(frames.iter().cloned().enumerate().collect(), a.clone(), 1, to.clone());
+        measure(frames.iter().cloned().enumerate().map(|(i, f)| (i, f, None)).collect(), a.clone(), 1, to.clone());
         let (mut measured, mut provisional) = (vec![None; 3], 0);
         while measured.iter().any(Option::is_none) || provisional < 3 {
             match next(&rx) {
@@ -795,7 +858,7 @@ mod tests {
         assert_eq!(sizes, [(6, [4096, 2048]), (2, [2048, 0]), (1, [0, 0])]);
         assert_eq!(big.levels[2][0].1.resolution(), [1250, 750]);
         // The positives, as `plenka convert` writes them.
-        export(frames.clone(), a, Vec::new(), PathBuf::new(), to);
+        export(frames.clone(), None, a, Vec::new(), PathBuf::new(), to);
         loop {
             if let Msg::ExportDone(r) = next(&rx) {
                 r.unwrap();

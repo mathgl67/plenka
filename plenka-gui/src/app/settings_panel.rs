@@ -257,7 +257,11 @@ pub(super) fn weak(ui: &mut egui::Ui) {
 }
 
 /// Settings the frames' measurement depends on: they are measured again.
-pub(super) const REMEASURE: &[&str] = &["crop", "deskew", "ice-width", "ice-threshold", "black", FILM];
+pub(super) const REMEASURE: &[&str] = &["crop", "deskew", "ice-width", "ice-threshold", "black", FILM, "ratio", "picture"];
+
+/// The [`REMEASURE`] keys that change only where the picture is cut: the
+/// frames are measured again without searching their lean and borders.
+pub(super) const RECROP: &[&str] = &["crop", "ratio", "picture"];
 
 /// The key of a text being typed: the roll's (`frame` None) or a frame's.
 pub(super) fn text_key(frame: Option<u32>, key: &str) -> String {
@@ -599,6 +603,8 @@ impl App {
     pub(super) fn setting_changed(&mut self, key: &str, frame: Option<usize>) {
         if REMEASURE.contains(&key) {
             self.resolve();
+            // Light while every change waiting is a crop's.
+            self.work.recrop = RECROP.contains(&key) && (self.work.remeasure.is_none() || self.work.recrop);
             self.work.remeasure = match (self.work.remeasure, frame) {
                 (None, Some(i)) => Some(Some(i)),
                 (Some(Some(j)), Some(i)) if i == j => Some(Some(i)),
@@ -1184,6 +1190,7 @@ impl App {
                 if ui.button(tr!("Reset crop")).clicked() {
                     self.set(Some(n), "picture", None);
                     self.changed(Some(i));
+                    self.setting_changed("picture", Some(i));
                 }
             });
         }
@@ -1267,7 +1274,10 @@ impl App {
             return;
         }
         // A setting the measurement depends on, if one changed.
-        let measured = REMEASURE.iter().copied().find(|k| old.get(*k) != new.get(*k));
+        // A setting the measurement depends on, a crop's last.
+        let mut differ: Vec<&str> = REMEASURE.iter().copied().filter(|k| old.get(*k) != new.get(*k)).collect();
+        differ.sort_by_key(|k| RECROP.contains(k));
+        let measured = differ.first().copied();
         if new.is_empty() {
             self.settings.frames.remove(&n);
         } else {
@@ -1412,6 +1422,7 @@ mod tests {
             };
             plenka_roll::settings_file::SettingsFile::parse(&text, "t").unwrap_or_else(|e| panic!("{}: {e:#}", c.key));
         }
-        assert!(REMEASURE.iter().all(|k| CONTROLS.iter().any(|c| c.key == *k)));
+        // The picture is drawn, not typed.
+        assert!(REMEASURE.iter().filter(|k| **k != "picture").all(|k| CONTROLS.iter().any(|c| c.key == *k)));
     }
 }

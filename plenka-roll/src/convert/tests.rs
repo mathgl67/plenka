@@ -400,6 +400,31 @@ fn a_kept_analysis_is_a_fresh_one() {
     }
 }
 
+/// A roll converted on the measurements the interface keeps writes what a
+/// conversion that measures them does, with the roll's analysis or each
+/// frame's.
+#[test]
+fn a_measured_roll_converts_as_one_measured_again() {
+    let d = tmp_dir("measured");
+    let (w, h) = (120, 80);
+    save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, 0.0)), &d.join("a.tiff"));
+    save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, -0.4)), &d.join("b.tiff"));
+    for flags in [&["--adapt", "0.5", "--grain", "0.3"][..], &["--per-frame"]] {
+        let a = args(flags);
+        let frames = |out: &str| -> Vec<RollFrame> {
+            ["a", "b"].iter().map(|n| RollFrame { input: d.join(format!("{n}.tiff")), ir: None, outputs: Output::of_args(&d.join(format!("{n}-{out}.tiff")), &ConvertArgs::default()), mask: None, args: None }).collect()
+        };
+        convert_roll(&frames("fresh"), &a, &Stderr).unwrap();
+        let measured: Vec<Measured> = frames("kept").iter().map(|f| measure_frame(f, &a, &Stderr).unwrap()).collect();
+        convert_roll_measured(&frames("kept"), Some(&measured), &a, &Stderr).unwrap();
+        for n in ["a", "b"] {
+            let read = |out: &str| std::fs::read(d.join(format!("{n}-{out}.tiff"))).unwrap();
+            assert!(read("fresh") == read("kept"), "{flags:?}: {n}");
+        }
+        assert!(convert_roll_measured(&frames("x"), Some(&measured[..1]), &a, &Stderr).is_err());
+    }
+}
+
 #[test]
 fn the_steps_render_in_memory_what_the_roll_writes() {
     let d = tmp_dir("steps");
@@ -428,7 +453,7 @@ fn the_steps_render_in_memory_what_the_roll_writes() {
             assert_ne!(format!("{:?}", roll.of_frame(1)), format!("{:?}", roll.analysis));
         }
         let fa = frames[1].args.as_ref().unwrap_or(&a);
-        let frame = load_frame(&frames[1], fa, measured[1].mask.as_deref(), roll.picture(&measured[1]), &Stderr).unwrap();
+        let frame = load_frame(&frames[1], fa, measured[1].mask.as_deref(), Some(&measured[1].known()), roll.picture(&measured[1]), &Stderr).unwrap();
         let shown = render(frame, &frame_analysis(roll.of_frame(1), &frames[1]), roll.rotations[1], Need::DISPLAY, fa, 2, &Stderr).unwrap();
         let planes = shown.planes.unwrap();
         // The same pixels as the positive written.
@@ -463,12 +488,60 @@ fn a_render_stops_when_cancelled() {
     let m = measure_frame(&f, &a, &Stderr).unwrap();
     let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
     let cancelled = |e: anyhow::Error| e.downcast_ref::<Cancelled>().is_some();
-    assert!(load_proxy(&f, &a, None, None, &Stop).err().is_some_and(cancelled));
-    let frame = load_frame(&f, &a, None, roll.picture(&m), &Stderr).unwrap();
+    assert!(load_proxy(&f, &a, None, None, None, &Stop).err().is_some_and(cancelled));
+    let frame = load_frame(&f, &a, None, None, roll.picture(&m), &Stderr).unwrap();
     assert!(render(frame, roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &Stop).err().is_some_and(cancelled));
     // Not cancelled: rendered.
-    let frame = load_frame(&f, &a, None, roll.picture(&m), &Stderr).unwrap();
+    let frame = load_frame(&f, &a, None, None, roll.picture(&m), &Stderr).unwrap();
     assert!(render(frame, roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &Stderr).is_ok());
+}
+
+/// What a frame's measuring found, given back, gives what measuring again
+/// would: for a crop changed (lean and borders kept), and for the
+/// export's second read. A straight frame's borders take the sides the
+/// deskew searched: the same as searched again.
+#[test]
+fn known_measurements_are_not_searched_again() {
+    let d = tmp_dir("known");
+    let (w, h) = (1500u32, 1000u32);
+    for (k, deg) in [0.8f64, 0.0].into_iter().enumerate() {
+        let (sin, cos) = deg.to_radians().sin_cos();
+        let mut img = image16(w, h, 1, |x, y, _| {
+            let (cx, cy) = (x as f64 - 749.5, y as f64 - 499.5);
+            let (u, v) = (cos * cx + sin * cy + 749.5, -sin * cx + cos * cy + 499.5);
+            let edge = u.min(v).min(1499.0 - u).min(999.0 - v);
+            if edge < 20.0 {
+                0.001
+            } else if edge < 60.0 {
+                0.8
+            } else {
+                (0.3 + 0.1 * (u * 0.07).sin() * (v * 0.05).cos()) as f32
+            }
+        });
+        img.resolution = 1000;
+        let path = d.join(format!("{k}.tiff"));
+        save(&img, &path);
+        let f = RollFrame { input: path, ir: None, outputs: Vec::new(), mask: None, args: None };
+        let set = |crop: CropArg, deskew: CropArg, flags: &[&str]| ConvertArgs { crop, deskew, ..args(flags) };
+        let auto = set(CropArg::Auto, CropArg::Auto, &[]);
+        let first = measure_frame(&f, &auto, &Stderr).unwrap();
+        assert_eq!(first.skew.is_some(), deg != 0.0, "{deg}: {:?}", first.skew);
+        assert!(first.borders.is_some());
+        if deg == 0.0 {
+            let alone = measure_frame(&f, &set(CropArg::Auto, CropArg::None, &[]), &Stderr).unwrap();
+            assert_eq!(first.borders, alone.borders);
+        }
+        // A ratio chosen, then the crop turned on from none: measured
+        // again with what was found.
+        let ratio = set(CropArg::Auto, CropArg::Auto, &["--ratio", "1:1"]);
+        let none = set(CropArg::None, CropArg::Auto, &[]);
+        let without = measure_frame(&f, &none, &Stderr).unwrap();
+        for (a, known) in [(&ratio, first.known()), (&auto, without.known())] {
+            let (again, _) = measure_with_proxy(&f, a, 60, Some(&known), &Stderr).unwrap();
+            let (fresh, _) = measure_with_proxy(&f, a, 60, None, &Stderr).unwrap();
+            assert_eq!(format!("{again:?}"), format!("{fresh:?}"), "{deg}");
+        }
+    }
 }
 
 #[test]
@@ -479,9 +552,9 @@ fn a_ratio_cuts_the_picture_about_its_center() {
     let f = RollFrame { input: d.join("a.tiff"), ir: None, outputs: Output::of_args(&d.join("a-pos.tiff"), &ConvertArgs::default()), mask: None, args: None };
     for (flags, want) in [(&["--ratio", "1:1"][..], (80, 80)), (&["--ratio", "6x7"], (99, 80)), (&["--picture", "0,0,0.5,0.6", "--ratio", "2:3"], (38, 57))] {
         let a = args(flags);
-        let (m, proxy) = measure_with_proxy(&f, &a, 60, &Stderr).unwrap();
+        let (m, proxy) = measure_with_proxy(&f, &a, 60, None, &Stderr).unwrap();
         let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
-        let frame = load_frame(&f, &a, None, roll.picture(&m), &Stderr).unwrap();
+        let frame = load_frame(&f, &a, None, None, roll.picture(&m), &Stderr).unwrap();
         assert_eq!((frame.img.width as usize, frame.img.height as usize), want, "{flags:?}");
         // The previews have the same proportions.
         let at = proxy.picture(&a, &roll, &m).unwrap();
@@ -492,7 +565,7 @@ fn a_ratio_cuts_the_picture_about_its_center() {
     }
     // Free: the whole scan, as without the option.
     let a = args(&[]);
-    let (m, proxy) = measure_with_proxy(&f, &a, 60, &Stderr).unwrap();
+    let (m, proxy) = measure_with_proxy(&f, &a, 60, None, &Stderr).unwrap();
     let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
     assert_eq!(proxy.picture(&a, &roll, &m), None);
 }
@@ -580,7 +653,7 @@ fn a_pipette_reads_the_mean_around_a_place() {
     // Left half 0.2, right half 0.6 in every channel.
     save(&image16(w, h, 3, |x, _, _| if x < 60 { 0.2 } else { 0.6 }), &d.join("a.tiff"));
     let f = RollFrame { input: d.join("a.tiff"), ir: None, outputs: Vec::new(), mask: None, args: None };
-    let proxy = load_proxy(&f, &args(&[]), None, Some(60), &Stderr).unwrap();
+    let proxy = load_proxy(&f, &args(&[]), None, None, Some(60), &Stderr).unwrap();
     let near = |v: Vec<f32>, want: f32| v.iter().all(|t| (t - want).abs() < 0.01);
     assert!(near(proxy.sample(None, (0.1, 0.5), 0.1), 0.2));
     assert!(near(proxy.sample(None, (0.9, 0.5), 0.1), 0.6));
@@ -606,9 +679,9 @@ fn a_preview_matches_the_full_render_reduced() {
     save(&image16(w, h, 3, scene), &d.join("a.tiff"));
     let f = RollFrame { input: d.join("a.tiff"), ir: None, outputs: Output::of_args(&d.join("a-pos.tiff"), &ConvertArgs::default()), mask: None, args: None };
     let a = args(&["--grain", "0.5", "--rotate", "90"]);
-    let (m, proxy) = measure_with_proxy(&f, &a, 150, &Stderr).unwrap();
+    let (m, proxy) = measure_with_proxy(&f, &a, 150, None, &Stderr).unwrap();
     let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
-    let full = render(load_frame(&f, &a, None, roll.picture(&m), &Stderr).unwrap(), roll.of_frame(0), roll.rotations[0], Need::DISPLAY, &a, 1, &Stderr).unwrap();
+    let full = render(load_frame(&f, &a, None, None, roll.picture(&m), &Stderr).unwrap(), roll.of_frame(0), roll.rotations[0], Need::DISPLAY, &a, 1, &Stderr).unwrap();
     let space = plenka_filmscan::color::Space::Srgb;
     let (reduced, rw, rh) = plenka_filmscan::resize::reduce(full.planes.as_ref().unwrap(), full.width, full.height, 150, space);
     let preview = render(proxy.frame(roll.picture(&m)), roll.of_frame(0), roll.rotations[0], Need::DISPLAY, &a, 1, &Stderr).unwrap();
@@ -634,8 +707,8 @@ fn a_kept_frame_renders_as_the_loaded_one() {
         }
         let m = measure_frame(&f, &a, &Stderr).unwrap();
         let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
-        let loaded = render(load_frame(&f, &a, None, roll.picture(&m), &Stderr).unwrap(), roll.of_frame(0), roll.rotations[0], Need::DISPLAY, &a, 1, &Stderr).unwrap();
-        let kept = load_proxy(&f, &a, None, None, &Stderr).unwrap();
+        let loaded = render(load_frame(&f, &a, None, None, roll.picture(&m), &Stderr).unwrap(), roll.of_frame(0), roll.rotations[0], Need::DISPLAY, &a, 1, &Stderr).unwrap();
+        let kept = load_proxy(&f, &a, None, Some(&m.known()), None, &Stderr).unwrap();
         let again = render(kept.frame(kept.picture(&a, &roll, &m)), roll.of_frame(0), roll.rotations[0], Need::DISPLAY, &a, 1, &Stderr).unwrap();
         assert_eq!((again.width, again.height), (loaded.width, loaded.height), "{flags:?}");
         assert!(again.planes == loaded.planes, "{flags:?}");
@@ -895,7 +968,7 @@ fn oriented_frame(scan: &std::path::Path, name: &str) -> Option<(Vec<Vec<f32>>, 
     let f = RollFrame { input: scan.to_path_buf(), ir: None, outputs: Output::of_args(&PathBuf::from("out.tiff"), &ConvertArgs::default()), mask: None, args: None };
     use clap::Parser;
     let a = crate::testcli::Convert::try_parse_from(["plenka", "in.tiff", "-o", "out.tiff"]).unwrap().convert;
-    let frame = load_frame(&f, &a, None, None, &crate::progress::tests::Recorder::default()).unwrap();
+    let frame = load_frame(&f, &a, None, None, None, &crate::progress::tests::Recorder::default()).unwrap();
     let p = Proxy::new(&frame, 600);
     let p = p.whole();
     let mut b: Vec<u8> = [p.width, p.height, p.planes.len()].iter().flat_map(|&v| (v as u32).to_le_bytes()).collect();

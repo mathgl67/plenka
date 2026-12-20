@@ -88,6 +88,7 @@ impl App {
         if remeasure {
             self.resolve();
             self.work.remeasure = Some(None);
+            self.work.recrop = false;
         } else {
             self.changed(None);
         }

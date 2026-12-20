@@ -37,18 +37,30 @@ pub struct Loaded {
     pub focus: Option<f32>,
 }
 
+/// What measuring a frame found besides its samples ([`Measured::known`]),
+/// given back to a later load of the frame with the same deskew, crop,
+/// black level and film settings, so that it is not searched again: the
+/// lean (None: straight), the borders, the sharpness.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Known {
+    pub skew: Option<plenka_filmscan::deskew::Skew>,
+    pub borders: Option<plenka_filmscan::crop::Borders>,
+    pub focus: Option<f32>,
+}
+
 /// A frame's linear planes (1 or 3), after infrared cleaning when the frame
 /// has an infrared pass. `mask`: the defects found, so that a second load
-/// can repair them without detecting again.
+/// can repair them without detecting again; `known`: the lean and borders
+/// found, likewise.
 /// With `--crop auto`, the frame is cut to `picture` (the roll's
 /// placement), or else to the borders found on it alone.
-pub fn load_frame(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, picture: Option<plenka_filmscan::frames::Rect>, r: &dyn Report) -> Result<Loaded> {
-    Ok(crop_loaded(load_straight(f, a, mask, r)?, a, picture))
+pub fn load_frame(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, known: Option<&Known>, picture: Option<plenka_filmscan::frames::Rect>, r: &dyn Report) -> Result<Loaded> {
+    Ok(crop_loaded(load_straight(f, a, mask, known, r)?, a, picture))
 }
 
 /// [`load_frame`] before the crop: cleaned, straightened, its borders
-/// measured.
-pub(super) fn load_straight(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, r: &dyn Report) -> Result<Loaded> {
+/// measured (or taken from `known`).
+pub(super) fn load_straight(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, known: Option<&Known>, r: &dyn Report) -> Result<Loaded> {
     let mut frame = load_whole(f, a, mask, r)?;
     check(r)?;
     frame.img.data = Vec::new();
@@ -61,19 +73,37 @@ pub(super) fn load_straight(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>,
     };
     // Before the straightening, whose interpolation softens the frames it
     // turns only.
-    frame.focus = perf::timed("focus", w * h, || plenka_filmscan::focus::score(&frame.planes[frame.planes.len() / 2], w, h, 4).map(|s| s.0 as f32));
+    frame.focus = match known {
+        Some(k) => k.focus,
+        None => perf::timed("focus", w * h, || plenka_filmscan::focus::score(&frame.planes[frame.planes.len() / 2], w, h, 4).map(|s| s.0 as f32)),
+    };
+    let dpi = frame.img.resolution as f64;
+    // The scan's sides, while they are those of the planes: the deskew
+    // searches them, the borders take them unless the frame is turned.
+    let mut sides = None;
     if a.deskew == CropArg::Auto {
-        let dpi = frame.img.resolution as f64;
-        let skew = perf::timed("deskew", w * h, || plenka_filmscan::deskew::measure(&refs(&frame.planes), w, h, dpi, black, film));
+        let skew = match known {
+            Some(k) => k.skew.unwrap_or_default(),
+            None => {
+                let found = perf::timed("deskew", w * h, || plenka_filmscan::deskew::sides(&refs(&frame.planes), w, h, dpi, black, film));
+                check(r)?;
+                sides = Some(found);
+                plenka_filmscan::deskew::skew_of(&found)
+            }
+        };
         if !skew.is_straight() {
             let _t = perf::stage("straighten", w * h);
             frame.planes = frame.planes.par_iter().map(|p| plenka_filmscan::deskew::straighten(p, w, h, skew)).collect();
             frame.skew = Some(skew);
+            sides = None;
         }
         check(r)?;
     }
     if a.crop == CropArg::Auto {
-        frame.borders = Some(perf::timed("borders", w * h, || plenka_filmscan::crop::borders(&refs(&frame.planes), w, h, frame.img.resolution as f64, black, film)));
+        frame.borders = Some(match known.and_then(|k| k.borders) {
+            Some(b) => b,
+            None => perf::timed("borders", w * h, || plenka_filmscan::crop::borders_with(&refs(&frame.planes), w, h, dpi, black, film, sides.as_ref())),
+        });
     }
     Ok(frame)
 }
@@ -233,8 +263,8 @@ impl Proxy {
 /// reading the scan: cleaned and straightened, at full size (`long_edge`
 /// None) or reduced. Through [`Proxy::frame`] at full size, it is what
 /// [`load_frame`] gives.
-pub fn load_proxy(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, long_edge: Option<usize>, r: &dyn Report) -> Result<Proxy> {
-    let frame = load_straight(f, a, mask, r)?;
+pub fn load_proxy(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, known: Option<&Known>, long_edge: Option<usize>, r: &dyn Report) -> Result<Proxy> {
+    let frame = load_straight(f, a, mask, known, r)?;
     Ok(match long_edge {
         Some(e) => Proxy::new(&frame, e),
         None => {

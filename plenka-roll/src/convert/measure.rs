@@ -3,7 +3,7 @@
 
 //! The analysis pass: what each frame shows, then the roll's analysis.
 
-use super::{bw_params, crop_loaded, load_straight, refs, report_analysis, Dirt, Loaded, Proxy, RollFrame};
+use super::{bw_params, crop_loaded, load_straight, refs, report_analysis, Dirt, Known, Loaded, Proxy, RollFrame};
 use crate::files::frame_number;
 use crate::perf;
 use crate::progress::Report;
@@ -28,6 +28,13 @@ pub struct Measured {
     pub dirt: Option<Dirt>,
     /// How sharp it is (`Loaded::focus`).
     pub focus: Option<f32>,
+}
+
+impl Measured {
+    /// What a later load of the frame need not search again.
+    pub fn known(&self) -> Known {
+        Known { skew: self.skew, borders: self.borders, focus: self.focus }
+    }
 }
 
 /// An empty collector for frames with `planes`' channels.
@@ -60,19 +67,21 @@ pub(super) fn check_base(channels: usize, a: &ConvertArgs, r: &dyn Report) -> Re
 /// The analysis pass on one frame of a roll: load it (infrared cleaning,
 /// deskew, borders) and keep what the roll's analysis needs.
 pub fn measure_frame(f: &RollFrame, a: &ConvertArgs, r: &dyn Report) -> Result<Measured> {
-    Ok(measure(f, a, None, r)?.0)
+    Ok(measure(f, a, None, None, r)?.0)
 }
 
 /// [`measure_frame`], and the frame reduced to a long edge of
-/// `long_edge` pixels for previews: the frame is read once.
-pub fn measure_with_proxy(f: &RollFrame, a: &ConvertArgs, long_edge: usize, r: &dyn Report) -> Result<(Measured, Proxy)> {
-    let (m, p) = measure(f, a, Some(long_edge), r)?;
+/// `long_edge` pixels for previews: the frame is read once. `known`: what
+/// an earlier measuring found that still holds (the crop changed, not the
+/// deskew, black level or film), not searched again.
+pub fn measure_with_proxy(f: &RollFrame, a: &ConvertArgs, long_edge: usize, known: Option<&Known>, r: &dyn Report) -> Result<(Measured, Proxy)> {
+    let (m, p) = measure(f, a, Some(long_edge), known, r)?;
     Ok((m, p.expect("asked")))
 }
 
-fn measure(f: &RollFrame, a: &ConvertArgs, proxy: Option<usize>, r: &dyn Report) -> Result<(Measured, Option<Proxy>)> {
+fn measure(f: &RollFrame, a: &ConvertArgs, proxy: Option<usize>, known: Option<&Known>, r: &dyn Report) -> Result<(Measured, Option<Proxy>)> {
     let a = f.args.as_ref().unwrap_or(a);
-    let straight = load_straight(f, a, f.mask.as_deref(), r)?;
+    let straight = load_straight(f, a, f.mask.as_deref(), known, r)?;
     let proxy = proxy.map(|long_edge| Proxy::new(&straight, long_edge));
     let frame = crop_loaded(straight, a, None);
     check_base(frame.planes.len(), a, r)?;

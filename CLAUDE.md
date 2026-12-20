@@ -290,6 +290,12 @@ a library (the GUI is to use it too).
   `Proxy::reduced` for the screen); `analyse_roll_cached` keeps the slow
   part (`Collector::analyze`, about 2 s for 18 frames) in an
   `AnalysisCache`, one per set of measurements.
+  `Known` (`Measured::known`: lean, borders, focus) is given back to
+  `load_frame`/`load_proxy`/`measure_with_proxy` so that a later load does
+  not search them again (the deskew searches `deskew::sides` once;
+  `skew_of`, and `crop::borders_with` takes the same sides on a frame not
+  turned); `convert_roll_measured` converts on measurements already made
+  (the GUI's export), skipping the analysis pass.
   `--per-frame` (and a one-frame roll) takes its own path in
   `convert_roll` (each frame read once); `analyse_roll` gives the same
   per-frame analyses, crops and rotations for the steps, which
@@ -434,8 +440,13 @@ a library (the GUI is to use it too).
   convert option with a control (kind, group, film it shows for); a new
   option gets a line there (`every_control_is_a_setting` checks the
   keys). Settings the measurement depends on (`REMEASURE`: crop, deskew,
-  ice, black) measure the frames again (`App::measure`, a `round` drops
-  older results) once the pointer is released. A frame's `dirt` (its
+  ice, black, film, ratio, picture) measure the frames again
+  (`App::measure`, a `round` drops older results) once the pointer is
+  released; for `RECROP` keys alone (crop, ratio, picture: `Work::recrop`)
+  with their `Known` lean and borders, the frames shown meanwhile
+  (`Frame::remeasuring`). The export uses the frames' measurements when
+  current. The `Viewer` keeps its last frames loaded (`KeptFrames`, a
+  quarter of the memory free; `Kept::holds`: same scan, mask and lean). A frame's `dirt` (its
   infrared measure, or the export's specks) marks it dusty. The frame view (`frame_view`):
   `App::detail_wanted` asks the `Viewer` for the selected frame on the
   newest analysis, reduced to what the zoom needs (`screen_edge`) or at

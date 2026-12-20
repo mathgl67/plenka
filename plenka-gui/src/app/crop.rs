@@ -207,7 +207,9 @@ impl App {
         {
             let n = self.frames[i].number;
             self.set(Some(n), "picture", Some(toml::Value::String(format!("{:.2},{:.2},{:.2},{:.2}", r.0, r.1, r.2, r.3))));
+            // Shown at once; the frame measured again once released.
             self.changed(Some(i));
+            self.setting_changed("picture", Some(i));
         }
         let painter = ui.painter_at(area);
         paint(&painter, img, scale);
@@ -294,20 +296,24 @@ impl App {
                 let r = turned(self.view.crop.picture(i, p), st.scan);
                 self.set(Some(n), "picture", Some(toml::Value::String(format!("{:.2},{:.2},{:.2},{:.2}", r.0, r.1, r.2, r.3))));
                 self.changed(Some(i));
+                self.setting_changed("picture", Some(i));
             }
             if st.by_hand && ui.button(tr!("Reset crop")).clicked() {
                 self.set(Some(n), "picture", None);
                 self.changed(Some(i));
+                self.setting_changed("picture", Some(i));
             }
         });
         if scope != own {
             self.set(Some(n), "ratio", scope.then(|| toml::Value::String(current.clone())));
             self.changed(Some(i));
+            self.setting_changed("ratio", Some(i));
         }
         if let Some(v) = chosen {
             let frame = scope.then_some(n);
             self.set(frame, "ratio", Some(toml::Value::String(v)));
             self.changed(if scope { Some(i) } else { None });
+            self.setting_changed("ratio", scope.then_some(i));
         }
     }
 }

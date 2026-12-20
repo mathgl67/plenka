@@ -76,6 +76,16 @@ pub struct RollFrame {
 /// Returns how dusty each frame is, when the cleaning measured it
 /// (infrared pass, or `--dust` on B&W).
 pub fn convert_roll(frames: &[RollFrame], a: &ConvertArgs, r: &dyn Report) -> Result<Vec<Option<Dirt>>> {
+    convert_roll_measured::<Measured>(frames, None, a, r)
+}
+
+/// [`convert_roll`] on frames already measured (`measured[i]` is
+/// `frames[i]`'s, with these settings: what the interface keeps), whose
+/// analysis pass is then skipped. `None`: measured here.
+pub fn convert_roll_measured<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measured: Option<&[M]>, a: &ConvertArgs, r: &dyn Report) -> Result<Vec<Option<Dirt>>> {
+    if measured.is_some_and(|m| m.len() != frames.len()) {
+        bail!("{} frames, {} measured", frames.len(), measured.map_or(0, <[M]>::len));
+    }
     if frames.is_empty() {
         bail!("nothing to convert");
     }
@@ -119,14 +129,16 @@ pub fn convert_roll(frames: &[RollFrame], a: &ConvertArgs, r: &dyn Report) -> Re
             frame_event(r, Pass::Render, i, frames.len(), f)?;
             let job = perf::job("export", Some(i));
             let fa = f.args.as_ref().unwrap_or(a);
-            let frame = load_frame(f, fa, f.mask.as_deref(), None, r)?;
+            // Measured already: its defects, lean and borders as found.
+            let m = measured.map(|m| m[i].borrow());
+            let frame = load_frame(f, fa, m.and_then(|m| m.mask.as_deref()).or(f.mask.as_deref()), m.map(Measured::known).as_ref(), None, r)?;
             check_base(frame.planes.len(), fa, r)?;
             let mut col = collector(&frame.planes, fa);
             col.add(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize);
             let an = col.analyze(&bw_params(fa), fa.base.as_ref().map(|b| &b.0[..]));
             report_analysis(&an, fa, r);
             let rotation = rotations(a, &[side_cues(&frame, fa)], frames, i, r)[0];
-            let ice_dirt = frame.dirt;
+            let ice_dirt = frame.dirt.or(m.and_then(|m| m.dirt));
             job.pixels(frame.img.width as usize * frame.img.height as usize);
             let done = finish(i, frame, &an, rotation);
             job.outcome(&done);
@@ -137,6 +149,36 @@ pub fn convert_roll(frames: &[RollFrame], a: &ConvertArgs, r: &dyn Report) -> Re
     }
 
     r.line(format!("Analysing {} frames as one roll...", frames.len()));
+    let own: Vec<Measured> = if measured.is_none() { measure_roll(frames, a, r)? } else { Vec::new() };
+    let measured: Vec<&Measured> = match measured {
+        Some(m) => m.iter().map(|m| m.borrow()).collect(),
+        None => own.iter().collect(),
+    };
+    if let Some((f, _)) = frames.iter().zip(&measured).find(|(_, m)| m.samples.channels() != measured[0].samples.channels()) {
+        bail!("{}: a roll is all gray or all color", f.input.display());
+    }
+    let roll_an = analyse_roll(frames, &measured, a, r)?;
+    for (i, f) in frames.iter().enumerate() {
+        frame_event(r, Pass::Render, i, frames.len(), f)?;
+        let m = measured[i];
+        let job = perf::job("export", Some(i));
+        // Read again, its lean and borders as measured.
+        let d = load_frame(f, f.args.as_ref().unwrap_or(a), m.mask.as_deref(), Some(&m.known()), roll_an.picture(m), r).and_then(|frame| {
+            job.pixels(frame.img.width as usize * frame.img.height as usize);
+            if let Some(adapted) = &roll_an.adapted {
+                report_adapted(&roll_an.analysis, &adapted[i], r);
+            }
+            finish(i, frame, roll_an.of_frame(i), roll_an.rotations[i])
+        });
+        job.outcome(&d);
+        dirt.push(d?.or(m.dirt));
+    }
+    write_contact(frames, tiles, &roll, a, r)?;
+    Ok(dirt)
+}
+
+/// The analysis pass of [`convert_roll`]: each frame measured, in turn.
+fn measure_roll(frames: &[RollFrame], a: &ConvertArgs, r: &dyn Report) -> Result<Vec<Measured>> {
     let mut measured: Vec<Measured> = Vec::with_capacity(frames.len());
     for (i, f) in frames.iter().enumerate() {
         frame_event(r, Pass::Analysis, i, frames.len(), f)?;
@@ -149,23 +191,7 @@ pub fn convert_roll(frames: &[RollFrame], a: &ConvertArgs, r: &dyn Report) -> Re
         }
         measured.push(m);
     }
-    let roll_an = analyse_roll(frames, &measured, a, r)?;
-    for (i, f) in frames.iter().enumerate() {
-        frame_event(r, Pass::Render, i, frames.len(), f)?;
-        let m = &measured[i];
-        let job = perf::job("export", Some(i));
-        let d = load_frame(f, f.args.as_ref().unwrap_or(a), m.mask.as_deref(), roll_an.picture(m), r).and_then(|frame| {
-            job.pixels(frame.img.width as usize * frame.img.height as usize);
-            if let Some(adapted) = &roll_an.adapted {
-                report_adapted(&roll_an.analysis, &adapted[i], r);
-            }
-            finish(i, frame, roll_an.of_frame(i), roll_an.rotations[i])
-        });
-        job.outcome(&d);
-        dirt.push(d?.or(m.dirt));
-    }
-    write_contact(frames, tiles, &roll, a, r)?;
-    Ok(dirt)
+    Ok(measured)
 }
 
 /// The contact sheet of a converted roll, when asked (`--contact`): what

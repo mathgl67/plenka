@@ -8,7 +8,7 @@ use super::{App, Frame, Screen};
 use crate::scan::Scanned;
 use crate::work::{self, Item, Msg, ToApp};
 use eframe::egui;
-use plenka_roll::convert::{AnalysisCache, Dirt, Measured, Proxy, RollAnalysis, RollFrame};
+use plenka_roll::convert::{AnalysisCache, Dirt, Known, Measured, Proxy, RollAnalysis, RollFrame};
 use plenka_roll::settings_file::{SettingsFile, FILE_NAME};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -37,6 +37,9 @@ pub(super) struct Work {
     /// Frames to measure again once the pointer is released (a setting the
     /// measurement depends on changed): all of them, or one frame's.
     pub(super) remeasure: Option<Option<usize>>,
+    /// The measuring waiting is for a crop alone: what the frames' lean
+    /// and borders were stays (`Measured::known`).
+    pub(super) recrop: bool,
     /// Previews to render again: all of them, or one frame's.
     pub(super) stale: Option<Option<usize>>,
     /// The other frames' previews, left while the frame view is open.
@@ -58,6 +61,7 @@ impl Work {
             measure_cancel: Arc::new(AtomicBool::new(false)),
             measure_round: 0,
             remeasure: None,
+            recrop: false,
             stale: None,
             deferred: false,
         }
@@ -84,24 +88,36 @@ impl App {
     /// infrared cleaning, black level). Their previews stay until the new
     /// ones come.
     pub(super) fn measure(&mut self, ctx: &egui::Context, only: Option<usize>) {
+        self.measure_again(ctx, only, false);
+    }
+
+    /// [`App::measure`]; `recrop`: only the crop changed, the frames'
+    /// lean and borders are given back as they were found.
+    pub(super) fn measure_again(&mut self, ctx: &egui::Context, only: Option<usize>, recrop: bool) {
         let Ok(res) = &self.resolved else { return };
         let roll = res.roll.clone();
         self.work.measure_cancel.store(true, Ordering::Relaxed);
         self.work.measure_cancel = Arc::new(AtomicBool::new(false));
         self.work.measure_round += 1;
-        let mut todo: Vec<(usize, RollFrame)> = self
+        let mut todo: Vec<(usize, RollFrame, Option<Known>)> = self
             .roll_frames()
             .into_iter()
             .enumerate()
-            .filter(|(i, _)| only.is_none_or(|j| j == *i) || (self.frames[*i].measured.is_none() && self.frames[*i].error.is_none()))
+            .filter(|(i, _)| only.is_none_or(|j| j == *i) || (self.frames[*i].measured.is_none() && self.frames[*i].error.is_none()) || self.frames[*i].remeasuring)
+            .map(|(i, f)| (i, f, self.frames[i].measured.as_ref().filter(|_| recrop).map(|m| m.known())))
             .collect();
-        for (i, _) in &todo {
+        // A crop changed: the frames stay shown, and their tools usable,
+        // until measured again (a few tenths of a second each).
+        for (i, _, known) in &todo {
             let f = &mut self.frames[*i];
-            (f.measured, f.proxy, f.error, f.dirt) = (None, None, None, None);
+            f.remeasuring = known.is_some();
+            if known.is_none() {
+                (f.measured, f.proxy, f.error, f.dirt) = (None, None, None, None);
+            }
         }
         // The selected frame and those in view first.
         let first: Vec<usize> = self.selected.into_iter().chain(self.visible.iter().copied()).collect();
-        todo.sort_by_key(|(i, _)| first.iter().position(|j| j == i).unwrap_or(usize::MAX));
+        todo.sort_by_key(|(i, ..)| first.iter().position(|j| j == i).unwrap_or(usize::MAX));
         self.work.analysis_cache = Default::default();
         work::measure(todo, roll, self.work.measure_round, self.to_app(ctx, self.work.measure_cancel.clone()));
     }
@@ -112,7 +128,7 @@ impl App {
     }
 
     pub(super) fn measuring(&self) -> usize {
-        self.frames.iter().filter(|f| f.measured.is_none() && f.error.is_none()).count()
+        self.frames.iter().filter(|f| (f.measured.is_none() && f.error.is_none()) || f.remeasuring).count()
     }
 
     /// Send the next tiles of the render being uploaded to the graphics
@@ -191,6 +207,9 @@ impl App {
     /// Frame `index` measured (its measurements and its preview's proxy),
     /// or not; once every frame is, the previews are rendered.
     fn frame_measured(&mut self, index: usize, result: Result<(Arc<Measured>, Arc<Proxy>), String>) {
+        if let Some(f) = self.frames.get_mut(index) {
+            f.remeasuring = false;
+        }
         match result {
             Ok((measured, proxy)) => {
                 if let Some(f) = self.frames.get_mut(index) {
@@ -202,7 +221,7 @@ impl App {
             Err(error) => {
                 self.fail(format!("frame {}: {error}", index + 1));
                 if let Some(f) = self.frames.get_mut(index) {
-                    f.error = Some(error);
+                    (f.measured, f.proxy, f.error) = (None, None, Some(error));
                 }
             }
         }
@@ -319,6 +338,7 @@ impl App {
                 self.save();
                 self.resolve();
                 self.work.remeasure = Some(None);
+                self.work.recrop = false;
             }
             self.add_frame(ctx, &s.path);
             return;
@@ -365,7 +385,7 @@ impl App {
         let Ok(res) = &self.resolved else { return };
         let i = self.frames.len() - 1;
         let frame = self.roll_frames().swap_remove(i);
-        work::measure(vec![(i, frame)], res.roll.clone(), self.work.measure_round, self.to_app(ctx, self.work.measure_cancel.clone()));
+        work::measure(vec![(i, frame, None)], res.roll.clone(), self.work.measure_round, self.to_app(ctx, self.work.measure_cancel.clone()));
     }
 
     /// Render the stale previews, once every frame is measured: while the
@@ -450,6 +470,7 @@ impl App {
         self.infrared = self.frames.iter().any(|f| plenka_roll::files::ir_path(&f.path).exists());
         self.work.viewer.forget();
         self.work.remeasure = None;
+        self.work.recrop = false;
         self.measure(ctx, None);
     }
 }

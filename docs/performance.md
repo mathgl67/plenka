@@ -57,3 +57,28 @@ memory cap).
   sheet costs about 20 s each time.
 - Of the rendering, `--deblur` (Richardson-Lucy) and `--grain` are the
   slow stages; the reduced copies' Lanczos resize is next.
+
+## Step 1: what is known is not searched again (byte-identical outputs)
+
+- `deskew::sides` is searched once: `deskew::skew_of` gives the lean,
+  `crop::borders_with` takes the same sides for the borders when the frame
+  is not turned.
+- `Known` (`Measured::known`: lean, borders, sharpness) is given back to
+  the loads that follow a measuring: the frame view's (`load_proxy`), the
+  export's render pass, a frame measured again after a crop, ratio or
+  picture change (`RECROP` in the GUI; the frame stays shown meanwhile).
+- The interface exports on its own measurements (`convert_roll_measured`):
+  no analysis pass.
+- The frame view keeps its last frames loaded (`KeptFrames`, a quarter of
+  the memory free); the measuring takes as many frames at once as three
+  quarters of the memory free allow.
+
+| | before | after |
+|---|---:|---:|
+| 4x5 sheet, `convert` (one frame) | 21.3 s | 11.6 s |
+| 4x5 sheet, frame view opened in the interface (load) | ~19 s | ~0.3 s |
+| 4x5 sheet, its crop changed in the interface (measured again) | ~19 s | ~1 s |
+| 135 roll of 6, export pass per frame | 2.26 s | 2.16 s |
+
+The deskew's line search itself (9.4 s on the grainy sheet, 95 ms/Mpx) is
+unchanged.
