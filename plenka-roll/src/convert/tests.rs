@@ -496,6 +496,65 @@ fn a_render_stops_when_cancelled() {
     assert!(render(frame, roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &Stderr).is_ok());
 }
 
+/// A render from the stage cache gives the bytes a render from the start
+/// gives, through a change of each step's settings, and starts from the
+/// step before the change.
+#[test]
+fn the_stage_cache_renders_what_a_render_does() {
+    use super::render::{render_cached, StageCache, DEBLURRED, ENCODED, GRAINED, LOCAL};
+    let d = tmp_dir("stage-cache");
+    let (w, h) = (300, 200);
+    for (name, channels) in [("color", 3), ("gray", 1)] {
+        let path = d.join(format!("{name}.tiff"));
+        save(&image16(w, h, channels, |x, y, c| negative(x, y, c, w, ((x * 7 + y * 13) % 17) as f32 * 0.002)), &path);
+        let f = RollFrame { input: path, ir: None, outputs: Vec::new(), mask: None, args: None };
+        let base = &["--deblur", "8", "--local", "0.5", "--grain", "0.4", "--sharpen", "0.5"];
+        let a = args(base);
+        let m = measure_frame(&f, &a, &Stderr).unwrap();
+        let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
+        let mut cache = StageCache::new(1 << 30);
+        // Each change, and the step the render starts from after it.
+        let steps: [(&[&str], Option<usize>); 8] = [
+            (&[], None),
+            (&[], Some(GRAINED)),
+            (&["--sharpen", "1"], Some(GRAINED)),
+            (&["--sharpen", "1", "--grain", "0.8"], Some(ENCODED)),
+            (&["--sharpen", "1", "--grain", "0.8", "--contrast", "0.3"], Some(LOCAL)),
+            (&["--sharpen", "1", "--grain", "0.8", "--contrast", "0.3", "--exposure", "0.5"], Some(DEBLURRED)),
+            (&["--sharpen", "1", "--grain", "0.8", "--contrast", "0.3", "--exposure", "0.5", "--dust-size", "0.5", "--dust"], Some(LOCAL)),
+            (&["--deblur", "4"], None),
+        ];
+        for (more, from) in steps {
+            // A flag given again replaces the base's.
+            let mut flags: Vec<&str> = Vec::new();
+            for t in base.chunks(2).chain(more.chunks(2)) {
+                if let Some(i) = flags.iter().position(|f| *f == t[0]) {
+                    flags.drain(i..i + t.len());
+                }
+                flags.extend(t);
+            }
+            let a = args(&flags);
+            let load = || load_frame(&f, &a, None, Some(&m.known()), roll.picture(&m), &Stderr).unwrap();
+            let direct = render(load(), roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &Stderr).unwrap();
+            let cached = render_cached(load(), Some((&mut cache, 7)), roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &Stderr).unwrap();
+            assert_eq!(direct.planes, cached.planes, "{name} {more:?}");
+            // --dust is the gray scans' only.
+            let from = if channels == 3 && more.contains(&"--dust") { Some(GRAINED) } else { from };
+            assert_eq!(cache.resumed, from, "{name} {more:?}");
+        }
+        // Another source: nothing taken.
+        let load = load_frame(&f, &a, None, Some(&m.known()), roll.picture(&m), &Stderr).unwrap();
+        render_cached(load, Some((&mut cache, 8)), roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &Stderr).unwrap();
+        assert_eq!(cache.resumed, None);
+        // Within its budget.
+        let one = w as usize * h as usize * 4 * channels;
+        let mut small = StageCache::new(one);
+        let load = load_frame(&f, &a, None, Some(&m.known()), roll.picture(&m), &Stderr).unwrap();
+        render_cached(load, Some((&mut small, 7)), roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &Stderr).unwrap();
+        assert!(small.bytes() <= one);
+    }
+}
+
 /// The slow steps stop within themselves, not only between the steps: a
 /// report asked from their threads (`Report::halt`) stops the deskew's
 /// search, the deblur, local tone, the grain and the sharpening.
@@ -1126,5 +1185,42 @@ fn stop_latency() {
         let at = Duration::from_secs_f64(at);
         let start = Instant::now();
         report("render", start, at, render(frame, roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &At(start + at)).map(|_| ()));
+    }
+}
+
+/// What the stage cache saves on a real scan (`PLENKA_STOP_SCAN`): a render
+/// from the start, then after a change of each step's settings, printed.
+#[test]
+#[ignore]
+fn stage_cache_timing() {
+    use super::render::{render_cached, StageCache};
+    use std::time::Instant;
+    let Ok(path) = std::env::var("PLENKA_STOP_SCAN") else { return };
+    let f = RollFrame { input: path.into(), ir: None, outputs: Vec::new(), mask: None, args: None };
+    let base = std::env::var("PLENKA_STOP_FLAGS").unwrap_or("--deblur 6 --grain 0.5 --clarity 0.3 --sharpen 0.5".to_string());
+    let a = args(&base.split_whitespace().collect::<Vec<_>>());
+    let m = measure_frame(&f, &a, &Stderr).unwrap();
+    let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
+    let mut cache = StageCache::new(8 << 30);
+    for (what, more) in [("from the start", ""), ("sharpen", "--sharpen 0.8"), ("grain", "--sharpen 0.8 --grain 0.7"), ("contrast", "--sharpen 0.8 --grain 0.7 --contrast 0.2"), ("exposure", "--sharpen 0.8 --grain 0.7 --contrast 0.2 --exposure 0.3")] {
+        let mut flags: Vec<&str> = Vec::new();
+        let more: Vec<&str> = more.split_whitespace().collect();
+        let base: Vec<&str> = base.split_whitespace().collect();
+        for t in base.chunks(2).chain(more.chunks(2)) {
+            if let Some(i) = flags.iter().position(|f| *f == t[0]) {
+                flags.drain(i..i + 2);
+            }
+            flags.extend(t);
+        }
+        let a = args(&flags);
+        let load = load_frame(&f, &a, None, Some(&m.known()), roll.picture(&m), &Stderr).unwrap();
+        let start = Instant::now();
+        let direct = render(load, roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &Stderr).unwrap();
+        let t_direct = start.elapsed();
+        drop(direct);
+        let load = load_frame(&f, &a, None, Some(&m.known()), roll.picture(&m), &Stderr).unwrap();
+        let start = Instant::now();
+        render_cached(load, Some((&mut cache, 1)), roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &Stderr).unwrap();
+        eprintln!("{what}: {} ms from the start, {} ms cached (from step {:?}), cache {} MB", t_direct.as_millis(), start.elapsed().as_millis(), cache.resumed, cache.bytes() >> 20);
     }
 }

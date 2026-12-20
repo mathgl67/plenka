@@ -309,6 +309,8 @@ struct Kept {
     measured: Arc<Measured>,
     full: Proxy,
     screen: Option<Proxy>,
+    /// Its render's steps, for the next render (the frame in front only).
+    stages: convert::StageCache,
 }
 
 impl Kept {
@@ -331,7 +333,8 @@ impl Kept {
 
 /// The frames the viewer keeps loaded, the latest first: going back to the
 /// previous frame does not read it again. As many as fit in a quarter of
-/// the memory free when the viewer started (one at least).
+/// the memory free when the viewer started (one at least); the frame in
+/// front keeps its render's steps in as much again.
 struct KeptFrames {
     frames: Vec<Kept>,
     budget: usize,
@@ -343,12 +346,20 @@ impl KeptFrames {
         KeptFrames { frames: Vec::new(), budget: free / 4 * (1 << 20) }
     }
 
+    /// The frames behind the first keep no render steps.
+    fn behind(&mut self) {
+        for k in &mut self.frames[1..] {
+            k.stages = convert::StageCache::new(0);
+        }
+    }
+
     /// `item`'s frame put first, if kept.
     fn take(&mut self, item: &Item) -> bool {
         match self.frames.iter().position(|k| k.holds(item)) {
             Some(i) => {
                 let k = self.frames.remove(i);
                 self.frames.insert(0, k);
+                self.behind();
                 true
             }
             None => false,
@@ -358,6 +369,7 @@ impl KeptFrames {
     /// Keep `k` first, the oldest dropped past the budget.
     fn keep(&mut self, k: Kept) {
         self.frames.insert(0, k);
+        self.behind();
         let mut total = 0;
         let budget = self.budget;
         let mut n = 0;
@@ -480,7 +492,10 @@ fn view_render(r: ViewRequest, kept: &mut KeptFrames, asked: &Mutex<Asked>) -> O
     let superseded = |e: &anyhow::Error| e.downcast_ref::<Cancelled>().is_some();
     if !kept.take(&r.item) {
         match convert::load_proxy(&r.item.frame, &fa, r.item.measured.mask.as_deref(), Some(&r.item.measured.known()), None, &report) {
-            Ok(full) => kept.keep(Kept { input: r.item.frame.input.clone(), measured: r.item.measured.clone(), full, screen: None }),
+            Ok(full) => {
+                let stages = convert::StageCache::new(kept.budget);
+                kept.keep(Kept { input: r.item.frame.input.clone(), measured: r.item.measured.clone(), full, screen: None, stages })
+            }
             Err(e) if superseded(&e) => return None,
             Err(e) => return Some(Err(e)),
         }
@@ -488,7 +503,11 @@ fn view_render(r: ViewRequest, kept: &mut KeptFrames, asked: &Mutex<Asked>) -> O
             return None;
         }
     }
+    let budget = kept.budget;
     let k = &mut kept.frames[0];
+    if k.stages.bytes() == 0 {
+        k.stages = convert::StageCache::new(budget);
+    }
     let proxy = match r.edge {
         Some(e) if e < k.full.long_edge() => {
             if k.screen.as_ref().is_none_or(|s| s.long_edge() != e) {
@@ -498,11 +517,19 @@ fn view_render(r: ViewRequest, kept: &mut KeptFrames, asked: &Mutex<Asked>) -> O
         }
         _ => &k.full,
     };
+    let stages = &mut k.stages;
     let result = (|| {
         let an = convert::frame_analysis(r.roll.of_frame(r.k), &r.item.frame);
         let number = plenka_roll::files::frame_number(&r.item.frame.input, r.k);
         let picture = if r.whole { None } else { proxy.picture(&fa, &r.roll, &r.item.measured) };
-        let out = convert::render(proxy.frame(picture), &an, r.roll.rotations[r.k], convert::Need::DISPLAY, &fa, number, &report)?;
+        // The steps' source: the size rendered and the picture cut.
+        let source = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            (proxy.long_edge(), format!("{picture:?}")).hash(&mut h);
+            h.finish()
+        };
+        let out = convert::render_cached(proxy.frame(picture), Some((stages, source)), &an, r.roll.rotations[r.k], convert::Need::DISPLAY, &fa, number, &report)?;
         let (w, h) = (out.width, out.height);
         Ok(Detail::new(rgb(out)?, w, h, Orient::new(fa.mirror, r.roll.rotations[r.k]), PROXY_EDGE))
     })();

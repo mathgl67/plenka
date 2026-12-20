@@ -104,3 +104,24 @@ time from the stop to the return:
 What is left on the 4x5 is a single pass over 99 Mpx (a box filter, a
 blur, the deblur's range limits, the straightening): rows would have to
 ask too.
+
+## Step 3: the render's steps kept (byte-identical)
+
+`convert::render_cached` keeps a frame's render steps in a `StageCache`:
+the deblurred scan, the scene after local tone and clarity, the encoded
+positive (dust removed), the positive after the grain; each under a key,
+the hash of what it depends on. The frame view's frame in front has one
+(a quarter of the memory free), so a setting moved starts from the step
+before it. `render` (the export, the command line) keeps nothing.
+Measured by the ignored `stage_cache_timing` (convert/tests.rs), full size:
+
+| Change | 135 frame (deblur, clarity, grain, sharpen) | 4x5 sheet (clarity, grain, sharpen) |
+|---|---:|---:|
+| none (first render) | 2.03 s → 2.24 s | 4.64 s → 4.70 s |
+| sharpening | 2.13 s → 0.08 s | 4.20 s → 0.58 s |
+| grain | 2.17 s → 0.61 s | 4.17 s → 3.09 s |
+| contrast, curve, colors | 2.21 s → 0.69 s | 4.28 s → 3.44 s |
+| exposure, balance (from the deblurred scan) | 2.23 s → 0.92 s | (no deblur) 4.28 s |
+
+The first render pays the copies kept (about 10%). On the 4x5 the grain
+reduction (its guided filter over 99 Mpx, about 2.5 s) is what is left.

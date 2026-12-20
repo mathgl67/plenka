@@ -297,6 +297,11 @@ a library (the GUI is to use it too).
   `Proxy::reduced` for the screen); `analyse_roll_cached` keeps the slow
   part (`Collector::analyze`, about 2 s for 18 frames) in an
   `AnalysisCache`, one per set of measurements.
+  `render_cached` keeps the render's steps in a `StageCache` (deblurred,
+  after local tone, encoded, after grain; each keyed by the hash of what
+  it reads, `key_of`; within a budget): the frame view's frame in front
+  (`Kept::stages`); `the_stage_cache_renders_what_a_render_does` checks
+  the bytes, `stage_cache_timing` (ignored) the time.
   `Known` (`Measured::known`: lean, borders, focus) is given back to
   `load_frame`/`load_proxy`/`measure_with_proxy` so that a later load does
   not search them again (the deskew searches `deskew::sides` once;
