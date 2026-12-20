@@ -5,6 +5,7 @@
 
 use super::{bw_params, crop_loaded, load_straight, refs, report_analysis, Dirt, Loaded, Proxy, RollFrame};
 use crate::files::frame_number;
+use crate::perf;
 use crate::progress::Report;
 use crate::settings::{ConvertArgs, RollFilm, Rotate};
 use anyhow::{bail, Result};
@@ -75,8 +76,9 @@ fn measure(f: &RollFrame, a: &ConvertArgs, proxy: Option<usize>, r: &dyn Report)
     let proxy = proxy.map(|long_edge| Proxy::new(&straight, long_edge));
     let frame = crop_loaded(straight, a, None);
     check_base(frame.planes.len(), a, r)?;
+    let px = frame.img.width as usize * frame.img.height as usize;
     let mut samples = collector(&frame.planes, a);
-    samples.add(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize);
+    perf::timed("collect", px, || samples.add(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize));
     if let Some(s) = frame.skew {
         let axes: Vec<String> = [("horizontal edges", s.horizontal), ("vertical edges", s.vertical)]
             .iter()
@@ -85,7 +87,7 @@ fn measure(f: &RollFrame, a: &ConvertArgs, proxy: Option<usize>, r: &dyn Report)
             .collect();
         r.line(format!("  straightened: {}", axes.join(", ")));
     }
-    let m = Measured { sides: side_cues(&frame, a), samples, mask: frame.mask, borders: frame.borders, skew: frame.skew, dirt: frame.dirt, focus: frame.focus };
+    let m = Measured { sides: perf::timed("sides", px, || side_cues(&frame, a)), samples, mask: frame.mask, borders: frame.borders, skew: frame.skew, dirt: frame.dirt, focus: frame.focus };
     Ok((m, proxy))
 }
 
@@ -212,7 +214,7 @@ pub fn analyse_roll_cached<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame
     if measured.is_empty() {
         bail!("nothing to convert");
     }
-    let analysis = cache.analysis(&measured, a);
+    let analysis = perf::timed("analysis", 0, || cache.analysis(&measured, a));
     let col = cache.merged.get().expect("merged by the analysis");
     r.line("Roll:".to_string());
     report_analysis(&analysis, a, r);

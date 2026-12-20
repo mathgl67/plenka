@@ -198,6 +198,35 @@ pub(crate) fn sharpness_files(files: Vec<PathBuf>, out: &mut dyn Write) -> Resul
     Ok(())
 }
 
+/// `plenka dev perf`: each path's statistics summed up (the interface's
+/// folder without one), with the machines that recorded them.
+pub(crate) fn perf(paths: Vec<PathBuf>, out: &mut dyn Write) -> Result<()> {
+    let paths = if paths.is_empty() { vec![plenka_roll::perf::default_dir()?] } else { paths };
+    for p in paths {
+        let (records, sessions) = plenka_roll::perf::read(std::slice::from_ref(&p))?;
+        writeln!(out, "{}: {} records", p.display(), records.len())?;
+        let mut machines: Vec<String> = sessions
+            .iter()
+            .filter_map(|s| plenka_roll::perf::parse_object(s))
+            .map(|f| {
+                let v = |k: &str| f.iter().find(|(n, _)| n == k).map_or("?".to_string(), |(_, v)| match v {
+                    plenka_roll::perf::Value::Number(n) => n.to_string(),
+                    plenka_roll::perf::Value::Text(s) => s.clone(),
+                    plenka_roll::perf::Value::Null => "none".to_string(),
+                });
+                format!("plenka {} on {}, {} cores ({} threads), {} MiB, GPU {}", v("version"), v("os"), v("cores"), v("threads"), v("ram_mb"), v("gpu"))
+            })
+            .collect();
+        machines.dedup();
+        for m in machines {
+            writeln!(out, "  {m}")?;
+        }
+        write!(out, "{}", plenka_roll::perf::summary_text(&plenka_roll::perf::summary(&records)))?;
+        writeln!(out)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -8,6 +8,7 @@
 use eframe::egui;
 use plenka_roll::convert::{self, AnalysisCache, Measured, Proxy, RollAnalysis, RollFrame};
 use plenka_epson::Scanner;
+use plenka_roll::perf;
 use plenka_roll::progress::{Cancelled, Event, Pass, Report};
 use plenka_roll::scanning;
 use plenka_roll::settings::{AreaMm, ColorSpaceArg, ConvertArgs, OutFormat, ScanFramesArgs};
@@ -91,13 +92,6 @@ impl Report for ToApp {
 
 /// A report that keeps nothing (provisional analyses).
 struct Quiet;
-
-/// With PLENKA_TRACE set, how long the interface's work takes, on stderr.
-fn trace(line: impl FnOnce() -> String) {
-    if std::env::var_os("PLENKA_TRACE").is_some() {
-        eprintln!("{}", line());
-    }
-}
 
 impl Report for Quiet {
     fn event(&self, _: Event<'_>) {}
@@ -197,6 +191,7 @@ fn preview(frame: &RollFrame, i: usize, m: &Measured, proxy: &Proxy, roll: &Roll
 
 /// A rendered frame's pixels, 8-bit RGB.
 fn rgb(out: convert::Rendered) -> anyhow::Result<Vec<u8>> {
+    let _t = perf::stage("rgb", out.width * out.height);
     let planes = out.planes.expect("rendered for the screen");
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
     Ok(match &planes[..] {
@@ -257,6 +252,7 @@ fn tiles(rgb: &[u8], w: usize, h: usize) -> Vec<([usize; 2], egui::ColorImage)> 
 
 impl Detail {
     fn new(rgb: Vec<u8>, width: usize, height: usize, orient: Orient, smallest: usize) -> Detail {
+        let _t = perf::stage("levels", width * height);
         let mut levels = vec![tiles(&rgb, width, height)];
         let (mut img, mut w, mut h) = (rgb, width, height);
         while w.max(h) / 2 >= smallest {
@@ -327,10 +323,14 @@ impl Viewer {
                     }
                 };
                 let (index, generation, edge, whole) = (request.item.index, request.generation, request.edge, request.whole);
-                let start = std::time::Instant::now();
+                let job = perf::job("view", Some(index));
                 let result = view_render(request, &mut kept, &mine.0);
-                let how = if result.is_some() { "rendered" } else { "superseded" };
-                trace(|| format!("frame view: frame {} at {}, {how} in {:.0} ms", index + 1, edge.map_or("full size".into(), |e| format!("{e} px")), start.elapsed().as_secs_f64() * 1e3));
+                match &result {
+                    None => job.stopped(),
+                    Some(Ok(d)) => job.pixels(d.width * d.height),
+                    Some(Err(e)) => job.outcome::<()>(&Err(anyhow::anyhow!("{e:#}"))),
+                }
+                drop(job);
                 if let Some(result) = result {
                     to.send(Msg::Detail { index, generation, edge, whole, result: result.map_err(|e: anyhow::Error| format!("{e:#}")) });
                 }
@@ -431,8 +431,12 @@ pub fn ring(job: RingJob, current: Arc<AtomicU64>, to: ToApp) {
             if report.cancelled() {
                 return;
             }
+            let timed = perf::job("ring", Some(job.item.index));
             let frame = RollFrame { args: Some(v.clone()), ..job.item.frame.clone() };
-            match preview(&frame, job.k, &job.item.measured, &job.item.proxy, &job.roll, v, &report) {
+            let result = preview(&frame, job.k, &job.item.measured, &job.item.proxy, &job.roll, v, &report);
+            timed.outcome(&result);
+            drop(timed);
+            match result {
                 Err(e) if e.downcast_ref::<Cancelled>().is_some() => {}
                 result => to.send(Msg::RingTile { key: job.key, slot, result: result.map(|(image, _)| image).map_err(|e| format!("{e:#}")) }),
             }
@@ -456,10 +460,21 @@ pub fn measure(frames: Vec<(usize, RollFrame)>, a: ConvertArgs, round: u64, to: 
                             break;
                         }
                         let (index, f) = (frames[i].0, &frames[i].1);
-                        match convert::measure_with_proxy(f, &a, PROXY_EDGE, &to) {
+                        let job = perf::job("measure", Some(index));
+                        let result = convert::measure_with_proxy(f, &a, PROXY_EDGE, &to);
+                        if let Ok((_, p)) = &result {
+                            let (w, h) = p.whole().scan;
+                            job.pixels(w * h);
+                        }
+                        job.outcome(&result);
+                        drop(job);
+                        match result {
                             Ok((m, proxy)) => {
+                                let job = perf::job("preview", Some(index));
                                 let alone = convert::analyse_roll(std::slice::from_ref(f), std::slice::from_ref(&m), &a, &Quiet)
                                     .and_then(|roll| preview(f, 0, &m, &proxy, &roll, &a, &Quiet));
+                                job.outcome(&alone);
+                                drop(job);
                                 to.send(Msg::Measured { round, index, measured: Arc::new(m), proxy: Arc::new(proxy) });
                                 match alone {
                                     Ok((image, orient)) => to.send(Msg::Preview { index, generation: 0, image, orient }),
@@ -501,7 +516,6 @@ pub struct RenderJob {
 pub fn render(job: RenderJob, current: Arc<AtomicU64>, cache: Arc<AnalysisCache>, to: ToApp) {
     std::thread::spawn(move || {
         let RenderJob { items, args: a, generation, only, first } = job;
-        let start = std::time::Instant::now();
         let frames: Vec<RollFrame> = items.iter().map(|it| it.frame.clone()).collect();
         let measured: Vec<&Measured> = items.iter().map(|it| &*it.measured).collect();
         let roll = match convert::analyse_roll_cached(&frames, &measured, &a, &cache, &Quiet) {
@@ -525,7 +539,11 @@ pub fn render(job: RenderJob, current: Arc<AtomicU64>, cache: Arc<AnalysisCache>
                         }
                         let k = todo[n];
                         let it = &items[k];
-                        match preview(&it.frame, k, &it.measured, &it.proxy, &roll, &a, &Stale { current: &current, generation }) {
+                        let job = perf::job("preview", Some(it.index));
+                        let result = preview(&it.frame, k, &it.measured, &it.proxy, &roll, &a, &Stale { current: &current, generation });
+                        job.outcome(&result);
+                        drop(job);
+                        match result {
                             Ok((image, orient)) => to.send(Msg::Preview { index: it.index, generation, image, orient }),
                             Err(e) if e.downcast_ref::<Cancelled>().is_some() => break,
                             Err(e) => to.send(Msg::Line(format!("{}: {e:#}", it.frame.input.display()))),
@@ -534,7 +552,6 @@ pub fn render(job: RenderJob, current: Arc<AtomicU64>, cache: Arc<AnalysisCache>
                 });
             }
         });
-        trace(|| format!("previews of generation {generation}: {} frames in {:.0} ms", items.len(), start.elapsed().as_secs_f64() * 1e3));
         to.send(Msg::Rendered { generation });
     });
 }

@@ -23,7 +23,7 @@ The window has two screens, chosen at the top left:
 | the roll's menu | named after the roll's folder (**Open a roll…** before one is open): type the folder and **Open**, or **Browse…**, which also creates one for a new roll; below, the rolls opened before. The scans go to the roll open |
 | **Recompute** | measure every frame again from the scans on disk, taking new ones, and render the roll again |
 | **History** | undo, redo, and the versions of the settings kept in the roll (see [History](information.md#history)) |
-| **?** | keyboard and mouse help (also <kbd>F1</kbd>), the report, the theme and the language |
+| **?** | keyboard and mouse help (also <kbd>F1</kbd>), the report, the Performance window, the theme and the language |
 | **Export positives** | write the positives (see [Exporting](export.md)) |
 | **saved** | the roll's settings are on disk; beside it, what is being measured or rendered |
 | **Size** | the size of the frames on the light table (or <kbd>Ctrl</kbd>+wheel) |
@@ -34,6 +34,18 @@ and **Size** the light table's: the bar shows them there only.
 
 **Report**, in the **?** menu, opens a window with what the work said:
 frames measured, dusty frames, files written, errors.
+
+**Performance**, in the **?** menu (or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>),
+shows how long the work takes: the jobs under way (a frame measured, a
+preview, the frame view's render, the ring-around, a frame exported), the
+latest jobs as bars cut in their stages (the scan read, the infrared
+cleaning, the deskew, the local tone, the grain…; hover a stage for its
+time), and each stage's median time, slowest tenth and time per million
+pixels. **Keep statistics** (on by default) adds each stage's time to a file
+a day in plenka's configuration folder (`perf/`), kept 14 days; **Open the
+folder** shows them, **Copy the summary** copies the table as text. Sent
+along with a report of slowness, they tell where the time goes on your
+machine.
 
 An error (an export that failed, a frame that could not be read, a file
 that could not be saved) also shows in a red band under the top bar,

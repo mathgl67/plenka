@@ -15,7 +15,8 @@
 //! - [`history`]: the versions of a roll's settings and information.
 //! - [`roll`]: `roll.toml`, the roll's information; [`contact`] and [`pdf`]:
 //!   the contact sheet.
-//! - [`progress`]: the events work reports, and cancelling it.
+//! - [`progress`]: the events work reports, and cancelling it; [`perf`]:
+//!   how long it takes.
 //! - [`imageops`]: small image helpers.
 
 pub mod contact;
@@ -29,6 +30,7 @@ pub mod imageops;
 mod ljpeg;
 pub mod output;
 pub mod pdf;
+pub mod perf;
 pub mod progress;
 pub mod recipes;
 pub mod roll;

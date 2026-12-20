@@ -7,6 +7,7 @@
 use super::{check, infrared_defects, picture_size, Dirt, Measured, RollAnalysis, RollFrame};
 use crate::imageops::{plane, to_gray};
 use crate::output::write_tiff;
+use crate::perf;
 use crate::progress::Report;
 use crate::settings::{ConvertArgs, CropArg, RollFilm};
 use crate::tiff;
@@ -60,18 +61,19 @@ pub(super) fn load_straight(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>,
     };
     // Before the straightening, whose interpolation softens the frames it
     // turns only.
-    frame.focus = plenka_filmscan::focus::score(&frame.planes[frame.planes.len() / 2], w, h, 4).map(|s| s.0 as f32);
+    frame.focus = perf::timed("focus", w * h, || plenka_filmscan::focus::score(&frame.planes[frame.planes.len() / 2], w, h, 4).map(|s| s.0 as f32));
     if a.deskew == CropArg::Auto {
         let dpi = frame.img.resolution as f64;
-        let skew = plenka_filmscan::deskew::measure(&refs(&frame.planes), w, h, dpi, black, film);
+        let skew = perf::timed("deskew", w * h, || plenka_filmscan::deskew::measure(&refs(&frame.planes), w, h, dpi, black, film));
         if !skew.is_straight() {
+            let _t = perf::stage("straighten", w * h);
             frame.planes = frame.planes.par_iter().map(|p| plenka_filmscan::deskew::straighten(p, w, h, skew)).collect();
             frame.skew = Some(skew);
         }
         check(r)?;
     }
     if a.crop == CropArg::Auto {
-        frame.borders = Some(plenka_filmscan::crop::borders(&refs(&frame.planes), w, h, frame.img.resolution as f64, black, film));
+        frame.borders = Some(perf::timed("borders", w * h, || plenka_filmscan::crop::borders(&refs(&frame.planes), w, h, frame.img.resolution as f64, black, film)));
     }
     Ok(frame)
 }
@@ -87,6 +89,7 @@ pub(super) fn crop_loaded(mut frame: Loaded, a: &ConvertArgs, picture: Option<pl
     };
     let r = framed(r, a);
     if (r.width, r.height) != (w, h) {
+        let _t = perf::stage("crop", r.width * r.height);
         frame.planes = frame.planes.par_iter().map(|p| plenka_filmscan::crop::crop_plane(p, w, r)).collect();
         (frame.img.width, frame.img.height) = (r.width as u32, r.height as u32);
     }
@@ -134,6 +137,7 @@ impl Proxy {
     /// `long_edge` pixels.
     pub(super) fn new(frame: &Loaded, long_edge: usize) -> Proxy {
         let (w, h) = (frame.img.width as usize, frame.img.height as usize);
+        let _t = perf::stage("proxy", w * h);
         let (nw, nh) = plenka_filmscan::resize::fit(w, h, long_edge);
         let planes = frame.planes.iter().map(|p| if (nw, nh) == (w, h) { p.clone() } else { plenka_filmscan::resize::resample(p, w, h, nw, nh) }).collect();
         Proxy { planes, width: nw, height: nh, full: (w, h), resolution: frame.img.resolution }
@@ -146,6 +150,7 @@ impl Proxy {
         if (nw, nh) == (self.width, self.height) {
             return self.clone();
         }
+        let _t = perf::stage("reduce", self.width * self.height);
         let planes = self.planes.iter().map(|p| plenka_filmscan::resize::resample(p, self.width, self.height, nw, nh)).collect();
         Proxy { planes, width: nw, height: nh, ..*self }
     }
@@ -241,16 +246,19 @@ pub fn load_proxy(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, long_edge
 
 /// [`load_frame`] before the crop. `mask` is the whole scan's.
 fn load_whole(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, r: &dyn Report) -> Result<Loaded> {
-    let img = tiff::read(&f.input).with_context(|| format!("read {}", f.input.display()))?;
+    let img = {
+        let _t = perf::stage("read", 0);
+        tiff::read(&f.input).with_context(|| format!("read {}", f.input.display()))?
+    };
     let (w, h) = (img.width as usize, img.height as usize);
     if img.color.samples_per_pixel() == 1 {
         if f.ir.is_some() {
             r.line("  note: infrared cleaning does not work on silver B&W film; ignoring it (try --dust)".to_string());
         }
-        let planes = vec![to_gray(&img).data];
+        let planes = vec![perf::timed("planes", w * h, || to_gray(&img).data)];
         return Ok(Loaded { img, planes, mask: None, dirt: None, borders: None, skew: None, focus: None });
     }
-    let mut planes: Vec<Vec<f32>> = (0..3).into_par_iter().map(|c| plane(&img, c)).collect();
+    let mut planes: Vec<Vec<f32>> = perf::timed("planes", w * h, || (0..3).into_par_iter().map(|c| plane(&img, c)).collect());
     let Some(ir_path) = &f.ir else {
         if a.dust {
             r.line("  note: --dust works on gray scans; for color use the infrared pass".to_string());
@@ -260,9 +268,9 @@ fn load_whole(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, r: &dyn Repor
     let (mask, dirt) = match mask {
         Some(m) => (m.to_vec(), None),
         None => {
-            let ir = tiff::read(ir_path).with_context(|| format!("read {}", ir_path.display()))?;
+            let ir = perf::timed("read-ir", 0, || tiff::read(ir_path)).with_context(|| format!("read {}", ir_path.display()))?;
             let t = Instant::now();
-            let rep = infrared_defects(&img, &planes, &ir, a)?;
+            let rep = perf::timed("ice-detect", w * h, || infrared_defects(&img, &planes, &ir, a))?;
             if let Ok(path) = std::env::var("PLENKA_ICE_MASK") {
                 let m = Image { width: img.width, height: img.height, color: ColorFormat::Gray8, resolution: img.resolution, data: rep.mask.clone() };
                 write_tiff(&m, std::path::Path::new(&path))?;
@@ -280,7 +288,7 @@ fn load_whole(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, r: &dyn Repor
         }
     };
     let [r, g, b] = &mut planes[..] else { unreachable!() };
-    plenka_filmscan::ice::repair(&mut [r, g, b], w, h, &mask);
+    perf::timed("ice-repair", w * h, || plenka_filmscan::ice::repair(&mut [r, g, b], w, h, &mask));
     Ok(Loaded { img, planes, mask: Some(mask), dirt, borders: None, skew: None, focus: None })
 }
 

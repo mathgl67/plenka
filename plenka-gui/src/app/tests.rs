@@ -965,6 +965,12 @@ fn shots() {
     shot(&mut h, "8d-recipes");
     h.state_mut().recipes_window.open = false;
     h.run_steps(2);
+    // The Performance window, on what this run timed.
+    h.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::P);
+    h.run_steps(6);
+    shot(&mut h, "8f-performance");
+    h.state_mut().perf.open = false;
+    h.run_steps(2);
     // Scanning, on a scripted scanner: the holder's preview.
     use plenka_epson::transport::mock::{scan_image_script, v850_identity, MockTransport};
     let tmp = plenka_roll::testutil::tmp_dir("gui-shots-scan");
@@ -1754,6 +1760,20 @@ fn the_top_bar_the_report_and_broken_files() {
     h.get_by_label("Light").click();
     h.run_steps(2);
     assert_eq!(h.state().theme, egui::ThemePreference::Light);
+    // The Performance window, from the menu: the frames measured are
+    // timed, by stage; Ctrl+Shift+P closes it (not Ctrl+P's preview).
+    h.get_by_label("?").click();
+    h.run_steps(2);
+    h.get_by_label("Performance Ctrl+Shift+P").click();
+    h.run_steps(6);
+    assert!(h.state().perf.open);
+    h.get_by_label("Keep statistics");
+    h.get_by_label("By stage");
+    assert!(!h.get_all_by_label("measure").collect::<Vec<_>>().is_empty());
+    h.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::P);
+    h.run_steps(2);
+    assert!(!h.state().perf.open);
+    assert_eq!(h.state().screen, Screen::Roll);
 
     let mut storage = Storage::default();
     eframe::App::save(h.state_mut(), &mut storage);

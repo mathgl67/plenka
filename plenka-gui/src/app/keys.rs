@@ -17,6 +17,9 @@ use super::{value_text, App, Screen, Tab, Target};
 const INFO_KEY: egui::KeyboardShortcut = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::I);
 /// The key to export the roll.
 const EXPORT_KEY: egui::KeyboardShortcut = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::E);
+/// The Performance window, from any screen (before Ctrl+P, which it
+/// would also match).
+const PERF_KEY: egui::KeyboardShortcut = egui::KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::P);
 /// The key to the light table, from any screen.
 const LIGHT_TABLE_KEY: egui::KeyboardShortcut = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::L);
 use eframe::egui;
@@ -73,6 +76,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         &[
             ("Ctrl+P", "preview the holder, for the next batch, from any screen"),
             ("Ctrl+Enter", "scan the frames of the preview; the roll comes back with the first one"),
+            ("Ctrl+Shift+P", "the Performance window: how long the work takes"),
         ],
     ),
     (
@@ -140,6 +144,9 @@ impl App {
         // The Tab that hid the panel focuses a widget too: taken back.
         if std::mem::take(&mut self.unfocus) {
             surrender_focus(ctx);
+        }
+        if ctx.input_mut(|i| i.consume_shortcut(&PERF_KEY)) {
+            self.perf.open = !self.perf.open;
         }
         if ctx.input_mut(|i| i.consume_shortcut(&INFO_KEY)) {
             self.toggle_information(ctx);

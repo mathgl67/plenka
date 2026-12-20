@@ -335,6 +335,14 @@ a library (the GUI is to use it too).
   not a `ConvertArgs` flag: `frame-size` (`FRAME_SIZE`, the roll's,
   into `ConvertArgs::frame_size`), as `scan-frames` takes `--frame-size`
   with the detection's.
+- **`perf.rs`:** timing: `perf::job(kind, frame)` and `perf::stage(name,
+  pixels)` guards record on drop (a stage belongs to the job open on its
+  thread; `Ctx::enter` carries it); kept in memory (`recent`, `running`)
+  for the GUI's Performance window, printed with `PLENKA_TRACE`, appended
+  as JSON lines to `write_to`'s folder (the GUI's `config_dir()/perf`,
+  14 days; the CLI's `PLENKA_PERF`), summed up by `plenka dev perf`.
+  Measured figures and findings: `docs/performance.md`. A new slow step
+  gets a stage.
 - **`progress.rs`:** work reports through `&dyn Report` (`Event`s,
   `cancelled()`), never `eprintln!`; the CLI passes `Stderr`, which prints
   what `plenka` always printed. Transfers are `Event::Transfer { got,
@@ -374,7 +382,9 @@ a library (the GUI is to use it too).
   measured again), `saving.rs` (`Saving`; automatic, `autosave` a second
   after the last change with the pointer released, also on `open` and
   eframe's `save` at exit),
-  `history.rs` (undo/redo of the saved texts, Ctrl+Z; the History menu:
+  `perf.rs` (the Performance window, Ctrl+Shift+P or the "?" menu: jobs
+  under way, the latest as bars of their stages, a table by stage; Keep
+  statistics, remembered), `history.rs` (undo/redo of the saved texts, Ctrl+Z; the History menu:
   snapshots, restore through `apply`, which measures again only if a
   `REMEASURE` key changed), `keys.rs` (the roll screen's keys in
   `App::shortcuts`: frames, the active setting moved by Page Up/Down through

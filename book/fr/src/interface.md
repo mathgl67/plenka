@@ -24,7 +24,7 @@ La fenêtre a deux écrans, choisis en haut à gauche :
 | le menu du rouleau | au nom du dossier du rouleau (**Ouvrir un rouleau…** avant qu'il y en ait un) : tapez le dossier et **Ouvrir**, ou **Parcourir…**, qui en crée aussi un pour un nouveau rouleau ; dessous, les rouleaux déjà ouverts. Les scans vont dans le rouleau ouvert |
 | **Recalculer** | mesurer à nouveau chaque vue à partir des scans sur le disque, nouveaux compris, et refaire le rendu du rouleau |
 | **Historique** | annuler, rétablir, et les versions des réglages gardées dans le rouleau (voir [Historique](information.md#historique)) |
-| **?** | l'aide du clavier et de la souris (aussi <kbd>F1</kbd>), le rapport, le thème et la langue |
+| **?** | l'aide du clavier et de la souris (aussi <kbd>F1</kbd>), le rapport, la fenêtre Performances, le thème et la langue |
 | **Exporter les positifs** | écrire les positifs (voir [Exporter](export.md)) |
 | **enregistré** | les réglages du rouleau sont sur le disque ; à côté, ce qui est mesuré ou rendu |
 | **Taille** | la taille des vues sur la table lumineuse (ou <kbd>Ctrl</kbd>+molette) |
@@ -36,6 +36,19 @@ les montre que là.
 
 **Rapport**, dans le menu **?**, ouvre une fenêtre avec ce que le travail a
 dit : vues mesurées, vues poussiéreuses, fichiers écrits, erreurs.
+
+**Performances**, dans le menu **?** (ou <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>P</kbd>),
+montre le temps que prend le travail : les tâches en cours (une vue
+mesurée, un aperçu, le rendu de la vue en grand, l'anneau, une vue
+exportée), les dernières tâches en barres découpées en étapes (lecture du
+scan, nettoyage infrarouge, redressement, ton local, grain… ; survolez une
+étape pour son temps), et pour chaque étape le temps médian, le dixième le
+plus lent et le temps par million de pixels. **Garder les statistiques**
+(coché par défaut) ajoute le temps de chaque étape à un fichier par jour
+dans le dossier de configuration de plenka (`perf/`), gardé 14 jours ;
+**Ouvrir le dossier** les montre, **Copier le résumé** copie le tableau en
+texte. Joints à un signalement de lenteur, ils disent où part le temps sur
+votre machine.
 
 Une erreur (un export qui a échoué, une vue illisible, un fichier qui n'a
 pas pu être enregistré) s'affiche aussi dans un bandeau rouge sous la

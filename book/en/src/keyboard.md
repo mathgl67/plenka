@@ -42,6 +42,7 @@ On any screen, to scan the next batch while working on the roll:
 |---|---|
 | <kbd>Ctrl</kbd>+<kbd>P</kbd> | preview the holder for the roll open and show the frames found on the Scan screen |
 | <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | scan the frames of the preview; the roll comes back on the light table with the first one |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> | the Performance window: how long the work takes |
 
 ## The frame view
 

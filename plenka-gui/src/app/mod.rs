@@ -25,6 +25,7 @@ mod information;
 mod keys;
 mod messages;
 pub(crate) mod notice;
+mod perf;
 mod recipes;
 mod ring;
 mod saving;
@@ -177,6 +178,10 @@ pub struct App {
     unfocus: bool,
     /// The Information tab's first field takes the keyboard when next drawn.
     focus_info: bool,
+    /// The Performance window.
+    perf: perf::PerfWindow,
+    /// The timing statistics not kept in files (kept between runs).
+    perf_stats_off: bool,
 }
 
 impl App {
@@ -228,7 +233,10 @@ impl App {
             hide_panel: false,
             unfocus: false,
             focus_info: false,
+            perf: perf::PerfWindow::default(),
+            perf_stats_off: kept.perf_stats_off,
         };
+        perf::start_statistics(!kept.perf_stats_off);
         app.scan.choose(kept.scan);
         app.log.extend(recipes_log);
         app.log.extend(curves_log);
@@ -516,6 +524,10 @@ impl App {
                 self.report = true;
                 ui.close();
             }
+            if ui.add(egui::Button::new(tr!("Performance")).shortcut_text("Ctrl+Shift+P")).on_hover_text(tr!("How long the work takes: the jobs under way, each stage's times")).clicked() {
+                self.perf.open = !self.perf.open;
+                ui.close();
+            }
             ui.separator();
             ui.label(tr!("Theme"));
             for (t, name) in [(egui::ThemePreference::System, tr!("As the system")), (egui::ThemePreference::Light, tr!("Light")), (egui::ThemePreference::Dark, tr!("Dark"))] {
@@ -731,6 +743,8 @@ struct Remembered {
     hide_histogram: bool,
     /// The filmstrip hidden (B).
     hide_filmstrip: bool,
+    /// The timing statistics not kept in files.
+    perf_stats_off: bool,
 }
 
 /// plenka's accent in both themes: the safelight amber of its logo.
@@ -804,7 +818,7 @@ impl eframe::App for App {
     /// Also called when the window closes: the roll's files are saved.
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         App::save(self);
-        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), scan: self.scan.choices(), lang: self.lang, theme: self.theme, hide_histogram: self.hide_histogram, hide_filmstrip: self.hide_filmstrip });
+        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), scan: self.scan.choices(), lang: self.lang, theme: self.theme, hide_histogram: self.hide_histogram, hide_filmstrip: self.hide_filmstrip, perf_stats_off: self.perf_stats_off });
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -827,6 +841,7 @@ impl eframe::App for App {
         self.help_window(&ctx);
         self.recipes_window(&ctx);
         self.report_window(&ctx);
+        self.perf_window(&ctx);
         self.delete_window(&ctx);
         self.replace_window(&ctx);
         if self.screen == Screen::Scan {

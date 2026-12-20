@@ -66,9 +66,13 @@ défaut.
 ## Pour les développeurs
 
 `plenka dev` regroupe les outils du protocole : `dev scan`, `dev focus`,
-`dev sharpness`, `dev probe` et `dev raw`.
+`dev sharpness`, `dev probe` et `dev raw`. `dev perf [chemins…]` résume
+les statistiques de temps (fichiers ou dossiers de `*.jsonl` ; sans chemin,
+le dossier de l'interface), chaque chemin à part, pour comparer deux
+exécutions.
 
 | Variable | |
 |---|---|
-| `PLENKA_TRACE=1` | afficher chaque échange USB |
+| `PLENKA_TRACE=1` | afficher chaque échange USB, et le temps de chaque étape |
+| `PLENKA_PERF=dossier` | écrire le temps de chaque étape dans ce dossier (`1` : celui de l'interface), pour `dev perf` |
 | `PLENKA_ICE_MASK=masque.tiff` | `convert` écrit le masque de défauts infrarouge trouvé (blanc = réparé), pour vérifier le nettoyage |

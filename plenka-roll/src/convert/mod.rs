@@ -27,6 +27,7 @@ use crate::recipes::Recipes;
 use crate::settings::{ConvertArgs, OutFormat, RollFilm};
 use crate::progress::{Cancelled, Event, Pass, Report};
 use crate::settings_file::{Layer, SettingsFile, FILM};
+use crate::perf;
 use crate::tiff;
 use anyhow::{bail, Result};
 use std::path::{Path, PathBuf};
@@ -116,6 +117,7 @@ pub fn convert_roll(frames: &[RollFrame], a: &ConvertArgs, r: &dyn Report) -> Re
         // Each frame alone, read once.
         for (i, f) in frames.iter().enumerate() {
             frame_event(r, Pass::Render, i, frames.len(), f)?;
+            let job = perf::job("export", Some(i));
             let fa = f.args.as_ref().unwrap_or(a);
             let frame = load_frame(f, fa, f.mask.as_deref(), None, r)?;
             check_base(frame.planes.len(), fa, r)?;
@@ -125,7 +127,10 @@ pub fn convert_roll(frames: &[RollFrame], a: &ConvertArgs, r: &dyn Report) -> Re
             report_analysis(&an, fa, r);
             let rotation = rotations(a, &[side_cues(&frame, fa)], frames, i, r)[0];
             let ice_dirt = frame.dirt;
-            dirt.push(finish(i, frame, &an, rotation)?.or(ice_dirt));
+            job.pixels(frame.img.width as usize * frame.img.height as usize);
+            let done = finish(i, frame, &an, rotation);
+            job.outcome(&done);
+            dirt.push(done?.or(ice_dirt));
         }
         write_contact(frames, tiles, &roll, a, r)?;
         return Ok(dirt);
@@ -135,7 +140,10 @@ pub fn convert_roll(frames: &[RollFrame], a: &ConvertArgs, r: &dyn Report) -> Re
     let mut measured: Vec<Measured> = Vec::with_capacity(frames.len());
     for (i, f) in frames.iter().enumerate() {
         frame_event(r, Pass::Analysis, i, frames.len(), f)?;
-        let m = measure_frame(f, a, r)?;
+        let job = perf::job("measure", Some(i));
+        let m = measure_frame(f, a, r);
+        job.outcome(&m);
+        let m = m?;
         if measured.first().is_some_and(|first| first.samples.channels() != m.samples.channels()) {
             bail!("{}: a roll is all gray or all color", f.input.display());
         }
@@ -145,12 +153,16 @@ pub fn convert_roll(frames: &[RollFrame], a: &ConvertArgs, r: &dyn Report) -> Re
     for (i, f) in frames.iter().enumerate() {
         frame_event(r, Pass::Render, i, frames.len(), f)?;
         let m = &measured[i];
-        let frame = load_frame(f, f.args.as_ref().unwrap_or(a), m.mask.as_deref(), roll_an.picture(m), r)?;
-        if let Some(adapted) = &roll_an.adapted {
-            report_adapted(&roll_an.analysis, &adapted[i], r);
-        }
-        let d = finish(i, frame, roll_an.of_frame(i), roll_an.rotations[i])?;
-        dirt.push(d.or(m.dirt));
+        let job = perf::job("export", Some(i));
+        let d = load_frame(f, f.args.as_ref().unwrap_or(a), m.mask.as_deref(), roll_an.picture(m), r).and_then(|frame| {
+            job.pixels(frame.img.width as usize * frame.img.height as usize);
+            if let Some(adapted) = &roll_an.adapted {
+                report_adapted(&roll_an.analysis, &adapted[i], r);
+            }
+            finish(i, frame, roll_an.of_frame(i), roll_an.rotations[i])
+        });
+        job.outcome(&d);
+        dirt.push(d?.or(m.dirt));
     }
     write_contact(frames, tiles, &roll, a, r)?;
     Ok(dirt)

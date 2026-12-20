@@ -6,6 +6,7 @@
 use super::{check, run_dust, Dirt, Loaded, Output};
 use crate::contact;
 use crate::imageops::{mirror_plane, rotate_plane};
+use crate::perf;
 use crate::output::{write_linear_dng, write_planes, Encoding, Planes};
 use crate::progress::{Event, Report};
 use crate::settings::{ColorSpaceArg, ConvertArgs, CropArg, OutFormat, RollFilm};
@@ -152,8 +153,10 @@ pub struct Rendered {
 /// positive in `format`; `number` is its number on the roll.
 pub fn render(frame: Loaded, an: &plenka_filmscan::negative::Analysis, rotation: u16, need: Need, a: &ConvertArgs, number: u32, r: &dyn Report) -> Result<Rendered> {
     let Loaded { img, mut planes, .. } = frame;
+    let px = img.width as usize * img.height as usize;
     if a.deblur > 0.0 {
         check(r)?;
+        let _t = perf::stage("deblur", px);
         plenka_filmscan::deblur::deblur(&mut planes, img.width as usize, img.height as usize, img.resolution as f64, a.deblur);
     }
     let tone = bw_params(a).tone;
@@ -171,7 +174,7 @@ pub fn render(frame: Loaded, an: &plenka_filmscan::negative::Analysis, rotation:
     let mut out: Vec<Vec<f32>> = if a.local > 0.0 || a.clarity > 0.0 || wide || adjust {
         // Local tone works on the luminance of all channels at once, and a
         // wide color space on all three: on scene-linear values.
-        let mut scene: Vec<Vec<f32>> = planes.par_iter().enumerate().map(|(c, p)| an.render_scene(c, p, black_of(c), &tone)).collect();
+        let mut scene: Vec<Vec<f32>> = perf::timed("scene", px, || planes.par_iter().enumerate().map(|(c, p)| an.render_scene(c, p, black_of(c), &tone)).collect());
         let lum = |scene: &[Vec<f32>]| -> Vec<f32> {
             match scene {
                 [r, g, b] => (r, g, b).into_par_iter().map(|(r, g, b)| 0.2126 * r + 0.7152 * g + 0.0722 * b).collect(),
@@ -179,15 +182,17 @@ pub fn render(frame: Loaded, an: &plenka_filmscan::negative::Analysis, rotation:
             }
         };
         // Local tone, then clarity on what local tone gave.
-        for (strength, gain_of) in [(a.local, plenka_filmscan::tone::local_gain as fn(&[f32], usize, usize, f32, f32) -> Vec<f32>), (a.clarity, plenka_filmscan::tone::clarity_gain)] {
+        for (name, strength, gain_of) in [("local", a.local, plenka_filmscan::tone::local_gain as fn(&[f32], usize, usize, f32, f32) -> Vec<f32>), ("clarity", a.clarity, plenka_filmscan::tone::clarity_gain)] {
             if strength > 0.0 {
                 check(r)?;
+                let _t = perf::stage(name, px);
                 let gain = gain_of(&lum(&scene), w, h, tone.key, strength);
                 for p in &mut scene {
                     p.par_iter_mut().zip(&gain).for_each(|(v, g)| *v *= g);
                 }
             }
         }
+        let _t = perf::stage("color", px);
         plenka_filmscan::tone::contrast_saturation(&mut scene, tone.key, a.contrast, saturation, a.vibrance);
         if wide {
             plenka_filmscan::color::transform(&mut scene, &space.from_srgb());
@@ -223,16 +228,16 @@ pub fn render(frame: Loaded, an: &plenka_filmscan::negative::Analysis, rotation:
         }
         scene
     } else {
-        planes.par_iter().enumerate().map(|(c, p)| an.render(c, p, black_of(c), &tone)).collect()
+        perf::timed("tone", px, || planes.par_iter().enumerate().map(|(c, p)| an.render(c, p, black_of(c), &tone)).collect())
     };
     let mut linear: Option<Vec<Vec<f32>>> =
-        need.linear.then(|| planes.par_iter().enumerate().map(|(c, p)| an.render_linear(c, p, black_of(c), &tone)).collect());
+        need.linear.then(|| perf::timed("linear", px, || planes.par_iter().enumerate().map(|(c, p)| an.render_linear(c, p, black_of(c), &tone)).collect()));
     drop(planes);
     let mut dirt = None;
     // Dust is a bright speck on a negative's positive; on a slide, dark.
     if out.len() == 1 && a.dust && a.film == RollFilm::Negative {
         let mut positive = plenka_filmscan::frames::Gray { width: w, height: h, dpi: img.resolution as f64, data: std::mem::take(&mut out[0]) };
-        let rep = run_dust(&mut positive, &a.dust_args, r);
+        let rep = perf::timed("dust", px, || run_dust(&mut positive, &a.dust_args, r));
         out[0] = positive.data;
         let cm2 = (w * h) as f64 * (2.54 / img.resolution.max(1) as f64).powi(2);
         dirt = Some(Dirt::Specks(rep.removed as f64 / cm2));
@@ -244,9 +249,14 @@ pub fn render(frame: Loaded, an: &plenka_filmscan::negative::Analysis, rotation:
     let display = need.display || linear.is_none();
     if display {
         check(r)?;
-        plenka_filmscan::grain::reduce(&mut out, w, h, img.resolution as f64, a.grain, a.color_noise);
+        if a.grain > 0.0 || a.color_noise > 0.0 {
+            let _t = perf::stage("grain", px);
+            plenka_filmscan::grain::reduce(&mut out, w, h, img.resolution as f64, a.grain, a.color_noise);
+        }
         check(r)?;
+        let _t = (a.sharpen > 0.0).then(|| perf::stage("sharpen", px));
         plenka_filmscan::sharpen::unsharp(&mut out, w, h, img.resolution as f64, a.sharpen, a.sharpen_radius, a.sharpen_threshold);
+        drop(_t);
     }
     check(r)?;
     // The contact sheet shows the frame as on the film: before rotation.
@@ -254,6 +264,7 @@ pub fn render(frame: Loaded, an: &plenka_filmscan::negative::Analysis, rotation:
     let tile = (a.contact.is_some() || a.contact_sheet).then(|| contact::tile(&plenka_filmscan::color::to_srgb(&out, space), w, h, img.resolution, a.mirror, number, a.crop == CropArg::None && a.picture.is_none()));
     let (ow, oh) = if rotation % 180 == 90 { (h, w) } else { (w, h) };
     let orient = |planes: Vec<Vec<f32>>| -> Vec<Vec<f32>> {
+        let _t = perf::stage("orient", px);
         planes.into_par_iter().map(|d| rotate_plane(w, h, mirror_plane(w, d, a.mirror), rotation).2).collect()
     };
     Ok(Rendered {
@@ -277,6 +288,7 @@ pub fn write_outputs(p: &Rendered, outputs: &[&Output], roll: &crate::roll::Roll
     // A reduced size keeps the print size: the resolution scales with it.
     let dpi_at = |nw: usize| ((p.dpi as f64 * nw as f64 / ow as f64).round() as u32).max(1);
     for o in outputs {
+        let _t = perf::stage(match o.format { OutFormat::Tiff => "write-tiff", OutFormat::Jpeg => "write-jpeg", OutFormat::Dng => "write-dng" }, ow * oh);
         if let Some(dir) = o.path.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
         }
@@ -297,6 +309,7 @@ pub fn write_outputs(p: &Rendered, outputs: &[&Output], roll: &crate::roll::Roll
             }
             _ => bail!("{}: not rendered for this output", o.path.display()),
         };
+        drop(_t);
         r.event(Event::Positive { index, output: &o.path, width: pw, height: ph, format: o.format, seconds: start.elapsed().as_secs_f64() });
     }
     Ok(())

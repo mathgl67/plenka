@@ -62,9 +62,12 @@ recipes: name, folder, what they write, and those exported by default.
 ## For developers
 
 `plenka dev` holds the protocol tools: `dev scan`, `dev focus`,
-`dev sharpness`, `dev probe` and `dev raw`.
+`dev sharpness`, `dev probe` and `dev raw`. `dev perf [paths…]` sums up
+timing statistics (files or folders of `*.jsonl`; the interface's folder
+without a path), each path apart, to compare two runs.
 
 | Variable | |
 |---|---|
-| `PLENKA_TRACE=1` | print every USB exchange |
+| `PLENKA_TRACE=1` | print every USB exchange, and each stage's time |
+| `PLENKA_PERF=folder` | write each stage's time to that folder (`1`: the interface's), for `dev perf` |
 | `PLENKA_ICE_MASK=mask.tiff` | `convert` writes the infrared defect mask it finds (white = repaired), to check the cleaning |

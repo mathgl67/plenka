@@ -141,6 +141,10 @@ enum DevCommand {
     },
     /// Compare the sharpness of TIFF files written by `plenka scan`
     Sharpness { files: Vec<PathBuf> },
+    /// Sum up the timing statistics (files or folders of *.jsonl, the
+    /// interface's by default; `PLENKA_PERF=folder` makes the command line
+    /// write them too): each path is summed up apart, to compare runs
+    Perf { paths: Vec<PathBuf> },
     /// Try safe handshakes with short timeouts and print the raw replies
     Probe {
         #[command(flatten)]
@@ -181,6 +185,11 @@ fn run() -> Result<()> {
     let cli = <Cli as clap::FromArgMatches>::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
     // Everything the work reports is printed on stderr.
     let r = &plenka_roll::progress::Stderr;
+    // Timing statistics, when asked: PLENKA_PERF=1 for the usual folder.
+    if let Some(dir) = std::env::var_os("PLENKA_PERF").filter(|v| !v.is_empty()) {
+        let dir = if dir == "1" { plenka_roll::perf::default_dir()? } else { PathBuf::from(dir) };
+        plenka_roll::perf::write_to(Some(&dir));
+    }
     match cli.command {
         Command::List => {
             device::scanner_lines()?.iter().for_each(|l| println!("{l}"));
@@ -268,6 +277,7 @@ fn run() -> Result<()> {
                 Ok(())
             }
             DevCommand::Sharpness { files } => dev::sharpness_files(files, &mut std::io::stdout()),
+            DevCommand::Perf { paths } => dev::perf(paths, &mut std::io::stdout()),
             DevCommand::Probe { device } => dev::probe(device.get(), r),
             DevCommand::Raw { device, code, control } => dev::raw(device.get(), &code, control, r),
         },

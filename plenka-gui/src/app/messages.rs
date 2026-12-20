@@ -121,6 +121,7 @@ impl App {
         let Some(u) = &mut self.view.uploading else { return };
         let options = egui::TextureOptions { magnification: egui::TextureFilter::Nearest, ..egui::TextureOptions::LINEAR };
         let mut sent = 0;
+        let _t = plenka_roll::perf::stage("upload", 0);
         while sent < UPLOAD_PER_FRAME {
             let Some((k, at, image)) = u.tiles.pop_front() else { break };
             sent += image.width() * image.height() * 4;
