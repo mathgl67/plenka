@@ -5,8 +5,26 @@
 # Epson Perfection V800 Photo / V850 Pro (GT-X980)
 SUBSYSTEM=="usb", ATTR{idVendor}=="04b8", ATTR{idProduct}=="0151", TAG+="uaccess"
 
-# Epson Perfection V700 Photo / V750 Pro (GT-X900), untested
+# Epson Perfection V700 Photo / V750 Pro (GT-X900)
 SUBSYSTEM=="usb", ATTR{idVendor}=="04b8", ATTR{idProduct}=="012c", TAG+="uaccess"
 
-# Epson Perfection V600 Photo (GT-X820): plenka cannot scan with it yet
+# Epson Perfection V600 Photo (GT-X820): film in the holder
 SUBSYSTEM=="usb", ATTR{idVendor}=="04b8", ATTR{idProduct}=="013a", TAG+="uaccess"
+
+# Epson Perfection 4990 Photo (GT-X800), untested
+SUBSYSTEM=="usb", ATTR{idVendor}=="04b8", ATTR{idProduct}=="012a", TAG+="uaccess"
+
+# Epson Perfection 4870 Photo (GT-X700), untested
+SUBSYSTEM=="usb", ATTR{idVendor}=="04b8", ATTR{idProduct}=="0128", TAG+="uaccess"
+
+# Epson GT-X970, untested
+SUBSYSTEM=="usb", ATTR{idVendor}=="04b8", ATTR{idProduct}=="0135", TAG+="uaccess"
+
+# Epson Expression 10000XL (ES-10000G), untested
+SUBSYSTEM=="usb", ATTR{idVendor}=="04b8", ATTR{idProduct}=="0129", TAG+="uaccess"
+
+# Epson Expression 11000XL (ES-G11000), untested
+SUBSYSTEM=="usb", ATTR{idVendor}=="04b8", ATTR{idProduct}=="014b", TAG+="uaccess"
+
+# Epson Expression 12000XL (DS-G20000), untested
+SUBSYSTEM=="usb", ATTR{idVendor}=="04b8", ATTR{idProduct}=="015b", TAG+="uaccess"

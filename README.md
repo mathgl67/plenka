@@ -24,6 +24,8 @@ holders.
 | Perfection V800 Photo | `04b8:0151` | same scanner as the V850 for software (same ID, same Epson model file); should work as is |
 | Perfection V700 Photo / V750 Pro | `04b8:012c` | tested on a V700 by a user: slides and color negatives, infrared included; the V750 Pro has the same ID and should work as is |
 | Perfection V600 Photo | `04b8:013a` | experimental: film in the holder; color negatives with infrared and B&W tried on a scanner; needs Epson's firmware file (see the guide) |
+| Perfection 4990 Photo, 4870 Photo, GT-X970 | `04b8:012a`, `0128`, `0135` | untested: the same commands as the V850 (FS, Digital ICE); film on the glass only where the scanner reports a second film area (the 4990 does) |
+| Expression 10000XL, 11000XL, 12000XL | `04b8:0129`, `014b`, `015b` | untested: the same commands as the V850; film with the optional transparency unit, no infrared |
 
 Other ESC/I and ESC/I-2 models are known to the code (`plenka models`)
 but untested. Reports from their owners are welcome: `plenka info`

@@ -202,6 +202,18 @@ impl ScanRequest {
         }
         let res = self.resolution as f64;
         let (max_w, max_h) = self.source_size(id);
+        // FS I gives no area for what the scanner lacks: the transparency
+        // unit of an Expression XL without the option, the second film
+        // area of the scanners with one lens.
+        if max_w <= 0.0 || max_h <= 0.0 {
+            return Err(Error::Invalid(match self.source {
+                Source::Flatbed => "the scanner reports no flatbed area".into(),
+                Source::Transparency => "no transparency unit attached (the scanner reports no film area)".into(),
+                Source::TransparencyArea2 => {
+                    "the scanner has no second film area for film on the glass: use the film holder area".into()
+                }
+            }));
+        }
         let (left, top, width, height) = self.area.unwrap_or((0.0, 0.0, max_w, max_h));
         // Clip to the source area, like SetScanAreaInPixel. Vertically in
         // output lines, then times `samples`.
@@ -513,6 +525,15 @@ mod tests {
     fn resolution_range() {
         let req = ScanRequest { resolution: 20000, ..Default::default() };
         assert!(req.to_parameters(&v850()).is_err());
+    }
+
+    #[test]
+    fn a_film_area_the_scanner_lacks_is_refused() {
+        let id = ExtIdentity { tpu_area: (0, 0), tpu2_area: (0, 0), ..v850() };
+        let err = |source| ScanRequest { source, resolution: 100, ..Default::default() }.to_parameters(&id).unwrap_err().to_string();
+        assert!(err(Source::Transparency).contains("no transparency unit"));
+        assert!(err(Source::TransparencyArea2).contains("no second film area"));
+        assert!(ScanRequest { resolution: 100, ..Default::default() }.to_parameters(&id).is_ok());
     }
 
     #[test]

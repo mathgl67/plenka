@@ -200,8 +200,9 @@ fn scan_on(model: Option<&plenka_epson::Model>, open: impl FnOnce() -> Result<Bo
     let focus = match (a.focus, model) {
         (Some(_), Some(m)) if !m.has_focus => {
             r.line(format!(
-                "warning: the {} has no focus command; --focus is ignored. Its focus follows \
-                 the source: --source holder focuses on the holders (2.5 mm), --source glass on the glass (0.0 mm).",
+                "warning: the {} has no focus command; --focus is ignored. On the scanners with a \
+                 second film area (V700 to V850, 4990), focus follows the source: --source holder \
+                 focuses on the holders (2.5 mm), --source glass on the glass (0.0 mm).",
                 m.name
             ));
             None

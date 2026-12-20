@@ -5,7 +5,8 @@
 
 An open-source driver library for Epson scanners, without SANE and
 without Epson's driver: USB transport (nusb), legacy ESC/I (`FS`
-commands, levels B7/B8, as the Perfection V700–V850 speak) and ESC/I-2.
+commands, levels B7/B8, as the Perfection 4870, 4990, V700–V850 and
+the Expression XL speak) and ESC/I-2.
 Ported from the LGPL sources of Epson Scan 2 and checked against USB
 captures; tested on the Perfection V850 Pro.
 

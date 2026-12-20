@@ -189,8 +189,10 @@ fn run() -> Result<()> {
         Command::Models => {
             for m in plenka_epson::MODELS {
                 println!(
-                    "{:04x}:{:04x}  {} ({}, {})  {:?}{}{}{}",
-                    m.vid, m.pid, m.name, m.alt_name, m.es2_id, m.command_set,
+                    "{:04x}:{:04x}  {} ({}{})  {:?}{}{}{}",
+                    m.vid, m.pid, m.name, m.alt_name,
+                    if m.es2_id.is_empty() { String::new() } else { format!(", {}", m.es2_id) },
+                    m.command_set,
                     if m.has_tpu { " TPU" } else { "" },
                     if m.has_ice { " ICE" } else { "" },
                     if m.command_set == plenka_epson::CommandSet::HostBase { "  (film in the holder only)" } else { "" },

@@ -78,6 +78,90 @@ pub const MODELS: &[Model] = &[
         has_focus: false,
     },
     Model {
+        // Not tested on the device, nor in Epson Scan 2 (no model file).
+        // SANE's epson2 backend (facts only, its code is GPL-2.0) lists
+        // 012a as the GT-X800 / Perfection 4990 Photo, status "good", with
+        // the FS extended commands, and reads its TPU area 2 from FS I as
+        // for the GT-X900 and GT-X980. Digital ICE: the same ESC # exchange.
+        name: "Epson Perfection 4990 Photo",
+        alt_name: "GT-X800",
+        es2_id: "",
+        vid: crate::EPSON_VID,
+        pid: 0x012a,
+        command_set: CommandSet::Esci,
+        has_tpu: true,
+        has_ice: true,
+        has_focus: false,
+    },
+    Model {
+        // Not tested on the device, nor in Epson Scan 2 (no model file).
+        // SANE's epson2 lists 0128 as the GT-X700 / Perfection 4870 Photo,
+        // status "complete"; resolutions from FS I. SANE reads a TPU area 2
+        // only for the GT-X800/X900/X980: film on the glass is refused if FS I
+        // reports none.
+        name: "Epson Perfection 4870 Photo",
+        alt_name: "GT-X700",
+        es2_id: "",
+        vid: crate::EPSON_VID,
+        pid: 0x0128,
+        command_set: CommandSet::Esci,
+        has_tpu: true,
+        has_ice: true,
+        has_focus: false,
+    },
+    Model {
+        // Not tested on the device, nor in Epson Scan 2 (no model file).
+        // Sold in Japan only; SANE's epson2 lists 0135, status "good".
+        name: "Epson GT-X970",
+        alt_name: "GT-X970",
+        es2_id: "",
+        vid: crate::EPSON_VID,
+        pid: 0x0135,
+        command_set: CommandSet::Esci,
+        has_tpu: true,
+        has_ice: true,
+        has_focus: false,
+    },
+    Model {
+        // Not tested on the device. A3 flatbeds speaking FS (ESCommandType 1
+        // in their Epson Scan 2 model files), the transparency unit an
+        // option: without it FS I gives no TPU area and film is refused.
+        // No Digital ICE.
+        name: "Epson Expression 10000XL",
+        alt_name: "ES-10000G",
+        es2_id: "ES003F",
+        vid: crate::EPSON_VID,
+        pid: 0x0129,
+        command_set: CommandSet::Esci,
+        has_tpu: true,
+        has_ice: false,
+        has_focus: false,
+    },
+    Model {
+        // As the 10000XL.
+        name: "Epson Expression 11000XL",
+        alt_name: "ES-G11000",
+        es2_id: "ES00DF",
+        vid: crate::EPSON_VID,
+        pid: 0x014b,
+        command_set: CommandSet::Esci,
+        has_tpu: true,
+        has_ice: false,
+        has_focus: false,
+    },
+    Model {
+        // As the 10000XL.
+        name: "Epson Expression 12000XL",
+        alt_name: "DS-G20000",
+        es2_id: "ES012C",
+        vid: crate::EPSON_VID,
+        pid: 0x015b,
+        command_set: CommandSet::Esci,
+        has_tpu: true,
+        has_ice: false,
+        has_focus: false,
+    },
+    Model {
         // Film in the holder only. One lens, no TPU area 2.
         name: "Epson Perfection V600 Photo",
         alt_name: "GT-X820",
@@ -111,5 +195,15 @@ mod tests {
         );
         assert!(v700.has_tpu && v700.has_ice);
         assert_eq!(lookup(crate::EPSON_VID, 0x013a).unwrap().command_set, CommandSet::HostBase);
+        for pid in [0x012a, 0x0128, 0x0135, 0x0129, 0x014b, 0x015b] {
+            let m = lookup(crate::EPSON_VID, pid).unwrap();
+            assert!(m.command_set == CommandSet::Esci && m.has_tpu && !m.has_focus, "{}", m.name);
+        }
+        assert!(lookup(crate::EPSON_VID, 0x012a).unwrap().has_ice);
+        assert!(!lookup(crate::EPSON_VID, 0x0129).unwrap().has_ice);
+        let mut pids: Vec<u16> = MODELS.iter().map(|m| m.pid).collect();
+        pids.sort();
+        pids.dedup();
+        assert_eq!(pids.len(), MODELS.len(), "one entry per USB ID");
     }
 }
