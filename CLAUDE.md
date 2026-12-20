@@ -177,10 +177,18 @@ Five crates (Cargo workspace):
   (`clarity_gain`: the same filter at 1/100 of the side, its detail
   boosted, grain and strong edges spared), applied between
   `Analysis::render_scene` and `negative::finish`; `contrast_saturation`
-  (`--contrast`, `--saturation`) is applied there too, after them.
+  (`--contrast`, `--saturation`, `--vibrance`: chroma scaled in Oklab,
+  luminance put back) is applied there too, after them, then
+  `color::into_gamut` (when saturation or vibrance act) and the shoulder
+  (`negative::shoulder_rgb` with `--preserve-hue`: the middle channel put
+  back between the others).
 - **`grain`:** `--grain`, `--color-noise`: guided filters on luminance
-  (edge threshold from the measured grain) and on the color differences
-  (guided by luminance); before the sharpening, not on DNG.
+  (through `Stabiliser`, built from `grain_profile`, the grain measured in
+  16 levels: one edge threshold for every level) and on the color
+  differences (guided by luminance); before the sharpening, not on DNG.
+- **`deblur`:** `--deblur` (µm): Richardson-Lucy on each linear plane of
+  the scan, first thing in `convert::render`; each value held within the
+  scan's local range (no halo); nothing under 0.4 px (previews).
 - **`resize`:** `--resize`, `--extra`: Lanczos-3 on decoded (linear)
   values; reduced copies are written last in `render_frame`.
 - **`sharpen`:** `--sharpen`: unsharp mask on the encoded luminance,
@@ -188,12 +196,15 @@ Five crates (Cargo workspace):
 - **`color`:** `--color-space`: sRGB, Adobe RGB, ProPhoto; matrix from
   the D50 colorants the ICC profiles (`icc::rgb`) carry, applied to
   scene-linear values before the shoulder and the space's curve.
+- Ideas from darktable and Ansel (GPL-3) are taken, never their code;
+  LightCraft (`src/lightcraft`, MIT/Apache) may be adapted with credit.
 - **`focus`:** `score`, the SD of the Laplacian over the mean level
   (`plenka dev sharpness`; `Loaded::focus` → `Measured::focus`, the green
   plane's middle half before deskew). It follows the picture as much as
   the focus: the GUI marks a frame "soft?" under `SOFT` (0.7) of the
   roll's median.
-- **`dust`:** speck removal for B&W, which has no infrared.
+- **`dust`:** speck removal for B&W, which has no infrared; specks
+  filled with grain by `ice::fill_with_grain`.
 - **`filter`:** the filters the others share: box mean, running
   min/max, guided filter, percentile, mask dilation and hole filling,
   rows in parallel (`par_rows`). `tone::local_gain` keeps its own guided
