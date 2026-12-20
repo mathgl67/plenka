@@ -15,7 +15,7 @@ should make that workflow quick and visible.
 
 Decided:
 - **egui** (eframe, wgpu backend), in Rust, sharing `plenka-roll` and
-  `filmscan` with the command line.
+  `plenka-filmscan` with the command line.
 - **Linux, macOS and Windows.** A native look is welcome but not needed:
   it must be functional and pleasant to use.
 
@@ -77,7 +77,7 @@ darker than its neighbours shows at a glance.
 ## Architecture
 
 ```
-plenka-epson (driver)   filmscan (processing)
+plenka-epson (driver)   plenka-filmscan (processing)
            \              /
          plenka-roll (rolls: settings, scanning, conversion, outputs)
           /                 \

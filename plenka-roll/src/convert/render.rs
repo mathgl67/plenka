@@ -13,20 +13,20 @@ use anyhow::{bail, Context, Result};
 use rayon::prelude::*;
 use std::time::Instant;
 
-pub fn bw_params(a: &ConvertArgs) -> filmscan::negative::BwParams {
-    filmscan::negative::BwParams {
+pub fn bw_params(a: &ConvertArgs) -> plenka_filmscan::negative::BwParams {
+    plenka_filmscan::negative::BwParams {
         film_gamma: a.film_gamma,
         black_clip: a.black_clip / 100.0,
         white_clip: a.white_clip / 100.0,
         neutral_mids: a.neutral_mids,
         restore: a.restore,
         positive: a.film == RollFilm::Slide,
-        tone: filmscan::negative::Tone { exposure: a.exposure.0, shoulder: a.shoulder, balance: a.balance.unwrap_or([0.0; 3]), ..Default::default() },
+        tone: plenka_filmscan::negative::Tone { exposure: a.exposure.0, shoulder: a.shoulder, balance: a.balance.unwrap_or([0.0; 3]), ..Default::default() },
         ..Default::default()
     }
 }
 
-pub fn report_analysis(an: &filmscan::negative::Analysis, a: &ConvertArgs, r: &dyn Report) {
+pub fn report_analysis(an: &plenka_filmscan::negative::Analysis, a: &ConvertArgs, r: &dyn Report) {
     let names: &[&str] = if an.bases.len() == 3 { &["R: ", "G: ", "B: "] } else { &[""] };
     if an.positive {
         r.line("  slides: exposed, not inverted".to_string());
@@ -102,14 +102,14 @@ pub(super) fn by_space(outputs: &[Output]) -> Vec<(ColorSpaceArg, Vec<&Output>)>
 }
 
 /// What `--adapt` changed for a frame.
-pub(super) fn report_adapted(roll: &filmscan::negative::Analysis, frame: &filmscan::negative::Analysis, r: &dyn Report) {
+pub(super) fn report_adapted(roll: &plenka_filmscan::negative::Analysis, frame: &plenka_filmscan::negative::Analysis, r: &dyn Report) {
     if frame.positive {
         // Slides have no end points; restored, each its own curves.
         let own = if frame.curves.is_some() { format!(", its own faded colors restored (saturation {:+.2})", frame.saturation) } else { String::new() };
         r.line(format!("  adapted: exposure {:+.2} stops{own}", frame.exposure - roll.exposure));
         return;
     }
-    let mean = |a: &filmscan::negative::Analysis, f: fn(&(f32, f32)) -> f32| a.ends.iter().map(f).sum::<f32>() / a.ends.len() as f32;
+    let mean = |a: &plenka_filmscan::negative::Analysis, f: fn(&(f32, f32)) -> f32| a.ends.iter().map(f).sum::<f32>() / a.ends.len() as f32;
     r.line(format!(
         "  adapted: exposure {:+.2} stops, black {:+.3}, white {:+.3} density",
         frame.exposure - roll.exposure,
@@ -130,7 +130,7 @@ pub struct Rendered {
     pub height: usize,
     /// The scan's resolution.
     pub dpi: u32,
-    pub space: filmscan::color::Space,
+    pub space: plenka_filmscan::color::Space,
     /// The exposure rendered (stops), for the DNG.
     pub exposure: f32,
     /// The dust `--dust` removed (B&W).
@@ -141,14 +141,14 @@ pub struct Rendered {
 
 /// Render a loaded frame with analysis `an`, turned by `rotation`, for a
 /// positive in `format`; `number` is its number on the roll.
-pub fn render(frame: Loaded, an: &filmscan::negative::Analysis, rotation: u16, need: Need, a: &ConvertArgs, number: u32, r: &dyn Report) -> Result<Rendered> {
+pub fn render(frame: Loaded, an: &plenka_filmscan::negative::Analysis, rotation: u16, need: Need, a: &ConvertArgs, number: u32, r: &dyn Report) -> Result<Rendered> {
     let Loaded { img, planes, .. } = frame;
     let tone = bw_params(a).tone;
     let (w, h) = (img.width as usize, img.height as usize);
     let black = a.black.unwrap_or([0.0; 3]);
     let black_of = |c: usize| if planes.len() == 3 { black[c] } else { 0.0 };
     let space = a.color_space.space();
-    let wide = planes.len() == 3 && space != filmscan::color::Space::Srgb;
+    let wide = planes.len() == 3 && space != plenka_filmscan::color::Space::Srgb;
     // The restoration of faded colors adds its own saturation.
     let saturation = (a.saturation + an.saturation).clamp(-1.0, 1.0);
     let adjust = a.contrast != 0.0 || (saturation != 0.0 && planes.len() == 3);
@@ -164,7 +164,7 @@ pub fn render(frame: Loaded, an: &filmscan::negative::Analysis, rotation: u16, n
             }
         };
         // Local tone, then clarity on what local tone gave.
-        for (strength, gain_of) in [(a.local, filmscan::tone::local_gain as fn(&[f32], usize, usize, f32, f32) -> Vec<f32>), (a.clarity, filmscan::tone::clarity_gain)] {
+        for (strength, gain_of) in [(a.local, plenka_filmscan::tone::local_gain as fn(&[f32], usize, usize, f32, f32) -> Vec<f32>), (a.clarity, plenka_filmscan::tone::clarity_gain)] {
             if strength > 0.0 {
                 check(r)?;
                 let gain = gain_of(&lum(&scene), w, h, tone.key, strength);
@@ -173,13 +173,13 @@ pub fn render(frame: Loaded, an: &filmscan::negative::Analysis, rotation: u16, n
                 }
             }
         }
-        filmscan::tone::contrast_saturation(&mut scene, tone.key, a.contrast, saturation);
+        plenka_filmscan::tone::contrast_saturation(&mut scene, tone.key, a.contrast, saturation);
         if wide {
-            filmscan::color::transform(&mut scene, &space.from_srgb());
+            plenka_filmscan::color::transform(&mut scene, &space.from_srgb());
         }
         for p in &mut scene {
             p.par_iter_mut().for_each(|v| {
-                *v = if wide { space.encode(filmscan::negative::shoulder(*v, tone.shoulder)) } else { filmscan::negative::finish(*v, &tone) }
+                *v = if wide { space.encode(plenka_filmscan::negative::shoulder(*v, tone.shoulder)) } else { plenka_filmscan::negative::finish(*v, &tone) }
             });
         }
         scene
@@ -192,27 +192,27 @@ pub fn render(frame: Loaded, an: &filmscan::negative::Analysis, rotation: u16, n
     let mut dirt = None;
     // Dust is a bright speck on a negative's positive; on a slide, dark.
     if out.len() == 1 && a.dust && a.film == RollFilm::Negative {
-        let mut positive = filmscan::frames::Gray { width: w, height: h, dpi: img.resolution as f64, data: std::mem::take(&mut out[0]) };
+        let mut positive = plenka_filmscan::frames::Gray { width: w, height: h, dpi: img.resolution as f64, data: std::mem::take(&mut out[0]) };
         let rep = run_dust(&mut positive, &a.dust_args, r);
         out[0] = positive.data;
         let cm2 = (w * h) as f64 * (2.54 / img.resolution.max(1) as f64).powi(2);
         dirt = Some(Dirt::Specks(rep.removed as f64 / cm2));
         if let Some(lin) = linear.as_mut() {
-            filmscan::filter::fill(&mut lin[0], w, h, &rep.mask);
+            plenka_filmscan::filter::fill(&mut lin[0], w, h, &rep.mask);
         }
     }
     // The encoded positive, when an output or the screen takes it.
     let display = need.display || linear.is_none();
     if display {
         check(r)?;
-        filmscan::grain::reduce(&mut out, w, h, img.resolution as f64, a.grain, a.color_noise);
+        plenka_filmscan::grain::reduce(&mut out, w, h, img.resolution as f64, a.grain, a.color_noise);
         check(r)?;
-        filmscan::sharpen::unsharp(&mut out, w, h, img.resolution as f64, a.sharpen, a.sharpen_radius, a.sharpen_threshold);
+        plenka_filmscan::sharpen::unsharp(&mut out, w, h, img.resolution as f64, a.sharpen, a.sharpen_radius, a.sharpen_threshold);
     }
     check(r)?;
     // The contact sheet shows the frame as on the film: before rotation.
     // The sheet's images are sRGB.
-    let tile = (a.contact.is_some() || a.contact_sheet).then(|| contact::tile(&filmscan::color::to_srgb(&out, space), w, h, img.resolution, a.mirror, number, a.crop == CropArg::None && a.picture.is_none()));
+    let tile = (a.contact.is_some() || a.contact_sheet).then(|| contact::tile(&plenka_filmscan::color::to_srgb(&out, space), w, h, img.resolution, a.mirror, number, a.crop == CropArg::None && a.picture.is_none()));
     let (ow, oh) = if rotation % 180 == 90 { (h, w) } else { (w, h) };
     let orient = |planes: Vec<Vec<f32>>| -> Vec<Vec<f32>> {
         planes.into_par_iter().map(|d| rotate_plane(w, h, mirror_plane(w, d, a.mirror), rotation).2).collect()
@@ -247,7 +247,7 @@ pub fn write_outputs(p: &Rendered, outputs: &[&Output], roll: &crate::roll::Roll
                 (ow, oh)
             }
             (_, _, Some(full)) if o.format != OutFormat::Dng => {
-                let reduced = o.size.map(|px| filmscan::resize::reduce(full, ow, oh, px as usize, space));
+                let reduced = o.size.map(|px| plenka_filmscan::resize::reduce(full, ow, oh, px as usize, space));
                 let (planes, pw, ph) = match &reduced {
                     Some((p, w, h)) => (p, *w, *h),
                     None => (full, ow, oh),

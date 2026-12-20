@@ -1,5 +1,5 @@
 [package]
-name = "plenka"
+name = "plenka-cli"
 description = "Film scanning for Epson scanners without SANE: frame detection, infrared cleaning, negative conversion (the plenka command)"
 version.workspace = true
 edition.workspace = true
@@ -13,13 +13,13 @@ keywords = ["film", "scanner", "negative", "epson", "photography"]
 categories = ["command-line-utilities", "multimedia::images", "hardware-support"]
 
 [[bin]]
-name = "plenka"
+name = "plenka-cli"
 path = "src/main.rs"
 
 [dependencies]
 plenka-epson.workspace = true
 plenka-roll.workspace = true
-filmscan.workspace = true
+plenka-filmscan.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 jpeg-encoder = "0.7.1"

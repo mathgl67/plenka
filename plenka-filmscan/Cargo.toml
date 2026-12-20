@@ -1,5 +1,5 @@
 [package]
-name = "filmscan"
+name = "plenka-filmscan"
 description = "Film scan processing: frame detection, negative conversion, infrared dust removal, crop, deskew (hardware-independent)"
 version.workspace = true
 edition.workspace = true

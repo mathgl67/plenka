@@ -1255,13 +1255,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "filmscan"
-version = "0.2.0"
-dependencies = [
- "rayon",
-]
-
-[[package]]
 name = "find-msvc-tools"
 version = "0.1.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2792,14 +2785,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
-name = "plenka"
+name = "plenka-cli"
 version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
- "filmscan",
  "jpeg-encoder",
  "plenka-epson",
+ "plenka-filmscan",
  "plenka-roll",
  "toml",
 ]
@@ -2813,14 +2806,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "plenka-filmscan"
+version = "0.2.0"
+dependencies = [
+ "rayon",
+]
+
+[[package]]
 name = "plenka-gui"
 version = "0.2.0"
 dependencies = [
  "anyhow",
  "eframe",
  "egui_kittest",
- "filmscan",
  "plenka-epson",
+ "plenka-filmscan",
  "plenka-roll",
  "rayon",
  "rfd",
@@ -2835,10 +2835,10 @@ version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
- "filmscan",
  "flate2",
  "jpeg-encoder",
  "plenka-epson",
+ "plenka-filmscan",
  "rayon",
  "toml",
  "toml_edit",

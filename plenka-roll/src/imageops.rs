@@ -22,11 +22,11 @@ pub fn plane(img: &Image, channel: usize) -> Vec<f32> {
     (0..n).into_par_iter().map(|p| sample(img, p * spp + channel)).collect()
 }
 
-pub fn to_gray(img: &Image) -> filmscan::frames::Gray {
+pub fn to_gray(img: &Image) -> plenka_filmscan::frames::Gray {
     let spp = img.color.samples_per_pixel() as usize;
     let n = img.width as usize * img.height as usize;
     let data = (0..n).into_par_iter().map(|p| (0..spp).map(|c| sample(img, p * spp + c)).sum::<f32>() / spp as f32).collect();
-    filmscan::frames::Gray { width: img.width as usize, height: img.height as usize, dpi: img.resolution as f64, data }
+    plenka_filmscan::frames::Gray { width: img.width as usize, height: img.height as usize, dpi: img.resolution as f64, data }
 }
 
 /// The image at 1/`k` of its resolution: each `k` x `k` block averaged

@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/mathgl67/plenka/actions/workflows/ci.yml/badge.svg)](https://github.com/mathgl67/plenka/actions/workflows/ci.yml)
 [![Coverage ≥95%](https://img.shields.io/badge/coverage-%E2%89%A595%25-brightgreen)](https://github.com/mathgl67/plenka/actions/workflows/ci.yml)
-[![crates.io](https://img.shields.io/crates/v/plenka.svg)](https://crates.io/crates/plenka)
+[![crates.io](https://img.shields.io/crates/v/plenka-cli.svg)](https://crates.io/crates/plenka-cli)
 [![docs.rs](https://img.shields.io/docsrs/plenka-epson?label=docs.rs)](https://docs.rs/plenka-epson)
 [![User guide](https://img.shields.io/badge/user%20guide-en%20%7C%20fr-blue)](https://mathgl67.github.io/plenka/)
 [![License: LGPL-2.1-or-later](https://img.shields.io/badge/license-LGPL--2.1--or--later-blue.svg)](COPYING)
@@ -49,9 +49,9 @@ What it does:
 | Crate | | |
 |---|---|---|
 | [`plenka-epson`](https://crates.io/crates/plenka-epson) | the Epson driver library: USB transport, ESC/I and ESC/I-2 | [docs](https://docs.rs/plenka-epson) |
-| [`filmscan`](https://crates.io/crates/filmscan) | hardware-independent processing: frame detection, negative conversion, infrared cleaning, dust | [docs](https://docs.rs/filmscan) |
+| [`plenka-filmscan`](https://crates.io/crates/plenka-filmscan) | hardware-independent processing: frame detection, negative conversion, infrared cleaning, dust | [docs](https://docs.rs/plenka-filmscan) |
 | [`plenka-roll`](https://crates.io/crates/plenka-roll) | rolls: scanning, conversion, outputs, contact sheet; shared by the command and the interface | [docs](https://docs.rs/plenka-roll) |
-| [`plenka`](https://crates.io/crates/plenka) (`plenka-cli/`) | the `plenka` command | |
+| [`plenka-cli`](https://crates.io/crates/plenka-cli) | the `plenka` command | |
 | [`plenka-gui`](https://crates.io/crates/plenka-gui) | the `plenka-gui` interface (egui) | |
 
 ## Install
@@ -61,8 +61,8 @@ Silicon) and Windows (x86_64), with both programs, `plenka` and
 `plenka-gui`. Or build them:
 
 ```sh
-cargo install plenka plenka-gui   # from crates.io
-cargo build --release             # or from a checkout: target/release/plenka, plenka-gui
+cargo install plenka-cli plenka-gui   # from crates.io
+cargo build --release                 # or from a checkout: target/release/plenka, plenka-gui
 ```
 
 Then give plenka access to the scanner, and check with `plenka list`

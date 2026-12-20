@@ -18,12 +18,12 @@ use anyhow::{bail, Context, Result};
 use plenka_epson::esci::job::{ColorFormat, FilmType, Image, ScanRequest, Source};
 use plenka_epson::{CommandSet, Scanner};
 use std::path::{Path, PathBuf};
-use filmscan::frames::Fit;
+use plenka_filmscan::frames::Fit;
 use std::time::{Duration, Instant};
 
 /// Per-channel median of the opaque holder in a color preview: pixels
 /// outside every strip that let almost no light through.
-pub fn holder_black(preview: &Image, det: &filmscan::frames::Detection) -> Option<[f32; 3]> {
+pub fn holder_black(preview: &Image, det: &plenka_filmscan::frames::Detection) -> Option<[f32; 3]> {
     if preview.color.samples_per_pixel() != 3 {
         return None;
     }
@@ -85,22 +85,22 @@ pub fn scan_ice(s: &mut dyn Scanner, req: &ScanRequest, ir_depth: u8, output: &s
     Ok(())
 }
 
-pub fn frames_in(img: &Image, a: &DetectArgs) -> filmscan::frames::Detection {
-    let opt = filmscan::frames::Options {
+pub fn frames_in(img: &Image, a: &DetectArgs) -> plenka_filmscan::frames::Detection {
+    let opt = plenka_filmscan::frames::Options {
         film: match a.film {
-            FilmArg::Bw | FilmArg::Color => filmscan::frames::Film::Negative,
-            FilmArg::Slide => filmscan::frames::Film::Positive,
+            FilmArg::Bw | FilmArg::Color => plenka_filmscan::frames::Film::Negative,
+            FilmArg::Slide => plenka_filmscan::frames::Film::Positive,
         },
         margin_mm: a.margin,
         min_frame_mm: a.min_frame,
         frame_size: a.frame_size,
         ..Default::default()
     };
-    filmscan::frames::detect(&to_gray(img), &opt)
+    plenka_filmscan::frames::detect(&to_gray(img), &opt)
 }
 
 /// The strips and frames found, in mm, one line each (`plenka frames`).
-pub fn frame_lines(det: &filmscan::frames::Detection, dpi: f64) -> Vec<String> {
+pub fn frame_lines(det: &plenka_filmscan::frames::Detection, dpi: f64) -> Vec<String> {
     let strips = det.strips.iter().enumerate().map(|(i, s)| {
         let (l, t, w, h) = s.to_mm(dpi);
         format!("strip {}: {l:.1},{t:.1},{w:.1},{h:.1} mm  (film base {:.3})", i + 1, det.base_levels[i])
@@ -318,7 +318,7 @@ pub fn frame_request(a: &ScanFramesArgs, (l, t, w, h): AreaMm) -> ScanRequest {
 pub struct Preview {
     pub image: Image,
     /// Found at [`DETECTION_DPI`], in its pixels.
-    pub detection: filmscan::frames::Detection,
+    pub detection: plenka_filmscan::frames::Detection,
     /// Measured on the holder (color film, slides), when `--black` is not given.
     pub black: Option<[f32; 3]>,
     /// Where the preview and its annotated copy were written.
@@ -588,8 +588,8 @@ mod tests {
         let scan = crate::testcli::Scan::try_parse_from(["plenka", "--ice", "--mode", "gray", "-o", "x.tiff"]).unwrap().args;
         assert!(scan_command(&scan, 0, None, r).unwrap_err().to_string().contains("--mode color"));
 
-        let rect = |x| filmscan::frames::Rect { x, y: 0, width: 100, height: 70 };
-        let det = filmscan::frames::Detection { strips: vec![rect(0)], frames: vec![rect(0), rect(100)], fits: vec![Fit::Split, Fit::Blank], base_levels: vec![0.5] };
+        let rect = |x| plenka_filmscan::frames::Rect { x, y: 0, width: 100, height: 70 };
+        let det = plenka_filmscan::frames::Detection { strips: vec![rect(0)], frames: vec![rect(0), rect(100)], fits: vec![Fit::Split, Fit::Blank], base_levels: vec![0.5] };
         let lines = frame_lines(&det, 100.0);
         assert!(lines[1].ends_with("split from a longer run)") && lines[2].ends_with("blank: no picture there)"), "{lines:?}");
         // Slides: dark film around the pictures; none on an empty preview.
@@ -883,7 +883,7 @@ mod tests {
         let gray = Image { color: ColorFormat::Gray16, data: crate::imageops::plane(&preview, 1).iter().flat_map(|v| ((v * 65535.0) as u16).to_le_bytes()).collect(), ..preview };
         assert!(holder_black(&gray, &det).is_none(), "color previews only");
         // Too little of the holder to measure: no level.
-        let no_strips = filmscan::frames::Detection { strips: Vec::new(), frames: Vec::new(), fits: Vec::new(), base_levels: Vec::new() };
+        let no_strips = plenka_filmscan::frames::Detection { strips: Vec::new(), frames: Vec::new(), fits: Vec::new(), base_levels: Vec::new() };
         assert!(holder_black(&rgb48(0, 0, 9, 9), &no_strips).is_none(), "81 pixels of holder");
     }
 
@@ -973,7 +973,7 @@ mod tests {
             }
             let img = crate::tiff::read(&path).unwrap();
             let det = frames_in(&img, &detect);
-            let mm = |rects: &[filmscan::frames::Rect]| -> Vec<String> {
+            let mm = |rects: &[plenka_filmscan::frames::Rect]| -> Vec<String> {
                 rects
                     .iter()
                     .map(|r| {

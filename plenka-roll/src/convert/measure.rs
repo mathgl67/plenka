@@ -14,15 +14,15 @@ use anyhow::{bail, Result};
 #[derive(Debug, Clone)]
 pub struct Measured {
     /// The frame's samples for the roll's analysis (one frame).
-    pub samples: filmscan::negative::Collector,
+    pub samples: plenka_filmscan::negative::Collector,
     /// The infrared defects, found once, repaired again for the render.
     pub mask: Option<Vec<u8>>,
     /// The borders found around the picture (`--crop auto`).
-    pub borders: Option<filmscan::crop::Borders>,
+    pub borders: Option<plenka_filmscan::crop::Borders>,
     /// The lean corrected (`--deskew auto`).
-    pub skew: Option<filmscan::deskew::Skew>,
+    pub skew: Option<plenka_filmscan::deskew::Skew>,
     /// What each side shows, for `--rotate auto`.
-    pub sides: filmscan::orient::Sides,
+    pub sides: plenka_filmscan::orient::Sides,
     /// How dusty the frame is, when its infrared pass was measured.
     pub dirt: Option<Dirt>,
     /// How sharp it is (`Loaded::focus`).
@@ -30,9 +30,9 @@ pub struct Measured {
 }
 
 /// An empty collector for frames with `planes`' channels.
-pub(super) fn collector(planes: &[Vec<f32>], a: &ConvertArgs) -> filmscan::negative::Collector {
+pub(super) fn collector(planes: &[Vec<f32>], a: &ConvertArgs) -> plenka_filmscan::negative::Collector {
     let black = if planes.len() == 3 { a.black.unwrap_or([0.0; 3]).to_vec() } else { vec![0.0] };
-    filmscan::negative::Collector::new(&black, bw_params(a).inset)
+    plenka_filmscan::negative::Collector::new(&black, bw_params(a).inset)
 }
 
 /// `--base` must give one value per channel; `--black` is for color.
@@ -72,7 +72,7 @@ fn measure(f: &RollFrame, a: &ConvertArgs, proxy: Option<usize>, r: &dyn Report)
     if let Some(s) = frame.skew {
         let axes: Vec<String> = [("horizontal edges", s.horizontal), ("vertical edges", s.vertical)]
             .iter()
-            .filter(|(_, a)| a.abs() >= filmscan::deskew::MIN_DEGREES)
+            .filter(|(_, a)| a.abs() >= plenka_filmscan::deskew::MIN_DEGREES)
             .map(|(n, a)| format!("{n} {:+.2}°", -a))
             .collect();
         r.line(format!("  straightened: {}", axes.join(", ")));
@@ -86,10 +86,10 @@ fn measure(f: &RollFrame, a: &ConvertArgs, proxy: Option<usize>, r: &dyn Report)
 /// `--per-frame`), one picture size, the rotations.
 #[derive(Debug, Clone)]
 pub struct RollAnalysis {
-    pub analysis: filmscan::negative::Analysis,
+    pub analysis: plenka_filmscan::negative::Analysis,
     /// `--adapt`: each frame's own, around the roll's; `--per-frame`:
     /// each frame's alone.
-    pub adapted: Option<Vec<filmscan::negative::Analysis>>,
+    pub adapted: Option<Vec<plenka_filmscan::negative::Analysis>>,
     /// The size (mm) of the frames' pictures, where known.
     pub size: (Option<f64>, Option<f64>),
     /// Each frame's rotation, degrees.
@@ -98,21 +98,21 @@ pub struct RollAnalysis {
 
 impl RollAnalysis {
     /// The analysis frame `i` is rendered with.
-    pub fn of_frame(&self, i: usize) -> &filmscan::negative::Analysis {
+    pub fn of_frame(&self, i: usize) -> &plenka_filmscan::negative::Analysis {
         self.adapted.as_ref().map_or(&self.analysis, |f| &f[i])
     }
 
     /// Where the picture of a frame lies in its scan (`--crop auto`).
-    pub fn picture(&self, m: &Measured) -> Option<filmscan::frames::Rect> {
+    pub fn picture(&self, m: &Measured) -> Option<plenka_filmscan::frames::Rect> {
         m.borders.map(|b| b.place(self.size))
     }
 }
 
 /// The analysis `f` is rendered with: `an`, with the frame's own exposure
 /// when it sets one.
-pub fn with_own_exposure<'a>(an: &'a filmscan::negative::Analysis, f: &RollFrame) -> std::borrow::Cow<'a, filmscan::negative::Analysis> {
+pub fn with_own_exposure<'a>(an: &'a plenka_filmscan::negative::Analysis, f: &RollFrame) -> std::borrow::Cow<'a, plenka_filmscan::negative::Analysis> {
     match f.args.as_ref().and_then(|fa| fa.exposure.0) {
-        Some(x) => std::borrow::Cow::Owned(filmscan::negative::Analysis { exposure: x, ..an.clone() }),
+        Some(x) => std::borrow::Cow::Owned(plenka_filmscan::negative::Analysis { exposure: x, ..an.clone() }),
         None => std::borrow::Cow::Borrowed(an),
     }
 }
@@ -124,8 +124,8 @@ pub fn with_own_exposure<'a>(an: &'a filmscan::negative::Analysis, f: &RollFrame
 /// or added.
 #[derive(Default)]
 pub struct AnalysisCache {
-    merged: std::sync::OnceLock<filmscan::negative::Collector>,
-    analysis: std::sync::Mutex<Option<(AnalysisKey, filmscan::negative::Analysis)>>,
+    merged: std::sync::OnceLock<plenka_filmscan::negative::Collector>,
+    analysis: std::sync::Mutex<Option<(AnalysisKey, plenka_filmscan::negative::Analysis)>>,
 }
 
 /// What the roll's analysis depends on besides its samples (its exposure,
@@ -144,7 +144,7 @@ struct AnalysisKey {
 impl AnalysisCache {
     /// The analysis of the roll's samples (`measured`, the same each
     /// call) with the settings `a`.
-    fn analysis(&self, measured: &[&Measured], a: &ConvertArgs) -> filmscan::negative::Analysis {
+    fn analysis(&self, measured: &[&Measured], a: &ConvertArgs) -> plenka_filmscan::negative::Analysis {
         let col = self.merged.get_or_init(|| {
             let mut col = measured[0].samples.clone();
             for m in &measured[1..] {
@@ -193,7 +193,7 @@ pub fn analyse_roll_cached<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame
     report_analysis(&analysis, a, r);
     // One camera gate: the frames' pictures have one size, which places
     // the edges a frame could not find.
-    let sides: Vec<filmscan::orient::Sides> = measured.iter().map(|m| m.sides).collect();
+    let sides: Vec<plenka_filmscan::orient::Sides> = measured.iter().map(|m| m.sides).collect();
     if a.per_frame {
         // As `convert_roll` renders with --per-frame: each frame analysed
         // alone with its own settings, its picture on its own borders, its
@@ -223,8 +223,8 @@ pub fn analyse_roll_cached<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame
 /// The picture size (width, height in mm) of the frames of a roll: as
 /// measured on them, else from `--frame-size` (strips run down the
 /// holder: the width is across the film). Sheets can lie either way.
-pub(super) fn picture_size(found: &[filmscan::crop::Borders], a: &ConvertArgs) -> (Option<f64>, Option<f64>) {
-    let (w, h) = filmscan::crop::picture_size(found);
+pub(super) fn picture_size(found: &[plenka_filmscan::crop::Borders], a: &ConvertArgs) -> (Option<f64>, Option<f64>) {
+    let (w, h) = plenka_filmscan::crop::picture_size(found);
     match a.frame_size {
         Some(f) if !f.sheet => (w.or(Some(f.across_mm)), h.or(Some(f.along_mm))),
         _ => (w, h),
@@ -232,16 +232,16 @@ pub(super) fn picture_size(found: &[filmscan::crop::Borders], a: &ConvertArgs) -
 }
 
 /// What each side of `frame` shows, for `--rotate auto`.
-pub(super) fn side_cues(frame: &Loaded, a: &ConvertArgs) -> filmscan::orient::Sides {
-    let sides = filmscan::orient::side_cues(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize);
+pub(super) fn side_cues(frame: &Loaded, a: &ConvertArgs) -> plenka_filmscan::orient::Sides {
+    let sides = plenka_filmscan::orient::side_cues(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize);
     if a.film == RollFilm::Slide { sides.of_slide() } else { sides }
 }
 
 /// The rotation of each frame whose sides are in `sides`, the first being
 /// `frames[first]`: `--rotate`'s angles, and for `auto` the roll's
 /// orientation (reported).
-pub(super) fn rotations(a: &ConvertArgs, sides: &[filmscan::orient::Sides], frames: &[RollFrame], first: usize, r: &dyn Report) -> Vec<u16> {
-    let o = filmscan::orient::orient(sides, a.mirror);
+pub(super) fn rotations(a: &ConvertArgs, sides: &[plenka_filmscan::orient::Sides], frames: &[RollFrame], first: usize, r: &dyn Report) -> Vec<u16> {
+    let o = plenka_filmscan::orient::orient(sides, a.mirror);
     let number = |i: usize| frame_number(&frames[first + i].input, first + i);
     let rotation = |i: usize| frames[first + i].args.as_ref().unwrap_or(a).rotation(first + i, number(i));
     let auto: Vec<usize> = (0..sides.len()).filter(|&i| rotation(i) == Rotate::Auto).collect();
@@ -264,8 +264,8 @@ pub(super) fn rotations(a: &ConvertArgs, sides: &[filmscan::orient::Sides], fram
         .collect()
 }
 
-fn side_name(s: filmscan::orient::Side) -> &'static str {
-    use filmscan::orient::Side;
+fn side_name(s: plenka_filmscan::orient::Side) -> &'static str {
+    use plenka_filmscan::orient::Side;
     match s {
         Side::Left => "left side",
         Side::Right => "right side",

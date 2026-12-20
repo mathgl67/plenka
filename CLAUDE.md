@@ -18,7 +18,7 @@ LGPL-2.1 Epson Scan 2 sources, so the project is LGPL-2.1-or-later.
 ```sh
 cargo build --release                        # binary: target/release/plenka
 cargo test                                   # all crates
-cargo test -p filmscan midtone               # one test (substring of its name)
+cargo test -p plenka-filmscan midtone        # one test (substring of its name)
 cargo test -p plenka-roll rendering_is_unchanged   # golden hashes of a synthetic roll
 cargo test -p plenka-roll detection_on_the_sample  # frame detection on the captures/ previews
 cargo test --release -p plenka-gui shots -- --ignored   # pictures of the interface in target/plenka-gui-shots/
@@ -95,7 +95,7 @@ Five crates (Cargo workspace):
 - **`esci2`:** ESC/I-2, ported for newer models. **The V850 does not
   speak it** (it NAKs FS X/FS Y).
 
-### `filmscan`: processing, no hardware
+### `plenka-filmscan`: processing, no hardware
 
 - **`frames`:** strip and frame detection on a 100 dpi linear preview.
   With `Options::frame_size` (`--frame-size`, `FRAME_SIZES`),
@@ -193,7 +193,7 @@ Five crates (Cargo workspace):
   min/max, guided filter, percentile, mask dilation and hole filling,
   rows in parallel (`par_rows`). `tone::local_gain` keeps its own guided
   fit (not byte-identical to `guided`).
-- **Parallelism:** rayon, in `filmscan` and `plenka-roll`, with outputs
+- **Parallelism:** rayon, in `plenka-filmscan` and `plenka-roll`, with outputs
   byte-identical to serial code: per-pixel maps, rows, planes and
   independent filters in parallel; histograms of counts folded per chunk;
   float sums and other reductions keep their order (serial, or per
@@ -309,7 +309,7 @@ a library (the GUI is to use it too).
 - **`testutil.rs`:** `tmp_dir(name)`, a `TmpDir` removed when the test
   ends.
 
-### `plenka-cli/`: the `plenka` crate and binary
+### `plenka-cli`: the `plenka` binary
 
 - **`main.rs`:** clap commands and dispatch to `plenka-roll`.
 - **`dev.rs`:** protocol tools under `plenka dev`.
@@ -523,8 +523,10 @@ tests, VueScan comparisons). Only the READMEs, `filetable.py`,
   version; path dependencies carry `version`). Each crate has a `COPYING`
   symlink and a README (the binaries use the root one). CI runs
   `cargo package --workspace`; files read with `include_bytes!` must be
-  inside their crate. Publish in dependency order: `filmscan`,
-  `plenka-epson`, `plenka-roll`, `plenka`, `plenka-gui`.
+  inside their crate. Publish in dependency order: `plenka-filmscan`,
+  `plenka-epson`, `plenka-roll`, `plenka-cli`, `plenka-gui`. All are named
+  `plenka-*` (`filmscan` and `plenka`, 0.2.0 on crates.io, were renamed
+  after it).
 
 - **Commits:** `git commit --no-gpg-sign` (the user's rule). Keep the
   co-author trailer.

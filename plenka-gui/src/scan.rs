@@ -216,7 +216,7 @@ impl ScanScreen {
 
     /// Take `c`, keeping what is not a valid choice any more.
     pub fn choose(&mut self, c: Choices) {
-        let size = c.frame_size == "auto" || filmscan::frames::FRAME_SIZES.iter().any(|f| f.0 == c.frame_size);
+        let size = c.frame_size == "auto" || plenka_filmscan::frames::FRAME_SIZES.iter().any(|f| f.0 == c.frame_size);
         self.film = c.film;
         self.glass = c.glass;
         self.ice = c.ice;
@@ -420,7 +420,7 @@ impl ScanScreen {
             ui.end_row();
             let combo_label = ui.label(tr!("Format"));
             egui::ComboBox::from_id_salt("format").selected_text(if self.frame_size == "auto" { tr!("auto").to_string() } else { self.frame_size.clone() }).show_ui(ui, |ui| {
-                for name in std::iter::once("auto").chain(filmscan::frames::FRAME_SIZES.iter().map(|f| f.0)) {
+                for name in std::iter::once("auto").chain(plenka_filmscan::frames::FRAME_SIZES.iter().map(|f| f.0)) {
                     ui.selectable_value(&mut self.frame_size, name.to_string(), if name == "auto" { tr!("auto") } else { name });
                 }
             }).response.labelled_by(combo_label.id);

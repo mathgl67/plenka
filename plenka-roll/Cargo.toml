@@ -14,7 +14,7 @@ categories = ["multimedia::images"]
 
 [dependencies]
 plenka-epson.workspace = true
-filmscan.workspace = true
+plenka-filmscan.workspace = true
 anyhow.workspace = true
 rayon.workspace = true
 clap.workspace = true

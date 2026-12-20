@@ -19,7 +19,7 @@ path = "src/main.rs"
 [dependencies]
 plenka-epson.workspace = true
 plenka-roll.workspace = true
-filmscan.workspace = true
+plenka-filmscan.workspace = true
 anyhow.workspace = true
 rayon.workspace = true
 eframe = { version = "0.38", features = ["persistence"] }

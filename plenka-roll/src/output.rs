@@ -23,7 +23,7 @@ fn quantize16(v: f32) -> u16 {
 }
 
 /// Write a 0..1 gray plane as an 8- or 16-bit TIFF.
-pub fn write_gray(g: &filmscan::frames::Gray, depth: u8, path: &std::path::Path) -> Result<()> {
+pub fn write_gray(g: &plenka_filmscan::frames::Gray, depth: u8, path: &std::path::Path) -> Result<()> {
     write_plane(g.width, g.height, &g.data, (depth, tiff::Compression::default()), g.dpi as u32, None, path)
 }
 
@@ -37,12 +37,12 @@ pub fn write_plane(w: usize, h: usize, data: &[f32], store: (u8, tiff::Compressi
         (ColorFormat::Gray16, data.par_iter().flat_map_iter(|&v| quantize16(v).to_le_bytes()).collect())
     };
     let out = plenka_epson::esci::job::Image { width: w as u32, height: h as u32, color, resolution: dpi, data: bytes };
-    write_positive(&out, filmscan::color::Space::Srgb, xmp, compression, path)
+    write_positive(&out, plenka_filmscan::color::Space::Srgb, xmp, compression, path)
 }
 
 /// Write a positive encoded in `space` (gray: the sRGB curve) with its ICC
 /// profile and its XMP packet if any.
-pub fn write_positive(img: &plenka_epson::esci::job::Image, space: filmscan::color::Space, xmp: Option<&[u8]>, c: tiff::Compression, path: &std::path::Path) -> Result<()> {
+pub fn write_positive(img: &plenka_epson::esci::job::Image, space: plenka_filmscan::color::Space, xmp: Option<&[u8]>, c: tiff::Compression, path: &std::path::Path) -> Result<()> {
     let icc = if img.color.samples_per_pixel() == 1 { icc::gray_srgb() } else { icc::rgb(space) };
     let file = std::io::BufWriter::new(std::fs::File::create(path).with_context(|| format!("create {}", path.display()))?);
     tiff::write_with_extras(file, img, Some(&icc), xmp, c)?;
@@ -63,10 +63,10 @@ pub fn write_tiff(img: &plenka_epson::esci::job::Image, path: &std::path::Path) 
 }
 
 /// 8-bit gray copy with gamma 2.2, strips outlined in gray, frames in white.
-pub fn write_annotated(img: &plenka_epson::esci::job::Image, det: &filmscan::frames::Detection, path: &std::path::Path) -> Result<()> {
+pub fn write_annotated(img: &plenka_epson::esci::job::Image, det: &plenka_filmscan::frames::Detection, path: &std::path::Path) -> Result<()> {
     let g = to_gray(img);
     let mut data: Vec<u8> = g.data.iter().map(|v| (v.max(0.0).powf(1.0 / 2.2) * 255.0).round() as u8).collect();
-    let mut outline = |r: &filmscan::frames::Rect, value: u8, thick: usize| {
+    let mut outline = |r: &plenka_filmscan::frames::Rect, value: u8, thick: usize| {
         for t in 0..thick {
             for x in r.x..r.x + r.width {
                 for y in [r.y + t, (r.y + r.height).saturating_sub(1 + t)] {
@@ -117,7 +117,7 @@ pub struct Encoding {
     pub format: OutFormat,
     pub depth: u8,
     pub quality: u8,
-    pub space: filmscan::color::Space,
+    pub space: plenka_filmscan::color::Space,
     pub compression: tiff::Compression,
 }
 
@@ -178,7 +178,7 @@ pub fn write_linear_dng(p: Planes<'_>, exposure: f32, xmp: Option<&[u8]>, c: tif
 mod tests {
     use super::*;
     use crate::testutil::tmp_dir;
-    use filmscan::frames::{Detection, Rect};
+    use plenka_filmscan::frames::{Detection, Rect};
 
     #[test]
     fn positives_in_each_format() {
@@ -189,18 +189,18 @@ mod tests {
         let gray = vec![ramp.clone()];
         let read = |name: &str| tiff::read(&d.join(name)).unwrap();
 
-        write_planes(Planes { data: &rgb, width: w, height: h, dpi: 300 }, Encoding { format: OutFormat::Tiff, depth: 8, quality: 90, space: filmscan::color::Space::Srgb, compression: tiff::Compression::default() }, None, &d.join("rgb8.tiff")).unwrap();
+        write_planes(Planes { data: &rgb, width: w, height: h, dpi: 300 }, Encoding { format: OutFormat::Tiff, depth: 8, quality: 90, space: plenka_filmscan::color::Space::Srgb, compression: tiff::Compression::default() }, None, &d.join("rgb8.tiff")).unwrap();
         let img = read("rgb8.tiff");
         assert_eq!((img.width, img.height, img.color, img.resolution), (4, 3, ColorFormat::Rgb24, 300));
         assert_eq!(&img.data[3..6], &[23, 128, 255], "quantized, clipped at 1");
 
-        write_planes(Planes { data: &gray, width: w, height: h, dpi: 300 }, Encoding { format: OutFormat::Tiff, depth: 16, quality: 90, space: filmscan::color::Space::Srgb, compression: tiff::Compression::default() }, None, &d.join("gray16.tiff")).unwrap();
+        write_planes(Planes { data: &gray, width: w, height: h, dpi: 300 }, Encoding { format: OutFormat::Tiff, depth: 16, quality: 90, space: plenka_filmscan::color::Space::Srgb, compression: tiff::Compression::default() }, None, &d.join("gray16.tiff")).unwrap();
         let img = read("gray16.tiff");
         assert_eq!(img.color, ColorFormat::Gray16);
         assert_eq!(u16::from_le_bytes([img.data[22], img.data[23]]), 65535);
 
         for (planes, name) in [(&gray, "gray.jpg"), (&rgb, "rgb.jpg")] {
-            write_planes(Planes { data: planes, width: w, height: h, dpi: 300 }, Encoding { format: OutFormat::Jpeg, depth: 16, quality: 90, space: filmscan::color::Space::Srgb, compression: tiff::Compression::default() }, None, &d.join(name)).unwrap();
+            write_planes(Planes { data: planes, width: w, height: h, dpi: 300 }, Encoding { format: OutFormat::Jpeg, depth: 16, quality: 90, space: plenka_filmscan::color::Space::Srgb, compression: tiff::Compression::default() }, None, &d.join(name)).unwrap();
             let b = std::fs::read(d.join(name)).unwrap();
             assert_eq!((&b[..2], &b[b.len() - 2..]), (&[0xFF, 0xD8][..], &[0xFF, 0xD9][..]), "{name}");
             assert!(b.windows(11).any(|x| x == b"ICC_PROFILE"), "{name}: ICC profile");
@@ -218,7 +218,7 @@ mod tests {
         let det = Detection {
             strips: vec![Rect { x: 0, y: 0, width: 20, height: 10 }],
             frames: vec![Rect { x: 2, y: 2, width: 12, height: 6 }],
-            fits: vec![filmscan::frames::Fit::Found],
+            fits: vec![plenka_filmscan::frames::Fit::Found],
             base_levels: vec![0.9],
         };
         write_annotated(&img, &det, &d.join("a.tiff")).unwrap();

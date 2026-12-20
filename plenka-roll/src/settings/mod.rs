@@ -305,7 +305,7 @@ pub struct ConvertArgs {
     /// `frame-size` in plenka.toml): the picture size for the crop when the
     /// roll cannot measure it.
     #[arg(skip)]
-    pub frame_size: Option<filmscan::frames::FrameSize>,
+    pub frame_size: Option<plenka_filmscan::frames::FrameSize>,
     /// Negatives or slides (`convert --film`, scan-frames', or `film` in
     /// plenka.toml).
     #[arg(skip)]
@@ -553,7 +553,7 @@ pub struct DetectArgs {
     /// film). Splits touching frames, keeps blank ones (numbering), sets the
     /// width; with --convert, the picture size for the crop
     #[arg(long, value_parser = parse_frame_size, help_heading = "Detection")]
-    pub frame_size: Option<filmscan::frames::FrameSize>,
+    pub frame_size: Option<plenka_filmscan::frames::FrameSize>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
@@ -630,11 +630,11 @@ pub enum ColorSpaceArg {
 }
 
 impl ColorSpaceArg {
-    pub fn space(self) -> filmscan::color::Space {
+    pub fn space(self) -> plenka_filmscan::color::Space {
         match self {
-            ColorSpaceArg::Srgb => filmscan::color::Space::Srgb,
-            ColorSpaceArg::AdobeRgb => filmscan::color::Space::AdobeRgb,
-            ColorSpaceArg::Prophoto => filmscan::color::Space::ProPhoto,
+            ColorSpaceArg::Srgb => plenka_filmscan::color::Space::Srgb,
+            ColorSpaceArg::AdobeRgb => plenka_filmscan::color::Space::AdobeRgb,
+            ColorSpaceArg::Prophoto => plenka_filmscan::color::Space::ProPhoto,
         }
     }
 }

@@ -86,7 +86,7 @@ pub(super) fn turned(r: AreaMm, (wmm, hmm): (f64, f64)) -> AreaMm {
 /// common ratio or film format it is within 1 % of: "1.50:1 ~3:2".
 pub(super) fn proportion(w: f64, h: f64) -> String {
     let k = w.max(h) / w.min(h).max(1e-9);
-    let named = RATIOS.iter().copied().chain(filmscan::frames::FRAME_SIZES.iter().map(|f| f.0)).find(|n| settings::parse_ratio(n).ok().and_then(|r| r.value()).is_some_and(|v| (v / k - 1.0).abs() < 0.01));
+    let named = RATIOS.iter().copied().chain(plenka_filmscan::frames::FRAME_SIZES.iter().map(|f| f.0)).find(|n| settings::parse_ratio(n).ok().and_then(|r| r.value()).is_some_and(|v| (v / k - 1.0).abs() < 0.01));
     match named {
         Some(n) => format!("{k:.2}:1 ~{n}"),
         None => format!("{k:.2}:1"),
@@ -248,7 +248,7 @@ impl App {
                         item(ui, f, format!("{f} ({})", tr!("the roll's format")));
                     }
                     ui.separator();
-                    for (name, along, across, _) in filmscan::frames::FRAME_SIZES {
+                    for (name, along, across, _) in plenka_filmscan::frames::FRAME_SIZES {
                         item(ui, name, format!("{name}  {:.2}", along.max(*across) / along.min(*across)));
                     }
                     ui.separator();

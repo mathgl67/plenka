@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! filmscan: hardware-independent film scan processing.
+//! plenka-filmscan: hardware-independent film scan processing.
 //!
 //! - [`color`]: output color spaces (sRGB, Adobe RGB, ProPhoto).
 //! - [`deskew`]: straightening a frame scanned askew.

@@ -8,7 +8,7 @@
 use crate::imageops::reduce;
 use crate::progress::Report;
 use anyhow::{bail, Context, Result};
-use filmscan::resize::resample;
+use plenka_filmscan::resize::resample;
 use plenka_epson::esci::job::{ColorFormat, Image, Progress, ScanRequest};
 use plenka_epson::hostbase::firmware::Firmware;
 use plenka_epson::hostbase::{job, HostBase};

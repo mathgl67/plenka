@@ -16,7 +16,7 @@ Pour les compiler depuis les sources (Rust 1.96 ou plus récent),
 installez-les depuis crates.io :
 
 ```sh
-cargo install plenka plenka-gui
+cargo install plenka-cli plenka-gui
 ```
 
 ou compilez un dépôt cloné :

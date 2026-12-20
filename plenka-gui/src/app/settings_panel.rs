@@ -120,7 +120,7 @@ fn films() -> Vec<&'static str> {
     vec!["negative", "slide"]
 }
 fn frame_sizes() -> Vec<&'static str> {
-    std::iter::once("auto").chain(filmscan::frames::FRAME_SIZES.iter().map(|f| f.0)).collect()
+    std::iter::once("auto").chain(plenka_filmscan::frames::FRAME_SIZES.iter().map(|f| f.0)).collect()
 }
 fn black(s: &str) -> Result<(), String> {
     settings::parse_black(s).map(|_| ())

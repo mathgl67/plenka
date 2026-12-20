@@ -374,7 +374,7 @@ fn a_picture_set_by_hand() {
     let size = |n: u32| tiff::read(&positive(&d, &out, n)).map(|i| (i.width, i.height)).unwrap();
     assert_eq!((size(1), size(2)), ((120, 80), (47, 38)));
     // Within the scan.
-    let rect = |x, y, width, height| Some(filmscan::frames::Rect { x, y, width, height });
+    let rect = |x, y, width, height| Some(plenka_filmscan::frames::Rect { x, y, width, height });
     assert_eq!(manual_picture(&args(&["--picture", "0.1,0.1,0.5,0.4"]), (120, 80), 2400.0), rect(9, 9, 47, 38));
     assert_eq!(manual_picture(&args(&["--picture", "1,0.5,5,5"]), (120, 80), 2400.0), rect(94, 47, 26, 33));
     assert_eq!(manual_picture(&args(&[]), (120, 80), 2400.0), None);
@@ -538,8 +538,8 @@ fn a_preview_matches_the_full_render_reduced() {
     let (m, proxy) = measure_with_proxy(&f, &a, 150, &Stderr).unwrap();
     let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
     let full = render(load_frame(&f, &a, None, roll.picture(&m), &Stderr).unwrap(), roll.of_frame(0), roll.rotations[0], Need::DISPLAY, &a, 1, &Stderr).unwrap();
-    let space = filmscan::color::Space::Srgb;
-    let (reduced, rw, rh) = filmscan::resize::reduce(full.planes.as_ref().unwrap(), full.width, full.height, 150, space);
+    let space = plenka_filmscan::color::Space::Srgb;
+    let (reduced, rw, rh) = plenka_filmscan::resize::reduce(full.planes.as_ref().unwrap(), full.width, full.height, 150, space);
     let preview = render(proxy.frame(roll.picture(&m)), roll.of_frame(0), roll.rotations[0], Need::DISPLAY, &a, 1, &Stderr).unwrap();
     assert_eq!((preview.width, preview.height), (rw, rh));
     assert_eq!((rw, rh), (100, 150));
@@ -784,11 +784,11 @@ fn a_preview_cut_to_the_picture() {
     let all = proxy.frame(None);
     assert_eq!((all.img.width, all.img.height, all.img.resolution), (100, 50, 600));
     // The picture in the scan's pixels, a quarter of them here.
-    let cut = proxy.frame(Some(filmscan::frames::Rect { x: 40, y: 20, width: 200, height: 100 }));
+    let cut = proxy.frame(Some(plenka_filmscan::frames::Rect { x: 40, y: 20, width: 200, height: 100 }));
     assert_eq!((cut.img.width, cut.img.height), (50, 25));
     assert!((cut.planes[0][0] - 0.1).abs() < 0.02, "{}", cut.planes[0][0]);
     // A picture smaller than a reduced pixel, or past the edge: never empty.
-    let tiny = proxy.frame(Some(filmscan::frames::Rect { x: 399, y: 199, width: 1, height: 1 }));
+    let tiny = proxy.frame(Some(plenka_filmscan::frames::Rect { x: 399, y: 199, width: 1, height: 1 }));
     assert!(tiny.img.width >= 1 && tiny.img.height >= 1 && tiny.planes[0].len() == (tiny.img.width * tiny.img.height) as usize);
 }
 
@@ -850,8 +850,8 @@ fn orientation_on_the_sample_rolls() {
             eprintln!("skipped (no sample): {dir}");
             continue;
         };
-        let sides: Vec<_> = frames.iter().map(|(p, w, h)| filmscan::orient::side_cues(&p.iter().map(|p| &p[..]).collect::<Vec<_>>(), *w, *h)).collect();
-        let o = filmscan::orient::orient(&sides, mirror);
+        let sides: Vec<_> = frames.iter().map(|(p, w, h)| plenka_filmscan::orient::side_cues(&p.iter().map(|p| &p[..]).collect::<Vec<_>>(), *w, *h)).collect();
+        let o = plenka_filmscan::orient::orient(&sides, mirror);
         let got: Vec<u16> = o.frames.iter().map(|s| s.rotation()).collect();
         let ok = got.iter().zip(truth).filter(|(g, t)| g == t).count();
         let wrong: Vec<String> = got.iter().zip(truth).enumerate().filter(|(_, (g, t))| g != t).map(|(i, (g, t))| format!("{}: {g} not {t}", i + 1)).collect();

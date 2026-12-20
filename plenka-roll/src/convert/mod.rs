@@ -66,7 +66,7 @@ pub struct RollFrame {
 /// RGB for color ones.
 ///
 /// The frames are analysed together (film base, end points, per-channel
-/// contrast, exposure: see [`filmscan::negative::Collector`]) so the whole
+/// contrast, exposure: see [`plenka_filmscan::negative::Collector`]) so the whole
 /// roll gets one rendering, like prints made at one enlarger setting; with
 /// `--per-frame`, each frame gets its own. A roll is read twice: once to
 /// measure ([`measure_frame`], then [`analyse_roll`]), once to render
@@ -90,7 +90,7 @@ pub fn convert_roll(frames: &[RollFrame], a: &ConvertArgs, r: &dyn Report) -> Re
     let mut tiles: Vec<contact::Tile> = Vec::new();
     // Render frame `i` (once for each color space its outputs use) and
     // write its outputs; the dust `--dust` found.
-    let mut finish = |i: usize, frame: Loaded, an: &filmscan::negative::Analysis, rotation: u16| -> Result<Option<Dirt>> {
+    let mut finish = |i: usize, frame: Loaded, an: &plenka_filmscan::negative::Analysis, rotation: u16| -> Result<Option<Dirt>> {
         let start = Instant::now();
         let f = &frames[i];
         let number = frame_number(&f.input, i);

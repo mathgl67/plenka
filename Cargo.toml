@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["plenka-epson", "plenka-cli", "plenka-gui", "plenka-roll", "filmscan"]
+members = ["plenka-epson", "plenka-cli", "plenka-gui", "plenka-roll", "plenka-filmscan"]
 
 [workspace.package]
 version = "0.2.0"
@@ -13,7 +13,7 @@ homepage = "https://mathgl67.github.io/plenka/"
 
 [workspace.dependencies]
 plenka-epson = { path = "plenka-epson", version = "0.2.0" }
-filmscan = { path = "filmscan", version = "0.2.0" }
+plenka-filmscan = { path = "plenka-filmscan", version = "0.2.0" }
 plenka-roll = { path = "plenka-roll", version = "0.2.0" }
 anyhow = "1"
 thiserror = "2"

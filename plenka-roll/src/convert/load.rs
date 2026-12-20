@@ -28,10 +28,10 @@ pub struct Loaded {
     /// How dusty the frame is, when the infrared pass was measured here.
     pub dirt: Option<Dirt>,
     /// The borders found around the picture (`--crop auto`).
-    pub borders: Option<filmscan::crop::Borders>,
+    pub borders: Option<plenka_filmscan::crop::Borders>,
     /// The lean corrected (`--deskew auto`).
-    pub skew: Option<filmscan::deskew::Skew>,
-    /// How sharp the scan is ([`filmscan::focus::score`] of its green or
+    pub skew: Option<plenka_filmscan::deskew::Skew>,
+    /// How sharp the scan is ([`plenka_filmscan::focus::score`] of its green or
     /// gray plane, its middle half, before it is straightened).
     pub focus: Option<f32>,
 }
@@ -41,7 +41,7 @@ pub struct Loaded {
 /// can repair them without detecting again.
 /// With `--crop auto`, the frame is cut to `picture` (the roll's
 /// placement), or else to the borders found on it alone.
-pub fn load_frame(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, picture: Option<filmscan::frames::Rect>, r: &dyn Report) -> Result<Loaded> {
+pub fn load_frame(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, picture: Option<plenka_filmscan::frames::Rect>, r: &dyn Report) -> Result<Loaded> {
     Ok(crop_loaded(load_straight(f, a, mask, r)?, a, picture))
 }
 
@@ -55,56 +55,56 @@ pub(super) fn load_straight(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>,
     let black = a.black.unwrap_or([0.0; 3]);
     let black = if frame.planes.len() == 1 { &[0.0f32][..] } else { &black[..] };
     let film = match a.film {
-        RollFilm::Negative => filmscan::frames::Film::Negative,
-        RollFilm::Slide => filmscan::frames::Film::Positive,
+        RollFilm::Negative => plenka_filmscan::frames::Film::Negative,
+        RollFilm::Slide => plenka_filmscan::frames::Film::Positive,
     };
     // Before the straightening, whose interpolation softens the frames it
     // turns only.
-    frame.focus = filmscan::focus::score(&frame.planes[frame.planes.len() / 2], w, h, 4).map(|s| s.0 as f32);
+    frame.focus = plenka_filmscan::focus::score(&frame.planes[frame.planes.len() / 2], w, h, 4).map(|s| s.0 as f32);
     if a.deskew == CropArg::Auto {
         let dpi = frame.img.resolution as f64;
-        let skew = filmscan::deskew::measure(&refs(&frame.planes), w, h, dpi, black, film);
+        let skew = plenka_filmscan::deskew::measure(&refs(&frame.planes), w, h, dpi, black, film);
         if !skew.is_straight() {
-            frame.planes = frame.planes.par_iter().map(|p| filmscan::deskew::straighten(p, w, h, skew)).collect();
+            frame.planes = frame.planes.par_iter().map(|p| plenka_filmscan::deskew::straighten(p, w, h, skew)).collect();
             frame.skew = Some(skew);
         }
         check(r)?;
     }
     if a.crop == CropArg::Auto {
-        frame.borders = Some(filmscan::crop::borders(&refs(&frame.planes), w, h, frame.img.resolution as f64, black, film));
+        frame.borders = Some(plenka_filmscan::crop::borders(&refs(&frame.planes), w, h, frame.img.resolution as f64, black, film));
     }
     Ok(frame)
 }
 
 /// `frame` cut to the picture set by hand (`--picture`), else to `picture`
 /// (`--crop auto`), or to the borders found on it alone.
-pub(super) fn crop_loaded(mut frame: Loaded, a: &ConvertArgs, picture: Option<filmscan::frames::Rect>) -> Loaded {
+pub(super) fn crop_loaded(mut frame: Loaded, a: &ConvertArgs, picture: Option<plenka_filmscan::frames::Rect>) -> Loaded {
     let (w, h) = (frame.img.width as usize, frame.img.height as usize);
     let r = match (manual_picture(a, (w, h), frame.img.resolution as f64), a.crop, frame.borders) {
         (Some(r), _, _) => r,
         (None, CropArg::Auto, Some(b)) => picture.unwrap_or_else(|| b.place(picture_size(&[], a))),
-        _ => filmscan::frames::Rect { x: 0, y: 0, width: w, height: h },
+        _ => plenka_filmscan::frames::Rect { x: 0, y: 0, width: w, height: h },
     };
     let r = framed(r, a);
     if (r.width, r.height) != (w, h) {
-        frame.planes = frame.planes.par_iter().map(|p| filmscan::crop::crop_plane(p, w, r)).collect();
+        frame.planes = frame.planes.par_iter().map(|p| plenka_filmscan::crop::crop_plane(p, w, r)).collect();
         (frame.img.width, frame.img.height) = (r.width as u32, r.height as u32);
     }
     frame
 }
 
 /// `r` cut to `--ratio` about its center.
-pub fn framed(r: filmscan::frames::Rect, a: &ConvertArgs) -> filmscan::frames::Rect {
-    a.ratio.value().map_or(r, |k| filmscan::crop::fit_ratio(r, k))
+pub fn framed(r: plenka_filmscan::frames::Rect, a: &ConvertArgs) -> plenka_filmscan::frames::Rect {
+    a.ratio.value().map_or(r, |k| plenka_filmscan::crop::fit_ratio(r, k))
 }
 
 /// The picture set by hand (`--picture`, mm), in the pixels of a scan of
 /// `size` at `dpi`, within it.
-pub fn manual_picture(a: &ConvertArgs, (w, h): (usize, usize), dpi: f64) -> Option<filmscan::frames::Rect> {
+pub fn manual_picture(a: &ConvertArgs, (w, h): (usize, usize), dpi: f64) -> Option<plenka_filmscan::frames::Rect> {
     let (l, t, pw, ph) = a.picture?;
     let px = |mm: f64| (mm / 25.4 * dpi).round().max(0.0) as usize;
     let (x, y) = (px(l).min(w.saturating_sub(1)), px(t).min(h.saturating_sub(1)));
-    Some(filmscan::frames::Rect { x, y, width: px(pw).clamp(1, w - x), height: px(ph).clamp(1, h - y) })
+    Some(plenka_filmscan::frames::Rect { x, y, width: px(pw).clamp(1, w - x), height: px(ph).clamp(1, h - y) })
 }
 
 /// A frame reduced for previews: cleaned and straightened, not cropped;
@@ -134,19 +134,19 @@ impl Proxy {
     /// `long_edge` pixels.
     pub(super) fn new(frame: &Loaded, long_edge: usize) -> Proxy {
         let (w, h) = (frame.img.width as usize, frame.img.height as usize);
-        let (nw, nh) = filmscan::resize::fit(w, h, long_edge);
-        let planes = frame.planes.iter().map(|p| if (nw, nh) == (w, h) { p.clone() } else { filmscan::resize::resample(p, w, h, nw, nh) }).collect();
+        let (nw, nh) = plenka_filmscan::resize::fit(w, h, long_edge);
+        let planes = frame.planes.iter().map(|p| if (nw, nh) == (w, h) { p.clone() } else { plenka_filmscan::resize::resample(p, w, h, nw, nh) }).collect();
         Proxy { planes, width: nw, height: nh, full: (w, h), resolution: frame.img.resolution }
     }
 
     /// A copy reduced to a long edge of `long_edge` pixels (from this
     /// one's; itself if it is no larger).
     pub fn reduced(&self, long_edge: usize) -> Proxy {
-        let (nw, nh) = filmscan::resize::fit(self.width, self.height, long_edge);
+        let (nw, nh) = plenka_filmscan::resize::fit(self.width, self.height, long_edge);
         if (nw, nh) == (self.width, self.height) {
             return self.clone();
         }
-        let planes = self.planes.iter().map(|p| filmscan::resize::resample(p, self.width, self.height, nw, nh)).collect();
+        let planes = self.planes.iter().map(|p| plenka_filmscan::resize::resample(p, self.width, self.height, nw, nh)).collect();
         Proxy { planes, width: nw, height: nh, ..*self }
     }
 
@@ -158,12 +158,12 @@ impl Proxy {
     /// Where the picture lies in the scan's pixels: set by hand in `a`
     /// (`--picture`), else the roll's placement; cut to `--ratio`. `None`:
     /// the whole scan.
-    pub fn picture(&self, a: &ConvertArgs, roll: &RollAnalysis, m: &Measured) -> Option<filmscan::frames::Rect> {
+    pub fn picture(&self, a: &ConvertArgs, roll: &RollAnalysis, m: &Measured) -> Option<plenka_filmscan::frames::Rect> {
         let found = manual_picture(a, self.full, self.resolution as f64).or_else(|| roll.picture(m));
         if found.is_none() && a.ratio == crate::settings::Ratio::Free {
             return None;
         }
-        let whole = filmscan::frames::Rect { x: 0, y: 0, width: self.full.0, height: self.full.1 };
+        let whole = plenka_filmscan::frames::Rect { x: 0, y: 0, width: self.full.0, height: self.full.1 };
         Some(framed(found.unwrap_or(whole), a))
     }
 
@@ -177,7 +177,7 @@ impl Proxy {
     /// Its resolution is the reduced one, so that what is set in
     /// micrometres on the film (grain, sharpening, local tone) looks the
     /// same as on the full render.
-    pub fn frame(&self, picture: Option<filmscan::frames::Rect>) -> Loaded {
+    pub fn frame(&self, picture: Option<plenka_filmscan::frames::Rect>) -> Loaded {
         let s = self.width as f64 / self.full.0 as f64;
         let (mut planes, mut w, mut h) = (self.planes.clone(), self.width, self.height);
         if let Some(r) = picture {
@@ -186,8 +186,8 @@ impl Proxy {
             // picture against its far edge.
             let (x0, y0) = (at(r.x, w - 1), at(r.y, h - 1));
             let (x1, y1) = (at(r.x + r.width, w).max(x0 + 1), at(r.y + r.height, h).max(y0 + 1));
-            let cut = filmscan::frames::Rect { x: x0, y: y0, width: x1.min(w) - x0, height: y1.min(h) - y0 };
-            planes = planes.iter().map(|p| filmscan::crop::crop_plane(p, w, cut)).collect();
+            let cut = plenka_filmscan::frames::Rect { x: x0, y: y0, width: x1.min(w) - x0, height: y1.min(h) - y0 };
+            planes = planes.iter().map(|p| plenka_filmscan::crop::crop_plane(p, w, cut)).collect();
             (w, h) = (cut.width, cut.height);
         }
         let resolution = ((self.resolution as f64 * s).round() as u32).max(1);
@@ -260,7 +260,7 @@ fn load_whole(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, r: &dyn Repor
         }
     };
     let [r, g, b] = &mut planes[..] else { unreachable!() };
-    filmscan::ice::repair(&mut [r, g, b], w, h, &mask);
+    plenka_filmscan::ice::repair(&mut [r, g, b], w, h, &mask);
     Ok(Loaded { img, planes, mask: Some(mask), dirt, borders: None, skew: None, focus: None })
 }
 

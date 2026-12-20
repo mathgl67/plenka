@@ -37,20 +37,20 @@ impl Dirt {
 }
 
 /// Infrared cleaning settings.
-fn ice_params(a: &ConvertArgs) -> filmscan::ice::IceParams {
-    filmscan::ice::IceParams { max_width_mm: a.ice_width, threshold: a.ice_threshold, ..Default::default() }
+fn ice_params(a: &ConvertArgs) -> plenka_filmscan::ice::IceParams {
+    plenka_filmscan::ice::IceParams { max_width_mm: a.ice_width, threshold: a.ice_threshold, ..Default::default() }
 }
 
 /// Defects found in the infrared pass `ir` of a color scan whose linear
 /// planes are `planes`.
-pub fn infrared_defects(img: &Image, planes: &[Vec<f32>], ir: &Image, a: &ConvertArgs) -> Result<filmscan::ice::IceReport> {
+pub fn infrared_defects(img: &Image, planes: &[Vec<f32>], ir: &Image, a: &ConvertArgs) -> Result<plenka_filmscan::ice::IceReport> {
     let (w, h) = (img.width as usize, img.height as usize);
     if (ir.width, ir.height) != (img.width, img.height) {
         bail!("infrared is {}x{}, image {}x{}", ir.width, ir.height, img.width, img.height);
     }
     let p = ice_params(a);
     let vis: Vec<f32> = (0..w * h).map(|i| (planes[0][i] + planes[1][i] + planes[2][i]) / 3.0).collect();
-    Ok(filmscan::ice::defect_mask(&plane(ir, 0), &vis, w, h, img.resolution as f64, &p))
+    Ok(plenka_filmscan::ice::defect_mask(&plane(ir, 0), &vis, w, h, img.resolution as f64, &p))
 }
 
 /// Print the frames over the dust thresholds; `rescan(i)` gives the command
@@ -70,11 +70,11 @@ pub fn report_dirt(dirt: &[(usize, String, Dirt)], a: &ConvertArgs, rescan: &dyn
 }
 
 /// `--dust` on a gray positive: the specks removed, reported.
-pub fn run_dust(gray: &mut filmscan::frames::Gray, a: &DustArgs, r: &dyn Report) -> filmscan::dust::DustReport {
+pub fn run_dust(gray: &mut plenka_filmscan::frames::Gray, a: &DustArgs, r: &dyn Report) -> plenka_filmscan::dust::DustReport {
     let start = Instant::now();
-    let rep = filmscan::dust::remove_dust(
+    let rep = plenka_filmscan::dust::remove_dust(
         gray,
-        &filmscan::dust::DustParams {
+        &plenka_filmscan::dust::DustParams {
             max_size_mm: a.dust_size,
             strength: a.dust_strength,
             grow: a.dust_strength / 2.0,

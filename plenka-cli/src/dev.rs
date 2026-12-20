@@ -93,13 +93,13 @@ pub(crate) fn probe_on(port: &mut dyn Probe, wait: Duration, out: &mut dyn Write
     Ok(())
 }
 
-/// [`filmscan::focus::score`] of the first channel, over the central 90%
+/// [`plenka_filmscan::focus::score`] of the first channel, over the central 90%
 /// of the image. `None` for an image too small to measure.
 pub(crate) fn sharpness(img: &plenka_epson::esci::job::Image) -> Option<(f64, f64)> {
     let (w, h) = (img.width as usize, img.height as usize);
     let spp = img.color.samples_per_pixel() as usize;
     let plane: Vec<f32> = (0..w * h).map(|i| plenka_roll::imageops::sample(img, i * spp)).collect();
-    filmscan::focus::score(&plane, w, h, 20)
+    plenka_filmscan::focus::score(&plane, w, h, 20)
 }
 
 pub(crate) fn describe(b: &[u8]) -> &'static str {

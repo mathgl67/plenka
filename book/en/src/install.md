@@ -16,7 +16,7 @@ To build them from the sources instead (Rust 1.96 or later), install
 them from crates.io:
 
 ```sh
-cargo install plenka plenka-gui
+cargo install plenka-cli plenka-gui
 ```
 
 or build a checkout:

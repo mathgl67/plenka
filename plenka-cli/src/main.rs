@@ -68,7 +68,7 @@ enum Command {
         /// along x across the film): the picture size for --crop when the
         /// roll has too few frames to measure it
         #[arg(long, value_parser = settings::parse_frame_size, help_heading = "Geometry")]
-        frame_size: Option<filmscan::frames::FrameSize>,
+        frame_size: Option<plenka_filmscan::frames::FrameSize>,
         /// The film: negative, inverted, or slide, only exposed (default:
         /// `film` in plenka.toml, else negative)
         #[arg(long, value_enum)]

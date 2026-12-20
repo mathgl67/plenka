@@ -12,21 +12,21 @@ pub fn shell_quote(s: &str) -> String {
     if !s.is_empty() && s.chars().all(plain) { s.to_string() } else { format!("'{}'", s.replace('\'', "'\\''")) }
 }
 
-pub fn parse_frame_size(s: &str) -> std::result::Result<filmscan::frames::FrameSize, String> {
-    filmscan::frames::FrameSize::parse(s)
+pub fn parse_frame_size(s: &str) -> std::result::Result<plenka_filmscan::frames::FrameSize, String> {
+    plenka_filmscan::frames::FrameSize::parse(s)
 }
 
 /// `--ratio`: `free` (or `none`), a film format of
-/// [`filmscan::frames::FRAME_SIZES`], `W:H` (or `WxH`, a frame size in mm)
+/// [`plenka_filmscan::frames::FRAME_SIZES`], `W:H` (or `WxH`, a frame size in mm)
 /// or a number; either way round.
 pub fn parse_ratio(s: &str) -> std::result::Result<Ratio, String> {
     let t = s.trim();
     if t.eq_ignore_ascii_case("free") || t.eq_ignore_ascii_case("none") {
         return Ok(Ratio::Free);
     }
-    let names: Vec<&str> = filmscan::frames::FRAME_SIZES.iter().map(|f| f.0).collect();
+    let names: Vec<&str> = plenka_filmscan::frames::FRAME_SIZES.iter().map(|f| f.0).collect();
     let err = || format!("ratio: free, a film format ({}), W:H such as 3:2, or a number such as 1.5", names.join(", "));
-    let (a, b) = if let Some(&(_, along, across, _)) = filmscan::frames::FRAME_SIZES.iter().find(|f| f.0.eq_ignore_ascii_case(t)) {
+    let (a, b) = if let Some(&(_, along, across, _)) = plenka_filmscan::frames::FRAME_SIZES.iter().find(|f| f.0.eq_ignore_ascii_case(t)) {
         (along, across)
     } else if let Some((w, h)) = t.split_once([':', 'x', 'X']) {
         (w.trim().parse().map_err(|_| err())?, h.trim().parse().map_err(|_| err())?)

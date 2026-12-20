@@ -135,8 +135,8 @@ fn gamma_curve(gamma: f64) -> Vec<u8> {
 }
 
 /// The RGB profile of an output color space.
-pub fn rgb(space: filmscan::color::Space) -> Vec<u8> {
-    use filmscan::color::Space;
+pub fn rgb(space: plenka_filmscan::color::Space) -> Vec<u8> {
+    use plenka_filmscan::color::Space;
     let name = match space {
         Space::Srgb => return srgb(),
         Space::AdobeRgb => "Adobe RGB (1998) compatible (plenka)",
@@ -179,7 +179,7 @@ mod tests {
 
     #[test]
     fn well_formed() {
-        use filmscan::color::Space;
+        use plenka_filmscan::color::Space;
         for p in [srgb(), gray_srgb(), rgb(Space::AdobeRgb), rgb(Space::ProPhoto)] {
             assert_eq!(u32::from_be_bytes(p[0..4].try_into().unwrap()) as usize, p.len());
             assert_eq!(&p[36..40], b"acsp");
