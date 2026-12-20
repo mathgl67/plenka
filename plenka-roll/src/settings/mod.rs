@@ -316,7 +316,8 @@ pub struct ConvertArgs {
     #[arg(skip)]
     pub film: RollFilm,
     /// 0..1: soften the luminance grain (edge-preserving, set from the
-    /// grain measured on each frame; grain is softened, not removed)
+    /// grain measured on each frame at each level; grain is softened, not
+    /// removed)
     #[arg(long, default_value_t = 0.0, value_parser = fraction_f32, help_heading = "Sharpness")]
     pub grain: f32,
     /// 0..1: remove the color speckle of color film grain (the color is

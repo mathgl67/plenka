@@ -141,7 +141,7 @@ Every option below is also a setting of the interface and a key of
 | `--sharpen <amount>` | 0.5 | unsharp mask on the luminance (no color fringes): `0` off, `1` the detail doubled. Not on DNG |
 | `--sharpen-radius <µm>` | 10 | radius on the film, so a setting looks the same at any resolution (the V850 resolves about 10 µm) |
 | `--sharpen-threshold` | 0.01 | detail fainter than this is not sharpened, which spares fine grain and noise |
-| `--grain 0..1` | 0 | softens the luminance grain, edge-preserving, set from the grain measured on each frame; `0.5` softens, `1` starts to look smooth |
+| `--grain 0..1` | 0 | softens the luminance grain, edge-preserving, set from the grain measured on each frame at each level (shadows, midtones, highlights); `0.5` softens, `1` starts to look smooth |
 | `--color-noise 0..1` | 1 | color film: removes the colored speckle of the grain, the color smoothed along the picture's edges, the luminance untouched |
 
 ### Cleaning

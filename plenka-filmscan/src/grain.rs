@@ -14,6 +14,15 @@
 //!   and the result is blended in by the strength: grain is part of film,
 //!   so it is softened rather than removed.
 //!
+//! Grain is not as strong at every level: on a positive it may peak in the
+//! midtones, or in the shadows. Its standard deviation is measured per
+//! level of the frame's luminance ([`grain_profile`]), and the luminance
+//! is filtered through a transform that makes it the same everywhere
+//! ([`Stabiliser`]: the generalized Anscombe transform's idea, as
+//! darktable's profiled denoise and LightCraft's denoiser use it, with the
+//! profile measured on the frame), so that one edge threshold fits every
+//! level: fine detail in quiet shadows stays, grain in busy midtones goes.
+//!
 //! Radii are given on the film, in µm, so a setting looks the same at any
 //! scan resolution.
 
@@ -31,6 +40,18 @@ const GRAIN_RADIUS_UM: f64 = 20.0;
 const GRAIN_EDGE: f32 = 2.5;
 /// Edge threshold of the color filter's guide (luminance), squared.
 const COLOR_EPS: f32 = 0.02 * 0.02;
+/// Luminance levels of the grain profile, over 0..1.
+const LEVELS: usize = 16;
+/// Fewest samples a level needs to be measured; others take their
+/// neighbours'.
+const LEVEL_SAMPLES: usize = 500;
+/// A level's grain is taken as at least this share of the frame's: clipped
+/// whites (or blacks) have none, and would be stretched without end.
+const LEVEL_FLOOR: f32 = 0.25;
+/// The least grain a level is taken to have (of the 0..1 range).
+const MIN_SIGMA: f32 = 1e-5;
+/// Steps of the stabilising transform's table over 0..1.
+const TABLE: usize = 1024;
 
 fn radius(um: f64, dpi: f64) -> usize {
     ((um / (25_400.0 / dpi.max(1.0))).round() as usize).max(1)
@@ -52,6 +73,78 @@ pub fn grain_level(y: &[f32], w: usize, h: usize) -> f32 {
     *median / 0.674 / (8.0f32 / 9.0).sqrt()
 }
 
+/// The grain's standard deviation at each of [`LEVELS`] levels of `y`
+/// (level `i` centred on `(i + 0.5) / LEVELS`), measured as
+/// [`grain_level`] is, the pixels sorted by their 3 x 3 mean; smoothed
+/// across the levels, at least [`LEVEL_FLOOR`] of the whole frame's.
+pub fn grain_profile(y: &[f32], w: usize, h: usize) -> [f32; LEVELS] {
+    let whole = grain_level(y, w, h);
+    let m = box_mean(y, w, h, 1);
+    let step = (y.len() / 1_000_000).max(1);
+    let mut by_level: Vec<Vec<f32>> = vec![Vec::new(); LEVELS];
+    for (a, b) in y.iter().zip(&m).step_by(step) {
+        by_level[((b.clamp(0.0, 1.0) * LEVELS as f32) as usize).min(LEVELS - 1)].push((a - b).abs());
+    }
+    let measured: Vec<Option<f32>> = by_level
+        .iter_mut()
+        .map(|d| {
+            (d.len() >= LEVEL_SAMPLES).then(|| {
+                let mid = d.len() / 2;
+                let (_, median, _) = d.select_nth_unstable_by(mid, |a, b| a.total_cmp(b));
+                *median / 0.674 / (8.0f32 / 9.0).sqrt()
+            })
+        })
+        .collect();
+    // Unmeasured levels take the nearest measured one's (the lower first).
+    let filled: Vec<f32> = (0..LEVELS)
+        .map(|i| (0..LEVELS).flat_map(|k| [i.checked_sub(k), Some(i + k)]).flatten().filter(|&j| j < LEVELS).find_map(|j| measured[j]).unwrap_or(whole))
+        .collect();
+    let floor = LEVEL_FLOOR * whole;
+    std::array::from_fn(|i| {
+        let (a, b) = (filled[i.saturating_sub(1)], filled[(i + 1).min(LEVELS - 1)]);
+        (0.25 * a + 0.5 * filled[i] + 0.25 * b).max(floor).max(MIN_SIGMA)
+    })
+}
+
+/// The transform `f(y) = ∫ dy / σ(y)` of a grain profile `σ`: the grain is
+/// about 1 standard deviation everywhere in `f`. Tabulated over 0..1 (σ
+/// interpolated between the levels' centres), linear past the ends.
+pub struct Stabiliser {
+    /// `f` at `k / TABLE`, rising.
+    f: Vec<f32>,
+}
+
+impl Stabiliser {
+    pub fn new(profile: &[f32; LEVELS]) -> Self {
+        let sigma = |y: f32| {
+            let x = (y * LEVELS as f32 - 0.5).clamp(0.0, (LEVELS - 1) as f32);
+            let i = (x as usize).min(LEVELS - 2);
+            profile[i] + (x - i as f32) * (profile[i + 1] - profile[i])
+        };
+        let dy = 1.0 / TABLE as f32;
+        let mut f = Vec::with_capacity(TABLE + 1);
+        let mut acc = 0.0f64;
+        f.push(0.0);
+        for k in 0..TABLE {
+            acc += (dy / sigma((k as f32 + 0.5) * dy)) as f64;
+            f.push(acc as f32);
+        }
+        Stabiliser { f }
+    }
+
+    pub fn forward(&self, y: f32) -> f32 {
+        let x = y * TABLE as f32;
+        let i = (x.floor().max(0.0) as usize).min(TABLE - 1);
+        self.f[i] + (x - i as f32) * (self.f[i + 1] - self.f[i])
+    }
+
+    pub fn inverse(&self, v: f32) -> f32 {
+        let i = self.f[1..TABLE].partition_point(|&f| f <= v);
+        let (a, b) = (self.f[i], self.f[i + 1]);
+        (i as f32 + (v - a) / (b - a)) / TABLE as f32
+    }
+}
+
 /// Reduce grain on encoded positive planes (1 or 3, 0..1, `w` x `h`)
 /// scanned at `dpi`: `grain` 0..1 softens the luminance grain, `color`
 /// 0..1 removes color noise (color scans only).
@@ -65,11 +158,13 @@ pub fn reduce(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, grain: f32,
         _ => planes[0].clone(),
     };
     let y0 = y.clone();
-    if grain > 0.0 {
-        let sigma = grain_level(&y, w, h);
-        let eps = (GRAIN_EDGE * sigma).powi(2).max(1e-8);
-        let smooth = guided(&y0, &y0, w, h, radius(GRAIN_RADIUS_UM, dpi), eps);
-        y.par_iter_mut().zip(&smooth).for_each(|(v, s)| *v += grain * (s - *v));
+    let profile = if grain > 0.0 { grain_profile(&y, w, h) } else { [0.0; LEVELS] };
+    // A frame without grain (flat, synthetic) has nothing to soften.
+    if profile.iter().any(|&s| s > 2.0 * MIN_SIGMA) {
+        let st = Stabiliser::new(&profile);
+        let f: Vec<f32> = y0.par_iter().map(|&v| st.forward(v)).collect();
+        let smooth = guided(&f, &f, w, h, radius(GRAIN_RADIUS_UM, dpi), GRAIN_EDGE * GRAIN_EDGE);
+        y.par_iter_mut().zip(&smooth).for_each(|(v, s)| *v += grain * (st.inverse(*s) - *v));
     }
     if planes.len() != 3 {
         planes[0] = y.par_iter().map(|v| v.clamp(0.0, 1.0)).collect();
@@ -140,6 +235,64 @@ mod tests {
         let mut q = vec![grainy.clone()];
         reduce(&mut q, w, h, 2540.0, 0.0, 1.0);
         assert_eq!(q[0], grainy);
+    }
+
+    /// Near-Gaussian noise of sd 1: a sum of three uniform draws.
+    fn gauss(i: usize, seed: usize) -> f32 {
+        noise(i, seed) + noise(i, seed + 11) + noise(i, seed + 23)
+    }
+
+    #[test]
+    fn grain_is_measured_per_level() {
+        // A ramp 0.05..0.95 whose grain grows with the level: sd 0.005 +
+        // 0.03 y.
+        let (w, h) = (400, 300);
+        let y: Vec<f32> = (0..w * h)
+            .map(|i| {
+                let v = 0.05 + 0.9 * (i % w) as f32 / (w - 1) as f32;
+                v + (0.005 + 0.03 * v) * gauss(i, 1)
+            })
+            .collect();
+        let p = grain_profile(&y, w, h);
+        for (i, s) in p.iter().enumerate().take(LEVELS - 1).skip(1) {
+            let v = (i as f32 + 0.5) / LEVELS as f32;
+            let want = 0.005 + 0.03 * v;
+            assert!((s / want - 1.0).abs() < 0.2, "level {i}: {s} vs {want}");
+        }
+        // The transform makes it one: back and forth gives the level back.
+        let st = Stabiliser::new(&p);
+        for v in [-0.1f32, 0.0, 0.03, 0.4, 0.77, 1.0, 1.2] {
+            assert!((st.inverse(st.forward(v)) - v).abs() < 1e-4, "{v}");
+        }
+    }
+
+    #[test]
+    fn quiet_detail_stays_where_grain_is_loud() {
+        // Dark half: faint stripes (0.03) under fine grain (0.004); bright
+        // half: flat under coarse grain (0.03). One threshold for the frame
+        // would either smear the stripes or leave the bright grain.
+        let (w, h) = (240, 160);
+        let clean = |i: usize| if i % w < w / 2 { 0.2 + if ((i % w) / 6).is_multiple_of(2) { 0.03 } else { 0.0 } } else { 0.7 };
+        let grainy: Vec<f32> = (0..w * h).map(|i| clean(i) + if i % w < w / 2 { 0.004 } else { 0.03 } * gauss(i, 3)).collect();
+        let mut p = vec![grainy.clone()];
+        reduce(&mut p, w, h, 2540.0, 1.0, 0.0);
+        let rows = 10..h - 10;
+        // The stripes keep their contrast: mean of the bright stripes minus
+        // the dark ones, away from their edges.
+        let stripes = |v: &[f32]| {
+            let (mut hi, mut lo, mut n) = (0.0, 0.0, 0.0);
+            for y in rows.clone() {
+                for x in (12..w / 2 - 12).filter(|x| x % 6 == 2 || x % 6 == 3) {
+                    if (x / 6).is_multiple_of(2) { hi += v[y * w + x] } else { lo += v[y * w + x] }
+                    n += 0.5;
+                }
+            }
+            (hi - lo) / n
+        };
+        assert!(stripes(&p[0]) > 0.8 * stripes(&grainy), "{} {}", stripes(&p[0]), stripes(&grainy));
+        // The bright grain is softened.
+        let bright = |v: &[f32]| -> Vec<f32> { rows.clone().flat_map(|y| (w / 2 + 10..w - 10).map(move |x| y * w + x)).map(|k| v[k]).collect() };
+        assert!(sd(&bright(&p[0])) < 0.6 * sd(&bright(&grainy)), "{} {}", sd(&bright(&p[0])), sd(&bright(&grainy)));
     }
 
     #[test]

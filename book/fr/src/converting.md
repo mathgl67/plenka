@@ -150,7 +150,7 @@ Chaque option ci-dessous est aussi un réglage de l'interface et une clé de
 | `--sharpen <quantité>` | 0.5 | masque flou sur la luminance (sans franges colorées) : `0` désactivé, `1` le détail doublé. Pas en DNG |
 | `--sharpen-radius <µm>` | 10 | rayon sur le film, pour qu'un réglage ait le même effet à toute résolution (le V850 résout environ 10 µm) |
 | `--sharpen-threshold` | 0.01 | le détail plus faible n'est pas renforcé, ce qui épargne le grain fin et le bruit |
-| `--grain 0..1` | 0 | adoucit le grain de luminance, en gardant les contours, d'après le grain mesuré sur chaque vue ; `0.5` adoucit, `1` commence à paraître lisse |
+| `--grain 0..1` | 0 | adoucit le grain de luminance, en gardant les contours, d'après le grain mesuré sur chaque vue à chaque niveau (ombres, tons moyens, hautes lumières) ; `0.5` adoucit, `1` commence à paraître lisse |
 | `--color-noise 0..1` | 1 | film couleur : retire les marbrures colorées du grain, la couleur lissée le long des contours de l'image, la luminance intacte |
 
 ### Nettoyage
