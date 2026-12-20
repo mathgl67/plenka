@@ -16,6 +16,7 @@
 //! its coefficients are interpolated back to full size, which keeps the
 //! base's edges where the picture's are (the "fast guided filter").
 
+use crate::stop::{Stop, Stopped};
 use rayon::prelude::*;
 use crate::filter::box_mean;
 /// How much of the base's distance from grey is removed at strength 1.
@@ -92,15 +93,21 @@ fn self_fit(small: &[f32], rw: usize, rh: usize, r: usize, eps: f32) -> (Vec<f32
 /// (exposure applied, white about 1) is `lum`, `w` x `h`: large areas move
 /// towards `key` by `strength` 0..1.
 pub fn local_gain(lum: &[f32], w: usize, h: usize, key: f32, strength: f32) -> Vec<f32> {
+    local_gain_until(lum, w, h, key, strength, Stop::NEVER).expect("never stopped")
+}
+
+/// [`local_gain`], given up once `stop` says so (between its steps).
+pub fn local_gain_until(lum: &[f32], w: usize, h: usize, key: f32, strength: f32, stop: Stop) -> Result<Vec<f32>, Stopped> {
     let s = strength.clamp(0.0, 1.0);
     if s == 0.0 || w < 4 || h < 4 {
-        return vec![1.0; lum.len()];
+        return Ok(vec![1.0; lum.len()]);
     }
     let log: Vec<f32> = lum.par_iter().map(|&l| l.max(1e-4).log2()).collect();
     let f = w.max(h).div_ceil(WORK_SIZE).max(1);
     let (small, rw, rh) = reduce(&log, w, h, f);
     let r = ((rw.max(rh) as f32 * RADIUS).round() as usize).max(1);
     let (a, b) = self_fit(&small, rw, rh, r, EPS);
+    stop.check()?;
     let key = key.max(1e-4).log2();
     let limit = MAX_STOPS * s;
     let mut gain = vec![0f32; w * h];
@@ -110,7 +117,7 @@ pub fn local_gain(lum: &[f32], w: usize, h: usize, key: f32, strength: f32) -> V
             *g = 2f32.powf((-COMPRESSION * s * (base - key)).clamp(-limit, limit));
         }
     });
-    gain
+    Ok(gain)
 }
 
 /// The clarity gain (`--clarity`, local contrast) for each pixel of a
@@ -125,9 +132,14 @@ pub fn local_gain(lum: &[f32], w: usize, h: usize, key: f32, strength: f32) -> V
 /// stay in the base, so they get no halo. The boost fades out in deep
 /// shadows and near white, where it would make blotches and clip.
 pub fn clarity_gain(lum: &[f32], w: usize, h: usize, key: f32, strength: f32) -> Vec<f32> {
+    clarity_gain_until(lum, w, h, key, strength, Stop::NEVER).expect("never stopped")
+}
+
+/// [`clarity_gain`], given up once `stop` says so (between its steps).
+pub fn clarity_gain_until(lum: &[f32], w: usize, h: usize, key: f32, strength: f32, stop: Stop) -> Result<Vec<f32>, Stopped> {
     let s = strength.clamp(0.0, 1.0);
     if s == 0.0 || w < 4 || h < 4 {
-        return vec![1.0; lum.len()];
+        return Ok(vec![1.0; lum.len()]);
     }
     let log: Vec<f32> = lum.par_iter().map(|&l| l.max(1e-4).log2()).collect();
     let f = w.max(h).div_ceil(WORK_SIZE).max(1);
@@ -135,6 +147,7 @@ pub fn clarity_gain(lum: &[f32], w: usize, h: usize, key: f32, strength: f32) ->
     drop(log);
     let r = ((rw.max(rh) as f32 * CLARITY_RADIUS).round() as usize).max(1);
     let (a, b) = self_fit(&small, rw, rh, r, CLARITY_EPS);
+    stop.check()?;
     // The detail starts at a few reduced pixels (a 3x3 box twice): grain is
     // left out even where the picture was not reduced.
     let fine = crate::filter::box_mean_vec(box_mean(&small, rw, rh, 1), rw, rh, 1);
@@ -157,7 +170,7 @@ pub fn clarity_gain(lum: &[f32], w: usize, h: usize, key: f32, strength: f32) ->
             *g = 2f32.powf(sample(&stops, rw, rh, f, x, y));
         }
     });
-    gain
+    Ok(gain)
 }
 
 /// Global contrast and saturation (`--contrast`, `--saturation`,

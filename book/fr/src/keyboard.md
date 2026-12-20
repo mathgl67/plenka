@@ -45,6 +45,7 @@ le rouleau :
 | <kbd>Ctrl</kbd>+<kbd>P</kbd> | l'aperçu du porte-film pour le rouleau ouvert, et les vues trouvées sur l'écran Numériser |
 | <kbd>Ctrl</kbd>+<kbd>Entrée</kbd> | numériser les vues de l'aperçu ; le rouleau revient sur la table lumineuse avec la première |
 | <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>P</kbd> | la fenêtre Performances : le temps que prend le travail |
+| <kbd>Échap</kbd> | sur la table lumineuse : arrêter la mesure et les rendus en cours |
 
 ## La vue en grand
 

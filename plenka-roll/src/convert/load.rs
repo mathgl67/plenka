@@ -8,7 +8,7 @@ use super::{check, infrared_defects, picture_size, Dirt, Measured, RollAnalysis,
 use crate::imageops::{plane, to_gray};
 use crate::output::write_tiff;
 use crate::perf;
-use crate::progress::Report;
+use crate::progress::{stop_of, unless_stopped, Report};
 use crate::settings::{ConvertArgs, CropArg, RollFilm};
 use crate::tiff;
 use anyhow::{Context, Result};
@@ -85,7 +85,7 @@ pub(super) fn load_straight(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>,
         let skew = match known {
             Some(k) => k.skew.unwrap_or_default(),
             None => {
-                let found = perf::timed("deskew", w * h, || plenka_filmscan::deskew::sides(&refs(&frame.planes), w, h, dpi, black, film));
+                let found = perf::timed("deskew", w * h, || unless_stopped(plenka_filmscan::deskew::sides_until(&refs(&frame.planes), w, h, dpi, black, film, stop_of(r))))?;
                 check(r)?;
                 sides = Some(found);
                 plenka_filmscan::deskew::skew_of(&found)
@@ -300,7 +300,7 @@ fn load_whole(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, r: &dyn Repor
         None => {
             let ir = perf::timed("read-ir", 0, || tiff::read(ir_path)).with_context(|| format!("read {}", ir_path.display()))?;
             let t = Instant::now();
-            let rep = perf::timed("ice-detect", w * h, || infrared_defects(&img, &planes, &ir, a))?;
+            let rep = perf::timed("ice-detect", w * h, || infrared_defects(&img, &planes, &ir, a, r))?;
             if let Ok(path) = std::env::var("PLENKA_ICE_MASK") {
                 let m = Image { width: img.width, height: img.height, color: ColorFormat::Gray8, resolution: img.resolution, data: rep.mask.clone() };
                 write_tiff(&m, std::path::Path::new(&path))?;

@@ -92,6 +92,32 @@ fn duration(ms: f64) -> String {
 }
 
 impl App {
+    /// Whether the work of `kind` can be stopped from here.
+    fn stoppable(&self, kind: &str) -> bool {
+        match kind {
+            "measure" => self.measuring() > 0,
+            "preview" => self.busy(),
+            "view" => self.view.asked.is_some(),
+            "export" => self.export.as_ref().is_some_and(|e| e.done.is_none()),
+            _ => false,
+        }
+    }
+
+    /// Stop the work of `kind`.
+    fn stop_kind(&mut self, kind: &str) {
+        match kind {
+            "measure" => self.stop_measuring(),
+            "preview" => self.stop_previews(),
+            "view" => self.stop_view(),
+            "export" => {
+                if let Some(e) = &self.export {
+                    e.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
+            _ => {}
+        }
+    }
+
     pub(super) fn perf_window(&mut self, ctx: &egui::Context) {
         if !self.perf.open {
             return;
@@ -114,9 +140,22 @@ impl App {
             if running.is_empty() {
                 ui.weak(tr!("Nothing"));
             }
-            for r in &running {
+            let mut stop = None;
+            for (n, r) in running.iter().enumerate() {
                 let frame = r.frame.map_or(String::new(), |f| format!(" {}", tr!("frame {}", f + 1)));
-                ui.label(format!("{}{frame}: {}", kind_name(r.kind), duration(r.started.elapsed().as_secs_f64() * 1e3)));
+                ui.horizontal(|ui| {
+                    let label = ui.label(format!("{}{frame}: {}", kind_name(r.kind), duration(r.started.elapsed().as_secs_f64() * 1e3)));
+                    // One Stop for each kind of work, on its first job.
+                    if self.stoppable(r.kind) && running[..n].iter().all(|o| o.kind != r.kind) {
+                        let b = ui.small_button(tr!("Stop")).on_hover_text(tr!("Stop this work: every job of its kind"));
+                        if b.labelled_by(label.id).clicked() {
+                            stop = Some(r.kind);
+                        }
+                    }
+                });
+            }
+            if let Some(kind) = stop {
+                self.stop_kind(kind);
             }
             ui.separator();
             let mut kinds: Vec<String> = Vec::new();

@@ -82,3 +82,25 @@ memory cap).
 
 The deskew's line search itself (9.4 s on the grainy sheet, 95 ms/Mpx) is
 unchanged.
+
+## Step 2: a stop acts within the step
+
+The slow operations of `plenka-filmscan` take a `Stop` (`stop.rs`) and ask
+it between bands, passes and iterations (`deskew::sides_until`,
+`ice::defect_mask_until`, `deblur_until`, `tone::local_gain_until`,
+`clarity_gain_until`, `grain::reduce_until` and the guided filter's box
+passes, `sharpen::unsharp_until` and its blur passes). `plenka-roll` gives
+the report's (`Report::halt`, `progress::stop_of`); the command line's never
+stops, so its outputs are unchanged (sha256 of the 135 roll, both sets of
+settings). Measured by the ignored `stop_latency` (convert/tests.rs), the
+time from the stop to the return:
+
+| | before | after |
+|---|---:|---:|
+| 4x5 sheet (99 Mpx), measuring (deskew…) | up to ~10 s (end of the deskew) | 50–330 ms |
+| 4x5 sheet, render with deblur, grain, clarity, sharpen | up to ~3 s (end of a step) | 130–380 ms |
+| 135 frame (7.5 Mpx), same render | up to ~1 s | 15–30 ms |
+
+What is left on the 4x5 is a single pass over 99 Mpx (a box filter, a
+blur, the deblur's range limits, the straightening): rows would have to
+ask too.

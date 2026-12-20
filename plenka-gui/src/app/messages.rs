@@ -103,13 +103,14 @@ impl App {
             .roll_frames()
             .into_iter()
             .enumerate()
-            .filter(|(i, _)| only.is_none_or(|j| j == *i) || (self.frames[*i].measured.is_none() && self.frames[*i].error.is_none()) || self.frames[*i].remeasuring)
+            .filter(|(i, _)| only.is_none_or(|j| j == *i) || (self.frames[*i].measured.is_none() && self.frames[*i].error.is_none()) || self.frames[*i].remeasuring || self.frames[*i].stopped)
             .map(|(i, f)| (i, f, self.frames[i].measured.as_ref().filter(|_| recrop).map(|m| m.known())))
             .collect();
         // A crop changed: the frames stay shown, and their tools usable,
         // until measured again (a few tenths of a second each).
         for (i, _, known) in &todo {
             let f = &mut self.frames[*i];
+            f.stopped = false;
             f.remeasuring = known.is_some();
             if known.is_none() {
                 (f.measured, f.proxy, f.error, f.dirt) = (None, None, None, None);
@@ -128,7 +129,67 @@ impl App {
     }
 
     pub(super) fn measuring(&self) -> usize {
-        self.frames.iter().filter(|f| (f.measured.is_none() && f.error.is_none()) || f.remeasuring).count()
+        self.frames.iter().filter(|f| (f.measured.is_none() && f.error.is_none() && !f.stopped) || f.remeasuring).count()
+    }
+
+    /// Whether frames are being measured, previews or the frame view
+    /// rendered: what Stop stops.
+    pub(super) fn working(&self) -> bool {
+        self.dir.is_some() && (self.measuring() > 0 || self.busy() || self.view.asked.is_some())
+    }
+
+    /// Stop what is measured and rendered (Stop, Escape): see
+    /// [`App::stop_measuring`], [`App::stop_previews`], [`App::stop_view`].
+    pub(super) fn stop_work(&mut self) {
+        self.stop_measuring();
+        self.stop_previews();
+        self.stop_view();
+    }
+
+    /// Stop the measuring: the frames it had not done are left (not
+    /// measured, or measured for the settings before: `Frame::stopped`)
+    /// until the next measuring, Recompute's or a setting's.
+    pub(super) fn stop_measuring(&mut self) {
+        self.work.measure_cancel.store(true, Ordering::Relaxed);
+        self.work.measure_round += 1;
+        (self.work.remeasure, self.work.recrop) = (None, false);
+        let mut left = 0;
+        for f in &mut self.frames {
+            if (f.measured.is_none() && f.error.is_none() && !f.stopped) || f.remeasuring {
+                (f.stopped, f.remeasuring) = (true, false);
+                left += 1;
+            }
+        }
+        if left > 0 {
+            self.log.push(format!("Measuring stopped: {left} frames left"));
+        }
+    }
+
+    /// Stop the previews' render: those shown stay, the others wait for
+    /// the next change.
+    pub(super) fn stop_previews(&mut self) {
+        if !self.busy() {
+            return;
+        }
+        (self.work.stale, self.work.deferred) = (None, false);
+        let current = self.work.generation.load(Ordering::Relaxed);
+        // The renders under way stop: a newer generation, counted as done,
+        // on the same analysis when it was there.
+        let next = self.work.generation.fetch_add(1, Ordering::Relaxed) + 1;
+        if self.work.analysed == current {
+            self.work.analysed = next;
+        }
+        self.work.rendered = next;
+        self.log.push("Previews stopped".to_string());
+    }
+
+    /// Stop the frame view's render; it is not asked again until something
+    /// changes (the zoom, a setting, the frame).
+    pub(super) fn stop_view(&mut self) {
+        if let Some(asked) = self.view.asked.take() {
+            self.work.viewer.stop();
+            self.view.failed = Some(asked);
+        }
     }
 
     /// Send the next tiles of the render being uploaded to the graphics

@@ -26,8 +26,9 @@
 //! Radii are given on the film, in µm, so a setting looks the same at any
 //! scan resolution.
 
+use crate::stop::{Stop, Stopped};
 use rayon::prelude::*;
-use crate::filter::{box_mean, guided};
+use crate::filter::{box_mean, guided_until};
 
 /// Luminance weights of the encoded channels (Rec. 709).
 const WEIGHTS: [f32; 3] = [0.2126, 0.7152, 0.0722];
@@ -149,9 +150,15 @@ impl Stabiliser {
 /// scanned at `dpi`: `grain` 0..1 softens the luminance grain, `color`
 /// 0..1 removes color noise (color scans only).
 pub fn reduce(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, grain: f32, color: f32) {
+    reduce_until(planes, w, h, dpi, grain, color, Stop::NEVER).expect("never stopped");
+}
+
+/// [`reduce`], given up once `stop` says so (between its filters), the
+/// planes then half done.
+pub fn reduce_until(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, grain: f32, color: f32, stop: Stop) -> Result<(), Stopped> {
     let (grain, color) = (grain.clamp(0.0, 1.0), color.clamp(0.0, 1.0));
     if planes.is_empty() || w < 8 || h < 8 || (grain == 0.0 && (color == 0.0 || planes.len() != 3)) {
-        return;
+        return Ok(());
     }
     let mut y: Vec<f32> = match &planes[..] {
         [r, g, b] => (r, g, b).into_par_iter().map(|(r, g, b)| WEIGHTS[0] * r + WEIGHTS[1] * g + WEIGHTS[2] * b).collect(),
@@ -159,27 +166,32 @@ pub fn reduce(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, grain: f32,
     };
     let y0 = y.clone();
     let profile = if grain > 0.0 { grain_profile(&y, w, h) } else { [0.0; LEVELS] };
+    stop.check()?;
     // A frame without grain (flat, synthetic) has nothing to soften.
     if profile.iter().any(|&s| s > 2.0 * MIN_SIGMA) {
         let st = Stabiliser::new(&profile);
         let f: Vec<f32> = y0.par_iter().map(|&v| st.forward(v)).collect();
-        let smooth = guided(&f, &f, w, h, radius(GRAIN_RADIUS_UM, dpi), GRAIN_EDGE * GRAIN_EDGE);
+        let smooth = guided_until(&f, &f, w, h, radius(GRAIN_RADIUS_UM, dpi), GRAIN_EDGE * GRAIN_EDGE, stop)?;
         y.par_iter_mut().zip(&smooth).for_each(|(v, s)| *v += grain * (st.inverse(*s) - *v));
     }
     if planes.len() != 3 {
         planes[0] = y.par_iter().map(|v| v.clamp(0.0, 1.0)).collect();
-        return;
+        return Ok(());
     }
+    stop.check()?;
     // Color differences, filtered or not, rebuilt around the new luminance.
     let difference = |c: usize| -> Vec<f32> { planes[c].par_iter().zip(&y0).map(|(v, y)| v - y).collect() };
     let (mut cr, mut cb) = (difference(0), difference(2));
     if color > 0.0 {
         let r = radius(COLOR_RADIUS_UM, dpi);
-        let smooth = |c: &mut Vec<f32>| {
-            let s = guided(&y0, c, w, h, r, COLOR_EPS);
+        let smooth = |c: &mut Vec<f32>| -> Result<(), Stopped> {
+            let s = guided_until(&y0, c, w, h, r, COLOR_EPS, stop)?;
             c.par_iter_mut().zip(&s).for_each(|(v, s)| *v += color * (s - *v));
+            Ok(())
         };
-        rayon::join(|| smooth(&mut cr), || smooth(&mut cb));
+        let (a, b) = rayon::join(|| smooth(&mut cr), || smooth(&mut cb));
+        a?;
+        b?;
     }
     let [pr, pg, pb] = planes else { unreachable!("three planes") };
     (pr, pg, pb, &y, &cr, &cb).into_par_iter().for_each(|(pr, pg, pb, y, cr, cb)| {
@@ -189,6 +201,7 @@ pub fn reduce(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, grain: f32,
         *pg = g.clamp(0.0, 1.0);
         *pb = b.clamp(0.0, 1.0);
     });
+    Ok(())
 }
 
 #[cfg(test)]

@@ -8,7 +8,7 @@ use crate::contact;
 use crate::imageops::{mirror_plane, rotate_plane};
 use crate::perf;
 use crate::output::{write_linear_dng, write_planes, Encoding, Planes};
-use crate::progress::{Event, Report};
+use crate::progress::{stop_of, unless_stopped, Event, Report, Stop, Stopped};
 use crate::settings::{ColorSpaceArg, ConvertArgs, CropArg, OutFormat, RollFilm};
 use anyhow::{bail, Context, Result};
 use rayon::prelude::*;
@@ -157,7 +157,7 @@ pub fn render(frame: Loaded, an: &plenka_filmscan::negative::Analysis, rotation:
     if a.deblur > 0.0 {
         check(r)?;
         let _t = perf::stage("deblur", px);
-        plenka_filmscan::deblur::deblur(&mut planes, img.width as usize, img.height as usize, img.resolution as f64, a.deblur);
+        unless_stopped(plenka_filmscan::deblur::deblur_until(&mut planes, img.width as usize, img.height as usize, img.resolution as f64, a.deblur, stop_of(r)))?;
     }
     let tone = bw_params(a).tone;
     let (w, h) = (img.width as usize, img.height as usize);
@@ -182,11 +182,12 @@ pub fn render(frame: Loaded, an: &plenka_filmscan::negative::Analysis, rotation:
             }
         };
         // Local tone, then clarity on what local tone gave.
-        for (name, strength, gain_of) in [("local", a.local, plenka_filmscan::tone::local_gain as fn(&[f32], usize, usize, f32, f32) -> Vec<f32>), ("clarity", a.clarity, plenka_filmscan::tone::clarity_gain)] {
+        type Gain = fn(&[f32], usize, usize, f32, f32, Stop) -> Result<Vec<f32>, Stopped>;
+        for (name, strength, gain_of) in [("local", a.local, plenka_filmscan::tone::local_gain_until as Gain), ("clarity", a.clarity, plenka_filmscan::tone::clarity_gain_until)] {
             if strength > 0.0 {
                 check(r)?;
                 let _t = perf::stage(name, px);
-                let gain = gain_of(&lum(&scene), w, h, tone.key, strength);
+                let gain = unless_stopped(gain_of(&lum(&scene), w, h, tone.key, strength, stop_of(r)))?;
                 for p in &mut scene {
                     p.par_iter_mut().zip(&gain).for_each(|(v, g)| *v *= g);
                 }
@@ -251,11 +252,11 @@ pub fn render(frame: Loaded, an: &plenka_filmscan::negative::Analysis, rotation:
         check(r)?;
         if a.grain > 0.0 || a.color_noise > 0.0 {
             let _t = perf::stage("grain", px);
-            plenka_filmscan::grain::reduce(&mut out, w, h, img.resolution as f64, a.grain, a.color_noise);
+            unless_stopped(plenka_filmscan::grain::reduce_until(&mut out, w, h, img.resolution as f64, a.grain, a.color_noise, stop_of(r)))?;
         }
         check(r)?;
         let _t = (a.sharpen > 0.0).then(|| perf::stage("sharpen", px));
-        plenka_filmscan::sharpen::unsharp(&mut out, w, h, img.resolution as f64, a.sharpen, a.sharpen_radius, a.sharpen_threshold);
+        unless_stopped(plenka_filmscan::sharpen::unsharp_until(&mut out, w, h, img.resolution as f64, a.sharpen, a.sharpen_radius, a.sharpen_threshold, stop_of(r)))?;
         drop(_t);
     }
     check(r)?;

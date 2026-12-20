@@ -9,7 +9,7 @@ use eframe::egui;
 use plenka_roll::convert::{self, AnalysisCache, Measured, Proxy, RollAnalysis, RollFrame};
 use plenka_epson::Scanner;
 use plenka_roll::perf;
-use plenka_roll::progress::{Cancelled, Event, Pass, Report};
+use plenka_roll::progress::{Cancelled, Event, Halt, Pass, Report};
 use plenka_roll::scanning;
 use plenka_roll::settings::{AreaMm, ColorSpaceArg, ConvertArgs, OutFormat, ScanFramesArgs};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -88,6 +88,16 @@ impl Report for ToApp {
     fn cancelled(&self) -> bool {
         self.cancel.load(Ordering::Relaxed)
     }
+
+    fn halt(&self) -> Option<&dyn Halt> {
+        Some(self)
+    }
+}
+
+impl Halt for ToApp {
+    fn halted(&self) -> bool {
+        self.cancelled()
+    }
 }
 
 /// A report that keeps nothing (provisional analyses).
@@ -142,6 +152,16 @@ impl Report for Stale<'_> {
 
     fn cancelled(&self) -> bool {
         self.current.load(Ordering::Relaxed) != self.generation
+    }
+
+    fn halt(&self) -> Option<&dyn Halt> {
+        Some(self)
+    }
+}
+
+impl Halt for Stale<'_> {
+    fn halted(&self) -> bool {
+        self.cancelled()
     }
 }
 
@@ -355,6 +375,8 @@ struct Asked {
     request: Option<ViewRequest>,
     /// Drop the frame kept (the frame view closed).
     forget: bool,
+    /// Stop the render under way (Stop pressed).
+    stop: bool,
 }
 
 /// Renders the frame view's frame on a thread of its own, one request at
@@ -379,6 +401,7 @@ impl Viewer {
                             kept.frames.clear();
                         }
                         if let Some(r) = a.request.take() {
+                            a.stop = false;
                             break r;
                         }
                         a = ready.wait(a).unwrap_or_else(|e| e.into_inner());
@@ -409,6 +432,14 @@ impl Viewer {
         ready.notify_one();
     }
 
+    /// Stop the render under way, and drop what waits: nothing is sent.
+    pub fn stop(&self) {
+        let (lock, ready) = &*self.asked;
+        let mut a = lock.lock().unwrap_or_else(|e| e.into_inner());
+        (a.request, a.stop) = (None, true);
+        ready.notify_one();
+    }
+
     /// Drop the frame kept, and what waits.
     pub fn forget(&self) {
         let (lock, ready) = &*self.asked;
@@ -426,7 +457,18 @@ impl Report for Superseded<'_> {
     fn event(&self, _: Event<'_>) {}
 
     fn cancelled(&self) -> bool {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).request.is_some()
+        let a = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        a.request.is_some() || a.stop
+    }
+
+    fn halt(&self) -> Option<&dyn Halt> {
+        Some(self)
+    }
+}
+
+impl Halt for Superseded<'_> {
+    fn halted(&self) -> bool {
+        self.cancelled()
     }
 }
 

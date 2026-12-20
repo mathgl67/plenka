@@ -32,6 +32,12 @@ The window has two screens, chosen at the top left:
 **Recompute**, **History** and **Export positives** are the Roll screen's,
 and **Size** the light table's: the bar shows them there only.
 
+**Stop**, at the right of the bar while frames are measured or rendered
+(or <kbd>Escape</kbd> on the light table), stops that work within a few
+tenths of a second, even on a large scan. The previews shown stay; the
+frames not yet measured say *not measured* until the next measuring
+(**Recompute**, or a setting the measuring depends on).
+
 **Report**, in the **?** menu, opens a window with what the work said:
 frames measured, dusty frames, files written, errors.
 
@@ -40,7 +46,7 @@ shows how long the work takes: the jobs under way (a frame measured, a
 preview, the frame view's render, the ring-around, a frame exported), the
 latest jobs as bars cut in their stages (the scan read, the infrared
 cleaning, the deskew, the local tone, the grain…; hover a stage for its
-time), and each stage's median time, slowest tenth and time per million
+time; each kind of work under way has its own **Stop**), and each stage's median time, slowest tenth and time per million
 pixels. **Keep statistics** (on by default) adds each stage's time to a file
 a day in plenka's configuration folder (`perf/`), kept 14 days; **Open the
 folder** shows them, **Copy the summary** copies the table as text. Sent

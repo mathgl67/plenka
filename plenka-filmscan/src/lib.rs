@@ -20,6 +20,7 @@
 //! - [`deblur`]: the scanner's blur undone (Richardson-Lucy) on the scan.
 //! - [`dust`]: dust and speck removal for film without an infrared channel.
 //! - [`ice`]: dust and scratch removal from the infrared pass (color film).
+//! - [`stop`]: stopping the slow operations midway.
 
 pub mod color;
 pub mod crop;
@@ -36,4 +37,7 @@ pub mod negative;
 pub mod orient;
 pub mod resize;
 pub mod sharpen;
+pub mod stop;
 pub mod tone;
+
+pub use stop::{Stop, Stopped};

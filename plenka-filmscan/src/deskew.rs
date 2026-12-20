@@ -20,6 +20,7 @@
 //!
 //! Slides have dark film outside the picture instead of clear film.
 
+use crate::stop::{Stop, Stopped};
 use crate::crop::max_trim_mm;
 use crate::frames::Film;
 use crate::negative::unblack;
@@ -164,8 +165,14 @@ pub struct Side {
 
 /// Each side's edges, left, right, top and bottom (see [`Side`]).
 pub fn sides(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32], film: Film) -> [Side; 4] {
+    sides_until(planes, w, h, dpi, black, film, Stop::NEVER).expect("never stopped")
+}
+
+/// [`sides`], given up once `stop` says so (between bands, and between the
+/// line search's bands): on grainy large film the search takes seconds.
+pub fn sides_until(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32], film: Film, stop: Stop) -> Result<[Side; 4], Stopped> {
     if planes.is_empty() || w < 40 || h < 40 {
-        return [Side::default(); 4];
+        return Ok([Side::default(); 4]);
     }
     let px = dpi / 25.4;
     // Transmission relative to the film base (clear film about 1, the
@@ -200,6 +207,9 @@ pub fn sides(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32], fil
         let mut bands: Vec<(f64, Vec<f64>)> = Vec::new();
         let mut t0 = len / 10;
         while t0 + band <= len - len / 10 {
+            if stop.stopped() {
+                return Side::default();
+            }
             // The band's profile across the edge, averaged along it.
             let profile: Vec<f32> = (lo..hi).map(|s| (t0..t0 + band).map(|t| pixel(t, s)).sum::<f32>() / band as f32).collect();
             // Edges are the gradient's peaks, measured over one pixel (sharp
@@ -235,7 +245,7 @@ pub fn sides(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32], fil
         // that most bands have an edge on. The picture's is the innermost
         // (the holder's and the film's lie outside it, and need not be
         // parallel to it).
-        let mut lines = straight_lines(&bands, tol, len as f64 / 2.0);
+        let mut lines = straight_lines(&bands, tol, len as f64 / 2.0, stop);
         // From the innermost, the first with clear film outside it: the
         // holder's edge has opaque holder outside, and is not the picture's.
         lines.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -280,7 +290,8 @@ pub fn sides(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32], fil
         Side { clear, holder }
     };
     let found: Vec<Side> = (0..4).into_par_iter().map(edge).collect();
-    std::array::from_fn(|side| found[side])
+    stop.check()?;
+    Ok(std::array::from_fn(|side| found[side]))
 }
 
 /// One merged line: where it crosses the middle of the side, and its
@@ -297,7 +308,9 @@ type Line = (f64, Vec<(f64, f64)>);
 /// as soon as too many bands miss it, the band's nearest edge is found by
 /// bisection, and the first bands are searched in parallel, their lines
 /// merged in the plain search's order, so the result is the same.
-fn straight_lines(bands: &[(f64, Vec<f64>)], tol: f64, mid: f64) -> Vec<Line> {
+///
+/// Once `stop` says so, it gives up with what it has (to be dropped).
+fn straight_lines(bands: &[(f64, Vec<f64>)], tol: f64, mid: f64, stop: Stop) -> Vec<Line> {
     let n = bands.len();
     // Fewest bands on a line: `on.len() as f64 >= INLIERS * n`.
     let Some(need) = (0..=n).find(|&k| k as f64 >= INLIERS * n as f64) else { return Vec::new() };
@@ -360,6 +373,9 @@ fn straight_lines(bands: &[(f64, Vec<f64>)], tol: f64, mid: f64) -> Vec<Line> {
     let from_band = |i: usize| -> Vec<Found> {
         let mut found = Vec::new();
         for j in i + n / 3..n {
+            if stop.stopped() {
+                break;
+            }
             for &si in &bands[i].1 {
                 for &sj in &bands[j].1 {
                     let b = (sj - si) / (bands[j].0 - bands[i].0);
@@ -379,6 +395,9 @@ fn straight_lines(bands: &[(f64, Vec<f64>)], tol: f64, mid: f64) -> Vec<Line> {
     let mut merged: Vec<Found> = Vec::new();
     let batch = rayon::current_num_threads().max(1) * 2;
     for start in (0..n).step_by(batch) {
+        if stop.stopped() {
+            break;
+        }
         let found: Vec<Vec<Found>> = (start..(start + batch).min(n)).into_par_iter().map(from_band).collect();
         for f in found.into_iter().flatten() {
             match merged.iter_mut().find(|m| (m.middle - f.middle).abs() <= tol) {
@@ -483,6 +502,14 @@ fn rotate(plane: &[f32], w: usize, h: usize, degrees: f64) -> Vec<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stopped_search_gives_up() {
+        let halt = std::sync::atomic::AtomicBool::new(true);
+        let plane = vec![0.5f32; 200 * 200];
+        assert_eq!(sides_until(&[&plane], 200, 200, 1000.0, &[0.0], Film::Negative, Stop::by(&halt)), Err(Stopped));
+        assert!(sides_until(&[&plane], 200, 200, 1000.0, &[0.0], Film::Negative, Stop::NEVER).is_ok());
+    }
 
     /// A frame scan at 1000 dpi: the holder (opaque) outside, 1 mm of clear
     /// film, then the picture (a textured mid tone), turned by `deg`.
@@ -597,7 +624,7 @@ mod tests {
                 })
                 .collect();
             let mid = 20.0 * n as f64;
-            let fast = straight_lines(&bands, tol, mid);
+            let fast = straight_lines(&bands, tol, mid, Stop::NEVER);
             assert!(!fast.is_empty(), "{n} bands: no line");
             assert_eq!(fast, straight_lines_plain(&bands, tol, mid), "{n} bands");
         }

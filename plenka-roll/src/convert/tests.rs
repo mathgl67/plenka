@@ -496,6 +496,44 @@ fn a_render_stops_when_cancelled() {
     assert!(render(frame, roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &Stderr).is_ok());
 }
 
+/// The slow steps stop within themselves, not only between the steps: a
+/// report asked from their threads (`Report::halt`) stops the deskew's
+/// search, the deblur, local tone, the grain and the sharpening.
+#[test]
+fn a_slow_step_stops_within_itself() {
+    use crate::progress::{Cancelled, Halt};
+    /// Never cancelled between the steps; halted within them.
+    struct Within;
+    impl Halt for Within {
+        fn halted(&self) -> bool {
+            true
+        }
+    }
+    impl Report for Within {
+        fn event(&self, _: Event<'_>) {}
+        fn halt(&self) -> Option<&dyn Halt> {
+            Some(self)
+        }
+    }
+    let d = tmp_dir("stop-within");
+    let (w, h) = (600, 400);
+    save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, 0.0)), &d.join("a.tiff"));
+    let f = RollFrame { input: d.join("a.tiff"), ir: None, outputs: Vec::new(), mask: None, args: None };
+    let cancelled = |e: anyhow::Error| e.downcast_ref::<Cancelled>().is_some();
+    // The deskew's search.
+    let auto = ConvertArgs { deskew: CropArg::Auto, ..args(&[]) };
+    assert!(measure_frame(&f, &auto, &Within).err().is_some_and(cancelled));
+    // Each slow step of the render, alone.
+    let a = args(&[]);
+    let m = measure_frame(&f, &a, &Stderr).unwrap();
+    let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
+    for flags in [&["--deblur", "10"][..], &["--local", "0.5"], &["--clarity", "0.5"], &["--grain", "0.5"], &["--sharpen", "1"]] {
+        let a = ConvertArgs { local: 0.0, ..args(flags) };
+        let frame = load_frame(&f, &a, None, None, roll.picture(&m), &Stderr).unwrap();
+        assert!(render(frame, roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &Within).err().is_some_and(cancelled), "{flags:?}");
+    }
+}
+
 /// What a frame's measuring found, given back, gives what measuring again
 /// would: for a crop changed (lean and borders kept), and for the
 /// export's second read. A straight frame's borders take the sides the
@@ -1040,4 +1078,53 @@ fn export_folders_are_emptied_only_inside_the_roll() {
         assert!(clear_folder(&roll, &roll.join("link"), &scans).is_err());
     }
     assert!(d.join("elsewhere/a.jpg").exists() && roll.join("scans/02.tiff").exists() && roll.join("old/plenka.toml").exists() && roll.join("jpeg/new.jpg").exists());
+}
+
+/// How long a stop takes to act on a real scan (`PLENKA_STOP_SCAN`, a
+/// 4x5 sheet say): the measuring and a render (`PLENKA_STOP_FLAGS`)
+/// stopped at several moments, the time from the stop to the return
+/// printed.
+#[test]
+#[ignore]
+fn stop_latency() {
+    use crate::progress::{Cancelled, Halt};
+    use std::time::{Duration, Instant};
+    struct At(Instant);
+    impl Halt for At {
+        fn halted(&self) -> bool {
+            Instant::now() >= self.0
+        }
+    }
+    impl Report for At {
+        fn event(&self, _: Event<'_>) {}
+        fn cancelled(&self) -> bool {
+            self.halted()
+        }
+        fn halt(&self) -> Option<&dyn Halt> {
+            Some(self)
+        }
+    }
+    let Ok(path) = std::env::var("PLENKA_STOP_SCAN") else { return };
+    let f = RollFrame { input: path.into(), ir: None, outputs: Vec::new(), mask: None, args: None };
+    // The render's settings: `PLENKA_STOP_FLAGS`, else every slow step.
+    let flags = std::env::var("PLENKA_STOP_FLAGS").unwrap_or("--deblur 6 --grain 0.5 --color-noise 0.5 --sharpen 0.5 --clarity 0.3".to_string());
+    let a = ConvertArgs { deskew: CropArg::Auto, ..args(&flags.split_whitespace().collect::<Vec<_>>()) };
+    let report = |what: &str, start: Instant, at: Duration, r: anyhow::Result<()>| {
+        let late = start.elapsed().saturating_sub(at);
+        let stopped = r.err().is_some_and(|e| e.downcast_ref::<Cancelled>().is_some());
+        eprintln!("{what} stopped at {:.1} s: {} ms later{}", at.as_secs_f64(), late.as_millis(), if stopped { "" } else { " (finished)" });
+    };
+    for at in [0.3, 1.0, 3.0, 6.0, 9.0] {
+        let at = Duration::from_secs_f64(at);
+        let start = Instant::now();
+        report("measure", start, at, measure_frame(&f, &a, &At(start + at)).map(|_| ()));
+    }
+    let m = measure_frame(&f, &a, &Stderr).unwrap();
+    let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
+    for at in [0.3, 1.0, 2.0, 4.0, 8.0, 12.0] {
+        let frame = load_frame(&f, &a, None, Some(&m.known()), roll.picture(&m), &Stderr).unwrap();
+        let at = Duration::from_secs_f64(at);
+        let start = Instant::now();
+        report("render", start, at, render(frame, roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &At(start + at)).map(|_| ()));
+    }
 }

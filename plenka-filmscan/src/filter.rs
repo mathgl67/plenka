@@ -5,6 +5,7 @@
 //! running min/max, quantiles, and masks (dilation, inpainting).
 //! Rows are filtered in parallel; columns by transposing.
 
+use crate::stop::{Stop, Stopped};
 use rayon::prelude::*;
 
 /// Apply `f(scratch, row)` to every row of `data`, in parallel; each
@@ -94,11 +95,19 @@ fn box_rows(data: &mut [f32], w: usize, r: usize) {
 /// Mean over a square of side `2r + 1` around each pixel, edges averaged
 /// over what is inside: running sums along rows, then along columns.
 pub(crate) fn box_mean_vec(data: Vec<f32>, w: usize, h: usize, r: usize) -> Vec<f32> {
+    box_mean_until(data, w, h, r, Stop::NEVER).expect("never stopped")
+}
+
+/// [`box_mean_vec`], given up once `stop` says so (between its passes).
+fn box_mean_until(data: Vec<f32>, w: usize, h: usize, r: usize, stop: Stop) -> Result<Vec<f32>, Stopped> {
     let mut d = data;
     box_rows(&mut d, w, r);
+    stop.check()?;
     let mut t = transpose(&d, w, h);
+    drop(d);
     box_rows(&mut t, h, r);
-    transpose(&t, h, w)
+    stop.check()?;
+    Ok(transpose(&t, h, w))
 }
 
 /// Mean over a square of side `2r + 1` around each pixel of `v`, `w` x
@@ -107,17 +116,19 @@ pub(crate) fn box_mean(v: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
     box_mean_vec(v.to_vec(), w, h, r)
 }
 
-/// Guided filter of `p` by `guide`, radius `r`, edge threshold `eps`.
-pub(crate) fn guided(guide: &[f32], p: &[f32], w: usize, h: usize, r: usize, eps: f32) -> Vec<f32> {
+/// Guided filter of `p` by `guide`, radius `r`, edge threshold `eps`; given
+/// up once `stop` says so (between the passes of its box means).
+pub(crate) fn guided_until(guide: &[f32], p: &[f32], w: usize, h: usize, r: usize, eps: f32, stop: Stop) -> Result<Vec<f32>, Stopped> {
     let ((mean_i, mean_p), (corr_ip, corr_ii)) = rayon::join(
-        || rayon::join(|| box_mean(guide, w, h, r), || box_mean(p, w, h, r)),
+        || rayon::join(|| box_mean_until(guide.to_vec(), w, h, r, stop), || box_mean_until(p.to_vec(), w, h, r, stop)),
         || {
             rayon::join(
-                || box_mean_vec(guide.par_iter().zip(p).map(|(i, p)| i * p).collect(), w, h, r),
-                || box_mean_vec(guide.par_iter().map(|i| i * i).collect(), w, h, r),
+                || box_mean_until(guide.par_iter().zip(p).map(|(i, p)| i * p).collect(), w, h, r, stop),
+                || box_mean_until(guide.par_iter().map(|i| i * i).collect(), w, h, r, stop),
             )
         },
     );
+    let (mean_i, mean_p, corr_ip, corr_ii) = (mean_i?, mean_p?, corr_ip?, corr_ii?);
     let (a, b): (Vec<f32>, Vec<f32>) = (mean_i, mean_p, corr_ip, corr_ii)
         .into_par_iter()
         .map(|(mi, mp, cip, cii)| {
@@ -125,8 +136,9 @@ pub(crate) fn guided(guide: &[f32], p: &[f32], w: usize, h: usize, r: usize, eps
             (a, mp - a * mi)
         })
         .unzip();
-    let (a, b) = rayon::join(|| box_mean_vec(a, w, h, r), || box_mean_vec(b, w, h, r));
-    (a, b, guide).into_par_iter().map(|(a, b, g)| a * g + b).collect()
+    let (a, b) = rayon::join(|| box_mean_until(a, w, h, r, stop), || box_mean_until(b, w, h, r, stop));
+    let (a, b) = (a?, b?);
+    Ok((a, b, guide).into_par_iter().map(|(a, b, g)| a * g + b).collect())
 }
 
 /// The `q` quantile (0..1) of `samples`.

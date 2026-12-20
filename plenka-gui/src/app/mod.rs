@@ -74,12 +74,15 @@ struct Frame {
     /// Being measured again for a crop, its former measurements kept
     /// meanwhile.
     remeasuring: bool,
+    /// Its measuring was stopped: not measured, or measured for older
+    /// settings. The next measuring takes it again.
+    stopped: bool,
 }
 
 impl Frame {
     /// A scan of the roll, not measured yet.
     fn new(number: u32, path: PathBuf) -> Frame {
-        Frame { number, path, measured: None, proxy: None, texture: None, shown: 0, orient: work::Orient::default(), error: None, dirt: None, histogram: None, remeasuring: false }
+        Frame { number, path, measured: None, proxy: None, texture: None, shown: 0, orient: work::Orient::default(), error: None, dirt: None, histogram: None, remeasuring: false, stopped: false }
     }
 }
 
@@ -351,7 +354,7 @@ impl App {
         let cancel = Arc::new(AtomicBool::new(false));
         let roll = self.export_args().expect("resolved");
         // Every frame measured for the settings as they are: not again.
-        let current = self.work.remeasure.is_none() && self.measuring() == 0;
+        let current = self.work.remeasure.is_none() && self.measuring() == 0 && !self.frames.iter().any(|f| f.stopped);
         let measured: Option<Vec<Arc<Measured>>> = current.then(|| self.frames.iter().map(|f| f.measured.clone()).collect::<Option<Vec<_>>>()).flatten();
         let pass = if measured.is_some() { Pass::Render } else { Pass::Analysis };
         self.export = Some(Export { cancel: cancel.clone(), pass, at: 0, count: self.frames.len(), done: None });
@@ -453,6 +456,9 @@ impl App {
                 ui.separator();
                 self.save_state(ui);
                 ui.add_space(8.0);
+                if self.working() && ui.button(tr!("Stop")).on_hover_text(tr!("Stop the measuring and the renders under way (Escape)")).clicked() {
+                    self.stop_work();
+                }
                 if self.dir.is_some() && left > 0 {
                     ui.label(tr!("measuring: {} of {} frames", self.frames.len() - left, self.frames.len()));
                     ui.spinner();

@@ -10,6 +10,7 @@
 //! them into progress and badges. [`Report::cancelled`] is asked between
 //! frames and during transfers: the work then stops with [`Cancelled`].
 
+pub use plenka_filmscan::stop::{Halt, Stop, Stopped};
 use crate::settings::OutFormat;
 use std::fmt;
 use std::path::Path;
@@ -67,6 +68,13 @@ pub trait Report {
         false
     }
 
+    /// What the slow operations ask whether to stop, from any thread,
+    /// within a step: a report that may be asked from other threads gives
+    /// itself (its `cancelled`). None: they only stop between steps.
+    fn halt(&self) -> Option<&dyn Halt> {
+        None
+    }
+
     /// A line of the report.
     fn line(&self, s: String) {
         self.event(Event::Line(s));
@@ -105,6 +113,16 @@ impl fmt::Display for Cancelled {
 }
 
 impl std::error::Error for Cancelled {}
+
+/// What the slow operations of `plenka-filmscan` ask, for `r`.
+pub fn stop_of(r: &dyn Report) -> Stop<'_> {
+    r.halt().map_or(Stop::NEVER, Stop::by)
+}
+
+/// An operation stopped midway: [`Cancelled`].
+pub fn unless_stopped<T>(res: Result<T, Stopped>) -> anyhow::Result<T> {
+    res.map_err(|_| Cancelled.into())
+}
 
 #[cfg(test)]
 pub(crate) mod tests {

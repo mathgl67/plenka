@@ -411,7 +411,7 @@ pub fn scan_frame(
         let irp = ir_path(path);
         write_scan(ir, &tiff::ScanMeta::default(), conv.compression, &irp)?;
         let planes: Vec<Vec<f32>> = (0..3).map(|c| plane(&img, c)).collect();
-        let rep = infrared_defects(&img, &planes, ir, conv)?;
+        let rep = infrared_defects(&img, &planes, ir, conv, r)?;
         let d = Dirt::Infrared(rep.defect_pixels as f64 * 100.0 / (img.width as f64 * img.height as f64));
         let warn = if d.too_much(conv) { "  <- dusty: clean the film and scan this frame again" } else { "" };
         r.line(format!("  dust: {}{warn}", d.describe()));

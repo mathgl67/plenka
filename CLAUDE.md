@@ -219,6 +219,13 @@ Five crates (Cargo workspace):
   roll's median.
 - **`dust`:** speck removal for B&W, which has no infrared; specks
   filled with grain by `ice::fill_with_grain`.
+- **`stop`:** `Stop`, asked by the slow operations' `*_until` forms
+  (deskew's `sides_until`, `defect_mask_until`, `deblur_until`, the tone
+  gains, `reduce_until`, `unsharp_until`, the guided filter and blurs) between
+  bands, passes and iterations; `Err(Stopped)`. The plain forms pass
+  `Stop::NEVER`. `plenka-roll` passes the report's (`Report::halt`, a
+  report asked from any thread; `progress::stop_of`, `unless_stopped` →
+  `Cancelled`); `stop_latency` (ignored) measures it on a real scan.
 - **`filter`:** the filters the others share: box mean, running
   min/max, guided filter, percentile, mask dilation and hole filling,
   rows in parallel (`par_rows`). `tone::local_gain` keeps its own guided
@@ -385,7 +392,11 @@ a library (the GUI is to use it too).
   (`Work`: generations, channel, `Viewer`, what is stale; `measure`,
   `receive`, one method per message, `scanned`, `render_stale`;
   `recompute`, the top bar's **Recompute**: new scans added, every frame
-  measured again), `saving.rs` (`Saving`; automatic, `autosave` a second
+  measured again; `stop_work`, the top bar's **Stop** and Escape on the
+  light table: `stop_measuring` (frames left `Frame::stopped`, "not
+  measured", taken by the next measuring), `stop_previews` (a generation
+  counted done), `stop_view` (`Viewer::stop`); the Performance window stops
+  one kind, `stop_kind`), `saving.rs` (`Saving`; automatic, `autosave` a second
   after the last change with the pointer released, also on `open` and
   eframe's `save` at exit),
   `perf.rs` (the Performance window, Ctrl+Shift+P or the "?" menu: jobs

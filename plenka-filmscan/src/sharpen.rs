@@ -10,6 +10,7 @@
 //! threshold (fine grain, scanner noise) is spared: it fades in over twice
 //! the threshold rather than being cut off.
 
+use crate::stop::{Stop, Stopped};
 use rayon::prelude::*;
 /// Luminance weights of the encoded channels (Rec. 709).
 const WEIGHTS: [f32; 3] = [0.2126, 0.7152, 0.0722];
@@ -24,7 +25,13 @@ fn kernel(sigma: f32) -> Vec<f32> {
 }
 
 /// Separable Gaussian blur of `v` (`w` x `h`), edges clamped.
+#[cfg(test)]
 pub(crate) fn blur(v: &[f32], w: usize, h: usize, sigma: f32) -> Vec<f32> {
+    blur_until(v, w, h, sigma, Stop::NEVER).expect("never stopped")
+}
+
+/// [`blur`], given up once `stop` says so (between its two passes).
+pub(crate) fn blur_until(v: &[f32], w: usize, h: usize, sigma: f32, stop: Stop) -> Result<Vec<f32>, Stopped> {
     let k = kernel(sigma);
     let r = (k.len() / 2) as isize;
     let mut tmp = vec![0f32; v.len()];
@@ -33,28 +40,36 @@ pub(crate) fn blur(v: &[f32], w: usize, h: usize, sigma: f32) -> Vec<f32> {
             *t = k.iter().enumerate().map(|(j, kj)| kj * v[y * w + (x as isize + j as isize - r).clamp(0, w as isize - 1) as usize]).sum();
         }
     });
+    stop.check()?;
     let mut out = vec![0f32; v.len()];
     out.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
         for (x, o) in row.iter_mut().enumerate() {
             *o = k.iter().enumerate().map(|(j, kj)| kj * tmp[(y as isize + j as isize - r).clamp(0, h as isize - 1) as usize * w + x]).sum();
         }
     });
-    out
+    Ok(out)
 }
 
 /// Sharpen encoded positive planes (1 or 3, values 0..1, `w` x `h`)
 /// scanned at `dpi`: `amount` (0 = off, 1 = the detail doubled), radius
 /// `radius_um` on the film, detail under `threshold` spared.
 pub fn unsharp(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, amount: f32, radius_um: f32, threshold: f32) {
+    unsharp_until(planes, w, h, dpi, amount, radius_um, threshold, Stop::NEVER).expect("never stopped");
+}
+
+/// [`unsharp`], given up once `stop` says so (before and after its blur).
+#[allow(clippy::too_many_arguments)]
+pub fn unsharp_until(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, amount: f32, radius_um: f32, threshold: f32, stop: Stop) -> Result<(), Stopped> {
     if amount <= 0.0 || planes.is_empty() || w < 3 || h < 3 {
-        return;
+        return Ok(());
     }
+    stop.check()?;
     let sigma = (radius_um as f64 / (25_400.0 / dpi.max(1.0))).max(0.3) as f32;
     let lum: Vec<f32> = match planes {
         [r, g, b] => (&*r, &*g, &*b).into_par_iter().map(|(r, g, b)| WEIGHTS[0] * r + WEIGHTS[1] * g + WEIGHTS[2] * b).collect(),
         _ => planes[0].clone(),
     };
-    let soft = blur(&lum, w, h, sigma);
+    let soft = blur_until(&lum, w, h, sigma, stop)?;
     let t = threshold.max(0.0);
     let delta: Vec<f32> = lum
         .par_iter()
@@ -69,6 +84,7 @@ pub fn unsharp(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, amount: f3
     for p in planes.iter_mut() {
         p.par_iter_mut().zip(&delta).for_each(|(v, d)| *v = (*v + d).clamp(0.0, 1.0));
     }
+    Ok(())
 }
 
 #[cfg(test)]

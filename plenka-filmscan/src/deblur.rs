@@ -24,7 +24,8 @@
 
 use rayon::prelude::*;
 use crate::filter::minmax2d;
-use crate::sharpen::blur;
+use crate::sharpen::blur_until;
+use crate::stop::{Stop, Stopped};
 
 /// Richardson-Lucy iterations.
 pub const ITERATIONS: usize = 10;
@@ -38,17 +39,24 @@ const MIN_SIGMA_PX: f32 = 0.4;
 /// Deblur linear planes (any number, `w` x `h`) scanned at `dpi`: a
 /// Gaussian blur of `sigma_um` on the film is undone. 0: off.
 pub fn deblur(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, sigma_um: f32) {
+    deblur_until(planes, w, h, dpi, sigma_um, Stop::NEVER).expect("never stopped");
+}
+
+/// [`deblur`], given up once `stop` says so (between iterations), the
+/// planes then half done.
+pub fn deblur_until(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, sigma_um: f32, stop: Stop) -> Result<(), Stopped> {
     let sigma = (sigma_um as f64 / (25_400.0 / dpi.max(1.0))) as f32;
     if sigma < MIN_SIGMA_PX || w < 3 || h < 3 {
-        return;
+        return Ok(());
     }
     for d in planes.iter_mut() {
-        *d = richardson_lucy(d, w, h, sigma, ITERATIONS);
+        *d = richardson_lucy(d, w, h, sigma, ITERATIONS, stop)?;
     }
+    Ok(())
 }
 
 /// `iterations` of Richardson-Lucy on `d` for a Gaussian of `sigma` px.
-fn richardson_lucy(d: &[f32], w: usize, h: usize, sigma: f32, iterations: usize) -> Vec<f32> {
+fn richardson_lucy(d: &[f32], w: usize, h: usize, sigma: f32, iterations: usize, stop: Stop) -> Result<Vec<f32>, Stopped> {
     let floor = 1e-6;
     // No value leaves the range the scan has around it: an edge gets
     // steeper, without the halo deconvolution leaves beside it.
@@ -56,17 +64,20 @@ fn richardson_lucy(d: &[f32], w: usize, h: usize, sigma: f32, iterations: usize)
     let (lo, hi) = rayon::join(|| minmax2d(d.to_vec(), w, h, r, false), || minmax2d(d.to_vec(), w, h, r, true));
     let mut u: Vec<f32> = d.par_iter().map(|&v| v.max(floor)).collect();
     for _ in 0..iterations {
-        let est = blur(&u, w, h, sigma);
+        stop.check()?;
+        let est = blur_until(&u, w, h, sigma, stop)?;
         let ratio: Vec<f32> = d.par_iter().zip(&est).map(|(&d, &e)| (d.max(floor) / e.max(floor)).clamp(1.0 / MAX_RATIO, MAX_RATIO)).collect();
-        let corr = blur(&ratio, w, h, sigma);
+        stop.check()?;
+        let corr = blur_until(&ratio, w, h, sigma, stop)?;
         (&mut u, &corr, &lo, &hi).into_par_iter().for_each(|(u, c, lo, hi)| *u = (*u * c.clamp(1.0 / MAX_RATIO, MAX_RATIO)).clamp(lo.max(floor), hi.max(floor)));
     }
-    u
+    Ok(u)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sharpen::blur;
 
     /// A step from 0.1 to 0.8 at x = 30 across a 60 x 20 frame.
     fn step() -> Vec<f32> {
@@ -92,6 +103,13 @@ mod tests {
         assert!((r[3] - 0.1).abs() < 0.005 && (r[56] - 0.8).abs() < 0.01);
         let sum = |v: &[f32]| v.iter().sum::<f32>();
         assert!((sum(&p[0]) / sum(&blurred) - 1.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn it_stops_between_iterations() {
+        let after = crate::stop::tests::After(std::sync::atomic::AtomicIsize::new(3));
+        let mut p = vec![step()];
+        assert_eq!(deblur_until(&mut p, 60, 20, 2540.0, 20.0, Stop::by(&after)), Err(Stopped));
     }
 
     #[test]

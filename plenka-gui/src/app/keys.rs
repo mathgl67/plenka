@@ -77,6 +77,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("Ctrl+P", "preview the holder, for the next batch, from any screen"),
             ("Ctrl+Enter", "scan the frames of the preview; the roll comes back with the first one"),
             ("Ctrl+Shift+P", "the Performance window: how long the work takes"),
+            ("Escape", "on the light table: stop the measuring and the renders under way"),
         ],
     ),
     (
@@ -175,6 +176,11 @@ impl App {
         }
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::H)) {
             self.hide_histogram = !self.hide_histogram;
+        }
+        // Escape on the light table stops the work under way (in the frame
+        // view it goes back to the light table, which stops its render).
+        if !self.view.open && self.working() && ctx.memory(|m| m.top_modal_layer().is_none()) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            self.stop_work();
         }
         self.panel_keys(ctx);
         self.frame_keys(ctx);

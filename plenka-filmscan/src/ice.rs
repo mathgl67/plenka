@@ -34,6 +34,7 @@
 //! Silver B&W film blocks infrared like visible light: use
 //! [`crate::dust`] for it instead.
 
+use crate::stop::{Stop, Stopped};
 use rayon::prelude::*;
 use crate::filter::{box_mean_vec, dilate_mask, fill};
 
@@ -190,10 +191,16 @@ fn holder_at_edges(ir: &[f32], w: usize, h: usize, dpi: f64, k: usize) -> Vec<bo
 /// Find defects in `ir` (0..1, w x h) at `dpi`. `vis` is the visible
 /// transmission (one channel or the mean), used for the crosstalk.
 pub fn defect_mask(ir: &[f32], vis: &[f32], w: usize, h: usize, dpi: f64, p: &IceParams) -> IceReport {
+    defect_mask_until(ir, vis, w, h, dpi, p, Stop::NEVER).expect("never stopped")
+}
+
+/// [`defect_mask`], given up once `stop` says so (between its steps).
+pub fn defect_mask_until(ir: &[f32], vis: &[f32], w: usize, h: usize, dpi: f64, p: &IceParams, stop: Stop) -> Result<IceReport, Stopped> {
     assert!(ir.len() == w * h && vis.len() == w * h, "infrared {} and visible {} values for a {w} x {h} frame", ir.len(), vis.len());
     let vis_d: Vec<f32> = vis.par_iter().map(|&t| -(t.max(1e-4)).log10()).collect();
     let (c, crosstalk) = compensate(ir, &vis_d);
     drop(vis_d);
+    stop.check()?;
     let r = ((p.max_width_mm / 25.4 * dpi).round() as usize).max(2) * 2;
 
     // Outside the film: large areas opaque to infrared (the holder). They
@@ -213,7 +220,7 @@ pub fn defect_mask(ir: &[f32], vis: &[f32], w: usize, h: usize, dpi: f64, p: &Ic
     let noise = {
         let mut a: Vec<f32> = res.iter().zip(&outside).step_by(7).filter(|(_, o)| !**o).map(|(v, _)| v.abs()).collect();
         if a.is_empty() {
-            return IceReport { mask: vec![0; w * h], crosstalk, ..Default::default() };
+            return Ok(IceReport { mask: vec![0; w * h], crosstalk, ..Default::default() });
         }
         let k = a.len() / 2;
         *a.select_nth_unstable_by(k, |x, y| x.total_cmp(y)).1 * 1.4826
@@ -234,6 +241,7 @@ pub fn defect_mask(ir: &[f32], vis: &[f32], w: usize, h: usize, dpi: f64, p: &Ic
         *ratio = if *outside || b <= 1e-6 { 1.0 } else { c / b };
     });
     drop((bg, num, den, film_den, c));
+    stop.check()?;
 
     // Hysteresis: seeds, grown into pixels half as far down.
     let mut state: Vec<u8> = res.par_iter().map(|&v| if v < -seed_t { 2 } else if v < -seed_t / 2.0 { 1 } else { 0 }).collect();
@@ -267,7 +275,7 @@ pub fn defect_mask(ir: &[f32], vis: &[f32], w: usize, h: usize, dpi: f64, p: &Ic
     let (core, around) = if p.dilate > 0 && defect_pixels > 0 { (dilate_mask(&core, w, h, p.dilate), dilate_mask(&mask, w, h, p.dilate)) } else { (core, mask) };
     let mask: Vec<u8> = (&core, &around, &ratio).into_par_iter().map(|(&c, &a, &t)| if c != 0 { 255 } else if a != 0 { encode(t) } else { 0 }).collect();
     let pixels = mask.iter().filter(|&&m| m != 0).count();
-    IceReport { defect_pixels, pixels, noise, crosstalk, mask }
+    Ok(IceReport { defect_pixels, pixels, noise, crosstalk, mask })
 }
 
 /// A transmission in a mask byte, 1 to 254.
@@ -737,5 +745,11 @@ mod tests {
     fn planes_must_match_the_size() {
         defect_mask(&[0.9; 100], &[0.5; 90], 10, 10, 2400.0, &IceParams::default());
     }
-}
 
+    #[test]
+    fn a_stopped_search_gives_up() {
+        let halt = std::sync::atomic::AtomicBool::new(true);
+        let (w, h) = (64, 64);
+        assert!(defect_mask_until(&vec![0.8; w * h], &vec![0.4; w * h], w, h, 2400.0, &IceParams::default(), Stop::by(&halt)).is_err());
+    }
+}

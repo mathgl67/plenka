@@ -34,6 +34,12 @@ La fenêtre a deux écrans, choisis en haut à gauche :
 l'écran Rouleau, et **Taille** celle de la table lumineuse : la barre ne
 les montre que là.
 
+**Arrêter**, à droite de la barre pendant que des vues sont mesurées ou
+rendues (ou <kbd>Échap</kbd> sur la table lumineuse), arrête ce travail en
+quelques dixièmes de seconde, même sur un grand scan. Les aperçus montrés
+restent ; les vues pas encore mesurées indiquent *non mesurée* jusqu'à la
+prochaine mesure (**Recalculer**, ou un réglage dont dépend la mesure).
+
 **Rapport**, dans le menu **?**, ouvre une fenêtre avec ce que le travail a
 dit : vues mesurées, vues poussiéreuses, fichiers écrits, erreurs.
 
@@ -42,7 +48,7 @@ montre le temps que prend le travail : les tâches en cours (une vue
 mesurée, un aperçu, le rendu de la vue en grand, l'anneau, une vue
 exportée), les dernières tâches en barres découpées en étapes (lecture du
 scan, nettoyage infrarouge, redressement, ton local, grain… ; survolez une
-étape pour son temps), et pour chaque étape le temps médian, le dixième le
+étape pour son temps ; chaque genre de travail en cours a son **Arrêter**), et pour chaque étape le temps médian, le dixième le
 plus lent et le temps par million de pixels. **Garder les statistiques**
 (coché par défaut) ajoute le temps de chaque étape à un fichier par jour
 dans le dossier de configuration de plenka (`perf/`), gardé 14 jours ;

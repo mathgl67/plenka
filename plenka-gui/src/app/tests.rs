@@ -79,6 +79,26 @@ fn a_frame_gets_its_own_exposure() {
     assert!(file.frames[&2].contains_key("exposure"));
 }
 
+/// Stop: the frames not measured yet are left so (no spinner forever, the
+/// export not on their measurements), and Recompute measures them.
+#[test]
+fn the_measuring_stopped_then_recomputed() {
+    let d = synthetic_roll("stopped", 3);
+    let mut h = harness(d.clone(), false);
+    // Before any result is received: every frame is left.
+    h.state_mut().stop_work();
+    h.run_steps(5);
+    let a = h.state();
+    assert!(a.frames.iter().all(|f| f.stopped && f.measured.is_none()));
+    assert_eq!(a.measuring(), 0);
+    assert!(!a.working());
+    assert!(h.query_by_label("Stop").is_none());
+    assert!(a.log.iter().any(|l| l == "Measuring stopped: 3 frames left"), "{:?}", a.log);
+    h.get_by_label("Recompute").click();
+    settle(&mut h);
+    assert!(h.state().frames.iter().all(|f| !f.stopped && f.texture.is_some()));
+}
+
 /// A value moved without its tick first: the move makes it the frame's
 /// (or the roll's, for its automatic exposure); unticked, it is the
 /// roll's again.

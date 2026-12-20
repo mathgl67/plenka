@@ -817,6 +817,8 @@ fn paint_frame(ui: &egui::Ui, rect: egui::Rect, f: &super::Frame, selected: bool
         }
     } else if f.error.is_some() {
         painter.text(rect.center(), egui::Align2::CENTER_CENTER, tr!("failed"), egui::FontId::proportional(14.0), ui.visuals().error_fg_color);
+    } else if f.stopped {
+        painter.text(rect.center(), egui::Align2::CENTER_CENTER, tr!("not measured"), egui::FontId::proportional(14.0), ui.visuals().weak_text_color());
     } else {
         egui::Spinner::new().paint_at(ui, egui::Rect::from_center_size(rect.center(), egui::vec2(24.0, 24.0)));
     }

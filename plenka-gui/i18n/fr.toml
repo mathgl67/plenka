@@ -565,3 +565,8 @@
 "Per Mpx" = "Par Mpx"
 "Stopped" = "Arrêtées"
 "whole job" = "tâche entière"
+"Stop the measuring and the renders under way (Escape)" = "Arrêter la mesure et les rendus en cours (Échap)"
+"not measured" = "non mesurée"
+"Stop this work: every job of its kind" = "Arrêter ce travail : toutes les tâches de ce genre"
+"on the light table: stop the measuring and the renders under way" = "sur la table lumineuse : arrêter la mesure et les rendus en cours"
+"Escape" = "Échap"
