@@ -1176,15 +1176,29 @@ fn keys_adjust_the_active_setting() {
     h.run_steps(2);
     assert_eq!(h.state().selected, Some(1));
     assert_eq!(roll(&h, "contrast"), Some(0.004));
+    // Back to the roll: the frame view then edits the frame, the light
+    // table the roll again.
+    h.key_press(egui::Key::V);
+    h.run_steps(1);
+    assert_eq!(h.state().panel.target, Target::Roll);
     h.key_press(egui::Key::Enter);
     h.run_steps(2);
     assert!(h.state().view.open);
+    assert_eq!(h.state().panel.target, Target::Frame);
+    // The bar's tag says so, and switches.
+    h.get_by_label("editing this frame").click();
+    h.run_steps(2);
+    assert_eq!(h.state().panel.target, Target::Roll);
+    h.get_by_label("editing the whole roll").click();
+    h.run_steps(2);
+    assert_eq!(h.state().panel.target, Target::Frame);
     h.key_press(egui::Key::ArrowLeft);
     h.run_steps(2);
     assert_eq!(h.state().selected, Some(0));
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     assert!(!h.state().view.open);
+    assert_eq!(h.state().panel.target, Target::Roll);
     settle(&mut h);
 }
 

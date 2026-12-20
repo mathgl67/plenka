@@ -5,7 +5,7 @@
 //! positive at full size, or the negative with the picture's place).
 
 use crate::i18n::tr;
-use super::App;
+use super::{App, Target};
 use crate::rects::{canvas, zoom_label, Zoom};
 use crate::work::{self, Item};
 use eframe::egui;
@@ -255,7 +255,7 @@ impl App {
             } else if escape && self.view.cropping && !self.view.look.scan {
                 self.view.cropping = false;
             } else if ui.button(tr!("Light table")).on_hover_text(tr!("Back to the light table (Escape)")).clicked() || escape {
-                self.view.open = false;
+                self.close_view();
             }
             ui.separator();
             // The arrows are the roll screen's (keys.rs).
@@ -266,6 +266,21 @@ impl App {
             let last = i + 1 >= self.frames.len();
             if ui.add_enabled(!last, egui::Button::new("›")).on_hover_text(tr!("Next frame (Right arrow)")).clicked() {
                 go = Some(i + 1);
+            }
+            // Whose settings the panel edits, said here too, where the eyes are.
+            let own = self.panel.target == Target::Frame;
+            let (text, hover) = if own {
+                (tr!("editing this frame"), tr!("The settings edit this frame alone; click (or V) to edit the whole roll"))
+            } else {
+                (tr!("editing the whole roll"), tr!("The settings edit every frame of the roll; click (or V) to edit this frame alone"))
+            };
+            let mut b = egui::Button::new(egui::RichText::new(text).small()).corner_radius(8);
+            if own {
+                let (fill, color) = crate::widgets::accent(ui);
+                b = egui::Button::new(egui::RichText::new(text).small().color(color)).fill(fill).corner_radius(8);
+            }
+            if ui.add(b).on_hover_text(hover).clicked() {
+                self.panel.target = if own { Target::Roll } else { Target::Frame };
             }
             ui.separator();
             let mut scan = self.view.look.scan;
@@ -520,10 +535,16 @@ impl App {
         }
         self.frame_action(ui.ctx(), menu);
     }
-    /// The selected frame large, whole.
+    /// The selected frame large, whole; the settings then edit it.
     pub(super) fn open_view(&mut self) {
         self.view.open = true;
         self.view.look = Look::default();
+        self.panel.target = Target::Frame;
+    }
+    /// Back to the light table; the settings then edit the roll.
+    pub(super) fn close_view(&mut self) {
+        self.view.open = false;
+        self.panel.target = Target::Roll;
     }
     /// What the frame view shows of frame `i`: its render, unless the
     /// preview is newer (it comes first after a change); while cropping,
@@ -585,7 +606,7 @@ impl App {
     /// is rendered) or the scan with the picture's place.
     pub(super) fn frame_view(&mut self, ui: &mut egui::Ui) {
         let Some(i) = self.selected.filter(|&i| i < self.frames.len()) else {
-            self.view.open = false;
+            self.close_view();
             return;
         };
         let ctx = ui.ctx().clone();
@@ -694,8 +715,9 @@ impl App {
         if self.selected.is_none() && !self.frames.is_empty() {
             self.select(0);
         }
+        // The view opened for the pick: whose point it is stays edited.
         if !self.view.open {
-            self.open_view();
+            (self.view.open, self.view.look) = (true, Look::default());
         }
         self.view.look.scan = false;
         (self.view.cropping, self.view.ring.open, self.view.compare) = (false, false, false);

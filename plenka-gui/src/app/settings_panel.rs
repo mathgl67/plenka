@@ -10,6 +10,7 @@
 
 use crate::i18n::{t, tr};
 use super::{keys, notice, round, slider, value_text, App};
+use crate::widgets::{self, Segment};
 use eframe::egui;
 use plenka_roll::settings::{self, ConvertArgs};
 use plenka_roll::settings_file::{FILM, FRAME_SIZE, PER_FRAME};
@@ -772,6 +773,44 @@ impl App {
         changed
     }
 
+    /// Whose settings the tab edits, above them (not scrolled away): the
+    /// roll's or the selected frame's, chosen, then said on a band, amber
+    /// for a frame.
+    pub(super) fn target_header(&mut self, ui: &mut egui::Ui) {
+        let frame = self.selected.and_then(|i| self.frames.get(i)).map(|f| f.number);
+        if frame.is_none() {
+            self.panel.target = Target::Roll;
+        }
+        let frame_text = frame.map_or(tr!("Frame").to_string(), |n| tr!("Frame {}", n));
+        let segments = [
+            Segment::new(Target::Roll, tr!("Whole roll")).hover(tr!("The settings of every frame (V)")),
+            Segment::new(Target::Frame, frame_text).hover(tr!("The selected frame's own settings, over the roll's (V)")).enabled(frame.is_some()),
+        ];
+        widgets::segmented(ui, &mut self.panel.target, &segments, true);
+        ui.add_space(4.0);
+        match (self.panel.target, frame) {
+            (Target::Frame, Some(n)) => {
+                let (fill, color) = widgets::accent(ui);
+                widgets::band(ui, fill, color, tr!("Only frame {}: what you change is its own; unticked settings follow the roll", n)).on_hover_text(t(OWN));
+            }
+            _ => {
+                let own: Vec<String> = self
+                    .frames
+                    .iter()
+                    .filter(|f| self.settings.frames.get(&f.number).is_some_and(|t| t.keys().any(|k| !NOT_COPIED.contains(&k.as_str()))))
+                    .map(|f| f.number.to_string())
+                    .collect();
+                let mut text = tr!("Whole roll: what you change applies to its {} frames", self.frames.len());
+                if !own.is_empty() {
+                    text = format!("{text}\n{}", tr!("with settings of their own: {}", own.join(", ")));
+                }
+                let v = ui.visuals();
+                let (fill, color) = (v.widgets.inactive.weak_bg_fill, v.text_color());
+                widgets::band(ui, fill, color, text);
+            }
+        }
+    }
+
     /// The Settings tab: the whole roll's, or the selected frame's.
     pub(super) fn settings_panel(&mut self, ui: &mut egui::Ui) {
         let Ok(res) = &self.resolved else {
@@ -783,18 +822,6 @@ impl App {
         let film = self.film();
         // The values' boxes all as wide (0.00, 0.000 and 1.000 alike).
         ui.spacing_mut().interact_size.x = 52.0;
-        let frame = self.selected.and_then(|i| self.frames.get(i)).map(|f| f.number);
-        if frame.is_none() {
-            self.panel.target = Target::Roll;
-        }
-        ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.panel.target, Target::Roll, tr!("Whole roll")).on_hover_text(tr!("The settings of every frame (V)"));
-            ui.add_enabled_ui(frame.is_some(), |ui| {
-                let text = frame.map_or(tr!("Frame").to_string(), |n| tr!("Frame {}", n));
-                ui.selectable_value(&mut self.panel.target, Target::Frame, text).on_hover_text(tr!("The selected frame's own settings, over the roll's (V)"));
-            });
-        });
-        ui.separator();
         let auto_exposure = self.work.analysis.as_ref().map_or(0.0, |a| a.analysis.exposure);
         if self.panel.target == Target::Frame {
             self.frame_panel(ui, auto_exposure, film);
@@ -1050,6 +1077,10 @@ impl App {
             }
             // Changed without the tick first: the change makes it its own.
             let (v, rect) = self.widget(ui, c, fa, Some(n), !on, check.id);
+            // Its own number: where the roll's is, marked on the rail.
+            if let (true, Kind::Number(range, _, get), Ok(res)) = (on, &c.kind, &self.resolved) {
+                roll_mark(ui, rect, get(&res.roll), range.clone());
+            }
             if let Some(v) = v {
                 self.set(Some(n), c.key, v);
                 changed = Some(c.key);
@@ -1093,7 +1124,6 @@ impl App {
         let fa = res.frames.get(&n).cloned().unwrap_or_else(|| res.roll.clone());
         let roll = res.roll.clone();
         let own = self.settings.frames.get(&n).cloned().unwrap_or_default();
-        ui.label(egui::RichText::new(tr!("Ticked: this frame's own; the others follow the roll.")).weak()).on_hover_text(t(OWN));
         if let Some(e) = &self.frames[i].error {
             notice::error(ui, e.clone());
         }
@@ -1147,6 +1177,9 @@ impl App {
             if r.inner.changed() {
                 self.set(Some(n), "exposure", Some(toml::Value::Float(round(stops))));
                 changed = Some("exposure");
+            }
+            if on {
+                roll_mark(ui, r.response.rect, frame_exposure, EXPOSURE);
             }
             let steps = self.wheel_over(ui, check.rect.union(r.response.rect));
             if steps != 0.0 && self.step_setting(Some(i), "exposure", steps).is_some() {
@@ -1265,6 +1298,24 @@ fn pointer_slider(ui: &mut egui::Ui, s: egui::Slider<'_>, label: egui::Id) -> eg
         r.surrender_focus();
     }
     r
+}
+
+/// The roll's value of a setting a frame has its own of, marked under the
+/// rail of the frame's slider drawn in `rect` (its left as the rail's): a
+/// small triangle, pointing up at the value.
+fn roll_mark(ui: &egui::Ui, rect: egui::Rect, value: f32, range: RangeInclusive<f32>) {
+    let s = ui.spacing();
+    let height = ui.text_style_height(&egui::TextStyle::Body).max(s.interact_size.y);
+    let r = height / 2.5;
+    let (lo, hi) = (rect.min.x + r, rect.min.x + s.slider_width - r);
+    let span = range.end() - range.start();
+    if span <= 0.0 || hi <= lo {
+        return;
+    }
+    let x = lo + ((value - range.start()) / span).clamp(0.0, 1.0) * (hi - lo);
+    let y = rect.min.y + height / 2.0 + 3.0;
+    let color = ui.visuals().widgets.inactive.fg_stroke.color;
+    ui.painter().add(egui::Shape::convex_polygon(vec![egui::pos2(x, y), egui::pos2(x + 3.5, y + 5.0), egui::pos2(x - 3.5, y + 5.0)], color, egui::Stroke::NONE));
 }
 
 /// The wheel's notch, points (egui's line).

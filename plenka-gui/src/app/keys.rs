@@ -152,7 +152,10 @@ impl App {
     /// Ctrl+L: the roll's screen, its light table, the keyboard left to it
     /// (a field typed in loses it).
     fn show_light_table(&mut self, ctx: &egui::Context) {
-        (self.screen, self.view.open, self.focus_info) = (Screen::Roll, false, false);
+        (self.screen, self.focus_info) = (Screen::Roll, false);
+        if self.view.open {
+            self.close_view();
+        }
         self.reveal = true;
         surrender_focus(ctx);
     }

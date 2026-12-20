@@ -34,6 +34,7 @@ mod views;
 use crate::i18n::{self, tr};
 use crate::scan::ScanScreen;
 use crate::work;
+use crate::widgets;
 use eframe::egui;
 use plenka_roll::convert::{Dirt, Measured, Proxy, RollFrame};
 use plenka_roll::curves::CurvePresets;
@@ -841,12 +842,22 @@ impl eframe::App for App {
             egui::CentralPanel::default().show(ui, |ui| self.scan.preview_ui(ui));
             return;
         }
-        egui::Panel::right("settings").default_size(320.0).show(ui, |ui| {
+        // A frame's own settings edited: the panel tinted with the accent,
+        // seen from the corner of the eye.
+        let mut panel = egui::Frame::side_top_panel(&ctx.global_style());
+        if self.tab == Tab::Settings && self.panel.target == Target::Frame && self.selected.is_some() {
+            panel = panel.fill(widgets::mix(panel.fill, ctx.global_style().visuals.selection.bg_fill, 0.10));
+        }
+        egui::Panel::right("settings").default_size(360.0).frame(panel).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.tab, Tab::Settings, tr!("Settings"));
                 ui.selectable_value(&mut self.tab, Tab::Information, tr!("Information"));
             });
             ui.separator();
+            if self.tab == Tab::Settings && self.resolved.is_ok() {
+                self.target_header(ui);
+                ui.add_space(4.0);
+            }
             let out = egui::ScrollArea::vertical().show(ui, |ui| match self.tab {
                 Tab::Settings => self.settings_panel(ui),
                 Tab::Information => self.information_panel(ui),

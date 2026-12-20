@@ -14,6 +14,7 @@ mod app;
 mod i18n;
 mod rects;
 mod scan;
+mod widgets;
 #[cfg(test)]
 mod testroll;
 mod work;
