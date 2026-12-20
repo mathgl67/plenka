@@ -10,7 +10,7 @@ plenka scan-frames --film color --ice -o rouleau1/ --convert --contact-sheet
 
 - `--contact planche.pdf` l'écrit dans ce fichier.
 - `--contact-sheet` (ou `contact-sheet = true` dans `plenka.toml`, la case
-  **Planche contact** de l'export de l'interface) l'écrit en
+  **Faire une planche contact** de l'onglet Export) l'écrit en
   `<numéro>-contact.pdf` dans le dossier du rouleau, `<numéro>` étant le
   numéro du rouleau (sinon le nom du dossier) ; à côté des positifs avec
   `convert -o` seul.

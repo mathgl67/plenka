@@ -10,7 +10,7 @@ plenka scan-frames --film color --ice -o roll1/ --convert --contact-sheet
 
 - `--contact sheet.pdf` writes it to that file.
 - `--contact-sheet` (or `contact-sheet = true` in `plenka.toml`, the
-  **Contact sheet** box of the interface's export) writes it as
+  **Make a contact sheet** box of the Export tab) writes it as
   `<number>-contact.pdf` in the roll's folder, `<number>` being the roll's
   number (else the folder's name); next to the positives with
   `convert -o` alone.

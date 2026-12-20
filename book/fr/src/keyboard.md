@@ -16,12 +16,21 @@ pendant la saisie d'un texte.
 | <kbd>Entrée</kbd>, <kbd>Échap</kbd> | la vue sélectionnée en grand, retour à la table lumineuse |
 | <kbd>Ctrl</kbd>+<kbd>L</kbd> | la table lumineuse, depuis n'importe quel écran, même en cours de saisie |
 | <kbd>E</kbd> <kbd>T</kbd> <kbd>S</kbd> <kbd>L</kbd> | rendre actif Exposition, Contraste, Saturation ou Ton local (ou cliquer sur le nom d'un réglage) |
+| <kbd>[</kbd> <kbd>]</kbd> | le réglage actif précédent, suivant, dans l'ordre du panneau |
 | <kbd>Page préc.</kbd> <kbd>Page suiv.</kbd> | changer le réglage actif d'un pas (<kbd>Maj</kbd> : un cinquième de pas), pour le rouleau ou la vue |
-| <kbd>V</kbd> | les réglages du rouleau entier, ou ceux de la vue sélectionnée |
+| <kbd>Retour arrière</kbd> | le réglage actif à sa valeur par défaut (celui d'une vue : à celle du rouleau) |
+| <kbd>Maj</kbd>+<kbd>B</kbd>, <kbd>Maj</kbd>+<kbd>W</kbd> | la pipette du point noir, du point blanc (négatifs) |
+| <kbd>V</kbd> | les réglages du rouleau entier, ou ceux de la vue sélectionnée (la table lumineuse règle le rouleau, la vue en grand la vue) |
 | <kbd>R</kbd>, <kbd>Maj</kbd>+<kbd>R</kbd> | tourner la vue sélectionnée d'un quart de tour à droite, à gauche |
+| <kbd>M</kbd> | retourner la vue sélectionnée, ou la remettre |
+| <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>R</kbd> | la vue sélectionnée revient aux réglages du rouleau |
 | <kbd>Suppr</kbd> | supprimer la vue sélectionnée : son scan à la corbeille, après confirmation |
 | <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | copier les réglages propres de la vue, les coller sur une autre |
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>Z</kbd> | annuler, rétablir |
+| <kbd>Ctrl</kbd>+<kbd>E</kbd> | exporter les positifs du rouleau |
+| <kbd>H</kbd> | afficher ou masquer l'histogramme |
+| <kbd>Tab</kbd> | masquer ou afficher le panneau latéral |
+| <kbd>F11</kbd> | la fenêtre en plein écran, ou non |
 | <kbd>Ctrl</kbd>+<kbd>I</kbd> | l'onglet Informations, la saisie dans son premier champ ; à nouveau (même en cours de saisie) : retour aux réglages |
 | <kbd>+</kbd> <kbd>-</kbd> | agrandir ou réduire les vues de la table lumineuse |
 | <kbd>F1</kbd> | cette aide |
@@ -43,6 +52,7 @@ le rouleau :
 | <kbd>F</kbd>, <kbd>1</kbd> | l'image entière, 100 % |
 | <kbd>+</kbd> <kbd>-</kbd> | zoomer, dézoomer |
 | <kbd>C</kbd> | comparer avant et après |
+| <kbd>B</kbd> | masquer ou afficher le bandeau de film |
 | <kbd>G</kbd> | l'anneau : la vue entourée de variantes de sa couleur ou de son ton |
 | <kbd>N</kbd> | le négatif et la place de l'image |
 | <kbd>K</kbd> | recadrer sur le positif, à des proportions ; <kbd>Échap</kbd> : terminé |
@@ -52,8 +62,8 @@ le rouleau :
 - La **molette sur un réglage** le change d'un pas par cran
   (<kbd>Maj</kbd> : un pas fin) ; le panneau continue de défiler quand la
   molette le faisait défiler.
-- Un **double-clic sur le nom d'un réglage** remet celui du rouleau à sa
-  valeur par défaut.
+- Un **double-clic sur le nom d'un réglage ou sur son curseur** le remet
+  à sa valeur par défaut (celui d'une vue : à celle du rouleau).
 - Un **clic droit sur une vue** de la table lumineuse ou du bandeau de film
   la tourne, copie ou colle ses réglages, les réinitialise, ou supprime la vue.
 - <kbd>Ctrl</kbd>+**molette** sur la table lumineuse agrandit ou réduit

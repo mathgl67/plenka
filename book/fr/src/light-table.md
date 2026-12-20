@@ -34,25 +34,45 @@ visibles sont rendues en premier.
 
 ## Les réglages du rouleau et ceux d'une vue
 
-Le panneau de droite porte les **Réglages** (et l'onglet
-[Informations](information.md)). Il règle :
+Le panneau de droite porte les onglets **Réglages**,
+[Informations](information.md) et [Export](export.md). Les réglages
+règlent :
 
 - **Rouleau entier** : ce que font toutes les vues ;
 - **Vue N** : ce que la vue sélectionnée fait autrement.
 
-<kbd>V</kbd> passe de l'un à l'autre.
+Sur la table lumineuse ce sont ceux du rouleau, dans la [vue d'une
+image](frame-view.md) ceux de la vue ; <kbd>V</kbd> passe de l'un à
+l'autre. Un bandeau sous le choix le dit : neutre, « Rouleau entier : ce
+que vous changez s'applique à ses 6 vues » (avec les vues qui ont des
+réglages propres), ou ambre, « Vue 2 seule », le panneau teinté d'ambre
+lui aussi.
 
 ![Les réglages propres d'une vue](images/12-fr-frame-help.png)
 *La vue 2 avec sa propre exposition : le réglage coché est celui de la vue, les autres montrent la valeur du rouleau en grisé. Par-dessus, l'aide du clavier (F1).*
 
 Sur une vue, chaque réglage montre en grisé la valeur du rouleau. Le
 changer (ou le cocher) donne à la vue sa propre valeur ; le décocher
-reprend celle du rouleau. **Réinitialiser la vue** les décoche tous.
+reprend celle du rouleau, et une petite marque sous un curseur montre où
+est la valeur du rouleau. **Réinitialiser la vue**
+(<kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>R</kbd>) les décoche tous.
 Bouger le curseur d'exposition désactive l'exposition automatique ;
 cochez **auto** pour y revenir.
 
-Un double-clic sur le nom d'un réglage le remet à sa valeur par défaut ;
-le bouton **défaut** à côté aussi.
+Un double-clic sur le nom d'un réglage ou sur son curseur le remet à sa
+valeur par défaut (celui d'une vue : à celle du rouleau) ; la flèche ronde
+au bout de sa ligne aussi, présente tant que le réglage est fixé. Chaque
+groupe est une section : cliquez son titre pour la replier ; la flèche
+ronde du titre remet tout le groupe.
+
+## L'histogramme
+
+En haut du panneau, l'histogramme de l'aperçu de la vue sélectionnée
+(celui du rouleau, de toutes ses vues, quand aucune ne l'est) : rouge,
+vert et bleu, la luminance en trait ; gris pour le noir et blanc. Ses
+coins du bas s'allument quand les ombres (à gauche) ou les hautes lumières
+(à droite) sont écrêtées : survolez-les pour la part de pixels.
+<kbd>H</kbd> le masque ou l'affiche.
 
 ## Les réglages
 
@@ -68,7 +88,6 @@ auquel ils s'appliquent (couleur, N&B, scans avec passe infrarouge).
 | **Détail** | Déflouter, Netteté, Grain, Bruit couleur |
 | **Nettoyage** | Poussières (N&B) |
 | **Avancé** | Gamma du film, Tons moyens neutres, Écrêtage noir %, Écrêtage blanc %, Adapter les vues, Chaque vue seule, Netteté µm, Seuil de netteté, Infrarouge mm, Seuil infrarouge, le détail des poussières, les seuils de vue poussiéreuse, Niveau du noir, Base du film |
-| **Export** | noms, recettes et planche contact des positifs : voir [Exporter](export.md) |
 
 Ce que fait chacun est dit avec son option dans
 [Convertir](converting.md#options) ; survoler le nom d'un réglage le dit
@@ -90,7 +109,9 @@ texte, ou venir de là.
 
 <kbd>E</kbd>, <kbd>T</kbd>, <kbd>S</kbd> et <kbd>L</kbd> rendent actif
 Exposition, Contraste, Saturation ou Ton local (ou cliquez sur le nom de
-n'importe quel réglage) ; <kbd>Page préc.</kbd> et <kbd>Page suiv.</kbd> le
-changent alors d'un pas, pour le rouleau ou la vue selon ce que montre le panneau.
+n'importe quel réglage) ; <kbd>[</kbd> et <kbd>]</kbd> passent au
+précédent ou au suivant ; <kbd>Page préc.</kbd> et <kbd>Page suiv.</kbd> le
+changent alors d'un pas, pour le rouleau ou la vue selon ce que montre le
+panneau, et <kbd>Retour arrière</kbd> le remet.
 La molette sur un réglage fait de même. Voir [Clavier et
 souris](keyboard.md).

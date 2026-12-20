@@ -14,7 +14,15 @@ previews are rendered once it is shown.
 Under the frame, the **filmstrip** holds the roll's frames, with the same
 marks as the light table (**own**, **dusty**, **soft?**): click one to show
 it instead, right-click it for the same menu as on the light table. It
-follows the frame shown.
+follows the frame shown. **Filmstrip** in the bar (or <kbd>B</kbd>) hides
+it, for a larger frame; <kbd>Tab</kbd> hides the side panel too, and
+<kbd>F11</kbd> puts the window full screen.
+
+The view edits **this frame**: opening it switches the settings to the
+frame's own, and the tag beside the frame's number in the bar says so
+(**editing this frame**, in the accent). Click it, or press <kbd>V</kbd>,
+to edit the whole roll from here (**editing the whole roll**); back on the
+light table, the settings are the roll's again.
 
 ## Moving around
 
@@ -103,7 +111,8 @@ to remove it. The ends move up and down: lift the left one for gray
 blacks, lower the right one for dimmer whites. An S (a point lowered in
 the shadows, one raised in the highlights) gives more contrast. It acts on
 the luminance: colors keep their hue, and a bright color is held in rather
-than clipped. **reset** takes it away.
+than clipped. The round arrow at the end of its row takes it away. The
+graph is as wide as the panel; **Preset** and **Save…** are under it.
 
 **Preset** starts from a classic curve: Linear, Low contrast, Medium
 contrast, Strong contrast, Matte (gray blacks, dimmer whites), Brighter,

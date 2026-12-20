@@ -15,7 +15,17 @@ sont rendus une fois qu'elle est affichée.
 Sous la vue, le **bandeau de film** montre les vues du rouleau, avec les
 mêmes marques que la table lumineuse (**propre**, **poussiéreuse**, **floue ?**) :
 un clic en montre une autre à la place, un clic droit ouvre le même menu
-que sur la table lumineuse. Il suit la vue affichée.
+que sur la table lumineuse. Il suit la vue affichée. **Bandeau de film**
+dans la barre (ou <kbd>B</kbd>) le masque, pour une vue plus grande ;
+<kbd>Tab</kbd> masque aussi le panneau latéral, et <kbd>F11</kbd> met la
+fenêtre en plein écran.
+
+La vue règle **cette vue** : l'ouvrir fait passer les réglages à ceux de
+la vue, et l'étiquette à côté du numéro de la vue dans la barre le dit
+(**réglage de cette vue**, en couleur). Cliquez-la, ou appuyez sur
+<kbd>V</kbd>, pour régler le rouleau entier d'ici (**réglage du rouleau
+entier**) ; de retour sur la table lumineuse, les réglages sont de
+nouveau ceux du rouleau.
 
 ## Se déplacer
 
@@ -110,7 +120,9 @@ gauche pour des noirs gris, baissez celle de droite pour des blancs plus
 ternes. Un S (un point baissé dans les ombres, un relevé dans les hautes
 lumières) donne plus de contraste. Elle agit sur la luminance : les
 couleurs gardent leur teinte, et une couleur vive est retenue plutôt
-qu'écrêtée. **défaut** l'enlève.
+qu'écrêtée. La flèche ronde au bout de sa ligne l'enlève. Le graphique
+est aussi large que le panneau ; **Préréglage** et **Enregistrer…** sont
+dessous.
 
 **Préréglage** part d'une courbe classique : Linéaire, Contraste faible,
 Contraste moyen, Contraste fort, Mat (noirs gris, blancs plus ternes), Plus

@@ -8,17 +8,23 @@ dans son propre dossier du rouleau. Un rouleau peut être exporté par
 plusieurs à la fois : des TIFF pleine taille dans `tiff/` et des JPEG de
 1920 pixels dans `jpeg-1920/`, par exemple.
 
-La section **Export** des réglages, sous les autres, règle l'export du
-rouleau ; elle est enregistrée dans `plenka.toml` avec les autres réglages.
+L'onglet **Export** du panneau latéral règle l'export du rouleau ; il est
+enregistré dans `plenka.toml` avec les autres réglages. Ses sections :
+**Positifs** (les noms et les recettes), **Planche contact**, et
+**Fichiers** (où ils vont), puis le bouton de l'export.
+<kbd>Ctrl</kbd>+<kbd>E</kbd> exporte aussi.
+
+![L'onglet Export](images/20-fr-export.png)
+*L'onglet Export, une planche contact demandée.*
 
 | Réglage | |
 |---|---|
 | **Nom** | le nom des positifs, `{number}-{frame}` par défaut : voir [Noms](#noms) |
 | **Recettes** | une case par recette : celles cochées exportent le rouleau (la clé `export` de `plenka.toml`) ; aucune cochée, les recettes exportées par défaut |
 | **Recettes…** | la fenêtre des recettes : voir [Recettes](#recettes) |
-| **Planche contact** | aussi `<numéro>-contact.pdf` à la racine du rouleau, avec les vues par bande (**Par bande**), le sens des bandes (**Bandes**) et celui de la page (**Page**) |
+| **Faire une planche contact** | aussi `<numéro>-contact.pdf` à la racine du rouleau, avec les vues par bande (**Par bande**), le sens des bandes (**Bandes**) et celui de la page (**Page**) |
 
-La section montre où vont les fichiers : le premier fichier de chaque
+**Fichiers** montre où vont les fichiers : le premier fichier de chaque
 recette et la planche contact. Après un export, le rapport liste les
 fichiers et les vues poussiéreuses, et une version des réglages est gardée
 dans l'[historique](information.md#historique).

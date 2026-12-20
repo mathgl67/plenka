@@ -34,24 +34,42 @@ are rendered first.
 
 ## The roll's settings and a frame's own
 
-The panel on the right holds the **Settings** (and the
-[Information](information.md) tab). It sets either:
+The panel on the right holds the **Settings**, the
+[Information](information.md) and the [Export](export.md) tabs. The
+settings set either:
 
 - **Whole roll**: what every frame does;
 - **Frame N**: what the selected frame does differently.
 
-<kbd>V</kbd> switches between the two.
+On the light table they are the roll's, in the [frame view](frame-view.md)
+the frame's; <kbd>V</kbd> switches between the two. A band under the
+choice says which: neutral, "Whole roll: what you change applies to its 6
+frames" (with the frames that have settings of their own), or amber, "Only
+frame 2", the panel tinted amber too.
 
 ![A frame's own settings](images/3-frame-settings.png)
 *Frame 2 with its own exposure: the ticked setting is the frame's, the others show the roll's value faintly.*
 
 On a frame, each control shows the roll's value faintly. Changing it (or
 ticking it) gives the frame its own value; unticking it takes the roll's
-again. **Reset frame** unticks them all. Moving the exposure slider turns
+again, and a small mark under a slider shows where the roll's value is.
+**Reset frame** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>) unticks
+them all. Moving the exposure slider turns
 the automatic exposure off; tick **auto** to go back.
 
-A double-click on a setting's name sets it back to its default; so does
-the **reset** button beside it.
+A double-click on a setting's name or on its slider sets it back to its
+default (a frame's: to the roll's); so does the round arrow at the end of
+its row, there while the setting is set. Each group is a section: click
+its title to fold it; the round arrow on the title puts the whole group
+back.
+
+## The histogram
+
+At the top of the panel, the histogram of the selected frame's preview
+(the roll's, all its frames', when none is selected): red, green and blue,
+the luminance outlined; gray for B&W. Its bottom corners light up when
+the shadows (left) or the highlights (right) are clipped: hover them for
+the share of pixels. <kbd>H</kbd> hides or shows it.
 
 ## The settings
 
@@ -67,7 +85,6 @@ apply to (color, B&W, scans with an infrared pass).
 | **Sharpness** | Deblur, Sharpen, Grain, Color noise |
 | **Cleaning** | Dust specks (B&W) |
 | **Advanced** | Film gamma, Neutral mids, Black clip %, White clip %, Adapt frames, Each frame alone, Sharpen µm, Sharpen threshold, Infrared mm, Infrared threshold, the dust details, the dusty-frame thresholds, Black level, Film base |
-| **Export** | names, recipes and contact sheet of the positives: see [Exporting](export.md) |
 
 What each one does is told with its option in
 [Converting](converting.md#options); hovering a setting's name tells it too.
@@ -86,6 +103,8 @@ can also be pasted into a text editor, or from one.
 
 <kbd>E</kbd>, <kbd>T</kbd>, <kbd>S</kbd> and <kbd>L</kbd> make Exposure,
 Contrast, Saturation or Local tone the active setting (or click any
-setting's name); <kbd>Page Up</kbd> and <kbd>Page Down</kbd> then move it
-a step, for the roll or the frame as the panel shows. The mouse wheel over a setting
+setting's name); <kbd>[</kbd> and <kbd>]</kbd> go to the previous or next
+one; <kbd>Page Up</kbd> and <kbd>Page Down</kbd> then move it a step, for
+the roll or the frame as the panel shows, and <kbd>Backspace</kbd> puts it
+back. The mouse wheel over a setting
 does the same. See [Keyboard and mouse](keyboard.md).

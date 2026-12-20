@@ -1000,6 +1000,15 @@ fn shots() {
     h.state_mut().view.open = false;
     h.run_steps(2);
     shot(&mut h, "11-fr-roll");
+    // The Export tab, a contact sheet asked.
+    h.state_mut().tab = Tab::Export;
+    h.state_mut().set(None, "contact-sheet", Some(toml::Value::Boolean(true)));
+    h.state_mut().resolve();
+    h.run_steps(3);
+    shot(&mut h, "20-fr-export");
+    h.state_mut().set(None, "contact-sheet", None);
+    h.state_mut().resolve();
+    h.state_mut().tab = Tab::Settings;
     h.state_mut().panel.target = Target::Frame;
     h.state_mut().help = true;
     h.run_steps(6);

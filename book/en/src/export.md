@@ -7,17 +7,22 @@ recipe is a format, a size and a color space, and writes into its own
 folder of the roll. A roll can be exported by several at once: full-size
 TIFFs in `tiff/` and 1920-pixel JPEGs in `jpeg-1920/`, for example.
 
-The **Export** section of the settings, below the others, sets the roll's
-export; it is saved in `plenka.toml` with the other settings.
+The **Export** tab of the side panel sets the roll's export; it is saved
+in `plenka.toml` with the other settings. Its sections: **Positives** (the
+names and the recipes), **Contact sheet**, and **Files** (where they go),
+then the export's button. <kbd>Ctrl</kbd>+<kbd>E</kbd> exports too.
+
+![The Export tab](images/8e-export.png)
+*The Export tab, a contact sheet asked.*
 
 | Setting | |
 |---|---|
 | **Name** | the positives' names, `{number}-{frame}` by default: see [Names](#names) |
 | **Recipes** | a box per recipe: those ticked export the roll (the `export` key of `plenka.toml`); none ticked, the recipes exported by default |
 | **Recipes…** | the recipes' window: see [Recipes](#recipes) |
-| **Contact sheet** | also `<number>-contact.pdf` at the roll's root, with the frames per strip (**Per strip**), the strips' turn (**Strips**) and the page's orientation (**Page**) |
+| **Make a contact sheet** | also `<number>-contact.pdf` at the roll's root, with the frames per strip (**Per strip**), the strips' turn (**Strips**) and the page's orientation (**Page**) |
 
-The section shows where the files go: each recipe's first file and the
+**Files** shows where the files go: each recipe's first file and the
 contact sheet. After an export, the report lists the files and the dusty
 frames, and a version of the settings is kept in the
 [history](information.md#history).

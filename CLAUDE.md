@@ -385,7 +385,10 @@ a library (the GUI is to use it too).
   (`focus_info`), Ctrl+L (`LIGHT_TABLE_KEY`, also while typing) goes to
   the light table; + - size the light table's
   frames, in `light_table`;
-  `HELP`, the F1 window: a new key goes in both),
+  B, Tab, F11, H: the filmstrip, the side panel, full screen, the
+  histogram (`hide_*`, the first and last remembered); [ ] Backspace,
+  Shift+B/W, M, Ctrl+Shift+R, Ctrl+E;
+  `HELP`, the F1 window in two columns: a new key goes in both),
   `notice.rs` (`error`, `warning`: a tinted box with a "!" mark, for
   every error or warning shown in a panel); `App::fail` (mod.rs) for an
   error the report alone would hide: logged and shown in the banner under
@@ -399,9 +402,18 @@ a library (the GUI is to use it too).
   `files_busy`; the generation bumped so work in flight, which knows frames
   by their index, is dropped);
   `settings_panel.rs` (the roll's or the selected frame's settings,
-  `Target`; each number's step in `Kind::Number`, for the keys and the
-  wheel, `wheel_over`; the Export section: a box per recipe, the `export`
-  key), `recipes.rs` (the recipes' window: added, duplicated, removed,
+  `Target`, which follows the view: `open_view` sets the frame,
+  `close_view` the roll, V switches; `target_header`, the switch and its
+  band, the panel tinted while a frame is edited; groups in folding
+  `section`s (Advanced too) with a reset, rows of `lay_out`'s columns, a
+  slider double-clicked resets, `roll_mark` under a frame's rail; each
+  number's step in `Kind::Number`, for the keys and the wheel,
+  `wheel_over`; `stepped_keys` for [ ]), `export.rs` (the Export tab:
+  names, a box per recipe, the `export` key, the contact sheet, where the
+  files go, `export_button`, `ask_export` for Ctrl+E), `histogram.rs`
+  (`Histogram` of a frame's preview, RGB and luminance, clipping; at the
+  top of the side panel, the roll's mean when no frame is selected, H
+  hides it), `recipes.rs` (the recipes' window: added, duplicated, removed,
   edited, saved to `App::recipes_path` on each change that does; the
   tests use the built-in recipes and save none), `views.rs` (`FrameView`:
   light table, frame and scan views), `information.rs` (`Info`),
@@ -475,6 +487,9 @@ a library (the GUI is to use it too).
   the roll (an open roll takes the keys in memory, not reopened), the
   others join it (`App::add_frame`, measured alone), so previews are
   converted while the scan goes on (`frames_join_the_roll_as_they_are_scanned`).
+- **`widgets.rs`:** painted pieces the panels share: `segmented`
+  choices, `band`, `section_header` (and its `reset_icon`), `heading`,
+  `primary_button`, `accent`.
 - **`rects.rs`:** `canvas` (zoom and pan of an image; a main-button drag
   it `grabs` is left to the caller) and `Editor` (rectangles in mm moved,
   resized, drawn), shared by the Scan screen and the scan view; the

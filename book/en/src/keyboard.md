@@ -15,12 +15,21 @@ A few keys do most of the work on a roll; **?** in the top bar (or
 | <kbd>Enter</kbd>, <kbd>Escape</kbd> | the selected frame large, back to the light table |
 | <kbd>Ctrl</kbd>+<kbd>L</kbd> | the light table, from any screen, even while typing |
 | <kbd>E</kbd> <kbd>T</kbd> <kbd>S</kbd> <kbd>L</kbd> | make Exposure, Contrast, Saturation or Local tone the active setting (or click any setting's name) |
+| <kbd>[</kbd> <kbd>]</kbd> | the previous, the next setting active, in the panel's order |
 | <kbd>Page Up</kbd> <kbd>Page Down</kbd> | move the active setting a step (<kbd>Shift</kbd>: a fifth of a step), for the roll or the frame |
-| <kbd>V</kbd> | the whole roll's settings, or the selected frame's |
+| <kbd>Backspace</kbd> | the active setting back to its default (a frame's: to the roll's) |
+| <kbd>Shift</kbd>+<kbd>B</kbd>, <kbd>Shift</kbd>+<kbd>W</kbd> | the pipette for the black point, the white point (negatives) |
+| <kbd>V</kbd> | the whole roll's settings, or the selected frame's (the light table edits the roll, the frame view the frame) |
 | <kbd>R</kbd>, <kbd>Shift</kbd>+<kbd>R</kbd> | turn the selected frame a quarter turn right, left |
+| <kbd>M</kbd> | mirror the selected frame, or back |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> | the selected frame back to the roll's settings |
 | <kbd>Delete</kbd> | delete the selected frame: its scan to the trash, after asking |
 | <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | copy the selected frame's own settings, paste them on another frame |
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | undo, redo |
+| <kbd>Ctrl</kbd>+<kbd>E</kbd> | export the roll's positives |
+| <kbd>H</kbd> | show or hide the histogram |
+| <kbd>Tab</kbd> | hide or show the side panel |
+| <kbd>F11</kbd> | the window full screen, or back |
 | <kbd>Ctrl</kbd>+<kbd>I</kbd> | the Information tab, typing in its first field; again (even while typing): back to the settings |
 | <kbd>+</kbd> <kbd>-</kbd> | larger or smaller frames on the light table |
 | <kbd>F1</kbd> | this help |
@@ -41,6 +50,7 @@ On any screen, to scan the next batch while working on the roll:
 | <kbd>F</kbd>, <kbd>1</kbd> | the whole image, 100 % |
 | <kbd>+</kbd> <kbd>-</kbd> | zoom in, out |
 | <kbd>C</kbd> | compare before and after |
+| <kbd>B</kbd> | hide or show the filmstrip |
 | <kbd>G</kbd> | the ring: the frame among variants of its color or tone |
 | <kbd>N</kbd> | the negative and the picture's place |
 | <kbd>K</kbd> | crop on the positive, to a ratio; <kbd>Escape</kbd>: done |
@@ -49,8 +59,8 @@ On any screen, to scan the next batch while working on the roll:
 
 - The **wheel over a setting** moves it a step a notch (<kbd>Shift</kbd>: a
   fine step); the panel goes on scrolling when the wheel was scrolling it.
-- A **double-click on a setting's name** sets the roll's back to its
-  default.
+- A **double-click on a setting's name or its slider** sets it back to
+  its default (a frame's: to the roll's).
 - A **right click on a frame** of the light table or the filmstrip turns
   it, copies or pastes its settings, resets them, or deletes the frame.
 - <kbd>Ctrl</kbd>+**wheel** over the light table makes its frames larger
