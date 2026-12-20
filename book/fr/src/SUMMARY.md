@@ -30,4 +30,5 @@
 - [Informations du rouleau : roll.toml](roll-information.md)
 - [Planche contact](contact-sheet.md)
 - [Dépannage](troubleshooting.md)
+- [Faire prendre en charge votre scanner](new-scanner.md)
 - [Licence](license.md)

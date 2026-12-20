@@ -30,4 +30,5 @@
 - [Roll information: roll.toml](roll-information.md)
 - [Contact sheet](contact-sheet.md)
 - [Troubleshooting](troubleshooting.md)
+- [Getting your scanner supported](new-scanner.md)
 - [License](license.md)

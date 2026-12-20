@@ -49,6 +49,8 @@ ps aux | grep -i -E 'epson|vuescan|plenka|image ?capture' | grep -v grep
   s'ouvre pas, un autre programme s'en sert sans doute.
 - Vérifiez le câble et que le scanner est allumé : `plenka list` montre
   chaque appareil Epson branché.
+- `unknown` après l'identifiant : plenka ne connaît pas encore ce
+  modèle. Voir [Faire prendre en charge votre scanner](new-scanner.md).
 
 ## Le nettoyage infrarouge est refusé
 

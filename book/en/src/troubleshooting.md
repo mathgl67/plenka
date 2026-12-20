@@ -48,6 +48,8 @@ ps aux | grep -i -E 'epson|vuescan|plenka|image ?capture' | grep -v grep
   open, another program is probably using it.
 - Check the cable and that the scanner is on: `plenka list` shows every
   connected Epson device.
+- `unknown` after the identifier: plenka does not know this model yet.
+  See [Getting your scanner supported](new-scanner.md).
 
 ## Infrared cleaning is refused
 

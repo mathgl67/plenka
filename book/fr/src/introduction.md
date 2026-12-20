@@ -35,7 +35,9 @@ porte-films.
 D'autres modèles Epson sont connus du code (`plenka models`) mais non
 testés. Si vous en avez un, un retour est le bienvenu : la
 sortie de `plenka info` et de `plenka scan-frames --dry-run` est un bon
-début.
+début. Un modèle que plenka ne connaît pas du tout peut être ajouté à
+partir d'enregistrements du programme d'Epson : voir
+[Faire prendre en charge votre scanner](new-scanner.md).
 
 ## Ce qu'il fait
 

@@ -11,6 +11,9 @@ same, no need to make them again.
 
 ## How to record
 
+Step by step, on Windows or Linux: the user guide's
+`book/en/src/new-scanner.md`; what follows: `docs/adding-a-scanner.md`.
+
 - **One file per line below**, named after it (`v600-a1-cold-start.pcapng`).
   Start recording before the program, stop about 10 s after the carriage
   is back home.

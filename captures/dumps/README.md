@@ -1,7 +1,7 @@
 # USB captures of Epson Scan and VueScan
 
 Recorded with usbmon on the Linux host (pcapng, open with Wireshark or
-tshark). Findings are in `docs/epsonscan.md` (V850) and `docs/v600.md`
+tshark), as `book/en/src/new-scanner.md` explains. Findings are in `docs/epsonscan.md` (V850) and `docs/v600.md`
 (V600); the captures still to make are listed in `docs/v600-captures.md`.
 
 **Do not share or commit these files.** usbmon records the whole bus, so

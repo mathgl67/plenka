@@ -54,7 +54,9 @@ Five crates (Cargo workspace):
     and the captured `V850_FS_I`.
 - **`model`:** the `MODELS` table: USB PID → model, `CommandSet`, and
   features (TPU, ICE, focus).
-  - Adding a scanner should only add an entry here.
+  - Adding a scanner should only add an entry here, unless it is host
+    based: `docs/adding-a-scanner.md` (owners record captures by the
+    guide's `new-scanner.md`, issue template `new-scanner`).
   - Epson Scan 2 maps a PID to a model through `ESProductID` in
     `Resources/Models/*/*.json`.
   - The 4870, 4990, GT-X970, Expression 1680 and Expression XL entries are untested,
