@@ -38,7 +38,7 @@ From the weakest to the strongest:
 
 A frame may set how it is rendered: `exposure`, `shoulder`, `preserve-hue`,
 `balance`, `contrast`, `saturation`, `local`, `clarity`, `grain`,
-`color-noise`, the `sharpen` options, `crop`, `picture`, `ratio`, `deskew`,
+`color-noise`, `deblur`, the `sharpen` options, `crop`, `picture`, `ratio`, `deskew`,
 `rotate`, `mirror`, the `ice` and `dust` options. The rest (the roll's
 analysis, the outputs) is the roll's, and so are `frame-size` and `film`.
 

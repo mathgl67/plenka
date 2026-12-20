@@ -336,6 +336,8 @@
 "Set as before" = "Prendre comme avant"
 "Settings" = "Réglages"
 "settings pasted on frame {}" = "réglages collés sur la vue {}"
+"Deblur" = "Déflouter"
+"The scanner's blur undone, in µm on the film (try 5 to 10); 0: off" = "Le flou du scanner défait, en µm sur le film (essayer 5 à 10) ; 0 : désactivé"
 "Sharpen" = "Netteté"
 "Sharpen threshold" = "Seuil de netteté"
 "Sharpen µm" = "Netteté µm"

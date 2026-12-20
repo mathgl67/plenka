@@ -324,6 +324,12 @@ pub struct ConvertArgs {
     /// smoothed along the picture's edges; luminance untouched)
     #[arg(long, default_value_t = 1.0, value_parser = fraction_f32, help_heading = "Sharpness")]
     pub color_noise: f32,
+    /// Capture sharpening: the scanner's blur, a Gaussian of this standard
+    /// deviation on the film in µm, undone by deconvolution on the linear
+    /// scan (Richardson-Lucy, halo-free); 0: off. Try 5 to 10 µm. Before
+    /// --sharpen, which only steepens edges on the positive
+    #[arg(long, default_value_t = 0.0, value_parser = non_negative_f32, help_heading = "Sharpness")]
+    pub deblur: f32,
     /// Sharpening: unsharp mask on the luminance, amount of detail added
     /// (0 off, 0.5 moderate, 1 the detail doubled). Not on DNG
     #[arg(long, default_value_t = 0.5, value_parser = non_negative_f32, help_heading = "Sharpness")]

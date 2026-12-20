@@ -610,7 +610,8 @@ fn frames_join_the_roll_as_they_are_scanned() {
 fn export_by_recipes_with_a_contact_sheet() {
     let d = synthetic_roll("export", 3);
     let conf = plenka_roll::testutil::tmp_dir("gui-recipes");
-    let mut h = harness(d.clone(), false);
+    // Tall enough for the Recipes button under every setting.
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1100.0));
     h.state_mut().recipes_window.path = Some(conf.join("recipes.toml"));
     settle(&mut h);
     h.get_by_label("Recipes…").click();

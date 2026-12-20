@@ -149,6 +149,7 @@ const CONTROLS: &[Control] = &[
     control("deskew", "Straighten", G::Geometry, W::Always, K::Choice(auto_none, "auto"), "auto: the picture's edges made straight"),
     control(FILM, "Film", G::Geometry, W::Always, K::Choice(films, "negative"), "negative: inverted; slide: the film's own colors, only exposed"),
     control(FRAME_SIZE, "Frame size", G::Geometry, W::Always, K::Choice(frame_sizes, "auto"), "The picture size for the crop when the roll has too few frames to measure it"),
+    control("deblur", "Deblur", G::Sharpness, W::Always, K::Number(0.0..=20.0, 0.5, |a| a.deblur), "The scanner's blur undone, in µm on the film (try 5 to 10); 0: off"),
     control("sharpen", "Sharpen", G::Sharpness, W::Always, K::Number(0.0..=2.0, 0.05, |a| a.sharpen), "Detail added: 0 off, 0.5 moderate, 1 doubled (not on DNG)"),
     control("grain", "Grain", G::Sharpness, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.grain), "Soften the luminance grain (edges kept)"),
     control("color-noise", "Color noise", G::Sharpness, W::Color, K::Number(0.0..=1.0, 0.02, |a| a.color_noise), "Remove the color speckle of the grain"),

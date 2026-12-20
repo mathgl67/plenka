@@ -24,7 +24,7 @@ fn kernel(sigma: f32) -> Vec<f32> {
 }
 
 /// Separable Gaussian blur of `v` (`w` x `h`), edges clamped.
-fn blur(v: &[f32], w: usize, h: usize, sigma: f32) -> Vec<f32> {
+pub(crate) fn blur(v: &[f32], w: usize, h: usize, sigma: f32) -> Vec<f32> {
     let k = kernel(sigma);
     let r = (k.len() / 2) as isize;
     let mut tmp = vec![0f32; v.len()];

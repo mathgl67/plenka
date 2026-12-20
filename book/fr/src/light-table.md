@@ -59,7 +59,7 @@ auquel ils s'appliquent (couleur, N&B, scans avec passe infrarouge).
 | **Ton** | Exposition (auto ou en diaphs), Contraste, Ton local, Clarté, Épaule, Garder la teinte (couleur) |
 | **Couleur** | Saturation, Restaurer les couleurs délavées, Balance (R, G, B en diaphs) |
 | **Géométrie** | Rotation, Miroir, Recadrage, Redresser, Format de vue |
-| **Détail** | Netteté, Grain, Bruit couleur |
+| **Détail** | Déflouter, Netteté, Grain, Bruit couleur |
 | **Nettoyage** | Poussières (N&B) |
 | **Avancé** | Gamma du film, Tons moyens neutres, Écrêtage noir %, Écrêtage blanc %, Adapter les vues, Chaque vue seule, Netteté µm, Seuil de netteté, Infrarouge mm, Seuil infrarouge, le détail des poussières, les seuils de vue poussiéreuse, Niveau du noir, Base du film |
 | **Export** | noms, recettes et planche contact des positifs : voir [Exporter](export.md) |

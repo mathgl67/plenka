@@ -57,7 +57,7 @@ apply to (color, B&W, scans with an infrared pass).
 | **Tone** | Exposure (auto or stops), Contrast, Local tone, Clarity, Shoulder, Keep hue (color) |
 | **Color** | Saturation, Restore faded colors, Balance (R, G, B in stops) |
 | **Geometry** | Rotate, Mirror, Crop, Straighten, Frame size |
-| **Sharpness** | Sharpen, Grain, Color noise |
+| **Sharpness** | Deblur, Sharpen, Grain, Color noise |
 | **Cleaning** | Dust specks (B&W) |
 | **Advanced** | Film gamma, Neutral mids, Black clip %, White clip %, Adapt frames, Each frame alone, Sharpen µm, Sharpen threshold, Infrared mm, Infrared threshold, the dust details, the dusty-frame thresholds, Black level, Film base |
 | **Export** | names, recipes and contact sheet of the positives: see [Exporting](export.md) |

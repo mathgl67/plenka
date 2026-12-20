@@ -67,6 +67,7 @@ pub const PER_FRAME: &[&str] = &[
     "sharpen",
     "sharpen-radius",
     "sharpen-threshold",
+    "deblur",
     "crop",
     "picture",
     "ratio",

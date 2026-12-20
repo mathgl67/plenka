@@ -142,7 +142,11 @@ pub struct Rendered {
 /// Render a loaded frame with analysis `an`, turned by `rotation`, for a
 /// positive in `format`; `number` is its number on the roll.
 pub fn render(frame: Loaded, an: &plenka_filmscan::negative::Analysis, rotation: u16, need: Need, a: &ConvertArgs, number: u32, r: &dyn Report) -> Result<Rendered> {
-    let Loaded { img, planes, .. } = frame;
+    let Loaded { img, mut planes, .. } = frame;
+    if a.deblur > 0.0 {
+        check(r)?;
+        plenka_filmscan::deblur::deblur(&mut planes, img.width as usize, img.height as usize, img.resolution as f64, a.deblur);
+    }
     let tone = bw_params(a).tone;
     let (w, h) = (img.width as usize, img.height as usize);
     let black = a.black.unwrap_or([0.0; 3]);

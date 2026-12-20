@@ -138,6 +138,7 @@ Every option below is also a setting of the interface and a key of
 
 | Option | Default | |
 |---|---|---|
+| `--deblur <µm>` | 0 | capture sharpening: the scanner's blur (a spot of this size on the film) undone by deconvolution on the linear scan, before the inversion, without halos; try 5 to 10. Slower: a few seconds a frame at full size |
 | `--sharpen <amount>` | 0.5 | unsharp mask on the luminance (no color fringes): `0` off, `1` the detail doubled. Not on DNG |
 | `--sharpen-radius <µm>` | 10 | radius on the film, so a setting looks the same at any resolution (the V850 resolves about 10 µm) |
 | `--sharpen-threshold` | 0.01 | detail fainter than this is not sharpened, which spares fine grain and noise |

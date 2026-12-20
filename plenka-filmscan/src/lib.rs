@@ -16,11 +16,13 @@
 //! - [`grain`]: grain and color noise reduction on the positive.
 //! - [`resize`]: reduced outputs, Lanczos on linear values.
 //! - [`sharpen`]: unsharp mask on the positive's luminance.
+//! - [`deblur`]: the scanner's blur undone (Richardson-Lucy) on the scan.
 //! - [`dust`]: dust and speck removal for film without an infrared channel.
 //! - [`ice`]: dust and scratch removal from the infrared pass (color film).
 
 pub mod color;
 pub mod crop;
+pub mod deblur;
 pub mod deskew;
 pub mod filter;
 pub mod focus;

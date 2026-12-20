@@ -147,6 +147,7 @@ Chaque option ci-dessous est aussi un réglage de l'interface et une clé de
 
 | Option | Défaut | |
 |---|---|---|
+| `--deblur <µm>` | 0 | netteté de capture : le flou du scanner (une tache de cette taille sur le film) défait par déconvolution sur le scan linéaire, avant l'inversion, sans halo ; essayer 5 à 10. Plus lent : quelques secondes par vue en pleine taille |
 | `--sharpen <quantité>` | 0.5 | masque flou sur la luminance (sans franges colorées) : `0` désactivé, `1` le détail doublé. Pas en DNG |
 | `--sharpen-radius <µm>` | 10 | rayon sur le film, pour qu'un réglage ait le même effet à toute résolution (le V850 résout environ 10 µm) |
 | `--sharpen-threshold` | 0.01 | le détail plus faible n'est pas renforcé, ce qui épargne le grain fin et le bruit |
