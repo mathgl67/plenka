@@ -15,6 +15,8 @@ use super::{value_text, App, Screen, Tab, Target};
 
 /// The key to the Information tab and back.
 const INFO_KEY: egui::KeyboardShortcut = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::I);
+/// The key to export the roll.
+const EXPORT_KEY: egui::KeyboardShortcut = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::E);
 /// The key to the light table, from any screen.
 const LIGHT_TABLE_KEY: egui::KeyboardShortcut = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::L);
 use eframe::egui;
@@ -57,6 +59,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("double-click a name", "the roll's setting back to its default"),
             ("Ctrl+Z, Ctrl+Shift+Z", "undo, redo"),
             ("H", "show or hide the histogram"),
+            ("Ctrl+E", "export the roll's positives (the Export tab has its names, recipes and contact sheet)"),
             ("Ctrl+I", "the Information tab, typing in its first field; again: back to the settings"),
         ],
     ),
@@ -128,6 +131,9 @@ impl App {
         }
         if ctx.input_mut(|i| i.consume_shortcut(&LIGHT_TABLE_KEY)) {
             self.show_light_table(ctx);
+        }
+        if self.screen == Screen::Roll && ctx.input_mut(|i| i.consume_shortcut(&EXPORT_KEY)) {
+            self.ask_export(ctx);
         }
         if ctx.egui_wants_keyboard_input() {
             return;

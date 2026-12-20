@@ -18,6 +18,7 @@
 mod crop;
 mod curve;
 mod delete;
+mod export;
 mod histogram;
 mod history;
 mod information;
@@ -92,6 +93,7 @@ enum Tab {
     #[default]
     Settings,
     Information,
+    Export,
 }
 
 /// An export under way or finished.
@@ -411,7 +413,7 @@ impl App {
             self.help_menu(ui);
             if roll || exporting {
                 ui.separator();
-                self.export_controls(ui);
+                self.export_button(ui, false);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 self.theme_toggle(ui);
@@ -558,46 +560,6 @@ impl App {
     fn set_theme(&mut self, ctx: &egui::Context, theme: egui::ThemePreference) {
         self.theme = theme;
         ctx.set_theme(theme);
-    }
-
-    fn export_controls(&mut self, ui: &mut egui::Ui) {
-        match &self.export {
-            Some(e) if e.done.is_none() => {
-                let text = if e.pass == Pass::Analysis { tr!("measuring {} / {}", e.at, e.count) } else { tr!("writing {} / {}", e.at, e.count) };
-                ui.add(egui::ProgressBar::new(e.at as f32 / e.count.max(1) as f32).desired_width(160.0).text(text));
-                if ui.button(tr!("Stop")).clicked() {
-                    e.cancel.store(true, Ordering::Relaxed);
-                }
-            }
-            _ => {
-                let ready = self.dir.is_some() && self.resolved.is_ok() && !self.frames.is_empty() && self.export_outputs().is_ok();
-                if ui
-                    .add_enabled(ready, egui::Button::new(tr!("Export positives")))
-                    .on_hover_text(tr!("Write the positives by the roll's recipes, each into its folder, with the roll's information"))
-                    .clicked()
-                {
-                    let folders = self.export_folders();
-                    if folders.is_empty() {
-                        self.start_export(ui.ctx(), folders);
-                    } else {
-                        self.replace = Some(folders);
-                    }
-                }
-                self.replace_window(ui.ctx());
-                match self.export.as_ref().and_then(|e| e.done.as_ref()) {
-                    Some(Ok(())) => {
-                        ui.label(tr!("exported"));
-                    }
-                    Some(Err(_)) => {
-                        let failed = egui::RichText::new(tr!("export failed (see the report)")).color(ui.visuals().error_fg_color);
-                        if ui.link(failed).clicked() {
-                            self.report = true;
-                        }
-                    }
-                    None => {}
-                }
-            }
-        }
     }
 
     /// The place of frame `i` among the measured frames (the analysis').
@@ -842,6 +804,7 @@ impl eframe::App for App {
         self.recipes_window(&ctx);
         self.report_window(&ctx);
         self.delete_window(&ctx);
+        self.replace_window(&ctx);
         if self.screen == Screen::Scan {
             egui::Panel::right("scan").default_size(320.0).show(ui, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| self.scan.controls(ui, &self.work.tx));
@@ -863,6 +826,7 @@ impl eframe::App for App {
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.tab, Tab::Settings, tr!("Settings"));
                 ui.selectable_value(&mut self.tab, Tab::Information, tr!("Information"));
+                ui.selectable_value(&mut self.tab, Tab::Export, tr!("Export")).on_hover_text(tr!("The positives' names, the recipes, the contact sheet"));
             });
             ui.separator();
             if self.tab == Tab::Settings && self.resolved.is_ok() {
@@ -872,6 +836,7 @@ impl eframe::App for App {
             let out = egui::ScrollArea::vertical().show(ui, |ui| match self.tab {
                 Tab::Settings => self.settings_panel(ui),
                 Tab::Information => self.information_panel(ui),
+                Tab::Export => self.export_panel(ui),
             });
             if out.state.clamped_offset().y != self.panel.offset {
                 (self.panel.offset, self.panel.scrolled) = (out.state.clamped_offset().y, Some(Instant::now()));

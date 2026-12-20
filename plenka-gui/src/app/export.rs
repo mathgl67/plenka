@@ -1,0 +1,265 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
+//! The Export tab: the positives' names, the recipes the roll is exported
+//! by, the contact sheet (the roll's settings, saved in plenka.toml, which
+//! change no preview), the files the export writes, and the export.
+
+use crate::i18n::{t, tr};
+use crate::widgets;
+use super::settings_panel::{text_key, weak, Change};
+use super::{notice, value_text, App};
+use eframe::egui;
+use plenka_roll::settings::ConvertArgs;
+use std::sync::atomic::Ordering;
+
+/// The contact sheet's turns of the strips: value, name.
+pub(super) const TURNS: [(&str, &str); 3] = [("auto", "auto"), ("0", "as scanned"), ("180", "upside down")];
+
+/// The contact sheet's page orientations: value, name.
+pub(super) const PAGES: [(&str, &str); 3] = [("auto", "auto"), ("portrait", "portrait"), ("landscape", "landscape")];
+
+/// The names' column, points.
+const NAMES: f32 = 96.0;
+
+impl App {
+    /// The Export tab.
+    pub(super) fn export_panel(&mut self, ui: &mut egui::Ui) {
+        let Ok(res) = &self.resolved else {
+            let e = self.resolved.as_ref().err().cloned().unwrap_or_default();
+            notice::error(ui, e);
+            return;
+        };
+        let roll = res.roll.clone();
+        // The recipes ticked: the roll's, else the user's default ones.
+        let chosen: Vec<String> = if roll.export.is_empty() { self.recipes.default.clone() } else { roll.export.clone() };
+        let mut set = None;
+        widgets::heading(ui, tr!("Positives"));
+        egui::Grid::new("export").num_columns(2).min_col_width(NAMES).show(ui, |ui| {
+            // Each row drawn; the last one changed wins, as one change
+            // comes at a time.
+            let name = self.name_row(ui, &roll);
+            let recipes = self.recipe_rows(ui, &chosen);
+            set = recipes.or(name);
+        });
+        ui.add_space(8.0);
+        widgets::heading(ui, tr!("Contact sheet"));
+        set = self.contact_rows(ui, &roll).or(set);
+        if let Some((key, v)) = set {
+            self.set(None, key, v);
+            self.resolve();
+        }
+        ui.add_space(8.0);
+        widgets::heading(ui, tr!("Files"));
+        self.export_files(ui, &roll);
+        ui.add_space(8.0);
+        self.export_button(ui, true);
+    }
+
+    /// The positives' name (`--name`), typed: the setting it changes.
+    fn name_row(&mut self, ui: &mut egui::Ui, roll: &ConvertArgs) -> Option<Change> {
+        let mut set = None;
+        let label = ui.label(tr!("Name"));
+        let tk = text_key(None, "name");
+        let mut text = self.panel.texts.get(&tk).cloned().unwrap_or_else(|| roll.name.clone().unwrap_or_else(|| plenka_roll::files::NAME.into()));
+        let r = ui
+            .add(egui::TextEdit::singleline(&mut text).desired_width(150.0).hint_text(plenka_roll::files::NAME))
+            .labelled_by(label.id)
+            .on_hover_text(tr!("The positives' names: {number} (the roll's, else its folder's name), {frame} (01, 02…), {roll} (the folder's name), {scan} (the scan's file name)"));
+        if r.changed() {
+            let name = text.trim();
+            if name.is_empty() || name == plenka_roll::files::NAME {
+                set = Some(("name", None));
+            } else if plenka_roll::files::parse_name(name).is_ok() {
+                set = Some(("name", Some(toml::Value::String(name.into()))));
+            }
+            self.panel.texts.insert(tk, text);
+        } else if r.lost_focus() {
+            self.panel.texts.remove(&tk);
+        }
+        ui.end_row();
+        set
+    }
+
+    /// A box per recipe, the roll's ticked; those the roll names that do
+    /// not exist; the recipes' window. The setting changed.
+    fn recipe_rows(&mut self, ui: &mut egui::Ui, chosen: &[String]) -> Option<Change> {
+        let mut set = None;
+        let mut label = Some(ui.label(tr!("Recipes")));
+        for recipe in &self.recipes.list {
+            if label.is_none() {
+                ui.label("");
+            }
+            label = None;
+            let mut on = chosen.contains(&recipe.name);
+            // The last one stays: a roll is exported by one at least.
+            let last = on && chosen.len() == 1;
+            let check = ui
+                .add_enabled(!last, egui::Checkbox::new(&mut on, &recipe.name))
+                .on_hover_text(format!("{}/: {}", recipe.folder, recipe.summary()))
+                .on_disabled_hover_text(tr!("The roll is exported by one recipe at least"));
+            if check.changed() {
+                let names: Vec<toml::Value> = self.recipes.list.iter().filter(|r| if r.name == recipe.name { on } else { chosen.contains(&r.name) }).map(|r| toml::Value::String(r.name.clone())).collect();
+                set = Some(("export", Some(toml::Value::Array(names))));
+            }
+            ui.end_row();
+        }
+        // Named by the roll, not among the recipes.
+        for gone in chosen.iter().filter(|n| self.recipes.get(n).is_none()) {
+            ui.label("");
+            notice::error(ui, tr!("{}: no such recipe", gone));
+            ui.end_row();
+        }
+        ui.label("");
+        if ui.button(tr!("Recipes…")).on_hover_text(tr!("Your export recipes: what each one writes, into which folder")).clicked() {
+            self.recipes_window.open = true;
+        }
+        ui.end_row();
+        set
+    }
+
+    /// The contact sheet, and how it is laid out when asked. The setting
+    /// changed.
+    fn contact_rows(&mut self, ui: &mut egui::Ui, roll: &ConvertArgs) -> Option<Change> {
+        let mut set = None;
+        let mut contact = roll.contact_sheet;
+        let check = ui.checkbox(&mut contact, tr!("Make a contact sheet")).on_hover_text(tr!("A one-page PDF of the roll, frames as on the film, with the roll's information"));
+        if check.changed() {
+            set = Some(("contact-sheet", contact.then_some(toml::Value::Boolean(true))));
+        }
+        if !contact {
+            return set;
+        }
+        ui.indent("contact", |ui| {
+            egui::Grid::new("contact-sheet").num_columns(2).min_col_width(NAMES - ui.spacing().indent).show(ui, |ui| {
+                let mut on = roll.contact_row.is_some();
+                let check = ui.checkbox(&mut on, tr!("Per strip")).on_hover_text(tr!("Frames per strip, for scans that do not record their place in the holder; off: from the frame size"));
+                if check.changed() {
+                    set = Some(("contact-row", on.then_some(toml::Value::Integer(6))));
+                }
+                let mut n = roll.contact_row.unwrap_or(6);
+                ui.scope(|ui| {
+                    if !on {
+                        weak(ui);
+                    }
+                    if ui.add(egui::DragValue::new(&mut n).range(1..=40).suffix(tr!(" frames"))).labelled_by(check.id).changed() {
+                        set = Some(("contact-row", Some(toml::Value::Integer(n as i64))));
+                    }
+                });
+                ui.end_row();
+                let hover = tr!("Turn the strips: auto, upside down when most frames are brighter at the bottom");
+                if let Some(c) = self.choice_row(ui, tr!("Strips"), "contact-turn", &TURNS, hover) {
+                    set = Some(c);
+                }
+                let hover = tr!("The page: auto, landscape when the frames are drawn larger");
+                if let Some(c) = self.choice_row(ui, tr!("Page"), "contact-orientation", &PAGES, hover) {
+                    set = Some(c);
+                }
+            });
+        });
+        set
+    }
+
+    /// A row choosing the roll's `key` among `choices` (value, name), "auto"
+    /// written as no key. The setting changed.
+    fn choice_row(&self, ui: &mut egui::Ui, label: &str, key: &'static str, choices: &[(&'static str, &'static str)], hover: &str) -> Option<Change> {
+        let mut set = None;
+        let combo_label = ui.label(label);
+        let now = self.settings.roll.get(key).map_or("auto".to_string(), value_text);
+        let shown = choices.iter().find(|x| x.0 == now).map_or(now.as_str(), |x| t(x.1));
+        egui::ComboBox::from_id_salt(key)
+            .selected_text(shown)
+            .show_ui(ui, |ui| {
+                for &(v, n) in choices {
+                    if ui.selectable_label(now == v, t(n)).clicked() {
+                        set = Some((key, (v != "auto").then(|| toml::Value::String(v.into()))));
+                    }
+                }
+            })
+            .response
+            .labelled_by(combo_label.id)
+            .on_hover_text(hover);
+        ui.end_row();
+        set
+    }
+
+    /// Where the export writes: each recipe's first file, the contact
+    /// sheet; or why it cannot.
+    fn export_files(&self, ui: &mut egui::Ui, roll: &ConvertArgs) {
+        if let Some(dir) = &self.dir {
+            // The name being typed, or the one set; each recipe's first file.
+            let typed = self.panel.texts.get(&text_key(None, "name")).filter(|t| !t.trim().is_empty()).map(|t| plenka_roll::files::parse_name(t.trim()).map(|_| ()));
+            match (typed, self.export_outputs()) {
+                (Some(Err(e)), _) | (_, Err(e)) => {
+                    notice::error(ui, e);
+                }
+                (_, Ok(outputs)) => {
+                    let mut lines: Vec<String> = outputs.first().into_iter().flatten().map(|o| o.path.strip_prefix(dir).unwrap_or(&o.path).display().to_string()).map(|p| format!("{p}…")).collect();
+                    if let Some(c) = self.export_args().and_then(|a| a.contact).filter(|_| roll.contact_sheet) {
+                        lines.push(c.strip_prefix(dir).unwrap_or(&c).display().to_string());
+                    }
+                    lines.insert(0, tr!("Into {}:", format!("{}{}", dir.display(), std::path::MAIN_SEPARATOR)));
+                    ui.label(egui::RichText::new(lines.join("\n")).weak());
+                }
+            }
+        }
+    }
+
+    /// Whether the roll can be exported now.
+    pub(super) fn export_ready(&self) -> bool {
+        self.dir.is_some() && self.resolved.is_ok() && !self.frames.is_empty() && self.export_outputs().is_ok()
+    }
+
+    /// The export asked (the button, Ctrl+E): started, or the folders to
+    /// empty first asked about.
+    pub(super) fn ask_export(&mut self, ctx: &egui::Context) {
+        if !self.export_ready() || self.export.as_ref().is_some_and(|e| e.done.is_none()) {
+            return;
+        }
+        let folders = self.export_folders();
+        if folders.is_empty() {
+            self.start_export(ctx, folders);
+        } else {
+            self.replace = Some(folders);
+        }
+    }
+
+    /// The export's button, or its progress and Stop while it runs, then
+    /// how it went. `wide`: the tab's, across it (the top bar's is
+    /// "Export positives").
+    pub(super) fn export_button(&mut self, ui: &mut egui::Ui, wide: bool) {
+        match &self.export {
+            Some(e) if e.done.is_none() => {
+                let text = if e.pass == plenka_roll::progress::Pass::Analysis { tr!("measuring {} / {}", e.at, e.count) } else { tr!("writing {} / {}", e.at, e.count) };
+                let width = if wide { ui.available_width() - 60.0 } else { 160.0 };
+                ui.horizontal(|ui| {
+                    ui.add(egui::ProgressBar::new(e.at as f32 / e.count.max(1) as f32).desired_width(width).text(text));
+                    if ui.button(tr!("Stop")).clicked() {
+                        e.cancel.store(true, Ordering::Relaxed);
+                    }
+                });
+            }
+            _ => {
+                let ready = self.export_ready();
+                let text = if wide { tr!("Export {} frames (Ctrl+E)", self.frames.len()) } else { tr!("Export positives").to_string() };
+                let hover = tr!("Write the positives by the roll's recipes, each into its folder, with the roll's information");
+                let clicked = widgets::primary_button(ui, ready, &text, wide).on_hover_text(hover).clicked();
+                if clicked {
+                    self.ask_export(ui.ctx());
+                }
+                match self.export.as_ref().and_then(|e| e.done.as_ref()) {
+                    Some(Ok(())) => {
+                        ui.label(tr!("exported"));
+                    }
+                    Some(Err(_)) => {
+                        let failed = egui::RichText::new(tr!("export failed (see the report)")).color(ui.visuals().error_fg_color);
+                        if ui.link(failed).clicked() {
+                            self.report = true;
+                        }
+                    }
+                    None => {}
+                }
+            }
+        }
+    }
+}

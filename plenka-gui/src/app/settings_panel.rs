@@ -49,7 +49,7 @@ pub(super) enum Target {
 }
 
 /// A setting changed in a panel: its key, and its value (none: unset).
-type Change = (&'static str, Option<toml::Value>);
+pub(super) type Change = (&'static str, Option<toml::Value>);
 
 /// The Settings tab's state.
 pub(super) struct Panel {
@@ -193,12 +193,6 @@ const CONTROLS: &[Control] = &[
 /// The exposure sliders' range, stops.
 pub(super) const EXPOSURE: RangeInclusive<f32> = -3.0..=8.0;
 
-/// The contact sheet's turns of the strips: value, name.
-const TURNS: [(&str, &str); 3] = [("auto", "auto"), ("0", "as scanned"), ("180", "upside down")];
-
-/// The contact sheet's page orientations: value, name.
-const PAGES: [(&str, &str); 3] = [("auto", "auto"), ("portrait", "portrait"), ("landscape", "landscape")];
-
 /// A choice's value as shown: "auto" and "none" translated, the others
 /// (angles, formats) as written.
 fn t_value(v: &str) -> String {
@@ -221,7 +215,7 @@ pub(super) fn texts() -> Vec<&'static str> {
     }));
     v.extend(GROUPS.iter().map(|g| g.1));
     v.extend(super::curve::NAMES.iter().map(|n| n.1));
-    v.extend(TURNS.iter().chain(&PAGES).map(|x| x.1));
+    v.extend(super::export::TURNS.iter().chain(&super::export::PAGES).map(|x| x.1));
     v.push(OWN);
     v
 }
@@ -254,7 +248,7 @@ const OWN: &str = "Ticked: this frame's own value (changing the value ticks it);
 
 /// Draw what follows weak: a value taken from elsewhere (the roll's, or
 /// automatic), still editable.
-fn weak(ui: &mut egui::Ui) {
+pub(super) fn weak(ui: &mut egui::Ui) {
     let c = ui.visuals().weak_text_color();
     ui.visuals_mut().override_text_color = Some(c);
     ui.style_mut().visuals.widgets.inactive.fg_stroke.color = c;
@@ -990,175 +984,6 @@ impl App {
         }
         if let Some(key) = changed {
             self.setting_changed(key, None);
-        }
-        ui.add_space(8.0);
-        ui.separator();
-        egui::CollapsingHeader::new(tr!("Export")).id_salt("export").default_open(true).show(ui, |ui| self.export_panel(ui));
-    }
-
-    /// The positives' names, the recipes the roll is exported by, and the
-    /// contact sheet: the roll's settings (saved in plenka.toml), which
-    /// change no preview.
-    fn export_panel(&mut self, ui: &mut egui::Ui) {
-        let Ok(res) = &self.resolved else { return };
-        let roll = res.roll.clone();
-        // The recipes ticked: the roll's, else the user's default ones.
-        let chosen: Vec<String> = if roll.export.is_empty() { self.recipes.default.clone() } else { roll.export.clone() };
-        let mut set = None;
-        egui::Grid::new("export").num_columns(2).min_col_width(84.0).show(ui, |ui| {
-            // Each row drawn; the last one changed wins, as one change
-            // comes at a time.
-            let name = self.name_row(ui, &roll);
-            let recipes = self.recipe_rows(ui, &chosen);
-            let contact = self.contact_rows(ui, &roll);
-            set = contact.or(recipes).or(name);
-        });
-        if let Some((key, v)) = set {
-            self.set(None, key, v);
-            self.resolve();
-        }
-        self.export_files(ui, &roll);
-    }
-
-    /// The positives' name (`--name`), typed: the setting it changes.
-    fn name_row(&mut self, ui: &mut egui::Ui, roll: &ConvertArgs) -> Option<Change> {
-        let mut set = None;
-        let label = ui.label(tr!("Name"));
-        let tk = text_key(None, "name");
-        let mut text = self.panel.texts.get(&tk).cloned().unwrap_or_else(|| roll.name.clone().unwrap_or_else(|| plenka_roll::files::NAME.into()));
-        let r = ui
-            .add(egui::TextEdit::singleline(&mut text).desired_width(150.0).hint_text(plenka_roll::files::NAME))
-            .labelled_by(label.id)
-            .on_hover_text(tr!("The positives' names: {number} (the roll's, else its folder's name), {frame} (01, 02…), {roll} (the folder's name), {scan} (the scan's file name)"));
-        if r.changed() {
-            let name = text.trim();
-            if name.is_empty() || name == plenka_roll::files::NAME {
-                set = Some(("name", None));
-            } else if plenka_roll::files::parse_name(name).is_ok() {
-                set = Some(("name", Some(toml::Value::String(name.into()))));
-            }
-            self.panel.texts.insert(tk, text);
-        } else if r.lost_focus() {
-            self.panel.texts.remove(&tk);
-        }
-        ui.end_row();
-        set
-    }
-
-    /// A box per recipe, the roll's ticked; those the roll names that do
-    /// not exist; the recipes' window. The setting changed.
-    fn recipe_rows(&mut self, ui: &mut egui::Ui, chosen: &[String]) -> Option<Change> {
-        let mut set = None;
-        let mut label = Some(ui.label(tr!("Recipes")));
-        for recipe in &self.recipes.list {
-            if label.is_none() {
-                ui.label("");
-            }
-            label = None;
-            let mut on = chosen.contains(&recipe.name);
-            // The last one stays: a roll is exported by one at least.
-            let last = on && chosen.len() == 1;
-            let check = ui
-                .add_enabled(!last, egui::Checkbox::new(&mut on, &recipe.name))
-                .on_hover_text(format!("{}/: {}", recipe.folder, recipe.summary()))
-                .on_disabled_hover_text(tr!("The roll is exported by one recipe at least"));
-            if check.changed() {
-                let names: Vec<toml::Value> = self.recipes.list.iter().filter(|r| if r.name == recipe.name { on } else { chosen.contains(&r.name) }).map(|r| toml::Value::String(r.name.clone())).collect();
-                set = Some(("export", Some(toml::Value::Array(names))));
-            }
-            ui.end_row();
-        }
-        // Named by the roll, not among the recipes.
-        for gone in chosen.iter().filter(|n| self.recipes.get(n).is_none()) {
-            ui.label("");
-            notice::error(ui, tr!("{}: no such recipe", gone));
-            ui.end_row();
-        }
-        ui.label("");
-        if ui.button(tr!("Recipes…")).on_hover_text(tr!("Your export recipes: what each one writes, into which folder")).clicked() {
-            self.recipes_window.open = true;
-        }
-        ui.end_row();
-        set
-    }
-
-    /// The contact sheet, and how it is laid out when asked. The setting
-    /// changed.
-    fn contact_rows(&mut self, ui: &mut egui::Ui, roll: &ConvertArgs) -> Option<Change> {
-        let mut set = None;
-        ui.label("");
-        let mut contact = roll.contact_sheet;
-        let check = ui.checkbox(&mut contact, tr!("Contact sheet")).on_hover_text(tr!("A one-page PDF of the roll, frames as on the film, with the roll's information"));
-        if check.changed() {
-            set = Some(("contact-sheet", contact.then_some(toml::Value::Boolean(true))));
-        }
-        ui.end_row();
-        if contact {
-            let mut on = roll.contact_row.is_some();
-            let check = ui.checkbox(&mut on, tr!("Per strip")).on_hover_text(tr!("Frames per strip, for scans that do not record their place in the holder; off: from the frame size"));
-            if check.changed() {
-                set = Some(("contact-row", on.then_some(toml::Value::Integer(6))));
-            }
-            let mut n = roll.contact_row.unwrap_or(6);
-            ui.scope(|ui| {
-                if !on {
-                    weak(ui);
-                }
-                if ui.add(egui::DragValue::new(&mut n).range(1..=40).suffix(tr!(" frames"))).labelled_by(check.id).changed() {
-                    set = Some(("contact-row", Some(toml::Value::Integer(n as i64))));
-                }
-            });
-            ui.end_row();
-            let hover = tr!("Turn the strips: auto, upside down when most frames are brighter at the bottom");
-            set = self.choice_row(ui, tr!("Strips"), "contact-turn", &TURNS, hover).or(set);
-            let hover = tr!("The page: auto, landscape when the frames are drawn larger");
-            set = self.choice_row(ui, tr!("Page"), "contact-orientation", &PAGES, hover).or(set);
-        }
-        set
-    }
-
-    /// A row choosing the roll's `key` among `choices` (value, name), "auto"
-    /// written as no key. The setting changed.
-    fn choice_row(&self, ui: &mut egui::Ui, label: &str, key: &'static str, choices: &[(&'static str, &'static str)], hover: &str) -> Option<Change> {
-        let mut set = None;
-        let combo_label = ui.label(label);
-        let now = self.settings.roll.get(key).map_or("auto".to_string(), value_text);
-        let shown = choices.iter().find(|x| x.0 == now).map_or(now.as_str(), |x| t(x.1));
-        egui::ComboBox::from_id_salt(key)
-            .selected_text(shown)
-            .show_ui(ui, |ui| {
-                for &(v, n) in choices {
-                    if ui.selectable_label(now == v, t(n)).clicked() {
-                        set = Some((key, (v != "auto").then(|| toml::Value::String(v.into()))));
-                    }
-                }
-            })
-            .response
-            .labelled_by(combo_label.id)
-            .on_hover_text(hover);
-        ui.end_row();
-        set
-    }
-
-    /// Where the export writes: each recipe's first file, the contact
-    /// sheet; or why it cannot.
-    fn export_files(&self, ui: &mut egui::Ui, roll: &ConvertArgs) {
-        if let Some(dir) = &self.dir {
-            // The name being typed, or the one set; each recipe's first file.
-            let typed = self.panel.texts.get(&text_key(None, "name")).filter(|t| !t.trim().is_empty()).map(|t| plenka_roll::files::parse_name(t.trim()).map(|_| ()));
-            match (typed, self.export_outputs()) {
-                (Some(Err(e)), _) | (_, Err(e)) => {
-                    notice::error(ui, e);
-                }
-                (_, Ok(outputs)) => {
-                    let mut lines: Vec<String> = outputs.first().into_iter().flatten().map(|o| o.path.strip_prefix(dir).unwrap_or(&o.path).display().to_string()).map(|p| format!("{p}…")).collect();
-                    if let Some(c) = self.export_args().and_then(|a| a.contact).filter(|_| roll.contact_sheet) {
-                        lines.push(c.strip_prefix(dir).unwrap_or(&c).display().to_string());
-                    }
-                    lines.insert(0, tr!("Into {}:", format!("{}{}", dir.display(), std::path::MAIN_SEPARATOR)));
-                    ui.label(egui::RichText::new(lines.join("\n")).weak());
-                }
-            }
         }
     }
 

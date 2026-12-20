@@ -131,6 +131,29 @@ pub fn reset_icon(painter: &egui::Painter, rect: egui::Rect, color: egui::Color3
     painter.add(egui::Shape::convex_polygon(head, color, egui::Stroke::NONE));
 }
 
+/// A title across the panel, a line after it.
+pub fn heading(ui: &mut egui::Ui, title: &str) {
+    ui.horizontal(|ui| {
+        let r = ui.label(egui::RichText::new(title).strong());
+        let rect = ui.available_rect_before_wrap();
+        ui.painter().hline(rect.left() + 4.0..=rect.right(), r.rect.center().y, egui::Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color));
+    });
+}
+
+/// The button of a screen's main action, in the accent; `wide`: across the
+/// space left.
+pub fn primary_button(ui: &mut egui::Ui, enabled: bool, text: &str, wide: bool) -> egui::Response {
+    let (fill, color) = accent(ui);
+    let mut b = egui::Button::new(egui::RichText::new(text).color(if enabled { color } else { ui.visuals().weak_text_color() })).corner_radius(4);
+    if enabled {
+        b = b.fill(fill);
+    }
+    if wide {
+        b = b.min_size(egui::vec2(ui.available_width(), 28.0));
+    }
+    ui.add_enabled(enabled, b)
+}
+
 /// The accent's fill and its text's color, for the theme of `ui`.
 pub fn accent(ui: &egui::Ui) -> (egui::Color32, egui::Color32) {
     let v = ui.visuals();

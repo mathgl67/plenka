@@ -762,9 +762,8 @@ fn export_by_recipes_with_a_contact_sheet() {
     let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1500.0));
     h.state_mut().recipes_window.path = Some(conf.join("recipes.toml"));
     settle(&mut h);
-    h.get_by_label("Recipes…").scroll_to_me();
-    // Scrolled to, smoothly.
-    h.run_steps(4);
+    h.get_by_label("Export").click();
+    h.run_steps(2);
     h.get_by_label("Recipes…").click();
     h.run_steps(2);
     // A window takes a few frames to be laid out.
@@ -800,10 +799,7 @@ fn export_by_recipes_with_a_contact_sheet() {
     h.run_steps(2);
     h.get(By::new().role(Role::CheckBox).label("recipe").include_labels()).click();
     h.run_steps(2);
-    // Below the settings: scrolled to first (egui scrolls smoothly).
-    h.get_by_label("Contact sheet").scroll_to_me();
-    h.run_steps(20);
-    h.get_by_label("Contact sheet").click();
+    h.get_by_label("Make a contact sheet").click();
     h.run_steps(2);
     // Named after the folder, without a number; then after the roll's
     // number in the information, by a name of the roll's.
@@ -945,6 +941,14 @@ fn shots() {
     shot(&mut h, "8b-help");
     h.key_press(egui::Key::F1);
     h.run_steps(2);
+    // The Export tab, a contact sheet asked.
+    h.get_by_label("Export").click();
+    h.state_mut().set(None, "contact-sheet", Some(toml::Value::Boolean(true)));
+    h.state_mut().resolve();
+    h.run_steps(3);
+    shot(&mut h, "8e-export");
+    h.state_mut().set(None, "contact-sheet", None);
+    h.state_mut().resolve();
     // The light theme, on the light table.
     h.get_by_label("Settings").click();
     h.state_mut().view.open = false;
@@ -1458,6 +1462,8 @@ fn every_kind_of_control_and_the_export_choices() {
         h.run_steps(2);
     };
     // The recipes: the default one ticked, which stays while it is the only one.
+    h.get_by_label("Export").click();
+    h.run_steps(2);
     let recipe = |name: &'static str| By::new().role(Role::CheckBox).label(name).include_labels();
     assert!(h.get(recipe("tiff")).accesskit_node().is_disabled());
     h.get(recipe("jpeg")).click();
@@ -1467,7 +1473,7 @@ fn every_kind_of_control_and_the_export_choices() {
     h.run_steps(2);
     assert_eq!(roll(&h, "export"), Some("[\"jpeg\"]".into()));
     assert_eq!(h.state().resolved.as_ref().unwrap().roll.export, ["jpeg"]);
-    h.get_by_label("Contact sheet").click();
+    h.get_by_label("Make a contact sheet").click();
     h.run_steps(2);
     h.get(By::new().role(Role::CheckBox).label("Per strip").include_labels()).click();
     h.run_steps(2);
@@ -1491,6 +1497,8 @@ fn every_kind_of_control_and_the_export_choices() {
     h.state_mut().resolve();
     h.run_steps(2);
     assert!(!h.state().busy(), "no preview drawn again");
+    h.get_by_label("Settings").click();
+    h.run_steps(2);
 
     // The frame's own: its balance, moved from the roll's, and its Advanced rows.
     h.state_mut().selected = Some(1);
