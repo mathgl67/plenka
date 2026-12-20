@@ -43,6 +43,8 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("Enter", "the frame large; Escape: back to the light table"),
             ("Ctrl+L", "the light table, from any screen, even while typing"),
             ("R, Shift+R", "turn the frame right, left"),
+            ("M", "mirror the frame, or back"),
+            ("Ctrl+Shift+R", "the frame back to the roll's settings"),
             ("Delete", "delete the frame: its scan to the trash, after asking"),
             ("Ctrl+C, Ctrl+V", "copy the frame's own settings, paste them on another"),
             ("right click", "the same on a frame of the light table"),
@@ -54,7 +56,10 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         &[
             ("V", "the whole roll's settings, or the selected frame's"),
             ("E T S L", "make Exposure, Contrast, Saturation, Local tone the active setting (or click a setting's name)"),
+            ("[ ]", "the previous, the next setting active"),
             ("Page Up, Page Down", "move the active setting a step; with Shift, a fine step"),
+            ("Backspace", "the active setting back to its default (a frame's: to the roll's)"),
+            ("Shift+B, Shift+W", "pick the black point, the white point in the frame view"),
             ("wheel on a setting", "move it a step a notch; with Shift, a fine step"),
             ("double-click a name", "the roll's setting back to its default"),
             ("Ctrl+Z, Ctrl+Shift+Z", "undo, redo"),
@@ -79,6 +84,9 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("double-click", "100 %, or the whole image"),
             ("N", "the negative and the picture's place"),
             ("C", "compare before and after"),
+            ("B", "show or hide the filmstrip under the frame"),
+            ("Tab", "hide or show the side panel"),
+            ("F11", "the window full screen, or back"),
             ("K", "crop on the positive: the picture's outline to drag, held to a ratio; Escape: done"),
             ("G", "the ring-around: the frame among variants of its color or tone, click the one that looks right"),
             ("Delete, arrows", "remove, move the selected frame of the holder (Shift: 1 mm)"),
@@ -119,6 +127,9 @@ fn row_moved(i: usize, rows: isize, columns: usize, last: usize) -> usize {
     }
 }
 
+/// A column of the help, points.
+const HELP_COLUMN: f32 = 470.0;
+
 /// How long what a key did stays shown.
 const TOAST: Duration = Duration::from_millis(1200);
 
@@ -126,6 +137,10 @@ impl App {
     /// The keys of the roll's screen, unless text is being typed or a menu
     /// is open.
     pub(super) fn shortcuts(&mut self, ctx: &egui::Context) {
+        // The Tab that hid the panel focuses a widget too: taken back.
+        if std::mem::take(&mut self.unfocus) {
+            surrender_focus(ctx);
+        }
         if ctx.input_mut(|i| i.consume_shortcut(&INFO_KEY)) {
             self.toggle_information(ctx);
         }
@@ -154,6 +169,7 @@ impl App {
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::H)) {
             self.hide_histogram = !self.hide_histogram;
         }
+        self.panel_keys(ctx);
         self.frame_keys(ctx);
         self.setting_keys(ctx);
         self.clipboard(ctx);
@@ -252,20 +268,77 @@ impl App {
                 self.delete = Some(i);
             }
         }
+        let reset = ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::R));
         let (left_turn, right_turn) = ctx.input_mut(|i| (i.consume_key(Modifiers::SHIFT, Key::R), i.consume_key(Modifiers::NONE, Key::R)));
+        let mirror = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::M));
         if let Some(i) = self.selected {
-            if left_turn {
+            if reset {
+                self.reset_frame(i);
+                self.say(tr!("frame {}: the roll's settings", self.frames[i].number));
+            } else if left_turn {
                 self.turn(i, -1);
             } else if right_turn {
                 self.turn(i, 1);
             }
+            if mirror {
+                self.mirror(i);
+            }
         }
+    }
+
+    /// The panels: B the filmstrip under the frame view, Tab the side
+    /// panel, F11 the window full screen.
+    fn panel_keys(&mut self, ctx: &egui::Context) {
+        let (strip, side, full) = ctx.input_mut(|i| (!i.modifiers.shift && i.consume_key(Modifiers::NONE, Key::B), i.consume_key(Modifiers::NONE, Key::Tab), i.consume_key(Modifiers::NONE, Key::F11)));
+        if strip && self.view.open {
+            self.hide_filmstrip = !self.hide_filmstrip;
+        }
+        if side {
+            self.hide_panel = !self.hide_panel;
+            self.unfocus = true;
+        }
+        if full {
+            let now = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!now));
+        }
+    }
+
+    /// Frame `i` mirrored, or back: its own.
+    fn mirror(&mut self, i: usize) {
+        let Ok(res) = &self.resolved else { return };
+        let n = self.frames[i].number;
+        let now = res.frames.get(&n).unwrap_or(&res.roll).mirror;
+        self.set(Some(n), "mirror", Some(toml::Value::Boolean(!now)));
+        self.setting_changed("mirror", Some(i));
+        self.say(if now { tr!("frame {} not mirrored", n) } else { tr!("frame {} mirrored", n) });
     }
 
     /// The active setting chosen (its letter) and moved (Page Up, Page
     /// Down), for the roll or the selected frame (V switches).
     fn setting_keys(&mut self, ctx: &egui::Context) {
+        // The pipette first: Shift+B and Shift+W, before the letters.
+        let (black, white) = ctx.input_mut(|i| (i.consume_key(Modifiers::SHIFT, Key::B), i.consume_key(Modifiers::SHIFT, Key::W)));
+        let analysed = self.work.analysis.is_some() && self.frames.iter().any(|f| f.proxy.is_some());
+        if (black || white) && analysed && self.points_shown() {
+            let frame = self.selected.filter(|_| self.panel.target == Target::Frame).map(|i| self.frames[i].number);
+            self.start_pick(if black { 0 } else { 1 }, frame);
+        }
         let (letter, switch) = ctx.input_mut(|i| (LETTERS.iter().find(|l| i.consume_key(Modifiers::NONE, l.0)).map(|l| l.2), i.consume_key(Modifiers::NONE, Key::V)));
+        // [ ]: the previous, the next setting active.
+        let (back, on) = ctx.input_mut(|i| (i.count_and_consume_key(Modifiers::NONE, Key::OpenBracket), i.count_and_consume_key(Modifiers::NONE, Key::CloseBracket)));
+        if back + on > 0 {
+            let keys = self.stepped_keys();
+            if !keys.is_empty() {
+                let at = keys.iter().position(|k| *k == self.panel.active).unwrap_or(0) as isize;
+                let to = (at + on as isize - back as isize).rem_euclid(keys.len() as isize) as usize;
+                self.panel.active = keys[to];
+                self.panel.reveal = true;
+                self.say(tr!("{}: Page Up, Page Down to change it", label_of(keys[to])));
+            }
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Backspace)) {
+            self.reset_active();
+        }
         if let Some(key) = letter {
             self.panel.active = key;
             self.say(tr!("{}: Page Up, Page Down to change it", label_of(key)));
@@ -376,17 +449,29 @@ impl App {
     /// The keys and the mouse, in a window (F1, ?).
     pub(super) fn help_window(&mut self, ctx: &egui::Context) {
         let mut open = self.help;
-        egui::Window::new(tr!("Keyboard and mouse")).id(egui::Id::unique("help")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
-            // One grid: the columns aligned across the sections.
-            egui::Grid::new("help").num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
-                for (title, rows) in HELP {
-                    ui.strong(t(title));
-                    ui.end_row();
-                    for (keys, what) in *rows {
-                        ui.monospace(t(keys));
-                        ui.label(t(what));
-                        ui.end_row();
+        // Centered, below the top bar: the sections in two columns, a grid
+        // each (its columns aligned across its sections).
+        let window = egui::Window::new(tr!("Keyboard and mouse")).id(egui::Id::unique("help")).open(&mut open).collapsible(false).resizable(false);
+        window.anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 60.0)).show(ctx, |ui| {
+            ui.horizontal_top(|ui| {
+                for (k, half) in HELP.chunks(2).enumerate() {
+                    if k > 0 {
+                        ui.add_space(24.0);
                     }
+                    ui.vertical(|ui| {
+                        ui.set_width(HELP_COLUMN);
+                        egui::Grid::new(("help", k)).num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
+                            for (title, rows) in half {
+                                ui.strong(t(title));
+                                ui.end_row();
+                                for (keys, what) in *rows {
+                                    ui.monospace(t(keys));
+                                    ui.add(egui::Label::new(t(what)).wrap());
+                                    ui.end_row();
+                                }
+                            }
+                        });
+                    });
                 }
             });
         });

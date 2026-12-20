@@ -169,6 +169,12 @@ pub struct App {
     theme: egui::ThemePreference,
     /// The histogram hidden (H), kept between runs.
     hide_histogram: bool,
+    /// The filmstrip under the frame view hidden (B), kept between runs.
+    hide_filmstrip: bool,
+    /// The side panel hidden (Tab).
+    hide_panel: bool,
+    /// The keyboard's focus to take back from a widget (after Tab).
+    unfocus: bool,
     /// The Information tab's first field takes the keyboard when next drawn.
     focus_info: bool,
 }
@@ -218,6 +224,9 @@ impl App {
             lang: kept.lang,
             theme: kept.theme,
             hide_histogram: kept.hide_histogram,
+            hide_filmstrip: kept.hide_filmstrip,
+            hide_panel: false,
+            unfocus: false,
             focus_info: false,
         };
         app.scan.choose(kept.scan);
@@ -720,6 +729,8 @@ struct Remembered {
     theme: egui::ThemePreference,
     /// The histogram hidden (H).
     hide_histogram: bool,
+    /// The filmstrip hidden (B).
+    hide_filmstrip: bool,
 }
 
 /// plenka's accent in both themes: the safelight amber of its logo.
@@ -780,7 +791,7 @@ impl eframe::App for App {
     /// Also called when the window closes: the roll's files are saved.
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         App::save(self);
-        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), scan: self.scan.choices(), lang: self.lang, theme: self.theme, hide_histogram: self.hide_histogram });
+        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), scan: self.scan.choices(), lang: self.lang, theme: self.theme, hide_histogram: self.hide_histogram, hide_filmstrip: self.hide_filmstrip });
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -818,32 +829,34 @@ impl eframe::App for App {
         if self.tab == Tab::Settings && self.panel.target == Target::Frame && self.selected.is_some() {
             panel = panel.fill(widgets::mix(panel.fill, ctx.global_style().visuals.selection.bg_fill, 0.10));
         }
-        egui::Panel::right("settings").default_size(360.0).frame(panel).show(ui, |ui| {
-            if !self.hide_histogram && self.dir.is_some() {
-                self.histogram_view(ui);
-                ui.add_space(6.0);
-            }
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.tab, Tab::Settings, tr!("Settings"));
-                ui.selectable_value(&mut self.tab, Tab::Information, tr!("Information"));
-                ui.selectable_value(&mut self.tab, Tab::Export, tr!("Export")).on_hover_text(tr!("The positives' names, the recipes, the contact sheet"));
+        if !self.hide_panel {
+            egui::Panel::right("settings").default_size(360.0).frame(panel).show(ui, |ui| {
+                if !self.hide_histogram && self.dir.is_some() {
+                    self.histogram_view(ui);
+                    ui.add_space(6.0);
+                }
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut self.tab, Tab::Settings, tr!("Settings"));
+                    ui.selectable_value(&mut self.tab, Tab::Information, tr!("Information"));
+                    ui.selectable_value(&mut self.tab, Tab::Export, tr!("Export")).on_hover_text(tr!("The positives' names, the recipes, the contact sheet"));
+                });
+                ui.separator();
+                if self.tab == Tab::Settings && self.resolved.is_ok() {
+                    self.target_header(ui);
+                    ui.add_space(4.0);
+                }
+                let out = egui::ScrollArea::vertical().show(ui, |ui| match self.tab {
+                    Tab::Settings => self.settings_panel(ui),
+                    Tab::Information => self.information_panel(ui),
+                    Tab::Export => self.export_panel(ui),
+                });
+                if out.state.clamped_offset().y != self.panel.offset {
+                    (self.panel.offset, self.panel.scrolled) = (out.state.clamped_offset().y, Some(Instant::now()));
+                }
             });
-            ui.separator();
-            if self.tab == Tab::Settings && self.resolved.is_ok() {
-                self.target_header(ui);
-                ui.add_space(4.0);
-            }
-            let out = egui::ScrollArea::vertical().show(ui, |ui| match self.tab {
-                Tab::Settings => self.settings_panel(ui),
-                Tab::Information => self.information_panel(ui),
-                Tab::Export => self.export_panel(ui),
-            });
-            if out.state.clamped_offset().y != self.panel.offset {
-                (self.panel.offset, self.panel.scrolled) = (out.state.clamped_offset().y, Some(Instant::now()));
-            }
-        });
+        }
         self.request_detail(&ctx);
-        if self.view.open && self.selected.is_some() {
+        if self.view.open && self.selected.is_some() && !self.hide_filmstrip {
             egui::Panel::bottom("filmstrip").resizable(false).show(ui, |ui| self.filmstrip(ui));
         }
         egui::CentralPanel::default().show(ui, |ui| {

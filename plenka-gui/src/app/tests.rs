@@ -937,7 +937,7 @@ fn shots() {
     h.run_steps(2);
     shot(&mut h, "8-information");
     h.key_press(egui::Key::F1);
-    h.run_steps(2);
+    h.run_steps(6);
     shot(&mut h, "8b-help");
     h.key_press(egui::Key::F1);
     h.run_steps(2);
@@ -1002,7 +1002,7 @@ fn shots() {
     shot(&mut h, "11-fr-roll");
     h.state_mut().panel.target = Target::Frame;
     h.state_mut().help = true;
-    h.run_steps(2);
+    h.run_steps(6);
     shot(&mut h, "12-fr-frame-help");
     h.state_mut().help = false;
     h.get_by_label("Thème clair").click();
@@ -1732,8 +1732,14 @@ fn the_top_bar_the_report_and_broken_files() {
     h.run_steps(2);
 
     h.get_by_label("Keyboard and mouse F1").click();
-    h.run_steps(2);
+    // A window takes a few frames to be laid out.
+    h.run_steps(6);
     assert!(h.state().help);
+    // Below the top bar, out of the way of its menus.
+    assert!(h.get_by_label("Keyboard and mouse").rect().min.y > h.get_by_label("?").rect().max.y);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(!h.state().help);
     h.get_by_label("?").click();
     h.run_steps(2);
     h.get_by_label("Light").click();
@@ -2023,6 +2029,48 @@ fn more_keys_of_the_roll_screen() {
     assert!(h.state().help);
     press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
     assert!(!h.state().help);
+
+    // [ ]: through the settings; Backspace puts the active one back.
+    press(&mut h, egui::Modifiers::NONE, egui::Key::CloseBracket);
+    let second = h.state().stepped_keys()[1];
+    assert_eq!(h.state().panel.active, second);
+    press(&mut h, egui::Modifiers::NONE, egui::Key::OpenBracket);
+    press(&mut h, egui::Modifiers::NONE, egui::Key::OpenBracket);
+    assert_eq!(Some(&h.state().panel.active), h.state().stepped_keys().last());
+    press(&mut h, egui::Modifiers::NONE, egui::Key::T);
+    press(&mut h, egui::Modifiers::NONE, egui::Key::PageUp);
+    assert!(h.state().settings.roll.contains_key("contrast"));
+    press(&mut h, egui::Modifiers::NONE, egui::Key::Backspace);
+    assert!(!h.state().settings.roll.contains_key("contrast"));
+    // M mirrors the frame, Ctrl+Shift+R gives it the roll's settings back.
+    press(&mut h, egui::Modifiers::NONE, egui::Key::M);
+    assert_eq!(h.state().settings.frames[&1].get("mirror").and_then(|v| v.as_bool()), Some(true));
+    press(&mut h, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::R);
+    assert!(h.state().settings.frames.get(&1).is_none_or(|t| t.is_empty()));
+    settle(&mut h);
+    // H the histogram, Tab the side panel, B the filmstrip in the frame view.
+    let hidden = h.state().hide_histogram;
+    press(&mut h, egui::Modifiers::NONE, egui::Key::H);
+    assert_eq!(h.state().hide_histogram, !hidden);
+    press(&mut h, egui::Modifiers::NONE, egui::Key::H);
+    press(&mut h, egui::Modifiers::NONE, egui::Key::Tab);
+    assert!(h.state().hide_panel && h.query_by_label("Settings").is_none());
+    press(&mut h, egui::Modifiers::NONE, egui::Key::Tab);
+    assert!(!h.state().hide_panel);
+    press(&mut h, egui::Modifiers::NONE, egui::Key::Enter);
+    let strip = h.state().hide_filmstrip;
+    press(&mut h, egui::Modifiers::NONE, egui::Key::B);
+    assert_eq!(h.state().hide_filmstrip, !strip);
+    h.get_by_label("Filmstrip").click();
+    h.run_steps(2);
+    assert_eq!(h.state().hide_filmstrip, strip);
+    // Shift+B: the pipette for the black point.
+    press(&mut h, egui::Modifiers::SHIFT, egui::Key::B);
+    assert_eq!(h.state().view.picking.map(|p| p.end), Some(0));
+    assert_eq!(h.state().hide_filmstrip, strip);
+    press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
+    press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
+    assert!(!h.state().view.open);
 
     // Deskew changed (it is measured): undone and redone, measured again.
     h.state_mut().set(None, "deskew", Some(toml::Value::String("auto".into())));

@@ -339,6 +339,11 @@ impl App {
             if ui.add_enabled(!ring || scan, egui::Button::new("100%")).on_hover_text(tr!("One pixel of the image per pixel of the screen (1)")).clicked() {
                 scale_to = Some(Some(1.0 / ppp));
             }
+            ui.separator();
+            let strip = egui::Button::selectable(!self.hide_filmstrip, tr!("Filmstrip"));
+            if ui.add(strip).on_hover_text(tr!("The roll's frames under this one (B)")).clicked() {
+                self.hide_filmstrip = !self.hide_filmstrip;
+            }
             if self.view.compare && ui.button(tr!("Set as before")).on_hover_text(tr!("Compare the next changes with the frame as it is now")).clicked() {
                 self.view.before = self.on_screen(i);
             }

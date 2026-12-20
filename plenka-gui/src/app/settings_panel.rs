@@ -71,11 +71,13 @@ pub(super) struct Panel {
     /// field open), and why it could not be.
     pub(super) curve_name: Option<String>,
     pub(super) curve_error: Option<String>,
+    /// The active setting to bring into view (chosen by [ ]).
+    pub(super) reveal: bool,
 }
 
 impl Default for Panel {
     fn default() -> Panel {
-        Panel { target: Target::default(), active: "exposure", wheel: 0.0, scrolled: None, offset: 0.0, texts: Default::default(), curve_drag: None, curve_name: None, curve_error: None }
+        Panel { target: Target::default(), active: "exposure", wheel: 0.0, scrolled: None, offset: 0.0, texts: Default::default(), curve_drag: None, curve_name: None, curve_error: None, reveal: false }
     }
 }
 
@@ -649,7 +651,51 @@ impl App {
         if self.panel.active == key {
             let fill = ui.visuals().selection.bg_fill.gamma_multiply(0.45);
             ui.painter().set(bg, egui::Shape::rect_filled(rect.expand(2.0), 3.0, fill));
+            // Chosen by [ ]: brought into view.
+            if std::mem::take(&mut self.panel.reveal) {
+                name.scroll_to_me(Some(egui::Align::Center));
+            }
         }
+    }
+
+    /// The numbers [ and ] go through, in the panel's order (the Advanced
+    /// section's left out): the roll's, or those a frame has.
+    pub(super) fn stepped_keys(&self) -> Vec<&'static str> {
+        let (film, frame) = (self.film(), self.panel.target == Target::Frame);
+        let shown = |c: &&Control| c.group != Group::Advanced && film.shows(c.when) && (!frame || PER_FRAME.contains(&c.key)) && stepped(c.key);
+        // The panel's order: the groups', then the controls' in each.
+        let mut keys = vec!["exposure"];
+        for &(group, _) in GROUPS {
+            keys.extend(CONTROLS.iter().filter(|c| c.group == group).filter(shown).map(|c| c.key));
+        }
+        keys
+    }
+
+    /// Whether the film has black and white points (negatives).
+    pub(super) fn points_shown(&self) -> bool {
+        CONTROLS.iter().any(|c| c.key == "black-point" && self.film().shows(c.when))
+    }
+
+    /// The active setting back: the roll's to its default, the frame's to
+    /// the roll's.
+    pub(super) fn reset_active(&mut self) {
+        let key = self.panel.active;
+        let frame = self.selected.filter(|_| self.panel.target == Target::Frame);
+        let n = frame.map(|i| self.frames[i].number);
+        let set = match n {
+            Some(n) => self.settings.frames.get(&n).is_some_and(|t| t.contains_key(key)),
+            None => self.settings.roll.contains_key(key),
+        };
+        if !set {
+            return;
+        }
+        self.set(n, key, None);
+        self.panel.texts.remove(&text_key(n, key));
+        self.setting_changed(key, frame);
+        self.say(match n {
+            Some(n) => tr!("{}: the roll's (frame {})", label_of(key), n),
+            None => tr!("{}: the default", label_of(key)),
+        });
     }
 
     /// The steps the wheel turned over `rect` this frame (a notch a step,
