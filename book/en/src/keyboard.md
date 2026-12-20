@@ -18,6 +18,7 @@ A few keys do most of the work on a roll; **?** in the top bar (or
 | <kbd>Page Up</kbd> <kbd>Page Down</kbd> | move the active setting a step (<kbd>Shift</kbd>: a fifth of a step), for the roll or the frame |
 | <kbd>V</kbd> | the whole roll's settings, or the selected frame's |
 | <kbd>R</kbd>, <kbd>Shift</kbd>+<kbd>R</kbd> | turn the selected frame a quarter turn right, left |
+| <kbd>Delete</kbd> | delete the selected frame: its scan to the trash, after asking |
 | <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | copy the selected frame's own settings, paste them on another frame |
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | undo, redo |
 | <kbd>Ctrl</kbd>+<kbd>I</kbd> | the Information tab, typing in its first field; again (even while typing): back to the settings |
@@ -50,8 +51,8 @@ On any screen, to scan the next batch while working on the roll:
   fine step); the panel goes on scrolling when the wheel was scrolling it.
 - A **double-click on a setting's name** sets the roll's back to its
   default.
-- A **right click on a frame** of the light table turns it, copies or
-  pastes its settings, or resets them.
+- A **right click on a frame** of the light table or the filmstrip turns
+  it, copies or pastes its settings, resets them, or deletes the frame.
 - <kbd>Ctrl</kbd>+**wheel** over the light table makes its frames larger
   or smaller.
 - In the frame view and on the Scan screen: the wheel zooms, a drag (with

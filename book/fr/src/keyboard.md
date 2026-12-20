@@ -19,6 +19,7 @@ pendant la saisie d'un texte.
 | <kbd>Page préc.</kbd> <kbd>Page suiv.</kbd> | changer le réglage actif d'un pas (<kbd>Maj</kbd> : un cinquième de pas), pour le rouleau ou la vue |
 | <kbd>V</kbd> | les réglages du rouleau entier, ou ceux de la vue sélectionnée |
 | <kbd>R</kbd>, <kbd>Maj</kbd>+<kbd>R</kbd> | tourner la vue sélectionnée d'un quart de tour à droite, à gauche |
+| <kbd>Suppr</kbd> | supprimer la vue sélectionnée : son scan à la corbeille, après confirmation |
 | <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | copier les réglages propres de la vue, les coller sur une autre |
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>Z</kbd> | annuler, rétablir |
 | <kbd>Ctrl</kbd>+<kbd>I</kbd> | l'onglet Informations, la saisie dans son premier champ ; à nouveau (même en cours de saisie) : retour aux réglages |
@@ -53,8 +54,8 @@ le rouleau :
   molette le faisait défiler.
 - Un **double-clic sur le nom d'un réglage** remet celui du rouleau à sa
   valeur par défaut.
-- Un **clic droit sur une vue** de la table lumineuse la tourne, copie ou
-  colle ses réglages, ou les réinitialise.
+- Un **clic droit sur une vue** de la table lumineuse ou du bandeau de film
+  la tourne, copie ou colle ses réglages, les réinitialise, ou supprime la vue.
 - <kbd>Ctrl</kbd>+**molette** sur la table lumineuse agrandit ou réduit
   ses vues.
 - Dans la vue en grand et sur l'écran Numériser : la molette zoome, un

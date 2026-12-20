@@ -15,6 +15,13 @@ pub fn ir_path(output: &Path) -> PathBuf {
     output.with_file_name(format!("{stem}-ir.tiff"))
 }
 
+/// The files of the frame scanned as `scan`: the scan, and its infrared
+/// pass when there is one (what deleting the frame removes).
+pub fn frame_files(scan: &Path) -> Vec<PathBuf> {
+    let ir = ir_path(scan);
+    std::iter::once(scan.to_path_buf()).chain(ir.exists().then_some(ir)).collect()
+}
+
 /// Whether `path` is a scan to convert: not an infrared pass, a preview
 /// (`preview`, `<name>-preview`, `-preview-NN`, `-frames`), a positive or a
 /// positive's reduced copy (`<name>-positive-<PX>`).
@@ -224,6 +231,16 @@ mod tests {
         // A roll begun with a name goes on with it.
         std::fs::write(dir.join("2026-014-01.tiff"), b"").unwrap();
         assert_eq!(roll_prefix(&dir.display().to_string()).unwrap(), dir.join("2026-014").display().to_string());
+    }
+
+    #[test]
+    fn a_frame_s_files() {
+        let d = tmp_dir("frame-files");
+        for name in ["01.tiff", "01-ir.tiff", "02.tiff"] {
+            std::fs::write(d.join(name), b"").unwrap();
+        }
+        assert_eq!(frame_files(&d.join("01.tiff")), [d.join("01.tiff"), d.join("01-ir.tiff")]);
+        assert_eq!(frame_files(&d.join("02.tiff")), [d.join("02.tiff")]);
     }
 
     #[test]

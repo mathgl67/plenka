@@ -8,8 +8,13 @@ the export writes it. <kbd>Escape</kbd> or **Light table** goes back.
 
 The frame is read and cleaned once, then rendered at the size the zoom
 shows (at full size close up, once the pointer is released), so a setting
-changed here shows within a fraction of a second. Meanwhile the other
-frames' previews wait.
+changed here shows within a fraction of a second. The other frames'
+previews are rendered once it is shown.
+
+Under the frame, the **filmstrip** holds the roll's frames, with the same
+marks as the light table (**own**, **dusty**, **soft?**): click one to show
+it instead, right-click it for the same menu as on the light table. It
+follows the frame shown.
 
 ## Moving around
 
@@ -21,6 +26,7 @@ frames' previews wait.
 | **Fit**, <kbd>F</kbd> | the whole frame |
 | <kbd>+</kbd> <kbd>-</kbd> | zoom in, out |
 | <kbd>Left</kbd> <kbd>Right</kbd>, **‹** **›** | previous, next frame |
+| a click in the filmstrip | that frame |
 
 ## Compare
 

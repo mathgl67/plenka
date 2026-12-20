@@ -16,6 +16,7 @@
 //! - [`views`]: the light table and the frame view.
 
 mod crop;
+mod delete;
 mod history;
 mod information;
 mod keys;
@@ -129,8 +130,12 @@ pub struct App {
     /// The errors not yet dismissed, the latest last: the banner over the
     /// view (also in the report).
     errors: Vec<String>,
-    /// Open the report at the next frame (the banner's Report).
-    open_report: bool,
+    /// The report's window is open: every line of the work.
+    report: bool,
+    /// The frame asked to be deleted, awaiting its confirmation.
+    delete: Option<usize>,
+    /// The frame the filmstrip last showed selected: it scrolls to a new one.
+    strip_shown: Option<usize>,
     /// The rolls opened, the latest first.
     recent: Vec<PathBuf>,
     export: Option<Export>,
@@ -184,7 +189,9 @@ impl App {
             columns: 1,
             log: Vec::new(),
             errors: Vec::new(),
-            open_report: false,
+            report: false,
+            delete: None,
+            strip_shown: None,
             export: None,
             replace: None,
             panel: settings_panel::Panel::default(),
@@ -473,6 +480,14 @@ impl App {
                 self.help = !self.help;
                 ui.close();
             }
+            let mut report = egui::RichText::new(self.report_title());
+            if !self.errors.is_empty() {
+                report = report.color(ui.visuals().error_fg_color);
+            }
+            if ui.button(report).on_hover_text(tr!("Every line of the work: frames measured, dusty frames, files written, errors")).clicked() {
+                self.report = true;
+                ui.close();
+            }
             ui.separator();
             ui.label(tr!("Theme"));
             for (t, name) in [(egui::ThemePreference::System, tr!("As the system")), (egui::ThemePreference::Light, tr!("Light")), (egui::ThemePreference::Dark, tr!("Dark"))] {
@@ -557,7 +572,10 @@ impl App {
                         ui.label(tr!("exported"));
                     }
                     Some(Err(_)) => {
-                        ui.colored_label(ui.visuals().error_fg_color, tr!("export failed (see the report)"));
+                        let failed = egui::RichText::new(tr!("export failed (see the report)")).color(ui.visuals().error_fg_color);
+                        if ui.link(failed).clicked() {
+                            self.report = true;
+                        }
                     }
                     None => {}
                 }
@@ -602,7 +620,7 @@ impl App {
                         self.errors.clear();
                     }
                     if ui.button(tr!("Report")).on_hover_text(tr!("Open the report: every line of the work, the errors among them")).clicked() {
-                        self.open_report = true;
+                        self.report = true;
                     }
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
                         ui.add(egui::Label::new(egui::RichText::new(text).color(color).strong()).wrap());
@@ -613,26 +631,31 @@ impl App {
         ui.add_space(4.0);
     }
 
-    fn log_panel(&mut self, ui: &mut egui::Ui) {
+    /// The report's title: its lines, and its errors while shown.
+    fn report_title(&self) -> String {
         let n = self.log.len();
-        let mut title = egui::RichText::new(match (n, self.errors.len()) {
+        match (n, self.errors.len()) {
             (_, 0) if n == 1 => tr!("Report (1 line)").to_string(),
             (_, 0) => tr!("Report ({} lines)", n),
             (1, _) => tr!("Report (1 line, 1 error)").to_string(),
             (_, 1) => tr!("Report ({} lines, 1 error)", n),
             (_, e) => tr!("Report ({} lines, {} errors)", n, e),
-        });
-        if !self.errors.is_empty() {
-            title = title.color(ui.visuals().error_fg_color);
         }
-        let open = std::mem::take(&mut self.open_report).then_some(true);
-        egui::CollapsingHeader::new(title).id_salt("report").open(open).show(ui, |ui| {
-            egui::ScrollArea::vertical().max_height(160.0).stick_to_bottom(true).show(ui, |ui| {
+    }
+
+    /// The report: every line of the work (frames measured, files
+    /// written, errors), in a window opened from the "?" menu or the
+    /// error banner.
+    fn report_window(&mut self, ctx: &egui::Context) {
+        let mut open = self.report;
+        egui::Window::new(self.report_title()).id(egui::Id::unique("report")).open(&mut open).pivot(egui::Align2::CENTER_CENTER).default_pos(ctx.content_rect().center()).default_size([640.0, 320.0]).resizable(true).show(ctx, |ui| {
+            egui::ScrollArea::both().stick_to_bottom(true).auto_shrink(false).show(ui, |ui| {
                 for l in &self.log {
                     ui.monospace(l);
                 }
             });
         });
+        self.report &= open;
     }
 }
 
@@ -774,12 +797,13 @@ impl eframe::App for App {
         self.shortcuts(&ctx);
         self.render_stale(&ctx);
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
-        egui::Panel::bottom("log").show(ui, |ui| self.log_panel(ui));
         if !self.errors.is_empty() {
             egui::Panel::top("errors").show(ui, |ui| self.error_banner(ui));
         }
         self.help_window(&ctx);
         self.recipes_window(&ctx);
+        self.report_window(&ctx);
+        self.delete_window(&ctx);
         if self.screen == Screen::Scan {
             egui::Panel::right("scan").default_size(320.0).show(ui, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| self.scan.controls(ui, &self.work.tx));
@@ -802,6 +826,9 @@ impl eframe::App for App {
             }
         });
         self.request_detail(&ctx);
+        if self.view.open && self.selected.is_some() {
+            egui::Panel::bottom("filmstrip").resizable(false).show(ui, |ui| self.filmstrip(ui));
+        }
         egui::CentralPanel::default().show(ui, |ui| {
             if self.view.open {
                 self.frame_view(ui)

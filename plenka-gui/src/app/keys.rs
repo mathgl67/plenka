@@ -41,6 +41,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("Enter", "the frame large; Escape: back to the light table"),
             ("Ctrl+L", "the light table, from any screen, even while typing"),
             ("R, Shift+R", "turn the frame right, left"),
+            ("Delete", "delete the frame: its scan to the trash, after asking"),
             ("Ctrl+C, Ctrl+V", "copy the frame's own settings, paste them on another"),
             ("right click", "the same on a frame of the light table"),
             ("+ -, Ctrl+wheel", "larger or smaller frames on the light table"),
@@ -228,6 +229,15 @@ impl App {
         }
         if enter && self.selected.is_some() && !self.view.open {
             self.open_view();
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Delete))
+            && let Some(i) = self.selected
+        {
+            if self.files_busy() {
+                self.say(tr!("not while frames are measured, exported or scanned").into());
+            } else {
+                self.delete = Some(i);
+            }
         }
         let (left_turn, right_turn) = ctx.input_mut(|i| (i.consume_key(Modifiers::SHIFT, Key::R), i.consume_key(Modifiers::NONE, Key::R)));
         if let Some(i) = self.selected {

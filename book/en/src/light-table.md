@@ -12,7 +12,14 @@ are rendered first.
 
 - Click a frame to select it; double-click it (or <kbd>Enter</kbd>) for
   the [frame view](frame-view.md).
-- Right-click a frame to turn it, copy or paste its settings, or reset them.
+- Right-click a frame to turn it, copy or paste its settings, reset them,
+  or delete the frame.
+- **Delete frame…** (right click, or <kbd>Delete</kbd> on the selected
+  frame) removes a frame from the roll, after asking: its scan and its
+  infrared pass go to the system's trash, its own settings and its
+  information are removed (the roll's [history](information.md#history)
+  keeps them). The positives already exported stay. Not while frames are
+  measured, exported or scanned.
 - <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+wheel, or **Size** in the top
   bar, makes the frames larger or smaller.
 - A frame marked **own** has settings of its own (with its own turn, as

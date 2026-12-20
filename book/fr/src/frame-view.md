@@ -9,8 +9,13 @@ lumineuse** revient.
 
 La vue est lue et nettoyée une fois, puis rendue à la taille que montre le
 zoom (en pleine taille de près, une fois le pointeur relâché) : un réglage
-changé ici se voit en une fraction de seconde. Pendant ce temps, les
-aperçus des autres vues attendent.
+changé ici se voit en une fraction de seconde. Les aperçus des autres vues
+sont rendus une fois qu'elle est affichée.
+
+Sous la vue, le **bandeau de film** montre les vues du rouleau, avec les
+mêmes marques que la table lumineuse (**propre**, **poussiéreuse**, **floue ?**) :
+un clic en montre une autre à la place, un clic droit ouvre le même menu
+que sur la table lumineuse. Il suit la vue affichée.
 
 ## Se déplacer
 
@@ -22,6 +27,7 @@ aperçus des autres vues attendent.
 | **Ajuster**, <kbd>F</kbd> | l'image entière |
 | <kbd>+</kbd> <kbd>-</kbd> | zoomer, dézoomer |
 | <kbd>Gauche</kbd> <kbd>Droite</kbd>, **‹** **›** | vue précédente, suivante |
+| un clic dans le bandeau de film | cette vue |
 
 ## Comparer
 

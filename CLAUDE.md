@@ -371,7 +371,15 @@ a library (the GUI is to use it too).
   `notice.rs` (`error`, `warning`: a tinted box with a "!" mark, for
   every error or warning shown in a panel); `App::fail` (mod.rs) for an
   error the report alone would hide: logged and shown in the banner under
-  the top bar until **Dismiss**;
+  the top bar until **Dismiss**; the report (`App::log`) is a window
+  (`report_window`), opened from the "?" menu, the banner or a failed
+  export's link;
+  `delete.rs` (a frame deleted after a `Modal`: `files::frame_files` sent
+  to the system's trash by the `trash` crate, plain removal under
+  `cfg(test)`; its `[frames.N]` dropped from both files
+  (`RollFile::remove_frame`), a snapshot first; refused while
+  `files_busy`; the generation bumped so work in flight, which knows frames
+  by their index, is dropped);
   `settings_panel.rs` (the roll's or the selected frame's settings,
   `Target`; each number's step in `Kind::Number`, for the keys and the
   wheel, `wheel_over`; the Export section: a box per recipe, the `export`
@@ -395,7 +403,11 @@ a library (the GUI is to use it too).
   levels (egui-wgpu makes no mipmaps: a large texture drawn small
   aliases), sent to the graphics card `UPLOAD_PER_FRAME` bytes a frame,
   coarsest first (`FrameView::uploading`), shown once all are there;
-  while it is open, the other frames' previews are deferred; the scan view draws
+  while it is open, the other frames' previews are deferred until it has
+  its render (`view_idle`), then rendered on the same generation (the
+  frame's render stays good); the filmstrip (`filmstrip`, views.rs, a
+  bottom panel while the view is open) shows them, its tiles drawn and
+  menued as the light table's (`App::tile`, `frame_action`); the scan view draws
   `Proxy::whole` with `Proxy::picture`, the outline edited into the
   frame's `picture` (`--picture`, mm; `crop_loaded` cuts to it first).
   Cropping (`app/crop.rs`, `CropTool`): one tool for the Negative view

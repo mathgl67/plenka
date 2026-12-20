@@ -180,6 +180,7 @@ enum FrameAction {
     Copy,
     Paste,
     Reset,
+    Delete,
 }
 
 /// Around a frame's picture in its tile, points.
@@ -196,6 +197,9 @@ fn tile_aspect(aspects: impl Iterator<Item = f32>) -> f32 {
     a.sort_by(f32::total_cmp);
     a[a.len() / 2].min(2.5)
 }
+
+/// The filmstrip's frames' height, points.
+const FILMSTRIP: f32 = 96.0;
 
 /// The light table's frames, smallest and largest, points.
 pub(super) const THUMBS: (f32, f32) = (100.0, 480.0);
@@ -382,10 +386,10 @@ impl App {
             ui.spacing_mut().item_spacing = egui::vec2(10.0, 10.0);
             ui.horizontal_wrapped(|ui| {
                 let mut first_row = None;
-                for (i, f) in self.frames.iter().enumerate() {
+                for i in 0..self.frames.len() {
                     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
                     // Named for screen readers (and the tests): its scan's file.
-                    let name = f.path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                    let name = self.frames[i].path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
                     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
                     // The frames in the first row: the grid's columns.
                     if *first_row.get_or_insert(rect.top()) == rect.top() {
@@ -394,36 +398,12 @@ impl App {
                     if ui.is_rect_visible(rect) {
                         visible.push(i);
                     }
-                    let selected = self.selected == Some(i);
-                    if selected && reveal {
+                    if self.selected == Some(i) && reveal {
                         resp.scroll_to_me(None);
                     }
-                    // Too dusty: to clean and scan again.
-                    let dusty = f.dirt.filter(|d| self.resolved.as_ref().is_ok_and(|r| d.too_much(&r.roll)));
-                    let focus = self.focus_of(i, median);
-                    let soft = focus.is_some_and(|f| f.1 < super::SOFT);
-                    paint_frame(ui, rect, f, selected, self.settings.frames.get(&f.number), dusty.is_some(), soft);
-                    let mut hover = match dusty {
-                        Some(d) => tr!("{}\ndust: {}", f.path.display(), super::dust(d)),
-                        None => f.path.display().to_string(),
-                    };
-                    if let Some(focus) = focus {
-                        hover.push('\n');
-                        hover.push_str(&super::focus_text(focus));
-                    }
-                    if self.settings.frames.contains_key(&f.number) {
-                        hover.push('\n');
-                        hover.push_str(tr!("settings of its own (own)"));
-                    }
-                    let resp = resp.on_hover_text(hover);
-                    if resp.clicked() || resp.secondary_clicked() {
-                        clicked = Some(i);
-                    }
-                    resp.context_menu(|ui| {
-                        if let Some(action) = frame_menu(ui) {
-                            menu = Some((i, action));
-                        }
-                    });
+                    let (click, action) = self.tile(ui, i, rect, resp.clone(), median);
+                    clicked = clicked.or(click);
+                    menu = menu.or(action);
                     if resp.double_clicked() {
                         zoom = true;
                     }
@@ -437,17 +417,92 @@ impl App {
         if zoom {
             self.open_view();
         }
-        if let Some((i, action)) = menu {
-            self.select(i);
-            match action {
-                FrameAction::TurnLeft => self.turn(i, -1),
-                FrameAction::TurnRight => self.turn(i, 1),
-                FrameAction::Copy => self.copy_frame(ui.ctx(), i),
-                // The system's clipboard, read in the next frame.
-                FrameAction::Paste => ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestPaste),
-                FrameAction::Reset => self.reset_frame(i),
-            }
+        self.frame_action(ui.ctx(), menu);
+    }
+
+    /// Frame `i`'s tile in `rect` (light table or filmstrip), its response
+    /// `resp`: painted with its marks, its hover text and context menu.
+    /// The frame clicked, and the menu's action.
+    fn tile(&self, ui: &egui::Ui, i: usize, rect: egui::Rect, resp: egui::Response, median: Option<f32>) -> (Option<usize>, Option<(usize, FrameAction)>) {
+        let f = &self.frames[i];
+        // Too dusty: to clean and scan again.
+        let dusty = f.dirt.filter(|d| self.resolved.as_ref().is_ok_and(|r| d.too_much(&r.roll)));
+        let focus = self.focus_of(i, median);
+        let soft = focus.is_some_and(|f| f.1 < super::SOFT);
+        paint_frame(ui, rect, f, self.selected == Some(i), self.settings.frames.get(&f.number), dusty.is_some(), soft);
+        let mut hover = match dusty {
+            Some(d) => tr!("{}\ndust: {}", f.path.display(), super::dust(d)),
+            None => f.path.display().to_string(),
+        };
+        if let Some(focus) = focus {
+            hover.push('\n');
+            hover.push_str(&super::focus_text(focus));
         }
+        if self.settings.frames.contains_key(&f.number) {
+            hover.push('\n');
+            hover.push_str(tr!("settings of its own (own)"));
+        }
+        let resp = resp.on_hover_text(hover);
+        let clicked = (resp.clicked() || resp.secondary_clicked()).then_some(i);
+        let mut menu = None;
+        let busy = self.files_busy();
+        resp.context_menu(|ui| {
+            if let Some(action) = frame_menu(ui, busy) {
+                menu = Some((i, action));
+            }
+        });
+        (clicked, menu)
+    }
+
+    /// Do what a frame's context menu chose.
+    fn frame_action(&mut self, ctx: &egui::Context, menu: Option<(usize, FrameAction)>) {
+        let Some((i, action)) = menu else { return };
+        self.select(i);
+        match action {
+            FrameAction::TurnLeft => self.turn(i, -1),
+            FrameAction::TurnRight => self.turn(i, 1),
+            FrameAction::Copy => self.copy_frame(ctx, i),
+            // The system's clipboard, read in the next frame.
+            FrameAction::Paste => ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste),
+            FrameAction::Reset => self.reset_frame(i),
+            FrameAction::Delete => self.delete = Some(i),
+        }
+    }
+
+    /// The roll's frames in a row under the frame view, as in a film
+    /// strip: a click shows another frame, the selected one kept in view.
+    pub(super) fn filmstrip(&mut self, ui: &mut egui::Ui) {
+        let aspect = tile_aspect(self.frames.iter().filter_map(|f| f.texture.as_ref()).map(|t| t.aspect_ratio()));
+        let size = egui::vec2((FILMSTRIP - 2.0 * TILE_MARGIN) * aspect + 2.0 * TILE_MARGIN, FILMSTRIP);
+        let reveal = std::mem::take(&mut self.reveal) || self.strip_shown != self.selected;
+        self.strip_shown = self.selected;
+        let median = self.focus_median();
+        let (mut clicked, mut menu, mut visible) = (None, None, Vec::new());
+        ui.add_space(4.0);
+        egui::ScrollArea::horizontal().id_salt("filmstrip").show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.horizontal(|ui| {
+                for i in 0..self.frames.len() {
+                    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+                    let name = self.frames[i].path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+                    if ui.is_rect_visible(rect) {
+                        visible.push(i);
+                    }
+                    if self.selected == Some(i) && reveal {
+                        resp.scroll_to_me(Some(egui::Align::Center));
+                    }
+                    let (click, action) = self.tile(ui, i, rect, resp, median);
+                    clicked = clicked.or(click);
+                    menu = menu.or(action);
+                }
+            });
+        });
+        self.visible = visible;
+        if let Some(i) = clicked {
+            self.select(i);
+        }
+        self.frame_action(ui.ctx(), menu);
     }
     /// The selected frame large, whole.
     pub(super) fn open_view(&mut self) {
@@ -682,8 +737,9 @@ fn paint_frame(ui: &egui::Ui, rect: egui::Rect, f: &super::Frame, selected: bool
     }
 }
 
-/// A frame's context menu on the light table: the action chosen.
-fn frame_menu(ui: &mut egui::Ui) -> Option<FrameAction> {
+/// A frame's context menu (light table, filmstrip): the action chosen;
+/// no deleting while the files are `busy`.
+fn frame_menu(ui: &mut egui::Ui, busy: bool) -> Option<FrameAction> {
     let items = [
         (FrameAction::TurnLeft, tr!("Turn left"), "Shift+R"),
         (FrameAction::TurnRight, tr!("Turn right"), "R"),
@@ -696,6 +752,11 @@ fn frame_menu(ui: &mut egui::Ui) -> Option<FrameAction> {
             ui.close();
             return Some(action);
         }
+    }
+    ui.separator();
+    if ui.add_enabled(!busy, egui::Button::new(tr!("Delete frame…")).shortcut_text("Delete")).on_disabled_hover_text(tr!("Not while frames are measured, exported or scanned")).clicked() {
+        ui.close();
+        return Some(FrameAction::Delete);
     }
     None
 }

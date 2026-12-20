@@ -157,19 +157,26 @@ fn the_frame_view() {
     assert_eq!((h.state().selected, h.state().view.look.zoom.scale), (Some(2), None));
     settle(&mut h);
     assert_eq!(h.state().view.detail.as_ref().map(|d| d.index), Some(2));
-    // A setting changed there: the frame shown is rendered again, the
-    // other frames' previews wait for the light table.
+    // A setting changed there: the frame shown is rendered first, then
+    // the other frames' previews (the filmstrip's) on the same analysis,
+    // the frame view's render kept.
     let shown: Vec<u64> = h.state().frames.iter().map(|f| f.shown).collect();
     h.state_mut().set(None, "contrast", Some(toml::Value::Float(0.3)));
     h.state_mut().changed(None);
     settle(&mut h);
     let now: Vec<u64> = h.state().frames.iter().map(|f| f.shown).collect();
-    assert!(now[2] > shown[2] && now[0] == shown[0] && now[1] == shown[1], "{shown:?} {now:?}");
+    assert!(now[2] > shown[2], "{shown:?} {now:?}");
+    wait(&mut h, "the filmstrip's previews", |a| a.frames.iter().all(|f| f.shown == now[2]) && !a.busy());
     assert_eq!(h.state().view.detail.as_ref().map(|d| (d.index, d.generation)), Some((2, now[2])));
+    assert!(h.state().view.asked.is_none());
     h.get_by_label("Negative").click();
     h.run_steps(2);
     assert!(h.state().view.look.scan);
     assert_eq!(h.state().view.scan_texture.as_ref().map(|t| t.0), Some(2));
+    // Another frame from the filmstrip: the view stays, as it looks.
+    h.get_by_label("r-01.tiff").click();
+    h.run_steps(2);
+    assert_eq!((h.state().selected, h.state().view.open, h.state().view.look.scan), (Some(0), true, true));
     h.get_by_label("Light table").click();
     h.run_steps(2);
     assert!(!h.state().view.open);
@@ -838,6 +845,10 @@ fn shots() {
     h.state_mut().frames[1].error = Some("r-02.tiff: not a TIFF file".into());
     h.run_steps(3);
     shot(&mut h, "14c-fr-error");
+    h.state_mut().report = true;
+    h.run_steps(3);
+    shot(&mut h, "14d-fr-report");
+    h.state_mut().report = false;
     h.state_mut().errors.clear();
     h.state_mut().frames[1].error = None;
     h.state_mut().view.open = true;
@@ -1463,9 +1474,15 @@ fn the_top_bar_the_report_and_broken_files() {
     assert!(log.contains("the settings start from the defaults") && log.contains("the information starts empty"), "{log}");
     assert!(log.contains("frame 3: "), "{log}");
     assert!(h.state().frames[2].error.is_some());
+    // The report, from the "?" menu: a window.
+    h.get_by_label("?").click();
+    h.run_steps(2);
     h.get_by_label_contains("Report (").click();
     h.run_steps(2);
+    assert!(h.state().report);
     h.get_by_label_contains("the settings start from the defaults");
+    h.state_mut().report = false;
+    h.run_steps(2);
 
     // The roll's menu, named by its folder: a folder that is not one,
     // then the other roll.
@@ -1559,6 +1576,53 @@ fn the_light_table_s_frame_menu_and_a_dusty_frame() {
     h.run_steps(2);
     assert!(!h.state().settings.frames.contains_key(&2));
     settle(&mut h);
+}
+
+/// A frame deleted from the filmstrip: its scan and infrared pass gone,
+/// its own settings and information removed, the next frame shown; the
+/// Delete key asks too, and Cancel keeps the frame.
+#[test]
+fn a_frame_deleted() {
+    let d = synthetic_roll("delete", 3);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().set(Some(2), "contrast", Some(toml::Value::Float(0.3)));
+    h.state_mut().set(Some(3), "contrast", Some(toml::Value::Float(0.2)));
+    h.state_mut().info.file.set(Some(2), "note", "two");
+    h.state_mut().info.file.set(Some(3), "note", "three");
+    h.state_mut().changed(None);
+    h.state_mut().select(1);
+    h.state_mut().view.open = true;
+    settle(&mut h);
+    // An infrared pass (written now: it is not read).
+    std::fs::write(d.join("r-02-ir.tiff"), b"").unwrap();
+    h.get_by_label("r-02.tiff").click_secondary();
+    h.run_steps(2);
+    h.get_by_label_contains("Delete frame").click();
+    h.run_steps(4);
+    h.get_by_label_contains("Delete frame 2?");
+    h.get_by_label("Move to trash").click();
+    h.run_steps(2);
+    let a = h.state();
+    assert_eq!(a.frames.iter().map(|f| f.number).collect::<Vec<_>>(), [1, 3]);
+    assert_eq!((a.selected, a.view.open), (Some(1), true));
+    assert!(!d.join("r-02.tiff").exists() && !d.join("r-02-ir.tiff").exists() && d.join("r-03.tiff").exists());
+    assert!(!a.settings.frames.contains_key(&2) && a.settings.frames.contains_key(&3));
+    let settings = SettingsFile::load(&d.join(FILE_NAME)).unwrap();
+    assert!(!settings.frames.contains_key(&2) && settings.frames.contains_key(&3));
+    let info = std::fs::read_to_string(d.join(plenka_roll::roll::FILE_NAME)).unwrap();
+    assert!(!info.contains("two") && info.contains("three"), "{info}");
+    assert!(a.log.iter().any(|l| l.ends_with("r-02-ir.tiff: moved to the trash")), "{:?}", a.log);
+    settle(&mut h);
+    assert!(h.state().frames.iter().all(|f| f.texture.is_some()));
+    // The Delete key asks; Cancel keeps the frame.
+    h.key_press(egui::Key::Delete);
+    h.run_steps(2);
+    assert_eq!(h.state().delete, Some(1));
+    h.get_by_label("Cancel").click();
+    h.run_steps(2);
+    assert_eq!((h.state().delete, h.state().frames.len()), (None, 2));
+    assert!(d.join("r-03.tiff").exists());
 }
 
 /// The roll's exposure: auto unticked (the value kept), ticked again,
@@ -1674,16 +1738,19 @@ fn an_export_stopped_and_a_long_report() {
     let done = h.state().export.as_ref().and_then(|e| e.done.clone());
     assert!(matches!(done, Some(Err(_))), "{done:?}");
     h.run_steps(2);
-    h.get_by_label("export failed (see the report)");
+    h.get_by_label("export failed (see the report)").click();
+    h.run_steps(2);
+    assert!(h.state().report);
+    h.state_mut().report = false;
     assert!(h.state().log.iter().any(|l| l.starts_with("export: ")), "{:?}", h.state().log);
     // Stopped: no error in the banner. Failed: there until dismissed.
     assert!(h.state().errors.is_empty());
     h.state().work.tx.send(Msg::ExportDone(Err("No space left on device".into()))).unwrap();
     h.run_steps(2);
     h.get_by_label("Error: export: No space left on device");
-    h.get_by_label_contains("1 error)");
     h.get_by_label("Report").click();
     h.run_steps(2);
+    h.get_by_label_contains("1 error)");
     h.get_by_label("Dismiss").click();
     h.run_steps(2);
     assert!(h.query_by_label_contains("Error: ").is_none() && h.state().errors.is_empty());

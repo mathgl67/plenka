@@ -26,6 +26,7 @@ eframe = { version = "0.38", features = ["persistence"] }
 rfd = "0.18"
 serde = { version = "1", features = ["derive"] }
 sys-locale = "0.3"
+trash = "5.4"
 toml = { version = "1.2.3", default-features = false, features = ["std", "parse", "display"] }
 
 [dev-dependencies]

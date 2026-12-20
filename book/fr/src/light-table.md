@@ -12,8 +12,14 @@ visibles sont rendues en premier.
 
 - Cliquez sur une vue pour la sélectionner ; double-cliquez (ou
   <kbd>Entrée</kbd>) pour la [vue en grand](frame-view.md).
-- Un clic droit sur une vue la tourne, copie ou colle ses réglages, ou les
-  réinitialise.
+- Un clic droit sur une vue la tourne, copie ou colle ses réglages, les
+  réinitialise, ou supprime la vue.
+- **Supprimer la vue…** (clic droit, ou <kbd>Suppr</kbd> sur la vue
+  sélectionnée) retire une vue du rouleau, après confirmation : son scan et
+  sa passe infrarouge vont à la corbeille du système, ses réglages propres
+  et ses informations sont retirés (l'[historique](information.md#historique)
+  du rouleau les garde). Les positifs déjà exportés restent. Pas pendant
+  une mesure, un export ou un scan.
 - <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+molette, ou **Taille** dans la
   barre du haut, agrandit ou réduit les vues.
 - Une vue marquée « propre » a des réglages à elle (avec sa propre

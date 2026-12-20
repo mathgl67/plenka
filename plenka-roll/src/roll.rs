@@ -400,6 +400,15 @@ impl RollFile {
         }
     }
 
+    /// Remove frame `n`'s fields (a deleted frame), and `frames` when
+    /// empty.
+    pub fn remove_frame(&mut self, n: u32) {
+        if let Some(frames) = self.doc.get_mut("frames").and_then(|f| f.as_table_like_mut()) {
+            frames.remove(&n.to_string());
+        }
+        self.prune(n);
+    }
+
     /// Remove frame `n`'s table when empty, and `frames` when empty.
     fn prune(&mut self, n: u32) {
         let Some(frames) = self.doc.get_mut("frames").and_then(|f| f.as_table_like_mut()) else { return };
@@ -525,6 +534,13 @@ location = "Col de l'Escrinet"
         f.set_lang(Lang::En);
         f.set(Some(12), "aperture", "");
         assert!(!f.to_string().contains("frames") && !f.to_string().contains("lang"));
+        // A deleted frame's fields go, the others' and the comments stay.
+        let mut h = RollFile::parse("# notes\nfilm = \"HP5\"\n\n[frames.2]\nnote = \"a\"\n\n[frames.4]\nnote = \"b\"\n", "r").unwrap();
+        h.remove_frame(2);
+        assert_eq!(h.to_string(), "# notes\nfilm = \"HP5\"\n\n[frames.4]\nnote = \"b\"\n");
+        h.remove_frame(4);
+        h.remove_frame(9);
+        assert_eq!(h.to_string(), "# notes\nfilm = \"HP5\"\n");
         // A new file.
         let mut g = RollFile::open(Path::new("/nonexistent/roll.toml")).unwrap();
         g.set(None, "camera", "Pen F");

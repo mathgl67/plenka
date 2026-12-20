@@ -367,13 +367,20 @@ impl App {
     }
 
     /// Render the stale previews, once every frame is measured: while the
-    /// frame view is open, the selected frame's alone (the others when
-    /// the light table is back).
+    /// frame view is open, the selected frame's first, the others (the
+    /// filmstrip's) once the frame view has its render.
     pub(super) fn render_stale(&mut self, ctx: &egui::Context) {
         if !self.view.open && std::mem::take(&mut self.work.deferred) {
             self.work.stale = Some(None);
         }
-        let (Some(mut only), 0, Ok(res)) = (self.work.stale, self.measuring(), &self.resolved) else { return };
+        if self.work.deferred && self.view_idle(ctx) {
+            // On the same analysis: the frame view's render stays good.
+            self.work.deferred = false;
+            let generation = self.work.generation.load(Ordering::Relaxed);
+            self.launch_render(ctx, None, generation);
+            return;
+        }
+        let (Some(mut only), 0, Ok(_)) = (self.work.stale, self.measuring(), &self.resolved) else { return };
         if self.view.open
             && let Some(i) = self.selected
             && only != Some(i)
@@ -382,6 +389,26 @@ impl App {
             only = Some(i);
         }
         self.work.stale = None;
+        let generation = self.work.generation.fetch_add(1, Ordering::Relaxed) + 1;
+        self.launch_render(ctx, only, generation);
+    }
+
+    /// Whether the frame view has all it needs, on the newest analysis,
+    /// with nothing else waiting to be rendered.
+    fn view_idle(&self, ctx: &egui::Context) -> bool {
+        let current = self.work.generation.load(Ordering::Relaxed);
+        self.work.stale.is_none()
+            && self.measuring() == 0
+            && self.work.rendered == current
+            && self.work.analysed == current
+            && self.view.asked.is_none()
+            && self.view.uploading.is_none()
+            && self.detail_wanted(ctx).is_none()
+    }
+
+    /// Render the previews (`only` that frame's) of `generation`.
+    fn launch_render(&mut self, ctx: &egui::Context, only: Option<usize>, generation: u64) {
+        let Ok(res) = &self.resolved else { return };
         let frames = self.roll_frames();
         let items: Vec<Item> = self
             .frames
@@ -393,7 +420,6 @@ impl App {
         if items.is_empty() {
             return;
         }
-        let generation = self.work.generation.fetch_add(1, Ordering::Relaxed) + 1;
         let first: Vec<usize> = self.selected.into_iter().chain(self.visible.iter().copied()).collect();
         let cache = self.work.analysis_cache.clone();
         let job = work::RenderJob { items, args: res.roll.clone(), generation, only, first };
