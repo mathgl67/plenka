@@ -245,12 +245,23 @@ pub struct ConvertArgs {
     /// Film contrast: about 0.55-0.7 for normal development (lower = more contrast)
     #[arg(long, default_value_t = 0.6, value_parser = positive_f32, help_heading = "Tone")]
     pub film_gamma: f32,
-    /// Percent of pixels clipped to black
+    /// Percent of pixels clipped to black (with --black-point auto)
     #[arg(long, default_value_t = 0.1, value_parser = clip_percent, help_heading = "Tone")]
     pub black_clip: f64,
-    /// Percent of pixels clipped to white
+    /// Percent of pixels clipped to white (with --white-point auto)
     #[arg(long, default_value_t = 0.1, value_parser = clip_percent, help_heading = "Tone")]
     pub white_clip: f64,
+    /// Negatives: the density above the film base rendered black, one value
+    /// (B&W) or r,g,b (color: the shadows made neutral); auto: measured on
+    /// the frames (--black-clip). Not the scanner's black level (--black)
+    #[arg(long, default_value = "auto", value_parser = parse_point, help_heading = "Tone")]
+    pub black_point: PointArg,
+    /// Negatives: the density above the film base rendered white, one value
+    /// (B&W) or r,g,b (color: the highlights made neutral); auto: measured
+    /// on the frames (--white-clip). Set, it is white: the automatic
+    /// exposure is 0
+    #[arg(long, default_value = "auto", value_parser = parse_point, help_heading = "Tone")]
+    pub white_point: PointArg,
     /// Exposure of the positive: auto (log-average at 18% grey, less if the
     /// brightest 5% would lose detail) or stops, where 0 puts white on the
     /// brightest highlight
@@ -346,6 +357,12 @@ pub struct ConvertArgs {
     /// contrast/2), on the luminance so hues stay. 0: as analysed
     #[arg(long, default_value_t = 0.0, allow_hyphen_values = true, value_parser = unit_range_f32, help_heading = "Tone")]
     pub contrast: f32,
+    /// Point curve on the positive's gray levels (0..1 as displayed), on
+    /// the luminance so hues stay: x:y points, e.g. 0.25:0.2,0.75:0.8 for
+    /// more contrast; the ends 0:0 and 1:1 unless given (0:0.05 lifts the
+    /// blacks). none: no curve. Not on DNG
+    #[arg(long, value_name = "X:Y,…", value_parser = parse_curve, help_heading = "Tone")]
+    pub curve: Option<plenka_filmscan::curve::Curve>,
     /// -1..1: color saturation, the colors' chroma scaled at constant hue
     /// and luminance (-1: gray, 1: twice the chroma). Color scans only
     #[arg(long, default_value_t = 0.0, allow_hyphen_values = true, value_parser = unit_range_f32, help_heading = "Color")]
@@ -695,6 +712,11 @@ pub struct ExposureArg(pub Option<f32>);
 /// `--base`: one transmission (gray) or one per channel (color).
 #[derive(Debug, Clone)]
 pub struct BaseArg(pub Vec<f32>);
+
+/// `--black-point`, `--white-point`: a density above the base, one for
+/// every channel or one per channel; `None` is automatic.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PointArg(pub Option<Vec<f32>>);
 
 /// `--ratio`: the picture's proportions.
 #[derive(Debug, Clone, Default, PartialEq)]

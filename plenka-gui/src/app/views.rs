@@ -89,7 +89,20 @@ pub(super) struct FrameView {
     pub(super) splitting: bool,
     /// The ring-around instead of the frame alone.
     pub(super) ring: super::ring::Ring,
+    /// The pipette: a click on the positive sets a black or white point.
+    pub(super) picking: Option<Pick>,
 }
+
+/// What the pipette sets: the black (`end` 0) or white (1) point, of the
+/// roll (`frame` None) or of the frame numbered `frame`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Pick {
+    pub(super) end: usize,
+    pub(super) frame: Option<u32>,
+}
+
+/// The pipette's square on the film, mm: wider than a grain.
+const PICK_MM: f64 = 0.3;
 
 impl Default for FrameView {
     fn default() -> FrameView {
@@ -110,6 +123,7 @@ impl Default for FrameView {
             split: 0.5,
             splitting: false,
             ring: Default::default(),
+            picking: None,
         }
     }
 }
@@ -236,7 +250,9 @@ impl App {
         let mut scale_to = None;
         ui.horizontal(|ui| {
             let escape = key(egui::Key::Escape);
-            if escape && self.view.cropping && !self.view.look.scan {
+            if escape && self.view.picking.is_some() {
+                self.view.picking = None;
+            } else if escape && self.view.cropping && !self.view.look.scan {
                 self.view.cropping = false;
             } else if ui.button(tr!("Light table")).on_hover_text(tr!("Back to the light table (Escape)")).clicked() || escape {
                 self.view.open = false;
@@ -579,6 +595,9 @@ impl App {
             self.select(j);
             return;
         }
+        if self.view.look.scan || self.view.cropping || self.view.ring.open || self.view.compare {
+            self.view.picking = None;
+        }
         if self.view.look.scan || self.view.cropping {
             self.crop_bar(ui, i);
         }
@@ -653,7 +672,58 @@ impl App {
                 }
             }
         }
+        if let Some(pick) = self.view.picking {
+            let text = if pick.end == 0 { tr!("Click what should be black (Escape: cancel)") } else { tr!("Click what should be white (Escape: cancel)") };
+            tag(&painter, area.center_top() + egui::vec2(0.0, 8.0), egui::Align2::CENTER_TOP, text);
+            if resp.hovered() {
+                ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
+            }
+            if let Some(p) = resp.interact_pointer_pos().filter(|p| resp.clicked() && img.contains(*p)) {
+                let at = ((p.x - img.min.x) / img.width(), (p.y - img.min.y) / img.height());
+                self.view.picking = None;
+                self.pick_at(i, now.orient, at, pick);
+            }
+        }
         zoom_label(&painter, area, scale);
+    }
+
+    /// The pipette taken up for the black (`end` 0) or white (1) point of
+    /// the roll or of frame `frame`: the frame view opened on the positive
+    /// (the selected frame, else the first).
+    pub(super) fn start_pick(&mut self, end: usize, frame: Option<u32>) {
+        if self.selected.is_none() && !self.frames.is_empty() {
+            self.select(0);
+        }
+        if !self.view.open {
+            self.open_view();
+        }
+        self.view.look.scan = false;
+        (self.view.cropping, self.view.ring.open, self.view.compare) = (false, false, false);
+        self.view.picking = Some(Pick { end, frame });
+    }
+
+    /// The pipette clicked on frame `i` at `at` (fractions of the positive
+    /// shown, turned by `orient`): the point set to the densities there.
+    pub(super) fn pick_at(&mut self, i: usize, orient: work::Orient, at: (f32, f32), pick: Pick) {
+        let f = &self.frames[i];
+        let (Some(proxy), Some(measured), Some(roll), Ok(res)) = (f.proxy.clone(), f.measured.clone(), self.work.analysis.clone(), self.resolved.as_ref()) else {
+            return;
+        };
+        let fa = res.frames.get(&f.number).unwrap_or(&res.roll).clone();
+        // Back from the positive's turns: shown = M picture, M orthogonal.
+        let m = orient.matrix();
+        let (sx, sy) = (2.0 * at.0 - 1.0, 2.0 * at.1 - 1.0);
+        let px = m[0][0] as f32 * sx + m[1][0] as f32 * sy;
+        let py = m[0][1] as f32 * sx + m[1][1] as f32 * sy;
+        let t = proxy.sample(proxy.picture(&fa, &roll, &measured), ((px + 1.0) / 2.0, (py + 1.0) / 2.0), PICK_MM);
+        let an = roll.of_frame(self.item_of(i));
+        let black = fa.black.unwrap_or([0.0; 3]);
+        let d: Vec<f32> = t.iter().enumerate().map(|(c, &v)| an.density_of(c, v, if t.len() == 3 { black[c] } else { 0.0 })).collect();
+        let key = if pick.end == 0 { "black-point" } else { "white-point" };
+        let value = super::settings_panel::point_value(&d);
+        self.log.push(format!("{key} picked on frame {}: {}", f.number, value.as_str().unwrap_or_default()));
+        self.set(pick.frame, key, Some(value));
+        self.setting_changed(key, pick.frame.map(|_| i));
     }
     /// The scan of frame `i` from its reduced copy, and the picture's
     /// place in it, the rest darkened.

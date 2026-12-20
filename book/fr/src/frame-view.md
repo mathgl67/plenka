@@ -72,6 +72,43 @@ devient alors une exposition réglée. **Couleur** revient aux six couleurs.
 ![L'anneau en ton](images/16-fr-ring-tone.png)
 *L'anneau en ton : l'exposition en haut et en bas, le contraste à gauche et à droite.*
 
+## Points noir et blanc : la pipette
+
+Les points noir et blanc d'un négatif (dans le groupe **Ton** des réglages)
+sont **auto** par défaut : mesurés sur le rouleau, une petite part de ses
+pixels écrêtée (**Écrêtage noir %**, **Écrêtage blanc %**). Décochez
+**auto** pour les régler : les valeurs mesurées restent, en densités du
+film au-dessus de son support (R, G, B en couleur), et peuvent être
+glissées.
+
+**Pipette** prend la pipette : la vue s'ouvre sur le positif (la vue
+choisie, sinon la première) et attend un clic. Cliquez ce qui doit être
+noir (une ombre profonde), ou blanc (une lumière sans détail, un mur
+blanc) : les densités du film à cet endroit, sur 0,3 mm, deviennent le
+point, du rouleau entier ou de la vue quand **Vue N** est choisi. Sur un
+film couleur, le point est aussi rendu neutre : un mur gris pris comme
+blanc sort sans dominante. <kbd>Échap</kbd> repose la pipette.
+
+Un point blanc réglé est blanc : l'exposition automatique vaut alors 0 (le
+point pris juste sous le blanc, l'épaule au-dessus). **Exposition** le
+déplace encore.
+
+![La courbe et la pipette](images/18-fr-curve-pick.png)
+*Une courbe sur le rouleau, son histogramme derrière ; la pipette attend un clic sur ce qui doit être noir.*
+
+## La courbe
+
+**Courbe** (dans **Ton**) change les niveaux de gris du positif : en
+travers, le niveau tel qu'il était ; en hauteur, tel qu'il devient ;
+l'histogramme du rouleau (ou de la vue) derrière. Cliquez pour ajouter un
+point, faites-le glisser ; double-cliquez ou cliquez droit sur un point
+pour l'enlever. Les extrémités montent et descendent : relevez celle de
+gauche pour des noirs gris, baissez celle de droite pour des blancs plus
+ternes. Un S (un point baissé dans les ombres, un relevé dans les hautes
+lumières) donne plus de contraste. Elle agit sur la luminance : les
+couleurs gardent leur teinte, et une couleur vive est retenue plutôt
+qu'écrêtée. **défaut** l'enlève.
+
 ## Négatif : le recadrage à la main
 
 **Négatif** (<kbd>N</kbd>) montre le négatif tel que numérisé et redressé,

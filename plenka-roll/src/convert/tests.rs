@@ -392,7 +392,7 @@ fn a_kept_analysis_is_a_fresh_one() {
     let measured: Vec<Measured> = frames.iter().map(|f| measure_frame(f, &args(&[]), &Stderr).unwrap()).collect();
     let cache = AnalysisCache::default();
     let shown = |r: &RollAnalysis| format!("{:?} {:?} {:?}", r.analysis, r.adapted, r.rotations);
-    for flags in [&[][..], &["--exposure", "1.5"], &["--white-clip", "0.5"], &["--exposure", "-1", "--white-clip", "0.5", "--adapt", "0.5"], &["--neutral-mids", "0"], &["--restore", "1"], &[]] {
+    for flags in [&[][..], &["--exposure", "1.5"], &["--white-clip", "0.5"], &["--exposure", "-1", "--white-clip", "0.5", "--adapt", "0.5"], &["--neutral-mids", "0"], &["--restore", "1"], &["--white-point", "1.0", "--black-point", "0.2,0.25,0.3"], &["--white-point", "1.1", "--adapt", "1"], &[]] {
         let a = args(flags);
         let kept = analyse_roll_cached(&frames, &measured, &a, &cache, &Stderr).unwrap();
         let fresh = analyse_roll(&frames, &measured, &a, &Stderr).unwrap();
@@ -408,7 +408,12 @@ fn the_steps_render_in_memory_what_the_roll_writes() {
     save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, -0.4)), &d.join("b.tiff"));
     // The roll's analysis around it, then each frame's alone (frame 2
     // with its own contrast).
-    for (flags, own) in [(&["--adapt", "0.5", "--rotate", "90"][..], None), (&["--per-frame", "--rotate", "auto"][..], Some(&["--film-gamma", "0.7"][..]))] {
+    // Then frame 2 with its own white point and a curve.
+    for (flags, own) in [
+        (&["--adapt", "0.5", "--rotate", "90"][..], None),
+        (&["--per-frame", "--rotate", "auto"][..], Some(&["--film-gamma", "0.7"][..])),
+        (&["--rotate", "0"][..], Some(&["--white-point", "0.9,1.0,1.1", "--curve", "0.5:0.7"][..])),
+    ] {
         let a = args(flags);
         let mut frames: Vec<RollFrame> =
             ["a", "b"].iter().map(|n| RollFrame { input: d.join(format!("{n}.tiff")), ir: None, outputs: Output::of_args(&d.join(format!("{n}-pos.tiff")), &ConvertArgs::default()), mask: None, args: None }).collect();
@@ -419,12 +424,12 @@ fn the_steps_render_in_memory_what_the_roll_writes() {
         let measured: Vec<Measured> = frames.iter().map(|f| measure_frame(f, &a, &Stderr).unwrap()).collect();
         let roll = analyse_roll(&frames, &measured, &a, &Stderr).unwrap();
         // Alone, frame 2 is analysed otherwise than the roll.
-        if own.is_some() {
+        if own.is_some() && a.per_frame {
             assert_ne!(format!("{:?}", roll.of_frame(1)), format!("{:?}", roll.analysis));
         }
         let fa = frames[1].args.as_ref().unwrap_or(&a);
         let frame = load_frame(&frames[1], fa, measured[1].mask.as_deref(), roll.picture(&measured[1]), &Stderr).unwrap();
-        let shown = render(frame, roll.of_frame(1), roll.rotations[1], Need::DISPLAY, fa, 2, &Stderr).unwrap();
+        let shown = render(frame, &frame_analysis(roll.of_frame(1), &frames[1]), roll.rotations[1], Need::DISPLAY, fa, 2, &Stderr).unwrap();
         let planes = shown.planes.unwrap();
         // The same pixels as the positive written.
         let written = tiff::read(&d.join("b-pos.tiff")).unwrap();
@@ -519,6 +524,66 @@ fn the_settings_file_sets_the_roll_and_a_frame() {
     let given = Layer::given(&<crate::testcli::Convert as clap::CommandFactory>::command().try_get_matches_from(["plenka", "x", "-o", "y", "--rotate", "180"]).unwrap());
     convert_files(ConvertFiles { inputs: inputs(), output: Some(out.clone()), no_ice: true, film: None }, &args(&[]), &given, &Recipes::default(), &Stderr).unwrap();
     assert_eq!(mean(1).0, w);
+}
+
+#[test]
+fn points_and_curve_of_the_roll_and_a_frame() {
+    let d = tmp_dir("points-curve");
+    let (w, h) = (120, 80);
+    for n in ["01", "02"] {
+        save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, 0.0)), &d.join(format!("r-{n}.tiff")));
+    }
+    let out = d.join("out");
+    std::fs::create_dir(&out).unwrap();
+    let mean = |n: u32| {
+        let g = crate::imageops::to_gray(&tiff::read(&positive(&d, &out, n)).unwrap());
+        g.data.iter().sum::<f32>() / g.data.len() as f32
+    };
+    let run = |toml: &str| {
+        std::fs::write(d.join("plenka.toml"), toml).unwrap();
+        convert_files(ConvertFiles { inputs: vec![d.join("r-01.tiff"), d.join("r-02.tiff")], output: Some(out.clone()), no_ice: true, film: None }, &args(&[]), &Layer::default(), &Recipes::default(), &Stderr)
+    };
+    run("crop = \"none\"\nrotate = 0\n").unwrap();
+    let plain = mean(2);
+    // Frame 2 with a curve lifting the midtones; frame 1 as it was.
+    run("crop = \"none\"\nrotate = 0\n[frames.2]\ncurve = \"0.5:0.7\"\n").unwrap();
+    assert!(mean(2) > plain + 0.05 && (mean(1) - plain).abs() < 1e-6, "{} {} {plain}", mean(2), mean(1));
+    // Frame 2's white point low (a thin density): brighter, the
+    // exposure made 0.
+    run("crop = \"none\"\nrotate = 0\n[frames.2]\nwhite-point = \"0.5,0.5,0.5\"\n").unwrap();
+    assert!(mean(2) > plain + 0.05, "{} {plain}", mean(2));
+    // A black point high: darker.
+    run("crop = \"none\"\nrotate = 0\nblack-point = \"0.6,0.6,0.6\"\n").unwrap();
+    assert!(mean(1) < plain - 0.02, "{} {plain}", mean(1));
+    // A color scan takes r,g,b.
+    let err = run("crop = \"none\"\nrotate = 0\nblack-point = 0.6\n").unwrap_err();
+    assert!(err.to_string().contains("r,g,b"), "{err}");
+    // A gray scan takes one value.
+    let gray = d.join("g");
+    std::fs::create_dir(&gray).unwrap();
+    save(&image16(w, h, 1, |x, y, _| negative(x, y, 1, w, 0.0)), &gray.join("g-01.tiff"));
+    let frames = [RollFrame { input: gray.join("g-01.tiff"), ir: None, outputs: Output::of_args(&gray.join("p.tiff"), &ConvertArgs::default()), mask: None, args: None }];
+    let err = convert_roll(&frames, &args(&["--white-point", "1,1,1"]), &Stderr).unwrap_err();
+    assert!(err.to_string().contains("one value"), "{err}");
+}
+
+#[test]
+fn a_pipette_reads_the_mean_around_a_place() {
+    let d = tmp_dir("pipette");
+    let (w, h) = (120, 80);
+    // Left half 0.2, right half 0.6 in every channel.
+    save(&image16(w, h, 3, |x, _, _| if x < 60 { 0.2 } else { 0.6 }), &d.join("a.tiff"));
+    let f = RollFrame { input: d.join("a.tiff"), ir: None, outputs: Vec::new(), mask: None, args: None };
+    let proxy = load_proxy(&f, &args(&[]), None, Some(60), &Stderr).unwrap();
+    let near = |v: Vec<f32>, want: f32| v.iter().all(|t| (t - want).abs() < 0.01);
+    assert!(near(proxy.sample(None, (0.1, 0.5), 0.1), 0.2));
+    assert!(near(proxy.sample(None, (0.9, 0.5), 0.1), 0.6));
+    // In the picture's fractions: its right edge is the scan's middle.
+    let picture = Some(plenka_filmscan::frames::Rect { x: 0, y: 0, width: 60, height: 80 });
+    assert!(near(proxy.sample(picture, (0.25, 0.5), 0.1), 0.2));
+    // A square over the edge reads between the two.
+    let mid = proxy.sample(None, (0.5, 0.5), 1.0)[0];
+    assert!(mid > 0.25 && mid < 0.55, "{mid}");
 }
 
 #[test]

@@ -48,6 +48,14 @@ impl Space {
         }
     }
 
+    /// The luminance of linear values in this space: the Y row of its
+    /// colorants, normalized to sum to 1.
+    pub fn luma(self) -> [f32; 3] {
+        let y = self.colorants()[1];
+        let sum: f64 = y.iter().sum();
+        y.map(|v| (v / sum) as f32)
+    }
+
     /// The pure gamma of the space's tone curve; `None` for sRGB's curve.
     pub fn gamma(self) -> Option<f64> {
         match self {

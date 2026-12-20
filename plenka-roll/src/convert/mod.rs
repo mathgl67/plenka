@@ -94,7 +94,7 @@ pub fn convert_roll(frames: &[RollFrame], a: &ConvertArgs, r: &dyn Report) -> Re
         let start = Instant::now();
         let f = &frames[i];
         let number = frame_number(&f.input, i);
-        let an = with_own_exposure(an, f);
+        let an = frame_analysis(an, f);
         let fa = f.args.as_ref().unwrap_or(a);
         let groups = by_space(&f.outputs);
         let (mut frame, mut dirt) = (Some(frame), None);

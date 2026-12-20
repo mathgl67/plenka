@@ -28,6 +28,11 @@ enum Kind {
     Rgb(RangeInclusive<f32>, fn(&ConvertArgs) -> Option<[f32; 3]>),
     /// Text checked by the option's parser; a hint shown when empty.
     Text(fn(&str) -> Result<(), String>, &'static str),
+    /// A black (0) or white (1) point: auto, or densities set by hand or
+    /// picked on the frame.
+    Point(usize, fn(&ConvertArgs) -> Option<Vec<f32>>),
+    /// The point curve, edited on a graph.
+    Curve,
 }
 
 /// When a setting is shown.
@@ -58,11 +63,13 @@ pub(super) struct Panel {
     /// Text settings while they are typed (not valid yet), by
     /// [`text_key`].
     pub(super) texts: std::collections::BTreeMap<String, String>,
+    /// The curve's point being dragged.
+    pub(super) curve_drag: Option<usize>,
 }
 
 impl Default for Panel {
     fn default() -> Panel {
-        Panel { target: Target::default(), active: "exposure", wheel: 0.0, scrolled: None, offset: 0.0, texts: Default::default() }
+        Panel { target: Target::default(), active: "exposure", wheel: 0.0, scrolled: None, offset: 0.0, texts: Default::default(), curve_drag: None }
     }
 }
 
@@ -134,7 +141,10 @@ fn base(s: &str) -> Result<(), String> {
 
 /// The settings with a control, in their order on the panel.
 const CONTROLS: &[Control] = &[
+    control("black-point", "Black point", G::Tone, W::Negative, K::Point(0, |a| a.black_point.0.clone()), "The film density rendered black; auto: measured on the roll (Black clip %). Pick: click in the frame view what should be black"),
+    control("white-point", "White point", G::Tone, W::Negative, K::Point(1, |a| a.white_point.0.clone()), "The film density rendered white (the exposure then 0 when auto); auto: measured on the roll (White clip %). Pick: click in the frame view what should be white"),
     control("contrast", "Contrast", G::Tone, W::Always, K::Number(-1.0..=1.0, 0.02, |a| a.contrast), "Contrast around middle grey, on the luminance (hues stay)"),
+    control("curve", "Curve", G::Tone, W::Always, K::Curve, "The gray levels of the positive, in (across) and out (up), the frame's histogram behind: click to add a point, drag it, double-click or right-click to remove it; on the luminance, hues stay"),
     control("local", "Local tone", G::Tone, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.local), "Dodge and burn: large bright and dark areas towards middle grey, the detail kept"),
     control("clarity", "Clarity", G::Tone, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.clarity), "Local contrast: mid-scale texture brought out, no halos, grain left alone"),
     control("shoulder", "Shoulder", G::Tone, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.shoulder), "Highlights above this knee roll off to white instead of clipping; 1: off"),
@@ -378,6 +388,18 @@ impl App {
                     *out = Some((frame.is_some() || v != [0.0; 3]).then(|| toml::Value::String(format!("{},{},{}", v[0], v[1], v[2]))));
                 }
             }
+            Kind::Point(end, get) => self.point_widget(ui, c, *end, get(args), frame, label, out),
+            Kind::Curve => {
+                let curve = args.curve.clone().unwrap_or_default();
+                // The frame's histogram; the roll's: all its frames'.
+                let hist = match frame {
+                    Some(n) => self.frames.iter().find(|f| f.number == n).and_then(|f| f.histogram.clone()),
+                    None => super::curve::mean(&self.frames.iter().filter_map(|f| f.histogram.as_deref()).collect::<Vec<_>>()),
+                };
+                if let Some(new) = super::curve::editor(ui, &curve, hist.as_deref(), &mut self.panel.curve_drag, label, t(c.hint)) {
+                    *out = Some((frame.is_some() || !new.is_identity()).then(|| toml::Value::String(new.text())));
+                }
+            }
             Kind::Text(check, hint) => {
                 let tk = text_key(frame, c.key);
                 let mut text = self.panel.texts.get(&tk).cloned().unwrap_or_else(|| self.text_of(frame, c.key).unwrap_or_default());
@@ -394,6 +416,65 @@ impl App {
                     self.panel.texts.remove(&tk);
                 }
             }
+        }
+    }
+
+    /// The black (`end` 0) or white (1) point's widget: auto (the roll's
+    /// alone: a frame's is its own or the roll's), the densities, Pick.
+    #[allow(clippy::too_many_arguments)]
+    fn point_widget(&mut self, ui: &mut egui::Ui, c: &Control, end: usize, set: Option<Vec<f32>>, frame: Option<u32>, label: egui::Id, out: &mut Option<Option<toml::Value>>) {
+        let mut v = self.point_now(end, set.as_deref(), frame);
+        let mut moved = false;
+        ui.vertical(|ui| {
+            ui.horizontal(|ui| {
+                if frame.is_none() {
+                    let mut auto = set.is_none();
+                    if ui.checkbox(&mut auto, tr!("auto")).on_hover_text(t(c.hint)).changed() {
+                        *out = Some((!auto).then(|| point_value(&v)));
+                    }
+                }
+                let busy = self.frames.iter().all(|f| f.proxy.is_none()) || self.work.analysis.is_none();
+                let hint = if end == 0 { tr!("Click in the frame view what should be black") } else { tr!("Click in the frame view what should be white") };
+                if ui.add_enabled(!busy, egui::Button::new(tr!("Pick"))).on_hover_text(hint).clicked() {
+                    self.start_pick(end, frame);
+                }
+            });
+            ui.horizontal(|ui| {
+                if set.is_none() && frame.is_none() {
+                    weak(ui);
+                }
+                let names = ["R ", "G ", "B "];
+                let many = v.len() == 3;
+                for (k, x) in v.iter_mut().enumerate() {
+                    let mut d = egui::DragValue::new(x).range(0.0..=4.0).speed(0.002).fixed_decimals(3);
+                    if many {
+                        d = d.prefix(names[k]);
+                    }
+                    moved |= ui.add(d).labelled_by(label).on_hover_text(t(c.hint)).changed();
+                }
+            });
+        });
+        if moved {
+            *out = Some(Some(point_value(&v)));
+        }
+    }
+
+    /// The values of the black (`end` 0) or white (1) point of the roll or
+    /// of frame `frame`: those set, else the analysis' (a channel each).
+    fn point_now(&self, end: usize, set: Option<&[f32]>, frame: Option<u32>) -> Vec<f32> {
+        let an = self.work.analysis.as_ref();
+        let channels = an.map_or(if self.film().color == Some(false) { 1 } else { 3 }, |a| a.analysis.bases.len());
+        if let Some(v) = set {
+            return (0..channels).map(|c| v.get(c).or(v.first()).copied().unwrap_or(0.0)).collect();
+        }
+        let i = frame.and_then(|n| self.frames.iter().position(|f| f.number == n));
+        let ends = an.map(|a| match i {
+            Some(i) => a.of_frame(self.item_of(i)).ends.clone(),
+            None => a.analysis.ends.clone(),
+        });
+        match ends {
+            Some(e) => e.iter().map(|e| if end == 0 { e.0 } else { e.1 }).collect(),
+            None => vec![if end == 0 { 0.1 } else { 1.2 }; channels],
         }
     }
 
@@ -871,6 +952,8 @@ impl App {
                 Some(toml::Value::String(format!("{},{},{}", v[0], v[1], v[2])))
             }
             Kind::Text(..) => self.text_of(Some(n), c.key).map(toml::Value::String),
+            Kind::Point(end, get) => Some(point_value(&self.point_now(*end, get(fa).as_deref(), Some(n)))),
+            Kind::Curve => Some(toml::Value::String(fa.curve.clone().unwrap_or_default().text())),
         }
     }
 
@@ -1026,6 +1109,11 @@ impl App {
     }
 }
 
+/// Densities as the setting has them: one, or r,g,b, to the thousandth.
+pub(super) fn point_value(v: &[f32]) -> toml::Value {
+    toml::Value::String(v.iter().map(|x| format!("{}", (x * 1000.0).round() / 1000.0)).collect::<Vec<_>>().join(","))
+}
+
 /// A slider that gives the keyboard back once the pointer is done with it:
 /// the arrows move through the frames and the active setting, not the
 /// slider last dragged.
@@ -1062,6 +1150,8 @@ mod tests {
                 }
                 Kind::Rgb(..) => format!("{} = \"0.1,0,-0.1\"", c.key),
                 Kind::Text(..) if c.key == "ratio" => format!("{} = \"3:2\"", c.key),
+                Kind::Point(..) => format!("{} = \"0.3,0.35,0.4\"", c.key),
+                Kind::Curve => format!("{} = \"0.25:0.2,0.75:0.8\"", c.key),
                 Kind::Text(..) => format!("{} = \"0.001,0.001,0.001\"", c.key),
             };
             plenka_roll::settings_file::SettingsFile::parse(&text, "t").unwrap_or_else(|e| panic!("{}: {e:#}", c.key));

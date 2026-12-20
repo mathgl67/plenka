@@ -68,6 +68,40 @@ to the six colors.
 ![The ring in tone](images/6d-ring-tone.png)
 *The ring in tone: exposure up and down, contrast left and right.*
 
+## Black and white points: the pipette
+
+A negative's black and white points (in the settings' **Tone** group) are
+**auto** by default: measured on the roll, a small share of its pixels
+clipped (**Black clip %**, **White clip %**). Untick **auto** to set them:
+the values measured stay, as densities of the film above its base (R, G, B
+for color), and can be dragged.
+
+**Pick** takes up the pipette: the frame view opens on the positive (the
+selected frame, else the first) and waits for a click. Click what should
+be black (a deep shadow), or white (a highlight with no detail, a white
+wall): the film's densities there, over 0.3 mm, become the point, of the
+whole roll or of the frame when **Frame N** is chosen. On color film, the
+point is also made neutral: a gray wall picked as white comes out without
+a cast. <kbd>Escape</kbd> puts the pipette down.
+
+A white point set is white: the automatic exposure is then 0 (the point
+picked just under white, the shoulder above it). **Exposure** still moves
+it.
+
+![The curve and the pipette](images/6f-curve-pick.png)
+*A curve on the roll, its histogram behind; the pipette waiting for a click on what should be black.*
+
+## The curve
+
+**Curve** (in **Tone**) changes the positive's gray levels: across, the
+level as it was; up, as it becomes; the roll's histogram (or the frame's)
+behind. Click to add a point, drag it; double-click or right-click a point
+to remove it. The ends move up and down: lift the left one for gray
+blacks, lower the right one for dimmer whites. An S (a point lowered in
+the shadows, one raised in the highlights) gives more contrast. It acts on
+the luminance: colors keep their hue, and a bright color is held in rather
+than clipped. **reset** takes it away.
+
 ## Negative: the crop by hand
 
 **Negative** (<kbd>N</kbd>) shows the negative as scanned and straightened,

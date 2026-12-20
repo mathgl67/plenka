@@ -101,12 +101,15 @@ Every option below is also a setting of the interface and a key of
 |---|---|---|
 | `--exposure auto\|<stops>` | auto | auto puts the log-average at 18% grey, but less on bright scenes (white interiors, backlit sun) so that their brightest 5% keep detail; `0` puts white on the brightest highlight |
 | `--contrast -1..1` | 0 | contrast around middle grey (the tones' slope × 1 + contrast/2), on the luminance so hues stay |
+| `--curve x:y,…` | none | a point curve on the positive's gray levels (0 to 1, as displayed), on the luminance so hues stay; the curve goes through the points smoothly, never beyond them. `0.25:0.2,0.75:0.8` gives more contrast; the ends are `0:0` and `1:1` unless given (`0:0.05` lifts the blacks, `1:0.95` dims the whites). Not on DNG |
+| `--black-point auto\|<d>\|r,g,b` | auto | negatives: the film density (above the base) rendered black: one value for B&W, r,g,b for color (the shadows made neutral). auto: measured on the roll (`--black-clip`) |
+| `--white-point auto\|<d>\|r,g,b` | auto | the same for white (the highlights made neutral). A white point set is white: the automatic exposure is then 0 |
 | `--local 0..1` | 0.5 | local tone, as a printer dodges and burns: large bright and dark areas move towards middle grey, fine detail stays, no halo around windows. White interiors keep their texture, rooms against a window open up, white skies get their clouds back. `0` off, `1` looks flat |
 | `--clarity 0..1` | 0 | local contrast: texture of a few hundredths of the picture (a face's modelling, bark, clouds) stands out; strong edges get no halo, grain is left alone, the boost fades in deep shadows and near white. `1` doubles that texture's contrast (at most 1 stop) |
 | `--shoulder <knee>` | 0.6 | highlights above it roll off to white instead of clipping; `1` disables it |
 | `--preserve-hue <0..1>` | 0 | color: how much the shoulder keeps the hue of bright colors (rolled off channel by channel, an orange sunset goes yellow and a blue sky cyan) |
 | `--film-gamma` | 0.6 | film contrast, about 0.55–0.7 for normal development: lower gives more contrast |
-| `--black-clip`, `--white-clip` | 0.1 | percent of pixels clipped to black, to white |
+| `--black-clip`, `--white-clip` | 0.1 | percent of pixels clipped to black, to white, where the black and white points are automatic |
 | `--adapt 0..1` | 0 | how far each frame departs from the roll's analysis towards its own black and white points and exposure (at most 0.15 density, a small part of its color cast and 1 stop). Small effect, for a roll of very uneven exposures |
 | `--per-frame` | | one analysis per frame instead of one per roll |
 | `--black r,g,b` | measured | the scanner's black level; `scan-frames` measures it on the holder |

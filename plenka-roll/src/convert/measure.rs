@@ -40,6 +40,14 @@ pub(super) fn check_base(channels: usize, a: &ConvertArgs, r: &dyn Report) -> Re
     if channels == 1 && a.black.is_some() {
         r.line("  note: --black is for color scans; ignored on this gray scan".to_string());
     }
+    for (name, p) in [("--black-point", &a.black_point), ("--white-point", &a.white_point)] {
+        if p.0.as_ref().is_some_and(|v| v.len() != channels) {
+            bail!("{name} needs {} for {} scans", if channels == 3 { "r,g,b" } else { "one value" }, if channels == 3 { "color" } else { "gray" });
+        }
+        if p.0.is_some() && a.film == RollFilm::Slide {
+            r.line(format!("  note: {name} is for negatives; ignored on slides"));
+        }
+    }
     match &a.base {
         Some(b) if b.0.len() != channels => {
             bail!("--base needs {} for {} scans", if channels == 3 { "r,g,b" } else { "one value" }, if channels == 3 { "color" } else { "gray" })
@@ -109,12 +117,27 @@ impl RollAnalysis {
 }
 
 /// The analysis `f` is rendered with: `an`, with the frame's own exposure
-/// when it sets one.
-pub fn with_own_exposure<'a>(an: &'a plenka_filmscan::negative::Analysis, f: &RollFrame) -> std::borrow::Cow<'a, plenka_filmscan::negative::Analysis> {
-    match f.args.as_ref().and_then(|fa| fa.exposure.0) {
-        Some(x) => std::borrow::Cow::Owned(plenka_filmscan::negative::Analysis { exposure: x, ..an.clone() }),
-        None => std::borrow::Cow::Borrowed(an),
+/// and black and white points when it sets some (its contrasts stay the
+/// roll's, as with `--adapt`); a white point set with the automatic
+/// exposure makes it 0, as for the roll.
+pub fn frame_analysis<'a>(an: &'a plenka_filmscan::negative::Analysis, f: &RollFrame) -> std::borrow::Cow<'a, plenka_filmscan::negative::Analysis> {
+    let Some(fa) = f.args.as_ref() else { return std::borrow::Cow::Borrowed(an) };
+    let points = !an.positive && (fa.black_point.0.is_some() || fa.white_point.0.is_some());
+    if fa.exposure.0.is_none() && !points {
+        return std::borrow::Cow::Borrowed(an);
     }
+    let mut own = an.clone();
+    if points {
+        let p = bw_params(fa);
+        plenka_filmscan::negative::set_ends(&mut own.ends, &p);
+        if fa.white_point.0.is_some() {
+            own.exposure = 0.0;
+        }
+    }
+    if let Some(x) = fa.exposure.0 {
+        own.exposure = x;
+    }
+    std::borrow::Cow::Owned(own)
 }
 
 /// The slow part of [`analyse_roll`], kept between calls on the same
@@ -139,6 +162,8 @@ struct AnalysisKey {
     restore: f32,
     base: Option<Vec<f32>>,
     film: RollFilm,
+    black_point: Option<Vec<f32>>,
+    white_point: Option<Vec<f32>>,
 }
 
 impl AnalysisCache {
@@ -153,7 +178,7 @@ impl AnalysisCache {
             col
         });
         let base = a.base.as_ref().map(|b| b.0.clone());
-        let key = AnalysisKey { film_gamma: a.film_gamma, black_clip: a.black_clip, white_clip: a.white_clip, neutral_mids: a.neutral_mids, restore: a.restore, base, film: a.film };
+        let key = AnalysisKey { film_gamma: a.film_gamma, black_clip: a.black_clip, white_clip: a.white_clip, neutral_mids: a.neutral_mids, restore: a.restore, base, film: a.film, black_point: a.black_point.0.clone(), white_point: a.white_point.0.clone() };
         let mut kept = self.analysis.lock().unwrap_or_else(|e| e.into_inner());
         let mut an = match &*kept {
             Some((k, an)) if *k == key => an.clone(),

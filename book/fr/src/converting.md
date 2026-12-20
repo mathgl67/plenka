@@ -110,12 +110,15 @@ Chaque option ci-dessous est aussi un réglage de l'interface et une clé de
 |---|---|---|
 | `--exposure auto\|<diaphs>` | auto | auto met la moyenne logarithmique à 18 % de gris, mais moins sur les scènes claires (intérieurs blancs, contre-jour) pour que leurs 5 % les plus clairs gardent du détail ; `0` met le blanc sur la plus haute lumière |
 | `--contrast -1..1` | 0 | contraste autour du gris moyen (pente des tons × 1 + contraste/2), sur la luminance pour que les teintes restent |
+| `--curve x:y,…` | aucune | une courbe à points sur les niveaux de gris du positif (de 0 à 1, tels qu'affichés), sur la luminance pour que les teintes restent ; la courbe passe par les points en douceur, sans jamais les dépasser. `0.25:0.2,0.75:0.8` donne plus de contraste ; les extrémités sont `0:0` et `1:1` sauf si elles sont données (`0:0.05` relève les noirs, `1:0.95` baisse les blancs). Pas en DNG |
+| `--black-point auto\|<d>\|r,g,b` | auto | négatifs : la densité du film (au-dessus du support) rendue noire : une valeur en N&B, r,g,b en couleur (les ombres rendues neutres). auto : mesurée sur le rouleau (`--black-clip`) |
+| `--white-point auto\|<d>\|r,g,b` | auto | de même pour le blanc (les hautes lumières rendues neutres). Un point blanc réglé est blanc : l'exposition automatique vaut alors 0 |
 | `--local 0..1` | 0.5 | ton local, comme le masquage d'un tireur : les grandes zones claires et sombres vont vers le gris moyen, le détail fin reste, sans halo autour des fenêtres. Les intérieurs blancs gardent leur texture, les pièces à contre-jour s'ouvrent, les ciels blancs retrouvent leurs nuages. `0` désactivé, `1` paraît plat |
 | `--clarity 0..1` | 0 | contraste local : la texture de quelques centièmes de l'image (le modelé d'un visage, l'écorce, les nuages) ressort ; pas de halo sur les bords forts, le grain est épargné, l'effet s'efface dans les ombres profondes et près du blanc. `1` double le contraste de cette texture (au plus 1 diaph) |
 | `--shoulder <coude>` | 0.6 | les hautes lumières au-dessus s'adoucissent vers le blanc au lieu d'être écrêtées ; `1` le désactive |
 | `--preserve-hue <0..1>` | 0 | couleur : combien l'épaule garde la teinte des couleurs vives (adoucies canal par canal, un coucher de soleil orange tire au jaune et un ciel bleu au cyan) |
 | `--film-gamma` | 0.6 | contraste du film, environ 0,55–0,7 pour un développement normal : plus bas donne plus de contraste |
-| `--black-clip`, `--white-clip` | 0.1 | pourcentage de pixels écrêtés au noir, au blanc |
+| `--black-clip`, `--white-clip` | 0.1 | pourcentage de pixels écrêtés au noir, au blanc, là où les points noir et blanc sont automatiques |
 | `--adapt 0..1` | 0 | à quel point chaque vue s'écarte de l'analyse du rouleau vers ses propres points noir et blanc et sa propre exposition (au plus 0,15 de densité, une petite part de sa dominante et 1 diaph). Effet faible, pour un rouleau aux expositions très inégales |
 | `--per-frame` | | une analyse par vue au lieu d'une par rouleau |
 | `--black r,g,b` | mesuré | le niveau du noir du scanner ; `scan-frames` le mesure sur le porte-film |

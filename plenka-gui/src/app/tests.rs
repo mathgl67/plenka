@@ -293,6 +293,54 @@ fn a_picture_drawn_by_hand() {
     settle(&mut h);
 }
 
+/// The white point's auto unticked keeps the analysis' values; Pick opens
+/// the frame view, Escape puts the pipette down; a pick sets a frame's
+/// black point; a drag on the curve's editor sets the roll's curve.
+#[test]
+fn points_by_hand_picked_and_a_curve_drawn() {
+    let d = synthetic_roll("points", 2);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1500.0));
+    settle(&mut h);
+    let roll = |h: &Harness<'_, App>, k: &str| h.state().settings.roll.get(k).cloned();
+    let values = |v: toml::Value| -> Vec<f32> { v.as_str().unwrap().split(',').map(|x| x.parse().unwrap()).collect() };
+    // Exposure, black point, white point: the white's auto is the third.
+    let auto = || By::new().role(Role::CheckBox).label("auto").include_labels();
+    h.get_all(auto()).nth(2).unwrap().click();
+    h.run_steps(2);
+    let ends = h.state().work.analysis.as_ref().unwrap().analysis.ends.clone();
+    let white = values(roll(&h, "white-point").expect("set"));
+    assert!(white.len() == 3 && white.iter().zip(&ends).all(|(v, e)| (v - e.1).abs() < 0.001), "{white:?} {ends:?}");
+    settle(&mut h);
+    // Pick (the black point's): the frame view, waiting for a click.
+    h.get_all_by_label("Pick").next().unwrap().click();
+    h.run_steps(2);
+    assert!(h.state().view.open && h.state().view.picking == Some(super::views::Pick { end: 0, frame: None }));
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(h.state().view.open && h.state().view.picking.is_none());
+    settle(&mut h);
+    // Picked on frame 2, for it: the densities where it was clicked, the
+    // scene brighter (thinner) to the left.
+    let n = h.state().frames[1].number;
+    let pick = super::views::Pick { end: 0, frame: Some(n) };
+    h.state_mut().pick_at(1, work::Orient::default(), (0.1, 0.5), pick);
+    let left = values(h.state().settings.frames[&n]["black-point"].clone());
+    h.state_mut().pick_at(1, work::Orient::default(), (0.9, 0.5), pick);
+    let right = values(h.state().settings.frames[&n]["black-point"].clone());
+    assert!(left.len() == 3 && left.iter().zip(&right).all(|(l, r)| l != r), "{left:?} {right:?}");
+    assert!(roll(&h, "black-point").is_none());
+    // Turned a half turn, the same place on the film is on the other side.
+    h.state_mut().pick_at(1, work::Orient::new(false, 180), (0.1, 0.5), pick);
+    assert_eq!(values(h.state().settings.frames[&n]["black-point"].clone()), right);
+    settle(&mut h);
+    // A point added in the curve's middle, dragged up.
+    let r = h.get(By::new().label("Curve")).rect();
+    drag(&mut h, r.center(), egui::pos2(r.center().x, r.top() + 0.25 * r.height()));
+    let curve = plenka_filmscan::curve::Curve::parse(roll(&h, "curve").expect("drawn").as_str().unwrap()).unwrap();
+    assert!(curve.points().len() == 3 && (curve.points()[1].0 - 0.5).abs() < 0.02 && (curve.points()[1].1 - 0.75).abs() < 0.02, "{curve:?}");
+    settle(&mut h);
+}
+
 /// A drag of the main button from `from` to `to`, in steps.
 fn drag(h: &mut Harness<'_, App>, from: egui::Pos2, to: egui::Pos2) {
     let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
@@ -618,7 +666,7 @@ fn export_by_recipes_with_a_contact_sheet() {
     let d = synthetic_roll("export", 3);
     let conf = plenka_roll::testutil::tmp_dir("gui-recipes");
     // Tall enough for the Recipes button under every setting.
-    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1100.0));
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1500.0));
     h.state_mut().recipes_window.path = Some(conf.join("recipes.toml"));
     settle(&mut h);
     h.get_by_label("Recipes…").click();
@@ -757,6 +805,17 @@ fn shots() {
     h.state_mut().changed(None);
     h.get_by_label("Crop picture").click();
     settle(&mut h);
+    // A curve on the roll, and the pipette taken up for its black point.
+    h.get_by_label("Whole roll").click();
+    h.state_mut().set(None, "curve", Some(toml::Value::String("0.25:0.18,0.75:0.84".into())));
+    h.state_mut().changed(None);
+    h.state_mut().start_pick(0, None);
+    settle(&mut h);
+    shot(&mut h, "6f-curve-pick");
+    h.key_press(egui::Key::Escape);
+    h.state_mut().set(None, "curve", None);
+    h.state_mut().changed(None);
+    settle(&mut h);
     h.get_by_label("Negative").click();
     h.run_steps(2);
     shot(&mut h, "7-negative");
@@ -866,6 +925,14 @@ fn shots() {
     h.state_mut().changed(None);
     settle(&mut h);
     shot(&mut h, "17-fr-crop");
+    h.state_mut().set(None, "ratio", None);
+    h.state_mut().view.cropping = false;
+    h.state_mut().panel.target = Target::Roll;
+    h.state_mut().set(None, "curve", Some(toml::Value::String("0.25:0.18,0.75:0.84".into())));
+    h.state_mut().changed(None);
+    h.state_mut().start_pick(0, None);
+    settle(&mut h);
+    shot(&mut h, "18-fr-curve-pick");
     crate::i18n::set(crate::i18n::Lang::En);
 }
 
@@ -1634,18 +1701,19 @@ fn exposure_by_hand_and_settings_reset() {
     let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1400.0));
     settle(&mut h);
     let roll = |h: &Harness<'_, App>, k: &str| h.state().settings.roll.get(k).cloned();
+    // The exposure's auto, the first (the black and white points' follow).
     let auto = || By::new().role(Role::CheckBox).label("auto").include_labels();
-    h.get(auto()).click();
+    h.get_all(auto()).next().unwrap().click();
     h.run_steps(2);
     assert!(roll(&h, "exposure").is_some());
-    h.get(auto()).click();
+    h.get_all(auto()).next().unwrap().click();
     h.run_steps(2);
     assert!(roll(&h, "exposure").is_none());
     let exposure = || By::new().role(Role::Slider).label("Exposure");
     h.get_all(exposure()).next().unwrap().set_value_accesskit(1.25);
     h.run_steps(2);
     assert_eq!(roll(&h, "exposure").and_then(|v| v.as_float()), Some(1.25));
-    h.get(auto()).click();
+    h.get_all(auto()).next().unwrap().click();
     h.run_steps(2);
     assert!(roll(&h, "exposure").is_none());
     // Contrast set, then reset.

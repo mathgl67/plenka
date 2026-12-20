@@ -167,6 +167,26 @@ impl Proxy {
         Some(framed(found.unwrap_or(whole), a))
     }
 
+    /// What a pipette reads at `at` (fractions of `picture`'s width and
+    /// height, or of the whole scan without one): each plane's mean over a
+    /// square of `mm` a side on the film (one pixel at least), so that a
+    /// grain does not decide.
+    pub fn sample(&self, picture: Option<plenka_filmscan::frames::Rect>, at: (f32, f32), mm: f64) -> Vec<f32> {
+        let whole = plenka_filmscan::frames::Rect { x: 0, y: 0, width: self.full.0, height: self.full.1 };
+        let r = picture.unwrap_or(whole);
+        let k = self.width as f64 / self.full.0.max(1) as f64;
+        let cx = (r.x as f64 + at.0.clamp(0.0, 1.0) as f64 * r.width as f64) * k;
+        let cy = (r.y as f64 + at.1.clamp(0.0, 1.0) as f64 * r.height as f64) * k;
+        let half = (mm / 25.4 * self.resolution as f64 * k / 2.0).max(0.5);
+        let span = |c: f64, n: usize| {
+            let a = ((c - half).floor().max(0.0) as usize).min(n - 1);
+            (a, ((c + half).ceil() as usize).clamp(a + 1, n))
+        };
+        let ((x0, x1), (y0, y1)) = (span(cx, self.width), span(cy, self.height));
+        let n = ((x1 - x0) * (y1 - y0)) as f64;
+        self.planes.iter().map(|p| ((y0..y1).flat_map(|y| p[y * self.width + x0..y * self.width + x1].iter()).map(|&v| v as f64).sum::<f64>() / n) as f32).collect()
+    }
+
     /// The reduced frame, straightened and uncropped.
     pub fn whole(&self) -> Whole<'_> {
         Whole { planes: &self.planes, width: self.width, height: self.height, scan: self.full, resolution: self.resolution }

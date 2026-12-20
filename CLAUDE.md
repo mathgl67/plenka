@@ -133,6 +133,14 @@ Five crates (Cargo workspace):
   - `Collector::adapt` (`--adapt`) gives each frame bounded black/white
     points and exposure around the roll's, measured against the median
     frame.
+  - Black and white points by hand (`--black-point`, `--white-point`,
+    `BwParams::black_point`/`white_point`; `auto` by default, r,g,b for
+    color): densities above the base (after the restoration's curves)
+    replacing the measured ends in `analyze` before the gammas and
+    `midtone_gammas`; a white point set with auto exposure makes it 0;
+    `adapt` leaves them. A frame's own: `convert::frame_analysis` (was
+    `with_own_exposure`) swaps its ends, the roll's gammas kept.
+    `Analysis::density_of` gives the GUI's pipette the density of a pixel.
   - Slides (`BwParams::positive`, from `ConvertArgs::film`, key `film` of
     plenka.toml): no inversion, only a roll exposure (`slide_stops`);
     `SLIDE_DEFAULTS` (settings_file.rs) replace some defaults; crop and
@@ -182,6 +190,11 @@ Five crates (Cargo workspace):
   `color::into_gamut` (when saturation or vibrance act) and the shoulder
   (`negative::shoulder_rgb` with `--preserve-hue`: the middle channel put
   back between the others).
+- **`curve`:** `--curve x:y,…` (`Curve`, monotone cubic through the
+  points, ends 0:0 and 1:1 unless given): on the luminance encoded with
+  the sRGB curve, one gain on every channel (a channel past 1 drawn towards
+  gray), after the shoulder and before the encoding, in `render`'s
+  scene-linear path (`Space::luma`); not on DNG.
 - **`grain`:** `--grain`, `--color-noise`: guided filters on luminance
   (through `Stabiliser`, built from `grain_profile`, the grain measured in
   16 levels: one edge threshold for every level) and on the color
@@ -410,6 +423,13 @@ a library (the GUI is to use it too).
   menued as the light table's (`App::tile`, `frame_action`); the scan view draws
   `Proxy::whole` with `Proxy::picture`, the outline edited into the
   frame's `picture` (`--picture`, mm; `crop_loaded` cuts to it first).
+  Black and white points (`Kind::Point`: auto, unticked keeps the
+  analysis' ends, densities, **Pick**): the pipette (`views::Pick`,
+  `start_pick`, `pick_at`) opens the frame view, a click turned back through
+  the `Orient` reads `Proxy::sample` (0.3 mm) on the frame's proxy, made
+  densities by `density_of`. The curve (`Kind::Curve`, `app/curve.rs`):
+  points added, dragged, removed on a graph over the frame's preview
+  histogram (`Frame::histogram`; the roll's: their mean).
   Cropping (`app/crop.rs`, `CropTool`): one tool for the Negative view
   and the positive (`cropping`, K: `ViewRequest::whole` renders the whole
   scan, `DetailView::whole`): the picture kept in mm of the straightened

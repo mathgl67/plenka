@@ -4,7 +4,7 @@
 //! The settings' value parsers (clap's `value_parser`, also used by
 //! `plenka.toml`), and `shell_quote` for the commands written back.
 
-use super::{AreaMm, BaseArg, ExposureArg, Extra, FirstArg, OutFormat, Ratio, Rotate, RotateEntry};
+use super::{AreaMm, BaseArg, ExposureArg, Extra, FirstArg, OutFormat, PointArg, Ratio, Rotate, RotateEntry};
 
 /// `s` as one shell word: unchanged when it is plain, else single-quoted.
 pub fn shell_quote(s: &str) -> String {
@@ -160,6 +160,27 @@ pub fn parse_base(s: &str) -> std::result::Result<BaseArg, String> {
     Ok(BaseArg(v))
 }
 
+/// `--black-point`, `--white-point`: auto, or densities above the base
+/// (0 to 4), one or r,g,b.
+pub fn parse_point(s: &str) -> std::result::Result<PointArg, String> {
+    if s.trim() == "auto" {
+        return Ok(PointArg(None));
+    }
+    let v = numbers(s)?;
+    if v.len() != 1 && v.len() != 3 {
+        return Err("expected auto, one density or r,g,b".into());
+    }
+    if v.iter().any(|d| !(0.0..=4.0).contains(d)) {
+        return Err("densities above the base go from 0 to 4".into());
+    }
+    Ok(PointArg(Some(v)))
+}
+
+/// `--curve`: x:y points, or none.
+pub fn parse_curve(s: &str) -> std::result::Result<plenka_filmscan::curve::Curve, String> {
+    plenka_filmscan::curve::Curve::parse(s)
+}
+
 pub fn parse_rotate_entry(s: &str) -> std::result::Result<RotateEntry, String> {
     match s.split_once('=') {
         Some((n, r)) => {
@@ -221,6 +242,16 @@ mod tests {
         assert_eq!(parse_area(" 1, 2,3 ,4"), Ok((1.0, 2.0, 3.0, 4.0)));
         assert!(matches!(parse_exposure("auto"), Ok(ExposureArg(None))));
         assert!(matches!(parse_exposure("-1.5"), Ok(ExposureArg(Some(v))) if v == -1.5));
+    }
+
+    #[test]
+    fn points_and_curves() {
+        assert_eq!(parse_point("auto"), Ok(PointArg(None)));
+        assert_eq!(parse_point("1.2"), Ok(PointArg(Some(vec![1.2]))));
+        assert_eq!(parse_point("0.1,0.2,0.3"), Ok(PointArg(Some(vec![0.1, 0.2, 0.3]))));
+        assert!(parse_point("0.1,0.2").is_err() && parse_point("-1").is_err() && parse_point("x").is_err());
+        assert_eq!(parse_curve("0.5:0.6").unwrap().text(), "0:0,0.5:0.6,1:1");
+        assert!(parse_curve("none").unwrap().is_identity());
     }
 
     #[test]

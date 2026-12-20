@@ -55,6 +55,9 @@ const SLIDE_DEFAULTS: &[(&str, &str)] = &[("local", "0"), ("shoulder", "0.85")];
 /// The options a frame may set on its own: how it is loaded and rendered.
 pub const PER_FRAME: &[&str] = &[
     "exposure",
+    "black-point",
+    "white-point",
+    "curve",
     "shoulder",
     "preserve-hue",
     "balance",

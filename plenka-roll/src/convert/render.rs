@@ -20,6 +20,8 @@ pub fn bw_params(a: &ConvertArgs) -> plenka_filmscan::negative::BwParams {
         white_clip: a.white_clip / 100.0,
         neutral_mids: a.neutral_mids,
         restore: a.restore,
+        black_point: a.black_point.0.clone(),
+        white_point: a.white_point.0.clone(),
         positive: a.film == RollFilm::Slide,
         tone: plenka_filmscan::negative::Tone { exposure: a.exposure.0, shoulder: a.shoulder, balance: a.balance.unwrap_or([0.0; 3]), ..Default::default() },
         ..Default::default()
@@ -59,6 +61,13 @@ pub fn report_analysis(an: &plenka_filmscan::negative::Analysis, a: &ConvertArgs
             others.join(", "),
             an.saturation
         ));
+    }
+    if !an.positive {
+        let set = |p: &crate::settings::PointArg, name: &str| p.0.as_ref().map(|_| name.to_string());
+        let points: Vec<String> = [set(&a.black_point, "black"), set(&a.white_point, "white")].into_iter().flatten().collect();
+        if !points.is_empty() {
+            r.line(format!("  {} point set by hand", points.join(" and ")));
+        }
     }
     let how = if a.exposure.0.is_none() { "auto" } else { "set" };
     let knee = if a.shoulder >= 1.0 { "no shoulder".to_string() } else { format!("shoulder at {}", a.shoulder) };
@@ -156,7 +165,8 @@ pub fn render(frame: Loaded, an: &plenka_filmscan::negative::Analysis, rotation:
     // The restoration of faded colors adds its own saturation.
     let saturation = (a.saturation + an.saturation).clamp(-1.0, 1.0);
     let colors = planes.len() == 3 && (saturation != 0.0 || a.vibrance != 0.0);
-    let adjust = a.contrast != 0.0 || colors || (planes.len() == 3 && a.preserve_hue > 0.0);
+    let curve = a.curve.as_ref().filter(|c| !c.is_identity());
+    let adjust = a.contrast != 0.0 || colors || (planes.len() == 3 && a.preserve_hue > 0.0) || curve.is_some();
     check(r)?;
     let mut out: Vec<Vec<f32>> = if a.local > 0.0 || a.clarity > 0.0 || wide || adjust {
         // Local tone works on the luminance of all channels at once, and a
@@ -186,8 +196,20 @@ pub fn render(frame: Loaded, an: &plenka_filmscan::negative::Analysis, rotation:
         if colors {
             plenka_filmscan::color::into_gamut(&mut scene, space);
         }
-        if let ([r, g, b], true) = (&mut scene[..], a.preserve_hue > 0.0) {
-            let encode = |v: f32| if wide { space.encode(v) } else { plenka_filmscan::negative::srgb_encode(v) };
+        let encode = |v: f32| if wide { space.encode(v) } else { plenka_filmscan::negative::srgb_encode(v) };
+        if let Some(curve) = curve {
+            // The point curve, on what the shoulder gives, then the encoding.
+            if let ([r, g, b], true) = (&mut scene[..], a.preserve_hue > 0.0) {
+                (r, g, b).into_par_iter().for_each(|(r, g, b)| {
+                    [*r, *g, *b] = plenka_filmscan::negative::shoulder_rgb([*r, *g, *b], tone.shoulder, a.preserve_hue);
+                });
+            } else {
+                scene.iter_mut().for_each(|p| p.par_iter_mut().for_each(|v| *v = plenka_filmscan::negative::shoulder(*v, tone.shoulder)));
+            }
+            check(r)?;
+            plenka_filmscan::curve::apply(&mut scene, curve, space.luma());
+            scene.iter_mut().for_each(|p| p.par_iter_mut().for_each(|v| *v = encode(*v)));
+        } else if let ([r, g, b], true) = (&mut scene[..], a.preserve_hue > 0.0) {
             (r, g, b).into_par_iter().for_each(|(r, g, b)| {
                 let [x, y, z] = plenka_filmscan::negative::shoulder_rgb([*r, *g, *b], tone.shoulder, a.preserve_hue);
                 (*r, *g, *b) = (encode(x), encode(y), encode(z));

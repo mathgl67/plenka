@@ -189,7 +189,7 @@ impl Orient {
 /// Render the preview of `frame` (index `i` in `roll`'s frames).
 fn preview(frame: &RollFrame, i: usize, m: &Measured, proxy: &Proxy, roll: &RollAnalysis, a: &ConvertArgs, r: &dyn Report) -> anyhow::Result<(egui::ColorImage, Orient)> {
     let fa = preview_args(frame.args.as_ref().unwrap_or(a));
-    let an = convert::with_own_exposure(roll.of_frame(i), frame);
+    let an = convert::frame_analysis(roll.of_frame(i), frame);
     let number = plenka_roll::files::frame_number(&frame.input, i);
     let out = convert::render(proxy.frame(proxy.picture(&fa, roll, m)), &an, roll.rotations[i], convert::Need::DISPLAY, &fa, number, r)?;
     Ok((egui::ColorImage::from_rgb([out.width, out.height], &rgb(out)?), Orient::new(fa.mirror, roll.rotations[i])))
@@ -397,7 +397,7 @@ fn view_render(r: ViewRequest, kept: &mut Option<Kept>, asked: &Mutex<Asked>) ->
         _ => &k.full,
     };
     let result = (|| {
-        let an = convert::with_own_exposure(r.roll.of_frame(r.k), &r.item.frame);
+        let an = convert::frame_analysis(r.roll.of_frame(r.k), &r.item.frame);
         let number = plenka_roll::files::frame_number(&r.item.frame.input, r.k);
         let picture = if r.whole { None } else { proxy.picture(&fa, &r.roll, &r.item.measured) };
         let out = convert::render(proxy.frame(picture), &an, r.roll.rotations[r.k], convert::Need::DISPLAY, &fa, number, &report)?;

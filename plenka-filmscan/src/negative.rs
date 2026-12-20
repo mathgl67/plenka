@@ -50,11 +50,19 @@ pub struct BwParams {
     /// Color only, 0..1: how much the colors of faded film are restored
     /// (see [`fade_curves`]); 0 leaves the rendering as it was.
     pub restore: f32,
+    /// Black point set by hand: density above the base (after the
+    /// restoration's curves) mapped to black, one per channel (or one for
+    /// all); `None`: measured (`black_clip`). Negatives only.
+    pub black_point: Option<Vec<f32>>,
+    /// White point set by hand, as `black_point`; `None`: measured
+    /// (`white_clip`). With the automatic exposure, it makes the exposure 0:
+    /// the point chosen is white.
+    pub white_point: Option<Vec<f32>>,
 }
 
 impl Default for BwParams {
     fn default() -> Self {
-        BwParams { base: None, black_clip: 0.001, white_clip: 0.001, film_gamma: 0.6, inset: 0.04, tone: Tone::default(), neutral_mids: 1.0, positive: false, restore: 0.0 }
+        BwParams { base: None, black_clip: 0.001, white_clip: 0.001, film_gamma: 0.6, inset: 0.04, tone: Tone::default(), neutral_mids: 1.0, positive: false, restore: 0.0, black_point: None, white_point: None }
     }
 }
 
@@ -392,7 +400,8 @@ impl Collector {
             None => Vec::new(),
         };
         let measured = if curves.is_some() { &curved } else { &dens };
-        let ends = ends_of(measured, &self.samples, p);
+        let mut ends = ends_of(measured, &self.samples, p);
+        set_ends(&mut ends, p);
         // Per-channel contrast: the film's layers differ (blue the most), so
         // each channel gets the contrast that gives it green's exposure span.
         let g = p.film_gamma.max(0.05);
@@ -421,7 +430,7 @@ impl Collector {
             saturation = restore * RESTORE_SATURATION * (1.0 - short);
         }
         let mut a = Analysis { bases, ends, gammas, mid_gammas, neutral_share, exposure: 0.0, positive: false, curves, saturation };
-        a.exposure = exposure_stops(&p.tone, &a.luminance(&dens));
+        a.exposure = if hand_white(p) { 0.0 } else { exposure_stops(&p.tone, &a.luminance(&dens)) };
         a
     }
 
@@ -492,6 +501,7 @@ impl Collector {
         };
         let shift = |own: f32, typical: f32| match p.tone.exposure {
             Some(_) => roll.exposure,
+            None if hand_white(p) => roll.exposure,
             None => roll.exposure + (s * (own - typical)).clamp(-ADAPT_STOPS, ADAPT_STOPS),
         };
         if roll.positive {
@@ -549,10 +559,12 @@ impl Collector {
                     let cast = (0.5 * s * (f(&e[c]) - mean(e, f) - cast[c])).clamp(-ADAPT_CAST, ADAPT_CAST);
                     f(&roll.ends[c]) + tone + cast
                 };
+                // An end set by hand stays where it was set.
                 let ends = (0..ch)
                     .map(|c| {
-                        let b = end(c, |e| e.0, tb, &cb);
-                        (b, end(c, |e| e.1, tw, &cw).max(b + 0.01))
+                        let b = if p.black_point.is_some() { roll.ends[c].0 } else { end(c, |e| e.0, tb, &cb) };
+                        let w = if p.white_point.is_some() { roll.ends[c].1 } else { end(c, |e| e.1, tw, &cw) };
+                        (b, w.max(b + 0.01))
                     })
                     .collect();
                 Analysis { ends, exposure: shift(*exposure, e_typical), ..roll.clone() }
@@ -646,6 +658,32 @@ fn fading(pct: &[Vec<f32>]) -> f32 {
     let ranges: Vec<f32> = pct.iter().map(|p| p[p.len() - 1] - p[0]).collect();
     let max = ranges.iter().cloned().fold(0.0, f32::max);
     if max <= 0.0 { 0.0 } else { 1.0 - ranges.iter().cloned().fold(f32::MAX, f32::min) / max }
+}
+
+/// Whether the white point is set by hand and the exposure automatic: the
+/// exposure is then 0, the point chosen at white.
+fn hand_white(p: &BwParams) -> bool {
+    p.white_point.is_some() && p.tone.exposure.is_none()
+}
+
+/// The value of channel `c` of an end set by hand: its own, or the one
+/// value given for all.
+fn point_of(v: &[f32], c: usize) -> f32 {
+    v.get(c).or(v.first()).copied().unwrap_or(0.0)
+}
+
+/// The ends set by hand (`BwParams::black_point`, `white_point`) in place
+/// of the measured ones; the white kept above the black.
+pub fn set_ends(ends: &mut [(f32, f32)], p: &BwParams) {
+    for (c, e) in ends.iter_mut().enumerate() {
+        if let Some(b) = &p.black_point {
+            e.0 = point_of(b, c);
+        }
+        if let Some(w) = &p.white_point {
+            e.1 = point_of(w, c);
+        }
+        e.1 = e.1.max(e.0 + 0.01);
+    }
 }
 
 /// Black and white points: from the density histogram (gray), or from the
@@ -783,6 +821,15 @@ impl Analysis {
             Some(k) => curve(&k[c], d),
             None => d,
         }
+    }
+
+    /// The density of a scanned transmission `v` of channel `c` (the
+    /// scanner's `black` removed), in the space of [`Self::ends`]: above the
+    /// base, through the restoration's curve. For a black or white point
+    /// picked on a frame.
+    pub fn density_of(&self, c: usize, v: f32, black: f32) -> f32 {
+        let t = unblack(v, black);
+        if self.positive { self.curved(c, light_density(t)) } else { self.curved(c, density(t, self.bases[c])) }
     }
 
     /// Restored slides: the linear luminances of `samples` in `range`.
@@ -1147,6 +1194,52 @@ mod tests {
         assert_eq!((merged.frames(), &merged.samples, &merged.ranges), (3, &whole.samples, &whole.ranges));
         assert_eq!(merged.analyze(&p, None), whole.analyze(&p, None));
         assert_eq!(merged.adapt(&whole.analyze(&p, None), &p, 1.0), whole.adapt(&whole.analyze(&p, None), &p, 1.0));
+    }
+
+    #[test]
+    fn ends_set_by_hand_replace_the_measured_ones() {
+        let (img, _) = negative();
+        let scale = [1.0f32, 0.55, 0.3];
+        let planes: Vec<Vec<f32>> = scale.iter().map(|k| img.data.iter().map(|v| v * k).collect()).collect();
+        let mut col = Collector::new(&[0.0; 3], 0.0);
+        col.add(&[&planes[0], &planes[1], &planes[2]], img.width, img.height);
+        let p = BwParams { black_clip: 0.0, white_clip: 0.0, inset: 0.0, ..Default::default() };
+        let auto = col.analyze(&p, None);
+        // The black alone, one value for all channels: the white stays
+        // measured, and so does the exposure.
+        let black = col.analyze(&BwParams { black_point: Some(vec![0.3]), ..p.clone() }, None);
+        assert!(black.ends.iter().zip(&auto.ends).all(|(b, a)| b.0 == 0.3 && b.1 == a.1), "{:?}", black.ends);
+        assert_ne!(black.exposure, 0.0);
+        // The white per channel: the contrasts follow it (each channel's
+        // range set to green's), and the automatic exposure becomes 0.
+        let white = col.analyze(&BwParams { white_point: Some(vec![1.0, 1.1, 1.2]), ..p.clone() }, None);
+        assert_eq!(white.ends.iter().map(|e| e.1).collect::<Vec<_>>(), vec![1.0, 1.1, 1.2]);
+        assert_eq!(white.exposure, 0.0);
+        assert_ne!(white.gammas, auto.gammas);
+        // A given exposure stays.
+        let given = BwParams { white_point: Some(vec![1.0]), tone: Tone { exposure: Some(0.5), ..Tone::default() }, ..p.clone() };
+        assert_eq!(col.analyze(&given, None).exposure, 0.5);
+        // A white below the black is held above it.
+        let crossed = col.analyze(&BwParams { black_point: Some(vec![0.8]), white_point: Some(vec![0.5]), ..p.clone() }, None);
+        assert!(crossed.ends.iter().all(|e| (e.1 - 0.81).abs() < 1e-6));
+        // The density of a pixel at the measured white is the white point.
+        let t = planes[1][img.width - 1];
+        assert!((auto.density_of(1, t, 0.0) - auto.ends[1].1).abs() < 0.01);
+    }
+
+    #[test]
+    fn adapt_leaves_the_ends_set_by_hand() {
+        let mut col = Collector::new(&[0.0], 0.0);
+        let frames: Vec<Gray> = [0.0, 0.0, 0.0, -0.75].iter().map(|&shift| negative_of(move |t| (t + shift).max(0.0) * 0.9).0).collect();
+        for f in &frames {
+            col.add(&[&f.data], f.width, f.height);
+        }
+        let p = BwParams { white_point: Some(vec![1.2]), ..Default::default() };
+        let roll = col.analyze(&p, None);
+        let a = col.adapt(&roll, &p, 1.0);
+        // The dark frame's black moves (none here, the scene's shadows are
+        // the same), its white and exposure do not.
+        assert!(a.iter().all(|f| f.ends[0].1 == 1.2 && f.exposure == 0.0), "{:?}", a.iter().map(|f| (f.ends.clone(), f.exposure)).collect::<Vec<_>>());
     }
 
     /// Auto exposure of `img` with no clipping and no shoulder, and the

@@ -16,6 +16,7 @@
 //! - [`views`]: the light table and the frame view.
 
 mod crop;
+mod curve;
 mod delete;
 mod history;
 mod information;
@@ -62,12 +63,14 @@ struct Frame {
     /// How dusty it is: its infrared pass measured, or specks removed by
     /// the last export.
     dirt: Option<Dirt>,
+    /// The luminance histogram of its preview, for the curve's editor.
+    histogram: Option<Vec<f32>>,
 }
 
 impl Frame {
     /// A scan of the roll, not measured yet.
     fn new(number: u32, path: PathBuf) -> Frame {
-        Frame { number, path, measured: None, proxy: None, texture: None, shown: 0, orient: work::Orient::default(), error: None, dirt: None }
+        Frame { number, path, measured: None, proxy: None, texture: None, shown: 0, orient: work::Orient::default(), error: None, dirt: None, histogram: None }
     }
 }
 
