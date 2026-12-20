@@ -72,11 +72,11 @@ impl App {
     fn apply(&mut self, ctx: &egui::Context, (settings, info): (String, String)) {
         let settings = match SettingsFile::parse(&settings, FILE_NAME) {
             Ok(s) => s,
-            Err(e) => return self.log.push(format!("{e:#}")),
+            Err(e) => return self.fail(format!("{e:#}")),
         };
         let info = match RollFile::parse(&info, plenka_roll::roll::FILE_NAME) {
             Ok(f) => f,
-            Err(e) => return self.log.push(format!("{e:#}")),
+            Err(e) => return self.fail(format!("{e:#}")),
         };
         let remeasure = measured_differ(&self.settings, &settings);
         self.settings = settings;
@@ -100,7 +100,7 @@ impl App {
         let Some(dir) = self.dir.clone() else { return };
         let files = match history::load(v) {
             Ok(f) => f,
-            Err(e) => return self.log.push(format!("history: {e:#}")),
+            Err(e) => return self.fail(format!("history: {e:#}")),
         };
         self.save();
         self.snapshot(&dir, false, "before restore");

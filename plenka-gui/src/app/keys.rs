@@ -326,7 +326,7 @@ impl App {
         match self.paste_frame_settings(i, text) {
             Ok(()) => self.say(tr!("settings pasted on frame {}", n)),
             Err(e) => {
-                self.log.push(format!("paste: {e}"));
+                self.fail(format!("paste: {e}"));
                 self.say(tr!("not pasted: {}", e));
             }
         }

@@ -37,6 +37,14 @@ les montre que là.
 En bas, **Rapport** déplie ce que le travail a dit : vues mesurées, vues
 poussiéreuses, fichiers écrits, erreurs.
 
+Une erreur (un export qui a échoué, une vue illisible, un fichier qui n'a
+pas pu être enregistré) s'affiche aussi dans un bandeau rouge sous la
+barre du haut, jusqu'à **Fermer** ; **Rapport** ouvre le rapport. Tant que
+des erreurs sont affichées, le titre du rapport est rouge et les compte.
+L'erreur propre à une vue et celles des réglages s'affichent dans un cadre
+rouge dans les réglages ; les avertissements (poussière, vue peu nette)
+dans un cadre orange.
+
 ## Enregistrement
 
 Il n'y a pas de bouton Enregistrer. Les réglages du rouleau vont dans

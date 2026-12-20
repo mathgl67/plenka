@@ -566,7 +566,7 @@ impl ScanScreen {
                 ui.label(s);
             }
             Some(Err(e)) => {
-                ui.colored_label(ui.visuals().error_fg_color, e);
+                crate::app::notice::error(ui, e.clone());
             }
             None => {}
         }

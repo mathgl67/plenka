@@ -198,7 +198,7 @@ impl App {
                 self.work.analysis_cache = Default::default();
             }
             Err(error) => {
-                self.log.push(format!("frame {}: {error}", index + 1));
+                self.fail(format!("frame {}: {error}", index + 1));
                 if let Some(f) = self.frames.get_mut(index) {
                     f.error = Some(error);
                 }
@@ -242,7 +242,7 @@ impl App {
                 self.view.uploading = Some(Uploading { view, tiles });
             }
             Err(e) => {
-                self.log.push(format!("frame {}: {e}", index + 1));
+                self.fail(format!("frame {}: {e}", index + 1));
                 self.view.failed = Some((index, generation, edge, whole));
             }
         }
@@ -252,7 +252,9 @@ impl App {
     fn export_done(&mut self, r: Result<Vec<Option<Dirt>>, String>) {
         match &r {
             Ok(dirt) => self.exported(dirt),
-            Err(e) => self.log.push(format!("export: {e}")),
+            // Stopped by its Stop button: no error.
+            Err(e) if *e == plenka_roll::progress::Cancelled.to_string() => self.log.push(format!("export: {e}")),
+            Err(e) => self.fail(format!("export: {e}")),
         }
         if let Some(e) = &mut self.export {
             e.done = Some(r.map(|_| ()));
@@ -337,7 +339,7 @@ impl App {
                 anyhow::Ok(())
             })();
             if let Err(e) = result {
-                self.log.push(format!("{e:#}"));
+                self.fail(format!("{e:#}"));
             }
         }
         self.path_input = s.dir.display().to_string();

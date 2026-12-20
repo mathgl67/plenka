@@ -75,7 +75,7 @@ impl App {
                     self.log.push(format!("saved {}", path.display()));
                 }
                 Err(e) => {
-                    self.log.push(format!("{e:#}"));
+                    self.fail(format!("{e:#}"));
                     ok = false;
                 }
             }
@@ -114,7 +114,7 @@ impl App {
         match plenka_roll::history::snapshot(dir, named, label) {
             Ok(Some(v)) if named => self.log.push(format!("snapshot {}", v.path.display())),
             Ok(_) => {}
-            Err(e) => self.log.push(format!("history: {e:#}")),
+            Err(e) => self.fail(format!("history: {e:#}")),
         }
     }
 
@@ -133,7 +133,7 @@ impl App {
                 true
             }
             Err(e) => {
-                self.log.push(format!("{e:#}"));
+                self.fail(format!("{e:#}"));
                 false
             }
         }

@@ -9,7 +9,7 @@
 //! given for one run (`--contact`, `--roll`, `--settings`).
 
 use crate::i18n::{t, tr};
-use super::{keys, round, slider, value_text, App};
+use super::{keys, notice, round, slider, value_text, App};
 use eframe::egui;
 use plenka_roll::settings::{self, ConvertArgs};
 use plenka_roll::settings_file::{FILM, FRAME_SIZE, PER_FRAME};
@@ -567,7 +567,7 @@ impl App {
     pub(super) fn settings_panel(&mut self, ui: &mut egui::Ui) {
         let Ok(res) = &self.resolved else {
             let e = self.resolved.as_ref().err().cloned().unwrap_or_default();
-            ui.colored_label(ui.visuals().error_fg_color, e);
+            notice::error(ui, e);
             return;
         };
         let roll = res.roll.clone();
@@ -733,7 +733,7 @@ impl App {
         // Named by the roll, not among the recipes.
         for gone in chosen.iter().filter(|n| self.recipes.get(n).is_none()) {
             ui.label("");
-            ui.colored_label(ui.visuals().error_fg_color, tr!("{}: no such recipe", gone));
+            notice::error(ui, tr!("{}: no such recipe", gone));
             ui.end_row();
         }
         ui.label("");
@@ -810,7 +810,7 @@ impl App {
             let typed = self.panel.texts.get(&text_key(None, "name")).filter(|t| !t.trim().is_empty()).map(|t| plenka_roll::files::parse_name(t.trim()).map(|_| ()));
             match (typed, self.export_outputs()) {
                 (Some(Err(e)), _) | (_, Err(e)) => {
-                    ui.colored_label(ui.visuals().error_fg_color, e);
+                    notice::error(ui, e);
                 }
                 (_, Ok(outputs)) => {
                     let mut lines: Vec<String> = outputs.first().into_iter().flatten().map(|o| o.path.strip_prefix(dir).unwrap_or(&o.path).display().to_string()).map(|p| format!("{p}…")).collect();
@@ -884,19 +884,19 @@ impl App {
         let own = self.settings.frames.get(&n).cloned().unwrap_or_default();
         ui.label(egui::RichText::new(tr!("Ticked: this frame's own; the others follow the roll.")).weak()).on_hover_text(t(OWN));
         if let Some(e) = &self.frames[i].error {
-            ui.colored_label(ui.visuals().error_fg_color, e);
+            notice::error(ui, e.clone());
         }
         if let Some(d) = self.frames[i].dirt {
             let text = tr!("dust: {}", super::dust(d));
             if d.too_much(&roll) {
-                ui.colored_label(ui.visuals().warn_fg_color, tr!("{}: clean the film and scan it again", text));
+                notice::warning(ui, tr!("{}: clean the film and scan it again", text));
             } else {
                 ui.label(text);
             }
         }
         if let Some(focus) = self.focus_of(i, self.focus_median()) {
             let text = super::focus_text(focus);
-            let r = if focus.1 < super::SOFT { ui.colored_label(ui.visuals().warn_fg_color, tr!("{}: soft, or little detail", text)) } else { ui.label(text) };
+            let r = if focus.1 < super::SOFT { notice::warning(ui, tr!("{}: soft, or little detail", text)) } else { ui.label(text) };
             r.on_hover_text(tr!("How much fine detail the scan holds, against the roll's other frames: low for a soft frame (focus, movement), and also for a picture with little detail (sky, a plain wall)"));
         }
         if let Some(s) = self.frames[i].measured.as_ref().and_then(|m| m.skew) {

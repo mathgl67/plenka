@@ -90,7 +90,7 @@ impl App {
                 }
             });
             if let Some(e) = &self.recipes_window.error {
-                ui.colored_label(ui.visuals().error_fg_color, e);
+                super::notice::error(ui, e.clone());
             }
             let saved = match &self.recipes_window.path {
                 Some(p) => tr!("Saved in {}", p.display()),

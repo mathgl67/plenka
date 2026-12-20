@@ -35,6 +35,13 @@ and **Size** the light table's: the bar shows them there only.
 At the bottom, **Report** unfolds what the work said: frames measured,
 dusty frames, files written, errors.
 
+An error (an export that failed, a frame that could not be read, a file
+that could not be saved) also shows in a red band under the top bar,
+until **Dismiss**; **Report** opens the report. While errors are shown,
+the report's title is red and counts them. A frame's own error, and the
+settings' errors, show in a red box in the settings; warnings (dust, a
+soft frame) in an orange one.
+
 ## Saving
 
 There is no Save button. The roll's settings go to `plenka.toml` and its

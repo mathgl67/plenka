@@ -831,6 +831,14 @@ fn shots() {
     h.run_steps(4);
     shot(&mut h, "14b-fr-replace");
     h.state_mut().replace = None;
+    // An error: the banner until dismissed, the report's title.
+    h.state_mut().fail("export: tiff/2026-06-01.tiff: No space left on device (os error 28)".into());
+    h.state_mut().fail("frame 3: r-03.tiff: not a TIFF file".into());
+    h.state_mut().frames[1].error = Some("r-02.tiff: not a TIFF file".into());
+    h.run_steps(3);
+    shot(&mut h, "14c-fr-error");
+    h.state_mut().errors.clear();
+    h.state_mut().frames[1].error = None;
     h.state_mut().view.open = true;
     h.state_mut().view.look = Default::default();
     h.state_mut().view.ring.open = true;
@@ -1468,6 +1476,8 @@ fn the_top_bar_the_report_and_broken_files() {
     h.get(By::new().role(Role::Button).label("Open")).click();
     h.run_steps(2);
     assert!(h.state().log.last().unwrap().ends_with("not a folder"));
+    assert!(h.state().errors.last().unwrap().ends_with("not a folder"));
+    h.get_by_label_contains("Error: ");
     h.state_mut().path_input = other.display().to_string();
     h.run_steps(1);
     h.get(By::new().role(Role::Button).label("Open")).click();
@@ -1658,13 +1668,25 @@ fn an_export_stopped_and_a_long_report() {
     h.get_by_label("Stop").click();
     h.run_steps(2);
     assert!(cancel.load(Ordering::Relaxed));
-    h.state().work.tx.send(Msg::ExportDone(Err("Cancelled".into()))).unwrap();
+    h.state().work.tx.send(Msg::ExportDone(Err(plenka_roll::progress::Cancelled.to_string()))).unwrap();
     h.run_steps(2);
     let done = h.state().export.as_ref().and_then(|e| e.done.clone());
     assert!(matches!(done, Some(Err(_))), "{done:?}");
     h.run_steps(2);
     h.get_by_label("export failed (see the report)");
     assert!(h.state().log.iter().any(|l| l.starts_with("export: ")), "{:?}", h.state().log);
+    // Stopped: no error in the banner. Failed: there until dismissed.
+    assert!(h.state().errors.is_empty());
+    h.state().work.tx.send(Msg::ExportDone(Err("No space left on device".into()))).unwrap();
+    h.run_steps(2);
+    h.get_by_label("Error: export: No space left on device");
+    h.get_by_label_contains("1 error)");
+    h.get_by_label("Report").click();
+    h.run_steps(2);
+    h.get_by_label("Dismiss").click();
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("Error: ").is_none() && h.state().errors.is_empty());
+    assert!(h.state().log.iter().any(|l| l == "export: No space left on device"));
 
     for i in 0..600 {
         h.state().work.tx.send(Msg::Line(format!("line {i}"))).unwrap();

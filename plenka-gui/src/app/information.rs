@@ -54,7 +54,7 @@ impl App {
             }
         }
         if let Err(e) = self.info.file.roll() {
-            ui.colored_label(ui.visuals().error_fg_color, format!("{e:#}"));
+            super::notice::error(ui, format!("{e:#}"));
         }
     }
     /// The information fields of the roll, or of frame `n` (the roll's

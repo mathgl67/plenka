@@ -352,6 +352,10 @@ a library (the GUI is to use it too).
   the light table; + - size the light table's
   frames, in `light_table`;
   `HELP`, the F1 window: a new key goes in both),
+  `notice.rs` (`error`, `warning`: a tinted box with a "!" mark, for
+  every error or warning shown in a panel); `App::fail` (mod.rs) for an
+  error the report alone would hide: logged and shown in the banner under
+  the top bar until **Dismiss**;
   `settings_panel.rs` (the roll's or the selected frame's settings,
   `Target`; each number's step in `Kind::Number`, for the keys and the
   wheel, `wheel_over`; the Export section: a box per recipe, the `export`

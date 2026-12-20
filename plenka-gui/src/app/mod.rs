@@ -20,6 +20,7 @@ mod history;
 mod information;
 mod keys;
 mod messages;
+pub(crate) mod notice;
 mod recipes;
 mod ring;
 mod saving;
@@ -94,6 +95,9 @@ struct Export {
     done: Option<Result<(), String>>,
 }
 
+/// The errors the banner keeps.
+const ERRORS_KEPT: usize = 20;
+
 pub struct App {
     dir: Option<PathBuf>,
     path_input: String,
@@ -122,6 +126,11 @@ pub struct App {
     /// Up and Down move.
     columns: usize,
     log: Vec<String>,
+    /// The errors not yet dismissed, the latest last: the banner over the
+    /// view (also in the report).
+    errors: Vec<String>,
+    /// Open the report at the next frame (the banner's Report).
+    open_report: bool,
     /// The rolls opened, the latest first.
     recent: Vec<PathBuf>,
     export: Option<Export>,
@@ -174,6 +183,8 @@ impl App {
             thumb: 220.0,
             columns: 1,
             log: Vec::new(),
+            errors: Vec::new(),
+            open_report: false,
             export: None,
             replace: None,
             panel: settings_panel::Panel::default(),
@@ -209,14 +220,14 @@ impl App {
         self.settings = match SettingsFile::find(None, &dir.join("x")) {
             Ok(file) => file.unwrap_or_default(),
             Err(e) => {
-                self.log.push(format!("{e:#}; the settings start from the defaults and saving replaces the file"));
+                self.fail(format!("{e:#}; the settings start from the defaults and saving replaces the file"));
                 SettingsFile::default()
             }
         };
         self.saving.saved = self.settings.to_toml();
         let info_path = dir.join(plenka_roll::roll::FILE_NAME);
         let file = RollFile::open(&info_path).unwrap_or_else(|e| {
-            self.log.push(format!("{e:#}; the information starts empty and saving replaces the file"));
+            self.fail(format!("{e:#}; the information starts empty and saving replaces the file"));
             RollFile::open(Path::new("")).expect("an empty roll file")
         });
         self.info = Info::new(file);
@@ -426,7 +437,7 @@ impl App {
                         self.open(ui.ctx(), &d);
                         ui.close();
                     } else {
-                        self.log.push(format!("{}: not a folder", d.display()));
+                        self.fail(format!("{}: not a folder", d.display()));
                     }
                 }
             });
@@ -559,10 +570,63 @@ impl App {
         self.frames[..i].iter().filter(|f| f.measured.is_some()).count()
     }
 
+    /// An error: in the report, and in the banner until dismissed.
+    pub(super) fn fail(&mut self, text: String) {
+        self.log.push(text.clone());
+        self.errors.push(text);
+        if self.errors.len() > ERRORS_KEPT {
+            self.errors.remove(0);
+        }
+    }
+
+    /// The errors not dismissed, over the view: the latest, how many more,
+    /// the report, Dismiss.
+    fn error_banner(&mut self, ui: &mut egui::Ui) {
+        let Some(last) = self.errors.last() else { return };
+        let more = self.errors.len() - 1;
+        let color = ui.visuals().error_fg_color;
+        let mut text = tr!("Error: {}", last);
+        if more == 1 {
+            text = format!("{text} ({})", tr!("and 1 more"));
+        } else if more > 1 {
+            text = format!("{text} ({})", tr!("and {} more", more));
+        }
+        ui.add_space(4.0);
+        egui::Frame::new().fill(color.gamma_multiply(0.14)).stroke(egui::Stroke::new(1.0, color.gamma_multiply(0.7))).corner_radius(4.0).inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_top(|ui| {
+                notice::mark(ui, color);
+                // The buttons at the right, the text wrapped in what is left.
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                    if ui.button(tr!("Dismiss")).clicked() {
+                        self.errors.clear();
+                    }
+                    if ui.button(tr!("Report")).on_hover_text(tr!("Open the report: every line of the work, the errors among them")).clicked() {
+                        self.open_report = true;
+                    }
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
+                        ui.add(egui::Label::new(egui::RichText::new(text).color(color).strong()).wrap());
+                    });
+                });
+            });
+        });
+        ui.add_space(4.0);
+    }
+
     fn log_panel(&mut self, ui: &mut egui::Ui) {
         let n = self.log.len();
-        let title = if n == 1 { tr!("Report (1 line)").to_string() } else { tr!("Report ({} lines)", n) };
-        egui::CollapsingHeader::new(title).id_salt("report").show(ui, |ui| {
+        let mut title = egui::RichText::new(match (n, self.errors.len()) {
+            (_, 0) if n == 1 => tr!("Report (1 line)").to_string(),
+            (_, 0) => tr!("Report ({} lines)", n),
+            (1, _) => tr!("Report (1 line, 1 error)").to_string(),
+            (_, 1) => tr!("Report ({} lines, 1 error)", n),
+            (_, e) => tr!("Report ({} lines, {} errors)", n, e),
+        });
+        if !self.errors.is_empty() {
+            title = title.color(ui.visuals().error_fg_color);
+        }
+        let open = std::mem::take(&mut self.open_report).then_some(true);
+        egui::CollapsingHeader::new(title).id_salt("report").open(open).show(ui, |ui| {
             egui::ScrollArea::vertical().max_height(160.0).stick_to_bottom(true).show(ui, |ui| {
                 for l in &self.log {
                     ui.monospace(l);
@@ -711,6 +775,9 @@ impl eframe::App for App {
         self.render_stale(&ctx);
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
         egui::Panel::bottom("log").show(ui, |ui| self.log_panel(ui));
+        if !self.errors.is_empty() {
+            egui::Panel::top("errors").show(ui, |ui| self.error_banner(ui));
+        }
         self.help_window(&ctx);
         self.recipes_window(&ctx);
         if self.screen == Screen::Scan {
