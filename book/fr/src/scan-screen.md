@@ -3,8 +3,8 @@
 **Numériser** numérise le film dans le porte-film, comme
 [`plenka scan-frames`](scanning.md), dans le rouleau ouvert, dont la table
 lumineuse montre les vues au fil de la numérisation. Pour un nouveau
-rouleau, ouvrez d'abord son dossier : **Parcourir…** dans la barre du haut
-le choisit ou le crée. L'écran montre le nom des scans et la vue par
+rouleau, ouvrez d'abord son dossier : le menu du rouleau en haut à gauche
+(**Ouvrir un rouleau…**) le choisit ou le crée. L'écran montre le nom des scans et la vue par
 laquelle ce lot commence.
 
 ![L'écran Numériser après un aperçu](images/10-fr-scan.png)
@@ -17,7 +17,7 @@ laquelle ce lot commence.
 | **Film** | Négatif couleur, Négatif N&B ou Diapositive |
 | **Film sur** | **Porte-film**, ou **Vitre** pour les 8x10 et autres plan-films posés sur la vitre (mise au point sur la vitre, sans nettoyage infrarouge) |
 | **Format** | le format de vue du film (`135`, `half`, `645`, `6x7`, `4x5`…) ou `auto` : voir [format de vue](scanning.md#format-de-vue) |
-| **Résolution** | des vues ; 2400 dpi par défaut. Choisissez-la dans la liste, ou tapez-en une autre à côté |
+| **Résolution** | des vues ; 2400 dpi par défaut. Choisissez-la dans la liste, ou **Personnalisé…** pour en taper une autre |
 | **Aperçu à** | la résolution de l'aperçu : plus fine pour placer les vues à la main, plus lente |
 | **Échantillons** | chaque ligne lue plusieurs fois et moyennée : moins de bruit dans les zones denses, autant de fois plus lent |
 | **Nettoyage infrarouge** | Digital ICE (film couleur et diapositives dans le porte-film) |
@@ -26,7 +26,7 @@ laquelle ce lot commence.
 ## Aperçu et vues
 
 **Aperçu** numérise le porte-film et dessine les vues trouvées,
-numérotées.
+numérotées. **Modifier les vues**, dessous, déplie comment les changer :
 
 - Faites glisser une vue pour la déplacer, ses bords pour la
   redimensionner.

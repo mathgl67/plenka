@@ -302,60 +302,40 @@ impl App {
             ui.selectable_value(&mut self.screen, Screen::Roll, tr!("Roll"));
             ui.selectable_value(&mut self.screen, Screen::Scan, tr!("Scan")).on_hover_text(tr!("Scan into the roll open"));
             ui.separator();
-            let field = ui.add(egui::TextEdit::singleline(&mut self.path_input).desired_width(300.0).hint_text(tr!("the roll's folder")));
-            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if ui.button(tr!("Browse…")).on_hover_text(tr!("Open a roll's folder, or create one for a new roll")).clicked()
-                && let Some(d) = crate::scan::pick_folder(&self.path_input)
-            {
-                self.path_input = d.display().to_string();
-                self.open(ui.ctx(), &d);
-            }
-            let recent: Vec<PathBuf> = self.recent.iter().filter(|d| d.is_dir()).cloned().collect();
-            ui.add_enabled_ui(!recent.is_empty(), |ui| {
-                ui.menu_button(tr!("Recent"), |ui| {
-                    for d in recent {
-                        if ui.button(d.display().to_string()).clicked() {
-                            self.path_input = d.display().to_string();
-                            self.screen = Screen::Roll;
-                            self.open(ui.ctx(), &d);
-                            ui.close();
-                        }
-                    }
-                })
-                .response
-                .on_hover_text(tr!("Open a roll opened before"));
-            });
-            if ui.button(tr!("Open")).clicked() || enter {
-                let d = PathBuf::from(self.path_input.trim());
-                if d.is_dir() {
-                    self.open(ui.ctx(), &d);
-                } else {
-                    self.log.push(format!("{}: not a folder", d.display()));
-                }
-            }
-            ui.separator();
+            self.roll_menu(ui);
+            let roll = self.screen == Screen::Roll;
             let left = self.measuring();
-            let idle = self.dir.is_some() && left == 0 && self.export.as_ref().is_none_or(|e| e.done.is_some());
-            if ui
-                .add_enabled(idle, egui::Button::new(tr!("Recompute")))
-                .on_hover_text(tr!("Measure every frame again from the scans on disk (new ones included) and render the roll again"))
-                .clicked()
-            {
-                self.recompute(ui.ctx());
+            let exporting = self.export.as_ref().is_some_and(|e| e.done.is_none());
+            if roll {
+                ui.separator();
+                let idle = self.dir.is_some() && left == 0 && !exporting;
+                if ui
+                    .add_enabled(idle, egui::Button::new(tr!("Recompute")))
+                    .on_hover_text(tr!("Measure every frame again from the scans on disk (new ones included) and render the roll again"))
+                    .clicked()
+                {
+                    self.recompute(ui.ctx());
+                }
+                self.history_menu(ui);
             }
-            self.history_menu(ui);
             self.help_menu(ui);
-            self.save_state(ui);
-            ui.separator();
-            self.export_controls(ui);
+            if roll || exporting {
+                ui.separator();
+                self.export_controls(ui);
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 self.theme_toggle(ui);
-                let size = ui.add(egui::Slider::new(&mut self.thumb, views::THUMBS.0..=views::THUMBS.1).show_value(false)).on_hover_text(tr!("The frames' size on the light table (+ -, Ctrl+wheel)"));
-                let label = ui.label(tr!("Size"));
-                size.labelled_by(label.id);
+                // The frames' size: the light table's only.
+                if roll && !self.view.open && self.dir.is_some() {
+                    let size = ui.add(egui::Slider::new(&mut self.thumb, views::THUMBS.0..=views::THUMBS.1).show_value(false)).on_hover_text(tr!("The frames' size on the light table (+ -, Ctrl+wheel)"));
+                    let label = ui.label(tr!("Size"));
+                    size.labelled_by(label.id);
+                }
                 // What comes and goes, on the right: the buttons and menus
                 // on the left stay where they are (an open menu with them).
                 ui.separator();
+                self.save_state(ui);
+                ui.add_space(8.0);
                 if self.dir.is_some() && left > 0 {
                     ui.label(tr!("measuring: {} of {} frames", self.frames.len() - left, self.frames.len()));
                     ui.spinner();
@@ -363,12 +343,60 @@ impl App {
                     ui.label(tr!("rendering"));
                     ui.spinner();
                 }
-                if self.screen == Screen::Roll && self.scan.busy() {
+                if roll && self.scan.busy() {
                     ui.separator();
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| self.scan.progress(ui));
                 }
             });
         });
+    }
+
+    /// The roll's menu, named by its folder: the folder typed or chosen
+    /// (Browse… also creates one), and the rolls opened before.
+    fn roll_menu(&mut self, ui: &mut egui::Ui) {
+        let typed = PathBuf::from(self.path_input.trim());
+        let name = typed.file_name().map(|n| n.to_string_lossy().into_owned());
+        let title = name.clone().unwrap_or_else(|| tr!("Open a roll…").to_string());
+        // Open through clicks inside: the folder is typed in it.
+        let config = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        let hover = if name.is_some() { typed.display().to_string() } else { tr!("Open a roll's folder, or create one for a new roll").to_string() };
+        let (resp, _) = egui::containers::menu::MenuButton::new(title).config(config).ui(ui, |ui| {
+            ui.set_min_width(420.0);
+            ui.horizontal(|ui| {
+                let field = ui.add(egui::TextEdit::singleline(&mut self.path_input).desired_width(320.0).hint_text(tr!("the roll's folder")));
+                let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                if ui.button(tr!("Open")).clicked() || enter {
+                    let d = PathBuf::from(self.path_input.trim());
+                    if d.is_dir() {
+                        self.open(ui.ctx(), &d);
+                        ui.close();
+                    } else {
+                        self.log.push(format!("{}: not a folder", d.display()));
+                    }
+                }
+            });
+            if ui.button(tr!("Browse…")).on_hover_text(tr!("Open a roll's folder, or create one for a new roll")).clicked() {
+                if let Some(d) = crate::scan::pick_folder(&self.path_input) {
+                    self.path_input = d.display().to_string();
+                    self.open(ui.ctx(), &d);
+                }
+                ui.close();
+            }
+            let recent: Vec<PathBuf> = self.recent.iter().filter(|d| d.is_dir()).cloned().collect();
+            if !recent.is_empty() {
+                ui.separator();
+                ui.weak(tr!("Recent"));
+                for d in recent {
+                    if ui.button(d.display().to_string()).clicked() {
+                        self.path_input = d.display().to_string();
+                        self.screen = Screen::Roll;
+                        self.open(ui.ctx(), &d);
+                        ui.close();
+                    }
+                }
+            }
+        });
+        resp.on_hover_text(hover);
     }
 
     /// The "?" menu: the keys and the mouse (F1), the interface's
@@ -479,7 +507,9 @@ impl App {
     }
 
     fn log_panel(&mut self, ui: &mut egui::Ui) {
-        egui::CollapsingHeader::new(tr!("Report ({} lines)", self.log.len())).id_salt("report").show(ui, |ui| {
+        let n = self.log.len();
+        let title = if n == 1 { tr!("Report (1 line)").to_string() } else { tr!("Report ({} lines)", n) };
+        egui::CollapsingHeader::new(title).id_salt("report").show(ui, |ui| {
             egui::ScrollArea::vertical().max_height(160.0).stick_to_bottom(true).show(ui, |ui| {
                 for l in &self.log {
                     ui.monospace(l);
@@ -570,6 +600,8 @@ fn style(ctx: &egui::Context) {
         s.visuals.selection.bg_fill = egui::Color32::from_rgb(246, 200, 130);
         s.visuals.selection.stroke.color = egui::Color32::from_rgb(110, 58, 0);
         s.visuals.hyperlink_color = egui::Color32::from_rgb(168, 92, 0);
+        // Checkboxes and sliders' rails seen on the light panel.
+        s.visuals.widgets.inactive.bg_fill = egui::Color32::from_gray(212);
     });
 }
 

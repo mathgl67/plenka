@@ -42,9 +42,10 @@ the one that looks right: its color becomes the frame's, and the ring
 starts again around it. Click until the middle looks right.
 
 ![The ring](images/6c-ring.png)
-*The ring: the frame in the middle, its balance under it.*
+*The ring: the frame in the middle, marked **Current** (its balance in its hover text).*
 
-- **step** chooses how far a click moves the color: 0.05, 0.1 or 0.2
+- **Color**, **Tone** and **step** are on a second row under the bar.
+  **step** chooses how far a click moves the color: 0.05, 0.1 or 0.2
   stops.
 - Each step keeps the brightness: what one channel gains, the others lose.
   Two opposite clicks (bluer, then yellower) cancel.

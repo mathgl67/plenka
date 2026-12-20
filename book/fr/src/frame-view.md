@@ -45,9 +45,10 @@ et l'anneau recommence autour d'elle. Cliquez jusqu'à ce que le milieu
 soit juste.
 
 ![L'anneau](images/15-fr-ring.png)
-*L'anneau : la vue au milieu, sa balance dessous.*
+*L'anneau : la vue au milieu, marquée **Actuelle** (sa balance dans sa bulle d'aide).*
 
-- **pas** choisit de combien un clic déplace la couleur : 0,05, 0,1 ou
+- **Couleur**, **Ton** et **pas** sont sur une seconde ligne sous la
+  barre. **pas** choisit de combien un clic déplace la couleur : 0,05, 0,1 ou
   0,2 diaph.
 - Chaque pas garde la luminosité : ce qu'un canal gagne, les autres le
   perdent. Deux clics opposés (plus bleu, puis plus jaune) s'annulent.

@@ -233,7 +233,8 @@ impl App {
                 Change::Tone { exposure, contrast }
             }
         };
-        super::views::tag(&painter, cell.center_bottom() - egui::vec2(0.0, 6.0), egui::Align2::CENTER_BOTTOM, &change_text(now));
+        super::views::tag(&painter, cell.center_bottom() - egui::vec2(0.0, 6.0), egui::Align2::CENTER_BOTTOM, tr!("Current"));
+        ui.interact(cell, ui.scope_id().with("ring-current"), egui::Sense::hover()).on_hover_text(tr!("The frame as it is: {}", change_text(now)));
         let mut chosen = None;
         for (k, (name, to)) in self.variants(i).into_iter().enumerate() {
             let rect = egui::Rect::from_center_size(c + places[k], size);

@@ -20,15 +20,17 @@ The window has two screens, chosen at the top left:
 | | |
 |---|---|
 | **Roll**, **Scan** | the two screens |
-| folder field, **Browse…**, **Open** | the roll's folder: type it, or choose it; **Browse…** also creates one for a new roll. The scans go to the roll open |
-| **Recent** | a roll opened before |
+| the roll's menu | named after the roll's folder (**Open a roll…** before one is open): type the folder and **Open**, or **Browse…**, which also creates one for a new roll; below, the rolls opened before. The scans go to the roll open |
 | **Recompute** | measure every frame again from the scans on disk, taking new ones, and render the roll again |
 | **History** | undo, redo, and the versions of the settings kept in the roll (see [History](information.md#history)) |
 | **?** | keyboard and mouse help (also <kbd>F1</kbd>), the theme and the language |
-| **saved** | the roll's settings are on disk |
 | **Export positives** | write the positives (see [Exporting](export.md)) |
+| **saved** | the roll's settings are on disk; beside it, what is being measured or rendered |
 | **Size** | the size of the frames on the light table (or <kbd>Ctrl</kbd>+wheel) |
 | sun or moon | switch to the light or the dark theme |
+
+**Recompute**, **History** and **Export positives** are the Roll screen's,
+and **Size** the light table's: the bar shows them there only.
 
 At the bottom, **Report** unfolds what the work said: frames measured,
 dusty frames, files written, errors.

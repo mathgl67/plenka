@@ -357,11 +357,14 @@ impl App {
                 let mut v = get(args).unwrap_or([0.0; 3]);
                 let mut moved = false;
                 ui.vertical(|ui| {
+                    // The channel's letter after its value: the sliders
+                    // in the column of the others.
                     for (k, name) in ["R", "G", "B"].iter().enumerate() {
-                        ui.horizontal(|ui| {
-                            let l = ui.label(*name);
-                            moved |= pointer_slider(ui, slider(&mut v[k], range.clone()).step_by(0.01), l.id).on_hover_text(t(c.hint)).changed();
-                        });
+                        let r = ui.add(slider(&mut v[k], range.clone()).step_by(0.01).text(*name)).on_hover_text(t(c.hint));
+                        if r.drag_stopped() || r.clicked() {
+                            r.surrender_focus();
+                        }
+                        moved |= r.changed();
                     }
                 });
                 if moved {
@@ -527,13 +530,21 @@ impl App {
         let mut changed = None;
         for c in CONTROLS.iter().filter(|c| c.group == which && film.shows(c.when)) {
             let label = self.name(ui, c.key, t(c.label), t(c.hint));
-            let (v, rect) = self.widget(ui, c, roll, None, false, label.id);
+            // The value, then its reset when set: nothing on its right
+            // to move when it comes.
+            let set = self.settings.roll.contains_key(c.key);
+            let ((v, rect), reset) = ui
+                .with_layout(egui::Layout::left_to_right(egui::Align::TOP), |ui| {
+                    let w = self.widget(ui, c, roll, None, false, label.id);
+                    let reset = set && ui.small_button(tr!("reset")).on_hover_text(tr!("Back to the default (or double-click the name)")).clicked();
+                    (w, reset)
+                })
+                .inner;
             if let Some(v) = v {
                 self.set(None, c.key, v);
                 changed = Some(c.key);
             }
-            let set = self.settings.roll.contains_key(c.key);
-            if set && (label.double_clicked() || ui.small_button(tr!("reset")).on_hover_text(tr!("Back to the default (or double-click the name)")).clicked()) {
+            if set && (label.double_clicked() || reset) {
                 self.set(None, c.key, None);
                 self.panel.texts.remove(&text_key(None, c.key));
                 changed = Some(c.key);
@@ -558,6 +569,8 @@ impl App {
         };
         let roll = res.roll.clone();
         let film = self.film();
+        // The values' boxes all as wide (0.00, 0.000 and 1.000 alike).
+        ui.spacing_mut().interact_size.x = 52.0;
         let frame = self.selected.and_then(|i| self.frames.get(i)).map(|f| f.number);
         if frame.is_none() {
             self.panel.target = Target::Roll;
@@ -587,7 +600,7 @@ impl App {
         let mut changed = None;
         // Its rows depend on the film: a grid of their own (a grid keeps
         // its rows' heights).
-        egui::Grid::new(("roll", film.color, film.slide)).num_columns(3).show(ui, |ui| {
+        egui::Grid::new(("roll", film.color, film.slide)).num_columns(2).show(ui, |ui| {
             for &(group, name) in GROUPS {
                 if !CONTROLS.iter().any(|c| c.group == group && film.shows(c.when)) {
                     continue;
@@ -631,7 +644,7 @@ impl App {
             }
         });
         egui::CollapsingHeader::new(tr!("Advanced")).id_salt("roll-advanced").show(ui, |ui| {
-            egui::Grid::new(("roll-advanced-grid", film.color, film.slide)).num_columns(3).show(ui, |ui| {
+            egui::Grid::new(("roll-advanced-grid", film.color, film.slide)).num_columns(2).show(ui, |ui| {
                 changed = self.roll_rows(ui, &roll, film, Group::Advanced).or(changed);
             });
         });
@@ -856,7 +869,7 @@ impl App {
         let fa = res.frames.get(&n).cloned().unwrap_or_else(|| res.roll.clone());
         let roll = res.roll.clone();
         let own = self.settings.frames.get(&n).cloned().unwrap_or_default();
-        ui.label(egui::RichText::new(tr!("Ticked: this frame's own value; unticked: the roll's.")).weak());
+        ui.label(egui::RichText::new(tr!("Ticked: this frame's own; the others follow the roll.")).weak()).on_hover_text(t(OWN));
         if let Some(e) = &self.frames[i].error {
             ui.colored_label(ui.visuals().error_fg_color, e);
         }
@@ -892,6 +905,8 @@ impl App {
         let frame_exposure = self.frame_exposure(i, roll_exposure);
         let mut changed = None;
         egui::Grid::new(("frame", film.color, film.slide)).num_columns(2).show(ui, |ui| {
+            ui.label(egui::RichText::new(t(GROUPS[0].1)).strong());
+            ui.end_row();
             let mut on = own.contains_key("exposure");
             let mut stops = fa.exposure.0.filter(|_| on).unwrap_or(frame_exposure);
             let check = self.own_box(ui, "exposure", tr!("Exposure"), &mut on, t(OWN));
@@ -914,7 +929,17 @@ impl App {
                 changed = Some("exposure");
             }
             ui.end_row();
-            changed = self.frame_rows(ui, i, &fa, film, |c| c.group != Group::Advanced).or(changed);
+            for (k, &(group, name)) in GROUPS.iter().enumerate() {
+                let shown = |c: &Control| c.group == group && PER_FRAME.contains(&c.key) && film.shows(c.when);
+                if k > 0 {
+                    if !CONTROLS.iter().any(shown) {
+                        continue;
+                    }
+                    ui.label(egui::RichText::new(t(name)).strong());
+                    ui.end_row();
+                }
+                changed = self.frame_rows(ui, i, &fa, film, |c| c.group == group).or(changed);
+            }
         });
         egui::CollapsingHeader::new(tr!("Advanced")).id_salt("frame-advanced").show(ui, |ui| {
             egui::Grid::new(("frame-advanced-grid", film.color, film.slide)).num_columns(2).show(ui, |ui| {

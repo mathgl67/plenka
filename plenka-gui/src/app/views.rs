@@ -159,10 +159,17 @@ fn paint_detail(painter: &egui::Painter, d: &DetailView, to: work::Orient, cente
 
 /// A label over the image, at `at` (anchored by `align`).
 pub(super) fn tag(painter: &egui::Painter, at: egui::Pos2, align: egui::Align2, text: &str) {
-    let galley = painter.layout_no_wrap(text.into(), egui::FontId::proportional(13.0), egui::Color32::from_gray(230));
+    tag_colored(painter, at, align, text.into(), egui::Color32::from_gray(230));
+}
+
+/// [`tag`] in `color`: the rectangle of its patch.
+fn tag_colored(painter: &egui::Painter, at: egui::Pos2, align: egui::Align2, text: String, color: egui::Color32) -> egui::Rect {
+    let galley = painter.layout_no_wrap(text, egui::FontId::proportional(13.0), color);
     let r = align.anchor_size(at, galley.size());
-    painter.rect_filled(r.expand2(egui::vec2(4.0, 2.0)), 3.0, egui::Color32::from_black_alpha(150));
-    painter.galley(r.min, galley, egui::Color32::from_gray(230));
+    let patch = r.expand2(egui::vec2(4.0, 2.0));
+    painter.rect_filled(patch, 3.0, egui::Color32::from_black_alpha(150));
+    painter.galley(r.min, galley, color);
+    patch
 }
 
 /// What the light table's menu does to a frame.
@@ -173,6 +180,21 @@ enum FrameAction {
     Copy,
     Paste,
     Reset,
+}
+
+/// Around a frame's picture in its tile, points.
+const TILE_MARGIN: f32 = 10.0;
+
+/// The light table's tiles' long over short side: the median of the
+/// frames' (each laid flat), 3:2 until one is shown; at most 2.5 (a
+/// panoramic frame shown smaller in the box rather than very flat tiles).
+fn tile_aspect(aspects: impl Iterator<Item = f32>) -> f32 {
+    let mut a: Vec<f32> = aspects.filter(|a| a.is_finite() && *a > 0.0).map(|a| a.max(1.0 / a)).collect();
+    if a.is_empty() {
+        return 1.5;
+    }
+    a.sort_by(f32::total_cmp);
+    a[a.len() / 2].min(2.5)
 }
 
 /// The light table's frames, smallest and largest, points.
@@ -235,64 +257,55 @@ impl App {
             if scan != self.view.look.scan {
                 self.view.look = Look { scan, ..Look::default() };
             }
-            if !self.view.look.scan {
-                ui.separator();
-                let was = self.view.cropping;
-                ui.toggle_value(&mut self.view.cropping, tr!("Crop picture")).on_hover_text(tr!("Crop on the positive: the whole frame, the picture's outline to drag, held to a ratio (K)"));
-                if key(egui::Key::K) {
-                    self.view.cropping = !self.view.cropping;
-                }
-                if self.view.cropping && !was {
-                    (self.view.ring.open, self.view.compare) = (false, false);
-                }
-                let ring = &mut self.view.ring;
-                ui.toggle_value(&mut ring.open, tr!("Ring")).on_hover_text(tr!("The frame among variants of its color or tone: click the one that looks right, again until it is (G)"));
-                if key(egui::Key::G) {
-                    ring.open = !ring.open;
-                }
-                if ring.open {
-                    self.view.cropping = false;
-                }
-                if ring.open {
-                    use super::ring::Mode;
-                    ui.selectable_value(&mut ring.mode, Mode::Color, tr!("Color")).on_hover_text(tr!("Six variants of color balance"));
-                    ui.selectable_value(&mut ring.mode, Mode::Tone, tr!("Tone")).on_hover_text(tr!("Eight variants of exposure and contrast"));
-                    ui.label(tr!("step"));
-                    let (step, steps, hint) = match ring.mode {
-                        Mode::Color => (&mut ring.step, super::ring::STEPS, tr!("Stops of color a click moves")),
-                        Mode::Tone => (&mut ring.tone_step, super::ring::TONE_STEPS, tr!("Stops of exposure, and as much contrast, a click moves")),
-                    };
-                    for s in steps {
-                        ui.selectable_value(step, s, format!("{s}")).on_hover_text(hint);
-                    }
-                    return;
-                }
+            // The same buttons in every mode, those that do not apply
+            // greyed: nothing moves when the mode changes.
+            let scan = self.view.look.scan;
+            ui.separator();
+            let was = self.view.cropping;
+            let crop = ui
+                .add_enabled(!scan, egui::Button::selectable(self.view.cropping || scan, tr!("Crop picture")))
+                .on_hover_text(tr!("Crop on the positive: the whole frame, the picture's outline to drag, held to a ratio (K)"))
+                .on_disabled_hover_text(tr!("The Negative view always shows the picture's outline to drag"));
+            if crop.clicked() || (!scan && key(egui::Key::K)) {
+                self.view.cropping = !self.view.cropping;
+            }
+            if self.view.cropping && !was {
+                (self.view.ring.open, self.view.compare) = (false, false);
+            }
+            let ring = &mut self.view.ring;
+            let was_ring = ring.open;
+            let r = ui
+                .add_enabled(!scan, egui::Button::selectable(ring.open, tr!("Ring")))
+                .on_hover_text(tr!("The frame among variants of its color or tone: click the one that looks right, again until it is (G)"));
+            if r.clicked() || (!scan && key(egui::Key::G)) {
+                ring.open = !ring.open;
+            }
+            if ring.open && !was_ring {
+                (self.view.cropping, self.view.compare) = (false, false);
+            }
+            let ring = self.view.ring.open;
+            let hint = if self.view.before.is_some() {
+                tr!("Before and after: the frame before your changes on the left, as it is now on the right; drag the line between them (C)")
+            } else {
+                tr!("Before and after, once a setting has changed (C)")
+            };
+            let compare = !scan && !ring;
+            if ui.add_enabled(compare, egui::Button::selectable(self.view.compare, tr!("Compare"))).on_hover_text(hint).clicked() || (compare && key(egui::Key::C)) {
+                self.view.compare = !self.view.compare;
+            }
+            if self.view.compare {
+                self.view.cropping = false;
             }
             ui.separator();
             // F, 1, + and − are the canvas'.
-            if ui.button(tr!("Fit")).on_hover_text(tr!("The whole image (F); zoom with the wheel or + -")).clicked() {
+            if ui.add_enabled(!ring || scan, egui::Button::new(tr!("Fit"))).on_hover_text(tr!("The whole image (F); zoom with the wheel or + -")).clicked() {
                 scale_to = Some(None);
             }
-            if ui.button("100%").on_hover_text(tr!("One pixel of the image per pixel of the screen (1)")).clicked() {
+            if ui.add_enabled(!ring || scan, egui::Button::new("100%")).on_hover_text(tr!("One pixel of the image per pixel of the screen (1)")).clicked() {
                 scale_to = Some(Some(1.0 / ppp));
             }
-            if !self.view.look.scan {
-                ui.separator();
-                let hint = if self.view.before.is_some() {
-                    tr!("Before and after: the frame before your changes on the left, as it is now on the right; drag the line between them (C)")
-                } else {
-                    tr!("Before and after, once a setting has changed (C)")
-                };
-                ui.toggle_value(&mut self.view.compare, tr!("Compare")).on_hover_text(hint);
-                if key(egui::Key::C) {
-                    self.view.compare = !self.view.compare;
-                }
-                if self.view.compare {
-                    self.view.cropping = false;
-                }
-                if self.view.compare && ui.button(tr!("Set as before")).on_hover_text(tr!("Compare the next changes with the frame as it is now")).clicked() {
-                    self.view.before = self.on_screen(i);
-                }
+            if self.view.compare && ui.button(tr!("Set as before")).on_hover_text(tr!("Compare the next changes with the frame as it is now")).clicked() {
+                self.view.before = self.on_screen(i);
             }
             if !self.view.look.scan && (self.view.asked.is_some_and(|(j, ..)| j == i) || self.detail_wanted(&ctx).is_some()) {
                 ui.spinner();
@@ -351,11 +364,14 @@ impl App {
     }
     pub(super) fn light_table(&mut self, ui: &mut egui::Ui) {
         if self.dir.is_none() {
-            ui.centered_and_justified(|ui| ui.label(tr!("Open the folder of a scanned roll (plenka-gui <folder>, or the field above).")));
+            ui.centered_and_justified(|ui| ui.label(tr!("Open the folder of a scanned roll (plenka-gui <folder>, or the Open a roll… menu above).")));
             return;
         }
         self.thumb_keys(ui);
-        let size = egui::vec2(self.thumb, self.thumb);
+        // Tiles shaped as the roll's frames, laid flat: a turned frame
+        // fits in the same box.
+        let aspect = tile_aspect(self.frames.iter().filter_map(|f| f.texture.as_ref()).map(|t| t.aspect_ratio()));
+        let size = egui::vec2(self.thumb, (self.thumb - 2.0 * TILE_MARGIN) / aspect + 2.0 * TILE_MARGIN);
         let mut clicked = None;
         let mut zoom = false;
         let mut menu = None;
@@ -394,6 +410,10 @@ impl App {
                     if let Some(focus) = focus {
                         hover.push('\n');
                         hover.push_str(&super::focus_text(focus));
+                    }
+                    if self.settings.frames.contains_key(&f.number) {
+                        hover.push('\n');
+                        hover.push_str(tr!("settings of its own (own)"));
                     }
                     let resp = resp.on_hover_text(hover);
                     if resp.clicked() || resp.secondary_clicked() {
@@ -470,6 +490,26 @@ impl App {
             self.view.look = Look { scan: self.view.look.scan, ..Look::default() };
         }
     }
+    /// The ring's row under the frame view's bar: color or tone, and the
+    /// step a click moves.
+    fn ring_bar(&mut self, ui: &mut egui::Ui) {
+        use super::ring::Mode;
+        let ring = &mut self.view.ring;
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut ring.mode, Mode::Color, tr!("Color")).on_hover_text(tr!("Six variants of color balance"));
+            ui.selectable_value(&mut ring.mode, Mode::Tone, tr!("Tone")).on_hover_text(tr!("Eight variants of exposure and contrast"));
+            ui.separator();
+            ui.label(tr!("step"));
+            let (step, steps, hint) = match ring.mode {
+                Mode::Color => (&mut ring.step, super::ring::STEPS, tr!("Stops of color a click moves")),
+                Mode::Tone => (&mut ring.tone_step, super::ring::TONE_STEPS, tr!("Stops of exposure, and as much contrast, a click moves")),
+            };
+            for s in steps {
+                ui.selectable_value(step, s, format!("{s}")).on_hover_text(hint);
+            }
+        });
+    }
+
     /// One frame, large: the positive at full size (the preview until it
     /// is rendered) or the scan with the picture's place.
     pub(super) fn frame_view(&mut self, ui: &mut egui::Ui) {
@@ -486,6 +526,9 @@ impl App {
         }
         if self.view.look.scan || self.view.cropping {
             self.crop_bar(ui, i);
+        }
+        if !self.view.look.scan && self.view.ring.open {
+            self.ring_bar(ui);
         }
         if self.view.look.scan {
             self.scan_view(ui, i, scale_to);
@@ -604,7 +647,7 @@ fn paint_frame(ui: &egui::Ui, rect: egui::Rect, f: &super::Frame, selected: bool
     };
     painter.rect_filled(rect, 4.0, egui::Color32::from_gray(cell));
     if let Some(t) = &f.texture {
-        let room = rect.shrink(10.0);
+        let room = rect.shrink(TILE_MARGIN);
         let img = t.resolution_vec2() * (room.size() / t.resolution_vec2()).min_elem();
         let at = egui::Rect::from_center_size(room.center(), img);
         egui::Image::new(t).paint_at(ui, at);
@@ -613,37 +656,29 @@ fn paint_frame(ui: &egui::Ui, rect: egui::Rect, f: &super::Frame, selected: bool
             painter.rect_filled(at, 0.0, egui::Color32::from_black_alpha(90));
         }
     } else if f.error.is_some() {
-        painter.text(rect.center(), egui::Align2::CENTER_CENTER, "failed", egui::FontId::proportional(14.0), ui.visuals().error_fg_color);
+        painter.text(rect.center(), egui::Align2::CENTER_CENTER, tr!("failed"), egui::FontId::proportional(14.0), ui.visuals().error_fg_color);
     } else {
         egui::Spinner::new().paint_at(ui, egui::Rect::from_center_size(rect.center(), egui::vec2(24.0, 24.0)));
     }
     if selected {
         painter.rect_stroke(rect, 4.0, egui::Stroke::new(2.0, ui.visuals().selection.stroke.color), egui::StrokeKind::Inside);
     }
-    // The frame's number, a dot when it has settings of its own, and its
-    // own rotation.
-    let mut label = f.number.to_string();
-    if own.is_some() {
-        label.push_str(" •");
+    // The frame's number; "own" when it has settings of its own, with its
+    // own rotation; then what it may need.
+    let warn = egui::Color32::from_rgb(255, 200, 90);
+    let number = tag_colored(&painter, rect.left_top() + egui::vec2(8.0, 5.0), egui::Align2::LEFT_TOP, f.number.to_string(), egui::Color32::from_gray(220));
+    if let Some(own) = own {
+        let mut text = tr!("own").to_string();
+        if let Some(r) = own.get("rotate") {
+            text.push_str(&format!(" {}°", super::value_text(r)));
+        }
+        tag_colored(&painter, number.right_top() + egui::vec2(8.0, 2.0), egui::Align2::LEFT_TOP, text, egui::Color32::from_rgb(255, 214, 160));
     }
-    if let Some(r) = own.and_then(|t| t.get("rotate")) {
-        label.push_str(&format!(" {}°", super::value_text(r)));
-    }
-    let galley = painter.layout_no_wrap(label, egui::FontId::proportional(13.0), egui::Color32::from_gray(220));
-    let at = rect.left_top() + egui::vec2(6.0, 4.0);
-    painter.rect_filled(egui::Rect::from_min_size(at - egui::vec2(3.0, 1.0), galley.size() + egui::vec2(6.0, 2.0)), 3.0, egui::Color32::from_black_alpha(150));
-    painter.galley(at, galley, egui::Color32::from_gray(220));
     if dusty {
-        let galley = painter.layout_no_wrap("dusty".into(), egui::FontId::proportional(13.0), egui::Color32::from_rgb(255, 200, 90));
-        let at = rect.left_bottom() + egui::vec2(6.0, -4.0 - galley.size().y);
-        painter.rect_filled(egui::Rect::from_min_size(at - egui::vec2(3.0, 1.0), galley.size() + egui::vec2(6.0, 2.0)), 3.0, egui::Color32::from_black_alpha(150));
-        painter.galley(at, galley, egui::Color32::from_rgb(255, 200, 90));
+        tag_colored(&painter, rect.left_bottom() + egui::vec2(8.0, -5.0), egui::Align2::LEFT_BOTTOM, tr!("dusty").into(), warn);
     }
     if soft {
-        let galley = painter.layout_no_wrap(tr!("soft?").into(), egui::FontId::proportional(13.0), egui::Color32::from_rgb(255, 200, 90));
-        let at = rect.right_bottom() + egui::vec2(-6.0 - galley.size().x, -4.0 - galley.size().y);
-        painter.rect_filled(egui::Rect::from_min_size(at - egui::vec2(3.0, 1.0), galley.size() + egui::vec2(6.0, 2.0)), 3.0, egui::Color32::from_black_alpha(150));
-        painter.galley(at, galley, egui::Color32::from_rgb(255, 200, 90));
+        tag_colored(&painter, rect.right_bottom() + egui::vec2(-8.0, -5.0), egui::Align2::RIGHT_BOTTOM, tr!("soft?").into(), warn);
     }
 }
 
@@ -663,4 +698,18 @@ fn frame_menu(ui: &mut egui::Ui) -> Option<FrameAction> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tile_aspect;
+
+    #[test]
+    fn tiles_take_the_frames_usual_shape() {
+        assert_eq!(tile_aspect(std::iter::empty()), 1.5);
+        // Turned frames count laid flat; the median wins over one odd frame.
+        assert_eq!(tile_aspect([1.5, 1.0 / 1.5, 1.5, 1.0].into_iter()), 1.5);
+        assert_eq!(tile_aspect([1.0, 1.0, 3.0].into_iter()), 1.0);
+        assert_eq!(tile_aspect([3.5].into_iter()), 2.5);
+    }
 }

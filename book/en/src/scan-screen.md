@@ -3,7 +3,7 @@
 **Scan** scans the film in the holder, as
 [`plenka scan-frames`](scanning.md) does, into the roll open, which shows
 the frames on the light table as they come in. For a new roll, open its
-folder first: **Browse…** in the top bar chooses or creates it. The screen
+folder first: the roll's menu at the top left (**Open a roll…**) chooses or creates it. The screen
 shows the scans' names and the frame this batch starts at.
 
 ![The Scan screen after a preview](images/9-scan.png)
@@ -16,7 +16,7 @@ shows the scans' names and the frame this batch starts at.
 | **Film** | color negative, B&W negative or slide |
 | **Film on** | **Holder**, or **Glass** for 8x10 and other sheets laid on the glass (focused on the glass, no infrared cleaning) |
 | **Format** | the film's frame format (`135`, `half`, `645`, `6x7`, `4x5`…) or `auto`: see [frame sizes](scanning.md#frame-size) |
-| **Resolution** | of the frame scans; 2400 dpi by default. Choose one in the list, or type any other beside it |
+| **Resolution** | of the frame scans; 2400 dpi by default. Choose one in the list, or **Custom…** to type any other |
 | **Preview at** | the preview's resolution: finer to place frames by hand, slower |
 | **Multisampling** | each line read several times and averaged: less noise in dense areas, as many times slower |
 | **Infrared cleaning** | Digital ICE (color film and slides in the holder) |
@@ -25,6 +25,7 @@ shows the scans' names and the frame this batch starts at.
 ## Preview and frames
 
 **Preview** scans the holder and draws the frames found, numbered.
+**Editing the frames**, under them, unfolds how to change them:
 
 - Drag a frame to move it, its edges to resize it.
 - Drag on the holder to draw a frame detection missed.

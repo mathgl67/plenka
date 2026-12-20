@@ -124,6 +124,9 @@ pub struct ScanScreen {
     /// A name of `FRAME_SIZES`, or "auto".
     pub frame_size: String,
     pub resolution: u32,
+    /// "Custom…" chosen: the resolution typed (also shown for a value not
+    /// in the list).
+    custom_resolution: bool,
     pub preview_resolution: u32,
     pub ice: bool,
     /// Multisampling: each line read this many times and averaged.
@@ -155,6 +158,7 @@ impl ScanScreen {
             glass: c.glass,
             frame_size: c.frame_size,
             resolution: c.resolution,
+            custom_resolution: false,
             preview_resolution: c.preview_resolution,
             ice: c.ice,
             samples: c.samples,
@@ -343,7 +347,7 @@ impl ScanScreen {
     /// missing).
     pub fn preview(&mut self, tx: &std::sync::mpsc::Sender<Msg>, ctx: &egui::Context) {
         let Some(folder) = self.folder.clone() else {
-            self.status = Some(Err(tr!("No roll open: choose or create its folder with Browse… at the top").into()));
+            self.status = Some(Err(tr!("No roll open: choose or create its folder in the top bar's Open a roll… menu").into()));
             return;
         };
         let result = (|| {
@@ -427,15 +431,24 @@ impl ScanScreen {
             ui.end_row();
             let combo_label = ui.label(tr!("Resolution"));
             ui.horizontal(|ui| {
-                egui::ComboBox::from_id_salt("resolution").selected_text(format!("{} dpi", self.resolution)).show_ui(ui, |ui| {
+                let custom = self.custom_resolution || !RESOLUTIONS.contains(&self.resolution);
+                let shown = if custom { tr!("Custom…").to_string() } else { format!("{} dpi", self.resolution) };
+                egui::ComboBox::from_id_salt("resolution").selected_text(shown).show_ui(ui, |ui| {
                     for &r in RESOLUTIONS {
-                        ui.selectable_value(&mut self.resolution, r, format!("{r} dpi"));
+                        if ui.selectable_label(!custom && self.resolution == r, format!("{r} dpi")).clicked() {
+                            (self.resolution, self.custom_resolution) = (r, false);
+                        }
+                    }
+                    if ui.selectable_label(custom, tr!("Custom…")).clicked() {
+                        self.custom_resolution = true;
                     }
                 }).response.labelled_by(combo_label.id);
-                // Not while typing: "3" on the way to 3000 is no choice.
-                ui.add(egui::DragValue::new(&mut self.resolution).range(RESOLUTION_DPI).speed(10).update_while_editing(false))
-                    .labelled_by(combo_label.id)
-                    .on_hover_text(tr!("Any other resolution: type it here"));
+                if custom {
+                    // Not while typing: "3" on the way to 3000 is no choice.
+                    ui.add(egui::DragValue::new(&mut self.resolution).range(RESOLUTION_DPI).speed(10).suffix(" dpi").update_while_editing(false))
+                        .labelled_by(combo_label.id)
+                        .on_hover_text(tr!("Any other resolution: type it here"));
+                }
             });
             ui.end_row();
             let combo_label = ui.label(tr!("Preview at"));
@@ -493,7 +506,9 @@ impl ScanScreen {
             if n > 0 {
                 ui.label(if first > 1 { tr!("Frames {} to {} of the roll", first, first + n - 1) } else { tr!("{} frames", n) });
             }
-            ui.label(egui::RichText::new(tr!("Drag a frame to move it, its edges to resize it; drag on the holder to add one; Delete removes the selected one, the arrows move it (Shift: 1 mm). Scroll or + - to zoom; drag with Space held or the right button to move the view.")).weak());
+            egui::CollapsingHeader::new(tr!("Editing the frames")).id_salt("scan-editing").show(ui, |ui| {
+                ui.label(egui::RichText::new(tr!("Drag a frame to move it, its edges to resize it; drag on the holder to add one; Delete removes the selected one, the arrows move it (Shift: 1 mm). Scroll or + - to zoom; drag with Space held or the right button to move the view.")).weak());
+            });
             if let Some(i) = self.selected.filter(|&i| i < self.areas.len()) {
                 let (_, _, w, h) = self.areas[i];
                 ui.horizontal(|ui| {
@@ -507,7 +522,12 @@ impl ScanScreen {
             if let Some(w) = why {
                 ui.label(w);
             }
-            let scan = ui.add_enabled(idle && why.is_none(), egui::Button::new(tr!("Scan {} frames", n)));
+            let ready = idle && why.is_none();
+            let mut button = egui::Button::new(egui::RichText::new(tr!("Scan {} frames", n)).strong());
+            if ready {
+                button = button.fill(ui.visuals().selection.bg_fill);
+            }
+            let scan = ui.add_enabled_ui(ready, |ui| ui.add_sized(action_size(ui), button)).inner;
             let hover = format!("{} ({})", tr!("Each frame at the resolution set, into the roll's folder"), ctx.format_shortcut(&SCAN_KEY));
             if scan.on_hover_text(hover).clicked() {
                 self.scan(tx, ctx);
@@ -529,12 +549,13 @@ impl ScanScreen {
                     ui.label(egui::RichText::new(destination(dir)).weak());
                 }
                 None => {
-                    ui.label(tr!("No roll open: choose or create its folder with Browse… at the top"));
+                    ui.label(tr!("No roll open: choose or create its folder in the top bar's Open a roll… menu"));
                 }
             }
             let what = if self.glass { tr!("Scan the glass at {} dpi and find the frames", self.preview_resolution) } else { tr!("Scan the holder at {} dpi and find the frames", self.preview_resolution) };
             let hover = format!("{what} ({})", ctx.format_shortcut(&PREVIEW_KEY));
-            if ui.add_enabled(self.folder.is_some(), egui::Button::new(tr!("Preview"))).on_hover_text(hover).clicked() {
+            let preview = ui.add_enabled_ui(self.folder.is_some(), |ui| ui.add_sized(action_size(ui), egui::Button::new(tr!("Preview")))).inner;
+            if preview.on_hover_text(hover).clicked() {
                 self.preview(tx, &ctx);
             }
         });
@@ -641,6 +662,12 @@ impl ScanScreen {
 
 /// Ask for a folder (the system's dialog, where one can be created too),
 /// starting at `from` or its nearest existing parent.
+/// The size of the screen's two actions, Preview and Scan: the panel's
+/// width, taller than a button.
+fn action_size(ui: &egui::Ui) -> egui::Vec2 {
+    egui::vec2(ui.available_width(), 30.0)
+}
+
 pub fn pick_folder(from: &str) -> Option<PathBuf> {
     let mut start = PathBuf::from(from.trim());
     while !start.as_os_str().is_empty() && !start.is_dir() {

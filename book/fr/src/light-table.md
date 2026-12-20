@@ -16,7 +16,9 @@ visibles sont rendues en premier.
   réinitialise.
 - <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+molette, ou **Taille** dans la
   barre du haut, agrandit ou réduit les vues.
-- Une vue marquée « dusty » (poussiéreuse) a plus de défauts que les
+- Une vue marquée « propre » a des réglages à elle (avec sa propre
+  rotation, comme « propre 90° »).
+- Une vue marquée « poussiéreuse » a plus de défauts que les
   seuils : dans sa passe infrarouge, ou (N&B) en poussières retirées par
   le dernier export. Nettoyez la bande et numérisez cette vue à nouveau.
 - Une vue marquée « floue ? » a moins de détails fins que 70 % de la

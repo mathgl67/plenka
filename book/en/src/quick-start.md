@@ -6,7 +6,7 @@ nothing else using it (quit VueScan or Epson Scan).
 ## With the interface
 
 1. Start `plenka-gui` without a folder: it opens on **Scan**.
-2. **Browse…** in the top bar to choose or create the roll's folder, for
+2. **Open a roll…** then **Browse…**, at the top left, to choose or create the roll's folder, for
    example `2026-014/`: the scans go to the roll open.
 3. Set **Film** (color negative, B&W negative or slide), **Format** (`135`,
    `6x7`… or `auto`), the **Resolution**, and **Infrared cleaning** for

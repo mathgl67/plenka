@@ -21,15 +21,18 @@ La fenêtre a deux écrans, choisis en haut à gauche :
 | | |
 |---|---|
 | **Rouleau**, **Numériser** | les deux écrans |
-| champ du dossier, **Parcourir…**, **Ouvrir** | le dossier du rouleau : tapez-le, ou choisissez-le ; **Parcourir…** en crée aussi un pour un nouveau rouleau. Les scans vont dans le rouleau ouvert |
-| **Récents** | un rouleau déjà ouvert |
+| le menu du rouleau | au nom du dossier du rouleau (**Ouvrir un rouleau…** avant qu'il y en ait un) : tapez le dossier et **Ouvrir**, ou **Parcourir…**, qui en crée aussi un pour un nouveau rouleau ; dessous, les rouleaux déjà ouverts. Les scans vont dans le rouleau ouvert |
 | **Recalculer** | mesurer à nouveau chaque vue à partir des scans sur le disque, nouveaux compris, et refaire le rendu du rouleau |
 | **Historique** | annuler, rétablir, et les versions des réglages gardées dans le rouleau (voir [Historique](information.md#historique)) |
 | **?** | l'aide du clavier et de la souris (aussi <kbd>F1</kbd>), le thème et la langue |
-| **enregistré** | les réglages du rouleau sont sur le disque |
 | **Exporter les positifs** | écrire les positifs (voir [Exporter](export.md)) |
+| **enregistré** | les réglages du rouleau sont sur le disque ; à côté, ce qui est mesuré ou rendu |
 | **Taille** | la taille des vues sur la table lumineuse (ou <kbd>Ctrl</kbd>+molette) |
 | soleil ou lune | passer au thème clair ou au thème sombre |
+
+**Recalculer**, **Historique** et **Exporter les positifs** sont ceux de
+l'écran Rouleau, et **Taille** celle de la table lumineuse : la barre ne
+les montre que là.
 
 En bas, **Rapport** déplie ce que le travail a dit : vues mesurées, vues
 poussiéreuses, fichiers écrits, erreurs.

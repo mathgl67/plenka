@@ -15,6 +15,8 @@ are rendered first.
 - Right-click a frame to turn it, copy or paste its settings, or reset them.
 - <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+wheel, or **Size** in the top
   bar, makes the frames larger or smaller.
+- A frame marked **own** has settings of its own (with its own turn, as
+  **own 90°**).
 - A frame marked **dusty** has more defects than the dusty-frame
   thresholds: in its infrared pass, or (B&W) in the specks removed by the
   last export. Clean the strip and scan that frame again.

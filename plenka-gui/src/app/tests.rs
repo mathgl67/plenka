@@ -417,7 +417,7 @@ fn without_a_roll_a_new_one_is_scanned() {
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::P);
     h.run_steps(2);
     assert!(!h.state().scan.busy());
-    assert_eq!(h.get_all_by_label("No roll open: choose or create its folder with Browse… at the top").count(), 2);
+    assert_eq!(h.get_all_by_label("No roll open: choose or create its folder in the top bar's Open a roll… menu").count(), 2);
 }
 
 #[test]
@@ -1431,21 +1431,28 @@ fn the_top_bar_the_report_and_broken_files() {
     h.run_steps(2);
     h.get_by_label_contains("the settings start from the defaults");
 
-    // Open: a folder that is not one, then the other roll.
+    // The roll's menu, named by its folder: a folder that is not one,
+    // then the other roll.
+    let name = |p: &Path| p.file_name().unwrap().to_string_lossy().into_owned();
+    h.get(By::new().role(Role::Button).label(&name(&d))).click();
+    h.run_steps(2);
     h.state_mut().path_input = d.join("none").display().to_string();
+    h.run_steps(1);
     h.get(By::new().role(Role::Button).label("Open")).click();
     h.run_steps(2);
     assert!(h.state().log.last().unwrap().ends_with("not a folder"));
     h.state_mut().path_input = other.display().to_string();
+    h.run_steps(1);
     h.get(By::new().role(Role::Button).label("Open")).click();
     h.run_steps(2);
     assert_eq!(h.state().dir.as_deref(), Some(other.as_path()));
     // The next scans go to the roll open.
     assert_eq!(h.state().scan.folder(), Some(other.as_path()));
     settle(&mut h);
-    // Back through Recent.
-    h.get_by_label("Recent").click();
+    // Back through the rolls opened before, in the same menu.
+    h.get(By::new().role(Role::Button).label(&name(&other))).click();
     h.run_steps(2);
+    h.get_by_label("Recent");
     h.get_by_label(&d.display().to_string()).click();
     h.run_steps(2);
     assert_eq!(h.state().dir.as_deref(), Some(d.as_path()));
