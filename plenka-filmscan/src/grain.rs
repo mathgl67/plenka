@@ -156,20 +156,55 @@ pub fn reduce(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, grain: f32,
 /// [`reduce`], given up once `stop` says so (between its filters), the
 /// planes then half done.
 pub fn reduce_until(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, grain: f32, color: f32, stop: Stop) -> Result<(), Stopped> {
-    let (grain, color) = (grain.clamp(0.0, 1.0), color.clamp(0.0, 1.0));
-    if planes.is_empty() || w < 8 || h < 8 || (grain == 0.0 && (color == 0.0 || planes.len() != 3)) {
+    if !acts(planes.len(), w, h, grain, color) {
         return Ok(());
     }
-    let mut y: Vec<f32> = match &planes[..] {
+    let profile = profile_of(planes, w, h, grain);
+    stop.check()?;
+    reduce_with(planes, w, h, dpi, grain, color, &profile, stop)
+}
+
+/// The grain of a whole frame, measured for its reduction ([`reduce_with`]).
+pub type Profile = [f32; LEVELS];
+
+/// Whether [`reduce`] changes a frame of `channels` planes, `w` x `h`.
+pub fn acts(channels: usize, w: usize, h: usize, grain: f32, color: f32) -> bool {
+    let (grain, color) = (grain.clamp(0.0, 1.0), color.clamp(0.0, 1.0));
+    channels > 0 && w >= 8 && h >= 8 && (grain > 0.0 || (color > 0.0 && channels == 3))
+}
+
+/// The luminance of encoded planes.
+fn luminance(planes: &[Vec<f32>]) -> Vec<f32> {
+    match planes {
         [r, g, b] => (r, g, b).into_par_iter().map(|(r, g, b)| WEIGHTS[0] * r + WEIGHTS[1] * g + WEIGHTS[2] * b).collect(),
         _ => planes[0].clone(),
-    };
+    }
+}
+
+/// The grain profile of a whole frame's encoded planes, for `grain`.
+pub fn profile_of(planes: &[Vec<f32>], w: usize, h: usize, grain: f32) -> Profile {
+    if grain.clamp(0.0, 1.0) > 0.0 { grain_profile(&luminance(planes), w, h) } else { [0.0; LEVELS] }
+}
+
+/// How far, in pixels, a value of [`reduce_with`] reads around it: a part
+/// of a frame with as many more pixels around is reduced as the frame is.
+pub fn reach(channels: usize, dpi: f64, grain: f32, color: f32) -> usize {
+    let g = if grain.clamp(0.0, 1.0) > 0.0 { radius(GRAIN_RADIUS_UM, dpi) } else { 0 };
+    let c = if color.clamp(0.0, 1.0) > 0.0 && channels == 3 { radius(COLOR_RADIUS_UM, dpi) } else { 0 };
+    // The guided filter's two box means.
+    2 * g.max(c)
+}
+
+/// [`reduce_until`] of a frame, or of a part of it, with the whole frame's
+/// grain `profile` ([`profile_of`]); [`acts`] said yes for the whole frame.
+#[allow(clippy::too_many_arguments)]
+pub fn reduce_with(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, grain: f32, color: f32, profile: &Profile, stop: Stop) -> Result<(), Stopped> {
+    let (grain, color) = (grain.clamp(0.0, 1.0), color.clamp(0.0, 1.0));
+    let mut y = luminance(planes);
     let y0 = y.clone();
-    let profile = if grain > 0.0 { grain_profile(&y, w, h) } else { [0.0; LEVELS] };
-    stop.check()?;
     // A frame without grain (flat, synthetic) has nothing to soften.
     if profile.iter().any(|&s| s > 2.0 * MIN_SIGMA) {
-        let st = Stabiliser::new(&profile);
+        let st = Stabiliser::new(profile);
         let f: Vec<f32> = y0.par_iter().map(|&v| st.forward(v)).collect();
         let smooth = guided_until(&f, &f, w, h, radius(GRAIN_RADIUS_UM, dpi), GRAIN_EDGE * GRAIN_EDGE, stop)?;
         y.par_iter_mut().zip(&smooth).for_each(|(v, s)| *v += grain * (st.inverse(*s) - *v));

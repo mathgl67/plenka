@@ -116,15 +116,45 @@ pub(crate) fn box_mean(v: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
     box_mean_vec(v.to_vec(), w, h, r)
 }
 
+/// Each value of `data`'s rows (`w` wide) the mean of its window of side
+/// `2r + 1`, what is inside the row: summed over the window itself, so a
+/// value depends on its window alone, not on where the row starts (a part
+/// of a frame, with `r` more pixels around, gives the frame's values).
+fn window_rows(data: &mut [f32], w: usize, r: usize) {
+    par_rows(data, w, || vec![0f32; w], |copy, row| {
+        copy.copy_from_slice(row);
+        for (i, v) in row.iter_mut().enumerate() {
+            let (a, b) = (i.saturating_sub(r), (i + r + 1).min(w));
+            *v = (copy[a..b].iter().map(|&x| x as f64).sum::<f64>() / (b - a) as f64) as f32;
+        }
+    });
+}
+
+/// Mean over a square of side `2r + 1` around each pixel, edges averaged
+/// over what is inside, each from its own window ([`window_rows`]); given up
+/// once `stop` says so (between its passes).
+fn window_mean_until(data: Vec<f32>, w: usize, h: usize, r: usize, stop: Stop) -> Result<Vec<f32>, Stopped> {
+    let mut d = data;
+    window_rows(&mut d, w, r);
+    stop.check()?;
+    let mut t = transpose(&d, w, h);
+    drop(d);
+    window_rows(&mut t, h, r);
+    stop.check()?;
+    Ok(transpose(&t, h, w))
+}
+
 /// Guided filter of `p` by `guide`, radius `r`, edge threshold `eps`; given
-/// up once `stop` says so (between the passes of its box means).
+/// up once `stop` says so (between the passes of its box means). Its box
+/// means are each window's ([`window_mean_until`]): a part of a frame with
+/// `2r` more pixels around gives the frame's values.
 pub(crate) fn guided_until(guide: &[f32], p: &[f32], w: usize, h: usize, r: usize, eps: f32, stop: Stop) -> Result<Vec<f32>, Stopped> {
     let ((mean_i, mean_p), (corr_ip, corr_ii)) = rayon::join(
-        || rayon::join(|| box_mean_until(guide.to_vec(), w, h, r, stop), || box_mean_until(p.to_vec(), w, h, r, stop)),
+        || rayon::join(|| window_mean_until(guide.to_vec(), w, h, r, stop), || window_mean_until(p.to_vec(), w, h, r, stop)),
         || {
             rayon::join(
-                || box_mean_until(guide.par_iter().zip(p).map(|(i, p)| i * p).collect(), w, h, r, stop),
-                || box_mean_until(guide.par_iter().map(|i| i * i).collect(), w, h, r, stop),
+                || window_mean_until(guide.par_iter().zip(p).map(|(i, p)| i * p).collect(), w, h, r, stop),
+                || window_mean_until(guide.par_iter().map(|i| i * i).collect(), w, h, r, stop),
             )
         },
     );
@@ -136,7 +166,7 @@ pub(crate) fn guided_until(guide: &[f32], p: &[f32], w: usize, h: usize, r: usiz
             (a, mp - a * mi)
         })
         .unzip();
-    let (a, b) = rayon::join(|| box_mean_until(a, w, h, r, stop), || box_mean_until(b, w, h, r, stop));
+    let (a, b) = rayon::join(|| window_mean_until(a, w, h, r, stop), || window_mean_until(b, w, h, r, stop));
     let (a, b) = (a?, b?);
     Ok((a, b, guide).into_par_iter().map(|(a, b, g)| a * g + b).collect())
 }

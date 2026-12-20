@@ -301,7 +301,14 @@ a library (the GUI is to use it too).
   after local tone, encoded, after grain; each keyed by the hash of what
   it reads, `key_of`; within a budget): the frame view's frame in front
   (`Kept::stages`); `the_stage_cache_renders_what_a_render_does` checks
-  the bytes, `stage_cache_timing` (ignored) the time.
+  the bytes, `stage_cache_timing` (ignored) the time. `render_parts`:
+  parts of the turned positive, the steps to the encoded positive over the
+  whole frame (kept), then grain (the whole frame's `grain::profile_of`,
+  `reduce_with`) and sharpening on each part with what it reads around
+  (`grain::reach`, `sharpen::reach`), exactly the whole render's pixels
+  (`a_part_renders_as_the_whole_frame_does`): the guided filter's box means
+  sum each window (`filter::window_rows`), so that a value does not depend
+  on where the part starts.
   `Known` (`Measured::known`: lean, borders, focus) is given back to
   `load_frame`/`load_proxy`/`measure_with_proxy` so that a later load does
   not search them again (the deskew searches `deskew::sides` once;
@@ -466,7 +473,10 @@ a library (the GUI is to use it too).
   infrared measure, or the export's specks) marks it dusty. The frame view (`frame_view`):
   `App::detail_wanted` asks the `Viewer` for the selected frame on the
   newest analysis, reduced to what the zoom needs (`screen_edge`) or at
-  full size once the pointer is released, in 2048 px tiles and halved
+  full size once the pointer is released (only the tiles around what is
+  seen, `FrameView::seen`, `work::tiles_seen`, `render_parts`; a partial
+  `DetailView` has `have`, drawn over `under`, tiles added as it is moved),
+  in 2048 px tiles and halved
   levels (egui-wgpu makes no mipmaps: a large texture drawn small
   aliases), sent to the graphics card `UPLOAD_PER_FRAME` bytes a frame,
   coarsest first (`FrameView::uploading`), shown once all are there;

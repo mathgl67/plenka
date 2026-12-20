@@ -9,8 +9,13 @@ lumineuse** revient.
 
 La vue est lue et nettoyée une fois, puis rendue à la taille que montre le
 zoom (en pleine taille de près, une fois le pointeur relâché) : un réglage
-changé ici se voit en une fraction de seconde. Les aperçus des autres vues
-sont rendus une fois qu'elle est affichée.
+changé ici se voit en une fraction de seconde. Chaque étape du rendu est
+gardée : un réglage déplacé ne refait que les étapes à partir de la sienne
+(la netteté seule, par exemple). De près en pleine taille, seule la partie
+vue est rendue, le reste au fil des déplacements : sur un grand scan (4x5),
+cela épargne quelques secondes à chaque fois, avec exactement les pixels
+qu'écrit l'export. Les aperçus des autres vues sont rendus une fois qu'elle
+est affichée.
 
 Sous la vue, le **bandeau de film** montre les vues du rouleau, avec les
 mêmes marques que la table lumineuse (**propre**, **poussiéreuse**, **floue ?**) :

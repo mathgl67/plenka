@@ -32,6 +32,12 @@ pub(super) struct DetailView {
     /// Level `k`, the frame halved `k` times: its tiles, placed in that
     /// level's pixels.
     pub(super) levels: Vec<Vec<(egui::Rect, egui::TextureHandle)>>,
+    /// At full size, only the tiles seen (`work::tiles_seen`): their places.
+    /// None: all of them.
+    pub(super) have: Option<Vec<[usize; 2]>>,
+    /// Drawn under the tiles of a partial one: what was shown before it
+    /// (complete).
+    pub(super) under: Option<Box<DetailView>>,
 }
 
 /// A render on its way to the screen: its tiles go to the graphics card a
@@ -69,6 +75,9 @@ pub(super) struct FrameView {
     /// Pixels of the screen per pixel of the full-size frame, as last
     /// drawn (0 before).
     pub(super) zoom_px: f32,
+    /// The part of the positive seen, pixels of its full size (left, top,
+    /// right, bottom), as last drawn: the full size renders the tiles there.
+    pub(super) seen: Option<[f32; 4]>,
     /// The viewer keeps a frame loaded.
     pub(super) kept: bool,
     /// The selected frame's scan, from its reduced copy.
@@ -115,6 +124,7 @@ impl Default for FrameView {
             asked: None,
             failed: None,
             zoom_px: 0.0,
+            seen: None,
             kept: false,
             scan_texture: None,
             crop: Default::default(),
@@ -146,6 +156,9 @@ const SPLIT_GRAB: f32 = 8.0;
 /// Draw `d` centered on `center`, turned to `to` (the orientation of what
 /// it is compared with) if it is not.
 fn paint_detail(painter: &egui::Painter, d: &DetailView, to: work::Orient, center: egui::Pos2, scale: f32, ppp: f32) {
+    if let Some(under) = &d.under {
+        paint_detail(painter, under, to, center, scale, ppp);
+    }
     let half = egui::vec2(d.width as f32, d.height as f32) / d.per_full * scale / 2.0;
     let scale = scale / d.per_full;
     let mut k = 0;
@@ -376,7 +389,14 @@ impl App {
             (Some(_), None) => false,
             (Some(have), Some(want)) => have >= want,
         };
-        let enough = |d: &DetailView| (d.index, d.generation, d.whole) == (i, self.work.analysed, whole) && fine(d);
+        // At full size, partial: every tile around what is seen is there.
+        let seen = self.view.seen.filter(|_| edge.is_none() && !whole);
+        let complete = |d: &DetailView| match (&d.have, seen) {
+            (Some(have), Some(seen)) => work::tiles_seen(d.width, d.height, seen, have).is_empty(),
+            (Some(_), None) => false,
+            (None, _) => true,
+        };
+        let enough = |d: &DetailView| (d.index, d.generation, d.whole) == (i, self.work.analysed, whole) && fine(d) && complete(d);
         let uploading = self.view.uploading.as_ref().is_some_and(|u| enough(&u.view));
         if self.view.detail.as_ref().is_some_and(enough) || uploading || self.view.failed == Some(key) || self.view.asked == Some(key) {
             return None;
@@ -398,7 +418,16 @@ impl App {
         let (Some(measured), Some(proxy)) = (f.measured.clone(), f.proxy.clone()) else { return };
         let frame = self.roll_frames().swap_remove(i);
         let item = Item { index: i, frame, measured, proxy };
-        let request = work::ViewRequest { item, k: self.item_of(i), roll: roll.clone(), args: res.roll.clone(), generation: self.work.analysed, edge, whole };
+        // At full size, the tiles seen, but those there already.
+        let seen = self.view.seen.filter(|_| edge.is_none() && !whole);
+        let have = self
+            .view
+            .detail
+            .as_ref()
+            .filter(|d| (d.index, d.generation, d.edge, d.whole) == (i, self.work.analysed, None, whole))
+            .and_then(|d| d.have.clone())
+            .unwrap_or_default();
+        let request = work::ViewRequest { item, k: self.item_of(i), roll: roll.clone(), args: res.roll.clone(), generation: self.work.analysed, edge, whole, seen, have };
         self.work.viewer.ask(request);
         self.view.asked = Some((i, self.work.analysed, edge, whole));
         self.view.kept = true;
@@ -572,7 +601,7 @@ impl App {
         let [w, h] = t.resolution();
         let at = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w as f32, h as f32));
         let per_full = whole.width as f32 / whole.scan.0 as f32;
-        Some(DetailView { index: i, generation: f.shown, edge: Some(w.max(h)), whole: false, per_full, width: w, height: h, orient: f.orient, levels: vec![vec![(at, t.clone())]] })
+        Some(DetailView { index: i, generation: f.shown, edge: Some(w.max(h)), whole: false, per_full, width: w, height: h, orient: f.orient, levels: vec![vec![(at, t.clone())]], have: None, under: None })
     }
     /// Keep what the frame view shows as the frame before the changes,
     /// unless it keeps one already.
@@ -661,6 +690,13 @@ impl App {
         let grabs = |p: egui::Pos2, img: egui::Rect, _| before.is_some() && (p.x - split_x(img, split)).abs() <= SPLIT_GRAB;
         let (area, img, scale, resp) = canvas(ui, &mut self.view.look.zoom, size, scale_to, &grabs);
         self.view.zoom_px = scale * ppp;
+        // What is seen, in pixels of the full size.
+        let shown = img.intersect(area);
+        let px = |p: egui::Pos2| (p - img.min) / scale;
+        self.view.seen = (shown.width() > 0.0 && shown.height() > 0.0).then(|| {
+            let (a, b) = (px(shown.min), px(shown.max));
+            [a.x, a.y, b.x, b.y]
+        });
         if resp.drag_started() {
             let from = ctx.input(|inp| inp.pointer.press_origin());
             self.view.splitting = from.is_some_and(|p| grabs(p, img, scale));

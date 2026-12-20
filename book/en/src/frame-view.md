@@ -8,8 +8,12 @@ the export writes it. <kbd>Escape</kbd> or **Light table** goes back.
 
 The frame is read and cleaned once, then rendered at the size the zoom
 shows (at full size close up, once the pointer is released), so a setting
-changed here shows within a fraction of a second. The other frames'
-previews are rendered once it is shown.
+changed here shows within a fraction of a second. Each step of the
+render is kept, so a setting moved redoes only the steps from its own (the
+sharpening alone, for instance). Close up at full size, only the part seen
+is rendered, the rest as you move around in it: on a large scan (4x5)
+that is a few seconds saved each time, with exactly the pixels the export
+writes. The other frames' previews are rendered once it is shown.
 
 Under the frame, the **filmstrip** holds the roll's frames, with the same
 marks as the light table (**own**, **dusty**, **soft?**): click one to show

@@ -555,6 +555,48 @@ fn the_stage_cache_renders_what_a_render_does() {
     }
 }
 
+/// A part of a frame rendered alone (`render_parts`) has the pixels of
+/// the whole frame's render there: at the corners, the edges and the
+/// middle, turned and mirrored, with grain, color noise and sharpening.
+#[test]
+fn a_part_renders_as_the_whole_frame_does() {
+    use super::render::{render_parts, StageCache};
+    use plenka_filmscan::frames::Rect;
+    let d = tmp_dir("parts");
+    let (w, h) = (260u32, 170u32);
+    for channels in [3, 1] {
+        let path = d.join(format!("{channels}.tiff"));
+        // Grain: a pseudo-random pattern over the negative.
+        let mut img = image16(w, h, channels, |x, y, c| negative(x, y, c, w, ((x * 7919 + y * 104_729 + c as u32 * 31) % 97) as f32 * 0.0015));
+        img.resolution = 2400;
+        save(&img, &path);
+        let f = RollFrame { input: path, ir: None, outputs: Vec::new(), mask: None, args: None };
+        let base = args(&["--grain", "0.6", "--color-noise", "0.5", "--sharpen", "0.8", "--clarity", "0.3"]);
+        let m = measure_frame(&f, &base, &Stderr).unwrap();
+        let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &base, &Stderr).unwrap();
+        let mut cache = StageCache::new(1 << 30);
+        for (rotation, mirror) in [(0u16, false), (90, false), (180, true), (270, false), (90, true)] {
+            let a = ConvertArgs { mirror, ..base.clone() };
+            let load = || load_frame(&f, &a, None, Some(&m.known()), roll.picture(&m), &Stderr).unwrap();
+            let whole = render(load(), roll.of_frame(0), rotation, Need::DISPLAY, &a, 1, &Stderr).unwrap();
+            let (ow, oh) = (whole.width, whole.height);
+            let planes = whole.planes.unwrap();
+            let parts = [
+                Rect { x: 0, y: 0, width: 40, height: 30 },
+                Rect { x: ow - 33, y: oh - 21, width: 33, height: 21 },
+                Rect { x: ow / 2 - 20, y: oh / 2 - 10, width: 41, height: 23 },
+                Rect { x: 0, y: oh / 3, width: ow, height: 17 },
+                Rect { x: ow - 1, y: 0, width: 1, height: oh },
+            ];
+            let got = render_parts(load(), (&mut cache, 3), roll.of_frame(0), rotation, &a, 1, &parts, &Stderr).unwrap();
+            for (p, g) in parts.iter().zip(&got) {
+                let want: Vec<Vec<f32>> = planes.iter().map(|q| plenka_filmscan::crop::crop_plane(q, ow, *p)).collect();
+                assert!(want == *g, "{channels} channels, {rotation} deg, mirror {mirror}: {p:?}");
+            }
+        }
+    }
+}
+
 /// The slow steps stop within themselves, not only between the steps: a
 /// report asked from their threads (`Report::halt`) stops the deskew's
 /// search, the deblur, local tone, the grain and the sharpening.
@@ -1222,5 +1264,24 @@ fn stage_cache_timing() {
         let start = Instant::now();
         render_cached(load, Some((&mut cache, 1)), roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &Stderr).unwrap();
         eprintln!("{what}: {} ms from the start, {} ms cached (from step {:?}), cache {} MB", t_direct.as_millis(), start.elapsed().as_millis(), cache.resumed, cache.bytes() >> 20);
+    }
+    // The frame view at full size: the four tiles of 2048 px it sees, after
+    // a change of the grain, then of the sharpening.
+    use super::render::render_parts;
+    use plenka_filmscan::frames::Rect;
+    let parts: Vec<Rect> = (0..4).map(|k| Rect { x: 2048 * (k % 2), y: 2048 * (k / 2), width: 2048, height: 2048 }).collect();
+    for (what, more) in [("the tiles seen, first", ""), ("grain, the tiles seen", "--grain 0.3"), ("sharpen, the tiles seen", "--grain 0.3 --sharpen 0.2")] {
+        let mut flags: Vec<&str> = base.split_whitespace().collect();
+        for t in more.split_whitespace().collect::<Vec<_>>().chunks(2) {
+            if let Some(i) = flags.iter().position(|f| *f == t[0]) {
+                flags.drain(i..i + 2);
+            }
+            flags.extend(t);
+        }
+        let a = args(&flags);
+        let load = load_frame(&f, &a, None, Some(&m.known()), roll.picture(&m), &Stderr).unwrap();
+        let start = Instant::now();
+        render_parts(load, (&mut cache, 1), roll.of_frame(0), 0, &a, 1, &parts, &Stderr).unwrap();
+        eprintln!("{what}: {} ms (from step {:?})", start.elapsed().as_millis(), cache.resumed);
     }
 }

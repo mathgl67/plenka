@@ -182,6 +182,9 @@ type Step = (u64, std::sync::Arc<Vec<Vec<f32>>>, Option<Dirt>);
 pub struct StageCache {
     budget: usize,
     steps: [Option<Step>; 4],
+    /// The whole frame's grain profile, for the parts ([`render_parts`]),
+    /// under the grain step's key.
+    profile: Option<(u64, plenka_filmscan::grain::Profile)>,
     /// The steps taken from the cache, the latest render's: the deepest.
     pub resumed: Option<usize>,
 }
@@ -195,7 +198,7 @@ pub const GRAINED: usize = 3;
 impl StageCache {
     /// A cache of `budget` bytes.
     pub fn new(budget: usize) -> StageCache {
-        StageCache { budget, steps: Default::default(), resumed: None }
+        StageCache { budget, steps: Default::default(), profile: None, resumed: None }
     }
 
     /// The bytes kept.
@@ -210,6 +213,27 @@ impl StageCache {
             self.resumed = Some(step);
         }
         found
+    }
+
+    /// Step `step`'s output, if kept for `key`, shared.
+    fn peek(&mut self, step: usize, key: u64) -> Option<std::sync::Arc<Vec<Vec<f32>>>> {
+        let found = self.steps[step].as_ref().filter(|s| s.0 == key).map(|(_, p, _)| p.clone());
+        if found.is_some() {
+            self.resumed = Some(step);
+        }
+        found
+    }
+
+    /// The grain profile kept for `key`, else made by `make` and kept.
+    fn profile(&mut self, key: u64, make: impl FnOnce() -> plenka_filmscan::grain::Profile) -> plenka_filmscan::grain::Profile {
+        match self.profile {
+            Some((k, p)) if k == key => p,
+            _ => {
+                let p = make();
+                self.profile = Some((key, p));
+                p
+            }
+        }
     }
 
     /// Keep `planes` as step `step`'s output for `key`, the later steps'
@@ -235,6 +259,23 @@ impl StageCache {
 /// render goes from the start.
 #[allow(clippy::too_many_arguments)]
 pub fn render_cached(frame: Loaded, cache: Option<(&mut StageCache, u64)>, an: &plenka_filmscan::negative::Analysis, rotation: u16, need: Need, a: &ConvertArgs, number: u32, r: &dyn Report) -> Result<Rendered> {
+    match render_steps(frame, cache, an, rotation, need, a, number, false, r)? {
+        Steps::Done(done) => Ok(*done),
+        Steps::Encoded { .. } => unreachable!("rendered to the end"),
+    }
+}
+
+/// What [`render_steps`] went to.
+enum Steps {
+    Done(Box<Rendered>),
+    /// The positive encoded, not turned (`w` x `h`), and the key of the
+    /// grain reduction that follows.
+    Encoded { planes: std::sync::Arc<Vec<Vec<f32>>>, w: usize, h: usize, dpi: u32, k_grained: u64 },
+}
+
+/// [`render_cached`]; `encoded`: only to the encoded positive.
+#[allow(clippy::too_many_arguments)]
+fn render_steps(frame: Loaded, cache: Option<(&mut StageCache, u64)>, an: &plenka_filmscan::negative::Analysis, rotation: u16, need: Need, a: &ConvertArgs, number: u32, encoded: bool, r: &dyn Report) -> Result<Steps> {
     let Loaded { img, planes, .. } = frame;
     let mut cache = cache.filter(|_| !need.linear);
     let px = img.width as usize * img.height as usize;
@@ -276,7 +317,11 @@ pub fn render_cached(frame: Loaded, cache: Option<(&mut StageCache, u64)>, an: &
     let mut dirt = None;
     let display = need.display || !need.linear;
     let mut linear: Option<Vec<Vec<f32>>> = None;
-    let mut out: Vec<Vec<f32>> = if let Some((g, d)) = kept(GRAINED, k_grained, &mut cache) {
+    let grained = if encoded { None } else { kept(GRAINED, k_grained, &mut cache) };
+    if encoded && let Some(planes) = cache.as_mut().and_then(|c| c.0.peek(ENCODED, k_encoded)) {
+        return Ok(Steps::Encoded { planes, w, h, dpi: img.resolution, k_grained });
+    }
+    let mut out: Vec<Vec<f32>> = if let Some((g, d)) = grained {
         dirt = d;
         g
     } else {
@@ -387,6 +432,9 @@ pub fn render_cached(frame: Loaded, cache: Option<(&mut StageCache, u64)>, an: &
             }
             out
         };
+        if encoded {
+            return Ok(Steps::Encoded { planes: std::sync::Arc::new(out), w, h, dpi: img.resolution, k_grained });
+        }
         // The encoded positive, when an output or the screen takes it.
         if display {
             check(r)?;
@@ -416,7 +464,7 @@ pub fn render_cached(frame: Loaded, cache: Option<(&mut StageCache, u64)>, an: &
         let _t = perf::stage("orient", px);
         planes.into_par_iter().map(|d| rotate_plane(w, h, mirror_plane(w, d, a.mirror), rotation).2).collect()
     };
-    Ok(Rendered {
+    Ok(Steps::Done(Box::new(Rendered {
         planes: display.then(|| orient(out)),
         linear: linear.map(orient),
         width: ow,
@@ -426,7 +474,62 @@ pub fn render_cached(frame: Loaded, cache: Option<(&mut StageCache, u64)>, an: &
         exposure: an.exposure,
         dirt,
         tile,
-    })
+    })))
+}
+
+/// Where pixel (`c`, `r`) of a frame turned as `render` turns it (mirrored,
+/// then `rotation` clockwise) is in the frame before (`w` x `h`).
+fn unturned(c: usize, r: usize, w: usize, h: usize, mirror: bool, rotation: u16) -> (usize, usize) {
+    let (x, y) = match rotation {
+        90 => (r, h - 1 - c),
+        180 => (w - 1 - c, h - 1 - r),
+        270 => (w - 1 - r, c),
+        _ => (c, r),
+    };
+    (if mirror { w - 1 - x } else { x }, y)
+}
+
+/// Parts of a frame's render, each as [`render`] would give it cut to
+/// `parts` (rectangles of the positive as turned): the steps to the encoded
+/// positive over the whole frame (kept in `cache`, `source` as for
+/// [`render_cached`]), then the grain reduction (with the whole frame's
+/// grain profile) and the sharpening on each part alone, with the pixels
+/// around it they read. The frame view renders only what it shows, so.
+#[allow(clippy::too_many_arguments)]
+pub fn render_parts(frame: Loaded, cache: (&mut StageCache, u64), an: &plenka_filmscan::negative::Analysis, rotation: u16, a: &ConvertArgs, number: u32, parts: &[plenka_filmscan::frames::Rect], r: &dyn Report) -> Result<Vec<Vec<Vec<f32>>>> {
+    use plenka_filmscan::crop::crop_plane;
+    use plenka_filmscan::frames::Rect;
+    let (stages, source) = cache;
+    let Steps::Encoded { planes, w, h, dpi, k_grained } = render_steps(frame, Some((&mut *stages, source)), an, rotation, Need::DISPLAY, a, number, true, r)? else {
+        unreachable!("rendered to the encoded positive")
+    };
+    let dpi_f = dpi as f64;
+    let channels = planes.len();
+    let grain = plenka_filmscan::grain::acts(channels, w, h, a.grain, a.color_noise);
+    let profile = if grain { stages.profile(k_grained, || perf::timed("grain-profile", w * h, || plenka_filmscan::grain::profile_of(&planes, w, h, a.grain))) } else { Default::default() };
+    let margin = if grain { plenka_filmscan::grain::reach(channels, dpi_f, a.grain, a.color_noise) } else { 0 } + plenka_filmscan::sharpen::reach(dpi_f, a.sharpen, a.sharpen_radius);
+    parts
+        .iter()
+        .map(|p| {
+            check(r)?;
+            let _t = perf::stage("part", p.width * p.height);
+            // The part in the frame before it is turned, and around it what
+            // its pixels read.
+            let (ax, ay) = unturned(p.x, p.y, w, h, a.mirror, rotation);
+            let (bx, by) = unturned(p.x + p.width - 1, p.y + p.height - 1, w, h, a.mirror, rotation);
+            let src = Rect { x: ax.min(bx), y: ay.min(by), width: ax.abs_diff(bx) + 1, height: ay.abs_diff(by) + 1 };
+            let (x0, y0) = (src.x.saturating_sub(margin), src.y.saturating_sub(margin));
+            let (x1, y1) = ((src.x + src.width + margin).min(w), (src.y + src.height + margin).min(h));
+            let around = Rect { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+            let mut piece: Vec<Vec<f32>> = planes.iter().map(|q| crop_plane(q, w, around)).collect();
+            if grain {
+                unless_stopped(plenka_filmscan::grain::reduce_with(&mut piece, around.width, around.height, dpi_f, a.grain, a.color_noise, &profile, stop_of(r)))?;
+            }
+            unless_stopped(plenka_filmscan::sharpen::unsharp_until(&mut piece, around.width, around.height, dpi_f, a.sharpen, a.sharpen_radius, a.sharpen_threshold, stop_of(r)))?;
+            let inner = Rect { x: src.x - x0, y: src.y - y0, width: src.width, height: src.height };
+            Ok(piece.iter().map(|q| rotate_plane(inner.width, inner.height, mirror_plane(inner.width, crop_plane(q, around.width, inner), a.mirror), rotation).2).collect())
+        })
+        .collect()
 }
 
 /// Write the outputs of frame `number` (`index` in the roll) from its

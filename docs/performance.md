@@ -125,3 +125,26 @@ Measured by the ignored `stage_cache_timing` (convert/tests.rs), full size:
 
 The first render pays the copies kept (about 10%). On the 4x5 the grain
 reduction (its guided filter over 99 Mpx, about 2.5 s) is what is left.
+
+## Step 4: only what is seen, at full size
+
+The frame view at full size asks for the 2048 px tiles it sees (and half a
+tile around: `work::tiles_seen`), then those it is moved to; they are drawn
+over the reduced render shown before (`DetailView::under`). The viewer
+renders the steps to the encoded positive over the whole frame (kept, step
+3), then the grain reduction and the sharpening on each tile alone, with
+the pixels around it they read (`convert::render_parts`,
+`grain::reach`, `sharpen::reach`), the grain profile measured once over the
+whole frame (`grain::profile_of`, kept). `a_part_renders_as_the_whole_frame_does`
+checks each part against the whole render, turned and mirrored.
+
+For that the guided filter's box means (the grain and color noise
+reduction) sum each window (`filter::window_rows`) instead of running
+sums, whose rounding depends on where a row starts: a one-time change of
+the grain and color noise reduction's last bit (at most 1/65535 on a
+16-bit TIFF, a few pixels of a frame; 8-bit outputs unchanged on the
+sample roll). The other steps' outputs are unchanged.
+
+4x5 sheet (clarity, grain, sharpen), the four tiles seen against the whole
+frame, the earlier steps kept: grain 3.4 s → 1.1 s, sharpening 0.59 s →
+0.32 s; the first render 4.9 s → 2.8 s.

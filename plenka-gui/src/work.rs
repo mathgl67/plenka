@@ -216,9 +216,13 @@ fn preview(frame: &RollFrame, i: usize, m: &Measured, proxy: &Proxy, roll: &Roll
 /// A rendered frame's pixels, 8-bit RGB.
 fn rgb(out: convert::Rendered) -> anyhow::Result<Vec<u8>> {
     let _t = perf::stage("rgb", out.width * out.height);
-    let planes = out.planes.expect("rendered for the screen");
+    rgb_of(&out.planes.expect("rendered for the screen"))
+}
+
+/// Encoded planes (gray or color) as 8-bit RGB.
+fn rgb_of(planes: &[Vec<f32>]) -> anyhow::Result<Vec<u8>> {
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-    Ok(match &planes[..] {
+    Ok(match planes {
         [g] => g.iter().flat_map(|&v| [byte(v); 3]).collect(),
         [r, g, b] => r.iter().zip(g).zip(b).flat_map(|((&r, &g), &b)| [byte(r), byte(g), byte(b)]).collect(),
         _ => anyhow::bail!("{} planes", planes.len()),
@@ -239,6 +243,8 @@ pub struct Detail {
     /// Level `k` is the frame halved `k` times, cut in tiles: each tile's
     /// place (pixels of that level) and its image.
     pub levels: Vec<Vec<([usize; 2], egui::ColorImage)>>,
+    /// Only some tiles of the full size (those seen), no halved levels.
+    pub partial: bool,
 }
 
 /// `rgb` (`w` x `h`) halved, by 2 x 2 averages.
@@ -283,7 +289,7 @@ impl Detail {
             (img, w, h) = halve(&img, w, h);
             levels.push(tiles(&img, w, h));
         }
-        Detail { width, height, orient, levels }
+        Detail { width, height, orient, levels, partial: false }
     }
 }
 
@@ -299,6 +305,11 @@ pub struct ViewRequest {
     pub generation: u64,
     pub edge: Option<usize>,
     pub whole: bool,
+    /// At full size: the part of the positive seen (pixels: left, top,
+    /// right, bottom), to render only the tiles around it, and the tiles
+    /// already there (their places). None: every tile and level.
+    pub seen: Option<[f32; 4]>,
+    pub have: Vec<[usize; 2]>,
 }
 
 /// The frame view's frame, loaded once (cleaned and straightened, at full
@@ -522,6 +533,7 @@ fn view_render(r: ViewRequest, kept: &mut KeptFrames, asked: &Mutex<Asked>) -> O
         let an = convert::frame_analysis(r.roll.of_frame(r.k), &r.item.frame);
         let number = plenka_roll::files::frame_number(&r.item.frame.input, r.k);
         let picture = if r.whole { None } else { proxy.picture(&fa, &r.roll, &r.item.measured) };
+        let rotation = r.roll.rotations[r.k];
         // The steps' source: the size rendered and the picture cut.
         let source = {
             use std::hash::{Hash, Hasher};
@@ -529,14 +541,47 @@ fn view_render(r: ViewRequest, kept: &mut KeptFrames, asked: &Mutex<Asked>) -> O
             (proxy.long_edge(), format!("{picture:?}")).hash(&mut h);
             h.finish()
         };
-        let out = convert::render_cached(proxy.frame(picture), Some((stages, source)), &an, r.roll.rotations[r.k], convert::Need::DISPLAY, &fa, number, &report)?;
+        let orient = Orient::new(fa.mirror, rotation);
+        if let (None, false, Some(seen)) = (r.edge, r.whole, r.seen) {
+            // Full size: only the tiles around what is seen.
+            let frame = proxy.frame(picture);
+            let (fw, fh) = (frame.img.width as usize, frame.img.height as usize);
+            let (ow, oh) = if rotation % 180 == 90 { (fh, fw) } else { (fw, fh) };
+            let parts = tiles_seen(ow, oh, seen, &r.have);
+            let rendered = convert::render_parts(frame, (stages, source), &an, rotation, &fa, number, &parts, &report)?;
+            let _t = perf::stage("rgb", parts.iter().map(|p| p.width * p.height).sum());
+            let tiles = parts.iter().zip(&rendered).map(|(p, planes)| Ok(([p.x, p.y], egui::ColorImage::from_rgb([p.width, p.height], &rgb_of(planes)?)))).collect::<anyhow::Result<_>>()?;
+            return Ok(Detail { width: ow, height: oh, orient, levels: vec![tiles], partial: true });
+        }
+        let out = convert::render_cached(proxy.frame(picture), Some((stages, source)), &an, rotation, convert::Need::DISPLAY, &fa, number, &report)?;
         let (w, h) = (out.width, out.height);
-        Ok(Detail::new(rgb(out)?, w, h, Orient::new(fa.mirror, r.roll.rotations[r.k]), PROXY_EDGE))
+        Ok(Detail::new(rgb(out)?, w, h, orient, PROXY_EDGE))
     })();
     match result {
         Err(e) if superseded(&e) => None,
         r => Some(r),
     }
+}
+
+/// The tiles of a positive `w` x `h` around `seen` (left, top, right,
+/// bottom; half a tile more on each side, for a little panning) but those
+/// in `have`, the nearest the middle of `seen` first.
+pub fn tiles_seen(w: usize, h: usize, seen: [f32; 4], have: &[[usize; 2]]) -> Vec<plenka_filmscan::frames::Rect> {
+    let ring = TILE as f32 / 2.0;
+    let mut out = Vec::new();
+    for y in (0..h).step_by(TILE) {
+        for x in (0..w).step_by(TILE) {
+            let (tw, th) = (TILE.min(w - x), TILE.min(h - y));
+            let hit = (x as f32) < seen[2] + ring && ((x + tw) as f32) > seen[0] - ring && (y as f32) < seen[3] + ring && ((y + th) as f32) > seen[1] - ring;
+            if hit && !have.contains(&[x, y]) {
+                out.push(plenka_filmscan::frames::Rect { x, y, width: tw, height: th });
+            }
+        }
+    }
+    let (cx, cy) = ((seen[0] + seen[2]) / 2.0, (seen[1] + seen[3]) / 2.0);
+    let far = |r: &plenka_filmscan::frames::Rect| ((r.x as f32 + r.width as f32 / 2.0 - cx).powi(2) + (r.y as f32 + r.height as f32 / 2.0 - cy).powi(2)) as i64;
+    out.sort_by_key(far);
+    out
 }
 
 /// The ring-around's variants of a frame: `item` (index `k` in `roll`'s
@@ -895,7 +940,7 @@ mod tests {
         // each level; then reduced.
         let viewer = Viewer::new(to.clone());
         for edge in [None, Some(150)] {
-            viewer.ask(ViewRequest { item: items[1].clone(), k: 1, roll: roll.clone(), args: a.clone(), generation: 1, edge, whole: false });
+            viewer.ask(ViewRequest { item: items[1].clone(), k: 1, roll: roll.clone(), args: a.clone(), generation: 1, edge, whole: false, seen: None, have: Vec::new() });
             loop {
                 if let Msg::Detail { index, generation, edge: e, result, .. } = next(&rx) {
                     let d = result.unwrap();
@@ -908,11 +953,27 @@ mod tests {
                 }
             }
         }
+        // At full size, the tiles seen only: the same pixels.
+        let full = |seen: Option<[f32; 4]>, have: Vec<[usize; 2]>| {
+            viewer.ask(ViewRequest { item: items[1].clone(), k: 1, roll: roll.clone(), args: a.clone(), generation: 1, edge: None, whole: false, seen, have });
+            loop {
+                if let Msg::Detail { result, .. } = next(&rx) {
+                    break result.unwrap();
+                }
+            }
+        };
+        let (whole, part) = (full(None, Vec::new()), full(Some([10.0, 10.0, 50.0, 60.0]), Vec::new()));
+        assert!(part.partial && !whole.partial);
+        assert_eq!(part.levels[0].len(), 1);
+        assert!(part.levels[0][0].1 == whole.levels[0][0].1);
+        assert!(full(Some([10.0, 10.0, 50.0, 60.0]), vec![[0, 0]]).levels[0].is_empty());
+        assert_eq!(tiles_seen(5000, 3000, [100.0, 100.0, 900.0, 700.0], &[]).len(), 1);
+        assert_eq!(tiles_seen(5000, 3000, [1900.0, 100.0, 2100.0, 700.0], &[]).len(), 2);
         // Asked in a burst (a slider dragged): the last is answered; the
         // others are answered before it or stopped, never failed.
         let burst = [Some(120), Some(130), None];
         for edge in burst {
-            viewer.ask(ViewRequest { item: items[1].clone(), k: 1, roll: roll.clone(), args: a.clone(), generation: 1, edge, whole: false });
+            viewer.ask(ViewRequest { item: items[1].clone(), k: 1, roll: roll.clone(), args: a.clone(), generation: 1, edge, whole: false, seen: None, have: Vec::new() });
         }
         loop {
             if let Msg::Detail { edge, result, .. } = next(&rx) {

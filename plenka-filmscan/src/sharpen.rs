@@ -57,6 +57,20 @@ pub fn unsharp(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, amount: f3
     unsharp_until(planes, w, h, dpi, amount, radius_um, threshold, Stop::NEVER).expect("never stopped");
 }
 
+/// How far, in pixels, a value of [`unsharp`] reads around it: a part of a
+/// frame with as many more pixels around is sharpened as the frame is.
+pub fn reach(dpi: f64, amount: f32, radius_um: f32) -> usize {
+    if amount <= 0.0 {
+        return 0;
+    }
+    kernel(sigma_of(dpi, radius_um)).len() / 2
+}
+
+/// The blur's sigma, pixels, of a radius on the film.
+fn sigma_of(dpi: f64, radius_um: f32) -> f32 {
+    (radius_um as f64 / (25_400.0 / dpi.max(1.0))).max(0.3) as f32
+}
+
 /// [`unsharp`], given up once `stop` says so (before and after its blur).
 #[allow(clippy::too_many_arguments)]
 pub fn unsharp_until(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, amount: f32, radius_um: f32, threshold: f32, stop: Stop) -> Result<(), Stopped> {
@@ -64,7 +78,7 @@ pub fn unsharp_until(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, amou
         return Ok(());
     }
     stop.check()?;
-    let sigma = (radius_um as f64 / (25_400.0 / dpi.max(1.0))).max(0.3) as f32;
+    let sigma = sigma_of(dpi, radius_um);
     let lum: Vec<f32> = match planes {
         [r, g, b] => (&*r, &*g, &*b).into_par_iter().map(|(r, g, b)| WEIGHTS[0] * r + WEIGHTS[1] * g + WEIGHTS[2] * b).collect(),
         _ => planes[0].clone(),

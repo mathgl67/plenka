@@ -305,6 +305,25 @@ impl App {
             _ => 1.0,
         };
         match result {
+            Ok(d) if d.partial => {
+                // Tiles of the full size: added to those there, drawn over
+                // what was shown before them.
+                let key = (index, generation, edge, whole);
+                let base = self.view.detail.clone().filter(|v| (v.index, v.generation, v.edge, v.whole) == key && v.have.is_some());
+                let mut view = match base {
+                    Some(v) => v,
+                    None => {
+                        let under = self.on_screen(index).map(|mut v| v.under.take().map_or(v, |u| *u)).filter(|v| v.have.is_none());
+                        DetailView { index, generation, edge, whole, per_full, width: d.width, height: d.height, orient: d.orient, levels: vec![Vec::new()], have: Some(Vec::new()), under: under.map(Box::new) }
+                    }
+                };
+                let tiles: std::collections::VecDeque<_> = d.levels.into_iter().next().unwrap_or_default().into_iter().map(|([x, y], image)| {
+                    let [w, h] = image.resolution();
+                    (0, egui::Rect::from_min_size(egui::pos2(x as f32, y as f32), egui::vec2(w as f32, h as f32)), image)
+                }).collect();
+                view.have.get_or_insert_default().extend(tiles.iter().map(|(_, at, _)| [at.min.x as usize, at.min.y as usize]));
+                self.view.uploading = Some(Uploading { view, tiles });
+            }
             Ok(d) => {
                 // Coarsest level first: the tiles go up a few at a time.
                 let n = d.levels.len();
@@ -320,7 +339,7 @@ impl App {
                         })
                     })
                     .collect();
-                let view = DetailView { index, generation, edge, whole, per_full, width: d.width, height: d.height, orient: d.orient, levels: vec![Vec::new(); n] };
+                let view = DetailView { index, generation, edge, whole, per_full, width: d.width, height: d.height, orient: d.orient, levels: vec![Vec::new(); n], have: None, under: None };
                 self.view.uploading = Some(Uploading { view, tiles });
             }
             Err(e) => {
