@@ -36,6 +36,7 @@ use crate::scan::ScanScreen;
 use crate::work;
 use eframe::egui;
 use plenka_roll::convert::{Dirt, Measured, Proxy, RollFrame};
+use plenka_roll::curves::CurvePresets;
 use plenka_roll::progress::Pass;
 use plenka_roll::recipes::Recipes;
 use plenka_roll::roll::RollFile;
@@ -116,6 +117,9 @@ pub struct App {
     /// The user's export recipes.
     recipes: Recipes,
     recipes_window: recipes::RecipesWindow,
+    /// The user's own curves, and their file (none: not saved).
+    curves: CurvePresets,
+    curves_path: Option<PathBuf>,
     tab: Tab,
     screen: Screen,
     scan: ScanScreen,
@@ -169,8 +173,11 @@ impl App {
         style(&cc.egui_ctx);
         cc.egui_ctx.set_theme(kept.theme);
         let (recipes, recipes_path, recipes_log) = user_recipes();
+        let (curves, curves_path, curves_log) = user_curves();
         let mut app = App {
             recipes,
+            curves,
+            curves_path,
             recipes_window: recipes::RecipesWindow { path: recipes_path, open: false, shown: 0, error: None },
             dir: None,
             path_input: String::new(),
@@ -207,6 +214,7 @@ impl App {
         };
         app.scan.choose(kept.scan);
         app.log.extend(recipes_log);
+        app.log.extend(curves_log);
         // Without a roll to open, a new one is to be scanned.
         match dir {
             Some(d) => {
@@ -717,6 +725,18 @@ fn user_recipes() -> (Recipes, Option<PathBuf>, Option<String>) {
     match plenka_roll::recipes::user_path().and_then(|p| Recipes::load(&p).map(|r| (r, p))) {
         Ok((r, p)) => (r, Some(p), None),
         Err(e) => (Recipes::default(), None, Some(format!("{e:#}; the recipes plenka comes with are used, and the file is left as it is"))),
+    }
+}
+
+/// The user's own curves and their file; the tests have none, and save
+/// none. A line for the report if the file does not read.
+fn user_curves() -> (CurvePresets, Option<PathBuf>, Option<String>) {
+    if cfg!(test) {
+        return (CurvePresets::default(), None, None);
+    }
+    match plenka_roll::curves::user_path().and_then(|p| CurvePresets::load(&p).map(|c| (c, p))) {
+        Ok((c, p)) => (c, Some(p), None),
+        Err(e) => (CurvePresets::default(), None, Some(format!("{e:#}; your curves are not shown, and the file is left as it is"))),
     }
 }
 

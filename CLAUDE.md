@@ -194,7 +194,8 @@ Five crates (Cargo workspace):
   points, ends 0:0 and 1:1 unless given): on the luminance encoded with
   the sRGB curve, one gain on every channel (a channel past 1 drawn towards
   gray), after the shoulder and before the encoding, in `render`'s
-  scene-linear path (`Space::luma`); not on DNG.
+  scene-linear path (`Space::luma`); not on DNG. `PRESETS`: the classic
+  curves by name (`--curve strong-contrast`; `name_of`).
 - **`grain`:** `--grain`, `--color-noise`: guided filters on luminance
   (through `Stabiliser`, built from `grain_profile`, the grain measured in
   16 levels: one edge threshold for every level) and on the color
@@ -263,6 +264,10 @@ a library (the GUI is to use it too).
   to `convert`, `scan-frames --convert` and the GUI's export (a recipe's
   own `name` first); refused where they would be read back as scans
   (`read_as_scan`).
+- **`curves.rs`:** the user's own curves (`CurvePresets`,
+  `config_dir()/curves.toml`, `[curves] name = "x:y,…"`, `toml_edit` keeping
+  the file's comments): the interface's alone; choosing one writes its
+  points, never its name, to plenka.toml.
 - **`recipes.rs`:** the export recipes (`Recipe`: folder, format, size,
   quality, bits, color space, own names), the user's, in
   `config_dir()/recipes.toml` (`toml_edit`; without it the built-in
@@ -427,9 +432,13 @@ a library (the GUI is to use it too).
   analysis' ends, densities, **Pick**): the pipette (`views::Pick`,
   `start_pick`, `pick_at`) opens the frame view, a click turned back through
   the `Orient` reads `Proxy::sample` (0.3 mm) on the frame's proxy, made
-  densities by `density_of`. The curve (`Kind::Curve`, `app/curve.rs`):
-  points added, dragged, removed on a graph over the frame's preview
-  histogram (`Frame::histogram`; the roll's: their mean).
+  densities by `density_of`; a slider (their mean) moves every channel
+  alike (`shifted`), also by the wheel and Page Up/Down (`step_setting`).
+  The curve (`Kind::Curve`, `app/curve.rs`): points added, dragged,
+  removed on a graph over the frame's preview histogram
+  (`Frame::histogram`; the roll's: their mean); above it the Preset list
+  (`curve_presets`: `curve::NAMES`, then `App::curves`), Save…, Remove
+  (`save_curves` to `App::curves_path`; none in the tests).
   Cropping (`app/crop.rs`, `CropTool`): one tool for the Negative view
   and the positive (`cropping`, K: `ViewRequest::whole` renders the whole
   scan, `DetailView::whole`): the picture kept in mm of the straightened

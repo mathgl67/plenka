@@ -341,6 +341,74 @@ fn points_by_hand_picked_and_a_curve_drawn() {
     settle(&mut h);
 }
 
+/// A classic curve chosen by its name; the roll's curve kept as one of
+/// the user's, chosen for a frame (its points), removed; the white
+/// point's slider and the wheel move every channel alike.
+#[test]
+fn curve_presets_and_the_points_slider() {
+    let d = synthetic_roll("presets", 2);
+    let conf = plenka_roll::testutil::tmp_dir("gui-curves");
+    let file = conf.join("curves.toml");
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1500.0));
+    h.state_mut().curves_path = Some(file.clone());
+    settle(&mut h);
+    let roll = |h: &Harness<'_, App>, k: &str| h.state().settings.roll.get(k).cloned();
+    let preset = || By::new().role(Role::ComboBox).label("Preset");
+    h.get(preset()).click();
+    h.run_steps(2);
+    h.get_by_label("Strong contrast").click();
+    h.run_steps(2);
+    assert_eq!(roll(&h, "curve").and_then(|v| v.as_str().map(str::to_string)).as_deref(), Some("strong-contrast"));
+    // A curve of the roll's own, kept as "mine".
+    h.state_mut().set(None, "curve", Some(toml::Value::String("0.3:0.4".into())));
+    h.state_mut().changed(None);
+    settle(&mut h);
+    h.get_by_label("Save…").click();
+    h.run_steps(2);
+    let name = h.get_all(By::new().role(Role::TextInput).label("Name")).next().unwrap();
+    name.focus();
+    name.type_text("mine");
+    h.run_steps(2);
+    h.get_by_label("Save").click();
+    h.run_steps(2);
+    let saved = plenka_roll::curves::CurvePresets::load(&file).unwrap();
+    assert_eq!(saved.get("mine").map(|c| c.text()).as_deref(), Some("0:0,0.3:0.4,1:1"));
+    // Chosen for frame 2: its points written, not its name.
+    h.state_mut().set(None, "curve", None);
+    h.state_mut().changed(None);
+    h.state_mut().selected = Some(1);
+    h.state_mut().panel.target = Target::Frame;
+    settle(&mut h);
+    h.get(preset()).click();
+    h.run_steps(2);
+    h.get_by_label("mine").click();
+    h.run_steps(2);
+    let n = h.state().frames[1].number;
+    assert_eq!(h.state().settings.frames[&n].get("curve").and_then(|v| v.as_str().map(str::to_string)).as_deref(), Some("0:0,0.3:0.4,1:1"));
+    settle(&mut h);
+    // Shown as "mine": removed from the user's curves.
+    h.get_by_label("Remove").click();
+    h.run_steps(2);
+    assert!(plenka_roll::curves::CurvePresets::load(&file).unwrap().list.is_empty());
+    // The roll's white point by its slider: auto unticked, the channels
+    // moved alike.
+    h.state_mut().panel.target = Target::Roll;
+    h.run_steps(2);
+    let ends = h.state().work.analysis.as_ref().unwrap().analysis.ends.clone();
+    h.get(By::new().role(Role::Slider).label("White point")).set_value_accesskit(2.0);
+    h.run_steps(2);
+    let values = |h: &Harness<'_, App>| -> Vec<f32> { roll(h, "white-point").expect("set").as_str().unwrap().split(',').map(|x| x.parse().unwrap()).collect() };
+    let v = values(&h);
+    let mean = v.iter().sum::<f32>() / 3.0;
+    assert!((mean - 2.0).abs() < 0.01, "{v:?}");
+    assert!((v[2] - v[0] - (ends[2].1 - ends[0].1)).abs() < 0.002, "{v:?} {ends:?}");
+    // A step of the wheel (or Page Up): 0.01 more on each.
+    h.state_mut().step_setting(None, "white-point", 1.0);
+    let w = values(&h);
+    assert!(w.iter().zip(&v).all(|(w, v)| (w - v - 0.01).abs() < 0.0015), "{w:?} {v:?}");
+    settle(&mut h);
+}
+
 /// A drag of the main button from `from` to `to`, in steps.
 fn drag(h: &mut Harness<'_, App>, from: egui::Pos2, to: egui::Pos2) {
     let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
@@ -813,6 +881,13 @@ fn shots() {
     settle(&mut h);
     shot(&mut h, "6f-curve-pick");
     h.key_press(egui::Key::Escape);
+    // The list of curves open: the classic ones, and one of the user's.
+    h.state_mut().curves.set("Soft S", &plenka_filmscan::curve::Curve::parse("0.2:0.16,0.8:0.86").unwrap()).unwrap();
+    h.get(By::new().role(Role::ComboBox).label("Preset")).click();
+    h.run_steps(3);
+    shot(&mut h, "6g-curve-presets");
+    h.get(By::new().role(Role::ComboBox).label("Preset")).click();
+    h.run_steps(2);
     h.state_mut().set(None, "curve", None);
     h.state_mut().changed(None);
     settle(&mut h);
@@ -933,6 +1008,12 @@ fn shots() {
     h.state_mut().start_pick(0, None);
     settle(&mut h);
     shot(&mut h, "18-fr-curve-pick");
+    h.key_press(egui::Key::Escape);
+    h.get(By::new().role(Role::ComboBox).label("Préréglage")).click();
+    h.run_steps(3);
+    shot(&mut h, "19-fr-curve-presets");
+    h.get(By::new().role(Role::ComboBox).label("Préréglage")).click();
+    h.run_steps(2);
     crate::i18n::set(crate::i18n::Lang::En);
 }
 

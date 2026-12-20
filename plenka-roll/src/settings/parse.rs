@@ -252,6 +252,7 @@ mod tests {
         assert!(parse_point("0.1,0.2").is_err() && parse_point("-1").is_err() && parse_point("x").is_err());
         assert_eq!(parse_curve("0.5:0.6").unwrap().text(), "0:0,0.5:0.6,1:1");
         assert!(parse_curve("none").unwrap().is_identity());
+        assert_eq!(parse_curve("matte").unwrap().text(), "0:0.08,0.25:0.27,0.75:0.76,1:0.96");
     }
 
     #[test]

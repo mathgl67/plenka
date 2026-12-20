@@ -360,7 +360,9 @@ pub struct ConvertArgs {
     /// Point curve on the positive's gray levels (0..1 as displayed), on
     /// the luminance so hues stay: x:y points, e.g. 0.25:0.2,0.75:0.8 for
     /// more contrast; the ends 0:0 and 1:1 unless given (0:0.05 lifts the
-    /// blacks). none: no curve. Not on DNG
+    /// blacks); or a classic one: linear, low-contrast, medium-contrast,
+    /// strong-contrast, matte, brighter, darker, open-shadows. none: no
+    /// curve. Not on DNG
     #[arg(long, value_name = "X:Y,…", value_parser = parse_curve, help_heading = "Tone")]
     pub curve: Option<plenka_filmscan::curve::Curve>,
     /// -1..1: color saturation, the colors' chroma scaled at constant hue

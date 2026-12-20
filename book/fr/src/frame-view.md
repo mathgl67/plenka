@@ -79,7 +79,10 @@ sont **auto** par défaut : mesurés sur le rouleau, une petite part de ses
 pixels écrêtée (**Écrêtage noir %**, **Écrêtage blanc %**). Décochez
 **auto** pour les régler : les valeurs mesurées restent, en densités du
 film au-dessus de son support (R, G, B en couleur), et peuvent être
-glissées.
+glissées. Le curseur au-dessus d'elles déplace tous les canaux d'autant
+(leur équilibre, la couleur qu'une pipette a rendue neutre, reste), comme
+la molette au-dessus de lui et <kbd>Page préc.</kbd>/<kbd>Page suiv.</kbd>
+une fois son nom cliqué ; déplacé en **auto**, il règle le point.
 
 **Pipette** prend la pipette : la vue s'ouvre sur le positif (la vue
 choisie, sinon la première) et attend un clic. Cliquez ce qui doit être
@@ -108,6 +111,19 @@ ternes. Un S (un point baissé dans les ombres, un relevé dans les hautes
 lumières) donne plus de contraste. Elle agit sur la luminance : les
 couleurs gardent leur teinte, et une couleur vive est retenue plutôt
 qu'écrêtée. **défaut** l'enlève.
+
+**Préréglage** part d'une courbe classique : Linéaire, Contraste faible,
+Contraste moyen, Contraste fort, Mat (noirs gris, blancs plus ternes), Plus
+clair, Plus sombre, Ombres ouvertes ; puis les vôtres. Il montre laquelle
+est la courbe, ou « personnalisée » une fois déplacée. **Enregistrer…**
+garde la courbe sous un nom à vous, pour tous les rouleaux ; **Retirer**
+oublie celle affichée. Vos courbes sont gardées dans votre dossier de
+configuration (`curves.toml` à côté de `recipes.toml`, voir
+[Exporter](export.md)) ; un rouleau garde les points de celle choisie, pas
+son nom, et se rend donc de même sur un autre ordinateur.
+
+![Les courbes au choix](images/19-fr-curve-presets.png)
+*Les courbes classiques, puis celles de l'utilisateur.*
 
 ## Négatif : le recadrage à la main
 

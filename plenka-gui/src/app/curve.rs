@@ -7,6 +7,18 @@
 use eframe::egui;
 use plenka_filmscan::curve::{Curve, MAX_POINTS};
 
+/// The classic curves' names as shown ([`plenka_filmscan::curve::PRESETS`]).
+pub(super) const NAMES: &[(&str, &str)] = &[
+    ("linear", "Linear"),
+    ("low-contrast", "Low contrast"),
+    ("medium-contrast", "Medium contrast"),
+    ("strong-contrast", "Strong contrast"),
+    ("matte", "Matte"),
+    ("brighter", "Brighter"),
+    ("darker", "Darker"),
+    ("open-shadows", "Open shadows"),
+];
+
 /// The histogram's bins.
 pub(super) const BINS: usize = 64;
 
@@ -197,6 +209,12 @@ mod tests {
         let mut p: Vec<(f32, f32)> = (0..MAX_POINTS).map(|k| (k as f32 / (MAX_POINTS - 1) as f32, 0.5)).collect();
         assert_eq!(press(&mut p, (0.03, 0.9), (0.001, 0.001)), None);
         assert_eq!(p.len(), MAX_POINTS);
+    }
+
+    #[test]
+    fn every_classic_curve_has_a_name() {
+        let ids: Vec<&str> = plenka_filmscan::curve::PRESETS.iter().map(|p| p.0).collect();
+        assert_eq!(ids, NAMES.iter().map(|n| n.0).collect::<Vec<_>>());
     }
 
     #[test]

@@ -548,6 +548,12 @@ fn points_and_curve_of_the_roll_and_a_frame() {
     // Frame 2 with a curve lifting the midtones; frame 1 as it was.
     run("crop = \"none\"\nrotate = 0\n[frames.2]\ncurve = \"0.5:0.7\"\n").unwrap();
     assert!(mean(2) > plain + 0.05 && (mean(1) - plain).abs() < 1e-6, "{} {} {plain}", mean(2), mean(1));
+    // A classic curve by its name, as its points.
+    let points = |n: u32| tiff::read(&positive(&d, &out, n)).unwrap().data;
+    run("crop = \"none\"\nrotate = 0\n[frames.2]\ncurve = \"0.25:0.15,0.75:0.86\"\n").unwrap();
+    let by_points = points(2);
+    run("crop = \"none\"\nrotate = 0\n[frames.2]\ncurve = \"strong-contrast\"\n").unwrap();
+    assert!(points(2) == by_points);
     // Frame 2's white point low (a thin density): brighter, the
     // exposure made 0.
     run("crop = \"none\"\nrotate = 0\n[frames.2]\nwhite-point = \"0.5,0.5,0.5\"\n").unwrap();

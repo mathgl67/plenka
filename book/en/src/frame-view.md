@@ -74,7 +74,10 @@ A negative's black and white points (in the settings' **Tone** group) are
 **auto** by default: measured on the roll, a small share of its pixels
 clipped (**Black clip %**, **White clip %**). Untick **auto** to set them:
 the values measured stay, as densities of the film above its base (R, G, B
-for color), and can be dragged.
+for color), and can be dragged. The slider above them moves every channel
+alike (their balance, the color a pick made neutral, stays), as do the
+mouse wheel over it and <kbd>Page Up</kbd>/<kbd>Page Down</kbd> once its
+name is clicked; moved while **auto**, it sets the point.
 
 **Pick** takes up the pipette: the frame view opens on the positive (the
 selected frame, else the first) and waits for a click. Click what should
@@ -101,6 +104,18 @@ blacks, lower the right one for dimmer whites. An S (a point lowered in
 the shadows, one raised in the highlights) gives more contrast. It acts on
 the luminance: colors keep their hue, and a bright color is held in rather
 than clipped. **reset** takes it away.
+
+**Preset** starts from a classic curve: Linear, Low contrast, Medium
+contrast, Strong contrast, Matte (gray blacks, dimmer whites), Brighter,
+Darker, Open shadows; then your own. It shows which one the curve is, or
+"custom" once moved. **Save…** keeps the curve under a name of yours, for
+any roll; **Remove** forgets the one shown. Your curves are kept in your
+configuration folder (`curves.toml` next to `recipes.toml`, see
+[Exporting](export.md)); a roll keeps the points of the one chosen, not
+its name, so it renders the same on another computer.
+
+![The curves to choose from](images/6g-curve-presets.png)
+*The classic curves, then the user's.*
 
 ## Negative: the crop by hand
 

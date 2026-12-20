@@ -65,11 +65,15 @@ pub(super) struct Panel {
     pub(super) texts: std::collections::BTreeMap<String, String>,
     /// The curve's point being dragged.
     pub(super) curve_drag: Option<usize>,
+    /// The name being typed to keep the curve as one of the user's (the
+    /// field open), and why it could not be.
+    pub(super) curve_name: Option<String>,
+    pub(super) curve_error: Option<String>,
 }
 
 impl Default for Panel {
     fn default() -> Panel {
-        Panel { target: Target::default(), active: "exposure", wheel: 0.0, scrolled: None, offset: 0.0, texts: Default::default(), curve_drag: None }
+        Panel { target: Target::default(), active: "exposure", wheel: 0.0, scrolled: None, offset: 0.0, texts: Default::default(), curve_drag: None, curve_name: None, curve_error: None }
     }
 }
 
@@ -214,6 +218,7 @@ pub(super) fn texts() -> Vec<&'static str> {
         _ => None,
     }));
     v.extend(GROUPS.iter().map(|g| g.1));
+    v.extend(super::curve::NAMES.iter().map(|n| n.1));
     v.extend(TURNS.iter().chain(&PAGES).map(|x| x.1));
     v.push(OWN);
     v
@@ -235,7 +240,7 @@ pub(super) fn label_of(key: &str) -> &'static str {
 
 /// Whether `key` is moved by steps (the keys, the wheel): a number.
 pub(super) fn stepped(key: &str) -> bool {
-    key == "exposure" || CONTROLS.iter().any(|c| c.key == key && matches!(c.kind, Kind::Number(..)))
+    key == "exposure" || CONTROLS.iter().any(|c| c.key == key && matches!(c.kind, Kind::Number(..) | Kind::Point(..)))
 }
 
 /// Settings that are a frame's own but not copied to another frame: the
@@ -396,9 +401,12 @@ impl App {
                     Some(n) => self.frames.iter().find(|f| f.number == n).and_then(|f| f.histogram.clone()),
                     None => super::curve::mean(&self.frames.iter().filter_map(|f| f.histogram.as_deref()).collect::<Vec<_>>()),
                 };
-                if let Some(new) = super::curve::editor(ui, &curve, hist.as_deref(), &mut self.panel.curve_drag, label, t(c.hint)) {
-                    *out = Some((frame.is_some() || !new.is_identity()).then(|| toml::Value::String(new.text())));
-                }
+                ui.vertical(|ui| {
+                    self.curve_presets(ui, &curve, frame, out);
+                    if let Some(new) = super::curve::editor(ui, &curve, hist.as_deref(), &mut self.panel.curve_drag, label, t(c.hint)) {
+                        *out = Some((frame.is_some() || !new.is_identity()).then(|| toml::Value::String(new.text())));
+                    }
+                });
             }
             Kind::Text(check, hint) => {
                 let tk = text_key(frame, c.key);
@@ -439,6 +447,19 @@ impl App {
                     self.start_pick(end, frame);
                 }
             });
+            // One slider for all channels: their mean, each moved alike.
+            let before = mean(&v);
+            let mut m = before;
+            let r = ui.scope(|ui| {
+                if set.is_none() && frame.is_none() {
+                    weak(ui);
+                }
+                pointer_slider(ui, slider(&mut m, point_range(end)).step_by(POINT_STEP as f64).fixed_decimals(3), label).on_hover_text(t(c.hint))
+            });
+            if r.inner.changed() {
+                v = shifted(&v, m - before);
+                moved = true;
+            }
             ui.horizontal(|ui| {
                 if set.is_none() && frame.is_none() {
                     weak(ui);
@@ -456,6 +477,101 @@ impl App {
         });
         if moved {
             *out = Some(Some(point_value(&v)));
+        }
+    }
+
+    /// The curves to choose from (the classic ones, then the user's), the
+    /// one shown matching `curve`; the current one kept under a name, or
+    /// the user's shown deleted. A choice sets `out`: a classic curve by
+    /// its name, the user's by its points.
+    fn curve_presets(&mut self, ui: &mut egui::Ui, curve: &plenka_filmscan::curve::Curve, frame: Option<u32>, out: &mut Option<Option<toml::Value>>) {
+        let classic = curve.name_of();
+        let mine = self.curves.name_of(curve).map(str::to_string);
+        let shown = match (classic, &mine) {
+            (Some(id), _) => super::curve::NAMES.iter().find(|n| n.0 == id).map_or(id.to_string(), |n| t(n.1).to_string()),
+            (None, Some(name)) => name.clone(),
+            (None, None) => tr!("custom").to_string(),
+        };
+        let mut chosen: Option<toml::Value> = None;
+        ui.horizontal(|ui| {
+            let label = ui.label(tr!("Preset"));
+            egui::ComboBox::from_id_salt(("curve-preset", frame))
+                .selected_text(shown)
+                .width(110.0)
+                // Tall enough for the classic curves and a few of the
+                // user's without scrolling.
+                .height(480.0)
+                .show_ui(ui, |ui| {
+                    for &(id, name) in super::curve::NAMES {
+                        if ui.selectable_label(classic == Some(id), t(name)).clicked() {
+                            chosen = Some(toml::Value::String(id.to_string()));
+                        }
+                    }
+                    if !self.curves.list.is_empty() {
+                        ui.separator();
+                    }
+                    for (name, c) in &self.curves.list {
+                        if ui.selectable_label(mine.as_deref() == Some(name), name).clicked() {
+                            chosen = Some(toml::Value::String(c.text()));
+                        }
+                    }
+                })
+                .response
+                .labelled_by(label.id)
+                .on_hover_text(tr!("Classic curves, and yours (kept in your configuration folder)"));
+        });
+        if let Some(v) = chosen {
+            let identity = v.as_str().is_some_and(|s| plenka_filmscan::curve::Curve::parse(s).is_ok_and(|c| c.is_identity()));
+            *out = Some((frame.is_some() || !identity).then_some(v));
+        }
+        ui.horizontal(|ui| {
+            if self.panel.curve_name.is_none() && ui.button(tr!("Save…")).on_hover_text(tr!("Keep this curve under a name, for any roll")).clicked() {
+                self.panel.curve_name = Some(mine.clone().unwrap_or_default());
+                self.panel.curve_error = None;
+            }
+            if let Some(name) = mine.as_deref().filter(|_| self.panel.curve_name.is_none())
+                && ui.button(tr!("Remove")).on_hover_text(tr!("Remove {} from your curves", name)).clicked()
+            {
+                self.curves.remove(name);
+                self.save_curves();
+            }
+        });
+        if let Some(mut name) = self.panel.curve_name.take() {
+            let mut keep = true;
+            ui.horizontal(|ui| {
+                let label = ui.label(tr!("Name"));
+                let r = ui.add(egui::TextEdit::singleline(&mut name).desired_width(100.0)).labelled_by(label.id);
+                let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                if ui.button(tr!("Save")).clicked() || enter {
+                    match self.curves.set(name.trim(), curve) {
+                        Ok(()) => {
+                            self.save_curves();
+                            keep = false;
+                        }
+                        Err(e) => self.panel.curve_error = Some(format!("{e:#}")),
+                    }
+                }
+                if ui.button(tr!("Cancel")).clicked() {
+                    keep = false;
+                }
+            });
+            if keep {
+                self.panel.curve_name = Some(name);
+                if let Some(e) = &self.panel.curve_error {
+                    notice::error(ui, e.clone());
+                }
+            } else {
+                self.panel.curve_error = None;
+            }
+        }
+    }
+
+    /// The user's curves written to their file, if they have one.
+    fn save_curves(&mut self) {
+        let Some(path) = self.curves_path.clone() else { return };
+        match self.curves.save(&path) {
+            Ok(()) => self.log.push(format!("saved {}", path.display())),
+            Err(e) => self.fail(format!("{e:#}")),
         }
     }
 
@@ -589,6 +705,7 @@ impl App {
         }
         match &CONTROLS.iter().find(|c| c.key == key)?.kind {
             Kind::Number(range, step, get) => Some((get(args), range.clone(), *step)),
+            Kind::Point(end, get) => Some((mean(&self.point_now(*end, get(args).as_deref(), n)), point_range(*end), POINT_STEP)),
             _ => None,
         }
     }
@@ -608,7 +725,15 @@ impl App {
         if new == v && own {
             return None;
         }
-        self.set(frame.map(|i| self.frames[i].number), key, Some(toml::Value::Float(round(new))));
+        let n = frame.map(|i| self.frames[i].number);
+        // A point: every channel moved alike, their balance kept.
+        if let Some(Kind::Point(end, get)) = CONTROLS.iter().find(|c| c.key == key).map(|c| &c.kind) {
+            let args = self.resolved.as_ref().ok().map(|r| n.and_then(|n| r.frames.get(&n)).unwrap_or(&r.roll).clone())?;
+            let now = self.point_now(*end, get(&args).as_deref(), n);
+            self.set(n, key, Some(point_value(&shifted(&now, new - v))));
+            return Some(new);
+        }
+        self.set(n, key, Some(toml::Value::Float(round(new))));
         Some(new)
     }
 
@@ -636,7 +761,7 @@ impl App {
                 self.panel.texts.remove(&text_key(None, c.key));
                 changed = Some(c.key);
             }
-            if matches!(c.kind, Kind::Number(..)) {
+            if matches!(c.kind, Kind::Number(..) | Kind::Point(..)) {
                 let steps = self.wheel_over(ui, label.rect.union(rect));
                 if steps != 0.0 && self.step_setting(None, c.key, steps).is_some() {
                     changed = Some(c.key);
@@ -929,7 +1054,7 @@ impl App {
                 self.set(Some(n), c.key, v);
                 changed = Some(c.key);
             }
-            if matches!(c.kind, Kind::Number(..)) {
+            if matches!(c.kind, Kind::Number(..) | Kind::Point(..)) {
                 let steps = self.wheel_over(ui, check.rect.union(rect));
                 if steps != 0.0 && self.step_setting(Some(i), c.key, steps).is_some() {
                     changed = Some(c.key);
@@ -1107,6 +1232,23 @@ impl App {
         self.panel.texts.retain(|k, _| !k.starts_with(&format!("{n}:")));
         self.setting_changed(measured.unwrap_or_default(), Some(i));
     }
+}
+
+/// The range of a black (`end` 0) or white (1) point's slider, density.
+fn point_range(end: usize) -> RangeInclusive<f32> {
+    if end == 0 { 0.0..=1.5 } else { 0.0..=3.5 }
+}
+
+/// A point's step for the keys and the wheel, density.
+const POINT_STEP: f32 = 0.01;
+
+fn mean(v: &[f32]) -> f32 {
+    v.iter().sum::<f32>() / v.len().max(1) as f32
+}
+
+/// Densities `v` each moved by `by`, within what a point takes.
+fn shifted(v: &[f32], by: f32) -> Vec<f32> {
+    v.iter().map(|x| (x + by).clamp(0.0, 4.0)).collect()
 }
 
 /// Densities as the setting has them: one, or r,g,b, to the thousandth.

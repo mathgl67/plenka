@@ -19,6 +19,7 @@
 //! - [`imageops`]: small image helpers.
 
 pub mod contact;
+pub mod curves;
 pub mod convert;
 pub mod device;
 pub mod files;

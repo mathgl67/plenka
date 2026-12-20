@@ -14,6 +14,18 @@ use rayon::prelude::*;
 /// Most points a curve has, its two ends included.
 pub const MAX_POINTS: usize = 16;
 
+/// The classic curves, by name (what `--curve` takes besides points).
+pub const PRESETS: &[(&str, &str)] = &[
+    ("linear", "0:0,1:1"),
+    ("low-contrast", "0.25:0.3,0.75:0.7"),
+    ("medium-contrast", "0.25:0.2,0.75:0.8"),
+    ("strong-contrast", "0.25:0.15,0.75:0.86"),
+    ("matte", "0:0.08,0.25:0.27,0.75:0.76,1:0.96"),
+    ("brighter", "0.5:0.6"),
+    ("darker", "0.5:0.4"),
+    ("open-shadows", "0.15:0.22,0.5:0.53"),
+];
+
 /// Points (x, y) in 0..1, x strictly rising, the first at x = 0 and the
 /// last at x = 1.
 #[derive(Debug, Clone, PartialEq)]
@@ -63,6 +75,13 @@ impl Curve {
         if s.is_empty() || s == "none" {
             return Ok(Curve::default());
         }
+        if let Some(c) = Curve::preset(s) {
+            return Ok(c);
+        }
+        if !s.contains(':') {
+            let names: Vec<&str> = PRESETS.iter().map(|p| p.0).collect();
+            return Err(format!("{s:?}: expected x:y points or one of {}", names.join(", ")));
+        }
         let mut points = Vec::new();
         for part in s.split(',') {
             let (x, y) = part.split_once(':').ok_or_else(|| format!("{part:?}: expected x:y"))?;
@@ -81,6 +100,16 @@ impl Curve {
             return Err("points closer than 0.01 apart".into());
         }
         Ok(Curve::new(&points))
+    }
+
+    /// The built-in curve called `name` ([`PRESETS`]).
+    pub fn preset(name: &str) -> Option<Curve> {
+        PRESETS.iter().find(|p| p.0 == name).and_then(|p| Curve::parse(p.1).ok())
+    }
+
+    /// The name of the built-in curve with these points, if one has.
+    pub fn name_of(&self) -> Option<&'static str> {
+        PRESETS.iter().find(|p| Curve::parse(p.1).as_ref() == Ok(self)).map(|p| p.0)
     }
 
     pub fn points(&self) -> &[(f32, f32)] {
@@ -238,6 +267,18 @@ mod tests {
         assert!(Curve::parse("0.5").is_err());
         assert!(Curve::parse("0.5:1.2").is_err());
         assert!(Curve::parse("0.5:0.4,0.505:0.5").is_err());
+    }
+
+    #[test]
+    fn presets_are_named_and_never_go_down() {
+        for &(name, _) in PRESETS {
+            let c = Curve::parse(name).unwrap();
+            assert_eq!(c.name_of(), Some(name));
+            assert!(c.lut(257).windows(2).all(|w| w[1] >= w[0] - 1e-6), "{name}");
+        }
+        assert!(Curve::parse("linear").unwrap().is_identity());
+        assert!(Curve::parse("strong").unwrap_err().contains("strong-contrast"));
+        assert_eq!(Curve::parse("0.3:0.4").unwrap().name_of(), None);
     }
 
     #[test]
