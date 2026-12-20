@@ -860,3 +860,40 @@ fn orientation_on_the_sample_rolls() {
     }
     eprintln!("all: {right}/{total}");
 }
+
+#[test]
+fn export_folders_are_emptied_only_inside_the_roll() {
+    let d = tmp_dir("clear-folder");
+    let roll = d.join("roll");
+    let write = |p: PathBuf| {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, b"x").unwrap();
+    };
+    write(roll.join("01.tiff"));
+    write(roll.join("jpeg/old-01.jpg"));
+    write(roll.join("jpeg/small/old-01.jpg"));
+    std::fs::create_dir_all(roll.join("tiff")).unwrap();
+    let (jpeg, tiff, dng) = (Recipe::new("jpeg", OutFormat::Jpeg), Recipe::new("tiff", OutFormat::Tiff), Recipe::new("dng", OutFormat::Dng));
+    // Only those that hold something: an empty or absent folder is not asked about.
+    assert_eq!(export_folders(&roll, &[&jpeg, &tiff, &dng]), [roll.join("jpeg")]);
+    let scans = [roll.join("01.tiff")];
+    assert_eq!(clear_folder(&roll, &roll.join("jpeg"), &scans).unwrap(), 2);
+    assert!(roll.join("jpeg").is_dir() && std::fs::read_dir(roll.join("jpeg")).unwrap().next().is_none());
+    // Refused, nothing removed: the roll itself, a folder out of it, one
+    // holding a scan or the roll's settings.
+    write(roll.join("jpeg/new.jpg"));
+    assert!(clear_folder(&roll, &roll, &scans).is_err());
+    assert!(clear_folder(&roll, &roll.join("jpeg/.."), &scans).is_err());
+    write(d.join("elsewhere/a.jpg"));
+    assert!(clear_folder(&roll, &d.join("elsewhere"), &scans).is_err());
+    write(roll.join("scans/02.tiff"));
+    assert!(clear_folder(&roll, &roll.join("scans"), &[roll.join("scans/02.tiff")]).is_err());
+    write(roll.join("old/plenka.toml"));
+    assert!(clear_folder(&roll, &roll.join("old"), &scans).is_err());
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(d.join("elsewhere"), roll.join("link")).unwrap();
+        assert!(clear_folder(&roll, &roll.join("link"), &scans).is_err());
+    }
+    assert!(d.join("elsewhere/a.jpg").exists() && roll.join("scans/02.tiff").exists() && roll.join("old/plenka.toml").exists() && roll.join("jpeg/new.jpg").exists());
+}

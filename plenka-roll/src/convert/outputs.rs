@@ -110,3 +110,57 @@ pub fn extra_path(positive: &Path, e: &Extra) -> PathBuf {
     let stem = positive.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     positive.with_file_name(format!("{stem}-{}.{}", e.long_edge, e.format.ext()))
 }
+
+/// The folders of `recipes` in the roll's folder `dir` that already hold
+/// something: an export by them would mix its files with the earlier ones.
+pub fn export_folders(dir: &Path, recipes: &[&Recipe]) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    for r in recipes {
+        let f = dir.join(&r.folder);
+        let used = std::fs::read_dir(&f).is_ok_and(|mut e| e.next().is_some());
+        if used && !out.contains(&f) {
+            out.push(f);
+        }
+    }
+    out
+}
+
+/// Files of the roll an export folder must not hold: they are not the
+/// export's.
+const ROLL_FILES: [&str; 3] = [crate::settings_file::FILE_NAME, crate::roll::FILE_NAME, ".plenka"];
+
+/// Empty `folder`, an export folder of the roll in `dir`, before an export
+/// writes into it again: the number of files removed. Refused, nothing
+/// removed, unless it lies inside the roll's folder (links followed), is
+/// not that folder, and holds none of `scans` nor the roll's settings,
+/// information or history.
+pub fn clear_folder(dir: &Path, folder: &Path, scans: &[PathBuf]) -> Result<usize> {
+    let refuse = |why: &str| anyhow::anyhow!("{}: not emptied, {why}", folder.display());
+    let root = dir.canonicalize().with_context(|| dir.display().to_string())?;
+    let target = folder.canonicalize().with_context(|| folder.display().to_string())?;
+    if target == root || !target.starts_with(&root) {
+        return Err(refuse("it is not a folder inside the roll's"));
+    }
+    if scans.iter().filter_map(|s| s.canonicalize().ok()).any(|s| s.starts_with(&target)) {
+        return Err(refuse("it holds scans of the roll"));
+    }
+    let mut files = 0;
+    let mut todo = vec![target.clone()];
+    while let Some(d) = todo.pop() {
+        for e in std::fs::read_dir(&d).with_context(|| d.display().to_string())? {
+            let e = e?;
+            if ROLL_FILES.iter().any(|n| e.file_name() == *n) {
+                return Err(refuse(&format!("it holds {}", e.path().display())));
+            }
+            // A link is removed, not followed.
+            if e.file_type()?.is_dir() {
+                todo.push(e.path());
+            } else {
+                files += 1;
+            }
+        }
+    }
+    std::fs::remove_dir_all(&target).with_context(|| format!("emptying {}", folder.display()))?;
+    std::fs::create_dir_all(&target).with_context(|| folder.display().to_string())?;
+    Ok(files)
+}

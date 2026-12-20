@@ -22,6 +22,13 @@ contact sheet. After an export, the report lists the files and the dusty
 frames, and a version of the settings is kept in the
 [history](information.md#history).
 
+When a recipe's folder already holds files (an earlier export), **Export
+positives** asks first: **Empty and export** empties these folders, then
+writes the positives, so that no file of the earlier export is left among
+the new ones (a frame removed since, a former name); **Cancel** leaves
+everything as it is. A folder holding the roll's scans or its
+`plenka.toml` is never emptied: the export stops and the report says why.
+
 ## Recipes
 
 The recipes are yours, not the roll's: every roll can use them. plenka
@@ -100,5 +107,5 @@ the `name` key of `plenka.toml`, and `--name` of `plenka convert` and
 `plenka scan-frames --convert`. A recipe with names of its own uses them
 instead.
 
-Positives exported before under other names stay as they are: the report
-says so, and they can be removed by hand.
+With `plenka convert`, positives exported before under other names stay
+as they are: the report says so, and they can be removed by hand.

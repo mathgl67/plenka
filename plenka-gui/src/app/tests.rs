@@ -669,6 +669,24 @@ fn export_by_recipes_with_a_contact_sheet() {
     let file = SettingsFile::load(&d.join(FILE_NAME)).unwrap();
     assert_eq!(file.roll.get("export").map(|v| v.to_string()), Some("[\"tiff\", \"recipe\"]".into()));
     assert_eq!(file.roll.get("contact-sheet").and_then(|v| v.as_bool()), Some(true));
+    // Exported again: asked first, as the folders hold the first export;
+    // cancelled, nothing touched.
+    std::fs::write(d.join("tiff/old.tiff"), b"x").unwrap();
+    h.get_by_label("Export positives").click();
+    h.run_steps(4);
+    h.get_by_label_contains("These folders already hold files");
+    h.get_by_label("Cancel").click();
+    h.run_steps(2);
+    assert!(h.state().replace.is_none() && h.query_by_label_contains("These folders already hold files").is_none());
+    assert!(d.join("tiff/old.tiff").exists());
+    // Emptied, then written again.
+    h.get_by_label("Export positives").click();
+    h.run_steps(4);
+    h.get_by_label("Empty and export").click();
+    wait(&mut h, "the export", |a| a.export.as_ref().is_some_and(|e| e.done.is_some()));
+    assert_eq!(h.state().export.as_ref().unwrap().done, Some(Ok(())));
+    assert!(!d.join("tiff/old.tiff").exists() && d.join("tiff/2026-06_01.tiff").exists() && d.join("r-01.tiff").exists());
+    assert!(h.state().log.iter().any(|l| l.starts_with("Emptied tiff: ")), "{:?}", h.state().log);
 }
 
 /// Pictures of the window, to look at: the roll in `PLENKA_GUI_ROLL`
@@ -807,6 +825,12 @@ fn shots() {
     h.run_steps(6);
     shot(&mut h, "14-fr-recipes");
     h.state_mut().recipes_window.open = false;
+    // Asked before an export empties the folders of an earlier one.
+    let roll_dir = h.state().dir.clone().unwrap();
+    h.state_mut().replace = Some(vec![roll_dir.join("tiff"), roll_dir.join("jpeg-1920")]);
+    h.run_steps(4);
+    shot(&mut h, "14b-fr-replace");
+    h.state_mut().replace = None;
     h.state_mut().view.open = true;
     h.state_mut().view.look = Default::default();
     h.state_mut().view.ring.open = true;

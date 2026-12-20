@@ -23,6 +23,14 @@ recette et la planche contact. Après un export, le rapport liste les
 fichiers et les vues poussiéreuses, et une version des réglages est gardée
 dans l'[historique](information.md#historique).
 
+Quand le dossier d'une recette contient déjà des fichiers (un export
+précédent), **Exporter les positifs** demande d'abord : **Vider et
+exporter** vide ces dossiers, puis écrit les positifs, si bien qu'aucun
+fichier de l'export précédent ne reste parmi les nouveaux (une vue retirée
+depuis, un ancien nom) ; **Annuler** laisse tout tel quel. Un dossier qui
+contient les scans du rouleau ou son `plenka.toml` n'est jamais vidé :
+l'export s'arrête et le rapport dit pourquoi.
+
 ## Recettes
 
 Les recettes sont les vôtres, pas celles du rouleau : tous les rouleaux
@@ -101,5 +109,6 @@ convient pas. C'est la clé `name` de `plenka.toml`, et `--name` de
 `plenka convert` et `plenka scan-frames --convert`. Une recette qui a ses
 propres noms les utilise à la place.
 
-Les positifs exportés avant sous d'autres noms restent tels quels : le
-rapport le signale, et on peut les retirer à la main.
+Avec `plenka convert`, les positifs exportés avant sous d'autres noms
+restent tels quels : le rapport le signale, et on peut les retirer à la
+main.

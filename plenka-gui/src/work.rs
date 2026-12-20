@@ -12,6 +12,7 @@ use plenka_roll::progress::{Cancelled, Event, Pass, Report};
 use plenka_roll::scanning;
 use plenka_roll::settings::{AreaMm, ColorSpaceArg, ConvertArgs, OutFormat, ScanFramesArgs};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex};
 
@@ -538,10 +539,17 @@ pub fn render(job: RenderJob, current: Arc<AtomicU64>, cache: Arc<AnalysisCache>
     });
 }
 
-/// Convert the roll to its positives, as `plenka convert` does.
-pub fn export(frames: Vec<RollFrame>, a: ConvertArgs, to: ToApp) {
+/// Convert the roll to its positives, as `plenka convert` does, after
+/// emptying the export folders `clear` of the roll in `dir`.
+pub fn export(frames: Vec<RollFrame>, a: ConvertArgs, clear: Vec<PathBuf>, dir: PathBuf, to: ToApp) {
     std::thread::spawn(move || {
-        let result = convert::convert_roll(&frames, &a, &to);
+        let scans: Vec<PathBuf> = frames.iter().flat_map(|f| std::iter::once(f.input.clone()).chain(f.ir.clone())).collect();
+        let emptied = clear.iter().try_for_each(|folder| {
+            let n = convert::clear_folder(&dir, folder, &scans)?;
+            to.line(format!("Emptied {}: {n} files removed", folder.strip_prefix(&dir).unwrap_or(folder).display()));
+            anyhow::Ok(())
+        });
+        let result = emptied.and_then(|()| convert::convert_roll(&frames, &a, &to));
         to.send(Msg::ExportDone(result.map_err(|e| format!("{e:#}"))));
     });
 }
@@ -770,7 +778,7 @@ mod tests {
         assert_eq!(sizes, [(6, [4096, 2048]), (2, [2048, 0]), (1, [0, 0])]);
         assert_eq!(big.levels[2][0].1.resolution(), [1250, 750]);
         // The positives, as `plenka convert` writes them.
-        export(frames.clone(), a, to);
+        export(frames.clone(), a, Vec::new(), PathBuf::new(), to);
         loop {
             if let Msg::ExportDone(r) = next(&rx) {
                 r.unwrap();

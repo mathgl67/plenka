@@ -125,6 +125,9 @@ pub struct App {
     /// The rolls opened, the latest first.
     recent: Vec<PathBuf>,
     export: Option<Export>,
+    /// The export folders that already hold files, asked about before an
+    /// export empties them.
+    replace: Option<Vec<PathBuf>>,
     /// The Settings tab's state: whose settings, the active one, texts
     /// being typed.
     panel: settings_panel::Panel,
@@ -172,6 +175,7 @@ impl App {
             columns: 1,
             log: Vec::new(),
             export: None,
+            replace: None,
             panel: settings_panel::Panel::default(),
             help: false,
             toast: None,
@@ -271,6 +275,57 @@ impl App {
         let chosen = self.recipes.chosen(&res.roll.export).map_err(|e| format!("{e:#}"))?;
         let scans: Vec<(u32, &Path)> = self.frames.iter().map(|f| (f.number, f.path.as_path())).collect();
         plenka_roll::convert::recipe_outputs(&scans, dir, &chosen, &res.roll, &roll).map_err(|e| format!("{e:#}"))
+    }
+
+    /// The folders of the roll's recipes that already hold files.
+    fn export_folders(&self) -> Vec<PathBuf> {
+        let (Ok(res), Some(dir)) = (&self.resolved, &self.dir) else { return Vec::new() };
+        let chosen = self.recipes.chosen(&res.roll.export).unwrap_or_default();
+        plenka_roll::convert::export_folders(dir, &chosen)
+    }
+
+    /// Export the roll, after emptying the folders `clear`.
+    fn start_export(&mut self, ctx: &egui::Context, clear: Vec<PathBuf>) {
+        // The settings and information exported, kept.
+        self.save();
+        let Some(dir) = self.dir.clone() else { return };
+        self.snapshot(&dir, false, "export");
+        let cancel = Arc::new(AtomicBool::new(false));
+        let roll = self.export_args().expect("resolved");
+        self.export = Some(Export { cancel: cancel.clone(), pass: Pass::Analysis, at: 0, count: self.frames.len(), done: None });
+        work::export(self.roll_frames(), roll, clear, dir, self.to_app(ctx, cancel));
+    }
+
+    /// Asks before an export empties folders that hold files.
+    fn replace_window(&mut self, ctx: &egui::Context) {
+        let Some(folders) = &self.replace else { return };
+        let dir = self.dir.clone().unwrap_or_default();
+        let mut answer = None;
+        let modal = egui::Modal::new(egui::Id::unique("replace-export")).show(ctx, |ui| {
+            ui.heading(tr!("Replace the export?"));
+            ui.label(tr!("These folders already hold files. They will be emptied, then the positives written again:"));
+            for f in folders {
+                ui.monospace(f.strip_prefix(&dir).unwrap_or(f).display().to_string());
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button(tr!("Empty and export")).clicked() {
+                    answer = Some(true);
+                }
+                if ui.button(tr!("Cancel")).clicked() {
+                    answer = Some(false);
+                }
+            });
+        });
+        if modal.should_close() && answer.is_none() {
+            answer = Some(false);
+        }
+        if let Some(yes) = answer {
+            let folders = self.replace.take().unwrap_or_default();
+            if yes {
+                self.start_export(ctx, folders);
+            }
+        }
     }
 
     /// The roll's settings for the export: the contact sheet (asked) at
@@ -478,16 +533,14 @@ impl App {
                     .on_hover_text(tr!("Write the positives by the roll's recipes, each into its folder, with the roll's information"))
                     .clicked()
                 {
-                    // The settings and information exported, kept.
-                    self.save();
-                    if let Some(dir) = self.dir.clone() {
-                        self.snapshot(&dir, false, "export");
+                    let folders = self.export_folders();
+                    if folders.is_empty() {
+                        self.start_export(ui.ctx(), folders);
+                    } else {
+                        self.replace = Some(folders);
                     }
-                    let cancel = Arc::new(AtomicBool::new(false));
-                    let roll = self.export_args().expect("resolved");
-                    self.export = Some(Export { cancel: cancel.clone(), pass: Pass::Analysis, at: 0, count: self.frames.len(), done: None });
-                    work::export(self.roll_frames(), roll, self.to_app(ui.ctx(), cancel));
                 }
+                self.replace_window(ui.ctx());
                 match self.export.as_ref().and_then(|e| e.done.as_ref()) {
                     Some(Ok(())) => {
                         ui.label(tr!("exported"));

@@ -325,7 +325,9 @@ a library (the GUI is to use it too).
   view's thread: the frame loaded once, rendered at the zoom's size or
   full size, the latest request replacing one waiting and stopping the
   one under way: `Superseded`, checked between the steps of
-  `convert::render` and `load_proxy`), `export` (`convert_roll`).
+  `convert::render` and `load_proxy`), `export` (`convert_roll`, after emptying the recipes'
+  folders that hold files, once asked: `App::replace_window`,
+  `convert::export_folders`, `clear_folder`).
   `measure_workers` measures fewer frames at once for large scans;
   `main` leaves a core out of rayon's pool for the interface. With
   `PLENKA_TRACE` set, the time of each render goes to stderr. Its test
