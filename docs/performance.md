@@ -393,3 +393,31 @@ the sheet 5.1 → 4.1 s; 12 Mpx color, grain and color noise 451 → 406 ms
 against the previous binary). The 3 x 3 mean takes running sums along
 whole rows and columns: taken only at the sampled pixels it would differ
 in the last bit, so it stays whole.
+
+## Step 5d: the graphics card where it is faster
+
+Step 5's table no longer holds: since the processor's filters were made
+faster (Step 6, the grain above), the card loses to the processor on most
+filters. 30 Mpx (`gpu_speed`, ms):
+
+| filter | processor, 20 threads | Nvidia | processor, 4 threads | Nvidia | Intel |
+|---|---:|---:|---:|---:|---:|
+| guided, r = 6 | 239 | 251 | 432 | 262 | 488 |
+| blur, σ = 2.5 | 26 | 113 | 51 | 121 | 148 |
+| deblur | 372 | 552 | 491 | 580 | 1031 |
+| grain and color noise | 1056 | 865 | 1567 | 972 | 1337 |
+
+The frame view on the 4x5 sheet (`stage_cache_timing`, deblur, grain,
+clarity, sharpen): the whole render 3.2 s on the processor against 4.4 s
+with the Nvidia card; with 4 threads 4.8 s against 5.6 s. The card made
+the screen slower. Keeping the data on the card between filters, which
+Step 5 left for later, would still pay a transfer each way for steps the
+processor now does as fast: not done.
+
+Instead, `Gpu::choose` times each filter on both (a 4 Mpx frame, the best
+of three each, in turn; about a second, when the interface first opens the
+card) and keeps the card only for the filters it runs at least a tenth
+faster (`Gpu::runs`; the others give None, and the processor works). On
+the development machine: none with 20 threads, on either card; the guided
+filter (grain) with 4 threads on the Nvidia card. The "?" menu says which
+(`accel::State::On`).

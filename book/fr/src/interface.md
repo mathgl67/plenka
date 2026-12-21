@@ -88,18 +88,22 @@ l'interface, jamais les vues.
 ## Accélération graphique
 
 Les filtres lents de la vue de l'image (déflouter, grain et bruit de
-couleur, netteté) passent sur la carte graphique quand il y en a une :
-Intel, AMD, Nvidia ou Apple, par Vulkan, Metal ou DirectX 12. Ses valeurs
-diffèrent de celles du processeur d'environ un millionième, ce qu'aucun
-écran ne montre. Une plaque 4x5 se rend en deux tiers du temps environ, en
-moitié moins sur un portable à quatre cœurs. L'export se fait toujours sur
-le processeur : les fichiers écrits restent les mêmes sur toute machine.
+couleur, netteté) peuvent passer sur la carte graphique quand il y en a
+une : Intel, AMD, Nvidia ou Apple, par Vulkan, Metal ou DirectX 12. Ses
+valeurs diffèrent de celles du processeur d'environ un millionième, ce
+qu'aucun écran ne montre. À la première ouverture de la carte, plenka
+chronomètre chaque filtre sur la carte et sur le processeur (environ une
+seconde) et ne garde la carte que pour ceux qu'elle fait plus vite : les
+filtres du processeur sont rapides, et sur un processeur à beaucoup de
+cœurs la carte n'en fait souvent aucun, alors que sur un portable à quatre
+cœurs elle prend le grain. L'export se fait toujours sur le processeur :
+les fichiers écrits restent les mêmes sur toute machine.
 
 **Accélération graphique**, dans le menu **?** : **Auto** utilise la carte
 si elle est utilisable, **Désactivée** laisse tout le travail au
 processeur. Le choix est gardé d'une fois sur l'autre. La ligne en dessous
-dit où se fait le travail : le nom de la carte, ou pourquoi c'est le
-processeur. Une carte logicielle (comme llvmpipe) n'est jamais utilisée,
+dit où se fait le travail : le nom de la carte et les filtres qu'elle
+fait, ou pourquoi c'est le processeur. Une carte logicielle (comme llvmpipe) n'est jamais utilisée,
 et si la carte échoue, le processeur reprend le travail. La variable
 d'environnement `PLENKA_GPU=0` désactive aussi la carte, et la fenêtre
 Performances montre le moteur de chaque étape (`cpu` ou `gpu`).

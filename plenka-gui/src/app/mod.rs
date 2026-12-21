@@ -948,6 +948,17 @@ pub(crate) fn gpu_state_text(state: &crate::accel::State) -> String {
         State::Off => tr!("The processor works").to_string(),
         State::Looking => tr!("Looking for a graphics card…").to_string(),
         State::NoneFound => tr!("No usable graphics card: the processor works").to_string(),
-        State::On(name) => tr!("In use: {}", name),
+        State::On(name, runs) if runs.is_empty() => tr!("{}: not faster than the processor here, which works", name),
+        State::On(name, runs) => {
+            let filters: Vec<String> = runs
+                .iter()
+                .map(|f| match *f {
+                    "guided" => tr!("grain").to_string(),
+                    "blur" => tr!("sharpening").to_string(),
+                    _ => tr!("deblur").to_string(),
+                })
+                .collect();
+            tr!("In use: {} ({})", name, filters.join(", "))
+        }
     }
 }

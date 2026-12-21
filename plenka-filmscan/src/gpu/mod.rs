@@ -18,6 +18,7 @@
 //! whose limits have no room for these filters.
 
 use crate::stop::Accel;
+use std::sync::atomic::{AtomicBool, Ordering};
 use wgpu::util::DeviceExt;
 
 /// The kernels, by entry point.
@@ -38,7 +39,15 @@ pub struct Gpu {
     /// Most pixels in a band (two values per pixel for the deblur's range).
     band: usize,
     name: String,
+    /// The filters it runs, by [`FILTERS`]: all until [`Gpu::choose`] has
+    /// kept those it runs faster than the processor.
+    runs: [AtomicBool; 3],
 }
+
+/// The filters the card may run, in the order of [`Gpu::runs`]: the guided
+/// filter (grain, color noise), the blur (sharpening), Richardson-Lucy
+/// (deblur).
+pub const FILTERS: [&str; 3] = ["guided", "blur", "deblur"];
 
 /// Whether an adapter is a real graphics card (not a software one, such as
 /// llvmpipe, slower than the processor's own filters) through Vulkan,
@@ -154,7 +163,7 @@ impl Gpu {
         if pollster::block_on(scope.pop()).is_some() {
             return None;
         }
-        Some(Gpu { device, queue, layout, pipes, dummy, band, name })
+        Some(Gpu { device, queue, layout, pipes, dummy, band, name, runs: [(); 3].map(|_| AtomicBool::new(true)) })
     }
 
     /// A graphics card of its own (the command line, the tests): the most
@@ -187,6 +196,42 @@ impl Gpu {
     /// The card's name.
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// Time each filter on the processor and on the card (a frame of 4 Mpx,
+    /// the best of three each, in turn), and keep the card for those it
+    /// runs at least a tenth faster. Since the processor's filters were
+    /// made fast, a processor of many cores often beats the card (the
+    /// transfers): the card then runs none. Takes about a second.
+    pub fn choose(&self) {
+        let (w, h) = (2048, 2048);
+        let frame = |seed: usize| -> Vec<f32> { (0..w * h).map(|i| 0.5 + 0.3 * (((i * 2654435761 + seed) % 1000) as f32 / 1000.0 - 0.5) + 0.2 * ((i % w) as f32 / w as f32)).collect() };
+        let (i, p) = (frame(1), frame(7));
+        let card = crate::stop::Stop::NEVER.with(Some(self as &dyn Accel));
+        let filters: [&dyn Fn(crate::stop::Stop); 3] = [
+            &|s| drop(crate::filter::guided_until(&i, &p, w, h, 6, 0.0004, s)),
+            &|s| drop(crate::sharpen::blur_until(&i, w, h, 2.5, s)),
+            &|s| { let _ = crate::deblur::deblur_until(&mut [i.clone()], w, h, 2800.0, 6.0, s); },
+        ];
+        let time = |f: &dyn Fn(crate::stop::Stop), s: crate::stop::Stop| {
+            let t = std::time::Instant::now();
+            f(s);
+            t.elapsed().as_secs_f64()
+        };
+        for (k, f) in filters.iter().enumerate() {
+            self.runs[k].store(true, Ordering::Relaxed);
+            let (mut cpu, mut gpu) = (f64::MAX, f64::MAX);
+            for _ in 0..3 {
+                cpu = cpu.min(time(*f, crate::stop::Stop::NEVER));
+                gpu = gpu.min(time(*f, card));
+            }
+            self.runs[k].store(gpu < 0.9 * cpu, Ordering::Relaxed);
+        }
+    }
+
+    /// The filters it runs ([`FILTERS`]' names).
+    pub fn runs(&self) -> Vec<&'static str> {
+        FILTERS.iter().zip(&self.runs).filter(|(_, r)| r.load(Ordering::Relaxed)).map(|(n, _)| *n).collect()
     }
 
     fn upload(&self, data: &[f32]) -> wgpu::Buffer {
@@ -269,6 +314,9 @@ impl Gpu {
 
 impl Accel for Gpu {
     fn guided(&self, guide: &[f32], src: &[f32], w: usize, h: usize, r: usize, eps: f32) -> Option<Vec<f32>> {
+        if !self.runs[0].load(Ordering::Relaxed) {
+            return None;
+        }
         self.by_bands(w, h, 2 * r, |b| {
             let rows = b.to - b.from;
             let n = w * rows;
@@ -294,6 +342,9 @@ impl Accel for Gpu {
     }
 
     fn blur(&self, v: &[f32], w: usize, h: usize, kernel: &[f32]) -> Option<Vec<f32>> {
+        if !self.runs[1].load(Ordering::Relaxed) {
+            return None;
+        }
         let r = kernel.len() / 2;
         self.by_bands(w, h, r, |b| {
             let rows = b.to - b.from;
@@ -308,6 +359,9 @@ impl Accel for Gpu {
     }
 
     fn richardson_lucy(&self, d: &[f32], lo: &[f32], hi: &[f32], w: usize, h: usize, kernel: &[f32], iterations: usize, max_ratio: f32, floor: f32) -> Option<Vec<f32>> {
+        if !self.runs[2].load(Ordering::Relaxed) {
+            return None;
+        }
         let r = kernel.len() / 2;
         // Each iteration reads two blurs further.
         self.by_bands(w, h, 2 * r * iterations, |b| {
@@ -403,6 +457,22 @@ mod tests {
         assert_eq!(b.iter().map(|b| b.core.clone()).collect::<Vec<_>>(), [0..20, 20..40, 40..60, 60..80, 80..100]);
         assert_eq!((b[0].from, b[0].to, b[1].from, b[4].to), (0, 25, 15, 100));
         assert!(bands(100, 15, 30).is_none());
+    }
+
+    /// The filters kept on the card (`choose`): those it runs faster than
+    /// the processor here, printed; a filter it does not run gives None
+    /// (the processor's then works).
+    #[test]
+    #[ignore]
+    fn the_card_keeps_what_it_runs_faster() {
+        let Some(g) = Gpu::open() else { return };
+        g.choose();
+        let runs = g.runs();
+        eprintln!("{}: runs {runs:?}", g.name());
+        let (w, h) = (64, 64);
+        let v = frame(w, h, 1);
+        assert_eq!(g.guided(&v, &v, w, h, 2, 0.01).is_some(), runs.contains(&"guided"));
+        assert_eq!(g.blur(&v, w, h, &[0.25, 0.5, 0.25]).is_some(), runs.contains(&"blur"));
     }
 
     /// The time of each filter on the processor and on the graphics card,

@@ -236,11 +236,16 @@ Five crates (Cargo workspace):
   bands with margins), `Gpu` an `stop::Accel`: a `Stop` carrying one
   (`Stop::with`, `Report::accel` in `plenka-roll`, `progress::stop_of`)
   has `filter::guided_until`, `sharpen::blur_until` and `deblur` run there
-  above `ACCEL_MIN_PIXELS`, None from it (an error) falls back to the
-  processor. Only the screen's reports give one: exports and the CLI stay
-  on the processor, byte-identical. `gpu_matches_cpu` (skipped without a
-  card; ~1e-6 of the processor's), `gpu_speed` (ignored);
-  `WGPU_POWER_PREF=low` picks the integrated card.
+  above `ACCEL_MIN_PIXELS`, None from it (an error, or a filter it does
+  not run) falls back to the processor. `Gpu::choose` (the GUI calls it
+  after `warm`) times each filter on both and keeps the card (`runs`,
+  `FILTERS`) only where it is a tenth faster: on the 20-core development
+  machine it runs none, with 4 threads the guided filter. Only the screen's
+  reports give one: exports and the CLI stay on the processor,
+  byte-identical. `gpu_matches_cpu` (skipped without a card; ~1e-6 of the
+  processor's), `gpu_speed` and `the_card_keeps_what_it_runs_faster`
+  (ignored; `--features gpu`); `WGPU_POWER_PREF=low` picks the integrated
+  card.
 - **`filter`:** the filters the others share: box mean, running
   min/max, guided filter, percentile, mask dilation and hole filling,
   rows in parallel (`par_rows`); columns summed down directly (box means

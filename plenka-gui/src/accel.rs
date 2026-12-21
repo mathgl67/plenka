@@ -36,8 +36,9 @@ pub enum State {
     Looking,
     /// No real graphics card (none, or a software one).
     NoneFound,
-    /// In use: its name.
-    On(String),
+    /// In use: its name, and the filters it runs faster than the processor
+    /// (`plenka_filmscan::gpu::FILTERS`' names; none: the processor works).
+    On(String, Vec<&'static str>),
 }
 
 /// `PLENKA_GPU=0` (or `off`, `false`) turns it off whatever the setting.
@@ -54,7 +55,9 @@ pub fn allow(on: bool) {
         std::thread::Builder::new()
             .name("plenka-gpu".into())
             .spawn(|| {
-                let gpu = GPU.get_or_init(|| plenka_filmscan::gpu::Gpu::open().filter(|g| g.warm()));
+                // Warmed, then each filter kept on the card only where it
+                // beats the processor here.
+                let gpu = GPU.get_or_init(|| plenka_filmscan::gpu::Gpu::open().filter(|g| g.warm()).inspect(|g| g.choose()));
                 if ALLOWED.load(Ordering::Relaxed) {
                     plenka_roll::perf::set_gpu(gpu.as_ref().map(|g| g.name().to_string()));
                 }
@@ -91,7 +94,7 @@ pub fn state() -> State {
     return match GPU.get() {
         None => State::Looking,
         Some(None) => State::NoneFound,
-        Some(Some(g)) => State::On(g.name().to_string()),
+        Some(Some(g)) => State::On(g.name().to_string(), g.runs()),
     };
     #[cfg(not(feature = "gpu"))]
     State::NotBuilt

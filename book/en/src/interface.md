@@ -82,17 +82,20 @@ between runs. The theme changes only the interface, never the frames.
 ## Graphics acceleration
 
 The frame view's slow filters (deblur, grain and color noise, sharpening)
-run on the graphics card when there is one: Intel, AMD, Nvidia or Apple,
-through Vulkan, Metal or DirectX 12. Its values differ from the
-processor's by about a millionth, which no screen shows. A 4x5 sheet
-renders in about two thirds of the time, half on a four-core laptop. The
-export always runs on the processor, so the files written stay the same
-on any machine.
+can run on the graphics card when there is one: Intel, AMD, Nvidia or
+Apple, through Vulkan, Metal or DirectX 12. Its values differ from the
+processor's by about a millionth, which no screen shows. When the card is
+first opened, plenka times each filter on the card and on the processor
+(about a second) and keeps the card only for those it runs faster: the
+processor's filters are fast, and on a processor with many cores the card
+often runs none of them, while on a four-core laptop it takes the grain.
+The export always runs on the processor, so the files written stay the
+same on any machine.
 
 **Graphics acceleration** in the **?** menu: **Auto** uses the card if
 there is a usable one, **Off** leaves all the work to the processor. The
 choice is kept between runs. The line under it says where the work runs:
-the card's name, or why the processor does it. A software card (such as
+the card's name and the filters it runs, or why the processor does it. A software card (such as
 llvmpipe) is never used, and if the card fails the processor takes the work
 over. The `PLENKA_GPU=0` environment variable also turns the card off, and
 the Performance window shows each stage's engine (`cpu` or `gpu`).

@@ -2292,3 +2292,13 @@ fn the_tone_ring_takes_exposure_and_contrast() {
     ring_rendered(&mut h);
     assert!((value(&h, Some(1), "exposure") - (e2 - 0.2)).abs() < 1e-3);
 }
+
+/// Where the slow filters run, in words: the filters the card runs faster,
+/// or none.
+#[test]
+fn the_graphics_card_says_what_it_runs() {
+    use crate::accel::State;
+    assert_eq!(gpu_state_text(&State::On("Card".into(), vec!["guided", "deblur"])), "In use: Card (grain, deblur)");
+    assert_eq!(gpu_state_text(&State::On("Card".into(), Vec::new())), "Card: not faster than the processor here, which works");
+    assert_eq!(gpu_state_text(&State::Off), "The processor works");
+}
