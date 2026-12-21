@@ -1801,6 +1801,12 @@ fn the_top_bar_the_report_and_broken_files() {
     assert!(!h.state().perf_stats_off);
     h.get_by_label("Clear").click();
     h.run_steps(4);
+    // Each kind of work stopped from there (whether under way or not).
+    for kind in ["measure", "preview", "view", "export", "ring"] {
+        let _ = h.state().stoppable(kind);
+        h.state_mut().stop_kind(kind);
+    }
+    h.run_steps(2);
     h.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::P);
     h.run_steps(2);
     assert!(!h.state().perf.open);

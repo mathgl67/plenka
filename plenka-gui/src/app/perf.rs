@@ -93,7 +93,7 @@ fn duration(ms: f64) -> String {
 
 impl App {
     /// Whether the work of `kind` can be stopped from here.
-    fn stoppable(&self, kind: &str) -> bool {
+    pub(super) fn stoppable(&self, kind: &str) -> bool {
         match kind {
             "measure" => self.measuring() > 0,
             "preview" => self.busy(),
@@ -104,7 +104,7 @@ impl App {
     }
 
     /// Stop the work of `kind`.
-    fn stop_kind(&mut self, kind: &str) {
+    pub(super) fn stop_kind(&mut self, kind: &str) {
         match kind {
             "measure" => self.stop_measuring(),
             "preview" => self.stop_previews(),
@@ -329,4 +329,16 @@ fn table(ui: &mut egui::Ui, records: &[Record]) {
             ui.end_row();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kinds_and_durations_for_a_person() {
+        let names: Vec<String> = ["measure", "preview", "view", "ring", "export", "", "other"].iter().map(|k| kind_name(k)).collect();
+        assert_eq!(names, ["measure", "preview", "frame view", "ring-around", "export", "-", "other"]);
+        assert_eq!((duration(42.4), duration(12_345.0)), ("42 ms".to_string(), "12.3 s".to_string()));
+    }
 }

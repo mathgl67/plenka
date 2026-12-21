@@ -197,6 +197,10 @@ mod tests {
         write_planes(Planes { data: &gray, width: w, height: h, dpi: 300 }, Encoding { format: OutFormat::Tiff, depth: 16, quality: 90, space: plenka_filmscan::color::Space::Srgb, compression: tiff::Compression::default() }, None, &d.join("gray16.tiff")).unwrap();
         let img = read("gray16.tiff");
         assert_eq!(img.color, ColorFormat::Gray16);
+        // A gray plane as it is (a preview's), 8-bit.
+        write_gray(&plenka_filmscan::frames::Gray { width: w, height: h, dpi: 100.0, data: ramp.clone() }, 8, &d.join("plain8.tiff")).unwrap();
+        let plain = read("plain8.tiff");
+        assert_eq!((plain.width, plain.height, plain.resolution, plain.data[11]), (4, 3, 100, 255));
         assert_eq!(u16::from_le_bytes([img.data[22], img.data[23]]), 65535);
 
         for (planes, name) in [(&gray, "gray.jpg"), (&rgb, "rgb.jpg")] {

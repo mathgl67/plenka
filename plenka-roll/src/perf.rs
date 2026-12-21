@@ -690,6 +690,19 @@ mod tests {
     }
 
     #[test]
+    fn records_go_to_the_folder_asked() {
+        let d = crate::testutil::tmp_dir("perf-write-to");
+        write_to(Some(&d));
+        assert_eq!(writing().as_deref(), Some(d.as_ref()));
+        within(None, || drop(stage("written", 0)));
+        write_to(None);
+        assert_eq!(writing(), None);
+        let (records, sessions) = read(std::slice::from_ref(&d.to_path_buf())).unwrap();
+        assert!(records.iter().any(|r| r.stage == "written"), "{records:?}");
+        assert_eq!(sessions.len(), 1);
+    }
+
+    #[test]
     fn statistics_files_have_a_header_and_old_ones_go() {
         let d = crate::testutil::tmp_dir("perf-files");
         std::fs::write(d.join("old.jsonl"), "").unwrap();
