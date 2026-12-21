@@ -1029,6 +1029,13 @@ fn options_that_do_not_apply_and_rolls_that_cannot_be() {
     assert!(format!("{e:#}").contains("infrared is 60x80, image 120x80"), "{e:#}");
     let e = convert_roll(&[frame("color.tiff", None), frame("gray.tiff", None)], &args(&[]), &Recorder::default()).unwrap_err();
     assert!(e.to_string().contains("a roll is all gray or all color"), "{e}");
+    // Frames measured at once: the first that fails, in the roll's order,
+    // is the error, reported after the frames before it.
+    std::fs::write(d.join("broken.tiff"), b"not a tiff").unwrap();
+    let rec = Recorder::default();
+    let e = convert_roll(&[frame("color.tiff", None), frame("broken.tiff", None), frame("gray.tiff", None)], &args(&[]), &rec).unwrap_err();
+    assert!(format!("{e:#}").contains("broken.tiff"), "{e:#}");
+    assert_eq!(*rec.frames.borrow(), [(crate::progress::Pass::Analysis, 0), (crate::progress::Pass::Analysis, 1)]);
     assert!(convert_roll(&[], &args(&[]), &Recorder::default()).unwrap_err().to_string().contains("nothing to convert"));
     let none: [Measured; 0] = [];
     assert!(analyse_roll(&[], &none, &args(&[]), &Recorder::default()).is_err());

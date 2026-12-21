@@ -9,6 +9,7 @@ use crate::perf;
 use crate::progress::Report;
 use crate::settings::{ConvertArgs, RollFilm, Rotate};
 use anyhow::{bail, Result};
+use std::path::Path;
 
 /// What the analysis pass measures on a frame: all the roll's analysis
 /// needs from it, small enough to keep for every frame of a roll.
@@ -149,6 +150,18 @@ pub fn frame_analysis<'a>(an: &'a plenka_filmscan::negative::Analysis, f: &RollF
         own.exposure = x;
     }
     std::borrow::Cow::Owned(own)
+}
+
+/// How many of the frames whose scans are `inputs` to measure at once, at
+/// most `limit`: a frame takes about ten times its scan's size while it is
+/// measured (2 GB for a 4x5 sheet in gray at 2800 dpi), within three
+/// quarters of the memory free now (6 GiB where it cannot be read), so
+/// large scans go fewer at a time.
+pub fn frames_at_once<'a>(inputs: impl IntoIterator<Item = &'a Path>, limit: usize) -> usize {
+    let largest = inputs.into_iter().filter_map(|p| std::fs::metadata(p).ok()).map(|m| m.len()).max().unwrap_or(0);
+    let memory = crate::perf::available_mb().map_or(6 << 30, |mb| (mb << 20) / 4 * 3);
+    let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
+    limit.min(cores).min((memory / (10 * largest).max(1)) as usize).max(1)
 }
 
 /// The slow part of [`analyse_roll`], kept between calls on the same

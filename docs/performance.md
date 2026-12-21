@@ -341,3 +341,13 @@ own sum. 135 roll of 6: analysis 580 → 117 ms, cues 53 → 5 ms a frame;
 `convert` with the defaults 6.1 → 5.3 s, heavy settings 8.5 → 7.8 s. Same
 outputs: the five sets above, and slides (`--film slide`, with `--restore`
 and `--adapt`) against the previous binary.
+
+`convert` measures three frames at once (`measure_roll`, as the interface
+does; `convert::frames_at_once` is the memory rule both use). Each frame's
+report lines are kept (`Kept`) and given in the roll's order after its
+`Event::Frame`, so the command line prints what it printed; the first frame
+that fails in that order is the error. More frames at once wait on the
+memory: the measuring pass of the 135 roll takes 2.5 s one at a time,
+1.9 s two, 1.7 s three, 1.8 s four, 2.2 s six. `convert` with the defaults
+5.3 → 5.0 s, heavy settings 7.8 → 7.5 s (the development machine is a
+laptop: times vary by a few tenths).

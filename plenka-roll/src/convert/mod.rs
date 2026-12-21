@@ -177,21 +177,94 @@ pub fn convert_roll_measured<M: std::borrow::Borrow<Measured>>(frames: &[RollFra
     Ok(dirt)
 }
 
-/// The analysis pass of [`convert_roll`]: each frame measured, in turn.
+/// How many frames the command line measures at once, at most: more wait
+/// on the memory (135 roll of 6, the measuring pass: 2.5 s one at a time,
+/// 1.9 s two, 1.7 s three, 1.8 s four, 2.2 s six).
+const MEASURED_AT_ONCE: usize = 3;
+
+/// The analysis pass of [`convert_roll`]: each frame measured, a few at
+/// once ([`frames_at_once`]); its report's lines given in the frames'
+/// order, each frame's after its [`Event::Frame`], as when measured in turn.
 fn measure_roll(frames: &[RollFrame], a: &ConvertArgs, r: &dyn Report) -> Result<Vec<Measured>> {
-    let mut measured: Vec<Measured> = Vec::with_capacity(frames.len());
-    for (i, f) in frames.iter().enumerate() {
-        frame_event(r, Pass::Analysis, i, frames.len(), f)?;
-        let job = perf::job("measure", Some(i));
-        let m = measure_frame(f, a, r);
-        job.outcome(&m);
-        let m = m?;
-        if measured.first().is_some_and(|first| first.samples.channels() != m.samples.channels()) {
-            bail!("{}: a roll is all gray or all color", f.input.display());
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    let at_once = frames_at_once(frames.iter().map(|f| f.input.as_path()), MEASURED_AT_ONCE).min(frames.len());
+    let stop = AtomicBool::new(false);
+    let next = AtomicUsize::new(0);
+    let (tx, rx) = std::sync::mpsc::channel::<(usize, Result<Measured>, Vec<String>)>();
+    std::thread::scope(|s| {
+        for _ in 0..at_once {
+            let tx = tx.clone();
+            let (stop, next) = (&stop, &next);
+            s.spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(f) = frames.get(i) else { break };
+                    let kept = Kept { lines: Default::default(), stop };
+                    let job = perf::job("measure", Some(i));
+                    let m = measure_frame(f, a, &kept);
+                    job.outcome(&m);
+                    drop(job);
+                    if tx.send((i, m, kept.lines.into_inner().unwrap_or_else(|e| e.into_inner()))).is_err() {
+                        break;
+                    }
+                }
+            });
         }
-        measured.push(m);
+        drop(tx);
+        let in_order = || -> Result<Vec<Measured>> {
+            let mut done = std::collections::BTreeMap::new();
+            let mut measured: Vec<Measured> = Vec::with_capacity(frames.len());
+            for (i, f) in frames.iter().enumerate() {
+                let (m, lines) = loop {
+                    if let Some(got) = done.remove(&i) {
+                        break got;
+                    }
+                    check(r)?;
+                    match rx.recv_timeout(std::time::Duration::from_millis(50)) {
+                        Ok((k, m, lines)) => {
+                            done.insert(k, (m, lines));
+                        }
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => bail!("the measuring stopped before frame {}", i + 1),
+                    }
+                };
+                frame_event(r, Pass::Analysis, i, frames.len(), f)?;
+                lines.into_iter().for_each(|l| r.line(l));
+                let m = m?;
+                if measured.first().is_some_and(|first| first.samples.channels() != m.samples.channels()) {
+                    bail!("{}: a roll is all gray or all color", f.input.display());
+                }
+                measured.push(m);
+            }
+            Ok(measured)
+        };
+        let result = in_order();
+        // The frames still under way stop (an error, or cancelled).
+        stop.store(true, Ordering::Relaxed);
+        result
+    })
+}
+
+/// A frame's report while it is measured with others: its lines kept, to
+/// be given in order; stopped with the others.
+struct Kept<'a> {
+    lines: std::sync::Mutex<Vec<String>>,
+    stop: &'a std::sync::atomic::AtomicBool,
+}
+
+impl Report for Kept<'_> {
+    fn event(&self, e: Event<'_>) {
+        // The measuring only reports lines.
+        self.lines.lock().unwrap_or_else(|e| e.into_inner()).push(e.to_string());
     }
-    Ok(measured)
+
+    fn cancelled(&self) -> bool {
+        self.stop.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn halt(&self) -> Option<&dyn crate::progress::Halt> {
+        Some(self.stop)
+    }
 }
 
 /// The contact sheet of a converted roll, when asked (`--contact`): what

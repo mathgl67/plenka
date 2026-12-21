@@ -114,19 +114,11 @@ fn workers(limit: usize) -> usize {
     std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, limit)
 }
 
-/// Memory for the frames measured at once: three quarters of what the
-/// system has free now (6 GiB where it cannot be read).
-fn measure_memory() -> u64 {
-    plenka_roll::perf::available_mb().map_or(6 << 30, |mb| (mb << 20) / 4 * 3)
-}
-
-/// How many of `frames` to measure at once: a frame takes about ten times
-/// its scan's size while it is measured (2 GB for a 4x5 sheet in gray at
-/// 2800 dpi), so large scans go fewer at a time, and fewer on a machine
-/// with little memory free.
+/// How many of `frames` to measure at once: at most three (the
+/// interface keeps a core), fewer for large scans or little memory free
+/// ([`convert::frames_at_once`]).
 fn measure_workers(frames: &[(usize, RollFrame, Option<convert::Known>)]) -> usize {
-    let largest = frames.iter().filter_map(|(_, f, _)| std::fs::metadata(&f.input).ok()).map(|m| m.len()).max().unwrap_or(0);
-    workers(3).min((measure_memory() / (10 * largest).max(1)).max(1) as usize)
+    convert::frames_at_once(frames.iter().map(|(_, f, _)| f.input.as_path()), 3)
 }
 
 /// The settings a preview is rendered with: the frame's, drawn in sRGB on
