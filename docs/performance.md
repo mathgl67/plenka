@@ -322,3 +322,10 @@ the Portra roll's first frame; the ignored `preview_speed`): 49 ms alone
 renders a roll's, 168 ms each but 22 ms a preview of wall time. The
 interface's medians (local 94, clarity 144 ms) are the previews sharing
 the processor, not one preview's cost.
+
+The frame view's pixels for the screen (`work::rgb_of`, `halve`, `tiles`)
+were made on one thread, as bytes copied again into `Color32`: now
+`Color32` directly, rows and tiles in parallel, the same pixels
+(`pixels_halved_and_tiled_as_before`). On a 40 Mpx frame: 382 → 67 ms,
+the halved levels about 200 → 56 ms. The proxy's planes are reduced in
+parallel (`Proxy::new`, `Proxy::reduced`).

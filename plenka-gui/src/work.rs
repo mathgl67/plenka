@@ -6,6 +6,7 @@
 //! back as [`Msg`]s; each job is stopped by its own flag or generation.
 
 use eframe::egui;
+use eframe::egui::Color32;
 use plenka_roll::convert::{self, AnalysisCache, Measured, Proxy, RollAnalysis, RollFrame};
 use plenka_epson::Scanner;
 use plenka_roll::perf;
@@ -214,23 +215,37 @@ fn preview(frame: &RollFrame, i: usize, m: &Measured, proxy: &Proxy, roll: &Roll
     let an = convert::frame_analysis(roll.of_frame(i), frame);
     let number = plenka_roll::files::frame_number(&frame.input, i);
     let out = convert::render(proxy.frame(proxy.picture(&fa, roll, m)), &an, roll.rotations[i], convert::Need::DISPLAY, &fa, number, r)?;
-    Ok((egui::ColorImage::from_rgb([out.width, out.height], &rgb(out)?), Orient::new(fa.mirror, roll.rotations[i])))
+    let (w, h) = (out.width, out.height);
+    Ok((egui::ColorImage::new([w, h], rgb(out)?), Orient::new(fa.mirror, roll.rotations[i])))
 }
 
-/// A rendered frame's pixels, 8-bit RGB.
-fn rgb(out: convert::Rendered) -> anyhow::Result<Vec<u8>> {
+/// A rendered frame's pixels.
+fn rgb(out: convert::Rendered) -> anyhow::Result<Vec<Color32>> {
     let _t = perf::stage("rgb", out.width * out.height);
     rgb_of(&out.planes.expect("rendered for the screen"))
 }
 
-/// Encoded planes (gray or color) as 8-bit RGB.
-fn rgb_of(planes: &[Vec<f32>]) -> anyhow::Result<Vec<u8>> {
+/// Pixels converted at once, a piece of the work for one thread.
+const CHUNK: usize = 1 << 14;
+
+/// Encoded planes (gray or color) as opaque pixels.
+fn rgb_of(planes: &[Vec<f32>]) -> anyhow::Result<Vec<Color32>> {
+    use rayon::prelude::*;
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-    Ok(match planes {
-        [g] => g.iter().flat_map(|&v| [byte(v); 3]).collect(),
-        [r, g, b] => r.iter().zip(g).zip(b).flat_map(|((&r, &g), &b)| [byte(r), byte(g), byte(b)]).collect(),
+    let n = match planes {
+        [g] | [g, _, _] => g.len(),
         _ => anyhow::bail!("{} planes", planes.len()),
-    })
+    };
+    let mut out = vec![Color32::BLACK; n];
+    out.par_chunks_mut(CHUNK).enumerate().for_each(|(k, px)| {
+        let at = k * CHUNK;
+        match planes {
+            [g] => px.iter_mut().zip(&g[at..]).for_each(|(p, &v)| *p = Color32::from_gray(byte(v))),
+            [r, g, b] => px.iter_mut().zip(&r[at..]).zip(&g[at..]).zip(&b[at..]).for_each(|(((p, &r), &g), &b)| *p = Color32::from_rgb(byte(r), byte(g), byte(b))),
+            _ => unreachable!("checked above"),
+        }
+    });
+    Ok(out)
 }
 
 /// Side of the tiles a full-size frame is cut into (textures have a
@@ -251,41 +266,42 @@ pub struct Detail {
     pub partial: bool,
 }
 
-/// `rgb` (`w` x `h`) halved, by 2 x 2 averages.
-fn halve(rgb: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize) {
+/// Opaque pixels `px` (`w` x `h`) halved, by 2 x 2 averages, rows in
+/// parallel.
+fn halve(px: &[Color32], w: usize, h: usize) -> (Vec<Color32>, usize, usize) {
+    use rayon::prelude::*;
     let (nw, nh) = (w.div_ceil(2), h.div_ceil(2));
-    let mut out = Vec::with_capacity(nw * nh * 3);
-    for y in 0..nh {
-        let (y0, y1) = (2 * y, (2 * y + 1).min(h - 1));
-        for x in 0..nw {
+    let mut out = vec![Color32::BLACK; nw * nh];
+    out.par_chunks_mut(nw).enumerate().for_each(|(y, row)| {
+        let (a, b) = (&px[2 * y * w..][..w], &px[(2 * y + 1).min(h - 1) * w..][..w]);
+        for (x, o) in row.iter_mut().enumerate() {
             let (x0, x1) = (2 * x, (2 * x + 1).min(w - 1));
-            for c in 0..3 {
-                let at = |x: usize, y: usize| rgb[(y * w + x) * 3 + c] as u32;
-                out.push(((at(x0, y0) + at(x1, y0) + at(x0, y1) + at(x1, y1) + 2) / 4) as u8);
-            }
+            let mean = |c: fn(&Color32) -> u8| ((c(&a[x0]) as u32 + c(&a[x1]) as u32 + c(&b[x0]) as u32 + c(&b[x1]) as u32 + 2) / 4) as u8;
+            *o = Color32::from_rgb(mean(Color32::r), mean(Color32::g), mean(Color32::b));
         }
-    }
+    });
     (out, nw, nh)
 }
 
-/// `rgb` (`w` x `h`) cut in tiles of [`TILE`] pixels.
-fn tiles(rgb: &[u8], w: usize, h: usize) -> Vec<([usize; 2], egui::ColorImage)> {
-    let mut out = Vec::new();
-    for y0 in (0..h).step_by(TILE) {
-        for x0 in (0..w).step_by(TILE) {
+/// Pixels `px` (`w` x `h`) cut in tiles of [`TILE`] pixels, in parallel.
+fn tiles(px: &[Color32], w: usize, h: usize) -> Vec<([usize; 2], egui::ColorImage)> {
+    use rayon::prelude::*;
+    let places: Vec<[usize; 2]> = (0..h).step_by(TILE).flat_map(|y0| (0..w).step_by(TILE).map(move |x0| [x0, y0])).collect();
+    places
+        .into_par_iter()
+        .map(|[x0, y0]| {
             let (tw, th) = (TILE.min(w - x0), TILE.min(h - y0));
-            let mut t = Vec::with_capacity(tw * th * 3);
+            let mut t = Vec::with_capacity(tw * th);
             for y in y0..y0 + th {
-                t.extend_from_slice(&rgb[(y * w + x0) * 3..(y * w + x0 + tw) * 3]);
+                t.extend_from_slice(&px[y * w + x0..y * w + x0 + tw]);
             }
-            out.push(([x0, y0], egui::ColorImage::from_rgb([tw, th], &t)));
-        }
-    }
-    out
+            ([x0, y0], egui::ColorImage::new([tw, th], t))
+        })
+        .collect()
 }
 
 impl Detail {
-    fn new(rgb: Vec<u8>, width: usize, height: usize, orient: Orient, smallest: usize) -> Detail {
+    fn new(rgb: Vec<Color32>, width: usize, height: usize, orient: Orient, smallest: usize) -> Detail {
         let _t = perf::stage("levels", width * height);
         let mut levels = vec![tiles(&rgb, width, height)];
         let (mut img, mut w, mut h) = (rgb, width, height);
@@ -559,7 +575,7 @@ fn view_render(r: ViewRequest, kept: &mut KeptFrames, asked: &Mutex<Asked>) -> O
             let parts = tiles_seen(ow, oh, seen, &r.have);
             let rendered = convert::render_parts(frame, (stages, source), &an, rotation, &fa, number, &parts, &report)?;
             let _t = perf::stage("rgb", parts.iter().map(|p| p.width * p.height).sum());
-            let tiles = parts.iter().zip(&rendered).map(|(p, planes)| Ok(([p.x, p.y], egui::ColorImage::from_rgb([p.width, p.height], &rgb_of(planes)?)))).collect::<anyhow::Result<_>>()?;
+            let tiles = parts.iter().zip(&rendered).map(|(p, planes)| Ok(([p.x, p.y], egui::ColorImage::new([p.width, p.height], rgb_of(planes)?)))).collect::<anyhow::Result<_>>()?;
             return Ok(Detail { width: ow, height: oh, orient, levels: vec![tiles], partial: true });
         }
         let out = convert::render_cached(proxy.frame(picture), Some((stages, source)), &an, rotation, convert::Need::DISPLAY, &fa, number, &report)?;
@@ -835,6 +851,47 @@ mod tests {
     use std::sync::mpsc::{channel, Receiver};
     use std::time::Duration;
 
+    /// The pixels for the screen as the serial code made them (8-bit RGB
+    /// converted, halved, cut in tiles), across chunks, odd sizes and both
+    /// plane counts.
+    #[test]
+    fn pixels_halved_and_tiled_as_before() {
+        let (w, h) = (2 * TILE + 37, TILE + 5);
+        let plane = |k: usize| -> Vec<f32> { (0..w * h).map(|i| ((i * (7 + k) % 1013) as f32 / 900.0) - 0.05).collect() };
+        let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        for planes in [vec![plane(0)], vec![plane(0), plane(1), plane(2)]] {
+            let old: Vec<u8> = match &planes[..] {
+                [g] => g.iter().flat_map(|&v| [byte(v); 3]).collect(),
+                [r, g, b] => r.iter().zip(g).zip(b).flat_map(|((&r, &g), &b)| [byte(r), byte(g), byte(b)]).collect(),
+                _ => unreachable!(),
+            };
+            let px = rgb_of(&planes).unwrap();
+            assert_eq!(egui::ColorImage::new([w, h], px.clone()), egui::ColorImage::from_rgb([w, h], &old));
+            // Halved as the old 2 x 2 means, on bytes.
+            let (nw, nh) = (w.div_ceil(2), h.div_ceil(2));
+            let mut halved = Vec::new();
+            for y in 0..nh {
+                let (y0, y1) = (2 * y, (2 * y + 1).min(h - 1));
+                for x in 0..nw {
+                    let (x0, x1) = (2 * x, (2 * x + 1).min(w - 1));
+                    for c in 0..3 {
+                        let at = |x: usize, y: usize| old[(y * w + x) * 3 + c] as u32;
+                        halved.push(((at(x0, y0) + at(x1, y0) + at(x0, y1) + at(x1, y1) + 2) / 4) as u8);
+                    }
+                }
+            }
+            let (half, hw, hh) = halve(&px, w, h);
+            assert_eq!((hw, hh), (nw, nh));
+            assert_eq!(egui::ColorImage::new([hw, hh], half), egui::ColorImage::from_rgb([nw, nh], &halved));
+            // Tiles: in order, each the rows of its place.
+            let t = tiles(&px, w, h);
+            assert_eq!(t.iter().map(|(at, _)| *at).collect::<Vec<_>>(), [[0, 0], [TILE, 0], [2 * TILE, 0], [0, TILE], [TILE, TILE], [2 * TILE, TILE]]);
+            let (at, last) = t.last().unwrap();
+            assert_eq!(last.resolution(), [37, 5]);
+            assert_eq!(last.pixels()[36 + 4 * 37], px[(at[1] + 4) * w + at[0] + 36]);
+        }
+    }
+
     /// `towards` takes a picture rendered one way to the same picture
     /// rendered another, as `convert::render` turns and mirrors: checked
     /// on a 3 x 2 plane, every pixel moved through the matrix.
@@ -992,7 +1049,7 @@ mod tests {
                 }
             }
         }
-        let big = Detail::new(vec![7; 5000 * 3000 * 3], 5000, 3000, Orient::default(), 800);
+        let big = Detail::new(vec![Color32::from_gray(7); 5000 * 3000], 5000, 3000, Orient::default(), 800);
         let sizes: Vec<_> = big.levels.iter().map(|l| (l.len(), l.last().unwrap().0)).collect();
         assert_eq!(sizes, [(6, [4096, 2048]), (2, [2048, 0]), (1, [0, 0])]);
         assert_eq!(big.levels[2][0].1.resolution(), [1250, 750]);

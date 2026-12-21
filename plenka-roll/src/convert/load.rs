@@ -169,7 +169,7 @@ impl Proxy {
         let (w, h) = (frame.img.width as usize, frame.img.height as usize);
         let _t = perf::stage("proxy", w * h);
         let (nw, nh) = plenka_filmscan::resize::fit(w, h, long_edge);
-        let planes = frame.planes.iter().map(|p| if (nw, nh) == (w, h) { p.clone() } else { plenka_filmscan::resize::resample(p, w, h, nw, nh) }).collect();
+        let planes = frame.planes.par_iter().map(|p| if (nw, nh) == (w, h) { p.clone() } else { plenka_filmscan::resize::resample(p, w, h, nw, nh) }).collect();
         Proxy { planes, width: nw, height: nh, full: (w, h), resolution: frame.img.resolution }
     }
 
@@ -181,7 +181,7 @@ impl Proxy {
             return self.clone();
         }
         let _t = perf::stage("reduce", self.width * self.height);
-        let planes = self.planes.iter().map(|p| plenka_filmscan::resize::resample(p, self.width, self.height, nw, nh)).collect();
+        let planes = self.planes.par_iter().map(|p| plenka_filmscan::resize::resample(p, self.width, self.height, nw, nh)).collect();
         Proxy { planes, width: nw, height: nh, ..*self }
     }
 
