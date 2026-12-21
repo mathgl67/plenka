@@ -368,14 +368,15 @@ pub(crate) fn guided_until(guide: &[f32], p: &[f32], w: usize, h: usize, r: usiz
     Ok((a, b, guide).into_par_iter().map(|(a, b, g)| a * g + b).collect())
 }
 
-/// The `q` quantile (0..1) of `samples`.
+/// The `q` quantile (0..1) of `samples`: the value of that rank in their
+/// total order (selected, not sorted: the same value).
 pub(crate) fn percentile(samples: &[f32], q: f64) -> f32 {
     let mut v = samples.to_vec();
     if v.is_empty() {
         return 0.0;
     }
-    v.sort_by(|a, b| a.total_cmp(b));
-    v[((v.len() - 1) as f64 * q).round() as usize]
+    let k = ((v.len() - 1) as f64 * q).round() as usize;
+    *v.select_nth_unstable_by(k, |a, b| a.total_cmp(b)).1
 }
 
 /// Inpaint masked pixels (mask != 0) from the outside in ("onion

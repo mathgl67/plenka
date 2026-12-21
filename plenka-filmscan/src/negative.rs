@@ -152,11 +152,13 @@ pub fn shoulder_rgb(rgb: [f32; 3], knee: f32, strength: f32) -> [f32; 3] {
 
 /// Log-average of luminance samples, ignoring the darkest and brightest 1%.
 fn log_average(samples: &[f32]) -> f32 {
-    let mut logs: Vec<f32> = samples.iter().map(|&v| v.max(1e-4).ln()).collect();
+    let mut logs: Vec<f32> = samples.par_iter().map(|&v| v.max(1e-4).ln()).collect();
     if logs.is_empty() {
         return 0.18;
     }
-    logs.sort_by(|a, b| a.total_cmp(b));
+    // Values equal in the total order are the same bits: any sort gives
+    // the same sequence, so the same sum.
+    logs.par_sort_unstable_by(|a, b| a.total_cmp(b));
     let cut = logs.len() / 100;
     let kept = &logs[cut..logs.len() - cut];
     (kept.iter().map(|&v| v as f64).sum::<f64>() / kept.len().max(1) as f64).exp() as f32
@@ -226,6 +228,29 @@ fn hist_percentile(hist: &[u64], pct: f64, lo: f32, hi: f32) -> f32 {
         }
     }
     hi
+}
+
+/// Counts of `bins` bins over `0..len`: `bin(i)` is the bin of item `i`, or
+/// None to leave it out (counts, the same in any order: in parallel).
+fn histogram(len: usize, bins: usize, bin: impl Fn(usize) -> Option<usize> + Sync) -> Vec<u64> {
+    (0..len)
+        .into_par_iter()
+        .fold(
+            || vec![0u64; bins],
+            |mut h, i| {
+                if let Some(b) = bin(i) {
+                    h[b] += 1;
+                }
+                h
+            },
+        )
+        .reduce(
+            || vec![0u64; bins],
+            |mut a, b| {
+                a.iter_mut().zip(&b).for_each(|(a, b)| *a += b);
+                a
+            },
+        )
 }
 
 /// Film base estimate: the brightest transmission that is not open or
@@ -392,11 +417,11 @@ impl Collector {
                 })
                 .collect(),
         };
-        let dens: Vec<Vec<f32>> = (0..ch).map(|c| self.samples[c].iter().map(|&t| density(t, bases[c])).collect()).collect();
+        let dens: Vec<Vec<f32>> = (0..ch).map(|c| self.samples[c].par_iter().map(|&t| density(t, bases[c])).collect()).collect();
         // Faded film: each layer's densities matched to green's first.
         let curves = (restore > 0.0).then(|| fade_curves(&self.percentiles(0..dens[0].len(), 1, |t, c| density(t, bases[c])), 1, restore));
         let curved: Vec<Vec<f32>> = match &curves {
-            Some(k) => (0..ch).map(|c| dens[c].iter().map(|&d| curve(&k[c], d)).collect()).collect(),
+            Some(k) => (0..ch).map(|c| dens[c].par_iter().map(|&d| curve(&k[c], d)).collect()).collect(),
             None => Vec::new(),
         };
         let measured = if curves.is_some() { &curved } else { &dens };
@@ -436,7 +461,7 @@ impl Collector {
 
     /// The samples' linear luminances.
     fn luminances(&self, range: std::ops::Range<usize>) -> Vec<f32> {
-        range.map(|i| luminance(|c| self.samples[c][i], self.channels)).collect()
+        range.into_par_iter().map(|i| luminance(|c| self.samples[c][i], self.channels)).collect()
     }
 
     /// Per channel, the [`RESTORE_KNOTS`] percentiles of the densities
@@ -444,21 +469,33 @@ impl Collector {
     /// measurable in every channel: first all of them, then (a few times)
     /// those the curves so far bring within [`RESTORE_NEAR`] of the
     /// `reference` layer, so that strongly colored subjects do not vote.
-    fn percentiles(&self, range: std::ops::Range<usize>, reference: usize, q: impl Fn(f32, usize) -> f32) -> Vec<Vec<f32>> {
+    fn percentiles(&self, range: std::ops::Range<usize>, reference: usize, q: impl Fn(f32, usize) -> f32 + Sync) -> Vec<Vec<f32>> {
         let ch = self.channels;
-        let reliable: Vec<usize> = range.filter(|&i| (0..ch).all(|c| self.samples[c][i] >= MIN_T)).collect();
+        let reliable: Vec<usize> = range.into_par_iter().filter(|&i| (0..ch).all(|c| self.samples[c][i] >= MIN_T)).collect();
         let qs = |i: usize| -> Vec<f32> { (0..ch).map(|c| q(self.samples[c][i], c)).collect() };
-        let measure = |near: &dyn Fn(&[f32]) -> bool| -> (Vec<Vec<f32>>, usize) {
+        let measure = |near: &(dyn Fn(&[f32]) -> bool + Sync)| -> (Vec<Vec<f32>>, usize) {
             let bin = |d: f32| ((d.clamp(0.0, MAX_D) / MAX_D) * (BINS - 1) as f32) as usize;
-            let mut hists = vec![vec![0u64; BINS]; ch];
-            let mut n = 0;
-            for &i in &reliable {
-                let v = qs(i);
-                if near(&v) {
-                    n += 1;
-                    v.iter().zip(&mut hists).for_each(|(&d, h)| h[bin(d)] += 1);
-                }
-            }
+            // Counts, the same in any order: in parallel.
+            let (hists, n) = reliable
+                .par_iter()
+                .fold(
+                    || (vec![vec![0u64; BINS]; ch], 0usize),
+                    |(mut hists, n), &i| {
+                        let v = qs(i);
+                        if !near(&v) {
+                            return (hists, n);
+                        }
+                        v.iter().zip(&mut hists).for_each(|(&d, h)| h[bin(d)] += 1);
+                        (hists, n + 1)
+                    },
+                )
+                .reduce(
+                    || (vec![vec![0u64; BINS]; ch], 0),
+                    |(mut a, na), (b, nb)| {
+                        a.iter_mut().zip(&b).for_each(|(a, b)| a.iter_mut().zip(b).for_each(|(a, b)| *a += b));
+                        (a, na + nb)
+                    },
+                );
             (hists.iter().map(|h| RESTORE_KNOTS.iter().map(|&k| hist_percentile(h, k, 0.0, MAX_D)).collect()).collect(), n)
         };
         let (mut pct, _) = measure(&|_| true);
@@ -693,10 +730,7 @@ fn ends_of(dens: &[Vec<f32>], samples: &[Vec<f32>], p: &BwParams) -> Vec<(f32, f
         return neutral_ends(dens, samples, p);
     }
     let bin = |d: f32| ((d / MAX_D) * (BINS - 1) as f32) as usize;
-    let mut hist = vec![0u64; BINS];
-    for &d in &dens[0] {
-        hist[bin(d)] += 1;
-    }
+    let hist = histogram(dens[0].len(), BINS, |i| Some(bin(dens[0][i])));
     let d_black = hist_percentile(&hist, p.black_clip, 0.0, MAX_D);
     vec![(d_black, hist_percentile(&hist, 1.0 - p.white_clip, 0.0, MAX_D).max(d_black + 0.01))]
 }
@@ -709,17 +743,16 @@ fn neutral_ends(dens: &[Vec<f32>], t: &[Vec<f32>], p: &BwParams) -> Vec<(f32, f3
     let ch = dens.len();
     let n = dens[0].len();
     let reliable = |i: usize| (0..ch).all(|c| t[c][i] >= MIN_T);
-    let mean_d = |i: usize| dens.iter().map(|d| d[i]).sum::<f32>() / ch as f32;
+    // Each measurable sample's mean density, in parallel.
+    let means: Vec<Option<f32>> = (0..n).into_par_iter().map(|i| reliable(i).then(|| dens.iter().map(|d| d[i]).sum::<f32>() / ch as f32)).collect();
     let bin = |d: f32| ((d / MAX_D) * (BINS - 1) as f32) as usize;
-    let mut hist = vec![0u64; BINS];
-    for i in (0..n).filter(|&i| reliable(i)) {
-        hist[bin(mean_d(i))] += 1;
-    }
+    let hist = histogram(n, BINS, |i| means[i].map(bin));
     let lo = hist_percentile(&hist, p.black_clip.max(0.002), 0.0, MAX_D);
     let hi = hist_percentile(&hist, 1.0 - p.white_clip.max(0.002), 0.0, MAX_D);
+    // The sums in the samples' order.
     let (mut sb, mut sw, mut nb, mut nw) = (vec![0f64; ch], vec![0f64; ch], 0usize, 0usize);
-    for i in (0..n).filter(|&i| reliable(i)) {
-        let m = mean_d(i);
+    for (i, m) in means.iter().enumerate() {
+        let Some(m) = *m else { continue };
         if m <= lo {
             nb += 1;
             (0..ch).for_each(|c| sb[c] += dens[c][i] as f64);
@@ -752,16 +785,17 @@ fn midtone_gammas(dens: &[Vec<f32>], t: &[Vec<f32>], ends: &[(f32, f32)], gammas
     let mut share = 0.0;
     for _ in 0..4 {
         let lv = |c: usize, i: usize, g: &[f32]| (dens[c][i] - ends[c].1) / g[c];
+        // Which samples vote, in parallel; their sums in their order.
+        let votes: Vec<bool> = (0..dens[1].len())
+            .into_par_iter()
+            .map(|i| {
+                let l = lv(1, i, &g);
+                !(l < lo || l > hi || !(0..3).all(|c| t[c][i] >= MIN_T)) && !((lv(0, i, &g) - l).abs() > 0.1 || (lv(2, i, &g) - l).abs() > 0.1)
+            })
+            .collect();
         let mut sum = [0f64; 3];
         let mut n = 0usize;
-        for i in 0..dens[1].len() {
-            let l = lv(1, i, &g);
-            if l < lo || l > hi || !(0..3).all(|c| t[c][i] >= MIN_T) {
-                continue;
-            }
-            if (lv(0, i, &g) - l).abs() > 0.1 || (lv(2, i, &g) - l).abs() > 0.1 {
-                continue;
-            }
+        for i in (0..dens[1].len()).filter(|&i| votes[i]) {
             n += 1;
             for c in 0..3 {
                 sum[c] += (dens[c][i] - ends[c].1) as f64;
@@ -808,11 +842,7 @@ impl Analysis {
     /// Scene-linear luminance of samples given as densities per channel.
     fn luminance(&self, dens: &[Vec<f32>]) -> Vec<f32> {
         let ch = dens.len();
-        (0..dens[0].len())
-            .map(|i| {
-                luminance(|c| self.linear(c, self.curved(c, dens[c][i])), ch)
-            })
-            .collect()
+        (0..dens[0].len()).into_par_iter().map(|i| luminance(|c| self.linear(c, self.curved(c, dens[c][i])), ch)).collect()
     }
 
     /// Density `d` of channel `c` through its restoration curve.
@@ -835,7 +865,7 @@ impl Analysis {
     /// Restored slides: the linear luminances of `samples` in `range`.
     fn slide_luminances(&self, samples: &[Vec<f32>], range: std::ops::Range<usize>) -> Vec<f32> {
         let ch = samples.len();
-        range.map(|i| luminance(|c| self.slide_scene(c, samples[c][i]), ch)).collect()
+        range.into_par_iter().map(|i| luminance(|c| self.slide_scene(c, samples[c][i]), ch)).collect()
     }
 
     /// Restored slide: the scene's light of transmission `t` of channel `c`.

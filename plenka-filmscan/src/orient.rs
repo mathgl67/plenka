@@ -18,6 +18,8 @@
 //! leaves each frame to itself. Measured on the sample rolls (52 frames):
 //! 47 right, against 34 when only brightness and left or right counted.
 
+use rayon::prelude::*;
+
 /// A side of the frame, as scanned and mirrored (`--mirror`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
@@ -97,8 +99,10 @@ pub fn side_cues(planes: &[&[f32]], w: usize, h: usize) -> Sides {
         return Sides::default();
     }
     let step = (block / 8).max(1);
+    // Each block's own sum, blocks in parallel.
     let grid = |p: &[f32]| -> Vec<f64> {
         (0..gw * gh)
+            .into_par_iter()
             .map(|i| {
                 let (x0, y0) = (i % gw * block, i / gw * block);
                 let (mut sum, mut n) = (0.0, 0usize);
@@ -112,7 +116,7 @@ pub fn side_cues(planes: &[&[f32]], w: usize, h: usize) -> Sides {
             })
             .collect()
     };
-    let dens: Vec<Vec<f64>> = planes.iter().map(|p| grid(p)).collect();
+    let dens: Vec<Vec<f64>> = planes.par_iter().map(|p| grid(p)).collect();
     let lum: Vec<f64> = (0..gw * gh).map(|i| dens.iter().map(|d| d[i]).sum::<f64>() / dens.len() as f64).collect();
     let in_band = |side: usize, x: usize, y: usize| {
         let (fx, fy) = (x as f64 / gw as f64, y as f64 / gh as f64);

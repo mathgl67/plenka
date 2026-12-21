@@ -329,3 +329,15 @@ were made on one thread, as bytes copied again into `Color32`: now
 (`pixels_halved_and_tiled_as_before`). On a 40 Mpx frame: 382 → 67 ms,
 the halved levels about 200 → 56 ms. The proxy's planes are reduced in
 parallel (`Proxy::new`, `Proxy::reduced`).
+
+The roll's analysis (`Collector::analyze`) ran on one thread: densities,
+luminances and the samples that vote now in parallel, the histograms
+counted in pieces (`negative::histogram`), the float sums still in the
+samples' order; the log average's sort in parallel (values equal in the
+total order are the same bits: any sort, the same sum), and
+`filter::percentile` selects instead of sorting (the same value). The
+orientation cues' grid (`orient::side_cues`): blocks in parallel, each its
+own sum. 135 roll of 6: analysis 580 → 117 ms, cues 53 → 5 ms a frame;
+`convert` with the defaults 6.1 → 5.3 s, heavy settings 8.5 → 7.8 s. Same
+outputs: the five sets above, and slides (`--film slide`, with `--restore`
+and `--adapt`) against the previous binary.
