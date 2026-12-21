@@ -1343,4 +1343,32 @@ fn preview_speed() {
         let rows = crate::perf::summary(&crate::perf::recent().into_iter().filter(|r| r.kind == "test-preview").collect::<Vec<_>>());
         eprintln!("{what} (long edge {} px): {per:.1} ms a preview, wall\n{}", proxy.long_edge(), crate::perf::summary_text(&rows));
     }
+    // A roll of 24 previews on `k` threads taking the next one, as the
+    // interface renders them, the first alone before them or not: when the
+    // first (the frame selected), the eighth (a light table's first row or
+    // two) and the last are shown.
+    for (alone, k) in [(false, 1usize), (false, 2), (false, 3), (false, 4), (false, 6), (false, 8), (true, 4), (true, 6), (true, 8)] {
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let done = std::sync::Mutex::new(Vec::new());
+        let start = std::time::Instant::now();
+        if alone {
+            next.store(1, std::sync::atomic::Ordering::Relaxed);
+            one();
+            done.lock().unwrap().push(start.elapsed().as_secs_f64() * 1e3);
+        }
+        std::thread::scope(|s| {
+            for _ in 0..k {
+                s.spawn(|| {
+                    while next.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 24 {
+                        one();
+                        done.lock().unwrap().push(start.elapsed().as_secs_f64() * 1e3);
+                    }
+                });
+            }
+        });
+        let mut t = done.into_inner().unwrap();
+        t.sort_by(f64::total_cmp);
+        let how = if alone { "the first alone, then " } else { "" };
+        eprintln!("24 previews, {how}{k} at once: first {:.0} ms, eighth {:.0} ms, last {:.0} ms", t[0], t[7], t[23]);
+    }
 }

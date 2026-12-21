@@ -369,3 +369,12 @@ The writers interleaved the planes pixel by pixel through rayon's
 `flat_map_iter`, a collect of unknown size: now a buffer of known size
 filled in pieces (`output::interleaved`), for TIFF (8 and 16 bits, gray and
 color), JPEG and DNG. write-tiff 144 → 132 ms a 135 frame. Same files.
+
+How many previews to render at once (`preview_speed` simulates a roll of
+24 on `k` threads taking the next one): one at a time, the first is shown
+in 50 ms but the last in 1.1 s; eight at once (as the interface did), the
+first in 150 ms, the eighth in 300, the last in 610; four, 90, 270 and
+670. The interface now renders the first (the frame selected, else the
+first seen) alone with every core, then four at once
+(`work::PREVIEWS_AT_ONCE`): the first in 50 ms, the eighth in 260, the
+last in 670 (times vary by a tenth from run to run).

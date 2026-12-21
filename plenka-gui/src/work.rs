@@ -108,6 +108,12 @@ impl Report for Quiet {
     fn event(&self, _: Event<'_>) {}
 }
 
+/// The previews rendered at once after the first: more share the
+/// processor for little (24 previews of 800 px: the first alone then 4 at
+/// once, the first shown in 50 ms, the eighth in 260, the last in 670;
+/// 8 at once from the start: 150, 300 and 610 ms).
+const PREVIEWS_AT_ONCE: usize = 4;
+
 /// How many frames to work on at once (each one's work is parallel
 /// within).
 fn workers(limit: usize) -> usize {
@@ -720,30 +726,42 @@ pub fn render(job: RenderJob, current: Arc<AtomicU64>, cache: Arc<AnalysisCache>
         to.send(Msg::Analysis { generation, analysis: roll.clone() });
         let mut todo: Vec<usize> = (0..items.len()).filter(|&k| only.is_none_or(|i| items[k].index == i)).collect();
         todo.sort_by_key(|&k| first.iter().position(|&i| i == items[k].index).unwrap_or(usize::MAX));
-        let next = AtomicUsize::new(0);
-        std::thread::scope(|s| {
-            for _ in 0..workers(8) {
-                s.spawn(|| {
-                    loop {
-                        let n = next.fetch_add(1, Ordering::Relaxed);
-                        if n >= todo.len() || current.load(Ordering::Relaxed) != generation {
-                            break;
-                        }
-                        let k = todo[n];
-                        let it = &items[k];
-                        let job = perf::job("preview", Some(it.index));
-                        let result = preview(&it.frame, k, &it.measured, &it.proxy, &roll, &a, &Stale { current: &current, generation });
-                        job.outcome(&result);
-                        drop(job);
-                        match result {
-                            Ok((image, orient)) => to.send(Msg::Preview { index: it.index, generation, image, orient }),
-                            Err(e) if e.downcast_ref::<Cancelled>().is_some() => break,
-                            Err(e) => to.send(Msg::Line(format!("{}: {e:#}", it.frame.input.display()))),
-                        }
-                    }
-                });
+        // Preview `n` of `todo`; false once stopped.
+        let render = |n: usize| -> bool {
+            if current.load(Ordering::Relaxed) != generation {
+                return false;
             }
-        });
+            let k = todo[n];
+            let it = &items[k];
+            let job = perf::job("preview", Some(it.index));
+            let result = preview(&it.frame, k, &it.measured, &it.proxy, &roll, &a, &Stale { current: &current, generation });
+            job.outcome(&result);
+            drop(job);
+            match result {
+                Ok((image, orient)) => to.send(Msg::Preview { index: it.index, generation, image, orient }),
+                Err(e) if e.downcast_ref::<Cancelled>().is_some() => return false,
+                Err(e) => to.send(Msg::Line(format!("{}: {e:#}", it.frame.input.display()))),
+            }
+            true
+        };
+        // The first (the frame selected, else the first seen) alone, with
+        // every core: shown three times sooner than among others; then
+        // PREVIEWS_AT_ONCE at a time (`preview_speed` in plenka-roll).
+        if !todo.is_empty() && render(0) {
+            let next = AtomicUsize::new(1);
+            std::thread::scope(|s| {
+                for _ in 0..workers(PREVIEWS_AT_ONCE) {
+                    s.spawn(|| {
+                        loop {
+                            let n = next.fetch_add(1, Ordering::Relaxed);
+                            if n >= todo.len() || !render(n) {
+                                break;
+                            }
+                        }
+                    });
+                }
+            });
+        }
         to.send(Msg::Rendered { generation });
     });
 }
