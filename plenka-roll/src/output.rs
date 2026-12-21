@@ -22,6 +22,28 @@ fn quantize16(v: f32) -> u16 {
     (v.clamp(0.0, 1.0) * 65535.0).round() as u16
 }
 
+/// `n` pixels of `K` values each, pixel `i` being `px(i)`: filled in
+/// parallel, a piece of the buffer at a time (its size known first).
+fn interleaved<T: Copy + Default + Send, const K: usize>(n: usize, px: impl Fn(usize) -> [T; K] + Sync) -> Vec<T> {
+    const CHUNK: usize = 1 << 14;
+    let mut out = vec![T::default(); n * K];
+    out.par_chunks_mut(CHUNK * K).enumerate().for_each(|(c, o)| {
+        for (j, dst) in o.as_chunks_mut::<K>().0.iter_mut().enumerate() {
+            *dst = px(c * CHUNK + j);
+        }
+    });
+    out
+}
+
+/// Gray or color planes of `n` pixels, pixel by pixel through `q`.
+fn interleave<T: Copy + Default + Send>(planes: &[Vec<f32>], n: usize, q: impl Fn(f32) -> T + Sync) -> Result<Vec<T>> {
+    Ok(match planes {
+        [g] => g.par_iter().map(|&v| q(v)).collect(),
+        [r, g, b] => interleaved(n, |i| [q(r[i]), q(g[i]), q(b[i])]),
+        _ => bail!("{} planes", planes.len()),
+    })
+}
+
 /// Write a 0..1 gray plane as an 8- or 16-bit TIFF.
 pub fn write_gray(g: &plenka_filmscan::frames::Gray, depth: u8, path: &std::path::Path) -> Result<()> {
     write_plane(g.width, g.height, &g.data, (depth, tiff::Compression::default()), g.dpi as u32, None, path)
@@ -34,7 +56,7 @@ pub fn write_plane(w: usize, h: usize, data: &[f32], store: (u8, tiff::Compressi
     let (color, bytes) = if depth == 8 {
         (ColorFormat::Gray8, data.par_iter().map(|&v| quantize8(v)).collect::<Vec<u8>>())
     } else {
-        (ColorFormat::Gray16, data.par_iter().flat_map_iter(|&v| quantize16(v).to_le_bytes()).collect())
+        (ColorFormat::Gray16, interleaved(data.len(), |i| quantize16(data[i]).to_le_bytes()))
     };
     let out = plenka_epson::esci::job::Image { width: w as u32, height: h as u32, color, resolution: dpi, data: bytes };
     write_positive(&out, plenka_filmscan::color::Space::Srgb, xmp, compression, path)
@@ -133,7 +155,7 @@ pub fn write_planes(p: Planes<'_>, e: Encoding, xmp: Option<&[u8]>, path: &Path)
             bail!("{} x {} px is too large for JPEG", w, h);
         }
         let ch = planes.len();
-        let data: Vec<u8> = (0..n).into_par_iter().flat_map_iter(|p| planes.iter().map(move |o| quantize8(o[p]))).collect();
+        let data: Vec<u8> = interleave(planes, n, quantize8)?;
         let mut enc = jpeg_encoder::Encoder::new_file(path, quality).with_context(|| format!("create {}", path.display()))?;
         enc.set_density(jpeg_encoder::PixelDensity::dpi(dpi.min(65535) as u16));
         enc.add_icc_profile(&if ch == 1 { icc::gray_srgb() } else { icc::rgb(space) }).map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -152,10 +174,13 @@ pub fn write_planes(p: Planes<'_>, e: Encoding, xmp: Option<&[u8]>, path: &Path)
     let (r, g, b) = (&planes[0], &planes[1], &planes[2]);
     let (color, bytes) = if depth == 8 {
         let q = quantize8;
-        (ColorFormat::Rgb24, (0..n).into_par_iter().flat_map_iter(|i| [q(r[i]), q(g[i]), q(b[i])]).collect::<Vec<u8>>())
+        (ColorFormat::Rgb24, interleaved(n, |i| [q(r[i]), q(g[i]), q(b[i])]))
     } else {
         let q = |v: f32| quantize16(v).to_le_bytes();
-        (ColorFormat::Rgb48, (0..n).into_par_iter().flat_map_iter(|i| [q(r[i]), q(g[i]), q(b[i])].into_iter().flatten()).collect())
+        (ColorFormat::Rgb48, interleaved(n, |i| {
+            let (r, g, b) = (q(r[i]), q(g[i]), q(b[i]));
+            [r[0], r[1], g[0], g[1], b[0], b[1]]
+        }))
     };
     let img = plenka_epson::esci::job::Image { width: w as u32, height: h as u32, color, resolution: dpi, data: bytes };
     write_positive(&img, space, xmp, compression, path)
@@ -168,7 +193,7 @@ pub fn write_linear_dng(p: Planes<'_>, exposure: f32, xmp: Option<&[u8]>, c: tif
     let Planes { data: planes, width: w, height: h, dpi } = p;
     // One stop of headroom: 2 is full scale.
     let q = |v: f32| quantize16(v / 2.0);
-    let data: Vec<u16> = (0..w * h).into_par_iter().flat_map_iter(|p| planes.iter().map(move |l| q(l[p]))).collect();
+    let data: Vec<u16> = interleave(planes, w * h, q)?;
     let file = std::io::BufWriter::new(std::fs::File::create(path).with_context(|| format!("create {}", path.display()))?);
     tiff::write_dng(file, &tiff::Dng { width: w as u32, height: h as u32, channels: planes.len() as u32, data: &data, dpi }, exposure + 1.0, xmp, c)?;
     Ok(())

@@ -364,3 +364,8 @@ same regions: `hysteresis_by_bands_is_one_flood`), the holder's lines in
 parallel, the two dilations at once, the counts in parallel. One frame
 about 215 → 180 ms; the rest is the box means, which wait on the memory.
 Same outputs.
+
+The writers interleaved the planes pixel by pixel through rayon's
+`flat_map_iter`, a collect of unknown size: now a buffer of known size
+filled in pieces (`output::interleaved`), for TIFF (8 and 16 bits, gray and
+color), JPEG and DNG. write-tiff 144 → 132 ms a 135 frame. Same files.
