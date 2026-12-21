@@ -38,8 +38,8 @@ pub(crate) fn blur_until(v: &[f32], w: usize, h: usize, sigma: f32, stop: Stop) 
         stop.check()?;
         return Ok(out);
     }
-    let (mut out, mut tmp) = (vec![0f32; v.len()], vec![0f32; v.len()]);
-    blur_into(v, &mut out, &mut tmp, w, h, &k, stop)?;
+    let mut out = vec![0f32; v.len()];
+    blur_with(v, &mut out, w, h, &k, stop, |_, blurred, out| out.copy_from_slice(blurred))?;
     Ok(out)
 }
 
@@ -76,10 +76,10 @@ versions! {
 }
 
 versions! {
-    /// `out` (row `y`) the rows of `src` (`w` x `h`) around it blurred by
+    /// `out` (row `y`) the rows of a `w` x `h` plane around it blurred by
     /// `k` down the columns, rows clamped: summed over `j` in order (from
-    /// -0.0), in `acc`.
-    fn blur_down(out: &mut [f32], src: &[f32], w: usize, h: usize, y: usize, k: &[f32], acc: &mut Vec<f32>) {
+    /// -0.0), in `acc`. `src` holds the plane's rows from `first` on.
+    fn blur_down(out: &mut [f32], src: &[f32], w: usize, h: usize, y: usize, k: &[f32], acc: &mut Vec<f32>, first: usize) {
         const BLOCK: usize = 1024;
         let r = k.len() / 2;
         acc.clear();
@@ -89,7 +89,7 @@ versions! {
             let acc = &mut acc[..bw];
             acc.fill(-0.0);
             for (j, kj) in k.iter().enumerate() {
-                let yy = (y + j).saturating_sub(r).min(h - 1);
+                let yy = (y + j).saturating_sub(r).min(h - 1) - first;
                 let s = &src[yy * w + x0..yy * w + x0 + bw];
                 acc.iter_mut().zip(s).for_each(|(a, s)| *a += kj * s);
             }
@@ -98,18 +98,36 @@ versions! {
     }
 }
 
-/// `v` (`w` x `h`) blurred by the kernel `k` into `out`, through `tmp`
-/// (both as large), edges clamped; given up once `stop` says so (between
-/// the two passes).
-pub(crate) fn blur_into(v: &[f32], out: &mut [f32], tmp: &mut [f32], w: usize, h: usize, k: &[f32], stop: Stop) -> Result<(), Stopped> {
+/// `v` (`w` x `h`) blurred by the kernel `k`, edges clamped: each blurred
+/// row `y` given to `f(y, row, out_row)` with row `y` of `out` (as large as
+/// `v`). Bands of rows are blurred in parallel, each along the rows it
+/// reads into a buffer of its own: what is blurred along the rows never
+/// goes through the memory. Given up once `stop` says so (at the end).
+pub(crate) fn blur_with<F: Fn(usize, &[f32], &mut [f32]) + Sync>(v: &[f32], out: &mut [f32], w: usize, h: usize, k: &[f32], stop: Stop, f: F) -> Result<(), Stopped> {
     if w == 0 || h == 0 {
         return Ok(());
     }
     let level = simd::level();
-    tmp.par_chunks_mut(w).zip(v.par_chunks(w)).for_each(|(t, s)| blur_row(level, t, s, k));
-    stop.check()?;
-    out.par_chunks_mut(w).enumerate().for_each_init(Vec::new, |acc, (y, o)| blur_down(level, o, tmp, w, h, y, k, acc));
-    Ok(())
+    let r = k.len() / 2;
+    // A band's buffer about 512 KiB.
+    let band = ((1 << 17) / w).saturating_sub(2 * r).max(8);
+    out.par_chunks_mut(band * w).enumerate().for_each_init(
+        || (Vec::new(), Vec::new(), vec![0f32; w]),
+        |(rows, acc, row), (b, o)| {
+            let y0 = b * band;
+            let y1 = y0 + o.len() / w;
+            let (first, last) = (y0.saturating_sub(r), (y1 + r).min(h));
+            rows.resize((last - first) * w, 0.0);
+            for (t, s) in rows.chunks_mut(w).zip(v[first * w..last * w].chunks(w)) {
+                blur_row(level, t, s, k);
+            }
+            for (y, o) in (y0..y1).zip(o.chunks_mut(w)) {
+                blur_down(level, row, rows, w, h, y, k, acc, first);
+                f(y, row, o);
+            }
+        },
+    );
+    stop.check()
 }
 
 /// Sharpen encoded positive planes (1 or 3, values 0..1, `w` x `h`)
@@ -198,12 +216,12 @@ mod tests {
                 let mut want = vec![0.0; w];
                 blur_row(simd::Level::SCALAR, &mut want, &v[..w], &k);
                 let mut down = vec![0.0; w];
-                blur_down(simd::Level::SCALAR, &mut down, &v, w, h, h / 2, &k, &mut Vec::new());
+                blur_down(simd::Level::SCALAR, &mut down, &v, w, h, h / 2, &k, &mut Vec::new(), 0);
                 for l in simd::available() {
                     let mut got = vec![0.0; w];
                     blur_row(l, &mut got, &v[..w], &k);
                     let mut got_down = vec![0.0; w];
-                    blur_down(l, &mut got_down, &v, w, h, h / 2, &k, &mut Vec::new());
+                    blur_down(l, &mut got_down, &v, w, h, h / 2, &k, &mut Vec::new(), 0);
                     assert_eq!((bits(&got), bits(&got_down)), (bits(&want), bits(&down)), "{l}");
                 }
             }

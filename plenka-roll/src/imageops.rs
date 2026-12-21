@@ -63,17 +63,37 @@ pub fn mirror_plane(w: usize, mut data: Vec<f32>, on: bool) -> Vec<f32> {
 }
 
 /// Rotate a single-channel plane clockwise.
+/// `data` (`w` x `h`) turned a quarter: input pixel (x, y) goes to row
+/// `to(x, y).0`, column `to(x, y).1` of the output (`h` x `w`). Squares of
+/// pixels at a time, the output's rows in parallel bands, so that the
+/// columns read stay in the cache.
+fn turned(w: usize, h: usize, data: &[f32], to: impl Fn(usize, usize) -> (usize, usize) + Sync) -> Vec<f32> {
+    const B: usize = 64;
+    let mut out = vec![0.0; w * h];
+    if w == 0 || h == 0 {
+        return out;
+    }
+    out.par_chunks_mut(B * h).enumerate().for_each(|(band, rows)| {
+        // The input columns whose output rows are in this band.
+        let cols: Vec<usize> = (0..w).filter(|&x| to(x, 0).0 / B == band).collect();
+        for y0 in (0..h).step_by(B) {
+            for &x in &cols {
+                let (r, _) = to(x, 0);
+                let row = &mut rows[(r - band * B) * h..(r - band * B + 1) * h];
+                for y in y0..(y0 + B).min(h) {
+                    row[to(x, y).1] = data[y * w + x];
+                }
+            }
+        }
+    });
+    out
+}
+
 pub fn rotate_plane(w: usize, h: usize, data: Vec<f32>, degrees: u16) -> (usize, usize, Vec<f32>) {
     match degrees {
         90 => {
             // Output row x is input column x, bottom to top.
-            let mut out = vec![0.0; w * h];
-            out.par_chunks_mut(h.max(1)).enumerate().for_each(|(x, row)| {
-                for y in 0..h {
-                    row[h - 1 - y] = data[y * w + x];
-                }
-            });
-            (h, w, out)
+            (h, w, turned(w, h, &data, |x, y| (x, h - 1 - y)))
         }
         180 => {
             let mut out = data;
@@ -82,13 +102,7 @@ pub fn rotate_plane(w: usize, h: usize, data: Vec<f32>, degrees: u16) -> (usize,
         }
         270 => {
             // Output row r is input column w - 1 - r, top to bottom.
-            let mut out = vec![0.0; w * h];
-            out.par_chunks_mut(h.max(1)).enumerate().for_each(|(r, row)| {
-                for y in 0..h {
-                    row[y] = data[y * w + (w - 1 - r)];
-                }
-            });
-            (h, w, out)
+            (h, w, turned(w, h, &data, |x, y| (w - 1 - x, y)))
         }
         _ => (w, h, data),
     }

@@ -24,6 +24,7 @@ use crate::stop::{Stop, Stopped};
 use crate::crop::max_trim_mm;
 use crate::frames::Film;
 use crate::negative::unblack;
+use crate::simd::{self, versions};
 use rayon::prelude::*;
 
 /// Largest angle corrected, in degrees: beyond, it is not a skew.
@@ -518,7 +519,14 @@ pub fn straighten(plane: &[f32], w: usize, h: usize, skew: Skew) -> Vec<f32> {
     if w == 0 {
         return out;
     }
-    out.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+    let level = simd::level();
+    out.par_chunks_mut(w).enumerate().for_each(|(y, row)| straighten_row(level, row, plane, w, h, y, th, tv, cx, cy));
+    out
+}
+
+versions! {
+    /// Row `y` of [`straighten`].
+    fn straighten_row(row: &mut [f32], plane: &[f32], w: usize, h: usize, y: usize, th: f64, tv: f64, cx: f64, cy: f64) {
         let dy = y as f64 - cy;
         for (x, o) in row.iter_mut().enumerate() {
             let dx = x as f64 - cx;
@@ -528,12 +536,14 @@ pub fn straighten(plane: &[f32], w: usize, h: usize, skew: Skew) -> Vec<f32> {
             let sy = (y as f64 + th * dx).clamp(0.0, h as f64 - 1.0);
             *o = bilinear(plane, w, h, sx, sy);
         }
-    });
-    out
+    }
 }
 
+/// `plane` at (`sx`, `sy`), both at least 0 (so truncated is floored, and
+/// no call to `floor`, which the baseline x86-64 has no instruction for).
+#[inline(always)]
 fn bilinear(plane: &[f32], w: usize, h: usize, sx: f64, sy: f64) -> f32 {
-    let (x0, y0) = (sx.floor() as usize, sy.floor() as usize);
+    let (x0, y0) = (sx as usize, sy as usize);
     let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
     let (fx, fy) = ((sx - x0 as f64) as f32, (sy - y0 as f64) as f32);
     let top = plane[y0 * w + x0] * (1.0 - fx) + plane[y0 * w + x1] * fx;

@@ -24,7 +24,7 @@
 
 use rayon::prelude::*;
 use crate::filter::minmax2d;
-use crate::sharpen::blur_into;
+use crate::sharpen::blur_with;
 use crate::simd::{self, versions};
 use crate::stop::{Stop, Stopped};
 
@@ -70,7 +70,10 @@ versions! {
     /// within the scan's range around it (`lo`, `hi`).
     fn corrected(u: &mut [f32], c: &[f32], lo: &[f32], hi: &[f32], floor: f32) {
         for (((u, c), lo), hi) in u.iter_mut().zip(c).zip(lo).zip(hi) {
-            *u = (*u * c.clamp(1.0 / MAX_RATIO, MAX_RATIO)).clamp(lo.max(floor), hi.max(floor));
+            // `max` then `min`: `clamp` asserts its bounds' order at each
+            // pixel, which keeps the loop from being vectorized (lo <= hi,
+            // and no value is NaN: the same values).
+            *u = (*u * c.clamp(1.0 / MAX_RATIO, MAX_RATIO)).max(lo.max(floor)).min(hi.max(floor));
         }
     }
 }
@@ -91,16 +94,17 @@ fn richardson_lucy(d: &[f32], w: usize, h: usize, sigma: f32, iterations: usize,
     }
     let level = simd::level();
     let mut u: Vec<f32> = d.par_iter().map(|&v| v.max(floor)).collect();
-    // The buffers of the iterations, made once.
-    let (mut est, mut ratio, mut tmp) = (vec![0f32; d.len()], vec![0f32; d.len()], vec![0f32; d.len()]);
+    // The ratios' buffer, made once; the blurs give each row as made, the
+    // ratio and the correction taken on it.
+    let mut ratio = vec![0f32; d.len()];
     let row = w.max(1);
     for _ in 0..iterations {
         stop.check()?;
-        blur_into(&u, &mut est, &mut tmp, w, h, &k, stop)?;
-        ratio.par_chunks_mut(row).zip(d.par_chunks(row)).zip(est.par_chunks(row)).for_each(|((r, d), e)| ratios(level, r, d, e, floor));
-        stop.check()?;
-        blur_into(&ratio, &mut est, &mut tmp, w, h, &k, stop)?;
-        u.par_chunks_mut(row).zip(est.par_chunks(row)).zip(lo.par_chunks(row).zip(hi.par_chunks(row))).for_each(|((u, c), (lo, hi))| corrected(level, u, c, lo, hi, floor));
+        blur_with(&u, &mut ratio, w, h, &k, stop, |y, est, r| ratios(level, r, &d[y * row..(y + 1) * row], est, floor))?;
+        blur_with(&ratio, &mut u, w, h, &k, stop, |y, c, u| {
+            let at = y * row..(y + 1) * row;
+            corrected(level, u, c, &lo[at.clone()], &hi[at], floor)
+        })?;
     }
     Ok(u)
 }
