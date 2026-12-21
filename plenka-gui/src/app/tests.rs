@@ -1790,6 +1790,17 @@ fn the_top_bar_the_report_and_broken_files() {
     h.get_by_label("Keep statistics");
     h.get_by_label("By stage");
     assert!(!h.get_all_by_label("measure").collect::<Vec<_>>().is_empty());
+    h.get_by_label("Vector instructions:");
+    h.get_by_label(plenka_filmscan::simd::level().name());
+    // Its buttons: the summary copied, statistics kept (not in the tests:
+    // no file), the times shown forgotten.
+    h.get_by_label("Copy the summary").click();
+    h.run_steps(2);
+    h.get_by_label("Keep statistics").click();
+    h.run_steps(2);
+    assert!(!h.state().perf_stats_off);
+    h.get_by_label("Clear").click();
+    h.run_steps(4);
     h.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::P);
     h.run_steps(2);
     assert!(!h.state().perf.open);

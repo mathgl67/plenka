@@ -234,6 +234,20 @@ mod tests {
     use plenka_epson::transport::mock::{MockTransport, Step::*};
     use std::collections::VecDeque;
 
+    #[test]
+    fn perf_sums_up_the_records_with_their_machines() {
+        let dir = plenka_roll::testutil::tmp_dir("dev-perf");
+        let r = plenka_roll::perf::Record { unix: 1.0, job: 1, kind: "export".into(), frame: Some(0), stage: "grain".into(), ms: 40.0, pixels: 4_000_000, status: plenka_roll::perf::Status::Done, engine: "cpu".into() };
+        let header = r#"{"session":"2026:12:21 10:00:00","version":"0.3.0","os":"linux","cores":8,"threads":8,"ram_mb":16000,"gpu":null,"simd":"avx2"}"#;
+        std::fs::write(dir.join("a.jsonl"), format!("{header}\n{}\n{}\n", r.json(), r.json())).unwrap();
+        let mut out = Vec::new();
+        perf(vec![dir.to_path_buf()], &mut out).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains(": 2 records"), "{text}");
+        assert!(text.contains("plenka 0.3.0 on linux, 8 cores (8 threads), 16000 MiB, GPU none, SIMD avx2"), "{text}");
+        assert!(text.contains("grain"), "{text}");
+    }
+
     /// A port answering each write with its replies, in order.
     struct Port {
         sent: Vec<Vec<u8>>,

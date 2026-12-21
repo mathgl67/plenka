@@ -78,15 +78,18 @@ pub fn available() -> Vec<Level> {
 /// what `PLENKA_SIMD` asks if the processor has it.
 pub fn level() -> Level {
     static LEVEL: OnceLock<Level> = OnceLock::new();
-    *LEVEL.get_or_init(|| {
-        let best = detected();
-        let asked = match std::env::var("PLENKA_SIMD").as_deref() {
-            Ok("scalar") | Ok("none") | Ok("0") => Kind::Scalar,
-            Ok("avx2") => Kind::Avx2,
-            _ => Kind::Avx512,
-        };
-        Level(asked.min(best))
-    })
+    *LEVEL.get_or_init(|| asked(std::env::var("PLENKA_SIMD").ok().as_deref(), detected()))
+}
+
+/// The level `PLENKA_SIMD` asks (`scalar`, `avx2`, else the best), at most
+/// `best`.
+fn asked(var: Option<&str>, best: Kind) -> Level {
+    let asked = match var {
+        Some("scalar") | Some("none") | Some("0") => Kind::Scalar,
+        Some("avx2") => Kind::Avx2,
+        _ => Kind::Avx512,
+    };
+    Level(asked.min(best))
 }
 
 /// A function compiled for each [`Level`], its first argument the level to
@@ -160,5 +163,17 @@ mod tests {
         }
         assert_eq!(available()[0], Level::SCALAR);
         assert!(available().contains(&level()));
+    }
+
+    #[test]
+    fn the_level_asked_is_at_most_the_processor_s() {
+        let name = |v: Option<&str>, best| asked(v, best).to_string();
+        assert_eq!(name(Some("scalar"), Kind::Avx512), "scalar");
+        assert_eq!(name(Some("0"), Kind::Avx2), "scalar");
+        assert_eq!(name(Some("avx2"), Kind::Avx512), "avx2");
+        assert_eq!(name(Some("avx512"), Kind::Avx2), "avx2");
+        assert_eq!(name(None, Kind::Avx512), "avx512");
+        assert_eq!(name(Some("avx2"), Kind::Scalar), "scalar");
+        assert_eq!(Level::SCALAR.name(), "scalar");
     }
 }

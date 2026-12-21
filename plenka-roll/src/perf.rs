@@ -680,6 +680,16 @@ mod tests {
     }
 
     #[test]
+    fn records_are_described_for_a_person() {
+        let r = Record { unix: 1.0, job: 7, kind: "view".into(), frame: Some(2), stage: "grain".into(), ms: 12.25, pixels: 2_500_000, status: Status::Stopped, engine: "gpu".into() };
+        assert_eq!(r.describe(), "view #7 frame 3 grain 12.2 ms (2.5 Mpx) stopped on gpu");
+        let plain = Record { kind: String::new(), frame: None, pixels: 0, status: Status::Done, engine: "cpu".into(), ..r };
+        assert_eq!(plain.describe(), "grain 12.2 ms");
+        assert!(session_header("2026:12:21 10:00:00", None).contains(&format!("\"simd\":\"{}\"", plenka_filmscan::simd::level())));
+        assert!(default_dir().is_ok_and(|d| d.ends_with("perf")));
+    }
+
+    #[test]
     fn statistics_files_have_a_header_and_old_ones_go() {
         let d = crate::testutil::tmp_dir("perf-files");
         std::fs::write(d.join("old.jsonl"), "").unwrap();

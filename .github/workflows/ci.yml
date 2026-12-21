@@ -47,27 +47,31 @@ jobs:
           components: llvm-tools-preview
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@cargo-llvm-cov
+      # Left out: the binaries' main and the graphics card's kernels (no
+      # card on the runner).
+      - name: Files left out of the count
+        run: echo 'IGNORED=src/main\.rs|plenka-filmscan/src/gpu/' >> "$GITHUB_ENV"
       - name: Test with coverage
         run: cargo llvm-cov --locked --workspace --no-report
       - name: Coverage reports
         run: |
           cargo llvm-cov --no-run --workspace --lcov --output-path lcov.info \
-            --ignore-filename-regex 'src/main\.rs'
+            --ignore-filename-regex "$IGNORED"
           cargo llvm-cov --no-run --workspace --html \
-            --ignore-filename-regex 'src/main\.rs'
+            --ignore-filename-regex "$IGNORED"
           {
             echo '## Coverage'
             echo
             echo '```text'
             cargo llvm-cov --no-run --workspace --summary-only \
-              --ignore-filename-regex 'src/main\.rs'
+              --ignore-filename-regex "$IGNORED"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       # The Lines column, not Regions (printed first).
       - name: Coverage floor
         run: >
           cargo llvm-cov --no-run --workspace --summary-only
-          --ignore-filename-regex 'src/main\.rs'
+          --ignore-filename-regex "$IGNORED"
           --fail-under-lines 95
       # Also when the floor is missed: that report says which file lost lines.
       - name: Upload the coverage report

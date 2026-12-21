@@ -20,10 +20,10 @@ fn noise(n: usize) -> Vec<f32> {
         .collect()
 }
 
-/// Median of 5 runs, in ms.
-fn time(f: &dyn Fn()) -> f64 {
+/// Median of `runs` runs (after one more), in ms.
+fn time(f: &dyn Fn(), runs: usize) -> f64 {
     f();
-    let mut t: Vec<f64> = (0..5)
+    let mut t: Vec<f64> = (0..runs.max(1))
         .map(|_| {
             let s = Instant::now();
             f();
@@ -31,18 +31,33 @@ fn time(f: &dyn Fn()) -> f64 {
         })
         .collect();
     t.sort_by(|a, b| a.total_cmp(b));
-    t[2]
+    t[t.len() / 2]
 }
 
 #[test]
 #[ignore]
 fn kernel_speed() {
-    let (w, h) = (4000, 3000);
+    for (name, ms) in measure(4000, 3000, 5) {
+        println!("{name:<28} {ms:>8.1} ms");
+    }
+}
+
+/// The measures on a small frame, once: they run (and are counted by the
+/// coverage).
+#[test]
+fn the_measures_run() {
+    let rows = measure(96, 64, 1);
+    assert_eq!(rows.len(), 12);
+    assert!(rows.iter().all(|(_, ms)| ms.is_finite() && *ms >= 0.0));
+}
+
+/// Each filter's time on a `w` x `h` frame of noise, the median of `runs`.
+fn measure(w: usize, h: usize, runs: usize) -> Vec<(&'static str, f64)> {
     let a = noise(w * h);
     let b: Vec<f32> = a.iter().rev().copied().collect();
     let planes = vec![a.clone(), b.clone(), a.clone()];
     println!("{} x {} ({:.0} Mpx), level {}, {} threads", w, h, (w * h) as f64 / 1e6, crate::simd::level(), rayon::current_num_threads());
-    type Row<'a> = (&'a str, Box<dyn Fn() + 'a>);
+    type Row<'a> = (&'static str, Box<dyn Fn() + 'a>);
     let rows: [Row; 12] = [
         ("box mean, r = 2", Box::new(|| drop(crate::filter::box_mean(&a, w, h, 2)))),
         ("box mean, r = 40", Box::new(|| drop(crate::filter::box_mean(&a, w, h, 40)))),
@@ -57,7 +72,5 @@ fn kernel_speed() {
         ("resize to 1200", Box::new(|| drop(crate::resize::reduce(&planes, w, h, 1200, crate::color::Space::Srgb)))),
         ("ice defect mask", Box::new(|| drop(crate::ice::defect_mask(&a, &b, w, h, 2400.0, &Default::default())))),
     ];
-    for (name, f) in &rows {
-        println!("{name:<28} {:>8.1} ms", time(f.as_ref()));
-    }
+    rows.iter().map(|(name, f)| (*name, time(f.as_ref(), runs))).collect()
 }
