@@ -269,3 +269,56 @@ What is left on the 135 roll with the defaults (perf): the TIFF's Deflate
 (about 13%, zlib-rs), the straightening's bilinear samples (8%, gathers
 the compiler does not vectorize), libm's `powf` and `log10f` (7%), the
 window means (9%), all bound by the memory or already the library's best.
+
+## Where it stands, 2026-12-21 (commit 40182d1)
+
+`convert`, 20 threads, AVX2: 135 roll of 6 with the defaults 6.1 s (CPU
+920%, 1.5 GB peak), with Step 1's heavy settings 8.5 s (1.7 GB); 4x5 sheet
+3.4 s (CPU 1200%, 2.1 GB). The frames are measured, then rendered, one
+after another, each stage in parallel within the frame.
+
+Stages of the 135 roll (defaults), seconds for the 6 frames, alone
+(`RAYON_NUM_THREADS=1`) and on 20 threads:
+
+| Stage | 1 thread | 20 threads | gain |
+|---|---:|---:|---:|
+| measure: ice-detect | 4.00 | 1.25 | 3.2 |
+| measure: sides (orientation) | 0.26 | 0.32 | 0.8 |
+| measure: borders, crop, deskew | 0.71 | 0.31 | 2.3 |
+| measure, whole | 9.40 | 2.70 | 3.5 |
+| analysis (`Collector::analyze`) | 0.53 | 0.58 | 0.9 |
+| export: grain | 3.20 | 0.60 | 5.3 |
+| export: write-tiff | 5.85 | 0.86 | 6.8 |
+| export, whole | 16.79 | 2.72 | 6.2 |
+
+Heavy settings: deblur 1.30 s, ice-detect 1.25, grain 1.12, analysis
+0.56, color (with saturation) 0.48. 4x5: deskew 1.44 s of 3.43, write-tiff
+0.61, local tone 0.38, sharpen 0.30.
+
+What is left, by the time it would save on the 135 roll:
+
+- The measuring pass keeps 3.5 of 20 cores busy on 7.5 Mpx frames: frames
+  measured several at once (as the interface does, `measure_workers`).
+- The ICE detection gains 3.2 on 20 threads (`ice::clean_around`, the
+  crosstalk histograms of `compensate`).
+- Serial: the roll analysis (0.6 s for 6 frames, about 2 s for 18) and the
+  orientation cues (`orient::side_cues`, a `log10` per sample of a grid,
+  52 ms a frame).
+- The writers interleave planes per pixel through `flat_map_iter` (3% of
+  the processor time), where a buffer of known size filled by rows would
+  do.
+
+## Step 7: what the interface makes wait
+
+The interface times a change until it is on the screen: a `latency` job
+(`perf::lapse`) from the last change (`App::changed`), or the frame view
+opened, to its previews all shown (`previews`, the filmstrip's included),
+the frame view's render shown (`view`), then at full size (`view-full`).
+The Performance window and `plenka dev perf` show them with the rest.
+
+A preview (an 800 px `Proxy`, `--clarity 0.2 --grain 0.3 --sharpen 0.3`,
+the Portra roll's first frame; the ignored `preview_speed`): 49 ms alone
+(local tone 14, clarity 15, grain 17 ms); eight at once, as the interface
+renders a roll's, 168 ms each but 22 ms a preview of wall time. The
+interface's medians (local 94, clarity 144 ms) are the previews sharing
+the processor, not one preview's cost.

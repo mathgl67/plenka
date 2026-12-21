@@ -1298,3 +1298,42 @@ fn stage_cache_timing() {
         eprintln!("{what}: {} ms (from step {:?})", start.elapsed().as_millis(), cache.resumed);
     }
 }
+
+/// What a preview of the interface (a `Proxy` of 800 px) costs, stage by
+/// stage: rendered alone, then eight at once as the interface renders a
+/// roll's. On `PLENKA_PREVIEW_SCAN`, else the Portra roll's first frame in
+/// `captures/`; flags in `PLENKA_PREVIEW_FLAGS`.
+#[test]
+#[ignore]
+fn preview_speed() {
+    use rayon::prelude::*;
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../captures/film/2026-12-15-portra-160-135/2026-12-15-portra-160-135-01.tiff");
+    let path = std::env::var("PLENKA_PREVIEW_SCAN").map(PathBuf::from).unwrap_or(sample);
+    if !path.exists() {
+        return;
+    }
+    let f = RollFrame { input: path, ir: None, outputs: Vec::new(), mask: None, args: None };
+    let flags = std::env::var("PLENKA_PREVIEW_FLAGS").unwrap_or("--clarity 0.2 --grain 0.3 --sharpen 0.3".to_string());
+    let a = args(&flags.split_whitespace().collect::<Vec<_>>());
+    let (m, proxy) = measure_with_proxy(&f, &a, 800, None, &Stderr).unwrap();
+    let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
+    struct Quiet;
+    impl Report for Quiet {
+        fn event(&self, _: Event<'_>) {}
+    }
+    let one = || {
+        let _job = crate::perf::job("test-preview", None);
+        render(proxy.frame(proxy.picture(&a, &roll, &m)), roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &Quiet).unwrap();
+    };
+    one();
+    for (what, at_once) in [("alone", 1usize), ("eight at once", 8)] {
+        crate::perf::clear();
+        let start = std::time::Instant::now();
+        for _ in 0..4 {
+            (0..at_once).into_par_iter().for_each(|_| one());
+        }
+        let per = start.elapsed().as_secs_f64() * 1e3 / (4 * at_once) as f64;
+        let rows = crate::perf::summary(&crate::perf::recent().into_iter().filter(|r| r.kind == "test-preview").collect::<Vec<_>>());
+        eprintln!("{what} (long edge {} px): {per:.1} ms a preview, wall\n{}", proxy.long_edge(), crate::perf::summary_text(&rows));
+    }
+}

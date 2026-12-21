@@ -25,12 +25,14 @@ pub(super) struct PerfWindow {
 }
 
 /// The stages in the order of the work, in groups (reading and measuring;
-/// rendering; writing and showing): within a group, each has its own color
-/// of [`PALETTE`], the same from one bar to the next.
+/// rendering; writing and showing; a change shown): within a group, each
+/// has its own color of [`PALETTE`], the same from one bar to the next.
 const STAGES: &[&[&str]] = &[
     &["read", "read-ir", "planes", "ice-detect", "ice-repair", "focus", "deskew", "straighten", "borders", "crop", "collect", "sides", "proxy", "reduce", "analysis"],
     &["deblur", "tone", "scene", "local", "clarity", "color", "linear", "dust", "grain", "sharpen", "orient", "rgb", "levels"],
     &["upload", "write-tiff", "write-jpeg", "write-dng"],
+    // A change's latency, until on the screen.
+    &["previews", "view", "view-full"],
 ];
 
 /// Colors told apart on both themes (Tableau's 20, the strong ones first).

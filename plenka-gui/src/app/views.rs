@@ -573,6 +573,9 @@ impl App {
     /// The selected frame large, whole; the settings then edit it.
     pub(super) fn open_view(&mut self) {
         self.view.open = true;
+        // Timed until its render shows, on the analysis there is.
+        let generation = self.work.generation.load(std::sync::atomic::Ordering::Relaxed);
+        self.work.waiting = Some(super::messages::Waiting { previews: true, ..super::messages::Waiting::now(Some(generation)) });
         self.view.look = Look::default();
         self.panel.target = Target::Frame;
     }

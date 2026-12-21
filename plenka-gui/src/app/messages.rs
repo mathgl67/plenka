@@ -44,6 +44,26 @@ pub(super) struct Work {
     pub(super) stale: Option<Option<usize>>,
     /// The other frames' previews, left while the frame view is open.
     pub(super) deferred: bool,
+    /// The last change (or the frame view opened), until what shows it is
+    /// on the screen: timed as a `latency` job.
+    pub(super) waiting: Option<Waiting>,
+}
+
+/// A change waiting to be shown: when it came, the generation that renders
+/// it (once launched), and what of it was timed already.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Waiting {
+    pub(super) at: std::time::Instant,
+    pub(super) generation: Option<u64>,
+    pub(super) previews: bool,
+    pub(super) view: bool,
+    pub(super) full: bool,
+}
+
+impl Waiting {
+    pub(super) fn now(generation: Option<u64>) -> Waiting {
+        Waiting { at: std::time::Instant::now(), generation, previews: false, view: false, full: false }
+    }
 }
 
 impl Work {
@@ -64,6 +84,7 @@ impl Work {
             recrop: false,
             stale: None,
             deferred: false,
+            waiting: None,
         }
     }
 }
@@ -207,6 +228,7 @@ impl App {
         }
         if u.tiles.is_empty() {
             self.view.detail = self.view.uploading.take().map(|u| u.view);
+            self.view_shown();
         }
         ctx.request_repaint();
     }
@@ -235,6 +257,7 @@ impl App {
                 Msg::Rendered { generation } => {
                     if generation == self.work.generation.load(Ordering::Relaxed) {
                         self.work.rendered = generation;
+                        self.previews_shown(generation);
                     }
                 }
                 Msg::Preview { index, generation, image, orient } => {
@@ -492,7 +515,39 @@ impl App {
         }
         self.work.stale = None;
         let generation = self.work.generation.fetch_add(1, Ordering::Relaxed) + 1;
+        if let Some(w) = self.work.waiting.as_mut().filter(|w| w.generation.is_none()) {
+            w.generation = Some(generation);
+        }
         self.launch_render(ctx, only, generation);
+    }
+
+    /// The previews of `generation` are all shown (the filmstrip's too,
+    /// while the frame view is open): the change's `latency`, once.
+    fn previews_shown(&mut self, generation: u64) {
+        if self.work.deferred {
+            return;
+        }
+        if let Some(w) = self.work.waiting.as_mut().filter(|w| w.generation == Some(generation) && !w.previews) {
+            w.previews = true;
+            plenka_roll::perf::lapse("latency", "previews", None, w.at.elapsed());
+        }
+    }
+
+    /// The frame view's render is on the screen: the change's (or the
+    /// view's opening) `latency`, first reduced (`view`), then full size
+    /// (`view-full`).
+    fn view_shown(&mut self) {
+        let Some(d) = &self.view.detail else { return };
+        let (index, generation, full) = (d.index, d.generation, d.edge.is_none());
+        let Some(w) = self.work.waiting.as_mut().filter(|w| w.generation == Some(generation)) else { return };
+        if !w.view {
+            w.view = true;
+            plenka_roll::perf::lapse("latency", "view", Some(index), w.at.elapsed());
+        }
+        if full && !w.full {
+            w.full = true;
+            plenka_roll::perf::lapse("latency", "view-full", Some(index), w.at.elapsed());
+        }
     }
 
     /// Whether the frame view has all it needs, on the newest analysis,

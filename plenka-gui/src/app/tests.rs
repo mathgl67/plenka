@@ -194,6 +194,10 @@ fn the_frame_view() {
     wait(&mut h, "the filmstrip's previews", |a| a.frames.iter().all(|f| f.shown == now[2]) && !a.busy());
     assert_eq!(h.state().view.detail.as_ref().map(|d| (d.index, d.generation)), Some((2, now[2])));
     assert!(h.state().view.asked.is_none());
+    // The change's latency timed: the frame view's render, at full size,
+    // then the filmstrip's previews.
+    let w = h.state().work.waiting.expect("the change timed");
+    assert_eq!((w.generation, w.view, w.full, w.previews), (Some(now[2]), true, true, true));
     h.get_by_label("Negative").click();
     h.run_steps(2);
     assert!(h.state().view.look.scan);

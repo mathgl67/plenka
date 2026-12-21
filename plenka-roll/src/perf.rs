@@ -294,6 +294,13 @@ pub fn timed<R>(name: &'static str, pixels: usize, f: impl FnOnce() -> R) -> R {
     f()
 }
 
+/// Record a time measured elsewhere (from a change to what shows it) as a
+/// job of its own: `kind`, stage `stage`, on `frame`.
+pub fn lapse(kind: &'static str, stage: &'static str, frame: Option<usize>, took: Duration) {
+    let ctx = Ctx { id: NEXT_JOB.fetch_add(1, Ordering::Relaxed), kind, frame };
+    record(Some(ctx), stage, took, 0, Status::Done, "cpu");
+}
+
 fn record(ctx: Option<Ctx>, stage: &'static str, took: Duration, pixels: u64, status: Status, engine: &'static str) {
     let unix = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
     let r = Record {
@@ -677,6 +684,14 @@ mod tests {
         assert_eq!((rows[0].count, rows[2].count, rows[2].stopped), (1, 0, 1));
         assert!(rows[0].per_mpx.unwrap() >= 2.0);
         assert!(summary_text(&rows).contains("elsewhere"));
+    }
+
+    #[test]
+    fn a_lapse_is_a_job_of_its_own() {
+        lapse("test-lapse", "shown", Some(2), Duration::from_millis(30));
+        let r = recent().into_iter().rfind(|r| r.kind == "test-lapse").unwrap();
+        assert_eq!((r.stage.as_str(), r.frame, r.status), ("shown", Some(2), Status::Done));
+        assert!((r.ms - 30.0).abs() < 1e-6 && r.job > 0, "{r:?}");
     }
 
     #[test]

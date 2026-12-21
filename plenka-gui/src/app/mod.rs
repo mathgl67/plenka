@@ -414,6 +414,7 @@ impl App {
     fn changed(&mut self, frame: Option<usize>) {
         self.keep_before();
         self.resolve();
+        self.work.waiting = Some(messages::Waiting::now(None));
         self.work.stale = match (self.work.stale, frame) {
             (None, Some(i)) => Some(Some(i)),
             (Some(Some(j)), Some(i)) if i == j => Some(Some(i)),
