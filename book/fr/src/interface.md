@@ -104,6 +104,12 @@ et si la carte échoue, le processeur reprend le travail. La variable
 d'environnement `PLENKA_GPU=0` désactive aussi la carte, et la fenêtre
 Performances montre le moteur de chaque étape (`cpu` ou `gpu`).
 
+Sur le processeur, plenka se sert de ses instructions vectorielles (AVX2,
+AVX-512) quand il les a, et tourne sur tout processeur 64 bits sinon ; les
+fichiers sont les mêmes dans les deux cas. La fenêtre Performances les
+nomme (**Instructions vectorielles**) ; `PLENKA_SIMD=scalar` (ou `avx2`) en
+demande moins, pour comparer.
+
 ## Langue
 
 L'interface est en anglais ou en français : la langue du système au

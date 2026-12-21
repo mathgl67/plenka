@@ -214,7 +214,7 @@ pub(crate) fn perf(paths: Vec<PathBuf>, out: &mut dyn Write) -> Result<()> {
                     plenka_roll::perf::Value::Text(s) => s.clone(),
                     plenka_roll::perf::Value::Null => "none".to_string(),
                 });
-                format!("plenka {} on {}, {} cores ({} threads), {} MiB, GPU {}", v("version"), v("os"), v("cores"), v("threads"), v("ram_mb"), v("gpu"))
+                format!("plenka {} on {}, {} cores ({} threads), {} MiB, GPU {}, SIMD {}", v("version"), v("os"), v("cores"), v("threads"), v("ram_mb"), v("gpu"), v("simd"))
             })
             .collect();
         machines.dedup();

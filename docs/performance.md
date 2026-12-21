@@ -204,3 +204,68 @@ small a piece of work for the card to gain on it (guided 49 → 35 ms, blur
 What is left on the processor: the steps between (densities, local tone,
 colors), which a later step could move to the card, keeping the data there
 between filters instead of sending it back after each.
+
+## Step 6: loops the processor runs fast (byte-identical)
+
+`plenka_filmscan::simd`: the binaries are still built for any x86-64
+(SSE2); `versions!` compiles a hot loop again for AVX2 and for AVX-512,
+chosen when the program runs by what the processor has (`simd::level`,
+`PLENKA_SIMD=scalar|avx2|avx512` to ask for less). Every version computes
+the same values in the same order (no fused multiply-add, no sum
+reordered), so the outputs are the same at every level and as before:
+135 roll (both sets of settings) and 4x5 sheet, same sha256 with AVX2 and
+with `PLENKA_SIMD=scalar`.
+
+What made the difference is the loops, not the instruction set:
+
+- the box and window means sum down the columns directly (no two
+  transposes per mean), a row's windows 16 at a time, each in its own
+  order;
+- min/max: no `if max` in the inner loop, small radii over the window;
+- the blur: the inside of a row without clamped indices; bands of rows
+  blurred along the rows into a buffer of their own, then down the
+  columns (`blur_with`), and the deblur takes its ratios and corrections
+  on those rows: 8 passes over the planes per iteration instead of 16;
+- the resize's rows and planes in parallel (it was serial);
+- quarter turns by 64 x 64 squares; the deskew's straightening without
+  calls to `floor`; the local tone's bilinear places found once per row
+  and column;
+- the deskew's line search: whether a band has an edge near a line is
+  read from a table of fine steps (an exact look only where a step holds
+  the end of an edge's reach), instead of a bisection whose branches the
+  processor cannot foresee. On the grainy 4x5 it looked 2.2 billion times
+  per side, 94% of the candidate lines kept.
+
+12 Mpx (`kernel_speed`, speed.rs), 20 threads:
+
+| | before | AVX2 | SSE2 (`PLENKA_SIMD=scalar`) | AVX2, 4 threads |
+|---|---:|---:|---:|---:|
+| guided filter, r = 6 | 200 ms | 97 ms | 99 ms | 164 ms |
+| blur, sigma = 2.5 | 56 ms | 9 ms | 11 ms | 18 ms |
+| deblur | 641 ms | 143 ms | 138 ms | 189 ms |
+| grain and color noise | 783 ms | 451 ms | 474 ms | 697 ms |
+| resize to 1200 px | 387 ms | 55 ms | 55 ms | 109 ms |
+| box mean | 40 ms | 29 ms | 30 ms | 36 ms |
+| ICE defect mask | 279 ms | 212 ms | 213 ms | 292 ms |
+
+AVX2 gains little over SSE2: these filters wait on the memory, and SSE2
+already does four `f32` at a time. AVX-512 is not on the development
+machine (untested there, the same code).
+
+`convert`:
+
+| | before | after |
+|---|---:|---:|
+| 135 roll of 6, heavy settings (Step 1's) | 16.8 s | 8.5 s |
+| 135 roll of 6, defaults | 7.9 s | 6.1 s |
+| 4x5 sheet, defaults | 12.3 s | 3.3 s (deskew 9.9 → 1.4 s) |
+
+Tried and dropped: `powf`, `log10f`, `exp2f` written as branch-free `f64`
+polynomials (vectorized): 5.2 ns a value with AVX2, 8.9 ns with SSE2,
+against 4.4 ns for glibc's, which already picks its FMA version
+(`__powf_fma`) at run time; and they would have changed the last bit.
+
+What is left on the 135 roll with the defaults (perf): the TIFF's Deflate
+(about 13%, zlib-rs), the straightening's bilinear samples (8%, gathers
+the compiler does not vectorize), libm's `powf` and `log10f` (7%), the
+window means (9%), all bound by the memory or already the library's best.

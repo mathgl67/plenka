@@ -136,16 +136,36 @@ pub(crate) fn minmax2d(data: Vec<f32>, w: usize, h: usize, r: usize, max: bool) 
     out
 }
 
-fn box_rows(data: &mut [f32], w: usize, r: usize) {
-    par_rows(data, w, || vec![0f64; w + 1], |prefix, row| {
+versions! {
+    /// The box means of radius `r` along `row`, from its running sums
+    /// (f64, in `prefix`): the edges' windows cut, the inside's whole.
+    fn box_row(row: &mut [f32], r: usize, prefix: &mut [f64]) {
+        let w = row.len();
         for i in 0..w {
             prefix[i + 1] = prefix[i] + row[i] as f64;
         }
-        for (i, v) in row.iter_mut().enumerate() {
+        let edge = |i: usize| -> f32 {
             let (a, b) = (i.saturating_sub(r), (i + r + 1).min(w));
-            *v = ((prefix[b] - prefix[a]) / (b - a) as f64) as f32;
+            ((prefix[b] - prefix[a]) / (b - a) as f64) as f32
+        };
+        if w <= 2 * r {
+            row.iter_mut().enumerate().for_each(|(i, v)| *v = edge(i));
+            return;
         }
-    });
+        let n = (2 * r + 1) as f64;
+        let (hi, lo) = (&prefix[2 * r + 1..w + 1], &prefix[..w - 2 * r]);
+        for ((v, hi), lo) in row[r..w - r].iter_mut().zip(hi).zip(lo) {
+            *v = ((hi - lo) / n) as f32;
+        }
+        for i in (0..r).chain(w - r..w) {
+            row[i] = edge(i);
+        }
+    }
+}
+
+fn box_rows(data: &mut [f32], w: usize, r: usize) {
+    let level = simd::level();
+    par_rows(data, w, || vec![0f64; w + 1], |prefix, row| box_row(level, row, r, prefix));
 }
 
 /// Columns of a box mean taken at a time: the rows read are long enough for

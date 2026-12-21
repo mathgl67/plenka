@@ -433,11 +433,12 @@ fn session_header(date: &str, gpu: Option<&str>) -> String {
     let ram = memory_mb().map_or("null".to_string(), |m| m.to_string());
     let gpu = gpu.map_or("null".to_string(), quoted);
     format!(
-        "{{\"session\":{},\"version\":{},\"os\":{},\"cores\":{cores},\"threads\":{},\"ram_mb\":{ram},\"gpu\":{gpu}}}",
+        "{{\"session\":{},\"version\":{},\"os\":{},\"cores\":{cores},\"threads\":{},\"ram_mb\":{ram},\"gpu\":{gpu},\"simd\":{}}}",
         quoted(date),
         quoted(crate::VERSION),
         quoted(std::env::consts::OS),
-        rayon::current_num_threads()
+        rayon::current_num_threads(),
+        quoted(plenka_filmscan::simd::level().name())
     )
 }
 

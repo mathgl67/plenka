@@ -22,6 +22,7 @@ cargo test -p plenka-filmscan midtone        # one test (substring of its name)
 cargo test -p plenka-roll rendering_is_unchanged   # golden hashes of a synthetic roll
 cargo test -p plenka-roll detection_on_the_sample  # frame detection on the captures/ previews
 cargo test --release -p plenka-gui shots -- --ignored   # pictures of the interface in target/plenka-gui-shots/
+cargo test --release -p plenka-filmscan kernel_speed -- --ignored --nocapture   # filter times (PLENKA_SIMD=scalar to compare)
 cargo clippy --all-targets                   # keep it warning-free
 cargo build -p plenka-gui --no-default-features   # without the graphics card (feature `gpu`)
 PLENKA_TRACE=1 target/release/plenka info      # print every USB exchange
@@ -171,7 +172,9 @@ Five crates (Cargo workspace):
   separately (the V850 shears: top/bottom edges lean, sides upright), in
   `load_frame` before the crop. `straight_lines` tries every candidate
   as the plain search did (its test keeps that search as the oracle),
-  with early exits and in parallel, merged in the same order: grainy B&W
+  with early exits, a table of fine steps telling whether a band has an
+  edge near a line (`reach`; exact `nearest` only at a step's end), and in
+  parallel, merged in the same order: grainy B&W
   at 2800 dpi peaks every few pixels (a 4x5 sheet took 8 minutes, now
   40 s).
 - **`orient`:** `--rotate auto`: per frame, each side's density,
@@ -240,8 +243,24 @@ Five crates (Cargo workspace):
   `WGPU_POWER_PREF=low` picks the integrated card.
 - **`filter`:** the filters the others share: box mean, running
   min/max, guided filter, percentile, mask dilation and hole filling,
-  rows in parallel (`par_rows`). `tone::local_gain` keeps its own guided
+  rows in parallel (`par_rows`); columns summed down directly (box means
+  through running sums kept for the last `2r + 2` rows, `box_block`),
+  without transposing (min/max over large radii still transpose). `tone::local_gain` keeps its own guided
   fit (not byte-identical to `guided`).
+- **`simd`:** the processor's vector instructions when it has them:
+  `level()` (AVX-512, AVX2, else the x86-64 baseline every binary runs on;
+  `PLENKA_SIMD=scalar|avx2|avx512` asks for less), `versions!` compiles a
+  hot loop per level (box/window means, min/max, blur, deblur, resize,
+  straighten), chosen per row or plane. Every level gives the same bits:
+  no fused multiply-add, no sum reordered; each kernel's test compares
+  every `available()` level with `Level::SCALAR`. Write a `versions!` body
+  with plain or indexed loops: a large `for_each` closure is left as a
+  call to an iterator's `fold`, compiled without the level's instructions
+  (check with `objdump -d` that the `::avx2` symbol has `ymm`). The loops'
+  shape gained far more than AVX2 over SSE2 (memory-bound;
+  `docs/performance.md` step 6). `speed.rs`: `kernel_speed` (ignored),
+  the filters' times. glibc's `powf`/`log10f` already dispatch to FMA and
+  beat a vectorized polynomial: keep them.
 - **Parallelism:** rayon, in `plenka-filmscan` and `plenka-roll`, with outputs
   byte-identical to serial code: per-pixel maps, rows, planes and
   independent filters in parallel; histograms of counts folded per chunk;

@@ -138,6 +138,10 @@ impl App {
                 ui.label(tr!("Graphics acceleration:"));
                 ui.weak(super::gpu_state_text(&crate::accel::state()));
             });
+            ui.horizontal_wrapped(|ui| {
+                ui.label(tr!("Vector instructions:"));
+                ui.weak(plenka_filmscan::simd::level().name());
+            });
             self.perf_statistics(ui);
             ui.separator();
             ui.strong(tr!("Under way"));

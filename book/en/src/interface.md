@@ -97,6 +97,12 @@ llvmpipe) is never used, and if the card fails the processor takes the work
 over. The `PLENKA_GPU=0` environment variable also turns the card off, and
 the Performance window shows each stage's engine (`cpu` or `gpu`).
 
+On the processor, plenka uses its vector instructions (AVX2, AVX-512) when
+it has them and runs on any 64-bit processor otherwise; the files are the
+same either way. The Performance window names them (**Vector
+instructions**); `PLENKA_SIMD=scalar` (or `avx2`) asks for fewer, to
+compare.
+
 ## Language
 
 The interface is in English or French: the system's language at first,
