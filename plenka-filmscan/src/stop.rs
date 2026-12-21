@@ -1,13 +1,19 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! Stopping long work midway.
+//! How long work runs: stopped midway, and helped by the graphics card.
 //!
 //! The slow operations (the deskew's search, the infrared defects, the
 //! deblur, the grain, the sharpening…) take a [`Stop`] and ask it between
 //! rows, bands or iterations; once it is stopped they give up with
 //! [`Stopped`], their output unfinished and to be dropped. [`Stop::NEVER`]
 //! never stops: the output is then what the operation always gave.
+//!
+//! A `Stop` may also carry an [`Accel`] (the graphics card, `gpu`): the
+//! filters that can (the guided filter, the blur, the deblur) then run
+//! there, within a small tolerance of the processor's values, for the
+//! screen; without one (the export, the command line) they run on the
+//! processor, as they always did.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -22,21 +28,52 @@ impl Halt for AtomicBool {
     }
 }
 
-/// Asked whether the work should stop.
+/// Below this many pixels the processor is faster than sending them to the
+/// graphics card and back.
+pub const ACCEL_MIN_PIXELS: usize = 1 << 20;
+
+/// Filters run elsewhere than on the processor (the graphics card): each
+/// gives None when it cannot (too large, an error), and the processor's
+/// filter runs instead.
+pub trait Accel: Sync {
+    /// The guided filter of `p` by `guide` (`crate::filter`).
+    fn guided(&self, guide: &[f32], p: &[f32], w: usize, h: usize, r: usize, eps: f32) -> Option<Vec<f32>>;
+    /// The separable convolution by `kernel` (odd length, edges clamped).
+    fn blur(&self, v: &[f32], w: usize, h: usize, kernel: &[f32]) -> Option<Vec<f32>>;
+    /// Richardson-Lucy (`crate::deblur`): `iterations` from `d`, each value
+    /// held within `lo`..`hi`, corrections within 1/`max_ratio`..`max_ratio`.
+    #[allow(clippy::too_many_arguments)]
+    fn richardson_lucy(&self, d: &[f32], lo: &[f32], hi: &[f32], w: usize, h: usize, kernel: &[f32], iterations: usize, max_ratio: f32, floor: f32) -> Option<Vec<f32>>;
+}
+
+/// Asked whether the work should stop; with the graphics card it may use.
 #[derive(Clone, Copy)]
-pub struct Stop<'a>(Option<&'a dyn Halt>);
+pub struct Stop<'a> {
+    halt: Option<&'a dyn Halt>,
+    accel: Option<&'a dyn Accel>,
+}
 
 impl<'a> Stop<'a> {
     /// Never stops.
-    pub const NEVER: Stop<'static> = Stop(None);
+    pub const NEVER: Stop<'static> = Stop { halt: None, accel: None };
 
     /// Stops once `halt` says so.
     pub fn by(halt: &'a dyn Halt) -> Stop<'a> {
-        Stop(Some(halt))
+        Stop { halt: Some(halt), accel: None }
+    }
+
+    /// The same, the filters helped by `accel`.
+    pub fn with(self, accel: Option<&'a dyn Accel>) -> Stop<'a> {
+        Stop { accel, ..self }
+    }
+
+    /// The graphics card to use for `pixels`, if any.
+    pub fn accel(&self, pixels: usize) -> Option<&'a dyn Accel> {
+        self.accel.filter(|_| pixels >= ACCEL_MIN_PIXELS)
     }
 
     pub fn stopped(&self) -> bool {
-        self.0.is_some_and(|h| h.halted())
+        self.halt.is_some_and(|h| h.halted())
     }
 
     /// `Err(Stopped)` once stopped.
@@ -47,7 +84,7 @@ impl<'a> Stop<'a> {
 
 impl std::fmt::Debug for Stop<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Stop({})", if self.0.is_some() { "stoppable" } else { "never" })
+        write!(f, "Stop({}{})", if self.halt.is_some() { "stoppable" } else { "never" }, if self.accel.is_some() { ", accelerated" } else { "" })
     }
 }
 

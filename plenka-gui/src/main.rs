@@ -10,6 +10,7 @@
 // a debug build keeps it, for the traces).
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod accel;
 mod app;
 mod i18n;
 mod rects;

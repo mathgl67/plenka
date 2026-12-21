@@ -134,6 +134,10 @@ impl App {
         let mut open = self.perf.open;
         let window = egui::Window::new(tr!("Performance")).id(egui::Id::unique("perf")).open(&mut open).default_size([720.0, 520.0]).resizable(true);
         window.show(ctx, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(tr!("Graphics acceleration:"));
+                ui.weak(super::gpu_state_text(&crate::accel::state()));
+            });
             self.perf_statistics(ui);
             ui.separator();
             ui.strong(tr!("Under way"));

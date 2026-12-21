@@ -2845,7 +2845,10 @@ dependencies = [
 name = "plenka-filmscan"
 version = "0.3.0"
 dependencies = [
+ "bytemuck",
+ "pollster",
  "rayon",
+ "wgpu",
 ]
 
 [[package]]

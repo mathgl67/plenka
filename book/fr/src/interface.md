@@ -24,7 +24,7 @@ La fenêtre a deux écrans, choisis en haut à gauche :
 | le menu du rouleau | au nom du dossier du rouleau (**Ouvrir un rouleau…** avant qu'il y en ait un) : tapez le dossier et **Ouvrir**, ou **Parcourir…**, qui en crée aussi un pour un nouveau rouleau ; dessous, les rouleaux déjà ouverts. Les scans vont dans le rouleau ouvert |
 | **Recalculer** | mesurer à nouveau chaque vue à partir des scans sur le disque, nouveaux compris, et refaire le rendu du rouleau |
 | **Historique** | annuler, rétablir, et les versions des réglages gardées dans le rouleau (voir [Historique](information.md#historique)) |
-| **?** | l'aide du clavier et de la souris (aussi <kbd>F1</kbd>), le rapport, la fenêtre Performances, le thème et la langue |
+| **?** | l'aide du clavier et de la souris (aussi <kbd>F1</kbd>), le rapport, la fenêtre Performances, le thème, l'accélération graphique et la langue |
 | **Exporter les positifs** | écrire les positifs (voir [Exporter](export.md)) |
 | **enregistré** | les réglages du rouleau sont sur le disque ; à côté, ce qui est mesuré ou rendu |
 | **Taille** | la taille des vues sur la table lumineuse (ou <kbd>Ctrl</kbd>+molette) |
@@ -84,6 +84,25 @@ l'interface, jamais les vues.
 
 ![Le thème clair](images/13-fr-light.png)
 *Le thème clair.*
+
+## Accélération graphique
+
+Les filtres lents de la vue de l'image (déflouter, grain et bruit de
+couleur, netteté) passent sur la carte graphique quand il y en a une :
+Intel, AMD, Nvidia ou Apple, par Vulkan, Metal ou DirectX 12. Ses valeurs
+diffèrent de celles du processeur d'environ un millionième, ce qu'aucun
+écran ne montre. Une plaque 4x5 se rend en deux tiers du temps environ, en
+moitié moins sur un portable à quatre cœurs. L'export se fait toujours sur
+le processeur : les fichiers écrits restent les mêmes sur toute machine.
+
+**Accélération graphique**, dans le menu **?** : **Auto** utilise la carte
+si elle est utilisable, **Désactivée** laisse tout le travail au
+processeur. Le choix est gardé d'une fois sur l'autre. La ligne en dessous
+dit où se fait le travail : le nom de la carte, ou pourquoi c'est le
+processeur. Une carte logicielle (comme llvmpipe) n'est jamais utilisée,
+et si la carte échoue, le processeur reprend le travail. La variable
+d'environnement `PLENKA_GPU=0` désactive aussi la carte, et la fenêtre
+Performances montre le moteur de chaque étape (`cpu` ou `gpu`).
 
 ## Langue
 

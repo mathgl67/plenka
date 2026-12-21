@@ -30,3 +30,5 @@ testutil = []
 
 [dev-dependencies]
 plenka-epson = { workspace = true, features = ["mock"] }
+# `stage_cache_timing` on the graphics card (`PLENKA_GPU=1`).
+plenka-filmscan = { workspace = true, features = ["gpu"] }

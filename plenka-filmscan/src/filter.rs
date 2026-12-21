@@ -149,6 +149,10 @@ fn window_mean_until(data: Vec<f32>, w: usize, h: usize, r: usize, stop: Stop) -
 /// means are each window's ([`window_mean_until`]): a part of a frame with
 /// `2r` more pixels around gives the frame's values.
 pub(crate) fn guided_until(guide: &[f32], p: &[f32], w: usize, h: usize, r: usize, eps: f32, stop: Stop) -> Result<Vec<f32>, Stopped> {
+    if let Some(out) = stop.accel(w * h).and_then(|g| g.guided(guide, p, w, h, r, eps)) {
+        stop.check()?;
+        return Ok(out);
+    }
     let ((mean_i, mean_p), (corr_ip, corr_ii)) = rayon::join(
         || rayon::join(|| window_mean_until(guide.to_vec(), w, h, r, stop), || window_mean_until(p.to_vec(), w, h, r, stop)),
         || {

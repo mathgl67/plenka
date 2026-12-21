@@ -21,6 +21,7 @@
 //! - [`dust`]: dust and speck removal for film without an infrared channel.
 //! - [`ice`]: dust and scratch removal from the infrared pass (color film).
 //! - [`stop`]: stopping the slow operations midway.
+//! - `gpu` (cargo feature `gpu`): the slow filters on the graphics card.
 
 pub mod color;
 pub mod crop;
@@ -30,6 +31,8 @@ pub mod deskew;
 pub mod filter;
 pub mod focus;
 pub mod frames;
+#[cfg(feature = "gpu")]
+pub mod gpu;
 pub mod grain;
 pub mod ice;
 pub mod dust;
@@ -40,4 +43,4 @@ pub mod sharpen;
 pub mod stop;
 pub mod tone;
 
-pub use stop::{Stop, Stopped};
+pub use stop::{Accel, Stop, Stopped};

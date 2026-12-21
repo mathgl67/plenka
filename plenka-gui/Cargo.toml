@@ -16,6 +16,11 @@ categories = ["multimedia::images", "gui", "hardware-support"]
 name = "plenka-gui"
 path = "src/main.rs"
 
+[features]
+default = ["gpu"]
+# The screen's slow filters on the graphics card (off: the processor only).
+gpu = ["plenka-filmscan/gpu"]
+
 [dependencies]
 plenka-epson.workspace = true
 plenka-roll.workspace = true

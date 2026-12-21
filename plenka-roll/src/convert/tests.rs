@@ -1244,6 +1244,19 @@ fn stage_cache_timing() {
     let m = measure_frame(&f, &a, &Stderr).unwrap();
     let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
     let mut cache = StageCache::new(8 << 30);
+    // On the graphics card with PLENKA_GPU=1, as the interface renders.
+    struct OnCard(Option<plenka_filmscan::gpu::Gpu>);
+    impl Report for OnCard {
+        fn event(&self, e: Event<'_>) {
+            Stderr.event(e)
+        }
+        fn accel(&self) -> Option<&dyn crate::progress::Accel> {
+            self.0.as_ref().map(|g| g as _)
+        }
+    }
+    let card = OnCard(std::env::var("PLENKA_GPU").is_ok_and(|v| v == "1").then(plenka_filmscan::gpu::Gpu::open).flatten());
+    eprintln!("on {}", card.0.as_ref().map_or("the processor", |g| g.name()));
+    let rep: &dyn Report = &card;
     for (what, more) in [("from the start", ""), ("sharpen", "--sharpen 0.8"), ("grain", "--sharpen 0.8 --grain 0.7"), ("contrast", "--sharpen 0.8 --grain 0.7 --contrast 0.2"), ("exposure", "--sharpen 0.8 --grain 0.7 --contrast 0.2 --exposure 0.3")] {
         let mut flags: Vec<&str> = Vec::new();
         let more: Vec<&str> = more.split_whitespace().collect();
@@ -1257,12 +1270,12 @@ fn stage_cache_timing() {
         let a = args(&flags);
         let load = load_frame(&f, &a, None, Some(&m.known()), roll.picture(&m), &Stderr).unwrap();
         let start = Instant::now();
-        let direct = render(load, roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &Stderr).unwrap();
+        let direct = render(load, roll.of_frame(0), 0, Need::DISPLAY, &a, 1, rep).unwrap();
         let t_direct = start.elapsed();
         drop(direct);
         let load = load_frame(&f, &a, None, Some(&m.known()), roll.picture(&m), &Stderr).unwrap();
         let start = Instant::now();
-        render_cached(load, Some((&mut cache, 1)), roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &Stderr).unwrap();
+        render_cached(load, Some((&mut cache, 1)), roll.of_frame(0), 0, Need::DISPLAY, &a, 1, rep).unwrap();
         eprintln!("{what}: {} ms from the start, {} ms cached (from step {:?}), cache {} MB", t_direct.as_millis(), start.elapsed().as_millis(), cache.resumed, cache.bytes() >> 20);
     }
     // The frame view at full size: the four tiles of 2048 px it sees, after
@@ -1281,7 +1294,7 @@ fn stage_cache_timing() {
         let a = args(&flags);
         let load = load_frame(&f, &a, None, Some(&m.known()), roll.picture(&m), &Stderr).unwrap();
         let start = Instant::now();
-        render_parts(load, (&mut cache, 1), roll.of_frame(0), 0, &a, 1, &parts, &Stderr).unwrap();
+        render_parts(load, (&mut cache, 1), roll.of_frame(0), 0, &a, 1, &parts, rep).unwrap();
         eprintln!("{what}: {} ms (from step {:?})", start.elapsed().as_millis(), cache.resumed);
     }
 }

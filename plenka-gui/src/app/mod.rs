@@ -188,6 +188,8 @@ pub struct App {
     perf: perf::PerfWindow,
     /// The timing statistics not kept in files (kept between runs).
     perf_stats_off: bool,
+    /// The graphics card not used for the screen (kept between runs).
+    gpu_off: bool,
 }
 
 impl App {
@@ -241,8 +243,10 @@ impl App {
             focus_info: false,
             perf: perf::PerfWindow::default(),
             perf_stats_off: kept.perf_stats_off,
+            gpu_off: kept.gpu_off,
         };
         perf::start_statistics(!kept.perf_stats_off);
+        crate::accel::allow(!kept.gpu_off);
         app.scan.choose(kept.scan);
         app.log.extend(recipes_log);
         app.log.extend(curves_log);
@@ -551,6 +555,8 @@ impl App {
                 }
             }
             ui.separator();
+            self.gpu_choice(ui);
+            ui.separator();
             ui.label(tr!("The interface's language"));
             let now = i18n::lang();
             for &(l, name) in i18n::LANGS {
@@ -565,6 +571,22 @@ impl App {
         })
         .response
         .on_hover_text(tr!("Keyboard and mouse (F1), theme, language"));
+    }
+
+    /// Graphics acceleration: Auto or Off, and where the work runs.
+    fn gpu_choice(&mut self, ui: &mut egui::Ui) {
+        use crate::accel::State;
+        let state = crate::accel::state();
+        ui.label(tr!("Graphics acceleration"));
+        let fixed = matches!(state, State::NotBuilt | State::OffByEnvironment);
+        for (off, name) in [(false, tr!("Auto")), (true, tr!("Off"))] {
+            let hover = if off { tr!("The processor does all the work") } else { tr!("The frame view's slow filters (deblur, grain, sharpening) on the graphics card, if there is one; the export stays on the processor") };
+            if ui.add_enabled(!fixed, egui::RadioButton::new(self.gpu_off == off, name)).on_hover_text(hover).clicked() {
+                self.gpu_off = off;
+                crate::accel::allow(!off);
+            }
+        }
+        ui.weak(gpu_state_text(&state));
     }
 
     /// The top bar's button between the light and the dark theme (the
@@ -759,6 +781,8 @@ struct Remembered {
     hide_filmstrip: bool,
     /// The timing statistics not kept in files.
     perf_stats_off: bool,
+    /// The graphics card not used.
+    gpu_off: bool,
 }
 
 /// plenka's accent in both themes: the safelight amber of its logo.
@@ -832,7 +856,7 @@ impl eframe::App for App {
     /// Also called when the window closes: the roll's files are saved.
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         App::save(self);
-        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), scan: self.scan.choices(), lang: self.lang, theme: self.theme, hide_histogram: self.hide_histogram, hide_filmstrip: self.hide_filmstrip, perf_stats_off: self.perf_stats_off });
+        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), scan: self.scan.choices(), lang: self.lang, theme: self.theme, hide_histogram: self.hide_histogram, hide_filmstrip: self.hide_filmstrip, perf_stats_off: self.perf_stats_off, gpu_off: self.gpu_off });
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -911,5 +935,18 @@ impl eframe::App for App {
             }
             self.show_toast(ui);
         });
+    }
+}
+
+/// Where the screen's slow filters run, in words.
+pub(crate) fn gpu_state_text(state: &crate::accel::State) -> String {
+    use crate::accel::State;
+    match state {
+        State::NotBuilt => tr!("Built without graphics acceleration: the processor works").to_string(),
+        State::OffByEnvironment => tr!("Turned off by PLENKA_GPU: the processor works").to_string(),
+        State::Off => tr!("The processor works").to_string(),
+        State::Looking => tr!("Looking for a graphics card…").to_string(),
+        State::NoneFound => tr!("No usable graphics card: the processor works").to_string(),
+        State::On(name) => tr!("In use: {}", name),
     }
 }

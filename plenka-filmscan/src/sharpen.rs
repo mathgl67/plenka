@@ -17,7 +17,7 @@ const WEIGHTS: [f32; 3] = [0.2126, 0.7152, 0.0722];
 
 /// A normalized 1-D Gaussian kernel of standard deviation `sigma` pixels,
 /// over ±3 sigma.
-fn kernel(sigma: f32) -> Vec<f32> {
+pub(crate) fn kernel(sigma: f32) -> Vec<f32> {
     let r = (3.0 * sigma).ceil().max(1.0) as isize;
     let k: Vec<f32> = (-r..=r).map(|i| (-(i * i) as f32 / (2.0 * sigma * sigma)).exp()).collect();
     let sum: f32 = k.iter().sum();
@@ -33,6 +33,10 @@ pub(crate) fn blur(v: &[f32], w: usize, h: usize, sigma: f32) -> Vec<f32> {
 /// [`blur`], given up once `stop` says so (between its two passes).
 pub(crate) fn blur_until(v: &[f32], w: usize, h: usize, sigma: f32, stop: Stop) -> Result<Vec<f32>, Stopped> {
     let k = kernel(sigma);
+    if let Some(out) = stop.accel(w * h).and_then(|g| g.blur(v, w, h, &k)) {
+        stop.check()?;
+        return Ok(out);
+    }
     let r = (k.len() / 2) as isize;
     let mut tmp = vec![0f32; v.len()];
     tmp.par_chunks_mut(w).enumerate().for_each(|(y, row)| {

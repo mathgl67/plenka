@@ -148,3 +148,59 @@ sample roll). The other steps' outputs are unchanged.
 4x5 sheet (clarity, grain, sharpen), the four tiles seen against the whole
 frame, the earlier steps kept: grain 3.4 s → 1.1 s, sharpening 0.59 s →
 0.32 s; the first render 4.9 s → 2.8 s.
+
+## Step 5: the graphics card, for the screen
+
+`plenka_filmscan::gpu` (cargo feature `gpu`, on in `plenka-gui` by
+default): the guided filter (grain, color noise), the blur (sharpening)
+and Richardson-Lucy (deblur) as WGSL compute kernels through wgpu
+(Vulkan, Metal, DirectX 12), within the downlevel limits (4 storage
+buffers a stage; a frame goes in bands of rows of at most 8 Mpx, each with
+the rows its filter reads around it). A `Stop` carries the `Accel` that
+the filters use when given one (`Stop::with`, `Report::accel`); only the
+screen's reports give one (the frame view, the previews), never the export
+or the command line, whose outputs stay byte-identical. Under 1 Mpx
+(`ACCEL_MIN_PIXELS`) the processor is faster than the transfers.
+
+The interface opens its own device (not egui's, which may be OpenGL with
+no room for storage buffers, and whose errors would take the window down),
+off the interface thread, and warms the kernels up (`Gpu::warm`). A
+software adapter (llvmpipe) is refused; an error in a filter gives None
+and the processor's filter runs. Setting: **Graphics acceleration**
+Auto/Off in the "?" menu (`accel.rs`), `PLENKA_GPU=0`.
+
+`gpu_matches_cpu`: largest difference from the processor's values about
+2e-6 for the guided filter, 2e-7 to 8e-7 for the others (tolerance 1/1023;
+one 16-bit level is 1.5e-5), on the Nvidia RTX A1000 and the Intel Iris Xe
+of the development laptop, with bands of 8 Mpx and of 64 rows. Skipped
+without a graphics card.
+
+30 Mpx frame (`gpu_speed`, ignored), processor (20 threads) → card:
+
+| filter | Nvidia RTX A1000 | Intel Iris Xe |
+|---|---|---|
+| guided, r = 6 | 502 → 258 ms | 586 → 471 ms |
+| blur, σ = 2.5 | 136 → 120 ms | 144 → 155 ms |
+| deblur | 1613 → 645 ms | 1670 → 1105 ms |
+| grain and color noise | 2076 → 1030 ms | 2061 → 1438 ms |
+
+With 4 threads the processor takes 1114, 407, 3098 and 3927 ms: there the
+card gains three to four times.
+
+4x5 sheet (B&W, 2800 dpi, deblur 6, grain, clarity, sharpen;
+`stage_cache_timing` with `PLENKA_GPU=1`):
+
+| | processor | Nvidia | Intel | 4 threads | 4 threads, Intel |
+|---|---|---|---|---|---|
+| whole render | 10.2 s | 6.3 s | 8.4 s | 18.8 s | 12.6 s |
+| grain changed | 4.0 s | 3.0 s | 3.5 s | 6.2 s | 4.3 s |
+| exposure changed (from the deblurred scan) | 6.0 s | 5.4 s | 5.4 s | 10.1 s | 8.0 s |
+| sharpening changed | 0.66 s | 0.80 s | 0.81 s | 0.88 s | 0.90 s |
+| the four tiles seen | 3.3 s | 3.5 s | 3.2 s | 6.1 s | 5.8 s |
+
+The deblur gains most; a tile (2048 px, radius 2 for B&W grain) is too
+small a piece of work for the card to gain on it (guided 49 → 35 ms, blur
+16 → 19 ms), and the sharpening's single blur is limited by the transfers.
+What is left on the processor: the steps between (densities, local tone,
+colors), which a later step could move to the card, keeping the data there
+between filters instead of sending it back after each.

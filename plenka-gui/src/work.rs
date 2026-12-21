@@ -157,6 +157,10 @@ impl Report for Stale<'_> {
     fn halt(&self) -> Option<&dyn Halt> {
         Some(self)
     }
+
+    fn accel(&self) -> Option<&dyn plenka_roll::progress::Accel> {
+        crate::accel::accel()
+    }
 }
 
 impl Halt for Stale<'_> {
@@ -486,6 +490,11 @@ impl Report for Superseded<'_> {
 
     fn halt(&self) -> Option<&dyn Halt> {
         Some(self)
+    }
+
+    /// The frame view's renders: on the graphics card if allowed.
+    fn accel(&self) -> Option<&dyn plenka_roll::progress::Accel> {
+        crate::accel::accel()
     }
 }
 

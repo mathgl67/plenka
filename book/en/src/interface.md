@@ -23,7 +23,7 @@ The window has two screens, chosen at the top left:
 | the roll's menu | named after the roll's folder (**Open a roll…** before one is open): type the folder and **Open**, or **Browse…**, which also creates one for a new roll; below, the rolls opened before. The scans go to the roll open |
 | **Recompute** | measure every frame again from the scans on disk, taking new ones, and render the roll again |
 | **History** | undo, redo, and the versions of the settings kept in the roll (see [History](information.md#history)) |
-| **?** | keyboard and mouse help (also <kbd>F1</kbd>), the report, the Performance window, the theme and the language |
+| **?** | keyboard and mouse help (also <kbd>F1</kbd>), the report, the Performance window, the theme, the graphics acceleration and the language |
 | **Export positives** | write the positives (see [Exporting](export.md)) |
 | **saved** | the roll's settings are on disk; beside it, what is being measured or rendered |
 | **Size** | the size of the frames on the light table (or <kbd>Ctrl</kbd>+wheel) |
@@ -78,6 +78,24 @@ between runs. The theme changes only the interface, never the frames.
 
 ![The light theme](images/8c-light.png)
 *The light theme.*
+
+## Graphics acceleration
+
+The frame view's slow filters (deblur, grain and color noise, sharpening)
+run on the graphics card when there is one: Intel, AMD, Nvidia or Apple,
+through Vulkan, Metal or DirectX 12. Its values differ from the
+processor's by about a millionth, which no screen shows. A 4x5 sheet
+renders in about two thirds of the time, half on a four-core laptop. The
+export always runs on the processor, so the files written stay the same
+on any machine.
+
+**Graphics acceleration** in the **?** menu: **Auto** uses the card if
+there is a usable one, **Off** leaves all the work to the processor. The
+choice is kept between runs. The line under it says where the work runs:
+the card's name, or why the processor does it. A software card (such as
+llvmpipe) is never used, and if the card fails the processor takes the work
+over. The `PLENKA_GPU=0` environment variable also turns the card off, and
+the Performance window shows each stage's engine (`cpu` or `gpu`).
 
 ## Language
 

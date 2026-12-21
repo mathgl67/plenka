@@ -23,6 +23,7 @@ cargo test -p plenka-roll rendering_is_unchanged   # golden hashes of a syntheti
 cargo test -p plenka-roll detection_on_the_sample  # frame detection on the captures/ previews
 cargo test --release -p plenka-gui shots -- --ignored   # pictures of the interface in target/plenka-gui-shots/
 cargo clippy --all-targets                   # keep it warning-free
+cargo build -p plenka-gui --no-default-features   # without the graphics card (feature `gpu`)
 PLENKA_TRACE=1 target/release/plenka info      # print every USB exchange
 ```
 
@@ -226,6 +227,17 @@ Five crates (Cargo workspace):
   `Stop::NEVER`. `plenka-roll` passes the report's (`Report::halt`, a
   report asked from any thread; `progress::stop_of`, `unless_stopped` →
   `Cancelled`); `stop_latency` (ignored) measures it on a real scan.
+- **`gpu`** (cargo feature `gpu`, on in `plenka-gui` by default): the
+  guided filter, the blur and Richardson-Lucy as WGSL kernels
+  (`gpu/kernels.wgsl`, wgpu 30 as eframe's; downlevel limits, frames in row
+  bands with margins), `Gpu` an `stop::Accel`: a `Stop` carrying one
+  (`Stop::with`, `Report::accel` in `plenka-roll`, `progress::stop_of`)
+  has `filter::guided_until`, `sharpen::blur_until` and `deblur` run there
+  above `ACCEL_MIN_PIXELS`, None from it (an error) falls back to the
+  processor. Only the screen's reports give one: exports and the CLI stay
+  on the processor, byte-identical. `gpu_matches_cpu` (skipped without a
+  card; ~1e-6 of the processor's), `gpu_speed` (ignored);
+  `WGPU_POWER_PREF=low` picks the integrated card.
 - **`filter`:** the filters the others share: box mean, running
   min/max, guided filter, percentile, mask dilation and hole filling,
   rows in parallel (`par_rows`). `tone::local_gain` keeps its own guided
@@ -399,6 +411,12 @@ a library (the GUI is to use it too).
   `main` leaves a core out of rayon's pool for the interface. With
   `PLENKA_TRACE` set, the time of each render goes to stderr. Its test
   runs them without a window.
+- **`accel.rs`:** the graphics card for the screen (`plenka_filmscan::gpu`,
+  feature `gpu`): its own device (not egui's), opened and warmed off the
+  interface thread when first allowed (never under `cfg(test)`);
+  `accel()` for `Stale` and `Superseded`; **Graphics acceleration**
+  Auto/Off in the "?" menu (`Remembered::gpu_off`, `App::gpu_choice`),
+  `PLENKA_GPU=0`; `state()` shown there and in the Performance window.
 - **`app/`:** `mod.rs` (the `App`, `open`, the top bar; its state in
   parts: `saving`, `work`, `panel`, `recipes_window`), `messages.rs`
   (`Work`: generations, channel, `Viewer`, what is stale; `measure`,

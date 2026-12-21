@@ -62,6 +62,12 @@ fn richardson_lucy(d: &[f32], w: usize, h: usize, sigma: f32, iterations: usize,
     // steeper, without the halo deconvolution leaves beside it.
     let r = (RANGE_SIGMAS * sigma).ceil() as usize;
     let (lo, hi) = rayon::join(|| minmax2d(d.to_vec(), w, h, r, false), || minmax2d(d.to_vec(), w, h, r, true));
+    stop.check()?;
+    // On the graphics card, all the iterations at once.
+    if let Some(u) = stop.accel(w * h).and_then(|g| g.richardson_lucy(d, &lo, &hi, w, h, &crate::sharpen::kernel(sigma), iterations, MAX_RATIO, floor)) {
+        stop.check()?;
+        return Ok(u);
+    }
     let mut u: Vec<f32> = d.par_iter().map(|&v| v.max(floor)).collect();
     for _ in 0..iterations {
         stop.check()?;

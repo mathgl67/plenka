@@ -8,7 +8,7 @@ use crate::contact;
 use crate::imageops::{mirror_plane, rotate_plane};
 use crate::perf;
 use crate::output::{write_linear_dng, write_planes, Encoding, Planes};
-use crate::progress::{stop_of, unless_stopped, Event, Report, Stop, Stopped};
+use crate::progress::{engine_of, stop_of, unless_stopped, Event, Report, Stop, Stopped};
 use crate::settings::{ColorSpaceArg, ConvertArgs, CropArg, OutFormat, RollFilm};
 use anyhow::{bail, Context, Result};
 use rayon::prelude::*;
@@ -336,7 +336,7 @@ fn render_steps(frame: Loaded, cache: Option<(&mut StageCache, u64)>, an: &plenk
                     planes = p;
                 } else {
                     check(r)?;
-                    let _t = perf::stage("deblur", px);
+                    let _t = perf::stage("deblur", px).engine(engine_of(r, px));
                     unless_stopped(plenka_filmscan::deblur::deblur_until(&mut planes, w, h, img.resolution as f64, a.deblur, stop_of(r)))?;
                     drop(_t);
                     if let Some((c, _)) = cache.as_mut() {
@@ -439,7 +439,7 @@ fn render_steps(frame: Loaded, cache: Option<(&mut StageCache, u64)>, an: &plenk
         if display {
             check(r)?;
             if a.grain > 0.0 || a.color_noise > 0.0 {
-                let _t = perf::stage("grain", px);
+                let _t = perf::stage("grain", px).engine(engine_of(r, px));
                 unless_stopped(plenka_filmscan::grain::reduce_until(&mut out, w, h, img.resolution as f64, a.grain, a.color_noise, stop_of(r)))?;
                 drop(_t);
                 if let Some((c, _)) = cache.as_mut() {
@@ -451,7 +451,7 @@ fn render_steps(frame: Loaded, cache: Option<(&mut StageCache, u64)>, an: &plenk
     };
     if display {
         check(r)?;
-        let _t = (a.sharpen > 0.0).then(|| perf::stage("sharpen", px));
+        let _t = (a.sharpen > 0.0).then(|| perf::stage("sharpen", px).engine(engine_of(r, px)));
         unless_stopped(plenka_filmscan::sharpen::unsharp_until(&mut out, w, h, img.resolution as f64, a.sharpen, a.sharpen_radius, a.sharpen_threshold, stop_of(r)))?;
         drop(_t);
     }
@@ -512,7 +512,7 @@ pub fn render_parts(frame: Loaded, cache: (&mut StageCache, u64), an: &plenka_fi
         .iter()
         .map(|p| {
             check(r)?;
-            let _t = perf::stage("part", p.width * p.height);
+            let _t = perf::stage("part", p.width * p.height).engine(engine_of(r, p.width * p.height));
             // The part in the frame before it is turned, and around it what
             // its pixels read.
             let (ax, ay) = unturned(p.x, p.y, w, h, a.mirror, rotation);

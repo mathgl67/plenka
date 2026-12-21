@@ -10,7 +10,7 @@
 //! them into progress and badges. [`Report::cancelled`] is asked between
 //! frames and during transfers: the work then stops with [`Cancelled`].
 
-pub use plenka_filmscan::stop::{Halt, Stop, Stopped};
+pub use plenka_filmscan::stop::{Accel, Halt, Stop, Stopped};
 use crate::settings::OutFormat;
 use std::fmt;
 use std::path::Path;
@@ -75,6 +75,13 @@ pub trait Report {
         None
     }
 
+    /// The graphics card the slow filters may run on (the screen's renders:
+    /// within a small tolerance of the processor's values). None: the
+    /// processor (the export, the command line), as always.
+    fn accel(&self) -> Option<&dyn Accel> {
+        None
+    }
+
     /// A line of the report.
     fn line(&self, s: String) {
         self.event(Event::Line(s));
@@ -116,7 +123,12 @@ impl std::error::Error for Cancelled {}
 
 /// What the slow operations of `plenka-filmscan` ask, for `r`.
 pub fn stop_of(r: &dyn Report) -> Stop<'_> {
-    r.halt().map_or(Stop::NEVER, Stop::by)
+    r.halt().map_or(Stop::NEVER, Stop::by).with(r.accel())
+}
+
+/// Where the slow filters on `pixels` pixels run for `r`: "gpu" or "cpu".
+pub fn engine_of(r: &dyn Report, pixels: usize) -> &'static str {
+    if stop_of(r).accel(pixels).is_some() { "gpu" } else { "cpu" }
 }
 
 /// An operation stopped midway: [`Cancelled`].
