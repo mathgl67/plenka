@@ -305,9 +305,11 @@ type Line = (f64, Vec<(f64, f64)>);
 /// each other are one, the one with the most bands kept.
 ///
 /// Every candidate line is tried, as a plain search would; it is dropped
-/// as soon as too many bands miss it, the band's nearest edge is found by
-/// bisection, and the first bands are searched in parallel, their lines
-/// merged in the plain search's order, so the result is the same.
+/// as soon as too many bands miss it, the band's nearest edge is looked
+/// for in the few cells of the side around it (no bisection, whose
+/// branches the processor cannot foresee), only counted until the line is
+/// kept, and the first bands are searched in parallel, their lines merged
+/// in the plain search's order, so the result is the same.
 ///
 /// Once `stop` says so, it gives up with what it has (to be dropped).
 fn straight_lines(bands: &[(f64, Vec<f64>)], tol: f64, mid: f64, stop: Stop) -> Vec<Line> {
@@ -325,40 +327,98 @@ fn straight_lines(bands: &[(f64, Vec<f64>)], tol: f64, mid: f64, stop: Stop) -> 
             v
         })
         .collect();
-    // The edge of band `k` nearest `want`, within `tol`. `s - want` is
-    // `-(want - s)` exactly, and grows along the sorted edges, so the
-    // search stops at the first one too far on each side.
+    // Cells across the side, `width` wide (at least `tol`): the edges
+    // within `tol` of `want` all lie in the two cells either side of its
+    // own. `starts[k][c]`: the first of band `k`'s sorted edges in cell
+    // `first + c` or after it.
+    let width = tol.max(0.25);
+    let cell = |s: f64| (s / width).floor() as i64;
+    let (lo, hi) = sorted.iter().flatten().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), e| (lo.min(e.0), hi.max(e.0)));
+    let (first, cells) = if lo <= hi { (cell(lo), (cell(hi) - cell(lo) + 2) as usize) } else { (0, 1) };
+    let starts: Vec<Vec<u32>> = sorted
+        .iter()
+        .map(|v| {
+            let mut at = 0;
+            (0..cells)
+                .map(|c| {
+                    while at < v.len() && cell(v[at].0) - first < c as i64 {
+                        at += 1;
+                    }
+                    at as u32
+                })
+                .collect()
+        })
+        .collect();
+    // The edge of band `k` nearest `want`, within `tol`: of two as near,
+    // the first in the band. `s - want` is `-(want - s)` exactly, so this
+    // is the edge a search either side of `want` finds.
     let nearest = |k: usize, want: f64| -> Option<f64> {
-        let v = &sorted[k];
-        let at = v.partition_point(|e| e.0 < want);
+        let c = cell(want) - first;
+        let at = |c: i64| starts[k][c.clamp(0, cells as i64 - 1) as usize] as usize;
         let mut best: Option<(f64, usize, f64)> = None;
-        let mut consider = |&(s, i): &(f64, usize)| {
+        for &(s, i) in &sorted[k][at(c - 2)..at(c + 3)] {
             let d = (s - want).abs();
             if d <= tol && best.is_none_or(|(bd, bi, _)| d < bd || (d == bd && i < bi)) {
                 best = Some((d, i, s));
             }
-        };
-        v[..at].iter().rev().take_while(|e| want - e.0 <= tol).for_each(&mut consider);
-        v[at..].iter().take_while(|e| e.0 - want <= tol).for_each(&mut consider);
+        }
         best.map(|b| b.2)
     };
     // The bands' edges on the line through edge `si` of band `i` at slope
-    // `b`; None once more than `misses` bands have none.
-    let on_line = |i: usize, si: f64, b: f64, misses: usize| -> Option<Vec<(f64, f64)>> {
-        let mut on = Vec::with_capacity(n);
-        let mut missed = 0;
-        for (k, (t, _)) in bands.iter().enumerate() {
-            match nearest(k, si + b * (t - bands[i].0)) {
-                Some(s) => on.push((*t, s)),
-                None => {
-                    missed += 1;
-                    if missed > misses {
-                        return None;
-                    }
+    // `b` (all of them).
+    let on_line = |i: usize, si: f64, b: f64| -> Vec<(f64, f64)> { bands.iter().enumerate().filter_map(|(k, (t, _))| nearest(k, si + b * (t - bands[i].0)).map(|s| (*t, s))).collect() };
+    // Whether band `k` has an edge within `tol` of `want`, from a table
+    // of fine steps across the side (`step`, from `base`): 0 none for any
+    // `want` in the step, 1 one for every `want` in it, 2 see `nearest`
+    // (a step over an end of an edge's reach). The ends are given room
+    // (`slack`) for the rounding of `want` and of the step's index.
+    let step = tol.max(0.25) / 32.0;
+    let base = lo - tol - 4.0 * step;
+    let steps = if lo <= hi { ((hi + tol - base) / step) as usize + 6 } else { 0 };
+    let slack = step / 4.0;
+    let reach: Vec<u8> = (0..n * steps)
+        .into_par_iter()
+        .map(|at| {
+            let (k, c) = (at / steps, at % steps);
+            let (a, b) = (base + c as f64 * step - slack, base + (c + 1) as f64 * step + slack);
+            let eps = |e: f64| 1e-9 * (1.0 + e.abs() + tol);
+            // The edges that could reach the step, in order across.
+            let v = &sorted[k];
+            let from = v.partition_point(|e| e.0 < a - 2.0 * tol);
+            let mut state = 0;
+            for &(e, _) in v[from..].iter().take_while(|e| e.0 <= b + 2.0 * tol) {
+                if e - tol + eps(e) <= a && b <= e + tol - eps(e) {
+                    return 1;
+                }
+                if e + tol + eps(e) >= a && e - tol - eps(e) <= b {
+                    state = 2;
                 }
             }
+            state
+        })
+        .collect();
+    let reaches = |k: usize, want: f64| -> bool {
+        let at = (want - base) / step;
+        if !(at >= 0.0 && at < steps as f64) {
+            return false;
         }
-        Some(on)
+        match reach[k * steps + at as usize] {
+            0 => false,
+            1 => true,
+            _ => nearest(k, want).is_some(),
+        }
+    };
+    // How many bands have an edge on that line; None once more than
+    // `misses` have none.
+    let count_on = |si: f64, b: f64, misses: usize, dt: &[f64]| -> Option<usize> {
+        let mut missed = 0;
+        for (k, dt) in dt.iter().enumerate() {
+            missed += !reaches(k, si + b * dt) as usize;
+            if missed > misses {
+                return None;
+            }
+        }
+        Some(n - missed)
     };
     // A line found from band `i`: where it crosses the middle, its number
     // of bands, and what makes it again (its edges are only kept for the
@@ -372,6 +432,8 @@ fn straight_lines(bands: &[(f64, Vec<f64>)], tol: f64, mid: f64, stop: Stop) -> 
     }
     let from_band = |i: usize| -> Vec<Found> {
         let mut found = Vec::new();
+        // Band `k` from band `i`, along the side.
+        let dt: Vec<f64> = bands.iter().map(|(t, _)| t - bands[i].0).collect();
         for j in i + n / 3..n {
             if stop.stopped() {
                 break;
@@ -382,8 +444,8 @@ fn straight_lines(bands: &[(f64, Vec<f64>)], tol: f64, mid: f64, stop: Stop) -> 
                     if b.abs() > max_slope {
                         continue;
                     }
-                    if let Some(on) = on_line(i, si, b, n - need) {
-                        found.push(Found { middle: si + b * (mid - bands[i].0), count: on.len(), i, si, b });
+                    if let Some(count) = count_on(si, b, n - need, &dt) {
+                        found.push(Found { middle: si + b * (mid - bands[i].0), count, i, si, b });
                     }
                 }
             }
@@ -407,7 +469,7 @@ fn straight_lines(bands: &[(f64, Vec<f64>)], tol: f64, mid: f64, stop: Stop) -> 
             }
         }
     }
-    merged.into_iter().map(|f| (f.middle, on_line(f.i, f.si, f.b, n).expect("found before"))).collect()
+    merged.into_iter().map(|f| (f.middle, on_line(f.i, f.si, f.b))).collect()
 }
 
 /// The lean of the picture in a frame scan, from its [`edges`].

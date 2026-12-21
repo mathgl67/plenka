@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
+//! The time of the slow filters on the processor, at each [`simd`] level
+//! (`PLENKA_SIMD` set for the whole run):
+//! `cargo test --release -p plenka-filmscan kernel_speed -- --ignored --nocapture`.
+
+use crate::stop::Stop;
+use std::time::Instant;
+
+fn noise(n: usize) -> Vec<f32> {
+    let mut s = 0x9e37_79b9_7f4a_7c15u64;
+    (0..n)
+        .map(|_| {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            0.05 + 0.9 * ((s >> 40) as f32 / (1u64 << 24) as f32)
+        })
+        .collect()
+}
+
+/// Median of 5 runs, in ms.
+fn time(f: &dyn Fn()) -> f64 {
+    f();
+    let mut t: Vec<f64> = (0..5)
+        .map(|_| {
+            let s = Instant::now();
+            f();
+            s.elapsed().as_secs_f64() * 1e3
+        })
+        .collect();
+    t.sort_by(|a, b| a.total_cmp(b));
+    t[2]
+}
+
+#[test]
+#[ignore]
+fn kernel_speed() {
+    let (w, h) = (4000, 3000);
+    let a = noise(w * h);
+    let b: Vec<f32> = a.iter().rev().copied().collect();
+    let planes = vec![a.clone(), b.clone(), a.clone()];
+    println!("{} x {} ({:.0} Mpx), level {}, {} threads", w, h, (w * h) as f64 / 1e6, crate::simd::level(), rayon::current_num_threads());
+    type Row<'a> = (&'a str, Box<dyn Fn() + 'a>);
+    let rows: [Row; 12] = [
+        ("box mean, r = 2", Box::new(|| drop(crate::filter::box_mean(&a, w, h, 2)))),
+        ("box mean, r = 40", Box::new(|| drop(crate::filter::box_mean(&a, w, h, 40)))),
+        ("min, r = 2", Box::new(|| drop(crate::filter::minmax2d(a.clone(), w, h, 2, false)))),
+        ("max, r = 20", Box::new(|| drop(crate::filter::minmax2d(a.clone(), w, h, 20, true)))),
+        ("guided, r = 2", Box::new(|| drop(crate::filter::guided_until(&a, &b, w, h, 2, 0.0004, Stop::NEVER)))),
+        ("guided, r = 6", Box::new(|| drop(crate::filter::guided_until(&a, &b, w, h, 6, 0.0004, Stop::NEVER)))),
+        ("blur, sigma = 0.6", Box::new(|| drop(crate::sharpen::blur_until(&a, w, h, 0.6, Stop::NEVER)))),
+        ("blur, sigma = 2.5", Box::new(|| drop(crate::sharpen::blur_until(&a, w, h, 2.5, Stop::NEVER)))),
+        ("deblur 6 um at 2400 dpi", Box::new(|| crate::deblur::deblur(&mut [a.clone()], w, h, 2400.0, 6.0))),
+        ("grain + color noise", Box::new(|| crate::grain::reduce(&mut planes.clone(), w, h, 2400.0, 0.5, 0.5))),
+        ("resize to 1200", Box::new(|| drop(crate::resize::reduce(&planes, w, h, 1200, crate::color::Space::Srgb)))),
+        ("ice defect mask", Box::new(|| drop(crate::ice::defect_mask(&a, &b, w, h, 2400.0, &Default::default())))),
+    ];
+    for (name, f) in &rows {
+        println!("{name:<28} {:>8.1} ms", time(f.as_ref()));
+    }
+}

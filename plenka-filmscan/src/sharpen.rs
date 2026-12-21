@@ -10,6 +10,7 @@
 //! threshold (fine grain, scanner noise) is spared: it fades in over twice
 //! the threshold rather than being cut off.
 
+use crate::simd::{self, versions};
 use crate::stop::{Stop, Stopped};
 use rayon::prelude::*;
 /// Luminance weights of the encoded channels (Rec. 709).
@@ -37,21 +38,78 @@ pub(crate) fn blur_until(v: &[f32], w: usize, h: usize, sigma: f32, stop: Stop) 
         stop.check()?;
         return Ok(out);
     }
-    let r = (k.len() / 2) as isize;
-    let mut tmp = vec![0f32; v.len()];
-    tmp.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
-        for (x, t) in row.iter_mut().enumerate() {
-            *t = k.iter().enumerate().map(|(j, kj)| kj * v[y * w + (x as isize + j as isize - r).clamp(0, w as isize - 1) as usize]).sum();
-        }
-    });
-    stop.check()?;
-    let mut out = vec![0f32; v.len()];
-    out.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
-        for (x, o) in row.iter_mut().enumerate() {
-            *o = k.iter().enumerate().map(|(j, kj)| kj * tmp[(y as isize + j as isize - r).clamp(0, h as isize - 1) as usize * w + x]).sum();
-        }
-    });
+    let (mut out, mut tmp) = (vec![0f32; v.len()], vec![0f32; v.len()]);
+    blur_into(v, &mut out, &mut tmp, w, h, &k, stop)?;
     Ok(out)
+}
+
+/// Pixels of a row blurred at once by [`blur_row`].
+const LANES: usize = 16;
+
+versions! {
+    /// `out` the row `src` blurred by the kernel `k` (odd length), edges
+    /// clamped: each value `k[j] * src[x + j - r]` summed over `j` in order
+    /// (from -0.0, as `sum` starts).
+    fn blur_row(out: &mut [f32], src: &[f32], k: &[f32]) {
+        let (w, r) = (src.len(), k.len() / 2);
+        let edge = |x: usize| -> f32 { k.iter().enumerate().map(|(j, kj)| kj * src[(x + j).saturating_sub(r).min(w - 1)]).sum() };
+        if w < k.len() {
+            out.iter_mut().enumerate().for_each(|(x, o)| *o = edge(x));
+            return;
+        }
+        let mut x = r;
+        while x + LANES <= w - r {
+            let mut acc = [-0.0f32; LANES];
+            for (j, kj) in k.iter().enumerate() {
+                let s: &[f32; LANES] = src[x - r + j..x - r + j + LANES].try_into().expect("LANES values");
+                for l in 0..LANES {
+                    acc[l] += kj * s[l];
+                }
+            }
+            out[x..x + LANES].copy_from_slice(&acc);
+            x += LANES;
+        }
+        for x in (0..r).chain(x..w) {
+            out[x] = edge(x);
+        }
+    }
+}
+
+versions! {
+    /// `out` (row `y`) the rows of `src` (`w` x `h`) around it blurred by
+    /// `k` down the columns, rows clamped: summed over `j` in order (from
+    /// -0.0), in `acc`.
+    fn blur_down(out: &mut [f32], src: &[f32], w: usize, h: usize, y: usize, k: &[f32], acc: &mut Vec<f32>) {
+        const BLOCK: usize = 1024;
+        let r = k.len() / 2;
+        acc.clear();
+        acc.resize(BLOCK, 0.0);
+        for x0 in (0..w).step_by(BLOCK) {
+            let bw = BLOCK.min(w - x0);
+            let acc = &mut acc[..bw];
+            acc.fill(-0.0);
+            for (j, kj) in k.iter().enumerate() {
+                let yy = (y + j).saturating_sub(r).min(h - 1);
+                let s = &src[yy * w + x0..yy * w + x0 + bw];
+                acc.iter_mut().zip(s).for_each(|(a, s)| *a += kj * s);
+            }
+            out[x0..x0 + bw].copy_from_slice(acc);
+        }
+    }
+}
+
+/// `v` (`w` x `h`) blurred by the kernel `k` into `out`, through `tmp`
+/// (both as large), edges clamped; given up once `stop` says so (between
+/// the two passes).
+pub(crate) fn blur_into(v: &[f32], out: &mut [f32], tmp: &mut [f32], w: usize, h: usize, k: &[f32], stop: Stop) -> Result<(), Stopped> {
+    if w == 0 || h == 0 {
+        return Ok(());
+    }
+    let level = simd::level();
+    tmp.par_chunks_mut(w).zip(v.par_chunks(w)).for_each(|(t, s)| blur_row(level, t, s, k));
+    stop.check()?;
+    out.par_chunks_mut(w).enumerate().for_each_init(Vec::new, |acc, (y, o)| blur_down(level, o, tmp, w, h, y, k, acc));
+    Ok(())
 }
 
 /// Sharpen encoded positive planes (1 or 3, values 0..1, `w` x `h`)
@@ -108,6 +166,49 @@ pub fn unsharp_until(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, amou
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The blur as it was taken before: each value's taps summed in order,
+    /// indices clamped.
+    fn blur_before(v: &[f32], w: usize, h: usize, sigma: f32) -> Vec<f32> {
+        let k = kernel(sigma);
+        let r = (k.len() / 2) as isize;
+        let mut tmp = vec![0f32; v.len()];
+        for y in 0..h {
+            for x in 0..w {
+                tmp[y * w + x] = k.iter().enumerate().map(|(j, kj)| kj * v[y * w + (x as isize + j as isize - r).clamp(0, w as isize - 1) as usize]).sum();
+            }
+        }
+        let mut out = vec![0f32; v.len()];
+        for y in 0..h {
+            for x in 0..w {
+                out[y * w + x] = k.iter().enumerate().map(|(j, kj)| kj * tmp[(y as isize + j as isize - r).clamp(0, h as isize - 1) as usize * w + x]).sum();
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn the_blur_is_the_one_taken_before_at_every_level() {
+        let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        for (w, h) in [(1, 1), (2, 3), (9, 4), (40, 21), (131, 37)] {
+            let v: Vec<f32> = (0..w * h).map(|i| ((i * 2654435761) % 1000) as f32 / 999.0 - 0.2).collect();
+            for sigma in [0.4, 0.6, 1.0, 2.5, 7.0] {
+                assert_eq!(bits(&blur(&v, w, h, sigma)), bits(&blur_before(&v, w, h, sigma)), "{w} x {h}, sigma {sigma}");
+                let k = kernel(sigma);
+                let mut want = vec![0.0; w];
+                blur_row(simd::Level::SCALAR, &mut want, &v[..w], &k);
+                let mut down = vec![0.0; w];
+                blur_down(simd::Level::SCALAR, &mut down, &v, w, h, h / 2, &k, &mut Vec::new());
+                for l in simd::available() {
+                    let mut got = vec![0.0; w];
+                    blur_row(l, &mut got, &v[..w], &k);
+                    let mut got_down = vec![0.0; w];
+                    blur_down(l, &mut got_down, &v, w, h, h / 2, &k, &mut Vec::new());
+                    assert_eq!((bits(&got), bits(&got_down)), (bits(&want), bits(&down)), "{l}");
+                }
+            }
+        }
+    }
 
     /// A soft vertical edge from 0.3 to 0.7 around x = 20, 40 x 10.
     fn edge() -> Vec<f32> {

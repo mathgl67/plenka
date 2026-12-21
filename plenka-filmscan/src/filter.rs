@@ -5,6 +5,7 @@
 //! running min/max, quantiles, and masks (dilation, inpainting).
 //! Rows are filtered in parallel; columns by transposing.
 
+use crate::simd::{self, versions};
 use crate::stop::{Stop, Stopped};
 use rayon::prelude::*;
 
@@ -41,11 +42,11 @@ fn transpose(src: &[f32], w: usize, h: usize) -> Vec<f32> {
 
 /// Running min or max of radius `r` along a line (van Herk / Gil-Werman),
 /// edges padded with the neutral value.
-fn minmax_line(line: &mut [f32], r: usize, max: bool, ext: &mut Vec<f32>, g: &mut Vec<f32>, hh: &mut Vec<f32>) {
+fn minmax_line<const MAX: bool>(line: &mut [f32], r: usize, ext: &mut Vec<f32>, g: &mut Vec<f32>, hh: &mut Vec<f32>) {
     let n = line.len();
     let k = 2 * r + 1;
-    let pad = if max { f32::NEG_INFINITY } else { f32::INFINITY };
-    let op = |a: f32, b: f32| if max { a.max(b) } else { a.min(b) };
+    let pad = if MAX { f32::NEG_INFINITY } else { f32::INFINITY };
+    let op = |a: f32, b: f32| if MAX { a.max(b) } else { a.min(b) };
     let len = (n + 2 * r).div_ceil(k) * k;
     ext.clear();
     ext.resize(len, pad);
@@ -67,17 +68,72 @@ fn minmax_line(line: &mut [f32], r: usize, max: bool, ext: &mut Vec<f32>, g: &mu
     }
 }
 
+/// Below this radius a min or max is taken over the window itself, many
+/// pixels at once; above, by [`minmax_line`].
+const DIRECT_MINMAX: usize = 8;
+
+versions! {
+    /// `out[x]`: the min (or max) of `ext[x..x + k]`.
+    fn minmax_direct(out: &mut [f32], ext: &[f32], k: usize, max: bool) {
+        out.copy_from_slice(&ext[..out.len()]);
+        for j in 1..k {
+            let e = &ext[j..j + out.len()];
+            if max {
+                out.iter_mut().zip(e).for_each(|(o, e)| *o = o.max(*e));
+            } else {
+                out.iter_mut().zip(e).for_each(|(o, e)| *o = o.min(*e));
+            }
+        }
+    }
+}
+
+versions! {
+    /// `out` (a row) the min (or max) of the rows of `src` (`w` wide) from
+    /// `a` to `b` (excluded).
+    fn minmax_down(out: &mut [f32], src: &[f32], w: usize, a: usize, b: usize, max: bool) {
+        out.copy_from_slice(&src[a * w..a * w + w]);
+        for y in a + 1..b {
+            let s = &src[y * w..y * w + w];
+            if max {
+                out.iter_mut().zip(s).for_each(|(o, s)| *o = o.max(*s));
+            } else {
+                out.iter_mut().zip(s).for_each(|(o, s)| *o = o.min(*s));
+            }
+        }
+    }
+}
+
 fn minmax_rows(data: &mut [f32], w: usize, r: usize, max: bool) {
-    par_rows(data, w, || (Vec::new(), Vec::new(), Vec::new()), |(e, g, h), row| minmax_line(row, r, max, e, g, h));
+    let level = simd::level();
+    if r <= DIRECT_MINMAX {
+        let pad = if max { f32::NEG_INFINITY } else { f32::INFINITY };
+        par_rows(data, w, Vec::new, |ext: &mut Vec<f32>, row| {
+            ext.clear();
+            ext.resize(w + 2 * r, pad);
+            ext[r..r + w].copy_from_slice(row);
+            minmax_direct(level, row, ext, 2 * r + 1, max);
+        });
+    } else if max {
+        par_rows(data, w, || (Vec::new(), Vec::new(), Vec::new()), |(e, g, h), row| minmax_line::<true>(row, r, e, g, h));
+    } else {
+        par_rows(data, w, || (Vec::new(), Vec::new(), Vec::new()), |(e, g, h), row| minmax_line::<false>(row, r, e, g, h));
+    }
 }
 
 /// Square min (erosion) or max (dilation) filter of radius `r`.
 pub(crate) fn minmax2d(data: Vec<f32>, w: usize, h: usize, r: usize, max: bool) -> Vec<f32> {
     let mut d = data;
     minmax_rows(&mut d, w, r, max);
-    let mut t = transpose(&d, w, h);
-    minmax_rows(&mut t, h, r, max);
-    transpose(&t, h, w)
+    if r > DIRECT_MINMAX || w == 0 {
+        let mut t = transpose(&d, w, h);
+        minmax_rows(&mut t, h, r, max);
+        return transpose(&t, h, w);
+    }
+    // Down the columns, each output row from the rows around it.
+    let level = simd::level();
+    let mut out = vec![0.0f32; w * h];
+    out.par_chunks_mut(w).enumerate().for_each(|(y, row)| minmax_down(level, row, &d, w, y.saturating_sub(r), (y + r + 1).min(h), max));
+    out
 }
 
 fn box_rows(data: &mut [f32], w: usize, r: usize) {
@@ -92,6 +148,58 @@ fn box_rows(data: &mut [f32], w: usize, r: usize) {
     });
 }
 
+/// Columns of a box mean taken at a time: the rows read are long enough for
+/// the memory (narrower blocks, more of them at once, are slower).
+const BOX_BLOCK: usize = 512;
+
+/// Where the blocks of columns of [`box_cols`] write: each its own columns.
+struct Columns(*mut f32);
+// SAFETY: each block writes its own columns of the output, which outlives
+// the parallel loop.
+unsafe impl Sync for Columns {}
+
+versions! {
+    /// The box means down the columns `x0..x0 + bw` of `src` (`w` x `h`),
+    /// into `out` (same size): running sums of each column (f64), kept
+    /// for the last `2r + 2` rows in `ring`.
+    fn box_block(out: &Columns, src: &[f32], w: usize, h: usize, r: usize, x0: usize, bw: usize, ring: &mut Vec<f64>) {
+        let m = 2 * r + 2;
+        ring.clear();
+        ring.resize(m * bw, 0.0);
+        let mut have = 0;
+        for y in 0..h {
+            let (a, b) = (y.saturating_sub(r), (y + r + 1).min(h));
+            while have < b {
+                let (cur, next) = ((have % m) * bw, ((have + 1) % m) * bw);
+                let s = &src[have * w + x0..have * w + x0 + bw];
+                for j in 0..bw {
+                    ring[next + j] = ring[cur + j] + s[j] as f64;
+                }
+                have += 1;
+            }
+            let (pb, pa, n) = ((b % m) * bw, (a % m) * bw, (b - a) as f64);
+            // SAFETY: row y, columns x0..x0 + bw: this block's alone.
+            let o = unsafe { std::slice::from_raw_parts_mut(out.0.add(y * w + x0), bw) };
+            for j in 0..bw {
+                o[j] = ((ring[pb + j] - ring[pa + j]) / n) as f32;
+            }
+        }
+    }
+}
+
+/// The box means of `src` (`w` x `h`) down its columns: each value's
+/// running sums as [`box_rows`] takes them along a row.
+fn box_cols(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
+    let level = simd::level();
+    let mut out = vec![0.0f32; w * h];
+    let cols = Columns(out.as_mut_ptr());
+    (0..w.div_ceil(BOX_BLOCK)).into_par_iter().for_each_init(Vec::new, |ring, b| {
+        let x0 = b * BOX_BLOCK;
+        box_block(level, &cols, src, w, h, r, x0, BOX_BLOCK.min(w - x0), ring);
+    });
+    out
+}
+
 /// Mean over a square of side `2r + 1` around each pixel, edges averaged
 /// over what is inside: running sums along rows, then along columns.
 pub(crate) fn box_mean_vec(data: Vec<f32>, w: usize, h: usize, r: usize) -> Vec<f32> {
@@ -103,11 +211,9 @@ fn box_mean_until(data: Vec<f32>, w: usize, h: usize, r: usize, stop: Stop) -> R
     let mut d = data;
     box_rows(&mut d, w, r);
     stop.check()?;
-    let mut t = transpose(&d, w, h);
-    drop(d);
-    box_rows(&mut t, h, r);
+    let out = box_cols(&d, w, h, r);
     stop.check()?;
-    Ok(transpose(&t, h, w))
+    Ok(out)
 }
 
 /// Mean over a square of side `2r + 1` around each pixel of `v`, `w` x
@@ -116,18 +222,87 @@ pub(crate) fn box_mean(v: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
     box_mean_vec(v.to_vec(), w, h, r)
 }
 
+/// Windows of a row summed at once by [`window_row`].
+const LANES: usize = 16;
+
+versions! {
+    /// `out[i]`: the mean of `src`'s window of side `2r + 1` around `i`,
+    /// what is inside the row; each window summed in order (f64).
+    fn window_row(out: &mut [f32], src: &[f32], r: usize) {
+        let w = src.len();
+        let edge = |i: usize| -> f32 {
+            let (a, b) = (i.saturating_sub(r), (i + r + 1).min(w));
+            (src[a..b].iter().map(|&x| x as f64).sum::<f64>() / (b - a) as f64) as f32
+        };
+        let n = 2 * r + 1;
+        if w < n {
+            out.iter_mut().enumerate().for_each(|(i, o)| *o = edge(i));
+            return;
+        }
+        // Whole windows (i from r to w - r), LANES at once, each its own
+        // sum in the same order as `edge`'s (from -0.0, as `sum` starts).
+        let mut i = r;
+        while i + LANES <= w - r {
+            let mut acc = [-0.0f64; LANES];
+            for k in 0..n {
+                let s: &[f32; LANES] = src[i - r + k..i - r + k + LANES].try_into().expect("LANES values");
+                for l in 0..LANES {
+                    acc[l] += s[l] as f64;
+                }
+            }
+            for l in 0..LANES {
+                out[i + l] = (acc[l] / n as f64) as f32;
+            }
+            i += LANES;
+        }
+        for i in (0..r).chain(i..w) {
+            out[i] = edge(i);
+        }
+    }
+}
+
+versions! {
+    /// `out` (a row) the mean of the rows of `src` (`w` wide) from `a` to
+    /// `b` (excluded), each column summed down in order (f64), in `acc`.
+    fn window_down(out: &mut [f32], src: &[f32], w: usize, a: usize, b: usize, acc: &mut Vec<f64>) {
+        const BLOCK: usize = 512;
+        acc.clear();
+        acc.resize(BLOCK, 0.0);
+        let n = (b - a) as f64;
+        for x0 in (0..w).step_by(BLOCK) {
+            let bw = BLOCK.min(w - x0);
+            let acc = &mut acc[..bw];
+            acc.fill(-0.0);
+            for y in a..b {
+                let s = &src[y * w + x0..y * w + x0 + bw];
+                acc.iter_mut().zip(s).for_each(|(c, s)| *c += *s as f64);
+            }
+            out[x0..x0 + bw].iter_mut().zip(acc.iter()).for_each(|(o, c)| *o = (c / n) as f32);
+        }
+    }
+}
+
 /// Each value of `data`'s rows (`w` wide) the mean of its window of side
 /// `2r + 1`, what is inside the row: summed over the window itself, so a
 /// value depends on its window alone, not on where the row starts (a part
 /// of a frame, with `r` more pixels around, gives the frame's values).
 fn window_rows(data: &mut [f32], w: usize, r: usize) {
+    let level = simd::level();
     par_rows(data, w, || vec![0f32; w], |copy, row| {
         copy.copy_from_slice(row);
-        for (i, v) in row.iter_mut().enumerate() {
-            let (a, b) = (i.saturating_sub(r), (i + r + 1).min(w));
-            *v = (copy[a..b].iter().map(|&x| x as f64).sum::<f64>() / (b - a) as f64) as f32;
-        }
+        window_row(level, row, copy, r);
     });
+}
+
+/// The window means of [`window_rows`] down the columns of `src` (`w` x
+/// `h`).
+fn window_cols(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
+    let level = simd::level();
+    let mut out = vec![0.0f32; w * h];
+    if w > 0 {
+        out.par_chunks_mut(w).enumerate().for_each_init(Vec::new, |acc, (y, row)| window_down(level, row, src, w, y.saturating_sub(r), (y + r + 1).min(h), acc));
+    }
+    out
 }
 
 /// Mean over a square of side `2r + 1` around each pixel, edges averaged
@@ -137,11 +312,9 @@ fn window_mean_until(data: Vec<f32>, w: usize, h: usize, r: usize, stop: Stop) -
     let mut d = data;
     window_rows(&mut d, w, r);
     stop.check()?;
-    let mut t = transpose(&d, w, h);
-    drop(d);
-    window_rows(&mut t, h, r);
+    let out = window_cols(&d, w, h, r);
     stop.check()?;
-    Ok(transpose(&t, h, w))
+    Ok(out)
 }
 
 /// Guided filter of `p` by `guide`, radius `r`, edge threshold `eps`; given
@@ -247,7 +420,7 @@ mod tests {
         let line: Vec<f32> = (0..37).map(|i| noise(i * 7)).collect();
         for r in [1, 2, 5] {
             let mut got = line.clone();
-            minmax_line(&mut got, r, false, &mut Vec::new(), &mut Vec::new(), &mut Vec::new());
+            minmax_line::<false>(&mut got, r, &mut Vec::new(), &mut Vec::new(), &mut Vec::new());
             for i in 0..line.len() {
                 let want = line[i.saturating_sub(r)..(i + r + 1).min(line.len())].iter().cloned().fold(f32::INFINITY, f32::min);
                 assert_eq!(got[i], want);
@@ -268,6 +441,112 @@ mod tests {
                     let want: f32 = ys.flat_map(|yy| xs.clone().map(move |xx| (xx, yy))).map(|(xx, yy)| v[yy * w + xx]).sum::<f32>() / n;
                     assert!((got[y * w + x] - want).abs() < 1e-5, "r {r} at {x},{y}");
                 }
+            }
+        }
+    }
+
+    /// The window means as they were taken before, by transposing:
+    /// rows, then columns, each window summed in order (f64).
+    fn window_mean_before(v: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
+        let line = |src: &[f32]| -> Vec<f32> {
+            let n = src.len();
+            (0..n)
+                .map(|i| {
+                    let (a, b) = (i.saturating_sub(r), (i + r + 1).min(n));
+                    (src[a..b].iter().map(|&x| x as f64).sum::<f64>() / (b - a) as f64) as f32
+                })
+                .collect()
+        };
+        let rows: Vec<f32> = v.chunks(w).flat_map(line).collect();
+        let cols: Vec<Vec<f32>> = (0..w).map(|x| line(&(0..h).map(|y| rows[y * w + x]).collect::<Vec<_>>())).collect();
+        (0..w * h).map(|i| cols[i % w][i / w]).collect()
+    }
+
+    /// The box means as they were taken before: running sums (f64) along
+    /// the rows, then along the columns.
+    fn box_mean_before(v: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
+        let line = |src: &[f32]| -> Vec<f32> {
+            let n = src.len();
+            let mut p = vec![0f64; n + 1];
+            for i in 0..n {
+                p[i + 1] = p[i] + src[i] as f64;
+            }
+            (0..n)
+                .map(|i| {
+                    let (a, b) = (i.saturating_sub(r), (i + r + 1).min(n));
+                    ((p[b] - p[a]) / (b - a) as f64) as f32
+                })
+                .collect()
+        };
+        let rows: Vec<f32> = v.chunks(w).flat_map(line).collect();
+        let cols: Vec<Vec<f32>> = (0..w).map(|x| line(&(0..h).map(|y| rows[y * w + x]).collect::<Vec<_>>())).collect();
+        (0..w * h).map(|i| cols[i % w][i / w]).collect()
+    }
+
+    fn bits(v: &[f32]) -> Vec<u32> {
+        v.iter().map(|x| x.to_bits()).collect()
+    }
+
+    /// Sizes around the vector widths and the window sides.
+    const SIZES: [(usize, usize); 6] = [(1, 1), (3, 2), (17, 5), (40, 33), (67, 19), (130, 70)];
+
+    #[test]
+    fn the_means_are_those_taken_before() {
+        for (w, h) in SIZES {
+            let v: Vec<f32> = (0..w * h).map(|i| noise(i * 31 + 7) * 3.0 - 1.0).collect();
+            for r in [0, 1, 2, 6, 9, 40] {
+                assert_eq!(bits(&window_mean_until(v.clone(), w, h, r, Stop::NEVER).unwrap()), bits(&window_mean_before(&v, w, h, r)), "window {w} x {h}, r {r}");
+                assert_eq!(bits(&box_mean(&v, w, h, r)), bits(&box_mean_before(&v, w, h, r)), "box {w} x {h}, r {r}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_level_takes_the_same_means() {
+        let (w, h) = (75, 9);
+        let v: Vec<f32> = (0..w * h).map(|i| noise(i * 17 + 3)).collect();
+        for r in [0, 2, 6, 40] {
+            let (mut row0, mut down0, mut box0) = (vec![0.0; w], vec![0.0; w], vec![0.0; w * h]);
+            window_row(simd::Level::SCALAR, &mut row0, &v[..w], r);
+            window_down(simd::Level::SCALAR, &mut down0, &v, w, 1, (2 + r).min(h), &mut Vec::new());
+            box_block(simd::Level::SCALAR, &Columns(box0.as_mut_ptr()), &v, w, h, r, 3, 32, &mut Vec::new());
+            for l in simd::available() {
+                let (mut row, mut down, mut bx) = (vec![0.0; w], vec![0.0; w], vec![0.0; w * h]);
+                window_row(l, &mut row, &v[..w], r);
+                window_down(l, &mut down, &v, w, 1, (2 + r).min(h), &mut Vec::new());
+                box_block(l, &Columns(bx.as_mut_ptr()), &v, w, h, r, 3, 32, &mut Vec::new());
+                assert_eq!((bits(&row), bits(&down), bits(&bx)), (bits(&row0), bits(&down0), bits(&box0)), "{l}, r {r}");
+            }
+        }
+    }
+
+    #[test]
+    fn min_and_max_are_those_taken_before() {
+        for (w, h) in SIZES {
+            let v: Vec<f32> = (0..w * h).map(|i| noise(i * 13 + 1)).collect();
+            for r in [0, 1, 3, DIRECT_MINMAX, DIRECT_MINMAX + 1, 30] {
+                for max in [false, true] {
+                    let got = minmax2d(v.clone(), w, h, r, max);
+                    let want: Vec<f32> = (0..w * h)
+                        .map(|i| {
+                            let (x, y) = (i % w, i / w);
+                            let v = &v;
+                            let it = (y.saturating_sub(r)..(y + r + 1).min(h)).flat_map(|yy| (x.saturating_sub(r)..(x + r + 1).min(w)).map(move |xx| v[yy * w + xx]));
+                            if max { it.fold(f32::NEG_INFINITY, f32::max) } else { it.fold(f32::INFINITY, f32::min) }
+                        })
+                        .collect();
+                    assert_eq!(got, want, "{w} x {h}, r {r}, max {max}");
+                }
+            }
+        }
+        let ext: Vec<f32> = (0..90).map(|i| noise(i * 5)).collect();
+        for max in [false, true] {
+            let mut want = vec![0.0; 80];
+            minmax_direct(simd::Level::SCALAR, &mut want, &ext, 11, max);
+            for l in simd::available() {
+                let mut got = vec![0.0; 80];
+                minmax_direct(l, &mut got, &ext, 11, max);
+                assert_eq!(got, want, "{l}");
             }
         }
     }

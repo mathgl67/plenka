@@ -9,6 +9,8 @@
 //! out too dark), so the planes are decoded, resampled, then encoded again.
 
 use crate::color::Space;
+use crate::simd::{self, versions};
+use rayon::prelude::*;
 
 /// Lanczos window, in source pixels at scale 1.
 const LOBES: f64 = 3.0;
@@ -48,25 +50,34 @@ fn weights(n: usize, m: usize) -> Vec<(usize, Vec<f32>)> {
 
 /// `plane` (`w` x `h`, linear) resampled to `nw` x `nh`.
 pub fn resample(plane: &[f32], w: usize, h: usize, nw: usize, nh: usize) -> Vec<f32> {
-    let (wx, wy) = (weights(w, nw), weights(h, nh));
-    // Rows first, then columns.
-    let mut rows = vec![0.0f32; nw * h];
-    for y in 0..h {
-        let src = &plane[y * w..(y + 1) * w];
-        for (x, (lo, k)) in wx.iter().enumerate() {
-            rows[y * nw + x] = k.iter().enumerate().map(|(i, k)| k * src[lo + i]).sum();
-        }
+    if nw == 0 || nh == 0 {
+        return Vec::new();
     }
+    let (wx, wy) = (weights(w, nw), weights(h, nh));
+    let level = simd::level();
+    // Rows first, then columns, rows in parallel.
+    let mut rows = vec![0.0f32; nw * h];
+    rows.par_chunks_mut(nw).zip(plane.par_chunks(w)).for_each(|(out, src)| {
+        for (o, (lo, k)) in out.iter_mut().zip(&wx) {
+            *o = k.iter().zip(&src[*lo..]).map(|(k, s)| k * s).sum();
+        }
+    });
     let mut out = vec![0.0f32; nw * nh];
-    for (y, (lo, k)) in wy.iter().enumerate() {
+    out.par_chunks_mut(nw).zip(&wy).for_each(|(o, (lo, k))| column(level, o, &rows, nw, *lo, k));
+    out
+}
+
+versions! {
+    /// `out` (a row) the rows of `rows` (`nw` wide) from `lo` on, weighted
+    /// by `k` in order, from 0.
+    fn column(out: &mut [f32], rows: &[f32], nw: usize, lo: usize, k: &[f32]) {
         for (i, k) in k.iter().enumerate() {
             let src = &rows[(lo + i) * nw..(lo + i + 1) * nw];
-            for (o, s) in out[y * nw..(y + 1) * nw].iter_mut().zip(src) {
+            for (o, s) in out.iter_mut().zip(src) {
                 *o += k * s;
             }
         }
     }
-    out
 }
 
 /// The size with the long edge at most `long_edge` (never enlarged).
@@ -89,10 +100,10 @@ pub fn reduce(planes: &[Vec<f32>], w: usize, h: usize, long_edge: usize, space: 
     }
     let space = if planes.len() == 3 { space } else { Space::Srgb };
     let out = planes
-        .iter()
+        .par_iter()
         .map(|p| {
-            let lin: Vec<f32> = p.iter().map(|&v| space.decode(v)).collect();
-            resample(&lin, w, h, nw, nh).into_iter().map(|v| space.encode(v)).collect()
+            let lin: Vec<f32> = p.par_iter().map(|&v| space.decode(v)).collect();
+            resample(&lin, w, h, nw, nh).into_par_iter().map(|v| space.encode(v)).collect()
         })
         .collect();
     (out, nw, nh)

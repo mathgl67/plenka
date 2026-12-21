@@ -54,9 +54,11 @@ fn reduce(v: &[f32], w: usize, h: usize, f: usize) -> (Vec<f32>, usize, usize) {
         let mut n = vec![0u32; rw];
         let mut sum = vec![0f32; rw];
         for y in ry * f..((ry + 1) * f).min(h) {
-            for x in 0..w {
-                sum[x / f] += v[y * w + x];
-                n[x / f] += 1;
+            for ((s, n), cell) in sum.iter_mut().zip(n.iter_mut()).zip(v[y * w..(y + 1) * w].chunks(f)) {
+                for v in cell {
+                    *s += v;
+                }
+                *n += cell.len() as u32;
             }
         }
         row.iter_mut().zip(sum.iter().zip(&n)).for_each(|(o, (s, &n))| *o = s / n.max(1) as f32);
@@ -64,17 +66,42 @@ fn reduce(v: &[f32], w: usize, h: usize, f: usize) -> (Vec<f32>, usize, usize) {
     (out, rw, rh)
 }
 
-/// Bilinear sample of the reduced `v` (`rw` x `rh`, factor `f`) at full
-/// resolution pixel (x, y).
-fn sample(v: &[f32], rw: usize, rh: usize, f: usize, x: usize, y: usize) -> f32 {
-    let fx = ((x as f32 + 0.5) / f as f32 - 0.5).clamp(0.0, (rw - 1) as f32);
-    let fy = ((y as f32 + 0.5) / f as f32 - 0.5).clamp(0.0, (rh - 1) as f32);
-    let (x0, y0) = (fx as usize, fy as usize);
-    let (x1, y1) = ((x0 + 1).min(rw - 1), (y0 + 1).min(rh - 1));
-    let (tx, ty) = (fx - x0 as f32, fy - y0 as f32);
-    let top = v[y0 * rw + x0] * (1.0 - tx) + v[y0 * rw + x1] * tx;
-    let bottom = v[y1 * rw + x0] * (1.0 - tx) + v[y1 * rw + x1] * tx;
-    top * (1.0 - ty) + bottom * ty
+/// Where a full-resolution coordinate falls in a reduced one (`n` long,
+/// factor `f`): the two samples around it and the weight of the second.
+fn place(i: usize, n: usize, f: usize) -> (usize, usize, f32) {
+    let fi = ((i as f32 + 0.5) / f as f32 - 0.5).clamp(0.0, (n - 1) as f32);
+    let i0 = fi as usize;
+    (i0, (i0 + 1).min(n - 1), fi - i0 as f32)
+}
+
+/// Bilinear samples of reduced planes (`rw` x `rh`, factor `f`) at full
+/// resolution: each column's place found once, each row's once.
+struct Sampler {
+    rw: usize,
+    rh: usize,
+    f: usize,
+    xs: Vec<(usize, usize, f32)>,
+}
+
+impl Sampler {
+    fn new(w: usize, rw: usize, rh: usize, f: usize) -> Self {
+        Sampler { rw, rh, f, xs: (0..w).map(|x| place(x, rw, f)).collect() }
+    }
+
+    /// Row `y`'s place.
+    fn row(&self, y: usize) -> (usize, usize, f32) {
+        place(y, self.rh, self.f)
+    }
+
+    /// `v` at pixel `x` of the row placed at `(y0, y1, ty)`.
+    #[inline]
+    fn at(&self, v: &[f32], x: usize, (y0, y1, ty): (usize, usize, f32)) -> f32 {
+        let (x0, x1, tx) = self.xs[x];
+        let rw = self.rw;
+        let top = v[y0 * rw + x0] * (1.0 - tx) + v[y0 * rw + x1] * tx;
+        let bottom = v[y1 * rw + x0] * (1.0 - tx) + v[y1 * rw + x1] * tx;
+        top * (1.0 - ty) + bottom * ty
+    }
 }
 
 /// Guided filter of `small` (`rw` x `rh`) by itself: per window of radius
@@ -110,10 +137,12 @@ pub fn local_gain_until(lum: &[f32], w: usize, h: usize, key: f32, strength: f32
     stop.check()?;
     let key = key.max(1e-4).log2();
     let limit = MAX_STOPS * s;
+    let at = Sampler::new(w, rw, rh, f);
     let mut gain = vec![0f32; w * h];
     gain.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+        let ry = at.row(y);
         for (x, g) in row.iter_mut().enumerate() {
-            let base = sample(&a, rw, rh, f, x, y) * log[y * w + x] + sample(&b, rw, rh, f, x, y);
+            let base = at.at(&a, x, ry) * log[y * w + x] + at.at(&b, x, ry);
             *g = 2f32.powf((-COMPRESSION * s * (base - key)).clamp(-limit, limit));
         }
     });
@@ -164,10 +193,12 @@ pub fn clarity_gain_until(lum: &[f32], w: usize, h: usize, key: f32, strength: f
             (CLARITY_AMOUNT * s * (v - base) * weight).clamp(-limit, limit)
         })
         .collect();
+    let at = Sampler::new(w, rw, rh, f);
     let mut gain = vec![0f32; w * h];
     gain.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+        let ry = at.row(y);
         for (x, g) in row.iter_mut().enumerate() {
-            *g = 2f32.powf(sample(&stops, rw, rh, f, x, y));
+            *g = 2f32.powf(at.at(&stops, x, ry));
         }
     });
     Ok(gain)

@@ -20,6 +20,8 @@
 //! - [`deblur`]: the scanner's blur undone (Richardson-Lucy) on the scan.
 //! - [`dust`]: dust and speck removal for film without an infrared channel.
 //! - [`ice`]: dust and scratch removal from the infrared pass (color film).
+//! - [`simd`]: the processor's vector instructions (AVX2, AVX-512), when
+//!   it has them.
 //! - [`stop`]: stopping the slow operations midway.
 //! - `gpu` (cargo feature `gpu`): the slow filters on the graphics card.
 
@@ -40,7 +42,10 @@ pub mod negative;
 pub mod orient;
 pub mod resize;
 pub mod sharpen;
+pub mod simd;
 pub mod stop;
 pub mod tone;
+#[cfg(test)]
+mod speed;
 
 pub use stop::{Accel, Stop, Stopped};

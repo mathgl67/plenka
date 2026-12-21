@@ -24,7 +24,8 @@
 
 use rayon::prelude::*;
 use crate::filter::minmax2d;
-use crate::sharpen::blur_until;
+use crate::sharpen::blur_into;
+use crate::simd::{self, versions};
 use crate::stop::{Stop, Stopped};
 
 /// Richardson-Lucy iterations.
@@ -55,6 +56,25 @@ pub fn deblur_until(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, sigma
     Ok(())
 }
 
+versions! {
+    /// `r` the scan `d` over its estimate `e`, held within [`MAX_RATIO`].
+    fn ratios(r: &mut [f32], d: &[f32], e: &[f32], floor: f32) {
+        for ((r, d), e) in r.iter_mut().zip(d).zip(e) {
+            *r = (d.max(floor) / e.max(floor)).clamp(1.0 / MAX_RATIO, MAX_RATIO);
+        }
+    }
+}
+
+versions! {
+    /// `u` times its correction `c` (held within [`MAX_RATIO`]), held
+    /// within the scan's range around it (`lo`, `hi`).
+    fn corrected(u: &mut [f32], c: &[f32], lo: &[f32], hi: &[f32], floor: f32) {
+        for (((u, c), lo), hi) in u.iter_mut().zip(c).zip(lo).zip(hi) {
+            *u = (*u * c.clamp(1.0 / MAX_RATIO, MAX_RATIO)).clamp(lo.max(floor), hi.max(floor));
+        }
+    }
+}
+
 /// `iterations` of Richardson-Lucy on `d` for a Gaussian of `sigma` px.
 fn richardson_lucy(d: &[f32], w: usize, h: usize, sigma: f32, iterations: usize, stop: Stop) -> Result<Vec<f32>, Stopped> {
     let floor = 1e-6;
@@ -63,19 +83,24 @@ fn richardson_lucy(d: &[f32], w: usize, h: usize, sigma: f32, iterations: usize,
     let r = (RANGE_SIGMAS * sigma).ceil() as usize;
     let (lo, hi) = rayon::join(|| minmax2d(d.to_vec(), w, h, r, false), || minmax2d(d.to_vec(), w, h, r, true));
     stop.check()?;
+    let k = crate::sharpen::kernel(sigma);
     // On the graphics card, all the iterations at once.
-    if let Some(u) = stop.accel(w * h).and_then(|g| g.richardson_lucy(d, &lo, &hi, w, h, &crate::sharpen::kernel(sigma), iterations, MAX_RATIO, floor)) {
+    if let Some(u) = stop.accel(w * h).and_then(|g| g.richardson_lucy(d, &lo, &hi, w, h, &k, iterations, MAX_RATIO, floor)) {
         stop.check()?;
         return Ok(u);
     }
+    let level = simd::level();
     let mut u: Vec<f32> = d.par_iter().map(|&v| v.max(floor)).collect();
+    // The buffers of the iterations, made once.
+    let (mut est, mut ratio, mut tmp) = (vec![0f32; d.len()], vec![0f32; d.len()], vec![0f32; d.len()]);
+    let row = w.max(1);
     for _ in 0..iterations {
         stop.check()?;
-        let est = blur_until(&u, w, h, sigma, stop)?;
-        let ratio: Vec<f32> = d.par_iter().zip(&est).map(|(&d, &e)| (d.max(floor) / e.max(floor)).clamp(1.0 / MAX_RATIO, MAX_RATIO)).collect();
+        blur_into(&u, &mut est, &mut tmp, w, h, &k, stop)?;
+        ratio.par_chunks_mut(row).zip(d.par_chunks(row)).zip(est.par_chunks(row)).for_each(|((r, d), e)| ratios(level, r, d, e, floor));
         stop.check()?;
-        let corr = blur_until(&ratio, w, h, sigma, stop)?;
-        (&mut u, &corr, &lo, &hi).into_par_iter().for_each(|(u, c, lo, hi)| *u = (*u * c.clamp(1.0 / MAX_RATIO, MAX_RATIO)).clamp(lo.max(floor), hi.max(floor)));
+        blur_into(&ratio, &mut est, &mut tmp, w, h, &k, stop)?;
+        u.par_chunks_mut(row).zip(est.par_chunks(row)).zip(lo.par_chunks(row).zip(hi.par_chunks(row))).for_each(|((u, c), (lo, hi))| corrected(level, u, c, lo, hi, floor));
     }
     Ok(u)
 }
