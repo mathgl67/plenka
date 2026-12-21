@@ -8,6 +8,7 @@ use crate::progress::{stop_of, unless_stopped, Report};
 use crate::settings::{ConvertArgs, DustArgs};
 use anyhow::{bail, Result};
 use plenka_epson::esci::job::Image;
+use rayon::prelude::*;
 use std::time::Instant;
 
 /// How dusty a frame is, as measured by the cleaning.
@@ -49,7 +50,7 @@ pub fn infrared_defects(img: &Image, planes: &[Vec<f32>], ir: &Image, a: &Conver
         bail!("infrared is {}x{}, image {}x{}", ir.width, ir.height, img.width, img.height);
     }
     let p = ice_params(a);
-    let vis: Vec<f32> = (0..w * h).map(|i| (planes[0][i] + planes[1][i] + planes[2][i]) / 3.0).collect();
+    let vis: Vec<f32> = (0..w * h).into_par_iter().map(|i| (planes[0][i] + planes[1][i] + planes[2][i]) / 3.0).collect();
     unless_stopped(plenka_filmscan::ice::defect_mask_until(&plane(ir, 0), &vis, w, h, img.resolution as f64, &p, stop_of(r)))
 }
 

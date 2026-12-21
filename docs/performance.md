@@ -351,3 +351,16 @@ memory: the measuring pass of the 135 roll takes 2.5 s one at a time,
 1.9 s two, 1.7 s three, 1.8 s four, 2.2 s six. `convert` with the defaults
 5.3 → 5.0 s, heavy settings 7.8 → 7.5 s (the development machine is a
 laptop: times vary by a few tenths).
+
+The infrared detection (`ice::defect_mask_until`), timed step by step on a
+Portra frame (7.5 Mpx, about 205 ms): the two background passes' box means
+73 ms, dilation and encoding 25, the visible mean (`infrared_defects`, one
+thread) 19, the hysteresis (one flood over the frame, one thread) 19, the
+holder at the edges (one thread) 14. Now: the film's box mean computed once
+for both passes (it was twice), the visible mean in parallel, the
+hysteresis grown in bands of 64 rows in parallel, a region reaching a
+band's edge seeding the next band for another round until none does (the
+same regions: `hysteresis_by_bands_is_one_flood`), the holder's lines in
+parallel, the two dilations at once, the counts in parallel. One frame
+about 215 → 180 ms; the rest is the box means, which wait on the memory.
+Same outputs.

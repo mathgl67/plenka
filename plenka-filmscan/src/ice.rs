@@ -156,7 +156,7 @@ const EDGE_MARGIN_MM: f64 = 0.1;
 /// picture. The band then gets [`EDGE_MARGIN_MM`] more.
 fn holder_at_edges(ir: &[f32], w: usize, h: usize, dpi: f64, k: usize) -> Vec<bool> {
     let mut outside = vec![false; w * h];
-    let mut film: Vec<f32> = ir.iter().step_by(7).copied().filter(|&v| v >= OPAQUE_IR).collect();
+    let mut film: Vec<f32> = ir.par_iter().step_by(7).copied().filter(|&v| v >= OPAQUE_IR).collect();
     if film.is_empty() {
         return outside;
     }
@@ -166,14 +166,19 @@ fn holder_at_edges(ir: &[f32], w: usize, h: usize, dpi: f64, k: usize) -> Vec<bo
     let margin = mm(EDGE_MARGIN_MM).max(2);
     // A side: `lines` lines of `len` pixels, `at(line, i)` the index of the
     // i-th pixel from the side.
-    let mut side = |lines: usize, len: usize, at: &dyn Fn(usize, usize) -> usize| {
+    // Each line's run and depth in parallel, then the band marked.
+    let mut side = |lines: usize, len: usize, at: &(dyn Fn(usize, usize) -> usize + Sync)| {
         let cap = mm(EDGE_DEPTH_MM).min(len);
-        let runs: Vec<usize> = (0..lines).map(|l| (0..cap).take_while(|&i| ir[at(l, i)] < level).count()).collect();
-        for l in 0..lines {
-            let mut near = runs[l.saturating_sub(k)..(l + k + 1).min(lines)].to_vec();
-            let mid = near.len() / 2;
-            let median = *near.select_nth_unstable(mid).1;
-            let depth = runs[l].min(median);
+        let runs: Vec<usize> = (0..lines).into_par_iter().map(|l| (0..cap).take_while(|&i| ir[at(l, i)] < level).count()).collect();
+        let depths: Vec<usize> = (0..lines)
+            .into_par_iter()
+            .map(|l| {
+                let mut near = runs[l.saturating_sub(k)..(l + k + 1).min(lines)].to_vec();
+                let mid = near.len() / 2;
+                runs[l].min(*near.select_nth_unstable(mid).1)
+            })
+            .collect();
+        for (l, &depth) in depths.iter().enumerate() {
             if depth > 0 {
                 for i in 0..(depth + margin).min(len) {
                     outside[at(l, i)] = true;
@@ -212,13 +217,13 @@ pub fn defect_mask_until(ir: &[f32], vis: &[f32], w: usize, h: usize, dpi: f64, 
 
     // Background, first pass (film only), and noise from the residual.
     let film: Vec<f32> = outside.par_iter().map(|&o| if o { 0.0 } else { 1.0 }).collect();
-    let bg = {
-        let (num, den) = rayon::join(|| box_mean_vec(c.par_iter().zip(&film).map(|(v, f)| v * f).collect(), w, h, r), || box_mean_vec(film.clone(), w, h, r));
-        (&num, &den, &c).into_par_iter().map(|(n, d, v)| if *d > 0.05 { n / d } else { *v }).collect::<Vec<f32>>()
-    };
+    // The film's own box mean serves both passes.
+    let (num, film_den) = rayon::join(|| box_mean_vec(c.par_iter().zip(&film).map(|(v, f)| v * f).collect(), w, h, r), || box_mean_vec(film.clone(), w, h, r));
+    let bg: Vec<f32> = (&num, &film_den, &c).into_par_iter().map(|(n, d, v)| if *d > 0.05 { n / d } else { *v }).collect();
+    drop(num);
     let mut res: Vec<f32> = c.par_iter().zip(&bg).map(|(v, b)| v - b).collect();
     let noise = {
-        let mut a: Vec<f32> = res.iter().zip(&outside).step_by(7).filter(|(_, o)| !**o).map(|(v, _)| v.abs()).collect();
+        let mut a: Vec<f32> = res.par_iter().zip(&outside).step_by(7).filter(|(_, o)| !**o).map(|(v, _)| v.abs()).collect();
         if a.is_empty() {
             return Ok(IceReport { mask: vec![0; w * h], crosstalk, ..Default::default() });
         }
@@ -229,10 +234,8 @@ pub fn defect_mask_until(ir: &[f32], vis: &[f32], w: usize, h: usize, dpi: f64, 
     // Second pass: background without the seeds. Where they fill most of
     // the window this is not a defect but a smooth dip: keep the first pass.
     let keep: Vec<f32> = res.par_iter().zip(&film).map(|(&v, &f)| if v < -seed_t { 0.0 } else { f }).collect();
-    let ((num, den), film_den) = rayon::join(
-        || rayon::join(|| box_mean_vec(c.par_iter().zip(&keep).map(|(v, k)| v * k).collect(), w, h, r), || box_mean_vec(keep.clone(), w, h, r)),
-        || box_mean_vec(film, w, h, r),
-    );
+    drop(film);
+    let (num, den) = rayon::join(|| box_mean_vec(c.par_iter().zip(&keep).map(|(v, k)| v * k).collect(), w, h, r), || box_mean_vec(keep.clone(), w, h, r));
     drop(keep);
     let mut ratio = vec![1.0f32; w * h];
     (&mut res, &mut ratio, (&num, &den, &film_den), (&bg, &outside, &c)).into_par_iter().for_each(|(res, ratio, (num, den, film_den), (bg, outside, c))| {
@@ -244,41 +247,81 @@ pub fn defect_mask_until(ir: &[f32], vis: &[f32], w: usize, h: usize, dpi: f64, 
     stop.check()?;
 
     // Hysteresis: seeds, grown into pixels half as far down.
-    let mut state: Vec<u8> = res.par_iter().map(|&v| if v < -seed_t { 2 } else if v < -seed_t / 2.0 { 1 } else { 0 }).collect();
-    let mut mask = vec![0u8; w * h];
-    let mut stack = Vec::new();
-    for s in 0..w * h {
-        if state[s] != 2 {
-            continue;
-        }
-        stack.push(s);
-        state[s] = 3;
-        while let Some(i) = stack.pop() {
-            mask[i] = 255;
-            let (x, y) = (i % w, i / w);
-            for (dx, dy) in [(-1isize, 0isize), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)] {
-                let (nx, ny) = (x as isize + dx, y as isize + dy);
-                if nx >= 0 && ny >= 0 && (nx as usize) < w && (ny as usize) < h {
-                    let j = ny as usize * w + nx as usize;
-                    if state[j] == 1 || state[j] == 2 {
-                        state[j] = 3;
-                        stack.push(j);
-                    }
-                }
-            }
-        }
-    }
-    let defect_pixels = mask.iter().filter(|&&m| m != 0).count();
+    let state: Vec<u8> = res.par_iter().map(|&v| if v < -seed_t { 2 } else if v < -seed_t / 2.0 { 1 } else { 0 }).collect();
+    let mask = hysteresis(state, w, h);
+    let defect_pixels = mask.par_iter().filter(|&&m| m != 0).count();
     // Opaque cores and the band dilated around them are filled; the other
     // defects, and the band around them, keep their transmission.
     let core: Vec<u8> = mask.par_iter().zip(&ratio).map(|(&m, &t)| if m != 0 && t < CORE { 255 } else { 0 }).collect();
-    let (core, around) = if p.dilate > 0 && defect_pixels > 0 { (dilate_mask(&core, w, h, p.dilate), dilate_mask(&mask, w, h, p.dilate)) } else { (core, mask) };
+    let (core, around) = if p.dilate > 0 && defect_pixels > 0 { rayon::join(|| dilate_mask(&core, w, h, p.dilate), || dilate_mask(&mask, w, h, p.dilate)) } else { (core, mask) };
     let mask: Vec<u8> = (&core, &around, &ratio).into_par_iter().map(|(&c, &a, &t)| if c != 0 { 255 } else if a != 0 { encode(t) } else { 0 }).collect();
-    let pixels = mask.iter().filter(|&&m| m != 0).count();
+    let pixels = mask.par_iter().filter(|&&m| m != 0).count();
     Ok(IceReport { defect_pixels, pixels, noise, crosstalk, mask })
 }
 
 /// A transmission in a mask byte, 1 to 254.
+/// Rows of a band [`hysteresis`] grows on its own.
+const BAND_ROWS: usize = 64;
+
+/// The pixels (255) of the 8-connected regions of `state` 1 or 2 that hold
+/// a 2 (a seed). Bands of rows grow from their seeds in parallel, each
+/// within itself; a region reaching a band's edge seeds the band beside it
+/// for the next round, until none does: the same regions as one flood.
+fn hysteresis(mut state: Vec<u8>, w: usize, h: usize) -> Vec<u8> {
+    let mut mask = vec![0u8; w * h];
+    if w == 0 || h == 0 {
+        return mask;
+    }
+    loop {
+        state.par_chunks_mut(BAND_ROWS * w).zip(mask.par_chunks_mut(BAND_ROWS * w)).for_each(|(st, mk)| {
+            let rows = st.len() / w;
+            let mut stack = Vec::new();
+            for s in 0..st.len() {
+                if st[s] != 2 {
+                    continue;
+                }
+                stack.push(s);
+                st[s] = 3;
+                while let Some(i) = stack.pop() {
+                    mk[i] = 255;
+                    let (x, y) = (i % w, i / w);
+                    for (dx, dy) in [(-1isize, 0isize), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)] {
+                        let (nx, ny) = (x as isize + dx, y as isize + dy);
+                        if nx >= 0 && ny >= 0 && (nx as usize) < w && (ny as usize) < rows {
+                            let j = ny as usize * w + nx as usize;
+                            if st[j] == 1 || st[j] == 2 {
+                                st[j] = 3;
+                                stack.push(j);
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        // Across each band's lower edge, both ways: a region grown on one
+        // side seeds the pixels it touches on the other.
+        let mut seeded = false;
+        for y in (BAND_ROWS..h).step_by(BAND_ROWS) {
+            for (from, to) in [(y - 1, y), (y, y - 1)] {
+                for x in 0..w {
+                    if state[from * w + x] != 3 {
+                        continue;
+                    }
+                    for nx in x.saturating_sub(1)..(x + 2).min(w) {
+                        if state[to * w + nx] == 1 {
+                            state[to * w + nx] = 2;
+                            seeded = true;
+                        }
+                    }
+                }
+            }
+        }
+        if !seeded {
+            return mask;
+        }
+    }
+}
+
 fn encode(t: f32) -> u8 {
     (t.clamp(0.0, 1.0) * 254.0).round().clamp(1.0, 254.0) as u8
 }
@@ -541,6 +584,63 @@ fn mirrored(defects: &[usize], near: &[usize], mask: &[u8], w: usize, h: usize) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The bands' hysteresis marks what one flood over the whole frame
+    /// marked: regions winding up and down across many bands, a seed at
+    /// either end, and regions without one.
+    #[test]
+    fn hysteresis_by_bands_is_one_flood() {
+        let (w, h) = (97, 5 * BAND_ROWS + 13);
+        let flood = |mut state: Vec<u8>| {
+            let mut mask = vec![0u8; w * h];
+            let mut stack = Vec::new();
+            for s in 0..w * h {
+                if state[s] != 2 {
+                    continue;
+                }
+                stack.push(s);
+                state[s] = 3;
+                while let Some(i) = stack.pop() {
+                    mask[i] = 255;
+                    let (x, y) = ((i % w) as isize, (i / w) as isize);
+                    for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)] {
+                        let (nx, ny) = (x + dx, y + dy);
+                        if nx >= 0 && ny >= 0 && (nx as usize) < w && (ny as usize) < h {
+                            let j = ny as usize * w + nx as usize;
+                            if state[j] == 1 || state[j] == 2 {
+                                state[j] = 3;
+                                stack.push(j);
+                            }
+                        }
+                    }
+                }
+            }
+            mask
+        };
+        // Noise of 0, 1 and some 2, then serpentines of 1: columns joined
+        // at the top and the bottom in turn, diagonal steps across the
+        // bands' edges, a seed only at the end of some.
+        let mut state: Vec<u8> = (0..w * h).map(|i| match (i * 2654435761) % 1000 { 0..=2 => 2, 3..=420 => 1, _ => 0 }).collect();
+        for x in (0..w).step_by(6) {
+            for y in 0..h {
+                state[y * w + x] = 1;
+                if x + 1 < w {
+                    state[y * w + x + 1] = 0;
+                }
+            }
+        }
+        for (k, x) in (0..w - 6).step_by(6).enumerate() {
+            let y = if k % 2 == 0 { h - 1 } else { 0 };
+            (x..x + 6).for_each(|x| state[y * w + x] = 1);
+        }
+        let first = (0..w * h).map(|i| state[i] == 2).collect::<Vec<_>>();
+        state.iter_mut().zip(&first).for_each(|(s, &f)| if f && *s == 2 { *s = 1 });
+        state[(h - 1) * w + (w - 1) / 6 * 6] = 2;
+        assert_eq!(hysteresis(state.clone(), w, h), flood(state.clone()));
+        let noisy: Vec<u8> = state.iter().zip(&first).map(|(&s, &f)| if f { 2 } else { s }).collect();
+        assert_eq!(hysteresis(noisy.clone(), w, h), flood(noisy));
+        assert!(hysteresis(vec![1; w * h], w, h).iter().all(|&m| m == 0));
+    }
 
     #[test]
     fn holder_edge_is_not_a_defect() {
