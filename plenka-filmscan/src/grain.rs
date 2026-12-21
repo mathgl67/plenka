@@ -62,9 +62,13 @@ fn radius(um: f64, dpi: f64) -> usize {
 /// from the 3 x 3 mean, scaled to a standard deviation. Edges are few, so
 /// the median sees the grain.
 pub fn grain_level(y: &[f32], w: usize, h: usize) -> f32 {
-    let m = box_mean(y, w, h, 1);
+    level_of(y, &box_mean(y, w, h, 1))
+}
+
+/// [`grain_level`] of `y`, whose 3 x 3 means are `m`.
+fn level_of(y: &[f32], m: &[f32]) -> f32 {
     let step = (y.len() / 200_000).max(1);
-    let mut d: Vec<f32> = y.iter().zip(&m).step_by(step).map(|(a, b)| (a - b).abs()).collect();
+    let mut d: Vec<f32> = y.iter().zip(m).step_by(step).map(|(a, b)| (a - b).abs()).collect();
     if d.is_empty() {
         return 0.0;
     }
@@ -79,8 +83,9 @@ pub fn grain_level(y: &[f32], w: usize, h: usize) -> f32 {
 /// [`grain_level`] is, the pixels sorted by their 3 x 3 mean; smoothed
 /// across the levels, at least [`LEVEL_FLOOR`] of the whole frame's.
 pub fn grain_profile(y: &[f32], w: usize, h: usize) -> [f32; LEVELS] {
-    let whole = grain_level(y, w, h);
+    // The 3 x 3 means once, for the whole frame's level and the levels'.
     let m = box_mean(y, w, h, 1);
+    let whole = level_of(y, &m);
     let step = (y.len() / 1_000_000).max(1);
     let mut by_level: Vec<Vec<f32>> = vec![Vec::new(); LEVELS];
     for (a, b) in y.iter().zip(&m).step_by(step) {
@@ -173,11 +178,11 @@ pub fn acts(channels: usize, w: usize, h: usize, grain: f32, color: f32) -> bool
     channels > 0 && w >= 8 && h >= 8 && (grain > 0.0 || (color > 0.0 && channels == 3))
 }
 
-/// The luminance of encoded planes.
-fn luminance(planes: &[Vec<f32>]) -> Vec<f32> {
+/// The luminance of encoded planes (gray: the plane itself, not copied).
+fn luminance(planes: &[Vec<f32>]) -> std::borrow::Cow<'_, [f32]> {
     match planes {
-        [r, g, b] => (r, g, b).into_par_iter().map(|(r, g, b)| WEIGHTS[0] * r + WEIGHTS[1] * g + WEIGHTS[2] * b).collect(),
-        _ => planes[0].clone(),
+        [r, g, b] => (r, g, b).into_par_iter().map(|(r, g, b)| WEIGHTS[0] * r + WEIGHTS[1] * g + WEIGHTS[2] * b).collect::<Vec<f32>>().into(),
+        _ => planes[0].as_slice().into(),
     }
 }
 
@@ -200,19 +205,26 @@ pub fn reach(channels: usize, dpi: f64, grain: f32, color: f32) -> usize {
 #[allow(clippy::too_many_arguments)]
 pub fn reduce_with(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, grain: f32, color: f32, profile: &Profile, stop: Stop) -> Result<(), Stopped> {
     let (grain, color) = (grain.clamp(0.0, 1.0), color.clamp(0.0, 1.0));
-    let mut y = luminance(planes);
-    let y0 = y.clone();
-    // A frame without grain (flat, synthetic) has nothing to soften.
-    if profile.iter().any(|&s| s > 2.0 * MIN_SIGMA) {
-        let st = Stabiliser::new(profile);
-        let f: Vec<f32> = y0.par_iter().map(|&v| st.forward(v)).collect();
-        let smooth = guided_until(&f, &f, w, h, radius(GRAIN_RADIUS_UM, dpi), GRAIN_EDGE * GRAIN_EDGE, stop)?;
-        y.par_iter_mut().zip(&smooth).for_each(|(v, s)| *v += grain * (st.inverse(*s) - *v));
-    }
+    // The luminance `y`'s grain softened, in place. A frame without grain
+    // (flat, synthetic) has nothing to soften.
+    let soften = |y: &mut [f32]| -> Result<(), Stopped> {
+        if profile.iter().any(|&s| s > 2.0 * MIN_SIGMA) {
+            let st = Stabiliser::new(profile);
+            let f: Vec<f32> = y.par_iter().map(|&v| st.forward(v)).collect();
+            let smooth = guided_until(&f, &f, w, h, radius(GRAIN_RADIUS_UM, dpi), GRAIN_EDGE * GRAIN_EDGE, stop)?;
+            y.par_iter_mut().zip(&smooth).for_each(|(v, s)| *v += grain * (st.inverse(*s) - *v));
+        }
+        Ok(())
+    };
     if planes.len() != 3 {
-        planes[0] = y.par_iter().map(|v| v.clamp(0.0, 1.0)).collect();
+        // Gray: the plane is the luminance, softened in place.
+        soften(&mut planes[0])?;
+        planes[0].par_iter_mut().for_each(|v| *v = v.clamp(0.0, 1.0));
         return Ok(());
     }
+    let y0 = luminance(planes).into_owned();
+    let mut y = y0.clone();
+    soften(&mut y)?;
     stop.check()?;
     // Color differences, filtered or not, rebuilt around the new luminance.
     let difference = |c: usize| -> Vec<f32> { planes[c].par_iter().zip(&y0).map(|(v, y)| v - y).collect() };

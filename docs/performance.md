@@ -378,3 +378,18 @@ first in 150 ms, the eighth in 300, the last in 610; four, 90, 270 and
 first seen) alone with every core, then four at once
 (`work::PREVIEWS_AT_ONCE`): the first in 50 ms, the eighth in 260, the
 last in 670 (times vary by a tenth from run to run).
+
+The grain reduction on the 4x5 sheet (B&W, 99 Mpx, `--grain 0.5`), step
+by step: the grain profile 750 ms (the 3 x 3 mean over the whole sheet
+taken twice, by `grain_level` and `grain_profile`, and the plane copied),
+the luminance copied twice 280 ms (a gray plane is its own luminance), the
+guided filter 750 ms (guided by itself: two of its six window means were
+the same as two others). Now the 3 x 3 mean once (`level_of`), no copy of
+a gray plane (`luminance` gives it borrowed, the reduction works in
+place), and `filter::guided_until` takes the means once when the guide is
+the input. Grain 1807 → 980 ms, `convert --grain 0.5 --sharpen 0.3` on
+the sheet 5.1 → 4.1 s; 12 Mpx color, grain and color noise 451 → 406 ms
+(`kernel_speed`). Same files (the 4x5, and color frames with color noise,
+against the previous binary). The 3 x 3 mean takes running sums along
+whole rows and columns: taken only at the sampled pixels it would differ
+in the last bit, so it stays whole.

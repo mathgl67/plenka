@@ -346,17 +346,20 @@ pub(crate) fn guided_until(guide: &[f32], p: &[f32], w: usize, h: usize, r: usiz
         stop.check()?;
         return Ok(out);
     }
+    // Guided by itself (the grain): the input's means are the guide's.
+    let alone = std::ptr::eq(guide, p);
     let ((mean_i, mean_p), (corr_ip, corr_ii)) = rayon::join(
-        || rayon::join(|| window_mean_until(guide.to_vec(), w, h, r, stop), || window_mean_until(p.to_vec(), w, h, r, stop)),
+        || rayon::join(|| window_mean_until(guide.to_vec(), w, h, r, stop), || if alone { Ok(Vec::new()) } else { window_mean_until(p.to_vec(), w, h, r, stop) }),
         || {
             rayon::join(
-                || window_mean_until(guide.par_iter().zip(p).map(|(i, p)| i * p).collect(), w, h, r, stop),
+                || if alone { Ok(Vec::new()) } else { window_mean_until(guide.par_iter().zip(p).map(|(i, p)| i * p).collect(), w, h, r, stop) },
                 || window_mean_until(guide.par_iter().map(|i| i * i).collect(), w, h, r, stop),
             )
         },
     );
     let (mean_i, mean_p, corr_ip, corr_ii) = (mean_i?, mean_p?, corr_ip?, corr_ii?);
-    let (a, b): (Vec<f32>, Vec<f32>) = (mean_i, mean_p, corr_ip, corr_ii)
+    let (mean_p, corr_ip) = if alone { (&mean_i, &corr_ii) } else { (&mean_p, &corr_ip) };
+    let (a, b): (Vec<f32>, Vec<f32>) = (&mean_i, mean_p, corr_ip, &corr_ii)
         .into_par_iter()
         .map(|(mi, mp, cip, cii)| {
             let a = (cip - mi * mp) / ((cii - mi * mi).max(0.0) + eps);
