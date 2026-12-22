@@ -1,5 +1,75 @@
 # Changelog
 
+## 0.3.0 (unreleased)
+
+### Scanners
+
+- The Perfection V600, whose motor and calibration the computer drives:
+  previews, frames with infrared, slides and black and white, every
+  resolution up to 6400 dpi, from the command line and the interface.
+  Its firmware is sent when the scanner asks for it.
+- Untested entries for more ESC/I film scanners: Perfection 4870 and 4990,
+  GT-X970, Expression 1680 and Expression XL (owners' captures welcome:
+  see the guide's page on adding a scanner).
+- macOS: the programs holding the scanner are named; the scanner is
+  configured when no driver has.
+
+### Conversion
+
+- Slides (`--film slide`): converted without inversion.
+- Faded colors restored (`--restore`).
+- A point curve (`--curve`, with classic presets), and black and white
+  points set by hand (`--black-point`, `--white-point`).
+- Crop to a ratio (`--ratio`), free rotation (`--angle`).
+- Frames are turned automatically by default (`--rotate auto`).
+- `--deblur`: capture sharpening by deconvolution on the linear scan.
+- `--grain` measures the grain at each level; `--dust` fills specks with
+  grain, as infrared defects are; infrared cleaning keeps the picture
+  under faint dust, and ignores the holder's band along the sides.
+- `--preserve-hue`: highlights that keep their hue; saturation in Oklab,
+  `--vibrance`, colors brought into the gamut.
+- Export recipes (`recipes.toml`, `--export`): each a format, size, color
+  space and compression, into its own folder of the roll.
+- TIFF and DNG files are compressed without loss by default
+  (`--compression none` writes them uncompressed, as before).
+- Scans are named `01.tiff`… in the roll's folder; positives after the
+  roll's number (`--name`, e.g. `2026-06-01.jpg`). Rolls scanned by 0.2
+  keep their names.
+- The contact sheet's page in portrait or landscape
+  (`--contact-orientation`).
+- Faster: deskew and borders searched once, vector instructions (AVX2,
+  AVX-512) where the processor has them, more steps in parallel. Outputs
+  are the same on every processor.
+
+### Interface (`plenka-gui`)
+
+- The settings follow the view (the roll's, or the frame shown), in
+  folding sections; a histogram at the top of the side panel; an Export
+  tab with the contact sheet.
+- Cropping on the negative or the positive (K): a ratio, a turn by
+  dragging or along a level line, composition guides (O).
+- A curve editor with presets and the user's own curves; black and white
+  points picked on the picture.
+- A ring-around of color and tone variants (G); a filmstrip under the
+  frame view (B); each frame's focus, and a "soft?" mark.
+- At full size only the tiles seen are rendered; a setting moved starts
+  from the step before it; work can be stopped (Stop, Escape).
+- The graphics card for the slow filters on the screen, where it is
+  faster than the processor (**?** menu: Graphics acceleration).
+- A Performance window (Ctrl+Shift+P); errors shown in a banner until
+  dismissed; the report in a window; frames deleted to the trash; the
+  pictures on middle gray, black or white (J).
+- An export asks before replacing an earlier one.
+
+### Packaging
+
+- Every crate is named `plenka-*`: `plenka-filmscan` (was `filmscan`), and
+  the command's crate `plenka-cli` (was `plenka`; the binary is still
+  `plenka`): `cargo install plenka-cli plenka-gui`.
+- Nightly builds, the dependencies audited against RustSec, the
+  interface tested on Linux, macOS and Windows.
+- Damaged TIFF and lossless JPEG files are refused, never a crash.
+
 ## 0.2.0 (2026-12-14)
 
 ### Interface (`plenka-gui`)
