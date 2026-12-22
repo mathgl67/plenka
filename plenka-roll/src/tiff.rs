@@ -314,13 +314,17 @@ pub fn parse(d: &[u8]) -> io::Result<Image> {
     if bps.windows(2).any(|b| b[0] != b[1]) {
         return Err(bad("channels of different bit depths"));
     }
-    let color = match (spp, bps[0]) {
+    let Some(&depth) = bps.first() else { return Err(bad("bad BitsPerSample tag")) };
+    let color = match (spp, depth) {
         (1, 8) => ColorFormat::Gray8,
         (1, 16) => ColorFormat::Gray16,
         (3, 8) => ColorFormat::Rgb24,
         (3, 16) => ColorFormat::Rgb48,
         _ => return Err(bad("unsupported sample format")),
     };
+    if bps.len() != 1 && bps.len() != spp as usize {
+        return Err(bad("bad BitsPerSample tag"));
+    }
     if offsets.len() != counts.len() || offsets.is_empty() {
         return Err(bad("bad strip tags"));
     }
@@ -376,7 +380,7 @@ pub fn parse(d: &[u8]) -> io::Result<Image> {
                     n
                 }
                 5 => lzw(input, &mut buf)?,
-                7 => lossless_jpeg(input, &mut buf, cw * samples, bytes)?,
+                7 => lossless_jpeg(input, &mut buf, cw * samples, ch, bytes)?,
                 _ => inflate(input, &mut buf)?,
             };
             if got < buf.len() {
@@ -417,14 +421,14 @@ fn inflate(input: &[u8], out: &mut [u8]) -> io::Result<usize> {
     Ok(got)
 }
 
-/// A lossless JPEG chunk into `out` (16-bit samples, `row` per row); the
-/// bytes written.
-fn lossless_jpeg(input: &[u8], out: &mut [u8], row: usize, bytes: usize) -> io::Result<usize> {
+/// A lossless JPEG chunk into `out` (16-bit samples, `row` per row, at
+/// most `rows` rows); the bytes written.
+fn lossless_jpeg(input: &[u8], out: &mut [u8], row: usize, rows: usize, bytes: usize) -> io::Result<usize> {
     let bad = |m: &str| io::Error::new(io::ErrorKind::InvalidData, m.to_string());
     if bytes != 2 {
         return Err(bad("lossless JPEG of 8-bit samples not supported"));
     }
-    let (w, _, n, samples) = crate::ljpeg::decode(input).map_err(bad)?;
+    let (w, _, n, samples) = crate::ljpeg::decode_within(input, row.saturating_mul(rows)).map_err(bad)?;
     if w * n != row {
         return Err(bad("lossless JPEG of another width than its tile"));
     }
@@ -800,6 +804,8 @@ mod tests {
         assert!(error((274, Val::Short(vec![3]))).contains("Orientation"));
         assert!(error((339, Val::Short(vec![3; 3]))).contains("unsigned"));
         assert!(error((258, Val::Short(vec![8, 16, 8]))).contains("bit depths"));
+        assert!(error((258, Val::Short(vec![]))).contains("BitsPerSample"));
+        assert!(error((258, Val::Short(vec![8, 8]))).contains("BitsPerSample"));
         assert!(error((259, Val::Short(vec![6]))).contains("compression 6"));
         assert!(error((317, Val::Short(vec![3]))).contains("predictor 3"));
         assert!(error((322, Val::Long(vec![256]))).contains("tile size"));
@@ -912,7 +918,7 @@ mod dng_tests {
             assert_eq!(offsets.len(), across * h.div_ceil(TILE));
             assert_eq!(*offsets.last().unwrap() as usize + *counts.last().unwrap() as usize, out.len());
             for (k, (&o, &c)) in offsets.iter().zip(&counts).enumerate() {
-                let (tw, th, tn, tile) = crate::ljpeg::decode(&out[o as usize..(o + c) as usize]).unwrap();
+                let (tw, th, tn, tile) = crate::ljpeg::decode_within(&out[o as usize..(o + c) as usize], usize::MAX).unwrap();
                 assert_eq!((tw, th, tn), (TILE, TILE, n));
                 let (x0, y0) = (k % across * TILE, k / across * TILE);
                 for y in 0..TILE {

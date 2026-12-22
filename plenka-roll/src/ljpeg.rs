@@ -268,8 +268,10 @@ impl Reader<'_> {
 
 /// The samples of a lossless JPEG (SOF3, up to 16 bits, components not
 /// subsampled, predictors 1 to 7, no restart markers): width, height,
-/// components, and the samples, interleaved row by row.
-pub fn decode(j: &[u8]) -> Result<(usize, usize, usize, Vec<u16>), &'static str> {
+/// components, and the samples, interleaved row by row. Refused before
+/// anything is allocated when the header gives more than `max_samples`
+/// samples (a damaged header must not ask for gigabytes).
+pub fn decode_within(j: &[u8], max_samples: usize) -> Result<(usize, usize, usize, Vec<u16>), &'static str> {
     const BAD: &str = "bad lossless JPEG";
     if j.get(..2) != Some(&[0xFF, 0xD8][..]) {
         return Err("not a JPEG");
@@ -289,7 +291,7 @@ pub fn decode(j: &[u8]) -> Result<(usize, usize, usize, Vec<u16>), &'static str>
         at += 2 + len;
         match marker {
             0xC3 => {
-                if body.len() < 6 {
+                if body.len() < 6 || !ids.is_empty() {
                     return Err(BAD);
                 }
                 precision = u32::from(body[0]);
@@ -346,7 +348,7 @@ pub fn decode(j: &[u8]) -> Result<(usize, usize, usize, Vec<u16>), &'static str>
     let mut r = Reader { d: j, at, acc: 0, n: 0 };
     let row = w * n;
     let mask = ((1u32 << (precision - shift)) - 1) as i32;
-    let mut out = vec![0u16; row.checked_mul(h).ok_or(BAD)?];
+    let mut out = vec![0u16; row.checked_mul(h).filter(|&k| k <= max_samples).ok_or("lossless JPEG larger than expected")?];
     for y in 0..h {
         for i in 0..row {
             let cat = r.symbol(tables[i % n])?;
@@ -390,6 +392,10 @@ pub fn decode(j: &[u8]) -> Result<(usize, usize, usize, Vec<u16>), &'static str>
 mod tests {
     use super::*;
 
+    fn decode(j: &[u8]) -> Result<(usize, usize, usize, Vec<u16>), &'static str> {
+        decode_within(j, usize::MAX)
+    }
+
     #[test]
     fn round_trip() {
         // Smooth, noisy, flat, and the extremes (differences of -32768).
@@ -420,6 +426,19 @@ mod tests {
         let mut sof1 = j.clone();
         sof1[3] = 0xC1;
         assert!(decode(&sof1).is_err());
+        // Larger than the caller expects: refused before decoding.
+        assert_eq!(decode_within(&j, 8 * 8 * 3 - 1), Err("lossless JPEG larger than expected"));
+        assert!(decode_within(&j, 8 * 8 * 3).is_ok());
+        // Two frame headers, the first with another component: refused,
+        // not taken for a component past the frame's.
+        let sof = j.windows(2).position(|m| m == [0xFF, 0xC3]).unwrap();
+        let len = u16::from_be_bytes([j[sof + 2], j[sof + 3]]) as usize;
+        let mut header = j[sof..sof + 2 + len].to_vec();
+        header[10] = 9;
+        let mut twice = j[..sof].to_vec();
+        twice.extend_from_slice(&header);
+        twice.extend_from_slice(&j[sof..]);
+        assert_eq!(decode(&twice), Err("bad lossless JPEG"));
     }
 
     #[test]
