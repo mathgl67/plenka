@@ -85,7 +85,7 @@ auquel ils s'appliquent (couleur, N&B, scans avec passe infrarouge).
 
 | Groupe | Réglages |
 |---|---|
-| **Ton** | Exposition (auto ou en diaphs), Point noir et Point blanc (négatifs : auto, ou réglés ; voir [la pipette](tone.md#points-noir-et-blanc--la-pipette)), Contraste, Courbe (voir [la courbe](tone.md#la-courbe)), Ton local, Clarté, Épaule, Garder la teinte (couleur) |
+| **Ton** | Exposition (auto ou en diaphs), Point noir et Point blanc (négatifs : auto, ou réglés ; voir [la pipette](tone.md#points-noir-et-blanc--la-pipette)), Contraste, Courbe (voir [la courbe](tone.md#la-courbe)), Ton local, Clarté, Vignetage et Taille du vignetage (voir [le vignetage](tone.md#des-coins-plus-sombres--le-vignetage)), Épaule, Garder la teinte (couleur) |
 | **Couleur** | Saturation, Vibrance, Restaurer les couleurs délavées, Balance (R, G, B en diaphs) |
 | **Géométrie** | Rotation, Miroir, Recadrage, Redresser, Format de vue |
 | **Détail** | Déflouter, Netteté, Grain, Bruit couleur |

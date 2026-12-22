@@ -514,7 +514,7 @@ fn the_stage_cache_renders_what_a_render_does() {
         let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
         let mut cache = StageCache::new(1 << 30);
         // Each change, and the step the render starts from after it.
-        let steps: [(&[&str], Option<usize>); 8] = [
+        let steps: [(&[&str], Option<usize>); 11] = [
             (&[], None),
             (&[], Some(GRAINED)),
             (&["--sharpen", "1"], Some(GRAINED)),
@@ -523,6 +523,9 @@ fn the_stage_cache_renders_what_a_render_does() {
             (&["--sharpen", "1", "--grain", "0.8", "--contrast", "0.3", "--exposure", "0.5"], Some(DEBLURRED)),
             (&["--sharpen", "1", "--grain", "0.8", "--contrast", "0.3", "--exposure", "0.5", "--dust-size", "0.5", "--dust"], Some(LOCAL)),
             (&["--deblur", "4"], None),
+            (&["--deblur", "4", "--vignette", "-1"], Some(LOCAL)),
+            (&["--deblur", "4", "--vignette", "-1", "--vignette-size", "0.6"], Some(LOCAL)),
+            (&["--deblur", "4", "--vignette", "-1", "--vignette-size", "0.6", "--sharpen", "1"], Some(GRAINED)),
         ];
         for (more, from) in steps {
             // A flag given again replaces the base's.
@@ -555,6 +558,39 @@ fn the_stage_cache_renders_what_a_render_does() {
     }
 }
 
+/// `--vignette` darkens the positive's corners and leaves its center, in
+/// color and B&W, whatever else is set; a DNG has none.
+#[test]
+fn a_vignette_darkens_the_corners_only() {
+    let d = tmp_dir("vignette");
+    let (w, h) = (300usize, 200usize);
+    for channels in [3, 1] {
+        let path = d.join(format!("{channels}.tiff"));
+        save(&image16(w as u32, h as u32, channels, |x, y, c| negative(x, y, c, w as u32, 0.0)), &path);
+        let f = RollFrame { input: path, ir: None, outputs: Vec::new(), mask: None, args: None };
+        // Nothing else that acts on the scene, nor mixes neighbours.
+        let base = ["--local", "0", "--sharpen", "0", "--color-noise", "0"];
+        let plain = args(&base);
+        let m = measure_frame(&f, &plain, &Stderr).unwrap();
+        let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &plain, &Stderr).unwrap();
+        let rendered = |more: &[&str]| {
+            let a = args(&[&base[..], more].concat());
+            let frame = load_frame(&f, &a, None, Some(&m.known()), roll.picture(&m), &Stderr).unwrap();
+            render(frame, roll.of_frame(0), 0, Need { display: true, linear: true }, &a, 1, &Stderr).unwrap()
+        };
+        let (off, dark, light) = (rendered(&[]), rendered(&["--vignette", "-1"]), rendered(&["--vignette", "1"]));
+        assert_eq!(off.linear, dark.linear, "{channels} channels: a DNG has no vignette");
+        let (off, dark, light) = (off.planes.unwrap(), dark.planes.unwrap(), light.planes.unwrap());
+        for c in 0..channels {
+            let center = h / 2 * w + w / 2;
+            assert!((off[c][center] - dark[c][center]).abs() < 1e-5, "{} {}", off[c][center], dark[c][center]);
+            for corner in [w - 1, h * w - 1] {
+                assert!(dark[c][corner] < off[c][corner] - 0.02 && light[c][corner] > off[c][corner], "{channels} channels, {c}: {} {} {}", dark[c][corner], off[c][corner], light[c][corner]);
+            }
+        }
+    }
+}
+
 /// A part of a frame rendered alone (`render_parts`) has the pixels of
 /// the whole frame's render there: at the corners, the edges and the
 /// middle, turned and mirrored, with grain, color noise and sharpening.
@@ -571,7 +607,7 @@ fn a_part_renders_as_the_whole_frame_does() {
         img.resolution = 2400;
         save(&img, &path);
         let f = RollFrame { input: path, ir: None, outputs: Vec::new(), mask: None, args: None };
-        let base = args(&["--grain", "0.6", "--color-noise", "0.5", "--sharpen", "0.8", "--clarity", "0.3"]);
+        let base = args(&["--grain", "0.6", "--color-noise", "0.5", "--sharpen", "0.8", "--clarity", "0.3", "--vignette", "-1.5"]);
         let m = measure_frame(&f, &base, &Stderr).unwrap();
         let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &base, &Stderr).unwrap();
         let mut cache = StageCache::new(1 << 30);

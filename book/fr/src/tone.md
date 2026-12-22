@@ -94,11 +94,22 @@ son nom, et se rend donc de même sur un autre ordinateur.
 ![Les courbes au choix](images/curve-presets.webp)
 *Les courbes classiques, puis celles de l'utilisateur.*
 
+## Des coins plus sombres : le vignetage
+
+**Vignetage** (dans **Ton**) assombrit les coins, comme un tireur qui fait
+monter les bords pour retenir le regard dans l'image : à -1, ils reçoivent
+un diaph de moins. Vers la droite, il les éclaircit, contre un objectif qui
+les a assombris. Il suit le recadrage, et 0 l'enlève. **Taille du
+vignetage** est la part de l'image qu'il laisse intacte : augmentez-la pour
+garder l'effet dans les coins, baissez-la pour un dégradé plus doux. Pendant
+le recadrage, le scan est montré sans lui.
+
 ## En ligne de commande
 
 ```sh
 plenka convert 2026-014/ --exposure 0.5 --contrast 0.2 --local 0.7
 plenka convert 2026-014/ --curve medium-contrast
+plenka convert 2026-014/ --vignette -0.7
 ```
 
 Les valeurs et leurs défauts sont dans [Ton](converting.md#ton).

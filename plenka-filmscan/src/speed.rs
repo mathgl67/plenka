@@ -47,8 +47,30 @@ fn kernel_speed() {
 #[test]
 fn the_measures_run() {
     let rows = measure(96, 64, 1);
-    assert_eq!(rows.len(), 12);
+    assert_eq!(rows.len(), 14);
     assert!(rows.iter().all(|(_, ms)| ms.is_finite() && *ms >= 0.0));
+}
+
+/// The vignette written plainly, a test and a `powf` for each pixel: what
+/// `tone::vignette` is measured against.
+fn vignette_powf(planes: &mut [Vec<f32>], w: usize, h: usize, stops: f32, start: f32) {
+    use rayon::prelude::*;
+    let gain = |x: usize, y: usize| {
+        let (dx, dy) = ((2.0 * x as f32 + 1.0) / w as f32 - 1.0, (2.0 * y as f32 + 1.0) / h as f32 - 1.0);
+        let d = ((dx * dx + dy * dy) / 2.0).sqrt();
+        if d <= start {
+            return 1.0;
+        }
+        let t = ((d - start) / (1.0 - start)).min(1.0);
+        2f32.powf(stops * t * t * (3.0 - 2.0 * t))
+    };
+    let [r, g, b] = planes else { return };
+    (r.par_chunks_mut(w), g.par_chunks_mut(w), b.par_chunks_mut(w)).into_par_iter().enumerate().for_each(|(y, (r, g, b))| {
+        for (x, ((r, g), b)) in r.iter_mut().zip(g).zip(b).enumerate() {
+            let k = gain(x, y);
+            (*r, *g, *b) = (*r * k, *g * k, *b * k);
+        }
+    });
 }
 
 /// Each filter's time on a `w` x `h` frame of noise, the median of `runs`.
@@ -57,8 +79,10 @@ fn measure(w: usize, h: usize, runs: usize) -> Vec<(&'static str, f64)> {
     let b: Vec<f32> = a.iter().rev().copied().collect();
     let planes = vec![a.clone(), b.clone(), a.clone()];
     println!("{} x {} ({:.0} Mpx), level {}, {} threads", w, h, (w * h) as f64 / 1e6, crate::simd::level(), rayon::current_num_threads());
+    // Changed in place: a copy would be most of the time.
+    let work = std::cell::RefCell::new(planes.clone());
     type Row<'a> = (&'static str, Box<dyn Fn() + 'a>);
-    let rows: [Row; 12] = [
+    let rows: [Row; 14] = [
         ("box mean, r = 2", Box::new(|| drop(crate::filter::box_mean(&a, w, h, 2)))),
         ("box mean, r = 40", Box::new(|| drop(crate::filter::box_mean(&a, w, h, 40)))),
         ("min, r = 2", Box::new(|| drop(crate::filter::minmax2d(a.clone(), w, h, 2, false)))),
@@ -71,6 +95,8 @@ fn measure(w: usize, h: usize, runs: usize) -> Vec<(&'static str, f64)> {
         ("grain + color noise", Box::new(|| crate::grain::reduce(&mut planes.clone(), w, h, 2400.0, 0.5, 0.5))),
         ("resize to 1200", Box::new(|| drop(crate::resize::reduce(&planes, w, h, 1200, crate::color::Space::Srgb)))),
         ("ice defect mask", Box::new(|| drop(crate::ice::defect_mask(&a, &b, w, h, 2400.0, &Default::default())))),
+        ("vignette, 3 planes", Box::new(|| crate::tone::vignette(&mut work.borrow_mut(), w, h, -1.0, 0.4))),
+        ("vignette, by powf", Box::new(|| vignette_powf(&mut work.borrow_mut(), w, h, -1.0, 0.4))),
     ];
     rows.iter().map(|(name, f)| (*name, time(f.as_ref(), runs))).collect()
 }

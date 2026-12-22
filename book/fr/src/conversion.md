@@ -40,7 +40,7 @@ part, où deux vues d'une même scène peuvent sortir avec deux ciels.
    moyen, un peu moins sur les scènes claires, pour qu'elles gardent leur
    détail.
 5. **Ton local**, **clarté**, **contraste** et **saturation** agissent sur la
-   lumière de la scène.
+   lumière de la scène ; puis le **vignetage**, s'il y en a un.
 6. **Épaule.** Les hautes lumières vont doucement vers le blanc au lieu
    d'être écrêtées, comme sur le papier photo.
 7. **Courbe**, puis espace couleur du fichier.

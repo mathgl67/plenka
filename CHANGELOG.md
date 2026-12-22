@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Conversion
+
+- `--vignette`, in stops, and `--vignette-size`: the picture's corners
+  burnt in, or lighter; off by default. In the interface, **Vignette** in
+  the Tone group.
+
 ## 0.3.0 (2026-12-22)
 
 ### Scanners

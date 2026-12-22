@@ -19,6 +19,7 @@
 use crate::stop::{Stop, Stopped};
 use rayon::prelude::*;
 use crate::filter::box_mean;
+use crate::simd::{self, versions, Level};
 /// How much of the base's distance from grey is removed at strength 1.
 const COMPRESSION: f32 = 0.5;
 /// Largest change, in stops, at strength 1.
@@ -45,6 +46,12 @@ const CLARITY_EPS: f32 = 0.1;
 const SHADOW_FADE: (f32, f32) = (4.0, 6.0);
 /// Clarity: stops over middle grey where the boost is full, and none.
 const HIGHLIGHT_FADE: (f32, f32) = (2.5, 3.5);
+
+/// Vignette: the narrowest fall-off, as a share of the way from the center
+/// to the corner.
+const VIGNETTE_MIN_WIDTH: f32 = 0.05;
+/// Vignette: the largest change in the corners, in stops ([`exp2`]'s range).
+pub const VIGNETTE_MAX_STOPS: f32 = 3.0;
 
 fn reduce(v: &[f32], w: usize, h: usize, f: usize) -> (Vec<f32>, usize, usize) {
     let (rw, rh) = (w.div_ceil(f), h.div_ceil(f));
@@ -287,9 +294,196 @@ pub fn linear_srgb([l, a, b]: [f32; 3]) -> [f32; 3] {
     ]
 }
 
+/// `2^s` for `s` within ±[`VIGNETTE_MAX_STOPS`], to about 1e-6 of it, 1
+/// exactly at 0: the series of `2^(s/4)`, squared twice. Multiplications
+/// and additions only, so a loop over it is vectorized; `powf` is a call
+/// per pixel.
+#[inline(always)]
+fn exp2(s: f32) -> f32 {
+    let x = s * (std::f32::consts::LN_2 / 4.0);
+    let p = 1.0 / 5040.0 + x * (1.0 / 40320.0);
+    let p = 1.0 / 720.0 + x * p;
+    let p = 1.0 / 120.0 + x * p;
+    let p = 1.0 / 24.0 + x * p;
+    let p = 1.0 / 6.0 + x * p;
+    let p = 0.5 + x * p;
+    let p = 1.0 + x * p;
+    let q = 1.0 + x * p;
+    let q = q * q;
+    q * q
+}
+
+versions! {
+    /// The vignette's gain on a row: `x2` and `y2` the squared distances
+    /// from the center (their sum 1 at the corner), the fall-off from
+    /// `start` on, `k` one over its width. No branch: a pixel within
+    /// `start` has a weight held at 0.
+    fn vignette_gains(out: &mut [f32], x2: &[f32], y2: f32, start: f32, k: f32, stops: f32) {
+        for (o, x2) in out.iter_mut().zip(x2) {
+            let t = (((x2 + y2).sqrt() - start) * k).clamp(0.0, 1.0);
+            *o = exp2(stops * (t * t * (3.0 - 2.0 * t)));
+        }
+    }
+}
+
+versions! {
+    fn scale_row(row: &mut [f32], gains: &[f32]) {
+        for (v, g) in row.iter_mut().zip(gains) {
+            *v *= g;
+        }
+    }
+}
+
+/// Vignette (`--vignette`) on scene-linear planes (1 or 3, `w` x `h`): the
+/// corners burnt in as under the enlarger, or held back. `stops` (negative:
+/// darker, at most [`VIGNETTE_MAX_STOPS`]) is the exposure added in the
+/// corners; from the center to `size` (0..1 of the way to the corner)
+/// nothing changes, then it comes in smoothly, on ellipses of the picture's
+/// proportions. The same gain on every channel, so hues stay; before the
+/// shoulder, so a corner's bright sky gets its tones back, not a gray veil.
+pub fn vignette(planes: &mut [Vec<f32>], w: usize, h: usize, stops: f32, size: f32) {
+    vignette_at(simd::level(), planes, w, h, stops, size);
+}
+
+fn vignette_at(level: Level, planes: &mut [Vec<f32>], w: usize, h: usize, stops: f32, size: f32) {
+    if stops == 0.0 || w == 0 || h == 0 {
+        return;
+    }
+    let stops = stops.clamp(-VIGNETTE_MAX_STOPS, VIGNETTE_MAX_STOPS);
+    let start = size.clamp(0.0, 1.0 - VIGNETTE_MIN_WIDTH);
+    let k = 1.0 / (1.0 - start);
+    // Half the squared distance of pixel `i`'s center from the middle of
+    // `n`, in half sides.
+    let half_square = |i: usize, n: usize| {
+        let d = (2 * i as i64 + 1 - n as i64) as f32 / n as f32;
+        0.5 * d * d
+    };
+    let x2: Vec<f32> = (0..w).map(|x| half_square(x, w)).collect();
+    // The gains of a row, one buffer per thread.
+    let row = || vec![0f32; w];
+    match planes {
+        [r, g, b] => (r.par_chunks_mut(w), g.par_chunks_mut(w), b.par_chunks_mut(w)).into_par_iter().enumerate().for_each_init(row, |gains, (y, (r, g, b))| {
+            vignette_gains(level, gains, &x2, half_square(y, h), start, k, stops);
+            scale_row(level, r, gains);
+            scale_row(level, g, gains);
+            scale_row(level, b, gains);
+        }),
+        [p] => p.par_chunks_mut(w).enumerate().for_each_init(row, |gains, (y, p)| {
+            vignette_gains(level, gains, &x2, half_square(y, h), start, k, stops);
+            scale_row(level, p, gains);
+        }),
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The vignette's gains on a `w` x `h` picture.
+    fn vignette_of(w: usize, h: usize, stops: f32, size: f32) -> Vec<f32> {
+        let mut p = [vec![1f32; w * h]];
+        vignette(&mut p, w, h, stops, size);
+        let [p] = p;
+        p
+    }
+
+    #[test]
+    fn the_vignette_s_exponential_is_exact_enough() {
+        assert_eq!(exp2(0.0), 1.0);
+        for i in -3000..=3000 {
+            let s = i as f32 / 1000.0;
+            let want = 2f64.powf(s as f64);
+            assert!((exp2(s) as f64 / want - 1.0).abs() < 1e-6, "2^{s}: {} for {want}", exp2(s));
+        }
+    }
+
+    #[test]
+    fn a_vignette_spares_the_center_and_gives_the_corners_its_stops() {
+        let (w, h) = (1203, 802);
+        for stops in [-3.0f32, -1.0, 0.5, 3.0] {
+            let g = vignette_of(w, h, stops, 0.4);
+            let at = |x: usize, y: usize| g[y * w + x];
+            // The center untouched, to the last bit, up to `size` of the
+            // way to the corner.
+            for f in [0.0, 0.2, 0.39] {
+                assert_eq!(at(w / 2 + (w as f64 / 2.0 * f) as usize, h / 2 + (h as f64 / 2.0 * f) as usize), 1.0, "{f}");
+            }
+            assert!((at(0, 0).log2() - stops).abs() < 1e-4, "{} for {stops}", at(0, 0).log2());
+            // From the center to the corner, always further.
+            let way: Vec<f32> = (0..=h / 2).rev().map(|y| at(y * w / h, y).log2() * stops.signum()).collect();
+            assert!(way.windows(2).all(|p| p[1] >= p[0] - 1e-6), "{stops}");
+            // The same on each side.
+            for (x, y) in [(0, 0), (17, 300), (400, 5), (601, 0)] {
+                assert_eq!(at(x, y), at(w - 1 - x, y));
+                assert_eq!(at(x, y), at(x, h - 1 - y));
+            }
+        }
+        // A larger size leaves more alone.
+        let (near, far) = (vignette_of(w, h, -1.0, 0.1), vignette_of(w, h, -1.0, 0.7));
+        assert!(near.iter().zip(&far).all(|(n, f)| *n <= f + 1e-6));
+        assert!(near.iter().sum::<f32>() < far.iter().sum::<f32>());
+    }
+
+    #[test]
+    fn a_vignette_keeps_hues_and_is_off_at_0() {
+        let (w, h) = (37, 23);
+        let color: Vec<Vec<f32>> = [0.8f32, 0.4, 0.1].iter().map(|v| (0..w * h).map(|i| v * (1.0 + (i % 7) as f32)).collect()).collect();
+        let mut off = color.clone();
+        vignette(&mut off, w, h, 0.0, 0.4);
+        assert_eq!(off, color);
+        let mut on = color.clone();
+        vignette(&mut on, w, h, -2.0, 0.2);
+        // Every channel gets the gain a gray picture does.
+        let gain = vignette_of(w, h, -2.0, 0.2);
+        for (c, (on, was)) in on.iter().zip(&color).enumerate() {
+            assert!(on.iter().zip(was).zip(&gain).all(|((on, was), g)| *on == was * g), "channel {c}");
+        }
+        assert!(on[0][0] < 0.3 * color[0][0]);
+        // Neither one plane nor three: left alone.
+        let mut two = color[..2].to_vec();
+        vignette(&mut two, w, h, -2.0, 0.2);
+        assert_eq!(two, color[..2]);
+    }
+
+    #[test]
+    fn a_vignette_on_any_size_of_picture() {
+        for (w, h) in [(0, 0), (1, 1), (1, 9), (9, 1), (2, 2), (15, 4), (17, 4), (33, 31)] {
+            for size in [0.0, 0.5, 1.0] {
+                for stops in [-3.0f32, 3.0, 100.0] {
+                    let g = vignette_of(w, h, stops, size);
+                    assert!(g.iter().all(|g| g.is_finite() && (0.1249..=8.001).contains(g)), "{w} x {h}, {stops}, {size}");
+                }
+            }
+        }
+        assert_eq!(vignette_of(1, 1, -3.0, 0.0), [1.0]);
+        // A preview has the full size's gains: pixel `i` of the small one
+        // is the middle of three of the large one.
+        let (small, large) = (vignette_of(300, 200, -2.0, 0.3), vignette_of(900, 600, -2.0, 0.3));
+        for (x, y) in [(0, 0), (20, 150), (150, 3), (299, 199)] {
+            let (s, l) = (small[y * 300 + x], large[(3 * y + 1) * 900 + 3 * x + 1]);
+            assert!((s / l - 1.0).abs() < 1e-5, "{x}, {y}: {s} {l}");
+        }
+    }
+
+    #[test]
+    fn a_vignette_is_the_same_at_every_level() {
+        for w in [1, 7, 16, 67, 301] {
+            let h = 41;
+            let planes: Vec<Vec<f32>> = (0..3).map(|c| (0..w * h).map(|i| ((i * 37 + c * 11) % 101) as f32 * 0.013).collect()).collect();
+            for n in [1, 3] {
+                let run = |l: Level| {
+                    let mut p = planes[..n].to_vec();
+                    vignette_at(l, &mut p, w, h, -1.7, 0.35);
+                    p
+                };
+                let want = run(Level::SCALAR);
+                for l in simd::available() {
+                    assert_eq!(run(l), want, "{l}, {w} wide, {n} planes");
+                }
+            }
+        }
+    }
 
     /// A dark room (0.03) with a bright window (2.0) in its top half; fine
     /// texture everywhere.

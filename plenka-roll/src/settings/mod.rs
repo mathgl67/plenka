@@ -392,6 +392,17 @@ pub struct ConvertArgs {
     /// most 1 stop). 0: off
     #[arg(long, default_value_t = 0.0, value_parser = fraction_f32, help_heading = "Tone")]
     pub clarity: f32,
+    /// -3..3: vignette, the exposure added in the picture's corners, in
+    /// stops: negative burns them in, as under the enlarger, positive lights
+    /// them up. It follows the crop, before the highlights' shoulder. 0:
+    /// off. Not on DNG
+    #[arg(long, value_name = "STOPS", default_value_t = 0.0, allow_hyphen_values = true, value_parser = vignette_stops, help_heading = "Tone")]
+    pub vignette: f32,
+    /// 0..1: how much of the picture the vignette leaves alone, from the
+    /// center (0) to the corners (1); the smaller, the wider and softer the
+    /// fall-off
+    #[arg(long, default_value_t = 0.2, value_parser = fraction_f32, help_heading = "Tone")]
+    pub vignette_size: f32,
     /// 0..1: how far each frame of a roll departs from the roll's analysis
     /// towards its own black and white points and exposure (at most 0.15
     /// density, a small part of its color cast, 1 stop); the film base and
@@ -808,6 +819,8 @@ mod tests {
         assert!(!ok(&["--ice-width", "0"]) && !ok(&["--dust-size", "nan"]) && !ok(&["--exposure", "inf"]));
         assert!(ok(&["--exposure", "-0.5"]) && ok(&["--dust-warn", "0"]) && !ok(&["--dust-warn", "-1"]));
         assert!(ok(&["--contrast", "-1"]) && !ok(&["--contrast", "1.1"]) && ok(&["--clarity", "1"]) && !ok(&["--clarity", "1.1"]) && !ok(&["--jpeg-quality", "0"]));
+        assert!(ok(&["--vignette", "-3"]) && ok(&["--vignette", "0.5"]) && !ok(&["--vignette", "3.1"]) && !ok(&["--vignette", "nan"]));
+        assert!(ok(&["--vignette-size", "0"]) && !ok(&["--vignette-size", "1.1"]) && !ok(&["--vignette-size", "-0.1"]));
         let scan = |extra: &[&str]| scan(extra).is_ok();
         assert!(scan(&["--area", "0,12.5,36,24"]) && scan(&["--focus", "-1.5"]) && scan(&["--focus", "6"]));
         for bad in ["nan,0,1,1", "0,0,inf,1", "-1,0,1,1", "0,0,0,1", "0,0,1", "a,b,c,d"] {

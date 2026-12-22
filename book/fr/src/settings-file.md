@@ -38,6 +38,7 @@ De la plus faible à la plus forte :
 
 Une vue peut régler son rendu : `exposure`, `shoulder`, `preserve-hue`,
 `balance`, `contrast`, `saturation`, `vibrance`, `local`, `clarity`,
+`vignette`, `vignette-size`,
 `grain`, `color-noise`, `deblur`, les options `sharpen`, `crop`, `picture`,
 `ratio`, `angle`, `deskew`, `rotate`, `mirror`, les options `ice` et `dust`. Le reste
 (l'analyse du rouleau, les sorties) appartient au rouleau, comme

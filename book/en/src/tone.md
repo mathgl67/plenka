@@ -88,11 +88,21 @@ its name, so it renders the same on another computer.
 ![The curves to choose from](images/curve-presets.webp)
 *The classic curves, then the user's.*
 
+## Darker corners: the vignette
+
+**Vignette** (in **Tone**) burns the corners in, as a printer does to hold
+the eye in the picture: at -1, they get one stop less. To the right, it
+lights them up, against a lens that darkened them. It follows the crop, and
+0 takes it away. **Vignette size** is how much of the picture it leaves
+alone: raise it to keep the effect to the corners, lower it for a softer
+fall-off. While you crop, the scan is shown without it.
+
 ## At the command line
 
 ```sh
 plenka convert 2026-014/ --exposure 0.5 --contrast 0.2 --local 0.7
 plenka convert 2026-014/ --curve medium-contrast
+plenka convert 2026-014/ --vignette -0.7
 ```
 
 The values and their defaults are in [Tone](converting.md#tone).

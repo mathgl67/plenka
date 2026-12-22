@@ -614,3 +614,7 @@
 "Background: middle gray" = "Fond : gris moyen"
 "Background: black" = "Fond : noir"
 "Background: white" = "Fond : blanc"
+"Vignette" = "Vignetage"
+"Vignette size" = "Taille du vignetage"
+"The picture's corners darker (negative) or lighter, in stops, as burnt in under the enlarger; it follows the crop; 0: off (not on DNG)" = "Les coins de l'image plus sombres (négatif) ou plus clairs, en diaphs, comme un tireur qui fait monter les bords ; il suit le recadrage ; 0 : désactivé (pas sur le DNG)"
+"How much of the picture the vignette leaves alone, from the center to the corners; smaller: a wider, softer fall-off" = "La part de l'image que le vignetage laisse intacte, du centre aux coins ; plus petite : un dégradé plus large et plus doux"

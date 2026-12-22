@@ -82,7 +82,7 @@ apply to (color, B&W, scans with an infrared pass).
 
 | Group | Settings |
 |---|---|
-| **Tone** | Exposure (auto or stops), Black point and White point (negatives: auto, or set; see [the pipette](tone.md#black-and-white-points-the-pipette)), Contrast, Curve (see [the curve](tone.md#the-curve)), Local tone, Clarity, Shoulder, Keep hue (color) |
+| **Tone** | Exposure (auto or stops), Black point and White point (negatives: auto, or set; see [the pipette](tone.md#black-and-white-points-the-pipette)), Contrast, Curve (see [the curve](tone.md#the-curve)), Local tone, Clarity, Vignette and Vignette size (see [the vignette](tone.md#darker-corners-the-vignette)), Shoulder, Keep hue (color) |
 | **Color** | Saturation, Vibrance, Restore faded colors, Balance (R, G, B in stops) |
 | **Geometry** | Rotate, Mirror, Crop, Straighten, Frame size |
 | **Sharpness** | Deblur, Sharpen, Grain, Color noise |

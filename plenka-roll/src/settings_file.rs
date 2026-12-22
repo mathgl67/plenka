@@ -66,6 +66,8 @@ pub const PER_FRAME: &[&str] = &[
     "vibrance",
     "local",
     "clarity",
+    "vignette",
+    "vignette-size",
     "grain",
     "color-noise",
     "sharpen",
@@ -375,6 +377,16 @@ dust = false
         assert!(err("[frames.x]\nlocal = 0.1").contains("frame number"));
         assert!(err("[frames.2]\nframe-size = \"135\"").contains("`frame-size` is the roll's"));
         assert!(err("frame-size = \"7x\"").contains("`frame-size`"));
+    }
+
+    #[test]
+    fn a_frame_has_its_own_vignette() {
+        let f = SettingsFile::parse("vignette = -0.5\nvignette-size = 0.3\n[frames.4]\nvignette = 0\n[frames.5]\nvignette-size = 0.6", "f").unwrap();
+        let r = f.resolve(&given(&[]), "f").unwrap();
+        let of = |a: &ConvertArgs| (a.vignette, a.vignette_size);
+        assert_eq!((of(&r.roll), of(&r.frames[&4]), of(&r.frames[&5])), ((-0.5, 0.3), (0.0, 0.3), (-0.5, 0.6)));
+        assert_eq!(of(&ConvertArgs::default()), (0.0, 0.2));
+        assert!(SettingsFile::parse("vignette = 4", "f").is_err());
     }
 
     #[test]

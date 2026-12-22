@@ -197,7 +197,10 @@ Five crates (Cargo workspace):
   luminance (base towards grey, detail kept), then `--clarity`
   (`clarity_gain`: the same filter at 1/100 of the side, its detail
   boosted, grain and strong edges spared), applied between
-  `Analysis::render_scene` and `negative::finish`; `contrast_saturation`
+  `Analysis::render_scene` and `negative::finish`; `vignette`
+  (`--vignette`, stops in the corners, `--vignette-size`: on the cropped
+  picture, right after `contrast_saturation`, not on DNG, off in the crop
+  tool's whole scan; `versions!` rows, `exp2` a polynomial, no branch); `contrast_saturation`
   (`--contrast`, `--saturation`, `--vibrance`: chroma scaled in Oklab,
   luminance put back) is applied there too, after them, then
   `color::into_gamut` (when saturation or vibrance act) and the shoulder

@@ -290,7 +290,7 @@ fn render_steps(frame: Loaded, cache: Option<(&mut StageCache, u64)>, an: &plenk
     let saturation = (a.saturation + an.saturation).clamp(-1.0, 1.0);
     let colors = channels == 3 && (saturation != 0.0 || a.vibrance != 0.0);
     let curve = a.curve.as_ref().filter(|c| !c.is_identity());
-    let adjust = a.contrast != 0.0 || colors || (channels == 3 && a.preserve_hue > 0.0) || curve.is_some();
+    let adjust = a.contrast != 0.0 || colors || (channels == 3 && a.preserve_hue > 0.0) || curve.is_some() || a.vignette != 0.0;
     let dust = channels == 1 && a.dust && a.film == RollFilm::Negative;
     // Each step's key: the one before, and what the step reads.
     let source = cache.as_ref().map_or(0, |c| c.1);
@@ -304,6 +304,8 @@ fn render_steps(frame: Loaded, cache: Option<(&mut StageCache, u64)>, an: &plenk
         &a.vibrance,
         &a.preserve_hue,
         &curve,
+        &a.vignette,
+        &a.vignette_size,
         &dust,
         &a.dust_args.dust_size,
         &a.dust_args.dust_strength,
@@ -359,7 +361,7 @@ fn render_steps(frame: Loaded, cache: Option<(&mut StageCache, u64)>, an: &plenk
                         scene
                     }
                 };
-                finish_scene(&mut scene, &Look { tone, space, wide, saturation, colors, curve }, a, r, px)?;
+                finish_scene(&mut scene, &Look { tone, space, wide, saturation, colors, curve }, w, h, a, r)?;
                 scene
             } else {
                 perf::timed("tone", px, || planes.par_iter().enumerate().map(|(c, p)| an.render(c, p, black_of(c), &tone)).collect())
@@ -455,12 +457,15 @@ struct Look<'a> {
     curve: Option<&'a plenka_filmscan::curve::Curve>,
 }
 
-/// Scene-linear planes made the encoded positive: contrast and colors,
-/// the color space, the shoulder, the point curve, the space's curve.
-fn finish_scene(scene: &mut [Vec<f32>], look: &Look, a: &ConvertArgs, r: &dyn Report, px: usize) -> Result<()> {
+/// Scene-linear planes (`w` x `h`) made the encoded positive: contrast and
+/// colors, the vignette, the color space, the shoulder, the point curve, the space's curve.
+fn finish_scene(scene: &mut [Vec<f32>], look: &Look, w: usize, h: usize, a: &ConvertArgs, r: &dyn Report) -> Result<()> {
     let Look { tone, space, wide, saturation, colors, curve } = *look;
-    let _t = perf::stage("color", px);
+    let _t = perf::stage("color", w * h);
     plenka_filmscan::tone::contrast_saturation(scene, tone.key, a.contrast, saturation, a.vibrance);
+    if a.vignette != 0.0 {
+        perf::timed("vignette", w * h, || plenka_filmscan::tone::vignette(scene, w, h, a.vignette, a.vignette_size));
+    }
     if wide {
         plenka_filmscan::color::transform(scene, &space.from_srgb());
     }

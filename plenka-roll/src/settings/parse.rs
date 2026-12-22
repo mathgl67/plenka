@@ -105,6 +105,11 @@ pub fn unit_range_f32(s: &str) -> std::result::Result<f32, String> {
     checked(s, |v| (-1.0..=1.0).contains(&v), "must be between -1 and 1")
 }
 
+/// The vignette's stops, as `tone::vignette` takes them.
+pub fn vignette_stops(s: &str) -> std::result::Result<f32, String> {
+    checked(s, |v| v.abs() <= plenka_filmscan::tone::VIGNETTE_MAX_STOPS as f64, "must be between -3 and 3 stops")
+}
+
 pub fn positive_f32(s: &str) -> std::result::Result<f32, String> {
     checked(s, |v| v > 0.0, "must be more than 0")
 }

@@ -265,6 +265,18 @@ polynomials (vectorized): 5.2 ns a value with AVX2, 8.9 ns with SSE2,
 against 4.4 ns for glibc's, which already picks its FMA version
 (`__powf_fma`) at run time; and they would have changed the last bit.
 
+The vignette (`tone::vignette`) is where a polynomial does pay: `f32`,
+only -3 to 3 stops, 1e-6 being enough. 12 Mpx, three planes, against the
+same written with an `if` and a `powf` for each pixel:
+
+| | 1 thread | 20 threads |
+|---|---:|---:|
+| `if` and `powf` | 80 ms | 11 ms |
+| SSE2 | 21 ms | 4.4 ms |
+| AVX2 | 15 ms | 4.5 ms |
+
+With every thread, it waits on the memory: the level no longer counts.
+
 What is left on the 135 roll with the defaults (perf): the TIFF's Deflate
 (about 13%, zlib-rs), the straightening's bilinear samples (8%, gathers
 the compiler does not vectorize), libm's `powf` and `log10f` (7%), the

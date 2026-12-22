@@ -521,7 +521,11 @@ impl Halt for Superseded<'_> {
 /// Render `r` from the frame kept (loaded first if it is another one).
 /// None: a newer request came meanwhile, which goes first.
 fn view_render(r: ViewRequest, kept: &mut KeptFrames, asked: &Mutex<Asked>) -> Option<anyhow::Result<Detail>> {
-    let fa = preview_args(r.item.frame.args.as_ref().unwrap_or(&r.args));
+    let mut fa = preview_args(r.item.frame.args.as_ref().unwrap_or(&r.args));
+    if r.whole {
+        // Cropping: the vignette is the picture's, not the scan's.
+        fa.vignette = 0.0;
+    }
     let report = Superseded(asked);
     let superseded = |e: &anyhow::Error| e.downcast_ref::<Cancelled>().is_some();
     if !kept.take(&r.item) {
@@ -1048,6 +1052,19 @@ mod tests {
         assert!(full(Some([10.0, 10.0, 50.0, 60.0]), vec![[0, 0]]).levels[0].is_empty());
         assert_eq!(tiles_seen(5000, 3000, [100.0, 100.0, 900.0, 700.0], &[]).len(), 1);
         assert_eq!(tiles_seen(5000, 3000, [1900.0, 100.0, 2100.0, 700.0], &[]).len(), 2);
+        // A vignette shows on the picture, not on the whole scan shown to
+        // crop it.
+        let corner = |vignette: f32, whole: bool| {
+            let args = ConvertArgs { vignette, ..a.clone() };
+            viewer.ask(ViewRequest { item: items[1].clone(), k: 1, roll: roll.clone(), args, generation: 1, edge: Some(150), whole, seen: None, have: Vec::new() });
+            loop {
+                if let Msg::Detail { result, .. } = next(&rx) {
+                    break result.unwrap().levels[0][0].1.clone();
+                }
+            }
+        };
+        assert!(corner(-3.0, false) != corner(0.0, false));
+        assert!(corner(-3.0, true) == corner(0.0, true));
         // Asked in a burst (a slider dragged): the last is answered; the
         // others are answered before it or stopped, never failed.
         let burst = [Some(120), Some(130), None];
