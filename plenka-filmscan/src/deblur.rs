@@ -79,7 +79,7 @@ versions! {
 }
 
 /// `iterations` of Richardson-Lucy on `d` for a Gaussian of `sigma` px.
-fn richardson_lucy(d: &[f32], w: usize, h: usize, sigma: f32, iterations: usize, stop: Stop) -> Result<Vec<f32>, Stopped> {
+pub(crate) fn richardson_lucy(d: &[f32], w: usize, h: usize, sigma: f32, iterations: usize, stop: Stop) -> Result<Vec<f32>, Stopped> {
     let floor = 1e-6;
     // No value leaves the range the scan has around it: an edge gets
     // steeper, without the halo deconvolution leaves beside it.
