@@ -247,10 +247,15 @@ pub fn current() -> Option<Ctx> {
 /// Inside [`Ctx::enter`]'s closure, the job is open on this thread too.
 impl Ctx {
     pub fn enter<R>(self, f: impl FnOnce() -> R) -> R {
-        let previous = CURRENT.with(|c| c.replace(Some(self)));
-        let r = f();
-        CURRENT.with(|c| c.set(previous));
-        r
+        /// Puts the thread's job back, also when `f` panics.
+        struct Restore(Option<Ctx>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                CURRENT.with(|c| c.set(self.0));
+            }
+        }
+        let _restore = Restore(CURRENT.with(|c| c.replace(Some(self))));
+        f()
     }
 }
 
@@ -657,6 +662,18 @@ mod tests {
         assert_eq!(Record::parse(&session_header("2026:12:20 10:00:00", Some("Intel"))), None);
         assert_eq!(parse_object("{\"a\": 1, \"b\": \"\\u0041\", \"c\": null}").unwrap()[1].1, Value::Text("A".into()));
         assert!(parse_object("not json").is_none());
+    }
+
+    #[test]
+    fn a_panic_inside_a_job_s_context_gives_the_thread_its_job_back() {
+        std::thread::spawn(|| {
+            let outer = job("test-perf-unwind", None);
+            let inner = Ctx { id: u64::MAX, kind: "gone", frame: None };
+            assert!(std::panic::catch_unwind(|| inner.enter(|| panic!("in a stage"))).is_err());
+            assert_eq!(current().map(|c| c.id), Some(outer.ctx.id));
+        })
+        .join()
+        .unwrap();
     }
 
     #[test]
