@@ -1,7 +1,8 @@
 name: Release
 
 # A tag v* builds plenka and plenka-gui for Linux, macOS and Windows and
-# attaches them to a GitHub release of that tag. Run by hand on main
+# attaches them to a GitHub release of that tag (macOS: also plenka.app, in
+# a disk image, macos/bundle.sh). Run by hand on main
 # (Actions > Release > Run workflow, or `gh workflow run release.yml`), it
 # publishes them as the "nightly" prerelease, in place of the last one; on
 # another branch it only builds: the archives are the run's artifacts.
@@ -42,6 +43,8 @@ jobs:
           test -n "$version"
           echo "PLENKA_VERSION=$version (${GITHUB_SHA::7})" >> "$GITHUB_ENV"
       - name: Build
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0" # as macos/Info.plist
         run: cargo build --release --locked -p plenka-cli -p plenka-gui
       - name: Package
         shell: bash
@@ -59,11 +62,19 @@ jobs:
             tar czf "$name.tar.gz" "$name"
             echo "ARCHIVE=$name.tar.gz" >> "$GITHUB_ENV"
           fi
+          if [ "$RUNNER_OS" = macOS ]; then
+            version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+            macos/bundle.sh target/release/plenka-gui "$version" "$name.dmg"
+            echo "DMG=$name.dmg" >> "$GITHUB_ENV"
+          fi
           "$name/plenka" --version
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.target }}
-          path: ${{ env.ARCHIVE }}
+          path: |
+            ${{ env.ARCHIVE }}
+            ${{ env.DMG }}
+          if-no-files-found: error
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')

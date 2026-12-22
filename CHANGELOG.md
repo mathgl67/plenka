@@ -63,6 +63,8 @@
 
 ### Packaging
 
+- macOS: the interface as an application, `plenka.app`, in a disk image
+  (`.dmg`).
 - Every crate is named `plenka-*`: `plenka-filmscan` (was `filmscan`), and
   the command's crate `plenka-cli` (was `plenka`; the binary is still
   `plenka`): `cargo install plenka-cli plenka-gui`.

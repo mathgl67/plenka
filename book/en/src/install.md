@@ -6,7 +6,9 @@
 
 Each [release on GitHub](https://github.com/mathgl67/plenka/releases) has
 archives for Linux (x86_64), macOS (Apple Silicon) and Windows (x86_64),
-with both programs, `plenka` and `plenka-gui`.
+with both programs, `plenka` and `plenka-gui`. For macOS there is also a
+disk image (`.dmg`) with the interface as an application: see
+[macOS](#macos).
 
 To try what comes next, the
 [nightly](https://github.com/mathgl67/plenka/releases/tag/nightly) has the
@@ -45,11 +47,24 @@ sudo udevadm control --reload
 
 ### macOS
 
-The binaries are not signed. Remove the quarantine once:
+Open the `.dmg` and drag **plenka** into **Applications**.
+
+The application is not signed by a developer known to Apple, so macOS
+refuses to open it the first time. Allow it once:
+
+1. Open plenka, and close the message.
+2. In *System Settings > Privacy & Security*, near the bottom, click
+   **Open Anyway**, then confirm.
+
+For the command line, take the `.tar.gz` and remove the quarantine from its
+programs once:
 
 ```sh
 xattr -d com.apple.quarantine plenka plenka-gui
 ```
+
+The downloads are for Apple Silicon (M1 and later). On an Intel Mac, build
+plenka with `cargo install`, as above; this has not been tried.
 
 > [!NOTE]
 > Scanning on macOS has not been tried yet. Converting works. If the scanner

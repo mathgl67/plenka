@@ -48,7 +48,8 @@ scanner supported](https://mathgl67.github.io/plenka/en/new-scanner.html).
 
 Each [release](https://github.com/mathgl67/plenka/releases) has archives
 for Linux (x86_64), macOS (Apple Silicon) and Windows (x86_64), with both
-programs. Or build them (Rust 1.96 or later):
+programs; for macOS, also a `.dmg` with the interface as an application.
+Or build them (Rust 1.96 or later):
 
 ```sh
 cargo install plenka-cli plenka-gui   # from crates.io

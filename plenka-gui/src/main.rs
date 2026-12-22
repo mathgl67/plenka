@@ -20,6 +20,16 @@ mod widgets;
 mod testroll;
 mod work;
 
+/// The window's icon: the logo; none from plenka.app, whose own icon
+/// (macos/plenka.icns) eframe would replace in the Dock.
+fn icon() -> eframe::egui::IconData {
+    let in_app = |exe: std::path::PathBuf| exe.parent().is_some_and(|dir| dir.ends_with("Contents/MacOS"));
+    if cfg!(target_os = "macos") && std::env::current_exe().is_ok_and(in_app) {
+        return Default::default();
+    }
+    eframe::icon_data::from_png_bytes(include_bytes!("../assets/logo-256.png")).expect("the logo is a PNG")
+}
+
 fn main() -> eframe::Result {
     let dir = std::env::args_os().nth(1).map(std::path::PathBuf::from);
     // The work leaves a core to the interface.
@@ -30,7 +40,7 @@ fn main() -> eframe::Result {
             .with_inner_size([1400.0, 900.0])
             .with_title("plenka")
             .with_app_id("plenka")
-            .with_icon(eframe::icon_data::from_png_bytes(include_bytes!("../assets/logo-256.png")).expect("the logo is a PNG")),
+            .with_icon(icon()),
         ..Default::default()
     };
     eframe::run_native("plenka", options, Box::new(|cc| Ok(Box::new(app::App::new(cc, dir)))))

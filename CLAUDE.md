@@ -689,6 +689,13 @@ tests, VueScan comparisons). Only the READMEs, `filetable.py`,
   Linux only: macOS and Windows maths libraries differ in the last bit.
 - **Audit** (`.github/workflows/audit.yml`, `deny.toml`): `cargo deny check
   advisories` (RustSec) when the dependencies change and every Monday.
+- **macOS application** (`macos/`): `bundle.sh` makes `plenka.app`
+  (`plenka-gui`, ad hoc signature, Apple Silicon only) in a `.dmg`, run by
+  `release.yml`; on a branch, the workflow only builds it, to check it.
+  `plenka.icns` is made from the logo with the margin of macOS icons:
+  `magick -background none -density 384 assets/logo.svg -resize 824x824
+  -gravity center -extent 1024x1024 -depth 8 PNG32:icon.png`, then Pillow's
+  `Image.open("icon.png").save("macos/plenka.icns")`.
 - **Nightly:** `gh workflow run release.yml` on main replaces the public
   `nightly` prerelease (`plenka_roll::VERSION` then has the commit).
 - **CI** (`.github/workflows/ci.yml`): build and tests on Linux, macOS

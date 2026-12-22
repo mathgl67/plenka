@@ -6,7 +6,9 @@
 
 Chaque [version sur GitHub](https://github.com/mathgl67/plenka/releases) a
 des archives pour Linux (x86_64), macOS (Apple Silicon) et Windows
-(x86_64), avec les deux programmes, `plenka` et `plenka-gui`.
+(x86_64), avec les deux programmes, `plenka` et `plenka-gui`. Pour macOS,
+il y a aussi une image disque (`.dmg`) avec l'interface sous forme
+d'application : voir [macOS](#macos).
 
 Pour essayer la suite, la
 [nightly](https://github.com/mathgl67/plenka/releases/tag/nightly) a les
@@ -46,11 +48,25 @@ sudo udevadm control --reload
 
 ### macOS
 
-Les programmes ne sont pas signés. Retirez la quarantaine une fois :
+Ouvrez le `.dmg` et glissez **plenka** dans **Applications**.
+
+L'application n'est pas signée par un développeur connu d'Apple : macOS
+refuse de l'ouvrir la première fois. Autorisez-la une fois :
+
+1. Ouvrez plenka, et fermez le message.
+2. Dans *Réglages Système > Confidentialité et sécurité*, vers le bas,
+   cliquez sur **Ouvrir quand même**, puis confirmez.
+
+Pour la ligne de commande, prenez le `.tar.gz` et retirez une fois la
+quarantaine de ses programmes :
 
 ```sh
 xattr -d com.apple.quarantine plenka plenka-gui
 ```
+
+Les téléchargements sont pour Apple Silicon (M1 et suivants). Sur un Mac
+Intel, compilez plenka avec `cargo install`, comme plus haut ; cela n'a pas
+été essayé.
 
 > [!NOTE]
 > La numérisation sous macOS n'a pas encore été essayée. La conversion
