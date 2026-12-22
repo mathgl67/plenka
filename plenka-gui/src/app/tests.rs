@@ -846,6 +846,78 @@ fn frames_join_the_roll_as_they_are_scanned() {
     settle(&mut h);
 }
 
+/// Each field of the recipes' window edits the recipe shown; a recipe
+/// renamed is followed by the default ones and the roll's export; two of
+/// one name, or a file that cannot be written, are told.
+#[test]
+fn the_recipe_fields_edit_the_recipe() {
+    let d = synthetic_roll("recipe-fields", 1);
+    let conf = plenka_roll::testutil::tmp_dir("gui-recipe-fields");
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1500.0));
+    h.state_mut().recipes_window.path = Some(conf.join("recipes.toml"));
+    settle(&mut h);
+    h.state_mut().set(None, "export", Some(toml::Value::Array(vec!["tiff".into()])));
+    h.state_mut().resolve();
+    h.state_mut().recipes_window.open = true;
+    h.run_steps(6);
+    let recipe = |h: &Harness<'_, App>, name: &str| h.state().recipes.get(name).cloned().unwrap();
+    let pick = |h: &mut Harness<'_, App>, combo: &str, item: &str| {
+        h.get(By::new().role(Role::ComboBox).label(combo)).click();
+        h.run_steps(2);
+        h.get_by_label(item).click();
+        h.run_steps(2);
+    };
+    // The TIFF one, renamed: the default and the roll follow.
+    let name = || By::new().role(Role::TextInput).label("Recipe");
+    h.get(name()).focus();
+    h.get(name()).type_text("-print");
+    h.run_steps(2);
+    assert_eq!(h.state().recipes.default, ["tiff-print"]);
+    assert_eq!(h.state().resolved.as_ref().unwrap().roll.export, ["tiff-print"]);
+    // Its only default can not be unticked.
+    assert!(h.get(By::new().role(Role::CheckBox).label("Exported by default").include_labels()).accesskit_node().is_disabled());
+    pick(&mut h, "Bits", "8");
+    pick(&mut h, "Color space", "Adobe RGB");
+    h.get(By::new().role(Role::CheckBox).label("lossless").include_labels()).click();
+    h.run_steps(2);
+    let names = || By::new().role(Role::TextInput).label("File names");
+    h.get(names()).focus();
+    h.get(names()).type_text("{number}-{frame}-print");
+    h.run_steps(2);
+    let print = recipe(&h, "tiff-print");
+    assert_eq!((print.bits, print.color_space, print.compression), (8, plenka_roll::settings::ColorSpaceArg::AdobeRgb, plenka_roll::settings::Compression::None));
+    assert_eq!(print.file_name.as_deref(), Some("{number}-{frame}-print"));
+    assert_eq!(plenka_roll::recipes::Recipes::load(&conf.join("recipes.toml")).unwrap(), h.state().recipes);
+    // The JPEG one: exported by default too, then made a DNG (no size).
+    h.get(By::new().role(Role::Button).label("jpeg")).click();
+    h.run_steps(2);
+    h.get(By::new().role(Role::CheckBox).label("Reduce to").include_labels()).click();
+    h.run_steps(2);
+    h.get(By::new().role(Role::CheckBox).label("Exported by default").include_labels()).click();
+    h.run_steps(2);
+    assert_eq!(h.state().recipes.default, ["tiff-print", "jpeg"]);
+    assert_eq!(recipe(&h, "jpeg").size, Some(1920));
+    pick(&mut h, "Format", "DNG");
+    assert_eq!((recipe(&h, "jpeg").format, recipe(&h, "jpeg").size), (plenka_roll::settings::OutFormat::Dng, None));
+    h.get(By::new().role(Role::CheckBox).label("Exported by default").include_labels()).click();
+    h.run_steps(2);
+    assert_eq!(h.state().recipes.default, ["tiff-print"]);
+    // Two of one name: told, not saved.
+    let saved = h.state().recipes.clone();
+    let mut twice = saved.clone();
+    twice.list[1].name = "tiff-print".into();
+    h.state_mut().recipes_changed(twice);
+    h.run_steps(2);
+    h.get_by_label_contains("two recipes are named tiff-print");
+    assert_eq!(plenka_roll::recipes::Recipes::load(&conf.join("recipes.toml")).unwrap(), saved);
+    // A file that cannot be written: told.
+    std::fs::remove_file(conf.join("recipes.toml")).unwrap();
+    std::fs::create_dir(conf.join("recipes.toml")).unwrap();
+    h.state_mut().recipes_changed(saved);
+    h.run_steps(2);
+    assert!(h.state().recipes_window.error.as_deref().is_some_and(|e| e.contains("recipes.toml")), "{:?}", h.state().recipes_window.error);
+}
+
 /// A recipe added in the recipes' window (saved in the user's file), the
 /// roll exported by it and the default one, each into its folder, with the
 /// contact sheet at the roll's root.
