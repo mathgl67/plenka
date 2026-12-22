@@ -2468,3 +2468,21 @@ fn the_graphics_card_says_what_it_runs() {
     assert_eq!(gpu_state_text(&State::On("Card".into(), Vec::new())), "Card: not faster than the processor here, which works");
     assert_eq!(gpu_state_text(&State::Off), "The processor works");
 }
+
+/// Cropping (K) asked as the roll opens, before the frame view ever drew a
+/// picture: the whole scan is rendered for it all the same (the view had
+/// no zoom to ask it at, and waited for ever).
+#[test]
+fn cropping_asked_before_anything_is_drawn() {
+    let d = synthetic_roll("crop-at-once", 2);
+    let mut h = harness(d.clone(), false);
+    h.run_steps(1);
+    h.state_mut().selected = Some(0);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(1);
+    h.key_press(egui::Key::K);
+    h.run_steps(1);
+    assert!(h.state().view.open && h.state().view.cropping && h.state().view.detail.is_none());
+    wait(&mut h, "the whole scan for the crop", |a| a.view.detail.as_ref().is_some_and(|d| d.whole && d.index == 0));
+    settle(&mut h);
+}

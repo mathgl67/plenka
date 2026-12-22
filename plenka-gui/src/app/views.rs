@@ -765,6 +765,15 @@ impl App {
             return;
         }
         let Some(now) = self.on_screen(i) else {
+            // Nothing to draw yet (the whole scan being cropped, asked
+            // before the view ever drew): the zoom that fits it in the room,
+            // which the render is asked at; the canvas sets it once drawn.
+            if self.view.zoom_px <= 0.0
+                && let Some((w, h)) = self.frames.get(i).and_then(|f| f.proxy.as_ref()).map(|p| p.whole().scan)
+            {
+                let room = ui.available_size();
+                self.view.zoom_px = (room.x / w.max(1) as f32).min(room.y / h.max(1) as f32).max(0.0) * ppp;
+            }
             ui.centered_and_justified(|ui| ui.spinner());
             return;
         };
