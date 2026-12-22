@@ -1,7 +1,9 @@
 # A graphical interface for plenka
 
-Design notes, December 2026. Nothing here is built yet; the order of
-work is at the end.
+Design notes of December 2026, written before `plenka-gui` and kept for
+the reasons behind it. Most of it is built, sometimes otherwise than
+planned: how the interface works today is in the user guide (`book/`), and
+what was built is told at the end.
 
 ## What it is for
 

@@ -619,7 +619,7 @@ a library (the GUI is to use it too).
   no longer used fails too. Never translate what is written to
   `plenka.toml`/`roll.toml` (keys, values such as "auto") nor the report's
   lines. The tests run in English (`i18n::system` gives English under
-  `cfg(test)`); `shots` ends with French pictures (`10-fr-*`…).
+  `cfg(test)`); `shots` takes each picture in both languages.
 - Text drawn must be in egui's fonts (no "↺", no arrows "←↑", no "−": a
   test panics on a missing glyph; hover texts are not drawn in tests, so
   check those by eye).
@@ -629,7 +629,7 @@ a library (the GUI is to use it too).
 - **Tests:** `egui_kittest` runs the app without a window (`settle`
   steps it until the work is done). `a_frame_gets_its_own_exposure`
   clicks through the settings. `shots` (ignored) renders the window with
-  wgpu to `target/plenka-gui-shots/*.png`, without a compositor. It uses
+  wgpu to `target/plenka-gui-shots/{en,fr}/*.png`, without a compositor. It uses
   the roll in `PLENKA_GUI_ROLL`, else a synthetic one:
   `PLENKA_GUI_ROLL=dir cargo test --release -p plenka-gui shots -- --ignored`.
   Look at these PNGs after a change to the interface.
@@ -727,7 +727,17 @@ tests, VueScan comparisons). Only the READMEs, `filetable.py`,
   `.github/workflows/book.yml`; `book/build.sh` builds it into
   `book/site/`). `book/en/src` and `book/fr/src` have the same files and
   are kept in step: a change goes in both; the French names the buttons as
-  `plenka-gui/i18n/fr.toml` does. Screenshots come from the `shots` test
-  (synthetic roll), reduced with `magick … -colors 256 PNG8:`. `README.md`
+  `plenka-gui/i18n/fr.toml` does. It is laid out by what the reader wants:
+  getting started, how-to pages (one task each, the interface first, then
+  the command line), understanding (`conversion`, `infrared`,
+  `performance`), reference (screens, commands, files), help. A fact has
+  one page, the others link to it; a section moved gets a line in
+  `[output.html.redirect]` of both `book.toml` (accents percent-encoded).
+- **The guide's pictures** (`book/*/src/images/*.webp`, the same names in
+  both languages) are the user's photographs, all rights reserved
+  (`book/PHOTOS.md`: which, and how they are made). Never a picture with a
+  person in it, however small (look at 100%), nor any from
+  `captures/film/jmk`. Screenshots come from the `shots` test, on a copy of
+  a roll: `PLENKA_GUI_ROLL`, `PLENKA_GUI_PREVIEW`. `README.md`
   stays short (overview, install, a link to the guide). Protocol findings
   go in `docs/`.

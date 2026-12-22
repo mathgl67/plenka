@@ -1,0 +1,16 @@
+# Notes for developers
+
+The user guide is in [`book/`](../book/) and published at
+<https://mathgl67.github.io/plenka/>. These notes are about how plenka is
+made.
+
+| Note | |
+|---|---|
+| [adding-a-scanner.md](adding-a-scanner.md) | adding a model, from its captures |
+| [other-models.md](other-models.md) | the untested models, and those not added |
+| [epsonscan.md](epsonscan.md) | what Epson Scan sends to the V850 |
+| [vuescan.md](vuescan.md), [vuescan-options.txt](vuescan-options.txt) | what VueScan does with the V850, measured |
+| [v600.md](v600.md) | the Perfection V600, driven by the computer |
+| [v600-captures.md](v600-captures.md) | the V600 captures still needed |
+| [performance.md](performance.md) | where the time goes: measures and findings |
+| [gui.md](gui.md) | the interface's design notes, before it was built |
