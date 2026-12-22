@@ -227,9 +227,11 @@ pub(super) fn to_scan(r: AreaMm, o: Orient, scan: (f64, f64)) -> AreaMm {
 pub(super) fn turned(r: AreaMm, (wmm, hmm): (f64, f64)) -> AreaMm {
     let (w, h) = (r.3, r.2);
     let s = (wmm / w).min(hmm / h).min(1.0);
-    let (w, h) = (w * s, h * s);
+    // w * (wmm / w) can come out an ulp past wmm: held within the scan,
+    // and placed with min/max (`f64::clamp` panics when its max is below 0).
+    let (w, h) = ((w * s).min(wmm), (h * s).min(hmm));
     let (cx, cy) = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
-    ((cx - w / 2.0).clamp(0.0, wmm - w), (cy - h / 2.0).clamp(0.0, hmm - h), w, h)
+    ((cx - w / 2.0).min(wmm - w).max(0.0), (cy - h / 2.0).min(hmm - h).max(0.0), w, h)
 }
 
 /// The proportion of a `w` x `h` picture as shown, "1.50:1", and the
@@ -746,6 +748,15 @@ mod tests {
         // Too tall: made smaller, its proportions kept.
         let t = turned((0.0, 5.0, 36.0, 24.0), (40.0, 30.0));
         assert!(close(t, (t.0, 0.0, 20.0, 30.0)) && (t.0 - 8.0).abs() < 1e-9, "{t:?}");
+        // Pictures too large once turned, where h * (hmm / h) rounds past
+        // hmm: within the scan, no panic.
+        for k in 1..2000 {
+            let hmm = 24.0 + k as f64 * 0.0137;
+            for wide in [30.0, 33.3, 35.9, 37.1] {
+                let t = turned((0.5, 0.5, wide, hmm - 1.0), (38.0, hmm));
+                assert!(t.0 >= 0.0 && t.1 >= 0.0 && t.0 + t.2 <= 38.0 && t.1 + t.3 <= hmm, "{t:?}");
+            }
+        }
     }
 
     #[test]
