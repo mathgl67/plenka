@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 (unreleased)
+## 0.3.0 (2026-12-22)
 
 ### Scanners
 
@@ -70,6 +70,7 @@
   `plenka`): `cargo install plenka-cli plenka-gui`.
 - Nightly builds, the dependencies audited against RustSec, the
   interface tested on Linux, macOS and Windows.
+- The user guide laid out by task, with real photographs.
 - Damaged TIFF and lossless JPEG files are refused, never a crash.
 
 ## 0.2.0 (2026-12-14)
