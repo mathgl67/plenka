@@ -367,6 +367,21 @@ fn points_by_hand_picked_and_a_curve_drawn() {
     drag(&mut h, r.center(), egui::pos2(r.center().x, r.top() + 0.25 * r.height()));
     let curve = plenka_filmscan::curve::Curve::parse(roll(&h, "curve").expect("drawn").as_str().unwrap()).unwrap();
     assert!(curve.points().len() == 3 && (curve.points()[1].0 - 0.5).abs() < 0.02 && (curve.points()[1].1 - 0.75).abs() < 0.02, "{curve:?}");
+    // A click away from the points adds one; a right click on it removes it.
+    let points = |h: &Harness<'_, App>| plenka_filmscan::curve::Curve::parse(roll(h, "curve").unwrap().as_str().unwrap()).unwrap().points().len();
+    let at = egui::pos2(r.left() + 0.8 * r.width(), r.top() + 0.1 * r.height());
+    let click = |h: &mut Harness<'_, App>, button: egui::PointerButton| {
+        let event = |pressed| egui::Event::PointerButton { pos: at, button, pressed, modifiers: Default::default() };
+        h.event(egui::Event::PointerMoved(at));
+        h.run_steps(1);
+        h.event(event(true));
+        h.event(event(false));
+        h.run_steps(2);
+    };
+    click(&mut h, egui::PointerButton::Primary);
+    assert_eq!(points(&h), 4);
+    click(&mut h, egui::PointerButton::Secondary);
+    assert_eq!(points(&h), 3);
     settle(&mut h);
 }
 
@@ -1971,6 +1986,40 @@ fn the_top_bar_the_report_and_broken_files() {
     assert!(!h.state().perf_stats_off);
     h.get_by_label("Clear").click();
     h.run_steps(4);
+    // A job under way, with its Stop: a frame being measured again. The
+    // jobs listed are the whole process's (other tests' too), the Stop on
+    // the first of each kind: whichever it is, it stops this measuring.
+    {
+        let _job = plenka_roll::perf::job("measure", Some(99));
+        h.state_mut().frames[0].remeasuring = true;
+        for _ in 0..20 {
+            h.run_steps(2);
+            if h.state().measuring() == 0 {
+                break;
+            }
+            if let Some(stop) = h.query_all(By::new().role(Role::Button).label_contains("measure frame")).next() {
+                stop.click();
+            }
+        }
+        assert_eq!(h.state().measuring(), 0);
+        assert!(h.state().log.iter().any(|l| l == "Measuring stopped: 1 frames left"), "{:?}", h.state().log);
+    }
+    // The jobs shown by kind, then all (the buttons move as other tests
+    // add records: clicked again until they take).
+    let choose = |h: &mut Harness<'_, App>, label: &str, want: Option<&str>| {
+        for _ in 0..20 {
+            h.run_steps(2);
+            if h.state().perf.kind.as_deref() == want {
+                return;
+            }
+            if let Some(b) = h.query_all(By::new().role(Role::Button).label(label)).next() {
+                b.click();
+            }
+        }
+        panic!("the jobs of {want:?} not shown");
+    };
+    choose(&mut h, "measure", Some("measure"));
+    choose(&mut h, "All", None);
     // Each kind of work stopped from there (whether under way or not).
     for kind in ["measure", "preview", "view", "export", "ring"] {
         let _ = h.state().stoppable(kind);

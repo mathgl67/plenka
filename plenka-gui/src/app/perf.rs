@@ -21,7 +21,7 @@ pub(super) struct PerfWindow {
     records: Vec<Record>,
     read_at: u64,
     /// Only the jobs of this kind in the bars and the table (None: all).
-    kind: Option<String>,
+    pub(super) kind: Option<String>,
 }
 
 /// The stages in the order of the work, in groups (reading and measuring;
