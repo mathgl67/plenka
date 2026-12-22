@@ -69,9 +69,8 @@ Intel, compilez plenka avec `cargo install`, comme plus haut ; cela n'a pas
 été essayé.
 
 > [!NOTE]
-> La numérisation sous macOS n'a pas encore été essayée. La conversion
-> fonctionne. Si le scanner ne s'ouvre pas (« exclusive access »), un
-> autre programme le tient : voir
+> Si le scanner ne s'ouvre pas (« exclusive access »), un autre programme
+> le tient : voir
 > [Dépannage](troubleshooting.md#macos---could-not-open-interface-for-exclusive-access-).
 
 ### Windows

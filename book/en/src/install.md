@@ -67,8 +67,8 @@ The downloads are for Apple Silicon (M1 and later). On an Intel Mac, build
 plenka with `cargo install`, as above; this has not been tried.
 
 > [!NOTE]
-> Scanning on macOS has not been tried yet. Converting works. If the scanner
-> does not open ("exclusive access"), another program holds it: see
+> If the scanner does not open ("exclusive access"), another program holds
+> it: see
 > [Troubleshooting](troubleshooting.md#macos-could-not-open-interface-for-exclusive-access).
 
 ### Windows
