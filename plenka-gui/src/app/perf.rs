@@ -83,6 +83,8 @@ fn kind_name(kind: &str) -> String {
         "view" => tr!("frame view").to_string(),
         "ring" => tr!("ring-around").to_string(),
         "export" => tr!("export").to_string(),
+        "scan" => tr!("scan").to_string(),
+        "scan-write" => tr!("scan written").to_string(),
         "" => "-".to_string(),
         other => other.to_string(),
     }
@@ -339,8 +341,8 @@ mod tests {
 
     #[test]
     fn kinds_and_durations_for_a_person() {
-        let names: Vec<String> = ["measure", "preview", "view", "ring", "export", "", "other"].iter().map(|k| kind_name(k)).collect();
-        assert_eq!(names, ["measure", "preview", "frame view", "ring-around", "export", "-", "other"]);
+        let names: Vec<String> = ["measure", "preview", "view", "ring", "export", "scan", "scan-write", "", "other"].iter().map(|k| kind_name(k)).collect();
+        assert_eq!(names, ["measure", "preview", "frame view", "ring-around", "export", "scan", "scan written", "-", "other"]);
         assert_eq!((duration(42.4), duration(12_345.0)), ("42 ms".to_string(), "12.3 s".to_string()));
     }
 }

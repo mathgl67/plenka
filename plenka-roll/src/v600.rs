@@ -104,6 +104,10 @@ impl<S: Scanner> Scanner for V600<S> {
             (at_resolution(rgb, req.resolution), if ir_color == ColorFormat::Gray8 { on_8_bits(ir) } else { ir })
         }))
     }
+
+    fn take_times(&mut self) -> Vec<plenka_epson::esci::PassTimes> {
+        self.0.take_times()
+    }
 }
 
 /// Where the firmware is kept: `plenka/v600-firmware.bin` in the user's

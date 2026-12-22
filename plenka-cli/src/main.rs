@@ -98,12 +98,8 @@ enum DevCommand {
     Scan {
         #[command(flatten)]
         scan: ScanArgs,
-        /// FS W scanning mode byte (VueScan uses 1)
-        #[arg(long, default_value_t = 0, help_heading = "Experimental")]
-        scan_mode: u8,
-        /// Gain of the linear gamma tables sent before every scan (default 1; VueScan: 3.6)
-        #[arg(long, help_heading = "Experimental")]
-        table_gain: Option<f64>,
+        #[command(flatten)]
+        experiments: Experiments,
     },
     /// Experiment with focus: optionally select the transparency unit, set ESC p, read ESC q
     Focus {
@@ -213,7 +209,7 @@ fn run() -> Result<()> {
             print!("{}", device::info(device.get(), r)?);
             Ok(())
         }
-        Command::Scan(a) => scanning::scan_command(&a, 0, None, r),
+        Command::Scan(a) => scanning::scan_command(&a, &Experiments::default(), r),
         Command::ScanFrames(mut a) => {
             if a.detect.film == FilmArg::Slide {
                 let given = matches.subcommand_matches("scan-frames").map(plenka_roll::settings_file::Layer::given).unwrap_or_default();
@@ -269,7 +265,7 @@ fn run() -> Result<()> {
             Ok(())
         }
         Command::Dev(cmd) => match cmd {
-            DevCommand::Scan { scan, scan_mode, table_gain } => scanning::scan_command(&scan, scan_mode, table_gain, r),
+            DevCommand::Scan { scan, experiments } => scanning::scan_command(&scan, &experiments, r),
             DevCommand::Focus { device, value, tpu } => dev::focus(device.get(), value, tpu, r),
             DevCommand::V600 { device, firmware, preview, frame, area, ice } => {
                 let trial = device::V600Trial { preview, frame, area, ice };

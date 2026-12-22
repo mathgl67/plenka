@@ -74,6 +74,20 @@ pub enum ScanEnd {
     Cancelled,
 }
 
+/// Where the time of a pass went, on the computer's clock.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PassTimes {
+    /// The settings sent, before the scan starts.
+    pub setup: Duration,
+    /// From the start asked to the first block: the lamp, the carriage.
+    pub wait: Duration,
+    /// Waiting for the blocks after the first.
+    pub transfer: Duration,
+    /// The computer's own: from each block received to its ACK sent. The
+    /// scanner stops when its memory is full: this should stay small.
+    pub host: Duration,
+}
+
 /// An ESC/I session over a transport.
 pub struct Esci<T: Transport> {
     transport: T,
@@ -81,15 +95,23 @@ pub struct Esci<T: Transport> {
     pub warmup_timeout: Duration,
     /// How often to poll the status while the lamp warms up.
     pub warmup_poll: Duration,
+    /// The times of the scan under way, then of the passes finished.
+    times: PassTimes,
+    passes: Vec<PassTimes>,
 }
 
 impl<T: Transport> Esci<T> {
     pub fn new(transport: T) -> Self {
-        Esci { transport, warmup_timeout: Duration::from_secs(60), warmup_poll: Duration::from_secs(1) }
+        Esci { transport, warmup_timeout: Duration::from_secs(60), warmup_poll: Duration::from_secs(1), times: PassTimes::default(), passes: Vec::new() }
     }
 
     pub fn into_inner(self) -> T {
         self.transport
+    }
+
+    /// The times of the passes completed since they were last taken.
+    pub fn take_times(&mut self) -> Vec<PassTimes> {
+        std::mem::take(&mut self.passes)
     }
 
     // -- the four command forms -------------------------------------------
@@ -333,13 +355,17 @@ impl<T: Transport> Esci<T> {
     /// ignores other commands then).
     pub fn scan(&mut self, mut sink: impl FnMut(&[u8]) -> Result<bool>) -> Result<ScanEnd> {
         let mut awaiting_ack = false;
+        let mut times = PassTimes::default();
         let result = (|| {
+            let mut asked = Instant::now();
             let info = self.start_scanning()?;
             let mut index = 0u32;
             loop {
                 let last = index == info.last_block_index;
                 let len = if last { info.last_block_size } else { info.block_size };
                 let (data, status) = self.read_block(len)?;
+                let received = Instant::now();
+                *(if index == 0 { &mut times.wait } else { &mut times.transfer }) += received - asked;
                 if status & block_status::FATAL != 0 {
                     let s = self.status()?;
                     return Err(s.error().map_or(Error::Protocol("fatal error during scan".into()), Error::Scanner));
@@ -354,9 +380,12 @@ impl<T: Transport> Esci<T> {
                     return Ok(ScanEnd::Cancelled);
                 }
                 if last {
+                    times.host += received.elapsed();
                     return Ok(ScanEnd::Complete);
                 }
                 self.transport.write(&[ACK])?;
+                asked = Instant::now();
+                times.host += asked - received;
                 awaiting_ack = false;
                 index += 1;
             }
@@ -367,6 +396,7 @@ impl<T: Transport> Esci<T> {
             }
             let _ = self.initialize();
         }
+        self.times = times;
         result
     }
 }

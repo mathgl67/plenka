@@ -15,6 +15,25 @@ dans le dossier de configuration de plenka (`perf/`), gardé 14 jours ;
 texte. Joints à un signalement de lenteur, ils disent où part le temps sur
 votre machine.
 
+## Le temps d'un scan
+
+C'est le scanner qui donne le rythme, selon le nombre de lignes : la
+résolution multipliée par la longueur de la vue. Pour comparer avec un
+autre logiciel, prenez les mêmes réglages dans les deux :
+
+- Le **nettoyage infrarouge** numérise chaque vue une seconde fois : il
+  faut environ deux fois plus de temps. Il est activé par défaut pour le
+  film couleur.
+- Les **Échantillons** (`--samples N`) relisent chaque ligne N fois : N
+  fois plus long.
+- Une **résolution** plus haute lit plus de lignes.
+
+Les fichiers d'une vue sont écrits, et ses poussières mesurées, pendant que
+le scanner passe à la vue suivante. La fenêtre Performances montre les
+deux : **scan** (l'attente de la lampe et du chariot, le transfert, `host`
+pour le temps propre à l'ordinateur ; `ir-` pour la passe infrarouge) et
+**scan écrit**.
+
 ## La carte graphique
 
 Les filtres lents de la vue de l'image (déflouter, grain et bruit de

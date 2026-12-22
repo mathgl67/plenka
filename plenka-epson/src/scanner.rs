@@ -4,7 +4,7 @@
 //! What a driver offers, whatever the scanner speaks.
 
 use crate::esci::job::{ColorFormat, Image, Progress, ScanRequest};
-use crate::esci::Esci;
+use crate::esci::{Esci, PassTimes};
 use crate::transport::Transport;
 use crate::Result;
 
@@ -22,6 +22,12 @@ pub trait Scanner {
     /// A film scan with its infrared pass (in `ir_color`), same area and
     /// resolution; `lite` is Epson's "ICE Lite".
     fn scan_ice(&mut self, req: &ScanRequest, ir_color: ColorFormat, lite: bool, progress: Progress<'_>) -> Result<Option<(Image, Image)>>;
+
+    /// Where the time of the passes completed since the last call went, in
+    /// order; empty from a driver that does not measure it.
+    fn take_times(&mut self) -> Vec<PassTimes> {
+        Vec::new()
+    }
 }
 
 impl<T: Transport> Scanner for Esci<T> {
@@ -31,5 +37,9 @@ impl<T: Transport> Scanner for Esci<T> {
 
     fn scan_ice(&mut self, req: &ScanRequest, ir_color: ColorFormat, lite: bool, progress: Progress<'_>) -> Result<Option<(Image, Image)>> {
         Esci::scan_ice(self, req, ir_color, lite, progress)
+    }
+
+    fn take_times(&mut self) -> Vec<PassTimes> {
+        Esci::take_times(self)
     }
 }

@@ -433,3 +433,54 @@ faster (`Gpu::runs`; the others give None, and the processor works). On
 the development machine: none with 20 threads, on either card; the guided
 filter (grain) with 4 threads on the Nvidia card. The "?" menu says which
 (`accel::State::On`).
+
+## Step 8: the scan itself (2026-12-22, without the scanner)
+
+A user finds plenka slower than VueScan. What the captures and the scans'
+file times already tell, no new scan made:
+
+| Case | plenka | VueScan |
+|---|---|---|
+| V850, 3200 dpi with infrared, a frame | 171–180 s, about 4800 lines × 2 passes | about 189 s, 5312 lines × 2 |
+| V600, 3200 dpi with infrared, a frame | 147–161 s | about 154 s |
+| V850, 800 dpi, 1329 lines, no infrared | about 21 s | no comparable capture |
+| V850, 800 dpi with infrared | at most 109 s | about 60 s, two readings a line in the visible pass |
+
+The V850's times are between two files written, so they hold everything:
+the passes, the files, a pause of the user's if there was one. At 3200 dpi
+both programs read about 55 lines a second whatever the width: the scanner
+sets the pace. At 800 dpi with infrared plenka looks slower, on one scan
+whose 109 s may hold a pause: to be measured. The visible pass is asked
+differently there (`ESC e` 0x04, as Epson Scan 2; VueScan 0x01).
+
+What changed:
+
+- **The next frame does not wait.** `scan_frame` compressed the TIFFs and
+  looked for the infrared defects before the next frame's scan. It is now
+  `scanning::scan_batch`: a frame is finished on a thread while the scanner
+  goes on, one at most behind (two frames in memory). The gain is that
+  work's time for each frame but the last; not measured on a scanner.
+- **Scans are timed.** Job `scan`: `setup` (settings sent), `wait` (lamp and
+  carriage, to the first block), `transfer` (waiting for blocks), `host`
+  (the computer's, from a block to its ACK), the same with `ir-` for the
+  infrared pass (ESC/I scanners; the V600 gives the total only). Job
+  `scan-write`: `write-scan`, `ice-detect`.
+
+To do with the scanner, lamp warm, the same frame twice each at 800, 2400
+and 3200 dpi (`PLENKA_PERF=dir`, then `plenka dev perf dir`):
+
+```sh
+S="plenka dev scan --source holder --film color --depth 16 --area L,T,W,H -o x.tiff -r 2400"
+$S                                  # no infrared
+$S --ice                            # as today
+$S --ice --ice-rgb-option 1         # as VueScan
+$S --ice --ice-lite                 # Epson's quicker infrared?
+$S --ice --block-lines 2            # VueScan's blocks (visible pass)
+$S --scan-mode 1                    # "high speed": no gain at 800 dpi
+```
+
+Then the same frame in VueScan, and a batch of three frames with the
+version before this step and this one. A setting becomes the default only
+if noise (`captures/tests/2026-12-13_vuescan-settings/snr.py`), the two
+passes' registration and the defect mask stay the same. If `host` is
+large, read ahead on USB (`UsbTransport`).

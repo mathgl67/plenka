@@ -300,7 +300,10 @@ a library (the GUI is to use it too).
   `scan_frames_with` does the work on any transport, so tests drive it
   on the mock: `preview` (scan at `--preview-resolution`; detection and
   holder black on it reduced to `DETECTION_DPI`, 100), then
-  `scan_frame` per area (mm, `AreaMm`), then `convert_roll`. The frame
+  `scan_batch` over the areas (mm, `AreaMm`; a frame's files written and
+  its infrared defects found on a thread while the next is scanned, one at
+  most behind, `BatchStep` told on the caller's thread), then
+  `convert_roll`. The frame
   list goes to the report (`frame_lines`). **`device.rs`:** opening the
   scanner; `scanner_lines` and `info` return text, notes go to the
   report: nothing in `plenka-roll` prints.
@@ -593,7 +596,7 @@ a library (the GUI is to use it too).
   The Information tab edits `roll.toml` through `roll::RollFile`
   (`toml_edit`: comments, order and untouched values kept).
 - **`scan.rs`:** the Scan screen: `work::scan_preview` then
-  `work::scan_frames` (both on `scanning::preview`/`scan_frame`) into
+  `work::scan_frames` (both on `scanning::preview`/`scan_batch`) into
   the roll open (`set_folder`, from `App::open`: no folder of its own; a
   batch under way keeps its `running` prefix) through an `Opener` (`work::usb_scanner`, or a scripted scanner in the tests:
   `a_roll_scanned_from_the_interface`); areas edited by hand in mm; the

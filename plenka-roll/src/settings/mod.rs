@@ -78,6 +78,37 @@ impl GammaArg {
     }
 }
 
+/// What `plenka dev scan` tries of the ESC/I protocol; the defaults are
+/// what every other scan sends.
+#[derive(clap::Args, Clone, Copy, Debug, Default)]
+pub struct Experiments {
+    /// FS W scanning mode byte (VueScan uses 1)
+    #[arg(long, default_value_t = 0, help_heading = "Experimental")]
+    pub scan_mode: u8,
+    /// Gain of the linear gamma tables sent before every scan (default 1; VueScan: 3.6)
+    #[arg(long, help_heading = "Experimental")]
+    pub table_gain: Option<f64>,
+    /// ESC e option of the visible pass with --ice: 4 (default, as Epson
+    /// Scan 2) or 1 (as VueScan)
+    #[arg(long, value_name = "1|4", requires = "ice", value_parser = parse_ice_rgb_option, help_heading = "Experimental")]
+    pub ice_rgb_option: Option<u8>,
+    /// The infrared pass of --ice as Epson's "ICE Lite" (option 6)
+    #[arg(long, requires = "ice", help_heading = "Experimental")]
+    pub ice_lite: bool,
+    /// Lines per block, 1 or an even number (default: what fits in 256 KiB;
+    /// VueScan: 2)
+    #[arg(long, value_name = "N", help_heading = "Experimental")]
+    pub block_lines: Option<u8>,
+}
+
+fn parse_ice_rgb_option(s: &str) -> Result<u8, String> {
+    match s {
+        "1" => Ok(1),
+        "4" => Ok(4),
+        _ => Err("1 or 4".into()),
+    }
+}
+
 /// `plenka scan` (and `plenka dev scan`).
 #[derive(clap::Args, Clone)]
 pub struct ScanArgs {

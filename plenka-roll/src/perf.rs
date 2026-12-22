@@ -67,7 +67,8 @@ pub struct Record {
     pub unix: f64,
     /// Its job's number (0: none).
     pub job: u64,
-    /// Its job's kind ("measure", "preview", "view", "ring", "export"…;
+    /// Its job's kind ("measure", "preview", "view", "ring", "export",
+    /// "scan", "scan-write"…;
     /// empty without a job).
     pub kind: String,
     /// The frame its job works on (index in the roll).
@@ -297,6 +298,12 @@ impl Drop for Stage {
 pub fn timed<R>(name: &'static str, pixels: usize, f: impl FnOnce() -> R) -> R {
     let _s = stage(name, pixels);
     f()
+}
+
+/// Record a stage of the job open on this thread, measured elsewhere (the
+/// scanner's driver).
+pub fn measured(name: &'static str, took: Duration, pixels: usize) {
+    record(current(), name, took, pixels as u64, Status::Done, "cpu");
 }
 
 /// Record a time measured elsewhere (from a change to what shows it) as a

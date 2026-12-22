@@ -63,7 +63,9 @@ impl Film {
 /// What is under way.
 enum Job {
     Preview,
-    Frames { at: usize, count: usize, percent: f64 },
+    /// `at`: the frame being scanned; `written`: the frames whose files
+    /// are, the one before `at` often still being written.
+    Frames { at: usize, count: usize, percent: f64, written: usize },
 }
 
 /// The preview shown, and what it was scanned for.
@@ -298,22 +300,34 @@ impl ScanScreen {
                     Err(e) => self.status = Some(Err(e)),
                 }
             }
-            Msg::ScanFrame { index, count } => self.job = Some(Job::Frames { at: index, count, percent: 0.0 }),
+            Msg::ScanFrame { index, count } => {
+                let written = match self.job {
+                    Some(Job::Frames { written, .. }) if index > 0 => written,
+                    _ => 0,
+                };
+                self.job = Some(Job::Frames { at: index, count, percent: 0.0, written });
+            }
             Msg::Transfer(p) => {
                 if let Some(Job::Frames { percent, .. }) = &mut self.job {
                     *percent = p;
                 }
             }
             Msg::FrameScanned(path) => {
-                let first = matches!(self.job, Some(Job::Frames { at: 0, .. }));
+                let first = match &mut self.job {
+                    Some(Job::Frames { written, .. }) => {
+                        *written += 1;
+                        *written == 1
+                    }
+                    _ => false,
+                };
                 let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
                 let frame_size = (self.frame_size != "auto").then(|| self.frame_size.clone());
                 return Ok(Some(Scanned { path, first, dir, black: self.black, frame_size, slide: self.film == Film::Slide }));
             }
             Msg::ScanDone(r) => {
                 self.running = None;
-                let started = match self.job.take() {
-                    Some(Job::Frames { at, .. }) => at,
+                let written = match self.job.take() {
+                    Some(Job::Frames { written, .. }) => written,
                     _ => 0,
                 };
                 match r {
@@ -325,7 +339,7 @@ impl ScanScreen {
                     Err(e) => {
                         // The frames scanned are kept: Scan goes on with the
                         // rest, numbered after them.
-                        let done = started.min(self.areas.len());
+                        let done = written.min(self.areas.len());
                         self.areas.drain(..done);
                         self.selected = None;
                         let kept = if done > 0 { tr!(" ({} frames scanned and kept)", done) } else { String::new() };
@@ -374,7 +388,7 @@ impl ScanScreen {
         match self.args(&prefix) {
             Ok(a) => {
                 self.running = Some((prefix.clone(), first));
-                self.job = Some(Job::Frames { at: 0, count: self.areas.len(), percent: 0.0 });
+                self.job = Some(Job::Frames { at: 0, count: self.areas.len(), percent: 0.0, written: 0 });
                 self.status = None;
                 let to = self.job_report(tx, ctx);
                 work::scan_frames(self.opener.clone(), a, self.areas.clone(), first, prefix, to);
@@ -581,7 +595,7 @@ impl ScanScreen {
                     ui.label(tr!("preview"));
                 });
             }
-            Some(Job::Frames { at, count, percent }) => {
+            Some(Job::Frames { at, count, percent, .. }) => {
                 let done = (*at as f64 + percent / 100.0) / (*count).max(1) as f64;
                 ui.add(egui::ProgressBar::new(done as f32).desired_width(200.0).text(tr!("scanning frame {} of {}, {} %", at + 1, count, format!("{percent:.0}"))));
             }
@@ -749,23 +763,25 @@ mod tests {
         assert!(s.previewed() && s.ready() && s.status.is_none());
         assert!((s.shown.as_ref().unwrap().size_mm.0 - 25.4).abs() < 1e-9);
 
-        // The first frame, then the second, which fails half way; the
+        // The first frame, written while the second is scanned, then the
+        // third, which fails half way; the
         // frames go to the batch's folder whatever roll is opened meanwhile.
         s.running = Some(("roll/roll".into(), 1));
         s.set_folder(Some(Path::new("other")));
         s.receive(Msg::ScanFrame { index: 0, count: 3 }, &ctx).ok().unwrap();
         s.receive(Msg::Transfer(40.0), &ctx).ok().unwrap();
         assert!(matches!(s.job, Some(Job::Frames { at: 0, percent: 40.0, .. })));
+        s.receive(Msg::ScanFrame { index: 1, count: 3 }, &ctx).ok().unwrap();
         let first = s.receive(Msg::FrameScanned("roll/roll-01.tiff".into()), &ctx).ok().unwrap().unwrap();
         assert!(first.first && first.dir == Path::new("roll") && first.slide && first.black == Some([0.001; 3]) && first.frame_size.as_deref() == Some("135"));
-        s.receive(Msg::ScanFrame { index: 1, count: 3 }, &ctx).ok().unwrap();
+        s.receive(Msg::ScanFrame { index: 2, count: 3 }, &ctx).ok().unwrap();
         assert!(!s.receive(Msg::FrameScanned("roll/roll-02.tiff".into()), &ctx).ok().unwrap().unwrap().first);
         s.receive(Msg::ScanDone(Err("the scanner stopped".into())), &ctx).ok().unwrap();
-        assert_eq!(s.status, Some(Err("the scanner stopped (1 frames scanned and kept)".into())));
-        assert_eq!((s.areas.len(), s.running.is_none(), s.busy()), (2, true, false));
+        assert_eq!(s.status, Some(Err("the scanner stopped (2 frames scanned and kept)".into())));
+        assert_eq!((s.areas.len(), s.running.is_none(), s.busy()), (1, true, false));
         // Scanned again: the rest, then the next batch starts afresh.
         s.receive(Msg::ScanDone(Ok(())), &ctx).ok().unwrap();
-        assert_eq!(s.status, Some(Ok("2 frames scanned".into())));
+        assert_eq!(s.status, Some(Ok("1 frames scanned".into())));
         assert!(!s.previewed() && s.areas.is_empty());
         s.receive(Msg::HolderPreview(Err("no scanner".into())), &ctx).ok().unwrap();
         assert_eq!(s.status, Some(Err("no scanner".into())));

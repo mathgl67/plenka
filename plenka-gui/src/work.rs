@@ -11,7 +11,7 @@ use plenka_roll::convert::{self, AnalysisCache, Measured, Proxy, RollAnalysis, R
 use plenka_epson::Scanner;
 use plenka_roll::perf;
 use plenka_roll::progress::{Cancelled, Event, Halt, Pass, Report};
-use plenka_roll::scanning;
+use plenka_roll::scanning::{self, BatchStep};
 use plenka_roll::settings::{AreaMm, ColorSpaceArg, ConvertArgs, OutFormat, ScanFramesArgs};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::path::PathBuf;
@@ -48,7 +48,8 @@ pub enum Msg {
     ExportDone(Result<Vec<Option<convert::Dirt>>, String>),
     /// The holder's preview, and the frames found on it.
     HolderPreview(Result<HolderPreview, String>),
-    /// The scan reached frame `index` of `count`.
+    /// The scan reached frame `index` of `count` (the one before may still
+    /// be being written).
     ScanFrame { index: usize, count: usize },
     /// A transfer from the scanner, percent done.
     Transfer(f64),
@@ -842,18 +843,20 @@ pub fn scan_frames(open: Opener, a: ScanFramesArgs, areas: Vec<AreaMm>, first: u
     std::thread::spawn(move || {
         let result = (|| {
             let path = |i: usize| plenka_roll::files::roll_file(&prefix, &format!("{:02}.tiff", first + i as u32));
-            if let Some(p) = (0..areas.len()).map(path).find(|p| p.exists()) {
+            let frames: Vec<(AreaMm, PathBuf)> = areas.iter().enumerate().map(|(i, &area)| (area, path(i))).collect();
+            if let Some((_, p)) = frames.iter().find(|(_, p)| p.exists()) {
                 anyhow::bail!("{} already exists", p.display());
             }
             let (mut s, model) = open(&a, &to)?;
             scanning::check_areas(s.as_ref(), &a, &areas)?;
-            for (i, &area) in areas.iter().enumerate() {
-                to.send(Msg::ScanFrame { index: i, count: areas.len() });
-                let n = first + i as u32;
-                to.send(Msg::Line(format!("Frame {n} ({} of {}): {:.1} x {:.1} mm at {} dpi", i + 1, areas.len(), area.2, area.3, a.resolution)));
-                scanning::scan_frame(s.as_mut(), &a, area, &path(i), model.as_deref(), &a.convert_args, &to)?;
-                to.send(Msg::FrameScanned(path(i)));
-            }
+            scanning::scan_batch(s.as_mut(), &a, &frames, model.as_deref(), &a.convert_args, &to, &mut |step| match step {
+                BatchStep::Begins(i) => {
+                    let (area, n) = (areas[i], first + i as u32);
+                    to.send(Msg::ScanFrame { index: i, count: areas.len() });
+                    to.send(Msg::Line(format!("Frame {n} ({} of {}): {:.1} x {:.1} mm at {} dpi", i + 1, areas.len(), area.2, area.3, a.resolution)));
+                }
+                BatchStep::Written(_, frame) => to.send(Msg::FrameScanned(frame.path)),
+            })?;
             Ok(())
         })();
         to.send(Msg::ScanDone(result.map_err(|e: anyhow::Error| format!("{e:#}"))));

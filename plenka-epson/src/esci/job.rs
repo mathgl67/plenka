@@ -5,9 +5,10 @@
 //! High-level scan requests for ESC/I scanners (subset of `CESCIAccessor`).
 
 use super::types::{gamma_channel, option_control, ExtIdentity, ScanParameters};
-use super::{Esci, ScanEnd};
+use super::{Esci, PassTimes, ScanEnd};
 use crate::transport::Transport;
 use crate::{Error, Result};
+use std::time::Instant;
 
 /// Where the light comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,6 +142,12 @@ pub struct ScanRequest {
     /// "Number of samples"). 1 = normal.
     pub samples: u32,
     pub buffer_size: u32,
+    /// Lines per block, instead of what fits in `buffer_size` (VueScan: 2
+    /// for the visible pass, 8 for the infrared one).
+    pub block_lines: Option<u8>,
+    /// The visible pass of a Digital ICE scan as a plain film scan (`ESC e
+    /// 0x01`), as VueScan does, instead of Epson Scan 2's 0x04.
+    pub ice_rgb_plain: bool,
 }
 
 /// `ESC m` identity matrix (1.0 = 0x20 on the diagonal), as VueScan and
@@ -171,6 +178,8 @@ impl Default for ScanRequest {
             samples: 1,
             table_gain: None,
             buffer_size: DEFAULT_BUFFER_SIZE,
+            block_lines: None,
+            ice_rgb_plain: false,
         }
     }
 }
@@ -236,6 +245,13 @@ impl ScanRequest {
         if lines > 1 && !lines.is_multiple_of(2) {
             lines -= 1;
         }
+        if let Some(n) = self.block_lines {
+            // Some models take only even numbers of lines.
+            if n == 0 || (n > 1 && n % 2 != 0) {
+                return Err(Error::Invalid(format!("{n} lines per block: 1 or an even number")));
+            }
+            lines = n as u32;
+        }
         if lines == 0 {
             return Err(Error::Invalid("one line does not fit in the transfer buffer".into()));
         }
@@ -245,6 +261,7 @@ impl ScanRequest {
             (Source::Flatbed, None) => option_control::DISABLE,
             (Source::Transparency, None) => option_control::ENABLE,
             (Source::TransparencyArea2, None) => option_control::TPU_AREA_GUIDE,
+            (Source::Transparency, Some(IcePass::Rgb)) if self.ice_rgb_plain => option_control::ENABLE,
             (Source::Transparency, Some(IcePass::Rgb)) => option_control::DICE_RGB,
             (Source::Transparency, Some(IcePass::Infrared)) => option_control::DICE_INFRARED,
             (Source::Transparency, Some(IcePass::InfraredLite)) => option_control::DICE_LITE_INFRARED,
@@ -322,6 +339,7 @@ pub type Progress<'a> = &'a mut dyn FnMut(u64, u64) -> bool;
 impl<T: Transport> Esci<T> {
     /// Run a scan (port of `CESCIAccessor::Scan` + `ScanForNormal`).
     pub fn scan_image(&mut self, req: &ScanRequest, progress: Progress<'_>) -> Result<Option<Image>> {
+        let start = Instant::now();
         let id = self.extended_identity()?;
         if let Some(e) = self.status()?.error() {
             return Err(Error::Scanner(e));
@@ -350,6 +368,7 @@ impl<T: Transport> Esci<T> {
         let set = self.scanning_parameters()?;
         let total = set.width as u64 * set.height as u64 * req.color.bytes_per_pixel() as u64;
         let mut data = Vec::with_capacity(total as usize);
+        let setup = start.elapsed();
         let end = self.scan(|block| {
             data.extend_from_slice(block);
             Ok(progress(data.len() as u64, total))
@@ -357,6 +376,7 @@ impl<T: Transport> Esci<T> {
         if end == ScanEnd::Cancelled {
             return Ok(None);
         }
+        self.passes.push(PassTimes { setup, ..self.times });
         let row = (set.width * req.color.bytes_per_pixel()) as usize;
         let height = (data.len() / row) as u32;
         data.truncate(height as usize * row);
@@ -499,6 +519,42 @@ mod tests {
         assert_eq!((img.width, img.height, img.resolution), (4, 2, 100));
         assert_eq!(img.data, gray16(&[11, 21, 31, 41, 200, 300, 400, 500]));
         assert_eq!(calls, vec![(12, 32), (24, 32), (32, 32)]);
+    }
+
+    /// Where a pass' time goes: the computer's own apart from the scanner's.
+    #[test]
+    fn a_pass_is_timed() {
+        use std::time::Duration;
+        let req = ScanRequest { resolution: 100, area: Some((0.0, 0.0, 0.04, 0.02)), ..Default::default() };
+        let mut s = Esci::new(MockTransport::new(scan_script(&req, &[0; 24], 12)));
+        let slow = &mut |_, _| {
+            std::thread::sleep(Duration::from_millis(5));
+            true
+        };
+        s.scan_image(&req, slow).unwrap().unwrap();
+        let times = s.take_times();
+        assert_eq!(times.len(), 1);
+        assert!(times[0].host >= Duration::from_millis(10), "{times:?}");
+        assert!(times[0].setup > Duration::ZERO && times[0].wait > Duration::ZERO && times[0].transfer > Duration::ZERO);
+        assert!(s.take_times().is_empty(), "taken once");
+    }
+
+    /// What `plenka dev scan` tries, against the defaults.
+    #[test]
+    fn experimental_parameters() {
+        let id = v850();
+        let req = ScanRequest { source: Source::Transparency, color: ColorFormat::Rgb48, resolution: 2400, ice: Some(IcePass::Rgb), ..Default::default() };
+        let usual = req.to_parameters(&id).unwrap();
+        let plain = ScanRequest { ice_rgb_plain: true, block_lines: Some(8), ..req.clone() };
+        let p = plain.to_parameters(&id).unwrap();
+        assert_eq!((usual.option_control, p.option_control), (option_control::DICE_RGB, option_control::ENABLE));
+        assert_eq!((usual.block_line_number, p.block_line_number), (2, 8));
+        let ir = ScanRequest { ice: Some(IcePass::Infrared), ..plain }.to_parameters(&id).unwrap();
+        assert_eq!(ir.option_control, option_control::DICE_INFRARED, "the visible pass alone changes");
+        for n in [0, 3] {
+            let e = ScanRequest { block_lines: Some(n), ..req.clone() }.to_parameters(&id).unwrap_err();
+            assert!(e.to_string().contains("lines per block"), "{e}");
+        }
     }
 
     #[test]

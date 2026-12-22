@@ -14,6 +14,22 @@ folder** shows them, **Copy the summary** copies the table as text. Sent
 along with a report of slowness, they tell where the time goes on your
 machine.
 
+## How long a scan takes
+
+The scanner sets the pace, by the number of lines: the resolution times the
+length of the frame. To compare with another program, use the same settings
+in both:
+
+- **Infrared cleaning** scans each frame a second time, so it takes about
+  twice as long. It is on by default for color film.
+- **Multisampling** (`--samples N`) reads each line N times: N times longer.
+- A higher **resolution** reads more lines.
+
+A frame's files are written, and its dust measured, while the scanner goes
+on with the next frame. The Performance window shows both, as **scan** (the
+wait for the lamp and the carriage, the transfer, `host` for the
+computer's own time; `ir-` for the infrared pass) and **scan written**.
+
 ## The graphics card
 
 The frame view's slow filters (deblur, grain and color noise, sharpening)
