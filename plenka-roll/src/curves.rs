@@ -98,18 +98,14 @@ impl CurvePresets {
 
     /// The curves of `path`; without the file, none.
     pub fn load(path: &Path) -> Result<CurvePresets> {
-        match std::fs::read_to_string(path) {
-            Ok(text) => CurvePresets::parse(&text, &path.display().to_string()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(CurvePresets::default()),
-            Err(e) => Err(e).with_context(|| format!("read {}", path.display())),
+        match crate::recipes::read_config(path)? {
+            Some(text) => CurvePresets::parse(&text, &path.display().to_string()),
+            None => Ok(CurvePresets::default()),
         }
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
-        }
-        std::fs::write(path, self.to_toml()).with_context(|| format!("write {}", path.display()))
+        crate::recipes::write_config(path, &self.to_toml())
     }
 }
 

@@ -165,6 +165,61 @@ impl Recipes {
 
     /// The recipes as recipes.toml holds them.
     pub fn to_toml(&self) -> String {
+        self.document().to_string()
+    }
+
+    /// The recipes written over `old`, the text of a recipes.toml: its
+    /// comments and the values that do not change kept, as the recipes are
+    /// only added, edited or removed. Recipes put in another order, or an
+    /// `old` that is not TOML, give [`Recipes::to_toml`].
+    pub fn to_toml_over(&self, old: &str) -> String {
+        let Ok(mut doc) = old.parse::<toml_edit::DocumentMut>() else { return self.to_toml() };
+        let new = self.document();
+        // Without a value's spaces and comments, to tell a change.
+        let bare = |i: &toml_edit::Item| {
+            i.as_value().map(|v| {
+                let mut v = v.clone();
+                v.decor_mut().clear();
+                v.to_string()
+            })
+        };
+        let names: Vec<String> = doc.iter().filter(|(k, _)| *k != "default").map(|(k, _)| k.to_string()).collect();
+        for name in names.iter().filter(|n| new.get(n).is_none()) {
+            doc.remove(name);
+        }
+        for (key, item) in new.iter() {
+            match (doc.get_mut(key), item) {
+                (Some(old), toml_edit::Item::Table(t)) if old.is_table() => {
+                    let old = old.as_table_mut().expect("a table");
+                    let gone: Vec<String> = old.iter().filter(|(k, _)| !t.contains_key(k)).map(|(k, _)| k.to_string()).collect();
+                    for k in gone {
+                        old.remove(&k);
+                    }
+                    for (k, v) in t.iter() {
+                        if old.get(k).and_then(bare) != bare(v) {
+                            old[k] = v.clone();
+                        }
+                    }
+                }
+                (Some(old), v) if old.is_value() && v.is_value() => {
+                    if bare(old) != bare(v) {
+                        *old = v.clone();
+                    }
+                }
+                _ => {
+                    doc.insert(key, item.clone());
+                }
+            }
+        }
+        let order = |d: &toml_edit::DocumentMut| d.iter().map(|(k, _)| k.to_string()).filter(|k| k != "default").collect::<Vec<_>>();
+        if order(&doc) != order(&new) {
+            return self.to_toml();
+        }
+        doc.to_string()
+    }
+
+    /// The recipes as a recipes.toml document of their own.
+    fn document(&self) -> toml_edit::DocumentMut {
         let mut doc = toml_edit::DocumentMut::new();
         doc.decor_mut().set_prefix("# plenka's export recipes: each writes the positives into its folder of the roll.\n");
         doc["default"] = toml_edit::value(toml_edit::Array::from_iter(self.default.iter().map(String::as_str)));
@@ -191,24 +246,43 @@ impl Recipes {
             }
             doc.insert(&r.name, toml_edit::Item::Table(t));
         }
-        doc.to_string()
+        doc
     }
 
     /// The recipes of `path`; without the file, the default ones.
     pub fn load(path: &Path) -> Result<Recipes> {
-        match std::fs::read_to_string(path) {
-            Ok(text) => Recipes::parse(&text, &path.display().to_string()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Recipes::default()),
-            Err(e) => Err(e).with_context(|| format!("read {}", path.display())),
+        match read_config(path)? {
+            Some(text) => Recipes::parse(&text, &path.display().to_string()),
+            None => Ok(Recipes::default()),
         }
     }
 
+    /// The recipes written to `path`, over the file there (its comments
+    /// kept, [`Recipes::to_toml_over`]).
     pub fn save(&self, path: &Path) -> Result<()> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
-        }
-        std::fs::write(path, self.to_toml()).with_context(|| format!("write {}", path.display()))
+        let text = match read_config(path) {
+            Ok(Some(old)) => self.to_toml_over(&old),
+            _ => self.to_toml(),
+        };
+        write_config(path, &text)
     }
+}
+
+/// The text of a file of the configuration folder; none without the file.
+pub fn read_config(path: &Path) -> Result<Option<String>> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e).with_context(|| format!("read {}", path.display())),
+    }
+}
+
+/// `text` written to `path`, its folder made if needed.
+pub fn write_config(path: &Path, text: &str) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
+    }
+    std::fs::write(path, text).with_context(|| format!("write {}", path.display()))
 }
 
 /// The user's configuration folder for plenka: `plenka/` in the system's.
@@ -286,5 +360,32 @@ mod tests {
         r.save(&path).unwrap();
         assert_eq!(Recipes::load(&path).unwrap(), r);
         assert!(user_path().unwrap().ends_with(Path::new("plenka").join(FILE_NAME)));
+    }
+
+    #[test]
+    fn the_file_s_comments_are_kept() {
+        let d = crate::testutil::tmp_dir("recipes-comments");
+        let path = d.join(FILE_NAME);
+        let text = "# mine\ndefault = [\"web\"] # what I export\n\n# for the screen\n[web]\nformat = \"jpeg\"\nsize = 1920 # long edge\nquality = 90\n\n# to print\n[print]\nformat = \"tiff\"\n";
+        std::fs::write(&path, text).unwrap();
+        let mut r = Recipes::load(&path).unwrap();
+        r.list.iter_mut().find(|x| x.name == "web").unwrap().quality = 80;
+        r.list.retain(|x| x.name != "print");
+        r.list.push(Recipe::new("raw", OutFormat::Dng));
+        r.save(&path).unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        for kept in ["# mine\n", "# what I export", "# for the screen\n[web]", "size = 1920 # long edge", "quality = 80", "[raw]"] {
+            assert!(saved.contains(kept), "{kept:?} in\n{saved}");
+        }
+        assert!(!saved.contains("print"), "{saved}");
+        assert_eq!(Recipes::load(&path).unwrap(), r);
+        // In another order: written anew, the same recipes.
+        r.list.reverse();
+        r.save(&path).unwrap();
+        assert_eq!(Recipes::load(&path).unwrap(), r);
+        assert_eq!(r.to_toml_over("not = [toml"), r.to_toml());
+        // Unchanged: the same text.
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(r.to_toml_over(&text), text);
     }
 }

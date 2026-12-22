@@ -322,7 +322,8 @@ a library (the GUI is to use it too).
   points, never its name, to plenka.toml.
 - **`recipes.rs`:** the export recipes (`Recipe`: folder, format, size,
   quality, bits, color space, own names), the user's, in
-  `config_dir()/recipes.toml` (`toml_edit`; without it the built-in
+  `config_dir()/recipes.toml` (`toml_edit`, `save` written over the file
+  there, `to_toml_over`, its comments kept; without it the built-in
   tiff/jpeg/dng, `default = ["tiff"]`). A roll names those it is
   exported by (`export` key, `--export`; `Recipes::chosen`, empty: the
   default ones); each writes into its folder of the roll, the contact
