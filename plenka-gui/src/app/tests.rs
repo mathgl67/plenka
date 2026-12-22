@@ -1028,25 +1028,45 @@ fn export_by_recipes_with_a_contact_sheet() {
     assert!(h.state().log.iter().any(|l| l.starts_with("Emptied tiff: ")), "{:?}", h.state().log);
 }
 
-/// Pictures of the window, to look at: the roll in `PLENKA_GUI_ROLL`
-/// (else a synthetic one), written to `target/plenka-gui-shots/`.
+/// Pictures of the window, to look at and for the user guide: the roll in
+/// `PLENKA_GUI_ROLL` (else a synthetic one; it is written to: give a copy),
+/// each in English and French, to `target/plenka-gui-shots/{en,fr}/`.
+/// `PLENKA_GUI_PREVIEW`, a 100 dpi preview of a holder of B&W 6x6 (a gray
+/// `preview.tiff` of a V850), is what the Scan screen shows.
 /// `cargo test --release -p plenka-gui shots -- --ignored`
 #[test]
 #[ignore]
 fn shots() {
+    use crate::i18n::{set, Lang};
     let synthetic = synthetic_roll("shots", 6);
-    let dir = std::env::var_os("PLENKA_GUI_ROLL").map_or_else(|| synthetic.to_path_buf(), PathBuf::from);
+    let real = std::env::var_os("PLENKA_GUI_ROLL").map(PathBuf::from);
+    let dir = real.clone().unwrap_or_else(|| synthetic.to_path_buf());
     let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/plenka-gui-shots");
-    std::fs::create_dir_all(&out).unwrap();
+    for lang in ["en", "fr"] {
+        std::fs::create_dir_all(out.join(lang)).unwrap();
+    }
     let mut h = harness(dir, true);
+    if real.is_some() {
+        // Few frames, large: two in a row.
+        h.state_mut().thumb = 505.0;
+    }
     let shot = |h: &mut Harness<'_, App>, name: &str| {
-        let img = h.render().expect("rendered");
-        img.save(out.join(format!("{name}.png"))).unwrap();
+        h.remove_cursor();
+        for (lang, folder) in [(Lang::En, "en"), (Lang::Fr, "fr")] {
+            set(lang);
+            h.run_steps(3);
+            let img = h.render().expect("rendered");
+            img.save(out.join(folder).join(format!("{name}.png"))).unwrap();
+        }
+        // English again, by which the widgets are found.
+        set(Lang::En);
+        h.run_steps(2);
     };
     h.run_steps(3);
-    shot(&mut h, "1-measuring");
+    shot(&mut h, "measuring");
     settle(&mut h);
-    shot(&mut h, "2-light-table");
+    shot(&mut h, "light-table");
+    let as_opened = h.state().settings.roll.clone();
     h.state_mut().selected = Some(1);
     h.run_steps(2);
     h.get_by_label("Frame 2").click();
@@ -1054,33 +1074,37 @@ fn shots() {
     h.get_by_role_and_label(Role::CheckBox, "Exposure").click();
     h.run_steps(2);
     settle(&mut h);
-    shot(&mut h, "3-frame-settings");
+    shot(&mut h, "frame-settings");
     // Further down: the color, the geometry.
     h.get(By::new().role(Role::Slider).label("G")).scroll_to_me();
     h.run_steps(6);
-    shot(&mut h, "3b-frame-color");
+    shot(&mut h, "frame-color");
     h.get_by_role_and_label(Role::CheckBox, "Exposure").scroll_to_me();
     h.run_steps(6);
     h.state_mut().view.open = true;
     h.run_steps(2);
-    shot(&mut h, "4-frame-preview");
+    shot(&mut h, "frame-preview");
     settle(&mut h);
-    shot(&mut h, "5-frame");
+    shot(&mut h, "frame");
     h.get_by_label("100%").click();
     h.run_steps(2);
-    shot(&mut h, "6-frame-100");
+    settle(&mut h);
+    shot(&mut h, "frame-100");
     h.get_by_label("Fit").click();
-    h.state_mut().set(None, "contrast", Some(toml::Value::Float(0.4)));
+    h.state_mut().set(None, "contrast", Some(toml::Value::Float(0.6)));
     h.state_mut().changed(None);
     h.get_by_label("Compare").click();
     settle(&mut h);
-    shot(&mut h, "6b-compare");
+    shot(&mut h, "compare");
+    h.state_mut().set(None, "contrast", as_opened.get("contrast").cloned());
+    h.state_mut().changed(None);
+    settle(&mut h);
     h.get_by_label("Ring").click();
     ring_rendered(&mut h);
-    shot(&mut h, "6c-ring");
+    shot(&mut h, "ring");
     h.state_mut().view.ring.mode = ring::Mode::Tone;
     ring_rendered(&mut h);
-    shot(&mut h, "6d-ring-tone");
+    shot(&mut h, "ring-tone");
     h.state_mut().view.ring.mode = ring::Mode::Color;
     h.get_by_label("Ring").click();
     h.run_steps(2);
@@ -1089,17 +1113,21 @@ fn shots() {
     h.state_mut().set(None, "ratio", Some(toml::Value::String("6x6".into())));
     h.state_mut().changed(None);
     settle(&mut h);
-    shot(&mut h, "6e-crop");
-    // Turned by 3 degrees, the golden spiral over it.
-    let i = h.state().selected.unwrap();
-    h.state_mut().set_angle(i, 3.0);
-    h.state_mut().view.crop.overlay = crop::Overlay::Spiral;
-    settle(&mut h);
-    shot(&mut h, "6h-crop-turned");
-    h.state_mut().set_angle(i, 0.0);
-    h.state_mut().view.crop.overlay = crop::Overlay::Thirds;
+    shot(&mut h, "crop");
     h.state_mut().set(None, "ratio", None);
     h.state_mut().changed(None);
+    // Turned, the golden spiral over it: the guide's roll ends with a
+    // horizon that leans by 3.6 degrees.
+    let (i, angle) = if real.is_some() { (h.state().frames.len() - 1, 3.6) } else { (1, 3.0) };
+    h.state_mut().selected = Some(i);
+    settle(&mut h);
+    h.state_mut().set_angle(i, angle);
+    h.state_mut().view.crop.overlay = crop::Overlay::Spiral;
+    settle(&mut h);
+    shot(&mut h, "crop-turned");
+    h.state_mut().set_angle(i, 0.0);
+    h.state_mut().view.crop.overlay = crop::Overlay::Thirds;
+    h.state_mut().selected = Some(1);
     h.get_by_label("Crop picture").click();
     settle(&mut h);
     // A curve on the roll, and the pipette taken up for its black point.
@@ -1108,13 +1136,13 @@ fn shots() {
     h.state_mut().changed(None);
     h.state_mut().start_pick(0, None);
     settle(&mut h);
-    shot(&mut h, "6f-curve-pick");
+    shot(&mut h, "curve-pick");
     h.key_press(egui::Key::Escape);
     // The list of curves open: the classic ones, and one of the user's.
     h.state_mut().curves.set("Soft S", &plenka_filmscan::curve::Curve::parse("0.2:0.16,0.8:0.86").unwrap()).unwrap();
     h.get(By::new().role(Role::ComboBox).label("Preset")).click();
     h.run_steps(3);
-    shot(&mut h, "6g-curve-presets");
+    shot(&mut h, "curve-presets");
     h.get(By::new().role(Role::ComboBox).label("Preset")).click();
     h.run_steps(2);
     h.state_mut().set(None, "curve", None);
@@ -1122,13 +1150,15 @@ fn shots() {
     settle(&mut h);
     h.get_by_label("Negative").click();
     h.run_steps(2);
-    shot(&mut h, "7-negative");
+    shot(&mut h, "negative");
+    h.get_by_label("Positive").click();
     h.get_by_label("Information").click();
     h.run_steps(2);
-    shot(&mut h, "8-information");
+    settle(&mut h);
+    shot(&mut h, "information");
     h.key_press(egui::Key::F1);
     h.run_steps(6);
-    shot(&mut h, "8b-help");
+    shot(&mut h, "help");
     h.key_press(egui::Key::F1);
     h.run_steps(2);
     // The Export tab, a contact sheet asked.
@@ -1136,7 +1166,7 @@ fn shots() {
     h.state_mut().set(None, "contact-sheet", Some(toml::Value::Boolean(true)));
     h.state_mut().resolve();
     h.run_steps(3);
-    shot(&mut h, "8e-export");
+    shot(&mut h, "export");
     h.state_mut().set(None, "contact-sheet", None);
     h.state_mut().resolve();
     // The light theme, on the light table.
@@ -1144,14 +1174,12 @@ fn shots() {
     h.state_mut().view.open = false;
     h.get_by_label("Light theme").click();
     h.run_steps(2);
-    shot(&mut h, "8c-light");
+    shot(&mut h, "light-theme");
     // On black and on white.
     h.state_mut().backdrop = views::Backdrop::Black;
-    h.run_steps(2);
-    shot(&mut h, "8g-light-on-black");
+    shot(&mut h, "light-theme-on-black");
     h.state_mut().backdrop = views::Backdrop::White;
-    h.run_steps(2);
-    shot(&mut h, "8h-light-on-white");
+    shot(&mut h, "light-theme-on-white");
     h.state_mut().backdrop = views::Backdrop::Gray;
     h.get_by_label("Dark theme").click();
     h.run_steps(2);
@@ -1160,29 +1188,58 @@ fn shots() {
     h.state_mut().recipes_window.path = Some(PathBuf::from("~/.config/plenka/recipes.toml"));
     h.state_mut().recipes_window.open = true;
     h.run_steps(6);
-    shot(&mut h, "8d-recipes");
+    shot(&mut h, "recipes");
     h.state_mut().recipes_window.open = false;
     h.run_steps(2);
     // The Performance window, on what this run timed.
     h.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::P);
     h.run_steps(6);
-    shot(&mut h, "8f-performance");
+    shot(&mut h, "performance");
     h.state_mut().perf.open = false;
+    // Asked before an export empties the folders of an earlier one.
+    let roll_dir = h.state().dir.clone().unwrap();
+    h.state_mut().replace = Some(vec![roll_dir.join("tiff"), roll_dir.join("jpeg-1920")]);
+    h.run_steps(4);
+    shot(&mut h, "replace");
+    h.state_mut().replace = None;
+    // An error: the banner until dismissed, the report's title.
+    h.state_mut().fail("export: tiff/2026-06-01.tiff: No space left on device (os error 28)".into());
+    h.state_mut().fail("frame 3: r-03.tiff: not a TIFF file".into());
+    h.state_mut().frames[1].error = Some("r-02.tiff: not a TIFF file".into());
+    shot(&mut h, "error");
+    h.state_mut().report = true;
+    shot(&mut h, "report");
+    h.state_mut().report = false;
+    h.state_mut().errors.clear();
+    h.state_mut().frames[1].error = None;
     h.run_steps(2);
     // Scanning, on a scripted scanner: the holder's preview.
     use plenka_epson::transport::mock::{scan_image_script, v850_identity, MockTransport};
     let tmp = plenka_roll::testutil::tmp_dir("gui-shots-scan");
-    let d = tmp.join("roll");
+    let preview = std::env::var_os("PLENKA_GUI_PREVIEW").map(PathBuf::from);
     h.get_by_label("Scan").click();
     h.run_steps(2);
-    // Not into the roll shown, which may be the user's; the top bar
-    // shows the folder the pictures scan into.
+    // Not into the roll shown, which may be the user's; the top bar shows
+    // the folder the pictures scan into (beside the guide's roll).
+    let d = match &real {
+        Some(r) if preview.is_some() => r.with_file_name("2026-015"),
+        _ => tmp.join("roll"),
+    };
     h.state_mut().scan.set_folder(Some(&d));
-    let shown = std::mem::replace(&mut h.state_mut().path_input, d.display().to_string());
+    h.state_mut().path_input = d.display().to_string();
+    if preview.is_some() {
+        h.state_mut().scan.film = crate::scan::Film::Bw;
+        h.state_mut().scan.frame_size = "6x6".into();
+    }
     let a = h.state().scan.args(&d.join("x").display().to_string()).unwrap();
     let req = plenka_roll::scanning::preview_request(&a);
     let p = req.to_parameters(&v850_identity()).unwrap();
-    let script = std::sync::Mutex::new(Some(scan_image_script(&req, &crate::testroll::holder_image(0, 0, p.width, p.height).data, 1 << 16)));
+    let image = match &preview {
+        Some(f) => plenka_roll::tiff::read(f).expect("PLENKA_GUI_PREVIEW"),
+        None => crate::testroll::holder_image(0, 0, p.width, p.height),
+    };
+    assert_eq!((image.width, image.height, image.color), (p.width, p.height, req.color), "the preview's size");
+    let script = std::sync::Mutex::new(Some(scan_image_script(&req, &image.data, 1 << 16)));
     h.state_mut().scan.opener = Arc::new(move |_, _| {
         let script = script.lock().unwrap().take().expect("one preview");
         Ok((Box::new(plenka_epson::esci::Esci::new(MockTransport::new(script))), None))
@@ -1193,97 +1250,8 @@ fn shots() {
     wait(&mut h, "the preview", |a| !a.scan.busy() && (a.scan.previewed() || a.scan.status.is_some()));
     h.state_mut().scan.selected = Some(1);
     h.run_steps(2);
-    shot(&mut h, "9-scan");
-    // In French: the scan, then the roll and a frame's settings.
-    crate::i18n::set(crate::i18n::Lang::Fr);
-    h.run_steps(2);
-    shot(&mut h, "10-fr-scan");
-    h.state_mut().path_input = shown;
-    h.state_mut().screen = Screen::Roll;
-    h.state_mut().tab = Tab::Settings;
-    h.state_mut().view.open = false;
-    h.run_steps(2);
-    shot(&mut h, "11-fr-roll");
-    // The Export tab, a contact sheet asked.
-    h.state_mut().tab = Tab::Export;
-    h.state_mut().set(None, "contact-sheet", Some(toml::Value::Boolean(true)));
-    h.state_mut().resolve();
-    h.run_steps(3);
-    shot(&mut h, "20-fr-export");
-    h.state_mut().set(None, "contact-sheet", None);
-    h.state_mut().resolve();
-    h.state_mut().tab = Tab::Settings;
-    h.state_mut().panel.target = Target::Frame;
-    h.state_mut().help = true;
-    h.run_steps(6);
-    shot(&mut h, "12-fr-frame-help");
-    h.state_mut().help = false;
-    h.get_by_label("Thème clair").click();
-    h.run_steps(2);
-    shot(&mut h, "13-fr-light");
-    h.get_by_label("Thème sombre").click();
-    h.run_steps(2);
-    h.state_mut().recipes_window.open = true;
-    h.run_steps(6);
-    shot(&mut h, "14-fr-recipes");
-    h.state_mut().recipes_window.open = false;
-    // Asked before an export empties the folders of an earlier one.
-    let roll_dir = h.state().dir.clone().unwrap();
-    h.state_mut().replace = Some(vec![roll_dir.join("tiff"), roll_dir.join("jpeg-1920")]);
-    h.run_steps(4);
-    shot(&mut h, "14b-fr-replace");
-    h.state_mut().replace = None;
-    // An error: the banner until dismissed, the report's title.
-    h.state_mut().fail("export: tiff/2026-06-01.tiff: No space left on device (os error 28)".into());
-    h.state_mut().fail("frame 3: r-03.tiff: not a TIFF file".into());
-    h.state_mut().frames[1].error = Some("r-02.tiff: not a TIFF file".into());
-    h.run_steps(3);
-    shot(&mut h, "14c-fr-error");
-    h.state_mut().report = true;
-    h.run_steps(3);
-    shot(&mut h, "14d-fr-report");
-    h.state_mut().report = false;
-    h.state_mut().errors.clear();
-    h.state_mut().frames[1].error = None;
-    h.state_mut().view.open = true;
-    h.state_mut().view.look = Default::default();
-    h.state_mut().view.ring.open = true;
-    h.run_steps(2);
-    ring_rendered(&mut h);
-    shot(&mut h, "15-fr-ring");
-    h.state_mut().view.ring.mode = ring::Mode::Tone;
-    ring_rendered(&mut h);
-    shot(&mut h, "16-fr-ring-tone");
-    h.state_mut().view.ring = Default::default();
-    h.state_mut().view.cropping = true;
-    h.state_mut().set(None, "ratio", Some(toml::Value::String("6x6".into())));
-    h.state_mut().changed(None);
-    settle(&mut h);
-    shot(&mut h, "17-fr-crop");
-    let i = h.state().selected.unwrap();
-    h.state_mut().set_angle(i, 3.0);
-    h.state_mut().view.crop.overlay = crop::Overlay::Spiral;
-    settle(&mut h);
-    shot(&mut h, "21-fr-crop-turned");
-    h.state_mut().set_angle(i, 0.0);
-    h.state_mut().view.crop.overlay = crop::Overlay::Thirds;
-    h.state_mut().set(None, "ratio", None);
-    h.state_mut().view.cropping = false;
-    h.state_mut().panel.target = Target::Roll;
-    h.state_mut().set(None, "curve", Some(toml::Value::String("0.25:0.18,0.75:0.84".into())));
-    h.state_mut().changed(None);
-    h.state_mut().start_pick(0, None);
-    settle(&mut h);
-    shot(&mut h, "18-fr-curve-pick");
-    h.key_press(egui::Key::Escape);
-    h.get(By::new().role(Role::ComboBox).label("Préréglage")).click();
-    h.run_steps(3);
-    shot(&mut h, "19-fr-curve-presets");
-    h.get(By::new().role(Role::ComboBox).label("Préréglage")).click();
-    h.run_steps(2);
-    crate::i18n::set(crate::i18n::Lang::En);
+    shot(&mut h, "scan");
 }
-
 
 /// A change is saved without a click; a snapshot restored brings its
 /// settings back (the state before kept as a version too); undo and redo

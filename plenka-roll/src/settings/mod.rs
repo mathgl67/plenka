@@ -187,8 +187,9 @@ pub struct ScanFramesArgs {
     /// Only preview and detect, do not scan the frames
     #[arg(long)]
     pub dry_run: bool,
-    /// Also convert the frames to positives (positives/, named by --name),
-    /// as one roll: with the frames of earlier batches of the same prefix
+    /// Also convert the frames to positives (into the folders of the roll's
+    /// export recipes, named by --name), as one roll: with the frames of
+    /// earlier batches of the same prefix
     #[arg(long)]
     pub convert: bool,
     /// Number of the first frame of this batch. By default the roll goes
