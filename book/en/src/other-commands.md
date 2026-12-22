@@ -45,7 +45,7 @@ options as `convert`.
 plenka recipes
 ```
 
-Shows where your [recipes](export.md#recipes) file is, and lists the
+Shows where your [recipes](exporting.md#recipes) file is, and lists the
 recipes: name, folder, what they write, and those exported by default.
 
 ## The scanner

@@ -1,5 +1,7 @@
 # Installing
 
+
+
 ## Download or build
 
 Each [release on GitHub](https://github.com/mathgl67/plenka/releases) has
@@ -82,35 +84,10 @@ To come back to plenka, run Zadig again.
 Since 0.2.0 nothing else is needed; 0.1.0 needs Microsoft's
 `vc_redist.x64.exe`.
 
-## The Perfection V600's firmware
+### Perfection V600
 
-The V600 forgets its firmware when it is switched off: the program that
-scans sends it. It belongs to Epson, so plenka does not come with it. Give
-it once:
-
-```sh
-plenka dev v600 --firmware v600-firmware.bin
-```
-
-plenka checks the file, keeps it in its configuration folder
-(`~/.config/plenka/` on Linux) and sends it from then on, from the
-interface too. The only known way to get the file is to take it out of a
-USB capture of VueScan or Epson Scan started with the scanner just switched
-on: `captures/usbseq.py --firmware` in the sources does it.
-
-What works with the V600 so far: film in the holder, at any resolution up
-to 6400 dpi; color negatives with or without infrared, slides and B&W.
-Tried on a scanner: color negatives with infrared and B&W, at 2400 and 3200
-dpi, in the 35 mm and 120 holders, from the interface too. Slides and 1600
-and 6400 dpi were only checked against USB captures of Epson Scan.
-Documents on the glass (reflective scans) are not supported yet. The scanner reads at 1600, 3200
-or 6400 dpi and plenka reduces the image to what you ask: up to 1600 dpi is
-the fastest, above 3200 takes about three times longer than 3200 and shows
-little more detail. The infrared pass is always read at 3200 dpi, so with
-it a lower resolution is not faster. Take the document mat out of the lid.
-
-> The V600's motor is driven by plenka itself, and this is new: stay by the
-> scanner, and switch it off at any unusual noise.
+This scanner needs one more thing, its firmware, which plenka cannot come
+with: see [its page](scanners.md#the-perfection-v600).
 
 ## Check
 
@@ -120,3 +97,5 @@ plenka info     # and it should answer
 ```
 
 If `plenka info` does not answer, see [Troubleshooting](troubleshooting.md).
+
+Next: [your first roll](quick-start.md).

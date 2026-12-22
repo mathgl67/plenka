@@ -19,3 +19,30 @@ site-url = "/plenka/fr/"
 
 [output.html.search]
 enable = true
+
+# Sections déplacées dans une autre page : leurs liens marchent encore. Les
+# accents sont encodés, comme le navigateur les donne à la page.
+[output.html.redirect]
+"/introduction.html#scanners" = "scanners.html"
+"/install.html#le-micrologiciel-du-perfection-v600" = "scanners.html#le-perfection-v600"
+"/quick-start.html#avec-la-ligne-de-commande" = "first-roll-cli.html"
+"/interface.html#acc%C3%A9l%C3%A9ration-graphique" = "performance.html#la-carte-graphique"
+"/frame-view.html#anneau--la-couleur-%C3%A0-l%C5%93il" = "color.html#une-dominante--lanneau"
+"/frame-view.html#points-noir-et-blanc--la-pipette" = "tone.html#points-noir-et-blanc--la-pipette"
+"/frame-view.html#la-courbe" = "tone.html#la-courbe"
+"/frame-view.html#n%C3%A9gatif--le-recadrage-%C3%A0-la-main" = "crop.html#voir-où-est-tombé-le-recadrage-automatique"
+"/frame-view.html#recadrer--sur-le-positif-%C3%A0-des-proportions" = "crop.html#recadrer-à-des-proportions"
+"/frame-view.html#tourner-limage" = "crop.html#mettre-un-horizon-de-niveau"
+"/information.html#annuler" = "history.html#annuler"
+"/information.html#historique" = "history.html#les-versions-précédentes"
+"/information.html#recalculer" = "history.html#tout-mesurer-à-nouveau"
+"/export.html#recettes" = "exporting.html#recettes"
+"/export.html#noms" = "exporting.html#noms"
+"/scanning.html#un-rouleau-en-plusieurs-lots" = "scan-rolls.html#un-rouleau-plus-long-que-le-porte-film"
+"/scanning.html#format-de-vue" = "scan-rolls.html#vues-qui-se-touchent-vues-vides"
+"/scanning.html#film-sur-la-vitre" = "scan-rolls.html#film-sur-la-vitre"
+"/scanning.html#mise-au-point" = "scan-rolls.html#mise-au-point"
+"/converting.html#un-rouleau-un-rendu" = "conversion.html#un-rouleau-un-rendu"
+"/converting.html#diapositives" = "slides.html"
+"/converting.html#couleurs-d%C3%A9lav%C3%A9es" = "color.html#un-film-délavé"
+"/converting.html#tourner-les-vues" = "crop.html#tourner-une-vue"

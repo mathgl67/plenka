@@ -1,0 +1,50 @@
+# Supported scanners
+
+plenka is tested on the **Epson Perfection V850 Pro**, with its film
+holders.
+
+| Scanner | USB ID | Status |
+|---|---|---|
+| Perfection V850 Pro | `04b8:0151` | tested |
+| Perfection V800 Photo | `04b8:0151` | the same scanner as the V850 for software; should work as is |
+| Perfection V700 Photo / V750 Pro | `04b8:012c` | tested on a V700 by a user: slides and color negatives, infrared included; the V750 Pro has the same ID |
+| Perfection V600 Photo | `04b8:013a` | experimental: film in the holder; color negatives with infrared and B&W tried on a scanner; see [its firmware](#the-perfection-v600) |
+| Perfection 4990 Photo, 4870 Photo, GT-X970 | `04b8:012a`, `0128`, `0135` | untested: the same commands as the V850 (FS, Digital ICE); film on the glass only where the scanner reports a second film area (the 4990 does) |
+| Expression 1680 / 1680 Pro | `04b8:010e` | untested; older than the V850: if it lacks the FS commands, `plenka info` says so and gives its ESC/I level; no infrared |
+| Expression 10000XL, 11000XL, 12000XL | `04b8:0129`, `014b`, `015b` | untested: the same commands as the V850; film with the optional transparency unit, no infrared |
+
+Other Epson models are known to the code (`plenka models`) but untested.
+If you own one, a report is welcome: the output of
+`plenka info` and of `plenka scan-frames --dry-run` is a good start.
+A model plenka does not know at all can be added from recordings of
+Epson's program: see [Getting your scanner supported](new-scanner.md).
+
+## The Perfection V600
+
+The V600 forgets its firmware when it is switched off: the program that
+scans sends it. It belongs to Epson, so plenka does not come with it. Give
+it once:
+
+```sh
+plenka dev v600 --firmware v600-firmware.bin
+```
+
+plenka checks the file, keeps it in its configuration folder
+(`~/.config/plenka/` on Linux) and sends it from then on, from the
+interface too. The only known way to get the file is to take it out of a
+USB capture of VueScan or Epson Scan started with the scanner just switched
+on: `captures/usbseq.py --firmware` in the sources does it.
+
+What works with the V600 so far: film in the holder, at any resolution up
+to 6400 dpi; color negatives with or without infrared, slides and B&W.
+Tried on a scanner: color negatives with infrared and B&W, at 2400 and 3200
+dpi, in the 35 mm and 120 holders, from the interface too. Slides and 1600
+and 6400 dpi were only checked against USB captures of Epson Scan.
+Documents on the glass (reflective scans) are not supported yet. The scanner reads at 1600, 3200
+or 6400 dpi and plenka reduces the image to what you ask: up to 1600 dpi is
+the fastest, above 3200 takes about three times longer than 3200 and shows
+little more detail. The infrared pass is always read at 3200 dpi, so with
+it a lower resolution is not faster. Take the document mat out of the lid.
+
+> The V600's motor is driven by plenka itself, and this is new: stay by the
+> scanner, and switch it off at any unusual noise.

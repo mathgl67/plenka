@@ -48,7 +48,7 @@ Retire les poussières d'un positif TIFF en gris, avec les mêmes options
 plenka recipes
 ```
 
-Montre où est votre fichier de [recettes](export.md#recettes), et liste
+Montre où est votre fichier de [recettes](exporting.md#recettes), et liste
 les recettes : nom, dossier, ce qu'elles écrivent, et celles exportées par
 défaut.
 

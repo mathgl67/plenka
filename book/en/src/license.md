@@ -8,3 +8,9 @@ under the same license, and checked against USB captures.
 
 The sources, releases and issue tracker are on
 [GitHub](https://github.com/mathgl67/plenka).
+
+## The photographs
+
+The photographs in this guide, screenshots included, are © mathgl67, all
+rights reserved. They are reproduced here with the guide only: the LGPL
+does not cover them.

@@ -1,7 +1,20 @@
-# Planche contact
+# Faire une planche contact
 
 Une planche contact est une page A4 du rouleau, en PDF, à imprimer et à
 ranger avec les négatifs.
+
+![Une planche contact](images/contact-sheet.webp)
+*Le haut d'une planche : deux bandes de trois vues 6x6.*
+
+## Dans l'interface
+
+1. Remplissez l'onglet **Informations** (<kbd>Ctrl</kbd>+<kbd>I</kbd>) :
+   numéro, film, appareil, développement… C'est imprimé en haut de la
+   planche, et la note d'une vue sous la vue.
+2. Dans l'onglet **Export**, cochez **Faire une planche contact**.
+3. Exportez. La planche est écrite à la racine du dossier du rouleau.
+
+## En ligne de commande
 
 ```sh
 plenka convert rouleau1/ --contact rouleau1/planche.pdf

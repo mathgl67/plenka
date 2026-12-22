@@ -1,6 +1,8 @@
 # Dépannage
 
-## Le scanner ne répond pas
+## Le scanner
+
+### Le scanner ne répond pas
 
 Une numérisation interrompue par <kbd>Ctrl</kbd>+<kbd>C</kbd>, ou un autre
 programme (VueScan, Epson Scan), peut laisser le scanner au milieu d'un
@@ -15,7 +17,7 @@ scanner, et réinitialise le port USB si cela ne suffit pas.
   <kbd>Ctrl</kbd>+<kbd>C</kbd> laisse ses chariots hors de leur place.
   plenka demande alors d'éteindre et de rallumer le scanner.
 
-## macOS : « could not open interface for exclusive access »
+### macOS : « could not open interface for exclusive access »
 
 L'erreur finit par `(error 0xe00002c5)` : un autre programme du Mac a le
 scanner ouvert, et macOS ne laisse qu'un programme à la fois s'en servir.
@@ -39,7 +41,7 @@ Pour voir lesquels tournent, dans le Terminal :
 ps aux | grep -i -E 'epson|vuescan|plenka|image ?capture' | grep -v grep
 ```
 
-## Le scanner n'apparaît pas
+### Le scanner n'apparaît pas
 
 - **Linux** : la règle udev manque, ou le scanner n'a pas été rebranché
   après son installation. Voir [Installation](install.md#linux).
@@ -52,7 +54,7 @@ ps aux | grep -i -E 'epson|vuescan|plenka|image ?capture' | grep -v grep
 - `unknown` après l'identifiant : plenka ne connaît pas encore ce
   modèle. Voir [Faire prendre en charge votre scanner](new-scanner.md).
 
-## Le nettoyage infrarouge est refusé
+### Le nettoyage infrarouge est refusé
 
 Le film N&B argentique bloque l'infrarouge : le Digital ICE ne peut pas y
 voir les poussières, et `--ice` est refusé en N&B avant même de toucher au
@@ -64,7 +66,9 @@ comme négatifs couleur avec nettoyage infrarouge, et baissez la
 Il n'y a pas non plus de passe infrarouge pour le film sur la vitre :
 l'infrarouge du scanner ne fonctionne que dans la zone des porte-films.
 
-## Des vues sont manquées ou mal coupées
+## Les vues
+
+### Des vues sont manquées ou mal coupées
 
 - Donnez le format du film (**Format**, `--frame-size`) : les vues qui se
   touchent sont séparées et les vues vides gardées.
@@ -73,8 +77,49 @@ l'infrarouge du scanner ne fonctionne que dans la zone des porte-films.
 - Après la numérisation, la vue **Négatif** montre où est tombé le
   recadrage ; faites glisser le contour pour régler l'image à la main.
 
-## Beaucoup de vues sont poussiéreuses
+### Beaucoup de vues sont poussiéreuses
 
 Nettoyez les bandes (soufflette, brosse antistatique), nettoyez le
 porte-film (ceux d'Epson ramassent la poussière), et numérisez à nouveau
 les vues poussiéreuses : `scan-frames` affiche la commande pour chacune.
+
+### Une vue est marquée « floue ? »
+
+Elle a moins de détails fins que les autres vues du rouleau. Un ciel ou un
+mur uni aussi : regardez-la à 100 %. Si elle est vraiment floue, le film
+était peut-être courbé dans le porte-film : aplatissez-le, et numérisez la
+vue à nouveau.
+
+## Les positifs
+
+### Trop sombre, ou trop clair
+
+Le rouleau entier : bougez **Exposition**. Une vue parmi les autres :
+donnez-lui la sienne ([Régler l'exposition](tone.md)). Une scène sombre
+reste sombre exprès : voir [Pourquoi une vue reste
+sombre](conversion.md#pourquoi-une-vue-reste-sombre).
+
+Si toutes les vues sont fausses, vérifiez **Film** dans les réglages : une
+diapositive convertie en négatif sort inversée.
+
+### Une dominante de couleur
+
+Servez-vous de l'[anneau](color.md#une-dominante--lanneau), ou prenez avec
+la pipette quelque chose qui devrait être blanc. Si le rouleau mêle des
+films différents, cochez **Chaque vue seule** (**Avancé**) : ils n'ont pas
+la même base.
+
+### Des taches blanches que l'infrarouge laisse
+
+L'émulsion est écaillée à cet endroit : voir [ce que voit le nettoyage
+infrarouge](infrared.md#ce-qui-ne-lest-pas).
+
+### Les couleurs sont pâles dans un autre logiciel
+
+Le fichier est peut-être en Adobe RGB ou en ProPhoto, et le logiciel ignore
+son profil. Exportez en sRGB pour le web et les visionneuses simples.
+
+### Le DNG paraît trop sombre
+
+Son exposition est notée à côté de l'image, et certains outils l'ignorent :
+voir [DNG](output-formats.md#dng).

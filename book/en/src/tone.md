@@ -1,0 +1,98 @@
+# Set the exposure and the contrast
+
+Work on the **whole roll** first: the frames were analysed together, and
+one setting usually suits them all. Then give a frame its own settings when
+it needs them: double-click it.
+
+## By the sliders
+
+1. **Exposure**: automatic by default. Moving the slider sets it by hand,
+   in stops; tick **auto** to go back.
+2. **Contrast**: more or less, around middle gray.
+3. **Local tone**: opens the shadows and holds the skies, as a printer
+   dodges and burns.
+4. **Clarity**: brings out texture, bark or clouds, without a halo.
+
+![Local tone at 0, 0.5 and 1](images/local-tone.webp)
+*Local tone at 0, at 0.5 (the default) and at 1: the sky and the dome come back.*
+
+The histogram at the top of the panel shows what is clipped. To see what a
+change did, **Compare** (<kbd>C</kbd>):
+
+![Before and after](images/compare.webp)
+*Compare: more contrast. Before on the left, after on the right.*
+
+## By eye: the ring
+
+You know what you want when you see it? **Ring** (<kbd>G</kbd>), then
+**Tone**, shows the frame among eight variants: lighter on top, darker
+below, less contrast on the left, more on the right. Click the best one,
+and the ring starts again around it.
+
+![The ring in tone](images/ring-tone.webp)
+*The ring in tone: exposure up and down, contrast left and right.*
+
+Its **step** (0.1, 0.2 or 0.4) moves the exposure by that many stops and
+the contrast by as much. A click sets **Exposure** and **Contrast**: the
+whole roll's, or the frame's when **Frame N** is chosen in the settings or
+the frame has its own; the roll's automatic exposure then becomes a set
+one.
+
+## Black and white points: the pipette
+
+A negative's black and white points (in the settings' **Tone** group) are
+**auto** by default: measured on the roll, a small share of its pixels
+clipped (**Black clip %**, **White clip %**). Untick **auto** to set them:
+the values measured stay, as densities of the film above its base (R, G, B
+for color), and can be dragged. The slider above them moves every channel
+alike (their balance, the color a pick made neutral, stays), as do the
+mouse wheel over it and <kbd>Page Up</kbd>/<kbd>Page Down</kbd> once its
+name is clicked; moved while **auto**, it sets the point.
+
+**Pick** takes up the pipette: the frame view opens on the positive (the
+selected frame, else the first) and waits for a click. Click what should
+be black (a deep shadow), or white (a highlight with no detail, a white
+wall): the film's densities there, over 0.3 mm, become the point, of the
+whole roll or of the frame when **Frame N** is chosen. On color film, the
+point is also made neutral: a gray wall picked as white comes out without
+a cast. <kbd>Escape</kbd> puts the pipette down.
+
+A white point set is white: the automatic exposure is then 0 (the point
+picked just under white, the shoulder above it). **Exposure** still moves
+it.
+
+![The curve and the pipette](images/curve-pick.webp)
+*A curve on the roll, its histogram behind; the pipette waiting for a click on what should be black.*
+
+## The curve
+
+**Curve** (in **Tone**) changes the positive's gray levels: across, the
+level as it was; up, as it becomes; the roll's histogram (or the frame's)
+behind. Click to add a point, drag it; double-click or right-click a point
+to remove it. The ends move up and down: lift the left one for gray
+blacks, lower the right one for dimmer whites. An S (a point lowered in
+the shadows, one raised in the highlights) gives more contrast. It acts on
+the luminance: colors keep their hue, and a bright color is held in rather
+than clipped. The round arrow at the end of its row takes it away. The
+graph is as wide as the panel; **Preset** and **Save…** are under it.
+
+**Preset** starts from a classic curve: Linear, Low contrast, Medium
+contrast, Strong contrast, Matte (gray blacks, dimmer whites), Brighter,
+Darker, Open shadows; then your own. It shows which one the curve is, or
+"custom" once moved. **Save…** keeps the curve under a name of yours, for
+any roll; **Remove** forgets the one shown. Your curves are kept in your
+configuration folder (`curves.toml` next to
+[`recipes.toml`](recipes-file.md)); a roll keeps the points of the one chosen, not
+its name, so it renders the same on another computer.
+
+![The curves to choose from](images/curve-presets.webp)
+*The classic curves, then the user's.*
+
+## At the command line
+
+```sh
+plenka convert 2026-014/ --exposure 0.5 --contrast 0.2 --local 0.7
+plenka convert 2026-014/ --curve medium-contrast
+```
+
+The values and their defaults are in [Tone](converting.md#tone).

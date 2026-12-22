@@ -1,0 +1,53 @@
+# Scanners pris en charge
+
+plenka est testé sur l'**Epson Perfection V850 Pro**, avec ses
+porte-films.
+
+| Scanner | ID USB | État |
+|---|---|---|
+| Perfection V850 Pro | `04b8:0151` | testé |
+| Perfection V800 Photo | `04b8:0151` | le même scanner que le V850 pour le logiciel ; devrait fonctionner tel quel |
+| Perfection V700 Photo / V750 Pro | `04b8:012c` | testé sur un V700 par un utilisateur : diapositives et négatifs couleur, infrarouge compris ; le V750 Pro a le même ID |
+| Perfection V600 Photo | `04b8:013a` | expérimental : film dans le porte-film ; négatifs couleur avec infrarouge et N&B essayés sur un scanner ; voir [son micrologiciel](#le-perfection-v600) |
+| Perfection 4990 Photo, 4870 Photo, GT-X970 | `04b8:012a`, `0128`, `0135` | non testés : les mêmes commandes que le V850 (FS, Digital ICE) ; le film sur la vitre seulement si le scanner annonce une seconde zone de film (c'est le cas du 4990) |
+| Expression 1680 / 1680 Pro | `04b8:010e` | non testé ; plus ancien que le V850 : s'il n'a pas les commandes FS, `plenka info` le dit et donne son niveau ESC/I ; sans infrarouge |
+| Expression 10000XL, 11000XL, 12000XL | `04b8:0129`, `014b`, `015b` | non testés : les mêmes commandes que le V850 ; le film avec l'unité de transparence en option, sans infrarouge |
+
+D'autres modèles Epson sont connus du code (`plenka models`) mais non
+testés. Si vous en avez un, un retour est le bienvenu : la
+sortie de `plenka info` et de `plenka scan-frames --dry-run` est un bon
+début. Un modèle que plenka ne connaît pas du tout peut être ajouté à
+partir d'enregistrements du programme d'Epson : voir
+[Faire prendre en charge votre scanner](new-scanner.md).
+
+## Le Perfection V600
+
+Le V600 oublie son micrologiciel quand on l'éteint : c'est le programme
+qui numérise qui le lui envoie. Il appartient à Epson, plenka ne le
+fournit donc pas. Donnez-le une fois :
+
+```sh
+plenka dev v600 --firmware v600-firmware.bin
+```
+
+plenka vérifie le fichier, le garde dans son dossier de configuration
+(`~/.config/plenka/` sous Linux) et l'envoie ensuite tout seul, depuis
+l'interface aussi. Le seul moyen connu d'avoir ce fichier est de l'extraire
+d'une capture USB de VueScan ou d'Epson Scan commencée scanner tout juste
+allumé : `captures/usbseq.py --firmware`, dans les sources, le fait.
+
+Ce qui marche avec le V600 pour l'instant : le film dans le porte-film, à
+toute résolution jusqu'à 6400 dpi ; les négatifs couleur avec ou sans
+infrarouge, les diapositives et le N&B. Essayés sur un scanner : les négatifs
+couleur avec infrarouge et le N&B, à 2400 et 3200 dpi, dans les porte-films
+35 mm et 120, depuis l'interface aussi. Les diapositives, 1600 et 6400 dpi
+n'ont été vérifiés que sur des captures USB d'Epson Scan. Les documents sur
+la vitre (numérisation en réflexion) ne sont pas encore pris en charge. Le scanner lit à 1600, 3200 ou 6400 dpi et plenka réduit
+l'image à ce que vous demandez : jusqu'à 1600 dpi c'est le plus rapide,
+au-dessus de 3200 c'est environ trois fois plus long qu'à 3200 pour peu de
+détail en plus. L'infrarouge est toujours lu à 3200 dpi : avec lui, une
+résolution plus basse n'est pas plus rapide. Retirez le fond blanc du
+couvercle.
+
+> plenka commande lui-même le moteur du V600, et c'est nouveau : restez à
+> côté du scanner, et éteignez-le au moindre bruit inhabituel.

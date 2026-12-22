@@ -3,8 +3,8 @@
 Un rouleau s'ouvre sur la table lumineuse : toutes les vues du rouleau,
 rendues comme l'export les écrira.
 
-![La table lumineuse pendant la mesure des vues](images/1-measuring.png)
-*À l'ouverture du rouleau, chaque vue apparaît une fois mesurée (capture en anglais).*
+![La table lumineuse](images/light-table.webp)
+*Chaque vue sur son passe-partout gris moyen, son numéro et ses marques au-dessus.*
 
 Chaque vue apparaît une fois mesurée, d'abord sur sa propre analyse
 (atténuée), puis sur celle du rouleau une fois toutes mesurées. Les vues
@@ -17,7 +17,7 @@ visibles sont rendues en premier.
 - **Supprimer la vue…** (clic droit, ou <kbd>Suppr</kbd> sur la vue
   sélectionnée) retire une vue du rouleau, après confirmation : son scan et
   sa passe infrarouge vont à la corbeille du système, ses réglages propres
-  et ses informations sont retirés (l'[historique](information.md#historique)
+  et ses informations sont retirés (l'[historique](history.md#les-versions-précédentes)
   du rouleau les garde). Les positifs déjà exportés restent. Pas pendant
   une mesure, un export ou un scan.
 - <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+molette, ou **Taille** dans la
@@ -51,8 +51,8 @@ que vous changez s'applique à ses 6 vues » (avec les vues qui ont des
 réglages propres), ou ambre, « Vue 2 seule », le panneau teinté d'ambre
 lui aussi.
 
-![Les réglages propres d'une vue](images/12-fr-frame-help.png)
-*La vue 2 avec sa propre exposition : le réglage coché est celui de la vue, les autres montrent la valeur du rouleau en grisé. Par-dessus, l'aide du clavier (F1).*
+![Les réglages propres d'une vue](images/frame-settings.webp)
+*La vue 2 avec sa propre exposition : le réglage coché est celui de la vue, les autres montrent la valeur du rouleau en grisé.*
 
 Sur une vue, chaque réglage montre en grisé la valeur du rouleau. Le
 changer (ou le cocher) donne à la vue sa propre valeur ; le décocher
@@ -85,7 +85,7 @@ auquel ils s'appliquent (couleur, N&B, scans avec passe infrarouge).
 
 | Groupe | Réglages |
 |---|---|
-| **Ton** | Exposition (auto ou en diaphs), Point noir et Point blanc (négatifs : auto, ou réglés ; voir [la vue d'une image](frame-view.md#points-noir-et-blanc--la-pipette)), Contraste, Courbe (voir [la vue d'une image](frame-view.md#la-courbe)), Ton local, Clarté, Épaule, Garder la teinte (couleur) |
+| **Ton** | Exposition (auto ou en diaphs), Point noir et Point blanc (négatifs : auto, ou réglés ; voir [la pipette](tone.md#points-noir-et-blanc--la-pipette)), Contraste, Courbe (voir [la courbe](tone.md#la-courbe)), Ton local, Clarté, Épaule, Garder la teinte (couleur) |
 | **Couleur** | Saturation, Vibrance, Restaurer les couleurs délavées, Balance (R, G, B en diaphs) |
 | **Géométrie** | Rotation, Miroir, Recadrage, Redresser, Format de vue |
 | **Détail** | Déflouter, Netteté, Grain, Bruit couleur |

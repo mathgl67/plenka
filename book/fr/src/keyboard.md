@@ -4,7 +4,7 @@ Quelques touches font l'essentiel du travail sur un rouleau ; **?** dans
 la barre du haut (ou <kbd>F1</kbd>) les liste toutes. Elles agissent sauf
 pendant la saisie d'un texte.
 
-![L'aide du clavier](images/12-fr-frame-help.png)
+![L'aide du clavier](images/help.webp)
 *F1 : les touches, dans la fenêtre.*
 
 ## Le rouleau

@@ -6,29 +6,51 @@
 
 - [Installing](install.md)
 - [Your first roll](quick-start.md)
+- [The same at the command line](first-roll-cli.md)
 
-# The interface
+# How to
 
-- [Overview](interface.md)
-- [Scanning a roll](scan-screen.md)
+- [Scan a whole roll, in any format](scan-rolls.md)
+- [Remove dust and scratches](dust.md)
+- [Set the exposure and the contrast](tone.md)
+- [Set the color](color.md)
+- [Set the sharpness and the grain](sharpness.md)
+- [Crop, straighten and turn](crop.md)
+- [Work with black and white](black-and-white.md)
+- [Work with slides](slides.md)
+- [Export the positives](exporting.md)
+- [Make a contact sheet](contact-sheet.md)
+- [Undo, and go back to an earlier version](history.md)
+
+# Understanding
+
+- [From negative to positive](conversion.md)
+- [What infrared cleaning sees](infrared.md)
+- [Speed](performance.md)
+
+# Reference: the interface
+
+- [The window](interface.md)
+- [The Scan screen](scan-screen.md)
 - [The light table](light-table.md)
 - [The frame view](frame-view.md)
-- [Roll information and history](information.md)
-- [Exporting](export.md)
+- [The Information tab](information.md)
+- [The Export tab](export.md)
 - [Keyboard and mouse](keyboard.md)
 
-# The command line
+# Reference: commands and files
 
-- [Scanning: scan-frames](scanning.md)
-- [Converting: convert](converting.md)
-- [Output formats](output-formats.md)
+- [plenka scan-frames](scanning.md)
+- [plenka convert](converting.md)
 - [Other commands](other-commands.md)
+- [plenka.toml: the roll's settings](settings-file.md)
+- [roll.toml: the roll's information](roll-information.md)
+- [recipes.toml: the export recipes](recipes-file.md)
+- [Output formats](output-formats.md)
 
-# Reference
+# Help
 
-- [The settings file: plenka.toml](settings-file.md)
-- [Roll information: roll.toml](roll-information.md)
-- [Contact sheet](contact-sheet.md)
+- [Supported scanners](scanners.md)
 - [Troubleshooting](troubleshooting.md)
 - [Getting your scanner supported](new-scanner.md)
 - [License](license.md)

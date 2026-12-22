@@ -1,52 +1,68 @@
 # Your first roll
 
-Put the strips in the holder, the holder on the glass, the scanner on, and
-nothing else using it (quit VueScan or Epson Scan).
+From the strips to the files, with the interface. To do it from a terminal,
+see [the same at the command line](first-roll-cli.md).
 
-## With the interface
+## 1. Load the film
 
-1. Start `plenka-gui` without a folder: it opens on **Scan**.
-2. **Open a roll…** then **Browse…**, at the top left, to choose or create the roll's folder, for
-   example `2026-014/`: the scans go to the roll open.
-3. Set **Film** (color negative, B&W negative or slide), **Format** (`135`,
-   `6x7`… or `auto`), the **Resolution**, and **Infrared cleaning** for
-   color film.
-4. **Preview**: the holder is scanned at 100 dpi and the frames found are
-   drawn on it, numbered. Fix them by hand if needed.
-5. **Scan N frames**. The roll opens on the light table, and each frame
-   appears as soon as it is scanned.
-6. Adjust the roll's settings on the right, a frame's own if one needs it,
-   then **Export positives**: they are written to `2026-014/tiff/`, or the
-   folders of the [recipes](export.md#recipes) ticked.
+Put the strips in the holder and the holder on the glass. Switch the
+scanner on, and quit whatever else could use it (VueScan, Epson Scan).
+
+## 2. Choose the roll's folder
+
+Start `plenka-gui`: without a folder, it opens on the **Scan** screen. At
+the top left, **Open a roll…** then **Browse…** chooses or creates the
+roll's folder, `2026-014` for example. One roll is one folder: its scans,
+settings and positives all go there.
+
+## 3. Preview
+
+![The Scan screen after a preview](images/scan.webp)
+*A holder of 6x6 black and white negatives: three frames found.*
+
+1. Set **Film** (color negative, B&W negative or slide), **Format** (`135`,
+   `6x7`… or `auto`) and **Resolution**. For color film, tick **Infrared
+   cleaning**.
+2. Click **Preview**. The holder is scanned quickly, and the frames found
+   are drawn on it, numbered.
+3. Check them. A frame is wrong? Drag its edges, or draw the one that was
+   missed.
+
+## 4. Scan
+
+Click **Scan N frames**. The roll opens on the light table, and each frame
+appears there as soon as it is scanned.
+
+![The light table of a roll](images/light-table.webp)
+*The light table: the roll's frames, and its settings on the right.*
 
 More strips than the holder takes? Load the next ones and go back to
 **Scan**: the next batch is numbered on from the frames already there.
 
-## With the command line
+## 5. Adjust
 
-```sh
-# Color negatives, with infrared cleaning
-plenka scan-frames --film color --ice -o 2026-014/
+What you change on the right applies to the **whole roll**. Start with
+**Exposure** and **Contrast**. When one frame needs something else,
+double-click it: it opens large, and the settings are now its own.
 
-# Next strips of the same roll: numbered on from the first batch
-plenka scan-frames --film color --ice -o 2026-014/ --convert --contact-sheet
-```
+![The frame view](images/frame.webp)
+*One frame, large: what you change here is for this frame only.*
 
-`--convert` on the last batch converts the whole roll at once (convert at
-the end only, so the roll is analysed together). The positives are written
-by the roll's [recipes](export.md#recipes), to `2026-014/tiff/` by default,
-as `2026-014-01.tiff`… (after the roll's number, see
-[Names](export.md#names)).
+There is nothing to save: the settings are written as you go, and the scans
+are never changed.
 
-Other films:
+## 6. Export
 
-```sh
-plenka scan-frames --film bw --convert --dust -o roll2/   # B&W, dust removed
-plenka scan-frames --film slide --convert -o slides/      # slides
-```
+Click **Export positives**. The files go to `2026-014/tiff/`: 16-bit TIFFs
+at full size. For JPEGs, tick `jpeg` in the **Export** tab first.
 
-## Later
+## And then
 
-The raw scans keep everything. Open the folder again with
-`plenka-gui 2026-014/`, change the settings and export again, or run
-`plenka convert` on the scans: see [Converting](converting.md).
+- Dust left? [Remove dust and scratches](dust.md).
+- A cast, or dull colors? [Set the color](color.md).
+- A horizon that leans? [Crop, straighten and turn](crop.md).
+- Something to print and file with the negatives? [Make a contact
+  sheet](contact-sheet.md).
+
+The scans keep everything: open the folder again any day, change the
+settings, and export again.

@@ -43,7 +43,7 @@ A frame may set how it is rendered: `exposure`, `shoulder`, `preserve-hue`,
 rest (the roll's analysis, the outputs) is the roll's, and so are
 `frame-size` and `film`.
 
-`export` names the roll's [recipes](export.md#recipes). `format`,
+`export` names the roll's [recipes](exporting.md#recipes). `format`,
 `resize`, `extra`, `color-space`, `output-depth`, `compression` and
 `jpeg-quality` only apply to `plenka convert -o`: the export takes them
 from its recipes.
@@ -60,4 +60,4 @@ conversion with its place in the file.
 ## History
 
 The interface keeps earlier versions of the file in `.plenka/history/`:
-see [History](information.md#history).
+see [History](history.md#earlier-versions).

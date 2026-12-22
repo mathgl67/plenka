@@ -1,0 +1,46 @@
+# Travailler en noir et blanc
+
+![Trois vues en noir et blanc](images/black-and-white.webp)
+*Deux vues 6x7 et une 6x6, converties par plenka.*
+
+## Numériser
+
+Réglez **Film** sur Négatif N&B, ou donnez `--film bw`. Le **Nettoyage
+infrarouge** ne s'applique pas : l'argent de l'image bloque l'infrarouge, et
+plenka le refuse avant même de toucher au scanner.
+
+```sh
+plenka scan-frames --film bw -o 2026-015/
+```
+
+## Convertir
+
+Les réglages sont ceux de la couleur, sans ceux des couleurs. Ce qui compte
+d'ordinaire :
+
+- **Contraste**, ou une [courbe](tone.md#la-courbe) : le rendu automatique
+  est plutôt doux, pour garder tous les tons ;
+- **Clarté**, pour la matière ;
+- **Grain**, pour [l'adoucir](sharpness.md#le-grain) ;
+- **Gamma du film** (**Avancé**), si le développement a été poussé ou
+  retenu : une valeur plus haute pour un développement contrasté, afin que
+  le positif soit plus doux.
+
+```sh
+plenka convert 2026-015/ --contrast 0.3 --clarity 0.1
+```
+
+## Les poussières
+
+Sans infrarouge, elles se voient davantage. Nettoyez bien le film, puis
+essayez [Poussières](dust.md#noir-et-blanc--les-points-de-poussière), et
+regardez le résultat à 100 %.
+
+## Les films sans argent
+
+Le film N&B argentique bloque l'infrarouge : le Digital ICE ne peut pas y
+voir les poussières, et `--ice` est refusé en N&B avant même de toucher au
+scanner. Utilisez plutôt **Poussières** (`--dust`). Les films N&B
+chromogènes (Ilford XP2 et semblables) n'ont pas d'argent : numérisez-les
+comme négatifs couleur avec nettoyage infrarouge, et baissez la
+**Saturation** à -1 pour un positif gris.

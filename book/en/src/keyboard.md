@@ -3,7 +3,7 @@
 A few keys do most of the work on a roll; **?** in the top bar (or
 <kbd>F1</kbd>) lists them all. They act unless text is being typed.
 
-![The keyboard help](images/8b-help.png)
+![The keyboard help](images/help.webp)
 *F1: the keys, in the window.*
 
 ## The roll

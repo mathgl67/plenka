@@ -19,3 +19,29 @@ site-url = "/plenka/en/"
 
 [output.html.search]
 enable = true
+
+# Sections moved to another page: links to them still work.
+[output.html.redirect]
+"/introduction.html#scanners" = "scanners.html"
+"/install.html#the-perfection-v600s-firmware" = "scanners.html#the-perfection-v600"
+"/quick-start.html#with-the-command-line" = "first-roll-cli.html"
+"/interface.html#graphics-acceleration" = "performance.html#the-graphics-card"
+"/frame-view.html#ring-the-color-by-eye" = "color.html#a-cast-the-ring"
+"/frame-view.html#black-and-white-points-the-pipette" = "tone.html#black-and-white-points-the-pipette"
+"/frame-view.html#the-curve" = "tone.html#the-curve"
+"/frame-view.html#negative-the-crop-by-hand" = "crop.html#see-where-the-automatic-crop-fell"
+"/frame-view.html#crop-on-the-positive-to-a-ratio" = "crop.html#crop-to-a-ratio"
+"/frame-view.html#turning-the-picture" = "crop.html#level-a-horizon"
+"/information.html#undo" = "history.html#undo"
+"/information.html#history" = "history.html#earlier-versions"
+"/information.html#recompute" = "history.html#measure-everything-again"
+"/export.html#recipes" = "exporting.html#recipes"
+"/export.html#names" = "exporting.html#names"
+"/scanning.html#a-roll-in-several-batches" = "scan-rolls.html#a-roll-longer-than-the-holder"
+"/scanning.html#frame-size" = "scan-rolls.html#frames-that-touch-blank-frames"
+"/scanning.html#film-on-the-glass" = "scan-rolls.html#film-on-the-glass"
+"/scanning.html#focus" = "scan-rolls.html#focus"
+"/converting.html#one-roll-one-rendering" = "conversion.html#one-roll-one-rendering"
+"/converting.html#slides" = "slides.html"
+"/converting.html#faded-colors" = "color.html#faded-film"
+"/converting.html#turning-the-frames" = "crop.html#turn-a-frame"

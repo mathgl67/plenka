@@ -1,4 +1,4 @@
-# Scanning a roll
+# The Scan screen
 
 **Scan** scans the film in the holder, as
 [`plenka scan-frames`](scanning.md) does, into the roll open, which shows
@@ -6,8 +6,8 @@ the frames on the light table as they come in. For a new roll, open its
 folder first: the roll's menu at the top left (**Open a roll…**) chooses or creates it. The screen
 shows the scans' names and the frame this batch starts at.
 
-![The Scan screen after a preview](images/9-scan.png)
-*The Scan screen: the holder's preview with the frames found, and the scan's settings.*
+![The Scan screen after a preview](images/scan.webp)
+*The holder's preview with the frames found, and the scan's settings.*
 
 ## Settings
 
@@ -15,7 +15,7 @@ shows the scans' names and the frame this batch starts at.
 |---|---|
 | **Film** | color negative, B&W negative or slide |
 | **Film on** | **Holder**, or **Glass** for 8x10 and other sheets laid on the glass (focused on the glass, no infrared cleaning) |
-| **Format** | the film's frame format (`135`, `half`, `645`, `6x7`, `4x5`…) or `auto`: see [frame sizes](scanning.md#frame-size) |
+| **Format** | the film's frame format (`135`, `half`, `645`, `6x7`, `4x5`…) or `auto`: see [frame sizes](scan-rolls.md#frames-that-touch-blank-frames) |
 | **Resolution** | of the frame scans; 2400 dpi by default. Choose one in the list, or **Custom…** to type any other |
 | **Preview at** | the preview's resolution: finer to place frames by hand, slower |
 | **Multisampling** | each line read several times and averaged: less noise in dense areas, as many times slower |

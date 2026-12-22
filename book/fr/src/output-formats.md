@@ -6,7 +6,7 @@
 | **JPEG** | 8 bits, avec les mêmes profils ICC ; qualité `--jpeg-quality` (92) |
 | **DNG** | DNG linéaire du positif *avant* la courbe de tons, pour les dérawtiseurs ; compressé sans perte |
 
-Une [recette](export.md#recettes) d'export les règle pour ses positifs ;
+Une [recette](exporting.md#recettes) d'export les règle pour ses positifs ;
 les options ci-dessous sont celles de `plenka convert -o`. Chaque positif
 porte les informations du rouleau en XMP : voir [roll.toml](roll-information.md#dans-les-positifs).
 
@@ -32,7 +32,7 @@ prend environ 70 % de sa taille non compressée, un scan N&B 16 bits
 granuleux environ 85 %, une passe infrarouge 8 bits environ 40 %, un
 positif 16 bits environ 80 %, un DNG environ 60 %. `--compression none`
 les écrit sans compression, un peu plus vite ; une
-[recette](export.md#recettes) offre le même choix. Les scans bruts de
+[recette](exporting.md#recettes) offre le même choix. Les scans bruts de
 `scan-frames` et `scan` sont compressés de la même façon, et plenka lit
 les TIFF non compressés, Deflate et LZW.
 

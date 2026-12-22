@@ -1,4 +1,4 @@
-# Converting: convert
+# plenka convert
 
 The linear scans hold everything, so a roll can be converted again at any
 time, without scanning:
@@ -11,7 +11,7 @@ plenka convert roll1/03.tiff -o frame3.jpg
 ```
 
 - A roll's folder stands for its frame scans.
-- Without `-o`, the roll is exported by its [recipes](export.md#recipes)
+- Without `-o`, the roll is exported by its [recipes](exporting.md#recipes)
   (the `export` key of its `plenka.toml`, else the recipes exported by
   default), each into its folder of the roll: `roll1/tiff/`… `--export`
   names the recipes instead; with `-o` too, their folders go there.
@@ -24,71 +24,8 @@ plenka convert roll1/03.tiff -o frame3.jpg
 - The roll's [`plenka.toml`](settings-file.md) is read if it is there:
   the settings made in the interface apply.
 
-## One roll, one rendering
-
-The whole roll is analysed together: film base, color balance, contrast
-and exposure, like prints made at one enlarger setting. Frames of one
-scene then look alike, and a dark frame stays dark. `--per-frame` analyses
-each frame on its own instead (frames of different films, test strips),
-and `--adapt` lets each frame depart a little from the roll.
-
-## Slides
-
-`--film slide` (recorded as `film = "slide"` in `plenka.toml` when the roll
-is scanned as slides, and **Film** in the interface's settings) does not
-invert: the slide's own colors and contrast are kept, and one exposure is
-set for the whole roll. Local tone is then off and the highlight shoulder
-at 0.85, unless you set them; the film base, film gamma, neutral midtones
-and clipping options do nothing.
-
-Scan them as slides too: scanned as color negatives, their skies are
-overexposed and their colors wrong.
-
-> [!NOTE]
-> Slides have been scanned this way on a V700, but their colors have not
-> been compared with a slide on a light table yet. Infrared cleaning may
-> mistake Kodachrome's silver traces for dust: use `--no-ice` if it does.
-
-## Faded colors
-
-The dyes of old color film fade, each at its own pace and not in
-proportion (the dense parts lose more), while a stain rises: old
-Ektachromes turn red or magenta, old negatives lose a layer's contrast.
-`--restore 0..1` (**Restore faded colors** in the interface) matches each
-layer's densities back to the least faded layer's (green on a negative),
-measured over the near-gray pixels of the whole roll, so strongly colored
-subjects do not vote. A faded negative also gets back the contrast it
-lost, and the colors are made livelier as much as the film faded. Each
-slide is restored half on its own (slides fade by how long each was
-projected), half as the roll. `1` goes the whole way, `0` (the default)
-leaves the rendering as it was.
-
-On film that did not fade it acts as a strong gray balance over the roll:
-a roll that mixes warm interiors with daylight comes out cooler in
-daylight. Keep it for faded film.
-
-> [!NOTE]
-> Tried on synthetic faded film and on slides scanned with a cast, not yet
-> on a really faded roll: a scan of one is welcome.
-
-## Turning the frames
-
-By default (`--rotate auto`) the positives are turned the way the camera
-was held; `--rotate 0` keeps them as scanned. Each side
-of each frame is measured: how bright the positive is there, how smooth
-(sky, ceilings and walls above, a busier ground below) and, on color film,
-how blue (the sky). A frame takes the side its cues point to, pulled
-towards the side most frames of the roll point to: a roll shot with the
-camera held one way follows it unless a frame clearly says otherwise.
-
-The choices are printed; correct a frame by its number:
-`--rotate auto,10=270`. A list gives one angle per frame, the last one
-repeating: `--rotate 180,180,90`.
-
-> [!NOTE]
-> On the sample rolls it is right on 47 of 52 frames. A portrait among
-> many landscapes is often missed: one frame must say more than the whole
-> roll.
+What the conversion does, step by step, is in [From negative to
+positive](conversion.md).
 
 ## Options
 
@@ -122,7 +59,7 @@ Every option below is also a setting of the interface and a key of
 | `--saturation -1..1` | 0 | saturation: the colors' chroma scaled in a perceptual space (Oklab), hue and luminance kept; `-1` gives gray, `1` doubles the chroma. A color made more vivid than the output space holds is brought to its edge with its hue |
 | `--vibrance -1..1` | 0 | saturation of the muted colors only: skin and foliage gain, vivid colors are left as they are |
 | `--balance r,g,b` | 0,0,0 | correction in stops on top of the automatic balance: `0,-0.15,0` removes a green cast, `+0.1,0,-0.1` warms |
-| `--restore 0..1` | 0 | restore the colors of faded film: see [Faded colors](#faded-colors) |
+| `--restore 0..1` | 0 | restore the colors of faded film: see [Faded colors](color.md#faded-film) |
 | `--neutral-mids 0..1` | 1 | make the near-gray midtones neutral by adjusting each channel's contrast (removes midtone casts; strongly colored subjects do not count); `0` uses the density ranges only |
 | `--color-space` | srgb | `srgb`, `adobe-rgb` or `prophoto`: see [Output formats](output-formats.md#color-spaces) |
 
@@ -135,7 +72,7 @@ Every option below is also a setting of the interface and a key of
 | `--ratio` | free | the picture's proportions, long side to short: a film format (`135`, `645`, `6x6`, `6x7`, `4x5`…), `W:H` (`3:2`, `7:5`, `2.35:1`) or a number; turned as the picture is, which is cut to it about its center (found or set by hand); `free` keeps it as it is. A frame may have its own, `free` included |
 | `--angle` | 0 | turn the picture by a few degrees, -45 to 45, clockwise positive as the positive is seen (a horizon made level). The picture, found or set by hand, is cut from the scan turned so, shrunk about its center until no corner shows what is outside it (the holder, or beyond the scan for a picture set by hand). Usually a frame's setting |
 | `--deskew auto\|none` | auto | straighten each frame before the crop, from the picture's edges against the clear film (at most 3°; about 1.5 s a frame) |
-| `--rotate` | auto | clockwise: `0`, `90`, `180`, `270` or `auto`, one per frame, `N=angle` for frame N (see above) |
+| `--rotate` | auto | clockwise: `0`, `90`, `180`, `270` or `auto`, one per frame, `N=angle` for frame N (see [Turn a frame](crop.md#turn-a-frame)) |
 | `--mirror` | | flip left-right first, for film scanned emulsion side up (text reads backwards) |
 | `--frame-size` | | the film's format: the picture size for the crop when the roll has too few frames to measure it |
 
@@ -166,8 +103,8 @@ Every option below is also a setting of the interface and a key of
 
 | Option | Default | |
 |---|---|---|
-| `--name <template>` | `{number}-{frame}` | the positives' names in the output folder (see [Names](export.md#names)) |
-| `--export <recipe>` | the roll's, else the default ones | export by this [recipe](export.md#recipes), into its folder; repeat it for several |
+| `--name <template>` | `{number}-{frame}` | the positives' names in the output folder (see [Names](exporting.md#names)) |
+| `--export <recipe>` | the roll's, else the default ones | export by this [recipe](exporting.md#recipes), into its folder; repeat it for several |
 
 With `-o` and no `--export` only:
 
@@ -183,6 +120,7 @@ With `-o` and no `--export` only:
 
 | Option | Default | |
 |---|---|---|
+| `--film negative\|slide` | the roll's | the film: negatives inverted, slides only exposed (see [Work with slides](slides.md)); by default `film` in `plenka.toml`, else negative |
 | `--settings <file>` | `plenka.toml` | the roll's settings file |
 
 ### Contact sheet

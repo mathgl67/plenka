@@ -1,0 +1,49 @@
+# The guide's photographs
+
+The pictures in `en/src/images/` and `fr/src/images/`, screenshots
+included, show photographs © mathgl67, all rights reserved. They are
+reproduced with the guide only; the LGPL does not cover them. The logo is
+plenka's, under its license.
+
+No one is to be seen in them, not even far away: check at 100% before
+adding one.
+
+## How they are made
+
+| Pictures | From (`captures/film/`) |
+|---|---|
+| screenshots, `negative-positive` | `2026-12-13_portra-160nc-135`: 02, 06, 03 and 08, copied as 01 to 04 |
+| `scan` | `2026-12-14-bw_6x6/preview-10.tiff` |
+| `infrared` | the Portra's 02, a detail of the sky: `--no-ice`, `-ir.tiff`, cleaned |
+| `local-tone` | the 6x6's 04, `--local 0`, `0.5` and `1` |
+| `contact-sheet` | the 6x6's 01, 02, 04, 06, 08 and 10, `--contact-row 3 --contact-turn 0`, the top of the page |
+| `black-and-white` | `2026-12-14_bw_6x7_hp5`: 05 and 09; the 6x6's 10 |
+
+The screenshots come from the `shots` test, which writes to the roll it
+opens: give it a copy, in a folder whose path may be shown.
+
+```sh
+PLENKA_GUI_ROLL=/media/photos/2026-014 PLENKA_GUI_PREVIEW=$PWD/captures/film/2026-12-14-bw_6x6/preview-10.tiff \
+    cargo test --release -p plenka-gui shots -- --ignored
+magick target/plenka-gui-shots/en/frame.png -strip -define webp:use-sharp-yuv=1 -quality 85 book/en/src/images/frame.webp
+```
+
+The roll's `plenka.toml`:
+
+```toml
+black = "0.0002,0.0002,0.0003"
+clarity = 0.15
+contrast = 0.2
+frame-size = "135"
+vibrance = 0.35
+
+[frames.4]
+rotate = "180"
+
+[frames.1]
+picture = "0.90,19.30,23.40,17.55"
+
+[frames.3]
+picture = "0.90,4.80,19.20,28.80"
+rotate = "180"
+```

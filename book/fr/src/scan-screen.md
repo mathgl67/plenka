@@ -1,4 +1,4 @@
-# Numériser un rouleau
+# L'écran Numériser
 
 **Numériser** numérise le film dans le porte-film, comme
 [`plenka scan-frames`](scanning.md), dans le rouleau ouvert, dont la table
@@ -7,8 +7,8 @@ rouleau, ouvrez d'abord son dossier : le menu du rouleau en haut à gauche
 (**Ouvrir un rouleau…**) le choisit ou le crée. L'écran montre le nom des scans et la vue par
 laquelle ce lot commence.
 
-![L'écran Numériser après un aperçu](images/10-fr-scan.png)
-*L'écran Numériser : l'aperçu du porte-film avec les vues trouvées, et les réglages de la numérisation.*
+![L'écran Numériser après un aperçu](images/scan.webp)
+*L'aperçu du porte-film avec les vues trouvées, et les réglages de la numérisation.*
 
 ## Réglages
 
@@ -16,7 +16,7 @@ laquelle ce lot commence.
 |---|---|
 | **Film** | Négatif couleur, Négatif N&B ou Diapositive |
 | **Film sur** | **Porte-film**, ou **Vitre** pour les 8x10 et autres plan-films posés sur la vitre (mise au point sur la vitre, sans nettoyage infrarouge) |
-| **Format** | le format de vue du film (`135`, `half`, `645`, `6x7`, `4x5`…) ou `auto` : voir [format de vue](scanning.md#format-de-vue) |
+| **Format** | le format de vue du film (`135`, `half`, `645`, `6x7`, `4x5`…) ou `auto` : voir [format de vue](scan-rolls.md#vues-qui-se-touchent-vues-vides) |
 | **Résolution** | des vues ; 2400 dpi par défaut. Choisissez-la dans la liste, ou **Personnalisé…** pour en taper une autre |
 | **Aperçu à** | la résolution de l'aperçu : plus fine pour placer les vues à la main, plus lente |
 | **Échantillons** | chaque ligne lue plusieurs fois et moyennée : moins de bruit dans les zones denses, autant de fois plus lent |

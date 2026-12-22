@@ -1,7 +1,20 @@
-# Contact sheet
+# Make a contact sheet
 
 A contact sheet is one A4 page of the roll, in PDF, to print and file with
 the negatives.
+
+![A contact sheet](images/contact-sheet.webp)
+*The top of a sheet: two strips of three 6x6 frames.*
+
+## In the interface
+
+1. Fill in the **Information** tab (<kbd>Ctrl</kbd>+<kbd>I</kbd>): number,
+   film, camera, development… It is printed at the top of the sheet, and a
+   frame's note under the frame.
+2. In the **Export** tab, tick **Make a contact sheet**.
+3. Export. The sheet is written at the root of the roll's folder.
+
+## At the command line
 
 ```sh
 plenka convert roll1/ --contact roll1/sheet.pdf

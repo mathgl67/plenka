@@ -1,4 +1,4 @@
-# Scanning: scan-frames
+# plenka scan-frames
 
 `plenka scan-frames` previews the film holder, finds the frames, and scans
 each one; with `--convert` it also makes the positives.
@@ -18,20 +18,8 @@ plenka scan-frames --film slide --ice --convert -o slides/
 > Start with `--dry-run`: preview and detection only, to check the frames
 > before scanning them.
 
-## A roll in several batches
-
-A roll longer than the holder takes several batches: load the next strips
-and run the same command again. The frames are numbered on from the ones
-already scanned (`--first N` sets the number, rarely needed), and a scan is
-never overwritten. `--convert` on the last batch converts the whole roll at
-once. Convert at the end only, so that the roll is analysed together and
-its contact sheet holds every strip:
-
-```sh
-plenka scan-frames --film color --ice -o 2026-014/     # strips 1-3: frames 1-18
-plenka scan-frames --film color --ice -o 2026-014/     # strips 4-6: frames 19-36
-plenka scan-frames --film color --ice -o 2026-014/ --convert --contact-sheet
-```
+A roll in several batches, the frame sizes and film on the glass are
+explained in [Scan a whole roll](scan-rolls.md).
 
 ## Files written
 
@@ -46,7 +34,7 @@ a folder whose scans have a prefix goes on with it.
 | `preview.tiff`, `preview-frames.tiff` | the preview, and the frames found drawn on it (`preview-NN` for a batch starting at frame NN) |
 | `NN.tiff` | each frame, linear 16-bit: the raw scan to keep |
 | `NN-ir.tiff` | its infrared pass (`--ice`) |
-| `tiff/<number>-NN.tiff` | the positive (`--convert`), in each [recipe](export.md#recipes)'s folder (`--export`, else the default ones); named as [exported](export.md#names) |
+| `tiff/<number>-NN.tiff` | the positive (`--convert`), in each [recipe](exporting.md#recipes)'s folder (`--export`, else the default ones); named as [exported](exporting.md#names) |
 
 ## Options
 
@@ -57,9 +45,9 @@ a folder whose scans have a prefix goes on with it.
 | `--ice` | | Digital ICE: an infrared pass per frame, used by the conversion to remove dust and scratches. Color film and slides only |
 | `--ir-depth 8\|16` | 8 | bits of the infrared pass (8 as Epson Scan, 16 as VueScan); on the V850 both give the same defect mask |
 | `--samples N` | 1 | each line read N times and averaged: the scanner's own noise cut by √N, N times slower. Grain usually dominates, so the gain is small except in very dense areas |
-| `--source holder\|glass` | holder | film in the holders, or laid on the glass (8x10 and other sheets): see below |
+| `--source holder\|glass` | holder | film in the holders, or laid on the glass (8x10 and other sheets): see [Film on the glass](scan-rolls.md#film-on-the-glass) |
 | `--preview-resolution` | 100 | the preview's dpi, a multiple of 100 up to 800, to see the frames better; frames are still found on it reduced to 100 dpi |
-| `--frame-size` | | the film's frame format: see below |
+| `--frame-size` | | the film's frame format: see [Frames that touch](scan-rolls.md#frames-that-touch-blank-frames) |
 | `--margin` | 1 | mm kept around each frame; negative crops inside (`--margin -1`) |
 | `--min-frame` | 15 | shortest frame, mm |
 | `--mode color\|gray` | color | color mode |
@@ -69,47 +57,10 @@ a folder whose scans have a prefix goes on with it.
 | `--dry-run` | | preview and detection only |
 | `--first N` | next | number of this batch's first frame |
 | `--convert` | | also make the positives, as one roll with the earlier batches |
-| `-d VID:PID` | | which scanner, when several are connected |
+| `-d`, `--device VID:PID` | | which scanner, when several are connected |
 
 With `--convert`, every option of [convert](converting.md#options) can be
 given too.
-
-## Frame size
-
-`--frame-size` gives the film's format: `135`, `half`, `xpan`, `645`,
-`6x6`, `6x7`, `6x8`, `6x9`, `6x12`, `6x17`, sheets `4x5`, `5x7`, `8x10`, or
-`LxW` in mm (along the film x across). Detection then:
-
-- splits frames that touch (a dark night shot runs into its neighbour);
-- keeps blank frames between two pictures, so that the numbering follows
-  the film;
-- sets the width across the film to the format's (1 mm more, cameras
-  differ) where the film's edge could not be seen;
-- takes a sheet as one frame.
-
-Without it, a strip with at least three pictures of the same length
-(within 5%) gives its own pitch, and the first two are done with it:
-touching frames split, blank frames kept. The frame list says which frames
-were split or are blank; a blank frame is scanned too, so that the numbers
-follow the film.
-
-With `--convert`, the format also gives the crop its picture size when the
-roll has too few frames to measure it.
-
-## Film on the glass
-
-`--source glass` is for film laid on the glass instead of in a holder:
-8x10 and other sheets, or film no holder takes. The scanner then uses the
-glass' area and focuses on the glass. There is no infrared pass there (the
-scanner's Digital ICE works in the holders' area only), and no holder's
-black level is measured (set `--black` if needed). Detection looks for the
-film as in a holder; if it misses, draw the frame by hand in the interface.
-
-## Focus
-
-The V850 focuses for the holders with `--source holder` (the default of
-`scan-frames`) and on the glass with `--source glass`. There is no manual
-focus: the scanner ignores it.
 
 ## Dusty frames
 

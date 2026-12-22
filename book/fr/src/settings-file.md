@@ -43,7 +43,7 @@ Une vue peut régler son rendu : `exposure`, `shoulder`, `preserve-hue`,
 (l'analyse du rouleau, les sorties) appartient au rouleau, comme
 `frame-size` et `film`.
 
-`export` nomme les [recettes](export.md#recettes) du rouleau. `format`,
+`export` nomme les [recettes](exporting.md#recettes) du rouleau. `format`,
 `resize`, `extra`, `color-space`, `output-depth`, `compression` et
 `jpeg-quality` ne valent que pour `plenka convert -o` : l'export les prend
 de ses recettes.
@@ -60,4 +60,4 @@ arrête la conversion en indiquant sa place dans le fichier.
 ## Historique
 
 L'interface garde les versions précédentes du fichier dans
-`.plenka/history/` : voir [Historique](information.md#historique).
+`.plenka/history/` : voir [Historique](history.md#les-versions-précédentes).

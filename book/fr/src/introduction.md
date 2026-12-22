@@ -7,37 +7,40 @@ un porte-film de négatifs, trouver les vues, les nettoyer à l'infrarouge,
 et faire de tout un rouleau des positifs qui se ressemblent, comme des
 tirages faits au même réglage d'agrandisseur.</p>
 
+![Un négatif couleur, et son positif](images/negative-positive.webp)
+*Kodak Portra 160NC : le scan tel qu'il arrive, et ce qu'en fait plenka.*
+
 plenka parle lui-même au scanner, en USB : il n'a besoin ni de SANE ni du
-pilote d'Epson. Il fonctionne sous Linux, macOS et Windows, en deux
-programmes qui partagent tout :
+pilote d'Epson. Il fonctionne sous Linux, macOS et Windows, et il est testé
+sur l'Epson Perfection V850 Pro. Les [scanners pris en
+charge](scanners.md) ont leur page.
+
+Il se compose de deux programmes qui partagent tout :
 
 - **`plenka-gui`**, l'interface : un écran de numérisation, une table
-  lumineuse du rouleau, une vue de chaque image avec comparaison
-  avant/après, et un export ;
+  lumineuse du rouleau, une vue de chaque image, et un export ;
 - **`plenka`**, la ligne de commande : les mêmes numérisations et
   conversions, pour les scripts et les traitements par lots.
 
-## Scanners
+## Par où commencer
 
-plenka est testé sur l'**Epson Perfection V850 Pro**, avec ses
-porte-films.
+- Pour installer plenka et lui donner le scanner : [Installer](install.md).
+- Pour numériser un premier rouleau, pas à pas : [Votre premier
+  rouleau](quick-start.md), ou [en ligne de commande](first-roll-cli.md).
+- Pour faire une chose précise (poussières, couleur, recadrage, export…) :
+  les **Guides pratiques**, à partir de [Numériser un rouleau
+  entier](scan-rolls.md).
+- Pour savoir pourquoi un positif a cet aspect : [Du négatif au
+  positif](conversion.md).
+- Pour retrouver un bouton, une option ou un fichier : la **Référence**,
+  comme [la fenêtre](interface.md), [`convert`](converting.md),
+  [`plenka.toml`](settings-file.md).
+- Pour vous sortir d'un ennui : [Dépannage](troubleshooting.md).
 
-| Scanner | ID USB | État |
-|---|---|---|
-| Perfection V850 Pro | `04b8:0151` | testé |
-| Perfection V800 Photo | `04b8:0151` | le même scanner que le V850 pour le logiciel ; devrait fonctionner tel quel |
-| Perfection V700 Photo / V750 Pro | `04b8:012c` | testé sur un V700 par un utilisateur : diapositives et négatifs couleur, infrarouge compris ; le V750 Pro a le même ID |
-| Perfection V600 Photo | `04b8:013a` | expérimental : film dans le porte-film ; négatifs couleur avec infrarouge et N&B essayés sur un scanner ; voir [son micrologiciel](install.md#le-micrologiciel-du-perfection-v600) |
-| Perfection 4990 Photo, 4870 Photo, GT-X970 | `04b8:012a`, `0128`, `0135` | non testés : les mêmes commandes que le V850 (FS, Digital ICE) ; le film sur la vitre seulement si le scanner annonce une seconde zone de film (c'est le cas du 4990) |
-| Expression 1680 / 1680 Pro | `04b8:010e` | non testé ; plus ancien que le V850 : s'il n'a pas les commandes FS, `plenka info` le dit et donne son niveau ESC/I ; sans infrarouge |
-| Expression 10000XL, 11000XL, 12000XL | `04b8:0129`, `014b`, `015b` | non testés : les mêmes commandes que le V850 ; le film avec l'unité de transparence en option, sans infrarouge |
-
-D'autres modèles Epson sont connus du code (`plenka models`) mais non
-testés. Si vous en avez un, un retour est le bienvenu : la
-sortie de `plenka info` et de `plenka scan-frames --dry-run` est un bon
-début. Un modèle que plenka ne connaît pas du tout peut être ajouté à
-partir d'enregistrements du programme d'Epson : voir
-[Faire prendre en charge votre scanner](new-scanner.md).
+> [!NOTE]
+> Les options de la ligne de commande et les clés des fichiers
+> `plenka.toml` et `roll.toml` restent en anglais, comme dans le
+> programme.
 
 ## Ce qu'il fait
 
@@ -64,19 +67,3 @@ partir d'enregistrements du programme d'Epson : voir
 
 Les scans bruts sont gardés : toute conversion peut être refaite plus tard,
 avec d'autres réglages, sans numériser à nouveau.
-
-## Organisation de ce guide
-
-- [Premiers pas](install.md) : installer, donner à plenka l'accès au
-  scanner, numériser et convertir un premier rouleau.
-- [L'interface](interface.md) : tout ce que fait `plenka-gui`, écran par
-  écran.
-- [La ligne de commande](scanning.md) : `scan-frames`, `convert` et les
-  autres commandes, avec chaque option.
-- [Référence](settings-file.md) : les fichiers que plenka lit et écrit à
-  côté d'un rouleau, et que faire quand le scanner ne répond pas.
-
-> [!NOTE]
-> Les options de la ligne de commande et les clés des fichiers
-> `plenka.toml` et `roll.toml` restent en anglais, comme dans le
-> programme.

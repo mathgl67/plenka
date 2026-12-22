@@ -4,31 +4,53 @@
 
 # Premiers pas
 
-- [Installation](install.md)
+- [Installer](install.md)
 - [Votre premier rouleau](quick-start.md)
+- [Le même en ligne de commande](first-roll-cli.md)
 
-# L'interface
+# Guides pratiques
 
-- [Vue d'ensemble](interface.md)
-- [Numériser un rouleau](scan-screen.md)
+- [Numériser un rouleau entier, à tout format](scan-rolls.md)
+- [Retirer poussières et rayures](dust.md)
+- [Régler l'exposition et le contraste](tone.md)
+- [Régler la couleur](color.md)
+- [Régler la netteté et le grain](sharpness.md)
+- [Recadrer, redresser et tourner](crop.md)
+- [Travailler en noir et blanc](black-and-white.md)
+- [Travailler des diapositives](slides.md)
+- [Exporter les positifs](exporting.md)
+- [Faire une planche contact](contact-sheet.md)
+- [Annuler, et revenir à une version précédente](history.md)
+
+# Comprendre
+
+- [Du négatif au positif](conversion.md)
+- [Ce que voit le nettoyage infrarouge](infrared.md)
+- [La vitesse](performance.md)
+
+# Référence : l'interface
+
+- [La fenêtre](interface.md)
+- [L'écran Numériser](scan-screen.md)
 - [La table lumineuse](light-table.md)
 - [La vue d'une image](frame-view.md)
-- [Informations et historique](information.md)
-- [Exporter](export.md)
+- [L'onglet Informations](information.md)
+- [L'onglet Export](export.md)
 - [Clavier et souris](keyboard.md)
 
-# La ligne de commande
+# Référence : commandes et fichiers
 
-- [Numériser : scan-frames](scanning.md)
-- [Convertir : convert](converting.md)
-- [Formats de sortie](output-formats.md)
+- [plenka scan-frames](scanning.md)
+- [plenka convert](converting.md)
 - [Autres commandes](other-commands.md)
+- [plenka.toml : les réglages du rouleau](settings-file.md)
+- [roll.toml : les informations du rouleau](roll-information.md)
+- [recipes.toml : les recettes d'export](recipes-file.md)
+- [Formats de sortie](output-formats.md)
 
-# Référence
+# Aide
 
-- [Le fichier de réglages : plenka.toml](settings-file.md)
-- [Informations du rouleau : roll.toml](roll-information.md)
-- [Planche contact](contact-sheet.md)
+- [Scanners pris en charge](scanners.md)
 - [Dépannage](troubleshooting.md)
 - [Faire prendre en charge votre scanner](new-scanner.md)
 - [Licence](license.md)

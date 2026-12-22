@@ -1,4 +1,4 @@
-# Convertir : convert
+# plenka convert
 
 Les scans linéaires gardent tout : un rouleau peut être converti à
 nouveau à tout moment, sans numériser :
@@ -11,7 +11,7 @@ plenka convert rouleau1/03.tiff -o vue3.jpg
 ```
 
 - Le dossier d'un rouleau vaut pour ses scans de vues.
-- Sans `-o`, le rouleau est exporté par ses [recettes](export.md#recettes)
+- Sans `-o`, le rouleau est exporté par ses [recettes](exporting.md#recettes)
   (la clé `export` de son `plenka.toml`, sinon les recettes exportées par
   défaut), chacune dans son dossier du rouleau : `rouleau1/tiff/`…
   `--export` nomme les recettes à la place ; avec `-o` aussi, leurs
@@ -26,78 +26,8 @@ plenka convert rouleau1/03.tiff -o vue3.jpg
 - Le [`plenka.toml`](settings-file.md) du rouleau est lu s'il est là : les
   réglages faits dans l'interface s'appliquent.
 
-## Un rouleau, un rendu
-
-Le rouleau entier est analysé ensemble : base du film, balance des
-couleurs, contraste et exposition, comme des tirages faits au même réglage
-d'agrandisseur. Les vues d'une même scène se ressemblent alors, et une vue
-sombre reste sombre. `--per-frame` analyse au contraire chaque vue seule
-(vues de films différents, bandes d'essai), et `--adapt` laisse chaque vue
-s'écarter un peu du rouleau.
-
-## Diapositives
-
-`--film slide` (noté `film = "slide"` dans `plenka.toml` quand le rouleau
-est numérisé en diapositives, et **Film** dans les réglages de l'interface)
-n'inverse pas : les couleurs et le contraste de la diapositive sont gardés,
-et une seule exposition est réglée pour tout le rouleau. Le ton local est
-alors désactivé et l'épaule des hautes lumières à 0.85, sauf si vous les
-réglez ; la base et le gamma du film, les tons moyens neutres et les
-options d'écrêtage ne font rien.
-
-Numérisez-les aussi en diapositives : numérisées en négatif couleur, leurs
-ciels sont surexposés et leurs couleurs fausses.
-
-> [!NOTE]
-> Des diapositives ont été numérisées ainsi sur un V700, mais leurs
-> couleurs n'ont pas encore été comparées à une diapositive sur une table
-> lumineuse. Le nettoyage infrarouge peut prendre les traces d'argent de
-> la Kodachrome pour des poussières : `--no-ice` dans ce cas.
-
-## Couleurs délavées
-
-Les colorants des vieux films couleur pâlissent, chacun à son rythme et
-pas en proportion (les parties denses perdent davantage), et un voile
-monte : les vieilles Ektachrome virent au rouge ou au magenta, les vieux
-négatifs perdent le contraste d'une couche. `--restore 0..1` (**Restaurer
-les couleurs délavées** dans l'interface) ramène les densités de chaque
-couche sur celles de la couche la moins délavée (le vert sur un négatif),
-mesurées sur les pixels presque gris de tout le rouleau : les sujets très
-colorés ne votent pas. Un négatif délavé retrouve aussi le contraste
-perdu, et les couleurs sont ravivées d'autant que le film a pâli. Chaque
-diapositive est restaurée pour moitié seule (une diapositive pâlit selon
-le temps qu'elle a été projetée), pour moitié comme le rouleau. `1` va
-jusqu'au bout, `0` (par défaut) laisse le rendu tel qu'il était.
-
-Sur un film qui n'a pas pâli, elle agit comme un fort équilibre du gris
-sur le rouleau : un rouleau qui mêle intérieurs chauds et plein jour sort
-plus froid au jour. Gardez-la pour les films délavés.
-
-> [!NOTE]
-> Essayée sur des films délavés synthétiques et sur des diapositives
-> numérisées avec une dominante, pas encore sur un rouleau vraiment
-> délavé : une numérisation d'un tel rouleau est bienvenue.
-
-## Tourner les vues
-
-Par défaut (`--rotate auto`), les positifs sont tournés dans le sens où
-l'appareil était tenu ; `--rotate 0` les laisse comme ils ont été
-numérisés.
-Chaque côté de chaque vue est mesuré : sa luminosité, son uniformité (le
-ciel, les plafonds et les murs en haut, un sol plus chargé en bas) et, en
-couleur, son bleu (le ciel). Une vue prend le côté que ses indices
-désignent, tirée vers le côté que désignent la plupart des vues du
-rouleau : un rouleau pris l'appareil tenu d'une façon la suit, sauf si une
-vue dit clairement autre chose.
-
-Les choix sont affichés ; corrigez une vue par son numéro :
-`--rotate auto,10=270`. Une liste donne un angle par vue, le dernier se
-répétant : `--rotate 180,180,90`.
-
-> [!NOTE]
-> Sur les rouleaux d'essai, il a raison sur 47 vues sur 52. Un portrait
-> parmi beaucoup de paysages est souvent manqué : une vue doit en dire
-> plus que tout le rouleau.
+Ce que fait la conversion, étape par étape, est dans [Du négatif au
+positif](conversion.md).
 
 ## Options
 
@@ -131,7 +61,7 @@ Chaque option ci-dessous est aussi un réglage de l'interface et une clé de
 | `--saturation -1..1` | 0 | saturation : la chroma des couleurs mise à l'échelle dans un espace perceptuel (Oklab), teinte et luminance gardées ; `-1` donne du gris, `1` double la chroma. Une couleur rendue plus vive que ce que l'espace de sortie contient est ramenée à son bord avec sa teinte |
 | `--vibrance -1..1` | 0 | saturation des couleurs ternes seulement : la peau et le feuillage gagnent, les couleurs vives restent telles quelles |
 | `--balance r,g,b` | 0,0,0 | correction en diaphs en plus de la balance automatique : `0,-0.15,0` retire une dominante verte, `+0.1,0,-0.1` réchauffe |
-| `--restore 0..1` | 0 | restaurer les couleurs d'un film délavé : voir [Couleurs délavées](#couleurs-délavées) |
+| `--restore 0..1` | 0 | restaurer les couleurs d'un film délavé : voir [Couleurs délavées](color.md#un-film-délavé) |
 | `--neutral-mids 0..1` | 1 | neutraliser les tons moyens presque gris en ajustant le contraste de chaque canal (retire les dominantes des tons moyens ; les sujets très colorés ne comptent pas) ; `0` s'en tient aux plages de densité |
 | `--color-space` | srgb | `srgb`, `adobe-rgb` ou `prophoto` : voir [Formats de sortie](output-formats.md#espaces-couleur) |
 
@@ -175,8 +105,8 @@ Chaque option ci-dessous est aussi un réglage de l'interface et une clé de
 
 | Option | Défaut | |
 |---|---|---|
-| `--name <modèle>` | `{number}-{frame}` | le nom des positifs dans le dossier de sortie (voir [Noms](export.md#noms)) |
-| `--export <recette>` | celles du rouleau, sinon celles par défaut | exporter par cette [recette](export.md#recettes), dans son dossier ; à répéter pour plusieurs |
+| `--name <modèle>` | `{number}-{frame}` | le nom des positifs dans le dossier de sortie (voir [Noms](exporting.md#noms)) |
+| `--export <recette>` | celles du rouleau, sinon celles par défaut | exporter par cette [recette](exporting.md#recettes), dans son dossier ; à répéter pour plusieurs |
 
 Avec `-o` et sans `--export` seulement :
 
@@ -192,6 +122,7 @@ Avec `-o` et sans `--export` seulement :
 
 | Option | Défaut | |
 |---|---|---|
+| `--film negative\|slide` | celui du rouleau | le film : négatifs inversés, diapositives seulement exposées (voir [Travailler des diapositives](slides.md)) ; par défaut `film` dans `plenka.toml`, sinon négatif |
 | `--settings <fichier>` | `plenka.toml` | le fichier de réglages du rouleau |
 
 ### Planche contact

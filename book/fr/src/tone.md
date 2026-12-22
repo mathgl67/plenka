@@ -1,0 +1,104 @@
+# Régler l'exposition et le contraste
+
+Travaillez d'abord sur le **rouleau entier** : les vues ont été analysées
+ensemble, et un même réglage leur convient le plus souvent. Donnez ensuite
+ses propres réglages à une vue qui en a besoin : double-cliquez-la.
+
+## Avec les curseurs
+
+1. **Exposition** : automatique par défaut. Bouger le curseur la règle à la
+   main, en diaphs ; cochez **auto** pour y revenir.
+2. **Contraste** : plus ou moins, autour du gris moyen.
+3. **Ton local** : ouvre les ombres et retient les ciels, comme un tireur
+   qui masque et fait venir.
+4. **Clarté** : fait ressortir la matière, l'écorce ou les nuages, sans
+   halo.
+
+![Le ton local à 0, 0,5 et 1](images/local-tone.webp)
+*Le ton local à 0, à 0,5 (par défaut) et à 1 : le ciel et le dôme reviennent.*
+
+L'histogramme en haut du panneau montre ce qui est écrêté. Pour voir l'effet
+d'un changement, **Comparer** (<kbd>C</kbd>) :
+
+![Avant et après](images/compare.webp)
+*Comparer : plus de contraste. Avant à gauche, après à droite.*
+
+## À l'œil : l'anneau
+
+Vous savez ce que vous voulez en le voyant ? **Anneau** (<kbd>G</kbd>), puis
+**Ton**, montre la vue parmi huit variantes : plus claire en haut, plus
+sombre en bas, moins contrastée à gauche, plus à droite. Cliquez la
+meilleure, et l'anneau recommence autour d'elle.
+
+![L'anneau en ton](images/ring-tone.webp)
+*L'anneau en ton : l'exposition en haut et en bas, le contraste à gauche et à droite.*
+
+Son **pas** (0,1, 0,2 ou 0,4) déplace l'exposition d'autant de diaphs et le
+contraste d'autant. Un clic règle **Exposition** et **Contraste** : ceux du
+rouleau entier, ou ceux de la vue quand **Vue N** est choisi dans les
+réglages ou que la vue a les siens ; l'exposition automatique du rouleau
+devient alors une exposition réglée.
+
+## Points noir et blanc : la pipette
+
+Les points noir et blanc d'un négatif (dans le groupe **Ton** des réglages)
+sont **auto** par défaut : mesurés sur le rouleau, une petite part de ses
+pixels écrêtée (**Écrêtage noir %**, **Écrêtage blanc %**). Décochez
+**auto** pour les régler : les valeurs mesurées restent, en densités du
+film au-dessus de son support (R, G, B en couleur), et peuvent être
+glissées. Le curseur au-dessus d'elles déplace tous les canaux d'autant
+(leur équilibre, la couleur qu'une pipette a rendue neutre, reste), comme
+la molette au-dessus de lui et <kbd>Page préc.</kbd>/<kbd>Page suiv.</kbd>
+une fois son nom cliqué ; déplacé en **auto**, il règle le point.
+
+**Pipette** prend la pipette : la vue s'ouvre sur le positif (la vue
+choisie, sinon la première) et attend un clic. Cliquez ce qui doit être
+noir (une ombre profonde), ou blanc (une lumière sans détail, un mur
+blanc) : les densités du film à cet endroit, sur 0,3 mm, deviennent le
+point, du rouleau entier ou de la vue quand **Vue N** est choisi. Sur un
+film couleur, le point est aussi rendu neutre : un mur gris pris comme
+blanc sort sans dominante. <kbd>Échap</kbd> repose la pipette.
+
+Un point blanc réglé est blanc : l'exposition automatique vaut alors 0 (le
+point pris juste sous le blanc, l'épaule au-dessus). **Exposition** le
+déplace encore.
+
+![La courbe et la pipette](images/curve-pick.webp)
+*Une courbe sur le rouleau, son histogramme derrière ; la pipette attend un clic sur ce qui doit être noir.*
+
+## La courbe
+
+**Courbe** (dans **Ton**) change les niveaux de gris du positif : en
+travers, le niveau tel qu'il était ; en hauteur, tel qu'il devient ;
+l'histogramme du rouleau (ou de la vue) derrière. Cliquez pour ajouter un
+point, faites-le glisser ; double-cliquez ou cliquez droit sur un point
+pour l'enlever. Les extrémités montent et descendent : relevez celle de
+gauche pour des noirs gris, baissez celle de droite pour des blancs plus
+ternes. Un S (un point baissé dans les ombres, un relevé dans les hautes
+lumières) donne plus de contraste. Elle agit sur la luminance : les
+couleurs gardent leur teinte, et une couleur vive est retenue plutôt
+qu'écrêtée. La flèche ronde au bout de sa ligne l'enlève. Le graphique
+est aussi large que le panneau ; **Préréglage** et **Enregistrer…** sont
+dessous.
+
+**Préréglage** part d'une courbe classique : Linéaire, Contraste faible,
+Contraste moyen, Contraste fort, Mat (noirs gris, blancs plus ternes), Plus
+clair, Plus sombre, Ombres ouvertes ; puis les vôtres. Il montre laquelle
+est la courbe, ou « personnalisée » une fois déplacée. **Enregistrer…**
+garde la courbe sous un nom à vous, pour tous les rouleaux ; **Retirer**
+oublie celle affichée. Vos courbes sont gardées dans votre dossier de
+configuration (`curves.toml` à côté de
+[`recipes.toml`](recipes-file.md)) ; un rouleau garde les points de celle choisie, pas
+son nom, et se rend donc de même sur un autre ordinateur.
+
+![Les courbes au choix](images/curve-presets.webp)
+*Les courbes classiques, puis celles de l'utilisateur.*
+
+## En ligne de commande
+
+```sh
+plenka convert 2026-014/ --exposure 0.5 --contrast 0.2 --local 0.7
+plenka convert 2026-014/ --curve medium-contrast
+```
+
+Les valeurs et leurs défauts sont dans [Ton](converting.md#ton).

@@ -3,8 +3,8 @@
 A roll opens on the light table: every frame of the roll, rendered as the
 export will write it.
 
-![The light table while the frames are measured](images/1-measuring.png)
-*While the roll opens: each frame appears once it is measured.*
+![The light table](images/light-table.webp)
+*Each frame on its mat of middle gray, its number and its marks above it.*
 
 Each frame appears once it is measured, at first on its own analysis
 (dimmed), then on the roll's once all are measured. The frames in view
@@ -17,7 +17,7 @@ are rendered first.
 - **Delete frame…** (right click, or <kbd>Delete</kbd> on the selected
   frame) removes a frame from the roll, after asking: its scan and its
   infrared pass go to the system's trash, its own settings and its
-  information are removed (the roll's [history](information.md#history)
+  information are removed (the roll's [history](history.md#earlier-versions)
   keeps them). The positives already exported stay. Not while frames are
   measured, exported or scanned.
 - <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+wheel, or **Size** in the top
@@ -50,7 +50,7 @@ choice says which: neutral, "Whole roll: what you change applies to its 6
 frames" (with the frames that have settings of their own), or amber, "Only
 frame 2", the panel tinted amber too.
 
-![A frame's own settings](images/3-frame-settings.png)
+![A frame's own settings](images/frame-settings.webp)
 *Frame 2 with its own exposure: the ticked setting is the frame's, the others show the roll's value faintly.*
 
 On a frame, each control shows the roll's value faintly. Changing it (or
@@ -82,7 +82,7 @@ apply to (color, B&W, scans with an infrared pass).
 
 | Group | Settings |
 |---|---|
-| **Tone** | Exposure (auto or stops), Black point and White point (negatives: auto, or set; see [the frame view](frame-view.md#black-and-white-points-the-pipette)), Contrast, Curve (see [the frame view](frame-view.md#the-curve)), Local tone, Clarity, Shoulder, Keep hue (color) |
+| **Tone** | Exposure (auto or stops), Black point and White point (negatives: auto, or set; see [the pipette](tone.md#black-and-white-points-the-pipette)), Contrast, Curve (see [the curve](tone.md#the-curve)), Local tone, Clarity, Shoulder, Keep hue (color) |
 | **Color** | Saturation, Vibrance, Restore faded colors, Balance (R, G, B in stops) |
 | **Geometry** | Rotate, Mirror, Crop, Straighten, Frame size |
 | **Sharpness** | Deblur, Sharpen, Grain, Color noise |

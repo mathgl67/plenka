@@ -1,57 +1,72 @@
 # Votre premier rouleau
 
-Mettez les bandes dans le porte-film, le porte-film sur la vitre, le
-scanner sous tension, et rien d'autre ne s'en servant (fermez VueScan ou
-Epson Scan).
+Des bandes aux fichiers, avec l'interface. Pour le faire dans un terminal,
+voir [le même en ligne de commande](first-roll-cli.md).
 
-## Avec l'interface
+## 1. Charger le film
 
-1. Lancez `plenka-gui` sans dossier : il s'ouvre sur **Numériser**.
-2. **Ouvrir un rouleau…** puis **Parcourir…**, en haut à gauche, pour choisir ou créer le dossier
-   du rouleau, par exemple `2026-014/` : les scans vont dans le rouleau
-   ouvert.
-3. Réglez **Film** (Négatif couleur, Négatif N&B ou Diapositive),
-   **Format** (`135`, `6x7`… ou `auto`), la **Résolution**, et le
-   **Nettoyage infrarouge** pour le film couleur.
-4. **Aperçu** : le porte-film est numérisé à 100 dpi et les vues trouvées y
-   sont dessinées, numérotées. Corrigez-les à la main si besoin.
-5. **Numériser N vues**. Le rouleau s'ouvre sur la table lumineuse, et
-   chaque vue y apparaît dès qu'elle est numérisée.
-6. Ajustez les réglages du rouleau à droite, ceux d'une vue si elle en a
-   besoin, puis **Exporter les positifs** : ils sont écrits dans
-   `2026-014/tiff/`, ou les dossiers des [recettes](export.md#recettes)
-   cochées.
+Mettez les bandes dans le porte-film et le porte-film sur la vitre. Allumez
+le scanner, et fermez tout ce qui pourrait s'en servir (VueScan, Epson
+Scan).
+
+## 2. Choisir le dossier du rouleau
+
+Lancez `plenka-gui` : sans dossier, il s'ouvre sur l'écran **Numériser**. En
+haut à gauche, **Ouvrir un rouleau…** puis **Parcourir…** choisit ou crée
+le dossier du rouleau, `2026-014` par exemple. Un rouleau est un dossier :
+ses scans, ses réglages et ses positifs y vont tous.
+
+## 3. Faire l'aperçu
+
+![L'écran Numériser après un aperçu](images/scan.webp)
+*Un porte-film de négatifs noir et blanc 6x6 : trois vues trouvées.*
+
+1. Réglez **Film** (Négatif couleur, Négatif N&B ou Diapositive),
+   **Format** (`135`, `6x7`… ou `auto`) et **Résolution**. Pour un film
+   couleur, cochez **Nettoyage infrarouge**.
+2. Cliquez sur **Aperçu**. Le porte-film est numérisé rapidement, et les
+   vues trouvées y sont dessinées, numérotées.
+3. Vérifiez-les. Une vue est fausse ? Faites glisser ses bords, ou dessinez
+   celle qui a été manquée.
+
+## 4. Numériser
+
+Cliquez sur **Numériser N vues**. Le rouleau s'ouvre sur la table
+lumineuse, et chaque vue y apparaît dès qu'elle est numérisée.
+
+![La table lumineuse d'un rouleau](images/light-table.webp)
+*La table lumineuse : les vues du rouleau, et ses réglages à droite.*
 
 Plus de bandes que le porte-film n'en prend ? Chargez les suivantes et
 revenez à **Numériser** : le lot suivant est numéroté à la suite des vues
 déjà là.
 
-## Avec la ligne de commande
+## 5. Régler
 
-```sh
-# Négatifs couleur, avec nettoyage infrarouge
-plenka scan-frames --film color --ice -o 2026-014/
+Ce que vous changez à droite s'applique au **rouleau entier**. Commencez
+par **Exposition** et **Contraste**. Quand une vue demande autre chose,
+double-cliquez-la : elle s'ouvre en grand, et les réglages sont alors les
+siens.
 
-# Bandes suivantes du même rouleau : numérotées à la suite du premier lot
-plenka scan-frames --film color --ice -o 2026-014/ --convert --contact-sheet
-```
+![La vue d'une image](images/frame.webp)
+*Une vue en grand : ce que vous changez ici ne vaut que pour elle.*
 
-`--convert` sur le dernier lot convertit tout le rouleau d'un coup
-(convertissez à la fin seulement, pour que le rouleau soit analysé
-ensemble). Les positifs sont écrits par les
-[recettes](export.md#recettes) du rouleau, dans `2026-014/tiff/` par
-défaut, en `2026-014-01.tiff`… (d'après le numéro du rouleau, voir
-[Noms](export.md#noms)).
+Il n'y a rien à enregistrer : les réglages sont écrits au fur et à mesure,
+et les scans ne sont jamais modifiés.
 
-Autres films :
+## 6. Exporter
 
-```sh
-plenka scan-frames --film bw --convert --dust -o rouleau2/   # N&B, poussières retirées
-plenka scan-frames --film slide --convert -o diapos/         # diapositives
-```
+Cliquez sur **Exporter les positifs**. Les fichiers vont dans
+`2026-014/tiff/` : des TIFF 16 bits en pleine taille. Pour des JPEG, cochez
+d'abord `jpeg` dans l'onglet **Export**.
 
-## Plus tard
+## Et ensuite
 
-Les scans bruts gardent tout. Rouvrez le dossier avec
-`plenka-gui 2026-014/`, changez les réglages et exportez à nouveau, ou
-lancez `plenka convert` sur les scans : voir [Convertir](converting.md).
+- Il reste des poussières ? [Retirer poussières et rayures](dust.md).
+- Une dominante, des couleurs ternes ? [Régler la couleur](color.md).
+- Un horizon qui penche ? [Recadrer, redresser et tourner](crop.md).
+- Une page à imprimer et à ranger avec les négatifs ? [Faire une planche
+  contact](contact-sheet.md).
+
+Les scans gardent tout : rouvrez le dossier quand vous voulez, changez les
+réglages, et exportez à nouveau.
