@@ -75,6 +75,7 @@ pub const PER_FRAME: &[&str] = &[
     "crop",
     "picture",
     "ratio",
+    "angle",
     "deskew",
     "rotate",
     "mirror",

@@ -312,6 +312,12 @@ pub struct ConvertArgs {
     /// to it about its center; free keeps it as it is
     #[arg(long, default_value = "free", value_parser = parse_ratio, help_heading = "Geometry")]
     pub ratio: Ratio,
+    /// Turn the picture by a few degrees, -45 to 45, clockwise positive as
+    /// the positive is seen (a horizon made level): the picture, found or
+    /// set by hand, is cut from the scan turned so, shrunk about its center
+    /// until no corner shows what is outside it (set by hand: the scan)
+    #[arg(long, default_value_t = 0.0, value_name = "DEGREES", value_parser = parse_angle, allow_hyphen_values = true, help_heading = "Geometry")]
+    pub angle: f64,
     /// Straighten a frame scanned askew: auto measures the picture's edges
     /// and turns the frame back (up to 3 degrees), before the crop; none
     /// leaves it

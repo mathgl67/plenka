@@ -67,6 +67,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("double-click a name", "the roll's setting back to its default"),
             ("Ctrl+Z, Ctrl+Shift+Z", "undo, redo"),
             ("H", "show or hide the histogram"),
+            ("J", "the pictures' background: middle gray, black, white"),
             ("Ctrl+E", "export the roll's positives (the Export tab has its names, recipes and contact sheet)"),
             ("Ctrl+I", "the Information tab, typing in its first field; again: back to the settings"),
         ],
@@ -93,6 +94,9 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("Tab", "hide or show the side panel"),
             ("F11", "the window full screen, or back"),
             ("K", "crop on the positive: the picture's outline to drag, held to a ratio; Escape: done"),
+            ("drag outside the outline", "turn the picture (cropping); with Shift, by half degrees"),
+            ("Ctrl+drag", "draw a line that should be level or upright: the picture is turned to make it so"),
+            ("O, Shift+O", "the crop's guide: thirds, golden ratio, spiral, diagonals, grid, none; turn the spiral"),
             ("G", "the ring-around: the frame among variants of its color or tone, click the one that looks right"),
             ("Delete, arrows", "remove, move the selected frame of the holder (Shift: 1 mm)"),
         ],
@@ -176,6 +180,10 @@ impl App {
         }
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::H)) {
             self.hide_histogram = !self.hide_histogram;
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::J)) {
+            self.backdrop = self.backdrop.next();
+            self.say(self.backdrop.name().to_string());
         }
         // Escape on the light table stops the work under way (in the frame
         // view it goes back to the light table, which stops its render).

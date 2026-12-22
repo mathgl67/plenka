@@ -684,6 +684,43 @@ fn known_measurements_are_not_searched_again() {
 }
 
 #[test]
+fn an_angle_turns_the_picture_and_shrinks_it() {
+    let d = tmp_dir("angle");
+    let (w, h) = (240, 160);
+    // A bright vertical bar in the middle of the picture.
+    save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, if (118..122).contains(&x) { 0.8 } else { 0.0 })), &d.join("a.tiff"));
+    let f = RollFrame { input: d.join("a.tiff"), ir: None, outputs: Output::of_args(&d.join("a-pos.tiff"), &ConvertArgs::default()), mask: None, args: None };
+    // Where the bar is (its brightest column) on a row of the positive.
+    let bar = |r: &Rendered, y: usize| {
+        let p = &r.planes.as_ref().unwrap()[1];
+        (0..r.width).max_by(|&a, &b| p[y * r.width + a].total_cmp(&p[y * r.width + b])).unwrap() as f64
+    };
+    for (flags, lean) in [(&["--angle", "4"][..], -1.0), (&["--angle", "-4"], 1.0), (&["--angle", "4", "--mirror"], -1.0)] {
+        let a = args(flags);
+        let (m, proxy) = measure_with_proxy(&f, &a, 120, None, &Stderr).unwrap();
+        let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
+        let frame = load_frame(&f, &a, None, None, roll.picture(&m), &Stderr).unwrap();
+        let (fw, fh) = (frame.img.width as usize, frame.img.height as usize);
+        // Shrunk, the scan's proportions kept: no corner from outside it.
+        assert!(fw < 230 && fh < 155 && ((fw as f64 - 1.0) / (fh as f64 - 1.0) - 239.0 / 159.0).abs() < 0.03, "{flags:?}: {fw} x {fh}");
+        let out = render(frame, roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &Stderr).unwrap();
+        // Turned clockwise, a vertical bar leans: lower down, further left
+        // (mirrored after the turn: the positive still turned clockwise).
+        let slope = (bar(&out, out.height - 10) - bar(&out, 10)) / (out.height - 20) as f64;
+        assert!((slope - lean * 4f64.to_radians().tan()).abs() < 0.03, "{flags:?}: {slope}");
+        // The preview cuts the same picture.
+        let at = proxy.picture(&a, &roll, &m).unwrap();
+        assert_eq!((at.width, at.height), (fw, fh), "{flags:?}");
+        let p = proxy.cut(&a, &roll, &m);
+        let k = p.img.width as f64 / p.img.height as f64;
+        assert!((k - fw as f64 / fh as f64).abs() < 0.05, "{flags:?}: {k}");
+    }
+    use clap::Parser;
+    assert!(crate::testcli::Convert::try_parse_from(["plenka", "in.tiff", "-o", "o.tiff", "--angle", "60"]).is_err());
+    assert!(crate::testcli::Convert::try_parse_from(["plenka", "in.tiff", "-o", "o.tiff", "--angle", "-12.5"]).is_ok());
+}
+
+#[test]
 fn a_ratio_cuts_the_picture_about_its_center() {
     let d = tmp_dir("ratio");
     let (w, h) = (120, 80);
@@ -783,6 +820,9 @@ fn points_and_curve_of_the_roll_and_a_frame() {
     let frames = [RollFrame { input: gray.join("g-01.tiff"), ir: None, outputs: Output::of_args(&gray.join("p.tiff"), &ConvertArgs::default()), mask: None, args: None }];
     let err = convert_roll(&frames, &args(&["--white-point", "1,1,1"]), &Stderr).unwrap_err();
     assert!(err.to_string().contains("one value"), "{err}");
+    // A frame's own angle; out of range, refused.
+    run("crop = \"none\"\nrotate = 0\n[frames.2]\nangle = -1.5\n").unwrap();
+    assert!(run("crop = \"none\"\nrotate = 0\n[frames.2]\nangle = 60\n").is_err());
 }
 
 #[test]
@@ -794,14 +834,18 @@ fn a_pipette_reads_the_mean_around_a_place() {
     let f = RollFrame { input: d.join("a.tiff"), ir: None, outputs: Vec::new(), mask: None, args: None };
     let proxy = load_proxy(&f, &args(&[]), None, None, Some(60), &Stderr).unwrap();
     let near = |v: Vec<f32>, want: f32| v.iter().all(|t| (t - want).abs() < 0.01);
-    assert!(near(proxy.sample(None, (0.1, 0.5), 0.1), 0.2));
-    assert!(near(proxy.sample(None, (0.9, 0.5), 0.1), 0.6));
+    assert!(near(proxy.sample(None, 0.0, (0.1, 0.5), 0.1), 0.2));
+    assert!(near(proxy.sample(None, 0.0, (0.9, 0.5), 0.1), 0.6));
     // In the picture's fractions: its right edge is the scan's middle.
     let picture = Some(plenka_filmscan::frames::Rect { x: 0, y: 0, width: 60, height: 80 });
-    assert!(near(proxy.sample(picture, (0.25, 0.5), 0.1), 0.2));
+    assert!(near(proxy.sample(picture, 0.0, (0.25, 0.5), 0.1), 0.2));
     // A square over the edge reads between the two.
-    let mid = proxy.sample(None, (0.5, 0.5), 1.0)[0];
+    let mid = proxy.sample(None, 0.0, (0.5, 0.5), 1.0)[0];
     assert!(mid > 0.25 && mid < 0.55, "{mid}");
+    // In the scan turned by 30°: the middle of the top edge is, turned
+    // back, left of the middle; the bottom's right of it.
+    assert!(near(proxy.sample(None, 30.0, (0.5, 0.05), 0.1), 0.2));
+    assert!(near(proxy.sample(None, 30.0, (0.5, 0.95), 0.1), 0.6));
 }
 
 #[test]
@@ -839,7 +883,7 @@ fn a_kept_frame_renders_as_the_loaded_one() {
     let (w, h) = (300, 200);
     save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, if (x / 40 + y / 30) % 2 == 0 { 0.3 } else { -0.2 })), &d.join("a.tiff"));
     let f = RollFrame { input: d.join("a.tiff"), ir: None, outputs: Output::of_args(&d.join("a-pos.tiff"), &ConvertArgs::default()), mask: None, args: None };
-    for flags in [&["--grain", "0.5", "--rotate", "90"][..], &["--picture", "1,1,20,15"], &[]] {
+    for flags in [&["--grain", "0.5", "--rotate", "90"][..], &["--picture", "1,1,20,15"], &[], &["--angle", "3"], &["--angle", "-2", "--picture", "1,1,20,15", "--mirror"]] {
         let mut a = args(flags);
         if flags.is_empty() {
             a.crop = CropArg::Auto;
@@ -848,7 +892,7 @@ fn a_kept_frame_renders_as_the_loaded_one() {
         let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
         let loaded = render(load_frame(&f, &a, None, None, roll.picture(&m), &Stderr).unwrap(), roll.of_frame(0), roll.rotations[0], Need::DISPLAY, &a, 1, &Stderr).unwrap();
         let kept = load_proxy(&f, &a, None, Some(&m.known()), None, &Stderr).unwrap();
-        let again = render(kept.frame(kept.picture(&a, &roll, &m)), roll.of_frame(0), roll.rotations[0], Need::DISPLAY, &a, 1, &Stderr).unwrap();
+        let again = render(kept.cut(&a, &roll, &m), roll.of_frame(0), roll.rotations[0], Need::DISPLAY, &a, 1, &Stderr).unwrap();
         assert_eq!((again.width, again.height), (loaded.width, loaded.height), "{flags:?}");
         assert!(again.planes == loaded.planes, "{flags:?}");
         let half = kept.reduced(150);

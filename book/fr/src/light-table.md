@@ -22,6 +22,9 @@ visibles sont rendues en premier.
   une mesure, un export ou un scan.
 - <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+molette, ou **Taille** dans la
   barre du haut, agrandit ou réduit les vues.
+- Les vues sont posées sur un gris moyen ; les trois carrés à droite de la
+  barre du haut, ou <kbd>J</kbd>, les mettent sur du noir ou du blanc
+  ([le fond](frame-view.md#le-fond)).
 - Une vue marquée « propre » a des réglages à elle (avec sa propre
   rotation, comme « propre 90° »).
 - Une vue marquée « poussiéreuse » a plus de défauts que les

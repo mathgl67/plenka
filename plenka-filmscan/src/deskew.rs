@@ -542,7 +542,7 @@ versions! {
 /// `plane` at (`sx`, `sy`), both at least 0 (so truncated is floored, and
 /// no call to `floor`, which the baseline x86-64 has no instruction for).
 #[inline(always)]
-fn bilinear(plane: &[f32], w: usize, h: usize, sx: f64, sy: f64) -> f32 {
+pub(crate) fn bilinear(plane: &[f32], w: usize, h: usize, sx: f64, sy: f64) -> f32 {
     let (x0, y0) = (sx as usize, sy as usize);
     let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
     let (fx, fy) = ((sx - x0 as f64) as f32, (sy - y0 as f64) as f32);

@@ -60,6 +60,82 @@ pub(super) struct Look {
     pub(super) scan: bool,
 }
 
+/// What the pictures are seen on: middle gray by default, as black or
+/// white around a picture make it look lighter or darker than it is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(super) enum Backdrop {
+    #[default]
+    Gray,
+    Black,
+    White,
+}
+
+impl Backdrop {
+    pub(super) const ALL: [Backdrop; 3] = [Backdrop::Gray, Backdrop::Black, Backdrop::White];
+
+    /// Its color: the gray reflects 18 % (sRGB 119), as a gray card.
+    pub(super) fn color(self) -> egui::Color32 {
+        match self {
+            Backdrop::Gray => egui::Color32::from_gray(119),
+            Backdrop::Black => egui::Color32::BLACK,
+            Backdrop::White => egui::Color32::WHITE,
+        }
+    }
+
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Backdrop::Gray => tr!("Background: middle gray"),
+            Backdrop::Black => tr!("Background: black"),
+            Backdrop::White => tr!("Background: white"),
+        }
+    }
+
+    /// The next one (J).
+    pub(super) fn next(self) -> Backdrop {
+        let i = Backdrop::ALL.iter().position(|&b| b == self).unwrap_or(0);
+        Backdrop::ALL[(i + 1) % Backdrop::ALL.len()]
+    }
+
+    /// A frame's cell on the light table: the background, a little lighter
+    /// (darker on white) under the pointer, more when selected.
+    fn cell(self, selected: bool, hovered: bool) -> egui::Color32 {
+        let d = if selected { 34 } else if hovered { 16 } else { 0 };
+        match self {
+            Backdrop::Gray => egui::Color32::from_gray(119 + d),
+            Backdrop::Black => egui::Color32::from_gray(d + d / 2),
+            Backdrop::White => egui::Color32::from_gray(255 - d),
+        }
+    }
+
+    /// Text drawn straight on it.
+    fn text(self) -> egui::Color32 {
+        match self {
+            Backdrop::Black => egui::Color32::from_gray(200),
+            _ => egui::Color32::from_gray(25),
+        }
+    }
+}
+
+/// The three backgrounds as small squares to click, the one in use
+/// outlined.
+pub(super) fn backdrop_choice(ui: &mut egui::Ui, now: &mut Backdrop) {
+    // Gray, black, white from the left, in a bar laid out either way.
+    let mut order = Backdrop::ALL;
+    if ui.layout().main_dir() == egui::Direction::RightToLeft {
+        order.reverse();
+    }
+    for b in order {
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, *now == b, b.name()));
+        let edge = if *now == b { ui.visuals().selection.stroke } else { egui::Stroke::new(1.0, ui.visuals().widgets.inactive.fg_stroke.color.gamma_multiply(0.5)) };
+        ui.painter().rect_filled(rect.shrink(2.0), 2.0, b.color());
+        ui.painter().rect_stroke(rect.shrink(if *now == b { 0.5 } else { 2.0 }), 3.0, edge, egui::StrokeKind::Inside);
+        if resp.on_hover_text(format!("{} (J)", b.name())).clicked() {
+            *now = b;
+        }
+    }
+}
+
 /// The frame view: one frame, large, instead of the light table.
 pub(super) struct FrameView {
     pub(super) open: bool,
@@ -155,9 +231,10 @@ const SPLIT_GRAB: f32 = 8.0;
 /// on `center`: the smallest of its levels still as fine as the screen.
 /// Draw `d` centered on `center`, turned to `to` (the orientation of what
 /// it is compared with) if it is not.
-fn paint_detail(painter: &egui::Painter, d: &DetailView, to: work::Orient, center: egui::Pos2, scale: f32, ppp: f32) {
+/// `turn`: radians clockwise, about `center`.
+fn paint_detail(painter: &egui::Painter, d: &DetailView, to: work::Orient, center: egui::Pos2, scale: f32, ppp: f32, turn: f32) {
     if let Some(under) = &d.under {
-        paint_detail(painter, under, to, center, scale, ppp);
+        paint_detail(painter, under, to, center, scale, ppp, turn);
     }
     let half = egui::vec2(d.width as f32, d.height as f32) / d.per_full * scale / 2.0;
     let scale = scale / d.per_full;
@@ -168,7 +245,11 @@ fn paint_detail(painter: &egui::Painter, d: &DetailView, to: work::Orient, cente
     let s = scale * (1u32 << k) as f32;
     let t = d.orient.towards(to);
     // A point of `d`, from its center, to the screen.
-    let place = |p: egui::Vec2| center + egui::vec2(t[0][0] as f32 * p.x + t[0][1] as f32 * p.y, t[1][0] as f32 * p.x + t[1][1] as f32 * p.y);
+    let (sin, cos) = turn.sin_cos();
+    let place = |p: egui::Vec2| {
+        let q = egui::vec2(t[0][0] as f32 * p.x + t[0][1] as f32 * p.y, t[1][0] as f32 * p.x + t[1][1] as f32 * p.y);
+        center + egui::vec2(cos * q.x - sin * q.y, sin * q.x + cos * q.y)
+    };
     for (at, tex) in &d.levels[k] {
         let r = egui::Rect::from_min_size((at.min.to_vec2() * s - half).to_pos2(), at.size() * s);
         let corners = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()].map(|p| place(p.to_vec2()));
@@ -266,6 +347,8 @@ impl App {
             let escape = key(egui::Key::Escape);
             if escape && self.view.picking.is_some() {
                 self.view.picking = None;
+            } else if escape && self.view.crop.level {
+                self.view.crop.level = false;
             } else if escape && self.view.cropping && !self.view.look.scan {
                 self.view.cropping = false;
             } else if ui.button(tr!("Light table")).on_hover_text(tr!("Back to the light table (Escape)")).clicked() || escape {
@@ -317,6 +400,15 @@ impl App {
                 .on_disabled_hover_text(tr!("The Negative view always shows the picture's outline to drag"));
             if crop.clicked() || (!scan && key(egui::Key::K)) {
                 self.view.cropping = !self.view.cropping;
+            }
+            if self.view.cropping || scan {
+                let shift = ctx.input(|inp| inp.modifiers.shift);
+                if key(egui::Key::O) && shift {
+                    self.view.crop.spiral = (self.view.crop.spiral + 1) % 4;
+                } else if key(egui::Key::O) {
+                    self.view.crop.overlay = self.view.crop.overlay.next();
+                    self.say(self.view.crop.overlay.name().to_string());
+                }
             }
             if self.view.cropping && !was {
                 (self.view.ring.open, self.view.compare) = (false, false);
@@ -495,7 +587,7 @@ impl App {
         let dusty = f.dirt.filter(|d| self.resolved.as_ref().is_ok_and(|r| d.too_much(&r.roll)));
         let focus = self.focus_of(i, median);
         let soft = focus.is_some_and(|f| f.1 < super::SOFT);
-        paint_frame(ui, rect, f, self.selected == Some(i), resp.hovered(), self.settings.frames.get(&f.number), dusty.is_some(), soft);
+        paint_frame(ui, rect, f, (self.selected == Some(i), resp.hovered()), self.backdrop, self.settings.frames.get(&f.number), dusty.is_some(), soft);
         let mut hover = match dusty {
             Some(d) => tr!("{}\ndust: {}", f.path.display(), super::dust(d)),
             None => f.path.display().to_string(),
@@ -677,8 +769,8 @@ impl App {
         };
         let size = egui::vec2(now.width as f32, now.height as f32) / now.per_full;
         if self.view.cropping {
-            let paint = |painter: &egui::Painter, img: egui::Rect, scale: f32| paint_detail(painter, &now, now.orient, img.center(), scale, ppp);
-            let (_, scale) = self.crop_canvas(ui, i, now.orient, size, scale_to, &paint);
+            let paint = |painter: &egui::Painter, img: egui::Rect, scale: f32, turn: f32| paint_detail(painter, &now, now.orient, img.center(), scale, ppp, turn);
+            let (_, scale) = self.crop_canvas(ui, i, (now.orient, false), size, scale_to, &paint);
             self.view.zoom_px = scale * ppp;
             return;
         }
@@ -691,7 +783,7 @@ impl App {
         };
         let split = self.view.split;
         let grabs = |p: egui::Pos2, img: egui::Rect, _| before.is_some() && (p.x - split_x(img, split)).abs() <= SPLIT_GRAB;
-        let (area, img, scale, resp) = canvas(ui, &mut self.view.look.zoom, size, scale_to, &grabs);
+        let (area, img, scale, resp) = canvas(ui, &mut self.view.look.zoom, size, scale_to, self.backdrop.color(), &grabs);
         self.view.zoom_px = scale * ppp;
         // What is seen, in pixels of the full size.
         let shown = img.intersect(area);
@@ -719,8 +811,8 @@ impl App {
                 let x = split_x(img, self.view.split);
                 let left = painter.with_clip_rect(area.intersect(egui::Rect::everything_left_of(x)));
                 let right = painter.with_clip_rect(area.intersect(egui::Rect::everything_right_of(x)));
-                paint_detail(&left, b, now.orient, img.center(), scale, ppp);
-                paint_detail(&right, &now, now.orient, img.center(), scale, ppp);
+                paint_detail(&left, b, now.orient, img.center(), scale, ppp, 0.0);
+                paint_detail(&right, &now, now.orient, img.center(), scale, ppp, 0.0);
                 let (top, bottom) = (seen.min.y.max(area.min.y), seen.max.y.min(area.max.y));
                 let near = resp.hover_pos().is_some_and(|p| (p.x - x).abs() <= SPLIT_GRAB);
                 if near || self.view.splitting {
@@ -732,7 +824,7 @@ impl App {
                 tag(&right, egui::pos2(x + 8.0, top + 8.0), egui::Align2::LEFT_TOP, tr!("after"));
             }
             None => {
-                paint_detail(&painter, &now, now.orient, img.center(), scale, ppp);
+                paint_detail(&painter, &now, now.orient, img.center(), scale, ppp, 0.0);
                 if self.view.compare {
                     tag(&painter, area.center_top() + egui::vec2(0.0, 8.0), egui::Align2::CENTER_TOP, tr!("no change yet: before and after once a setting changes"));
                 }
@@ -782,7 +874,7 @@ impl App {
         let (sx, sy) = (2.0 * at.0 - 1.0, 2.0 * at.1 - 1.0);
         let px = m[0][0] as f32 * sx + m[1][0] as f32 * sy;
         let py = m[0][1] as f32 * sx + m[1][1] as f32 * sy;
-        let t = proxy.sample(proxy.picture(&fa, &roll, &measured), ((px + 1.0) / 2.0, (py + 1.0) / 2.0), PICK_MM);
+        let t = proxy.sample(proxy.picture(&fa, &roll, &measured), plenka_roll::convert::scan_angle(&fa), ((px + 1.0) / 2.0, (py + 1.0) / 2.0), PICK_MM);
         let an = roll.of_frame(self.item_of(i));
         let black = fa.black.unwrap_or([0.0; 3]);
         let d: Vec<f32> = t.iter().enumerate().map(|(c, &v)| an.density_of(c, v, if t.len() == 3 { black[c] } else { 0.0 })).collect();
@@ -807,10 +899,8 @@ impl App {
         }
         let size = egui::vec2(whole.scan.0 as f32, whole.scan.1 as f32);
         let texture = self.view.scan_texture.as_ref().expect("made above").1.clone();
-        let paint = |painter: &egui::Painter, img: egui::Rect, _| {
-            painter.image(texture.id(), img, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
-        };
-        self.crop_canvas(ui, i, work::Orient::default(), size, scale_to, &paint);
+        let paint = |painter: &egui::Painter, img: egui::Rect, _, turn: f32| super::crop::paint_turned(painter, texture.id(), img, turn);
+        self.crop_canvas(ui, i, (work::Orient::default(), true), size, scale_to, &paint);
     }
 }
 
@@ -830,21 +920,9 @@ fn scan_image(planes: &[Vec<f32>], w: usize, h: usize) -> egui::ColorImage {
 /// while it comes), its number with a dot when it has settings of its own
 /// (`own`) and its own rotation, the `dusty` and `soft` marks.
 #[allow(clippy::too_many_arguments)]
-fn paint_frame(ui: &egui::Ui, rect: egui::Rect, f: &super::Frame, selected: bool, hovered: bool, own: Option<&toml::Table>, dusty: bool, soft: bool) {
+fn paint_frame(ui: &egui::Ui, rect: egui::Rect, f: &super::Frame, (selected, hovered): (bool, bool), backdrop: Backdrop, own: Option<&toml::Table>, dusty: bool, soft: bool) {
     let painter = ui.painter().clone();
-    // The cell, lighter under the pointer (darker on the light theme).
-    let cell = match (ui.visuals().dark_mode, selected) {
-        (true, true) => 58,
-        (true, false) => 36,
-        (false, true) => 178,
-        (false, false) => 208,
-    };
-    let cell = match (hovered && !selected, ui.visuals().dark_mode) {
-        (true, true) => cell + 12,
-        (true, false) => cell - 14,
-        _ => cell,
-    };
-    painter.rect_filled(rect, 4.0, egui::Color32::from_gray(cell));
+    painter.rect_filled(rect, 4.0, backdrop.cell(selected, hovered));
     if let Some(t) = &f.texture {
         let room = rect.shrink(TILE_MARGIN);
         let img = t.resolution_vec2() * (room.size() / t.resolution_vec2()).min_elem();
@@ -855,14 +933,14 @@ fn paint_frame(ui: &egui::Ui, rect: egui::Rect, f: &super::Frame, selected: bool
             painter.rect_filled(at, 0.0, egui::Color32::from_black_alpha(90));
         }
     } else if f.error.is_some() {
-        painter.text(rect.center(), egui::Align2::CENTER_CENTER, tr!("failed"), egui::FontId::proportional(14.0), ui.visuals().error_fg_color);
+        painter.text(rect.center(), egui::Align2::CENTER_CENTER, tr!("failed"), egui::FontId::proportional(14.0), egui::Color32::from_rgb(200, 30, 30));
     } else if f.stopped {
-        painter.text(rect.center(), egui::Align2::CENTER_CENTER, tr!("not measured"), egui::FontId::proportional(14.0), ui.visuals().weak_text_color());
+        painter.text(rect.center(), egui::Align2::CENTER_CENTER, tr!("not measured"), egui::FontId::proportional(14.0), backdrop.text());
     } else {
-        egui::Spinner::new().paint_at(ui, egui::Rect::from_center_size(rect.center(), egui::vec2(24.0, 24.0)));
+        egui::Spinner::new().color(backdrop.text()).paint_at(ui, egui::Rect::from_center_size(rect.center(), egui::vec2(24.0, 24.0)));
     }
     if selected {
-        painter.rect_stroke(rect, 4.0, egui::Stroke::new(2.0, ui.visuals().selection.stroke.color), egui::StrokeKind::Inside);
+        painter.rect_stroke(rect, 4.0, egui::Stroke::new(2.0, egui::Color32::from_rgb(240, 160, 30)), egui::StrokeKind::Inside);
     }
     // The frame's number; "own" when it has settings of its own, with its
     // own rotation; then what it may need.

@@ -26,13 +26,14 @@ pub struct Zoom {
 /// a new scale (`None` fits). A drag of the main button that `grabs` (from
 /// where it started, given the image's place and scale) is left to the
 /// caller, unless Space is held; the other buttons' drags move the image.
-/// Gives the room, the image's place on the screen, its scale (points per
-/// pixel) and the room's response.
+/// The room is filled with `fill`. Gives the room, the image's place on
+/// the screen, its scale (points per pixel) and the room's response.
 pub fn canvas(
     ui: &mut egui::Ui,
     zoom: &mut Zoom,
     size: egui::Vec2,
     scale_to: Option<Option<f32>>,
+    fill: egui::Color32,
     grabs: &dyn Fn(egui::Pos2, egui::Rect, f32) -> bool,
 ) -> (egui::Rect, egui::Rect, f32, egui::Response) {
     let (area, resp) = ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
@@ -110,9 +111,12 @@ pub fn canvas(
     zoom.scale = (scale > fit * 1.001 || scale < fit * 0.999).then_some(scale);
     zoom.center = center;
     let img = egui::Rect::from_min_size(area.center() - center.to_vec2() * scale, size * scale);
-    painter.rect_filled(area, 0.0, egui::Color32::from_gray(16));
+    painter.rect_filled(area, 0.0, fill);
     (area, img, scale, resp)
 }
+
+/// The Scan screen's room around its preview.
+pub const SCAN_FILL: egui::Color32 = egui::Color32::from_gray(16);
 
 /// How much + and − zoom.
 const ZOOM_STEP: f32 = 1.25;
@@ -437,7 +441,7 @@ mod tests {
             let mut h = Harness::builder().with_size(egui::vec2(400.0, 300.0)).with_step_dt(1.0 / 60.0).build_ui_state(
                 move |ui, s: &mut State| {
                     let editing = s.editor.dragging();
-                    let (_, img, _, resp) = canvas(ui, &mut s.zoom, egui::vec2(1000.0, 500.0), None, &|_, _, _| editing || can_add);
+                    let (_, img, _, resp) = canvas(ui, &mut s.zoom, egui::vec2(1000.0, 500.0), None, SCAN_FILL, &|_, _, _| editing || can_add);
                     s.img = img;
                     let at = Placed { img, size_mm: (100.0, 50.0) };
                     if let Some(i) = s.editor.edit(ui, &resp, &at, &mut s.rects, &mut s.selected) {
@@ -566,7 +570,7 @@ mod tests {
             // A small image: twice as near on the double click.
             let mut h = Harness::builder().with_size(egui::vec2(400.0, 300.0)).with_step_dt(1.0 / 60.0).build_ui_state(
                 |ui, z: &mut Zoom| {
-                    canvas(ui, z, egui::vec2(100.0, 50.0), None, &|_, _, _| false);
+                    canvas(ui, z, egui::vec2(100.0, 50.0), None, SCAN_FILL, &|_, _, _| false);
                 },
                 Zoom::default(),
             );

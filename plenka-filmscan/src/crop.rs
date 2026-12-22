@@ -25,6 +25,8 @@
 
 use crate::frames::{Film, Rect};
 use crate::negative::unblack;
+use crate::simd::{self, versions};
+use rayon::prelude::*;
 
 /// Most trimmed from each side, in mm: the scan margin, the frame edge and
 /// the rebate between frames.
@@ -295,6 +297,92 @@ pub fn crop_plane(plane: &[f32], w: usize, r: Rect) -> Vec<f32> {
     out
 }
 
+/// The rectangle `r` of the scan (`w` x `h`) turned by `degrees`
+/// (positive: clockwise on screen) about its centre: each pixel sampled
+/// back through the rotation from `plane`, bilinear; outside the scan, the
+/// nearest edge pixel. At 0°, [`crop_plane`].
+pub fn cut_turned(plane: &[f32], w: usize, h: usize, r: Rect, degrees: f64) -> Vec<f32> {
+    if degrees == 0.0 {
+        return crop_plane(plane, w, r);
+    }
+    let mut out = vec![0.0; r.width * r.height];
+    if r.width == 0 {
+        return out;
+    }
+    let (s, c) = degrees.to_radians().sin_cos();
+    let (cx, cy) = ((w as f64 - 1.0) / 2.0, (h as f64 - 1.0) / 2.0);
+    let level = simd::level();
+    out.par_chunks_mut(r.width).enumerate().for_each(|(j, row)| turned_row(level, row, plane, w, h, r.x, r.y + j, s, c, cx, cy));
+    out
+}
+
+versions! {
+    /// Row `y` of the turned scan from column `x0`, for [`cut_turned`].
+    fn turned_row(row: &mut [f32], plane: &[f32], w: usize, h: usize, x0: usize, y: usize, s: f64, c: f64, cx: f64, cy: f64) {
+        let dy = y as f64 - cy;
+        for (i, o) in row.iter_mut().enumerate() {
+            let dx = (x0 + i) as f64 - cx;
+            // The source of a turned pixel: turned back by `degrees`.
+            let sx = (cx + c * dx + s * dy).clamp(0.0, w as f64 - 1.0);
+            let sy = (cy - s * dx + c * dy).clamp(0.0, h as f64 - 1.0);
+            *o = crate::deskew::bilinear(plane, w, h, sx, sy);
+        }
+    }
+}
+
+/// How much a rectangle of the turned scan, `rect` (left, top, right,
+/// bottom), must be scaled about its centre (1 at most) so that it lies
+/// within `region` (the same, in the scan before it is turned) turned by
+/// `degrees` about `centre`: no corner of it then shows what is outside
+/// `region`. 0 when its centre is already outside.
+pub fn turned_fit_scale(rect: [f64; 4], region: [f64; 4], centre: (f64, f64), degrees: f64) -> f64 {
+    let (s, c) = degrees.to_radians().sin_cos();
+    // Back into the scan before it was turned.
+    let back = |x: f64, y: f64| {
+        let (dx, dy) = (x - centre.0, y - centre.1);
+        (centre.0 + c * dx + s * dy, centre.1 - s * dx + c * dy)
+    };
+    let (mx, my) = ((rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0);
+    let (hx, hy) = ((rect[2] - rect[0]) / 2.0, (rect[3] - rect[1]) / 2.0);
+    let m = back(mx, my);
+    let mut k: f64 = 1.0;
+    for (ux, uy) in [(-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy)] {
+        // A corner at `m + k (ax, ay)`, within the region on each axis.
+        let (ax, ay) = (c * ux + s * uy, -s * ux + c * uy);
+        for (p, a, lo, hi) in [(m.0, ax, region[0], region[2]), (m.1, ay, region[1], region[3])] {
+            if p < lo || p > hi {
+                return 0.0;
+            }
+            if a > 1e-12 {
+                k = k.min((hi - p) / a);
+            } else if a < -1e-12 {
+                k = k.min((lo - p) / a);
+            }
+        }
+    }
+    k.clamp(0.0, 1.0)
+}
+
+/// `r`, a rectangle of the scan (`w` x `h`) turned by `degrees`, shrunk
+/// about its centre, its proportions kept, until it lies within `region`
+/// (in the scan before it is turned; see [`turned_fit_scale`]). At 0°,
+/// `r` unchanged.
+pub fn fit_turned(r: Rect, region: Rect, w: usize, h: usize, degrees: f64) -> Rect {
+    if degrees == 0.0 || r.width == 0 || r.height == 0 {
+        return r;
+    }
+    // Pixel centres: the rectangle's run from x to x + width - 1.
+    let edges = |q: Rect| [q.x as f64, q.y as f64, (q.x + q.width) as f64 - 1.0, (q.y + q.height) as f64 - 1.0];
+    let centre = ((w as f64 - 1.0) / 2.0, (h as f64 - 1.0) / 2.0);
+    let k = turned_fit_scale(edges(r), edges(region), centre, degrees);
+    if k >= 1.0 {
+        return r;
+    }
+    let width = ((r.width as f64 - 1.0) * k).floor() as usize + 1;
+    let height = ((r.height as f64 - 1.0) * k).floor() as usize + 1;
+    Rect { x: r.x + (r.width - width) / 2, y: r.y + (r.height - height) / 2, width, height }
+}
+
 /// The largest rectangle within `r`, centered in it, whose long side is
 /// `long_over_short` times its short one, turned as `r` is (a square `r`
 /// gives a landscape one). `r` already at that ratio, to the pixel, is
@@ -316,6 +404,67 @@ pub fn fit_ratio(r: Rect, long_over_short: f64) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_turned_cut_at_no_angle_is_the_plain_cut() {
+        let (w, h) = (40, 30);
+        let p: Vec<f32> = (0..w * h).map(|i| (i % 97) as f32).collect();
+        let r = Rect { x: 5, y: 7, width: 20, height: 11 };
+        assert_eq!(cut_turned(&p, w, h, r, 0.0), crop_plane(&p, w, r));
+    }
+
+    #[test]
+    fn turned_and_back_is_the_same_in_the_middle() {
+        let (w, h) = (120, 90);
+        let p: Vec<f32> = (0..w * h).map(|i| ((i % w) as f32 * 0.05).sin() + ((i / w) as f32 * 0.07).cos()).collect();
+        let whole = Rect { x: 0, y: 0, width: w, height: h };
+        let there = cut_turned(&p, w, h, whole, 3.0);
+        let back = cut_turned(&there, w, h, whole, -3.0);
+        for y in 30..60 {
+            for x in 40..80 {
+                assert!((back[y * w + x] - p[y * w + x]).abs() < 0.02, "{x},{y}");
+            }
+        }
+        // Turned clockwise: a point right of the centre goes down.
+        let mut dot = vec![0.0f32; w * h];
+        dot[45 * w + 100] = 1.0;
+        let t = cut_turned(&dot, w, h, whole, 10.0);
+        let (at, _) = t.iter().enumerate().fold((0, 0.0), |b, (i, &v)| if v > b.1 { (i, v) } else { b });
+        assert!(at / w > 45 && at % w < 100, "{}, {}", at % w, at / w);
+    }
+
+    #[test]
+    fn every_level_turns_alike() {
+        let (w, h) = (64, 48);
+        let p: Vec<f32> = (0..w * h).map(|i| (i as f32 * 0.37).sin()).collect();
+        let (s, c) = 2.5f64.to_radians().sin_cos();
+        let mut want = vec![0.0; 40];
+        turned_row(simd::Level::SCALAR, &mut want, &p, w, h, 3, 20, s, c, 31.5, 23.5);
+        for l in simd::available() {
+            let mut got = vec![0.0; 40];
+            turned_row(l, &mut got, &p, w, h, 3, 20, s, c, 31.5, 23.5);
+            assert_eq!(got, want, "{l:?}");
+        }
+    }
+
+    #[test]
+    fn a_turned_picture_shrinks_into_the_region() {
+        let r = |x, y, width, height| Rect { x, y, width, height };
+        let whole = r(0, 0, 101, 101);
+        // No angle: unchanged, even past the region.
+        assert_eq!(fit_turned(r(0, 0, 101, 101), r(10, 10, 50, 50), 101, 101, 0.0), r(0, 0, 101, 101));
+        // A square turned by 45° fits in its own square shrunk by sqrt 2.
+        let f = fit_turned(whole, whole, 101, 101, 45.0);
+        assert!((f.width as f64 - 1.0 - 100.0 / 2f64.sqrt()).abs() <= 1.0 && f.width == f.height, "{f:?}");
+        assert_eq!((f.x + f.width / 2, f.y + f.height / 2), (50, 50));
+        // Both ways alike; proportions kept.
+        let a = fit_turned(r(0, 20, 101, 61), r(0, 20, 101, 61), 101, 101, 3.0);
+        let b = fit_turned(r(0, 20, 101, 61), r(0, 20, 101, 61), 101, 101, -3.0);
+        assert_eq!(a, b);
+        assert!(a.width < 101 && ((a.width as f64 - 1.0) / (a.height as f64 - 1.0) - 100.0 / 60.0).abs() < 0.05, "{a:?}");
+        // Already within the turned region: unchanged.
+        assert_eq!(fit_turned(r(40, 40, 21, 21), whole, 101, 101, 10.0), r(40, 40, 21, 21));
+    }
 
     #[test]
     fn a_ratio_is_fitted_centered_and_turned_as_the_rectangle() {

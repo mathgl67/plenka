@@ -125,6 +125,15 @@ Five crates (Cargo workspace):
   `free` included), applied by `convert::framed` in `crop_loaded` and
   `Proxy::picture` to whatever picture was chosen (by hand, auto, the whole
   scan).
+  `--angle` (degrees, ±45, clockwise on the positive; `scan_angle` flips it
+  for `--mirror`): the picture is a rectangle of the scan turned about its
+  centre, cut by `cut_turned` (bilinear, `versions!`; 0° is `crop_plane`,
+  outputs unchanged) after the deskew, shrunk by `fit_turned` /
+  `turned_fit_scale` until no corner is outside the placed picture (auto)
+  or the scan (by hand). One `convert::cut_rect` serves `crop_loaded` and
+  `Proxy::picture`; `Proxy::frame_turned`, `Proxy::cut`, `Proxy::sample`
+  take the angle. `Known` and the proxy stay straight: an angle is a
+  `RECROP` key in the GUI.
 - **`negative`:** conversion in density space.
   - A `Collector` gathers film base and samples over all frames of a
     roll.
@@ -544,9 +553,20 @@ a library (the GUI is to use it too).
   and the positive (`cropping`, K: `ViewRequest::whole` renders the whole
   scan, `DetailView::whole`): the picture kept in mm of the straightened
   scan, shown through the render's `Orient` (`to_shown`/`to_scan`), the
-  outline held to the ratio (`rects::resized_keeping`), thirds drawn; the
-  crop bar (`crop_bar`: ratio list of film formats and `RATIOS`, custom
-  W:H, for the roll or this frame, Turn, Reset crop).
+  outline held to the ratio (`rects::resized_keeping`), a guide drawn
+  (`Overlay`: thirds, golden ratio, `spiral_points`, diagonals, grid; O,
+  Shift+O; remembered); the picture turned (`--angle`, always the frame's,
+  `App::set_angle`) by a drag outside the outline (`Gesture::Turn`) or a
+  level line (`Gesture::Level`, `level_angle`; the Level button or
+  Ctrl+drag): the whole render is unturned and drawn turned on the screen
+  (`paint_detail`'s `turn`, `crop::paint_turned`), the outline fitted live
+  (`CropState::picture_at`); the crop bar (`crop_bar`: ratio list of film
+  formats and `RATIOS`, custom W:H, for the roll or this frame, Turn, Angle,
+  Level, Guide, Reset crop, which drops the angle too).
+  The pictures' background (`views::Backdrop`: middle gray, sRGB 119, by
+  default; black, white; J, the top bar's squares; remembered): the
+  canvas's `fill`, the light table's central panel, the filmstrip, the
+  ring, the light table's cells (`Backdrop::cell`).
   Compare (C): `FrameView::before`, what the view showed (`on_screen`:
   the render, or the preview) when the first change came (`keep_before`,
   from `App::changed`), drawn left of a split you drag; textures shared,
@@ -560,7 +580,8 @@ a library (the GUI is to use it too).
   changes, the roll's, or the frame's (`Target::Frame`, or the frame has
   its own; the roll's moves by the variant's step).
   eframe's storage keeps `Remembered`: recent rolls (the Recent menu),
-  the scan's `Choices`, the language and the theme (`theme_toggle`, a
+  the scan's `Choices`, the background, the crop's guide, the language and
+  the theme (`theme_toggle`, a
   painted sun or moon; the "?" menu also has the system's; `style` sets
   the amber accent of both themes). Started without a folder, it shows the Scan
   screen.

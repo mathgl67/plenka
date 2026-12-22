@@ -205,6 +205,7 @@ impl App {
         self.ask_ring(&ui.ctx().clone(), i);
         let room = ui.available_rect_before_wrap();
         ui.allocate_rect(room, egui::Sense::hover());
+        ui.painter().rect_filled(room, 0.0, self.backdrop.color());
         let Some(center) = self.frames[i].texture.clone() else {
             ui.put(room, egui::Spinner::new());
             return;

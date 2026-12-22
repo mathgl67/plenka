@@ -155,14 +155,16 @@ Faites glisser les bords du contour, ou le contour entier, pour régler
 l'image de la vue à la main. Elle est enregistrée comme réglage `picture`
 de la vue et remplace le recadrage automatique ; **Réinitialiser le
 recadrage** (dans la barre de recadrage, ou dans les réglages de la vue)
-revient à l'automatique. Glissez en dehors du contour pour déplacer
-l'image.
+revient à l'automatique. Glissez en dehors du contour pour tourner l'image
+([plus bas](#tourner-limage)) ; <kbd>Espace</kbd>+glisser, ou le bouton
+droit, déplace l'image.
 
 ## Recadrer : sur le positif, à des proportions
 
 **Recadrer** (<kbd>K</kbd>) recadre plutôt sur le positif : la vue entière
 est rendue, tournée comme elle le sera, avec le contour de l'image
-par-dessus et les tiers tracés dedans. C'est le même contour que sur le
+par-dessus et un repère tracé dedans (les tiers, sauf si un autre est
+choisi). C'est le même contour que sur le
 négatif, qui se fait glisser de la même façon ; <kbd>Échap</kbd> ou
 <kbd>K</kbd> termine.
 
@@ -189,3 +191,45 @@ La barre de recadrage, au-dessus de la vue dans les deux cas, tient l'image
 
 Sous le contour, sa taille en mm et ses proportions (`1.50:1 ~3:2`, les
 proportions courantes dont elle est proche).
+
+**Repère** choisit ce qui est tracé dans le contour : la règle des tiers,
+les lignes du nombre d'or, la spirale d'or (**Tourner la spirale**, ou
+<kbd>Maj</kbd>+<kbd>O</kbd>, l'enroule vers un autre coin), les diagonales,
+une grille, ou aucun repère. <kbd>O</kbd> passe au suivant. Le choix est
+gardé d'une fois sur l'autre.
+
+## Tourner l'image
+
+Un horizon qui penche, un mur qui bascule : l'image peut être tournée de
+quelques degrés (jusqu'à 45° d'un côté ou de l'autre ; le menu de la vue la
+tourne par quarts de tour). Dans la vue Négatif et en recadrant sur le
+positif :
+
+- glissez en dehors du contour : l'image tourne autour de lui aussitôt, une
+  grille fine par-dessus pendant le geste ; avec <kbd>Maj</kbd>, par
+  demi-degrés ;
+- **Niveau**, puis tracez une ligne le long de ce qui devrait être
+  horizontal (un horizon) ou vertical (un mur) ; ou <kbd>Ctrl</kbd>+glisser,
+  sans prendre l'outil. L'image est tournée pour que la ligne soit
+  horizontale ou verticale, selon ce dont elle est le plus proche ;
+- **Angle** dans la barre de recadrage, au centième de degré.
+
+Le contour garde ses proportions et rétrécit juste assez pour qu'aucun coin
+ne montre ce qui est hors de l'image : le porte-film et le bord du film, ou,
+pour une image tracée à la main, ce qui est au-delà du scan. L'angle est
+celui de la vue (`angle`, aussi sous **Géométrie** dans les réglages, où le
+rouleau peut avoir le sien) ; **Réinitialiser le recadrage** le retire avec
+l'image.
+
+![L'image tournée](images/21-fr-crop-turned.png)
+*Tournée de 3° : le contour rétréci pour rester dans l'image, la spirale d'or dedans.*
+
+## Le fond
+
+Les images sont montrées sur un gris moyen, les 18 % d'une charte grise :
+sur du blanc une image paraît plus sombre et plus terne, sur du noir plus
+claire et plus contrastée, qu'elle ne le sera sur papier ou sur un autre
+écran. Les trois carrés à droite de la barre du haut, ou <kbd>J</kbd>, la
+montrent sur du noir ou du blanc, pour voir ce qu'elle y donnera. La table
+lumineuse, le bandeau de film et la vue d'une image partagent ce choix, qui
+est gardé d'une fois sur l'autre.

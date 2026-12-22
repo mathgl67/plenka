@@ -28,6 +28,7 @@ A few keys do most of the work on a roll; **?** in the top bar (or
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | undo, redo |
 | <kbd>Ctrl</kbd>+<kbd>E</kbd> | export the roll's positives |
 | <kbd>H</kbd> | show or hide the histogram |
+| <kbd>J</kbd> | the pictures' background: middle gray, black, white |
 | <kbd>Tab</kbd> | hide or show the side panel |
 | <kbd>F11</kbd> | the window full screen, or back |
 | <kbd>Ctrl</kbd>+<kbd>I</kbd> | the Information tab, typing in its first field; again (even while typing): back to the settings |
@@ -56,6 +57,9 @@ On any screen, to scan the next batch while working on the roll:
 | <kbd>G</kbd> | the ring: the frame among variants of its color or tone |
 | <kbd>N</kbd> | the negative and the picture's place |
 | <kbd>K</kbd> | crop on the positive, to a ratio; <kbd>Escape</kbd>: done |
+| drag outside the outline | turn the picture (cropping); with <kbd>Shift</kbd>, by half degrees |
+| <kbd>Ctrl</kbd>+drag | draw a line that should be level or upright: the picture is turned to make it so |
+| <kbd>O</kbd>, <kbd>Shift</kbd>+<kbd>O</kbd> | the crop's guide: thirds, golden ratio, spiral, diagonals, grid, none; turn the spiral |
 
 ## The mouse
 

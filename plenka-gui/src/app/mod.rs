@@ -190,6 +190,8 @@ pub struct App {
     perf_stats_off: bool,
     /// The graphics card not used for the screen (kept between runs).
     gpu_off: bool,
+    /// What the pictures are seen on (J; kept between runs).
+    backdrop: views::Backdrop,
 }
 
 impl App {
@@ -244,7 +246,9 @@ impl App {
             perf: perf::PerfWindow::default(),
             perf_stats_off: kept.perf_stats_off,
             gpu_off: kept.gpu_off,
+            backdrop: kept.backdrop,
         };
+        (app.view.crop.overlay, app.view.crop.spiral) = (kept.overlay, kept.spiral % 4);
         perf::start_statistics(!kept.perf_stats_off);
         crate::accel::allow(!kept.gpu_off);
         app.scan.choose(kept.scan);
@@ -450,6 +454,14 @@ impl App {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 self.theme_toggle(ui);
+                // What the pictures are seen on.
+                if roll && self.dir.is_some() {
+                    ui.separator();
+                    ui.scope(|ui| {
+                        ui.spacing_mut().item_spacing.x = 2.0;
+                        views::backdrop_choice(ui, &mut self.backdrop);
+                    });
+                }
                 // The frames' size: the light table's only.
                 if roll && !self.view.open && self.dir.is_some() {
                     let size = ui.add(egui::Slider::new(&mut self.thumb, views::THUMBS.0..=views::THUMBS.1).show_value(false)).on_hover_text(tr!("The frames' size on the light table (+ -, Ctrl+wheel)"));
@@ -784,6 +796,11 @@ struct Remembered {
     perf_stats_off: bool,
     /// The graphics card not used.
     gpu_off: bool,
+    /// What the pictures are seen on.
+    backdrop: views::Backdrop,
+    /// The crop's guide, and how its spiral is turned.
+    overlay: crop::Overlay,
+    spiral: u8,
 }
 
 /// plenka's accent in both themes: the safelight amber of its logo.
@@ -857,7 +874,7 @@ impl eframe::App for App {
     /// Also called when the window closes: the roll's files are saved.
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         App::save(self);
-        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), scan: self.scan.choices(), lang: self.lang, theme: self.theme, hide_histogram: self.hide_histogram, hide_filmstrip: self.hide_filmstrip, perf_stats_off: self.perf_stats_off, gpu_off: self.gpu_off });
+        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), scan: self.scan.choices(), lang: self.lang, theme: self.theme, hide_histogram: self.hide_histogram, hide_filmstrip: self.hide_filmstrip, perf_stats_off: self.perf_stats_off, gpu_off: self.gpu_off, backdrop: self.backdrop, overlay: self.view.crop.overlay, spiral: self.view.crop.spiral });
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -926,9 +943,16 @@ impl eframe::App for App {
         }
         self.request_detail(&ctx);
         if self.view.open && self.selected.is_some() && !self.hide_filmstrip {
-            egui::Panel::bottom("filmstrip").resizable(false).show(ui, |ui| self.filmstrip(ui));
+            let strip = egui::Frame::side_top_panel(&ctx.global_style()).fill(self.backdrop.color());
+            egui::Panel::bottom("filmstrip").resizable(false).frame(strip).show(ui, |ui| self.filmstrip(ui));
         }
-        egui::CentralPanel::default().show(ui, |ui| {
+        // The light table on the pictures' background (the frame view
+        // fills its image's room with it).
+        let mut central = egui::Frame::central_panel(&ctx.global_style());
+        if !self.view.open && self.dir.is_some() {
+            central = central.fill(self.backdrop.color());
+        }
+        egui::CentralPanel::default().frame(central).show(ui, |ui| {
             if self.view.open {
                 self.frame_view(ui)
             } else {

@@ -520,6 +520,77 @@ fn cropped_to_a_ratio_on_the_negative_and_the_positive() {
     settle(&mut h);
 }
 
+/// Frame `n`'s own angle.
+fn angle_of(h: &Harness<'_, App>, n: u32) -> Option<f64> {
+    h.state().settings.frames.get(&n).and_then(|t| t.get("angle")).and_then(|v| v.as_float())
+}
+
+/// The picture turned in the crop tool: by a drag outside its outline,
+/// along a level line drawn, by the crop bar's slider; the outline shrinks
+/// meanwhile; Reset crop takes it back. O changes the guide, J the
+/// background.
+#[test]
+fn a_picture_turned_by_dragging_and_levelled() {
+    let d = synthetic_roll("angle", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.state_mut().view.open = true;
+    settle(&mut h);
+    h.get_by_label("Negative").click();
+    h.run_steps(2);
+    // Room around the scan to drag in.
+    h.key_press(egui::Key::Minus);
+    h.key_press(egui::Key::Minus);
+    h.run_steps(2);
+    let r = h.state().view.crop.on_screen.expect("drawn");
+    let c = r.center();
+    // From right of the outline, 5 degrees clockwise around it.
+    let from = egui::pos2(r.right() + 30.0, c.y);
+    let (s, co) = 5f32.to_radians().sin_cos();
+    let d0 = from - c;
+    let to = c + egui::vec2(co * d0.x - s * d0.y, s * d0.x + co * d0.y);
+    drag(&mut h, from, to);
+    let a = angle_of(&h, 1).expect("the frame's own angle");
+    assert!((a - 5.0).abs() < 0.05, "{a}");
+    settle(&mut h);
+    h.run_steps(2);
+    // The outline shrunk so that no corner is empty, its proportions kept.
+    let q = h.state().view.crop.on_screen.expect("drawn");
+    assert!(q.width() < r.width() * 0.95 && ((q.width() / q.height()) - (r.width() / r.height())).abs() < 0.02, "{q:?} in {r:?}");
+    // Level: a line drawn 3 degrees off level takes 3 degrees off.
+    h.get_by_label("Level").click();
+    h.run_steps(1);
+    assert!(h.state().view.crop.level);
+    let a0 = egui::pos2(q.left() + 20.0, c.y);
+    drag(&mut h, a0, a0 + egui::vec2(200.0, 200.0 * 3f32.to_radians().tan()));
+    let a = angle_of(&h, 1).unwrap();
+    assert!((a - 2.0).abs() < 0.05 && !h.state().view.crop.level, "{a}");
+    // The slider of the crop bar.
+    // The crop bar's, under the panel's.
+    let n = h.get_all(By::new().role(Role::Slider).label("Angle")).count();
+    h.get_all(By::new().role(Role::Slider).label("Angle")).nth(n - 1).unwrap().set_value_accesskit(-1.5);
+    h.run_steps(2);
+    assert_eq!(angle_of(&h, 1), Some(-1.5));
+    settle(&mut h);
+    // The guide (O), the background (J).
+    let guide = h.state().view.crop.overlay;
+    h.key_press(egui::Key::O);
+    h.run_steps(1);
+    assert_eq!(h.state().view.crop.overlay, guide.next());
+    let back = h.state().backdrop;
+    h.key_press(egui::Key::J);
+    h.run_steps(1);
+    assert_eq!(h.state().backdrop, back.next());
+    // Reset crop: not turned any more.
+    h.state_mut().panel.target = Target::Frame;
+    h.run_steps(2);
+    h.get_all_by_label("Reset crop").next().unwrap().click();
+    h.run_steps(2);
+    assert_eq!(angle_of(&h, 1), None);
+    settle(&mut h);
+}
+
 #[test]
 fn a_frame_cropped_freely_in_a_roll_of_one_ratio() {
     let d = synthetic_roll("ratio-free", 2);
@@ -932,6 +1003,14 @@ fn shots() {
     h.state_mut().changed(None);
     settle(&mut h);
     shot(&mut h, "6e-crop");
+    // Turned by 3 degrees, the golden spiral over it.
+    let i = h.state().selected.unwrap();
+    h.state_mut().set_angle(i, 3.0);
+    h.state_mut().view.crop.overlay = crop::Overlay::Spiral;
+    settle(&mut h);
+    shot(&mut h, "6h-crop-turned");
+    h.state_mut().set_angle(i, 0.0);
+    h.state_mut().view.crop.overlay = crop::Overlay::Thirds;
     h.state_mut().set(None, "ratio", None);
     h.state_mut().changed(None);
     h.get_by_label("Crop picture").click();
@@ -979,6 +1058,14 @@ fn shots() {
     h.get_by_label("Light theme").click();
     h.run_steps(2);
     shot(&mut h, "8c-light");
+    // On black and on white.
+    h.state_mut().backdrop = views::Backdrop::Black;
+    h.run_steps(2);
+    shot(&mut h, "8g-light-on-black");
+    h.state_mut().backdrop = views::Backdrop::White;
+    h.run_steps(2);
+    shot(&mut h, "8h-light-on-white");
+    h.state_mut().backdrop = views::Backdrop::Gray;
     h.get_by_label("Dark theme").click();
     h.run_steps(2);
     // The export recipes' window (laid out over a few frames), as saved
@@ -1086,6 +1173,13 @@ fn shots() {
     h.state_mut().changed(None);
     settle(&mut h);
     shot(&mut h, "17-fr-crop");
+    let i = h.state().selected.unwrap();
+    h.state_mut().set_angle(i, 3.0);
+    h.state_mut().view.crop.overlay = crop::Overlay::Spiral;
+    settle(&mut h);
+    shot(&mut h, "21-fr-crop-turned");
+    h.state_mut().set_angle(i, 0.0);
+    h.state_mut().view.crop.overlay = crop::Overlay::Thirds;
     h.state_mut().set(None, "ratio", None);
     h.state_mut().view.cropping = false;
     h.state_mut().panel.target = Target::Roll;

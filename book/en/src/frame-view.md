@@ -142,14 +142,15 @@ crop fell. **Positive** goes back.
 Drag the outline's edges, or the whole outline, to set the frame's picture
 by hand. It is saved as the frame's `picture` setting and replaces the
 automatic crop; **Reset crop** (on the crop bar, or in the frame's
-settings) goes back to the automatic one. Drag outside the outline to move
-the view.
+settings) goes back to the automatic one. Drag outside the outline to turn
+the picture ([below](#turning-the-picture)); <kbd>Space</kbd>+drag, or the
+right button, moves the view.
 
 ## Crop: on the positive, to a ratio
 
 **Crop picture** (<kbd>K</kbd>) crops on the positive instead: the whole
 frame is rendered, turned as it will be, with the picture's outline over it
-and the thirds drawn inside. It is the same outline as on the negative,
+and a guide drawn inside (the thirds, unless another is chosen). It is the same outline as on the negative,
 dragged the same way; <kbd>Escape</kbd> or <kbd>K</kbd> ends it.
 
 ![Cropping on the positive](images/6e-crop.png)
@@ -173,3 +174,41 @@ proportions:
 
 Under the outline, its size in mm and its proportions (`1.50:1 ~3:2`, the
 common one it is close to).
+
+**Guide** chooses what is drawn inside the outline: the rule of thirds, the
+golden ratio's lines, the golden spiral (**Turn the spiral**, or
+<kbd>Shift</kbd>+<kbd>O</kbd>, winds it to another corner), the diagonals,
+a grid, or no guide. <kbd>O</kbd> goes to the next one. The choice is kept
+between runs.
+
+## Turning the picture
+
+A horizon that leans, a wall that tilts: the picture can be turned by a few
+degrees (up to 45° either way; the frame's menu turns it by quarters). In
+the Negative view and while cropping on the positive:
+
+- drag outside the outline: the picture turns around it at once, a fine
+  grid over it while you drag; with <kbd>Shift</kbd>, by half degrees;
+- **Level**, then draw a line along what should be level (a horizon) or
+  upright (a wall); or <kbd>Ctrl</kbd>+drag, without taking the tool. The
+  picture is turned to make the line level or upright, whichever it is
+  nearer;
+- **Angle** on the crop bar, to the hundredth of a degree.
+
+The outline keeps its proportions and shrinks just enough that no corner
+shows what is outside the picture: the holder and the film's edge, or,
+for a picture drawn by hand, what is beyond the scan. The angle is the
+frame's own (`angle`, also under **Geometry** in the settings, where the
+roll can have one too); **Reset crop** takes it back with the picture.
+
+![The picture turned](images/6h-crop-turned.png)
+*Turned by 3°: the outline shrunk to stay within the picture, the golden spiral in it.*
+
+## The background
+
+The pictures are shown on middle gray, a gray card's 18 %: on white a
+picture looks darker and duller, on black lighter and more contrasted, than
+it will on paper or on another screen. The three squares at the right of
+the top bar, or <kbd>J</kbd>, show it on black or on white instead, to see
+how it will look there. The light table, the filmstrip and the frame view
+share the choice, which is kept between runs.

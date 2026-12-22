@@ -109,21 +109,53 @@ pub(super) fn load_straight(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>,
 }
 
 /// `frame` cut to the picture set by hand (`--picture`), else to `picture`
-/// (`--crop auto`), or to the borders found on it alone.
+/// (`--crop auto`), or to the borders found on it alone; from the scan
+/// turned by `--angle` ([`cut_rect`]).
 pub(super) fn crop_loaded(mut frame: Loaded, a: &ConvertArgs, picture: Option<plenka_filmscan::frames::Rect>) -> Loaded {
     let (w, h) = (frame.img.width as usize, frame.img.height as usize);
-    let r = match (manual_picture(a, (w, h), frame.img.resolution as f64), a.crop, frame.borders) {
-        (Some(r), _, _) => r,
-        (None, CropArg::Auto, Some(b)) => picture.unwrap_or_else(|| b.place(picture_size(&[], a))),
-        _ => plenka_filmscan::frames::Rect { x: 0, y: 0, width: w, height: h },
+    let auto = match (a.crop, frame.borders) {
+        (CropArg::Auto, Some(b)) => Some(picture.unwrap_or_else(|| b.place(picture_size(&[], a)))),
+        _ => None,
     };
-    let r = framed(r, a);
-    if (r.width, r.height) != (w, h) {
+    let whole = plenka_filmscan::frames::Rect { x: 0, y: 0, width: w, height: h };
+    let r = cut_rect(a, (w, h), frame.img.resolution as f64, auto).unwrap_or(whole);
+    let degrees = scan_angle(a);
+    if degrees != 0.0 {
+        // A second resampling after the deskew's, when it straightened the
+        // frame: the turn is cut from the straightened planes.
+        let _t = perf::stage("turn", r.width * r.height);
+        frame.planes = frame.planes.iter().map(|p| plenka_filmscan::crop::cut_turned(p, w, h, r, degrees)).collect();
+        (frame.img.width, frame.img.height) = (r.width as u32, r.height as u32);
+    } else if (r.width, r.height) != (w, h) {
         let _t = perf::stage("crop", r.width * r.height);
         frame.planes = frame.planes.par_iter().map(|p| plenka_filmscan::crop::crop_plane(p, w, r)).collect();
         (frame.img.width, frame.img.height) = (r.width as u32, r.height as u32);
     }
     frame
+}
+
+/// `--angle` in the scan: the positive's, the other way when it is
+/// mirrored (its quarter turns keep the sense).
+pub fn scan_angle(a: &ConvertArgs) -> f64 {
+    if a.mirror { -a.angle } else { a.angle }
+}
+
+/// Where the picture is cut, in the pixels of a scan of `size` at `dpi`
+/// turned by `--angle` ([`scan_angle`]): set by hand (`--picture`), else
+/// `auto` (the roll's placement), else the whole scan; cut to `--ratio`;
+/// then, turned, shrunk until no corner shows what is outside it (the
+/// scan for a picture set by hand or the whole scan, the placed picture
+/// for `auto`). `None`: the whole scan as it is.
+pub fn cut_rect(a: &ConvertArgs, (w, h): (usize, usize), dpi: f64, auto: Option<plenka_filmscan::frames::Rect>) -> Option<plenka_filmscan::frames::Rect> {
+    let degrees = scan_angle(a);
+    let manual = manual_picture(a, (w, h), dpi);
+    let found = manual.or(auto);
+    if found.is_none() && a.ratio == crate::settings::Ratio::Free && degrees == 0.0 {
+        return None;
+    }
+    let whole = plenka_filmscan::frames::Rect { x: 0, y: 0, width: w, height: h };
+    let region = if manual.is_some() { whole } else { found.unwrap_or(whole) };
+    Some(plenka_filmscan::crop::fit_turned(framed(found.unwrap_or(whole), a), region, w, h, degrees))
 }
 
 /// `r` cut to `--ratio` about its center.
@@ -190,28 +222,36 @@ impl Proxy {
         self.width.max(self.height)
     }
 
-    /// Where the picture lies in the scan's pixels: set by hand in `a`
-    /// (`--picture`), else the roll's placement; cut to `--ratio`. `None`:
-    /// the whole scan.
+    /// Where the picture lies in the pixels of the scan turned by
+    /// `--angle`: set by hand in `a` (`--picture`), else the roll's
+    /// placement; cut to `--ratio`, shrunk to fit once turned
+    /// ([`cut_rect`]). `None`: the whole scan.
     pub fn picture(&self, a: &ConvertArgs, roll: &RollAnalysis, m: &Measured) -> Option<plenka_filmscan::frames::Rect> {
-        let found = manual_picture(a, self.full, self.resolution as f64).or_else(|| roll.picture(m));
-        if found.is_none() && a.ratio == crate::settings::Ratio::Free {
-            return None;
-        }
-        let whole = plenka_filmscan::frames::Rect { x: 0, y: 0, width: self.full.0, height: self.full.1 };
-        Some(framed(found.unwrap_or(whole), a))
+        cut_rect(a, self.full, self.resolution as f64, roll.picture(m))
+    }
+
+    /// The frame to render, reduced, as `a` cuts it: [`Proxy::picture`]
+    /// from the scan turned by `--angle`.
+    pub fn cut(&self, a: &ConvertArgs, roll: &RollAnalysis, m: &Measured) -> Loaded {
+        self.frame_turned(self.picture(a, roll, m), scan_angle(a))
     }
 
     /// What a pipette reads at `at` (fractions of `picture`'s width and
-    /// height, or of the whole scan without one): each plane's mean over a
+    /// height in the scan turned by `degrees`, or of the whole scan without
+    /// one): each plane's mean over a
     /// square of `mm` a side on the film (one pixel at least), so that a
     /// grain does not decide.
-    pub fn sample(&self, picture: Option<plenka_filmscan::frames::Rect>, at: (f32, f32), mm: f64) -> Vec<f32> {
+    pub fn sample(&self, picture: Option<plenka_filmscan::frames::Rect>, degrees: f64, at: (f32, f32), mm: f64) -> Vec<f32> {
         let whole = plenka_filmscan::frames::Rect { x: 0, y: 0, width: self.full.0, height: self.full.1 };
         let r = picture.unwrap_or(whole);
         let k = self.width as f64 / self.full.0.max(1) as f64;
         let cx = (r.x as f64 + at.0.clamp(0.0, 1.0) as f64 * r.width as f64) * k;
         let cy = (r.y as f64 + at.1.clamp(0.0, 1.0) as f64 * r.height as f64) * k;
+        // Back from the turned scan.
+        let (s, c) = degrees.to_radians().sin_cos();
+        let (mx, my) = (self.width as f64 / 2.0, self.height as f64 / 2.0);
+        let (dx, dy) = (cx - mx, cy - my);
+        let (cx, cy) = (mx + c * dx + s * dy, my - s * dx + c * dy);
         let half = (mm / 25.4 * self.resolution as f64 * k / 2.0).max(0.5);
         let span = |c: f64, n: usize| {
             let a = ((c - half).floor().max(0.0) as usize).min(n - 1);
@@ -233,9 +273,27 @@ impl Proxy {
     /// micrometres on the film (grain, sharpening, local tone) looks the
     /// same as on the full render.
     pub fn frame(&self, picture: Option<plenka_filmscan::frames::Rect>) -> Loaded {
+        self.frame_turned(picture, 0.0)
+    }
+
+    /// [`Proxy::frame`] from the scan turned by `degrees` (the whole scan
+    /// turned without a picture).
+    pub fn frame_turned(&self, picture: Option<plenka_filmscan::frames::Rect>, degrees: f64) -> Loaded {
         let s = self.width as f64 / self.full.0 as f64;
         let (mut planes, mut w, mut h) = (self.planes.clone(), self.width, self.height);
-        if let Some(r) = picture {
+        if degrees != 0.0 {
+            let at = |v: usize, max: usize| ((v as f64 * s).round() as usize).min(max);
+            let cut = match picture {
+                Some(r) => {
+                    let (x0, y0) = (at(r.x, w - 1), at(r.y, h - 1));
+                    let (x1, y1) = (at(r.x + r.width, w).max(x0 + 1), at(r.y + r.height, h).max(y0 + 1));
+                    plenka_filmscan::frames::Rect { x: x0, y: y0, width: x1.min(w) - x0, height: y1.min(h) - y0 }
+                }
+                None => plenka_filmscan::frames::Rect { x: 0, y: 0, width: w, height: h },
+            };
+            planes = planes.par_iter().map(|p| plenka_filmscan::crop::cut_turned(p, w, h, cut, degrees)).collect();
+            (w, h) = (cut.width, cut.height);
+        } else if let Some(r) = picture {
             let at = |v: usize, max: usize| ((v as f64 * s).round() as usize).min(max);
             // At least one reduced pixel, within the frame, even for a
             // picture against its far edge.

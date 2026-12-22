@@ -162,6 +162,7 @@ const CONTROLS: &[Control] = &[
     control("restore", "Restore faded colors", G::Color, W::Color, K::Number(0.0..=1.0, 0.02, |a| a.restore), "Old film whose dyes faded: each layer matched to the least faded one, the lost contrast and colors given back; 0: off"),
     control("balance", "Balance", G::Color, W::Color, K::Rgb(-1.0..=1.0, |a| a.balance), "Stops per channel on top of the automatic balance: +R warms, -G removes green"),
     control("rotate", "Rotate", G::Geometry, W::Always, K::Choice(rotations, "auto"), "auto: the roll's vote, a frame turned on its own only on a strong cue"),
+    control("angle", "Angle", G::Geometry, W::Always, K::Number(-45.0..=45.0, 0.05, |a| a.angle as f32), "Turns the picture by a few degrees, clockwise positive (a horizon made level); the crop shrinks so that no corner is empty. In the frame view's crop: drag outside the outline, or Level"),
     control("mirror", "Mirror", G::Geometry, W::Always, K::Switch(|a| a.mirror), "Left-right, before rotating (film scanned emulsion side up)"),
     control("crop", "Crop", G::Geometry, W::Always, K::Choice(auto_none, "auto"), "auto: the picture alone, without the film's rebate and the holder"),
     control("ratio", "Ratio", G::Geometry, W::Always, K::Text(ratio, "free"), "The picture's proportions, long side to short: a film format (135, 645, 6x7, 4x5…), W:H (3:2, 7:5) or free; the crop bar of the frame view offers them"),
@@ -257,11 +258,11 @@ pub(super) fn weak(ui: &mut egui::Ui) {
 }
 
 /// Settings the frames' measurement depends on: they are measured again.
-pub(super) const REMEASURE: &[&str] = &["crop", "deskew", "ice-width", "ice-threshold", "black", FILM, "ratio", "picture"];
+pub(super) const REMEASURE: &[&str] = &["crop", "deskew", "ice-width", "ice-threshold", "black", FILM, "ratio", "picture", "angle"];
 
 /// The [`REMEASURE`] keys that change only where the picture is cut: the
 /// frames are measured again without searching their lean and borders.
-pub(super) const RECROP: &[&str] = &["crop", "ratio", "picture"];
+pub(super) const RECROP: &[&str] = &["crop", "ratio", "picture", "angle"];
 
 /// The key of a text being typed: the roll's (`frame` None) or a frame's.
 pub(super) fn text_key(frame: Option<u32>, key: &str) -> String {

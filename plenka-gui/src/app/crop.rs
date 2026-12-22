@@ -2,11 +2,15 @@
 // Copyright (C) 2026 mathgl67
 
 //! Cropping, the same in the Negative view and on the positive (K): the
-//! picture's outline dragged, held to the frame's `--ratio`, with the
-//! thirds over it; and the crop bar (the ratio, the roll's or the frame's
-//! own, Turn, Reset crop). The picture is kept and written in mm of the
-//! straightened scan (`--picture`), shown turned and mirrored as the view
-//! draws the frame ([`Orient`]).
+//! picture's outline dragged, held to the frame's `--ratio`, with a guide
+//! over it ([`Overlay`]: thirds, golden ratio, spiral…); the picture turned
+//! by a few degrees (`--angle`), dragged outside the outline or levelled
+//! along a line drawn (**Level**, or Ctrl+drag), the image turned on the
+//! screen at once; and the crop bar (the ratio, the roll's or the frame's
+//! own, Turn, the angle, Level, the guide, Reset crop). The picture is kept
+//! and written in mm of the straightened scan turned by the angle
+//! (`--picture`), shown turned and mirrored as the view draws the frame
+//! ([`Orient`]).
 
 use super::App;
 use crate::i18n::tr;
@@ -24,6 +28,140 @@ pub(super) const RATIOS: &[&str] = &["3:2", "4:3", "5:4", "1:1", "16:9", "2:1"];
 /// The outline's color.
 const AMBER: egui::Color32 = egui::Color32::from_rgb(255, 200, 40);
 
+/// The largest angle, degrees, either way (beyond: `--rotate`).
+pub(super) const MAX_ANGLE: f64 = 45.0;
+
+/// The guide drawn over the picture's outline.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(super) enum Overlay {
+    #[default]
+    Thirds,
+    Golden,
+    Spiral,
+    Diagonals,
+    Grid,
+    None,
+}
+
+impl Overlay {
+    pub(super) const ALL: [Overlay; 6] = [Overlay::Thirds, Overlay::Golden, Overlay::Spiral, Overlay::Diagonals, Overlay::Grid, Overlay::None];
+
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Overlay::Thirds => tr!("Rule of thirds"),
+            Overlay::Golden => tr!("Golden ratio"),
+            Overlay::Spiral => tr!("Golden spiral"),
+            Overlay::Diagonals => tr!("Diagonals"),
+            Overlay::Grid => tr!("Grid"),
+            Overlay::None => tr!("No guide"),
+        }
+    }
+
+    /// The next one (O).
+    pub(super) fn next(self) -> Overlay {
+        let i = Overlay::ALL.iter().position(|&o| o == self).unwrap_or(0);
+        Overlay::ALL[(i + 1) % Overlay::ALL.len()]
+    }
+}
+
+/// A drag of the crop tool that is not the outline's.
+#[derive(Clone, Copy, Debug)]
+enum Gesture {
+    /// The picture turned by a drag outside its outline: the pointer's
+    /// direction from the outline's center when it started (radians), the
+    /// angle on the screen then (degrees).
+    Turn { from: f32, start: f64 },
+    /// A line drawn along what should be level, from there.
+    Level { from: egui::Pos2 },
+}
+
+/// The turn, degrees (positive clockwise on the screen), that makes the
+/// line from `a` to `b` level, or upright when it is nearer upright.
+pub(super) fn level_angle(a: egui::Pos2, b: egui::Pos2) -> f64 {
+    let d = b - a;
+    if d.length() < 1e-3 {
+        return 0.0;
+    }
+    // Its direction, -90 (exclusive) to 90 degrees, y down.
+    let mut phi = (d.y as f64).atan2(d.x as f64).to_degrees();
+    if phi <= -90.0 {
+        phi += 180.0;
+    } else if phi > 90.0 {
+        phi -= 180.0;
+    }
+    if phi.abs() <= 45.0 { -phi } else if phi > 0.0 { 90.0 - phi } else { -90.0 - phi }
+}
+
+/// `r` (mm, in an image of `size` mm) shrunk about its center, its
+/// proportions kept, until it lies within `region` turned by `degrees`
+/// about the image's center (as the conversion cuts it,
+/// [`plenka_roll::convert::cut_rect`]).
+pub(super) fn fit_turned(r: AreaMm, region: AreaMm, size: (f64, f64), degrees: f64) -> AreaMm {
+    if degrees == 0.0 {
+        return r;
+    }
+    let edges = |a: AreaMm| [a.0, a.1, a.0 + a.2, a.1 + a.3];
+    let k = plenka_filmscan::crop::turned_fit_scale(edges(r), edges(region), (size.0 / 2.0, size.1 / 2.0), degrees).max(0.01);
+    let (w, h) = (r.2 * k, r.3 * k);
+    (r.0 + (r.2 - w) / 2.0, r.1 + (r.3 - h) / 2.0, w, h)
+}
+
+/// The points of the golden spiral stretched over `r`, from its widest
+/// arc inwards, turned to `corner` (0 to 3: mirrored left-right, then
+/// upside down, as the guide is turned by Shift+O).
+pub(super) fn spiral_points(r: egui::Rect, corner: u8) -> Vec<egui::Pos2> {
+    const PHI: f32 = std::f32::consts::GOLDEN_RATIO;
+    // In a golden rectangle PHI x 1: a square cut from it (from its left,
+    // top, right, bottom in turn) leaves a golden rectangle; a quarter
+    // circle in each square.
+    let mut pts = Vec::new();
+    let (mut x, mut y, mut w, mut h) = (0.0f32, 0.0f32, PHI, 1.0f32);
+    for k in 0..10 {
+        let (cx, cy, rad, a0) = match k % 4 {
+            0 => {
+                let s = h;
+                let c = (x + s, y + s, s, 180.0f32);
+                (x, w) = (x + s, w - s);
+                c
+            }
+            1 => {
+                let s = w;
+                let c = (x, y + s, s, 270.0);
+                (y, h) = (y + s, h - s);
+                c
+            }
+            2 => {
+                let s = h;
+                let c = (x + w - s, y, s, 0.0);
+                w -= s;
+                c
+            }
+            _ => {
+                let s = w;
+                let c = (x + s, y + h - s, s, 90.0);
+                h -= s;
+                c
+            }
+        };
+        for j in 0..=12 {
+            let a = (a0 + 90.0 * j as f32 / 12.0).to_radians();
+            pts.push((cx + rad * a.cos(), cy + rad * a.sin()));
+        }
+    }
+    pts.into_iter()
+        .map(|(u, v)| {
+            let u = u / PHI;
+            let (u, v) = match corner % 4 {
+                0 => (u, v),
+                1 => (1.0 - u, v),
+                2 => (1.0 - u, 1.0 - v),
+                _ => (u, 1.0 - v),
+            };
+            egui::pos2(r.min.x + u * r.width(), r.min.y + v * r.height())
+        })
+        .collect()
+}
+
 /// The picture's outline being dragged, and the crop bar's state.
 pub(super) struct CropTool {
     editor: Editor,
@@ -35,11 +173,23 @@ pub(super) struct CropTool {
     focus_custom: bool,
     /// Where the view drew the picture.
     pub(super) on_screen: Option<egui::Rect>,
+    /// A turn or a level line being dragged.
+    gesture: Option<Gesture>,
+    /// The angle on the screen being dragged: frame, degrees.
+    turning: Option<(usize, f64)>,
+    /// The level line being drawn, on the screen.
+    line: Option<(egui::Pos2, egui::Pos2)>,
+    /// The Level tool taken: the next drag draws a line.
+    pub(super) level: bool,
+    /// The guide over the outline (kept between runs).
+    pub(super) overlay: Overlay,
+    /// How the spiral is turned, 0 to 3 (Shift+O; kept between runs).
+    pub(super) spiral: u8,
 }
 
 impl Default for CropTool {
     fn default() -> CropTool {
-        CropTool { editor: Editor::new(false, MIN_PICTURE_MM), editing: None, custom: None, focus_custom: false, on_screen: None }
+        CropTool { editor: Editor::new(false, MIN_PICTURE_MM), editing: None, custom: None, focus_custom: false, on_screen: None, gesture: None, turning: None, line: None, level: false, overlay: Overlay::default(), spiral: 0 }
     }
 }
 
@@ -100,7 +250,12 @@ impl CropTool {
     }
 
     pub(super) fn dragging(&self) -> bool {
-        self.editor.dragging()
+        self.editor.dragging() || self.gesture.is_some()
+    }
+
+    /// The angle on the screen being dragged for frame `i`, degrees.
+    fn turning(&self, i: usize) -> Option<f64> {
+        self.turning.filter(|t| t.0 == i).map(|t| t.1)
     }
 
     /// The outline `r` (as shown) held to `ratio` (long over short),
@@ -124,30 +279,48 @@ impl CropTool {
         None
     }
 
-    /// The outline `r` over the image, the rest darkened, the thirds in
-    /// it; its size and proportion under it.
-    fn paint(&mut self, painter: &egui::Painter, at: &Placed, r: &AreaMm, by_hand: bool) {
+    /// The outline `r` over the image, the rest darkened, the guide in it
+    /// (a fine grid while the picture is turned); its size, proportion and
+    /// angle under it.
+    fn paint(&mut self, painter: &egui::Painter, at: &Placed, r: &AreaMm, by_hand: bool, angle: f64) {
         let p = at.on_screen(r);
-        let img = at.img;
+        // The room around the outline darkened (beyond the image too: a
+        // turned image passes its corners).
+        let room = painter.clip_rect();
         let shade = egui::Color32::from_black_alpha(140);
-        painter.rect_filled(egui::Rect::from_min_max(img.min, egui::pos2(img.max.x, p.min.y)), 0.0, shade);
-        painter.rect_filled(egui::Rect::from_min_max(egui::pos2(img.min.x, p.max.y), img.max), 0.0, shade);
-        painter.rect_filled(egui::Rect::from_min_max(egui::pos2(img.min.x, p.min.y), egui::pos2(p.min.x, p.max.y)), 0.0, shade);
-        painter.rect_filled(egui::Rect::from_min_max(egui::pos2(p.max.x, p.min.y), egui::pos2(img.max.x, p.max.y)), 0.0, shade);
-        let thirds = egui::Stroke::new(1.0, egui::Color32::from_white_alpha(if self.dragging() { 150 } else { 70 }));
-        for k in [1.0, 2.0] {
-            let (x, y) = (p.min.x + p.width() * k / 3.0, p.min.y + p.height() * k / 3.0);
-            painter.line_segment([egui::pos2(x, p.min.y), egui::pos2(x, p.max.y)], thirds);
-            painter.line_segment([egui::pos2(p.min.x, y), egui::pos2(p.max.x, y)], thirds);
+        painter.rect_filled(egui::Rect::from_min_max(room.min, egui::pos2(room.max.x, p.min.y)), 0.0, shade);
+        painter.rect_filled(egui::Rect::from_min_max(egui::pos2(room.min.x, p.max.y), room.max), 0.0, shade);
+        painter.rect_filled(egui::Rect::from_min_max(egui::pos2(room.min.x, p.min.y), egui::pos2(p.min.x, p.max.y)), 0.0, shade);
+        painter.rect_filled(egui::Rect::from_min_max(egui::pos2(p.max.x, p.min.y), egui::pos2(room.max.x, p.max.y)), 0.0, shade);
+        let strong = self.editor.dragging() || self.turning.is_some();
+        let guide = egui::Stroke::new(1.0, egui::Color32::from_white_alpha(if strong { 150 } else { 70 }));
+        if self.turning.is_some() {
+            // Fine lines to set an edge or a horizon against.
+            let fine = egui::Stroke::new(1.0, egui::Color32::from_white_alpha(60));
+            for k in 1..9 {
+                let (x, y) = (p.min.x + p.width() * k as f32 / 9.0, p.min.y + p.height() * k as f32 / 9.0);
+                painter.line_segment([egui::pos2(x, p.min.y), egui::pos2(x, p.max.y)], fine);
+                painter.line_segment([egui::pos2(p.min.x, y), egui::pos2(p.max.x, y)], fine);
+            }
+        } else {
+            paint_overlay(painter, p, self.overlay, self.spiral, guide);
         }
         painter.rect_stroke(p, 0.0, egui::Stroke::new(1.5, AMBER), egui::StrokeKind::Outside);
+        if let Some((a, b)) = self.line {
+            painter.line_segment([a, b], egui::Stroke::new(2.0, AMBER));
+            painter.circle_filled(a, 3.0, AMBER);
+            painter.circle_filled(b, 3.0, AMBER);
+        }
         let size = format!("{:.1} x {:.1}", r.2, r.3);
-        let text = if by_hand || self.dragging() {
+        let text = if by_hand || self.editor.dragging() {
             tr!("picture {} mm: set by hand", size)
         } else {
             tr!("picture {} mm: drag its edges to set it by hand", size)
         };
-        let text = format!("{text}, {}", proportion(r.2, r.3));
+        let mut text = format!("{text}, {}", proportion(r.2, r.3));
+        if angle != 0.0 || self.turning.is_some() {
+            text = format!("{text}, {}", tr!("turned {}°", format!("{angle:+.2}")));
+        }
         // Under the outline where there is room, else inside it (the picture
         // fit to the view reaches its bottom), on a tag's ground.
         let room = painter.clip_rect().bottom() - p.bottom() > 24.0;
@@ -157,14 +330,106 @@ impl CropTool {
     }
 }
 
+/// The guide `overlay` over the outline `p`; the spiral turned to `corner`.
+pub(super) fn paint_overlay(painter: &egui::Painter, p: egui::Rect, overlay: Overlay, corner: u8, stroke: egui::Stroke) {
+    let vline = |k: f32| {
+        let x = p.min.x + p.width() * k;
+        painter.line_segment([egui::pos2(x, p.min.y), egui::pos2(x, p.max.y)], stroke);
+    };
+    let hline = |k: f32| {
+        let y = p.min.y + p.height() * k;
+        painter.line_segment([egui::pos2(p.min.x, y), egui::pos2(p.max.x, y)], stroke);
+    };
+    match overlay {
+        Overlay::Thirds => {
+            for k in [1.0 / 3.0, 2.0 / 3.0] {
+                vline(k);
+                hline(k);
+            }
+        }
+        Overlay::Golden => {
+            for k in [0.381_966, 0.618_034] {
+                vline(k);
+                hline(k);
+            }
+        }
+        Overlay::Grid => {
+            for k in 1..6 {
+                vline(k as f32 / 6.0);
+            }
+            for k in 1..4 {
+                hline(k as f32 / 4.0);
+            }
+        }
+        Overlay::Diagonals => {
+            // Corner to corner, and from each corner at 45 degrees.
+            painter.line_segment([p.left_top(), p.right_bottom()], stroke);
+            painter.line_segment([p.right_top(), p.left_bottom()], stroke);
+            let s = p.width().min(p.height());
+            for (c, dx, dy) in [(p.left_top(), 1.0, 1.0), (p.right_top(), -1.0, 1.0), (p.right_bottom(), -1.0, -1.0), (p.left_bottom(), 1.0, -1.0)] {
+                painter.line_segment([c, c + egui::vec2(dx * s, dy * s)], stroke);
+            }
+        }
+        Overlay::Spiral => {
+            painter.add(egui::Shape::line(spiral_points(p, corner), stroke));
+        }
+        Overlay::None => {}
+    }
+}
+
+/// The corners of `r` turned by `turn` (radians, clockwise on the screen)
+/// about `center`: left top, right top, right bottom, left bottom.
+pub(super) fn turned_corners(r: egui::Rect, center: egui::Pos2, turn: f32) -> [egui::Pos2; 4] {
+    let (s, c) = turn.sin_cos();
+    [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()].map(|p| {
+        let d = p - center;
+        center + egui::vec2(c * d.x - s * d.y, s * d.x + c * d.y)
+    })
+}
+
+/// `texture` drawn over `r` turned by `turn` (radians, clockwise) about
+/// its center.
+pub(super) fn paint_turned(painter: &egui::Painter, texture: egui::TextureId, r: egui::Rect, turn: f32) {
+    let mut mesh = egui::Mesh::with_texture(texture);
+    for (p, uv) in turned_corners(r, r.center(), turn).into_iter().zip([egui::pos2(0.0, 0.0), egui::pos2(1.0, 0.0), egui::pos2(1.0, 1.0), egui::pos2(0.0, 1.0)]) {
+        mesh.vertices.push(egui::epaint::Vertex { pos: p, uv, color: egui::Color32::WHITE });
+    }
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(mesh);
+}
+
 /// What the crop tool needs of a frame: its picture (mm of the
-/// straightened scan; None before it is measured), the scan's size in mm,
-/// the ratio it is held to, whether the picture was set by hand.
+/// straightened scan turned by its angle; None before it is measured), the
+/// same at no angle, the scan's size in mm, the ratio it is held to,
+/// whether the picture was set by hand, its angle (the positive's, and the
+/// roll's) and mirror.
 pub(super) struct CropState {
     picture: Option<AreaMm>,
+    straight: Option<AreaMm>,
     pub(super) scan: (f64, f64),
     ratio: Option<f64>,
     by_hand: bool,
+    pub(super) angle: f64,
+    roll_angle: f64,
+    mirror: bool,
+}
+
+impl CropState {
+    /// The angle the image is turned by on the screen, for the angle
+    /// `angle` of the positive: the scan (`scan_view`) is not mirrored.
+    fn on_screen(&self, angle: f64, scan_view: bool) -> f64 {
+        if scan_view && self.mirror { -angle } else { angle }
+    }
+
+    /// The picture as the conversion cuts it once turned by `angle` (the
+    /// positive's): the picture at no angle shrunk to fit.
+    fn picture_at(&self, angle: f64) -> Option<AreaMm> {
+        let straight = self.straight?;
+        let whole = (0.0, 0.0, self.scan.0, self.scan.1);
+        let degrees = if self.mirror { -angle } else { angle };
+        Some(fit_turned(straight, if self.by_hand { whole } else { straight }, self.scan, degrees))
+    }
 }
 
 impl App {
@@ -177,45 +442,134 @@ impl App {
         let scan = (mm(whole.scan.0), mm(whole.scan.1));
         let res = self.resolved.as_ref().ok()?;
         let fa = res.frames.get(&f.number).unwrap_or(&res.roll);
-        let picture = match (&self.work.analysis, &f.measured) {
-            (Some(an), Some(m)) => Some(proxy.picture(fa, an, m).map_or((0.0, 0.0, scan.0, scan.1), |r| (mm(r.x), mm(r.y), mm(r.width), mm(r.height)))),
-            _ => None,
+        let area = |r: Option<plenka_filmscan::frames::Rect>| r.map_or((0.0, 0.0, scan.0, scan.1), |r| (mm(r.x), mm(r.y), mm(r.width), mm(r.height)));
+        let (picture, straight) = match (&self.work.analysis, &f.measured) {
+            (Some(an), Some(m)) => {
+                let flat = settings::ConvertArgs { angle: 0.0, ..fa.clone() };
+                (Some(area(proxy.picture(fa, an, m))), Some(area(proxy.picture(&flat, an, m))))
+            }
+            _ => (None, None),
         };
-        Some(CropState { picture, scan, ratio: fa.ratio.value(), by_hand: fa.picture.is_some() })
+        Some(CropState { picture, straight, scan, ratio: fa.ratio.value(), by_hand: fa.picture.is_some(), angle: fa.angle, roll_angle: res.roll.angle, mirror: fa.mirror })
     }
 
-    /// Frame `i` drawn by `paint` (given the image's place on the screen
-    /// and its scale) on a canvas of `size` pixels, shown turned by `o`,
-    /// with its picture's outline to drag. The room and the scale.
-    pub(super) fn crop_canvas(&mut self, ui: &mut egui::Ui, i: usize, o: Orient, size: egui::Vec2, scale_to: Option<Option<f32>>, paint: &dyn Fn(&egui::Painter, egui::Rect, f32)) -> (egui::Rect, f32) {
+    /// Frame `i`'s angle set to `angle` (the positive's, degrees): its own,
+    /// as its picture is, unless it is the roll's.
+    pub(super) fn set_angle(&mut self, i: usize, angle: f64) {
+        let Some(st) = self.crop_state(i) else { return };
+        let angle = (angle.clamp(-MAX_ANGLE, MAX_ANGLE) * 100.0).round() / 100.0;
+        let n = self.frames[i].number;
+        let value = ((angle - st.roll_angle).abs() >= 0.005).then_some(toml::Value::Float(angle));
+        self.set(Some(n), "angle", value);
+        self.changed(Some(i));
+        self.setting_changed("angle", Some(i));
+    }
+
+    /// Frame `i` drawn by `paint` (given the image's place on the screen,
+    /// its scale and the angle it is turned by on the screen, radians) on
+    /// a canvas of `size` pixels, shown turned by `o`, with its picture's
+    /// outline to drag, the picture turned by a drag outside it or levelled
+    /// along a line drawn; `scan_view`: the scan, not mirrored. The room and
+    /// the scale.
+    pub(super) fn crop_canvas(&mut self, ui: &mut egui::Ui, i: usize, (o, scan_view): (Orient, bool), size: egui::Vec2, scale_to: Option<Option<f32>>, paint: &dyn Fn(&egui::Painter, egui::Rect, f32, f32)) -> (egui::Rect, f32) {
         let Some(st) = self.crop_state(i) else {
             ui.centered_and_justified(|ui| ui.spinner());
             return (egui::Rect::NOTHING, 1.0);
         };
         let shown_mm = shown_size(o, st.scan);
-        let mut rects: Vec<AreaMm> = st.picture.map(|p| vec![to_shown(self.view.crop.picture(i, p), o, st.scan)]).unwrap_or_default();
+        // The angle on the screen: as dragged, else the frame's.
+        let screen = self.view.crop.turning(i).unwrap_or_else(|| st.on_screen(st.angle, scan_view));
+        let angle = st.on_screen(screen, scan_view);
+        let picture = if self.view.crop.turning(i).is_some() { st.picture_at(angle) } else { st.picture };
+        let mut rects: Vec<AreaMm> = picture.map(|p| vec![to_shown(self.view.crop.picture(i, p), o, st.scan)]).unwrap_or_default();
         let (area, img, scale, resp) = {
-            let grabs = |p, img, _| Placed { img, size_mm: shown_mm }.hit(p, &rects).is_some();
-            canvas(ui, &mut self.view.look.zoom, size, scale_to, &grabs)
+            // The main button's drags are the tool's: the outline, a turn
+            // outside it, a level line (Space+drag still moves the image).
+            let grabs = |_, _, _| !rects.is_empty();
+            canvas(ui, &mut self.view.look.zoom, size, scale_to, self.backdrop.color(), &grabs)
         };
         let at = Placed { img, size_mm: shown_mm };
         if let Some(&first) = rects.first() {
             self.view.crop.hold_to(st.ratio, first);
         }
-        if !rects.is_empty()
-            && let Some(r) = self.view.crop.edit(ui, &resp, &at, i, (o, st.scan), &mut rects)
+        let ctx = ui.ctx().clone();
+        let space = ctx.input(|inp| inp.key_down(egui::Key::Space));
+        // A turn or a level line starts where the outline is not grabbed.
+        if !rects.is_empty() && !space && resp.drag_started_by(egui::PointerButton::Primary)
+            && let Some(p) = ctx.input(|inp| inp.pointer.press_origin())
         {
-            let n = self.frames[i].number;
-            self.set(Some(n), "picture", Some(toml::Value::String(format!("{:.2},{:.2},{:.2},{:.2}", r.0, r.1, r.2, r.3))));
-            // Shown at once; the frame measured again once released.
-            self.changed(Some(i));
-            self.setting_changed("picture", Some(i));
+            let level = self.view.crop.level || ctx.input(|inp| inp.modifiers.command);
+            let center = at.on_screen(&rects[0]).center();
+            self.view.crop.gesture = if level {
+                Some(Gesture::Level { from: p })
+            } else if at.hit(p, &rects).is_none() {
+                Some(Gesture::Turn { from: (p - center).angle(), start: screen })
+            } else {
+                None
+            };
+        }
+        match self.view.crop.gesture {
+            Some(Gesture::Turn { from, start }) => {
+                let center = at.on_screen(&rects[0]).center();
+                if let Some(p) = resp.interact_pointer_pos() {
+                    let mut swept = ((p - center).angle() - from).to_degrees() as f64;
+                    swept -= 360.0 * (swept / 360.0).round();
+                    let mut now = start + swept;
+                    if ctx.input(|inp| inp.modifiers.shift) {
+                        now = (now * 2.0).round() / 2.0;
+                    }
+                    self.view.crop.turning = Some((i, now.clamp(-MAX_ANGLE, MAX_ANGLE)));
+                }
+                ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+                if resp.drag_stopped() || !resp.dragged() {
+                    self.view.crop.gesture = None;
+                    if let Some((_, now)) = self.view.crop.turning.take() {
+                        self.set_angle(i, st.on_screen(now, scan_view));
+                    }
+                }
+            }
+            Some(Gesture::Level { from }) => {
+                if let Some(p) = resp.interact_pointer_pos() {
+                    self.view.crop.line = Some((from, p));
+                }
+                ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
+                if resp.drag_stopped() || !resp.dragged() {
+                    self.view.crop.gesture = None;
+                    self.view.crop.level = false;
+                    if let Some((a, b)) = self.view.crop.line.take()
+                        && (b - a).length() > 8.0
+                    {
+                        self.set_angle(i, st.on_screen(screen + level_angle(a, b), scan_view));
+                    }
+                }
+            }
+            None => {
+                if !rects.is_empty()
+                    && let Some(r) = self.view.crop.edit(ui, &resp, &at, i, (o, st.scan), &mut rects)
+                {
+                    let n = self.frames[i].number;
+                    self.set(Some(n), "picture", Some(toml::Value::String(format!("{:.2},{:.2},{:.2},{:.2}", r.0, r.1, r.2, r.3))));
+                    // Shown at once; the frame measured again once released.
+                    self.changed(Some(i));
+                    self.setting_changed("picture", Some(i));
+                }
+                // Outside the outline, a drag turns the picture.
+                if !self.view.crop.dragging()
+                    && let Some(p) = resp.hover_pos()
+                {
+                    if self.view.crop.level || ctx.input(|inp| inp.modifiers.command) {
+                        ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
+                    } else if !rects.is_empty() && at.hit(p, &rects).is_none() && !space {
+                        ctx.set_cursor_icon(egui::CursorIcon::Alias);
+                    }
+                }
+            }
         }
         let painter = ui.painter_at(area);
-        paint(&painter, img, scale);
+        paint(&painter, img, scale, (screen as f32).to_radians());
         self.view.crop.on_screen = None;
         if let Some(r) = rects.first() {
-            self.view.crop.paint(&painter, &at, r, st.by_hand);
+            self.view.crop.paint(&painter, &at, r, st.by_hand, angle);
         }
         zoom_label(&painter, area, scale);
         (area, scale)
@@ -298,10 +652,49 @@ impl App {
                 self.changed(Some(i));
                 self.setting_changed("picture", Some(i));
             }
-            if st.by_hand && ui.button(tr!("Reset crop")).clicked() {
+            let own_angle = self.settings.frames.get(&n).is_some_and(|t| t.contains_key("angle"));
+            if (st.by_hand || own_angle) && ui.button(tr!("Reset crop")).on_hover_text(tr!("The picture found again, not turned (the roll's angle)")).clicked() {
                 self.set(Some(n), "picture", None);
+                self.set(Some(n), "angle", None);
                 self.changed(Some(i));
                 self.setting_changed("picture", Some(i));
+            }
+        });
+        ui.horizontal(|ui| {
+            let label = ui.label(tr!("Angle"));
+            let mut angle = self.view.crop.turning(i).map_or(st.angle, |a| st.on_screen(a, self.view.look.scan)) as f32;
+            let r = ui
+                .add(super::slider(&mut angle, -MAX_ANGLE as f32..=MAX_ANGLE as f32).step_by(0.05).fixed_decimals(2).suffix("°"))
+                .labelled_by(label.id)
+                .on_hover_text(tr!("Turns the picture, clockwise positive; the outline shrinks so that no corner is empty. Or drag outside the outline; Shift: by half degrees"));
+            if r.changed() {
+                self.set_angle(i, angle as f64);
+            }
+            if r.drag_stopped() || r.clicked() {
+                r.surrender_focus();
+            }
+            let level = ui
+                .add(egui::Button::selectable(self.view.crop.level, tr!("Level")))
+                .on_hover_text(tr!("Draw a line along what should be level (a horizon) or upright: the picture is turned to make it so (or Ctrl+drag)"));
+            if level.clicked() {
+                self.view.crop.level = !self.view.crop.level;
+            }
+            ui.separator();
+            let label = ui.label(tr!("Guide"));
+            let mut overlay = self.view.crop.overlay;
+            egui::ComboBox::from_id_salt("overlay")
+                .selected_text(overlay.name())
+                .show_ui(ui, |ui| {
+                    for o in Overlay::ALL {
+                        ui.selectable_value(&mut overlay, o, o.name());
+                    }
+                })
+                .response
+                .labelled_by(label.id)
+                .on_hover_text(tr!("The guide over the picture's outline (O; Shift+O turns the spiral)"));
+            self.view.crop.overlay = overlay;
+            if overlay == Overlay::Spiral && ui.button(tr!("Turn the spiral")).on_hover_text("Shift+O").clicked() {
+                self.view.crop.spiral = (self.view.crop.spiral + 1) % 4;
             }
         });
         if scope != own {
@@ -353,6 +746,60 @@ mod tests {
         // Too tall: made smaller, its proportions kept.
         let t = turned((0.0, 5.0, 36.0, 24.0), (40.0, 30.0));
         assert!(close(t, (t.0, 0.0, 20.0, 30.0)) && (t.0 - 8.0).abs() < 1e-9, "{t:?}");
+    }
+
+    #[test]
+    fn a_line_is_levelled_or_made_upright() {
+        let at = |deg: f32| egui::pos2(100.0 * deg.to_radians().cos(), 100.0 * deg.to_radians().sin());
+        let o = egui::pos2(0.0, 0.0);
+        // Down to the right by 3 degrees: turned back by 3.
+        assert!((level_angle(o, at(3.0)) + 3.0).abs() < 1e-4);
+        // Drawn leftwards, the same line.
+        assert!((level_angle(at(3.0), o) + 3.0).abs() < 1e-4);
+        // Nearly upright, leaning right at the bottom: made upright.
+        assert!((level_angle(o, at(86.0)) - 4.0).abs() < 1e-4);
+        assert!((level_angle(o, at(-86.0)) + 4.0).abs() < 1e-4);
+        assert_eq!(level_angle(o, o), 0.0);
+    }
+
+    #[test]
+    fn a_turned_outline_fits_in_the_scan() {
+        let scan = (36.0, 24.0);
+        let whole = (0.0, 0.0, 36.0, 24.0);
+        assert!(close(fit_turned(whole, whole, scan, 0.0), whole));
+        let f = fit_turned(whole, whole, scan, 5.0);
+        // Smaller, same center, same proportions.
+        assert!(f.2 < 36.0 && ((f.0 + f.2 / 2.0) - 18.0).abs() < 1e-9 && ((f.1 + f.3 / 2.0) - 12.0).abs() < 1e-9 && (f.2 / f.3 - 1.5).abs() < 1e-9, "{f:?}");
+        // Its corners, turned back, within the scan.
+        let (s, c) = 5f64.to_radians().sin_cos();
+        for (x, y) in [(f.0, f.1), (f.0 + f.2, f.1), (f.0, f.1 + f.3), (f.0 + f.2, f.1 + f.3)] {
+            let (dx, dy) = (x - 18.0, y - 12.0);
+            let (bx, by) = (18.0 + c * dx + s * dy, 12.0 - s * dx + c * dy);
+            assert!((-1e-9..=36.0 + 1e-9).contains(&bx) && (-1e-9..=24.0 + 1e-9).contains(&by), "{bx},{by}");
+        }
+    }
+
+    #[test]
+    fn the_spiral_winds_inwards_in_its_box() {
+        let r = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(300.0, 200.0));
+        for corner in 0..4 {
+            let p = spiral_points(r, corner);
+            assert!(p.iter().all(|q| r.expand(0.01).contains(*q)), "{corner}");
+            // It starts at a corner of the box and ends near the golden point.
+            assert!([r.left_bottom(), r.right_bottom(), r.left_top(), r.right_top()].iter().any(|c| c.distance(p[0]) < 0.5), "{corner}: {:?}", p[0]);
+        }
+        let end = *spiral_points(r, 0).last().unwrap();
+        let golden = egui::pos2(r.min.x + r.width() * 0.7236, r.min.y + r.height() * 0.7236);
+        assert!(end.distance(golden) < 0.05 * r.width(), "{end:?}");
+    }
+
+    #[test]
+    fn the_guides_go_round() {
+        let mut o = Overlay::Thirds;
+        for _ in 0..Overlay::ALL.len() {
+            o = o.next();
+        }
+        assert_eq!(o, Overlay::Thirds);
     }
 
     #[test]

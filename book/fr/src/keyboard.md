@@ -29,6 +29,7 @@ pendant la saisie d'un texte.
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>Z</kbd> | annuler, rétablir |
 | <kbd>Ctrl</kbd>+<kbd>E</kbd> | exporter les positifs du rouleau |
 | <kbd>H</kbd> | afficher ou masquer l'histogramme |
+| <kbd>J</kbd> | le fond des images : gris moyen, noir, blanc |
 | <kbd>Tab</kbd> | masquer ou afficher le panneau latéral |
 | <kbd>F11</kbd> | la fenêtre en plein écran, ou non |
 | <kbd>Ctrl</kbd>+<kbd>I</kbd> | l'onglet Informations, la saisie dans son premier champ ; à nouveau (même en cours de saisie) : retour aux réglages |
@@ -58,6 +59,9 @@ le rouleau :
 | <kbd>G</kbd> | l'anneau : la vue entourée de variantes de sa couleur ou de son ton |
 | <kbd>N</kbd> | le négatif et la place de l'image |
 | <kbd>K</kbd> | recadrer sur le positif, à des proportions ; <kbd>Échap</kbd> : terminé |
+| glisser hors du contour | tourner l'image (recadrage) ; avec <kbd>Maj</kbd>, par demi-degrés |
+| <kbd>Ctrl</kbd>+glisser | tracer une ligne qui devrait être horizontale ou verticale : l'image est tournée pour qu'elle le soit |
+| <kbd>O</kbd>, <kbd>Maj</kbd>+<kbd>O</kbd> | le repère du recadrage : tiers, nombre d'or, spirale, diagonales, grille, aucun ; tourner la spirale |
 
 ## La souris
 

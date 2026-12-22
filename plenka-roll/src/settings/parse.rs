@@ -117,6 +117,11 @@ pub fn finite_f64(s: &str) -> std::result::Result<f64, String> {
     checked(s, |_| true, "must be a number")
 }
 
+/// `--angle`: degrees, -45 to 45 (beyond, `--rotate`'s quarter turns).
+pub fn parse_angle(s: &str) -> std::result::Result<f64, String> {
+    checked(s, |v| (-45.0..=45.0).contains(&v), "must be degrees from -45 to 45 (beyond, use --rotate)")
+}
+
 pub fn non_negative_f32(s: &str) -> std::result::Result<f32, String> {
     checked(s, |v| v >= 0.0, "must be 0 or more")
 }
