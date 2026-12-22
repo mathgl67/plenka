@@ -551,29 +551,14 @@ pub(crate) fn bilinear(plane: &[f32], w: usize, h: usize, sx: f64, sy: f64) -> f
     top * (1.0 - fy) + bottom * fy
 }
 
-/// `plane` (`w` x `h`) turned by `degrees` (positive: clockwise on screen)
-/// about its centre, bilinear; outside, the nearest edge pixel.
-#[cfg(test)]
-fn rotate(plane: &[f32], w: usize, h: usize, degrees: f64) -> Vec<f32> {
-    let (s, c) = degrees.to_radians().sin_cos();
-    let (cx, cy) = ((w as f64 - 1.0) / 2.0, (h as f64 - 1.0) / 2.0);
-    let mut out = Vec::with_capacity(w * h);
-    for y in 0..h {
-        let dy = y as f64 - cy;
-        for x in 0..w {
-            let dx = x as f64 - cx;
-            // The source of an output pixel: turned back by `degrees`.
-            let sx = (cx + c * dx + s * dy).clamp(0.0, w as f64 - 1.0);
-            let sy = (cy - s * dx + c * dy).clamp(0.0, h as f64 - 1.0);
-            out.push(bilinear(plane, w, h, sx, sy));
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `plane` (`w` x `h`) turned by `degrees` about its centre.
+    fn rotate(plane: &[f32], w: usize, h: usize, degrees: f64) -> Vec<f32> {
+        crate::crop::cut_turned(plane, w, h, crate::frames::Rect { x: 0, y: 0, width: w, height: h }, degrees)
+    }
 
     #[test]
     fn a_stopped_search_gives_up() {
