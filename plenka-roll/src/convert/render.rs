@@ -352,80 +352,22 @@ fn render_steps(frame: Loaded, cache: Option<(&mut StageCache, u64)>, an: &plenk
                     Some((s, _)) => s,
                     None => {
                         let mut scene: Vec<Vec<f32>> = perf::timed("scene", px, || planes.par_iter().enumerate().map(|(c, p)| an.render_scene(c, p, black_of(c), &tone)).collect());
-                        let lum = |scene: &[Vec<f32>]| -> Vec<f32> {
-                            match scene {
-                                [r, g, b] => (r, g, b).into_par_iter().map(|(r, g, b)| 0.2126 * r + 0.7152 * g + 0.0722 * b).collect(),
-                                _ => scene[0].clone(),
-                            }
-                        };
-                        // Local tone, then clarity on what local tone gave.
-                        type Gain = fn(&[f32], usize, usize, f32, f32, Stop) -> Result<Vec<f32>, Stopped>;
-                        for (name, strength, gain_of) in [("local", a.local, plenka_filmscan::tone::local_gain_until as Gain), ("clarity", a.clarity, plenka_filmscan::tone::clarity_gain_until)] {
-                            if strength > 0.0 {
-                                check(r)?;
-                                let _t = perf::stage(name, px);
-                                let gain = unless_stopped(gain_of(&lum(&scene), w, h, tone.key, strength, stop_of(r)))?;
-                                for p in &mut scene {
-                                    p.par_iter_mut().zip(&gain).for_each(|(v, g)| *v *= g);
-                                }
-                            }
-                        }
+                        local_tone(&mut scene, w, h, tone.key, a, r)?;
                         if let (Some((c, _)), true) = (cache.as_mut(), a.local > 0.0 || a.clarity > 0.0) {
                             c.put(LOCAL, k_local, &scene, None);
                         }
                         scene
                     }
                 };
-                let _t = perf::stage("color", px);
-                plenka_filmscan::tone::contrast_saturation(&mut scene, tone.key, a.contrast, saturation, a.vibrance);
-                if wide {
-                    plenka_filmscan::color::transform(&mut scene, &space.from_srgb());
-                }
-                // Colors made more vivid than the space holds keep their hue.
-                if colors {
-                    plenka_filmscan::color::into_gamut(&mut scene, space);
-                }
-                let encode = |v: f32| if wide { space.encode(v) } else { plenka_filmscan::negative::srgb_encode(v) };
-                if let Some(curve) = curve {
-                    // The point curve, on what the shoulder gives, then the encoding.
-                    if let ([r, g, b], true) = (&mut scene[..], a.preserve_hue > 0.0) {
-                        (r, g, b).into_par_iter().for_each(|(r, g, b)| {
-                            [*r, *g, *b] = plenka_filmscan::negative::shoulder_rgb([*r, *g, *b], tone.shoulder, a.preserve_hue);
-                        });
-                    } else {
-                        scene.iter_mut().for_each(|p| p.par_iter_mut().for_each(|v| *v = plenka_filmscan::negative::shoulder(*v, tone.shoulder)));
-                    }
-                    check(r)?;
-                    plenka_filmscan::curve::apply(&mut scene, curve, space.luma());
-                    scene.iter_mut().for_each(|p| p.par_iter_mut().for_each(|v| *v = encode(*v)));
-                } else if let ([r, g, b], true) = (&mut scene[..], a.preserve_hue > 0.0) {
-                    (r, g, b).into_par_iter().for_each(|(r, g, b)| {
-                        let [x, y, z] = plenka_filmscan::negative::shoulder_rgb([*r, *g, *b], tone.shoulder, a.preserve_hue);
-                        (*r, *g, *b) = (encode(x), encode(y), encode(z));
-                    });
-                } else {
-                    for p in &mut scene {
-                        p.par_iter_mut().for_each(|v| {
-                            *v = if wide { space.encode(plenka_filmscan::negative::shoulder(*v, tone.shoulder)) } else { plenka_filmscan::negative::finish(*v, &tone) }
-                        });
-                    }
-                }
+                finish_scene(&mut scene, &Look { tone, space, wide, saturation, colors, curve }, a, r, px)?;
                 scene
             } else {
                 perf::timed("tone", px, || planes.par_iter().enumerate().map(|(c, p)| an.render(c, p, black_of(c), &tone)).collect())
             };
             linear = need.linear.then(|| perf::timed("linear", px, || planes.par_iter().enumerate().map(|(c, p)| an.render_linear(c, p, black_of(c), &tone)).collect()));
             drop(planes);
-            // Dust is a bright speck on a negative's positive; on a slide, dark.
             if dust {
-                let mut positive = plenka_filmscan::frames::Gray { width: w, height: h, dpi: img.resolution as f64, data: std::mem::take(&mut out[0]) };
-                let rep = perf::timed("dust", px, || run_dust(&mut positive, &a.dust_args, r));
-                out[0] = positive.data;
-                let cm2 = (w * h) as f64 * (2.54 / img.resolution.max(1) as f64).powi(2);
-                dirt = Some(Dirt::Specks(rep.removed as f64 / cm2));
-                if let Some(lin) = linear.as_mut() {
-                    plenka_filmscan::ice::fill_with_grain(&mut lin[0], w, h, &rep.mask);
-                }
+                dirt = Some(dust_step(&mut out[0], linear.as_mut().map(|l| &mut l[0][..]), w, h, img.resolution, a, r));
             }
             if let Some((c, _)) = cache.as_mut() {
                 c.put(ENCODED, k_encoded, &out, dirt);
@@ -475,6 +417,97 @@ fn render_steps(frame: Loaded, cache: Option<(&mut StageCache, u64)>, an: &plenk
         dirt,
         tile,
     })))
+}
+
+/// Local tone, then clarity on what local tone gave: gains of the
+/// scene-linear luminance, on every channel.
+fn local_tone(scene: &mut [Vec<f32>], w: usize, h: usize, key: f32, a: &ConvertArgs, r: &dyn Report) -> Result<()> {
+    let lum = |scene: &[Vec<f32>]| -> Vec<f32> {
+        match scene {
+            [r, g, b] => (r, g, b).into_par_iter().map(|(r, g, b)| 0.2126 * r + 0.7152 * g + 0.0722 * b).collect(),
+            _ => scene[0].clone(),
+        }
+    };
+    type Gain = fn(&[f32], usize, usize, f32, f32, Stop) -> Result<Vec<f32>, Stopped>;
+    for (name, strength, gain_of) in [("local", a.local, plenka_filmscan::tone::local_gain_until as Gain), ("clarity", a.clarity, plenka_filmscan::tone::clarity_gain_until)] {
+        if strength > 0.0 {
+            check(r)?;
+            let _t = perf::stage(name, w * h);
+            let gain = unless_stopped(gain_of(&lum(scene), w, h, key, strength, stop_of(r)))?;
+            for p in scene.iter_mut() {
+                p.par_iter_mut().zip(&gain).for_each(|(v, g)| *v *= g);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// What [`finish_scene`] reads, worked out once from the settings.
+struct Look<'a> {
+    tone: plenka_filmscan::negative::Tone,
+    space: plenka_filmscan::color::Space,
+    /// A color space wider than sRGB.
+    wide: bool,
+    /// The settings' and the restoration's.
+    saturation: f32,
+    /// Saturation or vibrance act.
+    colors: bool,
+    curve: Option<&'a plenka_filmscan::curve::Curve>,
+}
+
+/// Scene-linear planes made the encoded positive: contrast and colors,
+/// the color space, the shoulder, the point curve, the space's curve.
+fn finish_scene(scene: &mut [Vec<f32>], look: &Look, a: &ConvertArgs, r: &dyn Report, px: usize) -> Result<()> {
+    let Look { tone, space, wide, saturation, colors, curve } = *look;
+    let _t = perf::stage("color", px);
+    plenka_filmscan::tone::contrast_saturation(scene, tone.key, a.contrast, saturation, a.vibrance);
+    if wide {
+        plenka_filmscan::color::transform(scene, &space.from_srgb());
+    }
+    // Colors made more vivid than the space holds keep their hue.
+    if colors {
+        plenka_filmscan::color::into_gamut(scene, space);
+    }
+    let encode = |v: f32| if wide { space.encode(v) } else { plenka_filmscan::negative::srgb_encode(v) };
+    if let Some(curve) = curve {
+        // The point curve, on what the shoulder gives, then the encoding.
+        if let ([r, g, b], true) = (&mut scene[..], a.preserve_hue > 0.0) {
+            (r, g, b).into_par_iter().for_each(|(r, g, b)| {
+                [*r, *g, *b] = plenka_filmscan::negative::shoulder_rgb([*r, *g, *b], tone.shoulder, a.preserve_hue);
+            });
+        } else {
+            scene.iter_mut().for_each(|p| p.par_iter_mut().for_each(|v| *v = plenka_filmscan::negative::shoulder(*v, tone.shoulder)));
+        }
+        check(r)?;
+        plenka_filmscan::curve::apply(scene, curve, space.luma());
+        scene.iter_mut().for_each(|p| p.par_iter_mut().for_each(|v| *v = encode(*v)));
+    } else if let ([r, g, b], true) = (&mut scene[..], a.preserve_hue > 0.0) {
+        (r, g, b).into_par_iter().for_each(|(r, g, b)| {
+            let [x, y, z] = plenka_filmscan::negative::shoulder_rgb([*r, *g, *b], tone.shoulder, a.preserve_hue);
+            (*r, *g, *b) = (encode(x), encode(y), encode(z));
+        });
+    } else {
+        for p in scene.iter_mut() {
+            p.par_iter_mut().for_each(|v| {
+                *v = if wide { space.encode(plenka_filmscan::negative::shoulder(*v, tone.shoulder)) } else { plenka_filmscan::negative::finish(*v, &tone) }
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Specks taken out of a B&W positive (`gray`, `w` x `h`), and out of its
+/// linear values (`linear`, for a DNG) too; how many per cm².
+fn dust_step(gray: &mut Vec<f32>, linear: Option<&mut [f32]>, w: usize, h: usize, dpi: u32, a: &ConvertArgs, r: &dyn Report) -> Dirt {
+    // Dust is a bright speck on a negative's positive; on a slide, dark.
+    let mut positive = plenka_filmscan::frames::Gray { width: w, height: h, dpi: dpi as f64, data: std::mem::take(gray) };
+    let rep = perf::timed("dust", w * h, || run_dust(&mut positive, &a.dust_args, r));
+    *gray = positive.data;
+    if let Some(lin) = linear {
+        plenka_filmscan::ice::fill_with_grain(lin, w, h, &rep.mask);
+    }
+    let cm2 = (w * h) as f64 * (2.54 / dpi.max(1) as f64).powi(2);
+    Dirt::Specks(rep.removed as f64 / cm2)
 }
 
 /// Where pixel (`c`, `r`) of a frame turned as `render` turns it (mirrored,
