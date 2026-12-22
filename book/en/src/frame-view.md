@@ -206,7 +206,8 @@ roll can have one too); **Reset crop** takes it back with the picture.
 
 ## The background
 
-The pictures are shown on middle gray, a gray card's 18 %: on white a
+The pictures are shown on a mat of middle gray, a gray card's 18 %, a
+margin around each (the rest of the window follows the theme): on white a
 picture looks darker and duller, on black lighter and more contrasted, than
 it will on paper or on another screen. The three squares at the right of
 the top bar, or <kbd>J</kbd>, show it on black or on white instead, to see

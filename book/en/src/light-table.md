@@ -22,7 +22,7 @@ are rendered first.
   measured, exported or scanned.
 - <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+wheel, or **Size** in the top
   bar, makes the frames larger or smaller.
-- The frames lie on middle gray; the three squares at the right of the top
+- Each frame lies on a mat of middle gray; the three squares at the right of the top
   bar, or <kbd>J</kbd>, put them on black or white
   ([the background](frame-view.md#the-background)).
 - A frame marked **own** has settings of its own (with its own turn, as

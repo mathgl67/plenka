@@ -564,9 +564,10 @@ a library (the GUI is to use it too).
   formats and `RATIOS`, custom W:H, for the roll or this frame, Turn, Angle,
   Level, Guide, Reset crop, which drops the angle too).
   The pictures' background (`views::Backdrop`: middle gray, sRGB 119, by
-  default; black, white; J, the top bar's squares; remembered): the
-  canvas's `fill`, the light table's central panel, the filmstrip, the
-  ring, the light table's cells (`Backdrop::cell`).
+  default; black, white; J, the top bar's squares; remembered): a mat
+  around the pictures only, the rest is the theme's: `canvas`'s `mat`
+  (`rects::mat_margin` of air around the image), the ring's tiles, the
+  light table's and filmstrip's cells (`Backdrop::cell`).
   Compare (C): `FrameView::before`, what the view showed (`on_screen`:
   the render, or the preview) when the first change came (`keep_before`,
   from `App::changed`), drawn left of a split you drag; textures shared,

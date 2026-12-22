@@ -226,7 +226,9 @@ l'image.
 
 ## Le fond
 
-Les images sont montrées sur un gris moyen, les 18 % d'une charte grise :
+Les images sont montrées sur un passe-partout gris moyen, les 18 % d'une
+charte grise, une marge autour de chacune (le reste de la fenêtre suit le
+thème) :
 sur du blanc une image paraît plus sombre et plus terne, sur du noir plus
 claire et plus contrastée, qu'elle ne le sera sur papier ou sur un autre
 écran. Les trois carrés à droite de la barre du haut, ou <kbd>J</kbd>, la

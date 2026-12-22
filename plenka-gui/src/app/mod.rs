@@ -943,16 +943,11 @@ impl eframe::App for App {
         }
         self.request_detail(&ctx);
         if self.view.open && self.selected.is_some() && !self.hide_filmstrip {
-            let strip = egui::Frame::side_top_panel(&ctx.global_style()).fill(self.backdrop.color());
-            egui::Panel::bottom("filmstrip").resizable(false).frame(strip).show(ui, |ui| self.filmstrip(ui));
+            egui::Panel::bottom("filmstrip").resizable(false).show(ui, |ui| self.filmstrip(ui));
         }
-        // The light table on the pictures' background (the frame view
-        // fills its image's room with it).
-        let mut central = egui::Frame::central_panel(&ctx.global_style());
-        if !self.view.open && self.dir.is_some() {
-            central = central.fill(self.backdrop.color());
-        }
-        egui::CentralPanel::default().frame(central).show(ui, |ui| {
+        // The theme's background: the pictures' own (`Backdrop`) is only
+        // a mat around each, its cell on the light table and the filmstrip.
+        egui::CentralPanel::default().show(ui, |ui| {
             if self.view.open {
                 self.frame_view(ui)
             } else {

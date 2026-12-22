@@ -60,7 +60,8 @@ pub(super) struct Look {
     pub(super) scan: bool,
 }
 
-/// What the pictures are seen on: middle gray by default, as black or
+/// What the pictures are seen on, a mat with some air around each (the
+/// rest of the screen is the theme's): middle gray by default, as black or
 /// white around a picture make it look lighter or darker than it is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) enum Backdrop {
@@ -783,7 +784,7 @@ impl App {
         };
         let split = self.view.split;
         let grabs = |p: egui::Pos2, img: egui::Rect, _| before.is_some() && (p.x - split_x(img, split)).abs() <= SPLIT_GRAB;
-        let (area, img, scale, resp) = canvas(ui, &mut self.view.look.zoom, size, scale_to, self.backdrop.color(), &grabs);
+        let (area, img, scale, resp) = canvas(ui, &mut self.view.look.zoom, size, scale_to, (ui.visuals().panel_fill, Some(self.backdrop.color())), &grabs);
         self.view.zoom_px = scale * ppp;
         // What is seen, in pixels of the full size.
         let shown = img.intersect(area);

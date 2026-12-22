@@ -205,7 +205,6 @@ impl App {
         self.ask_ring(&ui.ctx().clone(), i);
         let room = ui.available_rect_before_wrap();
         ui.allocate_rect(room, egui::Sense::hover());
-        ui.painter().rect_filled(room, 0.0, self.backdrop.color());
         let Some(center) = self.frames[i].texture.clone() else {
             ui.put(room, egui::Spinner::new());
             return;
@@ -225,6 +224,9 @@ impl App {
         };
         let painter = ui.painter_at(room);
         let cell = egui::Rect::from_center_size(c, size);
+        // The pictures' mat under the tiles, with a gap's air around them.
+        let all = places.iter().fold(cell, |r, &p| r.union(cell.translate(p)));
+        painter.rect_filled(all.expand(gap), 0.0, self.backdrop.color());
         egui::Image::new(&center).paint_at(ui, cell);
         painter.rect_stroke(cell, 0.0, egui::Stroke::new(2.0, ui.visuals().selection.stroke.color), egui::StrokeKind::Outside);
         let now = match self.view.ring.mode {

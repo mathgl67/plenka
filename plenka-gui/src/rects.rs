@@ -26,20 +26,25 @@ pub struct Zoom {
 /// a new scale (`None` fits). A drag of the main button that `grabs` (from
 /// where it started, given the image's place and scale) is left to the
 /// caller, unless Space is held; the other buttons' drags move the image.
-/// The room is filled with `fill`. Gives the room, the image's place on
-/// the screen, its scale (points per pixel) and the room's response.
+/// The room is filled with `fill`; with a `mat`, the image is fitted with
+/// some air around it (`mat_margin`), drawn in that color: a passe-partout
+/// on which to judge it, the rest of the room left to the theme. Gives the
+/// room, the image's place on the screen, its scale (points per pixel) and
+/// the room's response.
 pub fn canvas(
     ui: &mut egui::Ui,
     zoom: &mut Zoom,
     size: egui::Vec2,
     scale_to: Option<Option<f32>>,
-    fill: egui::Color32,
+    (fill, mat): (egui::Color32, Option<egui::Color32>),
     grabs: &dyn Fn(egui::Pos2, egui::Rect, f32) -> bool,
 ) -> (egui::Rect, egui::Rect, f32, egui::Response) {
     let (area, resp) = ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
     let painter = ui.painter_at(area);
     let ppp = ui.ctx().pixels_per_point();
-    let fit = (area.width() / size.x).min(area.height() / size.y);
+    let margin = if mat.is_some() { mat_margin(area.size()) } else { 0.0 };
+    let inner = (area.size() - egui::Vec2::splat(2.0 * margin)).max(egui::Vec2::splat(1.0));
+    let fit = (inner.x / size.x).min(inner.y / size.y);
     let mut scale = zoom.scale.unwrap_or(fit);
     let mut center = if zoom.scale.is_some() { zoom.center } else { (size / 2.0).to_pos2() };
     // The image's point under `p` stays there when the scale becomes `new`.
@@ -103,7 +108,8 @@ pub fn canvas(
             }
         }
     }
-    // The image stays in the room: centred where it is smaller.
+    // The image stays in the room: centred where it is smaller (zoomed
+    // in, it may cover the mat's margins up to the room's edges).
     for (c, s, room) in [(&mut center.x, size.x, area.width()), (&mut center.y, size.y, area.height())] {
         let half = room / 2.0 / scale;
         *c = if s * scale <= room { s / 2.0 } else { c.clamp(half, s - half) };
@@ -112,7 +118,15 @@ pub fn canvas(
     zoom.center = center;
     let img = egui::Rect::from_min_size(area.center() - center.to_vec2() * scale, size * scale);
     painter.rect_filled(area, 0.0, fill);
+    if let Some(mat) = mat {
+        painter.rect_filled(img.expand(margin).intersect(area), 0.0, mat);
+    }
     (area, img, scale, resp)
+}
+
+/// The air around an image on its mat, in a room of `room` points.
+pub fn mat_margin(room: egui::Vec2) -> f32 {
+    (0.04 * room.min_elem()).clamp(12.0, 40.0)
 }
 
 /// The Scan screen's room around its preview.
@@ -441,7 +455,7 @@ mod tests {
             let mut h = Harness::builder().with_size(egui::vec2(400.0, 300.0)).with_step_dt(1.0 / 60.0).build_ui_state(
                 move |ui, s: &mut State| {
                     let editing = s.editor.dragging();
-                    let (_, img, _, resp) = canvas(ui, &mut s.zoom, egui::vec2(1000.0, 500.0), None, SCAN_FILL, &|_, _, _| editing || can_add);
+                    let (_, img, _, resp) = canvas(ui, &mut s.zoom, egui::vec2(1000.0, 500.0), None, (SCAN_FILL, None), &|_, _, _| editing || can_add);
                     s.img = img;
                     let at = Placed { img, size_mm: (100.0, 50.0) };
                     if let Some(i) = s.editor.edit(ui, &resp, &at, &mut s.rects, &mut s.selected) {
@@ -570,7 +584,7 @@ mod tests {
             // A small image: twice as near on the double click.
             let mut h = Harness::builder().with_size(egui::vec2(400.0, 300.0)).with_step_dt(1.0 / 60.0).build_ui_state(
                 |ui, z: &mut Zoom| {
-                    canvas(ui, z, egui::vec2(100.0, 50.0), None, SCAN_FILL, &|_, _, _| false);
+                    canvas(ui, z, egui::vec2(100.0, 50.0), None, (SCAN_FILL, None), &|_, _, _| false);
                 },
                 Zoom::default(),
             );

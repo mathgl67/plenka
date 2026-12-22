@@ -488,7 +488,7 @@ impl App {
             // The main button's drags are the tool's: the outline, a turn
             // outside it, a level line (Space+drag still moves the image).
             let grabs = |_, _, _| !rects.is_empty();
-            canvas(ui, &mut self.view.look.zoom, size, scale_to, self.backdrop.color(), &grabs)
+            canvas(ui, &mut self.view.look.zoom, size, scale_to, (ui.visuals().panel_fill, Some(self.backdrop.color())), &grabs)
         };
         let at = Placed { img, size_mm: shown_mm };
         if let Some(&first) = rects.first() {

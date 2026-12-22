@@ -613,7 +613,7 @@ impl ScanScreen {
         let size = shown.texture.resolution_vec2();
         let texture = shown.texture.id();
         let idle = !self.busy();
-        let (area, img, scale, resp) = canvas(ui, &mut self.zoom, size, None, crate::rects::SCAN_FILL, &|_, _, _| idle);
+        let (area, img, scale, resp) = canvas(ui, &mut self.zoom, size, None, (crate::rects::SCAN_FILL, None), &|_, _, _| idle);
         let painter = ui.painter_at(area);
         painter.image(texture, img, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
         let at = Placed { img, size_mm };
