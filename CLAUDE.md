@@ -762,6 +762,12 @@ tests, VueScan comparisons). Only the READMEs, `filetable.py`,
   a synthetic roll; update its hashes only for an intended rendering
   change, after checking it on these rolls. The hashes are checked on
   Linux only: macOS and Windows maths libraries differ in the last bit.
+- **Untrusted input:** a roll's folder and the scanner's answers may be wrong:
+  sizes read from them are checked before allocating (`tiff::parse_within`,
+  `esci::job::check_size`), text goes to the terminal through
+  `progress::printable`; the `damaged_*` tests change bytes by a fixed seed.
+- **Workflows:** actions pinned to commit SHAs (dependabot proposes updates);
+  `release.yml` uses no cache, and publishes `SHA256SUMS` and an attestation.
 - **Audit** (`.github/workflows/audit.yml`, `deny.toml`): `cargo deny check
   advisories` (RustSec) when the dependencies change and every Monday.
 - **macOS application** (`macos/`): `bundle.sh` makes `plenka.app`

@@ -12,6 +12,9 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -31,9 +34,13 @@ jobs:
             target: windows-x86_64
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      # No cache: what is published is built from its sources alone.
       # A nightly says its commit: "plenka 0.2.0 (3d401f4)".
       - name: Nightly version
         if: github.event_name == 'workflow_dispatch'
@@ -48,8 +55,11 @@ jobs:
         run: cargo build --release --locked -p plenka-cli -p plenka-gui
       - name: Package
         shell: bash
+        env:
+          RELEASE: ${{ github.event_name == 'workflow_dispatch' && 'nightly' || github.ref_name }}
+          TARGET: ${{ matrix.target }}
         run: |
-          name="plenka-${{ github.event_name == 'workflow_dispatch' && 'nightly' || github.ref_name }}-${{ matrix.target }}"
+          name="plenka-$RELEASE-$TARGET"
           mkdir "$name"
           cp README.md COPYING "$name"/
           if [ "$RUNNER_OS" = Windows ]; then
@@ -68,7 +78,7 @@ jobs:
             echo "DMG=$name.dmg" >> "$GITHUB_ENV"
           fi
           "$name/plenka" --version
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.target }}
           path: |
@@ -82,15 +92,23 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # For the attestation: which workflow and commit made the files.
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           merge-multiple: true
+      - name: Checksums
+        run: sha256sum plenka-* > SHA256SUMS
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: plenka-*
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "plenka $GITHUB_REF_NAME" --generate-notes plenka-*
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "plenka $GITHUB_REF_NAME" --generate-notes plenka-* SHA256SUMS
 
   # Run by hand on main: the "nightly" prerelease, replaced each time. Only
   # macOS may be missing (GitHub sometimes has no machine for it).
@@ -100,10 +118,18 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # For the attestation: which workflow and commit made the files.
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           merge-multiple: true
+      - name: Checksums
+        run: sha256sum plenka-* > SHA256SUMS
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: plenka-*
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -117,4 +143,4 @@ jobs:
           gh release create nightly --prerelease --latest=false --target "$GITHUB_SHA" \
             --title "plenka nightly (${GITHUB_SHA::7})" \
             --notes "To try what comes next: built from the main branch, less tested than a release. [Changes since $last](https://github.com/$GITHUB_REPOSITORY/compare/$last...$GITHUB_SHA)." \
-            plenka-nightly-*
+            plenka-nightly-* SHA256SUMS

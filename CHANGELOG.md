@@ -27,6 +27,22 @@
   or repeated; never on DNG. Seen in the frame view before the export; a
   frame can have another one, or none. `--signature` at the command line.
 
+### Security
+
+- A small damaged or crafted TIFF asking for more memory than there is free,
+  for giant tiles, without pixels or with empty tags is refused with a
+  message, instead of ending plenka. Fewer frames are measured at once when
+  the scans are compressed: their size once read counts, not the file's.
+- A scan stops with a message when an ESC/I scanner answers an image size far
+  from the one asked.
+- Control characters in file names, `roll.toml` or a scanner's answer no
+  longer reach the terminal, nor the positives' XMP.
+- The report for support leaves out the serial number newer Epson scanners
+  give.
+- Temporary files never follow a link already there.
+- Releases come with `SHA256SUMS` and a build attestation; how to report a
+  vulnerability: [SECURITY.md](SECURITY.md).
+
 ### Fixed
 
 - Settings, scans and positives are written whole or not at all: a crash or
