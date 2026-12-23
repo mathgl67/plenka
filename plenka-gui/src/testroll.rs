@@ -3,7 +3,7 @@
 
 //! Rolls for the tests.
 
-use plenka_epson::esci::job::{ColorFormat, Image};
+use plenka_drivers::esci::job::{ColorFormat, Image};
 use plenka_roll::testutil::TmpDir;
 
 /// A color negative of a gray ramp with texture, `exposure` stops off.

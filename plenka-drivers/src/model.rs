@@ -16,6 +16,9 @@ pub enum CommandSet {
     /// Low-level commands, the computer driving the motor and calibrating
     /// (model JSON value 3, Epson's closed interpreter): `docs/v600.md`.
     HostBase,
+    /// Plustek's OpticFilm 135, 135i and 8200i: the registers of their chip
+    /// ([`crate::plustek`], `docs/plustek.md`).
+    OpticFilm,
 }
 
 /// Static description of a supported scanner model.
@@ -40,6 +43,11 @@ pub struct Model {
     /// Sets the cancel bit in the status of every image block of a scan
     /// nobody cancelled ([`crate::esci::Esci::ignore_cancel`]).
     pub false_cancel: bool,
+}
+
+/// Plustek's scanners, not run on one by plenka: OptiScan 135's sequences.
+const fn optic_film(name: &'static str, pid: u16, has_ice: bool) -> Model {
+    Model { name, alt_name: "", es2_id: "", vid: crate::plustek::VID, pid, command_set: CommandSet::OpticFilm, has_tpu: true, has_ice, has_focus: false, false_cancel: false }
 }
 
 pub const MODELS: &[Model] = &[
@@ -302,6 +310,9 @@ pub const MODELS: &[Model] = &[
         has_focus: false,
         false_cancel: false,
     },
+    optic_film("Plustek OpticFilm 135", 0x1422, false),
+    optic_film("Plustek OpticFilm 135i", 0x1436, true),
+    optic_film("Plustek OpticFilm 8200i", 0x1825, true),
 ];
 
 /// Look up a known model by USB IDs.
@@ -333,6 +344,10 @@ mod tests {
         let cancels: Vec<u16> = MODELS.iter().filter(|m| m.false_cancel).map(|m| m.pid).collect();
         assert_eq!(cancels, [0x0110, 0x0107]);
         assert!(!lookup(crate::EPSON_VID, 0x0110).unwrap().has_ice);
+        for m in MODELS.iter().filter(|m| m.command_set == CommandSet::OpticFilm) {
+            assert_eq!(lookup(crate::plustek::VID, m.pid).unwrap().name, m.name);
+            assert!(crate::plustek::OpticFilm::of(m.pid).is_some());
+        }
         let mut pids: Vec<u16> = MODELS.iter().map(|m| m.pid).collect();
         pids.sort();
         pids.dedup();

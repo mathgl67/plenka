@@ -16,6 +16,12 @@ pub trait Scanner {
         Ok(())
     }
 
+    /// Whether its holder has a window for each frame, opaque bars between
+    /// them, and the light of a window without film (of full scale).
+    fn windows(&self) -> Option<f32> {
+        None
+    }
+
     /// Run a scan; `None` when it was cancelled.
     fn scan_image(&mut self, req: &ScanRequest, progress: Progress<'_>) -> Result<Option<Image>>;
 

@@ -2827,14 +2827,14 @@ dependencies = [
  "anyhow",
  "clap",
  "jpeg-encoder",
- "plenka-epson",
+ "plenka-drivers",
  "plenka-filmscan",
  "plenka-roll",
  "toml",
 ]
 
 [[package]]
-name = "plenka-epson"
+name = "plenka-drivers"
 version = "0.3.0"
 dependencies = [
  "nusb",
@@ -2858,7 +2858,7 @@ dependencies = [
  "anyhow",
  "eframe",
  "egui_kittest",
- "plenka-epson",
+ "plenka-drivers",
  "plenka-filmscan",
  "plenka-roll",
  "rayon",
@@ -2878,7 +2878,7 @@ dependencies = [
  "clap",
  "flate2",
  "jpeg-encoder",
- "plenka-epson",
+ "plenka-drivers",
  "plenka-filmscan",
  "png",
  "rayon",

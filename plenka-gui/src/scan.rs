@@ -5,7 +5,7 @@
 //! resized, added or removed by hand), then each frame scanned into the
 //! folder of the roll open, numbered on after the scans already there.
 
-use crate::i18n::tr;
+use crate::i18n::{self, tr};
 use crate::rects::{canvas, zoom_label, Editor, Placed, Zoom};
 use crate::work::{self, HolderPreview, Msg, Opener, ToApp};
 use eframe::egui;
@@ -63,6 +63,8 @@ impl Film {
 /// What is under way.
 enum Job {
     Preview,
+    /// The holder is being given back.
+    Eject,
     /// `at`: the frame being scanned; `written`: the frames whose files
     /// are, the one before `at` often still being written.
     Frames { at: usize, count: usize, percent: f64, written: usize },
@@ -146,9 +148,19 @@ pub struct ScanScreen {
     editor: Editor,
     zoom: Zoom,
     job: Option<Job>,
+    /// What the person has to do for the work to go on.
+    asked: Option<&'static str>,
+    /// The scanner of the last preview drew the holder in.
+    ejects: bool,
     cancel: Arc<AtomicBool>,
     pub status: Option<Result<String, String>>,
     pub opener: Opener,
+}
+
+/// The texts of the scanner's requests, for the translation.
+#[cfg(test)]
+pub(crate) fn texts() -> Vec<&'static str> {
+    [&plenka_roll::plustek::ASKS[..], &plenka_roll::plustek::EJECTED].concat()
 }
 
 impl ScanScreen {
@@ -174,6 +186,8 @@ impl ScanScreen {
             editor: Editor::new(true, MIN_MM),
             zoom: Zoom::default(),
             job: None,
+            asked: None,
+            ejects: false,
             cancel: Arc::new(AtomicBool::new(false)),
             status: None,
             opener,
@@ -285,11 +299,21 @@ impl ScanScreen {
 
     /// Take a message of the scan's; give back the others.
     pub fn receive(&mut self, m: Msg, ctx: &egui::Context) -> Result<Option<Scanned>, Msg> {
+        // Whatever comes next, it is done (or given up).
+        if matches!(m, Msg::Transfer(_) | Msg::HolderPreview(_) | Msg::ScanDone(_)) {
+            self.asked = None;
+        }
         match m {
+            Msg::Ask(what) => self.asked = Some(what),
+            Msg::Ejected(r) => {
+                self.job = None;
+                self.status = Some(r.map(|s| i18n::t(s).to_string()));
+            }
             Msg::HolderPreview(r) => {
                 self.job = None;
                 match r {
-                    Ok(HolderPreview { image, dpi, areas, black }) => {
+                    Ok(HolderPreview { image, dpi, areas, black, ejects }) => {
+                        self.ejects = ejects;
                         let [w, h] = image.resolution();
                         let size_mm = (w as f64 / dpi * 25.4, h as f64 / dpi * 25.4);
                         let texture = ctx.load_texture("holder-preview", image, egui::TextureOptions::LINEAR);
@@ -574,7 +598,7 @@ impl ScanScreen {
             }
         });
         self.frames_found(ui, tx, &ctx, idle);
-        self.progress(ui);
+        self.progress(ui, tx, &ctx);
         match &self.status {
             Some(Ok(s)) => {
                 ui.label(s);
@@ -587,7 +611,7 @@ impl ScanScreen {
     }
 
     /// What the scan is doing, and its Stop button.
-    pub fn progress(&mut self, ui: &mut egui::Ui) {
+    pub fn progress(&mut self, ui: &mut egui::Ui, tx: &std::sync::mpsc::Sender<Msg>, ctx: &egui::Context) {
         match &self.job {
             Some(Job::Preview) => {
                 ui.horizontal(|ui| {
@@ -599,9 +623,21 @@ impl ScanScreen {
                 let done = (*at as f64 + percent / 100.0) / (*count).max(1) as f64;
                 ui.add(egui::ProgressBar::new(done as f32).desired_width(200.0).text(tr!("scanning frame {} of {}, {} %", at + 1, count, format!("{percent:.0}"))));
             }
+            Some(Job::Eject) => {
+                ui.spinner();
+            }
             None => {}
         }
-        if self.busy() && ui.button(tr!("Stop scan")).on_hover_text(tr!("The frames scanned are kept")).clicked() {
+        if let Some(what) = self.asked {
+            ui.strong(i18n::t(what));
+        }
+        if self.ejects && !self.busy() && ui.button(tr!("Eject the holder")).on_hover_text(tr!("The scanner gives the film holder back")).clicked() {
+            self.job = Some(Job::Eject);
+            self.status = None;
+            let to = self.job_report(tx, ctx);
+            work::eject(to);
+        }
+        if self.busy() && !matches!(self.job, Some(Job::Eject)) && ui.button(tr!("Stop scan")).on_hover_text(tr!("The frames scanned are kept")).clicked() {
             self.cancel.store(true, Ordering::Relaxed);
         }
     }
@@ -754,7 +790,7 @@ mod tests {
         s.set_folder(Some(Path::new("roll")));
         let image = egui::ColorImage::new([100, 50], vec![egui::Color32::GRAY; 5000]);
         let areas = vec![(1.0, 1.0, 24.0, 36.0), (30.0, 1.0, 24.0, 36.0), (60.0, 1.0, 24.0, 36.0)];
-        let preview = |areas: Vec<AreaMm>| Msg::HolderPreview(Ok(HolderPreview { image: image.clone(), dpi: 100.0, areas, black: Some([0.001; 3]) }));
+        let preview = |areas: Vec<AreaMm>| Msg::HolderPreview(Ok(HolderPreview { image: image.clone(), dpi: 100.0, areas, black: Some([0.001; 3]), ejects: true }));
         s.job = Some(Job::Preview);
         assert!(s.receive(preview(Vec::new()), &ctx).ok().unwrap().is_none());
         assert_eq!(s.status, Some(Ok("no frames found: draw them on the preview".into())));
@@ -787,6 +823,24 @@ mod tests {
         assert_eq!(s.status, Some(Err("no scanner".into())));
         assert!(matches!(s.receive(Msg::Transfer(1.0), &ctx), Ok(None)));
         assert!(matches!(s.receive(Msg::Line("x".into()), &ctx), Err(Msg::Line(_))));
+    }
+
+    /// What a scanner asks is shown until the work goes on, and its holder
+    /// given back.
+    #[test]
+    fn a_holder_asked_for_and_given_back() {
+        let ctx = egui::Context::default();
+        let mut s = ScanScreen::new(work::usb_scanner());
+        s.job = Some(Job::Preview);
+        s.receive(Msg::Ask(plenka_roll::plustek::ASKS[1]), &ctx).ok().unwrap();
+        assert_eq!(s.asked, Some(plenka_roll::plustek::ASKS[1]));
+        s.receive(Msg::Transfer(1.0), &ctx).ok().unwrap();
+        assert!(s.asked.is_none() && s.busy());
+        s.job = Some(Job::Eject);
+        s.receive(Msg::Ejected(Ok(plenka_roll::plustek::EJECTED[0])), &ctx).ok().unwrap();
+        assert_eq!((s.busy(), s.status.clone()), (false, Some(Ok(plenka_roll::plustek::EJECTED[0].into()))));
+        s.receive(Msg::Ejected(Err("no scanner".into())), &ctx).ok().unwrap();
+        assert_eq!(s.status, Some(Err("no scanner".into())));
     }
 
     /// The choices kept from the last time, those no longer valid left out.

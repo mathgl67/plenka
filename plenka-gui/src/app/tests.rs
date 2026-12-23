@@ -800,7 +800,7 @@ fn a_roll_scanned_from_the_interface() {
 /// two frames, then those frames, the second one's top moved down `nudge`
 /// mm (as by hand, before the scan). Gives the areas scanned.
 fn scripted_holder(h: &mut Harness<'_, App>, prefix: &str, nudge: f64) -> Vec<plenka_roll::settings::AreaMm> {
-    use plenka_epson::transport::mock::{scan_image_script, v850_identity, MockTransport};
+    use plenka_drivers::transport::mock::{scan_image_script, v850_identity, MockTransport};
     use plenka_roll::scanning::{frame_request, frames_in, preview_request};
     use std::sync::Mutex;
     let a = h.state().scan.args(prefix).unwrap();
@@ -821,7 +821,7 @@ fn scripted_holder(h: &mut Harness<'_, App>, prefix: &str, nudge: f64) -> Vec<pl
     let scripts = Mutex::new(vec![frames, scan_image_script(&req, &crate::testroll::holder_preview(2, p.width, p.height).data, 1 << 16)]);
     h.state_mut().scan.opener = Arc::new(move |_, _| {
         let script = scripts.lock().unwrap().pop().expect("opened twice only");
-        Ok((Box::new(plenka_epson::esci::Esci::new(MockTransport::new(script))), Some("Perfection V850".into())))
+        Ok((Box::new(plenka_drivers::esci::Esci::new(MockTransport::new(script))), Some("Perfection V850".into())))
     });
     areas
 }
@@ -1632,7 +1632,7 @@ fn shots() {
     h.state_mut().frames[1].error = None;
     h.run_steps(2);
     // Scanning, on a scripted scanner: the holder's preview.
-    use plenka_epson::transport::mock::{scan_image_script, v850_identity, MockTransport};
+    use plenka_drivers::transport::mock::{scan_image_script, v850_identity, MockTransport};
     let tmp = plenka_roll::testutil::tmp_dir("gui-shots-scan");
     let preview = std::env::var_os("PLENKA_GUI_PREVIEW").map(PathBuf::from);
     h.get_by_label("Scan").click();
@@ -1660,7 +1660,7 @@ fn shots() {
     let script = std::sync::Mutex::new(Some(scan_image_script(&req, &image.data, 1 << 16)));
     h.state_mut().scan.opener = Arc::new(move |_, _| {
         let script = script.lock().unwrap().take().expect("one preview");
-        Ok((Box::new(plenka_epson::esci::Esci::new(MockTransport::new(script))), None))
+        Ok((Box::new(plenka_drivers::esci::Esci::new(MockTransport::new(script))), None))
     });
     // The window laid out for the new folder before the click.
     h.run_steps(2);
@@ -2012,7 +2012,7 @@ fn the_wheel_zooms() {
     };
     zoomed(&mut h, &|a| a.view.look.zoom.scale);
     // The holder's preview, from a scripted scanner.
-    use plenka_epson::transport::mock::{scan_image_script, v850_identity, MockTransport};
+    use plenka_drivers::transport::mock::{scan_image_script, v850_identity, MockTransport};
     let tmp = plenka_roll::testutil::tmp_dir("gui-zoom-scan");
     let scan = tmp.join("roll");
     h.get_by_label("Scan").click();
@@ -2024,7 +2024,7 @@ fn the_wheel_zooms() {
     let script = std::sync::Mutex::new(Some(scan_image_script(&req, &crate::testroll::holder_image(0, 0, p.width, p.height).data, 1 << 16)));
     h.state_mut().scan.opener = Arc::new(move |_, _| {
         let script = script.lock().unwrap().take().expect("one preview");
-        Ok((Box::new(plenka_epson::esci::Esci::new(MockTransport::new(script))), None))
+        Ok((Box::new(plenka_drivers::esci::Esci::new(MockTransport::new(script))), None))
     });
     h.run_steps(2);
     h.get_by_label("Preview").click();

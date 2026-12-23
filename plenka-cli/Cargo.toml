@@ -17,7 +17,7 @@ name = "plenka"
 path = "src/main.rs"
 
 [dependencies]
-plenka-epson.workspace = true
+plenka-drivers.workspace = true
 plenka-roll.workspace = true
 plenka-filmscan.workspace = true
 anyhow.workspace = true
@@ -26,5 +26,5 @@ jpeg-encoder = "0.7.1"
 toml = { version = "1.2.3", default-features = false, features = ["std", "serde", "parse"] }
 
 [dev-dependencies]
-plenka-epson = { workspace = true, features = ["mock"] }
+plenka-drivers = { workspace = true, features = ["mock"] }
 plenka-roll = { workspace = true, features = ["testutil"] }

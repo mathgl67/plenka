@@ -283,7 +283,7 @@ impl App {
                 Msg::ExportDone(r) => self.export_done(r),
                 Msg::SupportWritten(r) => self.support_written(r),
                 // The scan's, taken above.
-                Msg::HolderPreview(_) | Msg::ScanFrame { .. } | Msg::Transfer(_) | Msg::FrameScanned(_) | Msg::ScanDone(_) => {}
+                Msg::Ask(_) | Msg::Ejected(_) | Msg::HolderPreview(_) | Msg::ScanFrame { .. } | Msg::Transfer(_) | Msg::FrameScanned(_) | Msg::ScanDone(_) => {}
             }
         }
         for s in scanned {

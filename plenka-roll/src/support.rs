@@ -9,7 +9,7 @@
 use crate::device;
 use crate::progress::Report;
 use anyhow::Result;
-use plenka_epson::transport::log::ExchangeLog;
+use plenka_drivers::transport::log::ExchangeLog;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 /// The exchanges of the scanners this program opened ([`device::transport`]).
@@ -46,7 +46,7 @@ fn written(said: &[String], before: &str, listed: Result<String>, r: &dyn Report
     let none = |s: String| if s.trim().is_empty() { "(none)".to_string() } else { s };
     let parts = [
         ("Program", format!("plenka {}\n{}", crate::VERSION, system())),
-        ("Epson devices", or_error(listed)),
+        ("Scanners", or_error(listed)),
         ("The scanner", [notes, vec![info]].concat().join("\n")),
         ("Exchanges with the scanner, before this report", none(before.to_string())),
         ("What plenka said", none(said.join("\n"))),
@@ -85,7 +85,7 @@ mod tests {
         for part in [
             crate::VERSION,
             std::env::consts::OS,
-            "==== Epson devices\n04b8:0110  a scanner\n",
+            "==== Scanners\n04b8:0110  a scanner\n",
             "Using a scanner\nerror: the scanner refuses the FS commands\n",
             "before this report\n> 1c 46 |.F|\n",
             "What plenka said\n~/films/12: 3 frames\n",
@@ -95,6 +95,6 @@ mod tests {
         assert!(!t.contains("ada"));
         assert_eq!(rec.lines.take(), ["Using a scanner"]);
         let t = written(&[], "", Err(anyhow::anyhow!("no USB")), &rec, |_| Ok("fine".into()), None);
-        assert!(t.contains("devices\nerror: no USB\n") && t.contains("==== The scanner\nfine\n") && t.contains("said\n(none)\n"), "{t}");
+        assert!(t.contains("Scanners\nerror: no USB\n") && t.contains("==== The scanner\nfine\n") && t.contains("said\n(none)\n"), "{t}");
     }
 }

@@ -9,7 +9,7 @@
 use std::borrow::Cow;
 use std::io::{self, Read, Write};
 
-use plenka_epson::esci::job::{ColorFormat, Image};
+use plenka_drivers::esci::job::{ColorFormat, Image};
 use rayon::prelude::*;
 
 pub use crate::settings::Compression;

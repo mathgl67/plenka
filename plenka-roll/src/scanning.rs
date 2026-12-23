@@ -17,8 +17,8 @@ use crate::perf;
 use crate::progress::{Cancelled, Event, Report};
 use crate::tiff;
 use anyhow::{bail, Context, Result};
-use plenka_epson::esci::job::{ColorFormat, FilmType, Image, ScanRequest, Source};
-use plenka_epson::{CommandSet, Scanner};
+use plenka_drivers::esci::job::{ColorFormat, FilmType, Image, ScanRequest, Source};
+use plenka_drivers::{CommandSet, Scanner};
 use std::path::{Path, PathBuf};
 use plenka_filmscan::frames::Fit;
 use std::time::{Duration, Instant};
@@ -105,8 +105,8 @@ pub fn scan_ice(s: &mut dyn Scanner, req: &ScanRequest, ir: (u8, bool), output: 
     Ok(())
 }
 
-pub fn frames_in(img: &Image, a: &DetectArgs) -> plenka_filmscan::frames::Detection {
-    let opt = plenka_filmscan::frames::Options {
+fn detect_options(a: &DetectArgs) -> plenka_filmscan::frames::Options {
+    plenka_filmscan::frames::Options {
         film: match a.film {
             FilmArg::Bw | FilmArg::Color => plenka_filmscan::frames::Film::Negative,
             FilmArg::Slide => plenka_filmscan::frames::Film::Positive,
@@ -115,8 +115,11 @@ pub fn frames_in(img: &Image, a: &DetectArgs) -> plenka_filmscan::frames::Detect
         min_frame_mm: a.min_frame,
         frame_size: a.frame_size,
         ..Default::default()
-    };
-    plenka_filmscan::frames::detect(&to_gray(img), &opt)
+    }
+}
+
+pub fn frames_in(img: &Image, a: &DetectArgs) -> plenka_filmscan::frames::Detection {
+    plenka_filmscan::frames::detect(&to_gray(img), &detect_options(a))
 }
 
 /// The strips and frames found, in mm, one line each (`plenka frames`).
@@ -167,35 +170,39 @@ pub fn check_scan_options(source: SourceArg, film: Option<FilmArg>, mode: ModeAr
 
 /// What a scan asks of the scanner: a scanner plenka can drive, with a
 /// transparency unit for film and Digital ICE for `--ice`.
-pub fn check_scanner(model: Option<&plenka_epson::Model>, source: SourceArg, ice: bool) -> Result<()> {
-    let Some(m) = model.filter(|m| matches!(m.command_set, CommandSet::Esci | CommandSet::HostBase)) else {
-        bail!("scanning is only implemented for ESC/I scanners and the V600 so far");
+pub fn check_scanner(model: Option<&plenka_drivers::Model>, source: SourceArg, ice: bool) -> Result<()> {
+    let Some(m) = model.filter(|m| matches!(m.command_set, CommandSet::Esci | CommandSet::HostBase | CommandSet::OpticFilm)) else {
+        bail!("scanning is only implemented for ESC/I scanners, the V600 and Plustek's OpticFilm 135, 135i and 8200i so far");
     };
-    if m.command_set == CommandSet::HostBase && source != SourceArg::Holder {
+    if m.command_set != CommandSet::Esci && source != SourceArg::Holder {
         bail!("plenka scans only film in the holder with the {} (--source holder)", m.name);
     }
     if source != SourceArg::Flatbed && !m.has_tpu {
         bail!("the {} has no transparency unit for film", m.name);
     }
     if ice && !m.has_ice {
-        bail!("the {} has no Digital ICE (infrared pass)", m.name);
+        bail!("the {} has no infrared light, which --ice needs; use --dust", m.name);
     }
     Ok(())
 }
 
 /// What a request asks of the scanner's model, before it is opened.
-fn check_request(model: Option<&plenka_epson::Model>, req: &ScanRequest, ice: bool) -> Result<()> {
+fn check_request(model: Option<&plenka_drivers::Model>, req: &ScanRequest, ice: bool) -> Result<()> {
     if model.is_some_and(|m| m.command_set == CommandSet::HostBase) {
         crate::v600::check(req, ice)?;
+    }
+    if let Some(film) = model.and_then(crate::plustek::of) {
+        crate::plustek::check(film, req, ice)?;
     }
     Ok(())
 }
 
 /// The same for `scan-frames`: its preview, and a frame anywhere.
-fn check_frames_request(model: Option<&plenka_epson::Model>, a: &ScanFramesArgs) -> Result<()> {
+fn check_frames_request(model: Option<&plenka_drivers::Model>, a: &ScanFramesArgs) -> Result<()> {
     check_scanner(model, a.source.source(), a.ice)?;
     check_request(model, &preview_request(a), false)?;
-    check_request(model, &frame_request(a, (40.0, 40.0, 24.0, 36.0)), a.ice)
+    let probe = model.and_then(crate::plustek::of).map_or((40.0, 40.0, 24.0, 36.0), crate::plustek::a_frame);
+    check_request(model, &frame_request(a, probe), a.ice)
 }
 
 /// Whether the scanner can scan every one of `areas`: told before the first
@@ -215,7 +222,7 @@ pub fn scan_command(a: &ScanArgs, x: &Experiments, r: &dyn Report) -> Result<()>
 }
 
 /// [`scan_command`] on the scanner `model`, which `open` opens once checked.
-fn scan_on(model: Option<&plenka_epson::Model>, open: impl FnOnce() -> Result<Box<dyn Scanner>>, a: &ScanArgs, x: &Experiments, r: &dyn Report) -> Result<()> {
+fn scan_on(model: Option<&plenka_drivers::Model>, open: impl FnOnce() -> Result<Box<dyn Scanner>>, a: &ScanArgs, x: &Experiments, r: &dyn Report) -> Result<()> {
     check_scanner(model, a.source, a.ice)?;
     let focus = match (a.focus, model) {
         (Some(_), Some(m)) if !m.has_focus => {
@@ -316,7 +323,7 @@ pub fn preview_request(a: &ScanFramesArgs) -> ScanRequest {
         source: film_source(a),
         color: if a.detect.film != FilmArg::Bw { ColorFormat::Rgb48 } else { ColorFormat::Gray16 },
         resolution: a.preview_resolution,
-        gamma: plenka_epson::esci::job::gamma::LINEAR,
+        gamma: plenka_drivers::esci::job::gamma::LINEAR,
         film_type: a.detect.film.film_type(),
         ..Default::default()
     }
@@ -372,7 +379,10 @@ pub fn preview(s: &mut dyn Scanner, a: &ScanFramesArgs, prefix: &str, batch: &st
     } else {
         &image
     };
-    let detection = frames_in(small, &a.detect);
+    let detection = match s.windows() {
+        Some(open) => plenka_filmscan::frames::windows(&to_gray(small), &plenka_filmscan::frames::Options { open, ..detect_options(&a.detect) }),
+        None => frames_in(small, &a.detect),
+    };
     frame_lines(&detection, small.resolution as f64).into_iter().for_each(|l| r.line(l));
     let annotated = roll_file(prefix, &format!("preview{batch}-frames.tiff"));
     write_annotated(small, &detection, &annotated)?;
@@ -680,11 +690,11 @@ pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option
 #[cfg(test)]
 mod tests {
     use super::*;
-    use plenka_epson::esci::Esci;
+    use plenka_drivers::esci::Esci;
     use crate::progress::Stderr;
     use crate::testutil::tmp_dir;
     use clap::Parser;
-    use plenka_epson::transport::mock::{scan_ice_script, scan_image_script, v850_identity, MockTransport};
+    use plenka_drivers::transport::mock::{scan_ice_script, scan_image_script, v850_identity, MockTransport};
 
     /// What `scan-frames` and `scan` refuse before looking for a scanner;
     /// frames told as split or blank.
@@ -799,7 +809,7 @@ mod tests {
 
     /// What the mock scanner sends for `a`: the preview, then each frame
     /// found in it (no infrared).
-    fn batch_script(a: &ScanFramesArgs) -> Vec<plenka_epson::transport::mock::Step> {
+    fn batch_script(a: &ScanFramesArgs) -> Vec<plenka_drivers::transport::mock::Step> {
         let preview_req = preview_request(a);
         let p = preview_req.to_parameters(&v850_identity()).unwrap();
         let preview = rgb48(0, 0, p.width, p.height);
@@ -933,7 +943,7 @@ mod tests {
         let d = tmp_dir("scan-one");
         let out = d.join("one.tiff").display().to_string();
         let parse = |extra: &[&str]| crate::testcli::Scan::try_parse_from([&["plenka", "-r", "100", "--depth", "16", "--source", "holder", "--area", "10,10,5,4", "-o", &out][..], extra].concat()).unwrap().args;
-        let v850 = plenka_epson::MODELS.iter().find(|m| m.pid == 0x0151);
+        let v850 = plenka_drivers::MODELS.iter().find(|m| m.pid == 0x0151);
         let a = parse(&["--focus", "2.5"]);
         let req = scan_request(&a, None, &Experiments::default());
         let p = req.to_parameters(&v850_identity()).unwrap();
@@ -945,9 +955,9 @@ mod tests {
         assert_eq!(tiff::read(std::path::Path::new(&out)).unwrap().width, p.width);
         let never = || -> Result<Box<dyn Scanner>> { panic!("not opened") };
         let e = scan_on(None, never, &a, &Experiments::default(), &Recorder::default()).unwrap_err();
-        assert!(e.to_string().contains("only implemented for ESC/I scanners and the V600"), "{e}");
+        assert!(e.to_string().contains("only implemented for ESC/I scanners, the V600"), "{e}");
         // On a V600: the flatbed refused, then a frame too close to the top.
-        let v600 = plenka_epson::MODELS.iter().find(|m| m.pid == 0x013a);
+        let v600 = plenka_drivers::MODELS.iter().find(|m| m.pid == 0x013a);
         let flatbed = crate::testcli::Scan::try_parse_from(["plenka", "-o", &out]).unwrap().args;
         assert!(scan_on(v600, never, &flatbed, &Experiments::default(), &Recorder::default()).unwrap_err().to_string().contains("--source holder"));
         let top = crate::testcli::Scan::try_parse_from(["plenka", "-r", "3200", "--source", "holder", "--area", "40,1,24,36", "-o", &out]).unwrap().args;
@@ -1045,7 +1055,7 @@ mod tests {
         let cli = crate::testcli::Scan::try_parse_from(["plenka", "--source", "holder", "--mode", "gray", "--depth", "16", "-r", "100", "--area", "0,0,5,2.54", "--samples", "2", "-o", out.to_str().unwrap()]);
         let a = cli.unwrap().args;
         let req = scan_request(&a, None, &Experiments::default());
-        assert_eq!((req.source, req.gamma, req.samples), (Source::Transparency, plenka_epson::esci::job::gamma::LINEAR, 2));
+        assert_eq!((req.source, req.gamma, req.samples), (Source::Transparency, plenka_drivers::esci::job::gamma::LINEAR, 2));
         // 19 x 10 px, two readings per line: 20 rows sent.
         let rows: Vec<u8> = (0..19 * 20u16).flat_map(|v| (v * 100).to_le_bytes()).collect();
         let t = MockTransport::new(scan_image_script(&req, &rows, 100));
@@ -1061,8 +1071,8 @@ mod tests {
             let r = scan_request(&a, None, &Experiments::default());
             (r.source, r.gamma)
         };
-        assert_eq!(req_for("flatbed"), (Source::Flatbed, plenka_epson::esci::job::gamma::G18));
-        assert_eq!(req_for("glass"), (Source::TransparencyArea2, plenka_epson::esci::job::gamma::LINEAR));
+        assert_eq!(req_for("flatbed"), (Source::Flatbed, plenka_drivers::esci::job::gamma::G18));
+        assert_eq!(req_for("glass"), (Source::TransparencyArea2, plenka_drivers::esci::job::gamma::LINEAR));
     }
 
     /// The previews of the sample rolls in `captures/` and what detection
@@ -1150,17 +1160,17 @@ mod tests {
         assert!(err(check_scan_options(holder, None, ModeArg::Gray, true)).contains("--mode color"));
         assert!(err(check_scan_options(SourceArg::Glass, None, color, true)).contains("--source holder"));
 
-        let v850 = plenka_epson::model::lookup(plenka_epson::EPSON_VID, 0x0151);
+        let v850 = plenka_drivers::model::lookup(plenka_drivers::EPSON_VID, 0x0151);
         assert!(check_scanner(v850, holder, true).is_ok());
-        let no_film = plenka_epson::Model { has_tpu: false, has_ice: false, ..*v850.unwrap() };
+        let no_film = plenka_drivers::Model { has_tpu: false, has_ice: false, ..*v850.unwrap() };
         assert!(err(check_scanner(Some(&no_film), holder, false)).contains("transparency unit"));
         assert!(check_scanner(Some(&no_film), SourceArg::Flatbed, false).is_ok());
-        let no_ice = plenka_epson::Model { has_ice: false, ..*v850.unwrap() };
-        assert!(err(check_scanner(Some(&no_ice), holder, true)).contains("Digital ICE"));
-        let esci2 = plenka_epson::Model { command_set: plenka_epson::CommandSet::Esci2, ..*v850.unwrap() };
+        let no_ice = plenka_drivers::Model { has_ice: false, ..*v850.unwrap() };
+        assert!(err(check_scanner(Some(&no_ice), holder, true)).contains("no infrared light"));
+        let esci2 = plenka_drivers::Model { command_set: plenka_drivers::CommandSet::Esci2, ..*v850.unwrap() };
         assert!(err(check_scanner(Some(&esci2), holder, false)).contains("ESC/I scanners"));
         assert!(check_scanner(None, holder, false).is_err());
-        let v600 = plenka_epson::model::lookup(plenka_epson::EPSON_VID, 0x013a);
+        let v600 = plenka_drivers::model::lookup(plenka_drivers::EPSON_VID, 0x013a);
         assert!(check_scanner(v600, holder, true).is_ok());
         assert!(err(check_scanner(v600, SourceArg::Flatbed, false)).contains("only film in the holder"));
         let asked = |o: &[&str]| check_frames_request(v600, &scan_frames_args(&[&["--film", "color", "-o", "x"][..], o].concat()));
@@ -1191,7 +1201,7 @@ mod tests {
 
     #[test]
     fn a_cancelled_batch_keeps_its_scans() {
-        use plenka_epson::transport::mock::Step;
+        use plenka_drivers::transport::mock::Step;
         let d = tmp_dir("cancelled");
         let prefix = d.join("roll").display().to_string();
         let a = scan_frames_args(&["--film", "color", "-r", "100", "-o", &prefix, "--convert"]);
@@ -1239,13 +1249,13 @@ mod tests {
     }
 
     impl Scanner for Second {
-        fn scan_image(&mut self, _: &ScanRequest, progress: plenka_epson::esci::job::Progress<'_>) -> plenka_epson::Result<Option<Image>> {
+        fn scan_image(&mut self, _: &ScanRequest, progress: plenka_drivers::esci::job::Progress<'_>) -> plenka_drivers::Result<Option<Image>> {
             self.scans += 1;
             if self.scans == 1 {
                 return Ok(Some(rgb48(0, 0, 20, 10)));
             }
             if self.fails {
-                return Err(plenka_epson::Error::Invalid("the scanner failed".into()));
+                return Err(plenka_drivers::Error::Invalid("the scanner failed".into()));
             }
             let start = Instant::now();
             while progress(1, 2) {
@@ -1255,7 +1265,7 @@ mod tests {
             Ok(None)
         }
 
-        fn scan_ice(&mut self, _: &ScanRequest, _: ColorFormat, _: bool, _: plenka_epson::esci::job::Progress<'_>) -> plenka_epson::Result<Option<(Image, Image)>> {
+        fn scan_ice(&mut self, _: &ScanRequest, _: ColorFormat, _: bool, _: plenka_drivers::esci::job::Progress<'_>) -> plenka_drivers::Result<Option<(Image, Image)>> {
             unreachable!()
         }
     }

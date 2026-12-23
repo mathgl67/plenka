@@ -17,6 +17,7 @@ send back one or two files.
 | **Perfection 1640SU**, **1660**, **2400**, **2450**, **3200 Photo**, **Expression 1600** | Steps 1 to 6. If plenka refuses the scanner at the preview, that is an answer too: go straight to step 5, the report says what we need |
 | **Perfection 4870**, **4990 Photo**, **GT-X970** | Steps 1 to 6 with a color negative, **Infrared cleaning** ticked. On the 4990, if you can, once more with **Film on** set to **Glass** |
 | **Expression 1680**, **10000XL**, **11000XL**, **12000XL** | Steps 1 to 6, with the transparency unit (the lamp for film) mounted |
+| **Plustek OpticFilm 135**, **135i**, **8200i** | Steps 1 to 6, after reading [what is particular to them](scanners.md#the-plustek-opticfilm-scanners). On the 135, untick **Infrared cleaning** |
 | **Perfection V600** | Nothing is needed: it works. A real slide, or a frame at 1600 or 6400 dpi, would still be welcome |
 | **Perfection V700**, **V750**, **V800**, **V850** | Nothing: they are tested |
 

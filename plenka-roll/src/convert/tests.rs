@@ -8,7 +8,7 @@ use crate::imageops::plane;
 use crate::recipes::Recipe;
 use crate::signatures::Signature;
 use crate::settings::{ColorSpaceArg, CropArg};
-use plenka_epson::esci::job::{ColorFormat, Image};
+use plenka_drivers::esci::job::{ColorFormat, Image};
 
 /// Conversion settings as the command line gives them.
 /// The positive of frame `n` of the scans in `d` by the default name

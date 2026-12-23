@@ -12,7 +12,7 @@ use crate::progress::{stop_of, unless_stopped, Report};
 use crate::settings::{ConvertArgs, CropArg, RollFilm};
 use crate::tiff;
 use anyhow::{Context, Result};
-use plenka_epson::esci::job::{ColorFormat, Image};
+use plenka_drivers::esci::job::{ColorFormat, Image};
 use rayon::prelude::*;
 use std::time::Instant;
 

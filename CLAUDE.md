@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## What this is
 
 plenka (formerly escil) is a Rust film-scanning tool, written without
-SANE; its driver supports Epson scanners for now. Development targets the Perfection V850 Pro (USB 04b8:0151,
+SANE; its drivers support Epson scanners and, experimentally, Plustek's OpticFilm 135, 135i and 8200i. Development targets the Perfection V850 Pro (USB 04b8:0151,
 the same scanner as the V800). The protocol code is ported from the
 LGPL-2.1 Epson Scan 2 sources, so the project is LGPL-2.1-or-later.
 - The Epson Scan 2 tarball is in `src/`, unpacked in
@@ -44,7 +44,7 @@ PLENKA_TRACE=1 target/release/plenka info      # print every USB exchange
 
 Five crates (Cargo workspace):
 
-### `plenka-epson`: Epson driver library
+### `plenka-drivers`: the scanner drivers (formerly `plenka-epson`)
 
 - **`transport`:**
   - The `Transport` trait, and `Drain` (discard input, timeouts) for
@@ -104,6 +104,17 @@ Five crates (Cargo workspace):
   (`usbseq.py --replay target/v600-replay` first): run it after any
   change there. The firmware is Epson's: never commit it, nor the captures.
   `captures/usbseq.py` reads the captures.
+- **`plustek`:** the OpticFilm 135, 135i and 8200i (`docs/plustek.md`),
+  ported from optiscan135 (`src/optiscan135`, MIT, notice in `mod.rs`);
+  never run on a scanner. `Plustek<B: Bus>`: `prepare` (asks for the holder,
+  `Ask`), `eject`; `chip` (registers), `holder` (135), `holder_i` (135i),
+  `carriage` (8200i: never send it the 135's moves), `scan`, `levels`,
+  `shape`, `tables`, `image`. The last whole-holder pass is kept, frames cut
+  from it. Tests: `replay.rs` (recordings, `testdata/`), `simulator.rs`
+  (public with `mock`). `plenka-roll`'s `plustek.rs` opens it, reduces its
+  resolutions, and sends its requests as `Event::Ask` (the GUI shows them,
+  `ASKS`, and an Eject button); frames by `frames::windows`
+  (`Scanner::windows`).
 - **`esci2`:** ESC/I-2, ported for newer models. **The V850 does not
   speak it** (it NAKs FS X/FS Y).
 
@@ -773,9 +784,9 @@ tests, VueScan comparisons). Only the READMEs, `filetable.py`,
   symlink and a README (the binaries use the root one). CI runs
   `cargo package --workspace`; files read with `include_bytes!` must be
   inside their crate. Publish in dependency order: `plenka-filmscan`,
-  `plenka-epson`, `plenka-roll`, `plenka-cli`, `plenka-gui`. All are named
+  `plenka-drivers`, `plenka-roll`, `plenka-cli`, `plenka-gui`. All are named
   `plenka-*` (`filmscan` and `plenka`, 0.2.0 on crates.io, were renamed
-  after it).
+  after it; `plenka-epson`, 0.3.0, became `plenka-drivers`).
 
 - **Commits:** `git commit --no-gpg-sign` (the user's rule). Keep the
   co-author trailer.

@@ -52,11 +52,12 @@ recipes: name, folder, what they write, and those exported by default.
 
 | Command | |
 |---|---|
-| `plenka list` | the connected Epson scanners (and, on Windows, their driver) |
+| `plenka list` | the connected scanners (and, on Windows, their driver) |
 | `plenka models` | the models plenka knows |
 | `plenka info` | queries the scanner: identity, capabilities, status |
+| `plenka eject` | gives back the film holder an OpticFilm 135 or 135i drew in |
 
-`-d VID:PID` (`--device`) picks a scanner when several are connected (`info`, `scan`,
+`-d VID:PID` (`--device`) picks a scanner when several are connected (`info`, `eject`, `scan`,
 `scan-frames`, `dev`).
 
 ## For developers

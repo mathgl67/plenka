@@ -8,7 +8,7 @@
 use eframe::egui;
 use eframe::egui::Color32;
 use plenka_roll::convert::{self, AnalysisCache, Measured, Proxy, RollAnalysis, RollFrame};
-use plenka_epson::Scanner;
+use plenka_drivers::Scanner;
 use plenka_roll::perf;
 use plenka_roll::progress::{Cancelled, Event, Halt, Pass, Report};
 use plenka_roll::scanning::{self, BatchStep};
@@ -47,6 +47,10 @@ pub enum Msg {
     ExportFrame { pass: Pass, index: usize, count: usize },
     /// The export finished: how dusty each frame is, where measured.
     ExportDone(Result<Vec<Option<convert::Dirt>>, String>),
+    /// What the person at the scanner has to do (`plustek::ASKS`).
+    Ask(&'static str),
+    /// The film holder given back, in words (or not).
+    Ejected(Result<&'static str, String>),
     /// The holder's preview, and the frames found on it.
     HolderPreview(Result<HolderPreview, String>),
     /// The scan reached frame `index` of `count` (the one before may still
@@ -84,6 +88,10 @@ impl Report for ToApp {
             Event::Frame { pass, index, count, .. } => {
                 self.send(Msg::Line(e.to_string()));
                 self.send(Msg::ExportFrame { pass, index, count });
+            }
+            Event::Ask(what) => {
+                self.send(Msg::Line(what.to_string()));
+                self.send(Msg::Ask(what));
             }
             Event::Transfer { got, total } => self.send(Msg::Transfer(plenka_roll::progress::percent(got, total))),
             _ => self.send(Msg::Line(e.to_string())),
@@ -853,12 +861,14 @@ pub struct HolderPreview {
     pub dpi: f64,
     /// The frames found, mm (left, top, width, height) in the holder.
     pub areas: Vec<AreaMm>,
+    /// Whether the scanner drew the holder in, and can give it back.
+    pub ejects: bool,
     /// The holder's black level (color film).
     pub black: Option<[f32; 3]>,
 }
 
 /// A linear scan for the screen, brightest at white, as on a light table.
-pub fn linear_image(img: &plenka_epson::esci::job::Image) -> egui::ColorImage {
+pub fn linear_image(img: &plenka_drivers::esci::job::Image) -> egui::ColorImage {
     let planes: Vec<Vec<f32>> = (0..img.color.samples_per_pixel() as usize).map(|c| plenka_roll::imageops::plane(img, c)).collect();
     let top = planes.iter().flat_map(|p| p.iter()).fold(1e-6f32, |m, &v| m.max(v));
     let byte = |v: f32| ((v / top).clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0).round() as u8;
@@ -887,11 +897,19 @@ pub fn support(path: PathBuf, said: Vec<String>, ask: Asker, to: ToApp) {
 pub fn scan_preview(open: Opener, a: ScanFramesArgs, prefix: String, batch: String, to: ToApp) {
     std::thread::spawn(move || {
         let result = (|| {
-            let (mut s, _) = open(&a, &to)?;
+            let (mut s, model) = open(&a, &to)?;
             let p = scanning::preview(s.as_mut(), &a, &prefix, &batch, &to)?;
-            Ok(HolderPreview { image: linear_image(&p.image), dpi: p.image.resolution as f64, areas: p.areas_mm(), black: p.black })
+            Ok(HolderPreview { image: linear_image(&p.image), dpi: p.image.resolution as f64, areas: p.areas_mm(), black: p.black, ejects: model.is_some_and(|m| m.contains("OpticFilm 135")) })
         })();
         to.send(Msg::HolderPreview(result.map_err(|e: anyhow::Error| format!("{e:#}"))));
+    });
+}
+
+/// Give back the film holder the scanner drew in.
+pub fn eject(to: ToApp) {
+    std::thread::spawn(move || {
+        let result = plenka_roll::device::eject(None, &to).map_err(|e| format!("{e:#}"));
+        to.send(Msg::Ejected(result));
     });
 }
 

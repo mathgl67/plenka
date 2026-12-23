@@ -12,5 +12,6 @@ made.
 | [vuescan.md](vuescan.md), [vuescan-options.txt](vuescan-options.txt) | what VueScan does with the V850, measured |
 | [v600.md](v600.md) | the Perfection V600, driven by the computer |
 | [v600-captures.md](v600-captures.md) | the V600 captures still needed |
+| [plustek.md](plustek.md) | Plustek's OpticFilm 135, 135i and 8200i, driven by the computer |
 | [performance.md](performance.md) | where the time goes: measures and findings |
 | [gui.md](gui.md) | the interface's design notes, before it was built |

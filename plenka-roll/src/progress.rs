@@ -34,6 +34,9 @@ pub enum Event<'a> {
     Frame { pass: Pass, index: usize, count: usize, input: &'a Path },
     /// A positive was written.
     Positive { index: usize, output: &'a Path, width: usize, height: usize, format: OutFormat, seconds: f64 },
+    /// Something the person at the scanner has to do, one of
+    /// [`crate::plustek::ASKS`].
+    Ask(&'static str),
     /// A scan transfer: `got` of `total` bytes.
     Transfer { got: u64, total: u64 },
 }
@@ -42,6 +45,7 @@ impl fmt::Display for Event<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Event::Line(s) => f.write_str(s),
+            Event::Ask(s) => f.write_str(s),
             Event::Frame { input, .. } => write!(f, "{}:", input.display()),
             Event::Positive { output, width, height, format, seconds, .. } => {
                 write!(f, "  positive {width} x {height} px ({format:?}) in {seconds:.1} s -> {}", output.display())

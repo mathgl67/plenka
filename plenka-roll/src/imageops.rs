@@ -3,7 +3,7 @@
 
 //! Plane operations: channel extraction, reduction, rotation, mirror.
 
-use plenka_epson::esci::job::Image;
+use plenka_drivers::esci::job::Image;
 use rayon::prelude::*;
 
 /// Sample `i` (counting every channel) of `img`, 0..1.

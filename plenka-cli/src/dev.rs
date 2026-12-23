@@ -7,10 +7,10 @@ use plenka_roll::device::*;
 use plenka_roll::progress::Report;
 use plenka_roll::tiff;
 use anyhow::{bail, Context, Result};
-use plenka_epson::esci::Esci;
-use plenka_epson::esci2::codec::Tokenizer;
-use plenka_epson::esci2::{Esci2, Fcc, Mode};
-use plenka_epson::transport::{Transport, UsbTransport};
+use plenka_drivers::esci::Esci;
+use plenka_drivers::esci2::codec::Tokenizer;
+use plenka_drivers::esci2::{Esci2, Fcc, Mode};
+use plenka_drivers::transport::{Transport, UsbTransport};
 use std::io::Write;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -95,7 +95,7 @@ pub(crate) fn probe_on(port: &mut dyn Probe, wait: Duration, out: &mut dyn Write
 
 /// [`plenka_filmscan::focus::score`] of the first channel, over the central 90%
 /// of the image. `None` for an image too small to measure.
-pub(crate) fn sharpness(img: &plenka_epson::esci::job::Image) -> Option<(f64, f64)> {
+pub(crate) fn sharpness(img: &plenka_drivers::esci::job::Image) -> Option<(f64, f64)> {
     let (w, h) = (img.width as usize, img.height as usize);
     let spp = img.color.samples_per_pixel() as usize;
     let plane: Vec<f32> = (0..w * h).map(|i| plenka_roll::imageops::sample(img, i * spp)).collect();
@@ -141,7 +141,7 @@ pub(crate) fn focus(device: Option<&str>, value: Option<String>, tpu: bool, r: &
 /// [`focus`] on a session, `pause` between the reads after ESC p.
 pub(crate) fn focus_on<T: Transport>(s: &mut Esci<T>, value: Option<&str>, tpu: bool, pause: Duration, out: &mut dyn Write) -> Result<()> {
     if tpu {
-        s.set_option_unit(plenka_epson::esci::option_control::ENABLE)?;
+        s.set_option_unit(plenka_drivers::esci::option_control::ENABLE)?;
         writeln!(out, "ESC e 01 -> ACK")?;
     }
     writeln!(out, "ESC q before: {:#04x}", s.focus()?)?;
@@ -230,8 +230,8 @@ pub(crate) fn perf(paths: Vec<PathBuf>, out: &mut dyn Write) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use plenka_epson::esci::job::{ColorFormat, Image};
-    use plenka_epson::transport::mock::{MockTransport, Step::*};
+    use plenka_drivers::esci::job::{ColorFormat, Image};
+    use plenka_drivers::transport::mock::{MockTransport, Step::*};
     use std::collections::VecDeque;
 
     #[test]
@@ -339,7 +339,7 @@ mod tests {
 
     #[test]
     fn focus_set_and_read_back() {
-        use plenka_epson::esci::{ACK, ESC, FS};
+        use plenka_drivers::esci::{ACK, ESC, FS};
         let q = |at: u8| [Write(vec![ESC, b'q']), Read(vec![0x02, 0, 2, 0, 0, at])];
         let mut script = vec![Write(vec![ESC, b'e']), Read(vec![ACK]), Write(vec![1]), Read(vec![ACK])];
         script.extend(q(0x40));
@@ -357,7 +357,7 @@ mod tests {
 
     #[test]
     fn a_raw_request_dumped() {
-        use plenka_epson::esci2::codec::Encoder;
+        use plenka_drivers::esci2::codec::Encoder;
         let header = |code: &[u8; 4], size: usize| {
             let mut h = Encoder::new();
             h.code(Fcc(*code)).hex(size as u32).unwrap();

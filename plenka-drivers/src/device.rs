@@ -7,7 +7,7 @@ use nusb::MaybeFuture;
 
 use crate::model::{self, Model};
 
-/// An Epson USB device found on the bus.
+/// A scanner found on the bus.
 #[derive(Debug)]
 pub struct FoundScanner {
     pub info: nusb::DeviceInfo,
@@ -15,14 +15,15 @@ pub struct FoundScanner {
     pub model: Option<&'static Model>,
 }
 
-/// List every Epson USB device, with its model profile when known.
+/// List every Epson USB device, with its model profile when known, and the
+/// Plustek scanners known.
 pub fn find_scanners() -> crate::Result<Vec<FoundScanner>> {
     let devices = nusb::list_devices().wait()?;
     Ok(devices
-        .filter(|d| d.vendor_id() == crate::EPSON_VID)
         .map(|info| {
             let model = model::lookup(info.vendor_id(), info.product_id());
             FoundScanner { info, model }
         })
+        .filter(|s| s.model.is_some() || s.info.vendor_id() == crate::EPSON_VID)
         .collect())
 }

@@ -13,7 +13,7 @@ keywords = ["film", "scanning", "negative", "photography", "epson"]
 categories = ["multimedia::images"]
 
 [dependencies]
-plenka-epson.workspace = true
+plenka-drivers.workspace = true
 plenka-filmscan.workspace = true
 anyhow.workspace = true
 rayon.workspace = true
@@ -32,6 +32,6 @@ toml_edit = { version = "0.25", default-features = false, features = ["parse", "
 testutil = []
 
 [dev-dependencies]
-plenka-epson = { workspace = true, features = ["mock"] }
+plenka-drivers = { workspace = true, features = ["mock"] }
 # `stage_cache_timing` on the graphics card (`PLENKA_GPU=1`).
 plenka-filmscan = { workspace = true, features = ["gpu"] }

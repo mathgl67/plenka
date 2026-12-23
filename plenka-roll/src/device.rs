@@ -6,24 +6,25 @@
 
 use crate::progress::Report;
 use crate::settings::AreaMm;
-use crate::v600;
+use crate::{plustek, v600};
 use anyhow::{bail, Context, Result};
-use plenka_epson::esci::job::{gamma, ColorFormat, FilmType, ScanRequest, Source};
-use plenka_epson::esci::Esci;
-use plenka_epson::esci2::parse::write_tree;
-use plenka_epson::esci2::{Dict, Esci2};
-use plenka_epson::transport::{Drain, Trace, Transport, UsbTransport};
-use plenka_epson::hostbase::firmware::Firmware;
-use plenka_epson::hostbase::{self, HostBase};
-use plenka_epson::{CommandSet, Scanner};
+use plenka_drivers::esci::job::{gamma, ColorFormat, FilmType, ScanRequest, Source};
+use plenka_drivers::esci::Esci;
+use plenka_drivers::esci2::parse::write_tree;
+use plenka_drivers::esci2::{Dict, Esci2};
+use plenka_drivers::transport::{Drain, Trace, Transport, UsbTransport};
+use plenka_drivers::plustek::{Bus, OpticFilm, UsbBus};
+use plenka_drivers::hostbase::firmware::Firmware;
+use plenka_drivers::hostbase::{self, HostBase};
+use plenka_drivers::{CommandSet, Scanner};
 use std::path::PathBuf;
 use std::time::Duration;
 
-/// The Epson devices plugged in, one line each (`plenka list`).
+/// The scanners plugged in, one line each (`plenka list`).
 pub fn scanner_lines() -> Result<Vec<String>> {
-    let found = plenka_epson::find_scanners()?;
+    let found = plenka_drivers::find_scanners()?;
     if found.is_empty() {
-        return Ok(vec!["No Epson device found.".to_string()]);
+        return Ok(vec!["No scanner found.".to_string()]);
     }
     Ok(found
         .iter()
@@ -39,8 +40,8 @@ pub fn scanner_lines() -> Result<Vec<String>> {
 }
 
 /// The scanner `device` (VID:PID in hex) names, else the first known one.
-pub fn select(device: Option<&str>, r: &dyn Report) -> Result<plenka_epson::FoundScanner> {
-    let found = plenka_epson::find_scanners()?;
+pub fn select(device: Option<&str>, r: &dyn Report) -> Result<plenka_drivers::FoundScanner> {
+    let found = plenka_drivers::find_scanners()?;
     let ids: Vec<_> = found.iter().map(|s| (s.info.vendor_id(), s.info.product_id(), s.model)).collect();
     let Some(i) = choose(&ids, device)? else { bail!("no matching scanner found (try `plenka list`)") };
     let scanner = found.into_iter().nth(i).context("the scanner chosen")?;
@@ -53,7 +54,7 @@ pub fn select(device: Option<&str>, r: &dyn Report) -> Result<plenka_epson::Foun
 /// Which of the devices `found` (VID, PID, model) `device` names: with
 /// none, the first known one, an ESC/I scanner before a host based one
 /// (one plenka can scan with first, if there are several).
-fn choose(found: &[(u16, u16, Option<&plenka_epson::Model>)], device: Option<&str>) -> Result<Option<usize>> {
+fn choose(found: &[(u16, u16, Option<&plenka_drivers::Model>)], device: Option<&str>) -> Result<Option<usize>> {
     let all = found.iter().enumerate();
     Ok(match device {
         Some(spec) => {
@@ -76,7 +77,7 @@ pub fn open_usb(device: Option<&str>, r: &dyn Report) -> Result<UsbTransport> {
 
 /// On Windows, the driver the scanner is on: plenka needs WinUSB.
 #[cfg(windows)]
-fn driver_note(d: &plenka_epson::nusb::DeviceInfo) -> String {
+fn driver_note(d: &plenka_drivers::nusb::DeviceInfo) -> String {
     match d.driver() {
         Some(drv) if drv.eq_ignore_ascii_case("winusb") => "  (driver WinUSB)".to_string(),
         Some(drv) => format!("  (driver {drv}: plenka needs WinUSB, install it with Zadig, see the README)"),
@@ -85,7 +86,7 @@ fn driver_note(d: &plenka_epson::nusb::DeviceInfo) -> String {
 }
 
 #[cfg(not(windows))]
-fn driver_note(_: &plenka_epson::nusb::DeviceInfo) -> String {
+fn driver_note(_: &plenka_drivers::nusb::DeviceInfo) -> String {
     String::new()
 }
 
@@ -106,33 +107,62 @@ fn windows_hint(driver: Option<&str>) -> String {
 #[cfg(any(target_os = "macos", test))]
 const MACOS_HINT: &str = "cannot open the scanner (another program is using it: quit Epson Event Manager, Epson Scan 2, Image Capture, VueScan or another plenka, then unplug the scanner and plug it in again; see Troubleshooting in the guide)";
 
-fn open_scanner(s: &plenka_epson::FoundScanner) -> Result<UsbTransport> {
+/// Why the system did not open a scanner.
+fn open_hint(s: &plenka_drivers::FoundScanner) -> String {
+    let _ = s;
     #[cfg(windows)]
     let hint = windows_hint(s.info.driver());
     #[cfg(target_os = "macos")]
     let hint = MACOS_HINT.to_string();
     #[cfg(not(any(windows, target_os = "macos")))]
     let hint = "cannot open the scanner (permissions? see udev/60-plenka.rules)".to_string();
-    UsbTransport::open(&s.info).context(hint)
+    hint
+}
+
+fn open_scanner(s: &plenka_drivers::FoundScanner) -> Result<UsbTransport> {
+    UsbTransport::open(&s.info).with_context(|| open_hint(s))
+}
+
+/// The bus of an OpticFilm, recorded and printed as [`transport`] does.
+fn film_bus(s: &plenka_drivers::FoundScanner) -> Result<(OpticFilm, Box<dyn Bus>)> {
+    let model = s.model.context("a scanner known")?;
+    let of = plustek::of(model).context("an OpticFilm")?;
+    let bus = crate::support::EXCHANGES.record(model.name, UsbBus::open(&s.info).with_context(|| open_hint(s))?);
+    Ok((of, if std::env::var_os("PLENKA_TRACE").is_some() { Box::new(Trace(bus)) } else { Box::new(bus) }))
+}
+
+/// `plenka eject`: give the film holder back.
+pub fn eject(device: Option<&str>, r: &dyn Report) -> Result<&'static str> {
+    let found = plenka_drivers::find_scanners()?;
+    let scanner = if device.is_none() { found.into_iter().find(|s| s.model.is_some_and(is_film)).context("no scanner that draws its film holder in was found")? } else { select(device, r)? };
+    if !scanner.model.is_some_and(is_film) {
+        bail!("this scanner does not draw its film holder in");
+    }
+    let (model, bus) = film_bus(&scanner)?;
+    plustek::eject(model, bus)
+}
+
+fn is_film(m: &plenka_drivers::Model) -> bool {
+    m.command_set == CommandSet::OpticFilm
 }
 
 /// Open the USB transport. Set PLENKA_TRACE=1 to print every exchange.
 ///
 /// ESC/I scanners are first brought back to a known state (see
-/// [`plenka_epson::esci::resync`]): an interrupted scan or another program can
+/// [`plenka_drivers::esci::resync`]): an interrupted scan or another program can
 /// leave them mid-transfer. If that fails, the USB port is reset and the
 /// scanner opened again.
-pub fn transport(scanner: &plenka_epson::FoundScanner, r: &dyn Report) -> Result<Box<dyn Transport>> {
+pub fn transport(scanner: &plenka_drivers::FoundScanner, r: &dyn Report) -> Result<Box<dyn Transport>> {
     let name = scanner.model.map_or("unknown", |m| m.name);
     // Kept for the report a user sends (`support`), the opening included.
-    let open = |s: &plenka_epson::FoundScanner| Ok::<_, anyhow::Error>(crate::support::EXCHANGES.record(name, open_scanner(s)?));
+    let open = |s: &plenka_drivers::FoundScanner| Ok::<_, anyhow::Error>(crate::support::EXCHANGES.record(name, open_scanner(s)?));
     let mut usb = open(scanner)?;
     if scanner.model.map(|m| m.command_set) == Some(CommandSet::Esci) {
         usb = resynced(usb, |usb| {
             usb.into_inner().reset().context("USB reset")?;
             std::thread::sleep(Duration::from_secs(3));
             let (vid, pid) = (scanner.info.vendor_id(), scanner.info.product_id());
-            let again = plenka_epson::find_scanners()?
+            let again = plenka_drivers::find_scanners()?
                 .into_iter()
                 .find(|s| s.info.vendor_id() == vid && s.info.product_id() == pid)
                 .context("the scanner did not come back after the USB reset")?;
@@ -145,13 +175,13 @@ pub fn transport(scanner: &plenka_epson::FoundScanner, r: &dyn Report) -> Result
 /// The ESC/I scanner on `port` brought back to a known state; if it does
 /// not answer, `reopen` resets its port and opens it again, once.
 fn resynced<T: Drain>(mut port: T, reopen: impl FnOnce(T) -> Result<T>, r: &dyn Report) -> Result<T> {
-    match plenka_epson::esci::resync(&mut port) {
-        Ok(plenka_epson::esci::Resync::Clean) => Ok(port),
-        Ok(plenka_epson::esci::Resync::Recovered { drained }) => {
+    match plenka_drivers::esci::resync(&mut port) {
+        Ok(plenka_drivers::esci::Resync::Clean) => Ok(port),
+        Ok(plenka_drivers::esci::Resync::Recovered { drained }) => {
             r.line(format!("note: the scanner was left mid-transfer; cancelled it ({drained} bytes discarded)"));
             Ok(port)
         }
-        Err(plenka_epson::Error::Refused { .. }) => {
+        Err(plenka_drivers::Error::Refused { .. }) => {
             // It answers, but not to FS: an older ESC/I level.
             let mut s = Esci::new(port);
             let level = s.identity().map_or("unknown".to_string(), |id| String::from_utf8_lossy(&id.command_level).into_owned());
@@ -163,7 +193,7 @@ fn resynced<T: Drain>(mut port: T, reopen: impl FnOnce(T) -> Result<T>, r: &dyn 
         Err(e) => {
             r.line(format!("note: the scanner does not answer ({e}); resetting its USB port..."));
             let mut port = reopen(port)?;
-            plenka_epson::esci::resync(&mut port).context("the scanner still does not answer after a USB reset; switch it off and on")?;
+            plenka_drivers::esci::resync(&mut port).context("the scanner still does not answer after a USB reset; switch it off and on")?;
             r.line("note: the scanner answers again after the USB reset".to_string());
             Ok(port)
         }
@@ -171,7 +201,7 @@ fn resynced<T: Drain>(mut port: T, reopen: impl FnOnce(T) -> Result<T>, r: &dyn 
 }
 
 /// Open a scanner to scan with it.
-pub fn session(scanner: &plenka_epson::FoundScanner, r: &dyn Report) -> Result<Box<dyn Scanner>> {
+pub fn session(scanner: &plenka_drivers::FoundScanner, r: &dyn Report) -> Result<Box<dyn Scanner>> {
     match scanner.model.map(|m| m.command_set) {
         Some(CommandSet::Esci) => {
             let mut s = Esci::new(transport(scanner, r)?);
@@ -179,6 +209,10 @@ pub fn session(scanner: &plenka_epson::FoundScanner, r: &dyn Report) -> Result<B
             Ok(Box::new(s))
         }
         Some(CommandSet::HostBase) => Ok(Box::new(v600::open(transport(scanner, r)?, &v600::firmware_path()?, r)?)),
+        Some(CommandSet::OpticFilm) => {
+            let (model, bus) = film_bus(scanner)?;
+            Ok(Box::new(plustek::open(model, bus, r)?))
+        }
         _ => bail!("plenka cannot scan with this scanner yet"),
     }
 }
@@ -370,6 +404,10 @@ pub fn info(device: Option<&str>, r: &dyn Report) -> Result<String> {
     if set == CommandSet::Esci {
         return esci_info(transport(&scanner, r)?);
     }
+    if set == CommandSet::OpticFilm {
+        let (model, bus) = film_bus(&scanner)?;
+        return plustek::info(model, bus);
+    }
     if set == CommandSet::HostBase {
         return hostbase_info(&mut HostBase::new(transport(&scanner, r)?));
     }
@@ -383,7 +421,7 @@ pub fn info(device: Option<&str>, r: &dyn Report) -> Result<String> {
 mod tests {
     use super::*;
     use crate::progress::tests::Recorder;
-    use plenka_epson::transport::mock::{MockTransport, Step};
+    use plenka_drivers::transport::mock::{MockTransport, Step};
 
     #[test]
     fn a_v600_trial_is_checked_before_the_scanner_is_opened() {
@@ -400,8 +438,8 @@ mod tests {
         assert!(lost.check().unwrap_err().to_string().contains("no such folder"));
     }
 
-    fn model(pid: u16) -> Option<&'static plenka_epson::Model> {
-        plenka_epson::MODELS.iter().find(|m| m.pid == pid)
+    fn model(pid: u16) -> Option<&'static plenka_drivers::Model> {
+        plenka_drivers::MODELS.iter().find(|m| m.pid == pid)
     }
 
     #[test]
@@ -421,7 +459,7 @@ mod tests {
 
     #[test]
     fn a_scanner_that_does_not_answer_is_reset_once() {
-        use plenka_epson::esci::{FS, CAN, NAK};
+        use plenka_drivers::esci::{FS, CAN, NAK};
         use Step::{Read, Silence, Unsolicited, Write};
         let status = || vec![Write(vec![FS, b'F']), Read(vec![0; 16])];
         let silent = || vec![Write(vec![FS, b'F']), Silence, Write(vec![CAN]), Write(vec![FS, b'F']), Silence];
@@ -453,7 +491,7 @@ mod tests {
             Write(vec![FS, b'F']),
             Read(vec![NAK]),
             Silence,
-            Write(vec![plenka_epson::esci::ESC, b'I']),
+            Write(vec![plenka_drivers::esci::ESC, b'I']),
         ];
         old.push(block(0, b"B5R2\x00A@j@\x92"));
         let (ok, reset, _) = run(old, None);
@@ -471,8 +509,8 @@ mod tests {
 
     #[test]
     fn what_an_esci_scanner_says_about_itself() {
-        use plenka_epson::esci::{ESC, FS};
-        use plenka_epson::transport::mock::V850_FS_I;
+        use plenka_drivers::esci::{ESC, FS};
+        use plenka_drivers::transport::mock::V850_FS_I;
         use Step::{Read, Write};
         let mut ext = vec![0u8; 42];
         ext[26..33].copy_from_slice(b"GT-X980");
@@ -543,7 +581,7 @@ mod tests {
 
     #[test]
     fn a_v600_trial_scans_on_the_simulator() {
-        use plenka_epson::hostbase::simulator::V600;
+        use plenka_drivers::hostbase::simulator::V600;
         let dir = crate::testutil::tmp_dir("v600-trial-run");
         let film = |x: i64, y: i64, c: usize| ((x * 31 + y * 7 + c as i64 * 5000) & 0xFFFF) as u16;
         let mut s = HostBase::new(V600::new(film));

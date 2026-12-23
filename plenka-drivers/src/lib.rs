@@ -1,18 +1,20 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! plenka-epson: open-source driver library for Epson scanners.
+//! plenka-drivers: open-source drivers for film scanners.
 //!
 //! The protocol implementations are ported from the LGPL-2.1 sources of
 //! Epson Scan 2 (`ES2Command`): [`esci`] for legacy ESC/I scanners such as
 //! the Perfection V850, [`esci2`] for recent models. [`hostbase`] is the
-//! Perfection V600's, from USB captures.
+//! Perfection V600's, from USB captures. [`plustek`] is another maker's:
+//! the OpticFilm 135, 135i and 8200i.
 
 pub mod device;
 pub mod esci;
 pub mod esci2;
 pub mod hostbase;
 pub mod model;
+pub mod plustek;
 pub mod scanner;
 pub mod transport;
 

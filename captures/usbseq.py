@@ -9,9 +9,9 @@ Usage: python3 -I usbseq.py [options] file.pcapng
   --device N       USB device address (default: the one with most bulk bytes)
   --scans          only the summary of each scan, checked against docs/v600.md
   --raw DIR        write each 16-bit film scan's data to DIR, missing bytes as
-                   zeros, for the test captured_scans of plenka-epson
+                   zeros, for the test captured_scans of plenka-drivers
   --replay DIR     write each film pass, commands and replies, to DIR for the test
-                   captured_passes of plenka-epson; the bytes the capture lost
+                   captured_passes of plenka-drivers; the bytes the capture lost
                    are those of the line before
   --firmware OUT   write the firmware the capture uploads to OUT. It belongs
                    to Epson: keep it to yourself, never commit it

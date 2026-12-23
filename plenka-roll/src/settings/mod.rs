@@ -72,8 +72,8 @@ impl GammaArg {
     /// The ESC/I gamma code.
     pub fn code(self) -> u8 {
         match self {
-            GammaArg::Linear => plenka_epson::esci::job::gamma::LINEAR,
-            GammaArg::G18 => plenka_epson::esci::job::gamma::G18,
+            GammaArg::Linear => plenka_drivers::esci::job::gamma::LINEAR,
+            GammaArg::G18 => plenka_drivers::esci::job::gamma::G18,
         }
     }
 }
@@ -697,10 +697,10 @@ impl FilmArg {
     /// What the scanner is told: per-channel exposure only for the orange
     /// mask of color negatives; the rest is raw transmission (the inversion
     /// is ours).
-    pub fn film_type(self) -> plenka_epson::esci::job::FilmType {
+    pub fn film_type(self) -> plenka_drivers::esci::job::FilmType {
         match self {
-            FilmArg::Color => plenka_epson::esci::job::FilmType::Negative,
-            FilmArg::Bw | FilmArg::Slide => plenka_epson::esci::job::FilmType::Positive,
+            FilmArg::Color => plenka_drivers::esci::job::FilmType::Negative,
+            FilmArg::Bw | FilmArg::Slide => plenka_drivers::esci::job::FilmType::Positive,
         }
     }
 }
@@ -713,8 +713,8 @@ pub enum ModeArg {
 
 impl ModeArg {
     /// The scan format for this mode at `depth` bits (8 or 16).
-    pub fn format(self, depth: u8) -> plenka_epson::esci::job::ColorFormat {
-        use plenka_epson::esci::job::ColorFormat::*;
+    pub fn format(self, depth: u8) -> plenka_drivers::esci::job::ColorFormat {
+        use plenka_drivers::esci::job::ColorFormat::*;
         match (self, depth) {
             (ModeArg::Color, 8) => Rgb24,
             (ModeArg::Color, _) => Rgb48,

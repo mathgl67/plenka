@@ -11,7 +11,9 @@ The sources, releases and issue tracker are on
 
 The signatures are set in [Inter](https://github.com/rsms/inter), by Rasmus
 Andersson, under the SIL Open Font License 1.1; their options follow the
-export watermark of LightCraft (MIT or Apache-2.0).
+export watermark of LightCraft (MIT or Apache-2.0). The driver of the
+Plustek OpticFilm scanners is ported from OptiScan 135 (MIT, © 2026
+sasha_nordiclab).
 
 ## The photographs
 

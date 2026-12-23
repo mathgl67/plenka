@@ -7,7 +7,7 @@ use crate::imageops::plane;
 use crate::progress::{stop_of, unless_stopped, Report};
 use crate::settings::{ConvertArgs, DustArgs};
 use anyhow::{bail, Result};
-use plenka_epson::esci::job::Image;
+use plenka_drivers::esci::job::Image;
 use rayon::prelude::*;
 use std::time::Instant;
 

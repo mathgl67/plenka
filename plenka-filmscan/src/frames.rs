@@ -184,6 +184,54 @@ pub fn detect(img: &Gray, opt: &Options) -> Detection {
     det
 }
 
+/// Frames in a holder with a window for each picture, opaque bars between
+/// them (Plustek's OpticFilm): one per window that has film in it, down the
+/// strip. The bars hide the film base that [`detect`] looks for. A window
+/// that holds several pictures of `frame_size` (half frames) is split.
+pub fn windows(img: &Gray, opt: &Options) -> Detection {
+    let mut det = Detection { strips: Vec::new(), frames: Vec::new(), fits: Vec::new(), base_levels: Vec::new() };
+    let lit = |x: usize, y: usize| img.at(x, y) > opt.opaque;
+    // A picture may be dark up to an edge of its window: a few lit pixels
+    // are enough for a line of it.
+    let rows: Vec<bool> = (0..img.height).map(|y| 20 * (0..img.width).filter(|&x| lit(x, y)).count() > img.width).collect();
+    let mut y = 0;
+    while y < img.height {
+        let end = (y..img.height).find(|&e| rows[e] != rows[y]).unwrap_or(img.height);
+        let (top, height) = (y, end - y);
+        y = end;
+        if !rows[top] || height < img.px(opt.min_frame_mm) {
+            continue;
+        }
+        let column = |x: &usize| 20 * (top..end).filter(|&y| lit(*x, y)).count() > height;
+        let (Some(left), Some(right)) = ((0..img.width).find(column), (0..img.width).rev().find(column)) else { continue };
+        let width = right + 1 - left;
+        if width < img.px(opt.min_strip_mm) {
+            continue;
+        }
+        // No film: open light nearly everywhere.
+        let levels: Vec<f32> = (top..end).flat_map(|y| (left..=right).map(move |x| (x, y))).map(|(x, y)| img.at(x, y)).collect();
+        if percentile(&levels, 0.2) > opt.open {
+            continue;
+        }
+        det.strips.push(Rect { x: left, y: top, width, height });
+        det.base_levels.push(percentile(&levels, 0.98));
+        let along = opt.frame_size.filter(|f| !f.sheet).map_or(0, |f| img.px(f.along_mm));
+        let n = if along > 0 { ((height as f64 / along as f64).round() as usize).max(1) } else { 1 };
+        let margin = opt.margin_mm / 25.4 * img.dpi;
+        let span = |from: f64, to: f64, most: usize| {
+            let from = (from - margin).round().max(0.0) as usize;
+            (from, ((to + margin).round() as usize).min(most).saturating_sub(from))
+        };
+        for i in 0..n {
+            let part = |i: usize| top as f64 + (i * height) as f64 / n as f64;
+            let ((x, width), (y, height)) = (span(left as f64, (right + 1) as f64, img.width), span(part(i), part(i + 1), img.height));
+            det.frames.push(Rect { x, y, width, height });
+            det.fits.push(if n > 1 { Fit::Split } else { Fit::Found });
+        }
+    }
+    det
+}
+
 /// Frames (row ranges in a strip) fitted to a pitch: frames `along` long
 /// with `gap` between them, in pixels.
 /// - a run about k frames long (touching frames, a dark night shot) is
@@ -826,5 +874,27 @@ mod tests {
         let det = detect(&img, &Options { margin_mm: 0.0, ..Default::default() });
         assert_eq!(det.frames.len(), 2);
         assert_eq!(det.frames[0].height, 280);
+    }
+
+    #[test]
+    fn windows_of_a_holder_with_bars() {
+        let (w, h) = (144, 700);
+        let mut img = Gray { width: w, height: h, dpi: 100.0, data: vec![0.001; w * h] };
+        // A picture with a black top, no film, a picture; then a scratch of light.
+        for (top, height, level) in [(20, 142, 0.3), (175, 142, 0.75), (330, 142, 0.05), (600, 20, 0.5)] {
+            for y in top..top + height {
+                for x in 20..117 {
+                    img.data[y * w + x] = if level == 0.3 && y < 60 && x > 30 { 0.002 } else { level + 0.01 * (x % 3) as f32 };
+                }
+            }
+        }
+        let opt = Options { open: 0.72, margin_mm: 0.0, ..Default::default() };
+        let det = windows(&img, &opt);
+        let at = |y| Rect { x: 20, y, width: 97, height: 142 };
+        assert_eq!((det.frames.clone(), det.strips), (vec![at(20), at(330)], vec![at(20), at(330)]));
+        // Half frames, two in each window; the margin stays in the image.
+        let det = windows(&img, &Options { margin_mm: 6.0, frame_size: Some(FrameSize::parse("half").unwrap()), ..opt });
+        assert_eq!((det.frames.len(), det.fits[0]), (4, Fit::Split));
+        assert_eq!(det.frames[0], Rect { x: 0, y: 0, width: 141, height: 115 });
     }
 }

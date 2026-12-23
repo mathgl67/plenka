@@ -79,7 +79,7 @@ darker than its neighbours shows at a glance.
 ## Architecture
 
 ```
-plenka-epson (driver)   plenka-filmscan (processing)
+plenka-drivers (driver)   plenka-filmscan (processing)
            \              /
          plenka-roll (rolls: settings, scanning, conversion, outputs)
           /                 \

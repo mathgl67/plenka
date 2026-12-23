@@ -3,7 +3,7 @@
 
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
-use plenka_epson::esci::job::ColorFormat;
+use plenka_drivers::esci::job::ColorFormat;
 use std::path::PathBuf;
 
 mod dev;
@@ -21,12 +21,17 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// List connected Epson devices
+    /// List connected scanners
     List,
     /// List models known to plenka
     Models,
     /// Query the scanner (identity, capabilities, status)
     Info {
+        #[command(flatten)]
+        device: DeviceArgs,
+    },
+    /// Give back the film holder a Plustek OpticFilm 135 or 135i drew in
+    Eject {
         #[command(flatten)]
         device: DeviceArgs,
     },
@@ -197,21 +202,29 @@ fn run() -> Result<()> {
             Ok(())
         }
         Command::Models => {
-            for m in plenka_epson::MODELS {
+            for m in plenka_drivers::MODELS {
                 println!(
-                    "{:04x}:{:04x}  {} ({}{})  {:?}{}{}{}",
-                    m.vid, m.pid, m.name, m.alt_name,
-                    if m.es2_id.is_empty() { String::new() } else { format!(", {}", m.es2_id) },
+                    "{:04x}:{:04x}  {}{}  {:?}{}{}{}",
+                    m.vid, m.pid, m.name,
+                    match (m.alt_name, m.es2_id) {
+                        ("", "") => String::new(),
+                        (alt, "") => format!(" ({alt})"),
+                        (alt, id) => format!(" ({alt}, {id})"),
+                    },
                     m.command_set,
                     if m.has_tpu { " TPU" } else { "" },
                     if m.has_ice { " ICE" } else { "" },
-                    if m.command_set == plenka_epson::CommandSet::HostBase { "  (film in the holder only)" } else { "" },
+                    if m.command_set != plenka_drivers::CommandSet::Esci && m.command_set != plenka_drivers::CommandSet::Esci2 { "  (film in the holder only)" } else { "" },
                 );
             }
             Ok(())
         }
         Command::Info { device } => {
             print!("{}", device::info(device.get(), r)?);
+            Ok(())
+        }
+        Command::Eject { device } => {
+            println!("{}", device::eject(device.get(), r)?);
             Ok(())
         }
         Command::Scan(a) => scanning::scan_command(&a, &Experiments::default(), r),
@@ -258,7 +271,7 @@ fn run() -> Result<()> {
             let rep = plenka_roll::convert::run_dust(&mut gray, &dust, r);
             write_gray(&gray, img.color.bits_per_sample() as u8, &output)?;
             if let Some(m) = mask {
-                let out = plenka_epson::esci::job::Image {
+                let out = plenka_drivers::esci::job::Image {
                     width: img.width,
                     height: img.height,
                     color: ColorFormat::Gray8,

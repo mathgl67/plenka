@@ -13,7 +13,7 @@ Look the PID up in Epson Scan 2's model files
 
 - **ESC/I with FS commands** (the V700, V850, 4990…): the driver takes the
   geometry, resolutions and film areas from `FS I`, so the model is an
-  entry of `MODELS` (`plenka-epson/src/model.rs`) and nothing else. The
+  entry of `MODELS` (`plenka-drivers/src/model.rs`) and nothing else. The
   owner checks it by the guide's `testing.md`, which gets a line for the
   model (or at the command line, `docs/other-models.md`). No capture needed, unless it
   misbehaves.

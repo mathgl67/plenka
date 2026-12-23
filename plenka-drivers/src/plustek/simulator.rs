@@ -1,0 +1,529 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
+//! An OpticFilm that answers: its registers, the holder or the carriage
+//! moved in time, a lamp, a front end with offsets and gains, the shading
+//! table applied to what the sensor sees. It checks what the driver works
+//! out, the replays (`replay.rs`) what it sends. With the `mock` feature,
+//! for the tests of other crates.
+
+use super::levels::code_gain;
+use super::usb::Bus;
+use super::OpticFilm;
+use crate::{Error, Result};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Place {
+    Out,
+    /// At the slot or, for an 8200i's carriage, home.
+    Slot,
+    /// Past the home sensor, or away.
+    Past,
+    Home,
+}
+
+pub struct World {
+    model: OpticFilm,
+    regs: [u8; 0x200],
+    started: bool,
+    pub place: Place,
+    now: f64,
+    /// The motor runs until then, and what is so after it.
+    busy: f64,
+    then: (Place, bool),
+    feed_done: bool,
+    scan_done: bool,
+    signals: Vec<(f64, u8)>,
+    front_end: [u16; 8],
+    selected: usize,
+    /// Dark and gain of every sample.
+    table: Vec<(u32, u32)>,
+    upload: Option<(u32, usize)>,
+    block: usize,
+    image: Vec<u8>,
+    given: usize,
+    reading: bool,
+    /// Transfers that fail from then on.
+    pub fails_at: Option<f64>,
+    /// The start of the motor, counted.
+    pub moves: usize,
+    /// The light through the film at a place (inches): 1 for none.
+    pub film: fn(f64, f64) -> f64,
+    /// The holder is not taken by the rollers, this many times.
+    pub slips: usize,
+}
+
+pub struct Sim(pub Rc<RefCell<World>>);
+
+/// Light through the film at a place, 1 for none.
+pub fn film(x: f64, y: f64) -> f64 {
+    if (0.2..1.2).contains(&x) && (0.3..0.8).contains(&y) { 0.1 + 0.4 * x } else { 1.0 }
+}
+
+impl World {
+    pub fn new(model: OpticFilm, place: Place) -> Rc<RefCell<World>> {
+        let mut regs = [0; 0x200];
+        regs[0x03] = 0x8F;
+        regs[0x31] = 0x7F;
+        regs[0x32] = 0x82;
+        regs[0x33] = 0x06;
+        regs[0x37] = if model == OpticFilm::Of135i { 0x15 } else { 0x21 };
+        Rc::new(RefCell::new(World {
+            model,
+            regs,
+            started: false,
+            place,
+            now: 0.0,
+            busy: 0.0,
+            then: (place, false),
+            feed_done: false,
+            scan_done: false,
+            signals: vec![],
+            front_end: [0; 8],
+            selected: 0,
+            table: vec![],
+            upload: None,
+            block: 0,
+            image: vec![],
+            given: 0,
+            reading: false,
+            fails_at: None,
+            moves: 0,
+            film,
+            slips: 0,
+        }))
+    }
+
+    /// The holder pushed in, `signal`: with its byte.
+    pub fn push(&mut self, signal: bool) {
+        self.place = Place::Slot;
+        if signal {
+            self.signals.push((self.now, 0x08));
+        }
+    }
+
+    fn carriage(&self) -> bool {
+        self.model == OpticFilm::Of8200i
+    }
+
+    fn step(&mut self) -> Result<()> {
+        self.now += 0.0002;
+        if self.busy > 0.0 && self.now >= self.busy {
+            self.busy = 0.0;
+            (self.place, self.feed_done) = self.then;
+        }
+        if self.fails_at.is_some_and(|t| self.now > t) {
+            return Err(Error::Invalid("unplugged".into()));
+        }
+        Ok(())
+    }
+
+    fn sees(&self) -> bool {
+        if self.carriage() {
+            return self.place != Place::Past;
+        }
+        if self.regs[0x32] & 2 != 0 { self.place != Place::Out } else { self.place != Place::Past }
+    }
+
+    fn get(&self, reg: usize) -> u8 {
+        let moving = self.busy > 0.0;
+        match reg {
+            0x101 if !self.started => 0x40 | if self.place != Place::Out { 0x08 } else { 0 } | if self.carriage() { 0x04 } else { 0 },
+            0x101 => {
+                // A 135i on its way back shows it already.
+                let back = self.model == OpticFilm::Of135i && self.regs[2] == 0x30 && !self.reading;
+                let bits = [(!self.reading, 0x40), (self.feed_done && !moving || back && moving, 0x20), (self.scan_done, 0x10), (self.sees(), 0x08), (self.regs[3] & 0x10 != 0, 0x04), (moving, 0x01)];
+                bits.iter().filter(|b| b.0).fold(0x80, |a, b| a | b.1)
+            }
+            0x100 => (if self.place == Place::Out { 0x70 } else { 0xF0 }) | (self.reading || (moving && self.regs[2] == 0x30)) as u8,
+            0x102..=0x105 => 4,
+            0x31 => (self.regs[0x31] & 0x80) | 0x77 | if self.place == Place::Out { 0x08 } else { 0 },
+            // Some bits are the scanner's own.
+            0x32 if self.started && self.model == OpticFilm::Of135 => self.regs[0x32] | 0x80,
+            0x32 if self.started && self.model == OpticFilm::Of135i => {
+                let v = self.regs[0x32];
+                (v & 0x83) | if self.sees() { 0x04 } else { 0 } | if v & 0x80 != 0 { 0x08 } else { 0 }
+            }
+            _ => self.regs[reg],
+        }
+    }
+
+    fn set(&mut self, reg: usize, v: u8) {
+        self.regs[reg] = v;
+        match reg {
+            0x02 => {
+                self.started = true;
+                self.scan_done |= v == 0x78;
+                self.feed_done &= v != 0x78 && (v & 0x10 != 0 || self.carriage());
+                // The motor's power off: it stops.
+                if v & 0x10 == 0 && self.busy > 0.0 {
+                    self.busy = self.now;
+                    self.then = (Place::Past, true);
+                }
+            }
+            0x13 => self.feed_done = false,
+            0x51 => self.selected = v as usize & 7,
+            0x5D => self.front_end[self.selected] = (v as u16) << 8,
+            0x5E => self.front_end[self.selected] |= v as u16,
+            0x0F if v == 1 => self.start(),
+            _ => {}
+        }
+    }
+
+    fn feed(&self) -> u32 {
+        (self.regs[0x3D] as u32) << 16 | (self.regs[0x3E] as u32) << 8 | self.regs[0x3F] as u32
+    }
+
+    fn start(&mut self) {
+        let (mode, power) = (self.regs[1], self.regs[2]);
+        if mode & 1 != 0 {
+            self.reading = true;
+            self.given = 0;
+            if power & 0x10 != 0 {
+                self.place = Place::Past;
+            }
+            self.make_block();
+            return;
+        }
+        assert!(power & 0x10 != 0, "a move without power");
+        self.moves += 1;
+        let took = 0.1 + self.feed() as f64 * if self.carriage() { 0.083e-3 } else { 0.2e-3 };
+        if self.carriage() {
+            self.busy = self.now + took;
+            self.then = (Place::Past, true);
+            if self.feed() == 28292 {
+                self.signals.push((self.now + 0.95, 0x04));
+            }
+            return;
+        }
+        let out = self.regs[0x09] == 0x08;
+        self.busy = self.now + if power == 0x1C { 1.1 } else { took };
+        self.then = match (power, out) {
+            (0x1C, _) => (Place::Home, false),
+            (_, true) => (Place::Slot, true),
+            _ if self.slips > 0 => {
+                self.slips -= 1;
+                (Place::Slot, true)
+            }
+            _ => (Place::Past, true),
+        };
+    }
+
+    /// The samples of the calibration's next block, or of the pass.
+    fn make_block(&mut self) {
+        let of135 = self.model == OpticFilm::Of135;
+        let long = if self.carriage() { 10378 } else { 5184 };
+        let infrared = self.carriage() && self.regs[0x37] & 4 != 0;
+        let lit = self.regs[3] & 0x10 != 0 || infrared;
+        let (pixels, lines) = match (self.block, self.model) {
+            (0 | 1 | 3 | 4, _) => (512, 1),
+            (2, _) => (long, 1),
+            (b, OpticFilm::Of135) => (5184, if b == 7 { 3019 } else { 128 }),
+            (b, OpticFilm::Of135i) => (876, if b == 7 { 6037 } else { 128 }),
+            (b, _) => (864, if b == 7 { 605 } else { 128 }),
+        };
+        // The covered pixels are only in the calibration's lines.
+        let covered = if self.block < 5 { 51 } else { 0 };
+        let (unity, dpi, row) = match self.model {
+            OpticFilm::Of135 => (0x4000, 3600.0, 1),
+            OpticFilm::Of135i => (0x4000, 600.0, 2),
+            OpticFilm::Of8200i => (0x2000, 600.0, 2),
+        };
+        let along = if of135 { 300.0 } else { 600.0 };
+        let late = if self.carriage() { [0, row, 2 * row] } else { [2 * row, row, 0] };
+        let front: Vec<(f64, f64)> = (0..3)
+            .map(|c| {
+                let o = self.front_end[5 + c];
+                let offset = if o & 0x100 != 0 { -((o & 0xFF) as f64) } else { o as f64 };
+                (1200.0 + 24.0 * offset, code_gain(self.front_end[2 + c]))
+            })
+            .collect();
+        self.image.clear();
+        for y in 0..lines {
+            for x in 0..pixels {
+                for c in 0..3 {
+                    let (black, gain) = front[c];
+                    // The light falls towards the edges.
+                    let light = if lit && x >= covered { 30000.0 * (1.0 - 0.3 * (x as f64 / pixels as f64 - 0.5).abs()) } else { 0.0 };
+                    let through = if self.block == 7 { (self.film)(x as f64 / dpi, (y as f64 - late[c] as f64) / along) } else { 1.0 };
+                    let mut v = (black + light * through) * gain;
+                    if self.block >= 6 {
+                        let (dark, scale) = self.table[3 * x + c];
+                        v = (v - dark as f64) * scale as f64 / unity as f64;
+                    }
+                    self.image.extend((v.clamp(0.0, 65535.0) as u16).to_le_bytes());
+                }
+            }
+        }
+        self.block = (self.block + 1) % 8;
+    }
+
+    /// The data over: the lines end, a pass brings the holder home.
+    fn end_scan(&mut self) {
+        if !self.reading {
+            return;
+        }
+        self.reading = false;
+        self.scan_done = self.given >= self.image.len();
+        if self.regs[2] == 0x30 {
+            self.block = 0;
+            self.busy = self.now + 2.0;
+            self.then = (if self.carriage() { Place::Slot } else { Place::Home }, true);
+        }
+    }
+}
+
+impl Bus for Sim {
+    fn control_out(&mut self, value: u16, index: u16, data: &[u8]) -> Result<()> {
+        let mut w = self.0.borrow_mut();
+        w.step()?;
+        match value {
+            0x83 | 0x183 => {
+                for p in data.chunks(2) {
+                    let reg = (value & 0x100) as usize | p[0] as usize;
+                    if reg == 1 && p[1] & 1 == 0 {
+                        w.regs[1] = p[1];
+                        w.end_scan();
+                    } else {
+                        w.set(reg, p[1]);
+                    }
+                }
+            }
+            0x82 => {
+                let word = |i: usize| u32::from_le_bytes(data[i..i + 4].try_into().unwrap());
+                w.upload = (index == 1).then(|| (word(0), word(4) as usize));
+                if index == 1 && word(0) == 0x1001_4000 {
+                    w.table.clear();
+                }
+            }
+            0x8C | 0x8D => {}
+            _ => panic!("request {value:04x}"),
+        }
+        Ok(())
+    }
+
+    fn control_in(&mut self, value: u16, index: u16, len: usize) -> Result<Vec<u8>> {
+        let mut w = self.0.borrow_mut();
+        w.step()?;
+        Ok(match (value, len) {
+            (0x8A, _) => vec![0],
+            (_, 1) => vec![if index == 0x18 { 2 } else { 0 }],
+            _ => vec![w.get((value & 0x100) as usize | (index >> 8) as usize), 0x55],
+        })
+    }
+
+    fn bulk_out(&mut self, data: &[u8]) -> Result<()> {
+        let mut w = self.0.borrow_mut();
+        w.step()?;
+        if let Some((0x1001_4000, _)) = w.upload {
+            for block in data.chunks(512) {
+                w.table.extend(block[..504].chunks(4).map(|e| (u16::from_le_bytes([e[0], e[1]]) as u32, u16::from_le_bytes([e[2], e[3]]) as u32)));
+            }
+        }
+        Ok(())
+    }
+
+    fn bulk_in(&mut self, len: usize, into: &mut Vec<u8>) -> Result<()> {
+        let mut w = self.0.borrow_mut();
+        w.step()?;
+        let at = w.given;
+        into.extend_from_slice(&w.image[at..at + len]);
+        w.given += len;
+        Ok(())
+    }
+
+    fn interrupt(&mut self, timeout: Duration) -> Result<Option<u8>> {
+        let mut w = self.0.borrow_mut();
+        w.step()?;
+        let end = w.now + timeout.as_secs_f64();
+        if let Some(i) = w.signals.iter().position(|s| s.0 <= end) {
+            let (at, b) = w.signals.remove(i);
+            w.now = w.now.max(at);
+            return Ok(Some(b));
+        }
+        w.now = end;
+        Ok(None)
+    }
+
+    fn sleep(&mut self, time: Duration) {
+        self.0.borrow_mut().now += time.as_secs_f64();
+    }
+
+    fn now(&self) -> Duration {
+        Duration::from_secs_f64(self.0.borrow().now)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Ask, Plustek};
+    use super::*;
+    use crate::esci::job::{gamma, ColorFormat, FilmType, Image, ScanRequest, Source};
+    use crate::Scanner;
+
+    fn request(resolution: u32, area: Option<(f64, f64, f64, f64)>) -> ScanRequest {
+        ScanRequest { source: Source::Transparency, color: ColorFormat::Rgb48, resolution, area, gamma: gamma::LINEAR, film_type: FilmType::Positive, ..Default::default() }
+    }
+
+    fn open(model: OpticFilm, place: Place) -> (Plustek<Sim>, Rc<RefCell<World>>) {
+        let world = World::new(model, place);
+        (Plustek::new(model, Sim(world.clone())), world)
+    }
+
+    type Asked = Rc<RefCell<Vec<Ask>>>;
+
+    /// Someone who does what is asked, a step each time they are looked at.
+    fn person(world: &Rc<RefCell<World>>, signal: bool) -> (Asked, impl FnMut(Option<Ask>) -> bool + use<>) {
+        let (world, asked) = (world.clone(), Asked::default());
+        let (told, mut todo) = (asked.clone(), vec![]);
+        let does = move |ask| {
+            match ask {
+                Some(ask) => {
+                    told.borrow_mut().push(ask);
+                    todo = if ask == Ask::PushAgain { vec![Place::Slot, Place::Out] } else { vec![Place::Slot] };
+                }
+                None => match todo.pop() {
+                    Some(Place::Out) => world.borrow_mut().place = Place::Out,
+                    Some(_) => world.borrow_mut().push(signal),
+                    None => {}
+                },
+            }
+            true
+        };
+        (asked, does)
+    }
+
+    fn at(img: &Image, x: f64, y: f64) -> [f64; 3] {
+        let i = |v: f64| (v * img.resolution as f64) as usize;
+        let p = 6 * (i(y) * img.width as usize + i(x));
+        std::array::from_fn(|c| u16::from_le_bytes([img.data[p + 2 * c], img.data[p + 2 * c + 1]]) as f64 / 0xC000 as f64)
+    }
+    /// Open light at three quarters of full scale, the film's own light in
+    /// proportion, on each color at its place.
+    fn shows_the_film(img: &Image, flipped: bool, from: f64) {
+        let wide = img.width as f64 / img.resolution as f64;
+        for (x, y) in [(0.1, 0.5), (0.4, 0.35), (0.7, 0.5), (1.1, 0.78), (0.6, 0.1), (0.6, 0.9)] {
+            let got = at(img, if flipped { wide - x } else { x }, y - from);
+            for v in got {
+                assert!((v - film(x, y)).abs() < 0.02, "{got:?} at {x},{y}, not {}", film(x, y));
+            }
+        }
+    }
+
+    #[test]
+    fn a_135_from_the_switch_to_the_eject() {
+        let (mut s, w) = open(OpticFilm::Of135, Place::Out);
+        assert_eq!(s.state().unwrap(), "NoHolder");
+        let (asked, mut does) = person(&w, true);
+        assert!(s.prepare(&mut does).unwrap());
+        assert_eq!(*asked.borrow(), [Ask::Slot, Ask::Push]);
+        let moves = w.borrow().moves;
+        let whole = s.scan_image(&request(300, None), &mut |_, _| true).unwrap().unwrap();
+        assert_eq!((whole.width, whole.height, whole.resolution), (432, 8 + 3017, 300));
+        shows_the_film(&whole, true, -8.0 / 300.0);
+        // A frame at another resolution, then one cut from the same pass.
+        let mut reads = 0;
+        let area = Some((0.2, 0.2, 1.0, 0.7));
+        let mut count = |_, _| {
+            reads += 1;
+            true
+        };
+        let a = s.scan_image(&request(150, area), &mut count).unwrap().unwrap();
+        let b = s.scan_image(&request(150, area), &mut count).unwrap().unwrap();
+        assert_eq!((a.width, a.height, a.data == b.data), (150, 105, true));
+        assert_eq!(reads, 3019usize.div_ceil(16));
+        // Already in: nothing asked, nothing moved but by the passes.
+        assert!(s.prepare(&mut |_| panic!("asked")).unwrap());
+        assert_eq!(w.borrow().moves, moves);
+        assert_eq!(s.state().unwrap(), "AfterPass");
+        // Stopped, and scanned again.
+        assert!(s.scan_image(&request(300, None), &mut |got, _| got < 1 << 20).unwrap().is_none());
+        assert!(s.scan_image(&request(100, None), &mut |_, _| true).unwrap().is_some());
+        assert!(s.eject().unwrap());
+        assert!(!s.eject().unwrap());
+        assert_eq!(s.state().unwrap(), "Ejected");
+        assert!(s.scan_image(&request(300, None), &mut |_, _| true).unwrap_err().to_string().contains("not in the scanner"));
+        assert!(!s.prepare(&mut |_| false).unwrap());
+        let (asked, mut does) = person(&w, true);
+        assert!(s.prepare(&mut does).unwrap());
+        assert_eq!(*asked.borrow(), [Ask::PushAgain]);
+        // The scanner unplugged in the middle.
+        w.borrow_mut().fails_at = Some(0.0);
+        assert!(s.scan_image(&request(300, None), &mut |_, _| true).is_err());
+    }
+
+    #[test]
+    fn a_135i_with_or_without_its_byte() {
+        for signal in [true, false] {
+            let (mut s, w) = open(OpticFilm::Of135i, Place::Out);
+            let (asked, mut does) = person(&w, signal);
+            w.borrow_mut().slips = 1;
+            assert!(s.prepare(&mut does).unwrap());
+            assert_eq!(*asked.borrow(), [Ask::Push, Ask::PushAgain]);
+            let img = s.scan_image(&request(600, None), &mut |_, _| true).unwrap().unwrap();
+            assert_eq!((img.width, img.height), (876, 6033));
+            shows_the_film(&img, true, 0.0);
+            assert!(s.scan_image(&request(300, None), &mut |_, _| true).unwrap().is_some());
+            assert!(s.eject().unwrap());
+            let (asked, mut does) = person(&w, signal);
+            assert!(s.prepare(&mut does).unwrap());
+            assert_eq!(*asked.borrow(), [Ask::PushAgain]);
+            assert!(s.scan_image(&request(600, None), &mut |_, _| true).unwrap().is_some());
+        }
+        // Switched on with a holder in it.
+        let (mut s, w) = open(OpticFilm::Of135i, Place::Slot);
+        let (asked, mut does) = person(&w, true);
+        assert!(s.prepare(&mut does).unwrap());
+        assert_eq!(asked.borrow()[0], Ask::PushAgain);
+    }
+
+    #[test]
+    fn an_8200i_scans_its_window() {
+        let (mut s, w) = open(OpticFilm::Of8200i, Place::Slot);
+        assert!(s.prepare(&mut |_| panic!("asked")).unwrap());
+        let img = s.scan_image(&request(600, None), &mut |_, _| true).unwrap().unwrap();
+        assert_eq!((img.width, img.height), (864, 601));
+        shows_the_film(&img, false, 0.0);
+        let mut last = (0, 0);
+        let (rgb, ir) = s.scan_ice(&request(300, Some((0.1, 0.1, 1.2, 0.8))), ColorFormat::Gray16, false, &mut |got, total| {
+            last = (got, total);
+            true
+        }).unwrap().unwrap();
+        assert_eq!((rgb.width, rgb.height, ir.width, ir.height, ir.color), (360, 240, 360, 240, ColorFormat::Gray16));
+        assert_eq!(last, (2 * 605 * 864 * 6, 2 * 605 * 864 * 6));
+        assert!(s.scan_image(&request(600, None), &mut |_, _| false).unwrap().is_none());
+        assert_eq!(s.state().unwrap(), "Ready { lamp: false }");
+        assert!(s.eject().is_err());
+        // Away from home: brought back by the start.
+        w.borrow_mut().place = Place::Past;
+        assert_eq!(s.state().unwrap(), "Away { scanning: false }");
+    }
+
+    #[test]
+    fn what_cannot_be_scanned_is_refused() {
+        use OpticFilm::*;
+        let refused = |m: OpticFilm, r: &ScanRequest, ice| m.check(r, ice).unwrap_err().to_string();
+        let good = request(3600, Some((0.2, 1.0, 1.0, 1.4)));
+        assert!(Of135.check(&good, false).is_ok() && Of135i.check(&good, true).is_ok());
+        assert!(refused(Of135, &good, true).contains("no infrared"));
+        assert!(refused(Of135, &request(4800, None), false).contains("3600 dpi at most"));
+        assert!(refused(Of8200i, &request(7200, None), true).contains("with infrared"));
+        assert!(refused(Of8200i, &good, false).contains("outside"));
+        assert!(refused(Of135, &request(0, None), false).contains("0 dpi"));
+        for wrong in [
+            ScanRequest { source: Source::Flatbed, ..good.clone() },
+            ScanRequest { samples: 2, ..good.clone() },
+            ScanRequest { color: ColorFormat::Rgb24, ..good.clone() },
+        ] {
+            assert!(refused(Of135, &wrong, false).contains("cannot do this"));
+        }
+        // Resolutions that divide a pass'.
+        assert_eq!([100, 250, 300, 800, 1000, 2400].map(|r| Of135.native(r, false).unwrap()), [100, 300, 300, 900, 1200, 3600]);
+        assert_eq!([100, 1800, 2400].map(|r| Of135i.native(r, false).unwrap()), [100, 1800, 3600]);
+        assert_eq!([2400, 4800].map(|r| Of8200i.native(r, false).unwrap()), [2400, 7200]);
+        assert_eq!([OpticFilm::of(0x1422), OpticFilm::of(0x181F)], [Some(Of135), None]);
+    }
+}

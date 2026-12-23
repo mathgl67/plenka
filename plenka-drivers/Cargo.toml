@@ -1,6 +1,6 @@
 [package]
-name = "plenka-epson"
-description = "Open-source driver library for Epson scanners (ESC/I, ESC/I-2)"
+name = "plenka-drivers"
+description = "Open-source drivers for film scanners: Epson (ESC/I, ESC/I-2, V600) and Plustek OpticFilm"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,7 +9,7 @@ authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
 readme = "README.md"
-keywords = ["epson", "scanner", "esci", "usb", "driver"]
+keywords = ["scanner", "epson", "plustek", "usb", "driver"]
 categories = ["hardware-support", "multimedia::images"]
 
 [features]

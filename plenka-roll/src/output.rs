@@ -8,7 +8,7 @@ use crate::settings::*;
 use crate::imageops::*;
 use crate::{icc, tiff};
 use anyhow::{bail, Context, Result};
-use plenka_epson::esci::job::ColorFormat;
+use plenka_drivers::esci::job::ColorFormat;
 use rayon::prelude::*;
 use std::path::Path;
 
@@ -58,13 +58,13 @@ pub fn write_plane(w: usize, h: usize, data: &[f32], store: (u8, tiff::Compressi
     } else {
         (ColorFormat::Gray16, interleaved(data.len(), |i| quantize16(data[i]).to_le_bytes()))
     };
-    let out = plenka_epson::esci::job::Image { width: w as u32, height: h as u32, color, resolution: dpi, data: bytes };
+    let out = plenka_drivers::esci::job::Image { width: w as u32, height: h as u32, color, resolution: dpi, data: bytes };
     write_positive(&out, plenka_filmscan::color::Space::Srgb, xmp, compression, path)
 }
 
 /// Write a positive encoded in `space` (gray: the sRGB curve) with its ICC
 /// profile and its XMP packet if any.
-pub fn write_positive(img: &plenka_epson::esci::job::Image, space: plenka_filmscan::color::Space, xmp: Option<&[u8]>, c: tiff::Compression, path: &std::path::Path) -> Result<()> {
+pub fn write_positive(img: &plenka_drivers::esci::job::Image, space: plenka_filmscan::color::Space, xmp: Option<&[u8]>, c: tiff::Compression, path: &std::path::Path) -> Result<()> {
     let icc = if img.color.samples_per_pixel() == 1 { icc::gray_srgb() } else { icc::rgb(space) };
     let file = std::io::BufWriter::new(std::fs::File::create(path).with_context(|| format!("create {}", path.display()))?);
     tiff::write_with_extras(file, img, Some(&icc), xmp, c)?;
@@ -72,20 +72,20 @@ pub fn write_positive(img: &plenka_epson::esci::job::Image, space: plenka_filmsc
 }
 
 /// Write a raw scan with its [`tiff::ScanMeta`].
-pub fn write_scan(img: &plenka_epson::esci::job::Image, meta: &tiff::ScanMeta, c: tiff::Compression, path: &std::path::Path) -> Result<()> {
+pub fn write_scan(img: &plenka_drivers::esci::job::Image, meta: &tiff::ScanMeta, c: tiff::Compression, path: &std::path::Path) -> Result<()> {
     let file = std::io::BufWriter::new(std::fs::File::create(path).with_context(|| format!("create {}", path.display()))?);
     tiff::write_scan(file, img, meta, c)?;
     Ok(())
 }
 
-pub fn write_tiff(img: &plenka_epson::esci::job::Image, path: &std::path::Path) -> Result<()> {
+pub fn write_tiff(img: &plenka_drivers::esci::job::Image, path: &std::path::Path) -> Result<()> {
     let file = std::io::BufWriter::new(std::fs::File::create(path).with_context(|| format!("create {}", path.display()))?);
     tiff::write(file, img)?;
     Ok(())
 }
 
 /// 8-bit gray copy with gamma 2.2, strips outlined in gray, frames in white.
-pub fn write_annotated(img: &plenka_epson::esci::job::Image, det: &plenka_filmscan::frames::Detection, path: &std::path::Path) -> Result<()> {
+pub fn write_annotated(img: &plenka_drivers::esci::job::Image, det: &plenka_filmscan::frames::Detection, path: &std::path::Path) -> Result<()> {
     let g = to_gray(img);
     let mut data: Vec<u8> = g.data.iter().map(|v| (v.max(0.0).powf(1.0 / 2.2) * 255.0).round() as u8).collect();
     let mut outline = |r: &plenka_filmscan::frames::Rect, value: u8, thick: usize| {
@@ -112,7 +112,7 @@ pub fn write_annotated(img: &plenka_epson::esci::job::Image, det: &plenka_filmsc
     for f in &det.frames {
         outline(f, 255, 2);
     }
-    let out = plenka_epson::esci::job::Image {
+    let out = plenka_drivers::esci::job::Image {
         width: img.width,
         height: img.height,
         color: ColorFormat::Gray8,
@@ -182,7 +182,7 @@ pub fn write_planes(p: Planes<'_>, e: Encoding, xmp: Option<&[u8]>, path: &Path)
             [r[0], r[1], g[0], g[1], b[0], b[1]]
         }))
     };
-    let img = plenka_epson::esci::job::Image { width: w as u32, height: h as u32, color, resolution: dpi, data: bytes };
+    let img = plenka_drivers::esci::job::Image { width: w as u32, height: h as u32, color, resolution: dpi, data: bytes };
     write_positive(&img, space, xmp, compression, path)
 }
 
@@ -243,7 +243,7 @@ mod tests {
     #[test]
     fn annotated_preview() {
         let d = tmp_dir("annotate");
-        let img = plenka_epson::esci::job::Image { width: 20, height: 10, color: ColorFormat::Gray16, resolution: 100, data: vec![0; 400] };
+        let img = plenka_drivers::esci::job::Image { width: 20, height: 10, color: ColorFormat::Gray16, resolution: 100, data: vec![0; 400] };
         let det = Detection {
             strips: vec![Rect { x: 0, y: 0, width: 20, height: 10 }],
             frames: vec![Rect { x: 2, y: 2, width: 12, height: 6 }],

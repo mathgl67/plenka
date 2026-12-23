@@ -539,7 +539,10 @@ impl App {
                 }
                 if roll && self.scan.busy() {
                     ui.separator();
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| self.scan.progress(ui));
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        let ctx = ui.ctx().clone();
+                        self.scan.progress(ui, &self.work.tx, &ctx);
+                    });
                 }
             });
         });
@@ -777,6 +780,7 @@ pub(crate) fn texts() -> Vec<&'static str> {
     v.extend(keys::texts());
     v.extend(ring::texts());
     v.extend(signature::texts());
+    v.extend(crate::scan::texts());
     v.extend(plenka_roll::roll::FIELDS.iter().map(|f| f.title()));
     v
 }

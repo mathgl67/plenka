@@ -9,11 +9,11 @@ use crate::imageops::reduce;
 use crate::progress::Report;
 use anyhow::{bail, Context, Result};
 use plenka_filmscan::resize::resample;
-use plenka_epson::esci::job::{ColorFormat, Image, Progress, ScanRequest};
-use plenka_epson::hostbase::firmware::Firmware;
-use plenka_epson::hostbase::{job, HostBase};
-use plenka_epson::transport::Transport;
-use plenka_epson::{Error, Scanner};
+use plenka_drivers::esci::job::{ColorFormat, Image, Progress, ScanRequest};
+use plenka_drivers::hostbase::firmware::Firmware;
+use plenka_drivers::hostbase::{job, HostBase};
+use plenka_drivers::transport::Transport;
+use plenka_drivers::{Error, Scanner};
 use std::path::{Path, PathBuf};
 
 const PREVIEW_DPI: u32 = 400;
@@ -22,7 +22,7 @@ const FRAME_DPI: [u32; 3] = [1600, 3200, 6400];
 const INFRARED_DPI: u32 = 3200;
 
 /// The scan the V600 makes for `req`, with infrared or not.
-fn native(req: &ScanRequest, ice: bool) -> plenka_epson::Result<ScanRequest> {
+fn native(req: &ScanRequest, ice: bool) -> plenka_drivers::Result<ScanRequest> {
     let resolution = match req.resolution {
         0 => return Err(Error::Invalid("a resolution of 0 dpi".into())),
         r if r <= PREVIEW_DPI && req.area.is_none() => PREVIEW_DPI,
@@ -40,12 +40,12 @@ fn native(req: &ScanRequest, ice: bool) -> plenka_epson::Result<ScanRequest> {
 }
 
 /// Whether the V600 can do `req`, with infrared or not; nothing is sent.
-pub fn check(req: &ScanRequest, ice: bool) -> plenka_epson::Result<()> {
+pub fn check(req: &ScanRequest, ice: bool) -> plenka_drivers::Result<()> {
     job::check(&native(req, ice)?, ice)
 }
 
 /// `img` at `dpi`, at most its own.
-fn at_resolution(img: Image, dpi: u32) -> Image {
+pub(crate) fn at_resolution(img: Image, dpi: u32) -> Image {
     if dpi >= img.resolution {
         return img;
     }
@@ -70,14 +70,14 @@ fn at_resolution(img: Image, dpi: u32) -> Image {
 
 /// A gray image from a 16-bit color one: the mean of the three colors, for
 /// the least noise.
-fn on_gray(img: Image) -> Image {
+pub(crate) fn on_gray(img: Image) -> Image {
     let sample = |p: &[u8; 6], c: usize| u16::from_le_bytes([p[2 * c], p[2 * c + 1]]) as u32;
     let data = img.data.as_chunks::<6>().0.iter().flat_map(|p| (((0..3).map(|c| sample(p, c)).sum::<u32>() + 1) / 3).to_le_bytes()[..2].to_vec()).collect();
     Image { color: ColorFormat::Gray16, data, ..img }
 }
 
 /// A 16-bit image on 8 bits.
-fn on_8_bits(img: Image) -> Image {
+pub(crate) fn on_8_bits(img: Image) -> Image {
     let data = img.data.as_chunks::<2>().0.iter().map(|b| ((u16::from_le_bytes(*b) as u32 + 128) / 257) as u8).collect();
     Image { color: ColorFormat::Gray8, data, ..img }
 }
@@ -86,17 +86,17 @@ fn on_8_bits(img: Image) -> Image {
 pub struct V600<S>(pub S);
 
 impl<S: Scanner> Scanner for V600<S> {
-    fn check(&self, req: &ScanRequest, ice: bool) -> plenka_epson::Result<()> {
+    fn check(&self, req: &ScanRequest, ice: bool) -> plenka_drivers::Result<()> {
         check(req, ice)
     }
 
-    fn scan_image(&mut self, req: &ScanRequest, progress: Progress<'_>) -> plenka_epson::Result<Option<Image>> {
+    fn scan_image(&mut self, req: &ScanRequest, progress: Progress<'_>) -> plenka_drivers::Result<Option<Image>> {
         let image = self.0.scan_image(&native(req, false)?, progress)?;
         let image = if req.color == ColorFormat::Gray16 { image.map(on_gray) } else { image };
         Ok(image.map(|i| at_resolution(i, req.resolution)))
     }
 
-    fn scan_ice(&mut self, req: &ScanRequest, ir_color: ColorFormat, lite: bool, progress: Progress<'_>) -> plenka_epson::Result<Option<(Image, Image)>> {
+    fn scan_ice(&mut self, req: &ScanRequest, ir_color: ColorFormat, lite: bool, progress: Progress<'_>) -> plenka_drivers::Result<Option<(Image, Image)>> {
         // Read on 16 bits whatever is asked.
         let images = self.0.scan_ice(&native(req, true)?, ColorFormat::Gray16, lite, progress)?;
         Ok(images.map(|(rgb, ir)| {
@@ -105,7 +105,7 @@ impl<S: Scanner> Scanner for V600<S> {
         }))
     }
 
-    fn take_times(&mut self) -> Vec<plenka_epson::esci::PassTimes> {
+    fn take_times(&mut self) -> Vec<plenka_drivers::esci::PassTimes> {
         self.0.take_times()
     }
 }
@@ -158,7 +158,7 @@ pub fn open<T: Transport>(transport: T, firmware: &Path, r: &dyn Report) -> Resu
 mod tests {
     use super::*;
     use crate::testutil::tmp_dir;
-    use plenka_epson::esci::job::{FilmType, Source};
+    use plenka_drivers::esci::job::{FilmType, Source};
 
     /// Gives a flat image of the size asked, and keeps the requests.
     #[derive(Default)]
@@ -176,17 +176,17 @@ mod tests {
     }
 
     impl Scanner for Flat {
-        fn scan_image(&mut self, req: &ScanRequest, _: Progress<'_>) -> plenka_epson::Result<Option<Image>> {
+        fn scan_image(&mut self, req: &ScanRequest, _: Progress<'_>) -> plenka_drivers::Result<Option<Image>> {
             Ok(Some(self.image(req, req.color)))
         }
 
-        fn scan_ice(&mut self, req: &ScanRequest, ir: ColorFormat, _: bool, _: Progress<'_>) -> plenka_epson::Result<Option<(Image, Image)>> {
+        fn scan_ice(&mut self, req: &ScanRequest, ir: ColorFormat, _: bool, _: Progress<'_>) -> plenka_drivers::Result<Option<(Image, Image)>> {
             Ok(Some((self.image(req, req.color), self.image(req, ir))))
         }
     }
 
     fn request(resolution: u32, area: Option<(f64, f64, f64, f64)>) -> ScanRequest {
-        ScanRequest { source: Source::Transparency, color: ColorFormat::Rgb48, resolution, area, film_type: FilmType::Negative, gamma: plenka_epson::esci::job::gamma::LINEAR, ..Default::default() }
+        ScanRequest { source: Source::Transparency, color: ColorFormat::Rgb48, resolution, area, film_type: FilmType::Negative, gamma: plenka_drivers::esci::job::gamma::LINEAR, ..Default::default() }
     }
 
     #[test]
@@ -242,7 +242,7 @@ mod tests {
 
     #[test]
     fn a_missing_firmware_is_explained() {
-        use plenka_epson::transport::mock::{MockTransport, Step};
+        use plenka_drivers::transport::mock::{MockTransport, Step};
         let d = tmp_dir("firmware");
         let none = MockTransport::new(vec![Step::Write(vec![0x1B, 3]), Step::Read(vec![0x28, 0])]);
         let e = open(none, &d.join("none.bin"), &crate::progress::Stderr).err().unwrap().to_string();
@@ -263,7 +263,7 @@ mod tests {
 
     #[test]
     fn carriages_left_away_stop_everything() {
-        use plenka_epson::transport::mock::{MockTransport, Step};
+        use plenka_drivers::transport::mock::{MockTransport, Step};
         let (w, r) = (|b: &[u8]| Step::Write(b.to_vec()), |b: &[u8]| Step::Read(b.to_vec()));
         let script = |at: [u8; 4]| {
             MockTransport::new(vec![

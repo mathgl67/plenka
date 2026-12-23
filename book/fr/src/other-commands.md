@@ -56,11 +56,12 @@ défaut.
 
 | Commande | |
 |---|---|
-| `plenka list` | les scanners Epson branchés (et, sous Windows, leur pilote) |
+| `plenka list` | les scanners branchés (et, sous Windows, leur pilote) |
 | `plenka models` | les modèles que plenka connaît |
 | `plenka info` | interroge le scanner : identité, capacités, état |
+| `plenka eject` | rend le porte-film qu'un OpticFilm 135 ou 135i a entraîné |
 
-`-d VID:PID` (`--device`) choisit un scanner quand plusieurs sont branchés (`info`,
+`-d VID:PID` (`--device`) choisit un scanner quand plusieurs sont branchés (`info`, `eject`,
 `scan`, `scan-frames`, `dev`).
 
 ## Pour les développeurs

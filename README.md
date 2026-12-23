@@ -5,7 +5,7 @@
 [![CI](https://github.com/mathgl67/plenka/actions/workflows/ci.yml/badge.svg)](https://github.com/mathgl67/plenka/actions/workflows/ci.yml)
 [![Coverage ≥95%](https://img.shields.io/badge/coverage-%E2%89%A595%25-brightgreen)](https://github.com/mathgl67/plenka/actions/workflows/ci.yml)
 [![crates.io](https://img.shields.io/crates/v/plenka-cli.svg)](https://crates.io/crates/plenka-cli)
-[![docs.rs](https://img.shields.io/docsrs/plenka-epson?label=docs.rs)](https://docs.rs/plenka-epson)
+[![docs.rs](https://img.shields.io/docsrs/plenka-drivers?label=docs.rs)](https://docs.rs/plenka-drivers)
 [![User guide](https://img.shields.io/badge/user%20guide-en%20%7C%20fr-blue)](https://mathgl67.github.io/plenka/)
 [![License: LGPL-2.1-or-later](https://img.shields.io/badge/license-LGPL--2.1--or--later-blue.svg)](COPYING)
 [![MSRV](https://img.shields.io/badge/rustc-1.96%2B-orange.svg)](https://www.rust-lang.org)
@@ -39,7 +39,8 @@ step, how to do each thing, and every option.
 
 Tested on the **Epson Perfection V850 Pro**; the V800 is the same scanner
 for software. The V700 was tested by a user, the V600 is experimental, and
-other Epson film scanners are known but untested: see [Supported
+other Epson film scanners are known but untested. Plustek's OpticFilm 135,
+135i and 8200i are experimental, not yet tried on a scanner. See [Supported
 scanners](https://mathgl67.github.io/plenka/en/scanners.html). Another
 model can be added from recordings of Epson's program: see [Getting your
 scanner supported](https://mathgl67.github.io/plenka/en/new-scanner.html).
@@ -79,7 +80,7 @@ plenka convert roll1/                    # by the roll's export recipes, into ro
 
 | Crate | | |
 |---|---|---|
-| [`plenka-epson`](https://crates.io/crates/plenka-epson) | the Epson driver library: USB transport, ESC/I and ESC/I-2 | [docs](https://docs.rs/plenka-epson) |
+| [`plenka-drivers`](https://crates.io/crates/plenka-drivers) | the scanner drivers: Epson (ESC/I, ESC/I-2, V600) and Plustek OpticFilm | [docs](https://docs.rs/plenka-drivers) |
 | [`plenka-filmscan`](https://crates.io/crates/plenka-filmscan) | hardware-independent processing: frame detection, negative conversion, infrared cleaning, dust | [docs](https://docs.rs/plenka-filmscan) |
 | [`plenka-roll`](https://crates.io/crates/plenka-roll) | rolls: scanning, conversion, outputs, contact sheet; shared by the command and the interface | [docs](https://docs.rs/plenka-roll) |
 | [`plenka-cli`](https://crates.io/crates/plenka-cli) | the `plenka` command | |
@@ -91,7 +92,8 @@ The guide's sources are in `book/`; design and protocol notes are in
 ## License
 
 LGPL-2.1-or-later (`COPYING`), like the Epson Scan 2 sources the
-protocol code is based on. Each source file carries an SPDX header.
+Epson protocol code is based on; the OpticFilm driver is ported from
+OptiScan 135 (MIT). Each source file carries an SPDX header.
 
 The photographs in the user guide are © mathgl67, all rights reserved; the
 LGPL does not cover them.

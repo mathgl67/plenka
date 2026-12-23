@@ -14,6 +14,9 @@ holders.
 | Perfection 1650 / 1650 Photo | `04b8:0110` | untested, but it speaks the V850's commands: 35 mm strips and slides (the film area is 48 mm wide), no infrared; scan at 1600 dpi, its own resolution |
 | Perfection 1640SU, 1660, 2400, 2450, 3200 Photo, Expression 1600 | `04b8:010a`, `011e`, `011b`, `0112`, `011c`, `0107` | untested; whether they have the commands plenka needs is not known: if not, plenka says so and scans nothing; no infrared |
 | Expression 10000XL, 11000XL, 12000XL | `04b8:0129`, `014b`, `015b` | untested: the same commands as the V850; film with the optional transparency unit, no infrared |
+| Plustek OpticFilm 135 | `07b3:1422` | experimental, never tried by plenka on a scanner: see [the OpticFilm scanners](#the-plustek-opticfilm-scanners); no infrared |
+| Plustek OpticFilm 135i | `07b3:1436` | the same; with infrared |
+| Plustek OpticFilm 8200i SE, 8200i Ai | `07b3:1825` | the same; with infrared, one frame at a time |
 
 Other Epson models are known to the code (`plenka models`) but untested.
 If you own one, a report is welcome: [Test your scanner](testing.md) says
@@ -50,3 +53,36 @@ it a lower resolution is not faster. Take the document mat out of the lid.
 
 > The V600's motor is driven by plenka itself, and this is new: stay by the
 > scanner, and switch it off at any unusual noise.
+
+## The Plustek OpticFilm scanners
+
+The commands of these three scanners come from
+[OptiScan 135](https://github.com/sasha-nordiclab/optiscan135). plenka was
+checked against its recordings and against a simulated scanner, not on a
+real one yet.
+
+> [!WARNING]
+> plenka drives the motor of these scanners itself. Stay by the scanner,
+> and switch it off at any unusual noise.
+
+| | Resolutions read | Infrared |
+|---|---|---|
+| OpticFilm 135 | 300, 3600 dpi | none: use [`--dust`](dust.md) |
+| OpticFilm 135i | 600, 1200, 3600 dpi | read at 3600 dpi |
+| OpticFilm 8200i | 600, 1200, 2400, 3600, 7200 dpi | read at 600, 1200 or 3600 dpi |
+
+Any other resolution is read at one of these and reduced.
+
+**OpticFilm 135 and 135i.** plenka asks for the film holder when it needs
+it: put it at the slot, or push it in, as the message says. The scanner
+draws it in and keeps it. The whole holder is scanned in one pass, and the
+frames are cut from it: the first frame takes long, the next ones come at
+once. The pass is kept in memory, about 1.1 GB at 3600 dpi, more with
+infrared. When you are done, **Eject the holder** on the Scan screen, or
+`plenka eject`, gives it back. On the 135, untick **Infrared cleaning**.
+
+**OpticFilm 8200i.** Push the holder by hand to the frame you want, then
+preview and scan that frame; move the holder and preview again for the
+next one.
+
+The OpticFilm 8300i is not supported.

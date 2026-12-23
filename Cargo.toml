@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["plenka-epson", "plenka-cli", "plenka-gui", "plenka-roll", "plenka-filmscan"]
+members = ["plenka-drivers", "plenka-cli", "plenka-gui", "plenka-roll", "plenka-filmscan"]
 
 [workspace.package]
 version = "0.3.0"
@@ -12,7 +12,7 @@ repository = "https://github.com/mathgl67/plenka"
 homepage = "https://mathgl67.github.io/plenka/"
 
 [workspace.dependencies]
-plenka-epson = { path = "plenka-epson", version = "0.3.0" }
+plenka-drivers = { path = "plenka-drivers", version = "0.3.0" }
 plenka-filmscan = { path = "plenka-filmscan", version = "0.3.0" }
 plenka-roll = { path = "plenka-roll", version = "0.3.0" }
 anyhow = "1"

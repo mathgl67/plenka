@@ -18,6 +18,7 @@ deux fichiers.
 | **Perfection 1640SU**, **1660**, **2400**, **2450**, **3200 Photo**, **Expression 1600** | Les étapes 1 à 6. Si plenka refuse le scanner à l'aperçu, c'est aussi une réponse : passez directement à l'étape 5, le rapport dit ce qu'il nous faut |
 | **Perfection 4870**, **4990 Photo**, **GT-X970** | Les étapes 1 à 6 avec un négatif couleur, **Nettoyage infrarouge** coché. Sur le 4990, si vous le pouvez, une seconde fois avec **Film sur** réglé sur **Vitre** |
 | **Expression 1680**, **10000XL**, **11000XL**, **12000XL** | Les étapes 1 à 6, avec l'unité de transparence (la lampe pour le film) montée |
+| **Plustek OpticFilm 135**, **135i**, **8200i** | Les étapes 1 à 6, après avoir lu [ce qu'ils ont de particulier](scanners.md#les-scanners-opticfilm-de-plustek). Sur le 135, décochez **Nettoyage infrarouge** |
 | **Perfection V600** | Rien d'indispensable : il fonctionne. Une vraie diapositive, ou une vue à 1600 ou 6400 dpi, reste la bienvenue |
 | **Perfection V700**, **V750**, **V800**, **V850** | Rien : ils sont testés |
 

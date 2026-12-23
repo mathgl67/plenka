@@ -66,16 +66,7 @@ pub struct UsbTransport {
 impl UsbTransport {
     pub fn open(info: &nusb::DeviceInfo) -> Result<Self> {
         let device = info.open().wait()?;
-        // macOS leaves a device that no driver took unconfigured (just
-        // plugged in, after a USB reset, or once Image Capture let it go):
-        // set its first configuration, as nusb's documentation does.
-        if device.active_configuration().is_err() {
-            let value = device.configurations().next().map_or(1, |c| c.configuration_value());
-            device
-                .set_configuration(value)
-                .wait()
-                .map_err(|e| Error::Protocol(format!("the scanner is not configured, and setting configuration {value} failed: {e}")))?;
-        }
+        configure(&device)?;
         let config = device
             .active_configuration()
             .map_err(|e| Error::Protocol(format!("no active configuration: {e}")))?;
@@ -160,10 +151,24 @@ impl UsbTransport {
     }
 }
 
+/// macOS leaves a device that no driver took unconfigured (just plugged in,
+/// after a USB reset, or once Image Capture let it go): set its first
+/// configuration, as nusb's documentation does.
+pub(crate) fn configure(device: &nusb::Device) -> Result<()> {
+    if device.active_configuration().is_err() {
+        let value = device.configurations().next().map_or(1, |c| c.configuration_value());
+        device
+            .set_configuration(value)
+            .wait()
+            .map_err(|e| Error::Protocol(format!("the scanner is not configured, and setting configuration {value} failed: {e}")))?;
+    }
+    Ok(())
+}
+
 /// Wraps a transport and prints every exchange to stderr.
 pub struct Trace<T>(pub T);
 
-fn hex(data: &[u8]) -> String {
+pub(crate) fn hex(data: &[u8]) -> String {
     let mut s: String = data.iter().take(96).map(|b| format!("{b:02x} ")).collect();
     if data.len() > 96 {
         s.push_str(&format!("... ({} bytes)", data.len()));

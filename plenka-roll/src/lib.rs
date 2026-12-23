@@ -33,6 +33,7 @@ mod ljpeg;
 pub mod output;
 pub mod pdf;
 pub mod perf;
+pub mod plustek;
 pub mod progress;
 pub mod recipes;
 pub mod roll;

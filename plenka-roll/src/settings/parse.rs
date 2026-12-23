@@ -225,7 +225,7 @@ pub fn parse_area(s: &str) -> std::result::Result<AreaMm, String> {
 
 /// `--focus` in mm, within what `ESC p` accepts.
 pub fn parse_focus(s: &str) -> std::result::Result<f64, String> {
-    use plenka_epson::esci::job::FOCUS_RANGE_MM as RANGE;
+    use plenka_drivers::esci::job::FOCUS_RANGE_MM as RANGE;
     checked(s, |v| (RANGE.0..=RANGE.1).contains(&v), &format!("focus must be from {} to {} mm", RANGE.0, RANGE.1))
 }
 

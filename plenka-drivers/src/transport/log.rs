@@ -6,6 +6,7 @@
 //! message is told by its length and its last byte).
 
 use super::{Drain, Transport};
+use crate::plustek::Bus;
 use crate::Result;
 use std::collections::VecDeque;
 use std::fmt::Write;
@@ -121,6 +122,55 @@ impl<T: Transport> Transport for Logged<T> {
             Err(e) => format!("< error, {len} bytes asked: {e}"),
         });
         r
+    }
+}
+
+/// The registers of an OpticFilm; a table or the image by its length.
+impl<T: Bus> Bus for Logged<T> {
+    fn control_out(&mut self, value: u16, index: u16, data: &[u8]) -> Result<()> {
+        self.log.push(format!("> {value:04x} {index:04x} {}", super::hex(data)));
+        self.inner.control_out(value, index, data).inspect_err(|e| self.log.push(format!("> error: {e}")))
+    }
+
+    fn control_in(&mut self, value: u16, index: u16, len: usize) -> Result<Vec<u8>> {
+        let r = self.inner.control_in(value, index, len);
+        self.log.push(match &r {
+            Ok(d) => format!("< {value:04x} {index:04x} {}", super::hex(d)),
+            Err(e) => format!("< {value:04x} {index:04x} error: {e}"),
+        });
+        r
+    }
+
+    fn bulk_out(&mut self, data: &[u8]) -> Result<()> {
+        self.log.push(format!("> {} bytes", data.len()));
+        self.inner.bulk_out(data).inspect_err(|e| self.log.push(format!("> error: {e}")))
+    }
+
+    fn bulk_in(&mut self, len: usize, into: &mut Vec<u8>) -> Result<()> {
+        let r = self.inner.bulk_in(len, into);
+        self.log.push(match &r {
+            Ok(()) => format!("< {len} bytes"),
+            Err(e) => format!("< error, {len} bytes asked: {e}"),
+        });
+        r
+    }
+
+    fn interrupt(&mut self, timeout: Duration) -> Result<Option<u8>> {
+        let r = self.inner.interrupt(timeout);
+        match &r {
+            Ok(Some(b)) => self.log.push(format!("< interrupt {b:02x}")),
+            Ok(None) => {}
+            Err(e) => self.log.push(format!("< interrupt error: {e}")),
+        }
+        r
+    }
+
+    fn sleep(&mut self, time: Duration) {
+        self.inner.sleep(time)
+    }
+
+    fn now(&self) -> Duration {
+        self.inner.now()
     }
 }
 

@@ -14,6 +14,9 @@ porte-films.
 | Perfection 1650 / 1650 Photo | `04b8:0110` | non testé, mais il parle les commandes du V850 : bandes et diapositives 35 mm (la zone de film fait 48 mm de large), sans infrarouge ; scannez à 1600 dpi, sa résolution propre |
 | Perfection 1640SU, 1660, 2400, 2450, 3200 Photo, Expression 1600 | `04b8:010a`, `011e`, `011b`, `0112`, `011c`, `0107` | non testés ; on ne sait pas s'ils ont les commandes qu'il faut à plenka : sinon, plenka le dit et ne scanne rien ; sans infrarouge |
 | Expression 10000XL, 11000XL, 12000XL | `04b8:0129`, `014b`, `015b` | non testés : les mêmes commandes que le V850 ; le film avec l'unité de transparence en option, sans infrarouge |
+| Plustek OpticFilm 135 | `07b3:1422` | expérimental, jamais essayé par plenka sur un scanner : voir [les scanners OpticFilm](#les-scanners-opticfilm-de-plustek) ; sans infrarouge |
+| Plustek OpticFilm 135i | `07b3:1436` | de même ; avec infrarouge |
+| Plustek OpticFilm 8200i SE, 8200i Ai | `07b3:1825` | de même ; avec infrarouge, une vue à la fois |
 
 D'autres modèles Epson sont connus du code (`plenka models`) mais non
 testés. Si vous en avez un, un retour est le bienvenu : [Tester votre
@@ -52,3 +55,37 @@ couvercle.
 
 > plenka commande lui-même le moteur du V600, et c'est nouveau : restez à
 > côté du scanner, et éteignez-le au moindre bruit inhabituel.
+
+## Les scanners OpticFilm de Plustek
+
+Les commandes de ces trois scanners viennent
+d'[OptiScan 135](https://github.com/sasha-nordiclab/optiscan135). plenka a
+été vérifié avec ses enregistrements et avec un scanner simulé, pas encore
+sur un vrai.
+
+> [!WARNING]
+> plenka commande lui-même le moteur de ces scanners. Restez près du
+> scanner, et éteignez-le au moindre bruit inhabituel.
+
+| | Résolutions lues | Infrarouge |
+|---|---|---|
+| OpticFilm 135 | 300, 3600 dpi | aucun : utilisez [`--dust`](dust.md) |
+| OpticFilm 135i | 600, 1200, 3600 dpi | lu à 3600 dpi |
+| OpticFilm 8200i | 600, 1200, 2400, 3600, 7200 dpi | lu à 600, 1200 ou 3600 dpi |
+
+Toute autre résolution est lue à l'une de celles-ci, puis réduite.
+
+**OpticFilm 135 et 135i.** plenka demande le porte-film quand il en a
+besoin : présentez-le à la fente, ou poussez-le, comme le dit le message.
+Le scanner l'entraîne et le garde. Tout le porte-film est numérisé en une
+passe, et les vues y sont découpées : la première est longue, les suivantes
+viennent aussitôt. La passe est gardée en mémoire, environ 1,1 Go à
+3600 dpi, plus avec l'infrarouge. À la fin, **Éjecter le porte-film** dans
+l'écran de numérisation, ou `plenka eject`, le rend. Sur le 135, décochez
+**Nettoyage infrarouge**.
+
+**OpticFilm 8200i.** Poussez le porte-film à la main jusqu'à la vue voulue,
+puis faites l'aperçu et numérisez cette vue ; déplacez le porte-film et
+refaites l'aperçu pour la suivante.
+
+L'OpticFilm 8300i n'est pas pris en charge.
