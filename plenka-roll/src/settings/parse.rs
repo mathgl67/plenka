@@ -46,7 +46,7 @@ pub fn parse_ratio(s: &str) -> std::result::Result<Ratio, String> {
 pub fn parse_first(s: &str) -> std::result::Result<FirstArg, String> {
     match s {
         "next" => Ok(FirstArg::Next),
-        _ => s.parse().ok().filter(|&n| n >= 1).map(FirstArg::Number).ok_or_else(|| "--first is a frame number (1 or more) or `next`".into()),
+        _ => s.parse().ok().filter(|n| (1..=crate::files::LAST_NUMBER).contains(n)).map(FirstArg::Number).ok_or_else(|| "--first is a frame number (1 or more) or `next`".into()),
     }
 }
 

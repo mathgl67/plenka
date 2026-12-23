@@ -39,6 +39,10 @@
   longer reach the terminal, nor the positives' XMP.
 - The report for support leaves out the serial number newer Epson scanners
   give.
+- A scan numbered at the very end of what a number can hold (4294967295) no
+  longer makes the next batch start again at 0: it is not taken for a frame.
+- Adding a point to a curve between two that barely leave it room no longer
+  stops the interface.
 - Temporary files never follow a link already there.
 - Releases come with `SHA256SUMS` and a build attestation; how to report a
   vulnerability: [SECURITY.md](SECURITY.md).

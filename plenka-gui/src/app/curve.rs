@@ -25,6 +25,13 @@ const GRAB: f32 = 8.0;
 /// Nearest two points may come, in x.
 const GAP: f32 = 0.01;
 
+/// `x` held [`GAP`] from its neighbours' `left` and `right`; halfway where
+/// they leave no room (by rounding, at twice that from one another).
+fn between(x: f32, left: f32, right: f32) -> f32 {
+    let (lo, hi) = (left + GAP, right - GAP);
+    if lo < hi { x.clamp(lo, hi) } else { (left + right) / 2.0 }
+}
+
 /// What a press at `at` (0..1 in x and y) does to `points`: the point it
 /// takes (the nearest within `grab`, in the same units), or one added
 /// there (`None`: no room for another).
@@ -38,7 +45,7 @@ fn press(points: &mut Vec<(f32, f32)>, at: (f32, f32), grab: (f32, f32)) -> Opti
     if !room {
         return None;
     }
-    let x = at.0.clamp(points[i - 1].0 + GAP, points[i].0 - GAP);
+    let x = between(at.0, points[i - 1].0, points[i].0);
     points.insert(i, (x, at.1.clamp(0.0, 1.0)));
     Some(i)
 }
@@ -52,7 +59,7 @@ fn moved(points: &mut [(f32, f32)], i: usize, to: (f32, f32)) {
     } else if i == n - 1 {
         1.0
     } else {
-        to.0.clamp(points[i - 1].0 + GAP, points[i + 1].0 - GAP)
+        between(to.0, points[i - 1].0, points[i + 1].0)
     };
     points[i] = (x, to.1.clamp(0.0, 1.0));
 }
@@ -172,6 +179,29 @@ mod tests {
         // The ends stay; another goes.
         assert!(!removed(&mut p, 0) && !removed(&mut p, 2));
         assert!(removed(&mut p, 1) && p.len() == 2);
+    }
+
+    /// Between two points just far enough for another, whatever the
+    /// rounding: one is added, no panic.
+    #[test]
+    fn a_point_is_added_in_the_least_room() {
+        let next = |x: f32| f32::from_bits(x.to_bits() + 1);
+        let mut crossed = 0;
+        // Floats some way apart: round decimals do not round the wrong way.
+        let mut left = 0.0101f32;
+        while left < 0.97 {
+            let mut right = left + 2.0 * GAP - 1e-6;
+            while right - left < 2.0 * GAP {
+                right = next(right);
+            }
+            crossed += (left + GAP > right - GAP) as u32;
+            let c = Curve::parse(&format!("{left}:0.4,{right}:0.6")).unwrap();
+            let mut p = c.points().to_vec();
+            assert_eq!(press(&mut p, (left + GAP, 0.0), (0.001, 0.001)), Some(2));
+            assert!(p.windows(2).all(|w| w[0].0 < w[1].0), "{p:?}");
+            left = f32::from_bits(left.to_bits() + 3701);
+        }
+        assert!(crossed > 0, "none of these rounds the wrong way");
     }
 
     #[test]

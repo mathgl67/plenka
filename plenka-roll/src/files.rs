@@ -35,12 +35,21 @@ pub fn is_scan(path: &Path) -> bool {
     !stem.ends_with("-ir") && !positive
 }
 
+/// The highest frame number: a batch scanned after it still has its own
+/// (a scan named by a time in seconds is under it).
+pub const LAST_NUMBER: u32 = 4_294_000_000;
+
+/// The number `digits` write, up to [`LAST_NUMBER`].
+fn number(digits: &str) -> Option<u32> {
+    digits.parse().ok().filter(|&n| n <= LAST_NUMBER)
+}
+
 /// The frame number of a scan: the digits at the end of its file name
 /// (`roll1-07.tiff` is 7), else `index + 1`.
 pub fn frame_number(path: &Path, index: usize) -> u32 {
     let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let digits: String = stem.chars().rev().take_while(char::is_ascii_digit).collect::<Vec<_>>().into_iter().rev().collect();
-    digits.parse().ok().filter(|&n| n > 0).unwrap_or(index as u32 + 1)
+    number(&digits).filter(|&n| n > 0).unwrap_or(index as u32 + 1)
 }
 
 /// Whether `prefix` is a folder (it ends with a separator): its files
@@ -78,7 +87,7 @@ pub fn scanned_frames(prefix: &str) -> Vec<(u32, PathBuf)> {
             let name = e.file_name().to_string_lossy().into_owned();
             let digits = name.strip_prefix(&stem)?.strip_suffix(".tiff")?;
             let ok = digits.len() >= 2 && digits.chars().all(|c| c.is_ascii_digit());
-            ok.then(|| (digits.parse().ok(), roll_file(prefix, &format!("{digits}.tiff"))))
+            ok.then(|| (number(digits), roll_file(prefix, &format!("{digits}.tiff"))))
                 .and_then(|(n, p)| Some((n?, p)))
         })
         .collect();
@@ -101,7 +110,7 @@ fn scan_number(path: &Path) -> Option<u32> {
     let stem = name.strip_suffix(".tiff").or_else(|| name.strip_suffix(".tif"))?;
     let (head, digits) = stem.rsplit_once('-').unwrap_or(("", stem));
     let ok = digits.len() >= 2 && digits.chars().all(|c| c.is_ascii_digit()) && !head.ends_with("-preview") && head != "preview";
-    ok.then(|| digits.parse().ok()).flatten()
+    ok.then(|| number(digits)).flatten()
 }
 
 /// The positives' names when none is set (`--name`): the roll's number
@@ -302,6 +311,21 @@ mod tests {
         for not in ["roll-01-ir.tiff", "roll-01-positive.tiff", "roll-01-positive.jpg", "roll-01-positive-2048.jpg", "preview.tiff", "preview-03-frames.tiff", "roll-preview.tiff", "roll-preview-03.tiff"] {
             assert!(!is_scan(Path::new(not)), "{not}");
         }
+    }
+
+    #[test]
+    fn a_number_with_none_after_it_is_no_scan() {
+        let d = tmp_dir("last-frames");
+        for name in ["07.tiff", "4294967295.tiff", "4294000001.tiff", "1766530000.tiff"] {
+            std::fs::write(d.join(name), b"").unwrap();
+        }
+        let folder = format!("{}{}", d.display(), std::path::MAIN_SEPARATOR);
+        let scans = [(7, d.join("07.tiff")), (1766530000, d.join("1766530000.tiff"))];
+        assert_eq!(scanned_frames(&folder), scans);
+        assert_eq!(roll_scans(&d), scans);
+        assert_eq!(frame_number(Path::new("4294967295.tiff"), 1), 2);
+        assert!(crate::settings::parse_first("4294967295").is_err());
+        assert!(crate::settings::parse_first("1766530000").is_ok());
     }
 
     #[test]
