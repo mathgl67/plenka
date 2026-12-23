@@ -44,6 +44,10 @@
   with new scans never shows a frame's preview on another.
 - The interface keeps the comments and the order of a `plenka.toml` edited by
   hand.
+- The contact sheet names the scanner's maker once, and a scan's TIFF gives
+  the right one (Plustek's were Epson's).
+- `plenka convert` on two scans of the same number gives both the settings of
+  `[frames.N]`; the second had the roll's.
 
 ## 0.3.0 (2026-12-22)
 

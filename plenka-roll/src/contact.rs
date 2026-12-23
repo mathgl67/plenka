@@ -340,7 +340,7 @@ fn blocks(roll: &Roll, tiles: &[Tile], command: &str, scale: f64, width: f64) ->
         [d] => facts.push(format!("{} {d}", word(lang, "Scanned", "Numérisé le"))),
         [a, .., b] => facts.push(format!("{} {a} – {b}", word(lang, "Scanned", "Numérisé du"))),
     }
-    facts.extend(distinct(tiles.iter().filter_map(|t| t.scanner.as_ref().map(|s| format!("Epson {s}"))).collect()));
+    facts.extend(distinct(tiles.iter().filter_map(|t| t.scanner.as_deref().map(crate::tiff::with_maker)).collect()));
     facts.extend(distinct(tiles.iter().map(|t| format!("{} dpi", t.dpi)).collect()));
     let scale = if scale >= 0.999 { "1:1".to_string() } else { format!("{:.2}", scale).replace('.', if lang == Lang::Fr { "," } else { "." }) };
     facts.push(format!("{} {scale}", word(lang, "scale", "échelle")));

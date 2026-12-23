@@ -384,7 +384,7 @@ pub fn convert_files(job: ConvertFiles, args: &ConvertArgs, given: &Layer, recip
         (None, Some(RollFilm::Slide)) => Some(SettingsFile::default()),
         (file, _) => file,
     };
-    let (args, mut own) = match file {
+    let (args, own) = match file {
         Some(mut file) => {
             if let Some(film) = film {
                 let name = if film == RollFilm::Slide { "slide" } else { "negative" };
@@ -451,7 +451,7 @@ pub fn convert_files(job: ConvertFiles, args: &ConvertArgs, given: &Layer, recip
             ir: Some(ir_path(input)).filter(|p| !no_ice && p.exists()),
             outputs,
             mask: None,
-            args: own.remove(&frame_number(input, i)),
+            args: own.get(&frame_number(input, i)).cloned(),
         })
         .collect();
     for f in &frames {

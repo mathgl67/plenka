@@ -35,6 +35,19 @@ pub struct ScanMeta {
     pub position_mm: Option<(f64, f64)>,
 }
 
+/// The maker of `scanner`, a model's name, which begins with it; Epson for
+/// the older scans, whose names went without.
+fn maker(scanner: &str) -> &str {
+    let first = scanner.split(' ').next().unwrap_or_default();
+    if matches!(first, "Epson" | "Plustek") { first } else { "Epson" }
+}
+
+/// `scanner` with its maker, once.
+pub fn with_maker(scanner: &str) -> String {
+    let maker = maker(scanner);
+    if scanner.starts_with(maker) { scanner.to_string() } else { format!("{maker} {scanner}") }
+}
+
 /// `t` as a TIFF/EXIF date, `YYYY:MM:DD HH:MM:SS`, in UTC.
 pub fn exif_date(t: std::time::SystemTime) -> String {
     let secs = t.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;

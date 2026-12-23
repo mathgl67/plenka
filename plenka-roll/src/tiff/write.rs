@@ -125,7 +125,7 @@ pub fn write_scan(w: impl Write, img: &Image, meta: &ScanMeta, c: Compression) -
     let mut tags = image_tags(img);
     tags.push((305, Val::Ascii(format!("plenka {}", crate::VERSION))));
     if let Some(m) = &meta.scanner {
-        tags.push((271, Val::Ascii("Epson".into())));
+        tags.push((271, Val::Ascii(super::maker(m).into())));
         tags.push((272, Val::Ascii(m.clone())));
     }
     if let Some(d) = &meta.date {

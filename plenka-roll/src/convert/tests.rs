@@ -860,6 +860,25 @@ fn the_settings_file_sets_the_roll_and_a_frame() {
     assert_eq!(mean(1).0, w);
 }
 
+/// Two scans of one number (two rolls' in one folder) both take the
+/// settings of that frame.
+#[test]
+fn two_scans_of_one_number_take_its_settings() {
+    let d = tmp_dir("one-number");
+    let (w, h) = (120, 80);
+    let inputs: Vec<_> = ["a-01.tiff", "b-01.tiff"].iter().map(|n| d.join(n)).collect();
+    for p in &inputs {
+        save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, 0.0)), p);
+    }
+    std::fs::write(d.join("plenka.toml"), "crop = \"none\"\nrotate = 0\nname = \"{scan}-positive\"\n[frames.1]\nrotate = 90\n").unwrap();
+    let out = d.join("out");
+    std::fs::create_dir(&out).unwrap();
+    convert_files(ConvertFiles { inputs, output: Some(out.clone()), no_ice: true, film: None }, &args(&[]), &Layer::default(), &Recipes::default(), &Signatures::default(), &Stderr).unwrap();
+    for n in ["a", "b"] {
+        assert_eq!(tiff::read(&out.join(format!("{n}-01-positive.tiff"))).unwrap().width, h, "{n}");
+    }
+}
+
 #[test]
 fn points_and_curve_of_the_roll_and_a_frame() {
     let d = tmp_dir("points-curve");
@@ -1047,7 +1066,7 @@ fn contact_sheet_of_a_roll() {
     // Frames 1-2 on one strip, 3 on the next, as scan-frames records them.
     for (n, pos) in [(1, (2.0, 16.5)), (2, (2.0, 54.1)), (3, (62.0, 16.3))] {
         let img = image16(w, h, 1, |x, y, _| negative(x, y, 1, w, 0.0));
-        let meta = tiff::ScanMeta { scanner: Some("Perfection V850".into()), date: Some("2026:12:13 15:15:00".into()), position_mm: Some(pos) };
+        let meta = tiff::ScanMeta { scanner: Some("Epson Perfection V850 Pro".into()), date: Some("2026:12:13 15:15:00".into()), position_mm: Some(pos) };
         tiff::write_scan(std::fs::File::create(d.join(format!("roll-{n:02}.tiff"))).unwrap(), &img, &meta, tiff::Compression::default()).unwrap();
     }
     std::fs::write(d.join("roll.toml"), "lang = \"fr\"\nnumber = \"2026-014\"\n[frames.2]\nnote = \"La vache\"\n").unwrap();
@@ -1061,10 +1080,11 @@ fn contact_sheet_of_a_roll() {
     // roll.toml was found next to the scans; the frames and the scan are
     // described (each word is drawn on its own).
     let text = String::from_utf8_lossy(&pdf);
-    for s in ["(2026-014)", "(vache)", "(Perfection)", "(Num\\351ris\\351)", "(2026-12-13)"] {
+    for s in ["(2026-014)", "(vache)", "(Epson)", "(Perfection)", "(Num\\351ris\\351)", "(2026-12-13)"] {
         assert!(text.contains(s), "{s}");
     }
     assert_eq!(text.matches(" Do Q").count(), 3);
+    assert_eq!(text.matches("(Epson)").count(), 1);
     // Asked in plenka.toml: <the scans' folder>-contact.pdf next to the
     // positives.
     std::fs::write(d.join("plenka.toml"), "contact-sheet = true\n").unwrap();
