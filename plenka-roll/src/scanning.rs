@@ -599,8 +599,8 @@ fn rescan_command(a: &ScanFramesArgs, area: AreaMm, out: &Path) -> String {
 /// `scan-frames` on an open scanner, options already checked: [`preview`],
 /// then [`scan_frame`] for each frame found, then the conversion
 /// (`--convert`). `scanner`: its model name, recorded in each frame's
-/// TIFF. Returns the dusty-frame measures it reported; [`Cancelled`] when
-/// `r` stops it.
+/// TIFF. Returns the dusty-frame measures it reported, by frame number;
+/// [`Cancelled`] when `r` stops it.
 pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option<&str>, recipes: &Recipes, signatures: &Signatures, r: &dyn Report) -> Result<Vec<(usize, String, Dirt)>> {
     let prefix = &roll_prefix(&a.output)?;
     let detect = &a.detect;
@@ -664,7 +664,7 @@ pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option
         BatchStep::Written(i, frame) => {
             let n = first + i as u32;
             if let Some(d) = frame.dirt {
-                dirt.push((n as usize - 1, frame.path.display().to_string(), d));
+                dirt.push((n as usize, frame.path.display().to_string(), d));
             }
             if a.convert {
                 // The defects found: the conversion repairs without detecting again.
@@ -678,12 +678,12 @@ pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option
         for (i, d) in measured.into_iter().enumerate() {
             if let Some(d @ Dirt::Specks(_)) = d {
                 let n = frame_number(&scanned[i].input, i);
-                dirt.push((n as usize - 1, scanned[i].input.display().to_string(), d));
+                dirt.push((n as usize, scanned[i].input.display().to_string(), d));
             }
         }
     }
-    // `dirt` is by frame number - 1; `rescan` holds this batch's commands.
-    report_dirt(&dirt, &conv, &|i| (i + 1).checked_sub(first as usize).and_then(|k| rescan.get(k)).cloned(), r);
+    // `dirt` is by frame number; `rescan` holds this batch's commands.
+    report_dirt(&dirt, &conv, &|n| n.checked_sub(first as usize).and_then(|k| rescan.get(k)).cloned(), r);
     Ok(dirt)
 }
 

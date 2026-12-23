@@ -510,3 +510,21 @@ fn the_graphics_card_says_what_it_runs() {
     assert_eq!(gpu_state_text(&State::On("Card".into(), Vec::new())), "Card: not faster than the processor here, which works");
     assert_eq!(gpu_state_text(&State::Off), "The processor works");
 }
+
+/// Errors and dusty frames are told by the frame's number, not its place.
+#[test]
+fn frames_are_told_by_their_numbers() {
+    let d = synthetic_roll("told-numbers", 3);
+    for (from, to) in [("r-01.tiff", "r-07.tiff"), ("r-02.tiff", "r-08.tiff"), ("r-03.tiff", "r-09.tiff")] {
+        std::fs::rename(d.join(from), d.join(to)).unwrap();
+    }
+    std::fs::write(d.join("r-08.tiff"), b"not a scan").unwrap();
+    let mut h = harness(d.clone(), false);
+    wait(&mut h, "the damaged frame", |a| a.measuring() == 0 && !a.errors.is_empty());
+    assert!(h.state().errors.iter().all(|e| e.starts_with("frame 8: ")), "{:?}", h.state().errors);
+    let a = h.state_mut();
+    let scans: Vec<PathBuf> = a.frames.iter().map(|f| f.path.clone()).collect();
+    a.export = Some(Export { cancel: Default::default(), scans, pass: Pass::Render, at: 3, count: 3, done: None });
+    a.exported(&[None, None, Some(Dirt::Infrared(50.0))]);
+    assert!(a.log.iter().any(|l| l.starts_with("  frame 9 (r-09.tiff)")), "{:?}", a.log);
+}

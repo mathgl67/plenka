@@ -1222,14 +1222,33 @@ fn dust_warning_thresholds() {
 fn dusty_frames_are_told_with_the_command_to_scan_them_again() {
     use crate::progress::tests::Recorder;
     let a = args(&[]);
-    let dirt = [(0, "a".to_string(), Dirt::Infrared(5.0)), (1, "b".to_string(), Dirt::Infrared(0.1)), (2, "c".to_string(), Dirt::Specks(40.0))];
+    let dirt = [(1, "a".to_string(), Dirt::Infrared(5.0)), (2, "b".to_string(), Dirt::Infrared(0.1)), (3, "c".to_string(), Dirt::Specks(40.0))];
     let rec = Recorder::default();
-    report_dirt(&dirt, &a, &|i| (i == 0).then(|| "plenka scan-frames --first 1".to_string()), &rec);
+    report_dirt(&dirt, &a, &|n| (n == 1).then(|| "plenka scan-frames --first 1".to_string()), &rec);
     let lines = rec.lines.take();
     assert_eq!(lines[1..], ["  frame 1 (a): 5.00% of the frame defective in infrared", "    plenka scan-frames --first 1", "  frame 3 (c): 40.0 dust specks per cm²"]);
     let clean = Recorder::default();
     report_dirt(&dirt[1..2], &a, &|_| None, &clean);
     assert!(clean.lines.take().is_empty());
+}
+
+/// A dusty frame is told by its number, not its place among the scans given.
+#[test]
+fn a_dusty_frame_is_told_by_its_number() {
+    use crate::progress::tests::Recorder;
+    let d = tmp_dir("dusty-number");
+    let (w, h) = (200, 120);
+    for n in ["07", "08"] {
+        save(&image16(w, h, 1, |x, y, _| if (60..63).contains(&x) && (40..43).contains(&y) { 0.0005 } else { negative(x, y, 1, w, 0.0) }), &d.join(format!("{n}.tiff")));
+    }
+    std::fs::create_dir(d.join("out")).unwrap();
+    let a = args(&["--dust", "--dust-warn-specks", "0.001"]);
+    let rec = Recorder::default();
+    let job = ConvertFiles { inputs: vec![d.join("07.tiff"), d.join("08.tiff")], output: Some(d.join("out/")), no_ice: true, film: None };
+    convert_files(job, &a, &Layer::default(), &Recipes::default(), &Signatures::default(), &rec).unwrap();
+    let lines = rec.lines.take();
+    let told: Vec<&String> = lines.iter().filter(|l| l.contains("dust specks per cm²")).collect();
+    assert!(told.len() == 2 && told[0].starts_with("  frame 7 (") && told[1].starts_with("  frame 8 ("), "{lines:?}");
 }
 
 /// What does not apply is told and left out; what cannot be is refused.

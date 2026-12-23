@@ -335,7 +335,7 @@ impl App {
                 self.work.analysis_cache = Default::default();
             }
             Err(error) => {
-                self.fail(format!("frame {}: {error}", index + 1));
+                self.fail(format!("frame {}: {error}", self.number_of(index)));
                 if let Some(f) = self.frames.get_mut(index) {
                     (f.measured, f.proxy, f.error) = (None, None, Some(error));
                 }
@@ -398,10 +398,15 @@ impl App {
                 self.view.uploading = Some(Uploading { view, tiles });
             }
             Err(e) => {
-                self.fail(format!("frame {}: {e}", index + 1));
+                self.fail(format!("frame {}: {e}", self.number_of(index)));
                 self.view.failed = Some((index, generation, edge, whole));
             }
         }
+    }
+
+    /// The number of frame `index`, as the light table shows it.
+    fn number_of(&self, index: usize) -> u32 {
+        self.frames.get(index).map_or(index as u32 + 1, |f| f.number)
     }
 
     /// The export finished: the frames' dirt, or why it failed.
@@ -437,8 +442,7 @@ impl App {
         let named: Vec<(usize, String, Dirt)> = self
             .frames
             .iter()
-            .enumerate()
-            .filter_map(|(i, f)| Some((i, f.path.file_name()?.to_string_lossy().into_owned(), f.dirt?)))
+            .filter_map(|f| Some((f.number as usize, f.path.file_name()?.to_string_lossy().into_owned(), f.dirt?)))
             .collect();
         let lines = Lines::default();
         plenka_roll::convert::report_dirt(&named, &res.roll, &|_| None, &lines);

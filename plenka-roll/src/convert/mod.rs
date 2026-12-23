@@ -463,7 +463,7 @@ pub fn convert_files(job: ConvertFiles, args: &ConvertArgs, given: &Layer, recip
     let named: Vec<(usize, String, Dirt)> = dirt
         .iter()
         .enumerate()
-        .filter_map(|(i, d)| d.map(|d| (i, frames[i].input.display().to_string(), d)))
+        .filter_map(|(i, d)| d.map(|d| (frame_number(&frames[i].input, i) as usize, frames[i].input.display().to_string(), d)))
         .collect();
     report_dirt(&named, args, &|_| None, r);
     Ok(())

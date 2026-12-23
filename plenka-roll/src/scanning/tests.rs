@@ -101,7 +101,7 @@ fn scan_frames_with_infrared_then_convert() {
     assert!(s.into_inner().finished());
 
     // The infrared dirt was measured on each frame, the speck found.
-    assert!(matches!(dirt[..], [(0, _, Dirt::Infrared(p1)), (1, _, Dirt::Infrared(p2))] if p1 > 0.0 && p2 == 0.0), "{dirt:?}");
+    assert!(matches!(dirt[..], [(1, _, Dirt::Infrared(p1)), (2, _, Dirt::Infrared(p2))] if p1 > 0.0 && p2 == 0.0), "{dirt:?}");
     for name in ["preview", "preview-frames", "01", "01-ir", "02", "02-ir"] {
         assert!(d.join(format!("roll-{name}.tiff")).exists(), "{name}");
     }

@@ -54,17 +54,18 @@ pub fn infrared_defects(img: &Image, planes: &[Vec<f32>], ir: &Image, a: &Conver
     unless_stopped(plenka_filmscan::ice::defect_mask_until(&plane(ir, 0), &vis, w, h, img.resolution as f64, &p, stop_of(r)))
 }
 
-/// Print the frames over the dust thresholds; `rescan(i)` gives the command
-/// to scan frame `i` again, when known.
+/// Print the frames over the dust thresholds, each given with its number
+/// and its name; `rescan(n)` gives the command to scan frame `n` again, when
+/// known.
 pub fn report_dirt(dirt: &[(usize, String, Dirt)], a: &ConvertArgs, rescan: &dyn Fn(usize) -> Option<String>, r: &dyn Report) {
     let dusty: Vec<_> = dirt.iter().filter(|(_, _, d)| d.too_much(a)).collect();
     if dusty.is_empty() {
         return;
     }
     r.line("\nDusty frames: clean the film (blower, antistatic brush; the holder too) and scan them again:".to_string());
-    for (i, name, d) in dusty {
-        r.line(format!("  frame {} ({name}): {}", i + 1, d.describe()));
-        if let Some(cmd) = rescan(*i) {
+    for (n, name, d) in dusty {
+        r.line(format!("  frame {n} ({name}): {}", d.describe()));
+        if let Some(cmd) = rescan(*n) {
             r.line(format!("    {cmd}"));
         }
     }

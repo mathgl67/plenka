@@ -77,6 +77,8 @@
   XMP, no longer rounded to tenths of a second.
 - A recipe can no longer be named `default`: `recipes.toml` did not read
   afterwards.
+- Dusty frames and frames with an error are told by their numbers, not their
+  places in the roll.
 
 ## 0.3.0 (2026-12-22)
 
