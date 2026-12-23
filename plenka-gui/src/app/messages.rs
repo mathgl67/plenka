@@ -10,7 +10,7 @@ use crate::work::{self, Item, Msg, ToApp, Which};
 use eframe::egui;
 use plenka_roll::convert::{AnalysisCache, Dirt, Known, Measured, Proxy, RollAnalysis, RollFrame};
 use plenka_roll::settings_file::{SettingsFile, FILE_NAME};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
@@ -32,6 +32,9 @@ pub(super) struct Work {
     pub(super) rx: Receiver<Msg>,
     pub(super) generation: Arc<AtomicU64>,
     pub(super) measure_cancel: Arc<AtomicBool>,
+    /// The generation since which the frames are at their places: what an
+    /// older one sends knew them by others, and is dropped.
+    pub(super) placed: u64,
     /// The measuring under way: older results are dropped.
     pub(super) measure_round: u64,
     /// Frames to measure again once the pointer is released (a setting the
@@ -81,6 +84,7 @@ impl Work {
             tx,
             rx,
             generation: Arc::new(AtomicU64::new(0)),
+            placed: 0,
             measure_cancel: Arc::new(AtomicBool::new(false)),
             measure_round: 0,
             remeasure: None,
@@ -106,6 +110,25 @@ impl plenka_roll::progress::Report for Lines {
 impl App {
     pub(super) fn to_app(&self, ctx: &egui::Context, cancel: Arc<AtomicBool>) -> ToApp {
         ToApp { tx: self.work.tx.clone(), ctx: ctx.clone(), cancel }
+    }
+
+    /// The frames changed places (some gone, some between the others, or
+    /// another roll's): the work under way knew them by their index, what it
+    /// still sends is dropped, and what was made from it forgotten. The
+    /// caller has them measured, or rendered, again.
+    pub(super) fn places_changed(&mut self) {
+        let generation = self.work.generation.fetch_add(1, Ordering::Relaxed) + 1;
+        // Nothing is being rendered for these places yet.
+        (self.work.placed, self.work.rendered) = (generation, generation);
+        self.work.measure_round += 1;
+        self.work.launched = None;
+        self.work.viewer.forget();
+        self.work.analysis = None;
+        self.work.analysis_cache = Default::default();
+        self.delete.clear();
+        self.visible.clear();
+        self.reach = None;
+        self.view = FrameView::default();
     }
 
     /// Measure the frames again (`only`: those, besides those still to
@@ -265,7 +288,9 @@ impl App {
                         self.previews_shown(generation);
                     }
                 }
-                Msg::Preview { index, generation, image, orient } => {
+                Msg::Preview { round: Some(round), .. } if round != self.work.measure_round => {}
+                Msg::Preview { round: None, generation, .. } | Msg::Detail { generation, .. } if generation < self.work.placed => {}
+                Msg::Preview { index, generation, image, orient, .. } => {
                     if let Some(f) = self.frames.get_mut(index).filter(|f| generation >= f.shown) {
                         f.histogram = Some(super::histogram::Histogram::of(&image));
                         f.light = Some((image.resolution(), image.pixels().iter().map(|p| (0.2126 * p.r() as f32 + 0.7152 * p.g() as f32 + 0.0722 * p.b() as f32) / 255.0).collect()));
@@ -392,10 +417,21 @@ impl App {
         }
     }
 
-    /// The export is done: each frame's dirt, the dusty ones reported.
+    /// The export is done: each frame's dirt, the dusty ones reported. The
+    /// frames are found by their scans: some may have come or gone since it
+    /// started, or another roll been opened (then nothing is to be told).
     pub(super) fn exported(&mut self, dirt: &[Option<Dirt>]) {
-        for (f, d) in self.frames.iter_mut().zip(dirt) {
-            f.dirt = d.or(f.dirt);
+        let Some(e) = &self.export else { return };
+        let dirt: std::collections::BTreeMap<&Path, Option<Dirt>> = e.scans.iter().map(PathBuf::as_path).zip(dirt.iter().copied()).collect();
+        let mut ours = false;
+        for f in &mut self.frames {
+            if let Some(d) = dirt.get(f.path.as_path()) {
+                f.dirt = d.or(f.dirt);
+                ours = true;
+            }
+        }
+        if !ours {
+            return;
         }
         let Ok(res) = &self.resolved else { return };
         let named: Vec<(usize, String, Dirt)> = self
@@ -614,9 +650,7 @@ impl App {
             self.frames.sort_by(|a, b| (a.number, &a.path).cmp(&(b.number, &b.path)));
             self.selected = None;
             self.also.clear();
-            self.reach = None;
-            self.view = FrameView::default();
-            self.visible.clear();
+            self.places_changed();
             self.log.push(format!("{}: {added} new frames", dir.display()));
         }
         self.infrared = self.frames.iter().any(|f| plenka_roll::files::ir_path(&f.path).exists());

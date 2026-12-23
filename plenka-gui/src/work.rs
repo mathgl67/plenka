@@ -40,8 +40,9 @@ pub enum Msg {
     /// `generation`: reduced to a long edge of `edge` pixels, or at full
     /// size (None).
     Detail { index: usize, generation: u64, edge: Option<usize>, whole: bool, result: Result<Detail, String> },
-    /// A frame's preview; generation 0 is the frame alone, before the roll.
-    Preview { index: usize, generation: u64, image: egui::ColorImage, orient: Orient },
+    /// A frame's preview; generation 0 is the frame alone, before the roll,
+    /// by the measuring started as `round`.
+    Preview { index: usize, generation: u64, round: Option<u64>, image: egui::ColorImage, orient: Orient },
     /// Variant `slot` of the ring-around asked as `key`.
     RingTile { key: u64, slot: usize, result: Result<egui::ColorImage, String> },
     /// The export reached frame `index` of `count` in `pass`.
@@ -711,7 +712,7 @@ pub fn measure(frames: Vec<(usize, RollFrame, Option<convert::Known>)>, a: Conve
                                 drop(job);
                                 to.send(Msg::Measured { round, index, measured: Arc::new(m), proxy: Arc::new(proxy) });
                                 match alone {
-                                    Ok((image, orient)) => to.send(Msg::Preview { index, generation: 0, image, orient }),
+                                    Ok((image, orient)) => to.send(Msg::Preview { index, generation: 0, round: Some(round), image, orient }),
                                     Err(e) => to.send(Msg::Line(format!("{}: {e:#}", f.input.display()))),
                                 }
                             }
@@ -816,7 +817,7 @@ pub fn render(job: RenderJob, current: Arc<AtomicU64>, cache: Arc<AnalysisCache>
             job.outcome(&result);
             drop(job);
             match result {
-                Ok((image, orient)) => to.send(Msg::Preview { index: it.index, generation, image, orient }),
+                Ok((image, orient)) => to.send(Msg::Preview { index: it.index, generation, round: None, image, orient }),
                 Err(e) if e.downcast_ref::<Cancelled>().is_some() => return false,
                 Err(e) => to.send(Msg::Line(format!("{}: {e:#}", it.frame.input.display()))),
             }

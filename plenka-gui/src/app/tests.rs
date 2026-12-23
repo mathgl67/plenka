@@ -1745,12 +1745,67 @@ fn recompute_measures_the_roll_again() {
     std::fs::copy(d.join("r-01.tiff"), d.join("r-03.tiff")).unwrap();
     h.get_by_role_and_label(Role::Button, "Recompute").click();
     h.run_steps(2);
-    assert_eq!(h.state().work.measure_round, round + 1);
+    assert!(h.state().work.measure_round > round);
     assert_eq!(h.state().frames.len(), 3);
     settle(&mut h);
     let a = h.state();
     assert!(a.frames.iter().all(|f| f.measured.is_some() && f.texture.is_some()));
     assert_eq!(a.frames.iter().map(|f| f.number).collect::<Vec<_>>(), [1, 2, 3]);
+}
+
+/// What was on its way for the frames at their former places, when a
+/// scan comes before them, is not shown on others.
+#[test]
+fn late_previews_do_not_land_on_another_frame() {
+    let d = synthetic_roll("late-previews", 3);
+    let (first, kept) = (d.join("r-01.tiff"), d.join("first.bin"));
+    std::fs::rename(&first, &kept).unwrap();
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    std::fs::rename(&kept, &first).unwrap();
+    let (ctx, tx) = (h.ctx.clone(), h.state().work.tx.clone());
+    let (generation, round) = (h.state().work.generation.load(Ordering::Relaxed), h.state().work.measure_round);
+    let a = h.state_mut();
+    a.recompute(&ctx);
+    assert_eq!(a.frames.iter().map(|f| f.number).collect::<Vec<_>>(), [1, 2, 3]);
+    let late = || egui::ColorImage::filled([1, 1], egui::Color32::RED);
+    for (generation, round) in [(generation, None), (0, Some(round))] {
+        for index in 0..3 {
+            tx.send(Msg::Preview { index, generation, round, image: late(), orient: Default::default() }).unwrap();
+        }
+    }
+    a.receive(&ctx);
+    assert!(a.frames.iter().all(|f| f.light.as_ref().is_none_or(|(size, _)| *size != [1, 1])));
+    settle(&mut h);
+}
+
+/// The dust an export found goes to the frames it exported, wherever they
+/// are since, and never to another roll's.
+#[test]
+fn an_export_marks_its_own_frames() {
+    let d = synthetic_roll("export-marks", 2);
+    let other = synthetic_roll("export-marks-other", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let ctx = h.ctx.clone();
+    let dust = plenka_roll::convert::Dirt::Specks(9.0);
+    let marked = |h: &Harness<'_, App>| h.state().frames.iter().map(|f| f.dirt.is_some()).collect::<Vec<_>>();
+    // Exported in another order than the frames' now.
+    let scans = vec![d.join("r-02.tiff"), d.join("r-01.tiff")];
+    let under_way = |a: &mut App| a.export = Some(Export { cancel: Default::default(), scans: scans.clone(), pass: Pass::Render, at: 1, count: 2, done: None });
+    let done = || Msg::ExportDone(Ok(vec![Some(dust), None]));
+    under_way(h.state_mut());
+    h.state().work.tx.send(done()).unwrap();
+    h.state_mut().receive(&ctx);
+    assert_eq!(marked(&h), [false, true]);
+    // Another roll opened before the end.
+    under_way(h.state_mut());
+    h.state_mut().open(&ctx, &other);
+    settle(&mut h);
+    h.state().work.tx.send(done()).unwrap();
+    h.state_mut().receive(&ctx);
+    assert_eq!(marked(&h), [false, false]);
+    assert_eq!(h.state().export.as_ref().unwrap().done, Some(Ok(())));
 }
 
 /// E, T and Page Up, Page Down: the active setting moved, the roll's then
@@ -3053,7 +3108,7 @@ fn an_export_stopped_and_a_long_report() {
     // An export under way (set here: a small roll is exported before Stop
     // could be clicked), stopped, then told it failed.
     let cancel = Arc::new(AtomicBool::new(false));
-    h.state_mut().export = Some(Export { cancel: cancel.clone(), pass: Pass::Render, at: 1, count: 3, done: None });
+    h.state_mut().export = Some(Export { cancel: cancel.clone(), scans: Vec::new(), pass: Pass::Render, at: 1, count: 3, done: None });
     h.run_steps(2);
     h.get_by_label("Stop").click();
     h.run_steps(2);

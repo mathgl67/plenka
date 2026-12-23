@@ -512,7 +512,8 @@ a library (the GUI is to use it too).
   (`work::Which`: all the frames, or some); `measure`,
   `receive`, one method per message, `scanned`, `render_stale`;
   `recompute`, the top bar's **Recompute**: new scans added, every frame
-  measured again; `stop_work`, the top bar's **Stop** and Escape on the
+  measured again; `places_changed`: frames gone, sorted or another roll's, what
+  the work under way sends for the former places dropped (`Work::placed`); `stop_work`, the top bar's **Stop** and Escape on the
   light table: `stop_measuring` (frames left `Frame::stopped`, "not
   measured", taken by the next measuring), `stop_previews` (a generation
   counted done), `stop_view` (`Viewer::stop`); the Performance window stops

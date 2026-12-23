@@ -114,6 +114,8 @@ enum Tab {
 /// An export under way or finished.
 struct Export {
     cancel: Arc<AtomicBool>,
+    /// The scans it was started with, in their order then.
+    scans: Vec<PathBuf>,
     pass: Pass,
     at: usize,
     count: usize,
@@ -304,8 +306,6 @@ impl App {
         // The roll open keeps its changes.
         self.save();
         self.work.measure_cancel.store(true, Ordering::Relaxed);
-        // Older renders stop; nothing is being rendered for this roll yet.
-        self.work.rendered = self.work.generation.fetch_add(1, Ordering::Relaxed) + 1;
         let scans = plenka_roll::files::roll_scans(dir);
         self.log.push(format!("{}: {} frames", dir.display(), scans.len()));
         self.settings = match SettingsFile::find(None, &dir.join("x")) {
@@ -336,16 +336,10 @@ impl App {
         self.dir = Some(dir.to_path_buf());
         self.scan.set_folder(Some(dir));
         remember(&mut self.recent, dir);
-        self.work.analysis = None;
-        self.work.analysis_cache = Default::default();
+        self.places_changed();
         self.selected = None;
         self.also.clear();
-        self.reach = None;
         self.export_part = false;
-        self.work.launched = None;
-        self.delete.clear();
-        self.view = FrameView::default();
-        self.work.viewer.forget();
         self.work.stale = None;
         self.work.deferred = false;
         self.panel.texts.clear();
@@ -418,7 +412,8 @@ impl App {
         let current = self.work.remeasure.is_none() && self.measuring() == 0 && !self.frames.iter().any(|f| f.stopped);
         let measured: Option<Vec<Arc<Measured>>> = current.then(|| self.frames.iter().map(|f| f.measured.clone()).collect::<Option<Vec<_>>>()).flatten();
         let pass = if measured.is_some() { Pass::Render } else { Pass::Analysis };
-        self.export = Some(Export { cancel: cancel.clone(), pass, at: 0, count: part.map_or(frames.len(), <[usize]>::len), done: None });
+        let scans = frames.iter().map(|f| f.input.clone()).collect();
+        self.export = Some(Export { cancel: cancel.clone(), scans, pass, at: 0, count: part.map_or(frames.len(), <[usize]>::len), done: None });
         work::export(frames, measured, roll, clear, dir, self.to_app(ctx, cancel));
     }
 

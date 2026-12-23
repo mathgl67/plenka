@@ -39,6 +39,9 @@
 - In the interface, a mistake of plenka's in its background work is told, and
   the work ends: the measuring, the scan or the export stayed under way for
   good.
+- In the interface, the dust an export finds is marked on the frames it
+  exported, even when another roll was opened meanwhile, and **Recompute**
+  with new scans never shows a frame's preview on another.
 
 ## 0.3.0 (2026-12-22)
 

@@ -11,7 +11,6 @@ use crate::work::Which;
 use eframe::egui;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
 
 /// Send `path` to the system's trash; the tests remove it instead, the
 /// user's trash left alone.
@@ -104,30 +103,19 @@ impl App {
         }
         self.info.typing = None;
         self.panel.texts.clear();
-        // The work under way knew the frames by their place: what it sends
-        // now is dropped (an older generation), and the roll analysed again.
-        let generation = self.work.generation.fetch_add(1, Ordering::Relaxed) + 1;
-        for f in &mut self.frames {
-            f.shown = f.shown.max(generation);
-        }
         self.work.remeasure = match self.work.remeasure.take() {
             Some(Which::Frames(f)) => Some(Which::Frames(f.into_iter().filter_map(|i| place_after(i, &gone)).collect())).filter(|w| *w != Which::Frames(BTreeSet::new())),
             other => other,
         };
-        self.work.launched = None;
-        self.work.viewer.forget();
-        self.work.analysis = None;
-        self.work.analysis_cache = Default::default();
-        self.visible.clear();
+        // The roll is analysed again without them.
         let view_open = self.view.open;
-        self.view = Default::default();
+        self.places_changed();
         // The active frame, or the one that took its place; those selected
         // that stay.
         let active = self.selected.unwrap_or(0);
         let at = active - gone.range(..active).count();
         self.selected = if self.frames.is_empty() { None } else { Some(at.min(self.frames.len() - 1)) };
         self.also = self.also.iter().filter_map(|&i| place_after(i, &gone)).collect();
-        self.reach = None;
         self.view.open = view_open && self.selected.is_some();
         self.infrared = self.frames.iter().any(|f| plenka_roll::files::ir_path(&f.path).exists());
         self.changed(None);
