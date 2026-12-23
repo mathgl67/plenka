@@ -441,16 +441,87 @@ mod tests {
         assert_eq!(decode(&twice), Err("bad lossless JPEG"));
     }
 
+    /// What it is, its width, height and components, its bits, its point
+    /// transform, its bytes.
+    type Other = (&'static str, (usize, usize, usize), u32, u32, &'static str);
+
+    /// Files libjpeg-turbo 3 wrote (`tj3Compress8`, `12` and `16`), without
+    /// their first marker and their application segment. The samples are
+    /// those of [`sample`].
+    #[rustfmt::skip]
+    const OTHERS: [Other; 10] = [
+        ("4 x 3, 16 bits, predictor 1", (4, 3, 1), 16, 0, "ffc3000b100003000401011100ffc4001900000203010000000000000000000000000e0f0a0c0d10ffda0008010100010000e9f85b92d3343d8c22782a1a31bc5bd5b04019144d044fffd9"),
+        ("4 x 3, 16 bits, predictor 2", (4, 3, 1), 16, 0, "ffc3000b100003000401011100ffc4001900000203010000000000000000000000000c0f0a0d0e10ffda0008010100020000e9f817256669bd8c6e0a3ea713246b7abcb1989776689fffd9"),
+        ("4 x 3, 16 bits, predictor 3", (4, 3, 1), 16, 0, "ffc3000b100003000401011100ffc4001a00010001050000000000000000000000000f0d0a0b0c0e10ffda0008010100030000eafc32e4a4cd37d8c6004062d2c5737abb1573dac8a01fffd9"),
+        ("4 x 3, 16 bits, predictor 4", (4, 3, 1), 16, 0, "ffc3000b100003000401011100ffc4001900010002030000000000000000000000000d0a0c0e0f10ffda0008010100040000e9f85b924cd33d8c7a21e887a235bd5bd10f443d11ffd9"),
+        ("4 x 3, 16 bits, predictor 5", (4, 3, 1), 16, 0, "ffc3000b100003000401011100ffc4001900010002030000000000000000000000000e0a0c0d0f10ffda0008010100050000e9f85b92c99a3d8c410091454116b7ab5f88ce55bb37ffd9"),
+        ("4 x 3, 16 bits, predictor 6", (4, 3, 1), 16, 0, "ffc3000b100003000401011100ffc4001900000203010000000000000000000000000c0f0a0d0e10ffda0008010100060000e9f817256669bd8cdea733249b7acb7ab7d2f134571cdfffd9"),
+        ("4 x 3, 16 bits, predictor 7", (4, 3, 1), 16, 0, "ffc3000b100003000401011100ffc4001900000203010000000000000000000000000e0f0a0c0d10ffda0008010100070000e9f85b92d3343d8c3f46692db95c16f568b99deaf31c4fffd9"),
+        ("3 x 3 of 3 components, predictor 4", (3, 3, 3), 16, 0, "ffc30011100003000303521100471100421100ffc4001700010101010000000000000000000000000e0f0d10ffda000c03520047004200040000e81f7c3e0515b399ca84159da2fc9d15336c717aea9fcd8e151c2a385470a8e151c2b2079c52b53bc385470a8e151c2a385470afffd9"),
+        ("12 bits, predictor 1", (4, 3, 1), 12, 0, "ffc3000b0c0003000401011100ffc4001700010101010000000000000000000000000c09070affda00080101000100003fff007e0b92199b6304eea1ab787aba008a2d13ffd9"),
+        ("8 bits, predictor 1, point transform 2", (4, 3, 1), 8, 2, "ffc3000b080003000401011100ffc4001800010003010000000000000000000000000600030504ffda00080101000100023ef30fb519db97e545043fffd9"),
+    ];
+
+    /// Another, with restart markers.
+    const RESTARTS: &str = "ffc3000b100003000401011100ffc4001900000203010000000000000000000000000e0f0a0c0d10ffdd00040004ffda0008010100010000e9f85b92d334ffd05ec5913c150d18de7fffd17a9c304019144d044fffd9";
+
+    fn sample(i: usize, bits: u32) -> u16 {
+        ((i * i * 977 + i * 31) % (1 << bits)) as u16
+    }
+
+    fn jpeg(hex: &str) -> Vec<u8> {
+        let bytes = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap());
+        [0xFF, 0xD8].into_iter().chain(bytes).collect()
+    }
+
+    /// Scans and DNGs of other programs: every predictor, fewer bits, a
+    /// point transform (the low bits dropped), as another encoder writes
+    /// them.
+    #[test]
+    fn files_of_another_encoder_are_read() {
+        for (what, (w, h, n), bits, shift, hex) in OTHERS {
+            let want = (0..w * h * n).map(|i| sample(i, bits) >> shift << shift).collect();
+            assert_eq!(decode(&jpeg(hex)), Ok((w, h, n, want)), "{what}");
+        }
+        assert_eq!(decode(&jpeg(RESTARTS)), Err("lossless JPEG with restart markers not supported"));
+    }
+
+    /// What the headers may ask and the decoder does not do is refused, not
+    /// decoded wrong nor a panic.
+    #[test]
+    fn headers_out_of_range_are_refused() {
+        let data: Vec<u16> = (0..12).map(|i| sample(i, 16)).collect();
+        let j = encode(&data, 4, 3, 1);
+        let at = |m: u8| j.windows(2).position(|b| b == [0xFF, m]).unwrap();
+        let (sof, dht, sos) = (at(0xC3), at(0xC4), at(0xDA));
+        let with = |i: usize, v: u8| {
+            let mut j = j.clone();
+            j[i] = v;
+            decode(&j)
+        };
+        const NOT: &str = "unsupported lossless JPEG";
+        const BAD: &str = "bad lossless JPEG";
+        assert_eq!(decode(b"II*\0"), Err("not a JPEG"));
+        assert_eq!(with(sof, 0), Err(BAD), "no marker");
+        assert_eq!([with(sof + 4, 1), with(sof + 4, 17)], [Err(NOT), Err(NOT)], "precision");
+        assert_eq!([with(sof + 6, 0), with(sof + 8, 0), with(sof + 9, 0)], [Err(NOT), Err(NOT), Err(NOT)], "height, width, components");
+        assert_eq!(with(sof + 11, 0x21), Err("subsampled lossless JPEG not supported"));
+        assert_eq!(with(dht + 4, 5), Err(BAD), "table 5");
+        assert_eq!(with(sos + 4, 2), Err("unsupported lossless JPEG scan"), "components of the scan");
+        assert_eq!(with(sos + 5, 7), Err(BAD), "a component the frame has not");
+        assert_eq!(with(sos + 6, 0x10), Err(BAD), "a table not given");
+        assert_eq!([with(sos + 7, 0), with(sos + 7, 8)], [Err(NOT), Err(NOT)], "predictor");
+        // A category past 16, in the table.
+        assert!(with(dht + 21, 17).is_err());
+    }
+
     #[test]
     fn codes_are_at_most_16_bits() {
-        // Fibonacci counts make the longest unlimited codes.
-        let mut freq = [0u64; 17];
-        let (mut a, mut b) = (1u64, 1u64);
-        for f in freq.iter_mut() {
-            *f = a;
-            (a, b) = (b, a + b);
-        }
+        // Each count twice the one before makes the longest unlimited codes
+        // (17 bits here, with the reserved symbol).
+        let freq: [u64; 17] = std::array::from_fn(|i| 1 << i);
         let (symbols, counts) = huffman(&freq);
+        assert!(counts[15] > 0, "{counts:?}");
         assert_eq!(symbols.len(), 17);
         assert_eq!(counts.iter().map(|&c| c as usize).sum::<usize>(), 17);
         // Kraft: the codes fit, with the all-ones code left free.

@@ -31,6 +31,9 @@ PLENKA_TRACE=1 target/release/plenka info      # print every USB exchange
 - **Formatting:** do not run `cargo fmt` on whole crates. The code is
   not rustfmt-formatted, and it would reformat unrelated files; format
   only what you touch, by hand.
+- **Test speed:** `[profile.dev]` is at `opt-level = 1` for every crate:
+  unoptimized, the suite takes ten times longer and the interface's tests
+  miss their limits. Optimizing our crates alone gains far less.
 - **Hardware:** commands that open the scanner (`info`, `scan`,
   `scan-frames`, `dev …`) need it plugged in and free. Only one program
   can hold it: VueScan or a user's running plenka make it busy.
@@ -750,7 +753,9 @@ tests, VueScan comparisons). Only the READMEs, `filetable.py`,
   run's page, HTML report as its artifact, `--fail-under-lines 95`; raise
   the floor and the README's badge together) and `cargo package --workspace`.
   Measure as CI does: `cargo llvm-cov clean --workspace` first (old
-  profiles inflate the count), and in a worktree without `captures/` (CI
+  profiles inflate the count), then `RAYON_NUM_THREADS=1 cargo llvm-cov
+  nextest --workspace --no-report` (threads sharing the counters made it up
+  to 60 times slower) and `cargo llvm-cov report`, in a worktree without `captures/` (CI
   has none: the sample-roll tests skip there).
 - **Detection check:** `detection_on_the_sample_rolls_is_unchanged`
   (`scanning.rs`) runs frame detection on each roll's preview and

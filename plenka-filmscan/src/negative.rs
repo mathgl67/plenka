@@ -1147,6 +1147,9 @@ mod tests {
         // Repeated percentiles make no knot; the reference is unchanged.
         let c = fade_curves(&[vec![1.0, 1.0, 2.0], vec![0.5, 1.0, 3.0]], 1, 1.0);
         assert_eq!(c, vec![vec![(1.0, 0.5), (2.0, 3.0)], vec![]]);
+        // Nor does a percentile the reference repeats: the curve rises.
+        let c = fade_curves(&[vec![1.0, 2.0, 3.0], vec![0.5, 0.5, 2.0]], 1, 1.0);
+        assert_eq!(c[0], vec![(1.0, 0.5), (3.0, 2.0)]);
         assert_eq!(fade_curves(&[vec![1.0, 2.0], vec![0.0, 4.0]], 1, 0.5)[0], vec![(1.0, 0.5), (2.0, 3.0)]);
     }
 

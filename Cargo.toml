@@ -20,3 +20,11 @@ thiserror = "2"
 clap = { version = "4", features = ["derive"] }
 nusb = "0.2"
 rayon = "1"
+
+# The tests convert pictures: unoptimized they take ten times longer (and
+# the interface's miss their time limits). Debug assertions and overflow
+# checks stay on. For every crate, dependencies included: optimizing ours
+# alone gains far less. Set here and not in profile.test, so that
+# `cargo build` and `cargo test` share what they compile.
+[profile.dev]
+opt-level = 1

@@ -58,7 +58,6 @@ fn holder(x: u32, y: u32, c: usize) -> f32 {
     BASE[c] * 10f32.powf(-(0.2 + 0.8 * t))
 }
 
-/// An RGB 16-bit image of the holder at pixels `x0.., y0..`, 100 dpi.
 /// The holder's preview `w` x `h` at `k` times 100 dpi, each pixel of the
 /// 100 dpi holder as `k` x `k`.
 pub fn holder_preview(k: u32, w: u32, h: u32) -> Image {
@@ -73,6 +72,7 @@ pub fn holder_preview(k: u32, w: u32, h: u32) -> Image {
     Image { width: w, height: h, color: ColorFormat::Rgb48, resolution: 100 * k, data }
 }
 
+/// An RGB 16-bit image of the holder at pixels `x0.., y0..`, 100 dpi.
 pub fn holder_image(x0: u32, y0: u32, w: u32, h: u32) -> Image {
     let mut data = Vec::new();
     for y in y0..y0 + h {

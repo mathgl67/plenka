@@ -568,6 +568,14 @@ mod tests {
         // One frame or none with both edges: no size.
         assert_eq!(picture_size(&roll[2..]), (None, None));
         assert_eq!(roll[2].rect(), Rect { x: 10, y: 25, width: 190, height: 115 });
+        // Two frames whose edges were found on the picture itself give the
+        // size, against more placed by the levels; one alone does not.
+        let mut roll = vec![b([Some(20); 4]), b([Some(20); 4]), b([Some(10); 4]), b([Some(10); 4]), b([Some(10); 4])];
+        let width = |r: &[Borders]| (picture_size(r).0.unwrap() * 300.0 / 25.4).round();
+        roll[0].at_edge = [true; 4];
+        assert_eq!(width(&roll), 180.0);
+        roll[1].at_edge = [true; 4];
+        assert_eq!(width(&roll), 160.0);
     }
 
     #[test]

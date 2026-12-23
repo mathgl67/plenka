@@ -36,7 +36,7 @@ jobs:
   # the README's badge states the floor. main.rs files are left out (command
   # line and window wiring), and so is nothing else: the USB code that needs
   # a scanner counts, uncovered. One test run (--no-report), then views of
-  # its profiles (--no-run: nothing runs again).
+  # its profiles (report: nothing runs again).
   coverage:
     name: coverage
     runs-on: ubuntu-latest
@@ -46,31 +46,38 @@ jobs:
         with:
           components: llvm-tools-preview
       - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@cargo-llvm-cov
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov,cargo-nextest
       # Left out: the binaries' main and the graphics card's kernels (no
       # card on the runner).
       - name: Files left out of the count
         run: echo 'IGNORED=src/main\.rs|plenka-filmscan/src/gpu/' >> "$GITHUB_ENV"
+      # Threads that count the same lines slow each other down (the tests
+      # took up to 60 times longer): one process per test (nextest), one
+      # rayon thread in each. The test job runs them in parallel.
       - name: Test with coverage
-        run: cargo llvm-cov --locked --workspace --no-report
+        env:
+          RAYON_NUM_THREADS: 1
+        run: cargo llvm-cov nextest --locked --workspace --no-report --no-fail-fast
       - name: Coverage reports
         run: |
-          cargo llvm-cov --no-run --workspace --lcov --output-path lcov.info \
+          cargo llvm-cov report --lcov --output-path lcov.info \
             --ignore-filename-regex "$IGNORED"
-          cargo llvm-cov --no-run --workspace --html \
+          cargo llvm-cov report --html \
             --ignore-filename-regex "$IGNORED"
           {
             echo '## Coverage'
             echo
             echo '```text'
-            cargo llvm-cov --no-run --workspace --summary-only \
+            cargo llvm-cov report --summary-only \
               --ignore-filename-regex "$IGNORED"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       # The Lines column, not Regions (printed first).
       - name: Coverage floor
         run: >
-          cargo llvm-cov --no-run --workspace --summary-only
+          cargo llvm-cov report --summary-only
           --ignore-filename-regex "$IGNORED"
           --fail-under-lines 95
       # Also when the floor is missed: that report says which file lost lines.

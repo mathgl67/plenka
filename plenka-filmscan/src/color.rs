@@ -165,6 +165,10 @@ mod tests {
         assert!(p[0][0].abs() < 1e-6 && p[2][0] > p[1][0] && p[1][0] > 0.0);
         // Colors in gamut are untouched.
         assert_eq!([p[0][1], p[0][2], p[1][1], p[2][2]], [before[0][1], before[0][2], before[1][1], before[2][2]]);
+        // A luminance of 0 or less has no color to keep: black.
+        let mut p = vec![vec![-0.5f32], vec![0.1], vec![0.2]];
+        into_gamut(&mut p, Space::Srgb);
+        assert_eq!(p, [[0.0], [0.0], [0.0]]);
     }
 
     #[test]

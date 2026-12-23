@@ -228,6 +228,24 @@ mod tests {
         }
     }
 
+    /// Detail under the threshold is left, above twice it is sharpened in
+    /// full, in proportion between; the radius is in µm on the film.
+    #[test]
+    fn the_threshold_comes_in_gradually() {
+        let (w, h, at) = (21, 21, 10 * 21 + 10);
+        let mut dot = vec![0.4f32; w * h];
+        dot[at] = 0.5;
+        // 2540 dpi: 10 µm a pixel.
+        assert_eq!([sigma_of(2540.0, 20.0), sigma_of(300.0, 10.0)], [2.0, 0.3]);
+        let detail = dot[at] - blur(&dot, w, h, 2.0)[at];
+        for (times, kept) in [(0.8, 0.0), (1.0, 0.0), (1.5, 0.5), (2.0, 1.0), (4.0, 1.0)] {
+            let mut p = [dot.clone()];
+            unsharp(&mut p, w, h, 2540.0, 0.8, 20.0, detail / times);
+            let added = p[0][at] - dot[at];
+            assert!((added - 0.8 * detail * kept).abs() < 1e-5, "{times} times the threshold: {added}");
+        }
+    }
+
     /// A soft vertical edge from 0.3 to 0.7 around x = 20, 40 x 10.
     fn edge() -> Vec<f32> {
         (0..400).map(|i| 0.3 + 0.4 / (1.0 + (-((i % 40) as f32 - 19.5)).exp())).collect()

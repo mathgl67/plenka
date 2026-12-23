@@ -22,24 +22,37 @@ fn harness_sized(dir: PathBuf, render: bool, size: egui::Vec2) -> Harness<'stati
     b.build_eframe(move |cc| App::new(cc, Some(dir)))
 }
 
-/// Step until every frame shows the newest render of the roll, and the
-/// frame view its frame at full size.
 /// `path` with the system's separator, as the interface shows paths.
 fn sep(path: &str) -> String {
     path.replace('/', std::path::MAIN_SEPARATOR_STR)
 }
 
-fn settle(h: &mut Harness<'_, App>) {
-    // Up to 2 minutes: a real roll (`PLENKA_GUI_ROLL`) takes a while.
+/// Step until `done`, the work running meanwhile; false after 6000 steps,
+/// 2 minutes at least: a real roll (`PLENKA_GUI_ROLL`) takes a while.
+/// Steps and not a time limit: on a loaded machine or in an instrumented
+/// build the steps slow down with the work.
+fn stepped_until(h: &mut Harness<'_, App>, done: impl Fn(&Harness<'_, App>) -> bool) -> bool {
     for _ in 0..6000 {
         h.step();
-        let a = h.state();
-        let detail = a.view.asked.is_none() && a.view.uploading.is_none() && a.detail_wanted(&h.ctx).is_none();
-        if !a.frames.is_empty() && a.measuring() == 0 && !a.busy() && a.work.analysis.is_some() && detail {
-            h.step();
-            return;
+        if done(h) {
+            return true;
         }
         std::thread::sleep(Duration::from_millis(20));
+    }
+    false
+}
+
+/// Step until every frame shows the newest render of the roll, and the
+/// frame view its frame at full size.
+fn settle(h: &mut Harness<'_, App>) {
+    let settled = stepped_until(h, |h| {
+        let a = h.state();
+        let detail = a.view.asked.is_none() && a.view.uploading.is_none() && a.detail_wanted(&h.ctx).is_none();
+        !a.frames.is_empty() && a.measuring() == 0 && !a.busy() && a.work.analysis.is_some() && detail
+    });
+    if settled {
+        h.step();
+        return;
     }
     let a = h.state();
     let shown: Vec<u64> = a.frames.iter().map(|f| f.shown).collect();
@@ -85,7 +98,11 @@ fn a_frame_gets_its_own_exposure() {
 fn the_measuring_stopped_then_recomputed() {
     let d = synthetic_roll("stopped", 3);
     let mut h = harness(d.clone(), false);
-    // Before any result is received: every frame is left.
+    // Asked again and stopped at once, without a step between: the first
+    // measuring may have given frames already, none of this one's is
+    // received, so every frame is left.
+    let ctx = h.ctx.clone();
+    h.state_mut().recompute(&ctx);
     h.state_mut().stop_work();
     h.run_steps(5);
     let a = h.state();
@@ -97,6 +114,32 @@ fn the_measuring_stopped_then_recomputed() {
     h.get_by_label("Recompute").click();
     settle(&mut h);
     assert!(h.state().frames.iter().all(|f| !f.stopped && f.texture.is_some()));
+}
+
+/// Stop while previews are to be rendered: those shown stay, nothing is
+/// left to wait for, and the next change renders them all again.
+#[test]
+fn the_previews_stopped_then_rendered_by_the_next_change() {
+    let d = synthetic_roll("previews-stopped", 3);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let shown = |h: &Harness<'_, App>| h.state().frames.iter().map(|f| f.shown).collect::<Vec<_>>();
+    let before = shown(&h);
+    let contrast = |h: &mut Harness<'_, App>, v: f64| {
+        h.state_mut().set(None, "contrast", Some(toml::Value::Float(v)));
+        h.state_mut().changed(None);
+    };
+    contrast(&mut h, 0.3);
+    assert!(h.state().busy());
+    h.state_mut().stop_work();
+    assert!(!h.state().busy() && !h.state().working());
+    assert!(h.state().log.iter().any(|l| l == "Previews stopped"), "{:?}", h.state().log);
+    h.run_steps(5);
+    assert!(!h.state().busy());
+    assert_eq!(shown(&h), before);
+    contrast(&mut h, 0.5);
+    settle(&mut h);
+    assert!(shown(&h).iter().zip(&before).all(|(now, before)| now > before), "{before:?} {:?}", shown(&h));
 }
 
 /// A value moved without its tick first: the move makes it the frame's
@@ -705,16 +748,10 @@ fn the_roll_s_information() {
     assert!(text.contains("[frames.2]\nnote = \"The river\""), "{text}");
 }
 
-/// Step until `done`, the work running meanwhile (a minute at most: an
-/// instrumented build on a loaded machine is slow).
+/// Step until `done`, or fail saying `what` did not come.
 fn wait(h: &mut Harness<'_, App>, what: &str, done: impl Fn(&App) -> bool) {
-    let end = std::time::Instant::now() + Duration::from_secs(60);
-    while std::time::Instant::now() < end {
-        h.step();
-        if done(h.state()) {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(20));
+    if stepped_until(h, |h| done(h.state())) {
+        return;
     }
     panic!("{what}: {:?} {:?}", h.state().scan.status, h.state().log);
 }
@@ -2927,15 +2964,8 @@ fn more_keys_of_the_roll_screen() {
 
 /// Step until the ring's six variants are rendered.
 fn ring_rendered(h: &mut Harness<'_, App>) {
-    for _ in 0..3000 {
-        h.step();
-        if h.state().view.ring.ready() {
-            h.step();
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    panic!("the ring's variants did not come: {:?}", h.state().log);
+    wait(h, "the ring's variants", |a| a.view.ring.ready());
+    h.step();
 }
 
 /// The ring-around: a click on a variant takes its color, the roll's or
