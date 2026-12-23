@@ -479,7 +479,8 @@ fn export_by_recipes_with_a_contact_sheet() {
     // Emptied, then written again.
     h.get_by_label("Export positives").click();
     h.run_steps(4);
-    h.get_by_label("Empty and export").click();
+    h.get_by_label("tiff: 4 files");
+    h.get_by_label("Move to trash and export").click();
     wait(&mut h, "the export", |a| a.export.as_ref().is_some_and(|e| e.done.is_some()));
     assert_eq!(h.state().export.as_ref().unwrap().done, Some(Ok(())));
     assert!(!d.join("tiff/old.tiff").exists() && d.join("tiff/2026-06_01.tiff").exists() && d.join("r-01.tiff").exists());

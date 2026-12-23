@@ -141,11 +141,21 @@ pub fn export_folders(dir: &Path, recipes: &[&Recipe]) -> Vec<PathBuf> {
 /// export's.
 const ROLL_FILES: [&str; 3] = [crate::settings_file::FILE_NAME, crate::roll::FILE_NAME, ".plenka"];
 
+/// How many files `folder` holds, those of its folders too.
+pub fn files_in(folder: &Path) -> usize {
+    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    entries.map(|e| if e.file_type().is_ok_and(|t| t.is_dir()) { files_in(&e.path()) } else { 1 }).sum()
+}
+
+/// What takes a folder and all it holds away: to the system's trash, in
+/// the interface.
+pub type Discard<'a> = &'a dyn Fn(&Path) -> std::result::Result<(), String>;
+
 /// Empty `folders`, export folders of the roll in `dir`, before an export
-/// writes into them again: each one emptied, with the number of files
-/// removed (one inside another goes with it). Each is checked first
-/// ([`to_clear`]): when one is refused, nothing is removed.
-pub fn clear_folders(dir: &Path, folders: &[PathBuf], scans: &[PathBuf]) -> Result<Vec<(PathBuf, usize)>> {
+/// writes into them again: each one given to `discard` and made anew, with
+/// the number of files it held (one inside another goes with it). Each is
+/// checked first ([`to_clear`]): when one is refused, nothing is removed.
+pub fn clear_folders(dir: &Path, folders: &[PathBuf], scans: &[PathBuf], discard: Discard<'_>) -> Result<Vec<(PathBuf, usize)>> {
     let checked: Vec<(PathBuf, usize)> = folders.iter().map(|f| to_clear(dir, f, scans)).collect::<Result<_>>()?;
     let mut emptied = Vec::new();
     for (i, (folder, (target, files))) in folders.iter().zip(&checked).enumerate() {
@@ -153,7 +163,7 @@ pub fn clear_folders(dir: &Path, folders: &[PathBuf], scans: &[PathBuf]) -> Resu
         if checked.iter().enumerate().any(|(k, (t, _))| target.starts_with(t) && (t != target || k < i)) {
             continue;
         }
-        std::fs::remove_dir_all(target).with_context(|| format!("emptying {}", folder.display()))?;
+        discard(target).map_err(|e| anyhow::anyhow!("{}: not moved to the trash ({e}); empty it yourself to export again", folder.display()))?;
         std::fs::create_dir_all(target).with_context(|| folder.display().to_string())?;
         emptied.push((folder.clone(), *files));
     }

@@ -1415,6 +1415,11 @@ fn orientation_on_the_sample_rolls() {
     eprintln!("all: {right}/{total}");
 }
 
+/// A folder removed, the user's trash left alone.
+fn remove(p: &Path) -> std::result::Result<(), String> {
+    std::fs::remove_dir_all(p).map_err(|e| e.to_string())
+}
+
 #[test]
 fn export_folders_are_emptied_only_inside_the_roll() {
     let d = tmp_dir("clear-folder");
@@ -1431,7 +1436,11 @@ fn export_folders_are_emptied_only_inside_the_roll() {
     // Only those that hold something: an empty or absent folder is not asked about.
     assert_eq!(export_folders(&roll, &[&jpeg, &tiff, &dng]), [roll.join("jpeg")]);
     let scans = [roll.join("01.tiff")];
-    let clear = |f: &[PathBuf], scans: &[PathBuf]| clear_folders(&roll, f, scans);
+    let clear = |f: &[PathBuf], scans: &[PathBuf]| clear_folders(&roll, f, scans, &remove);
+    assert_eq!((files_in(&roll.join("jpeg")), files_in(&roll.join("tiff")), files_in(&roll.join("dng"))), (2, 0, 0));
+    // No trash there: told, nothing lost.
+    let err = clear_folders(&roll, &[roll.join("jpeg")], &scans, &|_| Err("no trash".into())).unwrap_err().to_string();
+    assert!(err.contains("no trash") && files_in(&roll.join("jpeg")) == 2, "{err}");
     assert_eq!(clear(&[roll.join("jpeg")], &scans).unwrap(), [(roll.join("jpeg"), 2)]);
     assert!(roll.join("jpeg").is_dir() && std::fs::read_dir(roll.join("jpeg")).unwrap().next().is_none());
     // Refused, nothing removed: the roll itself, a folder out of it, one
@@ -1477,7 +1486,7 @@ fn an_export_that_cannot_start_leaves_the_one_before() {
         mask: None,
         args: None,
     };
-    let export = |f: RollFrame| export_roll::<Measured>(&[f], None, (&d, &folders), &a, &Stderr);
+    let export = |f: RollFrame| export_roll::<Measured>(&[f], None, (&d, &folders, &remove), &a, &Stderr);
     let gone = Signature { image: Some(d.join("gone.png")), ..Signature::new("gone") };
     let e = format!("{:#}", export(frame(&scan, Some(gone))).unwrap_err());
     assert!(e.contains("gone.png") && old.exists(), "{e}");

@@ -851,7 +851,7 @@ pub fn render(job: RenderJob, current: Arc<AtomicU64>, cache: Arc<AnalysisCache>
 /// skipped).
 pub fn export(frames: Vec<RollFrame>, measured: Option<Vec<Arc<Measured>>>, a: ConvertArgs, clear: Vec<PathBuf>, dir: PathBuf, to: ToApp) {
     std::thread::spawn(move || {
-        let result = guarded(|| convert::export_roll(&frames, measured.as_deref(), (&dir, &clear), &a, &to));
+        let result = guarded(|| convert::export_roll(&frames, measured.as_deref(), (&dir, &clear, &crate::app::discard), &a, &to));
         to.send(Msg::ExportDone(result.map_err(|e| format!("{e:#}"))));
     });
 }

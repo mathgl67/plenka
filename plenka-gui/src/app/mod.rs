@@ -38,6 +38,7 @@ mod support;
 mod tests;
 mod views;
 
+pub(crate) use delete::discard;
 use crate::i18n::{self, tr};
 use crate::scan::ScanScreen;
 use crate::work::{self, Which};
@@ -179,7 +180,7 @@ pub struct App {
     export: Option<Export>,
     /// The export folders that already hold files, asked about before an
     /// export empties them.
-    replace: Option<Vec<PathBuf>>,
+    replace: Option<Vec<(PathBuf, usize)>>,
     /// The Export tab exports the selected frames only.
     export_part: bool,
     /// The Settings tab's state: whose settings, the active one, texts
@@ -424,13 +425,14 @@ impl App {
         let mut answer = None;
         let modal = egui::Modal::new(egui::Id::unique("replace-export")).show(ctx, |ui| {
             ui.heading(tr!("Replace the export?"));
-            ui.label(tr!("These folders already hold files. They will be emptied, then the positives written again:"));
-            for f in folders {
-                ui.monospace(f.strip_prefix(&dir).unwrap_or(f).display().to_string());
+            ui.label(tr!("These folders already hold files. They go to the trash, all they hold with them, then the positives are written again:"));
+            for (f, n) in folders {
+                let name = f.strip_prefix(&dir).unwrap_or(f).display();
+                ui.monospace(if *n == 1 { tr!("{}: 1 file", name) } else { tr!("{}: {} files", name, n) });
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if ui.button(tr!("Empty and export")).clicked() {
+                if ui.button(tr!("Move to trash and export")).clicked() {
                     answer = Some(true);
                 }
                 if ui.button(tr!("Cancel")).clicked() {
@@ -442,7 +444,7 @@ impl App {
             answer = Some(false);
         }
         if let Some(yes) = answer {
-            let folders = self.replace.take().unwrap_or_default();
+            let folders = self.replace.take().unwrap_or_default().into_iter().map(|f| f.0).collect();
             if yes {
                 self.start_export(ctx, folders, None);
             }

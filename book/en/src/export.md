@@ -31,11 +31,13 @@ frames, and a version of the settings is kept in the
 [history](history.md#earlier-versions).
 
 When a recipe's folder already holds files (an earlier export), **Export
-positives** asks first: **Empty and export** empties these folders, then
+positives** asks first: **Move to trash and export** sends these
+folders to the system's trash, with all they hold (your own files too), then
 writes the positives, so that no file of the earlier export is left among
 the new ones (a frame removed since, a former name); **Cancel** leaves
 everything as it is. A folder holding the roll's scans or its
-`plenka.toml` is never emptied: the export stops and the report says why.
+`plenka.toml` is never emptied: the export stops and the report says why. So it does
+where there is no trash (some network drives): empty the folder yourself.
 
 ## Some frames only
 

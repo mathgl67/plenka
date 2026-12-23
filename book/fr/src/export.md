@@ -33,12 +33,14 @@ fichiers et les vues poussiéreuses, et une version des réglages est gardée
 dans l'[historique](history.md#les-versions-précédentes).
 
 Quand le dossier d'une recette contient déjà des fichiers (un export
-précédent), **Exporter les positifs** demande d'abord : **Vider et
-exporter** vide ces dossiers, puis écrit les positifs, si bien qu'aucun
+précédent), **Exporter les positifs** demande d'abord : **Mettre à
+la corbeille et exporter** envoie ces dossiers à la corbeille du système,
+avec tout ce qu'ils contiennent (vos fichiers aussi), puis écrit les positifs, si bien qu'aucun
 fichier de l'export précédent ne reste parmi les nouveaux (une vue retirée
 depuis, un ancien nom) ; **Annuler** laisse tout tel quel. Un dossier qui
 contient les scans du rouleau ou son `plenka.toml` n'est jamais vidé :
-l'export s'arrête et le rapport dit pourquoi.
+l'export s'arrête et le rapport dit pourquoi. De même là où il n'y a pas de
+corbeille (certains disques réseau) : videz le dossier vous-même.
 
 ## Quelques vues seulement
 

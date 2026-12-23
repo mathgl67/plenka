@@ -88,16 +88,16 @@ pub fn convert_roll_measured<M: std::borrow::Borrow<Measured>>(frames: &[RollFra
 }
 
 /// [`convert_roll_measured`] for the interface's export: the folders
-/// `clear` of the roll in `dir` are emptied first, but only once all that
+/// `clear` of the roll in `dir` are emptied first (`discard`), but only once all that
 /// can stop the conversion before its work was checked, so that a mistake
 /// in the roll's information or a signature missing does not cost the
 /// positives of the export before.
-pub fn export_roll<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measured: Option<&[M]>, (dir, clear): (&Path, &[PathBuf]), a: &ConvertArgs, r: &dyn Report) -> Result<Vec<Option<Dirt>>> {
+pub fn export_roll<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measured: Option<&[M]>, (dir, clear, discard): (&Path, &[PathBuf], Discard<'_>), a: &ConvertArgs, r: &dyn Report) -> Result<Vec<Option<Dirt>>> {
     let ready = ready(frames, measured, a)?;
     check(r)?;
     let scans: Vec<PathBuf> = frames.iter().flat_map(|f| std::iter::once(&f.input).chain(&f.ir)).cloned().collect();
-    for (folder, n) in clear_folders(dir, clear, &scans)? {
-        r.line(format!("Emptied {}: {n} files removed", folder.strip_prefix(dir).unwrap_or(&folder).display()));
+    for (folder, n) in clear_folders(dir, clear, &scans, discard)? {
+        r.line(format!("Emptied {}: {n} files moved to the trash", folder.strip_prefix(dir).unwrap_or(&folder).display()));
     }
     convert_ready(frames, measured, ready, a, r)
 }

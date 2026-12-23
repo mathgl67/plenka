@@ -253,7 +253,7 @@ impl App {
         if folders.is_empty() {
             self.start_export(ctx, folders, None);
         } else {
-            self.replace = Some(folders);
+            self.replace = Some(folders.into_iter().map(|f| (f.clone(), plenka_roll::convert::files_in(&f))).collect());
         }
     }
 

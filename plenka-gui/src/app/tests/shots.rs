@@ -210,7 +210,7 @@ fn shots() {
     h.state_mut().perf.open = false;
     // Asked before an export empties the folders of an earlier one.
     let roll_dir = h.state().dir.clone().unwrap();
-    h.state_mut().replace = Some(vec![roll_dir.join("tiff"), roll_dir.join("jpeg-1920")]);
+    h.state_mut().replace = Some(vec![(roll_dir.join("tiff"), 36), (roll_dir.join("jpeg-1920"), 36)]);
     h.run_steps(4);
     shot(&mut h, "replace");
     h.state_mut().replace = None;

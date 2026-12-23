@@ -14,9 +14,9 @@ use std::path::{Path, PathBuf};
 
 /// Send `path` to the system's trash; the tests remove it instead, the
 /// user's trash left alone.
-fn discard(path: &Path) -> Result<(), String> {
+pub(crate) fn discard(path: &Path) -> Result<(), String> {
     if cfg!(test) {
-        std::fs::remove_file(path).map_err(|e| e.to_string())
+        if path.is_dir() { std::fs::remove_dir_all(path) } else { std::fs::remove_file(path) }.map_err(|e| e.to_string())
     } else {
         trash::delete(path).map_err(|e| e.to_string())
     }
