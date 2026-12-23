@@ -1,0 +1,512 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
+//! The roll open: measured and rendered, its files saved, its history, the
+//! top bar.
+
+use super::*;
+
+/// Stop: the frames not measured yet are left so (no spinner forever, the
+/// export not on their measurements), and Recompute measures them.
+#[test]
+fn the_measuring_stopped_then_recomputed() {
+    let d = synthetic_roll("stopped", 3);
+    let mut h = harness(d.clone(), false);
+    // Asked again and stopped at once, without a step between: the first
+    // measuring may have given frames already, none of this one's is
+    // received, so every frame is left.
+    let ctx = h.ctx.clone();
+    h.state_mut().recompute(&ctx);
+    h.state_mut().stop_work();
+    h.run_steps(5);
+    let a = h.state();
+    assert!(a.frames.iter().all(|f| f.stopped && f.measured.is_none()));
+    assert_eq!(a.measuring(), 0);
+    assert!(!a.working());
+    assert!(h.query_by_label("Stop").is_none());
+    assert!(a.log.iter().any(|l| l == "Measuring stopped: 3 frames left"), "{:?}", a.log);
+    h.get_by_label("Recompute").click();
+    settle(&mut h);
+    assert!(h.state().frames.iter().all(|f| !f.stopped && f.texture.is_some()));
+}
+
+/// Stop while previews are to be rendered: those shown stay, nothing is
+/// left to wait for, and the next change renders them all again.
+#[test]
+fn the_previews_stopped_then_rendered_by_the_next_change() {
+    let d = synthetic_roll("previews-stopped", 3);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let shown = |h: &Harness<'_, App>| h.state().frames.iter().map(|f| f.shown).collect::<Vec<_>>();
+    let before = shown(&h);
+    let contrast = |h: &mut Harness<'_, App>, v: f64| {
+        h.state_mut().set(None, "contrast", Some(toml::Value::Float(v)));
+        h.state_mut().changed(None);
+    };
+    contrast(&mut h, 0.3);
+    assert!(h.state().busy());
+    h.state_mut().stop_work();
+    assert!(!h.state().busy() && !h.state().working());
+    assert!(h.state().log.iter().any(|l| l == "Previews stopped"), "{:?}", h.state().log);
+    h.run_steps(5);
+    assert!(!h.state().busy());
+    assert_eq!(shown(&h), before);
+    contrast(&mut h, 0.5);
+    settle(&mut h);
+    assert!(shown(&h).iter().zip(&before).all(|(now, before)| now > before), "{before:?} {:?}", shown(&h));
+}
+
+#[test]
+fn recent_rolls() {
+    let mut recent = Vec::new();
+    for n in 0..12 {
+        remember(&mut recent, Path::new(&format!("/nowhere/{n}")));
+    }
+    remember(&mut recent, Path::new("/nowhere/5"));
+    let names: Vec<_> = recent.iter().map(|d| d.file_name().unwrap().to_string_lossy().into_owned()).collect();
+    assert_eq!(names, ["5", "11", "10", "9", "8", "7", "6", "4", "3", "2"]);
+    // Without Windows' verbatim prefix before a drive; a network path keeps it.
+    let drive = if cfg!(windows) { r"C:\rolls\a" } else { r"\\?\C:\rolls\a" };
+    assert_eq!(plain(PathBuf::from(r"\\?\C:\rolls\a")), PathBuf::from(drive));
+    assert_eq!(plain(PathBuf::from(r"\\?\UNC\host\rolls")), PathBuf::from(r"\\?\UNC\host\rolls"));
+    assert_eq!(plain(PathBuf::from("/var/rolls")), PathBuf::from("/var/rolls"));
+}
+
+#[test]
+fn the_roll_s_information() {
+    let d = synthetic_roll("info", 3);
+    std::fs::write(d.join("roll.toml"), "# kept\nfilm = \"Portra 400\"   # box speed\n").unwrap();
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.get_by_label("Information").click();
+    h.run_steps(2);
+    assert_eq!(h.state().tab, Tab::Information);
+    // The field's last of that name: the frame's under the roll's.
+    let type_in = |h: &mut Harness<'_, App>, field: &str, text: &str| {
+        h.get_all_by_label(field).last().unwrap().scroll_to_me();
+        h.run_steps(4);
+        h.get_all_by_label(field).last().unwrap().click();
+        h.run_steps(2);
+        h.get_all_by_label(field).last().unwrap().type_text(text);
+        h.run_steps(2);
+    };
+    type_in(&mut h, "Camera", "Pentax 645 ");
+    // What was typed stays as typed while typing; it is stored trimmed.
+    assert_eq!(h.state().info.typing.as_ref().map(|t| t.2.as_str()), Some("Pentax 645 "));
+    type_in(&mut h, "Lenses", "75 mm, 45 mm");
+    h.state_mut().select(1);
+    h.run_steps(2);
+    type_in(&mut h, "Note", "The river");
+    h.state_mut().save();
+    let text = std::fs::read_to_string(d.join("roll.toml")).unwrap();
+    assert!(text.starts_with("# kept\nfilm = \"Portra 400\"   # box speed\ncamera = \"Pentax 645\"\nlenses = [\"75 mm\", \"45 mm\"]\n"), "{text}");
+    assert!(text.contains("[frames.2]\nnote = \"The river\""), "{text}");
+}
+
+/// The report for support, from the "?" menu: written with the interface's
+/// lines and the Scan screen's error, or its failure told.
+#[test]
+fn the_report_for_support() {
+    let d = synthetic_roll("support", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.get_by_label("?").click();
+    h.run_steps(2);
+    h.get_by_label("Report for support…");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    let ask: crate::work::Asker = |said, _| format!("{} lines\n{}", said.len(), said.join("\n"));
+    h.state_mut().scan.status = Some(Err("the scanner refuses the FS commands".into()));
+    let (file, ctx) = (d.join("report.txt"), h.ctx.clone());
+    h.state_mut().write_support(&ctx, file.clone(), ask);
+    assert!(h.state().supporting);
+    wait(&mut h, "the report", |a| !a.supporting);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("1 frames") && text.contains("Scan screen: the scanner refuses the FS commands"), "{text}");
+    assert!(h.state().toast.as_ref().unwrap().0.starts_with("Report written: "));
+    h.state_mut().write_support(&ctx, d.join("none/report.txt"), ask);
+    wait(&mut h, "the failure", |a| !a.supporting);
+    assert!(h.state().errors.last().unwrap().contains("report.txt: "));
+}
+
+/// A change is saved without a click; a snapshot restored brings its
+/// settings back (the state before kept as a version too); undo and redo
+/// go back and forth.
+#[test]
+fn the_theme_is_toggled_and_kept() {
+    let d = synthetic_roll("theme", 1);
+    let mut h = harness(d.clone(), false);
+    h.run_steps(2);
+    let start = h.ctx.theme();
+    let (to, label) = match start {
+        egui::Theme::Dark => (egui::Theme::Light, "Light theme"),
+        egui::Theme::Light => (egui::Theme::Dark, "Dark theme"),
+    };
+    h.get_by_label(label).click();
+    h.run_steps(2);
+    assert_eq!(h.ctx.theme(), to);
+    assert_eq!(h.state().theme, to.into());
+}
+
+#[test]
+fn settings_are_saved_kept_and_restored() {
+    let d = synthetic_roll("history", 2);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1400.0));
+    h.state_mut().saving.autosave_delay = Duration::ZERO;
+    settle(&mut h);
+    let on_disk = || SettingsFile::load(&d.join(FILE_NAME)).unwrap().roll.get("exposure").and_then(|v| v.as_float());
+    let exposure = || By::new().role(Role::Slider).label("Exposure");
+    h.get_all(exposure()).next().unwrap().set_value_accesskit(1.5);
+    h.run_steps(3);
+    assert_eq!(on_disk(), Some(1.5));
+    h.get_by_label("saved");
+    let dir = d.clone();
+    h.state_mut().snapshot(&dir, true, "bright");
+    h.get_all(exposure()).next().unwrap().set_value_accesskit(2.0);
+    h.run_steps(3);
+    assert_eq!(on_disk(), Some(2.0));
+    // Restored: the version named, the state before kept automatically.
+    let versions = plenka_roll::history::list(&d);
+    assert_eq!(versions.iter().map(|v| v.label.as_str()).collect::<Vec<_>>(), ["bright", "opened"]);
+    let ctx = h.ctx.clone();
+    h.state_mut().restore(&ctx, &versions[0]);
+    h.run_steps(2);
+    assert_eq!(on_disk(), Some(1.5));
+    assert_eq!(plenka_roll::history::list(&d)[0].label, "before restore");
+    settle(&mut h);
+    // Undo the restore (with the keys), redo it.
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(2);
+    assert_eq!(on_disk(), Some(2.0));
+    assert_eq!(h.state().settings.roll.get("exposure").and_then(|v| v.as_float()), Some(2.0));
+    h.state_mut().redo(&ctx);
+    h.run_steps(2);
+    assert_eq!(on_disk(), Some(1.5));
+    // Undone to the start: the file as it was opened.
+    while !h.state().saving.undo.is_empty() {
+        h.state_mut().undo(&ctx);
+    }
+    h.run_steps(2);
+    assert_eq!(on_disk(), None);
+    assert_eq!(std::fs::read_to_string(d.join(FILE_NAME)).unwrap(), "crop = \"none\"\nrotate = \"0\"\n");
+    settle(&mut h);
+}
+
+/// Recompute measures every frame again, and takes a scan that came in
+/// the folder.
+#[test]
+fn recompute_measures_the_roll_again() {
+    let d = synthetic_roll("recompute", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let round = h.state().work.measure_round;
+    std::fs::copy(d.join("r-01.tiff"), d.join("r-03.tiff")).unwrap();
+    h.get_by_role_and_label(Role::Button, "Recompute").click();
+    h.run_steps(2);
+    assert!(h.state().work.measure_round > round);
+    assert_eq!(h.state().frames.len(), 3);
+    settle(&mut h);
+    let a = h.state();
+    assert!(a.frames.iter().all(|f| f.measured.is_some() && f.texture.is_some()));
+    assert_eq!(a.frames.iter().map(|f| f.number).collect::<Vec<_>>(), [1, 2, 3]);
+}
+
+/// What was on its way for the frames at their former places, when a
+/// scan comes before them, is not shown on others.
+#[test]
+fn late_previews_do_not_land_on_another_frame() {
+    let d = synthetic_roll("late-previews", 3);
+    let (first, kept) = (d.join("r-01.tiff"), d.join("first.bin"));
+    std::fs::rename(&first, &kept).unwrap();
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    std::fs::rename(&kept, &first).unwrap();
+    let (ctx, tx) = (h.ctx.clone(), h.state().work.tx.clone());
+    let (generation, round) = (h.state().work.generation.load(Ordering::Relaxed), h.state().work.measure_round);
+    let a = h.state_mut();
+    a.recompute(&ctx);
+    assert_eq!(a.frames.iter().map(|f| f.number).collect::<Vec<_>>(), [1, 2, 3]);
+    let late = || egui::ColorImage::filled([1, 1], egui::Color32::RED);
+    for (generation, round) in [(generation, None), (0, Some(round))] {
+        for index in 0..3 {
+            tx.send(Msg::Preview { index, generation, round, image: late(), orient: Default::default() }).unwrap();
+        }
+    }
+    a.receive(&ctx);
+    assert!(a.frames.iter().all(|f| f.light.as_ref().is_none_or(|(size, _)| *size != [1, 1])));
+    settle(&mut h);
+}
+
+/// The History menu: a version kept by name (typed in the menu, which
+/// stays open), undo and redo, a version restored.
+#[test]
+fn the_history_menu() {
+    let d = synthetic_roll("history-menu", 2);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1400.0));
+    h.state_mut().saving.autosave_delay = Duration::ZERO;
+    settle(&mut h);
+    let exposure = || By::new().role(Role::Slider).label("Exposure");
+    let now = |h: &Harness<'_, App>| h.state().settings.roll.get("exposure").and_then(|v| v.as_float());
+    let click = |h: &mut Harness<'_, App>, label: &str| {
+        h.get_by_label(label).click();
+        h.run_steps(3);
+    };
+    let open = |h: &mut Harness<'_, App>| {
+        for _ in 0..2 {
+            if h.query_by_label("Keep").is_none() {
+                h.get_by_label("History").click();
+                h.run_steps(3);
+            }
+        }
+        assert!(h.query_by_label("Keep").is_some(), "the menu opens");
+    };
+    open(&mut h);
+    // Its age is told too (`age`, tested alone: a slow run makes it "1 min ago").
+    h.get_by_label("opened");
+    // A change from elsewhere closes it.
+    h.get_all(exposure()).next().unwrap().set_value_accesskit(1.5);
+    h.run_steps(3);
+    open(&mut h);
+    let name = || By::new().role(Role::TextInput).label("Snapshot");
+    h.get(name()).click();
+    h.run_steps(2);
+    h.get(name()).type_text("bright");
+    h.run_steps(2);
+    click(&mut h, "Keep");
+    assert!(h.state().saving.snapshot_name.is_empty(), "{:?}", h.state().saving.snapshot_name);
+    assert_eq!(plenka_roll::history::list(&d)[0].label, "bright");
+    click(&mut h, "Undo");
+    assert_eq!(now(&h), None);
+    click(&mut h, "Redo");
+    assert_eq!(now(&h), Some(1.5));
+    h.get_all(exposure()).next().unwrap().set_value_accesskit(2.0);
+    h.run_steps(3);
+    // Restored from the menu: the newest version, the one named.
+    open(&mut h);
+    h.get_all_by_label("Restore").next().unwrap().click();
+    h.run_steps(3);
+    assert_eq!(now(&h), Some(1.5));
+    assert!(h.query_by_label("Keep").is_none(), "closed");
+    settle(&mut h);
+}
+
+#[test]
+fn versions_named_and_dated() {
+    assert_eq!((history::automatic("opened"), history::automatic("mine")), ("opened", "mine"));
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let ages: Vec<String> = [10, 300, 7200, 3 * 86400].iter().map(|s| history::age(now - s)).collect();
+    assert_eq!(ages, ["just now", "5 min ago", "2 h ago", "3 days ago"]);
+}
+
+#[derive(Default)]
+struct Storage(std::collections::HashMap<String, String>);
+
+impl eframe::Storage for Storage {
+    fn get_string(&self, key: &str) -> Option<String> {
+        self.0.get(key).cloned()
+    }
+
+    fn set_string(&mut self, key: &str, value: String) {
+        self.0.insert(key.to_owned(), value);
+    }
+
+    fn remove_string(&mut self, key: &str) {
+        self.0.remove(key);
+    }
+
+    fn flush(&mut self) {}
+}
+
+/// A roll whose files do not read: told in the report, and the frame that
+/// does not read marked; the top bar's Open, Recent and "?" menu; what is
+/// remembered at exit.
+#[test]
+fn the_top_bar_the_report_and_broken_files() {
+    let d = synthetic_roll("broken", 2);
+    std::fs::write(d.join(FILE_NAME), "crop = [").unwrap();
+    std::fs::write(d.join(plenka_roll::roll::FILE_NAME), "title = ").unwrap();
+    std::fs::write(d.join("r-03.tiff"), b"not a tiff").unwrap();
+    let other = synthetic_roll("other", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let log = h.state().log.join("\n");
+    assert!(log.contains("the settings start from the defaults") && log.contains("the information starts empty"), "{log}");
+    assert!(log.contains("frame 3: "), "{log}");
+    assert!(h.state().frames[2].error.is_some());
+    // The report, from the "?" menu: a window.
+    h.get_by_label("?").click();
+    h.run_steps(2);
+    h.get_by_label_contains("Report (").click();
+    h.run_steps(2);
+    assert!(h.state().report);
+    h.get_by_label_contains("the settings start from the defaults");
+    h.state_mut().report = false;
+    h.run_steps(2);
+
+    // The roll's menu, named by its folder: a folder that is not one,
+    // then the other roll.
+    let name = |p: &Path| p.file_name().unwrap().to_string_lossy().into_owned();
+    h.get(By::new().role(Role::Button).label(&name(&d))).click();
+    h.run_steps(2);
+    h.state_mut().path_input = d.join("none").display().to_string();
+    h.run_steps(1);
+    h.get(By::new().role(Role::Button).label("Open")).click();
+    h.run_steps(2);
+    assert!(h.state().log.last().unwrap().ends_with("not a folder"));
+    assert!(h.state().errors.last().unwrap().ends_with("not a folder"));
+    h.get_by_label_contains("Error: ");
+    h.state_mut().path_input = other.display().to_string();
+    h.run_steps(1);
+    h.get(By::new().role(Role::Button).label("Open")).click();
+    h.run_steps(2);
+    assert_eq!(h.state().dir.as_deref(), Some(other.as_path()));
+    // The next scans go to the roll open.
+    assert_eq!(h.state().scan.folder(), Some(other.as_path()));
+    settle(&mut h);
+    // Back through the rolls opened before, in the same menu.
+    h.get(By::new().role(Role::Button).label(&name(&other))).click();
+    h.run_steps(2);
+    h.get_by_label("Recent");
+    // Listed as the folder's real path (macOS: /private/var/…).
+    let real = plain(d.canonicalize().unwrap());
+    h.get_by_label(&real.display().to_string()).click();
+    h.run_steps(2);
+    assert_eq!(h.state().dir.as_deref(), Some(real.as_path()));
+    settle(&mut h);
+
+    // The "?" menu: the keys' help, a theme.
+    h.get_by_label("?").click();
+    h.run_steps(2);
+
+    h.get_by_label("Keyboard and mouse F1").click();
+    // A window takes a few frames to be laid out.
+    h.run_steps(6);
+    assert!(h.state().help);
+    // Below the top bar, out of the way of its menus.
+    assert!(h.get_by_label("Keyboard and mouse").rect().min.y > h.get_by_label("?").rect().max.y);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(!h.state().help);
+    h.get_by_label("?").click();
+    h.run_steps(2);
+    h.get_by_label("Light").click();
+    h.run_steps(2);
+    assert_eq!(h.state().theme, egui::ThemePreference::Light);
+    // The Performance window, from the menu: the frames measured are
+    // timed, by stage; Ctrl+Shift+P closes it (not Ctrl+P's preview).
+    h.get_by_label("?").click();
+    h.run_steps(2);
+    h.get_by_label("Performance Ctrl+Shift+P").click();
+    h.run_steps(6);
+    assert!(h.state().perf.open);
+    h.get_by_label("Keep statistics");
+    h.get_by_label("By stage");
+    assert!(!h.get_all_by_label("measure").collect::<Vec<_>>().is_empty());
+    h.get_by_label("Vector instructions:");
+    h.get_by_label(plenka_filmscan::simd::level().name());
+    // Its buttons: the summary copied, statistics kept (not in the tests:
+    // no file), the times shown forgotten.
+    h.get_by_label("Copy the summary").click();
+    h.run_steps(2);
+    h.get_by_label("Keep statistics").click();
+    h.run_steps(2);
+    assert!(!h.state().perf_stats_off);
+    h.get_by_label("Clear").click();
+    h.run_steps(4);
+    // A job under way, with its Stop: a frame being measured again. The
+    // jobs listed are the whole process's (other tests' too), the Stop on
+    // the first of each kind: whichever it is, it stops this measuring.
+    {
+        let _job = plenka_roll::perf::job("measure", Some(99));
+        h.state_mut().frames[0].remeasuring = true;
+        for _ in 0..20 {
+            h.run_steps(2);
+            if h.state().measuring() == 0 {
+                break;
+            }
+            if let Some(stop) = h.query_all(By::new().role(Role::Button).label_contains("measure frame")).next() {
+                stop.click();
+            }
+        }
+        assert_eq!(h.state().measuring(), 0);
+        assert!(h.state().log.iter().any(|l| l == "Measuring stopped: 1 frames left"), "{:?}", h.state().log);
+    }
+    // The jobs shown by kind, then all (the buttons move as other tests
+    // add records: clicked by name, not by place, until they take).
+    let choose = |h: &mut Harness<'_, App>, label: &str, want: Option<&str>| {
+        for _ in 0..20 {
+            h.run_steps(2);
+            if h.state().perf.kind.as_deref() == want {
+                return;
+            }
+            if let Some(b) = h.query_all(By::new().role(Role::Button).label(label)).next() {
+                b.click_accesskit();
+            }
+        }
+        panic!("the jobs of {want:?} not shown");
+    };
+    choose(&mut h, "measure", Some("measure"));
+    choose(&mut h, "All", None);
+    // Each kind of work stopped from there (whether under way or not).
+    for kind in ["measure", "preview", "view", "export", "ring"] {
+        let _ = h.state().stoppable(kind);
+        h.state_mut().stop_kind(kind);
+    }
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::P);
+    h.run_steps(2);
+    assert!(!h.state().perf.open);
+    assert_eq!(h.state().screen, Screen::Roll);
+
+    let mut storage = Storage::default();
+    eframe::App::save(h.state_mut(), &mut storage);
+    let kept: Remembered = eframe::get_value(&storage, eframe::APP_KEY).unwrap();
+    assert_eq!(kept.recent.first().map(PathBuf::as_path), Some(real.as_path()));
+    assert_eq!(kept.theme, egui::ThemePreference::Light);
+}
+
+/// A frame scanned out of focus is marked soft; the others are not.
+#[test]
+fn a_blurred_frame_is_soft() {
+    let d = synthetic_roll("soft", 4);
+    // Frame 2 blurred: a 5 x 5 box, three times.
+    let path = d.join("r-02.tiff");
+    let mut img = plenka_roll::tiff::read(&path).unwrap();
+    let (w, h) = (img.width as usize, img.height as usize);
+    let at = |data: &[u8], i: usize| u16::from_le_bytes([data[2 * i], data[2 * i + 1]]) as f32;
+    for _ in 0..3 {
+        let src = img.data.clone();
+        for y in 2..h - 2 {
+            for x in 2..w - 2 {
+                for c in 0..3 {
+                    let sum: f32 = (0..25).map(|k| at(&src, ((y + k / 5 - 2) * w + x + k % 5 - 2) * 3 + c)).sum();
+                    let v = (sum / 25.0).round() as u16;
+                    img.data[2 * ((y * w + x) * 3 + c)..][..2].copy_from_slice(&v.to_le_bytes());
+                }
+            }
+        }
+    }
+    plenka_roll::tiff::write(std::fs::File::create(&path).unwrap(), &img).unwrap();
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let a = h.state();
+    let median = a.focus_median();
+    let shares: Vec<f32> = (0..4).map(|i| a.focus_of(i, median).expect("measured").1).collect();
+    assert!(shares[1] < SOFT, "{shares:?}");
+    assert!(shares.iter().enumerate().all(|(i, s)| i == 1 || *s >= SOFT), "{shares:?}");
+    // Said in the frame's settings.
+    h.state_mut().select(1);
+    h.state_mut().panel.target = Target::Frame;
+    h.run_steps(2);
+    assert!(h.query_all(By::new().label_contains("soft, or little detail")).count() == 1);
+}
+
+/// Where the slow filters run, in words: the filters the card runs faster,
+/// or none.
+#[test]
+fn the_graphics_card_says_what_it_runs() {
+    use crate::accel::State;
+    assert_eq!(gpu_state_text(&State::On("Card".into(), vec!["guided", "deblur"])), "In use: Card (grain, deblur)");
+    assert_eq!(gpu_state_text(&State::On("Card".into(), Vec::new())), "Card: not faster than the processor here, which works");
+    assert_eq!(gpu_state_text(&State::Off), "The processor works");
+}

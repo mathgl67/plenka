@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
+//! The Scan screen, on a scripted scanner.
+
+use super::*;
+
+#[test]
+fn without_a_roll_a_new_one_is_scanned() {
+    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| App::new(cc, None));
+    assert_eq!((h.state().screen, h.state().dir.is_none()), (Screen::Scan, true));
+    // Nowhere to scan to until a roll's folder is opened: Preview waits,
+    // its key says why.
+    h.run_steps(2);
+    assert!(h.get_by_label("Preview").accesskit_node().is_disabled());
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::P);
+    h.run_steps(2);
+    assert!(!h.state().scan.busy());
+    assert_eq!(h.get_all_by_label("No roll open: choose or create its folder in the top bar's Open a roll… menu").count(), 2);
+}
+
+#[test]
+fn a_roll_scanned_from_the_interface() {
+    use plenka_roll::files::roll_prefix;
+    let tmp = plenka_roll::testutil::tmp_dir("gui-scan");
+    // A new roll: its folder opened before it exists, created by the scan.
+    let d = tmp.join("roll");
+    let mut h = harness(d.clone(), false);
+    h.get_by_label("Scan").click();
+    h.run_steps(2);
+    assert_eq!(h.state().screen, Screen::Scan);
+    h.get_by_label_contains("The folder is created.");
+    {
+        let s = &mut h.state_mut().scan;
+        (s.resolution, s.ice) = (100, false);
+        s.preview_resolution = 200;
+    }
+    h.run_steps(2);
+    // The second frame's top moved down 1 mm by hand.
+    let prefix = roll_prefix(&format!("{}/", d.display())).unwrap();
+    let areas = scripted_holder(&mut h, &prefix, 1.0);
+
+    h.get_by_label("Preview").click();
+    wait(&mut h, "the preview", |a| !a.scan.busy() && (a.scan.previewed() || a.scan.status.is_some()));
+    assert_eq!(h.state().scan.areas.len(), 2, "{:?}", h.state().scan.status);
+    h.state_mut().scan.areas[1].1 += 1.0;
+    h.run_steps(2);
+    h.get_by_label("Scan 2 frames").click();
+    // The roll opens on the light table at the first frame; the second
+    // joins it as it is scanned.
+    wait(&mut h, "the scan", |a| a.screen == Screen::Roll && a.frames.len() == 2 && !a.scan.busy());
+    // The generic names in a new roll.
+    assert!(d.join("01.tiff").exists() && d.join("preview-frames.tiff").exists());
+    let meta = plenka_roll::tiff::read_meta(&d.join("02.tiff")).unwrap();
+    assert!((meta.position_mm.unwrap().1 - areas[1].1).abs() < 1e-6);
+    let settings = SettingsFile::load(&d.join(FILE_NAME)).unwrap();
+    assert!(settings.roll.get("black").and_then(|v| v.as_str()).is_some_and(|b| b.starts_with("0.0010")), "{:?}", settings.roll);
+    settle(&mut h);
+    assert!(h.state().frames.iter().all(|f| f.measured.is_some() && f.texture.is_some()));
+}
+
+/// A scripted scanner for the scan's settings: the holder's preview with
+/// two frames, then those frames, the second one's top moved down `nudge`
+/// mm (as by hand, before the scan). Gives the areas scanned.
+fn scripted_holder(h: &mut Harness<'_, App>, prefix: &str, nudge: f64) -> Vec<plenka_roll::settings::AreaMm> {
+    use plenka_drivers::transport::mock::{scan_image_script, v850_identity, MockTransport};
+    use plenka_roll::scanning::{frame_request, frames_in, preview_request};
+    use std::sync::Mutex;
+    let a = h.state().scan.args(prefix).unwrap();
+    let req = preview_request(&a);
+    let p = req.to_parameters(&v850_identity()).unwrap();
+    let mut areas: Vec<_> = {
+        let det = frames_in(&crate::testroll::holder_image(0, 0, p.width / 2, p.height / 2), &a.detect);
+        det.frames.iter().map(|f| f.to_mm(100.0)).collect()
+    };
+    assert_eq!(areas.len(), 2);
+    areas[1].1 += nudge;
+    let mut frames = Vec::new();
+    for &area in &areas {
+        let req = frame_request(&a, area);
+        let fp = req.to_parameters(&v850_identity()).unwrap();
+        frames.extend(scan_image_script(&req, &crate::testroll::holder_image(fp.x_offset, fp.y_offset, fp.width, fp.height).data, 1 << 16));
+    }
+    let scripts = Mutex::new(vec![frames, scan_image_script(&req, &crate::testroll::holder_preview(2, p.width, p.height).data, 1 << 16)]);
+    h.state_mut().scan.opener = Arc::new(move |_, _| {
+        let script = scripts.lock().unwrap().pop().expect("opened twice only");
+        Ok((Box::new(plenka_drivers::esci::Esci::new(MockTransport::new(script))), Some("Perfection V850".into())))
+    });
+    areas
+}
+
+/// The next batch from the roll's screen: Ctrl+P previews the holder into
+/// the roll open and shows the Scan screen, Ctrl+Enter scans the frames,
+/// which join the roll.
+#[test]
+fn the_next_batch_from_the_keys() {
+    let d = synthetic_roll("next-batch", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let before = h.state().frames.len();
+    {
+        let s = &mut h.state_mut().scan;
+        (s.resolution, s.ice, s.preview_resolution) = (100, false, 200);
+    }
+    let prefix = plenka_roll::files::roll_prefix(&format!("{}/", d.display())).unwrap();
+    scripted_holder(&mut h, &prefix, 0.0);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::P);
+    h.run_steps(2);
+    assert_eq!((h.state().screen, h.state().scan.folder()), (Screen::Scan, Some(d.as_path())));
+    wait(&mut h, "the preview", |a| !a.scan.busy() && (a.scan.previewed() || a.scan.status.is_some()));
+    assert!(h.state().scan.ready(), "{:?}", h.state().scan.status);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
+    wait(&mut h, "the scan", |a| a.screen == Screen::Roll && a.frames.len() == before + 2 && !a.scan.busy());
+}
+
+/// Frames scanned into the roll open join it one by one; a new batch's
+/// black level goes into its settings without reopening it.
+#[test]
+fn frames_join_the_roll_as_they_are_scanned() {
+    let d = synthetic_roll("join", 3);
+    // Frame 3 is "scanned" later.
+    let later = d.join("r-03.tiff");
+    let kept = d.join("later.bin");
+    std::fs::rename(&later, &kept).unwrap();
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    assert_eq!(h.state().frames.len(), 2);
+    let before = h.state().work.measure_round;
+    std::fs::rename(&kept, &later).unwrap();
+    let ctx = h.ctx.clone();
+    let scanned = |first, black| Scanned { path: later.clone(), first, dir: d.clone(), black, frame_size: None, slide: first };
+    h.state_mut().scanned(&ctx, scanned(false, None));
+    assert_eq!(h.state().frames.len(), 3);
+    settle(&mut h);
+    // Measured alone: the others were not measured again.
+    assert_eq!(h.state().work.measure_round, before);
+    assert!(h.state().frames.iter().all(|f| f.measured.is_some() && f.texture.is_some()));
+    // The same frame again (a batch's first, with the holder's black): the
+    // black level set, the roll not reopened, every frame measured again.
+    let shown = h.state().frames[0].shown;
+    h.state_mut().scanned(&ctx, scanned(true, Some([0.001; 3])));
+    assert_eq!((h.state().frames.len(), h.state().frames[0].shown), (3, shown));
+    assert_eq!(h.state().settings.roll.get("black").and_then(|v| v.as_str()), Some("0.00100,0.00100,0.00100"));
+    let file = SettingsFile::load(&d.join(FILE_NAME)).unwrap();
+    assert!(file.roll.contains_key("black"));
+    // Slides are not inverted.
+    assert_eq!(file.roll.get("film").and_then(|v| v.as_str()), Some("slide"));
+    assert_eq!(h.state().resolved.as_ref().unwrap().roll.film, plenka_roll::settings::RollFilm::Slide);
+    settle(&mut h);
+    assert!(h.state().work.measure_round > before);
+    // A batch's first frame into another roll: what the scan adds goes to
+    // its file, then it opens.
+    let other = synthetic_roll("join-other", 1);
+    let first = Scanned { path: other.join("r-01.tiff"), first: true, dir: other.clone(), black: Some([0.002; 3]), frame_size: Some("135".into()), slide: false };
+    h.state_mut().scanned(&ctx, first);
+    let file = SettingsFile::load(&other.join(FILE_NAME)).unwrap();
+    assert_eq!(file.roll.get("black").and_then(|v| v.as_str()), Some("0.00200,0.00200,0.00200"));
+    assert_eq!(file.roll.get(plenka_roll::settings_file::FRAME_SIZE).and_then(|v| v.as_str()), Some("135"));
+    assert_eq!(h.state().dir.as_deref(), Some(other.as_path()));
+    assert!(h.state().log.iter().any(|l| l.ends_with("the holder's black level, the frame format")), "{:?}", h.state().log);
+    settle(&mut h);
+}
+
+/// The Scan screen's choices, and the frames of a preview edited: one
+/// removed with its button, one moved with the arrows, one deleted with
+/// the key; a choice changed after the preview asks for another.
+#[test]
+fn the_scan_screen_s_choices_and_frames() {
+    let tmp = plenka_roll::testutil::tmp_dir("gui-scan-choices");
+    let d = tmp.join("roll");
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1200.0));
+    h.get_by_label("Scan").click();
+    h.run_steps(2);
+    let pick = |h: &mut Harness<'_, App>, combo: &str, item: &str| {
+        h.get(By::new().role(Role::ComboBox).label(combo)).click();
+        h.run_steps(2);
+        h.get_by_label(item).click();
+        h.run_steps(2);
+    };
+    pick(&mut h, "Multisampling", "2x");
+    pick(&mut h, "Preview at", "200 dpi");
+    pick(&mut h, "Resolution", "1200 dpi");
+    pick(&mut h, "Format", "6x7");
+    pick(&mut h, "Film on", "Glass");
+    pick(&mut h, "Film", "B&W negative");
+    h.get_by_label("Detection").click();
+    h.run_steps(2);
+    h.get(By::new().role(Role::SpinButton).label("Margin")).set_value_accesskit(1.5);
+    h.get(By::new().role(Role::SpinButton).label("Shortest frame")).set_value_accesskit(30.0);
+    h.run_steps(2);
+    let c = h.state().scan.choices();
+    assert_eq!((c.samples, c.preview_resolution, c.resolution, c.frame_size.as_str(), c.glass, c.film), (2, 200, 1200, "6x7", true, crate::scan::Film::Bw));
+    assert_eq!((c.margin, c.min_frame), (1.5, 30.0));
+    // Back to what the scripted holder has.
+    pick(&mut h, "Film", "Color negative");
+    pick(&mut h, "Film on", "Holder");
+    pick(&mut h, "Format", "auto");
+    {
+        let s = &mut h.state_mut().scan;
+        (s.resolution, s.ice, s.margin, s.min_frame) = (100, false, 0.5, 15.0);
+    }
+    h.run_steps(2);
+    let prefix = plenka_roll::files::roll_prefix(&format!("{}/", d.display())).unwrap();
+    scripted_holder(&mut h, &prefix, 0.0);
+    h.get_by_label("Preview").click();
+    wait(&mut h, "the preview", |a| !a.scan.busy() && (a.scan.previewed() || a.scan.status.is_some()));
+    assert_eq!(h.state().scan.areas.len(), 2, "{:?}", h.state().scan.status);
+    let first = h.state().scan.areas[0];
+    // Moved: right 0.1 mm, down 1 mm.
+    h.state_mut().scan.selected = Some(0);
+    h.run_steps(2);
+    h.get_by_label("Frame 1: 0.0 x 0.0 mm".replace("0.0 x 0.0", &format!("{:.1} x {:.1}", first.2, first.3)).as_str());
+    h.key_press(egui::Key::ArrowRight);
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::ArrowDown);
+    h.run_steps(2);
+    let moved = h.state().scan.areas[0];
+    assert!((moved.0 - first.0 - 0.1).abs() < 1e-9 && (moved.1 - first.1 - 1.0).abs() < 1e-9, "{first:?} {moved:?}");
+    h.get_by_label("Remove").click();
+    h.run_steps(2);
+    assert_eq!(h.state().scan.areas.len(), 1);
+    h.state_mut().scan.selected = Some(0);
+    h.run_steps(1);
+    h.key_press(egui::Key::Delete);
+    h.run_steps(2);
+    assert!(h.state().scan.areas.is_empty());
+    h.get_by_label("no frames: draw them on the preview");
+    pick(&mut h, "Film", "Slide");
+    h.get_by_label("the film, its place or the format changed: preview again");
+    assert!(!h.state().scan.ready());
+}

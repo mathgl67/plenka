@@ -1,0 +1,393 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
+//! The settings of the roll and of a frame, the points and the curve.
+
+use super::*;
+
+#[test]
+fn a_frame_gets_its_own_exposure() {
+    let d = synthetic_roll("app", 3);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    assert!(h.state().frames.iter().all(|f| f.texture.is_some()));
+    // Showing the settings sets none.
+    assert!(!h.state().settings.roll.contains_key("exposure"), "{:?}", h.state().settings.roll);
+    assert!(h.state().work.analysis.is_some());
+    // Frame 2 selected: its exposure ticked, then moved.
+    h.state_mut().selected = Some(1);
+    h.run_steps(2);
+    h.get_by_label("Frame 2").click();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::CheckBox, "Exposure").click();
+    h.run_steps(2);
+    let roll = h.state().work.analysis.as_ref().unwrap().analysis.exposure;
+    let own = h.state().settings.frames[&2]["exposure"].as_float().unwrap();
+    assert!((own - roll as f64).abs() < 0.01, "{own} {roll}");
+    settle(&mut h);
+    // Saved as plenka convert reads it.
+    h.state_mut().save();
+    let file = SettingsFile::load(&d.join(FILE_NAME)).unwrap();
+    assert_eq!(file.roll.get("crop").and_then(|v| v.as_str()), Some("none"));
+    assert!(file.frames[&2].contains_key("exposure"));
+}
+
+/// A value moved without its tick first: the move makes it the frame's
+/// (or the roll's, for its automatic exposure); unticked, it is the
+/// roll's again.
+#[test]
+fn moving_a_value_ticks_it() {
+    let d = synthetic_roll("tick", 2);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1400.0));
+    settle(&mut h);
+    h.state_mut().selected = Some(1);
+    h.run_steps(2);
+    let exposure = || By::new().role(Role::Slider).label("Exposure");
+    // The frame's: one exposure shown.
+    h.get_by_label("Frame 2").click();
+    h.run_steps(2);
+    assert_eq!(h.get_all(exposure()).count(), 1);
+    h.get(exposure()).set_value_accesskit(1.5);
+    h.run_steps(2);
+    assert_eq!(h.state().settings.frames[&2].get("exposure").and_then(|v| v.as_float()), Some(1.5));
+    assert!(!h.state().settings.roll.contains_key("exposure"));
+    assert!(h.get_by_role_and_label(Role::CheckBox, "Exposure").accesskit_node().toggled() == Some(egui::accesskit::Toggled::True));
+    h.get_by_role_and_label(Role::CheckBox, "Exposure").click();
+    h.run_steps(2);
+    assert!(!h.state().settings.frames.contains_key(&2));
+    // The roll's automatic exposure: moved, set by hand.
+    h.get_by_label("Whole roll").click();
+    h.run_steps(2);
+    h.get(exposure()).set_value_accesskit(2.0);
+    h.run_steps(2);
+    assert_eq!(h.state().settings.roll.get("exposure").and_then(|v| v.as_float()), Some(2.0));
+    settle(&mut h);
+}
+
+/// The white point's auto unticked keeps the analysis' values; Pick opens
+/// the frame view, Escape puts the pipette down; a pick sets a frame's
+/// black point; a drag on the curve's editor sets the roll's curve.
+#[test]
+fn points_by_hand_picked_and_a_curve_drawn() {
+    let d = synthetic_roll("points", 2);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1500.0));
+    settle(&mut h);
+    let roll = |h: &Harness<'_, App>, k: &str| h.state().settings.roll.get(k).cloned();
+    let values = |v: toml::Value| -> Vec<f32> { v.as_str().unwrap().split(',').map(|x| x.parse().unwrap()).collect() };
+    // Exposure, black point, white point: the white's auto is the third.
+    let auto = || By::new().role(Role::CheckBox).label("auto").include_labels();
+    h.get_all(auto()).nth(2).unwrap().click();
+    h.run_steps(2);
+    let ends = h.state().work.analysis.as_ref().unwrap().analysis.ends.clone();
+    let white = values(roll(&h, "white-point").expect("set"));
+    assert!(white.len() == 3 && white.iter().zip(&ends).all(|(v, e)| (v - e.1).abs() < 0.001), "{white:?} {ends:?}");
+    settle(&mut h);
+    // Pick (the black point's): the frame view, waiting for a click.
+    h.get_all_by_label("Pick").next().unwrap().click();
+    h.run_steps(2);
+    assert!(h.state().view.open && h.state().view.picking == Some(crate::app::views::Pick { end: 0, frame: None }));
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(h.state().view.open && h.state().view.picking.is_none());
+    settle(&mut h);
+    // Picked on frame 2, for it: the densities where it was clicked, the
+    // scene brighter (thinner) to the left.
+    let n = h.state().frames[1].number;
+    let pick = crate::app::views::Pick { end: 0, frame: Some(n) };
+    h.state_mut().pick_at(1, work::Orient::default(), (0.1, 0.5), pick);
+    let left = values(h.state().settings.frames[&n]["black-point"].clone());
+    h.state_mut().pick_at(1, work::Orient::default(), (0.9, 0.5), pick);
+    let right = values(h.state().settings.frames[&n]["black-point"].clone());
+    assert!(left.len() == 3 && left.iter().zip(&right).all(|(l, r)| l != r), "{left:?} {right:?}");
+    assert!(roll(&h, "black-point").is_none());
+    // Turned a half turn, the same place on the film is on the other side.
+    h.state_mut().pick_at(1, work::Orient::new(false, 180), (0.1, 0.5), pick);
+    assert_eq!(values(h.state().settings.frames[&n]["black-point"].clone()), right);
+    settle(&mut h);
+    // A point added in the curve's middle, dragged up.
+    let r = h.get(By::new().label("Curve")).rect();
+    drag(&mut h, r.center(), egui::pos2(r.center().x, r.top() + 0.25 * r.height()));
+    let curve = plenka_filmscan::curve::Curve::parse(roll(&h, "curve").expect("drawn").as_str().unwrap()).unwrap();
+    assert!(curve.points().len() == 3 && (curve.points()[1].0 - 0.5).abs() < 0.02 && (curve.points()[1].1 - 0.75).abs() < 0.02, "{curve:?}");
+    // A click away from the points adds one; a right click on it removes it.
+    let points = |h: &Harness<'_, App>| plenka_filmscan::curve::Curve::parse(roll(h, "curve").unwrap().as_str().unwrap()).unwrap().points().len();
+    let at = egui::pos2(r.left() + 0.8 * r.width(), r.top() + 0.1 * r.height());
+    let click = |h: &mut Harness<'_, App>, button: egui::PointerButton| {
+        let event = |pressed| egui::Event::PointerButton { pos: at, button, pressed, modifiers: Default::default() };
+        h.event(egui::Event::PointerMoved(at));
+        h.run_steps(1);
+        h.event(event(true));
+        h.event(event(false));
+        h.run_steps(2);
+    };
+    click(&mut h, egui::PointerButton::Primary);
+    assert_eq!(points(&h), 4);
+    click(&mut h, egui::PointerButton::Secondary);
+    assert_eq!(points(&h), 3);
+    settle(&mut h);
+}
+
+/// A classic curve chosen by its name; the roll's curve kept as one of
+/// the user's, chosen for a frame (its points), removed; the white
+/// point's slider and the wheel move every channel alike.
+#[test]
+fn curve_presets_and_the_points_slider() {
+    let d = synthetic_roll("presets", 2);
+    let conf = plenka_roll::testutil::tmp_dir("gui-curves");
+    let file = conf.join("curves.toml");
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1500.0));
+    h.state_mut().curves_path = Some(file.clone());
+    settle(&mut h);
+    let roll = |h: &Harness<'_, App>, k: &str| h.state().settings.roll.get(k).cloned();
+    let preset = || By::new().role(Role::ComboBox).label("Preset");
+    h.get(preset()).click();
+    h.run_steps(2);
+    h.get_by_label("Strong contrast").click();
+    h.run_steps(2);
+    assert_eq!(roll(&h, "curve").and_then(|v| v.as_str().map(str::to_string)).as_deref(), Some("strong-contrast"));
+    // A curve of the roll's own, kept as "mine".
+    h.state_mut().set(None, "curve", Some(toml::Value::String("0.3:0.4".into())));
+    h.state_mut().changed(None);
+    settle(&mut h);
+    h.get_by_label("Save…").click();
+    h.run_steps(2);
+    let name = h.get_all(By::new().role(Role::TextInput).label("Name")).next().unwrap();
+    name.focus();
+    name.type_text("mine");
+    h.run_steps(2);
+    h.get_by_label("Save").click();
+    h.run_steps(2);
+    let saved = plenka_roll::curves::CurvePresets::load(&file).unwrap();
+    assert_eq!(saved.get("mine").map(|c| c.text()).as_deref(), Some("0:0,0.3:0.4,1:1"));
+    // Chosen for frame 2: its points written, not its name.
+    h.state_mut().set(None, "curve", None);
+    h.state_mut().changed(None);
+    h.state_mut().selected = Some(1);
+    h.state_mut().panel.target = Target::Frame;
+    settle(&mut h);
+    h.get(preset()).click();
+    h.run_steps(2);
+    h.get_by_label("mine").click();
+    h.run_steps(2);
+    let n = h.state().frames[1].number;
+    assert_eq!(h.state().settings.frames[&n].get("curve").and_then(|v| v.as_str().map(str::to_string)).as_deref(), Some("0:0,0.3:0.4,1:1"));
+    settle(&mut h);
+    // Shown as "mine": removed from the user's curves.
+    h.get_by_label("Remove").click();
+    h.run_steps(2);
+    assert!(plenka_roll::curves::CurvePresets::load(&file).unwrap().list.is_empty());
+    // The roll's white point by its slider: auto unticked, the channels
+    // moved alike.
+    h.state_mut().panel.target = Target::Roll;
+    h.run_steps(2);
+    let ends = h.state().work.analysis.as_ref().unwrap().analysis.ends.clone();
+    h.get(By::new().role(Role::Slider).label("White point")).set_value_accesskit(2.0);
+    h.run_steps(2);
+    let values = |h: &Harness<'_, App>| -> Vec<f32> { roll(h, "white-point").expect("set").as_str().unwrap().split(',').map(|x| x.parse().unwrap()).collect() };
+    let v = values(&h);
+    let mean = v.iter().sum::<f32>() / 3.0;
+    assert!((mean - 2.0).abs() < 0.01, "{v:?}");
+    assert!((v[2] - v[0] - (ends[2].1 - ends[0].1)).abs() < 0.002, "{v:?} {ends:?}");
+    // A step of the wheel (or Page Up): 0.01 more on each.
+    h.state_mut().step_setting(None, "white-point", 1.0);
+    let w = values(&h);
+    assert!(w.iter().zip(&v).all(|(w, v)| (w - v - 0.01).abs() < 0.0015), "{w:?} {v:?}");
+    settle(&mut h);
+}
+
+/// A frame's settings copied (as text) and pasted on another, its picture
+/// drawn by hand kept.
+#[test]
+fn settings_copied_to_another_frame() {
+    let d = synthetic_roll("copy", 3);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    {
+        let a = h.state_mut();
+        a.set(Some(1), "contrast", Some(toml::Value::Float(0.3)));
+        a.set(Some(1), "picture", Some(toml::Value::String("0,0,2,2".into())));
+        a.set(Some(3), "picture", Some(toml::Value::String("0,0,3,3".into())));
+        a.changed(None);
+        a.select(0);
+    }
+    h.event(egui::Event::Copy);
+    h.run_steps(2);
+    let text = h.state().frame_settings_text(0);
+    assert_eq!(text, "contrast = 0.3\n");
+    h.state_mut().select(2);
+    h.event(egui::Event::Paste(text));
+    h.run_steps(2);
+    let f3 = &h.state().settings.frames[&3];
+    assert_eq!((f3.get("contrast").and_then(|v| v.as_float()), f3.get("picture").and_then(|v| v.as_str())), (Some(0.3), Some("0,0,3,3")));
+    // Not settings: nothing changes.
+    h.event(egui::Event::Paste("output = \"x\"".into()));
+    h.run_steps(2);
+    assert_eq!(h.state().settings.frames[&3].len(), 2);
+    settle(&mut h);
+}
+
+/// The wheel: a notch over a slider moves it a step, the panel not
+/// scrolled.
+#[test]
+fn the_wheel_over_a_slider() {
+    let d = synthetic_roll("wheel", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let slider = h.get_by_role_and_label(Role::Slider, "Contrast").rect();
+    let at = slider.center();
+    h.event(egui::Event::PointerMoved(at));
+    h.run_steps(1);
+    h.event(wheel(1.0, egui::Modifiers::NONE));
+    h.run_steps(3);
+    assert_eq!(h.state().settings.roll.get("contrast").and_then(|v| v.as_float()), Some(0.02));
+    assert_eq!(h.state().panel.offset, 0.0);
+    // Shift: a fine step down.
+    h.event(wheel(-1.0, egui::Modifiers::SHIFT));
+    h.run_steps(3);
+    assert_eq!(h.state().settings.roll.get("contrast").and_then(|v| v.as_float()), Some(0.016));
+    settle(&mut h);
+}
+
+/// Each kind of control (text, three sliders, choice), the roll's and the
+/// frame's, for a negative and a slide; the export panel's every choice.
+#[test]
+fn every_kind_of_control_and_the_export_choices() {
+    let d = synthetic_roll("controls", 2);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 2600.0));
+    settle(&mut h);
+    let roll = |h: &Harness<'_, App>, k: &str| h.state().settings.roll.get(k).map(|v| v.to_string());
+    h.get_by_label("Advanced").click();
+    h.run_steps(2);
+    // A text: kept as typed until it reads, then set.
+    let black = || By::new().role(Role::TextInput).label("Black level");
+    h.get(black()).focus();
+    h.get(black()).type_text("0.1,x");
+    h.run_steps(2);
+    assert_eq!(roll(&h, "black"), None);
+    h.key_press(egui::Key::Backspace);
+    h.run_steps(1);
+    h.get(black()).type_text("0.1,0.1");
+    h.run_steps(2);
+    assert_eq!(roll(&h, "black"), Some("\"0.1,0.1,0.1\"".into()));
+    // The balance's three sliders.
+    h.get(By::new().role(Role::Slider).label("R")).set_value_accesskit(0.5);
+    h.run_steps(2);
+    assert_eq!(roll(&h, "balance"), Some("\"0.5,0,0\"".into()));
+    settle(&mut h);
+
+    // The export panel.
+    let pick = |h: &mut Harness<'_, App>, combo: &str, item: &str| {
+        h.get_by_label(combo).click();
+        h.run_steps(2);
+        h.get_by_label(item).click();
+        h.run_steps(2);
+    };
+    // The recipes: the default one ticked, which stays while it is the only one.
+    h.get_by_label("Export").click();
+    h.run_steps(2);
+    let recipe = |name: &'static str| By::new().role(Role::CheckBox).label(name).include_labels();
+    assert!(h.get(recipe("tiff")).accesskit_node().is_disabled());
+    h.get(recipe("jpeg")).click();
+    h.run_steps(2);
+    assert_eq!(roll(&h, "export"), Some("[\"tiff\", \"jpeg\"]".into()));
+    h.get(recipe("tiff")).click();
+    h.run_steps(2);
+    assert_eq!(roll(&h, "export"), Some("[\"jpeg\"]".into()));
+    assert_eq!(h.state().resolved.as_ref().unwrap().roll.export, ["jpeg"]);
+    h.get_by_label("Make a contact sheet").click();
+    h.run_steps(2);
+    h.get(By::new().role(Role::CheckBox).label("Per strip").include_labels()).click();
+    h.run_steps(2);
+    pick(&mut h, "Strips", "upside down");
+    let r = h.state().resolved.as_ref().unwrap().roll.clone();
+    assert_eq!((r.contact_sheet, r.contact_row), (true, Some(6)));
+    assert_eq!(roll(&h, "contact-turn"), Some("\"180\"".into()));
+    pick(&mut h, "Page", "landscape");
+    assert_eq!(roll(&h, "contact-orientation"), Some("\"landscape\"".into()));
+    assert_eq!(h.state().resolved.as_ref().unwrap().roll.contact_orientation, plenka_roll::settings::ContactPage::Landscape);
+    // Where they go: each recipe's first file, the sheet at the roll's root.
+    let name = h.state().dir.as_ref().unwrap().file_name().unwrap().to_string_lossy().into_owned();
+    h.get_by_label_contains(&sep(&format!("jpeg/{name}-01.jpg…\n{name}-contact.pdf")));
+    // A recipe the roll names, gone from the user's.
+    h.state_mut().set(None, "export", Some(toml::Value::Array(vec![toml::Value::String("web".into())])));
+    h.state_mut().resolve();
+    h.run_steps(2);
+    h.get_by_label("web: no such recipe");
+    h.get_by_label_contains("no export recipe named \"web\"");
+    h.state_mut().set(None, "export", Some(toml::Value::Array(vec![toml::Value::String("jpeg".into())])));
+    h.state_mut().resolve();
+    h.run_steps(2);
+    assert!(!h.state().busy(), "no preview drawn again");
+    h.get_by_label("Settings").click();
+    h.run_steps(2);
+
+    // The frame's own: its balance, moved from the roll's, and its Advanced rows.
+    h.state_mut().selected = Some(1);
+    h.run_steps(2);
+    h.get_by_label("Frame 2").click();
+    h.run_steps(2);
+    // Advanced stays open, as the roll's was.
+    h.get(By::new().role(Role::Slider).label("G")).set_value_accesskit(-0.25);
+    h.run_steps(2);
+    assert_eq!(h.state().settings.frames[&2].get("balance").map(|v| v.to_string()), Some("\"0.5,-0.25,0\"".into()));
+    assert!(h.query_all_by_label("Sharpen µm").next().is_some());
+
+    // A slide: its own controls.
+    h.get_by_label("Whole roll").click();
+    h.run_steps(2);
+    pick(&mut h, "Film", "slide");
+    assert_eq!(roll(&h, "film"), Some("\"slide\"".into()));
+    assert!(h.query_by_label("Film base").is_none());
+    settle(&mut h);
+}
+
+/// The roll's exposure: auto unticked (the value kept), ticked again,
+/// moved by hand; a setting's reset button; a frame's exposure
+/// moved; a light dust note.
+#[test]
+fn exposure_by_hand_and_settings_reset() {
+    let d = synthetic_roll("reset", 2);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1400.0));
+    settle(&mut h);
+    let roll = |h: &Harness<'_, App>, k: &str| h.state().settings.roll.get(k).cloned();
+    // The exposure's auto, the first (the black and white points' follow).
+    let auto = || By::new().role(Role::CheckBox).label("auto").include_labels();
+    h.get_all(auto()).next().unwrap().click();
+    h.run_steps(2);
+    assert!(roll(&h, "exposure").is_some());
+    h.get_all(auto()).next().unwrap().click();
+    h.run_steps(2);
+    assert!(roll(&h, "exposure").is_none());
+    let exposure = || By::new().role(Role::Slider).label("Exposure");
+    h.get_all(exposure()).next().unwrap().set_value_accesskit(1.25);
+    h.run_steps(2);
+    assert_eq!(roll(&h, "exposure").and_then(|v| v.as_float()), Some(1.25));
+    h.get_all(auto()).next().unwrap().click();
+    h.run_steps(2);
+    assert!(roll(&h, "exposure").is_none());
+    // Contrast set, then reset.
+    let contrast = || By::new().role(Role::Slider).label("Contrast");
+    h.get_all(contrast()).next().unwrap().set_value_accesskit(0.3);
+    h.run_steps(2);
+    assert!(roll(&h, "contrast").is_some());
+    // The reset on its row (crop has one too).
+    let y = h.get_all(contrast()).next().unwrap().rect().center().y;
+    h.get_all_by_label("reset").min_by_key(|n| (n.rect().center().y - y).abs() as i32).unwrap().click();
+    h.run_steps(2);
+    assert!(roll(&h, "contrast").is_none());
+    assert!(roll(&h, "crop").is_some());
+    settle(&mut h);
+
+    // Frame 1: a little dust, its own exposure moved.
+    h.state_mut().frames[0].dirt = Some(plenka_roll::convert::Dirt::Infrared(0.01));
+    h.state_mut().selected = Some(0);
+    h.run_steps(2);
+    h.get_by_label("Frame 1").click();
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("clean the film").is_none());
+    h.get_by_label_contains("dust: ");
+    h.get_all(exposure()).last().unwrap().set_value_accesskit(-0.5);
+    h.run_steps(2);
+    assert_eq!(h.state().settings.frames[&1].get("exposure").and_then(|v| v.as_float()), Some(-0.5));
+    settle(&mut h);
+}

@@ -1,0 +1,300 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
+//! The frame view: its render, its zoom, before and after, the ring.
+
+use super::*;
+
+#[test]
+fn the_frame_view() {
+    let d = synthetic_roll("view", 3);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(1);
+    h.state_mut().view.open = true;
+    settle(&mut h);
+    let detail = h.state().view.detail.as_ref().expect("rendered at full size");
+    assert_eq!((detail.index, detail.width, detail.height, detail.levels.len()), (1, 300, 200, 1));
+    h.get_by_label("100%").click();
+    h.run_steps(2);
+    assert_eq!(h.state().view.look.zoom.scale, Some(1.0));
+    // The next frame, whole, then its scan.
+    h.get_by_label("›").click();
+    h.run_steps(2);
+    assert_eq!((h.state().selected, h.state().view.look.zoom.scale), (Some(2), None));
+    settle(&mut h);
+    assert_eq!(h.state().view.detail.as_ref().map(|d| d.index), Some(2));
+    // A setting changed there: the frame shown is rendered first, then
+    // the other frames' previews (the filmstrip's) on the same analysis,
+    // the frame view's render kept.
+    let shown: Vec<u64> = h.state().frames.iter().map(|f| f.shown).collect();
+    h.state_mut().set(None, "contrast", Some(toml::Value::Float(0.3)));
+    h.state_mut().changed(None);
+    settle(&mut h);
+    let now: Vec<u64> = h.state().frames.iter().map(|f| f.shown).collect();
+    assert!(now[2] > shown[2], "{shown:?} {now:?}");
+    wait(&mut h, "the filmstrip's previews", |a| a.frames.iter().all(|f| f.shown == now[2]) && !a.busy());
+    assert_eq!(h.state().view.detail.as_ref().map(|d| (d.index, d.generation)), Some((2, now[2])));
+    assert!(h.state().view.asked.is_none());
+    // The change's latency timed: the frame view's render, at full size,
+    // then the filmstrip's previews.
+    let w = h.state().work.waiting.expect("the change timed");
+    assert_eq!((w.generation, w.view, w.full, w.previews), (Some(now[2]), true, true, true));
+    h.get_by_label("Negative").click();
+    h.run_steps(2);
+    assert!(h.state().view.look.scan);
+    assert_eq!(h.state().view.scan_texture.as_ref().map(|t| t.0), Some(2));
+    // Another frame from the filmstrip: the view stays, as it looks.
+    h.get_by_label("r-01.tiff").click();
+    h.run_steps(2);
+    assert_eq!((h.state().selected, h.state().view.open, h.state().view.look.scan), (Some(0), true, true));
+    h.get_by_label("Light table").click();
+    h.run_steps(2);
+    assert!(!h.state().view.open);
+    settle(&mut h);
+    assert!(h.state().frames.iter().all(|f| f.shown >= now[2]), "the others rendered");
+}
+
+/// Before and after: the frame as it was before the first change since
+/// it was shown, kept through the next changes; Set as before takes the
+/// frame as it is; another frame starts again.
+#[test]
+fn before_and_after() {
+    let d = synthetic_roll("before", 3);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(1);
+    h.state_mut().view.open = true;
+    settle(&mut h);
+    assert!(h.state().view.before.is_none());
+    h.get_by_label("Compare").click();
+    h.run_steps(2);
+    assert!(h.state().view.compare);
+    let first = h.state().view.detail.as_ref().map(|d| d.generation).expect("rendered");
+    let change = |h: &mut Harness<'_, App>, v: f64| {
+        h.state_mut().set(None, "contrast", Some(toml::Value::Float(v)));
+        h.state_mut().changed(Some(1));
+        settle(h);
+    };
+    change(&mut h, 0.3);
+    let gens = |h: &Harness<'_, App>| (h.state().view.before.as_ref().map(|b| (b.index, b.generation)), h.state().view.detail.as_ref().map(|d| d.generation));
+    let (before, now) = gens(&h);
+    assert_eq!(before, Some((1, first)));
+    assert!(now > Some(first));
+    change(&mut h, 0.5);
+    assert_eq!(gens(&h).0, Some((1, first)), "kept through the next change");
+    // Mirrored and turned after the before was kept: the before is drawn
+    // turned as the frame is now, not as it was rendered.
+    h.state_mut().set(Some(2), "mirror", Some(toml::Value::Boolean(true)));
+    h.state_mut().set(Some(2), "rotate", Some(toml::Value::String("90".into())));
+    h.state_mut().changed(Some(1));
+    settle(&mut h);
+    let (b, now) = (h.state().view.before.clone().unwrap(), h.state().view.detail.clone().unwrap());
+    assert_eq!(b.generation, first, "still the one kept");
+    assert_eq!(now.orient, crate::work::Orient::new(true, 90));
+    assert!(!b.orient.mirror);
+    // A quarter turn between them: the before's sides swap, as the frame's did.
+    let t = b.orient.towards(now.orient);
+    assert_eq!(t[0][0], 0);
+    assert_eq!((now.width as f32 / now.per_full).round(), (b.height as f32 / b.per_full).round());
+    h.get_by_label("Set as before").click();
+    h.run_steps(2);
+    let (before, now) = gens(&h);
+    assert_eq!(before.map(|b| b.1), now);
+    h.get_by_label("›").click();
+    h.run_steps(2);
+    assert!(h.state().view.before.is_none() && h.state().view.compare);
+    h.get_by_label("Light table").click();
+    h.run_steps(2);
+}
+
+/// The frame view renders what the zoom shows: reduced while the whole
+/// frame fits, at full size close up.
+#[test]
+fn the_render_follows_the_zoom() {
+    use views::screen_edge;
+    assert_eq!(screen_edge(0.2, 5000), Some(1024));
+    assert_eq!(screen_edge(0.5, 5000), Some(2560));
+    assert_eq!(screen_edge(0.7, 5000), Some(3584));
+    assert_eq!(screen_edge(0.8, 5000), None);
+    assert_eq!(screen_edge(0.01, 5000), Some(1024));
+    assert_eq!(screen_edge(0.1, 300), None);
+}
+
+/// The wheel and + − zoom the frame view and the holder's preview.
+#[test]
+fn the_wheel_zooms() {
+    let d = synthetic_roll("zoom", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.state_mut().open_view();
+    settle(&mut h);
+    let middle = egui::pos2(500.0, 450.0);
+    let zoomed = |h: &mut Harness<'_, App>, scale: &dyn Fn(&App) -> Option<f32>| {
+        h.event(egui::Event::PointerMoved(middle));
+        h.run_steps(1);
+        assert_eq!(scale(h.state()), None, "fits first");
+        h.event(wheel(3.0, egui::Modifiers::NONE));
+        h.run_steps(10);
+        let s = scale(h.state()).expect("zoomed in by the wheel");
+        h.key_press(egui::Key::Minus);
+        h.run_steps(2);
+        assert!(scale(h.state()).is_none_or(|t| t < s), "and out by −");
+        h.key_press(egui::Key::Plus);
+        h.key_press(egui::Key::Plus);
+        h.run_steps(2);
+        assert!(scale(h.state()).is_some(), "in by +");
+        h.key_press(egui::Key::F);
+        h.run_steps(2);
+        assert_eq!(scale(h.state()), None, "F fits");
+    };
+    zoomed(&mut h, &|a| a.view.look.zoom.scale);
+    // The holder's preview, from a scripted scanner.
+    use plenka_drivers::transport::mock::{scan_image_script, v850_identity, MockTransport};
+    let tmp = plenka_roll::testutil::tmp_dir("gui-zoom-scan");
+    let scan = tmp.join("roll");
+    h.get_by_label("Scan").click();
+    h.run_steps(2);
+    h.state_mut().scan.set_folder(Some(&scan));
+    let a = h.state().scan.args(&scan.join("x").display().to_string()).unwrap();
+    let req = plenka_roll::scanning::preview_request(&a);
+    let p = req.to_parameters(&v850_identity()).unwrap();
+    let script = std::sync::Mutex::new(Some(scan_image_script(&req, &crate::testroll::holder_image(0, 0, p.width, p.height).data, 1 << 16)));
+    h.state_mut().scan.opener = Arc::new(move |_, _| {
+        let script = script.lock().unwrap().take().expect("one preview");
+        Ok((Box::new(plenka_drivers::esci::Esci::new(MockTransport::new(script))), None))
+    });
+    h.run_steps(2);
+    h.get_by_label("Preview").click();
+    wait(&mut h, "the preview", |a| !a.scan.busy() && (a.scan.previewed() || a.scan.status.is_some()));
+    assert!(h.state().scan.previewed(), "{:?}", h.state().scan.status);
+    zoomed(&mut h, &|a| a.scan.zoom().scale);
+}
+
+/// The frame view's buttons and keys: previous and next, N for the
+/// negative, C to compare, Set as before, Fit, Escape; closed when no
+/// frame is selected.
+#[test]
+fn the_frame_view_s_buttons_and_keys() {
+    let d = synthetic_roll("view-keys", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().selected = Some(1);
+    h.state_mut().view.open = true;
+    h.run_steps(2);
+    h.get_by_label("‹").click();
+    h.run_steps(2);
+    assert_eq!(h.state().selected, Some(0));
+    h.get_by_label("›").click();
+    h.run_steps(2);
+    assert_eq!(h.state().selected, Some(1));
+    h.key_press(egui::Key::N);
+    h.run_steps(2);
+    assert!(h.state().view.look.scan);
+    h.key_press(egui::Key::N);
+    h.run_steps(2);
+    assert!(!h.state().view.look.scan);
+    h.key_press(egui::Key::C);
+    h.run_steps(2);
+    assert!(h.state().view.compare);
+    settle(&mut h);
+    h.get_by_label("Set as before").click();
+    h.get_by_label("Fit").click();
+    h.run_steps(2);
+    h.key_press(egui::Key::C);
+    h.run_steps(2);
+    assert!(!h.state().view.compare);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(!h.state().view.open);
+    h.state_mut().view.open = true;
+    h.state_mut().selected = None;
+    h.run_steps(2);
+    assert!(!h.state().view.open);
+    settle(&mut h);
+}
+
+/// The ring-around: a click on a variant takes its color, the roll's or
+/// the frame's, and the ring goes on around it.
+#[test]
+fn the_ring_takes_the_color_clicked() {
+    let d = synthetic_roll("ring", 3);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(1);
+    h.state_mut().view.open = true;
+    settle(&mut h);
+    h.get_by_label("Ring").click();
+    h.run_steps(2);
+    assert!(h.state().view.ring.open);
+    ring_rendered(&mut h);
+    h.get_by_role_and_label(Role::Button, "Bluer").click();
+    h.run_steps(2);
+    // The roll's, the brightness kept.
+    assert_eq!(h.state().settings.roll.get("balance").and_then(|v| v.as_str()), Some("-0.01,-0.01,0.09"));
+    assert!(!h.state().settings.frames.contains_key(&2));
+    settle(&mut h);
+    ring_rendered(&mut h);
+    // Its opposite takes it back: no balance left to write.
+    h.get_by_role_and_label(Role::Button, "Yellower").click();
+    h.run_steps(2);
+    assert!(!h.state().settings.roll.contains_key("balance"), "{:?}", h.state().settings.roll);
+    settle(&mut h);
+    // The frame's own, when its settings are edited.
+    h.state_mut().panel.target = Target::Frame;
+    ring_rendered(&mut h);
+    h.get_by_label("0.2").click();
+    h.run_steps(2);
+    ring_rendered(&mut h);
+    h.get_by_role_and_label(Role::Button, "Redder").click();
+    h.run_steps(2);
+    assert_eq!(h.state().settings.frames[&2].get("balance").and_then(|v| v.as_str()), Some("0.16,-0.04,-0.04"));
+    assert!(!h.state().settings.roll.contains_key("balance"));
+    settle(&mut h);
+    h.state_mut().save();
+    let file = SettingsFile::load(&d.join(FILE_NAME)).unwrap();
+    assert_eq!(file.frames[&2].get("balance").and_then(|v| v.as_str()), Some("0.16,-0.04,-0.04"));
+    // G closes it.
+    h.key_press(egui::Key::G);
+    h.run_steps(2);
+    assert!(!h.state().view.ring.open);
+}
+
+/// The ring in tone: a click moves the exposure and the contrast, the
+/// roll's (its automatic exposure then set) or the frame's.
+#[test]
+fn the_tone_ring_takes_exposure_and_contrast() {
+    let d = synthetic_roll("tone-ring", 3);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(1);
+    h.state_mut().view.open = true;
+    h.state_mut().view.ring.open = true;
+    h.state_mut().view.ring.mode = ring::Mode::Tone;
+    settle(&mut h);
+    ring_rendered(&mut h);
+    let value = |h: &Harness<'_, App>, frame: Option<usize>, key: &str| h.state().number(frame, key).unwrap().0;
+    let (e, c) = (value(&h, None, "exposure"), value(&h, None, "contrast"));
+    assert!(!h.state().settings.roll.contains_key("exposure"), "automatic");
+    h.get_by_role_and_label(Role::Button, "Lighter, more contrast").click();
+    h.run_steps(2);
+    let float = |t: &toml::Table, key: &str| t.get(key).and_then(|v| v.as_float()).map(|v| v as f32);
+    let roll = &h.state().settings.roll;
+    assert_eq!(float(roll, "exposure"), Some(round(e + 0.2) as f32));
+    assert_eq!(float(roll, "contrast"), Some(round(c + 0.2) as f32));
+    assert!(!h.state().settings.frames.contains_key(&2));
+    settle(&mut h);
+    // The frame's own: only its exposure, as Darker leaves the contrast.
+    h.state_mut().panel.target = Target::Frame;
+    ring_rendered(&mut h);
+    let e2 = value(&h, Some(1), "exposure");
+    h.get_by_role_and_label(Role::Button, "Darker").click();
+    h.run_steps(2);
+    let own = &h.state().settings.frames[&2];
+    assert_eq!(float(own, "exposure"), Some(round(e2 - 0.2) as f32));
+    assert!(!own.contains_key("contrast"), "{own:?}");
+    settle(&mut h);
+    ring_rendered(&mut h);
+    assert!((value(&h, Some(1), "exposure") - (e2 - 0.2)).abs() < 1e-3);
+}

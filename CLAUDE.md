@@ -557,7 +557,8 @@ a library (the GUI is to use it too).
   (`RollFile::remove_frame`), a snapshot first; refused while
   `files_busy`; the generation bumped so work in flight, which knows frames
   by their index, is dropped);
-  `settings_panel.rs` (the roll's or the selected frame's settings,
+  `settings_panel.rs` (its `points.rs` and `curves.rs`: the rows of the black
+  and white points and of the curve; the roll's or the selected frame's settings,
   `Target`, which follows the view: `open_view` sets the frame,
   `close_view` the roll, V switches; `target_header`, the switch and its
   band, the panel tinted while a frame is edited; groups in folding
@@ -581,7 +582,7 @@ a library (the GUI is to use it too).
   for the selected frame; `Frame::light` for the automatic color),
   `views.rs` (`FrameView`:
   light table, frame and scan views), `information.rs` (`Info`),
-  `tests.rs`.
+  `tests/`.
   The light table, the roll's and the selected frame's
   settings (edited as `SettingsFile` tables, resolved on every change),
   saved to `plenka.toml`, export. `settings_panel::CONTROLS` lists every
@@ -699,7 +700,8 @@ a library (the GUI is to use it too).
 - **Keys:** a slider gives the keyboard back after a drag
   (`pointer_slider`), else egui gives it the arrows. `canvas` (rects.rs)
   takes + - F 1 and Space+drag itself.
-- **Tests:** `egui_kittest` runs the app without a window (`settle`
+- **Tests:** `app/tests/`, a file by theme (`crop`, `export`, `keys`…), what
+  they share in its `mod.rs`. `egui_kittest` runs the app without a window (`settle`
   steps it until the work is done). `a_frame_gets_its_own_exposure`
   clicks through the settings. `shots` (ignored) renders the window with
   wgpu to `target/plenka-gui-shots/{en,fr}/*.png`, without a compositor. It uses
@@ -753,7 +755,7 @@ tests, VueScan comparisons). Only the READMEs, `filetable.py`,
 - New samples go in a dated folder with a README in the same style. Then
   run `python3 -I captures/filetable.py` and regenerate `SHA256SUMS`.
   Add the roll's preview and its detected areas (once checked by eye) to
-  `ROLLS` in `scanning.rs`.
+  `ROLLS` in `scanning/tests.rs`.
 - **Regression check:** convert a roll before and after a change. A
   refactor must give byte-identical outputs (compare checksums). The
   golden test `rendering_is_unchanged` (`convert/tests.rs`) checks the same on
@@ -782,7 +784,7 @@ tests, VueScan comparisons). Only the READMEs, `filetable.py`,
   to 60 times slower) and `cargo llvm-cov report`, in a worktree without `captures/` (CI
   has none: the sample-roll tests skip there).
 - **Detection check:** `detection_on_the_sample_rolls_is_unchanged`
-  (`scanning.rs`) runs frame detection on each roll's preview and
+  (`scanning/tests.rs`) runs frame detection on each roll's preview and
   compares with the areas in its README. Where `captures/` is absent it
   skips the rolls and passes.
 
