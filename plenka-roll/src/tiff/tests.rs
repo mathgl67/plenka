@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
+use super::write::{deflate, image_tags, predict, write_ifd, Val};
+use super::*;
+use plenka_drivers::esci::job::{ColorFormat, Image};
+
+fn image(color: ColorFormat, width: u32, height: u32) -> Image {
+    let n = (width * height * color.bytes_per_pixel()) as usize;
+    Image { width, height, color, resolution: 2400, data: (0..n).map(|i| (i * 7 % 251) as u8).collect() }
+}
+
+#[test]
+fn exif_dates() {
+    let at = |secs: u64| exif_date(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs));
+    assert_eq!(at(0), "1970:01:01 00:00:00");
+    assert_eq!(at(951_782_400), "2000:02:29 00:00:00");
+    assert_eq!(at(1_797_174_896), "2026:12:13 15:14:56");
+}
+
+#[test]
+fn scan_meta_round_trip() {
+    let img = image(ColorFormat::Gray16, 5, 3);
+    let meta = ScanMeta { scanner: Some("Perfection V850".into()), date: Some("2026:12:13 15:15:00".into()), position_mm: Some((2.0, 56.6)) };
+    let mut buf = Vec::new();
+    write_scan(&mut buf, &img, &meta, Compression::Lossless).unwrap();
+    assert_eq!(parse(&buf).unwrap().data, img.data);
+    let d = crate::testutil::tmp_dir("meta");
+    let path = d.join("scan.tiff");
+    std::fs::write(&path, &buf).unwrap();
+    let back = read_meta(&path).unwrap();
+    assert_eq!(back.scanner, meta.scanner);
+    assert_eq!(back.date, meta.date);
+    let (x, y) = back.position_mm.unwrap();
+    assert!((x - 2.0).abs() < 1e-3 && (y - 56.6).abs() < 1e-3);
+    // A plain TIFF has none of it.
+    let mut plain = Vec::new();
+    write(&mut plain, &img).unwrap();
+    std::fs::write(&path, &plain).unwrap();
+    assert_eq!(read_meta(&path).unwrap(), ScanMeta::default());
+}
+
+#[test]
+fn round_trip() {
+    for color in [ColorFormat::Gray8, ColorFormat::Gray16, ColorFormat::Rgb24, ColorFormat::Rgb48] {
+        // One strip; several, the last one shorter.
+        for (w, h) in [(5, 3), (1000, 300)] {
+            for icc in [None, Some(&[1u8, 2, 3][..])] {
+                for c in [Compression::None, Compression::Lossless] {
+                    let img = image(color, w, h);
+                    let mut out = Vec::new();
+                    write_with_extras(&mut out, &img, icc, Some(b"<x/>"), c).unwrap();
+                    let back = parse(&out).unwrap();
+                    assert_eq!((back.width, back.height, back.color, back.resolution), (w, h, color, 2400));
+                    assert_eq!(back.data, img.data, "{color:?} {w} x {h} {c:?}");
+                }
+            }
+        }
+    }
+}
+
+/// Smooth 16-bit pixels take much less room compressed.
+#[test]
+fn compresses() {
+    let mut img = image(ColorFormat::Rgb48, 600, 400);
+    for (i, px) in img.data.chunks_mut(2).enumerate() {
+        px.copy_from_slice(&(20000 + (i % 1800) as u16 * 7 + (i / 1800) as u16 * 3).to_le_bytes());
+    }
+    let size = |c| {
+        let mut out = Vec::new();
+        write_with_extras(&mut out, &img, None, None, c).unwrap();
+        assert_eq!(parse(&out).unwrap().data, img.data);
+        out.len()
+    };
+    let (plain, packed) = (size(Compression::None), size(Compression::Lossless));
+    assert!(plain > img.data.len() && packed < plain / 10, "{plain} -> {packed}");
+}
+
+/// LZW with the predictor, in two strips: what other programs write.
+#[test]
+fn reads_lzw() {
+    let img = image(ColorFormat::Rgb48, 7, 4);
+    let row = 7 * 6;
+    let strips: Vec<Vec<u8>> = img
+        .data
+        .chunks(3 * row)
+        .map(|s| {
+            let mut s = s.to_vec();
+            s.chunks_mut(row).for_each(|l| predict(l, 3, 2));
+            weezl::encode::Encoder::with_tiff_size_switch(weezl::BitOrder::Msb, 8).encode(&s).unwrap()
+        })
+        .collect();
+    let mut tags = image_tags(&img);
+    tags.extend([(259, Val::Short(vec![5])), (278, Val::Short(vec![3])), (317, Val::Short(vec![2]))]);
+    let mut out = Vec::new();
+    write_ifd(&mut out, tags, &strips, false).unwrap();
+    assert_eq!(parse(&out).unwrap().data, img.data);
+}
+
+/// Damaged compressed files are refused, never read short or allocated
+/// for beyond reason.
+#[test]
+fn rejects_bad_compressed_files() {
+    let img = image(ColorFormat::Gray16, 600, 900);
+    let mut out = Vec::new();
+    write_with_extras(&mut out, &img, None, None, Compression::Lossless).unwrap();
+    let mut cut = out.clone();
+    cut.truncate(out.len() - 100);
+    assert!(parse(&cut).unwrap_err().to_string().contains("truncated"));
+    let mut garbled = out.clone();
+    let n = garbled.len();
+    garbled[n - 2000..n - 1000].fill(0x55);
+    assert!(parse(&garbled).is_err(), "{n} bytes");
+    // A strip that holds less than its rows.
+    let short = deflate(&[0; 10]);
+    let mut tags = image_tags(&image(ColorFormat::Gray8, 4, 4));
+    tags.push((259, Val::Short(vec![8])));
+    let mut out = Vec::new();
+    write_ifd(&mut out, tags.clone(), std::slice::from_ref(&short), false).unwrap();
+    assert!(parse(&out).unwrap_err().to_string().contains("truncated"));
+    // More strips needed than given.
+    tags.push((278, Val::Short(vec![1])));
+    let mut out = Vec::new();
+    write_ifd(&mut out, tags.clone(), &[deflate(&[0; 4])], false).unwrap();
+    assert!(parse(&out).unwrap_err().to_string().contains("truncated"));
+    // A huge size in a small compressed file.
+    tags.retain(|t| t.0 != 256);
+    tags.push((256, Val::Long(vec![u32::MAX])));
+    let mut out = Vec::new();
+    write_ifd(&mut out, tags, &[short], false).unwrap();
+    assert!(parse(&out).unwrap_err().to_string().contains("larger than the file"));
+}
+
+#[test]
+fn rejects_bad_files() {
+    assert!(parse(b"MM\0*\0\0\0\x08").is_err());
+    assert!(parse(b"II*\0").is_err());
+    let mut out = Vec::new();
+    write_with_extras(&mut out, &image(ColorFormat::Rgb24, 4, 4), None, None, Compression::None).unwrap();
+    out.truncate(out.len() - 1);
+    assert!(parse(&out).is_err(), "truncated pixel data");
+    // A 1 x 1 RGB file with one tag replaced or added: the error.
+    let error = |tag: (u16, Val)| {
+        let mut tags = vec![
+            (256, Val::Long(vec![1])),
+            (257, Val::Long(vec![1])),
+            (258, Val::Short(vec![8; 3])),
+            (262, Val::Short(vec![2])),
+            (277, Val::Short(vec![3])),
+        ];
+        tags.retain(|t| t.0 != tag.0);
+        tags.push(tag);
+        let mut out = Vec::new();
+        write_ifd(&mut out, tags, &[[1u8, 2, 3]], false).unwrap();
+        parse(&out).unwrap_err().to_string()
+    };
+    assert!(error((284, Val::Short(vec![2]))).contains("planar"));
+    assert!(error((274, Val::Short(vec![3]))).contains("Orientation"));
+    assert!(error((339, Val::Short(vec![3; 3]))).contains("unsigned"));
+    assert!(error((258, Val::Short(vec![8, 16, 8]))).contains("bit depths"));
+    assert!(error((258, Val::Short(vec![]))).contains("BitsPerSample"));
+    assert!(error((258, Val::Short(vec![8, 8]))).contains("BitsPerSample"));
+    assert!(error((259, Val::Short(vec![6]))).contains("compression 6"));
+    assert!(error((317, Val::Short(vec![3]))).contains("predictor 3"));
+    assert!(error((322, Val::Long(vec![256]))).contains("tile size"));
+    assert!(error((277, Val::Short(vec![4]))).contains("sample format"));
+    // A header claiming a huge image is refused before anything is
+    // allocated for it.
+    assert!(error((256, Val::Long(vec![200_000]))).contains("larger than the file"));
+    assert!(error((257, Val::Long(vec![u32::MAX]))).contains("larger than the file"));
+    // The metadata reader refuses the same.
+    let d = crate::testutil::tmp_dir("tiff-bad");
+    std::fs::write(d.join("mm.tiff"), b"MM\0*\0\0\0\x08").unwrap();
+    assert!(read_meta(&d.join("mm.tiff")).unwrap_err().to_string().contains("little-endian"));
+}
+
+/// Several strips, SHORT offsets, resolution in centimetres: what other
+/// programs write.
+#[test]
+fn multi_strip() {
+    let pixels: Vec<u8> = (0..12).collect();
+    let mut out = Vec::new();
+    let tags = vec![
+        (256, Val::Short(vec![3])),
+        (257, Val::Short(vec![4])),
+        (258, Val::Short(vec![8])),
+        (262, Val::Short(vec![1])),
+        (277, Val::Short(vec![1])),
+        (282, Val::Rational(vec![(1000, 10)])),
+        (296, Val::Short(vec![3])),
+    ];
+    write_ifd(&mut out, tags, &[&pixels], false).unwrap();
+    // Split the single strip into two of two rows each.
+    let img = parse(&out).unwrap();
+    assert_eq!((img.width, img.height, img.resolution), (3, 4, 254));
+    let off = out.len() - 12;
+    let mut two = out.clone();
+    let ifd = 8;
+    let n = u16::from_le_bytes([two[ifd], two[ifd + 1]]) as usize;
+    let at = two.len();
+    two.extend_from_slice(&(off as u32).to_le_bytes());
+    two.extend_from_slice(&(off as u32 + 6).to_le_bytes());
+    two.extend_from_slice(&6u32.to_le_bytes());
+    two.extend_from_slice(&6u32.to_le_bytes());
+    for i in 0..n {
+        let e = ifd + 2 + 12 * i;
+        let tag = u16::from_le_bytes([two[e], two[e + 1]]);
+        if tag == 273 || tag == 279 {
+            let ptr = if tag == 273 { at } else { at + 8 };
+            two[e + 2..e + 4].copy_from_slice(&LONG.to_le_bytes());
+            two[e + 4..e + 8].copy_from_slice(&2u32.to_le_bytes());
+            two[e + 8..e + 12].copy_from_slice(&(ptr as u32).to_le_bytes());
+        }
+    }
+    assert_eq!(parse(&two).unwrap().data, pixels);
+}

@@ -419,7 +419,7 @@ a library (the GUI is to use it too).
   `tests.rs`; `mod.rs` re-exports them all, so callers write
   `convert::render`.
 - **`output.rs`:** TIFF, JPEG and DNG writers.
-- **`tiff.rs`:** minimal TIFF reader and writer, raw scans with their
+- **`tiff/`** (`read.rs`, `write.rs`, `dng.rs`)**:** minimal TIFF reader and writer, raw scans with their
   `ScanMeta` (scanner, date, place in the holder), plus a generic IFD
   writer for DNG. `Compression` (`--compression`, a recipe's
   `compression`; `lossless` by default): TIFF in Deflate strips with the
