@@ -90,6 +90,8 @@ enum When {
     Gray,
     /// Scans with an infrared pass.
     Infrared,
+    /// Where `--dust` works: B&W negatives, color without an infrared pass.
+    Specks,
     /// Negatives: slides are not analysed.
     Negative,
     ColorNegative,
@@ -175,7 +177,7 @@ const CONTROLS: &[Control] = &[
     control("sharpen", "Sharpen", G::Sharpness, W::Always, K::Number(0.0..=2.0, 0.05, |a| a.sharpen), "Detail added: 0 off, 0.5 moderate, 1 doubled (not on DNG)"),
     control("grain", "Grain", G::Sharpness, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.grain), "Soften the luminance grain (edges kept)"),
     control("color-noise", "Color noise", G::Sharpness, W::Color, K::Number(0.0..=1.0, 0.02, |a| a.color_noise), "Remove the color speckle of the grain"),
-    control("dust", "Dust specks", G::Cleaning, W::Gray, K::Switch(|a| a.dust), "Remove dust specks (B&W film, which has no infrared cleaning)"),
+    control("dust", "Dust specks", G::Cleaning, W::Specks, K::Switch(|a| a.dust), "Remove dust specks, without infrared (color: the small ones on even areas; look at the result at 100%)"),
     control("film-gamma", "Film gamma", G::Advanced, W::Negative, K::Number(0.3..=1.2, 0.01, |a| a.film_gamma), "Film contrast: about 0.55-0.7 for normal development (lower: more contrast)"),
     control("neutral-mids", "Neutral mids", G::Advanced, W::ColorNegative, K::Number(0.0..=1.0, 0.02, |a| a.neutral_mids), "How much the near-gray midtones are made neutral (removes a cast); 0: off"),
     control("black-clip", "Black clip %", G::Advanced, W::Negative, K::Number(0.0..=2.0, 0.05, |a| a.black_clip as f32), "Percent of pixels clipped to black"),
@@ -187,10 +189,10 @@ const CONTROLS: &[Control] = &[
     control("ice-width", "Infrared mm", G::Advanced, W::Infrared, K::Number(0.1..=1.5, 0.05, |a| a.ice_width as f32), "Infrared cleaning: widest defect removed, mm"),
     control("ice-threshold", "Infrared threshold", G::Advanced, W::Infrared, K::Number(0.01..=0.3, 0.005, |a| a.ice_threshold), "Infrared cleaning: drop in infrared that marks a defect"),
     control("dust-size", "Dust mm", G::Advanced, W::Gray, K::Number(0.1..=2.0, 0.05, |a| a.dust_args.dust_size as f32), "Largest speck removed, mm"),
-    control("dust-strength", "Dust strength", G::Advanced, W::Gray, K::Number(1.0..=20.0, 0.5, |a| a.dust_args.dust_strength), "Detection threshold (higher removes less)"),
-    control("dust-uniformity", "Dust uniformity", G::Advanced, W::Gray, K::Number(0.0..=30.0, 1.0, |a| a.dust_args.dust_uniformity), "Contrast required over the speck's surroundings (higher spares highlights); 0: off"),
+    control("dust-strength", "Dust strength", G::Advanced, W::Specks, K::Number(1.0..=20.0, 0.5, |a| a.dust_args.dust_strength), "Detection threshold (higher removes less)"),
+    control("dust-uniformity", "Dust uniformity", G::Advanced, W::Specks, K::Number(0.0..=30.0, 1.0, |a| a.dust_args.dust_uniformity), "Contrast required over the speck's surroundings (higher spares highlights); 0: off"),
     control("dust-warn", "Dusty over %", G::Advanced, W::Infrared, K::Number(0.0..=10.0, 0.1, |a| a.dust_warn as f32), "Mark frames with more than this percent repaired by infrared (clean rolls: 0.2-0.6); 0: off"),
-    control("dust-warn-specks", "Dusty over /cm²", G::Advanced, W::Gray, K::Number(0.0..=100.0, 1.0, |a| a.dust_warn_specks as f32), "Mark frames with more specks removed per cm² (clean rolls: about 5); 0: off"),
+    control("dust-warn-specks", "Dusty over /cm²", G::Advanced, W::Specks, K::Number(0.0..=100.0, 1.0, |a| a.dust_warn_specks as f32), "Mark frames with more specks removed per cm² (clean rolls: about 5); 0: off"),
     control("black", "Black level", G::Advanced, W::Color, K::Text(black, "r,g,b"), "What the opaque holder reads, measured on the preview when scanned here"),
     control("base", "Film base", G::Advanced, W::Negative, K::Text(base, "measured"), "Film base transmission: one value (B&W) or r,g,b; empty: measured on the roll"),
 ];
@@ -290,6 +292,7 @@ impl Film {
             When::Color => self.color != Some(false),
             When::Gray => !self.slide && self.color != Some(true),
             When::Infrared => self.infrared,
+            When::Specks => self.shows(When::Gray) || (self.color != Some(false) && !self.infrared),
             When::Negative => !self.slide,
             When::ColorNegative => !self.slide && self.color != Some(false),
         }

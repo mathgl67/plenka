@@ -338,7 +338,7 @@
 "Redo" = "Rétablir"
 "Reduce to" = "Réduire à"
 "Remove" = "Retirer"
-"Remove dust specks (B&W film, which has no infrared cleaning)" = "Retirer les poussières (film N&B, qui n'a pas de nettoyage infrarouge)"
+"Remove dust specks, without infrared (color: the small ones on even areas; look at the result at 100%)" = "Retirer les points de poussière, sans infrarouge (en couleur : les petits, sur fond uni ; regardez le résultat à 100 %)"
 "Remove the color speckle of the grain" = "Retirer les marbrures colorées du grain"
 "remove, move the selected frame of the holder (Shift: 1 mm)" = "retirer, déplacer la vue sélectionnée du porte-film (Maj : 1 mm)"
 "rendering" = "rendu en cours"

@@ -25,4 +25,5 @@ the picture. Epson calls it Digital ICE.
   infrared as dust does: the pass would show the picture itself. Kodachrome
   slides, which keep traces of silver, may suffer from it too.
 - **Film on the glass.** The scanner's infrared works in the holders' area
-  only.
+  only: there, [`--dust`](dust.md#color-without-infrared-small-specks) takes
+  the small specks out.

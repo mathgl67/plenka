@@ -29,6 +29,27 @@ S'il reste quelque chose, ou si du détail est pris pour de la poussière :
 Certains défauts restent : voir [ce que voit le nettoyage
 infrarouge](infrared.md).
 
+## Couleur sans infrarouge : les petits points
+
+Certains scanners n'ont pas d'infrarouge (le Perfection 1650), et un ancien
+scan peut ne pas avoir de passe infrarouge. Cochez **Poussières** (groupe
+**Nettoyage**), ou donnez `--dust` :
+
+```sh
+plenka convert 2026-014/ --dust
+```
+
+C'est désactivé par défaut, et bien moins complet que l'infrarouge. Sont
+retirés les points blancs (sombres sur une diapositive) de 0,15 mm au plus,
+sur les zones unies comme un ciel ou un mur. Sur nos rouleaux d'essai,
+environ un point visible sur quatre a été trouvé, et environ 95 % de ce qui
+a été retiré était bien de la poussière. Les poils, les rayures et les
+poussières posées sur du détail restent : retouchez-les dans un logiciel de
+photo. Regardez le résultat à 100 %.
+
+Quand la vue a une passe infrarouge, c'est elle qui fait le travail et
+`--dust` est ignoré.
+
 ## Noir et blanc : les points de poussière
 
 L'argent bloque l'infrarouge : le film noir et blanc se nettoie donc sur

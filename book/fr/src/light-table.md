@@ -89,7 +89,7 @@ auquel ils s'appliquent (couleur, N&B, scans avec passe infrarouge).
 | **Couleur** | Saturation, Vibrance, Restaurer les couleurs délavées, Balance (R, G, B en diaphs) |
 | **Géométrie** | Rotation, Miroir, Recadrage, Redresser, Format de vue |
 | **Détail** | Déflouter, Netteté, Grain, Bruit couleur |
-| **Nettoyage** | Poussières (N&B) |
+| **Nettoyage** | Poussières (N&B, et couleur sans infrarouge) |
 | **Avancé** | Gamma du film, Tons moyens neutres, Écrêtage noir %, Écrêtage blanc %, Adapter les vues, Chaque vue seule, Netteté µm, Seuil de netteté, Infrarouge mm, Seuil infrarouge, le détail des poussières, les seuils de vue poussiéreuse, Niveau du noir, Base du film |
 
 Ce que fait chacun est dit avec son option dans

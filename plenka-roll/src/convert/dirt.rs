@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! How dusty a frame is: infrared defects (color), specks (B&W).
+//! How dusty a frame is: infrared defects, or specks (`--dust`).
 
 use crate::imageops::plane;
 use crate::progress::{stop_of, unless_stopped, Report};
@@ -16,7 +16,7 @@ use std::time::Instant;
 pub enum Dirt {
     /// Percent of the frame's pixels found defective in the infrared pass.
     Infrared(f64),
-    /// Specks removed per cm² of film by `--dust` (B&W).
+    /// Specks removed per cm² of film by `--dust`.
     Specks(f64),
 }
 
@@ -73,16 +73,34 @@ pub fn report_dirt(dirt: &[(usize, String, Dirt)], a: &ConvertArgs, rescan: &dyn
 /// `--dust` on a gray positive: the specks removed, reported.
 pub fn run_dust(gray: &mut plenka_filmscan::frames::Gray, a: &DustArgs, r: &dyn Report) -> plenka_filmscan::dust::DustReport {
     let start = Instant::now();
-    let rep = plenka_filmscan::dust::remove_dust(
-        gray,
-        &plenka_filmscan::dust::DustParams {
-            max_size_mm: a.dust_size,
-            strength: a.dust_strength,
-            grow: a.dust_strength / 2.0,
-            uniformity: a.dust_uniformity,
-            ..Default::default()
-        },
-    );
+    let rep = plenka_filmscan::dust::remove_dust(gray, &dust_params(a));
+    told(&rep, start, r);
+    rep
+}
+
+/// `--dust` on a color positive (R, G, B, `w` x `h`; `dark`: a slide's):
+/// the specks removed, reported.
+pub fn run_color_dust(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, a: &DustArgs, dark: bool, r: &dyn Report) -> plenka_filmscan::dust::DustReport {
+    let start = Instant::now();
+    let rep = plenka_filmscan::dust::color_specks([&planes[0], &planes[1], &planes[2]], w, h, dpi, &dust_params(a).for_color(), dark);
+    if rep.removed > 0 {
+        planes.par_iter_mut().for_each(|p| plenka_filmscan::ice::fill_with_grain(p, w, h, &rep.mask));
+    }
+    told(&rep, start, r);
+    rep
+}
+
+fn dust_params(a: &DustArgs) -> plenka_filmscan::dust::DustParams {
+    plenka_filmscan::dust::DustParams {
+        max_size_mm: a.dust_size,
+        strength: a.dust_strength,
+        grow: a.dust_strength / 2.0,
+        uniformity: a.dust_uniformity,
+        ..Default::default()
+    }
+}
+
+fn told(rep: &plenka_filmscan::dust::DustReport, start: Instant, r: &dyn Report) {
     r.line(format!(
         "  dust: {} specks removed ({} px); left alone: {} larger marks, {} on texture; {:.1} s",
         rep.removed,
@@ -91,5 +109,4 @@ pub fn run_dust(gray: &mut plenka_filmscan::frames::Gray, a: &DustArgs, r: &dyn 
         rep.skipped_textured,
         start.elapsed().as_secs_f64()
     ));
-    rep
 }

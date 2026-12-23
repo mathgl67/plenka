@@ -97,11 +97,11 @@ Chaque option ci-dessous est aussi un réglage de l'interface et une clé de
 |---|---|---|
 | `--no-ice` | | ne pas utiliser les passes infrarouges trouvées à côté des scans |
 | `--ice-width`, `--ice-threshold` | 0.4 mm, 0.08 | nettoyage infrarouge : plus grand défaut retiré, et baisse d'infrarouge qui marque un défaut |
-| `--dust` | | retrait des poussières en N&B (pas d'infrarouge sur le film argentique) |
-| `--dust-size`, `--dust-strength` | 0.5 mm, 6 | plus grande poussière retirée, et seuil (plus haut en retire moins) |
+| `--dust` | | [retrait des points de poussière](dust.md) sans infrarouge : en N&B, et sur les scans couleur sans passe infrarouge |
+| `--dust-size`, `--dust-strength` | 0.5 mm, 6 | plus grande poussière retirée (0,15 mm au plus en couleur), et seuil (plus haut en retire moins) |
 | `--dust-uniformity` | 12 | une poussière doit ressortir de ce nombre d'écarts types sur ses abords, ce qui épargne les hautes lumières de l'image ; `0` le désactive |
 | `--dust-warn <pour cent>` | 1.5 | signaler les vues dont la passe infrarouge trouve plus de défauts (rouleaux propres : 0,2–0,6 %) ; `0` le désactive |
-| `--dust-warn-specks <par cm²>` | 15 | N&B avec `--dust` : signaler les vues avec plus de poussières (rouleaux propres : 5–11) ; `0` le désactive |
+| `--dust-warn-specks <par cm²>` | 15 | avec `--dust` : signaler les vues avec plus de poussières (rouleaux propres : 5–11) ; `0` le désactive |
 
 ### Sortie
 

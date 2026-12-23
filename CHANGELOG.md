@@ -13,6 +13,9 @@
 
 ### Conversion
 
+- `--dust` (**Dust specks**) also works on color scans without an infrared
+  pass, negatives and slides: small specks on even areas, off by default. It
+  was ignored there: a color roll whose plenka.toml has it now uses it.
 - `--vignette`, in stops, and `--vignette-size`: the picture's corners
   burnt in, or lighter; off by default. In the interface, **Vignette** in
   the Tone group.

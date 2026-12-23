@@ -592,8 +592,6 @@ fn the_stage_cache_renders_what_a_render_does() {
             let direct = render(load(), roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &Stderr).unwrap();
             let cached = render_cached(load(), Some((&mut cache, 7)), roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &Stderr).unwrap();
             assert_eq!(direct.planes, cached.planes, "{name} {more:?}");
-            // --dust is the gray scans' only.
-            let from = if channels == 3 && more.contains(&"--dust") { Some(GRAINED) } else { from };
             assert_eq!(cache.resumed, from, "{name} {more:?}");
         }
         // Another source: nothing taken.
@@ -1100,6 +1098,43 @@ fn bw_roll_with_dust() {
     assert_eq!((pos.width, pos.height, pos.color), (w, h, ColorFormat::Gray8));
 }
 
+/// `--dust` on color scans without an infrared pass: a negative's white
+/// speck and a slide's dark one, in the positive and the DNG; a frame
+/// loaded from its proxy keeps what cleaned it.
+#[test]
+fn color_frames_with_dust() {
+    let d = tmp_dir("color-dust");
+    let (w, h) = (400u32, 240u32);
+    let speck = |x: u32, y: u32| (200..204).contains(&x) && (120..124).contains(&y);
+    let grain = |x: u32, y: u32, c: usize| 1.0 + (((x * 31 + y * 17 + c as u32 * 7).wrapping_mul(2654435761) >> 16) % 100) as f32 * 2e-4;
+    save(&image16(w, h, 3, |x, y, c| if speck(x, y) { 0.0005 } else { negative(x / 11 * 11, 0, c, w, 0.0) * grain(x, y, c) }), &d.join("n.tiff"));
+    let base = ["--per-frame", "--deskew", "none", "--local", "0", "--rotate", "0"];
+    for film in [RollFilm::Negative, RollFilm::Slide] {
+        let plain = ConvertArgs { film, ..args(&base) };
+        let dust = ConvertArgs { dust: true, ..plain.clone() };
+        let f = RollFrame { input: d.join("n.tiff"), ir: None, outputs: Vec::new(), mask: None, args: None };
+        let m = measure_frame(&f, &plain, &Stderr).unwrap();
+        let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &plain, &Stderr).unwrap();
+        let of = |a: &ConvertArgs, cleaned: bool| {
+            let mut l = load_proxy(&f, a, None, Some(&m.known()), None, &Stderr).unwrap().frame(None);
+            assert!(!l.cleaned);
+            l.cleaned = cleaned;
+            render(l, roll.of_frame(0), 0, Need { display: true, linear: true }, a, 1, &Stderr).unwrap()
+        };
+        let (off, on, ir) = (of(&plain, false), of(&dust, false), of(&dust, true));
+        assert!(off.dirt.is_none() && ir.dirt.is_none() && matches!(on.dirt, Some(Dirt::Specks(n)) if n > 0.0), "{:?}", on.dirt);
+        assert_eq!((&off.planes, &off.linear), (&ir.planes, &ir.linear));
+        let at = 121 * w as usize + 201;
+        for (off, on) in [(off.planes.unwrap(), on.planes.unwrap()), (off.linear.unwrap(), on.linear.unwrap())] {
+            for c in 0..3 {
+                let beside = on[c][at + 12];
+                assert!((on[c][at] - beside).abs() < 0.3 * (off[c][at] - beside).abs(), "{c}: {} {} {beside}", off[c][at], on[c][at]);
+                assert_eq!(off[c][30 * w as usize + 50], on[c][30 * w as usize + 50]);
+            }
+        }
+    }
+}
+
 #[test]
 fn bw_frame_with_dust_to_dng() {
     let d = tmp_dir("bw");
@@ -1153,8 +1188,10 @@ fn options_that_do_not_apply_and_rolls_that_cannot_be() {
     let said = rec.lines.take().join("\n");
     assert!(said.contains("infrared cleaning does not work on silver B&W film") && said.contains("--black is for color scans"), "{said}");
     let rec = Recorder::default();
-    convert_roll(&[frame("color.tiff", None)], &args(&["--dust"]), &rec).unwrap();
-    assert!(rec.lines.take().join("\n").contains("--dust works on gray scans"));
+    save(&image16(w, h, 1, |_, _, _| 0.9), &d.join("whole-ir.tiff"));
+    let dirt = convert_roll(&[frame("color.tiff", Some("whole-ir.tiff"))], &args(&["--dust"]), &rec).unwrap();
+    let said = rec.lines.take().join("\n");
+    assert!(said.contains("ignoring --dust") && !said.contains("specks removed") && !matches!(dirt[0], Some(Dirt::Specks(_))), "{said}");
 
     let e = convert_roll(&[frame("color.tiff", Some("small-ir.tiff"))], &args(&[]), &Recorder::default()).unwrap_err();
     assert!(format!("{e:#}").contains("infrared is 60x80, image 120x80"), "{e:#}");
@@ -1194,6 +1231,7 @@ fn a_preview_cut_to_the_picture() {
         img: Image { width: w as u32, height: h as u32, color: ColorFormat::Gray16, resolution: 2400, data: Vec::new() },
         planes: vec![(0..w * h).map(|i| (i % w) as f32 / w as f32).collect()],
         mask: None,
+        cleaned: false,
         dirt: None,
         borders: None,
         skew: None,
@@ -1502,4 +1540,197 @@ fn preview_speed() {
         let how = if alone { "the first alone, then " } else { "" };
         eprintln!("24 previews, {how}{k} at once: first {:.0} ms, eighth {:.0} ms, last {:.0} ms", t[0], t[7], t[23]);
     }
+}
+
+/// `--dust` on color frames scanned with their infrared pass, which tells
+/// the real dust: the share of the specks removed that it confirms, and of
+/// the visible defects (up to the largest speck's size) found. Pictures of
+/// what it does not confirm, before and after, in target/dust-check:
+/// `cargo test --release -p plenka-roll color_dust_against -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn color_dust_against_the_infrared() {
+    use plenka_filmscan::{crop::crop_plane, dust, filter::dilate_mask, frames::Rect};
+    let captures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../captures/film");
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/dust-check");
+    std::fs::create_dir_all(&out).unwrap();
+    let negative = args(&["--deskew", "none"]);
+    let slide = ConvertArgs { film: RollFilm::Slide, ..negative.clone() };
+    // PLENKA_DUST_TRY: settings to compare, "strength/uniformity/neutral/stands/size,…"
+    // (by default, what `--dust` uses).
+    let tries: Vec<dust::DustParams> = std::env::var("PLENKA_DUST_TRY")
+        .unwrap_or_else(|_| "3/12/0.25/0.1/0.15".into())
+        .split(',')
+        .map(|t| {
+            let v: Vec<f32> = t.split('/').map(|v| v.parse().unwrap()).collect();
+            dust::DustParams { strength: v[0], grow: v[0] / 2.0, uniformity: v[1], neutral: v[2], stands: v[3], max_size_mm: v[4] as f64, ..Default::default() }
+        })
+        .collect();
+    let rolls = [
+        ("2026-12-12_ektar-100-645", "ektar-", 4),
+        ("2026-12-13_portra-160nc-135", "portra160-", 18),
+        ("2026-12-13_portra-400-645", "portra-", 4),
+        ("2026-12-15-portra-160-135", "2026-12-15-portra-160-135-", 6),
+        ("2026-12-21-ultra-max-400-test-focus", "", 7),
+        ("jmk/jmk-v700-diapo/2026-12-17_v600_neg_couleur-35mm", "2026-12-17_v600_neg_couleur-35mm-", 12),
+        ("jmk/2026-12-17 plenka_Xpan_couleur", "plenka_Xpan_couleur-", 9),
+        ("jmk/2026-12-16_Diapos", "2026-12-16_Diapos-", 8),
+        ("jmk/2026-12-16-01 diapos", "2026-12-16-01 diapos-", 8),
+    ];
+    // PLENKA_DUST_ROLLS: only the rolls with this in their name.
+    let only = std::env::var("PLENKA_DUST_ROLLS").unwrap_or_default();
+    let (captures, out, a, tries) = (&captures, &out, &negative, &tries);
+    let one = &|(dir, prefix, count): (&str, &str, u32)| {
+        let quiet = crate::progress::tests::Recorder::default();
+        let dark = dir.to_lowercase().ends_with("diapos");
+        let a = if dark { &slide } else { a };
+        let mut roll = vec![[0usize; 4]; tries.len()];
+        for n in 1..=count {
+            let input = captures.join(dir).join(format!("{prefix}{n:02}.tiff"));
+            if !input.exists() {
+                continue;
+            }
+            let ir = tiff::read(&crate::files::ir_path(&input)).unwrap();
+            let f = RollFrame { input, ir: None, outputs: vec![], mask: None, args: None };
+            let m = measure_frame(&f, a, &quiet).unwrap();
+            let an = analyse_roll(std::slice::from_ref(&f), &[m], a, &quiet).unwrap();
+            let mut l = load_frame(&f, a, None, None, None, &quiet).unwrap();
+            let (fw, fh) = (l.img.width as usize, l.img.height as usize);
+            let mask = infrared_defects(&l.img, &l.planes, &ir, a, &quiet).unwrap().mask;
+            // Without the frame's edges and the holder.
+            let r = Rect { x: fw / 10, y: fh / 10, width: fw * 8 / 10, height: fh * 8 / 10 };
+            l.planes = l.planes.iter().map(|p| crop_plane(p, fw, r)).collect();
+            let mask: Vec<f32> = crop_plane(&mask.iter().map(|&m| (m > 0) as u8 as f32).collect::<Vec<_>>(), fw, r);
+            let (w, h) = (r.width, r.height);
+            (l.img.width, l.img.height) = (w as u32, h as u32);
+            let mut dpi = l.img.resolution as f64;
+            let (mut w, mut h, mut mask) = (w, h, mask);
+            // PLENKA_DUST_EDGE: on frames reduced as a preview's.
+            if let Some(edge) = std::env::var("PLENKA_DUST_EDGE").ok().and_then(|e| e.parse().ok()) {
+                let (nw, nh) = plenka_filmscan::resize::fit(w, h, edge);
+                let small = |p: &Vec<f32>| plenka_filmscan::resize::resample(p, w, h, nw, nh);
+                l.planes = l.planes.iter().map(small).collect();
+                mask = small(&mask).iter().map(|&m| (m > 0.2) as u8 as f32).collect();
+                dpi *= nw as f64 / w as f64;
+                (l.img.width, l.img.height, l.img.resolution) = (nw as u32, nh as u32, dpi.round() as u32);
+                (w, h) = (nw, nh);
+            }
+            let done = render(l, &an.analysis, 0, Need::DISPLAY, a, 1, &quiet).unwrap().planes.unwrap();
+            for (k, p) in tries.iter().enumerate() {
+                let start = std::time::Instant::now();
+                let rep = dust::color_specks([&done[0], &done[1], &done[2]], w, h, dpi, p, dark);
+                let took = start.elapsed().as_secs_f64();
+                let truth: Vec<u8> = mask.iter().map(|&m| if m > 0.0 { 255 } else { 0 }).collect();
+                let near = dilate_mask(&truth, w, h, 3);
+                let max = (0.5 / 25.4 * dpi) as usize;
+                let light = |i: usize| (done[0][i] + done[1][i] + done[2][i]) / if dark { -3.0 } else { 3.0 };
+                let found = groups(&rep.mask, w, h);
+                let confirmed = |g: &[usize]| g.iter().any(|&i| near[i] != 0);
+                let right = found.iter().filter(|(g, _)| confirmed(g)).count();
+                let (mut seen, mut hit, mut missed) = (0, 0, Vec::new());
+                for (g, (x0, x1, y0, y1)) in groups(&truth, w, h) {
+                    if x1 - x0 >= max || y1 - y0 >= max || g.len() < 6 {
+                        continue;
+                    }
+                    // Visible: lighter than its surroundings, by 0.08 and 4 of
+                    // their standard deviations (not lost in the picture).
+                    let (mut n, mut sum, mut sum2) = (0, 0.0, 0.0);
+                    for y in y0.saturating_sub(8)..(y1 + 9).min(h) {
+                        for x in x0.saturating_sub(8)..(x1 + 9).min(w) {
+                            if near[y * w + x] == 0 {
+                                let v = light(y * w + x);
+                                (n, sum, sum2) = (n + 1, sum + v, sum2 + v * v);
+                            }
+                        }
+                    }
+                    let mut v: Vec<f32> = g.iter().map(|&i| light(i)).collect();
+                    v.sort_by(f32::total_cmp);
+                    let mean = sum / n.max(1) as f32;
+                    let sd = (sum2 / n.max(1) as f32 - mean * mean).max(0.0).sqrt();
+                    if n > 0 && v[v.len() * 9 / 10] - mean > (4.0 * sd).max(0.08) {
+                        let h = g.iter().any(|&i| rep.mask[i] != 0);
+                        (seen, hit) = (seen + 1, hit + h as usize);
+                        if !h {
+                            missed.push((x0, x1, y0, y1));
+                        }
+                    }
+                }
+                eprintln!("{dir} {n:02}: {} removed, {right} confirmed; {hit} of {seen} visible defects; {took:.1} s", found.len());
+                for (t, v) in roll[k].iter_mut().zip([found.len(), right, hit, seen]) {
+                    *t += v;
+                }
+                // What the infrared does not confirm: before, after; the visible
+                // defects missed, and the infrared mask on them.
+                if k == 0 {
+                    let mut after = done.clone();
+                    after.iter_mut().for_each(|p| plenka_filmscan::ice::fill_with_grain(p, w, h, &rep.mask));
+                    let marked: Vec<Vec<f32>> = (0..3).map(|c| (0..w * h).map(|i| if truth[i] != 0 { (c == 0) as u8 as f32 } else { done[c][i] }).collect()).collect();
+                    let wrong: Vec<_> = found.iter().filter(|(g, _)| !confirmed(g)).map(|(_, b)| *b).collect();
+                    for (what, boxes, second) in [("wrong", wrong, &after), ("missed", missed, &marked)] {
+                        let boxes = &boxes[..boxes.len().min(10)];
+                        if boxes.is_empty() {
+                            continue;
+                        }
+                        const T: usize = 100;
+                        let mut ppm = format!("P6 {} {} 255\n", T * boxes.len(), 2 * T).into_bytes();
+                        for planes in [&done, second] {
+                            for y in 0..T {
+                                for (x0, x1, y0, y1) in boxes {
+                                    let (cx, cy) = (((x0 + x1) / 2).clamp(T / 2, w - T / 2), ((y0 + y1) / 2).clamp(T / 2, h - T / 2));
+                                    for x in 0..T {
+                                        let i = (cy - T / 2 + y) * w + cx - T / 2 + x;
+                                        ppm.extend(planes.iter().map(|p| (p[i].clamp(0.0, 1.0) * 255.0) as u8));
+                                    }
+                                }
+                            }
+                        }
+                        std::fs::write(out.join(format!("{what}-{}-{n:02}.ppm", dir.replace('/', "-"))), ppm).unwrap();
+                    }
+                }
+            }
+        }
+        roll
+    };
+    let mut all = vec![[0usize; 4]; tries.len()];
+    std::thread::scope(|s| {
+        let work: Vec<_> = rolls.into_iter().filter(|r| r.0.contains(&only)).map(|r| (r.0, s.spawn(move || one(r)))).collect();
+        for (dir, w) in work {
+            for (k, t) in w.join().unwrap().iter().enumerate() {
+                eprintln!("== {dir} #{k}: {} removed, {} confirmed; {} of {} visible defects", t[0], t[1], t[2], t[3]);
+                all[k].iter_mut().zip(t).for_each(|(a, v)| *a += v);
+            }
+        }
+    });
+    for (p, t) in tries.iter().zip(&all) {
+        eprintln!("all, {}/{}/{}/{}/{}: {} removed, {} confirmed; {} of {} visible defects", p.strength, p.uniformity, p.neutral, p.stands, p.max_size_mm, t[0], t[1], t[2], t[3]);
+    }
+}
+
+/// The connected groups of `mask`, each with its box (x0, x1, y0, y1).
+type Group = (Vec<usize>, (usize, usize, usize, usize));
+fn groups(mask: &[u8], w: usize, h: usize) -> Vec<Group> {
+    let mut left = mask.to_vec();
+    let mut all = Vec::new();
+    for start in 0..w * h {
+        if left[start] == 0 {
+            continue;
+        }
+        left[start] = 0;
+        let (mut stack, mut g, mut b) = (vec![start], Vec::new(), (usize::MAX, 0, usize::MAX, 0));
+        while let Some(i) = stack.pop() {
+            let (x, y) = (i % w, i / w);
+            b = (b.0.min(x), b.1.max(x), b.2.min(y), b.3.max(y));
+            g.push(i);
+            for ny in y.saturating_sub(1)..(y + 2).min(h) {
+                for nx in x.saturating_sub(1)..(x + 2).min(w) {
+                    if left[ny * w + nx] != 0 {
+                        left[ny * w + nx] = 0;
+                        stack.push(ny * w + nx);
+                    }
+                }
+            }
+        }
+        all.push((g, b));
+    }
+    all
 }

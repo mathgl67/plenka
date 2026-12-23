@@ -86,7 +86,7 @@ apply to (color, B&W, scans with an infrared pass).
 | **Color** | Saturation, Vibrance, Restore faded colors, Balance (R, G, B in stops) |
 | **Geometry** | Rotate, Mirror, Crop, Straighten, Frame size |
 | **Sharpness** | Deblur, Sharpen, Grain, Color noise |
-| **Cleaning** | Dust specks (B&W) |
+| **Cleaning** | Dust specks (B&W, and color without infrared) |
 | **Advanced** | Film gamma, Neutral mids, Black clip %, White clip %, Adapt frames, Each frame alone, Sharpen µm, Sharpen threshold, Infrared mm, Infrared threshold, the dust details, the dusty-frame thresholds, Black level, Film base |
 
 What each one does is told with its option in

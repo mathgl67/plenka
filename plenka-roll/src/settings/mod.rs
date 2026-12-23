@@ -546,11 +546,12 @@ pub struct ConvertArgs {
     /// by infrared cleaning (clean rolls: 0.2-0.6%). 0 disables
     #[arg(long, default_value_t = 1.5, value_parser = non_negative_f64, help_heading = "Cleaning")]
     pub dust_warn: f64,
-    /// Warn about dusty B&W frames (with --dust): more than this many specks
+    /// Warn about dusty frames (with --dust): more than this many specks
     /// removed per cm² of film (clean rolls: about 5). 0 disables
     #[arg(long, default_value_t = 15.0, value_parser = non_negative_f64, help_heading = "Cleaning")]
     pub dust_warn_specks: f64,
-    /// Remove dust specks from the positive (gray scans, no infrared)
+    /// Remove dust specks from the positive (B&W, and color scans without
+    /// an infrared pass: small specks on even areas only)
     #[arg(long, help_heading = "Cleaning")]
     pub dust: bool,
     #[command(flatten)]
@@ -559,7 +560,7 @@ pub struct ConvertArgs {
 
 #[derive(clap::Args, Clone)]
 pub struct DustArgs {
-    /// Largest speck removed, in mm
+    /// Largest speck removed, in mm (color: 0.15 at most)
     #[arg(long, default_value_t = 0.5, value_parser = positive_f64, help_heading = "Cleaning")]
     pub dust_size: f64,
     /// Detection threshold (higher removes less), in multiples of the local texture

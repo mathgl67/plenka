@@ -239,8 +239,15 @@ Five crates (Cargo workspace):
   plane's middle half before deskew). It follows the picture as much as
   the focus: the GUI marks a frame "soft?" under `SOFT` (0.7) of the
   roll's median.
-- **`dust`:** speck removal for B&W, which has no infrared; specks
-  filled with grain by `ice::fill_with_grain`.
+- **`dust`:** specks filled with grain by `ice::fill_with_grain`, without
+  infrared. B&W: `remove_dust`. Color scans that no infrared pass cleaned
+  (`Loaded::cleaned`, kept by `Proxy`): `color_specks`, on the encoded
+  positive, standing out of the three channels at once, near white (dark on
+  a slide), alone (`goes_on`: not a wire nor a pattern), `for_color`: half
+  the threshold, 0.15 mm at most. Judged by the ignored
+  `color_dust_against_the_infrared` (convert/tests.rs; pictures in
+  target/dust-check): 716 removed, 677 confirmed by the infrared, 418 of
+  1575 visible defects.
 - **`stop`:** `Stop`, asked by the slow operations' `*_until` forms
   (deskew's `sides_until`, `defect_mask_until`, `deblur_until`, the tone
   gains, `reduce_until`, `unsharp_until`, the guided filter and blurs) between

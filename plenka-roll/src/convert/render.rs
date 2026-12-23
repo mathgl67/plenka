@@ -3,7 +3,7 @@
 
 //! A frame rendered in memory, and its files written.
 
-use super::{check, run_dust, Dirt, Loaded, Output};
+use super::{check, run_color_dust, run_dust, Dirt, Loaded, Output};
 use crate::contact;
 use crate::imageops::{mirror_plane, rotate_plane};
 use crate::perf;
@@ -143,7 +143,7 @@ pub struct Rendered {
     pub space: plenka_filmscan::color::Space,
     /// The exposure rendered (stops), for the DNG.
     pub exposure: f32,
-    /// The dust `--dust` removed (B&W).
+    /// The dust `--dust` removed.
     pub dirt: Option<Dirt>,
     /// The frame for the contact sheet (`--contact`), as on the film.
     pub tile: Option<contact::Tile>,
@@ -276,7 +276,7 @@ enum Steps {
 /// [`render_cached`]; `encoded`: only to the encoded positive.
 #[allow(clippy::too_many_arguments)]
 fn render_steps(frame: Loaded, cache: Option<(&mut StageCache, u64)>, an: &plenka_filmscan::negative::Analysis, rotation: u16, need: Need, a: &ConvertArgs, number: u32, encoded: bool, r: &dyn Report) -> Result<Steps> {
-    let Loaded { img, planes, .. } = frame;
+    let Loaded { img, planes, cleaned, .. } = frame;
     let mut cache = cache.filter(|_| !need.linear);
     let px = img.width as usize * img.height as usize;
     let tone = bw_params(a).tone;
@@ -291,7 +291,8 @@ fn render_steps(frame: Loaded, cache: Option<(&mut StageCache, u64)>, an: &plenk
     let colors = channels == 3 && (saturation != 0.0 || a.vibrance != 0.0);
     let curve = a.curve.as_ref().filter(|c| !c.is_identity());
     let adjust = a.contrast != 0.0 || colors || (channels == 3 && a.preserve_hue > 0.0) || curve.is_some() || a.vignette != 0.0;
-    let dust = channels == 1 && a.dust && a.film == RollFilm::Negative;
+    // Color: where no infrared pass cleaned the scan.
+    let dust = a.dust && if channels == 1 { a.film == RollFilm::Negative } else { !cleaned };
     // Each step's key: the one before, and what the step reads.
     let source = cache.as_ref().map_or(0, |c| c.1);
     let k_deblur = key_of(&[&source, &w, &h, &img.resolution, &channels, &a.deblur]);
@@ -369,7 +370,7 @@ fn render_steps(frame: Loaded, cache: Option<(&mut StageCache, u64)>, an: &plenk
             linear = need.linear.then(|| perf::timed("linear", px, || planes.par_iter().enumerate().map(|(c, p)| an.render_linear(c, p, black_of(c), &tone)).collect()));
             drop(planes);
             if dust {
-                dirt = Some(dust_step(&mut out[0], linear.as_mut().map(|l| &mut l[0][..]), w, h, img.resolution, a, r));
+                dirt = Some(dust_step(&mut out, linear.as_deref_mut(), w, h, img.resolution, a, r));
             }
             if let Some((c, _)) = cache.as_mut() {
                 c.put(ENCODED, k_encoded, &out, dirt);
@@ -501,14 +502,21 @@ fn finish_scene(scene: &mut [Vec<f32>], look: &Look, w: usize, h: usize, a: &Con
     Ok(())
 }
 
-/// Specks taken out of a B&W positive (`gray`, `w` x `h`), and out of its
-/// linear values (`linear`, for a DNG) too; how many per cm².
-fn dust_step(gray: &mut Vec<f32>, linear: Option<&mut [f32]>, w: usize, h: usize, dpi: u32, a: &ConvertArgs, r: &dyn Report) -> Dirt {
+/// Specks taken out of a positive (`planes`, 1 or 3, `w` x `h`), and out of
+/// its linear values (`linear`, for a DNG) too; how many per cm².
+#[allow(clippy::too_many_arguments)]
+fn dust_step(planes: &mut [Vec<f32>], linear: Option<&mut [Vec<f32>]>, w: usize, h: usize, dpi: u32, a: &ConvertArgs, r: &dyn Report) -> Dirt {
     // Dust is a bright speck on a negative's positive; on a slide, dark.
-    let mut positive = plenka_filmscan::frames::Gray { width: w, height: h, dpi: dpi as f64, data: std::mem::take(gray) };
-    let rep = perf::timed("dust", w * h, || run_dust(&mut positive, &a.dust_args, r));
-    *gray = positive.data;
-    if let Some(lin) = linear {
+    let rep = perf::timed("dust", w * h, || match planes {
+        [gray] => {
+            let mut positive = plenka_filmscan::frames::Gray { width: w, height: h, dpi: dpi as f64, data: std::mem::take(gray) };
+            let rep = run_dust(&mut positive, &a.dust_args, r);
+            *gray = positive.data;
+            rep
+        }
+        _ => run_color_dust(planes, w, h, dpi as f64, &a.dust_args, a.film == RollFilm::Slide, r),
+    });
+    for lin in linear.into_iter().flatten() {
         plenka_filmscan::ice::fill_with_grain(lin, w, h, &rep.mask);
     }
     let cm2 = (w * h) as f64 * (2.54 / dpi.max(1) as f64).powi(2);

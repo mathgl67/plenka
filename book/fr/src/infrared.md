@@ -28,4 +28,5 @@ montre donc les défauts sans l'image. Epson l'appelle Digital ICE.
   elle-même. Les diapositives Kodachrome, qui gardent des traces d'argent,
   peuvent en souffrir aussi.
 - **Le film sur la vitre.** L'infrarouge du scanner ne fonctionne que dans la
-  zone des porte-films.
+  zone des porte-films : là, [`--dust`](dust.md#couleur-sans-infrarouge--les-petits-points)
+  retire les petits points.

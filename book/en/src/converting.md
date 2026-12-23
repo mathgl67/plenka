@@ -95,11 +95,11 @@ Every option below is also a setting of the interface and a key of
 |---|---|---|
 | `--no-ice` | | do not use the infrared passes found next to the scans |
 | `--ice-width`, `--ice-threshold` | 0.4 mm, 0.08 | infrared cleaning: widest defect removed, and the drop in infrared that marks a defect |
-| `--dust` | | B&W dust removal (no infrared on silver film) |
-| `--dust-size`, `--dust-strength` | 0.5 mm, 6 | largest speck removed, and threshold (higher removes less) |
+| `--dust` | | [dust specks removed](dust.md) without infrared: B&W, and color scans that have no infrared pass |
+| `--dust-size`, `--dust-strength` | 0.5 mm, 6 | largest speck removed (0.15 mm at most in color), and threshold (higher removes less) |
 | `--dust-uniformity` | 12 | a speck must stand out this many standard deviations from its surroundings, which spares image highlights; `0` disables |
 | `--dust-warn <percent>` | 1.5 | flag frames whose infrared pass finds more defects than this (clean rolls: 0.2–0.6%); `0` disables |
-| `--dust-warn-specks <per cm²>` | 15 | B&W with `--dust`: flag frames with more specks than this (clean rolls: 5–11); `0` disables |
+| `--dust-warn-specks <per cm²>` | 15 | with `--dust`: flag frames with more specks than this (clean rolls: 5–11); `0` disables |
 
 ### Output
 
