@@ -41,6 +41,7 @@ fenêtre où on les ajoute, les duplique, les supprime et les règle :
 | **Qualité** | la qualité JPEG |
 | **Bits** | 8 ou 16, pour le TIFF |
 | **Compression** | sans perte (cochée par défaut) ou aucune, pour le TIFF et le DNG (voir [Compression](output-formats.md#compression)) |
+| **Signature** | la [signature](#signatures-et-filigranes) posée sur ses positifs ; aucune par défaut (pas pour le DNG) |
 | **Noms de fichiers** | des noms à elle, comme le **Nom** du rouleau ; vide, ceux du rouleau |
 | **Exportée par défaut** | par les rouleaux qui n'en cochent aucune |
 
@@ -50,6 +51,49 @@ qu'écrira le prochain export de chaque rouleau qui s'en sert.
 
 Les recettes sont enregistrées, dès qu'on les change, dans
 [`recipes.toml`](recipes-file.md), qui peut aussi s'écrire à la main.
+
+## Signatures et filigranes
+
+Une signature est un texte ou une image (votre signature manuscrite, un
+logo) posé sur les positifs quand on les exporte. Les scans, les réglages
+des vues et les fichiers DNG ne changent jamais.
+
+1. Dans l'onglet **Export**, **Signatures…** ouvre leur fenêtre : on en
+   **ajoute** une, et on la voit sur une vue pendant qu'on la règle.
+2. **Recettes…** : choisissez-la comme **Signature** des recettes qui
+   signent, le JPEG pour le web par exemple, et pas les tirages.
+3. Dans la vue d'une image, le bouton **Signature**, présent dès qu'une
+   recette du rouleau signe, la montre sur la photographie telle que
+   l'export l'écrira.
+
+| Réglage | |
+|---|---|
+| **Contenu** | un texte, ou une image : un PNG, transparent autour de la signature |
+| **Texte** | une ou plusieurs lignes ; **Insérer un champ** ajoute une des [informations](information.md) du rouleau, comme `© {year} {author}` |
+| **Police** | Inter, ou un fichier de police à vous (`.ttf`, `.otf`) |
+| **Taille** | d'une ligne, ou de l'image, en pourcentage du petit côté : le même aspect à toutes les tailles d'export |
+| **Place**, marges, **Angle** | une des neuf places, la distance aux bords, et une rotation quelconque |
+| **Couleur** | auto : blanche, ou foncée là où la photographie est claire dessous ; ou celle que vous choisissez ; ou celle de l'image. En noir et blanc, toujours grise |
+| **Opacité**, **Ombre** | combien elle se voit, et une ombre douce pour la lire sur tous les fonds |
+| **Répéter sur l'image** | un filigrane sur toute la photographie, pour les épreuves |
+
+Un champ sans valeur disparaît avec ce qui le sépare du précédent :
+`{film} · {camera}` donne le film seul quand l'appareil n'est pas connu.
+Une ligne dont tous les champs sont vides n'est pas écrite.
+
+Pour une seule vue, sélectionnez-la : l'onglet **Export** a alors une ligne
+pour elle, pour la signer d'une autre signature (un autre coin) ou pas du
+tout.
+
+En ligne de commande, `--signature <nom>` signe ce qu'écrit `-o` ; avec des
+recettes, elle remplace la signature de celles qui en ont une, et
+`--signature none` les laisse sans signature :
+
+```sh
+plenka convert 2026-014/ -o web/ --format jpeg --resize 2048 --signature petite
+```
+
+Elles sont enregistrées dans [`signatures.toml`](signatures-file.md).
 
 ## Noms
 

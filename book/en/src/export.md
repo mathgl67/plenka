@@ -20,6 +20,8 @@ then the export's button. <kbd>Ctrl</kbd>+<kbd>E</kbd> exports too.
 | **Name** | the positives' names, `{number}-{frame}` by default: see [Names](exporting.md#names) |
 | **Recipes** | a box per recipe: those ticked export the roll (the `export` key of `plenka.toml`); none ticked, the recipes exported by default |
 | **Recipes…** | the recipes' window: see [Recipes](exporting.md#recipes) |
+| **Signatures…** | the signatures' window: see [Signatures and watermarks](exporting.md#signatures-and-watermarks) |
+| **Frame N** | shown for the selected frame when a recipe signs: signed as the recipes say, by another signature, or not (its `signature` key) |
 | **Make a contact sheet** | also `<number>-contact.pdf` at the roll's root, with the frames per strip (**Per strip**), the strips' turn (**Strips**) and the page's orientation (**Page**) |
 
 **Files** shows where the files go: each recipe's first file and the

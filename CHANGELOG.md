@@ -8,6 +8,13 @@
   burnt in, or lighter; off by default. In the interface, **Vignette** in
   the Tone group.
 
+### Export
+
+- Signatures and watermarks: a text (with the roll's information) or a PNG
+  laid over the positives by the recipes that name it, in a corner, turned
+  or repeated; never on DNG. Seen in the frame view before the export; a
+  frame can have another one, or none. `--signature` at the command line.
+
 ## 0.3.0 (2026-12-22)
 
 ### Scanners

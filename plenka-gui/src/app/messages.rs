@@ -263,6 +263,7 @@ impl App {
                 Msg::Preview { index, generation, image, orient } => {
                     if let Some(f) = self.frames.get_mut(index).filter(|f| generation >= f.shown) {
                         f.histogram = Some(super::histogram::Histogram::of(&image));
+                        f.light = Some((image.resolution(), image.pixels().iter().map(|p| (0.2126 * p.r() as f32 + 0.7152 * p.g() as f32 + 0.0722 * p.b() as f32) / 255.0).collect()));
                         f.texture = Some(ctx.load_texture(format!("frame-{index}"), image, egui::TextureOptions::LINEAR));
                         (f.shown, f.orient) = (generation, orient);
                     }

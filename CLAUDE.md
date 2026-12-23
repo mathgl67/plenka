@@ -216,6 +216,10 @@ Five crates (Cargo workspace):
   (through `Stabiliser`, built from `grain_profile`, the grain measured in
   16 levels: one edge threshold for every level) and on the color
   differences (guided by luminance); before the sharpening, not on DNG.
+- **`overlay`:** a mark (mask, or picture with its colors) laid over an
+  encoded positive: `Place` (anchor, margins, angle, opacity, shadow, tile),
+  `Stamp::draw` into the planes (export) and `Stamp::layer` for the screen,
+  by the same `cover`.
 - **`deblur`:** `--deblur` (µm): Richardson-Lucy on each linear plane of
   the scan, first thing in `convert::render`; each value held within the
   scan's local range (no halo); nothing under 0.4 px (previews).
@@ -336,6 +340,15 @@ a library (the GUI is to use it too).
   sheet at the roll's root (`convert::contact_name`). `plenka recipes`
   lists them. Without `--export`, `convert -o` writes as `--format`,
   `--resize`, `--extra` say (`Output::of_args`).
+- **`signatures.rs`:** the user's signatures (`Signature`, `Signatures`,
+  `config_dir()/signatures.toml`): text (`expand`: `{field}`s of roll.toml,
+  set with `ab_glyph` in the bundled Inter, `assets/fonts/`, OFL, or a font
+  file) or PNG, lengths in % of the short edge. Named by a recipe's
+  `signature`; `--signature` or a frame's key replaces it, only where the
+  recipe signs (`Signatures::of_recipe`), or signs what `-o` writes; `none`:
+  no signature. Resolved into `Output::signature`, drawn by `write_outputs`
+  after the reduction (`Signing`, its files read before the work), never on
+  DNG nor the contact sheet.
 - **`convert/`:** `convert_roll`, a two-pass roll conversion: analyse
   every frame, then render. It returns per-frame `Dirt` for the
   dusty-frame warnings. Its steps are public for the GUI:
@@ -512,7 +525,12 @@ a library (the GUI is to use it too).
   top of the side panel, the roll's mean when no frame is selected, H
   hides it), `recipes.rs` (the recipes' window: added, duplicated, removed,
   edited, saved to `App::recipes_path` on each change that does; the
-  tests use the built-in recipes and save none), `views.rs` (`FrameView`:
+  tests use the built-in recipes and save none), `signature.rs`
+  (`Signing`: the signatures' window with its live preview; the frame
+  view's Signature button, `paint_signature`, a layer by the export's code
+  over the render, drawn anew only when its key changes; the Export tab's row
+  for the selected frame; `Frame::light` for the automatic color),
+  `views.rs` (`FrameView`:
   light table, frame and scan views), `information.rs` (`Info`),
   `tests.rs`.
   The light table, the roll's and the selected frame's

@@ -15,6 +15,7 @@
 //! - [`history`]: the versions of a roll's settings and information.
 //! - [`roll`]: `roll.toml`, the roll's information; [`contact`] and [`pdf`]:
 //!   the contact sheet.
+//! - [`signatures`]: the marks an export lays over the positives.
 //! - [`progress`]: the events work reports, and cancelling it; [`perf`]:
 //!   how long it takes.
 //! - [`imageops`]: small image helpers.
@@ -37,6 +38,7 @@ pub mod roll;
 pub mod scanning;
 pub mod settings;
 pub mod settings_file;
+pub mod signatures;
 /// Helpers of the tests (also with the `testutil` feature).
 #[cfg(any(test, feature = "testutil"))]
 pub mod testutil;

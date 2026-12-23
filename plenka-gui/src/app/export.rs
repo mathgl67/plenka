@@ -40,6 +40,7 @@ impl App {
             // comes at a time.
             let name = self.name_row(ui, &roll);
             let recipes = self.recipe_rows(ui, &chosen);
+            self.frame_signature_row(ui, &chosen);
             set = recipes.or(name);
         });
         ui.add_space(8.0);
@@ -113,6 +114,11 @@ impl App {
         ui.label("");
         if ui.button(tr!("Recipes…")).on_hover_text(tr!("Your export recipes: what each one writes, into which folder")).clicked() {
             self.recipes_window.open = true;
+        }
+        ui.end_row();
+        ui.label("");
+        if ui.button(tr!("Signatures…")).on_hover_text(tr!("Your signatures and watermarks: a text or a picture laid over the positives by the recipes that sign")).clicked() {
+            self.signing.open = true;
         }
         ui.end_row();
         set

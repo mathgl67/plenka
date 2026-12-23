@@ -572,7 +572,8 @@ pub fn render_parts(frame: Loaded, cache: (&mut StageCache, u64), an: &plenka_fi
 
 /// Write the outputs of frame `number` (`index` in the roll) from its
 /// render; `start`: when its work began, for the report.
-pub fn write_outputs(p: &Rendered, outputs: &[&Output], roll: &crate::roll::Roll, number: u32, index: usize, start: Instant, r: &dyn Report) -> Result<()> {
+#[allow(clippy::too_many_arguments)]
+pub fn write_outputs(p: &Rendered, outputs: &[&Output], signing: &crate::signatures::Signing, roll: &crate::roll::Roll, (number, input): (u32, &std::path::Path), index: usize, start: Instant, r: &dyn Report) -> Result<()> {
     let (ow, oh, space) = (p.width, p.height, p.space);
     let xmp = crate::xmp::packet(roll, number);
     // A reduced size keeps the print size: the resolution scales with it.
@@ -593,6 +594,11 @@ pub fn write_outputs(p: &Rendered, outputs: &[&Output], roll: &crate::roll::Roll
                     Some((p, w, h)) => (p, *w, *h),
                     None => (full, ow, oh),
                 };
+                let signed = o.signature.as_ref().and_then(|s| {
+                    let _t = perf::stage("signature", pw * ph);
+                    signing.sign(s, crate::signatures::values(roll, number, &crate::files::folder_name(input)), planes, (pw, ph), space)
+                });
+                let planes = signed.as_ref().unwrap_or(planes);
                 let e = Encoding { format: o.format, depth: o.bits, quality: o.quality, space, compression: o.compression };
                 write_planes(Planes { data: planes, width: pw, height: ph, dpi: dpi_at(pw) }, e, xmp.as_deref(), &o.path)?;
                 (pw, ph)

@@ -40,6 +40,7 @@ removed and set:
 | **Quality** | JPEG quality |
 | **Bits** | 8 or 16, for TIFF |
 | **Compression** | lossless (ticked by default) or none, for TIFF and DNG (see [Compression](output-formats.md#compression)) |
+| **Signature** | the [signature](#signatures-and-watermarks) laid over its positives; none by default (not for DNG) |
 | **File names** | names of its own, as the roll's **Name**; empty, the roll's |
 | **Exported by default** | by the rolls that tick none |
 
@@ -49,6 +50,47 @@ export of every roll that uses it writes.
 
 The recipes are saved, as soon as they are changed, in
 [`recipes.toml`](recipes-file.md), which can also be written by hand.
+
+## Signatures and watermarks
+
+A signature is a text or a picture (your handwritten signature, a logo)
+laid over the positives when they are exported. The scans, the frames'
+settings and the DNG files never change.
+
+1. In the **Export** tab, **Signatures…** opens their window: **Add** one,
+   and see it on a frame as you set it.
+2. **Recipes…**: choose it as the **Signature** of the recipes that sign,
+   the JPEG for the web for instance, and not the prints.
+3. In the frame view, the **Signature** button, there once a recipe of the
+   roll signs, shows it over the photograph as the export will write it.
+
+| Setting | |
+|---|---|
+| **Content** | a text, or a picture: a PNG, transparent around the signature |
+| **Text** | one or several lines; **Insert a field** adds one of the roll's [information](information.md), such as `© {year} {author}` |
+| **Font** | Inter, or a font file of yours (`.ttf`, `.otf`) |
+| **Size** | of a line, or of the picture, in percent of the short edge: the same look at every export size |
+| **Place**, margins, **Angle** | one of nine places, how far from the edges, and any turn |
+| **Color** | auto: white, or dark where the photograph is light under it; or the one you choose; or the picture's own. On black and white, always gray |
+| **Opacity**, **Shadow** | how much it shows, and a soft shadow to read it on any background |
+| **Repeat over the picture** | a watermark over the whole photograph, for proofs |
+
+A field without a value goes with what separates it from the one before: `{film} ·
+{camera}` gives the film alone when the camera is not known. A line whose
+fields are all empty is not written.
+
+For one frame, select it: the **Export** tab then has a row for it, to sign
+it by another signature (another corner) or not at all.
+
+At the command line, `--signature <name>` signs what `-o` writes; with
+recipes, it replaces the signature of those that have one, and
+`--signature none` leaves them unsigned:
+
+```sh
+plenka convert 2026-014/ -o web/ --format jpeg --resize 2048 --signature small
+```
+
+They are saved in [`signatures.toml`](signatures-file.md).
 
 ## Names
 

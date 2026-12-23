@@ -40,6 +40,7 @@ nouveau ceux du rouleau.
 | **Recadrer** (<kbd>K</kbd>) | [recadrer à des proportions, tourner, mettre de niveau](crop.md#recadrer-à-des-proportions) |
 | **Anneau** (<kbd>G</kbd>) | la vue parmi des variantes de sa [couleur](color.md#une-dominante--lanneau) ou de son [ton](tone.md#à-lœil--lanneau) |
 | **Comparer** (<kbd>C</kbd>) | [avant et après](#comparer) |
+| **Signature** | quand une recette du rouleau signe : [la signature](exporting.md#signatures-et-filigranes) telle que l'export la posera, et une liste de ces recettes s'il y en a plusieurs |
 | **Ajuster**, **100%** | la vue entière, ou un pixel pour un pixel |
 | **Bandeau de film** (<kbd>B</kbd>) | montrer ou masquer les vues du rouleau |
 

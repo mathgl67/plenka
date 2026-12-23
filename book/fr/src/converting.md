@@ -109,6 +109,7 @@ Chaque option ci-dessous est aussi un réglage de l'interface et une clé de
 |---|---|---|
 | `--name <modèle>` | `{number}-{frame}` | le nom des positifs dans le dossier de sortie (voir [Noms](exporting.md#noms)) |
 | `--export <recette>` | celles du rouleau, sinon celles par défaut | exporter par cette [recette](exporting.md#recettes), dans son dossier ; à répéter pour plusieurs |
+| `--signature <nom>` | aucune | poser cette [signature](exporting.md#signatures-et-filigranes) sur les positifs qu'écrit `-o` ; avec des recettes, à la place de la signature de celles qui en ont une ; `none` : non signés |
 
 Avec `-o` et sans `--export` seulement :
 

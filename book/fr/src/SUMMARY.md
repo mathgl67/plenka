@@ -46,6 +46,7 @@
 - [plenka.toml : les réglages du rouleau](settings-file.md)
 - [roll.toml : les informations du rouleau](roll-information.md)
 - [recipes.toml : les recettes d'export](recipes-file.md)
+- [signatures.toml : les signatures](signatures-file.md)
 - [Formats de sortie](output-formats.md)
 
 # Aide

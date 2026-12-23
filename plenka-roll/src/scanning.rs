@@ -5,6 +5,7 @@
 
 use crate::convert::{contact_name, convert_roll, infrared_defects, recipe_outputs, report_dirt, Dirt, Output, RollFrame};
 use crate::recipes::Recipes;
+use crate::signatures::{Signatures, Signing};
 use crate::device::{select, session};
 use crate::files::{frame_number, ir_path, prefix_dir, roll_file, roll_prefix, scanned_frames};
 use crate::imageops::{plane, reduce, to_gray};
@@ -261,7 +262,7 @@ pub fn scan_request(a: &ScanArgs, focus: Option<f64>, x: &Experiments) -> ScanRe
 
 /// `plenka scan-frames`: preview the holder, find the frames, scan each one
 /// and with `--convert` turn them into positives as one roll.
-pub fn scan_frames(a: ScanFramesArgs, recipes: &Recipes, r: &dyn Report) -> Result<()> {
+pub fn scan_frames(a: ScanFramesArgs, recipes: &Recipes, signatures: &Signatures, r: &dyn Report) -> Result<()> {
     if a.convert && a.gamma != GammaArg::Linear {
         bail!("--convert needs linear scans: --gamma 1.0");
     }
@@ -271,7 +272,7 @@ pub fn scan_frames(a: ScanFramesArgs, recipes: &Recipes, r: &dyn Report) -> Resu
     check_scan_options(a.source.source(), Some(a.detect.film), a.mode, a.ice)?;
     let scanner = select(a.device.get(), r)?;
     check_frames_request(scanner.model, &a)?;
-    scan_frames_with(session(&scanner, r)?.as_mut(), &a, scanner.model.map(|m| m.name), recipes, r)?;
+    scan_frames_with(session(&scanner, r)?.as_mut(), &a, scanner.model.map(|m| m.name), recipes, signatures, r)?;
     Ok(())
 }
 
@@ -545,7 +546,7 @@ fn keep_film(a: &ScanFramesArgs, prefix: &str, r: &dyn Report) -> Result<()> {
 /// `count` frames from `first`, by the roll's recipes (`--export`, else the
 /// default ones) into their folders of the roll; the contact sheet at its
 /// root when asked.
-fn roll_outputs(prefix: &str, earlier: &[(u32, PathBuf)], first: u32, count: usize, recipes: &Recipes, conv: &mut ConvertArgs) -> Result<std::collections::BTreeMap<u32, Vec<Output>>> {
+fn roll_outputs(prefix: &str, earlier: &[(u32, PathBuf)], first: u32, count: usize, (recipes, signatures): (&Recipes, &Signatures), conv: &mut ConvertArgs) -> Result<std::collections::BTreeMap<u32, Vec<Output>>> {
     let frame_path = |n: u32| roll_file(prefix, &format!("{n:02}.tiff"));
     let base = prefix_dir(prefix);
     let roll = crate::roll::Roll::find(conv.roll.as_deref(), &frame_path(first))?;
@@ -555,7 +556,11 @@ fn roll_outputs(prefix: &str, earlier: &[(u32, PathBuf)], first: u32, count: usi
     }
     let all: Vec<(u32, PathBuf)> = earlier.iter().filter(|(n, _)| *n < first).cloned().chain((0..count as u32).map(|i| (first + i, frame_path(first + i)))).collect();
     let numbered: Vec<(u32, &Path)> = all.iter().map(|(n, p)| (*n, p.as_path())).collect();
-    Ok(all.iter().map(|(n, _)| *n).zip(recipe_outputs(&numbered, &base, &chosen, conv, &roll)?).collect())
+    let outputs = recipe_outputs(&numbered, &base, &chosen, conv, &Default::default(), &roll, signatures)?;
+    // The signatures' files read once here: a missing one told before the
+    // scans.
+    Signing::load(outputs.iter().flatten().filter_map(|o| o.signature.as_ref()))?;
+    Ok(all.iter().map(|(n, _)| *n).zip(outputs).collect())
 }
 
 /// The `plenka scan` command that scans the frame at `area` (mm) again
@@ -586,7 +591,7 @@ fn rescan_command(a: &ScanFramesArgs, area: AreaMm, out: &Path) -> String {
 /// (`--convert`). `scanner`: its model name, recorded in each frame's
 /// TIFF. Returns the dusty-frame measures it reported; [`Cancelled`] when
 /// `r` stops it.
-pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option<&str>, recipes: &Recipes, r: &dyn Report) -> Result<Vec<(usize, String, Dirt)>> {
+pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option<&str>, recipes: &Recipes, signatures: &Signatures, r: &dyn Report) -> Result<Vec<(usize, String, Dirt)>> {
     let prefix = &roll_prefix(&a.output)?;
     let detect = &a.detect;
     // A roll in several batches: this one's frames are numbered on from
@@ -624,7 +629,7 @@ pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option
     // With --convert, the roll is converted whole, the earlier batches
     // too, by its recipes (--export, else the default ones) into their
     // folders of the roll (the names checked first).
-    let names = if a.convert { roll_outputs(prefix, &earlier, first, areas.len(), recipes, &mut conv)? } else { Default::default() };
+    let names = if a.convert { roll_outputs(prefix, &earlier, first, areas.len(), (recipes, signatures), &mut conv)? } else { Default::default() };
     let positive = |n: u32| names[&n].clone();
     let mut scanned: Vec<RollFrame> = Vec::new();
     if a.convert {
@@ -686,9 +691,9 @@ mod tests {
     #[test]
     fn refused_before_the_scanner_is_looked_for() {
         let r = &crate::progress::Stderr;
-        let e = scan_frames(scan_frames_args(&["--convert", "--gamma", "1.8"]), &Recipes::default(), r).unwrap_err();
+        let e = scan_frames(scan_frames_args(&["--convert", "--gamma", "1.8"]), &Recipes::default(), &Signatures::default(), r).unwrap_err();
         assert!(e.to_string().contains("--convert needs linear scans"), "{e}");
-        let e = scan_frames(scan_frames_args(&["--ice", "--film", "bw"]), &Recipes::default(), r).unwrap_err();
+        let e = scan_frames(scan_frames_args(&["--ice", "--film", "bw"]), &Recipes::default(), &Signatures::default(), r).unwrap_err();
         assert!(e.to_string().contains("silver B&W"), "{e}");
         let scan = crate::testcli::Scan::try_parse_from(["plenka", "--ice", "--mode", "gray", "-o", "x.tiff"]).unwrap().args;
         assert!(scan_command(&scan, &Experiments::default(), r).unwrap_err().to_string().contains("--mode color"));
@@ -770,7 +775,7 @@ mod tests {
         }
 
         let mut s = Esci::new(MockTransport::new(script));
-        let dirt = scan_frames_with(&mut s, &a, Some("Perfection V850"), &Recipes::default(), &crate::progress::Stderr).unwrap();
+        let dirt = scan_frames_with(&mut s, &a, Some("Perfection V850"), &Recipes::default(), &Signatures::default(), &crate::progress::Stderr).unwrap();
         assert!(s.into_inner().finished());
 
         // The infrared dirt was measured on each frame, the speck found.
@@ -815,7 +820,7 @@ mod tests {
         std::fs::write(d.join(crate::roll::FILE_NAME), "number = \"r7\"\n").unwrap();
         let run = |extra: &[&str]| {
             let a = scan_frames_args(&[&["--film", "color", "-r", "100", "-o", &prefix][..], extra].concat());
-            scan_frames_with(&mut Esci::new(MockTransport::new(batch_script(&a))), &a, None, &Recipes::default(), &crate::progress::Stderr)
+            scan_frames_with(&mut Esci::new(MockTransport::new(batch_script(&a))), &a, None, &Recipes::default(), &Signatures::default(), &crate::progress::Stderr)
         };
         run(&[]).unwrap();
         assert_eq!(scanned_frames(&prefix).iter().map(|f| f.0).collect::<Vec<_>>(), [1, 2]);
@@ -835,6 +840,40 @@ mod tests {
         assert!(d.join("preview-11.tiff").exists());
         assert_eq!(crate::files::roll_scans(&d).len(), 4);
         assert!(crate::testcli::ScanFrames::try_parse_from(["plenka", "--first", "0"]).is_err());
+    }
+
+    /// `--convert` signs by the recipes that ask, `--signature none` does
+    /// not; a signature whose picture is missing stops before the frames
+    /// are scanned.
+    #[test]
+    fn a_batch_converted_is_signed() {
+        use crate::signatures::Signature;
+        let signed = Signature { text: "Proof".into(), size: 20.0, ..Signature::new("proof") };
+        let gone = Signature { image: Some("gone.png".into()), ..Signature::new("gone") };
+        let run = |name: &str, signature: &str, extra: &[&str]| {
+            let d = tmp_dir(name);
+            std::fs::write(d.join(crate::roll::FILE_NAME), "number = \"r7\"\n").unwrap();
+            let prefix = format!("{}/", d.display());
+            let a = scan_frames_args(&[&["--film", "color", "-r", "100", "--convert", "-o", &prefix][..], extra].concat());
+            let mut recipes = Recipes::default();
+            recipes.list[0].signature = Some(signature.into());
+            let signatures = Signatures { list: vec![signed.clone(), gone.clone()], dir: d.to_path_buf() };
+            let done = scan_frames_with(&mut Esci::new(MockTransport::new(batch_script(&a))), &a, None, &recipes, &signatures, &crate::progress::Stderr);
+            (d, done)
+        };
+        let (with, done) = run("signed-batch", "proof", &[]);
+        done.unwrap();
+        let (without, done) = run("unsigned-batch", "proof", &["--signature", "none"]);
+        done.unwrap();
+        for n in ["01", "02"] {
+            let read = |d: &Path, f: String| tiff::read(&d.join(f)).unwrap().data;
+            assert_eq!(read(&with, format!("{n}.tiff")), read(&without, format!("{n}.tiff")), "the scans are the same");
+            assert_ne!(read(&with, format!("tiff/r7-{n}.tiff")), read(&without, format!("tiff/r7-{n}.tiff")));
+        }
+        let (d, done) = run("signature-gone", "gone", &[]);
+        let err = format!("{:#}", done.unwrap_err());
+        assert!(err.contains("gone.png"), "{err}");
+        assert!(d.join("preview.tiff").exists() && !d.join("01.tiff").exists());
     }
 
     /// Slides in a roll's own folder are recorded in its settings, the
@@ -984,7 +1023,7 @@ mod tests {
         let p = req.to_parameters(&v850_identity()).unwrap();
         let preview = rgb48(0, 0, p.width, p.height);
         let mut s = Esci::new(MockTransport::new(scan_image_script(&req, &preview.data, 1 << 16)));
-        assert!(scan_frames_with(&mut s, &a, None, &Recipes::default(), &crate::progress::Stderr).unwrap().is_empty());
+        assert!(scan_frames_with(&mut s, &a, None, &Recipes::default(), &Signatures::default(), &crate::progress::Stderr).unwrap().is_empty());
         assert!(s.into_inner().finished());
         assert!(d.join("roll-preview-frames.tiff").exists() && !d.join("roll-01.tiff").exists());
 
@@ -1164,7 +1203,7 @@ mod tests {
         script.extend([Step::Write(vec![0x18]), Step::Read(vec![0x06])]);
         let mut s = Esci::new(MockTransport::new(script));
         let r = StopAtFrame(2, Default::default());
-        let err = scan_frames_with(&mut s, &a, None, &Recipes::default(), &r).unwrap_err();
+        let err = scan_frames_with(&mut s, &a, None, &Recipes::default(), &Signatures::default(), &r).unwrap_err();
         assert!(err.downcast_ref::<Cancelled>().is_some(), "{err}");
         assert!(s.into_inner().finished(), "the script is played to its end");
         // Frame 1 is kept, frame 2 not written, nothing converted.

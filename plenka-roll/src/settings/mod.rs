@@ -491,6 +491,12 @@ pub struct ConvertArgs {
     /// several. Without it nor -o, the roll's, else the default ones
     #[arg(long, value_name = "RECIPE", help_heading = "Output")]
     pub export: Vec<String>,
+    /// Lay this signature over the positives (one of the user's
+    /// signatures.toml), or none. With -o, they are signed by it; with
+    /// recipes, it replaces the signature of those that have one. Never on
+    /// DNG
+    #[arg(long, value_name = "NAME|none", help_heading = "Output")]
+    pub signature: Option<String>,
     /// JPEG quality (1-100)
     #[arg(long, default_value_t = 92, value_parser = clap::value_parser!(u8).range(1..=100), help_heading = "Output")]
     pub jpeg_quality: u8,

@@ -344,7 +344,9 @@ impl App {
         let key = |k: egui::Key| keys && ctx.input(|inp| inp.key_pressed(k));
         let mut go = None;
         let mut scale_to = None;
-        ui.horizontal(|ui| {
+        // On a second row when the window is narrow: a bar too long would
+        // push the image under the side panel.
+        ui.horizontal_wrapped(|ui| {
             let escape = key(egui::Key::Escape);
             if escape && self.view.picking.is_some() {
                 self.view.picking = None;
@@ -438,6 +440,7 @@ impl App {
             if self.view.compare {
                 self.view.cropping = false;
             }
+            self.signature_button(ui, !scan && !ring && !self.view.cropping);
             ui.separator();
             // F, 1, + and − are the canvas'.
             if ui.add_enabled(!ring || scan, egui::Button::new(tr!("Fit"))).on_hover_text(tr!("The whole image (F); zoom with the wheel or + -")).clicked() {
@@ -830,11 +833,13 @@ impl App {
                 }
                 painter.line_segment([egui::pos2(x, top), egui::pos2(x, bottom)], egui::Stroke::new(1.5, egui::Color32::from_gray(235)));
                 painter.circle(egui::pos2(x, (top + bottom) / 2.0), 6.0, egui::Color32::from_gray(235), egui::Stroke::new(1.0, egui::Color32::from_gray(40)));
+                self.paint_signature(&right, i, img, size);
                 tag(&left, egui::pos2(x - 8.0, top + 8.0), egui::Align2::RIGHT_TOP, tr!("before"));
                 tag(&right, egui::pos2(x + 8.0, top + 8.0), egui::Align2::LEFT_TOP, tr!("after"));
             }
             None => {
                 paint_detail(&painter, &now, now.orient, img.center(), scale, ppp, 0.0);
+                self.paint_signature(&painter, i, img, size);
                 if self.view.compare {
                     tag(&painter, area.center_top() + egui::vec2(0.0, 8.0), egui::Align2::CENTER_TOP, tr!("no change yet: before and after once a setting changes"));
                 }

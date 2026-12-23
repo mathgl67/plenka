@@ -31,6 +31,7 @@ name = "{number}-{frame}-tirage"
 Chaque table est une recette, de son nom. Ses clés : `folder` (le nom de
 la recette s'il n'est pas donné), `format` (`tiff`, `jpeg`, `dng`), `size`
 (pixels, grand côté), `quality` (92), `bits` (16), `color-space` (`srgb`,
-`adobe-rgb`, `prophoto`), `compression` (`lossless`, `none`) et `name`. `default` liste les recettes exportées
-par défaut. Une fois le fichier là, il porte toutes les recettes : celles
+`adobe-rgb`, `prophoto`), `compression` (`lossless`, `none`), `name`
+et `signature` (une de [`signatures.toml`](signatures-file.md)). `default`
+liste les recettes exportées par défaut. Une fois le fichier là, il porte toutes les recettes : celles
 que fournit plenka ne servent que sans lui.

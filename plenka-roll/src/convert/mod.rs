@@ -26,6 +26,7 @@ use crate::files::{self, frame_number, ir_path};
 use crate::recipes::Recipes;
 use crate::settings::{ConvertArgs, OutFormat, RollFilm};
 use crate::progress::{Cancelled, Event, Pass, Report};
+use crate::signatures::{Signatures, Signing};
 use crate::settings_file::{Layer, SettingsFile, FILM};
 use crate::perf;
 use crate::tiff;
@@ -98,6 +99,7 @@ pub fn convert_roll_measured<M: std::borrow::Borrow<Measured>>(frames: &[RollFra
     let roll = crate::roll::Roll::find(a.roll.as_deref(), &frames[0].input)?;
     roll.notes.iter().for_each(|n| r.line(n.clone()));
     older_positives(frames, r);
+    let signing = Signing::load(frames.iter().flat_map(|f| &f.outputs).filter(|o| o.format != OutFormat::Dng).filter_map(|o| o.signature.as_ref()))?;
     let mut tiles: Vec<contact::Tile> = Vec::new();
     // Render frame `i` (once for each color space its outputs use) and
     // write its outputs; the dust `--dust` found.
@@ -113,7 +115,7 @@ pub fn convert_roll_measured<M: std::borrow::Borrow<Measured>>(frames: &[RollFra
             let this = if k + 1 < groups.len() { frame.clone() } else { frame.take() }.expect("a frame for each render");
             let sa = ConvertArgs { color_space: *space, ..fa.clone() };
             let mut done = render(this, &an, rotation, Need::of(outputs), &sa, number, r)?;
-            write_outputs(&done, outputs, &roll, number, i, start, r)?;
+            write_outputs(&done, outputs, &signing, &roll, (number, &f.input), i, start, r)?;
             if k == 0 {
                 tiles.extend(done.tile.take());
                 dirt = done.dirt;
@@ -316,8 +318,8 @@ pub struct ConvertFiles {
 /// `plenka convert`: the scans of `job` as one roll, each with the
 /// infrared pass found next to it unless `no_ice`. `given`: the options
 /// given on the command line, over the roll's settings file if there is
-/// one.
-pub fn convert_files(job: ConvertFiles, args: &ConvertArgs, given: &Layer, recipes: &Recipes, r: &dyn Report) -> Result<()> {
+/// one. `signatures`: those the recipes and `--signature` name.
+pub fn convert_files(job: ConvertFiles, args: &ConvertArgs, given: &Layer, recipes: &Recipes, signatures: &Signatures, r: &dyn Report) -> Result<()> {
     let ConvertFiles { inputs, output, no_ice, film } = job;
     let inputs: Vec<PathBuf> = inputs
         .into_iter()
@@ -361,6 +363,11 @@ pub fn convert_files(job: ConvertFiles, args: &ConvertArgs, given: &Layer, recip
     let Some(first) = inputs.first() else { bail!("nothing to convert") };
     let roll = crate::roll::Roll::find(args.roll.as_deref(), first)?;
     let numbered: Vec<(u32, &Path)> = inputs.iter().enumerate().map(|(i, p)| (frame_number(p, i), p.as_path())).collect();
+    // Without recipes, what `--signature` or the frame's settings name.
+    let signed = |p: &Path, n: u32| -> Result<Vec<Output>> {
+        let signature = own.get(&n).unwrap_or(&args).signature.as_deref().map(|s| signatures.chosen(s)).transpose()?.flatten();
+        Ok(Output::of_args(p, &args).into_iter().map(|o| o.signed(signature.clone())).collect())
+    };
     // The roll's recipes (or --export's), into the roll's folder (or -o's);
     // else -o as the options say.
     let outputs: Vec<Vec<Output>> = match &output {
@@ -371,9 +378,9 @@ pub fn convert_files(job: ConvertFiles, args: &ConvertArgs, given: &Layer, recip
             if o.is_dir() {
                 let ext = args.format.unwrap_or(OutFormat::Tiff).ext();
                 let paths = positive_paths(&numbered, o, args.name.as_deref().unwrap_or(files::NAME), ext, &roll)?;
-                paths.iter().map(|p| Output::of_args(p, &args)).collect()
+                paths.iter().zip(&numbered).map(|(p, (n, _))| signed(p, *n)).collect::<Result<_>>()?
             } else {
-                vec![Output::of_args(o, &args)]
+                vec![signed(o, numbered[0].0)?]
             }
         }
         _ => {
@@ -383,7 +390,7 @@ pub fn convert_files(job: ConvertFiles, args: &ConvertArgs, given: &Layer, recip
             if args.contact_sheet && args.contact.is_none() {
                 args.contact = Some(base.join(contact_name(&roll, first)));
             }
-            recipe_outputs(&numbered, &base, &chosen, &args, &roll)?
+            recipe_outputs(&numbered, &base, &chosen, &args, &own, &roll, signatures)?
         }
     };
     let args = &args;

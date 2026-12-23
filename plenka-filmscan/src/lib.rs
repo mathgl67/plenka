@@ -15,6 +15,7 @@
 //! - [`orient`]: which way up a positive goes.
 //! - [`tone`]: local tone, large bright and dark areas towards grey.
 //! - [`grain`]: grain and color noise reduction on the positive.
+//! - [`overlay`]: a mark (signature, watermark) laid over the positive.
 //! - [`resize`]: reduced outputs, Lanczos on linear values.
 //! - [`sharpen`]: unsharp mask on the positive's luminance.
 //! - [`deblur`]: the scanner's blur undone (Richardson-Lucy) on the scan.
@@ -40,6 +41,7 @@ pub mod ice;
 pub mod dust;
 pub mod negative;
 pub mod orient;
+pub mod overlay;
 pub mod resize;
 pub mod sharpen;
 pub mod simd;

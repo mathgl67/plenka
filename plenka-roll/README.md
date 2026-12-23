@@ -9,4 +9,5 @@ with ICC profiles and XMP, contact sheets, and the roll's settings and
 information files. Shared by the `plenka` command and the `plenka-gui`
 interface.
 
-License: LGPL-2.1-or-later.
+License: LGPL-2.1-or-later; the bundled font, Inter, is under the SIL Open
+Font License 1.1 (`assets/fonts/OFL-Inter.txt`).

@@ -34,13 +34,16 @@ pub struct Recipe {
     pub compression: Compression,
     /// Its own file names (`--name`'s fields), else the roll's.
     pub file_name: Option<String>,
+    /// The signature laid over its positives, one of the user's
+    /// ([`crate::signatures`]).
+    pub signature: Option<String>,
 }
 
 impl Recipe {
     /// A recipe named `name` in a folder of that name, TIFF 16 bits, sRGB,
     /// full size, compressed.
     pub fn new(name: &str, format: OutFormat) -> Recipe {
-        Recipe { name: name.into(), folder: name.into(), format, size: None, quality: 92, bits: 16, color_space: ColorSpaceArg::Srgb, compression: Compression::Lossless, file_name: None }
+        Recipe { name: name.into(), folder: name.into(), format, size: None, quality: 92, bits: 16, color_space: ColorSpaceArg::Srgb, compression: Compression::Lossless, file_name: None, signature: None }
     }
 
     /// What does not do: told with `place`, where it was read.
@@ -55,6 +58,9 @@ impl Recipe {
         }
         if self.format == OutFormat::Dng && self.size.is_some() {
             bail!("{name}: a DNG is kept at full size (a raw file): no size");
+        }
+        if self.format == OutFormat::Dng && self.signature.is_some() {
+            bail!("{name}: a DNG is a raw file: no signature");
         }
         if self.size.is_some_and(|s| s < 16) {
             bail!("{name}: a size of at least 16 px");
@@ -72,7 +78,7 @@ impl Recipe {
     }
 
     /// What it writes, in words: "JPEG 1920 px, sRGB"; "uncompressed" for
-    /// a TIFF or DNG stored so.
+    /// a TIFF or DNG stored so; its signature.
     pub fn summary(&self) -> String {
         let plain = if self.compression == Compression::None && self.format != OutFormat::Jpeg { ", uncompressed" } else { "" };
         let format = match self.format {
@@ -81,7 +87,8 @@ impl Recipe {
             OutFormat::Dng => return format!("DNG{plain}"),
         };
         let size = self.size.map_or_else(|| "full size".to_string(), |s| format!("{s} px"));
-        format!("{format}, {size}, {}{plain}", space_name(self.color_space))
+        let signed = self.signature.as_ref().map_or_else(String::new, |s| format!(", signature {s}"));
+        format!("{format}, {size}, {}{plain}{signed}", space_name(self.color_space))
     }
 }
 
@@ -149,7 +156,8 @@ impl Recipes {
                     "color-space" => r.color_space = ColorSpaceArg::from_str(&text(v, field)?, true).map_err(|_| anyhow::anyhow!("{place}: [{key}] color-space is srgb, adobe-rgb or prophoto"))?,
                     "compression" => r.compression = Compression::from_str(&text(v, field)?, true).map_err(|_| anyhow::anyhow!("{place}: [{key}] compression is lossless or none"))?,
                     "name" => r.file_name = Some(text(v, field)?),
-                    _ => bail!("{place}: [{key}] {field}: not a field of a recipe (folder, format, size, quality, bits, color-space, compression, name)"),
+                    "signature" => r.signature = Some(text(v, field)?).filter(|s| s != crate::signatures::NONE),
+                    _ => bail!("{place}: [{key}] {field}: not a field of a recipe (folder, format, size, quality, bits, color-space, compression, name, signature)"),
                 }
             }
             r.check().with_context(|| place.to_string())?;
@@ -173,49 +181,7 @@ impl Recipes {
     /// only added, edited or removed. Recipes put in another order, or an
     /// `old` that is not TOML, give [`Recipes::to_toml`].
     pub fn to_toml_over(&self, old: &str) -> String {
-        let Ok(mut doc) = old.parse::<toml_edit::DocumentMut>() else { return self.to_toml() };
-        let new = self.document();
-        // Without a value's spaces and comments, to tell a change.
-        let bare = |i: &toml_edit::Item| {
-            i.as_value().map(|v| {
-                let mut v = v.clone();
-                v.decor_mut().clear();
-                v.to_string()
-            })
-        };
-        let names: Vec<String> = doc.iter().filter(|(k, _)| *k != "default").map(|(k, _)| k.to_string()).collect();
-        for name in names.iter().filter(|n| new.get(n).is_none()) {
-            doc.remove(name);
-        }
-        for (key, item) in new.iter() {
-            match (doc.get_mut(key), item) {
-                (Some(old), toml_edit::Item::Table(t)) if old.is_table() => {
-                    let old = old.as_table_mut().expect("a table");
-                    let gone: Vec<String> = old.iter().filter(|(k, _)| !t.contains_key(k)).map(|(k, _)| k.to_string()).collect();
-                    for k in gone {
-                        old.remove(&k);
-                    }
-                    for (k, v) in t.iter() {
-                        if old.get(k).and_then(bare) != bare(v) {
-                            old[k] = v.clone();
-                        }
-                    }
-                }
-                (Some(old), v) if old.is_value() && v.is_value() => {
-                    if bare(old) != bare(v) {
-                        *old = v.clone();
-                    }
-                }
-                _ => {
-                    doc.insert(key, item.clone());
-                }
-            }
-        }
-        let order = |d: &toml_edit::DocumentMut| d.iter().map(|(k, _)| k.to_string()).filter(|k| k != "default").collect::<Vec<_>>();
-        if order(&doc) != order(&new) {
-            return self.to_toml();
-        }
-        doc.to_string()
+        toml_over(self.document(), old)
     }
 
     /// The recipes as a recipes.toml document of their own.
@@ -244,6 +210,9 @@ impl Recipes {
             if let Some(n) = &r.file_name {
                 t["name"] = toml_edit::value(n);
             }
+            if let Some(s) = &r.signature {
+                t["signature"] = toml_edit::value(s);
+            }
             doc.insert(&r.name, toml_edit::Item::Table(t));
         }
         doc
@@ -266,6 +235,55 @@ impl Recipes {
         };
         write_config(path, &text)
     }
+}
+
+/// `new`, a document of tables by name (and a `default` value), written
+/// over the text `old`: its comments and the values that do not change
+/// kept. Tables put in another order, or an `old` that is not TOML, give
+/// `new` alone.
+pub(crate) fn toml_over(new: toml_edit::DocumentMut, old: &str) -> String {
+    let Ok(mut doc) = old.parse::<toml_edit::DocumentMut>() else { return new.to_string() };
+    // Without a value's spaces and comments, to tell a change.
+    let bare = |i: &toml_edit::Item| {
+        i.as_value().map(|v| {
+            let mut v = v.clone();
+            v.decor_mut().clear();
+            v.to_string()
+        })
+    };
+    let names: Vec<String> = doc.iter().filter(|(k, _)| *k != "default").map(|(k, _)| k.to_string()).collect();
+    for name in names.iter().filter(|n| new.get(n).is_none()) {
+        doc.remove(name);
+    }
+    for (key, item) in new.iter() {
+        match (doc.get_mut(key), item) {
+            (Some(old), toml_edit::Item::Table(t)) if old.is_table() => {
+                let old = old.as_table_mut().expect("a table");
+                let gone: Vec<String> = old.iter().filter(|(k, _)| !t.contains_key(k)).map(|(k, _)| k.to_string()).collect();
+                for k in gone {
+                    old.remove(&k);
+                }
+                for (k, v) in t.iter() {
+                    if old.get(k).and_then(bare) != bare(v) {
+                        old[k] = v.clone();
+                    }
+                }
+            }
+            (Some(old), v) if old.is_value() && v.is_value() => {
+                if bare(old) != bare(v) {
+                    *old = v.clone();
+                }
+            }
+            _ => {
+                doc.insert(key, item.clone());
+            }
+        }
+    }
+    let order = |d: &toml_edit::DocumentMut| d.iter().map(|(k, _)| k.to_string()).filter(|k| k != "default").collect::<Vec<_>>();
+    if order(&doc) != order(&new) {
+        return new.to_string();
+    }
+    doc.to_string()
 }
 
 /// The text of a file of the configuration folder; none without the file.

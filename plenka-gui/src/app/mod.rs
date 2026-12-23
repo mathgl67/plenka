@@ -10,7 +10,8 @@
 //! - [`history`]: undo, redo, and the History menu (the versions kept in
 //!   `.plenka/history`);
 //! - [`settings_panel`]: the Settings tab ([`settings_panel::Panel`]);
-//! - [`recipes`]: the recipes' window;
+//! - [`recipes`]: the recipes' window; [`signature`]: the signatures' and
+//!   their preview;
 //! - [`information`]: the Information tab (`roll.toml`);
 //! - [`keys`]: the keyboard;
 //! - [`views`]: the light table and the frame view.
@@ -30,6 +31,7 @@ mod recipes;
 mod ring;
 mod saving;
 mod settings_panel;
+mod signature;
 #[cfg(test)]
 mod tests;
 mod views;
@@ -44,6 +46,7 @@ use plenka_roll::curves::CurvePresets;
 use plenka_roll::progress::Pass;
 use plenka_roll::recipes::Recipes;
 use plenka_roll::roll::RollFile;
+use plenka_roll::signatures::Signatures;
 use plenka_roll::settings_file::{Layer, Resolved, SettingsFile, FILE_NAME};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -71,6 +74,8 @@ struct Frame {
     /// The histogram of its preview (the curve's editor draws its
     /// luminance).
     histogram: Option<histogram::Histogram>,
+    /// Its preview in gray (size, values): a signature's automatic color.
+    light: Option<([usize; 2], Vec<f32>)>,
     /// Being measured again for a crop, its former measurements kept
     /// meanwhile.
     remeasuring: bool,
@@ -82,7 +87,7 @@ struct Frame {
 impl Frame {
     /// A scan of the roll, not measured yet.
     fn new(number: u32, path: PathBuf) -> Frame {
-        Frame { number, path, measured: None, proxy: None, texture: None, shown: 0, orient: work::Orient::default(), error: None, dirt: None, histogram: None, remeasuring: false, stopped: false }
+        Frame { number, path, measured: None, proxy: None, texture: None, shown: 0, orient: work::Orient::default(), error: None, dirt: None, histogram: None, light: None, remeasuring: false, stopped: false }
     }
 }
 
@@ -129,6 +134,9 @@ pub struct App {
     /// The user's export recipes.
     recipes: Recipes,
     recipes_window: recipes::RecipesWindow,
+    /// The user's signatures, their window and their preview.
+    signatures: Signatures,
+    signing: signature::Signing,
     /// The user's own curves, and their file (none: not saved).
     curves: CurvePresets,
     curves_path: Option<PathBuf>,
@@ -201,9 +209,12 @@ impl App {
         style(&cc.egui_ctx);
         cc.egui_ctx.set_theme(kept.theme);
         let (recipes, recipes_path, recipes_log) = user_recipes();
+        let (signatures, signatures_path, signatures_log) = user_signatures();
         let (curves, curves_path, curves_log) = user_curves();
         let mut app = App {
             recipes,
+            signatures,
+            signing: signature::Signing::new(signatures_path),
             curves,
             curves_path,
             recipes_window: recipes::RecipesWindow { path: recipes_path, open: false, shown: 0, error: None },
@@ -253,6 +264,7 @@ impl App {
         crate::accel::allow(!kept.gpu_off);
         app.scan.choose(kept.scan);
         app.log.extend(recipes_log);
+        app.log.extend(signatures_log);
         app.log.extend(curves_log);
         // Without a roll to open, a new one is to be scanned.
         match dir {
@@ -343,7 +355,7 @@ impl App {
         let roll = self.info.file.roll().map_err(|e| format!("{e:#}"))?;
         let chosen = self.recipes.chosen(&res.roll.export).map_err(|e| format!("{e:#}"))?;
         let scans: Vec<(u32, &Path)> = self.frames.iter().map(|f| (f.number, f.path.as_path())).collect();
-        plenka_roll::convert::recipe_outputs(&scans, dir, &chosen, &res.roll, &roll).map_err(|e| format!("{e:#}"))
+        plenka_roll::convert::recipe_outputs(&scans, dir, &chosen, &res.roll, &res.frames, &roll, &self.signatures).map_err(|e| format!("{e:#}"))
     }
 
     /// The folders of the roll's recipes that already hold files.
@@ -714,6 +726,7 @@ pub(crate) fn texts() -> Vec<&'static str> {
     let mut v = settings_panel::texts();
     v.extend(keys::texts());
     v.extend(ring::texts());
+    v.extend(signature::texts());
     v.extend(plenka_roll::roll::FIELDS.iter().map(|f| f.title()));
     v
 }
@@ -763,6 +776,18 @@ fn user_recipes() -> (Recipes, Option<PathBuf>, Option<String>) {
     match plenka_roll::recipes::user_path().and_then(|p| Recipes::load(&p).map(|r| (r, p))) {
         Ok((r, p)) => (r, Some(p), None),
         Err(e) => (Recipes::default(), None, Some(format!("{e:#}; the recipes plenka comes with are used, and the file is left as it is"))),
+    }
+}
+
+/// The user's signatures and their file; the tests have none, and save
+/// none. A line for the report if the file does not read.
+fn user_signatures() -> (Signatures, Option<PathBuf>, Option<String>) {
+    if cfg!(test) {
+        return (Signatures::default(), None, None);
+    }
+    match plenka_roll::signatures::user_path().and_then(|p| Signatures::load(&p).map(|s| (s, p))) {
+        Ok((s, p)) => (s, Some(p), None),
+        Err(e) => (Signatures::default(), None, Some(format!("{e:#}; your signatures are not used, and the file is left as it is"))),
     }
 }
 
@@ -897,6 +922,7 @@ impl eframe::App for App {
         }
         self.help_window(&ctx);
         self.recipes_window(&ctx);
+        self.signatures_window(&ctx);
         self.report_window(&ctx);
         self.perf_window(&ctx);
         self.delete_window(&ctx);

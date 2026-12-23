@@ -114,6 +114,8 @@ impl App {
         let last_default = default_now && recipes.default.len() == 1;
         let mut default = default_now;
         let r = &mut recipes.list[i];
+        let names = self.signatures.names();
+        let mut signatures = false;
         egui::Grid::new("recipe").num_columns(2).min_col_width(84.0).show(ui, |ui| {
             let label = ui.label(tr!("Recipe"));
             let mut name = r.name.clone();
@@ -138,7 +140,7 @@ impl App {
                 .labelled_by(label.id);
             ui.end_row();
             if r.format == OutFormat::Dng {
-                r.size = None;
+                (r.size, r.signature) = (None, None);
             } else {
                 let mut on = r.size.is_some();
                 let check = ui.checkbox(&mut on, tr!("Reduce to"));
@@ -201,6 +203,9 @@ impl App {
                 }
                 ui.end_row();
             }
+            if r.format != OutFormat::Dng {
+                signatures |= super::signature::recipe_row(ui, r, &names);
+            }
             let label = ui.label(tr!("File names"));
             let mut names = r.file_name.clone().unwrap_or_default();
             if ui
@@ -218,6 +223,7 @@ impl App {
                 .on_disabled_hover_text(tr!("One recipe at least is exported by default"));
             ui.end_row();
         });
+        self.signing.open |= signatures;
         let name = recipes.list[i].name.clone();
         if let Some((from, _)) = &renamed {
             recipes.default.iter_mut().filter(|d| *d == from).for_each(|d| *d = name.clone());

@@ -144,6 +144,11 @@ fn name_fields(template: &str) -> std::result::Result<Vec<&str>, String> {
     Ok(fields)
 }
 
+/// The name of the folder `scan` is in: the roll's.
+pub fn folder_name(scan: &Path) -> String {
+    scan.canonicalize().unwrap_or_else(|_| scan.to_path_buf()).parent().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "roll".into())
+}
+
 /// What the fields of a name stand for, for one frame.
 pub struct NameFields<'a> {
     /// The roll's number, from roll.toml.

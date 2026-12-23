@@ -6,8 +6,10 @@
 use super::RollFrame;
 use crate::files;
 use crate::recipes::Recipe;
+use crate::signatures::{Signature, Signatures};
 use crate::settings::{ColorSpaceArg, Compression, ConvertArgs, Extra, OutFormat};
 use anyhow::{bail, Context, Result};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// A file a positive is written to.
@@ -23,28 +25,37 @@ pub struct Output {
     pub space: ColorSpaceArg,
     /// Of a TIFF or DNG.
     pub compression: Compression,
+    /// Laid over the positive (never over a DNG).
+    pub signature: Option<Signature>,
 }
 
 impl Output {
     /// The positive at `path` as the conversion options say (`--format`,
     /// else from the name; `--resize`…), then its reduced copies
-    /// (`--extra`).
+    /// (`--extra`), not signed.
     pub fn of_args(path: &Path, a: &ConvertArgs) -> Vec<Output> {
-        let main = Output { path: path.to_path_buf(), format: a.format.unwrap_or_else(|| OutFormat::of_path(path)), size: a.resize, quality: a.jpeg_quality, bits: a.output_depth, space: a.color_space, compression: a.compression };
+        let main = Output { path: path.to_path_buf(), format: a.format.unwrap_or_else(|| OutFormat::of_path(path)), size: a.resize, quality: a.jpeg_quality, bits: a.output_depth, space: a.color_space, compression: a.compression, signature: None };
         let extras = a.extra.iter().map(|e| Output { path: extra_path(path, e), format: e.format, size: Some(e.long_edge), ..main.clone() });
         std::iter::once(main.clone()).chain(extras).collect()
     }
 
-    /// The positive at `path` as `recipe` makes it.
-    pub fn of_recipe(path: PathBuf, recipe: &Recipe) -> Output {
-        Output { path, format: recipe.format, size: recipe.size, quality: recipe.quality, bits: recipe.bits, space: recipe.color_space, compression: recipe.compression }
+    /// It, signed by `signature`.
+    pub fn signed(self, signature: Option<Signature>) -> Output {
+        Output { signature, ..self }
+    }
+
+    /// The positive at `path` as `recipe` makes it, signed by `signature`.
+    pub fn of_recipe(path: PathBuf, recipe: &Recipe, signature: Option<Signature>) -> Output {
+        Output { path, format: recipe.format, size: recipe.size, quality: recipe.quality, bits: recipe.bits, space: recipe.color_space, compression: recipe.compression, signature }
     }
 }
 
 /// The outputs of `scans` (each with its frame number) by `recipes`, each
 /// into its folder of `base`, the files named by the recipe's name, else
-/// `--name`. Refused when two recipes would write one file.
-pub fn recipe_outputs(scans: &[(u32, &Path)], base: &Path, recipes: &[&Recipe], a: &ConvertArgs, roll: &crate::roll::Roll) -> Result<Vec<Vec<Output>>> {
+/// `--name`. Refused when two recipes would write one file. A recipe that
+/// signs does it with its signature of `signatures`, or the one the
+/// frame's settings (`own`, by number), else the roll's, put in its place.
+pub fn recipe_outputs(scans: &[(u32, &Path)], base: &Path, recipes: &[&Recipe], a: &ConvertArgs, own: &BTreeMap<u32, ConvertArgs>, roll: &crate::roll::Roll, signatures: &Signatures) -> Result<Vec<Vec<Output>>> {
     let mut out: Vec<Vec<Output>> = vec![Vec::new(); scans.len()];
     for recipe in recipes {
         let template = recipe.file_name.as_deref().or(a.name.as_deref()).unwrap_or(files::NAME);
@@ -53,7 +64,8 @@ pub fn recipe_outputs(scans: &[(u32, &Path)], base: &Path, recipes: &[&Recipe], 
             if out.iter().flatten().any(|o| o.path == p) {
                 bail!("{}: two recipes write this file; give recipe {} another folder", p.display(), recipe.name);
             }
-            out[k].push(Output::of_recipe(p, recipe));
+            let signature = signatures.of_recipe(recipe, own.get(&scans[k].0).unwrap_or(a))?;
+            out[k].push(Output::of_recipe(p, recipe, signature));
         }
     }
     Ok(out)
@@ -63,7 +75,7 @@ pub fn recipe_outputs(scans: &[(u32, &Path)], base: &Path, recipes: &[&Recipe], 
 /// number as the positives' names have it.
 pub fn contact_name(roll: &crate::roll::Roll, scan: &Path) -> String {
     let number = roll.get("number").map(|v| v.display());
-    let folder = scan.canonicalize().unwrap_or_else(|_| scan.to_path_buf()).parent().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "roll".into());
+    let folder = files::folder_name(scan);
     format!("{}-contact.pdf", files::positive_name("{number}", &files::NameFields { number: number.as_deref(), roll: &folder, frame: 0, scan: "" }))
 }
 
@@ -76,7 +88,7 @@ pub fn positive_paths(scans: &[(u32, &Path)], dir: &Path, template: &str, ext: &
     let canonical = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
     let mut out: Vec<PathBuf> = Vec::new();
     for &(frame, scan) in scans {
-        let folder = canonical(scan).parent().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "roll".into());
+        let folder = files::folder_name(scan);
         let stem = scan.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         let fields = files::NameFields { number: number.as_deref(), roll: &folder, frame, scan: &stem };
         let p = dir.join(format!("{}.{ext}", files::positive_name(template, &fields)));

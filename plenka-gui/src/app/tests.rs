@@ -933,6 +933,99 @@ fn the_recipe_fields_edit_the_recipe() {
     assert!(h.state().recipes_window.error.as_deref().is_some_and(|e| e.contains("recipes.toml")), "{:?}", h.state().recipes_window.error);
 }
 
+/// A signature made in its window, given to a recipe, seen in the frame
+/// view, not on a frame that has none; the export signs as shown.
+#[test]
+fn a_signature_seen_then_exported() {
+    let d = synthetic_roll("signed", 3);
+    let conf = plenka_roll::testutil::tmp_dir("gui-signatures");
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1500.0, 1500.0));
+    h.state_mut().signing.path = Some(conf.join("signatures.toml"));
+    settle(&mut h);
+    h.get_by_label("Export").click();
+    h.run_steps(2);
+    h.get_by_label("Signatures…").click();
+    h.run_steps(6);
+    h.get_by_label("Add").click();
+    h.run_steps(4);
+    // No author yet: nothing to write, and said.
+    h.get_by_label_contains("Nothing to write");
+    let name = || By::new().role(Role::TextInput).label("Name");
+    assert!(h.query_all(name()).count() >= 1);
+    let text = || By::new().role(Role::MultilineTextInput).label("Text");
+    h.get(text()).focus();
+    h.get(text()).type_text(" Proof");
+    h.run_steps(4);
+    // The line goes with its only field; without it, it stays.
+    let mut all = h.state().signatures.clone();
+    assert!(all.list[0].text.contains("Proof"));
+    all.list[0].text = "Proof".into();
+    h.state_mut().signatures_changed(all);
+    h.run_steps(4);
+    assert!(h.query_by_label_contains("Nothing to write").is_none());
+    h.get(By::new().role(Role::RadioButton).label("Top left")).click();
+    h.run_steps(2);
+    h.get(By::new().role(Role::CheckBox).label("Repeat over the picture").include_labels()).click();
+    h.run_steps(4);
+    let s = h.state().signatures.list[0].clone();
+    assert_eq!((s.name.as_str(), s.anchor, s.tile, s.angle), ("signature", (-1, -1), true, -30.0));
+    assert!(s.text.contains("Proof"));
+    h.get(By::new().role(Role::CheckBox).label("Repeat over the picture").include_labels()).click();
+    h.run_steps(4);
+    // Duplicated, and the copy removed.
+    h.get_by_label("Duplicate").click();
+    h.run_steps(2);
+    assert_eq!(h.state().signatures.names(), ["signature", "signature 2"]);
+    h.get(By::new().role(Role::Button).label("Remove")).click();
+    h.run_steps(2);
+    assert_eq!(plenka_roll::signatures::Signatures::load(&conf.join("signatures.toml")).unwrap().list, h.state().signatures.list);
+    // Named by a recipe; renamed, the recipe follows.
+    h.state_mut().signing.open = false;
+    let mut recipes = h.state().recipes.clone();
+    recipes.list[0].signature = Some("signature".into());
+    h.state_mut().recipes_changed(recipes);
+    h.state_mut().set(Some(3), "signature", Some(toml::Value::String("signature".into())));
+    h.state_mut().signature_renamed("signature", Some("proof"));
+    let mut all = h.state().signatures.clone();
+    (all.list[0].name, all.list[0].angle, all.list[0].size) = ("proof".into(), 0.0, 20.0);
+    h.state_mut().signatures_changed(all);
+    h.state_mut().resolve();
+    assert_eq!(h.state().recipes.list[0].signature.as_deref(), Some("proof"));
+    assert_eq!(h.state().settings.frames[&3]["signature"].as_str(), Some("proof"));
+    // Frame 2 not signed.
+    h.state_mut().selected = Some(1);
+    h.run_steps(3);
+    h.get(By::new().role(Role::ComboBox).label("Frame 2")).click();
+    h.run_steps(3);
+    h.get_by_label("not signed").click();
+    h.run_steps(3);
+    assert_eq!(h.state().settings.frames[&2]["signature"].as_str(), Some("none"));
+    // The frame view: the button, the layer.
+    h.state_mut().selected = Some(0);
+    h.state_mut().open_view();
+    settle(&mut h);
+    h.get(By::new().role(Role::Button).label("Signature")).click();
+    h.run_steps(3);
+    assert!(h.state().signing.on && h.state().shows_signature());
+    h.state_mut().select(1);
+    settle(&mut h);
+    assert!(h.state().signature_of(1).unwrap().is_none());
+    // The export signs frames 1 and 3.
+    let outputs = h.state().export_outputs().unwrap();
+    assert_eq!(outputs.iter().map(|o| o[0].signature.is_some()).collect::<Vec<_>>(), [true, false, true]);
+    // A picture that is not there: told, over the frame and by the export.
+    let mut all = h.state().signatures.clone();
+    all.list[0].image = Some(conf.join("gone.png"));
+    h.state_mut().signatures_changed(all);
+    h.state_mut().select(0);
+    h.run_steps(3);
+    assert!(!h.state().shows_signature());
+    // Removed: the recipe no longer signs.
+    h.state_mut().signature_renamed("proof", None);
+    assert_eq!(h.state().recipes.list[0].signature, None);
+    assert!(!h.state().settings.frames.contains_key(&3));
+}
+
 /// A recipe added in the recipes' window (saved in the user's file), the
 /// roll exported by it and the default one, each into its folder, with the
 /// contact sheet at the roll's root.
@@ -1191,6 +1284,31 @@ fn shots() {
     shot(&mut h, "recipes");
     h.state_mut().recipes_window.open = false;
     h.run_steps(2);
+    // A signature: its window, then over the frame.
+    let small = plenka_roll::signatures::Signature { text: "© Jeanne Martin\n{film}".into(), size: 5.0, ..plenka_roll::signatures::Signature::new("small") };
+    let proof = plenka_roll::signatures::Signature { text: "Proof".into(), tile: true, angle: -30.0, ..plenka_roll::signatures::Signature::new("proof") };
+    let signatures = plenka_roll::signatures::Signatures { list: vec![small, proof], dir: PathBuf::new() };
+    h.state_mut().signing.path = Some(PathBuf::from("~/.config/plenka/signatures.toml"));
+    h.state_mut().signatures = signatures;
+    h.state_mut().signing.open = true;
+    h.run_steps(6);
+    shot(&mut h, "signatures");
+    h.state_mut().signing.shown = 1;
+    h.run_steps(3);
+    shot(&mut h, "signatures-tile");
+    h.state_mut().signing.open = false;
+    h.state_mut().recipes.list[0].signature = Some("small".into());
+    h.state_mut().signing.on = true;
+    let was_open = h.state().view.open;
+    h.state_mut().open_view();
+    settle(&mut h);
+    shot(&mut h, "signature-frame");
+    h.state_mut().signing.on = false;
+    h.state_mut().recipes.list[0].signature = None;
+    if !was_open {
+        h.state_mut().close_view();
+    }
+    settle(&mut h);
     // The Performance window, on what this run timed.
     h.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::P);
     h.run_steps(6);

@@ -9,6 +9,10 @@ under the same license, and checked against USB captures.
 The sources, releases and issue tracker are on
 [GitHub](https://github.com/mathgl67/plenka).
 
+The signatures are set in [Inter](https://github.com/rsms/inter), by Rasmus
+Andersson, under the SIL Open Font License 1.1; their options follow the
+export watermark of LightCraft (MIT or Apache-2.0).
+
 ## The photographs
 
 The photographs in this guide, screenshots included, are © mathgl67, all

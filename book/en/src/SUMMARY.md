@@ -46,6 +46,7 @@
 - [plenka.toml: the roll's settings](settings-file.md)
 - [roll.toml: the roll's information](roll-information.md)
 - [recipes.toml: the export recipes](recipes-file.md)
+- [signatures.toml: the signatures](signatures-file.md)
 - [Output formats](output-formats.md)
 
 # Help

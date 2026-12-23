@@ -22,6 +22,8 @@ enregistré dans `plenka.toml` avec les autres réglages. Ses sections :
 | **Nom** | le nom des positifs, `{number}-{frame}` par défaut : voir [Noms](exporting.md#noms) |
 | **Recettes** | une case par recette : celles cochées exportent le rouleau (la clé `export` de `plenka.toml`) ; aucune cochée, les recettes exportées par défaut |
 | **Recettes…** | la fenêtre des recettes : voir [Recettes](exporting.md#recettes) |
+| **Signatures…** | la fenêtre des signatures : voir [Signatures et filigranes](exporting.md#signatures-et-filigranes) |
+| **Vue N** | montrée pour la vue sélectionnée quand une recette signe : signée selon les recettes, par une autre signature, ou non signée (sa clé `signature`) |
 | **Faire une planche contact** | aussi `<numéro>-contact.pdf` à la racine du rouleau, avec les vues par bande (**Par bande**), le sens des bandes (**Bandes**) et celui de la page (**Page**) |
 
 **Fichiers** montre où vont les fichiers : le premier fichier de chaque
