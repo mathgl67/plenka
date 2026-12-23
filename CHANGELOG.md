@@ -36,6 +36,9 @@
   of the export before. A recipe's folder may lie inside another's.
 - Scans of more than 4 GiB of pixels (4x5 inches in color at 6400 dpi) are
   read back, and written as BigTIFF where the file itself is over 4 GiB.
+- In the interface, a mistake of plenka's in its background work is told, and
+  the work ends: the measuring, the scan or the export stayed under way for
+  good.
 
 ## 0.3.0 (2026-12-22)
 

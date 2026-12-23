@@ -498,7 +498,8 @@ a library (the GUI is to use it too).
   `measure_workers` measures fewer frames at once for large scans;
   `main` leaves a core out of rayon's pool for the interface. With
   `PLENKA_TRACE` set, the time of each render goes to stderr. Its test
-  runs them without a window.
+  runs them without a window. Each work runs in `guarded`: a panic is its
+  error message, not a work that never ends.
 - **`accel.rs`:** the graphics card for the screen (`plenka_filmscan::gpu`,
   feature `gpu`): its own device (not egui's), opened and warmed off the
   interface thread when first allowed (never under `cfg(test)`);

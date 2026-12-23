@@ -5,6 +5,7 @@
 //! (with their reduced copies), rendering previews, exporting. Results come
 //! back as [`Msg`]s; each job is stopped by its own flag or generation.
 
+use crate::i18n::tr;
 use eframe::egui;
 use eframe::egui::Color32;
 use plenka_roll::convert::{self, AnalysisCache, Measured, Proxy, RollAnalysis, RollFrame};
@@ -111,6 +112,15 @@ impl Halt for ToApp {
     fn halted(&self) -> bool {
         self.cancelled()
     }
+}
+
+/// Do `work` on its thread: a panic there (a mistake of plenka's) is an error
+/// like another, so that what waits for the work hears of its end.
+fn guarded<T>(work: impl FnOnce() -> anyhow::Result<T>) -> anyhow::Result<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|p| {
+        let what = p.downcast_ref::<String>().map(String::as_str).or(p.downcast_ref::<&str>().copied()).unwrap_or("?");
+        Err(anyhow::anyhow!(tr!("a mistake in plenka stopped this work, please report it ({})", what)))
+    })
 }
 
 /// A report that keeps nothing (provisional analyses).
@@ -462,7 +472,12 @@ impl Viewer {
                 };
                 let (index, generation, edge, whole) = (request.item.index, request.generation, request.edge, request.whole);
                 let job = perf::job("view", Some(index));
-                let result = view_render(request, &mut kept, &mine.0);
+                // None from the render (superseded) as an answer: Ok(None).
+                let result = guarded(|| view_render(request, &mut kept, &mine.0).transpose()).transpose();
+                if matches!(result, Some(Err(_))) {
+                    // Whatever state they were left in: loaded again.
+                    kept.frames.clear();
+                }
                 match &result {
                     None => job.stopped(),
                     Some(Ok(d)) => job.pixels(d.width * d.height),
@@ -649,7 +664,7 @@ pub fn ring(job: RingJob, current: Arc<AtomicU64>, to: ToApp) {
             }
             let timed = perf::job("ring", Some(job.item.index));
             let frame = RollFrame { args: Some(v.clone()), ..job.item.frame.clone() };
-            let result = preview(&frame, job.k, &job.item.measured, &job.item.proxy, &job.roll, v, &report);
+            let result = guarded(|| preview(&frame, job.k, &job.item.measured, &job.item.proxy, &job.roll, v, &report));
             timed.outcome(&result);
             drop(timed);
             match result {
@@ -678,7 +693,7 @@ pub fn measure(frames: Vec<(usize, RollFrame, Option<convert::Known>)>, a: Conve
                         }
                         let (index, f, known) = (frames[i].0, &frames[i].1, frames[i].2.as_ref());
                         let job = perf::job("measure", Some(index));
-                        let result = convert::measure_with_proxy(f, &a, PROXY_EDGE, known, &to);
+                        let result = guarded(|| convert::measure_with_proxy(f, &a, PROXY_EDGE, known, &to));
                         if let Ok((_, p)) = &result {
                             let (w, h) = p.whole().scan;
                             job.pixels(w * h);
@@ -688,8 +703,10 @@ pub fn measure(frames: Vec<(usize, RollFrame, Option<convert::Known>)>, a: Conve
                         match result {
                             Ok((m, proxy)) => {
                                 let job = perf::job("preview", Some(index));
-                                let alone = convert::analyse_roll(std::slice::from_ref(f), std::slice::from_ref(&m), &a, &Quiet)
-                                    .and_then(|roll| preview(f, 0, &m, &proxy, &roll, &a, &Quiet));
+                                let alone = guarded(|| {
+                                    let roll = convert::analyse_roll(std::slice::from_ref(f), std::slice::from_ref(&m), &a, &Quiet)?;
+                                    preview(f, 0, &m, &proxy, &roll, &a, &Quiet)
+                                });
                                 job.outcome(&alone);
                                 drop(job);
                                 to.send(Msg::Measured { round, index, measured: Arc::new(m), proxy: Arc::new(proxy) });
@@ -777,7 +794,7 @@ pub fn render(job: RenderJob, current: Arc<AtomicU64>, cache: Arc<AnalysisCache>
         let RenderJob { items, args: a, generation, only, first } = job;
         let frames: Vec<RollFrame> = items.iter().map(|it| it.frame.clone()).collect();
         let measured: Vec<&Measured> = items.iter().map(|it| &*it.measured).collect();
-        let roll = match convert::analyse_roll_cached(&frames, &measured, &a, &cache, &Quiet) {
+        let roll = match guarded(|| convert::analyse_roll_cached(&frames, &measured, &a, &cache, &Quiet)) {
             Ok(r) => Arc::new(r),
             Err(e) => {
                 to.send(Msg::Line(format!("analysis: {e:#}")));
@@ -795,7 +812,7 @@ pub fn render(job: RenderJob, current: Arc<AtomicU64>, cache: Arc<AnalysisCache>
             let k = todo[n];
             let it = &items[k];
             let job = perf::job("preview", Some(it.index));
-            let result = preview(&it.frame, k, &it.measured, &it.proxy, &roll, &a, &Stale { current: &current, generation });
+            let result = guarded(|| preview(&it.frame, k, &it.measured, &it.proxy, &roll, &a, &Stale { current: &current, generation }));
             job.outcome(&result);
             drop(job);
             match result {
@@ -833,7 +850,7 @@ pub fn render(job: RenderJob, current: Arc<AtomicU64>, cache: Arc<AnalysisCache>
 /// skipped).
 pub fn export(frames: Vec<RollFrame>, measured: Option<Vec<Arc<Measured>>>, a: ConvertArgs, clear: Vec<PathBuf>, dir: PathBuf, to: ToApp) {
     std::thread::spawn(move || {
-        let result = convert::export_roll(&frames, measured.as_deref(), (&dir, &clear), &a, &to);
+        let result = guarded(|| convert::export_roll(&frames, measured.as_deref(), (&dir, &clear), &a, &to));
         to.send(Msg::ExportDone(result.map_err(|e| format!("{e:#}"))));
     });
 }
@@ -880,9 +897,8 @@ pub type Asker = fn(&[String], &dyn Report) -> String;
 /// with `said`, the interface's lines.
 pub fn support(path: PathBuf, said: Vec<String>, ask: Asker, to: ToApp) {
     std::thread::spawn(move || {
-        let text = ask(&said, &to);
-        let result = std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()));
-        to.send(Msg::SupportWritten(result.map(|()| path)));
+        let result = guarded(|| Ok(std::fs::write(&path, ask(&said, &to))?));
+        to.send(Msg::SupportWritten(result.map_err(|e| format!("{}: {e:#}", path.display())).map(|()| path)));
     });
 }
 
@@ -890,19 +906,19 @@ pub fn support(path: PathBuf, said: Vec<String>, ask: Asker, to: ToApp) {
 /// with its annotated copy) and find the frames.
 pub fn scan_preview(open: Opener, a: ScanFramesArgs, prefix: String, batch: String, to: ToApp) {
     std::thread::spawn(move || {
-        let result = (|| {
+        let result = guarded(|| {
             let (mut s, model) = open(&a, &to)?;
             let p = scanning::preview(s.as_mut(), &a, &prefix, &batch, &to)?;
             Ok(HolderPreview { image: linear_image(&p.image), dpi: p.image.resolution as f64, areas: p.areas_mm(), black: p.black, ejects: model.is_some_and(|m| m.contains("OpticFilm 135")) })
-        })();
-        to.send(Msg::HolderPreview(result.map_err(|e: anyhow::Error| format!("{e:#}"))));
+        });
+        to.send(Msg::HolderPreview(result.map_err(|e| format!("{e:#}"))));
     });
 }
 
 /// Give back the film holder the scanner drew in.
 pub fn eject(to: ToApp) {
     std::thread::spawn(move || {
-        let result = plenka_roll::device::eject(None, &to).map_err(|e| format!("{e:#}"));
+        let result = guarded(|| plenka_roll::device::eject(None, &to)).map_err(|e| format!("{e:#}"));
         to.send(Msg::Ejected(result));
     });
 }
@@ -911,7 +927,7 @@ pub fn eject(to: ToApp) {
 /// roll at `prefix` (`files::roll_file`), never over an earlier scan.
 pub fn scan_frames(open: Opener, a: ScanFramesArgs, areas: Vec<AreaMm>, first: u32, prefix: String, to: ToApp) {
     std::thread::spawn(move || {
-        let result = (|| {
+        let result = guarded(|| {
             let path = |i: usize| plenka_roll::files::roll_file(&prefix, &format!("{:02}.tiff", first + i as u32));
             let frames: Vec<(AreaMm, PathBuf)> = areas.iter().enumerate().map(|(i, &area)| (area, path(i))).collect();
             if let Some((_, p)) = frames.iter().find(|(_, p)| p.exists()) {
@@ -928,8 +944,8 @@ pub fn scan_frames(open: Opener, a: ScanFramesArgs, areas: Vec<AreaMm>, first: u
                 BatchStep::Written(_, frame) => to.send(Msg::FrameScanned(frame.path)),
             })?;
             Ok(())
-        })();
-        to.send(Msg::ScanDone(result.map_err(|e: anyhow::Error| format!("{e:#}"))));
+        });
+        to.send(Msg::ScanDone(result.map_err(|e| format!("{e:#}"))));
     });
 }
 
@@ -1036,6 +1052,28 @@ mod tests {
         assert!(e.ends_with("r-02.tiff already exists"), "{e}");
     }
 
+    /// A panic in the work ends it with an error, told as such: nothing
+    /// is left waiting.
+    #[test]
+    fn a_panic_is_an_error() {
+        let (tx, rx) = channel();
+        let to = ToApp { tx, ctx: egui::Context::default(), cancel: Arc::new(AtomicBool::new(false)) };
+        let told = |e: &str| assert!(e.contains("a mistake in plenka") && e.contains("scanner on fire"), "{e}");
+        let open: Opener = Arc::new(|_, _| panic!("scanner {}", "on fire"));
+        let d = plenka_roll::testutil::tmp_dir("gui-work-panics");
+        let prefix = d.join("r").display().to_string();
+        let args = || crate::scan::ScanScreen::new(open.clone()).args(&prefix).unwrap();
+        scan_frames(open.clone(), args(), vec![(0.0, 0.0, 10.0, 10.0)], 1, prefix.clone(), to.clone());
+        let Msg::ScanDone(Err(e)) = next(&rx) else { panic!("a scan failed") };
+        told(&e);
+        scan_preview(open.clone(), args(), prefix.clone(), String::new(), to.clone());
+        let Msg::HolderPreview(Err(e)) = next(&rx) else { panic!("a preview failed") };
+        told(&e);
+        support(d.join("report.txt"), Vec::new(), |_, _| panic!("scanner on fire"), to);
+        let Msg::SupportWritten(Err(e)) = next(&rx) else { panic!("a report failed") };
+        told(&e);
+    }
+
     #[test]
     fn measure_then_render_then_export() {
         let d = synthetic_roll("work", 3);
@@ -1107,6 +1145,15 @@ mod tests {
                     assert_eq!(d.levels[0][0].1.resolution(), [w, h]);
                     break;
                 }
+            }
+        }
+        // A frame the roll has not makes the render panic: told, and the
+        // viewer goes on with the next request (below).
+        viewer.ask(ViewRequest { item: items[1].clone(), k: 99, roll: roll.clone(), args: a.clone(), generation: 1, edge: None, whole: false, seen: None, have: Vec::new() });
+        loop {
+            if let Msg::Detail { result, .. } = next(&rx) {
+                assert!(result.is_err_and(|e| e.contains("a mistake in plenka")));
+                break;
             }
         }
         // At full size, the tiles seen only: the same pixels.
