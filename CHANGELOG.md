@@ -75,6 +75,8 @@
   `plenka.toml` makes it automatic again where the roll sets it.
 - Exposure times in decimals (`0.004`) are written exactly in the positives'
   XMP, no longer rounded to tenths of a second.
+- A recipe can no longer be named `default`: `recipes.toml` did not read
+  afterwards.
 
 ## 0.3.0 (2026-12-22)
 

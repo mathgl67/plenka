@@ -15,6 +15,9 @@ use std::path::{Path, PathBuf};
 /// The file of the recipes in the configuration folder.
 pub const FILE_NAME: &str = "recipes.toml";
 
+/// The file's key for the recipes used when none is named: no recipe's name.
+const DEFAULT: &str = "default";
+
 /// What one recipe writes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Recipe {
@@ -51,6 +54,9 @@ impl Recipe {
         let name = &self.name;
         if name.trim().is_empty() {
             bail!("a recipe needs a name");
+        }
+        if name == DEFAULT {
+            bail!("{DEFAULT:?} is the list of the recipes used when none is named: give this one another name");
         }
         let folder = Path::new(&self.folder);
         if self.folder.trim().is_empty() || folder.is_absolute() || folder.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
@@ -137,7 +143,7 @@ impl Recipes {
         let doc: toml_edit::DocumentMut = text.parse().with_context(|| format!("{place}: not TOML"))?;
         let mut out = Recipes { list: Vec::new(), default: Vec::new() };
         for (key, item) in doc.iter() {
-            if key == "default" {
+            if key == DEFAULT {
                 let list = item.as_array().with_context(|| format!("{place}: default is a list of recipes, such as [\"tiff\", \"web\"]"))?;
                 out.default = list.iter().map(|v| v.as_str().map(str::to_string).with_context(|| format!("{place}: default: names of recipes"))).collect::<Result<_>>()?;
                 continue;
@@ -188,7 +194,7 @@ impl Recipes {
     fn document(&self) -> toml_edit::DocumentMut {
         let mut doc = toml_edit::DocumentMut::new();
         doc.decor_mut().set_prefix("# plenka's export recipes: each writes the positives into its folder of the roll.\n");
-        doc["default"] = toml_edit::value(toml_edit::Array::from_iter(self.default.iter().map(String::as_str)));
+        doc[DEFAULT] = toml_edit::value(toml_edit::Array::from_iter(self.default.iter().map(String::as_str)));
         for r in &self.list {
             let mut t = toml_edit::Table::new();
             t["folder"] = toml_edit::value(&r.folder);
@@ -229,6 +235,7 @@ impl Recipes {
     /// The recipes written to `path`, over the file there (its comments
     /// kept, [`Recipes::to_toml_over`]).
     pub fn save(&self, path: &Path) -> Result<()> {
+        self.list.iter().try_for_each(Recipe::check)?;
         let text = match read_config(path) {
             Ok(Some(old)) => self.to_toml_over(&old),
             _ => self.to_toml(),
@@ -251,7 +258,7 @@ pub(crate) fn toml_over(new: toml_edit::DocumentMut, old: &str) -> String {
             v.to_string()
         })
     };
-    let names: Vec<String> = doc.iter().filter(|(k, _)| *k != "default").map(|(k, _)| k.to_string()).collect();
+    let names: Vec<String> = doc.iter().filter(|(k, _)| *k != DEFAULT).map(|(k, _)| k.to_string()).collect();
     for name in names.iter().filter(|n| new.get(n).is_none()) {
         doc.remove(name);
     }
@@ -279,7 +286,7 @@ pub(crate) fn toml_over(new: toml_edit::DocumentMut, old: &str) -> String {
             }
         }
     }
-    let order = |d: &toml_edit::DocumentMut| d.iter().map(|(k, _)| k.to_string()).filter(|k| k != "default").collect::<Vec<_>>();
+    let order = |d: &toml_edit::DocumentMut| d.iter().map(|(k, _)| k.to_string()).filter(|k| k != DEFAULT).collect::<Vec<_>>();
     if order(&doc) != order(&new) {
         return new.to_string();
     }
@@ -366,6 +373,20 @@ mod tests {
             let e = format!("{:#}", Recipes::parse(text, "t").unwrap_err());
             assert!(e.contains(why), "{text}: {e}");
         }
+    }
+
+    /// A recipe named as the list of the default ones would take its place
+    /// in the file, which would not read again.
+    #[test]
+    fn no_recipe_takes_the_place_of_the_default_list() {
+        let d = crate::testutil::tmp_dir("recipe-default");
+        let path = d.join("recipes.toml");
+        let mut r = Recipes::default();
+        r.save(&path).unwrap();
+        r.list[0].name = "default".into();
+        assert!(r.list[0].check().unwrap_err().to_string().contains("another name"));
+        assert!(r.save(&path).is_err());
+        assert_eq!(Recipes::load(&path).unwrap(), Recipes::default());
     }
 
     #[test]
