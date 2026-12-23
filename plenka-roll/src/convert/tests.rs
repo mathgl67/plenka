@@ -505,7 +505,7 @@ fn the_steps_render_in_memory_what_the_roll_writes() {
         }
         let fa = frames[1].args.as_ref().unwrap_or(&a);
         let frame = load_frame(&frames[1], fa, measured[1].mask.as_deref(), Some(&measured[1].known()), roll.picture(&measured[1]), &Stderr).unwrap();
-        let shown = render(frame, &frame_analysis(roll.of_frame(1), &frames[1]), roll.rotations[1], Need::DISPLAY, fa, 2, &Stderr).unwrap();
+        let shown = render(frame, &Rendering { an: &frame_analysis(roll.of_frame(1), &frames[1]), rotation: roll.rotations[1], need: Need::DISPLAY, a: fa, number: 2 }, &Stderr).unwrap();
         let planes = shown.planes.unwrap();
         // The same pixels as the positive written.
         let written = tiff::read(&d.join("b-pos.tiff")).unwrap();
@@ -541,10 +541,10 @@ fn a_render_stops_when_cancelled() {
     let cancelled = |e: anyhow::Error| e.downcast_ref::<Cancelled>().is_some();
     assert!(load_proxy(&f, &a, None, None, None, &Stop).err().is_some_and(cancelled));
     let frame = load_frame(&f, &a, None, None, roll.picture(&m), &Stderr).unwrap();
-    assert!(render(frame, roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &Stop).err().is_some_and(cancelled));
+    assert!(render(frame, &Rendering { an: roll.of_frame(0), rotation: 0, need: Need::DISPLAY, a: &a, number: 1 }, &Stop).err().is_some_and(cancelled));
     // Not cancelled: rendered.
     let frame = load_frame(&f, &a, None, None, roll.picture(&m), &Stderr).unwrap();
-    assert!(render(frame, roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &Stderr).is_ok());
+    assert!(render(frame, &Rendering { an: roll.of_frame(0), rotation: 0, need: Need::DISPLAY, a: &a, number: 1 }, &Stderr).is_ok());
 }
 
 /// A render from the stage cache gives the bytes a render from the start
@@ -589,20 +589,20 @@ fn the_stage_cache_renders_what_a_render_does() {
             }
             let a = args(&flags);
             let load = || load_frame(&f, &a, None, Some(&m.known()), roll.picture(&m), &Stderr).unwrap();
-            let direct = render(load(), roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &Stderr).unwrap();
-            let cached = render_cached(load(), Some((&mut cache, 7)), roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &Stderr).unwrap();
+            let direct = render(load(), &Rendering { an: roll.of_frame(0), rotation: 0, need: Need::DISPLAY, a: &a, number: 1 }, &Stderr).unwrap();
+            let cached = render_cached(load(), (&mut cache, 7), &Rendering { an: roll.of_frame(0), rotation: 0, need: Need::DISPLAY, a: &a, number: 1 }, &Stderr).unwrap();
             assert_eq!(direct.planes, cached.planes, "{name} {more:?}");
             assert_eq!(cache.resumed, from, "{name} {more:?}");
         }
         // Another source: nothing taken.
         let load = load_frame(&f, &a, None, Some(&m.known()), roll.picture(&m), &Stderr).unwrap();
-        render_cached(load, Some((&mut cache, 8)), roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &Stderr).unwrap();
+        render_cached(load, (&mut cache, 8), &Rendering { an: roll.of_frame(0), rotation: 0, need: Need::DISPLAY, a: &a, number: 1 }, &Stderr).unwrap();
         assert_eq!(cache.resumed, None);
         // Within its budget.
         let one = w as usize * h as usize * 4 * channels;
         let mut small = StageCache::new(one);
         let load = load_frame(&f, &a, None, Some(&m.known()), roll.picture(&m), &Stderr).unwrap();
-        render_cached(load, Some((&mut small, 7)), roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &Stderr).unwrap();
+        render_cached(load, (&mut small, 7), &Rendering { an: roll.of_frame(0), rotation: 0, need: Need::DISPLAY, a: &a, number: 1 }, &Stderr).unwrap();
         assert!(small.bytes() <= one);
     }
 }
@@ -625,7 +625,7 @@ fn a_vignette_darkens_the_corners_only() {
         let rendered = |more: &[&str]| {
             let a = args(&[&base[..], more].concat());
             let frame = load_frame(&f, &a, None, Some(&m.known()), roll.picture(&m), &Stderr).unwrap();
-            render(frame, roll.of_frame(0), 0, Need { display: true, linear: true }, &a, 1, &Stderr).unwrap()
+            render(frame, &Rendering { an: roll.of_frame(0), rotation: 0, need: Need { display: true, linear: true }, a: &a, number: 1 }, &Stderr).unwrap()
         };
         let (off, dark, light) = (rendered(&[]), rendered(&["--vignette", "-1"]), rendered(&["--vignette", "1"]));
         assert_eq!(off.linear, dark.linear, "{channels} channels: a DNG has no vignette");
@@ -663,7 +663,7 @@ fn a_part_renders_as_the_whole_frame_does() {
         for (rotation, mirror) in [(0u16, false), (90, false), (180, true), (270, false), (90, true)] {
             let a = ConvertArgs { mirror, ..base.clone() };
             let load = || load_frame(&f, &a, None, Some(&m.known()), roll.picture(&m), &Stderr).unwrap();
-            let whole = render(load(), roll.of_frame(0), rotation, Need::DISPLAY, &a, 1, &Stderr).unwrap();
+            let whole = render(load(), &Rendering { an: roll.of_frame(0), rotation, need: Need::DISPLAY, a: &a, number: 1 }, &Stderr).unwrap();
             let (ow, oh) = (whole.width, whole.height);
             let planes = whole.planes.unwrap();
             let parts = [
@@ -673,7 +673,7 @@ fn a_part_renders_as_the_whole_frame_does() {
                 Rect { x: 0, y: oh / 3, width: ow, height: 17 },
                 Rect { x: ow - 1, y: 0, width: 1, height: oh },
             ];
-            let got = render_parts(load(), (&mut cache, 3), roll.of_frame(0), rotation, &a, 1, &parts, &Stderr).unwrap();
+            let got = render_parts(load(), (&mut cache, 3), &Rendering { an: roll.of_frame(0), rotation, need: Need::DISPLAY, a: &a, number: 1 }, &parts, &Stderr).unwrap();
             for (p, g) in parts.iter().zip(&got) {
                 let want: Vec<Vec<f32>> = planes.iter().map(|q| plenka_filmscan::crop::crop_plane(q, ow, *p)).collect();
                 assert!(want == *g, "{channels} channels, {rotation} deg, mirror {mirror}: {p:?}");
@@ -716,7 +716,7 @@ fn a_slow_step_stops_within_itself() {
     for flags in [&["--deblur", "10"][..], &["--local", "0.5"], &["--clarity", "0.5"], &["--grain", "0.5"], &["--sharpen", "1"]] {
         let a = ConvertArgs { local: 0.0, ..args(flags) };
         let frame = load_frame(&f, &a, None, None, roll.picture(&m), &Stderr).unwrap();
-        assert!(render(frame, roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &Within).err().is_some_and(cancelled), "{flags:?}");
+        assert!(render(frame, &Rendering { an: roll.of_frame(0), rotation: 0, need: Need::DISPLAY, a: &a, number: 1 }, &Within).err().is_some_and(cancelled), "{flags:?}");
     }
 }
 
@@ -788,7 +788,7 @@ fn an_angle_turns_the_picture_and_shrinks_it() {
         let (fw, fh) = (frame.img.width as usize, frame.img.height as usize);
         // Shrunk, the scan's proportions kept: no corner from outside it.
         assert!(fw < 230 && fh < 155 && ((fw as f64 - 1.0) / (fh as f64 - 1.0) - 239.0 / 159.0).abs() < 0.03, "{flags:?}: {fw} x {fh}");
-        let out = render(frame, roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &Stderr).unwrap();
+        let out = render(frame, &Rendering { an: roll.of_frame(0), rotation: 0, need: Need::DISPLAY, a: &a, number: 1 }, &Stderr).unwrap();
         // Turned clockwise, a vertical bar leans: lower down, further left
         // (mirrored after the turn: the positive still turned clockwise).
         let slope = (bar(&out, out.height - 10) - bar(&out, 10)) / (out.height - 20) as f64;
@@ -968,10 +968,10 @@ fn a_preview_matches_the_full_render_reduced() {
     let a = args(&["--grain", "0.5", "--rotate", "90"]);
     let (m, proxy) = measure_with_proxy(&f, &a, 150, None, &Stderr).unwrap();
     let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
-    let full = render(load_frame(&f, &a, None, None, roll.picture(&m), &Stderr).unwrap(), roll.of_frame(0), roll.rotations[0], Need::DISPLAY, &a, 1, &Stderr).unwrap();
+    let full = render(load_frame(&f, &a, None, None, roll.picture(&m), &Stderr).unwrap(), &Rendering { an: roll.of_frame(0), rotation: roll.rotations[0], need: Need::DISPLAY, a: &a, number: 1 }, &Stderr).unwrap();
     let space = plenka_filmscan::color::Space::Srgb;
     let (reduced, rw, rh) = plenka_filmscan::resize::reduce(full.planes.as_ref().unwrap(), full.width, full.height, 150, space);
-    let preview = render(proxy.frame(roll.picture(&m)), roll.of_frame(0), roll.rotations[0], Need::DISPLAY, &a, 1, &Stderr).unwrap();
+    let preview = render(proxy.frame(roll.picture(&m)), &Rendering { an: roll.of_frame(0), rotation: roll.rotations[0], need: Need::DISPLAY, a: &a, number: 1 }, &Stderr).unwrap();
     assert_eq!((preview.width, preview.height), (rw, rh));
     assert_eq!((rw, rh), (100, 150));
     let planes = preview.planes.unwrap();
@@ -994,9 +994,9 @@ fn a_kept_frame_renders_as_the_loaded_one() {
         }
         let m = measure_frame(&f, &a, &Stderr).unwrap();
         let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
-        let loaded = render(load_frame(&f, &a, None, None, roll.picture(&m), &Stderr).unwrap(), roll.of_frame(0), roll.rotations[0], Need::DISPLAY, &a, 1, &Stderr).unwrap();
+        let loaded = render(load_frame(&f, &a, None, None, roll.picture(&m), &Stderr).unwrap(), &Rendering { an: roll.of_frame(0), rotation: roll.rotations[0], need: Need::DISPLAY, a: &a, number: 1 }, &Stderr).unwrap();
         let kept = load_proxy(&f, &a, None, Some(&m.known()), None, &Stderr).unwrap();
-        let again = render(kept.cut(&a, &roll, &m), roll.of_frame(0), roll.rotations[0], Need::DISPLAY, &a, 1, &Stderr).unwrap();
+        let again = render(kept.cut(&a, &roll, &m), &Rendering { an: roll.of_frame(0), rotation: roll.rotations[0], need: Need::DISPLAY, a: &a, number: 1 }, &Stderr).unwrap();
         assert_eq!((again.width, again.height), (loaded.width, loaded.height), "{flags:?}");
         assert!(again.planes == loaded.planes, "{flags:?}");
         let half = kept.reduced(150);
@@ -1172,7 +1172,7 @@ fn color_frames_with_dust() {
             let mut l = load_proxy(&f, a, None, Some(&m.known()), None, &Stderr).unwrap().frame(None);
             assert!(!l.cleaned);
             l.cleaned = cleaned;
-            render(l, roll.of_frame(0), 0, Need { display: true, linear: true }, a, 1, &Stderr).unwrap()
+            render(l, &Rendering { an: roll.of_frame(0), rotation: 0, need: Need { display: true, linear: true }, a, number: 1 }, &Stderr).unwrap()
         };
         let (off, on, ir) = (of(&plain, false), of(&dust, false), of(&dust, true));
         assert!(off.dirt.is_none() && ir.dirt.is_none() && matches!(on.dirt, Some(Dirt::Specks(n)) if n > 0.0), "{:?}", on.dirt);
@@ -1494,7 +1494,7 @@ fn stop_latency() {
         let frame = load_frame(&f, &a, None, Some(&m.known()), roll.picture(&m), &Stderr).unwrap();
         let at = Duration::from_secs_f64(at);
         let start = Instant::now();
-        report("render", start, at, render(frame, roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &At(start + at)).map(|_| ()));
+        report("render", start, at, render(frame, &Rendering { an: roll.of_frame(0), rotation: 0, need: Need::DISPLAY, a: &a, number: 1 }, &At(start + at)).map(|_| ()));
     }
 }
 
@@ -1538,12 +1538,12 @@ fn stage_cache_timing() {
         let a = args(&flags);
         let load = load_frame(&f, &a, None, Some(&m.known()), roll.picture(&m), &Stderr).unwrap();
         let start = Instant::now();
-        let direct = render(load, roll.of_frame(0), 0, Need::DISPLAY, &a, 1, rep).unwrap();
+        let direct = render(load, &Rendering { an: roll.of_frame(0), rotation: 0, need: Need::DISPLAY, a: &a, number: 1 }, rep).unwrap();
         let t_direct = start.elapsed();
         drop(direct);
         let load = load_frame(&f, &a, None, Some(&m.known()), roll.picture(&m), &Stderr).unwrap();
         let start = Instant::now();
-        render_cached(load, Some((&mut cache, 1)), roll.of_frame(0), 0, Need::DISPLAY, &a, 1, rep).unwrap();
+        render_cached(load, (&mut cache, 1), &Rendering { an: roll.of_frame(0), rotation: 0, need: Need::DISPLAY, a: &a, number: 1 }, rep).unwrap();
         eprintln!("{what}: {} ms from the start, {} ms cached (from step {:?}), cache {} MB", t_direct.as_millis(), start.elapsed().as_millis(), cache.resumed, cache.bytes() >> 20);
     }
     // The frame view at full size: the four tiles of 2048 px it sees, after
@@ -1562,7 +1562,7 @@ fn stage_cache_timing() {
         let a = args(&flags);
         let load = load_frame(&f, &a, None, Some(&m.known()), roll.picture(&m), &Stderr).unwrap();
         let start = Instant::now();
-        render_parts(load, (&mut cache, 1), roll.of_frame(0), 0, &a, 1, &parts, rep).unwrap();
+        render_parts(load, (&mut cache, 1), &Rendering { an: roll.of_frame(0), rotation: 0, need: Need::DISPLAY, a: &a, number: 1 }, &parts, rep).unwrap();
         eprintln!("{what}: {} ms (from step {:?})", start.elapsed().as_millis(), cache.resumed);
     }
 }
@@ -1591,7 +1591,7 @@ fn preview_speed() {
     }
     let one = || {
         let _job = crate::perf::job("test-preview", None);
-        render(proxy.frame(proxy.picture(&a, &roll, &m)), roll.of_frame(0), 0, Need::DISPLAY, &a, 1, &Quiet).unwrap();
+        render(proxy.frame(proxy.picture(&a, &roll, &m)), &Rendering { an: roll.of_frame(0), rotation: 0, need: Need::DISPLAY, a: &a, number: 1 }, &Quiet).unwrap();
     };
     one();
     for (what, at_once) in [("alone", 1usize), ("eight at once", 8)] {
@@ -1707,7 +1707,7 @@ fn color_dust_against_the_infrared() {
                 (l.img.width, l.img.height, l.img.resolution) = (nw as u32, nh as u32, dpi.round() as u32);
                 (w, h) = (nw, nh);
             }
-            let done = render(l, &an.analysis, 0, Need::DISPLAY, a, 1, &quiet).unwrap().planes.unwrap();
+            let done = render(l, &Rendering { an: &an.analysis, rotation: 0, need: Need::DISPLAY, a, number: 1 }, &quiet).unwrap().planes.unwrap();
             for (k, p) in tries.iter().enumerate() {
                 let start = std::time::Instant::now();
                 let rep = dust::color_specks([&done[0], &done[1], &done[2]], w, h, dpi, p, dark);

@@ -389,6 +389,9 @@ a library (the GUI is to use it too).
   `Proxy::reduced` for the screen); `analyse_roll_cached` keeps the slow
   part (`Collector::analyze`, about 2 s for 18 frames) in an
   `AnalysisCache`, one per set of measurements.
+  Every render takes a `Rendering` (analysis, rotation, need, settings,
+  number) and goes through `Steps` (render.rs): one method a step, `keys`
+  what each reads (a new setting goes in its step's key).
   `render_cached` keeps the render's steps in a `StageCache` (deblurred,
   after local tone, encoded, after grain; each keyed by the hash of what
   it reads, `key_of`; within a budget): the frame view's frame in front

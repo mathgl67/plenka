@@ -148,7 +148,7 @@ fn convert_ready<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measure
         for (k, (space, outputs)) in groups.iter().enumerate() {
             let this = if k + 1 < groups.len() { frame.clone() } else { frame.take() }.expect("a frame for each render");
             let sa = ConvertArgs { color_space: *space, ..fa.clone() };
-            let mut done = render(this, &an, rotation, Need::of(outputs), &sa, number, r)?;
+            let mut done = render(this, &Rendering { an: &an, rotation, need: Need::of(outputs), a: &sa, number }, r)?;
             write_outputs(&done, outputs, &signing, &roll, (number, &f.input), i, start, r)?;
             if k == 0 {
                 tiles.extend(done.tile.take());

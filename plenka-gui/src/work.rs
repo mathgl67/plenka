@@ -235,7 +235,7 @@ fn preview(frame: &RollFrame, i: usize, m: &Measured, proxy: &Proxy, roll: &Roll
     let fa = preview_args(frame.args.as_ref().unwrap_or(a));
     let an = convert::frame_analysis(roll.of_frame(i), frame);
     let number = plenka_roll::files::frame_number(&frame.input, i);
-    let out = convert::render(proxy.cut(&fa, roll, m), &an, roll.rotations[i], convert::Need::DISPLAY, &fa, number, r)?;
+    let out = convert::render(proxy.cut(&fa, roll, m), &convert::Rendering { an: &an, rotation: roll.rotations[i], need: convert::Need::DISPLAY, a: &fa, number }, r)?;
     let (w, h) = (out.width, out.height);
     Ok((egui::ColorImage::new([w, h], rgb(out)?), Orient::new(fa.mirror, roll.rotations[i])))
 }
@@ -606,12 +606,12 @@ fn view_render(r: ViewRequest, kept: &mut KeptFrames, asked: &Mutex<Asked>) -> O
             let (fw, fh) = (frame.img.width as usize, frame.img.height as usize);
             let (ow, oh) = if rotation % 180 == 90 { (fh, fw) } else { (fw, fh) };
             let parts = tiles_seen(ow, oh, seen, &r.have);
-            let rendered = convert::render_parts(frame, (stages, source), &an, rotation, &fa, number, &parts, &report)?;
+            let rendered = convert::render_parts(frame, (stages, source), &convert::Rendering { an: &an, rotation, need: convert::Need::DISPLAY, a: &fa, number }, &parts, &report)?;
             let _t = perf::stage("rgb", parts.iter().map(|p| p.width * p.height).sum());
             let tiles = parts.iter().zip(&rendered).map(|(p, planes)| Ok(([p.x, p.y], egui::ColorImage::new([p.width, p.height], rgb_of(planes)?)))).collect::<anyhow::Result<_>>()?;
             return Ok(Detail { width: ow, height: oh, orient, levels: vec![tiles], partial: true });
         }
-        let out = convert::render_cached(proxy.frame_turned(picture, degrees), Some((stages, source)), &an, rotation, convert::Need::DISPLAY, &fa, number, &report)?;
+        let out = convert::render_cached(proxy.frame_turned(picture, degrees), (stages, source), &convert::Rendering { an: &an, rotation, need: convert::Need::DISPLAY, a: &fa, number }, &report)?;
         let (w, h) = (out.width, out.height);
         Ok(Detail::new(rgb(out)?, w, h, orient, PROXY_EDGE))
     })();
