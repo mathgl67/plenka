@@ -34,7 +34,8 @@ positif 16 bits environ 80 %, un DNG environ 60 %. `--compression none`
 les écrit sans compression, un peu plus vite ; une
 [recette](exporting.md#recettes) offre le même choix. Les scans bruts de
 `scan-frames` et `scan` sont compressés de la même façon, et plenka lit
-les TIFF non compressés, Deflate et LZW.
+les TIFF non compressés, Deflate et LZW. Un TIFF de plus de 4 Gio est écrit
+en BigTIFF, que certains logiciels ne lisent pas ; un DNG s'arrête à 4 Gio.
 
 ## Espaces couleur
 

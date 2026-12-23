@@ -3,8 +3,8 @@
 
 //! Minimal TIFF reader and writer, little-endian, 8/16-bit gray and RGB:
 //! uncompressed in one strip, or Deflate with the horizontal predictor in
-//! strips of about 1 MiB compressed in parallel. Files over 4 GiB would need
-//! BigTIFF.
+//! strips of about 1 MiB compressed in parallel. A file over 4 GiB is a
+//! BigTIFF, the same with 64-bit places (not a DNG: it stops there).
 //!
 //! - [`write`](mod@write): strips and tags; [`dng`]: linear DNG.
 //! - [`read`](mod@read): the tags, then the pixels.
@@ -20,6 +20,8 @@ pub use write::{write, write_scan, write_with_extras};
 
 const SHORT: u16 = 3;
 const LONG: u16 = 4;
+/// Of BigTIFF only.
+const LONG8: u16 = 16;
 
 /// What a raw scan records besides its pixels.
 #[derive(Debug, Clone, Default, PartialEq)]

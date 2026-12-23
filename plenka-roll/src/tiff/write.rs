@@ -3,7 +3,7 @@
 
 //! Writing: strips, compressed or not, and the tags.
 
-use super::{Compression, ScanMeta};
+use super::{Compression, ScanMeta, LONG8};
 use plenka_drivers::esci::job::Image;
 use rayon::prelude::*;
 use std::borrow::Cow;
@@ -81,7 +81,8 @@ fn write_raster(w: impl Write, mut tags: Vec<(u16, Val)>, r: Raster<'_>, c: Comp
                 .collect()
         }
     };
-    write_ifd(w, tags, &strips, false)
+    let total: u64 = strips.iter().map(|s| s.len() as u64).sum();
+    write_ifd(w, tags, &strips, false, Kind::holding(total))
 }
 
 /// The tags every image has: size, samples, photometric, resolution.
@@ -144,6 +145,8 @@ pub fn write_scan(w: impl Write, img: &Image, meta: &ScanMeta, c: Compression) -
 pub(super) enum Val {
     Short(Vec<u16>),
     Long(Vec<u32>),
+    /// Of BigTIFF only.
+    Long8(Vec<u64>),
     Byte(Vec<u8>),
     Undefined(Vec<u8>),
     Ascii(String),
@@ -159,6 +162,7 @@ impl Val {
             Val::Ascii(_) => 2,
             Val::Short(_) => 3,
             Val::Long(_) => 4,
+            Val::Long8(_) => LONG8,
             Val::Rational(_) => 5,
             Val::SRational(_) => 10,
         }
@@ -174,33 +178,61 @@ impl Val {
             }
             Val::Short(v) => (v.len() as u32, v.iter().flat_map(|x| x.to_le_bytes()).collect()),
             Val::Long(v) => (v.len() as u32, v.iter().flat_map(|x| x.to_le_bytes()).collect()),
+            Val::Long8(v) => (v.len() as u32, v.iter().flat_map(|x| x.to_le_bytes()).collect()),
             Val::Rational(v) => (v.len() as u32, v.iter().flat_map(|(n, d)| [n.to_le_bytes(), d.to_le_bytes()].concat()).collect()),
             Val::SRational(v) => (v.len() as u32, v.iter().flat_map(|(n, d)| [n.to_le_bytes(), d.to_le_bytes()].concat()).collect()),
         }
     }
 }
 
+/// The kind of TIFF: how wide its places in the file are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Kind {
+    /// 32 bits: up to 4 GiB.
+    Classic,
+    /// BigTIFF, 64 bits.
+    Big,
+}
+
+impl Kind {
+    /// The kind for `total` bytes of pixels: classic, which every program
+    /// reads, as long as they and the tags (16 MiB of them at most) fit.
+    pub(super) fn holding(total: u64) -> Kind {
+        if total + (16 << 20) <= u64::from(u32::MAX) { Kind::Classic } else { Kind::Big }
+    }
+}
+
 /// Write a little-endian TIFF with one IFD: `tags` (sorted here; the
 /// offsets and byte counts of `chunks` are added: strips, or tiles when
 /// `tiled`) and the chunks, last in the file.
-pub(super) fn write_ifd(mut w: impl Write, mut tags: Vec<(u16, Val)>, chunks: &[impl AsRef<[u8]>], tiled: bool) -> io::Result<()> {
+pub(super) fn write_ifd(mut w: impl Write, mut tags: Vec<(u16, Val)>, chunks: &[impl AsRef<[u8]>], tiled: bool, kind: Kind) -> io::Result<()> {
     let too_large = || io::Error::other("image too large for TIFF");
+    // A place in the file, or a size, as the kind has them.
+    let big = kind == Kind::Big;
+    let place = |v: u64| -> io::Result<Vec<u8>> {
+        if big { Ok(v.to_le_bytes().to_vec()) } else { u32::try_from(v).map(|v| v.to_le_bytes().to_vec()).map_err(|_| too_large()) }
+    };
+    let places = |v: &[u64]| -> io::Result<Val> {
+        if big { Ok(Val::Long8(v.to_vec())) } else { v.iter().map(|&v| u32::try_from(v).map_err(|_| too_large())).collect::<io::Result<_>>().map(Val::Long) }
+    };
+    let (header, wide) = if big { (16, 8) } else { (8, 4) };
     let (offsets_tag, counts_tag) = if tiled { (324, 325) } else { (273, 279) };
-    let counts = chunks.iter().map(|c| u32::try_from(c.as_ref().len()).map_err(|_| too_large())).collect::<io::Result<Vec<u32>>>()?;
-    tags.push((offsets_tag, Val::Long(vec![0; chunks.len()]))); // filled below
-    tags.push((counts_tag, Val::Long(counts.clone())));
+    let counts: Vec<u64> = chunks.iter().map(|c| c.as_ref().len() as u64).collect();
+    tags.push((offsets_tag, places(&vec![0; chunks.len()])?)); // filled below
+    tags.push((counts_tag, places(&counts)?));
     tags.sort_by_key(|t| t.0);
-    let ifd_len = 2 + 12 * tags.len() + 4;
+    // The tags: their number, an entry each, where the next image is (none).
+    let ifd_len = if big { 8 } else { 2 } + (4 + 2 * wide) * tags.len() + wide;
     let mut extra = Vec::new();
-    let extra_start = 8 + ifd_len;
+    let extra_start = header + ifd_len;
     let mut entries = Vec::new();
     // Where the offsets go: in their entry's field, or in `extra`.
     let mut offsets_at = (0, None);
     for (tag, val) in &tags {
         let (count, bytes) = val.bytes();
-        let field = if bytes.len() <= 4 {
+        let field = if bytes.len() <= wide {
             let mut f = bytes.clone();
-            f.resize(4, 0);
+            f.resize(wide, 0);
             f
         } else {
             if extra.len() % 2 == 1 {
@@ -209,9 +241,9 @@ pub(super) fn write_ifd(mut w: impl Write, mut tags: Vec<(u16, Val)>, chunks: &[
             if *tag == offsets_tag {
                 offsets_at.1 = Some(extra.len());
             }
-            let off = (extra_start + extra.len()) as u32;
+            let off = place((extra_start + extra.len()) as u64)?;
             extra.extend_from_slice(&bytes);
-            off.to_le_bytes().to_vec()
+            off
         };
         if *tag == offsets_tag {
             offsets_at.0 = entries.len();
@@ -221,26 +253,34 @@ pub(super) fn write_ifd(mut w: impl Write, mut tags: Vec<(u16, Val)>, chunks: &[
     if extra.len() % 2 == 1 {
         extra.push(0);
     }
-    let mut at = u32::try_from(extra_start + extra.len()).map_err(|_| too_large())?;
-    let mut offsets = Vec::with_capacity(4 * chunks.len());
+    let mut at = (extra_start + extra.len()) as u64;
+    let mut offsets = Vec::with_capacity(wide * chunks.len());
     for &n in &counts {
-        offsets.extend_from_slice(&at.to_le_bytes());
-        at = at.checked_add(n).ok_or_else(too_large)?;
+        offsets.extend(place(at)?);
+        at += n;
     }
+    // The end too: a classic TIFF is at most 4 GiB.
+    place(at)?;
     match offsets_at {
         (_, Some(i)) => extra[i..i + offsets.len()].copy_from_slice(&offsets),
         (e, None) => entries[e].3[..offsets.len()].copy_from_slice(&offsets),
     }
-    w.write_all(b"II*\0")?;
-    w.write_all(&8u32.to_le_bytes())?;
-    w.write_all(&(entries.len() as u16).to_le_bytes())?;
+    if big {
+        w.write_all(b"II+\0\x08\0\0\0")?;
+        w.write_all(&16u64.to_le_bytes())?;
+        w.write_all(&(entries.len() as u64).to_le_bytes())?;
+    } else {
+        w.write_all(b"II*\0")?;
+        w.write_all(&8u32.to_le_bytes())?;
+        w.write_all(&(entries.len() as u16).to_le_bytes())?;
+    }
     for (tag, kind, count, field) in entries {
         w.write_all(&tag.to_le_bytes())?;
         w.write_all(&kind.to_le_bytes())?;
-        w.write_all(&count.to_le_bytes())?;
+        w.write_all(&place(u64::from(count))?)?;
         w.write_all(&field)?;
     }
-    w.write_all(&0u32.to_le_bytes())?;
+    w.write_all(&place(0)?)?;
     w.write_all(&extra)?;
     for c in chunks {
         w.write_all(c.as_ref())?;

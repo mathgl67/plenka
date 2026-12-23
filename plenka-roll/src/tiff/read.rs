@@ -3,10 +3,10 @@
 
 //! Reading: the tags, then the strips or tiles.
 
-use super::{ScanMeta, LONG, SHORT};
+use super::{ScanMeta, LONG, LONG8, SHORT};
 use plenka_drivers::esci::job::{ColorFormat, Image};
 use rayon::prelude::*;
-use std::io::{self, Read};
+use std::io::{self, Read, Seek, SeekFrom};
 
 /// The inverse of [`predict`].
 fn unpredict(row: &mut [u8], samples: usize, bytes: usize) {
@@ -22,42 +22,120 @@ fn unpredict(row: &mut [u8], samples: usize, bytes: usize) {
     }
 }
 
+fn bad(m: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, m.to_string())
+}
+
+/// A TIFF's bytes by their place: a file in memory, or read where asked.
+trait Source {
+    fn at(&mut self, at: u64, n: usize) -> io::Result<Vec<u8>>;
+}
+
+impl Source for &[u8] {
+    fn at(&mut self, at: u64, n: usize) -> io::Result<Vec<u8>> {
+        let at = usize::try_from(at).map_err(|_| bad("truncated"))?;
+        self.get(at..at.saturating_add(n)).map(<[u8]>::to_vec).ok_or_else(|| bad("truncated"))
+    }
+}
+
+impl Source for std::fs::File {
+    fn at(&mut self, at: u64, n: usize) -> io::Result<Vec<u8>> {
+        self.seek(SeekFrom::Start(at))?;
+        let mut b = vec![0; n];
+        self.read_exact(&mut b)?;
+        Ok(b)
+    }
+}
+
+/// A little-endian number of up to 8 bytes.
+fn number(b: &[u8]) -> u64 {
+    b.iter().rev().fold(0, |v, &x| v << 8 | u64::from(x))
+}
+
+/// A tag: its type, how many values, and them or where they are.
+struct Entry {
+    tag: u16,
+    kind: u16,
+    count: u64,
+    /// 4 bytes, 8 in a BigTIFF.
+    field: Vec<u8>,
+}
+
+impl Entry {
+    /// The first `count` values, of `size` bytes each: in the entry when all
+    /// of the tag's fit there, else where it says.
+    fn bytes(&self, s: &mut impl Source, size: usize, count: u64) -> io::Result<Vec<u8>> {
+        let len = usize::try_from(count).ok().and_then(|n| n.checked_mul(size)).ok_or_else(|| bad("truncated"))?;
+        if self.count.saturating_mul(size as u64) <= self.field.len() as u64 {
+            return Ok(self.field[..len].to_vec());
+        }
+        s.at(number(&self.field), len)
+    }
+
+    /// The first `count` values of a SHORT, LONG or LONG8 tag.
+    fn numbers(&self, s: &mut impl Source, count: u64) -> io::Result<Vec<u64>> {
+        let wrong = || bad("truncated or unexpected tag type");
+        let size = match self.kind {
+            SHORT => 2,
+            LONG => 4,
+            LONG8 => 8,
+            _ => return Err(wrong()),
+        };
+        Ok(self.bytes(s, size, count).map_err(|_| wrong())?.chunks_exact(size).map(number).collect())
+    }
+
+    fn all(&self, s: &mut impl Source) -> io::Result<Vec<u64>> {
+        self.numbers(s, self.count)
+    }
+
+    /// The first value (that of a tag that has one).
+    fn first(&self, s: &mut impl Source) -> io::Result<u32> {
+        if self.count == 0 {
+            return Err(bad("truncated or unexpected tag type"));
+        }
+        u32::try_from(self.numbers(s, 1)?[0]).map_err(|_| bad("a tag's value is too large"))
+    }
+
+    fn rational(&self, s: &mut impl Source) -> io::Result<f64> {
+        let b = self.bytes(s, 8, 1)?;
+        Ok(number(&b[..4]) as f64 / number(&b[4..]).max(1) as f64)
+    }
+
+    fn text(&self, s: &mut impl Source) -> io::Result<String> {
+        let b = self.bytes(s, 1, self.count.min(4096))?;
+        Ok(String::from_utf8_lossy(&b).trim_end_matches('\0').trim().to_string())
+    }
+}
+
+/// The tags of the first image, of a TIFF or a BigTIFF.
+fn entries(s: &mut impl Source) -> io::Result<Vec<Entry>> {
+    let head = s.at(0, 8).unwrap_or_default();
+    // Where the tags are, the bytes of their count, and of the fields.
+    let (ifd, counted, wide) = match head.get(..4) {
+        Some(b"II*\0") => (number(&head[4..]), 2, 4),
+        // The size of the offsets: always 8.
+        Some(b"II+\0") if head[4..] == [8, 0, 0, 0] => (number(&s.at(8, 8)?), 8, 8),
+        _ => return Err(bad("not a little-endian TIFF")),
+    };
+    let n = number(&s.at(ifd, counted)?);
+    let size = 4 + 2 * wide;
+    let n = usize::try_from(n).ok().filter(|&n| n <= usize::from(u16::MAX)).ok_or_else(|| bad("truncated"))?;
+    let table = s.at(ifd.saturating_add(counted as u64), n * size)?;
+    let entry = |e: &[u8]| Entry { tag: number(&e[..2]) as u16, kind: number(&e[2..4]) as u16, count: number(&e[4..4 + wide]), field: e[4 + wide..].to_vec() };
+    Ok(table.chunks_exact(size).map(entry).collect())
+}
+
 /// The [`ScanMeta`] of a TIFF, reading only its header and tags.
 pub fn read_meta(path: &std::path::Path) -> io::Result<ScanMeta> {
-    use std::io::{Read, Seek, SeekFrom};
-    let mut f = std::fs::File::open(path)?;
-    let mut at = |o: u64, n: usize| -> io::Result<Vec<u8>> {
-        f.seek(SeekFrom::Start(o))?;
-        let mut b = vec![0; n];
-        f.read_exact(&mut b)?;
-        Ok(b)
-    };
-    let bad = |m: &str| io::Error::new(io::ErrorKind::InvalidData, m.to_string());
-    let head = at(0, 8)?;
-    if &head[..4] != b"II*\0" {
-        return Err(bad("not a little-endian TIFF"));
-    }
-    let u16_of = |b: &[u8]| u16::from_le_bytes([b[0], b[1]]);
-    let u32_of = |b: &[u8]| u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
-    let ifd = u32_of(&head[4..]) as u64;
-    let n = u16_of(&at(ifd, 2)?) as usize;
-    let entries = at(ifd + 2, 12 * n)?;
+    let f = &mut std::fs::File::open(path)?;
     let (mut meta, mut unit, mut pos) = (ScanMeta::default(), 2, (None, None));
-    for e in entries.chunks(12) {
-        let (tag, kind, count, field) = (u16_of(e), u16_of(&e[2..]), u32_of(&e[4..]) as usize, &e[8..12]);
-        let ascii = |at: &mut dyn FnMut(u64, usize) -> io::Result<Vec<u8>>| -> io::Result<String> {
-            let b = if count <= 4 { field[..count].to_vec() } else { at(u32_of(field) as u64, count.min(4096))? };
-            Ok(String::from_utf8_lossy(&b).trim_end_matches('\0').trim().to_string())
-        };
-        match (tag, kind) {
-            (272, 2) => meta.scanner = Some(ascii(&mut at)?).filter(|s| !s.is_empty()),
-            (306, 2) => meta.date = Some(ascii(&mut at)?).filter(|s| !s.is_empty()),
-            (296, 3) => unit = u16_of(field),
-            (286 | 287, 5) => {
-                let r = at(u32_of(field) as u64, 8)?;
-                let v = u32_of(&r) as f64 / u32_of(&r[4..]).max(1) as f64;
-                if tag == 286 { pos.0 = Some(v) } else { pos.1 = Some(v) }
-            }
+    for e in entries(f)? {
+        match (e.tag, e.kind) {
+            (272, 2) => meta.scanner = Some(e.text(f)?).filter(|s| !s.is_empty()),
+            (306, 2) => meta.date = Some(e.text(f)?).filter(|s| !s.is_empty()),
+            (296, SHORT) => unit = e.first(f)?,
+            (286, 5) => pos.0 = Some(e.rational(f)?),
+            (287, 5) => pos.1 = Some(e.rational(f)?),
             _ => {}
         }
     }
@@ -68,144 +146,167 @@ pub fn read_meta(path: &std::path::Path) -> io::Result<ScanMeta> {
     Ok(meta)
 }
 
-/// Read a little-endian TIFF, 8/16-bit gray or RGB, chunky, uncompressed
-/// or Deflate or LZW, with or without the horizontal predictor (what
-/// [`write`] produces, and most raw scans). Anything else is refused rather
-/// than misread.
+/// Read a little-endian TIFF or BigTIFF, 8/16-bit gray or RGB, chunky,
+/// uncompressed or Deflate or LZW, with or without the horizontal predictor
+/// (what [`write`](super::write()) produces, and most raw scans). Anything
+/// else is refused rather than misread.
 pub fn read(path: &std::path::Path) -> io::Result<Image> {
     parse(&std::fs::read(path)?)
 }
 
-/// The largest image [`parse`] decompresses (a corrupt header must not ask
-/// for more): 4 GiB, the most a TIFF holds.
-const MAX_PIXEL_BYTES: usize = 1 << 32;
+/// The most pixel bytes a byte of the file gives, about (Deflate at most
+/// 1032, LZW some 1400): a corrupt header must not ask for more.
+const MOST_EXPANDED: usize = 2048;
+
+/// What the tags say of the image.
+struct Layout {
+    width: u32,
+    height: u32,
+    /// Bits per sample, of each channel or one for all.
+    bits: Vec<u64>,
+    samples: u32,
+    /// Per `unit`: 3, centimetres, else inches.
+    resolution: f64,
+    unit: u32,
+    compression: u32,
+    predictor: u32,
+    /// The strips or tiles.
+    offsets: Vec<u64>,
+    counts: Vec<u64>,
+    /// Rows in a strip.
+    rows: u32,
+    /// Width and height; 0 for strips.
+    tile: (u32, u32),
+}
+
+impl Layout {
+    /// From the tags of `d`; what [`parse`] does not read is refused.
+    fn read(mut d: &[u8]) -> io::Result<Layout> {
+        let s = &mut d;
+        let mut l = Layout { width: 0, height: 0, bits: vec![1], samples: 1, resolution: 0.0, unit: 2, compression: 1, predictor: 1, offsets: Vec::new(), counts: Vec::new(), rows: u32::MAX, tile: (0, 0) };
+        for e in entries(s)? {
+            match e.tag {
+                256 => l.width = e.first(s)?,
+                257 => l.height = e.first(s)?,
+                258 => l.bits = e.all(s)?,
+                259 => l.compression = e.first(s)?,
+                262 if !matches!(e.first(s)?, 1 | 2 | 34892) => return Err(bad("only BlackIsZero gray and RGB TIFFs are supported")),
+                273 | 324 => l.offsets = e.all(s)?,
+                277 => l.samples = e.first(s)?,
+                278 => l.rows = e.first(s)?,
+                279 | 325 => l.counts = e.all(s)?,
+                282 => l.resolution = e.rational(s).unwrap_or(0.0),
+                274 if e.first(s)? != 1 => return Err(bad("rotated or mirrored TIFFs (Orientation tag) are not supported")),
+                284 if e.first(s)? != 1 => return Err(bad("planar TIFF not supported")),
+                296 => l.unit = e.first(s)?,
+                317 => l.predictor = e.first(s)?,
+                322 => l.tile.0 = e.first(s)?,
+                323 => l.tile.1 = e.first(s)?,
+                339 if e.all(s)?.iter().any(|&f| f != 1) => return Err(bad("only unsigned integer samples are supported")),
+                _ => {}
+            }
+        }
+        Ok(l)
+    }
+
+    /// The format of its pixels, one that [`parse`] reads.
+    fn color(&self) -> io::Result<ColorFormat> {
+        if !matches!(self.compression, 1 | 5 | 7 | 8 | 32946) {
+            return Err(bad(&format!("compressed TIFF not supported (compression {}; only Deflate, LZW and lossless JPEG are)", self.compression)));
+        }
+        if !matches!(self.predictor, 1 | 2) {
+            return Err(bad(&format!("TIFF predictor {} not supported", self.predictor)));
+        }
+        if self.bits.windows(2).any(|b| b[0] != b[1]) {
+            return Err(bad("channels of different bit depths"));
+        }
+        let Some(&depth) = self.bits.first() else { return Err(bad("bad BitsPerSample tag")) };
+        let color = match (self.samples, depth) {
+            (1, 8) => ColorFormat::Gray8,
+            (1, 16) => ColorFormat::Gray16,
+            (3, 8) => ColorFormat::Rgb24,
+            (3, 16) => ColorFormat::Rgb48,
+            _ => return Err(bad("unsupported sample format")),
+        };
+        if self.bits.len() != 1 && self.bits.len() != self.samples as usize {
+            return Err(bad("bad BitsPerSample tag"));
+        }
+        if self.offsets.len() != self.counts.len() || self.offsets.is_empty() {
+            return Err(bad("bad strip tags"));
+        }
+        Ok(color)
+    }
+
+    /// Strip or tile `i` of `d`.
+    fn chunk<'a>(&self, d: &'a [u8], i: usize) -> io::Result<&'a [u8]> {
+        let place = |v: u64| usize::try_from(v).unwrap_or(usize::MAX);
+        let (o, c) = (place(self.offsets[i]), place(self.counts[i]));
+        d.get(o..o.saturating_add(c)).ok_or_else(|| bad("truncated pixel data"))
+    }
+}
 
 /// [`read`] from the bytes of a file.
 pub fn parse(d: &[u8]) -> io::Result<Image> {
-    let bad = |m: &str| io::Error::new(io::ErrorKind::InvalidData, m.to_string());
-    if d.get(..4) != Some(b"II*\0") {
-        return Err(bad("not a little-endian TIFF"));
-    }
-    let u16_at = |o: usize| d.get(o..o + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
-    let u32_at = |o: usize| d.get(o..o + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-    // The values of a SHORT or LONG entry: inline when they fit in 4 bytes.
-    let values = |e: usize, kind: u16, count: u32| -> Option<Vec<u32>> {
-        let size = match kind {
-            SHORT => 2,
-            LONG => 4,
-            _ => return None,
-        };
-        let count = count as usize;
-        let at = if size * count <= 4 { e + 8 } else { u32_at(e + 8)? as usize };
-        (0..count)
-            .map(|i| if size == 2 { u16_at(at + 2 * i).map(u32::from) } else { u32_at(at + 4 * i) })
-            .collect()
-    };
-    let ifd = u32_at(4).ok_or_else(|| bad("truncated"))? as usize;
-    let n = u16_at(ifd).ok_or_else(|| bad("truncated"))? as usize;
-    let (mut w, mut h, mut bps, mut spp, mut res, mut unit) = (0, 0, vec![1], 1, 0.0, 2);
-    let (mut offsets, mut counts, mut compression, mut predictor, mut rows) = (Vec::new(), Vec::new(), 1, 1, u32::MAX);
-    let mut tile = (0, 0);
-    for i in 0..n {
-        let e = ifd + 2 + 12 * i;
-        let (tag, kind, count) = (u16_at(e), u16_at(e + 2), u32_at(e + 4));
-        let (Some(tag), Some(kind), Some(count)) = (tag, kind, count) else { return Err(bad("truncated")) };
-        let first = || values(e, kind, 1).map(|v| v[0]).ok_or_else(|| bad("truncated or unexpected tag type"));
-        let all = || values(e, kind, count).ok_or_else(|| bad("truncated or unexpected tag type"));
-        match tag {
-            256 => w = first()?,
-            257 => h = first()?,
-            258 => bps = all()?,
-            259 => compression = first()?,
-            262 if !matches!(first()?, 1 | 2 | 34892) => return Err(bad("only BlackIsZero gray and RGB TIFFs are supported")),
-            273 | 324 => offsets = all()?,
-            277 => spp = first()?,
-            278 => rows = first()?,
-            279 | 325 => counts = all()?,
-            282 => {
-                let at = u32_at(e + 8).ok_or_else(|| bad("truncated"))? as usize;
-                let (num, den) = (u32_at(at).unwrap_or(0), u32_at(at + 4).unwrap_or(1));
-                res = num as f64 / den.max(1) as f64;
-            }
-            274 if first()? != 1 => return Err(bad("rotated or mirrored TIFFs (Orientation tag) are not supported")),
-            284 if first()? != 1 => return Err(bad("planar TIFF not supported")),
-            296 => unit = first()?,
-            317 => predictor = first()?,
-            322 => tile.0 = first()?,
-            323 => tile.1 = first()?,
-            339 if all()?.iter().any(|&f| f != 1) => return Err(bad("only unsigned integer samples are supported")),
-            _ => {}
-        }
-    }
-    if !matches!(compression, 1 | 5 | 7 | 8 | 32946) {
-        return Err(bad(&format!("compressed TIFF not supported (compression {compression}; only Deflate, LZW and lossless JPEG are)")));
-    }
-    if !matches!(predictor, 1 | 2) {
-        return Err(bad(&format!("TIFF predictor {predictor} not supported")));
-    }
-    if bps.windows(2).any(|b| b[0] != b[1]) {
-        return Err(bad("channels of different bit depths"));
-    }
-    let Some(&depth) = bps.first() else { return Err(bad("bad BitsPerSample tag")) };
-    let color = match (spp, depth) {
-        (1, 8) => ColorFormat::Gray8,
-        (1, 16) => ColorFormat::Gray16,
-        (3, 8) => ColorFormat::Rgb24,
-        (3, 16) => ColorFormat::Rgb48,
-        _ => return Err(bad("unsupported sample format")),
-    };
-    if bps.len() != 1 && bps.len() != spp as usize {
-        return Err(bad("bad BitsPerSample tag"));
-    }
-    if offsets.len() != counts.len() || offsets.is_empty() {
-        return Err(bad("bad strip tags"));
-    }
+    let l = Layout::read(d)?;
+    let color = l.color()?;
+    let (width, height) = (l.width, l.height);
+    let too_large = || bad("image size larger than the file");
     // Checked against the file before allocating: a corrupt header must
     // not ask for gigabytes.
-    let px = color.bytes_per_pixel() as usize;
-    let row = (w as usize).checked_mul(px).ok_or_else(|| bad("image size larger than the file"))?;
-    let limit = if compression == 1 && tile == (0, 0) { d.len() } else { MAX_PIXEL_BYTES };
-    let expected = row.checked_mul(h as usize).filter(|&n| n <= limit).ok_or_else(|| bad("image size larger than the file"))?;
-    let chunk = |i: usize| -> io::Result<&[u8]> {
-        let (o, c) = (offsets[i] as usize, counts[i] as usize);
-        d.get(o..o.saturating_add(c)).ok_or_else(|| bad("truncated pixel data"))
-    };
-    if compression == 1 && tile == (0, 0) {
-        let mut data = Vec::with_capacity(expected);
-        for i in 0..offsets.len() {
-            data.extend_from_slice(chunk(i)?);
-        }
-        if data.len() < expected {
-            return Err(bad("truncated pixel data"));
-        }
-        data.truncate(expected);
-        if predictor == 2 {
-            let (samples, bytes) = (spp as usize, color.bits_per_sample() as usize / 8);
-            data.par_chunks_mut(row.max(1)).for_each(|line| unpredict(line, samples, bytes));
-        }
-        let dpi = if unit == 3 { res * 2.54 } else { res };
-        return Ok(Image { width: w, height: h, color, resolution: dpi.round() as u32, data });
+    let row = (width as usize).checked_mul(color.bytes_per_pixel() as usize).ok_or_else(too_large)?;
+    let plain = l.compression == 1 && l.tile == (0, 0);
+    let limit = if plain { d.len() } else { d.len().saturating_mul(MOST_EXPANDED) };
+    let expected = row.checked_mul(height as usize).filter(|&n| n <= limit).ok_or_else(too_large)?;
+    let data = if plain { joined(d, &l, color, row, expected)? } else { decoded(d, &l, color, row, expected, limit)? };
+    let dpi = if l.unit == 3 { l.resolution * 2.54 } else { l.resolution };
+    Ok(Image { width, height, color, resolution: dpi.round() as u32, data })
+}
+
+/// The pixels (`expected` bytes, `row` in a row) of uncompressed strips.
+fn joined(d: &[u8], l: &Layout, color: ColorFormat, row: usize, expected: usize) -> io::Result<Vec<u8>> {
+    let mut data = Vec::with_capacity(expected);
+    for i in 0..l.offsets.len() {
+        data.extend_from_slice(l.chunk(d, i)?);
     }
-    // Bands of rows: a strip each, or a row of tiles.
-    let (cw, ch) = match tile {
-        (0, 0) => (w as usize, rows.clamp(1, h.max(1)) as usize),
-        (tw, th) if tw > 0 && th > 0 && tw <= 1 << 16 && th <= 1 << 16 => (tw as usize, th as usize),
-        _ => return Err(bad("bad tile size")),
-    };
-    let across = (w as usize).div_ceil(cw);
-    if (h as usize).div_ceil(ch) * across > offsets.len() {
+    if data.len() < expected {
         return Err(bad("truncated pixel data"));
     }
-    let (samples, bytes) = (spp as usize, color.bits_per_sample() as usize / 8);
+    data.truncate(expected);
+    if l.predictor == 2 {
+        let (samples, bytes) = (l.samples as usize, color.bits_per_sample() as usize / 8);
+        data.par_chunks_mut(row.max(1)).for_each(|line| unpredict(line, samples, bytes));
+    }
+    Ok(data)
+}
+
+/// The pixels (`expected` bytes, `row` in a row) of compressed strips, or of
+/// tiles, bands of them in parallel. A tile is at most `limit` bytes.
+fn decoded(d: &[u8], l: &Layout, color: ColorFormat, row: usize, expected: usize, limit: usize) -> io::Result<Vec<u8>> {
+    let (w, h, px) = (l.width as usize, l.height as usize, color.bytes_per_pixel() as usize);
+    let strips = l.tile == (0, 0);
+    // Bands of rows: a strip each, or a row of tiles.
+    let (cw, ch) = match l.tile {
+        (0, 0) => (w, (l.rows as usize).clamp(1, h.max(1))),
+        (tw, th) if tw > 0 && th > 0 && (tw as usize * px).checked_mul(th as usize).is_some_and(|n| n <= limit) => (tw as usize, th as usize),
+        _ => return Err(bad("bad tile size")),
+    };
+    // An image of no width has no strip.
+    let across = w.div_ceil(cw.max(1));
+    if h.div_ceil(ch) * across > l.offsets.len() {
+        return Err(bad("truncated pixel data"));
+    }
+    let (samples, bytes) = (l.samples as usize, color.bits_per_sample() as usize / 8);
+    // An error, where the allocation itself would end the program.
+    Vec::<u8>::new().try_reserve_exact(expected).map_err(|_| bad("not enough memory for the image"))?;
     let mut data = vec![0; expected];
     data.par_chunks_mut((ch * row).max(1)).enumerate().try_for_each(|(band, out)| -> io::Result<()> {
         let band_rows = out.len() / row.max(1);
         // A strip holds its rows only; a tile always its full size.
-        let chunk_rows = if tile == (0, 0) { band_rows } else { ch };
+        let chunk_rows = if strips { band_rows } else { ch };
         let mut buf = vec![0u8; cw * px * chunk_rows];
         for k in 0..across {
-            let input = chunk(band * across + k)?;
-            let got = match compression {
+            let input = l.chunk(d, band * across + k)?;
+            let got = match l.compression {
                 1 => {
                     let n = input.len().min(buf.len());
                     buf[..n].copy_from_slice(&input[..n]);
@@ -218,7 +319,7 @@ pub fn parse(d: &[u8]) -> io::Result<Image> {
             if got < buf.len() {
                 return Err(bad("truncated pixel data"));
             }
-            if predictor == 2 {
+            if l.predictor == 2 {
                 buf.chunks_mut(cw * px).for_each(|line| unpredict(line, samples, bytes));
             }
             let x0 = k * cw * px;
@@ -229,8 +330,7 @@ pub fn parse(d: &[u8]) -> io::Result<Image> {
         }
         Ok(())
     })?;
-    let dpi = if unit == 3 { res * 2.54 } else { res };
-    Ok(Image { width: w, height: h, color, resolution: dpi.round() as u32, data })
+    Ok(data)
 }
 
 /// A zlib stream into `out`, at most its length; the bytes written. Its
@@ -256,7 +356,6 @@ fn inflate(input: &[u8], out: &mut [u8]) -> io::Result<usize> {
 /// A lossless JPEG chunk into `out` (16-bit samples, `row` per row, at
 /// most `rows` rows); the bytes written.
 fn lossless_jpeg(input: &[u8], out: &mut [u8], row: usize, rows: usize, bytes: usize) -> io::Result<usize> {
-    let bad = |m: &str| io::Error::new(io::ErrorKind::InvalidData, m.to_string());
     if bytes != 2 {
         return Err(bad("lossless JPEG of 8-bit samples not supported"));
     }

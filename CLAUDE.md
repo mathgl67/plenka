@@ -426,7 +426,9 @@ a library (the GUI is to use it too).
   horizontal predictor (level 6, strips compressed in parallel), DNG in
   256 px lossless JPEG tiles (`ljpeg.rs`, SOF3, predictor 1); `none`
   writes one uncompressed strip. The reader takes uncompressed, Deflate,
-  LZW and lossless JPEG, strips or tiles (the tests read the DNGs back).
+  LZW and lossless JPEG, strips or tiles (the tests read the DNGs back),
+  through `Layout` (the tags) then the pixels. Over 4 GiB, a TIFF is a
+  BigTIFF (`Kind::holding`; the ignored `over_4_gib` writes one).
   Measured: 16-bit color scans ~69% of their size, grainy 16-bit B&W
   ~86%, 8-bit infrared ~42%, 16-bit positives ~82%, DNG ~60%.
 - **`icc.rs`:** sRGB, Adobe RGB, ProPhoto and gray ICC profiles.

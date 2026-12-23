@@ -3,7 +3,7 @@
 
 //! Linear DNG, a TIFF with a few more tags.
 
-use super::write::{write_ifd, Val};
+use super::write::{write_ifd, Kind, Val};
 use super::Compression;
 use rayon::prelude::*;
 use std::io::{self, Write};
@@ -64,7 +64,7 @@ pub fn write_dng(w: impl Write, img: &Dng<'_>, baseline_exposure: f32, xmp: Opti
         Compression::None => {
             tags.extend([(259, Val::Short(vec![1])), (278, Val::Long(vec![height]))]);
             let pixels: Vec<u8> = data.iter().flat_map(|v| v.to_le_bytes()).collect();
-            write_ifd(w, tags, &[pixels], false)
+            write_ifd(w, tags, &[pixels], false, Kind::Classic)
         }
         Compression::Lossless => {
             tags.extend([(259, Val::Short(vec![7])), (322, Val::Long(vec![TILE as u32])), (323, Val::Long(vec![TILE as u32]))]);
@@ -85,7 +85,7 @@ pub fn write_dng(w: impl Write, img: &Dng<'_>, baseline_exposure: f32, xmp: Opti
                     crate::ljpeg::encode(&tile, TILE, TILE, n)
                 })
                 .collect();
-            write_ifd(w, tags, &tiles, true)
+            write_ifd(w, tags, &tiles, true, Kind::Classic)
         }
     }
 }

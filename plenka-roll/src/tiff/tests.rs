@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-use super::write::{deflate, image_tags, predict, write_ifd, Val};
+use super::write::{deflate, image_tags, predict, write_ifd, Kind, Val};
 use super::*;
 use plenka_drivers::esci::job::{ColorFormat, Image};
 
@@ -93,7 +93,7 @@ fn reads_lzw() {
     let mut tags = image_tags(&img);
     tags.extend([(259, Val::Short(vec![5])), (278, Val::Short(vec![3])), (317, Val::Short(vec![2]))]);
     let mut out = Vec::new();
-    write_ifd(&mut out, tags, &strips, false).unwrap();
+    write_ifd(&mut out, tags, &strips, false, Kind::Classic).unwrap();
     assert_eq!(parse(&out).unwrap().data, img.data);
 }
 
@@ -116,18 +116,18 @@ fn rejects_bad_compressed_files() {
     let mut tags = image_tags(&image(ColorFormat::Gray8, 4, 4));
     tags.push((259, Val::Short(vec![8])));
     let mut out = Vec::new();
-    write_ifd(&mut out, tags.clone(), std::slice::from_ref(&short), false).unwrap();
+    write_ifd(&mut out, tags.clone(), std::slice::from_ref(&short), false, Kind::Classic).unwrap();
     assert!(parse(&out).unwrap_err().to_string().contains("truncated"));
     // More strips needed than given.
     tags.push((278, Val::Short(vec![1])));
     let mut out = Vec::new();
-    write_ifd(&mut out, tags.clone(), &[deflate(&[0; 4])], false).unwrap();
+    write_ifd(&mut out, tags.clone(), &[deflate(&[0; 4])], false, Kind::Classic).unwrap();
     assert!(parse(&out).unwrap_err().to_string().contains("truncated"));
     // A huge size in a small compressed file.
     tags.retain(|t| t.0 != 256);
     tags.push((256, Val::Long(vec![u32::MAX])));
     let mut out = Vec::new();
-    write_ifd(&mut out, tags, &[short], false).unwrap();
+    write_ifd(&mut out, tags, &[short], false, Kind::Classic).unwrap();
     assert!(parse(&out).unwrap_err().to_string().contains("larger than the file"));
 }
 
@@ -151,7 +151,7 @@ fn rejects_bad_files() {
         tags.retain(|t| t.0 != tag.0);
         tags.push(tag);
         let mut out = Vec::new();
-        write_ifd(&mut out, tags, &[[1u8, 2, 3]], false).unwrap();
+        write_ifd(&mut out, tags, &[[1u8, 2, 3]], false, Kind::Classic).unwrap();
         parse(&out).unwrap_err().to_string()
     };
     assert!(error((284, Val::Short(vec![2]))).contains("planar"));
@@ -189,7 +189,7 @@ fn multi_strip() {
         (282, Val::Rational(vec![(1000, 10)])),
         (296, Val::Short(vec![3])),
     ];
-    write_ifd(&mut out, tags, &[&pixels], false).unwrap();
+    write_ifd(&mut out, tags, &[&pixels], false, Kind::Classic).unwrap();
     // Split the single strip into two of two rows each.
     let img = parse(&out).unwrap();
     assert_eq!((img.width, img.height, img.resolution), (3, 4, 254));
@@ -213,4 +213,64 @@ fn multi_strip() {
         }
     }
     assert_eq!(parse(&two).unwrap().data, pixels);
+}
+
+/// A BigTIFF, as a scan over 4 GiB is written, of a few pixels: the pixels
+/// and what the scan records read back; a classic file where it fits.
+#[test]
+fn big_tiff() {
+    assert_eq!((Kind::holding(1 << 31), Kind::holding((1 << 32) - 1000), Kind::holding(5 << 30)), (Kind::Classic, Kind::Big, Kind::Big));
+    let img = image(ColorFormat::Rgb48, 7, 6);
+    let d = crate::testutil::tmp_dir("big-tiff");
+    // One strip, whose place is in its entry; three, elsewhere.
+    for rows in [6, 2] {
+        let mut tags = image_tags(&img);
+        let inch = |v: u32| Val::Rational(vec![(v, 100)]);
+        tags.extend([(259, Val::Short(vec![8])), (278, Val::Long(vec![rows])), (272, Val::Ascii("Perfection V850".into())), (306, Val::Ascii("2026".into())), (286, inch(100)), (287, inch(200))]);
+        let strips: Vec<Vec<u8>> = img.data.chunks(42 * rows as usize).map(deflate).collect();
+        let mut out = Vec::new();
+        write_ifd(&mut out, tags, &strips, false, Kind::Big).unwrap();
+        assert_eq!(&out[..8], b"II+\0\x08\0\0\0");
+        let back = parse(&out).unwrap();
+        assert_eq!((back.width, back.height, back.resolution, &back.data), (7, 6, 2400, &img.data));
+        let path = d.join("01.tiff");
+        std::fs::write(&path, &out).unwrap();
+        let meta = read_meta(&path).unwrap();
+        assert_eq!((meta.scanner.as_deref(), meta.date.as_deref(), meta.position_mm), (Some("Perfection V850"), Some("2026"), Some((25.4, 50.8))));
+        // Cut anywhere, or with a wild header: refused, no panic.
+        for n in 0..out.len() - 1 {
+            assert!(parse(&out[..n]).is_err(), "{n} bytes");
+        }
+        for at in 0..out.len().min(500) {
+            let mut wild = out.clone();
+            wild[at] ^= 0xFF;
+            let _ = parse(&wild);
+        }
+    }
+}
+
+/// A scan of more than 4 GiB (4x5 inches in color at 6400 dpi) written and
+/// read back, in 10 GB of memory and 10 of disk (`TMPDIR`):
+/// `cargo test --release -p plenka-roll over_4_gib -- --ignored`.
+#[test]
+#[ignore]
+fn over_4_gib() {
+    use rayon::prelude::*;
+    let (w, h) = (25_600u32, 32_000u32);
+    let sample = |i: usize| ((i as u32).wrapping_mul(2_654_435_761) >> 20) as u16;
+    let mut data = vec![0u8; w as usize * h as usize * 6];
+    data.par_chunks_mut(2).enumerate().for_each(|(i, v)| v.copy_from_slice(&sample(i).to_le_bytes()));
+    let img = Image { width: w, height: h, color: ColorFormat::Rgb48, resolution: 6400, data };
+    let d = crate::testutil::tmp_dir("over-4-gib");
+    let files = [Compression::Lossless, Compression::None].map(|c| (c, d.join(format!("{c:?}.tiff"))));
+    for (c, path) in &files {
+        crate::output::write_scan(&img, &ScanMeta::default(), *c, path).unwrap();
+    }
+    drop(img);
+    for (c, path) in &files {
+        eprintln!("{c:?}: {} bytes", std::fs::metadata(path).unwrap().len());
+        let back = read(path).unwrap();
+        assert_eq!((back.width, back.height), (w, h));
+        assert!(back.data.par_chunks(2).enumerate().all(|(i, v)| v == sample(i).to_le_bytes()), "{c:?}");
+    }
 }

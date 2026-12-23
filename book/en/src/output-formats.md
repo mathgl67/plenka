@@ -33,7 +33,8 @@ grainy 16-bit B&W scan about 85%, an 8-bit infrared pass about 40%, a
 them uncompressed, which is a little faster; a [recipe](exporting.md#recipes)
 has the same choice. The raw scans of `scan-frames` and `scan` are
 compressed the same way, and plenka reads uncompressed, Deflate and LZW
-TIFFs.
+TIFFs. A TIFF of more than 4 GiB is written as BigTIFF, which some programs
+do not read; a DNG stops at 4 GiB.
 
 ## Color spaces
 
