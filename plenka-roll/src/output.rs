@@ -4,10 +4,11 @@
 //! Writing images: linear TIFF scans, positives (TIFF, JPEG, DNG),
 //! annotated previews.
 
+use crate::atomic::{self, Durable};
 use crate::settings::*;
 use crate::imageops::*;
 use crate::{icc, tiff};
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, Result};
 use plenka_drivers::esci::job::ColorFormat;
 use rayon::prelude::*;
 use std::path::Path;
@@ -66,22 +67,16 @@ pub fn write_plane(w: usize, h: usize, data: &[f32], store: (u8, tiff::Compressi
 /// profile and its XMP packet if any.
 pub fn write_positive(img: &plenka_drivers::esci::job::Image, space: plenka_filmscan::color::Space, xmp: Option<&[u8]>, c: tiff::Compression, path: &std::path::Path) -> Result<()> {
     let icc = if img.color.samples_per_pixel() == 1 { icc::gray_srgb() } else { icc::rgb(space) };
-    let file = std::io::BufWriter::new(std::fs::File::create(path).with_context(|| format!("create {}", path.display()))?);
-    tiff::write_with_extras(file, img, Some(&icc), xmp, c)?;
-    Ok(())
+    atomic::write_with(path, Durable::Later, |file| Ok(tiff::write_with_extras(file, img, Some(&icc), xmp, c)?))
 }
 
 /// Write a raw scan with its [`tiff::ScanMeta`].
 pub fn write_scan(img: &plenka_drivers::esci::job::Image, meta: &tiff::ScanMeta, c: tiff::Compression, path: &std::path::Path) -> Result<()> {
-    let file = std::io::BufWriter::new(std::fs::File::create(path).with_context(|| format!("create {}", path.display()))?);
-    tiff::write_scan(file, img, meta, c)?;
-    Ok(())
+    atomic::write_with(path, Durable::Disk, |file| Ok(tiff::write_scan(file, img, meta, c)?))
 }
 
 pub fn write_tiff(img: &plenka_drivers::esci::job::Image, path: &std::path::Path) -> Result<()> {
-    let file = std::io::BufWriter::new(std::fs::File::create(path).with_context(|| format!("create {}", path.display()))?);
-    tiff::write(file, img)?;
-    Ok(())
+    atomic::write_with(path, Durable::Later, |file| Ok(tiff::write(file, img)?))
 }
 
 /// 8-bit gray copy with gamma 2.2, strips outlined in gray, frames in white.
@@ -156,17 +151,18 @@ pub fn write_planes(p: Planes<'_>, e: Encoding, xmp: Option<&[u8]>, path: &Path)
         }
         let ch = planes.len();
         let data: Vec<u8> = interleave(planes, n, quantize8)?;
-        let mut enc = jpeg_encoder::Encoder::new_file(path, quality).with_context(|| format!("create {}", path.display()))?;
-        enc.set_density(jpeg_encoder::PixelDensity::dpi(dpi.min(65535) as u16));
-        enc.add_icc_profile(&if ch == 1 { icc::gray_srgb() } else { icc::rgb(space) }).map_err(|e| anyhow::anyhow!("{e}"))?;
-        if let Some(x) = xmp {
-            // XMP in JPEG: APP1 with Adobe's namespace as header.
-            let segment = [&b"http://ns.adobe.com/xap/1.0/\0"[..], x].concat();
-            enc.add_app_segment(1, segment).map_err(|e| anyhow::anyhow!("XMP: {e}"))?;
-        }
-        let color = if ch == 1 { jpeg_encoder::ColorType::Luma } else { jpeg_encoder::ColorType::Rgb };
-        enc.encode(&data, w as u16, h as u16, color).map_err(|e| anyhow::anyhow!("JPEG: {e}"))?;
-        return Ok(());
+        return atomic::write_with(path, Durable::Later, |file| {
+            let mut enc = jpeg_encoder::Encoder::new(file, quality);
+            enc.set_density(jpeg_encoder::PixelDensity::dpi(dpi.min(65535) as u16));
+            enc.add_icc_profile(&if ch == 1 { icc::gray_srgb() } else { icc::rgb(space) }).map_err(|e| anyhow::anyhow!("{e}"))?;
+            if let Some(x) = xmp {
+                // XMP in JPEG: APP1 with Adobe's namespace as header.
+                let segment = [&b"http://ns.adobe.com/xap/1.0/\0"[..], x].concat();
+                enc.add_app_segment(1, segment).map_err(|e| anyhow::anyhow!("XMP: {e}"))?;
+            }
+            let color = if ch == 1 { jpeg_encoder::ColorType::Luma } else { jpeg_encoder::ColorType::Rgb };
+            enc.encode(&data, w as u16, h as u16, color).map_err(|e| anyhow::anyhow!("JPEG: {e}"))
+        });
     }
     if planes.len() == 1 {
         return write_plane(w, h, &planes[0], (depth, compression), dpi, xmp, path);
@@ -194,9 +190,8 @@ pub fn write_linear_dng(p: Planes<'_>, exposure: f32, xmp: Option<&[u8]>, c: tif
     // One stop of headroom: 2 is full scale.
     let q = |v: f32| quantize16(v / 2.0);
     let data: Vec<u16> = interleave(planes, w * h, q)?;
-    let file = std::io::BufWriter::new(std::fs::File::create(path).with_context(|| format!("create {}", path.display()))?);
-    tiff::write_dng(file, &tiff::Dng { width: w as u32, height: h as u32, channels: planes.len() as u32, data: &data, dpi }, exposure + 1.0, xmp, c)?;
-    Ok(())
+    let dng = tiff::Dng { width: w as u32, height: h as u32, channels: planes.len() as u32, data: &data, dpi };
+    atomic::write_with(path, Durable::Later, |file| Ok(tiff::write_dng(file, &dng, exposure + 1.0, xmp, c)?))
 }
 
 #[cfg(test)]

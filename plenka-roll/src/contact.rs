@@ -6,11 +6,12 @@
 //! when they fit, with what `roll.toml` says about the roll and each frame,
 //! and how it was scanned. To print and file with the negatives.
 
+use crate::atomic::{self, Durable};
 use crate::settings::{ContactPage, ContactTurn};
 use crate::imageops::{mirror_plane, rotate_plane};
 use crate::pdf::{self, text_width, Jpeg, Page};
 use crate::roll::{Field, Group, Lang, Roll, Value};
-use anyhow::{Context, Result};
+use anyhow::Result;
 use std::path::Path;
 
 /// Resolution of the frames on the sheet at real size.
@@ -509,8 +510,7 @@ pub fn write(path: &Path, mut tiles: Vec<Tile>, roll: &Roll, sheet: Sheet, comma
     }
 
     let title = [roll.get("number"), roll.get("description")].iter().flatten().map(|v| v.display()).collect::<Vec<_>>().join(" — ");
-    let file = std::io::BufWriter::new(std::fs::File::create(path).with_context(|| format!("create {}", path.display()))?);
-    pdf::write(file, page, &title)?;
+    atomic::write_with(path, Durable::Later, |file| Ok(pdf::write(file, page, &title)?))?;
     let orientation = if layout.page.0 > layout.page.1 { "landscape" } else { "portrait" };
     let strips = if rows.len() == 1 { "1 strip".to_string() } else { format!("{} strips", rows.len()) };
     r.line(format!("Contact sheet: {} frames in {strips}, A4 {orientation}, scale {s:.2} -> {}", tiles.len(), path.display()));

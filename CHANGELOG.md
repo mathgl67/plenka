@@ -27,6 +27,11 @@
   or repeated; never on DNG. Seen in the frame view before the export; a
   frame can have another one, or none. `--signature` at the command line.
 
+### Fixed
+
+- Settings, scans and positives are written whole or not at all: a crash or
+  a full disk no longer leaves a cut `plenka.toml` or half a scan.
+
 ## 0.3.0 (2026-12-22)
 
 ### Scanners

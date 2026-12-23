@@ -349,6 +349,10 @@ a library (the GUI is to use it too).
   to `convert`, `scan-frames --convert` and the GUI's export (a recipe's
   own `name` first); refused where they would be read back as scans
   (`read_as_scan`).
+- **`atomic.rs`:** every file kept is written through it (`write`,
+  `write_with`): a temporary `.part` next to it, renamed over it once
+  complete; `Durable::Disk` for settings and scans (synced), `Later` for
+  what an export makes again.
 - **`curves.rs`:** the user's own curves (`CurvePresets`,
   `config_dir()/curves.toml`, `[curves] name = "x:y,…"`, `toml_edit` keeping
   the file's comments): the interface's alone; choosing one writes its

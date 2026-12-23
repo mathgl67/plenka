@@ -546,7 +546,7 @@ fn keep_film(a: &ScanFramesArgs, prefix: &str, r: &dyn Report) -> Result<()> {
         return Ok(());
     }
     // First, before any table; the rest of the file as it is.
-    std::fs::write(&path, format!("{FILM} = \"slide\"\n{text}")).with_context(|| format!("write {}", path.display()))?;
+    crate::atomic::write(&path, format!("{FILM} = \"slide\"\n{text}"))?;
     r.line(format!("Slides: recorded in {}", path.display()));
     Ok(())
 }

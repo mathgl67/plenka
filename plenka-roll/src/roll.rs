@@ -427,7 +427,7 @@ impl RollFile {
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {
-        std::fs::write(path, self.to_string()).with_context(|| format!("write {}", path.display()))
+        crate::atomic::write(path, self.to_string())
     }
 }
 

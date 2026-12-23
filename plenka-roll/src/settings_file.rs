@@ -316,7 +316,7 @@ impl SettingsFile {
 
     /// Write the file.
     pub fn save(&self, path: &Path) -> Result<()> {
-        std::fs::write(path, self.to_toml()).with_context(|| format!("write {}", path.display()))
+        crate::atomic::write(path, self.to_toml())
     }
 }
 

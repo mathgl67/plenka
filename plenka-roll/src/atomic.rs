@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
+//! Files written whole or not at all: into a temporary file next to them,
+//! renamed over them once complete. A crash, a full disk or an error on the
+//! way leaves the file that was there as it was, and no partial one.
+
+use anyhow::{Context, Result};
+use std::fs::File;
+use std::io::{BufWriter, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The end of the temporary files' names: not one the roll's scans have.
+const PART: &str = ".part";
+
+/// Whether the file must be on the disk before it takes its name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Durable {
+    /// Settings, scans: what cannot be made again.
+    Disk,
+    /// What an export makes again: left to the system.
+    Later,
+}
+
+/// The temporary file, removed when dropped (once renamed, there is none).
+struct Part(PathBuf);
+
+impl Drop for Part {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Write `path` by `fill`, whole or not at all. A link is followed: the file
+/// it points to is replaced. What is not a file (`/dev/stdout`) is written
+/// straight to; a read-only file is refused.
+pub fn write_with(path: &Path, sync: Durable, fill: impl FnOnce(&mut BufWriter<File>) -> Result<()>) -> Result<()> {
+    let create = || format!("create {}", path.display());
+    let target = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let old = std::fs::metadata(&target).ok();
+    if old.as_ref().is_some_and(|m| !m.is_file()) {
+        let mut w = BufWriter::new(File::create(&target).with_context(create)?);
+        fill(&mut w)?;
+        return w.flush().with_context(|| format!("write {}", path.display()));
+    }
+    if old.is_some() {
+        // Not replaced where it could not be written.
+        File::options().write(true).open(&target).with_context(create)?;
+    }
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let name = target.file_name().with_context(create)?.to_string_lossy().into_owned();
+    let part = Part(target.with_file_name(format!(".{name}.{}-{}{PART}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed))));
+    let mut w = BufWriter::new(File::create(&part.0).with_context(create)?);
+    let write = || format!("write {}", path.display());
+    fill(&mut w).with_context(write)?;
+    let file = w.into_inner().map_err(|e| e.into_error()).with_context(write)?;
+    if let Some(m) = old {
+        file.set_permissions(m.permissions()).with_context(write)?;
+    }
+    if sync == Durable::Disk {
+        file.sync_all().with_context(write)?;
+    }
+    // Closed first: Windows does not rename an open file.
+    drop(file);
+    std::fs::rename(&part.0, &target).with_context(write)
+}
+
+/// Write `bytes` to `path`, whole or not at all, on the disk when done.
+pub fn write(path: &Path, bytes: impl AsRef<[u8]>) -> Result<()> {
+    write_with(path, Durable::Disk, |w| Ok(w.write_all(bytes.as_ref())?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::tmp_dir;
+
+    fn names(d: &Path) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn written_whole_or_left_as_it_was() {
+        let d = tmp_dir("atomic");
+        let path = d.join("01.tiff");
+        // Fails half-way: no file, then the old one kept; nothing left over.
+        let half = |w: &mut BufWriter<File>| {
+            w.write_all(&[7; 100_000])?;
+            // Meanwhile, no scan is seen in the folder.
+            assert!(crate::files::roll_scans(&d).iter().all(|(_, p)| *p == path));
+            anyhow::bail!("disk full")
+        };
+        let e = write_with(&path, Durable::Later, half).unwrap_err();
+        assert!(format!("{e:#}").contains("disk full") && format!("{e:#}").contains("01.tiff"), "{e:#}");
+        assert!(names(&d).is_empty());
+        write(&path, "old").unwrap();
+        write_with(&path, Durable::Later, half).unwrap_err();
+        assert_eq!((std::fs::read_to_string(&path).unwrap().as_str(), names(&d).len()), ("old", 1));
+        write(&path, "new").unwrap();
+        assert_eq!((std::fs::read_to_string(&path).unwrap().as_str(), names(&d).len()), ("new", 1));
+        assert!(write(&d.join("none/x"), "x").unwrap_err().to_string().starts_with("create "));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_permissions_and_devices() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let d = tmp_dir("atomic-unix");
+        let (file, link) = (d.join("real.toml"), d.join("link.toml"));
+        write(&file, "a").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        symlink(&file, &link).unwrap();
+        write(&link, "b").unwrap();
+        assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink(), "the link stays");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "b");
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        write(Path::new("/dev/null"), "x").unwrap();
+    }
+}

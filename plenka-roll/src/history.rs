@@ -110,7 +110,7 @@ pub fn snapshot(dir: &Path, named: bool, label: &str) -> Result<Option<Version>>
         n += 1;
     }
     std::fs::create_dir_all(&path).with_context(|| format!("create {}", path.display()))?;
-    let write = |file: &str, text: &str| std::fs::write(path.join(file), text).with_context(|| format!("write {}", path.join(file).display()));
+    let write = |file: &str, text: &str| crate::atomic::write(&path.join(file), text);
     if let Some(s) = &files.settings {
         write(crate::settings_file::FILE_NAME, s)?;
     }

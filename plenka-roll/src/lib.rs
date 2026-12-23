@@ -21,6 +21,7 @@
 //! - [`support`]: the report a user sends about a scanner.
 //! - [`imageops`]: small image helpers.
 
+mod atomic;
 pub mod contact;
 pub mod curves;
 pub mod convert;

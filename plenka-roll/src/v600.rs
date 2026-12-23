@@ -127,7 +127,7 @@ pub fn keep_firmware(fw: &Firmware, path: &Path) -> Result<()> {
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder).with_context(|| format!("create {}", folder.display()))?;
     }
-    std::fs::write(path, fw.bytes()).with_context(|| format!("write {}", path.display()))
+    crate::atomic::write(path, fw.bytes())
 }
 
 /// Make the scanner ready to scan: its firmware sent if it has none, its
