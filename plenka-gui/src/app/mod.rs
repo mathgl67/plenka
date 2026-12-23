@@ -32,6 +32,7 @@ mod ring;
 mod saving;
 mod settings_panel;
 mod signature;
+mod support;
 #[cfg(test)]
 mod tests;
 mod views;
@@ -176,6 +177,8 @@ pub struct App {
     help: bool,
     /// What a key just did, shown a moment over the view.
     toast: Option<(String, Instant)>,
+    /// The report for support is being written.
+    supporting: bool,
     /// The light table scrolls to the selected frame (moved by the keys).
     reveal: bool,
     /// The interface's language, if chosen (else the system's).
@@ -246,6 +249,7 @@ impl App {
             panel: settings_panel::Panel::default(),
             help: false,
             toast: None,
+            supporting: false,
             reveal: false,
             lang: kept.lang,
             theme: kept.theme,
@@ -566,6 +570,14 @@ impl App {
             if ui.button(report).on_hover_text(tr!("Every line of the work: frames measured, dusty frames, files written, errors")).clicked() {
                 self.report = true;
                 ui.close();
+            }
+            let idle = !self.supporting && !self.scan.busy();
+            let hover = if idle { tr!("One file to send to have your scanner supported, or a problem understood: the version, what the scanner answers, the errors; no picture. Nothing is sent by itself") } else { tr!("The scanner is busy: wait for the end of the work") };
+            if ui.add_enabled(idle, egui::Button::new(tr!("Report for support…"))).on_hover_text(hover).on_disabled_hover_text(hover).clicked() {
+                ui.close();
+                if let Some(path) = support::pick() {
+                    self.write_support(ui.ctx(), path, plenka_roll::support::report);
+                }
             }
             if ui.add(egui::Button::new(tr!("Performance")).shortcut_text("Ctrl+Shift+P")).on_hover_text(tr!("How long the work takes: the jobs under way, each stage's times")).clicked() {
                 self.perf.open = !self.perf.open;

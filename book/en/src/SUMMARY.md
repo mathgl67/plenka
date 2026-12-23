@@ -53,5 +53,6 @@
 
 - [Supported scanners](scanners.md)
 - [Troubleshooting](troubleshooting.md)
+- [Test your scanner](testing.md)
 - [Getting your scanner supported](new-scanner.md)
 - [License](license.md)

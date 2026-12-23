@@ -123,17 +123,20 @@ fn open_scanner(s: &plenka_epson::FoundScanner) -> Result<UsbTransport> {
 /// leave them mid-transfer. If that fails, the USB port is reset and the
 /// scanner opened again.
 pub fn transport(scanner: &plenka_epson::FoundScanner, r: &dyn Report) -> Result<Box<dyn Transport>> {
-    let mut usb = open_scanner(scanner)?;
+    let name = scanner.model.map_or("unknown", |m| m.name);
+    // Kept for the report a user sends (`support`), the opening included.
+    let open = |s: &plenka_epson::FoundScanner| Ok::<_, anyhow::Error>(crate::support::EXCHANGES.record(name, open_scanner(s)?));
+    let mut usb = open(scanner)?;
     if scanner.model.map(|m| m.command_set) == Some(CommandSet::Esci) {
         usb = resynced(usb, |usb| {
-            usb.reset().context("USB reset")?;
+            usb.into_inner().reset().context("USB reset")?;
             std::thread::sleep(Duration::from_secs(3));
             let (vid, pid) = (scanner.info.vendor_id(), scanner.info.product_id());
             let again = plenka_epson::find_scanners()?
                 .into_iter()
                 .find(|s| s.info.vendor_id() == vid && s.info.product_id() == pid)
                 .context("the scanner did not come back after the USB reset")?;
-            open_scanner(&again)
+            open(&again)
         }, r)?;
     }
     Ok(if std::env::var_os("PLENKA_TRACE").is_some() { Box::new(Trace(usb)) } else { Box::new(usb) })

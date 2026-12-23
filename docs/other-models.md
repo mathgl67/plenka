@@ -51,7 +51,8 @@ SANE too (Launchpad bug 1219583). `Model::false_cancel` has
 `ESC f`. SANE sends `ESC @` to the 1640 and 1650 when the source changes
 (glass, film): plenka does not, to be added if a scanner needs it.
 
-Owners' checks, in order: `PLENKA_TRACE=1 plenka info`, a preview
+Owners follow the guide's `testing.md` and send the interface's report
+(`plenka_roll::support`). At the command line, in order: `PLENKA_TRACE=1 plenka info`, a preview
 (`plenka scan-frames --dry-run`), then a frame. SANE masks a wrong
 cancel bit in the block status of the 1650, the Expression 1600 (and a
 few others); if a scan of another of these models ends at once with

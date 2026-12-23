@@ -5,6 +5,9 @@ it does not know yet, a recording of what Epson's program says to the
 scanner while it scans is what lets plenka learn it. The Perfection V600
 was added this way.
 
+If your scanner is already in the list of [Test your scanner](testing.md),
+follow that page instead: it is shorter.
+
 This page explains how to make these recordings and send them. You need
 no programming knowledge: you install a free program, Wireshark, which
 records what goes through the USB cable, and you scan as you always do.

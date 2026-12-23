@@ -23,7 +23,7 @@ The window has two screens, chosen at the top left:
 | the roll's menu | named after the roll's folder (**Open a roll…** before one is open): type the folder and **Open**, or **Browse…**, which also creates one for a new roll; below, the rolls opened before. The scans go to the roll open |
 | **Recompute** | measure every frame again from the scans on disk, taking new ones, and render the roll again |
 | **History** | undo, redo, and the versions of the settings kept in the roll (see [History](history.md#earlier-versions)) |
-| **?** | keyboard and mouse help (also <kbd>F1</kbd>), the report, the Performance window, the theme, the graphics acceleration and the language |
+| **?** | keyboard and mouse help (also <kbd>F1</kbd>), the report, the [report for support](testing.md#5-save-the-report), the Performance window, the theme, the graphics acceleration and the language |
 | **Export positives** | write the positives (see [Exporting](export.md)) |
 | **saved** | the roll's settings are on disk; beside it, what is being measured or rendered |
 | **Size** | the size of the frames on the light table (or <kbd>Ctrl</kbd>+wheel) |

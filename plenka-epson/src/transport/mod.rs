@@ -11,6 +11,7 @@ use nusb::{Endpoint, MaybeFuture};
 
 use crate::{Error, Result};
 
+pub mod log;
 /// The scripted transport of the tests (also with the `mock` feature).
 #[cfg(any(test, feature = "mock"))]
 pub mod mock;

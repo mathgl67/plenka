@@ -789,6 +789,32 @@ fn scripted_holder(h: &mut Harness<'_, App>, prefix: &str, nudge: f64) -> Vec<pl
     areas
 }
 
+/// The report for support, from the "?" menu: written with the interface's
+/// lines and the Scan screen's error, or its failure told.
+#[test]
+fn the_report_for_support() {
+    let d = synthetic_roll("support", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.get_by_label("?").click();
+    h.run_steps(2);
+    h.get_by_label("Report for support…");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    let ask: crate::work::Asker = |said, _| format!("{} lines\n{}", said.len(), said.join("\n"));
+    h.state_mut().scan.status = Some(Err("the scanner refuses the FS commands".into()));
+    let (file, ctx) = (d.join("report.txt"), h.ctx.clone());
+    h.state_mut().write_support(&ctx, file.clone(), ask);
+    assert!(h.state().supporting);
+    wait(&mut h, "the report", |a| !a.supporting);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("1 frames") && text.contains("Scan screen: the scanner refuses the FS commands"), "{text}");
+    assert!(h.state().toast.as_ref().unwrap().0.starts_with("Report written: "));
+    h.state_mut().write_support(&ctx, d.join("none/report.txt"), ask);
+    wait(&mut h, "the failure", |a| !a.supporting);
+    assert!(h.state().errors.last().unwrap().contains("report.txt: "));
+}
+
 /// The next batch from the roll's screen: Ctrl+P previews the holder into
 /// the roll open and shows the Scan screen, Ctrl+Enter scans the frames,
 /// which join the roll.
@@ -1328,6 +1354,12 @@ fn shots() {
     h.state_mut().report = true;
     shot(&mut h, "report");
     h.state_mut().report = false;
+    h.state_mut().errors.clear();
+    h.get_by_label("?").click();
+    h.run_steps(3);
+    shot(&mut h, "help-menu");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
     h.state_mut().errors.clear();
     h.state_mut().frames[1].error = None;
     h.run_steps(2);

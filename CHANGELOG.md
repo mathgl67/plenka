@@ -6,6 +6,10 @@
 
 - Untested entries for older Epson scanners: Perfection 1650 (it speaks the
   commands plenka uses), 1640SU, 1660, 2400, 2450, 3200 and Expression 1600.
+- **Report for support…**, in the **?** menu: one text file to send, with
+  what the scanner answers, the exchanges with it and the errors; no picture.
+  The guide's page [Test your scanner](https://mathgl67.github.io/plenka/en/testing.html)
+  says what is wanted, model by model.
 
 ### Conversion
 

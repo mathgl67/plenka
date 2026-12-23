@@ -53,5 +53,6 @@
 
 - [Scanners pris en charge](scanners.md)
 - [Dépannage](troubleshooting.md)
+- [Tester votre scanner](testing.md)
 - [Faire prendre en charge votre scanner](new-scanner.md)
 - [Licence](license.md)

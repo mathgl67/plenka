@@ -16,9 +16,8 @@ porte-films.
 | Expression 10000XL, 11000XL, 12000XL | `04b8:0129`, `014b`, `015b` | non testés : les mêmes commandes que le V850 ; le film avec l'unité de transparence en option, sans infrarouge |
 
 D'autres modèles Epson sont connus du code (`plenka models`) mais non
-testés. Si vous en avez un, un retour est le bienvenu : la
-sortie de `plenka info` et de `plenka scan-frames --dry-run` est un bon
-début. Un modèle que plenka ne connaît pas du tout peut être ajouté à
+testés. Si vous en avez un, un retour est le bienvenu : [Tester votre
+scanner](testing.md) dit quoi faire, étape par étape. Un modèle que plenka ne connaît pas du tout peut être ajouté à
 partir d'enregistrements du programme d'Epson : voir
 [Faire prendre en charge votre scanner](new-scanner.md).
 

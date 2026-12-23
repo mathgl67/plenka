@@ -5,6 +5,9 @@ modèle qu'il ne connaît pas encore, c'est un enregistrement de ce que le
 programme d'Epson dit au scanner pendant qu'il numérise qui permet à
 plenka de l'apprendre. La Perfection V600 a été ajoutée ainsi.
 
+Si votre scanner est déjà dans la liste de [Tester votre
+scanner](testing.md), suivez plutôt cette page-là : elle est plus courte.
+
 Cette page explique comment faire ces enregistrements et les envoyer.
 Aucune connaissance en programmation n'est nécessaire : vous installez un
 programme gratuit, Wireshark, qui enregistre ce qui passe par le câble

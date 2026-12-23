@@ -18,6 +18,7 @@
 //! - [`signatures`]: the marks an export lays over the positives.
 //! - [`progress`]: the events work reports, and cancelling it; [`perf`]:
 //!   how long it takes.
+//! - [`support`]: the report a user sends about a scanner.
 //! - [`imageops`]: small image helpers.
 
 pub mod contact;
@@ -39,6 +40,7 @@ pub mod scanning;
 pub mod settings;
 pub mod settings_file;
 pub mod signatures;
+pub mod support;
 /// Helpers of the tests (also with the `testutil` feature).
 #[cfg(any(test, feature = "testutil"))]
 pub mod testutil;

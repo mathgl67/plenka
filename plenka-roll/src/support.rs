@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
+//! The report a user sends to have a scanner supported or a problem
+//! understood: one text file with plenka's version, the system, what the
+//! scanner says of itself, the latest exchanges with it and what the
+//! interface said. Nothing is sent: the user is.
+
+use crate::device;
+use crate::progress::Report;
+use anyhow::Result;
+use plenka_epson::transport::log::ExchangeLog;
+use std::sync::{LazyLock, Mutex, PoisonError};
+
+/// The exchanges of the scanners this program opened ([`device::transport`]).
+pub(crate) static EXCHANGES: LazyLock<ExchangeLog> = LazyLock::new(ExchangeLog::default);
+
+/// The report on the scanner plugged in, which is asked what it is;
+/// `said`: the interface's lines, `r`: the work's.
+pub fn report(said: &[String], r: &dyn Report) -> String {
+    // The exchanges so far, before the questions asked now.
+    let before = EXCHANGES.text();
+    let listed = device::scanner_lines().map(|l| l.join("\n"));
+    written(said, &before, listed, r, |r| device::info(None, r), home().as_deref())
+}
+
+fn home() -> Option<String> {
+    std::env::home_dir().map(|h| h.display().to_string()).filter(|h| h.len() > 1)
+}
+
+/// Its notes kept for the report, and passed on.
+struct Notes<'a>(&'a dyn Report, Mutex<Vec<String>>);
+
+impl Report for Notes<'_> {
+    fn event(&self, e: crate::progress::Event<'_>) {
+        self.1.lock().unwrap_or_else(PoisonError::into_inner).push(e.to_string());
+        self.0.event(e);
+    }
+}
+
+fn written(said: &[String], before: &str, listed: Result<String>, r: &dyn Report, ask: impl FnOnce(&dyn Report) -> Result<String>, home: Option<&str>) -> String {
+    let notes = Notes(r, Mutex::default());
+    let or_error = |t: Result<String>| t.unwrap_or_else(|e| format!("error: {e:#}"));
+    let info = or_error(ask(&notes));
+    let notes = notes.1.into_inner().unwrap_or_else(PoisonError::into_inner);
+    let none = |s: String| if s.trim().is_empty() { "(none)".to_string() } else { s };
+    let parts = [
+        ("Program", format!("plenka {}\n{}", crate::VERSION, system())),
+        ("Epson devices", or_error(listed)),
+        ("The scanner", [notes, vec![info]].concat().join("\n")),
+        ("Exchanges with the scanner, before this report", none(before.to_string())),
+        ("What plenka said", none(said.join("\n"))),
+    ];
+    let text: String = parts.iter().map(|(title, body)| format!("==== {title}\n{}\n\n", body.trim_end())).collect();
+    // The user's name is often in it.
+    match home {
+        Some(h) => text.replace(h, "~"),
+        None => text,
+    }
+}
+
+/// The operating system, with its name on Linux.
+fn system() -> String {
+    let name = std::fs::read_to_string("/etc/os-release")
+        .ok()
+        .and_then(|t| t.lines().find_map(|l| l.strip_prefix("PRETTY_NAME=").map(|n| n.trim_matches('"').to_string())));
+    let os = format!("{} ({})", std::env::consts::OS, std::env::consts::ARCH);
+    name.map_or(os.clone(), |n| format!("{os}, {n}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::progress::tests::Recorder;
+
+    #[test]
+    fn the_report_holds_what_is_needed_and_not_the_home_folder() {
+        let said = ["/home/ada/films/12: 3 frames".to_string()];
+        let rec = Recorder::default();
+        let ask = |r: &dyn Report| {
+            r.line("Using a scanner".into());
+            anyhow::bail!("the scanner refuses the FS commands")
+        };
+        let t = written(&said, "> 1c 46 |.F|", Ok("04b8:0110  a scanner".into()), &rec, ask, Some("/home/ada"));
+        for part in [
+            crate::VERSION,
+            std::env::consts::OS,
+            "==== Epson devices\n04b8:0110  a scanner\n",
+            "Using a scanner\nerror: the scanner refuses the FS commands\n",
+            "before this report\n> 1c 46 |.F|\n",
+            "What plenka said\n~/films/12: 3 frames\n",
+        ] {
+            assert!(t.contains(part), "{part} in\n{t}");
+        }
+        assert!(!t.contains("ada"));
+        assert_eq!(rec.lines.take(), ["Using a scanner"]);
+        let t = written(&[], "", Err(anyhow::anyhow!("no USB")), &rec, |_| Ok("fine".into()), None);
+        assert!(t.contains("devices\nerror: no USB\n") && t.contains("==== The scanner\nfine\n") && t.contains("said\n(none)\n"), "{t}");
+    }
+}

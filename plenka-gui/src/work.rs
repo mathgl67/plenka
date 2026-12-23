@@ -56,6 +56,8 @@ pub enum Msg {
     /// A frame's scan is written (with its infrared pass): the roll can
     /// show it while the next ones are scanned.
     FrameScanned(std::path::PathBuf),
+    /// The report for support is written, there (or not).
+    SupportWritten(Result<PathBuf, String>),
     /// The frames are scanned (or the scan failed, or was stopped).
     ScanDone(Result<(), String>),
 }
@@ -822,6 +824,19 @@ pub fn linear_image(img: &plenka_epson::esci::job::Image) -> egui::ColorImage {
         _ => planes[0].iter().flat_map(|&v| [byte(v); 3]).collect(),
     };
     egui::ColorImage::from_rgb([img.width as usize, img.height as usize], &rgb)
+}
+
+/// `plenka_roll::support::report`, or the tests' own.
+pub type Asker = fn(&[String], &dyn Report) -> String;
+
+/// Ask the scanner what it is and write the report for support to `path`,
+/// with `said`, the interface's lines.
+pub fn support(path: PathBuf, said: Vec<String>, ask: Asker, to: ToApp) {
+    std::thread::spawn(move || {
+        let text = ask(&said, &to);
+        let result = std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()));
+        to.send(Msg::SupportWritten(result.map(|()| path)));
+    });
 }
 
 /// Scan the holder's preview (written as `preview<batch>.tiff` under `prefix`

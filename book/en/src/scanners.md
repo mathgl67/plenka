@@ -16,8 +16,8 @@ holders.
 | Expression 10000XL, 11000XL, 12000XL | `04b8:0129`, `014b`, `015b` | untested: the same commands as the V850; film with the optional transparency unit, no infrared |
 
 Other Epson models are known to the code (`plenka models`) but untested.
-If you own one, a report is welcome: the output of
-`plenka info` and of `plenka scan-frames --dry-run` is a good start.
+If you own one, a report is welcome: [Test your scanner](testing.md) says
+what to do, step by step.
 A model plenka does not know at all can be added from recordings of
 Epson's program: see [Getting your scanner supported](new-scanner.md).
 

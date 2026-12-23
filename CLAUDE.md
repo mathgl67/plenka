@@ -61,7 +61,9 @@ Five crates (Cargo workspace):
     guide's `new-scanner.md`, issue template `new-scanner`).
   - Epson Scan 2 maps a PID to a model through `ESProductID` in
     `Resources/Models/*/*.json`.
-  - The 4870, 4990, GT-X970, Expression 1680 and Expression XL entries are untested,
+  - `false_cancel` (Perfection 1650, Expression 1600): the block status'
+    cancel bit is ignored (`Esci::ignore_cancel`).
+  - The Perfection 1640–3200, 4870, 4990, GT-X970, Expression 1680 and Expression XL entries are untested,
     from SANE's facts (its code is GPL-2.0: never port it):
     `docs/other-models.md`, with the models not added and why.
 - **`esci`:** legacy ESC/I with FS commands (level B7/B8). This is what
@@ -425,6 +427,12 @@ a library (the GUI is to use it too).
   not a `ConvertArgs` flag: `frame-size` (`FRAME_SIZE`, the roll's,
   into `ConvertArgs::frame_size`), as `scan-frames` takes `--frame-size`
   with the detection's.
+- **`support.rs`:** the report for support (the GUI's "?" menu,
+  `app/support.rs`): version, system, what the scanner says, the latest
+  exchanges (`transport::log`: `device::transport` records every session in
+  memory, long messages by their length only: never the image nor a
+  firmware), the interface's lines; the home folder written `~`. Owners send
+  it by the guide's `testing.md`, which has a line per untested model.
 - **`perf.rs`:** timing: `perf::job(kind, frame)` and `perf::stage(name,
   pixels)` guards record on drop (a stage belongs to the job open on its
   thread; `Ctx::enter` carries it); kept in memory (`recent`, `running`)
