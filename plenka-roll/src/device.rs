@@ -170,7 +170,11 @@ fn resynced<T: Drain>(mut port: T, reopen: impl FnOnce(T) -> Result<T>, r: &dyn 
 /// Open a scanner to scan with it.
 pub fn session(scanner: &plenka_epson::FoundScanner, r: &dyn Report) -> Result<Box<dyn Scanner>> {
     match scanner.model.map(|m| m.command_set) {
-        Some(CommandSet::Esci) => Ok(Box::new(Esci::new(transport(scanner, r)?))),
+        Some(CommandSet::Esci) => {
+            let mut s = Esci::new(transport(scanner, r)?);
+            s.ignore_cancel = scanner.model.is_some_and(|m| m.false_cancel);
+            Ok(Box::new(s))
+        }
         Some(CommandSet::HostBase) => Ok(Box::new(v600::open(transport(scanner, r)?, &v600::firmware_path()?, r)?)),
         _ => bail!("plenka cannot scan with this scanner yet"),
     }
@@ -487,7 +491,7 @@ mod tests {
         }
         // The last three may fail: told, not stopped.
         let mut script = first();
-        script.extend([Write(vec![ESC, b'f']), Read(vec![0x15, 0, 0, 0]), Write(vec![FS, b'S']), Step::Silence, Write(vec![ESC, b'q']), block(0, &[3, 0])]);
+        script.extend([Write(vec![ESC, b'f']), Read(vec![0x15]), Write(vec![FS, b'S']), Step::Silence, Write(vec![ESC, b'q']), block(0, &[3, 0])]);
         let info = esci_info(MockTransport::new(script)).unwrap();
         for part in ["== ESC f failed", "== FS S failed", "== ESC q failed: protocol error: focus error 0x03"] {
             assert!(info.contains(part), "{part} in\n{info}");

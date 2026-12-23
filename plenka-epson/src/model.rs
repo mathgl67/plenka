@@ -37,6 +37,9 @@ pub struct Model {
     /// Motorized focus (`ESC p`). Without it the scanner ACKs `ESC p` but
     /// ignores it, and focus is set with the film holders' height adjusters.
     pub has_focus: bool,
+    /// Sets the cancel bit in the status of every image block of a scan
+    /// nobody cancelled ([`crate::esci::Esci::ignore_cancel`]).
+    pub false_cancel: bool,
 }
 
 pub const MODELS: &[Model] = &[
@@ -58,6 +61,7 @@ pub const MODELS: &[Model] = &[
         // 3 mm). Focus follows the TPU area instead: area 1 is focused for the
         // holders, area 2 for the glass (31% less sharp on film in a holder).
         has_focus: false,
+        false_cancel: false,
     },
     Model {
         // Not tested on the device. Epson Scan 2 model file ES0063 ("GT-X900",
@@ -76,6 +80,7 @@ pub const MODELS: &[Model] = &[
         has_tpu: true,
         has_ice: true,
         has_focus: false,
+        false_cancel: false,
     },
     Model {
         // Not tested on the device, nor in Epson Scan 2 (no model file).
@@ -92,6 +97,7 @@ pub const MODELS: &[Model] = &[
         has_tpu: true,
         has_ice: true,
         has_focus: false,
+        false_cancel: false,
     },
     Model {
         // Not tested on the device, nor in Epson Scan 2 (no model file).
@@ -108,6 +114,7 @@ pub const MODELS: &[Model] = &[
         has_tpu: true,
         has_ice: true,
         has_focus: false,
+        false_cancel: false,
     },
     Model {
         // Not tested on the device, nor in Epson Scan 2 (no model file).
@@ -121,6 +128,7 @@ pub const MODELS: &[Model] = &[
         has_tpu: true,
         has_ice: true,
         has_focus: false,
+        false_cancel: false,
     },
     Model {
         // Not tested on the device, nor in Epson Scan 2 (no model file).
@@ -139,6 +147,7 @@ pub const MODELS: &[Model] = &[
         has_tpu: true,
         has_ice: false,
         has_focus: false,
+        false_cancel: false,
     },
     Model {
         // Not tested on the device. A3 flatbeds speaking FS (ESCommandType 1
@@ -154,6 +163,7 @@ pub const MODELS: &[Model] = &[
         has_tpu: true,
         has_ice: false,
         has_focus: false,
+        false_cancel: false,
     },
     Model {
         // As the 10000XL.
@@ -166,6 +176,7 @@ pub const MODELS: &[Model] = &[
         has_tpu: true,
         has_ice: false,
         has_focus: false,
+        false_cancel: false,
     },
     Model {
         // As the 10000XL.
@@ -178,6 +189,105 @@ pub const MODELS: &[Model] = &[
         has_tpu: true,
         has_ice: false,
         has_focus: false,
+        false_cancel: false,
+    },
+    Model {
+        // Not tested by us, nor in Epson Scan 2 (no model file). SANE's logs
+        // (Debian bug 597922) show it at level B8, answering FS I (basic 1600
+        // dpi, film area 48 x 231 mm: a 35 mm strip), FS F, FS W and FS G, and
+        // its FS G and image blocks with status 0x12: the cancel bit, wrongly.
+        // The transparency unit is built in the 1650 Photo, an option of the
+        // 1650.
+        name: "Epson Perfection 1650 / 1650 Photo",
+        alt_name: "GT-8200",
+        es2_id: "",
+        vid: crate::EPSON_VID,
+        pid: 0x0110,
+        command_set: CommandSet::Esci,
+        has_tpu: true,
+        has_ice: false,
+        has_focus: false,
+        false_cancel: true,
+    },
+    Model {
+        // Not tested on the device, nor in Epson Scan 2 (no model file). SANE's
+        // epson2 lists 010a as the GT-8700, status "complete". Whether it takes
+        // the FS commands is not known: a refusal is reported at the opening.
+        name: "Epson Perfection 1640SU / 1640SU Photo",
+        alt_name: "GT-8700",
+        es2_id: "",
+        vid: crate::EPSON_VID,
+        pid: 0x010a,
+        command_set: CommandSet::Esci,
+        has_tpu: true,
+        has_ice: false,
+        has_focus: false,
+        false_cancel: false,
+    },
+    Model {
+        // As the 1640SU: SANE "complete", the FS commands not proven.
+        name: "Epson Perfection 1660 Photo",
+        alt_name: "GT-8300UF",
+        es2_id: "",
+        vid: crate::EPSON_VID,
+        pid: 0x011e,
+        command_set: CommandSet::Esci,
+        has_tpu: true,
+        has_ice: false,
+        has_focus: false,
+        false_cancel: false,
+    },
+    Model {
+        // As the 1640SU: SANE "complete", the FS commands not proven.
+        name: "Epson Perfection 2400 Photo",
+        alt_name: "GT-9300UF",
+        es2_id: "",
+        vid: crate::EPSON_VID,
+        pid: 0x011b,
+        command_set: CommandSet::Esci,
+        has_tpu: true,
+        has_ice: false,
+        has_focus: false,
+        false_cancel: false,
+    },
+    Model {
+        // As the 1640SU: SANE "complete", the FS commands not proven.
+        name: "Epson Perfection 2450 Photo",
+        alt_name: "GT-9700F",
+        es2_id: "",
+        vid: crate::EPSON_VID,
+        pid: 0x0112,
+        command_set: CommandSet::Esci,
+        has_tpu: true,
+        has_ice: false,
+        has_focus: false,
+        false_cancel: false,
+    },
+    Model {
+        // As the 1640SU: SANE "complete", the FS commands not proven.
+        name: "Epson Perfection 3200 Photo",
+        alt_name: "GT-9800F",
+        es2_id: "",
+        vid: crate::EPSON_VID,
+        pid: 0x011c,
+        command_set: CommandSet::Esci,
+        has_tpu: true,
+        has_ice: false,
+        has_focus: false,
+        false_cancel: false,
+    },
+    Model {
+        // As the 1640SU; SANE masks its cancel bit as the 1650's.
+        name: "Epson Expression 1600",
+        alt_name: "ES-2000",
+        es2_id: "",
+        vid: crate::EPSON_VID,
+        pid: 0x0107,
+        command_set: CommandSet::Esci,
+        has_tpu: true,
+        has_ice: false,
+        has_focus: false,
+        false_cancel: true,
     },
     Model {
         // Film in the holder only. One lens, no TPU area 2.
@@ -190,6 +300,7 @@ pub const MODELS: &[Model] = &[
         has_tpu: true,
         has_ice: true,
         has_focus: false,
+        false_cancel: false,
     },
 ];
 
@@ -213,12 +324,15 @@ mod tests {
         );
         assert!(v700.has_tpu && v700.has_ice);
         assert_eq!(lookup(crate::EPSON_VID, 0x013a).unwrap().command_set, CommandSet::HostBase);
-        for pid in [0x012a, 0x0128, 0x0135, 0x010e, 0x0129, 0x014b, 0x015b] {
+        for pid in [0x012a, 0x0128, 0x0135, 0x010e, 0x0129, 0x014b, 0x015b, 0x0110, 0x010a, 0x011e, 0x011b, 0x0112, 0x011c, 0x0107] {
             let m = lookup(crate::EPSON_VID, pid).unwrap();
             assert!(m.command_set == CommandSet::Esci && m.has_tpu && !m.has_focus, "{}", m.name);
         }
         assert!(lookup(crate::EPSON_VID, 0x012a).unwrap().has_ice);
         assert!(!lookup(crate::EPSON_VID, 0x0129).unwrap().has_ice);
+        let cancels: Vec<u16> = MODELS.iter().filter(|m| m.false_cancel).map(|m| m.pid).collect();
+        assert_eq!(cancels, [0x0110, 0x0107]);
+        assert!(!lookup(crate::EPSON_VID, 0x0110).unwrap().has_ice);
         let mut pids: Vec<u16> = MODELS.iter().map(|m| m.pid).collect();
         pids.sort();
         pids.dedup();

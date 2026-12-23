@@ -31,3 +31,24 @@ SUBSYSTEM=="usb", ATTR{idVendor}=="04b8", ATTR{idProduct}=="015b", TAG+="uaccess
 
 # Epson Expression 1680 / 1680 Pro (ES-2200), untested
 SUBSYSTEM=="usb", ATTR{idVendor}=="04b8", ATTR{idProduct}=="010e", TAG+="uaccess"
+
+# Epson Perfection 1650 / 1650 Photo (GT-8200), untested
+SUBSYSTEM=="usb", ATTR{idVendor}=="04b8", ATTR{idProduct}=="0110", TAG+="uaccess"
+
+# Epson Perfection 1640SU (GT-8700), untested
+SUBSYSTEM=="usb", ATTR{idVendor}=="04b8", ATTR{idProduct}=="010a", TAG+="uaccess"
+
+# Epson Perfection 1660 Photo (GT-8300UF), untested
+SUBSYSTEM=="usb", ATTR{idVendor}=="04b8", ATTR{idProduct}=="011e", TAG+="uaccess"
+
+# Epson Perfection 2400 Photo (GT-9300UF), untested
+SUBSYSTEM=="usb", ATTR{idVendor}=="04b8", ATTR{idProduct}=="011b", TAG+="uaccess"
+
+# Epson Perfection 2450 Photo (GT-9700F), untested
+SUBSYSTEM=="usb", ATTR{idVendor}=="04b8", ATTR{idProduct}=="0112", TAG+="uaccess"
+
+# Epson Perfection 3200 Photo (GT-9800F), untested
+SUBSYSTEM=="usb", ATTR{idVendor}=="04b8", ATTR{idProduct}=="011c", TAG+="uaccess"
+
+# Epson Expression 1600 (ES-2000), untested
+SUBSYSTEM=="usb", ATTR{idVendor}=="04b8", ATTR{idProduct}=="0107", TAG+="uaccess"

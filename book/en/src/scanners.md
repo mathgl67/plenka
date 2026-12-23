@@ -11,6 +11,8 @@ holders.
 | Perfection V600 Photo | `04b8:013a` | experimental: film in the holder; color negatives with infrared and B&W tried on a scanner; see [its firmware](#the-perfection-v600) |
 | Perfection 4990 Photo, 4870 Photo, GT-X970 | `04b8:012a`, `0128`, `0135` | untested: the same commands as the V850 (FS, Digital ICE); film on the glass only where the scanner reports a second film area (the 4990 does) |
 | Expression 1680 / 1680 Pro | `04b8:010e` | untested; older than the V850: if it lacks the FS commands, `plenka info` says so and gives its ESC/I level; no infrared |
+| Perfection 1650 / 1650 Photo | `04b8:0110` | untested, but it speaks the V850's commands: 35 mm strips and slides (the film area is 48 mm wide), no infrared; scan at 1600 dpi, its own resolution |
+| Perfection 1640SU, 1660, 2400, 2450, 3200 Photo, Expression 1600 | `04b8:010a`, `011e`, `011b`, `0112`, `011c`, `0107` | untested; whether they have the commands plenka needs is not known: if not, plenka says so and scans nothing; no infrared |
 | Expression 10000XL, 11000XL, 12000XL | `04b8:0129`, `014b`, `015b` | untested: the same commands as the V850; film with the optional transparency unit, no infrared |
 
 Other Epson models are known to the code (`plenka models`) but untested.

@@ -11,6 +11,8 @@ porte-films.
 | Perfection V600 Photo | `04b8:013a` | expérimental : film dans le porte-film ; négatifs couleur avec infrarouge et N&B essayés sur un scanner ; voir [son micrologiciel](#le-perfection-v600) |
 | Perfection 4990 Photo, 4870 Photo, GT-X970 | `04b8:012a`, `0128`, `0135` | non testés : les mêmes commandes que le V850 (FS, Digital ICE) ; le film sur la vitre seulement si le scanner annonce une seconde zone de film (c'est le cas du 4990) |
 | Expression 1680 / 1680 Pro | `04b8:010e` | non testé ; plus ancien que le V850 : s'il n'a pas les commandes FS, `plenka info` le dit et donne son niveau ESC/I ; sans infrarouge |
+| Perfection 1650 / 1650 Photo | `04b8:0110` | non testé, mais il parle les commandes du V850 : bandes et diapositives 35 mm (la zone de film fait 48 mm de large), sans infrarouge ; scannez à 1600 dpi, sa résolution propre |
+| Perfection 1640SU, 1660, 2400, 2450, 3200 Photo, Expression 1600 | `04b8:010a`, `011e`, `011b`, `0112`, `011c`, `0107` | non testés ; on ne sait pas s'ils ont les commandes qu'il faut à plenka : sinon, plenka le dit et ne scanne rien ; sans infrarouge |
 | Expression 10000XL, 11000XL, 12000XL | `04b8:0129`, `014b`, `015b` | non testés : les mêmes commandes que le V850 ; le film avec l'unité de transparence en option, sans infrarouge |
 
 D'autres modèles Epson sont connus du code (`plenka models`) mais non

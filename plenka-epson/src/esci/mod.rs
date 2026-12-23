@@ -95,6 +95,9 @@ pub struct Esci<T: Transport> {
     pub warmup_timeout: Duration,
     /// How often to poll the status while the lamp warms up.
     pub warmup_poll: Duration,
+    /// Ignore the cancel bit of the image blocks' status: some scanners
+    /// set it on their own (`Model::false_cancel`). The sink still cancels.
+    pub ignore_cancel: bool,
     /// The times of the scan under way, then of the passes finished.
     times: PassTimes,
     passes: Vec<PassTimes>,
@@ -102,7 +105,7 @@ pub struct Esci<T: Transport> {
 
 impl<T: Transport> Esci<T> {
     pub fn new(transport: T) -> Self {
-        Esci { transport, warmup_timeout: Duration::from_secs(60), warmup_poll: Duration::from_secs(1), times: PassTimes::default(), passes: Vec::new() }
+        Esci { transport, warmup_timeout: Duration::from_secs(60), warmup_poll: Duration::from_secs(1), ignore_cancel: false, times: PassTimes::default(), passes: Vec::new() }
     }
 
     pub fn into_inner(self) -> T {
@@ -137,7 +140,13 @@ impl<T: Transport> Esci<T> {
 
     /// Form 3: send a command, read an info block and its data block.
     fn send_block(&mut self, control: u8, command: u8) -> Result<(u8, Vec<u8>)> {
-        let info = self.send_read(control, Some(command), 4)?;
+        // A refusal is a lone NAK: read one byte, then the rest, rather than
+        // wait for a header that does not come.
+        let mut info = self.send_read(control, Some(command), 1)?;
+        if info[0] == NAK {
+            return Err(Error::Refused { command: command_name(control, command), reply: NAK });
+        }
+        info.extend(self.transport.read_exact(3)?);
         if info[0] != STX {
             return Err(Error::Protocol(format!(
                 "{} {} reply starts with {:#04x}, expected STX",
@@ -372,7 +381,8 @@ impl<T: Transport> Esci<T> {
                 }
                 awaiting_ack = !last;
                 let keep_going = sink(&data)?;
-                if status & block_status::CANCEL != 0 || !keep_going {
+                let button = status & block_status::CANCEL != 0 && !self.ignore_cancel;
+                if button || !keep_going {
                     if !last {
                         awaiting_ack = false;
                         self.cancel()?;
@@ -615,6 +625,45 @@ mod tests {
         assert_eq!(resync(&mut t).unwrap(), Resync::Clean);
     }
 
+    /// The Perfection 1650's status, 0x12 on `FS G` and on every block:
+    /// a cancel for the other scanners, nothing with `ignore_cancel`.
+    #[test]
+    fn a_false_cancel_bit_is_ignored() {
+        let start = || {
+            let mut info = image_info(4, 1, 2);
+            info[1] = 0x12;
+            vec![Write(vec![FS, b'G']), Read(info), Read(b"aaaa\x12".to_vec())]
+        };
+        let cancelled = || {
+            let mut s = start();
+            s.extend([Write(vec![CAN]), Read(vec![ACK])]);
+            s
+        };
+        let session = |script: Vec<crate::transport::mock::Step>, ignore: bool| {
+            let mut s = Esci::new(MockTransport::new(script));
+            s.ignore_cancel = ignore;
+            s
+        };
+        let mut whole = start();
+        whole.extend([Write(vec![ACK]), Read(b"bb\x12".to_vec())]);
+        let mut s = session(whole, true);
+        let mut image = Vec::new();
+        let end = s.scan(|d| {
+            image.extend_from_slice(d);
+            Ok(true)
+        });
+        assert_eq!((end.unwrap(), &image[..]), (ScanEnd::Complete, &b"aaaabb"[..]));
+        assert!(s.into_inner().finished());
+
+        assert_eq!(session(cancelled(), false).scan(|_| Ok(true)).unwrap(), ScanEnd::Cancelled);
+        // The user's own cancel, and a fatal error, still stop it.
+        assert_eq!(session(cancelled(), true).scan(|_| Ok(false)).unwrap(), ScanEnd::Cancelled);
+        let mut fatal = start();
+        fatal.pop();
+        fatal.extend([Read(b"aaaa\x92".to_vec()), Write(vec![FS, b'F']), Read(vec![0; Status::SIZE]), Write(vec![ESC, b'@']), Read(vec![ACK])]);
+        assert!(session(fatal, true).scan(|_| Ok(true)).is_err());
+    }
+
     #[test]
     fn scan_cancelled_by_sink() {
         let mut s = Esci::new(MockTransport::new(vec![
@@ -690,9 +739,12 @@ mod tests {
 
     #[test]
     fn info_block_must_start_with_stx() {
-        let mut s = Esci::new(MockTransport::new(vec![Write(vec![ESC, b'I']), Read(vec![NAK, 0, 0, 0])]));
+        let mut s = Esci::new(MockTransport::new(vec![Write(vec![ESC, b'I']), Read(vec![ACK, 0, 0, 0])]));
         let e = s.identity().unwrap_err().to_string();
         assert!(e.contains("ESC I") && e.contains("expected STX"), "{e}");
+        // A lone NAK is a refusal: nothing more is waited for.
+        let mut s = Esci::new(MockTransport::new(vec![Write(vec![ESC, b'I']), Read(vec![NAK])]));
+        assert!(matches!(s.identity(), Err(Error::Refused { reply: NAK, .. })));
     }
 
     #[test]

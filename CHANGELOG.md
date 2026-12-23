@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Scanners
+
+- Untested entries for older Epson scanners: Perfection 1650 (it speaks the
+  commands plenka uses), 1640SU, 1660, 2400, 2450, 3200 and Expression 1600.
+
 ### Conversion
 
 - `--vignette`, in stops, and `--vignette-size`: the picture's corners
