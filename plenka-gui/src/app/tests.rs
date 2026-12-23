@@ -2391,7 +2391,7 @@ fn the_top_bar_the_report_and_broken_files() {
         assert!(h.state().log.iter().any(|l| l == "Measuring stopped: 1 frames left"), "{:?}", h.state().log);
     }
     // The jobs shown by kind, then all (the buttons move as other tests
-    // add records: clicked again until they take).
+    // add records: clicked by name, not by place, until they take).
     let choose = |h: &mut Harness<'_, App>, label: &str, want: Option<&str>| {
         for _ in 0..20 {
             h.run_steps(2);
@@ -2399,7 +2399,7 @@ fn the_top_bar_the_report_and_broken_files() {
                 return;
             }
             if let Some(b) = h.query_all(By::new().role(Role::Button).label(label)).next() {
-                b.click();
+                b.click_accesskit();
             }
         }
         panic!("the jobs of {want:?} not shown");
