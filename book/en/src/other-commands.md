@@ -48,6 +48,15 @@ plenka recipes
 Shows where your [recipes](exporting.md#recipes) file is, and lists the
 recipes: name, folder, what they write, and those exported by default.
 
+## signatures: the signatures
+
+```sh
+plenka signatures
+```
+
+Shows where your [signatures](exporting.md#signatures-and-watermarks) file
+is, and lists them: name, text or picture.
+
 ## The scanner
 
 | Command | |

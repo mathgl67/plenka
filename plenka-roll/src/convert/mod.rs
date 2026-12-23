@@ -363,6 +363,43 @@ pub struct ConvertFiles {
     pub film: Option<RollFilm>,
 }
 
+/// The options a recipe decides instead: they are for the files `-o`
+/// names.
+const FOR_OUTPUT: [&str; 6] = ["format", "resize", "extra", "output-depth", "color-space", "jpeg-quality"];
+
+/// Refuse the options `given` on the command line that an export by
+/// recipes would leave unused, rather than write something else than
+/// asked; `scanning`: by `scan-frames`, whose `-o` names the scans and
+/// whose `--compression` is theirs too. A signature that does not exist is
+/// refused as well.
+pub fn check_given(given: &Layer, args: &ConvertArgs, signatures: &Signatures, scanning: bool) -> Result<()> {
+    let mut unused: Vec<String> = FOR_OUTPUT.iter().filter(|o| given.has(o)).map(|o| format!("--{o}")).collect();
+    if given.has("compression") && !scanning {
+        unused.push("--compression".into());
+    }
+    if !unused.is_empty() {
+        let instead = if scanning { "convert the roll afterwards with `plenka convert … -o`" } else { "give -o a folder or a file (without --export)" };
+        bail!("{} would do nothing here: the export's recipes decide it (`plenka recipes`). Choose a recipe with --export, or {instead}", unused.join(", "));
+    }
+    if let Some(name) = args.signature.as_deref().filter(|_| given.has("signature")) {
+        signatures.chosen(name)?;
+    }
+    Ok(())
+}
+
+/// Tell how many of the files `frames` are written to are there already,
+/// and in which folders: they are replaced.
+fn replaced(frames: &[RollFrame], r: &dyn Report) {
+    let mut folders: std::collections::BTreeMap<PathBuf, usize> = Default::default();
+    for o in frames.iter().flat_map(|f| &f.outputs).filter(|o| o.path.exists()) {
+        *folders.entry(o.path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new(".")).to_path_buf()).or_default() += 1;
+    }
+    for (folder, n) in folders {
+        let files = if n == 1 { "1 file".to_string() } else { format!("{n} files") };
+        r.line(format!("note: replacing {files} already in {}", folder.display()));
+    }
+}
+
 /// `plenka convert`: the scans of `job` as one roll, each with the
 /// infrared pass found next to it unless `no_ice`. `given`: the options
 /// given on the command line, over the roll's settings file if there is
@@ -420,25 +457,34 @@ pub fn convert_files(job: ConvertFiles, args: &ConvertArgs, given: &Layer, recip
     // else -o as the options say.
     let outputs: Vec<Vec<Output>> = match &output {
         Some(o) if !given.has("export") => {
-            if inputs.len() > 1 && !o.is_dir() {
-                bail!("with several inputs, -o must be an existing directory (or a recipe's base folder, with --export)");
+            // A folder: there already, ending with / or for several inputs;
+            // created when missing, as scan-frames does.
+            let folder = o.is_dir() || o.to_string_lossy().ends_with(std::path::is_separator) || (inputs.len() > 1 && !o.exists() && o.extension().is_none());
+            if inputs.len() > 1 && !folder {
+                bail!("{}: with several inputs, -o is a directory (end it with /)", o.display());
             }
-            if o.is_dir() {
+            if folder {
                 let ext = args.format.unwrap_or(OutFormat::Tiff).ext();
                 let paths = positive_paths(&numbered, o, args.name.as_deref().unwrap_or(files::NAME), ext, &roll)?;
                 paths.iter().zip(&numbered).map(|(p, (n, _))| signed(p, *n)).collect::<Result<_>>()?
             } else {
+                OutFormat::of_output(o, args.format)?;
                 vec![signed(o, numbered[0].0)?]
             }
         }
         _ => {
+            check_given(given, &args, signatures, false)?;
             let base = output.clone().unwrap_or_else(|| first.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new(".")).to_path_buf());
             let chosen = recipes.chosen(&args.export)?;
             r.line(format!("Export: {}", chosen.iter().map(|c| format!("{} ({}/: {})", c.name, c.folder, c.summary())).collect::<Vec<_>>().join(", ")));
             if args.contact_sheet && args.contact.is_none() {
                 args.contact = Some(base.join(contact_name(&roll, first)));
             }
-            recipe_outputs(&numbered, &base, &chosen, &args, &own, &roll, signatures)?
+            let outputs = recipe_outputs(&numbered, &base, &chosen, &args, &own, &roll, signatures)?;
+            if given.has("signature") && args.signature.as_deref() != Some(crate::signatures::NONE) && chosen.iter().all(|c| c.signature.is_none()) {
+                r.line("note: --signature signs nothing here: none of these recipes has a signature to replace".into());
+            }
+            outputs
         }
     };
     let args = &args;
@@ -459,6 +505,7 @@ pub fn convert_files(job: ConvertFiles, args: &ConvertArgs, given: &Layer, recip
             r.line(format!("{}: infrared pass {}", f.input.display(), ir.display()));
         }
     }
+    replaced(&frames, r);
     let dirt = convert_roll(&frames, args, r)?;
     let named: Vec<(usize, String, Dirt)> = dirt
         .iter()

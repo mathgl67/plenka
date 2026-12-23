@@ -93,7 +93,17 @@ pub fn parse_exposure(s: &str) -> std::result::Result<ExposureArg, String> {
 fn checked<T: std::str::FromStr + Into<f64> + Copy>(s: &str, ok: fn(f64) -> bool, what: &str) -> std::result::Result<T, String> {
     match s.trim().parse::<T>() {
         Ok(v) if v.into().is_finite() && ok(v.into()) => Ok(v),
-        _ => Err(what.to_string()),
+        Ok(v) if v.into().is_finite() => Err(what.to_string()),
+        _ => Err(format!("not a number ({what})")),
+    }
+}
+
+/// A file always written as a TIFF: another format's name is refused.
+pub fn parse_tiff_path(s: &str) -> std::result::Result<std::path::PathBuf, String> {
+    let p = std::path::PathBuf::from(s);
+    match p.extension().map(|e| e.to_string_lossy().to_lowercase()).as_deref() {
+        None | Some("tif" | "tiff") => Ok(p),
+        _ => Err("this file is a TIFF: name it .tiff".into()),
     }
 }
 

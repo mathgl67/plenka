@@ -52,6 +52,16 @@ Montre où est votre fichier de [recettes](exporting.md#recettes), et liste
 les recettes : nom, dossier, ce qu'elles écrivent, et celles exportées par
 défaut.
 
+## signatures : les signatures
+
+```sh
+plenka signatures
+```
+
+Montre où est votre fichier de
+[signatures](exporting.md#signatures-et-filigranes), et les liste : nom,
+texte ou image.
+
 ## Le scanner
 
 | Commande | |

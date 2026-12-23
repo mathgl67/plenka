@@ -18,8 +18,11 @@ plenka convert rouleau1/03.tiff -o vue3.jpg
   dossiers vont là.
 - Avec `-o` et sans `--export`, les positifs sont écrits comme le disent
   les options (`--format`, `--resize`, `--extra`…) : avec plusieurs scans
-  `-o` est un dossier existant, avec un seul un nom de fichier
-  (`-o photo.jpg` choisit le JPEG).
+  `-o` est un dossier (créé s'il manque), avec un seul un nom de fichier,
+  `.tiff`, `.jpg` ou `.dng` (`-o photo.jpg` choisit le JPEG), ou un dossier
+  terminé par `/`. Sans `-o`, ou avec `--export`, ces options sont
+  refusées : les recettes décident.
+- Les fichiers déjà là sont remplacés ; une ligne dit combien.
 - `<nom>-ir.tiff` à côté d'un scan sert de passe infrarouge (`--no-ice`
   pour s'en passer). Les passes infrarouges, les aperçus et les positifs
   sont ignorés : `rouleau1/*.tiff` ne prend que les vues.
@@ -30,6 +33,8 @@ Ce que fait la conversion, étape par étape, est dans [Du négatif au
 positif](conversion.md).
 
 ## Options
+
+`plenka convert -h` donne les options courantes, `--help` toutes.
 
 Chaque option ci-dessous est aussi un réglage de l'interface et une clé de
 [`plenka.toml`](settings-file.md) (sans son `--`).

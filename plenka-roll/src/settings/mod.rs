@@ -114,8 +114,8 @@ fn parse_ice_rgb_option(s: &str) -> Result<u8, String> {
 pub struct ScanArgs {
     #[command(flatten)]
     pub device: DeviceArgs,
-    /// Output file
-    #[arg(short, long, default_value = "scan.tiff")]
+    /// Output file, a TIFF
+    #[arg(short, long, default_value = "scan.tiff", value_parser = parse_tiff_path)]
     pub output: PathBuf,
     /// Resolution in dpi
     #[arg(short, long, default_value_t = 150)]
@@ -209,6 +209,8 @@ impl ScanArgs {
 pub struct ScanFramesArgs {
     #[command(flatten)]
     pub device: DeviceArgs,
+    /// The roll's folder (ending with /), or a prefix for its files
+    ///
     /// Output prefix: files are <prefix>-01.tiff, <prefix>-02.tiff, ...
     /// A directory (an existing one, or ending with /, created if needed)
     /// holds the roll: dir/01.tiff, dir/02.tiff, ... (a roll begun with
@@ -218,11 +220,15 @@ pub struct ScanFramesArgs {
     /// Only preview and detect, do not scan the frames
     #[arg(long)]
     pub dry_run: bool,
+    /// Also convert the frames to positives
+    ///
     /// Also convert the frames to positives (into the folders of the roll's
     /// export recipes, named by --name), as one roll: with the frames of
     /// earlier batches of the same prefix
     #[arg(long)]
     pub convert: bool,
+    /// Number of the first frame of this batch (next: after those scanned)
+    ///
     /// Number of the first frame of this batch. By default the roll goes
     /// on after the frames already scanned under the prefix (a roll in
     /// several holder loads); a number is rarely needed. Scans are never
@@ -272,28 +278,30 @@ pub struct ScanFramesArgs {
 pub struct ConvertArgs {
     /// Film base transmission (0..1): one value for gray scans, r,g,b for
     /// color; default: estimated on the frames (median over a roll)
-    #[arg(long, value_parser = parse_base, help_heading = "Tone")]
+    #[arg(long, hide_short_help = true, value_parser = parse_base, help_heading = "Tone")]
     pub base: Option<BaseArg>,
     /// Film contrast: about 0.55-0.7 for normal development (lower = more contrast)
-    #[arg(long, default_value_t = 0.6, value_parser = positive_f32, help_heading = "Tone")]
+    #[arg(long, hide_short_help = true, default_value_t = 0.6, value_parser = positive_f32, help_heading = "Tone")]
     pub film_gamma: f32,
     /// Percent of pixels clipped to black (with --black-point auto)
-    #[arg(long, default_value_t = 0.1, value_parser = clip_percent, help_heading = "Tone")]
+    #[arg(long, hide_short_help = true, default_value_t = 0.1, value_parser = clip_percent, help_heading = "Tone")]
     pub black_clip: f64,
     /// Percent of pixels clipped to white (with --white-point auto)
-    #[arg(long, default_value_t = 0.1, value_parser = clip_percent, help_heading = "Tone")]
+    #[arg(long, hide_short_help = true, default_value_t = 0.1, value_parser = clip_percent, help_heading = "Tone")]
     pub white_clip: f64,
     /// Negatives: the density above the film base rendered black, one value
     /// (B&W) or r,g,b (color: the shadows made neutral); auto: measured on
     /// the frames (--black-clip). Not the scanner's black level (--black)
-    #[arg(long, default_value = "auto", value_parser = parse_point, help_heading = "Tone")]
+    #[arg(long, hide_short_help = true, default_value = "auto", value_parser = parse_point, help_heading = "Tone")]
     pub black_point: PointArg,
     /// Negatives: the density above the film base rendered white, one value
     /// (B&W) or r,g,b (color: the highlights made neutral); auto: measured
     /// on the frames (--white-clip). Set, it is white: the automatic
     /// exposure is 0
-    #[arg(long, default_value = "auto", value_parser = parse_point, help_heading = "Tone")]
+    #[arg(long, hide_short_help = true, default_value = "auto", value_parser = parse_point, help_heading = "Tone")]
     pub white_point: PointArg,
+    /// Exposure of the positive: auto, or stops
+    ///
     /// Exposure of the positive: auto (log-average at 18% grey, less if the
     /// brightest 5% would lose detail) or stops, where 0 puts white on the
     /// brightest highlight
@@ -301,33 +309,39 @@ pub struct ConvertArgs {
     pub exposure: ExposureArg,
     /// Highlight shoulder knee (0..1): highlights above it roll off to white
     /// instead of clipping; 1 disables it
-    #[arg(long, default_value_t = 0.6, value_parser = fraction_f32, help_heading = "Tone")]
+    #[arg(long, hide_short_help = true, default_value_t = 0.6, value_parser = fraction_f32, help_heading = "Tone")]
     pub shoulder: f32,
     /// Color: 0..1, how much the shoulder keeps the hue of bright colors
     /// (rolled off channel by channel, an orange sunset goes yellow and a
     /// blue sky cyan); 0: channel by channel
-    #[arg(long, default_value_t = 0.0, value_parser = fraction_f32, help_heading = "Tone")]
+    #[arg(long, hide_short_help = true, default_value_t = 0.0, value_parser = fraction_f32, help_heading = "Tone")]
     pub preserve_hue: f32,
     /// Color: 0..1, how much the per-channel contrast is set to make the
     /// near-gray midtones neutral instead of following the film's density
     /// ranges (removes a cast in the midtones, e.g. on Portra); 0 disables
-    #[arg(long, default_value_t = 1.0, value_parser = fraction_f32, help_heading = "Color")]
+    #[arg(long, hide_short_help = true, default_value_t = 1.0, value_parser = fraction_f32, help_heading = "Color")]
     pub neutral_mids: f32,
     /// Color: 0..1, restore the colors of faded film (old slides and
     /// negatives): each layer's densities matched to the least faded one's
     /// over the roll's near-gray pixels (each slide's half its own), a
     /// faded negative's contrast brought back up, the colors made livelier
     /// as much as the film faded; 0 disables
-    #[arg(long, default_value_t = 0.0, value_parser = fraction_f32, help_heading = "Color")]
+    #[arg(long, hide_short_help = true, default_value_t = 0.0, value_parser = fraction_f32, help_heading = "Color")]
     pub restore: f32,
+    /// Color correction, stops for r,g,b
+    ///
     /// Color correction in stops per channel, r,g,b, on top of the automatic
     /// balance (e.g. 0,-0.2,0 removes green; +0.1,0,-0.1 warms)
     #[arg(long, value_parser = parse_rgb, allow_hyphen_values = true, help_heading = "Color")]
     pub balance: Option<[f32; 3]>,
+    /// Mirror the positive left-right
+    ///
     /// Mirror the positive left-right before rotating (film scanned emulsion
     /// side up: text reads backwards)
     #[arg(long, help_heading = "Geometry")]
     pub mirror: bool,
+    /// Crop to the picture, or keep the whole scan
+    ///
     /// Crop to the picture: auto trims the clear film and the holder
     /// around it (at most 2.5 mm a side), before the analysis; none keeps
     /// the whole scan
@@ -336,8 +350,10 @@ pub struct ConvertArgs {
     /// The picture set by hand, instead of --crop: left,top,width,height in
     /// mm in the straightened scan (a frame's setting; the interface's
     /// Negative view draws it)
-    #[arg(long, value_name = "L,T,W,H", value_parser = parse_area, help_heading = "Geometry")]
+    #[arg(long, hide_short_help = true, value_name = "L,T,W,H", value_parser = parse_area, help_heading = "Geometry")]
     pub picture: Option<AreaMm>,
+    /// The picture's proportions: a film format, W:H, or free
+    ///
     /// The picture's proportions, long side to short: a film format (135,
     /// 645, 6x6, 6x7, 6x9, 4x5…), W:H (3:2, 7:5, 2.35:1) or a number;
     /// turned as the picture is; the picture, found or set by hand, is cut
@@ -348,12 +364,12 @@ pub struct ConvertArgs {
     /// the positive is seen (a horizon made level): the picture, found or
     /// set by hand, is cut from the scan turned so, shrunk about its center
     /// until no corner shows what is outside it (set by hand: the scan)
-    #[arg(long, default_value_t = 0.0, value_name = "DEGREES", value_parser = parse_angle, allow_hyphen_values = true, help_heading = "Geometry")]
+    #[arg(long, hide_short_help = true, default_value_t = 0.0, value_name = "DEGREES", value_parser = parse_angle, allow_hyphen_values = true, help_heading = "Geometry")]
     pub angle: f64,
     /// Straighten a frame scanned askew: auto measures the picture's edges
     /// and turns the frame back (up to 3 degrees), before the crop; none
     /// leaves it
-    #[arg(long, value_enum, default_value_t = CropArg::Auto, help_heading = "Geometry")]
+    #[arg(long, hide_short_help = true, value_enum, default_value_t = CropArg::Auto, help_heading = "Geometry")]
     pub deskew: CropArg,
     /// The film's frame format (`convert --frame-size`, scan-frames', or
     /// `frame-size` in plenka.toml): the picture size for the crop when the
@@ -364,6 +380,8 @@ pub struct ConvertArgs {
     /// plenka.toml).
     #[arg(skip)]
     pub film: RollFilm,
+    /// Soften the grain, 0 to 1
+    ///
     /// 0..1: soften the luminance grain (edge-preserving, set from the
     /// grain measured on each frame at each level; grain is softened, not
     /// removed)
@@ -371,30 +389,36 @@ pub struct ConvertArgs {
     pub grain: f32,
     /// 0..1: remove the color speckle of color film grain (the color is
     /// smoothed along the picture's edges; luminance untouched)
-    #[arg(long, default_value_t = 1.0, value_parser = fraction_f32, help_heading = "Sharpness")]
+    #[arg(long, hide_short_help = true, default_value_t = 1.0, value_parser = fraction_f32, help_heading = "Sharpness")]
     pub color_noise: f32,
     /// Capture sharpening: the scanner's blur, a Gaussian of this standard
     /// deviation on the film in µm, undone by deconvolution on the linear
     /// scan (Richardson-Lucy, halo-free); 0: off. Try 5 to 10 µm. Before
     /// --sharpen, which only steepens edges on the positive
-    #[arg(long, default_value_t = 0.0, value_parser = non_negative_f32, help_heading = "Sharpness")]
+    #[arg(long, hide_short_help = true, default_value_t = 0.0, value_parser = non_negative_f32, help_heading = "Sharpness")]
     pub deblur: f32,
+    /// Sharpening, 0 (off) to 1 and more
+    ///
     /// Sharpening: unsharp mask on the luminance, amount of detail added
     /// (0 off, 0.5 moderate, 1 the detail doubled). Not on DNG
     #[arg(long, default_value_t = 0.5, value_parser = non_negative_f32, help_heading = "Sharpness")]
     pub sharpen: f32,
     /// Sharpening radius on the film, in µm (the same look at any
     /// resolution; the V850 resolves about 10 µm)
-    #[arg(long, default_value_t = 10.0, value_parser = positive_f32, help_heading = "Sharpness")]
+    #[arg(long, hide_short_help = true, default_value_t = 10.0, value_parser = positive_f32, help_heading = "Sharpness")]
     pub sharpen_radius: f32,
     /// Detail fainter than this (0..1 of the output range) is not
     /// sharpened, which spares fine grain and noise
-    #[arg(long, default_value_t = 0.01, value_parser = non_negative_f32, help_heading = "Sharpness")]
+    #[arg(long, hide_short_help = true, default_value_t = 0.01, value_parser = non_negative_f32, help_heading = "Sharpness")]
     pub sharpen_threshold: f32,
+    /// Contrast, -1 to 1
+    ///
     /// -1..1: contrast around middle grey (the tones' slope times 1 +
     /// contrast/2), on the luminance so hues stay. 0: as analysed
     #[arg(long, default_value_t = 0.0, allow_hyphen_values = true, value_parser = unit_range_f32, help_heading = "Tone")]
     pub contrast: f32,
+    /// Point curve: x:y,… points, or a classic one (strong-contrast, matte…)
+    ///
     /// Point curve on the positive's gray levels (0..1 as displayed), on
     /// the luminance so hues stay: x:y points, e.g. 0.25:0.2,0.75:0.8 for
     /// more contrast; the ends 0:0 and 1:1 unless given (0:0.05 lifts the
@@ -403,14 +427,18 @@ pub struct ConvertArgs {
     /// curve. Not on DNG
     #[arg(long, value_name = "X:Y,…", value_parser = parse_curve, help_heading = "Tone")]
     pub curve: Option<plenka_filmscan::curve::Curve>,
+    /// Color saturation, -1 to 1
+    ///
     /// -1..1: color saturation, the colors' chroma scaled at constant hue
     /// and luminance (-1: gray, 1: twice the chroma). Color scans only
     #[arg(long, default_value_t = 0.0, allow_hyphen_values = true, value_parser = unit_range_f32, help_heading = "Color")]
     pub saturation: f32,
     /// -1..1: vibrance, saturation of the muted colors only (skin, foliage
     /// gain; vivid colors are left as they are). Color scans only
-    #[arg(long, default_value_t = 0.0, allow_hyphen_values = true, value_parser = unit_range_f32, help_heading = "Color")]
+    #[arg(long, hide_short_help = true, default_value_t = 0.0, allow_hyphen_values = true, value_parser = unit_range_f32, help_heading = "Color")]
     pub vibrance: f32,
+    /// Local tone (dodge and burn), 0 to 1
+    ///
     /// 0..1: local tone, as a printer dodges and burns: large bright and
     /// dark areas move towards middle grey (at 1, half their distance, at
     /// most 2 stops), the detail stays. For white interiors, backlit
@@ -421,29 +449,31 @@ pub struct ConvertArgs {
     /// picture (a face's modelling, bark, clouds) stands out, edges get no
     /// halo, grain is left alone (at 1, that texture's contrast doubled, at
     /// most 1 stop). 0: off
-    #[arg(long, default_value_t = 0.0, value_parser = fraction_f32, help_heading = "Tone")]
+    #[arg(long, hide_short_help = true, default_value_t = 0.0, value_parser = fraction_f32, help_heading = "Tone")]
     pub clarity: f32,
     /// -3..3: vignette, the exposure added in the picture's corners, in
     /// stops: negative burns them in, as under the enlarger, positive lights
     /// them up. It follows the crop, before the highlights' shoulder. 0:
     /// off. Not on DNG
-    #[arg(long, value_name = "STOPS", default_value_t = 0.0, allow_hyphen_values = true, value_parser = vignette_stops, help_heading = "Tone")]
+    #[arg(long, hide_short_help = true, value_name = "STOPS", default_value_t = 0.0, allow_hyphen_values = true, value_parser = vignette_stops, help_heading = "Tone")]
     pub vignette: f32,
     /// 0..1: how much of the picture the vignette leaves alone, from the
     /// center (0) to the corners (1); the smaller, the wider and softer the
     /// fall-off
-    #[arg(long, default_value_t = 0.2, value_parser = fraction_f32, help_heading = "Tone")]
+    #[arg(long, hide_short_help = true, default_value_t = 0.2, value_parser = fraction_f32, help_heading = "Tone")]
     pub vignette_size: f32,
     /// 0..1: how far each frame of a roll departs from the roll's analysis
     /// towards its own black and white points and exposure (at most 0.15
     /// density, a small part of its color cast, 1 stop); the film base and
     /// contrasts stay the roll's. 0: one setting for the roll
-    #[arg(long, default_value_t = 0.0, value_parser = fraction_f32, help_heading = "Tone")]
+    #[arg(long, hide_short_help = true, default_value_t = 0.0, value_parser = fraction_f32, help_heading = "Tone")]
     pub adapt: f32,
     /// Analyse and render each frame on its own instead of the whole roll
     /// with one film base, color balance and exposure
-    #[arg(long, help_heading = "Output")]
+    #[arg(long, hide_short_help = true, help_heading = "Output")]
     pub per_frame: bool,
+    /// Rotate the positive: auto, or 0, 90, 180, 270 degrees clockwise
+    ///
     /// Rotate the positive clockwise by 0, 90, 180 or 270 degrees, or auto:
     /// the way the camera is held, upright by a roll vote (the light comes
     /// from above), a frame shot with the camera turned turned on its own;
@@ -456,21 +486,25 @@ pub struct ConvertArgs {
     /// Color space of color positives: srgb, adobe-rgb or prophoto (wider:
     /// saturated colors sRGB clips are kept; for 16-bit TIFF and editing,
     /// with the ICC profile embedded). Not for DNG
-    #[arg(long, value_enum, default_value_t = ColorSpaceArg::Srgb, help_heading = "Output")]
+    #[arg(long, hide_short_help = true, value_enum, default_value_t = ColorSpaceArg::Srgb, help_heading = "Output")]
     pub color_space: ColorSpaceArg,
     /// Bits per sample of a TIFF positive
-    #[arg(long, default_value_t = 16, value_parser = parse_depth, help_heading = "Output")]
+    #[arg(long, hide_short_help = true, default_value_t = 16, value_parser = parse_depth, help_heading = "Output")]
     pub output_depth: u8,
     /// How TIFF and DNG files are stored: lossless (TIFF: Deflate, DNG:
     /// lossless JPEG; smaller, the pixels kept exactly) or none
     /// (uncompressed). With scan-frames, the raw scans too
-    #[arg(long, value_enum, default_value_t = Compression::Lossless, help_heading = "Output")]
+    #[arg(long, hide_short_help = true, value_enum, default_value_t = Compression::Lossless, help_heading = "Output")]
     pub compression: Compression,
+    /// Positive file format, with -o
+    ///
     /// Positive file format; by default taken from the -o file name, else
     /// TIFF. dng: linear DNG before the tone curve (exposure as
     /// BaselineExposure, 1 stop of headroom), for raw converters
     #[arg(long, value_enum, help_heading = "Output")]
     pub format: Option<OutFormat>,
+    /// Reduce the positive to this long edge in pixels, with -o
+    ///
     /// Reduce the positive to this long edge, in pixels, instead of the
     /// scan's full size (never enlarged; not for DNG)
     #[arg(long, value_name = "PX", help_heading = "Output")]
@@ -478,19 +512,25 @@ pub struct ConvertArgs {
     /// Also write a reduced copy next to each positive, FORMAT:PX (jpeg or
     /// tiff, long edge in pixels; e.g. jpeg:2048 for the web), named
     /// <positive>-<PX>.<ext>; repeat for several
-    #[arg(long, value_name = "FORMAT:PX", value_parser = parse_extra, help_heading = "Output")]
+    #[arg(long, hide_short_help = true, value_name = "FORMAT:PX", value_parser = parse_extra, help_heading = "Output")]
     pub extra: Vec<Extra>,
+    /// The positives' names, such as {number}-{frame}
+    ///
     /// The positives' names, written to a folder: {number} (the roll's
     /// number in roll.toml, else its folder's name), {frame} (01, 02…),
     /// {roll} (the scans' folder), {scan} (the scan's file name); default
     /// {number}-{frame}, as 2026-06-01.jpg
     #[arg(long, value_name = "TEMPLATE", value_parser = crate::files::parse_name, help_heading = "Output")]
     pub name: Option<String>,
+    /// Export by this recipe (see `plenka recipes`); repeat for several
+    ///
     /// Export by this recipe (of the user's recipes.toml: tiff, jpeg, dng
     /// unless it says otherwise), into its folder of the roll; repeat for
     /// several. Without it nor -o, the roll's, else the default ones
     #[arg(long, value_name = "RECIPE", help_heading = "Output")]
     pub export: Vec<String>,
+    /// Sign the positives (see `plenka signatures`), or none
+    ///
     /// Lay this signature over the positives (one of the user's
     /// signatures.toml), or none. With -o, they are signed by it; with
     /// recipes, it replaces the signature of those that have one. Never on
@@ -498,12 +538,14 @@ pub struct ConvertArgs {
     #[arg(long, value_name = "NAME|none", help_heading = "Output")]
     pub signature: Option<String>,
     /// JPEG quality (1-100)
-    #[arg(long, default_value_t = 92, value_parser = clap::value_parser!(u8).range(1..=100), help_heading = "Output")]
+    #[arg(long, hide_short_help = true, default_value_t = 92, value_parser = clap::value_parser!(u8).range(1..=100), help_heading = "Output")]
     pub jpeg_quality: u8,
     /// Also write a contact sheet of the roll: a PDF, one A4 page, frames as
     /// on the film (one row per strip), at real size when they fit
-    #[arg(long, value_name = "PDF", help_heading = "Contact sheet")]
+    #[arg(long, hide_short_help = true, value_name = "PDF", help_heading = "Contact sheet")]
     pub contact: Option<PathBuf>,
+    /// Also write a contact sheet of the roll (PDF)
+    ///
     /// Also write the contact sheet as <roll>-contact.pdf next to the
     /// positives, <roll> being the scans' folder (a setting for plenka.toml;
     /// --contact names the file instead)
@@ -511,8 +553,10 @@ pub struct ConvertArgs {
     pub contact_sheet: bool,
     /// Roll information for the contact sheet (camera, film, development,
     /// notes per frame…): a TOML file; default: roll.toml next to the scans
-    #[arg(long, value_name = "TOML", help_heading = "Contact sheet")]
+    #[arg(long, hide_short_help = true, value_name = "TOML", help_heading = "Contact sheet")]
     pub roll: Option<PathBuf>,
+    /// The roll's settings file (default: plenka.toml next to the scans)
+    ///
     /// The roll's settings: a TOML file of these options for the roll, and
     /// [frames.N] tables for a frame's own; default: plenka.toml next to
     /// the scans. Options given here override the file's roll settings
@@ -521,35 +565,37 @@ pub struct ConvertArgs {
     /// Frames per strip on the contact sheet, for scans that do not record
     /// their place in the holder (made before plenka recorded it); default:
     /// from the frame size (6 for 24x36, 12 for half frames, 3 for 6x7…)
-    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u16).range(1..), help_heading = "Contact sheet")]
+    #[arg(long, hide_short_help = true, value_name = "N", value_parser = clap::value_parser!(u16).range(1..), help_heading = "Contact sheet")]
     pub contact_row: Option<u16>,
     /// Turn the strips on the contact sheet: 0 as scanned (frame 1 on the
     /// left), 180 upside down (frame 1 on the right), auto: 180 when most
     /// frames are brighter at the bottom (sky, lit ceilings are usually on top)
-    #[arg(long, value_enum, default_value_t = ContactTurn::Auto, value_name = "TURN", help_heading = "Contact sheet")]
+    #[arg(long, hide_short_help = true, value_enum, default_value_t = ContactTurn::Auto, value_name = "TURN", help_heading = "Contact sheet")]
     pub contact_turn: ContactTurn,
     /// The contact sheet's page: A4 portrait or landscape; auto: the one
     /// where the frames are drawn larger (portrait when equal)
-    #[arg(long, value_enum, default_value_t = ContactPage::Auto, value_name = "PAGE", help_heading = "Contact sheet")]
+    #[arg(long, hide_short_help = true, value_enum, default_value_t = ContactPage::Auto, value_name = "PAGE", help_heading = "Contact sheet")]
     pub contact_orientation: ContactPage,
     /// Scanner black level per channel, r,g,b (what the opaque holder reads).
     /// scan-frames measures it on the preview for color negatives.
-    #[arg(long, value_parser = parse_black, help_heading = "Tone")]
+    #[arg(long, hide_short_help = true, value_parser = parse_black, help_heading = "Tone")]
     pub black: Option<[f32; 3]>,
     /// Infrared cleaning: widest defect removed, in mm
-    #[arg(long, default_value_t = 0.4, value_parser = positive_f64, help_heading = "Cleaning")]
+    #[arg(long, hide_short_help = true, default_value_t = 0.4, value_parser = positive_f64, help_heading = "Cleaning")]
     pub ice_width: f64,
     /// Infrared cleaning: drop in infrared that marks a defect (fraction)
-    #[arg(long, default_value_t = 0.08, value_parser = fraction_f32, help_heading = "Cleaning")]
+    #[arg(long, hide_short_help = true, default_value_t = 0.08, value_parser = fraction_f32, help_heading = "Cleaning")]
     pub ice_threshold: f32,
     /// Warn about dusty frames: more than this percent of the frame repaired
     /// by infrared cleaning (clean rolls: 0.2-0.6%). 0 disables
-    #[arg(long, default_value_t = 1.5, value_parser = non_negative_f64, help_heading = "Cleaning")]
+    #[arg(long, hide_short_help = true, default_value_t = 1.5, value_parser = non_negative_f64, help_heading = "Cleaning")]
     pub dust_warn: f64,
     /// Warn about dusty frames (with --dust): more than this many specks
     /// removed per cm² of film (clean rolls: about 5). 0 disables
-    #[arg(long, default_value_t = 15.0, value_parser = non_negative_f64, help_heading = "Cleaning")]
+    #[arg(long, hide_short_help = true, default_value_t = 15.0, value_parser = non_negative_f64, help_heading = "Cleaning")]
     pub dust_warn_specks: f64,
+    /// Remove dust specks, without an infrared pass
+    ///
     /// Remove dust specks from the positive (B&W, and color scans without
     /// an infrared pass: small specks on even areas only)
     #[arg(long, help_heading = "Cleaning")]
@@ -561,14 +607,14 @@ pub struct ConvertArgs {
 #[derive(clap::Args, Clone)]
 pub struct DustArgs {
     /// Largest speck removed, in mm (color: 0.15 at most)
-    #[arg(long, default_value_t = 0.5, value_parser = positive_f64, help_heading = "Cleaning")]
+    #[arg(long, hide_short_help = true, default_value_t = 0.5, value_parser = positive_f64, help_heading = "Cleaning")]
     pub dust_size: f64,
     /// Detection threshold (higher removes less), in multiples of the local texture
-    #[arg(long, default_value_t = 6.0, value_parser = positive_f32, help_heading = "Cleaning")]
+    #[arg(long, hide_short_help = true, default_value_t = 6.0, value_parser = positive_f32, help_heading = "Cleaning")]
     pub dust_strength: f32,
     /// Required contrast over the speck's surroundings, in their standard deviations
     /// (higher spares more image highlights; 0 disables)
-    #[arg(long, default_value_t = 12.0, value_parser = non_negative_f32, help_heading = "Cleaning")]
+    #[arg(long, hide_short_help = true, default_value_t = 12.0, value_parser = non_negative_f32, help_heading = "Cleaning")]
     pub dust_uniformity: f32,
 }
 
@@ -601,6 +647,27 @@ impl OutFormat {
             OutFormat::Tiff => "tiff",
             OutFormat::Jpeg => "jpg",
             OutFormat::Dng => "dng",
+        }
+    }
+
+    /// The format of the file `p` named with `-o`, `asked` with
+    /// `--format`: a name that says another format, or none plenka writes,
+    /// is refused rather than written with the wrong contents.
+    pub fn of_output(p: &std::path::Path, asked: Option<OutFormat>) -> anyhow::Result<OutFormat> {
+        let named = match p.extension().map(|e| e.to_string_lossy().to_lowercase()).as_deref() {
+            Some("tif" | "tiff") => Some(OutFormat::Tiff),
+            Some("jpg" | "jpeg") => Some(OutFormat::Jpeg),
+            Some("dng") => Some(OutFormat::Dng),
+            Some(_) => None,
+            None if asked.is_some() => asked,
+            None => None,
+        };
+        let Some(named) = named else {
+            anyhow::bail!("{}: name it .tiff, .jpg or .dng, the formats plenka writes (or end it with / for a folder)", p.display());
+        };
+        match asked {
+            Some(a) if a != named => anyhow::bail!("{}: the format asked (--format, or `format` in plenka.toml) is {}, name it .{}", p.display(), a.ext(), a.ext()),
+            _ => Ok(named),
         }
     }
 
@@ -643,6 +710,8 @@ pub struct DetectArgs {
     /// Shortest frame in mm
     #[arg(long, default_value_t = 15.0, value_parser = positive_f64, help_heading = "Detection")]
     pub min_frame: f64,
+    /// The film's frame format: 135, half, 645, 6x6, 6x7, 4x5… or LxW in mm
+    ///
     /// The film's frame format: 135, half, xpan, 645, 6x6, 6x7, 6x8, 6x9,
     /// 6x12, 6x17, sheets 4x5, 5x7, 8x10, or LxW in mm (along x across the
     /// film). Splits touching frames, keeps blank ones (numbering), sets the
@@ -880,6 +949,12 @@ mod tests {
         assert_eq!(OutFormat::of_path(Path::new("a.dng")), OutFormat::Dng);
         assert_eq!(OutFormat::of_path(Path::new("a.tif")), OutFormat::Tiff);
         assert_eq!(OutFormat::of_path(Path::new("dir/")), OutFormat::Tiff);
+        // A file named with -o: only what its name says.
+        let named = |p: &str, f| OutFormat::of_output(Path::new(p), f).ok();
+        assert_eq!((named("a.JPG", None), named("a.tif", None)), (Some(OutFormat::Jpeg), Some(OutFormat::Tiff)));
+        assert_eq!((named("a.png", None), named("a", None), named("a.png", Some(OutFormat::Tiff))), (None, None, None));
+        assert_eq!((named("a", Some(OutFormat::Dng)), named("a.jpg", Some(OutFormat::Tiff))), (Some(OutFormat::Dng), None));
+        assert!(parse_tiff_path("a.tiff").is_ok() && parse_tiff_path("a").is_ok() && parse_tiff_path("a.png").is_err());
         assert_eq!([OutFormat::Tiff, OutFormat::Jpeg, OutFormat::Dng].map(OutFormat::ext), ["tiff", "jpg", "dng"]);
     }
 

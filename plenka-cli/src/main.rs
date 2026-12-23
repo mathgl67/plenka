@@ -13,6 +13,9 @@ use plenka_roll::settings::*;
 use plenka_roll::output::*;
 use plenka_roll::{convert, device, imageops, scanning, settings, tiff};
 
+/// Under the short help, which leaves the finer options out.
+const MORE: &str = "The everyday options; --help has them all, in full.";
+
 #[derive(Parser)]
 #[command(name = "plenka", version = plenka_roll::VERSION, about = "Open-source film scanning tool")]
 struct Cli {
@@ -40,9 +43,12 @@ enum Command {
     Scan(ScanArgs),
     /// Preview the film holder, find the frames, scan each one
     /// (and with --convert make the positives)
+    #[command(after_help = MORE)]
     ScanFrames(ScanFramesArgs),
     /// List the export recipes (the user's recipes.toml)
     Recipes,
+    /// List the signatures (the user's signatures.toml)
+    Signatures,
     /// Find the frames in a preview TIFF of the film holder
     Frames {
         /// Preview written by `plenka scan --source holder ...`
@@ -54,14 +60,20 @@ enum Command {
         annotate: Option<PathBuf>,
     },
     /// Convert scans (linear TIFFs) to positives: negatives, B&W or color, and slides
+    #[command(after_help = MORE)]
     Convert {
+        /// Linear scans, or a roll's folder
+        ///
         /// Linear scans, or a roll's folder (its frame scans); several are
         /// converted as one roll. <name>-ir.tiff next to a color scan is used
         /// as its infrared pass; previews and files named *-ir.tiff,
         /// *-positive.* or *-positive-<PX>.* are skipped
         #[arg(required = true)]
         inputs: Vec<PathBuf>,
-        /// Output file, or with several inputs a directory, where the
+        /// Output file or folder, instead of the export recipes
+        ///
+        /// Output file (.tiff, .jpg or .dng), or a directory (several
+        /// inputs, or ending with /; created if needed), where the
         /// positives are named by --name (2026-06-01.tiff, or .jpg, .dng),
         /// as --format, --resize, --extra say. Without it, the roll is
         /// exported by its recipes (--export) into its folder
@@ -73,7 +85,7 @@ enum Command {
         /// The film's frame format (135, half, 645, 6x7, ... or LxW in mm,
         /// along x across the film): the picture size for --crop when the
         /// roll has too few frames to measure it
-        #[arg(long, value_parser = settings::parse_frame_size, help_heading = "Geometry")]
+        #[arg(long, hide_short_help = true, value_parser = settings::parse_frame_size, help_heading = "Geometry")]
         frame_size: Option<plenka_filmscan::frames::FrameSize>,
         /// The film: negative, inverted, or slide, only exposed (default:
         /// `film` in plenka.toml, else negative)
@@ -84,8 +96,10 @@ enum Command {
     },
     /// Remove dust specks from a positive gray TIFF (bright specks)
     Dust {
+        /// The positive, a gray TIFF
         input: PathBuf,
-        #[arg(short, long)]
+        /// The cleaned copy, a TIFF
+        #[arg(short, long, value_parser = parse_tiff_path)]
         output: PathBuf,
         /// Also write the filled mask (white = filled)
         #[arg(long)]
@@ -234,8 +248,11 @@ fn run() -> Result<()> {
         }
         Command::Scan(a) => scanning::scan_command(&a, &Experiments::default(), r),
         Command::ScanFrames(mut a) => {
+            let given = matches.subcommand_matches("scan-frames").map(plenka_roll::settings_file::Layer::given).unwrap_or_default();
+            if a.convert {
+                convert::check_given(&given, &a.convert_args, &signatures()?, true)?;
+            }
             if a.detect.film == FilmArg::Slide {
-                let given = matches.subcommand_matches("scan-frames").map(plenka_roll::settings_file::Layer::given).unwrap_or_default();
                 a.convert_args = plenka_roll::settings_file::slides(&given)?;
             }
             scanning::scan_frames(a, &recipes()?, &signatures()?, r)
@@ -249,6 +266,20 @@ fn run() -> Result<()> {
             for c in &all.list {
                 let default = if all.default.contains(&c.name) { "  (default)" } else { "" };
                 println!("  {:<name$}  {:<folder$}  {}{default}", c.name, format!("{}/", c.folder), c.summary());
+            }
+            Ok(())
+        }
+        Command::Signatures => {
+            let path = plenka_roll::signatures::user_path()?;
+            let all = signatures()?;
+            println!("{}{}", path.display(), if path.exists() { "" } else { " (not there: no signatures yet)" });
+            let name = all.list.iter().map(|s| s.name.chars().count()).max().unwrap_or(0);
+            for s in &all.list {
+                let what = match &s.image {
+                    Some(p) => format!("picture {}", p.display()),
+                    None => format!("text {:?}", s.text),
+                };
+                println!("  {:<name$}  {}", printable(&s.name), printable(&what));
             }
             Ok(())
         }
@@ -323,6 +354,24 @@ mod tests {
         assert!(!ok(&["plenka", "scan", "--source", "tpu"]));
         assert!(!ok(&["plenka", "scan", "--film", "negative"]));
         assert!(!ok(&["plenka", "convert", "a.tiff", "-o", "b.tiff", "-d", "04b8:0151"]));
+    }
+
+    /// `-h`: the everyday options on a line each; `--help`: all of them.
+    #[test]
+    fn the_short_help_is_short() {
+        use clap::CommandFactory;
+        for name in ["convert", "scan-frames"] {
+            let mut cmd = super::Cli::command();
+            let sub = cmd.find_subcommand_mut(name).unwrap();
+            let (short, long) = (sub.render_help().to_string(), sub.render_long_help().to_string());
+            assert!(short.lines().count() < 75, "{name}: {} lines", short.lines().count());
+            for o in ["--exposure", "--contrast", "--export", "--rotate"] {
+                assert!(short.contains(o), "{name} {o}");
+            }
+            assert!(!short.contains("--sharpen-threshold") && long.contains("--sharpen-threshold"));
+        }
+        assert!(super::Cli::try_parse_from(["plenka", "signatures"]).is_ok());
+        assert!(super::Cli::try_parse_from(["plenka", "dust", "a.tiff", "-o", "b.png"]).is_err());
     }
 
     #[test]

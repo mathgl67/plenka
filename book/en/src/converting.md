@@ -17,7 +17,11 @@ plenka convert roll1/03.tiff -o frame3.jpg
   names the recipes instead; with `-o` too, their folders go there.
 - With `-o` and no `--export`, the positives are written as the options
   say (`--format`, `--resize`, `--extra`…): with several scans `-o` is an
-  existing directory, with one a file name (`-o photo.jpg` picks JPEG).
+  directory (created if missing), with one a file name, `.tiff`, `.jpg` or
+  `.dng` (`-o photo.jpg` picks JPEG), or a directory ending with `/`.
+  Without `-o`, or with `--export`, these options are refused: the recipes
+  decide.
+- Files already there are replaced; a line says how many.
 - `<name>-ir.tiff` next to a scan is used as its infrared pass (`--no-ice`
   to skip it). Infrared passes, previews and positives are skipped:
   `roll1/*.tiff` takes the frames only.
@@ -28,6 +32,8 @@ What the conversion does, step by step, is in [From negative to
 positive](conversion.md).
 
 ## Options
+
+`plenka convert -h` lists the everyday options, `--help` all of them.
 
 Every option below is also a setting of the interface and a key of
 [`plenka.toml`](settings-file.md) (without its `--`).

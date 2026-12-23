@@ -259,7 +259,13 @@ fn positives_are_signed_by_the_recipes_that_ask() {
     assert!(!signed(&format!("out/{name}-01.tiff"), &format!("tirages/{name}-01.tiff")).is_empty());
     assert!(signed(&format!("out/{name}-02.tiff"), &format!("tirages/{name}-02.tiff")).is_empty());
     let err = format!("{:#}", run(None, &["--signature", "x"]).unwrap_err());
-    assert!(err.contains("recipe web: no signature named \"x\""), "{err}");
+    assert!(err.contains("no signature named \"x\""), "{err}");
+    // What the recipes decide is not taken silently; with -o it is.
+    for flags in [&["--format", "jpeg"][..], &["--resize", "80"], &["--compression", "none"], &["--export", "web", "--jpeg-quality", "50"]] {
+        let err = format!("{:#}", run(None, flags).unwrap_err());
+        assert!(err.contains("would do nothing here") && err.contains(flags[flags.len() - 2]), "{err}");
+    }
+    run(Some(out.clone()), &["--compression", "none"]).unwrap();
 }
 
 #[test]
@@ -286,6 +292,13 @@ fn convert_files_names_and_skips() {
         names
     };
     assert_eq!(names(), ["2026-06-01.jpg", "2026-06-02.jpg"]);
+    // A folder missing is created; a file's name says what it holds.
+    let run = |inputs: &[&str], output: PathBuf| convert_files(ConvertFiles { inputs: inputs.iter().map(|n| d.join(n)).collect(), output: Some(output), no_ice: true, film: None }, &args(&[]), &Layer::default(), &Recipes::default(), &Signatures::default(), &Stderr);
+    run(&["a.tiff", "b.tiff"], d.join("new")).unwrap();
+    run(&["a.tiff"], d.join("one/")).unwrap();
+    assert!(d.join("new/2026-06-02.tiff").exists() && d.join("one").is_dir());
+    let err = run(&["a.tiff"], d.join("a.png")).unwrap_err().to_string();
+    assert!(err.contains(".tiff, .jpg or .dng") && !d.join("a.png").exists(), "{err}");
     // Named otherwise; the former names told of.
     #[derive(Default)]
     struct Lines(std::sync::Mutex<Vec<String>>);
@@ -298,6 +311,10 @@ fn convert_files_names_and_skips() {
     convert_files(ConvertFiles { inputs: inputs.clone(), output: Some(out.clone()), no_ice: true, film: None }, &args(&["--name", "{scan}-positive"]), &Layer::default(), &Recipes::default(), &Signatures::default(), &lines).unwrap();
     let older = |r: &Lines| r.0.lock().unwrap().iter().any(|l| l.contains("under their former names"));
     assert!(names().contains(&"a-positive.tiff".to_string()) && !older(&lines));
+    // Written again: said.
+    let lines = Lines::default();
+    convert_files(ConvertFiles { inputs: inputs.clone(), output: Some(out.clone()), no_ice: true, film: None }, &args(&["--name", "{scan}-positive"]), &Layer::default(), &Recipes::default(), &Signatures::default(), &lines).unwrap();
+    assert!(lines.0.lock().unwrap().iter().any(|l| l.contains("note: replacing 2 files already in")));
     let lines = Lines::default();
     convert_files(ConvertFiles { inputs: inputs.clone(), output: Some(out.clone()), no_ice: true, film: None }, &args(&[]), &Layer::default(), &Recipes::default(), &Signatures::default(), &lines).unwrap();
     assert!(older(&lines));
