@@ -12,12 +12,14 @@ visibles sont rendues en premier.
 
 - Cliquez sur une vue pour la sélectionner ; double-cliquez (ou
   <kbd>Entrée</kbd>) pour la [vue en grand](frame-view.md).
+- [Sélectionnez-en plusieurs](#plusieurs-vues-à-la-fois) pour les tourner,
+  les réinitialiser, les régler, les exporter ou les supprimer d'un coup.
 - Un clic droit sur une vue la tourne, copie ou colle ses réglages, les
-  réinitialise, ou supprime la vue.
-- **Supprimer la vue…** (clic droit, ou <kbd>Suppr</kbd> sur la vue
-  sélectionnée) retire une vue du rouleau, après confirmation : son scan et
-  sa passe infrarouge vont à la corbeille du système, ses réglages propres
-  et ses informations sont retirés (l'[historique](history.md#les-versions-précédentes)
+  réinitialise, l'exporte ou la supprime.
+- **Supprimer la vue…** (clic droit, ou <kbd>Suppr</kbd> sur les vues
+  sélectionnées) retire des vues du rouleau, après confirmation : leurs
+  scans et leurs passes infrarouges vont à la corbeille du système, leurs
+  réglages propres et leurs informations sont retirés (l'[historique](history.md#les-versions-précédentes)
   du rouleau les garde). Les positifs déjà exportés restent. Pas pendant
   une mesure, un export ou un scan.
 - <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+molette, ou **Taille** dans la
@@ -34,6 +36,35 @@ visibles sont rendues en premier.
   médiane du rouleau : mise au point, bougé, ou image avec peu de détails
   (ciel, mur uni). Regardez-la à 100 %. Sa note est dans sa bulle d'aide
   et ses réglages ; elle ne compare que les vues d'un même rouleau.
+
+## Plusieurs vues à la fois
+
+| Pour sélectionner | |
+|---|---|
+| une vue de plus, ou de moins | <kbd>Ctrl</kbd>+clic |
+| toutes celles jusqu'à une vue | <kbd>Maj</kbd>+clic, ou <kbd>Maj</kbd> avec les flèches, <kbd>Début</kbd> ou <kbd>Fin</kbd> |
+| toutes les vues | **Tout sélectionner**, ou <kbd>Ctrl</kbd>+<kbd>A</kbd> |
+| les autres, ou celles avec des réglages propres, poussiéreuses, floues | le menu **Sélectionner** |
+| de nouveau une seule | cliquez-la, ou <kbd>Échap</kbd> |
+
+Le bandeau de film sous la [vue en grand](frame-view.md) sélectionne de la
+même façon. La vue au bord plus épais est la vue active : l'histogramme,
+les valeurs du panneau et la vue en grand sont les siens.
+
+La barre au-dessus de la table lumineuse, un clic droit sur une vue
+sélectionnée et les touches agissent alors sur toutes :
+
+- **Tourner à gauche**, **Tourner à droite** : chacune depuis sa propre
+  rotation ; **Miroir** : toutes pareil ;
+- **Réinitialiser** : retour aux réglages du rouleau, les images tracées à
+  la main gardées ;
+- **Exporter la sélection** : [leurs positifs seulement](export.md#quelques-vues-seulement) ;
+- **Supprimer…** : une seule confirmation pour toutes.
+
+Dans le panneau, **N vues** prend la place de **Vue N** : un réglage que
+vous changez prend la même valeur sur chacune. Le recadrage et son angle
+restent ceux de la vue active. <kbd>Ctrl</kbd>+<kbd>Z</kbd> annule le
+changement sur toutes.
 
 ## Les réglages du rouleau et ceux d'une vue
 
@@ -103,8 +134,10 @@ relâché.
 ## Copier des réglages
 
 <kbd>Ctrl</kbd>+<kbd>C</kbd> copie les réglages propres de la vue
-sélectionnée, <kbd>Ctrl</kbd>+<kbd>V</kbd> les colle sur une autre vue
-(une image dessinée à la main n'est pas copiée). La copie est le texte
+sélectionnée, <kbd>Ctrl</kbd>+<kbd>V</kbd> les colle sur les vues
+sélectionnées (une image dessinée à la main n'est pas copiée). Pour donner
+à plusieurs vues les réglages d'une seule, sélectionnez-la, puis les autres
+avec elle, copiez et collez. La copie est le texte
 `plenka.toml` de la vue : elle peut aussi être collée dans un éditeur de
 texte, ou venir de là.
 

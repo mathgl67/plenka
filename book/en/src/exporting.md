@@ -10,7 +10,9 @@ written, open the **Export** tab and tick one or several recipes.
 *The Export tab, a contact sheet asked.*
 
 If the folders already hold an earlier export, plenka asks before emptying
-them: see [The Export tab](export.md).
+them: see [The Export tab](export.md). To export a few frames, select them
+and click **Export selection**: see
+[Some frames only](export.md#some-frames-only).
 
 ## At the command line
 

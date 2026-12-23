@@ -11,7 +11,9 @@ Cliquez sur **Exporter les positifs**, ou appuyez sur
 *L'onglet Export, une planche contact demandée.*
 
 Si les dossiers contiennent déjà un export précédent, plenka demande avant
-de les vider : voir [L'onglet Export](export.md).
+de les vider : voir [L'onglet Export](export.md). Pour exporter quelques
+vues, sélectionnez-les et cliquez **Exporter la sélection** : voir
+[Quelques vues seulement](export.md#quelques-vues-seulement).
 
 ## En ligne de commande
 

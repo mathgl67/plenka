@@ -1,0 +1,276 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
+//! The frames selected on the light table and the filmstrip: the active one
+//! (`App::selected`: shown large, its values in the panel) and those
+//! selected with it (`App::also`). What acts on a frame (turned, reset,
+//! deleted, its own settings changed, exported) acts on all of them; the
+//! crop and its angle stay the active frame's.
+
+use super::{App, Target};
+use crate::i18n::tr;
+use crate::work::Which;
+use eframe::egui;
+use std::collections::BTreeSet;
+
+/// A frame's own settings that a change never gives to the others selected:
+/// where its picture is.
+pub(super) const ALONE: &[&str] = &["picture", "angle"];
+
+/// What a click on a frame does to the selection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Click {
+    /// A plain click: this frame alone.
+    Only,
+    /// Ctrl: added, or taken out.
+    Toggle,
+    /// Shift: every frame from the active one to it.
+    Extend,
+    /// The right button: the selection kept if the frame is in it.
+    Menu,
+}
+
+impl Click {
+    /// The click `resp` had, by the keys held.
+    pub(super) fn of(ui: &egui::Ui, resp: &egui::Response) -> Option<Click> {
+        if resp.secondary_clicked() {
+            return Some(Click::Menu);
+        }
+        let m = ui.input(|i| i.modifiers);
+        resp.clicked().then_some(if m.shift {
+            Click::Extend
+        } else if m.command {
+            Click::Toggle
+        } else {
+            Click::Only
+        })
+    }
+}
+
+/// The frames the Select menu finds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Marked {
+    Own,
+    Dusty,
+    Soft,
+}
+
+/// The active frame of the selection `of`: `now` if it is in it, else the
+/// nearest one.
+fn active_of(of: &BTreeSet<usize>, now: Option<usize>) -> Option<usize> {
+    let now = now.unwrap_or(0);
+    of.iter().copied().min_by_key(|i| i.abs_diff(now))
+}
+
+/// Frame numbers (in order) in words: "1-3, 5".
+pub(super) fn numbers(of: &[u32]) -> String {
+    let mut runs: Vec<(u32, u32)> = Vec::new();
+    for &n in of {
+        match runs.last_mut() {
+            Some(r) if r.1 + 1 == n => r.1 = n,
+            _ => runs.push((n, n)),
+        }
+    }
+    let text = |&(a, b): &(u32, u32)| match b - a {
+        0 => a.to_string(),
+        1 => format!("{a}, {b}"),
+        _ => format!("{a}-{b}"),
+    };
+    runs.iter().map(text).collect::<Vec<_>>().join(", ")
+}
+
+impl App {
+    /// The frames selected, in order, the active one among them.
+    pub(super) fn selection(&self) -> Vec<usize> {
+        let all: BTreeSet<usize> = self.also.iter().copied().chain(self.selected).filter(|&i| i < self.frames.len()).collect();
+        all.into_iter().collect()
+    }
+
+    pub(super) fn is_selected(&self, i: usize) -> bool {
+        self.selected == Some(i) || self.also.contains(&i)
+    }
+
+    /// The numbers of frames `of`, in words.
+    pub(super) fn numbers_of(&self, of: &[usize]) -> String {
+        numbers(&of.iter().map(|&i| self.frames[i].number).collect::<Vec<_>>())
+    }
+
+    /// Frame `i` active, the others selected left as they are.
+    fn show_active(&mut self, i: usize) {
+        if self.selected != Some(i) {
+            self.selected = Some(i);
+            self.view.before = None;
+            self.view.look = super::views::Look { scan: self.view.look.scan, ..Default::default() };
+        }
+    }
+
+    /// Frame `i` alone selected.
+    pub(super) fn select(&mut self, i: usize) {
+        self.also.clear();
+        self.reach = None;
+        self.show_active(i);
+    }
+
+    /// Exactly these frames selected; none only on the light table (the
+    /// frame view shows one).
+    fn select_these(&mut self, these: BTreeSet<usize>) {
+        self.reach = None;
+        match active_of(&these, self.selected) {
+            Some(i) => {
+                self.show_active(i);
+                self.also = these;
+                self.also.remove(&i);
+            }
+            None if !self.view.open => {
+                self.selected = None;
+                self.also.clear();
+            }
+            None => {}
+        }
+    }
+
+    /// Frame `i` clicked.
+    pub(super) fn click(&mut self, i: usize, click: Click) {
+        match click {
+            Click::Only => self.select(i),
+            Click::Menu if self.is_selected(i) => {}
+            Click::Menu => self.select(i),
+            Click::Extend => self.extend_to(i),
+            Click::Toggle => {
+                let mut these: BTreeSet<usize> = self.selection().into_iter().collect();
+                if !these.remove(&i) {
+                    these.insert(i);
+                }
+                self.select_these(these);
+            }
+        }
+    }
+
+    /// Every frame from the active one to `i` selected.
+    pub(super) fn extend_to(&mut self, i: usize) {
+        let from = self.selected.unwrap_or(i);
+        self.select_these((from.min(i)..=from.max(i)).collect());
+        self.reach = Some(i);
+    }
+
+    pub(super) fn select_all(&mut self) {
+        self.select_these((0..self.frames.len()).collect());
+    }
+
+    fn invert_selection(&mut self) {
+        let these = (0..self.frames.len()).filter(|&i| !self.is_selected(i)).collect();
+        self.select_these(these);
+    }
+
+    /// The frames `marked` so on the light table; none: told, the selection
+    /// left.
+    pub(super) fn select_marked(&mut self, marked: Marked) {
+        let median = self.focus_median();
+        let these: BTreeSet<usize> = (0..self.frames.len())
+            .filter(|&i| match marked {
+                Marked::Own => self.settings.frames.contains_key(&self.frames[i].number),
+                Marked::Dusty => self.dusty(i).is_some(),
+                Marked::Soft => self.focus_of(i, median).is_some_and(|f| f.1 < super::SOFT),
+            })
+            .collect();
+        if these.is_empty() {
+            self.say(tr!("no such frame").into());
+        } else {
+            self.select_these(these);
+        }
+    }
+
+    /// The frames a change of frame `i`'s own settings is for: those
+    /// selected with it, while the panel edits the frame's.
+    pub(super) fn edited(&self, i: usize) -> Vec<usize> {
+        if self.panel.target == Target::Frame && self.is_selected(i) { self.selection() } else { vec![i] }
+    }
+
+    /// Give the frames selected with frame `i` what changed in its own
+    /// settings since `before`, and `key`, the one just set (it may have had
+    /// that value already, the others not): the frames changed.
+    pub(super) fn spread(&mut self, i: usize, before: &toml::Table, key: Option<&str>) -> Which {
+        let all = self.edited(i);
+        let now = self.settings.frames.get(&self.frames[i].number).cloned().unwrap_or_default();
+        let differ = before.keys().chain(now.keys()).filter(|k| before.get(*k) != now.get(*k)).map(String::as_str);
+        let keys: BTreeSet<&str> = differ.chain(key).filter(|k| !ALONE.contains(k)).collect();
+        if keys.is_empty() {
+            return Which::from(Some(i));
+        }
+        for &j in all.iter().filter(|&&j| j != i) {
+            let n = self.frames[j].number;
+            for &k in &keys {
+                self.set(Some(n), k, now.get(k).cloned());
+                self.panel.texts.remove(&super::settings_panel::text_key(Some(n), k));
+            }
+        }
+        Which::Frames(all.into_iter().collect())
+    }
+
+    /// Over the light table: how many frames are selected, what selects
+    /// them, and what is done to them.
+    pub(super) fn selection_bar(&mut self, ui: &mut egui::Ui) {
+        let all = self.selection();
+        let some = !all.is_empty();
+        ui.horizontal_wrapped(|ui| {
+            ui.label(tr!("{} of {} selected", all.len(), self.frames.len()));
+            if ui.add_enabled(all.len() < self.frames.len(), egui::Button::new(tr!("Select all"))).on_hover_text(tr!("Every frame (Ctrl+A); Ctrl+click adds a frame, Shift+click all those up to it")).clicked() {
+                self.select_all();
+            }
+            ui.menu_button(tr!("Select"), |ui| {
+                if ui.button(tr!("Invert the selection")).clicked() {
+                    self.invert_selection();
+                }
+                ui.separator();
+                for (marked, text) in [(Marked::Own, tr!("Frames with settings of their own")), (Marked::Dusty, tr!("Dusty frames")), (Marked::Soft, tr!("Soft frames"))] {
+                    if ui.button(text).clicked() {
+                        self.select_marked(marked);
+                    }
+                }
+            });
+            ui.separator();
+            if ui.add_enabled(some, egui::Button::new(tr!("Turn left"))).on_hover_text("Shift+R").clicked() {
+                self.turn_frames(&all, -1);
+            }
+            if ui.add_enabled(some, egui::Button::new(tr!("Turn right"))).on_hover_text("R").clicked() {
+                self.turn_frames(&all, 1);
+            }
+            if ui.add_enabled(some, egui::Button::new(tr!("Mirror"))).on_hover_text("M").clicked() {
+                self.mirror_frames(&all);
+            }
+            let own = all.iter().any(|&i| self.settings.frames.contains_key(&self.frames[i].number));
+            if ui.add_enabled(own, egui::Button::new(tr!("Reset settings"))).on_hover_text(tr!("The selected frames back to the roll's settings, their pictures drawn by hand kept (Ctrl+Shift+R)")).clicked() {
+                self.reset_frames(&all);
+            }
+            ui.separator();
+            if ui.add_enabled(some && self.can_export(), egui::Button::new(tr!("Export selection"))).on_hover_text(super::export::part_hint()).clicked() {
+                self.ask_export_selection(ui.ctx());
+            }
+            if ui.add_enabled(some && !self.files_busy(), egui::Button::new(tr!("Delete…"))).on_hover_text(tr!("The selected frames' scans to the trash, after asking (Delete)")).on_disabled_hover_text(tr!("Not while frames are measured, exported or scanned")).clicked() {
+                self.delete = all.clone();
+            }
+        });
+        ui.add_space(4.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_active_frame_stays_or_the_nearest_takes_its_place() {
+        let of = BTreeSet::from([1, 4, 6]);
+        assert_eq!(active_of(&of, Some(4)), Some(4));
+        assert_eq!(active_of(&of, Some(7)), Some(6));
+        assert_eq!(active_of(&of, None), Some(1));
+        assert_eq!(active_of(&BTreeSet::new(), Some(2)), None);
+    }
+
+    #[test]
+    fn numbers_in_words() {
+        assert_eq!(numbers(&[1, 2, 3, 5, 7, 8]), "1-3, 5, 7, 8");
+        assert_eq!(numbers(&[4]), "4");
+        assert_eq!(numbers(&[]), "");
+    }
+}

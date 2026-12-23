@@ -273,6 +273,8 @@ impl App {
     /// own or the roll's (see [`App::ring_target`]).
     fn take(&mut self, i: usize, to: Change) {
         let mut roll = false;
+        let n = self.frames[i].number;
+        let before = self.settings.frames.get(&n).cloned().unwrap_or_default();
         match to {
             Change::Balance(b) => {
                 let target = self.ring_target(i, "balance");
@@ -299,8 +301,17 @@ impl App {
                 }
             }
         }
-        let n = self.frames[i].number;
-        self.say(if roll { tr!("whole roll: {}", change_text(to)) } else { tr!("frame {}: {}", n, change_text(to)) });
+        // The frames selected with it take what became its own.
+        let all = self.edited(i);
+        if all.len() > 1 {
+            let changed = self.spread(i, &before, None);
+            self.changed_in(changed);
+        }
+        self.say(match all.len() {
+            _ if roll => tr!("whole roll: {}", change_text(to)),
+            1 => tr!("frame {}: {}", n, change_text(to)),
+            _ => tr!("frames {}: {}", self.numbers_of(&all), change_text(to)),
+        });
     }
 }
 

@@ -1185,6 +1185,16 @@ fn shots() {
     shot(&mut h, "measuring");
     settle(&mut h);
     shot(&mut h, "light-table");
+    // Several frames selected: the light table, their settings, the export.
+    h.state_mut().select(1);
+    h.state_mut().extend_to(3);
+    h.state_mut().panel.target = Target::Frame;
+    shot(&mut h, "selection");
+    h.state_mut().tab = Tab::Export;
+    h.state_mut().export_part = true;
+    shot(&mut h, "selection-export");
+    (h.state_mut().tab, h.state_mut().export_part, h.state_mut().panel.target) = (Tab::Settings, false, Target::Roll);
+    h.state_mut().select(1);
     let as_opened = h.state().settings.roll.clone();
     h.state_mut().selected = Some(1);
     h.run_steps(2);
@@ -2166,7 +2176,8 @@ fn the_light_table_s_frame_menu_and_a_dusty_frame() {
     let action = |h: &mut Harness<'_, App>, tile: &str, item: &str| {
         h.get_by_label(tile).click_secondary();
         h.run_steps(2);
-        h.get_by_label_contains(item).click();
+        // The menu's, not the bar's over the table.
+        h.get_all_by_label_contains(item).last().unwrap().click();
         h.run_steps(2);
     };
     action(&mut h, "r-01.tiff", "Turn right");
@@ -2241,22 +2252,443 @@ fn a_frame_deleted() {
     // The Delete key asks; Cancel keeps the frame.
     h.key_press(egui::Key::Delete);
     h.run_steps(2);
-    assert_eq!(h.state().delete, Some(1));
+    assert_eq!(h.state().delete, [1]);
     h.get_by_label("Cancel").click();
     h.run_steps(2);
-    assert_eq!((h.state().delete, h.state().frames.len()), (None, 2));
+    assert_eq!((h.state().delete.len(), h.state().frames.len()), (0, 2));
     assert!(d.join("r-03.tiff").exists());
     // Not while a frame is measured.
     let measured = h.state_mut().frames[1].measured.take();
-    h.state_mut().delete_frame(1);
+    h.state_mut().delete_frames(&[1]);
     assert_eq!(h.state().frames.len(), 2);
     assert!(h.state().toast.as_ref().unwrap().0.starts_with("not while"));
     h.state_mut().frames[1].measured = measured;
     // A scan that cannot be removed: told, the frame kept.
     std::fs::remove_file(d.join("r-03.tiff")).unwrap();
-    h.state_mut().delete_frame(1);
+    h.state_mut().delete_frames(&[1]);
     assert_eq!(h.state().frames.len(), 2);
     assert!(h.state().errors.last().unwrap().contains("r-03.tiff"), "{:?}", h.state().errors);
+}
+
+/// Frames selected with the mouse and the keys, on the light table and the
+/// filmstrip; Ctrl+A in a field left to its text.
+#[test]
+fn several_frames_selected() {
+    use egui::{Key, Modifiers};
+    let d = synthetic_roll("select", 5);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let click = |h: &mut Harness<'_, App>, n: usize, m: Modifiers| {
+        h.get_by_label(&format!("r-0{n}.tiff")).click_modifiers(m);
+        h.run_steps(2);
+    };
+    let press = |h: &mut Harness<'_, App>, m: Modifiers, k: Key| {
+        h.key_press_modifiers(m, k);
+        h.run_steps(2);
+    };
+    let now = |h: &Harness<'_, App>| (h.state().selected, h.state().selection());
+    click(&mut h, 2, Modifiers::NONE);
+    assert_eq!(now(&h), (Some(1), vec![1]));
+    click(&mut h, 4, Modifiers::COMMAND);
+    assert_eq!(now(&h), (Some(1), vec![1, 3]));
+    h.get_by_label("2 of 5 selected");
+    // The active one taken out: another takes its place.
+    click(&mut h, 2, Modifiers::COMMAND);
+    assert_eq!(now(&h), (Some(3), vec![3]));
+    click(&mut h, 2, Modifiers::SHIFT);
+    assert_eq!(now(&h), (Some(3), vec![1, 2, 3]));
+    // The arrows go on from there.
+    press(&mut h, Modifiers::SHIFT, Key::ArrowLeft);
+    assert_eq!(now(&h), (Some(3), vec![0, 1, 2, 3]));
+    press(&mut h, Modifiers::SHIFT, Key::End);
+    assert_eq!(now(&h), (Some(3), vec![3, 4]));
+    press(&mut h, Modifiers::NONE, Key::ArrowLeft);
+    assert_eq!(now(&h), (Some(2), vec![2]));
+    press(&mut h, Modifiers::COMMAND, Key::A);
+    assert_eq!(now(&h), (Some(2), vec![0, 1, 2, 3, 4]));
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert_eq!(now(&h), (Some(2), vec![2]));
+    h.get_by_label("Select all").click();
+    h.run_steps(2);
+    assert_eq!(h.state().selection().len(), 5);
+    // The last one taken out: none.
+    click(&mut h, 1, Modifiers::NONE);
+    click(&mut h, 1, Modifiers::COMMAND);
+    assert_eq!(now(&h), (None, vec![]));
+    // The Select menu: by a mark, inverted; none so: left as it is.
+    h.state_mut().set(Some(3), "contrast", Some(toml::Value::Float(0.3)));
+    h.state_mut().changed(None);
+    let select = |h: &mut Harness<'_, App>, item: &str| {
+        h.get_by_label("Select").click();
+        h.run_steps(2);
+        h.get_by_label(item).click();
+        h.run_steps(2);
+    };
+    select(&mut h, "Frames with settings of their own");
+    assert_eq!(now(&h), (Some(2), vec![2]));
+    select(&mut h, "Dusty frames");
+    assert_eq!(now(&h), (Some(2), vec![2]));
+    select(&mut h, "Invert the selection");
+    assert_eq!(now(&h).1, [0, 1, 3, 4]);
+    // The right button keeps the selection it is in, else takes its frame.
+    h.get_by_label("r-05.tiff").click_secondary();
+    h.run_steps(2);
+    h.get_by_label("4 frames selected");
+    // The menu's keys: Escape closes it alone, the others do nothing.
+    press(&mut h, Modifiers::NONE, Key::M);
+    assert!(!h.state().settings.frames.contains_key(&1));
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(h.query_by_label("4 frames selected").is_none());
+    assert_eq!(now(&h).1, [0, 1, 3, 4]);
+    h.get_by_label("r-03.tiff").click_secondary();
+    h.run_steps(2);
+    assert_eq!(now(&h), (Some(2), vec![2]));
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    // The filmstrip: the frame shown stays, and is never taken out alone.
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    click(&mut h, 3, Modifiers::COMMAND);
+    assert_eq!(now(&h), (Some(2), vec![2]));
+    click(&mut h, 4, Modifiers::COMMAND);
+    assert_eq!((now(&h), h.state().view.open), ((Some(2), vec![2, 3]), true));
+    h.state_mut().close_view();
+    h.run_steps(2);
+    // In a field, Ctrl+A is its text's; what is typed is for both frames.
+    h.state_mut().info.file.set(Some(4), "note", "four");
+    h.get_by_label("Information").click();
+    h.run_steps(2);
+    let note = || By::new().role(Role::MultilineTextInput).label("Note");
+    let notes = h.get_all(note()).count();
+    assert!(notes >= 1);
+    h.get_all(note()).last().unwrap().focus();
+    h.run_steps(2);
+    press(&mut h, Modifiers::COMMAND, Key::A);
+    assert_eq!(now(&h).1, [2, 3]);
+    h.get_all(note()).last().unwrap().type_text("both");
+    h.run_steps(2);
+    let info = &h.state().info.file;
+    assert_eq!((info.text(Some(3), "note"), info.text(Some(4), "note"), info.text(Some(5), "note")), ("both".into(), "both".into(), String::new()));
+}
+
+/// What is done to the selected frames: a setting changed (only their
+/// previews rendered again, one step to undo), pasted, reset, turned,
+/// mirrored, deleted, one that can not be staying.
+#[test]
+fn several_frames_edited_and_deleted() {
+    use egui::{Key, Modifiers};
+    let d = synthetic_roll("group", 5);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1400.0));
+    settle(&mut h);
+    let own = |h: &Harness<'_, App>, n: u32, k: &str| h.state().settings.frames.get(&n).and_then(|t| t.get(k)).cloned();
+    h.state_mut().set(Some(2), "picture", Some(toml::Value::String("1,1,20,10".into())));
+    h.state_mut().setting_changed("picture", Some(1));
+    settle(&mut h);
+    h.state_mut().select(1);
+    h.state_mut().click(3, selection::Click::Toggle);
+    h.state_mut().panel.target = Target::Frame;
+    h.state_mut().panel.active = "contrast";
+    h.state_mut().save();
+    let shown = |h: &Harness<'_, App>| h.state().frames.iter().map(|f| f.shown).collect::<Vec<_>>();
+    let before = shown(&h);
+    h.run_steps(2);
+    h.get_by_label_contains("Frames 2, 4: what you change is set on each of them");
+    h.key_press(Key::PageUp);
+    h.run_steps(2);
+    settle(&mut h);
+    let contrast = own(&h, 2, "contrast");
+    assert!(contrast.is_some() && own(&h, 4, "contrast") == contrast);
+    // The crop stays the one frame's.
+    assert!(own(&h, 2, "picture").is_some() && own(&h, 4, "picture").is_none());
+    let after = shown(&h);
+    let again: Vec<usize> = (0..5).filter(|&i| after[i] != before[i]).collect();
+    assert_eq!(again, [1, 3]);
+    h.state_mut().save();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(2);
+    assert_eq!((own(&h, 2, "contrast"), own(&h, 4, "contrast")), (None, None));
+    // A tick in the panel; the active setting back, though the active frame
+    // has none.
+    h.get_by_role_and_label(Role::CheckBox, "Exposure").click();
+    h.run_steps(2);
+    assert!(own(&h, 2, "exposure").is_some() && own(&h, 4, "exposure") == own(&h, 2, "exposure"));
+    h.state_mut().set(Some(2), "exposure", None);
+    h.state_mut().panel.active = "exposure";
+    h.key_press(Key::Backspace);
+    h.run_steps(2);
+    assert_eq!(own(&h, 4, "exposure"), None);
+    // Pasted, mirrored, turned (each from its own), reset.
+    h.event(egui::Event::Paste("rotate = \"90\"\n".into()));
+    h.run_steps(2);
+    let text = |s: &str| Some(toml::Value::String(s.into()));
+    assert_eq!((own(&h, 2, "rotate"), own(&h, 4, "rotate")), (text("90"), text("90")));
+    h.state_mut().set(Some(4), "rotate", text("180"));
+    h.key_press(Key::R);
+    h.key_press(Key::M);
+    h.run_steps(2);
+    assert_eq!((own(&h, 2, "rotate"), own(&h, 4, "rotate")), (text("180"), text("270")));
+    assert_eq!((own(&h, 2, "mirror"), own(&h, 4, "mirror")), (Some(toml::Value::Boolean(true)), Some(toml::Value::Boolean(true))));
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::R);
+    h.run_steps(2);
+    assert!(own(&h, 2, "picture").is_some() && !h.state().settings.frames.contains_key(&4));
+    assert_eq!(h.state().settings.frames[&2].len(), 1);
+    settle(&mut h);
+    // Deleted: 1, 2 and 4, but 2's scan can not be removed.
+    h.state_mut().set(Some(5), "contrast", Some(toml::Value::Float(0.2)));
+    h.state_mut().changed(None);
+    h.state_mut().click(0, selection::Click::Toggle);
+    settle(&mut h);
+    std::fs::remove_file(d.join("r-02.tiff")).unwrap();
+    h.key_press(Key::Delete);
+    h.run_steps(4);
+    h.get_by_label("Delete 3 frames (1, 2, 4)?");
+    h.get_by_label("Move to trash").click();
+    h.run_steps(2);
+    let a = h.state();
+    assert_eq!(a.frames.iter().map(|f| f.number).collect::<Vec<_>>(), [2, 3, 5]);
+    assert_eq!((a.selected, a.selection()), (Some(0), vec![0]));
+    assert!(!d.join("r-01.tiff").exists() && !d.join("r-04.tiff").exists() && d.join("r-05.tiff").exists());
+    assert!(a.settings.frames.contains_key(&2) && a.settings.frames.contains_key(&5));
+    assert!(a.errors.last().unwrap().contains("r-02.tiff"), "{:?}", a.errors);
+}
+
+/// The bar over the light table and the menu, on several frames.
+#[test]
+fn the_selection_s_bar_and_menu() {
+    use egui::{Key, Modifiers};
+    let d = synthetic_roll("bar", 4);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1400.0));
+    settle(&mut h);
+    let own = |h: &Harness<'_, App>, n: u32, k: &str| h.state().settings.frames.get(&n).and_then(|t| t.get(k)).map(|v| v.to_string());
+    let button = |h: &mut Harness<'_, App>, label: &str| {
+        h.get(By::new().role(Role::Button).label(label)).click();
+        h.run_steps(2);
+    };
+    let toast = |h: &Harness<'_, App>| h.state().toast.as_ref().map(|t| t.0.clone()).unwrap_or_default();
+    // Nothing selected: nothing to act on.
+    assert!(h.get(By::new().role(Role::Button).label("Turn left")).accesskit_node().is_disabled());
+    h.state_mut().select(1);
+    h.key_press_modifiers(Modifiers::SHIFT, Key::Home);
+    h.run_steps(2);
+    assert_eq!(h.state().selection(), [0, 1]);
+    button(&mut h, "Turn right");
+    assert_eq!((own(&h, 1, "rotate"), own(&h, 2, "rotate"), own(&h, 3, "rotate")), (Some("\"90\"".into()), Some("\"90\"".into()), None));
+    button(&mut h, "Turn left");
+    assert_eq!((own(&h, 1, "rotate"), own(&h, 2, "rotate")), (Some("\"0\"".into()), Some("\"0\"".into())));
+    // Mirrored alike, though one was already; then back.
+    h.state_mut().set(Some(1), "mirror", Some(toml::Value::Boolean(true)));
+    h.state_mut().resolve();
+    button(&mut h, "Mirror");
+    assert_eq!((own(&h, 1, "mirror"), own(&h, 2, "mirror")), (Some("true".into()), Some("true".into())));
+    button(&mut h, "Mirror");
+    assert_eq!((own(&h, 1, "mirror"), toast(&h).as_str()), (Some("false".into()), "2 frames not mirrored"));
+    button(&mut h, "Reset settings");
+    assert!(h.state().settings.frames.is_empty());
+    h.key_press(Key::V);
+    h.run_steps(2);
+    assert_eq!(toast(&h), "the 2 selected frames' own settings");
+    button(&mut h, "Delete…");
+    h.run_steps(2);
+    h.get_by_label("Delete 2 frames (1, 2)?");
+    h.get_by_label("Cancel").click();
+    h.run_steps(2);
+    assert!(h.state().delete.is_empty() && h.state().frames.len() == 4);
+    settle(&mut h);
+    // A row down: the last frame, two frames a row.
+    h.state_mut().thumb = 480.0;
+    h.state_mut().select(1);
+    h.run_steps(3);
+    assert_eq!(h.state().columns, 2);
+    h.key_press_modifiers(Modifiers::SHIFT, Key::ArrowDown);
+    h.run_steps(2);
+    assert_eq!(h.state().selection(), [1, 2, 3]);
+    // The menu, on them all.
+    h.state_mut().thumb = 220.0;
+    h.state_mut().select(1);
+    h.state_mut().extend_to(2);
+    h.run_steps(3);
+    let menu = |h: &mut Harness<'_, App>, tile: &str, item: &str| {
+        h.get_by_label(tile).click_secondary();
+        h.run_steps(2);
+        h.get_all_by_label_contains(item).last().unwrap().click();
+        h.run_steps(2);
+    };
+    menu(&mut h, "r-03.tiff", "Export 2 frames");
+    wait(&mut h, "the export", |a| a.export.as_ref().is_some_and(|e| e.done.is_some()));
+    assert_eq!(h.state().export.as_ref().unwrap().done, Some(Ok(())));
+    let mut written: Vec<String> = std::fs::read_dir(d.join("tiff")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    written.sort();
+    assert_eq!(written.len(), 2);
+    assert!(written[0].ends_with("-02.tiff") && written[1].ends_with("-03.tiff"), "{written:?}");
+    h.run_steps(2);
+    menu(&mut h, "r-03.tiff", "Delete 2 frames…");
+    assert_eq!(h.state().delete, [1, 2]);
+    h.state_mut().delete.clear();
+    h.run_steps(2);
+    menu(&mut h, "r-01.tiff", "Select all");
+    assert_eq!(h.state().selection().len(), 4);
+    // Another roll: nothing selected, nothing left of the selection.
+    h.key_press_modifiers(Modifiers::SHIFT, Key::End);
+    h.run_steps(2);
+    assert!(h.state().reach.is_some());
+    let ctx = h.ctx.clone();
+    h.state_mut().open(&ctx, &d);
+    assert!(h.state().selection().is_empty() && h.state().reach.is_none());
+    settle(&mut h);
+}
+
+/// What changes the active frame's own settings changes the others'
+/// selected: a section reset, the ring, the pipette, the signature; never
+/// where their pictures are.
+#[test]
+fn every_way_to_set_the_selected_frames() {
+    let d = synthetic_roll("group-ways", 3);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 2600.0));
+    settle(&mut h);
+    let own = |h: &Harness<'_, App>, n: u32, k: &str| h.state().settings.frames.get(&n).and_then(|t| t.get(k)).cloned();
+    let float = |v: f64| Some(toml::Value::Float(v));
+    for (n, angle) in [(1, 1.0), (2, 2.0)] {
+        h.state_mut().set(Some(n), "angle", float(angle));
+        h.state_mut().set(Some(n), "mirror", Some(toml::Value::Boolean(true)));
+    }
+    h.state_mut().changed(None);
+    h.state_mut().select(0);
+    h.state_mut().extend_to(1);
+    h.state_mut().panel.target = Target::Frame;
+    settle(&mut h);
+    // The active frame's angle goes with its section, frame 2's stays.
+    h.get_by_label("reset Geometry").click();
+    h.run_steps(2);
+    assert_eq!((own(&h, 1, "angle"), own(&h, 1, "mirror")), (None, None));
+    assert_eq!((own(&h, 2, "angle"), own(&h, 2, "mirror")), (float(2.0), None));
+    // Neither does the active setting's reset take it.
+    h.state_mut().set(Some(1), "angle", float(1.0));
+    h.state_mut().panel.active = "angle";
+    h.state_mut().reset_active();
+    assert_eq!((own(&h, 1, "angle"), own(&h, 2, "angle")), (None, float(2.0)));
+    settle(&mut h);
+    // Set back on the active frame, which had none: on the other too.
+    h.state_mut().set(Some(2), "contrast", float(0.3));
+    let before = h.state().settings.frames.get(&1).cloned().unwrap_or_default();
+    let changed = h.state_mut().spread(0, &before, Some("contrast"));
+    assert_eq!((changed, own(&h, 2, "contrast")), (work::Which::Frames([0, 1].into()), None));
+    // The ring and the pipette, in the frame view.
+    h.state_mut().open_view();
+    settle(&mut h);
+    h.get_by_label("Ring").click();
+    ring_rendered(&mut h);
+    h.state_mut().view.ring.mode = ring::Mode::Tone;
+    ring_rendered(&mut h);
+    h.get_by_label_contains("Darker, more contrast").click();
+    h.run_steps(3);
+    assert!(own(&h, 1, "exposure").is_some() && own(&h, 1, "contrast").is_some());
+    assert_eq!((own(&h, 2, "exposure"), own(&h, 2, "contrast")), (own(&h, 1, "exposure"), own(&h, 1, "contrast")));
+    assert!(h.state().toast.as_ref().unwrap().0.starts_with("frames 1, 2: "));
+    ring_rendered(&mut h);
+    h.get_by_label("Ring").click();
+    settle(&mut h);
+    let pick = views::Pick { end: 0, frame: Some(1) };
+    h.state_mut().pick_at(0, work::Orient::default(), (0.5, 0.5), pick);
+    assert!(own(&h, 1, "black-point").is_some() && own(&h, 2, "black-point") == own(&h, 1, "black-point"));
+    settle(&mut h);
+    // The signature.
+    let mut recipes = h.state().recipes.clone();
+    recipes.list[0].signature = Some("signature".into());
+    h.state_mut().recipes = recipes;
+    h.get_by_label("Export").click();
+    h.run_steps(3);
+    h.get(By::new().role(Role::ComboBox).label("2 frames")).click();
+    h.run_steps(3);
+    h.get_by_label("not signed").click();
+    h.run_steps(3);
+    let none = Some(toml::Value::String("none".into()));
+    assert_eq!((own(&h, 1, "signature"), own(&h, 2, "signature"), own(&h, 3, "signature")), (none.clone(), none, None));
+    // Frame 3, not selected, was left alone all along.
+    assert!(!h.state().settings.frames.contains_key(&3));
+}
+
+/// Only the frames changed are measured again; a render stopped by a newer
+/// one has its frames rendered by it.
+#[test]
+fn only_what_changed_is_done_again() {
+    let d = synthetic_roll("which", 4);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let measured = |h: &Harness<'_, App>| h.state().frames.iter().map(|f| f.measured.clone().unwrap()).collect::<Vec<_>>();
+    let before = measured(&h);
+    for n in [1, 3] {
+        h.state_mut().set(Some(n), "deskew", Some(toml::Value::String("none".into())));
+    }
+    h.state_mut().setting_changed_in("deskew", work::Which::Frames([0, 2].into()));
+    settle(&mut h);
+    let same: Vec<bool> = before.iter().zip(measured(&h)).map(|(a, b)| std::sync::Arc::ptr_eq(a, &b)).collect();
+    assert_eq!(same, [false, true, false, true]);
+    // Frame 1's render under way when frame 2 changes.
+    let before: Vec<u64> = h.state().frames.iter().map(|f| f.shown).collect();
+    assert_eq!(h.state().work.launched, None);
+    h.state_mut().work.launched = Some(work::Which::from(Some(0)));
+    h.state_mut().changed(Some(1));
+    settle(&mut h);
+    let again: Vec<bool> = h.state().frames.iter().zip(&before).map(|(f, b)| f.shown > *b).collect();
+    assert_eq!((again, h.state().work.launched.clone()), (vec![true, true, false, false], None));
+    // All of them with any: all.
+    let mut which = Some(work::Which::from(Some(1)));
+    work::Which::All.added_to(&mut which);
+    assert_eq!(which, Some(work::Which::All));
+}
+
+/// The selected frames exported: their files alone written, the folders not
+/// emptied, the contact sheet left; the top bar's button still the roll's.
+#[test]
+fn the_selection_exported() {
+    let d = synthetic_roll("export-part", 3);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1400.0));
+    settle(&mut h);
+    h.state_mut().set(None, "contact-sheet", Some(toml::Value::Boolean(true)));
+    // A frame with settings of its own.
+    h.state_mut().set(Some(2), "contrast", Some(toml::Value::Float(0.3)));
+    h.state_mut().changed(None);
+    settle(&mut h);
+    let done = |h: &mut Harness<'_, App>| {
+        wait(h, "the export", |a| a.export.as_ref().is_some_and(|e| e.done.is_some()));
+        assert_eq!(h.state().export.as_ref().unwrap().done, Some(Ok(())));
+        h.run_steps(2);
+    };
+    h.get_by_label("Export positives").click();
+    done(&mut h);
+    let name = d.file_name().unwrap().to_string_lossy().into_owned();
+    let file = |n: u32| d.join(format!("tiff/{name}-0{n}.tiff"));
+    let whole = std::fs::read(file(2)).unwrap();
+    let sheet = d.join(format!("{name}-contact.pdf"));
+    // Marks, to see what is written again.
+    for p in [&file(1), &file(2), &file(3), &sheet, &d.join("tiff/other.tiff")] {
+        std::fs::write(p, b"x").unwrap();
+    }
+    h.get_by_label("Export").click();
+    h.state_mut().select(1);
+    h.run_steps(2);
+    h.get_by_label("Selection (1)").click();
+    h.run_steps(2);
+    h.get_by_label_contains(&sep(&format!("tiff/{name}-02.tiff…")));
+    assert!(h.query_by_label_contains("-contact.pdf").is_none());
+    h.get_by_label("Export frame 2").click();
+    h.run_steps(1);
+    assert!(h.state().replace.is_none());
+    done(&mut h);
+    let marked = |p: &std::path::Path| std::fs::read(p).unwrap() == b"x";
+    assert_eq!(std::fs::read(file(2)).unwrap(), whole);
+    assert!(marked(&file(1)) && marked(&file(3)) && marked(&sheet) && marked(&d.join("tiff/other.tiff")));
+    // Two, from the bar over the light table.
+    h.state_mut().select_all();
+    h.state_mut().click(1, selection::Click::Toggle);
+    h.run_steps(2);
+    h.get_by_label("Export the 2 selected frames");
+    h.get_by_label("Export selection").click();
+    h.run_steps(1);
+    done(&mut h);
+    assert!(!marked(&file(1)) && !marked(&file(3)) && marked(&sheet));
+    // The whole roll's still asks.
+    h.get_by_label("Export positives").click();
+    h.run_steps(4);
+    assert!(h.state().replace.is_some());
 }
 
 /// The roll's exposure: auto unticked (the value kept), ticked again,

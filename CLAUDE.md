@@ -487,7 +487,8 @@ a library (the GUI is to use it too).
   `PLENKA_GPU=0`; `state()` shown there and in the Performance window.
 - **`app/`:** `mod.rs` (the `App`, `open`, the top bar; its state in
   parts: `saving`, `work`, `panel`, `recipes_window`), `messages.rs`
-  (`Work`: generations, channel, `Viewer`, what is stale; `measure`,
+  (`Work`: generations, channel, `Viewer`, what is stale
+  (`work::Which`: all the frames, or some); `measure`,
   `receive`, one method per message, `scanned`, `render_stale`;
   `recompute`, the top bar's **Recompute**: new scans added, every frame
   measured again; `stop_work`, the top bar's **Stop** and Escape on the
@@ -520,7 +521,11 @@ a library (the GUI is to use it too).
   the top bar until **Dismiss**; the report (`App::log`) is a window
   (`report_window`), opened from the "?" menu, the banner or a failed
   export's link;
-  `delete.rs` (a frame deleted after a `Modal`: `files::frame_files` sent
+  `selection.rs` (`selected`, the active frame, and `also`, those selected
+  with it: `selection()`; clicks as `Click`, the bar over the light table;
+  `spread` gives the others what changed in the active frame's own
+  settings, but `picture` and `angle`; a new action on a frame takes
+  `selection()`), `delete.rs` (frames deleted after a `Modal`: `files::frame_files` sent
   to the system's trash by the `trash` crate, plain removal under
   `cfg(test)`; its `[frames.N]` dropped from both files
   (`RollFile::remove_frame`), a snapshot first; refused while
@@ -535,7 +540,10 @@ a library (the GUI is to use it too).
   number's step in `Kind::Number`, for the keys and the wheel,
   `wheel_over`; `stepped_keys` for [ ]), `export.rs` (the Export tab:
   names, a box per recipe, the `export` key, the contact sheet, where the
-  files go, `export_button`, `ask_export` for Ctrl+E), `histogram.rs`
+  files go, `export_button`, `ask_export` for Ctrl+E, always the whole
+  roll; `ask_export_selection`: every frame given to `convert_roll`, those
+  not selected without `outputs`, analysed but not rendered; no folder
+  emptied, no contact sheet), `histogram.rs`
   (`Histogram` of a frame's preview, RGB and luminance, clipping; at the
   top of the side panel, the roll's mean when no frame is selected, H
   hides it), `recipes.rs` (the recipes' window: added, duplicated, removed,

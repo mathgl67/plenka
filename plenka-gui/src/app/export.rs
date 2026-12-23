@@ -22,6 +22,11 @@ pub(super) const PAGES: [(&str, &str); 3] = [("auto", "auto"), ("portrait", "por
 /// The names' column, points.
 const NAMES: f32 = 96.0;
 
+/// What an export of the selection does.
+pub(super) fn part_hint() -> &'static str {
+    tr!("The positives of the selected frames only, as in an export of the whole roll: their files replaced, the others and the contact sheet left as they are")
+}
+
 impl App {
     /// The Export tab.
     pub(super) fn export_panel(&mut self, ui: &mut egui::Ui) {
@@ -50,6 +55,13 @@ impl App {
             self.set(None, key, v);
             self.resolve();
         }
+        ui.add_space(8.0);
+        widgets::heading(ui, tr!("Frames"));
+        let selected = self.selection();
+        self.export_part &= !selected.is_empty();
+        let whole = widgets::Segment::new(false, tr!("Whole roll")).hover(tr!("Every frame, the folders emptied first (Ctrl+E)"));
+        let part = widgets::Segment::new(true, tr!("Selection ({})", selected.len())).hover(part_hint()).enabled(!selected.is_empty());
+        widgets::segmented(ui, &mut self.export_part, &[whole, part], true);
         ui.add_space(8.0);
         widgets::heading(ui, tr!("Files"));
         self.export_files(ui, &roll);
@@ -189,9 +201,10 @@ impl App {
         set
     }
 
-    /// Where the export writes: each recipe's first file, the contact
-    /// sheet; or why it cannot.
+    /// Where the export writes: each recipe's first file (of the frames
+    /// exported), the contact sheet; or why it cannot.
     fn export_files(&self, ui: &mut egui::Ui, roll: &ConvertArgs) {
+        let first = self.selection().first().copied().filter(|_| self.export_part).unwrap_or(0);
         if let Some(dir) = &self.dir {
             // The name being typed, or the one set; each recipe's first file.
             let typed = self.panel.texts.get(&text_key(None, "name")).filter(|t| !t.trim().is_empty()).map(|t| plenka_roll::files::parse_name(t.trim()).map(|_| ()));
@@ -200,8 +213,8 @@ impl App {
                     notice::error(ui, e);
                 }
                 (_, Ok(outputs)) => {
-                    let mut lines: Vec<String> = outputs.first().into_iter().flatten().map(|o| o.path.strip_prefix(dir).unwrap_or(&o.path).display().to_string()).map(|p| format!("{p}…")).collect();
-                    if let Some(c) = self.export_args().and_then(|a| a.contact).filter(|_| roll.contact_sheet) {
+                    let mut lines: Vec<String> = outputs.get(first).into_iter().flatten().map(|o| o.path.strip_prefix(dir).unwrap_or(&o.path).display().to_string()).map(|p| format!("{p}…")).collect();
+                    if let Some(c) = self.export_args().and_then(|a| a.contact).filter(|_| roll.contact_sheet && !self.export_part) {
                         lines.push(c.strip_prefix(dir).unwrap_or(&c).display().to_string());
                     }
                     lines.insert(0, tr!("Into {}:", format!("{}{}", dir.display(), std::path::MAIN_SEPARATOR)));
@@ -216,23 +229,37 @@ impl App {
         self.dir.is_some() && self.resolved.is_ok() && !self.frames.is_empty() && self.export_outputs().is_ok()
     }
 
-    /// The export asked (the button, Ctrl+E): started, or the folders to
+    /// Whether an export can start: the roll ready, none under way.
+    pub(super) fn can_export(&self) -> bool {
+        self.export_ready() && self.export.as_ref().is_none_or(|e| e.done.is_some())
+    }
+
+    /// The export of the selected frames asked: nothing emptied, so nothing
+    /// to ask about.
+    pub(super) fn ask_export_selection(&mut self, ctx: &egui::Context) {
+        let part = self.selection();
+        if !part.is_empty() && self.can_export() {
+            self.start_export(ctx, Vec::new(), Some(&part));
+        }
+    }
+
+    /// The export of the whole roll asked (the button, Ctrl+E): started, or the folders to
     /// empty first asked about.
     pub(super) fn ask_export(&mut self, ctx: &egui::Context) {
-        if !self.export_ready() || self.export.as_ref().is_some_and(|e| e.done.is_none()) {
+        if !self.can_export() {
             return;
         }
         let folders = self.export_folders();
         if folders.is_empty() {
-            self.start_export(ctx, folders);
+            self.start_export(ctx, folders, None);
         } else {
             self.replace = Some(folders);
         }
     }
 
     /// The export's button, or its progress and Stop while it runs, then
-    /// how it went. `wide`: the tab's, across it (the top bar's is
-    /// "Export positives").
+    /// how it went. `wide`: the tab's, across it, for the frames it says
+    /// (the top bar's is "Export positives", always the whole roll's).
     pub(super) fn export_button(&mut self, ui: &mut egui::Ui, wide: bool) {
         match &self.export {
             Some(e) if e.done.is_none() => {
@@ -247,10 +274,18 @@ impl App {
             }
             _ => {
                 let ready = self.export_ready();
-                let text = if wide { tr!("Export {} frames (Ctrl+E)", self.frames.len()) } else { tr!("Export positives").to_string() };
-                let hover = tr!("Write the positives by the roll's recipes, each into its folder, with the roll's information");
+                let part = (wide && self.export_part).then(|| self.selection());
+                let text = match part.as_deref() {
+                    Some(&[i]) => tr!("Export frame {}", self.frames[i].number),
+                    Some(part) => tr!("Export the {} selected frames", part.len()),
+                    None if wide => tr!("Export {} frames (Ctrl+E)", self.frames.len()),
+                    None => tr!("Export positives").to_string(),
+                };
+                let hover = if part.is_some() { part_hint() } else { tr!("Write the positives by the roll's recipes, each into its folder, with the roll's information") };
                 let clicked = widgets::primary_button(ui, ready, &text, wide).on_hover_text(hover).clicked();
-                if clicked {
+                if clicked && part.is_some() {
+                    self.ask_export_selection(ui.ctx());
+                } else if clicked {
                     self.ask_export(ui.ctx());
                 }
                 match self.export.as_ref().and_then(|e| e.done.as_ref()) {

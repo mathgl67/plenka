@@ -11,6 +11,7 @@
 
 use crate::i18n::{t, tr};
 use super::settings_panel::{label_of, stepped, FINE};
+use crate::work::Which;
 use super::{value_text, App, Screen, Tab, Target};
 
 /// The key to the Information tab and back.
@@ -45,11 +46,11 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("Home End", "first, last frame"),
             ("Enter", "the frame large; Escape: back to the light table"),
             ("Ctrl+L", "the light table, from any screen, even while typing"),
-            ("R, Shift+R", "turn the frame right, left"),
-            ("M", "mirror the frame, or back"),
-            ("Ctrl+Shift+R", "the frame back to the roll's settings"),
-            ("Delete", "delete the frame: its scan to the trash, after asking"),
-            ("Ctrl+C, Ctrl+V", "copy the frame's own settings, paste them on another"),
+            ("R, Shift+R", "turn the selected frames right, left"),
+            ("M", "mirror the selected frames, or back"),
+            ("Ctrl+Shift+R", "the selected frames back to the roll's settings"),
+            ("Delete", "delete the selected frames: their scans to the trash, after asking"),
+            ("Ctrl+C, Ctrl+V", "copy the frame's own settings, paste them on the selected frames"),
             ("right click", "the same on a frame of the light table"),
             ("+ -, Ctrl+wheel", "larger or smaller frames on the light table"),
         ],
@@ -73,12 +74,20 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
+        "Selection",
+        &[
+            ("Ctrl+A", "select all the frames; Escape: only one"),
+            ("Ctrl+click, Shift+click", "add or remove a frame; all those up to it"),
+            ("Shift+arrows", "extend the selection (also Home, End)"),
+        ],
+    ),
+    (
         "Scanning",
         &[
             ("Ctrl+P", "preview the holder, for the next batch, from any screen"),
             ("Ctrl+Enter", "scan the frames of the preview; the roll comes back with the first one"),
             ("Ctrl+Shift+P", "the Performance window: how long the work takes"),
-            ("Escape", "on the light table: stop the measuring and the renders under way"),
+            ("Escape", "on the light table: stop the work under way, else only one frame selected"),
         ],
     ),
     (
@@ -171,7 +180,7 @@ impl App {
         if self.help && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.help = false;
         }
-        if ctx.any_popup_open() {
+        if self.popup_open {
             return;
         }
         self.scan_keys(ctx);
@@ -190,7 +199,12 @@ impl App {
         if !self.view.open && self.working() && ctx.memory(|m| m.top_modal_layer().is_none()) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.stop_work();
         }
+        if !self.view.open && !self.also.is_empty() && ctx.memory(|m| m.top_modal_layer().is_none()) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            self.also.clear();
+            self.reach = None;
+        }
         self.panel_keys(ctx);
+        self.selection_keys(ctx);
         self.frame_keys(ctx);
         self.setting_keys(ctx);
         self.clipboard(ctx);
@@ -240,6 +254,39 @@ impl App {
         }
     }
 
+    /// The selection: Ctrl+A every frame; Shift with the arrows (Up and Down
+    /// on the light table), Home, End, from the active frame to there.
+    /// Before the keys alone, which would also match with Shift.
+    fn selection_keys(&mut self, ctx: &egui::Context) {
+        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::A)) {
+            self.select_all();
+        }
+        let last = self.frames.len() - 1;
+        let columns = if self.view.open { 0 } else { self.columns };
+        let at = self.reach.or(self.selected).unwrap_or(0).min(last);
+        let to = ctx.input_mut(|i| {
+            let mut key = |k| i.count_and_consume_key(Modifiers::SHIFT, k);
+            let (left, right) = (key(Key::ArrowLeft), key(Key::ArrowRight));
+            let (home, end) = (key(Key::Home), key(Key::End));
+            let (up, down) = if columns > 0 { (key(Key::ArrowUp), key(Key::ArrowDown)) } else { (0, 0) };
+            if home > 0 {
+                Some(0)
+            } else if end > 0 {
+                Some(last)
+            } else if left + right > 0 {
+                Some((at + right).saturating_sub(left).min(last))
+            } else if up + down > 0 {
+                Some(row_moved(at, down as isize - up as isize, columns, last))
+            } else {
+                None
+            }
+        });
+        if let Some(to) = to {
+            self.extend_to(to);
+            self.reveal = true;
+        }
+    }
+
     /// Through the frames: arrows (Up and Down a row of the light table),
     /// Home, End; Enter shows the frame large; R turns it.
     fn frame_keys(&mut self, ctx: &egui::Context) {
@@ -280,30 +327,26 @@ impl App {
         if enter && self.selected.is_some() && !self.view.open {
             self.open_view();
         }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Delete))
-            && let Some(i) = self.selected
-        {
+        let all = self.selection();
+        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Delete)) && !all.is_empty() {
             if self.files_busy() {
                 self.say(tr!("not while frames are measured, exported or scanned").into());
             } else {
-                self.delete = Some(i);
+                self.delete = all.clone();
             }
         }
         let reset = ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::R));
         let (left_turn, right_turn) = ctx.input_mut(|i| (i.consume_key(Modifiers::SHIFT, Key::R), i.consume_key(Modifiers::NONE, Key::R)));
         let mirror = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::M));
-        if let Some(i) = self.selected {
-            if reset {
-                self.reset_frame(i);
-                self.say(tr!("frame {}: the roll's settings", self.frames[i].number));
-            } else if left_turn {
-                self.turn(i, -1);
-            } else if right_turn {
-                self.turn(i, 1);
-            }
-            if mirror {
-                self.mirror(i);
-            }
+        if reset {
+            self.reset_frames(&all);
+        } else if left_turn {
+            self.turn_frames(&all, -1);
+        } else if right_turn {
+            self.turn_frames(&all, 1);
+        }
+        if mirror {
+            self.mirror_frames(&all);
         }
     }
 
@@ -324,14 +367,43 @@ impl App {
         }
     }
 
-    /// Frame `i` mirrored, or back: its own.
-    fn mirror(&mut self, i: usize) {
-        let Ok(res) = &self.resolved else { return };
-        let n = self.frames[i].number;
-        let now = res.frames.get(&n).unwrap_or(&res.roll).mirror;
-        self.set(Some(n), "mirror", Some(toml::Value::Boolean(!now)));
-        self.setting_changed("mirror", Some(i));
-        self.say(if now { tr!("frame {} not mirrored", n) } else { tr!("frame {} mirrored", n) });
+    /// Frames `of` mirrored, or back, as the active one turns out: their own.
+    pub(super) fn mirror_frames(&mut self, of: &[usize]) {
+        let (Ok(res), Some(&first)) = (&self.resolved, of.first()) else { return };
+        let active = self.selected.filter(|i| of.contains(i)).unwrap_or(first);
+        let now = res.frames.get(&self.frames[active].number).unwrap_or(&res.roll).mirror;
+        for &i in of {
+            self.set(Some(self.frames[i].number), "mirror", Some(toml::Value::Boolean(!now)));
+        }
+        self.setting_changed_in("mirror", Which::Frames(of.iter().copied().collect()));
+        self.say(match (of, now) {
+            (&[i], true) => tr!("frame {} not mirrored", self.frames[i].number),
+            (&[i], false) => tr!("frame {} mirrored", self.frames[i].number),
+            (_, true) => tr!("{} frames not mirrored", of.len()),
+            (_, false) => tr!("{} frames mirrored", of.len()),
+        });
+    }
+
+    /// Frames `of` turned as [`App::turn`] does, each from its own rotation.
+    pub(super) fn turn_frames(&mut self, of: &[usize], quarters: i32) {
+        for &i in of {
+            self.turn(i, quarters);
+        }
+        if of.len() > 1 {
+            self.say(if quarters < 0 { tr!("{} frames turned left", of.len()) } else { tr!("{} frames turned right", of.len()) });
+        }
+    }
+
+    /// Frames `of` back to the roll's settings.
+    pub(super) fn reset_frames(&mut self, of: &[usize]) {
+        for &i in of {
+            self.reset_frame(i);
+        }
+        match of {
+            [] => {}
+            &[i] => self.say(tr!("frame {}: the roll's settings", self.frames[i].number)),
+            _ => self.say(tr!("{} frames: the roll's settings", of.len())),
+        }
     }
 
     /// The active setting chosen (its letter) and moved (Page Up, Page
@@ -368,7 +440,10 @@ impl App {
             self.panel.target = if self.panel.target == Target::Roll { Target::Frame } else { Target::Roll };
             self.say(match self.panel.target {
                 Target::Roll => tr!("the whole roll's settings").to_string(),
-                Target::Frame => tr!("frame {}'s own settings", self.frames[self.selected.unwrap_or_default()].number),
+                Target::Frame => match &self.selection()[..] {
+                    &[i] => tr!("frame {}'s own settings", self.frames[i].number),
+                    all => tr!("the {} selected frames' own settings", all.len()),
+                },
             });
         }
         let steps = ctx.input_mut(|i| {
@@ -384,10 +459,13 @@ impl App {
     /// Move setting `key` `steps` steps, for the target, and say so.
     pub(super) fn nudge(&mut self, key: &'static str, steps: f32) {
         let frame = self.selected.filter(|_| self.panel.target == Target::Frame);
+        let before = frame.and_then(|i| self.settings.frames.get(&self.frames[i].number)).cloned().unwrap_or_default();
         let Some(v) = self.step_setting(frame, key, steps) else { return };
-        self.setting_changed(key, frame);
+        let changed = frame.map_or(Which::All, |i| self.spread(i, &before, Some(key)));
+        self.setting_changed_in(key, changed);
         let v = super::round(v);
         self.say(match frame {
+            Some(_) if !self.also.is_empty() => tr!("{} {} ({} frames)", label_of(key), v, self.selection().len()),
             Some(i) => tr!("{} {} (frame {})", label_of(key), v, self.frames[i].number),
             None => format!("{} {v}", label_of(key)),
         });
@@ -412,7 +490,7 @@ impl App {
     }
 
     /// Ctrl+C copies the selected frame's own settings (as text, also for
-    /// plenka.toml), Ctrl+V pastes settings on it.
+    /// plenka.toml), Ctrl+V pastes settings on those selected.
     fn clipboard(&mut self, ctx: &egui::Context) {
         let Some(i) = self.selected else { return };
         let (copy, paste) = ctx.input(|inp| {
@@ -427,7 +505,7 @@ impl App {
             self.copy_frame(ctx, i);
         }
         if let Some(text) = paste {
-            self.paste_frame(i, &text);
+            self.paste_frames(&text);
         }
     }
 
@@ -438,10 +516,14 @@ impl App {
         ctx.copy_text(text);
     }
 
-    pub(super) fn paste_frame(&mut self, i: usize, text: &str) {
-        let n = self.frames[i].number;
-        match self.paste_frame_settings(i, text) {
-            Ok(()) => self.say(tr!("settings pasted on frame {}", n)),
+    /// The settings in `text` pasted on the selected frames.
+    fn paste_frames(&mut self, text: &str) {
+        let all = self.selection();
+        match all.iter().try_for_each(|&i| self.paste_frame_settings(i, text)) {
+            Ok(()) => self.say(match all[..] {
+                [i] => tr!("settings pasted on frame {}", self.frames[i].number),
+                _ => tr!("settings pasted on {} frames", all.len()),
+            }),
             Err(e) => {
                 self.fail(format!("paste: {e}"));
                 self.say(tr!("not pasted: {}", e));
@@ -475,7 +557,7 @@ impl App {
         let window = egui::Window::new(tr!("Keyboard and mouse")).id(egui::Id::unique("help")).open(&mut open).collapsible(false).resizable(false);
         window.anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 60.0)).show(ctx, |ui| {
             ui.horizontal_top(|ui| {
-                for (k, half) in HELP.chunks(2).enumerate() {
+                for (k, half) in [&HELP[..2], &HELP[2..]].into_iter().enumerate() {
                     if k > 0 {
                         ui.add_space(24.0);
                     }

@@ -6,7 +6,7 @@
 
 use super::{App, Frame, Screen};
 use crate::scan::Scanned;
-use crate::work::{self, Item, Msg, ToApp};
+use crate::work::{self, Item, Msg, ToApp, Which};
 use eframe::egui;
 use plenka_roll::convert::{AnalysisCache, Dirt, Known, Measured, Proxy, RollAnalysis, RollFrame};
 use plenka_roll::settings_file::{SettingsFile, FILE_NAME};
@@ -35,13 +35,16 @@ pub(super) struct Work {
     /// The measuring under way: older results are dropped.
     pub(super) measure_round: u64,
     /// Frames to measure again once the pointer is released (a setting the
-    /// measurement depends on changed): all of them, or one frame's.
-    pub(super) remeasure: Option<Option<usize>>,
+    /// measurement depends on changed).
+    pub(super) remeasure: Option<Which>,
     /// The measuring waiting is for a crop alone: what the frames' lean
     /// and borders were stays (`Measured::known`).
     pub(super) recrop: bool,
-    /// Previews to render again: all of them, or one frame's.
-    pub(super) stale: Option<Option<usize>>,
+    /// Previews to render again.
+    pub(super) stale: Option<Which>,
+    /// Those of the render under way (the deferred one too): rendered by the
+    /// next one, which stops it.
+    pub(super) launched: Option<Which>,
     /// The other frames' previews, left while the frame view is open.
     pub(super) deferred: bool,
     /// The last change (or the frame view opened), until what shows it is
@@ -83,6 +86,7 @@ impl Work {
             remeasure: None,
             recrop: false,
             stale: None,
+            launched: None,
             deferred: false,
             waiting: None,
         }
@@ -104,17 +108,17 @@ impl App {
         ToApp { tx: self.work.tx.clone(), ctx: ctx.clone(), cancel }
     }
 
-    /// Measure the frames again (`only`: that one, besides those still to
+    /// Measure the frames again (`only`: those, besides those still to
     /// measure), for settings the measurement depends on (crop, deskew,
     /// infrared cleaning, black level). Their previews stay until the new
     /// ones come.
-    pub(super) fn measure(&mut self, ctx: &egui::Context, only: Option<usize>) {
+    pub(super) fn measure(&mut self, ctx: &egui::Context, only: Which) {
         self.measure_again(ctx, only, false);
     }
 
     /// [`App::measure`]; `recrop`: only the crop changed, the frames'
     /// lean and borders are given back as they were found.
-    pub(super) fn measure_again(&mut self, ctx: &egui::Context, only: Option<usize>, recrop: bool) {
+    pub(super) fn measure_again(&mut self, ctx: &egui::Context, only: Which, recrop: bool) {
         let Ok(res) = &self.resolved else { return };
         let roll = res.roll.clone();
         self.work.measure_cancel.store(true, Ordering::Relaxed);
@@ -124,7 +128,7 @@ impl App {
             .roll_frames()
             .into_iter()
             .enumerate()
-            .filter(|(i, _)| only.is_none_or(|j| j == *i) || (self.frames[*i].measured.is_none() && self.frames[*i].error.is_none()) || self.frames[*i].remeasuring || self.frames[*i].stopped)
+            .filter(|(i, _)| only.has(*i) || (self.frames[*i].measured.is_none() && self.frames[*i].error.is_none()) || self.frames[*i].remeasuring || self.frames[*i].stopped)
             .map(|(i, f)| (i, f, self.frames[i].measured.as_ref().filter(|_| recrop).map(|m| m.known())))
             .collect();
         // A crop changed: the frames stay shown, and their tools usable,
@@ -192,7 +196,7 @@ impl App {
         if !self.busy() {
             return;
         }
-        (self.work.stale, self.work.deferred) = (None, false);
+        (self.work.stale, self.work.launched, self.work.deferred) = (None, None, false);
         let current = self.work.generation.load(Ordering::Relaxed);
         // The renders under way stop: a newer generation, counted as done,
         // on the same analysis when it was there.
@@ -257,6 +261,7 @@ impl App {
                 Msg::Rendered { generation } => {
                     if generation == self.work.generation.load(Ordering::Relaxed) {
                         self.work.rendered = generation;
+                        self.work.launched = None;
                         self.previews_shown(generation);
                     }
                 }
@@ -312,7 +317,7 @@ impl App {
             }
         }
         if self.measuring() == 0 {
-            self.work.stale = Some(None);
+            self.work.stale = Some(Which::All);
         }
     }
 
@@ -442,7 +447,7 @@ impl App {
                 self.log.push(format!("{}: {}", s.dir.join(FILE_NAME).display(), what.join(", ")));
                 self.save();
                 self.resolve();
-                self.work.remeasure = Some(None);
+                self.work.remeasure = Some(Which::All);
                 self.work.recrop = false;
             }
             self.add_frame(ctx, &s.path);
@@ -498,24 +503,31 @@ impl App {
     /// filmstrip's) once the frame view has its render.
     pub(super) fn render_stale(&mut self, ctx: &egui::Context) {
         if !self.view.open && std::mem::take(&mut self.work.deferred) {
-            self.work.stale = Some(None);
+            self.work.stale = Some(Which::All);
         }
         if self.work.deferred && self.view_idle(ctx) {
             // On the same analysis: the frame view's render stays good.
             self.work.deferred = false;
             let generation = self.work.generation.load(Ordering::Relaxed);
-            self.launch_render(ctx, None, generation);
+            self.launch_render(ctx, Which::All, generation);
             return;
         }
-        let (Some(mut only), 0, Ok(_)) = (self.work.stale, self.measuring(), &self.resolved) else { return };
+        if self.measuring() > 0 || self.resolved.is_err() {
+            return;
+        }
+        let Some(mut only) = self.work.stale.take() else { return };
+        // A render still under way is stopped by this one, which does its
+        // frames too.
+        if let Some(launched) = self.work.launched.take() {
+            only = only.and(launched);
+        }
         if self.view.open
             && let Some(i) = self.selected
-            && only != Some(i)
+            && only != Which::from(Some(i))
         {
             self.work.deferred = true;
-            only = Some(i);
+            only = Which::from(Some(i));
         }
-        self.work.stale = None;
         let generation = self.work.generation.fetch_add(1, Ordering::Relaxed) + 1;
         if let Some(w) = self.work.waiting.as_mut().filter(|w| w.generation.is_none()) {
             w.generation = Some(generation);
@@ -565,8 +577,9 @@ impl App {
             && self.detail_wanted(ctx).is_none()
     }
 
-    /// Render the previews (`only` that frame's) of `generation`.
-    fn launch_render(&mut self, ctx: &egui::Context, only: Option<usize>, generation: u64) {
+    /// Render the previews of the frames `only`, of `generation`.
+    fn launch_render(&mut self, ctx: &egui::Context, only: Which, generation: u64) {
+        self.work.launched = Some(only.clone());
         let Ok(res) = &self.resolved else { return };
         let frames = self.roll_frames();
         let items: Vec<Item> = self
@@ -600,6 +613,8 @@ impl App {
             // In the roll's order: the indices change.
             self.frames.sort_by(|a, b| (a.number, &a.path).cmp(&(b.number, &b.path)));
             self.selected = None;
+            self.also.clear();
+            self.reach = None;
             self.view = FrameView::default();
             self.visible.clear();
             self.log.push(format!("{}: {added} new frames", dir.display()));
@@ -608,6 +623,6 @@ impl App {
         self.work.viewer.forget();
         self.work.remeasure = None;
         self.work.recrop = false;
-        self.measure(ctx, None);
+        self.measure(ctx, Which::All);
     }
 }

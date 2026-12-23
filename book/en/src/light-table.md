@@ -12,11 +12,13 @@ are rendered first.
 
 - Click a frame to select it; double-click it (or <kbd>Enter</kbd>) for
   the [frame view](frame-view.md).
+- [Select several](#several-frames-at-once) to turn, reset, set, export or
+  delete them at once.
 - Right-click a frame to turn it, copy or paste its settings, reset them,
-  or delete the frame.
+  export it, or delete it.
 - **Delete frame…** (right click, or <kbd>Delete</kbd> on the selected
-  frame) removes a frame from the roll, after asking: its scan and its
-  infrared pass go to the system's trash, its own settings and its
+  frames) removes frames from the roll, after asking: their scans and
+  infrared passes go to the system's trash, their own settings and
   information are removed (the roll's [history](history.md#earlier-versions)
   keeps them). The positives already exported stay. Not while frames are
   measured, exported or scanned.
@@ -34,6 +36,34 @@ are rendered first.
   median: out of focus, moved, or a picture with little detail (sky, a
   plain wall). Look at it at 100%. Its score is in its hover text and its
   settings; it compares the frames of one roll only.
+
+## Several frames at once
+
+| To select | |
+|---|---|
+| one frame more, or one less | <kbd>Ctrl</kbd>+click |
+| all those up to a frame | <kbd>Shift</kbd>+click, or <kbd>Shift</kbd> with the arrows, <kbd>Home</kbd> or <kbd>End</kbd> |
+| every frame | **Select all**, or <kbd>Ctrl</kbd>+<kbd>A</kbd> |
+| the others, or those with settings of their own, dusty, soft | the **Select** menu |
+| only one again | click it, or <kbd>Escape</kbd> |
+
+The filmstrip under the [frame view](frame-view.md) selects the same way.
+The frame with the thicker edge is the active one: the histogram, the
+values in the panel and the frame view are its own.
+
+The bar over the light table, a right click on a selected frame and the
+keys then act on all of them:
+
+- **Turn left**, **Turn right**: each from its own rotation; **Mirror**:
+  all alike;
+- **Reset settings**: back to the roll's, pictures drawn by hand kept;
+- **Export selection**: [their positives only](export.md#some-frames-only);
+- **Delete…**: asked once for all of them.
+
+In the panel, **N frames** takes the place of **Frame N**: a setting you
+change gets the same value on each of them. The crop and its angle stay
+the active frame's. <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes the change on all
+of them.
 
 ## The roll's settings and a frame's own
 
@@ -98,8 +128,9 @@ level measures the frames again, once the mouse button is released.
 ## Copying settings
 
 <kbd>Ctrl</kbd>+<kbd>C</kbd> copies the selected frame's own settings,
-<kbd>Ctrl</kbd>+<kbd>V</kbd> pastes them on another frame (a picture drawn
-by hand is not copied). The copy is the frame's `plenka.toml` text, so it
+<kbd>Ctrl</kbd>+<kbd>V</kbd> pastes them on the frames selected (a picture
+drawn by hand is not copied). To give several frames the settings of one,
+select it, then the others with it, copy and paste. The copy is the frame's `plenka.toml` text, so it
 can also be pasted into a text editor, or from one.
 
 ## Quick changes from the keyboard

@@ -14,6 +14,7 @@ use plenka_roll::progress::{Cancelled, Event, Halt, Pass, Report};
 use plenka_roll::scanning::{self, BatchStep};
 use plenka_roll::settings::{AreaMm, ColorSpaceArg, ConvertArgs, OutFormat, ScanFramesArgs};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex};
@@ -707,13 +708,55 @@ pub struct Item {
     pub proxy: Arc<Proxy>,
 }
 
+/// Which frames (by their index) are to be measured or rendered again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Which {
+    All,
+    Frames(BTreeSet<usize>),
+}
+
+impl Which {
+    pub fn has(&self, i: usize) -> bool {
+        match self {
+            Which::All => true,
+            Which::Frames(f) => f.contains(&i),
+        }
+    }
+
+    /// These and `other`'s.
+    pub fn and(self, other: Which) -> Which {
+        match (self, other) {
+            (Which::Frames(mut a), Which::Frames(b)) => {
+                a.extend(b);
+                Which::Frames(a)
+            }
+            _ => Which::All,
+        }
+    }
+
+    /// `now` (none yet, or those waiting) and these.
+    pub fn added_to(self, now: &mut Option<Which>) {
+        *now = Some(match now.take() {
+            Some(w) => w.and(self),
+            None => self,
+        });
+    }
+}
+
+/// One frame, or without it the whole roll.
+impl From<Option<usize>> for Which {
+    fn from(frame: Option<usize>) -> Which {
+        frame.map_or(Which::All, |i| Which::Frames([i].into()))
+    }
+}
+
 /// A render of the roll's previews: its frames, settings and generation.
 pub struct RenderJob {
     pub items: Vec<Item>,
     pub args: ConvertArgs,
     pub generation: u64,
-    /// The one frame (by its index) to render; all without it.
-    pub only: Option<usize>,
+    /// The frames to render.
+    pub only: Which,
     /// The frames rendered first, in this order.
     pub first: Vec<usize>,
 }
@@ -734,7 +777,7 @@ pub fn render(job: RenderJob, current: Arc<AtomicU64>, cache: Arc<AnalysisCache>
             }
         };
         to.send(Msg::Analysis { generation, analysis: roll.clone() });
-        let mut todo: Vec<usize> = (0..items.len()).filter(|&k| only.is_none_or(|i| items[k].index == i)).collect();
+        let mut todo: Vec<usize> = (0..items.len()).filter(|&k| only.has(items[k].index)).collect();
         todo.sort_by_key(|&k| first.iter().position(|&i| i == items[k].index).unwrap_or(usize::MAX));
         // Preview `n` of `todo`; false once stopped.
         let render = |n: usize| -> bool {
@@ -966,7 +1009,7 @@ mod tests {
     fn refused_before_any_work() {
         let (tx, rx) = channel();
         let to = ToApp { tx, ctx: egui::Context::default(), cancel: Arc::new(AtomicBool::new(false)) };
-        render(RenderJob { items: Vec::new(), args: ConvertArgs::default(), generation: 4, only: None, first: Vec::new() }, Arc::new(AtomicU64::new(4)), Default::default(), to.clone());
+        render(RenderJob { items: Vec::new(), args: ConvertArgs::default(), generation: 4, only: Which::All, first: Vec::new() }, Arc::new(AtomicU64::new(4)), Default::default(), to.clone());
         let Msg::Line(line) = next(&rx) else { panic!("a line first") };
         assert!(line.starts_with("analysis: "), "{line}");
         assert!(matches!(next(&rx), Msg::Rendered { generation: 4 }));
@@ -1021,7 +1064,7 @@ mod tests {
                 Item { index, frame: f.clone(), measured, proxy }
             })
             .collect();
-        render(RenderJob { items: items.clone(), args: a.clone(), generation: 1, only: None, first: vec![2] }, Arc::new(AtomicU64::new(1)), Default::default(), to.clone());
+        render(RenderJob { items: items.clone(), args: a.clone(), generation: 1, only: Which::All, first: vec![2] }, Arc::new(AtomicU64::new(1)), Default::default(), to.clone());
         let (mut shown, mut analysed, mut done) = (Vec::new(), None, false);
         while !done {
             match next(&rx) {

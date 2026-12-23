@@ -9,8 +9,10 @@
 //! given for one run (`--contact`, `--roll`, `--settings`).
 
 use crate::i18n::{t, tr};
+use super::selection::ALONE;
 use super::{keys, notice, round, slider, value_text, App};
 use crate::widgets::{self, Segment};
+use crate::work::Which;
 use super::histogram::{self, Histogram};
 use eframe::egui;
 use plenka_roll::settings::{self, ConvertArgs};
@@ -607,17 +609,18 @@ impl App {
 
     /// A setting was set: render again, or measure again first.
     pub(super) fn setting_changed(&mut self, key: &str, frame: Option<usize>) {
+        self.setting_changed_in(key, frame.into());
+    }
+
+    /// [`App::setting_changed`], for these frames.
+    pub(super) fn setting_changed_in(&mut self, key: &str, frames: Which) {
         if REMEASURE.contains(&key) {
             self.resolve();
             // Light while every change waiting is a crop's.
             self.work.recrop = RECROP.contains(&key) && (self.work.remeasure.is_none() || self.work.recrop);
-            self.work.remeasure = match (self.work.remeasure, frame) {
-                (None, Some(i)) => Some(Some(i)),
-                (Some(Some(j)), Some(i)) if i == j => Some(Some(i)),
-                _ => Some(None),
-            };
+            frames.added_to(&mut self.work.remeasure);
         } else {
-            self.changed(frame);
+            self.changed_in(frames);
         }
     }
 
@@ -693,18 +696,23 @@ impl App {
     pub(super) fn reset_active(&mut self) {
         let key = self.panel.active;
         let frame = self.selected.filter(|_| self.panel.target == Target::Frame);
-        let n = frame.map(|i| self.frames[i].number);
-        let set = match n {
-            Some(n) => self.settings.frames.get(&n).is_some_and(|t| t.contains_key(key)),
+        // The roll's, or that of each frame selected.
+        let of = frame.map(|i| if ALONE.contains(&key) { vec![i] } else { self.edited(i) });
+        let numbers: Vec<Option<u32>> = of.as_ref().map_or(vec![None], |of| of.iter().map(|&i| Some(self.frames[i].number)).collect());
+        let set = numbers.iter().any(|n| match n {
+            Some(n) => self.settings.frames.get(n).is_some_and(|t| t.contains_key(key)),
             None => self.settings.roll.contains_key(key),
-        };
+        });
         if !set {
             return;
         }
-        self.set(n, key, None);
-        self.panel.texts.remove(&text_key(n, key));
-        self.setting_changed(key, frame);
-        self.say(match n {
+        for &n in &numbers {
+            self.set(n, key, None);
+            self.panel.texts.remove(&text_key(n, key));
+        }
+        self.setting_changed_in(key, of.map_or(Which::All, |of| Which::Frames(of.into_iter().collect())));
+        self.say(match numbers[0] {
+            Some(_) if numbers.len() > 1 => tr!("{}: the roll's ({} frames)", label_of(key), numbers.len()),
             Some(n) => tr!("{}: the roll's (frame {})", label_of(key), n),
             None => tr!("{}: the default", label_of(key)),
         });
@@ -966,17 +974,27 @@ impl App {
         if frame.is_none() {
             self.panel.target = Target::Roll;
         }
-        let frame_text = frame.map_or(tr!("Frame").to_string(), |n| tr!("Frame {}", n));
+        let all = self.selection();
+        let frame_text = match frame {
+            Some(_) if all.len() > 1 => tr!("{} frames", all.len()),
+            Some(n) => tr!("Frame {}", n),
+            None => tr!("Frame").to_string(),
+        };
         let segments = [
             Segment::new(Target::Roll, tr!("Whole roll")).hover(tr!("The settings of every frame (V)")),
-            Segment::new(Target::Frame, frame_text).hover(tr!("The selected frame's own settings, over the roll's (V)")).enabled(frame.is_some()),
+            Segment::new(Target::Frame, frame_text).hover(tr!("The selected frames' own settings, over the roll's (V)")).enabled(frame.is_some()),
         ];
         widgets::segmented(ui, &mut self.panel.target, &segments, true);
         ui.add_space(4.0);
         match (self.panel.target, frame) {
             (Target::Frame, Some(n)) => {
                 let (fill, color) = widgets::accent(ui);
-                widgets::band(ui, fill, color, tr!("Only frame {}: what you change is its own; unticked settings follow the roll", n)).on_hover_text(t(OWN));
+                let text = if all.len() > 1 {
+                    tr!("Frames {}: what you change is set on each of them; the values shown are frame {}'s", self.numbers_of(&all), n)
+                } else {
+                    tr!("Only frame {}: what you change is its own; unticked settings follow the roll", n)
+                };
+                widgets::band(ui, fill, color, text).on_hover_text(t(OWN));
             }
             _ => {
                 let own: Vec<String> = self
@@ -1200,8 +1218,19 @@ impl App {
                 }
             });
         }
-        if !own.is_empty() && ui.button(tr!("Reset frame")).on_hover_text(tr!("The roll's settings for this frame (its picture drawn by hand kept)")).clicked() {
-            self.reset_frame(i);
+        // The frames edited with it.
+        let all = self.edited(i);
+        let numbers: Vec<u32> = all.iter().map(|&j| self.frames[j].number).collect();
+        let any_own = |app: &App, keys: &[&'static str]| numbers.iter().filter_map(|n| app.settings.frames.get(n)).any(|t| keys.iter().any(|k| t.contains_key(*k)));
+        if numbers.iter().any(|n| self.settings.frames.contains_key(n)) {
+            let (text, hover) = if all.len() > 1 {
+                (tr!("Reset {} frames", all.len()), tr!("The roll's settings for the selected frames (their pictures drawn by hand kept)"))
+            } else {
+                (tr!("Reset frame").to_string(), tr!("The roll's settings for this frame (its picture drawn by hand kept)"))
+            };
+            if ui.button(text).on_hover_text(hover).clicked() {
+                self.reset_frames(&all);
+            }
         }
         let frame_exposure = self.frame_exposure(i, roll_exposure);
         let mut changed = None;
@@ -1212,7 +1241,8 @@ impl App {
             let cols = self.lay_out(ui, film, true, group == Group::Advanced);
             let title = if group == Group::Advanced { tr!("Advanced") } else { t(name) };
             let keys = group_keys(group, film, true);
-            let can_reset = keys.iter().any(|k| own.contains_key(*k));
+            let shared: Vec<&str> = keys.iter().copied().filter(|k| !ALONE.contains(k)).collect();
+            let can_reset = any_own(self, &shared) || keys.iter().any(|k| own.contains_key(*k));
             let reset = self.section(ui, title, group != Group::Advanced, can_reset, |app, ui| {
                 if group == Group::Tone {
                     changed = app.frame_exposure_row(ui, i, &fa, frame_exposure, cols).or(changed);
@@ -1220,17 +1250,21 @@ impl App {
                 changed = app.frame_rows(ui, i, &fa, film, group, cols).or(changed);
             });
             if reset {
-                for &k in &keys {
-                    self.set(Some(n), k, None);
-                    self.panel.texts.remove(&text_key(Some(n), k));
+                // Where the picture is: the active frame's alone.
+                let each = numbers.iter().flat_map(|m| keys.iter().map(move |k| (m, k)));
+                for (&m, &k) in each.filter(|(m, k)| **m == n || !ALONE.contains(*k)) {
+                    self.set(Some(m), k, None);
+                    self.panel.texts.remove(&text_key(Some(m), k));
                 }
                 changed = Some(first_to_measure(&keys));
             }
         }
         if let Some(key) = changed {
-            // Only this frame's preview changes (the roll's analysis runs
-            // again anyway: it places the frame's own rotation).
-            self.setting_changed(key, Some(i));
+            // Only these frames' previews change (the roll's analysis runs
+            // again anyway: it places a frame's own rotation). The others
+            // selected take what changed, a section reset included.
+            self.spread(i, &own, Some(key));
+            self.setting_changed_in(key, Which::Frames(all.into_iter().collect()));
         }
     }
 

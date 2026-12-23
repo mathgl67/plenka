@@ -41,13 +41,20 @@ impl App {
             }
         });
         ui.heading(tr!("Roll"));
-        self.info_fields(ui, None);
+        self.info_fields(ui, None, &[]);
         ui.separator();
         match self.selected.and_then(|i| self.frames.get(i)) {
             Some(f) => {
                 let n = f.number;
-                ui.heading(tr!("Frame {}", n));
-                self.info_fields(ui, Some(n));
+                let all = self.selection();
+                let others: Vec<u32> = all.iter().map(|&i| self.frames[i].number).filter(|&m| m != n).collect();
+                if others.is_empty() {
+                    ui.heading(tr!("Frame {}", n));
+                } else {
+                    ui.heading(tr!("Frames {}", self.numbers_of(&all)));
+                    ui.weak(tr!("What you type is written for each of them."));
+                }
+                self.info_fields(ui, Some(n), &others);
             }
             None => {
                 ui.label(tr!("Select a frame for what is known about it."));
@@ -58,14 +65,19 @@ impl App {
         }
     }
     /// The information fields of the roll, or of frame `n` (the roll's
-    /// value shown faintly where the frame sets none).
-    fn info_fields(&mut self, ui: &mut egui::Ui, frame: Option<u32>) {
+    /// value shown faintly where the frame sets none); what is typed is
+    /// also for the frames `others`, a field that differs among them shown
+    /// empty.
+    fn info_fields(&mut self, ui: &mut egui::Ui, frame: Option<u32>, others: &[u32]) {
         egui::Grid::new(("info", frame)).num_columns(2).min_col_width(84.0).show(ui, |ui| {
             for (i, field) in RollFile::fields(frame).enumerate() {
                 let label = ui.label(t(field.title()));
+                let own = self.info.file.text(frame, field.key);
+                let differ = others.iter().any(|&m| self.info.file.text(Some(m), field.key) != own);
                 let mut text = match &self.info.typing {
                     Some((f, k, t)) if *f == frame && *k == field.key => t.clone(),
-                    _ => self.info.file.text(frame, field.key),
+                    _ if differ => String::new(),
+                    _ => own,
                 };
                 let inherited = match (frame, field.key) {
                     (None, _) => String::new(),
@@ -77,13 +89,15 @@ impl App {
                 } else {
                     egui::TextEdit::singleline(&mut text)
                 };
-                let hint = if field.list { tr!("comma-separated") } else { "" };
-                let r = ui.add(edit.desired_width(190.0).hint_text(if inherited.is_empty() { hint } else { &inherited })).labelled_by(label.id);
+                let hint = if differ { tr!("different values") } else if field.list { tr!("comma-separated") } else { "" };
+                let r = ui.add(edit.desired_width(190.0).hint_text(if inherited.is_empty() || differ { hint } else { &inherited })).labelled_by(label.id);
                 if frame.is_none() && i == 0 && std::mem::take(&mut self.focus_info) {
                     r.request_focus();
                 }
                 if r.changed() {
-                    self.info.file.set(frame, field.key, &text);
+                    for f in std::iter::once(frame).chain(others.iter().map(|&m| Some(m))) {
+                        self.info.file.set(f, field.key, &text);
+                    }
                     self.info.typing = Some((frame, field.key, text));
                 } else if r.lost_focus() && self.info.typing.as_ref().is_some_and(|(f, k, _)| *f == frame && *k == field.key) {
                     self.info.typing = None;

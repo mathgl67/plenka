@@ -30,6 +30,7 @@ mod perf;
 mod recipes;
 mod ring;
 mod saving;
+mod selection;
 mod settings_panel;
 mod signature;
 mod support;
@@ -39,7 +40,7 @@ mod views;
 
 use crate::i18n::{self, tr};
 use crate::scan::ScanScreen;
-use crate::work;
+use crate::work::{self, Which};
 use crate::widgets;
 use eframe::egui;
 use plenka_roll::convert::{Dirt, Measured, Proxy, RollFrame};
@@ -49,6 +50,7 @@ use plenka_roll::recipes::Recipes;
 use plenka_roll::roll::RollFile;
 use plenka_roll::signatures::Signatures;
 use plenka_roll::settings_file::{Layer, Resolved, SettingsFile, FILE_NAME};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -148,7 +150,13 @@ pub struct App {
     work: messages::Work,
     /// The frames the light table showed last, rendered first.
     visible: Vec<usize>,
+    /// The active frame: shown large, its values in the panel.
     selected: Option<usize>,
+    /// The frames selected with it (`selection`), for what is done to
+    /// several.
+    also: BTreeSet<usize>,
+    /// Where Shift and the arrows extended the selection to.
+    reach: Option<usize>,
     view: FrameView,
     thumb: f32,
     /// The frames in a row of the light table, as last laid out: how far
@@ -160,8 +168,8 @@ pub struct App {
     errors: Vec<String>,
     /// The report's window is open: every line of the work.
     report: bool,
-    /// The frame asked to be deleted, awaiting its confirmation.
-    delete: Option<usize>,
+    /// The frames asked to be deleted, awaiting the confirmation.
+    delete: Vec<usize>,
     /// The frame the filmstrip last showed selected: it scrolls to a new one.
     strip_shown: Option<usize>,
     /// The rolls opened, the latest first.
@@ -170,6 +178,8 @@ pub struct App {
     /// The export folders that already hold files, asked about before an
     /// export empties them.
     replace: Option<Vec<PathBuf>>,
+    /// The Export tab exports the selected frames only.
+    export_part: bool,
     /// The Settings tab's state: whose settings, the active one, texts
     /// being typed.
     panel: settings_panel::Panel,
@@ -191,6 +201,10 @@ pub struct App {
     hide_filmstrip: bool,
     /// The side panel hidden (Tab).
     hide_panel: bool,
+    /// A menu or a list was open when the window was last drawn: the keys
+    /// are its own (egui knows of those drawn in this pass only, and the
+    /// keys are read before).
+    popup_open: bool,
     /// The keyboard's focus to take back from a widget (after Tab).
     unfocus: bool,
     /// The Information tab's first field takes the keyboard when next drawn.
@@ -236,16 +250,19 @@ impl App {
             work: messages::Work::new(&cc.egui_ctx),
             visible: Vec::new(),
             selected: None,
+            also: BTreeSet::new(),
+            reach: None,
             view: FrameView::default(),
             thumb: 220.0,
             columns: 1,
             log: Vec::new(),
             errors: Vec::new(),
             report: false,
-            delete: None,
+            delete: Vec::new(),
             strip_shown: None,
             export: None,
             replace: None,
+            export_part: false,
             panel: settings_panel::Panel::default(),
             help: false,
             toast: None,
@@ -256,6 +273,7 @@ impl App {
             hide_histogram: kept.hide_histogram,
             hide_filmstrip: kept.hide_filmstrip,
             hide_panel: false,
+            popup_open: false,
             unfocus: false,
             focus_info: false,
             perf: perf::PerfWindow::default(),
@@ -321,13 +339,18 @@ impl App {
         self.work.analysis = None;
         self.work.analysis_cache = Default::default();
         self.selected = None;
+        self.also.clear();
+        self.reach = None;
+        self.export_part = false;
+        self.work.launched = None;
+        self.delete.clear();
         self.view = FrameView::default();
         self.work.viewer.forget();
         self.work.stale = None;
         self.work.deferred = false;
         self.panel.texts.clear();
         self.resolve();
-        self.measure(ctx, None);
+        self.measure(ctx, Which::All);
     }
 
     /// The settings of the roll and its frames, from the file's tables.
@@ -369,20 +392,34 @@ impl App {
         plenka_roll::convert::export_folders(dir, &chosen)
     }
 
-    /// Export the roll, after emptying the folders `clear`.
-    fn start_export(&mut self, ctx: &egui::Context, clear: Vec<PathBuf>) {
+    /// Export the roll, after emptying the folders `clear`; `part`: these
+    /// frames only, as the whole roll's analysis makes them, the contact
+    /// sheet left as it is.
+    fn start_export(&mut self, ctx: &egui::Context, clear: Vec<PathBuf>, part: Option<&[usize]>) {
         // The settings and information exported, kept.
         self.save();
         let Some(dir) = self.dir.clone() else { return };
         self.snapshot(&dir, false, "export");
         let cancel = Arc::new(AtomicBool::new(false));
-        let roll = self.export_args().expect("resolved");
+        let mut roll = self.export_args().expect("resolved");
+        let mut frames = self.roll_frames();
+        if let Some(part) = part {
+            (roll.contact_sheet, roll.contact) = (false, None);
+            for (i, f) in frames.iter_mut().enumerate() {
+                if !part.contains(&i) {
+                    f.outputs.clear();
+                }
+                if let Some(a) = &mut f.args {
+                    (a.contact_sheet, a.contact) = (false, None);
+                }
+            }
+        }
         // Every frame measured for the settings as they are: not again.
         let current = self.work.remeasure.is_none() && self.measuring() == 0 && !self.frames.iter().any(|f| f.stopped);
         let measured: Option<Vec<Arc<Measured>>> = current.then(|| self.frames.iter().map(|f| f.measured.clone()).collect::<Option<Vec<_>>>()).flatten();
         let pass = if measured.is_some() { Pass::Render } else { Pass::Analysis };
-        self.export = Some(Export { cancel: cancel.clone(), pass, at: 0, count: self.frames.len(), done: None });
-        work::export(self.roll_frames(), measured, roll, clear, dir, self.to_app(ctx, cancel));
+        self.export = Some(Export { cancel: cancel.clone(), pass, at: 0, count: part.map_or(frames.len(), <[usize]>::len), done: None });
+        work::export(frames, measured, roll, clear, dir, self.to_app(ctx, cancel));
     }
 
     /// Asks before an export empties folders that hold files.
@@ -412,7 +449,7 @@ impl App {
         if let Some(yes) = answer {
             let folders = self.replace.take().unwrap_or_default();
             if yes {
-                self.start_export(ctx, folders);
+                self.start_export(ctx, folders, None);
             }
         }
     }
@@ -432,14 +469,15 @@ impl App {
     /// The settings changed: resolve them and render again (`frame`: only
     /// that frame's preview changed).
     fn changed(&mut self, frame: Option<usize>) {
+        self.changed_in(frame.into());
+    }
+
+    /// [`App::changed`], for these frames' previews.
+    fn changed_in(&mut self, frames: Which) {
         self.keep_before();
         self.resolve();
         self.work.waiting = Some(messages::Waiting::now(None));
-        self.work.stale = match (self.work.stale, frame) {
-            (None, Some(i)) => Some(Some(i)),
-            (Some(Some(j)), Some(i)) if i == j => Some(Some(i)),
-            _ => Some(None),
-        };
+        frames.added_to(&mut self.work.stale);
     }
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
@@ -917,10 +955,9 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.receive(&ctx);
-        if let Some(only) = self.work.remeasure
-            && !ctx.input(|i| i.pointer.any_down())
+        if !ctx.input(|i| i.pointer.any_down())
+            && let Some(only) = self.work.remeasure.take()
         {
-            self.work.remeasure = None;
             let recrop = std::mem::take(&mut self.work.recrop);
             self.measure_again(&ctx, only, recrop);
         }
@@ -944,6 +981,7 @@ impl eframe::App for App {
                 egui::ScrollArea::vertical().show(ui, |ui| self.scan.controls(ui, &self.work.tx));
             });
             egui::CentralPanel::default().show(ui, |ui| self.scan.preview_ui(ui));
+            self.popup_open = ctx.any_popup_open();
             return;
         }
         // A frame's own settings edited: the panel tinted with the accent,
@@ -993,6 +1031,7 @@ impl eframe::App for App {
             }
             self.show_toast(ui);
         });
+        self.popup_open = ctx.any_popup_open();
     }
 }
 

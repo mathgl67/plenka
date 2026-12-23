@@ -124,15 +124,24 @@ pub fn convert_roll_measured<M: std::borrow::Borrow<Measured>>(frames: &[RollFra
         Ok(dirt)
     };
 
+    // A frame without outputs (an export of some frames of the roll) counts
+    // in the roll's analysis, but is not rendered.
+    let written = frames.iter().filter(|f| !f.outputs.is_empty()).count();
+    let mut at = 0;
     let mut dirt = Vec::with_capacity(frames.len());
     if a.per_frame || frames.len() == 1 {
         // Each frame alone, read once.
         for (i, f) in frames.iter().enumerate() {
-            frame_event(r, Pass::Render, i, frames.len(), f)?;
-            let job = perf::job("export", Some(i));
-            let fa = f.args.as_ref().unwrap_or(a);
             // Measured already: its defects, lean and borders as found.
             let m = measured.map(|m| m[i].borrow());
+            if f.outputs.is_empty() {
+                dirt.push(m.and_then(|m| m.dirt));
+                continue;
+            }
+            frame_event(r, Pass::Render, at, written, f)?;
+            at += 1;
+            let job = perf::job("export", Some(i));
+            let fa = f.args.as_ref().unwrap_or(a);
             let frame = load_frame(f, fa, m.and_then(|m| m.mask.as_deref()).or(f.mask.as_deref()), m.map(Measured::known).as_ref(), None, r)?;
             check_base(frame.planes.len(), fa, r)?;
             let mut col = collector(&frame.planes, fa);
@@ -161,8 +170,13 @@ pub fn convert_roll_measured<M: std::borrow::Borrow<Measured>>(frames: &[RollFra
     }
     let roll_an = analyse_roll(frames, &measured, a, r)?;
     for (i, f) in frames.iter().enumerate() {
-        frame_event(r, Pass::Render, i, frames.len(), f)?;
         let m = measured[i];
+        if f.outputs.is_empty() {
+            dirt.push(m.dirt);
+            continue;
+        }
+        frame_event(r, Pass::Render, at, written, f)?;
+        at += 1;
         let job = perf::job("export", Some(i));
         // Read again, its lean and borders as measured.
         let d = load_frame(f, f.args.as_ref().unwrap_or(a), m.mask.as_deref(), Some(&m.known()), roll_an.picture(m), r).and_then(|frame| {
@@ -274,7 +288,7 @@ impl Report for Kept<'_> {
 /// date otherwise) goes with its frame.
 fn write_contact(frames: &[RollFrame], mut tiles: Vec<contact::Tile>, roll: &crate::roll::Roll, a: &ConvertArgs, r: &dyn Report) -> Result<()> {
     let Some(path) = &contact_path(frames, a) else { return Ok(()) };
-    for (t, f) in tiles.iter_mut().zip(frames) {
+    for (t, f) in tiles.iter_mut().zip(frames.iter().filter(|f| !f.outputs.is_empty())) {
         let meta = tiff::read_meta(&f.input).unwrap_or_default();
         t.position_mm = meta.position_mm;
         t.scanner = meta.scanner;
@@ -292,7 +306,7 @@ fn write_contact(frames: &[RollFrame], mut tiles: Vec<contact::Tile>, roll: &cra
 /// (`<scan>-positive`) beside the new ones: they are not replaced.
 fn older_positives(frames: &[RollFrame], r: &dyn Report) {
     let positive = |p: &Path| p.file_stem().is_some_and(|s| s.to_string_lossy().ends_with("-positive"));
-    let Some(first) = frames.first().and_then(|f| f.outputs.first()).filter(|o| !positive(&o.path)) else { return };
+    let Some(first) = frames.iter().find_map(|f| f.outputs.first()).filter(|o| !positive(&o.path)) else { return };
     let Some(dir) = first.path.parent().filter(|d| !d.as_os_str().is_empty()) else { return };
     let older = std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| positive(&e.path())).count();
     if older > 0 {

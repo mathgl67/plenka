@@ -10,9 +10,10 @@ plusieurs à la fois : des TIFF pleine taille dans `tiff/` et des JPEG de
 
 L'onglet **Export** du panneau latéral règle l'export du rouleau ; il est
 enregistré dans `plenka.toml` avec les autres réglages. Ses sections :
-**Positifs** (les noms et les recettes), **Planche contact**, et
-**Fichiers** (où ils vont), puis le bouton de l'export.
-<kbd>Ctrl</kbd>+<kbd>E</kbd> exporte aussi.
+**Positifs** (les noms et les recettes), **Planche contact**, **Vues** (le
+rouleau entier ou la sélection), et **Fichiers** (où ils vont), puis le
+bouton de l'export. <kbd>Ctrl</kbd>+<kbd>E</kbd> exporte aussi le rouleau
+entier.
 
 ![L'onglet Export](images/export.webp)
 *L'onglet Export, une planche contact demandée.*
@@ -38,3 +39,21 @@ fichier de l'export précédent ne reste parmi les nouveaux (une vue retirée
 depuis, un ancien nom) ; **Annuler** laisse tout tel quel. Un dossier qui
 contient les scans du rouleau ou son `plenka.toml` n'est jamais vidé :
 l'export s'arrête et le rapport dit pourquoi.
+
+## Quelques vues seulement
+
+[Sélectionnez les vues](light-table.md#plusieurs-vues-à-la-fois), puis
+choisissez **Sélection** sous **Vues**, ou **Exporter la sélection**
+au-dessus de la table lumineuse, ou l'export dans le menu d'une vue. Seuls
+leurs positifs sont écrits :
+
+- chacun est le même que dans un export du rouleau entier, dont l'analyse
+  sert toujours ;
+- les dossiers ne sont pas vidés : les fichiers de ces vues sont remplacés,
+  les autres restent ;
+- la planche contact, qui montre le rouleau entier, est laissée telle
+  quelle.
+
+**Exporter les positifs** dans la barre du haut et
+<kbd>Ctrl</kbd>+<kbd>E</kbd> exportent toujours le rouleau entier, quelle
+que soit la sélection.

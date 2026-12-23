@@ -5,6 +5,7 @@
 //! positive at full size, or the negative with the picture's place).
 
 use crate::i18n::tr;
+use super::selection::Click;
 use super::{App, Target};
 use crate::rects::{canvas, zoom_label, Zoom};
 use crate::widgets::{segmented, Segment};
@@ -282,7 +283,8 @@ fn tag_colored(painter: &egui::Painter, at: egui::Pos2, align: egui::Align2, tex
     patch
 }
 
-/// What the light table's menu does to a frame.
+/// What the light table's menu does to a frame, or to those selected with
+/// it.
 #[derive(Clone, Copy)]
 enum FrameAction {
     TurnLeft,
@@ -290,8 +292,13 @@ enum FrameAction {
     Copy,
     Paste,
     Reset,
+    SelectAll,
+    Export,
     Delete,
 }
+
+/// What a frame's menu chose: the frame, the action.
+type MenuChoice = (usize, FrameAction);
 
 /// Around a frame's picture in its tile, points.
 const TILE_MARGIN: f32 = 10.0;
@@ -534,6 +541,7 @@ impl App {
             return;
         }
         self.thumb_keys(ui);
+        self.selection_bar(ui);
         // Tiles shaped as the roll's frames, laid flat: a turned frame
         // fits in the same box.
         let aspect = tile_aspect(self.frames.iter().filter_map(|f| f.texture.as_ref()).map(|t| t.aspect_ratio()));
@@ -550,9 +558,6 @@ impl App {
                 let mut first_row = None;
                 for i in 0..self.frames.len() {
                     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
-                    // Named for screen readers (and the tests): its scan's file.
-                    let name = self.frames[i].path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
                     // The frames in the first row: the grid's columns.
                     if *first_row.get_or_insert(rect.top()) == rect.top() {
                         self.columns = i + 1;
@@ -560,21 +565,22 @@ impl App {
                     if ui.is_rect_visible(rect) {
                         visible.push(i);
                     }
-                    if self.selected == Some(i) && reveal {
+                    // The frame the keys moved to, or extended the selection to.
+                    if self.reach.or(self.selected) == Some(i) && reveal {
                         resp.scroll_to_me(None);
                     }
                     let (click, action) = self.tile(ui, i, rect, resp.clone(), median);
                     clicked = clicked.or(click);
                     menu = menu.or(action);
-                    if resp.double_clicked() {
+                    if resp.double_clicked() && ui.input(|i| i.modifiers.is_none()) {
                         zoom = true;
                     }
                 }
             });
         });
         self.visible = visible;
-        if let Some(i) = clicked {
-            self.select(i);
+        if let Some((i, click)) = clicked {
+            self.click(i, click);
         }
         if zoom {
             self.open_view();
@@ -585,13 +591,16 @@ impl App {
     /// Frame `i`'s tile in `rect` (light table or filmstrip), its response
     /// `resp`: painted with its marks, its hover text and context menu.
     /// The frame clicked, and the menu's action.
-    fn tile(&self, ui: &egui::Ui, i: usize, rect: egui::Rect, resp: egui::Response, median: Option<f32>) -> (Option<usize>, Option<(usize, FrameAction)>) {
+    fn tile(&self, ui: &egui::Ui, i: usize, rect: egui::Rect, resp: egui::Response, median: Option<f32>) -> (Option<(usize, Click)>, Option<MenuChoice>) {
         let f = &self.frames[i];
-        // Too dusty: to clean and scan again.
-        let dusty = f.dirt.filter(|d| self.resolved.as_ref().is_ok_and(|r| d.too_much(&r.roll)));
+        let selected = self.is_selected(i);
+        // Named for screen readers (and the tests): its scan's file.
+        let name = f.path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &name));
+        let dusty = self.dusty(i);
         let focus = self.focus_of(i, median);
         let soft = focus.is_some_and(|f| f.1 < super::SOFT);
-        paint_frame(ui, rect, f, (self.selected == Some(i), resp.hovered()), self.backdrop, self.settings.frames.get(&f.number), dusty.is_some(), soft);
+        paint_frame(ui, rect, f, (selected, self.selected == Some(i), resp.hovered()), self.backdrop, self.settings.frames.get(&f.number), dusty.is_some(), soft);
         let mut hover = match dusty {
             Some(d) => tr!("{}\ndust: {}", f.path.display(), super::dust(d)),
             None => f.path.display().to_string(),
@@ -605,29 +614,40 @@ impl App {
             hover.push_str(tr!("settings of its own (own)"));
         }
         let resp = resp.on_hover_text(hover);
-        let clicked = (resp.clicked() || resp.secondary_clicked()).then_some(i);
+        let clicked = Click::of(ui, &resp).map(|c| (i, c));
         let mut menu = None;
-        let busy = self.files_busy();
+        let state = MenuState { count: if selected { self.selection().len() } else { 1 }, busy: self.files_busy(), can_export: self.can_export() };
         resp.context_menu(|ui| {
-            if let Some(action) = frame_menu(ui, busy) {
+            if let Some(action) = frame_menu(ui, state) {
                 menu = Some((i, action));
             }
         });
         (clicked, menu)
     }
 
-    /// Do what a frame's context menu chose.
-    fn frame_action(&mut self, ctx: &egui::Context, menu: Option<(usize, FrameAction)>) {
+    /// Frame `i`'s dirt when it is too dusty: to clean and scan again.
+    pub(super) fn dusty(&self, i: usize) -> Option<plenka_roll::convert::Dirt> {
+        self.frames[i].dirt.filter(|d| self.resolved.as_ref().is_ok_and(|r| d.too_much(&r.roll)))
+    }
+
+    /// Do what a frame's context menu chose, to every frame selected with
+    /// it (the settings copied are its own).
+    fn frame_action(&mut self, ctx: &egui::Context, menu: Option<MenuChoice>) {
         let Some((i, action)) = menu else { return };
-        self.select(i);
+        if !self.is_selected(i) {
+            self.select(i);
+        }
+        let all = self.selection();
         match action {
-            FrameAction::TurnLeft => self.turn(i, -1),
-            FrameAction::TurnRight => self.turn(i, 1),
+            FrameAction::TurnLeft => self.turn_frames(&all, -1),
+            FrameAction::TurnRight => self.turn_frames(&all, 1),
             FrameAction::Copy => self.copy_frame(ctx, i),
             // The system's clipboard, read in the next frame.
             FrameAction::Paste => ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste),
-            FrameAction::Reset => self.reset_frame(i),
-            FrameAction::Delete => self.delete = Some(i),
+            FrameAction::Reset => self.reset_frames(&all),
+            FrameAction::SelectAll => self.select_all(),
+            FrameAction::Export => self.ask_export_selection(ctx),
+            FrameAction::Delete => self.delete = all,
         }
     }
 
@@ -646,8 +666,6 @@ impl App {
             ui.horizontal(|ui| {
                 for i in 0..self.frames.len() {
                     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
-                    let name = self.frames[i].path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
                     if ui.is_rect_visible(rect) {
                         visible.push(i);
                     }
@@ -661,8 +679,8 @@ impl App {
             });
         });
         self.visible = visible;
-        if let Some(i) = clicked {
-            self.select(i);
+        if let Some((i, click)) = clicked {
+            self.click(i, click);
         }
         self.frame_action(ui.ctx(), menu);
     }
@@ -708,13 +726,6 @@ impl App {
         let Some(i) = self.selected.filter(|_| self.view.open && !self.view.before.as_ref().is_some_and(|b| Some(b.index) == self.selected)) else { return };
         // The picture, not the whole scan being cropped.
         self.view.before = self.on_screen_as(i, false);
-    }
-    pub(super) fn select(&mut self, i: usize) {
-        if self.selected != Some(i) {
-            self.selected = Some(i);
-            self.view.before = None;
-            self.view.look = Look { scan: self.view.look.scan, ..Look::default() };
-        }
     }
     /// The ring's row under the frame view's bar: color or tone, and the
     /// step a click moves.
@@ -896,8 +907,10 @@ impl App {
         let key = if pick.end == 0 { "black-point" } else { "white-point" };
         let value = super::settings_panel::point_value(&d);
         self.log.push(format!("{key} picked on frame {}: {}", f.number, value.as_str().unwrap_or_default()));
+        let before = self.settings.frames.get(&f.number).cloned().unwrap_or_default();
         self.set(pick.frame, key, Some(value));
-        self.setting_changed(key, pick.frame.map(|_| i));
+        let changed = if pick.frame.is_some() { self.spread(i, &before, Some(key)) } else { work::Which::All };
+        self.setting_changed_in(key, changed);
     }
     /// The scan of frame `i` from its reduced copy, and the picture's
     /// place in it, the rest darkened.
@@ -935,7 +948,7 @@ fn scan_image(planes: &[Vec<f32>], w: usize, h: usize) -> egui::ColorImage {
 /// while it comes), its number with a dot when it has settings of its own
 /// (`own`) and its own rotation, the `dusty` and `soft` marks.
 #[allow(clippy::too_many_arguments)]
-fn paint_frame(ui: &egui::Ui, rect: egui::Rect, f: &super::Frame, (selected, hovered): (bool, bool), backdrop: Backdrop, own: Option<&toml::Table>, dusty: bool, soft: bool) {
+fn paint_frame(ui: &egui::Ui, rect: egui::Rect, f: &super::Frame, (selected, active, hovered): (bool, bool, bool), backdrop: Backdrop, own: Option<&toml::Table>, dusty: bool, soft: bool) {
     let painter = ui.painter().clone();
     painter.rect_filled(rect, 4.0, backdrop.cell(selected, hovered));
     if let Some(t) = &f.texture {
@@ -955,7 +968,8 @@ fn paint_frame(ui: &egui::Ui, rect: egui::Rect, f: &super::Frame, (selected, hov
         egui::Spinner::new().color(backdrop.text()).paint_at(ui, egui::Rect::from_center_size(rect.center(), egui::vec2(24.0, 24.0)));
     }
     if selected {
-        painter.rect_stroke(rect, 4.0, egui::Stroke::new(2.0, egui::Color32::from_rgb(240, 160, 30)), egui::StrokeKind::Inside);
+        // The active frame's edge thicker than those selected with it.
+        painter.rect_stroke(rect, 4.0, egui::Stroke::new(if active { 3.0 } else { 1.0 }, egui::Color32::from_rgb(240, 160, 30)), egui::StrokeKind::Inside);
     }
     // The frame's number; "own" when it has settings of its own, with its
     // own rotation; then what it may need.
@@ -976,15 +990,27 @@ fn paint_frame(ui: &egui::Ui, rect: egui::Rect, f: &super::Frame, (selected, hov
     }
 }
 
-/// A frame's context menu (light table, filmstrip): the action chosen;
-/// no deleting while the files are `busy`.
-fn frame_menu(ui: &mut egui::Ui, busy: bool) -> Option<FrameAction> {
+/// What a frame's context menu depends on: how many frames it acts on,
+/// whether the files are in use (no deleting), whether an export can start.
+#[derive(Clone, Copy)]
+struct MenuState {
+    count: usize,
+    busy: bool,
+    can_export: bool,
+}
+
+/// A frame's context menu (light table, filmstrip): the action chosen.
+fn frame_menu(ui: &mut egui::Ui, MenuState { count, busy, can_export }: MenuState) -> Option<FrameAction> {
+    if count > 1 {
+        ui.weak(tr!("{} frames selected", count));
+    }
     let items = [
         (FrameAction::TurnLeft, tr!("Turn left"), "Shift+R"),
         (FrameAction::TurnRight, tr!("Turn right"), "R"),
         (FrameAction::Copy, tr!("Copy settings"), "Ctrl+C"),
         (FrameAction::Paste, tr!("Paste settings"), "Ctrl+V"),
-        (FrameAction::Reset, tr!("Reset frame settings"), ""),
+        (FrameAction::Reset, tr!("Reset frame settings"), "Ctrl+Shift+R"),
+        (FrameAction::SelectAll, tr!("Select all"), "Ctrl+A"),
     ];
     for (action, text, keys) in items {
         if ui.add(egui::Button::new(text).shortcut_text(keys)).clicked() {
@@ -993,7 +1019,13 @@ fn frame_menu(ui: &mut egui::Ui, busy: bool) -> Option<FrameAction> {
         }
     }
     ui.separator();
-    if ui.add_enabled(!busy, egui::Button::new(tr!("Delete frame…")).shortcut_text("Delete")).on_disabled_hover_text(tr!("Not while frames are measured, exported or scanned")).clicked() {
+    let export = if count > 1 { tr!("Export {} frames", count) } else { tr!("Export this frame").to_string() };
+    if ui.add_enabled(can_export, egui::Button::new(export)).on_hover_text(super::export::part_hint()).clicked() {
+        ui.close();
+        return Some(FrameAction::Export);
+    }
+    let delete = if count > 1 { tr!("Delete {} frames…", count) } else { tr!("Delete frame…").to_string() };
+    if ui.add_enabled(!busy, egui::Button::new(delete).shortcut_text("Delete")).on_disabled_hover_text(tr!("Not while frames are measured, exported or scanned")).clicked() {
         ui.close();
         return Some(FrameAction::Delete);
     }

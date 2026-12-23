@@ -87,7 +87,7 @@ impl App {
         self.write(false);
         if remeasure {
             self.resolve();
-            self.work.remeasure = Some(None);
+            self.work.remeasure = Some(crate::work::Which::All);
             self.work.recrop = false;
         } else {
             self.changed(None);

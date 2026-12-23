@@ -1007,6 +1007,39 @@ fn reduced_outputs_instead_and_besides() {
     assert!(err.to_string().contains("DNG"), "{err}");
 }
 
+/// Some frames of a roll exported (the others without outputs): the same
+/// files as the whole roll's export writes, on the whole roll's analysis,
+/// measured before or not, each frame alone or not.
+#[test]
+fn some_frames_exported_as_with_the_whole_roll() {
+    use crate::progress::Stderr;
+    let d = tmp_dir("part");
+    let (w, h) = (200, 120);
+    for n in 1..=3 {
+        // Each its own density: a frame analysed alone would differ.
+        save(&image16(w, h, 1, |x, y, _| negative(x, y, 1, w, 0.0) * (1.0 - 0.2 * n as f32)), &d.join(format!("{n}.tiff")));
+    }
+    for extra in [&[][..], &["--per-frame"][..]] {
+        let a = args(extra);
+        let frames = |folder: &str, part: &[u32]| -> Vec<RollFrame> {
+            std::fs::create_dir_all(d.join(folder)).unwrap();
+            let outputs = |n: u32| if part.contains(&n) { Output::of_args(&d.join(folder).join(format!("{n}.tiff")), &a) } else { Vec::new() };
+            (1..=3).map(|n| RollFrame { input: d.join(format!("{n}.tiff")), ir: None, outputs: outputs(n), mask: None, args: None }).collect()
+        };
+        convert_roll(&frames("whole", &[1, 2, 3]), &a, &Stderr).unwrap();
+        let part = frames("part", &[2]);
+        assert_eq!(convert_roll(&part, &a, &Stderr).unwrap().len(), 3);
+        let kept = frames("kept", &[2]);
+        let measured: Vec<Measured> = kept.iter().map(|f| measure_frame(f, &a, &Stderr).unwrap()).collect();
+        convert_roll_measured(&kept, Some(&measured), &a, &Stderr).unwrap();
+        for folder in ["part", "kept"] {
+            assert_eq!(std::fs::read(d.join(folder).join("2.tiff")).unwrap(), std::fs::read(d.join("whole/2.tiff")).unwrap(), "{folder} {extra:?}");
+            assert!(!d.join(folder).join("1.tiff").exists() && !d.join(folder).join("3.tiff").exists());
+            std::fs::remove_dir_all(d.join(folder)).unwrap();
+        }
+    }
+}
+
 #[test]
 fn contact_sheet_of_a_roll() {
     let d = tmp_dir("contact");

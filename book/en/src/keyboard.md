@@ -12,6 +12,9 @@ A few keys do most of the work on a roll; **?** in the top bar (or
 |---|---|
 | <kbd>Left</kbd> <kbd>Right</kbd> <kbd>Home</kbd> <kbd>End</kbd> | previous, next, first, last frame (light table and frame view) |
 | <kbd>Up</kbd> <kbd>Down</kbd> | the frame above, below on the light table |
+| <kbd>Ctrl</kbd>+<kbd>A</kbd> | select every frame; <kbd>Escape</kbd> on the light table: back to one |
+| <kbd>Ctrl</kbd>+click, <kbd>Shift</kbd>+click | add a frame to the selection or take it out; select all those up to it |
+| <kbd>Shift</kbd>+arrows, <kbd>Home</kbd>, <kbd>End</kbd> | extend the selection |
 | <kbd>Enter</kbd>, <kbd>Escape</kbd> | the selected frame large, back to the light table |
 | <kbd>Ctrl</kbd>+<kbd>L</kbd> | the light table, from any screen, even while typing |
 | <kbd>E</kbd> <kbd>T</kbd> <kbd>S</kbd> <kbd>L</kbd> | make Exposure, Contrast, Saturation or Local tone the active setting (or click any setting's name) |
@@ -20,11 +23,11 @@ A few keys do most of the work on a roll; **?** in the top bar (or
 | <kbd>Backspace</kbd> | the active setting back to its default (a frame's: to the roll's) |
 | <kbd>Shift</kbd>+<kbd>B</kbd>, <kbd>Shift</kbd>+<kbd>W</kbd> | the pipette for the black point, the white point (negatives) |
 | <kbd>V</kbd> | the whole roll's settings, or the selected frame's (the light table edits the roll, the frame view the frame) |
-| <kbd>R</kbd>, <kbd>Shift</kbd>+<kbd>R</kbd> | turn the selected frame a quarter turn right, left |
-| <kbd>M</kbd> | mirror the selected frame, or back |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> | the selected frame back to the roll's settings |
-| <kbd>Delete</kbd> | delete the selected frame: its scan to the trash, after asking |
-| <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | copy the selected frame's own settings, paste them on another frame |
+| <kbd>R</kbd>, <kbd>Shift</kbd>+<kbd>R</kbd> | turn the selected frames a quarter turn right, left |
+| <kbd>M</kbd> | mirror the selected frames, or back |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> | the selected frames back to the roll's settings |
+| <kbd>Delete</kbd> | delete the selected frames: their scans to the trash, after asking |
+| <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | copy the selected frame's own settings, paste them on the selected frames |
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | undo, redo |
 | <kbd>Ctrl</kbd>+<kbd>E</kbd> | export the roll's positives |
 | <kbd>H</kbd> | show or hide the histogram |
@@ -44,7 +47,7 @@ On any screen, to scan the next batch while working on the roll:
 | <kbd>Ctrl</kbd>+<kbd>P</kbd> | preview the holder for the roll open and show the frames found on the Scan screen |
 | <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | scan the frames of the preview; the roll comes back on the light table with the first one |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> | the Performance window: how long the work takes |
-| <kbd>Escape</kbd> | on the light table: stop the measuring and the renders under way |
+| <kbd>Escape</kbd> | on the light table: stop the measuring and the renders under way; else back to one frame selected |
 
 ## The frame view
 

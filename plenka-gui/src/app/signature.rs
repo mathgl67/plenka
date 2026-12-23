@@ -232,7 +232,8 @@ impl App {
         Ok(layer)
     }
 
-    /// The selected frame's own signature (`[frames.N]`), when a recipe of
+    /// The selected frames' own signature (`[frames.N]`; the active one's
+    /// shown), when a recipe of
     /// `chosen` signs.
     pub(super) fn frame_signature_row(&mut self, ui: &mut egui::Ui, chosen: &[String]) {
         let Some(n) = self.selected.and_then(|i| self.frames.get(i)).map(|f| f.number) else { return };
@@ -241,7 +242,8 @@ impl App {
             return;
         }
         let mut now = own.clone();
-        let label = ui.label(tr!("Frame {}", n));
+        let all = self.selection();
+        let label = ui.label(if all.len() > 1 { tr!("{} frames", all.len()) } else { tr!("Frame {}", n) });
         let shown = |v: &Option<String>| match v.as_deref() {
             None => tr!("signed as the recipes say").to_string(),
             Some(NONE) => tr!("not signed").to_string(),
@@ -261,7 +263,9 @@ impl App {
             .on_hover_text(tr!("This frame's signature, in place of that of the recipes that sign"));
         ui.end_row();
         if now != own {
-            self.set(Some(n), "signature", now.map(toml::Value::String));
+            for i in all {
+                self.set(Some(self.frames[i].number), "signature", now.clone().map(toml::Value::String));
+            }
             self.resolve();
         }
     }

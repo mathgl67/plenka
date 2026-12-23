@@ -12,7 +12,9 @@ settings.
 *The roll's information, then the frame's: its fields show the roll's value faintly.*
 
 A frame's field shows the roll's value faintly until the frame sets its
-own. Lists (lenses, filters) are comma-separated. The file keeps its
+own. With [several frames selected](light-table.md#several-frames-at-once),
+what you type is written for each of them; a field that differs among them
+is empty ("different values") and stays as it is until you type in it. Lists (lenses, filters) are comma-separated. The file keeps its
 comments and layout, so it can be edited by hand too: its fields are in
 [roll.toml](roll-information.md). **Contact sheet labels** is the language
 printed on the contact sheet, not the interface's.

@@ -12,7 +12,10 @@ de saisie, il revient aux réglages.
 *Les informations du rouleau, puis celles de la vue : ses champs montrent la valeur du rouleau en grisé.*
 
 Le champ d'une vue montre en grisé la valeur du rouleau tant que la vue
-n'a pas la sienne. Les listes (objectifs, filtres) sont séparées par des
+n'a pas la sienne. Avec [plusieurs vues
+sélectionnées](light-table.md#plusieurs-vues-à-la-fois), ce que vous tapez
+est écrit pour chacune ; un champ qui diffère entre elles est vide
+(« valeurs différentes ») et reste tel quel tant que vous n'y tapez rien. Les listes (objectifs, filtres) sont séparées par des
 virgules. Le fichier garde ses commentaires et sa mise en page : il peut
 aussi être édité à la main, ses champs sont dans
 [roll.toml](roll-information.md). **Libellés de la planche** est la
