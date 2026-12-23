@@ -81,6 +81,8 @@
   places in the roll.
 - In the interface, a black or white point picked after moving to another
   frame goes to the frame clicked.
+- In the interface, the Negative view shows the scan as measured again
+  (after **Recompute**, or another straightening).
 
 ## 0.3.0 (2026-12-22)
 

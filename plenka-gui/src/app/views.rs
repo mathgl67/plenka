@@ -159,7 +159,7 @@ pub(super) struct FrameView {
     /// The viewer keeps a frame loaded.
     pub(super) kept: bool,
     /// The selected frame's scan, from its reduced copy.
-    pub(super) scan_texture: Option<(usize, egui::TextureHandle)>,
+    pub(super) scan_texture: Option<(usize, std::sync::Weak<plenka_roll::convert::Proxy>, egui::TextureHandle)>,
     /// The picture's outline, dragged in the Negative view or on the
     /// positive.
     pub(super) crop: super::crop::CropTool,
@@ -923,12 +923,12 @@ impl App {
             return;
         };
         let whole = proxy.whole();
-        if self.view.scan_texture.as_ref().is_none_or(|(j, _)| *j != i) {
+        if self.view.scan_texture.as_ref().is_none_or(|(j, of, _)| *j != i || of.as_ptr() != std::sync::Arc::as_ptr(&proxy)) {
             let image = scan_image(whole.planes, whole.width, whole.height);
-            self.view.scan_texture = Some((i, ui.ctx().load_texture("scan", image, egui::TextureOptions::LINEAR)));
+            self.view.scan_texture = Some((i, std::sync::Arc::downgrade(&proxy), ui.ctx().load_texture("scan", image, egui::TextureOptions::LINEAR)));
         }
         let size = egui::vec2(whole.scan.0 as f32, whole.scan.1 as f32);
-        let texture = self.view.scan_texture.as_ref().expect("made above").1.clone();
+        let texture = self.view.scan_texture.as_ref().expect("made above").2.clone();
         let paint = |painter: &egui::Painter, img: egui::Rect, _, turn: f32| super::crop::paint_turned(painter, texture.id(), img, turn);
         self.crop_canvas(ui, i, (work::Orient::default(), true), size, scale_to, &paint);
     }

@@ -298,3 +298,27 @@ fn the_tone_ring_takes_exposure_and_contrast() {
     ring_rendered(&mut h);
     assert!((value(&h, Some(1), "exposure") - (e2 - 0.2)).abs() < 1e-3);
 }
+
+/// The Negative view shows the scan as measured last: not the picture made
+/// before the frame was measured again.
+#[test]
+fn the_negative_view_follows_the_measuring() {
+    let d = synthetic_roll("negative-again", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.state_mut().open_view();
+    h.run_steps(2);
+    h.get_by_label("Negative").click();
+    h.run_steps(2);
+    let texture = |h: &Harness<'_, App>| h.state().view.scan_texture.as_ref().expect("the scan shown").2.id();
+    let before = texture(&h);
+    h.run_steps(2);
+    assert_eq!(texture(&h), before, "kept while the frame is the same");
+    let ctx = h.ctx.clone();
+    h.state_mut().recompute(&ctx);
+    wait(&mut h, "the frame measured again", |a| a.measuring() == 0 && a.work.analysis.is_some() && !a.busy());
+    h.run_steps(2);
+    assert!(h.state().view.look.scan);
+    assert_ne!(texture(&h), before);
+}
