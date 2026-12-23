@@ -57,8 +57,9 @@ La barre de recadrage, au-dessus de la vue dans les deux cas, tient l'image
   3:2 pour une vue en paysage ou en portrait. L'image, trouvée ou tracée, y
   est recadrée autour de son centre ; quand on la fait glisser, l'autre
   côté suit.
-- **Pour le rouleau** ou **Pour cette vue** : les proportions du rouleau,
-  pour chaque vue sans les siennes, ou celles de cette vue seule. Une vue
+- **proportions du rouleau** ou **proportions de cette vue** : pour chaque
+  vue sans les siennes, ou pour cette vue seule. Le cadre et l'angle sont
+  toujours ceux de cette vue. Une vue
   d'un rouleau en 3:2 peut être en 6x6, ou **libre** : n'importe quelles
   proportions tracées à la main.
 - **Tourner** : l'image dans l'autre sens, portrait pour paysage (une image

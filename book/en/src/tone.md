@@ -68,7 +68,7 @@ it.
 
 **Curve** (in **Tone**) changes the positive's gray levels: across, the
 level as it was; up, as it becomes; the roll's histogram (or the frame's)
-behind. Click to add a point, drag it; double-click or right-click a point
+behind. **Graph** shows or folds its graph. Click to add a point, drag it; double-click or right-click a point
 to remove it. The ends move up and down: lift the left one for gray
 blacks, lower the right one for dimmer whites. An S (a point lowered in
 the shadows, one raised in the highlights) gives more contrast. It acts on

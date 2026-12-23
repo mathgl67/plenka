@@ -32,7 +32,8 @@ A few keys do most of the work on a roll; **?** in the top bar (or
 | <kbd>Ctrl</kbd>+<kbd>E</kbd> | export the roll's positives |
 | <kbd>H</kbd> | show or hide the histogram |
 | <kbd>J</kbd> | the pictures' background: middle gray, black, white |
-| <kbd>Tab</kbd> | hide or show the side panel |
+| <kbd>P</kbd> | hide or show the side panel |
+| <kbd>Tab</kbd>, <kbd>Shift</kbd>+<kbd>Tab</kbd> | the next, the previous control (<kbd>Space</kbd>: click it); <kbd>Esc</kbd>: the keyboard back to these keys |
 | <kbd>F11</kbd> | the window full screen, or back |
 | <kbd>Ctrl</kbd>+<kbd>I</kbd> | the Information tab, typing in its first field; again (even while typing): back to the settings |
 | <kbd>+</kbd> <kbd>-</kbd> | larger or smaller frames on the light table |

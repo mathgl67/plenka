@@ -10,9 +10,9 @@ scanner on, and quit whatever else could use it (VueScan, Epson Scan).
 
 ## 2. Choose the roll's folder
 
-Start `plenka-gui`: without a folder, it opens on the **Scan** screen. At
-the top left, **Open a roll…** then **Browse…** chooses or creates the
-roll's folder, `2026-014` for example. One roll is one folder: its scans,
+Start `plenka-gui`: without a folder, it opens on the **Scan** screen.
+**Open or create a roll…**, in its middle, chooses or creates the roll's
+folder, `2026-014` for example. One roll is one folder: its scans,
 settings and positives all go there.
 
 ## 3. Preview

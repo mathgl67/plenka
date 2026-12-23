@@ -70,7 +70,7 @@ déplace encore.
 
 **Courbe** (dans **Ton**) change les niveaux de gris du positif : en
 travers, le niveau tel qu'il était ; en hauteur, tel qu'il devient ;
-l'histogramme du rouleau (ou de la vue) derrière. Cliquez pour ajouter un
+l'histogramme du rouleau (ou de la vue) derrière. **Graphe** affiche ou replie son graphe. Cliquez pour ajouter un
 point, faites-le glisser ; double-cliquez ou cliquez droit sur un point
 pour l'enlever. Les extrémités montent et descendent : relevez celle de
 gauche pour des noirs gris, baissez celle de droite pour des blancs plus

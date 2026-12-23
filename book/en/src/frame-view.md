@@ -19,7 +19,7 @@ Under the frame, the **filmstrip** holds the roll's frames, with the same
 marks as the light table (**own**, **dusty**, **soft?**): click one to show
 it instead, right-click it for the same menu as on the light table. It
 follows the frame shown. **Filmstrip** in the bar (or <kbd>B</kbd>) hides
-it, for a larger frame; <kbd>Tab</kbd> hides the side panel too, and
+it, for a larger frame; <kbd>P</kbd> hides the side panel too, and
 <kbd>F11</kbd> puts the window full screen.
 
 The view edits **this frame**: opening it switches the settings to the

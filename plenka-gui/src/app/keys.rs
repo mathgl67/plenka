@@ -100,7 +100,8 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("N", "the negative and the picture's place"),
             ("C", "compare before and after"),
             ("B", "show or hide the filmstrip under the frame"),
-            ("Tab", "hide or show the side panel"),
+            ("P", "hide or show the side panel"),
+            ("Tab, Shift+Tab", "the next, the previous control (Space: click it); Escape: the keyboard back to these keys"),
             ("F11", "the window full screen, or back"),
             ("K", "crop on the positive: the picture's outline to drag, held to a ratio; Escape: done"),
             ("drag outside the outline", "turn the picture (cropping); with Shift, by half degrees"),
@@ -148,6 +149,9 @@ fn row_moved(i: usize, rows: isize, columns: usize, last: usize) -> usize {
 /// A column of the help, points.
 const HELP_COLUMN: f32 = 470.0;
 
+/// The space between the help's columns, and around them in the window.
+const HELP_GAP: f32 = 24.0;
+
 /// How long what a key did stays shown.
 const TOAST: Duration = Duration::from_millis(1200);
 
@@ -155,9 +159,11 @@ impl App {
     /// The keys of the roll's screen, unless text is being typed or a menu
     /// is open.
     pub(super) fn shortcuts(&mut self, ctx: &egui::Context) {
-        // The Tab that hid the panel focuses a widget too: taken back.
-        if std::mem::take(&mut self.unfocus) {
-            surrender_focus(ctx);
+        // The Escape that takes the keyboard from a widget (egui did it
+        // already) does nothing else.
+        let focused = ctx.egui_wants_keyboard_input();
+        if std::mem::replace(&mut self.had_focus, focused) && !focused {
+            ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
         }
         if ctx.input_mut(|i| i.consume_shortcut(&PERF_KEY)) {
             self.perf.open = !self.perf.open;
@@ -350,16 +356,15 @@ impl App {
         }
     }
 
-    /// The panels: B the filmstrip under the frame view, Tab the side
-    /// panel, F11 the window full screen.
+    /// The panels: B the filmstrip under the frame view, P the side panel,
+    /// F11 the window full screen. (Tab goes through the controls.)
     fn panel_keys(&mut self, ctx: &egui::Context) {
-        let (strip, side, full) = ctx.input_mut(|i| (!i.modifiers.shift && i.consume_key(Modifiers::NONE, Key::B), i.consume_key(Modifiers::NONE, Key::Tab), i.consume_key(Modifiers::NONE, Key::F11)));
+        let (strip, side, full) = ctx.input_mut(|i| (!i.modifiers.shift && i.consume_key(Modifiers::NONE, Key::B), !i.modifiers.shift && i.consume_key(Modifiers::NONE, Key::P), i.consume_key(Modifiers::NONE, Key::F11)));
         if strip && self.view.open {
             self.hide_filmstrip = !self.hide_filmstrip;
         }
         if side {
             self.hide_panel = !self.hide_panel;
-            self.unfocus = true;
         }
         if full {
             let now = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
@@ -555,14 +560,18 @@ impl App {
         // Centered, below the top bar: the sections in two columns, a grid
         // each (its columns aligned across its sections).
         let window = egui::Window::new(tr!("Keyboard and mouse")).id(egui::Id::unique("help")).open(&mut open).collapsible(false).resizable(false);
-        window.anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 60.0)).show(ctx, |ui| {
-            ui.horizontal_top(|ui| {
+        // Under the top bar, within the window, scrolled when it is not tall enough.
+        let screen = ctx.content_rect().size();
+        let column = HELP_COLUMN.min((screen.x - 5.0 * HELP_GAP) / 2.0);
+        let height = (screen.y - 125.0).max(200.0);
+        window.anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 45.0)).show(ctx, |ui| {
+            egui::ScrollArea::vertical().max_height(height).show(ui, |ui| ui.horizontal_top(|ui| {
                 for (k, half) in [&HELP[..2], &HELP[2..]].into_iter().enumerate() {
                     if k > 0 {
-                        ui.add_space(24.0);
+                        ui.add_space(HELP_GAP);
                     }
                     ui.vertical(|ui| {
-                        ui.set_width(HELP_COLUMN);
+                        ui.set_width(column);
                         egui::Grid::new(("help", k)).num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
                             for (title, rows) in half {
                                 ui.strong(t(title));
@@ -576,7 +585,7 @@ impl App {
                         });
                     });
                 }
-            });
+            }));
         });
         self.help &= open;
     }

@@ -9,13 +9,37 @@ use super::*;
 /// The curve's graph at most, points.
 const CURVE_MAX: f32 = 300.0;
 
+/// Whether the curve's graph is shown (remembered).
+fn graph_open(ui: &egui::Ui) -> bool {
+    ui.data_mut(|d| *d.get_persisted_mut_or(egui::Id::unique("curve-graph"), false))
+}
+
+/// The curve's button: its graph shown or folded.
+pub(super) fn graph_button(ui: &mut egui::Ui) {
+    let open = graph_open(ui);
+    let button = ui.add(egui::Button::selectable(open, tr!("Graph")).frame_when_inactive(true));
+    if button.on_hover_text(tr!("Show or fold the curve's graph, to draw it")).clicked() {
+        ui.data_mut(|d| d.insert_persisted(egui::Id::unique("curve-graph"), !open));
+    }
+}
+
 impl App {
     /// The curve's graph, under its row, as wide as the panel: the
     /// frame's histogram behind, the roll's (all its frames') for the
     /// roll. The setting's new value when it changed.
-    /// Under it, the presets.
+    /// Folded ([`graph_button`]), the presets alone; else under it.
     pub(super) fn curve_graph(&mut self, ui: &mut egui::Ui, args: &ConvertArgs, frame: Option<u32>, label: egui::Id, inherited: bool) -> Option<Option<toml::Value>> {
         let curve = args.curve.clone().unwrap_or_default();
+        let mut out = None;
+        if !graph_open(ui) {
+            ui.scope(|ui| {
+                if inherited {
+                    weak(ui);
+                }
+                self.curve_presets(ui, &curve, frame, &mut out);
+            });
+            return out;
+        }
         let hist = match frame {
             Some(n) => self.frames.iter().find(|f| f.number == n).and_then(|f| f.histogram.clone()),
             None => Histogram::mean(&self.frames.iter().filter_map(|f| f.histogram.as_ref()).collect::<Vec<_>>()),
@@ -23,7 +47,7 @@ impl App {
         .map(|h| h.luma);
         let side = (ui.available_width() - SCROLL_GAP).min(CURVE_MAX);
         let hint = CONTROLS.iter().find(|c| c.key == "curve").map_or("", |c| t(c.hint));
-        let mut out = crate::app::curve::editor(ui, side, &curve, hist.as_deref(), &mut self.panel.curve_drag, label, hint).map(|new| (frame.is_some() || !new.is_identity()).then(|| toml::Value::String(new.text())));
+        out = crate::app::curve::editor(ui, side, &curve, hist.as_deref(), &mut self.panel.curve_drag, label, hint).map(|new| (frame.is_some() || !new.is_identity()).then(|| toml::Value::String(new.text())));
         ui.scope(|ui| {
             if inherited {
                 weak(ui);

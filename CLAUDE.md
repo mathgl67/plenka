@@ -365,7 +365,8 @@ a library (the GUI is to use it too).
   exported by (`export` key, `--export`; `Recipes::chosen`, empty: the
   default ones); each writes into its folder of the roll, the contact
   sheet at the roll's root (`convert::contact_name`). `plenka recipes`
-  lists them. Without `--export`, `convert -o` writes as `--format`,
+  lists them. By recipes, `convert::check_given` refuses the command line's
+  `--format`, `--resize`… Without `--export`, `convert -o` writes as `--format`,
   `--resize`, `--extra` say (`Output::of_args`).
 - **`signatures.rs`:** the user's signatures (`Signature`, `Signatures`,
   `config_dir()/signatures.toml`): text (`expand`: `{field}`s of roll.toml,
@@ -496,7 +497,7 @@ a library (the GUI is to use it too).
   view's thread: the frame loaded once, rendered at the zoom's size or
   full size, the latest request replacing one waiting and stopping the
   one under way: `Superseded`, checked between the steps of
-  `convert::render` and `load_proxy`), `export` (`convert::export_roll`: checks, empties the recipes'
+  `convert::render` and `load_proxy`), `export` (`convert::export_roll`: checks, sends to the trash the recipes'
   folders that hold files, once asked (`App::replace_window`,
   `convert::export_folders`), then converts).
   `measure_workers` measures fewer frames at once for large scans;
@@ -537,7 +538,7 @@ a library (the GUI is to use it too).
   (`focus_info`), Ctrl+L (`LIGHT_TABLE_KEY`, also while typing) goes to
   the light table; + - size the light table's
   frames, in `light_table`;
-  B, Tab, F11, H: the filmstrip, the side panel, full screen, the
+  B, P, F11, H: the filmstrip, the side panel, full screen, the
   histogram (`hide_*`, the first and last remembered); [ ] Backspace,
   Shift+B/W, M, Ctrl+Shift+R, Ctrl+E;
   `HELP`, the F1 window in two columns: a new key goes in both),
@@ -621,7 +622,7 @@ a library (the GUI is to use it too).
   alike (`shifted`), also by the wheel and Page Up/Down (`step_setting`).
   The curve (`Kind::Curve`, `app/curve.rs`): points added, dragged,
   removed on a graph over the frame's preview histogram
-  (`Frame::histogram`; the roll's: their mean); above it the Preset list
+  (`Frame::histogram`; the roll's: their mean); folded until **Graph** (`curves::graph_button`); above it the Preset list
   (`curve_presets`: `curve::NAMES`, then `App::curves`), Save…, Remove
   (`save_curves` to `App::curves_path`; none in the tests).
   Cropping (`app/crop.rs`, `CropTool`): one tool for the Negative view

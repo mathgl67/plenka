@@ -49,8 +49,9 @@ proportions:
 - The ratio is long side to short and follows the picture: the same 3:2
   for a landscape and a portrait frame. The picture, found or drawn, is cut
   to it about its center; dragged, its other side follows.
-- **For the roll** or **For this frame**: the roll's ratio, for every
-  frame without its own, or this frame's alone. A frame of a 3:2 roll may
+- **the roll's ratio** or **this frame's ratio**: for every frame without
+  its own, or this frame's alone. The outline and the angle are always this
+  frame's. A frame of a 3:2 roll may
   be 6x6, or **free**: any proportions drawn by hand.
 - **Turn**: the picture the other way, portrait for landscape (a vertical
   picture cut from a horizontal frame).

@@ -158,7 +158,7 @@ fn several_frames_selected() {
     h.state_mut().set(Some(3), "contrast", Some(toml::Value::Float(0.3)));
     h.state_mut().changed(None);
     let select = |h: &mut Harness<'_, App>, item: &str| {
-        h.get_by_label("Select").click();
+        h.get_by_label("Select by…").click();
         h.run_steps(2);
         h.get_by_label(item).click();
         h.run_steps(2);

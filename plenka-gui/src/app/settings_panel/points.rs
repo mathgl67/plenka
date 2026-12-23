@@ -66,11 +66,9 @@ impl App {
                 self.start_pick(end, frame);
             }
         });
-        if v.len() == 3 {
+        // Each channel's, once set: automatic, the slider says enough.
+        if v.len() == 3 && set.is_some() {
             ui.horizontal(|ui| {
-                if measured {
-                    weak(ui);
-                }
                 ui.spacing_mut().interact_size.x = 0.0;
                 ui.spacing_mut().item_spacing.x = 3.0;
                 // Each channel's letter in its color, then its density.

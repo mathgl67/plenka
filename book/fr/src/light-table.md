@@ -44,7 +44,7 @@ visibles sont rendues en premier.
 | une vue de plus, ou de moins | <kbd>Ctrl</kbd>+clic |
 | toutes celles jusqu'à une vue | <kbd>Maj</kbd>+clic, ou <kbd>Maj</kbd> avec les flèches, <kbd>Début</kbd> ou <kbd>Fin</kbd> |
 | toutes les vues | **Tout sélectionner**, ou <kbd>Ctrl</kbd>+<kbd>A</kbd> |
-| les autres, ou celles avec des réglages propres, poussiéreuses, floues | le menu **Sélectionner** |
+| les autres, ou celles avec des réglages propres, poussiéreuses, floues | le menu **Sélectionner par…** |
 | de nouveau une seule | cliquez-la, ou <kbd>Échap</kbd> |
 
 Le bandeau de film sous la [vue en grand](frame-view.md) sélectionne de la

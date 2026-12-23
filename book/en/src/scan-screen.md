@@ -19,7 +19,7 @@ shows the scans' names and the frame this batch starts at.
 | **Resolution** | of the frame scans; 2400 dpi by default. Choose one in the list, or **Custom…** to type any other |
 | **Preview at** | the preview's resolution: finer to place frames by hand, slower |
 | **Multisampling** | each line read several times and averaged: less noise in dense areas, as many times slower |
-| **Infrared cleaning** | Digital ICE (color film and slides in the holder) |
+| **Infrared cleaning** | Digital ICE (color film and slides in the holder; off for the others) |
 | **Detection** | the margin kept around each frame, and the shortest frame |
 
 ## Preview and frames

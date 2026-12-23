@@ -46,7 +46,7 @@ supported](new-scanner.md).
 ## 3. Preview
 
 1. Start plenka (`plenka-gui`). It opens on the **Scan** screen.
-2. At the top left, click **Open a roll…**, then **Browse…**, and create a
+2. Click **Open or create a roll…**, in the middle, and create a
    new folder, `scanner-test` on your desktop for example.
 3. Choose your **Film**. Leave **Format** on `auto`.
 4. Click **Preview**.

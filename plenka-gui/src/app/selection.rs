@@ -217,7 +217,7 @@ impl App {
             if ui.add_enabled(all.len() < self.frames.len(), egui::Button::new(tr!("Select all"))).on_hover_text(tr!("Every frame (Ctrl+A); Ctrl+click adds a frame, Shift+click all those up to it")).clicked() {
                 self.select_all();
             }
-            ui.menu_button(tr!("Select"), |ui| {
+            ui.menu_button(tr!("Select by…"), |ui| {
                 if ui.button(tr!("Invert the selection")).clicked() {
                     self.invert_selection();
                 }

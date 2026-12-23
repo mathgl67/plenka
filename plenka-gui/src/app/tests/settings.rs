@@ -104,7 +104,10 @@ fn points_by_hand_picked_and_a_curve_drawn() {
     h.state_mut().pick_at(1, work::Orient::new(false, 180), (0.1, 0.5), pick);
     assert_eq!(values(h.state().settings.frames[&n]["black-point"].clone()), right);
     settle(&mut h);
-    // A point added in the curve's middle, dragged up.
+    // The curve's graph, folded at first; a point added in its middle,
+    // dragged up.
+    h.get_by_label("Graph").click();
+    h.run_steps(2);
     let r = h.get(By::new().label("Curve")).rect();
     drag(&mut h, r.center(), egui::pos2(r.center().x, r.top() + 0.25 * r.height()));
     let curve = plenka_filmscan::curve::Curve::parse(roll(&h, "curve").expect("drawn").as_str().unwrap()).unwrap();

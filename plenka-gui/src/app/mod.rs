@@ -202,14 +202,14 @@ pub struct App {
     hide_histogram: bool,
     /// The filmstrip under the frame view hidden (B), kept between runs.
     hide_filmstrip: bool,
-    /// The side panel hidden (Tab).
+    /// The side panel hidden (P).
     hide_panel: bool,
     /// A menu or a list was open when the window was last drawn: the keys
     /// are its own (egui knows of those drawn in this pass only, and the
     /// keys are read before).
     popup_open: bool,
-    /// The keyboard's focus to take back from a widget (after Tab).
-    unfocus: bool,
+    /// A widget had the keyboard when the keys were last read.
+    had_focus: bool,
     /// The Information tab's first field takes the keyboard when next drawn.
     focus_info: bool,
     /// The Performance window.
@@ -277,7 +277,7 @@ impl App {
             hide_filmstrip: kept.hide_filmstrip,
             hide_panel: false,
             popup_open: false,
-            unfocus: false,
+            had_focus: false,
             focus_info: false,
             perf: perf::PerfWindow::default(),
             perf_stats_off: kept.perf_stats_off,
@@ -504,9 +504,13 @@ impl App {
                 self.export_button(ui, false);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                // In a narrow window, what the keys do too gives way to
+                // what the work says.
+                let status = if self.working() || self.scan.busy() { 330.0 } else { 110.0 };
+                let room = ui.available_width() - status;
                 self.theme_toggle(ui);
                 // What the pictures are seen on.
-                if roll && self.dir.is_some() {
+                if roll && self.dir.is_some() && room > 110.0 {
                     ui.separator();
                     ui.scope(|ui| {
                         ui.spacing_mut().item_spacing.x = 2.0;
@@ -514,7 +518,7 @@ impl App {
                     });
                 }
                 // The frames' size: the light table's only.
-                if roll && !self.view.open && self.dir.is_some() {
+                if roll && !self.view.open && self.dir.is_some() && room > 280.0 {
                     let size = ui.add(egui::Slider::new(&mut self.thumb, views::THUMBS.0..=views::THUMBS.1).show_value(false)).on_hover_text(tr!("The frames' size on the light table (+ -, Ctrl+wheel)"));
                     let label = ui.label(tr!("Size"));
                     size.labelled_by(label.id);
@@ -559,10 +563,16 @@ impl App {
             ui.horizontal(|ui| {
                 let field = ui.add(egui::TextEdit::singleline(&mut self.path_input).desired_width(320.0).hint_text(tr!("the roll's folder")));
                 let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                if ui.button(tr!("Open")).clicked() || enter {
-                    let d = PathBuf::from(self.path_input.trim());
-                    if d.is_dir() {
+                // A new roll's folder, in one there: the scan creates it.
+                let d = PathBuf::from(self.path_input.trim());
+                let new = !d.exists() && d.file_name().is_some() && d.parent().is_some_and(|p| p.is_dir());
+                let button = ui.button(if new { tr!("New roll") } else { tr!("Open") });
+                if button.clicked() || enter {
+                    if d.is_dir() || new {
                         self.open(ui.ctx(), &d);
+                        if new {
+                            self.screen = Screen::Scan;
+                        }
                         ui.close();
                     } else {
                         self.fail(format!("{}: not a folder", d.display()));
@@ -591,6 +601,35 @@ impl App {
             }
         });
         resp.on_hover_text(hover);
+    }
+
+    /// No roll open: what to do, a button for it, the rolls opened before.
+    fn no_roll(&mut self, ui: &mut egui::Ui) {
+        ui.vertical_centered(|ui| {
+            ui.add_space((ui.available_height() * 0.35).max(20.0));
+            ui.heading(tr!("No roll open"));
+            ui.label(tr!("A roll is a folder: open one already scanned, or create one to scan into."));
+            ui.add_space(8.0);
+            let mut chosen = None;
+            if widgets::primary_button(ui, true, tr!("Open or create a roll…"), false).clicked() {
+                chosen = crate::scan::pick_folder(&self.path_input);
+            }
+            let recent: Vec<PathBuf> = self.recent.iter().filter(|d| d.is_dir()).take(5).cloned().collect();
+            if !recent.is_empty() {
+                ui.add_space(12.0);
+                ui.weak(tr!("Recent"));
+                for d in recent {
+                    if ui.button(d.display().to_string()).clicked() {
+                        self.screen = Screen::Roll;
+                        chosen = Some(d);
+                    }
+                }
+            }
+            if let Some(d) = chosen {
+                self.path_input = d.display().to_string();
+                self.open(ui.ctx(), &d);
+            }
+        });
     }
 
     /// The "?" menu: the keys and the mouse (F1), the interface's
@@ -898,11 +937,22 @@ fn style(ctx: &egui::Context) {
         s.visuals.selection.bg_fill = egui::Color32::from_rgb(138, 84, 22);
         s.visuals.selection.stroke.color = egui::Color32::from_rgb(255, 214, 160);
         s.visuals.hyperlink_color = egui::Color32::from_rgb(240, 162, 58);
+        s.visuals.error_fg_color = egui::Color32::from_rgb(255, 125, 115);
+        // Weak text still read (4.5:1 on the panel and on the fields), the
+        // rest lighter to stand apart from it.
+        s.visuals.widgets.noninteractive.fg_stroke.color = egui::Color32::from_gray(195);
+        s.visuals.widgets.inactive.fg_stroke.color = egui::Color32::from_gray(220);
+        s.visuals.weak_text_color = Some(egui::Color32::from_gray(155));
     });
     ctx.style_mut_of(egui::Theme::Light, |s| {
         s.visuals.selection.bg_fill = egui::Color32::from_rgb(246, 200, 130);
         s.visuals.selection.stroke.color = egui::Color32::from_rgb(110, 58, 0);
         s.visuals.hyperlink_color = egui::Color32::from_rgb(168, 92, 0);
+        s.visuals.error_fg_color = egui::Color32::from_rgb(176, 0, 0);
+        s.visuals.warn_fg_color = egui::Color32::from_rgb(145, 75, 0);
+        s.visuals.widgets.noninteractive.fg_stroke.color = egui::Color32::from_gray(60);
+        s.visuals.widgets.inactive.fg_stroke.color = egui::Color32::from_gray(40);
+        s.visuals.weak_text_color = Some(egui::Color32::from_gray(88));
         // Checkboxes and sliders' rails seen on the light panel.
         s.visuals.widgets.inactive.bg_fill = egui::Color32::from_gray(212);
     });
@@ -981,7 +1031,7 @@ impl eframe::App for App {
             egui::Panel::right("scan").default_size(320.0).show(ui, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| self.scan.controls(ui, &self.work.tx));
             });
-            egui::CentralPanel::default().show(ui, |ui| self.scan.preview_ui(ui));
+            egui::CentralPanel::default().show(ui, |ui| if self.dir.is_none() { self.no_roll(ui) } else { self.scan.preview_ui(ui) });
             self.popup_open = ctx.any_popup_open();
             return;
         }
@@ -991,7 +1041,7 @@ impl eframe::App for App {
         if self.tab == Tab::Settings && self.panel.target == Target::Frame && self.selected.is_some() {
             panel = panel.fill(widgets::mix(panel.fill, ctx.global_style().visuals.selection.bg_fill, 0.10));
         }
-        if !self.hide_panel {
+        if !self.hide_panel && self.dir.is_some() {
             egui::Panel::right("settings").default_size(360.0).frame(panel).show(ui, |ui| {
                 if !self.hide_histogram && self.dir.is_some() {
                     self.histogram_view(ui);

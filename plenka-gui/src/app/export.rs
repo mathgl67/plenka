@@ -278,6 +278,7 @@ impl App {
                 let text = match part.as_deref() {
                     Some(&[i]) => tr!("Export frame {}", self.frames[i].number),
                     Some(part) => tr!("Export the {} selected frames", part.len()),
+                    None if wide && self.frames.len() == 1 => tr!("Export the frame (Ctrl+E)").to_string(),
                     None if wide => tr!("Export {} frames (Ctrl+E)", self.frames.len()),
                     None => tr!("Export positives").to_string(),
                 };

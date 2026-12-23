@@ -21,7 +21,7 @@ La fenêtre a deux écrans, choisis en haut à gauche :
 | | |
 |---|---|
 | **Rouleau**, **Numériser** | les deux écrans |
-| le menu du rouleau | au nom du dossier du rouleau (**Ouvrir un rouleau…** avant qu'il y en ait un) : tapez le dossier et **Ouvrir**, ou **Parcourir…**, qui en crée aussi un pour un nouveau rouleau ; dessous, les rouleaux déjà ouverts. Les scans vont dans le rouleau ouvert |
+| le menu du rouleau | au nom du dossier du rouleau (**Ouvrir un rouleau…** avant qu'il y en ait un) : tapez le dossier et **Ouvrir** (**Nouveau rouleau** quand il n'existe pas encore), ou **Parcourir…**, qui en crée aussi un pour un nouveau rouleau ; dessous, les rouleaux déjà ouverts. Les scans vont dans le rouleau ouvert |
 | **Recalculer** | mesurer à nouveau chaque vue à partir des scans sur le disque, nouveaux compris, et refaire le rendu du rouleau |
 | **Historique** | annuler, rétablir, et les versions des réglages gardées dans le rouleau (voir [Historique](history.md#les-versions-précédentes)) |
 | **?** | l'aide du clavier et de la souris (aussi <kbd>F1</kbd>), le rapport, le [rapport pour le support](testing.md#5-enregistrer-le-rapport), la fenêtre Performances, le thème, l'accélération graphique et la langue |

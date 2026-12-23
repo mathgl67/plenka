@@ -20,7 +20,7 @@ laquelle ce lot commence.
 | **Résolution** | des vues ; 2400 dpi par défaut. Choisissez-la dans la liste, ou **Personnalisé…** pour en taper une autre |
 | **Aperçu à** | la résolution de l'aperçu : plus fine pour placer les vues à la main, plus lente |
 | **Échantillons** | chaque ligne lue plusieurs fois et moyennée : moins de bruit dans les zones denses, autant de fois plus lent |
-| **Nettoyage infrarouge** | Digital ICE (film couleur et diapositives dans le porte-film) |
+| **Nettoyage infrarouge** | Digital ICE (film couleur et diapositives dans le porte-film ; désactivé pour les autres) |
 | **Détection** | la marge gardée autour de chaque vue, et la vue la plus courte |
 
 ## Aperçu et vues

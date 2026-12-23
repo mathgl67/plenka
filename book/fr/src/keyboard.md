@@ -33,7 +33,8 @@ pendant la saisie d'un texte.
 | <kbd>Ctrl</kbd>+<kbd>E</kbd> | exporter les positifs du rouleau |
 | <kbd>H</kbd> | afficher ou masquer l'histogramme |
 | <kbd>J</kbd> | le fond des images : gris moyen, noir, blanc |
-| <kbd>Tab</kbd> | masquer ou afficher le panneau latéral |
+| <kbd>P</kbd> | masquer ou afficher le panneau latéral |
+| <kbd>Tab</kbd>, <kbd>Maj</kbd>+<kbd>Tab</kbd> | le contrôle suivant, précédent (<kbd>Espace</kbd> : cliquer dessus) ; <kbd>Échap</kbd> : le clavier revient à ces touches |
 | <kbd>F11</kbd> | la fenêtre en plein écran, ou non |
 | <kbd>Ctrl</kbd>+<kbd>I</kbd> | l'onglet Informations, la saisie dans son premier champ ; à nouveau (même en cours de saisie) : retour aux réglages |
 | <kbd>+</kbd> <kbd>-</kbd> | agrandir ou réduire les vues de la table lumineuse |

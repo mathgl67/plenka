@@ -149,7 +149,9 @@ pub fn primary_button(ui: &mut egui::Ui, enabled: bool, text: &str, wide: bool) 
         b = b.fill(fill);
     }
     if wide {
-        b = b.min_size(egui::vec2(ui.available_width(), 28.0));
+        // `add_sized` centers the text.
+        let size = egui::vec2(ui.available_width(), 30.0);
+        return ui.add_enabled_ui(enabled, |ui| ui.add_sized(size, b)).inner;
     }
     ui.add_enabled(enabled, b)
 }

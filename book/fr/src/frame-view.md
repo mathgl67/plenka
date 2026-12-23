@@ -22,7 +22,7 @@ mêmes marques que la table lumineuse (**propre**, **poussiéreuse**, **floue ?*
 un clic en montre une autre à la place, un clic droit ouvre le même menu
 que sur la table lumineuse. Il suit la vue affichée. **Bandeau de film**
 dans la barre (ou <kbd>B</kbd>) le masque, pour une vue plus grande ;
-<kbd>Tab</kbd> masque aussi le panneau latéral, et <kbd>F11</kbd> met la
+<kbd>P</kbd> masque aussi le panneau latéral, et <kbd>F11</kbd> met la
 fenêtre en plein écran.
 
 La vue règle **cette vue** : l'ouvrir fait passer les réglages à ceux de

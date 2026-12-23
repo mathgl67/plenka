@@ -231,7 +231,7 @@ fn a_frame_cropped_freely_in_a_roll_of_one_ratio() {
     h.get_by_label("Negative").click();
     h.run_steps(2);
     // Frame 2's own ratio: free.
-    h.get_by_label("For this frame").click();
+    h.get_by_label("this frame's ratio").click();
     h.run_steps(2);
     assert_eq!(h.state().settings.frames.get(&2).and_then(|t| t.get("ratio")).and_then(|v| v.as_str()), Some("3:2"));
     choose_ratio(&mut h, "free");
@@ -250,7 +250,7 @@ fn a_frame_cropped_freely_in_a_roll_of_one_ratio() {
     assert_eq!(res.frames[&2].ratio, plenka_roll::settings::Ratio::Free);
     assert_eq!(res.roll.ratio.value(), Some(1.5));
     // Back to the roll's: the frame's own ratio goes.
-    h.get_by_label("For the roll").click();
+    h.get_by_label("the roll's ratio").click();
     h.run_steps(2);
     assert!(h.state().settings.frames.get(&2).is_none_or(|t| !t.contains_key("ratio")));
     settle(&mut h);

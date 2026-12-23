@@ -348,7 +348,7 @@ fn the_top_bar_the_report_and_broken_files() {
     let name = |p: &Path| p.file_name().unwrap().to_string_lossy().into_owned();
     h.get(By::new().role(Role::Button).label(&name(&d))).click();
     h.run_steps(2);
-    h.state_mut().path_input = d.join("none").display().to_string();
+    h.state_mut().path_input = d.join("none/deeper").display().to_string();
     h.run_steps(1);
     h.get(By::new().role(Role::Button).label("Open")).click();
     h.run_steps(2);

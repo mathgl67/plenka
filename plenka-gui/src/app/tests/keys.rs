@@ -215,16 +215,21 @@ fn more_keys_of_the_roll_screen() {
     press(&mut h, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::R);
     assert!(h.state().settings.frames.get(&1).is_none_or(|t| t.is_empty()));
     settle(&mut h);
-    // H the histogram, Tab the side panel, B the filmstrip in the frame view.
+    // H the histogram, P the side panel, B the filmstrip in the frame view.
     let hidden = h.state().hide_histogram;
     press(&mut h, egui::Modifiers::NONE, egui::Key::H);
     assert_eq!(h.state().hide_histogram, !hidden);
     press(&mut h, egui::Modifiers::NONE, egui::Key::H);
-    press(&mut h, egui::Modifiers::NONE, egui::Key::Tab);
+    press(&mut h, egui::Modifiers::NONE, egui::Key::P);
     assert!(h.state().hide_panel && h.query_by_label("Settings").is_none());
-    press(&mut h, egui::Modifiers::NONE, egui::Key::Tab);
+    press(&mut h, egui::Modifiers::NONE, egui::Key::P);
     assert!(!h.state().hide_panel);
     press(&mut h, egui::Modifiers::NONE, egui::Key::Enter);
+    // Tab goes to a control; Escape gives the keys back, and only that.
+    press(&mut h, egui::Modifiers::NONE, egui::Key::Tab);
+    assert!(h.ctx.egui_wants_keyboard_input() && !h.state().hide_panel);
+    press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
+    assert!(!h.ctx.egui_wants_keyboard_input() && h.state().view.open);
     let strip = h.state().hide_filmstrip;
     press(&mut h, egui::Modifiers::NONE, egui::Key::B);
     assert_eq!(h.state().hide_filmstrip, !strip);

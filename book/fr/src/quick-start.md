@@ -11,9 +11,8 @@ Scan).
 
 ## 2. Choisir le dossier du rouleau
 
-Lancez `plenka-gui` : sans dossier, il s'ouvre sur l'écran **Numériser**. En
-haut à gauche, **Ouvrir un rouleau…** puis **Parcourir…** choisit ou crée
-le dossier du rouleau, `2026-014` par exemple. Un rouleau est un dossier :
+Lancez `plenka-gui` : sans dossier, il s'ouvre sur l'écran **Numériser**.
+**Ouvrir ou créer un rouleau…**, au milieu, choisit ou crée le dossier du rouleau, `2026-014` par exemple. Un rouleau est un dossier :
 ses scans, ses réglages et ses positifs y vont tous.
 
 ## 3. Faire l'aperçu

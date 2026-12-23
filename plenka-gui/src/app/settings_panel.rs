@@ -422,7 +422,7 @@ impl App {
             Kind::Point(end, get) => self.point_widget(ui, c, *end, get(args), frame, label, out),
             // The graph and the presets under the row, as wide as the panel
             // (`curve_graph`).
-            Kind::Curve => {}
+            Kind::Curve => curves::graph_button(ui),
             Kind::Text(check, hint) => {
                 let tk = text_key(frame, c.key);
                 let mut text = self.panel.texts.get(&tk).cloned().unwrap_or_else(|| self.text_of(frame, c.key).unwrap_or_default());
@@ -815,7 +815,7 @@ impl App {
                     .filter(|f| self.settings.frames.get(&f.number).is_some_and(|t| t.keys().any(|k| !NOT_COPIED.contains(&k.as_str()))))
                     .map(|f| f.number.to_string())
                     .collect();
-                let mut text = tr!("Whole roll: what you change applies to its {} frames", self.frames.len());
+                let mut text = if self.frames.len() == 1 { tr!("Whole roll: what you change applies to its frame").to_string() } else { tr!("Whole roll: what you change applies to its {} frames", self.frames.len()) };
                 if !own.is_empty() {
                     text = format!("{text}\n{}", tr!("with settings of their own: {}", own.join(", ")));
                 }

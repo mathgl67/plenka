@@ -17,6 +17,27 @@ fn without_a_roll_a_new_one_is_scanned() {
     h.run_steps(2);
     assert!(!h.state().scan.busy());
     assert_eq!(h.get_all_by_label("No roll open: choose or create its folder in the top bar's Open a roll… menu").count(), 2);
+    // Both screens offer to open one, without an error.
+    h.get_by_label("Open or create a roll…");
+    h.get_by_label("Roll").click();
+    h.run_steps(2);
+    h.get_by_label("Open or create a roll…");
+    assert!(h.query_by_label("no roll").is_none());
+    // A new folder's name typed: a new roll, to scan.
+    let tmp = plenka_roll::testutil::tmp_dir("gui-new-roll");
+    h.state_mut().path_input = tmp.join("2026-020").display().to_string();
+    h.run_steps(2);
+    h.get_by_label("2026-020").click();
+    h.run_steps(2);
+    h.get_by_label("New roll").click();
+    h.run_steps(2);
+    assert!(h.state().screen == Screen::Scan && h.state().dir == Some(tmp.join("2026-020")) && h.state().errors.is_empty());
+    assert!(!h.get_by_label("Preview").accesskit_node().is_disabled());
+    // B&W: no infrared, not ticked; the choice comes back with color.
+    h.state_mut().scan.ice = true;
+    h.state_mut().scan.film = crate::scan::Film::Bw;
+    h.run_steps(2);
+    assert!(!h.state().scan.args("x").unwrap().ice && h.state().scan.ice);
 }
 
 #[test]

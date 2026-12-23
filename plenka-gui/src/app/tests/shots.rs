@@ -121,6 +121,7 @@ fn shots() {
     h.get_by_label("Whole roll").click();
     h.state_mut().set(None, "curve", Some(toml::Value::String("0.25:0.18,0.75:0.84".into())));
     h.state_mut().changed(None);
+    h.get_by_label("Graph").click();
     h.state_mut().start_pick(0, None);
     settle(&mut h);
     shot(&mut h, "curve-pick");
@@ -269,4 +270,19 @@ fn shots() {
     h.state_mut().scan.selected = Some(1);
     h.run_steps(2);
     shot(&mut h, "scan");
+    // The smallest window, then the first start.
+    h.state_mut().screen = Screen::Roll;
+    h.set_size(egui::vec2(960.0, 600.0));
+    settle(&mut h);
+    shot(&mut h, "small");
+    h.state_mut().help = true;
+    shot(&mut h, "small-help");
+    h.state_mut().help = false;
+    h.state_mut().view.open = true;
+    settle(&mut h);
+    h.state_mut().view.cropping = true;
+    settle(&mut h);
+    shot(&mut h, "small-crop");
+    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).wgpu().build_eframe(|cc| App::new(cc, None));
+    shot(&mut h, "first-start");
 }

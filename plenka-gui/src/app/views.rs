@@ -537,7 +537,7 @@ impl App {
     }
     pub(super) fn light_table(&mut self, ui: &mut egui::Ui) {
         if self.dir.is_none() {
-            ui.centered_and_justified(|ui| ui.label(tr!("Open the folder of a scanned roll (plenka-gui <folder>, or the Open a roll… menu above).")));
+            self.no_roll(ui);
             return;
         }
         self.thumb_keys(ui);

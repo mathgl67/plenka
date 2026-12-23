@@ -44,7 +44,7 @@ are rendered first.
 | one frame more, or one less | <kbd>Ctrl</kbd>+click |
 | all those up to a frame | <kbd>Shift</kbd>+click, or <kbd>Shift</kbd> with the arrows, <kbd>Home</kbd> or <kbd>End</kbd> |
 | every frame | **Select all**, or <kbd>Ctrl</kbd>+<kbd>A</kbd> |
-| the others, or those with settings of their own, dusty, soft | the **Select** menu |
+| the others, or those with settings of their own, dusty, soft | the **Select by…** menu |
 | only one again | click it, or <kbd>Escape</kbd> |
 
 The filmstrip under the [frame view](frame-view.md) selects the same way.

@@ -593,7 +593,7 @@ impl App {
         let format = self.settings.roll.get(plenka_roll::settings_file::FRAME_SIZE).and_then(|v| v.as_str()).filter(|s| settings::parse_ratio(s).is_ok_and(|r| r != Ratio::Free)).map(str::to_string);
         let mut chosen: Option<String> = None;
         let mut scope = own;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let label = ui.label(tr!("Ratio"));
             let shown = |v: &str| if v == "free" { tr!("free").to_string() } else { v.to_string() };
             egui::ComboBox::from_id_salt("ratio")
@@ -642,9 +642,13 @@ impl App {
                     self.view.crop.custom = None;
                 }
             }
-            ui.separator();
-            ui.selectable_value(&mut scope, false, tr!("For the roll")).on_hover_text(tr!("The ratio is the roll's, for every frame without its own"));
-            ui.selectable_value(&mut scope, true, tr!("For this frame")).on_hover_text(tr!("This frame's own ratio (free: any proportions drawn by hand)"));
+            // Whose ratio it is, beside it: the outline and the angle are
+            // always the frame's.
+            let whose = [
+                crate::widgets::Segment::new(false, tr!("the roll's ratio")).hover(tr!("The ratio is the roll's, for every frame without its own; the outline and the angle are this frame's")),
+                crate::widgets::Segment::new(true, tr!("this frame's ratio")).hover(tr!("This frame's own ratio (free: any proportions drawn by hand)")),
+            ];
+            crate::widgets::segmented(ui, &mut scope, &whose, false);
             ui.separator();
             if let Some(p) = st.picture
                 && ui.button(tr!("Turn")).on_hover_text(tr!("The picture turned the other way: portrait for landscape")).clicked()

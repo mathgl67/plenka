@@ -356,7 +356,7 @@ impl ScanScreen {
                 };
                 match r {
                     Ok(()) => {
-                        self.status = Some(Ok(tr!("{} frames scanned", self.areas.len())));
+                        self.status = Some(Ok(if self.areas.len() == 1 { tr!("1 frame scanned").to_string() } else { tr!("{} frames scanned", self.areas.len()) }));
                         // The next batch goes on after these.
                         (self.shown, self.areas) = (None, Vec::new());
                     }
@@ -366,7 +366,7 @@ impl ScanScreen {
                         let done = written.min(self.areas.len());
                         self.areas.drain(..done);
                         self.selected = None;
-                        let kept = if done > 0 { tr!(" ({} frames scanned and kept)", done) } else { String::new() };
+                        let kept = if done == 1 { tr!(" (1 frame scanned and kept)").to_string() } else if done > 0 { tr!(" ({} frames scanned and kept)", done) } else { String::new() };
                         self.status = Some(Err(format!("{e}{kept}")));
                     }
                 }
@@ -509,8 +509,14 @@ impl ScanScreen {
                 .on_hover_text(tr!("Each line read several times and averaged: less noise in the shadows, as many times slower"));
             ui.end_row();
             ui.label("");
-            ui.add_enabled(self.film != Film::Bw && !self.glass, egui::Checkbox::new(&mut self.ice, tr!("Infrared cleaning")))
-                .on_hover_text(tr!("Digital ICE: an infrared pass finds the dust (not for silver B&W film, which blocks infrared, nor on the glass)"));
+            // Off where it cannot be, the choice kept for the next color film.
+            let can = self.film != Film::Bw && !self.glass;
+            let mut ice = self.ice && can;
+            let check = ui.add_enabled(can, egui::Checkbox::new(&mut ice, tr!("Infrared cleaning")));
+            if check.changed() {
+                self.ice = ice;
+            }
+            check.on_hover_text(tr!("Digital ICE: an infrared pass finds the dust (not for silver B&W film, which blocks infrared, nor on the glass)"));
             ui.end_row();
         });
     }
@@ -542,7 +548,12 @@ impl ScanScreen {
             ui.separator();
             let n = self.areas.len() as u32;
             if n > 0 {
-                ui.label(if first > 1 { tr!("Frames {} to {} of the roll", first, first + n - 1) } else { tr!("{} frames", n) });
+                ui.label(match (first > 1, n) {
+                    (true, 1) => tr!("Frame {} of the roll", first),
+                    (true, _) => tr!("Frames {} to {} of the roll", first, first + n - 1),
+                    (false, 1) => tr!("1 frame").to_string(),
+                    (false, _) => tr!("{} frames", n),
+                });
             }
             egui::CollapsingHeader::new(tr!("Editing the frames")).id_salt("scan-editing").show(ui, |ui| {
                 ui.label(egui::RichText::new(tr!("Drag a frame to move it, its edges to resize it; drag on the holder to add one; Delete removes the selected one, the arrows move it (Shift: 1 mm). Scroll or + - to zoom; drag with Space held or the right button to move the view.")).weak());
@@ -561,11 +572,8 @@ impl ScanScreen {
                 ui.label(w);
             }
             let ready = idle && why.is_none();
-            let mut button = egui::Button::new(egui::RichText::new(tr!("Scan {} frames", n)).strong());
-            if ready {
-                button = button.fill(ui.visuals().selection.bg_fill);
-            }
-            let scan = ui.add_enabled_ui(ready, |ui| ui.add_sized(action_size(ui), button)).inner;
+            let text = if n == 1 { tr!("Scan 1 frame").to_string() } else { tr!("Scan {} frames", n) };
+            let scan = crate::widgets::primary_button(ui, ready, &text, true);
             let hover = format!("{} ({})", tr!("Each frame at the resolution set, into the roll's folder"), ctx.format_shortcut(&SCAN_KEY));
             if scan.on_hover_text(hover).clicked() {
                 self.scan(tx, ctx);
@@ -712,8 +720,8 @@ impl ScanScreen {
 
 /// Ask for a folder (the system's dialog, where one can be created too),
 /// starting at `from` or its nearest existing parent.
-/// The size of the screen's two actions, Preview and Scan: the panel's
-/// width, taller than a button.
+/// The size of the screen's Preview button: the panel's width, taller than
+/// a button, as Scan's.
 fn action_size(ui: &egui::Ui) -> egui::Vec2 {
     egui::vec2(ui.available_width(), 30.0)
 }
@@ -817,7 +825,7 @@ mod tests {
         assert_eq!((s.areas.len(), s.running.is_none(), s.busy()), (1, true, false));
         // Scanned again: the rest, then the next batch starts afresh.
         s.receive(Msg::ScanDone(Ok(())), &ctx).ok().unwrap();
-        assert_eq!(s.status, Some(Ok("1 frames scanned".into())));
+        assert_eq!(s.status, Some(Ok("1 frame scanned".into())));
         assert!(!s.previewed() && s.areas.is_empty());
         s.receive(Msg::HolderPreview(Err("no scanner".into())), &ctx).ok().unwrap();
         assert_eq!(s.status, Some(Err("no scanner".into())));
