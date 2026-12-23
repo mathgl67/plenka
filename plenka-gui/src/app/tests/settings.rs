@@ -391,3 +391,23 @@ fn exposure_by_hand_and_settings_reset() {
     assert_eq!(h.state().settings.frames[&1].get("exposure").and_then(|v| v.as_float()), Some(-0.5));
     settle(&mut h);
 }
+
+/// A pick begun on a frame, another frame then shown: the point is that of
+/// the frame clicked, not of the first one with the other's densities.
+#[test]
+fn a_pick_goes_to_the_frame_clicked() {
+    let d = synthetic_roll("pick-moved", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.state_mut().open_view();
+    settle(&mut h);
+    h.state_mut().start_pick(0, Some(1));
+    h.key_press(egui::Key::ArrowRight);
+    h.run_steps(2);
+    assert_eq!(h.state().selected, Some(1));
+    let pick = h.state().view.picking.expect("still picking");
+    h.state_mut().pick_at(1, work::Orient::default(), (0.5, 0.5), pick);
+    let frames = &h.state().settings.frames;
+    assert!(frames.get(&2).is_some_and(|t| t.contains_key("black-point")) && !frames.contains_key(&1), "{frames:?}");
+}

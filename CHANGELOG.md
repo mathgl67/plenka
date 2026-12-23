@@ -79,6 +79,8 @@
   afterwards.
 - Dusty frames and frames with an error are told by their numbers, not their
   places in the roll.
+- In the interface, a black or white point picked after moving to another
+  frame goes to the frame clicked.
 
 ## 0.3.0 (2026-12-22)
 

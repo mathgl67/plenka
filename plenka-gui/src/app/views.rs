@@ -905,10 +905,12 @@ impl App {
         let black = fa.black.unwrap_or([0.0; 3]);
         let d: Vec<f32> = t.iter().enumerate().map(|(c, &v)| an.density_of(c, v, if t.len() == 3 { black[c] } else { 0.0 })).collect();
         let key = if pick.end == 0 { "black-point" } else { "white-point" };
+        let number = f.number;
         let value = super::settings_panel::point_value(&d);
         self.log.push(format!("{key} picked on frame {}: {}", f.number, value.as_str().unwrap_or_default()));
         let before = self.settings.frames.get(&f.number).cloned().unwrap_or_default();
-        self.set(pick.frame, key, Some(value));
+        // For the frame clicked: another may have come since the pick began.
+        self.set(pick.frame.map(|_| number), key, Some(value));
         let changed = if pick.frame.is_some() { self.spread(i, &before, Some(key)) } else { work::Which::All };
         self.setting_changed_in(key, changed);
     }
