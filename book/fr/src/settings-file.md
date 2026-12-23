@@ -25,6 +25,9 @@ ratio = "free"   # recadrée à la main, toutes proportions
 dust = false
 ```
 
+Il peut être modifié à la main : l'interface garde ses commentaires et son
+ordre.
+
 ## Quelle valeur l'emporte
 
 De la plus faible à la plus forte :

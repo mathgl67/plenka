@@ -42,6 +42,8 @@
 - In the interface, the dust an export finds is marked on the frames it
   exported, even when another roll was opened meanwhile, and **Recompute**
   with new scans never shows a frame's preview on another.
+- The interface keeps the comments and the order of a `plenka.toml` edited by
+  hand.
 
 ## 0.3.0 (2026-12-22)
 

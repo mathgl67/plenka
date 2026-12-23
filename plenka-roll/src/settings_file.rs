@@ -29,6 +29,7 @@ use anyhow::{bail, Context, Result};
 use clap::{Args, FromArgMatches, ValueEnum};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use toml_edit::{DocumentMut, Item, Table};
 
 /// The settings file's name, next to the scans.
 pub const FILE_NAME: &str = "plenka.toml";
@@ -314,9 +315,108 @@ impl SettingsFile {
         t.to_string()
     }
 
-    /// Write the file.
+    /// The file's text over `old`, the one there: its comments, its order
+    /// and what does not change kept. An `old` that is not TOML is replaced.
+    pub fn to_toml_over(&self, old: &str) -> String {
+        let text = self.to_toml();
+        let (Ok(mut doc), Ok(fresh)) = (old.parse::<DocumentMut>(), text.parse::<DocumentMut>()) else { return text };
+        let (Ok(was), Ok(new)) = (old.parse::<toml::Table>(), text.parse::<toml::Table>()) else { return text };
+        let heading = heading(&doc);
+        merge(doc.as_table_mut(), &was, &new, fresh.as_table());
+        if let Some((first, heading)) = heading
+            && !doc.contains_key(&first)
+        {
+            put_heading(&mut doc, &heading);
+        }
+        let merged = doc.to_string();
+        // Comments never cost a setting.
+        if merged.parse::<toml::Table>().is_ok_and(|t| t == new) { merged } else { text }
+    }
+
+    /// Write the file, over the one there ([`SettingsFile::to_toml_over`]).
     pub fn save(&self, path: &Path) -> Result<()> {
-        crate::atomic::write(path, self.to_toml())
+        let text = match std::fs::read_to_string(path) {
+            Ok(old) => self.to_toml_over(&old),
+            Err(_) => self.to_toml(),
+        };
+        crate::atomic::write(path, text)
+    }
+}
+
+/// `new` (`fresh`, the same as a document) written into `doc`, which holds
+/// `was`: only what differs is touched.
+fn merge(doc: &mut Table, was: &toml::Table, new: &toml::Table, fresh: &Table) {
+    for k in was.keys().filter(|k| !new.contains_key(*k)) {
+        doc.remove(k);
+    }
+    for (k, v) in new {
+        let old = was.get(k);
+        if old == Some(v) {
+            continue;
+        }
+        match (doc.get_mut(k), old, v, &fresh[k]) {
+            (Some(Item::Table(t)), Some(toml::Value::Table(was)), toml::Value::Table(new), Item::Table(fresh)) => merge(t, was, new, fresh),
+            // The comment at the end of its line stays.
+            (Some(Item::Value(at)), _, _, Item::Value(value)) => {
+                let decor = at.decor().clone();
+                *at = value.clone();
+                *at.decor_mut() = decor;
+            }
+            (_, _, _, item) => {
+                doc.insert(k, placed_last(item));
+            }
+        }
+    }
+}
+
+/// A copy of `item` whose tables come after those of the document it goes
+/// to, not at their place in the one it is from.
+fn placed_last(item: &Item) -> Item {
+    let Item::Table(from) = item else { return item.clone() };
+    let mut t = Table::new();
+    t.set_implicit(from.is_implicit());
+    for (k, v) in from {
+        t.insert(k, placed_last(v));
+    }
+    Item::Table(t)
+}
+
+/// The first key, and the comments above it that an empty line sets apart:
+/// the file's, not the key's.
+fn heading(doc: &DocumentMut) -> Option<(String, String)> {
+    let (name, item) = doc.iter().next()?;
+    let decor = match item {
+        Item::Table(t) => t.decor(),
+        _ => doc.key(name)?.leaf_decor(),
+    };
+    let above = decor.prefix()?.as_str()?;
+    let end = above.rfind("\n\n")? + 2;
+    above[..end].contains('#').then(|| (name.to_string(), above[..end].to_string()))
+}
+
+/// Put `heading` at the top of `doc`, whose first key went.
+fn put_heading(doc: &mut DocumentMut, heading: &str) {
+    let with = |d: &toml_edit::Decor| format!("{heading}{}", d.prefix().and_then(|p| p.as_str()).unwrap_or("").trim_start_matches('\n'));
+    if doc.is_empty() {
+        return doc.set_trailing(heading);
+    }
+    match doc.as_table_mut().iter_mut().next() {
+        Some((_, Item::Table(t))) if !t.is_implicit() => {
+            let text = with(t.decor());
+            t.decor_mut().set_prefix(text);
+        }
+        // `[frames]` is not written: the first of its frames is.
+        Some((_, Item::Table(t))) => {
+            if let Some((_, Item::Table(t))) = t.iter_mut().next() {
+                let text = with(t.decor());
+                t.decor_mut().set_prefix(text);
+            }
+        }
+        Some((mut key, _)) => {
+            let text = with(key.leaf_decor());
+            key.leaf_decor_mut().set_prefix(text);
+        }
+        None => {}
     }
 }
 
@@ -337,6 +437,58 @@ exposure = 1.2
 rotate = 180
 dust = false
 "#;
+
+    /// A file edited by hand keeps its comments and its order when saved:
+    /// only what changed is written.
+    #[test]
+    fn comments_are_kept() {
+        let old = "\
+# Portra 400, summer 2026
+
+# denser than usual
+rotate = \"auto\"
+exposure = 0.50 # by eye
+dust = true
+
+# against the light
+[frames.7]
+rotate = 180
+exposure = 1.2   # the sky
+";
+        let mut f = SettingsFile::parse(old, FILE_NAME).unwrap();
+        assert_eq!(f.to_toml_over(old), old);
+        // A value changed, one added, one gone, a frame's, a new frame.
+        f.roll.insert("exposure".into(), 0.75.into());
+        f.roll.insert("grain".into(), 0.3.into());
+        f.roll.remove("dust");
+        f.frames.get_mut(&7).unwrap().insert("exposure".into(), 1.0.into());
+        f.frames.insert(3, toml::Table::from_iter([("rotate".to_string(), 90.into())]));
+        let new = f.to_toml_over(old);
+        assert_eq!(new, old.replace("0.50 #", "0.75 #").replace("dust = true", "grain = 0.3").replace("1.2 ", "1.0 ") + "\n[frames.3]\nrotate = 90\n");
+        assert_eq!(SettingsFile::parse(&new, FILE_NAME).unwrap().to_toml(), f.to_toml());
+        // The first key gone: the file's heading stays, the key's comment
+        // goes with it.
+        f.roll.remove("rotate");
+        assert!(f.to_toml_over(old).starts_with("# Portra 400, summer 2026\n\nexposure = 0.75 # by eye\n"), "{}", f.to_toml_over(old));
+        f.roll.clear();
+        assert!(f.to_toml_over(old).starts_with("# Portra 400, summer 2026\n\n"), "{}", f.to_toml_over(old));
+        f.frames.clear();
+        assert_eq!(f.to_toml_over(old), "# Portra 400, summer 2026\n\n");
+        // Frames written another way, and a file that is not TOML.
+        for old in ["frames = { 7 = { rotate = 90 } } # one line\n", "frames.7.rotate = 90\n", "not = [toml"] {
+            let mut f = SettingsFile::default();
+            f.frames.insert(7, toml::Table::from_iter([("rotate".to_string(), 180.into())]));
+            f.roll.insert("grain".into(), 0.3.into());
+            assert_eq!(SettingsFile::parse(&f.to_toml_over(old), FILE_NAME).unwrap().to_toml(), f.to_toml(), "{old}");
+        }
+        // On the disk.
+        let d = crate::testutil::tmp_dir("settings-comments");
+        let path = d.join(FILE_NAME);
+        std::fs::write(&path, old).unwrap();
+        let f = SettingsFile::parse(old, FILE_NAME).unwrap();
+        f.save(&path).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), old);
+    }
 
     fn given(flags: &[&str]) -> Layer {
         let cmd = command();

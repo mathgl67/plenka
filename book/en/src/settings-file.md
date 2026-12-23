@@ -25,6 +25,8 @@ ratio = "free"   # cropped by hand, any proportions
 dust = false
 ```
 
+It can be edited by hand: the interface keeps its comments and its order.
+
 ## Which value wins
 
 From the weakest to the strongest:

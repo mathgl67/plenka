@@ -453,7 +453,8 @@ a library (the GUI is to use it too).
   (`PER_FRAME` keys only), resolved into `RollFrame::args`. Two keys (with `film`) are
   not a `ConvertArgs` flag: `frame-size` (`FRAME_SIZE`, the roll's,
   into `ConvertArgs::frame_size`), as `scan-frames` takes `--frame-size`
-  with the detection's.
+  with the detection's. `save` writes over the file there (`to_toml_over`): its
+  comments and its order kept.
 - **`support.rs`:** the report for support (the GUI's "?" menu,
   `app/support.rs`): version, system, what the scanner says, the latest
   exchanges (`transport::log`: `device::transport` records every session in
