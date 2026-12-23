@@ -626,6 +626,7 @@
 "Laid over the positives of this recipe" = "Posée sur les positifs de cette recette"
 "Your signatures: added, edited, removed" = "Vos signatures : en ajouter, les modifier, les supprimer"
 "Your signatures and watermarks: a text or a picture laid over the positives by the recipes that sign" = "Vos signatures et filigranes : un texte ou une image posés sur les positifs par les recettes qui signent"
+"a signature is already named {}" = "une signature s'appelle déjà {}"
 "two signatures are named {}" = "deux signatures s'appellent {}"
 "The signature the export will lay over this frame" = "La signature que l'export posera sur cette vue"
 "The recipe whose signature is shown" = "La recette dont la signature est montrée"

@@ -22,6 +22,10 @@ pub(super) struct Signing {
     pub(super) open: bool,
     pub(super) shown: usize,
     pub(super) error: Option<String>,
+    /// A name being typed: the signature's, and what is typed. The
+    /// signature takes it once the field is left, so that the recipes do
+    /// not follow each letter (through another signature's name).
+    typing: Option<(String, String)>,
     /// The frame view shows the signature.
     pub(super) on: bool,
     /// By which recipe, when several sign (else the first).
@@ -284,6 +288,8 @@ impl App {
         let mut open = true;
         let mut edited = self.signatures.clone();
         let mut renamed = None;
+        let mut typing = self.signing.typing.take();
+        let mut left = false;
         egui::Window::new(tr!("Signatures")).id(egui::Id::unique("signatures")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
             ui.label(egui::RichText::new(tr!("A signature or a watermark, laid over the positives of the recipes that name it (Export, Recipes…); never on DNG.")).weak());
             ui.horizontal_top(|ui| {
@@ -314,11 +320,7 @@ impl App {
                 });
                 ui.add_space(16.0);
                 if let Some(s) = edited.list.get_mut(self.signing.shown) {
-                    ui.vertical(|ui| {
-                        if let Some((from, to)) = signature_fields(ui, s) {
-                            renamed = Some((from, Some(to)));
-                        }
-                    });
+                    ui.vertical(|ui| left = signature_fields(ui, s, &mut typing));
                     ui.add_space(16.0);
                     let s = edited.placed(&edited.list[self.signing.shown]);
                     ui.vertical(|ui| self.signature_preview(ui, &s));
@@ -334,11 +336,35 @@ impl App {
             ui.label(egui::RichText::new(saved).weak());
         });
         self.signing.open = open;
+        // The name typed is taken once its field is left: by Enter, another
+        // field, another signature, or the window closed.
+        let shown = edited.list.get(self.signing.shown).map(|s| s.name.clone());
+        let mut refused = None;
+        if let Some((from, to)) = typing {
+            if !left && open && shown.as_ref() == Some(&from) {
+                self.signing.typing = Some((from, to));
+            } else {
+                let to = to.trim();
+                if to != from && edited.get(to).is_some() {
+                    refused = Some(tr!("a signature is already named {}", to));
+                } else if to != from
+                    && !to.is_empty()
+                    && to != NONE
+                    && let Some(s) = edited.list.iter_mut().find(|s| s.name == from)
+                {
+                    s.name = to.to_string();
+                    renamed = Some((from, Some(to.to_string())));
+                }
+            }
+        }
         if edited != self.signatures {
             self.signatures_changed(edited);
         }
         if let Some((from, to)) = renamed {
             self.signature_renamed(&from, to.as_deref());
+        }
+        if refused.is_some() {
+            self.signing.error = refused;
         }
     }
 
@@ -421,16 +447,18 @@ fn fields() -> Vec<(&'static str, &'static str)> {
     v
 }
 
-/// The fields of signature `s`; its old and new names when renamed.
-fn signature_fields(ui: &mut egui::Ui, s: &mut Signature) -> Option<(String, String)> {
-    let mut renamed = None;
+/// The fields of signature `s`, its name in `typing` while it is typed;
+/// true when the name's field is left.
+fn signature_fields(ui: &mut egui::Ui, s: &mut Signature, typing: &mut Option<(String, String)>) -> bool {
+    let mut left = false;
     egui::Grid::new("signature").num_columns(2).min_col_width(84.0).show(ui, |ui| {
         let label = ui.label(tr!("Name"));
-        let mut name = s.name.clone();
-        if ui.add(egui::TextEdit::singleline(&mut name).desired_width(180.0)).labelled_by(label.id).changed() && !name.trim().is_empty() && name != NONE {
-            renamed = Some((s.name.clone(), name.clone()));
-            s.name = name;
+        let mut name = typing.as_ref().filter(|(of, _)| *of == s.name).map_or_else(|| s.name.clone(), |(_, name)| name.clone());
+        let field = ui.add(egui::TextEdit::singleline(&mut name).desired_width(180.0)).labelled_by(label.id);
+        if field.changed() {
+            *typing = Some((s.name.clone(), name));
         }
+        left = field.lost_focus();
         ui.end_row();
         ui.label(tr!("Content"));
         let mut picture = s.image.is_some();
@@ -554,7 +582,7 @@ fn signature_fields(ui: &mut egui::Ui, s: &mut Signature) -> Option<(String, Str
             ui.end_row();
         }
     });
-    renamed
+    left
 }
 
 /// A place's name on the screen.

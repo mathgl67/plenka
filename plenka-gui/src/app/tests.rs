@@ -996,6 +996,227 @@ fn the_recipe_fields_edit_the_recipe() {
     assert!(h.state().recipes_window.error.as_deref().is_some_and(|e| e.contains("recipes.toml")), "{:?}", h.state().recipes_window.error);
 }
 
+/// The signatures' window: each field edits the signature shown, saved as
+/// it goes; what does not do is told and not saved.
+#[test]
+fn the_signature_fields_edit_the_signature() {
+    use plenka_roll::signatures::{Ink, Signatures};
+    let d = synthetic_roll("signature-fields", 1);
+    let conf = plenka_roll::testutil::tmp_dir("gui-signature-fields");
+    let file = conf.join("signatures.toml");
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1500.0, 1500.0));
+    h.state_mut().signing.path = Some(file.clone());
+    settle(&mut h);
+    let mut recipes = h.state().recipes.clone();
+    recipes.list[0].signature = Some("signature".into());
+    h.state_mut().recipes_changed(recipes);
+    h.state_mut().signing.open = true;
+    h.run_steps(4);
+    let click = |h: &mut Harness<'_, App>, role: Role, label: &str| {
+        h.get(By::new().role(role).label(label)).click();
+        h.run_steps(3);
+    };
+    let tick = |h: &mut Harness<'_, App>, label: &str| {
+        h.get(By::new().role(Role::CheckBox).label(label).include_labels()).click();
+        h.run_steps(3);
+    };
+    let slide = |h: &mut Harness<'_, App>, label: &str, v: f64| {
+        // The window's, after the light table's Size.
+        h.get_all(By::new().role(Role::Slider).label(label)).last().unwrap().set_value_accesskit(v);
+        h.run_steps(3);
+    };
+    let s = |h: &Harness<'_, App>| h.state().signatures.list[0].clone();
+    click(&mut h, Role::Button, "Add");
+    // Renamed once its field is left: the recipe follows.
+    let name = || By::new().role(Role::TextInput).label("Name");
+    h.get(name()).focus();
+    h.get(name()).type_text("-web");
+    h.run_steps(3);
+    assert_eq!(s(&h).name, "signature");
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert_eq!(s(&h).name, "signature-web");
+    assert_eq!(h.state().recipes.list[0].signature.as_deref(), Some("signature-web"));
+    // A field put at the end of the text.
+    click(&mut h, Role::Button, "Insert a field");
+    h.get_by_label_contains("{frame}").click();
+    h.run_steps(3);
+    assert_eq!(s(&h).text, "© {author}{frame}");
+    // The user's font, then plenka's again.
+    let mut all = h.state().signatures.clone();
+    all.list[0].font = Some(conf.join("mine.ttf"));
+    h.state_mut().signatures_changed(all);
+    h.run_steps(3);
+    h.get_by_label("mine.ttf");
+    click(&mut h, Role::Button, "Inter");
+    assert_eq!(s(&h).font, None);
+    // The numbers; in the middle, no margin to set.
+    for (label, v) in [("Size", 12.0), ("Side margin", 4.0), ("Top margin", 6.0), ("Angle", 15.0), ("Opacity", 40.0)] {
+        slide(&mut h, label, v);
+    }
+    let now = s(&h);
+    assert_eq!((now.size, now.margin, now.angle, now.opacity), (12.0, (4.0, 6.0), 15.0, 40.0));
+    let margin = |h: &Harness<'_, App>, label: &str| !h.get(By::new().role(Role::Slider).label(label)).accesskit_node().is_disabled();
+    assert_eq!((margin(&h, "Side margin"), margin(&h, "Top margin")), (true, true));
+    click(&mut h, Role::RadioButton, "Bottom");
+    assert_eq!((margin(&h, "Side margin"), margin(&h, "Top margin")), (false, true));
+    // Turned already: repeated, it keeps its angle.
+    tick(&mut h, "Repeat over the picture");
+    slide(&mut h, "Spacing", 30.0);
+    let now = s(&h);
+    assert_eq!((now.anchor, now.tile, now.angle, now.gap), ((0, 1), true, 15.0, 30.0));
+    let shadow = now.shadow;
+    tick(&mut h, "Shadow");
+    assert_eq!(s(&h).shadow, !shadow);
+    click(&mut h, Role::ComboBox, "Color");
+    h.get_by_label("chosen").click();
+    h.run_steps(3);
+    assert_eq!(s(&h).color, Ink::Rgb([255; 3]));
+    assert_eq!(Signatures::load(&file).unwrap().list, h.state().signatures.list);
+    // A picture instead, in its own colors, and none chosen yet: told, not
+    // saved. The text comes back with its automatic color.
+    let saved = std::fs::read_to_string(&file).unwrap();
+    click(&mut h, Role::Button, "Picture");
+    let now = s(&h);
+    assert_eq!((now.image, now.color, now.size), (Some(PathBuf::new()), Ink::Own, 10.0));
+    h.get_by_label("Choose a PNG…");
+    assert!(h.state().signing.error.is_some());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), saved);
+    click(&mut h, Role::Button, "Text");
+    let now = s(&h);
+    assert_eq!((now.image, now.color, now.text.as_str()), (None, Ink::Auto, "© {author}{frame}"));
+    assert_eq!(h.state().signing.error, None);
+    // Two of one name.
+    let saved = std::fs::read_to_string(&file).unwrap();
+    let mut twice = h.state().signatures.clone();
+    twice.list.push(twice.list[0].clone());
+    h.state_mut().signatures_changed(twice);
+    h.run_steps(2);
+    h.get_by_label_contains("two signatures are named signature-web");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), saved);
+    // A file that cannot be written: told.
+    h.state_mut().signing.path = Some(conf.to_path_buf());
+    let mut one = h.state().signatures.clone();
+    one.list.pop();
+    h.state_mut().signatures_changed(one);
+    assert!(h.state().signing.error.is_some());
+    // Removed: the recipe signs no more.
+    h.state_mut().signing.path = Some(file.clone());
+    h.run_steps(3);
+    click(&mut h, Role::Button, "Remove");
+    assert_eq!(h.state().recipes.list[0].signature, None);
+    assert!(Signatures::load(&file).unwrap().list.is_empty());
+}
+
+/// A signature renamed through the name of another, letter by letter: the
+/// recipes of the other stay its own (they went with the one renamed), as
+/// the frame's; its own follow. A name taken is refused, and said; a name
+/// typed is kept when another signature is chosen or the window closed.
+#[test]
+fn a_signature_renamed_leaves_the_others_recipes() {
+    use plenka_roll::signatures::Signature;
+    let d = synthetic_roll("signature-renamed", 1);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1500.0, 1500.0));
+    settle(&mut h);
+    let mut all = h.state().signatures.clone();
+    all.list = vec![Signature::new("ab"), Signature::new("a")];
+    h.state_mut().signatures_changed(all);
+    let mut recipes = h.state().recipes.clone();
+    (recipes.list[0].signature, recipes.list[1].signature) = (Some("ab".into()), Some("a".into()));
+    h.state_mut().recipes_changed(recipes);
+    h.state_mut().set(Some(1), "signature", Some(toml::Value::String("ab".into())));
+    h.state_mut().resolve();
+    (h.state_mut().signing.open, h.state_mut().signing.shown) = (true, 1);
+    h.run_steps(4);
+    let name = || By::new().role(Role::TextInput).label("Name");
+    let type_in = |h: &mut Harness<'_, App>, text: &str| {
+        h.get(name()).focus();
+        h.get(name()).type_text(text);
+        h.run_steps(3);
+    };
+    let state = |h: &Harness<'_, App>| {
+        let a = h.state();
+        let of = |i: usize| a.recipes.list[i].signature.clone().unwrap();
+        (a.signatures.names().join(" "), of(0), of(1), a.settings.frames[&1]["signature"].as_str().unwrap().to_string())
+    };
+    let is = |names: &str, first: &str, second: &str| (names.to_string(), first.to_string(), second.to_string(), "ab".to_string());
+    // "ab" on the way: refused if left there.
+    type_in(&mut h, "b");
+    assert_eq!(state(&h), is("ab a", "ab", "a"));
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert_eq!(state(&h), is("ab a", "ab", "a"));
+    h.get_by_label_contains("a signature is already named ab");
+    // Gone through.
+    type_in(&mut h, "b");
+    type_in(&mut h, "c");
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert_eq!(state(&h), is("ab abc", "ab", "abc"));
+    assert_eq!(h.state().signing.error, None);
+    // Another signature chosen while typing.
+    type_in(&mut h, "d");
+    h.get(By::new().role(Role::Button).label("ab")).click();
+    h.run_steps(3);
+    assert_eq!((state(&h), h.state().signing.shown), (is("ab abcd", "ab", "abcd"), 0));
+    // The window closed while typing.
+    h.state_mut().signing.shown = 1;
+    h.run_steps(2);
+    type_in(&mut h, "e");
+    h.get(By::new().role(Role::Button).label("Close window")).click();
+    h.run_steps(3);
+    assert!(!h.state().signing.open);
+    assert_eq!(state(&h), is("ab abcde", "ab", "abcde"));
+}
+
+/// The signature given in the recipes' window, and the recipe whose
+/// signature the frame view shows when several sign.
+#[test]
+fn the_signature_of_each_recipe() {
+    use plenka_roll::signatures::Signature;
+    let d = synthetic_roll("recipes-sign", 1);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1500.0, 1500.0));
+    settle(&mut h);
+    let mut all = h.state().signatures.clone();
+    all.list = ["one", "two"].map(|n| Signature { text: n.into(), ..Signature::new(n) }).to_vec();
+    h.state_mut().signatures_changed(all);
+    h.state_mut().set(None, "export", Some(toml::Value::Array(vec!["tiff".into(), "jpeg".into()])));
+    h.state_mut().resolve();
+    h.state_mut().recipes_window.open = true;
+    h.run_steps(6);
+    let pick = |h: &mut Harness<'_, App>, combo: &str, item: &str| {
+        h.get(By::new().role(Role::ComboBox).label(combo)).click();
+        h.run_steps(3);
+        h.get(By::new().role(Role::Button).label(item)).click();
+        h.run_steps(3);
+    };
+    let signed = |h: &Harness<'_, App>, name: &str| h.state().recipes.get(name).unwrap().signature.clone();
+    pick(&mut h, "Signature", "one");
+    assert_eq!(signed(&h, "tiff").as_deref(), Some("one"));
+    pick(&mut h, "Signature", "none");
+    assert_eq!(signed(&h, "tiff"), None);
+    let mut recipes = h.state().recipes.clone();
+    for r in &mut recipes.list {
+        r.signature = match r.name.as_str() {
+            "tiff" => Some("one".into()),
+            "jpeg" => Some("two".into()),
+            _ => None,
+        };
+    }
+    h.state_mut().recipes_changed(recipes);
+    h.state_mut().recipes_window.open = false;
+    h.state_mut().selected = Some(0);
+    h.state_mut().open_view();
+    settle(&mut h);
+    let shown = |h: &Harness<'_, App>| h.state().signature_of(0).unwrap().map(|s| s.name);
+    h.get(By::new().role(Role::Button).label("Signature")).click();
+    h.run_steps(3);
+    assert_eq!(shown(&h).as_deref(), Some("one"), "the first recipe's");
+    pick(&mut h, "Signature", "jpeg");
+    assert_eq!(shown(&h).as_deref(), Some("two"));
+    assert!(h.state().shows_signature());
+}
+
 /// A signature made in its window, given to a recipe, seen in the frame
 /// view, not on a frame that has none; the export signs as shown.
 #[test]
