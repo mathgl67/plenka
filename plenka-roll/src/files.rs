@@ -153,9 +153,11 @@ fn name_fields(template: &str) -> std::result::Result<Vec<&str>, String> {
     Ok(fields)
 }
 
-/// The name of the folder `scan` is in: the roll's.
+/// The name of the folder `scan` is in: the roll's. The scan may be still to
+/// make (`scan-frames --convert` names the positives first).
 pub fn folder_name(scan: &Path) -> String {
-    scan.canonicalize().unwrap_or_else(|_| scan.to_path_buf()).parent().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "roll".into())
+    let not_there = || Some(prefix_dir(scan.to_str()?).canonicalize().ok()?.join(scan.file_name()?));
+    scan.canonicalize().ok().or_else(not_there).unwrap_or_else(|| scan.to_path_buf()).parent().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "roll".into())
 }
 
 /// What the fields of a name stand for, for one frame.
@@ -326,6 +328,19 @@ mod tests {
         assert_eq!(frame_number(Path::new("4294967295.tiff"), 1), 2);
         assert!(crate::settings::parse_first("4294967295").is_err());
         assert!(crate::settings::parse_first("1766530000").is_ok());
+    }
+
+    #[test]
+    fn the_roll_s_name_before_its_scans_are_made() {
+        // In the current folder (the crate's, under cargo test).
+        let here = std::env::current_dir().unwrap().file_name().unwrap().to_string_lossy().into_owned();
+        for scan in ["not-made-01.tiff", "./not-made-01.tiff"] {
+            assert_eq!(folder_name(Path::new(scan)), here, "{scan}");
+        }
+        let d = tmp_dir("not-made");
+        let name = d.canonicalize().unwrap().file_name().unwrap().to_string_lossy().into_owned();
+        assert_eq!(folder_name(&d.join("01.tiff")), name);
+        assert_eq!(folder_name(&d.join("none/01.tiff")), "none");
     }
 
     #[test]
