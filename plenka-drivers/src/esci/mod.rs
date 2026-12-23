@@ -362,12 +362,21 @@ impl<T: Transport> Esci<T> {
     /// `sink` returns `false` to cancel. On error the scanner is reset
     /// with `ESC @`, after a `CAN` if it was waiting for a block's ACK (it
     /// ignores other commands then).
-    pub fn scan(&mut self, mut sink: impl FnMut(&[u8]) -> Result<bool>) -> Result<ScanEnd> {
+    pub fn scan(&mut self, sink: impl FnMut(&[u8]) -> Result<bool>) -> Result<ScanEnd> {
+        self.scan_within(u64::MAX, sink)
+    }
+
+    /// [`Self::scan`], refused when the scanner announces more than `most`
+    /// bytes, or blocks without any.
+    pub(crate) fn scan_within(&mut self, most: u64, mut sink: impl FnMut(&[u8]) -> Result<bool>) -> Result<ScanEnd> {
         let mut awaiting_ack = false;
         let mut times = PassTimes::default();
         let result = (|| {
             let mut asked = Instant::now();
             let info = self.start_scanning()?;
+            if info.total_bytes() > most || (info.block_size == 0 && info.last_block_index > 0) {
+                return Err(Error::Protocol(format!("the scanner announces {} blocks of {} bytes and one of {}", info.last_block_index, info.block_size, info.last_block_size)));
+            }
             let mut index = 0u32;
             loop {
                 let last = index == info.last_block_index;

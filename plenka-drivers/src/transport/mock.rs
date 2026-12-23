@@ -20,7 +20,7 @@ pub fn v850_identity() -> ExtIdentity {
     ExtIdentity::parse(V850_FS_I).unwrap()
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Step {
     Write(Vec<u8>),
     Read(Vec<u8>),

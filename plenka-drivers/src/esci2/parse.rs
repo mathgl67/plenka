@@ -641,4 +641,37 @@ mod tests {
         write_tree(&mut out, &top, 2).unwrap();
         assert_eq!(out, "  #FB \n    A     1\n  #VER  \"1.11\"\n");
     }
+
+    /// Replies made of the keys known, in any order, with bytes changed by a
+    /// fixed seed: read or refused, never a panic.
+    #[test]
+    fn damaged_replies_do_not_panic() {
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as usize
+        };
+        let all = [HEADER, INFO, CAPABILITIES, STATUS];
+        for _ in 0..20_000 {
+            let rules = all[next(all.len())];
+            let mut reply = Vec::new();
+            for _ in 0..1 + next(12) {
+                match next(6) {
+                    0 => reply.extend_from_slice(b"d123"),
+                    1 => reply.extend_from_slice(b"i-000200"),
+                    2 => reply.extend_from_slice(b"x00000FF"),
+                    3 => reply.extend_from_slice(b"h005abcde\0\0\0"),
+                    _ => reply.extend_from_slice(rules[next(rules.len())].0.as_bytes()),
+                }
+            }
+            if next(2) == 0 {
+                let at = next(reply.len());
+                reply[at] = next(256) as u8;
+            }
+            reply.truncate(1 + next(reply.len()));
+            let _ = parse(&mut Tokenizer::new(reply), rules);
+        }
+    }
 }

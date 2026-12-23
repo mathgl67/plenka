@@ -336,6 +336,23 @@ impl Image {
 /// `false` to cancel the scan.
 pub type Progress<'a> = &'a mut dyn FnMut(u64, u64) -> bool;
 
+/// Pixels a scanner may add to the size asked, to round it.
+const SIZE_SPARE: u32 = 64;
+
+/// Bytes a scan may send past twice its image's, whatever its size.
+const BLOCK_SPARE: u64 = 1 << 20;
+
+/// Whether the size the scanner took (`set`) is about the one `asked`: a
+/// wrong answer must not make room for gigabytes, nor an image without
+/// pixels.
+fn check_size(asked: &ScanParameters, set: &ScanParameters) -> Result<()> {
+    let near = |set: u32, asked: u32| set > 0 && set <= asked.saturating_add(SIZE_SPARE);
+    if near(set.width, asked.width) && near(set.height, asked.height) {
+        return Ok(());
+    }
+    Err(Error::Protocol(format!("the scanner answers {} x {} pixels instead of {} x {}", set.width, set.height, asked.width, asked.height)))
+}
+
 impl<T: Transport> Esci<T> {
     /// Run a scan (port of `CESCIAccessor::Scan` + `ScanForNormal`).
     pub fn scan_image(&mut self, req: &ScanRequest, progress: Progress<'_>) -> Result<Option<Image>> {
@@ -366,10 +383,12 @@ impl<T: Transport> Esci<T> {
 
         // What the scanner actually accepted.
         let set = self.scanning_parameters()?;
+        check_size(&params, &set)?;
         let total = set.width as u64 * set.height as u64 * req.color.bytes_per_pixel() as u64;
         let mut data = Vec::with_capacity(total as usize);
         let setup = start.elapsed();
-        let end = self.scan(|block| {
+        // Twice what the image takes: more than any rounding of the blocks.
+        let end = self.scan_within(2 * total + BLOCK_SPARE, |block| {
             data.extend_from_slice(block);
             Ok(progress(data.len() as u64, total))
         })?;
@@ -575,6 +594,37 @@ mod tests {
         script.truncate(z + 6);
         let mut s = Esci::new(MockTransport::new(script));
         assert!(s.scan_image(&req, &mut |_, _| true).unwrap_err().to_string().contains("ESC z"));
+    }
+
+    /// What the scanner says it will send is checked before room is made
+    /// for it.
+    #[test]
+    fn a_scan_of_a_wild_size_is_refused() {
+        use crate::esci::{FS, STX};
+        use crate::transport::mock::Step::{Read, Write};
+        let req = ScanRequest { resolution: 100, area: Some((0.0, 0.0, 0.04, 0.02)), ..Default::default() };
+        let script = scan_script(&req, &[0; 24], 12);
+        let after = |command: u8| script.iter().position(|s| matches!(s, Write(w) if w[..] == [FS, command])).unwrap() + 1;
+        let set = req.to_parameters(&v850()).unwrap();
+        for (width, height) in [(0, set.height), (set.width, 0), (u32::MAX, set.height), (set.width, u32::MAX)] {
+            let mut script = script.clone();
+            script[after(b'S')] = Read(ScanParameters { width, height, ..set }.to_bytes().to_vec());
+            script.truncate(after(b'S') + 1);
+            let e = Esci::new(MockTransport::new(script)).scan_image(&req, &mut |_, _| true).unwrap_err().to_string();
+            assert!(e.contains(&format!("{width} x {height}")), "{e}");
+        }
+        // Blocks: their size, how many less one, the last one's size.
+        for blocks in [[u32::MAX, 1, 12], [12, u32::MAX, 12], [12, 1, u32::MAX], [0, 1, 0]] {
+            let mut script = script.clone();
+            let mut info = vec![STX, 0];
+            blocks.iter().for_each(|v| info.extend_from_slice(&v.to_le_bytes()));
+            script[after(b'G')] = Read(info);
+            script.truncate(after(b'G') + 1);
+            // Refused, the scanner is reset.
+            script.extend([Write(vec![crate::esci::ESC, b'@']), Read(vec![crate::esci::ACK])]);
+            let e = Esci::new(MockTransport::new(script)).scan_image(&req, &mut |_, _| true).unwrap_err().to_string();
+            assert!(e.contains("blocks"), "{blocks:?}: {e}");
+        }
     }
 
     #[test]

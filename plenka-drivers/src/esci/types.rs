@@ -537,7 +537,7 @@ impl ImageInfo {
     }
 
     pub fn total_bytes(&self) -> u64 {
-        self.block_size as u64 * self.last_block_index as u64 + self.last_block_size as u64
+        (self.block_size as u64 * self.last_block_index as u64).saturating_add(self.last_block_size as u64)
     }
 }
 
