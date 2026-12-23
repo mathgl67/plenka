@@ -185,6 +185,8 @@ pub fn sides_until(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32
     let span = ((GRADIENT_MM * px).round() as usize).max(1);
     let margin = ((max_trim_mm(film) + MARGIN_MM) * px).round() as usize;
     let tol = INLIER_MM * px;
+    let off = ((0.05 * px).round() as usize).max(2);
+    let deep = ((0.15 * px).round() as usize).max(off + 2);
     // Side 0..4: left, right, top, bottom. Along a side, `t` runs over its
     // length and `s` inwards from its edge.
     let edge = |side: usize| -> Side {
@@ -199,47 +201,12 @@ pub fn sides_until(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32
         };
         // The search window across the edge: the scan's margin, as far as
         // the crop trims.
-        let (lo, hi) = (0, margin);
-        let hi = hi.min(depth / 4);
-        if hi <= lo + 4 {
+        let window = margin.min(depth / 4);
+        if window <= 4 {
             return Side::default();
         }
-        // Every strong edge of each band: (t along the side, s across).
-        let mut bands: Vec<(f64, Vec<f64>)> = Vec::new();
-        let mut t0 = len / 10;
-        while t0 + band <= len - len / 10 {
-            if stop.stopped() {
-                return Side::default();
-            }
-            // The band's profile across the edge, averaged along it.
-            let profile: Vec<f32> = (lo..hi).map(|s| (t0..t0 + band).map(|t| pixel(t, s)).sum::<f32>() / band as f32).collect();
-            // Edges are the gradient's peaks, measured over one pixel (sharp
-            // edges close together stay apart) and over a span on the film
-            // (a soft edge, the gate far from the film, stands out too).
-            let mut edges: Vec<f64> = Vec::new();
-            for k in [1, span] {
-                let grad: Vec<f32> = (1..profile.len() - 1).map(|i| (profile[(i + k).min(profile.len() - 1)] - profile[i.saturating_sub(k)]).abs()).collect();
-                let top = grad.iter().copied().fold(0.0f32, f32::max);
-                for i in 1..grad.len().saturating_sub(1) {
-                    if top > 0.0 && grad[i] >= PEAK * top && grad[i] >= grad[i - 1] && grad[i] > grad[i + 1] {
-                        // Sub-pixel: a parabola through the peak and its neighbours.
-                        let (a, b, c) = (grad[i - 1] as f64, grad[i] as f64, grad[i + 1] as f64);
-                        let d = a - 2.0 * b + c;
-                        let off = if d.abs() > 1e-12 { (0.5 * (a - c) / d).clamp(-0.5, 0.5) } else { 0.0 };
-                        let e = (lo + 1 + i) as f64 + off;
-                        if edges.iter().all(|x| (x - e).abs() > 1.0) {
-                            edges.push(e);
-                        }
-                    }
-                }
-                if span <= 1 {
-                    break;
-                }
-            }
-            bands.push((t0 as f64 + band as f64 / 2.0, edges));
-            t0 += band;
-        }
-        if bands.len() < MIN_BANDS {
+        let bands = band_edges(pixel, len, window, band, span, stop);
+        if bands.len() < MIN_BANDS || stop.stopped() {
             return Side::default();
         }
         // The straight edges: lines through an edge of two bands far apart
@@ -250,49 +217,110 @@ pub fn sides_until(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32
         // From the innermost, the first with clear film outside it: the
         // holder's edge has opaque holder outside, and is not the picture's.
         lines.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let off = ((0.05 * px).round() as usize).max(2);
-        let deep = ((0.15 * px).round() as usize).max(off + 2);
-        // Outside and inside levels of a line, the medians over its bands,
-        // and the quartiles outside.
-        let levels = |on: &[(f64, f64)]| -> Option<(f32, f32, [f32; 2])> {
-            let (mut out, mut inn) = (Vec::new(), Vec::new());
-            for &(t, s) in on {
-                let (t, s) = (t as usize, s.round() as usize);
-                if s < deep || s + deep >= depth {
-                    continue;
-                }
-                let mean = |r: std::ops::Range<usize>| r.clone().map(|k| pixel(t, k)).sum::<f32>() / r.len() as f32;
-                out.push(mean(s - deep..s - off));
-                inn.push(mean(s + off..s + deep));
-            }
-            if out.is_empty() {
-                return None;
-            }
-            let med = |v: &mut Vec<f32>| {
-                v.sort_by(|a, b| a.total_cmp(b));
-                v[v.len() / 2]
-            };
-            let (o, i) = (med(&mut out), med(&mut inn));
-            Some((o, i, [out[out.len() / 4], out[out.len() * 3 / 4]]))
+        let first = |is: fn(&Levels) -> bool| -> Option<Edge> {
+            let (_, on) = lines.iter().find(|(_, on)| Levels::around(on, pixel, depth, off..deep).is_some_and(|l| is(&l)))?;
+            fit(on, tol).map(|(start, slope, _)| Edge { start, slope, len: len as f64 })
         };
-        // Clear film is even along the edge; a picture is not.
-        let clear_outside = |on: &[(f64, f64)]| levels(on).is_some_and(|(o, i, [q1, q3])| (CLEAR_FILM..=GLASS).contains(&o) && o > CLEARER * i && q3 - q1 <= EVEN * o);
-        // A slide's unexposed film: dark all along (the holder too, but
-        // not around the open glass past the film's end).
-        let dark_outside = |on: &[(f64, f64)]| levels(on).is_some_and(|(_, i, [_, q3])| q3 <= DARK_FILM && q3 < HOLDER * i && i < OPEN_GLASS);
-        // The holder is much darker than the picture all along.
-        let holder_outside = |on: &[(f64, f64)]| levels(on).is_some_and(|(_, i, [_, q3])| q3 < HOLDER * i);
-        let line = |on: &[(f64, f64)]| fit(on, tol).map(|(start, slope, _)| Edge { start, slope, len: len as f64 });
         if film == Film::Positive {
-            return Side { clear: lines.iter().find(|(_, on)| dark_outside(on)).and_then(|(_, on)| line(on)), holder: None };
+            return Side { clear: first(Levels::dark_outside), holder: None };
         }
-        let clear = lines.iter().find(|(_, on)| clear_outside(on)).and_then(|(_, on)| line(on));
-        let holder = if clear.is_some() { None } else { lines.iter().find(|(_, on)| holder_outside(on)).and_then(|(_, on)| line(on)) };
-        Side { clear, holder }
+        let clear = first(Levels::clear_outside);
+        Side { clear, holder: if clear.is_some() { None } else { first(Levels::holder_outside) } }
     };
     let found: Vec<Side> = (0..4).into_par_iter().map(edge).collect();
     stop.check()?;
     Ok(std::array::from_fn(|side| found[side]))
+}
+
+/// Every strong edge of each band of a side, `band` pixels of its length
+/// `len` (the ends left out) by `window` across: (t along the side, their s
+/// across). `span`: see [`peaks`]. Cut short once `stop` says so.
+fn band_edges(pixel: impl Fn(usize, usize) -> f32, len: usize, window: usize, band: usize, span: usize, stop: Stop) -> Vec<(f64, Vec<f64>)> {
+    let mut bands = Vec::new();
+    let mut t0 = len / 10;
+    while t0 + band <= len - len / 10 && !stop.stopped() {
+        // The band's profile across the edge, averaged along it.
+        let profile: Vec<f32> = (0..window).map(|s| (t0..t0 + band).map(|t| pixel(t, s)).sum::<f32>() / band as f32).collect();
+        bands.push((t0 as f64 + band as f64 / 2.0, peaks(&profile, span)));
+        t0 += band;
+    }
+    bands
+}
+
+/// The edges of a `profile`, sub-pixel: its gradient's peaks, measured over
+/// one pixel (sharp edges close together stay apart) and over `span`, a
+/// length on the film (a soft edge, the gate far from the film, stands out
+/// too).
+fn peaks(profile: &[f32], span: usize) -> Vec<f64> {
+    let mut edges: Vec<f64> = Vec::new();
+    for k in [1, span] {
+        let grad: Vec<f32> = (1..profile.len() - 1).map(|i| (profile[(i + k).min(profile.len() - 1)] - profile[i.saturating_sub(k)]).abs()).collect();
+        let top = grad.iter().copied().fold(0.0f32, f32::max);
+        for i in 1..grad.len().saturating_sub(1) {
+            if top > 0.0 && grad[i] >= PEAK * top && grad[i] >= grad[i - 1] && grad[i] > grad[i + 1] {
+                // A parabola through the peak and its neighbours.
+                let (a, b, c) = (grad[i - 1] as f64, grad[i] as f64, grad[i + 1] as f64);
+                let d = a - 2.0 * b + c;
+                let off = if d.abs() > 1e-12 { (0.5 * (a - c) / d).clamp(-0.5, 0.5) } else { 0.0 };
+                let e = (1 + i) as f64 + off;
+                if edges.iter().all(|x| (x - e).abs() > 1.0) {
+                    edges.push(e);
+                }
+            }
+        }
+        if span <= 1 {
+            break;
+        }
+    }
+    edges
+}
+
+/// What is on both sides of a line, relative to the film base: medians over
+/// its bands, and the quartiles outside.
+struct Levels {
+    outside: f32,
+    inside: f32,
+    quartiles: [f32; 2],
+}
+
+impl Levels {
+    /// Around the line through `on`, from `off.start` to `off.end` pixels
+    /// from it; none where it is that near an end of the side's `depth`.
+    fn around(on: &[(f64, f64)], pixel: impl Fn(usize, usize) -> f32, depth: usize, off: std::ops::Range<usize>) -> Option<Levels> {
+        let (mut out, mut inn) = (Vec::new(), Vec::new());
+        for &(t, s) in on {
+            let (t, s) = (t as usize, s.round() as usize);
+            if s < off.end || s + off.end >= depth {
+                continue;
+            }
+            let mean = |r: std::ops::Range<usize>| r.clone().map(|k| pixel(t, k)).sum::<f32>() / r.len() as f32;
+            out.push(mean(s - off.end..s - off.start));
+            inn.push(mean(s + off.start..s + off.end));
+        }
+        if out.is_empty() {
+            return None;
+        }
+        out.sort_by(f32::total_cmp);
+        inn.sort_by(f32::total_cmp);
+        Some(Levels { outside: out[out.len() / 2], inside: inn[inn.len() / 2], quartiles: [out[out.len() / 4], out[out.len() * 3 / 4]] })
+    }
+
+    /// Clear film is even along the edge; a picture is not.
+    fn clear_outside(&self) -> bool {
+        let [q1, q3] = self.quartiles;
+        (CLEAR_FILM..=GLASS).contains(&self.outside) && self.outside > CLEARER * self.inside && q3 - q1 <= EVEN * self.outside
+    }
+
+    /// A slide's unexposed film: dark all along (the holder too, but not
+    /// around the open glass past the film's end).
+    fn dark_outside(&self) -> bool {
+        self.quartiles[1] <= DARK_FILM && self.holder_outside() && self.inside < OPEN_GLASS
+    }
+
+    /// The holder is much darker than the picture all along.
+    fn holder_outside(&self) -> bool {
+        self.quartiles[1] < HOLDER * self.inside
+    }
 }
 
 /// One merged line: where it crosses the middle of the side, and its
