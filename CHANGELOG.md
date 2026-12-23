@@ -73,6 +73,8 @@
   contact sheet after the folder, as `convert` does, not `roll`.
 - A frame's own `exposure`, `black-point` or `white-point = "auto"` in
   `plenka.toml` makes it automatic again where the roll sets it.
+- Exposure times in decimals (`0.004`) are written exactly in the positives'
+  XMP, no longer rounded to tenths of a second.
 
 ## 0.3.0 (2026-12-22)
 

@@ -32,10 +32,25 @@ fn rational(x: f64) -> String {
     if tenths % 10 == 0 { format!("{}/1", tenths / 10) } else { format!("{tenths}/10") }
 }
 
+/// A time in seconds as an XMP rational, to the microsecond: `0.004` →
+/// `1/250`, `2.5` → `5/2`.
+fn seconds(x: f64) -> Option<String> {
+    let (n, d) = ((x * 1e6).round(), 1_000_000u64);
+    if !(1.0..=u32::MAX as f64 * 1e6).contains(&n) {
+        return None;
+    }
+    let n = n as u64;
+    let (mut a, mut b) = (n, d);
+    while b > 0 {
+        (a, b) = (b, a % b);
+    }
+    Some(format!("{}/{}", n / a, d / a))
+}
+
 /// `f/2.8`, `F2.8` or `2.8` → 2.8.
 fn f_number(s: &str) -> Option<f64> {
     let t = s.trim().trim_start_matches(['f', 'F']).trim_start_matches('/').trim();
-    t.replace(',', ".").parse().ok().filter(|&v: &f64| v > 0.0)
+    t.replace(',', ".").parse().ok().filter(|&v: &f64| v > 0.0 && v.is_finite())
 }
 
 /// `1/30`, `1/30 s`, `2s` or `2` → the rational in seconds.
@@ -46,7 +61,7 @@ fn exposure_time(s: &str) -> Option<String> {
             let (a, b): (u32, u32) = (a.trim().parse().ok()?, b.trim().parse().ok()?);
             (a > 0 && b > 0).then(|| format!("{a}/{b}"))
         }
-        None => t.replace(',', ".").parse::<f64>().ok().filter(|&v| v > 0.0).map(rational),
+        None => t.replace(',', ".").parse::<f64>().ok().and_then(seconds),
     }
 }
 
@@ -157,6 +172,11 @@ mod tests {
         assert_eq!(exposure_time("1/125 s").as_deref(), Some("1/125"));
         assert_eq!(exposure_time("2s").as_deref(), Some("2/1"));
         assert_eq!(exposure_time("pose B"), None);
+        // Decimal times are not rounded to tenths of a second.
+        assert_eq!(exposure_time("0.004").as_deref(), Some("1/250"));
+        assert_eq!(exposure_time("0,25 s").as_deref(), Some("1/4"));
+        assert_eq!(exposure_time("2.5").as_deref(), Some("5/2"));
+        assert_eq!((exposure_time("0"), exposure_time("inf"), f_number("inf")), (None, None, None));
         assert_eq!(single_date("2026-07-12"), Some("2026-07-12"));
         assert_eq!(single_date("2026-07"), Some("2026-07"));
         assert_eq!(single_date("2026-07-12 / 2026-07-20"), None);
