@@ -63,6 +63,7 @@ le rouleau :
 | <kbd>G</kbd> | l'anneau : la vue entourée de variantes de sa couleur ou de son ton |
 | <kbd>N</kbd> | le négatif et la place de l'image |
 | <kbd>K</kbd> | recadrer sur le positif, à des proportions ; <kbd>Échap</kbd> : terminé |
+| <kbd>D</kbd> | [les masques](masks.md) : une partie de l'image plus claire ou plus sombre ; dans l'outil, <kbd>O</kbd> montre la zone de celui choisi, <kbd>Suppr</kbd> le supprime, <kbd>Ctrl+C</kbd> et <kbd>Ctrl+V</kbd> le copient ; <kbd>Échap</kbd> : terminé |
 | glisser hors du contour | tourner l'image (recadrage) ; avec <kbd>Maj</kbd>, par demi-degrés |
 | <kbd>Ctrl</kbd>+glisser | tracer une ligne qui devrait être horizontale ou verticale : l'image est tournée pour qu'elle le soit |
 | <kbd>O</kbd>, <kbd>Maj</kbd>+<kbd>O</kbd> | le repère du recadrage : tiers, nombre d'or, spirale, diagonales, grille, aucun ; tourner la spirale |

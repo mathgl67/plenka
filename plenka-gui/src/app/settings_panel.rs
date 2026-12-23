@@ -1036,9 +1036,9 @@ impl App {
         let any_own = |app: &App, keys: &[&'static str]| numbers.iter().filter_map(|n| app.settings.frames.get(n)).any(|t| keys.iter().any(|k| t.contains_key(*k)));
         if numbers.iter().any(|n| self.settings.frames.contains_key(n)) {
             let (text, hover) = if all.len() > 1 {
-                (tr!("Reset {} frames", all.len()), tr!("The roll's settings for the selected frames (their pictures drawn by hand kept)"))
+                (tr!("Reset {} frames", all.len()), tr!("The roll's settings for the selected frames (their pictures and masks drawn by hand kept)"))
             } else {
-                (tr!("Reset frame").to_string(), tr!("The roll's settings for this frame (its picture drawn by hand kept)"))
+                (tr!("Reset frame").to_string(), tr!("The roll's settings for this frame (its picture and masks drawn by hand kept)"))
             };
             if ui.button(text).on_hover_text(hover).clicked() {
                 self.reset_frames(&all);
@@ -1143,7 +1143,7 @@ impl App {
 /// A slider that gives the keyboard back once the pointer is done with it:
 /// the arrows move through the frames and the active setting, not the
 /// slider last dragged.
-fn pointer_slider(ui: &mut egui::Ui, s: egui::Slider<'_>, label: egui::Id) -> egui::Response {
+pub(super) fn pointer_slider(ui: &mut egui::Ui, s: egui::Slider<'_>, label: egui::Id) -> egui::Response {
     let r = ui.add(s).labelled_by(label);
     if r.drag_stopped() || r.clicked() {
         r.surrender_focus();

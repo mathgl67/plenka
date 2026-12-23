@@ -179,6 +179,8 @@ pub(super) struct FrameView {
     pub(super) ring: super::ring::Ring,
     /// The pipette: a click on the positive sets a black or white point.
     pub(super) picking: Option<Pick>,
+    /// The Masks tool (D).
+    pub(super) zones: super::zones::ZoneTool,
 }
 
 /// What the pipette sets: the black (`end` 0) or white (1) point, of the
@@ -213,6 +215,7 @@ impl Default for FrameView {
             splitting: false,
             ring: Default::default(),
             picking: None,
+            zones: Default::default(),
         }
     }
 }
@@ -361,6 +364,10 @@ impl App {
                 self.view.crop.level = false;
             } else if escape && self.view.cropping && !self.view.look.scan {
                 self.view.cropping = false;
+            } else if escape && self.masking() && self.view.zones.creating.is_some() {
+                self.view.zones.creating = None;
+            } else if escape && self.masking() {
+                self.open_masks(false);
             } else if ui.button(tr!("Light table")).on_hover_text(tr!("Back to the light table (Escape)")).clicked() || escape {
                 self.close_view();
             }
@@ -398,6 +405,7 @@ impl App {
             }
             if scan != self.view.look.scan {
                 self.view.look = Look { scan, ..Look::default() };
+                self.open_masks(false);
             }
             // The same buttons in every mode, those that do not apply
             // greyed: nothing moves when the mode changes.
@@ -422,6 +430,14 @@ impl App {
             }
             if self.view.cropping && !was {
                 (self.view.ring.open, self.view.compare) = (false, false);
+                self.open_masks(false);
+            }
+            let masks = ui
+                .add_enabled(!scan, egui::Button::selectable(self.masking(), tr!("Masks")))
+                .on_hover_text(tr!("Make a part of the picture lighter or darker, dodged and burnt: a circle or a gradient dragged on it (D)"))
+                .on_disabled_hover_text(tr!("Masks are drawn on the positive"));
+            if masks.clicked() || (!scan && key(egui::Key::D)) {
+                self.open_masks(!self.view.zones.open);
             }
             let ring = &mut self.view.ring;
             let was_ring = ring.open;
@@ -433,6 +449,7 @@ impl App {
             }
             if ring.open && !was_ring {
                 (self.view.cropping, self.view.compare) = (false, false);
+                self.open_masks(false);
             }
             let ring = self.view.ring.open;
             let hint = if self.view.before.is_some() {
@@ -446,6 +463,7 @@ impl App {
             }
             if self.view.compare {
                 self.view.cropping = false;
+                self.open_masks(false);
             }
             self.signature_button(ui, !scan && !ring && !self.view.cropping);
             ui.separator();
@@ -696,6 +714,7 @@ impl App {
     /// Back to the light table; the settings then edit the roll.
     pub(super) fn close_view(&mut self) {
         self.view.open = false;
+        self.open_masks(false);
         self.panel.target = Target::Roll;
     }
     /// What the frame view shows of frame `i`: its render, unless the
@@ -806,7 +825,9 @@ impl App {
             seen.min.x + split * seen.width()
         };
         let split = self.view.split;
-        let grabs = |p: egui::Pos2, img: egui::Rect, _| before.is_some() && (p.x - split_x(img, split)).abs() <= SPLIT_GRAB;
+        let zones = self.zones_shown(i, now.orient);
+        let on_split = |p: egui::Pos2, img: egui::Rect| before.is_some() && (p.x - split_x(img, split)).abs() <= SPLIT_GRAB;
+        let grabs = |p: egui::Pos2, img: egui::Rect, _| on_split(p, img) || zones.as_ref().is_some_and(|z| z.grabs(p, img));
         let (area, img, scale, resp) = canvas(ui, &mut self.view.look.zoom, size, scale_to, (ui.visuals().panel_fill, Some(self.backdrop.color())), &grabs);
         self.view.zoom_px = scale * ppp;
         // What is seen, in pixels of the full size.
@@ -818,7 +839,7 @@ impl App {
         });
         if resp.drag_started() {
             let from = ctx.input(|inp| inp.pointer.press_origin());
-            self.view.splitting = from.is_some_and(|p| grabs(p, img, scale));
+            self.view.splitting = from.is_some_and(|p| on_split(p, img));
         }
         let seen = img.intersect(area);
         if self.view.splitting && seen.width() > 0.0 {
@@ -856,6 +877,9 @@ impl App {
                 }
             }
         }
+        if let Some(zones) = zones {
+            self.edit_zones(ui, i, zones, &resp, &painter, img);
+        }
         if let Some(pick) = self.view.picking {
             let text = if pick.end == 0 { tr!("Click what should be black (Escape: cancel)") } else { tr!("Click what should be white (Escape: cancel)") };
             tag(&painter, area.center_top() + egui::vec2(0.0, 8.0), egui::Align2::CENTER_TOP, text);
@@ -883,6 +907,7 @@ impl App {
             (self.view.open, self.view.look) = (true, Look::default());
         }
         self.view.look.scan = false;
+        self.open_masks(false);
         (self.view.cropping, self.view.ring.open, self.view.compare) = (false, false, false);
         self.view.picking = Some(Pick { end, frame });
     }

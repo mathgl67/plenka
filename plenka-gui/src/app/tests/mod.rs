@@ -12,6 +12,7 @@ mod scan;
 mod selection;
 mod settings;
 mod shots;
+mod zones;
 
 use super::*;
 use crate::scan::Scanned;

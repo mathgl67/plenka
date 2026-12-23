@@ -4,14 +4,54 @@ A sky too light, a face in the shade: a **mask** changes one part of the
 picture and leaves the rest, as a printer dodges and burns under the
 enlarger.
 
-> [!NOTE]
-> The interface shows and exports the masks, but does not draw them yet:
-> for now they are written in the roll's `plenka.toml`, or given to
-> `plenka convert`.
+## Draw a mask
 
-## A mask for a frame
+Open the frame, then click **Masks** (<kbd>D</kbd>). The side panel shows the
+frame's masks instead of its settings.
 
-In [`plenka.toml`](settings-file.md), under the frame's number:
+1. Take a shape: **Circle** or **Gradient**.
+2. Drag on the picture. A circle starts from the middle of what to change, a
+   gradient from where the effect is whole to where it ends. Hold
+   <kbd>Shift</kbd> for a perfect circle or a straight gradient. A click alone
+   sets one of a usual size.
+3. Move its sliders in the panel. The mask's area is shown in red until it
+   changes something.
+
+Each mask has a pin: drag it to move the mask, or click it to choose the mask.
+The chosen one shows its handles: a circle's radii and the ring that turns it,
+a gradient's two ends. A drag anywhere else moves the image.
+
+| | |
+|---|---|
+| point at a pin, or a mask in the list | see where it acts |
+| <kbd>O</kbd>, **Show its area** | always show where the chosen mask acts |
+| the eye | see the picture without this mask |
+| **Invert** | act everywhere but on the shape |
+| double-click a slider | back to its default |
+| <kbd>Delete</kbd> | delete the chosen mask |
+| <kbd>Ctrl+Z</kbd> | undo the last gesture |
+| <kbd>Escape</kbd> | put the shape back, then leave the tool |
+
+A mask is always the frame's own, even with several frames selected. It stays
+when the frame goes back to the roll's settings; **Clear all** removes them.
+
+The brush is not in the interface yet: its strokes are written in
+`plenka.toml`, as below.
+
+## The same mask on other frames
+
+For a series under the same sky: in the tool, <kbd>Ctrl+C</kbd> copies the
+chosen mask (all of them if none is chosen). Select the other frames, then
+<kbd>Ctrl+V</kbd> adds it to each, at the same place of its picture. Adjust it
+frame by frame if need be.
+
+Outside the tool, <kbd>Ctrl+C</kbd> copies the frame's settings without its
+masks.
+
+## In plenka.toml
+
+The masks are written in [`plenka.toml`](settings-file.md), under the frame's
+number, where they can be edited too:
 
 ```toml
 [frames.7]

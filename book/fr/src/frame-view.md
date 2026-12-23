@@ -38,6 +38,7 @@ nouveau ceux du rouleau.
 |---|---|
 | **Positif**, **Négatif** (<kbd>N</kbd>) | l'image, ou le scan avec [la place du recadrage](crop.md#voir-où-est-tombé-le-recadrage-automatique) |
 | **Recadrer** (<kbd>K</kbd>) | [recadrer à des proportions, tourner, mettre de niveau](crop.md#recadrer-à-des-proportions) |
+| **Masques** (<kbd>D</kbd>) | [éclaircir ou assombrir une partie de l'image](masks.md) |
 | **Anneau** (<kbd>G</kbd>) | la vue parmi des variantes de sa [couleur](color.md#une-dominante--lanneau) ou de son [ton](tone.md#à-lœil--lanneau) |
 | **Comparer** (<kbd>C</kbd>) | [avant et après](#comparer) |
 | **Signature** | quand une recette du rouleau signe : [la signature](exporting.md#signatures-et-filigranes) telle que l'export la posera, et une liste de ces recettes s'il y en a plusieurs |

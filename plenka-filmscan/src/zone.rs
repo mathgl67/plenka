@@ -139,6 +139,31 @@ impl Zone {
         z
     }
 
+    /// The mask with its shape `d` mm further; its strokes stay on what they
+    /// were painted on, unless they are all there is.
+    pub fn moved(&self, d: (f64, f64)) -> Zone {
+        if self.shape == Shape::Brush {
+            return self.moved_whole(d);
+        }
+        Zone { strokes: self.strokes.clone(), ..Zone { strokes: Vec::new(), ..self.clone() }.moved_whole(d) }
+    }
+
+    /// The mask `d` mm further, its strokes with it.
+    pub fn moved_whole(&self, d: (f64, f64)) -> Zone {
+        let by = |p: &mut (f64, f64)| *p = ((p.0 + d.0).clamp(-FAR_MM, FAR_MM), (p.1 + d.1).clamp(-FAR_MM, FAR_MM));
+        let mut z = self.clone();
+        match &mut z.shape {
+            Shape::Brush => {}
+            Shape::Gradient { from, to } => {
+                by(from);
+                by(to);
+            }
+            Shape::Circle { center, .. } => by(center),
+        }
+        z.strokes.iter_mut().flat_map(|s| &mut s.points).for_each(by);
+        z
+    }
+
     /// Parse `SHAPE;SETTING=VALUE;…` ([`Zone::text`] writes it back):
     ///
     /// - `gradient:x0,y0,x1,y1`, `circle:x,y,rx,ry[,angle]` or `brush`, mm;

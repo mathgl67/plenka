@@ -38,6 +38,11 @@ whole roll's, or the frame's when **Frame N** is chosen in the settings or
 the frame has its own; the roll's automatic exposure then becomes a set
 one.
 
+## One part of the picture
+
+A sky too light, a face in the shade: **Masks** (<kbd>D</kbd>), see
+[Lighten or darken a part of the picture](masks.md).
+
 ## Black and white points: the pipette
 
 A negative's black and white points (in the settings' **Tone** group) are

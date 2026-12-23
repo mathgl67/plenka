@@ -39,6 +39,11 @@ rouleau entier, ou ceux de la vue quand **Vue N** est choisi dans les
 réglages ou que la vue a les siens ; l'exposition automatique du rouleau
 devient alors une exposition réglée.
 
+## Une partie de l'image
+
+Un ciel trop clair, un visage dans l'ombre : **Masques** (<kbd>D</kbd>), voir
+[Éclaircir ou assombrir une partie de l'image](masks.md).
+
 ## Points noir et blanc : la pipette
 
 Les points noir et blanc d'un négatif (dans le groupe **Ton** des réglages)

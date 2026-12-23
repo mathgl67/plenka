@@ -233,8 +233,7 @@ Five crates (Cargo workspace):
   `render`'s `finish` after the vignette and before the shoulder, not on DNG;
   the masks' clarity takes a share, below 0 too, of a `tone::ClarityMap` kept
   in the `StageCache` under the scene's key. A frame's list replaces the
-  roll's (`zone = []`: none); in the GUI, `ALONE` and `NOT_COPIED`. Not drawn
-  in the GUI yet.
+  roll's (`zone = []`: none); in the GUI, `ALONE` and `NOT_COPIED`.
 - **`curve`:** `--curve x:y,…` (`Curve`, monotone cubic through the
   points, ends 0:0 and 1:1 unless given): on the luminance encoded with
   the sRGB curve, one gain on every channel (a channel past 1 drawn towards
@@ -657,6 +656,15 @@ a library (the GUI is to use it too).
   around the pictures only, the rest is the theme's: `canvas`'s `mat`
   (`rects::mat_margin` of air around the image), the ring's tiles, the
   light table's and filmstrip's cells (`Backdrop::cell`).
+  Masks (D, `app/zones.rs`, `ZoneTool` in `FrameView::zones`; `masking()`):
+  the side panel then shows `zones_panel` for the settings, `zone_keys` replaces
+  `setting_keys` (Delete is the mask's). `Shown` leads from the screen to mm of
+  the scan (picture, angle, `Orient`; checked against `Loaded::place`);
+  `OnPicture::grabs` tells `canvas` which drags are the tool's; `drawn` and
+  `dragged` are pure. The tint (`paint_tint`) is `Zone::weights` in a texture,
+  made again only when the area changes. Always the active frame's `zone`
+  (`set_zones`), a `save()` around each gesture: a step for undo. Copied as
+  `masks = […]`, placed from the picture's center. The brush is not drawn yet.
   Compare (C): `FrameView::before`, what the view showed (`on_screen`:
   the render, or the preview) when the first change came (`keep_before`,
   from `App::changed`), drawn left of a split you drag; textures shared,

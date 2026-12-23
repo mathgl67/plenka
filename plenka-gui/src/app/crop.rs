@@ -26,7 +26,7 @@ const MIN_PICTURE_MM: f64 = 5.0;
 pub(super) const RATIOS: &[&str] = &["3:2", "4:3", "5:4", "1:1", "16:9", "2:1"];
 
 /// The outline's color.
-const AMBER: egui::Color32 = egui::Color32::from_rgb(255, 200, 40);
+pub(super) const AMBER: egui::Color32 = egui::Color32::from_rgb(255, 200, 40);
 
 /// The largest angle, degrees, either way (beyond: `--rotate`).
 pub(super) const MAX_ANGLE: f64 = 45.0;

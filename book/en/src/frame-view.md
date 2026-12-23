@@ -34,6 +34,7 @@ light table, the settings are the roll's again.
 |---|---|
 | **Positive**, **Negative** (<kbd>N</kbd>) | the picture, or the scan with [the crop's place](crop.md#see-where-the-automatic-crop-fell) |
 | **Crop picture** (<kbd>K</kbd>) | [crop to a ratio, turn, level](crop.md#crop-to-a-ratio) |
+| **Masks** (<kbd>D</kbd>) | [make a part of the picture lighter or darker](masks.md) |
 | **Ring** (<kbd>G</kbd>) | the frame among variants of its [color](color.md#a-cast-the-ring) or its [tone](tone.md#by-eye-the-ring) |
 | **Compare** (<kbd>C</kbd>) | [before and after](#compare) |
 | **Signature** | when a recipe of the roll signs: [the signature](exporting.md#signatures-and-watermarks) as the export will lay it, and a list of these recipes if there are several |

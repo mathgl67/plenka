@@ -107,6 +107,8 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("drag outside the outline", "turn the picture (cropping); with Shift, by half degrees"),
             ("Ctrl+drag", "draw a line that should be level or upright: the picture is turned to make it so"),
             ("O, Shift+O", "the crop's guide: thirds, golden ratio, spiral, diagonals, grid, none; turn the spiral"),
+            ("D", "the masks: a circle or a gradient dragged on the picture, lighter or darker; Escape: done"),
+            ("O, Delete", "in the masks: show the chosen one's area, delete it (Ctrl+C, Ctrl+V: copy, paste on the selected frames)"),
             ("G", "the ring-around: the frame among variants of its color or tone, click the one that looks right"),
             ("Delete, arrows", "remove, move the selected frame of the holder (Shift: 1 mm)"),
         ],
@@ -211,8 +213,16 @@ impl App {
         }
         self.panel_keys(ctx);
         self.selection_keys(ctx);
+        // Before the frames' keys: Delete is the mask's there. The settings
+        // are not shown while the masks are.
+        let masking = self.masking();
+        if masking {
+            self.zone_keys(ctx);
+        }
         self.frame_keys(ctx);
-        self.setting_keys(ctx);
+        if !masking {
+            self.setting_keys(ctx);
+        }
         self.clipboard(ctx);
     }
 
@@ -495,7 +505,8 @@ impl App {
     }
 
     /// Ctrl+C copies the selected frame's own settings (as text, also for
-    /// plenka.toml), Ctrl+V pastes settings on those selected.
+    /// plenka.toml), or its masks in the Masks tool; Ctrl+V pastes them on
+    /// those selected.
     fn clipboard(&mut self, ctx: &egui::Context) {
         let Some(i) = self.selected else { return };
         let (copy, paste) = ctx.input(|inp| {
@@ -506,10 +517,14 @@ impl App {
             });
             (copy, paste)
         });
-        if copy {
+        if copy && self.masking() {
+            self.copy_zones(ctx, i);
+        } else if copy {
             self.copy_frame(ctx, i);
         }
-        if let Some(text) = paste {
+        if let Some(text) = paste
+            && !self.paste_zones(&text)
+        {
             self.paste_frames(&text);
         }
     }

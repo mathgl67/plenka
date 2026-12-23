@@ -4,14 +4,56 @@ Un ciel trop clair, un visage dans l'ombre : un **masque** change une partie
 de l'image et laisse le reste, comme un tireur qui masque et fait venir sous
 l'agrandisseur.
 
-> [!NOTE]
-> L'interface montre et exporte les masques, mais ne les dessine pas
-> encore : pour l'instant, ils s'écrivent dans le `plenka.toml` du rouleau,
-> ou se donnent à `plenka convert`.
+## Tracer un masque
 
-## Un masque pour une vue
+Ouvrez la vue, puis cliquez **Masques** (<kbd>D</kbd>). Le panneau de droite
+montre les masques de la vue à la place de ses réglages.
 
-Dans [`plenka.toml`](settings-file.md), sous le numéro de la vue :
+1. Prenez une forme : **Cercle** ou **Dégradé**.
+2. Glissez sur l'image. Un cercle part du milieu de ce qu'il faut changer, un
+   dégradé de là où l'effet est entier jusqu'à là où il finit. Tenez
+   <kbd>Maj</kbd> pour un cercle parfait ou un dégradé droit. Un clic seul en
+   pose un de taille courante.
+3. Bougez ses curseurs dans le panneau. La zone du masque est montrée en rouge
+   tant qu'il ne change rien.
+
+Chaque masque a une épingle : glissez-la pour déplacer le masque, ou cliquez
+dessus pour choisir le masque. Celui qui est choisi montre ses poignées : les
+rayons d'un cercle et l'anneau qui le tourne, les deux bouts d'un dégradé.
+Partout ailleurs, glisser déplace l'image.
+
+| | |
+|---|---|
+| pointer une épingle, ou un masque de la liste | voir où il agit |
+| <kbd>O</kbd>, **Montrer sa zone** | toujours montrer où agit le masque choisi |
+| l'œil | voir l'image sans ce masque |
+| **Inverser** | agir partout sauf sur la forme |
+| double-clic sur un curseur | retour à sa valeur par défaut |
+| <kbd>Suppr</kbd> | supprimer le masque choisi |
+| <kbd>Ctrl+Z</kbd> | annuler le dernier geste |
+| <kbd>Échap</kbd> | reposer la forme, puis quitter l'outil |
+
+Un masque est toujours propre à la vue, même quand plusieurs vues sont
+sélectionnées. Il reste quand la vue revient aux réglages du rouleau ;
+**Tout effacer** les retire.
+
+Le pinceau n'est pas encore dans l'interface : ses traits s'écrivent dans
+`plenka.toml`, comme ci-dessous.
+
+## Le même masque sur d'autres vues
+
+Pour une série sous le même ciel : dans l'outil, <kbd>Ctrl+C</kbd> copie le
+masque choisi (tous si aucun ne l'est). Sélectionnez les autres vues, puis
+<kbd>Ctrl+V</kbd> l'ajoute à chacune, au même endroit de son image. Ajustez-le
+vue par vue s'il le faut.
+
+Hors de l'outil, <kbd>Ctrl+C</kbd> copie les réglages de la vue sans ses
+masques.
+
+## Dans plenka.toml
+
+Les masques sont écrits dans [`plenka.toml`](settings-file.md), sous le numéro
+de la vue, où ils peuvent aussi être modifiés :
 
 ```toml
 [frames.7]

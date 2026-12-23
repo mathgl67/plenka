@@ -95,6 +95,28 @@ fn shots() {
     h.state_mut().view.ring.mode = ring::Mode::Color;
     h.get_by_label("Ring").click();
     h.run_steps(2);
+    // Masks: a gradient that darkens the top, a circle not set yet.
+    h.key_press(egui::Key::D);
+    h.run_steps(2);
+    let (w, t) = {
+        let s = h.state().shown_of(1, Default::default()).unwrap();
+        ((s.size.0 * s.place.dx.0, s.size.1 * s.place.dy.1), s.place.origin)
+    };
+    let at = |x: f64, y: f64| format!("{:.2},{:.2}", t.0 + x * w.0, t.1 + y * w.1);
+    let zone = |s: String| toml::Value::String(s);
+    let gradient = zone(format!("gradient:{},{};exposure=-1.2;clarity=0.3", at(0.5, 0.1), at(0.5, 0.55)));
+    let circle = zone(format!("circle:{},{:.2},{:.2}", at(0.35, 0.65), w.0 * 0.16, w.1 * 0.16));
+    h.state_mut().set(Some(2), "zone", Some(toml::Value::Array(vec![gradient, circle])));
+    h.state_mut().changed(Some(1));
+    h.state_mut().view.zones.chosen = Some(1);
+    settle(&mut h);
+    shot(&mut h, "masks");
+    h.state_mut().view.zones.chosen = Some(0);
+    shot(&mut h, "masks-gradient");
+    h.state_mut().set(Some(2), "zone", None);
+    h.state_mut().changed(Some(1));
+    h.key_press(egui::Key::D);
+    settle(&mut h);
     // Cropped on the positive, square (6x6).
     h.get_by_label("Crop picture").click();
     h.state_mut().set(None, "ratio", Some(toml::Value::String("6x6".into())));
