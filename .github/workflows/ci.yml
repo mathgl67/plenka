@@ -28,6 +28,21 @@ jobs:
       - name: Clippy
         if: runner.os == 'Linux'
         run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Clippy, the interface without the graphics card
+        if: runner.os == 'Linux'
+        run: cargo clippy --locked -p plenka-gui --no-default-features --all-targets -- -D warnings
+
+  # The oldest Rust the crates say they build with: `rust-version` in
+  # Cargo.toml, to change here with it.
+  oldest-rust:
+    name: Rust 1.96
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.96
+      - uses: Swatinem/rust-cache@v2
+      - name: Check
+        run: cargo check --locked --workspace --all-targets
 
   # Coverage without an outside service: the per-file table goes to the
   # run's summary, the HTML report and lcov.info are the run's artifact, and

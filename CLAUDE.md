@@ -769,7 +769,8 @@ tests, VueScan comparisons). Only the READMEs, `filetable.py`,
 - **Nightly:** `gh workflow run release.yml` on main replaces the public
   `nightly` prerelease (`plenka_roll::VERSION` then has the commit).
 - **CI** (`.github/workflows/ci.yml`): build and tests on Linux, macOS
-  and Windows, clippy on Linux, coverage (cargo-llvm-cov: summary on the
+  and Windows, clippy on Linux (the GUI without `gpu` too), a check with the
+  oldest Rust allowed (`rust-version`), coverage (cargo-llvm-cov: summary on the
   run's page, HTML report as its artifact, `--fail-under-lines 95`; raise
   the floor and the README's badge together) and `cargo package --workspace`.
   Measure as CI does: `cargo llvm-cov clean --workspace` first (old
