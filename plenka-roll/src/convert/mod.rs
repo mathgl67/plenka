@@ -30,7 +30,7 @@ use crate::signatures::{Signatures, Signing};
 use crate::settings_file::{Layer, SettingsFile, FILM};
 use crate::perf;
 use crate::tiff;
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -84,6 +84,35 @@ pub fn convert_roll(frames: &[RollFrame], a: &ConvertArgs, r: &dyn Report) -> Re
 /// `frames[i]`'s, with these settings: what the interface keeps), whose
 /// analysis pass is then skipped. `None`: measured here.
 pub fn convert_roll_measured<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measured: Option<&[M]>, a: &ConvertArgs, r: &dyn Report) -> Result<Vec<Option<Dirt>>> {
+    convert_ready(frames, measured, ready(frames, measured, a)?, a, r)
+}
+
+/// [`convert_roll_measured`] for the interface's export: the folders
+/// `clear` of the roll in `dir` are emptied first, but only once all that
+/// can stop the conversion before its work was checked, so that a mistake
+/// in the roll's information or a signature missing does not cost the
+/// positives of the export before.
+pub fn export_roll<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measured: Option<&[M]>, (dir, clear): (&Path, &[PathBuf]), a: &ConvertArgs, r: &dyn Report) -> Result<Vec<Option<Dirt>>> {
+    let ready = ready(frames, measured, a)?;
+    check(r)?;
+    let scans: Vec<PathBuf> = frames.iter().flat_map(|f| std::iter::once(&f.input).chain(&f.ir)).cloned().collect();
+    for (folder, n) in clear_folders(dir, clear, &scans)? {
+        r.line(format!("Emptied {}: {n} files removed", folder.strip_prefix(dir).unwrap_or(&folder).display()));
+    }
+    convert_ready(frames, measured, ready, a, r)
+}
+
+/// What a conversion reads besides the scans, read before its work.
+struct Ready {
+    /// What the photographer wrote about the roll, for the positives'
+    /// metadata and the contact sheet.
+    roll: crate::roll::Roll,
+    signing: Signing,
+}
+
+/// Check what can be before the long work of a conversion (nothing is
+/// written), and read what it needs besides the scans.
+fn ready<M>(frames: &[RollFrame], measured: Option<&[M]>, a: &ConvertArgs) -> Result<Ready> {
     if measured.is_some_and(|m| m.len() != frames.len()) {
         bail!("{} frames, {} measured", frames.len(), measured.map_or(0, <[M]>::len));
     }
@@ -93,13 +122,18 @@ pub fn convert_roll_measured<M: std::borrow::Borrow<Measured>>(frames: &[RollFra
     if frames.iter().flat_map(|f| &f.outputs).any(|o| o.format == OutFormat::Dng && o.size.is_some()) {
         bail!("--resize does not apply to DNG (a raw file is kept at full size); use --extra for a reduced copy");
     }
-    // What the photographer wrote about the roll, for the positives'
-    // metadata and the contact sheet. Read first: a mistake in it should
-    // stop before the long work.
+    for f in frames.iter().filter(|f| !f.outputs.is_empty()) {
+        std::fs::File::open(&f.input).with_context(|| format!("read {}", f.input.display()))?;
+    }
     let roll = crate::roll::Roll::find(a.roll.as_deref(), &frames[0].input)?;
+    let signing = Signing::load(frames.iter().flat_map(|f| &f.outputs).filter(|o| o.format != OutFormat::Dng).filter_map(|o| o.signature.as_ref()))?;
+    Ok(Ready { roll, signing })
+}
+
+/// [`convert_roll_measured`], once [`ready`].
+fn convert_ready<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measured: Option<&[M]>, Ready { roll, signing }: Ready, a: &ConvertArgs, r: &dyn Report) -> Result<Vec<Option<Dirt>>> {
     roll.notes.iter().for_each(|n| r.line(n.clone()));
     older_positives(frames, r);
-    let signing = Signing::load(frames.iter().flat_map(|f| &f.outputs).filter(|o| o.format != OutFormat::Dng).filter_map(|o| o.signature.as_ref()))?;
     let mut tiles: Vec<contact::Tile> = Vec::new();
     // Render frame `i` (once for each color space its outputs use) and
     // write its outputs; the dust `--dust` found.

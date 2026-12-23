@@ -141,12 +141,30 @@ pub fn export_folders(dir: &Path, recipes: &[&Recipe]) -> Vec<PathBuf> {
 /// export's.
 const ROLL_FILES: [&str; 3] = [crate::settings_file::FILE_NAME, crate::roll::FILE_NAME, ".plenka"];
 
-/// Empty `folder`, an export folder of the roll in `dir`, before an export
-/// writes into it again: the number of files removed. Refused, nothing
-/// removed, unless it lies inside the roll's folder (links followed), is
-/// not that folder, and holds none of `scans` nor the roll's settings,
-/// information or history.
-pub fn clear_folder(dir: &Path, folder: &Path, scans: &[PathBuf]) -> Result<usize> {
+/// Empty `folders`, export folders of the roll in `dir`, before an export
+/// writes into them again: each one emptied, with the number of files
+/// removed (one inside another goes with it). Each is checked first
+/// ([`to_clear`]): when one is refused, nothing is removed.
+pub fn clear_folders(dir: &Path, folders: &[PathBuf], scans: &[PathBuf]) -> Result<Vec<(PathBuf, usize)>> {
+    let checked: Vec<(PathBuf, usize)> = folders.iter().map(|f| to_clear(dir, f, scans)).collect::<Result<_>>()?;
+    let mut emptied = Vec::new();
+    for (i, (folder, (target, files))) in folders.iter().zip(&checked).enumerate() {
+        // Inside another one, or the same by another name.
+        if checked.iter().enumerate().any(|(k, (t, _))| target.starts_with(t) && (t != target || k < i)) {
+            continue;
+        }
+        std::fs::remove_dir_all(target).with_context(|| format!("emptying {}", folder.display()))?;
+        std::fs::create_dir_all(target).with_context(|| folder.display().to_string())?;
+        emptied.push((folder.clone(), *files));
+    }
+    Ok(emptied)
+}
+
+/// Where `folder`, an export folder of the roll in `dir`, really is, and
+/// how many files it holds. Refused unless it lies inside the roll's folder
+/// (links followed), is not that folder, and holds none of `scans` nor the
+/// roll's settings, information or history. Nothing is removed.
+fn to_clear(dir: &Path, folder: &Path, scans: &[PathBuf]) -> Result<(PathBuf, usize)> {
     let refuse = |why: &str| anyhow::anyhow!("{}: not emptied, {why}", folder.display());
     let root = dir.canonicalize().with_context(|| dir.display().to_string())?;
     let target = folder.canonicalize().with_context(|| folder.display().to_string())?;
@@ -172,7 +190,5 @@ pub fn clear_folder(dir: &Path, folder: &Path, scans: &[PathBuf]) -> Result<usiz
             }
         }
     }
-    std::fs::remove_dir_all(&target).with_context(|| format!("emptying {}", folder.display()))?;
-    std::fs::create_dir_all(&target).with_context(|| folder.display().to_string())?;
-    Ok(files)
+    Ok((target, files))
 }

@@ -31,6 +31,9 @@
 
 - Settings, scans and positives are written whole or not at all: a crash or
   a full disk no longer leaves a cut `plenka.toml` or half a scan.
+- The interface's export empties its folders only once it can start: a
+  mistake in `roll.toml` or a signature's picture missing cost the positives
+  of the export before. A recipe's folder may lie inside another's.
 
 ## 0.3.0 (2026-12-22)
 

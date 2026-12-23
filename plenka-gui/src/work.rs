@@ -833,13 +833,7 @@ pub fn render(job: RenderJob, current: Arc<AtomicU64>, cache: Arc<AnalysisCache>
 /// skipped).
 pub fn export(frames: Vec<RollFrame>, measured: Option<Vec<Arc<Measured>>>, a: ConvertArgs, clear: Vec<PathBuf>, dir: PathBuf, to: ToApp) {
     std::thread::spawn(move || {
-        let scans: Vec<PathBuf> = frames.iter().flat_map(|f| std::iter::once(f.input.clone()).chain(f.ir.clone())).collect();
-        let emptied = clear.iter().try_for_each(|folder| {
-            let n = convert::clear_folder(&dir, folder, &scans)?;
-            to.line(format!("Emptied {}: {n} files removed", folder.strip_prefix(&dir).unwrap_or(folder).display()));
-            anyhow::Ok(())
-        });
-        let result = emptied.and_then(|()| convert::convert_roll_measured(&frames, measured.as_deref(), &a, &to));
+        let result = convert::export_roll(&frames, measured.as_deref(), (&dir, &clear), &a, &to);
         to.send(Msg::ExportDone(result.map_err(|e| format!("{e:#}"))));
     });
 }

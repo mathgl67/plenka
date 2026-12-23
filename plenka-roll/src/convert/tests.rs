@@ -1369,25 +1369,64 @@ fn export_folders_are_emptied_only_inside_the_roll() {
     // Only those that hold something: an empty or absent folder is not asked about.
     assert_eq!(export_folders(&roll, &[&jpeg, &tiff, &dng]), [roll.join("jpeg")]);
     let scans = [roll.join("01.tiff")];
-    assert_eq!(clear_folder(&roll, &roll.join("jpeg"), &scans).unwrap(), 2);
+    let clear = |f: &[PathBuf], scans: &[PathBuf]| clear_folders(&roll, f, scans);
+    assert_eq!(clear(&[roll.join("jpeg")], &scans).unwrap(), [(roll.join("jpeg"), 2)]);
     assert!(roll.join("jpeg").is_dir() && std::fs::read_dir(roll.join("jpeg")).unwrap().next().is_none());
     // Refused, nothing removed: the roll itself, a folder out of it, one
     // holding a scan or the roll's settings.
     write(roll.join("jpeg/new.jpg"));
-    assert!(clear_folder(&roll, &roll, &scans).is_err());
-    assert!(clear_folder(&roll, &roll.join("jpeg/.."), &scans).is_err());
+    assert!(clear(std::slice::from_ref(&roll), &scans).is_err());
+    assert!(clear(&[roll.join("jpeg/..")], &scans).is_err());
     write(d.join("elsewhere/a.jpg"));
-    assert!(clear_folder(&roll, &d.join("elsewhere"), &scans).is_err());
+    assert!(clear(&[d.join("elsewhere")], &scans).is_err());
     write(roll.join("scans/02.tiff"));
-    assert!(clear_folder(&roll, &roll.join("scans"), &[roll.join("scans/02.tiff")]).is_err());
+    assert!(clear(&[roll.join("scans")], &[roll.join("scans/02.tiff")]).is_err());
     write(roll.join("old/plenka.toml"));
-    assert!(clear_folder(&roll, &roll.join("old"), &scans).is_err());
+    assert!(clear(&[roll.join("old")], &scans).is_err());
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink(d.join("elsewhere"), roll.join("link")).unwrap();
-        assert!(clear_folder(&roll, &roll.join("link"), &scans).is_err());
+        assert!(clear(&[roll.join("link")], &scans).is_err());
     }
+    // One refused among several: the others are left too.
+    assert!(clear(&[roll.join("jpeg"), roll.join("old")], &scans).is_err());
     assert!(d.join("elsewhere/a.jpg").exists() && roll.join("scans/02.tiff").exists() && roll.join("old/plenka.toml").exists() && roll.join("jpeg/new.jpg").exists());
+}
+
+/// An export replaces the one before only once it can be made: a mistake
+/// in the roll's information, a signature's picture missing, a scan gone
+/// leave the old positives. A recipe's folder may lie in another's.
+#[test]
+fn an_export_that_cannot_start_leaves_the_one_before() {
+    let d = tmp_dir("export-roll");
+    let (scan, old) = (d.join("01.tiff"), d.join("tiff/old.tiff"));
+    save(&image16(60, 40, 1, |x, y, _| 0.1 + 0.6 * ((x * 7 + y * 13) % 17) as f32 / 17.0), &scan);
+    let small = d.join("tiff/small");
+    let folders = [d.join("tiff"), small.clone()];
+    std::fs::create_dir_all(&small).unwrap();
+    std::fs::write(&old, b"x").unwrap();
+    std::fs::write(small.join("old.jpg"), b"x").unwrap();
+    let a = ConvertArgs::default();
+    let output = |p: PathBuf| Output::of_args(&p, &a).remove(0);
+    let frame = |input: &Path, signature: Option<Signature>| RollFrame {
+        input: input.to_path_buf(),
+        ir: None,
+        outputs: vec![output(d.join("tiff/r-01.tiff")).signed(signature), output(small.join("r-01.jpg"))],
+        mask: None,
+        args: None,
+    };
+    let export = |f: RollFrame| export_roll::<Measured>(&[f], None, (&d, &folders), &a, &Stderr);
+    let gone = Signature { image: Some(d.join("gone.png")), ..Signature::new("gone") };
+    let e = format!("{:#}", export(frame(&scan, Some(gone))).unwrap_err());
+    assert!(e.contains("gone.png") && old.exists(), "{e}");
+    let e = format!("{:#}", export(frame(&d.join("02.tiff"), None)).unwrap_err());
+    assert!(e.contains("02.tiff") && old.exists(), "{e}");
+    std::fs::write(d.join(crate::roll::FILE_NAME), "number = ").unwrap();
+    assert!(export(frame(&scan, None)).is_err() && old.exists());
+    std::fs::remove_file(d.join(crate::roll::FILE_NAME)).unwrap();
+    export(frame(&scan, None)).unwrap();
+    assert!(!old.exists() && !small.join("old.jpg").exists());
+    assert!(d.join("tiff/r-01.tiff").exists() && small.join("r-01.jpg").exists());
 }
 
 /// How long a stop takes to act on a real scan (`PLENKA_STOP_SCAN`, a
