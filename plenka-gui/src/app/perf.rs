@@ -29,7 +29,7 @@ pub(super) struct PerfWindow {
 /// has its own color of [`PALETTE`], the same from one bar to the next.
 const STAGES: &[&[&str]] = &[
     &["read", "read-ir", "planes", "ice-detect", "ice-repair", "focus", "deskew", "straighten", "borders", "crop", "collect", "sides", "proxy", "reduce", "analysis"],
-    &["deblur", "tone", "scene", "local", "clarity", "color", "vignette", "linear", "dust", "grain", "sharpen", "orient", "rgb", "levels"],
+    &["deblur", "tone", "scene", "local", "clarity", "color", "vignette", "zones", "linear", "dust", "grain", "sharpen", "orient", "rgb", "levels"],
     &["upload", "write-tiff", "write-jpeg", "write-dng"],
     // A change's latency, until on the screen.
     &["previews", "view", "view-full"],

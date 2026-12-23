@@ -222,6 +222,19 @@ Five crates (Cargo workspace):
   `color::into_gamut` (when saturation or vibrance act) and the shoulder
   (`negative::shoulder_rgb` with `--preserve-hue`: the middle channel put
   back between the others).
+- **`zone`:** masks (`--zone`, repeated; `Zone::parse`/`text`, checked and
+  bounded: `MAX_ZONES`, `MAX_POINTS`): a `Shape` (gradient, circle, brush),
+  strokes that add or erase (weight by the distance to the path, `invert`
+  only the shape's: `turned_over` for the whole mask) and settings, their
+  weights summed in stops row by row (no plane per mask); shapes adapted from
+  LightCraft (MIT, notice in the file). Places are in mm of the straightened
+  scan, before angle, crop and mirror: `Loaded::place` (`Place`, pixels to
+  mm) follows every cut (`Place::cut`, as `cut_turned`). `apply_until`, in
+  `render`'s `finish` after the vignette and before the shoulder, not on DNG;
+  the masks' clarity takes a share, below 0 too, of a `tone::ClarityMap` kept
+  in the `StageCache` under the scene's key. A frame's list replaces the
+  roll's (`zone = []`: none); in the GUI, `ALONE` and `NOT_COPIED`. Not drawn
+  in the GUI yet.
 - **`curve`:** `--curve x:y,…` (`Curve`, monotone cubic through the
   points, ends 0:0 and 1:1 unless given): on the luminance encoded with
   the sRGB curve, one gain on every channel (a channel past 1 drawn towards

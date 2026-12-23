@@ -177,6 +177,47 @@ pub fn clarity_gain_until(lum: &[f32], w: usize, h: usize, key: f32, strength: f
     if s == 0.0 || w < 4 || h < 4 {
         return Ok(vec![1.0; lum.len()]);
     }
+    let map = clarity_stops(lum, w, h, key, s, stop)?;
+    let mut gain = vec![0f32; w * h];
+    gain.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+        let ry = map.at.row(y);
+        for (x, g) in row.iter_mut().enumerate() {
+            *g = 2f32.powf(map.at.at(&map.stops, x, ry));
+        }
+    });
+    Ok(gain)
+}
+
+/// What clarity does to a picture at strength 1, in stops, kept reduced:
+/// a mask ([`crate::zone`]) takes a share of it at each pixel, or takes it
+/// away (a share below 0: that texture smoothed).
+pub struct ClarityMap {
+    stops: Vec<f32>,
+    at: Sampler,
+}
+
+impl ClarityMap {
+    /// The change in stops of row `y`, `row` the picture's width.
+    pub(crate) fn row(&self, y: usize, row: &mut [f32]) {
+        let ry = self.at.row(y);
+        for (x, s) in row.iter_mut().enumerate() {
+            *s = self.at.at(&self.stops, x, ry);
+        }
+    }
+}
+
+/// The [`ClarityMap`] of a picture (`lum` as for [`clarity_gain`]); None
+/// for one too small to have a texture. Given up once `stop` says so.
+pub fn clarity_map_until(lum: &[f32], w: usize, h: usize, key: f32, stop: Stop) -> Result<Option<ClarityMap>, Stopped> {
+    if w < 4 || h < 4 {
+        return Ok(None);
+    }
+    clarity_stops(lum, w, h, key, 1.0, stop).map(Some)
+}
+
+/// The change in stops that clarity makes at strength `s`, on the reduced
+/// picture.
+fn clarity_stops(lum: &[f32], w: usize, h: usize, key: f32, s: f32, stop: Stop) -> Result<ClarityMap, Stopped> {
     let log: Vec<f32> = lum.par_iter().map(|&l| l.max(1e-4).log2()).collect();
     let f = w.max(h).div_ceil(WORK_SIZE).max(1);
     let (small, rw, rh) = reduce(&log, w, h, f);
@@ -189,7 +230,6 @@ pub fn clarity_gain_until(lum: &[f32], w: usize, h: usize, key: f32, strength: f
     let fine = crate::filter::box_mean_vec(box_mean(&small, rw, rh, 1), rw, rh, 1);
     let key = key.max(1e-4).log2();
     let limit = CLARITY_MAX_STOPS * s;
-    // The change in stops, on the reduced picture.
     let stops: Vec<f32> = fine
         .iter()
         .zip(a.iter().zip(&b))
@@ -200,15 +240,7 @@ pub fn clarity_gain_until(lum: &[f32], w: usize, h: usize, key: f32, strength: f
             (CLARITY_AMOUNT * s * (v - base) * weight).clamp(-limit, limit)
         })
         .collect();
-    let at = Sampler::new(w, rw, rh, f);
-    let mut gain = vec![0f32; w * h];
-    gain.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
-        let ry = at.row(y);
-        for (x, g) in row.iter_mut().enumerate() {
-            *g = 2f32.powf(at.at(&stops, x, ry));
-        }
-    });
-    Ok(gain)
+    Ok(ClarityMap { stops, at: Sampler::new(w, rw, rh, f) })
 }
 
 /// Global contrast and saturation (`--contrast`, `--saturation`,
@@ -251,13 +283,13 @@ pub fn contrast_saturation(planes: &mut [Vec<f32>], key: f32, contrast: f32, sat
 /// Oklab chroma at which vibrance no longer acts (a vivid color).
 pub const VIBRANCE_CHROMA: f32 = 0.2;
 
-fn luminance(v: [f32; 3]) -> f32 {
+pub(crate) fn luminance(v: [f32; 3]) -> f32 {
     0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
 }
 
 /// One linear sRGB pixel's chroma scaled in Oklab by `1 + saturation`, and
 /// by `1 + vibrance` where it is muted; its luminance kept.
-fn saturate(v: [f32; 3], saturation: f32, vibrance: f32) -> [f32; 3] {
+pub(crate) fn saturate(v: [f32; 3], saturation: f32, vibrance: f32) -> [f32; 3] {
     let y = luminance(v);
     if y <= 0.0 {
         return v;
@@ -299,7 +331,7 @@ pub fn linear_srgb([l, a, b]: [f32; 3]) -> [f32; 3] {
 /// and additions only, so a loop over it is vectorized; `powf` is a call
 /// per pixel.
 #[inline(always)]
-fn exp2(s: f32) -> f32 {
+pub(crate) fn exp2(s: f32) -> f32 {
     let x = s * (std::f32::consts::LN_2 / 4.0);
     let p = 1.0 / 5040.0 + x * (1.0 / 40320.0);
     let p = 1.0 / 720.0 + x * p;

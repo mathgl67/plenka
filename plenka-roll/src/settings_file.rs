@@ -69,6 +69,7 @@ pub const PER_FRAME: &[&str] = &[
     "clarity",
     "vignette",
     "vignette-size",
+    "zone",
     "grain",
     "color-noise",
     "sharpen",
@@ -199,7 +200,11 @@ impl Layer {
             let first = text.lines().next().unwrap_or_default().trim_start_matches("error: ");
             anyhow::anyhow!("{place}: {first}")
         })?;
-        Ok(ConvertArgs::from_arg_matches(&m)?)
+        let args = ConvertArgs::from_arg_matches(&m)?;
+        if args.zone.len() > plenka_filmscan::zone::MAX_ZONES {
+            bail!("{place}: {} masks (`zone`), at most {}", args.zone.len(), plenka_filmscan::zone::MAX_ZONES);
+        }
+        Ok(args)
     }
 }
 
@@ -530,6 +535,28 @@ exposure = 1.2   # the sky
         assert!(err("[frames.x]\nlocal = 0.1").contains("frame number"));
         assert!(err("[frames.2]\nframe-size = \"135\"").contains("`frame-size` is the roll's"));
         assert!(err("frame-size = \"7x\"").contains("`frame-size`"));
+    }
+
+    /// A frame's masks replace the roll's; an empty list leaves none.
+    #[test]
+    fn a_frame_has_its_own_masks() {
+        let text = "zone = \"gradient:0,0,0,5;exposure=-1\"\n[frames.2]\nzone = [\"circle:5,5,2,2;exposure=1\", \"brush;paint=1,0.5,1:1,1 2,2;clarity=-0.5\"]\n[frames.3]\nzone = []\n[frames.4]\ncontrast = 0.1";
+        let f = SettingsFile::parse(text, "f").unwrap();
+        let of = |r: &Resolved, n: u32| r.frames[&n].zone.iter().map(|z| z.text()).collect::<Vec<_>>();
+        let r = f.resolve(&given(&[]), "f").unwrap();
+        assert_eq!(of(&r, 2), ["circle:5,5,2,2;exposure=1", "brush;clarity=-0.5;paint=1,0.5,1:1,1 2,2"]);
+        assert!(of(&r, 3).is_empty());
+        assert_eq!(of(&r, 4), ["gradient:0,0,0,5;exposure=-1"]);
+        // The command line's instead of the roll's, not of a frame's.
+        let r = f.resolve(&given(&["--zone", "brush;invert;exposure=0.5", "--zone", "circle:1,1,1,1"]), "f").unwrap();
+        assert_eq!((r.roll.zone.len(), of(&r, 2).len(), of(&r, 3).len(), of(&r, 4).len()), (2, 2, 0, 2));
+        // Written back as it was.
+        assert_eq!(SettingsFile::parse(&f.to_toml(), "f").unwrap().to_toml(), f.to_toml());
+        for bad in ["zone = \"circle:1,1\"", "zone = [1]", "zone = true"] {
+            assert!(SettingsFile::parse(bad, "f").is_err(), "{bad}");
+        }
+        let many = format!("[frames.1]\nzone = [{}]", "\"brush\",".repeat(plenka_filmscan::zone::MAX_ZONES + 1));
+        assert!(SettingsFile::parse(&many, "f").err().unwrap().to_string().contains("masks"));
     }
 
     #[test]

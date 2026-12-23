@@ -462,6 +462,20 @@ pub struct ConvertArgs {
     /// fall-off
     #[arg(long, hide_short_help = true, default_value_t = 0.2, value_parser = fraction_f32, help_heading = "Tone")]
     pub vignette_size: f32,
+    /// A mask: a part of the picture lighter, darker, livelier; repeat for
+    /// several
+    ///
+    /// A mask, a part of the picture made lighter or darker (dodge and
+    /// burn): SHAPE;SETTING=VALUE;… The shape, in mm of the scan:
+    /// gradient:x0,y0,x1,y1 (whole at the first place, nothing at the
+    /// second), circle:x,y,rx,ry[,angle] or brush. The settings: exposure
+    /// (stops, -3 to 3), contrast, clarity, saturation (-1 to 1), balance
+    /// (r,g,b in stops), amount (0 to 1), feather (a circle's edge, 0 to 1),
+    /// invert, off, and brush strokes: paint= or erase=
+    /// SIZE,FEATHER,OPACITY:x,y x,y … Best set for one frame, in
+    /// plenka.toml. Not on DNG
+    #[arg(long, hide_short_help = true, value_name = "MASK", value_parser = parse_zone, help_heading = "Tone")]
+    pub zone: Vec<plenka_filmscan::zone::Zone>,
     /// 0..1: how far each frame of a roll departs from the roll's analysis
     /// towards its own black and white points and exposure (at most 0.15
     /// density, a small part of its color cast, 1 stop); the film base and

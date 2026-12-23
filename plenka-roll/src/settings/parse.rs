@@ -201,6 +201,11 @@ pub fn parse_curve(s: &str) -> std::result::Result<plenka_filmscan::curve::Curve
     plenka_filmscan::curve::Curve::parse(s)
 }
 
+/// `--zone`: a mask.
+pub fn parse_zone(s: &str) -> std::result::Result<plenka_filmscan::zone::Zone, String> {
+    plenka_filmscan::zone::Zone::parse(s)
+}
+
 pub fn parse_rotate_entry(s: &str) -> std::result::Result<RotateEntry, String> {
     match s.split_once('=') {
         Some((n, r)) => {

@@ -255,8 +255,8 @@ pub(super) fn stepped(key: &str) -> bool {
 }
 
 /// Settings that are a frame's own but not copied to another frame: the
-/// picture drawn by hand is that frame's.
-const NOT_COPIED: &[&str] = &["picture"];
+/// picture and the masks drawn by hand are that frame's.
+const NOT_COPIED: &[&str] = &["picture", "zone"];
 
 /// The hint of a frame's ticks.
 const OWN: &str = "Ticked: this frame's own value (changing the value ticks it); untick for the roll's";

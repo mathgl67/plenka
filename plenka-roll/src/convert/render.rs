@@ -14,6 +14,8 @@ use anyhow::{bail, Context, Result};
 use plenka_filmscan::color::Space;
 use plenka_filmscan::curve::Curve;
 use plenka_filmscan::negative::{Analysis, Tone};
+use plenka_filmscan::tone::ClarityMap;
+use plenka_filmscan::zone::{Place, Zone};
 use rayon::prelude::*;
 use std::time::Instant;
 
@@ -202,6 +204,9 @@ pub struct StageCache {
     /// The whole frame's grain profile, for the parts ([`render_parts`]),
     /// under the grain step's key.
     profile: Option<(u64, plenka_filmscan::grain::Profile)>,
+    /// The texture the masks' clarity acts on, under the scene's key: a
+    /// mask moved does not search it again.
+    texture: Option<(u64, Option<std::sync::Arc<ClarityMap>>)>,
     /// The steps taken from the cache, the latest render's: the deepest.
     pub resumed: Option<usize>,
 }
@@ -215,7 +220,7 @@ pub const GRAINED: usize = 3;
 impl StageCache {
     /// A cache of `budget` bytes.
     pub fn new(budget: usize) -> StageCache {
-        StageCache { budget, steps: Default::default(), profile: None, resumed: None }
+        StageCache { budget, steps: Default::default(), profile: None, texture: None, resumed: None }
     }
 
     /// The bytes kept.
@@ -251,6 +256,18 @@ impl StageCache {
                 p
             }
         }
+    }
+
+    /// The texture kept for `key`, else made by `make` and kept.
+    fn texture(&mut self, key: u64, make: impl FnOnce() -> Result<Option<ClarityMap>>) -> Result<Option<std::sync::Arc<ClarityMap>>> {
+        if let Some((k, map)) = &self.texture
+            && *k == key
+        {
+            return Ok(map.clone());
+        }
+        let map = make()?.map(std::sync::Arc::new);
+        self.texture = Some((key, map.clone()));
+        Ok(map)
     }
 
     /// Keep `planes` as step `step`'s output for `key`, the later steps'
@@ -326,9 +343,12 @@ struct Steps<'a> {
     wide: bool,
     /// The settings' and the restoration's.
     saturation: f32,
-    /// Saturation or vibrance act.
+    /// Saturation or vibrance act, a mask's included.
     colors: bool,
     curve: Option<&'a Curve>,
+    /// The masks that change this frame, and where its pixels are for them.
+    zones: Vec<&'a Zone>,
+    place: Place,
     /// Specks are removed.
     dust: bool,
     /// Each step's key: the one before, and what the step reads.
@@ -343,6 +363,7 @@ impl<'a> Steps<'a> {
         let space = a.color_space.space();
         // The restoration of faded colors adds its own saturation.
         let saturation = (a.saturation + an.saturation).clamp(-1.0, 1.0);
+        let zones: Vec<&Zone> = a.zone.iter().filter(|z| z.acts(channels == 3)).collect();
         let mut steps = Steps {
             w: frame.img.width as usize,
             h: frame.img.height as usize,
@@ -356,8 +377,10 @@ impl<'a> Steps<'a> {
             space,
             wide: channels == 3 && space != Space::Srgb,
             saturation,
-            colors: channels == 3 && (saturation != 0.0 || a.vibrance != 0.0),
+            colors: channels == 3 && (saturation != 0.0 || a.vibrance != 0.0 || zones.iter().any(|z| z.saturation != 0.0)),
             curve: a.curve.as_ref().filter(|c| !c.is_identity()),
+            zones,
+            place: frame.place,
             // Color: where no infrared pass cleaned the scan.
             dust: a.dust && if channels == 1 { a.film == RollFilm::Negative } else { !frame.cleaned },
             keys: [0; 4],
@@ -383,6 +406,8 @@ impl<'a> Steps<'a> {
             &self.curve,
             &a.vignette,
             &a.vignette_size,
+            &self.zones,
+            &(!self.zones.is_empty()).then_some(self.place),
             &self.dust,
             &a.dust_args.dust_size,
             &a.dust_args.dust_strength,
@@ -407,7 +432,7 @@ impl<'a> Steps<'a> {
     /// the colors on all three.
     fn by_scene(&self) -> bool {
         let a = self.a;
-        self.local() || self.wide || self.colors || self.curve.is_some() || a.contrast != 0.0 || a.vignette != 0.0 || (self.channels == 3 && a.preserve_hue > 0.0)
+        self.local() || self.wide || self.colors || self.curve.is_some() || a.contrast != 0.0 || a.vignette != 0.0 || !self.zones.is_empty() || (self.channels == 3 && a.preserve_hue > 0.0)
     }
 
     /// `render` (one of [`Analysis`]') of every plane, with the holder's
@@ -459,7 +484,7 @@ impl<'a> Steps<'a> {
                 Some((scene, _)) => scene,
                 None => self.scene(&planes, cache)?,
             };
-            self.finish(&mut scene)?;
+            self.finish(&mut scene, cache)?;
             scene
         } else {
             perf::timed("tone", px, || self.each(&planes, Analysis::render))
@@ -491,15 +516,30 @@ impl<'a> Steps<'a> {
     }
 
     /// The scene made the encoded positive: contrast and colors, the
-    /// vignette, the color space, the shoulder, the point curve, the space's
+    /// vignette, the masks, the color space, the shoulder, the point curve, the space's
     /// curve.
-    fn finish(&self, scene: &mut [Vec<f32>]) -> Result<()> {
+    fn finish(&self, scene: &mut [Vec<f32>], cache: &mut StageCache) -> Result<()> {
         let (a, space, wide) = (self.a, self.space, self.wide);
         let (w, h) = (self.w, self.h);
+        // The texture of the scene as local tone left it: the settings that
+        // follow do not search it again.
+        let texture = if self.zones.iter().any(|z| z.clarity != 0.0) {
+            cache.texture(self.keys[LOCAL], || {
+                let _t = perf::stage("clarity", w * h);
+                unless_stopped(plenka_filmscan::tone::clarity_map_until(&scene_luminance(scene), w, h, self.tone.key, stop_of(self.r)))
+            })?
+        } else {
+            None
+        };
         let _t = perf::stage("color", w * h);
         plenka_filmscan::tone::contrast_saturation(scene, self.tone.key, a.contrast, self.saturation, a.vibrance);
         if a.vignette != 0.0 {
             perf::timed("vignette", w * h, || plenka_filmscan::tone::vignette(scene, w, h, a.vignette, a.vignette_size));
+        }
+        if !self.zones.is_empty() {
+            check(self.r)?;
+            let _t = perf::stage("zones", w * h);
+            unless_stopped(plenka_filmscan::zone::apply_until(scene, w, &self.place, &self.zones, texture.as_deref(), self.tone.key, stop_of(self.r)))?;
         }
         if wide {
             plenka_filmscan::color::transform(scene, &space.from_srgb());
@@ -557,21 +597,23 @@ fn shoulder(scene: &mut [Vec<f32>], tone: &Tone, preserve_hue: f32, then: impl F
     }
 }
 
+/// The luminance of a scene-linear picture (gray: itself).
+fn scene_luminance(scene: &[Vec<f32>]) -> Vec<f32> {
+    match scene {
+        [r, g, b] => (r, g, b).into_par_iter().map(|(r, g, b)| 0.2126 * r + 0.7152 * g + 0.0722 * b).collect(),
+        _ => scene[0].clone(),
+    }
+}
+
 /// Local tone, then clarity on what local tone gave: gains of the
 /// scene-linear luminance, on every channel.
 fn local_tone(scene: &mut [Vec<f32>], w: usize, h: usize, key: f32, a: &ConvertArgs, r: &dyn Report) -> Result<()> {
-    let lum = |scene: &[Vec<f32>]| -> Vec<f32> {
-        match scene {
-            [r, g, b] => (r, g, b).into_par_iter().map(|(r, g, b)| 0.2126 * r + 0.7152 * g + 0.0722 * b).collect(),
-            _ => scene[0].clone(),
-        }
-    };
     type Gain = fn(&[f32], usize, usize, f32, f32, Stop) -> Result<Vec<f32>, Stopped>;
     for (name, strength, gain_of) in [("local", a.local, plenka_filmscan::tone::local_gain_until as Gain), ("clarity", a.clarity, plenka_filmscan::tone::clarity_gain_until)] {
         if strength > 0.0 {
             check(r)?;
             let _t = perf::stage(name, w * h);
-            let gain = unless_stopped(gain_of(&lum(scene), w, h, key, strength, stop_of(r)))?;
+            let gain = unless_stopped(gain_of(&scene_luminance(scene), w, h, key, strength, stop_of(r)))?;
             for p in scene.iter_mut() {
                 p.par_iter_mut().zip(&gain).for_each(|(v, g)| *v *= g);
             }

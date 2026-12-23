@@ -51,6 +51,7 @@ Every option below is also a setting of the interface and a key of
 | `--clarity 0..1` | 0 | local contrast: texture of a few hundredths of the picture (a face's modelling, bark, clouds) stands out; strong edges get no halo, grain is left alone, the boost fades in deep shadows and near white. `1` doubles that texture's contrast (at most 1 stop) |
 | `--vignette -3..3` | 0 | vignette: the exposure added in the picture's corners, in stops. Negative burns them in, as under the enlarger; positive lights them up. It follows the crop, the hues stay, and it comes before the shoulder: a bright sky in a corner gets its tones back. Not on DNG |
 | `--vignette-size 0..1` | 0.2 | how much of the picture the vignette leaves alone, from the center (0) to the corners (1); the smaller, the wider and softer the fall-off |
+| `--zone <mask>` | none | a part of the picture lighter, darker, livelier: a gradient, a circle or brush strokes, and what it changes, e.g. `"gradient:30,4,30,20;exposure=-0.8"`; repeat for several. See [Lighten or darken a part of the picture](masks.md). Not on DNG |
 | `--shoulder <knee>` | 0.6 | highlights above it roll off to white instead of clipping; `1` disables it |
 | `--preserve-hue <0..1>` | 0 | color: how much the shoulder keeps the hue of bright colors (rolled off channel by channel, an orange sunset goes yellow and a blue sky cyan) |
 | `--film-gamma` | 0.6 | film contrast, about 0.55–0.7 for normal development: lower gives more contrast |

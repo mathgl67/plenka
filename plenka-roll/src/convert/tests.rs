@@ -582,7 +582,9 @@ fn the_stage_cache_renders_what_a_render_does() {
         let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
         let mut cache = StageCache::new(1 << 30);
         // Each change, and the step the render starts from after it.
-        let steps: [(&[&str], Option<usize>); 11] = [
+        let mask = "circle:1.5,1,0.8,0.8;exposure=-1;clarity=0.5;contrast=0.3";
+        let moved = "circle:1,1,0.8,0.8;exposure=-1;clarity=0.5;contrast=0.3";
+        let steps: [(&[&str], Option<usize>); 14] = [
             (&[], None),
             (&[], Some(GRAINED)),
             (&["--sharpen", "1"], Some(GRAINED)),
@@ -594,6 +596,9 @@ fn the_stage_cache_renders_what_a_render_does() {
             (&["--deblur", "4", "--vignette", "-1"], Some(LOCAL)),
             (&["--deblur", "4", "--vignette", "-1", "--vignette-size", "0.6"], Some(LOCAL)),
             (&["--deblur", "4", "--vignette", "-1", "--vignette-size", "0.6", "--sharpen", "1"], Some(GRAINED)),
+            (&["--deblur", "4", "--zone", mask], Some(LOCAL)),
+            (&["--deblur", "4", "--zone", moved], Some(LOCAL)),
+            (&["--deblur", "4", "--zone", moved, "--exposure", "0.5"], Some(DEBLURRED)),
         ];
         for (more, from) in steps {
             // A flag given again replaces the base's.
@@ -657,6 +662,76 @@ fn a_vignette_darkens_the_corners_only() {
     }
 }
 
+/// A mask (`--zone`) stays on what it was drawn on: cut, turned, mirrored,
+/// on its side or reduced, the same part of the film is darker, and only
+/// it; in color, B&W and on a slide; a DNG has none.
+#[test]
+fn a_mask_stays_on_its_subject() {
+    let d = tmp_dir("mask");
+    let (w, h) = (400usize, 260usize);
+    for (name, channels, film) in [("color", 3, RollFilm::Negative), ("gray", 1, RollFilm::Negative), ("slide", 3, RollFilm::Slide)] {
+        // A slope, but for a mark where the mask is: 20 pixels around 140, 90
+        // (1.482 and 0.953 mm at 2400 dpi).
+        let path = d.join(format!("{name}.tiff"));
+        let marked = |x: u32, y: u32| (130..150).contains(&x) && (80..100).contains(&y);
+        save(&image16(w as u32, h as u32, channels, |x, y, _| if marked(x, y) { 0.12 } else { 0.05 + 0.1 * (x + y) as f32 / 660.0 }), &path);
+        let f = RollFrame { input: path, ir: None, outputs: Vec::new(), mask: None, args: None };
+        let base = ["--local", "0", "--sharpen", "0", "--color-noise", "0", "--shoulder", "1", "--exposure", "-1"];
+        let mask = ["--zone", "circle:1.482,0.953,0.24,0.24;feather=0.1;exposure=-1.5"];
+        // One analysis, the whole scan's: a picture cut would have its own
+        // black and white, and clip what is compared.
+        let whole = ConvertArgs { film, ..args(&base) };
+        let m = measure_frame(&f, &whole, &Stderr).unwrap();
+        let an = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &whole, &Stderr).unwrap().of_frame(0).clone();
+        for (flags, rotation) in [(&[][..], 0u16), (&["--picture", "0.6,0.3,2.4,1.6"], 90), (&["--angle", "9"], 0), (&["--mirror", "--angle", "-6", "--picture", "0.6,0.3,2.4,1.6"], 270), (&["--mirror"], 180)] {
+            let set = |more: &[&str]| ConvertArgs { film, ..args(&[&base[..], flags, more].concat()) };
+            let (off, on) = (set(&[]), set(&mask));
+            let (m, proxy) = measure_with_proxy(&f, &off, 200, None, &Stderr).unwrap();
+            let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &off, &Stderr).unwrap();
+            let how = |a: &ConvertArgs, loaded: Loaded| render(loaded, &Rendering { an: &an, rotation, need: Need { display: true, linear: true }, a, number: 1 }, &Stderr).unwrap();
+            let full = |a: &ConvertArgs| how(a, load_frame(&f, a, None, Some(&m.known()), roll.picture(&m), &Stderr).unwrap());
+            for (size, was, now) in [("full", full(&off), full(&on)), ("reduced", how(&off, proxy.cut(&off, &roll, &m)), how(&on, proxy.cut(&on, &roll, &m)))] {
+                let case = format!("{name} {flags:?} {size}");
+                assert_eq!(was.linear, now.linear, "{case}");
+                let (ow, was, now) = (was.width, was.planes.unwrap(), now.planes.unwrap());
+                // The middle of what the mask changed.
+                let middle = |which: &dyn Fn(usize) -> bool| {
+                    let at: Vec<usize> = (0..was[0].len()).filter(|&i| which(i)).collect();
+                    let n = at.len().max(1) as f64;
+                    (at.len(), at.iter().map(|i| (i % ow) as f64).sum::<f64>() / n, at.iter().map(|i| (i / ow) as f64).sum::<f64>() / n)
+                };
+                let masked = middle(&|i| now[0][i] < was[0][i] - 1e-4);
+                let marks = mark_of(&was[0], ow, name == "slide");
+                let around = if size == "full" { 1.5 } else { 1.0 };
+                assert!((masked.1 - marks.0).abs() < around && (masked.2 - marks.1).abs() < around, "{case}: mask {masked:?}, mark {marks:?}");
+                // A disc of 0.48 mm: 45 pixels across, 1600 in all.
+                let want = if size == "full" { 1620.0 } else { 1620.0 * (200.0 / w as f64).powi(2) };
+                assert!((masked.0 as f64 / want - 1.0).abs() < 0.15, "{case}: {} px for {want}", masked.0);
+            }
+        }
+    }
+}
+
+/// The middle of the square mark of [`a_mask_stays_on_its_subject`] in a
+/// positive `w` pixels wide: the pixels whose neighbours a few pixels away
+/// differ from them the most.
+fn mark_of(p: &[f32], w: usize, bright: bool) -> (f64, f64) {
+    let h = p.len() / w;
+    let r = (w.max(h) / 20).max(4);
+    let mut steps = Vec::new();
+    for y in r..h - r {
+        for x in r..w - r {
+            let v = p[y * w + x];
+            let around = [p[(y - r) * w + x], p[(y + r) * w + x], p[y * w + x - r], p[y * w + x + r]].iter().sum::<f32>() / 4.0;
+            steps.push((if bright { v - around } else { around - v }, x as f64, y as f64));
+        }
+    }
+    let most = steps.iter().map(|s| s.0).fold(0.0, f32::max);
+    let mark: Vec<_> = steps.iter().filter(|s| s.0 > 0.6 * most).collect();
+    let n = mark.len().max(1) as f64;
+    (mark.iter().map(|s| s.1).sum::<f64>() / n, mark.iter().map(|s| s.2).sum::<f64>() / n)
+}
+
 /// A part of a frame rendered alone (`render_parts`) has the pixels of
 /// the whole frame's render there: at the corners, the edges and the
 /// middle, turned and mirrored, with grain, color noise and sharpening.
@@ -673,7 +748,7 @@ fn a_part_renders_as_the_whole_frame_does() {
         img.resolution = 2400;
         save(&img, &path);
         let f = RollFrame { input: path, ir: None, outputs: Vec::new(), mask: None, args: None };
-        let base = args(&["--grain", "0.6", "--color-noise", "0.5", "--sharpen", "0.8", "--clarity", "0.3", "--vignette", "-1.5"]);
+        let base = args(&["--grain", "0.6", "--color-noise", "0.5", "--sharpen", "0.8", "--clarity", "0.3", "--vignette", "-1.5", "--zone", "circle:1.4,0.9,0.6,0.4,20;exposure=1;clarity=-0.6"]);
         let m = measure_frame(&f, &base, &Stderr).unwrap();
         let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &base, &Stderr).unwrap();
         let mut cache = StageCache::new(1 << 30);
@@ -1010,7 +1085,7 @@ fn a_kept_frame_renders_as_the_loaded_one() {
     let (w, h) = (300, 200);
     save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, if (x / 40 + y / 30) % 2 == 0 { 0.3 } else { -0.2 })), &d.join("a.tiff"));
     let f = RollFrame { input: d.join("a.tiff"), ir: None, outputs: Output::of_args(&d.join("a-pos.tiff"), &ConvertArgs::default()), mask: None, args: None };
-    for flags in [&["--grain", "0.5", "--rotate", "90"][..], &["--picture", "1,1,20,15"], &[], &["--angle", "3"], &["--angle", "-2", "--picture", "1,1,20,15", "--mirror"]] {
+    for flags in [&["--grain", "0.5", "--rotate", "90"][..], &["--picture", "1,1,20,15"], &[], &["--angle", "3"], &["--angle", "-2", "--picture", "1,1,20,15", "--mirror"], &["--angle", "-2", "--picture", "0.5,0.3,2,1.5", "--zone", "circle:1.5,1,0.5,0.4;exposure=-1;clarity=0.4"]] {
         let mut a = args(flags);
         if flags.is_empty() {
             a.crop = CropArg::Auto;
@@ -1331,6 +1406,7 @@ fn a_preview_cut_to_the_picture() {
         borders: None,
         skew: None,
         focus: None,
+        place: plenka_filmscan::zone::Place::of_scan((w, h), 2400.0, (w, h)),
     };
     let proxy = Proxy::new(&loaded, 100);
     let whole = proxy.whole();

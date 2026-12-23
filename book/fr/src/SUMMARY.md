@@ -13,6 +13,7 @@
 - [Numériser un rouleau entier, à tout format](scan-rolls.md)
 - [Retirer poussières et rayures](dust.md)
 - [Régler l'exposition et le contraste](tone.md)
+- [Éclaircir ou assombrir une partie de l'image](masks.md)
 - [Régler la couleur](color.md)
 - [Régler la netteté et le grain](sharpness.md)
 - [Recadrer, redresser et tourner](crop.md)

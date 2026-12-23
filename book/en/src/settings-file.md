@@ -40,7 +40,7 @@ From the weakest to the strongest:
 
 A frame may set how it is rendered: `exposure`, `shoulder`, `preserve-hue`,
 `balance`, `contrast`, `saturation`, `vibrance`, `local`, `clarity`,
-`vignette`, `vignette-size`,
+`vignette`, `vignette-size`, `zone` (its [masks](masks.md)),
 `grain`, `color-noise`, `deblur`, the `sharpen` options, `crop`, `picture`,
 `ratio`, `angle`, `deskew`, `rotate`, `mirror`, the `ice` and `dust` options,
 `signature` (one of [`signatures.toml`](signatures-file.md), or `none`). The

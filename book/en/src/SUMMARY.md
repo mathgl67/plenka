@@ -13,6 +13,7 @@
 - [Scan a whole roll, in any format](scan-rolls.md)
 - [Remove dust and scratches](dust.md)
 - [Set the exposure and the contrast](tone.md)
+- [Lighten or darken a part of the picture](masks.md)
 - [Set the color](color.md)
 - [Set the sharpness and the grain](sharpness.md)
 - [Crop, straighten and turn](crop.md)
