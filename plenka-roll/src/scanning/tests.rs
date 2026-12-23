@@ -336,6 +336,16 @@ fn film_on_the_glass() {
     assert!(check_scan_options(a.source.source(), Some(FilmArg::Color), ModeArg::Color, true).unwrap_err().to_string().contains("--source holder"));
 }
 
+/// The command that scans a dusty frame again reads the film where it was.
+#[test]
+fn a_frame_is_scanned_again_from_its_source() {
+    for source in ["holder", "glass"] {
+        let a = scan_frames_args(&["--film", "color", "--source", source, "-o", "roll"]);
+        let line = rescan_command(&a, (10.0, 10.0, 30.0, 20.0), Path::new("roll-01.tiff"));
+        assert!(line.contains(&format!("--source {source} ")), "{line}");
+    }
+}
+
 #[test]
 fn dry_run_only_previews() {
     let d = tmp_dir("dry-run");

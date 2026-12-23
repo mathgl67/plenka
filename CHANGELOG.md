@@ -68,6 +68,7 @@
   the right one (Plustek's were Epson's).
 - `plenka convert` on two scans of the same number gives both the settings of
   `[frames.N]`; the second had the roll's.
+- The command told for scanning a dusty frame again keeps `--source glass`.
 
 ## 0.3.0 (2026-12-22)
 

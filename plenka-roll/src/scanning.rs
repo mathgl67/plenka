@@ -580,7 +580,7 @@ fn rescan_command(a: &ScanFramesArgs, area: AreaMm, out: &Path) -> String {
         device: a.device.clone(),
         output: out.to_path_buf(),
         resolution: a.resolution,
-        source: SourceArg::Holder,
+        source: a.source.source(),
         mode: a.mode,
         depth: a.depth,
         area: Some(area),
