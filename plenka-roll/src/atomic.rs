@@ -50,8 +50,17 @@ pub fn write_with(path: &Path, sync: Durable, fill: impl FnOnce(&mut BufWriter<F
     }
     static COUNT: AtomicUsize = AtomicUsize::new(0);
     let name = target.file_name().with_context(create)?.to_string_lossy().into_owned();
-    let part = Part(target.with_file_name(format!(".{name}.{}-{}{PART}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed))));
-    let mut w = BufWriter::new(File::create(&part.0).with_context(create)?);
+    // A new file always: one there, or a link (in a folder others write
+    // to), is neither followed nor written over.
+    let (part, file) = loop {
+        let path = target.with_file_name(format!(".{name}.{}-{}{PART}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)));
+        match File::create_new(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e).with_context(create),
+            Ok(f) => break (Part(path), f),
+        }
+    };
+    let mut w = BufWriter::new(file);
     let write = || format!("write {}", path.display());
     fill(&mut w).with_context(write)?;
     let file = w.into_inner().map_err(|e| e.into_error()).with_context(write)?;
@@ -102,6 +111,22 @@ mod tests {
         write(&path, "new").unwrap();
         assert_eq!((std::fs::read_to_string(&path).unwrap().as_str(), names(&d).len()), ("new", 1));
         assert!(write(&d.join("none/x"), "x").unwrap_err().to_string().starts_with("create "));
+    }
+
+    /// Files with the names of the next temporary ones are left alone.
+    #[cfg(unix)]
+    #[test]
+    fn a_temporary_name_taken_is_passed_over() {
+        let d = tmp_dir("atomic-taken");
+        let other = d.join("other");
+        write(&other, "kept").unwrap();
+        // The other tests count too: many names on.
+        let taken: Vec<PathBuf> = (0..2000).map(|n| d.join(format!(".01.tiff.{}-{n}{PART}", std::process::id()))).collect();
+        taken.iter().for_each(|p| std::os::unix::fs::symlink(&other, p).unwrap());
+        write(&d.join("01.tiff"), "new").unwrap();
+        assert_eq!(std::fs::read_to_string(d.join("01.tiff")).unwrap(), "new");
+        assert_eq!(std::fs::read_to_string(&other).unwrap(), "kept");
+        assert!(taken.iter().all(|p| p.is_symlink()));
     }
 
     #[cfg(unix)]

@@ -92,6 +92,13 @@ pub trait Report {
     }
 }
 
+/// `text` for a terminal: the control characters (a terminal obeys them) of
+/// a file's name, a roll's information or a scanner's answer are shown as
+/// U+FFFD; line breaks and tabs stay.
+pub fn printable(text: &str) -> String {
+    text.chars().map(|c| if c.is_control() && !matches!(c, '\n' | '\t') { '\u{fffd}' } else { c }).collect()
+}
+
 /// The command line's report: every event printed on stderr, a transfer
 /// as one line rewritten in place.
 pub struct Stderr;
@@ -103,13 +110,13 @@ impl Report for Stderr {
     fn event(&self, e: Event<'_>) {
         if let Event::Transfer { .. } = e {
             TRANSFER_SHOWN.store(true, Ordering::Relaxed);
-            eprint!("\r  {e}");
+            eprint!("\r  {}", printable(&e.to_string()));
             return;
         }
         if TRANSFER_SHOWN.swap(false, Ordering::Relaxed) {
             eprintln!();
         }
-        eprintln!("{e}");
+        eprintln!("{}", printable(&e.to_string()));
     }
 }
 
@@ -144,6 +151,11 @@ pub fn unless_stopped<T>(res: Result<T, Stopped>) -> anyhow::Result<T> {
 pub(crate) mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    #[test]
+    fn a_terminal_is_given_no_commands() {
+        assert_eq!(printable("a\u{1b}[2J\u{9b}K\rb\n\tété"), "a\u{fffd}[2J\u{fffd}K\u{fffd}b\n\tété");
+    }
 
     /// Keeps the events as text, and cancels after `stop_after` frames.
     #[derive(Default)]

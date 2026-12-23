@@ -19,7 +19,10 @@ use std::fmt::Write as _;
 /// plenka's XMP namespace, for what no standard property holds.
 pub const NS: &str = "urn:x-plenka:roll:1.0/";
 
+/// `s` as XML text, without the characters XML does not allow.
 fn esc(s: &str) -> String {
+    let allowed = |c: &char| !matches!(c, '\0'..='\u{8}' | '\u{b}' | '\u{c}' | '\u{e}'..='\u{1f}' | '\u{fffe}' | '\u{ffff}');
+    let s: String = s.chars().filter(allowed).collect();
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
@@ -157,6 +160,11 @@ mod tests {
         assert_eq!(single_date("2026-07-12"), Some("2026-07-12"));
         assert_eq!(single_date("2026-07"), Some("2026-07"));
         assert_eq!(single_date("2026-07-12 / 2026-07-20"), None);
+    }
+
+    #[test]
+    fn text_is_valid_xml() {
+        assert_eq!(esc("a\u{0}\u{1b}[31m <b> & \"c\"\n\té\u{ffff}"), "a[31m &lt;b&gt; &amp; &quot;c&quot;\n\té");
     }
 
     #[test]

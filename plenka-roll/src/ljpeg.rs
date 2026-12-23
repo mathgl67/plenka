@@ -536,4 +536,29 @@ mod tests {
         let data: Vec<u16> = (0..256 * 256).map(|i| 20000 + (i % 256) as u16 * 3 + (i / 256) as u16).collect();
         assert!(encode(&data, 256, 256, 1).len() < data.len() * 2 / 4);
     }
+
+    /// Bytes changed by a fixed seed: decoded or refused, never a panic.
+    #[test]
+    fn damaged_streams_do_not_panic() {
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as usize
+        };
+        let data: Vec<u16> = (0..40 * 20 * 3).map(|i| (i * 977 % 65536) as u16).collect();
+        let good = encode(&data, 40, 20, 3);
+        for _ in 0..20_000 {
+            let mut wild = good.clone();
+            for _ in 0..1 + next(4) {
+                // Half of them in the headers.
+                let at = if next(2) == 0 { next(wild.len()) } else { next(80) };
+                wild[at] = next(256) as u8;
+            }
+            if let Ok((w, h, n, out)) = decode_within(&wild, 10_000) {
+                assert_eq!(out.len(), w * h * n);
+            }
+        }
+    }
 }

@@ -158,10 +158,15 @@ pub fn frame_analysis<'a>(an: &'a plenka_filmscan::negative::Analysis, f: &RollF
 /// quarters of the memory free now (6 GiB where it cannot be read), so
 /// large scans go fewer at a time.
 pub fn frames_at_once<'a>(inputs: impl IntoIterator<Item = &'a Path>, limit: usize) -> usize {
-    let largest = inputs.into_iter().filter_map(|p| std::fs::metadata(p).ok()).map(|m| m.len()).max().unwrap_or(0);
+    // Once read: a compressed scan's file says little of it.
+    let size = |p: &Path| {
+        let file = std::fs::metadata(p).ok()?.len();
+        Some(crate::tiff::pixel_bytes(p).map_or(file, |n| n.max(file)))
+    };
+    let largest = inputs.into_iter().filter_map(size).max().unwrap_or(0);
     let memory = crate::perf::available_mb().map_or(6 << 30, |mb| (mb << 20) / 4 * 3);
     let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
-    limit.min(cores).min((memory / (10 * largest).max(1)) as usize).max(1)
+    limit.min(cores).min((memory / largest.saturating_mul(10).max(1)) as usize).max(1)
 }
 
 /// The slow part of [`analyse_roll`], kept between calls on the same

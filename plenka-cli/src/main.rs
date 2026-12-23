@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 mod dev;
 
+use plenka_roll::progress::printable;
 use plenka_roll::settings::*;
 use plenka_roll::output::*;
 use plenka_roll::{convert, device, imageops, scanning, settings, tiff};
@@ -163,14 +164,18 @@ enum DevCommand {
     },
 }
 
-fn main() -> Result<()> {
+fn main() -> std::process::ExitCode {
     match run() {
         // Stopped on the scanner: not a failure.
         Err(e) if e.downcast_ref::<plenka_roll::progress::Cancelled>().is_some() => {
             eprintln!("Cancelled.");
-            Ok(())
+            std::process::ExitCode::SUCCESS
         }
-        other => other,
+        Err(e) => {
+            eprintln!("Error: {}", printable(&format!("{e:?}")));
+            std::process::ExitCode::FAILURE
+        }
+        Ok(()) => std::process::ExitCode::SUCCESS,
     }
 }
 
@@ -198,7 +203,7 @@ fn run() -> Result<()> {
     }
     match cli.command {
         Command::List => {
-            device::scanner_lines()?.iter().for_each(|l| println!("{l}"));
+            device::scanner_lines()?.iter().for_each(|l| println!("{}", printable(l)));
             Ok(())
         }
         Command::Models => {
@@ -220,7 +225,7 @@ fn run() -> Result<()> {
             Ok(())
         }
         Command::Info { device } => {
-            print!("{}", device::info(device.get(), r)?);
+            print!("{}", printable(&device::info(device.get(), r)?));
             Ok(())
         }
         Command::Eject { device } => {
@@ -287,7 +292,7 @@ fn run() -> Result<()> {
             DevCommand::Focus { device, value, tpu } => dev::focus(device.get(), value, tpu, r),
             DevCommand::V600 { device, firmware, preview, frame, area, ice } => {
                 let trial = device::V600Trial { preview, frame, area, ice };
-                print!("{}", device::v600_command(device.get(), firmware.as_deref(), &trial, r)?);
+                print!("{}", printable(&device::v600_command(device.get(), firmware.as_deref(), &trial, r)?));
                 Ok(())
             }
             DevCommand::Sharpness { files } => dev::sharpness_files(files, &mut std::io::stdout()),

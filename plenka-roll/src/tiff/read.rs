@@ -65,6 +65,9 @@ impl Entry {
     /// The first `count` values, of `size` bytes each: in the entry when all
     /// of the tag's fit there, else where it says.
     fn bytes(&self, s: &mut impl Source, size: usize, count: u64) -> io::Result<Vec<u8>> {
+        if count > self.count {
+            return Err(bad("truncated"));
+        }
         let len = usize::try_from(count).ok().and_then(|n| n.checked_mul(size)).ok_or_else(|| bad("truncated"))?;
         if self.count.saturating_mul(size as u64) <= self.field.len() as u64 {
             return Ok(self.field[..len].to_vec());
@@ -146,6 +149,23 @@ pub fn read_meta(path: &std::path::Path) -> io::Result<ScanMeta> {
     Ok(meta)
 }
 
+/// The bytes the pixels of a TIFF take once read, from its tags alone (as
+/// they say: the file is not checked).
+pub fn pixel_bytes(path: &std::path::Path) -> io::Result<u64> {
+    let f = &mut std::fs::File::open(path)?;
+    let (mut width, mut height, mut samples, mut bits) = (0, 0, 1, 8u32);
+    for e in entries(f)? {
+        match e.tag {
+            256 => width = e.first(f)?,
+            257 => height = e.first(f)?,
+            258 => bits = e.first(f)?,
+            277 => samples = e.first(f)?,
+            _ => {}
+        }
+    }
+    Ok([height, samples, bits.div_ceil(8)].into_iter().fold(u64::from(width), |n, v| n.saturating_mul(u64::from(v))))
+}
+
 /// Read a little-endian TIFF or BigTIFF, 8/16-bit gray or RGB, chunky,
 /// uncompressed or Deflate or LZW, with or without the horizontal predictor
 /// (what [`write`](super::write()) produces, and most raw scans). Anything
@@ -157,6 +177,9 @@ pub fn read(path: &std::path::Path) -> io::Result<Image> {
 /// The most pixel bytes a byte of the file gives, about (Deflate at most
 /// 1032, LZW some 1400): a corrupt header must not ask for more.
 const MOST_EXPANDED: usize = 2048;
+
+/// The longest side of a tile, unless the image's is longer.
+const MOST_TILE: usize = 4096;
 
 /// What the tags say of the image.
 struct Layout {
@@ -247,9 +270,19 @@ impl Layout {
 
 /// [`read`] from the bytes of a file.
 pub fn parse(d: &[u8]) -> io::Result<Image> {
+    parse_within(d, || crate::perf::available_mb().map_or(usize::MAX, |mb| usize::try_from(mb << 20).unwrap_or(usize::MAX)))
+}
+
+/// [`parse`], a compressed image refused when it takes more than `room`
+/// bytes: a small file can ask for more memory than there is, and the
+/// system would end the program rather than refuse it.
+pub(super) fn parse_within(d: &[u8], room: impl FnOnce() -> usize) -> io::Result<Image> {
     let l = Layout::read(d)?;
     let color = l.color()?;
     let (width, height) = (l.width, l.height);
+    if width == 0 || height == 0 {
+        return Err(bad("an image with no pixels"));
+    }
     let too_large = || bad("image size larger than the file");
     // Checked against the file before allocating: a corrupt header must
     // not ask for gigabytes.
@@ -257,6 +290,9 @@ pub fn parse(d: &[u8]) -> io::Result<Image> {
     let plain = l.compression == 1 && l.tile == (0, 0);
     let limit = if plain { d.len() } else { d.len().saturating_mul(MOST_EXPANDED) };
     let expected = row.checked_mul(height as usize).filter(|&n| n <= limit).ok_or_else(too_large)?;
+    if !plain && expected > room() {
+        return Err(bad(&format!("not enough memory for the image ({width} x {height} pixels)")));
+    }
     let data = if plain { joined(d, &l, color, row, expected)? } else { decoded(d, &l, color, row, expected, limit)? };
     let dpi = if l.unit == 3 { l.resolution * 2.54 } else { l.resolution };
     Ok(Image { width, height, color, resolution: dpi.round() as u32, data })
@@ -287,10 +323,9 @@ fn decoded(d: &[u8], l: &Layout, color: ColorFormat, row: usize, expected: usize
     // Bands of rows: a strip each, or a row of tiles.
     let (cw, ch) = match l.tile {
         (0, 0) => (w, (l.rows as usize).clamp(1, h.max(1))),
-        (tw, th) if tw > 0 && th > 0 && (tw as usize * px).checked_mul(th as usize).is_some_and(|n| n <= limit) => (tw as usize, th as usize),
+        (tw, th) if tw > 0 && th > 0 && tw as usize <= w.max(MOST_TILE) && th as usize <= h.max(MOST_TILE) && (tw as usize * px).checked_mul(th as usize).is_some_and(|n| n <= limit) => (tw as usize, th as usize),
         _ => return Err(bad("bad tile size")),
     };
-    // An image of no width has no strip.
     let across = w.div_ceil(cw.max(1));
     if h.div_ceil(ch) * across > l.offsets.len() {
         return Err(bad("truncated pixel data"));
@@ -299,7 +334,7 @@ fn decoded(d: &[u8], l: &Layout, color: ColorFormat, row: usize, expected: usize
     // An error, where the allocation itself would end the program.
     Vec::<u8>::new().try_reserve_exact(expected).map_err(|_| bad("not enough memory for the image"))?;
     let mut data = vec![0; expected];
-    data.par_chunks_mut((ch * row).max(1)).enumerate().try_for_each(|(band, out)| -> io::Result<()> {
+    data.par_chunks_mut(ch.saturating_mul(row).max(1)).enumerate().try_for_each(|(band, out)| -> io::Result<()> {
         let band_rows = out.len() / row.max(1);
         // A strip holds its rows only; a tile always its full size.
         let chunk_rows = if strips { band_rows } else { ch };

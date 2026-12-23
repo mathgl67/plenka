@@ -15,7 +15,7 @@ mod write;
 
 pub use crate::settings::Compression;
 pub use dng::{write_dng, Dng};
-pub use read::{parse, read, read_meta};
+pub use read::{parse, pixel_bytes, read, read_meta};
 pub use write::{write, write_scan, write_with_extras};
 
 const SHORT: u16 = 3;

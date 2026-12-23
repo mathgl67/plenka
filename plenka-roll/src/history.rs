@@ -98,7 +98,7 @@ pub fn snapshot(dir: &Path, named: bool, label: &str) -> Result<Option<Version>>
     let since = now.duration_since(UNIX_EPOCH).unwrap_or_default();
     let time = since.as_secs();
     // Later than the newest version, even within its nanosecond.
-    let order = (since.as_nanos() as i64).max(versions.first().map_or(0, |v| v.order + 1));
+    let order = (since.as_nanos() as i64).max(versions.first().map_or(0, |v| v.order.saturating_add(1)));
     // `YYYY:MM:DD HH:MM:SS` (UTC) as `YYYY-MM-DD_HH-MM-SS`.
     let stamp = crate::tiff::exif_date(now).replace(' ', "_").replace(':', "-");
     let name = if named { format!("{stamp} {}", file_safe(label)) } else { stamp };
@@ -190,5 +190,17 @@ mod tests {
         assert_eq!(all.iter().filter(|v| !v.named).count(), 2);
         assert!(all.iter().any(|v| v.named && v.label == "kept"));
         assert_eq!(load(&all[0]).unwrap().settings.as_deref(), Some("exposure = 4\n"));
+    }
+
+    /// A history from elsewhere, its last version numbered as far as can be.
+    #[test]
+    fn a_wild_order_does_not_stop_the_history() {
+        let d = tmp_dir("history-order");
+        std::fs::write(d.join(crate::settings_file::FILE_NAME), "exposure = 1.0\n").unwrap();
+        let old = d.join(DIR).join("old");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join(VERSION), format!("time = 1\norder = {}\n", i64::MAX)).unwrap();
+        assert!(snapshot(&d, false, "opened").unwrap().is_some());
+        assert_eq!(list(&d).len(), 2);
     }
 }

@@ -52,11 +52,22 @@ fn written(said: &[String], before: &str, listed: Result<String>, r: &dyn Report
         ("What plenka said", none(said.join("\n"))),
     ];
     let text: String = parts.iter().map(|(title, body)| format!("==== {title}\n{}\n\n", body.trim_end())).collect();
+    let text = without_serial(text);
     // The user's name is often in it.
     match home {
         Some(h) => text.replace(h, "~"),
         None => text,
     }
+}
+
+/// `text` without the serial number an ESC/I-2 scanner gives (`#S/N` of its
+/// INFO), there and in the exchanges: reports are often made public.
+fn without_serial(text: String) -> String {
+    let serials: Vec<String> = text.lines().filter_map(|l| Some(l.trim().strip_prefix("#S/N")?.trim().trim_matches('"').to_string())).filter(|s| s.len() > 3).collect();
+    serials.iter().fold(text, |t, s| {
+        let hex: Vec<String> = s.bytes().map(|b| format!("{b:02x}")).collect();
+        t.replace(s, "(serial number)").replace(&hex.join(" "), "(serial number)")
+    })
 }
 
 /// The operating system, with its name on Linux.
@@ -94,6 +105,9 @@ mod tests {
         }
         assert!(!t.contains("ada"));
         assert_eq!(rec.lines.take(), ["Using a scanner"]);
+        let info = |_: &dyn Report| Ok("== INFO\n  #PRD  \"PID 0151\"\n  #S/N  \"X2AB01\"\n".to_string());
+        let t = written(&[], "< 58 32 41 42 30 31 |X2AB01|", Ok(String::new()), &rec, info, None);
+        assert!(!t.contains("X2AB01") && !t.contains("58 32 41") && t.contains("#S/N  \"(serial number)\"") && t.contains("PID 0151"), "{t}");
         let t = written(&[], "", Err(anyhow::anyhow!("no USB")), &rec, |_| Ok("fine".into()), None);
         assert!(t.contains("Scanners\nerror: no USB\n") && t.contains("==== The scanner\nfine\n") && t.contains("said\n(none)\n"), "{t}");
     }

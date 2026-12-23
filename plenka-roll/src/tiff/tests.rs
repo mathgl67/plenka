@@ -186,6 +186,132 @@ fn rejects_bad_files() {
     assert!(read_meta(&d.join("mm.tiff")).unwrap_err().to_string().contains("little-endian"));
 }
 
+/// Tiles larger than any program writes, and images without pixels, are
+/// refused: not allocated for, no panic.
+#[test]
+fn rejects_wild_tiles_and_empty_images() {
+    let file = |w: u32, h: u32, tile: Option<(u32, u32)>, pad: usize| {
+        let mut tags = image_tags(&image(ColorFormat::Gray8, 1, 1));
+        tags.retain(|t| !matches!(t.0, 256 | 257 | 278));
+        tags.extend([(256, Val::Long(vec![w])), (257, Val::Long(vec![h])), (259, Val::Short(vec![8]))]);
+        if let Some((tw, th)) = tile {
+            tags.extend([(322, Val::Long(vec![tw])), (323, Val::Long(vec![th]))]);
+        }
+        let mut out = Vec::new();
+        write_ifd(&mut out, tags, &[deflate(&[0; 64])], false, Kind::Classic).unwrap();
+        out.resize(out.len() + pad, 0);
+        parse(&out).unwrap_err().to_string()
+    };
+    // Within what the file's size allows, but not of this image.
+    assert!(file(16, 1, Some((1, 1 << 31)), 4 << 20).contains("tile size"));
+    assert!(file(16, 1, Some((1 << 31, 1)), 4 << 20).contains("tile size"));
+    for (w, h) in [(0, 4), (4, 0), (0, 0)] {
+        assert!(file(w, h, None, 0).contains("no pixels"), "{w} x {h}");
+    }
+}
+
+/// A compressed image larger than the memory free is refused; its size is
+/// known from the tags.
+#[test]
+fn an_image_larger_than_the_memory_is_refused() {
+    let img = image(ColorFormat::Rgb48, 100, 50);
+    for c in [Compression::Lossless, Compression::None] {
+        let mut out = Vec::new();
+        write_with_extras(&mut out, &img, None, None, c).unwrap();
+        assert!(read::parse_within(&out, || 30_000).is_ok());
+        let small = read::parse_within(&out, || 29_999);
+        // An uncompressed one is no larger than its file, already read.
+        assert_eq!(small.is_err_and(|e| e.to_string().contains("not enough memory")), c == Compression::Lossless);
+        let d = crate::testutil::tmp_dir("tiff-size");
+        std::fs::write(d.join("01.tiff"), &out).unwrap();
+        assert_eq!(pixel_bytes(&d.join("01.tiff")).unwrap(), 30_000);
+    }
+}
+
+/// A tag that says it has no value: refused, or left out, no panic.
+#[test]
+fn a_tag_without_a_value_is_refused() {
+    let mut tags = image_tags(&image(ColorFormat::Gray8, 1, 1));
+    tags.retain(|t| t.0 != 282);
+    tags.extend([(282, Val::Rational(vec![])), (286, Val::Rational(vec![])), (287, Val::Rational(vec![]))]);
+    let mut out = Vec::new();
+    write_ifd(&mut out, tags, &[[7u8]], false, Kind::Classic).unwrap();
+    assert_eq!(parse(&out).unwrap().resolution, 0);
+    let d = crate::testutil::tmp_dir("tiff-no-value");
+    std::fs::write(d.join("01.tiff"), &out).unwrap();
+    assert!(read_meta(&d.join("01.tiff")).is_err());
+}
+
+/// How many frames are measured at once follows the pixels, not the size of
+/// a compressed file.
+#[test]
+fn frames_at_once_count_the_pixels() {
+    let d = crate::testutil::tmp_dir("tiff-at-once");
+    let at_once = |side: u32| {
+        let mut tags = image_tags(&image(ColorFormat::Gray8, 1, 1));
+        tags.retain(|t| !matches!(t.0, 256 | 257));
+        tags.extend([(256, Val::Long(vec![side])), (257, Val::Long(vec![side])), (259, Val::Short(vec![8]))]);
+        let mut out = Vec::new();
+        write_ifd(&mut out, tags, &[deflate(&[0; 64])], false, Kind::Classic).unwrap();
+        let path = d.join(format!("{side}.tiff"));
+        std::fs::write(&path, &out).unwrap();
+        crate::convert::frames_at_once([path.as_path()], 2)
+    };
+    let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
+    // 64 pixels, and a terabyte of them.
+    assert_eq!((at_once(8), at_once(1 << 20)), (cores.min(2), 1));
+}
+
+/// Files with bytes changed and cut, by a fixed seed: read or refused, never
+/// a panic.
+#[test]
+fn damaged_files_do_not_panic() {
+    let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+    let mut next = |n: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % n as u64) as usize
+    };
+    let mut files = Vec::new();
+    for color in [ColorFormat::Gray8, ColorFormat::Rgb48] {
+        for c in [Compression::None, Compression::Lossless] {
+            let mut out = Vec::new();
+            write_with_extras(&mut out, &image(color, 40, 30), None, Some(b"<x/>"), c).unwrap();
+            files.push(out);
+        }
+    }
+    // Lossless JPEG tiles.
+    let data: Vec<u16> = (0..300 * 40 * 3).map(|i| (i * 31 % 4096) as u16).collect();
+    let mut out = std::io::Cursor::new(Vec::new());
+    write_dng(&mut out, &Dng { width: 300, height: 40, channels: 3, data: &data, dpi: 2400 }, 0.0, None, Compression::Lossless).unwrap();
+    files.push(out.into_inner());
+    let d = crate::testutil::tmp_dir("tiff-damaged");
+    let path = d.join("01.tiff");
+    for (k, file) in files.iter().enumerate() {
+        assert!(parse(file).is_ok(), "file {k}");
+        for round in 0..1500 {
+            let mut wild = file.clone();
+            // The tags are at one end or the other: aimed at there half the time.
+            for _ in 0..1 + next(4) {
+                let span = if next(2) == 0 { wild.len() } else { wild.len().min(400) };
+                let at = if next(2) == 0 { next(span) } else { wild.len() - 1 - next(span) };
+                wild[at] = [0, 1, 0x7F, 0x80, 0xFF, next(256) as u8][next(6)];
+            }
+            if next(8) == 0 {
+                wild.truncate(next(wild.len()));
+            }
+            if let Ok(img) = parse(&wild) {
+                assert_eq!(img.data.len(), img.width as usize * img.height as usize * img.color.bytes_per_pixel() as usize);
+            }
+            if round % 50 == 0 {
+                std::fs::write(&path, &wild).unwrap();
+                let _ = read_meta(&path);
+            }
+        }
+    }
+}
+
 /// Several strips, SHORT offsets, resolution in centimetres: what other
 /// programs write.
 #[test]
