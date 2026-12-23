@@ -110,6 +110,10 @@ pub struct RollAnalysis {
     /// `--adapt`: each frame's own, around the roll's; `--per-frame`:
     /// each frame's alone.
     pub adapted: Option<Vec<plenka_filmscan::negative::Analysis>>,
+    /// The frames whose own settings make automatic again an exposure or a
+    /// point the roll sets: the roll analysed without it, around the frame
+    /// with `--adapt`.
+    pub automatic: std::collections::BTreeMap<usize, plenka_filmscan::negative::Analysis>,
     /// The size (mm) of the frames' pictures, where known.
     pub size: (Option<f64>, Option<f64>),
     /// Each frame's rotation, degrees.
@@ -119,7 +123,7 @@ pub struct RollAnalysis {
 impl RollAnalysis {
     /// The analysis frame `i` is rendered with.
     pub fn of_frame(&self, i: usize) -> &plenka_filmscan::negative::Analysis {
-        self.adapted.as_ref().map_or(&self.analysis, |f| &f[i])
+        self.automatic.get(&i).unwrap_or_else(|| self.adapted.as_ref().map_or(&self.analysis, |f| &f[i]))
     }
 
     /// Where the picture of a frame lies in its scan (`--crop auto`).
@@ -169,6 +173,11 @@ pub fn frames_at_once<'a>(inputs: impl IntoIterator<Item = &'a Path>, limit: usi
     limit.min(cores).min((memory / largest.saturating_mul(10).max(1)) as usize).max(1)
 }
 
+/// The analyses an [`AnalysisCache`] keeps: the roll's, and those of the
+/// frames that make a point of the roll's automatic again (black, white or
+/// both).
+const ANALYSES_KEPT: usize = 4;
+
 /// The slow part of [`analyse_roll`], kept between calls on the same
 /// measurements: the frames' samples merged, and their analysis for the
 /// settings it depends on (a roll of 18 frames takes about 2 s). Use one
@@ -177,7 +186,8 @@ pub fn frames_at_once<'a>(inputs: impl IntoIterator<Item = &'a Path>, limit: usi
 #[derive(Default)]
 pub struct AnalysisCache {
     merged: std::sync::OnceLock<plenka_filmscan::negative::Collector>,
-    analysis: std::sync::Mutex<Option<(AnalysisKey, plenka_filmscan::negative::Analysis)>>,
+    /// The latest first, at most [`ANALYSES_KEPT`].
+    analyses: std::sync::Mutex<Vec<(AnalysisKey, plenka_filmscan::negative::Analysis)>>,
 }
 
 /// What the roll's analysis depends on besides its samples (its exposure,
@@ -208,15 +218,19 @@ impl AnalysisCache {
         });
         let base = a.base.as_ref().map(|b| b.0.clone());
         let key = AnalysisKey { film_gamma: a.film_gamma, black_clip: a.black_clip, white_clip: a.white_clip, neutral_mids: a.neutral_mids, restore: a.restore, base, film: a.film, black_point: a.black_point.0.clone(), white_point: a.white_point.0.clone() };
-        let mut kept = self.analysis.lock().unwrap_or_else(|e| e.into_inner());
-        let mut an = match &*kept {
-            Some((k, an)) if *k == key => an.clone(),
-            _ => {
+        let mut kept = self.analyses.lock().unwrap_or_else(|e| e.into_inner());
+        let mut an = match kept.iter().position(|(k, _)| *k == key) {
+            Some(at) => {
+                kept[..=at].rotate_right(1);
+                kept[0].1.clone()
+            }
+            None => {
                 // With the automatic exposure: a given one replaces it below.
                 let mut params = bw_params(a);
                 params.tone.exposure = None;
                 let an = col.analyze(&params, key.base.as_deref());
-                *kept = Some((key, an.clone()));
+                kept.insert(0, (key, an.clone()));
+                kept.truncate(ANALYSES_KEPT);
                 an
             }
         };
@@ -261,7 +275,7 @@ pub fn analyse_roll_cached<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame
             })
             .collect();
         let rotations = (0..frames.len()).map(|i| rotations(a, &sides[i..=i], frames, i, r)[0]).collect();
-        return Ok(RollAnalysis { analysis, adapted: Some(alone), size: picture_size(&[], a), rotations });
+        return Ok(RollAnalysis { analysis, adapted: Some(alone), automatic: Default::default(), size: picture_size(&[], a), rotations });
     }
     let found: Vec<_> = measured.iter().filter_map(|m| m.borders).collect();
     let size = picture_size(&found, a);
@@ -270,8 +284,38 @@ pub fn analyse_roll_cached<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame
     }
     let rotations = rotations(a, &sides, frames, 0, r);
     // Restored slides get their own curves each, even without --adapt.
-    let adapted = (a.adapt > 0.0 || (analysis.positive && analysis.curves.is_some())).then(|| col.adapt(&analysis, &params, a.adapt));
-    Ok(RollAnalysis { analysis, adapted, size, rotations })
+    let adapt = |an: &plenka_filmscan::negative::Analysis, params: &plenka_filmscan::negative::BwParams| (a.adapt > 0.0 || (an.positive && an.curves.is_some())).then(|| col.adapt(an, params, a.adapt));
+    let adapted = adapt(&analysis, &params);
+    let mut automatic = std::collections::BTreeMap::new();
+    for (i, f) in frames.iter().enumerate() {
+        let Some(ra) = f.args.as_ref().and_then(|fa| automatic_again(a, fa)) else { continue };
+        let an = cache.analysis(&measured, &ra);
+        let own = adapt(&an, &bw_params(&ra)).map(|mut each| each.swap_remove(i));
+        automatic.insert(i, own.unwrap_or(an));
+    }
+    Ok(RollAnalysis { analysis, adapted, automatic, size, rotations })
+}
+
+/// The roll's settings `a` without the exposure and the points a frame's
+/// own `fa` make automatic again; none when it makes none so.
+fn automatic_again(a: &ConvertArgs, fa: &ConvertArgs) -> Option<ConvertArgs> {
+    let exposure = a.exposure.0.is_some() && fa.exposure.0.is_none();
+    let black = a.black_point.0.is_some() && fa.black_point.0.is_none();
+    let white = a.white_point.0.is_some() && fa.white_point.0.is_none();
+    if !(exposure || black || white) {
+        return None;
+    }
+    let mut ra = a.clone();
+    if exposure {
+        ra.exposure.0 = None;
+    }
+    if black {
+        ra.black_point.0 = None;
+    }
+    if white {
+        ra.white_point.0 = None;
+    }
+    Some(ra)
 }
 
 /// The picture size (width, height in mm) of the frames of a roll: as

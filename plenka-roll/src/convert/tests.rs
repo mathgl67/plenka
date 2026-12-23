@@ -911,6 +911,12 @@ fn points_and_curve_of_the_roll_and_a_frame() {
     // exposure made 0.
     run("crop = \"none\"\nrotate = 0\n[frames.2]\nwhite-point = \"0.5,0.5,0.5\"\n").unwrap();
     assert!(mean(2) > plain + 0.05, "{} {plain}", mean(2));
+    // The roll's exposure and points set, frame 2's automatic again.
+    run("crop = \"none\"\nrotate = 0\nexposure = 3.0\n[frames.2]\nexposure = \"auto\"\n").unwrap();
+    assert!((mean(2) - plain).abs() < 1e-6 && mean(1) > plain + 0.05, "{} {} {plain}", mean(2), mean(1));
+    let roll = "crop = \"none\"\nrotate = 0\nblack-point = \"0.6,0.6,0.6\"\nwhite-point = \"2,2,2\"\n[frames.2]\n";
+    run(&format!("{roll}black-point = \"auto\"\nwhite-point = \"auto\"\n")).unwrap();
+    assert!((mean(2) - plain).abs() < 1e-6 && mean(1) < plain - 0.02, "{} {} {plain}", mean(2), mean(1));
     // A black point high: darker.
     run("crop = \"none\"\nrotate = 0\nblack-point = \"0.6,0.6,0.6\"\n").unwrap();
     assert!(mean(1) < plain - 0.02, "{} {plain}", mean(1));

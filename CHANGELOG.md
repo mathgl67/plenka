@@ -71,6 +71,8 @@
 - The command told for scanning a dusty frame again keeps `--source glass`.
 - `scan-frames --convert` in the current folder names the positives and the
   contact sheet after the folder, as `convert` does, not `roll`.
+- A frame's own `exposure`, `black-point` or `white-point = "auto"` in
+  `plenka.toml` makes it automatic again where the roll sets it.
 
 ## 0.3.0 (2026-12-22)
 
