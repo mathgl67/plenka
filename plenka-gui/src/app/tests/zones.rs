@@ -216,5 +216,184 @@ fn the_tool_and_the_render_agree() {
             let pixel = cut.place.dx.0.hypot(cut.place.dx.1);
             assert!((p.0 - q.0).hypot(p.1 - q.1) < 1.5 * pixel, "{key}: {p:?} {q:?}");
         }
+        // A smaller render, drawn where it says it is, covers the same film.
+        let small = proxy.reduced(97);
+        let picture = proxy.picture(&res.frames[&2], a.work.analysis.as_ref().unwrap(), m);
+        let cut = small.cut(&res.frames[&2], a.work.analysis.as_ref().unwrap(), m);
+        let [l, t, r, b] = small.covered(picture);
+        for (at, q) in [((l, t), (0.0, 0.0)), ((r, b), (cut.img.width as f64, cut.img.height as f64))] {
+            let (p, q) = (shown.place.at(at.0, at.1), cut.place.at(q.0, q.1));
+            assert!((p.0 - q.0).hypot(p.1 - q.1) < 0.1 * cut.place.dx.0.hypot(cut.place.dx.1), "{key}: {p:?} {q:?}");
+        }
     }
+}
+
+/// A click at `p`, the keys `modifiers` held.
+fn click(h: &mut Harness<'_, App>, p: egui::Pos2, modifiers: egui::Modifiers) {
+    h.event(egui::Event::PointerMoved(p));
+    for pressed in [true, false] {
+        h.event_modifiers(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers }, modifiers);
+        h.run_steps(1);
+    }
+    h.run_steps(1);
+}
+
+#[test]
+fn a_mask_painted_and_erased() {
+    let (_d, mut h) = masking("mask-brush");
+    let c = middle(&h);
+    h.get_by_role_and_label(Role::Button, "Brush").click();
+    h.run_steps(2);
+    // A stroke starts a mask, the next ones go on it.
+    drag(&mut h, c, c + egui::vec2(100.0, 0.0));
+    let first = own(&h, 2);
+    assert!(matches!(&first[..], [Zone { shape: Shape::Brush, strokes, .. }] if strokes.len() == 1 && strokes[0].points.len() == 2 && !strokes[0].erase), "{first:?}");
+    // Dots, as quick as a double click: painted, not zoomed.
+    let zoom = h.state().view.look.zoom.scale;
+    click(&mut h, c + egui::vec2(0.0, 60.0), Default::default());
+    click(&mut h, c + egui::vec2(0.0, 60.0), Default::default());
+    assert_eq!((own(&h, 2).len(), own(&h, 2)[0].strokes.len(), h.state().view.look.zoom.scale), (1, 3, zoom));
+    // Larger; Ctrl erases.
+    h.key_press(egui::Key::CloseBracket);
+    h.run_steps(2);
+    click(&mut h, c, egui::Modifiers::COMMAND);
+    let strokes = own(&h, 2)[0].strokes.clone();
+    assert!(strokes[3].erase && (strokes[3].size / strokes[0].size - 1.2).abs() < 0.05, "{strokes:?}");
+    // One stroke undone; Space moves the image, painting nothing.
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(2);
+    assert_eq!(own(&h, 2)[0].strokes.len(), 3);
+    h.key_down(egui::Key::Space);
+    drag(&mut h, c, c + egui::vec2(40.0, 0.0));
+    h.key_up(egui::Key::Space);
+    h.run_steps(2);
+    assert_eq!(own(&h, 2)[0].strokes.len(), 3);
+    // Escape: the brush, then the tool.
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(h.state().masking() && h.state().view.zones.painting.is_none());
+    // On a circle: its Erase takes away, it stays a circle.
+    h.get_by_label("Circle").click();
+    h.run_steps(2);
+    drag(&mut h, c + egui::vec2(-200.0, 0.0), c + egui::vec2(-100.0, 80.0));
+    h.get_by_label("Erase").click();
+    h.run_steps(2);
+    drag(&mut h, c + egui::vec2(-220.0, 0.0), c + egui::vec2(-180.0, 30.0));
+    let zones = own(&h, 2);
+    assert!(matches!(zones[1].shape, Shape::Circle { .. }) && zones[1].strokes.len() == 1 && zones[1].strokes[0].erase && zones[0].strokes.len() == 3, "{zones:?}");
+    settle(&mut h);
+}
+
+/// A mask holds only so many points: refused before the settings no longer
+/// read.
+#[test]
+fn a_mask_full_of_strokes() {
+    let (_d, mut h) = masking("mask-full");
+    let c = middle(&h);
+    let points: Vec<String> = (0..plenka_filmscan::zone::MAX_POINTS).map(|i| format!("{},{}", i % 300, i / 300)).collect();
+    let full = format!("brush;exposure=0.1;paint=1,0.5,1:{}", points.join(" "));
+    h.state_mut().set(Some(2), "zone", Some(toml::Value::Array(vec![full.into()])));
+    h.state_mut().changed(Some(1));
+    h.state_mut().view.zones.chosen = Some(0);
+    h.run_steps(2);
+    h.get_by_label("Paint").click();
+    h.run_steps(2);
+    click(&mut h, c, Default::default());
+    let a = h.state();
+    assert!(a.resolved.is_ok() && own(&h, 2)[0].strokes.len() == 1 && a.view.zones.painting.is_none());
+    settle(&mut h);
+}
+
+/// Painting, the image stays where it is and as large: nothing that comes
+/// and goes with the renders moves it.
+#[test]
+fn the_image_stays_still_while_painting() {
+    let (_d, mut h) = masking("mask-still");
+    still_while_painting(&mut h);
+}
+
+fn still_while_painting(h: &mut Harness<'_, App>) {
+    let c = middle(h);
+    let was = h.state().view.on_screen_at.unwrap();
+    h.get_by_role_and_label(Role::Button, "Brush").click();
+    h.run_steps(3);
+    let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    h.event(egui::Event::PointerMoved(c));
+    h.event(button(c, true));
+    let mut seen = Vec::new();
+    for k in 0..40 {
+        h.event(egui::Event::PointerMoved(c + egui::vec2(k as f32 * 4.0, (k % 7) as f32 * 5.0)));
+        h.step();
+        std::thread::sleep(Duration::from_millis(15));
+        seen.push(h.state().view.on_screen_at.unwrap());
+    }
+    h.event(button(c + egui::vec2(160.0, 0.0), false));
+    for _ in 0..40 {
+        h.step();
+        std::thread::sleep(Duration::from_millis(15));
+        seen.push(h.state().view.on_screen_at.unwrap());
+    }
+    let off = seen.iter().map(|r| (r.min - was.min).length().max((r.max - was.max).length())).fold(0.0, f32::max);
+    assert!(off < 0.01, "{off} points: {was:?} {:?}", seen.iter().max_by(|a, b| (a.min - was.min).length().total_cmp(&(b.min - was.min).length())));
+}
+
+/// The same on a real roll, whose previews are reduced:
+/// `PLENKA_GUI_ROLL=copy cargo test --release -p plenka-gui on_a_real_roll -- --ignored`
+#[test]
+#[ignore]
+fn still_on_a_real_roll() {
+    let Some(d) = std::env::var_os("PLENKA_GUI_ROLL") else { return };
+    let mut h = harness(d.into(), false);
+    settle(&mut h);
+    h.state_mut().select(1);
+    h.state_mut().open_view();
+    settle(&mut h);
+    h.key_press(egui::Key::D);
+    h.run_steps(2);
+    still_while_painting(&mut h);
+}
+
+/// In a window where the bar just fits: what it shows during a render does
+/// not send it to a second row, which would shrink the image.
+#[test]
+fn the_bar_keeps_its_height_during_a_render() {
+    for width in [1280, 1320, 1360] {
+        let d = synthetic_roll("mask-bar", 2);
+        let mut h = harness_sized(d.clone(), false, egui::vec2(width as f32, 900.0));
+        settle(&mut h);
+        h.state_mut().select(1);
+        h.state_mut().open_view();
+        settle(&mut h);
+        h.key_press(egui::Key::D);
+        h.run_steps(2);
+        still_while_painting(&mut h);
+    }
+}
+
+/// The area painted is in red under the brush, on a mask that changes the
+/// picture too; O takes it away, as the panel's box does.
+#[test]
+fn the_area_shows_under_the_brush() {
+    let (_d, mut h) = masking("mask-red");
+    let c = middle(&h);
+    h.state_mut().set(Some(2), "zone", Some(toml::Value::Array(vec!["brush;exposure=-1;paint=0.4,0.5,1:1,1 1.5,1".into()])));
+    h.state_mut().changed(Some(1));
+    h.state_mut().view.zones.chosen = Some(0);
+    h.run_steps(3);
+    assert!(!h.state().view.zones.tinted, "it has settings, the brush is not in hand");
+    h.get_by_label("Paint").click();
+    h.run_steps(2);
+    assert!(h.state().view.zones.tinted);
+    drag(&mut h, c, c + egui::vec2(50.0, 20.0));
+    assert!(h.state().view.zones.tinted && own(&h, 2)[0].strokes.len() == 2);
+    h.key_press(egui::Key::O);
+    h.run_steps(2);
+    assert!(!h.state().view.zones.tinted);
+    h.get(By::new().role(Role::CheckBox).label("See the mask in red (O)")).click();
+    h.run_steps(2);
+    assert!(h.state().view.zones.tinted);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(!h.state().view.zones.tinted);
+    settle(&mut h);
 }

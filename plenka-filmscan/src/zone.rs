@@ -326,6 +326,35 @@ fn stroke(erase: bool, s: &str, room: usize) -> Result<Stroke, String> {
     Ok(Stroke { erase, size, feather, opacity: opacity as f32, points })
 }
 
+/// The path `points` without those within `within` mm of the line that
+/// would replace them (Douglas and Peucker): its ends kept, never further
+/// than that from the path drawn.
+pub fn simplified(points: &[(f64, f64)], within: f64) -> Vec<(f64, f64)> {
+    if points.len() < 3 {
+        return points.to_vec();
+    }
+    let mut keep = vec![false; points.len()];
+    (keep[0], keep[points.len() - 1]) = (true, true);
+    let mut spans = vec![(0, points.len() - 1)];
+    while let Some((a, b)) = spans.pop() {
+        let (p, q) = (points[a], points[b]);
+        let way = (q.0 - p.0, q.1 - p.1);
+        let len2 = way.0 * way.0 + way.1 * way.1;
+        let off = |r: (f64, f64)| {
+            let (u, v) = (r.0 - p.0, r.1 - p.1);
+            let t = if len2 > 0.0 { ((u * way.0 + v * way.1) / len2).clamp(0.0, 1.0) } else { 0.0 };
+            (u - t * way.0).hypot(v - t * way.1)
+        };
+        if let Some((k, d)) = (a + 1..b).map(|k| (k, off(points[k]))).max_by(|x, y| x.1.total_cmp(&y.1))
+            && d > within
+        {
+            keep[k] = true;
+            spans.extend([(a, k), (k, b)]);
+        }
+    }
+    points.iter().zip(keep).filter(|p| p.1).map(|p| *p.0).collect()
+}
+
 /// Where the pixels of a picture are on the scan, in mm: the center of
 /// pixel (x, y) is at `origin` + (x + 0.5) `dx` + (y + 0.5) `dy`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -666,6 +695,26 @@ mod tests {
 
     fn whole(w: usize, h: usize) -> Rect {
         Rect { x: 0, y: 0, width: w, height: h }
+    }
+
+    #[test]
+    fn a_path_simplified_stays_near() {
+        // A wavy line, closely sampled: far fewer points, none further.
+        let path: Vec<(f64, f64)> = (0..2000).map(|i| i as f64 / 100.0).map(|x| (x, (x * 1.3).sin() * 2.0)).collect();
+        let short = simplified(&path, 0.05);
+        assert!(short.len() < 60 && short[0] == path[0] && short.last() == path.last(), "{}", short.len());
+        let near = |p: (f64, f64)| {
+            short.windows(2).map(|s| {
+                let (w, u) = ((s[1].0 - s[0].0, s[1].1 - s[0].1), (p.0 - s[0].0, p.1 - s[0].1));
+                let t = ((u.0 * w.0 + u.1 * w.1) / (w.0 * w.0 + w.1 * w.1)).clamp(0.0, 1.0);
+                (u.0 - t * w.0).hypot(u.1 - t * w.1)
+            }).fold(f64::INFINITY, f64::min)
+        };
+        assert!(path.iter().all(|&p| near(p) <= 0.05 + 1e-9));
+        // There and back: the far end stays. Short ones as they are.
+        assert_eq!(simplified(&[(0.0, 0.0), (5.0, 0.0), (0.0, 0.0)], 0.05).len(), 3);
+        assert_eq!(simplified(&[(1.0, 1.0)], 0.05), [(1.0, 1.0)]);
+        assert!(simplified(&[], 0.05).is_empty());
     }
 
     #[test]

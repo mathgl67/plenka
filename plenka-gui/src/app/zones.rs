@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! The Masks tool (D): circles and gradients drawn on the positive, each
-//! with settings of its own (`--zone`), as LightCraft does it: a tile taken
+//! The Masks tool (D): circles, gradients and brush strokes drawn on the
+//! positive, each mask with settings of its own (`--zone`), as LightCraft does it: a tile taken
 //! up and the shape dragged on the picture, a pin on each mask, handles on
 //! the chosen one, its area tinted while it changes nothing yet, its sliders
 //! in the side panel. A mask is always the active frame's: drawn over the
 //! roll's, they become that frame's.
 //!
 //! Places are in mm of the straightened scan ([`Shown`] leads there from
-//! the screen). Each gesture is a step for undo.
+//! the screen). Each gesture is a step for undo. The brush paints a mask of
+//! its own, or adds to and erases the chosen one; it stays in hand until
+//! put down.
 
 use super::crop::AMBER;
 use super::settings_panel::pointer_slider;
@@ -20,7 +22,7 @@ use crate::work::Orient;
 use eframe::egui;
 use egui::{Key, Modifiers};
 use plenka_filmscan::frames::Rect;
-use plenka_filmscan::zone::{Place, Shape, Zone, MAX_STOPS, MAX_ZONES};
+use plenka_filmscan::zone::{simplified, Place, Shape, Stroke, Zone, MAX_POINTS, MAX_STOPS, MAX_ZONES};
 use std::ops::RangeInclusive;
 
 /// How near a pin or a handle the pointer takes it, points.
@@ -35,6 +37,13 @@ const MAX_MM: f64 = 500.0;
 const SHORT: f32 = 6.0;
 /// The long edge of the tint, pixels.
 const TINT_EDGE: f32 = 900.0;
+/// The brush's diameter, mm.
+const BRUSH: RangeInclusive<f32> = 0.2..=60.0;
+/// How much [ and ] and a notch of the wheel change it.
+const BRUSH_STEP: f32 = 1.2;
+/// How far a stroke kept may be from the one drawn, mm at most, and as a
+/// share of the brush.
+const STROKE_OFF: (f64, f64) = (0.05, 0.02);
 /// The key of the masks in the text copied (not `zone`: their places are
 /// from the picture's center, not the scan's corner).
 const COPIED: &str = "masks";
@@ -44,6 +53,33 @@ const COPIED: &str = "masks";
 pub(super) enum Kind {
     Circle,
     Gradient,
+    /// The next stroke starts a mask of its own.
+    Brush,
+}
+
+/// The brush, kept from a frame to the next.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Brush {
+    /// Its diameter, mm (none yet: a tenth of the picture).
+    pub(super) size: Option<f32>,
+    feather: f32,
+    opacity: f32,
+}
+
+impl Default for Brush {
+    fn default() -> Brush {
+        Brush { size: None, feather: 0.5, opacity: 1.0 }
+    }
+}
+
+/// A stroke being painted.
+struct Painting {
+    /// The masks before it, the one painted on among them.
+    zones: Vec<Zone>,
+    index: usize,
+    erase: bool,
+    /// As drawn, mm.
+    path: Vec<(f64, f64)>,
 }
 
 /// What a drag holds of a mask.
@@ -78,6 +114,15 @@ pub(super) struct ZoneTool {
     /// The chosen mask's area always tinted (O).
     pub(super) tint: bool,
     drag: Option<Drag>,
+    /// The brush is in hand: to add (false) or to erase.
+    pub(super) painting: Option<bool>,
+    pub(super) brush: Brush,
+    /// The area painted not tinted while the brush is in hand (O).
+    bare: bool,
+    stroke: Option<Painting>,
+    /// The tint was drawn.
+    #[cfg(test)]
+    pub(super) tinted: bool,
     /// A slider of the panel is held: no tint over what it changes.
     sliding: bool,
     /// The mask under the pointer in the panel's list.
@@ -89,7 +134,21 @@ pub(super) struct ZoneTool {
 impl ZoneTool {
     /// Another frame: nothing of the former one's held.
     pub(super) fn forget(&mut self) {
-        *self = ZoneTool { open: self.open, tint: self.tint, ..ZoneTool::default() };
+        *self = ZoneTool { open: self.open, tint: self.tint, brush: self.brush, ..ZoneTool::default() };
+    }
+
+    /// A tile or the brush is in hand.
+    pub(super) fn busy(&self) -> bool {
+        self.creating.is_some() || self.painting.is_some()
+    }
+
+    pub(super) fn put_down(&mut self) {
+        (self.creating, self.painting) = (None, None);
+    }
+
+    /// Take up `kind`, or put it down (None).
+    fn take(&mut self, kind: Option<Kind>) {
+        (self.creating, self.painting) = (kind, (kind == Some(Kind::Brush)).then_some(false));
     }
 }
 
@@ -189,6 +248,7 @@ fn drawn(kind: Kind, a: egui::Pos2, b: egui::Pos2, shift: bool, shown: &Shown, i
             let b = if click { a + egui::vec2(0.0, side * 0.3) } else if shift { straight(b, a) } else { b };
             Shape::Gradient { from: shown.mm(a, img), to: shown.mm(b, img) }
         }
+        Kind::Brush => Shape::Brush,
     }
 }
 
@@ -240,6 +300,7 @@ pub(super) struct OnPicture {
     zones: Vec<Zone>,
     chosen: Option<usize>,
     creating: bool,
+    painting: bool,
 }
 
 /// Where a mask's pin is, mm.
@@ -277,6 +338,10 @@ impl OnPicture {
     /// The mask, and what of it, under `p`: the nearest pin or handle in
     /// reach, the chosen mask's first.
     fn hit(&self, p: egui::Pos2, img: egui::Rect) -> Option<(usize, Grab)> {
+        // Not under the brush.
+        if self.painting {
+            return None;
+        }
         let chosen = self.chosen.and_then(|k| Some((k, self.zones.get(k)?)));
         let mut all: Vec<(usize, Grab, egui::Pos2)> = chosen.into_iter().flat_map(|(k, z)| handles(z, &self.shown, img).into_iter().map(move |(g, at)| (k, g, at))).collect();
         let order = chosen.map(|c| c.0).into_iter().chain((0..self.zones.len()).filter(|k| Some(*k) != self.chosen));
@@ -287,7 +352,11 @@ impl OnPicture {
 
     /// Whether a drag from `p` is the tool's (else it moves the image).
     pub(super) fn grabs(&self, p: egui::Pos2, img: egui::Rect) -> bool {
-        (self.creating && img.contains(p)) || self.hit(p, img).is_some()
+        ((self.creating || self.painting) && img.contains(p)) || self.hit(p, img).is_some()
+    }
+
+    pub(super) fn painting(&self) -> bool {
+        self.painting
     }
 }
 
@@ -324,7 +393,12 @@ fn paint_shape(painter: &egui::Painter, z: &Zone, shown: &Shown, img: egui::Rect
             outline(painter, vec![b - across, b + across], 1.0, 110);
             outline(painter, vec![a, b], 1.0, 160);
         }
-        Shape::Brush => {}
+        // Its strokes' paths, those that erase fainter.
+        Shape::Brush => {
+            for s in &z.strokes {
+                outline(painter, s.points.iter().map(|&p| shown.screen(p, img)).collect(), 1.0, if s.erase { 70 } else { 150 });
+            }
+        }
     }
     for (grab, at) in handles(z, shown, img) {
         if grab == Grab::Turn {
@@ -370,6 +444,7 @@ fn tile(ui: &mut egui::Ui, kind: Kind, on: bool, enabled: bool, width: f32) -> b
     let (text, hover) = match kind {
         Kind::Circle => (tr!("Circle"), tr!("Then drag on the picture from the middle of what to change (Shift: a perfect circle); a click sets one of a usual size")),
         Kind::Gradient => (tr!("Gradient"), tr!("Then drag on the picture from where the effect is whole to where it ends (Shift: straight); a click sets one of a usual size")),
+        Kind::Brush => (tr!("Brush"), tr!("Then paint on the picture what to change; Ctrl erases, [ ] or Shift+wheel sizes the brush")),
     };
     let sense = if enabled { egui::Sense::click() } else { egui::Sense::hover() };
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 54.0), sense);
@@ -391,6 +466,13 @@ fn tile(ui: &mut egui::Ui, kind: Kind, on: bool, enabled: bool, width: f32) -> b
                 p.hline(c.x - 12.0..=c.x + 12.0, y, egui::Stroke::new(3.0, color.gamma_multiply(a)));
             }
         }
+        Kind::Brush => {
+            // A stroke, thick to thin.
+            for k in 0..=24 {
+                let t = k as f32 / 24.0;
+                p.circle_filled(c + egui::vec2(t * 24.0 - 12.0, (t * std::f32::consts::TAU).sin() * 5.0), 4.0 - 2.5 * t, color);
+            }
+        }
     }
     p.text(rect.center_bottom() - egui::vec2(0.0, 6.0), egui::Align2::CENTER_BOTTOM, text, egui::TextStyle::Body.resolve(ui.style()), color);
     resp.on_hover_text(hover).clicked()
@@ -410,6 +492,12 @@ const NAMES: f32 = 92.0;
 
 /// A mask's slider: `v` from `default` (a double click goes back to it).
 fn number(ui: &mut egui::Ui, m: &mut Moves, name: &str, hover: &str, v: &mut f32, range: RangeInclusive<f32>, default: f32) {
+    number_as(ui, m, name, hover, v, range, default, false);
+}
+
+/// [`number`], its rail in equal ratios (`log`).
+#[allow(clippy::too_many_arguments)]
+fn number_as(ui: &mut egui::Ui, m: &mut Moves, name: &str, hover: &str, v: &mut f32, range: RangeInclusive<f32>, default: f32, log: bool) {
     ui.horizontal(|ui| {
         let h = ui.spacing().interact_size.y;
         let label = ui
@@ -420,7 +508,7 @@ fn number(ui: &mut egui::Ui, m: &mut Moves, name: &str, hover: &str, v: &mut f32
             .inner;
         ui.spacing_mut().interact_size.x = 52.0;
         ui.spacing_mut().slider_width = (ui.available_width() - 52.0 - 28.0).max(60.0);
-        let r = pointer_slider(ui, slider(v, range).fixed_decimals(2), label).on_hover_text(hover);
+        let r = pointer_slider(ui, slider(v, range).logarithmic(log).fixed_decimals(2), label).on_hover_text(hover);
         m.held |= r.dragged() || r.is_pointer_button_down_on();
         m.began |= r.drag_started();
         m.ended |= r.drag_stopped() || r.clicked();
@@ -442,7 +530,7 @@ impl App {
 
     /// The Masks tool taken up, or left.
     pub(super) fn open_masks(&mut self, open: bool) {
-        self.view.zones = ZoneTool { open, tint: self.view.zones.tint, ..ZoneTool::default() };
+        self.view.zones = ZoneTool { open, tint: self.view.zones.tint, brush: self.view.zones.brush, ..ZoneTool::default() };
         if open {
             (self.view.cropping, self.view.ring.open, self.view.compare, self.view.picking) = (false, false, false, None);
             // Its list and sliders are in the side panel.
@@ -497,7 +585,95 @@ impl App {
         }
         let zones = self.zones_of(i);
         let chosen = self.view.zones.chosen.filter(|&k| k < zones.len());
-        Some(OnPicture { shown: self.shown_of(i, orient)?, zones, chosen, creating: self.view.zones.creating.is_some() })
+        Some(OnPicture { shown: self.shown_of(i, orient)?, zones, chosen, creating: self.view.zones.creating.is_some(), painting: self.view.zones.painting.is_some() })
+    }
+
+    /// The brush's diameter, mm, on a picture shown as `shown`.
+    fn brush_size(&self, shown: &Shown) -> f32 {
+        let (w, h) = (shown.size.0 * shown.place.dx.0.hypot(shown.place.dx.1), shown.size.1 * shown.place.dy.0.hypot(shown.place.dy.1));
+        self.view.zones.brush.size.unwrap_or((w.min(h) * 0.1) as f32).clamp(*BRUSH.start(), *BRUSH.end())
+    }
+
+    /// The brush on frame `i`: a stroke added to the chosen mask, or
+    /// starting one, through `resp`, the picture's; a click paints a dot.
+    fn paint_strokes(&mut self, ui: &egui::Ui, i: usize, on: &mut OnPicture, resp: &egui::Response, img: egui::Rect) {
+        let Some(erase) = self.view.zones.painting else { return };
+        let (space, command, origin) = ui.input(|inp| (inp.key_down(Key::Space), inp.modifiers.command, inp.pointer.press_origin()));
+        let from = if resp.clicked() { resp.interact_pointer_pos() } else { origin.filter(|_| resp.drag_started_by(egui::PointerButton::Primary)) };
+        if let Some(p) = from.filter(|p| !space && img.contains(*p)) {
+            // What was changed before is a step of its own.
+            self.save();
+            let mut zones = on.zones.clone();
+            let index = match on.chosen.filter(|_| self.view.zones.creating.is_none()) {
+                Some(k) => k,
+                None if zones.len() < MAX_ZONES => {
+                    zones.push(Zone::new(Shape::Brush));
+                    zones.len() - 1
+                }
+                None => {
+                    self.say(tr!("{} masks at most", MAX_ZONES));
+                    return;
+                }
+            };
+            // Nothing to erase on an empty one.
+            let empty = zones[index].shape == Shape::Brush && !zones[index].invert && zones[index].strokes.is_empty();
+            self.view.zones.stroke = Some(Painting { zones, index, erase: (erase != command) && !empty, path: vec![on.shown.mm(p, img)] });
+            (self.view.zones.creating, self.view.zones.chosen) = (None, Some(index));
+        }
+        let size = self.brush_size(&on.shown) as f64;
+        let brush = self.view.zones.brush;
+        let Some(s) = &mut self.view.zones.stroke else { return };
+        if resp.dragged() || resp.drag_stopped() {
+            // Every place the pointer went through since the last frame.
+            let moves = ui.input(|inp| inp.events.iter().filter_map(|e| if let egui::Event::PointerMoved(p) = e { Some(*p) } else { None }).collect::<Vec<_>>());
+            s.path.extend(moves.into_iter().chain(resp.interact_pointer_pos()).map(|p| on.shown.mm(p, img)));
+            s.path.dedup();
+        }
+        let points = simplified(&s.path, STROKE_OFF.0.min(size * STROKE_OFF.1));
+        let mut zones = s.zones.clone();
+        let there: usize = zones[s.index].strokes.iter().map(|t| t.points.len()).sum();
+        let full = there + points.len() > MAX_POINTS;
+        if !full {
+            zones[s.index].strokes.push(Stroke { erase: s.erase, size, feather: brush.feather as f64, opacity: brush.opacity, points });
+            self.set_zones(i, &zones);
+            on.zones = zones;
+        }
+        if full || resp.drag_stopped() || !resp.dragged() {
+            self.view.zones.stroke = None;
+            self.save();
+        }
+        if full {
+            self.view.zones.put_down();
+            self.say(tr!("this mask holds no more strokes: start another").into());
+        }
+    }
+
+    /// The brush under the pointer: its size, where it is whole, and
+    /// whether it adds or erases.
+    fn paint_brush(&self, ui: &egui::Ui, shown: &Shown, painter: &egui::Painter, resp: &egui::Response, img: egui::Rect) {
+        let (Some(erase), Some(p)) = (self.view.zones.painting, resp.hover_pos().or(resp.interact_pointer_pos()).filter(|p| img.contains(*p))) else { return };
+        if ui.input(|i| i.key_down(Key::Space)) {
+            return;
+        }
+        let erase = self.view.zones.stroke.as_ref().map_or(erase != ui.input(|i| i.modifiers.command), |s| s.erase);
+        let r = (self.brush_size(shown) as f64 / 2.0 / shown_scale(shown, img)) as f32;
+        let ring = |r: f32, alpha: u8| {
+            painter.circle_stroke(p, r, egui::Stroke::new(3.0, egui::Color32::from_black_alpha(alpha / 2)));
+            painter.circle_stroke(p, r, egui::Stroke::new(1.5, egui::Color32::from_white_alpha(alpha)));
+        };
+        ring(r, 230);
+        let hard = r * (1.0 - self.view.zones.brush.feather);
+        if hard > 2.0 && r - hard > 2.0 {
+            ring(hard, 110);
+        }
+        for (width, color) in [(3.5, egui::Color32::from_black_alpha(150)), (1.5, egui::Color32::WHITE)] {
+            let s = egui::Stroke::new(width, color);
+            painter.line_segment([p - egui::vec2(4.0, 0.0), p + egui::vec2(4.0, 0.0)], s);
+            if !erase {
+                painter.line_segment([p - egui::vec2(0.0, 4.0), p + egui::vec2(0.0, 4.0)], s);
+            }
+        }
+        ui.set_cursor_icon(egui::CursorIcon::None);
     }
 
     /// The masks of frame `i` drawn over the picture at `img`, and changed
@@ -505,7 +681,10 @@ impl App {
     pub(super) fn edit_zones(&mut self, ui: &egui::Ui, i: usize, mut on: OnPicture, resp: &egui::Response, painter: &egui::Painter, img: egui::Rect) {
         let (shift, space, origin) = ui.input(|inp| (inp.modifiers.shift, inp.key_down(Key::Space), inp.pointer.press_origin()));
         let (shown, creating) = (on.shown, self.view.zones.creating);
-        if resp.drag_started_by(egui::PointerButton::Primary)
+        let painting = on.painting;
+        if painting {
+            self.paint_strokes(ui, i, &mut on, resp, img);
+        } else if resp.drag_started_by(egui::PointerButton::Primary)
             && !space
             && let Some(p) = origin
         {
@@ -520,7 +699,9 @@ impl App {
                 self.view.zones.drag = Some(Drag { index: k, grab: Some(grab), from: p, start: on.zones[k].clone() });
             }
         }
-        if let Some(d) = &self.view.zones.drag {
+        if painting {
+            self.view.zones.drag = None;
+        } else if let Some(d) = &self.view.zones.drag {
             if let Some(p) = resp.interact_pointer_pos() {
                 let z = match (d.grab, creating) {
                     (Some(grab), _) => dragged(&d.start, grab, d.from, p, shift, &shown, img),
@@ -566,14 +747,24 @@ impl App {
         // the list) is under the pointer, or the chosen one when asked.
         let pointed = under.filter(|u| u.1 == Grab::Move && !held).map(|u| u.0).or(self.view.zones.listed);
         let shy = self.view.zones.sliding;
-        let tinted = pointed.or(on.chosen.filter(|&k| self.view.zones.tint || !on.zones[k].is_set())).filter(|&k| !shy && k < on.zones.len());
+        // Under the brush, always: what is painted is seen.
+        let shows = if painting { !self.view.zones.bare } else { self.view.zones.tint };
+        let tinted = pointed.or(on.chosen.filter(|&k| shows || !on.zones[k].is_set())).filter(|&k| !shy && k < on.zones.len());
+        #[cfg(test)]
+        {
+            self.view.zones.tinted = tinted.is_some();
+        }
         if let Some(k) = tinted {
             self.paint_tint(ui, &on.zones[k], &shown, painter, img);
         }
-        if let Some(k) = on.chosen.filter(|_| !shy) {
+        // Under the brush, the picture alone.
+        if painting {
+            self.paint_brush(ui, &shown, painter, resp, img);
+        }
+        if let Some(k) = on.chosen.filter(|_| !shy && !painting) {
             paint_shape(painter, &on.zones[k], &shown, img);
         }
-        for (k, z) in on.zones.iter().enumerate() {
+        for (k, z) in on.zones.iter().enumerate().filter(|_| !painting) {
             let Some(at) = pin(z).map(|p| shown.screen(p, img)) else { continue };
             let color = if on.chosen == Some(k) { AMBER } else { egui::Color32::from_gray(225) };
             painter.circle_filled(at, 8.0, egui::Color32::from_black_alpha(150));
@@ -586,6 +777,7 @@ impl App {
         let text = match self.view.zones.creating {
             Some(Kind::Circle) => tr!("Drag from the middle of what to change (Escape: cancel)"),
             Some(Kind::Gradient) => tr!("Drag from where the effect is whole to where it ends (Escape: cancel)"),
+            Some(Kind::Brush) => tr!("Paint what to change (Escape: put the brush down)"),
             None => return,
         };
         super::views::tag(painter, painter.clip_rect().center_top() + egui::vec2(0.0, 8.0), egui::Align2::CENTER_TOP, text);
@@ -619,9 +811,31 @@ impl App {
     /// chosen mask (never the frame).
     pub(super) fn zone_keys(&mut self, ctx: &egui::Context) {
         let (tint, delete) = ctx.input_mut(|i| (i.consume_key(Modifiers::NONE, Key::O), i.consume_key(Modifiers::NONE, Key::Delete) | i.consume_key(Modifiers::NONE, Key::Backspace)));
-        if tint {
+        if tint && self.view.zones.painting.is_some() {
+            self.view.zones.bare = !self.view.zones.bare;
+            self.say(if self.view.zones.bare { tr!("the picture without the red of the mask") } else { tr!("the mask in red while painting") }.into());
+        } else if tint {
             self.view.zones.tint = !self.view.zones.tint;
-            self.say(if self.view.zones.tint { tr!("the mask's area always shown") } else { tr!("the mask's area shown until it changes something") }.into());
+            self.say(if self.view.zones.tint { tr!("the chosen mask always in red") } else { tr!("the chosen mask in red until it changes something") }.into());
+        }
+        if self.view.zones.painting.is_some()
+            && let Some(shown) = self.selected.and_then(|i| self.shown_of(i, Orient::default()))
+        {
+            let steps = ctx.input_mut(|i| {
+                let keys = i.count_and_consume_key(Modifiers::NONE, Key::CloseBracket) as f32 - i.count_and_consume_key(Modifiers::NONE, Key::OpenBracket) as f32;
+                let wheel = i.events.iter().map(|e| match e {
+                    egui::Event::MouseWheel { unit, delta, modifiers, .. } if modifiers.shift && !modifiers.command => {
+                        let d = delta.x + delta.y;
+                        if *unit == egui::MouseWheelUnit::Point { d / 50.0 } else { d }
+                    }
+                    _ => 0.0,
+                });
+                keys + wheel.sum::<f32>()
+            });
+            if steps != 0.0 {
+                let size = (self.brush_size(&shown) * BRUSH_STEP.powf(steps)).clamp(*BRUSH.start(), *BRUSH.end());
+                self.view.zones.brush.size = Some(size);
+            }
         }
         if delete && let (Some(i), Some(k)) = (self.selected, self.view.zones.chosen) {
             self.remove_zone(i, k);
@@ -634,7 +848,8 @@ impl App {
             zones.remove(k);
             self.step_zones(i, &zones);
         }
-        (self.view.zones.chosen, self.view.zones.drag) = (None, None);
+        (self.view.zones.chosen, self.view.zones.drag, self.view.zones.stroke) = (None, None, None);
+        self.view.zones.put_down();
     }
 
     /// Ctrl+C in the tool: the chosen mask (all of them if none is) as
@@ -692,6 +907,38 @@ impl App {
         true
     }
 
+    /// The brush taken up for the chosen mask, to add or to erase.
+    fn brush_buttons(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            let tool = &mut self.view.zones;
+            for (erase, text, hover) in [(false, tr!("Paint"), tr!("The brush adds to this mask")), (true, tr!("Erase"), tr!("The brush takes away from this mask: a tree out of a sky (or Ctrl while painting)"))] {
+                let on = tool.creating.is_none() && tool.painting == Some(erase);
+                if ui.add(egui::Button::new(text).selected(on)).on_hover_text(hover).clicked() {
+                    (tool.creating, tool.painting) = (None, (!on).then_some(erase));
+                }
+            }
+        });
+    }
+
+    /// The brush's own sliders, while it is in hand.
+    fn brush_sliders(&mut self, ui: &mut egui::Ui, i: usize) {
+        if self.view.zones.painting.is_none() {
+            return;
+        }
+        let Some(shown) = self.shown_of(i, Orient::default()) else { return };
+        ui.separator();
+        let now = self.brush_size(&shown);
+        let mut size = now;
+        let mut m = Moves::default();
+        number_as(ui, &mut m, tr!("Brush mm"), tr!("The brush's diameter on the film, for the next strokes ([ ] or Shift+wheel)"), &mut size, BRUSH, now, true);
+        if m.changed {
+            self.view.zones.brush.size = Some(size);
+        }
+        let brush = &mut self.view.zones.brush;
+        number(ui, &mut m, tr!("Brush edge"), tr!("How soft its edge is, for the next strokes"), &mut brush.feather, 0.0..=1.0, 0.5);
+        number(ui, &mut m, tr!("Brush opacity"), tr!("How much the next strokes add or erase; going over a stroke again does not make it stronger"), &mut brush.opacity, 0.05..=1.0, 1.0);
+    }
+
     /// The side panel while the tool is at work: the tiles, the frame's
     /// masks, the chosen one's settings.
     pub(super) fn zones_panel(&mut self, ui: &mut egui::Ui) {
@@ -705,11 +952,11 @@ impl App {
         ui.add_space(4.0);
         let room = zones.len() < MAX_ZONES;
         ui.horizontal(|ui| {
-            let width = (ui.available_width() - ui.spacing().item_spacing.x - 12.0) / 2.0;
-            for kind in [Kind::Circle, Kind::Gradient] {
+            let width = (ui.available_width() - ui.spacing().item_spacing.x * 2.0 - 12.0) / 3.0;
+            for kind in [Kind::Circle, Kind::Gradient, Kind::Brush] {
                 let on = self.view.zones.creating == Some(kind);
                 if tile(ui, kind, on, room, width) {
-                    self.view.zones.creating = (!on).then_some(kind);
+                    self.view.zones.take((!on).then_some(kind));
                 }
             }
         });
@@ -775,6 +1022,7 @@ impl App {
         if let Some(k) = self.view.zones.chosen.filter(|&k| k < zones.len()) {
             ui.add_space(6.0);
             widgets::heading(ui, &name(&zones[k], k));
+            self.brush_buttons(ui);
             let z = &mut zones[k];
             number(ui, &mut m, tr!("Exposure"), tr!("Lighter or darker, in stops"), &mut z.exposure, -MAX_STOPS..=MAX_STOPS, 0.0);
             number(ui, &mut m, tr!("Contrast"), tr!("Contrast around middle grey, on the luminance (hues stay)"), &mut z.contrast, -1.0..=1.0, 0.0);
@@ -802,8 +1050,18 @@ impl App {
                 if z.shape == Shape::Brush { *z = z.turned_over() } else { z.invert = invert }
                 step = true;
             }
-            ui.checkbox(&mut self.view.zones.tint, tr!("Show its area")).on_hover_text(tr!("In red over the picture, even once it changes something (O); or point at its pin"));
+            // The brush's own while it is in hand.
+            let painting = self.view.zones.painting.is_some();
+            let mut shows = if painting { !self.view.zones.bare } else { self.view.zones.tint };
+            let r = ui.checkbox(&mut shows, tr!("See the mask in red (O)")).on_hover_text(tr!("Colors in red the part of the picture this mask changes. Never in the export"));
+            if r.changed() {
+                *(if painting { &mut self.view.zones.bare } else { &mut self.view.zones.tint }) = shows != painting;
+            }
+        } else if self.view.zones.painting.is_some() {
+            ui.add_space(6.0);
+            widgets::heading(ui, tr!("Brush"));
         }
+        self.brush_sliders(ui, i);
         self.view.zones.sliding = m.held;
         if step {
             self.step_zones(i, &zones);

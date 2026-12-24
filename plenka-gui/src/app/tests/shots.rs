@@ -113,6 +113,14 @@ fn shots() {
     shot(&mut h, "masks");
     h.state_mut().view.zones.chosen = Some(0);
     shot(&mut h, "masks-gradient");
+    let brush = zone(format!("brush;paint={:.2},0.6,1:{} {} {}", w.1 * 0.12, at(0.2, 0.3), at(0.3, 0.45), at(0.25, 0.7)));
+    h.state_mut().set(Some(2), "zone", Some(toml::Value::Array(vec![brush])));
+    h.state_mut().changed(Some(1));
+    h.run_steps(3);
+    h.get_by_label("Paint").click();
+    h.run_steps(2);
+    settle(&mut h);
+    shot(&mut h, "masks-brush");
     h.state_mut().set(Some(2), "zone", None);
     h.state_mut().changed(Some(1));
     h.key_press(egui::Key::D);

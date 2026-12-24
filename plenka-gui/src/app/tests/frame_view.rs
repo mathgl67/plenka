@@ -96,7 +96,7 @@ fn before_and_after() {
     // A quarter turn between them: the before's sides swap, as the frame's did.
     let t = b.orient.towards(now.orient);
     assert_eq!(t[0][0], 0);
-    assert_eq!((now.width as f32 / now.per_full).round(), (b.height as f32 / b.per_full).round());
+    assert_eq!(now.span.full.x, b.span.full.y);
     h.get_by_label("Set as before").click();
     h.run_steps(2);
     let (before, now) = gens(&h);

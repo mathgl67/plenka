@@ -9,7 +9,7 @@ l'agrandisseur.
 Ouvrez la vue, puis cliquez **Masques** (<kbd>D</kbd>). Le panneau de droite
 montre les masques de la vue à la place de ses réglages.
 
-1. Prenez une forme : **Cercle** ou **Dégradé**.
+1. Prenez une forme : **Cercle**, **Dégradé** ou [**Pinceau**](#le-pinceau).
 2. Glissez sur l'image. Un cercle part du milieu de ce qu'il faut changer, un
    dégradé de là où l'effet est entier jusqu'à là où il finit. Tenez
    <kbd>Maj</kbd> pour un cercle parfait ou un dégradé droit. Un clic seul en
@@ -25,7 +25,7 @@ Partout ailleurs, glisser déplace l'image.
 | | |
 |---|---|
 | pointer une épingle, ou un masque de la liste | voir où il agit |
-| <kbd>O</kbd>, **Montrer sa zone** | toujours montrer où agit le masque choisi |
+| **Voir le masque en rouge** (<kbd>O</kbd>) | colorer en rouge la partie de l'image que change le masque choisi ; jamais dans l'export |
 | l'œil | voir l'image sans ce masque |
 | **Inverser** | agir partout sauf sur la forme |
 | double-clic sur un curseur | retour à sa valeur par défaut |
@@ -37,8 +37,27 @@ Un masque est toujours propre à la vue, même quand plusieurs vues sont
 sélectionnées. Il reste quand la vue revient aux réglages du rouleau ;
 **Tout effacer** les retire.
 
-Le pinceau n'est pas encore dans l'interface : ses traits s'écrivent dans
-`plenka.toml`, comme ci-dessous.
+## Le pinceau
+
+**Pinceau** peint un masque à la main : chaque trait va sur le même masque,
+jusqu'à ce que <kbd>Échap</kbd> repose le pinceau. Il corrige aussi les autres
+formes : choisissez un masque, puis **Peindre** le complète et **Gommer** en
+retire, un arbre d'un ciel assombri par exemple.
+
+| | |
+|---|---|
+| glisser, ou cliquer | peindre un trait, ou un point |
+| <kbd>Ctrl</kbd> tenu en commençant | gommer à la place (ou peindre, quand on gomme) |
+| <kbd>[</kbd> <kbd>]</kbd>, <kbd>Maj</kbd>+molette | un pinceau plus petit, plus grand |
+| <kbd>Espace</kbd>+glisser, molette | déplacer l'image, zoomer |
+
+Tant que le pinceau est en main, le masque est en rouge sur l'image, même quand
+il change déjà quelque chose : <kbd>O</kbd> retire le rouge pour juger l'effet,
+et il se cache pendant qu'un curseur bouge.
+
+**Pinceau mm**, **Bord doux** et **Opacité** valent pour les traits suivants ;
+ceux déjà peints restent comme ils sont. Repasser sur un trait ne le renforce
+pas.
 
 ## Le même masque sur d'autres vues
 

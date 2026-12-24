@@ -42,7 +42,7 @@ pub enum Msg {
     Detail { index: usize, generation: u64, edge: Option<usize>, whole: bool, result: Result<Detail, String> },
     /// A frame's preview; generation 0 is the frame alone, before the roll,
     /// by the measuring started as `round`.
-    Preview { index: usize, generation: u64, round: Option<u64>, image: egui::ColorImage, orient: Orient },
+    Preview { index: usize, generation: u64, round: Option<u64>, image: egui::ColorImage, orient: Orient, span: Span },
     /// Variant `slot` of the ring-around asked as `key`.
     RingTile { key: u64, slot: usize, result: Result<egui::ColorImage, String> },
     /// The export reached frame `index` of `count` in `pass`.
@@ -230,14 +230,45 @@ impl Orient {
     }
 }
 
+/// What a render covers of its picture, as shown (turned, mirrored), in
+/// pixels of the full size: a reduced one's edges are on reduced pixels, a
+/// little off. Drawn there, a preview and the full size cover each other.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Span {
+    /// The picture's size.
+    pub full: egui::Vec2,
+    pub at: egui::Rect,
+}
+
+impl Default for Span {
+    fn default() -> Span {
+        Span { full: egui::Vec2::ZERO, at: egui::Rect::ZERO }
+    }
+}
+
+impl Span {
+    /// Of `proxy` cut to `picture` (whole without one).
+    fn new(proxy: &Proxy, picture: Option<plenka_filmscan::frames::Rect>, orient: Orient) -> Span {
+        let size = picture.map_or(proxy.whole().scan, |r| (r.width, r.height));
+        let half = egui::vec2(size.0 as f32, size.1 as f32) / 2.0;
+        let m = orient.matrix();
+        let turned = |p: egui::Vec2| egui::vec2(m[0][0] as f32 * p.x + m[0][1] as f32 * p.y, m[1][0] as f32 * p.x + m[1][1] as f32 * p.y);
+        let shown = turned(half).abs();
+        let [l, t, r, b] = proxy.covered(picture).map(|v| v as f32);
+        let corner = |x: f32, y: f32| (turned(egui::vec2(x, y) - half) + shown).to_pos2();
+        Span { full: shown * 2.0, at: egui::Rect::from_two_pos(corner(l, t), corner(r, b)) }
+    }
+}
+
 /// Render the preview of `frame` (index `i` in `roll`'s frames).
-fn preview(frame: &RollFrame, i: usize, m: &Measured, proxy: &Proxy, roll: &RollAnalysis, a: &ConvertArgs, r: &dyn Report) -> anyhow::Result<(egui::ColorImage, Orient)> {
+fn preview(frame: &RollFrame, i: usize, m: &Measured, proxy: &Proxy, roll: &RollAnalysis, a: &ConvertArgs, r: &dyn Report) -> anyhow::Result<(egui::ColorImage, Orient, Span)> {
     let fa = preview_args(frame.args.as_ref().unwrap_or(a));
     let an = convert::frame_analysis(roll.of_frame(i), frame);
     let number = plenka_roll::files::frame_number(&frame.input, i);
     let out = convert::render(proxy.cut(&fa, roll, m), &convert::Rendering { an: &an, rotation: roll.rotations[i], need: convert::Need::DISPLAY, a: &fa, number }, r)?;
     let (w, h) = (out.width, out.height);
-    Ok((egui::ColorImage::new([w, h], rgb(out)?), Orient::new(fa.mirror, roll.rotations[i])))
+    let orient = Orient::new(fa.mirror, roll.rotations[i]);
+    Ok((egui::ColorImage::new([w, h], rgb(out)?), orient, Span::new(proxy, proxy.picture(&fa, roll, m), orient)))
 }
 
 /// A rendered frame's pixels.
@@ -280,6 +311,7 @@ pub struct Detail {
     pub width: usize,
     pub height: usize,
     pub orient: Orient,
+    pub span: Span,
     /// Level `k` is the frame halved `k` times, cut in tiles: each tile's
     /// place (pixels of that level) and its image.
     pub levels: Vec<Vec<([usize; 2], egui::ColorImage)>>,
@@ -322,7 +354,7 @@ fn tiles(px: &[Color32], w: usize, h: usize) -> Vec<([usize; 2], egui::ColorImag
 }
 
 impl Detail {
-    fn new(rgb: Vec<Color32>, width: usize, height: usize, orient: Orient, smallest: usize) -> Detail {
+    fn new(rgb: Vec<Color32>, width: usize, height: usize, (orient, span): (Orient, Span), smallest: usize) -> Detail {
         let _t = perf::stage("levels", width * height);
         let mut levels = vec![tiles(&rgb, width, height)];
         let (mut img, mut w, mut h) = (rgb, width, height);
@@ -330,7 +362,7 @@ impl Detail {
             (img, w, h) = halve(&img, w, h);
             levels.push(tiles(&img, w, h));
         }
-        Detail { width, height, orient, levels, partial: false }
+        Detail { width, height, orient, span, levels, partial: false }
     }
 }
 
@@ -600,6 +632,7 @@ fn view_render(r: ViewRequest, kept: &mut KeptFrames, asked: &Mutex<Asked>) -> O
             h.finish()
         };
         let orient = Orient::new(fa.mirror, rotation);
+        let span = Span::new(proxy, picture, orient);
         if let (None, false, Some(seen)) = (r.edge, r.whole, r.seen) {
             // Full size: only the tiles around what is seen.
             let frame = proxy.frame_turned(picture, degrees);
@@ -609,11 +642,11 @@ fn view_render(r: ViewRequest, kept: &mut KeptFrames, asked: &Mutex<Asked>) -> O
             let rendered = convert::render_parts(frame, (stages, source), &convert::Rendering { an: &an, rotation, need: convert::Need::DISPLAY, a: &fa, number }, &parts, &report)?;
             let _t = perf::stage("rgb", parts.iter().map(|p| p.width * p.height).sum());
             let tiles = parts.iter().zip(&rendered).map(|(p, planes)| Ok(([p.x, p.y], egui::ColorImage::new([p.width, p.height], rgb_of(planes)?)))).collect::<anyhow::Result<_>>()?;
-            return Ok(Detail { width: ow, height: oh, orient, levels: vec![tiles], partial: true });
+            return Ok(Detail { width: ow, height: oh, orient, span, levels: vec![tiles], partial: true });
         }
         let out = convert::render_cached(proxy.frame_turned(picture, degrees), (stages, source), &convert::Rendering { an: &an, rotation, need: convert::Need::DISPLAY, a: &fa, number }, &report)?;
         let (w, h) = (out.width, out.height);
-        Ok(Detail::new(rgb(out)?, w, h, orient, PROXY_EDGE))
+        Ok(Detail::new(rgb(out)?, w, h, (orient, span), PROXY_EDGE))
     })();
     match result {
         Err(e) if superseded(&e) => None,
@@ -670,7 +703,7 @@ pub fn ring(job: RingJob, current: Arc<AtomicU64>, to: ToApp) {
             drop(timed);
             match result {
                 Err(e) if e.downcast_ref::<Cancelled>().is_some() => {}
-                result => to.send(Msg::RingTile { key: job.key, slot, result: result.map(|(image, _)| image).map_err(|e| format!("{e:#}")) }),
+                result => to.send(Msg::RingTile { key: job.key, slot, result: result.map(|(image, ..)| image).map_err(|e| format!("{e:#}")) }),
             }
         });
     });
@@ -712,7 +745,7 @@ pub fn measure(frames: Vec<(usize, RollFrame, Option<convert::Known>)>, a: Conve
                                 drop(job);
                                 to.send(Msg::Measured { round, index, measured: Arc::new(m), proxy: Arc::new(proxy) });
                                 match alone {
-                                    Ok((image, orient)) => to.send(Msg::Preview { index, generation: 0, round: Some(round), image, orient }),
+                                    Ok((image, orient, span)) => to.send(Msg::Preview { index, generation: 0, round: Some(round), image, orient, span }),
                                     Err(e) => to.send(Msg::Line(format!("{}: {e:#}", f.input.display()))),
                                 }
                             }
@@ -817,7 +850,7 @@ pub fn render(job: RenderJob, current: Arc<AtomicU64>, cache: Arc<AnalysisCache>
             job.outcome(&result);
             drop(job);
             match result {
-                Ok((image, orient)) => to.send(Msg::Preview { index: it.index, generation, round: None, image, orient }),
+                Ok((image, orient, span)) => to.send(Msg::Preview { index: it.index, generation, round: None, image, orient, span }),
                 Err(e) if e.downcast_ref::<Cancelled>().is_some() => return false,
                 Err(e) => to.send(Msg::Line(format!("{}: {e:#}", it.frame.input.display()))),
             }
@@ -1200,7 +1233,7 @@ mod tests {
                 }
             }
         }
-        let big = Detail::new(vec![Color32::from_gray(7); 5000 * 3000], 5000, 3000, Orient::default(), 800);
+        let big = Detail::new(vec![Color32::from_gray(7); 5000 * 3000], 5000, 3000, (Orient::default(), Span::default()), 800);
         let sizes: Vec<_> = big.levels.iter().map(|l| (l.len(), l.last().unwrap().0)).collect();
         assert_eq!(sizes, [(6, [4096, 2048]), (2, [2048, 0]), (1, [0, 0])]);
         assert_eq!(big.levels[2][0].1.resolution(), [1250, 750]);

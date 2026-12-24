@@ -16,6 +16,8 @@ pub struct Zoom {
     pub scale: Option<f32>,
     /// The image's point at the middle of the view (when `scale` is set).
     pub center: egui::Pos2,
+    /// A double click is the caller's: it does not zoom.
+    pub keep_clicks: bool,
     /// The drag under way moves the image.
     panning: bool,
 }
@@ -98,7 +100,7 @@ pub fn canvas(
             let new = (scale * factor).clamp(min, max);
             zoom_at(p, new, &mut center, &mut scale);
         }
-        if resp.double_clicked() {
+        if resp.double_clicked() && !zoom.keep_clicks {
             if scale > fit * 1.01 {
                 (scale, center) = (fit, (size / 2.0).to_pos2());
             } else {

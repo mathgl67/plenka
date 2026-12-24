@@ -290,12 +290,12 @@ impl App {
                 }
                 Msg::Preview { round: Some(round), .. } if round != self.work.measure_round => {}
                 Msg::Preview { round: None, generation, .. } | Msg::Detail { generation, .. } if generation < self.work.placed => {}
-                Msg::Preview { index, generation, image, orient, .. } => {
+                Msg::Preview { index, generation, image, orient, span, .. } => {
                     if let Some(f) = self.frames.get_mut(index).filter(|f| generation >= f.shown) {
                         f.histogram = Some(super::histogram::Histogram::of(&image));
                         f.light = Some((image.resolution(), image.pixels().iter().map(|p| (0.2126 * p.r() as f32 + 0.7152 * p.g() as f32 + 0.0722 * p.b() as f32) / 255.0).collect()));
                         f.texture = Some(ctx.load_texture(format!("frame-{index}"), image, egui::TextureOptions::LINEAR));
-                        (f.shown, f.orient) = (generation, orient);
+                        (f.shown, f.orient, f.span) = (generation, orient, span);
                     }
                 }
                 Msg::Detail { index, generation, edge, whole, result } => self.detail_rendered(index, generation, edge, whole, result),
@@ -353,12 +353,6 @@ impl App {
         if self.view.asked == Some((index, generation, edge, whole)) {
             self.view.asked = None;
         }
-        // Its pixels per pixel of the scan at full size.
-        let full = self.frames.get(index).and_then(|f| f.proxy.as_ref()).map(|p| p.whole().scan);
-        let per_full = match (edge, full) {
-            (Some(e), Some((w, h))) => e as f32 / w.max(h) as f32,
-            _ => 1.0,
-        };
         match result {
             Ok(d) if d.partial => {
                 // Tiles of the full size: added to those there, drawn over
@@ -369,7 +363,7 @@ impl App {
                     Some(v) => v,
                     None => {
                         let under = self.on_screen(index).map(|mut v| v.under.take().map_or(v, |u| *u)).filter(|v| v.have.is_none());
-                        DetailView { index, generation, edge, whole, per_full, width: d.width, height: d.height, orient: d.orient, levels: vec![Vec::new()], have: Some(Vec::new()), under: under.map(Box::new) }
+                        DetailView { index, generation, edge, whole, span: d.span, width: d.width, height: d.height, orient: d.orient, levels: vec![Vec::new()], have: Some(Vec::new()), under: under.map(Box::new) }
                     }
                 };
                 let tiles: std::collections::VecDeque<_> = d.levels.into_iter().next().unwrap_or_default().into_iter().map(|([x, y], image)| {
@@ -394,7 +388,7 @@ impl App {
                         })
                     })
                     .collect();
-                let view = DetailView { index, generation, edge, whole, per_full, width: d.width, height: d.height, orient: d.orient, levels: vec![Vec::new(); n], have: None, under: None };
+                let view = DetailView { index, generation, edge, whole, span: d.span, width: d.width, height: d.height, orient: d.orient, levels: vec![Vec::new(); n], have: None, under: None };
                 self.view.uploading = Some(Uploading { view, tiles });
             }
             Err(e) => {

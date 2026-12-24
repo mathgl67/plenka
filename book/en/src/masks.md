@@ -9,7 +9,7 @@ enlarger.
 Open the frame, then click **Masks** (<kbd>D</kbd>). The side panel shows the
 frame's masks instead of its settings.
 
-1. Take a shape: **Circle** or **Gradient**.
+1. Take a shape: **Circle**, **Gradient** or [**Brush**](#the-brush).
 2. Drag on the picture. A circle starts from the middle of what to change, a
    gradient from where the effect is whole to where it ends. Hold
    <kbd>Shift</kbd> for a perfect circle or a straight gradient. A click alone
@@ -24,7 +24,7 @@ a gradient's two ends. A drag anywhere else moves the image.
 | | |
 |---|---|
 | point at a pin, or a mask in the list | see where it acts |
-| <kbd>O</kbd>, **Show its area** | always show where the chosen mask acts |
+| **See the mask in red** (<kbd>O</kbd>) | color in red the part of the picture the chosen mask changes; never in the export |
 | the eye | see the picture without this mask |
 | **Invert** | act everywhere but on the shape |
 | double-click a slider | back to its default |
@@ -35,8 +35,27 @@ a gradient's two ends. A drag anywhere else moves the image.
 A mask is always the frame's own, even with several frames selected. It stays
 when the frame goes back to the roll's settings; **Clear all** removes them.
 
-The brush is not in the interface yet: its strokes are written in
-`plenka.toml`, as below.
+## The brush
+
+**Brush** paints a mask by hand: each stroke goes on the same mask, until
+<kbd>Escape</kbd> puts the brush down. It also corrects the other shapes:
+choose a mask, then **Paint** adds to it and **Erase** takes away from it, a
+tree out of a darkened sky for instance.
+
+| | |
+|---|---|
+| drag, or click | paint a stroke, or a dot |
+| <kbd>Ctrl</kbd> held when starting | erase instead (or paint, when erasing) |
+| <kbd>[</kbd> <kbd>]</kbd>, <kbd>Shift</kbd>+wheel | a smaller, a larger brush |
+| <kbd>Space</kbd>+drag, wheel | move the image, zoom |
+
+While the brush is in hand, the mask is in red over the picture, even once it
+changes something: <kbd>O</kbd> takes the red away to judge the effect, and it
+hides while a slider moves.
+
+**Brush mm**, **Brush edge** and **Brush opacity** are for the next strokes;
+those already painted stay as they are. Going over a stroke again does not
+make it stronger.
 
 ## The same mask on other frames
 

@@ -72,6 +72,8 @@ struct Frame {
     shown: u64,
     /// How the preview is turned and mirrored.
     orient: work::Orient,
+    /// What the preview covers of the picture.
+    span: work::Span,
     error: Option<String>,
     /// How dusty it is: its infrared pass measured, or specks removed by
     /// the last export.
@@ -92,7 +94,7 @@ struct Frame {
 impl Frame {
     /// A scan of the roll, not measured yet.
     fn new(number: u32, path: PathBuf) -> Frame {
-        Frame { number, path, measured: None, proxy: None, texture: None, shown: 0, orient: work::Orient::default(), error: None, dirt: None, histogram: None, light: None, remeasuring: false, stopped: false }
+        Frame { number, path, measured: None, proxy: None, texture: None, shown: 0, orient: work::Orient::default(), span: work::Span::default(), error: None, dirt: None, histogram: None, light: None, remeasuring: false, stopped: false }
     }
 }
 

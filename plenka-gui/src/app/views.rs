@@ -23,8 +23,8 @@ pub(super) struct DetailView {
     pub(super) edge: Option<usize>,
     /// The whole scan, not cut to the picture (to crop on the positive).
     pub(super) whole: bool,
-    /// Its pixels per pixel of the full size.
-    pub(super) per_full: f32,
+    /// What it covers of the picture, in pixels of the full size.
+    pub(super) span: work::Span,
     pub(super) width: usize,
     pub(super) height: usize,
     /// How it is turned and mirrored: the before of Compare is drawn
@@ -150,6 +150,8 @@ pub(super) struct FrameView {
     pub(super) asked: Option<(usize, u64, Option<usize>, bool)>,
     /// The render that failed: (frame, generation, edge, whole).
     pub(super) failed: Option<(usize, u64, Option<usize>, bool)>,
+    /// Since when the frame's render is awaited.
+    pub(super) rendering_since: Option<std::time::Instant>,
     /// Pixels of the screen per pixel of the full-size frame, as last
     /// drawn (0 before).
     pub(super) zoom_px: f32,
@@ -179,6 +181,9 @@ pub(super) struct FrameView {
     pub(super) ring: super::ring::Ring,
     /// The pipette: a click on the positive sets a black or white point.
     pub(super) picking: Option<Pick>,
+    /// Where the positive was last drawn.
+    #[cfg(test)]
+    pub(super) on_screen_at: Option<egui::Rect>,
     /// The Masks tool (D).
     pub(super) zones: super::zones::ZoneTool,
 }
@@ -203,6 +208,7 @@ impl Default for FrameView {
             uploading: None,
             asked: None,
             failed: None,
+            rendering_since: None,
             zoom_px: 0.0,
             seen: None,
             kept: false,
@@ -215,6 +221,8 @@ impl Default for FrameView {
             splitting: false,
             ring: Default::default(),
             picking: None,
+            #[cfg(test)]
+            on_screen_at: None,
             zones: Default::default(),
         }
     }
@@ -229,6 +237,9 @@ pub(super) fn screen_edge(zoom_px: f32, full: usize) -> Option<usize> {
     (edge * 4 < full * 3).then_some(edge)
 }
 
+/// How long a render lasts before the view says so.
+const RENDERING_AFTER: std::time::Duration = std::time::Duration::from_millis(400);
+
 /// How near the split a drag takes it, points.
 const SPLIT_GRAB: f32 = 8.0;
 
@@ -241,13 +252,15 @@ fn paint_detail(painter: &egui::Painter, d: &DetailView, to: work::Orient, cente
     if let Some(under) = &d.under {
         paint_detail(painter, under, to, center, scale, ppp, turn);
     }
-    let half = egui::vec2(d.width as f32, d.height as f32) / d.per_full * scale / 2.0;
-    let scale = scale / d.per_full;
+    let half = d.span.full * scale / 2.0;
+    // Points per pixel of its own, across and down.
+    let own = d.span.at.size() * scale / egui::vec2(d.width.max(1) as f32, d.height.max(1) as f32);
+    let corner = d.span.at.min.to_vec2() * scale - half;
     let mut k = 0;
-    while k + 1 < d.levels.len() && 0.5f32.powi(k as i32 + 1) >= scale * ppp {
+    while k + 1 < d.levels.len() && 0.5f32.powi(k as i32 + 1) >= own.max_elem() * ppp {
         k += 1;
     }
-    let s = scale * (1u32 << k) as f32;
+    let s = own * (1u32 << k) as f32;
     let t = d.orient.towards(to);
     // A point of `d`, from its center, to the screen.
     let (sin, cos) = turn.sin_cos();
@@ -256,7 +269,7 @@ fn paint_detail(painter: &egui::Painter, d: &DetailView, to: work::Orient, cente
         center + egui::vec2(cos * q.x - sin * q.y, sin * q.x + cos * q.y)
     };
     for (at, tex) in &d.levels[k] {
-        let r = egui::Rect::from_min_size((at.min.to_vec2() * s - half).to_pos2(), at.size() * s);
+        let r = egui::Rect::from_min_size((at.min.to_vec2() * s + corner).to_pos2(), at.size() * s);
         let corners = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()].map(|p| place(p.to_vec2()));
         if !painter.clip_rect().intersects(egui::Rect::from_points(&corners)) {
             continue;
@@ -364,8 +377,8 @@ impl App {
                 self.view.crop.level = false;
             } else if escape && self.view.cropping && !self.view.look.scan {
                 self.view.cropping = false;
-            } else if escape && self.masking() && self.view.zones.creating.is_some() {
-                self.view.zones.creating = None;
+            } else if escape && self.masking() && self.view.zones.busy() {
+                self.view.zones.put_down();
             } else if escape && self.masking() {
                 self.open_masks(false);
             } else if ui.button(tr!("Light table")).on_hover_text(tr!("Back to the light table (Escape)")).clicked() || escape {
@@ -434,7 +447,7 @@ impl App {
             }
             let masks = ui
                 .add_enabled(!scan, egui::Button::selectable(self.masking(), tr!("Masks")))
-                .on_hover_text(tr!("Make a part of the picture lighter or darker, dodged and burnt: a circle or a gradient dragged on it (D)"))
+                .on_hover_text(tr!("Make a part of the picture lighter or darker, dodged and burnt: a circle or a gradient dragged on it, or the brush (D)"))
                 .on_disabled_hover_text(tr!("Masks are drawn on the positive"));
             if masks.clicked() || (!scan && key(egui::Key::D)) {
                 self.open_masks(!self.view.zones.open);
@@ -482,12 +495,27 @@ impl App {
             if self.view.compare && ui.button(tr!("Set as before")).on_hover_text(tr!("Compare the next changes with the frame as it is now")).clicked() {
                 self.view.before = self.on_screen(i);
             }
-            if !self.view.look.scan && (self.view.asked.is_some_and(|(j, ..)| j == i) || self.detail_wanted(&ctx).is_some()) {
-                ui.spinner();
-                ui.label(tr!("rendering"));
-            }
         });
         (go, scale_to)
+    }
+
+    /// Over the corner of the picture's room, that its render is under way,
+    /// once it has lasted: not in the bar, whose rows (and so the picture's
+    /// size) it would change, nor a blink at each step of a drag.
+    fn rendering_mark(&mut self, ui: &egui::Ui, i: usize, area: egui::Rect) {
+        let ctx = ui.ctx();
+        if !self.view.asked.is_some_and(|(j, ..)| j == i) && self.detail_wanted(ctx).is_none() {
+            self.view.rendering_since = None;
+            return;
+        }
+        let left = RENDERING_AFTER.saturating_sub(self.view.rendering_since.get_or_insert_with(std::time::Instant::now).elapsed());
+        if !left.is_zero() {
+            ctx.request_repaint_after(left);
+            return;
+        }
+        let at = area.right_top() + egui::vec2(-12.0, 10.0);
+        let patch = tag_colored(&ui.painter_at(area), at, egui::Align2::RIGHT_TOP, tr!("rendering").into(), egui::Color32::from_gray(230));
+        egui::Spinner::new().color(egui::Color32::from_gray(230)).paint_at(ui, egui::Rect::from_center_size(patch.left_center() - egui::vec2(12.0, 0.0), egui::Vec2::splat(14.0)));
     }
 
     /// The render the frame view needs, if any: the selected frame, on
@@ -733,11 +761,10 @@ impl App {
         if whole {
             return None;
         }
-        let (t, whole) = (f.texture.as_ref()?, f.proxy.as_ref()?.whole());
+        let t = f.texture.as_ref()?;
         let [w, h] = t.resolution();
         let at = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w as f32, h as f32));
-        let per_full = whole.width as f32 / whole.scan.0 as f32;
-        Some(DetailView { index: i, generation: f.shown, edge: Some(w.max(h)), whole: false, per_full, width: w, height: h, orient: f.orient, levels: vec![vec![(at, t.clone())]], have: None, under: None })
+        Some(DetailView { index: i, generation: f.shown, edge: Some(w.max(h)), whole: false, span: f.span, width: w, height: h, orient: f.orient, levels: vec![vec![(at, t.clone())]], have: None, under: None })
     }
     /// Keep what the frame view shows as the frame before the changes,
     /// unless it keeps one already.
@@ -810,10 +837,13 @@ impl App {
             ui.centered_and_justified(|ui| ui.spinner());
             return;
         };
-        let size = egui::vec2(now.width as f32, now.height as f32) / now.per_full;
+        // The picture's own size, whatever render shows it: it stays still
+        // when one replaces another.
+        let size = now.span.full;
         if self.view.cropping {
             let paint = |painter: &egui::Painter, img: egui::Rect, scale: f32, turn: f32| paint_detail(painter, &now, now.orient, img.center(), scale, ppp, turn);
-            let (_, scale) = self.crop_canvas(ui, i, (now.orient, false), size, scale_to, &paint);
+            let (area, scale) = self.crop_canvas(ui, i, (now.orient, false), size, scale_to, &paint);
+            self.rendering_mark(ui, i, area);
             self.view.zoom_px = scale * ppp;
             return;
         }
@@ -828,8 +858,14 @@ impl App {
         let zones = self.zones_shown(i, now.orient);
         let on_split = |p: egui::Pos2, img: egui::Rect| before.is_some() && (p.x - split_x(img, split)).abs() <= SPLIT_GRAB;
         let grabs = |p: egui::Pos2, img: egui::Rect, _| on_split(p, img) || zones.as_ref().is_some_and(|z| z.grabs(p, img));
+        // Dots painted quickly are not a double click.
+        self.view.look.zoom.keep_clicks = zones.as_ref().is_some_and(|z| z.painting());
         let (area, img, scale, resp) = canvas(ui, &mut self.view.look.zoom, size, scale_to, (ui.visuals().panel_fill, Some(self.backdrop.color())), &grabs);
         self.view.zoom_px = scale * ppp;
+        #[cfg(test)]
+        {
+            self.view.on_screen_at = Some(img);
+        }
         // What is seen, in pixels of the full size.
         let shown = img.intersect(area);
         let px = |p: egui::Pos2| (p - img.min) / scale;
@@ -893,6 +929,7 @@ impl App {
             }
         }
         zoom_label(&painter, area, scale);
+        self.rendering_mark(ui, i, area);
     }
 
     /// The pipette taken up for the black (`end` 0) or white (1) point of

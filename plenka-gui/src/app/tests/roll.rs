@@ -229,7 +229,7 @@ fn late_previews_do_not_land_on_another_frame() {
     let late = || egui::ColorImage::filled([1, 1], egui::Color32::RED);
     for (generation, round) in [(generation, None), (0, Some(round))] {
         for index in 0..3 {
-            tx.send(Msg::Preview { index, generation, round, image: late(), orient: Default::default() }).unwrap();
+            tx.send(Msg::Preview { index, generation, round, image: late(), orient: Default::default(), span: Default::default() }).unwrap();
         }
     }
     a.receive(&ctx);

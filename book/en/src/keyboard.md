@@ -61,7 +61,7 @@ On any screen, to scan the next batch while working on the roll:
 | <kbd>G</kbd> | the ring: the frame among variants of its color or tone |
 | <kbd>N</kbd> | the negative and the picture's place |
 | <kbd>K</kbd> | crop on the positive, to a ratio; <kbd>Escape</kbd>: done |
-| <kbd>D</kbd> | [the masks](masks.md): a part of the picture lighter or darker; in them, <kbd>O</kbd> shows the chosen one's area, <kbd>Delete</kbd> deletes it, <kbd>Ctrl+C</kbd> and <kbd>Ctrl+V</kbd> copy it; <kbd>Escape</kbd>: done |
+| <kbd>D</kbd> | [the masks](masks.md): a part of the picture lighter or darker; in them, <kbd>O</kbd> shows the chosen one in red, <kbd>Delete</kbd> deletes it, <kbd>Ctrl+C</kbd> and <kbd>Ctrl+V</kbd> copy it; with the brush, <kbd>[</kbd> <kbd>]</kbd> or <kbd>Shift</kbd>+wheel size it, <kbd>Ctrl</kbd> erases; <kbd>Escape</kbd>: done |
 | drag outside the outline | turn the picture (cropping); with <kbd>Shift</kbd>, by half degrees |
 | <kbd>Ctrl</kbd>+drag | draw a line that should be level or upright: the picture is turned to make it so |
 | <kbd>O</kbd>, <kbd>Shift</kbd>+<kbd>O</kbd> | the crop's guide: thirds, golden ratio, spiral, diagonals, grid, none; turn the spiral |

@@ -284,34 +284,43 @@ impl Proxy {
         self.frame_turned(picture, 0.0)
     }
 
+    /// `picture` (in the scan's pixels; the whole scan without one) in the
+    /// reduced pixels: at least one, within the frame, even for a picture
+    /// against its far edge.
+    fn cut_of(&self, picture: Option<plenka_filmscan::frames::Rect>) -> plenka_filmscan::frames::Rect {
+        let (w, h) = (self.width, self.height);
+        let Some(r) = picture else { return plenka_filmscan::frames::Rect { x: 0, y: 0, width: w, height: h } };
+        let s = w as f64 / self.full.0 as f64;
+        let at = |v: usize, max: usize| ((v as f64 * s).round() as usize).min(max);
+        let (x0, y0) = (at(r.x, w - 1), at(r.y, h - 1));
+        let (x1, y1) = (at(r.x + r.width, w).max(x0 + 1), at(r.y + r.height, h).max(y0 + 1));
+        plenka_filmscan::frames::Rect { x: x0, y: y0, width: x1.min(w) - x0, height: y1.min(h) - y0 }
+    }
+
+    /// What the frame cut to `picture` really covers of it, its edges being
+    /// on reduced pixels: left, top, right, bottom in the scan's pixels from
+    /// the picture's corner (0, 0, its width, its height at full size).
+    pub fn covered(&self, picture: Option<plenka_filmscan::frames::Rect>) -> [f64; 4] {
+        let c = self.cut_of(picture);
+        let (kx, ky) = (self.full.0 as f64 / self.width as f64, self.full.1 as f64 / self.height as f64);
+        let (x, y) = picture.map_or((0.0, 0.0), |r| (r.x as f64, r.y as f64));
+        [c.x as f64 * kx - x, c.y as f64 * ky - y, (c.x + c.width) as f64 * kx - x, (c.y + c.height) as f64 * ky - y]
+    }
+
     /// [`Proxy::frame`] from the scan turned by `degrees` (the whole scan
     /// turned without a picture).
     pub fn frame_turned(&self, picture: Option<plenka_filmscan::frames::Rect>, degrees: f64) -> Loaded {
         let s = self.width as f64 / self.full.0 as f64;
         let (mut planes, mut w, mut h) = (self.planes.clone(), self.width, self.height);
         let mut place = Place::of_scan(self.full, self.resolution as f64, (w, h));
+        let cut = self.cut_of(picture);
         if degrees != 0.0 {
-            let at = |v: usize, max: usize| ((v as f64 * s).round() as usize).min(max);
-            let cut = match picture {
-                Some(r) => {
-                    let (x0, y0) = (at(r.x, w - 1), at(r.y, h - 1));
-                    let (x1, y1) = (at(r.x + r.width, w).max(x0 + 1), at(r.y + r.height, h).max(y0 + 1));
-                    plenka_filmscan::frames::Rect { x: x0, y: y0, width: x1.min(w) - x0, height: y1.min(h) - y0 }
-                }
-                None => plenka_filmscan::frames::Rect { x: 0, y: 0, width: w, height: h },
-            };
             planes = planes.par_iter().map(|p| plenka_filmscan::crop::cut_turned(p, w, h, cut, degrees)).collect();
-            place = place.cut((w, h), (cut.x, cut.y), degrees);
-            (w, h) = (cut.width, cut.height);
-        } else if let Some(r) = picture {
-            let at = |v: usize, max: usize| ((v as f64 * s).round() as usize).min(max);
-            // At least one reduced pixel, within the frame, even for a
-            // picture against its far edge.
-            let (x0, y0) = (at(r.x, w - 1), at(r.y, h - 1));
-            let (x1, y1) = (at(r.x + r.width, w).max(x0 + 1), at(r.y + r.height, h).max(y0 + 1));
-            let cut = plenka_filmscan::frames::Rect { x: x0, y: y0, width: x1.min(w) - x0, height: y1.min(h) - y0 };
+        } else if picture.is_some() {
             planes = planes.iter().map(|p| plenka_filmscan::crop::crop_plane(p, w, cut)).collect();
-            place = place.cut((w, h), (cut.x, cut.y), 0.0);
+        }
+        if degrees != 0.0 || picture.is_some() {
+            place = place.cut((w, h), (cut.x, cut.y), degrees);
             (w, h) = (cut.width, cut.height);
         }
         let resolution = ((self.resolution as f64 * s).round() as u32).max(1);

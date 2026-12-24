@@ -664,7 +664,15 @@ a library (the GUI is to use it too).
   `dragged` are pure. The tint (`paint_tint`) is `Zone::weights` in a texture,
   made again only when the area changes. Always the active frame's `zone`
   (`set_zones`), a `save()` around each gesture: a step for undo. Copied as
-  `masks = […]`, placed from the picture's center. The brush is not drawn yet.
+  `masks = […]`, placed from the picture's center.
+  The brush (`painting`, `paint_strokes`): in hand until Escape, on the chosen
+  mask or a new one; the path simplified (`zone::simplified`), refused past
+  `MAX_POINTS` (the settings would no longer parse); `Zoom::keep_clicks`: no
+  double-click zoom meanwhile; the area tinted while in hand (O: `bare`).
+  A render is drawn over its `work::Span` (what it covers of the picture, from
+  `Proxy::covered`), and the bar shows nothing that comes and goes with the
+  renders (`rendering_mark`, over the picture): else the image jumps at each
+  change (`the_image_stays_still_while_painting`, `the_bar_keeps_its_height…`).
   Compare (C): `FrameView::before`, what the view showed (`on_screen`:
   the render, or the preview) when the first change came (`keep_before`,
   from `App::changed`), drawn left of a split you drag; textures shared,
