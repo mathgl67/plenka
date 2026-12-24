@@ -484,3 +484,31 @@ version before this step and this one. A setting becomes the default only
 if noise (`captures/tests/2026-12-13_vuescan-settings/snr.py`), the two
 passes' registration and the defect mask stay the same. If `host` is
 large, read ahead on USB (`UsbTransport`).
+
+## Masks (`--zone`), 2026-12-24
+
+One mask on a synthetic 24 Mpx picture (i7-12800H, AVX2; median of 7, old
+and new code taken in turn):
+
+| Mask | 20 threads, ms | one core, ms |
+|---|---:|---:|
+| saturation, gradient | 67 → 9 | 488 → 65 |
+| contrast, gradient | 19 → 6.5 | 150 → 37 |
+| exposure, small circle | 5.6 → 2.1 | 37 → 9 |
+| exposure, 200 strokes | 152 → 79 | 940 → 477 |
+| exposure, following the edges | 15.5 → 11 | 134 → 111 |
+| exposure or clarity, gradient or whole picture | 6 to 12, about the same | 40 to 93, about the same |
+
+- **Calls per pixel** (`cbrtf`, `powf`) kept the saturation and the contrast
+  from being vectorized: `zone::cbrt` and `zone::log2` are polynomials.
+- **Only what a mask reaches:** a row gives the columns outside of which
+  its weights are 0; a stroke's piece, those near its line.
+- **`f32` distances** to the strokes: twice the pixels per instruction.
+- **Mispredicted branches** are not a cost here: by `perf`, a few tens of
+  millions for tens of billions of cycles.
+- With 20 threads AVX2 gains little over SSE2: probably the memory's pace.
+  AVX-512 was not measured (this processor has none).
+
+Exposure (but a brush's), clarity and the edges followed are the same to
+the last bit as before; the rest is within 1.3e-5 of a scale of 1 in linear
+light.

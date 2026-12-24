@@ -44,7 +44,7 @@
 use crate::frames::Rect;
 use crate::simd::{self, versions, Level};
 use crate::stop::{Stop, Stopped};
-use crate::tone::{exp2, luminance, saturate, ClarityMap};
+use crate::tone::{exp2, linear_srgb, luminance, oklab_with, ClarityMap};
 use rayon::prelude::*;
 
 /// Most masks on a frame.
@@ -374,15 +374,31 @@ impl Fit {
         Ok(Fit { w: rw, h: rh, by, place, weights })
     }
 
-    /// The weights of the picture's row `y` from column `x0` on.
-    fn row(&self, x0: usize, y: usize, out: &mut [f32]) {
+    /// The weights of the picture's row `y` from column `x0` on; returns the
+    /// columns of `out` outside of which they are all 0.
+    fn row(&self, level: Level, x0: usize, y: usize, out: &mut [f32]) -> (usize, usize) {
         let (a, b, t) = crate::tone::place(y, self.h, self.by);
         let (a, b) = (&self.weights[a * self.w..][..self.w], &self.weights[b * self.w..][..self.w]);
-        for (i, o) in out.iter_mut().enumerate() {
-            let (l, r, s) = crate::tone::place(x0 + i, self.w, self.by);
-            let (p, q) = (a[l] + t * (b[l] - a[l]), a[r] + t * (b[r] - a[r]));
-            *o = p + s * (q - p);
+        let line: Vec<f32> = a.iter().zip(b).map(|(a, b)| a + t * (b - a)).collect();
+        let (Some(l), Some(h)) = (line.iter().position(|v| *v != 0.0), line.iter().rposition(|v| *v != 0.0)) else {
+            out.fill(0.0);
+            return (0, 0);
+        };
+        if self.by == 1 {
+            out.copy_from_slice(&line[x0..][..out.len()]);
+        } else {
+            // In runs of pixels between the same two samples.
+            let mut i = 0;
+            while i < out.len() {
+                let (p, q, _) = crate::tone::place(x0 + i, self.w, self.by);
+                let next = ((p + 1) * self.by + self.by / 2).saturating_sub(x0).clamp(i + 1, out.len());
+                between_row(level, &mut out[i..next], x0 + i, self.by as f32, p as f32, line[p], line[q] - line[p]);
+                i = next;
+            }
         }
+        // A sample reaches less than `by` pixels past its own.
+        let clip = |v: usize| v.saturating_sub(x0).min(out.len());
+        (clip((l * self.by).saturating_sub(self.by)), clip((h + 2) * self.by))
     }
 
     /// The weights of a picture of `w` x `h` pixels at `place`, however
@@ -421,11 +437,22 @@ impl<'a> From<&'a Zone> for Laid<'a> {
 /// `base` and what the masks add to it (`of` each, by its weights) in the
 /// part `r` of a picture at `place`.
 pub fn strengths(zones: &[Laid], place: &Place, r: Rect, base: f32, of: impl Fn(&Zone) -> f32) -> Vec<f32> {
-    let mut out = vec![base; r.width * r.height];
-    for z in zones.iter().filter(|z| of(z.zone) != 0.0) {
-        let k = z.zone.amount * of(z.zone);
-        out.par_iter_mut().zip(z.weights(place, r)).for_each(|(o, w)| *o += w * k);
-    }
+    let level = simd::level();
+    let drawn: Vec<(Drawn, f32)> = zones.iter().filter(|z| of(z.zone) != 0.0).map(|z| (Drawn::new(*z, place), z.zone.amount * of(z.zone))).collect();
+    let mut out = vec![0f32; r.width * r.height];
+    out.par_chunks_mut((r.width * BAND).max(1)).enumerate().for_each_init(|| (vec![0f32; r.width], vec![0f32; r.width]), |(weights, d2), (i, band)| {
+        band.fill(base);
+        let y0 = r.y + i * BAND;
+        for (d, k) in &drawn {
+            let near = d.near(y0, y0 + BAND);
+            for (j, row) in band.chunks_mut(r.width).enumerate() {
+                let (l, h) = d.row(level, &near, r.x, y0 + j, weights, d2);
+                if l < h {
+                    add_row(level, &mut row[l..h], &weights[l..h], *k);
+                }
+            }
+        }
+    });
     out
 }
 
@@ -579,6 +606,24 @@ struct Segment {
     way: (f64, f64),
     x: (f64, f64),
     y: (f64, f64),
+    /// Its ends in pixels, and how far it reaches around them.
+    ends: ((f64, f64), (f64, f64)),
+    reach: f64,
+}
+
+impl Segment {
+    /// The columns it may reach in row `y`: where it is slanted, only those
+    /// near its line.
+    fn columns(&self, y: usize) -> (f64, f64) {
+        let (a, b) = self.ends;
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        if dy.abs() < 1e-6 {
+            return self.x;
+        }
+        let at = a.0 + (y as f64 + 0.5 - a.1) * dx / dy;
+        let wide = self.reach * dx.hypot(dy) / dy.abs() + 1.0;
+        (self.x.0.max(at - wide), self.x.1.min(at + wide))
+    }
 }
 
 /// A mask on a picture, ready to be drawn row by row.
@@ -607,7 +652,7 @@ impl<'a> Drawn<'a> {
                     let len2 = way.0 * way.0 + way.1 * way.1;
                     let k = if len2 > 0.0 { 1.0 / len2 } else { 0.0 };
                     let (p, q) = (place.pixel(a), place.pixel(b));
-                    Segment { from: a, along: (way.0 * k, way.1 * k), way, x: (p.0.min(q.0) - rx, p.0.max(q.0) + rx), y: (p.1.min(q.1) - ry, p.1.max(q.1) + ry) }
+                    Segment { from: a, along: (way.0 * k, way.1 * k), way, x: (p.0.min(q.0) - rx, p.0.max(q.0) + rx), y: (p.1.min(q.1) - ry, p.1.max(q.1) + ry), ends: (p, q), reach: rx.max(ry) }
                 };
                 match s.points[..] {
                     [p] => vec![piece(p, p)],
@@ -624,10 +669,14 @@ impl<'a> Drawn<'a> {
     }
 
     /// The weights of row `y` from column `x0` on; `d2` is as long as `out`.
-    fn row(&self, level: Level, near: &[Vec<&Segment>], x0: usize, y: usize, out: &mut [f32], d2: &mut [f32]) {
+    /// Returns the columns of `out` outside of which they are all 0.
+    fn row(&self, level: Level, near: &[Vec<&Segment>], x0: usize, y: usize, out: &mut [f32], d2: &mut [f32]) -> (usize, usize) {
         if let Some(fit) = self.fit {
-            return fit.row(x0, y, out);
+            return fit.row(level, x0, y, out);
         }
+        let len = out.len();
+        let clip = |v: f64| (v - x0 as f64).clamp(0.0, len as f64) as usize;
+        let mut touched = if self.zone.invert || matches!(self.zone.shape, Shape::Gradient { .. }) { (0, len) } else { (len, 0) };
         // Worked out from the picture's first column whatever `x0`: a part
         // has the whole picture's weights.
         let start = self.place.at(0.5, y as f64 + 0.5);
@@ -643,32 +692,53 @@ impl<'a> Drawn<'a> {
             Shape::Circle { center, radii, angle, feather } => {
                 let (s, c) = angle.to_radians().sin_cos();
                 let turned = |v: (f64, f64)| ((v.0 * c + v.1 * s) / radii.0, (v.1 * c - v.0 * s) / radii.1);
-                circle_row(level, out, x0, turned((start.0 - center.0, start.1 - center.1)), turned(step), feather.max(MIN_FEATHER));
+                let (at, by) = (turned((start.0 - center.0, start.1 - center.1)), turned(step));
+                // Where the row crosses the ellipse: |at + x by| < 1.
+                let (a, b, c) = (by.0 * by.0 + by.1 * by.1, at.0 * by.0 + at.1 * by.1, at.0 * at.0 + at.1 * at.1 - 1.0);
+                let d = b * b - a * c;
+                let (l, h) = if d > 0.0 { (clip((-b - d.sqrt()) / a - 1.0), clip((-b + d.sqrt()) / a + 2.0)) } else { (0, 0) };
+                out[..l].fill(0.0);
+                out[h..].fill(0.0);
+                if l < h {
+                    circle_row(level, &mut out[l..h], x0 + l, at, by, feather.max(MIN_FEATHER));
+                    touched = (touched.0.min(l), touched.1.max(h));
+                }
             }
         }
         if self.zone.invert {
             out.iter_mut().for_each(|v| *v = 1.0 - *v);
         }
+        let mut spans = Vec::new();
         for (stroke, near) in self.zone.strokes.iter().zip(near) {
             let r = stroke.size / 2.0;
-            // The pixels any piece reaches in this row.
-            let (mut first, mut last) = (out.len(), 0);
-            let clip = |v: f64| (v - x0 as f64).clamp(0.0, out.len() as f64) as usize;
+            // The pixels each piece reaches in this row.
+            let (mut first, mut last) = (len, 0);
+            spans.clear();
             for g in near.iter().filter(|g| g.y.0 <= y as f64 + 1.0 && g.y.1 >= y as f64) {
-                (first, last) = (first.min(clip(g.x.0.floor())), last.max(clip(g.x.1.ceil())));
+                let (l, h) = g.columns(y);
+                let (l, h) = (clip(l), clip(h + 1.0));
+                if l < h {
+                    (first, last) = (first.min(l), last.max(h));
+                    spans.push((l, h, *g));
+                }
             }
             if first >= last {
                 continue;
             }
+            touched = (touched.0.min(first), touched.1.max(last));
             d2[first..last].fill(f32::INFINITY);
-            for g in near.iter().filter(|g| g.y.0 <= y as f64 + 1.0 && g.y.1 >= y as f64) {
-                let (a, b) = (clip(g.x.0.floor()), clip(g.x.1.ceil()));
-                if a < b {
-                    nearer_row(level, &mut d2[a..b], x0 + a, (start.0 - g.from.0, start.1 - g.from.1), step, g.along, g.way);
-                }
+            let single = |v: (f64, f64)| (v.0 as f32, v.1 as f32);
+            for &(l, h, g) in &spans {
+                nearer_row(level, &mut d2[l..h], x0 + l, single((start.0 - g.from.0, start.1 - g.from.1)), single(step), single(g.along), single(g.way));
             }
             stroke_row(level, &mut out[first..last], &d2[first..last], r as f32, stroke.feather.max(MIN_FEATHER) as f32, stroke.opacity, stroke.erase);
         }
+        if touched == (0, len) {
+            // A row a gradient leaves alone, or its empty ends.
+            let Some(l) = out.iter().position(|v| *v != 0.0) else { return (0, 0) };
+            touched = (l, out.iter().rposition(|v| *v != 0.0).unwrap_or(l) + 1);
+        }
+        touched
     }
 }
 
@@ -700,13 +770,13 @@ versions! {
 versions! {
     /// The squared distances (mm²) to a piece of a path, where nearer than
     /// `d2`: `at`, the first column from the piece's start.
-    fn nearer_row(d2: &mut [f32], x0: usize, at: (f64, f64), step: (f64, f64), along: (f64, f64), way: (f64, f64)) {
+    fn nearer_row(d2: &mut [f32], x0: usize, at: (f32, f32), step: (f32, f32), along: (f32, f32), way: (f32, f32)) {
         for (i, o) in d2.iter_mut().enumerate() {
-            let x = (x0 + i) as u32 as f64;
+            let x = (x0 + i) as i32 as f32;
             let (u, v) = (at.0 + x * step.0, at.1 + x * step.1);
             let t = (u * along.0 + v * along.1).clamp(0.0, 1.0);
             let (u, v) = (u - t * way.0, v - t * way.1);
-            let d = (u * u + v * v) as f32;
+            let d = u * u + v * v;
             *o = if d < *o { d } else { *o };
         }
     }
@@ -730,6 +800,17 @@ versions! {
                 let a = opacity * (1.0 - t * t * (3.0 - 2.0 * t));
                 *o = if a > *o { a } else { *o };
             }
+        }
+    }
+}
+
+versions! {
+    /// Between the sample `v` at `p` and the next, `d` more: the pixels from
+    /// column `x0` on, `by` to a sample (as [`crate::tone::place`]).
+    fn between_row(out: &mut [f32], x0: usize, by: f32, p: f32, v: f32, d: f32) {
+        for (i, o) in out.iter_mut().enumerate() {
+            let x = ((x0 + i) as i32 as f32 + 0.5) / by - 0.5;
+            *o = v + (x.max(p).min(p + 1.0) - p) * d;
         }
     }
 }
@@ -793,6 +874,7 @@ fn apply_at(level: Level, planes: &mut [Vec<f32>], w: usize, place: &Place, zone
     let drawn: Vec<Drawn> = zones.iter().map(|z| Drawn::new(*z, place)).collect();
     let zones: Vec<&Zone> = zones.iter().map(|z| z.zone).collect();
     let (contrasts, saturates) = (zones.iter().any(|z| z.contrast != 0.0), color && zones.iter().any(|z| z.saturation != 0.0));
+    let exposes = zones.iter().any(|z| z.exposure != 0.0 || z.clarity != 0.0 || (color && z.balance != [0.0; 3]));
     let texture = texture.filter(|_| zones.iter().any(|z| z.clarity != 0.0));
     let zero = || vec![0f32; w];
     let sums = || Sums { weights: zero(), d2: zero(), texture: zero(), stops: (0..channels).map(|_| zero()).collect(), contrast: zero(), saturation: zero() };
@@ -804,37 +886,57 @@ fn apply_at(level: Level, planes: &mut [Vec<f32>], w: usize, place: &Place, zone
         let near: Vec<_> = drawn.iter().map(|d| d.near(y0, y0 + BAND)).collect();
         for j in 0..rows[0].len() / w {
             let y = y0 + j;
-            let mut reached = false;
+            let mut reached = (w, 0);
             s.stops.iter_mut().chain([&mut s.contrast, &mut s.saturation]).for_each(|v| v.fill(0.0));
             if let Some(t) = texture {
                 t.row(y, &mut s.texture);
             }
             for (d, near) in drawn.iter().zip(&near) {
-                d.row(level, near, 0, y, &mut s.weights, &mut s.d2);
-                if s.weights.iter().all(|&v| v == 0.0) {
+                let (l, h) = d.row(level, near, 0, y, &mut s.weights, &mut s.d2);
+                if l >= h {
                     continue;
                 }
-                reached = true;
+                reached = (reached.0.min(l), reached.1.max(h));
                 let z = d.zone;
+                let weights = &s.weights[l..h];
                 for (c, stops) in s.stops.iter_mut().enumerate() {
                     let k = z.exposure + if color { z.balance[c] } else { 0.0 };
-                    add_row(level, stops, &s.weights, z.amount * k);
+                    if k != 0.0 {
+                        add_row(level, &mut stops[l..h], weights, z.amount * k);
+                    }
                     if texture.is_some() && z.clarity != 0.0 {
-                        add_product_row(level, stops, &s.weights, &s.texture, z.amount * z.clarity);
+                        add_product_row(level, &mut stops[l..h], weights, &s.texture[l..h], z.amount * z.clarity);
                     }
                 }
-                add_row(level, &mut s.contrast, &s.weights, z.amount * z.contrast);
-                add_row(level, &mut s.saturation, &s.weights, z.amount * z.saturation);
+                if z.contrast != 0.0 {
+                    add_row(level, &mut s.contrast[l..h], weights, z.amount * z.contrast);
+                }
+                if z.saturation != 0.0 {
+                    add_row(level, &mut s.saturation[l..h], weights, z.amount * z.saturation);
+                }
             }
-            if !reached {
+            let (l, h) = reached;
+            if l >= h {
                 continue;
             }
-            let mut row: Vec<&mut [f32]> = rows.iter_mut().map(|r| &mut r[j * w..(j + 1) * w]).collect();
-            for (v, stops) in row.iter_mut().zip(&s.stops) {
-                expose_row(level, v, stops);
+            let mut row: Vec<&mut [f32]> = rows.iter_mut().map(|r| &mut r[j * w + l..j * w + h]).collect();
+            if exposes {
+                for (v, stops) in row.iter_mut().zip(&s.stops) {
+                    expose_row(level, v, &stops[l..h]);
+                }
             }
-            if contrasts || saturates {
-                colors_row(&mut row, &s.contrast, &s.saturation, key.max(1e-4));
+            let by = 1.0 / key.max(1e-4);
+            match &mut row[..] {
+                [r, g, b] => {
+                    if contrasts {
+                        contrast_color(level, r, g, b, &s.contrast[l..h], by);
+                    }
+                    if saturates {
+                        saturate_row(level, r, g, b, &s.saturation[l..h]);
+                    }
+                }
+                [p] if contrasts => contrast_gray(level, p, &s.contrast[l..h], by),
+                _ => {}
             }
         }
     };
@@ -847,24 +949,79 @@ fn apply_at(level: Level, planes: &mut [Vec<f32>], w: usize, place: &Place, zone
     stop.check()
 }
 
-/// The contrast and saturation of a row's pixels, each its own (as
-/// [`crate::tone::contrast_saturation`] does the whole picture's).
-fn colors_row(row: &mut [&mut [f32]], contrast: &[f32], saturation: &[f32], key: f32) {
-    let gain = |y: f32, c: f32| if c != 0.0 && y > 1e-6 { (y / key).powf(0.5 * c.clamp(-1.0, 1.0)) } else { 1.0 };
-    match row {
-        [r, g, b] => {
-            for x in 0..r.len() {
-                let mut v = [r[x], g[x], b[x]];
-                let k = gain(luminance(v), contrast[x]);
-                v = v.map(|v| v * k);
-                if saturation[x] != 0.0 {
-                    v = saturate(v, saturation[x].clamp(-1.0, 1.0), 0.0);
-                }
-                [r[x], g[x], b[x]] = v;
-            }
+/// The base 2 logarithm of a normal, positive `v`, to about 1e-6: a call per
+/// pixel to the system's is what kept the contrast from being vectorized.
+#[inline(always)]
+fn log2(v: f32) -> f32 {
+    // v = m 2^e, m within a factor of √2 of 1; then the series of atanh.
+    let bits = v.to_bits() as i32;
+    let e = (bits - std::f32::consts::FRAC_1_SQRT_2.to_bits() as i32) >> 23;
+    let m = f32::from_bits((bits - (e << 23)) as u32);
+    let s = (m - 1.0) / (m + 1.0);
+    let q = s * s;
+    e as f32 + s * (2.885_39 + q * (0.961_796_7 + q * (0.577_078 + q * (0.412_198_6 + q * 0.320_598_9))))
+}
+
+/// The cube root, to about 1e-6 of it: a first guess from the exponent, then
+/// two of Halley's steps.
+#[inline(always)]
+fn cbrt(v: f32) -> f32 {
+    let a = v.abs();
+    let mut t = f32::from_bits(a.to_bits() / 3 + 709_921_077);
+    for _ in 0..2 {
+        let c = t * t * t;
+        // The least of numbers: 0 is not divided by 0.
+        t = t * (c + 2.0 * a) / (2.0 * c + a + f32::MIN_POSITIVE);
+    }
+    t.copysign(v)
+}
+
+/// The gain of a contrast `c` on the luminance `y`, `by` one over the
+/// luminance that stays: their ratio to the power c/2.
+#[inline(always)]
+fn contrast_gain(y: f32, c: f32, by: f32) -> f32 {
+    let g = exp2(0.125 * c.clamp(-1.0, 1.0) * log2(y.max(1e-6) * by));
+    let g = g * g;
+    if c != 0.0 && y > 1e-6 { g * g } else { 1.0 }
+}
+
+versions! {
+    fn contrast_gray(p: &mut [f32], c: &[f32], by: f32) {
+        for (v, c) in p.iter_mut().zip(c) {
+            *v *= contrast_gain(*v, *c, by);
         }
-        [p] => p.iter_mut().zip(contrast).for_each(|(v, &c)| *v *= gain(*v, c)),
-        _ => {}
+    }
+}
+
+versions! {
+    fn contrast_color(r: &mut [f32], g: &mut [f32], b: &mut [f32], c: &[f32], by: f32) {
+        for (((r, g), b), c) in r.iter_mut().zip(g.iter_mut()).zip(b.iter_mut()).zip(c) {
+            let k = contrast_gain(luminance([*r, *g, *b]), *c, by);
+            *r *= k;
+            *g *= k;
+            *b *= k;
+        }
+    }
+}
+
+versions! {
+    /// Each pixel's chroma scaled by `1 + s`, as [`crate::tone::saturate`]
+    /// does; no branch, so that it is vectorized.
+    fn saturate_row(r: &mut [f32], g: &mut [f32], b: &mut [f32], s: &[f32]) {
+        for (((r, g), b), s) in r.iter_mut().zip(g.iter_mut()).zip(b.iter_mut()).zip(s) {
+            let was = [*r, *g, *b];
+            let y = luminance(was);
+            let k = 1.0 + s.clamp(-1.0, 1.0);
+            let [light, a, c] = oklab_with(was, cbrt);
+            let out = linear_srgb([light, a * k, c * k]);
+            let y1 = luminance(out);
+            let (same, gray, by) = (*s == 0.0 || y <= 0.0, y1 <= 1e-9, y / y1);
+            let one = |was: f32, out: f32| {
+                let v = if gray { y } else { out * by };
+                if same { was } else { v }
+            };
+            (*r, *g, *b) = (one(was[0], out[0]), one(was[1], out[1]), one(was[2], out[2]));
+        }
     }
 }
 
@@ -1055,6 +1212,107 @@ mod tests {
             assert_ne!(want, picture(channels, w, h));
             for level in simd::available() {
                 assert!(run(level) == want, "{level}, {channels} channels");
+            }
+        }
+    }
+
+    /// The roots, logarithms and saturation of the vectorized loops against
+    /// the system's.
+    #[test]
+    fn the_quick_functions_are_close() {
+        for i in -260..200 {
+            let v = 2f32.powf(i as f32 / 10.0) * 1.01;
+            assert!((log2(v) - v.log2()).abs() <= 2e-6 * v.log2().abs().max(1.0), "log2 {v}");
+            for v in [v, -v] {
+                assert!((cbrt(v) / v.cbrt() - 1.0).abs() < 1e-6, "cbrt {v}");
+            }
+        }
+        assert_eq!(cbrt(0.0), 0.0);
+        let colors = [[0.5, 0.3, 0.1], [0.0, 0.0, 0.0], [1.4, 0.01, 0.6], [0.2, 0.2, 0.2], [-0.1, 0.02, 0.0], [1e-5, 3e-5, 2e-5], [0.0, 0.0, 0.9]];
+        for s in [-1.0, -0.4, 0.0, 0.3, 1.0, 2.0] {
+            let [mut r, mut g, mut b] = [0, 1, 2].map(|c| colors.map(|v| v[c]));
+            saturate_row(simd::level(), &mut r, &mut g, &mut b, &[s; 7]);
+            for (i, &v) in colors.iter().enumerate() {
+                let want = if s == 0.0 { v } else { crate::tone::saturate(v, f32::min(s, 1.0), 0.0) };
+                for (got, want) in [r[i], g[i], b[i]].into_iter().zip(want) {
+                    assert!((got - want).abs() <= 1e-5, "{v:?} by {s}: {got}, not {want}");
+                }
+            }
+        }
+    }
+
+    /// A row says which columns it reaches: nothing is left outside, and the
+    /// strokes weigh what every pixel's distance to them says.
+    #[test]
+    fn a_row_reaches_what_it_says() {
+        let (w, h) = (160, 110);
+        let place = Place::of_scan((w, h), 127.0, (w, h)).cut((w, h), (4, 3), 7.0);
+        let texts = [
+            "gradient:12,4,20,9",
+            "circle:14,9,6,2,35;feather=0.4",
+            "circle:14,9,6,2,35;invert",
+            "circle:-30,-30,2,2",
+            "brush;paint=3,0.6,1:4,3 25,8 6,17",
+            "brush;paint=1,0,0.7:2,10 30,10;erase=4,0.5,1:15,2 15,20",
+            "brush;paint=2,0.3,1:9,9",
+        ];
+        for text in texts {
+            let zone = Zone::parse(text).unwrap();
+            let d = Drawn::new((&zone).into(), &place);
+            let near = d.near(0, h);
+            for y in 0..h {
+                let (mut out, mut d2) = (vec![9.0; w], vec![0.0; w]);
+                let (l, r) = d.row(simd::level(), &near, 0, y, &mut out, &mut d2);
+                for (x, &v) in out.iter().enumerate() {
+                    assert!((l..r).contains(&x) || v == 0.0, "{text}: {v} at {x}, {y}, out of {l}..{r}");
+                    if !matches!(zone.shape, Shape::Brush) {
+                        continue;
+                    }
+                    let at = place.at(x as f64 + 0.5, y as f64 + 0.5);
+                    let want = zone.strokes.iter().fold(0f32, |o, s| {
+                        let ends = if s.points.len() == 1 { vec![(s.points[0], s.points[0])] } else { s.points.windows(2).map(|p| (p[0], p[1])).collect() };
+                        let far = ends.iter().map(|(a, b)| {
+                            let (way, u) = ((b.0 - a.0, b.1 - a.1), (at.0 - a.0, at.1 - a.1));
+                            let len2 = way.0 * way.0 + way.1 * way.1;
+                            let t = if len2 > 0.0 { ((u.0 * way.0 + u.1 * way.1) / len2).clamp(0.0, 1.0) } else { 0.0 };
+                            (u.0 - t * way.0).hypot(u.1 - t * way.1)
+                        });
+                        let far = (far.fold(f64::INFINITY, f64::min) as f32).powi(2);
+                        let mut one = [o];
+                        stroke_row(Level::SCALAR, &mut one, &[far], (s.size / 2.0) as f32, s.feather.max(MIN_FEATHER) as f32, s.opacity, s.erase);
+                        one[0]
+                    });
+                    assert!((v - want).abs() < 2e-3, "{text}: {v} at {x}, {y}, not {want}");
+                }
+                // A part of the row has the same weights.
+                let (mut part, mut d2) = (vec![9.0; 50], vec![0.0; 50]);
+                d.row(simd::level(), &near, 61, y, &mut part, &mut d2);
+                assert_eq!(part, out[61..111], "{text}, row {y}");
+            }
+        }
+    }
+
+    /// The weights that follow the edges, brought to the picture's size as
+    /// [`crate::tone::place`] says, whatever the part and the level.
+    #[test]
+    fn a_followed_row_is_between_its_samples() {
+        for by in [1, 2, 3, 8] {
+            let (w, h) = (23, 5);
+            let weights: Vec<f32> = (0..w * h).map(|i| if i % w < 6 || i % w > 17 { 0.0 } else { (i * 7 % 11) as f32 / 11.0 }).collect();
+            let fit = Fit { weights, w, h, by, place: Place::of_scan((w, h), 100.0, (w, h)) };
+            let (pw, ph) = (w * by - by / 2, h * by);
+            for y in 0..ph {
+                let (a, b, t) = crate::tone::place(y, h, by);
+                let line = |i: usize| fit.weights[a * w + i] + t * (fit.weights[b * w + i] - fit.weights[a * w + i]);
+                let want: Vec<f32> = (0..pw).map(|x| crate::tone::place(x, w, by)).map(|(l, r, s)| line(l) + s * (line(r) - line(l))).collect();
+                for level in simd::available() {
+                    for x0 in [0, 1, pw / 3, pw / 2] {
+                        let mut out = vec![9.0; pw - x0];
+                        let (l, r) = fit.row(level, x0, y, &mut out);
+                        assert_eq!(out, want[x0..], "{level}, by {by}, row {y} from {x0}");
+                        assert!(out.iter().enumerate().all(|(x, v)| (l..r).contains(&x) || *v == 0.0));
+                    }
+                }
             }
         }
     }

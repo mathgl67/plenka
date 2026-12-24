@@ -226,7 +226,9 @@ Five crates (Cargo workspace):
   bounded: `MAX_ZONES`, `MAX_POINTS`): a `Shape` (gradient, circle, brush),
   strokes that add or erase (weight by the distance to the path, `invert`
   only the shape's: `turned_over` for the whole mask) and settings, their
-  weights summed in stops row by row (no plane per mask); shapes adapted from
+  weights summed in stops row by row (no plane per mask; `Drawn::row` returns
+  the columns outside of which they are 0, the rest is skipped; `cbrt` and
+  `log2` of its own, vectorized); shapes adapted from
   LightCraft (MIT, notice in the file). Places are in mm of the straightened
   scan, before angle, crop and mirror: `Loaded::place` (`Place`, pixels to
   mm) follows every cut (`Place::cut`, as `cut_turned`). `apply_until`, in
