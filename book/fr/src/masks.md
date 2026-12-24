@@ -28,6 +28,8 @@ Partout ailleurs, glisser déplace l'image.
 | **Voir le masque en rouge** (<kbd>O</kbd>) | colorer en rouge la partie de l'image que change le masque choisi ; jamais dans l'export |
 | l'œil | voir l'image sans ce masque |
 | **Inverser** | agir partout sauf sur la forme |
+| **Suivre les contours** | s'arrêter aux contours de l'image, [voir plus bas](#suivre-les-contours) |
+| **Grain et netteté** | adoucir le grain ou accentuer la netteté ici plus qu'ailleurs (sous 0, moins) ; à juger à 100 % (<kbd>1</kbd>) |
 | double-clic sur un curseur | retour à sa valeur par défaut |
 | <kbd>Suppr</kbd> | supprimer le masque choisi |
 | <kbd>Ctrl+Z</kbd> | annuler le dernier geste |
@@ -58,6 +60,19 @@ et il se cache pendant qu'un curseur bouge.
 **Pinceau mm**, **Bord doux** et **Opacité** valent pour les traits suivants ;
 ceux déjà peints restent comme ils sont. Repasser sur un trait ne le renforce
 pas.
+
+## Suivre les contours
+
+Cochez **Suivre les contours** et le masque s'arrête aux limites qu'il
+rencontre dans l'image : peignez un ciel grossièrement, en débordant un peu sur
+les toits et les arbres, et ceux-ci restent comme ils étaient. Le rouge montre
+le résultat.
+
+Il faut une nette différence de luminosité entre les deux côtés, et la
+recherche ne se fait que près du bord du masque : ce qui est bien à l'intérieur
+y reste. Là où il n'y a pas de limite, au milieu d'un ciel uni, le bord du
+masque devient plus doux. L'exposition et les autres réglages ne déplacent pas
+le masque.
 
 ## Le même masque sur d'autres vues
 
@@ -100,7 +115,8 @@ toute taille d'export. La vue Négatif (<kbd>N</kbd>) montre le scan ainsi.
 | `brush` | rien que ses traits de pinceau |
 
 `feather=0..1` règle la douceur du bord d'un cercle (0.5), et `invert`
-retourne la forme : dehors au lieu de dedans.
+retourne la forme : dehors au lieu de dedans. `follow` ajuste le masque
+aux contours de l'image.
 
 Des **traits de pinceau** complètent n'importe quelle forme, ou la gomment :
 `paint=` ou `erase=`, puis le diamètre du pinceau en mm, sa douceur et son
@@ -122,6 +138,7 @@ Repasser sur un trait ne le renforce pas.
 | `clarity=-1..1` | la matière ressort (nuages, écorce), ou s'adoucit sous 0 |
 | `saturation=-1..1` | en couleur seulement |
 | `balance=r,g,b` | en couleur seulement, en diaphs : `0.1,0,-0.1` réchauffe |
+| `grain=-1..1`, `sharpen=-1..1` | ajoutés au [`--grain` et au `--sharpen`](converting.md) de la vue : grain plus doux, plus de netteté, ou moins |
 | `amount=0..1` | la part de tout cela qui est appliquée (1) |
 | `off` | le masque est gardé, mais pas appliqué |
 

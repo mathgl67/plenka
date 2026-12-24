@@ -13,6 +13,9 @@
 //! nor mirrored: a mask stays on what it was drawn on whatever the crop,
 //! and at any size of render ([`Place`]).
 //!
+//! A mask may follow the picture's edges ([`Fit`]): its weights are then
+//! made from the scan itself, at one size whatever the render's.
+//!
 //! The shapes and their fall-off are adapted from LightCraft
 //! (`crates/pipeline/src/masks.rs`), under its MIT license:
 //!
@@ -60,6 +63,14 @@ const SMALL_MM: f64 = 0.01;
 const MIN_FEATHER: f64 = 0.01;
 /// Rows worked out together: the strokes far from them are left out once.
 const BAND: usize = 32;
+/// A mask that follows the edges is worked out on the picture reduced by a
+/// whole number, to this long edge at most: a preview and the full size see
+/// the same edges, the grain averaged out.
+const FIT_EDGE: usize = 2048;
+/// How far it looks for an edge, as a share of the picture's long edge.
+const FIT_REACH: f64 = 1.0 / 60.0;
+/// The densities taken as one surface (their standard deviation, squared).
+const FIT_EPS: f32 = 0.06 * 0.06;
 
 /// Where a mask acts, before its strokes. Lengths in mm.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -97,6 +108,8 @@ pub struct Zone {
     /// ([`Zone::turned_over`] for the whole mask).
     pub invert: bool,
     pub strokes: Vec<Stroke>,
+    /// Its weights drawn to the picture's edges ([`Fit`]).
+    pub follow: bool,
     /// Kept, not applied.
     pub off: bool,
     /// 0..1, of all that follows.
@@ -111,23 +124,48 @@ pub struct Zone {
     pub saturation: f32,
     /// Stops for r, g, b, color only.
     pub balance: [f32; 3],
+    /// -1..1, added to `--grain`: the grain softened, or left.
+    pub grain: f32,
+    /// -1..1, added to `--sharpen`.
+    pub sharpen: f32,
 }
 
 impl Zone {
     /// A mask of this shape that changes nothing yet.
     pub fn new(shape: Shape) -> Zone {
-        Zone { shape, invert: false, strokes: Vec::new(), off: false, amount: 1.0, exposure: 0.0, contrast: 0.0, clarity: 0.0, saturation: 0.0, balance: [0.0; 3] }
+        Zone { shape, invert: false, strokes: Vec::new(), follow: false, off: false, amount: 1.0, exposure: 0.0, contrast: 0.0, clarity: 0.0, saturation: 0.0, balance: [0.0; 3], grain: 0.0, sharpen: 0.0 }
     }
 
     /// Whether it has settings: it would change the picture if on.
     pub fn is_set(&self) -> bool {
-        [self.exposure, self.contrast, self.clarity, self.saturation].iter().chain(&self.balance).any(|&v| v != 0.0)
+        [self.exposure, self.contrast, self.clarity, self.saturation, self.grain, self.sharpen].iter().chain(&self.balance).any(|&v| v != 0.0)
     }
 
     /// Whether it changes a picture, in color or not.
     pub fn acts(&self, color: bool) -> bool {
-        let tone = self.exposure != 0.0 || self.contrast != 0.0 || self.clarity != 0.0;
-        !self.off && self.amount > 0.0 && (tone || (color && self.is_set()))
+        let gray = Zone { saturation: 0.0, balance: [0.0; 3], ..self.settings() };
+        !self.off && self.amount > 0.0 && if color { self.is_set() } else { gray.is_set() }
+    }
+
+    /// Its settings alone, on no shape.
+    fn settings(&self) -> Zone {
+        let Zone { off, amount, exposure, contrast, clarity, saturation, balance, grain, sharpen, .. } = *self;
+        Zone { off, amount, exposure, contrast, clarity, saturation, balance, grain, sharpen, ..Zone::new(Shape::Brush) }
+    }
+
+    /// Where it acts alone, without its settings.
+    pub fn area(&self) -> Zone {
+        Zone { invert: self.invert, follow: self.follow, strokes: self.strokes.clone(), ..Zone::new(self.shape) }
+    }
+
+    /// The mask without what comes after the tone (grain, sharpening).
+    pub fn tone(&self) -> Zone {
+        Zone { grain: 0.0, sharpen: 0.0, ..self.clone() }
+    }
+
+    /// The mask with its grain and sharpening alone.
+    pub fn detail(&self) -> Zone {
+        Zone { off: self.off, amount: self.amount, grain: self.grain, sharpen: self.sharpen, ..self.area() }
     }
 
     /// The mask that acts where this one does not: its shape inside out,
@@ -168,7 +206,8 @@ impl Zone {
     ///
     /// - `gradient:x0,y0,x1,y1`, `circle:x,y,rx,ry[,angle]` or `brush`, mm;
     /// - `exposure`, `contrast`, `clarity`, `saturation`, `balance=r,g,b`,
-    ///   `amount`, `feather` (a circle's), `invert`, `off`;
+    ///   `grain`, `sharpen`, `amount`, `feather` (a circle's), `invert`,
+    ///   `follow`, `off`;
     /// - `paint=SIZE,FEATHER,OPACITY:x,y x,y …` or `erase=…`, strokes in
     ///   their order.
     pub fn parse(s: &str) -> Result<Zone, String> {
@@ -207,6 +246,8 @@ impl Zone {
                 ("contrast", _) => z.contrast = within(-1.0, 1.0)?,
                 ("clarity", _) => z.clarity = within(-1.0, 1.0)?,
                 ("saturation", _) => z.saturation = within(-1.0, 1.0)?,
+                ("grain", _) => z.grain = within(-1.0, 1.0)?,
+                ("sharpen", _) => z.sharpen = within(-1.0, 1.0)?,
                 ("amount", _) => z.amount = within(0.0, 1.0)?,
                 ("feather", _) => match &mut z.shape {
                     Shape::Circle { feather, .. } => *feather = value.and_then(|v| v.parse().ok()).filter(|v| (0.0..=1.0).contains(v)).ok_or("feather: expected a number from 0 to 1")?,
@@ -217,13 +258,14 @@ impl Zone {
                     z.balance = b.try_into().ok().filter(|_| v.split(',').count() == 3).ok_or(format!("balance: expected r,g,b in stops, at most {MAX_STOPS}"))?;
                 }
                 ("invert", None) => z.invert = true,
+                ("follow", None) => z.follow = true,
                 ("off", None) => z.off = true,
                 ("paint" | "erase", Some(v)) => {
                     let stroke = stroke(name == "erase", v, MAX_POINTS - points)?;
                     points += stroke.points.len();
                     z.strokes.push(stroke);
                 }
-                _ => return Err(format!("{}: not a mask's setting (exposure, contrast, clarity, saturation, balance, amount, feather, invert, off, paint, erase)", name.chars().take(40).collect::<String>())),
+                _ => return Err(format!("{}: not a mask's setting (exposure, contrast, clarity, saturation, balance, grain, sharpen, amount, feather, invert, follow, off, paint, erase)", name.chars().take(40).collect::<String>())),
             }
         }
         Ok(z)
@@ -245,12 +287,12 @@ impl Zone {
         {
             s += &format!(";feather={feather}");
         }
-        for (name, on) in [("invert", self.invert), ("off", self.off)] {
+        for (name, on) in [("invert", self.invert), ("follow", self.follow), ("off", self.off)] {
             if on {
                 s += &format!(";{name}");
             }
         }
-        for (name, v, default) in [("amount", self.amount, 1.0), ("exposure", self.exposure, 0.0), ("contrast", self.contrast, 0.0), ("clarity", self.clarity, 0.0), ("saturation", self.saturation, 0.0)] {
+        for (name, v, default) in [("amount", self.amount, 1.0), ("exposure", self.exposure, 0.0), ("contrast", self.contrast, 0.0), ("clarity", self.clarity, 0.0), ("saturation", self.saturation, 0.0), ("grain", self.grain, 0.0), ("sharpen", self.sharpen, 0.0)] {
             if v != default {
                 s += &format!(";{name}={v}");
             }
@@ -267,13 +309,116 @@ impl Zone {
     }
 
     /// Its weights (its amount left out) in the part `r` of a picture at
+    /// `place`: what the whole picture's are there, exactly. As drawn: not
+    /// what they are once it follows the edges ([`Laid::weights`]).
+    pub fn weights(&self, place: &Place, r: Rect) -> Vec<f32> {
+        Laid::from(self).weights(place, r)
+    }
+}
+
+/// The weights of a mask that follows the picture's edges: those drawn,
+/// passed through a guided filter by the scan's densities. Of a whole
+/// picture, at a reduced size ([`FIT_EDGE`]), read between its samples: a
+/// part has the whole picture's.
+pub struct Fit {
+    w: usize,
+    h: usize,
+    /// Pixels of the picture per sample.
+    by: usize,
+    /// Of the reduced picture.
+    place: Place,
+    weights: Vec<f32>,
+}
+
+impl Fit {
+    /// Of `zone` on a scan's linear `planes` (`w` x `h`), at `place`. The
+    /// scan, not the positive: no setting moves the mask.
+    pub fn until(zone: &Zone, planes: &[Vec<f32>], w: usize, h: usize, place: &Place, stop: Stop) -> Result<Fit, Stopped> {
+        let by = w.max(h).div_ceil(FIT_EDGE).max(1);
+        let small: Vec<(Vec<f32>, usize, usize)> = planes.iter().map(|p| crate::tone::reduce(p, w, h, by)).collect();
+        stop.check()?;
+        let (rw, rh) = (w.div_ceil(by), h.div_ceil(by));
+        let k = by as f64;
+        let place = Place { origin: place.origin, dx: (place.dx.0 * k, place.dx.1 * k), dy: (place.dy.0 * k, place.dy.1 * k) };
+        // The layers' densities, one like the other.
+        let n = small.len().max(1) as f32;
+        let guide: Vec<f32> = (0..rw * rh).into_par_iter().map(|i| small.iter().map(|p| p.0[i].max(1e-4).log10()).sum::<f32>() / n).collect();
+        let drawn = zone.weights(&place, Rect { x: 0, y: 0, width: rw, height: rh });
+        let reach = ((rw.max(rh) as f64 * FIT_REACH).round() as usize).max(1);
+        let mut weights = crate::filter::guided_until(&guide, &drawn, rw, rh, reach, FIT_EPS, stop)?;
+        weights.par_iter_mut().for_each(|v| *v = v.clamp(0.0, 1.0));
+        Ok(Fit { w: rw, h: rh, by, place, weights })
+    }
+
+    /// The weights of the picture's row `y` from column `x0` on.
+    fn row(&self, x0: usize, y: usize, out: &mut [f32]) {
+        let (a, b, t) = crate::tone::place(y, self.h, self.by);
+        let (a, b) = (&self.weights[a * self.w..][..self.w], &self.weights[b * self.w..][..self.w]);
+        for (i, o) in out.iter_mut().enumerate() {
+            let (l, r, s) = crate::tone::place(x0 + i, self.w, self.by);
+            let (p, q) = (a[l] + t * (b[l] - a[l]), a[r] + t * (b[r] - a[r]));
+            *o = p + s * (q - p);
+        }
+    }
+
+    /// The weights of a picture of `w` x `h` pixels at `place`, however
+    /// turned (for the screen).
+    pub fn seen(&self, place: &Place, w: usize, h: usize) -> Vec<f32> {
+        (0..w * h)
+            .into_par_iter()
+            .map(|i| {
+                let (x, y) = self.place.pixel(place.at((i % w) as f64 + 0.5, (i / w) as f64 + 0.5));
+                let at = |v: f64, n: usize| {
+                    let v = (v - 0.5).clamp(0.0, (n - 1) as f64);
+                    (v as usize, (v as usize + 1).min(n - 1), v.fract() as f32)
+                };
+                let ((l, r, s), (a, b, t)) = (at(x, self.w), at(y, self.h));
+                let v = |x: usize, y: usize| self.weights[y * self.w + x];
+                let (p, q) = (v(l, a) + t * (v(l, b) - v(l, a)), v(r, a) + t * (v(r, b) - v(r, a)));
+                p + s * (q - p)
+            })
+            .collect()
+    }
+}
+
+/// A mask to apply, with its weights when it follows the edges.
+#[derive(Clone, Copy)]
+pub struct Laid<'a> {
+    pub zone: &'a Zone,
+    pub fit: Option<&'a Fit>,
+}
+
+impl<'a> From<&'a Zone> for Laid<'a> {
+    fn from(zone: &'a Zone) -> Laid<'a> {
+        Laid { zone, fit: None }
+    }
+}
+
+/// `base` and what the masks add to it (`of` each, by its weights) in the
+/// part `r` of a picture at `place`.
+pub fn strengths(zones: &[Laid], place: &Place, r: Rect, base: f32, of: impl Fn(&Zone) -> f32) -> Vec<f32> {
+    let mut out = vec![base; r.width * r.height];
+    for z in zones.iter().filter(|z| of(z.zone) != 0.0) {
+        let k = z.zone.amount * of(z.zone);
+        out.par_iter_mut().zip(z.weights(place, r)).for_each(|(o, w)| *o += w * k);
+    }
+    out
+}
+
+/// The most [`strengths`] may give.
+pub fn strongest(zones: &[Laid], base: f32, of: impl Fn(&Zone) -> f32) -> f32 {
+    base + zones.iter().map(|z| (z.zone.amount * of(z.zone)).max(0.0)).sum::<f32>()
+}
+
+impl Laid<'_> {
+    /// Its weights (its amount left out) in the part `r` of a picture at
     /// `place`: what the whole picture's are there, exactly.
     pub fn weights(&self, place: &Place, r: Rect) -> Vec<f32> {
         let mut out = vec![0f32; r.width * r.height];
         if out.is_empty() {
             return out;
         }
-        let drawn = Drawn::new(self, place);
+        let drawn = Drawn::new(*self, place);
         out.par_chunks_mut(r.width * BAND).enumerate().for_each(|(i, band)| {
             let y0 = r.y + i * BAND;
             let near = drawn.near(y0, y0 + BAND);
@@ -415,12 +560,17 @@ struct Segment {
 /// A mask on a picture, ready to be drawn row by row.
 struct Drawn<'a> {
     zone: &'a Zone,
+    fit: Option<&'a Fit>,
     place: Place,
     strokes: Vec<Vec<Segment>>,
 }
 
 impl<'a> Drawn<'a> {
-    fn new(zone: &'a Zone, place: &Place) -> Drawn<'a> {
+    fn new(Laid { zone, fit }: Laid<'a>, place: &Place) -> Drawn<'a> {
+        if fit.is_some() {
+            // Its strokes are in its weights.
+            return Drawn { zone, fit, place: *place, strokes: Vec::new() };
+        }
         let (bx, by) = place.back();
         let strokes = zone
             .strokes
@@ -441,7 +591,7 @@ impl<'a> Drawn<'a> {
                 }
             })
             .collect();
-        Drawn { zone, place: *place, strokes }
+        Drawn { zone, fit, place: *place, strokes }
     }
 
     /// The pieces of each stroke that reach rows `y0` to `y1`.
@@ -451,6 +601,9 @@ impl<'a> Drawn<'a> {
 
     /// The weights of row `y` from column `x0` on; `d2` is as long as `out`.
     fn row(&self, level: Level, near: &[Vec<&Segment>], x0: usize, y: usize, out: &mut [f32], d2: &mut [f32]) {
+        if let Some(fit) = self.fit {
+            return fit.row(x0, y, out);
+        }
         // Worked out from the picture's first column whatever `x0`: a part
         // has the whole picture's weights.
         let start = self.place.at(0.5, y as f64 + 0.5);
@@ -597,20 +750,22 @@ struct Sums {
 /// wide) at `place`: exposure, balance and clarity (from `texture`, the
 /// picture's [`ClarityMap`]) in stops, then the contrast about `key` on the
 /// luminance, then the saturation. Where no mask reaches, the values stay
-/// to the last bit. Given up once `stop` says so, the planes then half done.
-pub fn apply_until(planes: &mut [Vec<f32>], w: usize, place: &Place, zones: &[&Zone], texture: Option<&ClarityMap>, key: f32, stop: Stop) -> Result<(), Stopped> {
+/// to the last bit. Their grain and sharpening are for the steps that
+/// follow ([`strengths`]). Given up once `stop` says so, the planes then half done.
+pub fn apply_until(planes: &mut [Vec<f32>], w: usize, place: &Place, zones: &[Laid], texture: Option<&ClarityMap>, key: f32, stop: Stop) -> Result<(), Stopped> {
     apply_at(simd::level(), planes, w, place, zones, texture, key, stop)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn apply_at(level: Level, planes: &mut [Vec<f32>], w: usize, place: &Place, zones: &[&Zone], texture: Option<&ClarityMap>, key: f32, stop: Stop) -> Result<(), Stopped> {
+fn apply_at(level: Level, planes: &mut [Vec<f32>], w: usize, place: &Place, zones: &[Laid], texture: Option<&ClarityMap>, key: f32, stop: Stop) -> Result<(), Stopped> {
     let color = planes.len() == 3;
-    let zones: Vec<&&Zone> = zones.iter().filter(|z| z.acts(color)).collect();
+    let zones: Vec<Laid> = zones.iter().filter(|z| z.zone.acts(color)).copied().collect();
     if zones.is_empty() || w == 0 {
         return Ok(());
     }
     let channels = planes.len();
-    let drawn: Vec<Drawn> = zones.iter().map(|z| Drawn::new(z, place)).collect();
+    let drawn: Vec<Drawn> = zones.iter().map(|z| Drawn::new(*z, place)).collect();
+    let zones: Vec<&Zone> = zones.iter().map(|z| z.zone).collect();
     let (contrasts, saturates) = (zones.iter().any(|z| z.contrast != 0.0), color && zones.iter().any(|z| z.saturation != 0.0));
     let texture = texture.filter(|_| zones.iter().any(|z| z.clarity != 0.0));
     let zero = || vec![0f32; w];
@@ -691,7 +846,7 @@ fn colors_row(row: &mut [&mut [f32]], contrast: &[f32], saturation: &[f32], key:
 mod tests {
     use super::*;
 
-    const ALL: &str = "circle:12.5,8,4,2.5,30;feather=0.3;invert;off;amount=0.8;exposure=-0.7;contrast=0.2;clarity=-0.4;saturation=0.1;balance=0.1,0,-0.1;paint=2,0.5,1:1,1 2.25,3.1;erase=0.5,0,0.4:7,7";
+    const ALL: &str = "circle:12.5,8,4,2.5,30;feather=0.3;invert;off;amount=0.8;exposure=-0.7;contrast=0.2;clarity=-0.4;saturation=0.1;grain=0.6;sharpen=-0.3;balance=0.1,0,-0.1;paint=2,0.5,1:1,1 2.25,3.1;erase=0.5,0,0.4:7,7";
 
     fn whole(w: usize, h: usize) -> Rect {
         Rect { x: 0, y: 0, width: w, height: h }
@@ -719,7 +874,7 @@ mod tests {
 
     #[test]
     fn a_text_read_and_written_back() {
-        for s in [ALL, "brush", "gradient:3,2,3,14;exposure=-0.8", "circle:1,2,3,3", "brush;paint=3,0.5,1:4,5"] {
+        for s in [ALL, "brush", "gradient:3,2,3,14;exposure=-0.8", "circle:1,2,3,3", "brush;follow;paint=3,0.5,1:4,5"] {
             let z = Zone::parse(s).unwrap();
             assert_eq!(z.text(), s);
             assert_eq!(Zone::parse(&z.text()).unwrap(), z);
@@ -735,7 +890,7 @@ mod tests {
         for s in [
             "", "square:1,2,3,4", "brush:1", "gradient:1,2,3", "gradient:1,2,1,2", "gradient:1,2,nan,4", "gradient:1,2,inf,4", "gradient:1,2,1e9,4", "circle:1,2,0,3", "circle:1,2,-3,3", "circle:1,2,3,3,4,5",
             "brush;exposure", "brush;exposure=9", "brush;exposure=nan", "brush;contrast=2", "brush;amount=-1", "brush;feather=0.5", "circle:1,2,3,3;feather=2", "brush;balance=1,2", "brush;balance=1,x,2,3", "brush;invert=1",
-            "brush;exposure=1;exposure=1", "brush;grow=1", "brush;paint=1,0,1", "brush;paint=1,0,1:", "brush;paint=0,0,1:1,1", "brush;paint=1,2,1:1,1", "brush;paint=1,0,1:1", "brush;paint=1,0:1,1", &far,
+            "brush;exposure=1;exposure=1", "brush;grow=1", "brush;follow=1", "brush;grain=2", "brush;sharpen=x", "brush;paint=1,0,1", "brush;paint=1,0,1:", "brush;paint=0,0,1:1,1", "brush;paint=1,2,1:1,1", "brush;paint=1,0,1:1", "brush;paint=1,0:1,1", &far,
         ] {
             assert!(Zone::parse(s).is_err(), "{:.40}", s);
         }
@@ -859,7 +1014,7 @@ mod tests {
             let map = crate::tone::clarity_map_until(&picture(1, w, h)[0], w, h, 0.18, Stop::NEVER).unwrap();
             let run = |level| {
                 let mut p = picture(channels, w, h);
-                apply_at(level, &mut p, w, &place, &zones.iter().collect::<Vec<_>>(), map.as_ref(), 0.18, Stop::NEVER).unwrap();
+                apply_at(level, &mut p, w, &place, &zones.iter().map(Laid::from).collect::<Vec<_>>(), map.as_ref(), 0.18, Stop::NEVER).unwrap();
                 p
             };
             let want = run(Level::SCALAR);
@@ -878,7 +1033,7 @@ mod tests {
             let zones: Vec<Zone> = zones.iter().map(|s| Zone::parse(s).unwrap()).collect();
             let mut p = picture(channels, w, h);
             let map = crate::tone::clarity_map_until(&p[0], w, h, 0.18, Stop::NEVER).unwrap();
-            apply_until(&mut p, w, &place, &zones.iter().collect::<Vec<_>>(), map.as_ref(), 0.18, Stop::NEVER).unwrap();
+            apply_until(&mut p, w, &place, &zones.iter().map(Laid::from).collect::<Vec<_>>(), map.as_ref(), 0.18, Stop::NEVER).unwrap();
             p
         };
         let (inside, outside) = (20 * w + 30, 2 * w + 2);
@@ -915,6 +1070,63 @@ mod tests {
         }
     }
 
+    /// Following the edges, a mask drawn over a limit of the picture stops
+    /// there; far from it nothing changes; a part, a preview and the screen
+    /// have the whole's weights.
+    #[test]
+    fn a_mask_follows_the_edges() {
+        // 36 x 24 mm: dense left of a slanted limit, clear right of it, with grain.
+        let of = |w: usize, h: usize| {
+            let place = Place::of_scan((w, h), w as f64 * 25.4 / 36.0, (w, h));
+            let p: Vec<f32> = (0..w * h).map(|i| {
+                let (x, y) = place.at((i % w) as f64 + 0.5, (i / w) as f64 + 0.5);
+                (if x < 15.0 + 0.2 * y { 0.05 } else { 0.4 }) * (1.0 + 0.1 * (((i * 7919) % 97) as f32 / 48.0 - 1.0))
+            }).collect();
+            (place, p)
+        };
+        // Brushed along the limit, a millimetre over it.
+        let z = Zone::parse("brush;follow;paint=7,0.3,1:12.6,1 17,23").unwrap();
+        let (w, h) = (3600, 2400);
+        let (place, p) = of(w, h);
+        let fit = Fit::until(&z, std::slice::from_ref(&p), w, h, &place, Stop::NEVER).unwrap();
+        let laid = Laid { zone: &z, fit: Some(&fit) };
+        let all = laid.weights(&place, whole(w, h));
+        let drawn = z.weights(&place, whole(w, h));
+        let at = |v: &[f32], x: f64, y: f64| v[(y * 100.0) as usize * w + (x * 100.0) as usize];
+        // The limit is at 17.4 mm in the middle.
+        assert!(at(&drawn, 17.1, 12.0) > 0.4 && at(&drawn, 17.7, 12.0) > 0.1, "{} {}", at(&drawn, 17.1, 12.0), at(&drawn, 17.7, 12.0));
+        let step = |v: &[f32]| at(v, 17.2, 12.0) - at(v, 17.6, 12.0);
+        assert!(step(&all) > 1.8 * step(&drawn), "{} then {}", step(&drawn), step(&all));
+        assert_eq!((at(&all, 30.0, 12.0), at(&all, 3.0, 12.0)), (0.0, 0.0));
+        assert!(at(&all, 14.5, 12.0) > 0.95);
+        let r = Rect { x: 1501, y: 803, width: 333, height: 71 };
+        assert!(laid.weights(&place, r) == crate::crop::crop_plane(&all, w, r));
+        // A preview's.
+        let (sw, sh) = (900, 600);
+        let (sp, small) = of(sw, sh);
+        let preview = Fit::until(&z, &[small], sw, sh, &sp, Stop::NEVER).unwrap();
+        let got = Laid { zone: &z, fit: Some(&preview) }.weights(&sp, whole(sw, sh));
+        let off = (0..sw * sh).map(|i| (got[i] - all[(i / sw * 4 + 2) * w + i % sw * 4 + 2]).abs()).collect::<Vec<_>>();
+        assert!(off.iter().sum::<f32>() / (off.len() as f32) < 0.005 && crate::filter::percentile(&off, 0.99) < 0.12, "{} {}", off.iter().sum::<f32>() / off.len() as f32, crate::filter::percentile(&off, 0.99));
+        // On the screen, turned half around.
+        let turned = Place { origin: sp.at(sw as f64, sh as f64), dx: (-sp.dx.0, 0.0), dy: (0.0, -sp.dy.1) };
+        let seen = preview.seen(&turned, sw, sh);
+        assert!(seen.iter().rev().zip(&got).all(|(a, b)| (a - b).abs() < 1e-4));
+    }
+
+    /// The grain and the sharpening of the masks, over the frame's.
+    #[test]
+    fn strengths_add_up() {
+        let (w, h) = (60, 40);
+        let place = Place::of_scan((w, h), 25.4, (w, h));
+        let zones = [Zone::parse("circle:30,20,10,10;feather=0.2;grain=0.6;amount=0.5").unwrap(), Zone::parse("circle:30,20,10,10;feather=0.2;grain=-0.1;sharpen=1").unwrap()];
+        let laid: Vec<Laid> = zones.iter().map(Laid::from).collect();
+        let v = strengths(&laid, &place, whole(w, h), 0.2, |z| z.grain);
+        assert!((v[20 * w + 30] - 0.4).abs() < 1e-6 && v[2 * w + 2] == 0.2);
+        assert!((strongest(&laid, 0.2, |z| z.grain) - 0.5).abs() < 1e-6);
+        assert!(zones[1].acts(false) && !zones[1].tone().acts(true) && zones[1].detail().acts(false));
+    }
+
     /// Clarity brings a texture out as `--clarity` does, and smooths it
     /// below 0.
     #[test]
@@ -928,7 +1140,7 @@ mod tests {
             let mut z = Zone::parse("circle:20,15,8,8").unwrap();
             z.clarity = clarity;
             let mut q = [p.clone()];
-            apply_until(&mut q, w, &place, &[&z], map.as_ref(), 0.18, Stop::NEVER).unwrap();
+            apply_until(&mut q, w, &place, &[(&z).into()], map.as_ref(), 0.18, Stop::NEVER).unwrap();
             let row = &q[0][150 * w + 184..150 * w + 216];
             row.iter().copied().fold(0.0, f32::max) - row.iter().copied().fold(1.0, f32::min)
         };
@@ -936,7 +1148,7 @@ mod tests {
         assert!(soft < 0.7 * was && clear > 1.3 * was, "{soft} {was} {clear}");
         let whole = crate::tone::clarity_gain(&p, w, h, 0.18, 1.0);
         let mut q = [p.clone()];
-        apply_until(&mut q, w, &place, &[&Zone { clarity: 1.0, ..Zone::parse("brush;invert").unwrap() }], map.as_ref(), 0.18, Stop::NEVER).unwrap();
+        apply_until(&mut q, w, &place, &[(&Zone { clarity: 1.0, ..Zone::parse("brush;invert").unwrap() }).into()], map.as_ref(), 0.18, Stop::NEVER).unwrap();
         assert!(q[0].iter().zip(p.iter().zip(&whole)).all(|(a, (v, g))| (a / (v * g) - 1.0).abs() < 1e-4));
     }
 
@@ -957,7 +1169,7 @@ mod tests {
         for (name, z) in [("gradient", &gradient), ("everything", &all), ("200 strokes", &many)] {
             let mut p = picture(3, w, h);
             let t = std::time::Instant::now();
-            apply_until(&mut p, w, &place, &[z], None, 0.18, Stop::NEVER).unwrap();
+            apply_until(&mut p, w, &place, &[z.into()], None, 0.18, Stop::NEVER).unwrap();
             println!("{name}: {} ms", t.elapsed().as_millis());
         }
     }

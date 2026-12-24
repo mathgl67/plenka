@@ -397,3 +397,25 @@ fn the_area_shows_under_the_brush() {
     assert!(!h.state().view.zones.tinted);
     settle(&mut h);
 }
+
+/// Grain, sharpness and the edges followed: from the panel to the frame's
+/// mask, the red then made from the picture.
+#[test]
+fn a_mask_follows_the_edges_from_the_panel() {
+    let (_d, mut h) = masking("mask-follow");
+    h.state_mut().set(Some(2), "zone", Some(toml::Value::Array(vec!["circle:1.5,1,0.5,0.4;grain=0.5;sharpen=-0.5".into()])));
+    h.state_mut().changed(Some(1));
+    h.state_mut().view.zones.chosen = Some(0);
+    h.state_mut().view.zones.tint = true;
+    settle(&mut h);
+    // Its settings open the group.
+    assert!(h.query_all_by_label("Sharpen").next().is_some());
+    h.get_by_label("Follow the edges").click();
+    settle(&mut h);
+    assert!(own(&h, 2)[0].follow && h.state().view.zones.tinted && h.state().resolved.is_ok());
+    assert!(h.state().view.detail.is_some() && h.state().view.failed.is_none());
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(2);
+    assert!(!own(&h, 2)[0].follow && own(&h, 2)[0].grain == 0.5);
+    settle(&mut h);
+}

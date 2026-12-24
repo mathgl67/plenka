@@ -27,6 +27,8 @@ a gradient's two ends. A drag anywhere else moves the image.
 | **See the mask in red** (<kbd>O</kbd>) | color in red the part of the picture the chosen mask changes; never in the export |
 | the eye | see the picture without this mask |
 | **Invert** | act everywhere but on the shape |
+| **Follow the edges** | stop at the picture's own edges, [see below](#follow-the-edges) |
+| **Grain and sharpness** | soften the grain or sharpen here more than elsewhere (below 0, less); judge it at 100% (<kbd>1</kbd>) |
 | double-click a slider | back to its default |
 | <kbd>Delete</kbd> | delete the chosen mask |
 | <kbd>Ctrl+Z</kbd> | undo the last gesture |
@@ -56,6 +58,17 @@ hides while a slider moves.
 **Brush mm**, **Brush edge** and **Brush opacity** are for the next strokes;
 those already painted stay as they are. Going over a stroke again does not
 make it stronger.
+
+## Follow the edges
+
+Tick **Follow the edges** and the mask stops at the limits it meets in the
+picture: paint a sky roughly, going a little over the roofs and the trees, and
+they stay as they were. The red shows the result.
+
+It needs a clear difference of brightness between the two sides, and only
+looks near the mask's own edge: what is well inside stays inside. Where there
+is no limit, in the middle of a plain sky, the mask's edge gets softer. The
+exposure and the other settings do not move the mask.
 
 ## The same mask on other frames
 
@@ -97,7 +110,7 @@ Negative view (<kbd>N</kbd>) shows the scan that way.
 | `brush` | nothing but its strokes |
 
 `feather=0..1` sets how soft a circle's edge is (0.5), and `invert` turns the
-shape inside out.
+shape inside out. `follow` draws the mask to the picture's edges.
 
 **Strokes** add to any shape, or erase it: `paint=` or `erase=`, then the
 brush's diameter in mm, its softness and its opacity (0 to 1), then the
@@ -118,6 +131,7 @@ Going over a stroke again does not make it stronger.
 | `clarity=-1..1` | texture brought out (clouds, bark), or smoothed below 0 |
 | `saturation=-1..1` | color only |
 | `balance=r,g,b` | color only, in stops: `0.1,0,-0.1` warms |
+| `grain=-1..1`, `sharpen=-1..1` | added to the frame's [`--grain` and `--sharpen`](converting.md): softer grain, more sharpness, or less of them |
 | `amount=0..1` | how much of all this is applied (1) |
 | `off` | the mask kept, but not applied |
 

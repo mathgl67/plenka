@@ -584,7 +584,7 @@ fn the_stage_cache_renders_what_a_render_does() {
         // Each change, and the step the render starts from after it.
         let mask = "circle:1.5,1,0.8,0.8;exposure=-1;clarity=0.5;contrast=0.3";
         let moved = "circle:1,1,0.8,0.8;exposure=-1;clarity=0.5;contrast=0.3";
-        let steps: [(&[&str], Option<usize>); 14] = [
+        let steps: [(&[&str], Option<usize>); 20] = [
             (&[], None),
             (&[], Some(GRAINED)),
             (&["--sharpen", "1"], Some(GRAINED)),
@@ -599,6 +599,13 @@ fn the_stage_cache_renders_what_a_render_does() {
             (&["--deblur", "4", "--zone", mask], Some(LOCAL)),
             (&["--deblur", "4", "--zone", moved], Some(LOCAL)),
             (&["--deblur", "4", "--zone", moved, "--exposure", "0.5"], Some(DEBLURRED)),
+            // What a mask does after the tone leaves the tone's step.
+            (&["--deblur", "4"], Some(DEBLURRED)),
+            (&["--deblur", "4", "--zone", "circle:1.5,1,0.8,0.8;grain=0.5"], Some(ENCODED)),
+            (&["--deblur", "4", "--zone", "circle:1.5,1,0.8,0.8;grain=0.5;sharpen=1"], Some(GRAINED)),
+            (&["--deblur", "4", "--zone", "circle:1.5,1,0.8,0.8;follow;grain=0.5;sharpen=1"], Some(ENCODED)),
+            (&["--deblur", "4", "--zone", "circle:1.5,1,0.8,0.8;follow;grain=0.5;sharpen=-1"], Some(GRAINED)),
+            (&["--deblur", "4", "--zone", "circle:1.5,1,0.8,0.8;follow;exposure=1;grain=0.5"], Some(LOCAL)),
         ];
         for (more, from) in steps {
             // A flag given again replaces the base's.
@@ -741,14 +748,17 @@ fn a_part_renders_as_the_whole_frame_does() {
     use plenka_filmscan::frames::Rect;
     let d = tmp_dir("parts");
     let (w, h) = (260u32, 170u32);
-    for channels in [3, 1] {
+    // The frame's settings, then the masks' alone.
+    let by_frame = ["--grain", "0.6", "--color-noise", "0.5", "--sharpen", "0.8", "--clarity", "0.3", "--vignette", "-1.5", "--zone", "circle:1.4,0.9,0.6,0.4,20;exposure=1;clarity=-0.6"];
+    let by_masks = ["--color-noise", "0", "--sharpen", "0", "--zone", "circle:1.4,0.9,0.6,0.4,20;follow;exposure=1;grain=0.7;sharpen=1", "--zone", "gradient:0.5,0,2,1;grain=0.4;sharpen=-0.3"];
+    for (channels, flags) in [(3, &by_frame[..]), (1, &by_frame), (3, &by_masks), (1, &by_masks)] {
         let path = d.join(format!("{channels}.tiff"));
         // Grain: a pseudo-random pattern over the negative.
         let mut img = image16(w, h, channels, |x, y, c| negative(x, y, c, w, ((x * 7919 + y * 104_729 + c as u32 * 31) % 97) as f32 * 0.0015));
         img.resolution = 2400;
         save(&img, &path);
         let f = RollFrame { input: path, ir: None, outputs: Vec::new(), mask: None, args: None };
-        let base = args(&["--grain", "0.6", "--color-noise", "0.5", "--sharpen", "0.8", "--clarity", "0.3", "--vignette", "-1.5", "--zone", "circle:1.4,0.9,0.6,0.4,20;exposure=1;clarity=-0.6"]);
+        let base = args(flags);
         let m = measure_frame(&f, &base, &Stderr).unwrap();
         let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &base, &Stderr).unwrap();
         let mut cache = StageCache::new(1 << 30);
@@ -1952,4 +1962,43 @@ fn groups(mask: &[u8], w: usize, h: usize) -> Vec<Group> {
         all.push((g, b));
     }
     all
+}
+
+/// A mask that follows the edges on a real scan: its weights at full size
+/// and in previews, and the time it takes. `PLENKA_FOLLOW_SCAN` and
+/// `PLENKA_FOLLOW_ZONE` choose others:
+/// `cargo test --release -p plenka-roll following_the_edges_on -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn following_the_edges_on_a_real_scan() {
+    use plenka_filmscan::frames::Rect;
+    use plenka_filmscan::stop::Stop;
+    use plenka_filmscan::zone::{Fit, Laid, Zone};
+    let Some(path) = std::env::var_os("PLENKA_FOLLOW_SCAN") else { return };
+    let z = Zone::parse(&std::env::var("PLENKA_FOLLOW_ZONE").unwrap()).unwrap();
+    let f = RollFrame { input: path.into(), ir: None, outputs: Vec::new(), mask: None, args: None };
+    let a = args(&["--deskew", "none"]);
+    let (m, _) = measure_with_proxy(&f, &a, 800, None, &Stderr).unwrap();
+    let full = load_proxy(&f, &a, None, Some(&m.known()), None, &Stderr).unwrap();
+    let whole = full.frame(None);
+    let (w, h) = (whole.img.width as usize, whole.img.height as usize);
+    let of = |l: &Loaded| {
+        let (w, h) = (l.img.width as usize, l.img.height as usize);
+        let t = std::time::Instant::now();
+        let fit = Fit::until(&z, &l.planes, w, h, &l.place, Stop::NEVER).unwrap();
+        println!("{w} x {h}: {} ms", t.elapsed().as_millis());
+        fit
+    };
+    let fit = of(&whole);
+    let all = Laid { zone: &z, fit: Some(&fit) }.weights(&whole.place, Rect { x: 0, y: 0, width: w, height: h });
+    for edge in [2000, 1400, 800] {
+        let small = full.reduced(edge).frame(None);
+        let (sw, sh) = (small.img.width as usize, small.img.height as usize);
+        // At the places of the full size's pixels.
+        let near = of(&small).seen(&whole.place, w, h);
+        let mut off: Vec<f32> = all.iter().zip(&near).map(|(a, b)| (a - b).abs()).filter(|d| *d > 0.0).collect();
+        off.sort_by(f32::total_cmp);
+        let at = |q: f64| off[((off.len() - 1) as f64 * q) as usize];
+        println!("{sw} x {sh}: off by {:.4} in the middle, {:.3} at 99 %, {:.3} at 99.9 %", at(0.5), at(0.99), at(0.999));
+    }
 }

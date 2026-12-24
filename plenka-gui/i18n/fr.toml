@@ -829,3 +829,8 @@
 "How much the next strokes add or erase; going over a stroke again does not make it stronger" = "Combien les traits suivants ajoutent ou gomment ; repasser sur un trait ne le renforce pas"
 "the picture without the red of the mask" = "l'image sans le rouge du masque"
 "the mask in red while painting" = "masque en rouge pendant qu'on peint"
+"Grain and sharpness" = "Grain et netteté"
+"Softens the grain here more than the frame's own setting does; below 0, less" = "Adoucit ici le grain plus que le réglage de la vue ; sous 0, moins"
+"Sharpens here more than the frame's own setting does; below 0, less" = "Accentue ici la netteté plus que le réglage de la vue ; sous 0, moins"
+"Follow the edges" = "Suivre les contours"
+"The mask stops at the edges of the picture near its own: a roof under a sky, without painting along it" = "Le masque s'arrête aux contours de l'image proches du sien : un toit sous un ciel, sans avoir à le longer au pinceau"

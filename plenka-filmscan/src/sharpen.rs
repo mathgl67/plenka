@@ -10,6 +10,7 @@
 //! threshold (fine grain, scanner noise) is spared: it fades in over twice
 //! the threshold rather than being cut off.
 
+use crate::filter::Strength;
 use crate::simd::{self, versions};
 use crate::stop::{Stop, Stopped};
 use rayon::prelude::*;
@@ -134,7 +135,7 @@ pub(crate) fn blur_with<F: Fn(usize, &[f32], &mut [f32]) + Sync>(v: &[f32], out:
 /// scanned at `dpi`: `amount` (0 = off, 1 = the detail doubled), radius
 /// `radius_um` on the film, detail under `threshold` spared.
 pub fn unsharp(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, amount: f32, radius_um: f32, threshold: f32) {
-    unsharp_until(planes, w, h, dpi, amount, radius_um, threshold, Stop::NEVER).expect("never stopped");
+    unsharp_until(planes, w, h, dpi, Strength::Even(amount), radius_um, threshold, Stop::NEVER).expect("never stopped");
 }
 
 /// How far, in pixels, a value of [`unsharp`] reads around it: a part of a
@@ -153,8 +154,8 @@ fn sigma_of(dpi: f64, radius_um: f32) -> f32 {
 
 /// [`unsharp`], given up once `stop` says so (before and after its blur).
 #[allow(clippy::too_many_arguments)]
-pub fn unsharp_until(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, amount: f32, radius_um: f32, threshold: f32, stop: Stop) -> Result<(), Stopped> {
-    if amount <= 0.0 || planes.is_empty() || w < 3 || h < 3 {
+pub fn unsharp_until(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, amount: Strength, radius_um: f32, threshold: f32, stop: Stop) -> Result<(), Stopped> {
+    if matches!(amount, Strength::Even(a) if a <= 0.0) || planes.is_empty() || w < 3 || h < 3 {
         return Ok(());
     }
     stop.check()?;
@@ -168,11 +169,12 @@ pub fn unsharp_until(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, amou
     let delta: Vec<f32> = lum
         .par_iter()
         .zip(&soft)
-        .map(|(l, s)| {
+        .enumerate()
+        .map(|(i, (l, s))| {
             let d = l - s;
             // Spare the smallest detail: none under t, all above 2t.
             let keep = if t > 0.0 { ((d.abs() - t) / t).clamp(0.0, 1.0) } else { 1.0 };
-            amount * d * keep
+            amount.at(i) * d * keep
         })
         .collect();
     for p in planes.iter_mut() {

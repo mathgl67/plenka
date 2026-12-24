@@ -234,6 +234,14 @@ Five crates (Cargo workspace):
   the masks' clarity takes a share, below 0 too, of a `tone::ClarityMap` kept
   in the `StageCache` under the scene's key. A frame's list replaces the
   roll's (`zone = []`: none); in the GUI, `ALONE` and `NOT_COPIED`.
+  `grain`, `sharpen`: added to the frame's by pixel (`strengths` →
+  `filter::Strength`) in the steps after the tone; the strongest
+  (`Steps::strongest`) says the grain profile and a part's margins.
+  `follow`: `Fit`, the weights through a guided filter by the scan's densities
+  (never the positive: no setting moves the mask), at `FIT_EDGE` at most
+  whatever the render's size, kept in the `StageCache`; `Laid` is a mask with
+  its `Fit`. Preview and full size agree within 0.04 (the ignored
+  `following_the_edges_on_a_real_scan`).
 - **`curve`:** `--curve x:y,…` (`Curve`, monotone cubic through the
   points, ends 0:0 and 1:1 unless given): on the luminance encoded with
   the sRGB curve, one gain on every channel (a channel past 1 drawn towards

@@ -15,7 +15,9 @@ use plenka_filmscan::color::Space;
 use plenka_filmscan::curve::Curve;
 use plenka_filmscan::negative::{Analysis, Tone};
 use plenka_filmscan::tone::ClarityMap;
-use plenka_filmscan::zone::{Place, Zone};
+use plenka_filmscan::filter::Strength;
+use plenka_filmscan::frames::Rect;
+use plenka_filmscan::zone::{strengths, strongest, Fit, Laid, Place, Zone};
 use rayon::prelude::*;
 use std::time::Instant;
 
@@ -207,6 +209,9 @@ pub struct StageCache {
     /// The texture the masks' clarity acts on, under the scene's key: a
     /// mask moved does not search it again.
     texture: Option<(u64, Option<std::sync::Arc<ClarityMap>>)>,
+    /// The weights of the masks that follow the edges, each under the key
+    /// of the frame and the mask's area; those of the latest render.
+    fits: Vec<(u64, std::sync::Arc<Fit>)>,
     /// The steps taken from the cache, the latest render's: the deepest.
     pub resumed: Option<usize>,
 }
@@ -220,7 +225,7 @@ pub const GRAINED: usize = 3;
 impl StageCache {
     /// A cache of `budget` bytes.
     pub fn new(budget: usize) -> StageCache {
-        StageCache { budget, steps: Default::default(), profile: None, texture: None, resumed: None }
+        StageCache { budget, steps: Default::default(), profile: None, texture: None, fits: Vec::new(), resumed: None }
     }
 
     /// The bytes kept.
@@ -289,19 +294,19 @@ impl StageCache {
 /// [`render`], with the steps already done for `source` (the frame's scan,
 /// its measurement, its size and crop) taken from the cache, and those done
 /// kept there. `frame`'s planes are only read when the first step is not
-/// kept. Not for a DNG (`need.linear`): that render goes from the start.
+/// kept, or for a mask that follows the edges, not kept either. Not for a DNG (`need.linear`): that render goes from the start.
 pub fn render_cached(frame: Loaded, (cache, source): (&mut StageCache, u64), how: &Rendering, r: &dyn Report) -> Result<Rendered> {
     let mut none = StageCache::new(0);
     let cache = if how.need.linear { &mut none } else { cache };
     cache.resumed = None;
-    let steps = Steps::new(&frame, source, how, r);
+    let mut steps = Steps::new(&frame, source, how, r);
+    steps.fit(&frame.planes, source, cache)?;
     let Positive { mut planes, linear, dirt } = steps.grained(frame.planes, cache)?;
     let Steps { w, h, dpi, space, a, .. } = steps;
     let display = steps.display();
     if display {
         check(r)?;
-        let _t = (a.sharpen > 0.0).then(|| perf::stage("sharpen", w * h).engine(engine_of(r, w * h)));
-        unless_stopped(plenka_filmscan::sharpen::unsharp_until(&mut planes, w, h, dpi as f64, a.sharpen, a.sharpen_radius, a.sharpen_threshold, stop_of(r)))?;
+        steps.sharpen(&mut planes, Rect { x: 0, y: 0, width: w, height: h })?;
     }
     check(r)?;
     // The contact sheet shows the frame as on the film: before rotation.
@@ -325,6 +330,17 @@ struct Positive {
     dirt: Option<Dirt>,
 }
 
+/// A mask on its way through the steps.
+struct Mask {
+    zone: Zone,
+    /// Its weights, when it follows the edges ([`Steps::fit`]).
+    fit: Option<std::sync::Arc<Fit>>,
+}
+
+fn laid(masks: &[Mask]) -> Vec<Laid<'_>> {
+    masks.iter().map(|m| Laid { zone: &m.zone, fit: m.fit.as_deref() }).collect()
+}
+
 /// The steps of one frame's render (those of [`StageCache`]), each from the
 /// one before, unless the cache has it: what they read, worked out once.
 struct Steps<'a> {
@@ -346,8 +362,10 @@ struct Steps<'a> {
     /// Saturation or vibrance act, a mask's included.
     colors: bool,
     curve: Option<&'a Curve>,
-    /// The masks that change this frame, and where its pixels are for them.
-    zones: Vec<&'a Zone>,
+    /// The masks that change this frame's tone, those that change its grain
+    /// or sharpening, and where its pixels are for them.
+    zones: Vec<Mask>,
+    details: Vec<Mask>,
     place: Place,
     /// Specks are removed.
     dust: bool,
@@ -363,7 +381,8 @@ impl<'a> Steps<'a> {
         let space = a.color_space.space();
         // The restoration of faded colors adds its own saturation.
         let saturation = (a.saturation + an.saturation).clamp(-1.0, 1.0);
-        let zones: Vec<&Zone> = a.zone.iter().filter(|z| z.acts(channels == 3)).collect();
+        let masks = |part: fn(&Zone) -> Zone| -> Vec<Mask> { a.zone.iter().map(part).filter(|z| z.acts(channels == 3)).map(|zone| Mask { zone, fit: None }).collect() };
+        let (zones, details) = (masks(Zone::tone), masks(Zone::detail));
         let mut steps = Steps {
             w: frame.img.width as usize,
             h: frame.img.height as usize,
@@ -377,9 +396,10 @@ impl<'a> Steps<'a> {
             space,
             wide: channels == 3 && space != Space::Srgb,
             saturation,
-            colors: channels == 3 && (saturation != 0.0 || a.vibrance != 0.0 || zones.iter().any(|z| z.saturation != 0.0)),
+            colors: channels == 3 && (saturation != 0.0 || a.vibrance != 0.0 || zones.iter().any(|m| m.zone.saturation != 0.0)),
             curve: a.curve.as_ref().filter(|c| !c.is_identity()),
             zones,
+            details,
             place: frame.place,
             // Color: where no infrared pass cleaned the scan.
             dust: a.dust && if channels == 1 { a.film == RollFilm::Negative } else { !frame.cleaned },
@@ -406,15 +426,78 @@ impl<'a> Steps<'a> {
             &self.curve,
             &a.vignette,
             &a.vignette_size,
-            &self.zones,
+            &self.zones.iter().map(|m| &m.zone).collect::<Vec<_>>(),
             &(!self.zones.is_empty()).then_some(self.place),
             &self.dust,
             &a.dust_args.dust_size,
             &a.dust_args.dust_strength,
             &a.dust_args.dust_uniformity,
         ]);
-        let grained = key_of(&[&encoded, &a.grain, &a.color_noise]);
+        // The masks' sharpening is after the last step kept.
+        let grains: Vec<(Zone, f32)> = self.details.iter().filter(|m| m.zone.grain != 0.0).map(|m| (m.zone.area(), m.zone.amount * m.zone.grain)).collect();
+        let grained = key_of(&[&encoded, &a.grain, &a.color_noise, &grains, &(!grains.is_empty()).then_some(self.place)]);
         [deblurred, local, encoded, grained]
+    }
+
+    /// The weights of the masks that follow the edges, from the scan's
+    /// `planes` unless the cache has them.
+    fn fit(&mut self, planes: &[Vec<f32>], source: u64, cache: &mut StageCache) -> Result<()> {
+        let (w, h, place, r) = (self.w, self.h, self.place, self.r);
+        let mut used = Vec::new();
+        for m in self.zones.iter_mut().chain(&mut self.details).filter(|m| m.zone.follow) {
+            let area = m.zone.area();
+            let key = key_of(&[&source, &w, &h, &place, &area]);
+            let kept = used.iter().chain(&cache.fits).find(|f: &&(u64, _)| f.0 == key).map(|f| f.1.clone());
+            let fit = match kept {
+                Some(f) => f,
+                None => {
+                    check(r)?;
+                    let _t = perf::stage("follow", w * h);
+                    std::sync::Arc::new(unless_stopped(Fit::until(&area, planes, w, h, &place, stop_of(r)))?)
+                }
+            };
+            used.push((key, fit.clone()));
+            m.fit = Some(fit);
+        }
+        cache.fits = used;
+        Ok(())
+    }
+
+    /// The strongest grain reduction and sharpening of the frame, its masks'
+    /// included: they say what is measured and read around a part.
+    fn strongest(&self) -> (f32, f32) {
+        let masks = laid(&self.details);
+        (strongest(&masks, self.a.grain, |z| z.grain), strongest(&masks, self.a.sharpen, |z| z.sharpen))
+    }
+
+    /// `base` with what the masks add to it (`of` each) in the part `r` of
+    /// the frame, given to `then`.
+    fn with_strength<T>(&self, base: f32, of: fn(&Zone) -> f32, r: Rect, then: impl FnOnce(Strength) -> T) -> T {
+        if self.details.iter().all(|m| of(&m.zone) == 0.0) {
+            return then(Strength::Even(base));
+        }
+        let each = perf::timed("zones", r.width * r.height, || strengths(&laid(&self.details), &self.place, r, base, of));
+        then(Strength::Each(&each))
+    }
+
+    /// The part `at` of the frame, its `planes`, its grain softened by the
+    /// whole frame's `profile`.
+    fn soften(&self, planes: &mut [Vec<f32>], at: Rect, profile: &plenka_filmscan::grain::Profile) -> Result<()> {
+        let stop = stop_of(self.r);
+        unless_stopped(self.with_strength(self.a.grain, |z| z.grain, at, |s| plenka_filmscan::grain::reduce_with(planes, at.width, at.height, self.dpi as f64, s, self.a.color_noise, profile, stop)))
+    }
+
+    /// The part `at` of the frame, its `planes`, sharpened.
+    fn sharpen(&self, planes: &mut [Vec<f32>], at: Rect) -> Result<()> {
+        if self.strongest().1 <= 0.0 {
+            return Ok(());
+        }
+        let (a, px) = (self.a, at.width * at.height);
+        let _t = perf::stage("sharpen", px).engine(engine_of(self.r, px));
+        // A mask may take away more than the frame has: none, then.
+        unless_stopped(self.with_strength(a.sharpen, |z| z.sharpen, at, |s| {
+            plenka_filmscan::sharpen::unsharp_until(planes, at.width, at.height, self.dpi as f64, s, a.sharpen_radius, a.sharpen_threshold, stop_of(self.r))
+        }))
     }
 
     /// Whether an output or the screen takes the encoded positive.
@@ -504,10 +587,15 @@ impl<'a> Steps<'a> {
         let mut p = self.encoded(planes, cache)?;
         if self.display() {
             check(self.r)?;
-            let (w, h, px, a) = (self.w, self.h, self.w * self.h, self.a);
-            if a.grain > 0.0 || a.color_noise > 0.0 {
+            let (w, h, px, color) = (self.w, self.h, self.w * self.h, self.a.color_noise);
+            let grain = self.strongest().0;
+            if grain > 0.0 || color > 0.0 {
                 let t = perf::stage("grain", px).engine(engine_of(self.r, px));
-                unless_stopped(plenka_filmscan::grain::reduce_until(&mut p.planes, w, h, self.dpi as f64, a.grain, a.color_noise, stop_of(self.r)))?;
+                if plenka_filmscan::grain::acts(self.channels, w, h, grain, color) {
+                    let profile = plenka_filmscan::grain::profile_of(&p.planes, w, h, grain);
+                    check(self.r)?;
+                    self.soften(&mut p.planes, Rect { x: 0, y: 0, width: w, height: h }, &profile)?;
+                }
                 drop(t);
                 cache.put(GRAINED, self.keys[GRAINED], &p.planes, p.dirt);
             }
@@ -523,7 +611,7 @@ impl<'a> Steps<'a> {
         let (w, h) = (self.w, self.h);
         // The texture of the scene as local tone left it: the settings that
         // follow do not search it again.
-        let texture = if self.zones.iter().any(|z| z.clarity != 0.0) {
+        let texture = if self.zones.iter().any(|m| m.zone.clarity != 0.0) {
             cache.texture(self.keys[LOCAL], || {
                 let _t = perf::stage("clarity", w * h);
                 unless_stopped(plenka_filmscan::tone::clarity_map_until(&scene_luminance(scene), w, h, self.tone.key, stop_of(self.r)))
@@ -539,7 +627,7 @@ impl<'a> Steps<'a> {
         if !self.zones.is_empty() {
             check(self.r)?;
             let _t = perf::stage("zones", w * h);
-            unless_stopped(plenka_filmscan::zone::apply_until(scene, w, &self.place, &self.zones, texture.as_deref(), self.tone.key, stop_of(self.r)))?;
+            unless_stopped(plenka_filmscan::zone::apply_until(scene, w, &self.place, &laid(&self.zones), texture.as_deref(), self.tone.key, stop_of(self.r)))?;
         }
         if wide {
             plenka_filmscan::color::transform(scene, &space.from_srgb());
@@ -642,9 +730,9 @@ fn unturned(c: usize, r: usize, w: usize, h: usize, mirror: bool, rotation: u16)
 /// around it they read. The frame view renders only what it shows, so.
 pub fn render_parts(frame: Loaded, (cache, source): (&mut StageCache, u64), how: &Rendering, parts: &[plenka_filmscan::frames::Rect], r: &dyn Report) -> Result<Vec<Vec<Vec<f32>>>> {
     use plenka_filmscan::crop::crop_plane;
-    use plenka_filmscan::frames::Rect;
     cache.resumed = None;
-    let steps = Steps::new(&frame, source, &Rendering { need: Need::DISPLAY, ..*how }, r);
+    let mut steps = Steps::new(&frame, source, &Rendering { need: Need::DISPLAY, ..*how }, r);
+    steps.fit(&frame.planes, source, cache)?;
     let planes = match cache.peek(ENCODED, steps.keys[ENCODED]) {
         Some(kept) => kept,
         None => std::sync::Arc::new(steps.encoded(frame.planes, cache)?.planes),
@@ -652,9 +740,10 @@ pub fn render_parts(frame: Loaded, (cache, source): (&mut StageCache, u64), how:
     let Steps { w, h, dpi, channels, a, .. } = steps;
     let rotation = how.rotation;
     let dpi_f = dpi as f64;
-    let grain = plenka_filmscan::grain::acts(channels, w, h, a.grain, a.color_noise);
-    let profile = if grain { cache.profile(steps.keys[GRAINED], || perf::timed("grain-profile", w * h, || plenka_filmscan::grain::profile_of(&planes, w, h, a.grain))) } else { Default::default() };
-    let margin = if grain { plenka_filmscan::grain::reach(channels, dpi_f, a.grain, a.color_noise) } else { 0 } + plenka_filmscan::sharpen::reach(dpi_f, a.sharpen, a.sharpen_radius);
+    let (strong_grain, strong_sharpen) = steps.strongest();
+    let grain = plenka_filmscan::grain::acts(channels, w, h, strong_grain, a.color_noise);
+    let profile = if grain { cache.profile(steps.keys[GRAINED], || perf::timed("grain-profile", w * h, || plenka_filmscan::grain::profile_of(&planes, w, h, strong_grain))) } else { Default::default() };
+    let margin = if grain { plenka_filmscan::grain::reach(channels, dpi_f, strong_grain, a.color_noise) } else { 0 } + plenka_filmscan::sharpen::reach(dpi_f, strong_sharpen, a.sharpen_radius);
     parts
         .iter()
         .map(|p| {
@@ -670,9 +759,9 @@ pub fn render_parts(frame: Loaded, (cache, source): (&mut StageCache, u64), how:
             let around = Rect { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
             let mut piece: Vec<Vec<f32>> = planes.iter().map(|q| crop_plane(q, w, around)).collect();
             if grain {
-                unless_stopped(plenka_filmscan::grain::reduce_with(&mut piece, around.width, around.height, dpi_f, a.grain, a.color_noise, &profile, stop_of(r)))?;
+                steps.soften(&mut piece, around, &profile)?;
             }
-            unless_stopped(plenka_filmscan::sharpen::unsharp_until(&mut piece, around.width, around.height, dpi_f, a.sharpen, a.sharpen_radius, a.sharpen_threshold, stop_of(r)))?;
+            steps.sharpen(&mut piece, around)?;
             let inner = Rect { x: src.x - x0, y: src.y - y0, width: src.width, height: src.height };
             Ok(piece.iter().map(|q| rotate_plane(inner.width, inner.height, mirror_plane(inner.width, crop_plane(q, around.width, inner), a.mirror), rotation).2).collect())
         })

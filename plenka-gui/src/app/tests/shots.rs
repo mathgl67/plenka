@@ -121,6 +121,15 @@ fn shots() {
     h.run_steps(2);
     settle(&mut h);
     shot(&mut h, "masks-brush");
+    // The same, stopped at the picture's edges.
+    h.state_mut().view.zones.put_down();
+    h.state_mut().view.zones.tint = true;
+    h.get_by_label("Grain and sharpness").click();
+    h.run_steps(3);
+    h.get_by_label("Follow the edges").click();
+    settle(&mut h);
+    shot(&mut h, "masks-follow");
+    h.state_mut().view.zones.tint = false;
     h.state_mut().set(Some(2), "zone", None);
     h.state_mut().changed(Some(1));
     h.key_press(egui::Key::D);

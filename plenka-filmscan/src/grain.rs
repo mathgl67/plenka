@@ -28,7 +28,7 @@
 
 use crate::stop::{Stop, Stopped};
 use rayon::prelude::*;
-use crate::filter::{box_mean, guided_until};
+use crate::filter::{box_mean, guided_until, Strength};
 
 /// Luminance weights of the encoded channels (Rec. 709).
 const WEIGHTS: [f32; 3] = [0.2126, 0.7152, 0.0722];
@@ -166,7 +166,7 @@ pub fn reduce_until(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, grain
     }
     let profile = profile_of(planes, w, h, grain);
     stop.check()?;
-    reduce_with(planes, w, h, dpi, grain, color, &profile, stop)
+    reduce_with(planes, w, h, dpi, Strength::Even(grain), color, &profile, stop)
 }
 
 /// The grain of a whole frame, measured for its reduction ([`reduce_with`]).
@@ -201,10 +201,11 @@ pub fn reach(channels: usize, dpi: f64, grain: f32, color: f32) -> usize {
 }
 
 /// [`reduce_until`] of a frame, or of a part of it, with the whole frame's
-/// grain `profile` ([`profile_of`]); [`acts`] said yes for the whole frame.
+/// grain `profile` ([`profile_of`], for the strongest `grain` of its pixels);
+/// [`acts`] said yes for the whole frame.
 #[allow(clippy::too_many_arguments)]
-pub fn reduce_with(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, grain: f32, color: f32, profile: &Profile, stop: Stop) -> Result<(), Stopped> {
-    let (grain, color) = (grain.clamp(0.0, 1.0), color.clamp(0.0, 1.0));
+pub fn reduce_with(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, grain: Strength, color: f32, profile: &Profile, stop: Stop) -> Result<(), Stopped> {
+    let color = color.clamp(0.0, 1.0);
     // The luminance `y`'s grain softened, in place. A frame without grain
     // (flat, synthetic) has nothing to soften.
     let soften = |y: &mut [f32]| -> Result<(), Stopped> {
@@ -212,7 +213,7 @@ pub fn reduce_with(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, grain:
             let st = Stabiliser::new(profile);
             let f: Vec<f32> = y.par_iter().map(|&v| st.forward(v)).collect();
             let smooth = guided_until(&f, &f, w, h, radius(GRAIN_RADIUS_UM, dpi), GRAIN_EDGE * GRAIN_EDGE, stop)?;
-            y.par_iter_mut().zip(&smooth).for_each(|(v, s)| *v += grain * (st.inverse(*s) - *v));
+            y.par_iter_mut().zip(&smooth).enumerate().for_each(|(i, (v, s))| *v += grain.at(i).clamp(0.0, 1.0) * (st.inverse(*s) - *v));
         }
         Ok(())
     };

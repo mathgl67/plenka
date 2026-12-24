@@ -53,7 +53,7 @@ const VIGNETTE_MIN_WIDTH: f32 = 0.05;
 /// Vignette: the largest change in the corners, in stops ([`exp2`]'s range).
 pub const VIGNETTE_MAX_STOPS: f32 = 3.0;
 
-fn reduce(v: &[f32], w: usize, h: usize, f: usize) -> (Vec<f32>, usize, usize) {
+pub(crate) fn reduce(v: &[f32], w: usize, h: usize, f: usize) -> (Vec<f32>, usize, usize) {
     let (rw, rh) = (w.div_ceil(f), h.div_ceil(f));
     // Each reduced row on its own, its sums in the same order.
     let mut out = vec![0f32; rw * rh];
@@ -75,7 +75,7 @@ fn reduce(v: &[f32], w: usize, h: usize, f: usize) -> (Vec<f32>, usize, usize) {
 
 /// Where a full-resolution coordinate falls in a reduced one (`n` long,
 /// factor `f`): the two samples around it and the weight of the second.
-fn place(i: usize, n: usize, f: usize) -> (usize, usize, f32) {
+pub(crate) fn place(i: usize, n: usize, f: usize) -> (usize, usize, f32) {
     let fi = ((i as f32 + 0.5) / f as f32 - 0.5).clamp(0.0, (n - 1) as f32);
     let i0 = fi as usize;
     (i0, (i0 + 1).min(n - 1), fi - i0 as f32)

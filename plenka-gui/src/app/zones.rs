@@ -22,7 +22,8 @@ use crate::work::Orient;
 use eframe::egui;
 use egui::{Key, Modifiers};
 use plenka_filmscan::frames::Rect;
-use plenka_filmscan::zone::{simplified, Place, Shape, Stroke, Zone, MAX_POINTS, MAX_STOPS, MAX_ZONES};
+use plenka_filmscan::stop::Stop;
+use plenka_filmscan::zone::{simplified, Fit, Place, Shape, Stroke, Zone, MAX_POINTS, MAX_STOPS, MAX_ZONES};
 use std::ops::RangeInclusive;
 
 /// How near a pin or a handle the pointer takes it, points.
@@ -755,7 +756,7 @@ impl App {
             self.view.zones.tinted = tinted.is_some();
         }
         if let Some(k) = tinted {
-            self.paint_tint(ui, &on.zones[k], &shown, painter, img);
+            self.paint_tint(ui, i, &on.zones[k], &shown, painter, img);
         }
         // Under the brush, the picture alone.
         if painting {
@@ -783,15 +784,28 @@ impl App {
         super::views::tag(painter, painter.clip_rect().center_top() + egui::vec2(0.0, 8.0), egui::Align2::CENTER_TOP, text);
     }
 
-    /// Where mask `z` acts, in red over the picture.
-    fn paint_tint(&mut self, ui: &egui::Ui, z: &Zone, shown: &Shown, painter: &egui::Painter, img: egui::Rect) {
+    /// The weights of frame `i`'s mask `area`, that follows the edges, from
+    /// the frame's preview.
+    fn fit_of(&self, i: usize, area: &Zone) -> Option<Fit> {
+        let f = self.frames.get(i)?;
+        let (proxy, measured, roll) = (f.proxy.as_ref()?, f.measured.as_ref()?, self.work.analysis.as_ref()?);
+        let res = self.resolved.as_ref().ok()?;
+        let cut = proxy.cut(res.frames.get(&f.number).unwrap_or(&res.roll), roll, measured);
+        Fit::until(area, &cut.planes, cut.img.width as usize, cut.img.height as usize, &cut.place, Stop::NEVER).ok()
+    }
+
+    /// Where mask `z` of frame `i` acts, in red over the picture.
+    fn paint_tint(&mut self, ui: &egui::Ui, i: usize, z: &Zone, shown: &Shown, painter: &egui::Painter, img: egui::Rect) {
         let k = TINT_EDGE / img.width().max(img.height()).max(1.0);
         let size = [(img.width() * k).round().max(1.0) as usize, (img.height() * k).round().max(1.0) as usize];
         let place = shown.turned((size[0], size[1]));
         // Its settings change nothing here.
-        let area = Zone { invert: z.invert, strokes: z.strokes.clone(), ..Zone::new(z.shape) };
+        let area = z.area();
         if self.view.zones.layer.as_ref().is_none_or(|l| l.0 != area || l.1 != place) {
-            let weights = area.weights(&place, Rect { x: 0, y: 0, width: size[0], height: size[1] });
+            let weights = match area.follow.then(|| self.fit_of(i, &area)).flatten() {
+                Some(fit) => fit.seen(&place, size[0], size[1]),
+                None => area.weights(&place, Rect { x: 0, y: 0, width: size[0], height: size[1] }),
+            };
             let red = |w: f32| egui::Color32::from_rgba_unmultiplied(235, 30, 30, (w * 130.0).round() as u8);
             let image = egui::ColorImage::new(size, weights.into_iter().map(red).collect());
             match &mut self.view.zones.layer {
@@ -1035,6 +1049,10 @@ impl App {
                     }
                 });
             }
+            egui::CollapsingHeader::new(tr!("Grain and sharpness")).id_salt("mask-detail").default_open(z.grain != 0.0 || z.sharpen != 0.0).show_unindented(ui, |ui| {
+                number(ui, &mut m, tr!("Grain"), tr!("Softens the grain here more than the frame's own setting does; below 0, less"), &mut z.grain, -1.0..=1.0, 0.0);
+                number(ui, &mut m, tr!("Sharpen"), tr!("Sharpens here more than the frame's own setting does; below 0, less"), &mut z.sharpen, -1.0..=1.0, 0.0);
+            });
             ui.separator();
             number(ui, &mut m, tr!("Amount"), tr!("How much of all this is applied"), &mut z.amount, 0.0..=1.0, 1.0);
             if let Shape::Circle { feather, .. } = &mut z.shape {
@@ -1048,6 +1066,9 @@ impl App {
             if ui.checkbox(&mut invert, tr!("Invert")).on_hover_text(tr!("Everything but this shape")).changed() {
                 // What was painted, inside out too when there is only that.
                 if z.shape == Shape::Brush { *z = z.turned_over() } else { z.invert = invert }
+                step = true;
+            }
+            if ui.checkbox(&mut z.follow, tr!("Follow the edges")).on_hover_text(tr!("The mask stops at the edges of the picture near its own: a roof under a sky, without painting along it")).changed() {
                 step = true;
             }
             // The brush's own while it is in hand.

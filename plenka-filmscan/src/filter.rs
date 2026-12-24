@@ -337,6 +337,22 @@ fn window_mean_until(data: Vec<f32>, w: usize, h: usize, r: usize, stop: Stop) -
     Ok(out)
 }
 
+/// How strongly a filter acts: the same everywhere, or by pixel (the masks').
+#[derive(Clone, Copy, Debug)]
+pub enum Strength<'a> {
+    Even(f32),
+    Each(&'a [f32]),
+}
+
+impl Strength<'_> {
+    pub(crate) fn at(&self, i: usize) -> f32 {
+        match self {
+            Strength::Even(v) => *v,
+            Strength::Each(v) => v[i],
+        }
+    }
+}
+
 /// Guided filter of `p` by `guide`, radius `r`, edge threshold `eps`; given
 /// up once `stop` says so (between the passes of its box means). Its box
 /// means are each window's ([`window_mean_until`]): a part of a frame with
