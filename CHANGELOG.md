@@ -23,6 +23,14 @@
 - <kbd>Ctrl</kbd>+<kbd>E</kbd> shows the Export tab, and exports when pressed
   there; <kbd>Ctrl</kbd>+<kbd>P</kbd> shows the Scan screen, and previews when
   pressed there. <kbd>Ctrl</kbd>+<kbd>O</kbd> opens a roll.
+- What is chosen (tabs, modes, tools) is gray; amber is left to the main action,
+  the active frame and what is one frame's own: its ticked settings are amber,
+  the others, which follow the roll, no more look disabled.
+- Contrasts: sliders' rails, boxes to tick, the letters R, G, B and "failed" are
+  seen in both themes; the active frame's edge and the crop's guides have dark
+  sides, seen on any picture.
+- Turning, mirroring and deleting the selected frames are icons, named under the
+  pointer. In a small window the frame view's tools go to a second row.
 - "exported" is no longer said of a roll opened after the one exported.
 
 ## 0.4.0 (2026-12-24)

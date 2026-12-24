@@ -3,6 +3,7 @@
 
 //! The black and white points' widget: auto, their densities, Pick.
 
+use crate::look;
 use super::*;
 
 /// The range of a black (`end` 0) or white (1) point's slider, density.
@@ -56,7 +57,7 @@ impl App {
         ui.horizontal(|ui| {
             if frame.is_none() {
                 let mut auto = set.is_none();
-                if ui.checkbox(&mut auto, tr!("auto")).on_hover_text(t(c.hint)).changed() {
+                if crate::widgets::checkbox(ui, &mut auto, tr!("auto")).on_hover_text(t(c.hint)).changed() {
                     *out = Some((!auto).then(|| point_value(&v)));
                 }
             }
@@ -72,11 +73,12 @@ impl App {
                 ui.spacing_mut().interact_size.x = 0.0;
                 ui.spacing_mut().item_spacing.x = 3.0;
                 // Each channel's letter in its color, then its density.
+                let colors = look::channels(ui.visuals().dark_mode);
                 for (k, x) in v.iter_mut().enumerate() {
-                    ui.label(egui::RichText::new(CHANNELS[k].0).color(CHANNELS[k].1).small());
+                    ui.label(egui::RichText::new(CHANNELS[k]).color(colors[k]).small());
                     let d = egui::DragValue::new(x).range(0.0..=4.0).speed(0.002).fixed_decimals(3);
                     moved |= ui.add(d).labelled_by(label).on_hover_text(t(c.hint)).changed();
-                    ui.add_space(4.0);
+                    ui.add_space(look::TIGHT);
                 }
             });
         }

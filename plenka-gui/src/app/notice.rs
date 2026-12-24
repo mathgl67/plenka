@@ -23,8 +23,8 @@ fn boxed(ui: &mut egui::Ui, text: String, color: egui::Color32) -> egui::Respons
     egui::Frame::new()
         .fill(color.gamma_multiply(0.14))
         .stroke(egui::Stroke::new(1.0, color.gamma_multiply(0.7)))
-        .corner_radius(4.0)
-        .inner_margin(egui::Margin::symmetric(6, 4))
+        .corner_radius(crate::look::CORNER)
+        .inner_margin(egui::Margin::symmetric(8, 4))
         .show(ui, |ui| {
             ui.horizontal_top(|ui| {
                 mark(ui, color);

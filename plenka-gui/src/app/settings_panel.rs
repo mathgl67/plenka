@@ -13,6 +13,8 @@ mod points;
 
 pub(super) use points::point_value;
 
+use crate::look;
+use crate::icons::{self, Icon};
 use crate::i18n::{t, tr};
 use crate::keymap::{self, Act};
 use super::selection::ALONE;
@@ -262,8 +264,7 @@ const NOT_COPIED: &[&str] = &["picture", "zone", "retouch"];
 /// The hint of a frame's ticks.
 const OWN: &str = "Ticked: this frame's own value (changing the value ticks it); untick for the roll's";
 
-/// Draw what follows weak: a value taken from elsewhere (the roll's, or
-/// automatic), still editable.
+/// Draw what follows weak: an automatic value, still editable.
 pub(super) fn weak(ui: &mut egui::Ui) {
     let c = ui.visuals().weak_text_color();
     ui.visuals_mut().override_text_color = Some(c);
@@ -343,15 +344,15 @@ impl App {
 
     /// The widget of setting `c`, its value from `args` (the roll's, or
     /// frame `frame`'s resolved settings); `inherited`: a frame's value
-    /// taken from the roll, drawn weak (still editable: a change makes it
-    /// the frame's own). Returns the new value when it changed (`None`
+    /// taken from the roll (editable: a change makes it the frame's own,
+    /// drawn in the accent). Returns the new value when it changed (`None`
     /// inside: unset).
     fn widget(&mut self, ui: &mut egui::Ui, c: &Control, args: &ConvertArgs, frame: Option<u32>, inherited: bool, label: egui::Id) -> (Option<Option<toml::Value>>, egui::Rect) {
         let mut out = None;
         let rect = ui
             .scope(|ui| {
-                if inherited {
-                    weak(ui);
+                if frame.is_some() && !inherited {
+                    look::own(ui);
                 }
                 self.widget_inner(ui, c, args, frame, label, &mut out);
             })
@@ -375,7 +376,7 @@ impl App {
             }
             Kind::Switch(get) => {
                 let mut on = get(args);
-                if ui.checkbox(&mut on, "").labelled_by(label).on_hover_text(t(c.hint)).changed() {
+                if widgets::checkbox(ui, &mut on, "").labelled_by(label).on_hover_text(t(c.hint)).changed() {
                     // A frame's off turns off the roll's on.
                     *out = Some((on || frame.is_some()).then_some(toml::Value::Boolean(on)));
                 }
@@ -403,9 +404,9 @@ impl App {
                 // values in the column of the others.
                 let (sw, h) = (ui.spacing().slider_width, ui.spacing().interact_size.y);
                 ui.spacing_mut().slider_width = sw - LETTER_W - ui.spacing().item_spacing.x;
-                for (k, (name, color)) in CHANNELS.iter().enumerate() {
+                for (k, (name, color)) in CHANNELS.into_iter().zip(look::channels(ui.visuals().dark_mode)).enumerate() {
                     ui.horizontal(|ui| {
-                        let l = ui.add_sized([LETTER_W, h], egui::Label::new(egui::RichText::new(*name).color(*color).strong()));
+                        let l = ui.add_sized([LETTER_W, h], egui::Label::new(egui::RichText::new(name).color(color).strong()));
                         let r = pointer_slider(ui, slider(&mut v[k], range.clone()).step_by(0.01), l.id).on_hover_text(t(c.hint));
                         if r.double_clicked() {
                             v[k] = 0.0;
@@ -482,7 +483,15 @@ impl App {
     fn own_box(&mut self, ui: &mut egui::Ui, key: &'static str, label: &str, on: &mut bool, hint: &str) -> egui::Response {
         let bg = ui.painter().add(egui::Shape::Noop);
         let row = ui.horizontal(|ui| {
-            let r = ui.checkbox(on, label).on_hover_text(hint);
+            let r = ui
+                .scope(|ui| {
+                    if *on {
+                        look::own(ui);
+                    }
+                    widgets::checkbox(ui, on, label)
+                })
+                .inner
+                .on_hover_text(hint);
             if let Some(l) = keymap::digit(key) {
                 ui.weak(l);
             }
@@ -500,8 +509,11 @@ impl App {
             self.panel.active = key;
         }
         if self.panel.active == key {
-            let fill = ui.visuals().selection.bg_fill.gamma_multiply(0.45);
-            ui.painter().set(bg, egui::Shape::rect_filled(rect.expand(2.0), 3.0, fill));
+            // A ground, and a bar before it.
+            let (v, at) = (ui.visuals(), rect.expand(2.0));
+            let bar = egui::Rect::from_min_max(at.min - egui::vec2(3.0, 0.0), egui::pos2(at.min.x - 1.0, at.max.y));
+            let ground = egui::Shape::rect_filled(at, look::CORNER, v.widgets.inactive.weak_bg_fill);
+            ui.painter().set(bg, egui::Shape::Vec(vec![ground, egui::Shape::rect_filled(bar, 0.0, v.text_color())]));
             // Chosen by [ ]: brought into view.
             if std::mem::take(&mut self.panel.reveal) {
                 name.scroll_to_me(Some(egui::Align::Center));
@@ -743,7 +755,7 @@ impl App {
                     changed = Some("exposure");
                 }
                 ui.horizontal(|ui| {
-                    if ui.checkbox(&mut auto, tr!("auto")).changed() {
+                    if widgets::checkbox(ui, &mut auto, tr!("auto")).changed() {
                         let v = if auto { None } else { Some(toml::Value::Float(round(stops))) };
                         app.set(None, "exposure", v);
                         changed = Some("exposure");
@@ -769,7 +781,7 @@ impl App {
     fn section(&mut self, ui: &mut egui::Ui, title: &str, default_open: bool, can_reset: bool, body: impl FnOnce(&mut App, &mut egui::Ui)) -> bool {
         let id = egui::Id::unique(("section", title));
         let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, default_open);
-        ui.add_space(4.0);
+        ui.add_space(look::TIGHT);
         let reset = widgets::section_header(ui, title, ui.available_width() - SCROLL_GAP, &mut state, can_reset.then(|| tr!("These settings back to their defaults (a frame's: back to the roll's)")));
         state.show_body_unindented(ui, |ui| body(self, ui));
         reset
@@ -806,7 +818,7 @@ impl App {
             Segment::new(Target::Frame, frame_text).hover(&of_frames).enabled(frame.is_some()),
         ];
         widgets::segmented(ui, &mut self.panel.target, &segments, true);
-        ui.add_space(4.0);
+        ui.add_space(look::TIGHT);
         match (self.panel.target, frame) {
             (Target::Frame, Some(n)) => {
                 let (fill, color) = widgets::accent(ui);
@@ -952,8 +964,8 @@ impl App {
             },
             |_, ui, label| {
                 ui.scope(|ui| {
-                    if !was {
-                        weak(ui);
+                    if was {
+                        look::own(ui);
                     }
                     pointer_slider(ui, slider(&mut stops, EXPOSURE).step_by(0.05).fixed_decimals(2), label)
                 })
@@ -1176,8 +1188,8 @@ fn decimals(step: f32) -> usize {
     (-step.log10()).ceil().clamp(0.0, 4.0) as usize
 }
 
-/// The channels' letters and colors.
-const CHANNELS: [(&str, egui::Color32); 3] = [("R", egui::Color32::from_rgb(232, 96, 86)), ("G", egui::Color32::from_rgb(104, 196, 104)), ("B", egui::Color32::from_rgb(96, 146, 244))];
+/// The channels' letters.
+const CHANNELS: [&str; 3] = ["R", "G", "B"];
 
 /// The panel's columns: the names' width; the right end of the rows.
 #[derive(Clone, Copy)]
@@ -1206,7 +1218,7 @@ fn reset_button(ui: &egui::Ui, cols: Columns, top: f32, key: &str) -> bool {
     let rect = egui::Rect::from_center_size(egui::pos2(cols.right - RESET_W / 2.0, top + h / 2.0), egui::vec2(RESET_W, RESET_W));
     let resp = ui.interact(rect, egui::Id::unique(("reset", key)), egui::Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr!("reset")));
-    widgets::reset_icon(ui.painter(), rect, ui.style().interact(&resp).fg_stroke.color);
+    icons::paint(ui.painter(), Icon::Reset, rect, ui.style().interact(&resp).fg_stroke.color, ui.visuals().panel_fill);
     resp.on_hover_text(tr!("Back to the default (or double-click the name or the slider)")).clicked()
 }
 

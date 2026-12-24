@@ -5,6 +5,7 @@
 //! resized, added or removed by hand), then each frame scanned into the
 //! folder of the roll open, numbered on after the scans already there.
 
+use crate::look::over;
 use crate::i18n::{self, tr};
 use crate::keymap::{self, Act};
 use crate::rects::{canvas, zoom_label, Editor, Placed, Zoom};
@@ -510,7 +511,7 @@ impl ScanScreen {
             // Off where it cannot be, the choice kept for the next color film.
             let can = self.film != Film::Bw && !self.glass;
             let mut ice = self.ice && can;
-            let check = ui.add_enabled(can, egui::Checkbox::new(&mut ice, tr!("Infrared cleaning")));
+            let check = ui.add_enabled_ui(can, |ui| crate::widgets::checkbox(ui, &mut ice, tr!("Infrared cleaning"))).inner;
             if check.changed() {
                 self.ice = ice;
             }
@@ -711,8 +712,9 @@ impl ScanScreen {
             } else {
                 (egui::Color32::from_rgb(255, 200, 40), 1.5)
             };
+            painter.rect_stroke(r, 0.0, egui::Stroke::new(width + over::HALO, over::SHADOW), egui::StrokeKind::Middle);
             painter.rect_stroke(r, 0.0, egui::Stroke::new(width, color), egui::StrokeKind::Middle);
-            let galley = painter.layout_no_wrap(format!("{}", first as usize + i), egui::FontId::proportional(14.0), egui::Color32::BLACK);
+            let galley = painter.layout_no_wrap(format!("{}", first as usize + i), egui::FontId::proportional(crate::look::TEXT), egui::Color32::BLACK);
             let at = r.left_top() + egui::vec2(3.0, 3.0);
             painter.rect_filled(egui::Rect::from_min_size(at - egui::vec2(2.0, 1.0), galley.size() + egui::vec2(4.0, 2.0)), 2.0, color);
             painter.galley(at, galley, egui::Color32::BLACK);

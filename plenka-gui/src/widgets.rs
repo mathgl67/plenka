@@ -2,9 +2,10 @@
 // Copyright (C) 2026 mathgl67
 
 //! The interface's own widgets, drawn alike everywhere: a segmented
-//! choice, a colored band, a section's title, the accent button, small
-//! painted icons (egui's fonts have few symbols).
+//! choice, a colored band, a section's title, the accent button.
 
+use crate::icons::{self, Icon};
+use crate::look;
 use eframe::egui;
 
 /// One choice of a [`segmented`] control: its value, text, hover text, and
@@ -30,20 +31,19 @@ impl<'a, T> Segment<'a, T> {
     }
 }
 
-/// Choices side by side in one rounded box, the chosen one filled with the
-/// accent; `full`: as wide as the space left, the choices sharing it. True
+/// Choices side by side in one rounded box, the chosen one filled; `full`: as wide as the space left, the choices sharing it. True
 /// when another choice was clicked.
 pub fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, value: &mut T, segments: &[Segment<'_, T>], full: bool) -> bool {
     let mut changed = false;
     let fill = ui.visuals().extreme_bg_color;
-    egui::Frame::new().fill(fill).corner_radius(6).inner_margin(2).show(ui, |ui| {
+    egui::Frame::new().fill(fill).corner_radius(look::CORNER + 2).inner_margin(2).show(ui, |ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
         ui.horizontal(|ui| {
             let n = segments.len().max(1) as f32;
             let width = if full { ((ui.available_width() - 2.0 * (n - 1.0)) / n).max(0.0) } else { 0.0 };
             for s in segments {
                 let on = *value == s.value;
-                let mut b = egui::Button::selectable(on, &s.text).corner_radius(4);
+                let mut b = egui::Button::selectable(on, &s.text).corner_radius(look::CORNER);
                 if full {
                     b = b.min_size(egui::vec2(width, 0.0));
                 }
@@ -61,12 +61,26 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, value: &mut T, segments
     changed
 }
 
+/// A box to tick, outlined: filled with a gray that is seen, an empty one
+/// would look ticked.
+pub fn checkbox<'a>(ui: &mut egui::Ui, on: &'a mut bool, text: impl egui::IntoAtoms<'a>) -> egui::Response {
+    ui.scope(|ui| {
+        let w = &mut ui.visuals_mut().widgets;
+        for w in [&mut w.inactive, &mut w.hovered, &mut w.active] {
+            w.bg_stroke = egui::Stroke::new(1.0, w.bg_fill);
+            w.bg_fill = w.weak_bg_fill;
+        }
+        ui.checkbox(on, text)
+    })
+    .inner
+}
+
 /// A band across the panel: `text` on `fill`, in `color`.
 pub fn band(ui: &mut egui::Ui, fill: egui::Color32, color: egui::Color32, text: impl Into<egui::WidgetText>) -> egui::Response {
     egui::Frame::new()
         .fill(fill)
-        .corner_radius(4)
-        .inner_margin(egui::Margin::symmetric(8, 5))
+        .corner_radius(look::CORNER)
+        .inner_margin(egui::Margin::symmetric(8, 4))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.visuals_mut().override_text_color = Some(color);
@@ -109,26 +123,8 @@ pub fn section_header(ui: &mut egui::Ui, title: &str, width: f32, state: &mut eg
     let r = egui::Rect::from_center_size(egui::pos2(rect.right() - 9.0, rect.center().y), egui::vec2(18.0, 18.0));
     let resp = ui.interact(r, resp.id.with("reset"), egui::Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::tr!("reset {}", title)));
-    reset_icon(ui.painter(), r, ui.style().interact(&resp).fg_stroke.color);
+    icons::paint(ui.painter(), Icon::Reset, r, ui.style().interact(&resp).fg_stroke.color, ui.visuals().panel_fill);
     resp.on_hover_text(hover).clicked()
-}
-
-/// A round arrow turning back, in `rect`: what a reset looks like.
-pub fn reset_icon(painter: &egui::Painter, rect: egui::Rect, color: egui::Color32) {
-    let (c, r) = (rect.center(), rect.width().min(rect.height()) * 0.3);
-    let at = |a: f32| c + egui::vec2(a.cos(), a.sin()) * r;
-    // From the upper right, round the bottom, to the upper left: the gap
-    // at the top, the head at the start, pointing back up.
-    let (from, to) = (-60f32.to_radians(), 210f32.to_radians());
-    let line: Vec<egui::Pos2> = (0..=24).map(|k| at(from + (to - from) * k as f32 / 24.0)).collect();
-    let stroke = egui::Stroke::new(1.5, color);
-    painter.add(egui::Shape::line(line, stroke));
-    // The line leaves its start along `along`: the head points the other way.
-    let tip = at(from);
-    let along = egui::vec2(-from.sin(), from.cos());
-    let out = egui::vec2(from.cos(), from.sin());
-    let head = vec![tip - along * 3.5, tip + out * 3.0, tip - out * 3.0];
-    painter.add(egui::Shape::convex_polygon(head, color, egui::Stroke::NONE));
 }
 
 /// A title across the panel, a line after it.
@@ -144,7 +140,7 @@ pub fn heading(ui: &mut egui::Ui, title: &str) {
 /// space left.
 pub fn primary_button(ui: &mut egui::Ui, enabled: bool, text: &str, wide: bool) -> egui::Response {
     let (fill, color) = accent(ui);
-    let mut b = egui::Button::new(egui::RichText::new(text).color(if enabled { color } else { ui.visuals().weak_text_color() })).corner_radius(4);
+    let mut b = egui::Button::new(egui::RichText::new(text).color(if enabled { color } else { ui.visuals().weak_text_color() })).corner_radius(look::CORNER);
     if enabled {
         b = b.fill(fill);
     }
@@ -158,8 +154,7 @@ pub fn primary_button(ui: &mut egui::Ui, enabled: bool, text: &str, wide: bool) 
 
 /// The accent's fill and its text's color, for the theme of `ui`.
 pub fn accent(ui: &egui::Ui) -> (egui::Color32, egui::Color32) {
-    let v = ui.visuals();
-    (v.selection.bg_fill, v.selection.stroke.color)
+    look::accent(ui.visuals().dark_mode)
 }
 
 /// `base` taken `t` (0..1) of the way to `to`.

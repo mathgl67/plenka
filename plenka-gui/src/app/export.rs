@@ -5,6 +5,7 @@
 //! by, the contact sheet (the roll's settings, saved in plenka.toml, which
 //! change no preview), the files the export writes, and the export.
 
+use crate::look;
 use crate::i18n::{t, tr};
 use crate::keymap::{hint, Act};
 use crate::widgets;
@@ -49,24 +50,24 @@ impl App {
             self.frame_signature_row(ui, &chosen);
             set = recipes.or(name);
         });
-        ui.add_space(8.0);
+        ui.add_space(look::GAP);
         widgets::heading(ui, tr!("Contact sheet"));
         set = self.contact_rows(ui, &roll).or(set);
         if let Some((key, v)) = set {
             self.set(None, key, v);
             self.resolve();
         }
-        ui.add_space(8.0);
+        ui.add_space(look::GAP);
         widgets::heading(ui, tr!("Frames"));
         let selected = self.selection();
         self.export_part &= !selected.is_empty();
         let whole = widgets::Segment::new(false, tr!("Whole roll")).hover(tr!("Every frame, the folders emptied first"));
         let part = widgets::Segment::new(true, tr!("Selection ({})", selected.len())).hover(part_hint()).enabled(!selected.is_empty());
         widgets::segmented(ui, &mut self.export_part, &[whole, part], true);
-        ui.add_space(8.0);
+        ui.add_space(look::GAP);
         widgets::heading(ui, tr!("Files"));
         self.export_files(ui, &roll);
-        ui.add_space(8.0);
+        ui.add_space(look::GAP);
         self.export_button(ui, true);
     }
 
@@ -109,7 +110,8 @@ impl App {
             // The last one stays: a roll is exported by one at least.
             let last = on && chosen.len() == 1;
             let check = ui
-                .add_enabled(!last, egui::Checkbox::new(&mut on, &recipe.name))
+                .add_enabled_ui(!last, |ui| crate::widgets::checkbox(ui, &mut on, &recipe.name))
+                .inner
                 .on_hover_text(format!("{}/: {}", recipe.folder, recipe.summary()))
                 .on_disabled_hover_text(tr!("The roll is exported by one recipe at least"));
             if check.changed() {
@@ -142,7 +144,7 @@ impl App {
     fn contact_rows(&mut self, ui: &mut egui::Ui, roll: &ConvertArgs) -> Option<Change> {
         let mut set = None;
         let mut contact = roll.contact_sheet;
-        let check = ui.checkbox(&mut contact, tr!("Make a contact sheet")).on_hover_text(tr!("A one-page PDF of the roll, frames as on the film, with the roll's information"));
+        let check = widgets::checkbox(ui, &mut contact, tr!("Make a contact sheet")).on_hover_text(tr!("A one-page PDF of the roll, frames as on the film, with the roll's information"));
         if check.changed() {
             set = Some(("contact-sheet", contact.then_some(toml::Value::Boolean(true))));
         }
@@ -152,7 +154,7 @@ impl App {
         ui.indent("contact", |ui| {
             egui::Grid::new("contact-sheet").num_columns(2).min_col_width(NAMES - ui.spacing().indent).show(ui, |ui| {
                 let mut on = roll.contact_row.is_some();
-                let check = ui.checkbox(&mut on, tr!("Per strip")).on_hover_text(tr!("Frames per strip, for scans that do not record their place in the holder; off: from the frame size"));
+                let check = widgets::checkbox(ui, &mut on, tr!("Per strip")).on_hover_text(tr!("Frames per strip, for scans that do not record their place in the holder; off: from the frame size"));
                 if check.changed() {
                     set = Some(("contact-row", on.then_some(toml::Value::Integer(6))));
                 }

@@ -6,6 +6,7 @@
 //! over the frame view by the export's own code ([`Assets::stamp`]), as a
 //! layer: nothing is rendered again.
 
+use crate::look;
 use super::{notice, slider, App};
 use crate::i18n::{t, tr};
 use crate::widgets::{segmented, Segment};
@@ -299,7 +300,7 @@ impl App {
                             self.signing.shown = i;
                         }
                     }
-                    ui.add_space(6.0);
+                    ui.add_space(look::GAP);
                     if ui.button(tr!("Add")).clicked() {
                         let name = free_name(&edited, tr!("signature"));
                         edited.list.push(Signature::new(&name));
@@ -318,10 +319,10 @@ impl App {
                         renamed = Some((gone.name, None));
                     }
                 });
-                ui.add_space(16.0);
+                ui.add_space(look::WIDE);
                 if let Some(s) = edited.list.get_mut(self.signing.shown) {
                     ui.vertical(|ui| left = signature_fields(ui, s, &mut typing));
-                    ui.add_space(16.0);
+                    ui.add_space(look::WIDE);
                     let s = edited.placed(&edited.list[self.signing.shown]);
                     ui.vertical(|ui| self.signature_preview(ui, &s));
                 }
@@ -568,10 +569,10 @@ fn signature_fields(ui: &mut egui::Ui, s: &mut Signature, typing: &mut Option<(S
         });
         ui.end_row();
         ui.label("");
-        ui.checkbox(&mut s.shadow, tr!("Shadow")).on_hover_text(tr!("A soft shadow (a glow around a dark ink), to read it on any background"));
+        crate::widgets::checkbox(ui, &mut s.shadow, tr!("Shadow")).on_hover_text(tr!("A soft shadow (a glow around a dark ink), to read it on any background"));
         ui.end_row();
         ui.label("");
-        if ui.checkbox(&mut s.tile, tr!("Repeat over the picture")).on_hover_text(tr!("A watermark over the whole photograph, for proofs")).changed() && s.tile && s.angle == 0.0 {
+        if crate::widgets::checkbox(ui, &mut s.tile, tr!("Repeat over the picture")).on_hover_text(tr!("A watermark over the whole photograph, for proofs")).changed() && s.tile && s.angle == 0.0 {
             // Across the picture, as proofs are marked.
             s.angle = -30.0;
         }

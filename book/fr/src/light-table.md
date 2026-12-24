@@ -54,7 +54,8 @@ les valeurs du panneau et la vue en grand sont les siens.
 La barre au-dessus de la table lumineuse, un clic droit sur une vue
 sélectionnée et les touches agissent alors sur toutes :
 
-- **Tourner à gauche**, **Tourner à droite** : chacune depuis sa propre
+- **Tourner à gauche**, **Tourner à droite** (des icônes dans la barre, leur
+  nom sous le pointeur) : chacune depuis sa propre
   rotation ; **Miroir** : toutes pareil ;
 - **Réinitialiser** : retour aux réglages du rouleau, les images tracées à
   la main gardées ;
@@ -83,9 +84,10 @@ réglages propres), ou ambre, « Vue 2 seule », le panneau teinté d'ambre
 lui aussi.
 
 ![Les réglages propres d'une vue](images/frame-settings.webp)
-*La vue 2 avec sa propre exposition : le réglage coché est celui de la vue, les autres montrent la valeur du rouleau en grisé.*
+*La vue 2 avec sa propre exposition : le réglage coché est celui de la vue, les autres suivent le rouleau.*
 
-Sur une vue, chaque réglage montre en grisé la valeur du rouleau. Le
+Sur une vue, chaque réglage montre la valeur du rouleau, et passe en
+ambre dès qu'il est propre à la vue. Le
 changer (ou le cocher) donne à la vue sa propre valeur ; le décocher
 reprend celle du rouleau, et une petite marque sous un curseur montre où
 est la valeur du rouleau. **Réinitialiser la vue**

@@ -115,9 +115,9 @@ pub(super) fn show(ui: &mut egui::Ui, hist: Option<&Histogram>, what: &str, heig
             // Dark: added (a premultiplied color without alpha), where
             // all three meet nearly white; light: laid over one another.
             let colors = if dark {
-                [egui::Color32::from_rgba_premultiplied(165, 45, 40, 0), egui::Color32::from_rgba_premultiplied(45, 150, 50, 0), egui::Color32::from_rgba_premultiplied(40, 60, 170, 0)]
+                [egui::Color32::from_rgba_premultiplied(112, 46, 42, 0), egui::Color32::from_rgba_premultiplied(42, 104, 48, 0), egui::Color32::from_rgba_premultiplied(42, 58, 122, 0)]
             } else {
-                [egui::Color32::from_rgba_unmultiplied(225, 50, 40, 80), egui::Color32::from_rgba_unmultiplied(40, 180, 60, 80), egui::Color32::from_rgba_unmultiplied(50, 100, 240, 80)]
+                [egui::Color32::from_rgba_unmultiplied(196, 84, 76, 80), egui::Color32::from_rgba_unmultiplied(78, 150, 88, 80), egui::Color32::from_rgba_unmultiplied(84, 114, 196, 80)]
             };
             for (c, fill) in h.rgb.iter().zip(colors) {
                 area(c, fill);
@@ -129,7 +129,7 @@ pub(super) fn show(ui: &mut egui::Ui, hist: Option<&Histogram>, what: &str, heig
         }
         None => {}
     }
-    painter.text(rect.left_top() + egui::vec2(6.0, 3.0), egui::Align2::LEFT_TOP, what, egui::FontId::proportional(11.0), weak);
+    painter.text(rect.left_top() + egui::vec2(6.0, 3.0), egui::Align2::LEFT_TOP, what, egui::FontId::proportional(crate::look::SMALL), weak);
     // The clipped ends: a corner each, lit when clipped.
     let mut hover = None;
     if let Some(h) = hist {
@@ -138,9 +138,9 @@ pub(super) fn show(ui: &mut egui::Ui, hist: Option<&Histogram>, what: &str, heig
             let color = if !lit {
                 weak.gamma_multiply(0.4)
             } else if end == 0 {
-                egui::Color32::from_rgb(90, 150, 255)
+                crate::look::channels(dark)[2]
             } else {
-                egui::Color32::from_rgb(255, 90, 70)
+                crate::look::channels(dark)[0]
             };
             let tri = vec![at + egui::vec2(dir * 2.0, -2.0), at + egui::vec2(dir * 11.0, -2.0), at + egui::vec2(dir * 2.0, -11.0)];
             let zone = egui::Rect::from_two_pos(at, at + egui::vec2(dir * 16.0, -16.0));

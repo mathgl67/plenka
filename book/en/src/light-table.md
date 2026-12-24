@@ -54,7 +54,8 @@ values in the panel and the frame view are its own.
 The bar over the light table, a right click on a selected frame and the
 keys then act on all of them:
 
-- **Turn left**, **Turn right**: each from its own rotation; **Mirror**:
+- **Turn left**, **Turn right** (icons in the bar, named under the pointer):
+  each from its own rotation; **Mirror**:
   all alike;
 - **Reset settings**: back to the roll's, pictures drawn by hand kept;
 - **Export selection**: [their positives only](export.md#some-frames-only);
@@ -81,9 +82,10 @@ frames" (with the frames that have settings of their own), or amber, "Only
 frame 2", the panel tinted amber too.
 
 ![A frame's own settings](images/frame-settings.webp)
-*Frame 2 with its own exposure: the ticked setting is the frame's, the others show the roll's value faintly.*
+*Frame 2 with its own exposure: the ticked setting is the frame's, the others follow the roll.*
 
-On a frame, each control shows the roll's value faintly. Changing it (or
+On a frame, each control shows the roll's value, and turns amber once it is
+the frame's own. Changing it (or
 ticking it) gives the frame its own value; unticking it takes the roll's
 again, and a small mark under a slider shows where the roll's value is.
 **Reset frame** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>) unticks

@@ -720,8 +720,7 @@ a library (the GUI is to use it too).
   eframe's storage keeps `Remembered`: recent rolls (the Recent menu),
   the scan's `Choices`, the background, the crop's guide, the language and
   the theme (`theme_toggle`, a
-  painted sun or moon; the "?" menu also has the system's; `style` sets
-  the amber accent of both themes). Started without a folder, it shows the Scan
+  painted sun or moon; the "?" menu also has the system's). Started without a folder, it shows the Scan
   screen.
   The Information tab edits `roll.toml` through `roll::RollFile`
   (`toml_edit`: comments, order and untouched values kept).
@@ -735,8 +734,15 @@ a library (the GUI is to use it too).
   the roll (an open roll takes the keys in memory, not reopened), the
   others join it (`App::add_frame`, measured alone), so previews are
   converted while the scan goes on (`frames_join_the_roll_as_they_are_scanned`).
+- **`look.rs`:** the colors and sizes of both themes (`set`): grays for what is
+  chosen, amber (`accent`, `own`) only for the main action, the active frame and
+  a frame's own settings; `over`: the colors laid on pictures; `TIGHT`, `GAP`,
+  `WIDE`, `CORNER`, `TEXT`, `SMALL`: no other sizes. Its tests hold the contrasts
+  (4.5:1 text, 3:1 what is used): a new color goes there with its check.
+- **`icons.rs`:** the painted icons (`Icon`) and their `button`, named on hover.
 - **`widgets.rs`:** painted pieces the panels share: `segmented`
-  choices, `band`, `section_header` (and its `reset_icon`), `heading`,
+  choices, `band`, `section_header`, `heading`, `checkbox` (never
+  `ui.checkbox`: outlined),
   `primary_button`, `accent`.
 - **`rects.rs`:** `canvas` (zoom and pan of an image; a main-button drag
   it `grabs` is left to the caller) and `Editor` (rectangles in mm moved,

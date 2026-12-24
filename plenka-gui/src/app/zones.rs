@@ -13,6 +13,8 @@
 //! its own, or adds to and erases the chosen one; it stays in hand until
 //! put down.
 
+use crate::look;
+use crate::icons::{self, Icon};
 use super::crop::AMBER;
 use super::settings_panel::pointer_slider;
 use super::{round, slider, App, Tab, Target};
@@ -482,26 +484,6 @@ impl App {
     }
 }
 
-/// A small painted button.
-fn icon(ui: &mut egui::Ui, name: &str, hover: &str, paint: impl FnOnce(&egui::Painter, egui::Pos2, egui::Stroke)) -> bool {
-    let (rect, resp) = ui.allocate_exact_size(egui::Vec2::splat(20.0), egui::Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
-    if resp.hovered() || resp.has_focus() {
-        ui.painter().rect_filled(rect, 3.0, ui.visuals().widgets.hovered.weak_bg_fill);
-    }
-    paint(ui.painter(), rect.center(), egui::Stroke::new(1.5, ui.style().interact(&resp).fg_stroke.color));
-    resp.on_hover_text(hover).clicked()
-}
-
-fn paint_eye(p: &egui::Painter, c: egui::Pos2, s: egui::Stroke, open: bool) {
-    let lid = |up: f32| (0..=12).map(|i| i as f32 / 12.0).map(|t| c + egui::vec2((t * 2.0 - 1.0) * 7.0, -up * 5.0 * (t * std::f32::consts::PI).sin())).collect::<Vec<_>>();
-    p.add(egui::Shape::line(lid(-1.0), s));
-    if open {
-        p.add(egui::Shape::line(lid(1.0), s));
-        p.circle_filled(c, 2.2, s.color);
-    }
-}
-
 /// A tile: what it draws, chosen while it is taken up.
 fn tile(ui: &mut egui::Ui, kind: Kind, on: bool, enabled: bool, width: f32) -> bool {
     let (text, hover) = match kind {
@@ -512,11 +494,11 @@ fn tile(ui: &mut egui::Ui, kind: Kind, on: bool, enabled: bool, width: f32) -> b
     let sense = if enabled { egui::Sense::click() } else { egui::Sense::hover() };
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 54.0), sense);
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, text));
-    let (fill, accent) = widgets::accent(ui);
+    let chosen = ui.visuals().selection;
     let look = ui.style().interact(&resp);
-    let (fill, color) = if on { (fill, accent) } else if enabled { (look.weak_bg_fill, look.fg_stroke.color) } else { (look.weak_bg_fill, ui.visuals().weak_text_color()) };
+    let (fill, color) = if on { (chosen.bg_fill, chosen.stroke.color) } else if enabled { (look.weak_bg_fill, look.fg_stroke.color) } else { (look.weak_bg_fill, ui.visuals().weak_text_color()) };
     let p = ui.painter();
-    p.rect_filled(rect, 6.0, fill);
+    p.rect_filled(rect, crate::look::CORNER, fill);
     let c = rect.center() - egui::vec2(0.0, 9.0);
     match kind {
         Kind::Circle => {
@@ -880,7 +862,7 @@ impl App {
         for (k, z) in on.zones.iter().enumerate().filter(|_| !painting) {
             let Some(at) = pin(z).map(|p| shown.screen(p, img)) else { continue };
             let color = if on.chosen == Some(k) { AMBER } else { egui::Color32::from_gray(225) };
-            painter.circle_filled(at, 8.0, egui::Color32::from_black_alpha(150));
+            painter.circle_filled(at, 8.0, crate::look::over::PATCH);
             if z.off {
                 painter.circle_stroke(at, 5.0, egui::Stroke::new(1.5, color));
             } else {
@@ -1069,7 +1051,7 @@ impl App {
         let (fill, text) = widgets::accent(ui);
         let roll = !zones.is_empty() && !self.settings.frames.get(&n).is_some_and(|t| t.contains_key("zone"));
         widgets::band(ui, fill, text, if roll { tr!("The roll's masks: changed here, they become frame {}'s own", n) } else { tr!("Masks of frame {} alone", n) });
-        ui.add_space(4.0);
+        ui.add_space(look::TIGHT);
         let room = zones.len() < MAX_ZONES;
         ui.horizontal(|ui| {
             let width = (ui.available_width() - ui.spacing().item_spacing.x * 2.0 - 12.0) / 3.0;
@@ -1080,7 +1062,7 @@ impl App {
                 }
             }
         });
-        ui.add_space(6.0);
+        ui.add_space(look::GAP);
         if zones.is_empty() {
             ui.weak(tr!("Take a shape, then drag on the picture: a part of it made lighter or darker, as when dodging and burning under the enlarger."));
         }
@@ -1094,7 +1076,7 @@ impl App {
             let row = ui.horizontal(|ui| {
                 let (label, hover) = if z.off { (tr!("Show {}", name), tr!("Not applied: click to apply it")) } else { (tr!("Hide {}", name), tr!("Applied: click to see the picture without it")) };
                 let on = !z.off;
-                if icon(ui, &label, hover, |p, c, s| paint_eye(p, c, s, on)) {
+                if icons::button(ui, Icon::Eye(on), &label, hover).clicked() {
                     z.off = !z.off;
                     step = true;
                 }
@@ -1107,16 +1089,10 @@ impl App {
                 if ui.add(egui::Button::selectable(chosen, title).right_text("").min_size(egui::vec2(width, 22.0))).clicked() {
                     self.view.zones.chosen = (!chosen).then_some(k);
                 }
-                if icon(ui, &tr!("Duplicate {}", name), tr!("Another one in the same place"), |p, c, s| {
-                    p.rect_stroke(egui::Rect::from_center_size(c - egui::vec2(2.0, 2.0), egui::Vec2::splat(9.0)), 1.0, s, egui::StrokeKind::Middle);
-                    p.rect_stroke(egui::Rect::from_center_size(c + egui::vec2(2.0, 2.0), egui::Vec2::splat(9.0)), 1.0, s, egui::StrokeKind::Middle);
-                }) {
+                if icons::button(ui, Icon::Duplicate, &tr!("Duplicate {}", name), tr!("Another one in the same place")).clicked() {
                     copy = Some(k);
                 }
-                if icon(ui, &tr!("Delete {}", name), &hint(tr!("Delete this mask"), Act::DeletePart), |p, c, s| {
-                    p.line_segment([c - egui::vec2(4.5, 4.5), c + egui::vec2(4.5, 4.5)], s);
-                    p.line_segment([c - egui::vec2(4.5, -4.5), c + egui::vec2(4.5, -4.5)], s);
-                }) {
+                if icons::button(ui, Icon::Cross, &tr!("Delete {}", name), &hint(tr!("Delete this mask"), Act::DeletePart)).clicked() {
                     remove = Some(k);
                 }
             });
@@ -1140,7 +1116,7 @@ impl App {
         }
         let mut m = Moves::default();
         if let Some(k) = self.view.zones.chosen.filter(|&k| k < zones.len()) {
-            ui.add_space(6.0);
+            ui.add_space(look::GAP);
             widgets::heading(ui, &name(&zones[k], k));
             self.brush_buttons(ui);
             let z = &mut zones[k];
@@ -1169,23 +1145,23 @@ impl App {
                 }
             }
             let mut invert = z.invert;
-            if ui.checkbox(&mut invert, tr!("Invert")).on_hover_text(tr!("Everything but this shape")).changed() {
+            if widgets::checkbox(ui, &mut invert, tr!("Invert")).on_hover_text(tr!("Everything but this shape")).changed() {
                 // What was painted, inside out too when there is only that.
                 if z.shape == Shape::Brush { *z = z.turned_over() } else { z.invert = invert }
                 step = true;
             }
-            if ui.checkbox(&mut z.follow, tr!("Follow the edges")).on_hover_text(tr!("The mask stops at the edges of the picture near its own: a roof under a sky, without painting along it")).changed() {
+            if widgets::checkbox(ui, &mut z.follow, tr!("Follow the edges")).on_hover_text(tr!("The mask stops at the edges of the picture near its own: a roof under a sky, without painting along it")).changed() {
                 step = true;
             }
             // The brush's own while it is in hand.
             let painting = self.view.zones.painting.is_some();
             let mut shows = if painting { !self.view.zones.bare } else { self.view.zones.tint };
-            let r = ui.checkbox(&mut shows, hint(tr!("See the mask in red"), Act::MaskTint)).on_hover_text(tr!("Colors in red the part of the picture this mask changes. Never in the export"));
+            let r = widgets::checkbox(ui, &mut shows, hint(tr!("See the mask in red"), Act::MaskTint)).on_hover_text(tr!("Colors in red the part of the picture this mask changes. Never in the export"));
             if r.changed() {
                 *(if painting { &mut self.view.zones.bare } else { &mut self.view.zones.tint }) = shows != painting;
             }
         } else if self.view.zones.painting.is_some() {
-            ui.add_space(6.0);
+            ui.add_space(look::GAP);
             widgets::heading(ui, tr!("Brush"));
         }
         self.brush_sliders(ui, i);

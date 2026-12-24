@@ -12,6 +12,7 @@
 //! (`--picture`), shown turned and mirrored as the view draws the frame
 //! ([`Orient`]).
 
+use crate::look::over;
 use super::App;
 use crate::i18n::tr;
 use crate::keymap::{hint, keys_of, Act};
@@ -296,20 +297,28 @@ impl CropTool {
         painter.rect_filled(egui::Rect::from_min_max(egui::pos2(room.min.x, p.min.y), egui::pos2(p.min.x, p.max.y)), 0.0, shade);
         painter.rect_filled(egui::Rect::from_min_max(egui::pos2(p.max.x, p.min.y), egui::pos2(room.max.x, p.max.y)), 0.0, shade);
         let strong = self.editor.dragging() || self.turning.is_some();
-        let guide = egui::Stroke::new(1.0, egui::Color32::from_white_alpha(if strong { 150 } else { 70 }));
+        let guide = egui::Stroke::new(1.0, if strong { over::GUIDE_STRONG } else { over::GUIDE });
+        // Under each line a darker one, wider: seen on a sky too.
+        let shadow = |s: egui::Stroke| egui::Stroke::new(s.width + over::HALO, over::SHADOW);
         if self.turning.is_some() {
             // Fine lines to set an edge or a horizon against.
-            let fine = egui::Stroke::new(1.0, egui::Color32::from_white_alpha(60));
-            for k in 1..9 {
-                let (x, y) = (p.min.x + p.width() * k as f32 / 9.0, p.min.y + p.height() * k as f32 / 9.0);
-                painter.line_segment([egui::pos2(x, p.min.y), egui::pos2(x, p.max.y)], fine);
-                painter.line_segment([egui::pos2(p.min.x, y), egui::pos2(p.max.x, y)], fine);
+            let fine = egui::Stroke::new(1.0, over::GUIDE);
+            for stroke in [shadow(fine), fine] {
+                for k in 1..9 {
+                    let (x, y) = (p.min.x + p.width() * k as f32 / 9.0, p.min.y + p.height() * k as f32 / 9.0);
+                    painter.line_segment([egui::pos2(x, p.min.y), egui::pos2(x, p.max.y)], stroke);
+                    painter.line_segment([egui::pos2(p.min.x, y), egui::pos2(p.max.x, y)], stroke);
+                }
             }
         } else {
-            paint_overlay(painter, p, self.overlay, self.spiral, guide);
+            for stroke in [shadow(guide), guide] {
+                paint_overlay(painter, p, self.overlay, self.spiral, stroke);
+            }
         }
+        painter.rect_stroke(p.expand(0.75), 0.0, shadow(egui::Stroke::new(1.5, AMBER)), egui::StrokeKind::Middle);
         painter.rect_stroke(p, 0.0, egui::Stroke::new(1.5, AMBER), egui::StrokeKind::Outside);
         if let Some((a, b)) = self.line {
+            painter.line_segment([a, b], shadow(egui::Stroke::new(2.0, AMBER)));
             painter.line_segment([a, b], egui::Stroke::new(2.0, AMBER));
             painter.circle_filled(a, 3.0, AMBER);
             painter.circle_filled(b, 3.0, AMBER);

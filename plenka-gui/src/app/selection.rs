@@ -7,9 +7,11 @@
 //! deleted, its own settings changed, exported) acts on all of them; the
 //! crop and its angle stay the active frame's.
 
+use crate::look;
+use crate::icons::{self, Icon};
 use super::{App, Target};
 use crate::i18n::tr;
-use crate::keymap::{hint, keys_of, Act};
+use crate::keymap::{hint, Act};
 use crate::work::Which;
 use eframe::egui;
 use std::collections::BTreeSet;
@@ -215,6 +217,7 @@ impl App {
     pub(super) fn selection_bar(&mut self, ui: &mut egui::Ui) {
         let all = self.selection();
         let some = !all.is_empty();
+        let icon = |ui: &mut egui::Ui, on: bool, icon: Icon, name: &str, hover: &str| ui.add_enabled(on, |ui: &mut egui::Ui| icons::button(ui, icon, name, hover));
         ui.horizontal_wrapped(|ui| {
             ui.label(tr!("{} of {} selected", all.len(), self.frames.len()));
             if ui.add_enabled(all.len() < self.frames.len(), egui::Button::new(tr!("Select all"))).on_hover_text(hint(tr!("Every frame; Ctrl+click adds a frame, Shift+click all those up to it"), Act::SelectAll)).clicked() {
@@ -232,13 +235,13 @@ impl App {
                 }
             });
             ui.separator();
-            if ui.add_enabled(some, egui::Button::new(tr!("Turn left"))).on_hover_text(keys_of(Act::TurnLeft)).clicked() {
+            if icon(ui, some, Icon::TurnLeft, tr!("Turn left"), &hint(tr!("Turn left"), Act::TurnLeft)).clicked() {
                 self.turn_frames(&all, -1);
             }
-            if ui.add_enabled(some, egui::Button::new(tr!("Turn right"))).on_hover_text(keys_of(Act::TurnRight)).clicked() {
+            if icon(ui, some, Icon::TurnRight, tr!("Turn right"), &hint(tr!("Turn right"), Act::TurnRight)).clicked() {
                 self.turn_frames(&all, 1);
             }
-            if ui.add_enabled(some, egui::Button::new(tr!("Mirror"))).on_hover_text(keys_of(Act::Mirror)).clicked() {
+            if icon(ui, some, Icon::Mirror, tr!("Mirror"), &hint(tr!("Mirror"), Act::Mirror)).clicked() {
                 self.mirror_frames(&all);
             }
             let own = all.iter().any(|&i| self.settings.frames.contains_key(&self.frames[i].number));
@@ -249,11 +252,13 @@ impl App {
             if ui.add_enabled(some && self.can_export(), egui::Button::new(tr!("Export selection"))).on_hover_text(super::export::part_hint()).clicked() {
                 self.ask_export_selection(ui.ctx());
             }
-            if ui.add_enabled(some && !self.files_busy(), egui::Button::new(tr!("Delete…"))).on_hover_text(hint(tr!("The selected frames' scans to the trash, after asking"), Act::DeleteFrames)).on_disabled_hover_text(tr!("Not while frames are measured, exported or scanned")).clicked() {
+            let busy = self.files_busy();
+            let delete = if busy { tr!("Not while frames are measured, exported or scanned").to_string() } else { hint(tr!("The selected frames' scans to the trash, after asking"), Act::DeleteFrames) };
+            if icon(ui, some && !busy, Icon::Trash, tr!("Delete…"), &delete).clicked() {
                 self.delete = all.clone();
             }
         });
-        ui.add_space(4.0);
+        ui.add_space(look::TIGHT);
     }
 }
 

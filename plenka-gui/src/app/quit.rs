@@ -4,6 +4,7 @@
 //! The window closed while a scan or an export is under way: asked first,
 //! then the work stopped and waited for.
 
+use crate::look;
 use super::App;
 use crate::i18n::tr;
 use eframe::egui;
@@ -51,7 +52,7 @@ impl App {
             ui.set_max_width(420.0);
             ui.heading(if self.scan.busy() { tr!("Quit during the scan?") } else { tr!("Quit during the export?") });
             ui.label(if self.scan.busy() { tr!("The scanner is at work. The frames already scanned are kept.") } else { tr!("The positives already written are kept, the others are not made.") });
-            ui.add_space(8.0);
+            ui.add_space(look::GAP);
             ui.horizontal(|ui| {
                 if stopping {
                     ui.spinner();

@@ -4,6 +4,7 @@
 //! The central views: the light table, and one frame large (the
 //! positive at full size, or the negative with the picture's place).
 
+use crate::look::{self, over};
 use crate::i18n::tr;
 use crate::keymap::{hint, keys_of, Act};
 use super::selection::Click;
@@ -114,7 +115,7 @@ impl Backdrop {
     fn text(self) -> egui::Color32 {
         match self {
             Backdrop::Black => egui::Color32::from_gray(200),
-            _ => egui::Color32::from_gray(25),
+            _ => egui::Color32::BLACK,
         }
     }
 }
@@ -299,15 +300,15 @@ fn paint_detail(painter: &egui::Painter, d: &DetailView, to: work::Orient, cente
 
 /// A label over the image, at `at` (anchored by `align`).
 pub(super) fn tag(painter: &egui::Painter, at: egui::Pos2, align: egui::Align2, text: &str) {
-    tag_colored(painter, at, align, text.into(), egui::Color32::from_gray(230));
+    tag_colored(painter, at, align, text.into(), over::TEXT);
 }
 
 /// [`tag`] in `color`: the rectangle of its patch.
 fn tag_colored(painter: &egui::Painter, at: egui::Pos2, align: egui::Align2, text: String, color: egui::Color32) -> egui::Rect {
-    let galley = painter.layout_no_wrap(text, egui::FontId::proportional(13.0), color);
+    let galley = painter.layout_no_wrap(text, egui::FontId::proportional(look::TEXT), color);
     let r = align.anchor_size(at, galley.size());
     let patch = r.expand2(egui::vec2(4.0, 2.0));
-    painter.rect_filled(patch, 3.0, egui::Color32::from_black_alpha(150));
+    painter.rect_filled(patch, look::CORNER, over::PATCH);
     painter.galley(r.min, galley, color);
     patch
 }
@@ -346,7 +347,8 @@ fn tile_aspect(aspects: impl Iterator<Item = f32>) -> f32 {
 
 /// A tool's button in the frame view's bar, its key after its name.
 fn tool(ui: &mut egui::Ui, on: bool, name: &str, act: Act) -> egui::Response {
-    let r = ui.add(egui::Button::selectable(on, (name, egui::RichText::new(keys_of(act)).small().weak())));
+    let key = egui::RichText::new(keys_of(act)).small();
+    let r = ui.add(egui::Button::selectable(on, (name, if on { key } else { key.weak() })).wrap_mode(egui::TextWrapMode::Extend));
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), on, name));
     r
 }
@@ -448,10 +450,10 @@ impl App {
             } else {
                 (tr!("editing the whole roll"), tr!("The settings edit every frame of the roll; click to edit this frame alone"))
             };
-            let mut b = egui::Button::new(egui::RichText::new(text).small()).corner_radius(8);
+            let mut b = egui::Button::new(egui::RichText::new(text).small()).corner_radius(look::ROUND);
             if own {
                 let (fill, color) = crate::widgets::accent(ui);
-                b = egui::Button::new(egui::RichText::new(text).small().color(color)).fill(fill).corner_radius(8);
+                b = egui::Button::new(egui::RichText::new(text).small().color(color)).fill(fill).corner_radius(look::ROUND);
             }
             if ui.add(b).on_hover_text(hint(hover, Act::Target)).clicked() {
                 self.panel.target = if own { Target::Roll } else { Target::Frame };
@@ -474,8 +476,7 @@ impl App {
             ui.separator();
             let was = self.view.cropping;
             let crop = ui
-                .add_enabled_ui(!scan, |ui| tool(ui, self.view.cropping || scan, tr!("Crop picture"), Act::Crop))
-                .inner
+                .add_enabled(!scan, |ui: &mut egui::Ui| tool(ui, self.view.cropping || scan, tr!("Crop picture"), Act::Crop))
                 .on_hover_text(hint(tr!("Crop on the positive: the whole frame, the picture's outline to drag, held to a ratio"), Act::Crop))
                 .on_disabled_hover_text(tr!("The Negative view always shows the picture's outline to drag"));
             if crop.clicked() || (self.pressed(&ctx, Act::Crop) && !scan) {
@@ -494,16 +495,14 @@ impl App {
                 self.leave_tools();
             }
             let masks = ui
-                .add_enabled_ui(!scan, |ui| tool(ui, self.masking(), tr!("Masks"), Act::Masks))
-                .inner
+                .add_enabled(!scan, |ui: &mut egui::Ui| tool(ui, self.masking(), tr!("Masks"), Act::Masks))
                 .on_hover_text(hint(tr!("Make a part of the picture lighter or darker, dodged and burnt: a circle or a gradient dragged on it, or the brush"), Act::Masks))
                 .on_disabled_hover_text(tr!("Masks are drawn on the positive"));
             if masks.clicked() || (self.pressed(&ctx, Act::Masks) && !scan) {
                 self.open_masks(!self.view.zones.open);
             }
             let retouch = ui
-                .add_enabled_ui(!scan, |ui| tool(ui, self.retouching(), tr!("Retouch"), Act::Retouch))
-                .inner
+                .add_enabled(!scan, |ui: &mut egui::Ui| tool(ui, self.retouching(), tr!("Retouch"), Act::Retouch))
                 .on_hover_text(hint(tr!("Cover dust, a hair or a scratch with a clean place near: click it, or paint along it"), Act::Retouch))
                 .on_disabled_hover_text(tr!("Strokes are painted on the positive"));
             if retouch.clicked() || (self.pressed(&ctx, Act::Retouch) && !scan) {
@@ -511,8 +510,7 @@ impl App {
             }
             let was_ring = self.view.ring.open;
             let r = ui
-                .add_enabled_ui(!scan, |ui| tool(ui, was_ring, tr!("Ring"), Act::Ring))
-                .inner
+                .add_enabled(!scan, |ui: &mut egui::Ui| tool(ui, was_ring, tr!("Ring"), Act::Ring))
                 .on_hover_text(hint(tr!("The frame among variants of its color or tone: click the one that looks right, again until it is"), Act::Ring));
             if r.clicked() || (self.pressed(&ctx, Act::Ring) && !scan) {
                 self.view.ring.open = !was_ring;
@@ -529,7 +527,7 @@ impl App {
             };
             let compare = !scan && !ring;
             let tapped = self.compare_key(&ctx, compare);
-            if ui.add_enabled_ui(compare, |ui| tool(ui, self.view.compare, tr!("Compare"), Act::Compare)).inner.on_hover_text(hint(about, Act::Compare)).clicked() || tapped {
+            if ui.add_enabled(compare, |ui: &mut egui::Ui| tool(ui, self.view.compare, tr!("Compare"), Act::Compare)).on_hover_text(hint(about, Act::Compare)).clicked() || tapped {
                 self.view.compare = !self.view.compare;
             }
             if self.view.compare {
@@ -572,7 +570,7 @@ impl App {
             return;
         }
         let at = area.right_top() + egui::vec2(-12.0, 10.0);
-        let patch = tag_colored(&ui.painter_at(area), at, egui::Align2::RIGHT_TOP, tr!("rendering").into(), egui::Color32::from_gray(230));
+        let patch = tag_colored(&ui.painter_at(area), at, egui::Align2::RIGHT_TOP, tr!("rendering").into(), over::TEXT);
         egui::Spinner::new().color(egui::Color32::from_gray(230)).paint_at(ui, egui::Rect::from_center_size(patch.left_center() - egui::vec2(12.0, 0.0), egui::Vec2::splat(14.0)));
     }
 
@@ -764,7 +762,7 @@ impl App {
         self.strip_shown = self.selected;
         let median = self.focus_median();
         let (mut clicked, mut menu, mut visible) = (None, None, Vec::new());
-        ui.add_space(4.0);
+        ui.add_space(look::TIGHT);
         egui::ScrollArea::horizontal().id_salt("filmstrip").show(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             ui.horizontal(|ui| {
@@ -1081,7 +1079,7 @@ fn scan_image(planes: &[Vec<f32>], w: usize, h: usize) -> egui::ColorImage {
 #[allow(clippy::too_many_arguments)]
 fn paint_frame(ui: &egui::Ui, rect: egui::Rect, f: &super::Frame, (selected, active, hovered): (bool, bool, bool), backdrop: Backdrop, own: Option<&toml::Table>, dusty: bool, soft: bool) {
     let painter = ui.painter().clone();
-    painter.rect_filled(rect, 4.0, backdrop.cell(selected, hovered));
+    painter.rect_filled(rect, look::CORNER, backdrop.cell(selected, hovered));
     if let Some(t) = &f.texture {
         let room = rect.shrink(TILE_MARGIN);
         let img = t.resolution_vec2() * (room.size() / t.resolution_vec2()).min_elem();
@@ -1092,26 +1090,29 @@ fn paint_frame(ui: &egui::Ui, rect: egui::Rect, f: &super::Frame, (selected, act
             painter.rect_filled(at, 0.0, egui::Color32::from_black_alpha(90));
         }
     } else if f.error.is_some() {
-        painter.text(rect.center(), egui::Align2::CENTER_CENTER, tr!("failed"), egui::FontId::proportional(14.0), egui::Color32::from_rgb(200, 30, 30));
+        tag_colored(&painter, rect.center(), egui::Align2::CENTER_CENTER, tr!("failed").into(), over::ERROR);
     } else if f.stopped {
-        painter.text(rect.center(), egui::Align2::CENTER_CENTER, tr!("not measured"), egui::FontId::proportional(14.0), backdrop.text());
+        painter.text(rect.center(), egui::Align2::CENTER_CENTER, tr!("not measured"), egui::FontId::proportional(look::TEXT), backdrop.text());
     } else {
         egui::Spinner::new().color(backdrop.text()).paint_at(ui, egui::Rect::from_center_size(rect.center(), egui::vec2(24.0, 24.0)));
     }
     if selected {
         // The active frame's edge thicker than those selected with it.
-        painter.rect_stroke(rect, 4.0, egui::Stroke::new(if active { 3.0 } else { 1.0 }, egui::Color32::from_rgb(240, 160, 30)), egui::StrokeKind::Inside);
+        // Dark on both sides: seen on any background, in both themes.
+        let width = if active { 3.0 } else { 1.5 };
+        painter.rect_stroke(rect.expand(1.0), look::CORNER, egui::Stroke::new(width + 2.0, over::EDGE), egui::StrokeKind::Inside);
+        painter.rect_stroke(rect, look::CORNER, egui::Stroke::new(width, over::RING), egui::StrokeKind::Inside);
     }
     // The frame's number; "own" when it has settings of its own, with its
     // own rotation; then what it may need.
-    let warn = egui::Color32::from_rgb(255, 200, 90);
-    let number = tag_colored(&painter, rect.left_top() + egui::vec2(8.0, 5.0), egui::Align2::LEFT_TOP, f.number.to_string(), egui::Color32::from_gray(220));
+    let warn = over::WARN;
+    let number = tag_colored(&painter, rect.left_top() + egui::vec2(8.0, 5.0), egui::Align2::LEFT_TOP, f.number.to_string(), over::TEXT);
     if let Some(own) = own {
         let mut text = tr!("own").to_string();
         if let Some(r) = own.get("rotate") {
             text.push_str(&format!(" {}°", super::value_text(r)));
         }
-        tag_colored(&painter, number.right_top() + egui::vec2(8.0, 2.0), egui::Align2::LEFT_TOP, text, egui::Color32::from_rgb(255, 214, 160));
+        tag_colored(&painter, number.right_top() + egui::vec2(8.0, 2.0), egui::Align2::LEFT_TOP, text, over::OWN);
     }
     if dusty {
         tag_colored(&painter, rect.left_bottom() + egui::vec2(8.0, -5.0), egui::Align2::LEFT_BOTTOM, tr!("dusty").into(), warn);
@@ -1165,7 +1166,29 @@ fn frame_menu(ui: &mut egui::Ui, MenuState { count, busy, can_export }: MenuStat
 
 #[cfg(test)]
 mod tests {
-    use super::tile_aspect;
+    use super::{over, tile_aspect, Backdrop};
+    use crate::look::{contrast, laid};
+    use eframe::egui::Color32;
+
+    /// What a frame's cell says is read on every background, its tags on
+    /// any picture; the ring is seen by its amber or its dark edges.
+    #[test]
+    fn the_frames_marks_are_seen_on_every_background() {
+        for b in Backdrop::ALL {
+            for (selected, hovered) in [(false, false), (false, true), (true, false)] {
+                let cell = b.cell(selected, hovered);
+                assert!(contrast(b.text(), cell) >= 4.5, "{b:?}: {:.2}", contrast(b.text(), cell));
+                assert!(contrast(over::RING, cell).max(contrast(over::EDGE, cell)) >= 3.0, "{b:?}");
+            }
+        }
+        assert!(contrast(over::RING, over::EDGE) >= 3.0);
+        for picture in [0, 119, 255].map(Color32::from_gray) {
+            let patch = laid(over::PATCH, picture);
+            for text in [over::TEXT, over::WARN, over::ERROR, over::OWN] {
+                assert!(contrast(text, patch) >= 4.5, "{text:?} on {picture:?}: {:.2}", contrast(text, patch));
+            }
+        }
+    }
 
     #[test]
     fn tiles_take_the_frames_usual_shape() {

@@ -357,3 +357,20 @@ fn the_key_of_compare_held_shows_the_frame_before() {
     assert!(h.state().view.compare && !h.state().masking());
     settle(&mut h);
 }
+
+/// In the smallest window the tools go to a second row: all of them seen,
+/// left of the side panel, none pushing the image under it.
+#[test]
+fn the_tools_wrap_in_a_small_window() {
+    let dir = synthetic_roll("small-tools", 2);
+    let mut h = harness_sized(dir.to_path_buf(), false, egui::vec2(960.0, 600.0));
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.state_mut().view.open = true;
+    settle(&mut h);
+    let panel = h.get_by_label("Histogram").rect().left();
+    for name in ["Crop picture", "Masks", "Retouch", "Ring", "Compare"] {
+        let r = h.get(By::new().role(Role::Button).label(name)).rect();
+        assert!(r.right() <= panel && r.height() < 30.0, "{name}: {r:?}, the panel at {panel}");
+    }
+}

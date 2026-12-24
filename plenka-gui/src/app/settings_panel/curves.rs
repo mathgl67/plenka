@@ -4,6 +4,7 @@
 //! The point curve's rows: its graph (`app/curve.rs`), and the curves to
 //! choose from, the classic ones and the user's.
 
+use crate::look;
 use super::*;
 
 /// The curve's graph at most, points.
@@ -33,8 +34,8 @@ impl App {
         let mut out = None;
         if !graph_open(ui) {
             ui.scope(|ui| {
-                if inherited {
-                    weak(ui);
+                if frame.is_some() && !inherited {
+                    look::own(ui);
                 }
                 self.curve_presets(ui, &curve, frame, &mut out);
             });
@@ -49,8 +50,8 @@ impl App {
         let hint = CONTROLS.iter().find(|c| c.key == "curve").map_or("", |c| t(c.hint));
         out = crate::app::curve::editor(ui, side, &curve, hist.as_deref(), &mut self.panel.curve_drag, label, hint).map(|new| (frame.is_some() || !new.is_identity()).then(|| toml::Value::String(new.text())));
         ui.scope(|ui| {
-            if inherited {
-                weak(ui);
+            if frame.is_some() && !inherited {
+                look::own(ui);
             }
             self.curve_presets(ui, &curve, frame, &mut out);
         });

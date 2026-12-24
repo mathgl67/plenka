@@ -5,6 +5,7 @@
 //! configuration folder), added, duplicated, removed and edited; saved on
 //! each change that does.
 
+use crate::look;
 use super::{slider, App};
 use crate::i18n::tr;
 use eframe::egui;
@@ -70,7 +71,7 @@ impl App {
                             self.recipes_window.shown = i;
                         }
                     }
-                    ui.add_space(6.0);
+                    ui.add_space(look::GAP);
                     if ui.button(tr!("Add")).clicked() {
                         let name = free_name(&edited, tr!("recipe"));
                         edited.list.push(Recipe::new(&name, OutFormat::Jpeg));
@@ -96,7 +97,7 @@ impl App {
                         self.recipes_window.shown = shown.min(edited.list.len() - 1);
                     }
                 });
-                ui.add_space(16.0);
+                ui.add_space(look::WIDE);
                 let shown = self.recipes_window.shown.min(edited.list.len().saturating_sub(1));
                 if edited.list.get(shown).is_some() {
                     left = self.recipe_fields(ui, &mut edited, shown, &mut typing);
@@ -198,7 +199,7 @@ impl App {
                 (r.size, r.signature) = (None, None);
             } else {
                 let mut on = r.size.is_some();
-                let check = ui.checkbox(&mut on, tr!("Reduce to"));
+                let check = crate::widgets::checkbox(ui, &mut on, tr!("Reduce to"));
                 if check.changed() {
                     r.size = on.then_some(r.size.unwrap_or(1920));
                 }
@@ -253,7 +254,7 @@ impl App {
                 ui.label(tr!("Compression"));
                 let mut on = r.compression == Compression::Lossless;
                 let hint = tr!("Smaller files, the pixels kept exactly (16-bit color scans about a third smaller, grainy B&W less); every program reads them. Without it the files write faster");
-                if ui.checkbox(&mut on, tr!("lossless")).on_hover_text(hint).changed() {
+                if crate::widgets::checkbox(ui, &mut on, tr!("lossless")).on_hover_text(hint).changed() {
                     r.compression = if on { Compression::Lossless } else { Compression::None };
                 }
                 ui.end_row();
@@ -273,7 +274,7 @@ impl App {
             }
             ui.end_row();
             ui.label("");
-            ui.add_enabled(!last_default, egui::Checkbox::new(&mut default, tr!("Exported by default")))
+            ui.add_enabled_ui(!last_default, |ui| crate::widgets::checkbox(ui, &mut default, tr!("Exported by default"))).inner
                 .on_hover_text(tr!("By the rolls that tick no recipe"))
                 .on_disabled_hover_text(tr!("One recipe at least is exported by default"));
             ui.end_row();

@@ -5,6 +5,7 @@
 //! moved, their edges dragged, drawn on empty space. The holder's frames
 //! on the Scan screen, a frame's picture in the Negative view.
 
+use crate::look::over;
 use crate::keymap::{self, Act};
 use eframe::egui;
 
@@ -143,10 +144,10 @@ const ZOOM_STEP: f32 = 1.25;
 /// The scale in a corner of the view, over the image.
 pub fn zoom_label(painter: &egui::Painter, area: egui::Rect, scale: f32) {
     let text = format!("{:.0} %", scale * painter.pixels_per_point() * 100.0);
-    let galley = painter.layout_no_wrap(text, egui::FontId::proportional(12.0), egui::Color32::from_gray(220));
+    let galley = painter.layout_no_wrap(text, egui::FontId::proportional(crate::look::SMALL), over::TEXT);
     let at = area.right_bottom() - galley.size() - egui::vec2(8.0, 6.0);
-    painter.rect_filled(egui::Rect::from_min_size(at - egui::vec2(4.0, 2.0), galley.size() + egui::vec2(8.0, 4.0)), 3.0, egui::Color32::from_black_alpha(150));
-    painter.galley(at, galley, egui::Color32::from_gray(220));
+    painter.rect_filled(egui::Rect::from_min_size(at - egui::vec2(4.0, 2.0), galley.size() + egui::vec2(8.0, 4.0)), crate::look::CORNER, over::PATCH);
+    painter.galley(at, galley, over::TEXT);
 }
 
 /// An image of `size_mm` drawn at `img` on the screen.

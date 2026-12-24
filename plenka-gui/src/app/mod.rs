@@ -43,6 +43,8 @@ mod retouch;
 mod zones;
 
 pub(crate) use delete::discard;
+use crate::look;
+use crate::icons::{self, Icon};
 use crate::i18n::{self, tr};
 use crate::keymap::{self, Act};
 use crate::scan::ScanScreen;
@@ -238,7 +240,7 @@ impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, dir: Option<PathBuf>) -> App {
         let kept: Remembered = cc.storage.and_then(|s| eframe::get_value(s, eframe::APP_KEY)).unwrap_or_default();
         i18n::set(kept.lang.unwrap_or_else(i18n::system));
-        style(&cc.egui_ctx);
+        look::set(&cc.egui_ctx);
         cc.egui_ctx.set_theme(kept.theme);
         let (recipes, recipes_path, recipes_log) = user_recipes();
         let (signatures, signatures_path, signatures_log) = user_signatures();
@@ -444,7 +446,7 @@ impl App {
                 let name = f.strip_prefix(&dir).unwrap_or(f).display();
                 ui.monospace(if *n == 1 { tr!("{}: 1 file", name) } else { tr!("{}: {} files", name, n) });
             }
-            ui.add_space(8.0);
+            ui.add_space(look::GAP);
             ui.horizontal(|ui| {
                 if ui.button(tr!("Move to trash and export")).clicked() {
                     answer = Some(true);
@@ -541,7 +543,7 @@ impl App {
                 // on the left stay where they are (an open menu with them).
                 ui.separator();
                 self.save_state(ui);
-                ui.add_space(8.0);
+                ui.add_space(look::GAP);
                 if self.working() && ui.button(tr!("Stop")).on_hover_text(tr!("Stop the measuring and the renders under way (Escape)")).clicked() {
                     self.stop_work();
                 }
@@ -628,14 +630,14 @@ impl App {
             ui.add_space((ui.available_height() * 0.35).max(20.0));
             ui.heading(tr!("No roll open"));
             ui.label(tr!("A roll is a folder: open one already scanned, or create one to scan into."));
-            ui.add_space(8.0);
+            ui.add_space(look::GAP);
             let mut chosen = None;
             if widgets::primary_button(ui, true, tr!("Open or create a roll…"), false).clicked() {
                 chosen = crate::scan::pick_folder(&self.path_input);
             }
             let recent: Vec<PathBuf> = self.recent.iter().filter(|d| d.is_dir()).take(5).cloned().collect();
             if !recent.is_empty() {
-                ui.add_space(12.0);
+                ui.add_space(look::WIDE);
                 ui.weak(tr!("Recent"));
                 for d in recent {
                     if ui.button(d.display().to_string()).clicked() {
@@ -728,21 +730,8 @@ impl App {
     fn theme_toggle(&mut self, ui: &mut egui::Ui) {
         let dark = ui.ctx().theme() == egui::Theme::Dark;
         let (hover, other) = if dark { (tr!("Light theme"), egui::ThemePreference::Light) } else { (tr!("Dark theme"), egui::ThemePreference::Dark) };
-        let (rect, resp) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::click());
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, hover));
-        let color = ui.style().interact(&resp).fg_stroke.color;
-        let (c, painter) = (rect.center(), ui.painter());
-        if dark {
-            painter.circle_filled(c, 4.0, color);
-            for i in 0..8 {
-                let d = egui::Vec2::angled(i as f32 * std::f32::consts::FRAC_PI_4);
-                painter.line_segment([c + d * 6.5, c + d * 9.0], egui::Stroke::new(1.5, color));
-            }
-        } else {
-            painter.circle_filled(c, 7.0, color);
-            painter.circle_filled(c + egui::vec2(3.5, -3.0), 6.0, ui.visuals().panel_fill);
-        }
-        if resp.on_hover_text(hover).clicked() {
+        let icon = if dark { Icon::Sun } else { Icon::Moon };
+        if icons::button(ui, icon, hover, hover).clicked() {
             self.set_theme(ui.ctx(), other);
         }
     }
@@ -778,8 +767,8 @@ impl App {
         } else if more > 1 {
             text = format!("{text} ({})", tr!("and {} more", more));
         }
-        ui.add_space(4.0);
-        egui::Frame::new().fill(color.gamma_multiply(0.14)).stroke(egui::Stroke::new(1.0, color.gamma_multiply(0.7))).corner_radius(4.0).inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
+        ui.add_space(look::TIGHT);
+        egui::Frame::new().fill(color.gamma_multiply(0.14)).stroke(egui::Stroke::new(1.0, color.gamma_multiply(0.7))).corner_radius(look::CORNER).inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_top(|ui| {
                 notice::mark(ui, color);
@@ -797,7 +786,7 @@ impl App {
                 });
             });
         });
-        ui.add_space(4.0);
+        ui.add_space(look::TIGHT);
     }
 
     /// The report's title: its lines, and its errors while shown.
@@ -937,46 +926,6 @@ struct Remembered {
     spiral: u8,
 }
 
-/// plenka's accent in both themes: the safelight amber of its logo.
-fn style(ctx: &egui::Context) {
-    // Both themes: a little more air, rounder corners.
-    for theme in [egui::Theme::Dark, egui::Theme::Light] {
-        ctx.style_mut_of(theme, |s| {
-            s.spacing.item_spacing = egui::vec2(8.0, 5.0);
-            s.spacing.button_padding = egui::vec2(7.0, 3.0);
-            s.spacing.window_margin = egui::Margin::same(12);
-            for w in [&mut s.visuals.widgets.inactive, &mut s.visuals.widgets.hovered, &mut s.visuals.widgets.active, &mut s.visuals.widgets.open, &mut s.visuals.widgets.noninteractive] {
-                w.corner_radius = egui::CornerRadius::same(4);
-            }
-            s.visuals.window_corner_radius = egui::CornerRadius::same(8);
-            s.visuals.menu_corner_radius = egui::CornerRadius::same(6);
-        });
-    }
-    ctx.style_mut_of(egui::Theme::Dark, |s| {
-        s.visuals.selection.bg_fill = egui::Color32::from_rgb(138, 84, 22);
-        s.visuals.selection.stroke.color = egui::Color32::from_rgb(255, 214, 160);
-        s.visuals.hyperlink_color = egui::Color32::from_rgb(240, 162, 58);
-        s.visuals.error_fg_color = egui::Color32::from_rgb(255, 125, 115);
-        // Weak text still read (4.5:1 on the panel and on the fields), the
-        // rest lighter to stand apart from it.
-        s.visuals.widgets.noninteractive.fg_stroke.color = egui::Color32::from_gray(195);
-        s.visuals.widgets.inactive.fg_stroke.color = egui::Color32::from_gray(220);
-        s.visuals.weak_text_color = Some(egui::Color32::from_gray(155));
-    });
-    ctx.style_mut_of(egui::Theme::Light, |s| {
-        s.visuals.selection.bg_fill = egui::Color32::from_rgb(246, 200, 130);
-        s.visuals.selection.stroke.color = egui::Color32::from_rgb(110, 58, 0);
-        s.visuals.hyperlink_color = egui::Color32::from_rgb(168, 92, 0);
-        s.visuals.error_fg_color = egui::Color32::from_rgb(176, 0, 0);
-        s.visuals.warn_fg_color = egui::Color32::from_rgb(145, 75, 0);
-        s.visuals.widgets.noninteractive.fg_stroke.color = egui::Color32::from_gray(60);
-        s.visuals.widgets.inactive.fg_stroke.color = egui::Color32::from_gray(40);
-        s.visuals.weak_text_color = Some(egui::Color32::from_gray(88));
-        // Checkboxes and sliders' rails seen on the light panel.
-        s.visuals.widgets.inactive.bg_fill = egui::Color32::from_gray(212);
-    });
-}
-
 /// How many rolls [`Remembered::recent`] keeps.
 const RECENT: usize = 10;
 
@@ -1060,13 +1009,13 @@ impl eframe::App for App {
         // seen from the corner of the eye.
         let mut panel = egui::Frame::side_top_panel(&ctx.global_style());
         if self.tab == Tab::Settings && self.panel.target == Target::Frame && self.selected.is_some() {
-            panel = panel.fill(widgets::mix(panel.fill, ctx.global_style().visuals.selection.bg_fill, 0.10));
+            panel = panel.fill(look::tinted(&ctx.global_style().visuals));
         }
         if !self.hide_panel && self.dir.is_some() {
             egui::Panel::right("settings").default_size(360.0).frame(panel).show(ui, |ui| {
                 if !self.hide_histogram && self.dir.is_some() {
                     self.histogram_view(ui);
-                    ui.add_space(6.0);
+                    ui.add_space(look::GAP);
                 }
                 let of = [keymap::keys_of(Act::SettingsTab), keymap::hint(tr!("The roll's information, written in each positive"), Act::InformationTab), keymap::hint(tr!("The positives' names, the recipes, the contact sheet"), Act::ExportTab)];
                 let tabs = [
@@ -1075,10 +1024,10 @@ impl eframe::App for App {
                     widgets::Segment::new(Tab::Export, tr!("Export")).hover(&of[2]),
                 ];
                 widgets::segmented(ui, &mut self.tab, &tabs, true);
-                ui.add_space(6.0);
+                ui.add_space(look::GAP);
                 if self.tab == Tab::Settings && self.resolved.is_ok() && !self.masking() && !self.retouching() {
                     self.target_header(ui);
-                    ui.add_space(4.0);
+                    ui.add_space(look::TIGHT);
                 }
                 let out = egui::ScrollArea::vertical().show(ui, |ui| match self.tab {
                     // Settings that do not read: said by their panel.

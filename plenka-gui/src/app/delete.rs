@@ -5,6 +5,7 @@
 //! the system's trash, their own settings and information removed, after a
 //! confirmation. The positives already exported stay.
 
+use crate::look;
 use crate::i18n::tr;
 use super::App;
 use crate::work::Which;
@@ -56,7 +57,7 @@ impl App {
                 }
             });
             ui.label(egui::RichText::new(tr!("The positives already exported stay.")).weak());
-            ui.add_space(8.0);
+            ui.add_space(look::GAP);
             ui.horizontal(|ui| {
                 if ui.button(tr!("Move to trash")).clicked() {
                     answer = Some(true);

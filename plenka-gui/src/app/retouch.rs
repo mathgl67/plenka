@@ -10,6 +10,7 @@
 //! the strokes keep them on the scan as read ([`Proxy::read`]). Each gesture
 //! is a step for undo; a stroke is laid once painted, not on the way.
 
+use crate::look;
 use super::crop::AMBER;
 use super::zones::{number, number_as, outline, shown_scale, Moves, Shown};
 use super::{round, App, Tab, Target};
@@ -450,9 +451,9 @@ impl App {
         let (fill, text) = widgets::accent(ui);
         let roll = !stamps.is_empty() && !self.settings.frames.get(&n).is_some_and(|t| t.contains_key("retouch"));
         widgets::band(ui, fill, text, if roll { tr!("The roll's strokes: changed here, they become frame {}'s own", n) } else { tr!("Strokes of frame {} alone", n) });
-        ui.add_space(4.0);
+        ui.add_space(look::TIGHT);
         ui.add(egui::Label::new(egui::RichText::new(tr!("Click a speck, or paint along a hair or a scratch: it is covered with a clean place near, that you can move. Not in the DNG, which is edited again.")).weak()).wrap());
-        ui.add_space(6.0);
+        ui.add_space(look::GAP);
         let chosen = self.view.retouch.chosen.filter(|&k| k < stamps.len());
         widgets::heading(ui, &chosen.map_or_else(|| tr!("Next stroke").to_string(), |k| tr!("Stroke {} of {}", k + 1, stamps.len())));
         let Some(shown) = self.shown_of(i, Orient::default()) else { return };
@@ -479,7 +480,7 @@ impl App {
                 }
             }
         }
-        ui.add_space(4.0);
+        ui.add_space(look::TIGHT);
         let mut m = Moves::default();
         number_as(ui, &mut m, tr!("Width mm"), tr!("The stroke's width on the film: a little more than the defect's ([ ] or Shift+wheel)"), &mut size, SIZE, first, true);
         number(ui, &mut m, tr!("Softness"), tr!("How soft its edge is"), &mut feather, 0.0..=1.0, FEATHER as f32);
@@ -499,7 +500,7 @@ impl App {
         if m.ended {
             self.save();
         }
-        ui.add_space(4.0);
+        ui.add_space(look::TIGHT);
         ui.horizontal(|ui| {
             if ui.add_enabled(chosen.is_some(), egui::Button::new(tr!("Another source"))).on_hover_text(hint(tr!("Cover it with another clean place, or drag the dashed outline"), Act::OtherSource)).clicked() {
                 self.another_source(i);
@@ -515,7 +516,7 @@ impl App {
             n => tr!("{} strokes", n),
         });
         let mut outlined = !self.view.retouch.hidden;
-        if ui.checkbox(&mut outlined, hint(tr!("Outline the strokes"), Act::Outlines)).changed() {
+        if widgets::checkbox(ui, &mut outlined, hint(tr!("Outline the strokes"), Act::Outlines)).changed() {
             self.view.retouch.hidden = !outlined;
         }
         if stamps.len() > 1 && ui.button(tr!("Clear all")).on_hover_text(tr!("Delete every stroke of this frame")).clicked() {

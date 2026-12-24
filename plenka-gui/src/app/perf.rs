@@ -5,6 +5,7 @@
 //! the latest jobs as bars of their stages, each stage's times; the
 //! statistics kept in files (`plenka_roll::perf`), on by default.
 
+use crate::look;
 use super::App;
 use crate::i18n::tr;
 use eframe::egui;
@@ -191,7 +192,7 @@ impl App {
             let shown: Vec<Record> = self.perf.records.iter().filter(|r| self.perf.kind.as_ref().is_none_or(|k| *k == r.kind)).cloned().collect();
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                 bars(ui, &shown);
-                ui.add_space(8.0);
+                ui.add_space(look::GAP);
                 ui.strong(tr!("By stage"));
                 table(ui, &shown);
             });
@@ -204,7 +205,7 @@ impl App {
         let writing = perf::writing();
         ui.horizontal_wrapped(|ui| {
             let mut keep = writing.is_some();
-            if ui.checkbox(&mut keep, tr!("Keep statistics")).on_hover_text(tr!("Each stage's time is added to a file a day, kept 14 days, for comparing versions and machines")).changed() {
+            if crate::widgets::checkbox(ui, &mut keep, tr!("Keep statistics")).on_hover_text(tr!("Each stage's time is added to a file a day, kept 14 days, for comparing versions and machines")).changed() {
                 self.perf_stats_off = !keep;
                 start_statistics(keep);
             }
