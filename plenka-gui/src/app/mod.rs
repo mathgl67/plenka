@@ -14,7 +14,8 @@
 //!   their preview;
 //! - [`information`]: the Information tab (`roll.toml`);
 //! - [`keys`]: the keyboard;
-//! - [`views`]: the light table and the frame view; [`zones`]: the masks.
+//! - [`views`]: the light table and the frame view; [`zones`]: the masks;
+//!   [`retouch`]: the stamp.
 
 mod crop;
 mod curve;
@@ -37,6 +38,7 @@ mod support;
 #[cfg(test)]
 mod tests;
 mod views;
+mod retouch;
 mod zones;
 
 pub(crate) use delete::discard;
@@ -1057,13 +1059,14 @@ impl eframe::App for App {
                 ];
                 widgets::segmented(ui, &mut self.tab, &tabs, true);
                 ui.add_space(6.0);
-                if self.tab == Tab::Settings && self.resolved.is_ok() && !self.masking() {
+                if self.tab == Tab::Settings && self.resolved.is_ok() && !self.masking() && !self.retouching() {
                     self.target_header(ui);
                     ui.add_space(4.0);
                 }
                 let out = egui::ScrollArea::vertical().show(ui, |ui| match self.tab {
                     // Settings that do not read: said by their panel.
                     Tab::Settings if self.masking() && self.resolved.is_ok() => self.zones_panel(ui),
+                    Tab::Settings if self.retouching() && self.resolved.is_ok() => self.retouch_panel(ui),
                     Tab::Settings => self.settings_panel(ui),
                     Tab::Information => self.information_panel(ui),
                     Tab::Export => self.export_panel(ui),

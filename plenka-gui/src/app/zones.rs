@@ -292,7 +292,7 @@ fn drawn(kind: Kind, a: egui::Pos2, b: egui::Pos2, shift: bool, shown: &Shown, i
 }
 
 /// mm per point of the screen.
-fn shown_scale(shown: &Shown, img: egui::Rect) -> f64 {
+pub(super) fn shown_scale(shown: &Shown, img: egui::Rect) -> f64 {
     let (a, b) = (shown.mm_at((0.0, 0.5)), shown.mm_at((1.0, 0.5)));
     (b.0 - a.0).hypot(b.1 - a.1) / img.width().max(1.0) as f64
 }
@@ -400,7 +400,7 @@ impl OnPicture {
 }
 
 /// A line seen on any picture: light on dark.
-fn outline(painter: &egui::Painter, points: Vec<egui::Pos2>, width: f32, alpha: u8) {
+pub(super) fn outline(painter: &egui::Painter, points: Vec<egui::Pos2>, width: f32, alpha: u8) {
     painter.add(egui::Shape::line(points.clone(), egui::Stroke::new(width + 2.0, egui::Color32::from_black_alpha(alpha / 2))));
     painter.add(egui::Shape::line(points, egui::Stroke::new(width, egui::Color32::from_white_alpha(alpha))));
 }
@@ -456,6 +456,21 @@ fn name(z: &Zone, k: usize) -> String {
         Shape::Gradient { .. } => tr!("Gradient {}", k + 1),
         Shape::Brush => tr!("Brush {}", k + 1),
     }
+}
+
+/// The steps [ ] and Shift+wheel ask of a brush's size.
+pub(super) fn size_steps(ctx: &egui::Context) -> f32 {
+    ctx.input_mut(|i| {
+        let keys = i.count_and_consume_key(Modifiers::NONE, Key::CloseBracket) as f32 - i.count_and_consume_key(Modifiers::NONE, Key::OpenBracket) as f32;
+        let wheel = i.events.iter().map(|e| match e {
+            egui::Event::MouseWheel { unit, delta, modifiers, .. } if modifiers.shift && !modifiers.command => {
+                let d = delta.x + delta.y;
+                if *unit == egui::MouseWheelUnit::Point { d / 50.0 } else { d }
+            }
+            _ => 0.0,
+        });
+        keys + wheel.sum::<f32>()
+    })
 }
 
 /// A small painted button.
@@ -519,10 +534,10 @@ fn tile(ui: &mut egui::Ui, kind: Kind, on: bool, enabled: bool, width: f32) -> b
 
 /// What the panel's sliders did.
 #[derive(Default)]
-struct Moves {
-    changed: bool,
-    began: bool,
-    ended: bool,
+pub(super) struct Moves {
+    pub(super) changed: bool,
+    pub(super) began: bool,
+    pub(super) ended: bool,
     held: bool,
 }
 
@@ -530,13 +545,13 @@ struct Moves {
 const NAMES: f32 = 92.0;
 
 /// A mask's slider: `v` from `default` (a double click goes back to it).
-fn number(ui: &mut egui::Ui, m: &mut Moves, name: &str, hover: &str, v: &mut f32, range: RangeInclusive<f32>, default: f32) {
+pub(super) fn number(ui: &mut egui::Ui, m: &mut Moves, name: &str, hover: &str, v: &mut f32, range: RangeInclusive<f32>, default: f32) {
     number_as(ui, m, name, hover, v, range, default, false);
 }
 
 /// [`number`], its rail in equal ratios (`log`).
 #[allow(clippy::too_many_arguments)]
-fn number_as(ui: &mut egui::Ui, m: &mut Moves, name: &str, hover: &str, v: &mut f32, range: RangeInclusive<f32>, default: f32, log: bool) {
+pub(super) fn number_as(ui: &mut egui::Ui, m: &mut Moves, name: &str, hover: &str, v: &mut f32, range: RangeInclusive<f32>, default: f32, log: bool) {
     ui.horizontal(|ui| {
         let h = ui.spacing().interact_size.y;
         let label = ui
@@ -571,6 +586,7 @@ impl App {
     pub(super) fn open_masks(&mut self, open: bool) {
         self.view.zones = ZoneTool { open, tint: self.view.zones.tint, brush: self.view.zones.brush, ..ZoneTool::default() };
         if open {
+            self.open_retouch(false);
             (self.view.cropping, self.view.ring.open, self.view.compare, self.view.picking) = (false, false, false, None);
             // Its list and sliders are in the side panel.
             (self.tab, self.hide_panel, self.panel.target) = (Tab::Settings, false, Target::Frame);
@@ -922,17 +938,7 @@ impl App {
         if self.view.zones.painting.is_some()
             && let Some(shown) = self.selected.and_then(|i| self.shown_of(i, Orient::default()))
         {
-            let steps = ctx.input_mut(|i| {
-                let keys = i.count_and_consume_key(Modifiers::NONE, Key::CloseBracket) as f32 - i.count_and_consume_key(Modifiers::NONE, Key::OpenBracket) as f32;
-                let wheel = i.events.iter().map(|e| match e {
-                    egui::Event::MouseWheel { unit, delta, modifiers, .. } if modifiers.shift && !modifiers.command => {
-                        let d = delta.x + delta.y;
-                        if *unit == egui::MouseWheelUnit::Point { d / 50.0 } else { d }
-                    }
-                    _ => 0.0,
-                });
-                keys + wheel.sum::<f32>()
-            });
+            let steps = size_steps(ctx);
             if steps != 0.0 {
                 let size = (self.brush_size(&shown) * BRUSH_STEP.powf(steps)).clamp(*BRUSH.start(), *BRUSH.end());
                 self.view.zones.brush.size = Some(size);

@@ -186,6 +186,8 @@ pub(super) struct FrameView {
     pub(super) on_screen_at: Option<egui::Rect>,
     /// The Masks tool (D).
     pub(super) zones: super::zones::ZoneTool,
+    /// The Retouch tool (Q).
+    pub(super) retouch: super::retouch::RetouchTool,
 }
 
 /// What the pipette sets: the black (`end` 0) or white (1) point, of the
@@ -224,6 +226,7 @@ impl Default for FrameView {
             #[cfg(test)]
             on_screen_at: None,
             zones: Default::default(),
+            retouch: Default::default(),
         }
     }
 }
@@ -381,6 +384,10 @@ impl App {
                 self.put_zone_down();
             } else if escape && self.masking() {
                 self.open_masks(false);
+            } else if escape && self.retouching() && self.view.retouch.busy() {
+                self.put_stroke_down();
+            } else if escape && self.retouching() {
+                self.open_retouch(false);
             } else if ui.button(tr!("Light table")).on_hover_text(tr!("Back to the light table (Escape)")).clicked() || escape {
                 self.close_view();
             }
@@ -418,7 +425,7 @@ impl App {
             }
             if scan != self.view.look.scan {
                 self.view.look = Look { scan, ..Look::default() };
-                self.open_masks(false);
+                self.leave_tools();
             }
             // The same buttons in every mode, those that do not apply
             // greyed: nothing moves when the mode changes.
@@ -443,7 +450,7 @@ impl App {
             }
             if self.view.cropping && !was {
                 (self.view.ring.open, self.view.compare) = (false, false);
-                self.open_masks(false);
+                self.leave_tools();
             }
             let masks = ui
                 .add_enabled(!scan, egui::Button::selectable(self.masking(), tr!("Masks")))
@@ -451,6 +458,13 @@ impl App {
                 .on_disabled_hover_text(tr!("Masks are drawn on the positive"));
             if masks.clicked() || (!scan && key(egui::Key::D)) {
                 self.open_masks(!self.view.zones.open);
+            }
+            let retouch = ui
+                .add_enabled(!scan, egui::Button::selectable(self.retouching(), tr!("Retouch")))
+                .on_hover_text(tr!("Cover dust, a hair or a scratch with a clean place near: click it, or paint along it (Q)"))
+                .on_disabled_hover_text(tr!("Strokes are painted on the positive"));
+            if retouch.clicked() || (!scan && key(egui::Key::Q)) {
+                self.open_retouch(!self.view.retouch.open);
             }
             let ring = &mut self.view.ring;
             let was_ring = ring.open;
@@ -462,7 +476,7 @@ impl App {
             }
             if ring.open && !was_ring {
                 (self.view.cropping, self.view.compare) = (false, false);
-                self.open_masks(false);
+                self.leave_tools();
             }
             let ring = self.view.ring.open;
             let hint = if self.view.before.is_some() {
@@ -476,7 +490,7 @@ impl App {
             }
             if self.view.compare {
                 self.view.cropping = false;
-                self.open_masks(false);
+                self.leave_tools();
             }
             self.signature_button(ui, !scan && !ring && !self.view.cropping);
             ui.separator();
@@ -742,7 +756,7 @@ impl App {
     /// Back to the light table; the settings then edit the roll.
     pub(super) fn close_view(&mut self) {
         self.view.open = false;
-        self.open_masks(false);
+        self.leave_tools();
         self.panel.target = Target::Roll;
     }
     /// What the frame view shows of frame `i`: its render, unless the
@@ -841,8 +855,9 @@ impl App {
         // when one replaces another.
         let size = now.span.full;
         let zones = self.zones_shown(i, now.orient);
+        let strokes = self.strokes_shown(i, now.orient);
         // Dots painted quickly are not a double click.
-        self.view.look.zoom.keep_clicks = zones.as_ref().is_some_and(|z| z.painting());
+        self.view.look.zoom.keep_clicks = strokes.is_some() || zones.as_ref().is_some_and(|z| z.painting());
         if self.view.cropping {
             let paint = |painter: &egui::Painter, img: egui::Rect, scale: f32, turn: f32| paint_detail(painter, &now, now.orient, img.center(), scale, ppp, turn);
             let (area, scale) = self.crop_canvas(ui, i, (now.orient, false), size, scale_to, &paint);
@@ -859,7 +874,7 @@ impl App {
         };
         let split = self.view.split;
         let on_split = |p: egui::Pos2, img: egui::Rect| before.is_some() && (p.x - split_x(img, split)).abs() <= SPLIT_GRAB;
-        let grabs = |p: egui::Pos2, img: egui::Rect, _| on_split(p, img) || zones.as_ref().is_some_and(|z| z.grabs(p, img));
+        let grabs = |p: egui::Pos2, img: egui::Rect, _| on_split(p, img) || (strokes.is_some() && img.contains(p)) || zones.as_ref().is_some_and(|z| z.grabs(p, img));
         let (area, img, scale, resp) = canvas(ui, &mut self.view.look.zoom, size, scale_to, (ui.visuals().panel_fill, Some(self.backdrop.color())), &grabs);
         self.view.zoom_px = scale * ppp;
         #[cfg(test)]
@@ -916,6 +931,9 @@ impl App {
         if let Some(zones) = zones {
             self.edit_zones(ui, i, zones, &resp, &painter, img);
         }
+        if let Some(strokes) = strokes {
+            self.edit_strokes(ui, i, strokes, &resp, &painter, img);
+        }
         if let Some(pick) = self.view.picking {
             let text = if pick.end == 0 { tr!("Click what should be black (Escape: cancel)") } else { tr!("Click what should be white (Escape: cancel)") };
             tag(&painter, area.center_top() + egui::vec2(0.0, 8.0), egui::Align2::CENTER_TOP, text);
@@ -944,7 +962,7 @@ impl App {
             (self.view.open, self.view.look) = (true, Look::default());
         }
         self.view.look.scan = false;
-        self.open_masks(false);
+        self.leave_tools();
         (self.view.cropping, self.view.ring.open, self.view.compare) = (false, false, false);
         self.view.picking = Some(Pick { end, frame });
     }

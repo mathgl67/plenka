@@ -391,7 +391,7 @@ pub struct ViewRequest {
 struct Kept {
     input: PathBuf,
     measured: Arc<Measured>,
-    full: Proxy,
+    full: Arc<Proxy>,
     screen: Option<Proxy>,
     /// Its render's steps, for the next render (the frame in front only).
     stages: convert::StageCache,
@@ -480,12 +480,18 @@ struct Asked {
 /// and cleaned once, then each request only renders it.
 pub struct Viewer {
     asked: Arc<(Mutex<Asked>, Condvar)>,
+    front: Front,
 }
+
+/// The scan the viewer has in front, as long as it keeps it.
+type Front = Arc<Mutex<Option<(PathBuf, std::sync::Weak<Proxy>)>>>;
 
 impl Viewer {
     pub fn new(to: ToApp) -> Viewer {
         let asked: Arc<(Mutex<Asked>, Condvar)> = Default::default();
         let mine = asked.clone();
+        let front = Front::default();
+        let shown = front.clone();
         std::thread::spawn(move || {
             let mut kept = KeptFrames::new();
             loop {
@@ -506,7 +512,7 @@ impl Viewer {
                 let (index, generation, edge, whole) = (request.item.index, request.generation, request.edge, request.whole);
                 let job = perf::job("view", Some(index));
                 // None from the render (superseded) as an answer: Ok(None).
-                let result = guarded(|| view_render(request, &mut kept, &mine.0).transpose()).transpose();
+                let result = guarded(|| view_render(request, &mut kept, &mine.0, &shown).transpose()).transpose();
                 if matches!(result, Some(Err(_))) {
                     // Whatever state they were left in: loaded again.
                     kept.frames.clear();
@@ -522,7 +528,13 @@ impl Viewer {
                 }
             }
         });
-        Viewer { asked }
+        Viewer { asked, front }
+    }
+
+    /// The scan `input` at full size, if it is the one loaded.
+    pub fn loaded(&self, input: &std::path::Path) -> Option<Arc<Proxy>> {
+        let front = self.front.lock().unwrap_or_else(|e| e.into_inner());
+        front.as_ref().filter(|f| f.0 == input)?.1.upgrade()
     }
 
     /// Render `r` once the work under way is done, instead of a request
@@ -580,7 +592,7 @@ impl Halt for Superseded<'_> {
 
 /// Render `r` from the frame kept (loaded first if it is another one).
 /// None: a newer request came meanwhile, which goes first.
-fn view_render(r: ViewRequest, kept: &mut KeptFrames, asked: &Mutex<Asked>) -> Option<anyhow::Result<Detail>> {
+fn view_render(r: ViewRequest, kept: &mut KeptFrames, asked: &Mutex<Asked>, front: &Front) -> Option<anyhow::Result<Detail>> {
     let mut fa = preview_args(r.item.frame.args.as_ref().unwrap_or(&r.args));
     if r.whole {
         // Cropping: the vignette is the picture's, not the scan's.
@@ -592,7 +604,7 @@ fn view_render(r: ViewRequest, kept: &mut KeptFrames, asked: &Mutex<Asked>) -> O
         match convert::load_proxy(&r.item.frame, &fa, r.item.measured.mask.as_deref(), Some(&r.item.measured.known()), None, &report) {
             Ok(full) => {
                 let stages = convert::StageCache::new(kept.budget);
-                kept.keep(Kept { input: r.item.frame.input.clone(), measured: r.item.measured.clone(), full, screen: None, stages })
+                kept.keep(Kept { input: r.item.frame.input.clone(), measured: r.item.measured.clone(), full: Arc::new(full), screen: None, stages })
             }
             Err(e) if superseded(&e) => return None,
             Err(e) => return Some(Err(e)),
@@ -603,6 +615,7 @@ fn view_render(r: ViewRequest, kept: &mut KeptFrames, asked: &Mutex<Asked>) -> O
     }
     let budget = kept.budget;
     let k = &mut kept.frames[0];
+    *front.lock().unwrap_or_else(|e| e.into_inner()) = Some((k.input.clone(), Arc::downgrade(&k.full)));
     if k.stages.bytes() == 0 {
         k.stages = convert::StageCache::new(budget);
     }

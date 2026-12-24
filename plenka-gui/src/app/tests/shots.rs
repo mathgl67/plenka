@@ -134,6 +134,21 @@ fn shots() {
     h.state_mut().changed(Some(1));
     h.key_press(egui::Key::D);
     settle(&mut h);
+    // Retouched: a speck, another, a hair, its source shown.
+    h.key_press(egui::Key::Q);
+    h.run_steps(2);
+    let size = w.1 * 0.03;
+    let stroke = |s: String| toml::Value::String(format!("heal:{size:.2}:{s}"));
+    let all = vec![stroke(at(0.3, 0.3)), stroke(at(0.7, 0.25)), stroke(format!("{} {} {};from={:.2},{:.2}", at(0.4, 0.5), at(0.5, 0.56), at(0.55, 0.7), w.0 * 0.12, -w.1 * 0.05))];
+    h.state_mut().set(Some(2), "retouch", Some(toml::Value::Array(all)));
+    h.state_mut().changed(Some(1));
+    h.state_mut().view.retouch.chosen = Some(2);
+    settle(&mut h);
+    shot(&mut h, "retouch");
+    h.state_mut().set(Some(2), "retouch", None);
+    h.state_mut().changed(Some(1));
+    h.key_press(egui::Key::Q);
+    settle(&mut h);
     // Cropped on the positive, square (6x6).
     h.get_by_label("Crop picture").click();
     h.state_mut().set(None, "ratio", Some(toml::Value::String("6x6".into())));

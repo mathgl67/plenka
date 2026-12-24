@@ -255,7 +255,7 @@ pub(super) fn stepped(key: &str) -> bool {
 }
 
 /// Settings that are a frame's own but not copied to another frame: the
-/// picture and the masks drawn by hand are that frame's.
+/// picture, the masks and the strokes drawn by hand are that frame's.
 const NOT_COPIED: &[&str] = &["picture", "zone", "retouch"];
 
 /// The hint of a frame's ticks.
@@ -1036,9 +1036,9 @@ impl App {
         let any_own = |app: &App, keys: &[&'static str]| numbers.iter().filter_map(|n| app.settings.frames.get(n)).any(|t| keys.iter().any(|k| t.contains_key(*k)));
         if numbers.iter().any(|n| self.settings.frames.contains_key(n)) {
             let (text, hover) = if all.len() > 1 {
-                (tr!("Reset {} frames", all.len()), tr!("The roll's settings for the selected frames (their pictures and masks drawn by hand kept)"))
+                (tr!("Reset {} frames", all.len()), tr!("The roll's settings for the selected frames (their pictures, masks and retouching kept)"))
             } else {
-                (tr!("Reset frame").to_string(), tr!("The roll's settings for this frame (its picture and masks drawn by hand kept)"))
+                (tr!("Reset frame").to_string(), tr!("The roll's settings for this frame (its picture, masks and retouching kept)"))
             };
             if ui.button(text).on_hover_text(hover).clicked() {
                 self.reset_frames(&all);

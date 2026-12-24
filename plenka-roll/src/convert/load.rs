@@ -251,6 +251,29 @@ impl Proxy {
         Proxy { planes, width: nw, height: nh, ..*self }
     }
 
+    /// The scan's size, mm.
+    fn film(&self) -> (f64, f64) {
+        let mm = |n: usize| n as f64 * 25.4 / self.resolution.max(1) as f64;
+        (mm(self.full.0), mm(self.full.1))
+    }
+
+    /// Where the place `p` (mm) of the scan as read is once straightened.
+    pub fn straightened(&self, p: (f64, f64)) -> (f64, f64) {
+        self.skew.map_or(p, |s| s.straightened(p, self.film()))
+    }
+
+    /// The place on the scan as read of `p` on the straightened one.
+    pub fn read(&self, p: (f64, f64)) -> (f64, f64) {
+        self.skew.map_or(p, |s| s.read(p, self.film()))
+    }
+
+    /// The clean place to cover `stamp` with, another than `avoid`
+    /// ([`plenka_filmscan::retouch::source`]).
+    pub fn source(&self, stamp: &plenka_filmscan::retouch::Stamp, avoid: Option<(f64, f64)>) -> Option<(f64, f64)> {
+        let place = Place::of_scan(self.full, self.resolution as f64, (self.width, self.height));
+        plenka_filmscan::retouch::source(&refs(&self.planes), self.width, self.height, &place, self.skew, stamp, avoid)
+    }
+
     /// Its long edge, pixels.
     pub fn long_edge(&self) -> usize {
         self.width.max(self.height)

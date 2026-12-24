@@ -7,6 +7,7 @@ mod crop;
 mod export;
 mod frame_view;
 mod keys;
+mod retouch;
 mod roll;
 mod scan;
 mod selection;

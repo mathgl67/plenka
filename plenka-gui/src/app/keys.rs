@@ -110,6 +110,8 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("D", "the masks: a circle, a gradient or brush strokes on the picture, lighter or darker; Escape: done"),
             ("[ ], Shift+wheel", "with the masks' brush: a smaller, a larger one; Ctrl: erase"),
             ("O, Delete", "in the masks: see the chosen one in red, delete it (Ctrl+C, Ctrl+V: copy, paste on the selected frames)"),
+            ("Q", "retouch: click dust, paint along a hair or a scratch, it is covered with a clean place; Escape: done"),
+            ("[ ], /, O, Delete", "in the retouching: the width, another source, the outlines, delete the chosen stroke"),
             ("G", "the ring-around: the frame among variants of its color or tone, click the one that looks right"),
             ("Delete, arrows", "remove, move the selected frame of the holder (Shift: 1 mm)"),
         ],
@@ -217,11 +219,14 @@ impl App {
         // Before the frames' keys: Delete is the mask's there. The settings
         // are not shown while the masks are.
         let masking = self.masking();
+        let retouching = self.retouching();
         if masking {
             self.zone_keys(ctx);
+        } else if retouching {
+            self.retouch_keys(ctx);
         }
         self.frame_keys(ctx);
-        if !masking {
+        if !masking && !retouching {
             self.setting_keys(ctx);
         }
         self.clipboard(ctx);

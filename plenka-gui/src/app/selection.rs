@@ -14,7 +14,7 @@ use eframe::egui;
 use std::collections::BTreeSet;
 
 /// A frame's own settings that a change never gives to the others selected:
-/// where its picture is, its masks.
+/// where its picture is, its masks, its retouching.
 pub(super) const ALONE: &[&str] = &["picture", "angle", "zone", "retouch"];
 
 /// What a click on a frame does to the selection.
@@ -101,6 +101,7 @@ impl App {
             self.selected = Some(i);
             self.view.before = None;
             self.view.zones.forget();
+            self.view.retouch.forget();
             self.view.look = super::views::Look { scan: self.view.look.scan, ..Default::default() };
         }
     }
@@ -240,7 +241,7 @@ impl App {
                 self.mirror_frames(&all);
             }
             let own = all.iter().any(|&i| self.settings.frames.contains_key(&self.frames[i].number));
-            if ui.add_enabled(own, egui::Button::new(tr!("Reset settings"))).on_hover_text(tr!("The selected frames back to the roll's settings, their pictures and masks drawn by hand kept (Ctrl+Shift+R)")).clicked() {
+            if ui.add_enabled(own, egui::Button::new(tr!("Reset settings"))).on_hover_text(tr!("The selected frames back to the roll's settings, their pictures, masks and retouching kept (Ctrl+Shift+R)")).clicked() {
                 self.reset_frames(&all);
             }
             ui.separator();
