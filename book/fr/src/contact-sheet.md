@@ -8,7 +8,7 @@ ranger avec les négatifs.
 
 ## Dans l'interface
 
-1. Remplissez l'onglet **Informations** (<kbd>Ctrl</kbd>+<kbd>I</kbd>) :
+1. Remplissez l'onglet **Informations** (<kbd>Ctrl</kbd>+<kbd>2</kbd>) :
    numéro, film, appareil, développement… C'est imprimé en haut de la
    planche, et la note d'une vue sous la vue.
 2. Dans l'onglet **Export**, cochez **Faire une planche contact**.

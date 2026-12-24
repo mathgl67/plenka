@@ -11,7 +11,8 @@ The **Export** tab of the side panel sets the roll's export; it is saved
 in `plenka.toml` with the other settings. Its sections: **Positives** (the
 names and the recipes), **Contact sheet**, **Frames** (the whole roll or
 the selection), and **Files** (where they go), then the export's button.
-<kbd>Ctrl</kbd>+<kbd>E</kbd> exports the whole roll too.
+<kbd>Ctrl</kbd>+<kbd>E</kbd> shows the tab; pressed again there, it does what
+this button says.
 
 ![The Export tab](images/export.webp)
 *The Export tab, a contact sheet asked.*
@@ -51,5 +52,5 @@ table or in a frame's menu. Only their positives are written:
   others stay;
 - the contact sheet, which shows the whole roll, is left as it is.
 
-**Export positives** in the top bar and <kbd>Ctrl</kbd>+<kbd>E</kbd>
-always export the whole roll, whatever is selected.
+**Export positives** in the top bar always exports the whole roll, whatever
+is selected.

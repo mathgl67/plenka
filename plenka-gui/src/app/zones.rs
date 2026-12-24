@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! The Masks tool (D): circles, gradients and brush strokes drawn on the
+//! The Masks tool (M): circles, gradients and brush strokes drawn on the
 //! positive, each mask with settings of its own (`--zone`), as LightCraft does it: a tile taken
 //! up and the shape dragged on the picture, a pin on each mask, handles on
 //! the chosen one, its area tinted while it changes nothing yet, its sliders
@@ -17,10 +17,11 @@ use super::crop::AMBER;
 use super::settings_panel::pointer_slider;
 use super::{round, slider, App, Tab, Target};
 use crate::i18n::tr;
+use crate::keymap::{hint, Act};
 use crate::widgets;
 use crate::work::Orient;
 use eframe::egui;
-use egui::{Key, Modifiers};
+use egui::Key;
 use plenka_filmscan::frames::Rect;
 use plenka_filmscan::stop::Stop;
 use plenka_filmscan::zone::{simplified, Fit, Place, Shape, Stroke, Zone, MAX_POINTS, MAX_STOPS, MAX_ZONES};
@@ -464,18 +465,21 @@ fn name(z: &Zone, k: usize) -> String {
 }
 
 /// The steps [ ] and Shift+wheel ask of a brush's size.
-pub(super) fn size_steps(ctx: &egui::Context) -> f32 {
-    ctx.input_mut(|i| {
-        let keys = i.count_and_consume_key(Modifiers::NONE, Key::CloseBracket) as f32 - i.count_and_consume_key(Modifiers::NONE, Key::OpenBracket) as f32;
-        let wheel = i.events.iter().map(|e| match e {
-            egui::Event::MouseWheel { unit, delta, modifiers, .. } if modifiers.shift && !modifiers.command => {
-                let d = delta.x + delta.y;
-                if *unit == egui::MouseWheelUnit::Point { d / 50.0 } else { d }
-            }
-            _ => 0.0,
+impl App {
+    pub(super) fn size_steps(&self, ctx: &egui::Context) -> f32 {
+        let keys = self.count(ctx, Act::BrushLarger) as f32 - self.count(ctx, Act::BrushSmaller) as f32;
+        let wheel = ctx.input(|i| {
+            let notches = i.events.iter().map(|e| match e {
+                egui::Event::MouseWheel { unit, delta, modifiers, .. } if modifiers.shift && !modifiers.command => {
+                    let d = delta.x + delta.y;
+                    if *unit == egui::MouseWheelUnit::Point { d / 50.0 } else { d }
+                }
+                _ => 0.0,
+            });
+            notches.sum::<f32>()
         });
-        keys + wheel.sum::<f32>()
-    })
+        keys + wheel
+    }
 }
 
 /// A small painted button.
@@ -932,7 +936,7 @@ impl App {
     /// The tool's keys, instead of the settings': O the tint, Delete the
     /// chosen mask (never the frame).
     pub(super) fn zone_keys(&mut self, ctx: &egui::Context) {
-        let (tint, delete) = ctx.input_mut(|i| (i.consume_key(Modifiers::NONE, Key::O), i.consume_key(Modifiers::NONE, Key::Delete) | i.consume_key(Modifiers::NONE, Key::Backspace)));
+        let (tint, delete) = (self.pressed(ctx, Act::MaskTint), self.pressed(ctx, Act::DeletePart));
         if tint && self.view.zones.painting.is_some() {
             self.view.zones.bare = !self.view.zones.bare;
             self.say(if self.view.zones.bare { tr!("the picture without the red of the mask") } else { tr!("the mask in red while painting") }.into());
@@ -943,7 +947,7 @@ impl App {
         if self.view.zones.painting.is_some()
             && let Some(shown) = self.selected.and_then(|i| self.shown_of(i, Orient::default()))
         {
-            let steps = size_steps(ctx);
+            let steps = self.size_steps(ctx);
             if steps != 0.0 {
                 let size = (self.brush_size(&shown) * BRUSH_STEP.powf(steps)).clamp(*BRUSH.start(), *BRUSH.end());
                 self.view.zones.brush.size = Some(size);
@@ -1109,7 +1113,7 @@ impl App {
                 }) {
                     copy = Some(k);
                 }
-                if icon(ui, &tr!("Delete {}", name), tr!("Delete this mask (Delete)"), |p, c, s| {
+                if icon(ui, &tr!("Delete {}", name), &hint(tr!("Delete this mask"), Act::DeletePart), |p, c, s| {
                     p.line_segment([c - egui::vec2(4.5, 4.5), c + egui::vec2(4.5, 4.5)], s);
                     p.line_segment([c - egui::vec2(4.5, -4.5), c + egui::vec2(4.5, -4.5)], s);
                 }) {
@@ -1176,7 +1180,7 @@ impl App {
             // The brush's own while it is in hand.
             let painting = self.view.zones.painting.is_some();
             let mut shows = if painting { !self.view.zones.bare } else { self.view.zones.tint };
-            let r = ui.checkbox(&mut shows, tr!("See the mask in red (O)")).on_hover_text(tr!("Colors in red the part of the picture this mask changes. Never in the export"));
+            let r = ui.checkbox(&mut shows, hint(tr!("See the mask in red"), Act::MaskTint)).on_hover_text(tr!("Colors in red the part of the picture this mask changes. Never in the export"));
             if r.changed() {
                 *(if painting { &mut self.view.zones.bare } else { &mut self.view.zones.tint }) = shows != painting;
             }

@@ -44,6 +44,7 @@ mod zones;
 
 pub(crate) use delete::discard;
 use crate::i18n::{self, tr};
+use crate::keymap::{self, Act};
 use crate::scan::ScanScreen;
 use crate::work::{self, Which};
 use crate::widgets;
@@ -206,9 +207,9 @@ pub struct App {
     theme: egui::ThemePreference,
     /// The histogram hidden (H), kept between runs.
     hide_histogram: bool,
-    /// The filmstrip under the frame view hidden (B), kept between runs.
+    /// The filmstrip under the frame view hidden (F6), kept between runs.
     hide_filmstrip: bool,
-    /// The side panel hidden (P).
+    /// The side panel hidden (F7).
     hide_panel: bool,
     /// A menu or a list was open when the window was last drawn: the keys
     /// are its own (egui knows of those drawn in this pass only, and the
@@ -593,10 +594,7 @@ impl App {
                 }
             });
             if ui.button(tr!("Browse…")).on_hover_text(tr!("Open a roll's folder, or create one for a new roll")).clicked() {
-                if let Some(d) = crate::scan::pick_folder(&self.path_input) {
-                    self.path_input = d.display().to_string();
-                    self.open(ui.ctx(), &d);
-                }
+                self.browse(ui.ctx());
                 ui.close();
             }
             let recent: Vec<PathBuf> = self.recent.iter().filter(|d| d.is_dir()).cloned().collect();
@@ -614,6 +612,14 @@ impl App {
             }
         });
         resp.on_hover_text(hover);
+    }
+
+    /// A roll's folder chosen in the system's dialog, and opened.
+    pub(super) fn browse(&mut self, ctx: &egui::Context) {
+        if let Some(d) = crate::scan::pick_folder(&self.path_input) {
+            self.path_input = d.display().to_string();
+            self.open(ctx, &d);
+        }
     }
 
     /// No roll open: what to do, a button for it, the rolls opened before.
@@ -669,7 +675,7 @@ impl App {
                     self.write_support(ui.ctx(), path, plenka_roll::support::report);
                 }
             }
-            if ui.add(egui::Button::new(tr!("Performance")).shortcut_text("Ctrl+Shift+P")).on_hover_text(tr!("How long the work takes: the jobs under way, each stage's times")).clicked() {
+            if ui.add(egui::Button::new(tr!("Performance")).shortcut_text(keymap::keys_of(Act::Performance))).on_hover_text(tr!("How long the work takes: the jobs under way, each stage's times")).clicked() {
                 self.perf.open = !self.perf.open;
                 ui.close();
             }
@@ -826,7 +832,7 @@ impl App {
 #[cfg(test)]
 pub(crate) fn texts() -> Vec<&'static str> {
     let mut v = settings_panel::texts();
-    v.extend(keys::texts());
+    v.extend(crate::keymap::texts());
     v.extend(ring::texts());
     v.extend(signature::texts());
     v.extend(crate::scan::texts());
@@ -918,7 +924,7 @@ struct Remembered {
     theme: egui::ThemePreference,
     /// The histogram hidden (H).
     hide_histogram: bool,
-    /// The filmstrip hidden (B).
+    /// The filmstrip hidden (F6).
     hide_filmstrip: bool,
     /// The timing statistics not kept in files.
     perf_stats_off: bool,
@@ -1062,10 +1068,11 @@ impl eframe::App for App {
                     self.histogram_view(ui);
                     ui.add_space(6.0);
                 }
+                let of = [keymap::keys_of(Act::SettingsTab), keymap::hint(tr!("The roll's information, written in each positive"), Act::InformationTab), keymap::hint(tr!("The positives' names, the recipes, the contact sheet"), Act::ExportTab)];
                 let tabs = [
-                    widgets::Segment::new(Tab::Settings, tr!("Settings")),
-                    widgets::Segment::new(Tab::Information, tr!("Information")).hover(tr!("The roll's information, written in each positive (Ctrl+I)")),
-                    widgets::Segment::new(Tab::Export, tr!("Export")).hover(tr!("The positives' names, the recipes, the contact sheet")),
+                    widgets::Segment::new(Tab::Settings, tr!("Settings")).hover(&of[0]),
+                    widgets::Segment::new(Tab::Information, tr!("Information")).hover(&of[1]),
+                    widgets::Segment::new(Tab::Export, tr!("Export")).hover(&of[2]),
                 ];
                 widgets::segmented(ui, &mut self.tab, &tabs, true);
                 ui.add_space(6.0);

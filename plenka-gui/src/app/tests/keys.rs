@@ -5,7 +5,7 @@
 
 use super::*;
 
-/// E, T and Page Up, Page Down: the active setting moved, the roll's then
+/// 2 and Page Up, Page Down: the active setting moved, the roll's then
 /// the frame's (V); Left, Right through the frames, Enter and Escape; Up and
 /// Down within the light table's rows.
 #[test]
@@ -22,7 +22,7 @@ fn keys_adjust_the_active_setting() {
     let set = roll(&h, "exposure").expect("set");
     assert!((set - (auto + 0.2)).abs() < 0.002, "{set} {auto}");
     // The contrast, a fine step.
-    h.key_press(egui::Key::T);
+    h.key_press(egui::Key::Num2);
     h.run_steps(1);
     assert_eq!(h.state().panel.active, "contrast");
     h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::PageUp);
@@ -104,21 +104,47 @@ fn r_turns_the_selected_frame() {
     assert!(w < ht, "{w} x {ht}");
 }
 
-/// Ctrl+I shows the Information tab, typing in its first field; again,
-/// even while typing there, back to the settings.
+/// Ctrl+1, 2, 3: the tabs, from any screen and even while typing; the
+/// information with its first field typed in, the panel shown if hidden.
 #[test]
-fn ctrl_i_toggles_the_information() {
+fn ctrl_and_a_digit_shows_a_tab() {
     let d = synthetic_roll("info-key", 1);
     let mut h = harness(d.clone(), false);
     settle(&mut h);
-    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::I);
-    h.run_steps(3);
-    assert_eq!(h.state().tab, Tab::Information);
+    let press = |h: &mut Harness<'_, App>, k: egui::Key| {
+        h.key_press_modifiers(egui::Modifiers::COMMAND, k);
+        h.run_steps(3);
+    };
+    h.state_mut().hide_panel = true;
+    press(&mut h, egui::Key::Num2);
+    assert_eq!((h.state().tab, h.state().hide_panel), (Tab::Information, false));
     assert!(h.get_by_label("Number").is_focused());
-    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::I);
-    h.run_steps(3);
+    press(&mut h, egui::Key::Num1);
     assert_eq!(h.state().tab, Tab::Settings);
     assert_eq!(h.ctx.memory(|m| m.focused()), None);
+    // The setting of that digit is not chosen by it.
+    assert_eq!(h.state().panel.active, "exposure");
+    press(&mut h, egui::Key::Num2);
+    h.state_mut().screen = Screen::Scan;
+    press(&mut h, egui::Key::Num3);
+    assert_eq!((h.state().screen, h.state().tab), (Screen::Roll, Tab::Export));
+}
+
+/// Ctrl+E shows the Export tab, and exports only when pressed there.
+#[test]
+fn ctrl_e_shows_the_export_then_exports() {
+    let d = synthetic_roll("export-key", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let press = |h: &mut Harness<'_, App>| {
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::E);
+        h.run_steps(2);
+    };
+    press(&mut h);
+    assert!(h.state().tab == Tab::Export && h.state().export.is_none());
+    press(&mut h);
+    assert!(h.state().export.is_some());
+    wait(&mut h, "the export", |a| !a.exporting());
 }
 
 /// Ctrl+L goes back to the light table: from a field typed in, from the
@@ -134,7 +160,7 @@ fn ctrl_l_goes_to_the_light_table() {
         assert_eq!((h.state().screen, h.state().view.open), (Screen::Roll, false));
         assert_eq!(h.ctx.memory(|m| m.focused()), None);
     };
-    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::I);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Num2);
     h.run_steps(3);
     assert!(h.get_by_label("Number").is_focused());
     ctrl_l(&mut h);
@@ -171,8 +197,8 @@ fn the_light_table_zooms() {
 }
 
 /// Keys of the roll screen not tried elsewhere: Home and End, V both
-/// ways, F1 then Escape, Ctrl+Z then Ctrl+Y on a setting the measurement
-/// depends on, Ctrl+Enter with nothing to scan.
+/// ways, F1 then Escape, the panels, the pipette, Enter, Ctrl+S, Ctrl+Z then Ctrl+Y on a setting the measurement
+/// depends on, Ctrl+Enter away from the Scan screen.
 #[test]
 fn more_keys_of_the_roll_screen() {
     let d = synthetic_roll("more-keys", 3);
@@ -197,32 +223,41 @@ fn more_keys_of_the_roll_screen() {
     press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
     assert!(!h.state().help);
 
-    // [ ]: through the settings; Backspace puts the active one back.
-    press(&mut h, egui::Modifiers::NONE, egui::Key::CloseBracket);
+    // Alt+Left, Alt+Right: through the settings; Backspace puts the active
+    // one back. The frame stays.
+    press(&mut h, egui::Modifiers::ALT, egui::Key::ArrowRight);
     let second = h.state().stepped_keys()[1];
-    assert_eq!(h.state().panel.active, second);
-    press(&mut h, egui::Modifiers::NONE, egui::Key::OpenBracket);
-    press(&mut h, egui::Modifiers::NONE, egui::Key::OpenBracket);
+    assert_eq!((h.state().panel.active, h.state().selected), (second, Some(0)));
+    press(&mut h, egui::Modifiers::ALT, egui::Key::ArrowLeft);
+    press(&mut h, egui::Modifiers::ALT, egui::Key::ArrowLeft);
     assert_eq!(Some(&h.state().panel.active), h.state().stepped_keys().last());
-    press(&mut h, egui::Modifiers::NONE, egui::Key::T);
+    for (key, name) in [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4, egui::Key::Num5].into_iter().zip(crate::keymap::CHOSEN) {
+        press(&mut h, egui::Modifiers::NONE, key);
+        assert_eq!(h.state().panel.active, name);
+    }
+    press(&mut h, egui::Modifiers::NONE, egui::Key::Num2);
     press(&mut h, egui::Modifiers::NONE, egui::Key::PageUp);
     assert!(h.state().settings.roll.contains_key("contrast"));
     press(&mut h, egui::Modifiers::NONE, egui::Key::Backspace);
     assert!(!h.state().settings.roll.contains_key("contrast"));
-    // M mirrors the frame, Ctrl+Shift+R gives it the roll's settings back.
-    press(&mut h, egui::Modifiers::NONE, egui::Key::M);
+    // Alt+Up moves it too; Up alone is the light table's.
+    press(&mut h, egui::Modifiers::ALT, egui::Key::ArrowUp);
+    assert!(h.state().settings.roll.contains_key("contrast"));
+    press(&mut h, egui::Modifiers::NONE, egui::Key::Backspace);
+    // H mirrors the frame, Ctrl+Shift+R gives it the roll's settings back.
+    press(&mut h, egui::Modifiers::NONE, egui::Key::H);
     assert_eq!(h.state().settings.frames[&1].get("mirror").and_then(|v| v.as_bool()), Some(true));
     press(&mut h, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::R);
     assert!(h.state().settings.frames.get(&1).is_none_or(|t| t.is_empty()));
     settle(&mut h);
-    // H the histogram, P the side panel, B the filmstrip in the frame view.
+    // F8 the histogram, F7 the side panel, F6 the filmstrip in the frame view.
     let hidden = h.state().hide_histogram;
-    press(&mut h, egui::Modifiers::NONE, egui::Key::H);
+    press(&mut h, egui::Modifiers::NONE, egui::Key::F8);
     assert_eq!(h.state().hide_histogram, !hidden);
-    press(&mut h, egui::Modifiers::NONE, egui::Key::H);
-    press(&mut h, egui::Modifiers::NONE, egui::Key::P);
+    press(&mut h, egui::Modifiers::NONE, egui::Key::F8);
+    press(&mut h, egui::Modifiers::NONE, egui::Key::F7);
     assert!(h.state().hide_panel && h.query_by_label("Settings").is_none());
-    press(&mut h, egui::Modifiers::NONE, egui::Key::P);
+    press(&mut h, egui::Modifiers::NONE, egui::Key::F7);
     assert!(!h.state().hide_panel);
     press(&mut h, egui::Modifiers::NONE, egui::Key::Enter);
     // Tab goes to a control; Escape gives the keys back, and only that.
@@ -231,18 +266,38 @@ fn more_keys_of_the_roll_screen() {
     press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
     assert!(!h.ctx.egui_wants_keyboard_input() && h.state().view.open);
     let strip = h.state().hide_filmstrip;
-    press(&mut h, egui::Modifiers::NONE, egui::Key::B);
+    press(&mut h, egui::Modifiers::NONE, egui::Key::F6);
     assert_eq!(h.state().hide_filmstrip, !strip);
     h.get_by_label("Filmstrip").click();
     h.run_steps(2);
     assert_eq!(h.state().hide_filmstrip, strip);
-    // Shift+B: the pipette for the black point.
-    press(&mut h, egui::Modifiers::SHIFT, egui::Key::B);
-    assert_eq!(h.state().view.picking.map(|p| p.end), Some(0));
-    assert_eq!(h.state().hide_filmstrip, strip);
+    // Up and Down move the active setting here.
+    press(&mut h, egui::Modifiers::NONE, egui::Key::Num2);
+    press(&mut h, egui::Modifiers::NONE, egui::Key::ArrowUp);
+    press(&mut h, egui::Modifiers::SHIFT, egui::Key::ArrowUp);
+    assert_eq!(h.state().settings.frames[&1].get("contrast").and_then(|v| v.as_float()), Some(0.024));
+    press(&mut h, egui::Modifiers::NONE, egui::Key::Backspace);
+    settle(&mut h);
+    // I: the pipette for the black point, the white one, put down.
+    for end in [Some(0), Some(1), None, Some(0)] {
+        press(&mut h, egui::Modifiers::NONE, egui::Key::I);
+        assert_eq!(h.state().view.picking.map(|p| p.end), end);
+    }
     press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
-    press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
+    // Enter ends the crop, then goes back.
+    press(&mut h, egui::Modifiers::NONE, egui::Key::C);
+    assert!(h.state().view.cropping);
+    press(&mut h, egui::Modifiers::NONE, egui::Key::Enter);
+    assert!(h.state().view.open && !h.state().view.cropping);
+    press(&mut h, egui::Modifiers::NONE, egui::Key::Enter);
     assert!(!h.state().view.open);
+    // Ctrl+S saves at once.
+    h.state_mut().saving.autosave_delay = Duration::from_secs(3600);
+    h.state_mut().set(None, "contrast", Some(toml::Value::Float(0.1)));
+    press(&mut h, egui::Modifiers::COMMAND, egui::Key::S);
+    assert!(!h.state().unsaved());
+    h.state_mut().saving.autosave_delay = Duration::ZERO;
+    settle(&mut h);
 
     // Deskew changed (it is measured): undone and redone, measured again.
     h.state_mut().set(None, "deskew", Some(toml::Value::String("auto".into())));
@@ -256,8 +311,10 @@ fn more_keys_of_the_roll_screen() {
     assert_eq!(deskew(&h).as_deref(), Some("auto"));
     settle(&mut h);
 
-    // Nothing previewed: Ctrl+Enter shows the Scan screen.
+    // Ctrl+Enter is the Scan screen's, which Ctrl+P shows.
     press(&mut h, egui::Modifiers::COMMAND, egui::Key::Enter);
+    assert_eq!(h.state().screen, Screen::Roll);
+    press(&mut h, egui::Modifiers::COMMAND, egui::Key::P);
     assert_eq!(h.state().screen, Screen::Scan);
     settle(&mut h);
 }
@@ -283,7 +340,7 @@ fn what_is_in_front_takes_the_keys() {
     let before = h.state().settings.frames.clone();
     (h.state_mut().recipes_window.open, h.state_mut().signing.open) = (true, true);
     h.run_steps(3);
-    for key in [egui::Key::R, egui::Key::M, egui::Key::Delete, egui::Key::K, egui::Key::ArrowRight] {
+    for key in [egui::Key::R, egui::Key::H, egui::Key::Delete, egui::Key::C, egui::Key::ArrowRight] {
         h.key_press(key);
         h.run_steps(2);
     }
@@ -297,9 +354,9 @@ fn what_is_in_front_takes_the_keys() {
     h.run_steps(2);
     assert_eq!(open(&h), (false, false, true));
     // Ctrl and a letter is not the letter.
-    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::K);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::G);
     h.run_steps(2);
-    assert!(!h.state().view.cropping);
+    assert!(!h.state().view.ring.open);
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     assert!(!h.state().view.open);

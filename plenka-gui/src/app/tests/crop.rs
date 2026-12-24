@@ -119,11 +119,11 @@ fn cropped_to_a_ratio_on_the_negative_and_the_positive() {
     let p = picture_of(&h, 1);
     let side = 200.0 / 2400.0 * 25.4;
     assert!((p.2 - p.3).abs() < 0.02 && p.2 < side * 0.9, "{p:?}");
-    // The positive, cropped (K): the whole frame rendered, the outline
+    // The positive, cropped (C): the whole frame rendered, the outline
     // over it; a corner dragged out, still square.
     h.get_by_label("Positive").click();
     h.run_steps(2);
-    h.key_press(egui::Key::K);
+    h.key_press(egui::Key::C);
     settle(&mut h);
     h.run_steps(2);
     assert!(h.state().view.cropping);
@@ -200,13 +200,13 @@ fn a_picture_turned_by_dragging_and_levelled() {
     h.run_steps(2);
     assert_eq!(angle_of(&h, 1), Some(-1.5));
     settle(&mut h);
-    // The guide (O), the background (J).
+    // The guide (O), the background (F9).
     let guide = h.state().view.crop.overlay;
     h.key_press(egui::Key::O);
     h.run_steps(1);
     assert_eq!(h.state().view.crop.overlay, guide.next());
     let back = h.state().backdrop;
-    h.key_press(egui::Key::J);
+    h.key_press(egui::Key::F9);
     h.run_steps(1);
     assert_eq!(h.state().backdrop, back.next());
     // Reset crop: not turned any more.
@@ -256,7 +256,7 @@ fn a_frame_cropped_freely_in_a_roll_of_one_ratio() {
     settle(&mut h);
 }
 
-/// Cropping (K) asked as the roll opens, before the frame view ever drew a
+/// Cropping (C) asked as the roll opens, before the frame view ever drew a
 /// picture: the whole scan is rendered for it all the same (the view had
 /// no zoom to ask it at, and waited for ever).
 #[test]
@@ -267,7 +267,7 @@ fn cropping_asked_before_anything_is_drawn() {
     h.state_mut().selected = Some(0);
     h.key_press(egui::Key::Enter);
     h.run_steps(1);
-    h.key_press(egui::Key::K);
+    h.key_press(egui::Key::C);
     h.run_steps(1);
     assert!(h.state().view.open && h.state().view.cropping && h.state().view.detail.is_none());
     wait(&mut h, "the whole scan for the crop", |a| a.view.detail.as_ref().is_some_and(|d| d.whole && d.index == 0));

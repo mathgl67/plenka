@@ -1,6 +1,6 @@
 # Régler la netteté et le grain
 
-Jugez les deux à 100 % (<kbd>1</kbd> dans la vue d'une image) : réduite à la
+Jugez les deux à 100 % (<kbd>Z</kbd> dans la vue d'une image) : réduite à la
 taille de l'écran, une vue les cache.
 
 ## La netteté

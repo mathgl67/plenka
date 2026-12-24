@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! Cropping, the same in the Negative view and on the positive (K): the
+//! Cropping, the same in the Negative view and on the positive (C): the
 //! picture's outline dragged, held to the frame's `--ratio`, with a guide
 //! over it ([`Overlay`]: thirds, golden ratio, spiral…); the picture turned
 //! by a few degrees (`--angle`), dragged outside the outline or levelled
@@ -14,6 +14,7 @@
 
 use super::App;
 use crate::i18n::tr;
+use crate::keymap::{hint, keys_of, Act};
 use crate::rects::{canvas, zoom_label, Editor, Placed};
 use crate::work::Orient;
 use eframe::egui;
@@ -697,9 +698,9 @@ impl App {
                 })
                 .response
                 .labelled_by(label.id)
-                .on_hover_text(tr!("The guide over the picture's outline (O; Shift+O turns the spiral)"));
+                .on_hover_text(hint(tr!("The guide over the picture's outline"), Act::Guide));
             self.view.crop.overlay = overlay;
-            if overlay == Overlay::Spiral && ui.button(tr!("Turn the spiral")).on_hover_text("Shift+O").clicked() {
+            if overlay == Overlay::Spiral && ui.button(tr!("Turn the spiral")).on_hover_text(keys_of(Act::Spiral)).clicked() {
                 self.view.crop.spiral = (self.view.crop.spiral + 1) % 4;
             }
         });

@@ -6,7 +6,7 @@ enlarger.
 
 ## Draw a mask
 
-Open the frame, then click **Masks** (<kbd>D</kbd>). The side panel shows the
+Open the frame, then click **Masks** (<kbd>M</kbd>). The side panel shows the
 frame's masks instead of its settings.
 
 1. Take a shape: **Circle**, **Gradient** or [**Brush**](#the-brush).
@@ -28,7 +28,7 @@ a gradient's two ends. A drag anywhere else moves the image.
 | the eye | see the picture without this mask |
 | **Invert** | act everywhere but on the shape |
 | **Follow the edges** | stop at the picture's own edges, [see below](#follow-the-edges) |
-| **Grain and sharpness** | soften the grain or sharpen here more than elsewhere (below 0, less); judge it at 100% (<kbd>1</kbd>) |
+| **Grain and sharpness** | soften the grain or sharpen here more than elsewhere (below 0, less); judge it at 100% (<kbd>Z</kbd>) |
 | double-click a slider | back to its default |
 | <kbd>Delete</kbd> | delete the chosen mask |
 | <kbd>Ctrl+Z</kbd> | undo the last gesture |

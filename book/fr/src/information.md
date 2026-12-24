@@ -4,9 +4,9 @@ L'onglet **Informations**, à côté de **Réglages**, édite ce que l'on sait
 du rouleau et de la vue sélectionnée : appareil, objectifs, film,
 développement, dates, lieux, notes. C'est enregistré dans `roll.toml`,
 imprimé sur la [planche contact](contact-sheet.md) et écrit dans chaque
-positif en XMP. <kbd>Ctrl</kbd>+<kbd>I</kbd> l'ouvre depuis n'importe où,
-prêt à la saisie dans son premier champ ; pressé à nouveau, même en cours
-de saisie, il revient aux réglages.
+positif en XMP. <kbd>Ctrl</kbd>+<kbd>2</kbd> l'ouvre depuis n'importe où,
+prêt à la saisie dans son premier champ ; <kbd>Ctrl</kbd>+<kbd>1</kbd>, même
+en cours de saisie, revient aux réglages.
 
 ![L'onglet Informations](images/information.webp)
 *Les informations du rouleau, puis celles de la vue : ses champs montrent la valeur du rouleau en grisé.*

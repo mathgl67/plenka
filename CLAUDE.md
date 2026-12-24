@@ -565,22 +565,17 @@ a library (the GUI is to use it too).
   under way, the latest as bars of their stages, a table by stage; Keep
   statistics, remembered), `history.rs` (undo/redo of the saved texts, Ctrl+Z; the History menu:
   snapshots, restore through `apply`, which measures again only if a
-  `REMEASURE` key changed), `keys.rs` (the roll screen's keys in
-  `App::shortcuts`: frames, the active setting moved by Page Up/Down through
-  `step_setting` (Up/Down: a row of the light table, `row_moved`), V, R, Ctrl+C/V as `Event::Copy`/`Event::Paste` text;
-  on any screen, `scan_keys`: Ctrl+P previews the next batch, Ctrl+Enter
-  scans it (`scan::PREVIEW_KEY`, `SCAN_KEY`); Ctrl+I (`INFO_KEY`, taken
-  even while typing) toggles the Information tab, its first field focused
-  (`focus_info`), Ctrl+L (`LIGHT_TABLE_KEY`, also while typing) goes to
-  the light table; + - size the light table's
-  frames, in `light_table`;
+  `REMEASURE` key changed), `keys.rs` (what the keys do,
+  `App::shortcuts`; which key does what, where (`App::place`) is the table of
+  `src/keymap.rs`, `Act` and its `Press`es, which `App::pressed`, the F1
+  window, the hover texts (`keymap::hint`) and the tool buttons read; its test
+  refuses two actions on one key in one place; letters by what the key bears,
+  digits by its place, for AZERTY; a new key is a row there and its action
+  here; `step_setting` moves the active setting; Ctrl+C/V are
+  `Event::Copy`/`Event::Paste` text;
   `keys_in_front`, before all: a list, a question or a window (recipes,
   signatures, the report) in front takes the keys (`App::front`), Escape
-  closes the window; a new window or question goes there;
-  B, P, F11, H: the filmstrip, the side panel, full screen, the
-  histogram (`hide_*`, the first and last remembered); [ ] Backspace,
-  Shift+B/W, M, Ctrl+Shift+R, Ctrl+E;
-  `HELP`, the F1 window in two columns: a new key goes in both),
+  closes the window; a new window or question goes there),
   `quit.rs` (the window closed during a scan or an export: asked, the work
   stopped, then closed),
   `notice.rs` (`error`, `warning`: a tinted box with a "!" mark, for
@@ -607,14 +602,14 @@ a library (the GUI is to use it too).
   `section`s (Advanced too) with a reset, rows of `lay_out`'s columns, a
   slider double-clicked resets, `roll_mark` under a frame's rail; each
   number's step in `Kind::Number`, for the keys and the wheel,
-  `wheel_over`; `stepped_keys` for [ ]), `export.rs` (the Export tab:
+  `wheel_over`; `stepped_keys` for Alt+Left, Right), `export.rs` (the Export tab:
   names, a box per recipe, the `export` key, the contact sheet, where the
-  files go, `export_button`, `ask_export` for Ctrl+E, always the whole
+  files go, `export_button`, `ask_export`, always the whole
   roll; `ask_export_selection`: every frame given to `convert_roll`, those
   not selected without `outputs`, analysed but not rendered; no folder
   emptied, no contact sheet), `histogram.rs`
   (`Histogram` of a frame's preview, RGB and luminance, clipping; at the
-  top of the side panel, the roll's mean when no frame is selected, H
+  top of the side panel, the roll's mean when no frame is selected, F8
   hides it), `recipes.rs` (the recipes' window: added, duplicated, removed,
   edited, saved to `App::recipes_path` on each change that does; the
   tests use the built-in recipes and save none), `signature.rs`
@@ -660,14 +655,14 @@ a library (the GUI is to use it too).
   `start_pick`, `pick_at`) opens the frame view, a click turned back through
   the `Orient` reads `Proxy::sample` (0.3 mm) on the frame's proxy, made
   densities by `density_of`; a slider (their mean) moves every channel
-  alike (`shifted`), also by the wheel and Page Up/Down (`step_setting`).
+  alike (`shifted`), also by the wheel and the keys (`step_setting`).
   The curve (`Kind::Curve`, `app/curve.rs`): points added, dragged,
   removed on a graph over the frame's preview histogram
   (`Frame::histogram`; the roll's: their mean); folded until **Graph** (`curves::graph_button`); above it the Preset list
   (`curve_presets`: `curve::NAMES`, then `App::curves`), Save…, Remove
   (`save_curves` to `App::curves_path`; none in the tests).
   Cropping (`app/crop.rs`, `CropTool`): one tool for the Negative view
-  and the positive (`cropping`, K: `ViewRequest::whole` renders the whole
+  and the positive (`cropping`, C: `ViewRequest::whole` renders the whole
   scan, `DetailView::whole`): the picture kept in mm of the straightened
   scan, shown through the render's `Orient` (`to_shown`/`to_scan`), the
   outline held to the ratio (`rects::resized_keeping`), a guide drawn
@@ -681,11 +676,11 @@ a library (the GUI is to use it too).
   formats and `RATIOS`, custom W:H, for the roll or this frame, Turn, Angle,
   Level, Guide, Reset crop, which drops the angle too).
   The pictures' background (`views::Backdrop`: middle gray, sRGB 119, by
-  default; black, white; J, the top bar's squares; remembered): a mat
+  default; black, white; F9, the top bar's squares; remembered): a mat
   around the pictures only, the rest is the theme's: `canvas`'s `mat`
   (`rects::mat_margin` of air around the image), the ring's tiles, the
   light table's and filmstrip's cells (`Backdrop::cell`).
-  Masks (D, `app/zones.rs`, `ZoneTool` in `FrameView::zones`; `masking()`):
+  Masks (M, `app/zones.rs`, `ZoneTool` in `FrameView::zones`; `masking()`):
   the side panel then shows `zones_panel` for the settings, `zone_keys` replaces
   `setting_keys` (Delete is the mask's). `Shown` leads from the screen to mm of
   the scan (picture, angle, `Orient`; checked against `Loaded::place`);
@@ -704,13 +699,13 @@ a library (the GUI is to use it too).
   `Proxy::covered`), and the bar shows nothing that comes and goes with the
   renders (`rendering_mark`, over the picture): else the image jumps at each
   change (`the_image_stays_still_while_painting`, `the_bar_keeps_its_height…`).
-  Retouching (Q, `app/retouch.rs`, `RetouchTool`; `retouching()`): built as
+  Retouching (S, `app/retouch.rs`, `RetouchTool`; `retouching()`): built as
   the masks, `retouch_panel` and `retouch_keys`; always the active frame's
   `retouch` (`ALONE`, `NOT_COPIED`). A stroke is laid when the button is
   released, its source searched on the scan the `Viewer` has at full size
   (`Viewer::loaded`, a `Weak` to it), else on the preview. A tool taken up
   leaves the others: `leave_tools`.
-  Compare (C): `FrameView::before`, what the view showed (`on_screen`:
+  Compare (A; held, `FrameView::peek`): `FrameView::before`, what the view showed (`on_screen`:
   the render, or the preview) when the first change came (`keep_before`,
   from `App::changed`), drawn left of a split you drag; textures shared,
   nothing rendered again (each render carries its `work::Orient`, mirror

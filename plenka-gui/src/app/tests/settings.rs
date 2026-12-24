@@ -249,7 +249,7 @@ fn the_wheel_over_a_slider() {
     assert_eq!(h.state().settings.roll.get("contrast").and_then(|v| v.as_float()), Some(0.02));
     // Back, then as the active setting.
     h.event(wheel(-1.0, egui::Modifiers::COMMAND));
-    h.key_press(egui::Key::T);
+    h.key_press(egui::Key::Num2);
     h.run_steps(3);
     h.event(wheel(1.0, egui::Modifiers::NONE));
     h.run_steps(3);

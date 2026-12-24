@@ -51,9 +51,9 @@ pendant que la numérisation continue. La barre du haut montre
 l'avancement et **Arrêter le scan**. Arrêtée, les vues numérisées restent,
 et **Numériser** reprend avec le reste.
 
-Le lot suivant ne demande pas de passer d'écran en écran :
-<kbd>Ctrl</kbd>+<kbd>P</kbd>, sur n'importe quel écran, fait l'aperçu du
-porte-film et montre ici les vues trouvées ; <kbd>Ctrl</kbd>+<kbd>Entrée</kbd>
+Le lot suivant ne demande que le clavier : <kbd>Ctrl</kbd>+<kbd>P</kbd>
+montre cet écran depuis le rouleau, pressé à nouveau il fait l'aperçu du
+porte-film ; <kbd>Ctrl</kbd>+<kbd>Entrée</kbd>
 les numérise.
 
 Un lot en cours continue dans son rouleau si un autre est ouvert entre-temps ;

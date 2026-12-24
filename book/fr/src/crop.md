@@ -36,12 +36,12 @@ répétant : `--rotate 180,180,90`.
 
 ## Recadrer à des proportions
 
-**Recadrer** (<kbd>K</kbd>) recadre sur le positif : la vue entière
+**Recadrer** (<kbd>C</kbd>) recadre sur le positif : la vue entière
 est rendue, tournée comme elle le sera, avec le contour de l'image
 par-dessus et un repère tracé dedans (les tiers, sauf si un autre est
 choisi). Faites glisser
-ses bords, ou le contour entier ; <kbd>Échap</kbd> ou
-<kbd>K</kbd> termine.
+ses bords, ou le contour entier ; <kbd>Entrée</kbd>,
+<kbd>Échap</kbd> ou <kbd>C</kbd> termine.
 
 ![Recadrer sur le positif](images/crop.webp)
 *Un carré (6x6) pris dans une vue 3:2.*

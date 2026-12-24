@@ -13,6 +13,7 @@
 mod accel;
 mod app;
 mod i18n;
+mod keymap;
 mod rects;
 mod scan;
 mod widgets;

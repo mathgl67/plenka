@@ -4,8 +4,8 @@
 
 **Dans l'interface**, chargez les bandes suivantes et refaites l'aperçu : le
 lot suivant rejoint le rouleau, numéroté à la suite des vues déjà là. Le
-clavier le fait sans quitter la table lumineuse :
-<kbd>Ctrl</kbd>+<kbd>P</kbd> fait l'aperçu du porte-film,
+clavier le fait : <kbd>Ctrl</kbd>+<kbd>P</kbd> montre l'écran Numériser,
+pressé à nouveau il fait l'aperçu du porte-film,
 <kbd>Ctrl</kbd>+<kbd>Entrée</kbd> numérise les vues trouvées.
 
 **En ligne de commande**, chargez les bandes suivantes et relancez la même

@@ -2,7 +2,8 @@
 
 ## In the interface
 
-Click **Export positives**, or press <kbd>Ctrl</kbd>+<kbd>E</kbd>. The
+Click **Export positives**, or press <kbd>Ctrl</kbd>+<kbd>E</kbd> twice (the
+first shows the **Export** tab). The
 files go into the roll's folder: `tiff/` by default. To choose what is
 written, open the **Export** tab and tick one or several recipes.
 

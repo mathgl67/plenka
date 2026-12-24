@@ -25,7 +25,7 @@ are rendered first.
 - <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+wheel, or **Size** in the top
   bar, makes the frames larger or smaller.
 - Each frame lies on a mat of middle gray; the three squares at the right of the top
-  bar, or <kbd>J</kbd>, put them on black or white
+  bar, or <kbd>F9</kbd>, put them on black or white
   ([the background](frame-view.md#the-background)).
 - A frame marked **own** has settings of its own (with its own turn, as
   **own 90°**).
@@ -102,7 +102,7 @@ At the top of the panel, the histogram of the selected frame's preview
 (the roll's, all its frames', when none is selected): red, green and blue,
 the luminance outlined; gray for B&W. Its bottom corners light up when
 the shadows (left) or the highlights (right) are clipped: hover them for
-the share of pixels. <kbd>H</kbd> hides or shows it.
+the share of pixels. <kbd>F8</kbd> hides or shows it.
 
 ## The settings
 
@@ -135,10 +135,11 @@ can also be pasted into a text editor, or from one.
 
 ## Quick changes from the keyboard
 
-<kbd>E</kbd>, <kbd>T</kbd>, <kbd>S</kbd> and <kbd>L</kbd> make Exposure,
-Contrast, Saturation or Local tone the active setting (or click any
-setting's name); <kbd>[</kbd> and <kbd>]</kbd> go to the previous or next
-one; <kbd>Page Up</kbd> and <kbd>Page Down</kbd> then move it a step, for
-the roll or the frame as the panel shows, and <kbd>Backspace</kbd> puts it
-back. The mouse wheel over the
+<kbd>1</kbd> to <kbd>5</kbd> make exposure, contrast, the black point, the
+white point or saturation the active setting (or click any setting's name);
+<kbd>Alt</kbd>+<kbd>Left</kbd> and <kbd>Alt</kbd>+<kbd>Right</kbd> go to the
+previous or next one. <kbd>Alt</kbd>+<kbd>Up</kbd> and
+<kbd>Alt</kbd>+<kbd>Down</kbd> then move it a step, for the roll or the frame
+as the panel shows (in the frame view, <kbd>Up</kbd> and <kbd>Down</kbd>
+alone), and <kbd>Backspace</kbd> puts it back. The mouse wheel over the
 active setting does the same. See [Keyboard and mouse](keyboard.md).

@@ -17,7 +17,7 @@ it needs them: double-click it.
 *Local tone at 0, at 0.5 (the default) and at 1: the sky and the dome come back.*
 
 The histogram at the top of the panel shows what is clipped. To see what a
-change did, **Compare** (<kbd>C</kbd>):
+change did, **Compare** (<kbd>A</kbd>):
 
 ![Before and after](images/compare.webp)
 *Compare: more contrast. Before on the left, after on the right.*
@@ -40,7 +40,7 @@ one.
 
 ## One part of the picture
 
-A sky too light, a face in the shade: **Masks** (<kbd>D</kbd>), see
+A sky too light, a face in the shade: **Masks** (<kbd>M</kbd>), see
 [Lighten or darken a part of the picture](masks.md).
 
 ## Black and white points: the pipette
@@ -51,10 +51,10 @@ clipped (**Black clip %**, **White clip %**). Untick **auto** to set them:
 the values measured stay, as densities of the film above its base (R, G, B
 for color), and can be dragged. The slider above them moves every channel
 alike (their balance, the color a pick made neutral, stays), as do the
-mouse wheel over it and <kbd>Page Up</kbd>/<kbd>Page Down</kbd> once its
-name is clicked; moved while **auto**, it sets the point.
+mouse wheel over it and the keys (<kbd>Up</kbd>, <kbd>Down</kbd>) once its
+name is clicked, or <kbd>3</kbd>, <kbd>4</kbd> pressed; moved while **auto**, it sets the point.
 
-**Pick** takes up the pipette: the frame view opens on the positive (the
+**Pick** (<kbd>I</kbd>, twice for the white point) takes up the pipette: the frame view opens on the positive (the
 selected frame, else the first) and waits for a click. Click what should
 be black (a deep shadow), or white (a highlight with no detail, a white
 wall): the film's densities there, over 0.3 mm, become the point, of the

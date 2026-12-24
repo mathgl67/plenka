@@ -125,6 +125,10 @@ fn the_next_batch_from_the_keys() {
     }
     let prefix = plenka_roll::files::roll_prefix(&format!("{}/", d.display())).unwrap();
     scripted_holder(&mut h, &prefix, 0.0);
+    // The Scan screen first; there, the same key previews.
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::P);
+    h.run_steps(2);
+    assert_eq!((h.state().screen, h.state().scan.busy()), (Screen::Scan, false));
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::P);
     h.run_steps(2);
     assert_eq!((h.state().screen, h.state().scan.folder()), (Screen::Scan, Some(d.as_path())));

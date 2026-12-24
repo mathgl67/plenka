@@ -6,6 +6,7 @@
 //! folder of the roll open, numbered on after the scans already there.
 
 use crate::i18n::{self, tr};
+use crate::keymap::{self, Act};
 use crate::rects::{canvas, zoom_label, Editor, Placed, Zoom};
 use crate::work::{self, HolderPreview, Msg, Opener, ToApp};
 use eframe::egui;
@@ -27,9 +28,6 @@ pub const PREVIEW_RESOLUTIONS: &[u32] = &[100, 200, 300, 400];
 const MARGIN_MM: std::ops::RangeInclusive<f64> = -3.0..=5.0;
 const MIN_FRAME_MM: std::ops::RangeInclusive<f64> = 5.0..=100.0;
 
-/// The keys that preview and scan, on any screen.
-pub const PREVIEW_KEY: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::P);
-pub const SCAN_KEY: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Enter);
 
 /// The film to scan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -574,7 +572,7 @@ impl ScanScreen {
             let ready = idle && why.is_none();
             let text = if n == 1 { tr!("Scan 1 frame").to_string() } else { tr!("Scan {} frames", n) };
             let scan = crate::widgets::primary_button(ui, ready, &text, true);
-            let hover = format!("{} ({})", tr!("Each frame at the resolution set, into the roll's folder"), ctx.format_shortcut(&SCAN_KEY));
+            let hover = keymap::hint(tr!("Each frame at the resolution set, into the roll's folder"), Act::Scan);
             if scan.on_hover_text(hover).clicked() {
                 self.scan(tx, ctx);
             }
@@ -599,7 +597,7 @@ impl ScanScreen {
                 }
             }
             let what = if self.glass { tr!("Scan the glass at {} dpi and find the frames", self.preview_resolution) } else { tr!("Scan the holder at {} dpi and find the frames", self.preview_resolution) };
-            let hover = format!("{what} ({})", ctx.format_shortcut(&PREVIEW_KEY));
+            let hover = keymap::hint(what, Act::Preview);
             let preview = ui.add_enabled_ui(self.folder.is_some(), |ui| ui.add_sized(action_size(ui), egui::Button::new(tr!("Preview")))).inner;
             if preview.on_hover_text(hover).clicked() {
                 self.preview(tx, &ctx);
@@ -685,7 +683,7 @@ impl ScanScreen {
         }
         let keys = idle && !ui.ctx().egui_wants_keyboard_input();
         if keys
-            && ui.input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace))
+            && keymap::pressed(ui.ctx(), Act::RemoveArea, keymap::place::SCAN)
             && let Some(i) = self.selected
         {
             self.remove(i);
@@ -732,6 +730,10 @@ fn action_size(ui: &egui::Ui) -> egui::Vec2 {
 }
 
 pub fn pick_folder(from: &str) -> Option<PathBuf> {
+    // No dialog in the tests.
+    if cfg!(test) {
+        return None;
+    }
     let mut start = PathBuf::from(from.trim());
     while !start.as_os_str().is_empty() && !start.is_dir() {
         start = start.parent().map(PathBuf::from).unwrap_or_default();

@@ -14,8 +14,9 @@ mod points;
 pub(super) use points::point_value;
 
 use crate::i18n::{t, tr};
+use crate::keymap::{self, Act};
 use super::selection::ALONE;
-use super::{keys, notice, round, slider, value_text, App};
+use super::{notice, round, slider, value_text, App};
 use crate::widgets::{self, Segment};
 use crate::work::Which;
 use super::histogram::{self, Histogram};
@@ -63,7 +64,7 @@ pub(super) type Change = (&'static str, Option<toml::Value>);
 pub(super) struct Panel {
     /// Whose settings are edited: the roll's or the selected frame's.
     pub(super) target: Target,
-    /// The setting Page Up/Down move (a number, or "exposure").
+    /// The setting the keys move (a number, or "exposure").
     pub(super) active: &'static str,
     /// The wheel's turn over a setting not yet a whole step.
     pub(super) wheel: f32,
@@ -459,14 +460,14 @@ impl App {
         }
     }
 
-    /// The name of setting `key` at the start of its row, its shortcut
-    /// letter after it: a number clicked becomes the active setting (↑/↓
+    /// The name of setting `key` at the start of its row, its digit
+    /// after it: a number clicked becomes the active setting (the keys
     /// and the wheel move it), highlighted.
     fn name(&mut self, ui: &mut egui::Ui, key: &'static str, label: &str, hint: &str) -> egui::Response {
         let bg = ui.painter().add(egui::Shape::Noop);
         let row = ui.horizontal(|ui| {
             let r = ui.add(egui::Label::new(label).sense(egui::Sense::click())).on_hover_text(hint);
-            if let Some(l) = keys::letter(key) {
+            if let Some(l) = keymap::digit(key) {
                 ui.weak(l);
             }
             r
@@ -476,13 +477,13 @@ impl App {
     }
 
     /// A frame's tick of setting `key` (its own value, or the roll's), its
-    /// shortcut letter after it; clicked, the setting becomes the active
+    /// digit after it; clicked, the setting becomes the active
     /// one, as [`App::name`].
     fn own_box(&mut self, ui: &mut egui::Ui, key: &'static str, label: &str, on: &mut bool, hint: &str) -> egui::Response {
         let bg = ui.painter().add(egui::Shape::Noop);
         let row = ui.horizontal(|ui| {
             let r = ui.checkbox(on, label).on_hover_text(hint);
-            if let Some(l) = keys::letter(key) {
+            if let Some(l) = keymap::digit(key) {
                 ui.weak(l);
             }
             r
@@ -798,9 +799,11 @@ impl App {
             Some(n) => tr!("Frame {}", n),
             None => tr!("Frame").to_string(),
         };
+        let of_roll = keymap::hint(tr!("The settings of every frame"), Act::Target);
+        let of_frames = keymap::hint(tr!("The selected frames' own settings, over the roll's"), Act::Target);
         let segments = [
-            Segment::new(Target::Roll, tr!("Whole roll")).hover(tr!("The settings of every frame (V)")),
-            Segment::new(Target::Frame, frame_text).hover(tr!("The selected frames' own settings, over the roll's (V)")).enabled(frame.is_some()),
+            Segment::new(Target::Roll, tr!("Whole roll")).hover(&of_roll),
+            Segment::new(Target::Frame, frame_text).hover(&of_frames).enabled(frame.is_some()),
         ];
         widgets::segmented(ui, &mut self.panel.target, &segments, true);
         ui.add_space(4.0);
@@ -1028,7 +1031,7 @@ impl App {
         if let Some((l, t, w, h)) = fa.picture {
             ui.horizontal(|ui| {
                 ui.label(tr!("picture by hand {} mm", format!("{w:.1} x {h:.1}")))
-                    .on_hover_text(tr!("at {} mm in the straightened scan; drawn in the Negative view or on the positive (K)", format!("{l:.1}, {t:.1}")));
+                    .on_hover_text(tr!("at {} mm in the straightened scan; drawn in the Negative view or on the positive", format!("{l:.1}, {t:.1}")));
                 if ui.button(tr!("Reset crop")).clicked() {
                     self.set(Some(n), "picture", None);
                     self.changed(Some(i));

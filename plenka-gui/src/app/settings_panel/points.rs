@@ -61,7 +61,7 @@ impl App {
                 }
             }
             let busy = self.frames.iter().all(|f| f.proxy.is_none()) || self.work.analysis.is_none();
-            let hint = if end == 0 { tr!("Click in the frame view what should be black (Shift+B)") } else { tr!("Click in the frame view what should be white (Shift+W)") };
+            let hint = keymap::hint(if end == 0 { tr!("Click in the frame view what should be black") } else { tr!("Click in the frame view what should be white") }, Act::Pipette);
             if ui.add_enabled(!busy, egui::Button::new(tr!("Pick"))).on_hover_text(hint).clicked() {
                 self.start_pick(end, frame);
             }

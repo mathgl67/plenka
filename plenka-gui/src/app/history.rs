@@ -6,6 +6,7 @@
 
 use plenka_filmscan::{retouch::Stamp, zone::Zone};
 use crate::i18n::tr;
+use crate::keymap::{self, Act};
 use super::information::Info;
 use super::settings_panel::REMEASURE;
 use super::App;
@@ -44,13 +45,10 @@ impl App {
 
     /// Ctrl+Z, Ctrl+Shift+Z (and Ctrl+Y), unless a text is being typed.
     pub(super) fn undo_keys(&mut self, ctx: &egui::Context) {
-        if self.dir.is_none() || self.front || ctx.egui_wants_keyboard_input() {
+        if self.dir.is_none() {
             return;
         }
-        let (undo, redo) = ctx.input_mut(|i| {
-            let redo = i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::Z) || i.consume_key(egui::Modifiers::COMMAND, egui::Key::Y);
-            (i.consume_key(egui::Modifiers::COMMAND, egui::Key::Z), redo)
-        });
+        let (undo, redo) = (self.pressed(ctx, Act::Undo), self.pressed(ctx, Act::Redo));
         if undo {
             self.undo(ctx);
         } else if redo {
@@ -143,10 +141,10 @@ impl App {
             let config = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
             egui::containers::menu::MenuButton::new(tr!("History")).config(config).ui(ui, |ui| {
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(!self.saving.undo.is_empty() || self.unsaved(), egui::Button::new(tr!("Undo"))).on_hover_text("Ctrl+Z").clicked() {
+                    if ui.add_enabled(!self.saving.undo.is_empty() || self.unsaved(), egui::Button::new(tr!("Undo"))).on_hover_text(keymap::keys_of(Act::Undo)).clicked() {
                         self.undo(ui.ctx());
                     }
-                    if ui.add_enabled(!self.saving.redo.is_empty(), egui::Button::new(tr!("Redo"))).on_hover_text("Ctrl+Shift+Z").clicked() {
+                    if ui.add_enabled(!self.saving.redo.is_empty(), egui::Button::new(tr!("Redo"))).on_hover_text(keymap::keys_of(Act::Redo)).clicked() {
                         self.redo(ui.ctx());
                     }
                 });

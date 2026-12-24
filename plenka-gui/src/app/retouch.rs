@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! The Retouch tool (Q): dust, hairs and scratches covered by hand on the
+//! The Retouch tool (S): dust, hairs and scratches covered by hand on the
 //! positive (`--retouch`). A click covers a speck, a drag follows a hair;
 //! the clean place it is covered with is found, and moved by its outline.
 //! Strokes are always the active frame's.
@@ -14,10 +14,11 @@ use super::crop::AMBER;
 use super::zones::{number, number_as, outline, shown_scale, Moves, Shown};
 use super::{round, App, Tab, Target};
 use crate::i18n::tr;
+use crate::keymap::{hint, Act};
 use crate::widgets;
 use crate::work::Orient;
 use eframe::egui;
-use egui::{Key, Modifiers};
+use egui::Key;
 use plenka_filmscan::retouch::{Kind, Stamp, FEATHER, MAX_POINTS, MAX_SIZE, MAX_STAMPS};
 use plenka_filmscan::zone::simplified;
 use plenka_roll::convert::Proxy;
@@ -386,18 +387,12 @@ impl App {
     /// the outlines, Delete the chosen stroke (never the frame).
     pub(super) fn retouch_keys(&mut self, ctx: &egui::Context) {
         let Some(i) = self.selected else { return };
-        let (hide, other, delete) = ctx.input_mut(|inp| {
-            (
-                inp.consume_key(Modifiers::NONE, Key::O),
-                inp.consume_key(Modifiers::NONE, Key::Slash),
-                inp.consume_key(Modifiers::NONE, Key::Delete) | inp.consume_key(Modifiers::NONE, Key::Backspace),
-            )
-        });
+        let (hide, other, delete) = (self.pressed(ctx, Act::Outlines), self.pressed(ctx, Act::OtherSource), self.pressed(ctx, Act::DeletePart));
         if hide {
             self.view.retouch.hidden = !self.view.retouch.hidden;
             self.say(if self.view.retouch.hidden { tr!("the strokes without their outlines") } else { tr!("the strokes outlined") }.into());
         }
-        let steps = super::zones::size_steps(ctx);
+        let steps = self.size_steps(ctx);
         if steps != 0.0
             && let Some(shown) = self.shown_of(i, Orient::default())
         {
@@ -506,10 +501,10 @@ impl App {
         }
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            if ui.add_enabled(chosen.is_some(), egui::Button::new(tr!("Another source"))).on_hover_text(tr!("Cover it with another clean place (/); or drag the dashed outline")).clicked() {
+            if ui.add_enabled(chosen.is_some(), egui::Button::new(tr!("Another source"))).on_hover_text(hint(tr!("Cover it with another clean place, or drag the dashed outline"), Act::OtherSource)).clicked() {
                 self.another_source(i);
             }
-            if ui.add_enabled(chosen.is_some(), egui::Button::new(tr!("Delete stroke"))).on_hover_text(tr!("Delete this stroke (Delete)")).clicked() {
+            if ui.add_enabled(chosen.is_some(), egui::Button::new(tr!("Delete stroke"))).on_hover_text(hint(tr!("Delete this stroke"), Act::DeletePart)).clicked() {
                 self.remove_stroke(i);
             }
         });
@@ -520,7 +515,7 @@ impl App {
             n => tr!("{} strokes", n),
         });
         let mut outlined = !self.view.retouch.hidden;
-        if ui.checkbox(&mut outlined, tr!("Outline the strokes (O)")).changed() {
+        if ui.checkbox(&mut outlined, hint(tr!("Outline the strokes"), Act::Outlines)).changed() {
             self.view.retouch.hidden = !outlined;
         }
         if stamps.len() > 1 && ui.button(tr!("Clear all")).on_hover_text(tr!("Delete every stroke of this frame")).clicked() {

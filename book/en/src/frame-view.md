@@ -18,8 +18,8 @@ writes. The other frames' previews are rendered once it is shown.
 Under the frame, the **filmstrip** holds the roll's frames, with the same
 marks as the light table (**own**, **dusty**, **soft?**): click one to show
 it instead, right-click it for the same menu as on the light table. It
-follows the frame shown. **Filmstrip** in the bar (or <kbd>B</kbd>) hides
-it, for a larger frame; <kbd>P</kbd> hides the side panel too, and
+follows the frame shown. **Filmstrip** in the bar (or <kbd>F6</kbd>) hides
+it, for a larger frame; <kbd>F7</kbd> hides the side panel too, and
 <kbd>F11</kbd> puts the window full screen.
 
 The view edits **this frame**: opening it switches the settings to the
@@ -33,14 +33,14 @@ light table, the settings are the roll's again.
 | | |
 |---|---|
 | **Positive**, **Negative** (<kbd>N</kbd>) | the picture, or the scan with [the crop's place](crop.md#see-where-the-automatic-crop-fell) |
-| **Crop picture** (<kbd>K</kbd>) | [crop to a ratio, turn, level](crop.md#crop-to-a-ratio) |
-| **Masks** (<kbd>D</kbd>) | [make a part of the picture lighter or darker](masks.md) |
-| **Retouch** (<kbd>Q</kbd>) | [cover dust, a hair or a scratch by hand](retouch.md) |
+| **Crop picture** (<kbd>C</kbd>) | [crop to a ratio, turn, level](crop.md#crop-to-a-ratio) |
+| **Masks** (<kbd>M</kbd>) | [make a part of the picture lighter or darker](masks.md) |
+| **Retouch** (<kbd>S</kbd>) | [cover dust, a hair or a scratch by hand](retouch.md) |
 | **Ring** (<kbd>G</kbd>) | the frame among variants of its [color](color.md#a-cast-the-ring) or its [tone](tone.md#by-eye-the-ring) |
-| **Compare** (<kbd>C</kbd>) | [before and after](#compare) |
+| **Compare** (<kbd>A</kbd>) | [before and after](#compare) |
 | **Signature** | when a recipe of the roll signs: [the signature](exporting.md#signatures-and-watermarks) as the export will lay it, and a list of these recipes if there are several |
 | **Fit**, **100%** | the whole frame, or one pixel for one pixel |
-| **Filmstrip** (<kbd>B</kbd>) | show or hide the roll's frames |
+| **Filmstrip** (<kbd>F6</kbd>) | show or hide the roll's frames |
 
 The [pipette](tone.md#black-and-white-points-the-pipette) also works here.
 
@@ -50,7 +50,7 @@ The [pipette](tone.md#black-and-white-points-the-pipette) also works here.
 |---|---|
 | wheel | zoom around the pointer |
 | drag, or <kbd>Space</kbd>+drag | move the view |
-| double-click, **100%**, <kbd>1</kbd> | one pixel of the image per pixel of the screen |
+| double-click, **100%**, <kbd>Z</kbd> | one pixel of the image per pixel of the screen |
 | **Fit**, <kbd>F</kbd> | the whole frame |
 | <kbd>+</kbd> <kbd>-</kbd> | zoom in, out |
 | <kbd>Left</kbd> <kbd>Right</kbd>, **‹** **›** | previous, next frame |
@@ -58,7 +58,7 @@ The [pipette](tone.md#black-and-white-points-the-pipette) also works here.
 
 ## Compare
 
-**Compare** (<kbd>C</kbd>) shows before and after: on the left the frame as
+**Compare** (<kbd>A</kbd>) shows before and after: on the left the frame as
 it was before the first change since the view showed it, on the right as it
 is now, at the same zoom. Drag the line between them.
 
@@ -68,12 +68,15 @@ is now, at the same zoom. Drag the line between them.
 **Set as before** takes the frame as it is now as the new "before".
 Another frame starts again.
 
+<kbd>A</kbd> held down shows the frame before the changes alone, until it is
+released; the masks and the retouching stay in hand.
+
 ## The background
 
 The pictures are shown on a mat of middle gray, a gray card's 18 %, a
 margin around each (the rest of the window follows the theme): on white a
 picture looks darker and duller, on black lighter and more contrasted, than
 it will on paper or on another screen. The three squares at the right of
-the top bar, or <kbd>J</kbd>, show it on black or on white instead, to see
+the top bar, or <kbd>F9</kbd>, show it on black or on white instead, to see
 how it will look there. The light table, the filmstrip and the frame view
 share the choice, which is kept between runs.

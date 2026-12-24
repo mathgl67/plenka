@@ -6,7 +6,7 @@ l'agrandisseur.
 
 ## Tracer un masque
 
-Ouvrez la vue, puis cliquez **Masques** (<kbd>D</kbd>). Le panneau de droite
+Ouvrez la vue, puis cliquez **Masques** (<kbd>M</kbd>). Le panneau de droite
 montre les masques de la vue à la place de ses réglages.
 
 1. Prenez une forme : **Cercle**, **Dégradé** ou [**Pinceau**](#le-pinceau).
@@ -29,7 +29,7 @@ Partout ailleurs, glisser déplace l'image.
 | l'œil | voir l'image sans ce masque |
 | **Inverser** | agir partout sauf sur la forme |
 | **Suivre les contours** | s'arrêter aux contours de l'image, [voir plus bas](#suivre-les-contours) |
-| **Grain et netteté** | adoucir le grain ou accentuer la netteté ici plus qu'ailleurs (sous 0, moins) ; à juger à 100 % (<kbd>1</kbd>) |
+| **Grain et netteté** | adoucir le grain ou accentuer la netteté ici plus qu'ailleurs (sous 0, moins) ; à juger à 100 % (<kbd>Z</kbd>) |
 | double-clic sur un curseur | retour à sa valeur par défaut |
 | <kbd>Suppr</kbd> | supprimer le masque choisi |
 | <kbd>Ctrl+Z</kbd> | annuler le dernier geste |

@@ -45,8 +45,8 @@ frame appears as soon as it is scanned, its preview converted while the
 scan goes on. The top bar shows the progress and **Stop scan**. Stopped,
 the frames scanned stay, and **Scan** goes on with the rest.
 
-The next batch needs no trip through the screens: <kbd>Ctrl</kbd>+<kbd>P</kbd>,
-on any screen, previews the holder and shows the frames found here;
+The next batch needs only the keyboard: <kbd>Ctrl</kbd>+<kbd>P</kbd> shows
+this screen from the roll, pressed again it previews the holder;
 <kbd>Ctrl</kbd>+<kbd>Enter</kbd> scans them.
 
 A batch under way goes on into its roll if another one is opened

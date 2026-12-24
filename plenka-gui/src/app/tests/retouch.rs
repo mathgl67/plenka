@@ -17,7 +17,7 @@ fn retouching(name: &str) -> (plenka_roll::testutil::TmpDir, Harness<'static, Ap
     h.state_mut().select(1);
     h.state_mut().open_view();
     settle(&mut h);
-    h.key_press(egui::Key::Q);
+    h.key_press(egui::Key::S);
     h.run_steps(2);
     assert!(h.state().retouching());
     settle(&mut h);
@@ -78,7 +78,7 @@ fn a_speck_covered_moved_and_undone() {
     let (was, now) = (second[0].from.unwrap(), third[0].from.unwrap());
     assert!(third[0].points == second[0].points && (now.0 - was.0).abs() < 0.03 && now.1 > was.1 + 0.05, "{was:?} {now:?}");
     // Another source, wider, then every step undone.
-    h.key_press(egui::Key::Slash);
+    h.key_press(egui::Key::X);
     h.run_steps(2);
     let fourth = own(&h, 2);
     assert!(fourth[0].from != third[0].from && fourth[0].points == third[0].points);
@@ -136,13 +136,13 @@ fn a_hair_a_clone_and_the_keys() {
     h.state_mut().reset_frames(&[1]);
     assert_eq!(own(&h, 2), hair);
     // One tool at a time.
-    for key in [egui::Key::D, egui::Key::K, egui::Key::G, egui::Key::C, egui::Key::N] {
+    for key in [egui::Key::M, egui::Key::C, egui::Key::G, egui::Key::A, egui::Key::N] {
         h.key_press(key);
         h.run_steps(2);
         assert!(!h.state().retouching(), "{key:?}");
         h.key_press(key);
         h.run_steps(2);
-        h.key_press(egui::Key::Q);
+        h.key_press(egui::Key::S);
         h.run_steps(2);
         assert!(h.state().retouching() && !h.state().masking() && !h.state().view.cropping && !h.state().view.compare, "{key:?}");
     }

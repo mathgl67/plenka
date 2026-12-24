@@ -3,7 +3,8 @@
 ## Dans l'interface
 
 Cliquez sur **Exporter les positifs**, ou appuyez sur
-<kbd>Ctrl</kbd>+<kbd>E</kbd>. Les fichiers vont dans le dossier du rouleau :
+<kbd>Ctrl</kbd>+<kbd>E</kbd> deux fois (la première montre l'onglet
+**Export**). Les fichiers vont dans le dossier du rouleau :
 `tiff/` par défaut. Pour choisir ce qui est écrit, ouvrez l'onglet
 **Export** et cochez une ou plusieurs recettes.
 

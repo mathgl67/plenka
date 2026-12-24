@@ -5,6 +5,7 @@
 //! positive at full size, or the negative with the picture's place).
 
 use crate::i18n::tr;
+use crate::keymap::{hint, keys_of, Act};
 use super::selection::Click;
 use super::{App, Target};
 use crate::rects::{canvas, zoom_label, Zoom};
@@ -92,7 +93,7 @@ impl Backdrop {
         }
     }
 
-    /// The next one (J).
+    /// The next one (F9).
     pub(super) fn next(self) -> Backdrop {
         let i = Backdrop::ALL.iter().position(|&b| b == self).unwrap_or(0);
         Backdrop::ALL[(i + 1) % Backdrop::ALL.len()]
@@ -132,7 +133,7 @@ pub(super) fn backdrop_choice(ui: &mut egui::Ui, now: &mut Backdrop) {
         let edge = if *now == b { ui.visuals().selection.stroke } else { egui::Stroke::new(1.0, ui.visuals().widgets.inactive.fg_stroke.color.gamma_multiply(0.5)) };
         ui.painter().rect_filled(rect.shrink(2.0), 2.0, b.color());
         ui.painter().rect_stroke(rect.shrink(if *now == b { 0.5 } else { 2.0 }), 3.0, edge, egui::StrokeKind::Inside);
-        if resp.on_hover_text(format!("{} (J)", b.name())).clicked() {
+        if resp.on_hover_text(hint(b.name(), Act::Background)).clicked() {
             *now = b;
         }
     }
@@ -165,12 +166,16 @@ pub(super) struct FrameView {
     /// The picture's outline, dragged in the Negative view or on the
     /// positive.
     pub(super) crop: super::crop::CropTool,
-    /// Cropping on the positive (K): the whole scan rendered, the
+    /// Cropping on the positive (C): the whole scan rendered, the
     /// picture's outline over it.
     pub(super) cropping: bool,
     /// The frame as it was before the first change since the frame view
     /// showed it (or as Set as before kept it).
     pub(super) before: Option<DetailView>,
+    /// Since when its key (A) is down, not yet known tapped or held.
+    pub(super) compare_since: Option<std::time::Instant>,
+    /// That key held: the frame before the changes alone, until released.
+    pub(super) peek: bool,
     /// Before and after side by side: before left of `split` (0 to 1 of
     /// the image's width on the screen), after right of it.
     pub(super) compare: bool,
@@ -184,9 +189,9 @@ pub(super) struct FrameView {
     /// Where the positive was last drawn.
     #[cfg(test)]
     pub(super) on_screen_at: Option<egui::Rect>,
-    /// The Masks tool (D).
+    /// The Masks tool (M).
     pub(super) zones: super::zones::ZoneTool,
-    /// The Retouch tool (Q).
+    /// The Retouch tool (S).
     pub(super) retouch: super::retouch::RetouchTool,
 }
 
@@ -218,6 +223,8 @@ impl Default for FrameView {
             crop: Default::default(),
             cropping: false,
             before: None,
+            compare_since: None,
+            peek: false,
             compare: false,
             split: 0.5,
             splitting: false,
@@ -239,6 +246,9 @@ pub(super) fn screen_edge(zoom_px: f32, full: usize) -> Option<usize> {
     let edge = need.div_ceil(512).max(2) * 512;
     (edge * 4 < full * 3).then_some(edge)
 }
+
+/// How long the key of Compare is down before it is held, not tapped.
+pub(super) const HELD_AFTER: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// How long a render lasts before the view says so.
 const RENDERING_AFTER: std::time::Duration = std::time::Duration::from_millis(400);
@@ -334,6 +344,13 @@ fn tile_aspect(aspects: impl Iterator<Item = f32>) -> f32 {
     a[a.len() / 2].min(2.5)
 }
 
+/// A tool's button in the frame view's bar, its key after its name.
+fn tool(ui: &mut egui::Ui, on: bool, name: &str, act: Act) -> egui::Response {
+    let r = ui.add(egui::Button::selectable(on, (name, egui::RichText::new(keys_of(act)).small().weak())));
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), on, name));
+    r
+}
+
 /// The filmstrip's frames' height, points.
 const FILMSTRIP: f32 = 96.0;
 
@@ -347,17 +364,54 @@ impl App {
     /// or smaller frames.
     fn thumb_keys(&mut self, ui: &egui::Ui) {
         let mut factor = if ui.rect_contains_pointer(ui.max_rect()) { ui.input(|i| i.zoom_delta()) } else { 1.0 };
-        if !ui.ctx().egui_wants_keyboard_input() && !ui.ctx().any_popup_open() {
-            let key = |k: egui::Key| ui.input(|i| i.key_pressed(k) && !i.modifiers.command);
-            if key(egui::Key::Plus) || key(egui::Key::Equals) {
-                factor *= THUMB_STEP;
-            } else if key(egui::Key::Minus) {
-                factor /= THUMB_STEP;
-            }
+        if self.pressed(ui.ctx(), Act::Larger) {
+            factor *= THUMB_STEP;
+        } else if self.pressed(ui.ctx(), Act::Smaller) {
+            factor /= THUMB_STEP;
         }
         if factor != 1.0 {
             self.thumb = (self.thumb * factor).clamp(THUMBS.0, THUMBS.1);
         }
+    }
+
+    /// Escape or Enter in the frame view: what is in hand put down, else
+    /// the tool left, else back to the light table.
+    pub(super) fn step_back(&mut self) {
+        if self.view.picking.is_some() {
+            self.view.picking = None;
+        } else if self.view.crop.level {
+            self.view.crop.level = false;
+        } else if self.view.cropping && !self.view.look.scan {
+            self.view.cropping = false;
+        } else if self.masking() && self.view.zones.busy() {
+            self.put_zone_down();
+        } else if self.masking() {
+            self.open_masks(false);
+        } else if self.retouching() && self.view.retouch.busy() {
+            self.put_stroke_down();
+        } else if self.retouching() {
+            self.open_retouch(false);
+        } else {
+            self.close_view();
+        }
+    }
+
+    /// The key of Compare: tapped, before and after side by side (`can`: not
+    /// in the ring nor the Negative view); held, the frame before alone.
+    fn compare_key(&mut self, ctx: &egui::Context, can: bool) -> bool {
+        if self.pressed(ctx, Act::Compare) && can {
+            self.view.compare_since = Some(std::time::Instant::now());
+        }
+        let Some(since) = self.view.compare_since else { return false };
+        let down = ctx.input(|i| i.focused && i.key_down(egui::Key::A));
+        let left = HELD_AFTER.saturating_sub(since.elapsed());
+        if down {
+            self.view.peek = left.is_zero() && can;
+            ctx.request_repaint_after(left);
+            return false;
+        }
+        self.view.compare_since = None;
+        can && !std::mem::take(&mut self.view.peek)
     }
 
     /// The frame view's bar (frame `i`): back to the light table, the
@@ -366,62 +420,48 @@ impl App {
     fn frame_view_bar(&mut self, ui: &mut egui::Ui, i: usize) -> (Option<usize>, Option<Option<f32>>) {
         let ctx = ui.ctx().clone();
         let ppp = ctx.pixels_per_point();
-        // Not what is meant for a list or a window in front, nor Ctrl+letter.
-        let keys = !ctx.egui_wants_keyboard_input() && !self.front;
-        let key = |k: egui::Key| keys && ctx.input(|inp| inp.key_pressed(k) && !inp.modifiers.command);
         let mut go = None;
         let mut scale_to = None;
         // On a second row when the window is narrow: a bar too long would
         // push the image under the side panel.
         ui.horizontal_wrapped(|ui| {
-            let escape = key(egui::Key::Escape);
-            if escape && self.view.picking.is_some() {
-                self.view.picking = None;
-            } else if escape && self.view.crop.level {
-                self.view.crop.level = false;
-            } else if escape && self.view.cropping && !self.view.look.scan {
-                self.view.cropping = false;
-            } else if escape && self.masking() && self.view.zones.busy() {
-                self.put_zone_down();
-            } else if escape && self.masking() {
-                self.open_masks(false);
-            } else if escape && self.retouching() && self.view.retouch.busy() {
-                self.put_stroke_down();
-            } else if escape && self.retouching() {
-                self.open_retouch(false);
-            } else if ui.button(tr!("Light table")).on_hover_text(tr!("Back to the light table (Escape)")).clicked() || escape {
+            let escape = !self.front && !ctx.egui_wants_keyboard_input() && ctx.input(|inp| inp.key_pressed(egui::Key::Escape));
+            if ui.button(tr!("Light table")).on_hover_text(tr!("Back to the light table (Escape)")).clicked() {
                 self.close_view();
+            } else if escape {
+                self.step_back();
             }
             ui.separator();
             // The arrows are the roll screen's (keys.rs).
-            if ui.add_enabled(i > 0, egui::Button::new("‹")).on_hover_text(tr!("Previous frame (Left arrow)")).clicked() {
+            if ui.add_enabled(i > 0, egui::Button::new("‹")).on_hover_text(hint(tr!("Previous frame"), Act::Previous)).clicked() {
                 go = Some(i - 1);
             }
             ui.label(tr!("Frame {}", self.frames[i].number));
             let last = i + 1 >= self.frames.len();
-            if ui.add_enabled(!last, egui::Button::new("›")).on_hover_text(tr!("Next frame (Right arrow)")).clicked() {
+            if ui.add_enabled(!last, egui::Button::new("›")).on_hover_text(hint(tr!("Next frame"), Act::Next)).clicked() {
                 go = Some(i + 1);
             }
             // Whose settings the panel edits, said here too, where the eyes are.
             let own = self.panel.target == Target::Frame;
             let (text, hover) = if own {
-                (tr!("editing this frame"), tr!("The settings edit this frame alone; click (or V) to edit the whole roll"))
+                (tr!("editing this frame"), tr!("The settings edit this frame alone; click to edit the whole roll"))
             } else {
-                (tr!("editing the whole roll"), tr!("The settings edit every frame of the roll; click (or V) to edit this frame alone"))
+                (tr!("editing the whole roll"), tr!("The settings edit every frame of the roll; click to edit this frame alone"))
             };
             let mut b = egui::Button::new(egui::RichText::new(text).small()).corner_radius(8);
             if own {
                 let (fill, color) = crate::widgets::accent(ui);
                 b = egui::Button::new(egui::RichText::new(text).small().color(color)).fill(fill).corner_radius(8);
             }
-            if ui.add(b).on_hover_text(hover).clicked() {
+            if ui.add(b).on_hover_text(hint(hover, Act::Target)).clicked() {
                 self.panel.target = if own { Target::Roll } else { Target::Frame };
             }
             ui.separator();
             let mut scan = self.view.look.scan;
-            let looks = [Segment::new(false, tr!("Positive")), Segment::new(true, tr!("Negative")).hover(tr!("The negative as scanned, straightened, and the picture's place (N)"))];
+            let negative = hint(tr!("The negative as scanned, straightened, and the picture's place"), Act::Negative);
+            let looks = [Segment::new(false, tr!("Positive")), Segment::new(true, tr!("Negative")).hover(&negative)];
             segmented(ui, &mut scan, &looks, false);
-            if key(egui::Key::N) {
+            if self.pressed(&ctx, Act::Negative) {
                 scan = !scan;
             }
             if scan != self.view.look.scan {
@@ -434,17 +474,17 @@ impl App {
             ui.separator();
             let was = self.view.cropping;
             let crop = ui
-                .add_enabled(!scan, egui::Button::selectable(self.view.cropping || scan, tr!("Crop picture")))
-                .on_hover_text(tr!("Crop on the positive: the whole frame, the picture's outline to drag, held to a ratio (K)"))
+                .add_enabled_ui(!scan, |ui| tool(ui, self.view.cropping || scan, tr!("Crop picture"), Act::Crop))
+                .inner
+                .on_hover_text(hint(tr!("Crop on the positive: the whole frame, the picture's outline to drag, held to a ratio"), Act::Crop))
                 .on_disabled_hover_text(tr!("The Negative view always shows the picture's outline to drag"));
-            if crop.clicked() || (!scan && key(egui::Key::K)) {
+            if crop.clicked() || (self.pressed(&ctx, Act::Crop) && !scan) {
                 self.view.cropping = !self.view.cropping;
             }
             if self.view.cropping || scan {
-                let shift = ctx.input(|inp| inp.modifiers.shift);
-                if key(egui::Key::O) && shift {
+                if self.pressed(&ctx, Act::Spiral) {
                     self.view.crop.spiral = (self.view.crop.spiral + 1) % 4;
-                } else if key(egui::Key::O) {
+                } else if self.pressed(&ctx, Act::Guide) {
                     self.view.crop.overlay = self.view.crop.overlay.next();
                     self.say(self.view.crop.overlay.name().to_string());
                 }
@@ -454,39 +494,42 @@ impl App {
                 self.leave_tools();
             }
             let masks = ui
-                .add_enabled(!scan, egui::Button::selectable(self.masking(), tr!("Masks")))
-                .on_hover_text(tr!("Make a part of the picture lighter or darker, dodged and burnt: a circle or a gradient dragged on it, or the brush (D)"))
+                .add_enabled_ui(!scan, |ui| tool(ui, self.masking(), tr!("Masks"), Act::Masks))
+                .inner
+                .on_hover_text(hint(tr!("Make a part of the picture lighter or darker, dodged and burnt: a circle or a gradient dragged on it, or the brush"), Act::Masks))
                 .on_disabled_hover_text(tr!("Masks are drawn on the positive"));
-            if masks.clicked() || (!scan && key(egui::Key::D)) {
+            if masks.clicked() || (self.pressed(&ctx, Act::Masks) && !scan) {
                 self.open_masks(!self.view.zones.open);
             }
             let retouch = ui
-                .add_enabled(!scan, egui::Button::selectable(self.retouching(), tr!("Retouch")))
-                .on_hover_text(tr!("Cover dust, a hair or a scratch with a clean place near: click it, or paint along it (Q)"))
+                .add_enabled_ui(!scan, |ui| tool(ui, self.retouching(), tr!("Retouch"), Act::Retouch))
+                .inner
+                .on_hover_text(hint(tr!("Cover dust, a hair or a scratch with a clean place near: click it, or paint along it"), Act::Retouch))
                 .on_disabled_hover_text(tr!("Strokes are painted on the positive"));
-            if retouch.clicked() || (!scan && key(egui::Key::Q)) {
+            if retouch.clicked() || (self.pressed(&ctx, Act::Retouch) && !scan) {
                 self.open_retouch(!self.view.retouch.open);
             }
-            let ring = &mut self.view.ring;
-            let was_ring = ring.open;
+            let was_ring = self.view.ring.open;
             let r = ui
-                .add_enabled(!scan, egui::Button::selectable(ring.open, tr!("Ring")))
-                .on_hover_text(tr!("The frame among variants of its color or tone: click the one that looks right, again until it is (G)"));
-            if r.clicked() || (!scan && key(egui::Key::G)) {
-                ring.open = !ring.open;
+                .add_enabled_ui(!scan, |ui| tool(ui, was_ring, tr!("Ring"), Act::Ring))
+                .inner
+                .on_hover_text(hint(tr!("The frame among variants of its color or tone: click the one that looks right, again until it is"), Act::Ring));
+            if r.clicked() || (self.pressed(&ctx, Act::Ring) && !scan) {
+                self.view.ring.open = !was_ring;
             }
-            if ring.open && !was_ring {
+            if self.view.ring.open && !was_ring {
                 (self.view.cropping, self.view.compare) = (false, false);
                 self.leave_tools();
             }
             let ring = self.view.ring.open;
-            let hint = if self.view.before.is_some() {
-                tr!("Before and after: the frame before your changes on the left, as it is now on the right; drag the line between them (C)")
+            let about = if self.view.before.is_some() {
+                tr!("Before and after: the frame before your changes on the left, as it is now on the right; drag the line between them. Its key held: the frame before alone")
             } else {
-                tr!("Before and after, once a setting has changed (C)")
+                tr!("Before and after, once a setting has changed")
             };
             let compare = !scan && !ring;
-            if ui.add_enabled(compare, egui::Button::selectable(self.view.compare, tr!("Compare"))).on_hover_text(hint).clicked() || (compare && key(egui::Key::C)) {
+            let tapped = self.compare_key(&ctx, compare);
+            if ui.add_enabled_ui(compare, |ui| tool(ui, self.view.compare, tr!("Compare"), Act::Compare)).inner.on_hover_text(hint(about, Act::Compare)).clicked() || tapped {
                 self.view.compare = !self.view.compare;
             }
             if self.view.compare {
@@ -495,16 +538,16 @@ impl App {
             }
             self.signature_button(ui, !scan && !ring && !self.view.cropping);
             ui.separator();
-            // F, 1, + and − are the canvas'.
-            if ui.add_enabled(!ring || scan, egui::Button::new(tr!("Fit"))).on_hover_text(tr!("The whole image (F); zoom with the wheel or + -")).clicked() {
+            // The zoom's keys are the canvas'.
+            if ui.add_enabled(!ring || scan, egui::Button::new(tr!("Fit"))).on_hover_text(hint(tr!("The whole image; zoom with the wheel or + -"), Act::ZoomWhole)).clicked() {
                 scale_to = Some(None);
             }
-            if ui.add_enabled(!ring || scan, egui::Button::new("100%")).on_hover_text(tr!("One pixel of the image per pixel of the screen (1)")).clicked() {
+            if ui.add_enabled(!ring || scan, egui::Button::new("100%")).on_hover_text(hint(tr!("One pixel of the image per pixel of the screen"), Act::ZoomToggle)).clicked() {
                 scale_to = Some(Some(1.0 / ppp));
             }
             ui.separator();
             let strip = egui::Button::selectable(!self.hide_filmstrip, tr!("Filmstrip"));
-            if ui.add(strip).on_hover_text(tr!("The roll's frames under this one (B)")).clicked() {
+            if ui.add(strip).on_hover_text(hint(tr!("The roll's frames under this one"), Act::Filmstrip)).clicked() {
                 self.hide_filmstrip = !self.hide_filmstrip;
             }
             if self.view.compare && ui.button(tr!("Set as before")).on_hover_text(tr!("Compare the next changes with the frame as it is now")).clicked() {
@@ -866,7 +909,8 @@ impl App {
             self.view.zoom_px = scale * ppp;
             return;
         }
-        let before = self.view.before.clone().filter(|b| self.view.compare && b.index == i);
+        let peek = self.view.peek;
+        let before = self.view.before.clone().filter(|b| (self.view.compare || peek) && b.index == i);
         // The split's place on the screen: across the part of the image seen.
         let room = ui.available_rect_before_wrap();
         let split_x = |img: egui::Rect, split: f32| {
@@ -874,7 +918,7 @@ impl App {
             seen.min.x + split * seen.width()
         };
         let split = self.view.split;
-        let on_split = |p: egui::Pos2, img: egui::Rect| before.is_some() && (p.x - split_x(img, split)).abs() <= SPLIT_GRAB;
+        let on_split = |p: egui::Pos2, img: egui::Rect| before.is_some() && !peek && (p.x - split_x(img, split)).abs() <= SPLIT_GRAB;
         let grabs = |p: egui::Pos2, img: egui::Rect, _| on_split(p, img) || (strokes.is_some() && img.contains(p)) || zones.as_ref().is_some_and(|z| z.grabs(p, img));
         let (area, img, scale, resp) = canvas(ui, &mut self.view.look.zoom, size, scale_to, (ui.visuals().panel_fill, Some(self.backdrop.color())), &grabs);
         self.view.zoom_px = scale * ppp;
@@ -904,6 +948,10 @@ impl App {
         }
         let painter = ui.painter_at(area);
         match &before {
+            Some(b) if peek => {
+                paint_detail(&painter, b, now.orient, img.center(), scale, ppp, 0.0);
+                tag(&painter, area.center_top() + egui::vec2(0.0, 8.0), egui::Align2::CENTER_TOP, tr!("before"));
+            }
             Some(b) => {
                 let x = split_x(img, self.view.split);
                 let left = painter.with_clip_rect(area.intersect(egui::Rect::everything_left_of(x)));
@@ -924,15 +972,15 @@ impl App {
             None => {
                 paint_detail(&painter, &now, now.orient, img.center(), scale, ppp, 0.0);
                 self.paint_signature(&painter, i, img, size);
-                if self.view.compare {
+                if self.view.compare || peek {
                     tag(&painter, area.center_top() + egui::vec2(0.0, 8.0), egui::Align2::CENTER_TOP, tr!("no change yet: before and after once a setting changes"));
                 }
             }
         }
-        if let Some(zones) = zones {
+        if let Some(zones) = zones.filter(|_| !peek) {
             self.edit_zones(ui, i, zones, &resp, &painter, img);
         }
-        if let Some(strokes) = strokes {
+        if let Some(strokes) = strokes.filter(|_| !peek) {
             self.edit_strokes(ui, i, strokes, &resp, &painter, img);
         }
         if let Some(pick) = self.view.picking {
@@ -1088,12 +1136,12 @@ fn frame_menu(ui: &mut egui::Ui, MenuState { count, busy, can_export }: MenuStat
         ui.weak(tr!("{} frames selected", count));
     }
     let items = [
-        (FrameAction::TurnLeft, tr!("Turn left"), "Shift+R"),
-        (FrameAction::TurnRight, tr!("Turn right"), "R"),
-        (FrameAction::Copy, tr!("Copy settings"), "Ctrl+C"),
-        (FrameAction::Paste, tr!("Paste settings"), "Ctrl+V"),
-        (FrameAction::Reset, tr!("Reset frame settings"), "Ctrl+Shift+R"),
-        (FrameAction::SelectAll, tr!("Select all"), "Ctrl+A"),
+        (FrameAction::TurnLeft, tr!("Turn left"), keys_of(Act::TurnLeft)),
+        (FrameAction::TurnRight, tr!("Turn right"), keys_of(Act::TurnRight)),
+        (FrameAction::Copy, tr!("Copy settings"), "Ctrl+C".to_string()),
+        (FrameAction::Paste, tr!("Paste settings"), "Ctrl+V".to_string()),
+        (FrameAction::Reset, tr!("Reset frame settings"), keys_of(Act::ResetFrames)),
+        (FrameAction::SelectAll, tr!("Select all"), keys_of(Act::SelectAll)),
     ];
     for (action, text, keys) in items {
         if ui.add(egui::Button::new(text).shortcut_text(keys)).clicked() {
@@ -1108,7 +1156,7 @@ fn frame_menu(ui: &mut egui::Ui, MenuState { count, busy, can_export }: MenuStat
         return Some(FrameAction::Export);
     }
     let delete = if count > 1 { tr!("Delete {} frames…", count) } else { tr!("Delete frame…").to_string() };
-    if ui.add_enabled(!busy, egui::Button::new(delete).shortcut_text("Delete")).on_disabled_hover_text(tr!("Not while frames are measured, exported or scanned")).clicked() {
+    if ui.add_enabled(!busy, egui::Button::new(delete).shortcut_text(keys_of(Act::DeleteFrames))).on_disabled_hover_text(tr!("Not while frames are measured, exported or scanned")).clicked() {
         ui.close();
         return Some(FrameAction::Delete);
     }

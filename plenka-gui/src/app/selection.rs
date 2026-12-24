@@ -9,6 +9,7 @@
 
 use super::{App, Target};
 use crate::i18n::tr;
+use crate::keymap::{hint, keys_of, Act};
 use crate::work::Which;
 use eframe::egui;
 use std::collections::BTreeSet;
@@ -216,7 +217,7 @@ impl App {
         let some = !all.is_empty();
         ui.horizontal_wrapped(|ui| {
             ui.label(tr!("{} of {} selected", all.len(), self.frames.len()));
-            if ui.add_enabled(all.len() < self.frames.len(), egui::Button::new(tr!("Select all"))).on_hover_text(tr!("Every frame (Ctrl+A); Ctrl+click adds a frame, Shift+click all those up to it")).clicked() {
+            if ui.add_enabled(all.len() < self.frames.len(), egui::Button::new(tr!("Select all"))).on_hover_text(hint(tr!("Every frame; Ctrl+click adds a frame, Shift+click all those up to it"), Act::SelectAll)).clicked() {
                 self.select_all();
             }
             ui.menu_button(tr!("Select by…"), |ui| {
@@ -231,24 +232,24 @@ impl App {
                 }
             });
             ui.separator();
-            if ui.add_enabled(some, egui::Button::new(tr!("Turn left"))).on_hover_text("Shift+R").clicked() {
+            if ui.add_enabled(some, egui::Button::new(tr!("Turn left"))).on_hover_text(keys_of(Act::TurnLeft)).clicked() {
                 self.turn_frames(&all, -1);
             }
-            if ui.add_enabled(some, egui::Button::new(tr!("Turn right"))).on_hover_text("R").clicked() {
+            if ui.add_enabled(some, egui::Button::new(tr!("Turn right"))).on_hover_text(keys_of(Act::TurnRight)).clicked() {
                 self.turn_frames(&all, 1);
             }
-            if ui.add_enabled(some, egui::Button::new(tr!("Mirror"))).on_hover_text("M").clicked() {
+            if ui.add_enabled(some, egui::Button::new(tr!("Mirror"))).on_hover_text(keys_of(Act::Mirror)).clicked() {
                 self.mirror_frames(&all);
             }
             let own = all.iter().any(|&i| self.settings.frames.contains_key(&self.frames[i].number));
-            if ui.add_enabled(own, egui::Button::new(tr!("Reset settings"))).on_hover_text(tr!("The selected frames back to the roll's settings, their pictures, masks and retouching kept (Ctrl+Shift+R)")).clicked() {
+            if ui.add_enabled(own, egui::Button::new(tr!("Reset settings"))).on_hover_text(hint(tr!("The selected frames back to the roll's settings, their pictures, masks and retouching kept"), Act::ResetFrames)).clicked() {
                 self.reset_frames(&all);
             }
             ui.separator();
             if ui.add_enabled(some && self.can_export(), egui::Button::new(tr!("Export selection"))).on_hover_text(super::export::part_hint()).clicked() {
                 self.ask_export_selection(ui.ctx());
             }
-            if ui.add_enabled(some && !self.files_busy(), egui::Button::new(tr!("Delete…"))).on_hover_text(tr!("The selected frames' scans to the trash, after asking (Delete)")).on_disabled_hover_text(tr!("Not while frames are measured, exported or scanned")).clicked() {
+            if ui.add_enabled(some && !self.files_busy(), egui::Button::new(tr!("Delete…"))).on_hover_text(hint(tr!("The selected frames' scans to the trash, after asking"), Act::DeleteFrames)).on_disabled_hover_text(tr!("Not while frames are measured, exported or scanned")).clicked() {
                 self.delete = all.clone();
             }
         });

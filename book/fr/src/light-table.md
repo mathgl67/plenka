@@ -25,7 +25,7 @@ visibles sont rendues en premier.
 - <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+molette, ou **Taille** dans la
   barre du haut, agrandit ou réduit les vues.
 - Chaque vue est posée sur un passe-partout gris moyen ; les trois carrés à droite de la
-  barre du haut, ou <kbd>J</kbd>, les mettent sur du noir ou du blanc
+  barre du haut, ou <kbd>F9</kbd>, les mettent sur du noir ou du blanc
   ([le fond](frame-view.md#le-fond)).
 - Une vue marquée « propre » a des réglages à elle (avec sa propre
   rotation, comme « propre 90° »).
@@ -106,7 +106,7 @@ En haut du panneau, l'histogramme de l'aperçu de la vue sélectionnée
 vert et bleu, la luminance en trait ; gris pour le noir et blanc. Ses
 coins du bas s'allument quand les ombres (à gauche) ou les hautes lumières
 (à droite) sont écrêtées : survolez-les pour la part de pixels.
-<kbd>H</kbd> le masque ou l'affiche.
+<kbd>F8</kbd> le masque ou l'affiche.
 
 ## Les réglages
 
@@ -143,11 +143,13 @@ texte, ou venir de là.
 
 ## Changements rapides au clavier
 
-<kbd>E</kbd>, <kbd>T</kbd>, <kbd>S</kbd> et <kbd>L</kbd> rendent actif
-Exposition, Contraste, Saturation ou Ton local (ou cliquez sur le nom de
-n'importe quel réglage) ; <kbd>[</kbd> et <kbd>]</kbd> passent au
-précédent ou au suivant ; <kbd>Page préc.</kbd> et <kbd>Page suiv.</kbd> le
-changent alors d'un pas, pour le rouleau ou la vue selon ce que montre le
-panneau, et <kbd>Retour arrière</kbd> le remet.
+<kbd>1</kbd> à <kbd>5</kbd> rendent actif l'exposition, le contraste, le
+point noir, le point blanc ou la saturation (ou cliquez sur le nom de
+n'importe quel réglage) ; <kbd>Alt</kbd>+<kbd>Gauche</kbd> et
+<kbd>Alt</kbd>+<kbd>Droite</kbd> passent au précédent ou au suivant.
+<kbd>Alt</kbd>+<kbd>Haut</kbd> et <kbd>Alt</kbd>+<kbd>Bas</kbd> le changent
+alors d'un pas, pour le rouleau ou la vue selon ce que montre le panneau
+(dans la vue en grand, <kbd>Haut</kbd> et <kbd>Bas</kbd> seules), et
+<kbd>Retour arrière</kbd> le remet.
 La molette sur le réglage actif fait de même. Voir [Clavier et
 souris](keyboard.md).

@@ -174,7 +174,7 @@ fn several_frames_selected() {
     h.run_steps(2);
     h.get_by_label("4 frames selected");
     // The menu's keys: Escape closes it alone, the others do nothing.
-    press(&mut h, Modifiers::NONE, Key::M);
+    press(&mut h, Modifiers::NONE, Key::H);
     assert!(!h.state().settings.frames.contains_key(&1));
     press(&mut h, Modifiers::NONE, Key::Escape);
     assert!(h.query_by_label("4 frames selected").is_none());
@@ -261,7 +261,7 @@ fn several_frames_edited_and_deleted() {
     assert_eq!((own(&h, 2, "rotate"), own(&h, 4, "rotate")), (text("90"), text("90")));
     h.state_mut().set(Some(4), "rotate", text("180"));
     h.key_press(Key::R);
-    h.key_press(Key::M);
+    h.key_press(Key::H);
     h.run_steps(2);
     assert_eq!((own(&h, 2, "rotate"), own(&h, 4, "rotate")), (text("180"), text("270")));
     assert_eq!((own(&h, 2, "mirror"), own(&h, 4, "mirror")), (Some(toml::Value::Boolean(true)), Some(toml::Value::Boolean(true))));

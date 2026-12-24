@@ -6,8 +6,8 @@ laid over the defect.
 
 ## Cover a defect
 
-Open the frame, then click **Retouch** (<kbd>Q</kbd>). Zoom in to 100%
-(<kbd>1</kbd>): defects are judged there.
+Open the frame, then click **Retouch** (<kbd>S</kbd>). Zoom in to 100%
+(<kbd>Z</kbd>): defects are judged there.
 
 1. Set the width, a little more than the defect's: <kbd>[</kbd>
    <kbd>]</kbd>, <kbd>Shift</kbd>+wheel, or **Width mm** in the panel.
@@ -16,7 +16,7 @@ Open the frame, then click **Retouch** (<kbd>Q</kbd>). Zoom in to 100%
    the clean place it was covered with.
 
 If the clean place is badly chosen, drag the dashed outline to a better one,
-or press <kbd>/</kbd> for another.
+or press <kbd>X</kbd> for another.
 
 > [!TIP]
 > Keep strokes narrow. A wide one laid across an edge, a branch against the
@@ -40,7 +40,7 @@ Click a stroke to choose it. Then:
 | drag it | move it, with its clean place |
 | drag the dashed outline | choose another clean place |
 | the panel | change its kind, its width, its softness |
-| <kbd>/</kbd>, **Another source** | let plenka find another clean place |
+| <kbd>X</kbd>, **Another source** | let plenka find another clean place |
 | <kbd>Delete</kbd>, **Delete stroke** | remove it |
 | <kbd>O</kbd> | hide or show the outlines |
 | <kbd>Ctrl+Z</kbd> | undo, one gesture at a time |

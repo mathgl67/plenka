@@ -4,8 +4,8 @@
 
 **In the interface**, load the next strips and preview again: the next
 batch joins the roll, numbered on from the frames already there. The
-keyboard does it without leaving the light table:
-<kbd>Ctrl</kbd>+<kbd>P</kbd> previews the holder,
+keyboard does it: <kbd>Ctrl</kbd>+<kbd>P</kbd> shows the Scan screen, pressed
+again there it previews the holder,
 <kbd>Ctrl</kbd>+<kbd>Enter</kbd> scans the frames found.
 
 **At the command line**, load the next strips and run the same command

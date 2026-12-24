@@ -156,7 +156,7 @@ pub(super) fn show(ui: &mut egui::Ui, hist: Option<&Histogram>, what: &str, heig
             resp.on_hover_text(t);
         }
         None => {
-            resp.on_hover_text(tr!("The histogram of the frame's preview, red, green and blue, the luminance outlined; the corners light up where shadows or highlights are clipped (H: hide)"));
+            resp.on_hover_text(crate::keymap::hint(tr!("The histogram of the frame's preview, red, green and blue, the luminance outlined; the corners light up where shadows or highlights are clipped. Hide it"), crate::keymap::Act::Histogram));
         }
     }
 }

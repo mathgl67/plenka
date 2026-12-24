@@ -18,7 +18,7 @@ ses propres réglages à une vue qui en a besoin : double-cliquez-la.
 *Le ton local à 0, à 0,5 (par défaut) et à 1 : le ciel et le dôme reviennent.*
 
 L'histogramme en haut du panneau montre ce qui est écrêté. Pour voir l'effet
-d'un changement, **Comparer** (<kbd>C</kbd>) :
+d'un changement, **Comparer** (<kbd>A</kbd>) :
 
 ![Avant et après](images/compare.webp)
 *Comparer : plus de contraste. Avant à gauche, après à droite.*
@@ -41,7 +41,7 @@ devient alors une exposition réglée.
 
 ## Une partie de l'image
 
-Un ciel trop clair, un visage dans l'ombre : **Masques** (<kbd>D</kbd>), voir
+Un ciel trop clair, un visage dans l'ombre : **Masques** (<kbd>M</kbd>), voir
 [Éclaircir ou assombrir une partie de l'image](masks.md).
 
 ## Points noir et blanc : la pipette
@@ -53,10 +53,10 @@ pixels écrêtée (**Écrêtage noir %**, **Écrêtage blanc %**). Décochez
 film au-dessus de son support (R, G, B en couleur), et peuvent être
 glissées. Le curseur au-dessus d'elles déplace tous les canaux d'autant
 (leur équilibre, la couleur qu'une pipette a rendue neutre, reste), comme
-la molette au-dessus de lui et <kbd>Page préc.</kbd>/<kbd>Page suiv.</kbd>
-une fois son nom cliqué ; déplacé en **auto**, il règle le point.
+la molette au-dessus de lui et les touches (<kbd>Haut</kbd>,
+<kbd>Bas</kbd>) une fois son nom cliqué, ou <kbd>3</kbd>, <kbd>4</kbd> ; déplacé en **auto**, il règle le point.
 
-**Pipette** prend la pipette : la vue s'ouvre sur le positif (la vue
+**Pipette** (<kbd>I</kbd>, deux fois pour le point blanc) prend la pipette : la vue s'ouvre sur le positif (la vue
 choisie, sinon la première) et attend un clic. Cliquez ce qui doit être
 noir (une ombre profonde), ou blanc (une lumière sans détail, un mur
 blanc) : les densités du film à cet endroit, sur 0,3 mm, deviennent le

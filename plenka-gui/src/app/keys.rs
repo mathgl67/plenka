@@ -1,130 +1,20 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! The keyboard on the roll's screen: through the frames, the active
-//! setting moved, a frame turned, a frame's settings copied to another; and
-//! the help that lists the keys and what the mouse does. On any screen, the
-//! scan's keys: the next batch previewed, its frames scanned; and, even
-//! while typing, Ctrl+I (the Information tab) and Ctrl+L (the light table).
-//!
-//! A new key goes in [`App::shortcuts`] and in [`HELP`].
+//! What the keys do. Which key does what, and where, is the table of
+//! `keymap.rs`, which the help (F1) also shows: a new key is a row there and
+//! its action here.
 
 use crate::i18n::{t, tr};
+use crate::keymap::{self, place, Act};
 use super::settings_panel::{label_of, stepped, FINE};
 use crate::work::Which;
 use super::quit::Quit;
 use super::{value_text, App, Screen, Tab, Target};
-
-/// The key to the Information tab and back.
-const INFO_KEY: egui::KeyboardShortcut = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::I);
-/// The key to export the roll.
-const EXPORT_KEY: egui::KeyboardShortcut = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::E);
-/// The Performance window, from any screen (before Ctrl+P, which it
-/// would also match).
-const PERF_KEY: egui::KeyboardShortcut = egui::KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::P);
-/// The key to the light table, from any screen.
-const LIGHT_TABLE_KEY: egui::KeyboardShortcut = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::L);
 use eframe::egui;
 use egui::{Key, Modifiers};
 use plenka_roll::settings::Rotate;
 use std::time::{Duration, Instant};
-
-/// The settings a letter makes active.
-const LETTERS: &[(Key, &str, &str)] = &[(Key::E, "E", "exposure"), (Key::T, "T", "contrast"), (Key::S, "S", "saturation"), (Key::L, "L", "local")];
-
-/// The letter that makes setting `key` active, if one does.
-pub(super) fn letter(key: &str) -> Option<&'static str> {
-    LETTERS.iter().find(|l| l.2 == key).map(|l| l.1)
-}
-
-/// The keys and the mouse, as the help shows them.
-const HELP: &[(&str, &[(&str, &str)])] = &[
-    (
-        "Frames",
-        &[
-            ("Left, Right", "previous, next frame"),
-            ("Up, Down", "the frame above, below on the light table"),
-            ("Home End", "first, last frame"),
-            ("Enter", "the frame large; Escape: back to the light table"),
-            ("Ctrl+L", "the light table, from any screen, even while typing"),
-            ("R, Shift+R", "turn the selected frames right, left"),
-            ("M", "mirror the selected frames, or back"),
-            ("Ctrl+Shift+R", "the selected frames back to the roll's settings"),
-            ("Delete", "delete the selected frames: their scans to the trash, after asking"),
-            ("Ctrl+C, Ctrl+V", "copy the frame's own settings, paste them on the selected frames"),
-            ("right click", "the same on a frame of the light table"),
-            ("+ -, Ctrl+wheel", "larger or smaller frames on the light table"),
-        ],
-    ),
-    (
-        "Settings",
-        &[
-            ("V", "the whole roll's settings, or the selected frame's"),
-            ("E T S L", "make Exposure, Contrast, Saturation, Local tone the active setting (or click a setting's name)"),
-            ("[ ]", "the previous, the next setting active"),
-            ("Page Up, Page Down", "move the active setting a step; with Shift, a fine step"),
-            ("Backspace", "the active setting back to its default (a frame's: to the roll's)"),
-            ("Shift+B, Shift+W", "pick the black point, the white point in the frame view"),
-            ("wheel on the active setting", "move it a step a notch; with Shift, a fine step; Ctrl+wheel: any setting"),
-            ("wheel elsewhere", "scroll the settings"),
-            ("double-click a name", "the roll's setting back to its default"),
-            ("Ctrl+Z, Ctrl+Shift+Z", "undo, redo"),
-            ("H", "show or hide the histogram"),
-            ("J", "the pictures' background: middle gray, black, white"),
-            ("Ctrl+E", "export the roll's positives (the Export tab has its names, recipes and contact sheet)"),
-            ("Ctrl+I", "the Information tab, typing in its first field; again: back to the settings"),
-        ],
-    ),
-    (
-        "Selection",
-        &[
-            ("Ctrl+A", "select all the frames; Escape: only one"),
-            ("Ctrl+click, Shift+click", "add or remove a frame; all those up to it"),
-            ("Shift+arrows", "extend the selection (also Home, End)"),
-        ],
-    ),
-    (
-        "Scanning",
-        &[
-            ("Ctrl+P", "preview the holder, for the next batch, from any screen"),
-            ("Ctrl+Enter", "scan the frames of the preview; the roll comes back with the first one"),
-            ("Ctrl+Shift+P", "the Performance window: how long the work takes"),
-            ("Escape", "on the light table: stop the work under way, else only one frame selected"),
-        ],
-    ),
-    (
-        "Frame view and scan",
-        &[
-            ("wheel, + -", "zoom in, out"),
-            ("F, 1", "the whole image, 100 %"),
-            ("drag, Space+drag", "move the image (right or middle button on the scan's frames)"),
-            ("double-click", "100 %, or the whole image"),
-            ("N", "the negative and the picture's place"),
-            ("C", "compare before and after"),
-            ("B", "show or hide the filmstrip under the frame"),
-            ("P", "hide or show the side panel"),
-            ("Tab, Shift+Tab", "the next, the previous control (Space: click it); Escape: the keyboard back to these keys"),
-            ("F11", "the window full screen, or back"),
-            ("K", "crop on the positive: the picture's outline to drag, held to a ratio; Escape: done"),
-            ("drag outside the outline", "turn the picture (cropping); with Shift, by half degrees"),
-            ("Ctrl+drag", "draw a line that should be level or upright: the picture is turned to make it so"),
-            ("O, Shift+O", "the crop's guide: thirds, golden ratio, spiral, diagonals, grid, none; turn the spiral"),
-            ("D", "the masks: a circle, a gradient or brush strokes on the picture, lighter or darker; Escape: done"),
-            ("[ ], Shift+wheel", "with the masks' brush: a smaller, a larger one; Ctrl: erase"),
-            ("O, Delete", "in the masks: see the chosen one in red, delete it (Ctrl+C, Ctrl+V: copy, paste on the selected frames)"),
-            ("Q", "retouch: click dust, paint along a hair or a scratch, it is covered with a clean place; Escape: done"),
-            ("[ ], /, O, Delete", "in the retouching: the width, another source, the outlines, delete the chosen stroke"),
-            ("G", "the ring-around: the frame among variants of its color or tone, click the one that looks right"),
-            ("Delete, arrows", "remove, move the selected frame of the holder (Shift: 1 mm)"),
-        ],
-    ),
-];
-
-/// The help's texts, to translate.
-#[cfg(test)]
-pub(super) fn texts() -> Vec<&'static str> {
-    HELP.iter().flat_map(|(title, rows)| std::iter::once(*title).chain(rows.iter().flat_map(|(k, w)| [*k, *w]))).collect()
-}
 
 /// The widget that has the keyboard gives it up (a field typed in).
 fn surrender_focus(ctx: &egui::Context) {
@@ -197,25 +87,68 @@ impl App {
         }
     }
 
-    /// The keys of the roll's screen, unless text is being typed or a menu
-    /// is open.
+    /// What is on the screen, for the keys (`keymap::place`).
+    pub(super) fn place(&self) -> u8 {
+        if self.screen == Screen::Scan {
+            place::SCAN
+        } else if !self.view.open {
+            place::TABLE
+        } else if self.view.cropping || self.view.look.scan {
+            place::CROP
+        } else if self.masking() {
+            place::MASKS
+        } else if self.retouching() {
+            place::RETOUCH
+        } else {
+            place::VIEW
+        }
+    }
+
+    /// Whether a key of `act` was pressed where we are, and is meant for
+    /// what is there: no text being typed, nothing in front.
+    pub(super) fn pressed(&self, ctx: &egui::Context, act: Act) -> bool {
+        self.count(ctx, act) > 0
+    }
+
+    /// How many times, as [`App::pressed`].
+    pub(super) fn count(&self, ctx: &egui::Context, act: Act) -> usize {
+        if self.front || ctx.egui_wants_keyboard_input() { 0 } else { keymap::count(ctx, act, self.place()) }
+    }
+
+    /// The keys, those with Ctrl that work even while typing first; the
+    /// others not while text is being typed or something is in front.
     pub(super) fn shortcuts(&mut self, ctx: &egui::Context) {
-        if ctx.input_mut(|i| i.consume_shortcut(&PERF_KEY)) {
+        let at = self.place();
+        let global = |act| keymap::pressed(ctx, act, at);
+        if global(Act::Performance) {
             self.perf.open = !self.perf.open;
         }
-        if ctx.input_mut(|i| i.consume_shortcut(&INFO_KEY)) {
-            self.toggle_information(ctx);
+        for (act, tab) in [(Act::SettingsTab, Tab::Settings), (Act::InformationTab, Tab::Information), (Act::ExportTab, Tab::Export)] {
+            if global(act) {
+                self.show_tab(ctx, tab);
+            }
         }
-        if ctx.input_mut(|i| i.consume_shortcut(&LIGHT_TABLE_KEY)) {
+        if global(Act::LightTable) {
             self.show_light_table(ctx);
         }
-        if self.screen == Screen::Roll && ctx.input_mut(|i| i.consume_shortcut(&EXPORT_KEY)) {
-            self.ask_export(ctx);
+        if global(Act::Export) && self.dir.is_some() {
+            if self.screen == Screen::Roll && self.tab == Tab::Export && !self.hide_panel {
+                self.export_as_shown(ctx);
+            } else {
+                self.show_tab(ctx, Tab::Export);
+            }
+        }
+        if global(Act::Save) && self.dir.is_some() {
+            self.save();
+            self.say(if self.saving.failed.is_some() { tr!("not saved") } else { tr!("saved") }.into());
+        }
+        if global(Act::OpenRoll) {
+            self.browse(ctx);
         }
         if ctx.egui_wants_keyboard_input() {
             return;
         }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F1) || i.consume_key(Modifiers::NONE, Key::Questionmark)) {
+        if global(Act::Help) {
             self.help = !self.help;
         }
         if self.help && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
@@ -224,14 +157,24 @@ impl App {
         if self.front {
             return;
         }
+        if self.pressed(ctx, Act::FullScreen) {
+            let now = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!now));
+        }
         self.scan_keys(ctx);
         if self.screen != Screen::Roll || self.dir.is_none() || self.frames.is_empty() {
             return;
         }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::H)) {
+        if self.pressed(ctx, Act::Histogram) {
             self.hide_histogram = !self.hide_histogram;
         }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::J)) {
+        if self.pressed(ctx, Act::SidePanel) {
+            self.hide_panel = !self.hide_panel;
+        }
+        if self.pressed(ctx, Act::Filmstrip) {
+            self.hide_filmstrip = !self.hide_filmstrip;
+        }
+        if self.pressed(ctx, Act::Background) {
             self.backdrop = self.backdrop.next();
             self.say(self.backdrop.name().to_string());
         }
@@ -244,21 +187,14 @@ impl App {
             self.also.clear();
             self.reach = None;
         }
-        self.panel_keys(ctx);
         self.selection_keys(ctx);
-        // Before the frames' keys: Delete is the mask's there. The settings
-        // are not shown while the masks are.
-        let masking = self.masking();
-        let retouching = self.retouching();
-        if masking {
+        if self.masking() {
             self.zone_keys(ctx);
-        } else if retouching {
+        } else if self.retouching() {
             self.retouch_keys(ctx);
         }
         self.frame_keys(ctx);
-        if !masking && !retouching {
-            self.setting_keys(ctx);
-        }
+        self.setting_keys(ctx);
         self.clipboard(ctx);
     }
 
@@ -273,66 +209,48 @@ impl App {
         surrender_focus(ctx);
     }
 
-    /// Ctrl+I: the Information tab with its first field typed in, or back
-    /// to the settings from it (the field left).
-    fn toggle_information(&mut self, ctx: &egui::Context) {
-        if self.screen == Screen::Roll && self.tab == Tab::Information {
-            self.tab = Tab::Settings;
-            self.focus_info = false;
+    /// A tab of the side panel, shown if hidden: the information with its
+    /// first field typed in, the others with the keyboard left to the roll.
+    fn show_tab(&mut self, ctx: &egui::Context, tab: Tab) {
+        (self.screen, self.tab, self.hide_panel, self.focus_info) = (Screen::Roll, tab, false, tab == Tab::Information);
+        if tab != Tab::Information {
             surrender_focus(ctx);
-        } else {
-            (self.screen, self.tab, self.focus_info) = (Screen::Roll, Tab::Information, true);
         }
     }
 
-    /// The next batch: Ctrl+P previews the holder for the roll open and
-    /// shows the Scan screen to check the frames found; Ctrl+Enter scans
-    /// them.
+    /// The next batch: Ctrl+P shows the Scan screen; there, it previews the
+    /// holder for the roll open, and Ctrl+Enter scans the frames found.
     fn scan_keys(&mut self, ctx: &egui::Context) {
-        let (preview, scan) = ctx.input_mut(|i| (i.consume_shortcut(&crate::scan::PREVIEW_KEY), i.consume_shortcut(&crate::scan::SCAN_KEY)));
-        if preview {
-            if self.scan.busy() {
-                self.say(tr!("a scan is under way").into());
-                return;
-            }
+        if self.pressed(ctx, Act::OpenScan) {
             self.screen = Screen::Scan;
+        } else if self.pressed(ctx, Act::Preview) && !self.scan.busy() {
             self.scan.preview(&self.work.tx, ctx);
-        } else if scan {
-            if self.scan.ready() {
-                self.scan.scan(&self.work.tx, ctx);
-            } else if !self.scan.busy() {
-                self.screen = Screen::Scan;
-            }
+        } else if self.pressed(ctx, Act::Scan) && self.scan.ready() {
+            self.scan.scan(&self.work.tx, ctx);
         }
     }
 
     /// The selection: Ctrl+A every frame; Shift with the arrows (Up and Down
     /// on the light table), Home, End, from the active frame to there.
-    /// Before the keys alone, which would also match with Shift.
     fn selection_keys(&mut self, ctx: &egui::Context) {
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::A)) {
+        if self.pressed(ctx, Act::SelectAll) {
             self.select_all();
         }
         let last = self.frames.len() - 1;
-        let columns = if self.view.open { 0 } else { self.columns };
         let at = self.reach.or(self.selected).unwrap_or(0).min(last);
-        let to = ctx.input_mut(|i| {
-            let mut key = |k| i.count_and_consume_key(Modifiers::SHIFT, k);
-            let (left, right) = (key(Key::ArrowLeft), key(Key::ArrowRight));
-            let (home, end) = (key(Key::Home), key(Key::End));
-            let (up, down) = if columns > 0 { (key(Key::ArrowUp), key(Key::ArrowDown)) } else { (0, 0) };
-            if home > 0 {
-                Some(0)
-            } else if end > 0 {
-                Some(last)
-            } else if left + right > 0 {
-                Some((at + right).saturating_sub(left).min(last))
-            } else if up + down > 0 {
-                Some(row_moved(at, down as isize - up as isize, columns, last))
-            } else {
-                None
-            }
-        });
+        let (left, right) = (self.count(ctx, Act::ExtendLeft), self.count(ctx, Act::ExtendRight));
+        let (up, down) = (self.count(ctx, Act::ExtendUp), self.count(ctx, Act::ExtendDown));
+        let to = if self.pressed(ctx, Act::ExtendFirst) {
+            Some(0)
+        } else if self.pressed(ctx, Act::ExtendLast) {
+            Some(last)
+        } else if left + right > 0 {
+            Some((at + right).saturating_sub(left).min(last))
+        } else if up + down > 0 {
+            Some(row_moved(at, down as isize - up as isize, self.columns, last))
+        } else {
+            None
+        };
         if let Some(to) = to {
             self.extend_to(to);
             self.reveal = true;
@@ -340,20 +258,13 @@ impl App {
     }
 
     /// Through the frames: arrows (Up and Down a row of the light table),
-    /// Home, End; Enter shows the frame large; R turns it.
+    /// Home, End; Enter shows the frame large, then ends the tool in hand,
+    /// then goes back; the frames turned, mirrored, reset, deleted.
     fn frame_keys(&mut self, ctx: &egui::Context) {
         let last = self.frames.len() - 1;
-        let (left, right, up, down, home, end, enter) = ctx.input_mut(|i| {
-            (
-                i.count_and_consume_key(Modifiers::NONE, Key::ArrowLeft),
-                i.count_and_consume_key(Modifiers::NONE, Key::ArrowRight),
-                i.count_and_consume_key(Modifiers::NONE, Key::ArrowUp),
-                i.count_and_consume_key(Modifiers::NONE, Key::ArrowDown),
-                i.consume_key(Modifiers::NONE, Key::Home),
-                i.consume_key(Modifiers::NONE, Key::End),
-                i.consume_key(Modifiers::NONE, Key::Enter),
-            )
-        });
+        let (left, right) = (self.count(ctx, Act::Previous), self.count(ctx, Act::Next));
+        let (up, down) = (self.count(ctx, Act::RowUp), self.count(ctx, Act::RowDown));
+        let (home, end) = (self.pressed(ctx, Act::First), self.pressed(ctx, Act::Last));
         let at = self.selected.filter(|&i| i <= last);
         let to = if home {
             Some(0)
@@ -364,7 +275,7 @@ impl App {
                 Some(i) => (i + right).saturating_sub(left).min(last),
                 None => 0,
             })
-        } else if (up + down > 0) && !self.view.open {
+        } else if up + down > 0 {
             Some(match at {
                 Some(i) => row_moved(i, down as isize - up as isize, self.columns, last),
                 None => 0,
@@ -376,45 +287,30 @@ impl App {
             self.select(j);
             self.reveal = true;
         }
-        if enter && self.selected.is_some() && !self.view.open {
+        if self.pressed(ctx, Act::OpenFrame) && self.selected.is_some() {
             self.open_view();
+        } else if self.pressed(ctx, Act::Done) {
+            self.step_back();
         }
         let all = self.selection();
-        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Delete)) && !all.is_empty() {
+        if self.pressed(ctx, Act::DeleteFrames) && !all.is_empty() {
             if self.files_busy() {
                 self.say(tr!("not while frames are measured, exported or scanned").into());
             } else {
                 self.delete = all.clone();
             }
         }
-        let reset = ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::R));
-        let (left_turn, right_turn) = ctx.input_mut(|i| (i.consume_key(Modifiers::SHIFT, Key::R), i.consume_key(Modifiers::NONE, Key::R)));
-        let mirror = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::M));
-        if reset {
+        if self.pressed(ctx, Act::ResetFrames) {
             self.reset_frames(&all);
-        } else if left_turn {
+        }
+        if self.pressed(ctx, Act::TurnLeft) {
             self.turn_frames(&all, -1);
-        } else if right_turn {
+        }
+        if self.pressed(ctx, Act::TurnRight) {
             self.turn_frames(&all, 1);
         }
-        if mirror {
+        if self.pressed(ctx, Act::Mirror) {
             self.mirror_frames(&all);
-        }
-    }
-
-    /// The panels: B the filmstrip under the frame view, P the side panel,
-    /// F11 the window full screen. (Tab goes through the controls.)
-    fn panel_keys(&mut self, ctx: &egui::Context) {
-        let (strip, side, full) = ctx.input_mut(|i| (!i.modifiers.shift && i.consume_key(Modifiers::NONE, Key::B), !i.modifiers.shift && i.consume_key(Modifiers::NONE, Key::P), i.consume_key(Modifiers::NONE, Key::F11)));
-        if strip && self.view.open {
-            self.hide_filmstrip = !self.hide_filmstrip;
-        }
-        if side {
-            self.hide_panel = !self.hide_panel;
-        }
-        if full {
-            let now = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
-            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!now));
         }
     }
 
@@ -457,37 +353,37 @@ impl App {
         }
     }
 
-    /// The active setting chosen (its letter) and moved (Page Up, Page
-    /// Down), for the roll or the selected frame (V switches).
+    /// The active setting chosen (its digit, or the one beside) and moved,
+    /// for the roll or the selected frame (V switches); the pipette.
     fn setting_keys(&mut self, ctx: &egui::Context) {
-        // The pipette first: Shift+B and Shift+W, before the letters.
-        let (black, white) = ctx.input_mut(|i| (i.consume_key(Modifiers::SHIFT, Key::B), i.consume_key(Modifiers::SHIFT, Key::W)));
+        // The pipette: the black point, then the white one, then put down.
         let analysed = self.work.analysis.is_some() && self.frames.iter().any(|f| f.proxy.is_some());
-        if (black || white) && analysed && self.points_shown() {
+        if self.pressed(ctx, Act::Pipette) && analysed && self.points_shown() {
             let frame = self.selected.filter(|_| self.panel.target == Target::Frame).map(|i| self.frames[i].number);
-            self.start_pick(if black { 0 } else { 1 }, frame);
+            match self.view.picking.map(|p| p.end) {
+                None => self.start_pick(0, frame),
+                Some(0) => self.start_pick(1, frame),
+                Some(_) => self.view.picking = None,
+            }
         }
-        let (letter, switch) = ctx.input_mut(|i| (LETTERS.iter().find(|l| i.consume_key(Modifiers::NONE, l.0)).map(|l| l.2), i.consume_key(Modifiers::NONE, Key::V)));
-        // [ ]: the previous, the next setting active.
-        let (back, on) = ctx.input_mut(|i| (i.count_and_consume_key(Modifiers::NONE, Key::OpenBracket), i.count_and_consume_key(Modifiers::NONE, Key::CloseBracket)));
+        for (n, key) in keymap::CHOSEN.into_iter().enumerate() {
+            if self.pressed(ctx, Act::Choose(n)) && self.stepped_keys().contains(&key) {
+                self.choose_setting(key);
+            }
+        }
+        let (back, on) = (self.count(ctx, Act::SettingBefore), self.count(ctx, Act::SettingAfter));
         if back + on > 0 {
             let keys = self.stepped_keys();
             if !keys.is_empty() {
                 let at = keys.iter().position(|k| *k == self.panel.active).unwrap_or(0) as isize;
                 let to = (at + on as isize - back as isize).rem_euclid(keys.len() as isize) as usize;
-                self.panel.active = keys[to];
-                self.panel.reveal = true;
-                self.say(tr!("{}: Page Up, Page Down to change it", label_of(keys[to])));
+                self.choose_setting(keys[to]);
             }
         }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Backspace)) {
+        if self.pressed(ctx, Act::SettingDefault) {
             self.reset_active();
         }
-        if let Some(key) = letter {
-            self.panel.active = key;
-            self.say(tr!("{}: Page Up, Page Down to change it", label_of(key)));
-        }
-        if switch && self.selected.is_some() {
+        if self.pressed(ctx, Act::Target) && self.selected.is_some() {
             self.panel.target = if self.panel.target == Target::Roll { Target::Frame } else { Target::Roll };
             self.say(match self.panel.target {
                 Target::Roll => tr!("the whole roll's settings").to_string(),
@@ -497,14 +393,18 @@ impl App {
                 },
             });
         }
-        let steps = ctx.input_mut(|i| {
-            let fine = i.count_and_consume_key(Modifiers::SHIFT, Key::PageUp) as f32 - i.count_and_consume_key(Modifiers::SHIFT, Key::PageDown) as f32;
-            let whole = i.count_and_consume_key(Modifiers::NONE, Key::PageUp) as f32 - i.count_and_consume_key(Modifiers::NONE, Key::PageDown) as f32;
-            whole + fine * FINE
-        });
+        let steps = |up, down| self.count(ctx, up) as f32 - self.count(ctx, down) as f32;
+        let steps = steps(Act::SettingUp, Act::SettingDown) + FINE * steps(Act::SettingUpFine, Act::SettingDownFine);
         if steps != 0.0 && stepped(self.panel.active) {
             self.nudge(self.panel.active, steps);
         }
+    }
+
+    /// Setting `key` active, shown in the panel, and how to move it said.
+    fn choose_setting(&mut self, key: &'static str) {
+        (self.panel.active, self.panel.reveal) = (key, true);
+        let at = self.place();
+        self.say(tr!("{}: {}, {} to change it", label_of(key), keymap::keys_at(Act::SettingUp, at), keymap::keys_at(Act::SettingDown, at)));
     }
 
     /// Move setting `key` `steps` steps, for the target, and say so.
@@ -616,20 +516,24 @@ impl App {
         let column = HELP_COLUMN.min((screen.x - 5.0 * HELP_GAP) / 2.0);
         let height = (screen.y - 125.0).max(200.0);
         window.anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 45.0)).show(ctx, |ui| {
-            egui::ScrollArea::vertical().max_height(height).show(ui, |ui| ui.horizontal_top(|ui| {
-                for (k, half) in [&HELP[..2], &HELP[2..]].into_iter().enumerate() {
+            // What acts on this screen first, the columns about as long.
+            let sections = keymap::help(self.place());
+            let rows = |s: &[&keymap::Section]| s.iter().map(|s| s.rows.len() + 1).sum::<usize>();
+            let split = (1..sections.len()).min_by_key(|&k| rows(&sections[..k]).abs_diff(rows(&sections[k..]))).unwrap_or(0);
+            egui::ScrollArea::vertical().max_height(height).min_scrolled_height(height).show(ui, |ui| ui.horizontal_top(|ui| {
+                for (k, half) in [&sections[..split], &sections[split..]].into_iter().enumerate() {
                     if k > 0 {
                         ui.add_space(HELP_GAP);
                     }
                     ui.vertical(|ui| {
                         ui.set_width(column);
                         egui::Grid::new(("help", k)).num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
-                            for (title, rows) in half {
-                                ui.strong(t(title));
+                            for section in half {
+                                ui.strong(t(section.title));
                                 ui.end_row();
-                                for (keys, what) in *rows {
-                                    ui.monospace(t(keys));
-                                    ui.add(egui::Label::new(t(what)).wrap());
+                                for row in section.rows {
+                                    ui.monospace(row.keys());
+                                    ui.add(egui::Label::new(row.what()).wrap());
                                     ui.end_row();
                                 }
                             }

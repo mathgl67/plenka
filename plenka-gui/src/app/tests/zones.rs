@@ -17,7 +17,7 @@ fn masking(name: &str) -> (plenka_roll::testutil::TmpDir, Harness<'static, App>)
     h.state_mut().select(1);
     h.state_mut().open_view();
     settle(&mut h);
-    h.key_press(egui::Key::D);
+    h.key_press(egui::Key::M);
     h.run_steps(2);
     assert!(h.state().masking());
     (d, h)
@@ -154,13 +154,13 @@ fn the_list_of_masks() {
     h.state_mut().reset_frames(&[1]);
     assert_eq!(own(&h, 2).len(), 1);
     // The tool gives way to the others, and to the light table.
-    for key in [egui::Key::K, egui::Key::G, egui::Key::C, egui::Key::N] {
+    for key in [egui::Key::C, egui::Key::G, egui::Key::A, egui::Key::N] {
         h.key_press(key);
         h.run_steps(2);
         assert!(!h.state().masking(), "{key:?}");
         h.key_press(key);
         h.run_steps(2);
-        h.key_press(egui::Key::D);
+        h.key_press(egui::Key::M);
         h.run_steps(2);
         assert!(h.state().masking() && !h.state().view.cropping && !h.state().view.ring.open && !h.state().view.compare, "{key:?}");
     }
@@ -422,7 +422,7 @@ fn still_on_a_real_roll() {
     h.state_mut().select(1);
     h.state_mut().open_view();
     settle(&mut h);
-    h.key_press(egui::Key::D);
+    h.key_press(egui::Key::M);
     h.run_steps(2);
     still_while_painting(&mut h);
 }
@@ -438,7 +438,7 @@ fn the_bar_keeps_its_height_during_a_render() {
         h.state_mut().select(1);
         h.state_mut().open_view();
         settle(&mut h);
-        h.key_press(egui::Key::D);
+        h.key_press(egui::Key::M);
         h.run_steps(2);
         still_while_painting(&mut h);
     }
@@ -591,10 +591,10 @@ fn nothing_stays_held() {
     h.get_by_role_and_label(Role::Button, "Brush").click();
     h.run_steps(3);
     assert!(h.state().view.look.zoom.keep_clicks);
-    h.key_press(egui::Key::K);
+    h.key_press(egui::Key::C);
     settle(&mut h);
     assert!(h.state().view.cropping && !h.state().view.look.zoom.keep_clicks);
-    h.key_press(egui::Key::D);
+    h.key_press(egui::Key::M);
     h.state_mut().set(Some(2), "zone", Some(toml::Value::Array(vec!["circle:0.5,0.5,0.2,0.2;exposure=1".into()])));
     h.state_mut().changed(Some(1));
     h.run_steps(3);
@@ -602,10 +602,10 @@ fn nothing_stays_held() {
     h.event(egui::Event::PointerMoved(row));
     h.run_steps(3);
     assert!(h.state().view.zones.tinted);
-    h.key_press(egui::Key::P);
+    h.key_press(egui::Key::F7);
     h.run_steps(3);
     assert!(h.state().hide_panel && !h.state().view.zones.tinted);
-    h.key_press(egui::Key::P);
+    h.key_press(egui::Key::F7);
     h.event(egui::Event::PointerMoved(c));
     h.run_steps(3);
     // Settings that do not read are said, not hidden by an empty list.

@@ -6,8 +6,8 @@ main : un endroit propre voisin est posé sur le défaut.
 
 ## Couvrir un défaut
 
-Ouvrez la vue, puis cliquez sur **Retoucher** (<kbd>Q</kbd>). Zoomez à 100 %
-(<kbd>1</kbd>) : c'est là que se jugent les défauts.
+Ouvrez la vue, puis cliquez sur **Retoucher** (<kbd>S</kbd>). Zoomez à 100 %
+(<kbd>Z</kbd>) : c'est là que se jugent les défauts.
 
 1. Réglez la largeur, un peu plus que celle du défaut : <kbd>[</kbd>
    <kbd>]</kbd>, <kbd>Maj</kbd>+molette, ou **Largeur mm** dans le panneau.
@@ -17,7 +17,7 @@ Ouvrez la vue, puis cliquez sur **Retoucher** (<kbd>Q</kbd>). Zoomez à 100 %
    en tirets l'endroit propre qui l'a couvert.
 
 Si l'endroit propre est mal choisi, faites glisser le contour en tirets vers
-un meilleur, ou appuyez sur <kbd>/</kbd> pour en avoir un autre.
+un meilleur, ou appuyez sur <kbd>X</kbd> pour en avoir un autre.
 
 > [!TIP]
 > Gardez des traits étroits. Un trait large posé en travers d'un contour, une
@@ -41,7 +41,7 @@ Cliquez sur une retouche pour la choisir. Ensuite :
 | la faire glisser | la déplacer, avec son endroit propre |
 | faire glisser le contour en tirets | choisir un autre endroit propre |
 | le panneau | changer son type, sa largeur, sa douceur |
-| <kbd>/</kbd>, **Autre source** | laisser plenka trouver un autre endroit propre |
+| <kbd>X</kbd>, **Autre source** | laisser plenka trouver un autre endroit propre |
 | <kbd>Suppr</kbd>, **Supprimer** | la retirer |
 | <kbd>O</kbd> | masquer ou montrer les contours |
 | <kbd>Ctrl+Z</kbd> | annuler, un geste à la fois |

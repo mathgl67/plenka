@@ -31,10 +31,10 @@ repeating: `--rotate 180,180,90`.
 
 ## Crop to a ratio
 
-**Crop picture** (<kbd>K</kbd>) crops on the positive: the whole
+**Crop picture** (<kbd>C</kbd>) crops on the positive: the whole
 frame is rendered, turned as it will be, with the picture's outline over it
 and a guide drawn inside (the thirds, unless another is chosen). Drag its
-edges, or the whole of it; <kbd>Escape</kbd> or <kbd>K</kbd> ends it.
+edges, or the whole of it; <kbd>Enter</kbd>, <kbd>Escape</kbd> or <kbd>C</kbd> ends it.
 
 ![Cropping on the positive](images/crop.webp)
 *A square (6x6) cut from a 3:2 frame.*

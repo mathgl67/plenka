@@ -11,6 +11,18 @@
   elsewhere it scrolls the panel.
 - A recipe takes its new name once the field is left; renaming or removing one
   warns that other rolls may name it.
+- The keyboard is chosen anew, the same on QWERTY and AZERTY: <kbd>C</kbd>
+  crops, <kbd>M</kbd> the masks, <kbd>S</kbd> retouches, <kbd>A</kbd> compares
+  (held: the picture before), <kbd>I</kbd> the pipette, <kbd>H</kbd> mirrors,
+  <kbd>Z</kbd> zooms to 100 % and back, <kbd>1</kbd> to <kbd>5</kbd> choose a
+  setting that <kbd>Up</kbd> and <kbd>Down</kbd> move in the frame view,
+  <kbd>F6</kbd> to <kbd>F9</kbd> show or hide the panels,
+  <kbd>Ctrl</kbd>+<kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> the tabs. The former
+  keys K, D, Q, E, T, L, B, P, J, / and Ctrl+I are gone; <kbd>F1</kbd> lists
+  the new ones, those of the screen shown first.
+- <kbd>Ctrl</kbd>+<kbd>E</kbd> shows the Export tab, and exports when pressed
+  there; <kbd>Ctrl</kbd>+<kbd>P</kbd> shows the Scan screen, and previews when
+  pressed there. <kbd>Ctrl</kbd>+<kbd>O</kbd> opens a roll.
 - "exported" is no longer said of a roll opened after the one exported.
 
 ## 0.4.0 (2026-12-24)

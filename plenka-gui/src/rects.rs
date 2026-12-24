@@ -5,6 +5,7 @@
 //! moved, their edges dragged, drawn on empty space. The holder's frames
 //! on the Scan screen, a frame's picture in the Negative view.
 
+use crate::keymap::{self, Act};
 use eframe::egui;
 
 use plenka_roll::settings::AreaMm;
@@ -57,15 +58,15 @@ pub fn canvas(
     };
     let (min, max) = (fit.min(1.0 / ppp), (16.0 / ppp).max(fit));
     let keys = !ui.ctx().egui_wants_keyboard_input();
-    let key = |k: egui::Key| keys && ui.input(|i| i.key_pressed(k) && !i.modifiers.command);
+    let key = |act| keys && keymap::pressed(ui.ctx(), act, keymap::place::ANY);
+    let mut toggle = false;
     let scale_to = scale_to.or_else(|| {
-        if key(egui::Key::F) {
+        toggle = key(Act::ZoomToggle);
+        if key(Act::ZoomWhole) {
             Some(None)
-        } else if key(egui::Key::Num1) {
-            Some(Some(1.0 / ppp))
-        } else if key(egui::Key::Plus) || key(egui::Key::Equals) {
+        } else if key(Act::ZoomIn) {
             Some(Some((scale * ZOOM_STEP).clamp(min, max)))
-        } else if key(egui::Key::Minus) {
+        } else if key(Act::ZoomOut) {
             Some(Some((scale / ZOOM_STEP).clamp(min, max)))
         } else {
             None
@@ -100,14 +101,16 @@ pub fn canvas(
             let new = (scale * factor).clamp(min, max);
             zoom_at(p, new, &mut center, &mut scale);
         }
-        if resp.double_clicked() && !zoom.keep_clicks {
-            if scale > fit * 1.01 {
-                (scale, center) = (fit, (size / 2.0).to_pos2());
-            } else {
-                // 100 %, or twice as near an image smaller than that.
-                let near = if 1.0 / ppp > fit * 1.01 { 1.0 / ppp } else { fit * 2.0 };
-                zoom_at(p, near, &mut center, &mut scale);
-            }
+        toggle |= resp.double_clicked() && !zoom.keep_clicks;
+    }
+    if toggle {
+        if scale > fit * 1.01 {
+            (scale, center) = (fit, (size / 2.0).to_pos2());
+        } else {
+            // 100 %, or twice as near an image smaller than that; where the
+            // pointer is.
+            let near = if 1.0 / ppp > fit * 1.01 { 1.0 / ppp } else { fit * 2.0 };
+            zoom_at(resp.hover_pos().unwrap_or(area.center()), near, &mut center, &mut scale);
         }
     }
     // The image stays in the room: centred where it is smaller (zoomed
@@ -560,12 +563,17 @@ mod tests {
             assert_eq!(h.state().zoom.scale, Some(1.0));
             double_click(&mut h, middle);
             assert_eq!(h.state().zoom.scale, None);
-            // + zooms, the other button pans, F fits, 1 is 100 %, - zooms out.
+            // + zooms, the other button pans, F fits, Z goes from
+            // the whole image to 100 % and back, - zooms out.
             h.key_press(egui::Key::Plus);
             h.run_steps(1);
             assert_eq!(h.state().zoom.scale, Some(fit * ZOOM_STEP));
-            h.key_press(egui::Key::Num1);
+            h.key_press(egui::Key::Z);
             h.run_steps(1);
+            assert_eq!(h.state().zoom.scale, None);
+            h.key_press(egui::Key::Z);
+            h.run_steps(1);
+            assert_eq!(h.state().zoom.scale, Some(1.0));
             let center = h.state().zoom.center;
             let p = egui::pos2(200.0, 150.0);
             drag(&mut h, p, p + egui::vec2(50.0, 0.0), egui::PointerButton::Secondary);

@@ -12,8 +12,8 @@ L'onglet **Export** du panneau latéral règle l'export du rouleau ; il est
 enregistré dans `plenka.toml` avec les autres réglages. Ses sections :
 **Positifs** (les noms et les recettes), **Planche contact**, **Vues** (le
 rouleau entier ou la sélection), et **Fichiers** (où ils vont), puis le
-bouton de l'export. <kbd>Ctrl</kbd>+<kbd>E</kbd> exporte aussi le rouleau
-entier.
+bouton de l'export. <kbd>Ctrl</kbd>+<kbd>E</kbd> montre l'onglet ; pressé à
+nouveau, il fait ce que dit ce bouton.
 
 ![L'onglet Export](images/export.webp)
 *L'onglet Export, une planche contact demandée.*
@@ -56,6 +56,5 @@ leurs positifs sont écrits :
 - la planche contact, qui montre le rouleau entier, est laissée telle
   quelle.
 
-**Exporter les positifs** dans la barre du haut et
-<kbd>Ctrl</kbd>+<kbd>E</kbd> exportent toujours le rouleau entier, quelle
-que soit la sélection.
+**Exporter les positifs** dans la barre du haut exporte toujours le rouleau
+entier, quelle que soit la sélection.

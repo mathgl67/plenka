@@ -96,7 +96,7 @@ fn shots() {
     h.get_by_label("Ring").click();
     h.run_steps(2);
     // Masks: a gradient that darkens the top, a circle not set yet.
-    h.key_press(egui::Key::D);
+    h.key_press(egui::Key::M);
     h.run_steps(2);
     let (w, t) = {
         let s = h.state().shown_of(1, Default::default()).unwrap();
@@ -132,10 +132,10 @@ fn shots() {
     h.state_mut().view.zones.tint = false;
     h.state_mut().set(Some(2), "zone", None);
     h.state_mut().changed(Some(1));
-    h.key_press(egui::Key::D);
+    h.key_press(egui::Key::M);
     settle(&mut h);
     // Retouched: a speck, another, a hair, its source shown.
-    h.key_press(egui::Key::Q);
+    h.key_press(egui::Key::S);
     h.run_steps(2);
     let size = w.1 * 0.03;
     let stroke = |s: String| toml::Value::String(format!("heal:{size:.2}:{s}"));
@@ -147,7 +147,7 @@ fn shots() {
     shot(&mut h, "retouch");
     h.state_mut().set(Some(2), "retouch", None);
     h.state_mut().changed(Some(1));
-    h.key_press(egui::Key::Q);
+    h.key_press(egui::Key::S);
     settle(&mut h);
     // Cropped on the positive, square (6x6).
     h.get_by_label("Crop picture").click();

@@ -21,8 +21,8 @@ Sous la vue, le **bandeau de film** montre les vues du rouleau, avec les
 mêmes marques que la table lumineuse (**propre**, **poussiéreuse**, **floue ?**) :
 un clic en montre une autre à la place, un clic droit ouvre le même menu
 que sur la table lumineuse. Il suit la vue affichée. **Bandeau de film**
-dans la barre (ou <kbd>B</kbd>) le masque, pour une vue plus grande ;
-<kbd>P</kbd> masque aussi le panneau latéral, et <kbd>F11</kbd> met la
+dans la barre (ou <kbd>F6</kbd>) le masque, pour une vue plus grande ;
+<kbd>F7</kbd> masque aussi le panneau latéral, et <kbd>F11</kbd> met la
 fenêtre en plein écran.
 
 La vue règle **cette vue** : l'ouvrir fait passer les réglages à ceux de
@@ -37,14 +37,14 @@ nouveau ceux du rouleau.
 | | |
 |---|---|
 | **Positif**, **Négatif** (<kbd>N</kbd>) | l'image, ou le scan avec [la place du recadrage](crop.md#voir-où-est-tombé-le-recadrage-automatique) |
-| **Recadrer** (<kbd>K</kbd>) | [recadrer à des proportions, tourner, mettre de niveau](crop.md#recadrer-à-des-proportions) |
-| **Masques** (<kbd>D</kbd>) | [éclaircir ou assombrir une partie de l'image](masks.md) |
-| **Retoucher** (<kbd>Q</kbd>) | [couvrir une poussière, un poil ou une rayure à la main](retouch.md) |
+| **Recadrer** (<kbd>C</kbd>) | [recadrer à des proportions, tourner, mettre de niveau](crop.md#recadrer-à-des-proportions) |
+| **Masques** (<kbd>M</kbd>) | [éclaircir ou assombrir une partie de l'image](masks.md) |
+| **Retoucher** (<kbd>S</kbd>) | [couvrir une poussière, un poil ou une rayure à la main](retouch.md) |
 | **Anneau** (<kbd>G</kbd>) | la vue parmi des variantes de sa [couleur](color.md#une-dominante--lanneau) ou de son [ton](tone.md#à-lœil--lanneau) |
-| **Comparer** (<kbd>C</kbd>) | [avant et après](#comparer) |
+| **Comparer** (<kbd>A</kbd>) | [avant et après](#comparer) |
 | **Signature** | quand une recette du rouleau signe : [la signature](exporting.md#signatures-et-filigranes) telle que l'export la posera, et une liste de ces recettes s'il y en a plusieurs |
 | **Ajuster**, **100%** | la vue entière, ou un pixel pour un pixel |
-| **Bandeau de film** (<kbd>B</kbd>) | montrer ou masquer les vues du rouleau |
+| **Bandeau de film** (<kbd>F6</kbd>) | montrer ou masquer les vues du rouleau |
 
 La [pipette](tone.md#points-noir-et-blanc--la-pipette) s'utilise ici aussi.
 
@@ -54,7 +54,7 @@ La [pipette](tone.md#points-noir-et-blanc--la-pipette) s'utilise ici aussi.
 |---|---|
 | molette | zoomer autour du pointeur |
 | glisser, ou <kbd>Espace</kbd>+glisser | déplacer l'image |
-| double-clic, **100%**, <kbd>1</kbd> | un pixel de l'image par pixel de l'écran |
+| double-clic, **100%**, <kbd>Z</kbd> | un pixel de l'image par pixel de l'écran |
 | **Ajuster**, <kbd>F</kbd> | l'image entière |
 | <kbd>+</kbd> <kbd>-</kbd> | zoomer, dézoomer |
 | <kbd>Gauche</kbd> <kbd>Droite</kbd>, **‹** **›** | vue précédente, suivante |
@@ -62,7 +62,7 @@ La [pipette](tone.md#points-noir-et-blanc--la-pipette) s'utilise ici aussi.
 
 ## Comparer
 
-**Comparer** (<kbd>C</kbd>) montre avant et après : à gauche la vue telle
+**Comparer** (<kbd>A</kbd>) montre avant et après : à gauche la vue telle
 qu'elle était avant le premier changement depuis son affichage, à droite
 telle qu'elle est maintenant, au même zoom. Faites glisser la ligne entre
 les deux.
@@ -73,6 +73,9 @@ les deux.
 **Prendre comme avant** fait de la vue telle qu'elle est maintenant le
 nouvel « avant ». Une autre vue recommence.
 
+<kbd>A</kbd> tenue montre la vue d'avant les changements, seule, jusqu'à ce que
+la touche soit relâchée ; les masques et la retouche restent en main.
+
 ## Le fond
 
 Les images sont montrées sur un passe-partout gris moyen, les 18 % d'une
@@ -80,7 +83,7 @@ charte grise, une marge autour de chacune (le reste de la fenêtre suit le
 thème) :
 sur du blanc une image paraît plus sombre et plus terne, sur du noir plus
 claire et plus contrastée, qu'elle ne le sera sur papier ou sur un autre
-écran. Les trois carrés à droite de la barre du haut, ou <kbd>J</kbd>, la
+écran. Les trois carrés à droite de la barre du haut, ou <kbd>F9</kbd>, la
 montrent sur du noir ou du blanc, pour voir ce qu'elle y donnera. La table
 lumineuse, le bandeau de film et la vue d'une image partagent ce choix, qui
 est gardé d'une fois sur l'autre.

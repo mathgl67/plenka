@@ -1,73 +1,101 @@
 # Clavier et souris
 
 Quelques touches font l'essentiel du travail sur un rouleau ; **?** dans
-la barre du haut (ou <kbd>F1</kbd>) les liste toutes. Elles agissent sauf
-pendant la saisie d'un texte.
+la barre du haut (ou <kbd>F1</kbd>) les liste toutes, celles de l'écran
+affiché d'abord. Elles agissent sauf pendant la saisie d'un texte. Une
+lettre est celle que porte la touche ; <kbd>1</kbd> à <kbd>5</kbd> sont les
+touches à cette place, sans <kbd>Maj</kbd> en AZERTY aussi.
 
 ![L'aide du clavier](images/help.webp)
 *F1 : les touches, dans la fenêtre.*
 
-## Le rouleau
+## Partout
 
 | Touche | Fait |
 |---|---|
-| <kbd>Gauche</kbd> <kbd>Droite</kbd> <kbd>Début</kbd> <kbd>Fin</kbd> | vue précédente, suivante, première, dernière (table lumineuse et vue en grand) |
-| <kbd>Haut</kbd> <kbd>Bas</kbd> | la vue au-dessus, en dessous sur la table lumineuse |
-| <kbd>Ctrl</kbd>+<kbd>A</kbd> | sélectionner toutes les vues ; <kbd>Échap</kbd> sur la table lumineuse : revenir à une seule |
-| <kbd>Ctrl</kbd>+clic, <kbd>Maj</kbd>+clic | ajouter une vue à la sélection ou l'en retirer ; sélectionner toutes celles jusqu'à elle |
-| <kbd>Maj</kbd>+flèches, <kbd>Début</kbd>, <kbd>Fin</kbd> | étendre la sélection |
-| <kbd>Entrée</kbd>, <kbd>Échap</kbd> | la vue sélectionnée en grand, retour à la table lumineuse |
-| <kbd>Ctrl</kbd>+<kbd>L</kbd> | la table lumineuse, depuis n'importe quel écran, même en cours de saisie |
-| <kbd>E</kbd> <kbd>T</kbd> <kbd>S</kbd> <kbd>L</kbd> | rendre actif Exposition, Contraste, Saturation ou Ton local (ou cliquer sur le nom d'un réglage) |
-| <kbd>[</kbd> <kbd>]</kbd> | le réglage actif précédent, suivant, dans l'ordre du panneau |
-| <kbd>Page préc.</kbd> <kbd>Page suiv.</kbd> | changer le réglage actif d'un pas (<kbd>Maj</kbd> : un cinquième de pas), pour le rouleau ou la vue |
-| <kbd>Retour arrière</kbd> | le réglage actif à sa valeur par défaut (celui d'une vue : à celle du rouleau) |
-| <kbd>Maj</kbd>+<kbd>B</kbd>, <kbd>Maj</kbd>+<kbd>W</kbd> | la pipette du point noir, du point blanc (négatifs) |
-| <kbd>V</kbd> | les réglages du rouleau entier, ou ceux de la vue sélectionnée (la table lumineuse règle le rouleau, la vue en grand la vue) |
-| <kbd>R</kbd>, <kbd>Maj</kbd>+<kbd>R</kbd> | tourner les vues sélectionnées d'un quart de tour à droite, à gauche |
-| <kbd>M</kbd> | mettre en miroir les vues sélectionnées, ou l'annuler |
-| <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>R</kbd> | les vues sélectionnées reviennent aux réglages du rouleau |
-| <kbd>Suppr</kbd> | supprimer les vues sélectionnées : leurs scans à la corbeille, après confirmation |
-| <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | copier les réglages propres de la vue, les coller sur les vues sélectionnées |
+| <kbd>Ctrl</kbd>+<kbd>O</kbd> | ouvrir un rouleau |
+| <kbd>Ctrl</kbd>+<kbd>S</kbd> | enregistrer maintenant ; les réglages le sont aussi tout seuls, après chaque changement |
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>Z</kbd> | annuler, rétablir |
-| <kbd>Ctrl</kbd>+<kbd>E</kbd> | exporter les positifs du rouleau |
-| <kbd>H</kbd> | afficher ou masquer l'histogramme |
-| <kbd>J</kbd> | le fond des images : gris moyen, noir, blanc |
-| <kbd>P</kbd> | masquer ou afficher le panneau latéral |
-| <kbd>Tab</kbd>, <kbd>Maj</kbd>+<kbd>Tab</kbd> | le contrôle suivant, précédent (<kbd>Espace</kbd> : cliquer dessus) ; <kbd>Échap</kbd> : le clavier revient à ces touches |
+| <kbd>Ctrl</kbd>+<kbd>1</kbd>, <kbd>2</kbd>, <kbd>3</kbd> | l'onglet Réglages, Informations, Export, même en cours de saisie ; Informations est prêt à la saisie dans son premier champ |
+| <kbd>Ctrl</kbd>+<kbd>E</kbd> | l'onglet Export ; pressé à nouveau, exporter |
+| <kbd>Ctrl</kbd>+<kbd>L</kbd> | la table lumineuse, depuis n'importe quel écran, même en cours de saisie |
+| <kbd>F7</kbd>, <kbd>F8</kbd> | montrer ou masquer le panneau latéral, l'histogramme |
+| <kbd>F9</kbd> | le fond des images : gris moyen, noir, blanc |
 | <kbd>F11</kbd> | la fenêtre en plein écran, ou non |
-| <kbd>Ctrl</kbd>+<kbd>I</kbd> | l'onglet Informations, la saisie dans son premier champ ; à nouveau (même en cours de saisie) : retour aux réglages |
-| <kbd>+</kbd> <kbd>-</kbd> | agrandir ou réduire les vues de la table lumineuse |
+| <kbd>Tab</kbd>, <kbd>Maj</kbd>+<kbd>Tab</kbd> | le contrôle suivant, précédent (<kbd>Espace</kbd> : cliquer dessus) ; <kbd>Échap</kbd> : le clavier revient à ces touches |
+| <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>P</kbd> | la fenêtre Performances : le temps que prend le travail |
 | <kbd>F1</kbd> | cette aide |
 
-## Numérisation
-
-Sur n'importe quel écran, pour numériser le lot suivant en travaillant sur
-le rouleau :
+## Les vues
 
 | Touche | Fait |
 |---|---|
-| <kbd>Ctrl</kbd>+<kbd>P</kbd> | l'aperçu du porte-film pour le rouleau ouvert, et les vues trouvées sur l'écran Numériser |
-| <kbd>Ctrl</kbd>+<kbd>Entrée</kbd> | numériser les vues de l'aperçu ; le rouleau revient sur la table lumineuse avec la première |
-| <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>P</kbd> | la fenêtre Performances : le temps que prend le travail |
-| <kbd>Échap</kbd> | sur la table lumineuse : arrêter la mesure et les rendus en cours ; sinon revenir à une seule vue sélectionnée |
+| <kbd>Gauche</kbd> <kbd>Droite</kbd> <kbd>Début</kbd> <kbd>Fin</kbd> | vue précédente, suivante, première, dernière |
+| <kbd>R</kbd>, <kbd>Maj</kbd>+<kbd>R</kbd> | tourner les vues sélectionnées d'un quart de tour à droite, à gauche |
+| <kbd>H</kbd> | mettre en miroir les vues sélectionnées, ou l'annuler |
+| <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | copier les réglages propres de la vue, les coller sur les vues sélectionnées |
+| <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>R</kbd> | les vues sélectionnées reviennent aux réglages du rouleau |
+| <kbd>Suppr</kbd> | supprimer les vues sélectionnées : leurs scans à la corbeille, après confirmation |
+
+## La table lumineuse
+
+| Touche | Fait |
+|---|---|
+| <kbd>Haut</kbd> <kbd>Bas</kbd> | la vue au-dessus, en dessous |
+| <kbd>Entrée</kbd> | la vue en grand |
+| <kbd>+</kbd> <kbd>-</kbd> | agrandir ou réduire les vues |
+| <kbd>Ctrl</kbd>+<kbd>A</kbd> | sélectionner toutes les vues |
+| <kbd>Ctrl</kbd>+clic, <kbd>Maj</kbd>+clic | ajouter une vue à la sélection ou l'en retirer ; sélectionner toutes celles jusqu'à elle |
+| <kbd>Maj</kbd>+flèches, <kbd>Début</kbd>, <kbd>Fin</kbd> | étendre la sélection |
+| <kbd>Échap</kbd> | arrêter la mesure et les rendus en cours ; sinon revenir à une seule vue sélectionnée |
+
+## Les réglages
+
+| Touche | Fait |
+|---|---|
+| <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> <kbd>5</kbd> | rendre actif l'exposition, le contraste, le point noir, le point blanc ou la saturation (ou cliquer sur le nom d'un réglage) |
+| <kbd>Haut</kbd> <kbd>Bas</kbd> | dans la vue en grand : changer le réglage actif d'un pas (<kbd>Maj</kbd> : un cinquième de pas) |
+| <kbd>Alt</kbd>+<kbd>Haut</kbd>, <kbd>Alt</kbd>+<kbd>Bas</kbd> | de même, aussi sur la table lumineuse ; ou <kbd>Page préc.</kbd> <kbd>Page suiv.</kbd> |
+| <kbd>Alt</kbd>+<kbd>Gauche</kbd>, <kbd>Alt</kbd>+<kbd>Droite</kbd> | le réglage actif précédent, suivant, dans l'ordre du panneau |
+| <kbd>Retour arrière</kbd> | le réglage actif à sa valeur par défaut (celui d'une vue : à celle du rouleau) |
+| <kbd>V</kbd> | les réglages du rouleau entier, ou ceux de la vue sélectionnée (la table lumineuse règle le rouleau, la vue en grand la vue) |
+| <kbd>I</kbd> | la pipette du point noir ; à nouveau : celle du point blanc (négatifs) |
 
 ## La vue en grand
 
 | Touche | Fait |
 |---|---|
-| <kbd>F</kbd>, <kbd>1</kbd> | l'image entière, 100 % |
-| <kbd>+</kbd> <kbd>-</kbd> | zoomer, dézoomer |
-| <kbd>C</kbd> | comparer avant et après |
-| <kbd>B</kbd> | masquer ou afficher le bandeau de film |
+| <kbd>C</kbd> | [recadrer](crop.md#recadrer-à-des-proportions) sur le positif |
+| <kbd>M</kbd> | [les masques](masks.md) : une partie de l'image plus claire ou plus sombre |
+| <kbd>S</kbd> | [la retouche](retouch.md), le tampon : une poussière, un poil, une rayure |
 | <kbd>G</kbd> | l'anneau : la vue entourée de variantes de sa couleur ou de son ton |
 | <kbd>N</kbd> | le négatif et la place de l'image |
-| <kbd>K</kbd> | recadrer sur le positif, à des proportions ; <kbd>Échap</kbd> : terminé |
-| <kbd>D</kbd> | [les masques](masks.md) : une partie de l'image plus claire ou plus sombre ; dans l'outil, <kbd>O</kbd> montre en rouge celui choisi, <kbd>Suppr</kbd> le supprime, <kbd>Ctrl+C</kbd> et <kbd>Ctrl+V</kbd> le copient ; avec le pinceau, <kbd>[</kbd> <kbd>]</kbd> ou <kbd>Maj</kbd>+molette règlent sa taille, <kbd>Ctrl</kbd> gomme ; <kbd>Échap</kbd> : terminé |
-| <kbd>Q</kbd> | [la retouche](retouch.md) : cliquer une poussière, suivre un poil ou une rayure ; dans l'outil, <kbd>[</kbd> <kbd>]</kbd> ou <kbd>Maj</kbd>+molette règlent la largeur, <kbd>/</kbd> trouve une autre source, <kbd>O</kbd> masque les contours, <kbd>Suppr</kbd> supprime la retouche choisie ; <kbd>Échap</kbd> : terminé |
-| glisser hors du contour | tourner l'image (recadrage) ; avec <kbd>Maj</kbd>, par demi-degrés |
-| <kbd>Ctrl</kbd>+glisser | tracer une ligne qui devrait être horizontale ou verticale : l'image est tournée pour qu'elle le soit |
-| <kbd>O</kbd>, <kbd>Maj</kbd>+<kbd>O</kbd> | le repère du recadrage : tiers, nombre d'or, spirale, diagonales, grille, aucun ; tourner la spirale |
+| <kbd>A</kbd> | avant et après côte à côte ; tenue : l'image avant les changements, jusqu'à ce que la touche soit relâchée |
+| <kbd>Z</kbd> | 100 %, ou l'image entière |
+| <kbd>F</kbd> | l'image entière |
+| <kbd>+</kbd> <kbd>-</kbd> | zoomer, dézoomer |
+| <kbd>F6</kbd> | montrer ou masquer le bandeau de film |
+| <kbd>Entrée</kbd>, <kbd>Échap</kbd> | quitter l'outil en main ; puis revenir à la table lumineuse |
+
+Dans un outil :
+
+| Touche | Fait |
+|---|---|
+| <kbd>O</kbd> | recadrage : le repère suivant (tiers, nombre d'or, spirale, diagonales, grille, aucun), <kbd>Maj</kbd>+<kbd>O</kbd> tourne la spirale ; masques : celui choisi en rouge ; retouche : les contours |
+| <kbd>[</kbd> <kbd>]</kbd>, <kbd>Maj</kbd>+molette | un pinceau ou un trait plus petit, plus grand |
+| <kbd>X</kbd> | retouche : une autre source |
+| <kbd>Suppr</kbd> | supprimer le masque ou la retouche choisis |
+| <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | masques : les copier, les coller sur les vues sélectionnées |
+| glisser hors du contour | recadrage : tourner l'image ; avec <kbd>Maj</kbd>, par demi-degrés |
+| <kbd>Ctrl</kbd>+glisser | recadrage : tracer une ligne qui devrait être horizontale ou verticale, l'image est tournée pour qu'elle le soit ; avec un pinceau : gommer |
+
+## Numérisation
+
+| Touche | Fait |
+|---|---|
+| <kbd>Ctrl</kbd>+<kbd>P</kbd> | l'écran Numériser ; pressé à nouveau, l'aperçu du porte-film |
+| <kbd>Ctrl</kbd>+<kbd>Entrée</kbd> | sur cet écran : numériser les vues de l'aperçu ; le rouleau revient sur la table lumineuse avec la première |
+| <kbd>Suppr</kbd>, flèches | retirer, déplacer la vue sélectionnée du porte-film (<kbd>Maj</kbd> : 1 mm) |
 
 ## La souris
 

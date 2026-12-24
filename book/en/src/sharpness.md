@@ -1,6 +1,6 @@
 # Set the sharpness and the grain
 
-Judge both at 100% (<kbd>1</kbd> in the frame view): reduced to the
+Judge both at 100% (<kbd>Z</kbd> in the frame view): reduced to the
 screen's size, a frame hides them.
 
 ## Sharpness

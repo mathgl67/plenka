@@ -6,6 +6,7 @@
 //! change no preview), the files the export writes, and the export.
 
 use crate::i18n::{t, tr};
+use crate::keymap::{hint, Act};
 use crate::widgets;
 use super::settings_panel::{text_key, weak, Change};
 use super::{notice, value_text, App};
@@ -59,7 +60,7 @@ impl App {
         widgets::heading(ui, tr!("Frames"));
         let selected = self.selection();
         self.export_part &= !selected.is_empty();
-        let whole = widgets::Segment::new(false, tr!("Whole roll")).hover(tr!("Every frame, the folders emptied first (Ctrl+E)"));
+        let whole = widgets::Segment::new(false, tr!("Whole roll")).hover(tr!("Every frame, the folders emptied first"));
         let part = widgets::Segment::new(true, tr!("Selection ({})", selected.len())).hover(part_hint()).enabled(!selected.is_empty());
         widgets::segmented(ui, &mut self.export_part, &[whole, part], true);
         ui.add_space(8.0);
@@ -243,6 +244,15 @@ impl App {
         }
     }
 
+    /// What the Export tab's button does: the whole roll, or the selection.
+    pub(super) fn export_as_shown(&mut self, ctx: &egui::Context) {
+        if self.export_part && !self.selection().is_empty() {
+            self.ask_export_selection(ctx);
+        } else {
+            self.ask_export(ctx);
+        }
+    }
+
     /// The export of the whole roll asked (the button, Ctrl+E): started, or the folders to
     /// empty first asked about.
     pub(super) fn ask_export(&mut self, ctx: &egui::Context) {
@@ -278,10 +288,11 @@ impl App {
                 let text = match part.as_deref() {
                     Some(&[i]) => tr!("Export frame {}", self.frames[i].number),
                     Some(part) => tr!("Export the {} selected frames", part.len()),
-                    None if wide && self.frames.len() == 1 => tr!("Export the frame (Ctrl+E)").to_string(),
-                    None if wide => tr!("Export {} frames (Ctrl+E)", self.frames.len()),
+                    None if wide && self.frames.len() == 1 => tr!("Export the frame").to_string(),
+                    None if wide => tr!("Export {} frames", self.frames.len()),
                     None => tr!("Export positives").to_string(),
                 };
+                let text = if wide { hint(text, Act::Export) } else { text };
                 let hover = if part.is_some() { part_hint() } else { tr!("Write the positives by the roll's recipes, each into its folder, with the roll's information") };
                 let clicked = widgets::primary_button(ui, ready, &text, wide).on_hover_text(hover).clicked();
                 if clicked && part.is_some() {

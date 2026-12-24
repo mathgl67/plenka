@@ -1,71 +1,100 @@
 # Keyboard and mouse
 
 A few keys do most of the work on a roll; **?** in the top bar (or
-<kbd>F1</kbd>) lists them all. They act unless text is being typed.
+<kbd>F1</kbd>) lists them all, those of the screen shown first. They act unless text is
+being typed. A letter is the one the key bears; <kbd>1</kbd> to
+<kbd>5</kbd> are the keys' places, without <kbd>Shift</kbd> on AZERTY too.
 
 ![The keyboard help](images/help.webp)
 *F1: the keys, in the window.*
 
-## The roll
+## Everywhere
 
 | Key | Does |
 |---|---|
-| <kbd>Left</kbd> <kbd>Right</kbd> <kbd>Home</kbd> <kbd>End</kbd> | previous, next, first, last frame (light table and frame view) |
-| <kbd>Up</kbd> <kbd>Down</kbd> | the frame above, below on the light table |
-| <kbd>Ctrl</kbd>+<kbd>A</kbd> | select every frame; <kbd>Escape</kbd> on the light table: back to one |
-| <kbd>Ctrl</kbd>+click, <kbd>Shift</kbd>+click | add a frame to the selection or take it out; select all those up to it |
-| <kbd>Shift</kbd>+arrows, <kbd>Home</kbd>, <kbd>End</kbd> | extend the selection |
-| <kbd>Enter</kbd>, <kbd>Escape</kbd> | the selected frame large, back to the light table |
-| <kbd>Ctrl</kbd>+<kbd>L</kbd> | the light table, from any screen, even while typing |
-| <kbd>E</kbd> <kbd>T</kbd> <kbd>S</kbd> <kbd>L</kbd> | make Exposure, Contrast, Saturation or Local tone the active setting (or click any setting's name) |
-| <kbd>[</kbd> <kbd>]</kbd> | the previous, the next setting active, in the panel's order |
-| <kbd>Page Up</kbd> <kbd>Page Down</kbd> | move the active setting a step (<kbd>Shift</kbd>: a fifth of a step), for the roll or the frame |
-| <kbd>Backspace</kbd> | the active setting back to its default (a frame's: to the roll's) |
-| <kbd>Shift</kbd>+<kbd>B</kbd>, <kbd>Shift</kbd>+<kbd>W</kbd> | the pipette for the black point, the white point (negatives) |
-| <kbd>V</kbd> | the whole roll's settings, or the selected frame's (the light table edits the roll, the frame view the frame) |
-| <kbd>R</kbd>, <kbd>Shift</kbd>+<kbd>R</kbd> | turn the selected frames a quarter turn right, left |
-| <kbd>M</kbd> | mirror the selected frames, or back |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> | the selected frames back to the roll's settings |
-| <kbd>Delete</kbd> | delete the selected frames: their scans to the trash, after asking |
-| <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | copy the selected frame's own settings, paste them on the selected frames |
+| <kbd>Ctrl</kbd>+<kbd>O</kbd> | open a roll |
+| <kbd>Ctrl</kbd>+<kbd>S</kbd> | save now; the settings also are by themselves, after each change |
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | undo, redo |
-| <kbd>Ctrl</kbd>+<kbd>E</kbd> | export the roll's positives |
-| <kbd>H</kbd> | show or hide the histogram |
-| <kbd>J</kbd> | the pictures' background: middle gray, black, white |
-| <kbd>P</kbd> | hide or show the side panel |
-| <kbd>Tab</kbd>, <kbd>Shift</kbd>+<kbd>Tab</kbd> | the next, the previous control (<kbd>Space</kbd>: click it); <kbd>Esc</kbd>: the keyboard back to these keys |
+| <kbd>Ctrl</kbd>+<kbd>1</kbd>, <kbd>2</kbd>, <kbd>3</kbd> | the Settings, Information, Export tab, even while typing; Information is ready to type in its first field |
+| <kbd>Ctrl</kbd>+<kbd>E</kbd> | the Export tab; pressed again there, export |
+| <kbd>Ctrl</kbd>+<kbd>L</kbd> | the light table, from any screen, even while typing |
+| <kbd>F7</kbd>, <kbd>F8</kbd> | show or hide the side panel, the histogram |
+| <kbd>F9</kbd> | the pictures' background: middle gray, black, white |
 | <kbd>F11</kbd> | the window full screen, or back |
-| <kbd>Ctrl</kbd>+<kbd>I</kbd> | the Information tab, typing in its first field; again (even while typing): back to the settings |
-| <kbd>+</kbd> <kbd>-</kbd> | larger or smaller frames on the light table |
+| <kbd>Tab</kbd>, <kbd>Shift</kbd>+<kbd>Tab</kbd> | the next, the previous control (<kbd>Space</kbd>: click it); <kbd>Escape</kbd>: the keyboard back to these keys |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> | the Performance window: how long the work takes |
 | <kbd>F1</kbd> | this help |
 
-## Scanning
-
-On any screen, to scan the next batch while working on the roll:
+## Frames
 
 | Key | Does |
 |---|---|
-| <kbd>Ctrl</kbd>+<kbd>P</kbd> | preview the holder for the roll open and show the frames found on the Scan screen |
-| <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | scan the frames of the preview; the roll comes back on the light table with the first one |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> | the Performance window: how long the work takes |
-| <kbd>Escape</kbd> | on the light table: stop the measuring and the renders under way; else back to one frame selected |
+| <kbd>Left</kbd> <kbd>Right</kbd> <kbd>Home</kbd> <kbd>End</kbd> | previous, next, first, last frame |
+| <kbd>R</kbd>, <kbd>Shift</kbd>+<kbd>R</kbd> | turn the selected frames a quarter turn right, left |
+| <kbd>H</kbd> | mirror the selected frames, or back |
+| <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | copy the frame's own settings, paste them on the selected frames |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> | the selected frames back to the roll's settings |
+| <kbd>Delete</kbd> | delete the selected frames: their scans to the trash, after asking |
+
+## The light table
+
+| Key | Does |
+|---|---|
+| <kbd>Up</kbd> <kbd>Down</kbd> | the frame above, below |
+| <kbd>Enter</kbd> | the frame large |
+| <kbd>+</kbd> <kbd>-</kbd> | larger or smaller frames |
+| <kbd>Ctrl</kbd>+<kbd>A</kbd> | select every frame |
+| <kbd>Ctrl</kbd>+click, <kbd>Shift</kbd>+click | add a frame to the selection or take it out; select all those up to it |
+| <kbd>Shift</kbd>+arrows, <kbd>Home</kbd>, <kbd>End</kbd> | extend the selection |
+| <kbd>Escape</kbd> | stop the measuring and the renders under way; else back to one frame selected |
+
+## Settings
+
+| Key | Does |
+|---|---|
+| <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> <kbd>5</kbd> | make exposure, contrast, black point, white point or saturation the active setting (or click any setting's name) |
+| <kbd>Up</kbd> <kbd>Down</kbd> | in the frame view: move the active setting a step (<kbd>Shift</kbd>: a fifth of a step) |
+| <kbd>Alt</kbd>+<kbd>Up</kbd>, <kbd>Alt</kbd>+<kbd>Down</kbd> | the same, on the light table too; also <kbd>Page Up</kbd> <kbd>Page Down</kbd> |
+| <kbd>Alt</kbd>+<kbd>Left</kbd>, <kbd>Alt</kbd>+<kbd>Right</kbd> | the previous, the next setting active, in the panel's order |
+| <kbd>Backspace</kbd> | the active setting back to its default (a frame's: to the roll's) |
+| <kbd>V</kbd> | the whole roll's settings, or the selected frame's (the light table edits the roll, the frame view the frame) |
+| <kbd>I</kbd> | the pipette for the black point; again: for the white point (negatives) |
 
 ## The frame view
 
 | Key | Does |
 |---|---|
-| <kbd>F</kbd>, <kbd>1</kbd> | the whole image, 100 % |
-| <kbd>+</kbd> <kbd>-</kbd> | zoom in, out |
-| <kbd>C</kbd> | compare before and after |
-| <kbd>B</kbd> | hide or show the filmstrip |
+| <kbd>C</kbd> | [crop](crop.md#crop-to-a-ratio) on the positive |
+| <kbd>M</kbd> | [the masks](masks.md): a part of the picture lighter or darker |
+| <kbd>S</kbd> | [retouch](retouch.md), the stamp: dust, a hair, a scratch |
 | <kbd>G</kbd> | the ring: the frame among variants of its color or tone |
 | <kbd>N</kbd> | the negative and the picture's place |
-| <kbd>K</kbd> | crop on the positive, to a ratio; <kbd>Escape</kbd>: done |
-| <kbd>D</kbd> | [the masks](masks.md): a part of the picture lighter or darker; in them, <kbd>O</kbd> shows the chosen one in red, <kbd>Delete</kbd> deletes it, <kbd>Ctrl+C</kbd> and <kbd>Ctrl+V</kbd> copy it; with the brush, <kbd>[</kbd> <kbd>]</kbd> or <kbd>Shift</kbd>+wheel size it, <kbd>Ctrl</kbd> erases; <kbd>Escape</kbd>: done |
-| <kbd>Q</kbd> | [retouching](retouch.md): click dust, paint along a hair or a scratch; in it, <kbd>[</kbd> <kbd>]</kbd> or <kbd>Shift</kbd>+wheel set the width, <kbd>/</kbd> finds another source, <kbd>O</kbd> hides the outlines, <kbd>Delete</kbd> deletes the chosen stroke; <kbd>Escape</kbd>: done |
-| drag outside the outline | turn the picture (cropping); with <kbd>Shift</kbd>, by half degrees |
-| <kbd>Ctrl</kbd>+drag | draw a line that should be level or upright: the picture is turned to make it so |
-| <kbd>O</kbd>, <kbd>Shift</kbd>+<kbd>O</kbd> | the crop's guide: thirds, golden ratio, spiral, diagonals, grid, none; turn the spiral |
+| <kbd>A</kbd> | before and after side by side; held down: the picture before the changes, until released |
+| <kbd>Z</kbd> | 100 %, or the whole image |
+| <kbd>F</kbd> | the whole image |
+| <kbd>+</kbd> <kbd>-</kbd> | zoom in, out |
+| <kbd>F6</kbd> | show or hide the filmstrip |
+| <kbd>Enter</kbd>, <kbd>Escape</kbd> | done with the tool in hand; then back to the light table |
+
+In a tool:
+
+| Key | Does |
+|---|---|
+| <kbd>O</kbd> | cropping: the next guide (thirds, golden ratio, spiral, diagonals, grid, none), <kbd>Shift</kbd>+<kbd>O</kbd> turns the spiral; masks: the chosen one in red; retouching: the outlines |
+| <kbd>[</kbd> <kbd>]</kbd>, <kbd>Shift</kbd>+wheel | a smaller, a larger brush or stroke |
+| <kbd>X</kbd> | retouching: another source |
+| <kbd>Delete</kbd> | delete the chosen mask or stroke |
+| <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | masks: copy them, paste them on the selected frames |
+| drag outside the outline | cropping: turn the picture; with <kbd>Shift</kbd>, by half degrees |
+| <kbd>Ctrl</kbd>+drag | cropping: draw a line that should be level or upright, the picture is turned to make it so; with a brush: erase |
+
+## Scanning
+
+| Key | Does |
+|---|---|
+| <kbd>Ctrl</kbd>+<kbd>P</kbd> | the Scan screen; pressed again there, preview the holder |
+| <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | on that screen: scan the frames of the preview; the roll comes back on the light table with the first one |
+| <kbd>Delete</kbd>, arrows | remove, move the selected frame of the holder (<kbd>Shift</kbd>: 1 mm) |
 
 ## The mouse
 

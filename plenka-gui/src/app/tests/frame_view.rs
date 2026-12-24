@@ -195,14 +195,14 @@ fn the_frame_view_s_buttons_and_keys() {
     h.key_press(egui::Key::N);
     h.run_steps(2);
     assert!(!h.state().view.look.scan);
-    h.key_press(egui::Key::C);
+    h.key_press(egui::Key::A);
     h.run_steps(2);
     assert!(h.state().view.compare);
     settle(&mut h);
     h.get_by_label("Set as before").click();
     h.get_by_label("Fit").click();
     h.run_steps(2);
-    h.key_press(egui::Key::C);
+    h.key_press(egui::Key::A);
     h.run_steps(2);
     assert!(!h.state().view.compare);
     h.key_press(egui::Key::Escape);
@@ -321,4 +321,39 @@ fn the_negative_view_follows_the_measuring() {
     h.run_steps(2);
     assert!(h.state().view.look.scan);
     assert_ne!(texture(&h), before);
+}
+
+/// A held: the frame before the changes alone, until released, the tool in
+/// hand kept; tapped: before and after side by side.
+#[test]
+fn the_key_of_compare_held_shows_the_frame_before() {
+    let d = synthetic_roll("peek", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.state_mut().open_view();
+    settle(&mut h);
+    h.key_press(egui::Key::M);
+    h.key_press(egui::Key::M);
+    h.key_press(egui::Key::ArrowUp);
+    h.run_steps(2);
+    settle(&mut h);
+    assert!(h.state().view.before.is_some());
+    h.key_press(egui::Key::M);
+    h.run_steps(2);
+    h.key_down(egui::Key::A);
+    h.run_steps(1);
+    assert!(!h.state().view.peek);
+    std::thread::sleep(views::HELD_AFTER);
+    h.run_steps(2);
+    assert!(h.state().view.peek && h.state().masking());
+    h.get_by_label("Compare");
+    h.key_up(egui::Key::A);
+    h.run_steps(2);
+    let v = &h.state().view;
+    assert!(!v.peek && !v.compare && h.state().masking());
+    h.key_press(egui::Key::A);
+    h.run_steps(2);
+    assert!(h.state().view.compare && !h.state().masking());
+    settle(&mut h);
 }

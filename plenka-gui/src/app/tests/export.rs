@@ -555,7 +555,7 @@ fn the_selection_exported() {
     h.run_steps(2);
     h.get_by_label_contains(&sep(&format!("tiff/{name}-02.tiff…")));
     assert!(h.query_by_label_contains("-contact.pdf").is_none());
-    h.get_by_label("Export frame 2").click();
+    h.get_by_label("Export frame 2 (Ctrl+E)").click();
     h.run_steps(1);
     assert!(h.state().replace.is_none());
     done(&mut h);
@@ -566,7 +566,7 @@ fn the_selection_exported() {
     h.state_mut().select_all();
     h.state_mut().click(1, crate::app::selection::Click::Toggle);
     h.run_steps(2);
-    h.get_by_label("Export the 2 selected frames");
+    h.get_by_label("Export the 2 selected frames (Ctrl+E)");
     h.get_by_label("Export selection").click();
     h.run_steps(1);
     done(&mut h);
