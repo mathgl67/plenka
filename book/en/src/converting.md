@@ -107,6 +107,7 @@ Every option below is also a setting of the interface and a key of
 | `--dust-uniformity` | 12 | a speck must stand out this many standard deviations from its surroundings, which spares image highlights; `0` disables |
 | `--dust-warn <percent>` | 1.5 | flag frames whose infrared pass finds more defects than this (clean rolls: 0.2–0.6%); `0` disables |
 | `--dust-warn-specks <per cm²>` | 15 | with `--dust`: flag frames with more specks than this (clean rolls: 5–11); `0` disables |
+| `--retouch <stroke>` | none | a defect covered with a clean place near, e.g. `"heal:0.3:12.4,8.1"`; repeat for several. See [Retouch by hand](retouch.md). Not on DNG |
 
 ### Output
 

@@ -29,7 +29,7 @@ part, où deux vues d'une même scène peuvent sortir avec deux ciels.
 ## Les étapes
 
 1. **Réparation.** Les défauts vus à l'[infrarouge](infrared.md) sont
-   comblés. La vue est redressée, puis recadrée sur son image.
+   comblés, ceux que vous avez [retouchés](retouch.md) couverts. La vue est redressée, puis recadrée sur son image.
 2. **Base du film.** Le film clair entre les vues donne la base, et en
    couleur son masque orange. Les densités se comptent à partir de là.
 3. **Noir, blanc et balance.** Les densités les plus sombres et les plus

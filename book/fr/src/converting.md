@@ -108,6 +108,7 @@ Chaque option ci-dessous est aussi un réglage de l'interface et une clé de
 | `--dust-uniformity` | 12 | une poussière doit ressortir de ce nombre d'écarts types sur ses abords, ce qui épargne les hautes lumières de l'image ; `0` le désactive |
 | `--dust-warn <pour cent>` | 1.5 | signaler les vues dont la passe infrarouge trouve plus de défauts (rouleaux propres : 0,2–0,6 %) ; `0` le désactive |
 | `--dust-warn-specks <par cm²>` | 15 | avec `--dust` : signaler les vues avec plus de poussières (rouleaux propres : 5–11) ; `0` le désactive |
+| `--retouch <retouche>` | aucune | un défaut couvert par un endroit propre voisin, par exemple `"heal:0.3:12.4,8.1"` ; à répéter pour en donner plusieurs. Voir [Retoucher à la main](retouch.md). Pas sur le DNG |
 
 ### Sortie
 

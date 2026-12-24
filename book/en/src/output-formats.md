@@ -15,7 +15,8 @@ the roll's information as XMP: see
 
 The DNG (LinearRaw, 16 bits) holds the positive with the film base,
 balance, infrared cleaning, rotation and mirror applied, but no shoulder,
-no sharpening, no output curve, and the specks `--dust` removes left in:
+no sharpening, no output curve, and without your [retouching](retouch.md);
+the specks `--dust` removes are left in:
 it is a raw, to be edited again. The automatic exposure is
 stored as BaselineExposure, with one stop of headroom above the white
 point, so Lightroom, darktable or RawTherapee open it like a raw file with

@@ -12,6 +12,7 @@
 
 - [Scan a whole roll, in any format](scan-rolls.md)
 - [Remove dust and scratches](dust.md)
+- [Retouch dust, hairs and scratches by hand](retouch.md)
 - [Set the exposure and the contrast](tone.md)
 - [Lighten or darken a part of the picture](masks.md)
 - [Set the color](color.md)

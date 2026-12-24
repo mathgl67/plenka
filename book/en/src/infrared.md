@@ -18,7 +18,7 @@ the picture. Epson calls it Digital ICE.
 
 - **Missing emulsion.** In the picture above, a chip of the film's layer is
   gone. Infrared goes through it as through the rest: only its edge shows.
-  plenka cannot know there is something to fill. Crop it out, or retouch it.
+  plenka cannot know there is something to fill. Crop it out, or [retouch it](retouch.md).
 - **Defects wider than the limit** (0.4 mm by default), so that large dark
   shapes are not taken for dust: see [the settings](dust.md#color-film-and-slides-infrared).
 - **Marks on silver film.** The silver of black and white film stops

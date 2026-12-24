@@ -26,7 +26,8 @@ own, where two frames of one scene may come out with two skies.
 
 ## The steps
 
-1. **Repair.** Defects seen in [infrared](infrared.md) are filled. The
+1. **Repair.** Defects seen in [infrared](infrared.md) are filled, and
+   those you [retouched](retouch.md) covered. The
    frame is straightened, then cut to its picture.
 2. **Film base.** The clear film between the frames gives the base, and for
    color its orange mask. Densities are counted from there.

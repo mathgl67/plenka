@@ -276,6 +276,15 @@ Five crates (Cargo workspace):
   plane's middle half before deskew). It follows the picture as much as
   the focus: the GUI marks a frame "soft?" under `SOFT` (0.7) of the
   roll's median.
+- **`retouch`:** `--retouch`, a frame's strokes (`Stamp::parse`/`text`,
+  bounded: `MAX_STAMPS`, `MAX_POINTS`, `MAX_SIZE`): `Heal` (the source's
+  grain, the tone from around by `membrane`, a multigrid smooth fill: an
+  onion-peel fill left a cross-shaped seam) or `Clone`. Places are in mm of the
+  scan as read, before the deskew (`Skew::read`/`straightened`), unlike the
+  masks'. `source` finds the clean place. Laid in `load_frame`
+  (`load_pair`: the plain frame kept for the analysis and the DNG, which
+  never have the strokes) and `Proxy::frame_retouched`. By eye: the ignored
+  `a_real_scan_retouched` (`PLENKA_RETOUCH_SCAN`).
 - **`dust`:** specks filled with grain by `ice::fill_with_grain`, without
   infrared. B&W: `remove_dust`. Color scans that no infrared pass cleaned
   (`Loaded::cleaned`, kept by `Proxy`): `color_specks`, on the encoded
@@ -686,6 +695,12 @@ a library (the GUI is to use it too).
   `Proxy::covered`), and the bar shows nothing that comes and goes with the
   renders (`rendering_mark`, over the picture): else the image jumps at each
   change (`the_image_stays_still_while_painting`, `the_bar_keeps_its_height…`).
+  Retouching (Q, `app/retouch.rs`, `RetouchTool`; `retouching()`): built as
+  the masks, `retouch_panel` and `retouch_keys`; always the active frame's
+  `retouch` (`ALONE`, `NOT_COPIED`). A stroke is laid when the button is
+  released, its source searched on the scan the `Viewer` has at full size
+  (`Viewer::loaded`, a `Weak` to it), else on the preview. A tool taken up
+  leaves the others: `leave_tools`.
   Compare (C): `FrameView::before`, what the view showed (`on_screen`:
   the render, or the preview) when the first change came (`keep_before`,
   from `App::changed`), drawn left of a split you drag; textures shared,

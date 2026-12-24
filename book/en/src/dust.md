@@ -25,7 +25,8 @@ If something is left, or if detail is taken for dust:
 | detail repaired by mistake | raise **Infrared threshold** | |
 | no repair at all | | `--no-ice` |
 
-Some defects stay: see [what infrared cleaning sees](infrared.md).
+Some defects stay: see [what infrared cleaning sees](infrared.md), and
+[retouch them by hand](retouch.md).
 
 ## Color without infrared: small specks
 
@@ -41,7 +42,7 @@ It is off by default, and does much less than infrared. It removes white
 specks (dark ones on a slide) of 0.15 mm at most, on even areas such as a
 sky or a wall. On our test rolls, it found about one visible speck in four,
 and about 95% of what it removed was real dust. It leaves hairs, scratches
-and dust lying on detail: retouch them in a photo editor. Look at the
+and dust lying on detail: [retouch them by hand](retouch.md). Look at the
 result at 100%.
 
 Where the frame has an infrared pass, that pass does the work and `--dust`
@@ -63,7 +64,8 @@ It looks for small light specks that stand out of an even surrounding.
 > sun against a dark wood, some highlights may be taken for dust. Leave it
 > off for that frame, or raise the strength threshold (`--dust-strength`).
 
-Larger marks are left alone: retouch them in a photo editor.
+Larger marks are left alone: [retouch them by
+hand](retouch.md).
 
 Chromogenic films (Ilford XP2) have no silver: see [Work with black and
 white](black-and-white.md#films-without-silver).

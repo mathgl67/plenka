@@ -42,6 +42,7 @@ De la plus faible à la plus forte :
 Une vue peut régler son rendu : `exposure`, `shoulder`, `preserve-hue`,
 `balance`, `contrast`, `saturation`, `vibrance`, `local`, `clarity`,
 `vignette`, `vignette-size`, `zone` (ses [masques](masks.md)),
+`retouch` (ses [retouches](retouch.md)),
 `grain`, `color-noise`, `deblur`, les options `sharpen`, `crop`, `picture`,
 `ratio`, `angle`, `deskew`, `rotate`, `mirror`, les options `ice` et `dust`,
 `signature` (une de [`signatures.toml`](signatures-file.md), ou `none`). Le reste

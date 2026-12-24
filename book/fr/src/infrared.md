@@ -19,7 +19,7 @@ montre donc les défauts sans l'image. Epson l'appelle Digital ICE.
 - **L'émulsion manquante.** Dans l'image ci-dessus, un éclat de la couche du
   film est parti. L'infrarouge le traverse comme le reste : seul son bord se
   voit. plenka ne peut pas savoir qu'il y a là quelque chose à combler.
-  Recadrez pour l'écarter, ou retouchez-le.
+  Recadrez pour l'écarter, ou [retouchez-le](retouch.md).
 - **Les défauts plus larges que la limite** (0,4 mm par défaut), pour que de
   grandes formes sombres ne soient pas prises pour de la poussière : voir
   [les réglages](dust.md#film-couleur-et-diapositives--linfrarouge).

@@ -27,7 +27,7 @@ S'il reste quelque chose, ou si du détail est pris pour de la poussière :
 | aucune réparation | | `--no-ice` |
 
 Certains défauts restent : voir [ce que voit le nettoyage
-infrarouge](infrared.md).
+infrarouge](infrared.md), et [retouchez-les à la main](retouch.md).
 
 ## Couleur sans infrarouge : les petits points
 
@@ -44,8 +44,8 @@ retirés les points blancs (sombres sur une diapositive) de 0,15 mm au plus,
 sur les zones unies comme un ciel ou un mur. Sur nos rouleaux d'essai,
 environ un point visible sur quatre a été trouvé, et environ 95 % de ce qui
 a été retiré était bien de la poussière. Les poils, les rayures et les
-poussières posées sur du détail restent : retouchez-les dans un logiciel de
-photo. Regardez le résultat à 100 %.
+poussières posées sur du détail restent : [retouchez-les à la
+main](retouch.md). Regardez le résultat à 100 %.
 
 Quand la vue a une passe infrarouge, c'est elle qui fait le travail et
 `--dust` est ignoré.
@@ -68,8 +68,8 @@ plenka cherche de petits points clairs qui se détachent d'un entourage uni.
 > être pris pour des poussières. Désactivez-le pour cette vue, ou relevez
 > le seuil (`--dust-strength`).
 
-Les marques plus grandes sont laissées telles quelles : retouchez-les dans
-un logiciel de photo.
+Les marques plus grandes sont laissées telles quelles : [retouchez-les
+à la main](retouch.md).
 
 Les films chromogènes (Ilford XP2) n'ont pas d'argent : voir [Travailler en
 noir et blanc](black-and-white.md#les-films-sans-argent).

@@ -20,6 +20,14 @@
   burnt in, or lighter; off by default. In the interface, **Vignette** in
   the Tone group.
 
+### Retouching
+
+- Dust, hairs and scratches covered by hand in the frame view: **Retouch**
+  (Q). Click a speck or paint along a hair: a clean place near covers it,
+  which can be moved. **Heal** takes its grain and the tone around the
+  defect, **Clone** copies it. `--retouch` at the command line, `retouch` in
+  `plenka.toml`, for one frame; never on DNG.
+
 ### Export
 
 - A DNG keeps the specks `--dust` removes from the other positives: it is a
