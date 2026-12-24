@@ -1062,7 +1062,8 @@ impl eframe::App for App {
                     ui.add_space(4.0);
                 }
                 let out = egui::ScrollArea::vertical().show(ui, |ui| match self.tab {
-                    Tab::Settings if self.masking() => self.zones_panel(ui),
+                    // Settings that do not read: said by their panel.
+                    Tab::Settings if self.masking() && self.resolved.is_ok() => self.zones_panel(ui),
                     Tab::Settings => self.settings_panel(ui),
                     Tab::Information => self.information_panel(ui),
                     Tab::Export => self.export_panel(ui),

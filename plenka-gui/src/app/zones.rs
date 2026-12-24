@@ -24,6 +24,7 @@ use egui::{Key, Modifiers};
 use plenka_filmscan::frames::Rect;
 use plenka_filmscan::stop::Stop;
 use plenka_filmscan::zone::{simplified, Fit, Place, Shape, Stroke, Zone, MAX_POINTS, MAX_STOPS, MAX_ZONES};
+use plenka_roll::settings::Rotate;
 use std::ops::RangeInclusive;
 
 /// How near a pin or a handle the pointer takes it, points.
@@ -63,7 +64,7 @@ pub(super) enum Kind {
 pub(super) struct Brush {
     /// Its diameter, mm (none yet: a tenth of the picture).
     pub(super) size: Option<f32>,
-    feather: f32,
+    pub(super) feather: f32,
     opacity: f32,
 }
 
@@ -97,11 +98,16 @@ enum Grab {
 /// A mask being drawn or changed on the picture.
 struct Drag {
     index: usize,
-    /// None: a new one, drawn.
-    grab: Option<Grab>,
+    held: Held,
     from: egui::Pos2,
-    /// The mask when the drag began.
-    start: Zone,
+}
+
+/// What a drag changes.
+enum Held {
+    /// A shape being drawn.
+    New(Kind),
+    /// A mask by one of its handles, as it was when the drag began.
+    Mask(Grab, Zone),
 }
 
 /// The tool's state.
@@ -143,12 +149,15 @@ impl ZoneTool {
         self.creating.is_some() || self.painting.is_some()
     }
 
-    pub(super) fn put_down(&mut self) {
-        (self.creating, self.painting) = (None, None);
+    /// Nothing in hand, no gesture under way ([`App::put_zone_down`] for one
+    /// given up).
+    fn put_down(&mut self) {
+        (self.creating, self.painting, self.drag, self.stroke) = (None, None, None, None);
     }
 
     /// Take up `kind`, or put it down (None).
     fn take(&mut self, kind: Option<Kind>) {
+        self.put_down();
         (self.creating, self.painting) = (kind, (kind == Some(Kind::Brush)).then_some(false));
     }
 }
@@ -175,11 +184,11 @@ impl Shown {
         self.place.at((u + 0.5) * self.size.0, (v + 0.5) * self.size.1)
     }
 
-    fn mm(&self, p: egui::Pos2, img: egui::Rect) -> (f64, f64) {
+    pub(super) fn mm(&self, p: egui::Pos2, img: egui::Rect) -> (f64, f64) {
         self.mm_at((((p.x - img.min.x) / img.width()) as f64, ((p.y - img.min.y) / img.height()) as f64))
     }
 
-    fn screen(&self, mm: (f64, f64), img: egui::Rect) -> egui::Pos2 {
+    pub(super) fn screen(&self, mm: (f64, f64), img: egui::Rect) -> egui::Pos2 {
         let m = self.orient.matrix();
         let (x, y) = self.place.pixel(mm);
         let (u, v) = (x / self.size.0 - 0.5, y / self.size.1 - 0.5);
@@ -201,9 +210,34 @@ impl Shown {
 
     /// The way right on the screen: a unit vector on the scan.
     fn right(&self) -> (f64, f64) {
-        let (a, b) = (self.mm_at((0.0, 0.5)), self.mm_at((1.0, 0.5)));
+        self.way((0.0, 0.5), (1.0, 0.5))
+    }
+
+    /// The way down.
+    fn down(&self) -> (f64, f64) {
+        self.way((0.5, 0.0), (0.5, 1.0))
+    }
+
+    fn way(&self, from: (f64, f64), to: (f64, f64)) -> (f64, f64) {
+        let (a, b) = (self.mm_at(from), self.mm_at(to));
         let d = (b.0 - a.0).hypot(b.1 - a.1).max(1e-9);
         ((b.0 - a.0) / d, (b.1 - a.1) / d)
+    }
+
+    /// Mask `z` of the scan placed on the picture as shown: mm right and
+    /// down from its middle.
+    fn lifted(&self, z: &Zone) -> Zone {
+        let (c, r, d) = (self.center(), self.right(), self.down());
+        z.carried(|p| {
+            let (x, y) = (p.0 - c.0, p.1 - c.1);
+            (x * r.0 + y * r.1, x * d.0 + y * d.1)
+        })
+    }
+
+    /// Back on this scan, a mask another picture's [`Shown::lifted`] gave.
+    fn laid(&self, z: &Zone) -> Zone {
+        let (c, r, d) = (self.center(), self.right(), self.down());
+        z.carried(|p| (c.0 + p.0 * r.0 + p.1 * d.0, c.1 + p.0 * r.1 + p.1 * d.1))
     }
 }
 
@@ -247,7 +281,11 @@ fn drawn(kind: Kind, a: egui::Pos2, b: egui::Pos2, shift: bool, shown: &Shown, i
         }
         Kind::Gradient => {
             let b = if click { a + egui::vec2(0.0, side * 0.3) } else if shift { straight(b, a) } else { b };
-            Shape::Gradient { from: shown.mm(a, img), to: shown.mm(b, img) }
+            let (from, to) = (shown.mm(a, img), shown.mm(b, img));
+            // Zoomed far in, a short one would be nothing once written.
+            let (d, len) = ((to.0 - from.0, to.1 - from.1), (to.0 - from.0).hypot(to.1 - from.1));
+            let k = if len < MIN_MM { MIN_MM / len.max(1e-9) } else { 1.0 };
+            Shape::Gradient { from, to: (from.0 + d.0 * k, from.1 + d.1 * k) }
         }
         Kind::Brush => Shape::Brush,
     }
@@ -579,6 +617,19 @@ impl App {
         Some(Shown { place, size: (r.width as f64, r.height as f64), orient })
     }
 
+    /// [`App::shown_of`], turned as the settings and the roll's vote say
+    /// (the preview of a frame out of view may be late).
+    fn as_shown(&self, i: usize) -> Option<Shown> {
+        let n = self.frames.get(i).filter(|f| f.measured.is_some())?.number;
+        let res = self.resolved.as_ref().ok()?;
+        let fa = res.frames.get(&n).unwrap_or(&res.roll);
+        let turned = match fa.rotation(i, n) {
+            Rotate::Angle(a) => a,
+            Rotate::Auto => *self.work.analysis.as_ref()?.rotations.get(self.item_of(i))?,
+        };
+        self.shown_of(i, Orient::new(fa.mirror, turned))
+    }
+
     /// Frame `i`'s masks on the picture, while the tool is at work.
     pub(super) fn zones_shown(&self, i: usize, orient: Orient) -> Option<OnPicture> {
         if !self.masking() {
@@ -607,14 +658,11 @@ impl App {
             let mut zones = on.zones.clone();
             let index = match on.chosen.filter(|_| self.view.zones.creating.is_none()) {
                 Some(k) => k,
-                None if zones.len() < MAX_ZONES => {
+                None if self.room_for_one(&zones) => {
                     zones.push(Zone::new(Shape::Brush));
                     zones.len() - 1
                 }
-                None => {
-                    self.say(tr!("{} masks at most", MAX_ZONES));
-                    return;
-                }
+                None => return,
             };
             // Nothing to erase on an empty one.
             let empty = zones[index].shape == Shape::Brush && !zones[index].invert && zones[index].strokes.is_empty();
@@ -635,7 +683,7 @@ impl App {
         let there: usize = zones[s.index].strokes.iter().map(|t| t.points.len()).sum();
         let full = there + points.len() > MAX_POINTS;
         if !full {
-            zones[s.index].strokes.push(Stroke { erase: s.erase, size, feather: brush.feather as f64, opacity: brush.opacity, points });
+            zones[s.index].strokes.push(Stroke { erase: s.erase, size, feather: round(brush.feather), opacity: brush.opacity, points });
             self.set_zones(i, &zones);
             on.zones = zones;
         }
@@ -677,37 +725,59 @@ impl App {
         ui.set_cursor_icon(egui::CursorIcon::None);
     }
 
-    /// The masks of frame `i` drawn over the picture at `img`, and changed
-    /// through `resp`, the picture's.
-    pub(super) fn edit_zones(&mut self, ui: &egui::Ui, i: usize, mut on: OnPicture, resp: &egui::Response, painter: &egui::Painter, img: egui::Rect) {
+    /// Whether a mask more is allowed over `zones`: else says so, and puts
+    /// the tile down.
+    fn room_for_one(&mut self, zones: &[Zone]) -> bool {
+        let room = zones.len() < MAX_ZONES;
+        if !room {
+            self.view.zones.put_down();
+            self.say(tr!("{} masks at most", MAX_ZONES));
+        }
+        room
+    }
+
+    /// Escape, a tile or the brush in hand: put down. A shape not drawn to
+    /// its end is not kept; a stroke is, as far as it went.
+    pub(super) fn put_zone_down(&mut self) {
+        let new = self.view.zones.drag.take().filter(|d| matches!(d.held, Held::New(_)));
+        self.view.zones.put_down();
+        if let (Some(d), Some(i)) = (new, self.selected) {
+            let mut zones = self.zones_of(i);
+            if d.index < zones.len() {
+                zones.remove(d.index);
+                self.set_zones(i, &zones);
+            }
+            self.view.zones.chosen = None;
+        }
+        self.save();
+    }
+
+    /// The shapes of frame `i` drawn, moved and sized through `resp`, the
+    /// picture's; a click chooses one.
+    fn drag_shapes(&mut self, ui: &egui::Ui, i: usize, on: &mut OnPicture, resp: &egui::Response, img: egui::Rect) {
         let (shift, space, origin) = ui.input(|inp| (inp.modifiers.shift, inp.key_down(Key::Space), inp.pointer.press_origin()));
         let (shown, creating) = (on.shown, self.view.zones.creating);
-        let painting = on.painting;
-        if painting {
-            self.paint_strokes(ui, i, &mut on, resp, img);
-        } else if resp.drag_started_by(egui::PointerButton::Primary)
+        if resp.drag_started_by(egui::PointerButton::Primary)
             && !space
             && let Some(p) = origin
         {
-            let hit = on.hit(p, img);
             if let Some(kind) = creating.filter(|_| img.contains(p)) {
-                // What was changed before is a step of its own.
-                self.save();
-                self.view.zones.drag = Some(Drag { index: on.zones.len(), grab: None, from: p, start: Zone::new(drawn(kind, p, p, false, &shown, img)) });
-            } else if let Some((k, grab)) = hit {
+                if self.room_for_one(&on.zones) {
+                    // What was changed before is a step of its own.
+                    self.save();
+                    self.view.zones.drag = Some(Drag { index: on.zones.len(), held: Held::New(kind), from: p });
+                }
+            } else if let Some((k, grab)) = on.hit(p, img) {
                 self.save();
                 self.view.zones.chosen = Some(k);
-                self.view.zones.drag = Some(Drag { index: k, grab: Some(grab), from: p, start: on.zones[k].clone() });
+                self.view.zones.drag = Some(Drag { index: k, held: Held::Mask(grab, on.zones[k].clone()), from: p });
             }
         }
-        if painting {
-            self.view.zones.drag = None;
-        } else if let Some(d) = &self.view.zones.drag {
+        if let Some(d) = &self.view.zones.drag {
             if let Some(p) = resp.interact_pointer_pos() {
-                let z = match (d.grab, creating) {
-                    (Some(grab), _) => dragged(&d.start, grab, d.from, p, shift, &shown, img),
-                    (None, Some(kind)) => Zone::new(drawn(kind, d.from, p, shift, &shown, img)),
-                    (None, None) => d.start.clone(),
+                let z = match &d.held {
+                    Held::Mask(grab, start) => dragged(start, *grab, d.from, p, shift, &shown, img),
+                    Held::New(kind) => Zone::new(drawn(*kind, d.from, p, shift, &shown, img)),
                 };
                 let k = d.index;
                 match on.zones.get_mut(k) {
@@ -718,19 +788,37 @@ impl App {
                 self.set_zones(i, &on.zones);
             }
             if resp.drag_stopped() || !resp.dragged() {
-                (self.view.zones.drag, self.view.zones.creating) = (None, None);
+                self.view.zones.put_down();
                 self.save();
             }
         } else if resp.clicked()
             && let Some(p) = resp.interact_pointer_pos()
         {
             if let Some(kind) = creating.filter(|_| img.contains(p)) {
-                on.zones.push(Zone::new(drawn(kind, p, p, false, &shown, img)));
-                self.step_zones(i, &on.zones);
-                (self.view.zones.chosen, self.view.zones.creating) = (Some(on.zones.len() - 1), None);
+                if self.room_for_one(&on.zones) {
+                    on.zones.push(Zone::new(drawn(kind, p, p, false, &shown, img)));
+                    self.step_zones(i, &on.zones);
+                    self.view.zones.chosen = Some(on.zones.len() - 1);
+                    self.view.zones.put_down();
+                }
             } else {
                 self.view.zones.chosen = on.hit(p, img).map(|h| h.0);
             }
+        }
+    }
+
+    /// The masks of frame `i` drawn over the picture at `img`, and changed
+    /// through `resp`, the picture's.
+    pub(super) fn edit_zones(&mut self, ui: &egui::Ui, i: usize, mut on: OnPicture, resp: &egui::Response, painter: &egui::Painter, img: egui::Rect) {
+        let space = ui.input(|inp| inp.key_down(Key::Space));
+        let (shown, creating) = (on.shown, self.view.zones.creating);
+        let painting = on.painting;
+        // The panel says them again at each of its passes: hidden, nothing.
+        let (listed, shy) = (self.view.zones.listed.take(), std::mem::take(&mut self.view.zones.sliding));
+        if painting {
+            self.paint_strokes(ui, i, &mut on, resp, img);
+        } else {
+            self.drag_shapes(ui, i, &mut on, resp, img);
         }
         on.chosen = self.view.zones.chosen.filter(|&k| k < on.zones.len());
         let under = resp.hover_pos().and_then(|p| on.hit(p, img));
@@ -746,8 +834,7 @@ impl App {
         }
         // The tint: a mask that changes nothing yet, one whose pin (or row in
         // the list) is under the pointer, or the chosen one when asked.
-        let pointed = under.filter(|u| u.1 == Grab::Move && !held).map(|u| u.0).or(self.view.zones.listed);
-        let shy = self.view.zones.sliding;
+        let pointed = under.filter(|u| u.1 == Grab::Move && !held).map(|u| u.0).or(listed);
         // Under the brush, always: what is painted is seen.
         let shows = if painting { !self.view.zones.bare } else { self.view.zones.tint };
         let tinted = pointed.or(on.chosen.filter(|&k| shows || !on.zones[k].is_set())).filter(|&k| !shy && k < on.zones.len());
@@ -791,7 +878,7 @@ impl App {
         let (proxy, measured, roll) = (f.proxy.as_ref()?, f.measured.as_ref()?, self.work.analysis.as_ref()?);
         let res = self.resolved.as_ref().ok()?;
         let cut = proxy.cut(res.frames.get(&f.number).unwrap_or(&res.roll), roll, measured);
-        Fit::until(area, &cut.planes, cut.img.width as usize, cut.img.height as usize, &cut.place, Stop::NEVER).ok()
+        Fit::until(area, &cut.planes, cut.img.width as usize, cut.img.height as usize, &cut.place, cut.film, Stop::NEVER).ok()
     }
 
     /// Where mask `z` of frame `i` acts, in red over the picture.
@@ -867,23 +954,23 @@ impl App {
     }
 
     /// Ctrl+C in the tool: the chosen mask (all of them if none is) as
-    /// text, placed from the middle of the picture.
+    /// text, placed from the middle of the picture as it is shown.
     pub(super) fn copy_zones(&mut self, ctx: &egui::Context, i: usize) {
         let zones = self.zones_of(i);
         let chosen = self.view.zones.chosen.filter(|&k| k < zones.len());
-        let Some((x, y)) = self.shown_of(i, Orient::default()).map(|s| s.center()).filter(|_| !zones.is_empty()) else {
+        let Some(shown) = self.as_shown(i).filter(|_| !zones.is_empty()) else {
             self.say(tr!("no mask to copy").into());
             return;
         };
-        let texts: Vec<toml::Value> = zones.iter().enumerate().filter(|(k, _)| chosen.is_none_or(|c| c == *k)).map(|(_, z)| toml::Value::String(z.moved_whole((-x, -y)).text())).collect();
+        let texts: Vec<toml::Value> = zones.iter().enumerate().filter(|(k, _)| chosen.is_none_or(|c| c == *k)).map(|(_, z)| toml::Value::String(shown.lifted(z).text())).collect();
         self.say(if texts.len() == 1 { tr!("1 mask copied").into() } else { tr!("{} masks copied", texts.len()) });
         let table: toml::Table = [(COPIED.to_string(), toml::Value::Array(texts))].into_iter().collect();
         ctx.copy_text(toml::to_string(&table).unwrap_or_default());
     }
 
     /// Masks in `text` (as [`App::copy_zones`] gives them) added to the
-    /// selected frames, each placed from the middle of its picture. False if
-    /// the text holds none.
+    /// selected frames, each at the same place of its picture, however it is
+    /// turned. False if the text is not of masks.
     pub(super) fn paste_zones(&mut self, text: &str) -> bool {
         let Some(list) = text.parse::<toml::Table>().ok().and_then(|t| t.get(COPIED)?.as_array().cloned()) else { return false };
         let new: Result<Vec<Zone>, String> = list.iter().take(MAX_ZONES + 1).map(|v| Zone::parse(v.as_str().unwrap_or_default())).collect();
@@ -894,16 +981,20 @@ impl App {
                 return true;
             }
         };
+        if new.is_empty() {
+            self.say(tr!("no mask to paste").into());
+            return true;
+        }
         self.save();
         let all = self.selection();
         let mut done = 0;
         for &i in &all {
             let mut zones = self.zones_of(i);
-            let Some((x, y)) = self.shown_of(i, Orient::default()).map(|s| s.center()) else { continue };
+            let Some(shown) = self.as_shown(i) else { continue };
             if zones.len() + new.len() > MAX_ZONES {
                 continue;
             }
-            zones.extend(new.iter().map(|z| z.moved_whole((x, y))));
+            zones.extend(new.iter().map(|z| shown.laid(z)));
             self.set_zones(i, &zones);
             if self.selected == Some(i) && self.masking() {
                 self.view.zones.chosen = Some(zones.len() - 1);
@@ -1164,6 +1255,41 @@ mod tests {
         }
     }
 
+    /// However near its ends on the screen, a gradient drawn is one that
+    /// reads back.
+    #[test]
+    fn a_tiny_gradient_reads_back() {
+        for (s, _) in all_shown() {
+            // Zoomed far in: 0.0005 mm a point.
+            let img = egui::Rect::from_min_size(egui::pos2(-30_000.0, -20_000.0), egui::vec2(60_000.0, 40_000.0));
+            let a = egui::pos2(100.0, 100.0);
+            for d in [egui::vec2(7.0, 0.0), egui::vec2(-5.0, 6.0)] {
+                let z = Zone::new(drawn(Kind::Gradient, a, a + d, false, &s, img));
+                assert!(Zone::parse(&z.text()).is_ok(), "{}", z.text());
+            }
+        }
+    }
+
+    /// Lifted from one picture and laid on another, a mask is at the same
+    /// place of what is shown, whatever way each is turned.
+    #[test]
+    fn a_mask_from_a_picture_to_another() {
+        let all = all_shown();
+        let (from, img) = &all[0];
+        let a = img.center() + egui::vec2(-120.0, -90.0);
+        let circle = Zone::new(drawn(Kind::Circle, a, a + egui::vec2(60.0, 25.0), false, from, *img));
+        let sky = Zone::new(drawn(Kind::Gradient, a, a + egui::vec2(0.0, 70.0), false, from, *img));
+        for (to, there) in &all {
+            let c = to.laid(&from.lifted(&circle));
+            let at = there.center() + egui::vec2(-120.0, -90.0);
+            assert!(to.screen(pin(&c).unwrap(), *there).distance(at) < 0.1, "{to:?}");
+            let wide = handles(&c, to, *there).into_iter().filter(|h| matches!(h.0, Grab::Radius(_))).map(|h| (h.1 - at).abs());
+            assert!(wide.clone().any(|d| (d - egui::vec2(60.0, 0.0)).length() < 0.1) && wide.clone().any(|d| (d - egui::vec2(0.0, 25.0)).length() < 0.1), "{to:?}");
+            let Shape::Gradient { from: whole, to: gone } = to.laid(&from.lifted(&sky)).shape else { panic!() };
+            assert!(to.screen(whole, *there).distance(at) < 0.1 && to.screen(gone, *there).distance(at + egui::vec2(0.0, 70.0)) < 0.1, "{to:?}");
+        }
+    }
+
     #[test]
     fn handles_change_what_they_hold() {
         for (s, img) in all_shown() {
@@ -1179,8 +1305,15 @@ mod tests {
                     let Shape::Circle { radii: r, center: c, .. } = dragged(&z, grab, at, a + (at - a) * 2.0, false, &s, img).shape else { panic!() };
                     let want = if k == 0 { (radii.0 * 2.0, radii.1) } else { (radii.0, radii.1 * 2.0) };
                     assert!(close(r, want) && close(c, center), "{grab:?}: {r:?} for {want:?}");
+                    // Shift: a perfect circle.
+                    let Shape::Circle { radii: r, .. } = dragged(&z, grab, at, a + (at - a) * 2.0, true, &s, img).shape else { panic!() };
+                    let one = if k == 0 { want.0 } else { want.1 };
+                    assert!(close(r, (one, one)), "{grab:?}: {r:?}");
                 }
                 if grab == Grab::Turn {
+                    // Shift: by 15 degrees.
+                    let Shape::Circle { angle, .. } = dragged(&z, grab, at, at + egui::vec2(31.0, 17.0), true, &s, img).shape else { panic!() };
+                    assert!((angle / 15.0 - (angle / 15.0).round()).abs() < 1e-6, "{angle}");
                     // A quarter turn: its handle goes with the pointer.
                     let to = a + (at - a).rot90();
                     let turned = dragged(&z, grab, at, to, false, &s, img);

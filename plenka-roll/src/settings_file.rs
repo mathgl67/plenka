@@ -97,6 +97,18 @@ pub const PER_FRAME: &[&str] = &[
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Layer(BTreeMap<String, Option<Vec<String>>>);
 
+/// clap's message `line`, the value it quotes cut short (a mask's strokes
+/// may be 20 000 places): the reason follows it.
+fn shortened(line: &str) -> String {
+    match (line.find('\''), line.rfind("' for '")) {
+        (Some(a), Some(b)) if b > a + 1 && line[a + 1..b].chars().count() > 80 => {
+            let start: String = line[a + 1..b].chars().take(60).collect();
+            format!("{}'{start}…{}", &line[..a], &line[b..])
+        }
+        _ => line.to_string(),
+    }
+}
+
 impl Layer {
     /// Whether the option `long` (its long name) is set here.
     pub fn has(&self, long: &str) -> bool {
@@ -198,7 +210,7 @@ impl Layer {
         let m = command().try_get_matches_from(tokens).map_err(|e| {
             let text = e.to_string();
             let first = text.lines().next().unwrap_or_default().trim_start_matches("error: ");
-            anyhow::anyhow!("{place}: {first}")
+            anyhow::anyhow!("{place}: {}", shortened(first))
         })?;
         let args = ConvertArgs::from_arg_matches(&m)?;
         if args.zone.len() > plenka_filmscan::zone::MAX_ZONES {
@@ -555,6 +567,10 @@ exposure = 1.2   # the sky
         for bad in ["zone = \"circle:1,1\"", "zone = [1]", "zone = true"] {
             assert!(SettingsFile::parse(bad, "f").is_err(), "{bad}");
         }
+        // A long one is refused in few words, its reason among them.
+        let long = format!("zone = \"brush;exposure=9;paint=1,0,1:{}\"", "1,1 ".repeat(5000));
+        let e = SettingsFile::parse(&long, "f").err().unwrap().to_string();
+        assert!(e.len() < 300 && e.contains("exposure: expected a number"), "{e}");
         let many = format!("[frames.1]\nzone = [{}]", "\"brush\",".repeat(plenka_filmscan::zone::MAX_ZONES + 1));
         assert!(SettingsFile::parse(&many, "f").err().unwrap().to_string().contains("masks"));
     }

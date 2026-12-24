@@ -174,7 +174,8 @@ pub fn unsharp_until(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, amou
             let d = l - s;
             // Spare the smallest detail: none under t, all above 2t.
             let keep = if t > 0.0 { ((d.abs() - t) / t).clamp(0.0, 1.0) } else { 1.0 };
-            amount.at(i) * d * keep
+            // Below 0 (a mask that takes away more than there is): none.
+            amount.at(i).max(0.0) * d * keep
         })
         .collect();
     for p in planes.iter_mut() {

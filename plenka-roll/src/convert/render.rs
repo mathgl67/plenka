@@ -367,6 +367,7 @@ struct Steps<'a> {
     zones: Vec<Mask>,
     details: Vec<Mask>,
     place: Place,
+    film: f64,
     /// Specks are removed.
     dust: bool,
     /// Each step's key: the one before, and what the step reads.
@@ -401,6 +402,7 @@ impl<'a> Steps<'a> {
             zones,
             details,
             place: frame.place,
+            film: frame.film,
             // Color: where no infrared pass cleaned the scan.
             dust: a.dust && if channels == 1 { a.film == RollFilm::Negative } else { !frame.cleaned },
             keys: [0; 4],
@@ -442,18 +444,18 @@ impl<'a> Steps<'a> {
     /// The weights of the masks that follow the edges, from the scan's
     /// `planes` unless the cache has them.
     fn fit(&mut self, planes: &[Vec<f32>], source: u64, cache: &mut StageCache) -> Result<()> {
-        let (w, h, place, r) = (self.w, self.h, self.place, self.r);
+        let (w, h, place, film, r) = (self.w, self.h, self.place, self.film, self.r);
         let mut used = Vec::new();
         for m in self.zones.iter_mut().chain(&mut self.details).filter(|m| m.zone.follow) {
             let area = m.zone.area();
-            let key = key_of(&[&source, &w, &h, &place, &area]);
+            let key = key_of(&[&source, &w, &h, &place, &film, &area]);
             let kept = used.iter().chain(&cache.fits).find(|f: &&(u64, _)| f.0 == key).map(|f| f.1.clone());
             let fit = match kept {
                 Some(f) => f,
                 None => {
                     check(r)?;
                     let _t = perf::stage("follow", w * h);
-                    std::sync::Arc::new(unless_stopped(Fit::until(&area, planes, w, h, &place, stop_of(r)))?)
+                    std::sync::Arc::new(unless_stopped(Fit::until(&area, planes, w, h, &place, film, stop_of(r)))?)
                 }
             };
             used.push((key, fit.clone()));

@@ -58,8 +58,9 @@ il change déjà quelque chose : <kbd>O</kbd> retire le rouge pour juger l'effet
 et il se cache pendant qu'un curseur bouge.
 
 **Pinceau mm**, **Bord doux** et **Opacité** valent pour les traits suivants ;
-ceux déjà peints restent comme ils sont. Repasser sur un trait ne le renforce
-pas.
+ceux déjà peints restent comme ils sont. Repasser sur un trait, pour
+peindre ou pour gommer, ne le renforce pas : gommer à 0.5 laisse au plus la
+moitié de l'effet, une fois ou dix.
 
 ## Suivre les contours
 

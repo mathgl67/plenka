@@ -64,10 +64,10 @@ const MIN_FEATHER: f64 = 0.01;
 /// Rows worked out together: the strokes far from them are left out once.
 const BAND: usize = 32;
 /// A mask that follows the edges is worked out on the picture reduced by a
-/// whole number, to this long edge at most: a preview and the full size see
+/// whole number, as the whole scan would be to this long edge at most: a preview and the full size see
 /// the same edges, the grain averaged out.
 const FIT_EDGE: usize = 2048;
-/// How far it looks for an edge, as a share of the picture's long edge.
+/// How far it looks for an edge, as a share of the scan's long edge.
 const FIT_REACH: f64 = 1.0 / 60.0;
 /// The densities taken as one surface (their standard deviation, squared).
 const FIT_EPS: f32 = 0.06 * 0.06;
@@ -202,6 +202,28 @@ impl Zone {
         z
     }
 
+    /// The mask with its places, strokes included, carried by `to`: a way
+    /// from one picture to another that keeps lengths (moved, turned,
+    /// mirrored).
+    pub fn carried(&self, to: impl Fn((f64, f64)) -> (f64, f64)) -> Zone {
+        let mut z = self.clone();
+        match &mut z.shape {
+            Shape::Brush => {}
+            Shape::Gradient { from, to: end } => (*from, *end) = (to(*from), to(*end)),
+            Shape::Circle { center, angle, .. } => {
+                let (s, c) = angle.to_radians().sin_cos();
+                let (at, along) = (to(*center), to((center.0 + c, center.1 + s)));
+                *center = at;
+                // Half a turn on, an ellipse is the same.
+                let turned = (along.1 - at.1).atan2(along.0 - at.0).to_degrees().rem_euclid(180.0);
+                *angle = if turned > 90.0 { turned - 180.0 } else { turned };
+            }
+        }
+        z.strokes.iter_mut().flat_map(|s| &mut s.points).for_each(|p| *p = to(*p));
+        // Within what a text may say.
+        z.moved_whole((0.0, 0.0))
+    }
+
     /// Parse `SHAPE;SETTING=VALUE;…` ([`Zone::text`] writes it back):
     ///
     /// - `gradient:x0,y0,x1,y1`, `circle:x,y,rx,ry[,angle]` or `brush`, mm;
@@ -332,9 +354,11 @@ pub struct Fit {
 
 impl Fit {
     /// Of `zone` on a scan's linear `planes` (`w` x `h`), at `place`. The
-    /// scan, not the positive: no setting moves the mask.
-    pub fn until(zone: &Zone, planes: &[Vec<f32>], w: usize, h: usize, place: &Place, stop: Stop) -> Result<Fit, Stopped> {
-        let by = w.max(h).div_ceil(FIT_EDGE).max(1);
+    /// scan, not the positive: no setting moves the mask. `film`, the whole
+    /// scan's long edge in mm: a crop does not move it either.
+    pub fn until(zone: &Zone, planes: &[Vec<f32>], w: usize, h: usize, place: &Place, film: f64, stop: Stop) -> Result<Fit, Stopped> {
+        let long = film / place.dx.0.hypot(place.dx.1);
+        let by = ((long / FIT_EDGE as f64).ceil() as usize).max(1);
         let small: Vec<(Vec<f32>, usize, usize)> = planes.iter().map(|p| crate::tone::reduce(p, w, h, by)).collect();
         stop.check()?;
         let (rw, rh) = (w.div_ceil(by), h.div_ceil(by));
@@ -344,7 +368,7 @@ impl Fit {
         let n = small.len().max(1) as f32;
         let guide: Vec<f32> = (0..rw * rh).into_par_iter().map(|i| small.iter().map(|p| p.0[i].max(1e-4).log10()).sum::<f32>() / n).collect();
         let drawn = zone.weights(&place, Rect { x: 0, y: 0, width: rw, height: rh });
-        let reach = ((rw.max(rh) as f64 * FIT_REACH).round() as usize).max(1);
+        let reach = ((long / k * FIT_REACH).round() as usize).max(1);
         let mut weights = crate::filter::guided_until(&guide, &drawn, rw, rh, reach, FIT_EPS, stop)?;
         weights.par_iter_mut().for_each(|v| *v = v.clamp(0.0, 1.0));
         Ok(Fit { w: rw, h: rh, by, place, weights })
@@ -696,7 +720,9 @@ versions! {
         if erase {
             for (o, d2) in out.iter_mut().zip(d2) {
                 let t = ((d2.sqrt() - hard) * k).clamp(0.0, 1.0);
-                *o *= 1.0 - opacity * (1.0 - t * t * (3.0 - 2.0 * t));
+                // The mirror of painting: once or twice, the same.
+                let a = 1.0 - opacity * (1.0 - t * t * (3.0 - 2.0 * t));
+                *o = if a < *o { a } else { *o };
             }
         } else {
             for (o, d2) in out.iter_mut().zip(d2) {
@@ -943,6 +969,14 @@ mod tests {
         let b = of("brush;paint=2,0,1:3,3 9,3 9,9;paint=2,0,0.5:16,6");
         assert_eq!((at(&b, 6.0, 3.0), at(&b, 9.0, 7.0), at(&b, 6.0, 5.0), at(&b, 16.0, 6.0)), (1.0, 1.0, 0.0, 0.5));
         assert_eq!(b, of("brush;paint=2,0,1:3,3 9,3 9,9;paint=2,0,1:3,3 9,3 9,9;paint=2,0,0.5:16,6"));
+        // Nor erased twice.
+        let e = of("circle:10,6,6,4;erase=2,0,0.6:10,6;erase=2,0,0.6:10,6");
+        assert_eq!(e, of("circle:10,6,6,4;erase=2,0,0.6:10,6"));
+        assert!((at(&e, 10.0, 6.0) - 0.4).abs() < 1e-6);
+        // Turned over, the exact opposite, where soft edges cross too.
+        let z = Zone::parse("brush;paint=4,1,0.8:3,3 9,3;paint=4,1,1:6,1 6,9;erase=3,1,0.7:6,5").unwrap();
+        let (v, o) = (z.weights(&place, whole(w, h)), z.turned_over().weights(&place, whole(w, h)));
+        assert!(v.iter().zip(&o).all(|(a, b)| (a + b - 1.0).abs() < 1e-6));
         // Erased from a gradient, inverted or not.
         for (s, elsewhere) in [("gradient:0,20,0,30;erase=2,0,1:5,5", 1.0), ("gradient:0,-9,0,-8;invert;erase=2,0,1:5,5", 1.0)] {
             assert_eq!((at(&of(s), 5.0, 5.0), at(&of(s), 9.0, 5.0)), (0.0, elsewhere), "{s}");
@@ -1088,7 +1122,7 @@ mod tests {
         let z = Zone::parse("brush;follow;paint=7,0.3,1:12.6,1 17,23").unwrap();
         let (w, h) = (3600, 2400);
         let (place, p) = of(w, h);
-        let fit = Fit::until(&z, std::slice::from_ref(&p), w, h, &place, Stop::NEVER).unwrap();
+        let fit = Fit::until(&z, std::slice::from_ref(&p), w, h, &place, 36.0, Stop::NEVER).unwrap();
         let laid = Laid { zone: &z, fit: Some(&fit) };
         let all = laid.weights(&place, whole(w, h));
         let drawn = z.weights(&place, whole(w, h));
@@ -1104,14 +1138,44 @@ mod tests {
         // A preview's.
         let (sw, sh) = (900, 600);
         let (sp, small) = of(sw, sh);
-        let preview = Fit::until(&z, &[small], sw, sh, &sp, Stop::NEVER).unwrap();
+        let preview = Fit::until(&z, &[small], sw, sh, &sp, 36.0, Stop::NEVER).unwrap();
         let got = Laid { zone: &z, fit: Some(&preview) }.weights(&sp, whole(sw, sh));
         let off = (0..sw * sh).map(|i| (got[i] - all[(i / sw * 4 + 2) * w + i % sw * 4 + 2]).abs()).collect::<Vec<_>>();
         assert!(off.iter().sum::<f32>() / (off.len() as f32) < 0.005 && crate::filter::percentile(&off, 0.99) < 0.12, "{} {}", off.iter().sum::<f32>() / off.len() as f32, crate::filter::percentile(&off, 0.99));
+        // Cut to a part of the film, the mask is the same there.
+        let cut = Rect { x: 1000, y: 300, width: 1500, height: 1700 };
+        let fit = Fit::until(&z, &[crate::crop::crop_plane(&p, w, cut)], 1500, 1700, &place.cut((w, h), (1000, 300), 0.0), 36.0, Stop::NEVER).unwrap();
+        let inner = Rect { x: 200, y: 200, width: 1100, height: 1300 };
+        let got_cut = Laid { zone: &z, fit: Some(&fit) }.weights(&place, inner);
+        let want = crate::crop::crop_plane(&all, w, Rect { x: 1200, y: 500, width: 1100, height: 1300 });
+        let most = got_cut.iter().zip(&want).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+        assert!(most < 0.03, "{most}");
         // On the screen, turned half around.
         let turned = Place { origin: sp.at(sw as f64, sh as f64), dx: (-sp.dx.0, 0.0), dy: (0.0, -sp.dy.1) };
         let seen = preview.seen(&turned, sw, sh);
         assert!(seen.iter().rev().zip(&got).all(|(a, b)| (a - b).abs() < 1e-4));
+    }
+
+    /// Turned a quarter and mirrored, a mask covers what it covered.
+    #[test]
+    fn a_mask_carried() {
+        let place = Place::of_scan((200, 200), 254.0, (200, 200));
+        for s in ["circle:8,6,5,2,30;feather=0.4", "gradient:3,4,9,12", "brush;paint=2,0.5,1:2,3 12,5 9,15"] {
+            let z = Zone::parse(s).unwrap();
+            let was = z.weights(&place, whole(200, 200));
+            // (x, y) to (20 - y, x), then mirrored too.
+            for (mirror, there) in [(false, z.carried(|p| (20.0 - p.1, p.0))), (true, z.carried(|p| (p.1, p.0)))] {
+                let now = there.weights(&place, whole(200, 200));
+                for (i, was) in was.iter().enumerate() {
+                    let (x, y) = (i % 200, i / 200);
+                    let to = x * 200 + if mirror { y } else { 199 - y };
+                    assert!((was - now[to]).abs() < 1e-3, "{s} at {x},{y}");
+                }
+            }
+        }
+        // Not carried, the same text.
+        let z = Zone::parse("circle:8,6,5,2,30").unwrap();
+        assert_eq!(z.carried(|p| p).text(), z.text());
     }
 
     /// The grain and the sharpening of the masks, over the frame's.

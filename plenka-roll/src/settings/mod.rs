@@ -470,8 +470,9 @@ pub struct ConvertArgs {
     /// gradient:x0,y0,x1,y1 (whole at the first place, nothing at the
     /// second), circle:x,y,rx,ry[,angle] or brush. The settings: exposure
     /// (stops, -3 to 3), contrast, clarity, saturation (-1 to 1), balance
-    /// (r,g,b in stops), amount (0 to 1), feather (a circle's edge, 0 to 1),
-    /// invert, off, and brush strokes: paint= or erase=
+    /// (r,g,b in stops), grain and sharpen (-1 to 1, added to --grain and
+    /// --sharpen), amount (0 to 1), feather (a circle's edge, 0 to 1),
+    /// invert, follow (stop at the picture's edges), off, and brush strokes: paint= or erase=
     /// SIZE,FEATHER,OPACITY:x,y x,y … Best set for one frame, in
     /// plenka.toml. Not on DNG
     #[arg(long, hide_short_help = true, value_name = "MASK", value_parser = parse_zone, help_heading = "Tone")]

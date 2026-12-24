@@ -378,7 +378,7 @@ impl App {
             } else if escape && self.view.cropping && !self.view.look.scan {
                 self.view.cropping = false;
             } else if escape && self.masking() && self.view.zones.busy() {
-                self.view.zones.put_down();
+                self.put_zone_down();
             } else if escape && self.masking() {
                 self.open_masks(false);
             } else if ui.button(tr!("Light table")).on_hover_text(tr!("Back to the light table (Escape)")).clicked() || escape {
@@ -840,6 +840,9 @@ impl App {
         // The picture's own size, whatever render shows it: it stays still
         // when one replaces another.
         let size = now.span.full;
+        let zones = self.zones_shown(i, now.orient);
+        // Dots painted quickly are not a double click.
+        self.view.look.zoom.keep_clicks = zones.as_ref().is_some_and(|z| z.painting());
         if self.view.cropping {
             let paint = |painter: &egui::Painter, img: egui::Rect, scale: f32, turn: f32| paint_detail(painter, &now, now.orient, img.center(), scale, ppp, turn);
             let (area, scale) = self.crop_canvas(ui, i, (now.orient, false), size, scale_to, &paint);
@@ -855,11 +858,8 @@ impl App {
             seen.min.x + split * seen.width()
         };
         let split = self.view.split;
-        let zones = self.zones_shown(i, now.orient);
         let on_split = |p: egui::Pos2, img: egui::Rect| before.is_some() && (p.x - split_x(img, split)).abs() <= SPLIT_GRAB;
         let grabs = |p: egui::Pos2, img: egui::Rect, _| on_split(p, img) || zones.as_ref().is_some_and(|z| z.grabs(p, img));
-        // Dots painted quickly are not a double click.
-        self.view.look.zoom.keep_clicks = zones.as_ref().is_some_and(|z| z.painting());
         let (area, img, scale, resp) = canvas(ui, &mut self.view.look.zoom, size, scale_to, (ui.visuals().panel_fill, Some(self.backdrop.color())), &grabs);
         self.view.zoom_px = scale * ppp;
         #[cfg(test)]

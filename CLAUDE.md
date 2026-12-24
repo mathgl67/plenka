@@ -239,7 +239,8 @@ Five crates (Cargo workspace):
   (`Steps::strongest`) says the grain profile and a part's margins.
   `follow`: `Fit`, the weights through a guided filter by the scan's densities
   (never the positive: no setting moves the mask), at `FIT_EDGE` at most
-  whatever the render's size, kept in the `StageCache`; `Laid` is a mask with
+  whatever the render's size, its reach a share of the whole scan
+  (`Loaded::film`: a crop does not move it), kept in the `StageCache`; `Laid` is a mask with
   its `Fit`. Preview and full size agree within 0.04 (the ignored
   `following_the_edges_on_a_real_scan`).
 - **`curve`:** `--curve x:y,…` (`Curve`, monotone cubic through the
@@ -672,9 +673,11 @@ a library (the GUI is to use it too).
   `dragged` are pure. The tint (`paint_tint`) is `Zone::weights` in a texture,
   made again only when the area changes. Always the active frame's `zone`
   (`set_zones`), a `save()` around each gesture: a step for undo. Copied as
-  `masks = […]`, placed from the picture's center.
+  `masks = […]`, placed from the picture's center as it is shown
+  (`Shown::lifted`, `laid`: a frame turned otherwise has it at the same place).
   The brush (`painting`, `paint_strokes`): in hand until Escape, on the chosen
-  mask or a new one; the path simplified (`zone::simplified`), refused past
+  mask or a new one; Escape goes through `put_zone_down` (a shape under way is
+  dropped, a stroke kept), `put_down` ends every gesture; the path simplified (`zone::simplified`), refused past
   `MAX_POINTS` (the settings would no longer parse); `Zoom::keep_clicks`: no
   double-click zoom meanwhile; the area tinted while in hand (O: `bare`).
   A render is drawn over its `work::Span` (what it covers of the picture, from

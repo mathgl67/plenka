@@ -122,7 +122,7 @@ fn shots() {
     settle(&mut h);
     shot(&mut h, "masks-brush");
     // The same, stopped at the picture's edges.
-    h.state_mut().view.zones.put_down();
+    h.state_mut().put_zone_down();
     h.state_mut().view.zones.tint = true;
     h.get_by_label("Grain and sharpness").click();
     h.run_steps(3);

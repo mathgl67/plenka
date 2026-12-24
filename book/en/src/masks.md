@@ -56,8 +56,9 @@ changes something: <kbd>O</kbd> takes the red away to judge the effect, and it
 hides while a slider moves.
 
 **Brush mm**, **Brush edge** and **Brush opacity** are for the next strokes;
-those already painted stay as they are. Going over a stroke again does not
-make it stronger.
+those already painted stay as they are. Going over a stroke again, to paint or
+to erase, does not make it stronger: erasing at 0.5 leaves half of the effect
+at most, once or ten times.
 
 ## Follow the edges
 

@@ -29,14 +29,14 @@ pub(super) struct PerfWindow {
 /// has its own color of [`PALETTE`], the same from one bar to the next.
 const STAGES: &[&[&str]] = &[
     &["read", "read-ir", "planes", "ice-detect", "ice-repair", "focus", "deskew", "straighten", "borders", "crop", "collect", "sides", "proxy", "reduce", "analysis"],
-    &["deblur", "tone", "scene", "local", "clarity", "color", "vignette", "zones", "linear", "dust", "grain", "sharpen", "orient", "rgb", "levels"],
+    &["deblur", "tone", "scene", "local", "clarity", "color", "vignette", "follow", "zones", "linear", "dust", "grain", "sharpen", "orient", "rgb", "levels"],
     &["upload", "write-tiff", "write-jpeg", "write-dng"],
     // A change's latency, until on the screen.
     &["previews", "view", "view-full"],
 ];
 
 /// Colors told apart on both themes (Tableau's 20, the strong ones first).
-const PALETTE: [[u8; 3]; 15] = [
+const PALETTE: [[u8; 3]; 16] = [
     [78, 121, 167],
     [242, 142, 43],
     [225, 87, 89],
@@ -52,6 +52,7 @@ const PALETTE: [[u8; 3]; 15] = [
     [212, 166, 200],
     [182, 153, 45],
     [134, 188, 182],
+    [211, 114, 149],
 ];
 
 /// A stage's place in the work, for sorting.

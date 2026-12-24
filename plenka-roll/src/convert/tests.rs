@@ -1417,6 +1417,7 @@ fn a_preview_cut_to_the_picture() {
         skew: None,
         focus: None,
         place: plenka_filmscan::zone::Place::of_scan((w, h), 2400.0, (w, h)),
+        film: w.max(h) as f64 * 25.4 / 2400.0,
     };
     let proxy = Proxy::new(&loaded, 100);
     let whole = proxy.whole();
@@ -1985,7 +1986,7 @@ fn following_the_edges_on_a_real_scan() {
     let of = |l: &Loaded| {
         let (w, h) = (l.img.width as usize, l.img.height as usize);
         let t = std::time::Instant::now();
-        let fit = Fit::until(&z, &l.planes, w, h, &l.place, Stop::NEVER).unwrap();
+        let fit = Fit::until(&z, &l.planes, w, h, &l.place, l.film, Stop::NEVER).unwrap();
         println!("{w} x {h}: {} ms", t.elapsed().as_millis());
         fit
     };
@@ -2000,5 +2001,42 @@ fn following_the_edges_on_a_real_scan() {
         off.sort_by(f32::total_cmp);
         let at = |q: f64| off[((off.len() - 1) as f64 * q) as usize];
         println!("{sw} x {sh}: off by {:.4} in the middle, {:.3} at 99 %, {:.3} at 99.9 %", at(0.5), at(0.99), at(0.999));
+    }
+}
+
+/// What a mask over the whole picture does to the grain and the sharpness is
+/// what the frame's own setting would: added to it, taken from it, never
+/// under none.
+#[test]
+fn a_masks_grain_and_sharpness_are_the_frames() {
+    let d = tmp_dir("mask-detail");
+    let (w, h) = (160u32, 110u32);
+    for channels in [3, 1] {
+        let path = d.join(format!("{channels}.tiff"));
+        let mut img = image16(w, h, channels, |x, y, c| negative(x, y, c, w, ((x * 7919 + y * 104_729 + c as u32 * 31) % 97) as f32 * 0.0015));
+        img.resolution = 2400;
+        save(&img, &path);
+        let f = RollFrame { input: path, ir: None, outputs: Vec::new(), mask: None, args: None };
+        let base = args(&[]);
+        let m = measure_frame(&f, &base, &Stderr).unwrap();
+        let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &base, &Stderr).unwrap();
+        let of = |flags: &[&str]| {
+            let a = args(flags);
+            let loaded = load_frame(&f, &a, None, Some(&m.known()), roll.picture(&m), &Stderr).unwrap();
+            render(loaded, &Rendering { an: roll.of_frame(0), rotation: 0, need: Need::DISPLAY, a: &a, number: 1 }, &Stderr).unwrap().planes.unwrap()
+        };
+        let all = |set: &str| format!("brush;invert;{set}");
+        for (frame, mask, same) in [
+            (["--sharpen", "0.5", "--grain", "0"], "sharpen=-1", ["--sharpen", "0", "--grain", "0"]),
+            (["--sharpen", "0", "--grain", "0"], "sharpen=0.5", ["--sharpen", "0.5", "--grain", "0"]),
+            (["--sharpen", "1", "--grain", "0"], "sharpen=-1;amount=0.5", ["--sharpen", "0.5", "--grain", "0"]),
+            (["--sharpen", "0", "--grain", "0.25"], "grain=0.5", ["--sharpen", "0", "--grain", "0.75"]),
+            (["--sharpen", "0", "--grain", "0.5"], "grain=-1", ["--sharpen", "0", "--grain", "0"]),
+        ] {
+            let (got, want) = (of(&[&frame[..], &["--zone", &all(mask)]].concat()), of(&same));
+            let off = got.iter().flatten().zip(want.iter().flatten()).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+            assert!(off < 1e-5, "{channels} channels, {frame:?} {mask}: {off}");
+            assert!(of(&frame) != want, "{mask} changes something");
+        }
     }
 }

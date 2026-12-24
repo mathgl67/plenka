@@ -173,10 +173,56 @@ fn masks_copied_to_other_frames() {
     // Its middle: 1 + 2.17 / 2 for 3.175 / 2.
     assert!((b.0 .0 - a.0 .0 - (2.085 - 1.5875)).abs() < 0.03 && (b.0 .1 - a.0 .1).abs() < 0.03 && a.1 == b.1, "{a:?} {b:?}");
     assert!(!h.state().frame_settings_text(1).contains("zone"));
+    // An empty list too: nothing changes.
+    let had = own(&h, 2).len();
+    assert!(h.state_mut().paste_zones("masks = []") && own(&h, 2).len() == had);
     // Nonsense is refused.
     let n = own(&h, 2).len();
     assert!(h.state_mut().paste_zones("masks = [\"circle:1\"]") && !h.state_mut().paste_zones("contrast = 0.1"));
     assert_eq!(own(&h, 2).len(), n);
+    settle(&mut h);
+}
+
+/// Pasted on frames turned another way, a mask is where it was seen.
+#[test]
+fn a_mask_pasted_on_a_turned_frame() {
+    let (_d, mut h) = masking("mask-turned");
+    let c = middle(&h);
+    for (key, value) in [("rotate", toml::Value::from("90")), ("mirror", true.into())] {
+        h.state_mut().set(Some(3), key, Some(value));
+        h.state_mut().setting_changed(key, Some(2));
+    }
+    settle(&mut h);
+    // Towards the top left of the picture shown.
+    h.get_by_label("Circle").click();
+    h.run_steps(2);
+    drag(&mut h, c + egui::vec2(-80.0, -120.0), c + egui::vec2(-40.0, -100.0));
+    let text = {
+        h.event(egui::Event::Copy);
+        h.run_steps(1);
+        h.output().platform_output.commands.iter().find_map(|c| if let egui::OutputCommand::CopyText(t) = c { Some(t.clone()) } else { None }).unwrap()
+    };
+    h.state_mut().click(2, crate::app::selection::Click::Toggle);
+    h.event(egui::Event::Paste(text));
+    h.run_steps(2);
+    // Its render, once in view: turned, unlike the other's.
+    h.state_mut().select(2);
+    settle(&mut h);
+    let turned = h.state().view.detail.as_ref().unwrap().orient;
+    assert_eq!(turned, crate::work::Orient::new(true, 90));
+    // From the middle of each, as it is seen, in mm.
+    let seen = |i: usize, z: &Zone| {
+        let a = h.state();
+        let s = a.shown_of(i, if i == 2 { turned } else { Default::default() }).unwrap();
+        let img = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(1.0));
+        let place = s.screen(circle(z).0, img);
+        // As fractions of the picture, by its size in mm.
+        let far = |q: egui::Pos2| { let (p, o) = (s.mm(q, img), s.mm(img.min, img)); (p.0 - o.0).hypot(p.1 - o.1) };
+        let side = (far(egui::pos2(1.0, 0.0)), far(egui::pos2(0.0, 1.0)));
+        ((place.x as f64 - 0.5) * side.0, (place.y as f64 - 0.5) * side.1)
+    };
+    let (a, b) = (seen(1, &own(&h, 2)[0]), seen(2, &own(&h, 3)[0]));
+    assert!(a.0 < -0.1 && a.1 < -0.1 && (a.0 - b.0).abs() < 0.03 && (a.1 - b.1).abs() < 0.03, "{a:?} {b:?}");
     settle(&mut h);
 }
 
@@ -417,5 +463,152 @@ fn a_mask_follows_the_edges_from_the_panel() {
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
     h.run_steps(2);
     assert!(!own(&h, 2)[0].follow && own(&h, 2)[0].grain == 0.5);
+    settle(&mut h);
+}
+
+fn main_button(pos: egui::Pos2, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }
+}
+
+/// Pressed at `a`, moved to `b`, Escape before the button is released.
+fn escaped(h: &mut Harness<'_, App>, a: egui::Pos2, b: egui::Pos2) {
+    h.event(egui::Event::PointerMoved(a));
+    h.event(main_button(a, true));
+    h.run_steps(1);
+    h.event(egui::Event::PointerMoved(b));
+    h.run_steps(2);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    h.event(egui::Event::PointerMoved(b + egui::vec2(10.0, 10.0)));
+    h.run_steps(1);
+    h.event(main_button(b + egui::vec2(10.0, 10.0), false));
+    h.run_steps(3);
+}
+
+/// Escape during a stroke puts the brush down, the stroke kept as far as it
+/// went; taken up again, the brush does not bring back the masks of then.
+#[test]
+fn escape_during_a_stroke() {
+    let (_d, mut h) = masking("mask-escape-stroke");
+    let c = middle(&h);
+    h.get_by_role_and_label(Role::Button, "Brush").click();
+    h.run_steps(2);
+    escaped(&mut h, c, c + egui::vec2(60.0, 0.0));
+    let kept = own(&h, 2);
+    assert!(h.state().masking() && h.state().view.zones.painting.is_none() && kept.len() == 1 && kept[0].strokes.len() == 1);
+    // Something else changed meanwhile.
+    h.state_mut().set(Some(2), "zone", Some(toml::Value::Array(vec!["circle:1,1,0.3,0.3;exposure=1".into()])));
+    h.state_mut().changed(Some(1));
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "Brush").click();
+    h.run_steps(3);
+    let now = own(&h, 2);
+    assert!(now.len() == 1 && now[0].exposure == 1.0, "{now:?}");
+    settle(&mut h);
+}
+
+/// Escape while a shape is drawn: it is not kept, those there are.
+#[test]
+fn escape_while_drawing() {
+    let (_d, mut h) = masking("mask-escape-shape");
+    let c = middle(&h);
+    h.state_mut().set(Some(2), "zone", Some(toml::Value::Array(vec!["circle:0.3,0.3,0.2,0.2;exposure=1".into()])));
+    h.state_mut().changed(Some(1));
+    h.run_steps(2);
+    for kind in ["Circle", "Gradient"] {
+        h.get_by_label(kind).click();
+        h.run_steps(2);
+        escaped(&mut h, c, c + egui::vec2(60.0, 40.0));
+        let z = &h.state().view.zones;
+        assert!(h.state().masking() && z.creating.is_none() && z.chosen.is_none(), "{kind}");
+        assert_eq!(own(&h, 2).len(), 1, "{kind}");
+    }
+    settle(&mut h);
+}
+
+/// 32 masks at most, whichever way one more would come.
+#[test]
+fn no_mask_past_the_most() {
+    use plenka_filmscan::zone::MAX_ZONES;
+    let (_d, mut h) = masking("mask-most");
+    let c = middle(&h) + egui::vec2(100.0, 100.0);
+    let full: Vec<toml::Value> = (0..MAX_ZONES).map(|_| "circle:0.3,0.3,0.1,0.1".into()).collect();
+    for (kind, dragged) in [("Circle", true), ("Gradient", false), ("Brush", true)] {
+        h.state_mut().set(Some(2), "zone", None);
+        h.state_mut().changed(Some(1));
+        h.run_steps(2);
+        h.get_by_role_and_label(Role::Button, kind).click();
+        h.run_steps(2);
+        // Filled with the tile in hand.
+        h.state_mut().set(Some(2), "zone", Some(toml::Value::Array(full.clone())));
+        h.state_mut().changed(Some(1));
+        h.run_steps(2);
+        if dragged {
+            drag(&mut h, c, c + egui::vec2(50.0, 40.0));
+        } else {
+            click(&mut h, c, Default::default());
+        }
+        assert!(h.state().resolved.is_ok() && own(&h, 2).len() == MAX_ZONES && !h.state().view.zones.busy(), "{kind}");
+    }
+    assert!(h.state_mut().paste_zones("masks = [\"brush\"]") && own(&h, 2).len() == MAX_ZONES);
+    settle(&mut h);
+}
+
+/// What the brush and the panel hold is given back when they go: the double
+/// click to the crop tool, the picture without the red of a mask pointed at.
+#[test]
+fn nothing_stays_held() {
+    let (_d, mut h) = masking("mask-held");
+    let c = middle(&h);
+    h.get_by_role_and_label(Role::Button, "Brush").click();
+    h.run_steps(3);
+    assert!(h.state().view.look.zoom.keep_clicks);
+    h.key_press(egui::Key::K);
+    settle(&mut h);
+    assert!(h.state().view.cropping && !h.state().view.look.zoom.keep_clicks);
+    h.key_press(egui::Key::D);
+    h.state_mut().set(Some(2), "zone", Some(toml::Value::Array(vec!["circle:0.5,0.5,0.2,0.2;exposure=1".into()])));
+    h.state_mut().changed(Some(1));
+    h.run_steps(3);
+    let row = h.get_by_label("Circle 1 ").rect().center();
+    h.event(egui::Event::PointerMoved(row));
+    h.run_steps(3);
+    assert!(h.state().view.zones.tinted);
+    h.key_press(egui::Key::P);
+    h.run_steps(3);
+    assert!(h.state().hide_panel && !h.state().view.zones.tinted);
+    h.key_press(egui::Key::P);
+    h.event(egui::Event::PointerMoved(c));
+    h.run_steps(3);
+    // Settings that do not read are said, not hidden by an empty list.
+    h.state_mut().set(Some(2), "zone", Some("circle:1".into()));
+    h.state_mut().changed(Some(1));
+    h.run_steps(3);
+    assert!(h.state().resolved.is_err() && h.query_by_label("Gradient").is_none());
+    h.state_mut().set(Some(2), "zone", None);
+    h.state_mut().changed(Some(1));
+    settle(&mut h);
+}
+
+/// Shift and the wheel size the brush; its strokes are written tidily.
+#[test]
+fn the_brush_sized_by_the_wheel() {
+    let (_d, mut h) = masking("mask-wheel");
+    let c = middle(&h);
+    h.get_by_role_and_label(Role::Button, "Brush").click();
+    h.run_steps(2);
+    click(&mut h, c, Default::default());
+    let turn = |h: &mut Harness<'_, App>, y: f32| {
+        let modifiers = egui::Modifiers::SHIFT;
+        h.event_modifiers(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: egui::vec2(0.0, y), phase: egui::TouchPhase::Move, modifiers, source: egui::MouseWheelSource::Wheel }, modifiers);
+        h.run_steps(2);
+    };
+    let zoom = h.state().view.look.zoom.scale;
+    turn(&mut h, 2.0);
+    h.state_mut().view.zones.brush.feather = 0.3;
+    click(&mut h, c + egui::vec2(50.0, 0.0), Default::default());
+    let s = own(&h, 2)[0].strokes.clone();
+    assert!((s[1].size / s[0].size - 1.44).abs() < 0.06 && h.state().view.look.zoom.scale == zoom, "{s:?}");
+    assert!(own(&h, 2)[0].text().contains(",0.3,1:"), "{}", own(&h, 2)[0].text());
     settle(&mut h);
 }
