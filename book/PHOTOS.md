@@ -48,3 +48,15 @@ picture = "0.90,19.30,23.40,17.55"
 picture = "0.90,4.80,19.20,28.80"
 rotate = "180"
 ```
+
+Its `roll.toml`:
+
+```toml
+number = "2026-014"
+location = "Biarritz"
+format = "135"
+film = "Kodak Portra 160NC"
+```
+
+The test changes the copy: put both files back, and remove its `.plenka/`,
+before running it again.
