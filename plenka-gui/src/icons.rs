@@ -19,6 +19,7 @@ pub enum Icon {
     /// Open: what it stands by is shown.
     Eye(bool),
     Reset,
+    Pipette,
     Sun,
     Moon,
 }
@@ -87,6 +88,13 @@ pub fn paint(p: &egui::Painter, icon: Icon, rect: Rect, color: Color32, ground: 
             }
         }
         Icon::Reset => reset(p, rect, s),
+        Icon::Pipette => {
+            // Slanted: the bulb, the collar, the glass.
+            let (along, side) = (vec2(1.0, -1.0) * 0.707, vec2(1.0, 1.0) * 0.707);
+            p.line_segment([c + along * 4.5, c + along * 6.5], Stroke::new(5.0, color));
+            p.line_segment([c + along * 2.2 - side * 4.0, c + along * 2.2 + side * 4.0], s);
+            p.add(Shape::line(vec![c + along * 2.0 - side * 1.9, c - along * 5.5 - side * 1.9, c - along * 8.0, c - along * 5.5 + side * 1.9, c + along * 2.0 + side * 1.9], Stroke::new(1.2, color)));
+        }
         Icon::Sun => {
             p.circle_filled(c, 4.0, color);
             for i in 0..8 {

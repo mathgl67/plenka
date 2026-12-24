@@ -43,8 +43,8 @@ ou noir, et neutre aussi.
 Les colorants des vieux films couleur pâlissent, chacun à son rythme et
 pas en proportion (les parties denses perdent davantage), et un voile
 monte : les vieilles Ektachrome virent au rouge ou au magenta, les vieux
-négatifs perdent le contraste d'une couche. `--restore 0..1` (**Restaurer
-les couleurs délavées** dans l'interface) ramène les densités de chaque
+négatifs perdent le contraste d'une couche. `--restore 0..1` (**Couleurs
+délavées** dans l'interface) ramène les densités de chaque
 couche sur celles de la couche la moins délavée (le vert sur un négatif),
 mesurées sur les pixels presque gris de tout le rouleau : les sujets très
 colorés ne votent pas. Un négatif délavé retrouve aussi le contraste

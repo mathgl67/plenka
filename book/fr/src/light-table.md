@@ -78,10 +78,11 @@ règlent :
 
 Sur la table lumineuse ce sont ceux du rouleau, dans la [vue d'une
 image](frame-view.md) ceux de la vue ; <kbd>V</kbd> passe de l'un à
-l'autre. Un bandeau sous le choix le dit : neutre, « Rouleau entier : ce
-que vous changez s'applique à ses 6 vues » (avec les vues qui ont des
-réglages propres), ou ambre, « Vue 2 seule », le panneau teinté d'ambre
-lui aussi.
+l'autre. Le choix et tout le panneau passent en ambre quand ils sont ceux d'une
+vue. Une ligne dessous dit, pour le rouleau, la taille de l'image et les vues
+réglées à part (celles qui ont des réglages à elles) ; pour une vue, ses
+poussières, sa netteté et de combien elle penchait : survolez-les pour en
+savoir plus.
 
 ![Les réglages propres d'une vue](images/frame-settings.webp)
 *La vue 2 avec sa propre exposition : le réglage coché est celui de la vue, les autres suivent le rouleau.*
@@ -93,11 +94,12 @@ reprend celle du rouleau, et une petite marque sous un curseur montre où
 est la valeur du rouleau. **Réinitialiser la vue**
 (<kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>R</kbd>) les décoche tous.
 Bouger le curseur d'exposition désactive l'exposition automatique ;
-cochez **auto** pour y revenir.
+**auto**, au bout de sa ligne, y revient.
 
 Un double-clic sur le nom d'un réglage ou sur son curseur le remet à sa
 valeur par défaut (celui d'une vue : à celle du rouleau) ; la flèche ronde
-au bout de sa ligne aussi, présente tant que le réglage est fixé. Chaque
+au bout de sa ligne aussi, présente tant que le réglage est fixé. Un petit trait
+sur le rail d'un curseur montre où est la valeur par défaut. Chaque
 groupe est une section : cliquez son titre pour la replier ; la flèche
 ronde du titre remet tout le groupe.
 
@@ -118,8 +120,9 @@ auquel ils s'appliquent (couleur, N&B, scans avec passe infrarouge).
 
 | Groupe | Réglages |
 |---|---|
-| **Ton** | Exposition (auto ou en diaphs), Point noir et Point blanc (négatifs : auto, ou réglés ; voir [la pipette](tone.md#points-noir-et-blanc--la-pipette)), Contraste, Courbe (voir [la courbe](tone.md#la-courbe)), Ton local, Clarté, Vignetage et Taille du vignetage (voir [le vignetage](tone.md#des-coins-plus-sombres--le-vignetage)), Épaule, Garder la teinte (couleur) |
-| **Couleur** | Saturation, Vibrance, Restaurer les couleurs délavées, Balance (R, G, B en diaphs) |
+| **Essentiel** | Exposition (auto ou en diaphs), Contraste, Point noir et Point blanc (négatifs : auto, ou réglés ; voir [la pipette](tone.md#points-noir-et-blanc--la-pipette)), Saturation, Balance (R, G, B en diaphs) |
+| **Ton** | Courbe (voir [la courbe](tone.md#la-courbe)), Ton local, Clarté, Vignetage et Taille du vignetage (voir [le vignetage](tone.md#des-coins-plus-sombres--le-vignetage)), Épaule, Garder la teinte (couleur) |
+| **Couleur** | Vibrance, Couleurs délavées |
 | **Géométrie** | Rotation, Miroir, Recadrage, Redresser, Format de vue |
 | **Détail** | Déflouter, Netteté, Grain, Bruit couleur |
 | **Nettoyage** | Poussières (N&B, et couleur sans infrarouge) |

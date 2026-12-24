@@ -4,7 +4,6 @@
 //! The point curve's rows: its graph (`app/curve.rs`), and the curves to
 //! choose from, the classic ones and the user's.
 
-use crate::look;
 use super::*;
 
 /// The curve's graph at most, points.
@@ -25,44 +24,34 @@ pub(super) fn graph_button(ui: &mut egui::Ui) {
 }
 
 impl App {
-    /// The curve's graph, under its row, as wide as the panel: the
-    /// frame's histogram behind, the roll's (all its frames') for the
-    /// roll. The setting's new value when it changed.
-    /// Folded ([`graph_button`]), the presets alone; else under it.
-    pub(super) fn curve_graph(&mut self, ui: &mut egui::Ui, args: &ConvertArgs, frame: Option<u32>, label: egui::Id, inherited: bool) -> Option<Option<toml::Value>> {
+    /// Under the curve's row: its graph when it is unfolded
+    /// ([`graph_button`]), as wide as the panel, the frame's histogram
+    /// behind (the roll's: all its frames'); then what keeps a curve drawn
+    /// among the user's. The setting's new value when it changed.
+    pub(super) fn curve_graph(&mut self, ui: &mut egui::Ui, args: &ConvertArgs, frame: Option<u32>, label: egui::Id) -> Option<Option<toml::Value>> {
         let curve = args.curve.clone().unwrap_or_default();
+        let open = graph_open(ui);
         let mut out = None;
-        if !graph_open(ui) {
-            ui.scope(|ui| {
-                if frame.is_some() && !inherited {
-                    look::own(ui);
-                }
-                self.curve_presets(ui, &curve, frame, &mut out);
-            });
-            return out;
-        }
-        let hist = match frame {
-            Some(n) => self.frames.iter().find(|f| f.number == n).and_then(|f| f.histogram.clone()),
-            None => Histogram::mean(&self.frames.iter().filter_map(|f| f.histogram.as_ref()).collect::<Vec<_>>()),
-        }
-        .map(|h| h.luma);
-        let side = (ui.available_width() - SCROLL_GAP).min(CURVE_MAX);
-        let hint = CONTROLS.iter().find(|c| c.key == "curve").map_or("", |c| t(c.hint));
-        out = crate::app::curve::editor(ui, side, &curve, hist.as_deref(), &mut self.panel.curve_drag, label, hint).map(|new| (frame.is_some() || !new.is_identity()).then(|| toml::Value::String(new.text())));
-        ui.scope(|ui| {
-            if frame.is_some() && !inherited {
-                look::own(ui);
+        if open {
+            let hist = match frame {
+                Some(n) => self.frames.iter().find(|f| f.number == n).and_then(|f| f.histogram.clone()),
+                None => Histogram::mean(&self.frames.iter().filter_map(|f| f.histogram.as_ref()).collect::<Vec<_>>()),
             }
-            self.curve_presets(ui, &curve, frame, &mut out);
-        });
+            .map(|h| h.luma);
+            let side = (ui.available_width() - SCROLL_GAP).min(CURVE_MAX);
+            let hint = CONTROLS.iter().find(|c| c.key == "curve").map_or("", |c| t(c.hint));
+            out = crate::app::curve::editor(ui, side, &curve, hist.as_deref(), &mut self.panel.curve_drag, label, hint).map(|new| (frame.is_some() || !new.is_identity()).then(|| toml::Value::String(new.text())));
+        }
+        if open || curve.name_of().is_none() {
+            self.curve_keeping(ui, &curve);
+        }
         out
     }
 
     /// The curves to choose from (the classic ones, then the user's), the
-    /// one shown matching `curve`; the current one kept under a name, or
-    /// the user's shown deleted. A choice sets `out`: a classic curve by
+    /// one shown matching `curve`. A choice sets `out`: a classic curve by
     /// its name, the user's by its points.
-    fn curve_presets(&mut self, ui: &mut egui::Ui, curve: &plenka_filmscan::curve::Curve, frame: Option<u32>, out: &mut Option<Option<toml::Value>>) {
+    pub(super) fn curve_presets(&mut self, ui: &mut egui::Ui, curve: &plenka_filmscan::curve::Curve, frame: Option<u32>, out: &mut Option<Option<toml::Value>>) {
         let classic = curve.name_of();
         let mine = self.curves.name_of(curve).map(str::to_string);
         let shown = match (classic, &mine) {
@@ -71,46 +60,52 @@ impl App {
             (None, None) => tr!("custom").to_string(),
         };
         let mut chosen: Option<toml::Value> = None;
-        ui.horizontal(|ui| {
-            let label = ui.label(tr!("Preset"));
-            egui::ComboBox::from_id_salt(("curve-preset", frame))
-                .selected_text(shown)
-                .width(100.0)
-                // Tall enough for the classic curves and a few of the
-                // user's without scrolling.
-                .height(480.0)
-                .show_ui(ui, |ui| {
-                    for &(id, name) in crate::app::curve::NAMES {
-                        if ui.selectable_label(classic == Some(id), t(name)).clicked() {
-                            chosen = Some(toml::Value::String(id.to_string()));
-                        }
+        let r = egui::ComboBox::from_id_salt(("curve-preset", frame))
+            .selected_text(shown)
+            .width(ui.spacing().slider_width)
+            // Tall enough for the classic curves and a few of the user's
+            // without scrolling.
+            .height(480.0)
+            .show_ui(ui, |ui| {
+                for &(id, name) in crate::app::curve::NAMES {
+                    if ui.selectable_label(classic == Some(id), t(name)).clicked() {
+                        chosen = Some(toml::Value::String(id.to_string()));
                     }
-                    if !self.curves.list.is_empty() {
-                        ui.separator();
+                }
+                if !self.curves.list.is_empty() {
+                    ui.separator();
+                }
+                for (name, c) in &self.curves.list {
+                    if ui.selectable_label(mine.as_deref() == Some(name), name).clicked() {
+                        chosen = Some(toml::Value::String(c.text()));
                     }
-                    for (name, c) in &self.curves.list {
-                        if ui.selectable_label(mine.as_deref() == Some(name), name).clicked() {
-                            chosen = Some(toml::Value::String(c.text()));
-                        }
-                    }
-                })
-                .response
-                .labelled_by(label.id)
-                .on_hover_text(tr!("Classic curves, and yours (kept in your configuration folder)"));
-            if self.panel.curve_name.is_none() && ui.button(tr!("Save…")).on_hover_text(tr!("Keep this curve under a name, for any roll")).clicked() {
-                self.panel.curve_name = Some(mine.clone().unwrap_or_default());
-                self.panel.curve_error = None;
-            }
-            if let Some(name) = mine.as_deref().filter(|_| self.panel.curve_name.is_none())
-                && ui.button(tr!("Remove")).on_hover_text(tr!("Remove {} from your curves", name)).clicked()
-            {
-                self.curves.remove(name);
-                self.save_curves();
-            }
-        });
+                }
+            })
+            .response;
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, ui.is_enabled(), tr!("Preset")));
+        r.on_hover_text(tr!("Classic curves, and yours (kept in your configuration folder)"));
         if let Some(v) = chosen {
             let identity = v.as_str().is_some_and(|s| plenka_filmscan::curve::Curve::parse(s).is_ok_and(|c| c.is_identity()));
             *out = Some((frame.is_some() || !identity).then_some(v));
+        }
+    }
+
+    /// The curve shown kept under a name, or the user's own removed.
+    fn curve_keeping(&mut self, ui: &mut egui::Ui, curve: &plenka_filmscan::curve::Curve) {
+        let mine = self.curves.name_of(curve).map(str::to_string);
+        if self.panel.curve_name.is_none() {
+            ui.horizontal(|ui| {
+                if ui.button(tr!("Save…")).on_hover_text(tr!("Keep this curve under a name, for any roll")).clicked() {
+                    self.panel.curve_name = Some(mine.clone().unwrap_or_default());
+                    self.panel.curve_error = None;
+                }
+                if let Some(name) = mine.as_deref()
+                    && ui.button(tr!("Remove")).on_hover_text(tr!("Remove {} from your curves", name)).clicked()
+                {
+                    self.curves.remove(name);
+                    self.save_curves();
+                }
+            });
         }
         if let Some(mut name) = self.panel.curve_name.take() {
             let mut keep = true;

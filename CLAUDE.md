@@ -597,10 +597,11 @@ a library (the GUI is to use it too).
   `settings_panel.rs` (its `points.rs` and `curves.rs`: the rows of the black
   and white points and of the curve; the roll's or the selected frame's settings,
   `Target`, which follows the view: `open_view` sets the frame,
-  `close_view` the roll, V switches; `target_header`, the switch and its
-  band, the panel tinted while a frame is edited; groups in folding
+  `close_view` the roll, V switches; `target_header`, the switch, amber
+  with the panel while a frame is edited; `roll_line`, `frame_line` under it;
+  `set_apart`: what makes a frame differ; groups in folding
   `section`s (Advanced too) with a reset, rows of `lay_out`'s columns, a
-  slider double-clicked resets, `roll_mark` under a frame's rail; each
+  slider double-clicked resets, `roll_mark` under a frame's rail; `default_mark`, `auto_box`; each
   number's step in `Kind::Number`, for the keys and the wheel,
   `wheel_over`; `stepped_keys` for Alt+Left, Right), `export.rs` (the Export tab:
   names, a box per recipe, the `export` key, the contact sheet, where the

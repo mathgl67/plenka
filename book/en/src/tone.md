@@ -45,16 +45,17 @@ A sky too light, a face in the shade: **Masks** (<kbd>M</kbd>), see
 
 ## Black and white points: the pipette
 
-A negative's black and white points (in the settings' **Tone** group) are
+A negative's black and white points (in the settings' **Essentials**) are
 **auto** by default: measured on the roll, a small share of its pixels
-clipped (**Black clip %**, **White clip %**). Untick **auto** to set them:
+clipped (**Black clip %**, **White clip %**). Turn off **auto**, at the end of
+their row, to set them:
 the values measured stay, as densities of the film above its base (R, G, B
 for color), and can be dragged. The slider above them moves every channel
 alike (their balance, the color a pick made neutral, stays), as do the
 mouse wheel over it and the keys (<kbd>Up</kbd>, <kbd>Down</kbd>) once its
 name is clicked, or <kbd>3</kbd>, <kbd>4</kbd> pressed; moved while **auto**, it sets the point.
 
-**Pick** (<kbd>I</kbd>, twice for the white point) takes up the pipette: the frame view opens on the positive (the
+The pipette by their name (<kbd>I</kbd>, twice for the white point) is taken up by a click: the frame view opens on the positive (the
 selected frame, else the first) and waits for a click. Click what should
 be black (a deep shadow), or white (a highlight with no detail, a white
 wall): the film's densities there, over 0.3 mm, become the point, of the
@@ -79,9 +80,9 @@ blacks, lower the right one for dimmer whites. An S (a point lowered in
 the shadows, one raised in the highlights) gives more contrast. It acts on
 the luminance: colors keep their hue, and a bright color is held in rather
 than clipped. The round arrow at the end of its row takes it away. The
-graph is as wide as the panel; **Preset** and **Save…** are under it.
+graph is as wide as the panel; **Save…** is under it.
 
-**Preset** starts from a classic curve: Linear, Low contrast, Medium
+The list on the curve's row starts from a classic curve: Linear, Low contrast, Medium
 contrast, Strong contrast, Matte (gray blacks, dimmer whites), Brighter,
 Darker, Open shadows; then your own. It shows which one the curve is, or
 "custom" once moved. **Save…** keeps the curve under a name of yours, for

@@ -1012,7 +1012,7 @@ impl eframe::App for App {
             panel = panel.fill(look::tinted(&ctx.global_style().visuals));
         }
         if !self.hide_panel && self.dir.is_some() {
-            egui::Panel::right("settings").default_size(360.0).frame(panel).show(ui, |ui| {
+            egui::Panel::right("settings").default_size(376.0).frame(panel).show(ui, |ui| {
                 if !self.hide_histogram && self.dir.is_some() {
                     self.histogram_view(ui);
                     ui.add_space(look::GAP);

@@ -398,7 +398,7 @@ fn exposure_by_hand_and_settings_reset() {
     h.run_steps(2);
     h.get_by_label("Frame 1").click();
     h.run_steps(2);
-    assert!(h.query_by_label_contains("clean the film").is_none());
+    assert!(h.query_by_label_contains("dusty: ").is_none());
     h.get_by_label_contains("dust: ");
     h.get_all(exposure()).last().unwrap().set_value_accesskit(-0.5);
     h.run_steps(2);

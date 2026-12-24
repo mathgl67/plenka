@@ -44,7 +44,7 @@ fn the_light_table_s_frame_menu_and_a_dusty_frame() {
     h.run_steps(2);
     h.get_by_label("Frame 2").click();
     h.run_steps(2);
-    h.get_by_label_contains("clean the film and scan it again");
+    h.get_by_label_contains("dusty: ");
     h.get_by_label("Reset frame").click();
     h.run_steps(2);
     assert!(!h.state().settings.frames.contains_key(&2));
@@ -229,7 +229,7 @@ fn several_frames_edited_and_deleted() {
     let shown = |h: &Harness<'_, App>| h.state().frames.iter().map(|f| f.shown).collect::<Vec<_>>();
     let before = shown(&h);
     h.run_steps(2);
-    h.get_by_label_contains("Frames 2, 4: what you change is set on each of them");
+    h.get_by_label_contains("Frames 2, 4: each takes what you change");
     h.key_press(Key::PageUp);
     h.run_steps(2);
     settle(&mut h);

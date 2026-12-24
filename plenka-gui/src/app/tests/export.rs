@@ -627,7 +627,7 @@ fn an_export_stopped_and_a_long_report() {
     h.run_steps(2);
     h.get_by_label("Frame 1").click();
     h.run_steps(2);
-    h.get_by_label_contains("dust specks per cm²");
+    h.get_by_label("dust: 3.0/cm²");
     settle(&mut h);
 }
 

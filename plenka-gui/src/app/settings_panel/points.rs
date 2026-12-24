@@ -30,8 +30,7 @@ pub(in crate::app) fn point_value(v: &[f32]) -> toml::Value {
 
 impl App {
     /// The black (`end` 0) or white (1) point's widget: their mean on a
-    /// slider; auto (the roll's alone: a frame's is its own or the roll's)
-    /// and Pick; each channel's density (color).
+    /// slider; auto (the roll's alone: a frame's is its own or the roll's); each channel's density (color).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn point_widget(&mut self, ui: &mut egui::Ui, c: &Control, end: usize, set: Option<Vec<f32>>, frame: Option<u32>, label: egui::Id, out: &mut Option<Option<toml::Value>>) {
         let mut v = self.point_now(end, set.as_deref(), frame);
@@ -40,33 +39,33 @@ impl App {
         // One slider for all channels: their mean, each moved alike.
         let before = mean(&v);
         let mut m = before;
-        let r = ui.scope(|ui| {
-            if measured {
-                weak(ui);
-            }
-            pointer_slider(ui, slider(&mut m, point_range(end)).step_by(POINT_STEP as f64).fixed_decimals(3), label).on_hover_text(t(c.hint))
-        });
-        if r.inner.double_clicked() {
+        let r = ui
+            .horizontal(|ui| {
+                let r = ui
+                    .scope(|ui| {
+                        if measured {
+                            weak(ui);
+                        }
+                        pointer_slider(ui, slider(&mut m, point_range(end)).step_by(POINT_STEP as f64).fixed_decimals(3), label).on_hover_text(t(c.hint))
+                    })
+                    .inner;
+                if frame.is_none() {
+                    let mut auto = set.is_none();
+                    if auto_box(ui, &mut auto, tr!("Automatic: measured on the roll")).changed() {
+                        *out = Some((!auto).then(|| point_value(&v)));
+                    }
+                }
+                r
+            })
+            .inner;
+        if r.double_clicked() {
             *out = Some(None);
             return;
         }
-        if r.inner.changed() {
+        if r.changed() {
             v = shifted(&v, m - before);
             moved = true;
         }
-        ui.horizontal(|ui| {
-            if frame.is_none() {
-                let mut auto = set.is_none();
-                if crate::widgets::checkbox(ui, &mut auto, tr!("auto")).on_hover_text(t(c.hint)).changed() {
-                    *out = Some((!auto).then(|| point_value(&v)));
-                }
-            }
-            let busy = self.frames.iter().all(|f| f.proxy.is_none()) || self.work.analysis.is_none();
-            let hint = keymap::hint(if end == 0 { tr!("Click in the frame view what should be black") } else { tr!("Click in the frame view what should be white") }, Act::Pipette);
-            if ui.add_enabled(!busy, egui::Button::new(tr!("Pick"))).on_hover_text(hint).clicked() {
-                self.start_pick(end, frame);
-            }
-        });
         // Each channel's, once set: automatic, the slider says enough.
         if v.len() == 3 && set.is_some() {
             ui.horizontal(|ui| {

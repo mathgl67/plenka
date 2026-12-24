@@ -31,6 +31,12 @@
   sides, seen on any picture.
 - Turning, mirroring and deleting the selected frames are icons, named under the
   pointer. In a small window the frame view's tools go to a second row.
+- The settings begin with the **Essentials**: exposure, contrast, black and
+  white points, saturation, balance. Longer sliders, with a line at the
+  default; auto and the pipette on the setting's own row, the curve's presets
+  on the curve's.
+- Dust, sharpness and lean of a frame in one line; the band that repeated whose
+  settings are edited is gone: the switch turns amber, with the panel.
 - "exported" is no longer said of a roll opened after the one exported.
 
 ## 0.4.0 (2026-12-24)

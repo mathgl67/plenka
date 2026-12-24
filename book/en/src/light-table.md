@@ -76,10 +76,11 @@ settings set either:
 - **Frame N**: what the selected frame does differently.
 
 On the light table they are the roll's, in the [frame view](frame-view.md)
-the frame's; <kbd>V</kbd> switches between the two. A band under the
-choice says which: neutral, "Whole roll: what you change applies to its 6
-frames" (with the frames that have settings of their own), or amber, "Only
-frame 2", the panel tinted amber too.
+the frame's; <kbd>V</kbd> switches between the two. The choice
+and the whole panel turn amber while they are one frame's. A line under it
+tells, for the roll, the picture's size and the frames set apart (those with
+settings of their own); for a frame, its dust, its sharpness and how much it
+leaned: hover them for more.
 
 ![A frame's own settings](images/frame-settings.webp)
 *Frame 2 with its own exposure: the ticked setting is the frame's, the others follow the roll.*
@@ -90,11 +91,12 @@ ticking it) gives the frame its own value; unticking it takes the roll's
 again, and a small mark under a slider shows where the roll's value is.
 **Reset frame** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>) unticks
 them all. Moving the exposure slider turns
-the automatic exposure off; tick **auto** to go back.
+the automatic exposure off; **auto**, at the end of its row, goes back.
 
 A double-click on a setting's name or on its slider sets it back to its
 default (a frame's: to the roll's); so does the round arrow at the end of
-its row, there while the setting is set. Each group is a section: click
+its row, there while the setting is set. A small line on a slider's rail
+shows where the default is. Each group is a section: click
 its title to fold it; the round arrow on the title puts the whole group
 back.
 
@@ -114,8 +116,9 @@ apply to (color, B&W, scans with an infrared pass).
 
 | Group | Settings |
 |---|---|
-| **Tone** | Exposure (auto or stops), Black point and White point (negatives: auto, or set; see [the pipette](tone.md#black-and-white-points-the-pipette)), Contrast, Curve (see [the curve](tone.md#the-curve)), Local tone, Clarity, Vignette and Vignette size (see [the vignette](tone.md#darker-corners-the-vignette)), Shoulder, Keep hue (color) |
-| **Color** | Saturation, Vibrance, Restore faded colors, Balance (R, G, B in stops) |
+| **Essentials** | Exposure (auto or stops), Contrast, Black point and White point (negatives: auto, or set; see [the pipette](tone.md#black-and-white-points-the-pipette)), Saturation, Balance (R, G, B in stops) |
+| **Tone** | Curve (see [the curve](tone.md#the-curve)), Local tone, Clarity, Vignette and Vignette size (see [the vignette](tone.md#darker-corners-the-vignette)), Shoulder, Keep hue (color) |
+| **Color** | Vibrance, Faded colors |
 | **Geometry** | Rotate, Mirror, Crop, Straighten, Frame size |
 | **Sharpness** | Deblur, Sharpen, Grain, Color noise |
 | **Cleaning** | Dust specks (B&W, and color without infrared) |

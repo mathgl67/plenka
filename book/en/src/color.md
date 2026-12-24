@@ -41,7 +41,7 @@ white or black, and neutral too.
 The dyes of old color film fade, each at its own pace and not in
 proportion (the dense parts lose more), while a stain rises: old
 Ektachromes turn red or magenta, old negatives lose a layer's contrast.
-`--restore 0..1` (**Restore faded colors** in the interface) matches each
+`--restore 0..1` (**Faded colors** in the interface) matches each
 layer's densities back to the least faded layer's (green on a negative),
 measured over the near-gray pixels of the whole roll, so strongly colored
 subjects do not vote. A faded negative also gets back the contrast it

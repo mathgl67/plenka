@@ -15,11 +15,13 @@ pub struct Segment<'a, T> {
     pub text: String,
     pub hover: Option<&'a str>,
     pub enabled: bool,
+    /// What is one frame's alone: in the accent when chosen.
+    pub own: bool,
 }
 
 impl<'a, T> Segment<'a, T> {
     pub fn new(value: T, text: impl Into<String>) -> Segment<'a, T> {
-        Segment { value, text: text.into(), hover: None, enabled: true }
+        Segment { value, text: text.into(), hover: None, enabled: true, own: false }
     }
     pub fn hover(mut self, hover: &'a str) -> Segment<'a, T> {
         self.hover = Some(hover);
@@ -27,6 +29,10 @@ impl<'a, T> Segment<'a, T> {
     }
     pub fn enabled(mut self, enabled: bool) -> Segment<'a, T> {
         self.enabled = enabled;
+        self
+    }
+    pub fn own(mut self) -> Segment<'a, T> {
+        self.own = true;
         self
     }
 }
@@ -43,7 +49,12 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, value: &mut T, segments
             let width = if full { ((ui.available_width() - 2.0 * (n - 1.0)) / n).max(0.0) } else { 0.0 };
             for s in segments {
                 let on = *value == s.value;
-                let mut b = egui::Button::selectable(on, &s.text).corner_radius(look::CORNER);
+                let mut b = if on && s.own {
+                    let (fill, color) = accent(ui);
+                    egui::Button::new(egui::RichText::new(&s.text).color(color)).fill(fill).corner_radius(look::CORNER)
+                } else {
+                    egui::Button::selectable(on, &s.text).corner_radius(look::CORNER)
+                };
                 if full {
                     b = b.min_size(egui::vec2(width, 0.0));
                 }

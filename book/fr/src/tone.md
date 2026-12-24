@@ -46,17 +46,17 @@ Un ciel trop clair, un visage dans l'ombre : **Masques** (<kbd>M</kbd>), voir
 
 ## Points noir et blanc : la pipette
 
-Les points noir et blanc d'un négatif (dans le groupe **Ton** des réglages)
+Les points noir et blanc d'un négatif (dans l'**Essentiel** des réglages)
 sont **auto** par défaut : mesurés sur le rouleau, une petite part de ses
-pixels écrêtée (**Écrêtage noir %**, **Écrêtage blanc %**). Décochez
-**auto** pour les régler : les valeurs mesurées restent, en densités du
+pixels écrêtée (**Écrêtage noir %**, **Écrêtage blanc %**). Éteignez
+**auto**, au bout de leur ligne, pour les régler : les valeurs mesurées restent, en densités du
 film au-dessus de son support (R, G, B en couleur), et peuvent être
 glissées. Le curseur au-dessus d'elles déplace tous les canaux d'autant
 (leur équilibre, la couleur qu'une pipette a rendue neutre, reste), comme
 la molette au-dessus de lui et les touches (<kbd>Haut</kbd>,
 <kbd>Bas</kbd>) une fois son nom cliqué, ou <kbd>3</kbd>, <kbd>4</kbd> ; déplacé en **auto**, il règle le point.
 
-**Pipette** (<kbd>I</kbd>, deux fois pour le point blanc) prend la pipette : la vue s'ouvre sur le positif (la vue
+La pipette près de leur nom (<kbd>I</kbd>, deux fois pour le point blanc) se prend d'un clic : la vue s'ouvre sur le positif (la vue
 choisie, sinon la première) et attend un clic. Cliquez ce qui doit être
 noir (une ombre profonde), ou blanc (une lumière sans détail, un mur
 blanc) : les densités du film à cet endroit, sur 0,3 mm, deviennent le
@@ -83,12 +83,12 @@ ternes. Un S (un point baissé dans les ombres, un relevé dans les hautes
 lumières) donne plus de contraste. Elle agit sur la luminance : les
 couleurs gardent leur teinte, et une couleur vive est retenue plutôt
 qu'écrêtée. La flèche ronde au bout de sa ligne l'enlève. Le graphique
-est aussi large que le panneau ; **Préréglage** et **Enregistrer…** sont
+est aussi large que le panneau ; **Enregistrer…** est
 dessous.
 
-**Préréglage** part d'une courbe classique : Linéaire, Contraste faible,
+La liste sur la ligne de la courbe part d'une courbe classique : Linéaire, Contraste faible,
 Contraste moyen, Contraste fort, Mat (noirs gris, blancs plus ternes), Plus
-clair, Plus sombre, Ombres ouvertes ; puis les vôtres. Il montre laquelle
+clair, Plus sombre, Ombres ouvertes ; puis les vôtres. Elle montre laquelle
 est la courbe, ou « personnalisée » une fois déplacée. **Enregistrer…**
 garde la courbe sous un nom à vous, pour tous les rouleaux ; **Retirer**
 oublie celle affichée. Vos courbes sont gardées dans votre dossier de

@@ -498,7 +498,7 @@ fn a_blurred_frame_is_soft() {
     h.state_mut().select(1);
     h.state_mut().panel.target = Target::Frame;
     h.run_steps(2);
-    assert!(h.query_all(By::new().label_contains("soft, or little detail")).count() == 1);
+    assert!(h.query_all(By::new().label_contains("soft? ")).count() == 1);
 }
 
 /// Where the slow filters run, in words: the filters the card runs faster,
