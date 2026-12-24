@@ -189,7 +189,7 @@ fn the_signature_fields_edit_the_signature() {
     // Removed: the recipe signs no more.
     h.state_mut().signing.path = Some(file.clone());
     h.run_steps(3);
-    click(&mut h, Role::Button, "Remove");
+    click(&mut h, Role::Button, "Remove signature-web");
     assert_eq!(h.state().recipes.list[0].signature, None);
     assert!(Signatures::load(&file).unwrap().list.is_empty());
 }
@@ -279,6 +279,22 @@ fn the_signature_of_each_recipe() {
     let signed = |h: &Harness<'_, App>, name: &str| h.state().recipes.get(name).unwrap().signature.clone();
     pick(&mut h, "Signature", "one");
     assert_eq!(signed(&h, "tiff").as_deref(), Some("one"));
+    // Its signature edited, and back; closed, both are.
+    let open = |h: &Harness<'_, App>| (h.state().recipes_window.open, h.state().signing.open, h.state().signing.shown);
+    pick(&mut h, "Signature", "two");
+    h.get_by_label("Edit…").click();
+    h.run_steps(4);
+    assert_eq!(open(&h), (true, true, 1));
+    h.get_by_label("‹ Recipes").click();
+    h.run_steps(4);
+    assert_eq!(open(&h), (true, false, 1));
+    h.get_by_label("Edit…").click();
+    h.run_steps(4);
+    h.get_by_label("Close window").click();
+    h.run_steps(4);
+    assert_eq!(open(&h), (false, false, 1));
+    h.state_mut().recipes_window.open = true;
+    h.run_steps(4);
     pick(&mut h, "Signature", "none");
     assert_eq!(signed(&h, "tiff"), None);
     let mut recipes = h.state().recipes.clone();
@@ -320,6 +336,7 @@ fn a_signature_seen_then_exported() {
     h.run_steps(4);
     // No author yet: nothing to write, and said.
     h.get_by_label_contains("Nothing to write");
+    h.get_by_label("Without a value on frame 1: {author} (Information tab)");
     let name = || By::new().role(Role::TextInput).label("Name");
     assert!(h.query_all(name()).count() >= 1);
     let text = || By::new().role(Role::MultilineTextInput).label("Text");
@@ -333,6 +350,11 @@ fn a_signature_seen_then_exported() {
     h.state_mut().signatures_changed(all);
     h.run_steps(4);
     assert!(h.query_by_label_contains("Nothing to write").is_none());
+    // Dragged on the photograph, by the nearest of the nine places; or
+    // chosen among them.
+    let photo = h.get_by_label("The signature's place on the photograph").rect();
+    drag(&mut h, photo.right_bottom() - egui::vec2(20.0, 20.0), photo.center_top() + egui::vec2(3.0, 15.0));
+    assert_eq!(h.state().signatures.list[0].anchor, (0, -1));
     h.get(By::new().role(Role::RadioButton).label("Top left")).click();
     h.run_steps(2);
     h.get(By::new().role(Role::CheckBox).label("Repeat over the picture").include_labels()).click();
@@ -343,10 +365,10 @@ fn a_signature_seen_then_exported() {
     h.get(By::new().role(Role::CheckBox).label("Repeat over the picture").include_labels()).click();
     h.run_steps(4);
     // Duplicated, and the copy removed.
-    h.get_by_label("Duplicate").click();
+    h.get_by_label("Duplicate signature").click();
     h.run_steps(2);
     assert_eq!(h.state().signatures.names(), ["signature", "signature 2"]);
-    h.get(By::new().role(Role::Button).label("Remove")).click();
+    h.get(By::new().role(Role::Button).label("Remove signature 2")).click();
     h.run_steps(2);
     assert_eq!(plenka_roll::signatures::Signatures::load(&conf.join("signatures.toml")).unwrap().list, h.state().signatures.list);
     // Named by a recipe; renamed, the recipe follows.
@@ -421,17 +443,20 @@ fn export_by_recipes_with_a_contact_sheet() {
     h.run_steps(2);
     h.get(By::new().role(Role::CheckBox).label("Reduce to").include_labels()).click();
     h.run_steps(2);
+    // What it writes, for example.
+    let roll = d.file_name().unwrap().to_string_lossy().into_owned();
+    h.get_by_label(&sep(&format!("recipe-web/{roll}-01.jpg")));
     let added = h.state().recipes.get("recipe").cloned().unwrap();
     assert_eq!((added.folder.as_str(), added.format, added.size), ("recipe-web", plenka_roll::settings::OutFormat::Jpeg, Some(1920)));
     let saved = plenka_roll::recipes::Recipes::load(&conf.join("recipes.toml")).unwrap();
     assert_eq!(saved, h.state().recipes);
     // Duplicated under a free name, then removed.
-    h.get_by_label("Duplicate").click();
+    h.get_by_label("Duplicate recipe").click();
     h.run_steps(2);
     let names = |h: &Harness<'_, App>| h.state().recipes.list.iter().map(|r| r.name.clone()).collect::<Vec<_>>();
     assert_eq!(names(&h).len(), saved.list.len() + 1);
     assert!(h.state().recipes.list.iter().any(|r| r.name != "recipe" && r.folder == r.name && r.size == Some(1920)), "{:?}", names(&h));
-    h.get(By::new().role(Role::Button).label("Remove")).click();
+    h.get(By::new().role(Role::Button).label("Remove recipe 2")).click();
     h.run_steps(2);
     assert_eq!(h.state().recipes, saved);
     // One that will not do: told, not saved.

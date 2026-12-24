@@ -49,6 +49,11 @@
   (kept in the roll's `.plenka/cover.tiff`).
 - **Recompute** is in the roll's menu, **Export positives** at the right end of
   the top bar.
+- The recipes' and the signatures' windows are made anew: centered over the
+  dimmed roll, a card for each recipe (what it writes) or signature (drawn), the
+  settings in groups. A recipe shows an example of the file it writes, and opens
+  its signature with a way back; a signature is seen large, dragged to one of
+  the nine places, and its fields without a value are said.
 - "exported" is no longer said of a roll opened after the one exported.
 
 ## 0.4.0 (2026-12-24)

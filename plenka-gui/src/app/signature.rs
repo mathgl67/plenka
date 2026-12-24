@@ -6,7 +6,8 @@
 //! over the frame view by the export's own code ([`Assets::stamp`]), as a
 //! layer: nothing is rendered again.
 
-use crate::look;
+use crate::look::{self, over};
+use super::library::{self, Asked, Card, Frame, Left};
 use super::{notice, slider, App};
 use crate::i18n::{t, tr};
 use crate::widgets::{segmented, Segment};
@@ -35,6 +36,8 @@ pub(super) struct Signing {
     assets: Option<FilesRead>,
     /// The layers last drawn: the frame view's, the window's.
     layers: [Option<(String, Option<Layer>)>; 2],
+    /// Those of the list's cards, by the signature's name.
+    cards: std::collections::HashMap<String, (String, Option<Layer>)>,
 }
 
 impl Signing {
@@ -65,8 +68,12 @@ enum Of {
 /// The largest side of a layer's texture.
 const TEXTURE: usize = 4096;
 
-/// The window's preview, points.
-const PREVIEW: egui::Vec2 = egui::vec2(380.0, 300.0);
+/// The width of a signature's settings in the window, points.
+const FIELDS: f32 = 330.0;
+
+/// What a signature is seen on in its card: a middle gray, that white and
+/// dark inks show on.
+const CARD: egui::Color32 = egui::Color32::from_gray(90);
 
 /// The size to draw a layer at for a picture of `full` pixels, `screen`
 /// pixels wide on the screen: a little finer than the screen, in steps (a
@@ -224,14 +231,7 @@ impl App {
                 Some(([w, h], gray)) => assets.stamp(s, &value, (*w, *h)).map(|m| signatures::ink(s, &m, std::slice::from_ref(gray)))?,
                 None => [255; 3],
             };
-            let [l, t, r, b] = stamp.bounds();
-            if l >= r || t >= b {
-                return None;
-            }
-            let pixels = stamp.layer(ink).into_iter().map(|[r, g, b, a]| egui::Color32::from_rgba_premultiplied(r, g, b, a)).collect();
-            let texture = ctx.load_texture("signature", egui::ColorImage::new([r - l, b - t], pixels), egui::TextureOptions::LINEAR);
-            let at = |x: usize, y: usize| egui::pos2(x as f32 / size.0 as f32, y as f32 / size.1 as f32);
-            Some(Layer { texture, place: egui::Rect::from_min_max(at(l, t), at(r, b)) })
+            drawn(ctx, &stamp, ink, size)
         });
         self.signing.layers[of as usize] = Some((key, layer.clone()));
         Ok(layer)
@@ -286,56 +286,80 @@ impl App {
         if !self.signing.open {
             return;
         }
-        let mut open = true;
         let mut edited = self.signatures.clone();
         let mut renamed = None;
         let mut typing = self.signing.typing.take();
         let mut left = false;
-        egui::Window::new(tr!("Signatures")).id(egui::Id::unique("signatures")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
-            ui.label(egui::RichText::new(tr!("A signature or a watermark, laid over the positives of the recipes that name it (Export, Recipes…); never on DNG.")).weak());
-            ui.horizontal_top(|ui| {
-                ui.vertical(|ui| {
-                    for (i, s) in edited.list.iter().enumerate() {
-                        if ui.selectable_label(self.signing.shown == i, &s.name).clicked() {
-                            self.signing.shown = i;
-                        }
+        let saved = match &self.signing.path {
+            Some(p) => tr!("Saved in {}", p.display()),
+            None => tr!("Not saved: the signatures' file did not read (see the report)").to_string(),
+        };
+        let about = tr!("A signature or a watermark, laid over the positives of the recipes that name it (Export, Recipes…); never on DNG.");
+        let back = self.recipes_window.open.then_some(tr!("Recipes"));
+        let frame = Frame { id: "signatures", title: tr!("Signatures"), about: format!("{about}\n{saved}"), size: egui::vec2(1120.0, 640.0), back };
+        let closed = frame.show(ctx, |ui| {
+            let (list, rest) = library::columns(ui, ui.available_rect_before_wrap(), library::LIST);
+            library::column(ui, "signatures-list", list, |ui| {
+                let shown = self.signing.shown;
+                let mut asked = None;
+                for (i, s) in edited.list.iter().enumerate() {
+                    let layer = self.signature_card(ui.ctx(), &edited.placed(s));
+                    let picture = |p: &egui::Painter, room: egui::Rect| {
+                        p.rect_filled(room, look::CORNER, CARD);
+                        paint(p, room, layer.clone());
+                    };
+                    let card = Card { name: &s.name, lines: Vec::new(), chosen: i == shown, kept: None };
+                    asked = library::card(ui, &card, Some(&picture)).map(|a| (i, a)).or(asked);
+                }
+                match asked {
+                    Some((i, Asked::Show)) => self.signing.shown = i,
+                    Some((i, Asked::Duplicate)) => {
+                        let s = edited.list[i].clone();
+                        edited.list.insert(i + 1, Signature { name: free_name(&edited, &s.name), ..s });
+                        self.signing.shown = i + 1;
                     }
-                    ui.add_space(look::GAP);
-                    if ui.button(tr!("Add")).clicked() {
-                        let name = free_name(&edited, tr!("signature"));
-                        edited.list.push(Signature::new(&name));
-                        self.signing.shown = edited.list.len() - 1;
-                    }
-                    let shown = self.signing.shown;
-                    let some = shown < edited.list.len();
-                    if ui.add_enabled(some, egui::Button::new(tr!("Duplicate"))).clicked() {
-                        let s = edited.list[shown].clone();
-                        edited.list.insert(shown + 1, Signature { name: free_name(&edited, &s.name), ..s });
-                        self.signing.shown = shown + 1;
-                    }
-                    if ui.add_enabled(some, egui::Button::new(tr!("Remove"))).clicked() {
-                        let gone = edited.list.remove(shown);
-                        self.signing.shown = shown.min(edited.list.len().saturating_sub(1));
+                    Some((i, Asked::Remove)) => {
+                        let gone = edited.list.remove(i);
+                        self.signing.shown = if shown > i { shown - 1 } else { shown }.min(edited.list.len().saturating_sub(1));
                         renamed = Some((gone.name, None));
                     }
-                });
-                ui.add_space(look::WIDE);
-                if let Some(s) = edited.list.get_mut(self.signing.shown) {
-                    ui.vertical(|ui| left = signature_fields(ui, s, &mut typing));
-                    ui.add_space(look::WIDE);
-                    let s = edited.placed(&edited.list[self.signing.shown]);
-                    ui.vertical(|ui| self.signature_preview(ui, &s));
+                    None => {}
+                }
+                ui.add_space(look::TIGHT);
+                if ui.button(tr!("Add")).clicked() {
+                    let name = free_name(&edited, tr!("signature"));
+                    edited.list.push(Signature::new(&name));
+                    self.signing.shown = edited.list.len() - 1;
                 }
             });
-            if let Some(e) = &self.signing.error {
-                notice::error(ui, e.clone());
+            // The photograph first, large; what sets the signature beside it.
+            let (photo, fields) = library::columns(ui, rest, (rest.width() - FIELDS - 2.0 * look::GAP).max(160.0));
+            let empty = edited.list.get(self.signing.shown).and_then(|s| self.fields_empty(s));
+            if self.signing.shown < edited.list.len() {
+                let s = edited.placed(&edited.list[self.signing.shown]);
+                let to = ui.scope_builder(egui::UiBuilder::new().max_rect(photo), |ui| self.signature_preview(ui, &s)).inner;
+                if let Some(to) = to {
+                    edited.list[self.signing.shown].anchor = to;
+                }
+            } else {
+                ui.scope_builder(egui::UiBuilder::new().max_rect(photo), |ui| ui.weak(tr!("Add a signature: a text, or a picture of yours")));
             }
-            let saved = match &self.signing.path {
-                Some(p) => tr!("Saved in {}", p.display()),
-                None => tr!("Not saved: the signatures' file did not read (see the report)").to_string(),
-            };
-            ui.label(egui::RichText::new(saved).weak());
+            library::column(ui, "signature", fields, |ui| {
+                if let Some(e) = &self.signing.error {
+                    notice::error(ui, e.clone());
+                } else if self.signing.path.is_none() {
+                    notice::warning(ui, saved);
+                }
+                if let Some(s) = edited.list.get_mut(self.signing.shown) {
+                    left = signature_fields(ui, s, &mut typing, empty.as_deref());
+                }
+            });
         });
+        let open = closed == Left::No;
+        if closed == Left::Closed {
+            // Both: the way back is Back's, or Escape's.
+            self.recipes_window.open = false;
+        }
         self.signing.open = open;
         // The name typed is taken once its field is left: by Enter, another
         // field, another signature, or the window closed.
@@ -369,26 +393,95 @@ impl App {
         }
     }
 
-    /// `s` on the selected frame, else the first with a preview.
-    fn signature_preview(&mut self, ui: &mut egui::Ui, s: &Signature) {
-        let shown = self.selected.into_iter().chain(0..self.frames.len()).find(|&i| self.frames.get(i).is_some_and(|f| f.texture.is_some()));
-        let Some(i) = shown else {
-            ui.add_sized(PREVIEW, egui::Label::new(egui::RichText::new(tr!("Open a roll to see it on a frame")).weak()));
-            return;
+    /// The frame a signature is seen on: the selected one, else the first
+    /// with a preview.
+    fn frame_signed(&self) -> Option<usize> {
+        self.selected.into_iter().chain(0..self.frames.len()).find(|&i| self.frames.get(i).is_some_and(|f| f.texture.is_some()))
+    }
+
+    /// The fields in the text of `s` that have no value on the frame it is
+    /// seen on, said: they go without a word in the photograph.
+    fn fields_empty(&self, s: &Signature) -> Option<String> {
+        let i = self.frame_signed().filter(|_| s.image.is_none())?;
+        let f = &self.frames[i];
+        let value = signatures::values(&self.info.file.roll().unwrap_or_default(), f.number, &plenka_roll::files::folder_name(&f.path));
+        let known = signatures::field_names();
+        let mut empty: Vec<&str> = Vec::new();
+        for field in s.text.split('{').skip(1).filter_map(|p| p.split_once('}')).map(|p| p.0) {
+            if known.contains(&field) && !empty.contains(&field) && value(field).is_none_or(|v| v.trim().is_empty()) {
+                empty.push(field);
+            }
+        }
+        let names: Vec<String> = empty.iter().map(|f| format!("{{{f}}}")).collect();
+        (!names.is_empty()).then(|| tr!("Without a value on frame {}: {} (Information tab)", f.number, names.join(", ")))
+    }
+
+    /// `s` alone, for its card: drawn, or as last drawn. Its text's fields
+    /// without a value by their names.
+    fn signature_card(&mut self, ctx: &egui::Context, s: &Signature) -> Option<Layer> {
+        let ppp = ctx.pixels_per_point();
+        let to = |v: f32| ((v * ppp).round() as usize).max(1);
+        let size = (to(library::LIST - 2.0 * look::GAP), to(library::PICTURE));
+        let i = self.frame_signed();
+        let of_frame = i.map(|i| &self.frames[i]).map(|f| signatures::values(&self.info.file.roll().unwrap_or_default(), f.number, &plenka_roll::files::folder_name(&f.path)));
+        let value = |k: &str| of_frame.as_ref().and_then(|v| v(k)).filter(|v| !v.trim().is_empty()).or_else(|| Some(format!("{{{k}}}")));
+        let lines = s.text.lines().count().max(1) as f32;
+        let small = Signature { anchor: (0, 0), margin: (2.0, 2.0), size: if s.image.is_some() { 84.0 } else { (84.0 / lines).min(44.0) }, angle: 0.0, opacity: 100.0, shadow: false, tile: false, ..s.clone() };
+        let key = format!("{small:?} {:?} {size:?}", signatures::expand(&s.text, value));
+        if let Some((k, layer)) = self.signing.cards.get(&s.name)
+            && *k == key
+        {
+            return layer.clone();
+        }
+        let layer = Assets::load(&small).ok().and_then(|a| a.stamp(&small, value, size)).and_then(|stamp| {
+            let ink = if let Ink::Rgb(c) = s.color { c } else { [255; 3] };
+            drawn(ctx, &stamp, ink, size)
+        });
+        self.signing.cards.insert(s.name.clone(), (key, layer.clone()));
+        layer
+    }
+
+    /// `s` on a photograph, as large as the room; the place it is dragged
+    /// to, or clicked.
+    fn signature_preview(&mut self, ui: &mut egui::Ui, s: &Signature) -> Option<(i8, i8)> {
+        let Some(i) = self.frame_signed() else {
+            ui.weak(tr!("Open a roll to see it on a frame"));
+            return None;
         };
         let texture = self.frames[i].texture.clone().expect("a frame with a preview");
         let size = texture.resolution_vec2();
-        let (room, _) = ui.allocate_exact_size(PREVIEW, egui::Sense::hover());
-        let img = egui::Rect::from_center_size(room.center(), size * (room.width() / size.x).min(room.height() / size.y));
-        let painter = ui.painter_at(room);
+        let room = ui.available_size() - egui::vec2(0.0, 60.0);
+        let shown = size * (room.x / size.x).min(room.y / size.y).max(0.01);
+        let (img, resp) = ui.allocate_exact_size(shown, if s.tile { egui::Sense::hover() } else { egui::Sense::click_and_drag() });
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr!("The signature's place on the photograph")));
+        let painter = ui.painter_at(img);
         painter.image(texture.id(), img, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
         // The frame's proportions, as fine as the screen.
         let full = size * (8192.0 / size.x);
-        match self.signature_layer(ui.ctx(), Of::Window, i, s, layer_size(full, img.width() * ui.ctx().pixels_per_point())) {
+        let layer = self.signature_layer(ui.ctx(), Of::Window, i, s, layer_size(full, img.width() * ui.ctx().pixels_per_point()));
+        let mut to = None;
+        if !s.tile {
+            if resp.dragged() || resp.clicked() {
+                to = resp.interact_pointer_pos().map(|p| place_at(img, p));
+            }
+            if resp.dragged() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                // The nine places, the one it takes filled.
+                for (_, at) in ANCHORS {
+                    let c = img.center() + egui::vec2(at.0 as f32, at.1 as f32) * img.size() / 3.0;
+                    let on = to == Some(at);
+                    painter.circle(c, if on { 6.0 } else { 4.0 }, if on { over::RING } else { over::PATCH }, egui::Stroke::new(1.5, over::TEXT));
+                }
+            } else if resp.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+            }
+        }
+        match layer {
             Ok(layer) => {
                 let nothing = layer.is_none();
                 paint(&painter, img, layer);
-                ui.label(egui::RichText::new(tr!("On frame {}", self.frames[i].number)).weak());
+                let on = tr!("On frame {}", self.frames[i].number);
+                ui.weak(if s.tile { on } else { format!("{on}  ·  {}", tr!("drag it to one of the nine places")) });
                 if nothing {
                     notice::warning(ui, tr!("Nothing to write on this frame: the fields have no value (Information tab)").to_string());
                 }
@@ -397,6 +490,7 @@ impl App {
                 notice::error(ui, e);
             }
         }
+        to
     }
 
     /// The signatures edited: kept, and saved when they do.
@@ -431,6 +525,25 @@ impl App {
     }
 }
 
+/// `stamp`, made for a picture of `size`, as a layer in `ink`; none when
+/// nothing of it is on the picture.
+fn drawn(ctx: &egui::Context, stamp: &plenka_filmscan::overlay::Stamp, ink: [u8; 3], size: (usize, usize)) -> Option<Layer> {
+    let [l, t, r, b] = stamp.bounds();
+    if l >= r || t >= b {
+        return None;
+    }
+    let pixels = stamp.layer(ink).into_iter().map(|[r, g, b, a]| egui::Color32::from_rgba_premultiplied(r, g, b, a)).collect();
+    let texture = ctx.load_texture("signature", egui::ColorImage::new([r - l, b - t], pixels), egui::TextureOptions::LINEAR);
+    let at = |x: usize, y: usize| egui::pos2(x as f32 / size.0 as f32, y as f32 / size.1 as f32);
+    Some(Layer { texture, place: egui::Rect::from_min_max(at(l, t), at(r, b)) })
+}
+
+/// The place of the nine that `p`, on the photograph at `img`, is nearest.
+fn place_at(img: egui::Rect, p: egui::Pos2) -> (i8, i8) {
+    let of = |v: f32, from: f32, size: f32| ((v - from) / size.max(1.0) * 3.0).floor().clamp(0.0, 2.0) as i8 - 1;
+    (of(p.x, img.left(), img.width()), of(p.y, img.top(), img.height()))
+}
+
 /// Paint `layer` over the picture at `img`.
 fn paint(painter: &egui::Painter, img: egui::Rect, layer: Option<Layer>) {
     if let Some(Layer { texture, place }) = layer {
@@ -448,11 +561,14 @@ fn fields() -> Vec<(&'static str, &'static str)> {
     v
 }
 
-/// The fields of signature `s`, its name in `typing` while it is typed;
+/// The fields of signature `s`, its name in `typing` while it is typed,
+/// `empty` what is said of its text's fields without a value;
 /// true when the name's field is left.
-fn signature_fields(ui: &mut egui::Ui, s: &mut Signature, typing: &mut Option<(String, String)>) -> bool {
+fn signature_fields(ui: &mut egui::Ui, s: &mut Signature, typing: &mut Option<(String, String)>, empty: Option<&str>) -> bool {
     let mut left = false;
-    egui::Grid::new("signature").num_columns(2).min_col_width(84.0).show(ui, |ui| {
+    let group = |id: &str| egui::Grid::new(id).num_columns(2).min_col_width(92.0);
+    crate::widgets::heading(ui, tr!("Content"));
+    group("signature-content").show(ui, |ui| {
         let label = ui.label(tr!("Name"));
         let mut name = typing.as_ref().filter(|(of, _)| *of == s.name).map_or_else(|| s.name.clone(), |(_, name)| name.clone());
         let field = ui.add(egui::TextEdit::singleline(&mut name).desired_width(180.0)).labelled_by(label.id);
@@ -461,7 +577,7 @@ fn signature_fields(ui: &mut egui::Ui, s: &mut Signature, typing: &mut Option<(S
         }
         left = field.lost_focus();
         ui.end_row();
-        ui.label(tr!("Content"));
+        ui.label(tr!("Kind"));
         let mut picture = s.image.is_some();
         ui.horizontal(|ui| segmented(ui, &mut picture, &[Segment::new(false, tr!("Text")), Segment::new(true, tr!("Picture"))], false));
         if picture != s.image.is_some() {
@@ -486,7 +602,7 @@ fn signature_fields(ui: &mut egui::Ui, s: &mut Signature, typing: &mut Option<(S
             None => {
                 let label = ui.label(tr!("Text"));
                 ui.vertical(|ui| {
-                    ui.add(egui::TextEdit::multiline(&mut s.text).desired_rows(2).desired_width(220.0)).labelled_by(label.id).on_hover_text(tr!("The fields in braces take the roll's information; one without a value goes with its separator"));
+                    ui.add(egui::TextEdit::multiline(&mut s.text).desired_rows(2).desired_width(200.0)).labelled_by(label.id).on_hover_text(tr!("The fields in braces take the roll's information; one without a value goes with its separator"));
                     ui.menu_button(tr!("Insert a field"), |ui| {
                         for (key, title) in fields() {
                             if ui.button(format!("{title}  {{{key}}}")).clicked() {
@@ -495,6 +611,9 @@ fn signature_fields(ui: &mut egui::Ui, s: &mut Signature, typing: &mut Option<(S
                             }
                         }
                     });
+                    if let Some(empty) = empty {
+                        ui.add(egui::Label::new(egui::RichText::new(empty).color(ui.visuals().warn_fg_color)).wrap());
+                    }
                 });
                 ui.end_row();
                 ui.label(tr!("Font"));
@@ -512,11 +631,12 @@ fn signature_fields(ui: &mut egui::Ui, s: &mut Signature, typing: &mut Option<(S
                 ui.end_row();
             }
         }
-        let label = ui.label(tr!("Size"));
-        ui.add(slider(&mut s.size, 1.0..=60.0).logarithmic(true).fixed_decimals(1).suffix(" %")).labelled_by(label.id).on_hover_text(tr!("The height of a line, or of the picture, in percent of the photograph's short edge: the same at every export size"));
-        ui.end_row();
+    });
+    ui.add_space(look::GAP);
+    crate::widgets::heading(ui, tr!("Place"));
+    group("signature-place").show(ui, |ui| {
         if !s.tile {
-            ui.label(tr!("Place"));
+            ui.label(tr!("Position"));
             egui::Grid::new("signature-anchor").spacing([2.0, 2.0]).show(ui, |ui| {
                 for (k, (name, at)) in ANCHORS.iter().enumerate() {
                     let r = ui.radio(s.anchor == *at, "");
@@ -543,8 +663,23 @@ fn signature_fields(ui: &mut egui::Ui, s: &mut Signature, typing: &mut Option<(S
             s.angle = 0.0;
         }
         ui.end_row();
-        let label = ui.label(tr!("Opacity"));
-        ui.add(slider(&mut s.opacity, signatures::OPACITY).fixed_decimals(0).suffix(" %")).labelled_by(label.id);
+        ui.label("");
+        if crate::widgets::checkbox(ui, &mut s.tile, tr!("Repeat over the picture")).on_hover_text(tr!("A watermark over the whole photograph, for proofs")).changed() && s.tile && s.angle == 0.0 {
+            // Across the picture, as proofs are marked.
+            s.angle = -30.0;
+        }
+        ui.end_row();
+        if s.tile {
+            let label = ui.label(tr!("Spacing"));
+            ui.add(slider(&mut s.gap, signatures::GAP).fixed_decimals(0).suffix(" %")).labelled_by(label.id);
+            ui.end_row();
+        }
+    });
+    ui.add_space(look::GAP);
+    crate::widgets::heading(ui, tr!("Look"));
+    group("signature-look").show(ui, |ui| {
+        let label = ui.label(tr!("Size"));
+        ui.add(slider(&mut s.size, 1.0..=60.0).logarithmic(true).fixed_decimals(1).suffix(" %")).labelled_by(label.id).on_hover_text(tr!("The height of a line, or of the picture, in percent of the photograph's short edge: the same at every export size"));
         ui.end_row();
         let label = ui.label(tr!("Color"));
         ui.horizontal(|ui| {
@@ -568,20 +703,12 @@ fn signature_fields(ui: &mut egui::Ui, s: &mut Signature, typing: &mut Option<(S
             }
         });
         ui.end_row();
+        let label = ui.label(tr!("Opacity"));
+        ui.add(slider(&mut s.opacity, signatures::OPACITY).fixed_decimals(0).suffix(" %")).labelled_by(label.id);
+        ui.end_row();
         ui.label("");
         crate::widgets::checkbox(ui, &mut s.shadow, tr!("Shadow")).on_hover_text(tr!("A soft shadow (a glow around a dark ink), to read it on any background"));
         ui.end_row();
-        ui.label("");
-        if crate::widgets::checkbox(ui, &mut s.tile, tr!("Repeat over the picture")).on_hover_text(tr!("A watermark over the whole photograph, for proofs")).changed() && s.tile && s.angle == 0.0 {
-            // Across the picture, as proofs are marked.
-            s.angle = -30.0;
-        }
-        ui.end_row();
-        if s.tile {
-            let label = ui.label(tr!("Spacing"));
-            ui.add(slider(&mut s.gap, signatures::GAP).fixed_decimals(0).suffix(" %")).labelled_by(label.id);
-            ui.end_row();
-        }
     });
     left
 }
@@ -610,6 +737,16 @@ pub(super) fn texts() -> Vec<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_nearest_of_the_nine_places() {
+        let img = egui::Rect::from_min_size(egui::pos2(100.0, 50.0), egui::vec2(300.0, 150.0));
+        for (_, at) in ANCHORS {
+            assert_eq!(place_at(img, img.center() + egui::vec2(at.0 as f32 * 100.0, at.1 as f32 * 50.0)), at);
+        }
+        // Dragged past the edge: the edge's.
+        assert_eq!(place_at(img, egui::pos2(900.0, 0.0)), (1, -1));
+    }
 
     #[test]
     fn a_layer_as_fine_as_the_screen() {

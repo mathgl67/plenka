@@ -25,6 +25,7 @@ mod histogram;
 mod history;
 mod information;
 mod keys;
+mod library;
 mod messages;
 pub(crate) mod notice;
 mod perf;

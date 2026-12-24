@@ -27,8 +27,10 @@ plenka convert 2026-014/ -o elsewhere/ --format jpeg --resize 2048
 
 The recipes are yours, not the roll's: every roll can use them. plenka
 comes with three, `tiff` (16 bits, full size, exported by default), `jpeg`
-and `dng`. **Recipes…** opens a window where they are added, duplicated,
-removed and set:
+and `dng`. **Recipes…** opens a window where they are set: the list on the
+left says what each one writes (**Add** under it, the icons on a recipe
+duplicate or remove it), its fields are on the right, with an example of the
+file it writes at the bottom.
 
 ![The export recipes](images/recipes.webp)
 *The recipes' window.*
@@ -43,7 +45,7 @@ removed and set:
 | **Quality** | JPEG quality |
 | **Bits** | 8 or 16, for TIFF |
 | **Compression** | lossless (ticked by default) or none, for TIFF and DNG (see [Compression](output-formats.md#compression)) |
-| **Signature** | the [signature](#signatures-and-watermarks) laid over its positives; none by default (not for DNG) |
+| **Signature** | the [signature](#signatures-and-watermarks) laid over its positives; none by default (not for DNG); **Edit…** opens it, **‹ Recipes** comes back |
 | **File names** | names of its own, as the roll's **Name**; empty, the roll's |
 | **Exported by default** | by the rolls that tick none |
 
@@ -61,7 +63,8 @@ laid over the positives when they are exported. The scans, the frames'
 settings and the DNG files never change.
 
 1. In the **Export** tab, **Signatures…** opens their window: **Add** one,
-   and see it on a frame as you set it.
+   and see it on a frame as you set it; drag it there to one of the nine
+   places.
 2. **Recipes…**: choose it as the **Signature** of the recipes that sign,
    the JPEG for the web for instance, and not the prints.
 3. In the frame view, the **Signature** button, there once a recipe of the
@@ -80,7 +83,8 @@ settings and the DNG files never change.
 
 A field without a value goes with what separates it from the one before: `{film} ·
 {camera}` gives the film alone when the camera is not known. A line whose
-fields are all empty is not written.
+fields are all empty is not written. The window says, under the text, which
+fields have no value on the frame shown.
 
 For one frame, select it: the **Export** tab then has a row for it, to sign
 it by another signature (another corner) or not at all.

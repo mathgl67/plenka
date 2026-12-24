@@ -29,7 +29,10 @@ plenka convert 2026-014/ -o ailleurs/ --format jpeg --resize 2048
 Les recettes sont les vôtres, pas celles du rouleau : tous les rouleaux
 peuvent s'en servir. plenka en fournit trois, `tiff` (16 bits, pleine
 taille, exportée par défaut), `jpeg` et `dng`. **Recettes…** ouvre une
-fenêtre où on les ajoute, les duplique, les supprime et les règle :
+fenêtre où on les règle : la liste à gauche dit ce que chacune écrit
+(**Ajouter** dessous, les icônes d'une recette la dupliquent ou la
+retirent), ses champs sont à droite, avec en bas un exemple du fichier
+qu'elle écrit.
 
 ![Les recettes d'export](images/recipes.webp)
 *La fenêtre des recettes.*
@@ -44,7 +47,7 @@ fenêtre où on les ajoute, les duplique, les supprime et les règle :
 | **Qualité** | la qualité JPEG |
 | **Bits** | 8 ou 16, pour le TIFF |
 | **Compression** | sans perte (cochée par défaut) ou aucune, pour le TIFF et le DNG (voir [Compression](output-formats.md#compression)) |
-| **Signature** | la [signature](#signatures-et-filigranes) posée sur ses positifs ; aucune par défaut (pas pour le DNG) |
+| **Signature** | la [signature](#signatures-et-filigranes) posée sur ses positifs ; aucune par défaut (pas pour le DNG) ; **Modifier…** l'ouvre, **‹ Recettes** revient |
 | **Noms de fichiers** | des noms à elle, comme le **Nom** du rouleau ; vide, ceux du rouleau |
 | **Exportée par défaut** | par les rouleaux qui n'en cochent aucune |
 
@@ -62,7 +65,8 @@ logo) posé sur les positifs quand on les exporte. Les scans, les réglages
 des vues et les fichiers DNG ne changent jamais.
 
 1. Dans l'onglet **Export**, **Signatures…** ouvre leur fenêtre : on en
-   **ajoute** une, et on la voit sur une vue pendant qu'on la règle.
+   **ajoute** une, et on la voit sur une vue pendant qu'on la règle ;
+   glissez-l'y vers une des neuf places.
 2. **Recettes…** : choisissez-la comme **Signature** des recettes qui
    signent, le JPEG pour le web par exemple, et pas les tirages.
 3. Dans la vue d'une image, le bouton **Signature**, présent dès qu'une
@@ -82,7 +86,8 @@ des vues et les fichiers DNG ne changent jamais.
 
 Un champ sans valeur disparaît avec ce qui le sépare du précédent :
 `{film} · {camera}` donne le film seul quand l'appareil n'est pas connu.
-Une ligne dont tous les champs sont vides n'est pas écrite.
+Une ligne dont tous les champs sont vides n'est pas écrite. La fenêtre dit,
+sous le texte, quels champs n'ont pas de valeur sur la vue montrée.
 
 Pour une seule vue, sélectionnez-la : l'onglet **Export** a alors une ligne
 pour elle, pour la signer d'une autre signature (un autre coin) ou pas du

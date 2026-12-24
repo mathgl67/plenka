@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
+//! What the windows of the user's recipes and signatures share: their
+//! frame (centered, of a fixed size, the roll dimmed behind), the list's
+//! cards, and the two columns.
+
+use crate::i18n::tr;
+use crate::icons::{self, Icon};
+use crate::look;
+use eframe::egui;
+
+/// The list's width, points.
+pub(super) const LIST: f32 = 210.0;
+
+/// How a window was left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Left {
+    No,
+    Closed,
+    /// To the window it was opened from.
+    Back,
+}
+
+/// A window over the roll.
+pub(super) struct Frame<'a> {
+    pub(super) id: &'static str,
+    pub(super) title: &'a str,
+    /// What it is for, where it is saved: under the pointer.
+    pub(super) about: String,
+    /// Its size where the screen has room for it.
+    pub(super) size: egui::Vec2,
+    /// The window it was opened from.
+    pub(super) back: Option<&'a str>,
+}
+
+impl Frame<'_> {
+    pub(super) fn show(self, ctx: &egui::Context, content: impl FnOnce(&mut egui::Ui)) -> Left {
+        let margin = 2.0 * look::WIDE;
+        let size = self.size.min(ctx.content_rect().size() - egui::Vec2::splat(2.0 * margin));
+        let mut left = Left::No;
+        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(look::WIDE);
+        let r = egui::Modal::new(egui::Id::unique(self.id)).frame(frame).show(ctx, |ui| {
+            ui.set_min_size(size);
+            ui.set_max_size(size);
+            ui.horizontal(|ui| {
+                if let Some(back) = self.back
+                    && ui.button(format!("‹ {back}")).clicked()
+                {
+                    left = Left::Back;
+                }
+                ui.heading(self.title);
+                ui.add(egui::Button::new("?").small()).on_hover_text(&self.about);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if icons::button(ui, Icon::Cross, tr!("Close window"), &format!("{} (Esc)", tr!("Close window"))).clicked() {
+                        left = Left::Closed;
+                    }
+                });
+            });
+            ui.separator();
+            content(ui);
+        });
+        if r.backdrop_response.clicked() && !r.any_popup_open {
+            left = Left::Closed;
+        }
+        left
+    }
+}
+
+/// The room left, cut in two: `width` for the first, a line between them.
+pub(super) fn columns(ui: &egui::Ui, room: egui::Rect, width: f32) -> (egui::Rect, egui::Rect) {
+    let at = room.left() + width + look::GAP;
+    ui.painter().vline(at, room.y_range(), ui.visuals().widgets.noninteractive.bg_stroke);
+    (egui::Rect::from_min_max(room.min, egui::pos2(at - look::GAP, room.bottom())), egui::Rect::from_min_max(egui::pos2(at + look::GAP, room.top()), room.max))
+}
+
+/// Draw `content` in `rect`, scrolled when it is taller.
+pub(super) fn column<T>(ui: &mut egui::Ui, id: &str, rect: egui::Rect, content: impl FnOnce(&mut egui::Ui) -> T) -> T {
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::top_down(egui::Align::Min)), |ui| {
+        egui::ScrollArea::vertical().id_salt(id).auto_shrink(false).max_height(rect.height()).show(ui, |ui| content(ui)).inner
+    })
+    .inner
+}
+
+/// What a card's click asks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Asked {
+    Show,
+    Duplicate,
+    Remove,
+}
+
+/// A thing of the list.
+pub(super) struct Card<'a> {
+    pub(super) name: &'a str,
+    /// Under its name, small.
+    pub(super) lines: Vec<String>,
+    pub(super) chosen: bool,
+    /// Why it cannot be removed.
+    pub(super) kept: Option<&'a str>,
+}
+
+/// What draws a card's picture, in the room given.
+pub(super) type Picture<'a> = &'a dyn Fn(&egui::Painter, egui::Rect);
+
+/// The room of a card's picture, points.
+pub(super) const PICTURE: f32 = 40.0;
+
+/// `card` drawn, a picture under its name by `picture` in the room given
+/// when there is one; its icons while chosen or under the pointer.
+pub(super) fn card(ui: &mut egui::Ui, card: &Card<'_>, picture: Option<Picture<'_>>) -> Option<Asked> {
+    let (line, small) = (18.0, 14.0);
+    let height = 2.0 * look::GAP + line + small * card.lines.len() as f32 + if picture.is_some() { PICTURE + look::TIGHT } else { 0.0 };
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), egui::Sense::click());
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, card.chosen, card.name));
+    let over = ui.rect_contains_pointer(rect);
+    let v = ui.visuals();
+    let (fill, color, weak) = match (card.chosen, over || r.has_focus()) {
+        (true, _) => (v.selection.bg_fill, v.selection.stroke.color, v.selection.stroke.color),
+        (_, true) => (v.widgets.hovered.weak_bg_fill, v.text_color(), v.text_color()),
+        _ => (v.faint_bg_color, v.text_color(), v.weak_text_color()),
+    };
+    let icons = card.chosen || over;
+    let p = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    p.rect_filled(rect, look::CORNER, fill);
+    let inner = rect.shrink(look::GAP);
+    // Under the icons, the name is cut.
+    let room = inner.with_max_x(inner.right() - if icons { 2.0 * icons::SIZE + look::TIGHT } else { 0.0 });
+    p.with_clip_rect(room.intersect(p.clip_rect())).text(inner.min, egui::Align2::LEFT_TOP, card.name, egui::FontId::proportional(look::TEXT), color);
+    let mut y = inner.top() + line;
+    if let Some(picture) = picture {
+        picture(&p, egui::Rect::from_min_size(egui::pos2(inner.left(), y + look::TIGHT / 2.0), egui::vec2(inner.width(), PICTURE)));
+        y += PICTURE + look::TIGHT;
+    }
+    for text in &card.lines {
+        p.text(egui::pos2(inner.left(), y), egui::Align2::LEFT_TOP, text, egui::FontId::proportional(look::SMALL), weak);
+        y += small;
+    }
+    let mut asked = r.clicked().then_some(Asked::Show);
+    if icons {
+        let at = egui::Rect::from_min_size(egui::pos2(inner.right() - 2.0 * icons::SIZE, inner.top() - 2.0), egui::vec2(2.0 * icons::SIZE, icons::SIZE));
+        // A child of its own: the next card's place does not move.
+        let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(at).layout(egui::Layout::left_to_right(egui::Align::Center)));
+        {
+            let ui = &mut ui;
+            ui.spacing_mut().item_spacing.x = 0.0;
+            if card.chosen {
+                ui.visuals_mut().widgets.inactive.fg_stroke.color = color;
+            }
+            if icons::button(ui, Icon::Duplicate, &tr!("Duplicate {}", card.name), tr!("Duplicate")).clicked() {
+                asked = Some(Asked::Duplicate);
+            }
+            let remove = ui.add_enabled(card.kept.is_none(), |ui: &mut egui::Ui| icons::button(ui, Icon::Trash, &tr!("Remove {}", card.name), card.kept.unwrap_or(tr!("Remove"))));
+            if remove.clicked() {
+                asked = Some(Asked::Remove);
+            }
+        }
+    }
+    asked
+}

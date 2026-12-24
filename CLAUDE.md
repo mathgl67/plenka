@@ -612,7 +612,9 @@ a library (the GUI is to use it too).
   emptied, no contact sheet), `histogram.rs`
   (`Histogram` of a frame's preview, RGB and luminance, clipping; at the
   top of the side panel, the roll's mean when no frame is selected, F8
-  hides it), `recipes.rs` (the recipes' window: added, duplicated, removed,
+  hides it), `library.rs` (what the recipes' and signatures' windows
+  share: `Frame`, a modal of a fixed size, `card`, `columns`; the signatures
+  opened from the recipes hide them until **Back**), `recipes.rs` (the recipes' window: added, duplicated, removed,
   edited, saved to `App::recipes_path` on each change that does; the
   tests use the built-in recipes and save none), `signature.rs`
   (`Signing`: the signatures' window with its live preview; the frame
