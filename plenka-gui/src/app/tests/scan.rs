@@ -12,7 +12,7 @@ fn without_a_roll_a_new_one_is_scanned() {
     // Nowhere to scan to until a roll's folder is opened: Preview waits,
     // its key says why.
     h.run_steps(2);
-    assert!(h.get_by_label("Preview").accesskit_node().is_disabled());
+    assert!(h.get(By::new().role(Role::Button).label("Preview")).accesskit_node().is_disabled());
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::P);
     h.run_steps(2);
     assert!(!h.state().scan.busy());
@@ -32,7 +32,7 @@ fn without_a_roll_a_new_one_is_scanned() {
     h.get_by_label("New roll").click();
     h.run_steps(2);
     assert!(h.state().screen == Screen::Scan && h.state().dir == Some(tmp.join("2026-020")) && h.state().errors.is_empty());
-    assert!(!h.get_by_label("Preview").accesskit_node().is_disabled());
+    assert!(!h.get(By::new().role(Role::Button).label("Preview")).accesskit_node().is_disabled());
     // B&W: no infrared, not ticked; the choice comes back with color.
     h.state_mut().scan.ice = true;
     h.state_mut().scan.film = crate::scan::Film::Bw;
@@ -61,7 +61,7 @@ fn a_roll_scanned_from_the_interface() {
     let prefix = roll_prefix(&format!("{}/", d.display())).unwrap();
     let areas = scripted_holder(&mut h, &prefix, 1.0);
 
-    h.get_by_label("Preview").click();
+    h.get(By::new().role(Role::Button).label("Preview")).click();
     wait(&mut h, "the preview", |a| !a.scan.busy() && (a.scan.previewed() || a.scan.status.is_some()));
     assert_eq!(h.state().scan.areas.len(), 2, "{:?}", h.state().scan.status);
     h.state_mut().scan.areas[1].1 += 1.0;
@@ -227,7 +227,7 @@ fn the_scan_screen_s_choices_and_frames() {
     h.run_steps(2);
     let prefix = plenka_roll::files::roll_prefix(&format!("{}/", d.display())).unwrap();
     scripted_holder(&mut h, &prefix, 0.0);
-    h.get_by_label("Preview").click();
+    h.get(By::new().role(Role::Button).label("Preview")).click();
     wait(&mut h, "the preview", |a| !a.scan.busy() && (a.scan.previewed() || a.scan.status.is_some()));
     assert_eq!(h.state().scan.areas.len(), 2, "{:?}", h.state().scan.status);
     let first = h.state().scan.areas[0];

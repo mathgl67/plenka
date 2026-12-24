@@ -40,6 +40,15 @@
   on the curve's.
 - Dust, sharpness and lean of a frame in one line; the band that repeated whose
   settings are edited is gone: the switch turns amber, with the panel.
+- The light table's rows fill the width; what acts on the selected frames shows
+  once some are.
+- "own" is replaced by small sliders beside the frame's number, its hover text
+  saying what sets it apart (*exposure +0.3*); a frame only turned has none.
+- The Scan screen in four steps: film, preview, frames, scan.
+- Without a roll open, those opened before are shown with their first frame
+  (kept in the roll's `.plenka/cover.tiff`).
+- **Recompute** is in the roll's menu, **Export positives** at the right end of
+  the top bar.
 - "exported" is no longer said of a roll opened after the one exported.
 
 ## 0.4.0 (2026-12-24)

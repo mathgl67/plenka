@@ -26,6 +26,7 @@ pub enum Icon {
     Ring,
     Compare,
     Signature,
+    Sliders,
     Sun,
     Moon,
 }
@@ -139,6 +140,12 @@ pub fn paint(p: &egui::Painter, icon: Icon, rect: Rect, color: Color32, ground: 
             let line = (0..=30).map(|k| k as f32 / 30.0).map(|t| c + vec2(t * 15.0 - 7.5, -1.0 + (t * 15.0).sin() * 5.0 * (1.0 - 0.7 * t))).collect();
             p.add(Shape::line(line, s));
             p.hline(c.x - 7.5..=c.x + 7.5, c.y + 7.0, Stroke::new(1.0, color));
+        }
+        Icon::Sliders => {
+            for (y, x) in [(-4.0, 2.5), (0.0, -2.5), (4.0, 1.0)] {
+                p.hline(c.x - 6.0..=c.x + 6.0, c.y + y, Stroke::new(1.0, color));
+                p.circle_filled(c + vec2(x, y), 1.8, color);
+            }
         }
         Icon::Sun => {
             p.circle_filled(c, 4.0, color);

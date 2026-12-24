@@ -437,10 +437,9 @@ impl ScanScreen {
         }
     }
 
-    /// The scan's choices: film, source, format, resolutions, samples,
-    /// infrared.
-    fn choice_grid(&mut self, ui: &mut egui::Ui) {
-        egui::Grid::new("scan").num_columns(2).min_col_width(84.0).show(ui, |ui| {
+    /// The film, its place and its format.
+    fn film_grid(&mut self, ui: &mut egui::Ui) {
+        egui::Grid::new("scan-film").num_columns(2).min_col_width(84.0).show(ui, |ui| {
             let combo_label = ui.label(tr!("Film"));
             egui::ComboBox::from_id_salt("film").selected_text(self.film.name()).show_ui(ui, |ui| {
                 for f in Film::ALL {
@@ -466,6 +465,25 @@ impl ScanScreen {
                 }
             }).response.labelled_by(combo_label.id);
             ui.end_row();
+        });
+    }
+
+    /// The preview's resolution.
+    fn preview_grid(&mut self, ui: &mut egui::Ui) {
+        egui::Grid::new("scan-preview").num_columns(2).min_col_width(84.0).show(ui, |ui| {
+            let combo_label = ui.label(tr!("Preview at"));
+            egui::ComboBox::from_id_salt("preview-resolution").selected_text(format!("{} dpi", self.preview_resolution)).show_ui(ui, |ui| {
+                for &r in PREVIEW_RESOLUTIONS {
+                    ui.selectable_value(&mut self.preview_resolution, r, format!("{r} dpi"));
+                }
+            }).response.labelled_by(combo_label.id).on_hover_text(tr!("The holder's preview: finer to place the frames by hand, slower"));
+            ui.end_row();
+        });
+    }
+
+    /// How the frames are scanned: resolution, samples, infrared.
+    fn quality_grid(&mut self, ui: &mut egui::Ui) {
+        egui::Grid::new("scan-quality").num_columns(2).min_col_width(84.0).show(ui, |ui| {
             let combo_label = ui.label(tr!("Resolution"));
             ui.horizontal(|ui| {
                 let custom = self.custom_resolution || !RESOLUTIONS.contains(&self.resolution);
@@ -487,13 +505,6 @@ impl ScanScreen {
                         .on_hover_text(tr!("Any other resolution: type it here"));
                 }
             });
-            ui.end_row();
-            let combo_label = ui.label(tr!("Preview at"));
-            egui::ComboBox::from_id_salt("preview-resolution").selected_text(format!("{} dpi", self.preview_resolution)).show_ui(ui, |ui| {
-                for &r in PREVIEW_RESOLUTIONS {
-                    ui.selectable_value(&mut self.preview_resolution, r, format!("{r} dpi"));
-                }
-            }).response.labelled_by(combo_label.id).on_hover_text(tr!("The holder's preview: finer to place the frames by hand, slower"));
             ui.end_row();
             let combo_label = ui.label(tr!("Multisampling"));
             egui::ComboBox::from_id_salt("samples")
@@ -538,73 +549,101 @@ impl ScanScreen {
         });
     }
 
-    /// After a preview: the frames found, the selected one, and the Scan
-    /// button.
-    fn frames_found(&mut self, ui: &mut egui::Ui, tx: &std::sync::mpsc::Sender<Msg>, ctx: &egui::Context, idle: bool) {
-        if let Some((_, first)) = self.batch()
-            && self.previewed()
-        {
-            ui.separator();
-            let n = self.areas.len() as u32;
-            if n > 0 {
-                ui.label(match (first > 1, n) {
-                    (true, 1) => tr!("Frame {} of the roll", first),
-                    (true, _) => tr!("Frames {} to {} of the roll", first, first + n - 1),
-                    (false, 1) => tr!("1 frame").to_string(),
-                    (false, _) => tr!("{} frames", n),
-                });
-            }
-            egui::CollapsingHeader::new(tr!("Editing the frames")).id_salt("scan-editing").show(ui, |ui| {
-                ui.label(egui::RichText::new(tr!("Drag a frame to move it, its edges to resize it; drag on the holder to add one; Delete removes the selected one, the arrows move it (Shift: 1 mm). Scroll or + - to zoom; drag with Space held or the right button to move the view.")).weak());
-            });
-            if let Some(i) = self.selected.filter(|&i| i < self.areas.len()) {
-                let (_, _, w, h) = self.areas[i];
-                ui.horizontal(|ui| {
-                    ui.label(tr!("Frame {}: {} mm", first as usize + i, format!("{w:.1} x {h:.1}")));
-                    if ui.add_enabled(idle, egui::Button::new(tr!("Remove"))).clicked() {
-                        self.remove(i);
-                    }
-                });
-            }
-            let why = self.not_ready();
-            if let Some(w) = why {
-                ui.label(w);
-            }
-            let ready = idle && why.is_none();
-            let text = if n == 1 { tr!("Scan 1 frame").to_string() } else { tr!("Scan {} frames", n) };
-            let scan = crate::widgets::primary_button(ui, ready, &text, true);
-            let hover = keymap::hint(tr!("Each frame at the resolution set, into the roll's folder"), Act::Scan);
-            if scan.on_hover_text(hover).clicked() {
-                self.scan(tx, ctx);
-            }
+    /// The step to do now, of those the panel shows.
+    fn step(&self) -> usize {
+        match (self.previewed(), self.not_ready()) {
+            (false, _) => 2,
+            (true, None) => 4,
+            // Another film, or none found: previewed again, or drawn.
+            (true, Some(_)) if self.areas.is_empty() && self.shown.as_ref().is_some_and(|s| s.key == self.key()) => 3,
+            (true, Some(_)) => 2,
         }
     }
 
-    /// The scan's settings and actions, for the side panel.
+    /// After a preview: the frames found, and the selected one.
+    fn frames_found(&mut self, ui: &mut egui::Ui, idle: bool) {
+        let Some((_, first)) = self.batch().filter(|_| self.previewed()) else {
+            ui.label(egui::RichText::new(tr!("The preview shows those found, to correct before the scan.")).weak());
+            return;
+        };
+        let n = self.areas.len() as u32;
+        if n > 0 {
+            ui.label(match (first > 1, n) {
+                (true, 1) => tr!("Frame {} of the roll", first),
+                (true, _) => tr!("Frames {} to {} of the roll", first, first + n - 1),
+                (false, 1) => tr!("1 frame").to_string(),
+                (false, _) => tr!("{} frames", n),
+            });
+        }
+        egui::CollapsingHeader::new(tr!("Editing the frames")).id_salt("scan-editing").show(ui, |ui| {
+            ui.label(egui::RichText::new(tr!("Drag a frame to move it, its edges to resize it; drag on the holder to add one; Delete removes the selected one, the arrows move it (Shift: 1 mm). Scroll or + - to zoom; drag with Space held or the right button to move the view.")).weak());
+        });
+        if let Some(i) = self.selected.filter(|&i| i < self.areas.len()) {
+            let (_, _, w, h) = self.areas[i];
+            ui.horizontal(|ui| {
+                ui.label(tr!("Frame {}: {} mm", first as usize + i, format!("{w:.1} x {h:.1}")));
+                if ui.add_enabled(idle, egui::Button::new(tr!("Remove"))).clicked() {
+                    self.remove(i);
+                }
+            });
+        }
+        if let Some(why) = self.not_ready() {
+            ui.label(why);
+        }
+    }
+
+    /// The scan's settings and actions, for the side panel: the steps in
+    /// their order, the one to do now marked.
     pub fn controls(&mut self, ui: &mut egui::Ui, tx: &std::sync::mpsc::Sender<Msg>) {
         let ctx = ui.ctx().clone();
         ui.heading(tr!("Scan a roll"));
         ui.label(egui::RichText::new(tr!("Film in the holder or on the glass, the scanner plugged in and free.")).weak());
+        if self.folder.is_none() {
+            ui.label(tr!("No roll open: choose or create its folder in the top bar's Open a roll… menu"));
+        }
         let idle = !self.busy();
+        let now = self.step();
+        step_heading(ui, 1, tr!("Film"), now);
+        ui.add_enabled_ui(idle, |ui| self.film_grid(ui));
+        step_heading(ui, 2, tr!("Preview"), now);
         ui.add_enabled_ui(idle, |ui| {
-            self.choice_grid(ui);
+            self.preview_grid(ui);
             self.detection(ui);
-            match &self.folder {
-                Some(dir) => {
-                    ui.label(egui::RichText::new(destination(dir)).weak());
-                }
-                None => {
-                    ui.label(tr!("No roll open: choose or create its folder in the top bar's Open a roll… menu"));
-                }
-            }
-            let what = if self.glass { tr!("Scan the glass at {} dpi and find the frames", self.preview_resolution) } else { tr!("Scan the holder at {} dpi and find the frames", self.preview_resolution) };
-            let hover = keymap::hint(what, Act::Preview);
-            let preview = ui.add_enabled_ui(self.folder.is_some(), |ui| ui.add_sized(action_size(ui), egui::Button::new(tr!("Preview")))).inner;
-            if preview.on_hover_text(hover).clicked() {
-                self.preview(tx, &ctx);
-            }
         });
-        self.frames_found(ui, tx, &ctx, idle);
+        let what = if self.glass { tr!("Scan the glass at {} dpi and find the frames", self.preview_resolution) } else { tr!("Scan the holder at {} dpi and find the frames", self.preview_resolution) };
+        let hover = keymap::hint(what, Act::Preview);
+        // In the accent while it is what to do.
+        let can = idle && self.folder.is_some();
+        let preview = if now == 2 {
+            crate::widgets::primary_button(ui, can, tr!("Preview"), true)
+        } else {
+            ui.add_enabled_ui(can, |ui| ui.add_sized(action_size(ui), egui::Button::new(tr!("Preview")))).inner
+        };
+        if preview.on_hover_text(hover).clicked() {
+            self.preview(tx, &ctx);
+        }
+        step_heading(ui, 3, tr!("Frames"), now);
+        self.frames_found(ui, idle);
+        step_heading(ui, 4, tr!("Scan"), now);
+        ui.add_enabled_ui(idle, |ui| self.quality_grid(ui));
+        if let Some(dir) = &self.folder {
+            ui.label(egui::RichText::new(destination(dir)).weak());
+        }
+        let text = match self.areas.len() {
+            0 => tr!("Scan the frames").to_string(),
+            1 => tr!("Scan 1 frame").to_string(),
+            n => tr!("Scan {} frames", n),
+        };
+        let ready = self.ready();
+        let hover = keymap::hint(tr!("Each frame at the resolution set, into the roll's folder"), Act::Scan);
+        let scan = if now == 4 {
+            crate::widgets::primary_button(ui, ready, &text, true)
+        } else {
+            ui.add_enabled_ui(ready, |ui| ui.add_sized(action_size(ui), egui::Button::new(text))).inner
+        };
+        if scan.on_hover_text(hover).clicked() {
+            self.scan(tx, &ctx);
+        }
         self.progress(ui, tx, &ctx);
         match &self.status {
             Some(Ok(s)) => {
@@ -727,6 +766,21 @@ impl ScanScreen {
 /// starting at `from` or its nearest existing parent.
 /// The size of the screen's Preview button: the panel's width, taller than
 /// a button, as Scan's.
+/// The heading of step `n`, its number in a disc, filled for the one to do
+/// `now`.
+fn step_heading(ui: &mut egui::Ui, n: usize, title: &str, now: usize) {
+    use crate::look;
+    ui.add_space(look::GAP);
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(20.0), egui::Sense::hover());
+        let v = ui.visuals();
+        let (fill, color) = if n == now { (v.selection.bg_fill, v.selection.stroke.color) } else { (v.widgets.inactive.weak_bg_fill, v.text_color()) };
+        ui.painter().circle_filled(rect.center(), 9.0, fill);
+        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, n.to_string(), egui::FontId::proportional(look::SMALL), color);
+        crate::widgets::heading(ui, title);
+    });
+}
+
 fn action_size(ui: &egui::Ui) -> egui::Vec2 {
     egui::vec2(ui.available_width(), 30.0)
 }

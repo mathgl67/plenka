@@ -23,12 +23,15 @@ visibles sont rendues en premier.
   du rouleau les garde). Les positifs déjà exportés restent. Pas pendant
   une mesure, un export ou un scan.
 - <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+molette, ou **Taille** dans la
-  barre du haut, agrandit ou réduit les vues.
+  barre du haut, agrandit ou réduit les vues ; les rangées
+  remplissent toujours la largeur.
 - Chaque vue est posée sur un passe-partout gris moyen ; les trois carrés à droite de la
   barre du haut, ou <kbd>F9</kbd>, les mettent sur du noir ou du blanc
   ([le fond](frame-view.md#le-fond)).
-- Une vue marquée « propre » a des réglages à elle (avec sa propre
-  rotation, comme « propre 90° »).
+- Une vue avec de petits curseurs à côté de son numéro est **réglée à
+  part** : un réglage, un recadrage à la main, des masques ou une retouche à
+  elle. Sa bulle d'aide dit lesquels (*Réglée à part : exposition +0.3*). Une
+  vue seulement tournée n'a pas de marque : l'image le montre.
 - Une vue marquée « poussiéreuse » a plus de défauts que les
   seuils : dans sa passe infrarouge, ou (N&B) en poussières retirées par
   le dernier export. Nettoyez la bande et numérisez cette vue à nouveau.
@@ -44,14 +47,15 @@ visibles sont rendues en premier.
 | une vue de plus, ou de moins | <kbd>Ctrl</kbd>+clic |
 | toutes celles jusqu'à une vue | <kbd>Maj</kbd>+clic, ou <kbd>Maj</kbd> avec les flèches, <kbd>Début</kbd> ou <kbd>Fin</kbd> |
 | toutes les vues | **Tout sélectionner**, ou <kbd>Ctrl</kbd>+<kbd>A</kbd> |
-| les autres, ou celles avec des réglages propres, poussiéreuses, floues | le menu **Sélectionner par…** |
+| les autres, ou celles réglées à part, poussiéreuses, floues | le menu **Sélectionner par…** |
 | de nouveau une seule | cliquez-la, ou <kbd>Échap</kbd> |
 
 Le bandeau de film sous la [vue en grand](frame-view.md) sélectionne de la
 même façon. La vue au bord plus épais est la vue active : l'histogramme,
 les valeurs du panneau et la vue en grand sont les siens.
 
-La barre au-dessus de la table lumineuse, un clic droit sur une vue
+La barre au-dessus de la table lumineuse (qui les montre dès qu'une vue
+est sélectionnée), un clic droit sur une vue
 sélectionnée et les touches agissent alors sur toutes :
 
 - **Tourner à gauche**, **Tourner à droite** (des icônes dans la barre, leur

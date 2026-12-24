@@ -166,7 +166,7 @@ fn the_wheel_zooms() {
         Ok((Box::new(plenka_drivers::esci::Esci::new(MockTransport::new(script))), None))
     });
     h.run_steps(2);
-    h.get_by_label("Preview").click();
+    h.get(By::new().role(Role::Button).label("Preview")).click();
     wait(&mut h, "the preview", |a| !a.scan.busy() && (a.scan.previewed() || a.scan.status.is_some()));
     assert!(h.state().scan.previewed(), "{:?}", h.state().scan.status);
     zoomed(&mut h, &|a| a.scan.zoom().scale);

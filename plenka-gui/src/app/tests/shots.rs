@@ -331,7 +331,7 @@ fn shots() {
     });
     // The window laid out for the new folder before the click.
     h.run_steps(2);
-    h.get_by_label("Preview").click();
+    h.get(By::new().role(Role::Button).label("Preview")).click();
     wait(&mut h, "the preview", |a| !a.scan.busy() && (a.scan.previewed() || a.scan.status.is_some()));
     h.state_mut().scan.selected = Some(1);
     h.run_steps(2);
@@ -349,6 +349,10 @@ fn shots() {
     h.state_mut().view.cropping = true;
     settle(&mut h);
     shot(&mut h, "small-crop");
+    h.state_mut().save_cover();
+    let recent = h.state().dir.clone().expect("open");
     let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).wgpu().build_eframe(|cc| App::new(cc, None));
     shot(&mut h, "first-start");
+    h.state_mut().recent = vec![recent.clone(), recent.parent().expect("a folder").to_path_buf()];
+    shot(&mut h, "start");
 }

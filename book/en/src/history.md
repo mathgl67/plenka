@@ -28,6 +28,6 @@ them. **Restore** brings a version back (and undo undoes the restore).
 
 ## Measure everything again
 
-**Recompute** in the top bar measures every frame again from the scans on
+**Recompute**, in the roll's menu at the top left, measures every frame again from the scans on
 disk, taking the scans that came into the folder since (a batch scanned
 with the command line, for example), then renders the roll again.

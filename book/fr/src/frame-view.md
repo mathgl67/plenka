@@ -18,7 +18,7 @@ qu'écrit l'export. Les aperçus des autres vues sont rendus une fois qu'elle
 est affichée.
 
 Sous la vue, le **bandeau de film** montre les vues du rouleau, avec les
-mêmes marques que la table lumineuse (**propre**, **poussiéreuse**, **floue ?**) :
+mêmes marques que la table lumineuse (réglée à part, **poussiéreuse**, **floue ?**) :
 un clic en montre une autre à la place, un clic droit ouvre le même menu
 que sur la table lumineuse. Il suit la vue affichée. **Bandeau de film**
 dans la barre (ou <kbd>F6</kbd>) le masque, pour une vue plus grande ;

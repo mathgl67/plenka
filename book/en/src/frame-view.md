@@ -16,7 +16,7 @@ that is a few seconds saved each time, with exactly the pixels the export
 writes. The other frames' previews are rendered once it is shown.
 
 Under the frame, the **filmstrip** holds the roll's frames, with the same
-marks as the light table (**own**, **dusty**, **soft?**): click one to show
+marks as the light table (set apart, **dusty**, **soft?**): click one to show
 it instead, right-click it for the same menu as on the light table. It
 follows the frame shown. **Filmstrip** in the bar (or <kbd>F6</kbd>) hides
 it, for a larger frame; <kbd>F7</kbd> hides the side panel too, and

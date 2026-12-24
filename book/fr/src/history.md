@@ -30,7 +30,7 @@ la restauration).
 
 ## Tout mesurer à nouveau
 
-**Recalculer** dans la barre du haut mesure à nouveau chaque vue à partir
+**Recalculer**, dans le menu du rouleau en haut à gauche, mesure à nouveau chaque vue à partir
 des scans sur le disque, en prenant les scans arrivés dans le dossier
 depuis (un lot numérisé en ligne de commande, par exemple), puis refait le
 rendu du rouleau.

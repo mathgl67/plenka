@@ -226,6 +226,35 @@ fn t_value(v: &str) -> String {
     }
 }
 
+/// A frame's own setting in words: its name, and its value when it is short.
+fn own_text(key: &str, value: &toml::Value) -> String {
+    let control = CONTROLS.iter().find(|c| c.key == key);
+    let name = match key {
+        "exposure" => tr!("Exposure"),
+        "zone" => tr!("Masks"),
+        "retouch" => tr!("Retouch"),
+        "picture" => return tr!("crop by hand").to_string(),
+        "signature" => tr!("Signature"),
+        _ => control.map_or(key, |c| crate::i18n::t(c.label)),
+    };
+    // "Exposure" in a list is "exposure".
+    let mut chars = name.chars();
+    let name: String = chars.next().into_iter().flat_map(char::to_lowercase).chain(chars).collect();
+    let signed = key == "exposure" || matches!(control.map(|c| &c.kind), Some(Kind::Number(range, ..)) if *range.start() < 0.0);
+    let number = value.as_float().or(value.as_integer().map(|n| n as f64));
+    let shown = match (value, number) {
+        (toml::Value::Array(a), _) => a.len().to_string(),
+        (toml::Value::Boolean(on), _) => if *on { tr!("on") } else { tr!("off") }.to_string(),
+        (_, Some(n)) if key == "rotate" => format!("{n}°"),
+        // As written: no more digits than were set.
+        (_, Some(n)) if signed => format!("{:+}", (n * 1000.0).round() / 1000.0),
+        (_, Some(n)) => format!("{}", (n * 1000.0).round() / 1000.0),
+        (v, None) => t_value(&super::value_text(v)),
+    };
+    let unit = if key == "rotate" && value.as_str().is_some_and(|v| v.parse::<u16>().is_ok()) { "°" } else { "" };
+    if shown.chars().count() > 20 { name } else { format!("{name} {shown}{unit}") }
+}
+
 /// The texts of the panel's tables, to translate.
 #[cfg(test)]
 pub(super) fn texts() -> Vec<&'static str> {
@@ -863,6 +892,15 @@ impl App {
         self.settings.frames.get(&self.frames[i].number).into_iter().flat_map(|t| t.keys()).map(String::as_str).filter(|k| *k != "rotate").collect()
     }
 
+    /// What sets frame `i` apart, in words: "exposure +0.3, rotate 90°".
+    pub(super) fn apart_text(&self, i: usize) -> Option<String> {
+        if self.set_apart(i).is_empty() {
+            return None;
+        }
+        let own = self.settings.frames.get(&self.frames[i].number)?;
+        Some(own.iter().map(|(k, v)| own_text(k, v)).collect::<Vec<_>>().join(", "))
+    }
+
     /// The roll in one line: its picture's size, the frames set apart.
     fn roll_line(&self, ui: &mut egui::Ui, per_frame: bool) {
         let mut parts = Vec::new();
@@ -880,7 +918,7 @@ impl App {
         if !parts.is_empty() {
             let r = ui.add(egui::Label::new(egui::RichText::new(parts.join("  ·  ")).weak()).truncate());
             if !apart.is_empty() {
-                r.on_hover_text(tr!("These frames have settings of their own: what you change here leaves those alone"));
+                r.on_hover_text(tr!("What sets these frames apart is theirs alone: what you change here leaves it as it is"));
             }
         }
     }

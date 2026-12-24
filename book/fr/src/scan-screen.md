@@ -10,23 +10,29 @@ laquelle ce lot commence.
 ![L'écran Numériser après un aperçu](images/scan.webp)
 *L'aperçu du porte-film avec les vues trouvées, et les réglages de la numérisation.*
 
-## Réglages
+Le panneau suit le travail en quatre étapes, celle à faire maintenant
+marquée : le film, l'aperçu, les vues à vérifier, la numérisation.
 
-| Réglage | |
+## 1. Film
+
+| | |
 |---|---|
 | **Film** | Négatif couleur, Négatif N&B ou Diapositive |
 | **Film sur** | **Porte-film**, ou **Vitre** pour les 8x10 et autres plan-films posés sur la vitre (mise au point sur la vitre, sans nettoyage infrarouge) |
 | **Format** | le format de vue du film (`135`, `half`, `645`, `6x7`, `4x5`…) ou `auto` : voir [format de vue](scan-rolls.md#vues-qui-se-touchent-vues-vides) |
-| **Résolution** | des vues ; 2400 dpi par défaut. Choisissez-la dans la liste, ou **Personnalisé…** pour en taper une autre |
+
+## 2. Aperçu
+
+| | |
+|---|---|
 | **Aperçu à** | la résolution de l'aperçu : plus fine pour placer les vues à la main, plus lente |
-| **Échantillons** | chaque ligne lue plusieurs fois et moyennée : moins de bruit dans les zones denses, autant de fois plus lent |
-| **Nettoyage infrarouge** | Digital ICE (film couleur et diapositives dans le porte-film ; désactivé pour les autres) |
 | **Détection** | la marge gardée autour de chaque vue, et la vue la plus courte |
 
-## Aperçu et vues
+**Aperçu** numérise le porte-film et dessine les vues trouvées, numérotées.
 
-**Aperçu** numérise le porte-film et dessine les vues trouvées,
-numérotées. **Modifier les vues**, dessous, déplie comment les changer :
+## 3. Vues
+
+Vérifiez les vues trouvées ; **Modifier les vues** déplie comment les changer :
 
 - Faites glisser une vue pour la déplacer, ses bords pour la
   redimensionner.
@@ -38,7 +44,13 @@ numérotées. **Modifier les vues**, dessous, déplie comment les changer :
   <kbd>Espace</kbd> enfoncée, ou avec le bouton droit ou du milieu, pour
   déplacer la vue.
 
-## Numérisation
+## 4. Numériser
+
+| | |
+|---|---|
+| **Résolution** | des vues ; 2400 dpi par défaut. Choisissez-la dans la liste, ou **Personnalisé…** pour en taper une autre |
+| **Échantillons** | chaque ligne lue plusieurs fois et moyennée : moins de bruit dans les zones denses, autant de fois plus lent |
+| **Nettoyage infrarouge** | Digital ICE (film couleur et diapositives dans le porte-film ; désactivé pour les autres) |
 
 **Numériser N vues** les numérise dans le dossier du rouleau, numérotées à la suite
 des scans déjà là : un second chargement de bandes est simplement le lot

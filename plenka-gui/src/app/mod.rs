@@ -35,6 +35,7 @@ mod saving;
 mod selection;
 mod settings_panel;
 mod signature;
+mod start;
 mod support;
 #[cfg(test)]
 mod tests;
@@ -186,6 +187,7 @@ pub struct App {
     strip_shown: Option<usize>,
     /// The rolls opened, the latest first.
     recent: Vec<PathBuf>,
+    covers: start::Covers,
     export: Option<Export>,
     /// The export folders that already hold files, asked about before an
     /// export empties them.
@@ -255,6 +257,7 @@ impl App {
             dir: None,
             path_input: String::new(),
             recent: kept.recent,
+            covers: start::Covers::default(),
             frames: Vec::new(),
             infrared: false,
             settings: SettingsFile::default(),
@@ -322,6 +325,7 @@ impl App {
     fn open(&mut self, ctx: &egui::Context, dir: &Path) {
         // The roll open keeps its changes.
         self.save();
+        self.save_cover();
         self.work.measure_cancel.store(true, Ordering::Relaxed);
         let scans = plenka_roll::files::roll_scans(dir);
         self.log.push(format!("{}: {} frames", dir.display(), scans.len()));
@@ -503,26 +507,17 @@ impl App {
             let left = self.measuring();
             let exporting = self.export.as_ref().is_some_and(|e| e.done.is_none());
             if roll {
-                ui.separator();
-                let idle = self.dir.is_some() && left == 0 && !exporting;
-                if ui
-                    .add_enabled(idle, egui::Button::new(tr!("Recompute")))
-                    .on_hover_text(tr!("Measure every frame again from the scans on disk (new ones included) and render the roll again"))
-                    .clicked()
-                {
-                    self.recompute(ui.ctx());
-                }
                 self.history_menu(ui);
             }
             self.help_menu(ui);
-            if roll || exporting {
-                ui.separator();
-                self.export_button(ui, false);
-            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // In a narrow window, what the keys do too gives way to
                 // what the work says.
                 let status = if self.working() || self.scan.busy() { 330.0 } else { 110.0 };
+                if roll || exporting {
+                    self.export_button(ui, false);
+                    ui.separator();
+                }
                 let room = ui.available_width() - status;
                 self.theme_toggle(ui);
                 // What the pictures are seen on.
@@ -543,6 +538,7 @@ impl App {
                 // on the left stay where they are (an open menu with them).
                 ui.separator();
                 self.save_state(ui);
+                self.export_outcome(ui);
                 ui.add_space(look::GAP);
                 if self.working() && ui.button(tr!("Stop")).on_hover_text(tr!("Stop the measuring and the renders under way (Escape)")).clicked() {
                     self.stop_work();
@@ -599,6 +595,15 @@ impl App {
                 self.browse(ui.ctx());
                 ui.close();
             }
+            if self.dir.is_some() && self.screen == Screen::Roll {
+                ui.separator();
+                let idle = self.measuring() == 0 && self.export.as_ref().is_none_or(|e| e.done.is_some());
+                let recompute = ui.add_enabled(idle, egui::Button::new(tr!("Recompute"))).on_hover_text(tr!("Measure every frame again from the scans on disk (new ones included) and render the roll again"));
+                if recompute.clicked() {
+                    self.recompute(ui.ctx());
+                    ui.close();
+                }
+            }
             let recent: Vec<PathBuf> = self.recent.iter().filter(|d| d.is_dir()).cloned().collect();
             if !recent.is_empty() {
                 ui.separator();
@@ -622,35 +627,6 @@ impl App {
             self.path_input = d.display().to_string();
             self.open(ctx, &d);
         }
-    }
-
-    /// No roll open: what to do, a button for it, the rolls opened before.
-    fn no_roll(&mut self, ui: &mut egui::Ui) {
-        ui.vertical_centered(|ui| {
-            ui.add_space((ui.available_height() * 0.35).max(20.0));
-            ui.heading(tr!("No roll open"));
-            ui.label(tr!("A roll is a folder: open one already scanned, or create one to scan into."));
-            ui.add_space(look::GAP);
-            let mut chosen = None;
-            if widgets::primary_button(ui, true, tr!("Open or create a roll…"), false).clicked() {
-                chosen = crate::scan::pick_folder(&self.path_input);
-            }
-            let recent: Vec<PathBuf> = self.recent.iter().filter(|d| d.is_dir()).take(5).cloned().collect();
-            if !recent.is_empty() {
-                ui.add_space(look::WIDE);
-                ui.weak(tr!("Recent"));
-                for d in recent {
-                    if ui.button(d.display().to_string()).clicked() {
-                        self.screen = Screen::Roll;
-                        chosen = Some(d);
-                    }
-                }
-            }
-            if let Some(d) = chosen {
-                self.path_input = d.display().to_string();
-                self.open(ui.ctx(), &d);
-            }
-        });
     }
 
     /// The "?" menu: the keys and the mouse (F1), the interface's
@@ -968,6 +944,7 @@ impl eframe::App for App {
     /// Also called when the window closes: the roll's files are saved.
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         App::save(self);
+        self.save_cover();
         eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), scan: self.scan.choices(), lang: self.lang, theme: self.theme, hide_histogram: self.hide_histogram, hide_filmstrip: self.hide_filmstrip, perf_stats_off: self.perf_stats_off, gpu_off: self.gpu_off, backdrop: self.backdrop, overlay: self.view.crop.overlay, spiral: self.view.crop.spiral });
     }
 

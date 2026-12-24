@@ -25,7 +25,7 @@ fn the_measuring_stopped_then_recomputed() {
     assert!(!a.working());
     assert!(h.query_by_label("Stop").is_none());
     assert!(a.log.iter().any(|l| l == "Measuring stopped: 3 frames left"), "{:?}", a.log);
-    h.get_by_label("Recompute").click();
+    recompute(&mut h, &d);
     settle(&mut h);
     assert!(h.state().frames.iter().all(|f| !f.stopped && f.texture.is_some()));
 }
@@ -192,6 +192,25 @@ fn settings_are_saved_kept_and_restored() {
     settle(&mut h);
 }
 
+/// Without a roll, those opened before are shown with their covers, and
+/// opened by a click.
+#[test]
+fn the_start_screen_opens_a_recent_roll() {
+    let d = synthetic_roll("cover", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().save_cover();
+    assert!(d.join(".plenka/cover.tiff").exists());
+    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| App::new(cc, None));
+    h.state_mut().recent = vec![d.clone(), d.join("gone")];
+    h.run_steps(2);
+    assert!(h.query_by_label(&d.join("gone").display().to_string()).is_none());
+    h.get_by_label(&d.display().to_string()).click();
+    h.run_steps(2);
+    assert_eq!((h.state().screen, h.state().dir.as_deref()), (Screen::Roll, Some(&*d as &Path)));
+    settle(&mut h);
+}
+
 /// Recompute measures every frame again, and takes a scan that came in
 /// the folder.
 #[test]
@@ -201,7 +220,7 @@ fn recompute_measures_the_roll_again() {
     settle(&mut h);
     let round = h.state().work.measure_round;
     std::fs::copy(d.join("r-01.tiff"), d.join("r-03.tiff")).unwrap();
-    h.get_by_role_and_label(Role::Button, "Recompute").click();
+    recompute(&mut h, &d);
     h.run_steps(2);
     assert!(h.state().work.measure_round > round);
     assert_eq!(h.state().frames.len(), 3);

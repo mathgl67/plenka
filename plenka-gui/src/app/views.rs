@@ -383,16 +383,25 @@ const THUMB_STEP: f32 = 1.25;
 
 impl App {
     /// Ctrl+wheel (or a pinch) over the frames, + and - anywhere: larger
-    /// or smaller frames.
-    fn thumb_keys(&mut self, ui: &egui::Ui) {
+    /// or smaller frames; a key always changes how many a row holds
+    /// (`fitting`), else nothing would be seen of it.
+    fn thumb_keys(&mut self, ui: &egui::Ui, fitting: &dyn Fn(f32) -> usize) {
+        let mut key = false;
         let mut factor = if ui.rect_contains_pointer(ui.max_rect()) { ui.input(|i| i.zoom_delta()) } else { 1.0 };
         if self.pressed(ui.ctx(), Act::Larger) {
-            factor *= THUMB_STEP;
+            (factor, key) = (THUMB_STEP, true);
         } else if self.pressed(ui.ctx(), Act::Smaller) {
-            factor /= THUMB_STEP;
+            (factor, key) = (1.0 / THUMB_STEP, true);
         }
         if factor != 1.0 {
-            self.thumb = (self.thumb * factor).clamp(THUMBS.0, THUMBS.1);
+            let was = fitting(self.thumb);
+            loop {
+                let last = self.thumb;
+                self.thumb = (last * factor).clamp(THUMBS.0, THUMBS.1);
+                if !key || self.thumb == last || fitting(self.thumb) != was {
+                    break;
+                }
+            }
         }
     }
 
@@ -669,12 +678,17 @@ impl App {
             self.no_roll(ui);
             return;
         }
-        self.thumb_keys(ui);
+        let gap = 10.0;
+        let room = ui.available_width();
+        // As many frames a row as fit at the size asked, widened to fill it.
+        let fitting = |thumb: f32| (((room + gap) / (thumb + gap)).floor() as usize).max(1);
+        self.thumb_keys(ui, &fitting);
         self.selection_bar(ui);
         // Tiles shaped as the roll's frames, laid flat: a turned frame
         // fits in the same box.
         let aspect = tile_aspect(self.frames.iter().filter_map(|f| f.texture.as_ref()).map(|t| t.aspect_ratio()));
-        let size = egui::vec2(self.thumb, (self.thumb - 2.0 * TILE_MARGIN) / aspect + 2.0 * TILE_MARGIN);
+        let width = ((room + gap) / fitting(self.thumb) as f32 - gap).floor();
+        let size = egui::vec2(width, (width - 2.0 * TILE_MARGIN) / aspect + 2.0 * TILE_MARGIN);
         let mut clicked = None;
         let mut zoom = false;
         let mut menu = None;
@@ -682,7 +696,7 @@ impl App {
         let reveal = std::mem::take(&mut self.reveal);
         let median = self.focus_median();
         egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(10.0, 10.0);
+            ui.spacing_mut().item_spacing = egui::vec2(gap, gap);
             ui.horizontal_wrapped(|ui| {
                 let mut first_row = None;
                 for i in 0..self.frames.len() {
@@ -729,7 +743,7 @@ impl App {
         let dusty = self.dusty(i);
         let focus = self.focus_of(i, median);
         let soft = focus.is_some_and(|f| f.1 < super::SOFT);
-        paint_frame(ui, rect, f, (selected, self.selected == Some(i), resp.hovered()), self.backdrop, self.settings.frames.get(&f.number), dusty.is_some(), soft);
+        paint_frame(ui, rect, f, (selected, self.selected == Some(i), resp.hovered()), self.backdrop, !self.set_apart(i).is_empty(), dusty.is_some(), soft);
         let mut hover = match dusty {
             Some(d) => tr!("{}\ndust: {}", f.path.display(), super::dust(d)),
             None => f.path.display().to_string(),
@@ -738,9 +752,9 @@ impl App {
             hover.push('\n');
             hover.push_str(&super::focus_text(focus));
         }
-        if self.settings.frames.contains_key(&f.number) {
+        if let Some(own) = self.apart_text(i) {
             hover.push('\n');
-            hover.push_str(tr!("settings of its own (own)"));
+            hover.push_str(&tr!("Set apart: {}", own));
         }
         let resp = resp.on_hover_text(hover);
         let clicked = Click::of(ui, &resp).map(|c| (i, c));
@@ -1102,7 +1116,7 @@ fn scan_image(planes: &[Vec<f32>], w: usize, h: usize) -> egui::ColorImage {
 /// while it comes), its number with a dot when it has settings of its own
 /// (`own`) and its own rotation, the `dusty` and `soft` marks.
 #[allow(clippy::too_many_arguments)]
-fn paint_frame(ui: &egui::Ui, rect: egui::Rect, f: &super::Frame, (selected, active, hovered): (bool, bool, bool), backdrop: Backdrop, own: Option<&toml::Table>, dusty: bool, soft: bool) {
+fn paint_frame(ui: &egui::Ui, rect: egui::Rect, f: &super::Frame, (selected, active, hovered): (bool, bool, bool), backdrop: Backdrop, apart: bool, dusty: bool, soft: bool) {
     let painter = ui.painter().clone();
     painter.rect_filled(rect, look::CORNER, backdrop.cell(selected, hovered));
     if let Some(t) = &f.texture {
@@ -1128,16 +1142,14 @@ fn paint_frame(ui: &egui::Ui, rect: egui::Rect, f: &super::Frame, (selected, act
         painter.rect_stroke(rect.expand(1.0), look::CORNER, egui::Stroke::new(width + 2.0, over::EDGE), egui::StrokeKind::Inside);
         painter.rect_stroke(rect, look::CORNER, egui::Stroke::new(width, over::RING), egui::StrokeKind::Inside);
     }
-    // The frame's number; "own" when it has settings of its own, with its
-    // own rotation; then what it may need.
+    // The frame's number; sliders when its settings set it apart, quieter
+    // than what it may need.
     let warn = over::WARN;
     let number = tag_colored(&painter, rect.left_top() + egui::vec2(8.0, 5.0), egui::Align2::LEFT_TOP, f.number.to_string(), over::TEXT);
-    if let Some(own) = own {
-        let mut text = tr!("own").to_string();
-        if let Some(r) = own.get("rotate") {
-            text.push_str(&format!(" {}°", super::value_text(r)));
-        }
-        tag_colored(&painter, number.right_top() + egui::vec2(8.0, 2.0), egui::Align2::LEFT_TOP, text, over::OWN);
+    if apart {
+        let at = egui::Rect::from_min_size(number.right_top() + egui::vec2(look::TIGHT, 0.0), egui::vec2(icons::SIZE, number.height()));
+        painter.rect_filled(at, look::CORNER, over::PATCH);
+        icons::paint(&painter, Icon::Sliders, at, over::TEXT, over::PATCH);
     }
     if dusty {
         tag_colored(&painter, rect.left_bottom() + egui::vec2(8.0, -5.0), egui::Align2::LEFT_BOTTOM, tr!("dusty").into(), warn);
@@ -1209,7 +1221,7 @@ mod tests {
         assert!(contrast(over::RING, over::EDGE) >= 3.0);
         for picture in [0, 119, 255].map(Color32::from_gray) {
             let patch = laid(over::PATCH, picture);
-            for text in [over::TEXT, over::WARN, over::ERROR, over::OWN] {
+            for text in [over::TEXT, over::WARN, over::ERROR] {
                 assert!(contrast(text, patch) >= 4.5, "{text:?} on {picture:?}: {:.2}", contrast(text, patch));
             }
         }

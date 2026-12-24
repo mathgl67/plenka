@@ -9,23 +9,29 @@ shows the scans' names and the frame this batch starts at.
 ![The Scan screen after a preview](images/scan.webp)
 *The holder's preview with the frames found, and the scan's settings.*
 
-## Settings
+The panel follows the work in four steps, the one to do now marked: the film,
+the preview, the frames to check, the scan.
 
-| Setting | |
+## 1. Film
+
+| | |
 |---|---|
 | **Film** | color negative, B&W negative or slide |
 | **Film on** | **Holder**, or **Glass** for 8x10 and other sheets laid on the glass (focused on the glass, no infrared cleaning) |
 | **Format** | the film's frame format (`135`, `half`, `645`, `6x7`, `4x5`…) or `auto`: see [frame sizes](scan-rolls.md#frames-that-touch-blank-frames) |
-| **Resolution** | of the frame scans; 2400 dpi by default. Choose one in the list, or **Custom…** to type any other |
+
+## 2. Preview
+
+| | |
+|---|---|
 | **Preview at** | the preview's resolution: finer to place frames by hand, slower |
-| **Multisampling** | each line read several times and averaged: less noise in dense areas, as many times slower |
-| **Infrared cleaning** | Digital ICE (color film and slides in the holder; off for the others) |
 | **Detection** | the margin kept around each frame, and the shortest frame |
 
-## Preview and frames
-
 **Preview** scans the holder and draws the frames found, numbered.
-**Editing the frames**, under them, unfolds how to change them:
+
+## 3. Frames
+
+Check the frames found; **Editing the frames** unfolds how to change them:
 
 - Drag a frame to move it, its edges to resize it.
 - Drag on the holder to draw a frame detection missed.
@@ -34,7 +40,13 @@ shows the scans' names and the frame this batch starts at.
 - Scroll (or <kbd>+</kbd> <kbd>-</kbd>) to zoom; drag with <kbd>Space</kbd>
   held, or with the right or middle button, to move the view.
 
-## Scanning
+## 4. Scan
+
+| | |
+|---|---|
+| **Resolution** | of the frame scans; 2400 dpi by default. Choose one in the list, or **Custom…** to type any other |
+| **Multisampling** | each line read several times and averaged: less noise in dense areas, as many times slower |
+| **Infrared cleaning** | Digital ICE (color film and slides in the holder; off for the others) |
 
 **Scan N frames** scans them into the roll's folder, numbered on after the scans
 already there: a second load of strips is simply the next batch. The

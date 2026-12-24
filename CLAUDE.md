@@ -599,7 +599,8 @@ a library (the GUI is to use it too).
   `Target`, which follows the view: `open_view` sets the frame,
   `close_view` the roll, V switches; `target_header`, the switch, amber
   with the panel while a frame is edited; `roll_line`, `frame_line` under it;
-  `set_apart`: what makes a frame differ; groups in folding
+  `set_apart`: what makes a frame differ (a turn alone does not), `apart_text`
+  in words, the tiles' `Icon::Sliders`; groups in folding
   `section`s (Advanced too) with a reset, rows of `lay_out`'s columns, a
   slider double-clicked resets, `roll_mark` under a frame's rail; `default_mark`, `auto_box`; each
   number's step in `Kind::Number`, for the keys and the wheel,
@@ -618,6 +619,8 @@ a library (the GUI is to use it too).
   view's Signature button, `paint_signature`, a layer by the export's code
   over the render, drawn anew only when its key changes; the Export tab's row
   for the selected frame; `Frame::light` for the automatic color),
+  `start.rs` (no roll open: the recent rolls and their covers, the first
+  frame's preview written to `.plenka/cover.tiff` when the roll closes),
   `views.rs` (`FrameView`:
   light table, frame and scan views), `information.rs` (`Info`),
   `tests/`.
@@ -726,7 +729,8 @@ a library (the GUI is to use it too).
   screen.
   The Information tab edits `roll.toml` through `roll::RollFile`
   (`toml_edit`: comments, order and untouched values kept).
-- **`scan.rs`:** the Scan screen: `work::scan_preview` then
+- **`scan.rs`:** the Scan screen (`controls`: four steps, `step` the one to do
+  now, alone in the accent): `work::scan_preview` then
   `work::scan_frames` (both on `scanning::preview`/`scan_batch`) into
   the roll open (`set_folder`, from `App::open`: no folder of its own; a
   batch under way keeps its `running` prefix) through an `Opener` (`work::usb_scanner`, or a scripted scanner in the tests:

@@ -173,7 +173,7 @@ impl App {
         let median = self.focus_median();
         let these: BTreeSet<usize> = (0..self.frames.len())
             .filter(|&i| match marked {
-                Marked::Own => self.settings.frames.contains_key(&self.frames[i].number),
+                Marked::Own => !self.set_apart(i).is_empty(),
                 Marked::Dusty => self.dusty(i).is_some(),
                 Marked::Soft => self.focus_of(i, median).is_some_and(|f| f.1 < super::SOFT),
             })
@@ -213,13 +213,18 @@ impl App {
     }
 
     /// Over the light table: how many frames are selected, what selects
-    /// them, and what is done to them.
+    /// them, and, once some are, what is done to them.
     pub(super) fn selection_bar(&mut self, ui: &mut egui::Ui) {
         let all = self.selection();
         let some = !all.is_empty();
         let icon = |ui: &mut egui::Ui, on: bool, icon: Icon, name: &str, hover: &str| ui.add_enabled(on, |ui: &mut egui::Ui| icons::button(ui, icon, name, hover));
         ui.horizontal_wrapped(|ui| {
-            ui.label(tr!("{} of {} selected", all.len(), self.frames.len()));
+            ui.set_min_height(ui.spacing().interact_size.y.max(icons::SIZE));
+            ui.label(match (some, self.frames.len()) {
+                (true, n) => tr!("{} of {} selected", all.len(), n),
+                (false, 1) => tr!("1 frame").to_string(),
+                (false, n) => tr!("{} frames", n),
+            });
             if ui.add_enabled(all.len() < self.frames.len(), egui::Button::new(tr!("Select all"))).on_hover_text(hint(tr!("Every frame; Ctrl+click adds a frame, Shift+click all those up to it"), Act::SelectAll)).clicked() {
                 self.select_all();
             }
@@ -228,20 +233,23 @@ impl App {
                     self.invert_selection();
                 }
                 ui.separator();
-                for (marked, text) in [(Marked::Own, tr!("Frames with settings of their own")), (Marked::Dusty, tr!("Dusty frames")), (Marked::Soft, tr!("Soft frames"))] {
+                for (marked, text) in [(Marked::Own, tr!("Frames set apart")), (Marked::Dusty, tr!("Dusty frames")), (Marked::Soft, tr!("Soft frames"))] {
                     if ui.button(text).clicked() {
                         self.select_marked(marked);
                     }
                 }
             });
+            if !some {
+                return;
+            }
             ui.separator();
-            if icon(ui, some, Icon::TurnLeft, tr!("Turn left"), &hint(tr!("Turn left"), Act::TurnLeft)).clicked() {
+            if icon(ui, true, Icon::TurnLeft, tr!("Turn left"), &hint(tr!("Turn left"), Act::TurnLeft)).clicked() {
                 self.turn_frames(&all, -1);
             }
-            if icon(ui, some, Icon::TurnRight, tr!("Turn right"), &hint(tr!("Turn right"), Act::TurnRight)).clicked() {
+            if icon(ui, true, Icon::TurnRight, tr!("Turn right"), &hint(tr!("Turn right"), Act::TurnRight)).clicked() {
                 self.turn_frames(&all, 1);
             }
-            if icon(ui, some, Icon::Mirror, tr!("Mirror"), &hint(tr!("Mirror"), Act::Mirror)).clicked() {
+            if icon(ui, true, Icon::Mirror, tr!("Mirror"), &hint(tr!("Mirror"), Act::Mirror)).clicked() {
                 self.mirror_frames(&all);
             }
             let own = all.iter().any(|&i| self.settings.frames.contains_key(&self.frames[i].number));
@@ -249,12 +257,12 @@ impl App {
                 self.reset_frames(&all);
             }
             ui.separator();
-            if ui.add_enabled(some && self.can_export(), egui::Button::new(tr!("Export selection"))).on_hover_text(super::export::part_hint()).clicked() {
+            if ui.add_enabled(self.can_export(), egui::Button::new(tr!("Export selection"))).on_hover_text(super::export::part_hint()).clicked() {
                 self.ask_export_selection(ui.ctx());
             }
             let busy = self.files_busy();
             let delete = if busy { tr!("Not while frames are measured, exported or scanned").to_string() } else { hint(tr!("The selected frames' scans to the trash, after asking"), Act::DeleteFrames) };
-            if icon(ui, some && !busy, Icon::Trash, tr!("Delete…"), &delete).clicked() {
+            if icon(ui, !busy, Icon::Trash, tr!("Delete…"), &delete).clicked() {
                 self.delete = all.clone();
             }
         });

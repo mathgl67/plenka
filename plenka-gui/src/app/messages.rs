@@ -291,6 +291,7 @@ impl App {
                 Msg::Preview { round: Some(round), .. } if round != self.work.measure_round => {}
                 Msg::Preview { round: None, generation, .. } | Msg::Detail { generation, .. } if generation < self.work.placed => {}
                 Msg::Preview { index, generation, image, orient, span, .. } => {
+                    self.cover_seen(index, generation, &image);
                     if let Some(f) = self.frames.get_mut(index).filter(|f| generation >= f.shown) {
                         f.histogram = Some(super::histogram::Histogram::of(&image));
                         f.light = Some((image.resolution(), image.pixels().iter().map(|p| (0.2126 * p.r() as f32 + 0.7152 * p.g() as f32 + 0.0722 * p.b() as f32) / 255.0).collect()));

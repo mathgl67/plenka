@@ -21,18 +21,20 @@ La fenêtre a deux écrans, choisis en haut à gauche :
 | | |
 |---|---|
 | **Rouleau**, **Numériser** | les deux écrans |
-| le menu du rouleau | au nom du dossier du rouleau (**Ouvrir un rouleau…** avant qu'il y en ait un) : tapez le dossier et **Ouvrir** (**Nouveau rouleau** quand il n'existe pas encore), ou **Parcourir…**, qui en crée aussi un pour un nouveau rouleau ; dessous, les rouleaux déjà ouverts. Les scans vont dans le rouleau ouvert |
-| **Recalculer** | mesurer à nouveau chaque vue à partir des scans sur le disque, nouveaux compris, et refaire le rendu du rouleau |
+| le menu du rouleau | au nom du dossier du rouleau (**Ouvrir un rouleau…** avant qu'il y en ait un) : tapez le dossier et **Ouvrir** (**Nouveau rouleau** quand il n'existe pas encore), ou **Parcourir…**, qui en crée aussi un pour un nouveau rouleau ; dessous, les rouleaux déjà ouverts, et **Recalculer** : mesurer à nouveau chaque vue à partir des scans sur le disque, nouveaux compris, et refaire le rendu du rouleau. Les scans vont dans le rouleau ouvert |
 | **Historique** | annuler, rétablir, et les versions des réglages gardées dans le rouleau (voir [Historique](history.md#les-versions-précédentes)) |
 | **?** | l'aide du clavier et de la souris (aussi <kbd>F1</kbd>), le rapport, le [rapport pour le support](testing.md#5-enregistrer-le-rapport), la fenêtre Performances, le thème, l'accélération graphique et la langue |
-| **Exporter les positifs** | écrire les positifs (voir [Exporter](export.md)) |
 | **enregistré** | les réglages du rouleau sont sur le disque ; à côté, ce qui est mesuré ou rendu |
 | **Taille** | la taille des vues sur la table lumineuse (ou <kbd>Ctrl</kbd>+molette) |
 | soleil ou lune | passer au thème clair ou au thème sombre |
+| **Exporter les positifs** | au bout à droite : écrire les positifs (voir [Exporter](export.md)) |
 
-**Recalculer**, **Historique** et **Exporter les positifs** sont ceux de
+**Historique** et **Exporter les positifs** sont ceux de
 l'écran Rouleau, et **Taille** celle de la table lumineuse : la barre ne
 les montre que là.
+
+Sans rouleau ouvert, la fenêtre montre ceux déjà ouverts, chacun avec sa
+première vue : cliquez-en un pour l'ouvrir.
 
 **Arrêter**, à droite de la barre pendant que des vues sont mesurées ou
 rendues (ou <kbd>Échap</kbd> sur la table lumineuse), arrête ce travail en

@@ -302,20 +302,27 @@ impl App {
                 } else if clicked {
                     self.ask_export(ui.ctx());
                 }
-                // Of this roll: another may have been opened since.
-                match self.export.as_ref().filter(|e| e.scans.first().and_then(|s| s.parent()) == self.dir.as_deref()).and_then(|e| e.done.as_ref()) {
-                    Some(Ok(())) => {
-                        ui.label(tr!("exported"));
-                    }
-                    Some(Err(_)) => {
-                        let failed = egui::RichText::new(tr!("export failed (see the report)")).color(ui.visuals().error_fg_color);
-                        if ui.link(failed).clicked() {
-                            self.report = true;
-                        }
-                    }
-                    None => {}
+                if wide {
+                    self.export_outcome(ui);
                 }
             }
+        }
+    }
+
+    /// How this roll's last export ended.
+    pub(super) fn export_outcome(&mut self, ui: &mut egui::Ui) {
+        // Of this roll: another may have been opened since.
+        match self.export.as_ref().filter(|e| e.scans.first().and_then(|s| s.parent()) == self.dir.as_deref()).and_then(|e| e.done.as_ref()) {
+            Some(Ok(())) => {
+                ui.label(tr!("exported"));
+            }
+            Some(Err(_)) => {
+                let failed = egui::RichText::new(tr!("export failed (see the report)")).color(ui.visuals().error_fg_color);
+                if ui.link(failed).clicked() {
+                    self.report = true;
+                }
+            }
+            None => {}
         }
     }
 }

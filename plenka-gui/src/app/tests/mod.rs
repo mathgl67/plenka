@@ -116,3 +116,11 @@ fn ring_rendered(h: &mut Harness<'_, App>) {
     wait(h, "the ring's variants", |a| a.view.ring.ready());
     h.step();
 }
+
+/// Recompute, in the menu of the roll in `d`.
+fn recompute(h: &mut Harness<'_, App>, d: &Path) {
+    let name = d.file_name().unwrap().to_string_lossy().into_owned();
+    h.get(By::new().role(Role::Button).label(&name)).click();
+    h.run_steps(2);
+    h.get_by_label("Recompute").click();
+}

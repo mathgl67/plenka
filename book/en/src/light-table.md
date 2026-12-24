@@ -23,12 +23,14 @@ are rendered first.
   keeps them). The positives already exported stay. Not while frames are
   measured, exported or scanned.
 - <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+wheel, or **Size** in the top
-  bar, makes the frames larger or smaller.
+  bar, makes the frames larger or smaller; the rows always fill the width.
 - Each frame lies on a mat of middle gray; the three squares at the right of the top
   bar, or <kbd>F9</kbd>, put them on black or white
   ([the background](frame-view.md#the-background)).
-- A frame marked **own** has settings of its own (with its own turn, as
-  **own 90°**).
+- A frame with small sliders beside its number is **set apart**: a setting, a
+  crop by hand, masks or retouching of its own. Its hover text says which
+  (*Set apart: exposure +0.3*). A frame only turned has no mark: the picture
+  shows it.
 - A frame marked **dusty** has more defects than the dusty-frame
   thresholds: in its infrared pass, or (B&W) in the specks removed by the
   last export. Clean the strip and scan that frame again.
@@ -44,14 +46,14 @@ are rendered first.
 | one frame more, or one less | <kbd>Ctrl</kbd>+click |
 | all those up to a frame | <kbd>Shift</kbd>+click, or <kbd>Shift</kbd> with the arrows, <kbd>Home</kbd> or <kbd>End</kbd> |
 | every frame | **Select all**, or <kbd>Ctrl</kbd>+<kbd>A</kbd> |
-| the others, or those with settings of their own, dusty, soft | the **Select by…** menu |
+| the others, or those set apart, dusty, soft | the **Select by…** menu |
 | only one again | click it, or <kbd>Escape</kbd> |
 
 The filmstrip under the [frame view](frame-view.md) selects the same way.
 The frame with the thicker edge is the active one: the histogram, the
 values in the panel and the frame view are its own.
 
-The bar over the light table, a right click on a selected frame and the
+The bar over the light table (which shows them once a frame is selected), a right click on a selected frame and the
 keys then act on all of them:
 
 - **Turn left**, **Turn right** (icons in the bar, named under the pointer):

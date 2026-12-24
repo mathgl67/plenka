@@ -163,8 +163,17 @@ fn several_frames_selected() {
         h.get_by_label(item).click();
         h.run_steps(2);
     };
-    select(&mut h, "Frames with settings of their own");
+    select(&mut h, "Frames set apart");
     assert_eq!(now(&h), (Some(2), vec![2]));
+    // What sets it apart, in words; a rotation alone does not.
+    h.state_mut().set(Some(3), "rotate", Some(toml::Value::String("90".into())));
+    h.state_mut().set(Some(1), "rotate", Some(toml::Value::String("90".into())));
+    h.state_mut().changed(None);
+    h.run_steps(2);
+    assert_eq!((h.state().apart_text(2).as_deref(), h.state().apart_text(0)), (Some("contrast +0.3, rotate 90°"), None));
+    h.state_mut().set(Some(1), "rotate", None);
+    h.state_mut().set(Some(3), "rotate", None);
+    h.state_mut().changed(None);
     select(&mut h, "Dusty frames");
     assert_eq!(now(&h), (Some(2), vec![2]));
     select(&mut h, "Invert the selection");
@@ -303,7 +312,8 @@ fn the_selection_s_bar_and_menu() {
     };
     let toast = |h: &Harness<'_, App>| h.state().toast.as_ref().map(|t| t.0.clone()).unwrap_or_default();
     // Nothing selected: nothing to act on.
-    assert!(h.get(By::new().role(Role::Button).label("Turn left")).accesskit_node().is_disabled());
+    assert!(h.query(By::new().role(Role::Button).label("Turn left")).is_none());
+    h.get_by_label("4 frames");
     h.state_mut().select(1);
     h.key_press_modifiers(Modifiers::SHIFT, Key::Home);
     h.run_steps(2);
@@ -336,6 +346,9 @@ fn the_selection_s_bar_and_menu() {
     h.state_mut().select(1);
     h.run_steps(3);
     assert_eq!(h.state().columns, 2);
+    // The rows are full: the last frame of one ends where the panel begins.
+    let (end, panel) = (h.get_by_label("r-02.tiff").rect().right(), h.get_by_label("Histogram").rect().left());
+    assert!(panel - end < 25.0 && end < panel, "{end} {panel}");
     h.key_press_modifiers(Modifiers::SHIFT, Key::ArrowDown);
     h.run_steps(2);
     assert_eq!(h.state().selection(), [1, 2, 3]);
