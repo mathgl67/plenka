@@ -659,7 +659,7 @@ fn signature_fields(ui: &mut egui::Ui, s: &mut Signature, typing: &mut Option<(S
         }
         let label = ui.label(tr!("Angle"));
         let r = ui.add(slider(&mut s.angle, signatures::ANGLE).step_by(1.0).fixed_decimals(0).suffix("°")).labelled_by(label.id).on_hover_text(tr!("Clockwise positive; double-click: level"));
-        if r.double_clicked() {
+        if super::settings_panel::reset_asked(&r) {
             s.angle = 0.0;
         }
         ui.end_row();

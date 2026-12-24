@@ -54,6 +54,8 @@
   settings in groups. A recipe shows an example of the file it writes, and opens
   its signature with a way back; a signature is seen large, dragged to one of
   the nine places, and its fields without a value are said.
+- A slider double-clicked goes back to its default, as the guide said: only the
+  double click on its name did.
 - "exported" is no longer said of a roll opened after the one exported.
 
 ## 0.4.0 (2026-12-24)

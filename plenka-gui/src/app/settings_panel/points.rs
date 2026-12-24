@@ -58,7 +58,7 @@ impl App {
                 r
             })
             .inner;
-        if r.double_clicked() {
+        if reset_asked(&r) {
             *out = Some(None);
             return;
         }

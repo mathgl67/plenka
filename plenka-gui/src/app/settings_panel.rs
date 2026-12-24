@@ -407,7 +407,7 @@ impl App {
                 }
                 // Double-clicked: the roll's default, or the frame back to
                 // the roll's.
-                if r.double_clicked() {
+                if reset_asked(&r) {
                     *out = Some(None);
                 } else if r.changed() {
                     *out = Some(Some(toml::Value::Float(round(v))));
@@ -447,7 +447,7 @@ impl App {
                     ui.horizontal(|ui| {
                         let l = ui.add_sized([LETTER_W, h], egui::Label::new(egui::RichText::new(name).color(color).strong()));
                         let r = pointer_slider(ui, slider(&mut v[k], range.clone()).step_by(0.01), l.id).on_hover_text(t(c.hint));
-                        if r.double_clicked() {
+                        if reset_asked(&r) {
                             v[k] = 0.0;
                             moved = true;
                         }
@@ -812,7 +812,7 @@ impl App {
                     if set {
                         default_mark(ui, r.inner.rect, stops, auto_exposure, EXPOSURE);
                     }
-                    if r.inner.double_clicked() {
+                    if reset_asked(&r.inner) {
                         app.set(None, "exposure", None);
                         changed = Some("exposure");
                     } else if r.inner.changed() {
@@ -1089,7 +1089,7 @@ impl App {
             self.set(Some(n), "exposure", on.then(|| toml::Value::Float(round(stops))));
             changed = Some("exposure");
         }
-        if r.double_clicked() {
+        if reset_asked(&r) {
             self.set(Some(n), "exposure", None);
             changed = Some("exposure");
         } else if r.changed() {
@@ -1268,6 +1268,13 @@ pub(super) fn pointer_slider(ui: &mut egui::Ui, s: egui::Slider<'_>, label: egui
         r.surrender_focus();
     }
     r
+}
+
+/// The rail of a slider double-clicked: back to its default. egui's sliders
+/// sense drags only, so that their `double_clicked` never comes (but from
+/// the value's box, where it selects the number to type another).
+pub(super) fn reset_asked(r: &egui::Response) -> bool {
+    r.ctx.drag_stopped_id() == Some(r.id) && r.ctx.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary))
 }
 
 /// The values' boxes' width, points (0.00, 0.000 and 1.000 alike).

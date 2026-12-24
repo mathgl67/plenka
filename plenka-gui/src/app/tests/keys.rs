@@ -386,3 +386,30 @@ fn a_question_takes_the_keys() {
     assert!(h.state().delete.is_empty());
     assert_eq!(h.state().frames.len(), 2);
 }
+
+/// A key held: what moves by steps goes on, what switches does it once.
+/// F11 asks for the whole screen.
+#[test]
+fn a_key_held() {
+    let d = synthetic_roll("held", 3);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.run_steps(2);
+    let held = |h: &mut Harness<'_, App>, key| {
+        for repeat in [false, true] {
+            h.event(egui::Event::Key { key, physical_key: Some(key), pressed: true, repeat, modifiers: Default::default() });
+            h.step();
+        }
+        h.event(egui::Event::Key { key, physical_key: Some(key), pressed: false, repeat: false, modifiers: Default::default() });
+        h.run_steps(2);
+    };
+    held(&mut h, egui::Key::ArrowRight);
+    assert_eq!(h.state().selected, Some(2));
+    held(&mut h, egui::Key::F7);
+    assert!(h.state().hide_panel, "switched once");
+    // Pressed alone: the output is the last step's.
+    h.event(egui::Event::Key { key: egui::Key::F11, physical_key: Some(egui::Key::F11), pressed: true, repeat: false, modifiers: Default::default() });
+    h.step();
+    assert!(h.output().viewport_output.values().any(|v| v.commands.contains(&egui::ViewportCommand::Fullscreen(true))));
+}

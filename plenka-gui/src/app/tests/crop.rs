@@ -271,3 +271,32 @@ fn cropping_asked_before_anything_is_drawn() {
     wait(&mut h, "the whole scan for the crop", |a| a.view.detail.as_ref().is_some_and(|d| d.whole && d.index == 0));
     settle(&mut h);
 }
+
+/// Turn, in the crop's panel: the picture's portrait for its landscape,
+/// written as the frame's own; Shift+O turns the spiral, O changes the guide.
+#[test]
+fn the_picture_turned_the_other_way() {
+    let d = synthetic_roll("turn", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.state_mut().view.open = true;
+    h.state_mut().set(Some(1), "picture", Some(toml::Value::String("0.30,0.40,1.40,0.70".into())));
+    h.state_mut().changed(Some(0));
+    h.state_mut().setting_changed("picture", Some(0));
+    settle(&mut h);
+    h.key_press(egui::Key::C);
+    settle(&mut h);
+    h.run_steps(2);
+    h.get_by_label("Turn").click();
+    h.run_steps(2);
+    let p = picture_of(&h, 1);
+    assert!((p.2 - 0.7).abs() < 0.02 && (p.3 - 1.4).abs() < 0.02, "{p:?}");
+    let (spiral, guide) = (h.state().view.crop.spiral, h.state().view.crop.overlay);
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::O);
+    h.run_steps(2);
+    assert_eq!((h.state().view.crop.spiral, h.state().view.crop.overlay), ((spiral + 1) % 4, guide));
+    h.key_press(egui::Key::O);
+    h.run_steps(2);
+    assert_ne!(h.state().view.crop.overlay, guide);
+}

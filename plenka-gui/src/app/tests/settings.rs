@@ -425,3 +425,72 @@ fn a_pick_goes_to_the_frame_clicked() {
     let frames = &h.state().settings.frames;
     assert!(frames.get(&2).is_some_and(|t| t.contains_key("black-point")) && !frames.contains_key(&1), "{frames:?}");
 }
+
+/// A slider double-clicked on its rail goes back to its default: the
+/// roll's, or for a frame the roll's value.
+#[test]
+fn a_slider_double_clicked_is_reset() {
+    let d = synthetic_roll("double-click", 2);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1400.0));
+    // A step is a quarter of a second: a slow double click.
+    h.ctx.options_mut(|o| o.input_options.max_double_click_delay = 2.0);
+    settle(&mut h);
+    let double = |h: &mut Harness<'_, App>, label: &str| {
+        let r = h.get(By::new().role(Role::Slider).label(label)).rect();
+        let at = egui::pos2(r.left() + 30.0, r.center().y);
+        h.event(egui::Event::PointerMoved(at));
+        for pressed in [true, false, true, false] {
+            h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
+        }
+        h.run_steps(2);
+        // The next double click is not this one's third.
+        h.run_steps(10);
+    };
+    for (key, label) in [("exposure", "Exposure"), ("contrast", "Contrast"), ("white-point", "White point")] {
+        let v = if key == "white-point" { toml::Value::String("1.1,1.2,1.3".into()) } else { toml::Value::Float(0.5) };
+        h.state_mut().set(None, key, Some(v));
+        h.state_mut().changed(None);
+        settle(&mut h);
+        double(&mut h, label);
+        assert!(!h.state().settings.roll.contains_key(key), "{:?}", h.state().settings.roll);
+    }
+    h.state_mut().set(None, "balance", Some(toml::Value::String("0.3,0.1,0.2".into())));
+    h.state_mut().changed(None);
+    settle(&mut h);
+    double(&mut h, "R");
+    assert_eq!(h.state().settings.roll.get("balance").and_then(|v| v.as_str()), Some("0,0.1,0.2"));
+    // A frame's own.
+    h.state_mut().select(1);
+    h.run_steps(2);
+    h.get_by_label("Frame 2").click();
+    for (key, label) in [("exposure", "Exposure"), ("contrast", "Contrast")] {
+        h.state_mut().set(Some(2), key, Some(toml::Value::Float(0.5)));
+        h.state_mut().changed(Some(1));
+        settle(&mut h);
+        double(&mut h, label);
+        assert!(h.state().settings.frames.get(&2).is_none_or(|t| !t.contains_key(key)), "{:?}", h.state().settings.frames);
+    }
+}
+
+/// A frame's own curve is drawn over that frame's histogram, and what the
+/// roll line says of frames analysed alone.
+#[test]
+fn the_graph_of_a_frame() {
+    let d = synthetic_roll("frame-graph", 2);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1400.0));
+    settle(&mut h);
+    h.state_mut().set(None, "per-frame", Some(toml::Value::Boolean(true)));
+    h.state_mut().changed(None);
+    settle(&mut h);
+    assert!(h.query_by_label_contains("each frame analysed alone").is_some());
+    h.state_mut().select(1);
+    h.run_steps(2);
+    h.get_by_label("Frame 2").click();
+    h.run_steps(2);
+    h.state_mut().set(Some(2), "curve", Some(toml::Value::String("0.2:0.1,0.8:0.9".into())));
+    h.state_mut().changed(Some(1));
+    settle(&mut h);
+    h.get_by_label("Graph").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Save…").is_some(), "the graph is open");
+}

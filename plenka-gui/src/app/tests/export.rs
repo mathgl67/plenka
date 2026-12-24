@@ -737,3 +737,67 @@ fn closing_during_an_export_asks() {
     h.run_steps(2);
     assert_eq!(h.state().quit, Quit::Now);
 }
+
+/// Ctrl+E on the Export tab does what its button says: the selection alone
+/// when it is chosen there.
+#[test]
+fn the_export_key_exports_what_the_tab_shows() {
+    let d = synthetic_roll("export-key", 3);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(1);
+    (h.state_mut().tab, h.state_mut().export_part) = (Tab::Export, true);
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::E);
+    wait(&mut h, "the export", |a| a.export.as_ref().is_some_and(|e| e.done.is_some()));
+    let files = std::fs::read_dir(d.join("tiff")).unwrap().count();
+    assert_eq!(files, 1, "frame 2 alone");
+}
+
+/// The question at closing: Go on working leaves the export alone, Quit now
+/// does not wait for it, and one done meanwhile closes.
+#[test]
+fn closing_goes_on_or_does_not_wait() {
+    use super::super::quit::Quit;
+    let d = synthetic_roll("quit-now", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let cancel = Arc::new(AtomicBool::new(false));
+    h.state_mut().export = Some(Export { cancel: cancel.clone(), scans: Vec::new(), pass: Pass::Render, at: 0, count: 1, done: None });
+    h.state_mut().quit = Quit::Asked;
+    h.run_steps(2);
+    h.get_by_label("Go on working").click();
+    h.run_steps(2);
+    assert_eq!((h.state().quit, cancel.load(Ordering::Relaxed)), (Quit::No, false));
+    h.state_mut().quit = Quit::Stopping;
+    h.run_steps(2);
+    h.get_by_label("Quit now").click();
+    h.run_steps(2);
+    assert_eq!(h.state().quit, Quit::Now);
+}
+
+/// The recipes' and signatures' windows without a roll: an example of a roll
+/// made up, and a word in place of the photograph. A click beside closes.
+#[test]
+fn the_libraries_without_a_roll() {
+    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| App::new(cc, None));
+    h.run_steps(2);
+    h.state_mut().recipes_window.open = true;
+    h.run_steps(3);
+    h.get_by_label(&sep("tiff/2026-014-01.tiff"));
+    h.state_mut().signing.open = true;
+    h.run_steps(3);
+    h.get_by_label("Add").click();
+    h.run_steps(3);
+    h.get_by_label("Open a roll to see it on a frame");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert!(h.state().recipes_window.open && !h.state().signing.open);
+    let beside = egui::pos2(20.0, 880.0);
+    h.event(egui::Event::PointerMoved(beside));
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton { pos: beside, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
+    }
+    h.run_steps(3);
+    assert!(!h.state().recipes_window.open);
+}

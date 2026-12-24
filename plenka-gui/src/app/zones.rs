@@ -557,7 +557,7 @@ pub(super) fn number_as(ui: &mut egui::Ui, m: &mut Moves, name: &str, hover: &st
         m.held |= r.dragged() || r.is_pointer_button_down_on();
         m.began |= r.drag_started();
         m.ended |= r.drag_stopped() || r.clicked();
-        if r.double_clicked() {
+        if super::settings_panel::reset_asked(&r) {
             *v = default;
             (m.changed, m.ended) = (true, true);
         } else if r.changed() {
