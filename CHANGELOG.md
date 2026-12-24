@@ -1,9 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-24)
 
 ### Scanners
 
+- Plustek OpticFilm 135, 135i and 8200i, experimental: the driver was checked
+  on recordings, never yet on a scanner. The holder is asked for, and given
+  back by `plenka eject` or the Scan screen's button; infrared on the 135i
+  and the 8200i.
 - Untested entries for older Epson scanners: Perfection 1650 (it speaks the
   commands plenka uses), 1640SU, 1660, 2400, 2450, 3200 and Expression 1600.
 - **Report for support…**, in the **?** menu: one text file to send, with
@@ -19,6 +23,14 @@
 - `--vignette`, in stops, and `--vignette-size`: the picture's corners
   burnt in, or lighter; off by default. In the interface, **Vignette** in
   the Tone group.
+
+### Masks
+
+- A part of the picture lighter or darker: **Masks** (D) in the frame view, a
+  circle, a gradient or brush strokes, each with its exposure, contrast,
+  clarity, saturation, balance, grain and sharpness. **Follow the edges**
+  stops a mask at the picture's own. Copied to other frames with Ctrl+C and
+  Ctrl+V; `--zone` at the command line, `zone` in `plenka.toml`; never on DNG.
 
 ### Retouching
 
@@ -36,6 +48,27 @@
   laid over the positives by the recipes that name it, in a corner, turned
   or repeated; never on DNG. Seen in the frame view before the export; a
   frame can have another one, or none. `--signature` at the command line.
+
+- What a new export replaces goes to the system's trash, no longer away for
+  good; the question before says how many files each folder holds.
+
+### Interface
+
+- Several frames selected at once (Ctrl+click, Shift+click, Ctrl+A): set,
+  turned, reset, deleted or exported together.
+- A first start says what to do; a new folder's name typed makes a new roll.
+  The window fits 960 x 600, and Tab goes through the controls.
+
+### Command line
+
+- Options that would do nothing are refused with a message: `--format`,
+  `--resize` and the others that only `-o` uses, a signature that does not
+  exist, `-o` without a format it knows. `-h` keeps the everyday options.
+- `plenka signatures` lists the signatures.
+
+### Packaging
+
+- The crate of the scanner drivers, `plenka-epson`, is now `plenka-drivers`.
 
 ### Security
 
