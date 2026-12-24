@@ -14,8 +14,9 @@ the roll's information as XMP: see
 ## DNG
 
 The DNG (LinearRaw, 16 bits) holds the positive with the film base,
-balance, infrared or dust cleaning, rotation and mirror applied, but no
-shoulder, no sharpening and no output curve. The automatic exposure is
+balance, infrared cleaning, rotation and mirror applied, but no shoulder,
+no sharpening, no output curve, and the specks `--dust` removes left in:
+it is a raw, to be edited again. The automatic exposure is
 stored as BaselineExposure, with one stop of headroom above the white
 point, so Lightroom, darktable or RawTherapee open it like a raw file with
 full latitude. Tools that ignore BaselineExposure, such as ImageMagick,

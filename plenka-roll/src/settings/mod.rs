@@ -612,7 +612,7 @@ pub struct ConvertArgs {
     /// Remove dust specks, without an infrared pass
     ///
     /// Remove dust specks from the positive (B&W, and color scans without
-    /// an infrared pass: small specks on even areas only)
+    /// an infrared pass: small specks on even areas only). Not on DNG
     #[arg(long, help_heading = "Cleaning")]
     pub dust: bool,
     #[command(flatten)]

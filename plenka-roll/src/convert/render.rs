@@ -574,9 +574,12 @@ impl<'a> Steps<'a> {
         } else {
             perf::timed("tone", px, || self.each(&planes, Analysis::render))
         };
-        let mut linear = self.need.linear.then(|| perf::timed("linear", px, || self.each(&planes, Analysis::render_linear)));
+        let linear = self.need.linear.then(|| perf::timed("linear", px, || self.each(&planes, Analysis::render_linear)));
         drop(planes);
-        let dirt = self.dust.then(|| self.without_dust(&mut out, linear.as_deref_mut()));
+        let dirt = self.dust.then(|| self.without_dust(&mut out));
+        if dirt.is_some() && linear.is_some() {
+            self.r.line("  note: the DNG keeps its dust specks: a raw is edited again".to_string());
+        }
         cache.put(ENCODED, self.keys[ENCODED], &out, dirt);
         Ok(Positive { planes: out, linear, dirt })
     }
@@ -652,9 +655,9 @@ impl<'a> Steps<'a> {
         Ok(())
     }
 
-    /// Specks taken out of the positive `planes`, and out of its linear
-    /// values (`linear`, for a DNG) too; how many per cm².
-    fn without_dust(&self, planes: &mut [Vec<f32>], linear: Option<&mut [Vec<f32>]>) -> Dirt {
+    /// Specks taken out of the positive `planes`, not out of a DNG's
+    /// linear values: a raw is edited again; how many per cm².
+    fn without_dust(&self, planes: &mut [Vec<f32>]) -> Dirt {
         let (w, h, dpi, args) = (self.w, self.h, self.dpi, &self.a.dust_args);
         // Dust is a bright speck on a negative's positive; on a slide, dark.
         let rep = perf::timed("dust", w * h, || match planes {
@@ -666,9 +669,6 @@ impl<'a> Steps<'a> {
             }
             _ => run_color_dust(planes, w, h, dpi as f64, args, self.a.film == RollFilm::Slide, self.r),
         });
-        for lin in linear.into_iter().flatten() {
-            plenka_filmscan::ice::fill_with_grain(lin, w, h, &rep.mask);
-        }
         let cm2 = (w * h) as f64 * (2.54 / dpi.max(1) as f64).powi(2);
         Dirt::Specks(rep.removed as f64 / cm2)
     }

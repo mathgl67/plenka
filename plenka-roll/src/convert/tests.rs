@@ -1260,7 +1260,7 @@ fn bw_roll_with_dust() {
 }
 
 /// `--dust` on color scans without an infrared pass: a negative's white
-/// speck and a slide's dark one, in the positive and the DNG; a frame
+/// speck and a slide's dark one, in the positive, not in the DNG; a frame
 /// loaded from its proxy keeps what cleaned it.
 #[test]
 fn color_frames_with_dust() {
@@ -1286,12 +1286,12 @@ fn color_frames_with_dust() {
         assert!(off.dirt.is_none() && ir.dirt.is_none() && matches!(on.dirt, Some(Dirt::Specks(n)) if n > 0.0), "{:?}", on.dirt);
         assert_eq!((&off.planes, &off.linear), (&ir.planes, &ir.linear));
         let at = 121 * w as usize + 201;
-        for (off, on) in [(off.planes.unwrap(), on.planes.unwrap()), (off.linear.unwrap(), on.linear.unwrap())] {
-            for c in 0..3 {
-                let beside = on[c][at + 12];
-                assert!((on[c][at] - beside).abs() < 0.3 * (off[c][at] - beside).abs(), "{c}: {} {} {beside}", off[c][at], on[c][at]);
-                assert_eq!(off[c][30 * w as usize + 50], on[c][30 * w as usize + 50]);
-            }
+        assert!(off.linear.is_some() && off.linear == on.linear, "a raw keeps its dust");
+        let (off, on) = (off.planes.unwrap(), on.planes.unwrap());
+        for c in 0..3 {
+            let beside = on[c][at + 12];
+            assert!((on[c][at] - beside).abs() < 0.3 * (off[c][at] - beside).abs(), "{c}: {} {} {beside}", off[c][at], on[c][at]);
+            assert_eq!(off[c][30 * w as usize + 50], on[c][30 * w as usize + 50]);
         }
     }
 }

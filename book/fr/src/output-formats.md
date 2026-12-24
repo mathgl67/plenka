@@ -13,8 +13,9 @@ porte les informations du rouleau en XMP : voir [roll.toml](roll-information.md#
 ## DNG
 
 Le DNG (LinearRaw, 16 bits) contient le positif avec la base du film, la
-balance, le nettoyage infrarouge ou des poussières, la rotation et le
-miroir appliqués, mais sans épaule, sans netteté et sans courbe de sortie.
+balance, le nettoyage infrarouge, la rotation et le miroir appliqués, mais
+sans épaule, sans netteté et sans courbe de sortie, et avec les points que
+`--dust` enlève ailleurs : c'est un fichier raw, à retoucher ensuite.
 L'exposition automatique est enregistrée comme BaselineExposure, avec un
 diaph de marge au-dessus du point blanc : Lightroom, darktable ou
 RawTherapee l'ouvrent comme un fichier raw, avec toute la latitude. Les

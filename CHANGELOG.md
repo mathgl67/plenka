@@ -22,6 +22,8 @@
 
 ### Export
 
+- A DNG keeps the specks `--dust` removes from the other positives: it is a
+  raw, edited again. The infrared cleaning is still applied to it.
 - Signatures and watermarks: a text (with the roll's information) or a PNG
   laid over the positives by the recipes that name it, in a corner, turned
   or repeated; never on DNG. Seen in the frame view before the export; a
