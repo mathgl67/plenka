@@ -439,12 +439,12 @@ fn a_slider_double_clicked_is_reset() {
         let r = h.get(By::new().role(Role::Slider).label(label)).rect();
         let at = egui::pos2(r.left() + 30.0, r.center().y);
         h.event(egui::Event::PointerMoved(at));
+        // Not the third of the clicks before.
+        h.run_steps(10);
         for pressed in [true, false, true, false] {
             h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
         }
         h.run_steps(2);
-        // The next double click is not this one's third.
-        h.run_steps(10);
     };
     for (key, label) in [("exposure", "Exposure"), ("contrast", "Contrast"), ("white-point", "White point")] {
         let v = if key == "white-point" { toml::Value::String("1.1,1.2,1.3".into()) } else { toml::Value::Float(0.5) };

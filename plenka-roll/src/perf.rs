@@ -85,7 +85,7 @@ pub struct Record {
 impl Record {
     /// Milliseconds per million pixels, when the pixels are known.
     pub fn ms_per_mpx(&self) -> Option<f64> {
-        (self.pixels > 0).then(|| self.ms / (self.pixels as f64 / 1e6))
+        (self.pixels > 0).then_some(self.ms / (self.pixels as f64 / 1e6))
     }
 
     /// As a JSON object, on one line.

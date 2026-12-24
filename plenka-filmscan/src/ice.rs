@@ -511,7 +511,7 @@ fn clean_around(p: &[f32], clean: impl Fn(usize) -> bool, w: usize, h: usize, i:
             }
         }
     }
-    (n >= 4).then(|| (sum / n as f32, max))
+    (n >= 4).then_some((sum / n as f32, max))
 }
 
 /// For each defect pixel, the nearest clean pixel, found from the defect's

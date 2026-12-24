@@ -415,7 +415,7 @@ fn the_top_bar_the_report_and_broken_files() {
     // timed, by stage; Ctrl+Shift+P closes it (not Ctrl+P's preview).
     h.get_by_label("?").click();
     h.run_steps(2);
-    h.get_by_label("Performance Ctrl+Shift+P").click();
+    h.get_by_label(&keys("Performance Ctrl+Shift+P")).click();
     h.run_steps(6);
     assert!(h.state().perf.open);
     h.get_by_label("Keep statistics");

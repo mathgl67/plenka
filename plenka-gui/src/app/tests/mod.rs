@@ -39,6 +39,11 @@ fn sep(path: &str) -> String {
     path.replace('/', std::path::MAIN_SEPARATOR_STR)
 }
 
+/// `text` with the system's name of the Ctrl key, as the interface shows it.
+fn keys(text: &str) -> String {
+    text.replace("Ctrl+", if cfg!(target_os = "macos") { "Cmd+" } else { "Ctrl+" })
+}
+
 /// Step until `done`, the work running meanwhile; false after 6000 steps,
 /// 2 minutes at least: a real roll (`PLENKA_GUI_ROLL`) takes a while.
 /// Steps and not a time limit: on a loaded machine or in an instrumented
