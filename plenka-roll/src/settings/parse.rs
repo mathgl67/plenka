@@ -206,6 +206,11 @@ pub fn parse_zone(s: &str) -> std::result::Result<plenka_filmscan::zone::Zone, S
     plenka_filmscan::zone::Zone::parse(s)
 }
 
+/// `--retouch`: a stroke of the stamp.
+pub fn parse_stamp(s: &str) -> std::result::Result<plenka_filmscan::retouch::Stamp, String> {
+    plenka_filmscan::retouch::Stamp::parse(s)
+}
+
 pub fn parse_rotate_entry(s: &str) -> std::result::Result<RotateEntry, String> {
     match s.split_once('=') {
         Some((n, r)) => {

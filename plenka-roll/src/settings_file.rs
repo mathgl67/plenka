@@ -89,6 +89,7 @@ pub const PER_FRAME: &[&str] = &[
     "dust-size",
     "dust-strength",
     "dust-uniformity",
+    "retouch",
     "signature",
 ];
 
@@ -215,6 +216,9 @@ impl Layer {
         let args = ConvertArgs::from_arg_matches(&m)?;
         if args.zone.len() > plenka_filmscan::zone::MAX_ZONES {
             bail!("{place}: {} masks (`zone`), at most {}", args.zone.len(), plenka_filmscan::zone::MAX_ZONES);
+        }
+        if args.retouch.len() > plenka_filmscan::retouch::MAX_STAMPS {
+            bail!("{place}: {} strokes (`retouch`), at most {}", args.retouch.len(), plenka_filmscan::retouch::MAX_STAMPS);
         }
         Ok(args)
     }
@@ -573,6 +577,20 @@ exposure = 1.2   # the sky
         assert!(e.len() < 300 && e.contains("exposure: expected a number"), "{e}");
         let many = format!("[frames.1]\nzone = [{}]", "\"brush\",".repeat(plenka_filmscan::zone::MAX_ZONES + 1));
         assert!(SettingsFile::parse(&many, "f").err().unwrap().to_string().contains("masks"));
+    }
+
+    #[test]
+    fn a_frame_has_its_own_strokes() {
+        let text = "[frames.2]\nretouch = [\"heal:0.4:12.3,8.1;from=1.2,0\", \"clone:1:3,4 5,6;from=0,2;feather=0.5\"]";
+        let f = SettingsFile::parse(text, "f").unwrap();
+        let r = f.resolve(&given(&[]), "f").unwrap();
+        assert_eq!((r.roll.retouch.len(), r.frames[&2].retouch.len()), (0, 2));
+        assert_eq!(SettingsFile::parse(&f.to_toml(), "f").unwrap().to_toml(), f.to_toml());
+        for bad in ["retouch = \"heal:1\"", "retouch = [1]", "retouch = \"clone:1:1,1\""] {
+            assert!(SettingsFile::parse(bad, "f").is_err(), "{bad}");
+        }
+        let many = format!("retouch = [{}]", "\"heal:1:1,1\",".repeat(plenka_filmscan::retouch::MAX_STAMPS + 1));
+        assert!(SettingsFile::parse(&many, "f").err().unwrap().to_string().contains("strokes"));
     }
 
     #[test]

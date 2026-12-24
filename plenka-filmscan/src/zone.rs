@@ -58,7 +58,7 @@ const MAX_SUM: f32 = 6.0;
 /// The furthest place, mm (a holder is 300 mm long).
 const FAR_MM: f64 = 1000.0;
 /// The smallest gradient, radius or brush, mm.
-const SMALL_MM: f64 = 0.01;
+pub(crate) const SMALL_MM: f64 = 0.01;
 /// The sharpest edge, as a share of the radius.
 const MIN_FEATHER: f64 = 0.01;
 /// Rows worked out together: the strokes far from them are left out once.
@@ -483,19 +483,19 @@ impl Laid<'_> {
 }
 
 /// `v` to 0.01, never -0.
-fn mm(v: f64) -> f64 {
+pub(crate) fn mm(v: f64) -> f64 {
     (v * 100.0).round() / 100.0 + 0.0
 }
 
 /// Numbers with commas between, each a place a scan may have.
-fn places(s: &str) -> Result<Vec<f64>, String> {
+pub(crate) fn places(s: &str) -> Result<Vec<f64>, String> {
     if s.trim().is_empty() {
         return Ok(Vec::new());
     }
     s.splitn(8, ',').map(place_of).collect()
 }
 
-fn place_of(s: &str) -> Result<f64, String> {
+pub(crate) fn place_of(s: &str) -> Result<f64, String> {
     let short: String = s.trim().chars().take(20).collect();
     s.trim().parse().ok().filter(|v: &f64| v.abs() <= FAR_MM).ok_or(format!("{short}: not a place in mm"))
 }

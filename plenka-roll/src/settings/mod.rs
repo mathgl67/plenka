@@ -609,6 +609,17 @@ pub struct ConvertArgs {
     /// removed per cm² of film (clean rolls: about 5). 0 disables
     #[arg(long, hide_short_help = true, default_value_t = 15.0, value_parser = non_negative_f64, help_heading = "Cleaning")]
     pub dust_warn_specks: f64,
+    /// A stroke that covers a defect with a clean place; repeat for several
+    ///
+    /// Dust, a hair or a scratch covered by hand:
+    /// heal:SIZE:x,y x,y …;from=dx,dy, in mm of the scan. SIZE is the
+    /// stroke's width (at most 5), then its path (one place: a dot), and the
+    /// way to the clean place its grain is taken from; the tone stays that
+    /// of its surroundings. Without from, it is filled from around it.
+    /// clone:… copies the source as it is. feather=0..1: how soft the edge
+    /// is (0.3). Best set for one frame, in plenka.toml. Not on DNG
+    #[arg(long, hide_short_help = true, value_name = "STROKE", value_parser = parse_stamp, help_heading = "Cleaning")]
+    pub retouch: Vec<plenka_filmscan::retouch::Stamp>,
     /// Remove dust specks, without an infrared pass
     ///
     /// Remove dust specks from the positive (B&W, and color scans without

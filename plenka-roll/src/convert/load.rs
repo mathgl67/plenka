@@ -61,8 +61,30 @@ pub struct Known {
 /// found, likewise.
 /// With `--crop auto`, the frame is cut to `picture` (the roll's
 /// placement), or else to the borders found on it alone.
+///
+/// Retouched (`--retouch`): not what an analysis is made on.
 pub fn load_frame(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, known: Option<&Known>, picture: Option<plenka_filmscan::frames::Rect>, r: &dyn Report) -> Result<Loaded> {
-    Ok(crop_loaded(load_straight(f, a, mask, known, r)?, a, picture))
+    Ok(load_pair(f, a, mask, known, picture, false, r)?.0)
+}
+
+/// [`load_frame`]; and, for a retouched frame when `plain` is asked, the
+/// frame as before it: what the analysis is made on, and the DNG.
+pub(super) fn load_pair(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, known: Option<&Known>, picture: Option<plenka_filmscan::frames::Rect>, plain: bool, r: &dyn Report) -> Result<(Loaded, Option<Loaded>)> {
+    let mut frame = load_straight(f, a, mask, known, r)?;
+    if a.retouch.is_empty() {
+        return Ok((crop_loaded(frame, a, picture), None));
+    }
+    let before = plain.then(|| crop_loaded(frame.clone(), a, picture));
+    let (w, h) = (frame.img.width as usize, frame.img.height as usize);
+    retouch(&mut frame.planes, w, h, &frame.place, frame.skew, &a.retouch);
+    Ok((crop_loaded(frame, a, picture), before))
+}
+
+/// The strokes of the stamp laid on a whole scan, straightened.
+fn retouch(planes: &mut [Vec<f32>], w: usize, h: usize, place: &Place, skew: Option<plenka_filmscan::deskew::Skew>, stamps: &[plenka_filmscan::retouch::Stamp]) {
+    if !stamps.is_empty() {
+        perf::timed("retouch", w * h, || plenka_filmscan::retouch::apply(planes, w, h, place, skew, stamps));
+    }
 }
 
 /// [`load_frame`] before the crop: cleaned, straightened, its borders
@@ -192,6 +214,8 @@ pub struct Proxy {
     resolution: u32,
     /// [`Loaded::cleaned`].
     cleaned: bool,
+    /// [`Loaded::skew`].
+    skew: Option<plenka_filmscan::deskew::Skew>,
 }
 
 /// A [`Proxy`]'s reduced frame, whole.
@@ -212,7 +236,7 @@ impl Proxy {
         let _t = perf::stage("proxy", w * h);
         let (nw, nh) = plenka_filmscan::resize::fit(w, h, long_edge);
         let planes = frame.planes.par_iter().map(|p| if (nw, nh) == (w, h) { p.clone() } else { plenka_filmscan::resize::resample(p, w, h, nw, nh) }).collect();
-        Proxy { planes, width: nw, height: nh, full: (w, h), resolution: frame.img.resolution, cleaned: frame.cleaned }
+        Proxy { planes, width: nw, height: nh, full: (w, h), resolution: frame.img.resolution, cleaned: frame.cleaned, skew: frame.skew }
     }
 
     /// A copy reduced to a long edge of `long_edge` pixels (from this
@@ -241,9 +265,9 @@ impl Proxy {
     }
 
     /// The frame to render, reduced, as `a` cuts it: [`Proxy::picture`]
-    /// from the scan turned by `--angle`.
+    /// from the scan turned by `--angle`, retouched.
     pub fn cut(&self, a: &ConvertArgs, roll: &RollAnalysis, m: &Measured) -> Loaded {
-        self.frame_turned(self.picture(a, roll, m), scan_angle(a))
+        self.frame_retouched(self.picture(a, roll, m), scan_angle(a), &a.retouch)
     }
 
     /// What a pipette reads at `at` (fractions of `picture`'s width and
@@ -312,9 +336,16 @@ impl Proxy {
     /// [`Proxy::frame`] from the scan turned by `degrees` (the whole scan
     /// turned without a picture).
     pub fn frame_turned(&self, picture: Option<plenka_filmscan::frames::Rect>, degrees: f64) -> Loaded {
+        self.frame_retouched(picture, degrees, &[])
+    }
+
+    /// [`Proxy::frame_turned`], `stamps` laid on the scan first: the copy
+    /// kept stays as it was read.
+    pub fn frame_retouched(&self, picture: Option<plenka_filmscan::frames::Rect>, degrees: f64, stamps: &[plenka_filmscan::retouch::Stamp]) -> Loaded {
         let s = self.width as f64 / self.full.0 as f64;
         let (mut planes, mut w, mut h) = (self.planes.clone(), self.width, self.height);
         let mut place = Place::of_scan(self.full, self.resolution as f64, (w, h));
+        retouch(&mut planes, w, h, &place, self.skew, stamps);
         let cut = self.cut_of(picture);
         if degrees != 0.0 {
             planes = planes.par_iter().map(|p| plenka_filmscan::crop::cut_turned(p, w, h, cut, degrees)).collect();
@@ -352,7 +383,7 @@ pub fn load_proxy(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, known: Op
         Some(e) => Proxy::new(&frame, e),
         None => {
             let (w, h) = (frame.img.width as usize, frame.img.height as usize);
-            Proxy { planes: frame.planes, width: w, height: h, full: (w, h), resolution: frame.img.resolution, cleaned: frame.cleaned }
+            Proxy { planes: frame.planes, width: w, height: h, full: (w, h), resolution: frame.img.resolution, cleaned: frame.cleaned, skew: frame.skew }
         }
     })
 }

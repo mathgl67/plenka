@@ -99,8 +99,9 @@ impl Need {
 }
 
 /// The outputs by the color space they are rendered in, in their order; a
-/// DNG (linear, its own colors) goes with the first.
-pub(super) fn by_space(outputs: &[Output]) -> Vec<(ColorSpaceArg, Vec<&Output>)> {
+/// DNG (linear, its own colors) goes with the first, unless it is of a
+/// frame `retouched`: it is then rendered alone, last, from the frame before.
+pub(super) fn by_space(outputs: &[Output], retouched: bool) -> Vec<(ColorSpaceArg, Vec<&Output>)> {
     let mut groups: Vec<(ColorSpaceArg, Vec<&Output>)> = Vec::new();
     for o in outputs.iter().filter(|o| o.format != OutFormat::Dng) {
         match groups.iter_mut().find(|g| g.0 == o.space) {
@@ -110,7 +111,7 @@ pub(super) fn by_space(outputs: &[Output]) -> Vec<(ColorSpaceArg, Vec<&Output>)>
     }
     let dng: Vec<&Output> = outputs.iter().filter(|o| o.format == OutFormat::Dng).collect();
     if !dng.is_empty() {
-        match groups.first_mut() {
+        match groups.first_mut().filter(|_| !retouched) {
             Some(g) => g.1.extend(dng),
             None => groups.push((ColorSpaceArg::Srgb, dng)),
         }

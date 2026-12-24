@@ -2040,3 +2040,183 @@ fn a_masks_grain_and_sharpness_are_the_frames() {
         }
     }
 }
+
+/// A stroke of the stamp (`--retouch`) covers its speck whatever the crop,
+/// the angle, the mirror, the size, and the lean taken out or not.
+#[test]
+fn a_stroke_stays_on_its_speck() {
+    let d = tmp_dir("retouch");
+    let (w, h) = (400u32, 260u32);
+    // 2400 dpi: the speck, at 300, 60, is at 3.18, 0.64 mm.
+    let speck = |x: u32, y: u32| (x as f32 - 300.0).hypot(y as f32 - 60.0) < 5.0;
+    for channels in [3, 1] {
+        let path = d.join(format!("{channels}.tiff"));
+        save(&image16(w, h, channels, |x, y, _| if speck(x, y) { 0.004 } else { 0.1 + 0.1 * x as f32 / 400.0 }), &path);
+        let f = RollFrame { input: path, ir: None, outputs: Vec::new(), mask: None, args: None };
+        let base = ["--local", "0", "--sharpen", "0", "--color-noise", "0", "--exposure", "-1"];
+        for from in ["", ";from=0,0.3", ";from=-0.3,0.1"] {
+            let stroke = format!("heal:0.16:3.18,0.64{from}");
+            for flags in [&[][..], &["--angle", "9"], &["--mirror", "--angle", "-6", "--picture", "2.2,0.2,1.5,1.2"]] {
+                for lean in [None, Some(plenka_filmscan::deskew::Skew { horizontal: 1.5, vertical: -2.0 })] {
+                    let a = args(&[&base[..], flags, &["--retouch", &stroke]].concat());
+                    let m = Measured { skew: lean, ..measure_frame(&f, &a, &Stderr).unwrap() };
+                    let a = ConvertArgs { deskew: if lean.is_some() { CropArg::Auto } else { CropArg::None }, ..a };
+                    let off = ConvertArgs { retouch: Vec::new(), ..a.clone() };
+                    let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
+                    let full = load_proxy(&f, &a, None, Some(&m.known()), None, &Stderr).unwrap();
+                    let direct = load_frame(&f, &a, None, Some(&m.known()), roll.picture(&m), &Stderr).unwrap();
+                    assert_eq!(direct.planes, full.cut(&a, &roll, &m).planes);
+                    for proxy in [&full, &full.reduced(200)] {
+                        let darkest = |a: &ConvertArgs| proxy.cut(a, &roll, &m).planes[0].iter().copied().fold(1.0, f32::min);
+                        let case = format!("{channels} {from} {flags:?} {lean:?} {}", proxy.long_edge());
+                        assert!(darkest(&off) < 0.05, "{case}: no speck");
+                        assert!(darkest(&a) > 0.09, "{case}: {}", darkest(&a));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Strokes change neither the DNG (a raw is edited again) nor the roll's
+/// tones: only what they cover, in the other positives.
+#[test]
+fn a_dng_is_not_retouched() {
+    let d = tmp_dir("retouch-dng");
+    let (w, h) = (200u32, 120u32);
+    let speck = |x: u32, y: u32| (60..64).contains(&x) && (40..44).contains(&y);
+    for name in ["a", "b"] {
+        save(&image16(w, h, 3, |x, y, c| if speck(x, y) { 0.0005 } else { negative(x, y, c, w, 0.0) }), &d.join(format!("{name}.tiff")));
+    }
+    let base = ["--local", "0", "--sharpen", "0", "--color-noise", "0", "--dust"];
+    // 62, 42 at 2400 dpi.
+    let stroke = ["--retouch", "heal:0.08:0.66,0.45;from=0,0.2"];
+    for how in [&[][..], &["--per-frame"]] {
+        for formats in [&["tiff", "dng"][..], &["dng"], &["tiff"]] {
+            let of = |name: &str, more: &[&str]| {
+                let a = args(&[&base[..], how, more].concat());
+                let dir = d.join(name);
+                std::fs::create_dir_all(&dir).unwrap();
+                let frames: Vec<RollFrame> = ["a", "b"]
+                    .iter()
+                    .map(|n| RollFrame { input: d.join(format!("{n}.tiff")), ir: None, outputs: formats.iter().flat_map(|f| Output::of_args(&dir.join(format!("{n}-pos.{f}")), &a)).collect(), mask: None, args: None })
+                    .collect();
+                convert_roll(&frames, &a, &Stderr).unwrap();
+                dir
+            };
+            let (off, on) = (of("off", &[]), of("on", &stroke));
+            for f in formats {
+                let read = |d: &Path| std::fs::read(d.join(format!("b-pos.{f}"))).unwrap();
+                assert_eq!(read(&off) == read(&on), *f == "dng", "{how:?} {formats:?} {f}");
+            }
+            if formats.contains(&"tiff") {
+                let read = |d: &Path| plane(&tiff::read(&d.join("b-pos.tiff")).unwrap(), 1);
+                let (off, on) = (read(&off), read(&on));
+                let touched: Vec<usize> = (0..off.len()).filter(|&i| off[i] != on[i]).collect();
+                assert!(!touched.is_empty() && touched.iter().all(|i| (55..70).contains(&(i % w as usize)) && (35..50).contains(&(i / w as usize))), "{how:?}: {} px", touched.len());
+            }
+        }
+    }
+}
+
+/// The stamp on a real scan (`PLENKA_RETOUCH_SCAN`, its infrared pass in
+/// `PLENKA_RETOUCH_IR`, else its specks as `--dust` finds them): its largest
+/// defects healed from the sources found, before and after in
+/// target/retouch-check; and what a stroke more costs the frame view:
+/// `cargo test --release -p plenka-roll a_real_scan_retouched -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn a_real_scan_retouched() {
+    use super::render::{render_cached, render_parts, StageCache};
+    use plenka_filmscan::frames::Rect;
+    use plenka_filmscan::retouch::{source, Kind, Stamp, FEATHER};
+    use std::time::Instant;
+    struct Silent;
+    impl Report for Silent {
+        fn event(&self, _: Event<'_>) {}
+    }
+    let Some(path) = std::env::var_os("PLENKA_RETOUCH_SCAN").map(PathBuf::from) else { return };
+    let ir = std::env::var_os("PLENKA_RETOUCH_IR").map(PathBuf::from);
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/retouch-check");
+    std::fs::create_dir_all(&out).unwrap();
+    let f = RollFrame { input: path.clone(), ir: None, outputs: Vec::new(), mask: None, args: None };
+    let a = args(&["--grain", "0.3", "--sharpen", "0.5"]);
+    let m = measure_frame(&f, &a, &Stderr).unwrap();
+    let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
+    let full = load_proxy(&f, &a, None, Some(&m.known()), None, &Stderr).unwrap();
+    let (w, h) = full.whole().scan;
+    let dpi = full.whole().resolution as f64;
+    fn how<'a>(roll: &'a RollAnalysis, a: &'a ConvertArgs) -> Rendering<'a> {
+        Rendering { an: roll.of_frame(0), rotation: 0, need: Need::DISPLAY, a, number: 1 }
+    }
+    let ir_given = ir.is_some();
+    let mask = match ir {
+        Some(ir) => measure_frame(&RollFrame { ir: Some(ir), ..f.clone() }, &a, &Stderr).unwrap().mask.unwrap(),
+        None => {
+            let p = render(full.frame(None), &how(&roll, &a), &Silent).unwrap().planes.unwrap();
+            let mut gray = plenka_filmscan::frames::Gray { width: w, height: h, dpi, data: p[0].clone() };
+            plenka_filmscan::dust::remove_dust(&mut gray, &Default::default()).mask
+        }
+    };
+    // The largest a stroke 0.6 mm wide covers, away from the edges.
+    let far = |v: usize, n: usize| (n / 10..n * 9 / 10).contains(&v);
+    let mut found: Vec<(Rect, usize)> = groups(&mask, w, h).into_iter().map(|(g, (x0, x1, y0, y1))| (Rect { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 }, g.len())).collect();
+    found.retain(|(r, _)| far(r.x, w) && far(r.y, h) && (r.width.max(r.height) as f64) < 0.6 / 25.4 * dpi);
+    found.sort_by_key(|g| std::cmp::Reverse(g.1));
+    let mm = |px: f64| px * 25.4 / dpi;
+    let size = (mm(w as f64), mm(h as f64));
+    let whole = full.whole();
+    let planes: Vec<&[f32]> = whole.planes.iter().map(|p| &p[..]).collect();
+    let place = plenka_filmscan::zone::Place::of_scan((w, h), dpi, (w, h));
+    // The infrared's defects are marked wider than they are seen.
+    let reach = if ir_given { 0.6 } else { 1.4 };
+    let mut stamps = Vec::new();
+    for (r, _) in found.iter().take(12) {
+        let at = (mm(r.x as f64 + r.width as f64 / 2.0), mm(r.y as f64 + r.height as f64 / 2.0));
+        let mut s = Stamp { kind: Kind::Heal, size: mm(r.width.max(r.height) as f64) * reach, feather: FEATHER, points: vec![at], from: None };
+        // The mask is the scan's as read.
+        let t = Instant::now();
+        s.from = source(&planes, w, h, &place, m.skew, &s, None);
+        eprintln!("{} (source in {} µs)", s.text(), t.elapsed().as_micros());
+        stamps.push(s);
+    }
+    let on = ConvertArgs { retouch: stamps.clone(), ..a.clone() };
+    let draw = |a: &ConvertArgs| render(full.frame_retouched(None, 0.0, &a.retouch), &how(&roll, a), &Silent).unwrap().planes.unwrap();
+    let (before, after) = (draw(&a), draw(&on));
+    // 160 px around each, before over after, side by side.
+    let side = 160usize;
+    let channels = before.len();
+    let mut data = vec![0u8; stamps.len() * side * 2 * side * channels];
+    for (k, s) in stamps.iter().enumerate() {
+        let c = s.path(m.skew, size)[0];
+        let (x0, y0) = (((c.0 / 25.4 * dpi) as usize).saturating_sub(side / 2).min(w - side), ((c.1 / 25.4 * dpi) as usize).saturating_sub(side / 2).min(h - side));
+        for (row, planes) in [(0, &before), (side, &after)] {
+            for y in 0..side {
+                for x in 0..side {
+                    for (c, p) in planes.iter().enumerate() {
+                        data[((row + y) * stamps.len() * side + k * side + x) * channels + c] = (p[(y0 + y) * w + x0 + x].clamp(0.0, 1.0) * 255.0) as u8;
+                    }
+                }
+            }
+        }
+    }
+    let color = if channels == 3 { ColorFormat::Rgb24 } else { ColorFormat::Gray8 };
+    let name = out.join(format!("{}.tiff", path.file_stem().unwrap().to_string_lossy()));
+    save(&Image { width: (stamps.len() * side) as u32, height: 2 * side as u32, color, resolution: 100, data }, &name);
+    eprintln!("{}", name.display());
+    // One stroke more, on the screen's size and at full size.
+    let small = full.reduced(1800);
+    let tiles: Vec<Rect> = (0..4).map(|k| Rect { x: 1024 * (k % 2), y: 1024 * (k / 2), width: 1024, height: 1024 }).collect();
+    let (mut c1, mut c2) = (StageCache::new(4 << 30), StageCache::new(4 << 30));
+    for n in [0, 1, 2, stamps.len()] {
+        let a = ConvertArgs { retouch: stamps[..n].to_vec(), ..a.clone() };
+        let t = Instant::now();
+        render_cached(small.frame_retouched(None, 0.0, &a.retouch), (&mut c1, n as u64), &how(&roll, &a), &Silent).unwrap();
+        let screen = t.elapsed().as_millis();
+        let t = Instant::now();
+        let frame = full.frame_retouched(None, 0.0, &a.retouch);
+        let laid = t.elapsed().as_millis();
+        render_parts(frame, (&mut c2, n as u64), &how(&roll, &a), &tiles, &Silent).unwrap();
+        eprintln!("{n} strokes on {w} x {h}: screen {screen} ms; full size {} ms, {laid} of them to copy the scan and lay them", t.elapsed().as_millis());
+    }
+}

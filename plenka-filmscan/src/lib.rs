@@ -44,6 +44,7 @@ pub mod negative;
 pub mod orient;
 pub mod overlay;
 pub mod resize;
+pub mod retouch;
 pub mod sharpen;
 pub mod simd;
 pub mod stop;

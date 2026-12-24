@@ -122,6 +122,23 @@ impl Skew {
     pub fn is_straight(&self) -> bool {
         self.horizontal.abs() < MIN_DEGREES && self.vertical.abs() < MIN_DEGREES
     }
+
+    /// Where [`straighten`] puts the place `p` of a scan of `size`, in any
+    /// unit (the scan's corner at 0, 0).
+    pub fn straightened(&self, p: (f64, f64), size: (f64, f64)) -> (f64, f64) {
+        let (th, tv) = (self.horizontal.to_radians().tan(), self.vertical.to_radians().tan());
+        let (cx, cy) = (size.0 / 2.0, size.1 / 2.0);
+        let (sx, sy) = (p.0 - cx, p.1 - cy);
+        let x = (sx + tv * sy) / (1.0 + tv * th);
+        (cx + x, cy + sy - th * x)
+    }
+
+    /// The place [`Skew::straightened`] puts at `p`.
+    pub fn read(&self, p: (f64, f64), size: (f64, f64)) -> (f64, f64) {
+        let (th, tv) = (self.horizontal.to_radians().tan(), self.vertical.to_radians().tan());
+        let (x, y) = (p.0 - size.0 / 2.0, p.1 - size.1 / 2.0);
+        (p.0 - tv * y, p.1 + th * x)
+    }
 }
 
 /// The picture's edge on one side of a frame scan, as a line across the

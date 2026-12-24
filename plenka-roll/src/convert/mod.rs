@@ -136,17 +136,22 @@ fn convert_ready<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measure
     older_positives(frames, r);
     let mut tiles: Vec<contact::Tile> = Vec::new();
     // Render frame `i` (once for each color space its outputs use) and
-    // write its outputs; the dust `--dust` found.
-    let mut finish = |i: usize, frame: Loaded, an: &plenka_filmscan::negative::Analysis, rotation: u16| -> Result<Option<Dirt>> {
+    // write its outputs; the dust `--dust` found. `plain`: a retouched
+    // frame as before it, for its DNG.
+    let mut finish = |i: usize, (frame, mut plain): (Loaded, Option<Loaded>), an: &plenka_filmscan::negative::Analysis, rotation: u16| -> Result<Option<Dirt>> {
         let start = Instant::now();
         let f = &frames[i];
         let number = frame_number(&f.input, i);
         let an = frame_analysis(an, f);
         let fa = f.args.as_ref().unwrap_or(a);
-        let groups = by_space(&f.outputs);
+        let groups = by_space(&f.outputs, plain.is_some());
         let (mut frame, mut dirt) = (Some(frame), None);
         for (k, (space, outputs)) in groups.iter().enumerate() {
-            let this = if k + 1 < groups.len() { frame.clone() } else { frame.take() }.expect("a frame for each render");
+            let raw = outputs.iter().all(|o| o.format == OutFormat::Dng);
+            let this = match plain.take_if(|_| raw) {
+                Some(plain) => plain,
+                None => if k + 1 < groups.len() { frame.clone() } else { frame.take() }.expect("a frame for each render"),
+            };
             let sa = ConvertArgs { color_space: *space, ..fa.clone() };
             let mut done = render(this, &Rendering { an: &an, rotation, need: Need::of(outputs), a: &sa, number }, r)?;
             write_outputs(&done, outputs, &signing, &roll, (number, &f.input), i, start, r)?;
@@ -176,16 +181,18 @@ fn convert_ready<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measure
             at += 1;
             let job = perf::job("export", Some(i));
             let fa = f.args.as_ref().unwrap_or(a);
-            let frame = load_frame(f, fa, m.and_then(|m| m.mask.as_deref()).or(f.mask.as_deref()), m.map(Measured::known).as_ref(), None, r)?;
+            let (retouched, plain) = load_pair(f, fa, m.and_then(|m| m.mask.as_deref()).or(f.mask.as_deref()), m.map(Measured::known).as_ref(), None, true, r)?;
+            // Analysed as if it were not retouched.
+            let frame = plain.as_ref().unwrap_or(&retouched);
             check_base(frame.planes.len(), fa, r)?;
             let mut col = collector(&frame.planes, fa);
             col.add(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize);
             let an = col.analyze(&bw_params(fa), fa.base.as_ref().map(|b| &b.0[..]));
             report_analysis(&an, fa, r);
-            let rotation = rotations(a, &[side_cues(&frame, fa)], frames, i, r)[0];
+            let rotation = rotations(a, &[side_cues(frame, fa)], frames, i, r)[0];
             let ice_dirt = frame.dirt.or(m.and_then(|m| m.dirt));
             job.pixels(frame.img.width as usize * frame.img.height as usize);
-            let done = finish(i, frame, &an, rotation);
+            let done = finish(i, (retouched, plain.filter(|_| has_dng(f))), &an, rotation);
             job.outcome(&done);
             dirt.push(done?.or(ice_dirt));
         }
@@ -213,8 +220,8 @@ fn convert_ready<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measure
         at += 1;
         let job = perf::job("export", Some(i));
         // Read again, its lean and borders as measured.
-        let d = load_frame(f, f.args.as_ref().unwrap_or(a), m.mask.as_deref(), Some(&m.known()), roll_an.picture(m), r).and_then(|frame| {
-            job.pixels(frame.img.width as usize * frame.img.height as usize);
+        let d = load_pair(f, f.args.as_ref().unwrap_or(a), m.mask.as_deref(), Some(&m.known()), roll_an.picture(m), has_dng(f), r).and_then(|frame| {
+            job.pixels(frame.0.img.width as usize * frame.0.img.height as usize);
             if let Some(adapted) = &roll_an.adapted {
                 report_adapted(&roll_an.analysis, &adapted[i], r);
             }
@@ -225,6 +232,11 @@ fn convert_ready<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measure
     }
     write_contact(frames, tiles, &roll, a, r)?;
     Ok(dirt)
+}
+
+/// Whether a DNG is written of `f`.
+fn has_dng(f: &RollFrame) -> bool {
+    f.outputs.iter().any(|o| o.format == OutFormat::Dng)
 }
 
 /// How many frames the command line measures at once, at most: more wait

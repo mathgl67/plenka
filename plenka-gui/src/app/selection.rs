@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 
 /// A frame's own settings that a change never gives to the others selected:
 /// where its picture is, its masks.
-pub(super) const ALONE: &[&str] = &["picture", "angle", "zone"];
+pub(super) const ALONE: &[&str] = &["picture", "angle", "zone", "retouch"];
 
 /// What a click on a frame does to the selection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

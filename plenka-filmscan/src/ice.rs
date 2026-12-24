@@ -384,6 +384,11 @@ pub fn repair(planes: &mut [&mut [f32]], w: usize, h: usize, mask: &[u8]) {
 /// mirrored across the defect's edge, as [`repair`] fills an opaque
 /// defect: a flat fill would show as a smooth blot on grainy film.
 pub fn fill_with_grain(p: &mut [f32], w: usize, h: usize, mask: &[u8]) {
+    fill_by(p, w, h, mask, fill);
+}
+
+/// [`fill_with_grain`], the tone filled in by `tone`.
+pub(crate) fn fill_by(p: &mut [f32], w: usize, h: usize, mask: &[u8], tone: impl Fn(&mut [f32], usize, usize, &[u8])) {
     assert_eq!(mask.len(), w * h, "a mask of {} for a {w} x {h} frame", mask.len());
     let defects: Vec<usize> = (0..w * h).into_par_iter().filter(|&i| mask[i] != 0).collect();
     if defects.is_empty() {
@@ -392,7 +397,7 @@ pub fn fill_with_grain(p: &mut [f32], w: usize, h: usize, mask: &[u8]) {
     let (near, _) = nearest_and_groups(mask, w, h, &defects);
     let donors = mirrored(&defects, &near, mask, w, h);
     let grain: Vec<f32> = donors.par_iter().map(|&d| relative_grain(p, mask, w, h, d)).collect();
-    fill(p, w, h, mask);
+    tone(p, w, h, mask);
     for (&i, g) in defects.iter().zip(&grain) {
         p[i] *= 1.0 + g;
     }
