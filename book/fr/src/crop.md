@@ -46,8 +46,8 @@ ses bords, ou le contour entier ; <kbd>Entrée</kbd>,
 ![Recadrer sur le positif](images/crop.webp)
 *Un carré (6x6) pris dans une vue 3:2.*
 
-La barre de recadrage, au-dessus de la vue dans les deux cas, tient l'image
-à des proportions :
+Le panneau latéral, à la place des réglages (au-dessus d'eux dans la vue
+Négatif), tient l'image à des proportions :
 
 - **Proportions** : un format de film (135, demi-format, XPan, 645, 6x6,
   6x7, 6x9, 4x5…), des proportions courantes (3:2, 4:3, 5:4, 1:1, 16:9,
@@ -90,7 +90,7 @@ positif :
   horizontal (un horizon) ou vertical (un mur) ; ou <kbd>Ctrl</kbd>+glisser,
   sans prendre l'outil. L'image est tournée pour que la ligne soit
   horizontale ou verticale, selon ce dont elle est le plus proche ;
-- **Angle** dans la barre de recadrage, au centième de degré.
+- **Angle** dans le panneau latéral, au centième de degré.
 
 Le contour garde ses proportions et rétrécit juste assez pour qu'aucun coin
 ne montre ce qui est hors de l'image : le porte-film et le bord du film, ou,
@@ -111,7 +111,7 @@ automatique est tombé. **Positif** revient.
 Faites glisser les bords du contour, ou le contour entier, pour régler
 l'image de la vue à la main. Elle est enregistrée comme réglage `picture`
 de la vue et remplace le recadrage automatique ; **Réinitialiser le
-recadrage** (dans la barre de recadrage, ou dans les réglages de la vue)
+recadrage** (dans le panneau latéral)
 revient à l'automatique. Glissez en dehors du contour pour tourner l'image
 ([plus haut](#mettre-un-horizon-de-niveau)) ; <kbd>Espace</kbd>+glisser, ou le bouton
 droit, déplace l'image.

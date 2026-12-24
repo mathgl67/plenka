@@ -39,8 +39,8 @@ edges, or the whole of it; <kbd>Enter</kbd>, <kbd>Escape</kbd> or <kbd>C</kbd> e
 ![Cropping on the positive](images/crop.webp)
 *A square (6x6) cut from a 3:2 frame.*
 
-The crop bar, over the frame in both views, holds the picture to
-proportions:
+The side panel, in place of the settings (over them in the Negative view),
+holds the picture to proportions:
 
 - **Ratio**: a film format (135, half, XPan, 645, 6x6, 6x7, 6x9, 4x5…), a
   common ratio (3:2, 4:3, 5:4, 1:1, 16:9, 2:1), **Custom…** for any W:H
@@ -79,7 +79,7 @@ the Negative view and while cropping on the positive:
   upright (a wall); or <kbd>Ctrl</kbd>+drag, without taking the tool. The
   picture is turned to make the line level or upright, whichever it is
   nearer;
-- **Angle** on the crop bar, to the hundredth of a degree.
+- **Angle** in the side panel, to the hundredth of a degree.
 
 The outline keeps its proportions and shrinks just enough that no corner
 shows what is outside the picture: the holder and the film's edge, or,
@@ -98,8 +98,7 @@ crop fell. **Positive** goes back.
 
 Drag the outline's edges, or the whole outline, to set the frame's picture
 by hand. It is saved as the frame's `picture` setting and replaces the
-automatic crop; **Reset crop** (on the crop bar, or in the frame's
-settings) goes back to the automatic one. Drag outside the outline to turn
+automatic crop; **Reset crop** (in the side panel) goes back to the automatic one. Drag outside the outline to turn
 the picture ([above](#level-a-horizon)); <kbd>Space</kbd>+drag, or the
 right button, moves the view.
 

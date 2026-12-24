@@ -28,17 +28,27 @@ frame's own, and the tag beside the frame's number in the bar says so
 to edit the whole roll from here (**editing the whole roll**); back on the
 light table, the settings are the roll's again.
 
-## The bar
+## The tools
+
+In a column left of the picture, each with its key:
 
 | | |
 |---|---|
-| **Positive**, **Negative** (<kbd>N</kbd>) | the picture, or the scan with [the crop's place](crop.md#see-where-the-automatic-crop-fell) |
 | **Crop picture** (<kbd>C</kbd>) | [crop to a ratio, turn, level](crop.md#crop-to-a-ratio) |
 | **Masks** (<kbd>M</kbd>) | [make a part of the picture lighter or darker](masks.md) |
 | **Retouch** (<kbd>S</kbd>) | [cover dust, a hair or a scratch by hand](retouch.md) |
 | **Ring** (<kbd>G</kbd>) | the frame among variants of its [color](color.md#a-cast-the-ring) or its [tone](tone.md#by-eye-the-ring) |
 | **Compare** (<kbd>A</kbd>) | [before and after](#compare) |
 | **Signature** | when a recipe of the roll signs: [the signature](exporting.md#signatures-and-watermarks) as the export will lay it, and a list of these recipes if there are several |
+
+What a tool needs (the crop's ratio, the masks, the strokes) takes the place of
+the settings in the side panel while it is in hand.
+
+## The bar
+
+| | |
+|---|---|
+| **Positive**, **Negative** (<kbd>N</kbd>) | the picture, or the scan with [the crop's place](crop.md#see-where-the-automatic-crop-fell) |
 | **Fit**, **100%** | the whole frame, or one pixel for one pixel |
 | **Filmstrip** (<kbd>F6</kbd>) | show or hide the roll's frames |
 

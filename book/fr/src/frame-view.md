@@ -32,17 +32,27 @@ la vue, et l'étiquette à côté du numéro de la vue dans la barre le dit
 entier**) ; de retour sur la table lumineuse, les réglages sont de
 nouveau ceux du rouleau.
 
-## La barre
+## Les outils
+
+En colonne à gauche de l'image, chacun avec sa touche :
 
 | | |
 |---|---|
-| **Positif**, **Négatif** (<kbd>N</kbd>) | l'image, ou le scan avec [la place du recadrage](crop.md#voir-où-est-tombé-le-recadrage-automatique) |
 | **Recadrer** (<kbd>C</kbd>) | [recadrer à des proportions, tourner, mettre de niveau](crop.md#recadrer-à-des-proportions) |
 | **Masques** (<kbd>M</kbd>) | [éclaircir ou assombrir une partie de l'image](masks.md) |
 | **Retoucher** (<kbd>S</kbd>) | [couvrir une poussière, un poil ou une rayure à la main](retouch.md) |
 | **Anneau** (<kbd>G</kbd>) | la vue parmi des variantes de sa [couleur](color.md#une-dominante--lanneau) ou de son [ton](tone.md#à-lœil--lanneau) |
 | **Comparer** (<kbd>A</kbd>) | [avant et après](#comparer) |
 | **Signature** | quand une recette du rouleau signe : [la signature](exporting.md#signatures-et-filigranes) telle que l'export la posera, et une liste de ces recettes s'il y en a plusieurs |
+
+Ce dont un outil a besoin (les proportions du recadrage, les masques, les
+traits) prend la place des réglages dans le panneau tant qu'il est en main.
+
+## La barre
+
+| | |
+|---|---|
+| **Positif**, **Négatif** (<kbd>N</kbd>) | l'image, ou le scan avec [la place du recadrage](crop.md#voir-où-est-tombé-le-recadrage-automatique) |
 | **Ajuster**, **100%** | la vue entière, ou un pixel pour un pixel |
 | **Bandeau de film** (<kbd>F6</kbd>) | montrer ou masquer les vues du rouleau |
 

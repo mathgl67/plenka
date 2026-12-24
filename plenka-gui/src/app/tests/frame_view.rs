@@ -358,19 +358,28 @@ fn the_key_of_compare_held_shows_the_frame_before() {
     settle(&mut h);
 }
 
-/// In the smallest window the tools go to a second row: all of them seen,
-/// left of the side panel, none pushing the image under it.
+/// In the smallest window every tool is seen, in its column left of the
+/// picture, over the filmstrip, and the bar left of the panel; cropping
+/// leaves the picture's room as it was.
 #[test]
-fn the_tools_wrap_in_a_small_window() {
+fn the_tools_fit_in_a_small_window() {
     let dir = synthetic_roll("small-tools", 2);
     let mut h = harness_sized(dir.to_path_buf(), false, egui::vec2(960.0, 600.0));
     settle(&mut h);
     h.state_mut().select(0);
     h.state_mut().view.open = true;
     settle(&mut h);
-    let panel = h.get_by_label("Histogram").rect().left();
+    let strip = h.get_by_label("r-01.tiff").rect().top();
+    let bar = h.get_by_label("Filmstrip").rect();
+    assert!(bar.right() < h.get_by_label("Histogram").rect().left(), "{bar:?}");
     for name in ["Crop picture", "Masks", "Retouch", "Ring", "Compare"] {
         let r = h.get(By::new().role(Role::Button).label(name)).rect();
-        assert!(r.right() <= panel && r.height() < 30.0, "{name}: {r:?}, the panel at {panel}");
+        assert!(r.right() < 100.0 && r.bottom() < strip, "{name}: {r:?}, the filmstrip at {strip}");
     }
+    let top = |h: &Harness<'_, App>| h.get(By::new().role(Role::Button).label("Crop picture")).rect().top();
+    let before = top(&h);
+    h.key_press(egui::Key::C);
+    settle(&mut h);
+    assert!(h.state().view.cropping && top(&h) == before);
+    h.get(By::new().role(Role::ComboBox).label("Ratio"));
 }

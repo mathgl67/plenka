@@ -30,7 +30,10 @@
   seen in both themes; the active frame's edge and the crop's guides have dark
   sides, seen on any picture.
 - Turning, mirroring and deleting the selected frames are icons, named under the
-  pointer. In a small window the frame view's tools go to a second row.
+  pointer.
+- The frame view's tools stand in a column left of the picture, an icon, a name
+  and a key each. The crop's ratio, angle and guide are in the side panel: the
+  picture no longer shrinks when cropping.
 - The settings begin with the **Essentials**: exposure, contrast, black and
   white points, saturation, balance. Longer sliders, with a line at the
   default; auto and the pipette on the setting's own row, the curve's presets

@@ -673,7 +673,8 @@ a library (the GUI is to use it too).
   level line (`Gesture::Level`, `level_angle`; the Level button or
   Ctrl+drag): the whole render is unturned and drawn turned on the screen
   (`paint_detail`'s `turn`, `crop::paint_turned`), the outline fitted live
-  (`CropState::picture_at`); the crop bar (`crop_bar`: ratio list of film
+  (`CropState::picture_at`); the crop's panel (`crop_panel`, in the side panel in place of the
+  settings, over them in the Negative view: ratio list of film
   formats and `RATIOS`, custom W:H, for the roll or this frame, Turn, Angle,
   Level, Guide, Reset crop, which drops the angle too).
   The pictures' background (`views::Backdrop`: middle gray, sRGB 119, by

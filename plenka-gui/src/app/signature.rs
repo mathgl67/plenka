@@ -158,14 +158,14 @@ impl App {
             return;
         }
         let button = ui
-            .add_enabled(can, egui::Button::selectable(self.signing.on && can, tr!("Signature")))
+            .add_enabled(can, |ui: &mut egui::Ui| super::views::tool(ui, crate::icons::Icon::Signature, self.signing.on && can, tr!("Signature"), None))
             .on_hover_text(tr!("The signature the export will lay over this frame"));
         if button.clicked() {
             self.signing.on = !self.signing.on;
         }
         if self.signing.on && can && names.len() > 1 {
             let now = self.signing.recipe.clone().filter(|r| names.contains(r)).unwrap_or_else(|| names[0].clone());
-            let combo = egui::ComboBox::from_id_salt("signature-recipe").selected_text(&now).show_ui(ui, |ui| {
+            let combo = egui::ComboBox::from_id_salt("signature-recipe").width(ui.available_width() - look::GAP).truncate().selected_text(&now).show_ui(ui, |ui| {
                 for n in &names {
                     if ui.selectable_label(*n == now, n).clicked() {
                         self.signing.recipe = Some(n.clone());

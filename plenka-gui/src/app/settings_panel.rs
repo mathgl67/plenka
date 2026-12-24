@@ -183,7 +183,7 @@ const CONTROLS: &[Control] = &[
     control("angle", "Angle", G::Geometry, W::Always, K::Number(-45.0..=45.0, 0.05, |a| a.angle as f32), "Turns the picture by a few degrees, clockwise positive (a horizon made level); the crop shrinks so that no corner is empty. In the frame view's crop: drag outside the outline, or Level"),
     control("mirror", "Mirror", G::Geometry, W::Always, K::Switch(|a| a.mirror), "Left-right, before rotating (film scanned emulsion side up)"),
     control("crop", "Crop", G::Geometry, W::Always, K::Choice(auto_none, "auto"), "auto: the picture alone, without the film's rebate and the holder"),
-    control("ratio", "Ratio", G::Geometry, W::Always, K::Text(ratio, "free"), "The picture's proportions, long side to short: a film format (135, 645, 6x7, 4x5…), W:H (3:2, 7:5) or free; the crop bar of the frame view offers them"),
+    control("ratio", "Ratio", G::Geometry, W::Always, K::Text(ratio, "free"), "The picture's proportions, long side to short: a film format (135, 645, 6x7, 4x5…), W:H (3:2, 7:5) or free; the crop panel of the frame view offers them"),
     control("deskew", "Straighten", G::Geometry, W::Always, K::Choice(auto_none, "auto"), "auto: the picture's edges made straight"),
     control(FILM, "Film", G::Geometry, W::Always, K::Choice(films, "negative"), "negative: inverted; slide: the film's own colors, only exposed"),
     control(FRAME_SIZE, "Frame size", G::Geometry, W::Always, K::Choice(frame_sizes, "auto"), "The picture size for the crop when the roll has too few frames to measure it"),

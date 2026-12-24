@@ -20,6 +20,12 @@ pub enum Icon {
     Eye(bool),
     Reset,
     Pipette,
+    Crop,
+    Masks,
+    Retouch,
+    Ring,
+    Compare,
+    Signature,
     Sun,
     Moon,
 }
@@ -94,6 +100,45 @@ pub fn paint(p: &egui::Painter, icon: Icon, rect: Rect, color: Color32, ground: 
             p.line_segment([c + along * 4.5, c + along * 6.5], Stroke::new(5.0, color));
             p.line_segment([c + along * 2.2 - side * 4.0, c + along * 2.2 + side * 4.0], s);
             p.add(Shape::line(vec![c + along * 2.0 - side * 1.9, c - along * 5.5 - side * 1.9, c - along * 8.0, c - along * 5.5 + side * 1.9, c + along * 2.0 + side * 1.9], Stroke::new(1.2, color)));
+        }
+        Icon::Crop => {
+            // Two corners, each past the other.
+            for d in [1.0, -1.0] {
+                p.add(Shape::line(vec![c + vec2(-4.5, -8.5) * d, c + vec2(-4.5, 4.5) * d, c + vec2(8.5, 4.5) * d], s));
+            }
+        }
+        Icon::Masks => {
+            // A circle, soft to a side.
+            p.circle_stroke(c, 7.5, s);
+            for k in 0..5 {
+                let x = 1.0 + k as f32 * 1.4;
+                let y = (6.0f32.powi(2) - x * x).sqrt();
+                p.vline(c.x + x, c.y - y..=c.y + y, Stroke::new(1.4, color.gamma_multiply(1.0 - k as f32 * 0.18)));
+            }
+        }
+        Icon::Retouch => {
+            // A stamp: its handle, its base, what it lays.
+            p.circle_filled(c - vec2(0.0, 5.0), 3.0, color);
+            p.line_segment([c - vec2(0.0, 4.0), c + vec2(0.0, 2.0)], Stroke::new(2.5, color));
+            p.rect_filled(Rect::from_center_size(c + vec2(0.0, 3.0), vec2(13.0, 4.0)), 1.0, color);
+            p.hline(c.x - 6.5..=c.x + 6.5, c.y + 8.0, s);
+        }
+        Icon::Ring => {
+            p.rect_filled(Rect::from_center_size(c, vec2(5.0, 4.0)), 1.0, color);
+            for k in 0..6 {
+                p.circle_filled(c + Vec2::angled(k as f32 * std::f32::consts::FRAC_PI_3) * 7.5, 1.8, color);
+            }
+        }
+        Icon::Compare => {
+            let r = Rect::from_center_size(c, vec2(16.0, 12.0));
+            p.rect_stroke(r, 1.0, s, StrokeKind::Middle);
+            p.rect_filled(Rect::from_min_max(r.min, pos2(c.x, r.max.y)), 0.0, color);
+            p.vline(c.x, c.y - 8.5..=c.y + 8.5, s);
+        }
+        Icon::Signature => {
+            let line = (0..=30).map(|k| k as f32 / 30.0).map(|t| c + vec2(t * 15.0 - 7.5, -1.0 + (t * 15.0).sin() * 5.0 * (1.0 - 0.7 * t))).collect();
+            p.add(Shape::line(line, s));
+            p.hline(c.x - 7.5..=c.x + 7.5, c.y + 7.0, Stroke::new(1.0, color));
         }
         Icon::Sun => {
             p.circle_filled(c, 4.0, color);

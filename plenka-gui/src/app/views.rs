@@ -4,6 +4,7 @@
 //! The central views: the light table, and one frame large (the
 //! positive at full size, or the negative with the picture's place).
 
+use crate::icons::{self, Icon};
 use crate::look::{self, over};
 use crate::i18n::tr;
 use crate::keymap::{hint, keys_of, Act};
@@ -345,11 +346,30 @@ fn tile_aspect(aspects: impl Iterator<Item = f32>) -> f32 {
     a[a.len() / 2].min(2.5)
 }
 
-/// A tool's button in the frame view's bar, its key after its name.
-fn tool(ui: &mut egui::Ui, on: bool, name: &str, act: Act) -> egui::Response {
-    let key = egui::RichText::new(keys_of(act)).small();
-    let r = ui.add(egui::Button::selectable(on, (name, if on { key } else { key.weak() })).wrap_mode(egui::TextWrapMode::Extend));
-    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), on, name));
+/// The tools' column, points.
+const TOOLS: f32 = 72.0;
+
+/// A tool's button in the frame view's column: its icon, its name under
+/// it, its key in the corner.
+pub(super) fn tool(ui: &mut egui::Ui, icon: Icon, on: bool, name: &str, act: impl Into<Option<Act>>) -> egui::Response {
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(TOOLS, 46.0), egui::Sense::click());
+    let enabled = ui.is_enabled();
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, name));
+    let v = ui.visuals();
+    let (fill, color, weak) = if on {
+        (v.selection.bg_fill, v.selection.stroke.color, v.selection.stroke.color)
+    } else {
+        let w = ui.style().interact(&r);
+        (if r.hovered() || r.has_focus() { w.weak_bg_fill } else { egui::Color32::TRANSPARENT }, w.fg_stroke.color, v.weak_text_color())
+    };
+    let p = ui.painter();
+    p.rect_filled(rect, look::CORNER, fill);
+    icons::paint(p, icon, egui::Rect::from_center_size(rect.center_top() + egui::vec2(0.0, 16.0), egui::Vec2::splat(icons::SIZE)), color, v.panel_fill);
+    let small = egui::FontId::proportional(look::SMALL);
+    p.text(rect.center_bottom() - egui::vec2(0.0, 4.0), egui::Align2::CENTER_BOTTOM, name, small.clone(), color);
+    if let Some(act) = act.into() {
+        p.text(rect.right_top() + egui::vec2(-5.0, 3.0), egui::Align2::RIGHT_TOP, keys_of(act), small, weak);
+    }
     r
 }
 
@@ -417,8 +437,7 @@ impl App {
     }
 
     /// The frame view's bar (frame `i`): back to the light table, the
-    /// previous and next frames, positive or negative, fit or 100%,
-    /// compare. The frame to go to, and the scale asked (`Some(None)`: fit).
+    /// previous and next frames, positive or negative, fit or 100%. The frame to go to, and the scale asked (`Some(None)`: fit).
     fn frame_view_bar(&mut self, ui: &mut egui::Ui, i: usize) -> (Option<usize>, Option<Option<f32>>) {
         let ctx = ui.ctx().clone();
         let ppp = ctx.pixels_per_point();
@@ -470,71 +489,7 @@ impl App {
                 self.view.look = Look { scan, ..Look::default() };
                 self.leave_tools();
             }
-            // The same buttons in every mode, those that do not apply
-            // greyed: nothing moves when the mode changes.
-            let scan = self.view.look.scan;
-            ui.separator();
-            let was = self.view.cropping;
-            let crop = ui
-                .add_enabled(!scan, |ui: &mut egui::Ui| tool(ui, self.view.cropping || scan, tr!("Crop picture"), Act::Crop))
-                .on_hover_text(hint(tr!("Crop on the positive: the whole frame, the picture's outline to drag, held to a ratio"), Act::Crop))
-                .on_disabled_hover_text(tr!("The Negative view always shows the picture's outline to drag"));
-            if crop.clicked() || (self.pressed(&ctx, Act::Crop) && !scan) {
-                self.view.cropping = !self.view.cropping;
-            }
-            if self.view.cropping || scan {
-                if self.pressed(&ctx, Act::Spiral) {
-                    self.view.crop.spiral = (self.view.crop.spiral + 1) % 4;
-                } else if self.pressed(&ctx, Act::Guide) {
-                    self.view.crop.overlay = self.view.crop.overlay.next();
-                    self.say(self.view.crop.overlay.name().to_string());
-                }
-            }
-            if self.view.cropping && !was {
-                (self.view.ring.open, self.view.compare) = (false, false);
-                self.leave_tools();
-            }
-            let masks = ui
-                .add_enabled(!scan, |ui: &mut egui::Ui| tool(ui, self.masking(), tr!("Masks"), Act::Masks))
-                .on_hover_text(hint(tr!("Make a part of the picture lighter or darker, dodged and burnt: a circle or a gradient dragged on it, or the brush"), Act::Masks))
-                .on_disabled_hover_text(tr!("Masks are drawn on the positive"));
-            if masks.clicked() || (self.pressed(&ctx, Act::Masks) && !scan) {
-                self.open_masks(!self.view.zones.open);
-            }
-            let retouch = ui
-                .add_enabled(!scan, |ui: &mut egui::Ui| tool(ui, self.retouching(), tr!("Retouch"), Act::Retouch))
-                .on_hover_text(hint(tr!("Cover dust, a hair or a scratch with a clean place near: click it, or paint along it"), Act::Retouch))
-                .on_disabled_hover_text(tr!("Strokes are painted on the positive"));
-            if retouch.clicked() || (self.pressed(&ctx, Act::Retouch) && !scan) {
-                self.open_retouch(!self.view.retouch.open);
-            }
-            let was_ring = self.view.ring.open;
-            let r = ui
-                .add_enabled(!scan, |ui: &mut egui::Ui| tool(ui, was_ring, tr!("Ring"), Act::Ring))
-                .on_hover_text(hint(tr!("The frame among variants of its color or tone: click the one that looks right, again until it is"), Act::Ring));
-            if r.clicked() || (self.pressed(&ctx, Act::Ring) && !scan) {
-                self.view.ring.open = !was_ring;
-            }
-            if self.view.ring.open && !was_ring {
-                (self.view.cropping, self.view.compare) = (false, false);
-                self.leave_tools();
-            }
             let ring = self.view.ring.open;
-            let about = if self.view.before.is_some() {
-                tr!("Before and after: the frame before your changes on the left, as it is now on the right; drag the line between them. Its key held: the frame before alone")
-            } else {
-                tr!("Before and after, once a setting has changed")
-            };
-            let compare = !scan && !ring;
-            let tapped = self.compare_key(&ctx, compare);
-            if ui.add_enabled(compare, |ui: &mut egui::Ui| tool(ui, self.view.compare, tr!("Compare"), Act::Compare)).on_hover_text(hint(about, Act::Compare)).clicked() || tapped {
-                self.view.compare = !self.view.compare;
-            }
-            if self.view.compare {
-                self.view.cropping = false;
-                self.leave_tools();
-            }
-            self.signature_button(ui, !scan && !ring && !self.view.cropping);
             ui.separator();
             // The zoom's keys are the canvas'.
             if ui.add_enabled(!ring || scan, egui::Button::new(tr!("Fit"))).on_hover_text(hint(tr!("The whole image; zoom with the wheel or + -"), Act::ZoomWhole)).clicked() {
@@ -553,6 +508,78 @@ impl App {
             }
         });
         (go, scale_to)
+    }
+
+    /// The tools in a column left of the picture, each an icon, a word and
+    /// its key.
+    fn frame_tools(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        // The same buttons in every mode, those that do not apply
+        // greyed: nothing moves when the mode changes.
+        let scan = self.view.look.scan;
+        let was = self.view.cropping;
+        let crop = ui
+            .add_enabled(!scan, |ui: &mut egui::Ui| tool(ui, Icon::Crop, self.view.cropping || scan, tr!("Crop picture"), Act::Crop))
+            .on_hover_text(hint(tr!("Crop on the positive: the whole frame, the picture's outline to drag, held to a ratio"), Act::Crop))
+            .on_disabled_hover_text(tr!("The Negative view always shows the picture's outline to drag"));
+        if crop.clicked() || (self.pressed(&ctx, Act::Crop) && !scan) {
+            self.view.cropping = !self.view.cropping;
+        }
+        if self.view.cropping || scan {
+            if self.pressed(&ctx, Act::Spiral) {
+                self.view.crop.spiral = (self.view.crop.spiral + 1) % 4;
+            } else if self.pressed(&ctx, Act::Guide) {
+                self.view.crop.overlay = self.view.crop.overlay.next();
+                self.say(self.view.crop.overlay.name().to_string());
+            }
+        }
+        if self.view.cropping && !was {
+            (self.view.ring.open, self.view.compare) = (false, false);
+            self.leave_tools();
+            // Its ratio, its angle and its guide are in the side panel.
+            (self.tab, self.hide_panel) = (super::Tab::Settings, false);
+        }
+        let masks = ui
+            .add_enabled(!scan, |ui: &mut egui::Ui| tool(ui, Icon::Masks, self.masking(), tr!("Masks"), Act::Masks))
+            .on_hover_text(hint(tr!("Make a part of the picture lighter or darker, dodged and burnt: a circle or a gradient dragged on it, or the brush"), Act::Masks))
+            .on_disabled_hover_text(tr!("Masks are drawn on the positive"));
+        if masks.clicked() || (self.pressed(&ctx, Act::Masks) && !scan) {
+            self.open_masks(!self.view.zones.open);
+        }
+        let retouch = ui
+            .add_enabled(!scan, |ui: &mut egui::Ui| tool(ui, Icon::Retouch, self.retouching(), tr!("Retouch"), Act::Retouch))
+            .on_hover_text(hint(tr!("Cover dust, a hair or a scratch with a clean place near: click it, or paint along it"), Act::Retouch))
+            .on_disabled_hover_text(tr!("Strokes are painted on the positive"));
+        if retouch.clicked() || (self.pressed(&ctx, Act::Retouch) && !scan) {
+            self.open_retouch(!self.view.retouch.open);
+        }
+        let was_ring = self.view.ring.open;
+        let r = ui
+            .add_enabled(!scan, |ui: &mut egui::Ui| tool(ui, Icon::Ring, was_ring, tr!("Ring"), Act::Ring))
+            .on_hover_text(hint(tr!("The frame among variants of its color or tone: click the one that looks right, again until it is"), Act::Ring));
+        if r.clicked() || (self.pressed(&ctx, Act::Ring) && !scan) {
+            self.view.ring.open = !was_ring;
+        }
+        if self.view.ring.open && !was_ring {
+            (self.view.cropping, self.view.compare) = (false, false);
+            self.leave_tools();
+        }
+        let ring = self.view.ring.open;
+        let about = if self.view.before.is_some() {
+            tr!("Before and after: the frame before your changes on the left, as it is now on the right; drag the line between them. Its key held: the frame before alone")
+        } else {
+            tr!("Before and after, once a setting has changed")
+        };
+        let compare = !scan && !ring;
+        let tapped = self.compare_key(&ctx, compare);
+        if ui.add_enabled(compare, |ui: &mut egui::Ui| tool(ui, Icon::Compare, self.view.compare, tr!("Compare"), Act::Compare)).on_hover_text(hint(about, Act::Compare)).clicked() || tapped {
+            self.view.compare = !self.view.compare;
+        }
+        if self.view.compare {
+            self.view.cropping = false;
+            self.leave_tools();
+        }
+        self.signature_button(ui, !scan && !ring && !self.view.cropping);
     }
 
     /// Over the corner of the picture's room, that its render is under way,
@@ -859,15 +886,13 @@ impl App {
         let ctx = ui.ctx().clone();
         let ppp = ctx.pixels_per_point();
         let (go, scale_to) = self.frame_view_bar(ui, i);
+        egui::Panel::left("tools").resizable(false).show_separator_line(false).exact_size(TOOLS + look::GAP).frame(egui::Frame::NONE).show(ui, |ui| self.frame_tools(ui));
         if let Some(j) = go {
             self.select(j);
             return;
         }
         if self.view.look.scan || self.view.cropping || self.view.ring.open || self.view.compare {
             self.view.picking = None;
-        }
-        if self.view.look.scan || self.view.cropping {
-            self.crop_bar(ui, i);
         }
         if !self.view.look.scan && self.view.ring.open {
             self.ring_bar(ui);

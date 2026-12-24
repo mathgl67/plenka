@@ -72,7 +72,7 @@ fn a_picture_drawn_by_hand() {
     // The frame's settings (the frame view shows "Frame 1" too).
     h.state_mut().panel.target = Target::Frame;
     h.run_steps(2);
-    // On the panel, and on the crop bar of the Negative view.
+    // On the panel, and on the crop panel of the Negative view.
     assert_eq!(h.get_all_by_label("Reset crop").count(), 2);
     h.get_all_by_label("Reset crop").next().unwrap().click();
     h.run_steps(2);
@@ -85,7 +85,7 @@ fn picture_of(h: &Harness<'_, App>, n: u32) -> plenka_roll::settings::AreaMm {
     h.state().resolved.as_ref().unwrap().frames.get(&n).and_then(|a| a.picture).expect("set by hand")
 }
 
-/// Choose `item` in the crop bar's ratio list.
+/// Choose `item` in the crop panel's ratio list.
 fn choose_ratio(h: &mut Harness<'_, App>, item: &str) {
     h.get(By::new().role(Role::ComboBox).label("Ratio")).click();
     h.run_steps(2);
@@ -153,7 +153,7 @@ fn angle_of(h: &Harness<'_, App>, n: u32) -> Option<f64> {
 }
 
 /// The picture turned in the crop tool: by a drag outside its outline,
-/// along a level line drawn, by the crop bar's slider; the outline shrinks
+/// along a level line drawn, by the crop panel's slider; the outline shrinks
 /// meanwhile; Reset crop takes it back. O changes the guide, J the
 /// background.
 #[test]
@@ -193,10 +193,8 @@ fn a_picture_turned_by_dragging_and_levelled() {
     drag(&mut h, a0, a0 + egui::vec2(200.0, 200.0 * 3f32.to_radians().tan()));
     let a = angle_of(&h, 1).unwrap();
     assert!((a - 2.0).abs() < 0.05 && !h.state().view.crop.level, "{a}");
-    // The slider of the crop bar.
-    // The crop bar's, under the panel's.
-    let n = h.get_all(By::new().role(Role::Slider).label("Angle")).count();
-    h.get_all(By::new().role(Role::Slider).label("Angle")).nth(n - 1).unwrap().set_value_accesskit(-1.5);
+    // The slider of the crop panel, over the settings'.
+    h.get_all(By::new().role(Role::Slider).label("Angle")).next().unwrap().set_value_accesskit(-1.5);
     h.run_steps(2);
     assert_eq!(angle_of(&h, 1), Some(-1.5));
     settle(&mut h);

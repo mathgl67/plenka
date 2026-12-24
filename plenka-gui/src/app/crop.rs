@@ -6,13 +6,13 @@
 //! over it ([`Overlay`]: thirds, golden ratio, spiral…); the picture turned
 //! by a few degrees (`--angle`), dragged outside the outline or levelled
 //! along a line drawn (**Level**, or Ctrl+drag), the image turned on the
-//! screen at once; and the crop bar (the ratio, the roll's or the frame's
+//! screen at once; and the crop panel (the ratio, the roll's or the frame's
 //! own, Turn, the angle, Level, the guide, Reset crop). The picture is kept
 //! and written in mm of the straightened scan turned by the angle
 //! (`--picture`), shown turned and mirrored as the view draws the frame
 //! ([`Orient`]).
 
-use crate::look::over;
+use crate::look::{self, over};
 use super::App;
 use crate::i18n::tr;
 use crate::keymap::{hint, keys_of, Act};
@@ -164,7 +164,7 @@ pub(super) fn spiral_points(r: egui::Rect, corner: u8) -> Vec<egui::Pos2> {
         .collect()
 }
 
-/// The picture's outline being dragged, and the crop bar's state.
+/// The picture's outline being dragged, and the crop panel's state.
 pub(super) struct CropTool {
     editor: Editor,
     /// The picture being dragged: frame, mm in the straightened scan.
@@ -587,9 +587,9 @@ impl App {
         (area, scale)
     }
 
-    /// The crop bar of frame `i`: its ratio (a film format, a common one,
+    /// The crop panel of frame `i`: its ratio (a film format, a common one,
     /// typed, or free), the roll's or this frame's own; Turn; Reset crop.
-    pub(super) fn crop_bar(&mut self, ui: &mut egui::Ui, i: usize) {
+    pub(super) fn crop_panel(&mut self, ui: &mut egui::Ui, i: usize) {
         let Some(st) = self.crop_state(i) else { return };
         let n = self.frames[i].number;
         let own = self.settings.frames.get(&n).is_some_and(|t| t.contains_key("ratio"));
@@ -603,8 +603,22 @@ impl App {
         let format = self.settings.roll.get(plenka_roll::settings_file::FRAME_SIZE).and_then(|v| v.as_str()).filter(|s| settings::parse_ratio(s).is_ok_and(|r| r != Ratio::Free)).map(str::to_string);
         let mut chosen: Option<String> = None;
         let mut scope = own;
-        ui.horizontal_wrapped(|ui| {
-            let label = ui.label(tr!("Ratio"));
+        // A row: its name, then what sets it.
+        let names = 92.0;
+        let named = |ui: &mut egui::Ui, name: &str| {
+            let h = ui.spacing().interact_size.y;
+            ui.allocate_ui_with_layout(egui::vec2(names, h), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.set_min_width(names);
+                ui.label(name)
+            })
+            .inner
+        };
+        crate::widgets::heading(ui, tr!("Crop"));
+        let how = if self.view.look.scan { tr!("Drag the outline or its edges; outside it, the picture turns.") } else { tr!("Drag the outline or its edges; outside it, the picture turns. Enter ends it.") };
+        ui.add(egui::Label::new(egui::RichText::new(how).weak()).wrap());
+        ui.add_space(look::TIGHT);
+        ui.horizontal(|ui| {
+            let label = named(ui, tr!("Ratio"));
             let shown = |v: &str| if v == "free" { tr!("free").to_string() } else { v.to_string() };
             egui::ComboBox::from_id_salt("ratio")
                 .selected_text(shown(&current))
@@ -652,33 +666,21 @@ impl App {
                     self.view.crop.custom = None;
                 }
             }
-            // Whose ratio it is, beside it: the outline and the angle are
-            // always the frame's.
+        });
+        // Whose ratio it is, under it: the outline and the angle are always
+        // the frame's.
+        {
             let whose = [
                 crate::widgets::Segment::new(false, tr!("the roll's ratio")).hover(tr!("The ratio is the roll's, for every frame without its own; the outline and the angle are this frame's")),
-                crate::widgets::Segment::new(true, tr!("this frame's ratio")).hover(tr!("This frame's own ratio (free: any proportions drawn by hand)")),
+                crate::widgets::Segment::new(true, tr!("this frame's ratio")).own().hover(tr!("This frame's own ratio (free: any proportions drawn by hand)")),
             ];
-            crate::widgets::segmented(ui, &mut scope, &whose, false);
-            ui.separator();
-            if let Some(p) = st.picture
-                && ui.button(tr!("Turn")).on_hover_text(tr!("The picture turned the other way: portrait for landscape")).clicked()
-            {
-                let r = turned(self.view.crop.picture(i, p), st.scan);
-                self.set(Some(n), "picture", Some(toml::Value::String(format!("{:.2},{:.2},{:.2},{:.2}", r.0, r.1, r.2, r.3))));
-                self.changed(Some(i));
-                self.setting_changed("picture", Some(i));
-            }
-            let own_angle = self.settings.frames.get(&n).is_some_and(|t| t.contains_key("angle"));
-            if (st.by_hand || own_angle) && ui.button(tr!("Reset crop")).on_hover_text(tr!("The picture found again, not turned (the roll's angle)")).clicked() {
-                self.set(Some(n), "picture", None);
-                self.set(Some(n), "angle", None);
-                self.changed(Some(i));
-                self.setting_changed("picture", Some(i));
-            }
-        });
+            crate::widgets::segmented(ui, &mut scope, &whose, true);
+        }
+        ui.add_space(look::TIGHT);
         ui.horizontal(|ui| {
-            let label = ui.label(tr!("Angle"));
+            let label = named(ui, tr!("Angle"));
             let mut angle = self.view.crop.turning(i).map_or(st.angle, |a| st.on_screen(a, self.view.look.scan)) as f32;
+            ui.spacing_mut().slider_width = (ui.available_width() - 90.0).max(60.0);
             let r = ui
                 .add(super::slider(&mut angle, -MAX_ANGLE as f32..=MAX_ANGLE as f32).step_by(0.05).fixed_decimals(2).suffix("°"))
                 .labelled_by(label.id)
@@ -689,14 +691,9 @@ impl App {
             if r.drag_stopped() || r.clicked() {
                 r.surrender_focus();
             }
-            let level = ui
-                .add(egui::Button::selectable(self.view.crop.level, tr!("Level")))
-                .on_hover_text(tr!("Draw a line along what should be level (a horizon) or upright: the picture is turned to make it so (or Ctrl+drag)"));
-            if level.clicked() {
-                self.view.crop.level = !self.view.crop.level;
-            }
-            ui.separator();
-            let label = ui.label(tr!("Guide"));
+        });
+        ui.horizontal(|ui| {
+            let label = named(ui, tr!("Guide"));
             let mut overlay = self.view.crop.overlay;
             egui::ComboBox::from_id_salt("overlay")
                 .selected_text(overlay.name())
@@ -713,6 +710,31 @@ impl App {
                 self.view.crop.spiral = (self.view.crop.spiral + 1) % 4;
             }
         });
+        ui.add_space(look::TIGHT);
+        ui.horizontal_wrapped(|ui| {
+            let level = ui
+                .add(egui::Button::selectable(self.view.crop.level, tr!("Level")).frame_when_inactive(true))
+                .on_hover_text(tr!("Draw a line along what should be level (a horizon) or upright: the picture is turned to make it so (or Ctrl+drag)"));
+            if level.clicked() {
+                self.view.crop.level = !self.view.crop.level;
+            }
+            if let Some(p) = st.picture
+                && ui.button(tr!("Turn")).on_hover_text(tr!("The picture turned the other way: portrait for landscape")).clicked()
+            {
+                let r = turned(self.view.crop.picture(i, p), st.scan);
+                self.set(Some(n), "picture", Some(toml::Value::String(format!("{:.2},{:.2},{:.2},{:.2}", r.0, r.1, r.2, r.3))));
+                self.changed(Some(i));
+                self.setting_changed("picture", Some(i));
+            }
+            let own_angle = self.settings.frames.get(&n).is_some_and(|t| t.contains_key("angle"));
+            if (st.by_hand || own_angle) && ui.button(tr!("Reset crop")).on_hover_text(tr!("The picture found again, not turned (the roll's angle)")).clicked() {
+                self.set(Some(n), "picture", None);
+                self.set(Some(n), "angle", None);
+                self.changed(Some(i));
+                self.setting_changed("picture", Some(i));
+            }
+        });
+        ui.add_space(look::GAP);
         if scope != own {
             self.set(Some(n), "ratio", scope.then(|| toml::Value::String(current.clone())));
             self.changed(Some(i));
