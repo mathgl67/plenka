@@ -261,3 +261,71 @@ fn more_keys_of_the_roll_screen() {
     assert_eq!(h.state().screen, Screen::Scan);
     settle(&mut h);
 }
+
+/// Escape closes the list open, or the window in front, and leaves the
+/// frame view; the letters do not reach the roll behind them.
+#[test]
+fn what_is_in_front_takes_the_keys() {
+    let d = synthetic_roll("front", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.state_mut().open_view();
+    settle(&mut h);
+    h.get(By::new().role(Role::ComboBox).label("Preset")).click();
+    h.run_steps(3);
+    assert!(h.ctx.any_popup_open());
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert!(!h.ctx.any_popup_open());
+    assert!(h.state().view.open);
+    // The signatures opened from the recipes: one Escape each.
+    let before = h.state().settings.frames.clone();
+    (h.state_mut().recipes_window.open, h.state_mut().signing.open) = (true, true);
+    h.run_steps(3);
+    for key in [egui::Key::R, egui::Key::M, egui::Key::Delete, egui::Key::K, egui::Key::ArrowRight] {
+        h.key_press(key);
+        h.run_steps(2);
+    }
+    let a = h.state();
+    assert_eq!((&a.settings.frames, a.delete.len(), a.view.cropping, a.selected), (&before, 0, false, Some(0)));
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    let open = |h: &Harness<'_, App>| (h.state().signing.open, h.state().recipes_window.open, h.state().view.open);
+    assert_eq!(open(&h), (false, true, true));
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert_eq!(open(&h), (false, false, true));
+    // Ctrl and a letter is not the letter.
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::K);
+    h.run_steps(2);
+    assert!(!h.state().view.cropping);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(!h.state().view.open);
+    settle(&mut h);
+}
+
+/// While a question is asked, no key reaches the roll; Escape is no.
+#[test]
+fn a_question_takes_the_keys() {
+    let d = synthetic_roll("question", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.run_steps(2);
+    h.key_press(egui::Key::Delete);
+    h.run_steps(2);
+    assert_eq!(h.state().delete, [0]);
+    let before = h.state().settings.frames.clone();
+    for key in [egui::Key::R, egui::Key::Enter, egui::Key::ArrowRight] {
+        h.key_press(key);
+        h.run_steps(2);
+    }
+    let a = h.state();
+    assert_eq!((&a.settings.frames, a.view.open, a.selected, &a.delete[..]), (&before, false, Some(0), &[0][..]));
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(h.state().delete.is_empty());
+    assert_eq!(h.state().frames.len(), 2);
+}

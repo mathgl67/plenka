@@ -22,6 +22,13 @@ pub(super) struct RecipesWindow {
     pub(super) open: bool,
     pub(super) shown: usize,
     pub(super) error: Option<String>,
+    /// A name being typed: the recipe's, and what is typed. The recipe takes
+    /// it once the field is left, as a signature does.
+    pub(super) typing: Option<(String, String)>,
+    /// The recipes added since the window opened: no roll names them yet.
+    pub(super) fresh: Vec<String>,
+    /// The recipe last renamed or removed, which other rolls may name.
+    pub(super) gone: Option<String>,
 }
 
 /// A name not taken yet: `base`, else `base 2`, `base 3`…
@@ -51,6 +58,9 @@ impl App {
         let mut open = true;
         let mut edited = self.recipes.clone();
         let mut renamed = None;
+        let mut removed = None;
+        let mut typing = self.recipes_window.typing.take();
+        let mut left = false;
         egui::Window::new(tr!("Export recipes")).id(egui::Id::unique("recipes")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
             ui.label(egui::RichText::new(tr!("Each recipe writes the positives into its folder of the roll. A roll is exported by the recipes ticked in its Export settings, else by those exported by default.")).weak());
             ui.horizontal_top(|ui| {
@@ -64,6 +74,7 @@ impl App {
                     if ui.button(tr!("Add")).clicked() {
                         let name = free_name(&edited, tr!("recipe"));
                         edited.list.push(Recipe::new(&name, OutFormat::Jpeg));
+                        self.recipes_window.fresh.push(name);
                         self.recipes_window.shown = edited.list.len() - 1;
                     }
                     let shown = self.recipes_window.shown.min(edited.list.len().saturating_sub(1));
@@ -71,12 +82,14 @@ impl App {
                         && let Some(r) = edited.list.get(shown).cloned()
                     {
                         let name = free_name(&edited, &r.name);
+                        self.recipes_window.fresh.push(name.clone());
                         edited.list.insert(shown + 1, Recipe { folder: name.clone(), name, ..r });
                         self.recipes_window.shown = shown + 1;
                     }
                     if ui.add_enabled(edited.list.len() > 1, egui::Button::new(tr!("Remove"))).clicked() {
                         let gone = edited.list.remove(shown);
                         edited.default.retain(|d| *d != gone.name);
+                        removed = Some(gone.name);
                         if edited.default.is_empty() {
                             edited.default.push(edited.list[0].name.clone());
                         }
@@ -86,11 +99,14 @@ impl App {
                 ui.add_space(16.0);
                 let shown = self.recipes_window.shown.min(edited.list.len().saturating_sub(1));
                 if edited.list.get(shown).is_some() {
-                    renamed = self.recipe_fields(ui, &mut edited, shown);
+                    left = self.recipe_fields(ui, &mut edited, shown, &mut typing);
                 }
             });
             if let Some(e) = &self.recipes_window.error {
                 super::notice::error(ui, e.clone());
+            }
+            if let Some(gone) = &self.recipes_window.gone {
+                super::notice::warning(ui, tr!("Other rolls may still be exported by “{}”: tick another recipe in their Export tab", gone));
             }
             let saved = match &self.recipes_window.path {
                 Some(p) => tr!("Saved in {}", p.display()),
@@ -99,17 +115,55 @@ impl App {
             ui.label(egui::RichText::new(saved).weak());
         });
         self.recipes_window.open = open;
+        // The name typed is taken once its field is left: by Enter, another
+        // field, another recipe, or the window closed.
+        let shown = edited.list.get(self.recipes_window.shown).map(|r| r.name.clone());
+        let mut refused = None;
+        if let Some((from, to)) = typing {
+            if !left && open && shown.as_ref() == Some(&from) {
+                self.recipes_window.typing = Some((from, to));
+            } else {
+                let to = to.trim().to_string();
+                if to != from && edited.get(&to).is_some() {
+                    refused = Some(tr!("a recipe is already named {}", to));
+                } else if to != from
+                    && !to.is_empty()
+                    && let Some(r) = edited.list.iter_mut().find(|r| r.name == from)
+                {
+                    r.name = to.clone();
+                    edited.default.iter_mut().filter(|d| **d == from).for_each(|d| *d = to.clone());
+                    renamed = Some((from, to));
+                }
+            }
+        }
+        for (from, to) in renamed.iter().map(|(from, to)| (from, Some(to))).chain(removed.iter().map(|r| (r, None))) {
+            let fresh = &mut self.recipes_window.fresh;
+            match fresh.iter().position(|f| f == from) {
+                Some(k) => {
+                    fresh.remove(k);
+                    fresh.extend(to.cloned());
+                }
+                None => self.recipes_window.gone = Some(from.clone()),
+            }
+        }
+        if !open {
+            (self.recipes_window.gone, self.recipes_window.fresh) = (None, Vec::new());
+        }
         if let Some((from, to)) = renamed {
             self.recipe_renamed(&from, &to);
         }
         if edited != self.recipes {
             self.recipes_changed(edited);
         }
+        if refused.is_some() {
+            self.recipes_window.error = refused;
+        }
     }
 
-    /// The fields of recipe `i`; its old and new names when renamed.
-    fn recipe_fields(&mut self, ui: &mut egui::Ui, recipes: &mut Recipes, i: usize) -> Option<(String, String)> {
-        let mut renamed = None;
+    /// The fields of recipe `i`, its name kept in `typing` while typed:
+    /// true when that field is left.
+    fn recipe_fields(&mut self, ui: &mut egui::Ui, recipes: &mut Recipes, i: usize, typing: &mut Option<(String, String)>) -> bool {
+        let mut left = false;
         let default_now = recipes.default.contains(&recipes.list[i].name);
         let last_default = default_now && recipes.default.len() == 1;
         let mut default = default_now;
@@ -118,10 +172,11 @@ impl App {
         let mut signatures = false;
         egui::Grid::new("recipe").num_columns(2).min_col_width(84.0).show(ui, |ui| {
             let label = ui.label(tr!("Recipe"));
-            let mut name = r.name.clone();
-            if ui.add(egui::TextEdit::singleline(&mut name).desired_width(150.0)).labelled_by(label.id).changed() && !name.trim().is_empty() {
-                renamed = Some((r.name.clone(), name.clone()));
-                r.name = name;
+            let mut name = typing.as_ref().filter(|t| t.0 == r.name).map_or_else(|| r.name.clone(), |t| t.1.clone());
+            let field = ui.add(egui::TextEdit::singleline(&mut name).desired_width(150.0)).labelled_by(label.id);
+            left = field.lost_focus();
+            if field.changed() {
+                *typing = Some((r.name.clone(), name));
             }
             ui.end_row();
             let label = ui.label(tr!("Folder"));
@@ -225,9 +280,6 @@ impl App {
         });
         self.signing.open |= signatures;
         let name = recipes.list[i].name.clone();
-        if let Some((from, _)) = &renamed {
-            recipes.default.iter_mut().filter(|d| *d == from).for_each(|d| *d = name.clone());
-        }
         if default != default_now {
             if default {
                 recipes.default.push(name);
@@ -235,7 +287,7 @@ impl App {
                 recipes.default.retain(|d| *d != name);
             }
         }
-        renamed
+        left
     }
 
     /// The recipes edited: kept, and saved when they do.

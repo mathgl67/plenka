@@ -28,6 +28,7 @@ mod keys;
 mod messages;
 pub(crate) mod notice;
 mod perf;
+mod quit;
 mod recipes;
 mod ring;
 mod saving;
@@ -213,6 +214,11 @@ pub struct App {
     /// are its own (egui knows of those drawn in this pass only, and the
     /// keys are read before).
     popup_open: bool,
+    /// A list, a question or a window of its own is in front of the roll:
+    /// the keys are not the roll's (`App::keys_in_front`).
+    front: bool,
+    /// Closing the window, asked while a scan or an export is under way.
+    quit: quit::Quit,
     /// A widget had the keyboard when the keys were last read.
     had_focus: bool,
     /// The Information tab's first field takes the keyboard when next drawn.
@@ -242,7 +248,7 @@ impl App {
             signing: signature::Signing::new(signatures_path),
             curves,
             curves_path,
-            recipes_window: recipes::RecipesWindow { path: recipes_path, open: false, shown: 0, error: None },
+            recipes_window: recipes::RecipesWindow { path: recipes_path, open: false, shown: 0, error: None, typing: None, fresh: Vec::new(), gone: None },
             dir: None,
             path_input: String::new(),
             recent: kept.recent,
@@ -282,6 +288,8 @@ impl App {
             hide_filmstrip: kept.hide_filmstrip,
             hide_panel: false,
             popup_open: false,
+            front: false,
+            quit: quit::Quit::default(),
             had_focus: false,
             focus_info: false,
             perf: perf::PerfWindow::default(),
@@ -1018,6 +1026,7 @@ impl eframe::App for App {
             self.measure_again(&ctx, only, recrop);
         }
         self.autosave(&ctx);
+        self.keys_in_front(&ctx);
         self.undo_keys(&ctx);
         self.shortcuts(&ctx);
         self.render_stale(&ctx);
@@ -1032,6 +1041,7 @@ impl eframe::App for App {
         self.perf_window(&ctx);
         self.delete_window(&ctx);
         self.replace_window(&ctx);
+        self.quit_window(&ctx);
         if self.screen == Screen::Scan {
             egui::Panel::right("scan").default_size(320.0).show(ui, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| self.scan.controls(ui, &self.work.tx));

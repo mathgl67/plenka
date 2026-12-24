@@ -149,5 +149,5 @@ n'importe quel réglage) ; <kbd>[</kbd> et <kbd>]</kbd> passent au
 précédent ou au suivant ; <kbd>Page préc.</kbd> et <kbd>Page suiv.</kbd> le
 changent alors d'un pas, pour le rouleau ou la vue selon ce que montre le
 panneau, et <kbd>Retour arrière</kbd> le remet.
-La molette sur un réglage fait de même. Voir [Clavier et
+La molette sur le réglage actif fait de même. Voir [Clavier et
 souris](keyboard.md).

@@ -231,6 +231,18 @@ fn shots() {
     h.state_mut().recipes_window.open = true;
     h.run_steps(6);
     shot(&mut h, "recipes");
+    // One renamed: the other rolls thought of.
+    h.state_mut().recipes_window.gone = Some("jpeg".into());
+    h.run_steps(2);
+    shot(&mut h, "recipes-renamed");
+    h.state_mut().recipes_window.gone = None;
+    // The window closed during an export.
+    h.state_mut().export = Some(Export { cancel: Default::default(), scans: Vec::new(), pass: Pass::Render, at: 1, count: 3, done: None });
+    h.state_mut().quit = super::super::quit::Quit::Asked;
+    h.run_steps(2);
+    shot(&mut h, "quit");
+    (h.state_mut().export, h.state_mut().quit) = (None, Default::default());
+    h.run_steps(2);
     h.state_mut().recipes_window.open = false;
     h.run_steps(2);
     // A signature: its window, then over the frame.

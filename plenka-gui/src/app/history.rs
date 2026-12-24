@@ -44,7 +44,7 @@ impl App {
 
     /// Ctrl+Z, Ctrl+Shift+Z (and Ctrl+Y), unless a text is being typed.
     pub(super) fn undo_keys(&mut self, ctx: &egui::Context) {
-        if self.dir.is_none() || ctx.egui_wants_keyboard_input() {
+        if self.dir.is_none() || self.front || ctx.egui_wants_keyboard_input() {
             return;
         }
         let (undo, redo) = ctx.input_mut(|i| {

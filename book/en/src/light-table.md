@@ -140,5 +140,5 @@ Contrast, Saturation or Local tone the active setting (or click any
 setting's name); <kbd>[</kbd> and <kbd>]</kbd> go to the previous or next
 one; <kbd>Page Up</kbd> and <kbd>Page Down</kbd> then move it a step, for
 the roll or the frame as the panel shows, and <kbd>Backspace</kbd> puts it
-back. The mouse wheel over a setting
-does the same. See [Keyboard and mouse](keyboard.md).
+back. The mouse wheel over the
+active setting does the same. See [Keyboard and mouse](keyboard.md).

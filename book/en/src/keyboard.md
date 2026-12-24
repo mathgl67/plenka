@@ -69,8 +69,9 @@ On any screen, to scan the next batch while working on the roll:
 
 ## The mouse
 
-- The **wheel over a setting** moves it a step a notch (<kbd>Shift</kbd>: a
-  fine step); the panel goes on scrolling when the wheel was scrolling it.
+- The **wheel over the active setting** moves it a step a notch
+  (<kbd>Shift</kbd>: a fine step); <kbd>Ctrl</kbd>+wheel, any setting.
+  Elsewhere it scrolls the panel.
 - A **double-click on a setting's name or its slider** sets it back to
   its default (a frame's: to the roll's).
 - A **right click on a frame** of the light table or the filmstrip turns

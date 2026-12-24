@@ -366,8 +366,9 @@ impl App {
     fn frame_view_bar(&mut self, ui: &mut egui::Ui, i: usize) -> (Option<usize>, Option<Option<f32>>) {
         let ctx = ui.ctx().clone();
         let ppp = ctx.pixels_per_point();
-        let keys = !ctx.egui_wants_keyboard_input();
-        let key = |k: egui::Key| keys && ctx.input(|inp| inp.key_pressed(k));
+        // Not what is meant for a list or a window in front, nor Ctrl+letter.
+        let keys = !ctx.egui_wants_keyboard_input() && !self.front;
+        let key = |k: egui::Key| keys && ctx.input(|inp| inp.key_pressed(k) && !inp.modifiers.command);
         let mut go = None;
         let mut scale_to = None;
         // On a second row when the window is narrow: a bar too long would

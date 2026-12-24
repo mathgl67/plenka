@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Interface
+
+- Closing the window during a scan or an export asks first.
+- <kbd>Escape</kbd> closes the list or the window in front, and no more the
+  frame view behind it; no key reaches the roll behind a question or a window.
+- The wheel changes the active setting only, or any with <kbd>Ctrl</kbd>;
+  elsewhere it scrolls the panel.
+- A recipe takes its new name once the field is left; renaming or removing one
+  warns that other rolls may name it.
+- "exported" is no longer said of a roll opened after the one exported.
+
 ## 0.4.0 (2026-12-24)
 
 ### Scanners

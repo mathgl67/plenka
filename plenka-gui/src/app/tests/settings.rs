@@ -229,8 +229,8 @@ fn settings_copied_to_another_frame() {
     settle(&mut h);
 }
 
-/// The wheel: a notch over a slider moves it a step, the panel not
-/// scrolled.
+/// The wheel: a notch over the active setting moves it a step, the panel
+/// not scrolled; over another it changes nothing, but with Ctrl.
 #[test]
 fn the_wheel_over_a_slider() {
     let d = synthetic_roll("wheel", 2);
@@ -240,6 +240,17 @@ fn the_wheel_over_a_slider() {
     let at = slider.center();
     h.event(egui::Event::PointerMoved(at));
     h.run_steps(1);
+    let before = h.state().settings.roll.clone();
+    h.event(wheel(1.0, egui::Modifiers::NONE));
+    h.run_steps(3);
+    assert_eq!(h.state().settings.roll, before);
+    h.event(wheel(1.0, egui::Modifiers::COMMAND));
+    h.run_steps(3);
+    assert_eq!(h.state().settings.roll.get("contrast").and_then(|v| v.as_float()), Some(0.02));
+    // Back, then as the active setting.
+    h.event(wheel(-1.0, egui::Modifiers::COMMAND));
+    h.key_press(egui::Key::T);
+    h.run_steps(3);
     h.event(wheel(1.0, egui::Modifiers::NONE));
     h.run_steps(3);
     assert_eq!(h.state().settings.roll.get("contrast").and_then(|v| v.as_float()), Some(0.02));

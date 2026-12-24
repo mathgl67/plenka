@@ -553,10 +553,16 @@ impl App {
         });
     }
 
-    /// The steps the wheel turned over `rect` this frame (a notch a step,
-    /// Shift: [`FINE`]), the scroll taken from the panel; none while the
-    /// panel is scrolling (the pointer only passing over the row).
-    fn wheel_over(&mut self, ui: &egui::Ui, rect: egui::Rect) -> f32 {
+    /// The steps the wheel turned over `rect`, setting `key`'s row, this
+    /// frame (a notch a step, Shift: [`FINE`]), the scroll taken from the
+    /// panel; none, the panel scrolled, unless it is the active setting or
+    /// Ctrl is held, nor while the panel is scrolling (the pointer only
+    /// passing over the row).
+    fn wheel_over(&mut self, ui: &egui::Ui, key: &str, rect: egui::Rect) -> f32 {
+        let ctrl = |i: &egui::InputState| i.events.iter().any(|e| matches!(e, egui::Event::MouseWheel { modifiers, .. } if modifiers.command));
+        if self.panel.active != key && !ui.input(ctrl) {
+            return 0.0;
+        }
         if !ui.rect_contains_pointer(rect) || self.panel.scrolled.is_some_and(|t| t.elapsed() < WHEEL_GRACE) {
             return 0.0;
         }
@@ -565,7 +571,7 @@ impl App {
             i.events
                 .iter()
                 .filter_map(|e| match e {
-                    egui::Event::MouseWheel { unit, delta, modifiers, .. } if !modifiers.command => {
+                    egui::Event::MouseWheel { unit, delta, modifiers, .. } => {
                         let d = delta.x + delta.y;
                         let n = match unit {
                             egui::MouseWheelUnit::Line => d,
@@ -700,7 +706,7 @@ impl App {
                 changed = Some(c.key);
             }
             if matches!(c.kind, Kind::Number(..) | Kind::Point(..)) {
-                let steps = self.wheel_over(ui, label.rect.union(rect));
+                let steps = self.wheel_over(ui, c.key, label.rect.union(rect));
                 if steps != 0.0 && self.step_setting(None, c.key, steps).is_some() {
                     changed = Some(c.key);
                 }
@@ -749,7 +755,7 @@ impl App {
             self.set(None, "exposure", None);
             changed = Some("exposure");
         }
-        let steps = self.wheel_over(ui, name.rect.union(rect));
+        let steps = self.wheel_over(ui, "exposure", name.rect.union(rect));
         if steps != 0.0 && self.step_setting(None, "exposure", steps).is_some() {
             changed = Some("exposure");
         }
@@ -915,7 +921,7 @@ impl App {
                 changed = Some(c.key);
             }
             if matches!(c.kind, Kind::Number(..) | Kind::Point(..)) {
-                let steps = self.wheel_over(ui, check.rect.union(rect));
+                let steps = self.wheel_over(ui, c.key, check.rect.union(rect));
                 if steps != 0.0 && self.step_setting(Some(i), c.key, steps).is_some() {
                     changed = Some(c.key);
                 }
@@ -965,7 +971,7 @@ impl App {
         if on {
             roll_mark(ui, r.rect, frame_exposure, EXPOSURE);
         }
-        let steps = self.wheel_over(ui, check.rect.union(r.rect));
+        let steps = self.wheel_over(ui, "exposure", check.rect.union(r.rect));
         if steps != 0.0 && self.step_setting(Some(i), "exposure", steps).is_some() {
             changed = Some("exposure");
         }

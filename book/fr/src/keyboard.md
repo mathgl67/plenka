@@ -71,9 +71,9 @@ le rouleau :
 
 ## La souris
 
-- La **molette sur un réglage** le change d'un pas par cran
-  (<kbd>Maj</kbd> : un pas fin) ; le panneau continue de défiler quand la
-  molette le faisait défiler.
+- La **molette sur le réglage actif** le change d'un pas par cran
+  (<kbd>Maj</kbd> : un pas fin) ; <kbd>Ctrl</kbd>+molette, n'importe quel
+  réglage. Ailleurs, elle fait défiler le panneau.
 - Un **double-clic sur le nom d'un réglage ou sur son curseur** le remet
   à sa valeur par défaut (celui d'une vue : à celle du rouleau).
 - Un **clic droit sur une vue** de la table lumineuse ou du bandeau de film

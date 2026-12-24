@@ -289,7 +289,8 @@ impl App {
                 } else if clicked {
                     self.ask_export(ui.ctx());
                 }
-                match self.export.as_ref().and_then(|e| e.done.as_ref()) {
+                // Of this roll: another may have been opened since.
+                match self.export.as_ref().filter(|e| e.scans.first().and_then(|s| s.parent()) == self.dir.as_deref()).and_then(|e| e.done.as_ref()) {
                     Some(Ok(())) => {
                         ui.label(tr!("exported"));
                     }

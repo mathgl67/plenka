@@ -31,6 +31,11 @@ fn the_recipe_fields_edit_the_recipe() {
     h.get(name()).focus();
     h.get(name()).type_text("-print");
     h.run_steps(2);
+    // Taken once the field is left, and the other rolls thought of.
+    assert_eq!(h.state().recipes.default, ["tiff"]);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    h.get_by_label_contains("Other rolls may still be exported by “tiff”");
     assert_eq!(h.state().recipes.default, ["tiff-print"]);
     assert_eq!(h.state().resolved.as_ref().unwrap().roll.export, ["tiff-print"]);
     // Its only default can not be unticked.
@@ -582,7 +587,8 @@ fn an_export_stopped_and_a_long_report() {
     // An export under way (set here: a small roll is exported before Stop
     // could be clicked), stopped, then told it failed.
     let cancel = Arc::new(AtomicBool::new(false));
-    h.state_mut().export = Some(Export { cancel: cancel.clone(), scans: Vec::new(), pass: Pass::Render, at: 1, count: 3, done: None });
+    let scans = h.state().frames.iter().map(|f| f.path.clone()).collect();
+    h.state_mut().export = Some(Export { cancel: cancel.clone(), scans, pass: Pass::Render, at: 1, count: 3, done: None });
     h.run_steps(2);
     h.get_by_label("Stop").click();
     h.run_steps(2);
@@ -623,4 +629,86 @@ fn an_export_stopped_and_a_long_report() {
     h.run_steps(2);
     h.get_by_label_contains("dust specks per cm²");
     settle(&mut h);
+}
+
+/// A recipe's name can be emptied while typed; a recipe just added is
+/// renamed without a warning, a name taken is refused.
+#[test]
+fn a_recipe_is_renamed_once_its_name_is_typed() {
+    let d = synthetic_roll("recipe-name", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().recipes_window.open = true;
+    h.run_steps(4);
+    h.get(By::new().role(Role::Button).label("Add")).click();
+    h.run_steps(2);
+    let name = || By::new().role(Role::TextInput).label("Recipe");
+    let names = |h: &Harness<'_, App>| h.state().recipes.list.iter().map(|r| r.name.clone()).collect::<Vec<_>>();
+    let retype = |h: &mut Harness<'_, App>, text: &str| {
+        h.get(name()).focus();
+        h.run_steps(2);
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        h.key_press(egui::Key::Backspace);
+        h.run_steps(2);
+        assert_eq!(h.get(name()).value().as_deref().unwrap_or_default(), "");
+        h.get(name()).type_text(text);
+        h.run_steps(2);
+        h.key_press(egui::Key::Enter);
+        h.run_steps(2);
+    };
+    retype(&mut h, "web");
+    assert_eq!(names(&h), ["tiff", "jpeg", "dng", "web"]);
+    assert_eq!(h.state().recipes_window.gone, None);
+    retype(&mut h, "jpeg");
+    assert_eq!(names(&h), ["tiff", "jpeg", "dng", "web"]);
+    h.get_by_label_contains("a recipe is already named jpeg");
+}
+
+/// "exported" is said of the roll exported, not of one opened after it.
+#[test]
+fn exported_is_said_of_its_roll() {
+    let (a, b) = (synthetic_roll("exported-a", 1), synthetic_roll("exported-b", 1));
+    let mut h = harness(a.clone(), false);
+    settle(&mut h);
+    let ctx = h.ctx.clone();
+    h.state_mut().ask_export(&ctx);
+    wait(&mut h, "the export", |a| !a.exporting());
+    h.run_steps(2);
+    assert_eq!(h.query_all_by_label("exported").count(), 1);
+    h.state_mut().open(&ctx, &b);
+    settle(&mut h);
+    assert_eq!(h.query_all_by_label("exported").count(), 0);
+}
+
+/// Closing the window during an export asks first; Stop and quit stops it,
+/// then the window closes. Nothing under way: it closes.
+#[test]
+fn closing_during_an_export_asks() {
+    use super::super::quit::Quit;
+    let d = synthetic_roll("quit", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let close = |h: &mut Harness<'_, App>| {
+        h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
+        h.step();
+        h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.clear();
+        h.run_steps(2);
+    };
+    close(&mut h);
+    assert_eq!(h.state().quit, Quit::No);
+    let cancel = Arc::new(AtomicBool::new(false));
+    h.state_mut().export = Some(Export { cancel: cancel.clone(), scans: Vec::new(), pass: Pass::Render, at: 0, count: 1, done: None });
+    close(&mut h);
+    assert_eq!(h.state().quit, Quit::Asked);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert_eq!(h.state().quit, Quit::No);
+    close(&mut h);
+    h.get_by_label("Stop and quit").click();
+    h.run_steps(2);
+    assert_eq!(h.state().quit, Quit::Stopping);
+    assert!(cancel.load(Ordering::Relaxed));
+    h.state_mut().export.as_mut().unwrap().done = Some(Ok(()));
+    h.run_steps(2);
+    assert_eq!(h.state().quit, Quit::Now);
 }

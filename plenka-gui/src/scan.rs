@@ -646,8 +646,13 @@ impl ScanScreen {
             work::eject(to);
         }
         if self.busy() && !matches!(self.job, Some(Job::Eject)) && ui.button(tr!("Stop scan")).on_hover_text(tr!("The frames scanned are kept")).clicked() {
-            self.cancel.store(true, Ordering::Relaxed);
+            self.stop();
         }
+    }
+
+    /// Stop the preview or the scan under way.
+    pub fn stop(&self) {
+        self.cancel.store(true, Ordering::Relaxed);
     }
 
     fn remove(&mut self, i: usize) {

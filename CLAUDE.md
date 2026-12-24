@@ -574,10 +574,15 @@ a library (the GUI is to use it too).
   (`focus_info`), Ctrl+L (`LIGHT_TABLE_KEY`, also while typing) goes to
   the light table; + - size the light table's
   frames, in `light_table`;
+  `keys_in_front`, before all: a list, a question or a window (recipes,
+  signatures, the report) in front takes the keys (`App::front`), Escape
+  closes the window; a new window or question goes there;
   B, P, F11, H: the filmstrip, the side panel, full screen, the
   histogram (`hide_*`, the first and last remembered); [ ] Backspace,
   Shift+B/W, M, Ctrl+Shift+R, Ctrl+E;
   `HELP`, the F1 window in two columns: a new key goes in both),
+  `quit.rs` (the window closed during a scan or an export: asked, the work
+  stopped, then closed),
   `notice.rs` (`error`, `warning`: a tinted box with a "!" mark, for
   every error or warning shown in a panel); `App::fail` (mod.rs) for an
   error the report alone would hide: logged and shown in the banner under

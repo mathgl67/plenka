@@ -12,6 +12,7 @@
 use crate::i18n::{t, tr};
 use super::settings_panel::{label_of, stepped, FINE};
 use crate::work::Which;
+use super::quit::Quit;
 use super::{value_text, App, Screen, Tab, Target};
 
 /// The key to the Information tab and back.
@@ -64,7 +65,8 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("Page Up, Page Down", "move the active setting a step; with Shift, a fine step"),
             ("Backspace", "the active setting back to its default (a frame's: to the roll's)"),
             ("Shift+B, Shift+W", "pick the black point, the white point in the frame view"),
-            ("wheel on a setting", "move it a step a notch; with Shift, a fine step"),
+            ("wheel on the active setting", "move it a step a notch; with Shift, a fine step; Ctrl+wheel: any setting"),
+            ("wheel elsewhere", "scroll the settings"),
             ("double-click a name", "the roll's setting back to its default"),
             ("Ctrl+Z, Ctrl+Shift+Z", "undo, redo"),
             ("H", "show or hide the histogram"),
@@ -161,15 +163,43 @@ const HELP_GAP: f32 = 24.0;
 const TOAST: Duration = Duration::from_millis(1200);
 
 impl App {
-    /// The keys of the roll's screen, unless text is being typed or a menu
-    /// is open.
-    pub(super) fn shortcuts(&mut self, ctx: &egui::Context) {
+    /// What is in front of the roll takes the keys: a list open, a question
+    /// asked, a window of its own (recipes, signatures, the report). Escape
+    /// closes the window; the others leave nothing to the roll behind but
+    /// what is typed in a field, which egui gives it.
+    pub(super) fn keys_in_front(&mut self, ctx: &egui::Context) {
         // The Escape that takes the keyboard from a widget (egui did it
         // already) does nothing else.
         let focused = ctx.egui_wants_keyboard_input();
-        if std::mem::replace(&mut self.had_focus, focused) && !focused {
+        if std::mem::replace(&mut self.had_focus, focused) && !focused && !self.popup_open {
             ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
         }
+        let question = !self.delete.is_empty() || self.replace.is_some() || matches!(self.quit, Quit::Asked | Quit::Stopping);
+        let window = self.recipes_window.open || self.signing.open || self.report;
+        self.front = self.popup_open || question || window;
+        if focused {
+            return;
+        }
+        if !self.popup_open && !question && (window || self.perf.open) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            // The last one opened from another first: the signatures, from
+            // the recipes.
+            for open in [&mut self.signing.open, &mut self.recipes_window.open, &mut self.report, &mut self.perf.open] {
+                if std::mem::take(open) {
+                    break;
+                }
+            }
+        }
+        if self.front {
+            // Escape is the list's or the question's; Tab goes through the
+            // controls. Over a window alone, the keys with Ctrl still work.
+            let hard = self.popup_open || question;
+            ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { key, modifiers, pressed: true, .. } if !matches!(key, Key::Escape | Key::Tab) && (hard || !(modifiers.command || *key == Key::F1)))));
+        }
+    }
+
+    /// The keys of the roll's screen, unless text is being typed or a menu
+    /// is open.
+    pub(super) fn shortcuts(&mut self, ctx: &egui::Context) {
         if ctx.input_mut(|i| i.consume_shortcut(&PERF_KEY)) {
             self.perf.open = !self.perf.open;
         }
@@ -191,7 +221,7 @@ impl App {
         if self.help && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.help = false;
         }
-        if self.popup_open {
+        if self.front {
             return;
         }
         self.scan_keys(ctx);
@@ -514,7 +544,7 @@ impl App {
     /// plenka.toml), or its masks in the Masks tool; Ctrl+V pastes them on
     /// those selected.
     fn clipboard(&mut self, ctx: &egui::Context) {
-        let Some(i) = self.selected else { return };
+        let Some(i) = self.selected.filter(|_| !self.front) else { return };
         let (copy, paste) = ctx.input(|inp| {
             let copy = inp.events.iter().any(|e| matches!(e, egui::Event::Copy));
             let paste = inp.events.iter().find_map(|e| match e {
