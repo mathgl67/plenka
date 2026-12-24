@@ -2119,6 +2119,37 @@ fn a_dng_is_not_retouched() {
     }
 }
 
+/// A retouched frame's DNG, made apart, does not search the dust again, and
+/// is what it is alone, mirrored and turned; stopped, nothing is written.
+#[test]
+fn a_retouched_frames_dng_is_made_once() {
+    let d = tmp_dir("retouch-once");
+    let (w, h) = (200u32, 120u32);
+    let input = d.join("a.tiff");
+    save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, 0.0)), &input);
+    let a = args(&["--dust", "--mirror", "--rotate", "90", "--deblur", "8", "--retouch", "heal:0.08:0.66,0.45;from=0,0.2"]);
+    let of = |name: &str, formats: &[&str], report: &dyn Report| {
+        let outputs = formats.iter().flat_map(|f| Output::of_args(&d.join(format!("{name}.{f}")), &a)).collect();
+        convert_roll(&[RollFrame { input: input.clone(), ir: None, outputs, mask: None, args: None }], &a, report)
+    };
+    let both = crate::progress::tests::Recorder::default();
+    of("both", &["tiff", "dng"], &both).unwrap();
+    let count = |what: &str| both.lines.borrow().iter().filter(|l| l.contains(what)).count();
+    assert_eq!((count("specks removed"), count("keeps its dust specks")), (1, 1), "{:?}", both.lines.borrow());
+    of("alone", &["dng"], &Stderr).unwrap();
+    assert_eq!(std::fs::read(d.join("both.dng")).unwrap(), std::fs::read(d.join("alone.dng")).unwrap());
+    struct Halted(std::sync::atomic::AtomicBool);
+    impl Report for Halted {
+        fn event(&self, _: Event<'_>) {}
+        fn halt(&self) -> Option<&dyn plenka_filmscan::stop::Halt> {
+            Some(&self.0)
+        }
+    }
+    let proxy = load_proxy(&RollFrame { input: input.clone(), ir: None, outputs: Vec::new(), mask: None, args: None }, &a, None, None, None, &Stderr).unwrap();
+    let laid = |stopped: bool| proxy.frame_retouched(None, 0.0, &a.retouch, &Halted(stopped.into()));
+    assert!(laid(false).is_ok() && laid(true).err().unwrap().is::<crate::progress::Cancelled>());
+}
+
 /// The stamp on a real scan (`PLENKA_RETOUCH_SCAN`, its infrared pass in
 /// `PLENKA_RETOUCH_IR`, else its specks as `--dust` finds them): its largest
 /// defects healed from the sources found, before and after in
@@ -2181,7 +2212,7 @@ fn a_real_scan_retouched() {
         stamps.push(s);
     }
     let on = ConvertArgs { retouch: stamps.clone(), ..a.clone() };
-    let draw = |a: &ConvertArgs| render(full.frame_retouched(None, 0.0, &a.retouch), &how(&roll, a), &Silent).unwrap().planes.unwrap();
+    let draw = |a: &ConvertArgs| render(full.frame_retouched(None, 0.0, &a.retouch, &Silent).unwrap(), &how(&roll, a), &Silent).unwrap().planes.unwrap();
     let (before, after) = (draw(&a), draw(&on));
     // 160 px around each, before over after, side by side.
     let side = 160usize;
@@ -2211,10 +2242,10 @@ fn a_real_scan_retouched() {
     for n in [0, 1, 2, stamps.len()] {
         let a = ConvertArgs { retouch: stamps[..n].to_vec(), ..a.clone() };
         let t = Instant::now();
-        render_cached(small.frame_retouched(None, 0.0, &a.retouch), (&mut c1, n as u64), &how(&roll, &a), &Silent).unwrap();
+        render_cached(small.frame_retouched(None, 0.0, &a.retouch, &Silent).unwrap(), (&mut c1, n as u64), &how(&roll, &a), &Silent).unwrap();
         let screen = t.elapsed().as_millis();
         let t = Instant::now();
-        let frame = full.frame_retouched(None, 0.0, &a.retouch);
+        let frame = full.frame_retouched(None, 0.0, &a.retouch, &Silent).unwrap();
         let laid = t.elapsed().as_millis();
         render_parts(frame, (&mut c2, n as u64), &how(&roll, &a), &tiles, &Silent).unwrap();
         eprintln!("{n} strokes on {w} x {h}: screen {screen} ms; full size {} ms, {laid} of them to copy the scan and lay them", t.elapsed().as_millis());

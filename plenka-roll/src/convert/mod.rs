@@ -153,7 +153,9 @@ fn convert_ready<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measure
                 None => if k + 1 < groups.len() { frame.clone() } else { frame.take() }.expect("a frame for each render"),
             };
             let sa = ConvertArgs { color_space: *space, ..fa.clone() };
-            let mut done = render(this, &Rendering { an: &an, rotation, need: Need::of(outputs), a: &sa, number }, r)?;
+            let how = Rendering { an: &an, rotation, need: Need::of(outputs), a: &sa, number };
+            // After the others, a DNG's own frame needs nothing but itself.
+            let mut done = if raw && k > 0 { render_raw(this, &how, r) } else { render(this, &how, r) }?;
             write_outputs(&done, outputs, &signing, &roll, (number, &f.input), i, start, r)?;
             if k == 0 {
                 tiles.extend(done.tile.take());

@@ -72,6 +72,11 @@ impl RetouchTool {
         (self.chosen, self.held) = (None, None);
     }
 
+    #[cfg(test)]
+    pub(super) fn set_size(&mut self, mm: f32) {
+        self.size = Some(mm);
+    }
+
     /// Something Escape puts down before the tool.
     pub(super) fn busy(&self) -> bool {
         self.chosen.is_some() || self.held.is_some()
@@ -104,6 +109,12 @@ impl Strokes {
     #[cfg(test)]
     pub(super) fn source_at(&self, k: usize, img: egui::Rect) -> egui::Pos2 {
         self.path(&self.stamps[k], self.stamps[k].from.unwrap(), img).0[0]
+    }
+
+    /// Where stroke `k` begins on the screen.
+    #[cfg(test)]
+    pub(super) fn stroke_at(&self, k: usize, img: egui::Rect) -> egui::Pos2 {
+        self.path(&self.stamps[k], (0.0, 0.0), img).0[0]
     }
 
     /// The chosen stroke's source first, unless its stroke is nearer; then
@@ -190,6 +201,15 @@ impl App {
     pub(super) fn stamps_of(&self, i: usize) -> Vec<Stamp> {
         let Ok(res) = &self.resolved else { return Vec::new() };
         res.frames.get(&self.frames[i].number).unwrap_or(&res.roll).retouch.clone()
+    }
+
+    /// The strokes of the active frame were `was` before an undo or a redo:
+    /// the one chosen still is, if it is there; no gesture goes on.
+    pub(super) fn strokes_restored(&mut self, was: &[Stamp]) {
+        let now = self.selected.filter(|&i| i < self.frames.len()).map(|i| self.stamps_of(i)).unwrap_or_default();
+        let chosen = self.view.retouch.chosen.filter(|&k| k < was.len());
+        self.view.retouch.forget();
+        self.view.retouch.chosen = if was.len() == now.len() { chosen } else { chosen.and_then(|k| now.iter().position(|s| *s == was[k])) };
     }
 
     /// Frame `i`'s strokes set to `stamps`, its own.
@@ -399,6 +419,9 @@ impl App {
             self.view.retouch.size = Some(size);
             if let Some(s) = chosen {
                 s.size = hundredth(size as f64);
+                if let Some(p) = &self.frames[i].proxy {
+                    *s = held(s.clone(), p);
+                }
                 self.set_stamps(i, &stamps);
             }
         }
@@ -481,6 +504,9 @@ impl App {
             (self.view.retouch.size, self.view.retouch.feather) = (Some(size), feather);
             if let Some(k) = chosen {
                 (stamps[k].size, stamps[k].feather) = (hundredth(size as f64), round(feather));
+                if let Some(p) = &self.frames[i].proxy {
+                    stamps[k] = held(stamps[k].clone(), p);
+                }
                 self.set_stamps(i, &stamps);
             }
         }
@@ -523,13 +549,33 @@ fn moved(s: &Stamp, way: (f64, f64), source: bool, proxy: &Proxy) -> Stamp {
     let mut s = s.clone();
     if source {
         // Never on the stroke itself: nothing would be covered.
-        s.from = s.from.map(|f| (hundredth(f.0 + way.0), hundredth(f.1 + way.1))).filter(|f| *f != (0.0, 0.0)).or(s.from);
+        let was = s.from;
+        s.from = was.map(|f| (hundredth(f.0 + way.0), hundredth(f.1 + way.1)));
+        s.from = proxy.from_within(&s).filter(|f| *f != (0.0, 0.0)).or(was);
+        s
     } else {
         for p in &mut s.points {
             let at = proxy.straightened(*p);
             *p = proxy.read((at.0 + way.0, at.1 + way.1));
         }
+        held(s, proxy)
     }
+}
+
+/// `s`, moved or made wider, its source as the render takes it, whole in
+/// the scan: the outline shows what is used. A source the scan's edge would
+/// push onto the stroke goes to its other side.
+fn held(mut s: Stamp, proxy: &Proxy) -> Stamp {
+    let Some(f) = s.from else { return s };
+    let long = |f: (f64, f64)| f.0.hypot(f.1);
+    let within = |f| proxy.from_within(&Stamp { from: Some(f), ..s.clone() }).unwrap_or(f);
+    let mut best = within(f);
+    if long(best) < s.size.min(long(f)) {
+        let other = within((-f.0, -f.1));
+        best = if long(other) > long(best) { other } else { best };
+    }
+    // No room at all: as it was.
+    s.from = Some(best).filter(|f| *f != (0.0, 0.0)).or(s.from);
     s
 }
 

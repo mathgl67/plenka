@@ -369,7 +369,7 @@ pub fn repair(planes: &mut [&mut [f32]], w: usize, h: usize, mask: &[u8]) {
                 }
             }
         }
-        let grain: Vec<f32> = donors.iter().map(|&d| relative_grain(p, mask, w, h, d)).collect();
+        let grain: Vec<f32> = donors.iter().map(|&d| relative_grain(p, |j| mask[j] == 0, w, h, d)).collect();
         fill(p, w, h, &fill_mask);
         for (k, &i) in defects.iter().enumerate() {
             if fill_mask[i] != 0 {
@@ -384,23 +384,25 @@ pub fn repair(planes: &mut [&mut [f32]], w: usize, h: usize, mask: &[u8]) {
 /// mirrored across the defect's edge, as [`repair`] fills an opaque
 /// defect: a flat fill would show as a smooth blot on grainy film.
 pub fn fill_with_grain(p: &mut [f32], w: usize, h: usize, mask: &[u8]) {
-    fill_by(p, w, h, mask, fill);
-}
-
-/// [`fill_with_grain`], the tone filled in by `tone`.
-pub(crate) fn fill_by(p: &mut [f32], w: usize, h: usize, mask: &[u8], tone: impl Fn(&mut [f32], usize, usize, &[u8])) {
-    assert_eq!(mask.len(), w * h, "a mask of {} for a {w} x {h} frame", mask.len());
-    let defects: Vec<usize> = (0..w * h).into_par_iter().filter(|&i| mask[i] != 0).collect();
+    let (defects, donors) = donors(mask, w, h);
     if defects.is_empty() {
         return;
     }
-    let (near, _) = nearest_and_groups(mask, w, h, &defects);
-    let donors = mirrored(&defects, &near, mask, w, h);
-    let grain: Vec<f32> = donors.par_iter().map(|&d| relative_grain(p, mask, w, h, d)).collect();
-    tone(p, w, h, mask);
+    let grain: Vec<f32> = donors.par_iter().map(|&d| relative_grain(p, |j| mask[j] == 0, w, h, d)).collect();
+    fill(p, w, h, mask);
     for (&i, g) in defects.iter().zip(&grain) {
         p[i] *= 1.0 + g;
     }
+}
+
+/// The pixels of `mask`, and the clean one each takes its grain from
+/// ([`mirrored`]).
+pub(crate) fn donors(mask: &[u8], w: usize, h: usize) -> (Vec<usize>, Vec<usize>) {
+    assert_eq!(mask.len(), w * h, "a mask of {} for a {w} x {h} frame", mask.len());
+    let defects: Vec<usize> = (0..w * h).into_par_iter().filter(|&i| mask[i] != 0).collect();
+    let (near, _) = nearest_and_groups(mask, w, h, &defects);
+    let donors = mirrored(&defects, &near, mask, w, h);
+    (defects, donors)
 }
 
 /// What one plane needs to repair its faint defects.
@@ -432,7 +434,7 @@ const DIMMED: f32 = 0.9;
 fn plan(p: &[f32], w: usize, h: usize, mask: &[u8], defects: &[usize], near: &[usize], groups: &[Vec<usize>], faint: &[bool]) -> Plan {
     let mut around: Vec<Option<(f32, f32)>> = vec![None; defects.len()];
     let todo: Vec<usize> = groups.iter().zip(faint).filter(|(_, f)| **f).flat_map(|(g, _)| g.iter().copied()).collect();
-    let found: Vec<Option<(f32, f32)>> = todo.par_iter().map(|&k| clean_around(p, mask, w, h, defects[k], AROUND, 2)).collect();
+    let found: Vec<Option<(f32, f32)>> = todo.par_iter().map(|&k| clean_around(p, |j| mask[j] == 0, w, h, defects[k], AROUND, 2)).collect();
     todo.iter().zip(found).for_each(|(&k, a)| around[k] = a);
     // The frame's gamma: the median of ln(v / mean) / ln(t) over the faint
     // pixels; 1 with too few of them.
@@ -468,7 +470,7 @@ fn plan(p: &[f32], w: usize, h: usize, mask: &[u8], defects: &[usize], near: &[u
                     n += 1;
                 }
                 // (`clean_around` takes no pixel for `usize::MAX`.)
-                if let Some((mean, _)) = clean_around(p, mask, w, h, near[k], AROUND, 2).filter(|a| a.0 > 0.0) {
+                if let Some((mean, _)) = clean_around(p, |j| mask[j] == 0, w, h, near[k], AROUND, 2).filter(|a| a.0 > 0.0) {
                     grain += (p[near[k]] / mean - 1.0).abs();
                     m += 1;
                 }
@@ -480,12 +482,12 @@ fn plan(p: &[f32], w: usize, h: usize, mask: &[u8], defects: &[usize], near: &[u
 }
 
 /// The grain of the clean pixel `d`: its value relative to the mean of the
-/// clean pixels around it.
-fn relative_grain(p: &[f32], mask: &[u8], w: usize, h: usize, d: usize) -> f32 {
+/// `clean` pixels around it.
+pub(crate) fn relative_grain(p: &[f32], clean: impl Fn(usize) -> bool, w: usize, h: usize, d: usize) -> f32 {
     if d == usize::MAX {
         return 0.0;
     }
-    match clean_around(p, mask, w, h, d, GRAIN, 1) {
+    match clean_around(p, clean, w, h, d, GRAIN, 1) {
         Some((mean, _)) if mean > 0.0 => (p[d] / mean - 1.0).clamp(-0.5, 0.5),
         _ => 0.0,
     }
@@ -493,7 +495,7 @@ fn relative_grain(p: &[f32], mask: &[u8], w: usize, h: usize, d: usize) -> f32 {
 
 /// The mean and the largest clean pixel within `r` of pixel `i`, every
 /// `step`-th; `None` when there are too few.
-fn clean_around(p: &[f32], mask: &[u8], w: usize, h: usize, i: usize, r: usize, step: usize) -> Option<(f32, f32)> {
+fn clean_around(p: &[f32], clean: impl Fn(usize) -> bool, w: usize, h: usize, i: usize, r: usize, step: usize) -> Option<(f32, f32)> {
     if i == usize::MAX {
         return None;
     }
@@ -502,7 +504,7 @@ fn clean_around(p: &[f32], mask: &[u8], w: usize, h: usize, i: usize, r: usize, 
     for yy in (y.saturating_sub(r)..(y + r + 1).min(h)).step_by(step) {
         for xx in (x.saturating_sub(r)..(x + r + 1).min(w)).step_by(step) {
             let j = yy * w + xx;
-            if mask[j] == 0 {
+            if clean(j) {
                 sum += p[j];
                 n += 1;
                 max = max.max(p[j]);

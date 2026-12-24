@@ -314,11 +314,28 @@ pub fn render_cached(frame: Loaded, (cache, source): (&mut StageCache, u64), how
     // The sheet's images are sRGB.
     let tile = (a.contact.is_some() || a.contact_sheet).then(|| contact::tile(&plenka_filmscan::color::to_srgb(&planes, space), w, h, dpi, a.mirror, how.number, a.crop == CropArg::None && a.picture.is_none()));
     let (width, height) = if how.rotation % 180 == 90 { (h, w) } else { (w, h) };
-    let orient = |planes: Vec<Vec<f32>>| -> Vec<Vec<f32>> {
-        let _t = perf::stage("orient", w * h);
-        planes.into_par_iter().map(|d| rotate_plane(w, h, mirror_plane(w, d, a.mirror), how.rotation).2).collect()
-    };
+    let orient = |planes| turned(planes, w, h, a.mirror, how.rotation);
     Ok(Rendered { planes: display.then(|| orient(planes)), linear: linear.map(orient), width, height, dpi, space, exposure: how.an.exposure, dirt, tile })
+}
+
+/// [`render`] of the linear values alone, a DNG's: no positive made, so no
+/// contact sheet's image nor dust measured.
+pub(super) fn render_raw(frame: Loaded, how: &Rendering, r: &dyn Report) -> Result<Rendered> {
+    let steps = Steps::new(&frame, 0, how, r);
+    let (w, h, a) = (steps.w, steps.h, steps.a);
+    let planes = steps.deblurred(frame.planes, &mut StageCache::new(0))?;
+    check(r)?;
+    let linear = perf::timed("linear", w * h, || steps.each(&planes, Analysis::render_linear));
+    let linear = turned(linear, w, h, a.mirror, how.rotation);
+    steps.note_specks();
+    let (width, height) = if how.rotation % 180 == 90 { (h, w) } else { (w, h) };
+    Ok(Rendered { planes: None, linear: Some(linear), width, height, dpi: steps.dpi, space: steps.space, exposure: how.an.exposure, dirt: None, tile: None })
+}
+
+/// Planes mirrored, then turned clockwise.
+fn turned(planes: Vec<Vec<f32>>, w: usize, h: usize, mirror: bool, rotation: u16) -> Vec<Vec<f32>> {
+    let _t = perf::stage("orient", w * h);
+    planes.into_par_iter().map(|d| rotate_plane(w, h, mirror_plane(w, d, mirror), rotation).2).collect()
 }
 
 /// A frame on its way through the steps, not turned yet.
@@ -578,8 +595,8 @@ impl<'a> Steps<'a> {
         let linear = self.need.linear.then(|| perf::timed("linear", px, || self.each(&planes, Analysis::render_linear)));
         drop(planes);
         let dirt = self.dust.then(|| self.without_dust(&mut out));
-        if dirt.is_some() && linear.is_some() {
-            self.r.line("  note: the DNG keeps its dust specks: a raw is edited again".to_string());
+        if linear.is_some() {
+            self.note_specks();
         }
         cache.put(ENCODED, self.keys[ENCODED], &out, dirt);
         Ok(Positive { planes: out, linear, dirt })
@@ -654,6 +671,13 @@ impl<'a> Steps<'a> {
             }
         }
         Ok(())
+    }
+
+    /// A DNG written with `--dust`: said to keep its specks.
+    fn note_specks(&self) {
+        if self.dust {
+            self.r.line("  note: the DNG keeps its dust specks: a raw is edited again".to_string());
+        }
     }
 
     /// Specks taken out of the positive `planes`, not out of a DNG's

@@ -168,3 +168,145 @@ fn strokes_of_the_roll() {
     assert!(own(&h, 2).is_empty() && h.state().settings.frames[&2].contains_key("retouch") && h.state().stamps_of(0).len() == 2);
     settle(&mut h);
 }
+
+/// An undo that brings a stroke back leaves the one chosen chosen, not the
+/// one now at its place; one that takes it away lets go.
+#[test]
+fn the_stroke_chosen_after_an_undo() {
+    let (_d, mut h, c) = retouching("retouch-chosen");
+    let (left, right) = (c - egui::vec2(120.0, 0.0), c + egui::vec2(120.0, 0.0));
+    click(&mut h, left);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    click(&mut h, right);
+    let two = own(&h, 2);
+    click(&mut h, left);
+    h.key_press(egui::Key::Delete);
+    h.run_steps(2);
+    click(&mut h, right);
+    assert_eq!(h.state().view.retouch.chosen, Some(0));
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(2);
+    assert!(own(&h, 2) == two && h.state().view.retouch.chosen == Some(1));
+    // The stroke itself undone.
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(2);
+    assert!(own(&h, 2).len() == 1 && h.state().view.retouch.chosen.is_none());
+    settle(&mut h);
+}
+
+/// Wherever the stroke or its source is dragged, its size too, the outline
+/// shows the source used: in the scan.
+#[test]
+fn a_source_stays_in_the_scan() {
+    let (_d, mut h, c) = retouching("retouch-in");
+    let img = h.state().view.on_screen_at.unwrap();
+    let inside = |h: &Harness<'_, App>| {
+        let p = h.state().frames[1].proxy.clone().unwrap();
+        let (w, t) = (p.whole().scan, 25.4 / p.whole().resolution as f64);
+        let s = own(h, 2).pop().unwrap();
+        let (q, f, r) = (p.straightened(s.points[0]), s.from.unwrap(), s.size / 2.0);
+        assert!(p.from_within(&s) == s.from, "{s:?}");
+        assert!(q.0 + f.0 >= r - 0.02 && q.1 + f.1 >= r - 0.02 && q.0 + f.0 <= w.0 as f64 * t - r + 0.02 && q.1 + f.1 <= w.1 as f64 * t - r + 0.02, "{s:?}");
+    };
+    click(&mut h, c);
+    let (a, b) = (img.min + egui::vec2(60.0, 60.0), img.max - egui::vec2(60.0, 60.0));
+    // Its source brought to its right, then the stroke to the right edge:
+    // the source would be out of the scan, as with the left ones.
+    for (side, to) in [(80.0, b), (-80.0, a)] {
+        let on = h.state().strokes_shown(1, h.state().on_screen(1).unwrap().orient).unwrap();
+        let (at, source) = (on.stroke_at(0, img), on.source_at(0, img));
+        drag(&mut h, source, at + egui::vec2(side, 0.0));
+        inside(&h);
+        drag(&mut h, at, to);
+        inside(&h);
+    }
+    for _ in 0..12 {
+        h.key_press(egui::Key::CloseBracket);
+        h.run_steps(2);
+        inside(&h);
+    }
+    settle(&mut h);
+}
+
+/// On a scan straightened, a stroke dragged follows the pointer.
+#[test]
+fn a_stroke_moved_on_a_straightened_scan() {
+    let (_d, mut h, c) = retouching("retouch-lean");
+    let a = h.state();
+    let (f, args) = (&a.frames[1], &a.resolved.as_ref().unwrap().roll);
+    let mut known = f.measured.as_ref().unwrap().known();
+    known.skew = Some(plenka_filmscan::deskew::Skew { horizontal: 4.0, vertical: -6.0 });
+    let args = plenka_roll::settings::ConvertArgs { deskew: plenka_roll::settings::CropArg::Auto, ..args.clone() };
+    let frame = plenka_roll::convert::RollFrame { input: f.path.clone(), ir: None, outputs: Vec::new(), mask: None, args: None };
+    let proxy = plenka_roll::convert::load_proxy(&frame, &args, None, Some(&known), None, &plenka_roll::progress::Stderr).unwrap();
+    assert!(proxy.straightened((0.3, 0.3)) != (0.3, 0.3));
+    h.state_mut().frames[1].proxy = Some(std::sync::Arc::new(proxy));
+    let (from, to) = (c - egui::vec2(150.0, 120.0), c + egui::vec2(150.0, 120.0));
+    click(&mut h, from);
+    drag(&mut h, from, to);
+    let a = h.state();
+    let on = a.strokes_shown(1, a.on_screen(1).unwrap().orient).unwrap();
+    // To the hundredth of a mm it is kept at.
+    let off = on.stroke_at(0, a.view.on_screen_at.unwrap()).distance(to);
+    assert!(off < 3.0, "{off}");
+    settle(&mut h);
+}
+
+/// The panel, for the next stroke then for the one chosen; what is refused
+/// is said.
+#[test]
+fn the_panel_and_what_is_refused() {
+    let (_d, mut h, c) = retouching("retouch-panel");
+    let slide = |h: &mut Harness<'_, App>, name: &str| {
+        h.get_by_role_and_label(egui::accesskit::Role::Slider, name).focus();
+        h.run_steps(1);
+        h.key_press(egui::Key::ArrowRight);
+        h.run_steps(3);
+    };
+    // Nothing chosen: the next stroke's.
+    slide(&mut h, "Softness");
+    slide(&mut h, "Width mm");
+    assert!(own(&h, 2).is_empty());
+    click(&mut h, c);
+    let first = own(&h, 2);
+    assert!(first[0].feather > 0.3, "{first:?}");
+    slide(&mut h, "Softness");
+    slide(&mut h, "Width mm");
+    let wider = own(&h, 2);
+    assert!(wider[0].size > first[0].size && wider[0].feather > first[0].feather, "{wider:?}");
+    h.get_by_label("Another source").click();
+    h.run_steps(2);
+    assert!(own(&h, 2)[0].from != wider[0].from);
+    h.get_by_label("Outline the strokes (O)").click();
+    h.run_steps(2);
+    assert!(h.state().view.retouch.hidden);
+    h.get_by_label("Delete stroke").click();
+    h.run_steps(2);
+    assert!(own(&h, 2).is_empty());
+    // Too wide for a clean place: healed from around, not cloned.
+    let said = |h: &Harness<'_, App>, what: &str| assert!(h.state().toast.as_ref().is_some_and(|t| t.0.contains(what)), "{what}: {:?}", h.state().toast);
+    h.state_mut().view.retouch.set_size(1.9);
+    click(&mut h, c);
+    assert!(matches!(&own(&h, 2)[..], [Stamp { kind: Kind::Heal, from: None, .. }]));
+    h.get_by_label("Another source").click();
+    h.run_steps(2);
+    said(&h, "no other clean place");
+    h.get_by_label("Clone").click();
+    h.run_steps(2);
+    assert!(own(&h, 2)[0].kind == Kind::Heal);
+    said(&h, "no clean place");
+    h.key_press(egui::Key::Delete);
+    h.run_steps(2);
+    click(&mut h, c);
+    assert!(own(&h, 2).is_empty(), "a clone without a source");
+    // As many strokes as a frame may have.
+    let all: Vec<toml::Value> = (0..plenka_filmscan::retouch::MAX_STAMPS).map(|_| "heal:0.05:0.1,0.1".into()).collect();
+    h.state_mut().set(Some(2), "retouch", Some(toml::Value::Array(all)));
+    h.state_mut().changed(Some(1));
+    h.run_steps(2);
+    click(&mut h, c);
+    assert_eq!(own(&h, 2).len(), plenka_filmscan::retouch::MAX_STAMPS);
+    said(&h, "strokes at most");
+    settle(&mut h);
+}

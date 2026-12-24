@@ -8,7 +8,7 @@ use super::{check, infrared_defects, picture_size, Dirt, Measured, RollAnalysis,
 use crate::imageops::{plane, to_gray};
 use crate::output::write_tiff;
 use crate::perf;
-use crate::progress::{stop_of, unless_stopped, Report};
+use crate::progress::{stop_of, unless_stopped, Report, Stop, Stopped};
 use crate::settings::{ConvertArgs, CropArg, RollFilm};
 use crate::tiff;
 use anyhow::{Context, Result};
@@ -71,20 +71,23 @@ pub fn load_frame(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, known: Op
 /// frame as before it: what the analysis is made on, and the DNG.
 pub(super) fn load_pair(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, known: Option<&Known>, picture: Option<plenka_filmscan::frames::Rect>, plain: bool, r: &dyn Report) -> Result<(Loaded, Option<Loaded>)> {
     let mut frame = load_straight(f, a, mask, known, r)?;
-    if a.retouch.is_empty() {
+    // Nothing but DNGs to write: the frame before is all they need.
+    let raw = plain && !f.outputs.is_empty() && f.outputs.iter().all(|o| o.format == crate::settings::OutFormat::Dng);
+    if a.retouch.is_empty() || raw {
         return Ok((crop_loaded(frame, a, picture), None));
     }
     let before = plain.then(|| crop_loaded(frame.clone(), a, picture));
     let (w, h) = (frame.img.width as usize, frame.img.height as usize);
-    retouch(&mut frame.planes, w, h, &frame.place, frame.skew, &a.retouch);
+    unless_stopped(retouch(&mut frame.planes, w, h, &frame.place, frame.skew, &a.retouch, stop_of(r)))?;
     Ok((crop_loaded(frame, a, picture), before))
 }
 
 /// The strokes of the stamp laid on a whole scan, straightened.
-fn retouch(planes: &mut [Vec<f32>], w: usize, h: usize, place: &Place, skew: Option<plenka_filmscan::deskew::Skew>, stamps: &[plenka_filmscan::retouch::Stamp]) {
-    if !stamps.is_empty() {
-        perf::timed("retouch", w * h, || plenka_filmscan::retouch::apply(planes, w, h, place, skew, stamps));
+fn retouch(planes: &mut [Vec<f32>], w: usize, h: usize, place: &Place, skew: Option<plenka_filmscan::deskew::Skew>, stamps: &[plenka_filmscan::retouch::Stamp], stop: Stop) -> std::result::Result<(), Stopped> {
+    if stamps.is_empty() {
+        return Ok(());
     }
+    perf::timed("retouch", w * h, || plenka_filmscan::retouch::apply_until(planes, w, h, place, skew, stamps, stop))
 }
 
 /// [`load_frame`] before the crop: cleaned, straightened, its borders
@@ -274,6 +277,11 @@ impl Proxy {
         plenka_filmscan::retouch::source(&refs(&self.planes), self.width, self.height, &place, self.skew, stamp, avoid)
     }
 
+    /// The way to `stamp`'s source as it is taken: whole in the scan.
+    pub fn from_within(&self, stamp: &plenka_filmscan::retouch::Stamp) -> Option<(f64, f64)> {
+        stamp.from_within(self.skew, self.film())
+    }
+
     /// Its long edge, pixels.
     pub fn long_edge(&self) -> usize {
         self.width.max(self.height)
@@ -290,7 +298,7 @@ impl Proxy {
     /// The frame to render, reduced, as `a` cuts it: [`Proxy::picture`]
     /// from the scan turned by `--angle`, retouched.
     pub fn cut(&self, a: &ConvertArgs, roll: &RollAnalysis, m: &Measured) -> Loaded {
-        self.frame_retouched(self.picture(a, roll, m), scan_angle(a), &a.retouch)
+        self.frame_until(self.picture(a, roll, m), scan_angle(a), &a.retouch, Stop::NEVER).expect("never stopped")
     }
 
     /// What a pipette reads at `at` (fractions of `picture`'s width and
@@ -359,16 +367,20 @@ impl Proxy {
     /// [`Proxy::frame`] from the scan turned by `degrees` (the whole scan
     /// turned without a picture).
     pub fn frame_turned(&self, picture: Option<plenka_filmscan::frames::Rect>, degrees: f64) -> Loaded {
-        self.frame_retouched(picture, degrees, &[])
+        self.frame_until(picture, degrees, &[], Stop::NEVER).expect("never stopped")
     }
 
     /// [`Proxy::frame_turned`], `stamps` laid on the scan first: the copy
     /// kept stays as it was read.
-    pub fn frame_retouched(&self, picture: Option<plenka_filmscan::frames::Rect>, degrees: f64, stamps: &[plenka_filmscan::retouch::Stamp]) -> Loaded {
+    pub fn frame_retouched(&self, picture: Option<plenka_filmscan::frames::Rect>, degrees: f64, stamps: &[plenka_filmscan::retouch::Stamp], r: &dyn Report) -> Result<Loaded> {
+        unless_stopped(self.frame_until(picture, degrees, stamps, stop_of(r)))
+    }
+
+    fn frame_until(&self, picture: Option<plenka_filmscan::frames::Rect>, degrees: f64, stamps: &[plenka_filmscan::retouch::Stamp], stop: Stop) -> std::result::Result<Loaded, Stopped> {
         let s = self.width as f64 / self.full.0 as f64;
         let (mut planes, mut w, mut h) = (self.planes.clone(), self.width, self.height);
         let mut place = Place::of_scan(self.full, self.resolution as f64, (w, h));
-        retouch(&mut planes, w, h, &place, self.skew, stamps);
+        retouch(&mut planes, w, h, &place, self.skew, stamps, stop)?;
         let cut = self.cut_of(picture);
         if degrees != 0.0 {
             planes = planes.par_iter().map(|p| plenka_filmscan::crop::cut_turned(p, w, h, cut, degrees)).collect();
@@ -381,7 +393,7 @@ impl Proxy {
         }
         let resolution = ((self.resolution as f64 * s).round() as u32).max(1);
         let color = if planes.len() == 3 { ColorFormat::Rgb48 } else { ColorFormat::Gray16 };
-        Loaded {
+        Ok(Loaded {
             img: Image { width: w as u32, height: h as u32, color, resolution, data: Vec::new() },
             planes,
             mask: None,
@@ -392,7 +404,7 @@ impl Proxy {
             focus: None,
             place,
             film: long_mm(self.full, self.resolution),
-        }
+        })
     }
 }
 

@@ -278,12 +278,16 @@ Five crates (Cargo workspace):
   roll's median.
 - **`retouch`:** `--retouch`, a frame's strokes (`Stamp::parse`/`text`,
   bounded: `MAX_STAMPS`, `MAX_POINTS`, `MAX_SIZE`): `Heal` (the source's
-  grain, the tone from around by `membrane`, a multigrid smooth fill: an
-  onion-peel fill left a cross-shaped seam) or `Clone`. Places are in mm of the
+  grain, the tone from around by `Membrane`, a multigrid smooth fill: an
+  onion-peel fill left a cross-shaped seam) or `Clone`. A stroke costs what it
+  covers, not the box around it (a diagonal scratch): its pixels are numbered
+  in `Tiles`, and all that does not depend on the picture (`Patch`) is worked
+  out once for the planes, the strokes in parallel. AVX2 gains nothing there. Places are in mm of the
   scan as read, before the deskew (`Skew::read`/`straightened`), unlike the
   masks'. `source` finds the clean place. Laid in `load_frame`
   (`load_pair`: the plain frame kept for the analysis and the DNG, which
-  never have the strokes) and `Proxy::frame_retouched`. By eye: the ignored
+  never have the strokes) and `Proxy::frame_retouched`. A DNG beside other
+  positives is then made by `render_raw`. By eye: the ignored
   `a_real_scan_retouched` (`PLENKA_RETOUCH_SCAN`).
 - **`dust`:** specks filled with grain by `ice::fill_with_grain`, without
   infrared. B&W: `remove_dust`. Color scans that no infrared pass cleaned

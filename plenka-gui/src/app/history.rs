@@ -78,6 +78,7 @@ impl App {
             Ok(f) => f,
             Err(e) => return self.fail(format!("{e:#}")),
         };
+        let strokes = self.selected.filter(|&i| i < self.frames.len()).map(|i| self.stamps_of(i)).unwrap_or_default();
         let remeasure = measured_differ(&self.settings, &settings);
         self.settings = settings;
         let saved = std::mem::take(&mut self.info.saved);
@@ -92,6 +93,7 @@ impl App {
         } else {
             self.changed(None);
         }
+        self.strokes_restored(&strokes);
         ctx.request_repaint();
     }
 

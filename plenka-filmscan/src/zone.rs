@@ -336,6 +336,16 @@ impl Zone {
     pub fn weights(&self, place: &Place, r: Rect) -> Vec<f32> {
         Laid::from(self).weights(place, r)
     }
+
+    /// [`Zone::weights`] in several parts, each a few rows high.
+    pub(crate) fn weights_in(&self, place: &Place, parts: &[Rect]) -> Vec<Vec<f32>> {
+        let drawn = Drawn::new(self.into(), place);
+        parts.par_iter().map(|r| {
+            let mut out = vec![0f32; r.width * r.height];
+            drawn.rows(*r, &mut out);
+            out
+        }).collect()
+    }
 }
 
 /// The weights of a mask that follows the picture's edges: those drawn,
@@ -471,12 +481,7 @@ impl Laid<'_> {
         }
         let drawn = Drawn::new(*self, place);
         out.par_chunks_mut(r.width * BAND).enumerate().for_each(|(i, band)| {
-            let y0 = r.y + i * BAND;
-            let near = drawn.near(y0, y0 + BAND);
-            let mut d2 = vec![0f32; r.width];
-            for (j, row) in band.chunks_mut(r.width).enumerate() {
-                drawn.row(simd::level(), &near, r.x, y0 + j, row, &mut d2);
-            }
+            drawn.rows(Rect { y: r.y + i * BAND, height: band.len() / r.width, ..r }, band);
         });
         out
     }
@@ -666,6 +671,15 @@ impl<'a> Drawn<'a> {
     /// The pieces of each stroke that reach rows `y0` to `y1`.
     fn near(&self, y0: usize, y1: usize) -> Vec<Vec<&Segment>> {
         self.strokes.iter().map(|s| s.iter().filter(|g| g.y.1 >= y0 as f64 && g.y.0 <= y1 as f64).collect()).collect()
+    }
+
+    /// The weights in `r`, a few rows high, in `out`.
+    fn rows(&self, r: Rect, out: &mut [f32]) {
+        let near = self.near(r.y, r.y + r.height);
+        let mut d2 = vec![0f32; r.width];
+        for (j, row) in out.chunks_mut(r.width.max(1)).enumerate() {
+            self.row(simd::level(), &near, r.x, r.y + j, row, &mut d2);
+        }
     }
 
     /// The weights of row `y` from column `x0` on; `d2` is as long as `out`.
