@@ -155,6 +155,11 @@ impl ZoneTool {
         (self.creating, self.painting, self.drag, self.stroke) = (None, None, None, None);
     }
 
+    /// The gesture under way given up, what is in hand kept.
+    pub(super) fn drop_gesture(&mut self) {
+        (self.drag, self.stroke) = (None, None);
+    }
+
     /// Take up `kind`, or put it down (None).
     fn take(&mut self, kind: Option<Kind>) {
         self.put_down();

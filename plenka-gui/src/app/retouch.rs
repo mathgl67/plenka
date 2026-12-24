@@ -203,15 +203,6 @@ impl App {
         res.frames.get(&self.frames[i].number).unwrap_or(&res.roll).retouch.clone()
     }
 
-    /// The strokes of the active frame were `was` before an undo or a redo:
-    /// the one chosen still is, if it is there; no gesture goes on.
-    pub(super) fn strokes_restored(&mut self, was: &[Stamp]) {
-        let now = self.selected.filter(|&i| i < self.frames.len()).map(|i| self.stamps_of(i)).unwrap_or_default();
-        let chosen = self.view.retouch.chosen.filter(|&k| k < was.len());
-        self.view.retouch.forget();
-        self.view.retouch.chosen = if was.len() == now.len() { chosen } else { chosen.and_then(|k| now.iter().position(|s| *s == was[k])) };
-    }
-
     /// Frame `i`'s strokes set to `stamps`, its own.
     fn set_stamps(&mut self, i: usize, stamps: &[Stamp]) {
         let n = self.frames[i].number;

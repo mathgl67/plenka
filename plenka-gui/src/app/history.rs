@@ -4,6 +4,7 @@
 //! Undo, redo, and the History menu: snapshots of the roll's files
 //! (`plenka.toml`, `roll.toml`) kept in `.plenka/history`, restored.
 
+use plenka_filmscan::{retouch::Stamp, zone::Zone};
 use crate::i18n::tr;
 use super::information::Info;
 use super::settings_panel::REMEASURE;
@@ -12,6 +13,14 @@ use eframe::egui;
 use plenka_roll::history::{self, Version};
 use plenka_roll::roll::RollFile;
 use plenka_roll::settings_file::{SettingsFile, FILE_NAME};
+
+/// Where the item at `chosen` of `was` is in `now`, after an undo or a redo:
+/// at its place in a list as long (it may have changed), else where the same
+/// one is.
+fn still<T: PartialEq>(chosen: Option<usize>, was: &[T], now: &[T]) -> Option<usize> {
+    let k = chosen.filter(|&k| k < was.len())?;
+    if was.len() == now.len() { Some(k) } else { now.iter().position(|t| *t == was[k]) }
+}
 
 impl App {
     /// Whether the settings or the information differ from the files.
@@ -78,7 +87,7 @@ impl App {
             Ok(f) => f,
             Err(e) => return self.fail(format!("{e:#}")),
         };
-        let strokes = self.selected.filter(|&i| i < self.frames.len()).map(|i| self.stamps_of(i)).unwrap_or_default();
+        let was = self.drawn_by_hand();
         let remeasure = measured_differ(&self.settings, &settings);
         self.settings = settings;
         let saved = std::mem::take(&mut self.info.saved);
@@ -93,8 +102,19 @@ impl App {
         } else {
             self.changed(None);
         }
-        self.strokes_restored(&strokes);
+        // No gesture goes on; what was chosen still is, if it is there.
+        let now = self.drawn_by_hand();
+        let (zones, retouch) = (&mut self.view.zones, &mut self.view.retouch);
+        let chosen = (still(zones.chosen, &was.0, &now.0), still(retouch.chosen, &was.1, &now.1));
+        zones.drop_gesture();
+        retouch.forget();
+        (zones.chosen, retouch.chosen) = chosen;
         ctx.request_repaint();
+    }
+
+    /// The active frame's masks and strokes.
+    fn drawn_by_hand(&self) -> (Vec<Zone>, Vec<Stamp>) {
+        self.selected.filter(|&i| i < self.frames.len()).map(|i| (self.zones_of(i), self.stamps_of(i))).unwrap_or_default()
     }
 
     /// Restore version `v`, the files as they are kept first (and the

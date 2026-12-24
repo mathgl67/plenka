@@ -29,6 +29,34 @@ fn own(h: &Harness<'_, App>, n: u32) -> Vec<Zone> {
     list.iter().map(|v| Zone::parse(v.as_str().unwrap()).unwrap()).collect()
 }
 
+/// An undo that brings a mask back leaves the one chosen chosen, not the one
+/// now at its place; one that takes it away lets go.
+#[test]
+fn the_mask_chosen_after_an_undo() {
+    let (_d, mut h) = masking("mask-chosen");
+    let c = middle(&h);
+    let (left, right) = (c - egui::vec2(150.0, 0.0), c + egui::vec2(150.0, 0.0));
+    for at in [left, right] {
+        h.get_by_label("Circle").click();
+        h.run_steps(2);
+        drag(&mut h, at, at + egui::vec2(50.0, 40.0));
+    }
+    let two = own(&h, 2);
+    assert_eq!((two.len(), h.state().view.zones.chosen), (2, Some(1)));
+    h.state_mut().view.zones.chosen = Some(0);
+    h.key_press(egui::Key::Delete);
+    h.run_steps(2);
+    h.state_mut().view.zones.chosen = Some(0);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(2);
+    assert_eq!((own(&h, 2), h.state().view.zones.chosen), (two, Some(1)));
+    // The mask itself undone.
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(2);
+    assert_eq!((own(&h, 2).len(), h.state().view.zones.chosen), (1, None));
+    settle(&mut h);
+}
+
 /// The middle of the picture on the screen: the canvas', the whole image
 /// fitting it.
 fn middle(h: &Harness<'_, App>) -> egui::Pos2 {
