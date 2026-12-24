@@ -1,9 +1,63 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-24)
+
+### Scanners
+
+- Plustek OpticFilm 135, 135i and 8200i, experimental: the driver was checked
+  on recordings, never yet on a scanner. The holder is asked for, and given
+  back by `plenka eject` or the Scan screen's button; infrared on the 135i
+  and the 8200i.
+- Untested entries for older Epson scanners: Perfection 1650 (it speaks the
+  commands plenka uses), 1640SU, 1660, 2400, 2450, 3200 and Expression 1600.
+- **Report for support…**, in the **?** menu: one text file to send, with
+  what the scanner answers, the exchanges with it and the errors; no picture.
+  The guide's page [Test your scanner](https://mathgl67.github.io/plenka/en/testing.html)
+  says what is wanted, model by model.
+
+### Conversion
+
+- `--dust` (**Dust specks**) also works on color scans without an infrared
+  pass, negatives and slides: small specks on even areas, off by default. It
+  was ignored there: a color roll whose plenka.toml has it now uses it.
+- `--vignette`, in stops, and `--vignette-size`: the picture's corners
+  burnt in, or lighter; off by default. In the interface, **Vignette** in
+  the Tone group.
+
+### Masks
+
+- A part of the picture lighter or darker: **Masks** (M) in the frame view, a
+  circle, a gradient or brush strokes, each with its exposure, contrast,
+  clarity, saturation, balance, grain and sharpness. **Follow the edges**
+  stops a mask at the picture's own. Copied to other frames with Ctrl+C and
+  Ctrl+V; `--zone` at the command line, `zone` in `plenka.toml`; never on DNG.
+
+### Retouching
+
+- Dust, hairs and scratches covered by hand in the frame view: **Retouch**
+  (S). Click a speck or paint along a hair: a clean place near covers it,
+  which can be moved. **Heal** takes its grain and the tone around the
+  defect, **Clone** copies it. `--retouch` at the command line, `retouch` in
+  `plenka.toml`, for one frame; never on DNG.
+
+### Export
+
+- A DNG keeps the specks `--dust` removes from the other positives: it is a
+  raw, edited again. The infrared cleaning is still applied to it.
+- Signatures and watermarks: a text (with the roll's information) or a PNG
+  laid over the positives by the recipes that name it, in a corner, turned
+  or repeated; never on DNG. Seen in the frame view before the export; a
+  frame can have another one, or none. `--signature` at the command line.
+
+- What a new export replaces goes to the system's trash, no longer away for
+  good; the question before says how many files each folder holds.
 
 ### Interface
 
+- Several frames selected at once (Ctrl+click, Shift+click, Ctrl+A): set,
+  turned, reset, deleted or exported together.
+- A first start says what to do; a new folder's name typed makes a new roll.
+  The window fits 960 x 600, and Tab goes through the controls.
 - Closing the window during a scan or an export asks first.
 - <kbd>Escape</kbd> closes the list or the window in front, and no more the
   frame view behind it; no key reaches the roll behind a question or a window.
@@ -18,7 +72,7 @@
   setting that <kbd>Up</kbd> and <kbd>Down</kbd> move in the frame view,
   <kbd>F6</kbd> to <kbd>F9</kbd> show or hide the panels,
   <kbd>Ctrl</kbd>+<kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> the tabs. The former
-  keys K, D, Q, E, T, L, B, P, J, / and Ctrl+I are gone; <kbd>F1</kbd> lists
+  keys K, E, T, L, B, P, J, / and Ctrl+I are gone; <kbd>F1</kbd> lists
   the new ones, those of the screen shown first.
 - <kbd>Ctrl</kbd>+<kbd>E</kbd> shows the Export tab, and exports when pressed
   there; <kbd>Ctrl</kbd>+<kbd>P</kbd> shows the Scan screen, and previews when
@@ -57,65 +111,6 @@
 - A slider double-clicked goes back to its default, as the guide said: only the
   double click on its name did.
 - "exported" is no longer said of a roll opened after the one exported.
-
-## 0.4.0 (2026-12-24)
-
-### Scanners
-
-- Plustek OpticFilm 135, 135i and 8200i, experimental: the driver was checked
-  on recordings, never yet on a scanner. The holder is asked for, and given
-  back by `plenka eject` or the Scan screen's button; infrared on the 135i
-  and the 8200i.
-- Untested entries for older Epson scanners: Perfection 1650 (it speaks the
-  commands plenka uses), 1640SU, 1660, 2400, 2450, 3200 and Expression 1600.
-- **Report for support…**, in the **?** menu: one text file to send, with
-  what the scanner answers, the exchanges with it and the errors; no picture.
-  The guide's page [Test your scanner](https://mathgl67.github.io/plenka/en/testing.html)
-  says what is wanted, model by model.
-
-### Conversion
-
-- `--dust` (**Dust specks**) also works on color scans without an infrared
-  pass, negatives and slides: small specks on even areas, off by default. It
-  was ignored there: a color roll whose plenka.toml has it now uses it.
-- `--vignette`, in stops, and `--vignette-size`: the picture's corners
-  burnt in, or lighter; off by default. In the interface, **Vignette** in
-  the Tone group.
-
-### Masks
-
-- A part of the picture lighter or darker: **Masks** (D) in the frame view, a
-  circle, a gradient or brush strokes, each with its exposure, contrast,
-  clarity, saturation, balance, grain and sharpness. **Follow the edges**
-  stops a mask at the picture's own. Copied to other frames with Ctrl+C and
-  Ctrl+V; `--zone` at the command line, `zone` in `plenka.toml`; never on DNG.
-
-### Retouching
-
-- Dust, hairs and scratches covered by hand in the frame view: **Retouch**
-  (Q). Click a speck or paint along a hair: a clean place near covers it,
-  which can be moved. **Heal** takes its grain and the tone around the
-  defect, **Clone** copies it. `--retouch` at the command line, `retouch` in
-  `plenka.toml`, for one frame; never on DNG.
-
-### Export
-
-- A DNG keeps the specks `--dust` removes from the other positives: it is a
-  raw, edited again. The infrared cleaning is still applied to it.
-- Signatures and watermarks: a text (with the roll's information) or a PNG
-  laid over the positives by the recipes that name it, in a corner, turned
-  or repeated; never on DNG. Seen in the frame view before the export; a
-  frame can have another one, or none. `--signature` at the command line.
-
-- What a new export replaces goes to the system's trash, no longer away for
-  good; the question before says how many files each folder holds.
-
-### Interface
-
-- Several frames selected at once (Ctrl+click, Shift+click, Ctrl+A): set,
-  turned, reset, deleted or exported together.
-- A first start says what to do; a new folder's name typed makes a new roll.
-  The window fits 960 x 600, and Tab goes through the controls.
 
 ### Command line
 
