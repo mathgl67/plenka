@@ -44,7 +44,9 @@ A frame may set how it is rendered: `exposure`, `shoulder`, `preserve-hue`,
 `retouch` (its [strokes](retouch.md)),
 `grain`, `color-noise`, `deblur`, the `sharpen` options, `crop`, `picture`,
 `ratio`, `angle`, `perspective`, `stretch`, `deskew`, `rotate`, `mirror`, the `ice` and `dust` options,
-`signature` (one of [`signatures.toml`](signatures-file.md), or `none`). The
+`signature` (one of [`signatures.toml`](signatures-file.md), or `none`),
+`border` (one of [`borders.toml`](borders-file.md), a border's own values such as
+`"width=5,color=black"`, or `none`). The
 rest (the roll's analysis, the outputs) is the roll's, and so are
 `frame-size` and `film`.
 
@@ -53,7 +55,7 @@ to be taken up again: the conversion only reads `perspective`, `stretch` and
 `angle`.
 
 `export` names the roll's [recipes](exporting.md#recipes). `format`,
-`resize`, `border`, `extra`, `color-space`, `output-depth`, `compression` and
+`resize`, `extra`, `color-space`, `output-depth`, `compression` and
 `jpeg-quality` only apply to `plenka convert -o`: the export takes them
 from its recipes.
 

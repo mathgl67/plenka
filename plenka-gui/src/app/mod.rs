@@ -36,6 +36,7 @@ mod saving;
 mod selection;
 mod settings_panel;
 mod border;
+mod borders;
 mod signature;
 mod start;
 mod support;
@@ -59,6 +60,7 @@ use plenka_roll::curves::CurvePresets;
 use plenka_roll::progress::Pass;
 use plenka_roll::recipes::Recipes;
 use plenka_roll::roll::RollFile;
+use plenka_roll::borders::Borders;
 use plenka_roll::signatures::Signatures;
 use plenka_roll::settings_file::{Layer, Resolved, SettingsFile, FILE_NAME};
 use std::collections::BTreeSet;
@@ -155,6 +157,9 @@ pub struct App {
     /// The user's signatures, their window and their preview.
     signatures: Signatures,
     signing: signature::Signing,
+    /// The user's borders, and their window.
+    borders: Borders,
+    bordering: borders::Bordering,
     /// The user's own curves, and their file (none: not saved).
     curves: CurvePresets,
     curves_path: Option<PathBuf>,
@@ -248,11 +253,14 @@ impl App {
         cc.egui_ctx.set_theme(kept.theme);
         let (recipes, recipes_path, recipes_log) = user_recipes();
         let (signatures, signatures_path, signatures_log) = user_signatures();
+        let (borders, borders_path, borders_log) = user_borders();
         let (curves, curves_path, curves_log) = user_curves();
         let mut app = App {
             recipes,
             signatures,
             signing: signature::Signing::new(signatures_path),
+            borders,
+            bordering: borders::Bordering { path: borders_path, ..Default::default() },
             curves,
             curves_path,
             recipes_window: recipes::RecipesWindow { path: recipes_path, open: false, shown: 0, error: None, typing: None, fresh: Vec::new(), gone: None },
@@ -311,6 +319,7 @@ impl App {
         app.scan.choose(kept.scan);
         app.log.extend(recipes_log);
         app.log.extend(signatures_log);
+        app.log.extend(borders_log);
         app.log.extend(curves_log);
         // Without a roll to open, a new one is to be scanned.
         match dir {
@@ -399,7 +408,7 @@ impl App {
         let roll = self.info.file.roll().map_err(|e| format!("{e:#}"))?;
         let chosen = self.recipes.chosen(&res.roll.export).map_err(|e| format!("{e:#}"))?;
         let scans: Vec<(u32, &Path)> = self.frames.iter().map(|f| (f.number, f.path.as_path())).collect();
-        plenka_roll::convert::recipe_outputs(&scans, dir, &chosen, &res.roll, &res.frames, &roll, &self.signatures).map_err(|e| format!("{e:#}"))
+        plenka_roll::convert::recipe_outputs(&scans, dir, &chosen, &res.roll, &res.frames, &roll, (&self.signatures, &self.borders)).map_err(|e| format!("{e:#}"))
     }
 
     /// The folders of the roll's recipes that already hold files.
@@ -869,6 +878,18 @@ fn user_signatures() -> (Signatures, Option<PathBuf>, Option<String>) {
     }
 }
 
+/// The user's borders and their file; the tests have those plenka comes
+/// with, and save none. A line for the report if the file does not read.
+fn user_borders() -> (Borders, Option<PathBuf>, Option<String>) {
+    if cfg!(test) {
+        return (Borders::default(), None, None);
+    }
+    match plenka_roll::borders::user_path().and_then(|p| Borders::load(&p).map(|b| (b, p))) {
+        Ok((b, p)) => (b, Some(p), None),
+        Err(e) => (Borders::default(), None, Some(format!("{e:#}; the borders plenka comes with are used, and the file is left as it is"))),
+    }
+}
+
 /// The user's own curves and their file; the tests have none, and save
 /// none. A line for the report if the file does not read.
 fn user_curves() -> (CurvePresets, Option<PathBuf>, Option<String>) {
@@ -973,6 +994,7 @@ impl eframe::App for App {
         self.help_window(&ctx);
         self.recipes_window(&ctx);
         self.signatures_window(&ctx);
+        self.borders_window(&ctx);
         self.report_window(&ctx);
         self.perf_window(&ctx);
         self.delete_window(&ctx);

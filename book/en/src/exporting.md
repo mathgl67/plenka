@@ -46,8 +46,9 @@ writes it, its signature and its border.
 | **Quality** | JPEG quality |
 | **Bits** | 8 or 16, for TIFF |
 | **Compression** | lossless (ticked by default) or none, for TIFF and DNG (see [Compression](output-formats.md#compression)) |
-| **Signature** | the [signature](#signatures-and-watermarks) laid over its positives; none by default (not for DNG); **Edit…** opens it, **‹ Recipes** comes back |
-| **Border** | a [border](#borders) around its positives; none by default (not for DNG) |
+| **Ratio** | the file's width and height, `1:1`, `4:5`…, free by default: the picture is never cut, its [border](#borders) grows to reach it, or white is added without one (not for DNG) |
+| **turned as the picture** | the ratio follows the picture, 3:2 being 2:3 around an upright one; unticked, taken as written, for an upright 4:5 whatever the picture |
+| **With the signature**, **With the border** | whether its files get the roll's [signature](#signatures-and-watermarks) and [border](#borders); unticked by default (not for DNG) |
 | **File names** | names of its own, as the roll's **Name**; empty, the roll's |
 | **Exported by default** | by the rolls that tick none |
 
@@ -64,13 +65,19 @@ A signature is a text or a picture (your handwritten signature, a logo)
 laid over the positives when they are exported. The scans, the frames'
 settings and the DNG files never change.
 
-1. In the **Export** tab, **Signatures…** opens their window: **Add** one,
-   and see it on a frame as you set it; drag it there to one of the nine
-   places.
-2. **Recipes…**: choose it as the **Signature** of the recipes that sign,
-   the JPEG for the web for instance, and not the prints.
-3. In the frame view, the **As exported** button, there once a recipe of the
-   roll signs, shows it over the photograph as the export will write it.
+The signatures are yours, for all your rolls; each roll chooses its own, none
+by default.
+
+1. In the **Export** tab, **Edit…** beside **Signature** opens their window:
+   **Add** one, and see it on a frame as you set it; drag it there to one of
+   the nine places.
+2. Choose it in the **Signature** list: it is the roll's.
+3. Under the list, tick the recipes it goes **on**: the JPEG for the web for
+   instance, and not the prints. These boxes are the recipes' own: they hold
+   for every roll exported by them.
+4. In the frame view, the **As exported** button, there once a file gets a
+   signature or a border, shows it over the photograph as the export will
+   write it.
 
 | Setting | |
 |---|---|
@@ -89,12 +96,13 @@ A field without a value goes with what separates it from the one before: `{film}
 fields are all empty is not written. The window says, under the text, which
 fields have no value on the frame shown.
 
-For one frame, select it: the **Export** tab then has a row for it, to sign
-it by another signature (another corner) or not at all.
+For some frames, select them: the **Export** tab then has a row for them, to
+sign them by another signature (another corner) or not at all.
 
-At the command line, `--signature <name>` signs what `-o` writes; with
-recipes, it replaces the signature of those that have one, and
-`--signature none` leaves them unsigned:
+The roll's is the `signature` key of `plenka.toml`, a frame's that of its
+`[frames.N]`. At the command line, `--signature <name>` takes the place of
+the roll's, on the recipes that take the signature or on what `-o` writes,
+and `--signature none` leaves them unsigned:
 
 ```sh
 plenka convert 2026-014/ -o web/ --format jpeg --resize 2048 --signature small
@@ -104,18 +112,32 @@ They are saved in [`signatures.toml`](signatures-file.md).
 
 ## Borders
 
-A recipe can put a border around its positives, when they are exported: the
-scans and the frames' settings never change, nor do DNG files.
+A border can be put around the positives when they are exported: the scans
+and the frames' settings never change, nor do DNG files. As the signatures,
+the borders are yours, for all your rolls, and each roll chooses its own;
+there is none by default.
 
-1. In the **Export** tab, **Recipes…**: choose the recipe, then a **Style**
-   under **Border** (thin white, a line around the picture, mat, instant
-   print…). **White, black line** is that of the prints that show the edge of
-   the negative: against the picture, on white paper. Photographers printed it
-   so that the press would not crop their choice; **Filed carrier** has the
-   uneven edge of a carrier filed by hand.
-2. Set it further if you like: the photograph on the right follows.
+1. In the **Export** tab, choose one in the **Border** list: thin white, a
+   line around the picture, mat, instant print… **Black line on white** is
+   that of the prints that show the edge of the negative: against the
+   picture, on white paper. Photographers printed it so that the press would
+   not crop their choice; **Filed carrier** has the uneven edge of a carrier
+   filed by hand.
+2. Under the list, tick the recipes it goes **on** (for every roll exported by
+   them). When none is, the tab says so.
 3. In the frame view, the **As exported** button shows it around the
    photograph.
+
+For some frames, select them: another border, or none, in the row they get.
+
+**Edit…** opens the borders' window, to change them or make your own: the
+list on the left (**Add** under it, the icons on a border duplicate or
+remove it), the selected frame in the border, and its settings. A border
+renamed is followed by the roll open; the other rolls that name it say so in
+their **Export** tab.
+
+![The borders](images/borders.webp)
+*The borders' window.*
 
 | Setting | Key | |
 |---|---|---|
@@ -125,26 +147,22 @@ scans and the frames' settings never change, nor do DNG files.
 | **Line** | `line` | the thickness of a thin line around the picture, with a border or alone |
 | **Line color**, **Gap** | `line-color`, `gap` | its color, and how far it is from the picture (0: against it) |
 | **Uneven edge** | `rough` | how uneven the line's outer edge is, 0 (straight) to 100; the same on every frame, as a roll is printed through one carrier |
-| **Ratio** | `ratio` | the file's width and height, `1:1`, `4:5`…: border is added to reach it, the picture is never cut |
-| **turned as the picture** | `turn` | the ratio follows the picture, `3:2` being 2:3 around an upright one; unticked (`false`), taken as written, for an upright 4:5 whatever the picture |
 
-Lengths (all but `rough`) are in percent of the picture's short edge: the same look at every
-size. The recipe's size is the file's, border included; the print's
-resolution stays the picture's.
+Lengths (all but `rough`) are in percent of the picture's short edge: the
+same look at every size. The recipe's size is the file's, border included;
+the print's resolution stays the picture's. For a square or a 4:5 file, set
+the **Ratio** of the [recipe](#recipes).
 
-The keys are those of [`recipes.toml`](recipes-file.md), where a border can
-also be written by hand:
+They are saved in [`borders.toml`](borders-file.md). The roll's is the
+`border` key of `plenka.toml`, a frame's that of its `[frames.N]`; it may
+also be a border's own values. At the command line, `--border` takes the
+place of the roll's, by name or by the keys above; a number alone is the
+width:
 
-```toml
-[web]
-format = "jpeg"
-size = 1920
-border = { width = 5, color = "black", line = 0.3, line-color = "white", gap = 1 }
-
-[square]
-format = "jpeg"
-size = 1080
-border = { width = 4, color = "white", ratio = "1:1" }
+```sh
+plenka convert 2026-014/ --border "Black line on white"    # on the recipes that take it
+plenka convert 2026-014/ -o web/ --format jpeg --resize 1920 --border 5
+plenka convert 2026-014/ -o web/ --format jpeg --resize 1080 --border width=4,color=black,ratio=1:1
 ```
 
 ### A caption in the border
@@ -153,17 +171,10 @@ A [signature](#signatures-and-watermarks) can be written in the border rather
 than on the photograph: in the signatures' window, **Laid**: **In the
 border**. It goes under the photograph, or over it, aligned with its sides or
 its middle. Its text may be the roll's information, such as `{film} ·
-{camera} · {year}`. Choose it as the recipe's **Signature**, with a border wide
-at the bottom (**Instant print**, **Mat**). Where the border is too thin, it is
-reduced to fit; without a border, it goes on the photograph.
-
-At the command line, `--border` puts one around what `-o` writes, by the same
-keys; a number alone is the width:
-
-```sh
-plenka convert 2026-014/ -o web/ --format jpeg --resize 1920 --border 5
-plenka convert 2026-014/ -o web/ --format jpeg --resize 1080 --border width=4,color=black,ratio=1:1
-```
+{camera} · {year}`. Choose it as the roll's **Signature**, with a border wide
+at the bottom (**Instant print**, **Mat**), and tick both on the same recipe.
+Where the border is too thin, it is reduced to fit; without a border, it goes
+on the photograph.
 
 ## Names
 

@@ -15,13 +15,16 @@
 //! - [`history`]: the versions of a roll's settings and information.
 //! - [`roll`]: `roll.toml`, the roll's information; [`contact`] and [`pdf`]:
 //!   the contact sheet.
-//! - [`signatures`]: the marks an export lays over the positives.
+//! - [`library`]: what the user keeps for all rolls: the export
+//!   [`recipes`], the [`signatures`] laid over the positives, the
+//!   [`borders`] put around them.
 //! - [`progress`]: the events work reports, and cancelling it; [`perf`]:
 //!   how long it takes.
 //! - [`support`]: the report a user sends about a scanner.
 //! - [`imageops`]: small image helpers.
 
 mod atomic;
+pub mod borders;
 pub mod contact;
 pub mod curves;
 pub mod convert;
@@ -30,6 +33,7 @@ pub mod files;
 pub mod history;
 pub mod icc;
 pub mod imageops;
+pub mod library;
 mod ljpeg;
 pub mod output;
 pub mod pdf;

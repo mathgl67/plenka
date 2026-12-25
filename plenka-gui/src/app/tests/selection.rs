@@ -443,13 +443,13 @@ fn every_way_to_set_the_selected_frames() {
     settle(&mut h);
     // The signature.
     let mut recipes = h.state().recipes.clone();
-    recipes.list[0].signature = Some("signature".into());
+    recipes.list[0].signature = plenka_roll::recipes::Signed::Roll;
     h.state_mut().recipes = recipes;
     h.get_by_label("Export").click();
     h.run_steps(3);
-    h.get(By::new().role(Role::ComboBox).label("2 frames")).click();
+    h.get_all(By::new().role(Role::ComboBox).label("2 frames")).next().unwrap().click();
     h.run_steps(3);
-    h.get_by_label("not signed").click();
+    h.get(By::new().role(Role::Button).label("no signature")).click();
     h.run_steps(3);
     let none = Some(toml::Value::String("none".into()));
     assert_eq!((own(&h, 1, "signature"), own(&h, 2, "signature"), own(&h, 3, "signature")), (none.clone(), none, None));

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! A recipe's border: its rows in the recipes' window, the photograph beside
-//! them as the recipe writes it, and the border around the frame view's
-//! picture. All from the export's own [`Border::layout`]; the picture is
+//! A border on the screen: its rows in the borders' window
+//! ([`super::borders`]), a recipe's ratio, the photograph beside them, and
+//! the border around the frame view's picture. All from the export's own [`Border::layout`]; the picture is
 //! not rendered again.
 
 use super::{slider, App};
@@ -11,37 +11,23 @@ use crate::i18n::{t, tr};
 use crate::look;
 use eframe::egui;
 use plenka_filmscan::border::{self, Border, Layout, Side};
+use plenka_roll::borders::{BUILT_IN, INSTANT};
 use plenka_roll::recipes::Recipe;
-use plenka_roll::settings::OutFormat;
 use plenka_roll::signatures::{self, Signature};
-
-const WHITE: [u8; 3] = [255; 3];
-const BLACK: [u8; 3] = [0; 3];
-const PLAIN: Border = Border { width: 3.0, color: WHITE, bottom: 0.0, line: 0.0, line_color: BLACK, gap: 0.0, rough: 0.0, ratio: None, turn: true };
-/// The one wide enough below for a caption.
-const INSTANT: Border = Border { width: 6.0, bottom: 14.0, ..PLAIN };
-
-/// The borders offered to start from.
-const PRESETS: [(&str, Border); 7] = [
-    ("Thin white", PLAIN),
-    ("Black, white line", Border { width: 8.0, color: BLACK, line: 0.4, line_color: WHITE, ..PLAIN }),
-    // The clear edge of the negative, printed black around a whole frame:
-    // against the picture.
-    ("White, black line", Border { width: 8.0, line: 0.7, ..PLAIN }),
-    // Its carrier filed by hand to show that edge.
-    ("Filed carrier", Border { width: 8.0, line: 1.2, rough: 60.0, ..PLAIN }),
-    ("Mat", Border { width: 14.0, color: border::OFF_WHITE, bottom: 4.0, line: 0.2, gap: 1.0, ..PLAIN }),
-    ("Instant print", INSTANT),
-    ("White square", Border { width: 4.0, ratio: Some((1.0, 1.0)), ..PLAIN }),
-];
 
 /// The ratios offered.
 const RATIOS: [(f32, f32); 5] = [(1.0, 1.0), (4.0, 5.0), (5.0, 7.0), (3.0, 2.0), (16.0, 9.0)];
 
-/// The texts of the presets and colors, to translate.
+/// A border's name on the screen: those plenka comes with, translated.
+pub(super) fn shown_name(name: &str) -> &str {
+    BUILT_IN.iter().find(|b| b.0 == name).map_or(name, |b| t(b.0))
+}
+
+/// The texts of the borders plenka comes with and of the colors, to
+/// translate.
 #[cfg(test)]
 pub(super) fn texts() -> Vec<&'static str> {
-    PRESETS.iter().map(|p| p.0).chain(border::COLORS.iter().map(|c| c.0)).collect()
+    BUILT_IN.iter().map(|p| p.0).chain(border::COLORS.iter().map(|c| c.0)).collect()
 }
 
 /// To three decimals: what is read is what is written.
@@ -88,26 +74,8 @@ fn color_row(ui: &mut egui::Ui, id: &str, name: &str, color: &mut [u8; 3]) {
     ui.end_row();
 }
 
-/// The rows of a recipe's border.
-pub(super) fn rows(ui: &mut egui::Ui, of: &mut Option<Border>) {
-    let label = ui.label(tr!("Style"));
-    let now = match of {
-        None => tr!("none"),
-        Some(b) => PRESETS.iter().find(|p| p.1 == *b).map_or(tr!("your own"), |p| t(p.0)),
-    };
-    egui::ComboBox::from_id_salt("border-preset")
-        .selected_text(now)
-        .show_ui(ui, |ui| {
-            ui.selectable_value(of, None, tr!("none"));
-            for (n, b) in &PRESETS {
-                ui.selectable_value(of, Some(b.clone()), t(n));
-            }
-        })
-        .response
-        .labelled_by(label.id)
-        .on_hover_text(tr!("A border to start from, around the positives of this recipe"));
-    ui.end_row();
-    let Some(b) = of else { return };
+/// The rows of a border's fields.
+pub(super) fn rows(ui: &mut egui::Ui, b: &mut Border) {
     // Lengths, in percent of the picture's short edge.
     let length = |ui: &mut egui::Ui, name: &str, hint: &str, v: &mut f32, most: f32| {
         let label = ui.label(name);
@@ -138,22 +106,26 @@ pub(super) fn rows(ui: &mut egui::Ui, of: &mut Option<Border>) {
         ui.add(slider(&mut b.rough, border::ROUGH).step_by(1.0).fixed_decimals(0).suffix(" %")).labelled_by(label.id).on_hover_text(tr!("The line's outer edge, as that of a negative carrier filed by hand; 0: straight"));
         ui.end_row();
     }
+}
+
+/// The rows of a recipe's ratio.
+pub(super) fn ratio_rows(ui: &mut egui::Ui, r: &mut Recipe) {
     let label = ui.label(tr!("Ratio"));
     ui.horizontal(|ui| {
         let text = |r: (f32, f32)| format!("{}:{}", r.0, r.1);
-        egui::ComboBox::from_id_salt("border-ratio")
+        egui::ComboBox::from_id_salt("recipe-ratio")
             .width(70.0)
-            .selected_text(b.ratio.map_or_else(|| tr!("free").to_string(), text))
+            .selected_text(r.ratio.map_or_else(|| tr!("free").to_string(), text))
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut b.ratio, None, tr!("free"));
-                for r in RATIOS {
-                    ui.selectable_value(&mut b.ratio, Some(r), text(r));
+                ui.selectable_value(&mut r.ratio, None, tr!("free"));
+                for of in RATIOS {
+                    ui.selectable_value(&mut r.ratio, Some(of), text(of));
                 }
             })
             .response
             .labelled_by(label.id)
-            .on_hover_text(tr!("The file's width and height: border is added to reach it, the picture is never cut"));
-        if let Some((w, h)) = &mut b.ratio {
+            .on_hover_text(tr!("The file's width and height, the picture never cut: the border grows to reach it, or white is added"));
+        if let Some((w, h)) = &mut r.ratio {
             // Taken once typed: 16 is not 1 on the way.
             let mut side = |v: &mut f32| ui.add(egui::DragValue::new(v).range(1.0..=100.0).speed(0.05).max_decimals(2).update_while_editing(false)).labelled_by(label.id).changed();
             if side(w) {
@@ -165,9 +137,9 @@ pub(super) fn rows(ui: &mut egui::Ui, of: &mut Option<Border>) {
         }
     });
     ui.end_row();
-    if b.ratio.is_some() {
+    if r.ratio.is_some() {
         ui.label("");
-        crate::widgets::checkbox(ui, &mut b.turn, tr!("turned as the picture")).on_hover_text(tr!("3:2 becomes 2:3 around an upright picture; else the ratio is taken as written, for an upright 4:5 whatever the picture"));
+        crate::widgets::checkbox(ui, &mut r.turn, tr!("turned as the picture")).on_hover_text(tr!("3:2 becomes 2:3 around an upright picture; else the ratio is taken as written, for an upright 4:5 whatever the picture"));
         ui.end_row();
     }
 }
@@ -276,11 +248,11 @@ impl Dress {
 }
 
 impl App {
-    /// The border signature `s` is seen in, in its own window: that of a
-    /// recipe that signs with it and has room, else a wide white one.
+    /// The border signature `s` is seen in, in its own window: the one of
+    /// the frame it is seen on, where it has room, else a wide white one.
     pub(super) fn border_for(&self, s: &Signature) -> Border {
-        let of = self.recipes.list.iter().filter(|r| r.signature.as_ref() == Some(&s.name)).filter_map(|r| r.border.as_ref());
-        of.into_iter().find(|b| signatures::in_band(s, &b.layout(3000, 2000, None)).is_some()).cloned().unwrap_or(INSTANT)
+        let of = self.frame_signed().and_then(|i| self.args_of(i)).and_then(|a| a.border.as_ref()).and_then(|c| self.borders.chosen(c).ok().flatten());
+        of.filter(|b| signatures::in_band(s, &b.layout(3000, 2000, None)).is_some()).unwrap_or(INSTANT)
     }
 
     /// Whether frame `i` is black and white.
@@ -292,8 +264,11 @@ impl App {
     /// `size` pixels, when asked.
     pub(super) fn border_shown(&self, i: usize, size: egui::Vec2) -> Option<Dress> {
         let alone = self.view.look.scan || self.view.cropping || self.view.ring.open;
-        let b = self.recipe_shown().filter(|_| self.signing.on && !alone)?.bordered()?;
-        Some(Dress::new(b, size, self.in_gray(i)))
+        if !self.signing.on || alone {
+            return None;
+        }
+        let b = self.border_of(i).ok()??;
+        Some(Dress::new(&b, size, self.in_gray(i)))
     }
 
     /// The zoom's center is counted in what the canvas holds, the border
@@ -305,16 +280,27 @@ impl App {
         self.view.inset = inset;
     }
 
-    /// A photograph as recipe `r` writes it, in the room left: the frame
-    /// selected, else the first one, else a gray one.
+    /// A photograph as recipe `r` writes it, in the room left.
     pub(super) fn recipe_preview(&mut self, ui: &mut egui::Ui, r: &Recipe) {
+        let default = plenka_roll::settings::ConvertArgs::default();
+        let a = self.frame_signed().and_then(|i| self.args_of(i)).unwrap_or(&default);
+        let both = self.borders.of_recipe(r, a).and_then(|b| Ok((b.unwrap_or_default(), self.signatures.of_recipe(r, a)?)));
+        let (border, signature, told) = match both {
+            Ok((b, s)) => (b, s, None),
+            Err(e) => (Border::default(), None, Some(format!("{e:#}"))),
+        };
+        self.dressed_preview(ui, &border, signature.as_ref(), told);
+    }
+
+    /// A photograph in `border`, signed, in the room left: the frame
+    /// selected, else the first one, else a gray one; `told`: what is wrong,
+    /// said under it.
+    pub(super) fn dressed_preview(&mut self, ui: &mut egui::Ui, border: &Border, signature: Option<&Signature>, told: Option<String>) {
         let frame = self.frame_signed();
         let texture = frame.and_then(|i| self.frames[i].texture.clone());
         // As fine as the export, for the line.
         let small = texture.as_ref().map_or(egui::vec2(3.0, 2.0), |t| t.resolution_vec2());
         let size = small * (4000.0 / small.max_elem());
-        let plain = Border::default();
-        let border = r.border.as_ref().filter(|_| r.format != OutFormat::Dng).unwrap_or(&plain);
         let dress = Dress::new(border, size, frame.is_some_and(|i| self.in_gray(i)));
         let room = ui.available_rect_before_wrap();
         // Under it, whose it is; around it, a gray a white border shows on.
@@ -328,12 +314,12 @@ impl App {
         if !border.is_none() {
             dress.paint(&painter, out, scale);
         }
-        let mut told = Ok(());
+        let mut told = told.map_or(Ok(()), Err);
         match (&texture, frame) {
             (Some(t), Some(i)) => {
                 painter.image(t.id(), img, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
-                if r.format != OutFormat::Dng {
-                    told = self.paint_signature_by(&painter, r, i, (Some((&dress, out)), img));
+                if let Some(s) = signature {
+                    told = self.paint_signature_on(&painter, s, i, (Some((&dress, out)), img));
                 }
             }
             _ => {
@@ -357,14 +343,6 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Each preset does, and is written and read back the same.
-    #[test]
-    fn the_presets_do() {
-        for (n, b) in PRESETS {
-            assert_eq!(Border::parse(&b.text()).unwrap(), b, "{n}");
-        }
-    }
 
     /// An uneven line is drawn within its place, only where it is seen.
     #[test]

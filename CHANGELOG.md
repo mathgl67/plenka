@@ -15,10 +15,18 @@
 ### Export
 
 - A border around the positives, of any color, wider at the bottom if asked,
-  with a thin line, and brought to a ratio (a square, 4:5…) without cutting
-  the picture: **Border** in the recipes' window, with styles to start from,
-  and `--border` with `convert -o`. Not on DNG. The line can have an uneven
-  edge, as that of a negative carrier filed by hand.
+  with a thin line whose edge can be uneven, as that of a negative carrier
+  filed by hand. None by default; never on DNG.
+- The signature and the border are chosen by the roll, no longer by the export
+  recipe: **Signature** and **Border** in the Export tab (`signature` and
+  `border` in `plenka.toml`), and other ones, or none, for the frames selected.
+  A recipe only says whether its files take them. Recipes of 0.4.0 that name a
+  signature still sign with it, until the roll chooses another.
+- The borders are kept for all rolls in `borders.toml`, with a window to edit
+  them and `plenka borders` to list them; `--border` takes a name, or values
+  such as `width=5,color=black`.
+- A recipe can bring its files to a ratio (a square, 4:5…) without cutting the
+  picture.
 - The recipes' window shows a frame as the recipe writes it; in the frame
   view, **As exported** (was **Signature**) shows the border too.
 - A signature can be a caption **In the border**, under the photograph or over

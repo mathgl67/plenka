@@ -57,6 +57,15 @@ plenka signatures
 Shows where your [signatures](exporting.md#signatures-and-watermarks) file
 is, and lists them: name, text or picture.
 
+## borders: the borders
+
+```sh
+plenka borders
+```
+
+Shows where your [borders](exporting.md#borders) file is, and lists them:
+name, and the values `--border` would take.
+
 ## The scanner
 
 | Command | |

@@ -4,6 +4,7 @@
 //! Pictures of the interface, for the guide and to look at (ignored).
 
 use super::*;
+use plenka_roll::recipes::Signed;
 
 /// Pictures of the window, to look at and for the user guide: the roll in
 /// `PLENKA_GUI_ROLL` (else a synthetic one; it is written to: give a copy),
@@ -231,19 +232,34 @@ fn shots() {
     h.state_mut().recipes_window.open = true;
     h.run_steps(6);
     shot(&mut h, "recipes");
-    // One with a border, then around the frame.
-    let border = h.state().recipes.list[0].border.clone();
-    h.state_mut().recipes.list[0].border = Some(plenka_filmscan::border::Border::parse("8,line=1.2,rough=60").unwrap());
+    // One that takes the roll's border, brought to a ratio.
+    let (recipe, own) = (h.state().recipes.list[0].clone(), h.state().settings.roll.get("border").cloned());
+    h.state_mut().set(None, "border", Some(toml::Value::String("Filed carrier".into())));
+    h.state_mut().resolve();
+    (h.state_mut().recipes.list[0].border, h.state_mut().recipes.list[0].ratio) = (true, Some((4.0, 5.0)));
     h.run_steps(3);
     shot(&mut h, "recipes-border");
+    h.state_mut().recipes.list[0].ratio = None;
     h.state_mut().recipes_window.open = false;
+    // The borders' window, then the border around the frame.
+    h.state_mut().bordering.path = Some(PathBuf::from("~/.config/plenka/borders.toml"));
+    (h.state_mut().bordering.open, h.state_mut().bordering.shown) = (true, 3);
+    h.run_steps(6);
+    shot(&mut h, "borders");
+    h.state_mut().bordering.open = false;
+    h.state_mut().tab = Tab::Export;
+    h.run_steps(3);
+    shot(&mut h, "export-border");
+    h.state_mut().tab = Tab::Settings;
     h.state_mut().signing.on = true;
     let was_open = h.state().view.open;
     h.state_mut().open_view();
     settle(&mut h);
     shot(&mut h, "border-frame");
     h.state_mut().signing.on = false;
-    h.state_mut().recipes.list[0].border = border;
+    h.state_mut().recipes.list[0] = recipe;
+    h.state_mut().set(None, "border", own);
+    h.state_mut().resolve();
     if !was_open {
         h.state_mut().close_view();
     }
@@ -283,14 +299,14 @@ fn shots() {
     shot(&mut h, "signatures-border");
     h.state_mut().signatures.list[0] = sample;
     h.state_mut().signing.open = false;
-    h.state_mut().recipes.list[0].signature = Some("small".into());
+    h.state_mut().recipes.list[0].signature = Signed::Named("small".into());
     h.state_mut().signing.on = true;
     let was_open = h.state().view.open;
     h.state_mut().open_view();
     settle(&mut h);
     shot(&mut h, "signature-frame");
     h.state_mut().signing.on = false;
-    h.state_mut().recipes.list[0].signature = None;
+    h.state_mut().recipes.list[0].signature = Signed::No;
     if !was_open {
         h.state_mut().close_view();
     }
@@ -378,11 +394,16 @@ fn shots() {
     h.state_mut().view.cropping = false;
     let one = |name: &str| plenka_roll::signatures::Signature { text: "© Jeanne Martin".into(), ..plenka_roll::signatures::Signature::new(name) };
     h.state_mut().signatures.list = ["small", "large"].map(one).to_vec();
-    h.state_mut().recipes.list[1].signature = Some("small".into());
+    h.state_mut().recipes.list[1].signature = Signed::Named("small".into());
     h.state_mut().recipes_window.path = Some(PathBuf::from("~/.config/plenka/recipes.toml"));
     h.state_mut().recipes_window.open = true;
     h.run_steps(6);
     shot(&mut h, "small-recipes");
+    h.state_mut().recipes_window.open = false;
+    h.state_mut().bordering.open = true;
+    h.run_steps(6);
+    shot(&mut h, "small-borders");
+    h.state_mut().bordering.open = false;
     h.state_mut().signing.path = Some(PathBuf::from("~/.config/plenka/signatures.toml"));
     h.state_mut().signing.open = true;
     h.run_steps(6);
@@ -393,11 +414,12 @@ fn shots() {
     h.run_steps(6);
     shot(&mut h, "light-signatures");
     h.state_mut().signing.open = false;
+    h.state_mut().recipes_window.open = true;
     h.run_steps(6);
     shot(&mut h, "light-recipes");
     h.state_mut().set_theme(&ctx, egui::ThemePreference::Dark);
     h.state_mut().recipes_window.open = false;
-    h.state_mut().recipes.list[1].signature = None;
+    h.state_mut().recipes.list[1].signature = Signed::No;
     h.state_mut().save_cover();
     let recent = h.state().dir.clone().expect("open");
     let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).wgpu().build_eframe(|cc| App::new(cc, None));

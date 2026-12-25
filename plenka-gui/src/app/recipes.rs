@@ -6,11 +6,11 @@
 //! each change that does.
 
 use crate::look;
-use super::library::{self, Asked, Card, Frame, Left};
+use super::library::{self, free_name, Asked, Card, Frame, Left, Typed};
 use super::{slider, App};
 use crate::i18n::tr;
 use eframe::egui;
-use plenka_roll::recipes::{Recipe, Recipes};
+use plenka_roll::recipes::{Recipe, Recipes, Signed};
 use plenka_roll::settings::{ColorSpaceArg, Compression, OutFormat};
 use std::path::Path;
 
@@ -29,18 +29,12 @@ pub(super) struct RecipesWindow {
     pub(super) open: bool,
     pub(super) shown: usize,
     pub(super) error: Option<String>,
-    /// A name being typed: the recipe's, and what is typed. The recipe takes
-    /// it once the field is left, as a signature does.
+    /// A name being typed ([`library::typed`]).
     pub(super) typing: Option<(String, String)>,
     /// The recipes added since the window opened: no roll names them yet.
     pub(super) fresh: Vec<String>,
     /// The recipe last renamed or removed, which other rolls may name.
     pub(super) gone: Option<String>,
-}
-
-/// A name not taken yet: `base`, else `base 2`, `base 3`…
-fn free_name(recipes: &Recipes, base: &str) -> String {
-    (1..).map(|n| if n == 1 { base.to_string() } else { format!("{base} {n}") }).find(|n| recipes.get(n).is_none()).expect("a free name")
 }
 
 /// What does not do in `recipes`, the first thing.
@@ -64,7 +58,8 @@ fn in_short(r: &Recipe) -> String {
     }
     let size = r.size.map_or_else(|| tr!("full size").to_string(), |s| format!("{s} px"));
     let space = SPACES.iter().find(|s| s.0 == r.color_space).map_or("", |s| s.1);
-    format!("{format}, {size}, {space}")
+    let ratio = r.ratio.map_or_else(String::new, |(w, h)| format!(", {w}:{h}"));
+    format!("{format}, {size}{ratio}, {space}")
 }
 
 impl App {
@@ -87,8 +82,7 @@ impl App {
 
     /// The recipes' window, when open.
     pub(super) fn recipes_window(&mut self, ctx: &egui::Context) {
-        // Behind the signatures opened from it.
-        if !self.recipes_window.open || self.signing.open {
+        if !self.recipes_window.open {
             return;
         }
         let mut edited = self.recipes.clone();
@@ -101,7 +95,7 @@ impl App {
             None => tr!("Not saved: the recipes' file did not read (see the report)").to_string(),
         };
         let about = tr!("Each recipe writes the positives into its folder of the roll. A roll is exported by the recipes ticked in its Export settings, else by those exported by default.");
-        let frame = Frame { id: "recipes", title: tr!("Export recipes"), about: format!("{about}\n{saved}"), size: egui::vec2(1080.0, 710.0), back: None };
+        let frame = Frame { id: "recipes", title: tr!("Export recipes"), about: format!("{about}\n{saved}"), size: egui::vec2(1080.0, 640.0) };
         let closed = frame.show(ctx, |ui| {
             let (list, rest) = library::columns(ui, ui.available_rect_before_wrap(), library::LIST);
             library::column(ui, "recipes-list", list, |ui| {
@@ -110,8 +104,12 @@ impl App {
                 for (i, r) in edited.list.iter().enumerate() {
                     let mut lines = vec![in_short(r)];
                     let by_default = edited.default.contains(&r.name).then(|| tr!("exported by default").to_string());
-                    let signed = r.signature.as_ref().map(|s| tr!("signed by {}", s));
-                    let bordered = r.bordered().map(|_| tr!("with a border").to_string());
+                    let signed = match &r.signature {
+                        Signed::No => None,
+                        Signed::Roll => Some(tr!("signature").to_string()),
+                        Signed::Named(s) => Some(tr!("signed by {}", s)),
+                    };
+                    let bordered = r.border.then(|| tr!("border").to_string());
                     let more: Vec<String> = by_default.into_iter().chain(signed).chain(bordered).collect();
                     if !more.is_empty() {
                         lines.push(more.join(", "));
@@ -124,7 +122,7 @@ impl App {
                     Some((i, Asked::Show)) => self.recipes_window.shown = i,
                     Some((i, Asked::Duplicate)) => {
                         let r = edited.list[i].clone();
-                        let name = free_name(&edited, &r.name);
+                        let name = free_name(&r.name, |n| edited.get(n).is_some());
                         self.recipes_window.fresh.push(name.clone());
                         edited.list.insert(i + 1, Recipe { folder: name.clone(), name, ..r });
                         self.recipes_window.shown = i + 1;
@@ -142,7 +140,7 @@ impl App {
                 }
                 ui.add_space(look::TIGHT);
                 if ui.button(tr!("Add")).clicked() {
-                    let name = free_name(&edited, tr!("recipe"));
+                    let name = free_name(tr!("recipe"), |n| edited.get(n).is_some());
                     edited.list.push(Recipe::new(&name, OutFormat::Jpeg));
                     self.recipes_window.fresh.push(name);
                     self.recipes_window.shown = edited.list.len() - 1;
@@ -166,7 +164,7 @@ impl App {
                     super::notice::warning(ui, tr!("Other rolls may still be exported by “{}”: tick another recipe in their Export tab", gone));
                 }
                 if edited.list.get(shown).is_some() {
-                    left = self.recipe_fields(ui, &mut edited, shown, &mut typing);
+                    left = Self::recipe_fields(ui, &mut edited, shown, &mut typing);
                 }
             });
             if let Some(r) = edited.list.get(shown) {
@@ -185,22 +183,16 @@ impl App {
         // field, another recipe, or the window closed.
         let shown = edited.list.get(self.recipes_window.shown).map(|r| r.name.clone());
         let mut refused = None;
-        if let Some((from, to)) = typing {
-            if !left && open && shown.as_ref() == Some(&from) {
-                self.recipes_window.typing = Some((from, to));
-            } else {
-                let to = to.trim().to_string();
-                if to != from && edited.get(&to).is_some() {
-                    refused = Some(tr!("a recipe is already named {}", to));
-                } else if to != from
-                    && !to.is_empty()
-                    && let Some(r) = edited.list.iter_mut().find(|r| r.name == from)
-                {
-                    r.name = to.clone();
-                    edited.default.iter_mut().filter(|d| **d == from).for_each(|d| *d = to.clone());
-                    renamed = Some((from, to));
-                }
+        let left = left || !open || typing.as_ref().is_some_and(|t| shown.as_ref() != Some(&t.0));
+        match library::typed(typing, left, |n| edited.get(n).is_some()) {
+            Typed::Still(typing) => self.recipes_window.typing = Some(typing),
+            Typed::Taken(to) => refused = Some(tr!("a recipe is already named {}", to)),
+            Typed::Renamed(from, to) => {
+                edited.list.iter_mut().filter(|r| r.name == from).for_each(|r| r.name = to.clone());
+                edited.default.iter_mut().filter(|d| **d == from).for_each(|d| *d = to.clone());
+                renamed = Some((from, to));
             }
+            Typed::Same => {}
         }
         for (from, to) in renamed.iter().map(|(from, to)| (from, Some(to))).chain(removed.iter().map(|r| (r, None))) {
             let fresh = &mut self.recipes_window.fresh;
@@ -228,14 +220,12 @@ impl App {
 
     /// The fields of recipe `i`, its name kept in `typing` while typed:
     /// true when that field is left.
-    fn recipe_fields(&mut self, ui: &mut egui::Ui, recipes: &mut Recipes, i: usize, typing: &mut Option<(String, String)>) -> bool {
+    fn recipe_fields(ui: &mut egui::Ui, recipes: &mut Recipes, i: usize, typing: &mut Option<(String, String)>) -> bool {
         let mut left = false;
         let default_now = recipes.default.contains(&recipes.list[i].name);
         let last_default = default_now && recipes.default.len() == 1;
         let mut default = default_now;
         let r = &mut recipes.list[i];
-        let names = self.signatures.names();
-        let mut signatures = false;
         let file_names = |ui: &mut egui::Ui, r: &mut Recipe| {
             let label = ui.label(tr!("File names"));
             let mut names = r.file_name.clone().unwrap_or_default();
@@ -286,7 +276,7 @@ impl App {
                 .labelled_by(label.id);
             ui.end_row();
             if r.format == OutFormat::Dng {
-                (r.size, r.signature, r.border) = (None, None, None);
+                (r.size, r.signature, r.border, r.ratio) = (None, Signed::No, false, None);
             } else {
                 let mut on = r.size.is_some();
                 let check = crate::widgets::checkbox(ui, &mut on, tr!("Reduce to"));
@@ -302,6 +292,7 @@ impl App {
                     ui.label(tr!("long edge"));
                 });
                 ui.end_row();
+                super::border::ratio_rows(ui, r);
                 let label = ui.label(tr!("Color space"));
                 let now = SPACES.iter().find(|s| s.0 == r.color_space).map_or("", |s| s.1);
                 egui::ComboBox::from_id_salt("recipe-space")
@@ -351,19 +342,16 @@ impl App {
             }
         });
         ui.add_space(look::GAP);
-        crate::widgets::heading(ui, tr!("Signature"));
+        crate::widgets::heading(ui, tr!("From the roll"));
         if r.format == OutFormat::Dng {
-            ui.weak(tr!("A DNG is a raw file: never signed"));
+            ui.weak(tr!("A DNG is a raw file: no signature nor border"));
         } else {
-            group("recipe-signature").show(ui, |ui| signatures |= super::signature::recipe_row(ui, r, &names));
-            ui.add_space(look::GAP);
-            crate::widgets::heading(ui, tr!("Border"));
-            group("recipe-border").show(ui, |ui| super::border::rows(ui, &mut r.border));
-        }
-        if signatures {
-            // On the one it signs with.
-            let shown = r.signature.as_ref().and_then(|s| names.iter().position(|n| n == s));
-            (self.signing.open, self.signing.shown) = (true, shown.unwrap_or(self.signing.shown));
+            let mut signs = r.signature.signs();
+            let hint = tr!("The one chosen in the roll's Export tab, or by a frame; none unless one is");
+            if crate::widgets::checkbox(ui, &mut signs, tr!("With the signature")).on_hover_text(hint).changed() {
+                r.signature = if signs { Signed::Roll } else { Signed::No };
+            }
+            crate::widgets::checkbox(ui, &mut r.border, tr!("With the border")).on_hover_text(hint);
         }
         let name = recipes.list[i].name.clone();
         if default != default_now {

@@ -9,7 +9,7 @@ TIFFs in `tiff/` and 1920-pixel JPEGs in `jpeg-1920/`, for example.
 
 The **Export** tab of the side panel sets the roll's export; it is saved
 in `plenka.toml` with the other settings. Its sections: **Positives** (the
-names and the recipes), **Contact sheet**, **Frames** (the whole roll or
+names and the recipes), **Signature and border**, **Contact sheet**, **Frames** (the whole roll or
 the selection), and **Files** (where they go), then the export's button.
 <kbd>Ctrl</kbd>+<kbd>E</kbd> shows the tab; pressed again there, it does what
 this button says.
@@ -22,8 +22,9 @@ this button says.
 | **Name** | the positives' names, `{number}-{frame}` by default: see [Names](exporting.md#names) |
 | **Recipes** | a box per recipe: those ticked export the roll (the `export` key of `plenka.toml`); none ticked, the recipes exported by default |
 | **Recipes…** | the recipes' window: see [Recipes](exporting.md#recipes) |
-| **Signatures…** | the signatures' window: see [Signatures and watermarks](exporting.md#signatures-and-watermarks) |
-| **Frame N** | shown for the selected frame when a recipe signs: signed as the recipes say, by another signature, or not (its `signature` key) |
+| **Signature**, **Border** | the roll's [signature](exporting.md#signatures-and-watermarks) and [border](exporting.md#borders), none by default (the `signature` and `border` keys of `plenka.toml`); **Edit…** opens the window of yours |
+| **on:** | the recipes of the roll whose files get it: a box of the recipe's, for all the rolls it exports |
+| **Frame N** | shown for the selected frames, under each: as the roll, another one, or none (their `signature` and `border` keys) |
 | **Make a contact sheet** | also `<number>-contact.pdf` at the roll's root, with the frames per strip (**Per strip**), the strips' turn (**Strips**) and the page's orientation (**Page**) |
 
 **Files** shows where the files go: each recipe's first file and the

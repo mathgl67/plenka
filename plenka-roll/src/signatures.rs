@@ -2,16 +2,17 @@
 // Copyright (C) 2026 mathgl67
 
 //! Signatures: a text or a picture laid over the exported positives, set
-//! once by the user in `signatures.toml` of their configuration folder. An
-//! export recipe names the one it signs with (`signature` in recipes.toml),
-//! `--signature` or a frame of plenka.toml another one, or `none`.
+//! once by the user in `signatures.toml` of their configuration folder. A
+//! roll names its own (`signature` in plenka.toml, `--signature`), a frame
+//! another one, or `none`; the export recipes that sign lay it over
+//! ([`crate::recipes::Recipe::signature`]).
 //!
 //! Every length is a percentage of the picture's short edge, so that a
 //! signature looks the same at every size. The options follow LightCraft's
 //! export watermark (MIT/Apache-2.0); the text is set in Inter (SIL Open
 //! Font License, `assets/fonts/OFL-Inter.txt`) or a font of the user's.
 
-use crate::recipes::Recipe;
+use crate::recipes::{Recipe, Signed};
 use crate::roll::{Roll, FIELDS};
 use crate::settings::ConvertArgs;
 use ab_glyph::{Font, FontRef, FontVec, ScaleFont};
@@ -298,10 +299,15 @@ impl Signatures {
 
     /// What signs the positives of `recipe` for a frame whose settings are
     /// `a`: nothing if the recipe does not sign, else the signature the
-    /// settings name in its place, or the recipe's.
+    /// settings name, or the one an old recipe names itself.
     pub fn of_recipe(&self, recipe: &Recipe, a: &ConvertArgs) -> Result<Option<Signature>> {
-        let Some(s) = &recipe.signature else { return Ok(None) };
-        self.chosen(a.signature.as_ref().unwrap_or(s)).with_context(|| format!("recipe {}", recipe.name))
+        let own = match &recipe.signature {
+            Signed::No => return Ok(None),
+            Signed::Roll => None,
+            Signed::Named(s) => Some(s),
+        };
+        let Some(s) = a.signature.as_ref().or(own) else { return Ok(None) };
+        self.chosen(s).with_context(|| format!("recipe {}", recipe.name))
     }
 
     /// `s` with its files' places whole.
@@ -370,7 +376,7 @@ impl Signatures {
         // As written by hand: 3.5, not 3.5000000001 nor 3.4999.
         let number = |v: f32| (v as f64 * 100.0).round() / 100.0;
         let mut doc = toml_edit::DocumentMut::new();
-        doc.decor_mut().set_prefix("# plenka's signatures: laid over the positives by the recipes that name them.\n");
+        doc.decor_mut().set_prefix("# plenka's signatures: laid over the positives of the rolls that name them.\n");
         for s in &self.list {
             let mut t = toml_edit::Table::new();
             if !s.text.is_empty() || s.image.is_none() {

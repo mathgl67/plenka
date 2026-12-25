@@ -10,7 +10,7 @@ plusieurs à la fois : des TIFF pleine taille dans `tiff/` et des JPEG de
 
 L'onglet **Export** du panneau latéral règle l'export du rouleau ; il est
 enregistré dans `plenka.toml` avec les autres réglages. Ses sections :
-**Positifs** (les noms et les recettes), **Planche contact**, **Vues** (le
+**Positifs** (les noms et les recettes), **Signature et bordure**, **Planche contact**, **Vues** (le
 rouleau entier ou la sélection), et **Fichiers** (où ils vont), puis le
 bouton de l'export. <kbd>Ctrl</kbd>+<kbd>E</kbd> montre l'onglet ; pressé à
 nouveau, il fait ce que dit ce bouton.
@@ -23,8 +23,9 @@ nouveau, il fait ce que dit ce bouton.
 | **Nom** | le nom des positifs, `{number}-{frame}` par défaut : voir [Noms](exporting.md#noms) |
 | **Recettes** | une case par recette : celles cochées exportent le rouleau (la clé `export` de `plenka.toml`) ; aucune cochée, les recettes exportées par défaut |
 | **Recettes…** | la fenêtre des recettes : voir [Recettes](exporting.md#recettes) |
-| **Signatures…** | la fenêtre des signatures : voir [Signatures et filigranes](exporting.md#signatures-et-filigranes) |
-| **Vue N** | montrée pour la vue sélectionnée quand une recette signe : signée selon les recettes, par une autre signature, ou non signée (sa clé `signature`) |
+| **Signature**, **Bordure** | la [signature](exporting.md#signatures-et-filigranes) et la [bordure](exporting.md#bordures) du rouleau, aucune par défaut (les clés `signature` et `border` de `plenka.toml`) ; **Modifier…** ouvre la fenêtre des vôtres |
+| **sur :** | les recettes du rouleau dont les fichiers la prennent : une case de la recette, pour tous les rouleaux qu'elle exporte |
+| **Vue N** | montrée pour les vues sélectionnées, sous chacune : comme le rouleau, une autre, ou aucune (leurs clés `signature` et `border`) |
 | **Faire une planche contact** | aussi `<numéro>-contact.pdf` à la racine du rouleau, avec les vues par bande (**Par bande**), le sens des bandes (**Bandes**) et celui de la page (**Page**) |
 
 **Fichiers** montre où vont les fichiers : le premier fichier de chaque

@@ -54,7 +54,7 @@ const TOAST: Duration = Duration::from_millis(1200);
 
 impl App {
     /// What is in front of the roll takes the keys: a list open, a question
-    /// asked, a window of its own (recipes, signatures, the report). Escape
+    /// asked, a window of its own (recipes, signatures, borders, the report). Escape
     /// closes the window; the others leave nothing to the roll behind but
     /// what is typed in a field, which egui gives it.
     pub(super) fn keys_in_front(&mut self, ctx: &egui::Context) {
@@ -65,15 +65,14 @@ impl App {
             ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
         }
         let question = !self.delete.is_empty() || self.replace.is_some() || matches!(self.quit, Quit::Asked | Quit::Stopping);
-        let window = self.recipes_window.open || self.signing.open || self.report;
+        let window = self.recipes_window.open || self.signing.open || self.bordering.open || self.report;
         self.front = self.popup_open || question || window;
         if focused {
             return;
         }
         if !self.popup_open && !question && (window || self.perf.open) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
-            // The last one opened from another first: the signatures, from
-            // the recipes.
-            for open in [&mut self.signing.open, &mut self.recipes_window.open, &mut self.report, &mut self.perf.open] {
+            // One at a time.
+            for open in [&mut self.signing.open, &mut self.bordering.open, &mut self.recipes_window.open, &mut self.report, &mut self.perf.open] {
                 if std::mem::take(open) {
                     break;
                 }

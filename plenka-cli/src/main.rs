@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 mod dev;
 
+use plenka_roll::library::Library;
 use plenka_roll::progress::printable;
 use plenka_roll::settings::*;
 use plenka_roll::output::*;
@@ -49,6 +50,8 @@ enum Command {
     Recipes,
     /// List the signatures (the user's signatures.toml)
     Signatures,
+    /// List the borders (the user's borders.toml)
+    Borders,
     /// Find the frames in a preview TIFF of the film holder
     Frames {
         /// Preview written by `plenka scan --source holder ...`
@@ -193,16 +196,6 @@ fn main() -> std::process::ExitCode {
     }
 }
 
-/// The user's export recipes.
-fn recipes() -> Result<plenka_roll::recipes::Recipes> {
-    plenka_roll::recipes::Recipes::load(&plenka_roll::recipes::user_path()?)
-}
-
-/// The user's signatures.
-fn signatures() -> Result<plenka_roll::signatures::Signatures> {
-    plenka_roll::signatures::Signatures::load(&plenka_roll::signatures::user_path()?)
-}
-
 fn run() -> Result<()> {
     // The matches too: which conversion options were given, over the
     // roll's settings file.
@@ -250,16 +243,16 @@ fn run() -> Result<()> {
         Command::ScanFrames(mut a) => {
             let given = matches.subcommand_matches("scan-frames").map(plenka_roll::settings_file::Layer::given).unwrap_or_default();
             if a.convert {
-                convert::check_given(&given, &a.convert_args, &signatures()?, true)?;
+                convert::check_given(&given, &a.convert_args, &Library::load()?, true)?;
             }
             if a.detect.film == FilmArg::Slide {
                 a.convert_args = plenka_roll::settings_file::slides(&given)?;
             }
-            scanning::scan_frames(a, &recipes()?, &signatures()?, r)
+            scanning::scan_frames(a, &Library::load()?, r)
         }
         Command::Recipes => {
             let path = plenka_roll::recipes::user_path()?;
-            let all = recipes()?;
+            let all = plenka_roll::recipes::Recipes::load(&path)?;
             println!("{}{}", path.display(), if path.exists() { "" } else { " (not there: the recipes plenka comes with)" });
             let name = all.list.iter().map(|c| c.name.chars().count()).max().unwrap_or(0);
             let folder = all.list.iter().map(|c| c.folder.chars().count() + 1).max().unwrap_or(0);
@@ -271,7 +264,7 @@ fn run() -> Result<()> {
         }
         Command::Signatures => {
             let path = plenka_roll::signatures::user_path()?;
-            let all = signatures()?;
+            let all = plenka_roll::signatures::Signatures::load(&path)?;
             println!("{}{}", path.display(), if path.exists() { "" } else { " (not there: no signatures yet)" });
             let name = all.list.iter().map(|s| s.name.chars().count()).max().unwrap_or(0);
             for s in &all.list {
@@ -280,6 +273,16 @@ fn run() -> Result<()> {
                     None => format!("text {:?}", s.text),
                 };
                 println!("  {:<name$}  {}", printable(&s.name), printable(&what));
+            }
+            Ok(())
+        }
+        Command::Borders => {
+            let path = plenka_roll::borders::user_path()?;
+            let all = plenka_roll::borders::Borders::load(&path)?;
+            println!("{}{}", path.display(), if path.exists() { "" } else { " (not there: the borders plenka comes with)" });
+            let name = all.list.iter().map(|b| b.name.chars().count()).max().unwrap_or(0);
+            for b in &all.list {
+                println!("  {:<name$}  {}", printable(&b.name), b.border.text());
             }
             Ok(())
         }
@@ -296,7 +299,7 @@ fn run() -> Result<()> {
         Command::Convert { inputs, output, no_ice, frame_size, film, mut convert } => {
             convert.frame_size = frame_size;
             let given = matches.subcommand_matches("convert").map(plenka_roll::settings_file::Layer::given).unwrap_or_default();
-            convert::convert_files(convert::ConvertFiles { inputs, output, no_ice, film }, &convert, &given, &recipes()?, &signatures()?, r)
+            convert::convert_files(convert::ConvertFiles { inputs, output, no_ice, film }, &convert, &given, &Library::load()?, r)
         }
         Command::Dust { input, output, mask, dust } => {
             let img = tiff::read(&input).with_context(|| format!("read {}", input.display()))?;
@@ -370,7 +373,7 @@ mod tests {
             }
             assert!(!short.contains("--sharpen-threshold") && long.contains("--sharpen-threshold"));
         }
-        assert!(super::Cli::try_parse_from(["plenka", "signatures"]).is_ok());
+        assert!(super::Cli::try_parse_from(["plenka", "signatures"]).is_ok() && super::Cli::try_parse_from(["plenka", "borders"]).is_ok());
         assert!(super::Cli::try_parse_from(["plenka", "dust", "a.tiff", "-o", "b.png"]).is_err());
     }
 

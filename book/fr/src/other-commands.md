@@ -62,6 +62,15 @@ Montre où est votre fichier de
 [signatures](exporting.md#signatures-et-filigranes), et les liste : nom,
 texte ou image.
 
+## borders : les bordures
+
+```sh
+plenka borders
+```
+
+Montre où est votre fichier de [bordures](exporting.md#bordures), et les
+liste : nom, et les valeurs que prendrait `--border`.
+
 ## Le scanner
 
 | Commande | |

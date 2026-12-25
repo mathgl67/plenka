@@ -48,8 +48,9 @@ avec sa signature et sa bordure.
 | **Qualité** | la qualité JPEG |
 | **Bits** | 8 ou 16, pour le TIFF |
 | **Compression** | sans perte (cochée par défaut) ou aucune, pour le TIFF et le DNG (voir [Compression](output-formats.md#compression)) |
-| **Signature** | la [signature](#signatures-et-filigranes) posée sur ses positifs ; aucune par défaut (pas pour le DNG) ; **Modifier…** l'ouvre, **‹ Recettes** revient |
-| **Bordure** | une [bordure](#bordures) autour de ses positifs ; aucune par défaut (pas pour le DNG) |
+| **Proportions** | la largeur et la hauteur du fichier, `1:1`, `4:5`…, libres par défaut : l'image n'est jamais coupée, sa [bordure](#bordures) s'agrandit pour y arriver, ou du blanc est ajouté sans bordure (pas pour le DNG) |
+| **tournées comme l'image** | les proportions suivent l'image, 3:2 devenant 2:3 autour d'une image verticale ; décochée, prises telles quelles, pour un 4:5 vertical quelle que soit l'image |
+| **Avec la signature**, **Avec la bordure** | si ses fichiers prennent la [signature](#signatures-et-filigranes) et la [bordure](#bordures) du rouleau ; décochées par défaut (pas pour le DNG) |
 | **Noms de fichiers** | des noms à elle, comme le **Nom** du rouleau ; vide, ceux du rouleau |
 | **Exportée par défaut** | par les rouleaux qui n'en cochent aucune |
 
@@ -66,14 +67,19 @@ Une signature est un texte ou une image (votre signature manuscrite, un
 logo) posé sur les positifs quand on les exporte. Les scans, les réglages
 des vues et les fichiers DNG ne changent jamais.
 
-1. Dans l'onglet **Export**, **Signatures…** ouvre leur fenêtre : on en
-   **ajoute** une, et on la voit sur une vue pendant qu'on la règle ;
-   glissez-l'y vers une des neuf places.
-2. **Recettes…** : choisissez-la comme **Signature** des recettes qui
-   signent, le JPEG pour le web par exemple, et pas les tirages.
-3. Dans la vue d'une image, le bouton **À l'export**, présent dès qu'une
-   recette du rouleau signe, la montre sur la photographie telle que
-   l'export l'écrira.
+Les signatures sont les vôtres, pour tous vos rouleaux ; chaque rouleau
+choisit la sienne, aucune par défaut.
+
+1. Dans l'onglet **Export**, **Modifier…** à côté de **Signature** ouvre leur
+   fenêtre : on en **ajoute** une, et on la voit sur une vue pendant qu'on la
+   règle ; glissez-l'y vers une des neuf places.
+2. Choisissez-la dans la liste **Signature** : c'est celle du rouleau.
+3. Sous la liste, cochez les recettes **sur** lesquelles elle va : le JPEG
+   pour le web par exemple, et pas les tirages. Ces cases sont celles des
+   recettes : elles valent pour tous les rouleaux qu'elles exportent.
+4. Dans la vue d'une image, le bouton **À l'export**, présent dès qu'un
+   fichier prend une signature ou une bordure, la montre sur la photographie
+   telle que l'export l'écrira.
 
 | Réglage | |
 |---|---|
@@ -92,13 +98,14 @@ Un champ sans valeur disparaît avec ce qui le sépare du précédent :
 Une ligne dont tous les champs sont vides n'est pas écrite. La fenêtre dit,
 sous le texte, quels champs n'ont pas de valeur sur la vue montrée.
 
-Pour une seule vue, sélectionnez-la : l'onglet **Export** a alors une ligne
-pour elle, pour la signer d'une autre signature (un autre coin) ou pas du
+Pour quelques vues, sélectionnez-les : l'onglet **Export** a alors une ligne
+pour elles, pour les signer d'une autre signature (un autre coin) ou pas du
 tout.
 
-En ligne de commande, `--signature <nom>` signe ce qu'écrit `-o` ; avec des
-recettes, elle remplace la signature de celles qui en ont une, et
-`--signature none` les laisse sans signature :
+Celle du rouleau est la clé `signature` de `plenka.toml`, celle d'une vue la
+même clé de ses `[frames.N]`. En ligne de commande, `--signature <nom>` prend
+la place de celle du rouleau, sur les recettes qui prennent la signature ou
+sur ce qu'écrit `-o`, et `--signature none` les laisse sans signature :
 
 ```sh
 plenka convert 2026-014/ -o web/ --format jpeg --resize 2048 --signature petite
@@ -108,19 +115,33 @@ Elles sont enregistrées dans [`signatures.toml`](signatures-file.md).
 
 ## Bordures
 
-Une recette peut mettre une bordure autour de ses positifs, à l'export : les
-scans et les réglages des vues ne changent jamais, ni les fichiers DNG.
+Une bordure peut entourer les positifs à l'export : les scans et les réglages
+des vues ne changent jamais, ni les fichiers DNG. Comme les signatures, les
+bordures sont les vôtres, pour tous vos rouleaux, et chaque rouleau choisit
+la sienne ; il n'y en a pas par défaut.
 
-1. Dans l'onglet **Export**, **Recettes…** : choisissez la recette, puis un
-   **Style** sous **Bordure** (blanc fin, un filet autour de l'image,
-   passe-partout, photo instantanée…). **Blanc, filet noir** est celui des
-   tirages qui montrent le bord du négatif : contre l'image, sur le papier
-   blanc. Les photographes le tiraient pour que la presse ne recadre pas leur
-   choix ; **Passe-vue limé** a le bord irrégulier d'un passe-vue limé à la
-   main.
-2. Réglez-la plus finement si vous voulez : la photographie de droite suit.
+1. Dans l'onglet **Export**, choisissez-en une dans la liste **Bordure** :
+   blanc fin, un filet autour de l'image, passe-partout, photo instantanée…
+   **Filet noir sur blanc** est celui des tirages qui montrent le bord du
+   négatif : contre l'image, sur le papier blanc. Les photographes le
+   tiraient pour que la presse ne recadre pas leur choix ; **Passe-vue limé**
+   a le bord irrégulier d'un passe-vue limé à la main.
+2. Sous la liste, cochez les recettes **sur** lesquelles elle va (pour tous
+   les rouleaux qu'elles exportent). S'il n'y en a aucune, l'onglet le dit.
 3. Dans la vue d'une image, le bouton **À l'export** la montre autour de la
    photographie.
+
+Pour quelques vues, sélectionnez-les : une autre bordure, ou aucune, dans la
+ligne qui leur vient.
+
+**Modifier…** ouvre la fenêtre des bordures, pour les changer ou faire les
+vôtres : la liste à gauche (**Ajouter** dessous, les icônes d'une bordure la
+dupliquent ou la retirent), la vue sélectionnée dans la bordure, et ses
+réglages. Une bordure renommée est suivie par le rouleau ouvert ; les autres
+rouleaux qui la nomment le disent dans leur onglet **Export**.
+
+![Les bordures](images/borders.webp)
+*La fenêtre des bordures.*
 
 | Réglage | Clé | |
 |---|---|---|
@@ -130,26 +151,24 @@ scans et les réglages des vues ne changent jamais, ni les fichiers DNG.
 | **Filet** | `line` | l'épaisseur d'un filet autour de l'image, avec une bordure ou seul |
 | **Couleur du filet**, **Écart** | `line-color`, `gap` | sa couleur, et sa distance à l'image (0 : contre elle) |
 | **Bord irrégulier** | `rough` | l'irrégularité du bord extérieur du filet, de 0 (droit) à 100 ; la même sur toutes les vues, comme un rouleau tiré avec un seul passe-vue |
-| **Proportions** | `ratio` | la largeur et la hauteur du fichier, `1:1`, `4:5`… : la bordure s'agrandit pour y arriver, l'image n'est jamais coupée |
-| **tournées comme l'image** | `turn` | les proportions suivent l'image, `3:2` devenant 2:3 autour d'une image verticale ; décochée (`false`), prises telles quelles, pour un 4:5 vertical quelle que soit l'image |
 
-Les longueurs (toutes sauf `rough`) sont en pourcentage du petit côté de l'image : le même aspect à
-toutes les tailles. La taille de la recette est celle du fichier, bordure
-comprise ; la résolution du tirage reste celle de l'image.
+Les longueurs (toutes sauf `rough`) sont en pourcentage du petit côté de
+l'image : le même aspect à toutes les tailles. La taille de la recette est
+celle du fichier, bordure comprise ; la résolution du tirage reste celle de
+l'image. Pour un fichier carré ou 4:5, réglez les **Proportions** de la
+[recette](#recettes).
 
-Les clés sont celles de [`recipes.toml`](recipes-file.md), où une bordure
-peut aussi s'écrire à la main :
+Elles sont enregistrées dans [`borders.toml`](borders-file.md). Celle du
+rouleau est la clé `border` de `plenka.toml`, celle d'une vue la même clé de
+ses `[frames.N]` ; ce peut être aussi les valeurs mêmes d'une bordure. En
+ligne de commande, `--border` prend la place de celle du rouleau, par son nom
+ou par les clés ci-dessus ; un nombre seul est la largeur. Les bordures
+fournies par plenka y portent leur nom anglais, que donne `plenka borders` :
 
-```toml
-[web]
-format = "jpeg"
-size = 1920
-border = { width = 5, color = "black", line = 0.3, line-color = "white", gap = 1 }
-
-[carre]
-format = "jpeg"
-size = 1080
-border = { width = 4, color = "white", ratio = "1:1" }
+```sh
+plenka convert 2026-014/ --border "Black line on white"    # sur les recettes qui la prennent
+plenka convert 2026-014/ -o web/ --format jpeg --resize 1920 --border 5
+plenka convert 2026-014/ -o web/ --format jpeg --resize 1080 --border width=4,color=black,ratio=1:1
 ```
 
 ### Une légende dans la bordure
@@ -158,18 +177,11 @@ Une [signature](#signatures-et-filigranes) peut s'écrire dans la bordure
 plutôt que sur la photographie : dans la fenêtre des signatures, **Posée** :
 **Dans la bordure**. Elle va sous la photographie, ou au-dessus, alignée sur
 ses côtés ou son milieu. Son texte peut venir des informations du rouleau,
-comme `{film} · {camera} · {year}`. Choisissez-la comme **Signature** de la
-recette, avec une bordure large en bas (**Photo instantanée**,
-**Passe-partout**). Si la bordure est trop mince, elle est réduite pour y
-tenir ; sans bordure, elle va sur la photographie.
-
-En ligne de commande, `--border` en met une autour de ce qu'écrit `-o`, avec
-les mêmes clés ; un nombre seul est la largeur :
-
-```sh
-plenka convert 2026-014/ -o web/ --format jpeg --resize 1920 --border 5
-plenka convert 2026-014/ -o web/ --format jpeg --resize 1080 --border width=4,color=black,ratio=1:1
-```
+comme `{film} · {camera} · {year}`. Choisissez-la comme **Signature** du
+rouleau, avec une bordure large en bas (**Photo instantanée**,
+**Passe-partout**), et cochez les deux sur la même recette. Si la bordure est
+trop mince, elle est réduite pour y tenir ; sans bordure, elle va sur la
+photographie.
 
 ## Noms
 

@@ -336,7 +336,7 @@ fn what_is_in_front_takes_the_keys() {
     h.run_steps(3);
     assert!(!h.ctx.any_popup_open());
     assert!(h.state().view.open);
-    // The signatures opened from the recipes: one Escape each.
+    // A window of its own, then another: Escape closes each.
     let before = h.state().settings.frames.clone();
     (h.state_mut().recipes_window.open, h.state_mut().signing.open) = (true, true);
     h.run_steps(3);

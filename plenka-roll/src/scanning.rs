@@ -4,8 +4,8 @@
 //! Scanning: previews, frame detection, scans with or without infrared.
 
 use crate::convert::{contact_name, convert_roll, infrared_defects, recipe_outputs, report_dirt, Dirt, Output, RollFrame};
-use crate::recipes::Recipes;
-use crate::signatures::{Signatures, Signing};
+use crate::library::Library;
+use crate::signatures::Signing;
 use crate::device::{select, session};
 use crate::files::{frame_number, ir_path, prefix_dir, roll_file, roll_prefix, scanned_frames};
 use crate::imageops::{plane, reduce, to_gray};
@@ -269,17 +269,17 @@ pub fn scan_request(a: &ScanArgs, focus: Option<f64>, x: &Experiments) -> ScanRe
 
 /// `plenka scan-frames`: preview the holder, find the frames, scan each one
 /// and with `--convert` turn them into positives as one roll.
-pub fn scan_frames(a: ScanFramesArgs, recipes: &Recipes, signatures: &Signatures, r: &dyn Report) -> Result<()> {
+pub fn scan_frames(a: ScanFramesArgs, library: &Library, r: &dyn Report) -> Result<()> {
     if a.convert && a.gamma != GammaArg::Linear {
         bail!("--convert needs linear scans: --gamma 1.0");
     }
     if a.convert {
-        recipes.chosen(&a.convert_args.export)?;
+        library.recipes.chosen(&a.convert_args.export)?;
     }
     check_scan_options(a.source.source(), Some(a.detect.film), a.mode, a.ice)?;
     let scanner = select(a.device.get(), r)?;
     check_frames_request(scanner.model, &a)?;
-    scan_frames_with(session(&scanner, r)?.as_mut(), &a, scanner.model.map(|m| m.name), recipes, signatures, r)?;
+    scan_frames_with(session(&scanner, r)?.as_mut(), &a, scanner.model.map(|m| m.name), library, r)?;
     Ok(())
 }
 
@@ -556,17 +556,17 @@ fn keep_film(a: &ScanFramesArgs, prefix: &str, r: &dyn Report) -> Result<()> {
 /// `count` frames from `first`, by the roll's recipes (`--export`, else the
 /// default ones) into their folders of the roll; the contact sheet at its
 /// root when asked.
-fn roll_outputs(prefix: &str, earlier: &[(u32, PathBuf)], first: u32, count: usize, (recipes, signatures): (&Recipes, &Signatures), conv: &mut ConvertArgs) -> Result<std::collections::BTreeMap<u32, Vec<Output>>> {
+fn roll_outputs(prefix: &str, earlier: &[(u32, PathBuf)], first: u32, count: usize, library: &Library, conv: &mut ConvertArgs) -> Result<std::collections::BTreeMap<u32, Vec<Output>>> {
     let frame_path = |n: u32| roll_file(prefix, &format!("{n:02}.tiff"));
     let base = prefix_dir(prefix);
     let roll = crate::roll::Roll::find(conv.roll.as_deref(), &frame_path(first))?;
-    let chosen = recipes.chosen(&conv.export)?;
+    let chosen = library.recipes.chosen(&conv.export)?;
     if conv.contact_sheet && conv.contact.is_none() {
         conv.contact = Some(base.join(contact_name(&roll, &frame_path(first))));
     }
     let all: Vec<(u32, PathBuf)> = earlier.iter().filter(|(n, _)| *n < first).cloned().chain((0..count as u32).map(|i| (first + i, frame_path(first + i)))).collect();
     let numbered: Vec<(u32, &Path)> = all.iter().map(|(n, p)| (*n, p.as_path())).collect();
-    let outputs = recipe_outputs(&numbered, &base, &chosen, conv, &Default::default(), &roll, signatures)?;
+    let outputs = recipe_outputs(&numbered, &base, &chosen, conv, &Default::default(), &roll, (&library.signatures, &library.borders))?;
     // The signatures' files read once here: a missing one told before the
     // scans.
     Signing::load(outputs.iter().flatten().filter_map(|o| o.signature.as_ref()))?;
@@ -601,7 +601,7 @@ fn rescan_command(a: &ScanFramesArgs, area: AreaMm, out: &Path) -> String {
 /// (`--convert`). `scanner`: its model name, recorded in each frame's
 /// TIFF. Returns the dusty-frame measures it reported, by frame number;
 /// [`Cancelled`] when `r` stops it.
-pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option<&str>, recipes: &Recipes, signatures: &Signatures, r: &dyn Report) -> Result<Vec<(usize, String, Dirt)>> {
+pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option<&str>, library: &Library, r: &dyn Report) -> Result<Vec<(usize, String, Dirt)>> {
     let prefix = &roll_prefix(&a.output)?;
     let detect = &a.detect;
     // A roll in several batches: this one's frames are numbered on from
@@ -639,7 +639,7 @@ pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option
     // With --convert, the roll is converted whole, the earlier batches
     // too, by its recipes (--export, else the default ones) into their
     // folders of the roll (the names checked first).
-    let names = if a.convert { roll_outputs(prefix, &earlier, first, areas.len(), (recipes, signatures), &mut conv)? } else { Default::default() };
+    let names = if a.convert { roll_outputs(prefix, &earlier, first, areas.len(), library, &mut conv)? } else { Default::default() };
     let positive = |n: u32| names[&n].clone();
     let mut scanned: Vec<RollFrame> = Vec::new();
     if a.convert {

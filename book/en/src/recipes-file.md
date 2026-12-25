@@ -26,13 +26,27 @@ format = "tiff"
 bits = 16
 color-space = "adobe-rgb"
 name = "{number}-{frame}-print"
+
+[square]
+format = "jpeg"
+size = 1080
+signature = true
+border = true
+ratio = "1:1"
 ```
 
 Each table is a recipe, its name the table's. Its keys: `folder` (the
 recipe's name if not given), `format` (`tiff`, `jpeg`, `dng`), `size`
 (pixels, long edge), `quality` (92), `bits` (16), `color-space` (`srgb`,
 `adobe-rgb`, `prophoto`), `compression` (`lossless`, `none`), `name`,
-`signature` (one of [`signatures.toml`](signatures-file.md)) and `border`
-(`{ width = 5, color = "white" }`, see [Borders](exporting.md#borders)). `default`
-lists the recipes exported by default. Once the file is there, it holds all the recipes: those
-plenka comes with are only used without it.
+`signature` and `border` (`true`: its files get the roll's
+[signature](exporting.md#signatures-and-watermarks), its
+[border](exporting.md#borders); `false` if not given), `ratio` (the file's
+`W:H`, `free` if not given) and `turn` (`false`: the ratio taken as written,
+not turned as the picture). `default` lists the recipes exported by default.
+
+`signature` may also name one of [`signatures.toml`](signatures-file.md), as
+in plenka 0.4.0: the recipe then signs with it the rolls that choose none.
+
+Once the file is there, it holds all the recipes: those plenka comes with are
+only used without it.

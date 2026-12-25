@@ -7,12 +7,14 @@
 //! layer: nothing is rendered again.
 
 use crate::look::{self, over};
-use super::library::{self, Asked, Card, Frame, Left};
+use super::library::{self, free_name, Asked, Card, Frame, Left, Typed};
 use super::{notice, slider, App};
 use crate::i18n::{t, tr};
 use crate::widgets::{segmented, Segment};
 use eframe::egui;
-use plenka_roll::recipes::Recipe;
+use plenka_filmscan::border::Border;
+use plenka_roll::recipes::{Recipe, Signed};
+use plenka_roll::settings::ConvertArgs;
 use plenka_roll::signatures::{self, Assets, Ink, Signature, Signatures, ANCHORS, NONE};
 use std::path::{Path, PathBuf};
 
@@ -24,9 +26,7 @@ pub(super) struct Signing {
     pub(super) open: bool,
     pub(super) shown: usize,
     pub(super) error: Option<String>,
-    /// A name being typed: the signature's, and what is typed. The
-    /// signature takes it once the field is left, so that the recipes do
-    /// not follow each letter (through another signature's name).
+    /// A name being typed ([`library::typed`]).
     typing: Option<(String, String)>,
     /// The frame view shows the signature.
     pub(super) on: bool,
@@ -54,6 +54,9 @@ impl Signing {
 /// A signature's files read: its picture's and its font's places, and
 /// what came of it.
 type FilesRead = (Option<PathBuf>, Option<PathBuf>, Result<Assets, String>);
+
+/// A signature laid over a positive, a border around it.
+type Dressed = (Option<Signature>, Option<Border>);
 
 /// A signature as a texture, and its place on the picture (0 to 1).
 #[derive(Clone)]
@@ -95,30 +98,6 @@ fn layer_size(full: egui::Vec2, screen: f32) -> (usize, usize) {
     (to(full.x), to(full.y))
 }
 
-/// The signature of a recipe chosen in its fields (`names`: the user's);
-/// true when their window is asked.
-pub(super) fn recipe_row(ui: &mut egui::Ui, r: &mut Recipe, names: &[String]) -> bool {
-    let label = ui.label(tr!("Signature"));
-    let mut open = false;
-    ui.horizontal(|ui| {
-        let now = r.signature.clone().unwrap_or_else(|| tr!("none").into());
-        egui::ComboBox::from_id_salt("recipe-signature")
-            .selected_text(now)
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut r.signature, None, tr!("none"));
-                for n in names {
-                    ui.selectable_value(&mut r.signature, Some(n.clone()), n);
-                }
-            })
-            .response
-            .labelled_by(label.id)
-            .on_hover_text(tr!("Laid over the positives of this recipe"));
-        open = ui.button(tr!("Edit…")).on_hover_text(tr!("Your signatures: added, edited, removed")).clicked();
-    });
-    ui.end_row();
-    open
-}
-
 /// A file asked in the system's dialog, starting where `now` is.
 fn pick_file(kind: &str, extensions: &[&str], now: Option<&Path>) -> Option<PathBuf> {
     let dialog = rfd::FileDialog::new().add_filter(kind, extensions);
@@ -142,37 +121,60 @@ fn problem(all: &Signatures) -> Option<String> {
     None
 }
 
-/// A name not taken yet: `base`, else `base 2`, `base 3`…
-fn free_name(all: &Signatures, base: &str) -> String {
-    (1..).map(|n| if n == 1 { base.to_string() } else { format!("{base} {n}") }).find(|n| all.get(n).is_none()).expect("a free name")
-}
-
 impl App {
-    /// The roll's recipes that lay something over the positives or around
-    /// them: a signature, a border.
-    fn dressing_recipes(&self) -> Vec<&Recipe> {
-        let Ok(res) = &self.resolved else { return Vec::new() };
-        self.recipes.chosen(&res.roll.export).unwrap_or_default().into_iter().filter(|r| r.signature.is_some() || r.bordered().is_some()).collect()
+    /// The settings frame `i` is exported with.
+    pub(super) fn args_of(&self, i: usize) -> Option<&ConvertArgs> {
+        let res = self.resolved.as_ref().ok()?;
+        Some(self.frames.get(i).and_then(|f| res.frames.get(&f.number)).unwrap_or(&res.roll))
     }
 
-    /// The signature an export will lay over frame `i`, by the recipe the
-    /// frame view shows.
+    /// The roll's recipes that lay something over a positive or put
+    /// something around it; of those that do the same on every frame, the
+    /// first.
+    fn dressing_recipes(&self) -> Vec<&Recipe> {
+        let Ok(res) = &self.resolved else { return Vec::new() };
+        let mut seen: Vec<Vec<Result<Dressed, String>>> = Vec::new();
+        let dresses = |r: &&Recipe| {
+            let all: Vec<_> = std::iter::once(&res.roll).chain(res.frames.values()).map(|a| self.dressed(r, a)).collect();
+            let new = all.iter().any(|d| *d != Ok((None, None))) && !seen.contains(&all);
+            if new {
+                seen.push(all);
+            }
+            new
+        };
+        self.recipes.chosen(&res.roll.export).unwrap_or_default().into_iter().filter(dresses).collect()
+    }
+
+    /// What `r` lays over the positive of a frame of settings `a`, and puts
+    /// around it.
+    fn dressed(&self, r: &Recipe, a: &ConvertArgs) -> Result<Dressed, String> {
+        let both = self.signatures.of_recipe(r, a).and_then(|s| Ok((s, self.borders.of_recipe(r, a)?)));
+        both.map_err(|e| format!("{e:#}"))
+    }
+
+    /// The signature and the border an export will give frame `i`, by the
+    /// recipe the frame view shows.
+    fn dress_of(&self, i: usize) -> Result<Dressed, String> {
+        match (self.recipe_shown(), self.args_of(i)) {
+            (Some(r), Some(a)) => self.dressed(r, a),
+            _ => Ok((None, None)),
+        }
+    }
+
+    #[cfg(test)]
     pub(super) fn signature_of(&self, i: usize) -> Result<Option<Signature>, String> {
-        self.recipe_shown().map_or(Ok(None), |r| self.signature_by(r, i))
+        self.dress_of(i).map(|d| d.0)
+    }
+
+    pub(super) fn border_of(&self, i: usize) -> Result<Option<Border>, String> {
+        self.dress_of(i).map(|d| d.1)
     }
 
     /// The recipe whose signature and border the frame view shows: the one
     /// chosen, else the first.
-    pub(super) fn recipe_shown(&self) -> Option<&Recipe> {
+    fn recipe_shown(&self) -> Option<&Recipe> {
         let recipes = self.dressing_recipes();
         recipes.iter().find(|r| Some(&r.name) == self.signing.recipe.as_ref()).or(recipes.first()).copied()
-    }
-
-    /// The signature recipe `r` lays over frame `i`.
-    fn signature_by(&self, r: &Recipe, i: usize) -> Result<Option<Signature>, String> {
-        let Ok(res) = &self.resolved else { return Ok(None) };
-        let own = res.frames.get(&self.frames[i].number).unwrap_or(&res.roll);
-        self.signatures.of_recipe(r, own).map_err(|e| format!("{e:#}"))
     }
 
     /// The frame view's button that shows the signature and the border of a
@@ -208,7 +210,7 @@ impl App {
         if !self.signing.on {
             return;
         }
-        let drawn = self.signature_of(i).and_then(|s| match s {
+        let drawn = self.dress_of(i).and_then(|(s, _)| match s {
             Some(s) => self.paint_placed(painter, Of::View, i, &s, (dress, img), full),
             None => Ok(false),
         });
@@ -218,13 +220,11 @@ impl App {
         }
     }
 
-    /// Recipe `r`'s signature on frame `i`, drawn at `img` in the recipes'
-    /// window; why it is not.
-    pub(super) fn paint_signature_by(&mut self, painter: &egui::Painter, r: &Recipe, i: usize, at: Placed<'_>) -> Result<(), String> {
-        let Some(s) = self.signature_by(r, i)? else { return Ok(()) };
+    /// `s` on frame `i`, drawn at `img` in a window; why it is not.
+    pub(super) fn paint_signature_on(&mut self, painter: &egui::Painter, s: &Signature, i: usize, at: Placed<'_>) -> Result<(), String> {
         // The frame's proportions, as fine as the screen.
         let full = at.1.size() * (8192.0 / at.1.width());
-        self.paint_placed(painter, Of::Window, i, &s, at, full).map(|_| ())
+        self.paint_placed(painter, Of::Window, i, s, at, full).map(|_| ())
     }
 
     /// `s` on frame `i` drawn over its picture, of `full` pixels, or in its
@@ -288,44 +288,6 @@ impl App {
         Ok(layer)
     }
 
-    /// The selected frames' own signature (`[frames.N]`; the active one's
-    /// shown), when a recipe of
-    /// `chosen` signs.
-    pub(super) fn frame_signature_row(&mut self, ui: &mut egui::Ui, chosen: &[String]) {
-        let Some(n) = self.selected.and_then(|i| self.frames.get(i)).map(|f| f.number) else { return };
-        let own = self.settings.frames.get(&n).and_then(|t| t.get("signature")).map(super::value_text);
-        if own.is_none() && !chosen.iter().filter_map(|c| self.recipes.get(c)).any(|r| r.signature.is_some()) {
-            return;
-        }
-        let mut now = own.clone();
-        let all = self.selection();
-        let label = ui.label(if all.len() > 1 { tr!("{} frames", all.len()) } else { tr!("Frame {}", n) });
-        let shown = |v: &Option<String>| match v.as_deref() {
-            None => tr!("signed as the recipes say").to_string(),
-            Some(NONE) => tr!("not signed").to_string(),
-            Some(s) => tr!("signed by {}", s),
-        };
-        egui::ComboBox::from_id_salt("frame-signature")
-            .selected_text(shown(&now))
-            .width(190.0)
-            .show_ui(ui, |ui| {
-                for v in [None, Some(NONE.to_string())].into_iter().chain(self.signatures.names().into_iter().map(Some)) {
-                    let text = shown(&v);
-                    ui.selectable_value(&mut now, v, text);
-                }
-            })
-            .response
-            .labelled_by(label.id)
-            .on_hover_text(tr!("This frame's signature, in place of that of the recipes that sign"));
-        ui.end_row();
-        if now != own {
-            for i in all {
-                self.set(Some(self.frames[i].number), "signature", now.clone().map(toml::Value::String));
-            }
-            self.resolve();
-        }
-    }
-
     /// Whether the frame view last drew a signature.
     #[cfg(test)]
     pub(super) fn shows_signature(&self) -> bool {
@@ -345,9 +307,8 @@ impl App {
             Some(p) => tr!("Saved in {}", p.display()),
             None => tr!("Not saved: the signatures' file did not read (see the report)").to_string(),
         };
-        let about = tr!("A signature or a watermark, laid over the positives of the recipes that name it (Export, Recipes…); never on DNG.");
-        let back = self.recipes_window.open.then_some(tr!("Recipes"));
-        let frame = Frame { id: "signatures", title: tr!("Signatures"), about: format!("{about}\n{saved}"), size: egui::vec2(1120.0, 640.0), back };
+        let about = tr!("A signature or a watermark, laid over the positives of the rolls and frames that name it (Export), by the recipes that take it; never on DNG.");
+        let frame = Frame { id: "signatures", title: tr!("Signatures"), about: format!("{about}\n{saved}"), size: egui::vec2(1120.0, 640.0) };
         let closed = frame.show(ctx, |ui| {
             let (list, rest) = library::columns(ui, ui.available_rect_before_wrap(), library::LIST);
             library::column(ui, "signatures-list", list, |ui| {
@@ -366,7 +327,7 @@ impl App {
                     Some((i, Asked::Show)) => self.signing.shown = i,
                     Some((i, Asked::Duplicate)) => {
                         let s = edited.list[i].clone();
-                        edited.list.insert(i + 1, Signature { name: free_name(&edited, &s.name), ..s });
+                        edited.list.insert(i + 1, Signature { name: free_name(&s.name, |n| edited.get(n).is_some()), ..s });
                         self.signing.shown = i + 1;
                     }
                     Some((i, Asked::Remove)) => {
@@ -378,7 +339,7 @@ impl App {
                 }
                 ui.add_space(look::TIGHT);
                 if ui.button(tr!("Add")).clicked() {
-                    let name = free_name(&edited, tr!("signature"));
+                    let name = free_name(tr!("signature"), |n| edited.get(n).is_some());
                     edited.list.push(Signature::new(&name));
                     self.signing.shown = edited.list.len() - 1;
                 }
@@ -407,31 +368,20 @@ impl App {
             });
         });
         let open = closed == Left::No;
-        if closed == Left::Closed {
-            // Both: the way back is Back's, or Escape's.
-            self.recipes_window.open = false;
-        }
         self.signing.open = open;
         // The name typed is taken once its field is left: by Enter, another
         // field, another signature, or the window closed.
         let shown = edited.list.get(self.signing.shown).map(|s| s.name.clone());
         let mut refused = None;
-        if let Some((from, to)) = typing {
-            if !left && open && shown.as_ref() == Some(&from) {
-                self.signing.typing = Some((from, to));
-            } else {
-                let to = to.trim();
-                if to != from && edited.get(to).is_some() {
-                    refused = Some(tr!("a signature is already named {}", to));
-                } else if to != from
-                    && !to.is_empty()
-                    && to != NONE
-                    && let Some(s) = edited.list.iter_mut().find(|s| s.name == from)
-                {
-                    s.name = to.to_string();
-                    renamed = Some((from, Some(to.to_string())));
-                }
+        let left = left || !open || typing.as_ref().is_some_and(|t| shown.as_ref() != Some(&t.0));
+        match library::typed(typing, left, |n| edited.get(n).is_some()) {
+            Typed::Still(typing) => self.signing.typing = Some(typing),
+            Typed::Taken(to) => refused = Some(tr!("a signature is already named {}", to)),
+            Typed::Renamed(from, to) if to != NONE => {
+                edited.list.iter_mut().filter(|s| s.name == from).for_each(|s| s.name = to.clone());
+                renamed = Some((from, Some(to)));
             }
+            _ => {}
         }
         if edited != self.signatures {
             self.signatures_changed(edited);
@@ -568,19 +518,26 @@ impl App {
         }
     }
 
-    /// A signature renamed, or removed (`to` none): the recipes and the
-    /// roll open follow it.
+    /// A signature renamed, or removed (`to` none): the roll open follows
+    /// it, and the recipes that name it themselves.
     pub(super) fn signature_renamed(&mut self, from: &str, to: Option<&str>) {
         let mut recipes = self.recipes.clone();
-        recipes.list.iter_mut().filter(|r| r.signature.as_deref() == Some(from)).for_each(|r| r.signature = to.map(str::to_string));
+        let named = Signed::Named(from.into());
+        recipes.list.iter_mut().filter(|r| r.signature == named).for_each(|r| r.signature = to.map_or(Signed::Roll, |s| Signed::Named(s.into())));
         if recipes != self.recipes {
             self.recipes_changed(recipes);
         }
-        let named = |t: &toml::Table| t.get("signature").and_then(|v| v.as_str()) == Some(from);
+        self.name_changed("signature", from, to);
+    }
+
+    /// The signature or the border (`key`) named `from` has the name `to`,
+    /// or is gone: the roll open and its frames follow.
+    pub(super) fn name_changed(&mut self, key: &str, from: &str, to: Option<&str>) {
+        let named = |t: &toml::Table| t.get(key).and_then(|v| v.as_str()) == Some(from);
         let mut places: Vec<Option<u32>> = self.settings.frames.iter().filter(|(_, t)| named(t)).map(|(n, _)| Some(*n)).collect();
         places.extend(named(&self.settings.roll).then_some(None));
         for p in &places {
-            self.set(*p, "signature", to.map(|s| toml::Value::String(s.into())));
+            self.set(*p, key, to.map(|s| toml::Value::String(s.into())));
         }
         if !places.is_empty() {
             self.resolve();
@@ -700,7 +657,7 @@ fn signature_fields(ui: &mut egui::Ui, s: &mut Signature, typing: &mut Option<(S
     group("signature-place").show(ui, |ui| {
         ui.label(tr!("Laid"));
         let mut border = s.in_border;
-        ui.horizontal(|ui| segmented(ui, &mut border, &[Segment::new(false, tr!("On the photograph")), Segment::new(true, tr!("In the border")).hover(tr!("A caption under the photograph or over it, in the border of the recipes that have one wide enough; else on the photograph"))], false));
+        ui.horizontal(|ui| segmented(ui, &mut border, &[Segment::new(false, tr!("On the photograph")), Segment::new(true, tr!("In the border")).hover(tr!("A caption under the photograph or over it, in the border if it is wide enough; else on the photograph"))], false));
         if border != s.in_border {
             s.in_border = border;
             if border {

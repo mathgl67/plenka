@@ -13,9 +13,9 @@ use plenka_drivers::transport::mock::{scan_ice_script, scan_image_script, v850_i
 #[test]
 fn refused_before_the_scanner_is_looked_for() {
     let r = &crate::progress::Stderr;
-    let e = scan_frames(scan_frames_args(&["--convert", "--gamma", "1.8"]), &Recipes::default(), &Signatures::default(), r).unwrap_err();
+    let e = scan_frames(scan_frames_args(&["--convert", "--gamma", "1.8"]), &Library::default(), r).unwrap_err();
     assert!(e.to_string().contains("--convert needs linear scans"), "{e}");
-    let e = scan_frames(scan_frames_args(&["--ice", "--film", "bw"]), &Recipes::default(), &Signatures::default(), r).unwrap_err();
+    let e = scan_frames(scan_frames_args(&["--ice", "--film", "bw"]), &Library::default(), r).unwrap_err();
     assert!(e.to_string().contains("silver B&W"), "{e}");
     let scan = crate::testcli::Scan::try_parse_from(["plenka", "--ice", "--mode", "gray", "-o", "x.tiff"]).unwrap().args;
     assert!(scan_command(&scan, &Experiments::default(), r).unwrap_err().to_string().contains("--mode color"));
@@ -97,7 +97,7 @@ fn scan_frames_with_infrared_then_convert() {
     }
 
     let mut s = Esci::new(MockTransport::new(script));
-    let dirt = scan_frames_with(&mut s, &a, Some("Perfection V850"), &Recipes::default(), &Signatures::default(), &crate::progress::Stderr).unwrap();
+    let dirt = scan_frames_with(&mut s, &a, Some("Perfection V850"), &Library::default(), &crate::progress::Stderr).unwrap();
     assert!(s.into_inner().finished());
 
     // The infrared dirt was measured on each frame, the speck found.
@@ -142,7 +142,7 @@ fn a_roll_in_two_batches() {
     std::fs::write(d.join(crate::roll::FILE_NAME), "number = \"r7\"\n").unwrap();
     let run = |extra: &[&str]| {
         let a = scan_frames_args(&[&["--film", "color", "-r", "100", "-o", &prefix][..], extra].concat());
-        scan_frames_with(&mut Esci::new(MockTransport::new(batch_script(&a))), &a, None, &Recipes::default(), &Signatures::default(), &crate::progress::Stderr)
+        scan_frames_with(&mut Esci::new(MockTransport::new(batch_script(&a))), &a, None, &Library::default(), &crate::progress::Stderr)
     };
     run(&[]).unwrap();
     assert_eq!(scanned_frames(&prefix).iter().map(|f| f.0).collect::<Vec<_>>(), [1, 2]);
@@ -169,7 +169,8 @@ fn a_roll_in_two_batches() {
 /// are scanned.
 #[test]
 fn a_batch_converted_is_signed() {
-    use crate::signatures::Signature;
+    use crate::recipes::{Recipes, Signed};
+    use crate::signatures::{Signature, Signatures};
     let signed = Signature { text: "Proof".into(), size: 20.0, ..Signature::new("proof") };
     let gone = Signature { image: Some("gone.png".into()), ..Signature::new("gone") };
     let run = |name: &str, signature: &str, extra: &[&str]| {
@@ -178,9 +179,9 @@ fn a_batch_converted_is_signed() {
         let prefix = format!("{}/", d.display());
         let a = scan_frames_args(&[&["--film", "color", "-r", "100", "--convert", "-o", &prefix][..], extra].concat());
         let mut recipes = Recipes::default();
-        recipes.list[0].signature = Some(signature.into());
+        recipes.list[0].signature = Signed::Named(signature.into());
         let signatures = Signatures { list: vec![signed.clone(), gone.clone()], dir: d.to_path_buf() };
-        let done = scan_frames_with(&mut Esci::new(MockTransport::new(batch_script(&a))), &a, None, &recipes, &signatures, &crate::progress::Stderr);
+        let done = scan_frames_with(&mut Esci::new(MockTransport::new(batch_script(&a))), &a, None, &Library { recipes: recipes.clone(), signatures: signatures.clone(), ..Library::default() }, &crate::progress::Stderr);
         (d, done)
     };
     let (with, done) = run("signed-batch", "proof", &[]);
@@ -355,7 +356,7 @@ fn dry_run_only_previews() {
     let p = req.to_parameters(&v850_identity()).unwrap();
     let preview = rgb48(0, 0, p.width, p.height);
     let mut s = Esci::new(MockTransport::new(scan_image_script(&req, &preview.data, 1 << 16)));
-    assert!(scan_frames_with(&mut s, &a, None, &Recipes::default(), &Signatures::default(), &crate::progress::Stderr).unwrap().is_empty());
+    assert!(scan_frames_with(&mut s, &a, None, &Library::default(), &crate::progress::Stderr).unwrap().is_empty());
     assert!(s.into_inner().finished());
     assert!(d.join("roll-preview-frames.tiff").exists() && !d.join("roll-01.tiff").exists());
 
@@ -535,7 +536,7 @@ fn a_cancelled_batch_keeps_its_scans() {
     script.extend([Step::Write(vec![0x18]), Step::Read(vec![0x06])]);
     let mut s = Esci::new(MockTransport::new(script));
     let r = StopAtFrame(2, Default::default());
-    let err = scan_frames_with(&mut s, &a, None, &Recipes::default(), &Signatures::default(), &r).unwrap_err();
+    let err = scan_frames_with(&mut s, &a, None, &Library::default(), &r).unwrap_err();
     assert!(err.downcast_ref::<Cancelled>().is_some(), "{err}");
     assert!(s.into_inner().finished(), "the script is played to its end");
     // Frame 1 is kept, frame 2 not written, nothing converted.

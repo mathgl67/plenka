@@ -235,6 +235,7 @@ fn own_text(key: &str, value: &toml::Value) -> String {
         "retouch" => tr!("Retouch"),
         "picture" => return tr!("crop by hand").to_string(),
         "signature" => tr!("Signature"),
+        "border" => tr!("Border"),
         "perspective" => tr!("Perspective"),
         "stretch" => tr!("Stretch"),
         _ => control.map_or(key, |c| crate::i18n::t(c.label)),

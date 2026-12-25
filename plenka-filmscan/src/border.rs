@@ -109,7 +109,8 @@ fn ratio_refused(s: &str) -> String {
     format!("border: ratio is free, or the file's W:H such as 4:5 ({MOST_RATIO}:1 at most), not {s:?}")
 }
 
-fn parse_ratio(s: &str) -> Result<Option<(f32, f32)>, String> {
+/// `free`, or a file's `W:H`.
+pub fn parse_ratio(s: &str) -> Result<Option<(f32, f32)>, String> {
     if s.eq_ignore_ascii_case("free") {
         return Ok(None);
     }
@@ -122,10 +123,19 @@ impl Border {
     /// in any order, those not given left as in [`Border::default`]; a
     /// number alone is the width; `none`.
     pub fn parse(s: &str) -> Result<Border, String> {
-        let mut b = Border::default();
         if s.trim() == NONE {
-            return Ok(b);
+            return Ok(Border::default());
         }
+        let b = Border::parse_fields(s)?;
+        if b.is_none() {
+            return Err("border: nothing to draw: give it a width, a bottom, a line or a ratio (or none)".into());
+        }
+        Ok(b)
+    }
+
+    /// As [`Border::parse`], for a border that may draw nothing.
+    pub fn parse_fields(s: &str) -> Result<Border, String> {
+        let mut b = Border::default();
         for part in s.split(',') {
             let part = part.trim();
             let (key, v) = part.split_once('=').map_or(("width", part), |(k, v)| (k.trim(), v.trim()));
@@ -144,9 +154,6 @@ impl Border {
             }
         }
         b.check()?;
-        if b.is_none() {
-            return Err("border: nothing to draw: give it a width, a bottom, a line or a ratio (or none)".into());
-        }
         Ok(b)
     }
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! What the windows of the user's recipes and signatures share: their
+//! What the windows of the user's recipes, signatures and borders share: their
 //! frame (centered, of a fixed size, the roll dimmed behind), the list's
 //! cards, and the two columns.
 
@@ -18,8 +18,6 @@ pub(super) const LIST: f32 = 210.0;
 pub(super) enum Left {
     No,
     Closed,
-    /// To the window it was opened from.
-    Back,
 }
 
 /// A window over the roll.
@@ -30,8 +28,6 @@ pub(super) struct Frame<'a> {
     pub(super) about: String,
     /// Its size where the screen has room for it.
     pub(super) size: egui::Vec2,
-    /// The window it was opened from.
-    pub(super) back: Option<&'a str>,
 }
 
 impl Frame<'_> {
@@ -44,11 +40,6 @@ impl Frame<'_> {
             ui.set_min_size(size);
             ui.set_max_size(size);
             ui.horizontal(|ui| {
-                if let Some(back) = self.back
-                    && ui.button(format!("‹ {back}")).clicked()
-                {
-                    left = Left::Back;
-                }
                 ui.heading(self.title);
                 ui.add(egui::Button::new("?").small()).on_hover_text(&self.about);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -65,6 +56,37 @@ impl Frame<'_> {
         }
         left
     }
+}
+
+/// What becomes of a name typed in its field: the thing's, and what is
+/// typed. It is taken once the field is left, so that what names the thing
+/// does not follow each letter (through another one's name).
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Typed {
+    Still((String, String)),
+    Renamed(String, String),
+    /// Another one has it.
+    Taken(String),
+    Same,
+}
+
+/// `typing`, `left` its field or not; `taken`: whether a name is another
+/// one's.
+pub(super) fn typed(typing: Option<(String, String)>, left: bool, taken: impl Fn(&str) -> bool) -> Typed {
+    let Some((from, to)) = typing else { return Typed::Same };
+    if !left {
+        return Typed::Still((from, to));
+    }
+    match to.trim() {
+        t if t == from || t.is_empty() => Typed::Same,
+        t if taken(t) => Typed::Taken(t.into()),
+        t => Typed::Renamed(from, t.into()),
+    }
+}
+
+/// A name not `taken` yet: `base`, else `base 2`, `base 3`…
+pub(super) fn free_name(base: &str, taken: impl Fn(&str) -> bool) -> String {
+    (1..).map(|n| if n == 1 { base.to_string() } else { format!("{base} {n}") }).find(|n| !taken(n)).expect("a free name")
 }
 
 /// The room left, cut in two: `width` for the first, a line between them.
