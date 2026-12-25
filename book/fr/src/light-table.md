@@ -67,8 +67,8 @@ sélectionnée et les touches agissent alors sur toutes :
 - **Supprimer…** : une seule confirmation pour toutes.
 
 Dans le panneau, **N vues** prend la place de **Vue N** : un réglage que
-vous changez prend la même valeur sur chacune. Le recadrage et son angle
-restent ceux de la vue active. <kbd>Ctrl</kbd>+<kbd>Z</kbd> annule le
+vous changez prend la même valeur sur chacune. Le recadrage, son angle et
+sa perspective restent ceux de la vue active. <kbd>Ctrl</kbd>+<kbd>Z</kbd> annule le
 changement sur toutes.
 
 ## Les réglages du rouleau et ceux d'une vue

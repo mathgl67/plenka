@@ -828,7 +828,7 @@ impl App {
 
     /// Frame `i`'s lines, and the perspective and the angle that put them
     /// right, a step of their own for undo; without any, the roll's.
-    fn set_lines(&mut self, i: usize, lines: &[Line]) {
+    pub(super) fn set_lines(&mut self, i: usize, lines: &[Line]) {
         let Some(st) = self.crop_state(i) else { return };
         let n = self.frames[i].number;
         self.save();
@@ -884,11 +884,13 @@ impl App {
             Ok(w) => {
                 self.save();
                 self.view.crop.refused = None;
-                // They would no longer be what made it.
-                self.set(Some(n), PERSPECTIVE_LINES, None);
-                self.write_warp(n, &st, &w);
                 let t = w.tilt.map_or((0.0, 0.0), |t| (t.vertical, t.horizontal));
-                if [t.0, t.1, w.degrees].iter().all(|v| v.abs() < 0.1) {
+                let straight = [t.0, t.1, w.degrees].iter().all(|v| v.abs() < 0.1);
+                // Those drawn would no longer be what made it. None drawn, but
+                // the angle comes with it: Reset takes it back too.
+                self.set(Some(n), PERSPECTIVE_LINES, (!straight).then(|| toml::Value::String(String::new())));
+                self.write_warp(n, &st, &w);
+                if straight {
                     self.view.crop.refused = Some((i, Why::Straight));
                 }
                 self.changed(Some(i));
@@ -982,11 +984,12 @@ impl App {
             let own = self.settings.frames.get(&n).is_some_and(|t| ["perspective", "stretch", PERSPECTIVE_LINES].iter().any(|k| t.contains_key(*k)));
             if own && ui.button(tr!("Reset perspective")).on_hover_text(tr!("The perspective as it was, its lines deleted")).clicked() {
                 self.save();
+                let with_angle = self.settings.frames.get(&n).is_some_and(|t| t.contains_key(PERSPECTIVE_LINES));
                 for k in ["perspective", "stretch", PERSPECTIVE_LINES] {
                     self.set(Some(n), k, None);
                 }
-                // The lines had set the angle too.
-                if !lines.is_empty() {
+                // The lines, or Auto, had set the angle too.
+                if with_angle {
                     self.set(Some(n), "angle", None);
                 }
                 (self.view.crop.chosen, self.view.crop.refused) = (None, None);

@@ -83,7 +83,8 @@ In a tool:
 | <kbd>O</kbd> | cropping: the next guide (thirds, golden ratio, spiral, diagonals, grid, none), <kbd>Shift</kbd>+<kbd>O</kbd> turns the spiral; masks: the chosen one in red; retouching: the outlines |
 | <kbd>[</kbd> <kbd>]</kbd>, <kbd>Shift</kbd>+wheel | a smaller, a larger brush or stroke |
 | <kbd>X</kbd> | retouching: another source |
-| <kbd>Delete</kbd> | delete the chosen mask or stroke |
+| <kbd>P</kbd> | cropping: [the perspective's lines](crop.md#straighten-a-building), drawn along what should be upright or level |
+| <kbd>Delete</kbd> | delete the chosen mask, stroke or line |
 | <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | masks: copy them, paste them on the selected frames |
 | drag outside the outline | cropping: turn the picture; with <kbd>Shift</kbd>, by half degrees |
 | <kbd>Ctrl</kbd>+drag | cropping: draw a line that should be level or upright, the picture is turned to make it so; with a brush: erase |

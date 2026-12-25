@@ -64,8 +64,8 @@ keys then act on all of them:
 - **Delete…**: asked once for all of them.
 
 In the panel, **N frames** takes the place of **Frame N**: a setting you
-change gets the same value on each of them. The crop and its angle stay
-the active frame's. <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes the change on all
+change gets the same value on each of them. The crop, its angle and
+its perspective stay the active frame's. <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes the change on all
 of them.
 
 ## The roll's settings and a frame's own

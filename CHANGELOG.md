@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Perspective
+
+- Leaning walls put upright, in the crop tool (C): **Auto** by the picture's
+  straight lines, **Verticals** for the upright ones alone, **Lines** (P) to
+  draw along what should be straight, sliders for both tilts and a stretch.
+  Auto leaves a picture alone, and says why, when its lines are too few or do
+  not agree.
+- `--perspective` (`V,H[,F]` or `auto`) and `--stretch` at the command line
+  and in `plenka.toml`; off by default. On DNG too.
+
 ## 0.4.0 (2026-12-24)
 
 ### Scanners

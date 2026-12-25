@@ -260,6 +260,14 @@ fn a_perspective_put_right_by_itself() {
         settle(&mut h);
         assert_eq!(tilt(&h), (0.0, 0.0), "{button}");
     }
+    // Reset takes back the angle it gave.
+    h.get_by_label("Auto").click();
+    h.run_steps(2);
+    settle(&mut h);
+    h.get_by_label("Reset perspective").click();
+    h.run_steps(2);
+    settle(&mut h);
+    assert!(tilt(&h) == (0.0, 0.0) && !h.state().settings.frames.contains_key(&1), "{:?}", h.state().settings.frames);
     // The setting, found while measuring; then a slider.
     h.state_mut().set(Some(1), "perspective", Some(toml::Value::String("auto".into())));
     h.state_mut().changed(Some(0));

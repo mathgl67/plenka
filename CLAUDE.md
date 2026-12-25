@@ -150,6 +150,24 @@ Five crates (Cargo workspace):
   `Proxy::picture`; `Proxy::frame_turned`, `Proxy::cut`, `Proxy::sample`
   take the angle. `Known` and the proxy stay straight: an angle is a
   `RECROP` key in the GUI.
+- **`perspective`:** `--perspective V,H[,F]` and `--stretch`: a camera's
+  rotation (`K R K⁻¹`), then the angle, then the stretch, in one resampling
+  (`Warp`, `cut`: Catmull-Rom held to its 4 neighbors, by squares of 64 px).
+  In the scan's axes, before mirror and turns. A turn alone (`is_turn`) stays
+  `crop::cut_turned`, bit for bit. What is seen stays in the middle
+  (`Warp::onto`); `fit` shrinks the picture until no corner is outside, and
+  moves an automatic one (`largest`: a small linear program), never one set by
+  hand. `of_lines`: the lines drawn → tilts, angle, focal length. Models and
+  lines adapted from LightCraft (MIT, notice in the file); darktable's code is
+  GPL-3: ideas only.
+- **`upright`:** `--perspective auto` (`find`): straight edges on the scan
+  reduced to 1024 px, within the borders found on the frame alone; their
+  meeting points; `trusted` and `auto` hold back (`Refused` says why; 15° at
+  most, `MOST_TILT`). The frame's up is not known: either family may be put
+  right. In `plenka-roll`, found by `load_straight`, kept in
+  `Known`/`Measured::upright`, given to `warp_of(a, found)`; it adds to
+  `--angle`. The analysis is made on the frame `flattened` (without
+  perspective nor stretch): tones and `--rotate auto` do not depend on it.
 - **`negative`:** conversion in density space.
   - A `Collector` gathers film base and samples over all frames of a
     roll.
@@ -682,6 +700,13 @@ a library (the GUI is to use it too).
   settings, over them in the Negative view: ratio list of film
   formats and `RATIOS`, custom W:H, for the roll or this frame, Turn, Angle,
   Level, Guide, Reset crop, which drops the angle too).
+  Its **Perspective** section (`perspective_rows`): sliders as the picture is
+  shown (`tilts_shown`, `stretch_shown`; the file has the scan's axes), Auto
+  and Verticals (`put_upright`, on the preview, written as numbers), Lines (P,
+  `edit_lines`, a place of its own in the keymap, `LINES`: Delete is theirs,
+  not the frames'). They are kept in the frame's `perspective-lines`
+  (`PERSPECTIVE_LINES`, not a flag, never read by the rendering). The image is
+  bent on the screen by a mesh (`Bend`, `paint_bent`).
   The pictures' background (`views::Backdrop`: middle gray, sRGB 119, by
   default; black, white; F9, the top bar's squares; remembered): a mat
   around the pictures only, the rest is the theme's: `canvas`'s `mat`
@@ -783,7 +808,8 @@ a library (the GUI is to use it too).
   wgpu to `target/plenka-gui-shots/{en,fr}/*.png`, without a compositor. It uses
   the roll in `PLENKA_GUI_ROLL`, else a synthetic one:
   `PLENKA_GUI_ROLL=dir cargo test --release -p plenka-gui shots -- --ignored`.
-  Look at these PNGs after a change to the interface.
+  `perspective_shot` (ignored) makes the guide's picture of the perspective
+  (`book/PHOTOS.md`). Look at these PNGs after a change to the interface.
 - **Sliders** go through `slider()` (`SliderClamping::Edits`). egui's
   default rounds a value to the step when it is drawn, which counts as a
   change and would write a setting nobody set.

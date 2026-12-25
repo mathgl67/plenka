@@ -38,7 +38,7 @@ En colonne à gauche de l'image, chacun avec sa touche :
 
 | | |
 |---|---|
-| **Recadrer** (<kbd>C</kbd>) | [recadrer à des proportions, tourner, mettre de niveau](crop.md#recadrer-à-des-proportions) |
+| **Recadrer** (<kbd>C</kbd>) | [recadrer à des proportions, tourner, mettre de niveau](crop.md#recadrer-à-des-proportions), [redresser un bâtiment](crop.md#redresser-un-bâtiment) |
 | **Masques** (<kbd>M</kbd>) | [éclaircir ou assombrir une partie de l'image](masks.md) |
 | **Retoucher** (<kbd>S</kbd>) | [couvrir une poussière, un poil ou une rayure à la main](retouch.md) |
 | **Anneau** (<kbd>G</kbd>) | la vue parmi des variantes de sa [couleur](color.md#une-dominante--lanneau) ou de son [ton](tone.md#à-lœil--lanneau) |

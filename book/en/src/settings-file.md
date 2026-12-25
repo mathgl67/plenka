@@ -43,10 +43,14 @@ A frame may set how it is rendered: `exposure`, `shoulder`, `preserve-hue`,
 `vignette`, `vignette-size`, `zone` (its [masks](masks.md)),
 `retouch` (its [strokes](retouch.md)),
 `grain`, `color-noise`, `deblur`, the `sharpen` options, `crop`, `picture`,
-`ratio`, `angle`, `deskew`, `rotate`, `mirror`, the `ice` and `dust` options,
+`ratio`, `angle`, `perspective`, `stretch`, `deskew`, `rotate`, `mirror`, the `ice` and `dust` options,
 `signature` (one of [`signatures.toml`](signatures-file.md), or `none`). The
 rest (the roll's analysis, the outputs) is the roll's, and so are
 `frame-size` and `film`.
+
+`perspective-lines`, a frame's too, keeps the [lines drawn](crop.md#straighten-a-building)
+to be taken up again: the conversion only reads `perspective`, `stretch` and
+`angle`.
 
 `export` names the roll's [recipes](exporting.md#recipes). `format`,
 `resize`, `extra`, `color-space`, `output-depth`, `compression` and

@@ -34,7 +34,7 @@ In a column left of the picture, each with its key:
 
 | | |
 |---|---|
-| **Crop picture** (<kbd>C</kbd>) | [crop to a ratio, turn, level](crop.md#crop-to-a-ratio) |
+| **Crop picture** (<kbd>C</kbd>) | [crop to a ratio, turn, level](crop.md#crop-to-a-ratio), [straighten a building](crop.md#straighten-a-building) |
 | **Masks** (<kbd>M</kbd>) | [make a part of the picture lighter or darker](masks.md) |
 | **Retouch** (<kbd>S</kbd>) | [cover dust, a hair or a scratch by hand](retouch.md) |
 | **Ring** (<kbd>G</kbd>) | the frame among variants of its [color](color.md#a-cast-the-ring) or its [tone](tone.md#by-eye-the-ring) |

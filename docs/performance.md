@@ -535,5 +535,9 @@ Three planes of 24 Mpx (synthetic noise; same processor, AVX2; median of
   are vectorized (`divpd` on `ymm`), the sums are on 128 bits at any level:
   SSE2 is about a quarter slower on one core (366 to 466 ms), a tenth on 20
   threads at 0°, up to a third at 2°.
+- **`--perspective auto`:** 81 ms to find the lines on a B&W scan of
+  28 Mpx, the reduction to 1024 pixels included; the interface's Auto, on the
+  800 pixels preview, 68 ms, borders included. No trigonometry per pixel: a
+  gradient's angle is kept doubled, as a cosine and a sine.
 - **No test per pixel inside:** the run of a row whose neighbors are all in
   the scan is worked out for the row; only the rest is held to the edges.

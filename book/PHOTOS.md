@@ -13,6 +13,7 @@ adding one.
 | Pictures | From (`captures/film/`) |
 |---|---|
 | screenshots, `negative-positive` | `2026-12-13_portra-160nc-135`: 02, 06, 03 and 08, copied as 01 to 04 |
+| `perspective` | the 6x6's 01, 04, 08 and 10, copied as 01 to 04 |
 | `help-menu` | the same roll and shots, cropped to 980 x 480 at the top left |
 | `scan` | `2026-12-14-bw_6x6/preview-10.tiff` |
 | `infrared` | the Portra's 02, a detail of the sky: `--no-ice`, `-ir.tiff`, cleaned |
@@ -56,6 +57,22 @@ number = "2026-014"
 location = "Biarritz"
 format = "135"
 film = "Kodak Portra 160NC"
+```
+
+The perspective's has a test and a roll of its own (`PLENKA_GUI_PERSPECTIVE=…
+cargo test --release -p plenka-gui perspective_shot -- --ignored`), whose
+`plenka.toml` is:
+
+```toml
+frame-size = "6x6"
+mirror = true
+
+[frames.1]
+clarity = 0.25
+contrast = 0.4
+exposure = 0.793
+perspective-lines = "50.88,19.09,51.77,38.47;8.1,25.93,6.7,42"
+rotate = "0"
 ```
 
 The test changes the copy: put both files back, and remove its `.plenka/`,

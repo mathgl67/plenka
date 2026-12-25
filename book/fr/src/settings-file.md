@@ -44,10 +44,14 @@ Une vue peut régler son rendu : `exposure`, `shoulder`, `preserve-hue`,
 `vignette`, `vignette-size`, `zone` (ses [masques](masks.md)),
 `retouch` (ses [retouches](retouch.md)),
 `grain`, `color-noise`, `deblur`, les options `sharpen`, `crop`, `picture`,
-`ratio`, `angle`, `deskew`, `rotate`, `mirror`, les options `ice` et `dust`,
+`ratio`, `angle`, `perspective`, `stretch`, `deskew`, `rotate`, `mirror`, les options `ice` et `dust`,
 `signature` (une de [`signatures.toml`](signatures-file.md), ou `none`). Le reste
 (l'analyse du rouleau, les sorties) appartient au rouleau, comme
 `frame-size` et `film`.
+
+`perspective-lines`, aussi propre à une vue, garde les
+[lignes tracées](crop.md#redresser-un-bâtiment) pour les reprendre : la
+conversion ne lit que `perspective`, `stretch` et `angle`.
 
 `export` nomme les [recettes](exporting.md#recettes) du rouleau. `format`,
 `resize`, `extra`, `color-space`, `output-depth`, `compression` et

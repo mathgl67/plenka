@@ -29,7 +29,8 @@ step, how to do each thing, and every option.
 - Removes dust and scratches: Digital ICE (infrared) on color film, a dust
   filter on black and white.
 - Converts color and black and white negatives, and slides, with one
-  rendering for the whole roll; straightens, crops and turns each frame.
+  rendering for the whole roll; straightens, crops and turns each frame, and
+  can put leaning walls upright.
 - Lets you adjust the roll and each frame: exposure, curve, color, crop,
   sharpness, grain. The raw scans are never changed.
 - Writes TIFF, JPEG or linear DNG, with ICC profiles and the roll's

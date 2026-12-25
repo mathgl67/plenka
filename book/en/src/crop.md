@@ -90,6 +90,49 @@ roll can have one too); **Reset crop** takes it back with the picture.
 ![The picture turned](images/crop-turned.webp)
 *A leaning horizon made level by turning the picture 3.6°, the golden spiral over it: the outline shrinks to stay within the picture.*
 
+## Straighten a building
+
+A camera pointed up makes walls lean towards each other; from the side, a
+front gets smaller to one end. In the **Perspective** section of the crop's
+panel (<kbd>C</kbd>), these lines are made parallel again, as if the camera
+had been held straight:
+
+- **Auto** goes by the straight lines of the picture, upright and level;
+  with a horizon alone, it levels the picture.
+- **Verticals** puts the upright lines right, those alone, however strong
+  the correction. Take it for a front seen from the side: Auto does not know
+  which way is up, and may straighten its level lines.
+- **Lines** (<kbd>P</kbd>): draw up to four lines along what should be
+  upright or level, the edges of a wall or a window. One alone is made
+  straight; two of a kind are made parallel; two of each also tell the
+  lens's focal length. Drag an end to correct a line; click a line, then
+  <kbd>Delete</kbd>, to remove it. <kbd>Escape</kbd> puts the tool down.
+- **Vertical** and **Horizontal**, in degrees, to adjust the result or do
+  it all by eye.
+- **Stretch** makes the picture taller, or wider: a strong correction may
+  leave it out of proportion.
+
+![Lines drawn on a church](images/perspective.webp)
+*Two lines drawn, on the edge of the tower and on a window: both are upright now, and so is the church. Darkened, what the correction loses.*
+
+The more a picture is corrected, the more is cut from its corners. The
+outline moves as well as shrinks to keep the most of it; one you set by hand
+stays about its center.
+
+When Auto does nothing, the panel says why: too few straight lines, lines
+that lean different ways (trees, people), or a correction over 15°, which
+would cut too much to be made without being asked: try **Verticals**, or
+**Lines**.
+
+All of it is this frame's own, and **Reset perspective** takes it back with
+its lines, and the angle they (or Auto) gave. It applies to DNG files too, as the crop
+does.
+
+For a whole roll, `perspective = "auto"` in `plenka.toml`, or
+`--perspective auto` at the command line, looks at each frame by itself. It
+is off by default: look at the pictures after it. The options are in
+[Convert](converting.md#geometry).
+
 ## See where the automatic crop fell
 
 **Negative** (<kbd>N</kbd>) shows the negative as scanned and straightened,

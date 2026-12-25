@@ -166,22 +166,6 @@ fn shots() {
     h.state_mut().view.crop.overlay = crate::app::crop::Overlay::Spiral;
     settle(&mut h);
     shot(&mut h, "crop-turned");
-    // Its perspective, by two lines.
-    h.state_mut().set_angle(i, 0.0);
-    h.state_mut().take_lines(true);
-    settle(&mut h);
-    for (a, b) in [((0.2, 0.85), (0.25, 0.15)), ((0.8, 0.85), (0.74, 0.15))] {
-        let r = h.state().view.crop.on_screen.expect("drawn");
-        drag(&mut h, r.lerp_inside(egui::vec2(a.0, a.1)), r.lerp_inside(egui::vec2(b.0, b.1)));
-        settle(&mut h);
-    }
-    shot(&mut h, "crop-lines");
-    let n = h.state().frames[i].number;
-    for k in ["perspective", "perspective-lines"] {
-        h.state_mut().set(Some(n), k, None);
-    }
-    h.state_mut().take_lines(false);
-    h.state_mut().setting_changed("perspective", Some(i));
     h.state_mut().set_angle(i, 0.0);
     h.state_mut().view.crop.overlay = crate::app::crop::Overlay::Thirds;
     h.state_mut().selected = Some(1);
@@ -395,4 +379,35 @@ fn shots() {
     shot(&mut h, "first-start");
     h.state_mut().recent = vec![recent.clone(), recent.parent().expect("a folder").to_path_buf()];
     shot(&mut h, "start");
+}
+
+/// The guide's picture of the perspective: frame 1 of the roll in
+/// `PLENKA_GUI_PERSPECTIVE` (written to: give a copy), put right by the
+/// `perspective-lines` its plenka.toml gives, to
+/// `target/plenka-gui-shots/{en,fr}/perspective.png`.
+#[test]
+#[ignore]
+fn perspective_shot() {
+    use crate::i18n::{set, Lang};
+    let Some(dir) = std::env::var_os("PLENKA_GUI_PERSPECTIVE").map(PathBuf::from) else { return };
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/plenka-gui-shots");
+    let mut h = harness(dir, true);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.state_mut().open_view();
+    settle(&mut h);
+    h.key_press(egui::Key::C);
+    h.run_steps(2);
+    h.state_mut().take_lines(true);
+    let lines = h.state().lines_of(0);
+    h.state_mut().set_lines(0, &lines);
+    settle(&mut h);
+    h.remove_cursor();
+    for (lang, folder) in [(Lang::En, "en"), (Lang::Fr, "fr")] {
+        std::fs::create_dir_all(out.join(folder)).unwrap();
+        set(lang);
+        h.run_steps(3);
+        h.render().expect("rendered").save(out.join(folder).join("perspective.png")).unwrap();
+    }
+    set(Lang::En);
 }

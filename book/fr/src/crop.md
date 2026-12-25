@@ -102,6 +102,50 @@ l'image.
 ![L'image tournée](images/crop-turned.webp)
 *Un horizon penché mis de niveau en tournant l'image de 3,6°, la spirale d'or par-dessus : le contour rétrécit pour rester dans l'image.*
 
+## Redresser un bâtiment
+
+Un appareil pointé vers le haut fait pencher les murs l'un vers l'autre ; de
+côté, une façade rapetisse vers un bout. Dans la section **Perspective** du
+panneau de recadrage (<kbd>C</kbd>), ces lignes redeviennent parallèles,
+comme si l'appareil avait été tenu droit :
+
+- **Auto** se fie aux lignes droites de l'image, verticales et
+  horizontales ; avec un horizon seul, il met l'image de niveau.
+- **Verticales** redresse les verticales, elles seules, même si la
+  correction est forte. À prendre pour une façade vue de côté : Auto ne sait
+  pas où est le haut, et peut redresser ses horizontales.
+- **Lignes** (<kbd>P</kbd>) : tracez jusqu'à quatre lignes le long de ce qui
+  devrait être vertical ou horizontal, les arêtes d'un mur ou d'une fenêtre.
+  Une seule est redressée ; deux de même direction sont rendues parallèles ;
+  deux de chaque donnent aussi la focale de l'objectif. Faites glisser une
+  extrémité pour corriger une ligne ; cliquez une ligne, puis
+  <kbd>Suppr</kbd>, pour l'enlever. <kbd>Échap</kbd> pose l'outil.
+- **Verticale** et **Horizontale**, en degrés, pour ajuster le résultat ou
+  tout faire à l'œil.
+- **Étirement** rend l'image plus haute, ou plus large : une forte
+  correction peut fausser ses proportions.
+
+![Des lignes tracées sur une église](images/perspective.webp)
+*Deux lignes tracées, sur l'arête de la tour et sur une fenêtre : elles sont maintenant verticales, et l'église aussi. Assombri, ce que la correction perd.*
+
+Plus une image est corrigée, plus ses coins sont coupés. Le contour se
+déplace autant qu'il rétrécit pour en garder le plus possible ; celui que
+vous avez réglé à la main garde son centre.
+
+Quand Auto ne fait rien, le panneau dit pourquoi : trop peu de lignes
+droites, des lignes qui penchent dans des sens différents (des arbres, des
+gens), ou une correction de plus de 15°, qui couperait trop pour être faite
+sans qu'on le demande : essayez **Verticales**, ou **Lignes**.
+
+Tout cela est propre à la vue, et **Réinitialiser la perspective** le retire
+avec ses lignes, et l'angle qu'elles (ou Auto) ont donné. Les fichiers DNG y ont droit
+aussi, comme au recadrage.
+
+Pour un rouleau entier, `perspective = "auto"` dans `plenka.toml`, ou
+`--perspective auto` en ligne de commande, regarde chaque vue séparément.
+C'est désactivé par défaut : regardez les images ensuite. Les options sont
+dans [Convertir](converting.md#géométrie).
+
 ## Voir où est tombé le recadrage automatique
 
 **Négatif** (<kbd>N</kbd>) montre le négatif tel que numérisé et redressé,

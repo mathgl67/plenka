@@ -84,7 +84,8 @@ Dans un outil :
 | <kbd>O</kbd> | recadrage : le repère suivant (tiers, nombre d'or, spirale, diagonales, grille, aucun), <kbd>Maj</kbd>+<kbd>O</kbd> tourne la spirale ; masques : celui choisi en rouge ; retouche : les contours |
 | <kbd>[</kbd> <kbd>]</kbd>, <kbd>Maj</kbd>+molette | un pinceau ou un trait plus petit, plus grand |
 | <kbd>X</kbd> | retouche : une autre source |
-| <kbd>Suppr</kbd> | supprimer le masque ou la retouche choisis |
+| <kbd>P</kbd> | recadrage : [les lignes de la perspective](crop.md#redresser-un-bâtiment), tracées le long de ce qui devrait être vertical ou horizontal |
+| <kbd>Suppr</kbd> | supprimer le masque, la retouche ou la ligne choisis |
 | <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | masques : les copier, les coller sur les vues sélectionnées |
 | glisser hors du contour | recadrage : tourner l'image ; avec <kbd>Maj</kbd>, par demi-degrés |
 | <kbd>Ctrl</kbd>+glisser | recadrage : tracer une ligne qui devrait être horizontale ou verticale, l'image est tournée pour qu'elle le soit ; avec un pinceau : gommer |
