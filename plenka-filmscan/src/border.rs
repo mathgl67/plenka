@@ -21,10 +21,13 @@ pub const LINE: RangeInclusive<f32> = 0.0..=10.0;
 pub const GAP: RangeInclusive<f32> = 0.0..=50.0;
 
 /// The longest ratio, long side over short.
-const MOST_RATIO: f32 = 10.0;
+pub const MOST_RATIO: f32 = 10.0;
+
+/// A mat's paper.
+pub const OFF_WHITE: [u8; 3] = [245, 241, 230];
 
 /// The colors that have a name (sRGB); the gray is the middle one.
-pub const COLORS: [(&str, [u8; 3]); 4] = [("white", [255; 3]), ("black", [0; 3]), ("gray", [119; 3]), ("off-white", [245, 241, 230])];
+pub const COLORS: [(&str, [u8; 3]); 4] = [("white", [255; 3]), ("black", [0; 3]), ("gray", [119; 3]), ("off-white", OFF_WHITE)];
 
 /// The border's text for none.
 pub const NONE: &str = "none";
@@ -91,15 +94,22 @@ fn parse_color(s: &str) -> Result<[u8; 3], String> {
         .ok_or_else(|| format!("border: {s:?}: a color is {} or #rrggbb", COLORS.map(|c| c.0).join(", ")))
 }
 
+/// Whether a file may be of this ratio; a hair past the longest is the
+/// rounding's.
+fn ratio_does((w, h): (f32, f32)) -> bool {
+    w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0 && w.max(h) / w.min(h) <= MOST_RATIO * 1.0001
+}
+
+fn ratio_refused(s: &str) -> String {
+    format!("border: ratio is free, or the file's W:H such as 4:5 ({MOST_RATIO}:1 at most), not {s:?}")
+}
+
 fn parse_ratio(s: &str) -> Result<Option<(f32, f32)>, String> {
     if s.eq_ignore_ascii_case("free") {
         return Ok(None);
     }
     let sides = s.split_once(':').and_then(|(w, h)| Some((w.trim().parse::<f32>().ok()?, h.trim().parse::<f32>().ok()?)));
-    match sides {
-        Some((w, h)) if w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0 && w.max(h) / w.min(h) <= MOST_RATIO => Ok(Some((w, h))),
-        _ => Err(format!("border: ratio is free, or the file's W:H such as 4:5 ({MOST_RATIO}:1 at most), not {s:?}")),
-    }
+    sides.filter(|&r| ratio_does(r)).map(Some).ok_or_else(|| ratio_refused(s))
 }
 
 impl Border {
@@ -134,7 +144,7 @@ impl Border {
         Ok(b)
     }
 
-    /// What does not do.
+    /// What does not do: whatever passes is read back by [`Border::parse`].
     pub fn check(&self) -> Result<(), String> {
         for (what, v, range) in [("width", self.width, WIDTH), ("bottom", self.bottom, BOTTOM), ("line", self.line, LINE), ("gap", self.gap, GAP)] {
             if !range.contains(&v) {
@@ -143,6 +153,9 @@ impl Border {
         }
         if self.line > 0.0 && self.width > 0.0 && self.gap + self.line > self.width + 1e-4 {
             return Err(format!("border: the line ({} from the picture, {} thick) goes past the border, {} wide", self.gap, self.line, self.width));
+        }
+        if let Some((w, h)) = self.ratio.filter(|&r| !ratio_does(r)) {
+            return Err(ratio_refused(&format!("{w}:{h}")));
         }
         Ok(())
     }
@@ -369,6 +382,12 @@ mod tests {
         ] {
             let e = Border::parse(s).unwrap_err();
             assert!(e.contains(why), "{s}: {e}");
+        }
+        assert_eq!(border("5,ratio=free").ratio, None);
+        // Set otherwise than from a text: held to the same.
+        for (ratio, does) in [((1.0, 10.0), true), ((11.3, 1.13), true), ((1.0, 16.0), false), ((0.0, 1.0), false), ((f32::NAN, 1.0), false)] {
+            let b = Border { width: 5.0, ratio: Some(ratio), ..Border::default() };
+            assert_eq!((b.check().is_ok(), Border::parse(&b.text()).is_ok()), (does, does), "{ratio:?}");
         }
     }
 

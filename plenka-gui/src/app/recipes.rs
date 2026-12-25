@@ -111,7 +111,7 @@ impl App {
                     let mut lines = vec![in_short(r)];
                     let by_default = edited.default.contains(&r.name).then(|| tr!("exported by default").to_string());
                     let signed = r.signature.as_ref().map(|s| tr!("signed by {}", s));
-                    let bordered = r.border.as_ref().filter(|b| !b.is_none()).map(|_| tr!("with a border").to_string());
+                    let bordered = r.bordered().map(|_| tr!("with a border").to_string());
                     let more: Vec<String> = by_default.into_iter().chain(signed).chain(bordered).collect();
                     if !more.is_empty() {
                         lines.push(more.join(", "));

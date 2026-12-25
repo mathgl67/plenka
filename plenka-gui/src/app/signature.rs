@@ -34,6 +34,10 @@ pub(super) struct Signing {
     pub(super) recipe: Option<String>,
     /// The files last read, for these places.
     assets: Option<FilesRead>,
+    /// Where the frame view's was last drawn: on the picture, or its band
+    /// of the border.
+    #[cfg(test)]
+    pub(super) drawn_at: Option<egui::Rect>,
     /// The layers last drawn: the frame view's, the window's.
     layers: [Option<(String, Option<Layer>)>; 2],
     /// Those of the list's cards, by the signature's name.
@@ -148,7 +152,7 @@ impl App {
     /// them: a signature, a border.
     fn dressing_recipes(&self) -> Vec<&Recipe> {
         let Ok(res) = &self.resolved else { return Vec::new() };
-        self.recipes.chosen(&res.roll.export).unwrap_or_default().into_iter().filter(|r| r.signature.is_some() || r.border.as_ref().is_some_and(|b| !b.is_none())).collect()
+        self.recipes.chosen(&res.roll.export).unwrap_or_default().into_iter().filter(|r| r.signature.is_some() || r.bordered().is_some()).collect()
     }
 
     /// The signature an export will lay over frame `i`, by the recipe the
@@ -236,6 +240,10 @@ impl App {
             None => (self.signature_layer(painter.ctx(), of, i, s, layer_size(full, img.width() * ppp), None)?, img),
         };
         let some = layer.is_some();
+        #[cfg(test)]
+        if matches!(of, Of::View) {
+            self.signing.drawn_at = some.then_some(at);
+        }
         paint(painter, at, layer);
         Ok(some)
     }

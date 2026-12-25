@@ -365,10 +365,9 @@ fn a_border_set_then_seen_then_exported() {
     h.state_mut().view.look.zoom.scale = Some(2.0 * plain.width() / 100.0);
     h.state_mut().view.look.zoom.center = h.state().view.inset.to_pos2();
     h.run_steps(3);
-    let near = at(&h);
     h.state_mut().view.look.zoom.center += egui::vec2(80.0, 60.0);
     h.run_steps(3);
-    let near = if at(&h) == near { near } else { at(&h) };
+    let near = at(&h);
     h.get(By::new().role(Role::Button).label("As exported")).click();
     h.run_steps(3);
     assert!((at(&h).min - near.min).length() < 1.0, "{near:?} {:?}", at(&h));
@@ -377,6 +376,121 @@ fn a_border_set_then_seen_then_exported() {
     h.run_steps(6);
     pick(&mut h, "Style", "none");
     assert!(border(&h).is_none());
+}
+
+/// Whatever the border's sliders and its ratio are set to, in any order, the
+/// recipe does, is saved, and is read back the same.
+#[test]
+fn a_border_s_controls_never_spoil_the_recipes() {
+    let d = synthetic_roll("border-sliders", 1);
+    let conf = plenka_roll::testutil::tmp_dir("gui-border-sliders");
+    let path = conf.join("recipes.toml");
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1500.0, 1500.0));
+    h.state_mut().recipes_window.path = Some(path.clone());
+    settle(&mut h);
+    let start = plenka_filmscan::border::Border { ratio: Some((1.0, 1.0)), ..plenka_filmscan::border::Border::parse("5").unwrap() };
+    h.state_mut().recipes.list[0].border = Some(start);
+    h.state_mut().recipes_window.open = true;
+    h.run_steps(6);
+    let set = |h: &mut Harness<'_, App>, name: &str, v: f64| {
+        h.get(By::new().role(Role::Slider).label(name)).set_value_accesskit(v);
+        h.run_steps(3);
+        let a = h.state();
+        assert_eq!(a.recipes_window.error, None, "{name} {v}");
+        // A gap without its line is not written.
+        let mut want = a.recipes.clone();
+        want.list[0].border.as_mut().filter(|b| b.line == 0.0).into_iter().for_each(|b| b.gap = 0.0);
+        assert_eq!(plenka_roll::recipes::Recipes::load(&path).unwrap(), want, "{name} {v}");
+        a.recipes.list[0].border.clone().unwrap()
+    };
+    // The line held in the border; the border kept as wide as the line.
+    let b = set(&mut h, "Line", 10.0);
+    assert_eq!((b.width, b.line), (5.0, 5.0));
+    assert_eq!(set(&mut h, "Line", 0.5).line, 0.5);
+    assert_eq!(set(&mut h, "Gap", 50.0).gap, 4.5);
+    assert_eq!(set(&mut h, "Width", 3.0).width, 5.0);
+    assert_eq!(set(&mut h, "Width", 1.0).width, 0.0);
+    // Without a border, as far as the widest one could hold.
+    set(&mut h, "Gap", 50.0);
+    let b = set(&mut h, "Line", 10.0);
+    assert_eq!((b.line, b.gap), (10.0, 40.0));
+    assert_eq!(set(&mut h, "Width", 40.0).width, 50.0);
+    // A gap left from a line taken away does not hold the next one back.
+    set(&mut h, "Line", 0.0);
+    set(&mut h, "Width", 2.0);
+    let b = set(&mut h, "Line", 1.0);
+    assert_eq!((b.line, b.gap), (1.0, 1.0));
+    assert_eq!(set(&mut h, "More below", 100.0).bottom, 100.0);
+    // The ratio's sides: the other follows past 10:1.
+    for (k, want) in [(0, (100.0, 10.0)), (1, (100.0, 100.0))] {
+        h.get_all(By::new().role(Role::SpinButton).label("Ratio")).nth(k).unwrap().set_value_accesskit(100.0);
+        h.run_steps(3);
+        assert_eq!(h.state().recipes_window.error, None);
+        assert_eq!(h.state().recipes.list[0].border.as_ref().unwrap().ratio, Some(want));
+        assert_eq!(plenka_roll::recipes::Recipes::load(&path).unwrap(), h.state().recipes);
+    }
+}
+
+/// The tools on a picture shown in its border: a mask, a stroke and the
+/// pipette fall on the same place of the photograph as without it.
+#[test]
+fn the_tools_in_a_border() {
+    let d = synthetic_roll("border-tools", 1);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1500.0, 1100.0));
+    settle(&mut h);
+    let mut recipes = h.state().recipes.clone();
+    // Not centered: more below.
+    recipes.list[0].border = Some(plenka_filmscan::border::Border::parse("8,bottom=30").unwrap());
+    h.state_mut().recipes_changed(recipes);
+    h.state_mut().select(0);
+    h.state_mut().open_view();
+    settle(&mut h);
+    let used = |h: &mut Harness<'_, App>| {
+        let img = h.state().view.on_screen_at.unwrap();
+        let at = |x: f32, y: f32| img.min + egui::vec2(x, y) * img.size();
+        h.key_press(egui::Key::M);
+        h.run_steps(2);
+        h.get_by_label("Circle").click();
+        h.run_steps(2);
+        drag(h, at(0.3, 0.4), at(0.4, 0.5));
+        h.key_press(egui::Key::S);
+        h.run_steps(2);
+        settle(h);
+        drag(h, at(0.6, 0.3), at(0.7, 0.3));
+        h.key_press(egui::Key::Escape);
+        h.run_steps(2);
+        h.state_mut().leave_tools();
+        settle(h);
+        h.state_mut().start_pick(0, Some(1));
+        h.run_steps(2);
+        // In a step: a slow press is not a click.
+        h.event(egui::Event::PointerMoved(at(0.2, 0.6)));
+        h.run_steps(1);
+        for pressed in [true, false] {
+            h.event(egui::Event::PointerButton { pos: at(0.2, 0.6), button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
+        }
+        h.run_steps(2);
+        assert!(h.state().view.picking.is_none(), "picked");
+        let own = h.state().settings.frames[&1].clone();
+        let text = |k: &str| own[k].as_array().unwrap()[0].as_str().unwrap().to_string();
+        let circle = plenka_filmscan::zone::Zone::parse(&text("zone")).unwrap();
+        let stroke = plenka_filmscan::retouch::Stamp::parse(&text("retouch")).unwrap();
+        let black: Vec<f32> = own["black-point"].as_str().unwrap().split(',').map(|v| v.parse().unwrap()).collect();
+        let plenka_filmscan::zone::Shape::Circle { center, .. } = circle.shape else { panic!("{circle:?}") };
+        h.state_mut().settings.frames.clear();
+        h.state_mut().resolve();
+        h.state_mut().setting_changed_in("zone", work::Which::All);
+        settle(h);
+        (center, stroke.points[0], black, img)
+    };
+    let (center, stroke, black, plain) = used(&mut h);
+    h.get(By::new().role(Role::Button).label("As exported")).click();
+    settle(&mut h);
+    let (center_in, stroke_in, black_in, framed) = used(&mut h);
+    assert!(framed.width() < 0.95 * plain.width(), "the border is shown: {plain:?} {framed:?}");
+    let near = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).hypot(a.1 - b.1) < 0.1;
+    assert!(near(center, center_in) && near(stroke, stroke_in), "{center:?} {center_in:?} {stroke:?} {stroke_in:?}");
+    assert!(black.iter().zip(&black_in).all(|(a, b)| (a - b).abs() < 0.02), "{black:?} {black_in:?}");
 }
 
 /// A signature laid in the border: set in its window, dragged above or
@@ -417,6 +531,14 @@ fn a_caption_in_the_border() {
     h.get(By::new().role(Role::Button).label("As exported")).click();
     h.run_steps(4);
     assert!(h.state().shows_signature());
+    // Under the photograph; on it once the border goes.
+    let under = |h: &Harness<'_, App>| (h.state().signing.drawn_at.unwrap(), h.state().view.on_screen_at.unwrap());
+    let (at, img) = under(&h);
+    assert!(at.top() >= img.bottom() && at.height() > 5.0 && (at.center().x - img.center().x).abs() < 1.0, "{at:?} {img:?}");
+    h.state_mut().recipes.list[0].border = None;
+    h.run_steps(4);
+    let (at, img) = under(&h);
+    assert_eq!(at, img);
 }
 
 /// A signature made in its window, given to a recipe, seen in the frame

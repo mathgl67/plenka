@@ -15,21 +15,21 @@ use plenka_roll::recipes::Recipe;
 use plenka_roll::settings::OutFormat;
 use plenka_roll::signatures::{self, Signature};
 
+const WHITE: [u8; 3] = [255; 3];
+const BLACK: [u8; 3] = [0; 3];
+const PLAIN: Border = Border { width: 3.0, color: WHITE, bottom: 0.0, line: 0.0, line_color: BLACK, gap: 0.0, ratio: None, turn: true };
+/// The one wide enough below for a caption.
+const INSTANT: Border = Border { width: 6.0, bottom: 14.0, ..PLAIN };
+
 /// The borders offered to start from.
-const PRESETS: [(&str, Border); 6] = {
-    const WHITE: [u8; 3] = [255; 3];
-    const BLACK: [u8; 3] = [0; 3];
-    const OFF_WHITE: [u8; 3] = [245, 241, 230];
-    const PLAIN: Border = Border { width: 3.0, color: WHITE, bottom: 0.0, line: 0.0, line_color: BLACK, gap: 0.0, ratio: None, turn: true };
-    [
-        ("Thin white", PLAIN),
-        ("Black, white line", Border { width: 5.0, color: BLACK, line: 0.3, line_color: WHITE, gap: 1.5, ..PLAIN }),
-        ("White, black line", Border { width: 5.0, line: 0.3, gap: 1.5, ..PLAIN }),
-        ("Mat", Border { width: 14.0, color: OFF_WHITE, bottom: 4.0, line: 0.2, gap: 1.0, ..PLAIN }),
-        ("Instant print", Border { width: 6.0, bottom: 14.0, ..PLAIN }),
-        ("White square", Border { width: 4.0, ratio: Some((1.0, 1.0)), ..PLAIN }),
-    ]
-};
+const PRESETS: [(&str, Border); 6] = [
+    ("Thin white", PLAIN),
+    ("Black, white line", Border { width: 5.0, color: BLACK, line: 0.3, line_color: WHITE, gap: 1.5, ..PLAIN }),
+    ("White, black line", Border { width: 5.0, line: 0.3, gap: 1.5, ..PLAIN }),
+    ("Mat", Border { width: 14.0, color: border::OFF_WHITE, bottom: 4.0, line: 0.2, gap: 1.0, ..PLAIN }),
+    ("Instant print", INSTANT),
+    ("White square", Border { width: 4.0, ratio: Some((1.0, 1.0)), ..PLAIN }),
+];
 
 /// The ratios offered.
 const RATIOS: [(f32, f32); 5] = [(1.0, 1.0), (4.0, 5.0), (5.0, 7.0), (3.0, 2.0), (16.0, 9.0)];
@@ -46,16 +46,22 @@ fn tidy(v: f32) -> f32 {
 }
 
 /// The width asked, the line kept inside: none at all, or all the line
-/// needs.
+/// needs, where a border can be that wide.
 fn width_for(asked: f32, line: f32, gap: f32) -> f32 {
     let least = tidy(line + gap);
     if line == 0.0 || asked >= least {
         asked
-    } else if asked < least / 2.0 {
+    } else if asked < least / 2.0 || least > *border::WIDTH.end() {
         0.0
     } else {
-        least.min(*border::WIDTH.end())
+        least
     }
+}
+
+/// The ratio's side that was not set, brought near enough the one that was:
+/// no longer than [`border::MOST_RATIO`].
+fn side_for(set: f32, other: f32) -> f32 {
+    other.clamp(set / border::MOST_RATIO, set * border::MOST_RATIO)
 }
 
 /// A color's row: those that have a name, or any.
@@ -115,13 +121,15 @@ pub(super) fn rows(ui: &mut egui::Ui, of: &mut Option<Border>) {
     }
     color_row(ui, "border-color", tr!("Border color"), &mut b.color);
     length(ui, tr!("More below"), tr!("Added at the bottom, as on an instant print or a mat"), &mut b.bottom, *border::BOTTOM.end());
-    // The line stays in the border, when there is one.
-    let room = |other: f32, most: f32| if b.width > 0.0 { tidy(b.width - other).clamp(0.0, most) } else { most };
-    let (line_most, gap_most) = (room(b.gap, *border::LINE.end()), room(b.line, *border::GAP.end()));
-    length(ui, tr!("Line"), tr!("A thin line around the picture; 0: none"), &mut b.line, line_most);
+    // The line stays in the border, or in the widest there is; its gap,
+    // hidden without a line, gives way to it.
+    let room = if b.width > 0.0 { b.width } else { *border::WIDTH.end() };
+    if length(ui, tr!("Line"), tr!("A thin line around the picture; 0: none"), &mut b.line, room.min(*border::LINE.end())) {
+        b.gap = b.gap.min(tidy(room - b.line));
+    }
     if b.line > 0.0 {
         color_row(ui, "border-line-color", tr!("Line color"), &mut b.line_color);
-        length(ui, tr!("Gap"), tr!("Between the picture and the line; 0: against it"), &mut b.gap, gap_most);
+        length(ui, tr!("Gap"), tr!("Between the picture and the line; 0: against it"), &mut b.gap, tidy(room - b.line).max(0.0));
     }
     let label = ui.label(tr!("Ratio"));
     ui.horizontal(|ui| {
@@ -139,8 +147,13 @@ pub(super) fn rows(ui: &mut egui::Ui, of: &mut Option<Border>) {
             .labelled_by(label.id)
             .on_hover_text(tr!("The file's width and height: border is added to reach it, the picture is never cut"));
         if let Some((w, h)) = &mut b.ratio {
-            for v in [w, h] {
-                ui.add(egui::DragValue::new(v).range(1.0..=100.0).speed(0.05).max_decimals(2)).labelled_by(label.id);
+            // Taken once typed: 16 is not 1 on the way.
+            let mut side = |v: &mut f32| ui.add(egui::DragValue::new(v).range(1.0..=100.0).speed(0.05).max_decimals(2).update_while_editing(false)).labelled_by(label.id).changed();
+            if side(w) {
+                *h = side_for(*w, *h);
+            }
+            if side(h) {
+                *w = side_for(*h, *w);
             }
         }
     });
@@ -205,7 +218,7 @@ impl App {
     /// recipe that signs with it and has room, else a wide white one.
     pub(super) fn border_for(&self, s: &Signature) -> Border {
         let of = self.recipes.list.iter().filter(|r| r.signature.as_ref() == Some(&s.name)).filter_map(|r| r.border.as_ref());
-        of.into_iter().find(|b| signatures::in_band(s, &b.layout(3000, 2000, None)).is_some()).cloned().unwrap_or(PRESETS[4].1.clone())
+        of.into_iter().find(|b| signatures::in_band(s, &b.layout(3000, 2000, None)).is_some()).cloned().unwrap_or(INSTANT)
     }
 
     /// Whether frame `i` is black and white.
@@ -217,7 +230,7 @@ impl App {
     /// `size` pixels, when asked.
     pub(super) fn border_shown(&self, i: usize, size: egui::Vec2) -> Option<Dress> {
         let alone = self.view.look.scan || self.view.cropping || self.view.ring.open;
-        let b = self.recipe_shown().filter(|_| self.signing.on && !alone)?.border.as_ref().filter(|b| !b.is_none())?;
+        let b = self.recipe_shown().filter(|_| self.signing.on && !alone)?.bordered()?;
         Some(Dress::new(b, size, self.in_gray(i)))
     }
 
@@ -299,5 +312,8 @@ mod tests {
             let b = Border { width: width_for(w, 0.3, 1.5), line: 0.3, gap: 1.5, ..Border::default() };
             b.check().unwrap();
         }
+        // More than a border can hold: none.
+        assert_eq!(width_for(40.0, 10.0, 45.0), 0.0);
+        assert_eq!([(16.0, 1.0), (1.0, 16.0), (4.0, 5.0)].map(|(a, b)| side_for(a, b)), [1.6, 10.0, 5.0]);
     }
 }

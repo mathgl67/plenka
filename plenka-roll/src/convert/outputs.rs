@@ -49,7 +49,7 @@ impl Output {
 
     /// The positive at `path` as `recipe` makes it, signed by `signature`.
     pub fn of_recipe(path: PathBuf, recipe: &Recipe, signature: Option<Signature>) -> Output {
-        Output { path, format: recipe.format, size: recipe.size, quality: recipe.quality, bits: recipe.bits, space: recipe.color_space, compression: recipe.compression, signature, border: recipe.border.clone().filter(|b| !b.is_none()) }
+        Output { path, format: recipe.format, size: recipe.size, quality: recipe.quality, bits: recipe.bits, space: recipe.color_space, compression: recipe.compression, signature, border: recipe.bordered().cloned() }
     }
 }
 

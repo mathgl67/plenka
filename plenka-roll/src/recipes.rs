@@ -52,6 +52,11 @@ impl Recipe {
         Recipe { name: name.into(), folder: name.into(), format, size: None, quality: 92, bits: 16, color_space: ColorSpaceArg::Srgb, compression: Compression::Lossless, file_name: None, signature: None, border: None }
     }
 
+    /// Its border, when it draws something.
+    pub fn bordered(&self) -> Option<&Border> {
+        self.border.as_ref().filter(|b| !b.is_none())
+    }
+
     /// What does not do: told with `place`, where it was read.
     pub fn check(&self) -> Result<()> {
         let name = &self.name;
@@ -103,7 +108,7 @@ impl Recipe {
         };
         let size = self.size.map_or_else(|| "full size".to_string(), |s| format!("{s} px"));
         let signed = self.signature.as_ref().map_or_else(String::new, |s| format!(", signature {s}"));
-        let border = self.border.as_ref().filter(|b| !b.is_none()).map_or_else(String::new, |b| format!(", border {}", b.text()));
+        let border = self.bordered().map_or_else(String::new, |b| format!(", border {}", b.text()));
         format!("{format}, {size}, {}{plain}{signed}{border}", space_name(self.color_space))
     }
 }
@@ -230,7 +235,7 @@ impl Recipes {
             if let Some(s) = &r.signature {
                 t["signature"] = toml_edit::value(s);
             }
-            if let Some(b) = r.border.as_ref().filter(|b| !b.is_none()) {
+            if let Some(b) = r.bordered() {
                 t["border"] = toml_edit::value(border_table(b));
             }
             doc.insert(&r.name, toml_edit::Item::Table(t));
