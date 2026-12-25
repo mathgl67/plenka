@@ -233,7 +233,7 @@ fn shots() {
     shot(&mut h, "recipes");
     // One with a border, then around the frame.
     let border = h.state().recipes.list[0].border.clone();
-    h.state_mut().recipes.list[0].border = Some(plenka_filmscan::border::Border::parse("5,color=black,line=0.3,line-color=white,gap=1.5").unwrap());
+    h.state_mut().recipes.list[0].border = Some(plenka_filmscan::border::Border::parse("8,color=black,line=0.4,line-color=white").unwrap());
     h.run_steps(3);
     shot(&mut h, "recipes-border");
     h.state_mut().recipes_window.open = false;

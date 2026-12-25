@@ -108,8 +108,9 @@ A recipe can put a border around its positives, when they are exported: the
 scans and the frames' settings never change, nor do DNG files.
 
 1. In the **Export** tab, **Recipes…**: choose the recipe, then a **Style**
-   under **Border** (thin white, black with a white line, mat, instant
-   print…).
+   under **Border** (thin white, a line around the picture, mat, instant
+   print…). **White, black line** is that of the prints that show the edge of
+   the negative: against the picture, on white paper.
 2. Set it further if you like: the photograph on the right follows.
 3. In the frame view, the **As exported** button shows it around the
    photograph.

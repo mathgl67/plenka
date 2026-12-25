@@ -112,8 +112,10 @@ Une recette peut mettre une bordure autour de ses positifs, à l'export : les
 scans et les réglages des vues ne changent jamais, ni les fichiers DNG.
 
 1. Dans l'onglet **Export**, **Recettes…** : choisissez la recette, puis un
-   **Style** sous **Bordure** (blanc fin, noir à filet blanc, passe-partout,
-   photo instantanée…).
+   **Style** sous **Bordure** (blanc fin, un filet autour de l'image,
+   passe-partout, photo instantanée…). **Blanc, filet noir** est celui des
+   tirages qui montrent le bord du négatif : contre l'image, sur le papier
+   blanc.
 2. Réglez-la plus finement si vous voulez : la photographie de droite suit.
 3. Dans la vue d'une image, le bouton **À l'export** la montre autour de la
    photographie.

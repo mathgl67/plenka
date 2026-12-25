@@ -24,8 +24,10 @@ const INSTANT: Border = Border { width: 6.0, bottom: 14.0, ..PLAIN };
 /// The borders offered to start from.
 const PRESETS: [(&str, Border); 6] = [
     ("Thin white", PLAIN),
-    ("Black, white line", Border { width: 5.0, color: BLACK, line: 0.3, line_color: WHITE, gap: 1.5, ..PLAIN }),
-    ("White, black line", Border { width: 5.0, line: 0.3, gap: 1.5, ..PLAIN }),
+    ("Black, white line", Border { width: 8.0, color: BLACK, line: 0.4, line_color: WHITE, ..PLAIN }),
+    // The clear edge of the negative, printed black around a whole frame:
+    // against the picture.
+    ("White, black line", Border { width: 8.0, line: 0.7, ..PLAIN }),
     ("Mat", Border { width: 14.0, color: border::OFF_WHITE, bottom: 4.0, line: 0.2, gap: 1.0, ..PLAIN }),
     ("Instant print", INSTANT),
     ("White square", Border { width: 4.0, ratio: Some((1.0, 1.0)), ..PLAIN }),
