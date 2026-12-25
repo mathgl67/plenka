@@ -19,6 +19,7 @@ use crate::keymap::{hint, keys_of, Act};
 use crate::rects::{canvas, zoom_label, Editor, Placed};
 use crate::work::Orient;
 use eframe::egui;
+use plenka_filmscan::perspective::Warp;
 use plenka_roll::settings::{self, AreaMm, Ratio};
 
 /// The smallest picture set by hand, mm.
@@ -95,15 +96,16 @@ pub(super) fn level_angle(a: egui::Pos2, b: egui::Pos2) -> f64 {
 }
 
 /// `r` (mm, in an image of `size` mm) shrunk about its center, its
-/// proportions kept, until it lies within `region` turned by `degrees`
+/// proportions kept, until it lies within `region` straightened by `warp`
 /// about the image's center (as the conversion cuts it,
 /// [`plenka_roll::convert::cut_rect`]).
-pub(super) fn fit_turned(r: AreaMm, region: AreaMm, size: (f64, f64), degrees: f64) -> AreaMm {
-    if degrees == 0.0 {
+pub(super) fn fit_turned(r: AreaMm, region: AreaMm, size: (f64, f64), warp: impl Into<Warp>) -> AreaMm {
+    let warp = warp.into();
+    if warp.is_none() {
         return r;
     }
     let edges = |a: AreaMm| [a.0, a.1, a.0 + a.2, a.1 + a.3];
-    let k = plenka_filmscan::crop::turned_fit_scale(edges(r), edges(region), (size.0 / 2.0, size.1 / 2.0), degrees).max(0.01);
+    let k = warp.fit_scale(edges(r), edges(region), (size.0 / 2.0, size.1 / 2.0), size.0.max(size.1) / 2.0).max(0.01);
     let (w, h) = (r.2 * k, r.3 * k);
     (r.0 + (r.2 - w) / 2.0, r.1 + (r.3 - h) / 2.0, w, h)
 }
@@ -425,6 +427,8 @@ pub(super) struct CropState {
     pub(super) angle: f64,
     roll_angle: f64,
     mirror: bool,
+    /// What straightens it besides its angle.
+    warp: Warp,
 }
 
 impl CropState {
@@ -440,7 +444,7 @@ impl CropState {
         let straight = self.straight?;
         let whole = (0.0, 0.0, self.scan.0, self.scan.1);
         let degrees = if self.mirror { -angle } else { angle };
-        Some(fit_turned(straight, if self.by_hand { whole } else { straight }, self.scan, degrees))
+        Some(fit_turned(straight, if self.by_hand { whole } else { straight }, self.scan, Warp { degrees, ..self.warp }))
     }
 }
 
@@ -457,12 +461,12 @@ impl App {
         let area = |r: Option<plenka_filmscan::frames::Rect>| r.map_or((0.0, 0.0, scan.0, scan.1), |r| (mm(r.x), mm(r.y), mm(r.width), mm(r.height)));
         let (picture, straight) = match (&self.work.analysis, &f.measured) {
             (Some(an), Some(m)) => {
-                let flat = settings::ConvertArgs { angle: 0.0, ..fa.clone() };
+                let flat = settings::ConvertArgs { angle: 0.0, perspective: Default::default(), stretch: 0.0, ..fa.clone() };
                 (Some(area(proxy.picture(fa, an, m))), Some(area(proxy.picture(&flat, an, m))))
             }
             _ => (None, None),
         };
-        Some(CropState { picture, straight, scan, ratio: fa.ratio.value(), by_hand: fa.picture.is_some(), angle: fa.angle, roll_angle: res.roll.angle, mirror: fa.mirror })
+        Some(CropState { picture, straight, scan, ratio: fa.ratio.value(), by_hand: fa.picture.is_some(), angle: fa.angle, roll_angle: res.roll.angle, mirror: fa.mirror, warp: plenka_roll::convert::warp_of(fa) })
     }
 
     /// Frame `i`'s angle set to `angle` (the positive's, degrees): its own,

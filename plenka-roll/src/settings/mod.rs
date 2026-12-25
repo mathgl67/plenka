@@ -366,6 +366,22 @@ pub struct ConvertArgs {
     /// until no corner shows what is outside it (set by hand: the scan)
     #[arg(long, hide_short_help = true, default_value_t = 0.0, value_name = "DEGREES", value_parser = parse_angle, allow_hyphen_values = true, help_heading = "Geometry")]
     pub angle: f64,
+    /// Put converging lines right: V,H[,F], in degrees
+    ///
+    /// Put converging lines right, as if the camera had been held level: V,
+    /// degrees it pointed up (a building's sides that meet above; negative:
+    /// down), H, degrees it pointed right, each -45 to 45, and F, its focal
+    /// length, 12 to 400 mm for a picture 36 mm long (27 without it: it
+    /// changes the proportions). Up and right on the scan, before --rotate
+    /// and --mirror; about the scan's center, before --angle. The picture is
+    /// shrunk as with --angle. none leaves it
+    #[arg(long, default_value = "none", value_name = "V,H[,F]", value_parser = parse_perspective, allow_hyphen_values = true, help_heading = "Geometry")]
+    pub perspective: Perspective,
+    /// Stretch the picture, after --perspective and --angle: percent added
+    /// to its height on the scan over its width, -50 to 100 (a strong
+    /// correction may leave it too tall or too wide)
+    #[arg(long, hide_short_help = true, default_value_t = 0.0, value_name = "PERCENT", value_parser = parse_stretch, allow_hyphen_values = true, help_heading = "Geometry")]
+    pub stretch: f64,
     /// Straighten a frame scanned askew: auto measures the picture's edges
     /// and turns the frame back (up to 3 degrees), before the crop; none
     /// leaves it
@@ -887,6 +903,26 @@ impl Ratio {
         match self {
             Ratio::Free => None,
             Ratio::Fixed { value, .. } => Some(*value),
+        }
+    }
+}
+
+/// `--perspective`: the camera's tilt, taken out.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub enum Perspective {
+    /// The picture as it is.
+    #[default]
+    None,
+    /// Degrees up and right on the scan; the focal length, if given.
+    Tilt { vertical: f64, horizontal: f64, focal: Option<f64> },
+}
+
+impl Perspective {
+    /// What the correction takes.
+    pub fn tilt(&self) -> Option<plenka_filmscan::perspective::Tilt> {
+        match *self {
+            Perspective::None => None,
+            Perspective::Tilt { vertical, horizontal, focal } => Some(plenka_filmscan::perspective::Tilt { vertical, horizontal, focal: focal.unwrap_or(plenka_filmscan::perspective::FOCAL) }),
         }
     }
 }

@@ -635,21 +635,21 @@ fn view_render(r: ViewRequest, kept: &mut KeptFrames, asked: &Mutex<Asked>, fron
         let picture = if r.whole { None } else { proxy.picture(&fa, &r.roll, &r.item.measured) };
         // The whole scan (cropping) unturned: the view turns it as it is
         // dragged, at once.
-        let degrees = if r.whole { 0.0 } else { convert::scan_angle(&fa) };
+        let warp = if r.whole { Default::default() } else { convert::warp_of(&fa) };
         let rotation = r.roll.rotations[r.k];
         // The steps' source: the size rendered, the picture cut, the
         // strokes laid.
         let source = {
             use std::hash::{Hash, Hasher};
             let mut h = std::collections::hash_map::DefaultHasher::new();
-            (proxy.long_edge(), format!("{picture:?} {:?}", fa.retouch), degrees.to_bits()).hash(&mut h);
+            (proxy.long_edge(), format!("{picture:?} {:?} {warp:?}", fa.retouch)).hash(&mut h);
             h.finish()
         };
         let orient = Orient::new(fa.mirror, rotation);
         let span = Span::new(proxy, picture, orient);
         if let (None, false, Some(seen)) = (r.edge, r.whole, r.seen) {
             // Full size: only the tiles around what is seen.
-            let frame = proxy.frame_retouched(picture, degrees, &fa.retouch, &report)?;
+            let frame = proxy.frame_retouched(picture, warp, &fa.retouch, &report)?;
             let (fw, fh) = (frame.img.width as usize, frame.img.height as usize);
             let (ow, oh) = if rotation % 180 == 90 { (fh, fw) } else { (fw, fh) };
             let parts = tiles_seen(ow, oh, seen, &r.have);
@@ -658,7 +658,7 @@ fn view_render(r: ViewRequest, kept: &mut KeptFrames, asked: &Mutex<Asked>, fron
             let tiles = parts.iter().zip(&rendered).map(|(p, planes)| Ok(([p.x, p.y], egui::ColorImage::new([p.width, p.height], rgb_of(planes)?)))).collect::<anyhow::Result<_>>()?;
             return Ok(Detail { width: ow, height: oh, orient, span, levels: vec![tiles], partial: true });
         }
-        let out = convert::render_cached(proxy.frame_retouched(picture, degrees, &fa.retouch, &report)?, (stages, source), &convert::Rendering { an: &an, rotation, need: convert::Need::DISPLAY, a: &fa, number }, &report)?;
+        let out = convert::render_cached(proxy.frame_retouched(picture, warp, &fa.retouch, &report)?, (stages, source), &convert::Rendering { an: &an, rotation, need: convert::Need::DISPLAY, a: &fa, number }, &report)?;
         let (w, h) = (out.width, out.height);
         Ok(Detail::new(rgb(out)?, w, h, (orient, span), PROXY_EDGE))
     })();

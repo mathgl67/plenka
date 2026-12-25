@@ -235,6 +235,8 @@ fn own_text(key: &str, value: &toml::Value) -> String {
         "retouch" => tr!("Retouch"),
         "picture" => return tr!("crop by hand").to_string(),
         "signature" => tr!("Signature"),
+        "perspective" => tr!("Perspective"),
+        "stretch" => tr!("Stretch"),
         _ => control.map_or(key, |c| crate::i18n::t(c.label)),
     };
     // "Exposure" in a list is "exposure".
@@ -304,11 +306,11 @@ pub(super) fn weak(ui: &mut egui::Ui) {
 }
 
 /// Settings the frames' measurement depends on: they are measured again.
-pub(super) const REMEASURE: &[&str] = &["crop", "deskew", "ice-width", "ice-threshold", "black", FILM, "ratio", "picture", "angle"];
+pub(super) const REMEASURE: &[&str] = &["crop", "deskew", "ice-width", "ice-threshold", "black", FILM, "ratio", "picture", "angle", "perspective", "stretch"];
 
 /// The [`REMEASURE`] keys that change only where the picture is cut: the
 /// frames are measured again without searching their lean and borders.
-pub(super) const RECROP: &[&str] = &["crop", "ratio", "picture", "angle"];
+pub(super) const RECROP: &[&str] = &["crop", "ratio", "picture", "angle", "perspective", "stretch"];
 
 /// The key of a text being typed: the roll's (`frame` None) or a frame's.
 pub(super) fn text_key(frame: Option<u32>, key: &str) -> String {
@@ -1431,7 +1433,7 @@ mod tests {
             };
             plenka_roll::settings_file::SettingsFile::parse(&text, "t").unwrap_or_else(|e| panic!("{}: {e:#}", c.key));
         }
-        // The picture is drawn, not typed.
-        assert!(REMEASURE.iter().filter(|k| **k != "picture").all(|k| CONTROLS.iter().any(|c| c.key == *k)));
+        // Set in the crop tool, not here.
+        assert!(REMEASURE.iter().filter(|k| !["picture", "perspective", "stretch"].contains(k)).all(|k| CONTROLS.iter().any(|c| c.key == *k)));
     }
 }

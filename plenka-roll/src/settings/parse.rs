@@ -4,7 +4,7 @@
 //! The settings' value parsers (clap's `value_parser`, also used by
 //! `plenka.toml`), and `shell_quote` for the commands written back.
 
-use super::{AreaMm, BaseArg, ExposureArg, Extra, FirstArg, OutFormat, PointArg, Ratio, Rotate, RotateEntry};
+use super::{AreaMm, BaseArg, ExposureArg, Extra, FirstArg, OutFormat, Perspective, PointArg, Ratio, Rotate, RotateEntry};
 
 /// `s` as one shell word: unchanged when it is plain, else single-quoted.
 pub fn shell_quote(s: &str) -> String {
@@ -135,6 +135,26 @@ pub fn finite_f64(s: &str) -> std::result::Result<f64, String> {
 /// `--angle`: degrees, -45 to 45 (beyond, `--rotate`'s quarter turns).
 pub fn parse_angle(s: &str) -> std::result::Result<f64, String> {
     checked(s, |v| (-45.0..=45.0).contains(&v), "must be degrees from -45 to 45 (beyond, use --rotate)")
+}
+
+/// `--perspective`: none, or V,H[,F].
+pub fn parse_perspective(s: &str) -> std::result::Result<Perspective, String> {
+    use plenka_filmscan::perspective::{FOCALS, MAX_TILT};
+    if s.trim().eq_ignore_ascii_case("none") {
+        return Ok(Perspective::None);
+    }
+    let parts: Vec<&str> = s.split(',').collect();
+    let tilt = |s: &str| checked(s, |v: f64| v.abs() <= MAX_TILT, "each tilt must be degrees from -45 to 45");
+    match parts[..] {
+        [v, h] => Ok(Perspective::Tilt { vertical: tilt(v)?, horizontal: tilt(h)?, focal: None }),
+        [v, h, f] => Ok(Perspective::Tilt { vertical: tilt(v)?, horizontal: tilt(h)?, focal: Some(checked(f, |v: f64| FOCALS.contains(&v), "the focal length must be 12 to 400 mm")?) }),
+        _ => Err("expected none, or V,H or V,H,F: degrees up, degrees right, focal length in mm".into()),
+    }
+}
+
+/// `--stretch`: percent.
+pub fn parse_stretch(s: &str) -> std::result::Result<f64, String> {
+    checked(s, |v| plenka_filmscan::perspective::STRETCH.contains(&v), "must be a percentage from -50 to 100")
 }
 
 pub fn non_negative_f32(s: &str) -> std::result::Result<f32, String> {

@@ -16,6 +16,7 @@
 //! - [`tone`]: local tone, large bright and dark areas towards grey.
 //! - [`grain`]: grain and color noise reduction on the positive.
 //! - [`overlay`]: a mark (signature, watermark) laid over the positive.
+//! - [`perspective`]: converging lines put right, by one bicubic resampling.
 //! - [`resize`]: reduced outputs, Lanczos on linear values.
 //! - [`sharpen`]: unsharp mask on the positive's luminance.
 //! - [`deblur`]: the scanner's blur undone (Richardson-Lucy) on the scan.
@@ -43,6 +44,7 @@ pub mod dust;
 pub mod negative;
 pub mod orient;
 pub mod overlay;
+pub mod perspective;
 pub mod resize;
 pub mod retouch;
 pub mod sharpen;

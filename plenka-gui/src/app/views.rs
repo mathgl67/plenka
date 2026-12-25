@@ -1066,7 +1066,7 @@ impl App {
         let (sx, sy) = (2.0 * at.0 - 1.0, 2.0 * at.1 - 1.0);
         let px = m[0][0] as f32 * sx + m[1][0] as f32 * sy;
         let py = m[0][1] as f32 * sx + m[1][1] as f32 * sy;
-        let t = proxy.sample(proxy.picture(&fa, &roll, &measured), plenka_roll::convert::scan_angle(&fa), ((px + 1.0) / 2.0, (py + 1.0) / 2.0), PICK_MM);
+        let t = proxy.sample(proxy.picture(&fa, &roll, &measured), plenka_roll::convert::warp_of(&fa), ((px + 1.0) / 2.0, (py + 1.0) / 2.0), PICK_MM);
         let an = roll.of_frame(self.item_of(i));
         let black = fa.black.unwrap_or([0.0; 3]);
         let d: Vec<f32> = t.iter().enumerate().map(|(c, &v)| an.density_of(c, v, if t.len() == 3 { black[c] } else { 0.0 })).collect();

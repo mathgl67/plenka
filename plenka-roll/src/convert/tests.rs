@@ -907,6 +907,58 @@ fn an_angle_turns_the_picture_and_shrinks_it() {
     assert!(crate::testcli::Convert::try_parse_from(["plenka", "in.tiff", "-o", "o.tiff", "--angle", "-12.5"]).is_ok());
 }
 
+/// Two posts that lean towards each other, put upright: in the export, the
+/// preview, and the DNG's planes; the pipette reads what is shown.
+#[test]
+fn a_perspective_is_put_right() {
+    use plenka_filmscan::perspective::{Tilt, Warp};
+    let d = tmp_dir("perspective");
+    let (w, h) = (360, 240);
+    // As a camera pointed 12 degrees up sees two upright posts.
+    let back = Warp { tilt: Some(Tilt { vertical: 12.0, horizontal: 0.0, focal: 27.0 }), ..Warp::default() }.back((179.5, 119.5), 180.0);
+    let ends = |x: f64| (back.apply(x, 30.0), back.apply(x, 210.0));
+    let posts = [ends(110.0), ends(250.0)];
+    let on = |x: u32, y: u32| posts.iter().any(|(a, b)| (a.0 + (y as f64 - a.1) * (b.0 - a.0) / (b.1 - a.1) - x as f64).abs() < 2.5);
+    save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, if on(x, y) { 0.8 } else { 0.0 })), &d.join("a.tiff"));
+    let f = RollFrame { input: d.join("a.tiff"), ir: None, outputs: Output::of_args(&d.join("a-pos.tiff"), &ConvertArgs::default()), mask: None, args: None };
+    // The brightest column of the left half of a row.
+    let post = |p: &[f32], w: usize, y: usize| (0..w / 2).max_by(|&a, &b| p[y * w + a].total_cmp(&p[y * w + b])).unwrap() as f64;
+    let lean = |p: &[f32], w: usize, h: usize| (post(p, w, h - 8) - post(p, w, 8)).abs() / h as f64;
+    for (flags, straight) in [(&[][..], false), (&["--perspective", "12,0"], true), (&["--perspective", "12,0,27", "--stretch", "20", "--mirror"], true)] {
+        let a = args(flags);
+        let (m, proxy) = measure_with_proxy(&f, &a, 360, None, &Stderr).unwrap();
+        let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
+        let frame = load_frame(&f, &a, None, None, roll.picture(&m), &Stderr).unwrap();
+        let at = proxy.picture(&a, &roll, &m);
+        assert_eq!(at.map_or((w as usize, h as usize), |r| (r.width, r.height)), (frame.img.width as usize, frame.img.height as usize), "{flags:?}");
+        // At the scan's size, the preview is the frame loaded.
+        assert!(proxy.cut(&a, &roll, &m).planes == frame.planes, "{flags:?}");
+        let (fw, place, planes) = (frame.img.width as usize, frame.place, frame.planes.clone());
+        let out = render(frame, &Rendering { an: roll.of_frame(0), rotation: 0, need: Need { display: true, linear: true }, a: &a, number: 1 }, &Stderr).unwrap();
+        let k = lean(&out.planes.as_ref().unwrap()[1], out.width, out.height);
+        assert_eq!(k < 0.012, straight, "{flags:?}: {k}");
+        // The pipette reads the pixel seen there; so does a mask's place.
+        let (px, py) = (fw / 3, planes[0].len() / fw / 4);
+        let t = proxy.sample(at, warp_of(&a), ((px as f32 + 0.5) / fw as f32, (py as f32 + 0.5) / (planes[0].len() / fw) as f32), 0.001);
+        assert!((t[1] - planes[1][py * fw + px]).abs() < 0.05, "{flags:?}: {} {}", t[1], planes[1][py * fw + px]);
+        let (x, y) = place.at(px as f64 + 0.5, py as f64 + 0.5);
+        let mm = 25.4 / proxy.whole().resolution as f64;
+        let (sx, sy) = warp_of(&a).back((w as f64 / 2.0, h as f64 / 2.0), w as f64 / 2.0).apply((at.map_or(0, |r| r.x) + px) as f64 + 0.5, (at.map_or(0, |r| r.y) + py) as f64 + 0.5);
+        assert!((x - sx * mm).abs() < 1e-6 && (y - sy * mm).abs() < 1e-6, "{flags:?}");
+    }
+    use clap::Parser;
+    let read = |s: &str| crate::testcli::Convert::try_parse_from(["plenka", "in.tiff", "-o", "o.tiff", "--perspective", s]).map(|c| c.convert.perspective);
+    use crate::settings::Perspective;
+    assert_eq!(read("-4.5, 2").unwrap(), Perspective::Tilt { vertical: -4.5, horizontal: 2.0, focal: None });
+    assert_eq!(read("none").unwrap(), Perspective::None);
+    for wrong in ["4", "50,0", "1,2,5", "1,2,3,4", "a,b", "nan,1", ""] {
+        assert!(read(wrong).is_err(), "{wrong}");
+    }
+    for wrong in ["-60", "101", "inf"] {
+        assert!(crate::testcli::Convert::try_parse_from(["plenka", "in.tiff", "-o", "o.tiff", "--stretch", wrong]).is_err());
+    }
+}
+
 #[test]
 fn a_ratio_cuts_the_picture_about_its_center() {
     let d = tmp_dir("ratio");

@@ -512,3 +512,28 @@ and new code taken in turn):
 Exposure (but a brush's), clarity and the edges followed are the same to
 the last bit as before; the rest is within 1.3e-5 of a scale of 1 in linear
 light.
+
+## Perspective (`--perspective`), 2026-12-25
+
+Three planes of 24 Mpx (synthetic noise; same processor, AVX2; median of
+5), tilted by 5° and 3° and turned by `--angle`, ms:
+
+| Angle | by rows, one core | by squares, one core | by rows, 20 threads | by squares, 20 threads |
+|---|---:|---:|---:|---:|
+| 0° | 387 | 366 | 62 | 67 |
+| 2° | 376 | 368 | 67 | 102 |
+| 10° | 471 | 393 | 280 | 132 |
+| 30° | 620 | 452 | 374 | 147 |
+| 45° | 690 | 490 | 415 | 152 |
+
+- **Squares of 64 pixels:** a row of a picture turned crosses many rows of
+  the scan. They cost a little at small angles, on all threads.
+- **One place for three planes:** the bicubic, 16 pixels read, takes about
+  half the time on one core of the turn's bilinear, 4 pixels read (12 Mpx:
+  174 ms against 342), which works its places out again for each plane.
+- **No gathers:** a pixel's 16 neighbors are four runs of four. The places
+  are vectorized (`divpd` on `ymm`), the sums are on 128 bits at any level:
+  SSE2 is about a quarter slower on one core (366 to 466 ms), a tenth on 20
+  threads at 0°, up to a third at 2°.
+- **No test per pixel inside:** the run of a row whose neighbors are all in
+  the scan is worked out for the row; only the rest is held to the edges.

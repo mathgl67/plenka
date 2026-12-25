@@ -238,7 +238,7 @@ impl App {
 
     /// The next stroke's width, mm, on a picture shown as `shown`.
     fn stroke_size(&self, shown: &Shown) -> f32 {
-        let (w, h) = (shown.size.0 * shown.place.dx.0.hypot(shown.place.dx.1), shown.size.1 * shown.place.dy.0.hypot(shown.place.dy.1));
+        let (w, h) = shown.size_mm();
         self.view.retouch.size.unwrap_or((w.min(h) * FIRST) as f32).clamp(*SIZE.start(), *SIZE.end())
     }
 

@@ -47,7 +47,7 @@ fn kernel_speed() {
 #[test]
 fn the_measures_run() {
     let rows = measure(96, 64, 1);
-    assert_eq!(rows.len(), 14);
+    assert_eq!(rows.len(), 16);
     assert!(rows.iter().all(|(_, ms)| ms.is_finite() && *ms >= 0.0));
 }
 
@@ -82,7 +82,10 @@ fn measure(w: usize, h: usize, runs: usize) -> Vec<(&'static str, f64)> {
     // Changed in place: a copy would be most of the time.
     let work = std::cell::RefCell::new(planes.clone());
     type Row<'a> = (&'static str, Box<dyn Fn() + 'a>);
-    let rows: [Row; 14] = [
+    let whole = crate::frames::Rect { x: 0, y: 0, width: w, height: h };
+    let tilt = Some(crate::perspective::Tilt { vertical: 10.0, horizontal: 3.0, focal: crate::perspective::FOCAL });
+    let warp = |tilt| crate::perspective::Warp { degrees: 2.0, tilt, stretch: 0.0 };
+    let rows: [Row; 16] = [
         ("box mean, r = 2", Box::new(|| drop(crate::filter::box_mean(&a, w, h, 2)))),
         ("box mean, r = 40", Box::new(|| drop(crate::filter::box_mean(&a, w, h, 40)))),
         ("min, r = 2", Box::new(|| drop(crate::filter::minmax2d(a.clone(), w, h, 2, false)))),
@@ -97,6 +100,8 @@ fn measure(w: usize, h: usize, runs: usize) -> Vec<(&'static str, f64)> {
         ("ice defect mask", Box::new(|| drop(crate::ice::defect_mask(&a, &b, w, h, 2400.0, &Default::default())))),
         ("vignette, 3 planes", Box::new(|| crate::tone::vignette(&mut work.borrow_mut(), w, h, -1.0, 0.4))),
         ("vignette, by powf", Box::new(|| vignette_powf(&mut work.borrow_mut(), w, h, -1.0, 0.4))),
+        ("turn 2 deg, 3 planes", Box::new(|| drop(crate::perspective::cut(&planes, w, h, whole, &warp(None))))),
+        ("perspective, 3 planes", Box::new(|| drop(crate::perspective::cut(&planes, w, h, whole, &warp(tilt))))),
     ];
     rows.iter().map(|(name, f)| (*name, time(f.as_ref(), runs))).collect()
 }

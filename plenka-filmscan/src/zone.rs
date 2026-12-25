@@ -42,6 +42,7 @@
 //! > SOFTWARE.
 
 use crate::frames::Rect;
+use crate::perspective::{Homography, Warp};
 use crate::simd::{self, versions, Level};
 use crate::stop::{Stop, Stopped};
 use crate::tone::{exp2, linear_srgb, luminance, oklab_with, ClarityMap};
@@ -367,13 +368,14 @@ impl Fit {
     /// scan, not the positive: no setting moves the mask. `film`, the whole
     /// scan's long edge in mm: a crop does not move it either.
     pub fn until(zone: &Zone, planes: &[Vec<f32>], w: usize, h: usize, place: &Place, film: f64, stop: Stop) -> Result<Fit, Stopped> {
-        let long = film / place.dx.0.hypot(place.dx.1);
+        let long = film / place.pixel_mm(w as f64 / 2.0, h as f64 / 2.0).0;
         let by = ((long / FIT_EDGE as f64).ceil() as usize).max(1);
         let small: Vec<(Vec<f32>, usize, usize)> = planes.iter().map(|p| crate::tone::reduce(p, w, h, by)).collect();
         stop.check()?;
         let (rw, rh) = (w.div_ceil(by), h.div_ceil(by));
         let k = by as f64;
-        let place = Place { origin: place.origin, dx: (place.dx.0 * k, place.dx.1 * k), dy: (place.dy.0 * k, place.dy.1 * k) };
+        let by_k = |v: (f64, f64)| (v.0 * k, v.1 * k);
+        let place = Place { origin: place.origin, dx: by_k(place.dx), dy: by_k(place.dy), tilt: by_k(place.tilt) };
         // The layers' densities, one like the other.
         let n = small.len().max(1) as f32;
         let guide: Vec<f32> = (0..rw * rh).into_par_iter().map(|i| small.iter().map(|p| p.0[i].max(1e-4).log10()).sum::<f32>() / n).collect();
@@ -557,46 +559,100 @@ pub fn simplified(points: &[(f64, f64)], within: f64) -> Vec<(f64, f64)> {
 }
 
 /// Where the pixels of a picture are on the scan, in mm: the center of
-/// pixel (x, y) is at `origin` + (x + 0.5) `dx` + (y + 0.5) `dy`.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// pixel (x, y) is at `origin` + (x + 0.5) `dx` + (y + 0.5) `dy`, divided by
+/// 1 + (x + 0.5) `tilt.0` + (y + 0.5) `tilt.1`: 0 but on a picture whose
+/// perspective was corrected ([`crate::perspective`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Place {
     pub origin: (f64, f64),
     pub dx: (f64, f64),
     pub dy: (f64, f64),
+    pub tilt: (f64, f64),
 }
 
 impl Place {
     /// A whole scan of `full` pixels at `dpi`, reduced to `size` pixels.
     pub fn of_scan(full: (usize, usize), dpi: f64, size: (usize, usize)) -> Place {
         let step = |full: usize, n: usize| full as f64 / n.max(1) as f64 * 25.4 / dpi.max(1.0);
-        Place { origin: (0.0, 0.0), dx: (step(full.0, size.0), 0.0), dy: (0.0, step(full.1, size.1)) }
+        Place { dx: (step(full.0, size.0), 0.0), dy: (0.0, step(full.1, size.1)), ..Place::default() }
     }
 
-    /// The rectangle at (`x`, `y`) of this picture, `size` pixels, turned by
-    /// `degrees` about its center, as [`crate::crop::cut_turned`] cuts it.
-    pub fn cut(&self, size: (usize, usize), (x, y): (usize, usize), degrees: f64) -> Place {
-        let (s, c) = degrees.to_radians().sin_cos();
+    /// The rectangle at (`x`, `y`) of this picture, `size` pixels,
+    /// straightened by `warp` about its center, as [`crate::perspective::cut`]
+    /// cuts it.
+    pub fn cut(&self, size: (usize, usize), (x, y): (usize, usize), warp: impl Into<Warp>) -> Place {
+        let warp = warp.into();
+        if !warp.is_turn() {
+            let back = warp.back((size.0 as f64 / 2.0, size.1 as f64 / 2.0), size.0.max(size.1) as f64 / 2.0);
+            let (x, y) = (x as f64, y as f64);
+            return self.through(&back.after(&Homography([1.0, 0.0, x, 0.0, 1.0, y, 0.0, 0.0, 1.0])));
+        }
+        let (s, c) = warp.degrees.to_radians().sin_cos();
         let (mx, my) = (size.0 as f64 / 2.0, size.1 as f64 / 2.0);
         // From pixels cut to pixels of this picture, then to mm.
         let from = |px: f64, py: f64| self.at(mx + c * (px - mx) + s * (py - my), my - s * (px - mx) + c * (py - my));
         let (x, y) = (x as f64, y as f64);
         let (o, a, b) = (from(x, y), from(x + 1.0, y), from(x, y + 1.0));
-        Place { origin: o, dx: (a.0 - o.0, a.1 - o.1), dy: (b.0 - o.0, b.1 - o.1) }
+        Place { origin: o, dx: (a.0 - o.0, a.1 - o.1), dy: (b.0 - o.0, b.1 - o.1), tilt: (0.0, 0.0) }
     }
 
     /// The place in mm of a point in pixels (a pixel's center at + 0.5).
     pub fn at(&self, x: f64, y: f64) -> (f64, f64) {
-        (self.origin.0 + x * self.dx.0 + y * self.dy.0, self.origin.1 + x * self.dx.1 + y * self.dy.1)
+        let d = 1.0 + x * self.tilt.0 + y * self.tilt.1;
+        ((self.origin.0 + x * self.dx.0 + y * self.dy.0) / d, (self.origin.1 + x * self.dx.1 + y * self.dy.1) / d)
+    }
+
+    /// The place of a picture whose pixels are, by `to`, those of this one
+    /// (its first corner in front of the camera).
+    pub fn through(&self, to: &Homography) -> Place {
+        let m = Homography([self.dx.0, self.dy.0, self.origin.0, self.dx.1, self.dy.1, self.origin.1, self.tilt.0, self.tilt.1, 1.0]).after(to).0;
+        let m = m.map(|v| v / m[8]);
+        Place { origin: (m[2], m[5]), dx: (m[0], m[3]), dy: (m[1], m[4]), tilt: (m[6], m[7]) }
+    }
+
+    /// How long a pixel is there, mm: across and down.
+    pub fn pixel_mm(&self, x: f64, y: f64) -> (f64, f64) {
+        let p = self.at(x, y);
+        let d = 1.0 + x * self.tilt.0 + y * self.tilt.1;
+        let long = |v: (f64, f64), g: f64| (v.0 - p.0 * g).hypot(v.1 - p.1 * g) / d;
+        (long(self.dx, self.tilt.0), long(self.dy, self.tilt.1))
+    }
+
+    fn is_tilted(&self) -> bool {
+        self.tilt != (0.0, 0.0)
     }
 
     /// The point in pixels of a place in mm.
     pub fn pixel(&self, (x, y): (f64, f64)) -> (f64, f64) {
-        let ([a, b], [c, d]) = self.back();
+        // (origin + px dx + py dy) = (x, y) (1 + px tilt.0 + py tilt.1)
+        let ([a, b], [c, d]) = Place { dx: (self.dx.0 - x * self.tilt.0, self.dx.1 - y * self.tilt.0), dy: (self.dy.0 - x * self.tilt.1, self.dy.1 - y * self.tilt.1), ..*self }.back();
         let (x, y) = (x - self.origin.0, y - self.origin.1);
         (a * x + b * y, c * x + d * y)
     }
 
-    /// From mm to pixels: the rows of the inverse matrix.
+    /// A piece's reach, `r` mm around it, on a tilted picture: the box of its
+    /// pixels, and how far from its ends' line it goes. Both without bounds
+    /// where it passes behind the camera.
+    fn reach(&self, a: (f64, f64), b: (f64, f64), r: f64) -> ((f64, f64), (f64, f64), f64) {
+        let (mut x, mut y, mut far) = ((f64::MAX, f64::MIN), (f64::MAX, f64::MIN), 0f64);
+        for end in [a, b] {
+            let at = self.pixel(end);
+            // The square around the end: straight lines stay straight, so the
+            // piece is within what holds the corners of both.
+            for (u, v) in [(-r, -r), (r, -r), (r, r), (-r, r)] {
+                let c = self.pixel((end.0 + u, end.1 + v));
+                if 1.0 + c.0 * self.tilt.0 + c.1 * self.tilt.1 <= 0.0 || !(c.0.is_finite() && c.1.is_finite()) {
+                    let all = (f64::MIN, f64::MAX);
+                    return (all, all, f64::INFINITY);
+                }
+                (x, y) = ((x.0.min(c.0), x.1.max(c.0)), (y.0.min(c.1), y.1.max(c.1)));
+                far = far.max((c.0 - at.0).hypot(c.1 - at.1));
+            }
+        }
+        ((x.0 - 1.0, x.1 + 1.0), (y.0 - 1.0, y.1 + 1.0), far + 1.0)
+    }
+
+    /// From mm to pixels, not tilted: the rows of the inverse matrix.
     fn back(&self) -> ([f64; 2], [f64; 2]) {
         let det = self.dx.0 * self.dy.1 - self.dy.0 * self.dx.1;
         ([self.dy.1 / det, -self.dy.0 / det], [-self.dx.1 / det, self.dx.0 / det])
@@ -622,7 +678,7 @@ impl Segment {
     fn columns(&self, y: usize) -> (f64, f64) {
         let (a, b) = self.ends;
         let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-        if dy.abs() < 1e-6 {
+        if dy.abs() < 1e-6 || self.reach == f64::INFINITY {
             return self.x;
         }
         let at = a.0 + (y as f64 + 0.5 - a.1) * dx / dy;
@@ -657,6 +713,10 @@ impl<'a> Drawn<'a> {
                     let len2 = way.0 * way.0 + way.1 * way.1;
                     let k = if len2 > 0.0 { 1.0 / len2 } else { 0.0 };
                     let (p, q) = (place.pixel(a), place.pixel(b));
+                    if place.is_tilted() {
+                        let (x, y, reach) = place.reach(a, b, r);
+                        return Segment { from: a, along: (way.0 * k, way.1 * k), way, x, y, ends: (p, q), reach };
+                    }
                     Segment { from: a, along: (way.0 * k, way.1 * k), way, x: (p.0.min(q.0) - rx, p.0.max(q.0) + rx), y: (p.1.min(q.1) - ry, p.1.max(q.1) + ry), ends: (p, q), reach: rx.max(ry) }
                 };
                 match s.points[..] {
@@ -695,8 +755,22 @@ impl<'a> Drawn<'a> {
         // has the whole picture's weights.
         let start = self.place.at(0.5, y as f64 + 0.5);
         let step = self.place.dx;
+        // Tilted: the places of the row's pixels, one by one.
+        let mut on = (Vec::new(), Vec::new());
+        if self.place.is_tilted() {
+            on = (vec![0f32; len], vec![0f32; len]);
+            let (p, y) = (&self.place, y as f64 + 0.5);
+            let at = [p.origin.0 + 0.5 * p.dx.0 + y * p.dy.0, p.origin.1 + 0.5 * p.dx.1 + y * p.dy.1, 1.0 + 0.5 * p.tilt.0 + y * p.tilt.1];
+            places_row(level, &mut on.0, &mut on.1, x0, at, [p.dx.0, p.dx.1, p.tilt.0]);
+        }
         match self.zone.shape {
             Shape::Brush => out.fill(0.0),
+            Shape::Gradient { from, to } if self.place.is_tilted() => gradient_at(level, out, &on.0, &on.1, from, to),
+            Shape::Circle { center, radii, angle, feather } if self.place.is_tilted() => {
+                let (s, c) = angle.to_radians().sin_cos();
+                circle_at(level, out, &on.0, &on.1, center, [c / radii.0, s / radii.0, -s / radii.1, c / radii.1], feather.max(MIN_FEATHER));
+                touched = (0, len);
+            }
             Shape::Gradient { from, to } => {
                 let d = (to.0 - from.0, to.1 - from.1);
                 let len2 = d.0 * d.0 + d.1 * d.1;
@@ -743,6 +817,10 @@ impl<'a> Drawn<'a> {
             d2[first..last].fill(f32::INFINITY);
             let single = |v: (f64, f64)| (v.0 as f32, v.1 as f32);
             for &(l, h, g) in &spans {
+                if self.place.is_tilted() {
+                    nearer_at(level, &mut d2[l..h], &on.0[l..h], &on.1[l..h], single(g.from), single(g.along), single(g.way));
+                    continue;
+                }
                 nearer_row(level, &mut d2[l..h], x0 + l, single((start.0 - g.from.0, start.1 - g.from.1)), single(step), single(g.along), single(g.way));
             }
             stroke_row(level, &mut out[first..last], &d2[first..last], r as f32, stroke.feather.max(MIN_FEATHER) as f32, stroke.opacity, stroke.erase);
@@ -763,6 +841,59 @@ versions! {
         for (i, o) in out.iter_mut().enumerate() {
             let t = (t0 + (x0 + i) as u32 as f64 * dt).clamp(0.0, 1.0) as f32;
             *o = 1.0 - t * t * (3.0 - 2.0 * t);
+        }
+    }
+}
+
+versions! {
+    /// The places, mm, of a tilted picture's row from column `x0` on: `at`
+    /// its first pixel's, `step` from one to the next, the third dividing.
+    fn places_row(xs: &mut [f32], ys: &mut [f32], x0: usize, at: [f64; 3], step: [f64; 3]) {
+        for (i, (x, y)) in xs.iter_mut().zip(ys).enumerate() {
+            let c = (x0 + i) as u32 as f64;
+            let d = 1.0 / (at[2] + c * step[2]);
+            *x = ((at[0] + c * step[0]) * d) as f32;
+            *y = ((at[1] + c * step[1]) * d) as f32;
+        }
+    }
+}
+
+versions! {
+    /// [`gradient_row`] at the places `xs`, `ys`.
+    fn gradient_at(out: &mut [f32], xs: &[f32], ys: &[f32], from: (f64, f64), to: (f64, f64)) {
+        let d = (to.0 - from.0, to.1 - from.1);
+        let k = 1.0 / (d.0 * d.0 + d.1 * d.1);
+        let (fx, fy, dx, dy) = (from.0 as f32, from.1 as f32, (d.0 * k) as f32, (d.1 * k) as f32);
+        for ((o, x), y) in out.iter_mut().zip(xs).zip(ys) {
+            let t = ((x - fx) * dx + (y - fy) * dy).clamp(0.0, 1.0);
+            *o = 1.0 - t * t * (3.0 - 2.0 * t);
+        }
+    }
+}
+
+versions! {
+    /// [`circle_row`] at the places `xs`, `ys`: `to` its axes, by rows.
+    fn circle_at(out: &mut [f32], xs: &[f32], ys: &[f32], center: (f64, f64), to: [f64; 4], feather: f64) {
+        let (cx, cy, to) = (center.0 as f32, center.1 as f32, to.map(|v| v as f32));
+        let (k, hard) = ((1.0 / feather) as f32, (1.0 - feather) as f32);
+        for ((o, x), y) in out.iter_mut().zip(xs).zip(ys) {
+            let (x, y) = (x - cx, y - cy);
+            let (u, v) = (x * to[0] + y * to[1], x * to[2] + y * to[3]);
+            let t = (((u * u + v * v).sqrt() - hard) * k).clamp(0.0, 1.0);
+            *o = 1.0 - t * t * (3.0 - 2.0 * t);
+        }
+    }
+}
+
+versions! {
+    /// [`nearer_row`] at the places `xs`, `ys`: `from`, the piece's start.
+    fn nearer_at(d2: &mut [f32], xs: &[f32], ys: &[f32], from: (f32, f32), along: (f32, f32), way: (f32, f32)) {
+        for ((o, x), y) in d2.iter_mut().zip(xs).zip(ys) {
+            let (u, v) = (x - from.0, y - from.1);
+            let t = (u * along.0 + v * along.1).clamp(0.0, 1.0);
+            let (u, v) = (u - t * way.0, v - t * way.1);
+            let d = u * u + v * v;
+            *o = if d < *o { d } else { *o };
         }
     }
 }
@@ -1192,17 +1323,70 @@ mod tests {
         let xs: Vec<f32> = (0..w * h).map(|i| scan.at((i % w) as f64 + 0.5, 0.5).0 as f32).collect();
         let ys: Vec<f32> = (0..w * h).map(|i| scan.at(0.5, (i / w) as f64 + 0.5).1 as f32).collect();
         let r = Rect { x: 40, y: 30, width: 70, height: 50 };
-        for degrees in [0.0, 7.0, -20.0] {
-            let (x, y) = (crate::crop::cut_turned(&xs, w, h, r, degrees), crate::crop::cut_turned(&ys, w, h, r, degrees));
-            let place = scan.cut((w, h), (r.x, r.y), degrees);
+        let tilt = Some(crate::perspective::Tilt { vertical: 12.0, horizontal: -8.0, focal: 27.0 });
+        for warp in [0.0.into(), 7.0.into(), (-20.0).into(), Warp { degrees: 5.0, tilt, stretch: 15.0 }] {
+            let degrees = warp;
+            let [x, y] = &crate::perspective::cut(&[xs.clone(), ys.clone()], w, h, r, &warp)[..] else { unreachable!() };
+            let place = scan.cut((w, h), (r.x, r.y), warp);
             for (px, py) in [(0, 0), (69, 0), (35, 25), (69, 49)] {
                 let want = place.at(px as f64 + 0.5, py as f64 + 0.5);
                 let i = py * r.width + px;
-                assert!((x[i] as f64 - want.0).abs() < 1e-3 && (y[i] as f64 - want.1).abs() < 1e-3, "{degrees} deg {px},{py}: {},{} for {want:?}", x[i], y[i]);
+                assert!((x[i] as f64 - want.0).abs() < 1e-3 && (y[i] as f64 - want.1).abs() < 1e-3, "{degrees:?} {px},{py}: {},{} for {want:?}", x[i], y[i]);
                 let back = place.pixel(want);
                 assert!((back.0 - px as f64 - 0.5).abs() < 1e-6 && (back.1 - py as f64 - 0.5).abs() < 1e-6);
             }
         }
+    }
+
+    /// On a picture whose perspective was corrected, a mask covers what it did
+    /// of the scan, whatever its shape.
+    #[test]
+    fn masks_stay_on_a_corrected_picture() {
+        let (w, h) = (200, 150);
+        let scan = Place::of_scan((w, h), 127.0, (w, h));
+        let r = Rect { x: 30, y: 25, width: 130, height: 100 };
+        for (vertical, horizontal) in [(18.0, -11.0), (0.0, 30.0)] {
+            let warp = Warp { degrees: 4.0, tilt: Some(crate::perspective::Tilt { vertical, horizontal, focal: 27.0 }), stretch: 10.0 };
+            let place = scan.cut((w, h), (r.x, r.y), warp);
+            for s in ["gradient:12,8,25,20", "circle:20,15,9,5,30", "brush;paint=4,0.7,0.8:9,9 25,12 30,22", "circle:20,15,6,6;invert;erase=3,0.5,1:5,20 35,8", "brush;paint=3,1,1:18,14"] {
+                let z = Zone::parse(s).unwrap();
+                let got = z.weights(&place, Rect { x: 0, y: 0, ..r });
+                let mut most = 0f32;
+                for y in 0..r.height {
+                    for x in 0..r.width {
+                        // The weight of that one place, on a scan not tilted.
+                        let at = place.at(x as f64 + 0.5, y as f64 + 0.5);
+                        let one = Place { origin: at, dx: (1e-6, 0.0), dy: (0.0, 1e-6), ..Place::default() };
+                        let want = z.weights(&one, Rect { x: 0, y: 0, width: 1, height: 1 })[0];
+                        let v = got[y * r.width + x];
+                        assert!((v - want).abs() < 2e-3, "{s} at {x},{y}: {v} for {want}");
+                        most = most.max(v);
+                    }
+                }
+                assert!(most > 0.5, "{s}: nothing");
+                // A part, the same bits.
+                let part = Rect { x: 21, y: 13, width: 60, height: 40 };
+                assert!(z.weights(&place, part) == crate::crop::crop_plane(&got, r.width, part), "{s}");
+            }
+        }
+        // A stroke behind the camera: nothing of it, and no panic.
+        let place = Place { tilt: (0.02, 0.0), ..scan };
+        let z = Zone::parse("brush;paint=4,0.7,0.8:49,9 60,12").unwrap();
+        assert!(z.weights(&place, whole(w, h)).iter().all(|v| v.is_finite()));
+    }
+
+    /// The length of a pixel, corrected or not.
+    #[test]
+    fn a_pixel_s_length() {
+        let scan = Place::of_scan((200, 100), 254.0, (200, 100));
+        let p = scan.pixel_mm(50.0, 20.0);
+        assert!((p.0 - 0.1).abs() < 1e-12 && (p.1 - 0.1).abs() < 1e-12);
+        let warp = Warp { tilt: Some(crate::perspective::Tilt { vertical: 20.0, horizontal: 0.0, focal: 27.0 }), ..Warp::default() };
+        let p = scan.cut((200, 100), (0, 0), warp);
+        let (a, b, c) = (p.at(100.0, 30.0), p.at(100.5, 30.0), p.at(99.5, 30.0));
+        assert!((p.pixel_mm(100.0, 30.0).0 - (b.0 - c.0).hypot(b.1 - c.1)).abs() < 1e-6);
+        // Wider above, so shorter on the scan.
+        assert!(p.pixel_mm(100.0, 10.0).0 < p.pixel_mm(100.0, 90.0).0 && a.0 > 0.0);
     }
 
     fn picture(channels: usize, w: usize, h: usize) -> Vec<Vec<f32>> {
@@ -1213,7 +1397,14 @@ mod tests {
     #[test]
     fn every_level_masks_the_same() {
         let (w, h) = (143, 90);
-        let place = Place::of_scan((w, h), 150.0, (w, h)).cut((w, h), (3, 2), 4.0);
+        let scan = Place::of_scan((w, h), 150.0, (w, h));
+        let tilt = Some(crate::perspective::Tilt { vertical: 10.0, horizontal: 6.0, focal: 27.0 });
+        for warp in [4.0.into(), Warp { degrees: 4.0, tilt, stretch: 0.0 }] {
+            levels_agree(w, h, scan.cut((w, h), (3, 2), warp));
+        }
+    }
+
+    fn levels_agree(w: usize, h: usize, place: Place) {
         let zones: Vec<Zone> = [ALL, "gradient:3,2,9,14;exposure=1.3;clarity=0.5", "brush;paint=3,0.7,0.8:2,2 14,3 5,11;contrast=0.5;saturation=-0.5"].iter().map(|s| Zone { off: false, ..Zone::parse(s).unwrap() }).collect();
         for channels in [1, 3] {
             let map = crate::tone::clarity_map_until(&picture(1, w, h)[0], w, h, 0.18, Stop::NEVER).unwrap();
@@ -1423,7 +1614,7 @@ mod tests {
         let most = got_cut.iter().zip(&want).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
         assert!(most < 0.03, "{most}");
         // On the screen, turned half around.
-        let turned = Place { origin: sp.at(sw as f64, sh as f64), dx: (-sp.dx.0, 0.0), dy: (0.0, -sp.dy.1) };
+        let turned = Place { origin: sp.at(sw as f64, sh as f64), dx: (-sp.dx.0, 0.0), dy: (0.0, -sp.dy.1), ..sp };
         let seen = preview.seen(&turned, sw, sh);
         assert!(seen.iter().rev().zip(&got).all(|(a, b)| (a - b).abs() < 1e-4));
     }

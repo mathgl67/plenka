@@ -26,6 +26,7 @@ use eframe::egui;
 use egui::Key;
 use plenka_filmscan::frames::Rect;
 use plenka_filmscan::stop::Stop;
+use plenka_filmscan::perspective::Homography;
 use plenka_filmscan::zone::{simplified, Fit, Place, Shape, Stroke, Zone, MAX_POINTS, MAX_STOPS, MAX_ZONES};
 use plenka_roll::settings::Rotate;
 use std::ops::RangeInclusive;
@@ -206,9 +207,22 @@ impl Shown {
 
     /// The place of a picture of `w` x `h` pixels turned as on the screen.
     fn turned(&self, (w, h): (usize, usize)) -> Place {
-        let (o, a, b) = (self.mm_at((0.0, 0.0)), self.mm_at((1.0, 0.0)), self.mm_at((0.0, 1.0)));
-        let step = |p: (f64, f64), n: usize| ((p.0 - o.0) / n as f64, (p.1 - o.1) / n as f64);
-        Place { origin: o, dx: step(a, w), dy: step(b, h) }
+        // From its pixels to the picture's: as `mm_at`.
+        let m = self.orient.matrix();
+        let (sw, sh) = self.size;
+        let row = |k: usize, size: f64| {
+            let (a, b) = (m[0][k] as f64, m[1][k] as f64);
+            [a / w as f64 * size, b / h as f64 * size, (0.5 - (a + b) / 2.0) * size]
+        };
+        let ([a, b, c], [d, e, f]) = (row(0, sw), row(1, sh));
+        self.place.through(&Homography([a, b, c, d, e, f, 0.0, 0.0, 1.0]))
+    }
+
+    /// The picture's width and height on the scan, mm, by the length of a
+    /// pixel in its middle.
+    pub(super) fn size_mm(&self) -> (f64, f64) {
+        let p = self.place.pixel_mm(self.size.0 / 2.0, self.size.1 / 2.0);
+        (self.size.0 * p.0, self.size.1 * p.1)
     }
 
     /// The middle of the picture, mm.
@@ -620,7 +634,7 @@ impl App {
         let whole = proxy.whole();
         let full = whole.scan;
         let r = proxy.picture(fa, roll, measured).unwrap_or(Rect { x: 0, y: 0, width: full.0, height: full.1 });
-        let place = Place::of_scan(full, whole.resolution as f64, full).cut(full, (r.x, r.y), plenka_roll::convert::scan_angle(fa));
+        let place = Place::of_scan(full, whole.resolution as f64, full).cut(full, (r.x, r.y), plenka_roll::convert::warp_of(fa));
         Some(Shown { place, size: (r.width as f64, r.height as f64), orient })
     }
 
@@ -649,7 +663,7 @@ impl App {
 
     /// The brush's diameter, mm, on a picture shown as `shown`.
     fn brush_size(&self, shown: &Shown) -> f32 {
-        let (w, h) = (shown.size.0 * shown.place.dx.0.hypot(shown.place.dx.1), shown.size.1 * shown.place.dy.0.hypot(shown.place.dy.1));
+        let (w, h) = shown.size_mm();
         self.view.zones.brush.size.unwrap_or((w.min(h) * 0.1) as f32).clamp(*BRUSH.start(), *BRUSH.end())
     }
 
@@ -1228,7 +1242,7 @@ mod tests {
             let circle = Zone::new(drawn(Kind::Circle, a, a + egui::vec2(100.0, -40.0), false, &s, img));
             let weight = |z: &Zone, p: egui::Pos2| {
                 let (x, y) = s.mm(p, img);
-                z.weights(&Place { origin: (x, y), dx: (1e-6, 0.0), dy: (0.0, 1e-6) }, Rect { x: 0, y: 0, width: 1, height: 1 })[0]
+                z.weights(&Place { origin: (x, y), dx: (1e-6, 0.0), dy: (0.0, 1e-6), ..Place::default() }, Rect { x: 0, y: 0, width: 1, height: 1 })[0]
             };
             assert!(weight(&circle, a) == 1.0 && weight(&circle, a + egui::vec2(98.0, 0.0)) > 0.0 && weight(&circle, a + egui::vec2(102.0, 0.0)) == 0.0);
             assert!(weight(&circle, a + egui::vec2(0.0, 38.0)) > 0.0 && weight(&circle, a + egui::vec2(0.0, 42.0)) == 0.0);

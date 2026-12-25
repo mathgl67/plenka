@@ -13,6 +13,7 @@ use crate::settings::{ConvertArgs, CropArg, RollFilm};
 use crate::tiff;
 use anyhow::{Context, Result};
 use plenka_drivers::esci::job::{ColorFormat, Image};
+use plenka_filmscan::perspective::Warp;
 use plenka_filmscan::zone::Place;
 use rayon::prelude::*;
 use std::time::Instant;
@@ -142,7 +143,7 @@ pub(super) fn load_straight(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>,
 
 /// `frame` cut to the picture set by hand (`--picture`), else to `picture`
 /// (`--crop auto`), or to the borders found on it alone; from the scan
-/// turned by `--angle` ([`cut_rect`]).
+/// straightened by [`warp_of`] ([`cut_rect`]).
 pub(super) fn crop_loaded(mut frame: Loaded, a: &ConvertArgs, picture: Option<plenka_filmscan::frames::Rect>) -> Loaded {
     let (w, h) = (frame.img.width as usize, frame.img.height as usize);
     let auto = match (a.crop, frame.borders) {
@@ -151,13 +152,13 @@ pub(super) fn crop_loaded(mut frame: Loaded, a: &ConvertArgs, picture: Option<pl
     };
     let whole = plenka_filmscan::frames::Rect { x: 0, y: 0, width: w, height: h };
     let r = cut_rect(a, (w, h), frame.img.resolution as f64, auto).unwrap_or(whole);
-    let degrees = scan_angle(a);
-    frame.place = frame.place.cut((w, h), (r.x, r.y), degrees);
-    if degrees != 0.0 {
+    let warp = warp_of(a);
+    frame.place = frame.place.cut((w, h), (r.x, r.y), warp);
+    if !warp.is_none() {
         // A second resampling after the deskew's, when it straightened the
         // frame: the turn is cut from the straightened planes.
-        let _t = perf::stage("turn", r.width * r.height);
-        frame.planes = frame.planes.iter().map(|p| plenka_filmscan::crop::cut_turned(p, w, h, r, degrees)).collect();
+        let _t = perf::stage(if warp.is_turn() { "turn" } else { "perspective" }, r.width * r.height);
+        frame.planes = plenka_filmscan::perspective::cut(&frame.planes, w, h, r, &warp);
         (frame.img.width, frame.img.height) = (r.width as u32, r.height as u32);
     } else if (r.width, r.height) != (w, h) {
         let _t = perf::stage("crop", r.width * r.height);
@@ -173,22 +174,28 @@ pub fn scan_angle(a: &ConvertArgs) -> f64 {
     if a.mirror { -a.angle } else { a.angle }
 }
 
+/// What straightens the scan before it is cut: `--perspective`, in the
+/// scan's own axes, `--angle` ([`scan_angle`]) and `--stretch`.
+pub fn warp_of(a: &ConvertArgs) -> Warp {
+    Warp { degrees: scan_angle(a), tilt: a.perspective.tilt(), stretch: a.stretch }
+}
+
 /// Where the picture is cut, in the pixels of a scan of `size` at `dpi`
-/// turned by `--angle` ([`scan_angle`]): set by hand (`--picture`), else
+/// straightened by [`warp_of`]: set by hand (`--picture`), else
 /// `auto` (the roll's placement), else the whole scan; cut to `--ratio`;
-/// then, turned, shrunk until no corner shows what is outside it (the
+/// then, straightened, shrunk until no corner shows what is outside it (the
 /// scan for a picture set by hand or the whole scan, the placed picture
 /// for `auto`). `None`: the whole scan as it is.
 pub fn cut_rect(a: &ConvertArgs, (w, h): (usize, usize), dpi: f64, auto: Option<plenka_filmscan::frames::Rect>) -> Option<plenka_filmscan::frames::Rect> {
-    let degrees = scan_angle(a);
+    let warp = warp_of(a);
     let manual = manual_picture(a, (w, h), dpi);
     let found = manual.or(auto);
-    if found.is_none() && a.ratio == crate::settings::Ratio::Free && degrees == 0.0 {
+    if found.is_none() && a.ratio == crate::settings::Ratio::Free && warp.is_none() {
         return None;
     }
     let whole = plenka_filmscan::frames::Rect { x: 0, y: 0, width: w, height: h };
     let region = if manual.is_some() { whole } else { found.unwrap_or(whole) };
-    Some(plenka_filmscan::crop::fit_turned(framed(found.unwrap_or(whole), a), region, w, h, degrees))
+    Some(plenka_filmscan::perspective::fit(framed(found.unwrap_or(whole), a), region, w, h, &warp))
 }
 
 /// `r` cut to `--ratio` about its center.
@@ -287,36 +294,34 @@ impl Proxy {
         self.width.max(self.height)
     }
 
-    /// Where the picture lies in the pixels of the scan turned by
-    /// `--angle`: set by hand in `a` (`--picture`), else the roll's
-    /// placement; cut to `--ratio`, shrunk to fit once turned
+    /// Where the picture lies in the pixels of the scan straightened by
+    /// [`warp_of`]: set by hand in `a` (`--picture`), else the roll's
+    /// placement; cut to `--ratio`, shrunk to fit once so
     /// ([`cut_rect`]). `None`: the whole scan.
     pub fn picture(&self, a: &ConvertArgs, roll: &RollAnalysis, m: &Measured) -> Option<plenka_filmscan::frames::Rect> {
         cut_rect(a, self.full, self.resolution as f64, roll.picture(m))
     }
 
     /// The frame to render, reduced, as `a` cuts it: [`Proxy::picture`]
-    /// from the scan turned by `--angle`, retouched.
+    /// from the scan straightened by [`warp_of`], retouched.
     pub fn cut(&self, a: &ConvertArgs, roll: &RollAnalysis, m: &Measured) -> Loaded {
-        self.frame_until(self.picture(a, roll, m), scan_angle(a), &a.retouch, Stop::NEVER).expect("never stopped")
+        self.frame_until(self.picture(a, roll, m), warp_of(a), &a.retouch, Stop::NEVER).expect("never stopped")
     }
 
     /// What a pipette reads at `at` (fractions of `picture`'s width and
-    /// height in the scan turned by `degrees`, or of the whole scan without
+    /// height in the scan straightened by `warp`, or of the whole scan without
     /// one): each plane's mean over a
     /// square of `mm` a side on the film (one pixel at least), so that a
     /// grain does not decide.
-    pub fn sample(&self, picture: Option<plenka_filmscan::frames::Rect>, degrees: f64, at: (f32, f32), mm: f64) -> Vec<f32> {
+    pub fn sample(&self, picture: Option<plenka_filmscan::frames::Rect>, warp: impl Into<Warp>, at: (f32, f32), mm: f64) -> Vec<f32> {
         let whole = plenka_filmscan::frames::Rect { x: 0, y: 0, width: self.full.0, height: self.full.1 };
         let r = picture.unwrap_or(whole);
         let k = self.width as f64 / self.full.0.max(1) as f64;
         let cx = (r.x as f64 + at.0.clamp(0.0, 1.0) as f64 * r.width as f64) * k;
         let cy = (r.y as f64 + at.1.clamp(0.0, 1.0) as f64 * r.height as f64) * k;
-        // Back from the turned scan.
-        let (s, c) = degrees.to_radians().sin_cos();
-        let (mx, my) = (self.width as f64 / 2.0, self.height as f64 / 2.0);
-        let (dx, dy) = (cx - mx, cy - my);
-        let (cx, cy) = (mx + c * dx + s * dy, my - s * dx + c * dy);
+        // Back from the straightened scan.
+        let center = (self.width as f64 / 2.0, self.height as f64 / 2.0);
+        let (cx, cy) = warp.into().back(center, center.0.max(center.1)).apply(cx, cy);
         let half = (mm / 25.4 * self.resolution as f64 * k / 2.0).max(0.5);
         let span = |c: f64, n: usize| {
             let a = ((c - half).floor().max(0.0) as usize).min(n - 1);
@@ -364,31 +369,32 @@ impl Proxy {
         [c.x as f64 * kx - x, c.y as f64 * ky - y, (c.x + c.width) as f64 * kx - x, (c.y + c.height) as f64 * ky - y]
     }
 
-    /// [`Proxy::frame`] from the scan turned by `degrees` (the whole scan
-    /// turned without a picture).
-    pub fn frame_turned(&self, picture: Option<plenka_filmscan::frames::Rect>, degrees: f64) -> Loaded {
-        self.frame_until(picture, degrees, &[], Stop::NEVER).expect("never stopped")
+    /// [`Proxy::frame`] from the scan straightened by `warp`, degrees or more
+    /// (the whole scan so without a picture).
+    pub fn frame_turned(&self, picture: Option<plenka_filmscan::frames::Rect>, warp: impl Into<Warp>) -> Loaded {
+        self.frame_until(picture, warp.into(), &[], Stop::NEVER).expect("never stopped")
     }
 
     /// [`Proxy::frame_turned`], `stamps` laid on the scan first: the copy
     /// kept stays as it was read.
-    pub fn frame_retouched(&self, picture: Option<plenka_filmscan::frames::Rect>, degrees: f64, stamps: &[plenka_filmscan::retouch::Stamp], r: &dyn Report) -> Result<Loaded> {
-        unless_stopped(self.frame_until(picture, degrees, stamps, stop_of(r)))
+    pub fn frame_retouched(&self, picture: Option<plenka_filmscan::frames::Rect>, warp: impl Into<Warp>, stamps: &[plenka_filmscan::retouch::Stamp], r: &dyn Report) -> Result<Loaded> {
+        unless_stopped(self.frame_until(picture, warp.into(), stamps, stop_of(r)))
     }
 
-    fn frame_until(&self, picture: Option<plenka_filmscan::frames::Rect>, degrees: f64, stamps: &[plenka_filmscan::retouch::Stamp], stop: Stop) -> std::result::Result<Loaded, Stopped> {
+    fn frame_until(&self, picture: Option<plenka_filmscan::frames::Rect>, warp: Warp, stamps: &[plenka_filmscan::retouch::Stamp], stop: Stop) -> std::result::Result<Loaded, Stopped> {
         let s = self.width as f64 / self.full.0 as f64;
         let (mut planes, mut w, mut h) = (self.planes.clone(), self.width, self.height);
         let mut place = Place::of_scan(self.full, self.resolution as f64, (w, h));
         retouch(&mut planes, w, h, &place, self.skew, stamps, stop)?;
         let cut = self.cut_of(picture);
-        if degrees != 0.0 {
-            planes = planes.par_iter().map(|p| plenka_filmscan::crop::cut_turned(p, w, h, cut, degrees)).collect();
+        if !warp.is_none() {
+            let _t = (!warp.is_turn()).then(|| perf::stage("perspective", cut.width * cut.height));
+            planes = plenka_filmscan::perspective::cut(&planes, w, h, cut, &warp);
         } else if picture.is_some() {
             planes = planes.iter().map(|p| plenka_filmscan::crop::crop_plane(p, w, cut)).collect();
         }
-        if degrees != 0.0 || picture.is_some() {
-            place = place.cut((w, h), (cut.x, cut.y), degrees);
+        if !warp.is_none() || picture.is_some() {
+            place = place.cut((w, h), (cut.x, cut.y), warp);
             (w, h) = (cut.width, cut.height);
         }
         let resolution = ((self.resolution as f64 * s).round() as u32).max(1);
