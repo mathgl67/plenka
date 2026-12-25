@@ -299,6 +299,13 @@ impl Layout {
     }
 }
 
+/// An sRGB color as the screen shows it, around a picture in color or in
+/// `gray`.
+pub fn on_screen(c: [u8; 3], gray: bool) -> [u8; 3] {
+    let v = color_in(c, Space::Srgb, gray);
+    [v[0], if gray { v[0] } else { v[1] }, if gray { v[0] } else { v[2] }].map(|v| (v * 255.0).round() as u8)
+}
+
 /// An sRGB color as the file has it. A neutral one goes by the curves
 /// alone: white and black stay exact in every space.
 fn color_in(c: [u8; 3], space: Space, gray: bool) -> [f32; 3] {
@@ -420,6 +427,8 @@ mod tests {
 
     #[test]
     fn colors_in_every_space() {
+        assert_eq!((on_screen([200, 30, 10], false), on_screen([119; 3], true)), ([200, 30, 10], [119; 3]));
+        assert_eq!(on_screen([245, 241, 230], true).map(|v| v == on_screen([245, 241, 230], true)[0]), [true; 3]);
         for space in [Space::Srgb, Space::AdobeRgb, Space::ProPhoto] {
             assert_eq!(color_in([255; 3], space, false), [1.0; 3]);
             assert_eq!(color_in([0; 3], space, false), [0.0; 3]);

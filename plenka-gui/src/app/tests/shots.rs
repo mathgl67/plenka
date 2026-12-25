@@ -231,6 +231,24 @@ fn shots() {
     h.state_mut().recipes_window.open = true;
     h.run_steps(6);
     shot(&mut h, "recipes");
+    // One with a border, then around the frame.
+    let border = h.state().recipes.list[0].border.clone();
+    h.state_mut().recipes.list[0].border = Some(plenka_filmscan::border::Border::parse("5,color=black,line=0.3,line-color=white,gap=1.5").unwrap());
+    h.run_steps(3);
+    shot(&mut h, "recipes-border");
+    h.state_mut().recipes_window.open = false;
+    h.state_mut().signing.on = true;
+    let was_open = h.state().view.open;
+    h.state_mut().open_view();
+    settle(&mut h);
+    shot(&mut h, "border-frame");
+    h.state_mut().signing.on = false;
+    h.state_mut().recipes.list[0].border = border;
+    if !was_open {
+        h.state_mut().close_view();
+    }
+    h.state_mut().recipes_window.open = true;
+    settle(&mut h);
     // One renamed: the other rolls thought of.
     h.state_mut().recipes_window.gone = Some("jpeg".into());
     h.run_steps(2);

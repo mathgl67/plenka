@@ -640,9 +640,12 @@ a library (the GUI is to use it too).
   share: `Frame`, a modal of a fixed size, `card`, `columns`; the signatures
   opened from the recipes hide them until **Back**), `recipes.rs` (the recipes' window: added, duplicated, removed,
   edited, saved to `App::recipes_path` on each change that does; the
-  tests use the built-in recipes and save none), `signature.rs`
+  tests use the built-in recipes and save none), `border.rs` (a recipe's
+  border: its rows, `PRESETS`, the photograph beside them (`recipe_preview`),
+  and `Dress`, painted by the export's `Border::layout` around the frame
+  view's picture, which `canvas` then fits as a whole; `keep_center`), `signature.rs`
   (`Signing`: the signatures' window with its live preview; the frame
-  view's Signature button, `paint_signature`, a layer by the export's code
+  view's As exported button (`dress_button`), `paint_signature`, a layer by the export's code
   over the render, drawn anew only when its key changes; the Export tab's row
   for the selected frame; `Frame::light` for the automatic color),
   `start.rs` (no roll open: the recent rolls and their covers, the first

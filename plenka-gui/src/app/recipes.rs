@@ -14,6 +14,10 @@ use plenka_roll::recipes::{Recipe, Recipes};
 use plenka_roll::settings::{ColorSpaceArg, Compression, OutFormat};
 use std::path::Path;
 
+/// The width of a recipe's fields, and the least left for its photograph.
+const FIELDS: f32 = 340.0;
+const PHOTO: f32 = 240.0;
+
 const FORMATS: [(OutFormat, &str); 3] = [(OutFormat::Tiff, "TIFF"), (OutFormat::Jpeg, "JPEG"), (OutFormat::Dng, "DNG")];
 const SPACES: [(ColorSpaceArg, &str); 3] = [(ColorSpaceArg::Srgb, "sRGB"), (ColorSpaceArg::AdobeRgb, "Adobe RGB"), (ColorSpaceArg::Prophoto, "ProPhoto")];
 
@@ -97,7 +101,7 @@ impl App {
             None => tr!("Not saved: the recipes' file did not read (see the report)").to_string(),
         };
         let about = tr!("Each recipe writes the positives into its folder of the roll. A roll is exported by the recipes ticked in its Export settings, else by those exported by default.");
-        let frame = Frame { id: "recipes", title: tr!("Export recipes"), about: format!("{about}\n{saved}"), size: egui::vec2(700.0, 540.0), back: None };
+        let frame = Frame { id: "recipes", title: tr!("Export recipes"), about: format!("{about}\n{saved}"), size: egui::vec2(1080.0, 710.0), back: None };
         let closed = frame.show(ctx, |ui| {
             let (list, rest) = library::columns(ui, ui.available_rect_before_wrap(), library::LIST);
             library::column(ui, "recipes-list", list, |ui| {
@@ -107,7 +111,8 @@ impl App {
                     let mut lines = vec![in_short(r)];
                     let by_default = edited.default.contains(&r.name).then(|| tr!("exported by default").to_string());
                     let signed = r.signature.as_ref().map(|s| tr!("signed by {}", s));
-                    let more: Vec<String> = by_default.into_iter().chain(signed).collect();
+                    let bordered = r.border.as_ref().filter(|b| !b.is_none()).map(|_| tr!("with a border").to_string());
+                    let more: Vec<String> = by_default.into_iter().chain(signed).chain(bordered).collect();
                     if !more.is_empty() {
                         lines.push(more.join(", "));
                     }
@@ -143,9 +148,14 @@ impl App {
                     self.recipes_window.shown = edited.list.len() - 1;
                 }
             });
+            let shown = self.recipes_window.shown.min(edited.list.len().saturating_sub(1));
+            // A photograph as it writes it, where there is room.
+            let (rest, photo) = if rest.width() > FIELDS + PHOTO { library::columns(ui, rest, FIELDS) } else { (rest, egui::Rect::NOTHING) };
+            if photo.is_positive() && let Some(r) = edited.list.get(shown) {
+                ui.scope_builder(egui::UiBuilder::new().max_rect(photo), |ui| self.recipe_preview(ui, r));
+            }
             // What it writes, always seen under its fields.
             let foot = 44.0;
-            let shown = self.recipes_window.shown.min(edited.list.len().saturating_sub(1));
             library::column(ui, "recipe", rest.with_max_y(rest.bottom() - foot), |ui| {
                 if let Some(e) = &self.recipes_window.error {
                     super::notice::error(ui, e.clone());
@@ -346,6 +356,9 @@ impl App {
             ui.weak(tr!("A DNG is a raw file: never signed"));
         } else {
             group("recipe-signature").show(ui, |ui| signatures |= super::signature::recipe_row(ui, r, &names));
+            ui.add_space(look::GAP);
+            crate::widgets::heading(ui, tr!("Border"));
+            group("recipe-border").show(ui, |ui| super::border::rows(ui, &mut r.border));
         }
         if signatures {
             // On the one it signs with.

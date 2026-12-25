@@ -31,8 +31,9 @@ peuvent s'en servir. plenka en fournit trois, `tiff` (16 bits, pleine
 taille, exportée par défaut), `jpeg` et `dng`. **Recettes…** ouvre une
 fenêtre où on les règle : la liste à gauche dit ce que chacune écrit
 (**Ajouter** dessous, les icônes d'une recette la dupliquent ou la
-retirent), ses champs sont à droite, avec en bas un exemple du fichier
-qu'elle écrit.
+retirent), ses champs sont à côté, avec en bas un exemple du fichier
+qu'elle écrit ; à droite, la vue sélectionnée telle que la recette l'écrit,
+avec sa signature et sa bordure.
 
 ![Les recettes d'export](images/recipes.webp)
 *La fenêtre des recettes.*
@@ -48,6 +49,7 @@ qu'elle écrit.
 | **Bits** | 8 ou 16, pour le TIFF |
 | **Compression** | sans perte (cochée par défaut) ou aucune, pour le TIFF et le DNG (voir [Compression](output-formats.md#compression)) |
 | **Signature** | la [signature](#signatures-et-filigranes) posée sur ses positifs ; aucune par défaut (pas pour le DNG) ; **Modifier…** l'ouvre, **‹ Recettes** revient |
+| **Bordure** | une [bordure](#bordures) autour de ses positifs ; aucune par défaut (pas pour le DNG) |
 | **Noms de fichiers** | des noms à elle, comme le **Nom** du rouleau ; vide, ceux du rouleau |
 | **Exportée par défaut** | par les rouleaux qui n'en cochent aucune |
 
@@ -69,7 +71,7 @@ des vues et les fichiers DNG ne changent jamais.
    glissez-l'y vers une des neuf places.
 2. **Recettes…** : choisissez-la comme **Signature** des recettes qui
    signent, le JPEG pour le web par exemple, et pas les tirages.
-3. Dans la vue d'une image, le bouton **Signature**, présent dès qu'une
+3. Dans la vue d'une image, le bouton **À l'export**, présent dès qu'une
    recette du rouleau signe, la montre sur la photographie telle que
    l'export l'écrira.
 
@@ -106,8 +108,32 @@ Elles sont enregistrées dans [`signatures.toml`](signatures-file.md).
 ## Bordures
 
 Une recette peut mettre une bordure autour de ses positifs, à l'export : les
-scans et les réglages des vues ne changent jamais, ni les fichiers DNG. Elle
-s'écrit dans [`recipes.toml`](recipes-file.md) :
+scans et les réglages des vues ne changent jamais, ni les fichiers DNG.
+
+1. Dans l'onglet **Export**, **Recettes…** : choisissez la recette, puis un
+   **Style** sous **Bordure** (blanc fin, noir à filet blanc, passe-partout,
+   photo instantanée…).
+2. Réglez-la plus finement si vous voulez : la photographie de droite suit.
+3. Dans la vue d'une image, le bouton **À l'export** la montre autour de la
+   photographie.
+
+| Réglage | Clé | |
+|---|---|---|
+| **Largeur** | `width` | la bordure, sur chaque côté |
+| **Couleur** | `color` | `white` (blanc), `black` (noir), `gray` (gris), `off-white` (blanc cassé) ou une autre (`#rrggbb`). En noir et blanc, toujours grise |
+| **En plus, en bas** | `bottom` | ajouté en bas, comme sur une photo instantanée ou un passe-partout |
+| **Filet** | `line` | l'épaisseur d'un filet autour de l'image, avec une bordure ou seul |
+| **Couleur du filet**, **Écart** | `line-color`, `gap` | sa couleur, et sa distance à l'image (0 : contre elle) |
+| **Proportions** | `ratio` | la largeur et la hauteur du fichier, `1:1`, `4:5`… : la bordure s'agrandit pour y arriver, l'image n'est jamais coupée |
+| **tournées comme l'image** | `turn` | les proportions suivent l'image, `3:2` devenant 2:3 autour d'une image verticale ; décochée (`false`), prises telles quelles, pour un 4:5 vertical quelle que soit l'image |
+
+Les longueurs sont en pourcentage du petit côté de l'image : le même aspect à
+toutes les tailles. La taille de la recette est celle du fichier, bordure
+comprise ; la résolution du tirage reste celle de l'image. Une signature
+reste sur l'image.
+
+Les clés sont celles de [`recipes.toml`](recipes-file.md), où une bordure
+peut aussi s'écrire à la main :
 
 ```toml
 [web]
@@ -120,21 +146,6 @@ format = "jpeg"
 size = 1080
 border = { width = 4, color = "white", ratio = "1:1" }
 ```
-
-| Clé | |
-|---|---|
-| `width` | la bordure, sur chaque côté |
-| `color` | `white` (blanc, par défaut), `black` (noir), `gray` (gris), `off-white` (blanc cassé) ou `#rrggbb`. En noir et blanc, toujours grise |
-| `bottom` | ajouté en bas, comme sur une photo instantanée ou un passe-partout |
-| `line` | l'épaisseur d'un filet autour de l'image, avec une bordure ou seul |
-| `line-color`, `gap` | sa couleur (noir par défaut), et sa distance à l'image (0 : contre elle) |
-| `ratio` | la largeur et la hauteur du fichier, `1:1`, `4:5`… : la bordure s'agrandit pour y arriver, l'image n'est jamais coupée |
-| `turn` | le format suit l'image, `3:2` devenant 2:3 autour d'une image verticale (par défaut) ; `false` : pris tel quel, pour un 4:5 vertical quelle que soit l'image |
-
-Les longueurs sont en pourcentage du petit côté de l'image : le même aspect à
-toutes les tailles. La taille de la recette est celle du fichier, bordure
-comprise ; la résolution du tirage reste celle de l'image. Une signature
-reste sur l'image.
 
 En ligne de commande, `--border` en met une autour de ce qu'écrit `-o`, avec
 les mêmes clés ; un nombre seul est la largeur :

@@ -35,6 +35,7 @@ mod ring;
 mod saving;
 mod selection;
 mod settings_panel;
+mod border;
 mod signature;
 mod start;
 mod support;
@@ -800,6 +801,7 @@ pub(crate) fn texts() -> Vec<&'static str> {
     let mut v = settings_panel::texts();
     v.extend(crate::keymap::texts());
     v.extend(ring::texts());
+    v.extend(border::texts());
     v.extend(signature::texts());
     v.extend(crate::scan::texts());
     v.extend(plenka_filmscan::upright::Refused::ALL.map(|r| r.text()));

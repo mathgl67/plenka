@@ -103,7 +103,7 @@ impl Recipe {
         };
         let size = self.size.map_or_else(|| "full size".to_string(), |s| format!("{s} px"));
         let signed = self.signature.as_ref().map_or_else(String::new, |s| format!(", signature {s}"));
-        let border = self.border.as_ref().map_or_else(String::new, |b| format!(", border {}", b.text()));
+        let border = self.border.as_ref().filter(|b| !b.is_none()).map_or_else(String::new, |b| format!(", border {}", b.text()));
         format!("{format}, {size}, {}{plain}{signed}{border}", space_name(self.color_space))
     }
 }

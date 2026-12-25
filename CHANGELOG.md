@@ -16,8 +16,10 @@
 
 - A border around the positives, of any color, wider at the bottom if asked,
   with a thin line, and brought to a ratio (a square, 4:5…) without cutting
-  the picture: `border` of a recipe in `recipes.toml`, `--border` with
-  `convert -o`. Not on DNG.
+  the picture: **Border** in the recipes' window, with styles to start from,
+  and `--border` with `convert -o`. Not on DNG.
+- The recipes' window shows a frame as the recipe writes it; in the frame
+  view, **As exported** (was **Signature**) shows the border too.
 
 ## 0.4.0 (2026-12-24)
 

@@ -140,33 +140,44 @@ fn free_name(all: &Signatures, base: &str) -> String {
 }
 
 impl App {
-    /// The roll's recipes that sign.
-    fn signing_recipes(&self) -> Vec<&Recipe> {
+    /// The roll's recipes that lay something over the positives or around
+    /// them: a signature, a border.
+    fn dressing_recipes(&self) -> Vec<&Recipe> {
         let Ok(res) = &self.resolved else { return Vec::new() };
-        self.recipes.chosen(&res.roll.export).unwrap_or_default().into_iter().filter(|r| r.signature.is_some()).collect()
+        self.recipes.chosen(&res.roll.export).unwrap_or_default().into_iter().filter(|r| r.signature.is_some() || r.border.as_ref().is_some_and(|b| !b.is_none())).collect()
     }
 
     /// The signature an export will lay over frame `i`, by the recipe the
     /// frame view shows.
     pub(super) fn signature_of(&self, i: usize) -> Result<Option<Signature>, String> {
-        let recipes = self.signing_recipes();
-        let shown = recipes.iter().find(|r| Some(&r.name) == self.signing.recipe.as_ref()).or(recipes.first());
-        let (Some(r), Ok(res)) = (shown, &self.resolved) else { return Ok(None) };
+        self.recipe_shown().map_or(Ok(None), |r| self.signature_by(r, i))
+    }
+
+    /// The recipe whose signature and border the frame view shows: the one
+    /// chosen, else the first.
+    pub(super) fn recipe_shown(&self) -> Option<&Recipe> {
+        let recipes = self.dressing_recipes();
+        recipes.iter().find(|r| Some(&r.name) == self.signing.recipe.as_ref()).or(recipes.first()).copied()
+    }
+
+    /// The signature recipe `r` lays over frame `i`.
+    fn signature_by(&self, r: &Recipe, i: usize) -> Result<Option<Signature>, String> {
+        let Ok(res) = &self.resolved else { return Ok(None) };
         let own = res.frames.get(&self.frames[i].number).unwrap_or(&res.roll);
         self.signatures.of_recipe(r, own).map_err(|e| format!("{e:#}"))
     }
 
-    /// The frame view's Signature button, when a recipe of the roll signs,
-    /// and the recipe shown when several do; `can`: the view shows the
-    /// positive as exported.
-    pub(super) fn signature_button(&mut self, ui: &mut egui::Ui, can: bool) {
-        let names: Vec<String> = self.signing_recipes().iter().map(|r| r.name.clone()).collect();
+    /// The frame view's button that shows the signature and the border of a
+    /// recipe of the roll, when one has them, and the recipe shown when
+    /// several do; `can`: the view shows the positive.
+    pub(super) fn dress_button(&mut self, ui: &mut egui::Ui, can: bool) {
+        let names: Vec<String> = self.dressing_recipes().iter().map(|r| r.name.clone()).collect();
         if names.is_empty() {
             return;
         }
         let button = ui
-            .add_enabled(can, |ui: &mut egui::Ui| super::views::tool(ui, crate::icons::Icon::Signature, self.signing.on && can, tr!("Signature"), None))
-            .on_hover_text(tr!("The signature the export will lay over this frame"));
+            .add_enabled(can, |ui: &mut egui::Ui| super::views::tool(ui, crate::icons::Icon::Framed, self.signing.on && can, tr!("As exported"), None))
+            .on_hover_text(tr!("The signature and the border the export will give this frame"));
         if button.clicked() {
             self.signing.on = !self.signing.on;
         }
@@ -179,7 +190,7 @@ impl App {
                     }
                 }
             });
-            combo.response.labelled_by(button.id).on_hover_text(tr!("The recipe whose signature is shown"));
+            combo.response.labelled_by(button.id).on_hover_text(tr!("The recipe whose signature and border are shown"));
         }
     }
 
@@ -197,6 +208,17 @@ impl App {
             Ok(layer) => paint(painter, img, layer),
             Err(e) => super::views::tag(painter, img.intersect(painter.clip_rect()).center_top() + egui::vec2(0.0, 8.0), egui::Align2::CENTER_TOP, &e),
         }
+    }
+
+    /// Recipe `r`'s signature on frame `i`, drawn at `img` in the recipes'
+    /// window; why it is not.
+    pub(super) fn paint_signature_by(&mut self, painter: &egui::Painter, r: &Recipe, i: usize, img: egui::Rect) -> Result<(), String> {
+        let Some(s) = self.signature_by(r, i)? else { return Ok(()) };
+        // The frame's proportions, as fine as the screen.
+        let full = img.size() * (8192.0 / img.width());
+        let layer = self.signature_layer(painter.ctx(), Of::Window, i, &s, layer_size(full, img.width() * painter.ctx().pixels_per_point()))?;
+        paint(painter, img, layer);
+        Ok(())
     }
 
     /// `s` (its files' places whole) on frame `i`, a picture of `size`:
@@ -395,7 +417,7 @@ impl App {
 
     /// The frame a signature is seen on: the selected one, else the first
     /// with a preview.
-    fn frame_signed(&self) -> Option<usize> {
+    pub(super) fn frame_signed(&self) -> Option<usize> {
         self.selected.into_iter().chain(0..self.frames.len()).find(|&i| self.frames.get(i).is_some_and(|f| f.texture.is_some()))
     }
 

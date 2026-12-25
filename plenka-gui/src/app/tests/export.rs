@@ -311,12 +311,72 @@ fn the_signature_of_each_recipe() {
     h.state_mut().open_view();
     settle(&mut h);
     let shown = |h: &Harness<'_, App>| h.state().signature_of(0).unwrap().map(|s| s.name);
-    h.get(By::new().role(Role::Button).label("Signature")).click();
+    h.get(By::new().role(Role::Button).label("As exported")).click();
     h.run_steps(3);
     assert_eq!(shown(&h).as_deref(), Some("one"), "the first recipe's");
-    pick(&mut h, "Signature", "jpeg");
+    pick(&mut h, "As exported", "jpeg");
     assert_eq!(shown(&h).as_deref(), Some("two"));
     assert!(h.state().shows_signature());
+}
+
+/// A recipe's border set in its window, by a preset then by its fields, and
+/// seen around the frame, which stays where it is when zoomed in.
+#[test]
+fn a_border_set_then_seen_then_exported() {
+    let d = synthetic_roll("recipe-border", 2);
+    let conf = plenka_roll::testutil::tmp_dir("gui-recipe-border");
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1500.0, 1500.0));
+    h.state_mut().recipes_window.path = Some(conf.join("recipes.toml"));
+    settle(&mut h);
+    h.state_mut().recipes_window.open = true;
+    h.run_steps(6);
+    let pick = |h: &mut Harness<'_, App>, combo: &str, item: &str| {
+        h.get(By::new().role(Role::ComboBox).label(combo)).click();
+        h.run_steps(3);
+        h.get(By::new().role(Role::Button).label(item)).click();
+        h.run_steps(3);
+    };
+    let border = |h: &Harness<'_, App>| h.state().recipes.list[0].border.clone();
+    assert!(border(&h).is_none() && h.query_by_label("Width").is_none());
+    pick(&mut h, "Style", "Black, white line");
+    let b = border(&h).unwrap();
+    assert_eq!((b.color, b.line_color), ([0; 3], [255; 3]));
+    pick(&mut h, "Border color", "off-white");
+    pick(&mut h, "Ratio", "1:1");
+    h.get(By::new().role(Role::CheckBox).label("turned as the picture").include_labels()).click();
+    h.run_steps(3);
+    let b = border(&h).unwrap();
+    assert_eq!((b.color, b.ratio, b.turn), ([245, 241, 230], Some((1.0, 1.0)), false));
+    assert_eq!(plenka_roll::recipes::Recipes::load(&conf.join("recipes.toml")).unwrap(), h.state().recipes);
+    // The export has it.
+    assert_eq!(h.state().export_outputs().unwrap()[1][0].border.as_ref(), Some(&b));
+    // Around the frame: a square, the picture in its middle.
+    h.state_mut().recipes_window.open = false;
+    h.state_mut().selected = Some(0);
+    h.state_mut().open_view();
+    settle(&mut h);
+    let at = |h: &Harness<'_, App>| h.state().view.on_screen_at.unwrap();
+    let plain = at(&h);
+    h.get(By::new().role(Role::Button).label("As exported")).click();
+    settle(&mut h);
+    let framed = at(&h);
+    assert!(framed.width() < plain.width() && (framed.center() - plain.center()).length() < 1.0, "{plain:?} {framed:?}");
+    // Zoomed in on a corner: it does not move when the border goes.
+    h.state_mut().view.look.zoom.scale = Some(2.0 * plain.width() / 100.0);
+    h.state_mut().view.look.zoom.center = h.state().view.inset.to_pos2();
+    h.run_steps(3);
+    let near = at(&h);
+    h.state_mut().view.look.zoom.center += egui::vec2(80.0, 60.0);
+    h.run_steps(3);
+    let near = if at(&h) == near { near } else { at(&h) };
+    h.get(By::new().role(Role::Button).label("As exported")).click();
+    h.run_steps(3);
+    assert!((at(&h).min - near.min).length() < 1.0, "{near:?} {:?}", at(&h));
+    // None again.
+    h.state_mut().recipes_window.open = true;
+    h.run_steps(6);
+    pick(&mut h, "Style", "none");
+    assert!(border(&h).is_none());
 }
 
 /// A signature made in its window, given to a recipe, seen in the frame
@@ -396,7 +456,7 @@ fn a_signature_seen_then_exported() {
     h.state_mut().selected = Some(0);
     h.state_mut().open_view();
     settle(&mut h);
-    h.get(By::new().role(Role::Button).label("Signature")).click();
+    h.get(By::new().role(Role::Button).label("As exported")).click();
     h.run_steps(3);
     assert!(h.state().signing.on && h.state().shows_signature());
     h.state_mut().select(1);

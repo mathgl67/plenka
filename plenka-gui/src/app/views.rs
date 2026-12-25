@@ -146,6 +146,8 @@ pub(super) fn backdrop_choice(ui: &mut egui::Ui, now: &mut Backdrop) {
 pub(super) struct FrameView {
     pub(super) open: bool,
     pub(super) look: Look,
+    /// Where the picture is in its border, as the zoom's center counts it.
+    pub(super) inset: egui::Vec2,
     pub(super) detail: Option<DetailView>,
     /// The render that replaces it, being uploaded.
     pub(super) uploading: Option<Uploading>,
@@ -214,6 +216,7 @@ impl Default for FrameView {
         FrameView {
             open: false,
             look: Look::default(),
+            inset: egui::Vec2::ZERO,
             detail: None,
             uploading: None,
             asked: None,
@@ -585,7 +588,7 @@ impl App {
             self.view.cropping = false;
             self.leave_tools();
         }
-        self.signature_button(ui, !scan && !ring && !self.view.cropping);
+        self.dress_button(ui, !scan && !ring && !self.view.cropping);
     }
 
     /// Over the corner of the picture's room, that its render is under way,
@@ -908,6 +911,7 @@ impl App {
         if !self.view.look.scan && self.view.ring.open {
             self.ring_bar(ui);
         }
+        self.keep_center(i);
         if self.view.look.scan {
             self.scan_view(ui, i, scale_to);
             return;
@@ -943,6 +947,7 @@ impl App {
             self.view.zoom_px = scale * ppp;
             return;
         }
+        let dress = self.border_shown(i, size);
         let peek = self.view.peek;
         let before = self.view.before.clone().filter(|b| (self.view.compare || peek) && b.index == i);
         // The split's place on the screen: across the part of the image seen.
@@ -954,7 +959,10 @@ impl App {
         let split = self.view.split;
         let on_split = |p: egui::Pos2, img: egui::Rect| before.is_some() && !peek && (p.x - split_x(img, split)).abs() <= SPLIT_GRAB;
         let grabs = |p: egui::Pos2, img: egui::Rect, _| on_split(p, img) || (strokes.is_some() && img.contains(p)) || zones.as_ref().is_some_and(|z| z.grabs(p, img));
-        let (area, img, scale, resp) = canvas(ui, &mut self.view.look.zoom, size, scale_to, (ui.visuals().panel_fill, Some(self.backdrop.color())), &grabs);
+        // With its border, the whole is what is fitted and moved.
+        let inside = |out: egui::Rect, scale: f32| dress.as_ref().map_or(out, |d| egui::Rect::from_min_size(out.min + d.picture.min.to_vec2() * scale, size * scale));
+        let (area, out, scale, resp) = canvas(ui, &mut self.view.look.zoom, dress.as_ref().map_or(size, |d| d.size), scale_to, (ui.visuals().panel_fill, Some(self.backdrop.color())), &|p, out, scale| grabs(p, inside(out, scale), scale));
+        let img = inside(out, scale);
         self.view.zoom_px = scale * ppp;
         #[cfg(test)]
         {
@@ -981,6 +989,9 @@ impl App {
             }
         }
         let painter = ui.painter_at(area);
+        if let Some(d) = &dress {
+            d.paint(&painter, out, scale);
+        }
         match &before {
             Some(b) if peek => {
                 paint_detail(&painter, b, now.orient, img.center(), scale, ppp, None);

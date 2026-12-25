@@ -29,8 +29,9 @@ The recipes are yours, not the roll's: every roll can use them. plenka
 comes with three, `tiff` (16 bits, full size, exported by default), `jpeg`
 and `dng`. **Recipes…** opens a window where they are set: the list on the
 left says what each one writes (**Add** under it, the icons on a recipe
-duplicate or remove it), its fields are on the right, with an example of the
-file it writes at the bottom.
+duplicate or remove it), its fields are beside it, with an example of the
+file it writes at the bottom; on the right, the selected frame as the recipe
+writes it, its signature and its border.
 
 ![The export recipes](images/recipes.webp)
 *The recipes' window.*
@@ -46,6 +47,7 @@ file it writes at the bottom.
 | **Bits** | 8 or 16, for TIFF |
 | **Compression** | lossless (ticked by default) or none, for TIFF and DNG (see [Compression](output-formats.md#compression)) |
 | **Signature** | the [signature](#signatures-and-watermarks) laid over its positives; none by default (not for DNG); **Edit…** opens it, **‹ Recipes** comes back |
+| **Border** | a [border](#borders) around its positives; none by default (not for DNG) |
 | **File names** | names of its own, as the roll's **Name**; empty, the roll's |
 | **Exported by default** | by the rolls that tick none |
 
@@ -67,7 +69,7 @@ settings and the DNG files never change.
    places.
 2. **Recipes…**: choose it as the **Signature** of the recipes that sign,
    the JPEG for the web for instance, and not the prints.
-3. In the frame view, the **Signature** button, there once a recipe of the
+3. In the frame view, the **As exported** button, there once a recipe of the
    roll signs, shows it over the photograph as the export will write it.
 
 | Setting | |
@@ -102,8 +104,31 @@ They are saved in [`signatures.toml`](signatures-file.md).
 ## Borders
 
 A recipe can put a border around its positives, when they are exported: the
-scans and the frames' settings never change, nor do DNG files. It is written
-in [`recipes.toml`](recipes-file.md):
+scans and the frames' settings never change, nor do DNG files.
+
+1. In the **Export** tab, **Recipes…**: choose the recipe, then a **Style**
+   under **Border** (thin white, black with a white line, mat, instant
+   print…).
+2. Set it further if you like: the photograph on the right follows.
+3. In the frame view, the **As exported** button shows it around the
+   photograph.
+
+| Setting | Key | |
+|---|---|---|
+| **Width** | `width` | the border on every side |
+| **Border color** | `color` | `white`, `black`, `gray`, `off-white` or any (`#rrggbb`). On black and white, always gray |
+| **More below** | `bottom` | added at the bottom, as on an instant print or a mat |
+| **Line** | `line` | the thickness of a thin line around the picture, with a border or alone |
+| **Line color**, **Gap** | `line-color`, `gap` | its color, and how far it is from the picture (0: against it) |
+| **Ratio** | `ratio` | the file's width and height, `1:1`, `4:5`…: border is added to reach it, the picture is never cut |
+| **turned as the picture** | `turn` | the ratio follows the picture, `3:2` being 2:3 around an upright one; unticked (`false`), taken as written, for an upright 4:5 whatever the picture |
+
+Lengths are in percent of the picture's short edge: the same look at every
+size. The recipe's size is the file's, border included; the print's
+resolution stays the picture's. A signature stays on the picture.
+
+The keys are those of [`recipes.toml`](recipes-file.md), where a border can
+also be written by hand:
 
 ```toml
 [web]
@@ -116,20 +141,6 @@ format = "jpeg"
 size = 1080
 border = { width = 4, color = "white", ratio = "1:1" }
 ```
-
-| Key | |
-|---|---|
-| `width` | the border on every side |
-| `color` | `white` (by default), `black`, `gray`, `off-white` or `#rrggbb`. On black and white, always gray |
-| `bottom` | added at the bottom, as on an instant print or a mat |
-| `line` | the thickness of a thin line around the picture, with a border or alone |
-| `line-color`, `gap` | its color (black by default), and how far it is from the picture (0: against it) |
-| `ratio` | the file's width and height, `1:1`, `4:5`…: border is added to reach it, the picture is never cut |
-| `turn` | the ratio follows the picture, `3:2` being 2:3 around an upright one (by default); `false`: taken as written, for an upright 4:5 whatever the picture |
-
-Lengths are in percent of the picture's short edge: the same look at every
-size. The recipe's size is the file's, border included; the print's
-resolution stays the picture's. A signature stays on the picture.
 
 At the command line, `--border` puts one around what `-o` writes, by the same
 keys; a number alone is the width:

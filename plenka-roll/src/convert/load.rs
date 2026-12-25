@@ -304,6 +304,11 @@ pub struct Whole<'a> {
 }
 
 impl Proxy {
+    /// Whether the frame is black and white: its positive has one channel.
+    pub fn is_gray(&self) -> bool {
+        self.planes.len() == 1
+    }
+
     /// `frame` (straightened, uncropped) reduced to a long edge of
     /// `long_edge` pixels.
     pub(super) fn new(frame: &Loaded, long_edge: usize) -> Proxy {
