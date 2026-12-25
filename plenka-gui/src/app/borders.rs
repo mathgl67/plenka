@@ -67,8 +67,8 @@ impl App {
         if !self.bordering.open {
             return;
         }
-        let mut edited = self.borders.clone();
-        let mut renamed = None;
+        let mut edited = self.library.borders.clone();
+        let mut renamed = library::Names::new();
         let mut typing = self.bordering.typing.take();
         let mut left = false;
         let saved = match &self.bordering.path {
@@ -98,7 +98,7 @@ impl App {
                     Some((i, Asked::Remove)) => {
                         let gone = edited.list.remove(i);
                         self.bordering.shown = if shown > i { shown - 1 } else { shown }.min(edited.list.len().saturating_sub(1));
-                        renamed = Some((gone.name, None));
+                        renamed.push((gone.name, None));
                     }
                     None => {}
                 }
@@ -114,7 +114,7 @@ impl App {
             ui.scope_builder(egui::UiBuilder::new().max_rect(photo), |ui| match &shown {
                 Some(b) => {
                     // With the frame's signature, which may go in it.
-                    let s = self.frame_signed().and_then(|i| self.args_of(i)).and_then(|a| a.signature.as_deref()).and_then(|s| self.signatures.chosen(s).ok().flatten());
+                    let s = self.frame_signed().and_then(|i| self.args_of(i)).and_then(|a| a.signature.as_deref()).and_then(|s| self.library.signatures.chosen(s).ok().flatten());
                     self.dressed_preview(ui, b, s.as_ref(), None);
                 }
                 None => {
@@ -159,15 +159,15 @@ impl App {
                 Err(_) => refused = Some(tr!("“{}” cannot name a border: a number, a “=” and “{}” have their own meaning", to, NONE)),
                 Ok(()) => {
                     edited.list.iter_mut().filter(|b| b.name == from).for_each(|b| b.name = to.clone());
-                    renamed = Some((from, Some(to)));
+                    renamed.push((from, Some(to)));
                 }
             },
             Typed::Same => {}
         }
-        if edited != self.borders {
+        if edited != self.library.borders {
             self.borders_changed(edited);
         }
-        if let Some((from, to)) = renamed {
+        for (from, to) in renamed {
             self.name_changed("border", &from, to.as_deref());
         }
         if refused.is_some() {
@@ -177,11 +177,11 @@ impl App {
 
     /// The borders edited: kept, and saved when they do.
     pub(super) fn borders_changed(&mut self, edited: Borders) {
-        self.borders = edited;
-        self.bordering.error = problem(&self.borders);
+        self.library.borders = edited;
+        self.bordering.error = problem(&self.library.borders);
         if self.bordering.error.is_none()
             && let Some(path) = &self.bordering.path
-            && let Err(e) = self.borders.save(path)
+            && let Err(e) = self.library.borders.save(path)
         {
             self.bordering.error = Some(format!("{e:#}"));
         }

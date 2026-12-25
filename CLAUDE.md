@@ -285,7 +285,8 @@ Five crates (Cargo workspace):
   `Border::layout` gives the pixels (the output's `size` is the file's, border
   included, to the pixel; never enlarged), `Layout::draw` the planes; in
   `write_outputs` after the reduction and the signature, the dpi the
-  picture's. Not on DNG nor the contact sheet. `rough`: `Edge`, the line's
+  picture's. Not on DNG nor the contact sheet. `Layout::check` refuses a file
+  far larger than its picture (a roll's own ratio). `rough`: `Edge`, the line's
   outer edge filed (only taken from, so that the layout does not change; a
   fixed pattern, by the short edge), drawn by `Cover` and on the screen by the
   GUI's `uneven`.
@@ -450,7 +451,8 @@ a library (the GUI is to use it too).
   name), `Borders::of_recipe` (with the recipe's `ratio`, white without a
   border). None by default.
 - **`library.rs`:** `Library`, the user's recipes, signatures and borders,
-  given together to `convert_files` and `scan_frames`.
+  given together to `convert_files`, `scan_frames` and `recipe_outputs`; the
+  GUI's `App::library`.
 - **`convert/`:** `convert_roll`, a two-pass roll conversion: analyse
   every frame, then render. It returns per-frame `Dirt` for the
   dusty-frame warnings. Its steps are public for the GUI:
@@ -654,7 +656,7 @@ a library (the GUI is to use it too).
   top of the side panel, the roll's mean when no frame is selected, F8
   hides it), `library.rs` (what the recipes', signatures' and borders' windows
   share: `Frame`, a modal of a fixed size, `card`, `columns`, `typed`: a name
-  taken once its field is left), `recipes.rs` (the recipes' window: added, duplicated, removed,
+  taken once its field is left, dropped with a thing removed), `recipes.rs` (the recipes' window: added, duplicated, removed,
   edited, saved to `App::recipes_path` on each change that does; the
   tests use the built-in recipes and save none), `borders.rs`
   (`Bordering`: the borders' window), `border.rs` (a border's rows, a recipe's

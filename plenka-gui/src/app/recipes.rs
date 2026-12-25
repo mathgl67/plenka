@@ -85,7 +85,7 @@ impl App {
         if !self.recipes_window.open {
             return;
         }
-        let mut edited = self.recipes.clone();
+        let mut edited = self.library.recipes.clone();
         let mut renamed = None;
         let mut removed = None;
         let mut typing = self.recipes_window.typing.take();
@@ -210,7 +210,7 @@ impl App {
         if let Some((from, to)) = renamed {
             self.recipe_renamed(&from, &to);
         }
-        if edited != self.recipes {
+        if edited != self.library.recipes {
             self.recipes_changed(edited);
         }
         if refused.is_some() {
@@ -366,11 +366,11 @@ impl App {
 
     /// The recipes edited: kept, and saved when they do.
     pub(super) fn recipes_changed(&mut self, edited: Recipes) {
-        self.recipes = edited;
-        self.recipes_window.error = problem(&self.recipes);
+        self.library.recipes = edited;
+        self.recipes_window.error = problem(&self.library.recipes);
         if self.recipes_window.error.is_none()
             && let Some(path) = &self.recipes_window.path
-            && let Err(e) = self.recipes.save(path)
+            && let Err(e) = self.library.recipes.save(path)
         {
             self.recipes_window.error = Some(format!("{e:#}"));
         }

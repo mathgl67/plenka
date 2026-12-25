@@ -70,10 +70,10 @@ pub(super) enum Typed {
     Same,
 }
 
-/// `typing`, `left` its field or not; `taken`: whether a name is another
-/// one's.
+/// `typing`, `left` its field or not; `taken`: whether a name is one's. What
+/// is typed goes with a thing removed meanwhile.
 pub(super) fn typed(typing: Option<(String, String)>, left: bool, taken: impl Fn(&str) -> bool) -> Typed {
-    let Some((from, to)) = typing else { return Typed::Same };
+    let Some((from, to)) = typing.filter(|t| taken(&t.0)) else { return Typed::Same };
     if !left {
         return Typed::Still((from, to));
     }
@@ -83,6 +83,9 @@ pub(super) fn typed(typing: Option<(String, String)>, left: bool, taken: impl Fn
         t => Typed::Renamed(from, t.into()),
     }
 }
+
+/// What a thing named so is now: another name, or gone. In the order it came.
+pub(super) type Names = Vec<(String, Option<String>)>;
 
 /// A name not `taken` yet: `base`, else `base 2`, `base 3`…
 pub(super) fn free_name(base: &str, taken: impl Fn(&str) -> bool) -> String {

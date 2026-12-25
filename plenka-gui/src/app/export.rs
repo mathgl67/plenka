@@ -2,8 +2,9 @@
 // Copyright (C) 2026 mathgl67
 
 //! The Export tab: the positives' names, the recipes the roll is exported
-//! by, its signature and its border, the contact sheet (the roll's settings, saved in plenka.toml, which
-//! change no preview), the files the export writes, and the export.
+//! by, its signature and its border, the contact sheet (the roll's settings,
+//! saved in plenka.toml, which change no preview), the files the export
+//! writes, and the export.
 
 use crate::look;
 use crate::i18n::{t, tr};
@@ -121,7 +122,7 @@ impl App {
         };
         let roll = res.roll.clone();
         // The recipes ticked: the roll's, else the user's default ones.
-        let chosen: Vec<String> = if roll.export.is_empty() { self.recipes.default.clone() } else { roll.export.clone() };
+        let chosen: Vec<String> = if roll.export.is_empty() { self.library.recipes.default.clone() } else { roll.export.clone() };
         let mut set = None;
         widgets::heading(ui, tr!("Positives"));
         egui::Grid::new("export").num_columns(2).min_col_width(NAMES).show(ui, |ui| {
@@ -188,7 +189,7 @@ impl App {
     fn recipe_rows(&mut self, ui: &mut egui::Ui, chosen: &[String]) -> Option<Change> {
         let mut set = None;
         let mut label = Some(ui.label(tr!("Recipes")));
-        for recipe in &self.recipes.list {
+        for recipe in &self.library.recipes.list {
             if label.is_none() {
                 ui.label("");
             }
@@ -202,13 +203,13 @@ impl App {
                 .on_hover_text(format!("{}/: {}", recipe.folder, recipe.summary()))
                 .on_disabled_hover_text(tr!("The roll is exported by one recipe at least"));
             if check.changed() {
-                let names: Vec<toml::Value> = self.recipes.list.iter().filter(|r| if r.name == recipe.name { on } else { chosen.contains(&r.name) }).map(|r| toml::Value::String(r.name.clone())).collect();
+                let names: Vec<toml::Value> = self.library.recipes.list.iter().filter(|r| if r.name == recipe.name { on } else { chosen.contains(&r.name) }).map(|r| toml::Value::String(r.name.clone())).collect();
                 set = Some(("export", Some(toml::Value::Array(names))));
             }
             ui.end_row();
         }
         // Named by the roll, not among the recipes.
-        for gone in chosen.iter().filter(|n| self.recipes.get(n).is_none()) {
+        for gone in chosen.iter().filter(|n| self.library.recipes.get(n).is_none()) {
             ui.label("");
             notice::error(ui, tr!("{}: no such recipe", gone));
             ui.end_row();
@@ -226,10 +227,10 @@ impl App {
     fn mark_rows(&mut self, ui: &mut egui::Ui, mark: Mark, chosen: &[String]) {
         let key = mark.key();
         let names: Vec<(String, String)> = match mark {
-            Mark::Signature => self.signatures.names().into_iter().map(|n| (n.clone(), n)).collect(),
-            Mark::Border => self.borders.names().into_iter().map(|n| (n.clone(), border::shown_name(&n).to_string())).collect(),
+            Mark::Signature => self.library.signatures.names().into_iter().map(|n| (n.clone(), n)).collect(),
+            Mark::Border => self.library.borders.names().into_iter().map(|n| (n.clone(), border::shown_name(&n).to_string())).collect(),
         };
-        let recipes: Vec<&Recipe> = chosen.iter().filter_map(|c| self.recipes.get(c)).filter(|r| r.format != OutFormat::Dng).collect();
+        let recipes: Vec<&Recipe> = chosen.iter().filter_map(|c| self.library.recipes.get(c)).filter(|r| r.format != OutFormat::Dng).collect();
         // A signature an old recipe names itself: none is said, then.
         let by_recipe = mark == Mark::Signature && recipes.iter().any(|r| matches!(r.signature, Signed::Named(_)));
         let roll = self.settings.roll.get(key).map(value_text);
@@ -289,7 +290,7 @@ impl App {
             ui.end_row();
         }
         if let Some((name, on)) = ticked {
-            let mut recipes = self.recipes.clone();
+            let mut recipes = self.library.recipes.clone();
             recipes.list.iter_mut().filter(|r| r.name == name).for_each(|r| mark.take(r, on));
             self.recipes_changed(recipes);
         }
@@ -310,8 +311,8 @@ impl App {
     /// user's.
     fn unknown(&self, mark: Mark, value: &str) -> bool {
         match mark {
-            Mark::Signature => self.signatures.chosen(value).is_err(),
-            Mark::Border => Choice::parse(value).is_ok_and(|c| self.borders.chosen(&c).is_err()),
+            Mark::Signature => self.library.signatures.chosen(value).is_err(),
+            Mark::Border => Choice::parse(value).is_ok_and(|c| self.library.borders.chosen(&c).is_err()),
         }
     }
 

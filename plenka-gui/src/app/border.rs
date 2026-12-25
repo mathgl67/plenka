@@ -3,8 +3,8 @@
 
 //! A border on the screen: its rows in the borders' window
 //! ([`super::borders`]), a recipe's ratio, the photograph beside them, and
-//! the border around the frame view's picture. All from the export's own [`Border::layout`]; the picture is
-//! not rendered again.
+//! the border around the frame view's picture. All from the export's own
+//! [`Border::layout`]; the picture is not rendered again.
 
 use super::{slider, App};
 use crate::i18n::{t, tr};
@@ -222,6 +222,13 @@ impl Dress {
         Some((s, egui::Rect::from_min_size(egui::pos2(x as f32, y as f32), egui::vec2(w as f32, h as f32)), ink))
     }
 
+    /// What is painted inside the line, under the picture: its ink when it
+    /// is against the picture, or paper would show through where the
+    /// picture's edge falls between two pixels.
+    fn under(&self) -> egui::Color32 {
+        if self.line.is_some_and(|l| l.0 == self.picture) { self.ink } else { self.paper }
+    }
+
     /// Paint it at `out`, `scale` points a pixel, the picture to be drawn
     /// over it. A line is a pixel of the screen at least.
     pub(super) fn paint(&self, painter: &egui::Painter, out: egui::Rect, scale: f32) {
@@ -239,10 +246,7 @@ impl Dress {
                     painter.rect_filled(outer.expand((pixel - thick).max(0.0)), 0.0, self.ink);
                 }
             }
-            // Against the picture, no paper shows through where the picture's
-            // edge falls between two pixels.
-            let touching = self.line.is_some_and(|l| l.0 == self.picture);
-            painter.rect_filled(inner, 0.0, if touching { self.ink } else { self.paper });
+            painter.rect_filled(inner, 0.0, self.under());
         }
     }
 }
@@ -251,7 +255,7 @@ impl App {
     /// The border signature `s` is seen in, in its own window: the one of
     /// the frame it is seen on, where it has room, else a wide white one.
     pub(super) fn border_for(&self, s: &Signature) -> Border {
-        let of = self.frame_signed().and_then(|i| self.args_of(i)).and_then(|a| a.border.as_ref()).and_then(|c| self.borders.chosen(c).ok().flatten());
+        let of = self.frame_signed().and_then(|i| self.args_of(i)).and_then(|a| a.border.as_ref()).and_then(|c| self.library.borders.chosen(c).ok().flatten());
         of.filter(|b| signatures::in_band(s, &b.layout(3000, 2000, None)).is_some()).unwrap_or(INSTANT)
     }
 
@@ -284,7 +288,7 @@ impl App {
     pub(super) fn recipe_preview(&mut self, ui: &mut egui::Ui, r: &Recipe) {
         let default = plenka_roll::settings::ConvertArgs::default();
         let a = self.frame_signed().and_then(|i| self.args_of(i)).unwrap_or(&default);
-        let both = self.borders.of_recipe(r, a).and_then(|b| Ok((b.unwrap_or_default(), self.signatures.of_recipe(r, a)?)));
+        let both = self.library.borders.of_recipe(r, a).and_then(|b| Ok((b.unwrap_or_default(), self.library.signatures.of_recipe(r, a)?)));
         let (border, signature, told) = match both {
             Ok((b, s)) => (b, s, None),
             Err(e) => (Border::default(), None, Some(format!("{e:#}"))),
@@ -358,6 +362,13 @@ mod tests {
         let few = uneven(&edge, part, (min, 1.0, 1.0), (inner, outer), d.ink);
         assert!(few.is_valid() && !few.is_empty() && few.vertices.len() < all.vertices.len() / 10);
         assert!(uneven(&edge, egui::Rect::from_min_size(inner.center(), egui::Vec2::ZERO), (min, 1.0, 1.0), (inner, outer), d.ink).is_empty());
+    }
+
+    /// No paper shows between a picture and the line against it.
+    #[test]
+    fn a_line_against_the_picture() {
+        let under = |s: &str| Dress::new(&Border::parse(s).unwrap(), egui::vec2(3000.0, 2000.0), false).under();
+        assert_eq!(["8,line=1", "8,line=1,gap=1", "8"].map(under), [egui::Color32::BLACK, egui::Color32::WHITE, egui::Color32::WHITE]);
     }
 
     #[test]

@@ -321,6 +321,11 @@ fn the_roll_s_signature_and_border_by_the_recipes_that_take_them() {
     assert!(told.contains("--border does nothing here") && told.contains("--signature signs nothing here"), "{told}");
     let err = format!("{:#}", run(None, &["--border", "gone"]).unwrap_err());
     assert!(err.contains("no border named \"gone\""), "{err}");
+    // By recipes that take none too: a name mistyped is told.
+    for (flag, why) in [("--border", "no border named"), ("--signature", "no signature named")] {
+        let err = format!("{:#}", run(None, &["--export", "bare", flag, "gone"]).unwrap_err());
+        assert!(err.contains(why), "{err}");
+    }
     settings("border = \"gone\"\n");
     let err = format!("{:#}", run(None, &[]).unwrap_err());
     assert!(err.contains("recipe both") && err.contains("no border named \"gone\""), "{err}");

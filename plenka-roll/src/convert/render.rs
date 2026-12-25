@@ -808,9 +808,12 @@ struct Finished<'a> {
 
 /// The positive `full`, of `w` x `h`, as `o` asks: reduced, signed, in its
 /// border. `value`: what a signature's fields say.
-fn finished<'a>(o: &Output, full: &'a [Vec<f32>], (w, h): (usize, usize), space: Space, signing: &Signing, value: &dyn Fn(&str) -> Option<String>) -> Finished<'a> {
+fn finished<'a>(o: &Output, full: &'a [Vec<f32>], (w, h): (usize, usize), space: Space, signing: &Signing, value: &dyn Fn(&str) -> Option<String>) -> Result<Finished<'a>> {
     let size = o.size.map(|px| px as usize);
     let layout = o.border.as_ref().map(|b| (b, b.layout(w, h, size)));
+    if let Some((_, l)) = &layout {
+        l.check().map_err(|e| anyhow::anyhow!("{}: {e}", o.path.display()))?;
+    }
     // The size is the file's: the picture leaves room for its border.
     let size = match &layout {
         Some((_, l)) => Some(l.picture[2].max(l.picture[3])).filter(|&px| px < w.max(h)),
@@ -832,13 +835,13 @@ fn finished<'a>(o: &Output, full: &'a [Vec<f32>], (w, h): (usize, usize), space:
             planes = Cow::Owned(signed);
         }
     }
-    let Some((b, l)) = &layout else { return Finished { planes, width: w, height: h, picture: w } };
+    let Some((b, l)) = &layout else { return Ok(Finished { planes, width: w, height: h, picture: w }) };
     let _t = perf::stage("border", l.width * l.height);
     let mut out = l.draw(b, &planes, space);
     if let Some(s) = caption {
         signing.sign_border(s, value, &mut out, (b, l), space);
     }
-    Finished { planes: Cow::Owned(out), width: l.width, height: l.height, picture: w }
+    Ok(Finished { planes: Cow::Owned(out), width: l.width, height: l.height, picture: w })
 }
 
 /// Write the outputs of frame `number` (`index` in the roll) from its
@@ -861,7 +864,7 @@ pub fn write_outputs(p: &Rendered, outputs: &[&Output], signing: &Signing, roll:
                 (ow, oh)
             }
             (_, _, Some(full)) if o.format != OutFormat::Dng => {
-                let done = finished(o, full, (ow, oh), space, signing, &value);
+                let done = finished(o, full, (ow, oh), space, signing, &value)?;
                 // The print's resolution is the picture's, its border around.
                 let (pw, ph, dpi) = (done.width, done.height, dpi_at(done.picture));
                 let e = Encoding { format: o.format, depth: o.bits, quality: o.quality, space, compression: o.compression };

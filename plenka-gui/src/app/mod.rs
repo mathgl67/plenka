@@ -57,6 +57,7 @@ use crate::widgets;
 use eframe::egui;
 use plenka_roll::convert::{Dirt, Measured, Proxy, RollFrame};
 use plenka_roll::curves::CurvePresets;
+use plenka_roll::library::Library;
 use plenka_roll::progress::Pass;
 use plenka_roll::recipes::Recipes;
 use plenka_roll::roll::RollFile;
@@ -151,14 +152,13 @@ pub struct App {
     /// What was saved, and when to save next; undo and redo.
     saving: saving::Saving,
     info: Info,
-    /// The user's export recipes.
-    recipes: Recipes,
+    /// The user's export recipes, signatures and borders.
+    library: Library,
+    /// The recipes' window.
     recipes_window: recipes::RecipesWindow,
-    /// The user's signatures, their window and their preview.
-    signatures: Signatures,
+    /// The signatures' window and their preview.
     signing: signature::Signing,
-    /// The user's borders, and their window.
-    borders: Borders,
+    /// The borders' window.
     bordering: borders::Bordering,
     /// The user's own curves, and their file (none: not saved).
     curves: CurvePresets,
@@ -256,10 +256,8 @@ impl App {
         let (borders, borders_path, borders_log) = user_borders();
         let (curves, curves_path, curves_log) = user_curves();
         let mut app = App {
-            recipes,
-            signatures,
+            library: Library { recipes, signatures, borders },
             signing: signature::Signing::new(signatures_path),
-            borders,
             bordering: borders::Bordering { path: borders_path, ..Default::default() },
             curves,
             curves_path,
@@ -406,15 +404,14 @@ impl App {
         let res = self.resolved.as_ref().map_err(Clone::clone)?;
         let dir = self.dir.as_deref().ok_or_else(|| tr!("no roll").to_string())?;
         let roll = self.info.file.roll().map_err(|e| format!("{e:#}"))?;
-        let chosen = self.recipes.chosen(&res.roll.export).map_err(|e| format!("{e:#}"))?;
         let scans: Vec<(u32, &Path)> = self.frames.iter().map(|f| (f.number, f.path.as_path())).collect();
-        plenka_roll::convert::recipe_outputs(&scans, dir, &chosen, &res.roll, &res.frames, &roll, (&self.signatures, &self.borders)).map_err(|e| format!("{e:#}"))
+        plenka_roll::convert::recipe_outputs(&scans, dir, &res.roll, &res.frames, &roll, &self.library).map_err(|e| format!("{e:#}"))
     }
 
     /// The folders of the roll's recipes that already hold files.
     fn export_folders(&self) -> Vec<PathBuf> {
         let (Ok(res), Some(dir)) = (&self.resolved, &self.dir) else { return Vec::new() };
-        let chosen = self.recipes.chosen(&res.roll.export).unwrap_or_default();
+        let chosen = self.library.recipes.chosen(&res.roll.export).unwrap_or_default();
         plenka_roll::convert::export_folders(dir, &chosen)
     }
 

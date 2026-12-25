@@ -233,13 +233,13 @@ fn shots() {
     h.run_steps(6);
     shot(&mut h, "recipes");
     // One that takes the roll's border, brought to a ratio.
-    let (recipe, own) = (h.state().recipes.list[0].clone(), h.state().settings.roll.get("border").cloned());
+    let (recipe, own) = (h.state().library.recipes.list[0].clone(), h.state().settings.roll.get("border").cloned());
     h.state_mut().set(None, "border", Some(toml::Value::String("Filed carrier".into())));
     h.state_mut().resolve();
-    (h.state_mut().recipes.list[0].border, h.state_mut().recipes.list[0].ratio) = (true, Some((4.0, 5.0)));
+    (h.state_mut().library.recipes.list[0].border, h.state_mut().library.recipes.list[0].ratio) = (true, Some((4.0, 5.0)));
     h.run_steps(3);
     shot(&mut h, "recipes-border");
-    h.state_mut().recipes.list[0].ratio = None;
+    h.state_mut().library.recipes.list[0].ratio = None;
     h.state_mut().recipes_window.open = false;
     // The borders' window, then the border around the frame.
     h.state_mut().bordering.path = Some(PathBuf::from("~/.config/plenka/borders.toml"));
@@ -257,7 +257,7 @@ fn shots() {
     settle(&mut h);
     shot(&mut h, "border-frame");
     h.state_mut().signing.on = false;
-    h.state_mut().recipes.list[0] = recipe;
+    h.state_mut().library.recipes.list[0] = recipe;
     h.state_mut().set(None, "border", own);
     h.state_mut().resolve();
     if !was_open {
@@ -284,7 +284,7 @@ fn shots() {
     let proof = plenka_roll::signatures::Signature { text: "Proof".into(), tile: true, angle: -30.0, ..plenka_roll::signatures::Signature::new("proof") };
     let signatures = plenka_roll::signatures::Signatures { list: vec![small, proof], dir: PathBuf::new() };
     h.state_mut().signing.path = Some(PathBuf::from("~/.config/plenka/signatures.toml"));
-    h.state_mut().signatures = signatures;
+    h.state_mut().library.signatures = signatures;
     h.state_mut().signing.open = true;
     h.run_steps(6);
     shot(&mut h, "signatures");
@@ -292,21 +292,21 @@ fn shots() {
     h.run_steps(3);
     shot(&mut h, "signatures-tile");
     // A caption under the photograph.
-    let sample = h.state().signatures.list[0].clone();
-    h.state_mut().signatures.list[0] = plenka_roll::signatures::Signature { text: "{film}  ·  {location}".into(), size: 4.0, in_border: true, anchor: (0, 1), ..sample.clone() };
+    let sample = h.state().library.signatures.list[0].clone();
+    h.state_mut().library.signatures.list[0] = plenka_roll::signatures::Signature { text: "{film}  ·  {location}".into(), size: 4.0, in_border: true, anchor: (0, 1), ..sample.clone() };
     h.state_mut().signing.shown = 0;
     h.run_steps(4);
     shot(&mut h, "signatures-border");
-    h.state_mut().signatures.list[0] = sample;
+    h.state_mut().library.signatures.list[0] = sample;
     h.state_mut().signing.open = false;
-    h.state_mut().recipes.list[0].signature = Signed::Named("small".into());
+    h.state_mut().library.recipes.list[0].signature = Signed::Named("small".into());
     h.state_mut().signing.on = true;
     let was_open = h.state().view.open;
     h.state_mut().open_view();
     settle(&mut h);
     shot(&mut h, "signature-frame");
     h.state_mut().signing.on = false;
-    h.state_mut().recipes.list[0].signature = Signed::No;
+    h.state_mut().library.recipes.list[0].signature = Signed::No;
     if !was_open {
         h.state_mut().close_view();
     }
@@ -393,8 +393,8 @@ fn shots() {
     // The two windows in the smallest one, and in the light theme.
     h.state_mut().view.cropping = false;
     let one = |name: &str| plenka_roll::signatures::Signature { text: "© Jeanne Martin".into(), ..plenka_roll::signatures::Signature::new(name) };
-    h.state_mut().signatures.list = ["small", "large"].map(one).to_vec();
-    h.state_mut().recipes.list[1].signature = Signed::Named("small".into());
+    h.state_mut().library.signatures.list = ["small", "large"].map(one).to_vec();
+    h.state_mut().library.recipes.list[1].signature = Signed::Named("small".into());
     h.state_mut().recipes_window.path = Some(PathBuf::from("~/.config/plenka/recipes.toml"));
     h.state_mut().recipes_window.open = true;
     h.run_steps(6);
@@ -419,7 +419,7 @@ fn shots() {
     shot(&mut h, "light-recipes");
     h.state_mut().set_theme(&ctx, egui::ThemePreference::Dark);
     h.state_mut().recipes_window.open = false;
-    h.state_mut().recipes.list[1].signature = Signed::No;
+    h.state_mut().library.recipes.list[1].signature = Signed::No;
     h.state_mut().save_cover();
     let recent = h.state().dir.clone().expect("open");
     let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).wgpu().build_eframe(|cc| App::new(cc, None));

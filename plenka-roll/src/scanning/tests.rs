@@ -181,13 +181,16 @@ fn a_batch_converted_is_signed() {
         let mut recipes = Recipes::default();
         recipes.list[0].signature = Signed::Named(signature.into());
         let signatures = Signatures { list: vec![signed.clone(), gone.clone()], dir: d.to_path_buf() };
-        let done = scan_frames_with(&mut Esci::new(MockTransport::new(batch_script(&a))), &a, None, &Library { recipes: recipes.clone(), signatures: signatures.clone(), ..Library::default() }, &crate::progress::Stderr);
-        (d, done)
+        let lines = crate::progress::tests::Recorder::default();
+        let done = scan_frames_with(&mut Esci::new(MockTransport::new(batch_script(&a))), &a, None, &Library { recipes: recipes.clone(), signatures: signatures.clone(), ..Library::default() }, &lines);
+        (d, done.map(|_| lines.lines.borrow().join("\n")))
     };
     let (with, done) = run("signed-batch", "proof", &[]);
     done.unwrap();
-    let (without, done) = run("unsigned-batch", "proof", &["--signature", "none"]);
-    done.unwrap();
+    let (without, done) = run("unsigned-batch", "proof", &["--signature", "none", "--border", "5"]);
+    // Said: no recipe takes the border; one takes the signature.
+    let told = done.unwrap();
+    assert!(told.contains("--border does nothing here") && !told.contains("--signature signs nothing"), "{told}");
     for n in ["01", "02"] {
         let read = |d: &Path, f: String| tiff::read(&d.join(f)).unwrap().data;
         assert_eq!(read(&with, format!("{n}.tiff")), read(&without, format!("{n}.tiff")), "the scans are the same");

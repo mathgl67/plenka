@@ -142,13 +142,13 @@ impl App {
             }
             new
         };
-        self.recipes.chosen(&res.roll.export).unwrap_or_default().into_iter().filter(dresses).collect()
+        self.library.recipes.chosen(&res.roll.export).unwrap_or_default().into_iter().filter(dresses).collect()
     }
 
     /// What `r` lays over the positive of a frame of settings `a`, and puts
     /// around it.
     fn dressed(&self, r: &Recipe, a: &ConvertArgs) -> Result<Dressed, String> {
-        let both = self.signatures.of_recipe(r, a).and_then(|s| Ok((s, self.borders.of_recipe(r, a)?)));
+        let both = self.library.signatures.of_recipe(r, a).and_then(|s| Ok((s, self.library.borders.of_recipe(r, a)?)));
         both.map_err(|e| format!("{e:#}"))
     }
 
@@ -294,13 +294,24 @@ impl App {
         matches!((&self.signing.layers[Of::View as usize], &self.signing.assets), (Some((_, Some(_))), Some((_, _, Ok(_)))))
     }
 
+    #[cfg(test)]
+    pub(super) fn forget_layers(&mut self) {
+        self.signing.layers = Default::default();
+    }
+
+    /// Whether a window last drew a signature.
+    #[cfg(test)]
+    pub(super) fn previews_signature(&self) -> bool {
+        matches!(&self.signing.layers[Of::Window as usize], Some((_, Some(_))))
+    }
+
     /// The signatures' window, when open.
     pub(super) fn signatures_window(&mut self, ctx: &egui::Context) {
         if !self.signing.open {
             return;
         }
-        let mut edited = self.signatures.clone();
-        let mut renamed = None;
+        let mut edited = self.library.signatures.clone();
+        let mut renamed = library::Names::new();
         let mut typing = self.signing.typing.take();
         let mut left = false;
         let saved = match &self.signing.path {
@@ -333,7 +344,7 @@ impl App {
                     Some((i, Asked::Remove)) => {
                         let gone = edited.list.remove(i);
                         self.signing.shown = if shown > i { shown - 1 } else { shown }.min(edited.list.len().saturating_sub(1));
-                        renamed = Some((gone.name, None));
+                        renamed.push((gone.name, None));
                     }
                     None => {}
                 }
@@ -379,14 +390,14 @@ impl App {
             Typed::Taken(to) => refused = Some(tr!("a signature is already named {}", to)),
             Typed::Renamed(from, to) if to != NONE => {
                 edited.list.iter_mut().filter(|s| s.name == from).for_each(|s| s.name = to.clone());
-                renamed = Some((from, Some(to)));
+                renamed.push((from, Some(to)));
             }
             _ => {}
         }
-        if edited != self.signatures {
+        if edited != self.library.signatures {
             self.signatures_changed(edited);
         }
-        if let Some((from, to)) = renamed {
+        for (from, to) in renamed {
             self.signature_renamed(&from, to.as_deref());
         }
         if refused.is_some() {
@@ -508,11 +519,11 @@ impl App {
 
     /// The signatures edited: kept, and saved when they do.
     pub(super) fn signatures_changed(&mut self, edited: Signatures) {
-        self.signatures = edited;
-        self.signing.error = problem(&self.signatures);
+        self.library.signatures = edited;
+        self.signing.error = problem(&self.library.signatures);
         if self.signing.error.is_none()
             && let Some(path) = &self.signing.path
-            && let Err(e) = self.signatures.save(path)
+            && let Err(e) = self.library.signatures.save(path)
         {
             self.signing.error = Some(format!("{e:#}"));
         }
@@ -521,10 +532,10 @@ impl App {
     /// A signature renamed, or removed (`to` none): the roll open follows
     /// it, and the recipes that name it themselves.
     pub(super) fn signature_renamed(&mut self, from: &str, to: Option<&str>) {
-        let mut recipes = self.recipes.clone();
+        let mut recipes = self.library.recipes.clone();
         let named = Signed::Named(from.into());
         recipes.list.iter_mut().filter(|r| r.signature == named).for_each(|r| r.signature = to.map_or(Signed::Roll, |s| Signed::Named(s.into())));
-        if recipes != self.recipes {
+        if recipes != self.library.recipes {
             self.recipes_changed(recipes);
         }
         self.name_changed("signature", from, to);

@@ -24,6 +24,7 @@ pub use render::*;
 use crate::contact;
 use crate::files::{self, frame_number, ir_path};
 use crate::library::Library;
+use crate::recipes::Recipe;
 use crate::settings::{ConvertArgs, OutFormat, RollFilm};
 use crate::progress::{Cancelled, Event, Pass, Report};
 use crate::signatures::Signing;
@@ -386,6 +387,17 @@ pub struct ConvertFiles {
 /// names.
 const FOR_OUTPUT: [&str; 6] = ["format", "resize", "extra", "output-depth", "color-space", "jpeg-quality"];
 
+/// Say which of `--signature` and `--border`, when `given`, does nothing:
+/// none of the recipes `chosen` takes it.
+pub(crate) fn tell_unused(a: &ConvertArgs, given: impl Fn(&str) -> bool, chosen: &[&Recipe], r: &dyn Report) {
+    if given("signature") && a.signature.as_deref().is_some_and(|s| s != crate::signatures::NONE) && !chosen.iter().any(|c| c.signature.signs()) {
+        r.line("note: --signature signs nothing here: none of these recipes takes the signature (`signature = true` in recipes.toml)".into());
+    }
+    if given("border") && a.border.as_ref().is_some_and(|b| *b != crate::borders::Choice::None) && !chosen.iter().any(|c| c.border) {
+        r.line("note: --border does nothing here: none of these recipes takes the border (`border = true` in recipes.toml)".into());
+    }
+}
+
 /// Refuse the options `given` on the command line that an export by
 /// recipes would leave unused, rather than write something else than
 /// asked; `scanning`: by `scan-frames`, whose `-o` names the scans and
@@ -507,13 +519,8 @@ pub fn convert_files(job: ConvertFiles, args: &ConvertArgs, given: &Layer, libra
             if args.contact_sheet && args.contact.is_none() {
                 args.contact = Some(base.join(contact_name(&roll, first)));
             }
-            let outputs = recipe_outputs(&numbered, &base, &chosen, &args, &own, &roll, (&library.signatures, &library.borders))?;
-            if given.has("signature") && args.signature.as_deref() != Some(crate::signatures::NONE) && !chosen.iter().any(|c| c.signature.signs()) {
-                r.line("note: --signature signs nothing here: none of these recipes takes the signature (`signature = true` in recipes.toml)".into());
-            }
-            if given.has("border") && args.border != Some(crate::borders::Choice::None) && !chosen.iter().any(|c| c.border) {
-                r.line("note: --border does nothing here: none of these recipes takes the border (`border = true` in recipes.toml)".into());
-            }
+            let outputs = recipe_outputs(&numbered, &base, &args, &own, &roll, library)?;
+            tell_unused(&args, |o| given.has(o), &chosen, r);
             outputs
         }
     };

@@ -25,6 +25,11 @@ pub const ROUGH: RangeInclusive<f32> = 0.0..=100.0;
 /// The longest ratio, long side over short.
 pub const MOST_RATIO: f32 = 10.0;
 
+/// The most pixels a border makes of a file, unless it is no larger than
+/// [`MOST_GROWTH`] times its picture.
+pub const MOST_PIXELS: usize = 250_000_000;
+pub const MOST_GROWTH: usize = 4;
+
 /// A mat's paper.
 pub const OFF_WHITE: [u8; 3] = [245, 241, 230];
 
@@ -303,6 +308,16 @@ pub struct Layout {
 const BAND: f32 = 1.5;
 
 impl Layout {
+    /// Refuses a file far larger than its picture, before it is allocated: a
+    /// long ratio around a large scan.
+    pub fn check(&self) -> Result<(), String> {
+        let [_, _, w, h] = self.picture;
+        if self.width.saturating_mul(self.height) > MOST_PIXELS.max(w.saturating_mul(h).saturating_mul(MOST_GROWTH)) {
+            return Err(format!("the border would make a file of {} x {} pixels of a picture of {w} x {h}: too large; give it another ratio, or the file a size", self.width, self.height));
+        }
+        Ok(())
+    }
+
     /// The border's band under the picture (over it, `top`), as wide as the
     /// picture, a tenth of it left free above and below, past the line; none
     /// where it is too thin to write in.
@@ -594,6 +609,16 @@ mod tests {
         assert_eq!(size("ratio=4:5", 200, 200), (200, 250));
         assert_eq!(l("ratio=1:1", 300, 200).picture, [0, 50, 300, 200]);
         assert_eq!(border("none").layout(300, 200, None), Layout { width: 300, height: 200, picture: [0, 0, 300, 200], line: None });
+    }
+
+    /// A file is not made far larger than its picture.
+    #[test]
+    fn a_file_too_large() {
+        let l = |s: &str, w, h, size| border(s).layout(w, h, size).check();
+        assert!(l("1,ratio=1:10,turn=false", 9000, 6000, None).unwrap_err().contains("9120 x 91200"));
+        for (s, w, h, size) in [("1,ratio=1:10,turn=false", 9000, 6000, Some(4000)), ("1,ratio=1:10,turn=false", 3000, 2000, None), ("14,bottom=4,ratio=1:1", 32000, 25600, None)] {
+            l(s, w, h, size).unwrap();
+        }
     }
 
     /// The long edge asked for is the file's, to the pixel, the picture as
