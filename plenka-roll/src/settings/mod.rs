@@ -374,8 +374,10 @@ pub struct ConvertArgs {
     /// length, 12 to 400 mm for a picture 36 mm long (27 without it: it
     /// changes the proportions). Up and right on the scan, before --rotate
     /// and --mirror; about the scan's center, before --angle. The picture is
-    /// shrunk as with --angle. none leaves it
-    #[arg(long, default_value = "none", value_name = "V,H[,F]", value_parser = parse_perspective, allow_hyphen_values = true, help_heading = "Geometry")]
+    /// shrunk as with --angle. auto finds it, and the turn that goes with
+    /// it, by the picture's straight lines (added to --angle; nothing is
+    /// changed when they are too few or do not agree). none leaves it
+    #[arg(long, default_value = "none", value_name = "V,H[,F]|auto", value_parser = parse_perspective, allow_hyphen_values = true, help_heading = "Geometry")]
     pub perspective: Perspective,
     /// Stretch the picture, after --perspective and --angle: percent added
     /// to its height on the scan over its width, -50 to 100 (a strong
@@ -913,15 +915,17 @@ pub enum Perspective {
     /// The picture as it is.
     #[default]
     None,
+    /// Found on the frame ([`plenka_filmscan::upright::find`]).
+    Auto,
     /// Degrees up and right on the scan; the focal length, if given.
     Tilt { vertical: f64, horizontal: f64, focal: Option<f64> },
 }
 
 impl Perspective {
-    /// What the correction takes.
+    /// What the correction takes, when it is given.
     pub fn tilt(&self) -> Option<plenka_filmscan::perspective::Tilt> {
         match *self {
-            Perspective::None => None,
+            Perspective::None | Perspective::Auto => None,
             Perspective::Tilt { vertical, horizontal, focal } => Some(plenka_filmscan::perspective::Tilt { vertical, horizontal, focal: focal.unwrap_or(plenka_filmscan::perspective::FOCAL) }),
         }
     }

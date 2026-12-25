@@ -51,6 +51,7 @@ pub mod sharpen;
 pub mod simd;
 pub mod stop;
 pub mod tone;
+pub mod upright;
 pub mod zone;
 #[cfg(test)]
 mod speed;

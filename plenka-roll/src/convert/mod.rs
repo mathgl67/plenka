@@ -183,9 +183,10 @@ fn convert_ready<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measure
             at += 1;
             let job = perf::job("export", Some(i));
             let fa = f.args.as_ref().unwrap_or(a);
-            let (retouched, plain) = load_pair(f, fa, m.and_then(|m| m.mask.as_deref()).or(f.mask.as_deref()), m.map(Measured::known).as_ref(), None, true, r)?;
-            // Analysed as if it were not retouched.
-            let frame = plain.as_ref().unwrap_or(&retouched);
+            let Pair { frame: retouched, plain, flat } = load_pair(f, fa, m.and_then(|m| m.mask.as_deref()).or(f.mask.as_deref()), m.map(Measured::known).as_ref(), None, (true, true), r)?;
+            // Analysed as if it were not retouched, nor its perspective put
+            // right.
+            let frame = flat.as_ref().or(plain.as_ref()).unwrap_or(&retouched);
             check_base(frame.planes.len(), fa, r)?;
             let mut col = collector(&frame.planes, fa);
             col.add(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize);
@@ -222,12 +223,12 @@ fn convert_ready<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measure
         at += 1;
         let job = perf::job("export", Some(i));
         // Read again, its lean and borders as measured.
-        let d = load_pair(f, f.args.as_ref().unwrap_or(a), m.mask.as_deref(), Some(&m.known()), roll_an.picture(m), has_dng(f), r).and_then(|frame| {
-            job.pixels(frame.0.img.width as usize * frame.0.img.height as usize);
+        let d = load_pair(f, f.args.as_ref().unwrap_or(a), m.mask.as_deref(), Some(&m.known()), roll_an.picture(m), (has_dng(f), false), r).and_then(|Pair { frame, plain, .. }| {
+            job.pixels(frame.img.width as usize * frame.img.height as usize);
             if let Some(adapted) = &roll_an.adapted {
                 report_adapted(&roll_an.analysis, &adapted[i], r);
             }
-            finish(i, frame, roll_an.of_frame(i), roll_an.rotations[i])
+            finish(i, (frame, plain), roll_an.of_frame(i), roll_an.rotations[i])
         });
         job.outcome(&d);
         dirt.push(d?.or(m.dirt));

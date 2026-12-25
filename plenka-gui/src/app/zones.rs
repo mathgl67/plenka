@@ -634,7 +634,7 @@ impl App {
         let whole = proxy.whole();
         let full = whole.scan;
         let r = proxy.picture(fa, roll, measured).unwrap_or(Rect { x: 0, y: 0, width: full.0, height: full.1 });
-        let place = Place::of_scan(full, whole.resolution as f64, full).cut(full, (r.x, r.y), plenka_roll::convert::warp_of(fa));
+        let place = Place::of_scan(full, whole.resolution as f64, full).cut(full, (r.x, r.y), plenka_roll::convert::warp_of(fa, measured.upright));
         Some(Shown { place, size: (r.width as f64, r.height as f64), orient })
     }
 

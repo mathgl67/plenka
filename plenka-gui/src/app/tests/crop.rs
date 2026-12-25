@@ -216,6 +216,77 @@ fn a_picture_turned_by_dragging_and_levelled() {
     settle(&mut h);
 }
 
+/// Auto and Verticals: written as numbers on a front of posts, and why not
+/// where nothing is straight; `perspective = "auto"` taken over by a slider
+/// keeps the turn it found.
+#[test]
+fn a_perspective_put_right_by_itself() {
+    use plenka_filmscan::perspective::{Tilt, Warp};
+    let d = synthetic_roll("upright", 3);
+    let scene = Warp { degrees: 2.0, tilt: Some(Tilt { vertical: 8.0, horizontal: 0.0, focal: 27.0 }), stretch: 0.0 };
+    let onto = scene.onto((720.0, 480.0));
+    let mut img = crate::testroll::negative(720, 480, 0.0);
+    for (i, px) in img.data.as_chunks_mut::<6>().0.iter_mut().enumerate() {
+        let (x, y) = onto.apply((i % 720) as f64 + 0.5, (i / 720) as f64 + 0.5);
+        let dark = x.rem_euclid(110.0) < 40.0 || y.rem_euclid(120.0) < 20.0;
+        let v = if dark { 6000u16 } else { 14000 };
+        px.as_chunks_mut::<2>().0.iter_mut().for_each(|c| *c = v.to_le_bytes());
+    }
+    plenka_roll::tiff::write(std::fs::File::create(d.join("r-01.tiff")).unwrap(), &img).unwrap();
+    let mut img = crate::testroll::negative(300, 200, 0.0);
+    img.data.as_chunks_mut::<2>().0.iter_mut().for_each(|c| *c = 9000u16.to_le_bytes());
+    plenka_roll::tiff::write(std::fs::File::create(d.join("r-03.tiff")).unwrap(), &img).unwrap();
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.state_mut().view.open = true;
+    settle(&mut h);
+    h.key_press(egui::Key::C);
+    h.run_steps(2);
+    settle(&mut h);
+    let tilt = |h: &Harness<'_, App>| {
+        let st = h.state().crop_state(0).unwrap();
+        let w = st.warp_at(st.angle);
+        (w.tilt.map_or(0.0, |t| t.vertical), w.degrees)
+    };
+    let near = |(v, d): (f64, f64)| (v - 8.0).abs() < 2.5 && (d - 2.0).abs() < 0.6;
+    for button in ["Auto", "Verticals"] {
+        h.get_by_label(button).click();
+        h.run_steps(2);
+        assert!(near(tilt(&h)) && h.state().settings.frames[&1].contains_key("angle"), "{button}: {:?}", tilt(&h));
+        settle(&mut h);
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+        h.run_steps(2);
+        settle(&mut h);
+        assert_eq!(tilt(&h), (0.0, 0.0), "{button}");
+    }
+    // The setting, found while measuring; then a slider.
+    h.state_mut().set(Some(1), "perspective", Some(toml::Value::String("auto".into())));
+    h.state_mut().changed(Some(0));
+    h.state_mut().setting_changed("perspective", Some(0));
+    settle(&mut h);
+    h.run_steps(2);
+    let (_, turn) = tilt(&h);
+    assert!(near(tilt(&h)) && !h.state().settings.frames[&1].contains_key("angle"));
+    h.get_all(By::new().role(Role::Slider).label("Vertical")).next().unwrap().set_value_accesskit(5.0);
+    h.run_steps(2);
+    let (v, now) = tilt(&h);
+    assert!((v - 5.0).abs() < 0.05 && (now - turn).abs() < 0.01, "{v} {now} {turn}");
+    settle(&mut h);
+    // Straight already, or nothing straight: left as it is, and said.
+    for (i, said) in [(1, "Its lines are straight already"), (2, "Nothing put right: too few straight lines")] {
+        h.state_mut().select(i);
+        settle(&mut h);
+        h.run_steps(2);
+        h.get_by_label("Auto").click();
+        h.run_steps(3);
+        assert!(h.query_by_label_contains(said).is_some(), "{said}");
+        assert!(!h.state().settings.frames.contains_key(&(i as u32 + 1)));
+        settle(&mut h);
+    }
+    settle(&mut h);
+}
+
 /// The perspective's lines: two drawn along what should be upright make
 /// them parallel, kept with the frame; one moved works it out again; Delete
 /// takes a line, never the frame; the sliders and the reset.

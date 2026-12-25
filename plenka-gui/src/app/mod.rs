@@ -802,6 +802,7 @@ pub(crate) fn texts() -> Vec<&'static str> {
     v.extend(ring::texts());
     v.extend(signature::texts());
     v.extend(crate::scan::texts());
+    v.extend(plenka_filmscan::upright::Refused::ALL.map(|r| r.text()));
     v.extend(plenka_roll::roll::FIELDS.iter().map(|f| f.title()));
     v
 }

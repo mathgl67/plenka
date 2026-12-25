@@ -907,6 +907,47 @@ fn an_angle_turns_the_picture_and_shrinks_it() {
     assert!(crate::testcli::Convert::try_parse_from(["plenka", "in.tiff", "-o", "o.tiff", "--angle", "-12.5"]).is_ok());
 }
 
+/// `--perspective auto`: posts put upright alike in the preview, a load that
+/// is given what was found and one that is not; the analysis is the same as
+/// without it; a picture without lines stays as it is.
+#[test]
+fn a_perspective_is_found() {
+    use plenka_filmscan::perspective::{Tilt, Warp};
+    let d = tmp_dir("perspective-auto");
+    let (w, h) = (720, 480);
+    let onto = Warp { tilt: Some(Tilt { vertical: 9.0, horizontal: 0.0, focal: 27.0 }), ..Warp::default() }.onto((720.0, 480.0));
+    let on = |x: u32, y: u32| onto.apply(x as f64 + 0.5, y as f64 + 0.5).0.rem_euclid(110.0) < 40.0;
+    save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, if on(x, y) { 0.6 } else { 0.0 })), &d.join("a.tiff"));
+    save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, 0.0)), &d.join("b.tiff"));
+    let frame = |n: &str| RollFrame { input: d.join(format!("{n}.tiff")), ir: None, outputs: Output::of_args(&d.join(format!("{n}-pos.tiff")), &ConvertArgs::default()), mask: None, args: None };
+    let f = frame("a");
+    let (a, none) = (args(&["--perspective", "auto", "--angle", "1"]), args(&["--angle", "1"]));
+    let (m, proxy) = measure_with_proxy(&f, &a, 720, None, &Stderr).unwrap();
+    let t = m.upright.unwrap().unwrap().tilt.unwrap();
+    assert!((t.vertical - 9.0).abs() < 0.5 && t.horizontal.abs() < 0.5, "{t:?}");
+    let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
+    let loaded = load_frame(&f, &a, None, Some(&m.known()), roll.picture(&m), &Stderr).unwrap();
+    assert!(loaded.planes == load_frame(&f, &a, None, None, roll.picture(&m), &Stderr).unwrap().planes);
+    assert!(loaded.planes == proxy.cut(&a, &roll, &m).planes);
+    // The angle asked for, on top.
+    assert_eq!(warp_of(&a, m.upright).degrees, 1.0 + m.upright.unwrap().unwrap().degrees);
+    // The buttons of the interface find it whatever the setting.
+    assert!(proxy.upright(&none, plenka_filmscan::upright::Which::Auto).is_ok());
+    let plain = measure_frame(&f, &none, &Stderr).unwrap();
+    assert_eq!(plain.upright, None);
+    let before = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&plain), &none, &Stderr).unwrap();
+    assert_eq!(format!("{:?}", before.analysis), format!("{:?}", roll.analysis));
+    // A picture set by hand shows no more of the film's edge.
+    let edge = plenka_filmscan::frames::Rect { x: 40, y: 30, width: 600, height: 400 };
+    let hand = args(&["--perspective", "auto", "--picture", "1,1,3,3"]);
+    let r = cut_region(&hand, (720, 480), 254.0, Some(edge));
+    assert_eq!((r.x, r.y, r.width, r.height), (10, 10, 630, 420));
+    assert!(measure_frame(&frame("b"), &a, &Stderr).unwrap().upright.unwrap().is_err());
+    // Written, alone and in a roll, as the steps make it.
+    convert_roll(&[frame("a"), frame("b")], &a, &Stderr).unwrap();
+    assert!(d.join("a-pos.tiff").exists() && d.join("b-pos.tiff").exists());
+}
+
 /// Two posts that lean towards each other, put upright: in the export, the
 /// preview, and the DNG's planes; the pipette reads what is shown.
 #[test]
@@ -939,14 +980,15 @@ fn a_perspective_is_put_right() {
         assert_eq!(k < 0.012, straight, "{flags:?}: {k}");
         // The pipette reads the pixel seen there; so does a mask's place.
         let (px, py) = (fw / 3, planes[0].len() / fw / 4);
-        let t = proxy.sample(at, warp_of(&a), ((px as f32 + 0.5) / fw as f32, (py as f32 + 0.5) / (planes[0].len() / fw) as f32), 0.001);
+        let t = proxy.sample(at, warp_of(&a, None), ((px as f32 + 0.5) / fw as f32, (py as f32 + 0.5) / (planes[0].len() / fw) as f32), 0.001);
         assert!((t[1] - planes[1][py * fw + px]).abs() < 0.05, "{flags:?}: {} {}", t[1], planes[1][py * fw + px]);
         let (x, y) = place.at(px as f64 + 0.5, py as f64 + 0.5);
         let mm = 25.4 / proxy.whole().resolution as f64;
-        let (sx, sy) = warp_of(&a).back((w as f64, h as f64)).apply((at.map_or(0, |r| r.x) + px) as f64 + 0.5, (at.map_or(0, |r| r.y) + py) as f64 + 0.5);
+        let (sx, sy) = warp_of(&a, None).back((w as f64, h as f64)).apply((at.map_or(0, |r| r.x) + px) as f64 + 0.5, (at.map_or(0, |r| r.y) + py) as f64 + 0.5);
         assert!((x - sx * mm).abs() < 1e-6 && (y - sy * mm).abs() < 1e-6, "{flags:?}");
     }
     use clap::Parser;
+    assert_eq!(args(&["--perspective", "Auto"]).perspective, crate::settings::Perspective::Auto);
     let read = |s: &str| crate::testcli::Convert::try_parse_from(["plenka", "in.tiff", "-o", "o.tiff", "--perspective", s]).map(|c| c.convert.perspective);
     use crate::settings::Perspective;
     assert_eq!(read("-4.5, 2").unwrap(), Perspective::Tilt { vertical: -4.5, horizontal: 2.0, focal: None });
@@ -1467,7 +1509,7 @@ fn a_preview_cut_to_the_picture() {
         dirt: None,
         borders: None,
         skew: None,
-        focus: None,
+        upright: None, focus: None,
         place: plenka_filmscan::zone::Place::of_scan((w, h), 2400.0, (w, h)),
         film: w.max(h) as f64 * 25.4 / 2400.0,
     };

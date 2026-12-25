@@ -137,18 +137,21 @@ pub fn parse_angle(s: &str) -> std::result::Result<f64, String> {
     checked(s, |v| (-45.0..=45.0).contains(&v), "must be degrees from -45 to 45 (beyond, use --rotate)")
 }
 
-/// `--perspective`: none, or V,H[,F].
+/// `--perspective`: none, auto, or V,H[,F].
 pub fn parse_perspective(s: &str) -> std::result::Result<Perspective, String> {
     use plenka_filmscan::perspective::{FOCALS, MAX_TILT};
     if s.trim().eq_ignore_ascii_case("none") {
         return Ok(Perspective::None);
+    }
+    if s.trim().eq_ignore_ascii_case("auto") {
+        return Ok(Perspective::Auto);
     }
     let parts: Vec<&str> = s.split(',').collect();
     let tilt = |s: &str| checked(s, |v: f64| v.abs() <= MAX_TILT, "each tilt must be degrees from -45 to 45");
     match parts[..] {
         [v, h] => Ok(Perspective::Tilt { vertical: tilt(v)?, horizontal: tilt(h)?, focal: None }),
         [v, h, f] => Ok(Perspective::Tilt { vertical: tilt(v)?, horizontal: tilt(h)?, focal: Some(checked(f, |v: f64| FOCALS.contains(&v), "the focal length must be 12 to 400 mm")?) }),
-        _ => Err("expected none, or V,H or V,H,F: degrees up, degrees right, focal length in mm".into()),
+        _ => Err("expected none, auto, or V,H or V,H,F: degrees up, degrees right, focal length in mm".into()),
     }
 }
 

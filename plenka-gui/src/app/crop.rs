@@ -14,12 +14,13 @@
 
 use crate::look::{self, over};
 use super::App;
-use crate::i18n::tr;
+use crate::i18n::{t, tr};
 use crate::keymap::{hint, keys_of, Act};
 use crate::rects::{canvas, zoom_label, Editor, Placed};
 use crate::work::Orient;
 use eframe::egui;
 use plenka_filmscan::perspective::{lines_text, of_lines, parse_lines, Homography, Line, Warp, FOCAL, MAX_LINES, MAX_TILT, STRETCH};
+use plenka_filmscan::upright::{Refused, Which};
 use plenka_roll::settings::{self, AreaMm, Ratio};
 use plenka_roll::settings_file::PERSPECTIVE_LINES;
 
@@ -179,8 +180,8 @@ pub(super) struct CropTool {
     pub(super) lines: bool,
     /// The line chosen: frame, its number.
     pub(super) chosen: Option<(usize, usize)>,
-    /// The lines of this frame ask for more than is corrected.
-    refused: Option<usize>,
+    /// Why this frame's perspective was not put right.
+    refused: Option<(usize, Why)>,
     /// The guide over the outline (kept between runs).
     pub(super) overlay: Overlay,
     /// How the spiral is turned, 0 to 3 (Shift+O; kept between runs).
@@ -517,6 +518,8 @@ fn short(v: f64) -> f64 {
 pub(super) struct CropState {
     picture: Option<AreaMm>,
     straight: Option<AreaMm>,
+    /// What it may show of the scan ([`plenka_roll::convert::cut_region`]).
+    region: Option<AreaMm>,
     pub(super) scan: (f64, f64),
     ratio: Option<f64>,
     by_hand: bool,
@@ -525,13 +528,27 @@ pub(super) struct CropState {
     mirror: bool,
     /// What straightens it.
     warp: Warp,
+    /// The turn, on the scan, `perspective = "auto"` adds to the angle.
+    found: f64,
+    /// `perspective = "auto"`, and why it left the frame as it is.
+    auto: Option<Option<Refused>>,
+}
+
+/// Why a perspective asked for was not put right.
+#[derive(Clone, Copy, PartialEq)]
+enum Why {
+    /// The lines drawn ask for more than is corrected.
+    TooStrong,
+    /// Those searched on the picture.
+    Found(Refused),
+    /// Those found are straight already.
+    Straight,
 }
 
 /// The picture's rectangle `straight`, mm, as the conversion cuts it from
 /// the scan straightened by `warp` ([`plenka_roll::convert::cut_rect`]).
-fn cut_mm(straight: AreaMm, by_hand: bool, scan: (f64, f64), warp: &Warp) -> AreaMm {
+fn cut_mm(straight: AreaMm, region: AreaMm, by_hand: bool, scan: (f64, f64), warp: &Warp) -> AreaMm {
     let edges = |a: AreaMm| [a.0, a.1, a.0 + a.2, a.1 + a.3];
-    let region = if by_hand { (0.0, 0.0, scan.0, scan.1) } else { straight };
     let [l, t, r, b] = if warp.is_none() { edges(straight) } else { warp.fitted(edges(straight), edges(region), scan, !by_hand) };
     (l, t, (r - l).max(0.01 * straight.2), (b - t).max(0.01 * straight.3))
 }
@@ -546,12 +563,12 @@ impl CropState {
     /// The picture as the conversion cuts it once turned by `angle` (the
     /// positive's): the picture at no angle shrunk to fit.
     fn picture_at(&self, angle: f64) -> Option<AreaMm> {
-        Some(cut_mm(self.straight?, self.by_hand, self.scan, &self.warp_at(angle)))
+        Some(cut_mm(self.straight?, self.region?, self.by_hand, self.scan, &self.warp_at(angle)))
     }
 
     /// What straightens the scan, for the angle `angle` of the positive.
     pub(super) fn warp_at(&self, angle: f64) -> Warp {
-        Warp { degrees: if self.mirror { -angle } else { angle }, ..self.warp }
+        Warp { degrees: self.found + if self.mirror { -angle } else { angle }, ..self.warp }
     }
 }
 
@@ -565,15 +582,16 @@ impl App {
         let scan = (mm(whole.scan.0), mm(whole.scan.1));
         let res = self.resolved.as_ref().ok()?;
         let fa = res.frames.get(&f.number).unwrap_or(&res.roll);
+        let found = f.measured.as_ref().filter(|_| fa.perspective == settings::Perspective::Auto).and_then(|m| m.upright);
         let area = |r: Option<plenka_filmscan::frames::Rect>| r.map_or((0.0, 0.0, scan.0, scan.1), |r| (mm(r.x), mm(r.y), mm(r.width), mm(r.height)));
-        let (picture, straight) = match (&self.work.analysis, &f.measured) {
+        let (picture, straight, region) = match (&self.work.analysis, &f.measured) {
             (Some(an), Some(m)) => {
                 let flat = settings::ConvertArgs { angle: 0.0, perspective: Default::default(), stretch: 0.0, ..fa.clone() };
-                (Some(area(proxy.picture(fa, an, m))), Some(area(proxy.picture(&flat, an, m))))
+                (Some(area(proxy.picture(fa, an, m))), Some(area(proxy.picture(&flat, an, m))), Some(area(Some(proxy.region(fa, an, m)))))
             }
-            _ => (None, None),
+            _ => (None, None, None),
         };
-        Some(CropState { picture, straight, scan, ratio: fa.ratio.value(), by_hand: fa.picture.is_some(), angle: fa.angle, roll_angle: res.roll.angle, mirror: fa.mirror, warp: plenka_roll::convert::warp_of(fa) })
+        Some(CropState { picture, straight, region, scan, ratio: fa.ratio.value(), by_hand: fa.picture.is_some(), angle: fa.angle, roll_angle: res.roll.angle, mirror: fa.mirror, warp: plenka_roll::convert::warp_of(fa, found), found: found.and_then(Result::ok).map_or(0.0, |w| w.degrees), auto: (fa.perspective == settings::Perspective::Auto).then(|| found.and_then(Result::err)) })
     }
 
     /// Frame `i`'s angle set to `angle` (the positive's, degrees): its own,
@@ -823,13 +841,8 @@ impl App {
             self.set(Some(n), "angle", None);
         } else {
             match of_lines(lines, st.scan) {
-                Ok(w) => {
-                    let focal = w.tilt.map(|t| t.focal).filter(|f| *f != FOCAL);
-                    self.write_tilts(n, w.tilt.map_or((0.0, 0.0), |t| (t.vertical, t.horizontal)), focal);
-                    let angle = short(if st.mirror { -w.degrees } else { w.degrees });
-                    self.set(Some(n), "angle", ((angle - st.roll_angle).abs() >= 0.005).then_some(toml::Value::Float(angle)));
-                }
-                Err(_) => self.view.crop.refused = Some(i),
+                Ok(w) => self.write_warp(n, &st, &w),
+                Err(_) => self.view.crop.refused = Some((i, Why::TooStrong)),
             }
         }
         self.changed(Some(i));
@@ -840,9 +853,55 @@ impl App {
         self.save();
     }
 
+    /// Frame `n`'s tilts and angle: those of `w`, on the scan.
+    fn write_warp(&mut self, n: u32, st: &CropState, w: &Warp) {
+        let focal = w.tilt.map(|t| t.focal).filter(|f| *f != FOCAL);
+        self.write_tilts(n, w.tilt.map_or((0.0, 0.0), |t| (t.vertical, t.horizontal)), focal);
+        self.write_angle(n, st, if st.mirror { -w.degrees } else { w.degrees });
+    }
+
+    /// Frame `n`'s angle, nothing written where that is the roll's.
+    fn write_angle(&mut self, n: u32, st: &CropState, angle: f64) {
+        let angle = short(angle);
+        self.set(Some(n), "angle", ((angle - st.roll_angle).abs() >= 0.005).then_some(toml::Value::Float(angle)));
+    }
+
+    /// Frame `i`'s perspective put right by the straight lines of its
+    /// picture, as numbers, a step of its own for undo: both ways, or the
+    /// `upright` ones as it is shown alone. Else nothing, and why.
+    pub(super) fn put_upright(&mut self, i: usize, upright: bool) {
+        let (Some(st), Some(proxy), Ok(res)) = (self.crop_state(i), self.frames[i].proxy.clone(), &self.resolved) else { return };
+        let n = self.frames[i].number;
+        let fa = res.frames.get(&n).unwrap_or(&res.roll);
+        let on_its_side = self.as_shown(i).is_some_and(|s| s.orient.quarters % 2 == 1);
+        let which = match (upright, on_its_side) {
+            (false, _) => Which::Auto,
+            (true, false) => Which::Height,
+            (true, true) => Which::Width,
+        };
+        match proxy.upright(fa, which) {
+            Err(why) => self.view.crop.refused = Some((i, Why::Found(why))),
+            Ok(w) => {
+                self.save();
+                self.view.crop.refused = None;
+                // They would no longer be what made it.
+                self.set(Some(n), PERSPECTIVE_LINES, None);
+                self.write_warp(n, &st, &w);
+                let t = w.tilt.map_or((0.0, 0.0), |t| (t.vertical, t.horizontal));
+                if [t.0, t.1, w.degrees].iter().all(|v| v.abs() < 0.1) {
+                    self.view.crop.refused = Some((i, Why::Straight));
+                }
+                self.changed(Some(i));
+                self.setting_changed("perspective", Some(i));
+                self.save();
+            }
+        }
+    }
+
     /// Frame `n`'s tilts, in the scan's axes: nothing written where that is
     /// the roll's.
     fn write_tilts(&mut self, n: u32, (v, h): (f64, f64), focal: Option<f64>) {
+        self.view.crop.refused = None;
         let (v, h) = (short(v), short(h));
         let text = match focal {
             _ if (v, h) == (0.0, 0.0) => "none".to_string(),
@@ -872,7 +931,8 @@ impl App {
                         ui.label(name)
                     })
                     .inner;
-                let mut x = v as f32;
+                // Never shown as -0.0.
+                let mut x = if v.abs() < 0.05 { 0.0 } else { v as f32 };
                 ui.spacing_mut().slider_width = (ui.available_width() - 90.0).max(60.0);
                 let r = ui.add(super::slider(&mut x, range).step_by(if digits == 0 { 1.0 } else { 0.1 }).fixed_decimals(digits).suffix(unit)).labelled_by(label.id).on_hover_text(hover);
                 if r.drag_stopped() || r.clicked() {
@@ -889,6 +949,10 @@ impl App {
         if v.is_some() || h.is_some() {
             let focal = tilt.map(|t| t.focal).filter(|f| *f != FOCAL);
             self.write_tilts(n, tilts_of_scan(o, (v.unwrap_or(now.0), h.unwrap_or(now.1))), focal);
+            if st.auto.is_some() {
+                // The turn found with them is kept.
+                self.write_angle(n, st, st.angle + if st.mirror { -st.found } else { st.found });
+            }
             self.changed(Some(i));
             self.setting_changed("perspective", Some(i));
         }
@@ -902,6 +966,12 @@ impl App {
         let lines = self.lines_of(i);
         ui.add_space(look::TIGHT);
         ui.horizontal_wrapped(|ui| {
+            if ui.button(tr!("Auto")).on_hover_text(tr!("Put the picture right by its straight lines, upright and level; nothing is done when they are too few or do not agree")).clicked() {
+                self.put_upright(i, false);
+            }
+            if ui.button(tr!("Verticals")).on_hover_text(tr!("Make the upright lines of the picture parallel, those alone, however strong the correction")).clicked() {
+                self.put_upright(i, true);
+            }
             let on = self.view.crop.lines;
             let r = ui
                 .add(egui::Button::selectable(on, tr!("Lines")).frame_when_inactive(true))
@@ -928,8 +998,12 @@ impl App {
             let text = tr!("{} of {} lines: drag along what should be upright or level, or move an end; Delete removes the chosen one.", lines.len(), MAX_LINES);
             ui.add(egui::Label::new(egui::RichText::new(text).weak()).wrap());
         }
-        if self.view.crop.refused == Some(i) {
-            super::notice::warning(ui, tr!("These lines ask for too strong a correction: it was left as it was"));
+        match (self.view.crop.refused.filter(|r| r.0 == i), st.auto) {
+            (Some((_, Why::TooStrong)), _) => _ = super::notice::warning(ui, tr!("These lines ask for too strong a correction: it was left as it was")),
+            (Some((_, Why::Straight)), _) => _ = ui.weak(tr!("Its lines are straight already")),
+            (Some((_, Why::Found(why))), _) | (None, Some(Some(why))) => _ = super::notice::warning(ui, tr!("Nothing put right: {}", t(why.text()))),
+            (None, Some(None)) => _ = ui.weak(tr!("Found by itself on each frame (perspective = \"auto\")")),
+            (None, None) => {}
         }
         ui.add_space(look::GAP);
     }
@@ -1187,8 +1261,8 @@ mod tests {
     fn a_turned_outline_fits_in_the_scan() {
         let scan = (36.0, 24.0);
         let whole = (0.0, 0.0, 36.0, 24.0);
-        assert!(close(cut_mm(whole, true, scan, &Warp::from(0.0)), whole));
-        let f = cut_mm(whole, true, scan, &Warp::from(5.0));
+        assert!(close(cut_mm(whole, whole, true, scan, &Warp::from(0.0)), whole));
+        let f = cut_mm(whole, whole, true, scan, &Warp::from(5.0));
         // Smaller, same center, same proportions.
         assert!(f.2 < 36.0 && ((f.0 + f.2 / 2.0) - 18.0).abs() < 1e-9 && ((f.1 + f.3 / 2.0) - 12.0).abs() < 1e-9 && (f.2 / f.3 - 1.5).abs() < 1e-9, "{f:?}");
         // Its corners, turned back, within the scan.

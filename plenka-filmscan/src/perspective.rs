@@ -405,26 +405,35 @@ pub fn of_lines(lines: &[Line], size: (f64, f64)) -> Result<Warp, TooStrong> {
         }
         if dx.abs() <= dy.abs() { upright.push((a, b)) } else { level.push((a, b)) }
     }
-    let point = |of: &[([f64; 3], [f64; 3])]| (of.len() >= 2).then(|| meeting(of));
+    let point = |of: &[Ends]| (of.len() >= 2).then(|| meeting(of));
     let (v, h) = (point(&upright), point(&level));
-    let focal = v.zip(h).and_then(|(v, h)| focal_of(v, h));
+    if v.is_none() && h.is_none() {
+        // Turned alone, by the level lines first.
+        let (a, b) = *level.first().or(upright.first()).ok_or(TooStrong)?;
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let lean = if level.is_empty() { -dx.atan2(dy) } else { dy.atan2(dx) }.to_degrees();
+        let degrees = -(lean - 180.0 * (lean / 180.0).round());
+        return within(Warp::from(degrees));
+    }
+    within(of_meetings(v, h, upright.first(), level.first(), FOCALS))
+}
+
+/// What sends the meeting point `v` of the upright lines straight down, and
+/// `h`, the level ones', straight across, the focal length told by both;
+/// (if one of `lenses`); one alone, with a line of the other kind, or as
+/// little turned as can be.
+pub(crate) fn of_meetings(v: Option<[f64; 3]>, h: Option<[f64; 3]>, upright: Option<&Ends>, level: Option<&Ends>, lenses: std::ops::RangeInclusive<f64>) -> Warp {
+    let focal = v.zip(h).and_then(|(v, h)| focal_of(v, h)).filter(|f| lenses.contains(f));
     let f = focal.unwrap_or(FOCAL) / 18.0;
     // A direction of the scene, of a meeting point; a line's plane.
     let way = |p: [f64; 3]| unit([p[0] / f, p[1] / f, p[2]]);
-    let plane = |(a, b): ([f64; 3], [f64; 3])| unit(cross(way(a), way(b)));
+    let plane = |(a, b): Ends| unit(cross(way(a), way(b)));
     // The rows of the rotation: where the scene's axes are, across and down.
     let rows = match (v, h) {
-        (None, None) => {
-            // Turned alone, by the level lines first.
-            let (a, b) = *level.first().or(upright.first()).ok_or(TooStrong)?;
-            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-            let lean = if level.is_empty() { -dx.atan2(dy) } else { dy.atan2(dx) }.to_degrees();
-            let degrees = -(lean - 180.0 * (lean / 180.0).round());
-            return Ok(Warp::from(degrees)).and_then(within);
-        }
+        (None, None) => return Warp::default(),
         (Some(v), h) => {
             let down = towards(way(v), 1);
-            let across = match (h, level.first()) {
+            let across = match (h, level) {
                 (Some(h), _) => way(h),
                 // One level line: along its plane and at right angles.
                 (None, Some(l)) => cross(plane(*l), down),
@@ -435,7 +444,7 @@ pub fn of_lines(lines: &[Line], size: (f64, f64)) -> Result<Warp, TooStrong> {
         }
         (None, Some(h)) => {
             let across = towards(way(h), 0);
-            let down = upright.first().map_or_else(|| least_turned(across, 0), |l| cross(plane(*l), across));
+            let down = upright.map_or_else(|| least_turned(across, 0), |l| cross(plane(*l), across));
             [across, towards(square(down, across), 1)]
         }
     };
@@ -445,9 +454,11 @@ pub fn of_lines(lines: &[Line], size: (f64, f64)) -> Result<Warp, TooStrong> {
     let horizontal = (-z[0]).clamp(-1.0, 1.0).asin().to_degrees();
     let vertical = z[1].atan2(z[2]).to_degrees();
     let degrees = y[0].atan2(x[0]).to_degrees();
-    let warp = Warp { degrees, tilt: Some(Tilt { vertical, horizontal, focal: focal.unwrap_or(FOCAL) }), stretch: 0.0 };
-    within(warp)
+    Warp { degrees, tilt: Some(Tilt { vertical, horizontal, focal: focal.unwrap_or(FOCAL) }), stretch: 0.0 }
 }
+
+/// A line's ends, from the scan's center in half long edges, by 1.
+pub(crate) type Ends = ([f64; 3], [f64; 3]);
 
 /// The lines ask for more than is corrected.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -458,7 +469,7 @@ fn within(w: Warp) -> Result<Warp, TooStrong> {
     if ok { Ok(w) } else { Err(TooStrong) }
 }
 
-fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+pub(crate) fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
@@ -466,7 +477,7 @@ fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-fn unit(a: [f64; 3]) -> [f64; 3] {
+pub(crate) fn unit(a: [f64; 3]) -> [f64; 3] {
     let n = dot(a, a).sqrt().max(1e-300);
     a.map(|v| v / n)
 }
@@ -498,7 +509,7 @@ fn least_turned(to: [f64; 3], i: usize) -> [f64; 3] {
 /// Where `lines` meet, at best, those longer counting more: the direction
 /// nearest to all their planes, the least eigenvector (by Jacobi's
 /// rotations) of the sum of their squares.
-fn meeting(lines: &[([f64; 3], [f64; 3])]) -> [f64; 3] {
+pub(crate) fn meeting(lines: &[Ends]) -> [f64; 3] {
     let mut a = [[0f64; 3]; 3];
     for (p, q) in lines {
         let l = cross(*p, *q);

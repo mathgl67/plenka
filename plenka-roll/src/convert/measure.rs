@@ -3,7 +3,7 @@
 
 //! The analysis pass: what each frame shows, then the roll's analysis.
 
-use super::{bw_params, crop_loaded, load_straight, refs, report_analysis, Dirt, Known, Loaded, Proxy, RollFrame};
+use super::{bw_params, crop_loaded, flattened, load_straight, refs, report_analysis, Dirt, Known, Loaded, Proxy, RollFrame};
 use crate::files::frame_number;
 use crate::perf;
 use crate::progress::Report;
@@ -29,12 +29,14 @@ pub struct Measured {
     pub dirt: Option<Dirt>,
     /// How sharp it is (`Loaded::focus`).
     pub focus: Option<f32>,
+    /// The perspective found, or why none (`--perspective auto`).
+    pub upright: Option<plenka_filmscan::upright::Found>,
 }
 
 impl Measured {
     /// What a later load of the frame need not search again.
     pub fn known(&self) -> Known {
-        Known { skew: self.skew, borders: self.borders, focus: self.focus }
+        Known { skew: self.skew, borders: self.borders, focus: self.focus, upright: self.upright }
     }
 }
 
@@ -84,7 +86,7 @@ fn measure(f: &RollFrame, a: &ConvertArgs, proxy: Option<usize>, known: Option<&
     let a = f.args.as_ref().unwrap_or(a);
     let straight = load_straight(f, a, f.mask.as_deref(), known, r)?;
     let proxy = proxy.map(|long_edge| Proxy::new(&straight, long_edge));
-    let frame = crop_loaded(straight, a, None);
+    let frame = crop_loaded(straight, &flattened(a), None);
     check_base(frame.planes.len(), a, r)?;
     let px = frame.img.width as usize * frame.img.height as usize;
     let mut samples = collector(&frame.planes, a);
@@ -97,7 +99,7 @@ fn measure(f: &RollFrame, a: &ConvertArgs, proxy: Option<usize>, known: Option<&
             .collect();
         r.line(format!("  straightened: {}", axes.join(", ")));
     }
-    let m = Measured { sides: perf::timed("sides", px, || side_cues(&frame, a)), samples, mask: frame.mask, borders: frame.borders, skew: frame.skew, dirt: frame.dirt, focus: frame.focus };
+    let m = Measured { sides: perf::timed("sides", px, || side_cues(&frame, a)), samples, mask: frame.mask, borders: frame.borders, skew: frame.skew, dirt: frame.dirt, focus: frame.focus, upright: frame.upright };
     Ok((m, proxy))
 }
 

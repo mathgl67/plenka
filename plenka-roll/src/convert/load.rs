@@ -9,11 +9,12 @@ use crate::imageops::{plane, to_gray};
 use crate::output::write_tiff;
 use crate::perf;
 use crate::progress::{stop_of, unless_stopped, Report, Stop, Stopped};
-use crate::settings::{ConvertArgs, CropArg, RollFilm};
+use crate::settings::{ConvertArgs, CropArg, Perspective, RollFilm};
 use crate::tiff;
 use anyhow::{Context, Result};
 use plenka_drivers::esci::job::{ColorFormat, Image};
 use plenka_filmscan::perspective::Warp;
+use plenka_filmscan::upright::Found;
 use plenka_filmscan::zone::Place;
 use rayon::prelude::*;
 use std::time::Instant;
@@ -39,6 +40,8 @@ pub struct Loaded {
     /// How sharp the scan is ([`plenka_filmscan::focus::score`] of its green or
     /// gray plane, its middle half, before it is straightened).
     pub focus: Option<f32>,
+    /// The perspective found (`--perspective auto`).
+    pub upright: Option<Found>,
     /// Where its pixels are on the scan, for the masks (`--zone`).
     pub place: Place,
     /// The whole scan's long edge, mm, whatever is cut from it.
@@ -48,12 +51,13 @@ pub struct Loaded {
 /// What measuring a frame found besides its samples ([`Measured::known`]),
 /// given back to a later load of the frame with the same deskew, crop,
 /// black level and film settings, so that it is not searched again: the
-/// lean (None: straight), the borders, the sharpness.
+/// lean (None: straight), the borders, the sharpness, the perspective.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Known {
     pub skew: Option<plenka_filmscan::deskew::Skew>,
     pub borders: Option<plenka_filmscan::crop::Borders>,
     pub focus: Option<f32>,
+    pub upright: Option<Found>,
 }
 
 /// A frame's linear planes (1 or 3), after infrared cleaning when the frame
@@ -65,22 +69,40 @@ pub struct Known {
 ///
 /// Retouched (`--retouch`): not what an analysis is made on.
 pub fn load_frame(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, known: Option<&Known>, picture: Option<plenka_filmscan::frames::Rect>, r: &dyn Report) -> Result<Loaded> {
-    Ok(load_pair(f, a, mask, known, picture, false, r)?.0)
+    Ok(load_pair(f, a, mask, known, picture, (false, false), r)?.frame)
 }
 
-/// [`load_frame`]; and, for a retouched frame when `plain` is asked, the
-/// frame as before it: what the analysis is made on, and the DNG.
-pub(super) fn load_pair(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, known: Option<&Known>, picture: Option<plenka_filmscan::frames::Rect>, plain: bool, r: &dyn Report) -> Result<(Loaded, Option<Loaded>)> {
+/// A frame to render, and what else is read of it.
+pub(super) struct Pair {
+    pub frame: Loaded,
+    /// As before its retouching, for a retouched one: what the analysis is
+    /// made on, and the DNG.
+    pub plain: Option<Loaded>,
+    /// As before its perspective was put right (nor retouched), where it is:
+    /// what the analysis is made on then.
+    pub flat: Option<Loaded>,
+}
+
+/// `a` without what puts the perspective right: the analysis sees the picture
+/// so, and neither the tones nor `--rotate auto` depend on it.
+pub(super) fn flattened(a: &ConvertArgs) -> ConvertArgs {
+    ConvertArgs { perspective: Perspective::None, stretch: 0.0, ..a.clone() }
+}
+
+/// [`load_frame`]; and its other forms, when asked and if they differ.
+pub(super) fn load_pair(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, known: Option<&Known>, picture: Option<plenka_filmscan::frames::Rect>, (plain, flat): (bool, bool), r: &dyn Report) -> Result<Pair> {
     let mut frame = load_straight(f, a, mask, known, r)?;
+    let flat = flat && (a.perspective != Perspective::None || a.stretch != 0.0);
+    let flat = flat.then(|| crop_loaded(frame.clone(), &flattened(a), picture));
     // Nothing but DNGs to write: the frame before is all they need.
     let raw = plain && !f.outputs.is_empty() && f.outputs.iter().all(|o| o.format == crate::settings::OutFormat::Dng);
     if a.retouch.is_empty() || raw {
-        return Ok((crop_loaded(frame, a, picture), None));
+        return Ok(Pair { frame: crop_loaded(frame, a, picture), plain: None, flat });
     }
     let before = plain.then(|| crop_loaded(frame.clone(), a, picture));
     let (w, h) = (frame.img.width as usize, frame.img.height as usize);
     unless_stopped(retouch(&mut frame.planes, w, h, &frame.place, frame.skew, &a.retouch, stop_of(r)))?;
-    Ok((crop_loaded(frame, a, picture), before))
+    Ok(Pair { frame: crop_loaded(frame, a, picture), plain: before, flat })
 }
 
 /// The strokes of the stamp laid on a whole scan, straightened.
@@ -100,10 +122,7 @@ pub(super) fn load_straight(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>,
     let (w, h) = (frame.img.width as usize, frame.img.height as usize);
     let black = a.black.unwrap_or([0.0; 3]);
     let black = if frame.planes.len() == 1 { &[0.0f32][..] } else { &black[..] };
-    let film = match a.film {
-        RollFilm::Negative => plenka_filmscan::frames::Film::Negative,
-        RollFilm::Slide => plenka_filmscan::frames::Film::Positive,
-    };
+    let film = film_of(a);
     // Before the straightening, whose interpolation softens the frames it
     // turns only.
     frame.focus = match known {
@@ -138,7 +157,35 @@ pub(super) fn load_straight(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>,
             None => perf::timed("borders", w * h, || plenka_filmscan::crop::borders_with(&refs(&frame.planes), w, h, dpi, black, film, sides.as_ref())),
         });
     }
+    frame.upright = known.and_then(|k| k.upright);
+    if a.perspective == Perspective::Auto && frame.upright.is_none() {
+        // In the picture as this frame alone shows it, whatever is cut from
+        // it: the same for every load.
+        let b = frame.borders.unwrap_or_else(|| plenka_filmscan::crop::borders_with(&refs(&frame.planes), w, h, dpi, black, film, sides.as_ref()));
+        let found = perf::timed("upright", w * h, || upright(&frame.planes, w, h, b.rect(), film));
+        r.line(match found {
+            Ok(w) => {
+                let t = w.tilt.map_or((0.0, 0.0), |t| (t.vertical, t.horizontal));
+                format!("  perspective: up {:.1}°, right {:.1}°, turned {:.1}°", t.0 + 0.0, t.1 + 0.0, w.degrees + 0.0)
+            }
+            Err(why) => format!("  perspective: left as it is, {}", why.text()),
+        });
+        frame.upright = Some(found);
+        check(r)?;
+    }
     Ok(frame)
+}
+
+/// The perspective of the picture in `region`, by its green (or gray) plane.
+fn upright(planes: &[Vec<f32>], w: usize, h: usize, region: plenka_filmscan::frames::Rect, film: plenka_filmscan::frames::Film) -> Found {
+    plenka_filmscan::upright::find(&planes[planes.len() / 2], w, h, region, film, plenka_filmscan::upright::Which::Auto)
+}
+
+fn film_of(a: &ConvertArgs) -> plenka_filmscan::frames::Film {
+    match a.film {
+        RollFilm::Negative => plenka_filmscan::frames::Film::Negative,
+        RollFilm::Slide => plenka_filmscan::frames::Film::Positive,
+    }
 }
 
 /// `frame` cut to the picture set by hand (`--picture`), else to `picture`
@@ -151,8 +198,8 @@ pub(super) fn crop_loaded(mut frame: Loaded, a: &ConvertArgs, picture: Option<pl
         _ => None,
     };
     let whole = plenka_filmscan::frames::Rect { x: 0, y: 0, width: w, height: h };
-    let r = cut_rect(a, (w, h), frame.img.resolution as f64, auto).unwrap_or(whole);
-    let warp = warp_of(a);
+    let warp = warp_of(a, frame.upright);
+    let r = cut_rect(a, &warp, (w, h), frame.img.resolution as f64, auto).unwrap_or(whole);
     frame.place = frame.place.cut((w, h), (r.x, r.y), warp);
     if !warp.is_none() {
         // A second resampling after the deskew's, when it straightened the
@@ -175,27 +222,45 @@ pub fn scan_angle(a: &ConvertArgs) -> f64 {
 }
 
 /// What straightens the scan before it is cut: `--perspective`, in the
-/// scan's own axes, `--angle` ([`scan_angle`]) and `--stretch`.
-pub fn warp_of(a: &ConvertArgs) -> Warp {
+/// scan's own axes, `--angle` ([`scan_angle`]) and `--stretch`. `found`: what
+/// `--perspective auto` found on the frame ([`Measured::upright`]).
+pub fn warp_of(a: &ConvertArgs, found: Option<Found>) -> Warp {
+    if let (Perspective::Auto, Some(Ok(w))) = (a.perspective, found) {
+        return Warp { degrees: scan_angle(a) + w.degrees, tilt: w.tilt, stretch: a.stretch };
+    }
     Warp { degrees: scan_angle(a), tilt: a.perspective.tilt(), stretch: a.stretch }
 }
 
 /// Where the picture is cut, in the pixels of a scan of `size` at `dpi`
-/// straightened by [`warp_of`]: set by hand (`--picture`), else
+/// straightened by `warp` ([`warp_of`]): set by hand (`--picture`), else
 /// `auto` (the roll's placement), else the whole scan; cut to `--ratio`;
-/// then, straightened (and moved, unless set by hand), shrunk until no corner shows what is outside it (the
-/// scan for a picture set by hand or the whole scan, the placed picture
-/// for `auto`). `None`: the whole scan as it is.
-pub fn cut_rect(a: &ConvertArgs, (w, h): (usize, usize), dpi: f64, auto: Option<plenka_filmscan::frames::Rect>) -> Option<plenka_filmscan::frames::Rect> {
-    let warp = warp_of(a);
+/// then, straightened (and moved, unless set by hand), shrunk until no
+/// corner shows what is outside of [`cut_region`]. `None`: the whole scan as it is.
+pub fn cut_rect(a: &ConvertArgs, warp: &Warp, (w, h): (usize, usize), dpi: f64, auto: Option<plenka_filmscan::frames::Rect>) -> Option<plenka_filmscan::frames::Rect> {
     let manual = manual_picture(a, (w, h), dpi);
     let found = manual.or(auto);
     if found.is_none() && a.ratio == crate::settings::Ratio::Free && warp.is_none() {
         return None;
     }
     let whole = plenka_filmscan::frames::Rect { x: 0, y: 0, width: w, height: h };
-    let region = if manual.is_some() { whole } else { found.unwrap_or(whole) };
-    Some(plenka_filmscan::perspective::fit(framed(found.unwrap_or(whole), a), region, w, h, &warp, manual.is_none()))
+    let region = cut_region(a, (w, h), dpi, auto);
+    Some(plenka_filmscan::perspective::fit(framed(found.unwrap_or(whole), a), region, w, h, warp, manual.is_none()))
+}
+
+/// What a straightened picture may show of the scan as it was: all of it for
+/// a picture set by hand or the whole scan, the placed picture for `auto`.
+/// With `--perspective auto`, which nobody checked, a picture set by hand
+/// shows no more of the film's edge than it did.
+pub fn cut_region(a: &ConvertArgs, (w, h): (usize, usize), dpi: f64, auto: Option<plenka_filmscan::frames::Rect>) -> plenka_filmscan::frames::Rect {
+    let whole = plenka_filmscan::frames::Rect { x: 0, y: 0, width: w, height: h };
+    match (manual_picture(a, (w, h), dpi), auto) {
+        (None, auto) => auto.unwrap_or(whole),
+        (Some(m), Some(p)) if a.perspective == Perspective::Auto => {
+            let (x, y) = (m.x.min(p.x), m.y.min(p.y));
+            plenka_filmscan::frames::Rect { x, y, width: (m.x + m.width).max(p.x + p.width) - x, height: (m.y + m.height).max(p.y + p.height) - y }
+        }
+        _ => whole,
+    }
 }
 
 /// `r` cut to `--ratio` about its center.
@@ -261,6 +326,16 @@ impl Proxy {
         Proxy { planes, width: nw, height: nh, ..*self }
     }
 
+    /// What puts the frame's perspective right, as `--perspective auto` does
+    /// or one way alone, whatever `a` says of it.
+    pub fn upright(&self, a: &ConvertArgs, which: plenka_filmscan::upright::Which) -> Found {
+        let black = a.black.unwrap_or([0.0; 3]);
+        let black = if self.planes.len() == 1 { &[0.0f32][..] } else { &black[..] };
+        let dpi = self.resolution as f64 * self.width as f64 / self.full.0.max(1) as f64;
+        let b = plenka_filmscan::crop::borders_with(&refs(&self.planes), self.width, self.height, dpi, black, film_of(a), None);
+        plenka_filmscan::upright::find(&self.planes[self.planes.len() / 2], self.width, self.height, b.rect(), film_of(a), which)
+    }
+
     /// The scan's size, mm.
     fn film(&self) -> (f64, f64) {
         let mm = |n: usize| n as f64 * 25.4 / self.resolution.max(1) as f64;
@@ -299,13 +374,18 @@ impl Proxy {
     /// placement; cut to `--ratio`, shrunk to fit once so
     /// ([`cut_rect`]). `None`: the whole scan.
     pub fn picture(&self, a: &ConvertArgs, roll: &RollAnalysis, m: &Measured) -> Option<plenka_filmscan::frames::Rect> {
-        cut_rect(a, self.full, self.resolution as f64, roll.picture(m))
+        cut_rect(a, &warp_of(a, m.upright), self.full, self.resolution as f64, roll.picture(m))
+    }
+
+    /// [`cut_region`] of this frame.
+    pub fn region(&self, a: &ConvertArgs, roll: &RollAnalysis, m: &Measured) -> plenka_filmscan::frames::Rect {
+        cut_region(a, self.full, self.resolution as f64, roll.picture(m))
     }
 
     /// The frame to render, reduced, as `a` cuts it: [`Proxy::picture`]
     /// from the scan straightened by [`warp_of`], retouched.
     pub fn cut(&self, a: &ConvertArgs, roll: &RollAnalysis, m: &Measured) -> Loaded {
-        self.frame_until(self.picture(a, roll, m), warp_of(a), &a.retouch, Stop::NEVER).expect("never stopped")
+        self.frame_until(self.picture(a, roll, m), warp_of(a, m.upright), &a.retouch, Stop::NEVER).expect("never stopped")
     }
 
     /// What a pipette reads at `at` (fractions of `picture`'s width and
@@ -407,6 +487,7 @@ impl Proxy {
             borders: None,
             skew: None,
             focus: None,
+            upright: None,
             place,
             film: long_mm(self.full, self.resolution),
         })
@@ -446,11 +527,11 @@ fn load_whole(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, r: &dyn Repor
             r.line("  note: infrared cleaning does not work on silver B&W film; ignoring it (try --dust)".to_string());
         }
         let planes = vec![perf::timed("planes", w * h, || to_gray(&img).data)];
-        return Ok(Loaded { img, planes, mask: None, cleaned: false, dirt: None, borders: None, skew: None, focus: None, place, film });
+        return Ok(Loaded { img, planes, mask: None, cleaned: false, dirt: None, borders: None, skew: None, focus: None, upright: None, place, film });
     }
     let mut planes: Vec<Vec<f32>> = perf::timed("planes", w * h, || (0..3).into_par_iter().map(|c| plane(&img, c)).collect());
     let Some(ir_path) = &f.ir else {
-        return Ok(Loaded { img, planes, mask: None, cleaned: false, dirt: None, borders: None, skew: None, focus: None, place, film });
+        return Ok(Loaded { img, planes, mask: None, cleaned: false, dirt: None, borders: None, skew: None, focus: None, upright: None, place, film });
     };
     if a.dust {
         r.line("  note: the infrared pass finds the dust; ignoring --dust".to_string());
@@ -479,7 +560,7 @@ fn load_whole(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, r: &dyn Repor
     };
     let [r, g, b] = &mut planes[..] else { unreachable!() };
     perf::timed("ice-repair", w * h, || plenka_filmscan::ice::repair(&mut [r, g, b], w, h, &mask));
-    Ok(Loaded { img, planes, mask: Some(mask), cleaned: true, dirt, borders: None, skew: None, focus: None, place, film })
+    Ok(Loaded { img, planes, mask: Some(mask), cleaned: true, dirt, borders: None, skew: None, focus: None, upright: None, place, film })
 }
 
 pub fn refs(planes: &[Vec<f32>]) -> Vec<&[f32]> {

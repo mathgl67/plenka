@@ -635,7 +635,7 @@ fn view_render(r: ViewRequest, kept: &mut KeptFrames, asked: &Mutex<Asked>, fron
         let picture = if r.whole { None } else { proxy.picture(&fa, &r.roll, &r.item.measured) };
         // The whole scan (cropping) unturned: the view turns it as it is
         // dragged, at once.
-        let warp = if r.whole { Default::default() } else { convert::warp_of(&fa) };
+        let warp = if r.whole { Default::default() } else { convert::warp_of(&fa, r.item.measured.upright) };
         let rotation = r.roll.rotations[r.k];
         // The steps' source: the size rendered, the picture cut, the
         // strokes laid.

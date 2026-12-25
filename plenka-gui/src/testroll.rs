@@ -7,7 +7,7 @@ use plenka_drivers::esci::job::{ColorFormat, Image};
 use plenka_roll::testutil::TmpDir;
 
 /// A color negative of a gray ramp with texture, `exposure` stops off.
-fn negative(w: u32, h: u32, exposure: f32) -> Image {
+pub fn negative(w: u32, h: u32, exposure: f32) -> Image {
     let mut data = Vec::new();
     for y in 0..h {
         for x in 0..w {
