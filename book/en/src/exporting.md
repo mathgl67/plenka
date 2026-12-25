@@ -110,7 +110,9 @@ scans and the frames' settings never change, nor do DNG files.
 1. In the **Export** tab, **Recipes…**: choose the recipe, then a **Style**
    under **Border** (thin white, a line around the picture, mat, instant
    print…). **White, black line** is that of the prints that show the edge of
-   the negative: against the picture, on white paper.
+   the negative: against the picture, on white paper. Photographers printed it
+   so that the press would not crop their choice; **Filed carrier** has the
+   uneven edge of a carrier filed by hand.
 2. Set it further if you like: the photograph on the right follows.
 3. In the frame view, the **As exported** button shows it around the
    photograph.
@@ -122,10 +124,11 @@ scans and the frames' settings never change, nor do DNG files.
 | **More below** | `bottom` | added at the bottom, as on an instant print or a mat |
 | **Line** | `line` | the thickness of a thin line around the picture, with a border or alone |
 | **Line color**, **Gap** | `line-color`, `gap` | its color, and how far it is from the picture (0: against it) |
+| **Uneven edge** | `rough` | how uneven the line's outer edge is, 0 (straight) to 100; the same on every frame, as a roll is printed through one carrier |
 | **Ratio** | `ratio` | the file's width and height, `1:1`, `4:5`…: border is added to reach it, the picture is never cut |
 | **turned as the picture** | `turn` | the ratio follows the picture, `3:2` being 2:3 around an upright one; unticked (`false`), taken as written, for an upright 4:5 whatever the picture |
 
-Lengths are in percent of the picture's short edge: the same look at every
+Lengths (all but `rough`) are in percent of the picture's short edge: the same look at every
 size. The recipe's size is the file's, border included; the print's
 resolution stays the picture's.
 

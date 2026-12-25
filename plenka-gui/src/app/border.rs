@@ -10,24 +10,26 @@ use super::{slider, App};
 use crate::i18n::{t, tr};
 use crate::look;
 use eframe::egui;
-use plenka_filmscan::border::{self, Border, Layout};
+use plenka_filmscan::border::{self, Border, Layout, Side};
 use plenka_roll::recipes::Recipe;
 use plenka_roll::settings::OutFormat;
 use plenka_roll::signatures::{self, Signature};
 
 const WHITE: [u8; 3] = [255; 3];
 const BLACK: [u8; 3] = [0; 3];
-const PLAIN: Border = Border { width: 3.0, color: WHITE, bottom: 0.0, line: 0.0, line_color: BLACK, gap: 0.0, ratio: None, turn: true };
+const PLAIN: Border = Border { width: 3.0, color: WHITE, bottom: 0.0, line: 0.0, line_color: BLACK, gap: 0.0, rough: 0.0, ratio: None, turn: true };
 /// The one wide enough below for a caption.
 const INSTANT: Border = Border { width: 6.0, bottom: 14.0, ..PLAIN };
 
 /// The borders offered to start from.
-const PRESETS: [(&str, Border); 6] = [
+const PRESETS: [(&str, Border); 7] = [
     ("Thin white", PLAIN),
     ("Black, white line", Border { width: 8.0, color: BLACK, line: 0.4, line_color: WHITE, ..PLAIN }),
     // The clear edge of the negative, printed black around a whole frame:
     // against the picture.
     ("White, black line", Border { width: 8.0, line: 0.7, ..PLAIN }),
+    // Its carrier filed by hand to show that edge.
+    ("Filed carrier", Border { width: 8.0, line: 1.2, rough: 60.0, ..PLAIN }),
     ("Mat", Border { width: 14.0, color: border::OFF_WHITE, bottom: 4.0, line: 0.2, gap: 1.0, ..PLAIN }),
     ("Instant print", INSTANT),
     ("White square", Border { width: 4.0, ratio: Some((1.0, 1.0)), ..PLAIN }),
@@ -132,6 +134,9 @@ pub(super) fn rows(ui: &mut egui::Ui, of: &mut Option<Border>) {
     if b.line > 0.0 {
         color_row(ui, "border-line-color", tr!("Line color"), &mut b.line_color);
         length(ui, tr!("Gap"), tr!("Between the picture and the line; 0: against it"), &mut b.gap, tidy(room - b.line).max(0.0));
+        let label = ui.label(tr!("Uneven edge"));
+        ui.add(slider(&mut b.rough, border::ROUGH).step_by(1.0).fixed_decimals(0).suffix(" %")).labelled_by(label.id).on_hover_text(tr!("The line's outer edge, as that of a negative carrier filed by hand; 0: straight"));
+        ui.end_row();
     }
     let label = ui.label(tr!("Ratio"));
     ui.horizontal(|ui| {
@@ -180,6 +185,50 @@ pub(super) struct Dress {
     layout: Layout,
 }
 
+/// The line between `inner` and `outer` (on the screen) with its uneven
+/// `edge`, a step a `pixel` of the screen, where `seen`; `scale` points a
+/// pixel of the file, whose corner is at `min`.
+fn uneven(edge: &border::Edge, seen: egui::Rect, (min, scale, pixel): (egui::Pos2, f32, f32), (inner, outer): (egui::Rect, egui::Rect), ink: egui::Color32) -> egui::Mesh {
+    let mut mesh = egui::Mesh::default();
+    for side in [Side::Top, Side::Right, Side::Bottom, Side::Left] {
+        let level = matches!(side, Side::Top | Side::Bottom);
+        // Along the side, and across it from outside.
+        let (from, to, origin) = if level {
+            let (a, b) = edge.ends(side);
+            ((min.x + a * scale).max(seen.left()), (min.x + b * scale).min(seen.right()), min.x)
+        } else {
+            (inner.top().max(seen.top()), inner.bottom().min(seen.bottom()), min.y)
+        };
+        let (edge_at, inside) = match side {
+            Side::Top => (outer.top(), inner.top()),
+            Side::Bottom => (outer.bottom(), inner.bottom()),
+            Side::Left => (outer.left(), inner.left()),
+            Side::Right => (outer.right(), inner.right()),
+        };
+        if from >= to {
+            continue;
+        }
+        let steps = ((to - from) / pixel).ceil() as u32;
+        for k in 0..=steps {
+            let at = (from + k as f32 * pixel).min(to);
+            let start = edge_at + (inside - edge_at).signum() * edge.missing(side, (at - origin) / scale) * scale;
+            // A soft pixel on the edge, then the ink.
+            let half = (inside - edge_at).signum() * pixel / 2.0;
+            for (v, color) in [(start - half, egui::Color32::TRANSPARENT), (start + half, ink), (inside, ink)] {
+                mesh.colored_vertex(if level { egui::pos2(at, v) } else { egui::pos2(v, at) }, color);
+            }
+            if k > 0 {
+                let i = mesh.vertices.len() as u32;
+                for j in [i - 6, i - 5] {
+                    mesh.add_triangle(j, j + 1, j + 3);
+                    mesh.add_triangle(j + 1, j + 3, j + 4);
+                }
+            }
+        }
+    }
+    mesh
+}
+
 impl Dress {
     /// `b` around a picture of `size` pixels, in `gray` or in color.
     pub(super) fn new(b: &Border, size: egui::Vec2, gray: bool) -> Dress {
@@ -209,8 +258,19 @@ impl Dress {
             let at = |r: egui::Rect| egui::Rect::from_min_size(out.min + r.min.to_vec2() * scale, r.size() * scale);
             let (inner, outer) = (at(inner), at(outer));
             let thick = (outer.width() - inner.width()) / 2.0;
-            painter.rect_filled(outer.expand((1.0 / painter.pixels_per_point() - thick).max(0.0)), 0.0, self.ink);
-            painter.rect_filled(inner, 0.0, self.paper);
+            let pixel = 1.0 / painter.pixels_per_point();
+            match self.layout.edge(&self.border).filter(|_| thick >= 2.0 * pixel) {
+                Some(edge) => {
+                    painter.add(uneven(&edge, painter.clip_rect(), (out.min, scale, pixel), (inner, outer), self.ink));
+                }
+                None => {
+                    painter.rect_filled(outer.expand((pixel - thick).max(0.0)), 0.0, self.ink);
+                }
+            }
+            // Against the picture, no paper shows through where the picture's
+            // edge falls between two pixels.
+            let touching = self.line.is_some_and(|l| l.0 == self.picture);
+            painter.rect_filled(inner, 0.0, if touching { self.ink } else { self.paper });
         }
     }
 }
@@ -304,6 +364,22 @@ mod tests {
         for (n, b) in PRESETS {
             assert_eq!(Border::parse(&b.text()).unwrap(), b, "{n}");
         }
+    }
+
+    /// An uneven line is drawn within its place, only where it is seen.
+    #[test]
+    fn an_uneven_line_on_the_screen() {
+        let b = Border::parse("8,line=2,rough=80").unwrap();
+        let d = Dress::new(&b, egui::vec2(3000.0, 2000.0), true);
+        let edge = d.layout.edge(&b).unwrap();
+        let (inner, outer) = d.line.unwrap();
+        let min = egui::Pos2::ZERO;
+        let all = uneven(&edge, egui::Rect::EVERYTHING, (min, 1.0, 1.0), (inner, outer), d.ink);
+        assert!(all.is_valid() && outer.expand(0.51).contains_rect(all.calc_bounds()));
+        let part = egui::Rect::from_min_size(outer.min, egui::vec2(300.0, 200.0));
+        let few = uneven(&edge, part, (min, 1.0, 1.0), (inner, outer), d.ink);
+        assert!(few.is_valid() && !few.is_empty() && few.vertices.len() < all.vertices.len() / 10);
+        assert!(uneven(&edge, egui::Rect::from_min_size(inner.center(), egui::Vec2::ZERO), (min, 1.0, 1.0), (inner, outer), d.ink).is_empty());
     }
 
     #[test]

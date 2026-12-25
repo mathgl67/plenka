@@ -285,7 +285,10 @@ Five crates (Cargo workspace):
   `Border::layout` gives the pixels (the output's `size` is the file's, border
   included, to the pixel; never enlarged), `Layout::draw` the planes; in
   `write_outputs` after the reduction and the signature, the dpi the
-  picture's. Not on DNG nor the contact sheet.
+  picture's. Not on DNG nor the contact sheet. `rough`: `Edge`, the line's
+  outer edge filed (only taken from, so that the layout does not change; a
+  fixed pattern, by the short edge), drawn by `Cover` and on the screen by the
+  GUI's `uneven`.
 - **`resize`:** `--resize`, `--extra`: Lanczos-3 on decoded (linear)
   values; reduced copies are written last in `render_frame`.
 - **`sharpen`:** `--sharpen`: unsharp mask on the encoded luminance,

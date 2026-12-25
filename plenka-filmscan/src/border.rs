@@ -19,6 +19,8 @@ pub const WIDTH: RangeInclusive<f32> = 0.0..=50.0;
 pub const BOTTOM: RangeInclusive<f32> = 0.0..=100.0;
 pub const LINE: RangeInclusive<f32> = 0.0..=10.0;
 pub const GAP: RangeInclusive<f32> = 0.0..=50.0;
+/// That of how uneven the line is, %.
+pub const ROUGH: RangeInclusive<f32> = 0.0..=100.0;
 
 /// The longest ratio, long side over short.
 pub const MOST_RATIO: f32 = 10.0;
@@ -45,6 +47,9 @@ pub struct Border {
     pub line_color: [u8; 3],
     /// Between the picture and the line.
     pub gap: f32,
+    /// How uneven the line's outer edge is, %, as that of a negative carrier
+    /// filed by hand; 0: straight.
+    pub rough: f32,
     /// The file's width and height, one to the other; none: what the
     /// border gives.
     pub ratio: Option<(f32, f32)>,
@@ -56,7 +61,7 @@ pub struct Border {
 impl Default for Border {
     /// No border: white, once it has a width; a black line.
     fn default() -> Border {
-        Border { width: 0.0, color: [255; 3], bottom: 0.0, line: 0.0, line_color: [0; 3], gap: 0.0, ratio: None, turn: true }
+        Border { width: 0.0, color: [255; 3], bottom: 0.0, line: 0.0, line_color: [0; 3], gap: 0.0, rough: 0.0, ratio: None, turn: true }
     }
 }
 
@@ -132,9 +137,10 @@ impl Border {
                 "line" => b.line = number()?,
                 "line-color" => b.line_color = parse_color(v)?,
                 "gap" => b.gap = number()?,
+                "rough" => b.rough = v.parse().map_err(|_| format!("border: rough is a number, %, not {v:?}"))?,
                 "ratio" => b.ratio = parse_ratio(v)?,
                 "turn" => b.turn = v.parse().map_err(|_| format!("border: turn is true or false, not {v:?}"))?,
-                _ => return Err(format!("border: {key:?} is not one of width, color, bottom, line, line-color, gap, ratio, turn")),
+                _ => return Err(format!("border: {key:?} is not one of width, color, bottom, line, line-color, gap, rough, ratio, turn")),
             }
         }
         b.check()?;
@@ -150,6 +156,9 @@ impl Border {
             if !range.contains(&v) {
                 return Err(format!("border: {what} is {} to {} (% of the picture's short edge), not {v}", range.start(), range.end()));
             }
+        }
+        if !ROUGH.contains(&self.rough) {
+            return Err(format!("border: rough is {} to {} (%), not {}", ROUGH.start(), ROUGH.end(), self.rough));
         }
         if self.line > 0.0 && self.width > 0.0 && self.gap + self.line > self.width + 1e-4 {
             return Err(format!("border: the line ({} from the picture, {} thick) goes past the border, {} wide", self.gap, self.line, self.width));
@@ -175,6 +184,9 @@ impl Border {
             out.push(("line", Value::Number(self.line)));
             out.push(("line-color", Value::Text(color_text(self.line_color))));
             out.push(("gap", Value::Number(self.gap)));
+            if self.rough > 0.0 {
+                out.push(("rough", Value::Number(self.rough)));
+            }
         }
         if let Some((w, h)) = self.ratio {
             out.push(("ratio", Value::Text(format!("{w}:{h}"))));
@@ -297,26 +309,37 @@ impl Layout {
         Some([x, from + free, w, high - 2 * free])
     }
 
+    /// The line's outer edge, when `border` has it uneven.
+    pub fn edge(&self, border: &Border) -> Option<Edge> {
+        let (inner, outer) = self.line.filter(|_| border.rough > 0.0)?;
+        let [_, _, w, h] = self.picture;
+        Some(Edge { inner: inner.map(|v| v as f32), outer: outer.map(|v| v as f32), short: w.min(h).max(1) as f32, rough: border.rough / 100.0 })
+    }
+
     /// The file's planes: `planes`, the picture (encoded in `space`; one
     /// plane: gray) of the size of [`Layout::picture`], with its border.
     pub fn draw(&self, border: &Border, planes: &[Vec<f32>], space: Space) -> Vec<Vec<f32>> {
         let gray = planes.len() == 1;
         let (paper, ink) = (color_in(border.color, space, gray), color_in(border.line_color, space, gray));
         let [x, y, w, _] = self.picture;
+        let edge = self.edge(border).map(|e| e.cover());
         planes
             .iter()
             .enumerate()
             .map(|(c, plane)| {
                 let mut out = vec![paper[c]; self.width * self.height];
                 out.par_chunks_mut(self.width).enumerate().for_each(|(row, o)| {
-                    let mut fill = |r: [usize; 4], v: f32| {
+                    let fill = |o: &mut [f32], r: [usize; 4], v: f32| {
                         if (r[1]..r[1] + r[3]).contains(&row) {
                             o[r[0]..r[0] + r[2]].fill(v);
                         }
                     };
                     if let Some((inner, outer)) = self.line {
-                        fill(outer, ink[c]);
-                        fill(inner, paper[c]);
+                        match &edge {
+                            Some(e) => e.fill(row, o, paper[c], ink[c]),
+                            None => fill(o, outer, ink[c]),
+                        }
+                        fill(o, inner, paper[c]);
                     }
                     if let Some(from) = row.checked_sub(y).and_then(|r| plane.get(r * w..(r + 1) * w)) {
                         o[x..x + w].copy_from_slice(from);
@@ -325,6 +348,156 @@ impl Layout {
                 out
             })
             .collect()
+    }
+}
+
+/// The most of its thickness a line loses to an uneven edge.
+const MOST_CUT: f32 = 0.75;
+/// The strokes of the file: how many to the picture's short edge, and how
+/// deep. The longest are the side that is not quite parallel.
+const STROKES: [(f32, f32); 4] = [(4.0, 0.45), (15.0, 0.3), (60.0, 0.17), (200.0, 0.08)];
+
+/// A side of the line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Top,
+    Right,
+    Bottom,
+    Left,
+}
+
+/// The outer edge of a line as a negative carrier filed by hand prints it:
+/// it only takes from the line, whose inner edge stays straight. It is the
+/// same on every file, as a roll is printed through one carrier, and at
+/// every size.
+#[derive(Clone, Debug)]
+pub struct Edge {
+    inner: [f32; 4],
+    outer: [f32; 4],
+    short: f32,
+    rough: f32,
+}
+
+/// How deep the file went at `t` (in short edges) along `side`: 0 to 1.
+fn filed(side: Side, t: f32) -> f32 {
+    let at = |stroke: usize, i: i32| {
+        // A number of their own for each: any hash does (splitmix's).
+        let mut v = (side as u64) << 40 | (stroke as u64) << 32 | i as u32 as u64;
+        v = (v.wrapping_add(0x9e37_79b9_7f4a_7c15) ^ (v >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        v = (v ^ (v >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        ((v ^ (v >> 31)) & 0xffff) as f32 / 65535.0
+    };
+    let sum: f32 = STROKES
+        .iter()
+        .enumerate()
+        .map(|(k, (many, deep))| {
+            let p = t * many;
+            let (i, f) = (p.floor(), p - p.floor());
+            let (a, b) = (at(k, i as i32), at(k, i as i32 + 1));
+            deep * (a + (b - a) * f * f * (3.0 - 2.0 * f))
+        })
+        .sum();
+    // A sum of strokes stays near its middle: spread.
+    ((sum - 0.5) * 1.8 + 0.5).clamp(0.0, 1.0)
+}
+
+impl Edge {
+    fn thick(&self, side: Side) -> f32 {
+        let ([ix, iy, iw, ih], [ox, oy, ow, oh]) = (self.inner, self.outer);
+        match side {
+            Side::Top => iy - oy,
+            Side::Left => ix - ox,
+            Side::Bottom => oy + oh - iy - ih,
+            Side::Right => ox + ow - ix - iw,
+        }
+    }
+
+    /// The pixels missing from the line on `side`, `at` pixels from the
+    /// line's left or top end; in the corners, as where they begin. A pixel
+    /// of the line is left at least.
+    fn cut(&self, side: Side, at: f32) -> f32 {
+        let (from, to) = match side {
+            Side::Top | Side::Bottom => (self.thick(Side::Left), self.outer[2] - self.thick(Side::Right)),
+            Side::Left | Side::Right => (self.thick(Side::Top), self.outer[3] - self.thick(Side::Bottom)),
+        };
+        let thick = self.thick(side);
+        (thick * MOST_CUT * self.rough * filed(side, at.max(from).min(to) / self.short)).min((thick - 1.0).max(0.0))
+    }
+
+    /// The left and right ends of the line's top or bottom `side`, in pixels
+    /// of the file.
+    pub fn ends(&self, side: Side) -> (f32, f32) {
+        let at = if side == Side::Top { 0.0 } else { self.outer[3] };
+        (self.outer[0] + self.cut(Side::Left, at), self.outer[0] + self.outer[2] - self.cut(Side::Right, at))
+    }
+
+    /// The pixels missing at `at` (of the file: x along the top and the
+    /// bottom, whose corners are rounded; y along the sides).
+    pub fn missing(&self, side: Side, at: f32) -> f32 {
+        if matches!(side, Side::Left | Side::Right) {
+            return self.cut(side, at - self.outer[1]);
+        }
+        let cut = self.cut(side, at - self.outer[0]);
+        let (from, to) = self.ends(side);
+        let (near, across) = if at - from < to - at { (at - from, self.inner[0] - from) } else { (to - at, to - self.inner[0] - self.inner[2]) };
+        let round = across.min(self.thick(side) - cut).max(0.0) * self.rough;
+        let near = near.clamp(0.0, round);
+        cut + round - (round * round - (round - near) * (round - near)).max(0.0).sqrt()
+    }
+
+    /// What it covers, worked out once for the planes.
+    fn cover(&self) -> Cover {
+        let [x, y, w, h] = self.outer.map(|v| v as usize);
+        let along = |side: Side, from: usize, n: usize| (from..from + n).map(|i| self.missing(side, i as f32 + 0.5)).collect::<Vec<f32>>();
+        let across = |side: Side| {
+            let (from, to) = self.ends(side);
+            (x..x + w).map(|i| (i as f32 + 1.0 - from).clamp(0.0, 1.0) * (to - i as f32).clamp(0.0, 1.0)).collect::<Vec<f32>>()
+        };
+        Cover {
+            inner: self.inner.map(|v| v as usize),
+            outer: [x, y, w, h],
+            level: [Side::Top, Side::Bottom].map(|s| (along(s, x, w), across(s))),
+            upright: [Side::Left, Side::Right].map(|s| along(s, y, h)),
+        }
+    }
+}
+
+/// An [`Edge`] by pixels.
+struct Cover {
+    inner: [usize; 4],
+    outer: [usize; 4],
+    /// The top and the bottom: what is missing by column, and how much of
+    /// the column is between the ends.
+    level: [(Vec<f32>, Vec<f32>); 2],
+    /// The left and the right: what is missing by row.
+    upright: [Vec<f32>; 2],
+}
+
+impl Cover {
+    /// The line on `row` of the file, `o`; what is inside it is painted
+    /// after.
+    fn fill(&self, row: usize, o: &mut [f32], paper: f32, ink: f32) {
+        let ([ix, iy, iw, ih], [x, y, w, h]) = (self.inner, self.outer);
+        let Some(from_top) = row.checked_sub(y).filter(|&r| r < h) else { return };
+        // `deep`: the pixels from the line's outer edge to this one's far
+        // side.
+        let mix = |deep: f32, missing: f32, share: f32| match (deep - missing).clamp(0.0, 1.0) * share {
+            a if a >= 1.0 => ink,
+            a => paper + (ink - paper) * a,
+        };
+        if row < iy || row >= iy + ih {
+            let ((missing, share), deep) = if row < iy { (&self.level[0], from_top + 1) } else { (&self.level[1], h - from_top) };
+            for ((v, m), s) in o[x..x + w].iter_mut().zip(missing).zip(share) {
+                *v = mix(deep as f32, *m, *s);
+            }
+        } else {
+            for (i, v) in o[x..ix].iter_mut().enumerate() {
+                *v = mix((i + 1) as f32, self.upright[0][from_top], 1.0);
+            }
+            for (i, v) in o[ix + iw..x + w].iter_mut().rev().enumerate() {
+                *v = mix((i + 1) as f32, self.upright[1][from_top], 1.0);
+            }
+        }
     }
 }
 
@@ -356,7 +529,7 @@ mod tests {
     #[test]
     fn read_and_written() {
         assert_eq!(border("5"), Border { width: 5.0, ..Border::default() });
-        for s in ["width=5,color=white", "width=4,color=black,line=0.3,line-color=white,gap=1", "width=5,color=#102030,bottom=12.5", "width=0,color=off-white,ratio=4:5,turn=false"] {
+        for s in ["width=5,color=white", "width=4,color=black,line=0.3,line-color=white,gap=1", "width=5,color=#102030,bottom=12.5", "width=8,color=white,line=1,line-color=black,gap=0,rough=60", "width=0,color=off-white,ratio=4:5,turn=false"] {
             assert_eq!(border(s).text(), s);
         }
         assert_eq!(border(" line = 1 , color = #FFFFFF "), Border { line: 1.0, ..Border::default() });
@@ -369,6 +542,8 @@ mod tests {
             ("width=-1", "0 to 50"),
             ("bottom=101", "0 to 100"),
             ("line=11", "0 to 10"),
+            ("line=1,rough=101", "0 to 100"),
+            ("line=1,rough=much", "a number"),
             ("5,color=puce", "#rrggbb"),
             ("5,color=#12345é", "#rrggbb"),
             ("ratio=4", "W:H"),
@@ -458,6 +633,57 @@ mod tests {
         let p = vec![(0..6).map(|v| v as f32 / 6.0).collect::<Vec<_>>(); 3];
         let none = Border::default();
         assert_eq!(none.layout(3, 2, None).draw(&none, &p, Space::ProPhoto), p);
+    }
+
+    /// An uneven line only loses from its outer edge: straight against the
+    /// picture, on the paper past it, the same at every size.
+    #[test]
+    fn an_uneven_line() {
+        let drawn = |s: &str, w: usize, h: usize| {
+            let b = border(s);
+            let l = b.layout(w, h, None);
+            let p = l.draw(&b, &[vec![0.5; w * h]], Space::Srgb).swap_remove(0);
+            (l, p)
+        };
+        let (l, straight) = drawn("8,line=2", 1500, 1000);
+        let (same, rough) = drawn("8,line=2,rough=100", 1500, 1000);
+        assert_eq!(l, same);
+        // Paper where there was no line, and never past black nor white.
+        assert!(straight.iter().zip(&rough).all(|(s, r)| if *s == 0.0 { (0.0..=1.0).contains(r) } else { r == s }));
+        let (_, [ox, oy, ow, oh]) = l.line.unwrap();
+        // Each side, from its middle: black against the picture, then
+        // thinner by places, 1 to 20 pixels thick.
+        let ink = |p: &[f32], l: &Layout, side: Side, at: usize| -> f32 {
+            let [x, y, w, h] = l.picture;
+            let t = x - l.line.unwrap().1[0];
+            (1..=t)
+                .map(|d| match side {
+                    Side::Top => (x + at, y - d),
+                    Side::Bottom => (x + at, y + h - 1 + d),
+                    Side::Left => (x - d, y + at),
+                    Side::Right => (x + w - 1 + d, y + at),
+                })
+                .map(|(i, j)| 1.0 - p[j * l.width + i])
+                .sum()
+        };
+        for side in [Side::Top, Side::Right, Side::Bottom, Side::Left] {
+            let thick: Vec<f32> = (0..1000).map(|i| ink(&rough, &l, side, i)).collect();
+            let (least, most) = thick.iter().fold((f32::MAX, 0.0f32), |(a, b), &v| (a.min(v), b.max(v)));
+            assert!(least >= 4.9 && most <= 20.0 && most - least > 5.0, "{side:?}: {least} {most}");
+            // By small steps: filed, not torn.
+            assert!(thick.windows(2).all(|p| (p[0] - p[1]).abs() < 1.5), "{side:?}");
+            // Three times as large, three times as thick at the same place.
+            let (large, p) = drawn("8,line=2,rough=100", 4500, 3000);
+            assert!((0..1000).step_by(50).all(|i| (ink(&p, &large, side, 3 * i + 1) - 3.0 * thick[i]).abs() < 1.5), "{side:?}");
+        }
+        // The corners are gone.
+        for (i, j) in [(ox, oy), (ox + ow - 1, oy), (ox, oy + oh - 1), (ox + ow - 1, oy + oh - 1)] {
+            assert_eq!(rough[j * l.width + i], 1.0);
+        }
+        // A line of a pixel stays one; without a border, on the file's edge.
+        let (l, p) = drawn("line=0.1,rough=100", 60, 40);
+        assert!(p[..l.width].iter().skip(1).take(60).all(|&v| v == 0.0));
+        drawn("line=10,rough=100,ratio=1:1", 3, 2);
     }
 
     #[test]

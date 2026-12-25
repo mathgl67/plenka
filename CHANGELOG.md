@@ -17,7 +17,8 @@
 - A border around the positives, of any color, wider at the bottom if asked,
   with a thin line, and brought to a ratio (a square, 4:5…) without cutting
   the picture: **Border** in the recipes' window, with styles to start from,
-  and `--border` with `convert -o`. Not on DNG.
+  and `--border` with `convert -o`. Not on DNG. The line can have an uneven
+  edge, as that of a negative carrier filed by hand.
 - The recipes' window shows a frame as the recipe writes it; in the frame
   view, **As exported** (was **Signature**) shows the border too.
 - A signature can be a caption **In the border**, under the photograph or over

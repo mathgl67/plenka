@@ -421,6 +421,7 @@ fn a_border_s_controls_never_spoil_the_recipes() {
     let b = set(&mut h, "Line", 1.0);
     assert_eq!((b.line, b.gap), (1.0, 1.0));
     assert_eq!(set(&mut h, "More below", 100.0).bottom, 100.0);
+    assert_eq!(set(&mut h, "Uneven edge", 100.0).rough, 100.0);
     // The ratio's sides: the other follows past 10:1.
     for (k, want) in [(0, (100.0, 10.0)), (1, (100.0, 100.0))] {
         h.get_all(By::new().role(Role::SpinButton).label("Ratio")).nth(k).unwrap().set_value_accesskit(100.0);

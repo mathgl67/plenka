@@ -115,7 +115,9 @@ scans et les réglages des vues ne changent jamais, ni les fichiers DNG.
    **Style** sous **Bordure** (blanc fin, un filet autour de l'image,
    passe-partout, photo instantanée…). **Blanc, filet noir** est celui des
    tirages qui montrent le bord du négatif : contre l'image, sur le papier
-   blanc.
+   blanc. Les photographes le tiraient pour que la presse ne recadre pas leur
+   choix ; **Passe-vue limé** a le bord irrégulier d'un passe-vue limé à la
+   main.
 2. Réglez-la plus finement si vous voulez : la photographie de droite suit.
 3. Dans la vue d'une image, le bouton **À l'export** la montre autour de la
    photographie.
@@ -127,10 +129,11 @@ scans et les réglages des vues ne changent jamais, ni les fichiers DNG.
 | **En plus, en bas** | `bottom` | ajouté en bas, comme sur une photo instantanée ou un passe-partout |
 | **Filet** | `line` | l'épaisseur d'un filet autour de l'image, avec une bordure ou seul |
 | **Couleur du filet**, **Écart** | `line-color`, `gap` | sa couleur, et sa distance à l'image (0 : contre elle) |
+| **Bord irrégulier** | `rough` | l'irrégularité du bord extérieur du filet, de 0 (droit) à 100 ; la même sur toutes les vues, comme un rouleau tiré avec un seul passe-vue |
 | **Proportions** | `ratio` | la largeur et la hauteur du fichier, `1:1`, `4:5`… : la bordure s'agrandit pour y arriver, l'image n'est jamais coupée |
 | **tournées comme l'image** | `turn` | les proportions suivent l'image, `3:2` devenant 2:3 autour d'une image verticale ; décochée (`false`), prises telles quelles, pour un 4:5 vertical quelle que soit l'image |
 
-Les longueurs sont en pourcentage du petit côté de l'image : le même aspect à
+Les longueurs (toutes sauf `rough`) sont en pourcentage du petit côté de l'image : le même aspect à
 toutes les tailles. La taille de la recette est celle du fichier, bordure
 comprise ; la résolution du tirage reste celle de l'image.
 

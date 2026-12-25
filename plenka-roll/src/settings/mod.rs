@@ -553,7 +553,8 @@ pub struct ConvertArgs {
     /// Put a border around the positives written by -o. A width alone, or
     /// fields: width, bottom (added below), line (a thin line's thickness)
     /// and gap (between the picture and the line), in % of the picture's
-    /// short edge; color and line-color: white, black, gray, off-white or
+    /// short edge; rough: how uneven the line's outer edge is, 0 to 100, as
+    /// that of a filed negative carrier; color and line-color: white, black, gray, off-white or
     /// #rrggbb; ratio: the file's W:H, reached by adding border, turned as
     /// the picture is unless turn=false. --resize is then the size with the
     /// border. Not for DNG; none: no border
