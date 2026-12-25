@@ -128,6 +128,7 @@ With `-o` and no `--export` only:
 | `--compression lossless\|none` | lossless | TIFF and DNG compressed without loss, or not (see [Compression](output-formats.md#compression)) |
 | `--jpeg-quality` | 92 | JPEG quality |
 | `--resize <px>` | | the positive reduced to this long edge (never enlarged; not for DNG) |
+| `--border <border>` | none | a [border](exporting.md#borders) around the positive, such as `5` or `width=5,color=black,line=0.3,line-color=white,gap=1`; `--resize` is then the size with the border (not for DNG) |
 | `--extra <format:px>` | | also a reduced copy, `jpeg` or `tiff`, as `<positive>-<px>.<ext>`; repeat it for several |
 | `--color-space` | srgb | see above |
 

@@ -10,6 +10,7 @@
 use crate::settings::{ColorSpaceArg, Compression, OutFormat};
 use anyhow::{bail, Context, Result};
 use clap::ValueEnum;
+use plenka_filmscan::border::{Border, Value};
 use std::path::{Path, PathBuf};
 
 /// The file of the recipes in the configuration folder.
@@ -40,13 +41,15 @@ pub struct Recipe {
     /// The signature laid over its positives, one of the user's
     /// ([`crate::signatures`]).
     pub signature: Option<String>,
+    /// Around its positives, within `size`.
+    pub border: Option<Border>,
 }
 
 impl Recipe {
     /// A recipe named `name` in a folder of that name, TIFF 16 bits, sRGB,
     /// full size, compressed.
     pub fn new(name: &str, format: OutFormat) -> Recipe {
-        Recipe { name: name.into(), folder: name.into(), format, size: None, quality: 92, bits: 16, color_space: ColorSpaceArg::Srgb, compression: Compression::Lossless, file_name: None, signature: None }
+        Recipe { name: name.into(), folder: name.into(), format, size: None, quality: 92, bits: 16, color_space: ColorSpaceArg::Srgb, compression: Compression::Lossless, file_name: None, signature: None, border: None }
     }
 
     /// What does not do: told with `place`, where it was read.
@@ -67,6 +70,12 @@ impl Recipe {
         }
         if self.format == OutFormat::Dng && self.signature.is_some() {
             bail!("{name}: a DNG is a raw file: no signature");
+        }
+        if self.format == OutFormat::Dng && self.border.is_some() {
+            bail!("{name}: a DNG is a raw file: no border");
+        }
+        if let Some(b) = &self.border {
+            b.check().map_err(|e| anyhow::anyhow!("{name}: {e}"))?;
         }
         if self.size.is_some_and(|s| s < 16) {
             bail!("{name}: a size of at least 16 px");
@@ -94,7 +103,8 @@ impl Recipe {
         };
         let size = self.size.map_or_else(|| "full size".to_string(), |s| format!("{s} px"));
         let signed = self.signature.as_ref().map_or_else(String::new, |s| format!(", signature {s}"));
-        format!("{format}, {size}, {}{plain}{signed}", space_name(self.color_space))
+        let border = self.border.as_ref().map_or_else(String::new, |b| format!(", border {}", b.text()));
+        format!("{format}, {size}, {}{plain}{signed}{border}", space_name(self.color_space))
     }
 }
 
@@ -163,7 +173,8 @@ impl Recipes {
                     "compression" => r.compression = Compression::from_str(&text(v, field)?, true).map_err(|_| anyhow::anyhow!("{place}: [{key}] compression is lossless or none"))?,
                     "name" => r.file_name = Some(text(v, field)?),
                     "signature" => r.signature = Some(text(v, field)?).filter(|s| s != crate::signatures::NONE),
-                    _ => bail!("{place}: [{key}] {field}: not a field of a recipe (folder, format, size, quality, bits, color-space, compression, name, signature)"),
+                    "border" => r.border = Some(read_border(v).map_err(|e| anyhow::anyhow!("{place}: [{key}] {e}"))?).filter(|b| !b.is_none()),
+                    _ => bail!("{place}: [{key}] {field}: not a field of a recipe (folder, format, size, quality, bits, color-space, compression, name, signature, border)"),
                 }
             }
             r.check().with_context(|| place.to_string())?;
@@ -219,6 +230,9 @@ impl Recipes {
             if let Some(s) = &r.signature {
                 t["signature"] = toml_edit::value(s);
             }
+            if let Some(b) = r.border.as_ref().filter(|b| !b.is_none()) {
+                t["border"] = toml_edit::value(border_table(b));
+            }
             doc.insert(&r.name, toml_edit::Item::Table(t));
         }
         doc
@@ -242,6 +256,41 @@ impl Recipes {
         };
         write_config(path, &text)
     }
+}
+
+/// A recipe's border: a table of its fields, or the text `--border` takes.
+fn read_border(v: &toml_edit::Item) -> std::result::Result<Border, String> {
+    if let Some(s) = v.as_str() {
+        return Border::parse(s);
+    }
+    let table = v.as_table_like().ok_or("border is a table, such as { width = 5, color = \"white\" }")?;
+    let mut fields = Vec::new();
+    for (k, v) in table.iter() {
+        let v = match v.as_value() {
+            // A comma would make another field of it.
+            Some(toml_edit::Value::String(s)) if !s.value().contains(',') => s.value().clone(),
+            Some(toml_edit::Value::Integer(n)) => n.value().to_string(),
+            Some(toml_edit::Value::Float(x)) => x.value().to_string(),
+            Some(toml_edit::Value::Boolean(b)) => b.value().to_string(),
+            _ => return Err(format!("border: {k} is a number, a text, or true or false")),
+        };
+        fields.push(format!("{k}={v}"));
+    }
+    Border::parse(&fields.join(","))
+}
+
+/// `b` on one line, as a recipe has it.
+fn border_table(b: &Border) -> toml_edit::InlineTable {
+    let value = |v: Value| -> toml_edit::Value {
+        match v {
+            // As it is written, not the nearest f64's digits.
+            Value::Number(n) if n.fract() == 0.0 => (n as i64).into(),
+            Value::Number(n) => n.to_string().parse::<f64>().unwrap_or(n as f64).into(),
+            Value::Text(t) => t.into(),
+            Value::Switch(s) => s.into(),
+        }
+    };
+    b.fields().into_iter().map(|(k, v)| (k, value(v))).collect()
 }
 
 /// `new`, a document of tables by name (and a `default` value), written
@@ -366,6 +415,12 @@ mod tests {
             ("[a]\nsize = 4\n", "16 px"),
             ("[a]\ncompression = \"lzw\"\n", "lossless or none"),
             ("[a]\ncolour = 1\n", "not a field"),
+            ("[a]\nformat = \"dng\"\nborder = \"5\"\n", "no border"),
+            ("[a]\nborder = 5\n", "border is a table"),
+            ("[a]\nborder = { width = 60 }\n", "0 to 50"),
+            ("[a]\nborder = { width = [1] }\n", "a number, a text"),
+            ("[a]\nborder = { color = \"white,width=5\" }\n", "a number, a text"),
+            ("[a]\nborder = { widht = 5 }\n", "not one of"),
             ("[a]\nname = \"{number}\"\n", "its own name"),
             ("default = [\"b\"]\n[a]\n", "not a recipe"),
             ("a = 1\n", "a table"),
@@ -387,6 +442,30 @@ mod tests {
         assert!(r.list[0].check().unwrap_err().to_string().contains("another name"));
         assert!(r.save(&path).is_err());
         assert_eq!(Recipes::load(&path).unwrap(), Recipes::default());
+    }
+
+    #[test]
+    fn a_border_read_and_written() {
+        let text = "[web]\nformat = \"jpeg\"\nborder = { width = 5, color = \"black\", line = 0.3, line-color = \"white\", gap = 1 } # mine\n";
+        let mut r = Recipes::parse(text, "t").unwrap();
+        let b = r.list[0].border.clone().unwrap();
+        assert_eq!((b.width, b.line, b.gap, b.line_color), (5.0, 0.3, 1.0, [255; 3]));
+        assert!(r.list[0].summary().ends_with("srgb, border width=5,color=black,line=0.3,line-color=white,gap=1"));
+        assert_eq!(Recipes::parse(&r.to_toml(), "again").unwrap(), r);
+        // Unchanged: its line kept; changed, then gone.
+        assert!(r.to_toml_over(text).contains("gap = 1 } # mine"));
+        r.list[0].border = Some(Border { ratio: Some((4.0, 5.0)), turn: false, ..Border::default() });
+        let over = r.to_toml_over(text);
+        assert!(over.contains("ratio = \"4:5\", turn = false }"), "{over}");
+        assert_eq!(Recipes::parse(&over, "t").unwrap(), r);
+        r.list[0].border = None;
+        assert!(!r.to_toml_over(text).contains("border"));
+        // Written otherwise by hand: as text, as a table of its own, none.
+        for (by_hand, width) in [("[web]\nborder = \"5\"\n", Some(5.0)), ("[web]\nsize = 100\n[web.border]\nwidth = 2.5\n", Some(2.5)), ("[web]\nborder = \"none\"\n", None)] {
+            let r = Recipes::parse(by_hand, "t").unwrap();
+            assert_eq!(r.list[0].border.as_ref().map(|b| b.width), width);
+            assert_eq!(Recipes::parse(&r.to_toml_over(by_hand), "t").unwrap(), r);
+        }
     }
 
     #[test]

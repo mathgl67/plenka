@@ -330,7 +330,7 @@ impl Stamp {
 
 /// An sRGB color (encoded) as the picture has it: encoded in `space`, or
 /// its luminance on the sRGB curve in the first value, `gray`.
-fn to_space(c: [f32; 3], space: Space, gray: bool) -> [f32; 3] {
+pub(crate) fn to_space(c: [f32; 3], space: Space, gray: bool) -> [f32; 3] {
     if !gray && space == Space::Srgb {
         return c;
     }

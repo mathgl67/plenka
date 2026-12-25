@@ -53,7 +53,7 @@ to be taken up again: the conversion only reads `perspective`, `stretch` and
 `angle`.
 
 `export` names the roll's [recipes](exporting.md#recipes). `format`,
-`resize`, `extra`, `color-space`, `output-depth`, `compression` and
+`resize`, `border`, `extra`, `color-space`, `output-depth`, `compression` and
 `jpeg-quality` only apply to `plenka convert -o`: the export takes them
 from its recipes.
 

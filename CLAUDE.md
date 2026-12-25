@@ -280,6 +280,12 @@ Five crates (Cargo workspace):
 - **`deblur`:** `--deblur` (µm): Richardson-Lucy on each linear plane of
   the scan, first thing in `convert::render`; each value held within the
   scan's local range (no halo); nothing under 0.4 px (previews).
+- **`border`:** a recipe's `border` (`{ width = 5, … }`), `--border` with
+  `-o` (`Border::parse`/`text`): lengths in % of the picture's short edge.
+  `Border::layout` gives the pixels (the output's `size` is the file's, border
+  included, to the pixel; never enlarged), `Layout::draw` the planes; in
+  `write_outputs` after the reduction and the signature, the dpi the
+  picture's. Not on DNG nor the contact sheet.
 - **`resize`:** `--resize`, `--extra`: Lanczos-3 on decoded (linear)
   values; reduced copies are written last in `render_frame`.
 - **`sharpen`:** `--sharpen`: unsharp mask on the encoded luminance,

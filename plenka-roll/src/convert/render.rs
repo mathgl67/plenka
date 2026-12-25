@@ -814,7 +814,13 @@ pub fn write_outputs(p: &Rendered, outputs: &[&Output], signing: &crate::signatu
                 (ow, oh)
             }
             (_, _, Some(full)) if o.format != OutFormat::Dng => {
-                let reduced = o.size.map(|px| plenka_filmscan::resize::reduce(full, ow, oh, px as usize, space));
+                let layout = o.border.as_ref().map(|b| (b, b.layout(ow, oh, o.size.map(|px| px as usize))));
+                // The size is the file's: the picture leaves room for its border.
+                let size = match &layout {
+                    Some((_, l)) => Some(l.picture[2].max(l.picture[3])).filter(|&px| px < ow.max(oh)),
+                    None => o.size.map(|px| px as usize),
+                };
+                let reduced = size.map(|px| plenka_filmscan::resize::reduce(full, ow, oh, px, space));
                 let (planes, pw, ph) = match &reduced {
                     Some((p, w, h)) => (p, *w, *h),
                     None => (full, ow, oh),
@@ -824,8 +830,17 @@ pub fn write_outputs(p: &Rendered, outputs: &[&Output], signing: &crate::signatu
                     signing.sign(s, crate::signatures::values(roll, number, &crate::files::folder_name(input)), planes, (pw, ph), space)
                 });
                 let planes = signed.as_ref().unwrap_or(planes);
+                let dpi = dpi_at(pw);
+                let bordered = layout.as_ref().map(|(b, l)| {
+                    let _t = perf::stage("border", l.width * l.height);
+                    l.draw(b, planes, space)
+                });
+                let (planes, pw, ph) = match (&bordered, &layout) {
+                    (Some(p), Some((_, l))) => (p, l.width, l.height),
+                    _ => (planes, pw, ph),
+                };
                 let e = Encoding { format: o.format, depth: o.bits, quality: o.quality, space, compression: o.compression };
-                write_planes(Planes { data: planes, width: pw, height: ph, dpi: dpi_at(pw) }, e, xmp.as_deref(), &o.path)?;
+                write_planes(Planes { data: planes, width: pw, height: ph, dpi }, e, xmp.as_deref(), &o.path)?;
                 (pw, ph)
             }
             _ => bail!("{}: not rendered for this output", o.path.display()),

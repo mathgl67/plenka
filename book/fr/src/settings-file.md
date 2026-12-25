@@ -54,7 +54,7 @@ Une vue peut régler son rendu : `exposure`, `shoulder`, `preserve-hue`,
 conversion ne lit que `perspective`, `stretch` et `angle`.
 
 `export` nomme les [recettes](exporting.md#recettes) du rouleau. `format`,
-`resize`, `extra`, `color-space`, `output-depth`, `compression` et
+`resize`, `border`, `extra`, `color-space`, `output-depth`, `compression` et
 `jpeg-quality` ne valent que pour `plenka convert -o` : l'export les prend
 de ses recettes.
 

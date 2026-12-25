@@ -103,6 +103,47 @@ plenka convert 2026-014/ -o web/ --format jpeg --resize 2048 --signature petite
 
 Elles sont enregistrées dans [`signatures.toml`](signatures-file.md).
 
+## Bordures
+
+Une recette peut mettre une bordure autour de ses positifs, à l'export : les
+scans et les réglages des vues ne changent jamais, ni les fichiers DNG. Elle
+s'écrit dans [`recipes.toml`](recipes-file.md) :
+
+```toml
+[web]
+format = "jpeg"
+size = 1920
+border = { width = 5, color = "black", line = 0.3, line-color = "white", gap = 1 }
+
+[carre]
+format = "jpeg"
+size = 1080
+border = { width = 4, color = "white", ratio = "1:1" }
+```
+
+| Clé | |
+|---|---|
+| `width` | la bordure, sur chaque côté |
+| `color` | `white` (blanc, par défaut), `black` (noir), `gray` (gris), `off-white` (blanc cassé) ou `#rrggbb`. En noir et blanc, toujours grise |
+| `bottom` | ajouté en bas, comme sur une photo instantanée ou un passe-partout |
+| `line` | l'épaisseur d'un filet autour de l'image, avec une bordure ou seul |
+| `line-color`, `gap` | sa couleur (noir par défaut), et sa distance à l'image (0 : contre elle) |
+| `ratio` | la largeur et la hauteur du fichier, `1:1`, `4:5`… : la bordure s'agrandit pour y arriver, l'image n'est jamais coupée |
+| `turn` | le format suit l'image, `3:2` devenant 2:3 autour d'une image verticale (par défaut) ; `false` : pris tel quel, pour un 4:5 vertical quelle que soit l'image |
+
+Les longueurs sont en pourcentage du petit côté de l'image : le même aspect à
+toutes les tailles. La taille de la recette est celle du fichier, bordure
+comprise ; la résolution du tirage reste celle de l'image. Une signature
+reste sur l'image.
+
+En ligne de commande, `--border` en met une autour de ce qu'écrit `-o`, avec
+les mêmes clés ; un nombre seul est la largeur :
+
+```sh
+plenka convert 2026-014/ -o web/ --format jpeg --resize 1920 --border 5
+plenka convert 2026-014/ -o web/ --format jpeg --resize 1080 --border width=4,color=black,ratio=1:1
+```
+
 ## Noms
 
 Les positifs sont nommés d'après le **Numéro** du rouleau (dans les

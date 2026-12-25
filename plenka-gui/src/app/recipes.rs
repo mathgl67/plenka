@@ -276,7 +276,7 @@ impl App {
                 .labelled_by(label.id);
             ui.end_row();
             if r.format == OutFormat::Dng {
-                (r.size, r.signature) = (None, None);
+                (r.size, r.signature, r.border) = (None, None, None);
             } else {
                 let mut on = r.size.is_some();
                 let check = crate::widgets::checkbox(ui, &mut on, tr!("Reduce to"));

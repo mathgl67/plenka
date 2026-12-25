@@ -122,6 +122,10 @@ fn ready<M>(frames: &[RollFrame], measured: Option<&[M]>, a: &ConvertArgs) -> Re
     if frames.iter().flat_map(|f| &f.outputs).any(|o| o.format == OutFormat::Dng && o.size.is_some()) {
         bail!("--resize does not apply to DNG (a raw file is kept at full size); use --extra for a reduced copy");
     }
+    let bordered: Vec<&Output> = frames.iter().flat_map(|f| &f.outputs).filter(|o| o.border.is_some()).collect();
+    if !bordered.is_empty() && bordered.iter().all(|o| o.format == OutFormat::Dng) {
+        bail!("--border does not apply to DNG (a raw file); use --extra for a copy with its border");
+    }
     for f in frames.iter().filter(|f| !f.outputs.is_empty()) {
         std::fs::File::open(&f.input).with_context(|| format!("read {}", f.input.display()))?;
     }
@@ -380,7 +384,7 @@ pub struct ConvertFiles {
 
 /// The options a recipe decides instead: they are for the files `-o`
 /// names.
-const FOR_OUTPUT: [&str; 6] = ["format", "resize", "extra", "output-depth", "color-space", "jpeg-quality"];
+const FOR_OUTPUT: [&str; 7] = ["format", "resize", "border", "extra", "output-depth", "color-space", "jpeg-quality"];
 
 /// Refuse the options `given` on the command line that an export by
 /// recipes would leave unused, rather than write something else than

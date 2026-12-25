@@ -12,6 +12,13 @@
 - `--perspective` (`V,H[,F]` or `auto`) and `--stretch` at the command line
   and in `plenka.toml`; off by default. On DNG too.
 
+### Export
+
+- A border around the positives, of any color, wider at the bottom if asked,
+  with a thin line, and brought to a ratio (a square, 4:5…) without cutting
+  the picture: `border` of a recipe in `recipes.toml`, `--border` with
+  `convert -o`. Not on DNG.
+
 ## 0.4.0 (2026-12-24)
 
 ### Scanners

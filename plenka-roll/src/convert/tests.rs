@@ -261,7 +261,7 @@ fn positives_are_signed_by_the_recipes_that_ask() {
     let err = format!("{:#}", run(None, &["--signature", "x"]).unwrap_err());
     assert!(err.contains("no signature named \"x\""), "{err}");
     // What the recipes decide is not taken silently; with -o it is.
-    for flags in [&["--format", "jpeg"][..], &["--resize", "80"], &["--compression", "none"], &["--export", "web", "--jpeg-quality", "50"]] {
+    for flags in [&["--format", "jpeg"][..], &["--resize", "80"], &["--border", "5"], &["--compression", "none"], &["--export", "web", "--jpeg-quality", "50"]] {
         let err = format!("{:#}", run(None, flags).unwrap_err());
         assert!(err.contains("would do nothing here") && err.contains(flags[flags.len() - 2]), "{err}");
     }
@@ -1226,6 +1226,45 @@ fn reduced_outputs_instead_and_besides() {
     // DNG stays full size.
     let err = convert_files(ConvertFiles { inputs: vec![d.join("a.tiff")], output: Some(out.join("a.dng")), no_ice: true, film: None }, &args(&["--resize", "100"]), &Layer::default(), &Recipes::default(), &Signatures::default(), &crate::progress::Stderr).unwrap_err();
     assert!(err.to_string().contains("DNG"), "{err}");
+}
+
+/// A border around what `-o` writes and around a recipe's: the size is the
+/// file's, the print's resolution the picture's, which is left as it was.
+#[test]
+fn positives_with_a_border() {
+    let d = tmp_dir("bordered");
+    let (w, h) = (240, 160);
+    save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, 0.0)), &d.join("a.tiff"));
+    let run = |folder: &str, flags: &[&str]| {
+        let flags = [&["--name", "{scan}-positive"], flags].concat();
+        convert_files(ConvertFiles { inputs: vec![d.join("a.tiff")], output: Some(d.join(folder)), no_ice: true, film: None }, &args(&flags), &Layer::default(), &Recipes::default(), &Signatures::default(), &Stderr).map(|_| tiff::read(&d.join(folder).join("a-positive.tiff")).unwrap())
+    };
+    let plain = run("plain/", &[]).unwrap();
+    let framed = run("framed/", &["--border", "10,color=white,bottom=5,line=1.25,line-color=black"]).unwrap();
+    assert_eq!((framed.width, framed.height, framed.resolution), (w + 32, h + 40, plain.resolution));
+    let row = |i: &Image, x: u32, y: u32, n: u32| i.data[((y * i.width + x) * 6) as usize..][..(n * 6) as usize].to_vec();
+    assert_eq!(row(&framed, 0, 0, framed.width), vec![255; framed.width as usize * 6]);
+    assert_eq!(row(&framed, 14, 90, 2), vec![0; 12]);
+    for y in 0..h {
+        assert_eq!(row(&framed, 16, 16 + y, w), row(&plain, 0, y, w), "{y}");
+    }
+    // Reduced with its border, and the copy beside it too.
+    let small = run("small/", &["--resize", "110", "--border", "5", "--extra", "tiff:55"]).unwrap();
+    assert_eq!((small.width, small.resolution), (110, (plain.resolution as f64 * 104.0 / 240.0).round() as u32));
+    assert_eq!(tiff::read(&d.join("small/a-positive-55.tiff")).unwrap().width, 55);
+    // None: the same file.
+    run("none/", &["--border", "none"]).unwrap();
+    let bytes = |f: &str| std::fs::read(d.join(f).join("a-positive.tiff")).unwrap();
+    assert_eq!(bytes("none"), bytes("plain"));
+    // By a recipe, a square.
+    let recipes = Recipes { list: vec![Recipe { size: Some(100), border: Some(plenka_filmscan::border::Border::parse("5,ratio=1:1").unwrap()), ..Recipe::new("web", OutFormat::Tiff) }], default: vec!["web".into()] };
+    convert_files(ConvertFiles { inputs: vec![d.join("a.tiff")], output: None, no_ice: true, film: None }, &args(&["--name", "x{frame}"]), &Layer::default(), &recipes, &Signatures::default(), &Stderr).unwrap();
+    let square = std::fs::read_dir(d.join("web")).unwrap().next().unwrap().unwrap().path();
+    let square = tiff::read(&square).unwrap();
+    assert_eq!((square.width, square.height), (100, 100));
+    // Not on a DNG.
+    let err = run("dng/", &["--border", "5", "--format", "dng"]).unwrap_err().to_string();
+    assert!(err.contains("DNG"), "{err}");
 }
 
 /// Some frames of a roll exported (the others without outputs): the same

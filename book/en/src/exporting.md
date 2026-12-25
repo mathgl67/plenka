@@ -99,6 +99,46 @@ plenka convert 2026-014/ -o web/ --format jpeg --resize 2048 --signature small
 
 They are saved in [`signatures.toml`](signatures-file.md).
 
+## Borders
+
+A recipe can put a border around its positives, when they are exported: the
+scans and the frames' settings never change, nor do DNG files. It is written
+in [`recipes.toml`](recipes-file.md):
+
+```toml
+[web]
+format = "jpeg"
+size = 1920
+border = { width = 5, color = "black", line = 0.3, line-color = "white", gap = 1 }
+
+[square]
+format = "jpeg"
+size = 1080
+border = { width = 4, color = "white", ratio = "1:1" }
+```
+
+| Key | |
+|---|---|
+| `width` | the border on every side |
+| `color` | `white` (by default), `black`, `gray`, `off-white` or `#rrggbb`. On black and white, always gray |
+| `bottom` | added at the bottom, as on an instant print or a mat |
+| `line` | the thickness of a thin line around the picture, with a border or alone |
+| `line-color`, `gap` | its color (black by default), and how far it is from the picture (0: against it) |
+| `ratio` | the file's width and height, `1:1`, `4:5`…: border is added to reach it, the picture is never cut |
+| `turn` | the ratio follows the picture, `3:2` being 2:3 around an upright one (by default); `false`: taken as written, for an upright 4:5 whatever the picture |
+
+Lengths are in percent of the picture's short edge: the same look at every
+size. The recipe's size is the file's, border included; the print's
+resolution stays the picture's. A signature stays on the picture.
+
+At the command line, `--border` puts one around what `-o` writes, by the same
+keys; a number alone is the width:
+
+```sh
+plenka convert 2026-014/ -o web/ --format jpeg --resize 1920 --border 5
+plenka convert 2026-014/ -o web/ --format jpeg --resize 1080 --border width=4,color=black,ratio=1:1
+```
+
 ## Names
 
 The positives are named after the roll's **Number** (in the

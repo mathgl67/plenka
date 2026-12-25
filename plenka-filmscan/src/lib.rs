@@ -15,6 +15,7 @@
 //! - [`orient`]: which way up a positive goes.
 //! - [`tone`]: local tone, large bright and dark areas towards grey.
 //! - [`grain`]: grain and color noise reduction on the positive.
+//! - [`border`]: a border and a thin line around the positive.
 //! - [`overlay`]: a mark (signature, watermark) laid over the positive.
 //! - [`perspective`]: converging lines put right, by one bicubic resampling.
 //! - [`resize`]: reduced outputs, Lanczos on linear values.
@@ -28,6 +29,7 @@
 //! - [`zone`]: masks (circle, gradient, brush) and what they change.
 //! - `gpu` (cargo feature `gpu`): the slow filters on the graphics card.
 
+pub mod border;
 pub mod color;
 pub mod crop;
 pub mod curve;

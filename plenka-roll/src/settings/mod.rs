@@ -547,6 +547,18 @@ pub struct ConvertArgs {
     /// <positive>-<PX>.<ext>; repeat for several
     #[arg(long, hide_short_help = true, value_name = "FORMAT:PX", value_parser = parse_extra, help_heading = "Output")]
     pub extra: Vec<Extra>,
+    /// Put a border around the positive, with -o: 5 (% of its short edge),
+    /// or width=5,color=black,line=0.3,line-color=white,gap=1…
+    ///
+    /// Put a border around the positives written by -o. A width alone, or
+    /// fields: width, bottom (added below), line (a thin line's thickness)
+    /// and gap (between the picture and the line), in % of the picture's
+    /// short edge; color and line-color: white, black, gray, off-white or
+    /// #rrggbb; ratio: the file's W:H, reached by adding border, turned as
+    /// the picture is unless turn=false. --resize is then the size with the
+    /// border. Not for DNG; none: no border
+    #[arg(long, value_name = "BORDER", value_parser = plenka_filmscan::border::Border::parse, help_heading = "Output")]
+    pub border: Option<plenka_filmscan::border::Border>,
     /// The positives' names, such as {number}-{frame}
     ///
     /// The positives' names, written to a folder: {number} (the roll's
