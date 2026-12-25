@@ -26,6 +26,10 @@ d'ordinaire :
   retenu : une valeur plus haute pour un développement contrasté, afin que
   le positif soit plus doux.
 
+Pour choisir l'exposition et le contraste à l'œil, ouvrez une vue et appuyez
+sur <kbd>G</kbd> : [l'anneau](tone.md#à-lœil--lanneau) la montre parmi huit
+variantes.
+
 ```sh
 plenka convert 2026-015/ --contrast 0.3 --clarity 0.1
 ```

@@ -376,6 +376,12 @@ impl App {
         Film { color, infrared: self.infrared, slide: self.resolved.as_ref().is_ok_and(|r| r.roll.film == settings::RollFilm::Slide) }
     }
 
+    /// Whether the roll is known to be black and white: a frame measured
+    /// has one channel.
+    pub(super) fn is_bw(&self) -> bool {
+        self.film().color == Some(false)
+    }
+
     /// A setting's text as the file has it: the frame's own, else the
     /// roll's.
     fn text_of(&self, frame: Option<u32>, key: &str) -> Option<String> {

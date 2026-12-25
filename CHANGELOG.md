@@ -12,6 +12,11 @@
 - `--perspective` (`V,H[,F]` or `auto`) and `--stretch` at the command line
   and in `plenka.toml`; off by default. On DNG too.
 
+### Interface
+
+- On black and white, the ring (G) is in tone: exposure and contrast. Its
+  color variants, which changed nothing there, are no longer offered.
+
 ## 0.4.0 (2026-12-24)
 
 ### Scanners

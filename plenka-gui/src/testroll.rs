@@ -30,10 +30,20 @@ pub fn negative(w: u32, h: u32, exposure: f32) -> Image {
 /// keeps the frames as scanned (their texture has no up).
 /// Removed when dropped.
 pub fn synthetic_roll(name: &str, n: u32) -> TmpDir {
+    roll_of(name, n, |i| i)
+}
+
+/// The same in black and white: scans of one channel, 16 bits.
+pub fn bw_roll(name: &str, n: u32) -> TmpDir {
+    // The green of each pixel.
+    roll_of(name, n, |i| Image { color: ColorFormat::Gray16, data: i.data.as_chunks::<6>().0.iter().flat_map(|p| [p[2], p[3]]).collect(), ..i })
+}
+
+fn roll_of(name: &str, n: u32, scan: fn(Image) -> Image) -> TmpDir {
     let d = plenka_roll::testutil::tmp_dir(&format!("gui-{name}"));
     for k in 1..=n {
         let path = d.join(format!("r-{k:02}.tiff"));
-        plenka_roll::tiff::write(std::fs::File::create(&path).unwrap(), &negative(300, 200, -0.2 * k as f32)).unwrap();
+        plenka_roll::tiff::write(std::fs::File::create(&path).unwrap(), &scan(negative(300, 200, -0.2 * k as f32))).unwrap();
     }
     std::fs::write(d.join("plenka.toml"), "crop = \"none\"\nrotate = \"0\"\n").unwrap();
     d

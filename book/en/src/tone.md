@@ -27,7 +27,8 @@ change did, **Compare** (<kbd>A</kbd>):
 You know what you want when you see it? **Ring** (<kbd>G</kbd>), then
 **Tone**, shows the frame among eight variants: lighter on top, darker
 below, less contrast on the left, more on the right. Click the best one,
-and the ring starts again around it.
+and the ring starts again around it. On black and white, the ring is always
+in tone.
 
 ![The ring in tone](images/ring-tone.webp)
 *The ring in tone: exposure up and down, contrast left and right.*

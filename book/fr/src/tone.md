@@ -28,7 +28,8 @@ d'un changement, **Comparer** (<kbd>A</kbd>) :
 Vous savez ce que vous voulez en le voyant ? **Anneau** (<kbd>G</kbd>), puis
 **Ton**, montre la vue parmi huit variantes : plus claire en haut, plus
 sombre en bas, moins contrastée à gauche, plus à droite. Cliquez la
-meilleure, et l'anneau recommence autour d'elle.
+meilleure, et l'anneau recommence autour d'elle. En noir et blanc, l'anneau
+est toujours en ton.
 
 ![L'anneau en ton](images/ring-tone.webp)
 *L'anneau en ton : l'exposition en haut et en bas, le contraste à gauche et à droite.*

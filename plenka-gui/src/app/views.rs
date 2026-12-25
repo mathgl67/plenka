@@ -871,13 +871,20 @@ impl App {
     /// step a click moves.
     fn ring_bar(&mut self, ui: &mut egui::Ui) {
         use super::ring::Mode;
+        let bw = self.is_bw();
+        let mode = self.ring_mode();
         let ring = &mut self.view.ring;
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut ring.mode, Mode::Color, tr!("Color")).on_hover_text(tr!("Six variants of color balance"));
-            ui.selectable_value(&mut ring.mode, Mode::Tone, tr!("Tone")).on_hover_text(tr!("Eight variants of exposure and contrast"));
+            if bw {
+                // No balance to vary: the mode chosen on color is kept.
+                ui.label(tr!("Tone")).on_hover_text(tr!("Eight variants of exposure and contrast"));
+            } else {
+                ui.selectable_value(&mut ring.mode, Mode::Color, tr!("Color")).on_hover_text(tr!("Six variants of color balance"));
+                ui.selectable_value(&mut ring.mode, Mode::Tone, tr!("Tone")).on_hover_text(tr!("Eight variants of exposure and contrast"));
+            }
             ui.separator();
             ui.label(tr!("step"));
-            let (step, steps, hint) = match ring.mode {
+            let (step, steps, hint) = match mode {
                 Mode::Color => (&mut ring.step, super::ring::STEPS, tr!("Stops of color a click moves")),
                 Mode::Tone => (&mut ring.tone_step, super::ring::TONE_STEPS, tr!("Stops of exposure, and as much contrast, a click moves")),
             };
