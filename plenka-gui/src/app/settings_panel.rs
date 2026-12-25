@@ -26,7 +26,7 @@ use points::{mean, point_range, shifted, POINT_STEP};
 use eframe::egui;
 use plenka_roll::convert::Dirt;
 use plenka_roll::settings::{self, ConvertArgs};
-use plenka_roll::settings_file::{FILM, FRAME_SIZE, PER_FRAME};
+use plenka_roll::settings_file::{FILM, FRAME_SIZE, PERSPECTIVE_LINES, PER_FRAME};
 use std::ops::RangeInclusive;
 
 /// How a setting is edited.
@@ -293,7 +293,13 @@ pub(super) fn stepped(key: &str) -> bool {
 
 /// Settings that are a frame's own but not copied to another frame: the
 /// picture, the masks and the strokes drawn by hand are that frame's.
-const NOT_COPIED: &[&str] = &["picture", "zone", "retouch"];
+const NOT_COPIED: &[&str] = &["picture", "zone", "retouch", PERSPECTIVE_LINES];
+
+/// Whether a frame keeps its own `key` when its settings are replaced: the
+/// perspective's lines go with the perspective they made.
+fn is_kept(key: &str) -> bool {
+    NOT_COPIED.contains(&key) && key != PERSPECTIVE_LINES
+}
 
 /// The hint of a frame's ticks.
 const OWN: &str = "Ticked: this frame's own value (changing the value ticks it); untick for the roll's";
@@ -891,7 +897,7 @@ impl App {
     /// What sets frame `i` apart from the roll: the keys of its own
     /// settings, but its rotation (the picture shows it).
     pub(super) fn set_apart(&self, i: usize) -> Vec<&str> {
-        self.settings.frames.get(&self.frames[i].number).into_iter().flat_map(|t| t.keys()).map(String::as_str).filter(|k| *k != "rotate").collect()
+        self.settings.frames.get(&self.frames[i].number).into_iter().flat_map(|t| t.keys()).map(String::as_str).filter(|k| !["rotate", PERSPECTIVE_LINES].contains(k)).collect()
     }
 
     /// What sets frame `i` apart, in words: "exposure +0.3, rotate 90°".
@@ -900,7 +906,7 @@ impl App {
             return None;
         }
         let own = self.settings.frames.get(&self.frames[i].number)?;
-        Some(own.iter().map(|(k, v)| own_text(k, v)).collect::<Vec<_>>().join(", "))
+        Some(own.iter().filter(|(k, _)| *k != PERSPECTIVE_LINES).map(|(k, v)| own_text(k, v)).collect::<Vec<_>>().join(", "))
     }
 
     /// The roll in one line: its picture's size, the frames set apart.
@@ -1206,7 +1212,7 @@ impl App {
     pub(super) fn reset_frame(&mut self, i: usize) {
         let n = self.frames[i].number;
         let Some(own) = self.settings.frames.get(&n).cloned() else { return };
-        let kept: toml::Table = own.iter().filter(|(k, _)| NOT_COPIED.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
+        let kept: toml::Table = own.iter().filter(|(k, _)| is_kept(k)).map(|(k, v)| (k.clone(), v.clone())).collect();
         self.replace_frame(i, kept);
     }
 
@@ -1232,7 +1238,7 @@ impl App {
         plenka_roll::settings_file::SettingsFile::parse(&toml::to_string(&doc).unwrap_or_default(), "the clipboard").map_err(|e| format!("{e:#}"))?;
         let mut new: toml::Table = table.into_iter().filter(|(k, _)| !NOT_COPIED.contains(&k.as_str())).collect();
         if let Some(own) = self.settings.frames.get(&n) {
-            new.extend(own.iter().filter(|(k, _)| NOT_COPIED.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())));
+            new.extend(own.iter().filter(|(k, _)| is_kept(k)).map(|(k, v)| (k.clone(), v.clone())));
         }
         self.replace_frame(i, new);
         Ok(())

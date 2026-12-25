@@ -79,6 +79,8 @@ pub enum Act {
     Spiral,
     MaskTint,
     Outlines,
+    /// The lines that put the perspective right.
+    Lines,
     OtherSource,
     BrushSmaller,
     BrushLarger,
@@ -111,7 +113,9 @@ pub mod place {
     pub const MASKS: u8 = 8;
     pub const RETOUCH: u8 = 16;
     pub const SCAN: u8 = 32;
-    pub const FRAME: u8 = VIEW | CROP | MASKS | RETOUCH;
+    /// Cropping, the perspective's lines in hand.
+    pub const LINES: u8 = 64;
+    pub const FRAME: u8 = VIEW | CROP | MASKS | RETOUCH | LINES;
     pub const ROLL: u8 = TABLE | FRAME;
     /// Where the side panel shows the settings, not a tool's.
     pub const SETTINGS: u8 = TABLE | VIEW | CROP;
@@ -276,9 +280,18 @@ const SECTIONS: &[Section] = &[
         title: "Crop and Negative view",
         at: CROP,
         rows: &[
-            row(CROP, &[(Act::Guide, &[key(Key::O)]), (Act::Spiral, &[shift(Key::O)])], "the guide: thirds, golden ratio, spiral, diagonals, grid, none; turn the spiral"),
+            row(CROP | LINES, &[(Act::Lines, &[key(Key::P)])], "the perspective's lines: drawn along what should be upright or level"),
+            row(CROP | LINES, &[(Act::Guide, &[key(Key::O)]), (Act::Spiral, &[shift(Key::O)])], "the guide: thirds, golden ratio, spiral, diagonals, grid, none; turn the spiral"),
             note(CROP, "drag", "outside the outline: turn the picture; with Shift, by half degrees"),
             note(CROP, "Ctrl+drag", "draw a line that should be level or upright: the picture is turned to make it so"),
+        ],
+    },
+    Section {
+        title: "Perspective lines",
+        at: LINES,
+        rows: &[
+            note(LINES, "drag", "draw a line, or move the end of one"),
+            note(LINES, "Delete", "delete the chosen line"),
         ],
     },
     Section {
@@ -288,7 +301,7 @@ const SECTIONS: &[Section] = &[
             row(MASKS, &[(Act::MaskTint, &[key(Key::O)])], "see the chosen mask in red"),
             row(MASKS | RETOUCH, &[(Act::BrushSmaller, &[key(Key::OpenBracket)]), (Act::BrushLarger, &[key(Key::CloseBracket)])], "a smaller, a larger brush (or Shift+wheel)"),
             note(MASKS, "Ctrl", "held while painting: erase"),
-            row(MASKS | RETOUCH, &[(Act::DeletePart, &[key(Key::Delete), key(Key::Backspace)])], "delete the chosen mask or stroke"),
+            row(MASKS | RETOUCH | LINES, &[(Act::DeletePart, &[key(Key::Delete), key(Key::Backspace)])], "delete the chosen mask, stroke or line"),
             note(MASKS, "Ctrl+C, Ctrl+V", "copy the masks, paste them on the selected frames"),
         ],
     },
@@ -467,7 +480,7 @@ mod tests {
     /// On each screen, a key does one thing.
     #[test]
     fn no_key_does_two_things() {
-        for at in (0..6).map(|b| 1 << b) {
+        for at in (0..7).map(|b| 1 << b) {
             let all: Vec<(Act, Press)> = rows().filter(|r| r.at & at != 0).flat_map(|r| r.acts).flat_map(|(a, p)| p.iter().map(|p| (*a, *p))).collect();
             for (k, (a, p)) in all.iter().enumerate() {
                 for (b, q) in &all[k + 1..] {
@@ -481,7 +494,7 @@ mod tests {
     /// A section's rows act where it says, and a tool's come first in it.
     #[test]
     fn the_help_starts_with_the_screen() {
-        for (now, title) in [(TABLE, "Light table"), (VIEW, "Frame view"), (CROP, "Crop and Negative view"), (MASKS, "Masks"), (RETOUCH, "Retouching"), (SCAN, "Scan screen")] {
+        for (now, title) in [(TABLE, "Light table"), (VIEW, "Frame view"), (CROP, "Crop and Negative view"), (LINES, "Perspective lines"), (MASKS, "Masks"), (RETOUCH, "Retouching"), (SCAN, "Scan screen")] {
             let all = help(now);
             assert_eq!((all[0].title, all.len()), (title, SECTIONS.len()));
         }

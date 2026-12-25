@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 //
-// The camera model (a rotation K R K^-1, kept centered at the same scale)
-// adapted from LightCraft (crates/pipeline/src/transform.rs), under the MIT
+// The camera model (a rotation K R K^-1, kept at the same scale) and the
+// correction by lines drawn adapted from LightCraft
+// (crates/pipeline/src/transform.rs, upright.rs), under the MIT
 // license, Copyright (c) 2026 ArtCraft Team and the LightCraft contributors.
 // The above copyright notice and this permission notice shall be included in
 // all copies or substantial portions of the Software; the software is
@@ -42,6 +43,13 @@ impl Homography {
         ((m[0] * x + m[1] * y + m[2]) / d, (m[3] * x + m[4] * y + m[5]) / d)
     }
 
+    /// Whether (`x`, `y`) is well in front of the camera, compared with
+    /// `of`: elsewhere it goes nowhere to be drawn.
+    pub fn ahead(&self, x: f64, y: f64, of: (f64, f64)) -> bool {
+        let d = |x: f64, y: f64| self.0[6] * x + self.0[7] * y + self.0[8];
+        d(x, y) > 0.05 * d(of.0, of.1)
+    }
+
     /// `o` first, then this one.
     pub fn after(&self, o: &Homography) -> Homography {
         let (a, b) = (&self.0, &o.0);
@@ -57,7 +65,7 @@ impl Homography {
     }
 
     /// The way back; those made here always have one.
-    fn inverse(&self) -> Homography {
+    pub fn inverse(&self) -> Homography {
         let m = &self.0;
         let minor = |a: usize, b: usize, c: usize, d: usize| m[a] * m[b] - m[c] * m[d];
         let c = [
@@ -138,76 +146,161 @@ impl Warp {
         Homography::scale(1.0 / k, k).after(&Homography([c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0])).after(&tilt)
     }
 
-    /// From the straightened picture back to the scan, in the units and from
-    /// the corner in which the scan's center is at `center` and half its long
-    /// edge is `half`.
-    pub fn back(&self, center: (f64, f64), half: f64) -> Homography {
-        let out = Homography::moved(center.0, center.1).after(&Homography::scale(half, half));
-        let into = Homography::scale(1.0 / half, 1.0 / half).after(&Homography::moved(-center.0, -center.1));
-        out.after(&self.forward().inverse()).after(&into)
+    /// From a scan of `size` (any unit) to the straightened picture, both
+    /// from the scan's corner: what is seen of it stays in the middle, a
+    /// tilt alone would push it past an edge.
+    pub fn onto(&self, size: (f64, f64)) -> Homography {
+        let half = size.0.max(size.1) / 2.0;
+        let mut f = self.forward();
+        if !self.is_turn() {
+            // The largest picture of the scan's proportions, in the middle.
+            let all = [-size.0 / 2.0 / half, -size.1 / 2.0 / half, size.0 / 2.0 / half, size.1 / 2.0 / half];
+            let (_, at) = largest(&f.inverse().0, all, all, None);
+            f = Homography::moved(-at.0, -at.1).after(&f);
+        }
+        let out = Homography::moved(size.0 / 2.0, size.1 / 2.0).after(&Homography::scale(half, half));
+        let into = Homography::scale(1.0 / half, 1.0 / half).after(&Homography::moved(-size.0 / 2.0, -size.1 / 2.0));
+        out.after(&f).after(&into)
     }
 
-    /// How much a rectangle of the straightened picture, `rect` (left, top,
-    /// right, bottom), must be scaled about its center (1 at most) so that it
-    /// shows nothing outside of `region` (the same, on the scan), whose
-    /// center and half long edge are `center` and `half`. 0 when its center
-    /// already does.
+    /// The way back from [`Warp::onto`].
+    pub fn back(&self, size: (f64, f64)) -> Homography {
+        self.onto(size).inverse()
+    }
+
+    /// `rect` (left, top, right, bottom) of the straightened scan of `size`,
+    /// smaller, its proportions kept, until it shows nothing outside of
+    /// `region` (the same, on the scan as it was). About its center; or,
+    /// `free` and the perspective changed, moved too, as little as gives the
+    /// largest one, within the scan's size. Nothing is left of it (a point)
+    /// when what it is about is already outside.
     ///
-    /// Straight lines stay straight: its four corners within are enough. A
-    /// corner within is so for each side a line in the scale, whatever the
-    /// perspective: no search.
-    pub fn fit_scale(&self, rect: [f64; 4], region: [f64; 4], center: (f64, f64), half: f64) -> f64 {
-        if self.is_turn() {
-            return crate::crop::turned_fit_scale(rect, region, center, self.degrees);
-        }
-        let m = self.back(center, half).0;
-        let (mx, my) = ((rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0);
-        let (hx, hy) = ((rect[2] - rect[0]) / 2.0, (rect[3] - rect[1]) / 2.0);
-        let mut k: f64 = 1.0;
-        for (ux, uy) in [(-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy)] {
-            // Each at 0 or more, `at` + k `by`, with the divisor's sign known:
-            // the two sides of a region hold it above 0.
-            for (i, lo, hi) in [(0, region[0], region[2]), (3, region[1], region[3])] {
-                let side = |of: f64, sign: f64| {
-                    let c = |j: usize| sign * (m[i + j] - of * m[6 + j]);
-                    (c(0) * mx + c(1) * my + c(2), c(0) * ux + c(1) * uy)
-                };
-                for (at, by) in [side(lo, 1.0), side(hi, -1.0)] {
-                    if at < 0.0 {
-                        return 0.0;
-                    }
-                    if by < 0.0 {
-                        k = k.min(at / -by);
-                    }
-                }
+    /// Straight lines stay straight: its four corners within are enough.
+    pub fn fitted(&self, rect: [f64; 4], region: [f64; 4], size: (f64, f64), free: bool) -> [f64; 4] {
+        let center = ((rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0);
+        let half = ((rect[2] - rect[0]) / 2.0, (rect[3] - rect[1]) / 2.0);
+        let (k, at) = if self.is_turn() {
+            (crate::crop::turned_fit_scale(rect, region, (size.0 / 2.0, size.1 / 2.0), self.degrees), center)
+        } else {
+            let m = self.back(size).0;
+            match free {
+                true => largest(&m, rect, region, Some(size)),
+                false => (about(&m, center, half, region), center),
             }
-        }
-        k.clamp(0.0, 1.0)
+        };
+        [at.0 - k * half.0, at.1 - k * half.1, at.0 + k * half.0, at.1 + k * half.1]
     }
 }
 
-/// `r`, a rectangle of the scan (`w` x `h`) straightened by `warp`, shrunk
-/// about its center, its proportions kept, until it shows nothing outside of
-/// `region` (on the scan as it was).
-pub fn fit(r: Rect, region: Rect, w: usize, h: usize, warp: &Warp) -> Rect {
+/// What holds the corners of a rectangle centered on (x, y), of half size k
+/// times `half`, within `region` once taken back by `m`: each
+/// `[a, b, c, d]`, a x + b y + c k + d at 0 or more. The divisor's sign is
+/// known (two sides of a region hold it above 0), so these are flat: no
+/// search in what follows.
+fn sides(m: &[f64; 9], half: (f64, f64), region: [f64; 4]) -> [[f64; 4]; 16] {
+    let corners = [(-half.0, -half.1), (half.0, -half.1), half, (-half.0, half.1)];
+    std::array::from_fn(|n| {
+        let (ux, uy) = corners[n / 4];
+        let side = n % 4;
+        let (row, sign) = (side % 2 * 3, if side < 2 { 1.0 } else { -1.0 });
+        let [a, b, d] = std::array::from_fn(|j| sign * (m[row + j] - region[side] * m[6 + j]));
+        [a, b, a * ux + b * uy, d]
+    })
+}
+
+/// How large a rectangle centered on `at` may be (1 at most).
+fn about(m: &[f64; 9], at: (f64, f64), half: (f64, f64), region: [f64; 4]) -> f64 {
+    let mut k: f64 = 1.0;
+    for [a, b, c, d] in sides(m, half, region) {
+        let room = a * at.0 + b * at.1 + d;
+        if room < 0.0 {
+            return 0.0;
+        }
+        if c < 0.0 {
+            k = k.min(room / -c);
+        }
+    }
+    k.clamp(0.0, 1.0)
+}
+
+/// The largest rectangle of `rect`'s proportions, no larger, within `region`
+/// (and within `size`, if given), and its center: the nearest to `rect`'s, on
+/// the way to the middle of all those that are as large.
+fn largest(m: &[f64; 9], rect: [f64; 4], region: [f64; 4], size: Option<(f64, f64)>) -> (f64, (f64, f64)) {
+    let center = ((rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0);
+    let half = ((rect[2] - rect[0]) / 2.0, (rect[3] - rect[1]) / 2.0);
+    let mut all = sides(m, half, region).to_vec();
+    if let Some((w, h)) = size {
+        all.extend([[1.0, 0.0, -half.0, 0.0], [0.0, 1.0, -half.1, 0.0], [-1.0, 0.0, -half.0, w], [0.0, -1.0, -half.1, h]]);
+    }
+    // As long as each other, for one tolerance; counted from the center.
+    for c in &mut all {
+        c[3] += c[0] * center.0 + c[1] * center.1;
+        let long = c[0].hypot(c[1]).max(1e-300);
+        *c = c.map(|v| v / long);
+    }
+    all.push([0.0, 0.0, -1.0, 1.0]);
+    let slack = 1e-9 * (half.0 + half.1).max(1e-9);
+    let ok = |x: f64, y: f64, k: f64| all.iter().all(|c| c[0] * x + c[1] * y + c[2] * k + c[3] >= -slack);
+    // The largest is at a corner of what they enclose, where three meet.
+    let (mut best, mut x, mut y) = (0.0, (0.0, 0.0), (0.0, 0.0));
+    for (i, a) in all.iter().enumerate() {
+        for (j, b) in all[..i].iter().enumerate() {
+            let n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+            for c in &all[..j] {
+                let det = n[0] * c[0] + n[1] * c[1] + n[2] * c[2];
+                if det.abs() < 1e-12 {
+                    continue;
+                }
+                let (p, q) = ([b[1] * c[2] - b[2] * c[1], b[2] * c[0] - b[0] * c[2], b[0] * c[1] - b[1] * c[0]], [c[1] * a[2] - c[2] * a[1], c[2] * a[0] - c[0] * a[2], c[0] * a[1] - c[1] * a[0]]);
+                let v: [f64; 3] = std::array::from_fn(|t| -(a[3] * p[t] + b[3] * q[t] + c[3] * n[t]) / det);
+                if v[2] < best - 1e-9 || !ok(v[0], v[1], v[2]) {
+                    continue;
+                }
+                if v[2] > best + 1e-9 {
+                    (best, x, y) = (v[2], (v[0], v[0]), (v[1], v[1]));
+                } else {
+                    (x, y) = ((x.0.min(v[0]), x.1.max(v[0])), (y.0.min(v[1]), y.1.max(v[1])));
+                }
+            }
+        }
+    }
+    let to = ((x.0 + x.1) / 2.0, (y.0 + y.1) / 2.0);
+    // From the center there: how far along until all hold.
+    let mut t: f64 = 0.0;
+    for c in &all {
+        let (from, by) = (c[2] * best + c[3], c[0] * to.0 + c[1] * to.1);
+        if from < -slack && by > 0.0 {
+            t = t.max(-from / by);
+        }
+    }
+    let t = t.min(1.0);
+    (best.clamp(0.0, 1.0), (center.0 + t * to.0, center.1 + t * to.1))
+}
+
+/// `r`, a rectangle of the scan (`w` x `h`) straightened by `warp`, made
+/// smaller until it shows nothing outside of `region` (on the scan as it
+/// was): about its center, or `free` to move ([`Warp::fitted`]).
+pub fn fit(r: Rect, region: Rect, w: usize, h: usize, warp: &Warp, free: bool) -> Rect {
     if warp.is_turn() {
         return crate::crop::fit_turned(r, region, w, h, warp.degrees);
     }
     if r.width == 0 || r.height == 0 {
         return r;
     }
-    let edges = |q: Rect| [q.x as f64, q.y as f64, (q.x + q.width) as f64 - 1.0, (q.y + q.height) as f64 - 1.0];
-    let (center, half) = pixels(w, h);
-    let k = warp.fit_scale(edges(r), edges(region), center, half);
-    let width = ((r.width as f64 - 1.0) * k).floor() as usize + 1;
-    let height = ((r.height as f64 - 1.0) * k).floor() as usize + 1;
-    Rect { x: r.x + (r.width - width) / 2, y: r.y + (r.height - height) / 2, width, height }
+    // By the pixels' centers.
+    let edges = |q: Rect| [q.x as f64 + 0.5, q.y as f64 + 0.5, (q.x + q.width) as f64 - 0.5, (q.y + q.height) as f64 - 0.5];
+    let [x0, y0, x1, y1] = warp.fitted(edges(r), edges(region), (w as f64, h as f64), free);
+    let long = |a: f64, b: f64, n: usize| ((b - a + 1e-6).floor() as usize + 1).min(n);
+    let (width, height) = (long(x0, x1, r.width), long(y0, y1, r.height));
+    let place = |a: f64, b: f64, n: usize, size: usize| (((a + b) / 2.0 - n as f64 / 2.0).round().max(0.0) as usize).min(size - n);
+    Rect { x: place(x0, x1, width, w), y: place(y0, y1, height, h), width, height }
 }
 
-/// The center of a scan of `w` x `h` pixels, by their numbers, and half its
-/// long edge.
-fn pixels(w: usize, h: usize) -> ((f64, f64), f64) {
-    (((w as f64 - 1.0) / 2.0, (h as f64 - 1.0) / 2.0), w.max(h) as f64 / 2.0)
+/// From the pixels, by their numbers, of a scan of `w` x `h` straightened by
+/// `warp` back to the scan's.
+fn pixels_back(w: usize, h: usize, warp: &Warp) -> [f64; 9] {
+    Homography::moved(-0.5, -0.5).after(&warp.back((w as f64, h as f64))).after(&Homography::moved(0.5, 0.5)).0
 }
 
 /// The rectangle `r` of the scan's `planes` (`w` x `h`) straightened by
@@ -227,8 +320,7 @@ fn cut_at(level: simd::Level, planes: &[Vec<f32>], w: usize, h: usize, r: Rect, 
     if r.width == 0 || r.height == 0 || w == 0 || h == 0 {
         return out;
     }
-    let (center, half) = pixels(w, h);
-    let m = warp.back(center, half).0;
+    let m = pixels_back(w, h, warp);
     // The planes together, as they are read at the same places; by squares, as
     // a row of a picture turned crosses many rows of the scan.
     let mut bands: Vec<Vec<&mut [f32]>> = (0..r.height.div_ceil(BLOCK)).map(|_| Vec::with_capacity(planes.len())).collect();
@@ -237,10 +329,10 @@ fn cut_at(level: simd::Level, planes: &[Vec<f32>], w: usize, h: usize, r: Rect, 
     }
     bands.par_iter_mut().enumerate().for_each_init(Block::new, |b, (k, band)| {
         let y0 = k * BLOCK;
-        let lines: Vec<(Line, (usize, usize))> = (y0..(y0 + BLOCK).min(r.height))
+        let lines: Vec<(Row, (usize, usize))> = (y0..(y0 + BLOCK).min(r.height))
             .map(|j| {
                 let y = (r.y + j) as f64;
-                let line = Line { at: [m[1] * y + m[2], m[4] * y + m[5], m[7] * y + m[8]], step: [m[0], m[3], m[6]] };
+                let line = Row { at: [m[1] * y + m[2], m[4] * y + m[5], m[7] * y + m[8]], step: [m[0], m[3], m[6]] };
                 let inside = line.inside(r.x, r.width, w, h);
                 (line, inside)
             })
@@ -270,17 +362,196 @@ fn cut_at(level: simd::Level, planes: &[Vec<f32>], w: usize, h: usize, r: Rect, 
     out
 }
 
+/// Most lines drawn on a picture.
+pub const MAX_LINES: usize = 4;
+
+/// A line drawn along what should be upright or level: its ends, mm on the
+/// scan (straightened by `--deskew`, not by a [`Warp`]).
+pub type Line = ((f64, f64), (f64, f64));
+
+/// Lines as [`lines_text`] writes them: `x,y,x,y;…`.
+pub fn parse_lines(s: &str) -> Result<Vec<Line>, String> {
+    let lines: Vec<Line> = s
+        .split(';')
+        .filter(|l| !l.trim().is_empty())
+        .take(MAX_LINES + 1)
+        .map(|l| match crate::zone::places(l)?[..] {
+            [a, b, c, d] => Ok(((a, b), (c, d))),
+            _ => Err("a line is x,y,x,y in mm".to_string()),
+        })
+        .collect::<Result<_, String>>()?;
+    if lines.len() > MAX_LINES { Err(format!("at most {MAX_LINES} lines")) } else { Ok(lines) }
+}
+
+pub fn lines_text(lines: &[Line]) -> String {
+    let mm = crate::zone::mm;
+    lines.iter().map(|(a, b)| format!("{},{},{},{}", mm(a.0), mm(a.1), mm(b.0), mm(b.1))).collect::<Vec<_>>().join(";")
+}
+
+/// The tilt and the turn that make `lines`, on a scan of `size` (mm),
+/// upright or level, each as it is nearer to: two of a kind are made
+/// parallel, one alone is only turned; with two of each, the focal length
+/// they tell. `Err`: more than is corrected ([`MAX_TILT`]), or no line.
+pub fn of_lines(lines: &[Line], size: (f64, f64)) -> Result<Warp, TooStrong> {
+    let half = size.0.max(size.1) / 2.0;
+    let on = |p: (f64, f64)| [(p.0 - size.0 / 2.0) / half, (p.1 - size.1 / 2.0) / half, 1.0];
+    // Each as the plane through the camera, its length as its weight.
+    let (mut upright, mut level) = (Vec::new(), Vec::new());
+    for (a, b) in lines.iter().take(MAX_LINES) {
+        let (a, b) = (on(*a), on(*b));
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        if dx.hypot(dy) < 1e-6 {
+            continue;
+        }
+        if dx.abs() <= dy.abs() { upright.push((a, b)) } else { level.push((a, b)) }
+    }
+    let point = |of: &[([f64; 3], [f64; 3])]| (of.len() >= 2).then(|| meeting(of));
+    let (v, h) = (point(&upright), point(&level));
+    let focal = v.zip(h).and_then(|(v, h)| focal_of(v, h));
+    let f = focal.unwrap_or(FOCAL) / 18.0;
+    // A direction of the scene, of a meeting point; a line's plane.
+    let way = |p: [f64; 3]| unit([p[0] / f, p[1] / f, p[2]]);
+    let plane = |(a, b): ([f64; 3], [f64; 3])| unit(cross(way(a), way(b)));
+    // The rows of the rotation: where the scene's axes are, across and down.
+    let rows = match (v, h) {
+        (None, None) => {
+            // Turned alone, by the level lines first.
+            let (a, b) = *level.first().or(upright.first()).ok_or(TooStrong)?;
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let lean = if level.is_empty() { -dx.atan2(dy) } else { dy.atan2(dx) }.to_degrees();
+            let degrees = -(lean - 180.0 * (lean / 180.0).round());
+            return Ok(Warp::from(degrees)).and_then(within);
+        }
+        (Some(v), h) => {
+            let down = towards(way(v), 1);
+            let across = match (h, level.first()) {
+                (Some(h), _) => way(h),
+                // One level line: along its plane and at right angles.
+                (None, Some(l)) => cross(plane(*l), down),
+                // As little turned as can be.
+                (None, None) => least_turned(down, 1),
+            };
+            [towards(square(across, down), 0), down]
+        }
+        (None, Some(h)) => {
+            let across = towards(way(h), 0);
+            let down = upright.first().map_or_else(|| least_turned(across, 0), |l| cross(plane(*l), across));
+            [across, towards(square(down, across), 1)]
+        }
+    };
+    let [x, y] = rows;
+    let z = cross(x, y);
+    // As the turn after the tilts, across then upright: `Warp::forward`.
+    let horizontal = (-z[0]).clamp(-1.0, 1.0).asin().to_degrees();
+    let vertical = z[1].atan2(z[2]).to_degrees();
+    let degrees = y[0].atan2(x[0]).to_degrees();
+    let warp = Warp { degrees, tilt: Some(Tilt { vertical, horizontal, focal: focal.unwrap_or(FOCAL) }), stretch: 0.0 };
+    within(warp)
+}
+
+/// The lines ask for more than is corrected.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TooStrong;
+
+fn within(w: Warp) -> Result<Warp, TooStrong> {
+    let ok = [w.degrees, w.tilt.map_or(0.0, |t| t.vertical), w.tilt.map_or(0.0, |t| t.horizontal)].iter().all(|v| v.abs() <= MAX_TILT);
+    if ok { Ok(w) } else { Err(TooStrong) }
+}
+
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn unit(a: [f64; 3]) -> [f64; 3] {
+    let n = dot(a, a).sqrt().max(1e-300);
+    a.map(|v| v / n)
+}
+
+/// `a` or its opposite: the one that goes along axis `i`.
+fn towards(a: [f64; 3], i: usize) -> [f64; 3] {
+    if a[i] < 0.0 { a.map(|v| -v) } else { a }
+}
+
+/// `a` made at right angles to `b`.
+fn square(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    let k = dot(a, b);
+    unit(std::array::from_fn(|i| a[i] - k * b[i]))
+}
+
+/// The other axis of the picture once the shortest rotation has brought
+/// `to` onto axis `i` (0 or 1).
+fn least_turned(to: [f64; 3], i: usize) -> [f64; 3] {
+    let o = 1 - i;
+    // Its row of the rotation between two directions.
+    let k = to[o] / (1.0 + to[i]);
+    let mut r = [0.0; 3];
+    r[o] = 1.0 - k * to[o];
+    r[i] = -to[o];
+    r[2] = -k * to[2];
+    r
+}
+
+/// Where `lines` meet, at best, those longer counting more: the direction
+/// nearest to all their planes, the least eigenvector (by Jacobi's
+/// rotations) of the sum of their squares.
+fn meeting(lines: &[([f64; 3], [f64; 3])]) -> [f64; 3] {
+    let mut a = [[0f64; 3]; 3];
+    for (p, q) in lines {
+        let l = cross(*p, *q);
+        // Its length on the picture, twice: once in it, once left out.
+        let long = l[0].hypot(l[1]).max(1e-300);
+        for (i, row) in a.iter_mut().enumerate() {
+            for (j, v) in row.iter_mut().enumerate() {
+                *v += l[i] * l[j] / long;
+            }
+        }
+    }
+    let mut v = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    for turn in 0..60 {
+        let (p, q) = [(0, 1), (0, 2), (1, 2)][turn % 3];
+        if a[p][q].abs() < 1e-18 {
+            continue;
+        }
+        let theta = (a[q][q] - a[p][p]) / (2.0 * a[p][q]);
+        let t = if theta < 0.0 { -1.0 } else { 1.0 } / (theta.abs() + (theta * theta + 1.0).sqrt());
+        let c = 1.0 / (t * t + 1.0).sqrt();
+        let s = t * c;
+        for row in a.iter_mut() {
+            (row[p], row[q]) = (c * row[p] - s * row[q], s * row[p] + c * row[q]);
+        }
+        for k in 0..3 {
+            (a[p][k], a[q][k]) = (c * a[p][k] - s * a[q][k], s * a[p][k] + c * a[q][k]);
+        }
+        for row in v.iter_mut() {
+            (row[p], row[q]) = (c * row[p] - s * row[q], s * row[p] + c * row[q]);
+        }
+    }
+    let i = (0..3).min_by(|&i, &j| a[i][i].total_cmp(&a[j][j])).unwrap_or(0);
+    [v[0][i], v[1][i], v[2][i]]
+}
+
+/// The focal length, mm for 36, for which two meeting points are at right
+/// angles; none from lines nearly parallel, or if it is no lens's.
+fn focal_of(v: [f64; 3], h: [f64; 3]) -> Option<f64> {
+    let f2 = -(v[0] * h[0] + v[1] * h[1]) / (v[2] * h[2]);
+    Some(f2.sqrt() * 18.0).filter(|f| FOCALS.contains(f))
+}
+
 /// Pixels worked out together, and the side of the squares.
 const BLOCK: usize = 64;
 
 /// A row of the straightened picture on the scan: at column x, (`at` + x
 /// `step`), the third dividing the others.
-struct Line {
+struct Row {
     at: [f64; 3],
     step: [f64; 3],
 }
 
-impl Line {
+impl Row {
     /// The columns, from `x0` on and of `n`, whose 16 pixels are all in the
     /// scan: one run, as a straight line enters and leaves a rectangle once.
     fn inside(&self, x0: usize, n: usize, w: usize, h: usize) -> (usize, usize) {
@@ -432,7 +703,7 @@ mod tests {
     /// A turn alone is what `cut_turned` does of it.
     #[test]
     fn a_turn_goes_the_same_way() {
-        let b = Warp::from(10.0).back((50.0, 30.0), 50.0);
+        let b = Warp::from(10.0).back((100.0, 60.0));
         let (s, c) = 10f64.to_radians().sin_cos();
         let (x, y) = b.apply(70.0, 35.0);
         assert!((x - (50.0 + c * 20.0 + s * 5.0)).abs() < 1e-9 && (y - (30.0 - s * 20.0 + c * 5.0)).abs() < 1e-9);
@@ -463,20 +734,100 @@ mod tests {
         let (w, h) = (301, 201);
         for warp in [tilt(20.0, 0.0), tilt(-14.0, 25.0), tilt(45.0, 45.0), Warp { degrees: 30.0, stretch: 100.0, ..tilt(10.0, -5.0) }, Warp { stretch: -50.0, ..Warp::default() }, Warp { tilt: Some(Tilt { vertical: 45.0, horizontal: -45.0, focal: 12.0 }), ..Warp::default() }] {
             for region in [whole(w, h), Rect { x: 20, y: 15, width: 250, height: 170 }] {
-                let r = fit(region, region, w, h, &warp);
-                assert!(r.width > 3 && r.height > 3, "{warp:?}: {r:?}");
-                let (center, half) = pixels(w, h);
-                let b = warp.back(center, half);
-                for (x, y) in [(r.x, r.y), (r.x + r.width - 1, r.y), (r.x, r.y + r.height - 1), (r.x + r.width - 1, r.y + r.height - 1)] {
-                    assert!(b.0[6] * x as f64 + b.0[7] * y as f64 + b.0[8] > 0.0);
-                    let (sx, sy) = b.apply(x as f64, y as f64);
-                    assert!(sx >= region.x as f64 - 0.51 && sx <= (region.x + region.width) as f64 - 0.49, "{warp:?}: {sx}");
-                    assert!(sy >= region.y as f64 - 0.51 && sy <= (region.y + region.height) as f64 - 0.49, "{warp:?}: {sy}");
-                }
+                let sizes = [false, true].map(|free| {
+                    let r = fit(region, region, w, h, &warp, free);
+                    assert!(r.width > 3 && r.height > 3 && r.x + r.width <= w && r.y + r.height <= h, "{warp:?}: {r:?}");
+                    let b = Homography(pixels_back(w, h, &warp));
+                    for (x, y) in [(r.x, r.y), (r.x + r.width - 1, r.y), (r.x, r.y + r.height - 1), (r.x + r.width - 1, r.y + r.height - 1)] {
+                        assert!(b.0[6] * x as f64 + b.0[7] * y as f64 + b.0[8] > 0.0);
+                        let (sx, sy) = b.apply(x as f64, y as f64);
+                        // To the pixel of the picture, larger where it is made smaller.
+                        let (nx, ny) = b.apply(x as f64 + 1.0, y as f64 + 1.0);
+                        let off = 1.0 + (nx - sx).abs().max((ny - sy).abs());
+                        assert!(sx >= region.x as f64 - off && sx <= (region.x + region.width) as f64 - 1.0 + off, "{warp:?}: {sx}");
+                        assert!(sy >= region.y as f64 - off && sy <= (region.y + region.height) as f64 - 1.0 + off, "{warp:?}: {sy}");
+                    }
+                    r.width
+                });
+                assert!(sizes[1] + 1 >= sizes[0], "{warp:?}: {sizes:?}");
             }
         }
         // Its center outside: nothing of it is left.
-        assert_eq!(tilt(5.0, 0.0).fit_scale([0.0, 0.0, 10.0, 10.0], [50.0, 50.0, 90.0, 90.0], (50.0, 50.0), 50.0), 0.0);
+        let r = tilt(5.0, 0.0).fitted([0.0, 0.0, 10.0, 10.0], [50.0, 50.0, 90.0, 90.0], (100.0, 100.0), false);
+        assert_eq!((r[0], r[1]), (r[2], r[3]));
+    }
+
+    /// A tilt keeps most of the picture: in the middle, and moved only when
+    /// that makes it larger.
+    #[test]
+    fn the_largest_picture_is_kept() {
+        let size = (200.0, 200.0);
+        let all = [0.0, 0.0, 200.0, 200.0];
+        let [x0, y0, x1, y1] = tilt(14.0, 0.0).fitted(all, all, size, true);
+        assert!(x1 - x0 > 165.0 && ((x0 + x1) / 2.0 - 100.0).abs() < 1e-6 && ((y0 + y1) / 2.0 - 100.0).abs() < 1e-6, "{x0} {y0} {x1} {y1}");
+        // A picture that fits as it is does not move.
+        let small = [60.0, 70.0, 130.0, 120.0];
+        assert_eq!(tilt(5.0, 3.0).fitted(small, all, size, true), small);
+        // Near an edge, it goes towards what is seen rather than shrink.
+        let near = [0.0, 150.0, 60.0, 200.0];
+        let [a, b, c, d] = tilt(14.0, 0.0).fitted(near, all, size, true);
+        let kept = tilt(14.0, 0.0).fitted(near, all, size, false);
+        assert!((c - a - 60.0).abs() < 1e-6 && (d - b - 50.0).abs() < 1e-6 && kept[2] - kept[0] < 59.0, "{a} {b} {c} {d}, {kept:?}");
+    }
+
+    /// Lines of a scene seen by a camera pointed anywhere, drawn along: the
+    /// scene seen level again, and its focal length with two of each.
+    #[test]
+    fn lines_drawn_are_put_right() {
+        let size = (36.0, 24.0);
+        for (want, focal) in [(Warp { degrees: 3.0, tilt: Some(Tilt { vertical: 14.0, horizontal: -9.0, focal: 35.0 }), stretch: 0.0 }, 35.0), (Warp { degrees: -6.0, tilt: Some(Tilt { vertical: -11.0, horizontal: 20.0, focal: 27.0 }), stretch: 0.0 }, 27.0)] {
+            let back = want.back(size);
+            let line = |a: (f64, f64), b: (f64, f64)| (back.apply(a.0, a.1), back.apply(b.0, b.1));
+            let upright = [line((9.0, 6.0), (9.0, 17.0)), line((27.0, 18.0), (27.0, 7.0))];
+            let level = [line((9.0, 6.0), (26.0, 6.0)), line((27.0, 18.0), (10.0, 18.0))];
+            let straight = |w: &Warp, l: &Line, up: bool| {
+                let f = w.onto(size);
+                let (a, b) = (f.apply(l.0.0, l.0.1), f.apply(l.1.0, l.1.1));
+                let off = if up { a.0 - b.0 } else { a.1 - b.1 };
+                off.abs() < 1e-6
+            };
+            // All four: the camera itself.
+            let got = of_lines(&[upright[0], level[0], upright[1], level[1]], size).unwrap();
+            let t = got.tilt.unwrap();
+            let w = want.tilt.unwrap();
+            assert!((got.degrees - want.degrees).abs() < 1e-6 && (t.vertical - w.vertical).abs() < 1e-6 && (t.horizontal - w.horizontal).abs() < 1e-6 && (t.focal - focal).abs() < 1e-6, "{got:?}");
+            // Two of a kind, with one of the other or without.
+            for (lines, ups) in [(vec![upright[0], upright[1]], 2), (vec![upright[0], upright[1], level[1]], 2), (vec![level[0], level[1]], 0), (vec![upright[1], level[0], level[1]], 1)] {
+                let got = of_lines(&lines, size).unwrap();
+                for (k, l) in lines.iter().enumerate() {
+                    assert!(straight(&got, l, k < ups), "{lines:?}: {got:?}");
+                }
+            }
+            // One: turned alone.
+            for (l, up) in [(upright[0], true), (level[1], false)] {
+                let got = of_lines(&[l], size).unwrap();
+                assert!(got.is_turn() && straight(&got, &l, up), "{got:?}");
+            }
+        }
+        // Lines already right: nothing to do.
+        let w = of_lines(&[((5.0, 2.0), (5.0, 20.0)), ((30.0, 2.0), (30.0, 20.0))], size).unwrap();
+        assert!(w.degrees.abs() < 1e-9 && w.tilt.unwrap().vertical.abs() < 1e-9 && w.tilt.unwrap().horizontal.abs() < 1e-9);
+        assert_eq!(of_lines(&[], size), Err(TooStrong));
+        assert_eq!(of_lines(&[((3.0, 3.0), (3.0, 3.0))], size), Err(TooStrong));
+        // Meeting in the picture: no camera saw them upright.
+        assert_eq!(of_lines(&[((12.0, 20.0), (17.5, 8.0)), ((24.0, 20.0), (18.5, 8.0))], size), Err(TooStrong));
+    }
+
+    #[test]
+    fn lines_read_and_written_back() {
+        let s = "1.25,2,3,-4.5;5,6,7,8";
+        let l = parse_lines(s).unwrap();
+        assert_eq!(l, [((1.25, 2.0), (3.0, -4.5)), ((5.0, 6.0), (7.0, 8.0))]);
+        assert_eq!(lines_text(&l), s);
+        assert_eq!(parse_lines(""), Ok(Vec::new()));
+        for wrong in ["1,2,3", "1,2,3,x", "1,2,3,nan", "1,2,3,1e30", "1,1,1,1;1,1,1,1;1,1,1,1;1,1,1,1;1,1,1,1"] {
+            assert!(parse_lines(wrong).is_err(), "{wrong}");
+        }
     }
 
     /// Each pixel is what the scan has at its place: a smooth picture is read
@@ -489,8 +840,7 @@ mod tests {
         let warp = Warp { degrees: 3.0, stretch: 10.0, ..tilt(12.0, -8.0) };
         let r = Rect { x: 11, y: 7, width: 200, height: 140 };
         let out = cut(&[p.clone(), p.iter().map(|v| v * 2.0).collect()], w, h, r, &warp);
-        let (center, half) = pixels(w, h);
-        let b = warp.back(center, half);
+        let b = Homography(pixels_back(w, h, &warp));
         for y in 0..r.height {
             for x in 0..r.width {
                 let (sx, sy) = b.apply((r.x + x) as f64, (r.y + y) as f64);
@@ -535,11 +885,10 @@ mod tests {
     #[test]
     fn the_inside_is_one_run() {
         let (w, h) = (120, 90);
-        let (center, half) = pixels(w, h);
         for warp in [tilt(20.0, 10.0), Warp { degrees: 40.0, ..tilt(-5.0, 3.0) }, Warp { stretch: 50.0, ..Warp::default() }] {
-            let m = warp.back(center, half).0;
+            let m = pixels_back(w, h, &warp);
             for y in 0..h {
-                let line = Line { at: [m[1] * y as f64 + m[2], m[4] * y as f64 + m[5], m[7] * y as f64 + m[8]], step: [m[0], m[3], m[6]] };
+                let line = Row { at: [m[1] * y as f64 + m[2], m[4] * y as f64 + m[5], m[7] * y as f64 + m[8]], step: [m[0], m[3], m[6]] };
                 let (from, to) = line.inside(0, w, w, h);
                 let ok = |x: usize| {
                     let (sx, sy) = Homography(m).apply(x as f64, y as f64);
@@ -554,7 +903,7 @@ mod tests {
     #[test]
     fn nothing_from_nothing() {
         assert_eq!(cut(&[Vec::new()], 0, 0, whole(0, 0), &tilt(5.0, 0.0)), vec![Vec::<f32>::new()]);
-        assert_eq!(fit(whole(0, 0), whole(0, 0), 0, 0, &tilt(5.0, 0.0)), whole(0, 0));
+        assert_eq!(fit(whole(0, 0), whole(0, 0), 0, 0, &tilt(5.0, 0.0), true), whole(0, 0));
         // A scan smaller than the bicubic: its edges, repeated.
         let out = cut(&[vec![0.25; 4]], 2, 2, whole(2, 2), &tilt(5.0, 0.0));
         assert_eq!(out, vec![vec![0.25; 4]]);

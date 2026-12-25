@@ -183,7 +183,7 @@ pub fn warp_of(a: &ConvertArgs) -> Warp {
 /// Where the picture is cut, in the pixels of a scan of `size` at `dpi`
 /// straightened by [`warp_of`]: set by hand (`--picture`), else
 /// `auto` (the roll's placement), else the whole scan; cut to `--ratio`;
-/// then, straightened, shrunk until no corner shows what is outside it (the
+/// then, straightened (and moved, unless set by hand), shrunk until no corner shows what is outside it (the
 /// scan for a picture set by hand or the whole scan, the placed picture
 /// for `auto`). `None`: the whole scan as it is.
 pub fn cut_rect(a: &ConvertArgs, (w, h): (usize, usize), dpi: f64, auto: Option<plenka_filmscan::frames::Rect>) -> Option<plenka_filmscan::frames::Rect> {
@@ -195,7 +195,7 @@ pub fn cut_rect(a: &ConvertArgs, (w, h): (usize, usize), dpi: f64, auto: Option<
     }
     let whole = plenka_filmscan::frames::Rect { x: 0, y: 0, width: w, height: h };
     let region = if manual.is_some() { whole } else { found.unwrap_or(whole) };
-    Some(plenka_filmscan::perspective::fit(framed(found.unwrap_or(whole), a), region, w, h, &warp))
+    Some(plenka_filmscan::perspective::fit(framed(found.unwrap_or(whole), a), region, w, h, &warp, manual.is_none()))
 }
 
 /// `r` cut to `--ratio` about its center.
@@ -320,8 +320,7 @@ impl Proxy {
         let cx = (r.x as f64 + at.0.clamp(0.0, 1.0) as f64 * r.width as f64) * k;
         let cy = (r.y as f64 + at.1.clamp(0.0, 1.0) as f64 * r.height as f64) * k;
         // Back from the straightened scan.
-        let center = (self.width as f64 / 2.0, self.height as f64 / 2.0);
-        let (cx, cy) = warp.into().back(center, center.0.max(center.1)).apply(cx, cy);
+        let (cx, cy) = warp.into().back((self.width as f64, self.height as f64)).apply(cx, cy);
         let half = (mm / 25.4 * self.resolution as f64 * k / 2.0).max(0.5);
         let span = |c: f64, n: usize| {
             let a = ((c - half).floor().max(0.0) as usize).min(n - 1);

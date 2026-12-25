@@ -14,11 +14,12 @@ use crate::i18n::tr;
 use crate::keymap::{hint, Act};
 use crate::work::Which;
 use eframe::egui;
+use plenka_roll::settings_file::PERSPECTIVE_LINES;
 use std::collections::BTreeSet;
 
 /// A frame's own settings that a change never gives to the others selected:
 /// where its picture is, its masks, its retouching.
-pub(super) const ALONE: &[&str] = &["picture", "angle", "perspective", "stretch", "zone", "retouch"];
+pub(super) const ALONE: &[&str] = &["picture", "angle", "perspective", "stretch", PERSPECTIVE_LINES, "zone", "retouch"];
 
 /// What a click on a frame does to the selection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

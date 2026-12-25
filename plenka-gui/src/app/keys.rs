@@ -94,7 +94,7 @@ impl App {
         } else if !self.view.open {
             place::TABLE
         } else if self.view.cropping || self.view.look.scan {
-            place::CROP
+            if self.view.crop.lines { place::LINES } else { place::CROP }
         } else if self.masking() {
             place::MASKS
         } else if self.retouching() {

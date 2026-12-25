@@ -8,6 +8,7 @@ use crate::icons::{self, Icon};
 use crate::look::{self, over};
 use crate::i18n::tr;
 use crate::keymap::{hint, keys_of, Act};
+use super::crop::Bend;
 use super::selection::Click;
 use super::{App, Target};
 use crate::rects::{canvas, zoom_label, Zoom};
@@ -262,10 +263,10 @@ const SPLIT_GRAB: f32 = 8.0;
 /// on `center`: the smallest of its levels still as fine as the screen.
 /// Draw `d` centered on `center`, turned to `to` (the orientation of what
 /// it is compared with) if it is not.
-/// `turn`: radians clockwise, about `center`.
-fn paint_detail(painter: &egui::Painter, d: &DetailView, to: work::Orient, center: egui::Pos2, scale: f32, ppp: f32, turn: f32) {
+/// `bend`: how the crop tool straightens it.
+fn paint_detail(painter: &egui::Painter, d: &DetailView, to: work::Orient, center: egui::Pos2, scale: f32, ppp: f32, bend: Option<&Bend>) {
     if let Some(under) = &d.under {
-        paint_detail(painter, under, to, center, scale, ppp, turn);
+        paint_detail(painter, under, to, center, scale, ppp, bend);
     }
     let half = d.span.full * scale / 2.0;
     // Points per pixel of its own, across and down.
@@ -278,24 +279,13 @@ fn paint_detail(painter: &egui::Painter, d: &DetailView, to: work::Orient, cente
     let s = own * (1u32 << k) as f32;
     let t = d.orient.towards(to);
     // A point of `d`, from its center, to the screen.
-    let (sin, cos) = turn.sin_cos();
     let place = |p: egui::Vec2| {
         let q = egui::vec2(t[0][0] as f32 * p.x + t[0][1] as f32 * p.y, t[1][0] as f32 * p.x + t[1][1] as f32 * p.y);
-        center + egui::vec2(cos * q.x - sin * q.y, sin * q.x + cos * q.y)
+        center + q
     };
     for (at, tex) in &d.levels[k] {
         let r = egui::Rect::from_min_size((at.min.to_vec2() * s + corner).to_pos2(), at.size() * s);
-        let corners = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()].map(|p| place(p.to_vec2()));
-        if !painter.clip_rect().intersects(egui::Rect::from_points(&corners)) {
-            continue;
-        }
-        let mut mesh = egui::Mesh::with_texture(tex.id());
-        for (p, uv) in corners.into_iter().zip([egui::pos2(0.0, 0.0), egui::pos2(1.0, 0.0), egui::pos2(1.0, 1.0), egui::pos2(0.0, 1.0)]) {
-            mesh.vertices.push(egui::epaint::Vertex { pos: p, uv, color: egui::Color32::WHITE });
-        }
-        mesh.add_triangle(0, 1, 2);
-        mesh.add_triangle(0, 2, 3);
-        painter.add(mesh);
+        super::crop::paint_bent(painter, tex.id(), r, &|p| place(p.to_vec2()), bend);
     }
 }
 
@@ -410,6 +400,8 @@ impl App {
     pub(super) fn step_back(&mut self) {
         if self.view.picking.is_some() {
             self.view.picking = None;
+        } else if self.view.crop.lines && (self.view.cropping || self.view.look.scan) {
+            self.view.crop.put_lines_down();
         } else if self.view.crop.level {
             self.view.crop.level = false;
         } else if self.view.cropping && !self.view.look.scan {
@@ -534,7 +526,12 @@ impl App {
         if crop.clicked() || (self.pressed(&ctx, Act::Crop) && !scan) {
             self.view.cropping = !self.view.cropping;
         }
-        if self.view.cropping || scan {
+        if !self.view.cropping && !scan {
+            self.view.crop.put_lines_down();
+        } else {
+            if self.pressed(&ctx, Act::Lines) {
+                self.take_lines(!self.view.crop.lines);
+            }
             if self.pressed(&ctx, Act::Spiral) {
                 self.view.crop.spiral = (self.view.crop.spiral + 1) % 4;
             } else if self.pressed(&ctx, Act::Guide) {
@@ -940,7 +937,7 @@ impl App {
         // Dots painted quickly are not a double click.
         self.view.look.zoom.keep_clicks = strokes.is_some() || zones.as_ref().is_some_and(|z| z.painting());
         if self.view.cropping {
-            let paint = |painter: &egui::Painter, img: egui::Rect, scale: f32, turn: f32| paint_detail(painter, &now, now.orient, img.center(), scale, ppp, turn);
+            let paint = |painter: &egui::Painter, img: egui::Rect, scale: f32, bend: &Bend| paint_detail(painter, &now, now.orient, img.center(), scale, ppp, Some(bend));
             let (area, scale) = self.crop_canvas(ui, i, (now.orient, false), size, scale_to, &paint);
             self.rendering_mark(ui, i, area);
             self.view.zoom_px = scale * ppp;
@@ -986,15 +983,15 @@ impl App {
         let painter = ui.painter_at(area);
         match &before {
             Some(b) if peek => {
-                paint_detail(&painter, b, now.orient, img.center(), scale, ppp, 0.0);
+                paint_detail(&painter, b, now.orient, img.center(), scale, ppp, None);
                 tag(&painter, area.center_top() + egui::vec2(0.0, 8.0), egui::Align2::CENTER_TOP, tr!("before"));
             }
             Some(b) => {
                 let x = split_x(img, self.view.split);
                 let left = painter.with_clip_rect(area.intersect(egui::Rect::everything_left_of(x)));
                 let right = painter.with_clip_rect(area.intersect(egui::Rect::everything_right_of(x)));
-                paint_detail(&left, b, now.orient, img.center(), scale, ppp, 0.0);
-                paint_detail(&right, &now, now.orient, img.center(), scale, ppp, 0.0);
+                paint_detail(&left, b, now.orient, img.center(), scale, ppp, None);
+                paint_detail(&right, &now, now.orient, img.center(), scale, ppp, None);
                 let (top, bottom) = (seen.min.y.max(area.min.y), seen.max.y.min(area.max.y));
                 let near = resp.hover_pos().is_some_and(|p| (p.x - x).abs() <= SPLIT_GRAB);
                 if near || self.view.splitting {
@@ -1007,7 +1004,7 @@ impl App {
                 tag(&right, egui::pos2(x + 8.0, top + 8.0), egui::Align2::LEFT_TOP, tr!("after"));
             }
             None => {
-                paint_detail(&painter, &now, now.orient, img.center(), scale, ppp, 0.0);
+                paint_detail(&painter, &now, now.orient, img.center(), scale, ppp, None);
                 self.paint_signature(&painter, i, img, size);
                 if self.view.compare || peek {
                     tag(&painter, area.center_top() + egui::vec2(0.0, 8.0), egui::Align2::CENTER_TOP, tr!("no change yet: before and after once a setting changes"));
@@ -1095,7 +1092,7 @@ impl App {
         }
         let size = egui::vec2(whole.scan.0 as f32, whole.scan.1 as f32);
         let texture = self.view.scan_texture.as_ref().expect("made above").2.clone();
-        let paint = |painter: &egui::Painter, img: egui::Rect, _, turn: f32| super::crop::paint_turned(painter, texture.id(), img, turn);
+        let paint = |painter: &egui::Painter, img: egui::Rect, _, bend: &Bend| super::crop::paint_bent(painter, texture.id(), img, &|p| p, Some(bend));
         self.crop_canvas(ui, i, (work::Orient::default(), true), size, scale_to, &paint);
     }
 }

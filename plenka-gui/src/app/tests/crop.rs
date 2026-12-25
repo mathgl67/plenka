@@ -216,6 +216,79 @@ fn a_picture_turned_by_dragging_and_levelled() {
     settle(&mut h);
 }
 
+/// The perspective's lines: two drawn along what should be upright make
+/// them parallel, kept with the frame; one moved works it out again; Delete
+/// takes a line, never the frame; the sliders and the reset.
+#[test]
+fn a_perspective_put_right_by_lines() {
+    let d = synthetic_roll("lines", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.state_mut().view.open = true;
+    settle(&mut h);
+    h.key_press(egui::Key::C);
+    h.run_steps(2);
+    settle(&mut h);
+    h.key_press(egui::Key::P);
+    h.run_steps(2);
+    assert!(h.state().view.crop.lines);
+    let of = |h: &Harness<'_, App>, k: &str| h.state().settings.frames.get(&1).and_then(|t| t.get(k)).cloned();
+    let r = h.state().view.crop.on_screen.expect("drawn");
+    let at = |x: f32, y: f32| r.lerp_inside(egui::vec2(x, y));
+    // Meeting above: one alone turns the picture, two tilt it.
+    drag(&mut h, at(0.2, 0.8), at(0.23, 0.2));
+    settle(&mut h);
+    assert!(of(&h, "angle").is_some() && of(&h, "perspective").is_none(), "{:?}", h.state().settings.frames);
+    // Undone in one step.
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(2);
+    settle(&mut h);
+    assert!(of(&h, "angle").is_none() && h.state().lines_of(0).is_empty());
+    drag(&mut h, at(0.2, 0.8), at(0.23, 0.2));
+    settle(&mut h);
+    let bend = |h: &Harness<'_, App>, p: (f64, f64)| {
+        let st = h.state().crop_state(0).unwrap();
+        st.warp_at(st.angle).onto(st.scan).apply(p.0, p.1)
+    };
+    // The second on what is now shown.
+    let r = h.state().view.crop.on_screen.expect("drawn");
+    drag(&mut h, r.lerp_inside(egui::vec2(0.8, 0.8)), r.lerp_inside(egui::vec2(0.72, 0.25)));
+    settle(&mut h);
+    let lines = h.state().lines_of(0);
+    assert_eq!(lines.len(), 2);
+    assert!(of(&h, "perspective").is_some(), "{:?}", h.state().settings.frames);
+    let quarter = h.state().as_shown(0).unwrap().orient.quarters % 2 == 1;
+    for l in &lines {
+        let (a, b) = (bend(&h, l.0), bend(&h, l.1));
+        let off = if quarter { a.1 - b.1 } else { a.0 - b.0 };
+        assert!(off.abs() < 0.05, "{l:?}: {a:?} {b:?}");
+    }
+    h.run_steps(2);
+    // Delete takes the line drawn last, then nothing: no question asked.
+    assert_eq!(h.state().view.crop.chosen, Some((0, 1)));
+    h.key_press(egui::Key::Delete);
+    h.run_steps(2);
+    assert_eq!(h.state().lines_of(0).len(), 1);
+    settle(&mut h);
+    h.key_press(egui::Key::Delete);
+    h.run_steps(2);
+    assert!(h.state().delete.is_empty() && h.state().frames.len() == 2 && h.state().lines_of(0).len() == 1);
+    // Escape: the lines, then the crop, put down.
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(!h.state().view.crop.lines && h.state().view.cropping);
+    // The slider, then all of it taken back.
+    h.get_all(By::new().role(Role::Slider).label("Vertical")).next().unwrap().set_value_accesskit(6.0);
+    h.run_steps(2);
+    assert!(of(&h, "perspective").is_some());
+    settle(&mut h);
+    h.get_by_label("Reset perspective").click();
+    h.run_steps(2);
+    assert!(["perspective", "stretch", "angle", "perspective-lines"].iter().all(|k| of(&h, k).is_none()));
+    settle(&mut h);
+}
+
 #[test]
 fn a_frame_cropped_freely_in_a_roll_of_one_ratio() {
     let d = synthetic_roll("ratio-free", 2);

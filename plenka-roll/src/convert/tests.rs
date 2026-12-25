@@ -915,7 +915,7 @@ fn a_perspective_is_put_right() {
     let d = tmp_dir("perspective");
     let (w, h) = (360, 240);
     // As a camera pointed 12 degrees up sees two upright posts.
-    let back = Warp { tilt: Some(Tilt { vertical: 12.0, horizontal: 0.0, focal: 27.0 }), ..Warp::default() }.back((179.5, 119.5), 180.0);
+    let back = Warp { tilt: Some(Tilt { vertical: 12.0, horizontal: 0.0, focal: 27.0 }), ..Warp::default() }.back((360.0, 240.0));
     let ends = |x: f64| (back.apply(x, 30.0), back.apply(x, 210.0));
     let posts = [ends(110.0), ends(250.0)];
     let on = |x: u32, y: u32| posts.iter().any(|(a, b)| (a.0 + (y as f64 - a.1) * (b.0 - a.0) / (b.1 - a.1) - x as f64).abs() < 2.5);
@@ -943,7 +943,7 @@ fn a_perspective_is_put_right() {
         assert!((t[1] - planes[1][py * fw + px]).abs() < 0.05, "{flags:?}: {} {}", t[1], planes[1][py * fw + px]);
         let (x, y) = place.at(px as f64 + 0.5, py as f64 + 0.5);
         let mm = 25.4 / proxy.whole().resolution as f64;
-        let (sx, sy) = warp_of(&a).back((w as f64 / 2.0, h as f64 / 2.0), w as f64 / 2.0).apply((at.map_or(0, |r| r.x) + px) as f64 + 0.5, (at.map_or(0, |r| r.y) + py) as f64 + 0.5);
+        let (sx, sy) = warp_of(&a).back((w as f64, h as f64)).apply((at.map_or(0, |r| r.x) + px) as f64 + 0.5, (at.map_or(0, |r| r.y) + py) as f64 + 0.5);
         assert!((x - sx * mm).abs() < 1e-6 && (y - sy * mm).abs() < 1e-6, "{flags:?}");
     }
     use clap::Parser;

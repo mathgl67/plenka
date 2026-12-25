@@ -49,6 +49,11 @@ pub const FILM: &str = "film";
 /// The roll's keys that are not [`ConvertArgs`] flags.
 const ROLL_ONLY: &[&str] = &[FRAME_SIZE, FILM];
 
+/// A frame's key that is not a [`ConvertArgs`] flag: the lines the interface
+/// worked its `perspective` out from ([`plenka_filmscan::perspective::Line`]),
+/// kept to be taken up again. The rendering never reads them.
+pub const PERSPECTIVE_LINES: &str = "perspective-lines";
+
 /// What slides default to, where negatives have other defaults: a slide
 /// has its own contrast and highlight roll-off already.
 const SLIDE_DEFAULTS: &[(&str, &str)] = &[("local", "0"), ("shoulder", "0.85")];
@@ -144,6 +149,14 @@ impl Layer {
                 if frame {
                     bail!("{place}: `{key}` is the roll's, not a frame's");
                 }
+                continue;
+            }
+            if key == PERSPECTIVE_LINES {
+                if !frame {
+                    bail!("{place}: `{key}` is a frame's, not the roll's");
+                }
+                let text = value.as_str().with_context(|| format!("{place}: `{key}` must be text"))?;
+                plenka_filmscan::perspective::parse_lines(text).map_err(|e| anyhow::anyhow!("{place}: `{key}`: {e}"))?;
                 continue;
             }
             let arg = cmd
@@ -460,6 +473,18 @@ exposure = 1.2
 rotate = 180
 dust = false
 "#;
+
+    /// The perspective's lines are a frame's, checked, and change nothing
+    /// in what the frame is rendered with.
+    #[test]
+    fn the_perspective_s_lines_are_kept() {
+        let text = "[frames.7]\nperspective-lines = \"1,2,3,4;5,6,7,8\"\n";
+        let f = SettingsFile::parse(text, "test").unwrap();
+        assert!(f.frames[&7].contains_key(PERSPECTIVE_LINES));
+        for wrong in ["perspective-lines = \"1,2,3,4\"\n", "[frames.7]\nperspective-lines = \"1,2\"\n", "[frames.7]\nperspective-lines = 3\n"] {
+            assert!(SettingsFile::parse(wrong, "test").is_err(), "{wrong}");
+        }
+    }
 
     /// A file edited by hand keeps its comments and its order when saved:
     /// only what changed is written.

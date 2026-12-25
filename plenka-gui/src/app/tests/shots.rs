@@ -166,6 +166,22 @@ fn shots() {
     h.state_mut().view.crop.overlay = crate::app::crop::Overlay::Spiral;
     settle(&mut h);
     shot(&mut h, "crop-turned");
+    // Its perspective, by two lines.
+    h.state_mut().set_angle(i, 0.0);
+    h.state_mut().take_lines(true);
+    settle(&mut h);
+    for (a, b) in [((0.2, 0.85), (0.25, 0.15)), ((0.8, 0.85), (0.74, 0.15))] {
+        let r = h.state().view.crop.on_screen.expect("drawn");
+        drag(&mut h, r.lerp_inside(egui::vec2(a.0, a.1)), r.lerp_inside(egui::vec2(b.0, b.1)));
+        settle(&mut h);
+    }
+    shot(&mut h, "crop-lines");
+    let n = h.state().frames[i].number;
+    for k in ["perspective", "perspective-lines"] {
+        h.state_mut().set(Some(n), k, None);
+    }
+    h.state_mut().take_lines(false);
+    h.state_mut().setting_changed("perspective", Some(i));
     h.state_mut().set_angle(i, 0.0);
     h.state_mut().view.crop.overlay = crate::app::crop::Overlay::Thirds;
     h.state_mut().selected = Some(1);

@@ -640,7 +640,7 @@ impl App {
 
     /// [`App::shown_of`], turned as the settings and the roll's vote say
     /// (the preview of a frame out of view may be late).
-    fn as_shown(&self, i: usize) -> Option<Shown> {
+    pub(super) fn as_shown(&self, i: usize) -> Option<Shown> {
         let n = self.frames.get(i).filter(|f| f.measured.is_some())?.number;
         let res = self.resolved.as_ref().ok()?;
         let fa = res.frames.get(&n).unwrap_or(&res.roll);

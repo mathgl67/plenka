@@ -583,7 +583,7 @@ impl Place {
     pub fn cut(&self, size: (usize, usize), (x, y): (usize, usize), warp: impl Into<Warp>) -> Place {
         let warp = warp.into();
         if !warp.is_turn() {
-            let back = warp.back((size.0 as f64 / 2.0, size.1 as f64 / 2.0), size.0.max(size.1) as f64 / 2.0);
+            let back = warp.back((size.0 as f64, size.1 as f64));
             let (x, y) = (x as f64, y as f64);
             return self.through(&back.after(&Homography([1.0, 0.0, x, 0.0, 1.0, y, 0.0, 0.0, 1.0])));
         }
@@ -1348,7 +1348,7 @@ mod tests {
         for (vertical, horizontal) in [(18.0, -11.0), (0.0, 30.0)] {
             let warp = Warp { degrees: 4.0, tilt: Some(crate::perspective::Tilt { vertical, horizontal, focal: 27.0 }), stretch: 10.0 };
             let place = scan.cut((w, h), (r.x, r.y), warp);
-            for s in ["gradient:12,8,25,20", "circle:20,15,9,5,30", "brush;paint=4,0.7,0.8:9,9 25,12 30,22", "circle:20,15,6,6;invert;erase=3,0.5,1:5,20 35,8", "brush;paint=3,1,1:18,14"] {
+            for s in ["gradient:12,8,25,20", "circle:20,15,9,5,30", "brush;paint=4,0.7,0.8:9,9 25,12 30,22", "circle:20,15,6,6;invert;erase=3,0.5,1:5,20 35,8", "brush;paint=3,1,1:23,14"] {
                 let z = Zone::parse(s).unwrap();
                 let got = z.weights(&place, Rect { x: 0, y: 0, ..r });
                 let mut most = 0f32;
