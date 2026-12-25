@@ -379,6 +379,46 @@ fn a_border_set_then_seen_then_exported() {
     assert!(border(&h).is_none());
 }
 
+/// A signature laid in the border: set in its window, dragged above or
+/// below, seen in the frame view.
+#[test]
+fn a_caption_in_the_border() {
+    use plenka_roll::signatures::Signature;
+    let d = synthetic_roll("caption", 1);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1500.0, 1500.0));
+    settle(&mut h);
+    let mut all = h.state().signatures.clone();
+    all.list = vec![Signature { text: "Ilford".into(), tile: true, angle: -30.0, ..Signature::new("caption") }];
+    h.state_mut().signatures_changed(all);
+    let mut recipes = h.state().recipes.clone();
+    recipes.list[0].signature = Some("caption".into());
+    recipes.list[0].border = Some(plenka_filmscan::border::Border::parse("5,bottom=15").unwrap());
+    h.state_mut().recipes_changed(recipes);
+    h.state_mut().signing.open = true;
+    h.run_steps(6);
+    h.get_by_label("In the border").click();
+    h.run_steps(4);
+    let s = h.state().signatures.list[0].clone();
+    assert_eq!((s.in_border, s.anchor, s.tile, s.angle), (true, (0, 1), false, 0.0));
+    assert!(h.query_by_label("Shadow").is_none() && h.get(By::new().role(Role::RadioButton).label("Center")).accesskit_node().is_disabled());
+    // Clicked at the top left: over the picture, never beside its middle.
+    let photo = h.get_by_label("The signature's place on the photograph").rect();
+    for (at, anchor) in [(photo.min + egui::vec2(9.0, 9.0), (-1, -1)), (photo.center() + egui::vec2(0.0, 9.0), (0, 1))] {
+        h.hover_at(at);
+        h.drag_at(at);
+        h.drop_at(at);
+        h.run_steps(4);
+        assert_eq!(h.state().signatures.list[0].anchor, anchor);
+    }
+    h.state_mut().signing.open = false;
+    h.state_mut().selected = Some(0);
+    h.state_mut().open_view();
+    settle(&mut h);
+    h.get(By::new().role(Role::Button).label("As exported")).click();
+    h.run_steps(4);
+    assert!(h.state().shows_signature());
+}
+
 /// A signature made in its window, given to a recipe, seen in the frame
 /// view, not on a frame that has none; the export signs as shown.
 #[test]

@@ -20,6 +20,8 @@
   and `--border` with `convert -o`. Not on DNG.
 - The recipes' window shows a frame as the recipe writes it; in the frame
   view, **As exported** (was **Signature**) shows the border too.
+- A signature can be a caption **In the border**, under the photograph or over
+  it (`place = "border"` in `signatures.toml`).
 
 ## 0.4.0 (2026-12-24)
 

@@ -58,6 +58,10 @@ struct Layer {
     place: egui::Rect,
 }
 
+/// Where a picture is on the screen, after the border it is in and that
+/// border's place, if any.
+pub(super) type Placed<'a> = (Option<(&'a super::border::Dress, egui::Rect)>, egui::Rect);
+
 /// Whose layer: the frame view's or the window's.
 #[derive(Clone, Copy)]
 enum Of {
@@ -196,38 +200,54 @@ impl App {
 
     /// Frame `i`'s signature over its picture, drawn at `img` on the
     /// screen (`full`: its size at full size), when asked.
-    pub(super) fn paint_signature(&mut self, painter: &egui::Painter, i: usize, img: egui::Rect, full: egui::Vec2) {
+    pub(super) fn paint_signature(&mut self, painter: &egui::Painter, i: usize, (dress, img): Placed<'_>, full: egui::Vec2) {
         if !self.signing.on {
             return;
         }
         let drawn = self.signature_of(i).and_then(|s| match s {
-            Some(s) => self.signature_layer(painter.ctx(), Of::View, i, &s, layer_size(full, img.width() * painter.ctx().pixels_per_point())),
-            None => Ok(None),
+            Some(s) => self.paint_placed(painter, Of::View, i, &s, (dress, img), full),
+            None => Ok(false),
         });
         match drawn {
-            Ok(layer) => paint(painter, img, layer),
+            Ok(_) => {}
             Err(e) => super::views::tag(painter, img.intersect(painter.clip_rect()).center_top() + egui::vec2(0.0, 8.0), egui::Align2::CENTER_TOP, &e),
         }
     }
 
     /// Recipe `r`'s signature on frame `i`, drawn at `img` in the recipes'
     /// window; why it is not.
-    pub(super) fn paint_signature_by(&mut self, painter: &egui::Painter, r: &Recipe, i: usize, img: egui::Rect) -> Result<(), String> {
+    pub(super) fn paint_signature_by(&mut self, painter: &egui::Painter, r: &Recipe, i: usize, at: Placed<'_>) -> Result<(), String> {
         let Some(s) = self.signature_by(r, i)? else { return Ok(()) };
         // The frame's proportions, as fine as the screen.
-        let full = img.size() * (8192.0 / img.width());
-        let layer = self.signature_layer(painter.ctx(), Of::Window, i, &s, layer_size(full, img.width() * painter.ctx().pixels_per_point()))?;
-        paint(painter, img, layer);
-        Ok(())
+        let full = at.1.size() * (8192.0 / at.1.width());
+        self.paint_placed(painter, Of::Window, i, &s, at, full).map(|_| ())
+    }
+
+    /// `s` on frame `i` drawn over its picture, of `full` pixels, or in its
+    /// border when it goes there; whether there is something to draw.
+    fn paint_placed(&mut self, painter: &egui::Painter, of: Of, i: usize, s: &Signature, (dress, img): Placed<'_>, full: egui::Vec2) -> Result<bool, String> {
+        let ppp = painter.ctx().pixels_per_point();
+        let below = dress.and_then(|(d, out)| Some((d.signed(s)?, out.min, img.width() / d.picture.width())));
+        let (layer, at) = match below {
+            Some(((s, band, ink), min, scale)) => {
+                let at = egui::Rect::from_min_size(min + band.min.to_vec2() * scale, band.size() * scale);
+                (self.signature_layer(painter.ctx(), of, i, &s, layer_size(band.size() * (full.x / img.width() * scale), at.width() * ppp), Some(ink))?, at)
+            }
+            None => (self.signature_layer(painter.ctx(), of, i, s, layer_size(full, img.width() * ppp), None)?, img),
+        };
+        let some = layer.is_some();
+        paint(painter, at, layer);
+        Ok(some)
     }
 
     /// `s` (its files' places whole) on frame `i`, a picture of `size`:
-    /// drawn, or as last drawn if nothing changed.
-    fn signature_layer(&mut self, ctx: &egui::Context, of: Of, i: usize, s: &Signature, size: (usize, usize)) -> Result<Option<Layer>, String> {
+    /// drawn, or as last drawn if nothing changed; in `ink`, else in the one
+    /// that shows on the picture.
+    fn signature_layer(&mut self, ctx: &egui::Context, of: Of, i: usize, s: &Signature, size: (usize, usize), ink: Option<[u8; 3]>) -> Result<Option<Layer>, String> {
         let f = &self.frames[i];
         let roll = self.info.file.roll().unwrap_or_default();
         let value = signatures::values(&roll, f.number, &plenka_roll::files::folder_name(&f.path));
-        let key = format!("{s:?} {:?} {size:?} {i} {}", signatures::expand(&s.text, &value), f.shown);
+        let key = format!("{s:?} {ink:?} {:?} {size:?} {i} {}", signatures::expand(&s.text, &value), f.shown);
         if let Some((k, layer)) = &self.signing.layers[of as usize]
             && *k == key
         {
@@ -249,9 +269,10 @@ impl App {
             stamp = assets.stamp(s, &value, size);
         }
         let layer = stamp.and_then(|stamp| {
-            let ink = match &f.light {
-                Some(([w, h], gray)) => assets.stamp(s, &value, (*w, *h)).map(|m| signatures::ink(s, &m, std::slice::from_ref(gray)))?,
-                None => [255; 3],
+            let ink = match (ink, &f.light) {
+                (Some(ink), _) => ink,
+                (_, Some(([w, h], gray))) => assets.stamp(s, &value, (*w, *h)).map(|m| signatures::ink(s, &m, std::slice::from_ref(gray)))?,
+                _ => [255; 3],
             };
             drawn(ctx, &stamp, ink, size)
         });
@@ -448,7 +469,7 @@ impl App {
         let of_frame = i.map(|i| &self.frames[i]).map(|f| signatures::values(&self.info.file.roll().unwrap_or_default(), f.number, &plenka_roll::files::folder_name(&f.path)));
         let value = |k: &str| of_frame.as_ref().and_then(|v| v(k)).filter(|v| !v.trim().is_empty()).or_else(|| Some(format!("{{{k}}}")));
         let lines = s.text.lines().count().max(1) as f32;
-        let small = Signature { anchor: (0, 0), margin: (2.0, 2.0), size: if s.image.is_some() { 84.0 } else { (84.0 / lines).min(44.0) }, angle: 0.0, opacity: 100.0, shadow: false, tile: false, ..s.clone() };
+        let small = Signature { anchor: (0, 0), margin: (2.0, 2.0), size: if s.image.is_some() { 84.0 } else { (84.0 / lines).min(44.0) }, angle: 0.0, opacity: 100.0, shadow: false, tile: false, in_border: false, ..s.clone() };
         let key = format!("{small:?} {:?} {size:?}", signatures::expand(&s.text, value));
         if let Some((k, layer)) = self.signing.cards.get(&s.name)
             && *k == key
@@ -472,25 +493,36 @@ impl App {
         };
         let texture = self.frames[i].texture.clone().expect("a frame with a preview");
         let size = texture.resolution_vec2();
+        // In a border, for one that goes there: the picture and all that is
+        // around it.
+        let full = size * (4000.0 / size.max_elem());
+        let dress = s.in_border.then(|| super::border::Dress::new(&self.border_for(s), full, self.in_gray(i)));
+        let whole = dress.as_ref().map_or(full, |d| d.size);
         let room = ui.available_size() - egui::vec2(0.0, 60.0);
-        let shown = size * (room.x / size.x).min(room.y / size.y).max(0.01);
-        let (img, resp) = ui.allocate_exact_size(shown, if s.tile { egui::Sense::hover() } else { egui::Sense::click_and_drag() });
+        let scale = (room.x / whole.x).min(room.y / whole.y).max(0.001);
+        let (out, resp) = ui.allocate_exact_size(whole * scale, if s.tile { egui::Sense::hover() } else { egui::Sense::click_and_drag() });
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr!("The signature's place on the photograph")));
-        let painter = ui.painter_at(img);
+        let painter = ui.painter_at(out);
+        let img = dress.as_ref().map_or(out, |d| {
+            d.paint(&painter, out, scale);
+            egui::Rect::from_min_size(out.min + d.picture.min.to_vec2() * scale, full * scale)
+        });
         painter.image(texture.id(), img, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
-        // The frame's proportions, as fine as the screen.
-        let full = size * (8192.0 / size.x);
-        let layer = self.signature_layer(ui.ctx(), Of::Window, i, s, layer_size(full, img.width() * ui.ctx().pixels_per_point()));
         let mut to = None;
         if !s.tile {
+            let place = |p| match place_at(out, p) {
+                // Under the picture or over it.
+                (x, 0) if s.in_border => (x, if p.y < out.center().y { -1 } else { 1 }),
+                at => at,
+            };
             if resp.dragged() || resp.clicked() {
-                to = resp.interact_pointer_pos().map(|p| place_at(img, p));
+                to = resp.interact_pointer_pos().map(place);
             }
             if resp.dragged() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                 // The nine places, the one it takes filled.
-                for (_, at) in ANCHORS {
-                    let c = img.center() + egui::vec2(at.0 as f32, at.1 as f32) * img.size() / 3.0;
+                for (_, at) in ANCHORS.into_iter().filter(|a| !s.in_border || a.1.1 != 0) {
+                    let c = out.center() + egui::vec2(at.0 as f32, at.1 as f32) * out.size() / if s.in_border { 2.3 } else { 3.0 };
                     let on = to == Some(at);
                     painter.circle(c, if on { 6.0 } else { 4.0 }, if on { over::RING } else { over::PATCH }, egui::Stroke::new(1.5, over::TEXT));
                 }
@@ -498,12 +530,13 @@ impl App {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
             }
         }
-        match layer {
-            Ok(layer) => {
-                let nothing = layer.is_none();
-                paint(&painter, img, layer);
+        // The frame's proportions, as fine as the screen.
+        let full = size * (8192.0 / size.x);
+        match self.paint_placed(&painter, Of::Window, i, s, (dress.as_ref().map(|d| (d, out)), img), full) {
+            Ok(some) => {
+                let nothing = !some;
                 let on = tr!("On frame {}", self.frames[i].number);
-                ui.weak(if s.tile { on } else { format!("{on}  ·  {}", tr!("drag it to one of the nine places")) });
+                ui.weak(if s.tile { on } else { format!("{on}  ·  {}", if s.in_border { tr!("drag it to one of the six places") } else { tr!("drag it to one of the nine places") }) });
                 if nothing {
                     notice::warning(ui, tr!("Nothing to write on this frame: the fields have no value (Information tab)").to_string());
                 }
@@ -657,13 +690,26 @@ fn signature_fields(ui: &mut egui::Ui, s: &mut Signature, typing: &mut Option<(S
     ui.add_space(look::GAP);
     crate::widgets::heading(ui, tr!("Place"));
     group("signature-place").show(ui, |ui| {
+        ui.label(tr!("Laid"));
+        let mut border = s.in_border;
+        ui.horizontal(|ui| segmented(ui, &mut border, &[Segment::new(false, tr!("On the photograph")), Segment::new(true, tr!("In the border")).hover(tr!("A caption under the photograph or over it, in the border of the recipes that have one wide enough; else on the photograph"))], false));
+        if border != s.in_border {
+            s.in_border = border;
+            if border {
+                // A caption: under the middle, level.
+                (s.anchor, s.tile, s.angle) = ((0, 1), false, 0.0);
+            }
+        }
+        ui.end_row();
         if !s.tile {
             ui.label(tr!("Position"));
             egui::Grid::new("signature-anchor").spacing([2.0, 2.0]).show(ui, |ui| {
                 for (k, (name, at)) in ANCHORS.iter().enumerate() {
-                    let r = ui.radio(s.anchor == *at, "");
+                    // The border has no middle row.
+                    let can = !s.in_border || at.1 != 0;
+                    let r = ui.add_enabled(can, egui::RadioButton::new(s.anchor == *at, ""));
                     let name = t(anchor_name(name));
-                    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, s.anchor == *at, name));
+                    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, can, s.anchor == *at, name));
                     if r.on_hover_text(name).clicked() {
                         s.anchor = *at;
                     }
@@ -673,9 +719,9 @@ fn signature_fields(ui: &mut egui::Ui, s: &mut Signature, typing: &mut Option<(S
                 }
             });
             ui.end_row();
-            for (name, side, v) in [(tr!("Side margin"), s.anchor.0, &mut s.margin.0), (tr!("Top margin"), s.anchor.1, &mut s.margin.1)] {
+            for (name, side, down, v) in [(tr!("Side margin"), s.anchor.0, false, &mut s.margin.0), (tr!("Top margin"), s.anchor.1, true, &mut s.margin.1)] {
                 let label = ui.label(name);
-                ui.add_enabled(side != 0, slider(v, 0.0..=20.0).fixed_decimals(1).suffix(" %")).labelled_by(label.id).on_hover_text(tr!("From the edge, in percent of the short edge"));
+                ui.add_enabled(side != 0 && !(s.in_border && down), slider(v, 0.0..=20.0).fixed_decimals(1).suffix(" %")).labelled_by(label.id).on_hover_text(tr!("From the edge, in percent of the short edge"));
                 ui.end_row();
             }
         }
@@ -685,6 +731,9 @@ fn signature_fields(ui: &mut egui::Ui, s: &mut Signature, typing: &mut Option<(S
             s.angle = 0.0;
         }
         ui.end_row();
+        if s.in_border {
+            return;
+        }
         ui.label("");
         if crate::widgets::checkbox(ui, &mut s.tile, tr!("Repeat over the picture")).on_hover_text(tr!("A watermark over the whole photograph, for proofs")).changed() && s.tile && s.angle == 0.0 {
             // Across the picture, as proofs are marked.
@@ -728,6 +777,9 @@ fn signature_fields(ui: &mut egui::Ui, s: &mut Signature, typing: &mut Option<(S
         let label = ui.label(tr!("Opacity"));
         ui.add(slider(&mut s.opacity, signatures::OPACITY).fixed_decimals(0).suffix(" %")).labelled_by(label.id);
         ui.end_row();
+        if s.in_border {
+            return;
+        }
         ui.label("");
         crate::widgets::checkbox(ui, &mut s.shadow, tr!("Shadow")).on_hover_text(tr!("A soft shadow (a glow around a dark ink), to read it on any background"));
         ui.end_row();

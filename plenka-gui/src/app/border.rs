@@ -13,6 +13,7 @@ use eframe::egui;
 use plenka_filmscan::border::{self, Border, Layout};
 use plenka_roll::recipes::Recipe;
 use plenka_roll::settings::OutFormat;
+use plenka_roll::signatures::{self, Signature};
 
 /// The borders offered to start from.
 const PRESETS: [(&str, Border); 6] = {
@@ -160,18 +161,29 @@ pub(super) struct Dress {
     line: Option<(egui::Rect, egui::Rect)>,
     paper: egui::Color32,
     ink: egui::Color32,
+    border: Border,
+    layout: Layout,
 }
 
 impl Dress {
     /// `b` around a picture of `size` pixels, in `gray` or in color.
-    fn new(b: &Border, size: egui::Vec2, gray: bool) -> Dress {
-        let Layout { width, height, picture, line } = b.layout((size.x.round() as usize).max(1), (size.y.round() as usize).max(1), None);
+    pub(super) fn new(b: &Border, size: egui::Vec2, gray: bool) -> Dress {
+        let layout = b.layout((size.x.round() as usize).max(1), (size.y.round() as usize).max(1), None);
+        let Layout { width, height, picture, line } = layout.clone();
         let rect = |[x, y, w, h]: [usize; 4]| egui::Rect::from_min_size(egui::pos2(x as f32, y as f32), egui::vec2(w as f32, h as f32));
         let color = |c| {
             let [r, g, b] = border::on_screen(c, gray);
             egui::Color32::from_rgb(r, g, b)
         };
-        Dress { size: egui::vec2(width as f32, height as f32), picture: rect(picture), line: line.map(|(a, b)| (rect(a), rect(b))), paper: color(b.color), ink: color(b.line_color) }
+        Dress { size: egui::vec2(width as f32, height as f32), picture: rect(picture), line: line.map(|(a, b)| (rect(a), rect(b))), paper: color(b.color), ink: color(b.line_color), border: b.clone(), layout }
+    }
+
+    /// The signature `s`, when it goes in this border: as it is stamped on
+    /// the band's place, in the picture's pixels, and its ink.
+    pub(super) fn signed(&self, s: &Signature) -> Option<(Signature, egui::Rect, [u8; 3])> {
+        let (s, [x, y, w, h]) = signatures::in_band(s, &self.layout)?;
+        let ink = signatures::ink_in_border(&s, self.border.color);
+        Some((s, egui::Rect::from_min_size(egui::pos2(x as f32, y as f32), egui::vec2(w as f32, h as f32)), ink))
     }
 
     /// Paint it at `out`, `scale` points a pixel, the picture to be drawn
@@ -189,8 +201,15 @@ impl Dress {
 }
 
 impl App {
+    /// The border signature `s` is seen in, in its own window: that of a
+    /// recipe that signs with it and has room, else a wide white one.
+    pub(super) fn border_for(&self, s: &Signature) -> Border {
+        let of = self.recipes.list.iter().filter(|r| r.signature.as_ref() == Some(&s.name)).filter_map(|r| r.border.as_ref());
+        of.into_iter().find(|b| signatures::in_band(s, &b.layout(3000, 2000, None)).is_some()).cloned().unwrap_or(PRESETS[4].1.clone())
+    }
+
     /// Whether frame `i` is black and white.
-    fn in_gray(&self, i: usize) -> bool {
+    pub(super) fn in_gray(&self, i: usize) -> bool {
         self.frames.get(i).and_then(|f| f.proxy.as_ref()).is_some_and(|p| p.is_gray())
     }
 
@@ -239,7 +258,7 @@ impl App {
             (Some(t), Some(i)) => {
                 painter.image(t.id(), img, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
                 if r.format != OutFormat::Dng {
-                    told = self.paint_signature_by(&painter, r, i, img);
+                    told = self.paint_signature_by(&painter, r, i, (Some((&dress, out)), img));
                 }
             }
             _ => {

@@ -275,6 +275,13 @@ fn shots() {
     h.state_mut().signing.shown = 1;
     h.run_steps(3);
     shot(&mut h, "signatures-tile");
+    // A caption under the photograph.
+    let sample = h.state().signatures.list[0].clone();
+    h.state_mut().signatures.list[0] = plenka_roll::signatures::Signature { text: "{film}  ·  {location}".into(), size: 4.0, in_border: true, anchor: (0, 1), ..sample.clone() };
+    h.state_mut().signing.shown = 0;
+    h.run_steps(4);
+    shot(&mut h, "signatures-border");
+    h.state_mut().signatures.list[0] = sample;
     h.state_mut().signing.open = false;
     h.state_mut().recipes.list[0].signature = Some("small".into());
     h.state_mut().signing.on = true;

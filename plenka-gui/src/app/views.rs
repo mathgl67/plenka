@@ -1010,13 +1010,13 @@ impl App {
                 }
                 painter.line_segment([egui::pos2(x, top), egui::pos2(x, bottom)], egui::Stroke::new(1.5, egui::Color32::from_gray(235)));
                 painter.circle(egui::pos2(x, (top + bottom) / 2.0), 6.0, egui::Color32::from_gray(235), egui::Stroke::new(1.0, egui::Color32::from_gray(40)));
-                self.paint_signature(&right, i, img, size);
+                self.paint_signature(&right, i, (dress.as_ref().map(|d| (d, out)), img), size);
                 tag(&left, egui::pos2(x - 8.0, top + 8.0), egui::Align2::RIGHT_TOP, tr!("before"));
                 tag(&right, egui::pos2(x + 8.0, top + 8.0), egui::Align2::LEFT_TOP, tr!("after"));
             }
             None => {
                 paint_detail(&painter, &now, now.orient, img.center(), scale, ppp, None);
-                self.paint_signature(&painter, i, img, size);
+                self.paint_signature(&painter, i, (dress.as_ref().map(|d| (d, out)), img), size);
                 if self.view.compare || peek {
                     tag(&painter, area.center_top() + egui::vec2(0.0, 8.0), egui::Align2::CENTER_TOP, tr!("no change yet: before and after once a setting changes"));
                 }

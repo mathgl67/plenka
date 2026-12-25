@@ -81,6 +81,7 @@ des vues et les fichiers DNG ne changent jamais.
 | **Texte** | une ou plusieurs lignes ; **Insérer un champ** ajoute une des [informations](information.md) du rouleau, comme `© {year} {author}` |
 | **Police** | Inter, ou un fichier de police à vous (`.ttf`, `.otf`) |
 | **Taille** | d'une ligne, ou de l'image, en pourcentage du petit côté : le même aspect à toutes les tailles d'export |
+| **Posée** | sur la photo, ou dans la bordure : [une légende](#une-légende-dans-la-bordure) |
 | **Place**, marges, **Angle** | une des neuf places, la distance aux bords, et une rotation quelconque |
 | **Couleur** | auto : blanche, ou foncée là où la photographie est claire dessous ; ou celle que vous choisissez ; ou celle de l'image. En noir et blanc, toujours grise |
 | **Opacité**, **Ombre** | combien elle se voit, et une ombre douce pour la lire sur tous les fonds |
@@ -129,8 +130,7 @@ scans et les réglages des vues ne changent jamais, ni les fichiers DNG.
 
 Les longueurs sont en pourcentage du petit côté de l'image : le même aspect à
 toutes les tailles. La taille de la recette est celle du fichier, bordure
-comprise ; la résolution du tirage reste celle de l'image. Une signature
-reste sur l'image.
+comprise ; la résolution du tirage reste celle de l'image.
 
 Les clés sont celles de [`recipes.toml`](recipes-file.md), où une bordure
 peut aussi s'écrire à la main :
@@ -146,6 +146,17 @@ format = "jpeg"
 size = 1080
 border = { width = 4, color = "white", ratio = "1:1" }
 ```
+
+### Une légende dans la bordure
+
+Une [signature](#signatures-et-filigranes) peut s'écrire dans la bordure
+plutôt que sur la photographie : dans la fenêtre des signatures, **Posée** :
+**Dans la bordure**. Elle va sous la photographie, ou au-dessus, alignée sur
+ses côtés ou son milieu. Son texte peut venir des informations du rouleau,
+comme `{film} · {camera} · {year}`. Choisissez-la comme **Signature** de la
+recette, avec une bordure large en bas (**Photo instantanée**,
+**Passe-partout**). Si la bordure est trop mince, elle est réduite pour y
+tenir ; sans bordure, elle va sur la photographie.
 
 En ligne de commande, `--border` en met une autour de ce qu'écrit `-o`, avec
 les mêmes clés ; un nombre seul est la largeur :

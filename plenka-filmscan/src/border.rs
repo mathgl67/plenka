@@ -267,7 +267,23 @@ pub struct Layout {
     pub line: Option<([usize; 4], [usize; 4])>,
 }
 
+/// The least a band is worth writing in, % of the picture's short edge.
+const BAND: f32 = 1.5;
+
 impl Layout {
+    /// The border's band under the picture (over it, `top`), as wide as the
+    /// picture, a tenth of it left free above and below, past the line; none
+    /// where it is too thin to write in.
+    pub fn band(&self, top: bool) -> Option<[usize; 4]> {
+        let [x, y, w, h] = self.picture;
+        let [_, ly, _, lh] = self.line.map_or(self.picture, |l| l.1);
+        let (from, to) = if top { (0, ly) } else { (ly + lh, self.height) };
+        let high = to.checked_sub(from).filter(|&v| v as f32 * 100.0 >= BAND * w.min(h) as f32 && v > 2)?;
+        debug_assert!(top || from >= y + h);
+        let free = high / 10;
+        Some([x, from + free, w, high - 2 * free])
+    }
+
     /// The file's planes: `planes`, the picture (encoded in `space`; one
     /// plane: gray) of the size of [`Layout::picture`], with its border.
     pub fn draw(&self, border: &Border, planes: &[Vec<f32>], space: Space) -> Vec<Vec<f32>> {
@@ -423,6 +439,18 @@ mod tests {
         let p = vec![(0..6).map(|v| v as f32 / 6.0).collect::<Vec<_>>(); 3];
         let none = Border::default();
         assert_eq!(none.layout(3, 2, None).draw(&none, &p, Space::ProPhoto), p);
+    }
+
+    #[test]
+    fn the_band_to_write_in() {
+        let l = |s: &str| border(s).layout(300, 200, None);
+        assert_eq!(l("5,bottom=15").band(false), Some([10, 214, 300, 32]));
+        assert_eq!(l("5,bottom=15").band(true), Some([10, 1, 300, 8]));
+        // Past the line.
+        assert_eq!(l("10,line=1,gap=2").band(false), Some([20, 227, 300, 12]));
+        for s in ["none", "1", "line=2", "3,line=1,gap=2"] {
+            assert_eq!((l(s).band(false), l(s).band(true)), (None, None), "{s}");
+        }
     }
 
     #[test]

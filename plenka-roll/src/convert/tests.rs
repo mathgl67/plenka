@@ -1262,6 +1262,21 @@ fn positives_with_a_border() {
     let square = std::fs::read_dir(d.join("web")).unwrap().next().unwrap().unwrap().path();
     let square = tiff::read(&square).unwrap();
     assert_eq!((square.width, square.height), (100, 100));
+    // A caption in the border: the picture is the unsigned one; on the
+    // picture where the border is too thin.
+    let caption = Signatures { list: vec![Signature { text: "Ilford".into(), in_border: true, anchor: (0, 1), size: 6.0, ..Signature::new("caption") }], dir: d.to_path_buf() };
+    let signed = |border: &str| {
+        let recipe = |name: &str, signature: Option<String>| Recipe { folder: name.into(), signature, border: Some(plenka_filmscan::border::Border::parse(border).unwrap()), ..Recipe::new(name, OutFormat::Tiff) };
+        let recipes = Recipes { list: vec![recipe("signed", Some("caption".into())), recipe("bare", None)], default: vec!["signed".into(), "bare".into()] };
+        convert_files(ConvertFiles { inputs: vec![d.join("a.tiff")], output: None, no_ice: true, film: None }, &args(&["--name", "x{frame}"]), &Layer::default(), &recipes, &caption, &Stderr).unwrap();
+        let read = |f: &str| tiff::read(&std::fs::read_dir(d.join(f)).unwrap().next().unwrap().unwrap().path()).unwrap();
+        let (a, b) = (read("signed"), read("bare"));
+        (0..a.height).filter(|&y| row(&a, 0, y, a.width) != row(&b, 0, y, a.width)).collect::<Vec<_>>()
+    };
+    let rows = signed("5,bottom=15");
+    assert!(!rows.is_empty() && rows.iter().all(|&y| y >= 8 + h), "{rows:?}");
+    let rows = signed("1");
+    assert!(!rows.is_empty() && rows.iter().all(|&y| (2..2 + h).contains(&y)), "{rows:?}");
     // Not on a DNG.
     let err = run("dng/", &["--border", "5", "--format", "dng"]).unwrap_err().to_string();
     assert!(err.contains("DNG"), "{err}");

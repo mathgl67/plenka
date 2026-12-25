@@ -26,6 +26,12 @@ const LIGHT: f32 = 0.55;
 /// The inks of an automatic color: on a dark picture, on a light one.
 const INKS: [[u8; 3]; 2] = [[255; 3], [24; 3]];
 
+/// The ink that shows on a ground of this level (encoded): white, or dark
+/// on a light one.
+pub fn ink_on(level: f32) -> [u8; 3] {
+    INKS[usize::from(level > LIGHT)]
+}
+
 /// What is laid over the picture.
 #[derive(Clone, Debug)]
 pub struct Mark {
@@ -252,7 +258,7 @@ impl Stamp {
                 }
             }
         }
-        INKS[usize::from(weight > 0.0 && sum / weight > LIGHT as f64)]
+        ink_on(if weight > 0.0 { (sum / weight) as f32 } else { 0.0 })
     }
 
     /// The shadow's level: dark, or a light glow around a dark ink.

@@ -434,7 +434,8 @@ a library (the GUI is to use it too).
   file) or PNG, lengths in % of the short edge. Named by a recipe's
   `signature`; `--signature` or a frame's key replaces it, only where the
   recipe signs (`Signatures::of_recipe`), or signs what `-o` writes; `none`:
-  no signature. Resolved into `Output::signature`, drawn by `write_outputs`
+  no signature. `in_border` (`place = "border"`): a caption in
+  `Layout::band` (`in_band`, `sign_border`), else on the picture. Resolved into `Output::signature`, drawn by `write_outputs`
   after the reduction (`Signing`, its files read before the work), never on
   DNG nor the contact sheet.
 - **`convert/`:** `convert_roll`, a two-pass roll conversion: analyse

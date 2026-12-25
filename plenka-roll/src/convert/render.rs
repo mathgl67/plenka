@@ -825,7 +825,9 @@ pub fn write_outputs(p: &Rendered, outputs: &[&Output], signing: &crate::signatu
                     Some((p, w, h)) => (p, *w, *h),
                     None => (full, ow, oh),
                 };
-                let signed = o.signature.as_ref().and_then(|s| {
+                // In the border, once it is there.
+                let below = o.signature.as_ref().filter(|s| layout.as_ref().is_some_and(|(_, l)| crate::signatures::in_band(s, l).is_some()));
+                let signed = o.signature.as_ref().filter(|_| below.is_none()).and_then(|s| {
                     let _t = perf::stage("signature", pw * ph);
                     signing.sign(s, crate::signatures::values(roll, number, &crate::files::folder_name(input)), planes, (pw, ph), space)
                 });
@@ -833,7 +835,11 @@ pub fn write_outputs(p: &Rendered, outputs: &[&Output], signing: &crate::signatu
                 let dpi = dpi_at(pw);
                 let bordered = layout.as_ref().map(|(b, l)| {
                     let _t = perf::stage("border", l.width * l.height);
-                    l.draw(b, planes, space)
+                    let mut out = l.draw(b, planes, space);
+                    if let Some(s) = below {
+                        signing.sign_border(s, crate::signatures::values(roll, number, &crate::files::folder_name(input)), &mut out, (b, l), space);
+                    }
+                    out
                 });
                 let (planes, pw, ph) = match (&bordered, &layout) {
                     (Some(p), Some((_, l))) => (p, l.width, l.height),

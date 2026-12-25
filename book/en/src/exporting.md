@@ -78,6 +78,7 @@ settings and the DNG files never change.
 | **Text** | one or several lines; **Insert a field** adds one of the roll's [information](information.md), such as `© {year} {author}` |
 | **Font** | Inter, or a font file of yours (`.ttf`, `.otf`) |
 | **Size** | of a line, or of the picture, in percent of the short edge: the same look at every export size |
+| **Laid** | on the photograph, or in the border: [a caption](#a-caption-in-the-border) |
 | **Place**, margins, **Angle** | one of nine places, how far from the edges, and any turn |
 | **Color** | auto: white, or dark where the photograph is light under it; or the one you choose; or the picture's own. On black and white, always gray |
 | **Opacity**, **Shadow** | how much it shows, and a soft shadow to read it on any background |
@@ -125,7 +126,7 @@ scans and the frames' settings never change, nor do DNG files.
 
 Lengths are in percent of the picture's short edge: the same look at every
 size. The recipe's size is the file's, border included; the print's
-resolution stays the picture's. A signature stays on the picture.
+resolution stays the picture's.
 
 The keys are those of [`recipes.toml`](recipes-file.md), where a border can
 also be written by hand:
@@ -141,6 +142,16 @@ format = "jpeg"
 size = 1080
 border = { width = 4, color = "white", ratio = "1:1" }
 ```
+
+### A caption in the border
+
+A [signature](#signatures-and-watermarks) can be written in the border rather
+than on the photograph: in the signatures' window, **Laid**: **In the
+border**. It goes under the photograph, or over it, aligned with its sides or
+its middle. Its text may be the roll's information, such as `{film} ·
+{camera} · {year}`. Choose it as the recipe's **Signature**, with a border wide
+at the bottom (**Instant print**, **Mat**). Where the border is too thin, it is
+reduced to fit; without a border, it goes on the photograph.
 
 At the command line, `--border` puts one around what `-o` writes, by the same
 keys; a number alone is the width:

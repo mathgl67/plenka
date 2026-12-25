@@ -40,6 +40,7 @@ de la photographie.
 | `image` | | un PNG dessiné à la place du texte |
 | `font` | Inter | un fichier `.ttf` ou `.otf` |
 | `anchor` | `bottom-right` | `top-left`, `top`, `top-right`, `left`, `center`, `right`, `bottom-left`, `bottom`, `bottom-right` |
+| `place` | `photo` | `photo`, ou `border` : une légende dans la [bordure](exporting.md#bordures), sous la photographie (`anchor` en bas) ou au-dessus (en haut) ; `tile`, `shadow` et la marge du haut ne servent alors pas. Sur la photographie là où il n'y a pas de bordure assez large |
 | `size` | 3.5 (image : 10) | la hauteur d'une ligne, ou de l'image, de 0.5 à 100 |
 | `margin` | 2.5 | depuis les bords, de 0 à 40 : un nombre, ou `[côté, haut ou bas]` |
 | `angle` | 0 | degrés, positif dans le sens des aiguilles d'une montre |
