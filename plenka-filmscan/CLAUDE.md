@@ -144,8 +144,8 @@ repository's `CLAUDE.md`.
   strokes that add or erase (weight by the distance to the path, `invert`
   only the shape's: `turned_over` for the whole mask) and settings, their
   weights summed in stops row by row (no plane per mask; `Drawn::row` returns
-  the columns outside of which they are 0, the rest is skipped; `cbrt` and
-  `log2` of its own, vectorized); shapes adapted from
+  the columns outside of which they are 0, the rest is skipped; `quick`'s
+  `cbrt` and `log2`, vectorized); shapes adapted from
   LightCraft (MIT, notice in the file). Places are in mm of the straightened
   scan, before angle, crop and mirror: `Loaded::place` (`Place`, pixels to
   mm) follows every cut (`Place::cut`, as `cut_turned`). `apply_until`, in
@@ -256,6 +256,9 @@ repository's `CLAUDE.md`.
   through running sums kept for the last `2r + 2` rows, `box_block`),
   without transposing (min/max too, `down_rows`). `tone::local_gain` keeps its own guided
   fit (not byte-identical to `guided`).
+- **`quick`:** `exp2`, `log2`, `cbrt` as polynomials (about 1e-6), for
+  vectorized loops: the vignette, the masks, the balance of the shadows and
+  highlights (`negative::tint_row`).
 - **`simd`:** the processor's vector instructions when it has them:
   `level()` (AVX-512, AVX2, else the x86-64 baseline every binary runs on;
   `PLENKA_SIMD=scalar|avx2|avx512` asks for less), `versions!` compiles a

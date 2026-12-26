@@ -25,6 +25,8 @@
 use rayon::prelude::*;
 use crate::color::Matrix;
 use crate::filter::percentile;
+use crate::quick::{exp2, log2};
+use crate::simd::{self, versions};
 
 #[derive(Debug, Clone)]
 pub struct BwParams {
@@ -657,16 +659,28 @@ const SHADOW_STOPS: f32 = 3.0;
 const HIGHLIGHT_STOPS: f32 = 2.5;
 
 /// The gain on a value `x` times middle gray, for the balances (stops) of the
-/// shadows and of the highlights: 1 at middle gray, growing smoothly away.
+/// shadows and of the highlights: 1 at middle gray, growing smoothly away. No
+/// branch, for [`tint_row`].
+#[inline(always)]
 fn tint(x: f32, shadows: f32, highlights: f32) -> f32 {
-    if x <= 0.0 {
-        return 1.0;
-    }
-    let d = x.log2();
+    let d = log2(x.max(1e-30));
     let (stops, over) = if d < 0.0 { (shadows, -d / SHADOW_STOPS) } else { (highlights, d / HIGHLIGHT_STOPS) };
     let t = over.min(1.0);
-    2f32.powf(stops * t * t * (3.0 - 2.0 * t))
+    let gain = exp2(stops * t * t * (3.0 - 2.0 * t));
+    if x > 0.0 { gain } else { 1.0 }
 }
+
+versions! {
+    /// `row` tinted, `by` one over middle gray.
+    fn tint_row(row: &mut [f32], by: f32, shadows: f32, highlights: f32) {
+        for v in row.iter_mut() {
+            *v *= tint(*v * by, shadows, highlights);
+        }
+    }
+}
+
+/// Values tinted at once: they stay in the first cache.
+const TINT_RUN: usize = 4096;
 
 /// The furthest [`gray_balance`] goes, stops: what needs more was not gray.
 const MOST_GRAY: f32 = 2.0;
@@ -956,23 +970,36 @@ impl Analysis {
         }
     }
 
-    /// [`Self::scene_fn`] with the balances of the shadows and of the
-    /// highlights, each channel by its own value, as the layers of a film
-    /// cross; the tones are those of the picture exposed.
-    fn toned_fn(&self, c: usize, black: f32, tone: &Tone) -> impl Fn(f32) -> f32 + '_ {
-        let scene = self.scene_fn(c, black);
+    /// The balances of the shadows and of the highlights of channel `c`, each
+    /// channel by its own value, as the layers of a film cross: one over
+    /// middle gray (the tones are those of the picture exposed), then both,
+    /// as [`tint_row`] takes them. `None`: nothing to do.
+    fn tints(&self, c: usize, tone: &Tone) -> Option<(f32, f32, f32)> {
         let (s, h) = if self.bases.len() == 3 { (tone.shadows[c], tone.highlights[c]) } else { (0.0, 0.0) };
-        let by = 2f32.powf(self.exposure) / tone.key.max(1e-4);
-        move |v| {
-            let v = scene(v);
-            if s == 0.0 && h == 0.0 { v } else { v * tint(v * by, s, h) }
-        }
+        (s != 0.0 || h != 0.0).then(|| (2f32.powf(self.exposure) / tone.key.max(1e-4), s, h))
+    }
+
+    /// `then` of each value of the `plane` of channel `c`, made scene-linear
+    /// ([`Self::scene_fn`]) and tinted ([`Self::tints`]).
+    fn toned(&self, c: usize, plane: &[f32], black: f32, tone: &Tone, then: impl Fn(f32) -> f32 + Sync) -> Vec<f32> {
+        let scene = self.scene_fn(c, black);
+        let Some((by, s, h)) = self.tints(c, tone) else {
+            return plane.par_iter().map(|&v| then(scene(v))).collect();
+        };
+        let (level, mut out) = (simd::level(), vec![0.0; plane.len()]);
+        out.par_chunks_mut(TINT_RUN).zip(plane.par_chunks(TINT_RUN)).for_each(|(out, plane)| {
+            out.iter_mut().zip(plane).for_each(|(o, &v)| *o = scene(v));
+            tint_row(level, out, by, s, h);
+            out.iter_mut().for_each(|v| *v = then(*v));
+        });
+        out
     }
 
     /// Scene-linear value of a scanned transmission `v` of channel `c`, as
     /// [`Self::render_scene`] gives it but without exposure nor `balance`.
     pub fn scene_of(&self, c: usize, v: f32, black: f32, tone: &Tone) -> f32 {
-        self.toned_fn(c, black, tone)(v)
+        let v = self.scene_fn(c, black)(v);
+        self.tints(c, tone).map_or(v, |(by, s, h)| v * tint(v * by, s, h))
     }
 
     /// The tone of a pixel, 0 (the black point) to 1 (the white point) as the
@@ -987,8 +1014,7 @@ impl Analysis {
     pub fn render(&self, c: usize, plane: &[f32], black: f32, tone: &Tone) -> Vec<f32> {
         let balance = if self.bases.len() == 3 { tone.balance[c] } else { 0.0 };
         let k = 2f32.powf(self.exposure + balance);
-        let scene = self.toned_fn(c, black, tone);
-        plane.par_iter().map(|&v| srgb_encode(shoulder(scene(v) * k, tone.shoulder))).collect()
+        self.toned(c, plane, black, tone, |v| srgb_encode(shoulder(v * k, tone.shoulder)))
     }
 
     /// Scene-linear values of channel `c` with the exposure and balance
@@ -997,8 +1023,7 @@ impl Analysis {
     pub fn render_scene(&self, c: usize, plane: &[f32], black: f32, tone: &Tone) -> Vec<f32> {
         let balance = if self.bases.len() == 3 { tone.balance[c] } else { 0.0 };
         let k = 2f32.powf(self.exposure + balance);
-        let scene = self.toned_fn(c, black, tone);
-        plane.par_iter().map(|&v| scene(v) * k).collect()
+        self.toned(c, plane, black, tone, |v| v * k)
     }
 
     /// Render one channel scene-linear, before the tone curve: 1 at the
@@ -1008,8 +1033,7 @@ impl Analysis {
     pub fn render_linear(&self, c: usize, plane: &[f32], black: f32, tone: &Tone) -> Vec<f32> {
         let balance = if self.bases.len() == 3 { tone.balance[c] } else { 0.0 };
         let k = 2f32.powf(balance);
-        let scene = self.toned_fn(c, black, tone);
-        plane.par_iter().map(|&v| (scene(v) * k).max(0.0)).collect()
+        self.toned(c, plane, black, tone, |v| (v * k).max(0.0))
     }
 }
 
@@ -1029,6 +1053,13 @@ mod tests {
             let v: Vec<f32> = (0..=800).map(|i| 2f32.powf(i as f32 / 100.0 - 5.0)).map(|x| x * tint(x, s, h)).collect();
             assert!(v.windows(2).all(|p| p[1] > p[0]), "{s} {h}");
         }
+        // The same bits at each level, and one value at a time.
+        let row: Vec<f32> = (0..1003).map(|i| if i == 7 { 0.0 } else { 2f32.powf(i as f32 / 50.0 - 12.0) }).collect();
+        for level in simd::available() {
+            let mut got = row.clone();
+            tint_row(level, &mut got, 5.5, -0.7, 0.4);
+            assert!(got.iter().zip(&row).all(|(g, v)| *g == v * tint(v * 5.5, -0.7, 0.4)), "{level}");
+        }
         // A slide: transmission is the scene. Exposed 1 stop up, a gray at
         // 0.09 is the middle one; a DNG has the same tint, without exposure.
         let an = Analysis { bases: vec![1.0; 3], ends: vec![(0.0, 1.0); 3], gammas: vec![1.0; 3], mid_gammas: None, neutral_share: 0.0, exposure: 1.0, positive: true, curves: None, saturation: 0.0 };
@@ -1041,6 +1072,10 @@ mod tests {
             assert!((g[0] + 0.5).abs() < 1e-4 && g[1].abs() < 1e-4 && g[2] == 0.0, "{g:?}");
             assert!(b[0] == 0.0 && b[1].abs() < 1e-4 && (b[2] - 0.3).abs() < 1e-4, "{b:?}");
         }
+        // A value alone, as a plane longer than a run has it.
+        let long: Vec<f32> = (0..TINT_RUN + 5).map(|i| i as f32 / 5000.0).collect();
+        let render = an.render_scene(1, &long, 0.0, &tone);
+        assert!(long.iter().zip(&render).all(|(&v, r)| an.scene_of(1, v, 0.0, &tone) * 2.0 == *r));
         // Black and white has no balance.
         let bw = Analysis { bases: vec![1.0], ..an };
         assert_eq!(bw.render(0, &plane, 0.0, &tone), bw.render(0, &plane, 0.0, &Tone::default()));

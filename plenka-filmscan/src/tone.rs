@@ -19,6 +19,7 @@
 use crate::stop::{Stop, Stopped};
 use rayon::prelude::*;
 use crate::filter::box_mean;
+use crate::quick::exp2;
 use crate::simd::{self, versions, Level};
 /// How much of the base's distance from grey is removed at strength 1.
 const COMPRESSION: f32 = 0.5;
@@ -334,25 +335,6 @@ pub fn linear_srgb([l, a, b]: [f32; 3]) -> [f32; 3] {
     ]
 }
 
-/// `2^s` for `s` within ±[`VIGNETTE_MAX_STOPS`], to about 1e-6 of it, 1
-/// exactly at 0: the series of `2^(s/4)`, squared twice. Multiplications
-/// and additions only, so a loop over it is vectorized; `powf` is a call
-/// per pixel.
-#[inline(always)]
-pub(crate) fn exp2(s: f32) -> f32 {
-    let x = s * (std::f32::consts::LN_2 / 4.0);
-    let p = 1.0 / 5040.0 + x * (1.0 / 40320.0);
-    let p = 1.0 / 720.0 + x * p;
-    let p = 1.0 / 120.0 + x * p;
-    let p = 1.0 / 24.0 + x * p;
-    let p = 1.0 / 6.0 + x * p;
-    let p = 0.5 + x * p;
-    let p = 1.0 + x * p;
-    let q = 1.0 + x * p;
-    let q = q * q;
-    q * q
-}
-
 versions! {
     /// The vignette's gain on a row: `x2` and `y2` the squared distances
     /// from the center (their sum 1 at the corner), the fall-off from
@@ -426,16 +408,6 @@ mod tests {
         vignette(&mut p, w, h, stops, size);
         let [p] = p;
         p
-    }
-
-    #[test]
-    fn the_vignette_s_exponential_is_exact_enough() {
-        assert_eq!(exp2(0.0), 1.0);
-        for i in -3000..=3000 {
-            let s = i as f32 / 1000.0;
-            let want = 2f64.powf(s as f64);
-            assert!((exp2(s) as f64 / want - 1.0).abs() < 1e-6, "2^{s}: {} for {want}", exp2(s));
-        }
     }
 
     #[test]

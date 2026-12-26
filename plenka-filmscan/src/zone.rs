@@ -44,9 +44,10 @@
 
 use crate::frames::Rect;
 use crate::perspective::{Homography, Warp};
+use crate::quick::{cbrt, exp2, log2};
 use crate::simd::{self, versions, Level};
 use crate::stop::{Stop, Stopped};
-use crate::tone::{exp2, linear_srgb, luminance, oklab_with, ClarityMap};
+use crate::tone::{linear_srgb, luminance, oklab_with, ClarityMap};
 use rayon::prelude::*;
 
 /// Most masks on a frame.
@@ -1168,33 +1169,6 @@ fn apply_at(level: Level, planes: &mut [Vec<f32>], w: usize, place: &Place, zone
     stop.check()
 }
 
-/// The base 2 logarithm of a normal, positive `v`, to about 1e-6: a call per
-/// pixel to the system's is what kept the contrast from being vectorized.
-#[inline(always)]
-fn log2(v: f32) -> f32 {
-    // v = m 2^e, m within a factor of √2 of 1; then the series of atanh.
-    let bits = v.to_bits() as i32;
-    let e = (bits - std::f32::consts::FRAC_1_SQRT_2.to_bits() as i32) >> 23;
-    let m = f32::from_bits((bits - (e << 23)) as u32);
-    let s = (m - 1.0) / (m + 1.0);
-    let q = s * s;
-    e as f32 + s * (2.885_39 + q * (0.961_796_7 + q * (0.577_078 + q * (0.412_198_6 + q * 0.320_598_9))))
-}
-
-/// The cube root, to about 1e-6 of it: a first guess from the exponent, then
-/// two of Halley's steps.
-#[inline(always)]
-fn cbrt(v: f32) -> f32 {
-    let a = v.abs();
-    let mut t = f32::from_bits(a.to_bits() / 3 + 709_921_077);
-    for _ in 0..2 {
-        let c = t * t * t;
-        // The least of numbers: 0 is not divided by 0.
-        t = t * (c + 2.0 * a) / (2.0 * c + a + f32::MIN_POSITIVE);
-    }
-    t.copysign(v)
-}
-
 /// The gain of a contrast `c` on the luminance `y`, `by` one over the
 /// luminance that stays: their ratio to the power c/2.
 #[inline(always)]
@@ -1495,18 +1469,9 @@ mod tests {
         }
     }
 
-    /// The roots, logarithms and saturation of the vectorized loops against
-    /// the system's.
+    /// The saturation of the vectorized loop against the plain one.
     #[test]
-    fn the_quick_functions_are_close() {
-        for i in -260..200 {
-            let v = 2f32.powf(i as f32 / 10.0) * 1.01;
-            assert!((log2(v) - v.log2()).abs() <= 2e-6 * v.log2().abs().max(1.0), "log2 {v}");
-            for v in [v, -v] {
-                assert!((cbrt(v) / v.cbrt() - 1.0).abs() < 1e-6, "cbrt {v}");
-            }
-        }
-        assert_eq!(cbrt(0.0), 0.0);
+    fn the_quick_saturation_is_close() {
         let colors = [[0.5, 0.3, 0.1], [0.0, 0.0, 0.0], [1.4, 0.01, 0.6], [0.2, 0.2, 0.2], [-0.1, 0.02, 0.0], [1e-5, 3e-5, 2e-5], [0.0, 0.0, 0.9]];
         for s in [-1.0, -0.4, 0.0, 0.3, 1.0, 2.0] {
             let [mut r, mut g, mut b] = [0, 1, 2].map(|c| colors.map(|v| v[c]));
