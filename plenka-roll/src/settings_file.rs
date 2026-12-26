@@ -55,8 +55,9 @@ const ROLL_ONLY: &[&str] = &[FRAME_SIZE, FILM];
 pub const PERSPECTIVE_LINES: &str = "perspective-lines";
 
 /// What slides default to, where negatives have other defaults: a slide
-/// has its own contrast and highlight roll-off already.
-const SLIDE_DEFAULTS: &[(&str, &str)] = &[("local", "0"), ("shoulder", "0.85")];
+/// has its own contrast and highlight roll-off already, and its colors are
+/// the film's once the scanner's are corrected.
+const SLIDE_DEFAULTS: &[(&str, &str)] = &[("local", "0"), ("shoulder", "0.85"), ("slide-color", "1")];
 
 /// The options a frame may set on its own: how it is loaded and rendered.
 pub const PER_FRAME: &[&str] = &[
@@ -70,6 +71,7 @@ pub const PER_FRAME: &[&str] = &[
     "contrast",
     "saturation",
     "vibrance",
+    "slide-color",
     "local",
     "clarity",
     "vignette",
@@ -657,6 +659,8 @@ exposure = 1.2   # the sky
         let of = |text: &str, flags: &[&str]| SettingsFile::parse(text, "f").unwrap().resolve(&given(flags), "f").unwrap();
         let r = of("film = \"slide\"\n[frames.2]\nexposure = 1", &[]);
         assert_eq!((r.roll.film, r.roll.local, r.roll.shoulder), (RollFilm::Slide, 0.0, 0.85));
+        assert_eq!((r.roll.slide_color, r.frames[&2].slide_color, of("", &[]).roll.slide_color), (1.0, 1.0, 0.0));
+        assert_eq!(of("film = \"slide\"\nslide-color = 0", &[]).roll.slide_color, 0.0);
         assert_eq!((r.frames[&2].film, r.frames[&2].local), (RollFilm::Slide, 0.0));
         // The file's and the command line's values over them.
         assert_eq!(of("film = \"slide\"\nlocal = 0.3", &["--shoulder", "0.5"]).roll.local, 0.3);

@@ -12,7 +12,7 @@ use crate::progress::{engine_of, stop_of, unless_stopped, Event, Report, Stop, S
 use crate::settings::{ColorSpaceArg, ConvertArgs, CropArg, OutFormat, RollFilm};
 use crate::signatures::{in_band, Signature, Signing};
 use anyhow::{bail, Context, Result};
-use plenka_filmscan::color::Space;
+use plenka_filmscan::color::{Matrix, Space};
 use plenka_filmscan::curve::Curve;
 use plenka_filmscan::negative::{Analysis, Tone};
 use plenka_filmscan::tone::ClarityMap;
@@ -327,7 +327,7 @@ pub(super) fn render_raw(frame: Loaded, how: &Rendering, r: &dyn Report) -> Resu
     let (w, h, a) = (steps.w, steps.h, steps.a);
     let planes = steps.deblurred(frame.planes, &mut StageCache::new(0))?;
     check(r)?;
-    let linear = perf::timed("linear", w * h, || steps.each(&planes, Analysis::render_linear));
+    let linear = steps.linear(&planes);
     let linear = turned(linear, w, h, a.mirror, how.rotation);
     steps.note_specks();
     let (width, height) = if how.rotation % 180 == 90 { (h, w) } else { (w, h) };
@@ -382,6 +382,8 @@ struct Steps<'a> {
     /// Saturation or vibrance act, a mask's included.
     colors: bool,
     curve: Option<&'a Curve>,
+    /// A slide's scanner colors to linear sRGB (`--slide-color`).
+    matrix: Option<Matrix>,
     /// The masks that change this frame's tone, those that change its grain
     /// or sharpening, and where its pixels are for them.
     zones: Vec<Mask>,
@@ -404,6 +406,9 @@ impl<'a> Steps<'a> {
         let saturation = (a.saturation + an.saturation).clamp(-1.0, 1.0);
         let masks = |part: fn(&Zone) -> Zone| -> Vec<Mask> { a.zone.iter().map(part).filter(|z| z.acts(channels == 3)).map(|zone| Mask { zone, fit: None }).collect() };
         let (zones, details) = (masks(Zone::tone), masks(Zone::detail));
+        let tone = bw_params(a).tone;
+        let matrix = frame.colors.filter(|_| channels == 3 && a.film == RollFilm::Slide && a.slide_color > 0.0);
+        let matrix = matrix.map(|m| plenka_filmscan::color::partial(&m, a.slide_color, tone.balance.map(|b| 2f32.powf(b))));
         let mut steps = Steps {
             w: frame.img.width as usize,
             h: frame.img.height as usize,
@@ -412,13 +417,14 @@ impl<'a> Steps<'a> {
             an,
             a,
             need,
-            tone: bw_params(a).tone,
+            tone,
             black: a.black.unwrap_or([0.0; 3]),
             space,
             wide: channels == 3 && space != Space::Srgb,
             saturation,
             colors: channels == 3 && (saturation != 0.0 || a.vibrance != 0.0 || zones.iter().any(|m| m.zone.saturation != 0.0)),
             curve: a.curve.as_ref().filter(|c| !c.is_identity()),
+            matrix,
             zones,
             details,
             place: frame.place,
@@ -440,8 +446,9 @@ impl<'a> Steps<'a> {
         let ConvertArgs {
             deblur, local, clarity, color_space, contrast, vibrance, preserve_hue, vignette, vignette_size, dust_args, grain, color_noise,
             // Worked out in `new`: the tone, the black, the masks, the dust,
-            // the curve and the saturation are in the keys by their fields.
-            shoulder: _, balance: _, black: _, zone: _, dust: _, film: _, curve: _, saturation: _,
+            // the curve, the saturation and the slide's colors are in the keys
+            // by their fields.
+            shoulder: _, balance: _, black: _, zone: _, dust: _, film: _, curve: _, saturation: _, slide_color: _,
             // In the analysis, which is in a key.
             base: _, film_gamma: _, black_clip: _, white_clip: _, black_point: _, white_point: _, exposure: _, neutral_mids: _, restore: _, adapt: _, per_frame: _,
             // In the frame loaded: its source, and its size.
@@ -454,7 +461,7 @@ impl<'a> Steps<'a> {
         } = self.a;
         let crate::settings::DustArgs { dust_size, dust_strength, dust_uniformity } = dust_args;
         let deblurred = key_of(&[&source, &self.w, &self.h, &self.dpi, &self.channels, deblur]);
-        let scene = key_of(&[&deblurred, self.an, &self.tone, &self.black, local, clarity]);
+        let scene = key_of(&[&deblurred, self.an, &self.tone, &self.black, &self.matrix, local, clarity]);
         let encoded = key_of(&[
             &scene,
             color_space,
@@ -554,7 +561,7 @@ impl<'a> Steps<'a> {
     /// the colors on all three.
     fn by_scene(&self) -> bool {
         let a = self.a;
-        self.local() || self.wide || self.colors || self.curve.is_some() || a.contrast != 0.0 || a.vignette != 0.0 || !self.zones.is_empty() || (self.channels == 3 && a.preserve_hue > 0.0)
+        self.matrix.is_some() || self.local() || self.wide || self.colors || self.curve.is_some() || a.contrast != 0.0 || a.vignette != 0.0 || !self.zones.is_empty() || (self.channels == 3 && a.preserve_hue > 0.0)
     }
 
     /// `render` (one of [`Analysis`]') of every plane, with the holder's
@@ -584,11 +591,26 @@ impl<'a> Steps<'a> {
     /// The scene of the deblurred `planes`, after local tone and clarity.
     fn scene(&self, planes: &[Vec<f32>], cache: &mut StageCache) -> Result<Vec<Vec<f32>>> {
         let mut scene = perf::timed("scene", self.w * self.h, || self.each(planes, Analysis::render_scene));
+        if let Some(m) = &self.matrix {
+            plenka_filmscan::color::transform(&mut scene, m);
+        }
         if self.local() {
             local_tone(&mut scene, self.w, self.h, self.tone.key, self.a, self.r)?;
             cache.put(LOCAL, self.keys[LOCAL], &scene, None);
         }
         Ok(scene)
+    }
+
+    /// The linear values of the deblurred `planes`, a DNG's: linear sRGB.
+    fn linear(&self, planes: &[Vec<f32>]) -> Vec<Vec<f32>> {
+        perf::timed("linear", self.w * self.h, || {
+            let mut out = self.each(planes, Analysis::render_linear);
+            if let Some(m) = &self.matrix {
+                plenka_filmscan::color::transform(&mut out, m);
+                plenka_filmscan::color::into_gamut(&mut out, Space::Srgb);
+            }
+            out
+        })
     }
 
     /// The encoded positive of the scan `planes`, its dust removed.
@@ -611,7 +633,7 @@ impl<'a> Steps<'a> {
         } else {
             perf::timed("tone", px, || self.each(&planes, Analysis::render))
         };
-        let linear = self.need.linear.then(|| perf::timed("linear", px, || self.each(&planes, Analysis::render_linear)));
+        let linear = self.need.linear.then(|| self.linear(&planes));
         drop(planes);
         let dirt = self.dust.then(|| self.without_dust(&mut out));
         if linear.is_some() {
@@ -674,8 +696,8 @@ impl<'a> Steps<'a> {
         if wide {
             plenka_filmscan::color::transform(scene, &space.from_srgb());
         }
-        // Colors made more vivid than the space holds keep their hue.
-        if self.colors {
+        // Colors more vivid than the space holds keep their hue.
+        if self.colors || self.matrix.is_some() {
             plenka_filmscan::color::into_gamut(scene, space);
         }
         let encode = |v: f32| if wide { space.encode(v) } else { plenka_filmscan::negative::srgb_encode(v) };

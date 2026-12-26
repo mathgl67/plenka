@@ -80,9 +80,10 @@ repository's `CLAUDE.md`.
   - Slides (`BwParams::positive`, from `ConvertArgs::film`, key `film` of
     plenka.toml): no inversion, only a roll exposure (`slide_stops`);
     `SLIDE_DEFAULTS` (settings_file.rs) replace some defaults; crop and
-    deskew look for dark film around the picture (`Film::Positive`). Colors
-    scanned on a V700 (`captures/film/jmk/`), not yet compared with a
-    reference (another program's scan, or the slide on a light box).
+    deskew look for dark film around the picture (`Film::Positive`). The
+    scanner's colors to linear sRGB by `color::slide_matrix`, by the name in
+    the scan (`Loaded::colors`), applied in `Steps` (`--slide-color`), DNG
+    included: `docs/slide-colors.md`. No matrix for the V600 and Plustek.
   - Faded colors (`BwParams::restore`, `--restore`, color only, 0 by
     default: `curves: None`, rendering unchanged): `fade_curves` matches
     each layer's densities (a slide's `light_density`) at `RESTORE_KNOTS`

@@ -12,8 +12,9 @@ plenka convert diapos/
 
 `--film slide` (noté `film = "slide"` dans `plenka.toml` quand le rouleau
 est numérisé en diapositives, et **Film** dans les réglages de l'interface)
-n'inverse pas : les couleurs et le contraste de la diapositive sont gardés,
-et une seule exposition est réglée pour tout le rouleau. Le ton local est
+n'inverse pas : le contraste de la diapositive est gardé, les couleurs du
+scanner sont [corrigées](#les-couleurs-du-scanner), et une seule exposition
+est réglée pour tout le rouleau. Le ton local est
 alors désactivé et l'épaule des hautes lumières à 0.85, sauf si vous les
 réglez ; la base et le gamma du film, les tons moyens neutres et les
 options d'écrêtage ne font rien.
@@ -22,10 +23,23 @@ Numérisez-les aussi en diapositives : numérisées en négatif couleur, leurs
 ciels sont surexposés et leurs couleurs fausses.
 
 > [!NOTE]
-> Des diapositives ont été numérisées ainsi sur un V700, mais leurs
-> couleurs n'ont pas encore été comparées à une diapositive sur une table
-> lumineuse. Le nettoyage infrarouge peut prendre les traces d'argent de
-> la Kodachrome pour des poussières : `--no-ice` dans ce cas.
+> Le nettoyage infrarouge peut prendre les traces d'argent de la
+> Kodachrome pour des poussières : `--no-ice` dans ce cas.
+
+## Les couleurs du scanner
+
+Le rouge, le vert et le bleu d'un scanner ne sont pas ceux d'un écran :
+montrés tels quels, les ciels bleus et l'herbe sont ternes. **Couleurs des
+diapositives** (`--slide-color 0..1`) les corrige, à 1 par défaut en
+diapositive ; les gris ne changent pas. `0` donne les couleurs du scanner
+telles quelles, comme plenka jusqu'à la version 0.4.0. Les fichiers DNG ont
+aussi la correction.
+
+Elle agit sur les scans des Epson V700, V750, V800 et V850, que le fichier
+nomme ; sur les autres elle ne fait rien, et `convert` le dit. Elle a été
+mesurée avec des Velvia numérisées sur un V700, par rapport aux scans des
+mêmes diapositives par VueScan, et non avec une mire de couleurs : servez-vous
+de **Saturation** et de **Balance** si un autre film ne va pas.
 
 ## Des diapositives devenues rouges
 

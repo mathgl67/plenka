@@ -225,7 +225,7 @@ fn convert_ready<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measure
             // Analysed as if it were not retouched, nor its perspective put
             // right.
             let frame = flat.as_ref().or(plain.as_ref()).unwrap_or(&retouched);
-            check_base(frame.planes.len(), fa, r)?;
+            check_base(frame, fa, r)?;
             let mut col = collector(&frame.planes, fa);
             col.add(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize);
             let an = col.analyze(&bw_params(fa), fa.base.as_ref().map(|b| &b.0[..]));

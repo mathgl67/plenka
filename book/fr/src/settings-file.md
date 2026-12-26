@@ -41,7 +41,7 @@ De la plus faible à la plus forte :
 
 Une vue peut régler son rendu : `exposure`, `black-point`,
 `white-point`, `shoulder`, `curve`, `preserve-hue`,
-`balance`, `contrast`, `saturation`, `vibrance`, `local`, `clarity`,
+`balance`, `contrast`, `saturation`, `vibrance`, `slide-color`, `local`, `clarity`,
 `vignette`, `vignette-size`, `zone` (ses [masques](masks.md)),
 `retouch` (ses [retouches](retouch.md)),
 `grain`, `color-noise`, `deblur`, les options `sharpen`, `crop`, `picture`,

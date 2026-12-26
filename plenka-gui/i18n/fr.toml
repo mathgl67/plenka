@@ -45,6 +45,8 @@
 "exported by default" = "par défaut"
 "exposure {}, contrast {}" = "exposition {}, contraste {}"
 "Faded colors" = "Couleurs délavées"
+"Slide colors" = "Couleurs des diapositives"
+"The scanner's own colors corrected, grays kept: without it, blues and greens are dull. For scans of the V700, V750, V800 and V850; 0: off" = "Les couleurs propres au scanner corrigées, les gris gardés : sans cela, les bleus et les verts sont ternes. Pour les scans des V700, V750, V800 et V850 ; 0 : désactivé"
 "failed" = "échec"
 "Files" = "Fichiers"
 "Filmstrip" = "Bandeau de film"

@@ -47,7 +47,11 @@ pub(super) fn collector(planes: &[Vec<f32>], a: &ConvertArgs) -> plenka_filmscan
 }
 
 /// `--base` must give one value per channel; `--black` is for color.
-pub(super) fn check_base(channels: usize, a: &ConvertArgs, r: &dyn Report) -> Result<()> {
+pub(super) fn check_base(frame: &Loaded, a: &ConvertArgs, r: &dyn Report) -> Result<()> {
+    let channels = frame.planes.len();
+    if channels == 3 && a.film == RollFilm::Slide && a.slide_color > 0.0 && frame.colors.is_none() {
+        r.line("  note: the scan names no scanner whose colors are known; --slide-color does nothing".to_string());
+    }
     if channels == 1 && a.black.is_some() {
         r.line("  note: --black is for color scans; ignored on this gray scan".to_string());
     }
@@ -87,7 +91,7 @@ fn measure(f: &RollFrame, a: &ConvertArgs, proxy: Option<usize>, known: Option<&
     let straight = load_straight(f, a, f.mask.as_deref(), known, r)?;
     let proxy = proxy.map(|long_edge| Proxy::new(&straight, long_edge));
     let frame = crop_loaded(straight, &flattened(a), None);
-    check_base(frame.planes.len(), a, r)?;
+    check_base(&frame, a, r)?;
     let px = frame.img.width as usize * frame.img.height as usize;
     let mut samples = collector(&frame.planes, a);
     perf::timed("collect", px, || samples.add(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize));

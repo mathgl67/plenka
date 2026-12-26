@@ -10,6 +10,7 @@ made.
 | [other-models.md](other-models.md) | the untested models, and those not added |
 | [epsonscan.md](epsonscan.md) | what Epson Scan sends to the V850 |
 | [vuescan.md](vuescan.md), [vuescan-options.txt](vuescan-options.txt) | what VueScan does with the V850, measured |
+| [slide-colors.md](slide-colors.md) | the matrix for the colors of slides, how it was measured |
 | [v600.md](v600.md) | the Perfection V600, driven by the computer |
 | [v600-captures.md](v600-captures.md) | the V600 captures still needed |
 | [plustek.md](plustek.md) | Plustek's OpticFilm 135, 135i and 8200i, driven by the computer |
