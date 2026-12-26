@@ -24,6 +24,7 @@ use crate::stop::{Stop, Stopped};
 use crate::crop::max_trim_mm;
 use crate::frames::Film;
 use crate::negative::unblack;
+use crate::simd::{self, versions};
 use rayon::prelude::*;
 
 /// Largest angle corrected, in degrees: beyond, it is not a skew.
@@ -409,6 +410,8 @@ fn straight_lines(bands: &[(f64, Vec<f64>)], tol: f64, mid: f64, stop: Stop) -> 
     // `want` in the step, 1 one for every `want` in it, 2 see `nearest`
     // (a step over an end of an edge's reach). The ends are given room
     // (`slack`) for the rounding of `want` and of the step's index.
+    // By steps, then by bands: a line leans little, so what it asks of the
+    // bands one after another lies together.
     let step = tol.max(0.25) / 32.0;
     let base = lo - tol - 4.0 * step;
     let steps = if lo <= hi { ((hi + tol - base) / step) as usize + 6 } else { 0 };
@@ -416,7 +419,7 @@ fn straight_lines(bands: &[(f64, Vec<f64>)], tol: f64, mid: f64, stop: Stop) -> 
     let reach: Vec<u8> = (0..n * steps)
         .into_par_iter()
         .map(|at| {
-            let (k, c) = (at / steps, at % steps);
+            let (k, c) = (at % n, at / n);
             let (a, b) = (base + c as f64 * step - slack, base + (c + 1) as f64 * step + slack);
             let eps = |e: f64| 1e-9 * (1.0 + e.abs() + tol);
             // The edges that could reach the step, in order across.
@@ -434,29 +437,8 @@ fn straight_lines(bands: &[(f64, Vec<f64>)], tol: f64, mid: f64, stop: Stop) -> 
             state
         })
         .collect();
-    let reaches = |k: usize, want: f64| -> bool {
-        let at = (want - base) / step;
-        if !(at >= 0.0 && at < steps as f64) {
-            return false;
-        }
-        match reach[k * steps + at as usize] {
-            0 => false,
-            1 => true,
-            _ => nearest(k, want).is_some(),
-        }
-    };
-    // How many bands have an edge on that line; None once more than
-    // `misses` have none.
-    let count_on = |si: f64, b: f64, misses: usize, dt: &[f64]| -> Option<usize> {
-        let mut missed = 0;
-        for (k, dt) in dt.iter().enumerate() {
-            missed += !reaches(k, si + b * dt) as usize;
-            if missed > misses {
-                return None;
-            }
-        }
-        Some(n - missed)
-    };
+    let level = simd::level();
+    let near = |k: usize, want: f64| nearest(k, want).is_some();
     // A line found from band `i`: where it crosses the middle, its number
     // of bands, and what makes it again (its edges are only kept for the
     // lines merged).
@@ -481,7 +463,7 @@ fn straight_lines(bands: &[(f64, Vec<f64>)], tol: f64, mid: f64, stop: Stop) -> 
                     if b.abs() > max_slope {
                         continue;
                     }
-                    if let Some(count) = count_on(si, b, n - need, &dt) {
+                    if let Some(count) = count_on(level, &reach, &dt, (si, b), (base, 1.0 / step), n - need, &near) {
                         found.push(Found { middle: si + b * (mid - bands[i].0), count, i, si, b });
                     }
                 }
@@ -507,6 +489,46 @@ fn straight_lines(bands: &[(f64, Vec<f64>)], tol: f64, mid: f64, stop: Stop) -> 
         }
     }
     merged.into_iter().map(|f| (f.middle, on_line(f.i, f.si, f.b))).collect()
+}
+
+/// Bands looked at at once by [`count_on`].
+const BANDS: usize = 16;
+
+versions! {
+    /// How many bands have an edge on the line through `si` at slope `b`,
+    /// the bands `dt` away from it; None once more than `misses` have none.
+    /// `reach`: [`straight_lines`]'s table, its first step from `base` and
+    /// the steps' inverse; `near(k, want)` where it does not say. The
+    /// first and last steps of the table hold no edge: what is outside
+    /// takes them.
+    fn count_on(reach: &[u8], dt: &[f64], line: (f64, f64), steps: (f64, f64), misses: usize, near: &dyn Fn(usize, f64) -> bool) -> Option<usize> {
+        let n = dt.len();
+        let ((si, b), (base, inverse)) = (line, steps);
+        let last = (reach.len() / n).saturating_sub(1) as f64;
+        let mut missed = 0;
+        for (block, dt) in dt.chunks(BANDS).enumerate() {
+            let mut at = [0i32; BANDS];
+            for (at, dt) in at.iter_mut().zip(dt) {
+                let v = (si + b * dt - base) * inverse;
+                let v = if v > 0.0 { v } else { 0.0 };
+                // SAFETY: from 0 to the table's last step (a NaN is made 0),
+                // far under what an `i32` holds.
+                *at = unsafe { (if v < last { v } else { last }).to_int_unchecked::<i32>() };
+            }
+            for (j, (at, dt)) in at.iter().zip(dt).enumerate() {
+                let k = block * BANDS + j;
+                missed += match reach[*at as usize * n + k] {
+                    0 => 1,
+                    1 => 0,
+                    _ => !near(k, si + b * dt) as usize,
+                };
+            }
+            if missed > misses {
+                return None;
+            }
+        }
+        Some(n - missed)
+    }
 }
 
 /// The lean of the picture in a frame scan, from its [`edges`].
