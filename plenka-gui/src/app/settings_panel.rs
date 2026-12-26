@@ -428,7 +428,7 @@ impl App {
                 if reset_asked(&r) {
                     *out = Some(None);
                 } else if r.changed() {
-                    *out = Some(Some(toml::Value::Float(round(v))));
+                    *out = Some(Some(toml::Value::Float(tidy(v, *step))));
                 }
             }
             Kind::Switch(get) => {
@@ -514,6 +514,7 @@ impl App {
     /// [`App::setting_changed`], for these frames.
     pub(super) fn setting_changed_in(&mut self, key: &str, frames: Which) {
         if REMEASURE.contains(&key) {
+            self.keep_before();
             self.resolve();
             // Light while every change waiting is a crop's.
             self.work.recrop = RECROP.contains(&key) && (self.work.remeasure.is_none() || self.work.recrop);
@@ -720,7 +721,7 @@ impl App {
             return None;
         }
         let (v, range, step) = self.number(frame, key)?;
-        let new = round((v + steps * step).clamp(*range.start(), *range.end())) as f32;
+        let new = tidy((v + steps * step).clamp(*range.start(), *range.end()), step) as f32;
         let own = frame.is_none_or(|i| self.settings.frames.get(&self.frames[i].number).is_some_and(|t| t.contains_key(key)));
         if new == v && own {
             return None;
@@ -733,7 +734,7 @@ impl App {
             self.set(n, key, Some(point_value(&shifted(&now, new - v))));
             return Some(new);
         }
-        self.set(n, key, Some(toml::Value::Float(round(new))));
+        self.set(n, key, Some(toml::Value::Float(tidy(new, step))));
         Some(new)
     }
 
@@ -1315,6 +1316,12 @@ const SCROLL_GAP: f32 = 12.0;
 /// The decimals shown of a value moved by `step` (a fine step seen).
 fn decimals(step: f32) -> usize {
     (-step.log10()).ceil().clamp(0.0, 4.0) as usize
+}
+
+/// `v` for the file, moved by `step`: to 3 decimals, more where a fine
+/// step is smaller (it would be rounded away).
+pub(super) fn tidy(v: f32, step: f32) -> f64 {
+    super::round_to(v, decimals(step * FINE).max(3))
 }
 
 /// The decimals shown of `v`, moved by `step`: the step's, more for a

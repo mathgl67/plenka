@@ -282,6 +282,19 @@ fn a_perspective_put_right_by_itself() {
     let (v, now) = tilt(&h);
     assert!((v - 5.0).abs() < 0.05 && (now - turn).abs() < 0.01, "{v} {now} {turn}");
     settle(&mut h);
+    // Double-clicked on its rail: 0.
+    h.ctx.options_mut(|o| o.input_options.max_double_click_delay = 2.0);
+    h.run_steps(2);
+    let r = h.get_all(By::new().role(Role::Slider).label("Vertical")).next().unwrap().rect();
+    let at = egui::pos2(r.left() + 30.0, r.center().y);
+    h.event(egui::Event::PointerMoved(at));
+    h.run_steps(10);
+    for pressed in [true, false, true, false] {
+        h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
+    }
+    h.run_steps(2);
+    assert!(tilt(&h).0.abs() < 0.05, "{:?}", tilt(&h));
+    settle(&mut h);
     // Straight already, or nothing straight: left as it is, and said.
     for (i, said) in [(1, "Its lines are straight already"), (2, "Nothing put right: too few straight lines")] {
         h.state_mut().select(i);

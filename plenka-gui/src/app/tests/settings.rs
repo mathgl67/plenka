@@ -426,6 +426,41 @@ fn a_pick_goes_to_the_frame_clicked() {
     assert!(frames.get(&2).is_some_and(|t| t.contains_key("black-point")) && !frames.contains_key(&1), "{frames:?}");
 }
 
+/// A fine step smaller than a thousandth is not rounded away.
+#[test]
+fn the_finest_step_moves_its_setting() {
+    let d = synthetic_roll("fine-step", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let v = h.state().number(None, "sharpen-threshold").unwrap().0;
+    let new = h.state_mut().step_setting(None, "sharpen-threshold", super::settings_panel::FINE).unwrap();
+    assert!((new - v - 0.0004).abs() < 1e-6, "{v} {new}");
+}
+
+/// What fails while the previews are made is in the banner, once; not that
+/// of a roll closed since.
+#[test]
+fn a_preview_that_fails_is_told_once() {
+    let d = synthetic_roll("unrendered", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let now = h.state().work.placed;
+    let fail = |h: &mut Harness<'_, App>, generation: u64, error: &str| {
+        h.state().work.tx.send(Msg::Unrendered { generation, error: error.into() }).unwrap();
+        h.run_steps(2);
+    };
+    fail(&mut h, now + 5, "analysis: one");
+    fail(&mut h, now + 5, "02.tiff: two");
+    fail(&mut h, now + 6, "analysis: one");
+    assert_eq!(h.state().errors, ["analysis: one"]);
+    assert_eq!(h.state().log.iter().filter(|l| l.contains("one") || l.contains("two")).count(), 3);
+    h.state_mut().replace = Some(Vec::new());
+    h.state_mut().places_changed();
+    assert!(h.state().replace.is_none());
+    fail(&mut h, now, "late");
+    assert_eq!(h.state().errors.len(), 1);
+}
+
 /// A slider double-clicked on its rail goes back to its default: the
 /// roll's, or for a frame the roll's value.
 #[test]

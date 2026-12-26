@@ -366,7 +366,9 @@ fn resized_keeping(a: AreaMm, [l, r, t, b]: [bool; 4], (dx, dy): (f64, f64), (wm
 /// The rectangle drawn from corner `start` to the pointer at `to` (mm),
 /// within an image of `size` mm, whichever way it is dragged.
 fn drawn(start: (f64, f64), to: (f64, f64), (wmm, hmm): (f64, f64)) -> AreaMm {
-    let (x, y) = (to.0.clamp(0.0, wmm), to.1.clamp(0.0, hmm));
+    // Both: a drag may start on the margin around the image.
+    let within = |p: (f64, f64)| (p.0.clamp(0.0, wmm), p.1.clamp(0.0, hmm));
+    let (start, (x, y)) = (within(start), within(to));
     (start.0.min(x), start.1.min(y), (x - start.0).abs(), (y - start.1).abs())
 }
 
@@ -429,6 +431,7 @@ mod tests {
     fn drawn_either_way_within_the_image() {
         assert_eq!(drawn((20.0, 30.0), (10.0, 5.0), IMAGE), (10.0, 5.0, 10.0, 25.0));
         assert_eq!(drawn((20.0, 30.0), (150.0, 80.0), IMAGE), (20.0, 30.0, 80.0, 20.0));
+        assert_eq!(drawn((100.0, -10.0), (60.0, 30.0), IMAGE), (60.0, 0.0, 40.0, 30.0));
         assert!(too_small(drawn((20.0, 30.0), (22.0, 50.0), IMAGE), 5.0));
         assert!(!too_small(drawn((20.0, 30.0), (30.0, 40.0), IMAGE), 5.0));
     }

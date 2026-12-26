@@ -964,7 +964,13 @@ fn slider(v: &mut f32, range: std::ops::RangeInclusive<f32>) -> egui::Slider<'_>
 
 /// `v` to 3 decimals, for a tidy file.
 fn round(v: f32) -> f64 {
-    (v as f64 * 1000.0).round() / 1000.0
+    round_to(v, 3)
+}
+
+/// `v` to `places` decimals.
+fn round_to(v: f32, places: usize) -> f64 {
+    let k = 10f64.powi(places as i32);
+    (v as f64 * k).round() / k
 }
 
 /// A TOML value as the option's text.

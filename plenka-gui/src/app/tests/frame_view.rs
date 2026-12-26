@@ -374,6 +374,22 @@ fn the_negative_view_follows_the_measuring() {
     assert_ne!(texture(&h), before);
 }
 
+/// Compare keeps the frame before a setting that is measured again too.
+#[test]
+fn compare_has_the_frame_before_a_crop() {
+    let d = synthetic_roll("compare-crop", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.state_mut().open_view();
+    settle(&mut h);
+    assert!(h.state().view.before.is_none());
+    h.state_mut().set(Some(1), "angle", Some(toml::Value::Float(2.0)));
+    h.state_mut().setting_changed("angle", Some(0));
+    assert!(h.state().view.before.is_some());
+    settle(&mut h);
+}
+
 /// A held: the frame before the changes alone, until released, the tool in
 /// hand kept; tapped: before and after side by side.
 #[test]
