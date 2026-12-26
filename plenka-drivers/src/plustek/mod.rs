@@ -439,6 +439,7 @@ impl<B: Bus> Plustek<B> {
         let mut ir = infrared.then(|| Stack::new(Lay { gray: true, late: lay.late.map(|l| l + 1), ..lay }, lines));
         let (total, mut got) = ((m.lines * m.line_bytes()) as u64, 0u64);
         let levels = self.levels(kind);
+        let mut stopped = false;
         let whole = self.chip.scan(&m, &levels, &mut |data| {
             for line in data.chunks_exact(m.line_bytes()) {
                 match &mut ir {
@@ -447,9 +448,11 @@ impl<B: Bus> Plustek<B> {
                 }
                 got += line.len() as u64;
             }
-            progress(got, total)
+            stopped |= !progress(got, total);
+            !stopped
         })?;
-        Ok(whole.then(|| Kept { color: color.done(kept), infrared: ir.map(|ir| ir.done(kept)) }))
+        // Stopped on the last lines, the pass ended as a whole one.
+        Ok((whole && !stopped).then(|| Kept { color: color.done(kept), infrared: ir.map(|ir| ir.done(kept)) }))
     }
 
     /// One pass of the 8200i's window.
@@ -469,12 +472,16 @@ impl<B: Bus> Plustek<B> {
             gray: infrared,
         };
         let (mut stack, mut got) = (Stack::new(lay, window.lines), 0);
+        let mut stopped = false;
         let whole = self.chip.scan_c(window, infrared, &Aim::linear(), &mut |data| {
             stack.push(data);
             got += data.len() as u64;
-            progress(got)
+            stopped |= !progress(got);
+            !stopped
         })?;
-        Ok(whole.then(|| stack.done(kept)))
+        // Stopped on the last lines, the pass ended as a whole one: the
+        // infrared pass must not start.
+        Ok((whole && !stopped).then(|| stack.done(kept)))
     }
 
     fn scan(&mut self, req: &ScanRequest, ice: bool, progress: Progress<'_>) -> Result<Option<(Image, Option<Image>)>> {
