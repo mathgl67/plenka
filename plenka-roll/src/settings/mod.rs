@@ -413,7 +413,7 @@ pub struct ConvertArgs {
     /// deviation on the film in µm, undone by deconvolution on the linear
     /// scan (Richardson-Lucy, halo-free); 0: off. Try 5 to 10 µm. Before
     /// --sharpen, which only steepens edges on the positive
-    #[arg(long, hide_short_help = true, default_value_t = 0.0, value_parser = non_negative_f32, help_heading = "Sharpness")]
+    #[arg(long, hide_short_help = true, default_value_t = 0.0, value_parser = blur_um, help_heading = "Sharpness")]
     pub deblur: f32,
     /// Sharpening, 0 (off) to 1 and more
     ///
@@ -423,7 +423,7 @@ pub struct ConvertArgs {
     pub sharpen: f32,
     /// Sharpening radius on the film, in µm (the same look at any
     /// resolution; the V850 resolves about 10 µm)
-    #[arg(long, hide_short_help = true, default_value_t = 10.0, value_parser = positive_f32, help_heading = "Sharpness")]
+    #[arg(long, hide_short_help = true, default_value_t = 10.0, value_parser = radius_um, help_heading = "Sharpness")]
     pub sharpen_radius: f32,
     /// Detail fainter than this (0..1 of the output range) is not
     /// sharpened, which spares fine grain and noise
@@ -640,7 +640,7 @@ pub struct ConvertArgs {
     #[arg(long, hide_short_help = true, value_parser = parse_black, help_heading = "Tone")]
     pub black: Option<[f32; 3]>,
     /// Infrared cleaning: widest defect removed, in mm
-    #[arg(long, hide_short_help = true, default_value_t = 0.4, value_parser = positive_f64, help_heading = "Cleaning")]
+    #[arg(long, hide_short_help = true, default_value_t = 0.4, value_parser = defect_mm, help_heading = "Cleaning")]
     pub ice_width: f64,
     /// Infrared cleaning: drop in infrared that marks a defect (fraction)
     #[arg(long, hide_short_help = true, default_value_t = 0.08, value_parser = fraction_f32, help_heading = "Cleaning")]
@@ -677,7 +677,7 @@ pub struct ConvertArgs {
 #[derive(clap::Args, Clone)]
 pub struct DustArgs {
     /// Largest speck removed, in mm (color: 0.15 at most)
-    #[arg(long, hide_short_help = true, default_value_t = 0.5, value_parser = positive_f64, help_heading = "Cleaning")]
+    #[arg(long, hide_short_help = true, default_value_t = 0.5, value_parser = defect_mm, help_heading = "Cleaning")]
     pub dust_size: f64,
     /// Detection threshold (higher removes less), in multiples of the local texture
     #[arg(long, hide_short_help = true, default_value_t = 6.0, value_parser = positive_f32, help_heading = "Cleaning")]

@@ -212,6 +212,10 @@ pub struct BwResult {
 /// color end points.
 const MIN_T: f32 = 0.002;
 
+/// The brightest scene value rendered: points or a film gamma that make no
+/// sense give white, not an infinity the filters would spread as holes.
+const MOST_LIGHT: f32 = 1e12;
+
 /// Density histogram resolution: 0..MAX_D in BINS steps.
 const MAX_D: f32 = 4.0;
 const BINS: usize = 8192;
@@ -891,7 +895,7 @@ impl Analysis {
         let g = self.gammas[c];
         let l_black = 10f32.powf((d_black - d_white) / g);
         let span = (1.0 - l_black).max(1e-6);
-        move |d| (10f32.powf((d - d_white) / g) - l_black) / span
+        move |d| ((10f32.powf((d - d_white) / g) - l_black) / span).min(MOST_LIGHT)
     }
 
     /// Scene-linear value of a scanned transmission of channel `c`.
@@ -997,6 +1001,19 @@ mod tests {
 
     /// Slides: brighter stays brighter and colors keep their ratios; the
     /// roll's brightest parts come near white.
+    /// Points and a film gamma that make no sense: still a picture, each
+    /// value finite before the filters.
+    #[test]
+    fn no_infinite_light() {
+        let img: Vec<f32> = (1..=4000).map(|i| i as f32 / 4000.0).collect();
+        let p = BwParams { film_gamma: 1e-6, black_point: Some(vec![0.1]), white_point: Some(vec![0.2]), inset: 0.0, ..BwParams::default() };
+        let mut col = Collector::new(&[0.0], p.inset);
+        col.add(&[&img], 80, 50);
+        let a = col.analyze(&p, None);
+        let light = a.render_scene(0, &img, 0.0, &p.tone);
+        assert!(light.iter().all(|v| v.is_finite()) && light.iter().any(|&v| v > 1.0));
+    }
+
     #[test]
     fn slides_are_exposed_not_inverted() {
         let (w, h) = (100, 100);

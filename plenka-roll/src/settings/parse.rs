@@ -168,6 +168,21 @@ pub fn non_negative_f64(s: &str) -> std::result::Result<f64, String> {
     checked(s, |v| v >= 0.0, "must be 0 or more")
 }
 
+/// A radius on the film, µm: more would only be a slower blur of the whole.
+pub fn radius_um(s: &str) -> std::result::Result<f32, String> {
+    checked(s, |v| v > 0.0 && v <= 200.0, "must be more than 0, at most 200 (µm on the film)")
+}
+
+/// The scanner's blur, µm on the film.
+pub fn blur_um(s: &str) -> std::result::Result<f32, String> {
+    checked(s, |v| (0.0..=100.0).contains(&v), "must be from 0 to 100 (µm on the film)")
+}
+
+/// The size of a defect, mm on the film.
+pub fn defect_mm(s: &str) -> std::result::Result<f64, String> {
+    checked(s, |v| v > 0.0 && v <= 10.0, "must be more than 0, at most 10 (mm on the film)")
+}
+
 pub fn clip_percent(s: &str) -> std::result::Result<f64, String> {
     checked(s, |v| (0.0..50.0).contains(&v), "must be a percentage from 0 to under 50")
 }
@@ -330,6 +345,8 @@ mod tests {
 
     #[test]
     fn shell_words() {
+        assert!(radius_um("200").is_ok() && radius_um("201").is_err() && radius_um("0").is_err() && radius_um("inf").is_err());
+        assert!(blur_um("0").is_ok() && blur_um("1e6").is_err() && defect_mm("10").is_ok() && defect_mm("1e9").is_err());
         assert_eq!(shell_quote("roll-01.tiff"), "roll-01.tiff");
         assert_eq!(shell_quote(""), "''");
         assert_eq!(shell_quote("my roll"), "'my roll'");
