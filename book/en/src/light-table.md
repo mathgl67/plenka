@@ -70,8 +70,9 @@ keys then act on all of them:
   [their own](exporting.md#borders), in place of the roll's;
 - **Delete…**: asked once for all of them.
 
-In the panel, **N frames** takes the place of **Frame N**: a setting you
-change gets the same value on each of them. The crop, its angle and
+The panel then edits them, and turns amber: **N frames** takes the place of
+**Frame N**, and a setting you change gets the same value on each of them.
+Back to one frame selected, it edits the whole roll again. The crop, its angle and
 its perspective stay the active frame's. <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes the change on all
 of them.
 
@@ -84,8 +85,10 @@ settings set either:
 - **Whole roll**: what every frame does;
 - **Frame N**: what the selected frame does differently.
 
-On the light table they are the roll's, in the [frame view](frame-view.md)
-the frame's; <kbd>V</kbd> switches between the two. The choice
+On the light table they are the roll's, unless several frames are selected; in
+the [frame view](frame-view.md), the frame's. <kbd>V</kbd> switches between the
+two, and is kept for the light table and for the frame view apart, until plenka
+closes. The choice
 and the whole panel turn amber while they are one frame's. A line under it
 tells, for the roll, the picture's size and the frames set apart (those with
 settings of their own); for a frame, its dust, its sharpness and how much it

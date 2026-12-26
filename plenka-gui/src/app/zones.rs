@@ -17,7 +17,7 @@ use crate::look;
 use crate::icons::{self, Icon};
 use super::crop::AMBER;
 use super::settings_panel::pointer_slider;
-use super::{round, slider, App, Tab, Target};
+use super::{round, slider, App, Tab};
 use crate::i18n::tr;
 use crate::keymap::{hint, Act};
 use crate::widgets;
@@ -595,7 +595,8 @@ impl App {
             self.view.retouch.forget();
             self.view.tool = Tool::Masks;
             // Its list and sliders are in the side panel.
-            (self.tab, self.hide_panel, self.panel.target) = (Tab::Settings, false, Target::Frame);
+            (self.tab, self.hide_panel) = (Tab::Settings, false);
+            self.follow_target();
         }
     }
 

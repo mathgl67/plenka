@@ -485,7 +485,7 @@
 "Remove {} from your curves" = "Retirer {} de vos courbes"
 "Save" = "Enregistrer"
 
-"{}: the default" = "{} : par défaut"
+"{}: the default (whole roll)" = "{} : la valeur par défaut (rouleau entier)"
 "{}: the roll's (frame {})" = "{} : celui du rouleau (vue {})"
 "the Performance window: how long the work takes" = "la fenêtre Performances : le temps que prend le travail"
 "Performance" = "Performances"
@@ -1054,3 +1054,6 @@
 "whole roll" = "rouleau entier"
 "frames {}" = "vues {}"
 "the scans deleted stay in the trash" = "les scans supprimés restent à la corbeille"
+"{} {} (whole roll)" = "{} {} (rouleau entier)"
+"editing {} frames" = "réglage de {} vues"
+"The settings edit the frames selected; click to edit the whole roll" = "Les réglages changent les vues sélectionnées ; cliquez pour régler le rouleau entier"

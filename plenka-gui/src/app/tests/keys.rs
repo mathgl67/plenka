@@ -437,7 +437,7 @@ fn a_tool_is_the_frames_and_has_its_way_out() {
     settle(&mut h);
     // The settings edit the roll: the tools are the frame's all the same.
     for (key, band) in [(egui::Key::C, "Crop of frame 2"), (egui::Key::M, "Masks of frame 2 alone"), (egui::Key::S, "Strokes of frame 2 alone")] {
-        h.state_mut().panel.target = Target::Roll;
+        h.state_mut().choose_target(Target::Roll);
         h.key_press(key);
         h.run_steps(2);
         assert!(h.state().on_frame_alone(), "{band}");

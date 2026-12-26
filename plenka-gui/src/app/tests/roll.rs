@@ -596,7 +596,7 @@ fn a_blurred_frame_is_soft() {
     assert!(shares.iter().enumerate().all(|(i, s)| i == 1 || *s >= SOFT), "{shares:?}");
     // Said in the frame's settings.
     h.state_mut().select(1);
-    h.state_mut().panel.target = Target::Frame;
+    h.state_mut().choose_target(Target::Frame);
     h.run_steps(2);
     assert!(h.query_all(By::new().label_contains("soft? ")).count() == 1);
 }

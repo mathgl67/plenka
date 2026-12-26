@@ -71,7 +71,7 @@ fn a_picture_drawn_by_hand() {
     let [w, ht] = h.state().frames[0].texture.as_ref().unwrap().resolution();
     assert!((w as f32 / ht as f32 - 0.75).abs() < 0.05, "{w} x {ht}");
     // The frame's settings (the frame view shows "Frame 1" too).
-    h.state_mut().panel.target = Target::Frame;
+    h.state_mut().choose_target(Target::Frame);
     h.run_steps(2);
     // On the panel, and on the crop panel of the Negative view.
     assert_eq!(h.get_all_by_label("Reset crop").count(), 2);
@@ -209,7 +209,7 @@ fn a_picture_turned_by_dragging_and_levelled() {
     h.run_steps(1);
     assert_eq!(h.state().backdrop, back.next());
     // Reset crop: not turned any more.
-    h.state_mut().panel.target = Target::Frame;
+    h.state_mut().choose_target(Target::Frame);
     h.run_steps(2);
     h.get_all_by_label("Reset crop").next().unwrap().click();
     h.run_steps(2);

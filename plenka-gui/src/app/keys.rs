@@ -412,7 +412,7 @@ impl App {
         }
         // A tool that works on the frame alone: nothing to choose.
         if self.pressed(ctx, Act::Target) && self.selected.is_some() && !self.on_frame_alone() {
-            self.panel.target = if self.panel.target == Target::Roll { Target::Frame } else { Target::Roll };
+            self.choose_target(if self.panel.target == Target::Roll { Target::Frame } else { Target::Roll });
             self.say(match self.panel.target {
                 Target::Roll => tr!("the whole roll's settings").to_string(),
                 Target::Frame => match &self.selection()[..] {
@@ -449,7 +449,7 @@ impl App {
         self.say(match frame {
             Some(_) if !self.also.is_empty() => tr!("{} {} ({} frames)", label_of(key), v, self.selection().len()),
             Some(i) => tr!("{} {} (frame {})", label_of(key), v, self.frames[i].number),
-            None => format!("{} {v}", label_of(key)),
+            None => tr!("{} {} (whole roll)", label_of(key), v),
         });
     }
 

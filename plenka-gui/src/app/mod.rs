@@ -1004,7 +1004,9 @@ impl eframe::App for App {
         self.autosave(&ctx);
         self.keys_in_front(&ctx);
         self.undo_keys(&ctx);
+        self.follow_target();
         self.shortcuts(&ctx);
+        self.follow_target();
         self.render_stale(&ctx);
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
         if !self.errors.is_empty() {

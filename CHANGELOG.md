@@ -74,6 +74,12 @@
 - The control that has the keyboard (Tab) is ringed, and the shortcuts still
   work meanwhile, but Enter, Space and the arrows, which are its own.
 - The top bar's button is **Export the roll**, which it always did.
+- Several frames selected on the light table take the settings changed, as they
+  took the turns and the resets: the whole roll took them, unless **V** was
+  pressed. One frame selected still leaves them to the whole roll.
+- The choice between the whole roll and the frame (V) is kept, for the light
+  table and for the frame view apart, and the messages say whose setting
+  changed.
 - Undo and redo are two arrows in the top bar, no longer in the **History**
   menu, and say what they changed and whose it is.
 - A question has the keyboard on the answer that loses nothing (Enter gives it),

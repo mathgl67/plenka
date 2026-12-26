@@ -25,8 +25,9 @@ it, for a larger frame; <kbd>F7</kbd> hides the side panel too, and
 The view edits **this frame**: opening it switches the settings to the
 frame's own, and the tag beside the frame's number in the bar says so
 (**editing this frame**, in the accent). Click it, or press <kbd>V</kbd>,
-to edit the whole roll from here (**editing the whole roll**); back on the
-light table, the settings are the roll's again.
+to edit the whole roll from here (**editing the whole roll**): the next
+frames you open then do too, until you switch back. The light table has
+[its own choice](light-table.md#the-rolls-settings-and-a-frames-own).
 
 ## The tools
 

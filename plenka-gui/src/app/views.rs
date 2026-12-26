@@ -574,8 +574,11 @@ impl App {
             // Whose settings the panel edits, said here too, where the eyes are.
             let tool = self.on_frame_alone();
             let own = tool || self.panel.target == Target::Frame;
+            let several = tr!("editing {} frames", self.selection().len());
             let (text, hover) = if tool {
                 (tr!("editing this frame"), tr!("This tool works on this frame alone"))
+            } else if own && !self.also.is_empty() {
+                (&*several, tr!("The settings edit the frames selected; click to edit the whole roll"))
             } else if own {
                 (tr!("editing this frame"), tr!("The settings edit this frame alone; click to edit the whole roll"))
             } else {
@@ -589,7 +592,7 @@ impl App {
             if tool {
                 ui.add(b.sense(egui::Sense::hover())).on_hover_text(hover);
             } else if ui.add(b).on_hover_text(hint(hover, Act::Target)).clicked() {
-                self.panel.target = if own { Target::Roll } else { Target::Frame };
+                self.choose_target(if own { Target::Roll } else { Target::Frame });
             }
             ui.separator();
             let mut scan = self.view.look.scan;
@@ -682,7 +685,8 @@ impl App {
         }
         if self.view.has(Tool::Crop) && !was {
             // Its ratio, its angle and its guide are in the side panel.
-            (self.tab, self.hide_panel, self.panel.target) = (super::Tab::Settings, false, Target::Frame);
+            (self.tab, self.hide_panel) = (super::Tab::Settings, false);
+            self.follow_target();
         }
         let masks = ui
             .add_enabled(!scan, |ui: &mut egui::Ui| tool(ui, Icon::Masks, self.masking(), tr!("Masks"), Act::Masks))
@@ -982,13 +986,13 @@ impl App {
         let generation = self.work.generation.load(std::sync::atomic::Ordering::Relaxed);
         self.work.waiting = Some(super::messages::Waiting { previews: true, ..super::messages::Waiting::now(Some(generation)) });
         self.view.look = Look::default();
-        self.panel.target = Target::Frame;
+        self.follow_target();
     }
-    /// Back to the light table; the settings then edit the roll.
+    /// Back to the light table.
     pub(super) fn close_view(&mut self) {
         self.view.open = false;
         self.leave_tools();
-        self.panel.target = Target::Roll;
+        self.follow_target();
     }
     /// What the frame view shows of frame `i`: its render, unless the
     /// preview is newer (it comes first after a change); while cropping,
@@ -1221,13 +1225,16 @@ impl App {
         if self.selected.is_none() && !self.frames.is_empty() {
             self.select(0);
         }
-        // The view opened for the pick: whose point it is stays edited.
         if !self.view.open {
             (self.view.open, self.view.look) = (true, Look::default());
         }
         self.view.look.scan = false;
         self.leave_tools();
         self.view.tool = Tool::Pick(Pick { aim, frame });
+        // Whose point it is stays edited, though the view opens for it: not a
+        // choice, the next view opened is the frame's again.
+        self.follow_target();
+        self.panel.target = if frame.is_some() { Target::Frame } else { Target::Roll };
     }
 
     /// The pipette clicked on frame `i` at `at` (fractions of the positive

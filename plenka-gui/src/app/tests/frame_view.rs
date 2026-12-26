@@ -225,6 +225,7 @@ fn the_ring_takes_the_color_clicked() {
     settle(&mut h);
     h.state_mut().select(1);
     h.state_mut().view.open = true;
+    h.state_mut().choose_target(Target::Roll);
     settle(&mut h);
     h.get_by_label("Ring").click();
     h.run_steps(2);
@@ -243,7 +244,7 @@ fn the_ring_takes_the_color_clicked() {
     assert!(!h.state().settings.roll.contains_key("balance"), "{:?}", h.state().settings.roll);
     settle(&mut h);
     // The frame's own, when its settings are edited.
-    h.state_mut().panel.target = Target::Frame;
+    h.state_mut().choose_target(Target::Frame);
     ring_rendered(&mut h);
     h.get_by_label("0.2").click();
     h.run_steps(2);
@@ -271,6 +272,7 @@ fn the_tone_ring_takes_exposure_and_contrast() {
     settle(&mut h);
     h.state_mut().select(1);
     h.state_mut().view.open = true;
+    h.state_mut().choose_target(Target::Roll);
     h.state_mut().view.tool = Tool::Ring;
     h.state_mut().view.ring.mode = ring::Mode::Tone;
     settle(&mut h);
@@ -287,7 +289,7 @@ fn the_tone_ring_takes_exposure_and_contrast() {
     assert!(!h.state().settings.frames.contains_key(&2));
     settle(&mut h);
     // The frame's own: only its exposure, as Darker leaves the contrast.
-    h.state_mut().panel.target = Target::Frame;
+    h.state_mut().choose_target(Target::Frame);
     ring_rendered(&mut h);
     let e2 = value(&h, Some(1), "exposure");
     h.get_by_role_and_label(Role::Button, "Darker").click();

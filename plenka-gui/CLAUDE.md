@@ -79,8 +79,10 @@ repository's `CLAUDE.md`.
   by their index, is dropped);
   `settings_panel.rs` (its `points.rs` and `curves.rs`: the rows of the black
   and white points and of the curve; the roll's or the selected frame's settings,
-  `Target`, which follows the view: `open_view` sets the frame,
-  `close_view` the roll, V switches; `target_header`, the switch, amber
+  `Target`: `follow_target`, each frame, sets it when what is selected and shown
+  changes (`On`: one frame on the light table, the roll; in the view, that frame;
+  several, them; a tool, its frame), `choose_target` (V) is kept for each, never
+  set `panel.target` elsewhere (but the pipette, for its own time); `target_header`, the switch, amber
   with the panel while a frame is edited; `roll_line`, `frame_line` under it;
   `set_apart`: what makes a frame differ (a turn alone does not), `apart_text`
   in words, the tiles' `Icon::Sliders`; groups in folding

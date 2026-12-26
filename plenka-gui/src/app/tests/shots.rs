@@ -47,12 +47,11 @@ fn shots() {
     // Several frames selected: the light table, their settings, the export.
     h.state_mut().select(1);
     h.state_mut().extend_to(3);
-    h.state_mut().panel.target = Target::Frame;
     shot(&mut h, "selection");
     h.state_mut().tab = Tab::Export;
     h.state_mut().export_part = true;
     shot(&mut h, "selection-export");
-    (h.state_mut().tab, h.state_mut().export_part, h.state_mut().panel.target) = (Tab::Settings, false, Target::Roll);
+    (h.state_mut().tab, h.state_mut().export_part) = (Tab::Settings, false);
     h.state_mut().select(1);
     let as_opened = h.state().settings.roll.clone();
     h.state_mut().selected = Some(1);

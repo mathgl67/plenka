@@ -61,6 +61,22 @@ pub(super) enum Target {
     Frame,
 }
 
+/// What the settings may be for: the target is chosen apart for each.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum On {
+    /// No frame selected: the roll alone.
+    #[default]
+    Nothing,
+    /// One frame selected on the light table: the roll first.
+    Table,
+    /// One frame in the frame view: that frame first.
+    View,
+    /// Several frames selected: they first, each time some are.
+    Several,
+    /// A tool that works on one frame: that frame.
+    Tool,
+}
+
 /// A setting changed in a panel: its key, and its value (none: unset).
 pub(super) type Change = (&'static str, Option<toml::Value>);
 
@@ -68,6 +84,10 @@ pub(super) type Change = (&'static str, Option<toml::Value>);
 pub(super) struct Panel {
     /// Whose settings are edited: the roll's or the selected frame's.
     pub(super) target: Target,
+    /// What `target` was last set for, and what was chosen for one frame on
+    /// the light table, for one in the frame view and for those selected.
+    on: On,
+    chosen: [Target; 3],
     /// The setting the keys move (a number, or "exposure").
     pub(super) active: &'static str,
     /// The wheel's turn over a setting not yet a whole step.
@@ -90,7 +110,7 @@ pub(super) struct Panel {
 
 impl Default for Panel {
     fn default() -> Panel {
-        Panel { target: Target::default(), active: "exposure", wheel: 0.0, scrolled: None, offset: 0.0, texts: Default::default(), curve_drag: None, curve_name: None, curve_error: None, reveal: false }
+        Panel { target: Target::default(), on: On::default(), chosen: [Target::Roll, Target::Frame, Target::Frame], active: "exposure", wheel: 0.0, scrolled: None, offset: 0.0, texts: Default::default(), curve_drag: None, curve_name: None, curve_error: None, reveal: false }
     }
 }
 
@@ -651,7 +671,7 @@ impl App {
         self.say(match numbers[0] {
             Some(_) if numbers.len() > 1 => tr!("{}: the roll's ({} frames)", label_of(key), numbers.len()),
             Some(n) => tr!("{}: the roll's (frame {})", label_of(key), n),
-            None => tr!("{}: the default", label_of(key)),
+            None => tr!("{}: the default (whole roll)", label_of(key)),
         });
     }
 
@@ -898,13 +918,49 @@ impl App {
         }
     }
 
+    /// The target that goes with what is selected and shown, once that
+    /// changed: the one chosen there before (V), kept until plenka closes.
+    pub(super) fn follow_target(&mut self) {
+        let on = match self.selected {
+            None => On::Nothing,
+            Some(_) if self.on_frame_alone() => On::Tool,
+            Some(_) if !self.also.is_empty() => On::Several,
+            Some(_) if self.view.open => On::View,
+            Some(_) => On::Table,
+        };
+        if on == self.panel.on {
+            return;
+        }
+        // Frames selected anew: a tool taken up meanwhile keeps the choice.
+        if self.also.is_empty() {
+            self.panel.chosen[2] = Target::Frame;
+        }
+        self.panel.on = on;
+        self.panel.target = match on {
+            On::Nothing => Target::Roll,
+            On::Tool => Target::Frame,
+            On::Table => self.panel.chosen[0],
+            On::View => self.panel.chosen[1],
+            On::Several => self.panel.chosen[2],
+        };
+    }
+
+    /// The target chosen by the user, for what is selected and shown.
+    pub(super) fn choose_target(&mut self, target: Target) {
+        self.follow_target();
+        match self.panel.on {
+            On::Nothing | On::Tool => return,
+            On::Table => self.panel.chosen[0] = target,
+            On::View => self.panel.chosen[1] = target,
+            On::Several => self.panel.chosen[2] = target,
+        }
+        self.panel.target = target;
+    }
+
     /// Whose settings the tab edits, above them (not scrolled away): the
     /// roll's or the selected frame's (amber, as the panel's tint).
     pub(super) fn target_header(&mut self, ui: &mut egui::Ui) {
         let frame = self.selected.and_then(|i| self.frames.get(i)).map(|f| f.number);
-        if frame.is_none() {
-            self.panel.target = Target::Roll;
-        }
         let all = self.selection();
         let frame_text = match frame {
             Some(_) if all.len() > 1 => tr!("{} frames", all.len()),
@@ -917,7 +973,10 @@ impl App {
             Segment::new(Target::Roll, tr!("Whole roll")).hover(&of_roll),
             Segment::new(Target::Frame, frame_text).hover(&of_frames).enabled(frame.is_some()).own(),
         ];
-        widgets::segmented(ui, &mut self.panel.target, &segments, true);
+        let mut target = self.panel.target;
+        if widgets::segmented(ui, &mut target, &segments, true) {
+            self.choose_target(target);
+        }
         // Several frames: whose values the panel shows.
         if let (Target::Frame, Some(n), true) = (self.panel.target, frame, all.len() > 1) {
             ui.add(egui::Label::new(egui::RichText::new(tr!("Frames {}: each takes what you change; the values shown are frame {}'s", self.numbers_of(&all), n)).weak()).wrap());

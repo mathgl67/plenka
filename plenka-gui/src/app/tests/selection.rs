@@ -236,7 +236,7 @@ fn several_frames_edited_and_deleted() {
     settle(&mut h);
     h.state_mut().select(1);
     h.state_mut().click(3, crate::app::selection::Click::Toggle);
-    h.state_mut().panel.target = Target::Frame;
+    h.state_mut().choose_target(Target::Frame);
     h.state_mut().panel.active = "contrast";
     h.state_mut().save();
     let shown = |h: &Harness<'_, App>| h.state().frames.iter().map(|f| f.shown).collect::<Vec<_>>();
@@ -335,6 +335,10 @@ fn the_selection_s_bar_and_menu() {
     assert_eq!((own(&h, 1, "mirror"), toast(&h).as_str()), (Some("false".into()), "2 frames not mirrored"));
     button(&mut h, "Reset settings");
     assert!(h.state().settings.frames.is_empty());
+    // Several: theirs already.
+    h.key_press(Key::V);
+    h.run_steps(2);
+    assert_eq!(toast(&h), "the whole roll's settings");
     h.key_press(Key::V);
     h.run_steps(2);
     assert_eq!(toast(&h), "the 2 selected frames' own settings");
@@ -408,7 +412,7 @@ fn every_way_to_set_the_selected_frames() {
     h.state_mut().changed(None);
     h.state_mut().select(0);
     h.state_mut().extend_to(1);
-    h.state_mut().panel.target = Target::Frame;
+    h.state_mut().choose_target(Target::Frame);
     settle(&mut h);
     // The active frame's angle goes with its section, frame 2's stays.
     h.get_by_label("reset Geometry").click();
@@ -523,4 +527,77 @@ fn the_selection_emptied() {
     h.get_by_label("r-02.tiff").click();
     h.run_steps(2);
     assert_eq!(h.state().selection(), [1]);
+}
+
+/// Several frames selected take the settings; one alone leaves them to the
+/// roll. V is kept for what it was pressed on, each place apart.
+#[test]
+fn the_settings_go_to_the_frames_selected() {
+    use egui::{Key, Modifiers};
+    let d = synthetic_roll("target", 4);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let press = |h: &mut Harness<'_, App>, m, key| {
+        // On the light table, Escape stops the work under way first.
+        if key == Key::Escape {
+            settle(h);
+        }
+        h.key_press_modifiers(m, key);
+        h.run_steps(3);
+    };
+    let target = |h: &Harness<'_, App>| h.state().panel.target;
+    let said = |h: &Harness<'_, App>| h.state().toast.as_ref().map(|t| t.0.clone()).unwrap_or_default();
+    h.state_mut().panel.active = "contrast";
+    h.get_by_label("r-01.tiff").click();
+    h.run_steps(3);
+    assert_eq!(target(&h), Target::Roll);
+    press(&mut h, Modifiers::NONE, Key::PageUp);
+    assert!(said(&h).ends_with("(whole roll)") && h.state().settings.frames.is_empty(), "{}", said(&h));
+    let roll = h.state().settings.roll.clone();
+    // Three frames: theirs, the roll left alone.
+    h.get_by_label("r-03.tiff").click_modifiers(Modifiers::SHIFT);
+    h.run_steps(3);
+    assert_eq!(target(&h), Target::Frame);
+    press(&mut h, Modifiers::NONE, Key::PageUp);
+    assert!(said(&h).ends_with("(3 frames)"), "{}", said(&h));
+    assert_eq!((&h.state().settings.roll, h.state().settings.frames.keys().copied().collect::<Vec<_>>()), (&roll, vec![1, 2, 3]));
+    // V, kept while they are several, in the frame view too.
+    press(&mut h, Modifiers::NONE, Key::V);
+    press(&mut h, Modifiers::SHIFT, Key::ArrowRight);
+    assert_eq!((target(&h), h.state().selection().len() > 1), (Target::Roll, true));
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!((target(&h), h.state().view.open), (Target::Roll, true));
+    press(&mut h, Modifiers::NONE, Key::V);
+    h.get_by_label_contains("editing 4 frames");
+    press(&mut h, Modifiers::NONE, Key::V);
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    // One, then several again: theirs again.
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert_eq!((target(&h), h.state().selection().len()), (Target::Roll, 1));
+    press(&mut h, Modifiers::COMMAND, Key::A);
+    assert_eq!(target(&h), Target::Frame);
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    // The frame view: the frame's, then the roll's by V, still so after the
+    // light table and after a tool, which is the frame's.
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(target(&h), Target::Frame);
+    press(&mut h, Modifiers::NONE, Key::V);
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(target(&h), Target::Roll);
+    press(&mut h, Modifiers::NONE, Key::M);
+    assert_eq!(target(&h), Target::Frame);
+    press(&mut h, Modifiers::NONE, Key::M);
+    assert_eq!((target(&h), h.state().masking()), (Target::Roll, false));
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    // The light table's own choice; none selected, the roll.
+    press(&mut h, Modifiers::NONE, Key::V);
+    press(&mut h, Modifiers::NONE, Key::ArrowRight);
+    assert_eq!(target(&h), Target::Frame);
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert_eq!((target(&h), h.state().selected), (Target::Roll, None));
+    h.get_by_label("r-02.tiff").click();
+    h.run_steps(3);
+    assert_eq!(target(&h), Target::Frame);
+    settle(&mut h);
 }

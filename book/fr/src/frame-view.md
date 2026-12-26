@@ -29,8 +29,9 @@ La vue règle **cette vue** : l'ouvrir fait passer les réglages à ceux de
 la vue, et l'étiquette à côté du numéro de la vue dans la barre le dit
 (**réglage de cette vue**, en couleur). Cliquez-la, ou appuyez sur
 <kbd>V</kbd>, pour régler le rouleau entier d'ici (**réglage du rouleau
-entier**) ; de retour sur la table lumineuse, les réglages sont de
-nouveau ceux du rouleau.
+entier**) : les vues que vous ouvrez ensuite aussi, jusqu'à ce que vous
+reveniez à la vue. La table lumineuse a [son propre
+choix](light-table.md#les-réglages-du-rouleau-et-ceux-dune-vue).
 
 ## Les outils
 

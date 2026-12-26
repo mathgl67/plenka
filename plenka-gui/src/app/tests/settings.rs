@@ -89,6 +89,14 @@ fn points_by_hand_picked_and_a_curve_drawn() {
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     assert!(h.state().view.open && h.state().view.picking().is_none());
+    // Picked for the roll: the roll still edited, this once.
+    assert_eq!(h.state().panel.target, Target::Roll);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    assert_eq!((h.state().view.open, h.state().panel.target), (true, Target::Frame));
+    h.state_mut().choose_target(Target::Roll);
     settle(&mut h);
     // Picked on frame 2, for it: the densities where it was clicked, the
     // scene brighter (thinner) to the left.
@@ -166,7 +174,7 @@ fn curve_presets_and_the_points_slider() {
     h.state_mut().set(None, "curve", None);
     h.state_mut().changed(None);
     h.state_mut().selected = Some(1);
-    h.state_mut().panel.target = Target::Frame;
+    h.state_mut().choose_target(Target::Frame);
     settle(&mut h);
     h.get(preset()).click();
     h.run_steps(2);
@@ -181,7 +189,7 @@ fn curve_presets_and_the_points_slider() {
     assert!(plenka_roll::curves::CurvePresets::load(&file).unwrap().list.is_empty());
     // The roll's white point by its slider: auto unticked, the channels
     // moved alike.
-    h.state_mut().panel.target = Target::Roll;
+    h.state_mut().choose_target(Target::Roll);
     h.run_steps(2);
     let ends = h.state().work.analysis.as_ref().unwrap().analysis.ends.clone();
     h.get(By::new().role(Role::Slider).label("White point")).set_value_accesskit(2.0);

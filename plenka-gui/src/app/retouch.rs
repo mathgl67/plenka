@@ -13,7 +13,7 @@
 use crate::look;
 use super::crop::AMBER;
 use super::zones::{number, number_as, outline, shown_scale, Moves, Shown};
-use super::{round, App, Tab, Target};
+use super::{round, App, Tab};
 use crate::i18n::tr;
 use crate::keymap::{hint, Act};
 use crate::widgets;
@@ -183,7 +183,8 @@ impl App {
         if open {
             self.open_masks(false);
             self.view.tool = Tool::Retouch;
-            (self.tab, self.hide_panel, self.panel.target) = (Tab::Settings, false, Target::Frame);
+            (self.tab, self.hide_panel) = (Tab::Settings, false);
+            self.follow_target();
         }
     }
 

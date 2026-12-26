@@ -73,8 +73,9 @@ sélectionnée et les touches agissent alors sur toutes :
   [les leurs](exporting.md#bordures), à la place de celles du rouleau ;
 - **Supprimer…** : une seule confirmation pour toutes.
 
-Dans le panneau, **N vues** prend la place de **Vue N** : un réglage que
-vous changez prend la même valeur sur chacune. Le recadrage, son angle et
+Le panneau les règle alors, et passe en ambre : **N vues** prend la place de
+**Vue N**, et un réglage que vous changez prend la même valeur sur chacune. De
+retour à une seule vue sélectionnée, il règle à nouveau le rouleau entier. Le recadrage, son angle et
 sa perspective restent ceux de la vue active. <kbd>Ctrl</kbd>+<kbd>Z</kbd> annule le
 changement sur toutes.
 
@@ -87,9 +88,10 @@ règlent :
 - **Rouleau entier** : ce que font toutes les vues ;
 - **Vue N** : ce que la vue sélectionnée fait autrement.
 
-Sur la table lumineuse ce sont ceux du rouleau, dans la [vue d'une
-image](frame-view.md) ceux de la vue ; <kbd>V</kbd> passe de l'un à
-l'autre. Le choix et tout le panneau passent en ambre quand ils sont ceux d'une
+Sur la table lumineuse ce sont ceux du rouleau, sauf si plusieurs vues sont
+sélectionnées ; dans la [vue d'une image](frame-view.md), ceux de la vue.
+<kbd>V</kbd> passe de l'un à l'autre, et ce choix est gardé, à part pour la
+table lumineuse et pour la vue d'une image, jusqu'à la fermeture de plenka. Le choix et tout le panneau passent en ambre quand ils sont ceux d'une
 vue. Une ligne dessous dit, pour le rouleau, la taille de l'image et les vues
 réglées à part (celles qui ont des réglages à elles) ; pour une vue, ses
 poussières, sa netteté et de combien elle penchait : survolez-les pour en
