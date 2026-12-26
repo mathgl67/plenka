@@ -68,7 +68,7 @@ trois minutes, passez à l'étape 5.
 2. Réglez **Résolution** sur **1600**.
 3. Ne cochez **Nettoyage infrarouge** que si le tableau ci-dessus le
    demande.
-4. Cliquez sur **Numériser 1 vues**, et attendez : quelques minutes.
+4. Cliquez sur **Numériser 1 vue**, et attendez : quelques minutes.
 
 **Vous devez voir** votre photo, en positif, sur la table lumineuse.
 Est-elle nette, entière, avec des couleurs plausibles ? Elles n'ont pas

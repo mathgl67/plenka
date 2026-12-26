@@ -38,6 +38,8 @@ pub enum Msg {
         /// The indexes of the frames it was made of, in its order.
         frames: Vec<usize>,
     },
+    /// The analysis or a preview of `generation` failed.
+    Unrendered { generation: u64, error: String },
     /// The previews of `generation` are rendered (or a newer one stopped
     /// them).
     Rendered { generation: u64 },
@@ -767,6 +769,8 @@ pub fn measure(frames: Vec<(usize, RollFrame, Option<convert::Known>)>, a: Conve
                                 job.outcome(&alone);
                                 drop(job);
                                 to.send(Msg::Measured { round, index, measured: Arc::new(m), proxy: Arc::new(proxy) });
+                                // Provisional: the roll's render comes after, and
+                                // tells of what still fails.
                                 match alone {
                                     Ok((image, orient, span)) => to.send(Msg::Preview { index, generation: 0, round: Some(round), image, orient, span }),
                                     Err(e) => to.send(Msg::Line(format!("{}: {e:#}", f.input.display()))),
@@ -854,7 +858,7 @@ pub fn render(job: RenderJob, current: Arc<AtomicU64>, cache: Arc<AnalysisCache>
         let roll = match guarded(|| convert::analyse_roll_cached(&frames, &measured, &a, &cache, &Quiet)) {
             Ok(r) => Arc::new(r),
             Err(e) => {
-                to.send(Msg::Line(format!("analysis: {e:#}")));
+                to.send(Msg::Unrendered { generation, error: format!("analysis: {e:#}") });
                 return to.send(Msg::Rendered { generation });
             }
         };
@@ -875,7 +879,7 @@ pub fn render(job: RenderJob, current: Arc<AtomicU64>, cache: Arc<AnalysisCache>
             match result {
                 Ok((image, orient, span)) => to.send(Msg::Preview { index: it.index, generation, round: None, image, orient, span }),
                 Err(e) if e.downcast_ref::<Cancelled>().is_some() => return false,
-                Err(e) => to.send(Msg::Line(format!("{}: {e:#}", it.frame.input.display()))),
+                Err(e) => to.send(Msg::Unrendered { generation, error: format!("{}: {e:#}", it.frame.input.display()) }),
             }
             true
         };
@@ -1095,8 +1099,8 @@ mod tests {
         let (tx, rx) = channel();
         let to = ToApp { tx, ctx: egui::Context::default(), cancel: Arc::new(AtomicBool::new(false)) };
         render(RenderJob { items: Vec::new(), args: ConvertArgs::default(), generation: 4, only: Which::All, first: Vec::new() }, Arc::new(AtomicU64::new(4)), Default::default(), to.clone());
-        let Msg::Line(line) = next(&rx) else { panic!("a line first") };
-        assert!(line.starts_with("analysis: "), "{line}");
+        let Msg::Unrendered { generation: 4, error } = next(&rx) else { panic!("the error first") };
+        assert!(error.starts_with("analysis: "), "{error}");
         assert!(matches!(next(&rx), Msg::Rendered { generation: 4 }));
 
         let d = plenka_roll::testutil::tmp_dir("gui-work-refused");

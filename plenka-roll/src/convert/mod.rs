@@ -136,6 +136,10 @@ fn ready<M>(frames: &[RollFrame], measured: Option<&[M]>, a: &ConvertArgs) -> Re
         std::fs::File::open(&f.input).with_context(|| format!("read {}", f.input.display()))?;
     }
     spare_scans(frames, a)?;
+    let mut paths = std::collections::HashSet::new();
+    if let Some(o) = frames.iter().flat_map(|f| &f.outputs).find(|o| !paths.insert(&o.path)) {
+        bail!("two files would be written to {}: a reduced copy (--extra) has the name of another positive; name them otherwise (--name)", o.path.display());
+    }
     let roll = crate::roll::Roll::find(a.roll.as_deref(), &frames[0].input)?;
     let signing = Signing::load(frames.iter().flat_map(|f| &f.outputs).filter(|o| o.format != OutFormat::Dng).filter_map(|o| o.signature.as_ref()))?;
     Ok(Ready { roll, signing })
@@ -481,6 +485,23 @@ pub(crate) fn replaced(frames: &[RollFrame], r: &dyn Report) {
     }
 }
 
+/// The options that say on which recipes: for an export by them.
+const FOR_RECIPES: [&str; 2] = ["signature-on", "border-on"];
+
+/// The options `scan-frames` uses without `--convert`: how its scans are
+/// stored, and which dust it finds on them and tells.
+const FOR_SCANS: [&str; 4] = ["compression", "dust-warn", "ice-width", "ice-threshold"];
+
+/// Refuse the conversion options `given` to a `scan-frames` that does not
+/// convert, which would leave them unused.
+pub fn check_unconverted(given: &Layer) -> Result<()> {
+    let unused: Vec<String> = given.names().filter(|o| !FOR_SCANS.contains(o)).map(|o| format!("--{o}")).collect();
+    if !unused.is_empty() {
+        bail!("{} would do nothing here: the frames are only scanned. Add --convert, or give it to `plenka convert` afterwards", unused.join(", "));
+    }
+    Ok(())
+}
+
 /// The settings of the roll `scan` is of, and those of its frames by number:
 /// its settings file's (`--settings`, else the one beside it) under the
 /// options `given` on the command line, which `args` has over the defaults;
@@ -549,6 +570,10 @@ pub fn convert_files(job: ConvertFiles, args: &ConvertArgs, given: &Layer, libra
     // else -o as the options say.
     let outputs: Vec<Vec<Output>> = match &output {
         Some(o) if !given.has("export") => {
+            let unused: Vec<String> = FOR_RECIPES.iter().filter(|o| given.has(o)).map(|o| format!("--{o}")).collect();
+            if !unused.is_empty() {
+                bail!("{} would do nothing here: it chooses among the export's recipes, and -o alone uses none. Add --export, or leave it out", unused.join(", "));
+            }
             // A folder: there already, ending with / or for several inputs;
             // created when missing, as scan-frames does.
             let folder = o.is_dir() || o.to_string_lossy().ends_with(std::path::is_separator) || (inputs.len() > 1 && !o.exists() && o.extension().is_none());

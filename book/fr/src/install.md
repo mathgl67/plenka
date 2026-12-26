@@ -44,7 +44,8 @@ Installez la règle udev (elle est dans l'archive, et dans `udev/` dans les
 sources), puis débranchez et rebranchez le scanner :
 
 ```sh
-sudo cp udev/60-plenka.rules /etc/udev/rules.d/
+sudo cp 60-plenka.rules /etc/udev/rules.d/        # dans le dossier de l'archive
+sudo cp udev/60-plenka.rules /etc/udev/rules.d/   # ou dans les sources
 sudo udevadm control --reload
 ```
 

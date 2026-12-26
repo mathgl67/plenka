@@ -126,6 +126,11 @@ impl Layer {
         self.0.contains_key(long)
     }
 
+    /// The long names of the options set here.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.0.keys().map(String::as_str)
+    }
+
     /// The conversion options given on a command line (`matches` of a
     /// command that flattens [`ConvertArgs`]), not their defaults.
     pub fn given(matches: &clap::ArgMatches) -> Layer {

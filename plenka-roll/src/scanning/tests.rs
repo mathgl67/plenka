@@ -72,7 +72,22 @@ fn rgb48(x0: u32, y0: u32, w: u32, h: u32) -> Image {
 
 #[test]
 fn scan_frames_with_infrared_then_convert() {
-    let d = tmp_dir("scan-frames");
+    let dirt = infrared_roll("scan-frames", "");
+    // The infrared dirt was measured on each frame, the speck found.
+    assert!(matches!(dirt[..], [(1, _, Dirt::Infrared(p1)), (2, _, Dirt::Infrared(p2))] if p1 > 0.0 && p2 == 0.0), "{dirt:?}");
+    // By frame 1's own threshold, which finds nothing; frame 2's the roll's.
+    let mut dirt = infrared_roll("scan-frames-own", "crop = \"none\"\nrotate = 0\n[frames.1]\nice-threshold = 1.0\n");
+    dirt.sort_by_key(|d| d.0);
+    assert!(matches!(dirt[..], [(1, _, Dirt::Infrared(0.0)), (2, _, Dirt::Infrared(0.0))]), "{dirt:?}");
+}
+
+/// Two frames scanned with their infrared passes, a speck on the first, then
+/// converted by the settings `file`: the dust told.
+fn infrared_roll(name: &str, file: &str) -> Vec<(usize, String, Dirt)> {
+    let d = tmp_dir(name);
+    if !file.is_empty() {
+        std::fs::write(d.join(FILE_NAME), file).unwrap();
+    }
     let prefix = d.join("roll").display().to_string();
     std::fs::write(d.join(crate::roll::FILE_NAME), "number = \"2026-06\"\n").unwrap();
     let a = scan_frames_args(&["--film", "color", "--ice", "--convert", "--crop", "none", "--rotate", "0", "-r", "100", "-o", &prefix]);
@@ -100,8 +115,6 @@ fn scan_frames_with_infrared_then_convert() {
     let dirt = scan_frames_with(&mut s, &a, &Layer::default(), Some("Perfection V850"), &Library::default(), &crate::progress::Stderr).unwrap();
     assert!(s.into_inner().finished());
 
-    // The infrared dirt was measured on each frame, the speck found.
-    assert!(matches!(dirt[..], [(1, _, Dirt::Infrared(p1)), (2, _, Dirt::Infrared(p2))] if p1 > 0.0 && p2 == 0.0), "{dirt:?}");
     for name in ["preview", "preview-frames", "01", "01-ir", "02", "02-ir"] {
         assert!(d.join(format!("roll-{name}.tiff")).exists(), "{name}");
     }
@@ -117,6 +130,7 @@ fn scan_frames_with_infrared_then_convert() {
         let pos = tiff::read(&d.join(format!("tiff/2026-06-{:02}.tiff", i + 1))).unwrap();
         assert_eq!((pos.width, pos.height, pos.color), (w, h, ColorFormat::Rgb48));
     }
+    dirt
 }
 
 /// What the mock scanner sends for `a`: the preview, then each frame
@@ -255,6 +269,10 @@ fn slides_are_recorded_in_the_roll() {
     assert_eq!(text, "film = \"slide\"\n# mine\nlocal = 0.2\n\n[frames.2]\nlocal = 0.1\n");
     keep(format!("{}/", dir.display()));
     assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    // Begun with the mark of some Windows editors: still read afterwards.
+    std::fs::write(&file, "\u{feff}local = 0.2\n").unwrap();
+    keep(format!("{}/", dir.display()));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "film = \"slide\"\nlocal = 0.2\n");
 }
 
 #[test]

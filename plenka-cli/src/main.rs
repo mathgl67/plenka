@@ -59,7 +59,7 @@ enum Command {
         #[command(flatten)]
         detect: DetectArgs,
         /// Write an annotated 8-bit copy of the preview with the frames drawn
-        #[arg(long)]
+        #[arg(long, value_parser = parse_tiff_path)]
         annotate: Option<PathBuf>,
     },
     /// Convert scans (linear TIFFs) to positives: negatives, B&W or color, and slides
@@ -105,7 +105,7 @@ enum Command {
         #[arg(short, long, value_parser = parse_tiff_path)]
         output: PathBuf,
         /// Also write the filled mask (white = filled)
-        #[arg(long)]
+        #[arg(long, value_parser = parse_tiff_path)]
         mask: Option<PathBuf>,
         #[command(flatten)]
         dust: DustArgs,
@@ -196,6 +196,26 @@ fn main() -> std::process::ExitCode {
     }
 }
 
+/// Refuse a command whose `files` (what it reads, what it writes) are not
+/// each their own, however their paths are written: one would be lost.
+fn apart(files: &[Option<&PathBuf>]) -> Result<()> {
+    let place = |p: &PathBuf| {
+        p.canonicalize().ok().or_else(|| {
+            let dir = p.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
+            Some(dir.canonicalize().ok()?.join(p.file_name()?))
+        }).unwrap_or_else(|| p.clone())
+    };
+    let mut seen = Vec::new();
+    for p in files.iter().flatten() {
+        let at = place(p);
+        if seen.contains(&at) {
+            bail!("{} is given twice: writing it would lose the other; give another name", p.display());
+        }
+        seen.push(at);
+    }
+    Ok(())
+}
+
 fn run() -> Result<()> {
     // The matches too: which conversion options were given, over the
     // roll's settings file.
@@ -244,6 +264,8 @@ fn run() -> Result<()> {
             let given = matches.subcommand_matches("scan-frames").map(plenka_roll::settings_file::Layer::given).unwrap_or_default();
             if a.convert {
                 convert::check_given(&given, &a.convert_args, &Library::load()?, true)?;
+            } else {
+                convert::check_unconverted(&given)?;
             }
             if a.detect.film == FilmArg::Slide {
                 a.convert_args = plenka_roll::settings_file::slides(&given)?;
@@ -287,6 +309,7 @@ fn run() -> Result<()> {
             Ok(())
         }
         Command::Frames { preview, detect, annotate } => {
+            apart(&[Some(&preview), annotate.as_ref()])?;
             let img = tiff::read(&preview).with_context(|| format!("read {}", preview.display()))?;
             let det = scanning::frames_in(&img, &detect);
             scanning::frame_lines(&det, img.resolution as f64).iter().for_each(|l| println!("{l}"));
@@ -302,6 +325,7 @@ fn run() -> Result<()> {
             convert::convert_files(convert::ConvertFiles { inputs, output, no_ice, film }, &convert, &given, &Library::load()?, r)
         }
         Command::Dust { input, output, mask, dust } => {
+            apart(&[Some(&input), Some(&output), mask.as_ref()])?;
             let img = tiff::read(&input).with_context(|| format!("read {}", input.display()))?;
             if img.color.samples_per_pixel() != 1 {
                 bail!("dust removal works on gray images for now");
@@ -357,6 +381,21 @@ mod tests {
         assert!(!ok(&["plenka", "scan", "--source", "tpu"]));
         assert!(!ok(&["plenka", "scan", "--film", "negative"]));
         assert!(!ok(&["plenka", "convert", "a.tiff", "-o", "b.tiff", "-d", "04b8:0151"]));
+    }
+
+    #[test]
+    fn a_file_is_not_written_over_another_of_the_command() {
+        let d = plenka_roll::testutil::tmp_dir("apart");
+        let (a, b) = (d.join("a.tiff"), d.join("b.tiff"));
+        std::fs::write(&a, "").unwrap();
+        std::fs::create_dir(d.join("sub")).unwrap();
+        assert!(super::apart(&[Some(&a), Some(&b), None]).is_ok());
+        assert!(super::apart(&[Some(&a), Some(&d.join("sub/../a.tiff"))]).is_err());
+        // Neither there yet.
+        assert!(super::apart(&[Some(&a), Some(&b), Some(&d.join("sub/../b.tiff"))]).is_err());
+        let ok = |a: &[&str]| super::Cli::try_parse_from(a).is_ok();
+        assert!(!ok(&["plenka", "frames", "p.tiff", "--film", "color", "--annotate", "a.jpg"]));
+        assert!(!ok(&["plenka", "dust", "a.tiff", "-o", "b.tiff", "--mask", "m.png"]));
     }
 
     /// `-h`: the everyday options on a line each; `--help`: all of them.

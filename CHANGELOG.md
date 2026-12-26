@@ -117,6 +117,26 @@
   where its carriages are at rest. A scanner that does not answer in time is
   told as such.
 - `--restore` could fail on very faded color negatives.
+- Interface: a double click on the perspective's sliders gives 0, as told; the
+  finest step moves **Sharpen threshold**; Compare keeps the frame before a
+  crop or another setting that is measured again; a frame drawn from the
+  margin of the holder's preview stops at its edge; a preview that cannot be
+  made is told in the banner, no longer in the report alone; the question on
+  replacing an export goes away with its roll.
+- Two pieces of film with open glass between them no longer get blank frames
+  there.
+- `--extra` copies named as another frame's positive replaced it: refused.
+- `scan-frames --film slide` spoiled a `plenka.toml` beginning with a byte
+  order mark (some Windows editors), and `scan-frames --ice --convert` ignored
+  a frame's own `ice-width` and `ice-threshold`.
+- A scan the scanner sends short, or at another resolution than asked, is an
+  error, no longer an image cut or misplaced.
+- An OpticFilm 8200i stopped at the very end of its visible pass still made the
+  infrared one.
+- Options that would do nothing are refused: conversion options of
+  `scan-frames` without `--convert`, `--signature-on` and `--border-on` with
+  `-o` alone. So are `frames --annotate` and `dust` over their own input, or
+  `dust --mask` over its output.
 
 ## 0.4.0 (2026-12-24)
 

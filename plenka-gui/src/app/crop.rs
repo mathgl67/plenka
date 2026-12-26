@@ -951,7 +951,7 @@ impl App {
                 if r.drag_stopped() || r.clicked() {
                     r.surrender_focus();
                 }
-                if r.double_clicked() { Some(0.0) } else { r.changed().then_some(x as f64) }
+                if super::settings_panel::reset_asked(&r) || r.double_clicked() { Some(0.0) } else { r.changed().then_some(x as f64) }
             })
             .inner
         };

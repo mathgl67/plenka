@@ -344,9 +344,13 @@ const BLOCK_SPARE: u64 = 1 << 20;
 
 /// Whether the size the scanner took (`set`) is about the one `asked`: a
 /// wrong answer must not make room for gigabytes, nor an image without
-/// pixels.
+/// pixels. At the resolution asked: another would be another place on the
+/// film.
 fn check_size(asked: &ScanParameters, set: &ScanParameters) -> Result<()> {
     let near = |set: u32, asked: u32| set > 0 && set <= asked.saturating_add(SIZE_SPARE);
+    if (set.x_resolution, set.y_resolution) != (asked.x_resolution, asked.y_resolution) {
+        return Err(Error::Protocol(format!("the scanner answers {} x {} dpi instead of {} x {}", set.x_resolution, set.y_resolution, asked.x_resolution, asked.y_resolution)));
+    }
     if near(set.width, asked.width) && near(set.height, asked.height) {
         return Ok(());
     }
@@ -394,6 +398,9 @@ impl<T: Transport> Esci<T> {
         })?;
         if end == ScanEnd::Cancelled {
             return Ok(None);
+        }
+        if (data.len() as u64) < total {
+            return Err(Error::Protocol(format!("the scanner sent {} bytes of the {total} of the image", data.len())));
         }
         self.passes.push(PassTimes { setup, ..self.times });
         let row = (set.width * req.color.bytes_per_pixel()) as usize;
@@ -694,6 +701,17 @@ mod tests {
             let e = Esci::new(MockTransport::new(script)).scan_image(&req, &mut |_, _| true).unwrap_err().to_string();
             assert!(e.contains(&format!("{width} x {height}")), "{e}");
         }
+        // Another resolution than asked.
+        for (x_resolution, y_resolution) in [(200, 100), (100, 0)] {
+            let mut script = script.clone();
+            script[after(b'S')] = Read(ScanParameters { x_resolution, y_resolution, ..set }.to_bytes().to_vec());
+            script.truncate(after(b'S') + 1);
+            let e = Esci::new(MockTransport::new(script)).scan_image(&req, &mut |_, _| true).unwrap_err().to_string();
+            assert!(e.contains(&format!("{x_resolution} x {y_resolution} dpi")), "{e}");
+        }
+        // Fewer lines than its size says.
+        let e = Esci::new(MockTransport::new(scan_script(&req, &[0; 12], 12))).scan_image(&req, &mut |_, _| true).unwrap_err().to_string();
+        assert!(e.contains("12 bytes of the 24"), "{e}");
         // Blocks: their size, how many less one, the last one's size.
         for blocks in [[u32::MAX, 1, 12], [12, u32::MAX, 12], [12, 1, u32::MAX], [0, 1, 0]] {
             let mut script = script.clone();

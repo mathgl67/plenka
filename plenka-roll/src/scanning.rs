@@ -565,7 +565,9 @@ fn keep_film(a: &ScanFramesArgs, prefix: &str, r: &dyn Report) -> Result<()> {
     if SettingsFile::parse(&text, &path.display().to_string())?.roll.contains_key(FILM) {
         return Ok(());
     }
-    // First, before any table; the rest of the file as it is.
+    // First, before any table; the rest of the file as it is, but for the
+    // mark some Windows editors begin it with, wrong anywhere else.
+    let text = text.trim_start_matches('\u{feff}');
     crate::atomic::write_in_roll(&path, format!("{FILM} = \"slide\"\n{text}"))?;
     r.line(format!("Slides: recorded in {}", path.display()));
     Ok(())
@@ -686,6 +688,8 @@ pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, given: &Layer, 
     // and the command that scans it again.
     let mut dirt: Vec<(usize, String, Dirt)> = Vec::new();
     let mut rescan: Vec<String> = Vec::new();
+    // The frames with their own thresholds: detected again as they say.
+    let mut again: std::collections::BTreeSet<u32> = Default::default();
     let frames: Vec<(AreaMm, PathBuf)> = areas.iter().enumerate().map(|(i, &area)| (area, frame_path(first + i as u32))).collect();
     // Cancelled: the frames scanned so far are kept, a next batch goes on
     // after them.
@@ -697,12 +701,15 @@ pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, given: &Layer, 
         }
         BatchStep::Written(i, frame) => {
             let n = first + i as u32;
-            if let Some(d) = frame.dirt {
+            let differs = own.get(&n).is_some_and(|f| (f.ice_width, f.ice_threshold) != (scan_conv.ice_width, scan_conv.ice_threshold));
+            if differs {
+                again.insert(n);
+            } else if let Some(d) = frame.dirt {
                 dirt.push((n as usize, frame.path.display().to_string(), d));
             }
             if a.convert {
                 // The defects found: the conversion repairs without detecting again.
-                scanned.push(RollFrame { ir: frame.ir, outputs: positive(n), input: frame.path, mask: frame.mask, args: own.get(&n).cloned() });
+                scanned.push(RollFrame { ir: frame.ir, outputs: positive(n), input: frame.path, mask: frame.mask.filter(|_| !differs), args: own.get(&n).cloned() });
             }
         }
     })?;
@@ -711,8 +718,8 @@ pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, given: &Layer, 
         replaced(&scanned, r);
         let measured = convert_roll(&scanned, &conv, r)?;
         for (i, d) in measured.into_iter().enumerate() {
-            if let Some(d @ Dirt::Specks(_)) = d {
-                let n = frame_number(&scanned[i].input, i);
+            let n = frame_number(&scanned[i].input, i);
+            if let Some(d) = d.filter(|d| matches!(d, Dirt::Specks(_)) || again.contains(&n)) {
                 dirt.push((n as usize, scanned[i].input.display().to_string(), d));
             }
         }

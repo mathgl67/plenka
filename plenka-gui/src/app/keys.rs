@@ -418,7 +418,7 @@ impl App {
         let Some(v) = self.step_setting(frame, key, steps) else { return };
         let changed = frame.map_or(Which::All, |i| self.spread(i, &before, Some(key)));
         self.setting_changed_in(key, changed);
-        let v = super::round(v);
+        let v = super::settings_panel::tidy(v, self.number(frame, key).map_or(1.0, |n| n.2));
         self.say(match frame {
             Some(_) if !self.also.is_empty() => tr!("{} {} ({} frames)", label_of(key), v, self.selection().len()),
             Some(i) => tr!("{} {} (frame {})", label_of(key), v, self.frames[i].number),

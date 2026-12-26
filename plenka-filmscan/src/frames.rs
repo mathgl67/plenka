@@ -526,6 +526,10 @@ fn find_frames(img: &Gray, s: Rect, opt: &Options) -> (Vec<(Rect, Fit)>, f32) {
             None => found,
         },
     };
+    // A blank frame is film: where the window is mostly open, the strip
+    // stops, and another begins further on.
+    let glass = |a: usize, b: usize| means.get(a..b.min(means.len())).is_some_and(|m| m.iter().filter(|&&v| v >= opt.open).count() * 2 > b - a);
+    let ranges: Vec<_> = ranges.into_iter().filter(|&(a, b, fit)| fit != Fit::Blank || !glass(a, b)).collect();
     // Across the strip: trim the rebate, keeping the columns where most
     // pixels are image. A blank frame takes its neighbours' columns.
     let mut cols: Vec<Option<(usize, usize)>> = ranges
@@ -626,6 +630,14 @@ mod tests {
         let det = detect(&img, &plain);
         assert_eq!(rows(&det)[2], (360, 502));
         assert_eq!(det.fits[2], Fit::Blank);
+        // Open glass there: two pieces of film, no frame between them.
+        let mut cut = strip_135(&[2], false);
+        for y in 356..506 {
+            cut.data[y * cut.width + 100..y * cut.width + 238].fill(1.0);
+        }
+        for opt in [&hinted, &plain] {
+            assert_eq!(detect(&cut, opt).fits, [Fit::Found; 4]);
+        }
         // Touching frames: split in two.
         let img = strip_135(&[], true);
         for opt in [&hinted, &plain] {

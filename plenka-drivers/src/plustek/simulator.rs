@@ -478,6 +478,8 @@ mod tests {
         assert_eq!(s.state().unwrap(), "AfterPass");
         // Stopped, and scanned again.
         assert!(s.scan_image(&request(300, None), &mut |got, _| got < 1 << 20).unwrap().is_none());
+        // On the last lines too, the pass then ended as a whole one.
+        assert!(s.scan_image(&request(300, None), &mut |got, total| got < total).unwrap().is_none());
         assert!(s.scan_image(&request(100, None), &mut |_, _| true).unwrap().is_some());
         assert!(s.eject().unwrap());
         assert!(!s.eject().unwrap());
@@ -532,6 +534,13 @@ mod tests {
         assert_eq!((rgb.width, rgb.height, ir.width, ir.height, ir.color), (360, 240, 360, 240, ColorFormat::Gray16));
         assert_eq!(last, (2 * 605 * 864 * 6, 2 * 605 * 864 * 6));
         assert!(s.scan_image(&request(600, None), &mut |_, _| false).unwrap().is_none());
+        // On the visible pass's last bytes: the infrared pass does not start.
+        let mut most = 0;
+        let ice = s.scan_ice(&request(300, None), ColorFormat::Gray16, false, &mut |got, total| {
+            most = got;
+            got < total / 2
+        });
+        assert!(ice.unwrap().is_none() && most == 605 * 864 * 6, "{most}");
         assert_eq!(s.state().unwrap(), "Ready { lamp: false }");
         assert!(s.eject().is_err());
         // Away from home: brought back by the start.

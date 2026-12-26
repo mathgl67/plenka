@@ -69,10 +69,10 @@ fn choose(found: &[(u16, u16, Option<&plenka_drivers::Model>)], device: Option<&
     })
 }
 
-/// The USB transport of the scanner `device` names, as it is: not
-/// brought back to a known state (`plenka dev probe`).
-pub fn open_usb(device: Option<&str>, r: &dyn Report) -> Result<UsbTransport> {
-    open_scanner(&select(device, r)?)
+/// The USB transport of `scanner`, as it is: not brought back to a known
+/// state (`plenka dev probe`).
+pub fn open_usb(scanner: &plenka_drivers::FoundScanner) -> Result<UsbTransport> {
+    open_scanner(scanner)
 }
 
 /// On Windows, the driver the scanner is on: plenka needs WinUSB.
@@ -80,8 +80,8 @@ pub fn open_usb(device: Option<&str>, r: &dyn Report) -> Result<UsbTransport> {
 fn driver_note(d: &plenka_drivers::nusb::DeviceInfo) -> String {
     match d.driver() {
         Some(drv) if drv.eq_ignore_ascii_case("winusb") => "  (driver WinUSB)".to_string(),
-        Some(drv) => format!("  (driver {drv}: plenka needs WinUSB, install it with Zadig, see the README)"),
-        None => "  (no driver: install WinUSB with Zadig, see the README)".to_string(),
+        Some(drv) => format!("  (driver {drv}: plenka needs WinUSB, install it with Zadig, see \"Installing\" in the guide)"),
+        None => "  (no driver: install WinUSB with Zadig, see \"Installing\" in the guide)".to_string(),
     }
 }
 
@@ -98,7 +98,7 @@ fn windows_hint(driver: Option<&str>) -> String {
         Some(d) if d.eq_ignore_ascii_case("winusb") => {
             "cannot open the scanner (its driver is WinUSB, as needed; another program may be using it, another plenka included: close it, or unplug the scanner and plug it in again)".to_string()
         }
-        d => format!("cannot open the scanner (driver {}; plenka needs WinUSB: install it with Zadig, see the README)", d.unwrap_or("none")),
+        d => format!("cannot open the scanner (driver {}; plenka needs WinUSB: install it with Zadig, see \"Installing\" in the guide)", d.unwrap_or("none")),
     }
 }
 
@@ -340,10 +340,6 @@ fn v600_session<T: Transport>(s: &mut HostBase<T>, fw: Option<Firmware>, trial: 
 }
 
 /// Open an ESC/I-2 session.
-pub fn open(device: Option<&str>, r: &dyn Report) -> Result<Esci2<Box<dyn Transport>>> {
-    Ok(Esci2::new(transport(&select(device, r)?, r)?))
-}
-
 /// What an ESC/I scanner says about itself (`plenka info`).
 pub fn esci_info<T: Transport>(t: T) -> Result<String> {
     let mut s = Esci::new(t);

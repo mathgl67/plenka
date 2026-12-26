@@ -43,7 +43,8 @@ Install the udev rule (it is in the archive, and in `udev/` in the
 sources), then unplug and plug the scanner again:
 
 ```sh
-sudo cp udev/60-plenka.rules /etc/udev/rules.d/
+sudo cp 60-plenka.rules /etc/udev/rules.d/        # in the archive's folder
+sudo cp udev/60-plenka.rules /etc/udev/rules.d/   # or in the sources
 sudo udevadm control --reload
 ```
 

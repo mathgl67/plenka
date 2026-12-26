@@ -74,8 +74,8 @@ repository's `CLAUDE.md`.
     color): densities above the base (after the restoration's curves)
     replacing the measured ends in `analyze` before the gammas and
     `midtone_gammas`; a white point set with auto exposure makes it 0;
-    `adapt` leaves them. A frame's own: `convert::frame_analysis` (was
-    `with_own_exposure`) swaps its ends, the roll's gammas kept.
+    `adapt` leaves them. A frame's own: `convert::frame_analysis`
+    swaps its ends, the roll's gammas kept.
     `Analysis::density_of` gives the GUI's pipette the density of a pixel.
   - Slides (`BwParams::positive`, from `ConvertArgs::film`, key `film` of
     plenka.toml): no inversion, only a roll exposure (`slide_stops`);
@@ -184,7 +184,7 @@ repository's `CLAUDE.md`.
   fixed pattern, by the short edge), drawn by `Cover` and on the screen by the
   GUI's `uneven`.
 - **`resize`:** `--resize`, `--extra`: Lanczos-3 on decoded (linear)
-  values; reduced copies are written last in `render_frame`.
+  values; reduced copies are written last (`convert::write_outputs`).
 - **`sharpen`:** `--sharpen`: unsharp mask on the encoded luminance,
   radius in µm on the film, soft threshold; not on DNG.
 - **`color`:** `--color-space`: sRGB, Adobe RGB, ProPhoto; matrix from
@@ -246,7 +246,7 @@ repository's `CLAUDE.md`.
   min/max, guided filter, percentile, mask dilation and hole filling,
   rows in parallel (`par_rows`); columns summed down directly (box means
   through running sums kept for the last `2r + 2` rows, `box_block`),
-  without transposing (min/max over large radii still transpose). `tone::local_gain` keeps its own guided
+  without transposing (min/max too, `down_rows`). `tone::local_gain` keeps its own guided
   fit (not byte-identical to `guided`).
 - **`simd`:** the processor's vector instructions when it has them:
   `level()` (AVX-512, AVX2, else the x86-64 baseline every binary runs on;

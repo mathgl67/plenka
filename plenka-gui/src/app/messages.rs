@@ -39,6 +39,8 @@ pub(super) struct Work {
     pub(super) placed: u64,
     /// The measuring under way: older results are dropped.
     pub(super) measure_round: u64,
+    /// The generation whose first failure was told ([`Msg::Unrendered`]).
+    pub(super) told: Option<u64>,
     /// Frames to measure again once the pointer is released (a setting the
     /// measurement depends on changed).
     pub(super) remeasure: Option<Which>,
@@ -90,6 +92,7 @@ impl Work {
             placed: 0,
             measure_cancel: Arc::new(AtomicBool::new(false)),
             measure_round: 0,
+            told: None,
             remeasure: None,
             recrop: false,
             stale: None,
@@ -129,6 +132,7 @@ impl App {
         (self.work.analysis, self.work.analysis_of) = (None, Vec::new());
         self.work.analysis_cache = Default::default();
         self.delete.clear();
+        self.replace = None;
         self.visible.clear();
         self.reach = None;
         let guide = (self.view.crop.overlay, self.view.crop.spiral);
@@ -302,6 +306,12 @@ impl App {
                         self.work.launched = None;
                         self.previews_shown(generation);
                     }
+                }
+                Msg::Unrendered { generation, .. } if generation < self.work.placed => {}
+                // Once for each change, and not again while the banner has it.
+                Msg::Unrendered { generation, error } => {
+                    let told = self.work.told.replace(generation) == Some(generation) || self.errors.contains(&error);
+                    if told { self.log.push(error) } else { self.fail(error) }
                 }
                 Msg::Preview { round: Some(round), .. } if round != self.work.measure_round => {}
                 Msg::Preview { round: None, generation, .. } | Msg::Detail { generation, .. } if generation < self.work.placed => {}

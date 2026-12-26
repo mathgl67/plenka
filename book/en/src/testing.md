@@ -66,7 +66,7 @@ step 5.
    <kbd>Delete</kbd>.
 2. Set **Resolution** to **1600**.
 3. Tick **Infrared cleaning** only if the table above asks for it.
-4. Click **Scan 1 frames**, and wait: a few minutes.
+4. Click **Scan 1 frame**, and wait: a few minutes.
 
 **You should see** your picture, as a positive, on the light table. Is it
 sharp, whole, with colors that make sense? They need not be perfect.
