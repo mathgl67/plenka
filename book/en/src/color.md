@@ -39,6 +39,17 @@ On a negative that holds a white wall or a deep shadow, pick it with the other
 [pipette](tone.md#black-and-white-points-the-pipette): the point becomes
 white or black, and neutral too.
 
+## A cast in the shadows or the highlights only
+
+Green shadows under good highlights, a violet sky over a neutral ground: the
+layers of the film did not follow one another, and one balance for the whole
+picture only moves the cast elsewhere. Set **Balance** first, on the midtones,
+then **Shadows** or **Highlights** (in **Color**): the three sliders of each act
+there alone, in stops, and middle gray stays as it is. To take a green cast
+away, lower G; a violet one, raise G.
+
+At the command line: `--balance-shadows 0,-0.2,0`, `--balance-highlights 0,0.1,0`.
+
 ## Livelier colors
 
 - **Vibrance** raises the muted colors only: foliage and skin gain, vivid

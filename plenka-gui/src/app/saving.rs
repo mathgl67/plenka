@@ -135,6 +135,7 @@ impl App {
         match self.info.file.save(&path) {
             Ok(()) => {
                 self.info.saved = text;
+                self.known.learn(&super::canonical(dir), &self.info.file);
                 self.log.push(format!("saved {}", path.display()));
                 true
             }

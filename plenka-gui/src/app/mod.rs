@@ -27,6 +27,7 @@ mod histogram;
 mod history;
 mod information;
 mod keys;
+mod known;
 mod library;
 mod messages;
 pub(crate) mod notice;
@@ -211,6 +212,8 @@ pub struct App {
     strip_shown: Option<usize>,
     /// The rolls opened, the latest first.
     recent: Vec<PathBuf>,
+    /// What those rolls said, for the Information tab.
+    known: known::Known,
     covers: start::Covers,
     export: Option<Export>,
     /// Files beside the export's, asked about before they go to the trash;
@@ -275,6 +278,8 @@ impl App {
         let (signatures, signatures_path, signatures_log) = user_signatures();
         let (borders, borders_path, borders_log) = user_borders();
         let (curves, curves_path, curves_log) = user_curves();
+        let mut known = kept.known;
+        known.catch_up(&kept.recent);
         let mut app = App {
             library: Library { recipes, signatures, borders },
             signing: signature::Signing::new(signatures_path),
@@ -284,6 +289,7 @@ impl App {
             reciping: recipes::Reciping { window: library::Window::new(recipes_path), ..Default::default() },
             dir: None,
             path_input: String::new(),
+            known,
             recent: kept.recent,
             covers: start::Covers::default(),
             frames: Vec::new(),
@@ -381,6 +387,7 @@ impl App {
             self.fail(format!("{e:#}; the information starts empty and saving replaces the file"));
             RollFile::open(Path::new("")).expect("an empty roll file")
         });
+        self.known.learn(&canonical(dir), &file);
         self.info = Info::new(file);
         (self.saving.dirty_since, self.saving.failed) = (None, None);
         self.saving.undo.clear();
@@ -941,6 +948,8 @@ fn user_curves() -> (CurvePresets, Option<PathBuf>, Option<String>) {
 struct Remembered {
     /// The rolls opened, the latest first.
     recent: Vec<PathBuf>,
+    /// The cameras, lenses, films… of the rolls opened.
+    known: known::Known,
     scan: crate::scan::Choices,
     /// The interface's language, if chosen.
     lang: Option<i18n::Lang>,
@@ -965,10 +974,15 @@ const RECENT: usize = 10;
 
 /// `dir` first in `recent`, once.
 fn remember(recent: &mut Vec<PathBuf>, dir: &Path) {
-    let dir = dir.canonicalize().map(plain).unwrap_or_else(|_| dir.to_path_buf());
+    let dir = canonical(dir);
     recent.retain(|d| *d != dir);
     recent.insert(0, dir);
     recent.truncate(RECENT);
+}
+
+/// `dir`, one path for each folder.
+fn canonical(dir: &Path) -> PathBuf {
+    dir.canonicalize().map(plain).unwrap_or_else(|_| dir.to_path_buf())
 }
 
 /// A canonical path as people write it: on Windows, without the `\\?\`
@@ -1009,7 +1023,7 @@ impl eframe::App for App {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         App::save(self);
         self.save_cover();
-        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), scan: self.scan.choices(), lang: self.lang, theme: self.theme, hide_histogram: self.hide_histogram, hide_filmstrip: self.hide_filmstrip, perf_stats_off: self.perf_stats_off, gpu_off: self.gpu_off, backdrop: self.backdrop, overlay: self.view.crop.overlay, spiral: self.view.crop.spiral });
+        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), known: self.known.clone(), scan: self.scan.choices(), lang: self.lang, theme: self.theme, hide_histogram: self.hide_histogram, hide_filmstrip: self.hide_filmstrip, perf_stats_off: self.perf_stats_off, gpu_off: self.gpu_off, backdrop: self.backdrop, overlay: self.view.crop.overlay, spiral: self.view.crop.spiral });
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {

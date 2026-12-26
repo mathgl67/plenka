@@ -34,7 +34,7 @@ pub fn bw_params(a: &ConvertArgs) -> plenka_filmscan::negative::BwParams {
         white_point: a.white_point.0.clone(),
         positive: a.film == RollFilm::Slide,
         slide_color: a.slide_color,
-        tone: plenka_filmscan::negative::Tone { exposure: a.exposure.0, shoulder: a.shoulder, balance: a.balance.unwrap_or([0.0; 3]), ..Default::default() },
+        tone: plenka_filmscan::negative::Tone { exposure: a.exposure.0, shoulder: a.shoulder, balance: a.balance.unwrap_or([0.0; 3]), shadows: a.balance_shadows.unwrap_or([0.0; 3]), highlights: a.balance_highlights.unwrap_or([0.0; 3]), ..Default::default() },
         ..Default::default()
     }
 }
@@ -354,7 +354,7 @@ struct Positive {
 /// A mask on its way through the steps.
 struct Mask {
     zone: Zone,
-    /// Its weights, when it follows the edges ([`Steps::fit`]).
+    /// Its weights, when the scan makes them ([`Steps::fit`]).
     fit: Option<std::sync::Arc<Fit>>,
 }
 
@@ -449,7 +449,7 @@ impl<'a> Steps<'a> {
             // Worked out in `new`: the tone, the black, the masks, the dust,
             // the curve, the saturation and the slide's colors are in the keys
             // by their fields.
-            shoulder: _, balance: _, black: _, zone: _, dust: _, film: _, curve: _, saturation: _, slide_color: _,
+            shoulder: _, balance: _, balance_shadows: _, balance_highlights: _, black: _, zone: _, dust: _, film: _, curve: _, saturation: _, slide_color: _,
             // In the analysis, which is in a key.
             base: _, film_gamma: _, black_clip: _, white_clip: _, black_point: _, white_point: _, exposure: _, neutral_mids: _, restore: _, adapt: _, per_frame: _,
             // In the frame loaded: its source, and its size.
@@ -486,21 +486,25 @@ impl<'a> Steps<'a> {
         [deblurred, scene, encoded, grained]
     }
 
-    /// The weights of the masks that follow the edges, from the scan's
-    /// `planes` unless the cache has them.
+    /// The weights of the masks that follow the edges or keep to some tones,
+    /// from the scan's `planes` unless the cache has them.
     fn fit(&mut self, planes: &[Vec<f32>], source: u64, cache: &mut StageCache) -> Result<()> {
         let (w, h, place, film, r) = (self.w, self.h, self.place, self.film, self.r);
         let mut used = Vec::new();
-        for m in self.zones.iter_mut().chain(&mut self.details).filter(|m| m.zone.follow) {
+        // The exposure does not move the tones, nor makes them again.
+        let still = Analysis { exposure: 0.0, ..self.an.clone() };
+        let (black, tone) = (self.black, still.tone_fn(self.black));
+        for m in self.zones.iter_mut().chain(&mut self.details).filter(|m| m.zone.fitted()) {
             let area = m.zone.area();
-            let key = key_of(&[&source, &w, &h, &place, &film, &area]);
+            let by_tone = area.tones.limits().then_some((&still, black));
+            let key = key_of(&[&source, &w, &h, &place, &film, &area, &by_tone]);
             let kept = used.iter().chain(&cache.fits).find(|f: &&(u64, _)| f.0 == key).map(|f| f.1.clone());
             let fit = match kept {
                 Some(f) => f,
                 None => {
                     check(r)?;
                     let _t = perf::stage("follow", w * h);
-                    std::sync::Arc::new(unless_stopped(Fit::until(&area, planes, w, h, &place, film, stop_of(r)))?)
+                    std::sync::Arc::new(unless_stopped(Fit::until(&area, planes, w, h, &place, film, &tone, stop_of(r)))?)
                 }
             };
             used.push((key, fit.clone()));

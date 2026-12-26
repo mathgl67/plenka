@@ -79,6 +79,10 @@ repository's `CLAUDE.md`.
     `Analysis::density_of` gives the GUI's pipette the density of a pixel;
     `gray_balance`, the balance that makes a color gray (its scene values by
     `scene_of`, through the slides' matrix: `Proxy::scene_of`).
+  - `Tone::shadows`, `highlights` (`--balance-shadows`, `--balance-highlights`):
+    `tint`, a curve per channel on its own value (`toned_fn`), in every render,
+    DNG included; bounded by `MOST_TINT` so that it keeps growing; at 0, nothing
+    is worked out.
   - Slides (`BwParams::positive`, from `ConvertArgs::film`, key `film` of
     plenka.toml): no inversion, only a roll exposure (`slide_stops`);
     `SLIDE_DEFAULTS` (settings_file.rs) replace some defaults; crop and
@@ -155,7 +159,9 @@ repository's `CLAUDE.md`.
   `follow`: `Fit`, the weights through a guided filter by the scan's densities
   (never the positive: no setting moves the mask), at `FIT_EDGE` at most
   whatever the render's size, its reach a share of the whole scan
-  (`Loaded::film`: a crop does not move it), kept in the `StageCache`; `Laid` is a mask with
+  (`Loaded::film`: a crop does not move it); `tones` (`Tones`): these weights
+  times a slope on the scan's tone, its grain smoothed (`Analysis::tone_fn`:
+  neither exposure nor balance move it); both (`Zone::fitted`) kept in the `StageCache`; `Laid` is a mask with
   its `Fit`. Preview and full size agree within 0.04 (the ignored
   `following_the_edges_on_a_real_scan`).
 - **`curve`:** `--curve x:y,…` (`Curve`, monotone cubic through the

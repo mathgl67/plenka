@@ -284,7 +284,7 @@ fn damaged_files_do_not_panic() {
     // Lossless JPEG tiles.
     let data: Vec<u16> = (0..300 * 40 * 3).map(|i| (i * 31 % 4096) as u16).collect();
     let mut out = std::io::Cursor::new(Vec::new());
-    write_dng(&mut out, &Dng { width: 300, height: 40, channels: 3, data: &data, dpi: 2400 }, 0.0, None, Compression::Lossless).unwrap();
+    write_dng(&mut out, &Dng { width: 300, height: 40, channels: 3, data: &data, dpi: 2400 }, 0.0, None, None, Compression::Lossless).unwrap();
     files.push(out.into_inner());
     let d = crate::testutil::tmp_dir("tiff-damaged");
     let path = d.join("01.tiff");
@@ -455,7 +455,7 @@ fn a_file_s_claims_are_bounded() {
     // Tiles: those read at once are counted too.
     let data = vec![7u16; 300 * 40 * 3];
     let mut out = std::io::Cursor::new(Vec::new());
-    write_dng(&mut out, &Dng { width: 300, height: 40, channels: 3, data: &data, dpi: 2400 }, 0.0, None, Compression::Lossless).unwrap();
+    write_dng(&mut out, &Dng { width: 300, height: 40, channels: 3, data: &data, dpi: 2400 }, 0.0, None, None, Compression::Lossless).unwrap();
     let tiles = out.into_inner();
     let image = 300 * 40 * 6;
     assert!(read::parse_within(&tiles, || image + 256 * 256 * 6).is_ok());

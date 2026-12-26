@@ -24,7 +24,7 @@ fn longs(out: &[u8], tag: u16) -> Vec<u32> {
 #[test]
 fn dng_is_a_valid_tiff() {
     let mut out = Vec::new();
-    write_dng(&mut out, &Dng { width: 2, height: 1, channels: 3, data: &[1, 2, 3, 4, 5, 6], dpi: 2400 }, 1.5, None, Compression::None).unwrap();
+    write_dng(&mut out, &Dng { width: 2, height: 1, channels: 3, data: &[1, 2, 3, 4, 5, 6], dpi: 2400 }, 1.5, None, None, Compression::None).unwrap();
     let (_, tags) = tags(&out);
     assert!(tags.windows(2).all(|w| w[0] < w[1]), "tags sorted");
     for t in [262, 50706, 50708, 50721, 50730] {
@@ -43,7 +43,7 @@ fn dng_tiles() {
     for (w, h, n) in [(300usize, 260usize, 3usize), (256, 10, 1)] {
         let data: Vec<u16> = (0..w * h * n).map(|i| (i as u16).wrapping_mul(31) ^ (i / 7) as u16).collect();
         let mut out = Vec::new();
-        write_dng(&mut out, &Dng { width: w as u32, height: h as u32, channels: n as u32, data: &data, dpi: 2400 }, 0.0, None, Compression::Lossless).unwrap();
+        write_dng(&mut out, &Dng { width: w as u32, height: h as u32, channels: n as u32, data: &data, dpi: 2400 }, 0.0, None, None, Compression::Lossless).unwrap();
         let (_, t) = tags(&out);
         assert!(t.windows(2).all(|w| w[0] < w[1]) && !t.contains(&273) && !t.contains(&278));
         assert_eq!(longs(&out, 322), [TILE as u32]);

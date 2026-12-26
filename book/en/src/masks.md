@@ -28,6 +28,7 @@ a gradient's two ends. A drag anywhere else moves the image.
 | the eye | see the picture without this mask |
 | **Invert** | act everywhere but on the shape |
 | **Follow the edges** | stop at the picture's own edges, [see below](#follow-the-edges) |
+| **Tones** | act on the light or the dark tones only, [see below](#only-some-tones) |
 | **Grain and sharpness** | soften the grain or sharpen here more than elsewhere (below 0, less); judge it at 100% (<kbd>Z</kbd>) |
 | double-click a slider | back to its default |
 | <kbd>Delete</kbd> | delete the chosen mask |
@@ -71,6 +72,21 @@ looks near the mask's own edge: what is well inside stays inside. Where there
 is no limit, in the middle of a plain sky, the mask's edge gets softer. The
 exposure and the other settings do not move the mask.
 
+## Only some tones
+
+A gradient over a sky also darkens the tree in front of it. Open **Tones** and
+raise **Darkest**: the mask then leaves alone what is darker, and the tree
+keeps its light. Lower **Lightest** instead to act on the shadows alone. The red
+shows what is left of the mask while you move them.
+
+**Softness** says how gradually the mask fades beyond these tones. With a strong
+exposure, keep it wide: a narrow one leaves visible contours, or makes what was
+lighter darker than its surroundings.
+
+The tones are those of the film, from 0 (its black point) to 1 (its white
+point): the exposure and the balance do not move the mask. It combines with
+**Follow the edges**.
+
 ## The same mask on other frames
 
 For a series under the same sky: in the tool, <kbd>Ctrl+C</kbd> copies the
@@ -112,6 +128,8 @@ Negative view (<kbd>N</kbd>) shows the scan that way.
 
 `feather=0..1` sets how soft a circle's edge is (0.5), and `invert` turns the
 shape inside out. `follow` draws the mask to the picture's edges.
+`tones=0.6,1` keeps it to the tones from 0.6 to 1; a third number is the
+softness (0.3).
 
 **Strokes** add to any shape, or erase it: `paint=` or `erase=`, then the
 brush's diameter in mm, its softness and its opacity (0 to 1), then the

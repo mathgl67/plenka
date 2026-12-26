@@ -14,7 +14,7 @@ mod read;
 mod write;
 
 pub use crate::settings::Compression;
-pub use dng::{write_dng, Dng};
+pub use dng::{write_dng, Dng, Preview};
 pub use read::{parse, pixel_bytes, read, read_meta};
 pub use write::{write, write_scan, write_with_extras};
 pub(crate) use write::{tags_alone, Val};

@@ -14,7 +14,8 @@
 //! and at any size of render ([`Place`]).
 //!
 //! A mask may follow the picture's edges ([`Fit`]): its weights are then
-//! made from the scan itself, at one size whatever the render's.
+//! made from the scan itself, at one size whatever the render's. So are
+//! those of a mask that keeps to some tones ([`Tones`]).
 //!
 //! The shapes and their fall-off are adapted from LightCraft
 //! (`crates/pipeline/src/masks.rs`), under its MIT license:
@@ -73,6 +74,42 @@ const FIT_REACH: f64 = 1.0 / 60.0;
 /// The densities taken as one surface (their standard deviation, squared).
 const FIT_EPS: f32 = 0.06 * 0.06;
 
+/// How far around a pixel its tone is read, as a share of the scan's long
+/// edge: a grain does not make holes in a mask held to some tones.
+const TONE_REACH: f64 = 1.0 / 400.0;
+/// The tones taken as one surface (their standard deviation, squared).
+const TONE_EPS: f32 = 0.04 * 0.04;
+
+/// The tones of the picture a mask keeps to, 0 (the film's black point) to 1
+/// (its white point), as the eye sees them; whole from `from` to `to`,
+/// falling to nothing over `soft` beyond.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tones {
+    pub from: f32,
+    pub to: f32,
+    pub soft: f32,
+}
+
+impl Tones {
+    /// Every tone.
+    pub const ALL: Tones = Tones { from: 0.0, to: 1.0, soft: 0.3 };
+
+    /// Whether some tones are left out.
+    pub fn limits(&self) -> bool {
+        self.from > 0.0 || self.to < 1.0
+    }
+
+    /// The share, 0 to 1, of the tone `v`.
+    pub fn weight(&self, v: f32) -> f32 {
+        let soft = self.soft.max(0.01);
+        let t = (1.0 - (self.from - v).max(v - self.to) / soft).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+}
+
+/// The tone, 0 to 1, of a pixel from its samples in the scan's planes.
+pub type ToneOf<'a> = &'a (dyn Fn(&[f32]) -> f32 + Sync);
+
 /// Where a mask acts, before its strokes. Lengths in mm.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Shape {
@@ -111,6 +148,8 @@ pub struct Zone {
     pub strokes: Vec<Stroke>,
     /// Its weights drawn to the picture's edges ([`Fit`]).
     pub follow: bool,
+    /// Only these tones of the picture ([`Fit`] too).
+    pub tones: Tones,
     /// Kept, not applied.
     pub off: bool,
     /// 0..1, of all that follows.
@@ -134,7 +173,12 @@ pub struct Zone {
 impl Zone {
     /// A mask of this shape that changes nothing yet.
     pub fn new(shape: Shape) -> Zone {
-        Zone { shape, invert: false, strokes: Vec::new(), follow: false, off: false, amount: 1.0, exposure: 0.0, contrast: 0.0, clarity: 0.0, saturation: 0.0, balance: [0.0; 3], grain: 0.0, sharpen: 0.0 }
+        Zone { shape, invert: false, strokes: Vec::new(), follow: false, tones: Tones::ALL, off: false, amount: 1.0, exposure: 0.0, contrast: 0.0, clarity: 0.0, saturation: 0.0, balance: [0.0; 3], grain: 0.0, sharpen: 0.0 }
+    }
+
+    /// Whether its weights are made from the scan ([`Fit`]).
+    pub fn fitted(&self) -> bool {
+        self.follow || self.tones.limits()
     }
 
     /// Whether it has settings: it would change the picture if on.
@@ -156,7 +200,7 @@ impl Zone {
 
     /// Where it acts alone, without its settings.
     pub fn area(&self) -> Zone {
-        Zone { invert: self.invert, follow: self.follow, strokes: self.strokes.clone(), ..Zone::new(self.shape) }
+        Zone { invert: self.invert, follow: self.follow, tones: self.tones, strokes: self.strokes.clone(), ..Zone::new(self.shape) }
     }
 
     /// The mask without what comes after the tone (grain, sharpening).
@@ -170,7 +214,7 @@ impl Zone {
     }
 
     /// The mask that acts where this one does not: its shape inside out,
-    /// what was painted erased and the other way round.
+    /// what was painted erased and the other way round; its tones stay.
     pub fn turned_over(&self) -> Zone {
         let mut z = self.clone();
         z.invert = !z.invert;
@@ -230,7 +274,7 @@ impl Zone {
     /// - `gradient:x0,y0,x1,y1`, `circle:x,y,rx,ry[,angle]` or `brush`, mm;
     /// - `exposure`, `contrast`, `clarity`, `saturation`, `balance=r,g,b`,
     ///   `grain`, `sharpen`, `amount`, `feather` (a circle's), `invert`,
-    ///   `follow`, `off`;
+    ///   `follow`, `off`; `tones=FROM,TO[,SOFT]`, those it keeps to;
     /// - `paint=SIZE,FEATHER,OPACITY:x,y x,y …` or `erase=…`, strokes in
     ///   their order.
     pub fn parse(s: &str) -> Result<Zone, String> {
@@ -280,6 +324,13 @@ impl Zone {
                     let b: Vec<f32> = v.split(',').filter_map(|v| v.trim().parse().ok()).filter(|v: &f32| v.abs() <= MAX_STOPS).collect();
                     z.balance = b.try_into().ok().filter(|_| v.split(',').count() == 3).ok_or(format!("balance: expected r,g,b in stops, at most {MAX_STOPS}"))?;
                 }
+                ("tones", Some(v)) => {
+                    let t: Vec<f32> = v.split(',').filter_map(|v| v.trim().parse().ok()).filter(|v| (0.0..=1.0).contains(v)).collect();
+                    z.tones = match t[..] {
+                        [from, to, ref soft @ ..] if from <= to && soft.len() <= 1 && v.split(',').count() == t.len() => Tones { from, to, soft: soft.first().copied().unwrap_or(Tones::ALL.soft) },
+                        _ => return Err("tones: expected from,to[,softness], each from 0 (black) to 1 (white)".into()),
+                    };
+                }
                 ("invert", None) => z.invert = true,
                 ("follow", None) => z.follow = true,
                 ("off", None) => z.off = true,
@@ -288,7 +339,7 @@ impl Zone {
                     points += stroke.points.len();
                     z.strokes.push(stroke);
                 }
-                _ => return Err(format!("{}: not a mask's setting (exposure, contrast, clarity, saturation, balance, grain, sharpen, amount, feather, invert, follow, off, paint, erase)", name.chars().take(40).collect::<String>())),
+                _ => return Err(format!("{}: not a mask's setting (exposure, contrast, clarity, saturation, balance, grain, sharpen, amount, feather, invert, follow, tones, off, paint, erase)", name.chars().take(40).collect::<String>())),
             }
         }
         Ok(z)
@@ -315,6 +366,13 @@ impl Zone {
                 s += &format!(";{name}");
             }
         }
+        if self.tones != Tones::ALL {
+            let Tones { from, to, soft } = self.tones;
+            s += &format!(";tones={from},{to}");
+            if soft != Tones::ALL.soft {
+                s += &format!(",{soft}");
+            }
+        }
         for (name, v, default) in [("amount", self.amount, 1.0), ("exposure", self.exposure, 0.0), ("contrast", self.contrast, 0.0), ("clarity", self.clarity, 0.0), ("saturation", self.saturation, 0.0), ("grain", self.grain, 0.0), ("sharpen", self.sharpen, 0.0)] {
             if v != default {
                 s += &format!(";{name}={v}");
@@ -333,7 +391,8 @@ impl Zone {
 
     /// Its weights (its amount left out) in the part `r` of a picture at
     /// `place`: what the whole picture's are there, exactly. As drawn: not
-    /// what they are once it follows the edges ([`Laid::weights`]).
+    /// what they are once it follows the edges or keeps to some tones
+    /// ([`Laid::weights`]).
     pub fn weights(&self, place: &Place, r: Rect) -> Vec<f32> {
         Laid::from(self).weights(place, r)
     }
@@ -349,8 +408,9 @@ impl Zone {
     }
 }
 
-/// The weights of a mask that follows the picture's edges: those drawn,
-/// passed through a guided filter by the scan's densities. Of a whole
+/// The weights of a mask made from the picture: those drawn, passed through a
+/// guided filter by the scan's densities when it follows the edges, then
+/// kept to its tones. Of a whole
 /// picture, at a reduced size ([`FIT_EDGE`]), read between its samples: a
 /// part has the whole picture's.
 pub struct Fit {
@@ -366,8 +426,10 @@ pub struct Fit {
 impl Fit {
     /// Of `zone` on a scan's linear `planes` (`w` x `h`), at `place`. The
     /// scan, not the positive: no setting moves the mask. `film`, the whole
-    /// scan's long edge in mm: a crop does not move it either.
-    pub fn until(zone: &Zone, planes: &[Vec<f32>], w: usize, h: usize, place: &Place, film: f64, stop: Stop) -> Result<Fit, Stopped> {
+    /// scan's long edge in mm: a crop does not move it either. `tone`, for a
+    /// mask kept to some.
+    #[allow(clippy::too_many_arguments)]
+    pub fn until(zone: &Zone, planes: &[Vec<f32>], w: usize, h: usize, place: &Place, film: f64, tone: ToneOf, stop: Stop) -> Result<Fit, Stopped> {
         let long = film / place.pixel_mm(w as f64 / 2.0, h as f64 / 2.0).0;
         let by = ((long / FIT_EDGE as f64).ceil() as usize).max(1);
         let small: Vec<(Vec<f32>, usize, usize)> = planes.iter().map(|p| crate::tone::reduce(p, w, h, by)).collect();
@@ -376,13 +438,24 @@ impl Fit {
         let k = by as f64;
         let by_k = |v: (f64, f64)| (v.0 * k, v.1 * k);
         let place = Place { origin: place.origin, dx: by_k(place.dx), dy: by_k(place.dy), tilt: by_k(place.tilt) };
-        // The layers' densities, one like the other.
-        let n = small.len().max(1) as f32;
-        let guide: Vec<f32> = (0..rw * rh).into_par_iter().map(|i| small.iter().map(|p| p.0[i].max(1e-4).log10()).sum::<f32>() / n).collect();
-        let drawn = zone.weights(&place, Rect { x: 0, y: 0, width: rw, height: rh });
-        let reach = ((long / k * FIT_REACH).round() as usize).max(1);
-        let mut weights = crate::filter::guided_until(&guide, &drawn, rw, rh, reach, FIT_EPS, stop)?;
-        weights.par_iter_mut().for_each(|v| *v = v.clamp(0.0, 1.0));
+        let reach = |share: f64| ((long / k * share).round() as usize).max(1);
+        let mut weights = zone.weights(&place, Rect { x: 0, y: 0, width: rw, height: rh });
+        if zone.follow {
+            // The layers' densities, one like the other.
+            let n = small.len().max(1) as f32;
+            let guide: Vec<f32> = (0..rw * rh).into_par_iter().map(|i| small.iter().map(|p| p.0[i].max(1e-4).log10()).sum::<f32>() / n).collect();
+            weights = crate::filter::guided_until(&guide, &weights, rw, rh, reach(FIT_REACH), FIT_EPS, stop)?;
+            weights.par_iter_mut().for_each(|v| *v = v.clamp(0.0, 1.0));
+        }
+        if zone.tones.limits() {
+            let tones: Vec<f32> = (0..rw * rh).into_par_iter().map_init(Vec::new, |t, i| {
+                t.clear();
+                t.extend(small.iter().map(|p| p.0[i]));
+                tone(t).clamp(0.0, 1.0)
+            }).collect();
+            let even = crate::filter::guided_until(&tones, &tones, rw, rh, reach(TONE_REACH), TONE_EPS, stop)?;
+            weights.par_iter_mut().zip(&even).for_each(|(w, v)| *w *= zone.tones.weight(*v));
+        }
         Ok(Fit { w: rw, h: rh, by, place, weights })
     }
 
@@ -433,7 +506,8 @@ impl Fit {
     }
 }
 
-/// A mask to apply, with its weights when it follows the edges.
+/// A mask to apply, with its weights when they are made from the picture
+/// ([`Zone::fitted`]).
 #[derive(Clone, Copy)]
 pub struct Laid<'a> {
     pub zone: &'a Zone,
@@ -1174,7 +1248,7 @@ versions! {
 mod tests {
     use super::*;
 
-    const ALL: &str = "circle:12.5,8,4,2.5,30;feather=0.3;invert;off;amount=0.8;exposure=-0.7;contrast=0.2;clarity=-0.4;saturation=0.1;grain=0.6;sharpen=-0.3;balance=0.1,0,-0.1;paint=2,0.5,1:1,1 2.25,3.1;erase=0.5,0,0.4:7,7";
+    const ALL: &str = "circle:12.5,8,4,2.5,30;feather=0.3;invert;off;tones=0.4,0.9,0.1;amount=0.8;exposure=-0.7;contrast=0.2;clarity=-0.4;saturation=0.1;grain=0.6;sharpen=-0.3;balance=0.1,0,-0.1;paint=2,0.5,1:1,1 2.25,3.1;erase=0.5,0,0.4:7,7";
 
     fn whole(w: usize, h: usize) -> Rect {
         Rect { x: 0, y: 0, width: w, height: h }
@@ -1217,7 +1291,7 @@ mod tests {
         let far = format!("brush;paint=1,0,1:{}", "1,1 ".repeat(MAX_POINTS + 1));
         for s in [
             "", "square:1,2,3,4", "brush:1", "gradient:1,2,3", "gradient:1,2,1,2", "gradient:1,2,nan,4", "gradient:1,2,inf,4", "gradient:1,2,1e9,4", "circle:1,2,0,3", "circle:1,2,-3,3", "circle:1,2,3,3,4,5",
-            "brush;exposure", "brush;exposure=9", "brush;exposure=nan", "brush;contrast=2", "brush;amount=-1", "brush;feather=0.5", "circle:1,2,3,3;feather=2", "brush;balance=1,2", "brush;balance=1,x,2,3", "brush;invert=1",
+            "brush;exposure", "brush;tones", "brush;tones=0.5", "brush;tones=0.8,0.2", "brush;tones=0,2", "brush;tones=0,x,1", "brush;tones=0,1,0.1,0.1", "brush;exposure=9", "brush;exposure=nan", "brush;contrast=2", "brush;amount=-1", "brush;feather=0.5", "circle:1,2,3,3;feather=2", "brush;balance=1,2", "brush;balance=1,x,2,3", "brush;invert=1",
             "brush;exposure=1;exposure=1", "brush;grow=1", "brush;follow=1", "brush;grain=2", "brush;sharpen=x", "brush;paint=1,0,1", "brush;paint=1,0,1:", "brush;paint=0,0,1:1,1", "brush;paint=1,2,1:1,1", "brush;paint=1,0,1:1", "brush;paint=1,0:1,1", &far,
         ] {
             assert!(Zone::parse(s).is_err(), "{:.40}", s);
@@ -1585,7 +1659,7 @@ mod tests {
         let z = Zone::parse("brush;follow;paint=7,0.3,1:12.6,1 17,23").unwrap();
         let (w, h) = (3600, 2400);
         let (place, p) = of(w, h);
-        let fit = Fit::until(&z, std::slice::from_ref(&p), w, h, &place, 36.0, Stop::NEVER).unwrap();
+        let fit = Fit::until(&z, std::slice::from_ref(&p), w, h, &place, 36.0, &|t| t[0], Stop::NEVER).unwrap();
         let laid = Laid { zone: &z, fit: Some(&fit) };
         let all = laid.weights(&place, whole(w, h));
         let drawn = z.weights(&place, whole(w, h));
@@ -1601,13 +1675,13 @@ mod tests {
         // A preview's.
         let (sw, sh) = (900, 600);
         let (sp, small) = of(sw, sh);
-        let preview = Fit::until(&z, &[small], sw, sh, &sp, 36.0, Stop::NEVER).unwrap();
+        let preview = Fit::until(&z, &[small], sw, sh, &sp, 36.0, &|t| t[0], Stop::NEVER).unwrap();
         let got = Laid { zone: &z, fit: Some(&preview) }.weights(&sp, whole(sw, sh));
         let off = (0..sw * sh).map(|i| (got[i] - all[(i / sw * 4 + 2) * w + i % sw * 4 + 2]).abs()).collect::<Vec<_>>();
         assert!(off.iter().sum::<f32>() / (off.len() as f32) < 0.005 && crate::filter::percentile(&off, 0.99) < 0.12, "{} {}", off.iter().sum::<f32>() / off.len() as f32, crate::filter::percentile(&off, 0.99));
         // Cut to a part of the film, the mask is the same there.
         let cut = Rect { x: 1000, y: 300, width: 1500, height: 1700 };
-        let fit = Fit::until(&z, &[crate::crop::crop_plane(&p, w, cut)], 1500, 1700, &place.cut((w, h), (1000, 300), 0.0), 36.0, Stop::NEVER).unwrap();
+        let fit = Fit::until(&z, &[crate::crop::crop_plane(&p, w, cut)], 1500, 1700, &place.cut((w, h), (1000, 300), 0.0), 36.0, &|t| t[0], Stop::NEVER).unwrap();
         let inner = Rect { x: 200, y: 200, width: 1100, height: 1300 };
         let got_cut = Laid { zone: &z, fit: Some(&fit) }.weights(&place, inner);
         let want = crate::crop::crop_plane(&all, w, Rect { x: 1200, y: 500, width: 1100, height: 1300 });
@@ -1617,6 +1691,39 @@ mod tests {
         let turned = Place { origin: sp.at(sw as f64, sh as f64), dx: (-sp.dx.0, 0.0), dy: (0.0, -sp.dy.1), ..sp };
         let seen = preview.seen(&turned, sw, sh);
         assert!(seen.iter().rev().zip(&got).all(|(a, b)| (a - b).abs() < 1e-4));
+    }
+
+    /// Kept to the light tones, a mask leaves the dark ones alone, grain or
+    /// not; its softness is a slope; a preview's is the same.
+    #[test]
+    fn a_mask_keeps_to_its_tones() {
+        let tones = |s: &str| Zone::parse(&format!("brush;invert;tones={s}")).unwrap();
+        let t = tones("0.5,0.8,0.2").tones;
+        for (v, want) in [(0.0, 0.0), (0.3, 0.0), (0.5, 1.0), (0.7, 1.0), (0.8, 1.0), (1.0, 0.0)] {
+            assert!((t.weight(v) - want).abs() < 1e-6, "{v}");
+        }
+        assert!((t.weight(0.4) - 0.5).abs() < 1e-5 && (t.weight(0.9) - 0.5).abs() < 1e-5);
+        // From no limit to a slight one, nothing jumps.
+        assert!(tones("0.01,1").tones.weight(0.0) > 0.98 && !tones("0,1,0.7").fitted());
+        // Dark left, light right, a grain of 10 %.
+        let of = |w: usize, h: usize| {
+            let p: Vec<f32> = (0..w * h).map(|i| (if i % w < w / 2 { 0.3 } else { 0.7 }) * (1.0 + 0.1 * (((i * 7919) % 97) as f32 / 48.0 - 1.0))).collect();
+            (Place::of_scan((w, h), w as f64 * 25.4 / 36.0, (w, h)), p)
+        };
+        let z = tones("0.6,1,0.2");
+        for (w, h) in [(1800, 1200), (900, 600)] {
+            let (place, p) = of(w, h);
+            let fit = Fit::until(&z, std::slice::from_ref(&p), w, h, &place, 36.0, &|t| t[0], Stop::NEVER).unwrap();
+            let all = Laid { zone: &z, fit: Some(&fit) }.weights(&place, whole(w, h));
+            let (row, far) = (&all[h / 2 * w..][..w], w / 50);
+            assert!(row[..w / 2 - far].iter().all(|v| *v < 0.01), "{w}");
+            assert!(row[w / 2 + far..].iter().all(|v| *v > 0.99), "{w}");
+        }
+        // With no limit and no edge followed, the weights drawn.
+        let (place, p) = of(300, 200);
+        let z = Zone::parse("circle:18,12,9,6").unwrap();
+        let fit = Fit::until(&z, &[p], 300, 200, &place, 36.0, &|t| t[0], Stop::NEVER).unwrap();
+        assert!(Laid { zone: &z, fit: Some(&fit) }.weights(&place, whole(300, 200)) == z.weights(&place, whole(300, 200)));
     }
 
     /// Turned a quarter and mirrored, a mask covers what it covered.
