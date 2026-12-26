@@ -211,6 +211,35 @@ fn the_start_screen_opens_a_recent_roll() {
     settle(&mut h);
 }
 
+/// A roll whose `.plenka` folder, or cover, is a link out of it: opening it
+/// writes nothing there.
+#[cfg(unix)]
+#[test]
+fn a_cover_is_not_written_through_a_link() {
+    use std::os::unix::fs::symlink;
+    let out = plenka_roll::testutil::tmp_dir("gui-cover-outside");
+    let victim = out.join("cover.tiff");
+    std::fs::write(&victim, "kept").unwrap();
+    let d = synthetic_roll("cover-linked", 1);
+    symlink(&*out, d.join(".plenka")).unwrap();
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let image = egui::ColorImage::filled([8, 8], egui::Color32::GRAY);
+    h.state_mut().cover_seen(0, 1, &image);
+    h.state_mut().save_cover();
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "kept");
+    std::fs::write(d.join(FILE_NAME), "adapt = 0.5\n").unwrap();
+    assert!(plenka_roll::history::snapshot(&d, false, "export").is_err());
+    assert_eq!(std::fs::read_dir(&*out).unwrap().count(), 1);
+    // The cover alone a link: replaced.
+    std::fs::remove_file(d.join(".plenka")).unwrap();
+    std::fs::create_dir(d.join(".plenka")).unwrap();
+    symlink(&victim, d.join(".plenka/cover.tiff")).unwrap();
+    h.state_mut().cover_seen(0, 1, &image);
+    h.state_mut().save_cover();
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "kept");
+}
+
 /// Recompute measures every frame again, and takes a scan that came in
 /// the folder.
 #[test]

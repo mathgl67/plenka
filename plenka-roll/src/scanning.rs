@@ -546,7 +546,7 @@ fn keep_film(a: &ScanFramesArgs, prefix: &str, r: &dyn Report) -> Result<()> {
         return Ok(());
     }
     // First, before any table; the rest of the file as it is.
-    crate::atomic::write(&path, format!("{FILM} = \"slide\"\n{text}"))?;
+    crate::atomic::write_in_roll(&path, format!("{FILM} = \"slide\"\n{text}"))?;
     r.line(format!("Slides: recorded in {}", path.display()));
     Ok(())
 }

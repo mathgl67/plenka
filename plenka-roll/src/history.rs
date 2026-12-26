@@ -103,6 +103,7 @@ pub fn snapshot(dir: &Path, named: bool, label: &str) -> Result<Option<Version>>
     let stamp = crate::tiff::exif_date(now).replace(' ', "_").replace(':', "-");
     let name = if named { format!("{stamp} {}", file_safe(label)) } else { stamp };
     let root = dir.join(DIR);
+    crate::files::inside(dir, &root)?;
     let mut path = root.join(&name);
     let mut n = 2;
     while path.exists() {

@@ -6,7 +6,7 @@
 //! previews (`preview`), the positives (`-positive`, and reduced copies
 //! `-positive-<PX>`).
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
 
 /// `<dir>/<stem>-ir.tiff` next to `output`.
@@ -197,6 +197,19 @@ pub fn positive_name(template: &str, f: &NameFields) -> String {
 /// scans in its folder.
 pub fn read_as_scan(path: &Path) -> bool {
     scan_number(path).is_some() && is_scan(path)
+}
+
+/// Refuse `path`, a file or folder of the roll in `dir`, when a link leads
+/// it outside: a roll received from someone may hold links.
+pub fn inside(dir: &Path, path: &Path) -> Result<()> {
+    // What there is of it: the rest will be made there. A link to nothing
+    // yet is refused too.
+    let there = path.ancestors().find(|p| p.symlink_metadata().is_ok());
+    let (Some(there), Ok(root)) = (there, dir.canonicalize()) else { return Ok(()) };
+    if path.starts_with(dir) && there.starts_with(dir) && !there.canonicalize().is_ok_and(|p| p.starts_with(&root)) {
+        bail!("{}: a link leads outside the roll's folder; nothing is written there", there.display());
+    }
+    Ok(())
 }
 
 /// The file prefix for `-o`: as given, or for a directory (an existing

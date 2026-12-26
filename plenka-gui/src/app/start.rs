@@ -81,7 +81,7 @@ impl App {
         let (Some(image), Some(dir)) = (self.covers.new.take(), self.dir.clone()) else { return };
         let path = dir.join(COVER);
         // Of no consequence: without it the roll has no picture there.
-        let written = path.parent().is_some_and(|p| dir.is_dir() && std::fs::create_dir_all(p).is_ok()) && plenka_roll::output::write_tiff(&reduced(&image), &path).is_ok();
+        let written = plenka_roll::files::inside(&dir, &path).is_ok() && path.parent().is_some_and(|p| dir.is_dir() && std::fs::create_dir_all(p).is_ok()) && plenka_roll::output::write_tiff(&reduced(&image), &path).is_ok();
         if written {
             self.covers.read.clear();
         }

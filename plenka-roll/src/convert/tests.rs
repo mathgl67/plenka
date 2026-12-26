@@ -461,6 +461,41 @@ fn scans_are_never_written_over() {
     assert!(d.join("sub/02.tiff").exists() && read() == before);
 }
 
+/// A roll received with links in it: nothing outside its folder is written.
+#[cfg(unix)]
+#[test]
+fn links_of_a_roll_are_not_followed_out_of_it() {
+    use std::os::unix::fs::symlink;
+    let tmp = tmp_dir("links");
+    let (d, out) = (tmp.join("roll"), tmp.join("outside"));
+    std::fs::create_dir_all(d.join("tiff")).unwrap();
+    std::fs::create_dir(&out).unwrap();
+    save(&image16(120, 80, 3, |x, y, c| negative(x, y, c, 120, 0.0)), &d.join("01.tiff"));
+    let victim = out.join("victim");
+    std::fs::write(&victim, "kept").unwrap();
+    let run = || {
+        let recipes = Recipes { list: vec![Recipe::new("tiff", OutFormat::Tiff)], default: vec!["tiff".into()] };
+        convert_files(ConvertFiles { inputs: vec![d.clone()], output: None, no_ice: true, film: None }, &args(&[]), &Layer::default(), &Library { recipes, ..Library::default() }, &Stderr)
+    };
+    // A link at a positive's name: replaced by the positive.
+    let positive = d.join("tiff/roll-01.tiff");
+    symlink("../../outside/victim", &positive).unwrap();
+    run().unwrap();
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "kept");
+    assert!(!positive.is_symlink() && tiff::read(&positive).is_ok());
+    // The export's folder a link out of the roll: refused.
+    std::fs::remove_dir_all(d.join("tiff")).unwrap();
+    symlink(&out, d.join("tiff")).unwrap();
+    let e = format!("{:#}", run().unwrap_err());
+    assert!(e.contains("outside") && std::fs::read_dir(&out).unwrap().count() == 1, "{e}");
+    // Inside the roll, a link is a folder as another.
+    std::fs::remove_file(d.join("tiff")).unwrap();
+    std::fs::create_dir(d.join("prints")).unwrap();
+    symlink("prints", d.join("tiff")).unwrap();
+    run().unwrap();
+    assert!(d.join("prints/roll-01.tiff").exists());
+}
+
 /// Slides, by the option or the roll's file: bright stays bright, and
 /// the steps the interface takes give what is written.
 #[test]

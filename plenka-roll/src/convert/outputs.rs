@@ -68,6 +68,7 @@ pub fn recipe_outputs(scans: &[(u32, &Path)], base: &Path, a: &ConvertArgs, own:
     }
     for recipe in library.recipes.chosen(&a.export)? {
         let template = recipe.file_name.as_deref().or(a.name.as_deref()).unwrap_or(files::NAME);
+        files::inside(base, &base.join(&recipe.folder)).with_context(|| format!("recipe {}", recipe.name))?;
         let paths = positive_paths(scans, &base.join(&recipe.folder), template, recipe.format.ext(), roll).with_context(|| format!("recipe {}", recipe.name))?;
         for (k, p) in paths.into_iter().enumerate() {
             if out.iter().flatten().any(|o| o.path == p) {
