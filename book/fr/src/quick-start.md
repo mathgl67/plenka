@@ -55,7 +55,7 @@ et les scans ne sont jamais modifiés.
 
 ## 6. Exporter
 
-Cliquez sur **Exporter les positifs**. Les fichiers vont dans
+Cliquez sur **Exporter le film**. Les fichiers vont dans
 `2026-014/tiff/` : des TIFF 16 bits en pleine taille. Pour des JPEG, cochez
 d'abord `jpeg` dans l'onglet **Export**.
 

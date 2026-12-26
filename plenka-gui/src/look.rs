@@ -70,6 +70,11 @@ pub fn tinted(v: &egui::Visuals) -> Color32 {
     crate::widgets::mix(v.panel_fill, accent(v.dark_mode).0, 0.10)
 }
 
+/// The ring of the widget that has the keyboard.
+pub fn focus(v: &egui::Visuals) -> Color32 {
+    v.strong_text_color()
+}
+
 /// Draw what follows in the accent: a value that is this frame's own, next
 /// to those that follow the roll.
 pub fn own(ui: &mut egui::Ui) {
@@ -175,6 +180,7 @@ mod tests {
                 }
                 check(format!("a rail, a box on the {name}"), w.inactive.bg_fill, ground, 3.0);
                 check(format!("a slider's handle on the {name}"), w.inactive.fg_stroke.color, ground, 3.0);
+                check(format!("the keyboard's ring on the {name}"), focus(&v), ground, 3.0);
                 check(format!("what is chosen on the {name}"), v.selection.bg_fill, ground, 3.0);
             }
             check("a tick in its box".into(), w.inactive.fg_stroke.color, w.inactive.weak_bg_fill, 3.0);

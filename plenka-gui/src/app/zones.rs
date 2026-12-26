@@ -1062,9 +1062,12 @@ impl App {
         let n = self.frames[i].number;
         let mut zones = self.zones_of(i);
         let color = self.frames[i].measured.as_ref().is_none_or(|m| m.samples.channels() == 3);
-        let (fill, text) = widgets::accent(ui);
         let roll = !zones.is_empty() && !self.settings.frames.get(&n).is_some_and(|t| t.contains_key("zone"));
-        widgets::band(ui, fill, text, if roll { tr!("The roll's masks: changed here, they become frame {}'s own", n) } else { tr!("Masks of frame {} alone", n) });
+        if widgets::tool_band(ui, &if roll { tr!("The roll's masks: changed here, they become frame {}'s own", n) } else { tr!("Masks of frame {} alone", n) }) {
+            self.open_masks(false);
+            self.save();
+            return;
+        }
         ui.add_space(look::TIGHT);
         let room = zones.len() < MAX_ZONES;
         ui.horizontal(|ui| {

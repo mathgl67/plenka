@@ -58,7 +58,7 @@ pub fn canvas(
         *scale = new;
     };
     let (min, max) = (fit.min(1.0 / ppp), (16.0 / ppp).max(fit));
-    let keys = !ui.ctx().egui_wants_keyboard_input();
+    let keys = !ui.ctx().text_edit_focused();
     let key = |act| keys && keymap::pressed(ui.ctx(), act, keymap::place::ANY);
     let mut toggle = false;
     let scale_to = scale_to.or_else(|| {

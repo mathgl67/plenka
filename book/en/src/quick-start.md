@@ -53,7 +53,7 @@ are never changed.
 
 ## 6. Export
 
-Click **Export positives**. The files go to `2026-014/tiff/`: 16-bit TIFFs
+Click **Export the roll**. The files go to `2026-014/tiff/`: 16-bit TIFFs
 at full size. For JPEGs, tick `jpeg` in the **Export** tab first.
 
 ## And then

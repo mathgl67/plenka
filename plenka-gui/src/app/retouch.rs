@@ -448,9 +448,12 @@ impl App {
         let Some(i) = self.selected else { return };
         let n = self.frames[i].number;
         let mut stamps = self.stamps_of(i);
-        let (fill, text) = widgets::accent(ui);
         let roll = !stamps.is_empty() && !self.settings.frames.get(&n).is_some_and(|t| t.contains_key("retouch"));
-        widgets::band(ui, fill, text, if roll { tr!("The roll's strokes: changed here, they become frame {}'s own", n) } else { tr!("Strokes of frame {} alone", n) });
+        if widgets::tool_band(ui, &if roll { tr!("The roll's strokes: changed here, they become frame {}'s own", n) } else { tr!("Strokes of frame {} alone", n) }) {
+            self.open_retouch(false);
+            self.save();
+            return;
+        }
         ui.add_space(look::TIGHT);
         ui.add(egui::Label::new(egui::RichText::new(tr!("Click a speck, or paint along a hair or a scratch: it is covered with a clean place near, that you can move. Not in the DNG, which is edited again.")).weak()).wrap());
         ui.add_space(look::GAP);

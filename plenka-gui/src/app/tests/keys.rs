@@ -260,9 +260,17 @@ fn more_keys_of_the_roll_screen() {
     press(&mut h, egui::Modifiers::NONE, egui::Key::F7);
     assert!(!h.state().hide_panel);
     press(&mut h, egui::Modifiers::NONE, egui::Key::Enter);
-    // Tab goes to a control; Escape gives the keys back, and only that.
+    // Tab goes to a control, which takes Enter and the arrows; the letters
+    // still do what they do. Escape gives the keys back, and only that.
     press(&mut h, egui::Modifiers::NONE, egui::Key::Tab);
     assert!(h.ctx.egui_wants_keyboard_input() && !h.state().hide_panel);
+    let frame = h.state().selected;
+    press(&mut h, egui::Modifiers::NONE, egui::Key::ArrowRight);
+    assert_eq!((h.state().selected, h.ctx.egui_wants_keyboard_input()), (frame, true));
+    press(&mut h, egui::Modifiers::NONE, egui::Key::C);
+    assert!(h.state().view.cropping && h.ctx.egui_wants_keyboard_input());
+    press(&mut h, egui::Modifiers::NONE, egui::Key::C);
+    assert!(!h.state().view.cropping);
     press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
     assert!(!h.ctx.egui_wants_keyboard_input() && h.state().view.open);
     let strip = h.state().hide_filmstrip;
@@ -412,4 +420,64 @@ fn a_key_held() {
     h.event(egui::Event::Key { key: egui::Key::F11, physical_key: Some(egui::Key::F11), pressed: true, repeat: false, modifiers: Default::default() });
     h.step();
     assert!(h.output().viewport_output.values().any(|v| v.commands.contains(&egui::ViewportCommand::Fullscreen(true))));
+}
+
+/// A tool that works on one frame says whose it is, V does not change it,
+/// and Done puts it down.
+#[test]
+fn a_tool_is_the_frames_and_has_its_way_out() {
+    let tmp = synthetic_roll("gui-done", 2);
+    let mut h = harness(tmp.to_path_buf(), false);
+    settle(&mut h);
+    h.state_mut().select(1);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    settle(&mut h);
+    // The settings edit the roll: the tools are the frame's all the same.
+    for (key, band) in [(egui::Key::C, "Crop of frame 2"), (egui::Key::M, "Masks of frame 2 alone"), (egui::Key::S, "Strokes of frame 2 alone")] {
+        h.state_mut().panel.target = Target::Roll;
+        h.key_press(key);
+        h.run_steps(2);
+        assert!(h.state().on_frame_alone(), "{band}");
+        h.get_by_label(band);
+        h.get_by_label("editing this frame");
+        h.key_press(egui::Key::V);
+        h.run_steps(2);
+        assert_eq!(h.state().panel.target, Target::Frame, "{band}");
+        h.get_by_label("Done (Enter)").click();
+        h.run_steps(2);
+        assert!(!h.state().on_frame_alone() && h.state().view.open, "{band}");
+    }
+    settle(&mut h);
+}
+
+/// Enter clicks the control that has the keyboard, and opens no frame.
+#[test]
+fn enter_is_the_controls_that_has_the_keyboard() {
+    let tmp = synthetic_roll("gui-focus", 2);
+    let mut h = harness(tmp.to_path_buf(), false);
+    settle(&mut h);
+    h.get_by_label("Information").focus();
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    assert!(h.state().tab == Tab::Information && !h.state().view.open);
+    settle(&mut h);
+}
+
+/// The errors often met are said in the interface's words, the others as
+/// they are; those of a damaged scan are the reader's real ones.
+#[test]
+fn an_error_in_words() {
+    let said = crate::app::in_words;
+    assert_eq!(said("export: a/b: No space left on device (os error 28)"), "export: a/b: the disk is full");
+    assert_eq!(said("frame x: y"), "frame x: y");
+    let tmp = plenka_roll::testutil::tmp_dir("gui-in-words");
+    for (name, bytes, why) in [("a.tiff", &b"JFIF, no scan at all"[..], "not a TIFF file plenka reads"), ("b.tiff", &b"II*\0\x40\0\0\0"[..], "the file is cut short")] {
+        let p = tmp.join(name);
+        std::fs::write(&p, bytes).unwrap();
+        let e = plenka_roll::tiff::read(&p).err().unwrap();
+        let line = said(&format!("frame 3: {e:#}"));
+        assert!(line.starts_with("frame 3: ") && line.ends_with(why), "{e:#} -> {line}");
+    }
 }

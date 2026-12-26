@@ -21,7 +21,7 @@ being typed. A letter is the one the key bears; <kbd>1</kbd> to
 | <kbd>F7</kbd>, <kbd>F8</kbd> | show or hide the side panel, the histogram |
 | <kbd>F9</kbd> | the pictures' background: middle gray, black, white |
 | <kbd>F11</kbd> | the window full screen, or back |
-| <kbd>Tab</kbd>, <kbd>Shift</kbd>+<kbd>Tab</kbd> | the next, the previous control (<kbd>Space</kbd>: click it); <kbd>Escape</kbd>: the keyboard back to these keys |
+| <kbd>Tab</kbd>, <kbd>Shift</kbd>+<kbd>Tab</kbd> | the next, the previous control, ringed; it takes <kbd>Space</kbd> and <kbd>Enter</kbd> (a click) and the arrows, until <kbd>Escape</kbd>: the other keys do what is said here |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> | the Performance window: how long the work takes |
 | <kbd>F1</kbd> | this help |
 

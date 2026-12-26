@@ -2,7 +2,7 @@
 // Copyright (C) 2026 mathgl67
 
 //! The interface's own widgets, drawn alike everywhere: a segmented
-//! choice, a colored band, a section's title, the accent button.
+//! choice, a tool's band, a section's title, the accent button.
 
 use crate::icons::{self, Icon};
 use crate::look;
@@ -86,20 +86,6 @@ pub fn checkbox<'a>(ui: &mut egui::Ui, on: &'a mut bool, text: impl egui::IntoAt
     .inner
 }
 
-/// A band across the panel: `text` on `fill`, in `color`.
-pub fn band(ui: &mut egui::Ui, fill: egui::Color32, color: egui::Color32, text: impl Into<egui::WidgetText>) -> egui::Response {
-    egui::Frame::new()
-        .fill(fill)
-        .corner_radius(look::CORNER)
-        .inner_margin(egui::Margin::symmetric(8, 4))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.visuals_mut().override_text_color = Some(color);
-            ui.add(egui::Label::new(text).wrap())
-        })
-        .inner
-}
-
 /// A section's title across the panel: a triangle (folded or not), the
 /// title, a line to the end; the whole of it folds and unfolds the section.
 /// With `reset` (its hover text), a reset at the end: true when clicked.
@@ -136,6 +122,39 @@ pub fn section_header(ui: &mut egui::Ui, title: &str, width: f32, state: &mut eg
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::tr!("reset {}", title)));
     icons::paint(ui.painter(), Icon::Reset, r, ui.style().interact(&resp).fg_stroke.color, ui.visuals().panel_fill);
     resp.on_hover_text(hover).clicked()
+}
+
+/// The widget that has the keyboard, ringed: whatever it is, painted or
+/// egui's. Not a text's field, whose cursor says it.
+pub fn focus_ring(ctx: &egui::Context) {
+    let Some(id) = ctx.memory(|m| m.focused()).filter(|_| !ctx.text_edit_focused()) else { return };
+    let Some(r) = ctx.read_response(id) else { return };
+    // Inside of what is seen of it: a ring around would be cut at the edge
+    // of a list that scrolls.
+    let seen = r.rect.expand(1.0).intersect(r.interact_rect.expand(1.0));
+    let v = &ctx.global_style().visuals;
+    let painter = ctx.layer_painter(r.layer_id);
+    for (width, color) in [(4.0, v.extreme_bg_color), (2.0, look::focus(v))] {
+        painter.rect_stroke(seen, look::CORNER, egui::Stroke::new(width, color), egui::StrokeKind::Middle);
+    }
+}
+
+/// The band of a tool of the frame view, in its panel: whose it is (`text`),
+/// and Done, true when clicked.
+pub fn tool_band(ui: &mut egui::Ui, text: &str) -> bool {
+    let (fill, color) = accent(ui);
+    let mut done = false;
+    egui::Frame::new().fill(fill).corner_radius(look::CORNER).inner_margin(egui::Margin { left: 8, right: 4, top: 4, bottom: 4 }).show(ui, |ui| {
+        // In a row: alone, a layout from the right takes all the height left.
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let name = crate::keymap::hint(crate::i18n::tr!("Done"), crate::keymap::Act::Done);
+                done = ui.button(name).on_hover_text(crate::i18n::tr!("The tool put down, what it did kept")).clicked();
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| ui.add(egui::Label::new(egui::RichText::new(text).color(color)).wrap()));
+            });
+        });
+    });
+    done
 }
 
 /// A title across the panel, a line after it.

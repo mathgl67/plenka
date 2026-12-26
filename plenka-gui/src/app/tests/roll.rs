@@ -390,7 +390,9 @@ fn the_history_menu() {
 
 #[test]
 fn versions_named_and_dated() {
-    assert_eq!((history::automatic("opened"), history::automatic("mine")), ("opened", "mine"));
+    for (label, shown) in [("opened", "opened"), ("mine", "mine"), ("before deleting frame 3", "before deleting frame 3"), ("before deleting frames 3 to 5", "before deleting frames 3 to 5")] {
+        assert_eq!(history::automatic(label), shown);
+    }
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
     let ages: Vec<String> = [10, 300, 7200, 3 * 86400].iter().map(|s| history::age(now - s)).collect();
     assert_eq!(ages, ["just now", "5 min ago", "2 h ago", "3 days ago"]);

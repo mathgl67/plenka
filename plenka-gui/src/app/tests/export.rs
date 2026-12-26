@@ -137,15 +137,15 @@ fn the_signature_fields_edit_the_signature() {
     click(&mut h, Role::Button, "Inter");
     assert_eq!(s(&h).font, None);
     // The numbers; in the middle, no margin to set.
-    for (label, v) in [("Size", 12.0), ("Side margin", 4.0), ("Top margin", 6.0), ("Angle", 15.0), ("Opacity", 40.0)] {
+    for (label, v) in [("Size", 12.0), ("Side margin", 4.0), ("Top or bottom margin", 6.0), ("Angle", 15.0), ("Opacity", 40.0)] {
         slide(&mut h, label, v);
     }
     let now = s(&h);
     assert_eq!((now.size, now.margin, now.angle, now.opacity), (12.0, (4.0, 6.0), 15.0, 40.0));
     let margin = |h: &Harness<'_, App>, label: &str| !h.get(By::new().role(Role::Slider).label(label)).accesskit_node().is_disabled();
-    assert_eq!((margin(&h, "Side margin"), margin(&h, "Top margin")), (true, true));
+    assert_eq!((margin(&h, "Side margin"), margin(&h, "Top or bottom margin")), (true, true));
     click(&mut h, Role::RadioButton, "Bottom");
-    assert_eq!((margin(&h, "Side margin"), margin(&h, "Top margin")), (false, true));
+    assert_eq!((margin(&h, "Side margin"), margin(&h, "Top or bottom margin")), (false, true));
     // Turned already: repeated, it keeps its angle.
     tick(&mut h, "Repeat over the picture");
     slide(&mut h, "Spacing", 30.0);
@@ -920,11 +920,11 @@ fn export_by_recipes_with_a_contact_sheet() {
     h.state_mut().set(None, "name", Some(toml::Value::String("{number}".into())));
     h.state_mut().resolve();
     h.run_steps(2);
-    assert!(h.state().resolved.is_err() && h.get_by_label("Export positives").accesskit_node().is_disabled());
+    assert!(h.state().resolved.is_err() && h.get_by_label("Export the roll").accesskit_node().is_disabled());
     h.state_mut().set(None, "name", Some(toml::Value::String("{number}_{frame}".into())));
     h.state_mut().resolve();
     h.run_steps(2);
-    h.get_by_label("Export positives").click();
+    h.get_by_label("Export the roll").click();
     wait(&mut h, "the export", |a| a.export.as_ref().is_some_and(|e| e.done.is_some()));
     assert_eq!(h.state().export.as_ref().unwrap().done, Some(Ok(())));
     assert!(d.join("tiff/2026-06_01.tiff").exists() && d.join("recipe-web/2026-06_03.jpg").exists() && d.join("2026-06-contact.pdf").exists());
@@ -935,7 +935,7 @@ fn export_by_recipes_with_a_contact_sheet() {
     // Exported again: asked first, as the folders hold the first export;
     // cancelled, nothing touched.
     std::fs::write(d.join("tiff/old.tiff"), b"x").unwrap();
-    h.get_by_label("Export positives").click();
+    h.get_by_label("Export the roll").click();
     h.run_steps(4);
     h.get_by_label_contains("These folders already hold files");
     h.get_by_label("Cancel").click();
@@ -943,7 +943,7 @@ fn export_by_recipes_with_a_contact_sheet() {
     assert!(h.state().replace.is_none() && h.query_by_label_contains("These folders already hold files").is_none());
     assert!(d.join("tiff/old.tiff").exists());
     // Emptied, then written again.
-    h.get_by_label("Export positives").click();
+    h.get_by_label("Export the roll").click();
     h.run_steps(4);
     h.get_by_label("tiff: 4 files");
     h.get_by_label("Move to trash and export").click();
@@ -999,7 +999,7 @@ fn the_selection_exported() {
         assert_eq!(h.state().export.as_ref().unwrap().done, Some(Ok(())));
         h.run_steps(2);
     };
-    h.get_by_label("Export positives").click();
+    h.get_by_label("Export the roll").click();
     done(&mut h);
     let name = d.file_name().unwrap().to_string_lossy().into_owned();
     let file = |n: u32| d.join(format!("tiff/{name}-0{n}.tiff"));
@@ -1032,7 +1032,7 @@ fn the_selection_exported() {
     done(&mut h);
     assert!(!marked(&file(1)) && !marked(&file(3)) && marked(&sheet));
     // The whole roll's still asks.
-    h.get_by_label("Export positives").click();
+    h.get_by_label("Export the roll").click();
     h.run_steps(4);
     assert!(h.state().replace.is_some());
 }

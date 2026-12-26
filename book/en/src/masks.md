@@ -32,7 +32,7 @@ a gradient's two ends. A drag anywhere else moves the image.
 | double-click a slider | back to its default |
 | <kbd>Delete</kbd> | delete the chosen mask |
 | <kbd>Ctrl+Z</kbd> | undo the last gesture |
-| <kbd>Escape</kbd> | put the shape back, then leave the tool |
+| <kbd>Escape</kbd> | put the shape back, then leave the tool (as **Done**) |
 
 A mask is always the frame's own, even with several frames selected. It stays
 when the frame goes back to the roll's settings; **Clear all** removes them.

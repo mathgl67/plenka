@@ -16,7 +16,7 @@ fn without_a_roll_a_new_one_is_scanned() {
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::P);
     h.run_steps(2);
     assert!(!h.state().scan.busy());
-    assert_eq!(h.get_all_by_label("No roll open: choose or create its folder in the top bar's Open a roll… menu").count(), 2);
+    assert_eq!(h.get_all_by_label("Open or create a roll first: its folder receives the scans.").count(), 2);
     // Both screens offer to open one, without an error.
     h.get_by_label("Open or create a roll…");
     h.get_by_label("Roll").click();

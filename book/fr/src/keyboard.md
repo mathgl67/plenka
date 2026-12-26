@@ -22,7 +22,7 @@ touches à cette place, sans <kbd>Maj</kbd> en AZERTY aussi.
 | <kbd>F7</kbd>, <kbd>F8</kbd> | montrer ou masquer le panneau latéral, l'histogramme |
 | <kbd>F9</kbd> | le fond des images : gris moyen, noir, blanc |
 | <kbd>F11</kbd> | la fenêtre en plein écran, ou non |
-| <kbd>Tab</kbd>, <kbd>Maj</kbd>+<kbd>Tab</kbd> | le contrôle suivant, précédent (<kbd>Espace</kbd> : cliquer dessus) ; <kbd>Échap</kbd> : le clavier revient à ces touches |
+| <kbd>Tab</kbd>, <kbd>Maj</kbd>+<kbd>Tab</kbd> | le contrôle suivant, précédent, entouré ; il prend <kbd>Espace</kbd> et <kbd>Entrée</kbd> (un clic) et les flèches, jusqu'à <kbd>Échap</kbd> : les autres touches font ce qui est dit ici |
 | <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>P</kbd> | la fenêtre Performances : le temps que prend le travail |
 | <kbd>F1</kbd> | cette aide |
 

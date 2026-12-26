@@ -771,7 +771,7 @@ fn signature_fields(ui: &mut egui::Ui, s: &mut Signature, typing: &mut Option<(S
                 }
             });
             ui.end_row();
-            for (name, side, down, v) in [(tr!("Side margin"), s.anchor.0, false, &mut s.margin.0), (tr!("Top margin"), s.anchor.1, true, &mut s.margin.1)] {
+            for (name, side, down, v) in [(tr!("Side margin"), s.anchor.0, false, &mut s.margin.0), (tr!("Top or bottom margin"), s.anchor.1, true, &mut s.margin.1)] {
                 let label = ui.label(name);
                 ui.add_enabled(side != 0 && !(s.in_border && down), slider(v, 0.0..=20.0).fixed_decimals(1).suffix(" %")).labelled_by(label.id).on_hover_text(tr!("From the edge, in percent of the short edge"));
                 ui.end_row();

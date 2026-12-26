@@ -111,7 +111,7 @@ impl App {
 
     /// How many times, as [`App::pressed`].
     pub(super) fn count(&self, ctx: &egui::Context, act: Act) -> usize {
-        if self.front || ctx.egui_wants_keyboard_input() { 0 } else { keymap::count(ctx, act, self.place()) }
+        if self.front || ctx.text_edit_focused() { 0 } else { keymap::count(ctx, act, self.place()) }
     }
 
     /// The keys, those with Ctrl that work even while typing first; the
@@ -144,7 +144,7 @@ impl App {
         if global(Act::OpenRoll) {
             self.browse(ctx);
         }
-        if ctx.egui_wants_keyboard_input() {
+        if ctx.text_edit_focused() {
             return;
         }
         if global(Act::Help) {
@@ -382,7 +382,8 @@ impl App {
         if self.pressed(ctx, Act::SettingDefault) {
             self.reset_active();
         }
-        if self.pressed(ctx, Act::Target) && self.selected.is_some() {
+        // A tool that works on the frame alone: nothing to choose.
+        if self.pressed(ctx, Act::Target) && self.selected.is_some() && !self.on_frame_alone() {
             self.panel.target = if self.panel.target == Target::Roll { Target::Frame } else { Target::Roll };
             self.say(match self.panel.target {
                 Target::Roll => tr!("the whole roll's settings").to_string(),

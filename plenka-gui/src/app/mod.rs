@@ -554,7 +554,7 @@ impl App {
                 if self.dir.is_some() && left > 0 {
                     ui.label(tr!("measuring: {} of {} frames", self.frames.len() - left, self.frames.len()));
                     ui.spinner();
-                } else if self.busy() {
+                } else if self.working() {
                     ui.label(tr!("rendering"));
                     ui.spinner();
                 }
@@ -746,7 +746,7 @@ impl App {
         let Some(last) = self.errors.last() else { return };
         let more = self.errors.len() - 1;
         let color = ui.visuals().error_fg_color;
-        let mut text = tr!("Error: {}", last);
+        let mut text = tr!("Error: {}", in_words(last));
         if more == 1 {
             text = format!("{text} ({})", tr!("and 1 more"));
         } else if more > 1 {
@@ -1004,6 +1004,7 @@ impl eframe::App for App {
             });
             egui::CentralPanel::default().show(ui, |ui| if self.dir.is_none() { self.no_roll(ui) } else { self.scan.preview_ui(ui) });
             self.popup_open = ctx.any_popup_open();
+            widgets::focus_ring(&ctx);
             return;
         }
         // A frame's own settings edited: the panel tinted with the accent,
@@ -1070,7 +1071,36 @@ impl eframe::App for App {
             self.show_toast(ui);
         });
         self.popup_open = ctx.any_popup_open();
+        widgets::focus_ring(&ctx);
     }
+}
+
+/// An error's line in the interface's language, where it is one of those
+/// often met: what it is about, then why. The report keeps the line as it is.
+fn in_words(line: &str) -> String {
+    if let Some((n, why)) = line.strip_prefix("frame ").and_then(|l| l.split_once(": ")).filter(|(n, _)| n.parse::<u32>().is_ok()) {
+        return format!("{}: {}", tr!("frame {}", n), in_words(why));
+    }
+    for (what, said) in [("export: ", tr!("export")), ("history: ", tr!("history")), ("paste: ", tr!("paste"))] {
+        if let Some(why) = line.strip_prefix(what) {
+            return format!("{said}: {}", in_words(why));
+        }
+    }
+    let causes = [
+        ("not a little-endian TIFF", tr!("not a TIFF file plenka reads")),
+        ("truncated pixel data", tr!("the file is cut short")),
+        ("truncated", tr!("the file is cut short")),
+        ("not a folder", tr!("not a folder")),
+        ("No such file or directory (os error 2)", tr!("no such file or folder")),
+        ("Permission denied (os error 13)", tr!("no right to read or write there")),
+        ("No space left on device (os error 28)", tr!("the disk is full")),
+    ];
+    for (cause, said) in causes {
+        if let Some(what) = line.strip_suffix(cause) {
+            return format!("{what}{said}");
+        }
+    }
+    line.to_string()
 }
 
 /// Where the screen's slow filters run, in words.

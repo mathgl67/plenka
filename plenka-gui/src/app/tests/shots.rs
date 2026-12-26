@@ -63,8 +63,9 @@ fn shots() {
     settle(&mut h);
     shot(&mut h, "frame-settings");
     // Further down: the color, the geometry.
-    h.get(By::new().role(Role::Slider).label("G")).scroll_to_me();
-    h.run_steps(6);
+    h.get(By::new().role(Role::CheckBox).label("Mirror")).scroll_to_me();
+    h.run_steps(30);
+    assert!(h.state().panel.offset > 0.0, "scrolled");
     shot(&mut h, "frame-color");
     h.get_by_role_and_label(Role::CheckBox, "Exposure").scroll_to_me();
     h.run_steps(6);
@@ -321,8 +322,8 @@ fn shots() {
     h.state_mut().replace = None;
     // An error: the banner until dismissed, the report's title.
     h.state_mut().fail("export: tiff/2026-06-01.tiff: No space left on device (os error 28)".into());
-    h.state_mut().fail("frame 3: r-03.tiff: not a TIFF file".into());
-    h.state_mut().frames[1].error = Some("r-02.tiff: not a TIFF file".into());
+    h.state_mut().fail("frame 3: r-03.tiff: not a little-endian TIFF".into());
+    h.state_mut().frames[1].error = Some("r-02.tiff: not a little-endian TIFF".into());
     shot(&mut h, "error");
     h.state_mut().report = true;
     shot(&mut h, "report");

@@ -384,7 +384,7 @@ impl ScanScreen {
     /// missing).
     pub fn preview(&mut self, tx: &std::sync::mpsc::Sender<Msg>, ctx: &egui::Context) {
         let Some(folder) = self.folder.clone() else {
-            self.status = Some(Err(tr!("No roll open: choose or create its folder in the top bar's Open a roll… menu").into()));
+            self.status = Some(Err(tr!("Open or create a roll first: its folder receives the scans.").into()));
             return;
         };
         let result = (|| {
@@ -550,7 +550,11 @@ impl ScanScreen {
     }
 
     /// The step to do now, of those the panel shows.
+    /// None without a roll: its folder comes first, in the middle of the window.
     fn step(&self) -> usize {
+        if self.folder.is_none() {
+            return 0;
+        }
         match (self.previewed(), self.not_ready()) {
             (false, _) => 2,
             (true, None) => 4,
@@ -599,7 +603,7 @@ impl ScanScreen {
         ui.heading(tr!("Scan a roll"));
         ui.label(egui::RichText::new(tr!("Film in the holder or on the glass, the scanner plugged in and free.")).weak());
         if self.folder.is_none() {
-            ui.label(tr!("No roll open: choose or create its folder in the top bar's Open a roll… menu"));
+            ui.label(tr!("Open or create a roll first: its folder receives the scans."));
         }
         let idle = !self.busy();
         let now = self.step();

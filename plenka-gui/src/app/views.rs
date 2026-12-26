@@ -426,6 +426,12 @@ impl App {
         }
     }
 
+    /// A tool is in hand whose work is the frame's alone, whatever the
+    /// settings edit: the crop, the masks, the retouching.
+    pub(super) fn on_frame_alone(&self) -> bool {
+        self.view.open && (self.view.cropping && !self.view.look.scan || self.masking() || self.retouching())
+    }
+
     /// The key of Compare: tapped, before and after side by side (`can`: not
     /// in the ring nor the Negative view); held, the frame before alone.
     fn compare_key(&mut self, ctx: &egui::Context, can: bool) -> bool {
@@ -471,8 +477,11 @@ impl App {
                 go = Some(i + 1);
             }
             // Whose settings the panel edits, said here too, where the eyes are.
-            let own = self.panel.target == Target::Frame;
-            let (text, hover) = if own {
+            let tool = self.on_frame_alone();
+            let own = tool || self.panel.target == Target::Frame;
+            let (text, hover) = if tool {
+                (tr!("editing this frame"), tr!("This tool works on this frame alone"))
+            } else if own {
                 (tr!("editing this frame"), tr!("The settings edit this frame alone; click to edit the whole roll"))
             } else {
                 (tr!("editing the whole roll"), tr!("The settings edit every frame of the roll; click to edit this frame alone"))
@@ -482,7 +491,9 @@ impl App {
                 let (fill, color) = crate::widgets::accent(ui);
                 b = egui::Button::new(egui::RichText::new(text).small().color(color)).fill(fill).corner_radius(look::ROUND);
             }
-            if ui.add(b).on_hover_text(hint(hover, Act::Target)).clicked() {
+            if tool {
+                ui.add(b.sense(egui::Sense::hover())).on_hover_text(hover);
+            } else if ui.add(b).on_hover_text(hint(hover, Act::Target)).clicked() {
                 self.panel.target = if own { Target::Roll } else { Target::Frame };
             }
             ui.separator();
@@ -550,7 +561,7 @@ impl App {
             (self.view.ring.open, self.view.compare) = (false, false);
             self.leave_tools();
             // Its ratio, its angle and its guide are in the side panel.
-            (self.tab, self.hide_panel) = (super::Tab::Settings, false);
+            (self.tab, self.hide_panel, self.panel.target) = (super::Tab::Settings, false, Target::Frame);
         }
         let masks = ui
             .add_enabled(!scan, |ui: &mut egui::Ui| tool(ui, Icon::Masks, self.masking(), tr!("Masks"), Act::Masks))

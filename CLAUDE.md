@@ -808,7 +808,7 @@ a library (the GUI is to use it too).
   (4.5:1 text, 3:1 what is used): a new color goes there with its check.
 - **`icons.rs`:** the painted icons (`Icon`) and their `button`, named on hover.
 - **`widgets.rs`:** painted pieces the panels share: `segmented`
-  choices, `band`, `section_header`, `heading`, `checkbox` (never
+  choices, `tool_band`, `focus_ring`, `section_header`, `heading`, `checkbox` (never
   `ui.checkbox`: outlined),
   `primary_button`, `accent`.
 - **`rects.rs`:** `canvas` (zoom and pan of an image; a main-button drag

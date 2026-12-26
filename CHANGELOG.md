@@ -37,6 +37,13 @@
 
 ### Interface
 
+- The crop says whose it is: the outline and the angle are this frame's, the
+  ratio for the whole roll or for this frame. The crop, the masks and the
+  retouching have a **Done** button.
+- The control that has the keyboard (Tab) is ringed, and the shortcuts still
+  work meanwhile, but Enter, Space and the arrows, which are its own.
+- The top bar's button is **Export the roll**, which it always did.
+- The errors often met, and the History's versions, are in French too.
 - On black and white, the ring (G) is in tone: exposure and contrast. Its
   color variants, which changed nothing there, are no longer offered.
 - The online guide has the version published, the earlier ones from 0.4.0 on and

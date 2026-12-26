@@ -41,7 +41,7 @@ est rendue, tournée comme elle le sera, avec le contour de l'image
 par-dessus et un repère tracé dedans (les tiers, sauf si un autre est
 choisi). Faites glisser
 ses bords, ou le contour entier ; <kbd>Entrée</kbd>,
-<kbd>Échap</kbd> ou <kbd>C</kbd> termine.
+<kbd>Échap</kbd>, <kbd>C</kbd> ou **Terminé** termine.
 
 ![Recadrer sur le positif](images/crop.webp)
 *Un carré (6x6) pris dans une vue 3:2.*
@@ -57,8 +57,8 @@ Négatif), tient l'image à des proportions :
   3:2 pour une vue en paysage ou en portrait. L'image, trouvée ou tracée, y
   est recadrée autour de son centre ; quand on la fait glisser, l'autre
   côté suit.
-- **proportions du rouleau** ou **proportions de cette vue** : pour chaque
-  vue sans les siennes, ou pour cette vue seule. Le cadre et l'angle sont
+- **Pour** **le rouleau entier** ou **cette vue** : les proportions choisies
+  sont celles de chaque vue sans les siennes, ou de cette vue seule. Le cadre et l'angle sont
   toujours ceux de cette vue. Une vue
   d'un rouleau en 3:2 peut être en 6x6, ou **libre** : n'importe quelles
   proportions tracées à la main.
