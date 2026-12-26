@@ -540,6 +540,87 @@ mod tests {
         assert_eq!(calls, vec![(12, 32), (24, 32), (32, 32)]);
     }
 
+    fn hex(data: &[u8]) -> String {
+        data.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// What is sent, byte for byte: `FS W` as VueScan sent it to a V850 for
+    /// a frame at 800 x 1600 dpi (`captures/vuescan/usb-capture`), but the
+    /// threshold, which only counts on 1 bit.
+    #[test]
+    fn a_frame_as_captured() {
+        const FS_W: &str = "200300004006000063000000f008000000070000600a0000\
+                            1310010102030000008000000001\
+                            0000000000000000000000000000000000000000000000000000";
+        let at = |px: u32| px as f64 / 800.0 + 1e-6;
+        let req = ScanRequest {
+            source: Source::Transparency,
+            color: ColorFormat::Rgb48,
+            resolution: 800,
+            area: Some((at(99), at(1144), at(1792), at(1328))),
+            gamma: gamma::LINEAR,
+            film_type: FilmType::Negative,
+            samples: 2,
+            scanning_mode: 1,
+            block_lines: Some(2),
+            ..Default::default()
+        };
+        assert_eq!(hex(&req.to_parameters(&v850()).unwrap().to_bytes()), FS_W);
+        // The whole exchange, in order.
+        use crate::transport::mock::Step::Write;
+        let image = vec![0; 1792 * 2656 * 6];
+        let script = scan_script(&req, &image, 0x5400);
+        let sent: Vec<String> = script.iter().filter_map(|s| if let Write(w) = s { Some(hex(&w[..w.len().min(64)])) } else { None }).collect();
+        let table = |channel: &str| format!("{channel}{}", (0..63).map(|v| format!("{v:02x}")).collect::<String>());
+        let tables = ["4d", "52", "47", "42"].map(table);
+        let z = |i: usize| ["1b7a", &tables[i]];
+        let expected = [&["1c49", "1c46", "1b65", "01"][..], &z(0), &z(1), &z(2), &z(3), &["1b6d", "200000002000000020", "1c57", FS_W, "1c53", "1c47"]].concat();
+        assert_eq!(sent[..expected.len()], expected);
+        assert!(sent[expected.len()..].iter().all(|s| s == "06"));
+        // The mock takes nothing else.
+        let mut s = Esci::new(MockTransport::new(script));
+        let img = s.scan_image(&req, &mut |_, _| true).unwrap().unwrap();
+        assert!(s.into_inner().finished());
+        assert_eq!((img.width, img.height, img.resolution), (1792, 1328, 800));
+    }
+
+    /// The image has the size the scanner answers, a little off the one
+    /// asked.
+    #[test]
+    fn a_size_the_scanner_rounds() {
+        use crate::transport::mock::Step::{Read, Write};
+        let req = ScanRequest { color: ColorFormat::Gray16, resolution: 100, area: Some((0.0, 0.0, 0.05, 0.03)), ..Default::default() };
+        let rows = gray16(&(0..8 * 2).collect::<Vec<u16>>());
+        let mut script = scan_script(&req, &rows, 12);
+        let i = script.iter().position(|s| matches!(s, Write(w) if w[..] == [crate::esci::FS, b'S'])).unwrap();
+        let set = ScanParameters { width: 8, height: 2, ..req.to_parameters(&v850()).unwrap() };
+        script[i + 1] = Read(set.to_bytes().to_vec());
+        let mut total = 0;
+        let img = Esci::new(MockTransport::new(script)).scan_image(&req, &mut |_, t| {
+            total = t;
+            true
+        }).unwrap().unwrap();
+        assert_eq!((img.width, img.height, total), (8, 2, 32));
+        assert_eq!(img.data, rows);
+    }
+
+    /// The lid open: told before anything is sent for the scan.
+    #[test]
+    fn a_cover_open_before_a_scan() {
+        use crate::esci::types::{tpu_status, Status, StatusError};
+        use crate::transport::mock::Step::Read;
+        let req = ScanRequest { source: Source::Transparency, resolution: 100, area: Some((0.0, 0.0, 0.04, 0.02)), ..Default::default() };
+        let mut script = scan_script(&req, &[0; 24], 12);
+        let mut open = vec![0; Status::SIZE];
+        open[2] = tpu_status::COVER_OPEN;
+        script[3] = Read(open);
+        script.truncate(4);
+        let mut s = Esci::new(MockTransport::new(script));
+        let r = s.scan_image(&req, &mut |_, _| true);
+        assert!(matches!(r, Err(Error::Scanner(StatusError::TpuCoverOpen))));
+        assert!(s.into_inner().finished());
+    }
+
     /// Where a pass' time goes: the computer's own apart from the scanner's.
     #[test]
     fn a_pass_is_timed() {
