@@ -65,7 +65,7 @@ impl App {
         if std::mem::replace(&mut self.had_focus, focused) && !focused && !self.popup_open {
             ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
         }
-        let question = !self.delete.is_empty() || self.replace.is_some() || matches!(self.quit, Quit::Asked | Quit::Stopping);
+        let question = !self.delete.is_empty() || self.replace.is_some() || self.leaving.is_some() || matches!(self.quit, Quit::Asked | Quit::Stopping);
         let window = self.reciping.window.open || self.signing.window.open || self.bordering.open || self.report;
         self.front = self.popup_open || question || window;
         if focused {

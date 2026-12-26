@@ -3,7 +3,7 @@
 
 //! Scanning: previews, frame detection, scans with or without infrared.
 
-use crate::convert::{contact_name, convert_roll, infrared_defects, recipe_outputs, replaced, report_dirt, roll_settings, tell_unused, Dirt, Output, RollFrame};
+use crate::convert::{contact_name, convert_roll, infrared_defects, leave_out_rejected, recipe_outputs, replaced, report_dirt, roll_settings, tell_unused, Dirt, Output, RollFrame};
 use crate::{awake, room};
 use crate::library::Library;
 use crate::signatures::Signing;
@@ -725,7 +725,10 @@ pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, given: &Layer, 
             }
         }
     })?;
-    if a.convert {
+    if a.convert && !leave_out_rejected(&mut scanned, r) {
+        // Not an error: the scans are made.
+        r.line(format!("Nothing converted: every frame is rejected (`reject` in {FILE_NAME})"));
+    } else if a.convert {
         // Infrared dirt is already measured; the conversion adds B&W dust.
         replaced(&scanned, r);
         let measured = convert_roll(&scanned, &conv, r)?;

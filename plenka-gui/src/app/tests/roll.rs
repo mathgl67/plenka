@@ -700,6 +700,12 @@ fn unsaved_changes_are_not_lost_unasked() {
     h.get_by_label("Save again").click();
     h.run_steps(2);
     assert!(h.state().leaving.is_some(), "still not saved");
+    // The keys are not the roll's behind the question.
+    h.state_mut().select(0);
+    h.key_press(egui::Key::X);
+    h.key_press(egui::Key::Delete);
+    h.run_steps(2);
+    assert!(!h.state().rejected(0) && h.state().delete.is_empty() && h.state().leaving.is_some());
     h.get_by_label("Cancel").click();
     h.run_steps(2);
     assert!(h.state().leaving.is_none() && h.state().settings.roll.contains_key("contrast"));
