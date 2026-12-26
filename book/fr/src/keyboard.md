@@ -74,6 +74,7 @@ touches à cette place, sans <kbd>Maj</kbd> en AZERTY aussi.
 | <kbd>Z</kbd> | 100 %, ou l'image entière |
 | <kbd>F</kbd> | l'image entière |
 | <kbd>+</kbd> <kbd>-</kbd> | zoomer, dézoomer |
+| <kbd>J</kbd> | montrer ou masquer là où l'image est écrêtée |
 | <kbd>F6</kbd> | montrer ou masquer le bandeau de film |
 | <kbd>Entrée</kbd>, <kbd>Échap</kbd> | quitter l'outil en main ; puis revenir à la table lumineuse |
 

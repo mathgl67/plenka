@@ -880,7 +880,11 @@ impl App {
             Some(f) => (f.histogram.clone(), tr!("frame {}", f.number)),
             None => (Histogram::mean(&self.frames.iter().filter_map(|f| f.histogram.as_ref()).collect::<Vec<_>>()), tr!("the roll").to_string()),
         };
-        histogram::show(ui, hist.as_ref(), &what, HISTOGRAM_HEIGHT);
+        // Where it is clipped: on the positive large.
+        let shown = self.view.open && !self.view.look.scan && !self.view.has(super::views::Tool::Ring);
+        if histogram::show(ui, hist.as_ref(), &what, HISTOGRAM_HEIGHT, shown.then_some(self.view.clipping)) {
+            self.show_clipping(!self.view.clipping);
+        }
     }
 
     /// Whose settings the tab edits, above them (not scrolled away): the

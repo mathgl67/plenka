@@ -208,8 +208,8 @@ const MIN_T: f32 = 0.002;
 /// sense give white, not an infinity the filters would spread as holes.
 const MOST_LIGHT: f32 = 1e12;
 
-/// Density histogram resolution: 0..MAX_D in BINS steps.
-const MAX_D: f32 = 4.0;
+/// The highest density counted. Density histogram resolution: 0..MAX_D in BINS steps.
+pub const MAX_D: f32 = 4.0;
 const BINS: usize = 8192;
 
 /// Values `pct` of the way through a histogram (`pct` in 0..=1).

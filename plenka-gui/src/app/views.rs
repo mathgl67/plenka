@@ -12,11 +12,14 @@ use super::export::Mark;
 use super::crop::Bend;
 use super::selection::Click;
 use super::{App, Target};
-use crate::rects::{canvas, zoom_label, Zoom};
+use crate::rects::{canvas, corner_label, zoom_label, Zoom};
 use crate::widgets::{segmented, Segment};
 use crate::work::{self, Item};
 use plenka_roll::recipes::Recipe;
 use eframe::egui;
+
+/// Tiles of an image, placed in its pixels.
+pub(super) type Tiles = Vec<(egui::Rect, egui::TextureHandle)>;
 
 /// A frame rendered for the frame view, as textures: at full size, or
 /// reduced for the screen (or the light table's preview). A clone shares
@@ -38,13 +41,25 @@ pub(super) struct DetailView {
     pub(super) orient: work::Orient,
     /// Level `k`, the frame halved `k` times: its tiles, placed in that
     /// level's pixels.
-    pub(super) levels: Vec<Vec<(egui::Rect, egui::TextureHandle)>>,
+    pub(super) levels: Vec<Tiles>,
+    /// Over each level, where it is clipped (the tiles that are). None: not
+    /// looked for, `FrameView::clipping` being off.
+    pub(super) clips: Option<Vec<Tiles>>,
     /// At full size, only the tiles seen (`work::tiles_seen`): their places.
     /// None: all of them.
     pub(super) have: Option<Vec<[usize; 2]>>,
     /// Drawn under the tiles of a partial one: what was shown before it
     /// (complete).
     pub(super) under: Option<Box<DetailView>>,
+}
+
+impl DetailView {
+    /// Without its marks of what is clipped.
+    fn plain(mut self) -> DetailView {
+        self.clips = None;
+        self.under = self.under.map(|u| Box::new(u.plain()));
+        self
+    }
 }
 
 /// A render on its way to the screen: its tiles go to the graphics card a
@@ -182,6 +197,8 @@ pub(super) struct FrameView {
     pub(super) compare_since: Option<std::time::Instant>,
     /// That key held: the frame before the changes alone, until released.
     pub(super) peek: bool,
+    /// Where the picture is clipped, shown over it (J).
+    pub(super) clipping: bool,
     /// Where before and after meet, side by side: 0 to 1 of the image's
     /// width on the screen.
     pub(super) split: f32,
@@ -246,9 +263,6 @@ pub(super) struct Pick {
     pub(super) frame: Option<u32>,
 }
 
-/// The pipette's square on the film, mm: wider than a grain.
-const PICK_MM: f64 = 0.3;
-
 impl Default for FrameView {
     fn default() -> FrameView {
         FrameView {
@@ -269,6 +283,7 @@ impl Default for FrameView {
             before: None,
             compare_since: None,
             peek: false,
+            clipping: false,
             split: 0.5,
             splitting: false,
             ring: Default::default(),
@@ -321,7 +336,7 @@ fn paint_detail(painter: &egui::Painter, d: &DetailView, to: work::Orient, cente
         let q = egui::vec2(t[0][0] as f32 * p.x + t[0][1] as f32 * p.y, t[1][0] as f32 * p.x + t[1][1] as f32 * p.y);
         center + q
     };
-    for (at, tex) in &d.levels[k] {
+    for (at, tex) in d.levels[k].iter().chain(d.clips.iter().flat_map(|c| &c[k])) {
         let r = egui::Rect::from_min_size((at.min.to_vec2() * s + corner).to_pos2(), at.size() * s);
         super::crop::paint_bent(painter, tex.id(), r, &|p| place(p.to_vec2()), bend);
     }
@@ -563,11 +578,30 @@ impl App {
             if ui.add(strip).on_hover_text(hint(tr!("The roll's frames under this one"), Act::Filmstrip)).clicked() {
                 self.hide_filmstrip = !self.hide_filmstrip;
             }
+            let clipping = egui::Button::selectable(self.view.clipping, tr!("Clipping"));
+            let clicked = ui.add_enabled(!scan && !ring, clipping).on_hover_text(hint(tr!("Where the picture is clipped: in red, white in a channel; in blue, black in a channel"), Act::Clipping)).clicked();
+            if clicked || (self.pressed(&ctx, Act::Clipping) && !scan && !ring) {
+                self.show_clipping(!self.view.clipping);
+            }
             if self.view.has(Tool::Compare) && ui.button(tr!("Set as before")).on_hover_text(tr!("Compare the next changes with the frame as it is now")).clicked() {
-                self.view.before = self.on_screen(i);
+                self.view.before = self.on_screen(i).map(DetailView::plain);
             }
         });
         (go, scale_to)
+    }
+
+    /// Show where the picture is clipped, or no longer: the render on the
+    /// screen is asked again, to be looked over (its steps are kept).
+    pub(super) fn show_clipping(&mut self, on: bool) {
+        self.view.clipping = on;
+        self.say(if on { tr!("clipping: white in red, black in blue") } else { tr!("clipping hidden") }.to_string());
+    }
+
+    /// Frame `i`'s preview looked over for what is clipped, if shown.
+    fn look_for_clips(&mut self, ctx: &egui::Context, i: usize) {
+        let Some(f) = self.frames.get_mut(i).filter(|f| self.view.clipping && f.clips.is_none()) else { return };
+        let Some(image) = &f.image else { return };
+        f.clips = Some(super::gauges::clips(image).map(|m| ctx.load_texture(format!("clips-{i}"), m, egui::TextureOptions::LINEAR)));
     }
 
     /// The tools in a column left of the picture, each an icon, a word and
@@ -684,7 +718,7 @@ impl App {
             (Some(_), None) => false,
             (None, _) => true,
         };
-        let enough = |d: &DetailView| (d.index, d.generation, d.whole) == (i, self.work.analysed, whole) && fine(d) && complete(d);
+        let enough = |d: &DetailView| (d.index, d.generation, d.whole) == (i, self.work.analysed, whole) && fine(d) && complete(d) && (d.clips.is_some() || !self.view.clipping);
         let uploading = self.view.uploading.as_ref().is_some_and(|u| enough(&u.view));
         if self.view.detail.as_ref().is_some_and(enough) || uploading || self.view.failed == Some(key) || self.view.asked == Some(key) {
             return None;
@@ -712,7 +746,7 @@ impl App {
             .view
             .detail
             .as_ref()
-            .filter(|d| (d.index, d.generation, d.edge, d.whole) == (i, self.work.analysed, None, whole))
+            .filter(|d| (d.index, d.generation, d.edge, d.whole) == (i, self.work.analysed, None, whole) && (d.clips.is_some() || !self.view.clipping))
             .and_then(|d| d.have.clone())
             .unwrap_or_default();
         let request = work::ViewRequest { item, k, roll: roll.clone(), args: res.roll.clone(), generation: self.work.analysed, edge, whole, seen, have };
@@ -908,7 +942,7 @@ impl App {
     fn on_screen_as(&self, i: usize, whole: bool) -> Option<DetailView> {
         let f = self.frames.get(i)?;
         if let Some(d) = self.view.detail.as_ref().filter(|d| d.index == i && d.whole == whole && (whole || d.generation >= f.shown || f.texture.is_none())) {
-            return Some(d.clone());
+            return Some(if self.view.clipping { d.clone() } else { d.clone().plain() });
         }
         if whole {
             return None;
@@ -916,14 +950,14 @@ impl App {
         let t = f.texture.as_ref()?;
         let [w, h] = t.resolution();
         let at = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w as f32, h as f32));
-        Some(DetailView { index: i, generation: f.shown, edge: Some(w.max(h)), whole: false, span: f.span, width: w, height: h, orient: f.orient, levels: vec![vec![(at, t.clone())]], have: None, under: None })
+        Some(DetailView { index: i, generation: f.shown, edge: Some(w.max(h)), whole: false, span: f.span, width: w, height: h, orient: f.orient, levels: vec![vec![(at, t.clone())]], clips: f.clips.as_ref().filter(|_| self.view.clipping).map(|c| vec![c.iter().map(|c| (at, c.clone())).collect()]), have: None, under: None })
     }
     /// Keep what the frame view shows as the frame before the changes,
     /// unless it keeps one already.
     pub(super) fn keep_before(&mut self) {
         let Some(i) = self.selected.filter(|_| self.view.open && !self.view.before.as_ref().is_some_and(|b| Some(b.index) == self.selected)) else { return };
         // The picture, not the whole scan being cropped.
-        self.view.before = self.on_screen_as(i, false);
+        self.view.before = self.on_screen_as(i, false).map(DetailView::plain);
     }
     /// The ring's row under the frame view's bar: color or tone, and the
     /// step a click moves.
@@ -982,6 +1016,7 @@ impl App {
             self.ring_view(ui, i);
             return;
         }
+        self.look_for_clips(&ctx, i);
         let Some(now) = self.on_screen(i) else {
             // Nothing to draw yet (the whole scan being cropped, asked
             // before the view ever drew): the zoom that fits it in the room,
@@ -1102,6 +1137,13 @@ impl App {
                 self.pick_at(i, now.orient, at, pick);
             }
         }
+        // Nothing moves for it: in its corner, there while the pointer is
+        // on the picture.
+        if let Some(p) = resp.hover_pos().filter(|p| img.contains(*p) && !peek)
+            && let Some(text) = self.readout(i, now.orient, ((p.x - img.min.x) / img.width(), (p.y - img.min.y) / img.height()))
+        {
+            corner_label(&painter, area, egui::Align2::LEFT_BOTTOM, text);
+        }
         zoom_label(&painter, area, scale);
         self.rendering_mark(ui, i, area);
     }
@@ -1125,20 +1167,8 @@ impl App {
     /// The pipette clicked on frame `i` at `at` (fractions of the positive
     /// shown, turned by `orient`): the point set to the densities there.
     pub(super) fn pick_at(&mut self, i: usize, orient: work::Orient, at: (f32, f32), pick: Pick) {
+        let Some(d) = self.densities_at(i, orient, at) else { return };
         let f = &self.frames[i];
-        let (Some(proxy), Some(measured), Some(roll), Ok(res)) = (f.proxy.clone(), f.measured.clone(), self.work.analysis.clone(), self.resolved.as_ref()) else {
-            return;
-        };
-        let fa = res.frames.get(&f.number).unwrap_or(&res.roll).clone();
-        // Back from the positive's turns: shown = M picture, M orthogonal.
-        let m = orient.matrix();
-        let (sx, sy) = (2.0 * at.0 - 1.0, 2.0 * at.1 - 1.0);
-        let px = m[0][0] as f32 * sx + m[1][0] as f32 * sy;
-        let py = m[0][1] as f32 * sx + m[1][1] as f32 * sy;
-        let t = proxy.sample(proxy.picture(&fa, &roll, &measured), plenka_roll::convert::warp_of(&fa, measured.upright), ((px + 1.0) / 2.0, (py + 1.0) / 2.0), PICK_MM);
-        let an = self.item_of(i).map_or(&roll.analysis, |k| roll.of_frame(k));
-        let black = fa.black.unwrap_or([0.0; 3]);
-        let d: Vec<f32> = t.iter().enumerate().map(|(c, &v)| an.density_of(c, v, if t.len() == 3 { black[c] } else { 0.0 })).collect();
         let key = if pick.end == 0 { "black-point" } else { "white-point" };
         let number = f.number;
         let value = super::settings_panel::point_value(&d);

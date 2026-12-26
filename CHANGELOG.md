@@ -51,6 +51,10 @@
 
 ### Interface
 
+- **Clipping** (J, or a click on the histogram's corners) shows on the picture
+  where it is clipped: white in red, black in blue.
+- The values under the pointer, in the frame view: the positive's and the
+  film's densities.
 - The crop says whose it is: the outline and the angle are this frame's, the
   ratio for the whole roll or for this frame. The crop, the masks and the
   retouching have a **Done** button.

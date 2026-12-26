@@ -21,6 +21,7 @@ mod crop;
 mod curve;
 mod delete;
 mod export;
+mod gauges;
 mod histogram;
 mod history;
 mod information;
@@ -94,8 +95,11 @@ struct Frame {
     /// The histogram of its preview (the curve's editor draws its
     /// luminance).
     histogram: Option<histogram::Histogram>,
-    /// Its preview in gray (size, values): a signature's automatic color.
-    light: Option<([usize; 2], Vec<f32>)>,
+    /// Its preview's pixels: the values under the pointer, a signature's
+    /// automatic color.
+    image: Option<egui::ColorImage>,
+    /// Where the preview is clipped, once looked for (none: nowhere).
+    clips: Option<Option<egui::TextureHandle>>,
     /// Being measured again for a crop, its former measurements kept
     /// meanwhile.
     remeasuring: bool,
@@ -107,7 +111,7 @@ struct Frame {
 impl Frame {
     /// A scan of the roll, not measured yet.
     fn new(number: u32, path: PathBuf) -> Frame {
-        Frame { number, path, measured: None, proxy: None, texture: None, shown: 0, orient: work::Orient::default(), span: work::Span::default(), error: None, dirt: None, histogram: None, light: None, remeasuring: false, stopped: false }
+        Frame { number, path, measured: None, proxy: None, texture: None, shown: 0, orient: work::Orient::default(), span: work::Span::default(), error: None, dirt: None, histogram: None, image: None, clips: None, remeasuring: false, stopped: false }
     }
 }
 

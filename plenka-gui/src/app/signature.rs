@@ -291,9 +291,12 @@ impl App {
             stamp = assets.stamp(s, &value, size);
         }
         let layer = stamp.and_then(|stamp| {
-            let ink = match (ink, &f.light) {
+            let ink = match (ink, &f.image) {
                 (Some(ink), _) => ink,
-                (_, Some(([w, h], gray))) => assets.stamp(s, &value, (*w, *h)).map(|m| signatures::ink(s, &m, std::slice::from_ref(gray)))?,
+                (_, Some(image)) => {
+                    let gray = image.pixels().iter().map(|p| (0.2126 * p.r() as f32 + 0.7152 * p.g() as f32 + 0.0722 * p.b() as f32) / 255.0).collect();
+                    assets.stamp(s, &value, image.resolution().into()).map(|m| signatures::ink(s, &m, &[gray]))?
+                }
                 _ => [255; 3],
             };
             drawn(ctx, &stamp, ink, size)

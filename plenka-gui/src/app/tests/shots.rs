@@ -457,3 +457,31 @@ fn perspective_shot() {
     }
     set(Lang::En);
 }
+
+/// The clipping shown and the values under the pointer, on frame 1 of the
+/// roll in `PLENKA_GUI_CLIPPING` (give a copy), to
+/// `target/plenka-gui-shots/{en,fr}/clipping.png`.
+#[test]
+#[ignore]
+fn clipping_shot() {
+    use crate::i18n::{set, Lang};
+    let Some(dir) = std::env::var_os("PLENKA_GUI_CLIPPING").map(PathBuf::from) else { return };
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/plenka-gui-shots");
+    let mut h = harness(dir, true);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.state_mut().open_view();
+    settle(&mut h);
+    h.key_press(egui::Key::J);
+    h.run_steps(2);
+    settle(&mut h);
+    let at = h.state().view.on_screen_at.expect("drawn").center();
+    for (lang, folder) in [(Lang::En, "en"), (Lang::Fr, "fr")] {
+        std::fs::create_dir_all(out.join(folder)).unwrap();
+        set(lang);
+        h.event(egui::Event::PointerMoved(at));
+        h.run_steps(3);
+        h.render().expect("rendered").save(out.join(folder).join("clipping.png")).unwrap();
+    }
+    set(Lang::En);
+}

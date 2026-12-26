@@ -35,6 +35,9 @@ pub mod over {
     pub const TEXT: Color32 = Color32::from_gray(230);
     pub const WARN: Color32 = Color32::from_rgb(255, 200, 90);
     pub const ERROR: Color32 = Color32::from_rgb(255, 170, 160);
+    /// Where the picture is clipped: to black, to white (the colors of the
+    /// histogram's corners, stronger).
+    pub const CLIPPED: [Color32; 2] = [Color32::from_rgb(40, 110, 255), Color32::from_rgb(255, 40, 30)];
     /// The selected frames' ring, and the dark edge on both its sides.
     pub const RING: Color32 = Color32::from_rgb(240, 160, 30);
     pub const EDGE: Color32 = Color32::from_rgb(30, 18, 0);

@@ -97,7 +97,12 @@ repository's `CLAUDE.md`.
   emptied, no contact sheet), `histogram.rs`
   (`Histogram` of a frame's preview, RGB and luminance, clipping; at the
   top of the side panel, the roll's mean when no frame is selected, F8
-  hides it), `library.rs` (what the recipes', signatures' and borders' windows
+  hides it; a click on its corners is J's), `gauges.rs` (over the frame view:
+  `clips`, the marks of what is clipped (J, `FrameView::clipping`), made of a
+  render's tiles as they are uploaded (`DetailView::clips`, a render without them
+  asked again) and of the preview (`Frame::clips`); `readout`, the values under
+  the pointer, on `Frame::image`; `densities_at`, the pipette's too),
+  `library.rs` (what the recipes', signatures' and borders' windows
   share: `Window<T: Thing>` (open, shown, the name typed, the one removed;
   `list`, `drawn`, `put_back`, `changed`), `Frame`, a modal of a fixed size, `card`, `columns`, `typed`: a name
   taken once its field is left, dropped with a thing removed; `Gone`: the last one removed, put back while the window is open), `recipes.rs` (the recipes' window: added, duplicated, removed,
@@ -152,7 +157,7 @@ repository's `CLAUDE.md`.
   analysis' ends, densities, **Pick**): the pipette (`views::Pick`,
   `start_pick`, `pick_at`) opens the frame view, a click turned back through
   the `Orient` reads `Proxy::sample` (0.3 mm) on the frame's proxy, made
-  densities by `density_of`; a slider (their mean) moves every channel
+  densities by `density_of` (`densities_at`); a slider (their mean) moves every channel
   alike (`shifted`), also by the wheel and the keys (`step_setting`).
   The curve (`Kind::Curve`, `app/curve.rs`): points added, dragged,
   removed on a graph over the frame's preview histogram
