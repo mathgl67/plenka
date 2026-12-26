@@ -17,6 +17,8 @@
 - The positives say in EXIF too, not in XMP alone, the camera, lens, aperture,
   speed, sensitivity, date, author and description of the roll's information:
   more viewers and galleries show them (a DNG has all but the camera there).
+- A DNG holds a preview: file managers show the picture, where they showed
+  nothing.
 - `{film}`, `{camera}`, `{date}` and `{recipe}` in the positives' names; what the
   information does not say is left out with its separator.
 - A border around the positives, of any color, wider at the bottom if asked,
@@ -68,6 +70,14 @@
   its threshold by.
 - The values under the pointer, in the frame view: the positive's and the
   film's densities.
+- The shadows and the highlights have a balance of their own (**Shadows** and
+  **Highlights** in Color, `--balance-shadows`, `--balance-highlights`), for a
+  cast that is not the same in both. On DNG too.
+- The Information tab offers the cameras, lenses, films, developers… of the rolls
+  opened before.
+- A mask can keep to the light or the dark tones (**Tones** in its settings,
+  `tones=FROM,TO` in `--zone`): a gradient darkens the sky and leaves the tree in
+  front of it alone.
 - The crop says whose it is: the outline and the angle are this frame's, the
   ratio for the whole roll or for this frame. The crop, the masks and the
   retouching have a **Done** button.

@@ -11,6 +11,13 @@ en cours de saisie, revient aux réglages.
 ![L'onglet Informations](images/information.webp)
 *Les informations du rouleau, puis celles de la vue : ses champs montrent la valeur du rouleau en grisé.*
 
+Vos rouleaux précédents aident à remplir : sous **Appareil**, **Objectifs**,
+**Film**, **Filtres**, **Format**, **Auteur**, **Révélateur**, **Dilution** et
+**Labo**, une liste montre ce qu'ils avaient, le dernier rouleau en premier.
+Cliquez une ligne, ou prenez-la avec <kbd>↓</kbd> puis <kbd>Entrée</kbd> ; tapez
+quelques lettres pour raccourcir la liste, ou autre chose pour l'ignorer. Un nom
+mal écrit quitte la liste une fois corrigé dans son rouleau.
+
 Le champ d'une vue montre en grisé la valeur du rouleau tant que la vue
 n'a pas la sienne. Avec [plusieurs vues
 sélectionnées](light-table.md#plusieurs-vues-à-la-fois), ce que vous tapez

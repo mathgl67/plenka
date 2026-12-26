@@ -72,6 +72,8 @@ pub const PER_FRAME: &[&str] = &[
     "shoulder",
     "preserve-hue",
     "balance",
+    "balance-shadows",
+    "balance-highlights",
     "contrast",
     "saturation",
     "vibrance",

@@ -144,7 +144,11 @@ impl RollAnalysis {
 /// roll's, as with `--adapt`); a white point set with the automatic
 /// exposure makes it 0, as for the roll.
 pub fn frame_analysis<'a>(an: &'a plenka_filmscan::negative::Analysis, f: &RollFrame) -> std::borrow::Cow<'a, plenka_filmscan::negative::Analysis> {
-    let Some(fa) = f.args.as_ref() else { return std::borrow::Cow::Borrowed(an) };
+    f.args.as_ref().map_or(std::borrow::Cow::Borrowed(an), |fa| own_analysis(an, fa))
+}
+
+/// [`frame_analysis`] of a frame that has the settings `fa` of its own.
+pub fn own_analysis<'a>(an: &'a plenka_filmscan::negative::Analysis, fa: &ConvertArgs) -> std::borrow::Cow<'a, plenka_filmscan::negative::Analysis> {
     let points = !an.positive && (fa.black_point.0.is_some() || fa.white_point.0.is_some());
     if fa.exposure.0.is_none() && !points {
         return std::borrow::Cow::Borrowed(an);

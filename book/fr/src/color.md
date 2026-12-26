@@ -43,6 +43,19 @@ l'autre
 [pipette](tone.md#points-noir-et-blanc--la-pipette) : le point devient blanc
 ou noir, et neutre aussi.
 
+## Une dominante dans les ombres ou les hautes lumières seulement
+
+Des ombres vertes sous des hautes lumières justes, un ciel violet au-dessus d'un
+sol neutre : les couches du film ne se sont pas suivies, et une seule balance
+pour toute l'image ne fait que déplacer la dominante. Réglez d'abord
+**Balance**, sur les tons moyens, puis **Ombres** ou **Hautes lumières** (dans
+**Couleur**) : les trois curseurs de chacune n'agissent que là, en diaphs, et le
+gris moyen ne bouge pas. Pour retirer une dominante verte, baissez G (le
+vert) ; une violette, montez-le.
+
+En ligne de commande : `--balance-shadows 0,-0.2,0`,
+`--balance-highlights 0,0.1,0`.
+
 ## Des couleurs plus vives
 
 - **Vibrance** ne relève que les couleurs ternes : le feuillage et la peau y

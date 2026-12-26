@@ -456,7 +456,8 @@ impl Proxy {
     pub fn scene_of(&self, t: &[f32], an: &plenka_filmscan::negative::Analysis, a: &ConvertArgs) -> Option<[f32; 3]> {
         let t: [f32; 3] = t.try_into().ok()?;
         let black = a.black.unwrap_or([0.0; 3]);
-        let s: [f32; 3] = std::array::from_fn(|c| an.scene_of(c, t[c], black[c]));
+        let tone = super::bw_params(a).tone;
+        let s: [f32; 3] = std::array::from_fn(|c| an.scene_of(c, t[c], black[c], &tone));
         let Some(m) = self.colors.filter(|_| a.film == RollFilm::Slide && a.slide_color > 0.0) else { return Some(s) };
         let m = plenka_filmscan::color::partial(&m, a.slide_color, [1.0; 3]);
         Some(m.map(|row| row.iter().zip(s).map(|(m, s)| m * s).sum()))

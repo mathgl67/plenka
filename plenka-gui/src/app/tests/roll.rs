@@ -103,6 +103,57 @@ fn the_roll_s_information() {
     assert!(text.contains("[frames.2]\nnote = \"The river\""), "{text}");
 }
 
+/// What an earlier roll said is offered in the next: taken by the arrows and
+/// Enter, or by a click, the keyboard staying in the field; Tab goes on to the
+/// next field, not to the list.
+#[test]
+fn earlier_rolls_are_suggested() {
+    let (a, b) = (synthetic_roll("known-a", 1), synthetic_roll("known-b", 1));
+    std::fs::write(a.join("roll.toml"), "camera = \"Pentax 645\"\nfilm = \"Portra 400\"\nlenses = [\"75 mm\", \"45 mm\"]\n").unwrap();
+    let mut h = harness(a.clone(), false);
+    settle(&mut h);
+    let ctx = h.ctx.clone();
+    h.state_mut().open(&ctx, &b);
+    settle(&mut h);
+    h.get_by_label("Information").click();
+    h.run_steps(2);
+    let said = |h: &Harness<'_, App>, key: &str| h.state().info.file.text(None, key);
+    let field = |h: &mut Harness<'_, App>, name: &str| {
+        h.get(By::new().role(Role::TextInput).label(name)).focus();
+        h.run_steps(3);
+    };
+    field(&mut h, "Camera");
+    h.get_by_label("Pentax 645");
+    h.key_press(egui::Key::ArrowDown);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert_eq!(said(&h, "camera"), "Pentax 645");
+    assert!(h.query_by_label("Pentax 645").is_none() && h.ctx.text_edit_focused());
+    // A list, by clicks: the second goes after the first.
+    field(&mut h, "Lenses");
+    h.get_by_label("45 mm").click();
+    h.run_steps(3);
+    assert_eq!(said(&h, "lenses"), "45 mm");
+    h.get(By::new().role(Role::TextInput).label("Lenses")).type_text(", 7");
+    h.run_steps(3);
+    h.get_by_label("75 mm").click();
+    h.run_steps(3);
+    assert_eq!(said(&h, "lenses"), "45 mm, 75 mm");
+    // Typed over, nothing taken: what is typed.
+    field(&mut h, "Film");
+    h.get_by_label("Portra 400");
+    h.key_press(egui::Key::Tab);
+    h.run_steps(3);
+    assert!(h.query_by_label("Portra 400").is_none() && h.ctx.text_edit_focused());
+    assert_eq!(said(&h, "film"), "");
+    // Saved, this roll's are known too.
+    h.state_mut().save();
+    let c = synthetic_roll("known-c", 1);
+    h.state_mut().open(&ctx, &c);
+    settle(&mut h);
+    assert_eq!(h.state().known.offers(&c, &h.state().info.file, &[None], "lenses", true, ""), ["45 mm", "75 mm"]);
+}
+
 /// The report for support, from the "?" menu: written with the interface's
 /// lines and the Scan screen's error, or its failure told.
 #[test]

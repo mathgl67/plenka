@@ -96,7 +96,7 @@ impl App {
     /// `None`: too dark or too colored there.
     pub(super) fn gray_at(&self, i: usize, orient: work::Orient, at: (f32, f32)) -> Option<[f32; 3]> {
         let (t, fa, an) = self.film_at(i, orient, at)?;
-        let scene = self.frames[i].proxy.as_ref()?.scene_of(&t, an, fa)?;
+        let scene = self.frames[i].proxy.as_ref()?.scene_of(&t, &plenka_roll::convert::own_analysis(an, fa), fa)?;
         plenka_filmscan::negative::gray_balance(scene, fa.balance.unwrap_or([0.0; 3]))
     }
 

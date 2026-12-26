@@ -202,7 +202,8 @@ repository's `CLAUDE.md`.
   the scan (picture, angle, `Orient`; checked against `Loaded::place`);
   `OnPicture::grabs` tells `canvas` which drags are the tool's; `drawn` and
   `dragged` are pure. The tint (`paint_tint`) is `Zone::weights` in a texture,
-  made again only when the area changes. Always the active frame's `zone`
+  made again only when the area changes; shown while a slider of the
+  mask's **Tones** is held (`toning`), hidden for the others. Always the active frame's `zone`
   (`set_zones`), a `save()` around each gesture: a step for undo. Copied as
   `masks = […]`, placed from the picture's center as it is shown
   (`Shown::lifted`, `laid`: a frame turned otherwise has it at the same place).
@@ -244,6 +245,9 @@ repository's `CLAUDE.md`.
   the theme (`theme_toggle`, a
   painted sun or moon; the "?" menu also has the system's). Started without a folder, it shows the Scan
   screen.
+  `known.rs` (`Known`, in `Remembered`): the cameras, lenses, films… of the rolls
+  opened, by roll (learnt when one is opened or saved, so that a name corrected
+  goes), offered under the field that has the keyboard (`information.rs`, `Offer`).
   The Information tab edits `roll.toml` through `roll::RollFile`
   (`toml_edit`: comments, order and untouched values kept).
 - **`scan.rs`:** the Scan screen (`controls`: four steps, `step` the one to do

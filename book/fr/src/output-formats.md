@@ -22,6 +22,10 @@ RawTherapee l'ouvrent comme un fichier raw, avec toute la latitude. Les
 outils qui ignorent BaselineExposure, comme ImageMagick, le montrent plus
 sombre.
 
+Il contient aussi un aperçu, un JPEG de 2048 pixels, que les gestionnaires de
+fichiers montrent sans développer le fichier : l'image avec son exposition, mais
+sans les réglages que le DNG laisse de côté.
+
 ## Compression
 
 Les fichiers TIFF et DNG sont compressés sans perte par défaut : les
