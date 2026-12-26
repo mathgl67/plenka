@@ -201,6 +201,15 @@ fn shots() {
     h.run_steps(2);
     settle(&mut h);
     shot(&mut h, "information");
+    let earlier = RollFile::parse("camera = \"Pentax 645\"\nlenses = [\"SMC 75 mm f/2.8\", \"SMC 45 mm f/2.8\", \"SMC 150 mm f/3.5\"]", "t").unwrap();
+    h.state_mut().known.learn(Path::new("/earlier"), &earlier);
+    h.get(By::new().role(Role::TextInput).label("Lenses")).focus();
+    h.run_steps(3);
+    h.key_press(egui::Key::ArrowDown);
+    h.run_steps(3);
+    shot(&mut h, "information-known");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
     h.key_press(egui::Key::F1);
     h.run_steps(6);
     shot(&mut h, "help");

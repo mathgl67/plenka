@@ -73,6 +73,8 @@
 - The shadows and the highlights have a balance of their own (**Shadows** and
   **Highlights** in Color, `--balance-shadows`, `--balance-highlights`), for a
   cast that is not the same in both. On DNG too.
+- The Information tab offers the cameras, lenses, films, developers… of the rolls
+  opened before.
 - A mask can keep to the light or the dark tones (**Tones** in its settings,
   `tones=FROM,TO` in `--zone`): a gradient darkens the sky and leaves the tree in
   front of it alone.

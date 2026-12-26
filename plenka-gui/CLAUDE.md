@@ -245,6 +245,9 @@ repository's `CLAUDE.md`.
   the theme (`theme_toggle`, a
   painted sun or moon; the "?" menu also has the system's). Started without a folder, it shows the Scan
   screen.
+  `known.rs` (`Known`, in `Remembered`): the cameras, lenses, films… of the rolls
+  opened, by roll (learnt when one is opened or saved, so that a name corrected
+  goes), offered under the field that has the keyboard (`information.rs`, `Offer`).
   The Information tab edits `roll.toml` through `roll::RollFile`
   (`toml_edit`: comments, order and untouched values kept).
 - **`scan.rs`:** the Scan screen (`controls`: four steps, `step` the one to do

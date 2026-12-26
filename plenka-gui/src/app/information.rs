@@ -5,7 +5,7 @@
 //! (`roll.toml`).
 
 use crate::i18n::{t, tr};
-use super::App;
+use super::{known, App};
 use eframe::egui;
 use plenka_roll::roll::{Lang, RollFile};
 
@@ -17,11 +17,25 @@ pub(super) struct Info {
     /// The text of the field being typed in, by (frame, key): what is
     /// stored is trimmed, the field shows what was typed.
     pub(super) typing: Option<(Option<u32>, &'static str, String)>,
+    /// The suggestions under the field that has the keyboard.
+    offer: Option<Offer>,
+}
+
+/// The list under a field: what earlier rolls had there ([`known::Known`]).
+struct Offer {
+    frame: Option<u32>,
+    key: &'static str,
+    /// The one the arrows are on.
+    at: Option<usize>,
+    /// One was taken: no list until something is typed.
+    done: bool,
+    /// Where it was drawn: a click there takes the keyboard from the field.
+    rect: egui::Rect,
 }
 
 impl Info {
     pub(super) fn new(file: RollFile) -> Info {
-        Info { saved: file.to_string(), file, typing: None }
+        Info { saved: file.to_string(), file, typing: None, offer: None }
     }
 }
 
@@ -84,17 +98,77 @@ impl App {
                     (Some(_), "lens") => Some(self.info.file.text(None, "lenses")).filter(|l| !l.contains(',')).unwrap_or_default(),
                     (Some(_), k) => self.info.file.text(None, k),
                 };
+                let shown = text.clone();
                 let edit = if matches!(field.key, "description" | "note") {
                     egui::TextEdit::multiline(&mut text).desired_rows(2)
                 } else {
                     egui::TextEdit::singleline(&mut text)
                 };
                 let hint = if differ { tr!("different values") } else if field.list { tr!("comma-separated") } else { "" };
+                let is_it = |o: &&mut Offer| o.frame == frame && o.key == field.key;
+                let offers = match (&self.info.offer, &self.dir) {
+                    (Some(o), Some(dir)) if o.frame == frame && o.key == field.key && !o.done => {
+                        let at: Vec<Option<u32>> = std::iter::once(frame).chain(others.iter().map(|&m| Some(m))).collect();
+                        self.known.offers(&super::canonical(dir), &self.info.file, &at, field.key, field.list, &shown)
+                    }
+                    _ => Vec::new(),
+                };
+                // Before the field takes these keys.
+                let mut chosen = None;
+                if let Some(o) = self.info.offer.as_mut().filter(is_it).filter(|_| !offers.is_empty()) {
+                    let pressed = |k| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, k));
+                    if pressed(egui::Key::ArrowDown) {
+                        o.at = Some(o.at.map_or(0, |k| (k + 1).min(offers.len() - 1)));
+                    }
+                    if pressed(egui::Key::ArrowUp) {
+                        o.at = o.at.and_then(|k| k.checked_sub(1));
+                    }
+                    if let Some(k) = o.at.filter(|&k| k < offers.len())
+                        && pressed(egui::Key::Enter)
+                    {
+                        chosen = Some(offers[k].clone());
+                    }
+                }
                 let r = ui.add(edit.desired_width(190.0).hint_text(if inherited.is_empty() || differ { hint } else { &inherited })).labelled_by(label.id);
                 if frame.is_none() && i == 0 && std::mem::take(&mut self.focus_info) {
                     r.request_focus();
                 }
-                if r.changed() {
+                if r.gained_focus() && known::kind(field.key).is_some() {
+                    self.info.offer = Some(Offer { frame, key: field.key, at: None, done: false, rect: egui::Rect::NOTHING });
+                }
+                if let Some(o) = self.info.offer.as_mut().filter(is_it) {
+                    if r.changed() {
+                        (o.at, o.done) = (None, false);
+                    }
+                    o.rect = egui::Rect::NOTHING;
+                    if !offers.is_empty() && !o.done {
+                        // The keyboard stays in the field: the list is not in Tab's way.
+                        let list = egui::Popup::from_response(&r).open(true).close_behavior(egui::PopupCloseBehavior::IgnoreClicks).gap(2.0).width(r.rect.width()).layout(egui::Layout::top_down_justified(egui::Align::Min)).show(|ui| {
+                            for (k, v) in offers.iter().enumerate() {
+                                let b = egui::Button::selectable(o.at == Some(k), v).truncate().sense(egui::Sense::CLICK);
+                                if ui.add(b).clicked() {
+                                    chosen = Some(v.clone());
+                                }
+                            }
+                        });
+                        o.rect = list.map_or(o.rect, |l| l.response.rect);
+                    }
+                    let over = ui.input(|i| i.pointer.latest_pos()).is_some_and(|p| o.rect.contains(p));
+                    if !r.has_focus() && !over && chosen.is_none() {
+                        self.info.offer = None;
+                    } else if chosen.is_some() {
+                        (o.at, o.done) = (None, true);
+                    }
+                }
+                if let Some(v) = &chosen {
+                    text = known::taken(&text, v, field.list);
+                    // Ready to go on after it.
+                    r.request_focus();
+                    let mut state = egui::TextEdit::load_state(ui.ctx(), r.id).unwrap_or_default();
+                    state.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(text.chars().count()))));
+                    state.store(ui.ctx(), r.id);
+                }
+                if r.changed() || chosen.is_some() {
                     for f in std::iter::once(frame).chain(others.iter().map(|&m| Some(m))) {
                         self.info.file.set(f, field.key, &text);
                     }
