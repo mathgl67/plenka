@@ -474,7 +474,7 @@ impl Collector {
         let reliable: Vec<usize> = range.into_par_iter().filter(|&i| (0..ch).all(|c| self.samples[c][i] >= MIN_T)).collect();
         let qs = |i: usize| -> Vec<f32> { (0..ch).map(|c| q(self.samples[c][i], c)).collect() };
         let measure = |near: &(dyn Fn(&[f32]) -> bool + Sync)| -> (Vec<Vec<f32>>, usize) {
-            let bin = |d: f32| ((d.clamp(0.0, MAX_D) / MAX_D) * (BINS - 1) as f32) as usize;
+            let bin = density_bin;
             // Counts, the same in any order: in parallel.
             let (hists, n) = reliable
                 .par_iter()
@@ -723,13 +723,19 @@ pub fn set_ends(ends: &mut [(f32, f32)], p: &BwParams) {
     }
 }
 
+/// The bin of density `d` in a histogram of [`BINS`] up to [`MAX_D`]: a
+/// restored layer's curve goes past it.
+fn density_bin(d: f32) -> usize {
+    ((d.clamp(0.0, MAX_D) / MAX_D) * (BINS - 1) as f32) as usize
+}
+
 /// Black and white points: from the density histogram (gray), or from the
 /// same pixels in all channels (color, [`neutral_ends`]).
 fn ends_of(dens: &[Vec<f32>], samples: &[Vec<f32>], p: &BwParams) -> Vec<(f32, f32)> {
     if dens.len() != 1 {
         return neutral_ends(dens, samples, p);
     }
-    let bin = |d: f32| ((d / MAX_D) * (BINS - 1) as f32) as usize;
+    let bin = density_bin;
     let hist = histogram(dens[0].len(), BINS, |i| Some(bin(dens[0][i])));
     let d_black = hist_percentile(&hist, p.black_clip, 0.0, MAX_D);
     vec![(d_black, hist_percentile(&hist, 1.0 - p.white_clip, 0.0, MAX_D).max(d_black + 0.01))]
@@ -745,7 +751,7 @@ fn neutral_ends(dens: &[Vec<f32>], t: &[Vec<f32>], p: &BwParams) -> Vec<(f32, f3
     let reliable = |i: usize| (0..ch).all(|c| t[c][i] >= MIN_T);
     // Each measurable sample's mean density, in parallel.
     let means: Vec<Option<f32>> = (0..n).into_par_iter().map(|i| reliable(i).then(|| dens.iter().map(|d| d[i]).sum::<f32>() / ch as f32)).collect();
-    let bin = |d: f32| ((d / MAX_D) * (BINS - 1) as f32) as usize;
+    let bin = density_bin;
     let hist = histogram(n, BINS, |i| means[i].map(bin));
     let lo = hist_percentile(&hist, p.black_clip.max(0.002), 0.0, MAX_D);
     let hi = hist_percentile(&hist, 1.0 - p.white_clip.max(0.002), 0.0, MAX_D);
@@ -1016,6 +1022,19 @@ mod tests {
         let roll = col.analyze(&p, None);
         let own = col.adapt(&roll, &p, 1.0);
         assert!(own[2].exposure > own[0].exposure + 0.4 && own[0].exposure == roll.exposure);
+    }
+
+    /// Densities that a restored layer's curve carries past [`MAX_D`] count
+    /// as the densest, in color and in gray.
+    #[test]
+    fn ends_of_densities_past_the_histogram() {
+        let n = 10_000;
+        let dens: Vec<f32> = (0..n).map(|i| 5.0 * i as f32 / n as f32).collect();
+        let t = vec![0.5; n];
+        for ch in [1, 3] {
+            let ends = ends_of(&vec![dens.clone(); ch], &vec![t.clone(); ch], &BwParams::default());
+            assert!(ends.len() == ch && ends.iter().all(|e| e.0 < 0.1 && e.1 > 3.9), "{ends:?}");
+        }
     }
 
     /// A faded slide, 300 x 100: a gray ramp of the scene from 1/300 to 1
