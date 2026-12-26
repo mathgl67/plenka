@@ -461,7 +461,8 @@ fn perspective_shot() {
 /// The clipping shown and the values under the pointer, on frame 1 of the
 /// roll in `PLENKA_GUI_CLIPPING` (give a copy), then what its infrared
 /// cleaning repairs, whole and at 100 %, to
-/// `target/plenka-gui-shots/{en,fr}/{clipping,defects,defects-close}.png`.
+/// `target/plenka-gui-shots/{en,fr}/{clipping,defects,defects-close}.png`,
+/// and it rejected (`en/rejected.png`).
 #[test]
 #[ignore]
 fn clipping_shot() {
@@ -499,4 +500,9 @@ fn clipping_shot() {
         h.key_press(egui::Key::Z);
         settle(&mut h);
     }
+    // Rejected, as the light table shows it.
+    h.state_mut().close_view();
+    h.state_mut().reject_frames(&[0]);
+    h.run_steps(6);
+    h.render().expect("rendered").save(out.join("en").join("rejected.png")).unwrap();
 }

@@ -312,6 +312,9 @@ impl App {
         if self.pressed(ctx, Act::Mirror) {
             self.mirror_frames(&all);
         }
+        if self.pressed(ctx, Act::Reject) {
+            self.reject_frames(&all);
+        }
     }
 
     /// Frames `of` mirrored, or back, as the active one turns out: their own.

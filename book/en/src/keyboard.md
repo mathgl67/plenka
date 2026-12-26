@@ -32,6 +32,7 @@ being typed. A letter is the one the key bears; <kbd>1</kbd> to
 | <kbd>Left</kbd> <kbd>Right</kbd> <kbd>Home</kbd> <kbd>End</kbd> | previous, next, first, last frame |
 | <kbd>R</kbd>, <kbd>Shift</kbd>+<kbd>R</kbd> | turn the selected frames a quarter turn right, left |
 | <kbd>H</kbd> | mirror the selected frames, or back |
+| <kbd>X</kbd> | reject the selected frames, or take them back |
 | <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | copy the frame's own settings, paste them on the selected frames |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> | the selected frames back to the roll's settings |
 | <kbd>Delete</kbd> | delete the selected frames: their scans to the trash, after asking |

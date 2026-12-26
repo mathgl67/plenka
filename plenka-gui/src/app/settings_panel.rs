@@ -27,7 +27,7 @@ use points::{mean, point_range, shifted, POINT_STEP};
 use eframe::egui;
 use plenka_roll::convert::Dirt;
 use plenka_roll::settings::{self, ConvertArgs};
-use plenka_roll::settings_file::{FILM, FRAME_SIZE, PERSPECTIVE_LINES, PER_FRAME};
+use plenka_roll::settings_file::{FILM, FRAME_SIZE, PERSPECTIVE_LINES, PER_FRAME, REJECT};
 use std::ops::RangeInclusive;
 
 /// How a setting is edited.
@@ -297,7 +297,7 @@ pub(super) fn stepped(key: &str) -> bool {
 
 /// Settings that are a frame's own but not copied to another frame: the
 /// picture, the masks and the strokes drawn by hand are that frame's.
-const NOT_COPIED: &[&str] = &["picture", "zone", "retouch", PERSPECTIVE_LINES];
+const NOT_COPIED: &[&str] = &["picture", "zone", "retouch", PERSPECTIVE_LINES, REJECT];
 
 /// Whether a frame keeps its own `key` when its settings are replaced: the
 /// perspective's lines go with the perspective they made.
@@ -921,7 +921,7 @@ impl App {
     /// What sets frame `i` apart from the roll: the keys of its own
     /// settings, but its rotation (the picture shows it).
     pub(super) fn set_apart(&self, i: usize) -> Vec<&str> {
-        self.settings.frames.get(&self.frames[i].number).into_iter().flat_map(|t| t.keys()).map(String::as_str).filter(|k| !["rotate", PERSPECTIVE_LINES].contains(k)).collect()
+        self.settings.frames.get(&self.frames[i].number).into_iter().flat_map(|t| t.keys()).map(String::as_str).filter(|k| !["rotate", PERSPECTIVE_LINES, REJECT].contains(k)).collect()
     }
 
     /// What sets frame `i` apart, in words: "exposure +0.3, rotate 90°".
@@ -930,7 +930,7 @@ impl App {
             return None;
         }
         let own = self.settings.frames.get(&self.frames[i].number)?;
-        Some(own.iter().filter(|(k, _)| *k != PERSPECTIVE_LINES).map(|(k, v)| own_text(k, v)).collect::<Vec<_>>().join(", "))
+        Some(own.iter().filter(|(k, _)| ![PERSPECTIVE_LINES, REJECT].contains(&k.as_str())).map(|(k, v)| own_text(k, v)).collect::<Vec<_>>().join(", "))
     }
 
     /// The roll in one line: its picture's size, the frames set apart.
@@ -960,6 +960,9 @@ impl App {
     fn frame_line(&self, ui: &mut egui::Ui, i: usize, roll: &ConvertArgs) {
         let f = &self.frames[i];
         let mut parts: Vec<(String, bool, String)> = Vec::new();
+        if self.rejected(i) {
+            parts.push((tr!("rejected").into(), false, keymap::hint(tr!("Left out of the export"), Act::Reject)));
+        }
         if let Some(d) = f.dirt {
             let long = super::dust(d);
             let bad = d.too_much(roll);

@@ -454,12 +454,18 @@ impl App {
                 }
             }
         }
+        for (i, f) in frames.iter_mut().enumerate() {
+            if self.rejected(i) {
+                f.outputs.clear();
+            }
+        }
+        let written = frames.iter().filter(|f| !f.outputs.is_empty()).count();
         // Every frame measured for the settings as they are: not again.
         let current = self.work.remeasure.is_none() && self.measuring() == 0 && !self.frames.iter().any(|f| f.stopped);
         let measured: Option<Vec<Arc<Measured>>> = current.then(|| self.frames.iter().map(|f| f.measured.clone()).collect::<Option<Vec<_>>>()).flatten();
         let pass = if measured.is_some() { Pass::Render } else { Pass::Analysis };
         let scans = frames.iter().map(|f| f.input.clone()).collect();
-        self.export = Some(Export { cancel: cancel.clone(), scans, pass, at: 0, count: part.map_or(frames.len(), <[usize]>::len), done: None });
+        self.export = Some(Export { cancel: cancel.clone(), scans, pass, at: 0, count: if pass == Pass::Render || part.is_some() { written } else { frames.len() }, done: None });
         work::export(frames, measured, roll, clear, dir, self.to_app(ctx, cancel));
     }
 

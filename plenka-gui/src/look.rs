@@ -40,6 +40,8 @@ pub mod over {
     pub const CLIPPED: [Color32; 2] = [Color32::from_rgb(40, 110, 255), Color32::from_rgb(255, 40, 30)];
     /// What the infrared cleaning repairs: a color film seldom has.
     pub const DEFECT: Color32 = Color32::from_rgb(255, 0, 220);
+    /// Over a rejected frame: its picture still told, no longer looked at.
+    pub const REJECTED: Color32 = Color32::from_black_alpha(150);
     /// The selected frames' ring, and the dark edge on both its sides.
     pub const RING: Color32 = Color32::from_rgb(240, 160, 30);
     pub const EDGE: Color32 = Color32::from_rgb(30, 18, 0);

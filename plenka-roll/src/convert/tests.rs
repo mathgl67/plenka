@@ -2828,3 +2828,34 @@ fn the_command_shown_has_no_name() {
     let typed = ["convert", "/home/ada/films/my roll/", "--exposure", "-0.5", "--output=/run/media/ada/out", "../ada/x", "tiff/01.tiff"];
     assert_eq!(shown(&typed), "plenka convert 'my roll' --exposure -0.5 --output=out '../(user)/x' tiff/01.tiff");
 }
+
+/// A rejected frame is not written, the others as if it were; all rejected,
+/// nothing is, and it is said.
+#[test]
+fn rejected_frames_are_left_out() {
+    use crate::progress::tests::Recorder;
+    let d = tmp_dir("rejected");
+    let (w, h) = (120, 80);
+    for (n, e) in [("r-01.tiff", 0.0), ("r-02.tiff", 0.4)] {
+        save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, e)), &d.join(n));
+    }
+    let convert = |out: &str| {
+        let rec = Recorder::default();
+        let job = ConvertFiles { inputs: vec![d.clone()], output: Some(d.join(out)), no_ice: true, film: None };
+        convert_files(job, &args(&[]), &Layer::default(), &Library::default(), &rec).map(|_| rec.lines.take().join("\n"))
+    };
+    std::fs::write(d.join("plenka.toml"), "[frames.2]\nreject = false\n").unwrap();
+    convert("all/").unwrap();
+    std::fs::write(d.join("plenka.toml"), "[frames.2]\nreject = true\n").unwrap();
+    assert!(convert("kept/").unwrap().contains("r-02.tiff: rejected, left out"));
+    let files = |out: &str| {
+        let mut f: Vec<_> = std::fs::read_dir(d.join(out)).unwrap().map(|e| e.unwrap().path()).collect();
+        f.sort();
+        f
+    };
+    let (all, kept) = (files("all"), files("kept"));
+    assert_eq!((all.len(), kept.len()), (2, 1));
+    assert!(std::fs::read(&all[0]).unwrap() == std::fs::read(&kept[0]).unwrap(), "the roll's analysis has both");
+    std::fs::write(d.join("plenka.toml"), "[frames.1]\nreject = true\n[frames.2]\nreject = true\n").unwrap();
+    assert!(convert("none/").unwrap_err().to_string().contains("every frame is rejected"));
+}

@@ -55,6 +55,9 @@ rest (the roll's analysis, the outputs) is the roll's, and so are
 to be taken up again: the conversion only reads `perspective`, `stretch` and
 `angle`.
 
+`reject = true`, a frame's too, leaves the frame out of what is written; it
+still counts in the roll's analysis ([rejected frames](light-table.md)).
+
 `export` names the roll's [recipes](exporting.md#recipes). `format`,
 `resize`, `extra`, `color-space`, `output-depth`, `compression` and
 `jpeg-quality` only apply to `plenka convert -o`: the export takes them

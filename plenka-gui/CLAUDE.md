@@ -69,7 +69,7 @@ repository's `CLAUDE.md`.
   with it: `selection()`; clicks as `Click`, the bar over the light table;
   `spread` gives the others what changed in the active frame's own
   settings, but `picture` and `angle`; a new action on a frame takes
-  `selection()`), `delete.rs` (frames deleted after a `Modal`: `files::frame_files` sent
+  `selection()`; `reject_frames`, X: the frame's `reject`, no render), `delete.rs` (frames deleted after a `Modal`: `files::frame_files` sent
   to the system's trash by the `trash` crate, plain removal under
   `cfg(test)`; its `[frames.N]` dropped from both files
   (`RollFile::remove_frame`), a snapshot first; refused while

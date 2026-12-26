@@ -1397,3 +1397,51 @@ fn used_from_its_window_removed_and_put_back() {
         h.run_steps(3);
     }
 }
+
+/// X rejects the selected frames, takes them back; nothing is measured nor
+/// rendered again, and no export writes them.
+#[test]
+fn rejected_frames_are_not_exported() {
+    let d = synthetic_roll("reject", 3);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let shown = h.state().work.generation.load(Ordering::Relaxed);
+    let press = |h: &mut Harness<'_, App>| {
+        h.key_press(egui::Key::X);
+        h.run_steps(2);
+    };
+    let which = |h: &Harness<'_, App>| (0..3).filter(|&i| h.state().rejected(i)).collect::<Vec<_>>();
+    h.state_mut().select(1);
+    press(&mut h);
+    assert_eq!(which(&h), [1]);
+    assert!(h.state().set_apart(1).is_empty() && h.state().apart_text(1).is_none());
+    // Not copied, kept by a reset.
+    assert_eq!(h.state().frame_settings_text(1), "");
+    h.state_mut().reset_frames(&[1]);
+    assert_eq!(which(&h), [1]);
+    // Two, one of them rejected: both; again: none.
+    h.state_mut().select_all();
+    press(&mut h);
+    assert_eq!(which(&h), [0, 1, 2]);
+    assert!(!h.state().can_export());
+    press(&mut h);
+    assert_eq!(which(&h), []);
+    assert!(h.state().settings.frames.is_empty());
+    h.state_mut().select(1);
+    press(&mut h);
+    assert_eq!(h.state().work.generation.load(Ordering::Relaxed), shown);
+    let ctx = h.ctx.clone();
+    // Alone, or with the roll.
+    h.state_mut().ask_export_selection(&ctx);
+    assert!(h.state().export.is_none() && h.state().toast.as_ref().unwrap().0.contains("not exported"));
+    h.get_by_label("Export").click();
+    h.run_steps(2);
+    h.get_by_label_contains("Export 2 frames");
+    h.state_mut().ask_export(&ctx);
+    assert_eq!(h.state().export.as_ref().unwrap().count, 2);
+    wait(&mut h, "the export", |a| a.export.as_ref().is_some_and(|e| e.done.is_some()));
+    let mut written: Vec<String> = std::fs::read_dir(d.join("tiff")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    written.sort();
+    assert!(written.len() == 2 && written[0].ends_with("-01.tiff") && written[1].ends_with("-03.tiff"), "{written:?}");
+    assert!(std::fs::read_to_string(d.join("plenka.toml")).unwrap().contains("[frames.2]\nreject = true"));
+}

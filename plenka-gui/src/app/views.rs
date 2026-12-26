@@ -405,6 +405,7 @@ enum FrameAction {
     Copy,
     Paste,
     Reset,
+    Reject,
     SelectAll,
     /// A signature or a border of its own; none: the roll's.
     Give(Mark, Option<String>),
@@ -876,6 +877,11 @@ impl App {
         let focus = self.focus_of(i, median);
         let soft = focus.is_some_and(|f| f.1 < super::SOFT);
         paint_frame(ui, rect, f, at, (selected, self.selected == Some(i)), self.backdrop, !self.set_apart(i).is_empty(), dusty.is_some(), soft);
+        if self.rejected(i) {
+            // Inside the selection's ring.
+            ui.painter().rect_filled(rect.shrink(4.0), look::CORNER, over::REJECTED);
+            tag_colored(ui.painter(), rect.center(), egui::Align2::CENTER_CENTER, tr!("rejected").into(), over::TEXT);
+        }
         let mut hover = match dusty {
             Some(d) => tr!("{}\ndust: {}", f.path.display(), super::dust(d)),
             None => f.path.display().to_string(),
@@ -893,7 +899,9 @@ impl App {
         let mut menu = None;
         resp.context_menu(|ui| {
             // Asked for the menu open alone: it looks at the files' paths.
-            let state = MenuState { count: if selected { self.selection().len() } else { 1 }, busy: self.files_busy(), can_export: self.can_export() };
+            let of = if selected { self.selection() } else { vec![i] };
+            let written = self.not_rejected(of.iter().copied()).len();
+            let state = MenuState { count: of.len(), busy: self.files_busy(), can_export: written > 0 && self.can_export(), rejected: written == 0 };
             let marks = |ui: &mut egui::Ui| self.mark_menus(ui, i).map(|(m, v)| FrameAction::Give(m, v));
             if let Some(action) = frame_menu(ui, state, marks) {
                 menu = Some((i, action));
@@ -922,6 +930,7 @@ impl App {
             // The system's clipboard, read in the next frame.
             FrameAction::Paste => ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste),
             FrameAction::Reset => self.reset_frames(&all),
+            FrameAction::Reject => self.reject_frames(&all),
             FrameAction::SelectAll => self.select_all(),
             FrameAction::Give(mark, v) => self.give_frames(mark, &all, v.as_deref()),
             FrameAction::Export => self.ask_export_selection(ctx),
@@ -1331,11 +1340,13 @@ struct MenuState {
     count: usize,
     busy: bool,
     can_export: bool,
+    /// All of them.
+    rejected: bool,
 }
 
 /// A frame's context menu (light table, filmstrip), `marks` its signature's
 /// and its border's: the action chosen.
-fn frame_menu(ui: &mut egui::Ui, MenuState { count, busy, can_export }: MenuState, marks: impl FnOnce(&mut egui::Ui) -> Option<FrameAction>) -> Option<FrameAction> {
+fn frame_menu(ui: &mut egui::Ui, MenuState { count, busy, can_export, rejected }: MenuState, marks: impl FnOnce(&mut egui::Ui) -> Option<FrameAction>) -> Option<FrameAction> {
     if count > 1 {
         ui.weak(tr!("{} frames selected", count));
     }
@@ -1345,6 +1356,7 @@ fn frame_menu(ui: &mut egui::Ui, MenuState { count, busy, can_export }: MenuStat
         (FrameAction::Copy, tr!("Copy settings"), "Ctrl+C".to_string()),
         (FrameAction::Paste, tr!("Paste settings"), "Ctrl+V".to_string()),
         (FrameAction::Reset, tr!("Reset frame settings"), keys_of(Act::ResetFrames)),
+        (FrameAction::Reject, if rejected { tr!("No longer rejected") } else { tr!("Reject") }, keys_of(Act::Reject)),
         (FrameAction::SelectAll, tr!("Select all"), keys_of(Act::SelectAll)),
     ];
     for (action, text, keys) in items {

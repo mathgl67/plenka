@@ -54,6 +54,10 @@ const ROLL_ONLY: &[&str] = &[FRAME_SIZE, FILM];
 /// kept to be taken up again. The rendering never reads them.
 pub const PERSPECTIVE_LINES: &str = "perspective-lines";
 
+/// A frame's key that is not a [`ConvertArgs`] flag: `true`, the frame is
+/// rejected, left out of what is written ([`ConvertArgs::reject`]).
+pub const REJECT: &str = "reject";
+
 /// What slides default to, where negatives have other defaults: a slide
 /// has its own contrast and highlight roll-off already, and its colors are
 /// the film's once the scanner's are corrected.
@@ -165,6 +169,13 @@ impl Layer {
                 }
                 let text = value.as_str().with_context(|| format!("{place}: `{key}` must be text"))?;
                 plenka_filmscan::perspective::parse_lines(text).map_err(|e| anyhow::anyhow!("{place}: `{key}`: {e}"))?;
+                continue;
+            }
+            if key == REJECT {
+                if !frame {
+                    bail!("{place}: `{key}` is a frame's, not the roll's");
+                }
+                value.as_bool().with_context(|| format!("{place}: `{key}` is a switch: true or false"))?;
                 continue;
             }
             let arg = cmd
@@ -344,6 +355,7 @@ impl SettingsFile {
             let own = Layer::of_table(t, true, &place)?;
             let mut f = roll_layer.and(&own).without_switches_off(t).args(&place)?;
             (f.frame_size, f.film) = (frame_size, film);
+            f.reject = t.get(REJECT).and_then(toml::Value::as_bool).unwrap_or(false);
             frames.insert(n, f);
         }
         Ok(Resolved { roll, frames })
@@ -490,6 +502,17 @@ dust = false
         let f = SettingsFile::parse(text, "test").unwrap();
         assert!(f.frames[&7].contains_key(PERSPECTIVE_LINES));
         for wrong in ["perspective-lines = \"1,2,3,4\"\n", "[frames.7]\nperspective-lines = \"1,2\"\n", "[frames.7]\nperspective-lines = 3\n"] {
+            assert!(SettingsFile::parse(wrong, "test").is_err(), "{wrong}");
+        }
+    }
+
+    /// A rejected frame: a frame's switch alone.
+    #[test]
+    fn a_frame_is_rejected() {
+        let f = SettingsFile::parse("[frames.7]\nreject = true\n[frames.8]\nreject = false\n", "test").unwrap();
+        let res = f.resolve(&Layer::default(), "test").unwrap();
+        assert!(res.frames[&7].reject && !res.frames[&8].reject && !res.roll.reject);
+        for wrong in ["reject = true\n", "[frames.7]\nreject = \"yes\"\n"] {
             assert!(SettingsFile::parse(wrong, "test").is_err(), "{wrong}");
         }
     }

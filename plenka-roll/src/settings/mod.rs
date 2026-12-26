@@ -404,6 +404,10 @@ pub struct ConvertArgs {
     /// plenka.toml).
     #[arg(skip)]
     pub film: RollFilm,
+    /// The frame is rejected (`reject` in plenka.toml): never written, though
+    /// it still counts in the roll's analysis.
+    #[arg(skip)]
+    pub reject: bool,
     /// Soften the grain, 0 to 1
     ///
     /// 0..1: soften the luminance grain (edge-preserving, set from the

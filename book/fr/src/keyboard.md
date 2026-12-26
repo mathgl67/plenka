@@ -33,6 +33,7 @@ touches à cette place, sans <kbd>Maj</kbd> en AZERTY aussi.
 | <kbd>Gauche</kbd> <kbd>Droite</kbd> <kbd>Début</kbd> <kbd>Fin</kbd> | vue précédente, suivante, première, dernière |
 | <kbd>R</kbd>, <kbd>Maj</kbd>+<kbd>R</kbd> | tourner les vues sélectionnées d'un quart de tour à droite, à gauche |
 | <kbd>H</kbd> | mettre en miroir les vues sélectionnées, ou l'annuler |
+| <kbd>X</kbd> | écarter les vues sélectionnées, ou les reprendre |
 | <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | copier les réglages propres de la vue, les coller sur les vues sélectionnées |
 | <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>R</kbd> | les vues sélectionnées reviennent aux réglages du rouleau |
 | <kbd>Suppr</kbd> | supprimer les vues sélectionnées : leurs scans à la corbeille, après confirmation |

@@ -56,6 +56,9 @@ comme `"width=5,color=black"`, ou `none`). Le reste
 [lignes tracées](crop.md#redresser-un-bâtiment) pour les reprendre : la
 conversion ne lit que `perspective`, `stretch` et `angle`.
 
+`reject = true`, aussi propre à une vue, l'écarte de ce qui est écrit ; elle
+compte toujours dans l'analyse du rouleau ([vues écartées](light-table.md)).
+
 `export` nomme les [recettes](exporting.md#recettes) du rouleau. `format`,
 `resize`, `extra`, `color-space`, `output-depth`, `compression` et
 `jpeg-quality` ne valent que pour `plenka convert -o` : l'export les prend

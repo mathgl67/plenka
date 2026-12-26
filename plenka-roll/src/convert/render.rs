@@ -453,7 +453,7 @@ impl<'a> Steps<'a> {
             // In the analysis, which is in a key.
             base: _, film_gamma: _, black_clip: _, white_clip: _, black_point: _, white_point: _, exposure: _, neutral_mids: _, restore: _, adapt: _, per_frame: _,
             // In the frame loaded: its source, and its size.
-            crop: _, picture: _, ratio: _, angle: _, perspective: _, stretch: _, deskew: _, frame_size: _, ice_width: _, ice_threshold: _, retouch: _,
+            crop: _, picture: _, ratio: _, angle: _, perspective: _, stretch: _, deskew: _, frame_size: _, reject: _, ice_width: _, ice_threshold: _, retouch: _,
             // After the last step kept.
             sharpen: _, sharpen_radius: _, sharpen_threshold: _, mirror: _, rotate: _,
             // Of the files, not of the picture.

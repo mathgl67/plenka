@@ -56,6 +56,9 @@
 - A gray pipette by **Balance** (I): click what should be gray, and the balance
   makes it so without changing its brightness; on slides too, which had no
   pipette.
+- Frames can be rejected (X, or their menu): dimmed, kept in the roll, and left
+  out of every export, `plenka convert`'s too (`reject = true` in
+  `plenka.toml`).
 - **Dust** (D) shows on the picture what the infrared cleaning repairs, to set
   its threshold by.
 - The values under the pointer, in the frame view: the positive's and the
