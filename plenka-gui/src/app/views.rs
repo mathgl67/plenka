@@ -233,7 +233,8 @@ pub(super) enum Tool {
     Ring,
     /// Before and after side by side (A): before left of the split.
     Compare,
-    /// The pipette: a click on the positive sets a black or white point.
+    /// The pipette: a click on the positive sets a black or white point, or
+    /// the balance.
     Pick(Pick),
 }
 
@@ -249,17 +250,52 @@ impl FrameView {
         }
     }
 
+    /// The pipette put down, if in hand.
+    pub(super) fn put_down_pick(&mut self) {
+        if self.picking().is_some() {
+            self.tool = Tool::None;
+        }
+    }
+
     /// What the pipette in hand sets.
     pub(super) fn picking(&self) -> Option<Pick> {
         if let Tool::Pick(p) = self.tool { Some(p) } else { None }
     }
 }
 
-/// What the pipette sets: the black (`end` 0) or white (1) point, of the
-/// roll (`frame` None) or of the frame numbered `frame`.
+/// What a click of the pipette should be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Aim {
+    /// Black or white: the point of that name.
+    Black,
+    White,
+    /// Gray, as bright as it is: the balance.
+    Gray,
+}
+
+impl Aim {
+    pub(super) const ALL: [Aim; 3] = [Aim::Black, Aim::White, Aim::Gray];
+
+    /// The setting it sets.
+    pub(super) fn key(self) -> &'static str {
+        match self {
+            Aim::Black => "black-point",
+            Aim::White => "white-point",
+            Aim::Gray => "balance",
+        }
+    }
+
+    /// That of the setting `key`.
+    pub(super) fn of(key: &str) -> Option<Aim> {
+        Aim::ALL.into_iter().find(|a| a.key() == key)
+    }
+}
+
+/// What the pipette sets: of the roll (`frame` None) or of the frame
+/// numbered `frame`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Pick {
-    pub(super) end: usize,
+    pub(super) aim: Aim,
     pub(super) frame: Option<u32>,
 }
 
@@ -1126,7 +1162,11 @@ impl App {
             self.edit_strokes(ui, i, strokes, &resp, &painter, img);
         }
         if let Some(pick) = self.view.picking() {
-            let text = if pick.end == 0 { tr!("Click what should be black (Escape: cancel)") } else { tr!("Click what should be white (Escape: cancel)") };
+            let text = match pick.aim {
+                Aim::Black => tr!("Click what should be black (Escape: cancel)"),
+                Aim::White => tr!("Click what should be white (Escape: cancel)"),
+                Aim::Gray => tr!("Click what should be gray, neither black nor white (Escape: cancel)"),
+            };
             tag(&painter, area.center_top() + egui::vec2(0.0, 8.0), egui::Align2::CENTER_TOP, text);
             if resp.hovered() {
                 ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
@@ -1148,10 +1188,10 @@ impl App {
         self.rendering_mark(ui, i, area);
     }
 
-    /// The pipette taken up for the black (`end` 0) or white (1) point of
-    /// the roll or of frame `frame`: the frame view opened on the positive
+    /// The pipette taken up to set what `aim` says of the roll or of frame
+    /// `frame`: the frame view opened on the positive
     /// (the selected frame, else the first).
-    pub(super) fn start_pick(&mut self, end: usize, frame: Option<u32>) {
+    pub(super) fn start_pick(&mut self, aim: Aim, frame: Option<u32>) {
         if self.selected.is_none() && !self.frames.is_empty() {
             self.select(0);
         }
@@ -1161,22 +1201,39 @@ impl App {
         }
         self.view.look.scan = false;
         self.leave_tools();
-        self.view.tool = Tool::Pick(Pick { end, frame });
+        self.view.tool = Tool::Pick(Pick { aim, frame });
     }
 
     /// The pipette clicked on frame `i` at `at` (fractions of the positive
-    /// shown, turned by `orient`): the point set to the densities there.
+    /// shown, turned by `orient`): the point set to the densities there, or
+    /// the balance to what makes it gray.
     pub(super) fn pick_at(&mut self, i: usize, orient: work::Orient, at: (f32, f32), pick: Pick) {
+        let (key, number) = (pick.aim.key(), self.frames[i].number);
+        if pick.aim == Aim::Gray {
+            let Some(b) = self.gray_at(i, orient, at) else {
+                self.say(tr!("too dark or too colored there to be made gray").to_string());
+                return;
+            };
+            let b = b.map(|v| (v * 100.0).round() / 100.0 + 0.0);
+            // A frame with a balance of its own would not show the roll's.
+            let own = pick.frame.is_some() || self.settings.frames.get(&number).is_some_and(|t| t.contains_key(key));
+            self.say(tr!("balance: {}", super::ring::balance_text(b)));
+            self.picked(i, key, own, super::settings_panel::point_value(&b));
+            return;
+        }
         let Some(d) = self.densities_at(i, orient, at) else { return };
-        let f = &self.frames[i];
-        let key = if pick.end == 0 { "black-point" } else { "white-point" };
-        let number = f.number;
-        let value = super::settings_panel::point_value(&d);
-        self.log.push(format!("{key} picked on frame {}: {}", f.number, value.as_str().unwrap_or_default()));
-        let before = self.settings.frames.get(&f.number).cloned().unwrap_or_default();
+        self.picked(i, key, pick.frame.is_some(), super::settings_panel::point_value(&d));
+    }
+
+    /// `key` set to the `value` picked on frame `i`: its `own`, or the
+    /// roll's.
+    fn picked(&mut self, i: usize, key: &str, own: bool, value: toml::Value) {
+        let number = self.frames[i].number;
+        self.log.push(format!("{key} picked on frame {number}: {}", value.as_str().unwrap_or_default()));
+        let before = self.settings.frames.get(&number).cloned().unwrap_or_default();
         // For the frame clicked: another may have come since the pick began.
-        self.set(pick.frame.map(|_| number), key, Some(value));
-        let changed = if pick.frame.is_some() { self.spread(i, &before, Some(key)) } else { work::Which::All };
+        self.set(own.then_some(number), key, Some(value));
+        let changed = if own { self.spread(i, &before, Some(key)) } else { work::Which::All };
         self.setting_changed_in(key, changed);
     }
     /// The scan of frame `i` from its reduced copy, and the picture's

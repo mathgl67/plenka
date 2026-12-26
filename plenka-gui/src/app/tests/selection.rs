@@ -441,7 +441,7 @@ fn every_way_to_set_the_selected_frames() {
     ring_rendered(&mut h);
     h.get_by_label("Ring").click();
     settle(&mut h);
-    let pick = views::Pick { end: 0, frame: Some(1) };
+    let pick = views::Pick { aim: crate::app::views::Aim::Black, frame: Some(1) };
     h.state_mut().pick_at(0, work::Orient::default(), (0.5, 0.5), pick);
     assert!(own(&h, 1, "black-point").is_some() && own(&h, 2, "black-point") == own(&h, 1, "black-point"));
     settle(&mut h);

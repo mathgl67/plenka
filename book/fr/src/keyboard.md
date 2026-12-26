@@ -59,7 +59,7 @@ touches à cette place, sans <kbd>Maj</kbd> en AZERTY aussi.
 | <kbd>Alt</kbd>+<kbd>Gauche</kbd>, <kbd>Alt</kbd>+<kbd>Droite</kbd> | le réglage actif précédent, suivant, dans l'ordre du panneau |
 | <kbd>Retour arrière</kbd> | le réglage actif à sa valeur par défaut (celui d'une vue : à celle du rouleau) |
 | <kbd>V</kbd> | les réglages du rouleau entier, ou ceux de la vue sélectionnée (la table lumineuse règle le rouleau, la vue en grand la vue) |
-| <kbd>I</kbd> | la pipette du point noir ; à nouveau : celle du point blanc (négatifs) |
+| <kbd>I</kbd> | la pipette : du point noir ; à nouveau : du point blanc, puis d'un gris (diapositives : le gris seul ; N&B : pas de gris) |
 
 ## La vue en grand
 

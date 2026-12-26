@@ -586,6 +586,19 @@ fn a_slide_has_its_scanner_colors_corrected() {
     let warm = done(&known, &of(slide, &["--slide-color", "1", "--balance", "0.5,0,-0.5"]));
     let gains = [0.5f32.exp2(), 1.0, (-0.5f32).exp2()];
     assert!(near(warm.1[1], std::array::from_fn(|c| on.1[1][c] * gains[c]), 1e-3), "{warm:?}");
+    // The balance picked on the blue makes it gray, as bright, through the
+    // correction or not.
+    for (flags, was) in [(&["--slide-color", "1"][..], &on), (&["--slide-color", "0.5"], &half), (&[], &off)] {
+        let a = of(slide, flags);
+        let m = measure_frame(&known, &a, &Stderr).unwrap();
+        let roll = analyse_roll(std::slice::from_ref(&known), std::slice::from_ref(&m), &a, &Stderr).unwrap();
+        let proxy = load_proxy(&known, &a, None, None, None, &Stderr).unwrap();
+        let scene = proxy.scene_of(&proxy.sample(None, 0.0, (0.9, 0.5), 0.1), roll.of_frame(0), &a).unwrap();
+        let b = plenka_filmscan::negative::gray_balance(scene, [0.0; 3]).unwrap();
+        let made = done(&known, &of(slide, &[flags, &["--balance", &format!("{},{},{}", b[0], b[1], b[2])]].concat())).1[1];
+        let y = 0.2126 * was.1[1][0] + 0.7152 * was.1[1][1] + 0.0722 * was.1[1][2];
+        assert!(near(made, [y; 3], 2e-3), "{flags:?}: {made:?}, {y}");
+    }
     // Not known: as it was, and said.
     let v600 = done(&other, &of(slide, &["--slide-color", "1"]));
     assert!(v600.0 == off.0 && v600.2);

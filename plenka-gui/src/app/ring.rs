@@ -340,7 +340,7 @@ fn change_text(c: Change) -> String {
 }
 
 /// A balance as the ring writes it: "R +0.1 G 0 B -0.1".
-fn balance_text(b: [f32; 3]) -> String {
+pub(super) fn balance_text(b: [f32; 3]) -> String {
     let one = |v: f32| if v == 0.0 { "0".to_string() } else { format!("{v:+}") };
     format!("R {} G {} B {}", one(b[0]), one(b[1]), one(b[2]))
 }

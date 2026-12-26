@@ -18,6 +18,7 @@ use crate::icons::{self, Icon};
 use crate::i18n::{t, tr};
 use crate::keymap::{self, Act};
 use super::selection::ALONE;
+use super::views::Aim;
 use super::{notice, round, slider, value_text, App};
 use crate::widgets::{self, Segment};
 use crate::work::Which;
@@ -561,21 +562,24 @@ impl App {
     }
 
     /// After a setting's name: its digit; the pipette of a black or white
-    /// point.
+    /// point, of the balance.
     fn after_name(&mut self, ui: &mut egui::Ui, key: &str) {
         if let Some(l) = keymap::digit(key) {
             ui.weak(l);
         }
-        let end = match key {
-            "black-point" => 0,
-            "white-point" => 1,
-            _ => return,
-        };
+        let Some(aim) = Aim::of(key) else { return };
         let ready = self.frames.iter().any(|f| f.proxy.is_some()) && self.work.analysis.is_some();
-        let hint = keymap::hint(if end == 0 { tr!("Click in the frame view what should be black") } else { tr!("Click in the frame view what should be white") }, Act::Pipette);
+        let hint = keymap::hint(
+            match aim {
+                Aim::Black => tr!("Click in the frame view what should be black"),
+                Aim::White => tr!("Click in the frame view what should be white"),
+                Aim::Gray => tr!("Click in the frame view what should be gray"),
+            },
+            Act::Pipette,
+        );
         if ui.add_enabled(ready, |ui: &mut egui::Ui| icons::button(ui, Icon::Pipette, tr!("Pick"), &hint)).clicked() {
             let frame = self.selected.filter(|_| self.panel.target == Target::Frame).map(|i| self.frames[i].number);
-            self.start_pick(end, frame);
+            self.start_pick(aim, frame);
         }
     }
 
@@ -612,9 +616,10 @@ impl App {
         keys
     }
 
-    /// Whether the film has black and white points (negatives).
-    pub(super) fn points_shown(&self) -> bool {
-        CONTROLS.iter().any(|c| c.key == "black-point" && self.film().shows(c.when))
+    /// What the pipette can set for the film: slides have no points, B&W has
+    /// no balance.
+    pub(super) fn aims(&self) -> Vec<Aim> {
+        Aim::ALL.into_iter().filter(|a| CONTROLS.iter().any(|c| c.key == a.key() && self.film().shows(c.when))).collect()
     }
 
     /// The active setting back: the roll's to its default, the frame's to
@@ -749,7 +754,7 @@ impl App {
         let shown = |c: &&Control| film.shows(c.when) && (!frame || PER_FRAME.contains(&c.key)) && (c.group == Group::Advanced) == advanced;
         let sp = ui.spacing().item_spacing.x;
         // What stands after a name: its digit, the pipette.
-        let after = |key: &str| keymap::digit(key).map_or(0.0, |l| sp + text_w(l)) + if matches!(key, "black-point" | "white-point") { sp + icons::SIZE } else { 0.0 };
+        let after = |key: &str| keymap::digit(key).map_or(0.0, |l| sp + text_w(l)) + if Aim::of(key).is_some() { sp + icons::SIZE } else { 0.0 };
         let names = CONTROLS.iter().filter(shown).map(|c| (c.key, t(c.label))).chain((!advanced).then_some(("exposure", tr!("Exposure"))));
         let longest = names.map(|(key, name)| text_w(name) + after(key)).fold(0.0, f32::max);
         let tick = if frame { ui.spacing().icon_width + ui.spacing().icon_spacing } else { 0.0 };

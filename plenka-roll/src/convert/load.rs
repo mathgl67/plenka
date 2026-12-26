@@ -422,6 +422,18 @@ impl Proxy {
         self.planes.iter().map(|p| ((y0..y1).flat_map(|y| p[y * self.width + x0..y * self.width + x1].iter()).map(|&v| v as f64).sum::<f64>() / n) as f32).collect()
     }
 
+    /// The scene-linear color of transmissions `t` ([`Proxy::sample`]) as a
+    /// render of `a` on the analysis `an` has it before exposure and
+    /// balance, a slide's through its scanner's colors. `None`: B&W.
+    pub fn scene_of(&self, t: &[f32], an: &plenka_filmscan::negative::Analysis, a: &ConvertArgs) -> Option<[f32; 3]> {
+        let t: [f32; 3] = t.try_into().ok()?;
+        let black = a.black.unwrap_or([0.0; 3]);
+        let s: [f32; 3] = std::array::from_fn(|c| an.scene_of(c, t[c], black[c]));
+        let Some(m) = self.colors.filter(|_| a.film == RollFilm::Slide && a.slide_color > 0.0) else { return Some(s) };
+        let m = plenka_filmscan::color::partial(&m, a.slide_color, [1.0; 3]);
+        Some(m.map(|row| row.iter().zip(s).map(|(m, s)| m * s).sum()))
+    }
+
     /// The reduced frame, straightened and uncropped.
     pub fn whole(&self) -> Whole<'_> {
         Whole { planes: &self.planes, width: self.width, height: self.height, scan: self.full, resolution: self.resolution }

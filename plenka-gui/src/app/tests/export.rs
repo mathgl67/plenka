@@ -665,7 +665,7 @@ fn the_tools_in_a_border() {
         h.run_steps(2);
         h.state_mut().leave_tools();
         settle(h);
-        h.state_mut().start_pick(0, Some(1));
+        h.state_mut().start_pick(crate::app::views::Aim::Black, Some(1));
         h.run_steps(2);
         show(h);
         // In a step: a slow press is not a click.

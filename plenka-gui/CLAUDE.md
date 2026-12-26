@@ -153,6 +153,8 @@ repository's `CLAUDE.md`.
   menued as the light table's (`App::tile`, `frame_action`); the scan view draws
   `Proxy::whole` with `Proxy::picture`, the outline edited into the
   frame's `picture` (`--picture`, mm; `crop_loaded` cuts to it first).
+  The pipette's `Aim` (black, white, gray; `App::aims`: the film's): gray sets
+  `balance` (`gray_at`: `Proxy::scene_of`, `negative::gray_balance`).
   Black and white points (`Kind::Point`: auto, unticked keeps the
   analysis' ends, densities, **Pick**): the pipette (`views::Pick`,
   `start_pick`, `pick_at`) opens the frame view, a click turned back through

@@ -178,7 +178,7 @@ fn shots() {
     h.state_mut().set(None, "curve", Some(toml::Value::String("0.25:0.18,0.75:0.84".into())));
     h.state_mut().changed(None);
     h.get_by_label("Graph").click();
-    h.state_mut().start_pick(0, None);
+    h.state_mut().start_pick(crate::app::views::Aim::Black, None);
     settle(&mut h);
     shot(&mut h, "curve-pick");
     h.key_press(egui::Key::Escape);

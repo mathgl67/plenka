@@ -53,6 +53,9 @@
 
 - **Clipping** (J, or a click on the histogram's corners) shows on the picture
   where it is clipped: white in red, black in blue.
+- A gray pipette by **Balance** (I): click what should be gray, and the balance
+  makes it so without changing its brightness; on slides too, which had no
+  pipette.
 - The values under the pointer, in the frame view: the positive's and the
   film's densities.
 - The crop says whose it is: the outline and the angle are this frame's, the

@@ -76,7 +76,9 @@ repository's `CLAUDE.md`.
     `midtone_gammas`; a white point set with auto exposure makes it 0;
     `adapt` leaves them. A frame's own: `convert::frame_analysis`
     swaps its ends, the roll's gammas kept.
-    `Analysis::density_of` gives the GUI's pipette the density of a pixel.
+    `Analysis::density_of` gives the GUI's pipette the density of a pixel;
+    `gray_balance`, the balance that makes a color gray (its scene values by
+    `scene_of`, through the slides' matrix: `Proxy::scene_of`).
   - Slides (`BwParams::positive`, from `ConvertArgs::film`, key `film` of
     plenka.toml): no inversion, only a roll exposure (`slide_stops`);
     `SLIDE_DEFAULTS` (settings_file.rs) replace some defaults; crop and

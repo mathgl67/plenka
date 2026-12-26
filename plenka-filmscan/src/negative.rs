@@ -644,6 +644,21 @@ pub const RESTORE_SATURATION: f32 = 0.3;
 /// Share of a slide's own curves in its restoration (the rest: the roll's).
 pub const RESTORE_OWN: f32 = 0.5;
 
+/// The furthest [`gray_balance`] goes, stops: what needs more was not gray.
+const MOST_GRAY: f32 = 2.0;
+
+/// The balance (stops) that makes the color `scene` (scene-linear, without
+/// balance) gray, as bright as the balance `now` shows it. `None`: too dark
+/// to tell its color, or too far from gray.
+pub fn gray_balance(scene: [f32; 3], now: [f32; 3]) -> Option<[f32; 3]> {
+    if scene.iter().any(|&v| v.is_nan() || v < 1e-3) {
+        return None;
+    }
+    let y = luminance(|c| scene[c] * 2f32.powf(now[c]), 3);
+    let b = scene.map(|v| (y / v).log2());
+    b.iter().all(|b| b.abs() <= MOST_GRAY).then_some(b)
+}
+
 /// A slide's density of light: 0 at transmission 1e-4, `MAX_D` at 1,
 /// growing with the scene's light as a negative's density does.
 fn light_density(t: f32) -> f32 {
@@ -917,6 +932,12 @@ impl Analysis {
         }
     }
 
+    /// Scene-linear value of a scanned transmission `v` of channel `c`, as
+    /// [`Self::render_scene`] gives it but without exposure nor balance.
+    pub fn scene_of(&self, c: usize, v: f32, black: f32) -> f32 {
+        self.scene_fn(c, black)(v)
+    }
+
     /// Render one channel of a frame to sRGB-encoded values.
     pub fn render(&self, c: usize, plane: &[f32], black: f32, tone: &Tone) -> Vec<f32> {
         let balance = if self.bases.len() == 3 { tone.balance[c] } else { 0.0 };
@@ -1013,6 +1034,20 @@ mod tests {
         col.add(&planes, w, h);
         let a = col.analyze(&p.common, p.bases.as_ref().map(|b| &b[..]));
         std::array::from_fn(|c| result(&a, c, a.render(c, planes[c], p.black[c], &p.common.tone)))
+    }
+
+    #[test]
+    fn what_should_be_gray_is_made_so() {
+        let scene = [0.3, 0.2, 0.1];
+        let b = gray_balance(scene, [0.0; 3]).unwrap();
+        let made: Vec<f32> = scene.iter().zip(b).map(|(v, b)| v * 2f32.powf(b)).collect();
+        let y = 0.2126 * 0.3 + 0.7152 * 0.2 + 0.0722 * 0.1;
+        assert!(made.iter().all(|v| (v - y).abs() < 1e-5), "{made:?}");
+        // Picked again, it stays.
+        let again = gray_balance(scene, b).unwrap();
+        assert!(again.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-5));
+        assert_eq!(gray_balance([0.3, 0.2, 0.0], [0.0; 3]), None);
+        assert_eq!(gray_balance([0.9, 0.2, 0.01], [0.0; 3]), None);
     }
 
     /// Points and a film gamma that make no sense: still a picture, each

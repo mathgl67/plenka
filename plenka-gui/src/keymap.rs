@@ -390,7 +390,7 @@ const SECTIONS: &[Section] = &[
             named(SETTINGS, &[(Act::SettingBefore, &[alt(Key::ArrowLeft)]), (Act::SettingAfter, &[alt(Key::ArrowRight)])], "Alt+Left, Right", "the previous, the next setting active"),
             row(SETTINGS, &[(Act::SettingDefault, &[key(Key::Backspace)])], "the active setting back to its default (a frame's: to the roll's)"),
             row(SETTINGS, &[(Act::Target, &[key(Key::V)])], "the whole roll's settings, or the selected frame's"),
-            row(SETTINGS, &[(Act::Pipette, &[key(Key::I)])], "pick the black point in the frame view; again: the white point"),
+            row(SETTINGS, &[(Act::Pipette, &[key(Key::I)])], "the pipette in the frame view: what should be black; again: white, then gray"),
             note(SETTINGS, "wheel", "on the active setting: move it a step (Shift: a fine step); with Ctrl, on any setting; elsewhere: scroll"),
             note(SETTINGS, "double-click", "on a setting's name or slider: back to its default"),
         ],

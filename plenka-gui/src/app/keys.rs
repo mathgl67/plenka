@@ -356,14 +356,19 @@ impl App {
     /// The active setting chosen (its digit, or the one beside) and moved,
     /// for the roll or the selected frame (V switches); the pipette.
     fn setting_keys(&mut self, ctx: &egui::Context) {
-        // The pipette: the black point, then the white one, then put down.
+        // The pipette: the black point, the white one, a gray (those of the
+        // film), then put down.
         let analysed = self.work.analysis.is_some() && self.frames.iter().any(|f| f.proxy.is_some());
-        if self.pressed(ctx, Act::Pipette) && analysed && self.points_shown() {
+        if self.pressed(ctx, Act::Pipette) && analysed {
             let frame = self.selected.filter(|_| self.panel.target == Target::Frame).map(|i| self.frames[i].number);
-            match self.view.picking().map(|p| p.end) {
-                None => self.start_pick(0, frame),
-                Some(0) => self.start_pick(1, frame),
-                Some(_) => self.view.tool = Tool::None,
+            let mut aims = self.aims().into_iter();
+            // Past the one in hand.
+            if let Some(p) = self.view.picking() {
+                aims.by_ref().find(|a| *a == p.aim);
+            }
+            match aims.next() {
+                Some(aim) => self.start_pick(aim, frame),
+                None => self.view.put_down_pick(),
             }
         }
         for (n, key) in keymap::CHOSEN.into_iter().enumerate() {

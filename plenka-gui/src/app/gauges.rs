@@ -9,6 +9,8 @@ use crate::i18n::tr;
 use crate::look::over;
 use crate::work;
 use eframe::egui;
+use plenka_filmscan::negative::Analysis;
+use plenka_roll::settings::ConvertArgs;
 use egui::Color32;
 
 /// The square of film read under the pointer, and by the pipette, mm: wider
@@ -66,10 +68,10 @@ fn words(values: Option<[u8; 3]>, densities: &[f32]) -> String {
 }
 
 impl App {
-    /// The film's densities in the frame `i` at `at` (fractions of the
-    /// positive shown, turned by `orient`), in the space of the black and
-    /// white points.
-    pub(super) fn densities_at(&self, i: usize, orient: work::Orient, at: (f32, f32)) -> Option<Vec<f32>> {
+    /// The film's transmissions in the frame `i` at `at` (fractions of the
+    /// positive shown, turned by `orient`), with the settings and the
+    /// analysis it is rendered with.
+    fn film_at(&self, i: usize, orient: work::Orient, at: (f32, f32)) -> Option<(Vec<f32>, &ConvertArgs, &Analysis)> {
         let f = self.frames.get(i)?;
         let (proxy, measured, roll, res) = (f.proxy.as_ref()?, f.measured.as_ref()?, self.work.analysis.as_ref()?, self.resolved.as_ref().ok()?);
         let fa = res.frames.get(&f.number).unwrap_or(&res.roll);
@@ -79,9 +81,23 @@ impl App {
         let px = m[0][0] as f32 * sx + m[1][0] as f32 * sy;
         let py = m[0][1] as f32 * sx + m[1][1] as f32 * sy;
         let t = proxy.sample(proxy.picture(fa, roll, measured), plenka_roll::convert::warp_of(fa, measured.upright), ((px + 1.0) / 2.0, (py + 1.0) / 2.0), READ_MM);
-        let an = self.item_of(i).map_or(&roll.analysis, |k| roll.of_frame(k));
+        Some((t, fa, self.item_of(i).map_or(&roll.analysis, |k| roll.of_frame(k))))
+    }
+
+    /// The film's densities in the frame `i` at `at`, in the space of the
+    /// black and white points.
+    pub(super) fn densities_at(&self, i: usize, orient: work::Orient, at: (f32, f32)) -> Option<Vec<f32>> {
+        let (t, fa, an) = self.film_at(i, orient, at)?;
         let black = fa.black.unwrap_or([0.0; 3]);
         Some(t.iter().enumerate().map(|(c, &v)| an.density_of(c, v, if t.len() == 3 { black[c] } else { 0.0 })).collect())
+    }
+
+    /// The balance that makes frame `i` gray at `at`, as bright as it is.
+    /// `None`: too dark or too colored there.
+    pub(super) fn gray_at(&self, i: usize, orient: work::Orient, at: (f32, f32)) -> Option<[f32; 3]> {
+        let (t, fa, an) = self.film_at(i, orient, at)?;
+        let scene = self.frames[i].proxy.as_ref()?.scene_of(&t, an, fa)?;
+        plenka_filmscan::negative::gray_balance(scene, fa.balance.unwrap_or([0.0; 3]))
     }
 
     /// The values of frame `i` at `at` (fractions of the positive shown,

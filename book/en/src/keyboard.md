@@ -58,7 +58,7 @@ being typed. A letter is the one the key bears; <kbd>1</kbd> to
 | <kbd>Alt</kbd>+<kbd>Left</kbd>, <kbd>Alt</kbd>+<kbd>Right</kbd> | the previous, the next setting active, in the panel's order |
 | <kbd>Backspace</kbd> | the active setting back to its default (a frame's: to the roll's) |
 | <kbd>V</kbd> | the whole roll's settings, or the selected frame's (the light table edits the roll, the frame view the frame) |
-| <kbd>I</kbd> | the pipette for the black point; again: for the white point (negatives) |
+| <kbd>I</kbd> | the pipette: for the black point; again: for the white point, then for a gray (slides: a gray alone; B&W: no gray) |
 
 ## The frame view
 
