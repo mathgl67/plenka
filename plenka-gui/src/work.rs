@@ -987,7 +987,7 @@ pub fn scan_frames(open: Opener, a: ScanFramesArgs, areas: Vec<AreaMm>, first: u
         let result = guarded(|| {
             let path = |i: usize| plenka_roll::files::roll_file(&prefix, &format!("{:02}.tiff", first + i as u32));
             let frames: Vec<(AreaMm, PathBuf)> = areas.iter().enumerate().map(|(i, &area)| (area, path(i))).collect();
-            if let Some((_, p)) = frames.iter().find(|(_, p)| p.exists()) {
+            if let Some(p) = frames.iter().find_map(|(_, p)| scanning::earlier_file(p)) {
                 anyhow::bail!("{} already exists", p.display());
             }
             let (mut s, model) = open(&a, &to)?;
