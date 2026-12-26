@@ -1105,6 +1105,9 @@ fn in_words(line: &str) -> String {
             return format!("{said}: {}", in_words(why));
         }
     }
+    if let Some((need, free, folder)) = line.strip_prefix("not enough room on the disk: about ").and_then(|l| l.split_once(" needed, ")).and_then(|(need, l)| l.split_once(" free in ").map(|(free, folder)| (need, free, folder))) {
+        return tr!("not enough room on the disk: about {} needed, {} free in {}", need, free, folder);
+    }
     let causes = [
         ("not a little-endian TIFF", tr!("not a TIFF file plenka reads")),
         ("truncated pixel data", tr!("the file is cut short")),

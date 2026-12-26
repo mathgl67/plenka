@@ -1016,3 +1016,4 @@
 "no right to read or write there" = "lecture ou écriture non autorisée"
 "the disk is full" = "le disque est plein"
 "{}: every frame without its own ratio" = "{} : toutes les vues sans proportions propres"
+"not enough room on the disk: about {} needed, {} free in {}" = "pas assez de place sur le disque : environ {} nécessaires, {} libres dans {}"

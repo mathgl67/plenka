@@ -23,6 +23,9 @@ a library (the GUI is to use it too).
   list goes to the report (`frame_lines`). **`device.rs`:** opening the
   scanner; `scanner_lines` and `info` return text, notes go to the
   report: nothing in `plenka-roll` prints.
+- **`awake.rs`:** no sleep while a scanner works: `awake::keep()`, a guard
+  held by `preview`, `scan_batch`, `scan`, `scan_ice` (nothing in the tests).
+  **`room.rs`:** the disk's room (`fs4`) checked before a scan starts.
 - **`v600.rs`:** the V600 as a `Scanner` for any resolution up to 6400
   dpi (scanned at 400, 1600, 3200 or 6400, reduced; infrared at 3200), its firmware kept in the user's
   configuration folder and sent when missing, refusals before anything

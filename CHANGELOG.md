@@ -42,6 +42,13 @@
   (`--slide-color 0..1`), 1 by default on slides: a roll converted again looks
   different; `0` gives it as before.
 
+### Scanning
+
+- The computer does not go to sleep by itself while the scanner works (on
+  Linux, where there is systemd).
+- A scan that would not fit on the disk is refused before it starts, with the
+  room it needs.
+
 ### Interface
 
 - The crop says whose it is: the outline and the angle are this frame's, the

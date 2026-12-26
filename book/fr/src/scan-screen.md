@@ -63,6 +63,11 @@ pendant que la numérisation continue. La barre du haut montre
 l'avancement et **Arrêter le scan**. Arrêtée, les vues numérisées restent,
 et **Numériser** reprend avec le reste.
 
+Pendant que le scanner travaille, l'ordinateur ne se met pas en veille de
+lui-même (l'écran peut s'éteindre, et fermer un portable le met toujours en
+veille). Un lot qui ne tiendrait pas sur le disque est refusé avant de
+commencer.
+
 Le lot suivant ne demande que le clavier : <kbd>Ctrl</kbd>+<kbd>P</kbd>
 montre cet écran depuis le rouleau, pressé à nouveau il fait l'aperçu du
 porte-film ; <kbd>Ctrl</kbd>+<kbd>Entrée</kbd>

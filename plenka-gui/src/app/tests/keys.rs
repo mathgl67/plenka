@@ -473,6 +473,8 @@ fn an_error_in_words() {
     let said = crate::app::in_words;
     assert_eq!(said("export: a/b: No space left on device (os error 28)"), "export: a/b: the disk is full");
     assert_eq!(said("frame x: y"), "frame x: y");
+    let room = "scan: not enough room on the disk: about 2.3 GB needed, 1.0 GB free in a roll";
+    assert_eq!(said(room), room);
     let tmp = plenka_roll::testutil::tmp_dir("gui-in-words");
     for (name, bytes, why) in [("a.tiff", &b"JFIF, no scan at all"[..], "not a TIFF file plenka reads"), ("b.tiff", &b"II*\0\x40\0\0\0"[..], "the file is cut short")] {
         let p = tmp.join(name);

@@ -4,6 +4,7 @@
 //! Scanning: previews, frame detection, scans with or without infrared.
 
 use crate::convert::{contact_name, convert_roll, infrared_defects, recipe_outputs, replaced, report_dirt, roll_settings, tell_unused, Dirt, Output, RollFrame};
+use crate::{awake, room};
 use crate::library::Library;
 use crate::signatures::Signing;
 use crate::device::{select, session};
@@ -80,8 +81,10 @@ fn timed_scan<T>(s: &mut dyn Scanner, frame: Option<usize>, f: impl FnOnce(&mut 
 /// Scan with infrared to `output`; `ir`: the infrared pass' depth, and
 /// whether it is Epson's "ICE Lite".
 pub fn scan_ice(s: &mut dyn Scanner, scanner: Option<&str>, req: &ScanRequest, ir: (u8, bool), output: &std::path::Path, c: Compression, r: &dyn Report) -> Result<()> {
+    let _awake = awake::keep();
     let (ir_depth, lite) = ir;
     let ir_color = ModeArg::Gray.format(ir_depth);
+    room::check(output, room::of_scan(req, Some(ir_color), c))?;
     let start = Instant::now();
     let mut pass = 0;
     let mut progress = throttled(r, Duration::from_millis(500), || {
@@ -153,6 +156,8 @@ fn meta_of(scanner: Option<&str>, req: &ScanRequest) -> tiff::ScanMeta {
 }
 
 pub fn scan(s: &mut dyn Scanner, scanner: Option<&str>, req: &ScanRequest, output: &std::path::Path, c: Compression, r: &dyn Report) -> Result<()> {
+    let _awake = awake::keep();
+    room::check(output, room::of_scan(req, None, c))?;
     let start = Instant::now();
     let mut progress = throttled(r, Duration::from_millis(250), || {});
     r.line(format!("Scanning {:?} {:?} at {} dpi...", req.source, req.color, req.resolution));
@@ -387,6 +392,7 @@ impl Preview {
 /// Scan the preview of a batch (`batch`: the suffix of its files, empty
 /// for the first), write it with its annotated copy, and find the frames.
 pub fn preview(s: &mut dyn Scanner, a: &ScanFramesArgs, prefix: &str, batch: &str, r: &dyn Report) -> Result<Preview> {
+    let _awake = awake::keep();
     r.line(format!("Preview at {} dpi...", a.preview_resolution));
     let image = timed_scan(s, None, |s| Ok(s.scan_image(&preview_request(a), &mut |_, _| !r.cancelled())?.ok_or(Cancelled)?))?;
     let path = roll_file(prefix, &format!("preview{batch}.tiff"));
@@ -503,8 +509,14 @@ fn finish_frame(img: Image, ir: Option<Image>, area: AreaMm, path: &Path, scanne
 /// `step` is told where the batch is, on the caller's thread and in the
 /// frames' order. When `r` stops the batch ([`Cancelled`]) or the scanner
 /// fails, the frame behind is still written; when a frame cannot be
-/// written, the scan stops.
+/// written, the scan stops. Nothing starts when the disk has not the room
+/// for them all.
 pub fn scan_batch(s: &mut dyn Scanner, a: &ScanFramesArgs, frames: &[(AreaMm, PathBuf)], scanner: Option<&str>, conv: &ConvertArgs, r: &dyn Report, step: &mut dyn FnMut(BatchStep)) -> Result<()> {
+    let _awake = awake::keep();
+    if let Some((_, first)) = frames.first() {
+        let ir = a.ice.then(|| ModeArg::Gray.format(a.ir_depth));
+        room::check(first, frames.iter().map(|(area, _)| room::of_scan(&frame_request(a, *area), ir, conv.compression)).sum())?;
+    }
     type Writing<'s> = Option<(usize, std::thread::ScopedJoinHandle<'s, Result<ScannedFrame>>)>;
     // Wait for the frame behind and tell it.
     let settle = |behind: &mut Writing<'_>, step: &mut dyn FnMut(BatchStep)| -> Result<()> {

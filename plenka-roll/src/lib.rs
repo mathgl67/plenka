@@ -20,10 +20,12 @@
 //!   [`borders`] put around them.
 //! - [`progress`]: the events work reports, and cancelling it; [`perf`]:
 //!   how long it takes.
+//! - [`awake`]: the computer kept from sleeping while a scanner works.
 //! - [`support`]: the report a user sends about a scanner.
 //! - [`imageops`]: small image helpers.
 
 mod atomic;
+pub mod awake;
 pub mod borders;
 pub mod config;
 pub mod contact;
@@ -43,6 +45,7 @@ pub mod plustek;
 pub mod progress;
 pub mod recipes;
 pub mod roll;
+mod room;
 pub mod scanning;
 pub mod settings;
 pub mod settings_file;
