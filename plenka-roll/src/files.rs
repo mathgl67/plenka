@@ -30,9 +30,13 @@ pub fn is_scan(path: &Path) -> bool {
     if stem == "preview" || stem.starts_with("preview-") || stem.contains("-preview") {
         return false;
     }
-    let positive = stem.ends_with("-positive")
-        || stem.rsplit_once('-').is_some_and(|(head, px)| head.ends_with("-positive") && !px.is_empty() && px.chars().all(|c| c.is_ascii_digit()));
-    !stem.ends_with("-ir") && !positive
+    !stem.ends_with("-ir") && !is_positive(&stem)
+}
+
+/// Whether a file of this name is a positive or a reduced copy of one.
+fn is_positive(stem: &str) -> bool {
+    stem.ends_with("-positive")
+        || stem.rsplit_once('-').is_some_and(|(head, px)| head.ends_with("-positive") && !px.is_empty() && px.chars().all(|c| c.is_ascii_digit()))
 }
 
 /// The highest frame number: a batch scanned after it still has its own
@@ -104,12 +108,12 @@ pub fn roll_scans(dir: &Path) -> Vec<(u32, PathBuf)> {
 }
 
 /// The frame number of a file `roll_scans` takes for a scan: `NN.tiff` or
-/// `<name>-NN.tiff`, not a preview.
+/// `<name>-NN.tiff`, not a preview nor a positive's reduced copy.
 fn scan_number(path: &Path) -> Option<u32> {
     let name = path.file_name()?.to_str()?;
     let stem = name.strip_suffix(".tiff").or_else(|| name.strip_suffix(".tif"))?;
     let (head, digits) = stem.rsplit_once('-').unwrap_or(("", stem));
-    let ok = digits.len() >= 2 && digits.chars().all(|c| c.is_ascii_digit()) && !head.ends_with("-preview") && head != "preview";
+    let ok = digits.len() >= 2 && digits.chars().all(|c| c.is_ascii_digit()) && !head.ends_with("-preview") && head != "preview" && !is_positive(stem);
     ok.then(|| number(digits)).flatten()
 }
 
@@ -275,11 +279,12 @@ mod tests {
     #[test]
     fn the_scans_of_a_roll_s_folder() {
         let d = tmp_dir("roll-scans");
-        for name in ["roll-02.tiff", "roll-01.tiff", "roll-01-ir.tiff", "roll-01-positive.tiff", "roll-preview.tiff", "roll-preview-11.tiff", "roll-1.tiff", "notes.txt"] {
+        for name in ["roll-02.tiff", "roll-01.tiff", "roll-01-ir.tiff", "roll-01-positive.tiff", "roll-preview.tiff", "roll-preview-11.tiff", "roll-1.tiff", "notes.txt", "roll-01-positive-2048.tiff"] {
             std::fs::write(d.join(name), b"").unwrap();
         }
         let found: Vec<u32> = roll_scans(&d).into_iter().map(|(n, _)| n).collect();
         assert_eq!(found, [1, 2]);
+        assert_eq!(folder_prefix(&d), d.join("roll").display().to_string());
         // The generic names.
         let g = tmp_dir("roll-scans-generic");
         for name in ["02.tiff", "01.tiff", "01-ir.tiff", "1.tiff", "preview.tiff", "preview-frames.tiff", "preview-03.tiff", "preview-03-frames.tiff"] {

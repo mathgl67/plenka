@@ -64,10 +64,6 @@ from its recipes.
 A key that is not an option, or a value the option refuses, stops the
 conversion with its place in the file.
 
-> [!NOTE]
-> `scan-frames --convert` does not read `plenka.toml` yet; `convert` and
-> the interface do.
-
 ## History
 
 The interface keeps earlier versions of the file in `.plenka/history/`:

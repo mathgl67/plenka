@@ -447,6 +447,7 @@ fn scans_are_never_written_over() {
         (&["01.tiff"], d.join("02-ir.tiff"), &[]),
         (&["IMG_a.tiff"], around.join("IMG_a.tiff"), &[]),
         (&["IMG_a.tiff", "IMG_b.tiff"], around.join(""), &["--name", "{scan}"]),
+        (&["01.tiff"], d.join("one.tiff"), &["--extra", "tiff:300"]),
         (&["01.tiff"], d.join("one.tiff"), &["--contact", d.join("01.tiff").to_str().unwrap()]),
     ] {
         let done = run(inputs, output.clone(), flags);
@@ -1874,6 +1875,25 @@ fn an_export_that_cannot_start_leaves_the_one_before() {
     std::fs::write(d.join(crate::roll::FILE_NAME), "number = ").unwrap();
     assert!(export(frame(&scan, None)).is_err() && old.exists());
     std::fs::remove_file(d.join(crate::roll::FILE_NAME)).unwrap();
+    // Stopped once rendered, before anything is written; a border that makes
+    // too large a file is found there too.
+    struct StopAtRender(std::cell::Cell<bool>);
+    impl Report for StopAtRender {
+        fn event(&self, e: Event<'_>) {
+            if matches!(e, Event::Frame { pass: crate::progress::Pass::Render, .. }) {
+                self.0.set(true);
+            }
+        }
+        fn cancelled(&self) -> bool {
+            self.0.get()
+        }
+    }
+    let stop = StopAtRender(Default::default());
+    let e = export_roll::<Measured>(&[frame(&scan, None)], None, (&d, &folders, &remove), &a, &stop).unwrap_err();
+    assert!(e.downcast_ref::<crate::progress::Cancelled>().is_some() && old.exists(), "{e}");
+    let long = plenka_filmscan::border::Border::parse("width=0,ratio=10:1").unwrap();
+    let e = check_layouts(&[output(d.join("tiff/r-01.tiff")).dressed(None, Some(long))], (9000, 7000)).unwrap_err().to_string();
+    assert!(e.contains("too large"), "{e}");
     export(frame(&scan, None)).unwrap();
     assert!(!old.exists() && !small.join("old.jpg").exists());
     assert!(d.join("tiff/r-01.tiff").exists() && small.join("r-01.jpg").exists());

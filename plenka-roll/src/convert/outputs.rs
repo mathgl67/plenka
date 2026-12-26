@@ -66,7 +66,7 @@ pub fn recipe_outputs(scans: &[(u32, &Path)], base: &Path, a: &ConvertArgs, own:
     for (key, on) in [("signature-on", &a.signature_on), ("border-on", &a.border_on)] {
         library.recipes.chosen(on).with_context(|| key)?;
     }
-    for recipe in library.recipes.chosen(&a.export)? {
+    for recipe in library.recipes.to_export(&a.export)? {
         let template = recipe.file_name.as_deref().or(a.name.as_deref()).unwrap_or(files::NAME);
         files::inside(base, &base.join(&recipe.folder)).with_context(|| format!("recipe {}", recipe.name))?;
         let paths = positive_paths(scans, &base.join(&recipe.folder), template, recipe.format.ext(), roll).with_context(|| format!("recipe {}", recipe.name))?;
@@ -172,7 +172,7 @@ pub type Discard<'a> = &'a dyn Fn(&Path) -> std::result::Result<(), String>;
 /// the number of files it held (one inside another goes with it). Each is
 /// checked first ([`to_clear`]): when one is refused, nothing is removed.
 pub fn clear_folders(dir: &Path, folders: &[PathBuf], scans: &[PathBuf], discard: Discard<'_>) -> Result<Vec<(PathBuf, usize)>> {
-    let checked: Vec<(PathBuf, usize)> = folders.iter().map(|f| to_clear(dir, f, scans)).collect::<Result<_>>()?;
+    let checked = check_clear(dir, folders, scans)?;
     let mut emptied = Vec::new();
     for (i, (folder, (target, files))) in folders.iter().zip(&checked).enumerate() {
         // Inside another one, or the same by another name.
@@ -184,6 +184,11 @@ pub fn clear_folders(dir: &Path, folders: &[PathBuf], scans: &[PathBuf], discard
         emptied.push((folder.clone(), *files));
     }
     Ok(emptied)
+}
+
+/// [`to_clear`] of each of `folders`.
+pub(super) fn check_clear(dir: &Path, folders: &[PathBuf], scans: &[PathBuf]) -> Result<Vec<(PathBuf, usize)>> {
+    folders.iter().map(|f| to_clear(dir, f, scans)).collect()
 }
 
 /// Where `folder`, an export folder of the roll in `dir`, really is, and

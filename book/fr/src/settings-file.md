@@ -65,10 +65,6 @@ de ses recettes.
 Une clé qui n'est pas une option, ou une valeur que l'option refuse,
 arrête la conversion en indiquant sa place dans le fichier.
 
-> [!NOTE]
-> `scan-frames --convert` ne lit pas encore `plenka.toml` ; `convert` et
-> l'interface le lisent.
-
 ## Historique
 
 L'interface garde les versions précédentes du fichier dans

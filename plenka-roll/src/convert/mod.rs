@@ -85,22 +85,27 @@ pub fn convert_roll(frames: &[RollFrame], a: &ConvertArgs, r: &dyn Report) -> Re
 /// `frames[i]`'s, with these settings: what the interface keeps), whose
 /// analysis pass is then skipped. `None`: measured here.
 pub fn convert_roll_measured<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measured: Option<&[M]>, a: &ConvertArgs, r: &dyn Report) -> Result<Vec<Option<Dirt>>> {
-    convert_ready(frames, measured, ready(frames, measured, a)?, a, r)
+    convert_ready(frames, measured, ready(frames, measured, a)?, &|| Ok(()), a, r)
 }
 
 /// [`convert_roll_measured`] for the interface's export: the folders
-/// `clear` of the roll in `dir` are emptied first (`discard`), but only once all that
-/// can stop the conversion before its work was checked, so that a mistake
-/// in the roll's information or a signature missing does not cost the
-/// positives of the export before.
+/// `clear` of the roll in `dir` are emptied (`discard`) once the first
+/// positives are ready to be written, so that a mistake in the roll's
+/// information, a border that does not do or a stop before that does not
+/// cost the positives of the export before.
 pub fn export_roll<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measured: Option<&[M]>, (dir, clear, discard): (&Path, &[PathBuf], Discard<'_>), a: &ConvertArgs, r: &dyn Report) -> Result<Vec<Option<Dirt>>> {
     let ready = ready(frames, measured, a)?;
     check(r)?;
     let scans: Vec<PathBuf> = frames.iter().flat_map(|f| std::iter::once(&f.input).chain(&f.ir)).cloned().collect();
-    for (folder, n) in clear_folders(dir, clear, &scans, discard)? {
-        r.line(format!("Emptied {}: {n} files moved to the trash", folder.strip_prefix(dir).unwrap_or(&folder).display()));
-    }
-    convert_ready(frames, measured, ready, a, r)
+    // Refused before the work rather than after.
+    check_clear(dir, clear, &scans)?;
+    let empty = || -> Result<()> {
+        for (folder, n) in clear_folders(dir, clear, &scans, discard)? {
+            r.line(format!("Emptied {}: {n} files moved to the trash", folder.strip_prefix(dir).unwrap_or(&folder).display()));
+        }
+        Ok(())
+    };
+    convert_ready(frames, measured, ready, &empty, a, r)
 }
 
 /// What a conversion reads besides the scans, read before its work.
@@ -137,7 +142,8 @@ fn ready<M>(frames: &[RollFrame], measured: Option<&[M]>, a: &ConvertArgs) -> Re
 }
 
 /// Refuse to write a positive or the contact sheet over one of the scans
-/// or its infrared pass, however its path is written.
+/// or its infrared pass, however its path is written; or a positive, a
+/// reduced copy too, where the roll would read it as a scan.
 fn spare_scans(frames: &[RollFrame], a: &ConvertArgs) -> Result<()> {
     let scans: std::collections::HashSet<PathBuf> =
         frames.iter().flat_map(|f| [Some(f.input.clone()), f.ir.clone(), Some(ir_path(&f.input))]).flatten().filter_map(|p| p.canonicalize().ok()).collect();
@@ -147,14 +153,21 @@ fn spare_scans(frames: &[RollFrame], a: &ConvertArgs) -> Result<()> {
             bail!("{} is a scan of the roll: write to another folder (positives/), or under another name", p.display());
         }
     }
+    for f in frames {
+        if let Some(o) = f.outputs.iter().find(|o| taken_for_a_scan(&o.path, &f.input)) {
+            bail!("{} would be taken for a scan of the roll: write to another folder (positives/), or under another name", o.path.display());
+        }
+    }
     Ok(())
 }
 
-/// [`convert_roll_measured`], once [`ready`].
-fn convert_ready<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measured: Option<&[M]>, Ready { roll, signing }: Ready, a: &ConvertArgs, r: &dyn Report) -> Result<Vec<Option<Dirt>>> {
+/// [`convert_roll_measured`], once [`ready`]. `before`: done once, before the
+/// first file is written.
+fn convert_ready<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measured: Option<&[M]>, Ready { roll, signing }: Ready, before: &dyn Fn() -> Result<()>, a: &ConvertArgs, r: &dyn Report) -> Result<Vec<Option<Dirt>>> {
     roll.notes.iter().for_each(|n| r.line(n.clone()));
     older_positives(frames, r);
     let mut tiles: Vec<contact::Tile> = Vec::new();
+    let mut before = Some(before);
     // Render frame `i` (once for each color space its outputs use) and
     // write its outputs; the dust `--dust` found. `plain`: a retouched
     // frame as before it, for its DNG.
@@ -176,6 +189,11 @@ fn convert_ready<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measure
             let how = Rendering { an: &an, rotation, need: Need::of(outputs), a: &sa, number };
             // After the others, a DNG's own frame needs nothing but itself.
             let mut done = if raw && k > 0 { render_raw(this, &how, r) } else { render(this, &how, r) }?;
+            check(r)?;
+            check_layouts(&f.outputs, (done.width, done.height))?;
+            if let Some(before) = before.take() {
+                before()?;
+            }
             write_outputs(&done, outputs, &signing, &roll, (number, &f.input), i, start, r)?;
             if k == 0 {
                 tiles.extend(done.tile.take());
@@ -438,7 +456,7 @@ pub fn check_given(given: &Layer, args: &ConvertArgs, library: &Library, scannin
 
 /// Tell how many of the files `frames` are written to are there already,
 /// and in which folders: they are replaced.
-fn replaced(frames: &[RollFrame], r: &dyn Report) {
+pub(crate) fn replaced(frames: &[RollFrame], r: &dyn Report) {
     let mut folders: std::collections::BTreeMap<PathBuf, usize> = Default::default();
     for o in frames.iter().flat_map(|f| &f.outputs).filter(|o| o.path.exists()) {
         *folders.entry(o.path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new(".")).to_path_buf()).or_default() += 1;
@@ -449,29 +467,18 @@ fn replaced(frames: &[RollFrame], r: &dyn Report) {
     }
 }
 
-/// `plenka convert`: the scans of `job` as one roll, each with the
-/// infrared pass found next to it unless `no_ice`. `given`: the options
-/// given on the command line, over the roll's settings file if there is
-/// one. `library`: the user's, which the recipes, the signatures and the
-/// borders named are of.
-pub fn convert_files(job: ConvertFiles, args: &ConvertArgs, given: &Layer, library: &Library, r: &dyn Report) -> Result<()> {
-    let ConvertFiles { inputs, output, no_ice, film } = job;
-    let inputs: Vec<PathBuf> = inputs
-        .into_iter()
-        .flat_map(|p| if p.is_dir() { files::roll_scans(&p).into_iter().map(|(_, s)| s).collect() } else { vec![p] })
-        .filter(|p| files::is_scan(p))
-        .collect();
-    // The roll's settings file, under the command line's options.
-    let file = match inputs.first() {
-        Some(first) => SettingsFile::find(args.settings.as_deref(), first)?,
-        None => None,
-    };
+/// The settings of the roll `scan` is of, and those of its frames by number:
+/// its settings file's (`--settings`, else the one beside it) under the
+/// options `given` on the command line, which `args` has over the defaults;
+/// `film`: the command line's, else the file's.
+pub(crate) fn roll_settings(args: &ConvertArgs, given: &Layer, film: Option<RollFilm>, scan: &Path, r: &dyn Report) -> Result<(ConvertArgs, std::collections::BTreeMap<u32, ConvertArgs>)> {
+    let file = SettingsFile::find(args.settings.as_deref(), scan)?;
     // The command line's film, else the file's.
     let file = match (file, film) {
         (None, Some(RollFilm::Slide)) => Some(SettingsFile::default()),
         (file, _) => file,
     };
-    let (args, own) = match file {
+    Ok(match file {
         Some(mut file) => {
             if let Some(film) = film {
                 let name = if film == RollFilm::Slide { "slide" } else { "negative" };
@@ -493,8 +500,25 @@ pub fn convert_files(job: ConvertFiles, args: &ConvertArgs, given: &Layer, libra
             (res.roll, res.frames)
         }
         None => (args.clone(), Default::default()),
+    })
+}
+
+/// `plenka convert`: the scans of `job` as one roll, each with the
+/// infrared pass found next to it unless `no_ice`. `given`: the options
+/// given on the command line, over the roll's settings file if there is
+/// one. `library`: the user's, which the recipes, the signatures and the
+/// borders named are of.
+pub fn convert_files(job: ConvertFiles, args: &ConvertArgs, given: &Layer, library: &Library, r: &dyn Report) -> Result<()> {
+    let ConvertFiles { inputs, output, no_ice, film } = job;
+    let inputs: Vec<PathBuf> = inputs
+        .into_iter()
+        .flat_map(|p| if p.is_dir() { files::roll_scans(&p).into_iter().map(|(_, s)| s).collect() } else { vec![p] })
+        .filter(|p| files::is_scan(p))
+        .collect();
+    let (mut args, own) = match inputs.first() {
+        Some(first) => roll_settings(args, given, film, first, r)?,
+        None => bail!("nothing to convert"),
     };
-    let mut args = args;
     let Some(first) = inputs.first() else { bail!("nothing to convert") };
     let roll = crate::roll::Roll::find(args.roll.as_deref(), first)?;
     let numbered: Vec<(u32, &Path)> = inputs.iter().enumerate().map(|(i, p)| (frame_number(p, i), p.as_path())).collect();
@@ -523,16 +547,13 @@ pub fn convert_files(job: ConvertFiles, args: &ConvertArgs, given: &Layer, libra
                 paths.iter().zip(&numbered).map(|(p, (n, _))| dressed(p, *n)).collect::<Result<_>>()?
             } else {
                 OutFormat::of_output(o, args.format)?;
-                if taken_for_a_scan(o, first) {
-                    bail!("{} is a scan of the roll, or would be taken for one: write to another folder (positives/), or under another name", o.display());
-                }
                 vec![dressed(o, numbered[0].0)?]
             }
         }
         _ => {
             check_given(given, &args, library, false)?;
             let base = output.clone().unwrap_or_else(|| first.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new(".")).to_path_buf());
-            let chosen = library.recipes.chosen(&args.export)?;
+            let chosen = library.recipes.to_export(&args.export)?;
             r.line(format!("Export: {}", chosen.iter().map(|c| format!("{} ({}/: {})", c.name, c.folder, c.summary())).collect::<Vec<_>>().join(", ")));
             if args.contact_sheet && args.contact.is_none() {
                 args.contact = Some(base.join(contact_name(&roll, first)));

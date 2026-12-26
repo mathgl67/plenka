@@ -56,6 +56,18 @@
 - Frames scanned after **Stop** were never measured, and the previews stayed
   as they were.
 - `--dust` on black and white filled pieces of long thin lines (wires, masts).
+- **Reset** of the Geometry settings did not straighten the frames again, nor
+  look for their borders.
+- `scan-frames --convert` ignored `plenka.toml` and rendered the batches before
+  without their settings; it reads it now, and says what it replaces.
+- A frame scanned again with `plenka scan` has its place, the scanner and the
+  date in its TIFF, and so its place on the contact sheet.
+- `--extra tiff:…` next to the scans made files taken for scans: refused.
+- An export empties its folders once its first positives are ready, no longer
+  before the work.
+- The comments of `recipes.toml`, `signatures.toml` and `borders.toml` were lost
+  when an entry was duplicated, renamed or moved.
+- `recipes.toml` without `default`: an error rather than an export of nothing.
 - `--restore` could fail on very faded color negatives.
 
 ## 0.4.0 (2026-12-24)

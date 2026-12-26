@@ -806,14 +806,20 @@ struct Finished<'a> {
     picture: usize,
 }
 
+/// Refuse the `outputs` of a positive of `w` x `h` whose border makes a file
+/// too large.
+pub(super) fn check_layouts(outputs: &[Output], (w, h): (usize, usize)) -> Result<()> {
+    for (o, b) in outputs.iter().filter_map(|o| Some((o, o.border.as_ref()?))) {
+        b.layout(w, h, o.size.map(|px| px as usize)).check().map_err(|e| anyhow::anyhow!("{}: {e}", o.path.display()))?;
+    }
+    Ok(())
+}
+
 /// The positive `full`, of `w` x `h`, as `o` asks: reduced, signed, in its
 /// border. `value`: what a signature's fields say.
 fn finished<'a>(o: &Output, full: &'a [Vec<f32>], (w, h): (usize, usize), space: Space, signing: &Signing, value: &dyn Fn(&str) -> Option<String>) -> Result<Finished<'a>> {
     let size = o.size.map(|px| px as usize);
     let layout = o.border.as_ref().map(|b| (b, b.layout(w, h, size)));
-    if let Some((_, l)) = &layout {
-        l.check().map_err(|e| anyhow::anyhow!("{}: {e}", o.path.display()))?;
-    }
     // The size is the file's: the picture leaves room for its border.
     let size = match &layout {
         Some((_, l)) => Some(l.picture[2].max(l.picture[3])).filter(|&px| px < w.max(h)),

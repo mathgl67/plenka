@@ -248,7 +248,7 @@ fn run() -> Result<()> {
             if a.detect.film == FilmArg::Slide {
                 a.convert_args = plenka_roll::settings_file::slides(&given)?;
             }
-            scanning::scan_frames(a, &Library::load()?, r)
+            scanning::scan_frames(a, &given, &Library::load()?, r)
         }
         Command::Recipes => {
             let path = plenka_roll::recipes::user_path()?;
