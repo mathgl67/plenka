@@ -181,7 +181,7 @@ fn goes_on(img: &Gray, comp: &[usize], state: &[u8], around: (usize, usize, usiz
 }
 
 /// A candidate, the box it holds, the candidates' states: kept or not.
-type Keep<'a> = &'a dyn Fn(&[usize], (usize, usize, usize, usize), &[u8]) -> bool;
+type Keep<'a> = &'a (dyn Fn(&[usize], (usize, usize, usize, usize), &[u8]) -> bool + Sync);
 
 /// The largest speck, pixels.
 fn largest(p: &DustParams, dpi: f64) -> usize {
@@ -197,7 +197,14 @@ fn reach(p: &DustParams, dpi: f64) -> usize {
 /// light features.
 fn tophat(data: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
     let opened = minmax2d(minmax2d(data.to_vec(), w, h, r, false), w, h, r, true);
-    data.iter().zip(&opened).map(|(a, b)| (a - b).max(0.0)).collect()
+    data.par_iter().zip(&opened).map(|(a, b)| (a - b).max(0.0)).collect()
+}
+
+/// The first pixel of state 2 from `from` on.
+fn next_seed(state: &[u8], from: usize) -> Option<usize> {
+    // `contains` looks at many bytes at once.
+    let at = state[from..].chunks(512).position(|c| c.contains(&2))? * 512 + from;
+    state[at..].iter().position(|&s| s == 2).map(|k| at + k)
 }
 
 /// The specks found on `img` by its top-hat, those `keep` refuses left out
@@ -209,7 +216,7 @@ fn specks(img: &Gray, tophat: Vec<f32>, p: &DustParams, keep: Keep) -> DustRepor
 
     // States: 0 none, 1 grow candidate, 2 seed, 3 visited.
     let mut state: Vec<u8> = tophat
-        .iter()
+        .par_iter()
         .zip(&local)
         .map(|(&t, &m)| {
             if t > p.strength * m + p.min_contrast {
@@ -226,20 +233,23 @@ fn specks(img: &Gray, tophat: Vec<f32>, p: &DustParams, keep: Keep) -> DustRepor
 
     let mut report = DustReport { mask: vec![0u8; w * h], ..Default::default() };
     let mut stack = Vec::new();
-    let mut comp = Vec::new();
-    for start in 0..w * h {
-        if state[start] != 2 {
-            continue;
-        }
+    // The candidates of a speck's size, one after another in `pixels`: the
+    // end of each, and the box it holds.
+    let mut pixels = Vec::new();
+    let mut found = Vec::new();
+    let mut from = 0;
+    // The next seed: few pixels are.
+    while let Some(start) = next_seed(&state, from) {
+        from = start + 1;
         state[start] = 3;
         stack.push(start);
-        comp.clear();
+        let first = pixels.len();
         let (mut x0, mut x1, mut y0, mut y1) = (usize::MAX, 0, usize::MAX, 0);
         while let Some(i) = stack.pop() {
             // Far too big, it will be skipped: followed to its end all the
             // same, so that no piece of it starts another speck.
-            if comp.len() <= max_px * max_px * 4 {
-                comp.push(i);
+            if pixels.len() - first <= max_px * max_px * 4 {
+                pixels.push(i);
             }
             let (x, y) = (i % w, i / w);
             (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
@@ -257,13 +267,26 @@ fn specks(img: &Gray, tophat: Vec<f32>, p: &DustParams, keep: Keep) -> DustRepor
         }
         if x1 - x0 >= max_px || y1 - y0 >= max_px {
             report.skipped_large += 1;
-        } else if (p.uniformity > 0.0 && !smooth_surroundings(img, &state, &comp, (x0, x1, y0, y1), p.uniformity)) || !keep(&comp, (x0, x1, y0, y1), &state) {
-            report.skipped_textured += 1;
+            pixels.truncate(first);
         } else {
+            found.push((first..pixels.len(), (x0, x1, y0, y1)));
+        }
+    }
+    // Each judged by the pixels that are no candidate (state 0) around it:
+    // in any order, so in parallel.
+    let kept: Vec<bool> = found
+        .par_iter()
+        .map(|(range, around)| {
+            let comp = &pixels[range.clone()];
+            (p.uniformity <= 0.0 || smooth_surroundings(img, &state, comp, *around, p.uniformity)) && keep(comp, *around, &state)
+        })
+        .collect();
+    for ((range, _), kept) in found.into_iter().zip(kept) {
+        if kept {
             report.removed += 1;
-            for &i in &comp {
-                report.mask[i] = 255;
-            }
+            pixels[range].iter().for_each(|&i| report.mask[i] = 255);
+        } else {
+            report.skipped_textured += 1;
         }
     }
     drop(state);
@@ -275,7 +298,7 @@ fn specks(img: &Gray, tophat: Vec<f32>, p: &DustParams, keep: Keep) -> DustRepor
     if p.dilate > 0 {
         report.mask = dilate_mask(&report.mask, w, h, p.dilate);
     }
-    report.pixels = report.mask.iter().filter(|&&v| v != 0).count();
+    report.pixels = report.mask.par_iter().filter(|&&v| v != 0).count();
     report
 }
 
