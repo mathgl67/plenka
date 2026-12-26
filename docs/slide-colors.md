@@ -10,6 +10,11 @@ G' = 0.07  0.98 -0.05 x G      (linear; each row adds up to 1: grays stay)
 B'   0.03 -0.42  1.39   B
 ```
 
+The automatic exposure is measured on the corrected colors
+(`Collector::set_colors`): slides whose lightest parts are strongly colored
+would else come out up to about a third of a stop off. On the roll below it
+changes nothing visible (0.2% at most).
+
 ## How it was measured (2026-12-26)
 
 Eight Velvia 645 slides scanned on one V700, by plenka at 1200 dpi

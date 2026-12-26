@@ -83,7 +83,8 @@ repository's `CLAUDE.md`.
     deskew look for dark film around the picture (`Film::Positive`). The
     scanner's colors to linear sRGB by `color::slide_matrix`, by the name in
     the scan (`Loaded::colors`), applied in `Steps` (`--slide-color`), DNG
-    included: `docs/slide-colors.md`. No matrix for the V600 and Plustek.
+    included: `docs/slide-colors.md`; the exposure is measured through it
+    (`Collector::set_colors`, `BwParams::slide_color`). No matrix for the V600 and Plustek.
   - Faded colors (`BwParams::restore`, `--restore`, color only, 0 by
     default: `curves: None`, rendering unchanged): `fade_curves` matches
     each layer's densities (a slide's `light_density`) at `RESTORE_KNOTS`

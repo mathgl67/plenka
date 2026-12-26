@@ -95,6 +95,7 @@ fn measure(f: &RollFrame, a: &ConvertArgs, proxy: Option<usize>, known: Option<&
     let px = frame.img.width as usize * frame.img.height as usize;
     let mut samples = collector(&frame.planes, a);
     perf::timed("collect", px, || samples.add(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize));
+    samples.set_colors(frame.colors);
     if let Some(s) = frame.skew {
         let axes: Vec<String> = [("horizontal edges", s.horizontal), ("vertical edges", s.vertical)]
             .iter()
@@ -205,6 +206,7 @@ struct AnalysisKey {
     white_clip: f64,
     neutral_mids: f32,
     restore: f32,
+    slide_color: f32,
     base: Option<Vec<f32>>,
     film: RollFilm,
     black_point: Option<Vec<f32>>,
@@ -223,7 +225,7 @@ impl AnalysisCache {
             col
         });
         let base = a.base.as_ref().map(|b| b.0.clone());
-        let key = AnalysisKey { film_gamma: a.film_gamma, black_clip: a.black_clip, white_clip: a.white_clip, neutral_mids: a.neutral_mids, restore: a.restore, base, film: a.film, black_point: a.black_point.0.clone(), white_point: a.white_point.0.clone() };
+        let key = AnalysisKey { film_gamma: a.film_gamma, black_clip: a.black_clip, white_clip: a.white_clip, neutral_mids: a.neutral_mids, restore: a.restore, slide_color: a.slide_color, base, film: a.film, black_point: a.black_point.0.clone(), white_point: a.white_point.0.clone() };
         let mut kept = self.analyses.lock().unwrap_or_else(|e| e.into_inner());
         let mut an = match kept.iter().position(|(k, _)| *k == key) {
             Some(at) => {
