@@ -2,18 +2,18 @@
 # Makes plenka.app from a built plenka-gui, in a disk image to drag it
 # from into Applications. Runs on macOS (its bash is 3.2).
 #
-#   macos/bundle.sh target/release/plenka-gui 0.3.0 plenka.dmg
+#   macos/bundle.sh target/release/plenka-gui 0.3.0 plenka.dmg THIRD-PARTY.txt
 #
 # The signature is ad hoc: it seals the app (without it, macOS says that a
 # downloaded one is damaged) but names no developer, so the first launch
 # has to be allowed in the system's settings.
 set -euo pipefail
 
-if [ $# -ne 3 ]; then
-    echo "usage: $0 <plenka-gui> <version, as 0.3.0> <output.dmg>" >&2
+if [ $# -ne 4 ]; then
+    echo "usage: $0 <plenka-gui> <version, as 0.3.0> <output.dmg> <third-party licenses>" >&2
     exit 2
 fi
-gui=$1 version=$2 dmg=$3
+gui=$1 version=$2 dmg=$3 licenses=$4
 here=$(cd "$(dirname "$0")" && pwd)
 
 work=$(mktemp -d)
@@ -34,6 +34,7 @@ plutil -lint "$app/Contents/Info.plist"
 codesign --force --sign - "$app"
 
 cp "$here/../COPYING" "$work/image/COPYING.txt"
+cp "$licenses" "$work/image/THIRD-PARTY.txt"
 ln -s /Applications "$work/image/Applications"
 
 # "Resource busy" comes and goes on GitHub's machines.

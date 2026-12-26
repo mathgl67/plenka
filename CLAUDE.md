@@ -902,6 +902,8 @@ tests, VueScan comparisons). Only the READMEs, `filetable.py`,
   sizes read from them are checked before allocating (`tiff::parse_within`,
   `esci::job::check_size`), text goes to the terminal through
   `progress::printable`; the `damaged_*` tests change bytes by a fixed seed.
+- **Release:** a tag `v*`, the workspace's version, runs `ci.yml` first;
+  the archives hold `THIRD-PARTY.txt` (`licenses/third-party.py`).
 - **Workflows:** actions pinned to commit SHAs (dependabot proposes updates);
   `release.yml` uses no cache, and publishes `SHA256SUMS` and an attestation.
 - **Audit** (`.github/workflows/audit.yml`, `deny.toml`): `cargo deny check
@@ -952,7 +954,8 @@ tests, VueScan comparisons). Only the READMEs, `filetable.py`,
 - **Docs:** user-facing options and the interface are documented in the
   user guide, `book/` (mdbook 0.5, published to GitHub Pages by
   `.github/workflows/book.yml`; `book/build.sh` builds it into
-  `book/site/`). `book/en/src` and `book/fr/src` have the same files and
+  `book/site/`; `book/versions.sh`, what is published: the latest release's at
+  the root, `main`'s under `dev/`, the earlier ones by number). `book/en/src` and `book/fr/src` have the same files and
   are kept in step: a change goes in both; the French names the buttons as
   `plenka-gui/i18n/fr.toml` does. It is laid out by what the reader wants:
   getting started, how-to pages (one task each, the interface first, then
