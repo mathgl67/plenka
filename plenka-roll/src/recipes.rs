@@ -152,6 +152,15 @@ impl Recipes {
         names.iter().map(|n| self.get(n).with_context(|| format!("no export recipe named {n:?} (those are: {})", self.names().join(", ")))).collect()
     }
 
+    /// [`Recipes::chosen`] for an export, which needs one.
+    pub fn to_export(&self, names: &[String]) -> Result<Vec<&Recipe>> {
+        let chosen = self.chosen(names)?;
+        if chosen.is_empty() {
+            bail!("no export recipe chosen: recipes.toml has no {DEFAULT}; name one (--export, or export in plenka.toml), or write {DEFAULT} = [{:?}] at its top", self.list.first().map_or("tiff", |r| &r.name));
+        }
+        Ok(chosen)
+    }
+
     pub fn names(&self) -> Vec<String> {
         self.list.iter().map(|r| r.name.clone()).collect()
     }
@@ -205,9 +214,8 @@ impl Recipes {
     }
 
     /// The recipes written over `old`, the text of a recipes.toml: its
-    /// comments and the values that do not change kept, as the recipes are
-    /// only added, edited or removed. Recipes put in another order, or an
-    /// `old` that is not TOML, give [`Recipes::to_toml`].
+    /// comments and the values that do not change kept. An `old` that is
+    /// not TOML gives [`Recipes::to_toml`].
     pub fn to_toml_over(&self, old: &str) -> String {
         toml_over(self.document(), old)
     }
@@ -274,8 +282,8 @@ impl Recipes {
 
 /// `new`, a document of tables by name (and a `default` value), written
 /// over the text `old`: its comments and the values that do not change
-/// kept. Tables put in another order, or an `old` that is not TOML, give
-/// `new` alone.
+/// kept, whatever the tables' order. A table renamed is the one gone that
+/// says the same. An `old` that is not TOML gives `new` alone.
 pub(crate) fn toml_over(new: toml_edit::DocumentMut, old: &str) -> String {
     let Ok(mut doc) = old.parse::<toml_edit::DocumentMut>() else { return new.to_string() };
     // Without a value's spaces and comments, to tell a change.
@@ -286,39 +294,57 @@ pub(crate) fn toml_over(new: toml_edit::DocumentMut, old: &str) -> String {
             v.to_string()
         })
     };
+    // A new value in the place of an old one, its comment left after it.
+    let put = |old: &mut toml_edit::Item, new: &toml_edit::Item| {
+        let decor = old.as_value().map(|v| v.decor().clone());
+        *old = new.clone();
+        if let (Some(d), Some(v)) = (decor, old.as_value_mut()) {
+            *v.decor_mut() = d;
+        }
+    };
+    let same = |a: &toml_edit::Table, b: &toml_edit::Table| a.len() == b.len() && a.iter().all(|(k, v)| b.get(k).is_some_and(|w| bare(v).is_some() && bare(v) == bare(w)));
     let names: Vec<String> = doc.iter().filter(|(_, i)| i.is_table_like()).map(|(k, _)| k.to_string()).collect();
-    for name in names.iter().filter(|n| new.get(n).is_none()) {
-        doc.remove(name);
-    }
+    let mut tables: Vec<(String, Option<toml_edit::Item>)> = names.into_iter().map(|n| { let t = doc.remove(&n); (n, t) }).collect();
+    let mut placed = Vec::new();
     for (key, item) in new.iter() {
-        match (doc.get_mut(key), item) {
-            (Some(old), toml_edit::Item::Table(t)) if old.is_table() => {
-                let old = old.as_table_mut().expect("a table");
+        let toml_edit::Item::Table(t) = item else {
+            match doc.get_mut(key) {
+                Some(old) if old.is_value() && bare(old) == bare(item) => {}
+                Some(old) if old.is_value() && item.is_value() => put(old, item),
+                _ => {
+                    doc.insert(key, item.clone());
+                }
+            }
+            continue;
+        };
+        let was = |(n, i): &(String, Option<toml_edit::Item>)| n == key && i.is_some();
+        let renamed = |(n, i): &(String, Option<toml_edit::Item>)| new.get(n).is_none() && i.as_ref().and_then(|i| i.as_table()).is_some_and(|o| same(o, t));
+        let from = tables.iter().position(was).or_else(|| tables.iter().position(renamed));
+        let table = match from.and_then(|k| tables[k].1.take()) {
+            Some(toml_edit::Item::Table(mut old)) => {
                 let gone: Vec<String> = old.iter().filter(|(k, _)| !t.contains_key(k)).map(|(k, _)| k.to_string()).collect();
                 for k in gone {
                     old.remove(&k);
                 }
                 for (k, v) in t.iter() {
                     if old.get(k).and_then(bare) != bare(v) {
-                        old[k] = v.clone();
+                        put(&mut old[k], v);
                     }
                 }
+                old
             }
-            (Some(old), v) if old.is_value() && v.is_value() => {
-                if bare(old) != bare(v) {
-                    *old = v.clone();
-                }
-            }
-            _ => {
-                doc.insert(key, item.clone());
-            }
-        }
+            _ => t.clone(),
+        };
+        placed.push((key, table));
     }
-    let order = |d: &toml_edit::DocumentMut| d.iter().filter(|(_, i)| i.is_table_like()).map(|(k, _)| k.to_string()).collect::<Vec<_>>();
-    if order(&doc) != order(&new) {
-        return new.to_string();
+    for (n, (key, mut table)) in placed.into_iter().enumerate() {
+        table.set_position(Some(n as isize + 1));
+        doc.insert(key, toml_edit::Item::Table(table));
     }
-    doc.to_string()
+    // Never another file than the one asked for.
+    let (text, asked) = (doc.to_string(), new.to_string());
+    let order = |s: &str| s.parse::<toml_edit::DocumentMut>().map(|d| d.iter().filter(|(_, i)| i.is_table_like()).map(|(k, _)| k.to_string()).collect::<Vec<_>>()).ok();
+    if text.parse::<toml::Table>().ok() == asked.parse::<toml::Table>().ok() && order(&text) == order(&asked) { text } else { asked }
 }
 
 /// The text of a file of the configuration folder; none without the file.
@@ -444,6 +470,14 @@ mod tests {
     }
 
     #[test]
+    fn an_export_needs_a_recipe() {
+        let r = Recipes::parse("[web]\nformat = \"jpeg\"\n", "t").unwrap();
+        let e = r.to_export(&[]).unwrap_err().to_string();
+        assert!(e.contains("default = [\"web\"]"), "{e}");
+        assert_eq!(r.to_export(&["web".into()]).unwrap().len(), 1);
+    }
+
+    #[test]
     fn recipes_on_disk() {
         let d = crate::testutil::tmp_dir("recipes");
         let path = d.join("conf").join(FILE_NAME);
@@ -453,6 +487,29 @@ mod tests {
         r.save(&path).unwrap();
         assert_eq!(Recipes::load(&path).unwrap(), r);
         assert!(user_path().unwrap().ends_with(Path::new("plenka").join(FILE_NAME)));
+    }
+
+    /// As the windows do: a copy put after the one copied, a new name, the
+    /// last one removed put back.
+    #[test]
+    fn comments_stay_with_a_copy_and_a_new_name() {
+        let text = "# mine\ndefault = [\"web\"] # what I export\n\n# for the screen\n[web]\nformat = \"jpeg\"\nsize = 1920 # long edge\n\n# to print\n[print]\nformat = \"tiff\"\n";
+        let first = Recipes::parse(text, "t").unwrap();
+        // Once saved by plenka: every field is there.
+        let text = first.to_toml_over(text);
+        let kept = |r: &Recipes, name: &str| {
+            let over = r.to_toml_over(&text);
+            assert_eq!(Recipes::parse(&over, "t").unwrap(), *r, "{over}");
+            for c in ["# mine\n", "# what I export", &format!("# for the screen\n[{name}]"), "size = 1920 # long edge", "# to print\n[print]"] {
+                assert!(over.contains(c), "{c:?} in\n{over}");
+            }
+        };
+        let mut r = first.clone();
+        r.list.insert(1, Recipe { name: "web-2".into(), folder: "web-2".into(), ..first.list[0].clone() });
+        kept(&r, "web");
+        let mut r = first.clone();
+        (r.list[0].name, r.default) = ("screen".into(), vec!["screen".into()]);
+        kept(&r, "screen");
     }
 
     #[test]
@@ -472,10 +529,12 @@ mod tests {
         }
         assert!(!saved.contains("print"), "{saved}");
         assert_eq!(Recipes::load(&path).unwrap(), r);
-        // In another order: written anew, the same recipes.
+        // In another order: each with its comments.
         r.list.reverse();
         r.save(&path).unwrap();
         assert_eq!(Recipes::load(&path).unwrap(), r);
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("# mine\n") && saved.contains("# for the screen\n[web]") && saved.find("[raw]") < saved.find("[web]"), "{saved}");
         assert_eq!(r.to_toml_over("not = [toml"), r.to_toml());
         // Unchanged: the same text.
         let text = std::fs::read_to_string(&path).unwrap();
