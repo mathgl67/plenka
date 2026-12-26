@@ -40,6 +40,22 @@
 - On black and white, the ring (G) is in tone: exposure and contrast. Its
   color variants, which changed nothing there, are no longer offered.
 
+### Fixed
+
+- `plenka convert scan.tiff -o …` could replace a scan of the roll, or its
+  infrared pass, by a positive: refused.
+- A roll received from someone may hold links: a positive, the cover and the
+  versions kept in `.plenka` are no longer written through them to a file
+  outside the roll. An export folder that is a link out of the roll is refused
+  (`-o` writes elsewhere), and so is a `plenka.toml` or `roll.toml` that is a
+  link to a file of another name.
+- The window closed during a scan when a frame just scanned was selected, with
+  **Adapt frames** or **Each frame alone**.
+- Frames scanned after **Stop** were never measured, and the previews stayed
+  as they were.
+- `--dust` on black and white filled pieces of long thin lines (wires, masts).
+- `--restore` could fail on very faded color negatives.
+
 ## 0.4.0 (2026-12-24)
 
 ### Scanners
