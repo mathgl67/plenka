@@ -1,0 +1,302 @@
+# `plenka-gui`: the `plenka-gui` interface (eframe/egui 0.38)
+
+The rules, the commands and the scans to check against are in the
+repository's `CLAUDE.md`.
+
+- **`work.rs`:** the work off the interface thread, results as `Msg`
+  through a channel (`ToApp`, a `Report` that wakes the window):
+  `measure` (frames a few at a time, `measure_with_proxy`, a provisional
+  preview on the frame's own analysis), `render` (the roll's analysis,
+  sent first, then previews in parallel, those in view first; a newer
+  generation stops it, mid-render too: `Stale`), `Viewer` (the frame
+  view's thread: the frame loaded once, rendered at the zoom's size or
+  full size, the latest request replacing one waiting and stopping the
+  one under way: `Superseded`, checked between the steps of
+  `convert::render` and `load_proxy`), `export` (`convert::export_roll`: checks, sends to the trash the recipes'
+  folders that hold files, once asked (`App::replace_window`,
+  `convert::export_folders`), then converts).
+  `measure_workers` measures fewer frames at once for large scans;
+  `main` leaves a core out of rayon's pool for the interface. With
+  `PLENKA_TRACE` set, the time of each render goes to stderr. Its test
+  runs them without a window. Each work runs in `guarded`: a panic is its
+  error message, not a work that never ends.
+- **`accel.rs`:** the graphics card for the screen (`plenka_filmscan::gpu`,
+  feature `gpu`): its own device (not egui's), opened and warmed off the
+  interface thread when first allowed (never under `cfg(test)`);
+  `accel()` for `Stale` and `Superseded`; **Graphics acceleration**
+  Auto/Off in the "?" menu (`Remembered::gpu_off`, `App::gpu_choice`),
+  `PLENKA_GPU=0`; `state()` shown there and in the Performance window.
+- **`app/`:** `mod.rs` (the `App`, `open`, the top bar; its state in
+  parts: `saving`, `work`, `panel`, `reciping`), `messages.rs`
+  (`Work`: generations, channel, `Viewer`, what is stale
+  (`work::Which`: all the frames, or some); `measure`,
+  `receive`, one method per message, `scanned`, `render_stale`;
+  `recompute`, the top bar's **Recompute**: new scans added, every frame
+  measured again; `places_changed`: frames gone, sorted or another roll's, what
+  the work under way sends for the former places dropped (`Work::placed`); `stop_work`, the top bar's **Stop** and Escape on the
+  light table: `stop_measuring` (frames left `Frame::stopped`, "not
+  measured", taken by the next measuring), `stop_previews` (a generation
+  counted done), `stop_view` (`Viewer::stop`); the Performance window stops
+  one kind, `stop_kind`), `saving.rs` (`Saving`; automatic, `autosave` a second
+  after the last change with the pointer released, also on `open` and
+  eframe's `save` at exit),
+  `perf.rs` (the Performance window, Ctrl+Shift+P or the "?" menu: jobs
+  under way, the latest as bars of their stages, a table by stage; Keep
+  statistics, remembered), `history.rs` (undo/redo of the saved texts, Ctrl+Z; the History menu:
+  snapshots, restore through `apply`, which measures again only if a
+  `REMEASURE` key changed), `keys.rs` (what the keys do,
+  `App::shortcuts`; which key does what, where (`App::place`) is the table of
+  `src/keymap.rs`, `Act` and its `Press`es, which `App::pressed`, the F1
+  window, the hover texts (`keymap::hint`) and the tool buttons read; its test
+  refuses two actions on one key in one place; letters by what the key bears,
+  digits by its place, for AZERTY; a new key is a row there and its action
+  here; `step_setting` moves the active setting; Ctrl+C/V are
+  `Event::Copy`/`Event::Paste` text;
+  `keys_in_front`, before all: a list, a question or a window (recipes,
+  signatures, the report) in front takes the keys (`App::front`), Escape
+  closes the window; a new window or question goes there),
+  `quit.rs` (the window closed during a scan or an export: asked, the work
+  stopped, then closed),
+  `notice.rs` (`error`, `warning`: a tinted box with a "!" mark, for
+  every error or warning shown in a panel); `App::fail` (mod.rs) for an
+  error the report alone would hide: logged and shown (`in_words`: the common
+  ones translated) in the banner under
+  the top bar until **Dismiss**; the report (`App::log`) is a window
+  (`report_window`), opened from the "?" menu, the banner or a failed
+  export's link;
+  `selection.rs` (`selected`, the active frame, and `also`, those selected
+  with it: `selection()`; clicks as `Click`, the bar over the light table;
+  `spread` gives the others what changed in the active frame's own
+  settings, but `picture` and `angle`; a new action on a frame takes
+  `selection()`), `delete.rs` (frames deleted after a `Modal`: `files::frame_files` sent
+  to the system's trash by the `trash` crate, plain removal under
+  `cfg(test)`; its `[frames.N]` dropped from both files
+  (`RollFile::remove_frame`), a snapshot first; refused while
+  `files_busy`; the generation bumped so work in flight, which knows frames
+  by their index, is dropped);
+  `settings_panel.rs` (its `points.rs` and `curves.rs`: the rows of the black
+  and white points and of the curve; the roll's or the selected frame's settings,
+  `Target`, which follows the view: `open_view` sets the frame,
+  `close_view` the roll, V switches; `target_header`, the switch, amber
+  with the panel while a frame is edited; `roll_line`, `frame_line` under it;
+  `set_apart`: what makes a frame differ (a turn alone does not), `apart_text`
+  in words, the tiles' `Icon::Sliders`; groups in folding
+  `section`s (Advanced too) with a reset, rows of `lay_out`'s columns, a
+  slider double-clicked resets, `roll_mark` under a frame's rail; `default_mark`, `auto_box`; each
+  number's step in `Kind::Number`, for the keys and the wheel,
+  `wheel_over`; `stepped_keys` for Alt+Left, Right), `export.rs` (the Export tab:
+  names, `recipe_rows`: a box per recipe (the `export` key); `mark_rows`: the
+  roll's signature and border (`Mark`), the files that have them (`files_with`),
+  the frames that have their own, given by `mark_menus` (a frame's menu, the
+  selection's bar while the tab is open); a list is as wide as the panel lets it, else a long name
+  widens the panel for good; the contact sheet, where the
+  files go, `export_button`, `ask_export`, always the whole
+  roll; `ask_export_selection`: every frame given to `convert_roll`, those
+  not selected without `outputs`, analysed but not rendered; no folder
+  emptied, no contact sheet), `histogram.rs`
+  (`Histogram` of a frame's preview, RGB and luminance, clipping; at the
+  top of the side panel, the roll's mean when no frame is selected, F8
+  hides it), `library.rs` (what the recipes', signatures' and borders' windows
+  share: `Window<T: Thing>` (open, shown, the name typed, the one removed;
+  `list`, `drawn`, `put_back`, `changed`), `Frame`, a modal of a fixed size, `card`, `columns`, `typed`: a name
+  taken once its field is left, dropped with a thing removed; `Gone`: the last one removed, put back while the window is open), `recipes.rs` (the recipes' window: added, duplicated, removed,
+  edited, saved to `App::recipes_path` on each change that does; the
+  tests use the built-in recipes and save none), `borders.rs`
+  (`Bordering`: the borders' window), `border.rs` (a border's rows, a recipe's
+  ratio, the photograph beside them (`recipe_preview`, `dressed_preview`),
+  and `Dress`, painted by the export's `Border::layout` around the frame
+  view's picture, which `canvas` then fits as a whole; `keep_center`), `signature.rs`
+  (`Signing`: the signatures' window with its live preview; the frames
+  seen as `recipe_shown` writes them while the Export tab is open: `paint_tile`,
+  `border_shown`, `paint_signature`, a layer by the export's code
+  over the render, drawn anew only when its key changes; `dressing_recipes`, those that give
+  something, alike ones once; `name_changed`, the roll follows a new name;
+  `Frame::light` for the automatic color),
+  `start.rs` (no roll open: the recent rolls and their covers, the first
+  frame's preview written to `.plenka/cover.tiff` when the roll closes),
+  `views.rs` (`FrameView`:
+  light table, frame and scan views), `information.rs` (`Info`),
+  `tests/`.
+  The light table, the roll's and the selected frame's
+  settings (edited as `SettingsFile` tables, resolved on every change),
+  saved to `plenka.toml`, export. `settings_panel::CONTROLS` lists every
+  convert option with a control (kind, group, film it shows for); a new
+  option gets a line there (`every_control_is_a_setting` checks the
+  keys). Settings the measurement depends on (`REMEASURE`: crop, deskew,
+  ice, black, film, ratio, picture) measure the frames again
+  (`App::measure`, a `round` drops older results) once the pointer is
+  released; for `RECROP` keys alone (crop, ratio, picture: `Work::recrop`)
+  with their `Known` lean and borders, the frames shown meanwhile
+  (`Frame::remeasuring`). The export uses the frames' measurements when
+  current. The `Viewer` keeps its last frames loaded (`KeptFrames`, a
+  quarter of the memory free; `Kept::holds`: same scan, mask and lean). A frame's `dirt` (its
+  infrared measure, or the export's specks) marks it dusty. The frame view (`frame_view`):
+  `App::detail_wanted` asks the `Viewer` for the selected frame on the
+  newest analysis, reduced to what the zoom needs (`screen_edge`) or at
+  full size once the pointer is released (only the tiles around what is
+  seen, `FrameView::seen`, `work::tiles_seen`, `render_parts`; a partial
+  `DetailView` has `have`, drawn over `under`, tiles added as it is moved),
+  in 2048 px tiles and halved
+  levels (egui-wgpu makes no mipmaps: a large texture drawn small
+  aliases), sent to the graphics card `UPLOAD_PER_FRAME` bytes a frame,
+  coarsest first (`FrameView::uploading`), shown once all are there;
+  while it is open, the other frames' previews are deferred until it has
+  its render (`view_idle`), then rendered on the same generation (the
+  frame's render stays good); the filmstrip (`filmstrip`, views.rs, a
+  bottom panel while the view is open) shows them, its tiles drawn and
+  menued as the light table's (`App::tile`, `frame_action`); the scan view draws
+  `Proxy::whole` with `Proxy::picture`, the outline edited into the
+  frame's `picture` (`--picture`, mm; `crop_loaded` cuts to it first).
+  Black and white points (`Kind::Point`: auto, unticked keeps the
+  analysis' ends, densities, **Pick**): the pipette (`views::Pick`,
+  `start_pick`, `pick_at`) opens the frame view, a click turned back through
+  the `Orient` reads `Proxy::sample` (0.3 mm) on the frame's proxy, made
+  densities by `density_of`; a slider (their mean) moves every channel
+  alike (`shifted`), also by the wheel and the keys (`step_setting`).
+  The curve (`Kind::Curve`, `app/curve.rs`): points added, dragged,
+  removed on a graph over the frame's preview histogram
+  (`Frame::histogram`; the roll's: their mean); folded until **Graph** (`curves::graph_button`); above it the Preset list
+  (`curve_presets`: `curve::NAMES`, then `App::curves`), Save…, Remove
+  (`save_curves` to `App::curves_path`; none in the tests).
+  Cropping (`app/crop.rs`, `CropTool`): one tool for the Negative view
+  and the positive (`cropping`, C: `ViewRequest::whole` renders the whole
+  scan, `DetailView::whole`): the picture kept in mm of the straightened
+  scan, shown through the render's `Orient` (`to_shown`/`to_scan`), the
+  outline held to the ratio (`rects::resized_keeping`), a guide drawn
+  (`Overlay`: thirds, golden ratio, `spiral_points`, diagonals, grid; O,
+  Shift+O; remembered); the picture turned (`--angle`, always the frame's,
+  `App::set_angle`) by a drag outside the outline (`Gesture::Turn`) or a
+  level line (`Gesture::Level`, `level_angle`; the Level button or
+  Ctrl+drag): the whole render is unturned and drawn turned on the screen
+  (`paint_detail`'s `turn`, `crop::paint_turned`), the outline fitted live
+  (`CropState::picture_at`); the crop's panel (`crop_panel`, in the side panel in place of the
+  settings, over them in the Negative view: ratio list of film
+  formats and `RATIOS`, custom W:H, for the roll or this frame, Turn, Angle,
+  Level, Guide, Reset crop, which drops the angle too).
+  Its **Perspective** section (`perspective_rows`): sliders as the picture is
+  shown (`tilts_shown`, `stretch_shown`; the file has the scan's axes), Auto
+  and Verticals (`put_upright`, on the preview, written as numbers), Lines (P,
+  `edit_lines`, a place of its own in the keymap, `LINES`: Delete is theirs,
+  not the frames'). They are kept in the frame's `perspective-lines`
+  (`PERSPECTIVE_LINES`, not a flag, never read by the rendering). The image is
+  bent on the screen by a mesh (`Bend`, `paint_bent`).
+  The pictures' background (`views::Backdrop`: middle gray, sRGB 119, by
+  default; black, white; F9, the top bar's squares; remembered): a mat
+  around the pictures only, the rest is the theme's: `canvas`'s `mat`
+  (`rects::mat_margin` of air around the image), the ring's tiles, the
+  light table's and filmstrip's cells (`Backdrop::cell`).
+  Masks (M, `app/zones.rs`, `ZoneTool` in `FrameView::zones`; `masking()`):
+  the side panel then shows `zones_panel` for the settings, `zone_keys` replaces
+  `setting_keys` (Delete is the mask's). `Shown` leads from the screen to mm of
+  the scan (picture, angle, `Orient`; checked against `Loaded::place`);
+  `OnPicture::grabs` tells `canvas` which drags are the tool's; `drawn` and
+  `dragged` are pure. The tint (`paint_tint`) is `Zone::weights` in a texture,
+  made again only when the area changes. Always the active frame's `zone`
+  (`set_zones`), a `save()` around each gesture: a step for undo. Copied as
+  `masks = […]`, placed from the picture's center as it is shown
+  (`Shown::lifted`, `laid`: a frame turned otherwise has it at the same place).
+  The brush (`painting`, `paint_strokes`): in hand until Escape, on the chosen
+  mask or a new one; Escape goes through `put_zone_down` (a shape under way is
+  dropped, a stroke kept), `put_down` ends every gesture; the path simplified (`zone::simplified`), refused past
+  `MAX_POINTS` (the settings would no longer parse); `Zoom::keep_clicks`: no
+  double-click zoom meanwhile; the area tinted while in hand (O: `bare`).
+  A render is drawn over its `work::Span` (what it covers of the picture, from
+  `Proxy::covered`), and the bar shows nothing that comes and goes with the
+  renders (`rendering_mark`, over the picture): else the image jumps at each
+  change (`the_image_stays_still_while_painting`, `the_bar_keeps_its_height…`).
+  Retouching (S, `app/retouch.rs`, `RetouchTool`; `retouching()`): built as
+  the masks, `retouch_panel` and `retouch_keys`; always the active frame's
+  `retouch` (`ALONE`, `NOT_COPIED`). A stroke is laid when the button is
+  released, its source searched on the scan the `Viewer` has at full size
+  (`Viewer::loaded`, a `Weak` to it), else on the preview. A tool taken up
+  leaves the others: `leave_tools`.
+  One tool in hand at a time: `FrameView::tool` (`Tool`: crop, masks, retouch,
+  ring, compare, pipette; `has`, `App::toggle`); a new one goes there.
+  `App::on_frame_alone`: the crop, the masks and the retouching are the
+  frame's whatever the settings edit; their panels start with
+  `widgets::tool_band` (whose, **Done**).
+  Compare (A; held, `FrameView::peek`): `FrameView::before`, what the view showed (`on_screen`:
+  the render, or the preview) when the first change came (`keep_before`,
+  from `App::changed`), drawn left of a split you drag; textures shared,
+  nothing rendered again (each render carries its `work::Orient`, mirror
+  and quarter turns: the before is drawn turned to the after's); cleared on another frame or when the view closes.
+  Ring (G, `ring.rs`): the frame's preview among variants (`App::ring_mode`:
+  always the tone on B&W, `is_bw`; `Ring::mode` is the one chosen on color), `Mode::Color`
+  (six of `balance`, `ring::moved`, a step in stops made luminance-neutral)
+  or `Mode::Tone` (eight of exposure and contrast, `TONES`, around
+  `App::number`'s values), rendered from its `Proxy` by `work::ring`
+  (`Msg::RingTile`, a newer key stops it); a click writes each key it
+  changes, the roll's, or the frame's (`Target::Frame`, or the frame has
+  its own; the roll's moves by the variant's step).
+  eframe's storage keeps `Remembered`: recent rolls (the Recent menu),
+  the scan's `Choices`, the background, the crop's guide, the language and
+  the theme (`theme_toggle`, a
+  painted sun or moon; the "?" menu also has the system's). Started without a folder, it shows the Scan
+  screen.
+  The Information tab edits `roll.toml` through `roll::RollFile`
+  (`toml_edit`: comments, order and untouched values kept).
+- **`scan.rs`:** the Scan screen (`controls`: four steps, `step` the one to do
+  now, alone in the accent): `work::scan_preview` then
+  `work::scan_frames` (both on `scanning::preview`/`scan_batch`) into
+  the roll open (`set_folder`, from `App::open`: no folder of its own; a
+  batch under way keeps its `running` prefix) through an `Opener` (`work::usb_scanner`, or a scripted scanner in the tests:
+  `a_roll_scanned_from_the_interface`); areas edited by hand in mm; the
+  holder's black level and the format written to `plenka.toml`. Each
+  frame is sent as written (`Msg::FrameScanned`): a batch's first opens
+  the roll (an open roll takes the keys in memory, not reopened), the
+  others join it (`App::add_frame`, measured alone), so previews are
+  converted while the scan goes on (`frames_join_the_roll_as_they_are_scanned`).
+- **`look.rs`:** the colors and sizes of both themes (`set`): grays for what is
+  chosen, amber (`accent`, `own`) only for the main action, the active frame and
+  a frame's own settings; `over`: the colors laid on pictures; `TIGHT`, `GAP`,
+  `WIDE`, `CORNER`, `TEXT`, `SMALL`: no other sizes. Its tests hold the contrasts
+  (4.5:1 text, 3:1 what is used): a new color goes there with its check.
+- **`icons.rs`:** the painted icons (`Icon`) and their `button`, named on hover.
+- **`widgets.rs`:** painted pieces the panels share: `segmented`
+  choices, `tool_band`, `focus_ring`, `section_header`, `heading`, `checkbox` (never
+  `ui.checkbox`: outlined),
+  `primary_button`, `accent`.
+- **`rects.rs`:** `canvas` (zoom and pan of an image; a main-button drag
+  it `grabs` is left to the caller) and `Editor` (rectangles in mm moved,
+  resized, drawn), shared by the Scan screen and the scan view; the
+  geometry (`moved`, `resized`, `drawn`, `clamp`) is in pure, tested
+  functions.
+- kittest checks that every widget has an accessible name: label sliders
+  and combo boxes with `labelled_by`. Its label queries skip a widget
+  that labels another (a frame's own checkbox): find it with
+  `By::new().label(..).include_labels()`.
+- **Translation** (`i18n.rs`): every text shown goes through `tr!("English
+  {}", v)` (a literal) or `i18n::t` (a table's text, listed in that
+  module's `texts()`); the English is the key of its line in
+  `plenka-gui/i18n/fr.toml`. `every_text_has_its_french` reads the
+  sources: a text added or changed needs its French, and a French line
+  no longer used fails too. Never translate what is written to
+  `plenka.toml`/`roll.toml` (keys, values such as "auto") nor the report's
+  lines. The tests run in English (`i18n::system` gives English under
+  `cfg(test)`); `shots` takes each picture in both languages.
+- Text drawn must be in egui's fonts (no "↺", no arrows "←↑", no "−": a
+  test panics on a missing glyph; hover texts are not drawn in tests, so
+  check those by eye).
+- **The keyboard's focus** (Tab): `widgets::focus_ring` rings whatever has it,
+  once a frame; it takes Enter, Space and the arrows (`keymap::count`), the
+  other keys still act, unless a text is typed (`text_edit_focused`).
+- **Keys:** a slider gives the keyboard back after a drag
+  (`pointer_slider`), else egui gives it the arrows. `canvas` (rects.rs)
+  takes + - F 1 and Space+drag itself.
+- **Tests:** `app/tests/`, a file by theme (`crop`, `export`, `keys`…), what
+  they share in its `mod.rs`. `egui_kittest` runs the app without a window (`settle`
+  steps it until the work is done). `a_frame_gets_its_own_exposure`
+  clicks through the settings. `shots` (ignored) renders the window with
+  wgpu to `target/plenka-gui-shots/{en,fr}/*.png`, without a compositor. It uses
+  the roll in `PLENKA_GUI_ROLL`, else a synthetic one:
+  `PLENKA_GUI_ROLL=dir cargo test --release -p plenka-gui shots -- --ignored`.
+  `perspective_shot` (ignored) makes the guide's picture of the perspective
+  (`book/PHOTOS.md`). Look at these PNGs after a change to the interface.
+- **Sliders** go through `slider()` (`SliderClamping::Edits`). egui's
+  default rounds a value to the step when it is drawn, which counts as a
+  change and would write a setting nobody set.
+- **Logo:** `assets/logo.svg`; `plenka-gui/assets/logo-256.png` (the window icon,
+  `main.rs`), `book/theme/favicon.{svg,png}` and the books'
+  `images/logo.svg` are made from it (`magick -background none`).
+- On a locked screen the compositor stops asking for frames: the window
+  then does not repaint, which is not a bug.

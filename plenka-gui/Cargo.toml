@@ -11,6 +11,7 @@ homepage.workspace = true
 readme = "../README.md"
 keywords = ["film", "scanner", "negative", "epson", "photography"]
 categories = ["multimedia::images", "gui", "hardware-support"]
+exclude = ["CLAUDE.md"]
 
 [[bin]]
 name = "plenka-gui"

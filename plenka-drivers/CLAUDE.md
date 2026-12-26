@@ -1,0 +1,76 @@
+# `plenka-drivers`: the scanner drivers (formerly `plenka-epson`)
+
+The rules, the commands and the scans to check against are in the
+repository's `CLAUDE.md`.
+
+- **`transport`:**
+  - The `Transport` trait, and `Drain` (discard input, timeouts) for
+    `esci::resync`.
+  - `UsbTransport` (nusb), with `drain` and `reset`.
+  - `Trace`, a logging wrapper.
+  - `mock` (`transport/mock.rs`), the scripted transport used by
+    tests (`Unsolicited` bytes for `drain`, `Silence` for a timeout).
+    With the `mock` cargo
+    feature it is public: `plenka-roll`'s tests use it, with
+    `scan_image_script`/`scan_ice_script` (a whole V850 scan exchange)
+    and the captured `V850_FS_I`.
+- **`model`:** the `MODELS` table: USB PID → model, `CommandSet`, and
+  features (TPU, ICE, focus).
+  - Adding a scanner should only add an entry here, unless it is host
+    based: `docs/adding-a-scanner.md` (owners record captures by the
+    guide's `new-scanner.md`, issue template `new-scanner`).
+  - Epson Scan 2 maps a PID to a model through `ESProductID` in
+    `Resources/Models/*/*.json`.
+  - `false_cancel` (Perfection 1650, Expression 1600): the block status'
+    cancel bit is ignored (`Esci::ignore_cancel`).
+  - The Perfection 1640–3200, 4870, 4990, GT-X970, Expression 1680 and Expression XL entries are untested,
+    from SANE's facts (its code is GPL-2.0: never port it):
+    `docs/other-models.md`, with the models not added and why.
+- **`esci`:** legacy ESC/I with FS commands (level B7/B8). This is what
+  the V700–V850 speak.
+  - `job.rs` turns a `ScanRequest` (source, color format, area in
+    inches, gamma, film type, samples, `table_gain`) into FS W
+    parameters.
+  - It runs `scan_image` and `scan_ice`. `scan_ice` is the RGB pass,
+    then `ESC #` with 32 encrypted bytes, then the infrared pass.
+  - `resync` brings back a scanner left mid-transfer.
+- **`scanner`:** the `Scanner` trait (`scan_image`, `scan_ice`), what
+  `plenka-roll` and the GUI scan with (`device::session` opens it);
+  `Esci` implements it.
+- **`hostbase`:** the Perfection V600, whose motor and calibration the
+  computer drives; from USB captures, as Epson's code for it is closed
+  (`docs/v600.md`; captures still needed: `docs/v600-captures.md`).
+  It ran on a scanner on 2026-12-16 (preview, frames with infrared,
+  through `plenka dev v600`); `plenka-roll`'s `v600.rs` opens it to the
+  other commands and the GUI (a holder of 12 color negatives scanned with
+  infrared from the GUI on 2026-12-17, and B&W 6x7 on the 120 holder, both at
+  2400 dpi; slides, 1600 and 6400 dpi not run on a scanner; reflective
+  captured, not written).
+  `firmware` (`plenka dev v600 --firmware`), `motor` (moves bounded
+  to the range captured, positions checked against `1E 86`), `sensor`
+  (windows, timing), `calibrate` (pure computations), `commands` (one
+  exchange each: settings, tables, moves, lamp, windows, reads),
+  `calibration` (mark, light, gains, offsets, white and dark, on the
+  scanner), `job` (a pass at
+  1600, 3200 or 6400 dpi (`Mode`), `FilmType` choosing the light; infrared put over the visible; the 400 dpi
+  preview), `image`. `plenka dev v600 --preview/--frame [--ice]`
+  (`device::V600Trial`) runs them on a scanner for the first session.
+  Tests: `simulator.rs`, a V600 that panics at an unsafe move;
+  `testdata/*.txt`, three captured command lists; the ignored
+  `captured_passes` replays the captured passes byte for byte
+  (`usbseq.py --replay target/v600-replay` first): run it after any
+  change there. The firmware is Epson's: never commit it, nor the captures.
+  `captures/usbseq.py` reads the captures.
+- **`plustek`:** the OpticFilm 135, 135i and 8200i (`docs/plustek.md`),
+  ported from optiscan135 (`src/optiscan135`, MIT, notice in `mod.rs`);
+  never run on a scanner. `Plustek<B: Bus>`: `prepare` (asks for the holder,
+  `Ask`), `eject`; `chip` (registers), `holder` (135), `holder_i` (135i),
+  `carriage` (8200i: never send it the 135's moves), `scan`, `levels`,
+  `shape`, `tables`, `image`. The last whole-holder pass is kept, frames cut
+  from it. Tests: `replay.rs` (recordings, `testdata/`), `simulator.rs`
+  (public with `mock`). `plenka-roll`'s `plustek.rs` opens it, reduces its
+  resolutions, and sends its requests as `Event::Ask` (the GUI shows them,
+  `ASKS`, and an Eject button); frames by `frames::windows`
+  (`Scanner::windows`).
+- **`esci2`:** ESC/I-2, ported for newer models. **The V850 does not
+  speak it** (it NAKs FS X/FS Y).

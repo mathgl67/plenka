@@ -11,6 +11,7 @@ homepage.workspace = true
 readme = "README.md"
 keywords = ["film", "negative", "scanning", "image-processing", "photography"]
 categories = ["multimedia::images", "graphics"]
+exclude = ["CLAUDE.md"]
 
 [features]
 # The slow filters on the graphics card, for the screen (plenka-gui).

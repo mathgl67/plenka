@@ -11,6 +11,7 @@ homepage.workspace = true
 readme = "README.md"
 keywords = ["scanner", "epson", "plustek", "usb", "driver"]
 categories = ["hardware-support", "multimedia::images"]
+exclude = ["CLAUDE.md"]
 
 [features]
 # transport::mock, the scripted transport, for the tests of other crates.
