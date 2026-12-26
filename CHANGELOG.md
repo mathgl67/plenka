@@ -53,6 +53,11 @@
 - On Linux, `install.sh` puts plenka in the menus with its icon, which the
   window lacked on Wayland.
 
+### Speed
+
+- Converting takes a tenth to a quarter less time, most on large sheets, with
+  `--dust` and with `--angle`; the files are the same to the last bit.
+
 ### Fixed
 
 - `plenka convert scan.tiff -o …` could replace a scan of the roll, or its

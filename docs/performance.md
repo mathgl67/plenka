@@ -544,31 +544,61 @@ Three planes of 24 Mpx (synthetic noise; same processor, AVX2; median of
 
 ## Step 9: vectors and memory reviewed, 2026-12-26 (byte-identical)
 
-In progress. `perf` on the Portra 135 roll and a 4x5 sheet, then the loops
-that weigh; medians against the binary before, 20 threads, AVX2, summed over
-the roll's 6 frames (the sheet: one). Same sha256 with AVX2 and scalar.
+`perf` on the Portra 135 roll and a 4x5 sheet (without their own settings),
+then the loops that weigh. Same sha256 with AVX2 and scalar. 20 threads,
+AVX2, old and new binaries in the order old, new, new, old, each run started
+once the processor had cooled: a laptop's times double when it is hot, so
+measures taken one after another mislead.
 
-| Stage | before | after |
+| `convert` | before | after | processor cycles |
+|---|---:|---:|---:|
+| 135 roll, defaults | 4.55 s | 4.0 s | -17% |
+| 135 roll, Step 1's heavy settings | 7.1 s | 6.4 s | -11% |
+| 135 roll, `--no-ice --dust --angle 1.5`, Adobe RGB, JPEG | 4.0 s | 3.35 s | -26% |
+| 4x5 sheet, defaults | 2.95 s | 2.35 s | -29% |
+| 4x5 sheet, `--dust --grain 0.5 --sharpen 0.3` | 4.8 s | 3.6 s | -29% |
+
+| Stage (summed over the 6 frames of the roll) | before | after |
 |---|---:|---:|
-| straighten, measuring (135) | 431 ms | 209 ms |
-| turn by 1.5°, export (135) | 154 ms | 85 ms |
-| planes read, measuring (135) | 209 ms | 87 ms |
-| write-dng (135) | 280 ms | 252 ms |
-| grain and color noise (135) | 1472 ms | 1111 ms |
-| grain (4x5) | 1025 ms | 656 ms |
-| `--dust` (4x5) | 1228 ms | 758 ms |
-| `convert --dust --grain 0.5 --sharpen 0.3` (4x5) | 5.6 s | 4.6 s |
+| planes read, measuring | 165 ms | 84 ms |
+| straighten, measuring | 273 ms | 140 ms |
+| turn by 1.5°, export | 150 ms | 87 ms |
+| grain and color noise, defaults | 681 ms | 448 ms |
+| sharpen | 89 ms | 64 ms |
+| deskew, 4x5 sheet | 1319 ms | 789 ms |
+| `--dust`, 4x5 sheet | 1043 ms | 717 ms |
+| grain, 4x5 sheet | 843 ms | 529 ms |
 
 - **Straightening, turn** (`bilinear.rs`): places once for the three planes;
   runs of neighbors read by whole vectors, no gather.
-- **Samples** (`samples.rs`): `f32::round` was a call for each sample.
-- **Guided filter:** a row at a time, in rings of `2r + 1` rows.
-- **Min, max:** no transposing; three steps a value down the columns.
+- **Samples** (`samples.rs`): `f32::round` was a call for each sample on the
+  baseline, which has no instruction for it.
+- **Guided filter:** a row at a time, in rings of `2r + 1` rows that stay in
+  the cache, where each of its six means crossed the whole picture; sums in
+  registers.
+- **Min, max:** no transposing; three steps a value down the columns
+  whatever the radius.
+- **Deskew's line search:** the table by steps, then by bands: what a line
+  asks lies together; 16 places worked out at once.
+- **Box means:** four rows' running sums at once, each addition waiting only
+  for its own row's: a fifth faster on one core, a few percent on 20 threads.
+- **`--dust`:** the specks found one after another, judged in parallel.
 
-Left to do: the deskew's line search (a third of the processor time on the
-sheet), `box_row` by groups of rows (the infrared detection), the pixel
-loops outside `versions!`, `lto` and `codegen-units`.
+Tried and dropped: `lto = "fat"` with one codegen unit (at most 1%, within the
+noise, for a build three times as long); the blur down the columns with its
+sums in registers (20.7 against 20.9 ms).
 
-Seen, not done: a roll takes 3.3 million page faults, 7 s of the kernel's
-time over all threads. With `GLIBC_TUNABLES=glibc.malloc.hugetlb=1` (large
-pages), before these changes: 143,000 faults, `convert` 4.7 → 4.3 s.
+Left as they are:
+
+- `powf`, `log10f`, `expf`, `cbrtf` (about a tenth of the time): any faster
+  version changes the last bits (Step 6).
+- Deflate (about 15% of the defaults, zlib-rs has its own vectors), the
+  infrared detection on many threads (the memory's pace), the deblur.
+- The other loops on single pixels (`color::transform`, `into_gamut`, the
+  gains): each under 1%.
+- AVX-512 and NEON: not measured, no such machine here.
+
+Seen, not done: before these changes a roll took 3.3 million page faults, 7 s
+of the kernel's time over all threads. With
+`GLIBC_TUNABLES=glibc.malloc.hugetlb=1` (large pages): 143,000 faults,
+`convert` 4.7 → 4.3 s.

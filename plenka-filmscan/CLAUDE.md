@@ -39,6 +39,8 @@ repository's `CLAUDE.md`.
   the screen: no `f32::round` in a loop (a call on SSE2).
 - **`filter`:** `guided_until` works a row at a time (`guided_rows`); its
   values do not depend on how the rows are shared between threads.
+- **Measuring a kernel:** `speed.rs` (`kernel_speed`), on one thread too; a
+  hot laptop runs at half its speed: old and new in turn, from a cool one.
 - **`perspective`:** `--perspective V,H[,F]` and `--stretch`: a camera's
   rotation (`K R K⁻¹`), then the angle, then the stretch, in one resampling
   (`Warp`, `cut`: Catmull-Rom held to its 4 neighbors, by squares of 64 px).
