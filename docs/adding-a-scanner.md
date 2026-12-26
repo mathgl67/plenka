@@ -68,4 +68,4 @@ Look the PID up in Epson Scan 2's model files
    captures had not goes back into `docs/<model>.md`.
 5. **Opened to the rest:** a `Scanner` (`plenka-roll/src/v600.rs`), its
    checks before anything moves, the `MODELS` entry, the user guide's
-   table of models (`book/*/src/introduction.md`).
+   table of models (`book/*/src/scanners.md`).

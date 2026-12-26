@@ -36,8 +36,9 @@ positif](conversion.md).
 
 `plenka convert -h` donne les options courantes, `--help` toutes.
 
-Chaque option ci-dessous est aussi un réglage de l'interface et une clé de
-[`plenka.toml`](settings-file.md) (sans son `--`).
+Les options ci-dessous sont aussi des réglages de l'interface et des clés de
+[`plenka.toml`](settings-file.md) (sans leur `--`), sauf `--no-ice`,
+`--contact`, `--roll` et `--settings`, qui valent pour une seule fois.
 
 ### Ton
 

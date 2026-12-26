@@ -35,8 +35,9 @@ positive](conversion.md).
 
 `plenka convert -h` lists the everyday options, `--help` all of them.
 
-Every option below is also a setting of the interface and a key of
-[`plenka.toml`](settings-file.md) (without its `--`).
+The options below are also settings of the interface and keys of
+[`plenka.toml`](settings-file.md) (without their `--`), except `--no-ice`,
+`--contact`, `--roll` and `--settings`, which are for one run.
 
 ### Tone
 

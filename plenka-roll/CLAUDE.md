@@ -109,7 +109,7 @@ a library (the GUI is to use it too).
   `reduce_with`) and sharpening on each part with what it reads around
   (`grain::reach`, `sharpen::reach`), exactly the whole render's pixels
   (`a_part_renders_as_the_whole_frame_does`): the guided filter's box means
-  sum each window (`filter::window_rows`), so that a value does not depend
+  sum each window (`filter::window_row`), so that a value does not depend
   on where the part starts.
   `Known` (`Measured::known`: lean, borders, focus) is given back to
   `load_frame`/`load_proxy`/`measure_with_proxy` so that a later load does

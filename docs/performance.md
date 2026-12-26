@@ -139,7 +139,7 @@ whole frame (`grain::profile_of`, kept). `a_part_renders_as_the_whole_frame_does
 checks each part against the whole render, turned and mirrored.
 
 For that the guided filter's box means (the grain and color noise
-reduction) sum each window (`filter::window_rows`) instead of running
+reduction) sum each window (`filter::window_row`) instead of running
 sums, whose rounding depends on where a row starts: a one-time change of
 the grain and color noise reduction's last bit (at most 1/65535 on a
 16-bit TIFF, a few pixels of a frame; 8-bit outputs unchanged on the
