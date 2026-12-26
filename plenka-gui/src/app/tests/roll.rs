@@ -240,6 +240,38 @@ fn a_cover_is_not_written_through_a_link() {
     assert_eq!(std::fs::read_to_string(&victim).unwrap(), "kept");
 }
 
+/// The settings that cannot be written: told once, kept, and written with
+/// the next change that can be.
+#[test]
+fn a_save_that_fails_loses_nothing() {
+    let d = synthetic_roll("save-fails", 1);
+    let mut h = harness(d.clone(), false);
+    h.state_mut().saving.autosave_delay = Duration::ZERO;
+    settle(&mut h);
+    // A folder where the file goes.
+    let file = d.join(FILE_NAME);
+    let _ = std::fs::remove_file(&file);
+    std::fs::create_dir(&file).unwrap();
+    std::fs::write(file.join("x"), "").unwrap();
+    let contrast = |h: &mut Harness<'_, App>, v: f64| {
+        h.state_mut().set(None, "contrast", Some(toml::Value::Float(v)));
+        h.state_mut().changed(None);
+        h.run_steps(3);
+        settle(h);
+    };
+    contrast(&mut h, 0.3);
+    let told = |h: &Harness<'_, App>| h.state().log.iter().filter(|l| l.contains(FILE_NAME) && !l.starts_with("saved")).count();
+    let once = told(&h);
+    assert!(once >= 1 && h.state().saving.failed.is_some(), "{:?}", h.state().log);
+    h.run_steps(5);
+    assert_eq!(told(&h), once, "not at every repaint");
+    assert!(h.state().settings.roll.contains_key("contrast"));
+    std::fs::remove_dir_all(&file).unwrap();
+    contrast(&mut h, 0.4);
+    assert!(h.state().saving.failed.is_none());
+    assert!(std::fs::read_to_string(&file).unwrap().contains("contrast = 0.4"));
+}
+
 /// The roll without a frame left has nothing to render: no work under way
 /// for ever. The crop's guide chosen stays when the frames change.
 #[test]

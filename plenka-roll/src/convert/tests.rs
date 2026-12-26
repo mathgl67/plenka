@@ -780,6 +780,117 @@ fn the_stage_cache_renders_what_a_render_does() {
     }
 }
 
+/// Every setting of the render does something, in color and in B&W where it
+/// acts there, and a cache that holds the render without it gives, with it,
+/// what a render alone gives.
+#[test]
+fn every_setting_acts_and_the_cache_knows_it() {
+    use super::render::{render_cached, StageCache};
+    let d = tmp_dir("every-setting");
+    let (w, h) = (300, 200);
+    // What a setting needs to act, it, and whether it does in B&W.
+    let settings: [(&[&str], &[&str], bool); 36] = [
+        (&[], &["--film-gamma", "0.8"], true),
+        (&[], &["--black-clip", "5"], true),
+        (&[], &["--white-clip", "5"], true),
+        (&[], &["--black-point", "0.3,0.3,0.3"], true),
+        (&[], &["--white-point", "0.9,0.9,0.9"], true),
+        (&[], &["--exposure", "0.7"], true),
+        (&["--exposure", "1"], &["--shoulder", "0.3"], true),
+        (&["--exposure", "1", "--balance", "1,0,-1"], &["--preserve-hue", "1"], false),
+        (&[], &["--balance", "0.5,0,-0.5"], false),
+        (&[], &["--neutral-mids", "0"], false),
+        (&[], &["--restore", "1"], false),
+        (&[], &["--black", "0.01,0.01,0.01"], false),
+        (&[], &["--deblur", "8"], true),
+        (&[], &["--local", "1"], true),
+        (&[], &["--clarity", "1"], true),
+        (&[], &["--contrast", "0.4"], true),
+        (&[], &["--curve", "0.5:0.7"], true),
+        (&["--balance", "0.5,0,-0.5"], &["--saturation", "0.5"], false),
+        (&["--balance", "0.5,0,-0.5"], &["--vibrance", "0.5"], false),
+        (&["--balance", "0.5,0,-0.5"], &["--color-space", "adobe-rgb"], false),
+        (&["--balance", "0.5,0,-0.5"], &["--color-space", "prophoto"], false),
+        (&[], &["--vignette", "-1"], true),
+        (&["--vignette", "-1"], &["--vignette-size", "0.9"], true),
+        (&[], &["--zone", "circle:1.5,1,0.8,0.8;exposure=-1"], true),
+        (&[], &["--zone", "circle:1.5,1,0.8,0.8;grain=1"], true),
+        (&[], &["--grain", "1"], true),
+        (&[], &["--color-noise", "0"], false),
+        (&[], &["--sharpen", "1.5"], true),
+        (&["--sharpen", "1.5"], &["--sharpen-radius", "25"], true),
+        (&["--sharpen", "1.5"], &["--sharpen-threshold", "0.05"], true),
+        (&[], &["--dust"], true),
+        (&["--dust"], &["--dust-size", "0.03"], true),
+        (&["--dust"], &["--dust-strength", "500"], true),
+        (&["--dust"], &["--dust-uniformity", "100000"], true),
+        (&[], &["--mirror"], true),
+        (&[], &["--local", "0"], true),
+    ];
+    for (name, channels) in [("color", 3), ("gray", 1)] {
+        let path = d.join(format!("{name}.tiff"));
+        // Texture, noise of each channel's own, and specks of dust.
+        let speck = |x: u32, y: u32| [(60, 50), (150, 100), (230, 150)].iter().any(|&(a, b)| (a..a + 5).contains(&x) && (b..b + 5).contains(&y));
+        let scan = |x: u32, y: u32, c: usize| {
+            let noise = ((x * (7 + 4 * c as u32) + y * (13 + 2 * c as u32)) % 17) as f32 * 0.003;
+            if speck(x, y) { 0.0005 } else { negative(x, y, c, w, noise) }
+        };
+        save(&image16(w, h, channels, scan), &path);
+        let f = RollFrame { input: path, ir: None, outputs: Vec::new(), mask: None, args: None };
+        let mut idle = Vec::new();
+        for (needs, more, _) in settings.iter().filter(|s| channels == 3 || s.2) {
+            let mut cache = StageCache::new(1 << 30);
+            let mut done = |flags: &[&str]| {
+                // A point has one density in B&W.
+                let flags: Vec<&str> = flags.iter().map(|v| if channels == 1 { v.strip_suffix(",0.3,0.3").or(v.strip_suffix(",0.9,0.9")).unwrap_or(v) } else { v }).collect();
+                let a = args(&flags);
+                let m = measure_frame(&f, &a, &Stderr).unwrap();
+                let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
+                let load = || load_frame(&f, &a, None, Some(&m.known()), roll.picture(&m), &Stderr).unwrap();
+                let how = Rendering { an: roll.of_frame(0), rotation: 0, need: Need::DISPLAY, a: &a, number: 1 };
+                let direct = render(load(), &how, &Stderr).unwrap().planes;
+                let cached = render_cached(load(), (&mut cache, 7), &how, &Stderr).unwrap().planes;
+                assert!(direct == cached, "{name} {flags:?}: the cache's");
+                direct
+            };
+            let without = done(needs);
+            let with = done(&[*needs, *more].concat());
+            if without == with {
+                idle.push(more);
+            }
+        }
+        assert!(idle.is_empty(), "{name}: {idle:?} do nothing");
+    }
+}
+
+/// An export stopped between two frames: the first is there, whole, and
+/// nothing of the second.
+#[test]
+fn an_export_cancelled_between_two_frames() {
+    struct StopOnceThere(std::path::PathBuf);
+    impl Report for StopOnceThere {
+        fn event(&self, _: Event<'_>) {}
+        fn cancelled(&self) -> bool {
+            self.0.exists()
+        }
+    }
+    let d = tmp_dir("cancelled-between");
+    let out = d.join("tiff");
+    std::fs::create_dir(&out).unwrap();
+    let frames: Vec<RollFrame> = (1..=2)
+        .map(|n| {
+            let input = d.join(format!("0{n}.tiff"));
+            save(&image16(120, 80, 3, |x, y, c| negative(x, y, c, 120, 0.0)), &input);
+            RollFrame { input, ir: None, outputs: Output::of_args(&out.join(format!("r-0{n}.tiff")), &args(&[])), mask: None, args: None }
+        })
+        .collect();
+    let e = convert_roll(&frames, &args(&[]), &StopOnceThere(out.join("r-01.tiff"))).unwrap_err();
+    assert!(e.downcast_ref::<crate::progress::Cancelled>().is_some(), "{e}");
+    let left: Vec<_> = std::fs::read_dir(&out).unwrap().map(|f| f.unwrap().file_name()).collect();
+    assert_eq!(left, ["r-01.tiff"]);
+    assert_eq!(tiff::read(&out.join("r-01.tiff")).unwrap().width, 120);
+}
+
 /// `--vignette` darkens the positive's corners and leaves its center, in
 /// color and B&W, whatever else is set; a DNG has none.
 #[test]

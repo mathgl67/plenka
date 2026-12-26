@@ -433,32 +433,49 @@ impl<'a> Steps<'a> {
     }
 
     /// The keys of the steps, for the frame's `source`: a setting that a step
-    /// comes to read goes in its key.
+    /// comes to read goes in its key. Every setting is named, so that a new
+    /// one does not compile until it has its place.
+    #[rustfmt::skip]
     fn keys(&self, source: u64) -> [u64; 4] {
-        let a = self.a;
-        let deblurred = key_of(&[&source, &self.w, &self.h, &self.dpi, &self.channels, &a.deblur]);
-        let local = key_of(&[&deblurred, self.an, &self.tone, &self.black, &a.local, &a.clarity]);
+        let ConvertArgs {
+            deblur, local, clarity, color_space, contrast, vibrance, preserve_hue, vignette, vignette_size, dust_args, grain, color_noise,
+            // Worked out in `new`: the tone, the black, the masks, the dust,
+            // the curve and the saturation are in the keys by their fields.
+            shoulder: _, balance: _, black: _, zone: _, dust: _, film: _, curve: _, saturation: _,
+            // In the analysis, which is in a key.
+            base: _, film_gamma: _, black_clip: _, white_clip: _, black_point: _, white_point: _, exposure: _, neutral_mids: _, restore: _, adapt: _, per_frame: _,
+            // In the frame loaded: its source, and its size.
+            crop: _, picture: _, ratio: _, angle: _, perspective: _, stretch: _, deskew: _, frame_size: _, ice_width: _, ice_threshold: _, retouch: _,
+            // After the last step kept.
+            sharpen: _, sharpen_radius: _, sharpen_threshold: _, mirror: _, rotate: _,
+            // Of the files, not of the picture.
+            output_depth: _, compression: _, format: _, resize: _, extra: _, border: _, border_on: _, name: _, export: _, signature: _, signature_on: _, jpeg_quality: _,
+            contact: _, contact_sheet: _, roll: _, settings: _, contact_row: _, contact_turn: _, contact_orientation: _, dust_warn: _, dust_warn_specks: _,
+        } = self.a;
+        let crate::settings::DustArgs { dust_size, dust_strength, dust_uniformity } = dust_args;
+        let deblurred = key_of(&[&source, &self.w, &self.h, &self.dpi, &self.channels, deblur]);
+        let scene = key_of(&[&deblurred, self.an, &self.tone, &self.black, local, clarity]);
         let encoded = key_of(&[
-            &local,
-            &a.color_space,
-            &a.contrast,
+            &scene,
+            color_space,
+            contrast,
             &self.saturation,
-            &a.vibrance,
-            &a.preserve_hue,
+            vibrance,
+            preserve_hue,
             &self.curve,
-            &a.vignette,
-            &a.vignette_size,
+            vignette,
+            vignette_size,
             &self.zones.iter().map(|m| &m.zone).collect::<Vec<_>>(),
             &(!self.zones.is_empty()).then_some(self.place),
             &self.dust,
-            &a.dust_args.dust_size,
-            &a.dust_args.dust_strength,
-            &a.dust_args.dust_uniformity,
+            dust_size,
+            dust_strength,
+            dust_uniformity,
         ]);
         // The masks' sharpening is after the last step kept.
         let grains: Vec<(Zone, f32)> = self.details.iter().filter(|m| m.zone.grain != 0.0).map(|m| (m.zone.area(), m.zone.amount * m.zone.grain)).collect();
-        let grained = key_of(&[&encoded, &a.grain, &a.color_noise, &grains, &(!grains.is_empty()).then_some(self.place)]);
-        [deblurred, local, encoded, grained]
+        let grained = key_of(&[&encoded, grain, color_noise, &grains, &(!grains.is_empty()).then_some(self.place)]);
+        [deblurred, scene, encoded, grained]
     }
 
     /// The weights of the masks that follow the edges, from the scan's

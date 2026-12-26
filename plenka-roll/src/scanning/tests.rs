@@ -581,7 +581,9 @@ fn a_cancelled_batch_keeps_its_scans() {
     assert!(s.into_inner().finished(), "the script is played to its end");
     // Frame 1 is kept, frame 2 not written, nothing converted.
     assert_eq!(scanned_frames(&prefix).iter().map(|f| f.0).collect::<Vec<_>>(), [1]);
-    assert!(!d.join("roll-01-positive.tiff").exists());
+    let mut left: Vec<_> = std::fs::read_dir(&*d).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    left.sort();
+    assert_eq!(left, ["roll-01.tiff", "roll-preview-frames.tiff", "roll-preview.tiff"]);
 }
 
 /// Two frames of a batch, in `d`.
