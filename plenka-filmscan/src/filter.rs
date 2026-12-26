@@ -119,14 +119,34 @@ pub(crate) fn minmax2d(data: Vec<f32>, w: usize, h: usize, r: usize, max: bool) 
     out
 }
 
+/// Rows whose running sums are taken together: each addition waits for the
+/// one before it in its row, not for the other rows'.
+const SUMMED: usize = 4;
+
 versions! {
-    /// The box means of radius `r` along `row`, from its running sums
-    /// (f64, in `prefix`): the edges' windows cut, the inside's whole.
-    fn box_row(row: &mut [f32], r: usize, prefix: &mut [f64]) {
-        let w = row.len();
-        for i in 0..w {
-            prefix[i + 1] = prefix[i] + row[i] as f64;
+    /// The running sums (f64) of [`SUMMED`] rows of `w` values, `w + 1` for
+    /// each in `prefix`.
+    fn sums(prefix: &mut [f64], rows: &[f32], w: usize) {
+        let mut p: [&mut [f64]; SUMMED] = { let mut it = prefix.chunks_exact_mut(w + 1); std::array::from_fn(|_| it.next().expect("a row's sums")) };
+        let v: [&[f32]; SUMMED] = std::array::from_fn(|l| &rows[l * w..(l + 1) * w]);
+        let mut acc = [0f64; SUMMED];
+        for p in &mut p {
+            p[0] = 0.0;
         }
+        for i in 0..w {
+            for l in 0..SUMMED {
+                acc[l] += v[l][i] as f64;
+                p[l][i + 1] = acc[l];
+            }
+        }
+    }
+}
+
+versions! {
+    /// The box means of radius `r` along a row whose running sums are
+    /// `prefix`: the edges' windows cut, the inside's whole.
+    fn box_row(row: &mut [f32], r: usize, prefix: &[f64]) {
+        let w = row.len();
         let edge = |i: usize| -> f32 {
             let (a, b) = (i.saturating_sub(r), (i + r + 1).min(w));
             ((prefix[b] - prefix[a]) / (b - a) as f64) as f32
@@ -148,7 +168,17 @@ versions! {
 
 fn box_rows(data: &mut [f32], w: usize, r: usize) {
     let level = simd::level();
-    par_rows(data, w, || vec![0f64; w + 1], |prefix, row| box_row(level, row, r, prefix));
+    par_rows(data, w * SUMMED, || vec![0f64; (w + 1) * SUMMED], |prefix, rows| {
+        if rows.len() == w * SUMMED {
+            sums(level, prefix, rows, w);
+        } else {
+            for (row, p) in rows.chunks(w).zip(prefix.chunks_mut(w + 1)) {
+                p[0] = 0.0;
+                (0..w).for_each(|i| p[i + 1] = p[i] + row[i] as f64);
+            }
+        }
+        rows.chunks_mut(w).zip(prefix.chunks(w + 1)).for_each(|(row, p)| box_row(level, row, r, p));
+    });
 }
 
 /// Columns of a box mean taken at a time: the rows read are long enough for
