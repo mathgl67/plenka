@@ -16,7 +16,7 @@ plenka convert roll1/03.tiff -o frame3.jpg
   default), each into its folder of the roll: `roll1/tiff/`… `--export`
   names the recipes instead; with `-o` too, their folders go there.
 - With `-o` and no `--export`, the positives are written as the options
-  say (`--format`, `--resize`, `--extra`…): with several scans `-o` is an
+  say (`--format`, `--resize`, `--extra`…): with several scans `-o` is a
   directory (created if missing), with one a file name, `.tiff`, `.jpg` or
   `.dng` (`-o photo.jpg` picks JPEG), or a directory ending with `/`.
   Without `-o`, or with `--export`, these options are refused: the recipes
@@ -118,7 +118,9 @@ Every option below is also a setting of the interface and a key of
 | `--name <template>` | `{number}-{frame}` | the positives' names in the output folder (see [Names](exporting.md#names)) |
 | `--export <recipe>` | the roll's, else the default ones | export by this [recipe](exporting.md#recipes), into its folder; repeat it for several |
 | `--signature <name>` | none | lay this [signature](exporting.md#signatures-and-watermarks) over the positives written by `-o`; with recipes, by those that take the signature, in place of the roll's; `none`: not signed |
+| `--signature-on <recipe>` | all | sign the files of this recipe only; repeat for several |
 | `--border <border>` | none | put this [border](exporting.md#borders) around the positives, as `--signature`: a name of yours, `5`, `width=5,color=black,line=0.3…`, or `none`; `--resize` is then the size with the border (not for DNG) |
+| `--border-on <recipe>` | all | put the border on the files of this recipe only; repeat for several |
 
 With `-o` and no `--export` only:
 

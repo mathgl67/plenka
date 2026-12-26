@@ -605,9 +605,9 @@ pub struct ConvertArgs {
     pub contact: Option<PathBuf>,
     /// Also write a contact sheet of the roll (PDF)
     ///
-    /// Also write the contact sheet as <roll>-contact.pdf next to the
-    /// positives, <roll> being the scans' folder (a setting for plenka.toml;
-    /// --contact names the file instead)
+    /// Also write the contact sheet as <number>-contact.pdf in the roll's
+    /// folder, or next to the positives of -o; <number>: the roll's in
+    /// roll.toml, else its folder's name (--contact names the file instead)
     #[arg(long, help_heading = "Contact sheet")]
     pub contact_sheet: bool,
     /// Roll information for the contact sheet (camera, film, development,

@@ -10,7 +10,7 @@ plusieurs à la fois : des TIFF pleine taille dans `tiff/` et des JPEG de
 
 L'onglet **Export** du panneau latéral règle l'export du rouleau ; il est
 enregistré dans `plenka.toml` avec les autres réglages. Ses sections :
-**Positifs** (les noms et les recettes), **Signature et bordure**, **Planche contact**, **Fichiers**, **Vues** (le
+**Positifs** (les noms et les recettes), **Signature et bordure**, **Planche contact**, **Vues** (le
 rouleau entier ou la sélection), et **Fichiers** (où ils vont), puis le
 bouton de l'export. <kbd>Ctrl</kbd>+<kbd>E</kbd> montre l'onglet ; pressé à
 nouveau, il fait ce que dit ce bouton.

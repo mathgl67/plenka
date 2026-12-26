@@ -122,7 +122,7 @@ apply to (color, B&W, scans with an infrared pass).
 | **Essentials** | Exposure (auto or stops), Contrast, Black point and White point (negatives: auto, or set; see [the pipette](tone.md#black-and-white-points-the-pipette)), Saturation, Balance (R, G, B in stops) |
 | **Tone** | Curve (see [the curve](tone.md#the-curve)), Local tone, Clarity, Vignette and Vignette size (see [the vignette](tone.md#darker-corners-the-vignette)), Shoulder, Keep hue (color) |
 | **Color** | Vibrance, Faded colors |
-| **Geometry** | Rotate, Mirror, Crop, Straighten, Frame size |
+| **Geometry** | Rotate, Mirror, Angle, Crop, Ratio, Straighten, Film, Frame size |
 | **Sharpness** | Deblur, Sharpen, Grain, Color noise |
 | **Cleaning** | Dust specks (B&W, and color without infrared) |
 | **Advanced** | Film gamma, Neutral mids, Black clip %, White clip %, Adapt frames, Each frame alone, Sharpen µm, Sharpen threshold, Infrared mm, Infrared threshold, the dust details, the dusty-frame thresholds, Black level, Film base |

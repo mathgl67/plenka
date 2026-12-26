@@ -119,7 +119,9 @@ Chaque option ci-dessous est aussi un réglage de l'interface et une clé de
 | `--name <modèle>` | `{number}-{frame}` | le nom des positifs dans le dossier de sortie (voir [Noms](exporting.md#noms)) |
 | `--export <recette>` | celles du rouleau, sinon celles par défaut | exporter par cette [recette](exporting.md#recettes), dans son dossier ; à répéter pour plusieurs |
 | `--signature <nom>` | aucune | poser cette [signature](exporting.md#signatures-et-filigranes) sur les positifs qu'écrit `-o` ; avec des recettes, par celles qui prennent la signature, à la place de celle du rouleau ; `none` : non signés |
+| `--signature-on <recette>` | toutes | ne signer que les fichiers de cette recette ; à répéter pour plusieurs |
 | `--border <bordure>` | aucune | mettre cette [bordure](exporting.md#bordures) autour des positifs, comme `--signature` : le nom d'une des vôtres, `5`, `width=5,color=black,line=0.3…`, ou `none` ; `--resize` donne alors la taille bordure comprise (pas en DNG) |
+| `--border-on <recette>` | toutes | ne mettre la bordure que sur les fichiers de cette recette ; à répéter pour plusieurs |
 
 Avec `-o` et sans `--export` seulement :
 

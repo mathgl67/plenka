@@ -39,7 +39,8 @@ De la plus faible à la plus forte :
 
 ## Les réglages propres d'une vue
 
-Une vue peut régler son rendu : `exposure`, `shoulder`, `preserve-hue`,
+Une vue peut régler son rendu : `exposure`, `black-point`,
+`white-point`, `shoulder`, `curve`, `preserve-hue`,
 `balance`, `contrast`, `saturation`, `vibrance`, `local`, `clarity`,
 `vignette`, `vignette-size`, `zone` (ses [masques](masks.md)),
 `retouch` (ses [retouches](retouch.md)),

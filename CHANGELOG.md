@@ -39,6 +39,10 @@
 
 - On black and white, the ring (G) is in tone: exposure and contrast. Its
   color variants, which changed nothing there, are no longer offered.
+- The online guide has the version published, the earlier ones from 0.4.0 on and
+  the one to come: chosen at the top of each page.
+- The downloads contain the licenses of what plenka is built with
+  (`THIRD-PARTY.txt`) and this changelog.
 - On Linux, `install.sh` puts plenka in the menus with its icon, which the
   window lacked on Wayland.
 

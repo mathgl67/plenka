@@ -15,7 +15,7 @@ touches à cette place, sans <kbd>Maj</kbd> en AZERTY aussi.
 |---|---|
 | <kbd>Ctrl</kbd>+<kbd>O</kbd> | ouvrir un rouleau |
 | <kbd>Ctrl</kbd>+<kbd>S</kbd> | enregistrer maintenant ; les réglages le sont aussi tout seuls, après chaque changement |
-| <kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>Z</kbd> | annuler, rétablir |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>Z</kbd> (ou <kbd>Ctrl</kbd>+<kbd>Y</kbd>) | annuler, rétablir |
 | <kbd>Ctrl</kbd>+<kbd>1</kbd>, <kbd>2</kbd>, <kbd>3</kbd> | l'onglet Réglages, Informations, Export, même en cours de saisie ; Informations est prêt à la saisie dans son premier champ |
 | <kbd>Ctrl</kbd>+<kbd>E</kbd> | l'onglet Export ; pressé à nouveau, exporter |
 | <kbd>Ctrl</kbd>+<kbd>L</kbd> | la table lumineuse, depuis n'importe quel écran, même en cours de saisie |

@@ -38,7 +38,8 @@ From the weakest to the strongest:
 
 ## A frame's own settings
 
-A frame may set how it is rendered: `exposure`, `shoulder`, `preserve-hue`,
+A frame may set how it is rendered: `exposure`, `black-point`,
+`white-point`, `shoulder`, `curve`, `preserve-hue`,
 `balance`, `contrast`, `saturation`, `vibrance`, `local`, `clarity`,
 `vignette`, `vignette-size`, `zone` (its [masks](masks.md)),
 `retouch` (its [strokes](retouch.md)),

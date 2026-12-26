@@ -14,7 +14,9 @@ To try what comes next, the
 [nightly](https://github.com/mathgl67/plenka/releases/tag/nightly) has the
 same archives built from the main branch, less tested. `plenka --version`,
 or the interface's **?** menu, shows the version and the nightly's commit:
-give it when you report a problem.
+give it when you report a problem. The
+[changelog](https://github.com/mathgl67/plenka/blob/main/CHANGELOG.md) says
+what each version changes.
 
 To build them from the sources instead (Rust 1.96 or later), install
 them from crates.io:
@@ -44,6 +46,9 @@ sources), then unplug and plug the scanner again:
 sudo cp udev/60-plenka.rules /etc/udev/rules.d/
 sudo udevadm control --reload
 ```
+
+After `cargo install`, which leaves it out, take it from
+[the sources](https://raw.githubusercontent.com/mathgl67/plenka/main/udev/60-plenka.rules) first.
 
 To have plenka in the menus of your desktop, with its icon (on Wayland the
 window has none otherwise), run once:
