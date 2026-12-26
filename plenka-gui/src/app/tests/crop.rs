@@ -4,6 +4,7 @@
 //! The picture in its scan: cropped, held to a ratio, turned.
 
 use super::*;
+use crate::app::views::Tool;
 
 #[test]
 fn a_frame_mirrored_and_cropped_on_its_own() {
@@ -126,7 +127,7 @@ fn cropped_to_a_ratio_on_the_negative_and_the_positive() {
     h.key_press(egui::Key::C);
     settle(&mut h);
     h.run_steps(2);
-    assert!(h.state().view.cropping);
+    assert!(h.state().view.has(Tool::Crop));
     assert!(h.state().view.detail.as_ref().is_some_and(|d| d.whole), "the whole frame");
     let r = h.state().view.crop.on_screen.expect("drawn on the positive");
     drag(&mut h, r.right_bottom() - egui::vec2(1.0, 1.0), r.right_bottom() + egui::vec2(10.0, 10.0));
@@ -143,7 +144,7 @@ fn cropped_to_a_ratio_on_the_negative_and_the_positive() {
     // Escape: cropping done, the frame view still open.
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
-    assert!(!h.state().view.cropping && h.state().view.open);
+    assert!(!h.state().view.has(Tool::Crop) && h.state().view.open);
     settle(&mut h);
 }
 
@@ -356,7 +357,7 @@ fn a_perspective_put_right_by_lines() {
     // Escape: the lines, then the crop, put down.
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
-    assert!(!h.state().view.crop.lines && h.state().view.cropping);
+    assert!(!h.state().view.crop.lines && h.state().view.has(Tool::Crop));
     // The slider, then all of it taken back.
     h.get_all(By::new().role(Role::Slider).label("Vertical")).next().unwrap().set_value_accesskit(6.0);
     h.run_steps(2);
@@ -419,7 +420,7 @@ fn cropping_asked_before_anything_is_drawn() {
     h.run_steps(1);
     h.key_press(egui::Key::C);
     h.run_steps(1);
-    assert!(h.state().view.open && h.state().view.cropping && h.state().view.detail.is_none());
+    assert!(h.state().view.open && h.state().view.has(Tool::Crop) && h.state().view.detail.is_none());
     wait(&mut h, "the whole scan for the crop", |a| a.view.detail.as_ref().is_some_and(|d| d.whole && d.index == 0));
     settle(&mut h);
 }

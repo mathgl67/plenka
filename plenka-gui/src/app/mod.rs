@@ -54,6 +54,7 @@ use crate::keymap::{self, Act};
 use crate::scan::ScanScreen;
 use crate::work::{self, Which};
 use crate::widgets;
+use views::Tool;
 use eframe::egui;
 use plenka_roll::convert::{Dirt, Measured, Proxy, RollFrame};
 use plenka_roll::curves::CurvePresets;
@@ -155,7 +156,7 @@ pub struct App {
     /// The user's export recipes, signatures and borders.
     library: Library,
     /// The recipes' window.
-    recipes_window: recipes::RecipesWindow,
+    reciping: recipes::Reciping,
     /// The signatures' window and their preview.
     signing: signature::Signing,
     /// The borders' window.
@@ -216,7 +217,7 @@ pub struct App {
     lang: Option<i18n::Lang>,
     /// Light, dark, or the system's.
     theme: egui::ThemePreference,
-    /// The histogram hidden (H), kept between runs.
+    /// The histogram hidden (F8), kept between runs.
     hide_histogram: bool,
     /// The filmstrip under the frame view hidden (F6), kept between runs.
     hide_filmstrip: bool,
@@ -241,7 +242,7 @@ pub struct App {
     perf_stats_off: bool,
     /// The graphics card not used for the screen (kept between runs).
     gpu_off: bool,
-    /// What the pictures are seen on (J; kept between runs).
+    /// What the pictures are seen on (F9; kept between runs).
     backdrop: views::Backdrop,
 }
 
@@ -258,10 +259,10 @@ impl App {
         let mut app = App {
             library: Library { recipes, signatures, borders },
             signing: signature::Signing::new(signatures_path),
-            bordering: borders::Bordering { path: borders_path, ..Default::default() },
+            bordering: borders::Bordering::new(borders_path),
             curves,
             curves_path,
-            recipes_window: recipes::RecipesWindow { path: recipes_path, open: false, shown: 0, error: None, typing: None, fresh: Vec::new(), gone: None },
+            reciping: recipes::Reciping { window: library::Window::new(recipes_path), ..Default::default() },
             dir: None,
             path_input: String::new(),
             recent: kept.recent,
@@ -910,7 +911,7 @@ struct Remembered {
     /// The interface's language, if chosen.
     lang: Option<i18n::Lang>,
     theme: egui::ThemePreference,
-    /// The histogram hidden (H).
+    /// The histogram hidden (F8).
     hide_histogram: bool,
     /// The filmstrip hidden (F6).
     hide_filmstrip: bool,
@@ -1029,7 +1030,7 @@ impl eframe::App for App {
                 ui.add_space(look::GAP);
                 // Cropping: its panel, in the Negative view over the settings.
                 let (cropping, negative) = match self.selected.filter(|&i| self.view.open && self.resolved.is_ok() && i < self.frames.len()) {
-                    Some(_) => (self.view.cropping && !self.view.look.scan, self.view.look.scan),
+                    Some(_) => (self.view.has(Tool::Crop) && !self.view.look.scan, self.view.look.scan),
                     None => (false, false),
                 };
                 if self.tab == Tab::Settings && self.resolved.is_ok() && !self.masking() && !self.retouching() && !cropping {

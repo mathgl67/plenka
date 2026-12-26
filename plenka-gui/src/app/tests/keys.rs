@@ -4,6 +4,7 @@
 //! The keys of the roll screen.
 
 use super::*;
+use crate::app::views::Tool;
 
 /// 2 and Page Up, Page Down: the active setting moved, the roll's then
 /// the frame's (V); Left, Right through the frames, Enter and Escape; Up and
@@ -268,9 +269,9 @@ fn more_keys_of_the_roll_screen() {
     press(&mut h, egui::Modifiers::NONE, egui::Key::ArrowRight);
     assert_eq!((h.state().selected, h.ctx.egui_wants_keyboard_input()), (frame, true));
     press(&mut h, egui::Modifiers::NONE, egui::Key::C);
-    assert!(h.state().view.cropping && h.ctx.egui_wants_keyboard_input());
+    assert!(h.state().view.has(Tool::Crop) && h.ctx.egui_wants_keyboard_input());
     press(&mut h, egui::Modifiers::NONE, egui::Key::C);
-    assert!(!h.state().view.cropping);
+    assert!(!h.state().view.has(Tool::Crop));
     press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
     assert!(!h.ctx.egui_wants_keyboard_input() && h.state().view.open);
     let strip = h.state().hide_filmstrip;
@@ -289,14 +290,14 @@ fn more_keys_of_the_roll_screen() {
     // I: the pipette for the black point, the white one, put down.
     for end in [Some(0), Some(1), None, Some(0)] {
         press(&mut h, egui::Modifiers::NONE, egui::Key::I);
-        assert_eq!(h.state().view.picking.map(|p| p.end), end);
+        assert_eq!(h.state().view.picking().map(|p| p.end), end);
     }
     press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
     // Enter ends the crop, then goes back.
     press(&mut h, egui::Modifiers::NONE, egui::Key::C);
-    assert!(h.state().view.cropping);
+    assert!(h.state().view.has(Tool::Crop));
     press(&mut h, egui::Modifiers::NONE, egui::Key::Enter);
-    assert!(h.state().view.open && !h.state().view.cropping);
+    assert!(h.state().view.open && !h.state().view.has(Tool::Crop));
     press(&mut h, egui::Modifiers::NONE, egui::Key::Enter);
     assert!(!h.state().view.open);
     // Ctrl+S saves at once.
@@ -346,17 +347,17 @@ fn what_is_in_front_takes_the_keys() {
     assert!(h.state().view.open);
     // A window of its own, then another: Escape closes each.
     let before = h.state().settings.frames.clone();
-    (h.state_mut().recipes_window.open, h.state_mut().signing.open) = (true, true);
+    (h.state_mut().reciping.window.open, h.state_mut().signing.window.open) = (true, true);
     h.run_steps(3);
     for key in [egui::Key::R, egui::Key::H, egui::Key::Delete, egui::Key::C, egui::Key::ArrowRight] {
         h.key_press(key);
         h.run_steps(2);
     }
     let a = h.state();
-    assert_eq!((&a.settings.frames, a.delete.len(), a.view.cropping, a.selected), (&before, 0, false, Some(0)));
+    assert_eq!((&a.settings.frames, a.delete.len(), a.view.has(Tool::Crop), a.selected), (&before, 0, false, Some(0)));
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
-    let open = |h: &Harness<'_, App>| (h.state().signing.open, h.state().recipes_window.open, h.state().view.open);
+    let open = |h: &Harness<'_, App>| (h.state().signing.window.open, h.state().reciping.window.open, h.state().view.open);
     assert_eq!(open(&h), (false, true, true));
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
@@ -364,7 +365,7 @@ fn what_is_in_front_takes_the_keys() {
     // Ctrl and a letter is not the letter.
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::G);
     h.run_steps(2);
-    assert!(!h.state().view.ring.open);
+    assert!(!h.state().view.has(Tool::Ring));
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     assert!(!h.state().view.open);

@@ -766,10 +766,6 @@ impl ScanScreen {
     }
 }
 
-/// Ask for a folder (the system's dialog, where one can be created too),
-/// starting at `from` or its nearest existing parent.
-/// The size of the screen's Preview button: the panel's width, taller than
-/// a button, as Scan's.
 /// The heading of step `n`, its number in a disc, filled for the one to do
 /// `now`.
 fn step_heading(ui: &mut egui::Ui, n: usize, title: &str, now: usize) {
@@ -785,10 +781,14 @@ fn step_heading(ui: &mut egui::Ui, n: usize, title: &str, now: usize) {
     });
 }
 
+/// The size of the screen's Preview button: the panel's width, taller than
+/// a button, as Scan's.
 fn action_size(ui: &egui::Ui) -> egui::Vec2 {
     egui::vec2(ui.available_width(), 30.0)
 }
 
+/// Ask for a folder (the system's dialog, where one can be created too),
+/// starting at `from` or its nearest existing parent.
 pub fn pick_folder(from: &str) -> Option<PathBuf> {
     // No dialog in the tests.
     if cfg!(test) {

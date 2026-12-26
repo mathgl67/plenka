@@ -18,6 +18,7 @@ use crate::i18n::tr;
 use crate::keymap::{hint, Act};
 use crate::widgets;
 use crate::work::Orient;
+use super::views::Tool;
 use eframe::egui;
 use egui::Key;
 use plenka_filmscan::retouch::{Kind, Stamp, FEATHER, MAX_POINTS, MAX_SIZE, MAX_STAMPS};
@@ -50,7 +51,6 @@ enum Held {
 
 /// The tool's state.
 pub(super) struct RetouchTool {
-    pub(super) open: bool,
     /// The stroke whose source shows, by its place in the list.
     pub(super) chosen: Option<usize>,
     kind: Kind,
@@ -64,7 +64,7 @@ pub(super) struct RetouchTool {
 
 impl Default for RetouchTool {
     fn default() -> RetouchTool {
-        RetouchTool { open: false, chosen: None, kind: Kind::Heal, size: None, feather: FEATHER as f32, hidden: false, held: None }
+        RetouchTool { chosen: None, kind: Kind::Heal, size: None, feather: FEATHER as f32, hidden: false, held: None }
     }
 }
 
@@ -173,18 +173,18 @@ fn around(path: &[egui::Pos2], r: f32) -> Vec<egui::Pos2> {
 impl App {
     /// The Retouch tool is at work on the frame shown.
     pub(super) fn retouching(&self) -> bool {
-        self.view.open && self.view.retouch.open && !self.view.look.scan && self.selected.is_some_and(|i| i < self.frames.len())
+        self.view.open && self.view.has(Tool::Retouch) && !self.view.look.scan && self.selected.is_some_and(|i| i < self.frames.len())
     }
 
     /// The Retouch tool taken up, or left.
     pub(super) fn open_retouch(&mut self, open: bool) {
         self.view.retouch.forget();
+        self.view.put_down(Tool::Retouch);
         if open {
             self.open_masks(false);
-            (self.view.cropping, self.view.ring.open, self.view.compare, self.view.picking) = (false, false, false, None);
+            self.view.tool = Tool::Retouch;
             (self.tab, self.hide_panel, self.panel.target) = (Tab::Settings, false, Target::Frame);
         }
-        self.view.retouch.open = open;
     }
 
     /// The tools that draw on the positive left: another one is taken.

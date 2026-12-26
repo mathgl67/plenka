@@ -9,6 +9,7 @@
 use super::{slider, App};
 use crate::i18n::{t, tr};
 use crate::look;
+use super::views::Tool;
 use eframe::egui;
 use plenka_filmscan::border::{self, Border, Layout, Side};
 use plenka_roll::borders::{BUILT_IN, INSTANT};
@@ -268,7 +269,7 @@ impl App {
     /// `size` pixels, the
     /// Export tab open.
     pub(super) fn border_shown(&self, i: usize, size: egui::Vec2) -> Option<Dress> {
-        let alone = self.view.look.scan || self.view.cropping || self.view.ring.open;
+        let alone = self.view.look.scan || self.view.has(Tool::Crop) || self.view.has(Tool::Ring);
         if alone {
             return None;
         }

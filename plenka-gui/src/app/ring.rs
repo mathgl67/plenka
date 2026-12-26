@@ -78,7 +78,6 @@ pub(super) fn moved(base: [f32; 3], k: usize, step: f32) -> [f32; 3] {
 
 /// The ring's state.
 pub(super) struct Ring {
-    pub(super) open: bool,
     /// The mode chosen on color; the one shown is [`App::ring_mode`].
     pub(super) mode: Mode,
     /// Stops a click moves the balance.
@@ -96,7 +95,7 @@ pub(super) struct Ring {
 
 impl Default for Ring {
     fn default() -> Ring {
-        Ring { open: false, mode: Mode::Color, step: STEPS[1], tone_step: TONE_STEPS[1], asked: None, key: Default::default(), tiles: vec![None; TONES.len()], failed: None }
+        Ring { mode: Mode::Color, step: STEPS[1], tone_step: TONE_STEPS[1], asked: None, key: Default::default(), tiles: vec![None; TONES.len()], failed: None }
     }
 }
 

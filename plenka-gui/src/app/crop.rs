@@ -18,6 +18,7 @@ use crate::i18n::{t, tr};
 use crate::keymap::{hint, keys_of, Act};
 use crate::rects::{canvas, zoom_label, Editor, Placed};
 use crate::work::Orient;
+use super::views::Tool;
 use eframe::egui;
 use plenka_filmscan::perspective::{lines_text, of_lines, parse_lines, Homography, Line, Warp, FOCAL, MAX_LINES, MAX_TILT, STRETCH};
 use plenka_filmscan::upright::{Refused, Which};
@@ -1039,7 +1040,7 @@ impl App {
         if self.view.look.scan {
             crate::widgets::heading(ui, &tr!("Crop of frame {}", n));
         } else if crate::widgets::tool_band(ui, &tr!("Crop of frame {}", n)) {
-            self.view.cropping = false;
+            self.view.tool = Tool::None;
         }
         let how = tr!("Drag the outline or its edges; outside it, the picture turns.");
         ui.add(egui::Label::new(egui::RichText::new(how).weak()).wrap());

@@ -85,10 +85,10 @@ fn points_by_hand_picked_and_a_curve_drawn() {
     // Pick (the black point's): the frame view, waiting for a click.
     h.get_all_by_label("Pick").next().unwrap().click();
     h.run_steps(2);
-    assert!(h.state().view.open && h.state().view.picking == Some(crate::app::views::Pick { end: 0, frame: None }));
+    assert!(h.state().view.open && h.state().view.picking() == Some(crate::app::views::Pick { end: 0, frame: None }));
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
-    assert!(h.state().view.open && h.state().view.picking.is_none());
+    assert!(h.state().view.open && h.state().view.picking().is_none());
     settle(&mut h);
     // Picked on frame 2, for it: the densities where it was clicked, the
     // scene brighter (thinner) to the left.
@@ -420,7 +420,7 @@ fn a_pick_goes_to_the_frame_clicked() {
     h.key_press(egui::Key::ArrowRight);
     h.run_steps(2);
     assert_eq!(h.state().selected, Some(1));
-    let pick = h.state().view.picking.expect("still picking");
+    let pick = h.state().view.picking().expect("still picking");
     h.state_mut().pick_at(1, work::Orient::default(), (0.5, 0.5), pick);
     let frames = &h.state().settings.frames;
     assert!(frames.get(&2).is_some_and(|t| t.contains_key("black-point")) && !frames.contains_key(&1), "{frames:?}");

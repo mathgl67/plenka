@@ -219,7 +219,7 @@ impl App {
             notice::error(ui, tr!("{}: no such recipe", gone));
         }
         if ui.button(tr!("Recipes…")).on_hover_text(tr!("Your export recipes: what each one writes, into which folder")).clicked() {
-            self.recipes_window.open = true;
+            self.reciping.window.open = true;
         }
         set
     }
@@ -354,7 +354,7 @@ impl App {
             self.shown_by(ui);
         });
         if let Some((mark, shown)) = edit {
-            let (open, at) = match mark { Mark::Signature => (&mut self.signing.open, &mut self.signing.shown), Mark::Border => (&mut self.bordering.open, &mut self.bordering.shown) };
+            let (open, at) = match mark { Mark::Signature => (&mut self.signing.window.open, &mut self.signing.window.shown), Mark::Border => (&mut self.bordering.open, &mut self.bordering.shown) };
             (*open, *at) = (true, shown.unwrap_or(*at));
         }
         if let Some((mark, names)) = on {

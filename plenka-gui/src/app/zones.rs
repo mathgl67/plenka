@@ -22,6 +22,7 @@ use crate::i18n::tr;
 use crate::keymap::{hint, Act};
 use crate::widgets;
 use crate::work::Orient;
+use super::views::Tool;
 use eframe::egui;
 use egui::Key;
 use plenka_filmscan::frames::Rect;
@@ -117,7 +118,6 @@ enum Held {
 /// The tool's state.
 #[derive(Default)]
 pub(super) struct ZoneTool {
-    pub(super) open: bool,
     /// The mask whose handles and sliders show, by its place in the list.
     pub(super) chosen: Option<usize>,
     /// The tile taken up: the next drag draws it.
@@ -145,7 +145,7 @@ pub(super) struct ZoneTool {
 impl ZoneTool {
     /// Another frame: nothing of the former one's held.
     pub(super) fn forget(&mut self) {
-        *self = ZoneTool { open: self.open, tint: self.tint, brush: self.brush, ..ZoneTool::default() };
+        *self = ZoneTool { tint: self.tint, brush: self.brush, ..ZoneTool::default() };
     }
 
     /// A tile or the brush is in hand.
@@ -584,15 +584,16 @@ pub(super) fn number_as(ui: &mut egui::Ui, m: &mut Moves, name: &str, hover: &st
 impl App {
     /// The Masks tool is at work on the frame shown.
     pub(super) fn masking(&self) -> bool {
-        self.view.open && self.view.zones.open && !self.view.look.scan && self.selected.is_some_and(|i| i < self.frames.len())
+        self.view.open && self.view.has(Tool::Masks) && !self.view.look.scan && self.selected.is_some_and(|i| i < self.frames.len())
     }
 
     /// The Masks tool taken up, or left.
     pub(super) fn open_masks(&mut self, open: bool) {
-        self.view.zones = ZoneTool { open, tint: self.view.zones.tint, brush: self.view.zones.brush, ..ZoneTool::default() };
+        self.view.zones = ZoneTool { tint: self.view.zones.tint, brush: self.view.zones.brush, ..ZoneTool::default() };
+        self.view.put_down(Tool::Masks);
         if open {
-            self.open_retouch(false);
-            (self.view.cropping, self.view.ring.open, self.view.compare, self.view.picking) = (false, false, false, None);
+            self.view.retouch.forget();
+            self.view.tool = Tool::Masks;
             // Its list and sliders are in the side panel.
             (self.tab, self.hide_panel, self.panel.target) = (Tab::Settings, false, Target::Frame);
         }
