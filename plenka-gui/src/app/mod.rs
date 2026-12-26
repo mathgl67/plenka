@@ -72,7 +72,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use information::Info;
 use settings_panel::Target;
 use views::FrameView;
@@ -142,7 +142,17 @@ struct Export {
     pass: Pass,
     at: usize,
     count: usize,
+    made: Made,
     done: Option<Result<(), String>>,
+}
+
+/// What an export writes: told once it is done.
+#[derive(Clone, Debug, Default)]
+struct Made {
+    files: usize,
+    folders: BTreeSet<PathBuf>,
+    began: Option<Instant>,
+    took: Duration,
 }
 
 /// The errors the banner keeps.
@@ -203,9 +213,10 @@ pub struct App {
     recent: Vec<PathBuf>,
     covers: start::Covers,
     export: Option<Export>,
-    /// The export folders that already hold files, asked about before an
-    /// export empties them.
-    replace: Option<Vec<(PathBuf, usize)>>,
+    /// Files beside the export's, asked about before they go to the trash;
+    /// and those last seen: when, beside which outputs.
+    others: Option<Vec<PathBuf>>,
+    others_seen: Option<(Instant, Vec<PathBuf>, Vec<PathBuf>)>,
     /// The Export tab exports the selected frames only.
     export_part: bool,
     /// The Settings tab's state: whose settings, the active one, texts
@@ -298,7 +309,8 @@ impl App {
             delete: Vec::new(),
             strip_shown: None,
             export: None,
-            replace: None,
+            others: None,
+            others_seen: None,
             export_part: false,
             panel: settings_panel::Panel::default(),
             help: false,
@@ -426,17 +438,10 @@ impl App {
         plenka_roll::convert::recipe_outputs(&scans, dir, &res.roll, &res.frames, &roll, &self.library).map_err(|e| format!("{e:#}"))
     }
 
-    /// The folders of the roll's recipes that already hold files.
-    fn export_folders(&self) -> Vec<PathBuf> {
-        let (Ok(res), Some(dir)) = (&self.resolved, &self.dir) else { return Vec::new() };
-        let chosen = self.library.recipes.chosen(&res.roll.export).unwrap_or_default();
-        plenka_roll::convert::export_folders(dir, &chosen)
-    }
-
-    /// Export the roll, after emptying the folders `clear`; `part`: these
-    /// frames only, as the whole roll's analysis makes them, the contact
-    /// sheet left as it is.
-    fn start_export(&mut self, ctx: &egui::Context, clear: Vec<PathBuf>, part: Option<&[usize]>) {
+    /// Export the roll, the files it replaces sent to the trash; `part`:
+    /// these frames only, as the whole roll's analysis makes them, written over
+    /// theirs, the contact sheet left as it is.
+    fn start_export(&mut self, ctx: &egui::Context, part: Option<&[usize]>) {
         // The settings and information exported, kept.
         self.save();
         let Some(dir) = self.dir.clone() else { return };
@@ -461,32 +466,47 @@ impl App {
             }
         }
         let written = frames.iter().filter(|f| !f.outputs.is_empty()).count();
+        let paths = || frames.iter().flat_map(|f| &f.outputs).map(|o| &o.path);
+        let made = Made {
+            files: paths().count() + usize::from(roll.contact_sheet && roll.contact.is_some()),
+            folders: paths().filter_map(|p| p.parent()).map(Path::to_path_buf).collect(),
+            began: Some(Instant::now()),
+            took: Duration::ZERO,
+        };
         // Every frame measured for the settings as they are: not again.
         let current = self.work.remeasure.is_none() && self.measuring() == 0 && !self.frames.iter().any(|f| f.stopped);
         let measured: Option<Vec<Arc<Measured>>> = current.then(|| self.frames.iter().map(|f| f.measured.clone()).collect::<Option<Vec<_>>>()).flatten();
         let pass = if measured.is_some() { Pass::Render } else { Pass::Analysis };
         let scans = frames.iter().map(|f| f.input.clone()).collect();
-        self.export = Some(Export { cancel: cancel.clone(), scans, pass, at: 0, count: if pass == Pass::Render || part.is_some() { written } else { frames.len() }, done: None });
-        work::export(frames, measured, roll, clear, dir, self.to_app(ctx, cancel));
+        self.export = Some(Export { cancel: cancel.clone(), scans, pass, at: 0, count: if pass == Pass::Render || part.is_some() { written } else { frames.len() }, made, done: None });
+        work::export(frames, measured, roll, part.is_none(), self.to_app(ctx, cancel));
     }
 
-    /// Asks before an export empties folders that hold files.
-    fn replace_window(&mut self, ctx: &egui::Context) {
-        let Some(folders) = &self.replace else { return };
+    /// Asks before the files beside the export's go to the trash.
+    fn others_window(&mut self, ctx: &egui::Context) {
+        let Some(files) = &self.others else { return };
         let dir = self.dir.clone().unwrap_or_default();
-        let body = |ui: &mut egui::Ui| {
-            ui.label(tr!("These folders already hold files. They go to the trash, all they hold with them, then the positives are written again:"));
-            for (f, n) in folders {
-                let name = f.strip_prefix(&dir).unwrap_or(f).display();
-                ui.monospace(if *n == 1 { tr!("{}: 1 file", name) } else { tr!("{}: {} files", name, n) });
-            }
+        let (title, trash) = match files.len() {
+            1 => (tr!("Move 1 file to the trash?").to_string(), tr!("Move it to the trash").to_string()),
+            n => (tr!("Move {} files to the trash?", n), tr!("Move the {} files to the trash", n)),
         };
-        let answers = [question::safe(false, tr!("Cancel")), question::danger(true, tr!("Move to trash and export"))];
-        let answer = question::ask(ctx, "replace-export", tr!("Replace the export?"), body, &answers, false);
+        let body = |ui: &mut egui::Ui| {
+            ui.label(tr!("The next export does not write them: they are of an earlier one, or yours."));
+            egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                for f in files {
+                    ui.monospace(f.strip_prefix(&dir).unwrap_or(f).display().to_string());
+                }
+            });
+        };
+        let answer = question::ask(ctx, "other-files", &title, body, &[question::safe(false, tr!("Cancel")), question::danger(true, &trash)], false);
         if let Some(yes) = answer {
-            let folders = self.replace.take().unwrap_or_default().into_iter().map(|f| f.0).collect();
+            let files = self.others.take().unwrap_or_default();
             if yes {
-                self.start_export(ctx, folders, None);
+                match delete::discard(&files) {
+                    Ok(()) => self.log.extend(files.iter().map(|f| format!("{}: moved to the trash", f.display()))),
+                    Err(e) => self.fail(format!("{}: {e}", files[0].display())),
+                }
+                self.others_seen = None;
             }
         }
     }
@@ -561,7 +581,7 @@ impl App {
                 // on the left stay where they are (an open menu with them).
                 ui.separator();
                 self.save_state(ui);
-                self.export_outcome(ui);
+                self.export_outcome(ui, false);
                 ui.add_space(look::GAP);
                 if self.working() && ui.button(tr!("Stop")).on_hover_text(tr!("Stop the measuring and the renders under way (Escape)")).clicked() {
                     self.stop_work();
@@ -1005,6 +1025,8 @@ impl eframe::App for App {
         self.keys_in_front(&ctx);
         self.undo_keys(&ctx);
         self.follow_target();
+        // A roll left without a recipe ticked: only while it is seen.
+        self.panel.no_recipe &= self.tab == Tab::Export && !self.hide_panel && self.screen == Screen::Roll;
         self.shortcuts(&ctx);
         self.follow_target();
         self.render_stale(&ctx);
@@ -1019,7 +1041,7 @@ impl eframe::App for App {
         self.report_window(&ctx);
         self.perf_window(&ctx);
         self.delete_window(&ctx);
-        self.replace_window(&ctx);
+        self.others_window(&ctx);
         self.quit_window(&ctx);
         self.leaving_window(&ctx);
         if self.screen == Screen::Scan {

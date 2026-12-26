@@ -85,27 +85,15 @@ pub fn convert_roll(frames: &[RollFrame], a: &ConvertArgs, r: &dyn Report) -> Re
 /// `frames[i]`'s, with these settings: what the interface keeps), whose
 /// analysis pass is then skipped. `None`: measured here.
 pub fn convert_roll_measured<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measured: Option<&[M]>, a: &ConvertArgs, r: &dyn Report) -> Result<Vec<Option<Dirt>>> {
-    convert_ready(frames, measured, ready(frames, measured, a)?, &|| Ok(()), a, r)
+    convert_ready(frames, measured, ready(frames, measured, a)?, None, a, r)
 }
 
-/// [`convert_roll_measured`] for the interface's export: the folders
-/// `clear` of the roll in `dir` are emptied (`discard`) once the first
-/// positives are ready to be written, so that a mistake in the roll's
-/// information, a border that does not do or a stop before that does not
-/// cost the positives of the export before.
-pub fn export_roll<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measured: Option<&[M]>, (dir, clear, discard): (&Path, &[PathBuf], Discard<'_>), a: &ConvertArgs, r: &dyn Report) -> Result<Vec<Option<Dirt>>> {
-    let ready = ready(frames, measured, a)?;
-    check(r)?;
-    let scans: Vec<PathBuf> = frames.iter().flat_map(|f| std::iter::once(&f.input).chain(&f.ir)).cloned().collect();
-    // Refused before the work rather than after.
-    check_clear(dir, clear, &scans)?;
-    let empty = || -> Result<()> {
-        for (folder, n) in clear_folders(dir, clear, &scans, discard)? {
-            r.line(format!("Emptied {}: {n} files moved to the trash", folder.strip_prefix(dir).unwrap_or(&folder).display()));
-        }
-        Ok(())
-    };
-    convert_ready(frames, measured, ready, &empty, a, r)
+/// [`convert_roll_measured`] for the interface's export: the files a frame's
+/// positives replace are given to `discard` once that frame is ready to be
+/// written, so that a mistake, a border that does not do or a stop does not
+/// cost the positives not made again. Nothing else is removed.
+pub fn export_roll<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measured: Option<&[M]>, discard: Discard<'_>, a: &ConvertArgs, r: &dyn Report) -> Result<Vec<Option<Dirt>>> {
+    convert_ready(frames, measured, ready(frames, measured, a)?, Some(discard), a, r)
 }
 
 /// What a conversion reads besides the scans, read before its work.
@@ -165,13 +153,12 @@ fn spare_scans(frames: &[RollFrame], a: &ConvertArgs) -> Result<()> {
     Ok(())
 }
 
-/// [`convert_roll_measured`], once [`ready`]. `before`: done once, before the
-/// first file is written.
-fn convert_ready<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measured: Option<&[M]>, Ready { roll, signing }: Ready, before: &dyn Fn() -> Result<()>, a: &ConvertArgs, r: &dyn Report) -> Result<Vec<Option<Dirt>>> {
+/// [`convert_roll_measured`], once [`ready`]. `discard`: takes the files
+/// replaced away (none: written over).
+fn convert_ready<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measured: Option<&[M]>, Ready { roll, signing }: Ready, discard: Option<Discard<'_>>, a: &ConvertArgs, r: &dyn Report) -> Result<Vec<Option<Dirt>>> {
     roll.notes.iter().for_each(|n| r.line(n.clone()));
     older_positives(frames, r);
     let mut tiles: Vec<contact::Tile> = Vec::new();
-    let mut before = Some(before);
     // Render frame `i` (once for each color space its outputs use) and
     // write its outputs; the dust `--dust` found. `plain`: a retouched
     // frame as before it, for its DNG.
@@ -195,8 +182,8 @@ fn convert_ready<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measure
             let mut done = if raw && k > 0 { render_raw(this, &how, r) } else { render(this, &how, r) }?;
             check(r)?;
             check_layouts(&f.outputs, (done.width, done.height))?;
-            if let Some(before) = before.take() {
-                before()?;
+            if let Some(discard) = discard {
+                discard_replaced(outputs.iter().copied(), discard)?;
             }
             write_outputs(&done, outputs, &signing, &roll, (number, &f.input), i, start, r)?;
             if k == 0 {

@@ -53,8 +53,8 @@ are never changed.
 
 ## 6. Export
 
-Click **Export the roll**. The files go to `2026-014/tiff/`: 16-bit TIFFs
-at full size. For JPEGs, tick `jpeg` in the **Export** tab first.
+Click **Export…**, then the button at the bottom of the tab. The files go to `2026-014/tiff/`: 16-bit TIFFs
+at full size. For JPEGs, tick `jpeg` there first.
 
 ## And then
 

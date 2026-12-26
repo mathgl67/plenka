@@ -73,7 +73,14 @@
   retouching have a **Done** button.
 - The control that has the keyboard (Tab) is ringed, and the shortcuts still
   work meanwhile, but Enter, Space and the arrows, which are its own.
-- The top bar's button is **Export the roll**, which it always did.
+- An export replaces only the files it writes (the former ones go to the trash);
+  it no longer empties the recipes' folders. The other files there are counted in
+  the Export tab, which can send them to the trash after listing them.
+- One button exports, at the bottom of the Export tab, and says the frames and the
+  recipes; the top bar's **Export…** shows the tab.
+- After an export: how many files, in how long, and a button to open each folder.
+  An export or a scan over while another window is in front marks plenka's.
+- The Export tab shows what each recipe writes, and inserts the fields of a name.
 - Several frames selected on the light table take the settings changed, as they
   took the turns and the resets: the whole roll took them, unless **V** was
   pressed. One frame selected still leaves them to the whole roll.

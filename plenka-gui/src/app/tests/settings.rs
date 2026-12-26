@@ -304,11 +304,10 @@ fn every_kind_of_control_and_the_export_choices() {
         h.get_by_label(item).click();
         h.run_steps(2);
     };
-    // The recipes: the default one ticked, which stays while it is the only one.
+    // The recipes: the default one ticked.
     h.get_by_label("Export").click();
     h.run_steps(2);
     let recipe = |name: &'static str| By::new().role(Role::CheckBox).label(name).include_labels();
-    assert!(h.get(recipe("tiff")).accesskit_node().is_disabled());
     h.get(recipe("jpeg")).click();
     h.run_steps(2);
     assert_eq!(roll(&h, "export"), Some("[\"tiff\", \"jpeg\"]".into()));
@@ -462,9 +461,9 @@ fn a_preview_that_fails_is_told_once() {
     fail(&mut h, now + 6, "analysis: one");
     assert_eq!(h.state().errors, ["analysis: one"]);
     assert_eq!(h.state().log.iter().filter(|l| l.contains("one") || l.contains("two")).count(), 3);
-    h.state_mut().replace = Some(Vec::new());
+    h.state_mut().others = Some(Vec::new());
     h.state_mut().places_changed();
-    assert!(h.state().replace.is_none());
+    assert!(h.state().others.is_none());
     fail(&mut h, now, "late");
     assert_eq!(h.state().errors.len(), 1);
 }

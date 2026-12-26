@@ -129,3 +129,10 @@ fn recompute(h: &mut Harness<'_, App>, d: &Path) {
     h.run_steps(2);
     h.get_by_label("Recompute").click();
 }
+
+/// Export the whole roll, as the tab's button does.
+fn export_roll(h: &mut Harness<'_, App>) {
+    let ctx = h.ctx.clone();
+    h.state_mut().ask_export(&ctx);
+    h.run_steps(1);
+}

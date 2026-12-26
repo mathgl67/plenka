@@ -11,7 +11,7 @@ use crate::signatures::Signature;
 use crate::settings::{ColorSpaceArg, Compression, ConvertArgs, Extra, OutFormat};
 use anyhow::{bail, Context, Result};
 use plenka_filmscan::border::Border;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// A file a positive is written to.
@@ -141,87 +141,48 @@ pub fn extra_path(positive: &Path, e: &Extra) -> PathBuf {
     positive.with_file_name(format!("{stem}-{}.{}", e.long_edge, e.format.ext()))
 }
 
-/// The folders of `recipes` in the roll's folder `dir` that already hold
-/// something: an export by them would mix its files with the earlier ones.
-pub fn export_folders(dir: &Path, recipes: &[&Recipe]) -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> = Vec::new();
-    for r in recipes {
-        let f = dir.join(&r.folder);
-        let used = std::fs::read_dir(&f).is_ok_and(|mut e| e.next().is_some());
-        if used && !out.contains(&f) {
-            out.push(f);
-        }
+/// What takes files away: to the system's trash, in the interface.
+pub type Discard<'a> = &'a dyn Fn(&[PathBuf]) -> std::result::Result<(), String>;
+
+/// The files `outputs` replace given to `discard`, before they are written
+/// again (a link is taken away, not what it leads to).
+pub(super) fn discard_replaced<'a>(outputs: impl IntoIterator<Item = &'a Output>, discard: Discard<'_>) -> Result<()> {
+    let old: Vec<PathBuf> = outputs.into_iter().map(|o| &o.path).filter(|p| p.symlink_metadata().is_ok_and(|m| !m.is_dir())).cloned().collect();
+    if old.is_empty() {
+        return Ok(());
     }
-    out
+    discard(&old).map_err(|e| anyhow::anyhow!("{}: not moved to the trash ({e}); remove it yourself to export again", old[0].display()))
 }
 
-/// Files of the roll an export folder must not hold: they are not the
-/// export's.
-const ROLL_FILES: [&str; 3] = [crate::settings_file::FILE_NAME, crate::roll::FILE_NAME, ".plenka"];
+/// The files that make a folder a roll's, not an export's.
+const ROLL_FILES: [&str; 2] = [crate::settings_file::FILE_NAME, crate::roll::FILE_NAME];
+/// Files the system leaves in the folders it shows.
+const SYSTEM_FILES: [&str; 2] = ["Thumbs.db", "desktop.ini"];
 
-/// How many files `folder` holds, those of its folders too.
-pub fn files_in(folder: &Path) -> usize {
-    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
-    entries.map(|e| if e.file_type().is_ok_and(|t| t.is_dir()) { files_in(&e.path()) } else { 1 }).sum()
-}
-
-/// What takes a folder and all it holds away: to the system's trash, in
-/// the interface.
-pub type Discard<'a> = &'a dyn Fn(&Path) -> std::result::Result<(), String>;
-
-/// Empty `folders`, export folders of the roll in `dir`, before an export
-/// writes into them again: each one given to `discard` and made anew, with
-/// the number of files it held (one inside another goes with it). Each is
-/// checked first ([`to_clear`]): when one is refused, nothing is removed.
-pub fn clear_folders(dir: &Path, folders: &[PathBuf], scans: &[PathBuf], discard: Discard<'_>) -> Result<Vec<(PathBuf, usize)>> {
-    let checked = check_clear(dir, folders, scans)?;
-    let mut emptied = Vec::new();
-    for (i, (folder, (target, files))) in folders.iter().zip(&checked).enumerate() {
-        // Inside another one, or the same by another name.
-        if checked.iter().enumerate().any(|(k, (t, _))| target.starts_with(t) && (t != target || k < i)) {
+/// The other files beside `outputs`, those an export writes: left by an
+/// earlier one (a frame removed since, a former name), or the user's. Only
+/// in folders inside the roll's, `dir` (links followed), not in `dir` itself nor
+/// in their own folders; none of a folder that holds one of `scans` or is a
+/// roll's; never a hidden file nor a link.
+pub fn other_files<'a>(dir: &Path, outputs: impl IntoIterator<Item = &'a Path>, scans: &[PathBuf]) -> Vec<PathBuf> {
+    let Ok(root) = dir.canonicalize() else { return Vec::new() };
+    let outputs: Vec<&Path> = outputs.into_iter().collect();
+    // As the disk has them: a name may differ from it by its case.
+    let known: BTreeSet<PathBuf> = outputs.iter().filter_map(|p| p.canonicalize().ok()).collect();
+    let scanned: BTreeSet<PathBuf> = scans.iter().filter_map(|s| Some(s.canonicalize().ok()?.parent()?.to_path_buf())).collect();
+    let folders: BTreeSet<&Path> = outputs.iter().filter_map(|p| p.parent()).collect();
+    let mut others = BTreeSet::new();
+    for folder in folders {
+        if !folder.canonicalize().is_ok_and(|f| f != root && f.starts_with(&root) && !scanned.contains(&f)) || ROLL_FILES.iter().any(|n| folder.join(n).exists()) {
             continue;
         }
-        discard(target).map_err(|e| anyhow::anyhow!("{}: not moved to the trash ({e}); empty it yourself to export again", folder.display()))?;
-        std::fs::create_dir_all(target).with_context(|| folder.display().to_string())?;
-        emptied.push((folder.clone(), *files));
-    }
-    Ok(emptied)
-}
-
-/// [`to_clear`] of each of `folders`.
-pub(super) fn check_clear(dir: &Path, folders: &[PathBuf], scans: &[PathBuf]) -> Result<Vec<(PathBuf, usize)>> {
-    folders.iter().map(|f| to_clear(dir, f, scans)).collect()
-}
-
-/// Where `folder`, an export folder of the roll in `dir`, really is, and
-/// how many files it holds. Refused unless it lies inside the roll's folder
-/// (links followed), is not that folder, and holds none of `scans` nor the
-/// roll's settings, information or history. Nothing is removed.
-fn to_clear(dir: &Path, folder: &Path, scans: &[PathBuf]) -> Result<(PathBuf, usize)> {
-    let refuse = |why: &str| anyhow::anyhow!("{}: not emptied, {why}", folder.display());
-    let root = dir.canonicalize().with_context(|| dir.display().to_string())?;
-    let target = folder.canonicalize().with_context(|| folder.display().to_string())?;
-    if target == root || !target.starts_with(&root) {
-        return Err(refuse("it is not a folder inside the roll's"));
-    }
-    if scans.iter().filter_map(|s| s.canonicalize().ok()).any(|s| s.starts_with(&target)) {
-        return Err(refuse("it holds scans of the roll"));
-    }
-    let mut files = 0;
-    let mut todo = vec![target.clone()];
-    while let Some(d) = todo.pop() {
-        for e in std::fs::read_dir(&d).with_context(|| d.display().to_string())? {
-            let e = e?;
-            if ROLL_FILES.iter().any(|n| e.file_name() == *n) {
-                return Err(refuse(&format!("it holds {}", e.path().display())));
-            }
-            // A link is removed, not followed.
-            if e.file_type()?.is_dir() {
-                todo.push(e.path());
-            } else {
-                files += 1;
+        for e in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            let (name, path) = (e.file_name(), e.path());
+            let kept = SYSTEM_FILES.iter().any(|n| name == *n) || name.to_string_lossy().starts_with('.');
+            if !kept && e.file_type().is_ok_and(|t| t.is_file()) && path.canonicalize().is_ok_and(|p| !known.contains(&p)) {
+                others.insert(path);
             }
         }
     }
-    Ok((target, files))
+    others.into_iter().collect()
 }

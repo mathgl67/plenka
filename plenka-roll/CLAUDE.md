@@ -128,7 +128,7 @@ a library (the GUI is to use it too).
   `load.rs` (`Loaded`, `Proxy`), `measure.rs` (`Measured`,
   `RollAnalysis`, `AnalysisCache`, rotations), `render.rs` (`render`,
   `write_outputs`), `outputs.rs` (`Output`, the positives' and contact
-  sheet's paths), `dirt.rs` (`Dirt`, infrared defects, `run_dust`),
+  sheet's paths; `Discard`, `other_files`), `dirt.rs` (`Dirt`, infrared defects, `run_dust`),
   `tests.rs`; `mod.rs` re-exports them all, so callers write
   `convert::render`.
 - **`output.rs`:** TIFF, JPEG and DNG writers.

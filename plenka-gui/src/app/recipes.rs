@@ -41,7 +41,7 @@ impl library::Thing for Recipe {
 }
 
 /// What `r` writes, in a few words: "JPEG, 1920 px, sRGB".
-fn in_short(r: &Recipe) -> String {
+pub(super) fn in_short(r: &Recipe) -> String {
     let format = FORMATS.iter().find(|f| f.0 == r.format).map_or("", |f| f.1);
     if r.format == OutFormat::Dng {
         return format.into();

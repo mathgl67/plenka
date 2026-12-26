@@ -12,9 +12,8 @@ repository's `CLAUDE.md`.
   view's thread: the frame loaded once, rendered at the zoom's size or
   full size, the latest request replacing one waiting and stopping the
   one under way: `Superseded`, checked between the steps of
-  `convert::render` and `load_proxy`), `export` (`convert::export_roll`: checks, sends to the trash the recipes'
-  folders that hold files, once asked (`App::replace_window`,
-  `convert::export_folders`), then converts).
+  `convert::render` and `load_proxy`), `export` (`convert::export_roll`: checks, converts, each frame's
+  files replaced sent to the trash; a selection's are written over).
   `measure_workers` measures fewer frames at once for large scans;
   `main` leaves a core out of rayon's pool for the interface. With
   `PLENKA_TRACE` set, the time of each render goes to stderr. Its test
@@ -95,10 +94,12 @@ repository's `CLAUDE.md`.
   the frames that have their own, given by `mark_menus` (a frame's menu, the
   selection's bar while the tab is open); a list is as wide as the panel lets it, else a long name
   widens the panel for good; the contact sheet, where the
-  files go, `export_button`, `ask_export`, always the whole
-  roll; `ask_export_selection`: every frame given to `convert_roll`, those
-  not selected without `outputs`, analysed but not rendered; no folder
-  emptied, no contact sheet), `histogram.rs`
+  files go, `other_files_row` (`convert::other_files`, kept unless
+  `App::others_window` is answered); `export_button`: the tab's alone writes, the
+  top bar's shows the tab; `Panel::no_recipe`, the last recipe unticked, not saved;
+  `export_outcome`, `Made`; `ask_export`, the whole roll; `ask_export_selection`: every frame given to `convert_roll`, those
+  not selected without `outputs`, analysed but not rendered; no contact
+  sheet), `histogram.rs`
   (`Histogram` of a frame's preview, RGB and luminance, clipping; at the
   top of the side panel, the roll's mean when no frame is selected, F8
   hides it; a click on its corners is J's), `gauges.rs` (over the frame view:

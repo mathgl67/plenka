@@ -2,17 +2,17 @@
 
 ## Dans l'interface
 
-Cliquez sur **Exporter le film**, ou appuyez sur
-<kbd>Ctrl</kbd>+<kbd>E</kbd> deux fois (la première montre l'onglet
-**Export**). Les fichiers vont dans le dossier du rouleau :
-`tiff/` par défaut. Pour choisir ce qui est écrit, ouvrez l'onglet
-**Export** et cochez une ou plusieurs recettes.
+Cliquez sur **Exporter…** dans la barre du haut, ou appuyez sur
+<kbd>Ctrl</kbd>+<kbd>E</kbd> : l'onglet **Export** s'ouvre. Cochez une ou
+plusieurs recettes, puis cliquez sur le bouton en bas de l'onglet, ou appuyez à
+nouveau sur <kbd>Ctrl</kbd>+<kbd>E</kbd>. Les fichiers vont dans le dossier du
+rouleau : `tiff/` par défaut.
 
 ![L'onglet Export](images/export.webp)
 *L'onglet Export, une planche contact demandée.*
 
-Si les dossiers contiennent déjà un export précédent, plenka demande avant
-de les vider : voir [L'onglet Export](export.md). Pour exporter quelques
+Les fichiers d'un export précédent sont remplacés, les autres fichiers des
+dossiers gardés : voir [L'onglet Export](export.md). Pour exporter quelques
 vues, sélectionnez-les et choisissez **Sélection** dans l'onglet : voir
 [Quelques vues seulement](export.md#quelques-vues-seulement).
 

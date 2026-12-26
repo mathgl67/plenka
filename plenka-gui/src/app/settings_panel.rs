@@ -104,13 +104,16 @@ pub(super) struct Panel {
     /// field open), and why it could not be.
     pub(super) curve_name: Option<String>,
     pub(super) curve_error: Option<String>,
+    /// The last recipe ticked was unticked: another is to be, nothing is
+    /// exported nor saved until then.
+    pub(super) no_recipe: bool,
     /// The active setting to bring into view (chosen by [ ]).
     pub(super) reveal: bool,
 }
 
 impl Default for Panel {
     fn default() -> Panel {
-        Panel { target: Target::default(), on: On::default(), chosen: [Target::Roll, Target::Frame, Target::Frame], active: "exposure", wheel: 0.0, scrolled: None, offset: 0.0, texts: Default::default(), curve_drag: None, curve_name: None, curve_error: None, reveal: false }
+        Panel { target: Target::default(), on: On::default(), chosen: [Target::Roll, Target::Frame, Target::Frame], active: "exposure", wheel: 0.0, scrolled: None, offset: 0.0, texts: Default::default(), curve_drag: None, curve_name: None, curve_error: None, no_recipe: false, reveal: false }
     }
 }
 

@@ -104,7 +104,7 @@ impl App {
 
     /// Whether a question is asked: every one goes here.
     fn asked(&self) -> bool {
-        !self.delete.is_empty() || self.replace.is_some() || self.leaving.is_some() || matches!(self.quit, Quit::Asked | Quit::Stopping)
+        !self.delete.is_empty() || self.others.is_some() || self.leaving.is_some() || matches!(self.quit, Quit::Asked | Quit::Stopping)
     }
 
     /// What is on the screen, for the keys (`keymap::place`).
@@ -230,7 +230,7 @@ impl App {
 
     /// A tab of the side panel, shown if hidden: the information with its
     /// first field typed in, the others with the keyboard left to the roll.
-    fn show_tab(&mut self, ctx: &egui::Context, tab: Tab) {
+    pub(super) fn show_tab(&mut self, ctx: &egui::Context, tab: Tab) {
         (self.screen, self.tab, self.hide_panel, self.focus_info) = (Screen::Roll, tab, false, tab == Tab::Information);
         if tab != Tab::Information {
             surrender_focus(ctx);

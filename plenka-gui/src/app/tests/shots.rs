@@ -269,7 +269,7 @@ fn shots() {
     shot(&mut h, "recipes-renamed");
     h.state_mut().reciping.gone = None;
     // The window closed during an export.
-    h.state_mut().export = Some(Export { cancel: Default::default(), scans: Vec::new(), pass: Pass::Render, at: 1, count: 3, done: None });
+    h.state_mut().export = Some(Export { cancel: Default::default(), scans: Vec::new(), pass: Pass::Render, at: 1, count: 3, made: Default::default(), done: None });
     h.state_mut().quit = super::super::quit::Quit::Asked;
     h.run_steps(2);
     shot(&mut h, "quit");
@@ -314,12 +314,12 @@ fn shots() {
     h.run_steps(6);
     shot(&mut h, "performance");
     h.state_mut().perf.open = false;
-    // Asked before an export empties the folders of an earlier one.
+    // Asked before the files beside the export's go to the trash.
     let roll_dir = h.state().dir.clone().unwrap();
-    h.state_mut().replace = Some(vec![(roll_dir.join("tiff"), 36), (roll_dir.join("jpeg-1920"), 36)]);
+    h.state_mut().others = Some((37..40).map(|n| roll_dir.join(format!("tiff/2026-06-{n}.tiff"))).collect());
     h.run_steps(4);
-    shot(&mut h, "replace");
-    h.state_mut().replace = None;
+    shot(&mut h, "others");
+    h.state_mut().others = None;
     // An error: the banner until dismissed, the report's title.
     h.state_mut().fail("export: tiff/2026-06-01.tiff: No space left on device (os error 28)".into());
     h.state_mut().fail("frame 3: r-03.tiff: not a little-endian TIFF".into());

@@ -11,15 +11,15 @@ use super::App;
 use crate::work::Which;
 use eframe::egui;
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-/// Send `path` to the system's trash; the tests remove it instead, the
+/// Send `files` to the system's trash; the tests remove them instead, the
 /// user's trash left alone.
-pub(crate) fn discard(path: &Path) -> Result<(), String> {
+pub(crate) fn discard(files: &[PathBuf]) -> Result<(), String> {
     if cfg!(test) {
-        if path.is_dir() { std::fs::remove_dir_all(path) } else { std::fs::remove_file(path) }.map_err(|e| e.to_string())
+        files.iter().try_for_each(std::fs::remove_file).map_err(|e| e.to_string())
     } else {
-        trash::delete(path).map_err(|e| e.to_string())
+        trash::delete_all(files).map_err(|e| e.to_string())
     }
 }
 
@@ -117,7 +117,7 @@ impl App {
     /// Frame `i`'s files to the trash; whether its scan is gone.
     fn discard_files(&mut self, i: usize) -> bool {
         for p in plenka_roll::files::frame_files(&self.frames[i].path) {
-            match discard(&p) {
+            match discard(std::slice::from_ref(&p)) {
                 Ok(()) => self.log.push(format!("{}: moved to the trash", p.display())),
                 Err(e) => {
                     self.fail(format!("{}: {e}", p.display()));

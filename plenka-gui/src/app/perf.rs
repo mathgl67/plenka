@@ -238,7 +238,7 @@ pub(super) fn start_statistics(keep: bool) {
 }
 
 /// Show `dir` in the system's file manager.
-fn open_folder(dir: &std::path::Path) -> std::io::Result<()> {
+pub(super) fn open_folder(dir: &std::path::Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let program = if cfg!(windows) {
         "explorer"

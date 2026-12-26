@@ -132,7 +132,7 @@ impl App {
         (self.work.analysis, self.work.analysis_of) = (None, Vec::new());
         self.work.analysis_cache = Default::default();
         self.delete.clear();
-        self.replace = None;
+        self.others = None;
         self.visible.clear();
         self.reach = None;
         let guide = (self.view.crop.overlay, self.view.crop.spiral);
@@ -282,6 +282,7 @@ impl App {
     pub(super) fn receive(&mut self, ctx: &egui::Context) {
         let mut scanned = Vec::new();
         let mut failed = None;
+        let long = self.exporting() || self.scan.busy();
         while let Ok(m) = self.work.rx.try_recv() {
             let fails = matches!(&m, Msg::ScanDone(Err(e)) | Msg::HolderPreview(Err(e)) | Msg::Ejected(Err(e)) if *e != plenka_roll::progress::Cancelled.to_string());
             let m = match self.scan.receive(m, ctx) {
@@ -345,6 +346,11 @@ impl App {
         }
         for s in scanned {
             self.scanned(ctx, s);
+        }
+        // An export or a scan over while the user is elsewhere: the system
+        // marks the window.
+        if long && !self.exporting() && !self.scan.busy() && !ctx.input(|i| i.focused) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational));
         }
         // The Scan screen shows it; the light table, where the batch's first
         // frame leads, would not: the batch would look complete.
@@ -450,7 +456,9 @@ impl App {
         }
         if let Some(e) = &mut self.export {
             e.done = Some(r.map(|_| ()));
+            e.made.took = e.made.began.map_or(e.made.took, |t| t.elapsed());
         }
+        self.others_seen = None;
     }
 
     /// The export is done: each frame's dirt, the dusty ones reported. The

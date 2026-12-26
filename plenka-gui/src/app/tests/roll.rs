@@ -624,7 +624,7 @@ fn frames_are_told_by_their_numbers() {
     assert!(h.state().errors.iter().all(|e| e.starts_with("frame 8: ")), "{:?}", h.state().errors);
     let a = h.state_mut();
     let scans: Vec<PathBuf> = a.frames.iter().map(|f| f.path.clone()).collect();
-    a.export = Some(Export { cancel: Default::default(), scans, pass: Pass::Render, at: 3, count: 3, done: None });
+    a.export = Some(Export { cancel: Default::default(), scans, pass: Pass::Render, at: 3, count: 3, made: Default::default(), done: None });
     a.exported(&[None, None, Some(Dirt::Infrared(50.0))]);
     assert!(a.log.iter().any(|l| l.starts_with("  frame 9 (r-09.tiff)")), "{:?}", a.log);
 }

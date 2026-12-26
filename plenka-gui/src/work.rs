@@ -949,9 +949,12 @@ pub fn render(job: RenderJob, current: Arc<AtomicU64>, cache: Arc<AnalysisCache>
 /// emptying the export folders `clear` of the roll in `dir`; `measured`:
 /// every frame's measurements, when current (the analysis pass is then
 /// skipped).
-pub fn export(frames: Vec<RollFrame>, measured: Option<Vec<Arc<Measured>>>, a: ConvertArgs, clear: Vec<PathBuf>, dir: PathBuf, to: ToApp) {
+pub fn export(frames: Vec<RollFrame>, measured: Option<Vec<Arc<Measured>>>, a: ConvertArgs, trash: bool, to: ToApp) {
     std::thread::spawn(move || {
-        let result = guarded(|| convert::export_roll(&frames, measured.as_deref(), (&dir, &clear, &crate::app::discard), &a, &to));
+        let result = guarded(|| match trash {
+            true => convert::export_roll(&frames, measured.as_deref(), &crate::app::discard, &a, &to),
+            false => convert::convert_roll_measured(&frames, measured.as_deref(), &a, &to),
+        });
         to.send(Msg::ExportDone(result.map_err(|e| format!("{e:#}"))));
     });
 }
@@ -1305,7 +1308,7 @@ mod tests {
         assert_eq!(sizes, [(6, [4096, 2048]), (2, [2048, 0]), (1, [0, 0])]);
         assert_eq!(big.levels[2][0].1.resolution(), [1250, 750]);
         // The positives, as `plenka convert` writes them.
-        export(frames.clone(), None, a, Vec::new(), PathBuf::new(), to);
+        export(frames.clone(), None, a, false, to);
         loop {
             if let Msg::ExportDone(r) = next(&rx) {
                 r.unwrap();
