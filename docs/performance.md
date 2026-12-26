@@ -541,3 +541,34 @@ Three planes of 24 Mpx (synthetic noise; same processor, AVX2; median of
   gradient's angle is kept doubled, as a cosine and a sine.
 - **No test per pixel inside:** the run of a row whose neighbors are all in
   the scan is worked out for the row; only the rest is held to the edges.
+
+## Step 9: vectors and memory reviewed, 2026-12-26 (byte-identical)
+
+In progress. `perf` on the Portra 135 roll and a 4x5 sheet, then the loops
+that weigh; medians against the binary before, 20 threads, AVX2, summed over
+the roll's 6 frames (the sheet: one). Same sha256 with AVX2 and scalar.
+
+| Stage | before | after |
+|---|---:|---:|
+| straighten, measuring (135) | 431 ms | 209 ms |
+| turn by 1.5°, export (135) | 154 ms | 85 ms |
+| planes read, measuring (135) | 209 ms | 87 ms |
+| write-dng (135) | 280 ms | 252 ms |
+| grain and color noise (135) | 1472 ms | 1111 ms |
+| grain (4x5) | 1025 ms | 656 ms |
+| `--dust` (4x5) | 1228 ms | 758 ms |
+| `convert --dust --grain 0.5 --sharpen 0.3` (4x5) | 5.6 s | 4.6 s |
+
+- **Straightening, turn** (`bilinear.rs`): places once for the three planes;
+  runs of neighbors read by whole vectors, no gather.
+- **Samples** (`samples.rs`): `f32::round` was a call for each sample.
+- **Guided filter:** a row at a time, in rings of `2r + 1` rows.
+- **Min, max:** no transposing; three steps a value down the columns.
+
+Left to do: the deskew's line search (a third of the processor time on the
+sheet), `box_row` by groups of rows (the infrared detection), the pixel
+loops outside `versions!`, `lto` and `codegen-units`.
+
+Seen, not done: a roll takes 3.3 million page faults, 7 s of the kernel's
+time over all threads. With `GLIBC_TUNABLES=glibc.malloc.hugetlb=1` (large
+pages), before these changes: 143,000 faults, `convert` 4.7 → 4.3 s.
