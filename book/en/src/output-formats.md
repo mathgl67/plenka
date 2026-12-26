@@ -23,6 +23,10 @@ point, so Lightroom, darktable or RawTherapee open it like a raw file with
 full latitude. Tools that ignore BaselineExposure, such as ImageMagick,
 show it darker.
 
+It also holds a preview, a JPEG of 2048 pixels, which file managers show without
+developing the file: the picture with its exposure, but without the settings that
+the DNG leaves out.
+
 ## Compression
 
 TIFF and DNG files are compressed without loss by default: the pixels read

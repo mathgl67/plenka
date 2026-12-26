@@ -131,7 +131,9 @@ a library (the GUI is to use it too).
   sheet's paths), `dirt.rs` (`Dirt`, infrared defects, `run_dust`),
   `tests.rs`; `mod.rs` re-exports them all, so callers write
   `convert::render`.
-- **`output.rs`:** TIFF, JPEG and DNG writers.
+- **`output.rs`:** TIFF, JPEG and DNG writers; a DNG's `preview` (2048 px JPEG
+  of its own linear values, exposed) goes in a SubIFD (`Val::Picture`), the raw
+  picture staying the first directory's.
 - **`tiff/`** (`read.rs`, `write.rs`, `dng.rs`)**:** minimal TIFF reader and writer, raw scans with their
   `ScanMeta` (scanner, date, place in the holder), plus a generic IFD
   writer for DNG. `Compression` (`--compression`, a recipe's

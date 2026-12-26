@@ -156,6 +156,8 @@ pub(crate) enum Val {
     SRational(Vec<(i32, i32)>),
     /// A directory of its own (EXIF's), which the tag points to.
     Ifd(Vec<(u16, Val)>),
+    /// A smaller picture (a DNG's preview): its directory, and its one strip.
+    Picture(Vec<(u16, Val)>, Vec<u8>),
 }
 
 impl Val {
@@ -165,7 +167,7 @@ impl Val {
             Val::Undefined(_) => 7,
             Val::Ascii(_) => 2,
             Val::Short(_) => 3,
-            Val::Long(_) | Val::Ifd(_) => 4,
+            Val::Long(_) | Val::Ifd(_) | Val::Picture(..) => 4,
             Val::Long8(_) => LONG8,
             Val::Rational(_) => 5,
             Val::SRational(_) => 10,
@@ -186,7 +188,7 @@ impl Val {
             Val::Rational(v) => (v.len() as u32, v.iter().flat_map(|(n, d)| [n.to_le_bytes(), d.to_le_bytes()].concat()).collect()),
             Val::SRational(v) => (v.len() as u32, v.iter().flat_map(|(n, d)| [n.to_le_bytes(), d.to_le_bytes()].concat()).collect()),
             // Its place, which only the writer knows.
-            Val::Ifd(_) => (1, vec![0; 4]),
+            Val::Ifd(_) | Val::Picture(..) => (1, vec![0; 4]),
         }
     }
 }
@@ -281,12 +283,24 @@ pub(super) fn write_ifd(mut w: impl Write, mut tags: Vec<(u16, Val)>, chunks: &[
     let mut offsets_at = (0, None);
     for (tag, val) in &tags {
         let (count, mut bytes) = val.bytes();
-        if let Val::Ifd(own) = val {
+        if let Val::Ifd(own) | Val::Picture(own, _) = val {
             if extra.len() % 2 == 1 {
                 extra.push(0);
             }
             let at = extra_start + extra.len();
-            extra.extend(directory(own.clone(), at, kind));
+            let mut own = own.clone();
+            if let Val::Picture(_, strip) = val {
+                // The strip right after its directory, whose length its
+                // place does not change.
+                own.extend([(273, Val::Long(vec![0])), (279, Val::Long(vec![strip.len() as u32]))]);
+                let after = at + directory(own.clone(), at, kind).len();
+                own.retain(|t| t.0 != 273);
+                own.push((273, Val::Long(vec![u32::try_from(after).map_err(|_| too_large())?])));
+            }
+            extra.extend(directory(own, at, kind));
+            if let Val::Picture(_, strip) = val {
+                extra.extend_from_slice(strip);
+            }
             bytes = u32::try_from(at).map_err(|_| too_large())?.to_le_bytes().to_vec();
         }
         let field = if bytes.len() <= wide {

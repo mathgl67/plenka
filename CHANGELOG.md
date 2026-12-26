@@ -17,6 +17,8 @@
 - The positives say in EXIF too, not in XMP alone, the camera, lens, aperture,
   speed, sensitivity, date, author and description of the roll's information:
   more viewers and galleries show them (a DNG has all but the camera there).
+- A DNG holds a preview: file managers show the picture, where they showed
+  nothing.
 - `{film}`, `{camera}`, `{date}` and `{recipe}` in the positives' names; what the
   information does not say is left out with its separator.
 - A border around the positives, of any color, wider at the bottom if asked,
