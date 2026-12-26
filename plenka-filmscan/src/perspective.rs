@@ -310,7 +310,8 @@ fn pixels_back(w: usize, h: usize, warp: &Warp) -> [f64; 9] {
 /// scan, its nearest edge pixel.
 pub fn cut(planes: &[Vec<f32>], w: usize, h: usize, r: Rect, warp: &Warp) -> Vec<Vec<f32>> {
     if warp.is_turn() {
-        return planes.par_iter().map(|p| crate::crop::cut_turned(p, w, h, r, warp.degrees)).collect();
+        let planes: Vec<&[f32]> = planes.iter().map(|p| &p[..]).collect();
+        return crate::crop::cut_turned_all(&planes, w, h, r, warp.degrees);
     }
     cut_at(simd::level(), planes, w, h, r, warp)
 }

@@ -24,7 +24,6 @@ use crate::stop::{Stop, Stopped};
 use crate::crop::max_trim_mm;
 use crate::frames::Film;
 use crate::negative::unblack;
-use crate::simd::{self, versions};
 use rayon::prelude::*;
 
 /// Largest angle corrected, in degrees: beyond, it is not a skew.
@@ -550,42 +549,13 @@ pub fn skew_of(found: &[Side; 4]) -> Skew {
 /// `plane` (`w` x `h`) with the lean `skew` taken out, bilinear, about its
 /// centre; outside, the nearest edge pixel.
 pub fn straighten(plane: &[f32], w: usize, h: usize, skew: Skew) -> Vec<f32> {
-    let (th, tv) = (skew.horizontal.to_radians().tan(), skew.vertical.to_radians().tan());
-    let (cx, cy) = ((w as f64 - 1.0) / 2.0, (h as f64 - 1.0) / 2.0);
-    let mut out = vec![0.0; w * h];
-    if w == 0 {
-        return out;
-    }
-    let level = simd::level();
-    out.par_chunks_mut(w).enumerate().for_each(|(y, row)| straighten_row(level, row, plane, w, h, y, th, tv, cx, cy));
-    out
+    straighten_all(&[plane], w, h, skew).remove(0)
 }
 
-versions! {
-    /// Row `y` of [`straighten`].
-    fn straighten_row(row: &mut [f32], plane: &[f32], w: usize, h: usize, y: usize, th: f64, tv: f64, cx: f64, cy: f64) {
-        let dy = y as f64 - cy;
-        for (x, o) in row.iter_mut().enumerate() {
-            let dx = x as f64 - cx;
-            // Where an output pixel was: further left lower down by the
-            // vertical lean, lower further right by the horizontal one.
-            let sx = (x as f64 - tv * dy).clamp(0.0, w as f64 - 1.0);
-            let sy = (y as f64 + th * dx).clamp(0.0, h as f64 - 1.0);
-            *o = bilinear(plane, w, h, sx, sy);
-        }
-    }
-}
-
-/// `plane` at (`sx`, `sy`), both at least 0 (so truncated is floored, and
-/// no call to `floor`, which the baseline x86-64 has no instruction for).
-#[inline(always)]
-pub(crate) fn bilinear(plane: &[f32], w: usize, h: usize, sx: f64, sy: f64) -> f32 {
-    let (x0, y0) = (sx as usize, sy as usize);
-    let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
-    let (fx, fy) = ((sx - x0 as f64) as f32, (sy - y0 as f64) as f32);
-    let top = plane[y0 * w + x0] * (1.0 - fx) + plane[y0 * w + x1] * fx;
-    let bottom = plane[y1 * w + x0] * (1.0 - fx) + plane[y1 * w + x1] * fx;
-    top * (1.0 - fy) + bottom * fy
+/// [`straighten`] of a frame's planes, read together.
+pub fn straighten_all(planes: &[&[f32]], w: usize, h: usize, skew: Skew) -> Vec<Vec<f32>> {
+    let way = crate::bilinear::Way::Lean { th: skew.horizontal.to_radians().tan(), tv: skew.vertical.to_radians().tan() };
+    crate::bilinear::resampled(planes, w, h, crate::frames::Rect { x: 0, y: 0, width: w, height: h }, way)
 }
 
 #[cfg(test)]

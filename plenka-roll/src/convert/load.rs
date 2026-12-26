@@ -145,7 +145,7 @@ pub(super) fn load_straight(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>,
         };
         if !skew.is_straight() {
             let _t = perf::stage("straighten", w * h);
-            frame.planes = frame.planes.par_iter().map(|p| plenka_filmscan::deskew::straighten(p, w, h, skew)).collect();
+            frame.planes = plenka_filmscan::deskew::straighten_all(&refs(&frame.planes), w, h, skew);
             frame.skew = Some(skew);
             sides = None;
         }
