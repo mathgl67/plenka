@@ -2820,11 +2820,9 @@ version = "0.5.0"
 dependencies = [
  "anyhow",
  "clap",
- "jpeg-encoder",
  "plenka-drivers",
  "plenka-filmscan",
  "plenka-roll",
- "toml",
 ]
 
 [[package]]

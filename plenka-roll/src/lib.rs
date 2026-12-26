@@ -25,9 +25,10 @@
 
 mod atomic;
 pub mod borders;
+pub mod config;
 pub mod contact;
-pub mod curves;
 pub mod convert;
+pub mod curves;
 pub mod device;
 pub mod files;
 pub mod history;

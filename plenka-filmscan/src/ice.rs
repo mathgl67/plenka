@@ -259,7 +259,6 @@ pub fn defect_mask_until(ir: &[f32], vis: &[f32], w: usize, h: usize, dpi: f64, 
     Ok(IceReport { defect_pixels, pixels, noise, crosstalk, mask })
 }
 
-/// A transmission in a mask byte, 1 to 254.
 /// Rows of a band [`hysteresis`] grows on its own.
 const BAND_ROWS: usize = 64;
 

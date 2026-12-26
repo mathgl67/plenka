@@ -160,19 +160,11 @@ impl Edge {
     }
 }
 
-/// The picture's edges in a frame scan, left, right, top and bottom: the
-/// innermost straight edge with even clear film outside, on each side
-/// where there is one. `planes` are linear transmission (1 or 3) with the
-/// scanner's `black` per channel.
-pub fn edges(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32], film: Film) -> [Option<Edge>; 4] {
-    sides(planes, w, h, dpi, black, film).map(|s| s.clear)
-}
-
 /// What bounds the picture on one side of a frame scan.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Side {
-    /// The picture's edge against clear film (see [`edges`]), dark on a
-    /// slide.
+    /// The picture's edge against clear film, dark on a slide: the innermost
+    /// straight edge with an even outside.
     pub clear: Option<Edge>,
     /// Where there is none: the holder's edge over the picture, the
     /// innermost straight edge with an even outside much darker than the

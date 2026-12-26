@@ -353,40 +353,6 @@ impl ExtStatus {
     }
 }
 
-/// `ESC i`: hardware property (only used on "dumb" scanners).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HwProperty {
-    pub standard_resolution: u16,
-    pub sensor: u8,
-    pub color_sequence: u8,
-    pub line_spacing: (u8, u8),
-    pub x_resolutions: Vec<u16>,
-    pub y_resolutions: Vec<u16>,
-}
-
-impl HwProperty {
-    pub fn parse(data: &[u8]) -> Result<Self> {
-        let mut r = Le::new(data, "ESC i");
-        let standard_resolution = r.u16()?;
-        let sensor = r.u8()?;
-        let color_sequence = r.u8()?;
-        let line_spacing = (r.u8()?, r.u8()?);
-        r.bytes(8)?;
-        let mut lists = [Vec::new(), Vec::new()];
-        for list in &mut lists {
-            loop {
-                let v = r.u16()?;
-                if v == 0 {
-                    break;
-                }
-                list.push(v);
-            }
-        }
-        let [x_resolutions, y_resolutions] = lists;
-        Ok(HwProperty { standard_resolution, sensor, color_sequence, line_spacing, x_resolutions, y_resolutions })
-    }
-}
-
 /// Values of `ScanParameters::option_control` (`ESC e` / `FS W`).
 pub mod option_control {
     pub const DISABLE: u8 = 0x00;
@@ -639,20 +605,6 @@ mod tests {
         let id = Identity::parse(b"D1").unwrap();
         assert!(id.is_dumb() && id.resolutions.is_empty() && (id.max_width, id.max_height) == (0, 0));
         assert!(!Identity::parse(b"B8").unwrap().is_dumb());
-    }
-
-    #[test]
-    fn hardware_property() {
-        let mut b = vec![0x60, 0x09, 1, 2, 3, 4];
-        b.extend([0; 8]);
-        for list in [&[300u16, 600][..], &[300]] {
-            list.iter().for_each(|v| b.extend(v.to_le_bytes()));
-            b.extend([0, 0]);
-        }
-        let hw = HwProperty::parse(&b).unwrap();
-        assert_eq!((hw.standard_resolution, hw.sensor, hw.color_sequence, hw.line_spacing), (2400, 1, 2, (3, 4)));
-        assert_eq!((hw.x_resolutions, hw.y_resolutions), (vec![300, 600], vec![300]));
-        assert!(HwProperty::parse(&b[..b.len() - 2]).is_err(), "a list without its end");
     }
 
     #[test]

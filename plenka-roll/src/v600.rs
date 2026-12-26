@@ -113,7 +113,7 @@ impl<S: Scanner> Scanner for V600<S> {
 /// Where the firmware is kept: `plenka/v600-firmware.bin` in the user's
 /// configuration folder.
 pub fn firmware_path() -> Result<PathBuf> {
-    Ok(crate::recipes::config_dir()?.join("v600-firmware.bin"))
+    Ok(crate::config::dir()?.join("v600-firmware.bin"))
 }
 
 /// Read and check a firmware file.

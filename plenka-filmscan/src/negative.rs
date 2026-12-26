@@ -24,7 +24,6 @@
 
 use rayon::prelude::*;
 use crate::filter::percentile;
-use crate::frames::Gray;
 
 #[derive(Debug, Clone)]
 pub struct BwParams {
@@ -196,18 +195,6 @@ fn luminance(lin: impl Fn(usize) -> f32, channels: usize) -> f32 {
     if channels == 3 { 0.2126 * lin(0) + 0.7152 * lin(1) + 0.0722 * lin(2) } else { lin(0) }
 }
 
-#[derive(Debug, Clone)]
-pub struct BwResult {
-    /// sRGB-encoded values, 0.0 to 1.0, same layout as the input.
-    pub data: Vec<f32>,
-    pub base: f32,
-    /// Density above base mapped to black / white.
-    pub d_black: f32,
-    pub d_white: f32,
-    /// Exposure applied, in stops (chosen automatically or given).
-    pub exposure: f32,
-}
-
 /// Lowest transmission (after black subtraction) trusted when measuring
 /// color end points.
 const MIN_T: f32 = 0.002;
@@ -257,15 +244,10 @@ fn histogram(len: usize, bins: usize, bin: impl Fn(usize) -> Option<usize> + Syn
         )
 }
 
-/// Film base estimate: the brightest transmission that is not open or
-/// clipped (99.9th percentile below 0.995). On a frame scanned with a
-/// margin this is the border; otherwise the thinnest shadow.
-pub fn estimate_base(img: &Gray) -> f32 {
-    base_of(&img.data, |v| v)
-}
-
-/// The film base of `values`, transmissions through `t`: a high percentile
-/// of their histogram (counts, the same in any order: built in parallel).
+/// The film base of `values`, transmissions through `t`: the brightest that
+/// is not open or clipped, a high percentile below 0.995 of their histogram
+/// (counts, the same in any order: built in parallel). On a frame scanned
+/// with a margin this is the border; otherwise the thinnest shadow.
 fn base_of(values: &[f32], t: impl Fn(f32) -> f32 + Sync) -> f32 {
     let hist = values
         .par_chunks(1 << 16)
@@ -293,12 +275,6 @@ fn base_of(values: &[f32], t: impl Fn(f32) -> f32 + Sync) -> f32 {
 
 fn density(t: f32, base: f32) -> f32 {
     (base / t.max(1e-6)).log10().clamp(0.0, MAX_D)
-}
-
-/// A scene-linear value (see [`Analysis::render_scene`]) to its output:
-/// shoulder, then sRGB encoding.
-pub fn finish(v: f32, tone: &Tone) -> f32 {
-    srgb_encode(shoulder(v, tone.shoulder))
 }
 
 pub fn srgb_encode(l: f32) -> f32 {
@@ -921,13 +897,9 @@ impl Analysis {
         plane.par_iter().map(|&v| srgb_encode(shoulder(scene(v) * k, tone.shoulder))).collect()
     }
 
-    /// Render one channel scene-linear, before the tone curve: 1 at the
-    /// white point, with `tone.balance` but without exposure or shoulder
-    /// (for raw-like outputs that carry the exposure separately). Values
-    /// above 1 (highlights past the white point) are kept.
     /// Scene-linear values of channel `c` with the exposure and balance
-    /// applied, before the shoulder and the encoding: [`Self::render`] is
-    /// [`finish`] of these. For work across the channels (local tone).
+    /// applied, before the shoulder and the encoding, which [`Self::render`]
+    /// adds. For work across the channels (local tone).
     pub fn render_scene(&self, c: usize, plane: &[f32], black: f32, tone: &Tone) -> Vec<f32> {
         let balance = if self.bases.len() == 3 { tone.balance[c] } else { 0.0 };
         let k = 2f32.powf(self.exposure + balance);
@@ -935,72 +907,86 @@ impl Analysis {
         plane.par_iter().map(|&v| scene(v) * k).collect()
     }
 
+    /// Render one channel scene-linear, before the tone curve: 1 at the
+    /// white point, with `tone.balance` but without exposure or shoulder
+    /// (for raw-like outputs that carry the exposure separately). Values
+    /// above 1 (highlights past the white point) are kept.
     pub fn render_linear(&self, c: usize, plane: &[f32], black: f32, tone: &Tone) -> Vec<f32> {
         let balance = if self.bases.len() == 3 { tone.balance[c] } else { 0.0 };
         let k = 2f32.powf(balance);
         let scene = self.scene_fn(c, black);
         plane.par_iter().map(|&v| (scene(v) * k).max(0.0)).collect()
     }
-
-    fn result(&self, c: usize, data: Vec<f32>) -> BwResult {
-        BwResult { data, base: self.bases[c], d_black: self.ends[c].0, d_white: self.ends[c].1, exposure: self.exposure }
-    }
-}
-
-/// B&W negative to positive, one frame (see [`Collector`] for a roll).
-pub fn invert_bw(img: &Gray, p: &BwParams) -> BwResult {
-    let mut col = Collector::new(&[0.0], p.inset);
-    col.add(&[&img.data], img.width, img.height);
-    let a = col.analyze(p, p.base.as_ref().map(std::slice::from_ref));
-    a.result(0, a.render(0, &img.data, 0.0, &p.tone))
-}
-
-#[derive(Debug, Clone)]
-pub struct ColorParams {
-    /// Black, white clipping, film contrast and measuring inset, shared by
-    /// the three channels. `base` is ignored: see `bases`.
-    pub common: BwParams,
-    /// Film base transmission per channel. `None`: estimated per channel.
-    pub bases: Option<[f32; 3]>,
-    /// Scanner black level per channel (what the opaque holder reads),
-    /// subtracted first.
-    pub black: [f32; 3],
-}
-
-impl Default for ColorParams {
-    fn default() -> Self {
-        ColorParams { common: BwParams::default(), bases: None, black: [0.0; 3] }
-    }
-}
-
-/// Color negative to positive, one frame (see [`Collector`] for a roll).
-///
-/// 1. Each channel: scanner black subtracted, then density above that
-///    channel's film base, which removes the orange mask.
-/// 2. White and black points from the same pixels in all channels (see
-///    [`neutral_ends`]), so the brightest highlight and the deepest shadow
-///    come out neutral. Only pixels measurable in all channels (above 0.002
-///    after black) count: denser ones are at the scanner's noise floor in
-///    blue, and per-channel percentiles would chase that noise.
-/// 3. Each channel maps with its own contrast: `film_gamma` scaled by its
-///    density range over green's. Color negative layers do not share one
-///    contrast (on Ektar 100 seen by the V850, blue spans 1.6 times red's
-///    density range), and with a single gamma the midtones turn yellow.
-///
-/// `planes` are the linear R, G, B transmissions; results are sRGB-encoded.
-pub fn invert_color(planes: [&[f32]; 3], w: usize, h: usize, p: &ColorParams) -> [BwResult; 3] {
-    let mut col = Collector::new(&p.black, p.common.inset);
-    col.add(&planes, w, h);
-    let a = col.analyze(&p.common, p.bases.as_ref().map(|b| &b[..]));
-    std::array::from_fn(|c| a.result(c, a.render(c, planes[c], p.black[c], &p.common.tone)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::frames::Gray;
 
-    /// Slides: brighter stays brighter and colors keep their ratios; the
-    /// roll's brightest parts come near white.
+    #[derive(Debug, Clone)]
+    struct BwResult {
+        /// sRGB-encoded values, 0.0 to 1.0, same layout as the input.
+        data: Vec<f32>,
+        /// Density above base mapped to black / white.
+        d_black: f32,
+        d_white: f32,
+        /// Exposure applied, in stops (chosen automatically or given).
+        exposure: f32,
+    }
+
+    fn result(a: &Analysis, c: usize, data: Vec<f32>) -> BwResult {
+        BwResult { data, d_black: a.ends[c].0, d_white: a.ends[c].1, exposure: a.exposure }
+    }
+
+    /// B&W negative to positive, one frame (see [`Collector`] for a roll).
+    fn invert_bw(img: &Gray, p: &BwParams) -> BwResult {
+        let mut col = Collector::new(&[0.0], p.inset);
+        col.add(&[&img.data], img.width, img.height);
+        let a = col.analyze(p, p.base.as_ref().map(std::slice::from_ref));
+        result(&a, 0, a.render(0, &img.data, 0.0, &p.tone))
+    }
+
+    #[derive(Debug, Clone)]
+    struct ColorParams {
+        /// Black, white clipping, film contrast and measuring inset, shared by
+        /// the three channels. `base` is ignored: see `bases`.
+        common: BwParams,
+        /// Film base transmission per channel. `None`: estimated per channel.
+        bases: Option<[f32; 3]>,
+        /// Scanner black level per channel (what the opaque holder reads),
+        /// subtracted first.
+        black: [f32; 3],
+    }
+
+    impl Default for ColorParams {
+        fn default() -> Self {
+            ColorParams { common: BwParams::default(), bases: None, black: [0.0; 3] }
+        }
+    }
+
+    /// Color negative to positive, one frame (see [`Collector`] for a roll).
+    ///
+    /// 1. Each channel: scanner black subtracted, then density above that
+    ///    channel's film base, which removes the orange mask.
+    /// 2. White and black points from the same pixels in all channels (see
+    ///    [`neutral_ends`]), so the brightest highlight and the deepest shadow
+    ///    come out neutral. Only pixels measurable in all channels (above 0.002
+    ///    after black) count: denser ones are at the scanner's noise floor in
+    ///    blue, and per-channel percentiles would chase that noise.
+    /// 3. Each channel maps with its own contrast: `film_gamma` scaled by its
+    ///    density range over green's. Color negative layers do not share one
+    ///    contrast (on Ektar 100 seen by the V850, blue spans 1.6 times red's
+    ///    density range), and with a single gamma the midtones turn yellow.
+    ///
+    /// `planes` are the linear R, G, B transmissions; results are sRGB-encoded.
+    fn invert_color(planes: [&[f32]; 3], w: usize, h: usize, p: &ColorParams) -> [BwResult; 3] {
+        let mut col = Collector::new(&p.black, p.common.inset);
+        col.add(&planes, w, h);
+        let a = col.analyze(&p.common, p.bases.as_ref().map(|b| &b[..]));
+        std::array::from_fn(|c| result(&a, c, a.render(c, planes[c], p.black[c], &p.common.tone)))
+    }
+
     /// Points and a film gamma that make no sense: still a picture, each
     /// value finite before the filters.
     #[test]
@@ -1014,6 +1000,8 @@ mod tests {
         assert!(light.iter().all(|v| v.is_finite()) && light.iter().any(|&v| v > 1.0));
     }
 
+    /// Slides: brighter stays brighter and colors keep their ratios; the
+    /// roll's brightest parts come near white.
     #[test]
     fn slides_are_exposed_not_inverted() {
         let (w, h) = (100, 100);
@@ -1498,7 +1486,7 @@ mod tests {
         for v in img.data.iter_mut().take(500) {
             *v = 1.0;
         }
-        let b = estimate_base(&img);
+        let b = base_of(&img.data, |v| v);
         assert!((b - 0.85 * 10f32.powf(-0.1)).abs() < 0.01, "{b}");
     }
 }

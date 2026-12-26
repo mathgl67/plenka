@@ -22,8 +22,6 @@ plenka-roll.workspace = true
 plenka-filmscan.workspace = true
 anyhow.workspace = true
 clap.workspace = true
-jpeg-encoder = "0.7.1"
-toml = { version = "1.2.3", default-features = false, features = ["std", "serde", "parse"] }
 
 [dev-dependencies]
 plenka-drivers = { workspace = true, features = ["mock"] }

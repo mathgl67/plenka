@@ -187,7 +187,6 @@ pub struct Job {
     start: Instant,
     pixels: Cell<u64>,
     status: Cell<Status>,
-    engine: Cell<&'static str>,
     previous: Option<Ctx>,
 }
 
@@ -197,18 +196,13 @@ pub fn job(kind: &'static str, frame: Option<usize>) -> Job {
     let previous = CURRENT.with(|c| c.replace(Some(ctx)));
     state().running.push(Running { job: ctx.id, kind, frame, started: Instant::now() });
     CHANGES.fetch_add(1, Ordering::Relaxed);
-    Job { ctx, start: Instant::now(), pixels: Cell::new(0), status: Cell::new(Status::Done), engine: Cell::new("cpu"), previous }
+    Job { ctx, start: Instant::now(), pixels: Cell::new(0), status: Cell::new(Status::Done), previous }
 }
 
 impl Job {
     /// The pixels of the frame worked on, for the job's record.
     pub fn pixels(&self, px: usize) {
         self.pixels.set(px as u64);
-    }
-
-    /// Where the job ran ("cpu" by default).
-    pub fn engine(&self, engine: &'static str) {
-        self.engine.set(engine);
     }
 
     /// How the job ends, from its result: stopped if it was cancelled.
@@ -235,8 +229,8 @@ impl Drop for Job {
     fn drop(&mut self) {
         CURRENT.with(|c| c.set(self.previous));
         state().running.retain(|r| r.job != self.ctx.id);
-        let (ctx, pixels, status, engine) = (self.ctx, self.pixels.get(), self.status.get(), self.engine.get());
-        record(Some(ctx), TOTAL, self.start.elapsed(), pixels, status, engine);
+        let (ctx, pixels, status) = (self.ctx, self.pixels.get(), self.status.get());
+        record(Some(ctx), TOTAL, self.start.elapsed(), pixels, status, "cpu");
     }
 }
 
@@ -394,7 +388,7 @@ pub fn set_gpu(name: Option<String>) {
 
 /// The statistics folder: `perf/` in the user's configuration folder.
 pub fn default_dir() -> anyhow::Result<PathBuf> {
-    Ok(crate::recipes::config_dir()?.join("perf"))
+    Ok(crate::config::dir()?.join("perf"))
 }
 
 /// Append the records to files in `dir` from now on (None: stop), after
