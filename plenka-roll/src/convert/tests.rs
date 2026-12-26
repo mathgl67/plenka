@@ -423,6 +423,44 @@ fn events_and_cancelling() {
     assert!(!d.join("a-stopped.tiff").exists());
 }
 
+/// No positive nor contact sheet over a scan or an infrared pass, those
+/// given or others of the roll, however the paths are written.
+#[test]
+fn scans_are_never_written_over() {
+    let d = tmp_dir("over-scans");
+    for n in ["01.tiff", "02.tiff", "01-ir.tiff", "02-ir.tiff", "IMG_a.tiff", "IMG_b.tiff"] {
+        save(&image16(120, 80, 3, |x, y, c| negative(x, y, c, 120, 0.0)), &d.join(n));
+    }
+    std::fs::create_dir(d.join("sub")).unwrap();
+    let read = || ["01.tiff", "02.tiff", "01-ir.tiff", "02-ir.tiff", "IMG_a.tiff", "IMG_b.tiff"].map(|n| std::fs::read(d.join(n)).unwrap());
+    let before = read();
+    let run = |inputs: &[&str], output: PathBuf, flags: &[&str]| {
+        let job = ConvertFiles { inputs: inputs.iter().map(|n| d.join(n)).collect(), output: Some(output), no_ice: true, film: None };
+        convert_files(job, &args(flags), &Layer::default(), &Library::default(), &Stderr)
+    };
+    let around = d.join("sub/..");
+    for (inputs, output, flags) in [
+        (&["01.tiff"][..], d.join("01.tiff"), &[][..]),
+        (&["01.tiff"], around.join("01.tiff"), &[]),
+        (&["01.tiff"], d.join("02.tiff"), &[]),
+        (&["01.tiff"], d.join("01-ir.tiff"), &[]),
+        (&["01.tiff"], d.join("02-ir.tiff"), &[]),
+        (&["IMG_a.tiff"], around.join("IMG_a.tiff"), &[]),
+        (&["IMG_a.tiff", "IMG_b.tiff"], around.join(""), &["--name", "{scan}"]),
+        (&["01.tiff"], d.join("one.tiff"), &["--contact", d.join("01.tiff").to_str().unwrap()]),
+    ] {
+        let done = run(inputs, output.clone(), flags);
+        assert!(read() == before, "{inputs:?} -> {}", output.display());
+        let e = done.unwrap_err().to_string();
+        assert!(e.contains("scan"), "{e}");
+    }
+    // Elsewhere, and written again there: as asked.
+    for _ in 0..2 {
+        run(&["01.tiff"], d.join("sub/02.tiff"), &[]).unwrap();
+    }
+    assert!(d.join("sub/02.tiff").exists() && read() == before);
+}
+
 /// Slides, by the option or the roll's file: bright stays bright, and
 /// the steps the interface takes give what is written.
 #[test]

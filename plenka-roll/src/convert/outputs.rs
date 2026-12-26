@@ -94,7 +94,6 @@ pub fn contact_name(roll: &crate::roll::Roll, scan: &Path) -> String {
 /// one name, or a name would be read back as a scan of the roll.
 pub fn positive_paths(scans: &[(u32, &Path)], dir: &Path, template: &str, ext: &str, roll: &crate::roll::Roll) -> Result<Vec<PathBuf>> {
     let number = roll.get("number").map(|v| v.display());
-    let canonical = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
     let mut out: Vec<PathBuf> = Vec::new();
     for &(frame, scan) in scans {
         let folder = files::folder_name(scan);
@@ -104,13 +103,20 @@ pub fn positive_paths(scans: &[(u32, &Path)], dir: &Path, template: &str, ext: &
         if out.contains(&p) {
             bail!("two frames would be written to {}: give each its own name (--name with {{frame}} or {{scan}})", p.display());
         }
-        let scans_dir = scan.parent().map(canonical);
-        if scans.iter().any(|(_, s)| *s == p) || (files::read_as_scan(&p) && dir.exists() && scans_dir == Some(canonical(dir))) {
+        if scans.iter().any(|(_, s)| *s == p) || taken_for_a_scan(&p, scan) {
             bail!("{} would be taken for a scan of the roll: write the positives to another folder (positives/), or name them otherwise (--name)", p.display());
         }
         out.push(p);
     }
     Ok(out)
+}
+
+/// Whether a file at `path` would be read as a scan, or an infrared pass,
+/// of the roll `scan` is of: in its folder, under such a name.
+pub(super) fn taken_for_a_scan(path: &Path, scan: &Path) -> bool {
+    let dir = |p: &Path| p.parent().map(|d| if d.as_os_str().is_empty() { Path::new(".") } else { d }).and_then(|d| d.canonicalize().ok());
+    let infrared = path.file_stem().is_some_and(|s| s.to_string_lossy().ends_with("-ir"));
+    (files::read_as_scan(path) || infrared) && dir(path).is_some_and(|d| dir(scan) == Some(d))
 }
 
 /// Where the contact sheet of `frames` goes, when one is asked for:

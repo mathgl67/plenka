@@ -130,9 +130,24 @@ fn ready<M>(frames: &[RollFrame], measured: Option<&[M]>, a: &ConvertArgs) -> Re
     for f in frames.iter().filter(|f| !f.outputs.is_empty()) {
         std::fs::File::open(&f.input).with_context(|| format!("read {}", f.input.display()))?;
     }
+    spare_scans(frames, a)?;
     let roll = crate::roll::Roll::find(a.roll.as_deref(), &frames[0].input)?;
     let signing = Signing::load(frames.iter().flat_map(|f| &f.outputs).filter(|o| o.format != OutFormat::Dng).filter_map(|o| o.signature.as_ref()))?;
     Ok(Ready { roll, signing })
+}
+
+/// Refuse to write a positive or the contact sheet over one of the scans
+/// or its infrared pass, however its path is written.
+fn spare_scans(frames: &[RollFrame], a: &ConvertArgs) -> Result<()> {
+    let scans: std::collections::HashSet<PathBuf> =
+        frames.iter().flat_map(|f| [Some(f.input.clone()), f.ir.clone(), Some(ir_path(&f.input))]).flatten().filter_map(|p| p.canonicalize().ok()).collect();
+    let contact = contact_path(frames, a);
+    for p in frames.iter().flat_map(|f| &f.outputs).map(|o| &o.path).chain(&contact) {
+        if p.canonicalize().is_ok_and(|p| scans.contains(&p)) {
+            bail!("{} is a scan of the roll: write to another folder (positives/), or under another name", p.display());
+        }
+    }
+    Ok(())
 }
 
 /// [`convert_roll_measured`], once [`ready`].
@@ -508,6 +523,9 @@ pub fn convert_files(job: ConvertFiles, args: &ConvertArgs, given: &Layer, libra
                 paths.iter().zip(&numbered).map(|(p, (n, _))| dressed(p, *n)).collect::<Result<_>>()?
             } else {
                 OutFormat::of_output(o, args.format)?;
+                if taken_for_a_scan(o, first) {
+                    bail!("{} is a scan of the roll, or would be taken for one: write to another folder (positives/), or under another name", o.display());
+                }
                 vec![dressed(o, numbered[0].0)?]
             }
         }
