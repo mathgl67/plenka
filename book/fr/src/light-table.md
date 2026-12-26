@@ -98,23 +98,31 @@ poussières, sa netteté et de combien elle penchait : survolez-les pour en
 savoir plus.
 
 ![Les réglages propres d'une vue](images/frame-settings.webp)
-*La vue 2 avec sa propre exposition : le réglage coché est celui de la vue, les autres suivent le rouleau.*
+*La vue 2 avec sa propre exposition : les réglages marqués d'un point sont ceux de la vue, les autres suivent le rouleau.*
 
-Sur une vue, chaque réglage montre la valeur du rouleau, et passe en
-ambre dès qu'il est propre à la vue. Le
-changer (ou le cocher) donne à la vue sa propre valeur ; le décocher
-reprend celle du rouleau, et une petite marque sous un curseur montre où
-est la valeur du rouleau. **Réinitialiser la vue**
-(<kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>R</kbd>) les décoche tous.
-Bouger le curseur d'exposition désactive l'exposition automatique ;
-**auto**, au bout de sa ligne, y revient.
+Sur une vue, chaque réglage montre la valeur du rouleau. Le changer donne à la
+vue la sienne : il passe en ambre, avec un point devant son nom, et une petite
+marque sous un curseur montre où est la valeur du rouleau.
 
-Un double-clic sur le nom d'un réglage ou sur son curseur le remet à sa
-valeur par défaut (celui d'une vue : à celle du rouleau) ; la flèche ronde
-au bout de sa ligne aussi, présente tant que le réglage est fixé. Un petit trait
-sur le rail d'un curseur montre où est la valeur par défaut. Chaque
-groupe est une section : cliquez son titre pour la replier ; la flèche
-ronde du titre remet tout le groupe.
+Le point devant un nom dit que le réglage est modifié, sur le rouleau comme sur
+une vue. Un clic dessus (une flèche sous le pointeur) le remet à sa valeur par
+défaut (celui d'une vue : à celle du rouleau) ; un double-clic sur le nom ou sur
+le curseur aussi. Un **A** à cette place dit que la valeur est automatique,
+mesurée sur le rouleau ; un clic la garde telle quelle, réglée à la main. Pour
+garder sur une vue la valeur qu'elle a du rouleau, quoi que devienne celle-ci :
+clic droit sur le nom, **Garder cette valeur pour la vue**. **Réinitialiser la
+vue** (<kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>R</kbd>) remet tous ceux d'une vue.
+
+Un petit trait sur le rail d'un curseur montre où est la valeur par défaut. Avec
+<kbd>Maj</kbd> enfoncée, glisser change la valeur cinq fois plus lentement. Les
+rails de l'exposition et de l'angle parcourent ce qui sert le plus ; tapez le
+nombre, ou glissez-le, pour aller au-delà.
+
+Chaque groupe est une section : cliquez son titre pour la replier, plenka s'en
+souvient ; la flèche ronde du titre, présente quand quelque chose y est modifié,
+remet tout le groupe. **Plus…** montre les réglages rarement utiles d'un
+groupe, avec un point quand l'un d'eux est modifié. **Modifiés seulement** ne
+laisse que les réglages modifiés, ceux de tous les groupes.
 
 ## L'histogramme
 
@@ -135,11 +143,16 @@ auquel ils s'appliquent (couleur, N&B, scans avec passe infrarouge).
 |---|---|
 | **Essentiel** | Exposition (auto ou en diaphs), Contraste, Point noir et Point blanc (négatifs : auto, ou réglés ; voir [la pipette](tone.md#points-noir-et-blanc--la-pipette)), Saturation, Balance (R, G, B en diaphs) |
 | **Ton** | Courbe (voir [la courbe](tone.md#la-courbe)), Ton local, Clarté, Vignetage et Taille du vignetage (voir [le vignetage](tone.md#des-coins-plus-sombres--le-vignetage)), Épaule, Garder la teinte (couleur) |
-| **Couleur** | Vibrance, Couleurs délavées |
-| **Géométrie** | Rotation, Miroir, Angle, Recadrage, Format, Redresser, Film, Format de vue |
+| **Couleur** | Ombres et Hautes lumières (une balance à elles), Vibrance, Couleurs des diapositives, Couleurs délavées |
+| **Film** | Film, Format de vue, Gamma du film, Base du film |
+| **Géométrie** | Rotation, Angle, Miroir, Recadrage, Proportions, Redresser |
 | **Détail** | Déflouter, Netteté, Grain, Bruit couleur |
-| **Nettoyage** | Poussières (N&B, et couleur sans infrarouge) |
-| **Avancé** | Gamma du film, Tons moyens neutres, Écrêtage noir %, Écrêtage blanc %, Adapter les vues, Chaque vue seule, Netteté µm, Seuil de netteté, Infrarouge mm, Seuil infrarouge, le détail des poussières, les seuils de vue poussiéreuse, Niveau du noir, Base du film |
+| **Nettoyage** | Poussières (N&B, et couleur sans infrarouge), Infrarouge mm, Seuil infrarouge |
+
+Sous **Plus…** : Écrêtage noir % et Écrêtage blanc % (**Ton**), Tons moyens
+neutres (**Couleur**), Adapter les vues, Chaque vue seule et Niveau du noir
+(**Film**), Netteté µm et Seuil de netteté (**Détail**), le détail des poussières
+et les seuils de vue poussiéreuse (**Nettoyage**).
 
 Ce que fait chacun est dit avec son option dans
 [Convertir](converting.md#options) ; survoler le nom d'un réglage le dit

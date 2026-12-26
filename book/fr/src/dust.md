@@ -19,7 +19,7 @@ nouveau.
 
 S'il reste quelque chose, ou si du détail est pris pour de la poussière :
 
-| | Interface (**Avancé**) | Option |
+| | Interface (**Nettoyage**) | Option |
 |---|---|---|
 | un défaut plus large | augmentez **Infrarouge mm** | `--ice-width` |
 | des défauts plus pâles | baissez **Seuil infrarouge** | `--ice-threshold` |

@@ -7,7 +7,7 @@ ses propres réglages à une vue qui en a besoin : double-cliquez-la.
 ## Avec les curseurs
 
 1. **Exposition** : automatique par défaut. Bouger le curseur la règle à la
-   main, en diaphs ; cochez **auto** pour y revenir.
+   main, en diaphs ; le point devant son nom revient à l'automatique.
 2. **Contraste** : plus ou moins, autour du gris moyen.
 3. **Ton local** : ouvre les ombres et retient les ciels, comme un tireur
    qui masque et fait venir.
@@ -48,14 +48,14 @@ Un ciel trop clair, un visage dans l'ombre : **Masques** (<kbd>M</kbd>), voir
 ## Points noir et blanc : la pipette
 
 Les points noir et blanc d'un négatif (dans l'**Essentiel** des réglages)
-sont **auto** par défaut : mesurés sur le rouleau, une petite part de ses
-pixels écrêtée (**Écrêtage noir %**, **Écrêtage blanc %**). Éteignez
-**auto**, au bout de leur ligne, pour les régler : les valeurs mesurées restent, en densités du
+sont automatiques par défaut (un **A** devant leur nom) : mesurés sur le rouleau, une petite part de ses
+pixels écrêtée (**Écrêtage noir %**, **Écrêtage blanc %**, sous **Ton**,
+**Plus…**). Cliquez le **A** pour les régler : les valeurs mesurées restent, en densités du
 film au-dessus de son support (R, G, B en couleur), et peuvent être
 glissées. Le curseur au-dessus d'elles déplace tous les canaux d'autant
 (leur équilibre, la couleur qu'une pipette a rendue neutre, reste), comme
 la molette au-dessus de lui et les touches (<kbd>Haut</kbd>,
-<kbd>Bas</kbd>) une fois son nom cliqué, ou <kbd>3</kbd>, <kbd>4</kbd> ; déplacé en **auto**, il règle le point.
+<kbd>Bas</kbd>) une fois son nom cliqué, ou <kbd>3</kbd>, <kbd>4</kbd> ; déplacé quand il est automatique, il règle le point.
 
 La pipette près de leur nom (<kbd>I</kbd>, deux fois pour le point blanc) se prend d'un clic : la vue s'ouvre sur le positif (la vue
 choisie, sinon la première) et attend un clic. Cliquez ce qui doit être

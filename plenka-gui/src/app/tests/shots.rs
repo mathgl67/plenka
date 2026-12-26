@@ -58,16 +58,18 @@ fn shots() {
     h.run_steps(2);
     h.get_by_label("Frame 2").click();
     h.run_steps(2);
-    h.get_by_role_and_label(Role::CheckBox, "Exposure").click();
+    unfold(&mut h, &["Geometry", "Cleaning"]);
+    h.state_mut().step_setting(Some(1), "exposure", 3.0);
+    h.state_mut().changed(Some(1));
     h.run_steps(2);
     settle(&mut h);
     shot(&mut h, "frame-settings");
     // Further down: the color, the geometry.
-    h.get(By::new().role(Role::CheckBox).label("Mirror")).scroll_to_me();
+    h.get_all(By::new().role(Role::CheckBox).label("Mirror").include_labels()).next().unwrap().scroll_to_me();
     h.run_steps(30);
     assert!(h.state().panel.offset > 0.0, "scrolled");
     shot(&mut h, "frame-color");
-    h.get_by_role_and_label(Role::CheckBox, "Exposure").scroll_to_me();
+    h.get_by_role_and_label(Role::Slider, "Exposure").scroll_to_me();
     h.run_steps(6);
     h.state_mut().view.open = true;
     h.run_steps(2);

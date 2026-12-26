@@ -106,7 +106,7 @@ diapositive convertie en négatif sort inversée.
 
 Servez-vous de l'[anneau](color.md#une-dominante--lanneau), ou prenez avec
 la pipette quelque chose qui devrait être blanc. Si le rouleau mêle des
-films différents, cochez **Chaque vue seule** (**Avancé**) : ils n'ont pas
+films différents, cochez **Chaque vue seule** (groupe **Film**, **Plus…**) : ils n'ont pas
 la même base.
 
 ### Des taches blanches que l'infrarouge laisse

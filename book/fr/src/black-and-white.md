@@ -22,7 +22,7 @@ d'ordinaire :
   est plutôt doux, pour garder tous les tons ;
 - **Clarté**, pour la matière ;
 - **Grain**, pour [l'adoucir](sharpness.md#le-grain) ;
-- **Gamma du film** (**Avancé**), si le développement a été poussé ou
+- **Gamma du film** (groupe **Film**), si le développement a été poussé ou
   retenu : une valeur plus haute pour un développement contrasté, afin que
   le positif soit plus doux.
 

@@ -95,22 +95,31 @@ settings of their own); for a frame, its dust, its sharpness and how much it
 leaned: hover them for more.
 
 ![A frame's own settings](images/frame-settings.webp)
-*Frame 2 with its own exposure: the ticked setting is the frame's, the others follow the roll.*
+*Frame 2 with its own exposure: the settings with a dot are the frame's, the others follow the roll.*
 
-On a frame, each control shows the roll's value, and turns amber once it is
-the frame's own. Changing it (or
-ticking it) gives the frame its own value; unticking it takes the roll's
-again, and a small mark under a slider shows where the roll's value is.
-**Reset frame** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>) unticks
-them all. Moving the exposure slider turns
-the automatic exposure off; **auto**, at the end of its row, goes back.
+On a frame, each control shows the roll's value. Changing it gives the frame its
+own: it turns amber, with a dot before its name, and a small mark under a slider
+shows where the roll's value is.
 
-A double-click on a setting's name or on its slider sets it back to its
-default (a frame's: to the roll's); so does the round arrow at the end of
-its row, there while the setting is set. A small line on a slider's rail
-shows where the default is. Each group is a section: click
-its title to fold it; the round arrow on the title puts the whole group
-back.
+The dot before a name says that the setting is changed, on the roll as on a frame. A
+click on it (an arrow under the pointer) sets it back to its default (a
+frame's: to the roll's); so does a double-click on the name or on the
+slider. An **A** there says that the value is automatic, measured on the roll; a
+click keeps it as it is, set by hand. To keep on a frame the value it has from
+the roll, whatever the roll's becomes: right-click the name, **Keep this value
+for the frame**. **Reset frame**
+(<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>) puts all of a frame's back.
+
+A small line on a slider's rail shows where the default is. With
+<kbd>Shift</kbd> held, a drag moves the value five times slower. The rails of the
+exposure and of the angle go through what is used most; type the number, or
+drag it, for more.
+
+Each group is a section: click its title to fold it, which plenka
+remembers; the round arrow on the title, there while something in it is changed, puts
+the whole group back. **More…** shows a group's seldom used settings, with a dot
+when one of them is changed. **Changed only** leaves the settings changed, those of
+every group.
 
 ## The histogram
 
@@ -130,11 +139,16 @@ apply to (color, B&W, scans with an infrared pass).
 |---|---|
 | **Essentials** | Exposure (auto or stops), Contrast, Black point and White point (negatives: auto, or set; see [the pipette](tone.md#black-and-white-points-the-pipette)), Saturation, Balance (R, G, B in stops) |
 | **Tone** | Curve (see [the curve](tone.md#the-curve)), Local tone, Clarity, Vignette and Vignette size (see [the vignette](tone.md#darker-corners-the-vignette)), Shoulder, Keep hue (color) |
-| **Color** | Vibrance, Faded colors |
-| **Geometry** | Rotate, Mirror, Angle, Crop, Ratio, Straighten, Film, Frame size |
+| **Color** | Shadows and Highlights (a balance of their own), Vibrance, Slide colors (slides), Faded colors |
+| **Film** | Film, Frame size, Film gamma, Film base |
+| **Geometry** | Rotate, Angle, Mirror, Crop, Ratio, Straighten |
 | **Sharpness** | Deblur, Sharpen, Grain, Color noise |
-| **Cleaning** | Dust specks (B&W, and color without infrared) |
-| **Advanced** | Film gamma, Neutral mids, Black clip %, White clip %, Adapt frames, Each frame alone, Sharpen µm, Sharpen threshold, Infrared mm, Infrared threshold, the dust details, the dusty-frame thresholds, Black level, Film base |
+| **Cleaning** | Dust specks (B&W, and color without infrared), Infrared mm, Infrared threshold |
+
+Under **More…**: Black clip % and White clip % (**Tone**), Neutral mids
+(**Color**), Adapt frames, Each frame alone and Black level (**Film**), Sharpen µm and
+Sharpen threshold (**Sharpness**), the dust details and the dusty-frame thresholds
+(**Cleaning**).
 
 What each one does is told with its option in
 [Converting](converting.md#options); hovering a setting's name tells it too.

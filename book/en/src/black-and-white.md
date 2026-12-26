@@ -22,7 +22,7 @@ matters:
   rather soft, to keep every tone;
 - **Clarity**, for texture;
 - **Grain**, to [soften it](sharpness.md#grain);
-- **Film gamma** (**Advanced**), if the film was pushed or pulled: a higher
+- **Film gamma** (**Film** group), if the film was pushed or pulled: a higher
   value for a contrasty development, so that the positive is softer.
 
 To choose exposure and contrast by eye, open a frame and press

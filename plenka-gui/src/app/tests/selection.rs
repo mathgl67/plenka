@@ -257,9 +257,9 @@ fn several_frames_edited_and_deleted() {
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     h.run_steps(2);
     assert_eq!((own(&h, 2, "contrast"), own(&h, 4, "contrast")), (None, None));
-    // A tick in the panel; the active setting back, though the active frame
+    // A value moved in the panel; the active setting back, though the active frame
     // has none.
-    h.get_by_role_and_label(Role::CheckBox, "Exposure").click();
+    h.get_by_role_and_label(Role::Slider, "Exposure").set_value_accesskit(1.5);
     h.run_steps(2);
     assert!(own(&h, 2, "exposure").is_some() && own(&h, 4, "exposure") == own(&h, 2, "exposure"));
     h.state_mut().set(Some(2), "exposure", None);

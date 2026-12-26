@@ -124,6 +124,30 @@ pub fn section_header(ui: &mut egui::Ui, title: &str, width: f32, state: &mut eg
     resp.on_hover_text(hover).clicked()
 }
 
+/// A [`section_header`] that does not fold.
+pub fn plain_header(ui: &mut egui::Ui, title: &str, width: f32, reset: Option<&str>) -> bool {
+    let id = egui::Id::unique(("plain", title));
+    let mut open = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true);
+    open.set_open(true);
+    section_header(ui, title, width, &mut open, reset)
+}
+
+/// **More**, under the rows of section `title`: folds and unfolds the seldom
+/// used ones; `marked`, a dot after it: some are changed.
+pub fn more_header(ui: &mut egui::Ui, title: &str, state: &mut egui::collapsing_header::CollapsingState, marked: bool) {
+    let text = if state.is_open() { crate::i18n::tr!("Less") } else { crate::i18n::tr!("More…") };
+    ui.horizontal(|ui| {
+        let r = ui.add(egui::Button::new(egui::RichText::new(text).small()).frame_when_inactive(false));
+        if marked && !state.is_open() {
+            ui.painter().circle_filled(r.rect.right_center() + egui::vec2(6.0, 0.0), 3.0, ui.visuals().text_color());
+        }
+        if r.clicked() {
+            state.toggle(ui);
+        }
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::tr!("more {}", title)));
+    });
+}
+
 /// The widget that has the keyboard, ringed: whatever it is, painted or
 /// egui's. Not a text's field, whose cursor says it.
 pub fn focus_ring(ctx: &egui::Context) {

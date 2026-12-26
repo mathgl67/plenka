@@ -628,7 +628,7 @@ impl App {
             let can = !scan && !ring && self.has_defects(i);
             let dust = ui
                 .add_enabled(can, egui::Button::selectable(self.view.defects.on, tr!("Dust")))
-                .on_hover_text(hint(tr!("What the infrared cleaning repairs, in magenta: to set its threshold (Advanced)"), Act::Defects))
+                .on_hover_text(hint(tr!("What the infrared cleaning repairs, in magenta: to set its threshold (Cleaning)"), Act::Defects))
                 .on_disabled_hover_text(tr!("For the positive of a scan with an infrared pass"));
             if dust.clicked() || (self.pressed(&ctx, Act::Defects) && can) {
                 self.show_defects(!self.view.defects.on);

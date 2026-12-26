@@ -7,7 +7,7 @@ it needs them: double-click it.
 ## By the sliders
 
 1. **Exposure**: automatic by default. Moving the slider sets it by hand,
-   in stops; tick **auto** to go back.
+   in stops; the dot before its name goes back to automatic.
 2. **Contrast**: more or less, around middle gray.
 3. **Local tone**: opens the shadows and holds the skies, as a printer
    dodges and burns.
@@ -47,14 +47,14 @@ A sky too light, a face in the shade: **Masks** (<kbd>M</kbd>), see
 ## Black and white points: the pipette
 
 A negative's black and white points (in the settings' **Essentials**) are
-**auto** by default: measured on the roll, a small share of its pixels
-clipped (**Black clip %**, **White clip %**). Turn off **auto**, at the end of
-their row, to set them:
+automatic by default (an **A** before their name): measured on the roll, a small share of its pixels
+clipped (**Black clip %**, **White clip %**, under **Tone**, **More…**). Click the **A**
+to set them:
 the values measured stay, as densities of the film above its base (R, G, B
 for color), and can be dragged. The slider above them moves every channel
 alike (their balance, the color a pick made neutral, stays), as do the
 mouse wheel over it and the keys (<kbd>Up</kbd>, <kbd>Down</kbd>) once its
-name is clicked, or <kbd>3</kbd>, <kbd>4</kbd> pressed; moved while **auto**, it sets the point.
+name is clicked, or <kbd>3</kbd>, <kbd>4</kbd> pressed; moved while automatic, it sets the point.
 
 The pipette by their name (<kbd>I</kbd>, twice for the white point) is taken up by a click: the frame view opens on the positive (the
 selected frame, else the first) and waits for a click. Click what should

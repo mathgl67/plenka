@@ -102,7 +102,7 @@ slide converted as a negative comes out inverted.
 
 Use the [ring](color.md#a-cast-the-ring), or pick something that should be
 white. If the roll mixes different films, tick **Each frame alone**
-(**Advanced**): they do not share one base.
+(**Film** group, **More…**): they do not share one base.
 
 ### White spots that infrared cleaning leaves
 

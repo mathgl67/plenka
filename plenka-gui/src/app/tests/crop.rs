@@ -15,15 +15,16 @@ fn a_frame_mirrored_and_cropped_on_its_own() {
     h.state_mut().selected = Some(1);
     h.run_steps(2);
     // The frame's Mirror: its own (the roll's value), then its value on.
-    // The frame's own labels its value: found with the labels.
     h.get_by_label("Frame 2").click();
     h.run_steps(2);
+    unfold(&mut h, &["Geometry"]);
     let mirror = || By::new().role(Role::CheckBox).label("Mirror").include_labels();
-    assert_eq!(h.get_all(mirror()).count(), 2);
-    h.get_all(mirror()).next().unwrap().click();
-    h.run_steps(2);
+    h.get(By::new().role(Role::Label).label("Mirror").include_labels()).click_secondary();
+    h.run_steps(3);
+    h.get_by_label("Keep this value for the frame").click();
+    h.run_steps(3);
     assert_eq!(h.state().settings.frames[&2].get("mirror").and_then(|v| v.as_bool()), Some(false));
-    h.get_all(mirror()).nth(1).unwrap().click();
+    h.get(mirror()).click();
     h.run_steps(2);
     assert_eq!(h.state().settings.frames[&2].get("mirror").and_then(|v| v.as_bool()), Some(true));
     assert!(h.state().resolved.as_ref().unwrap().frames[&2].mirror);
@@ -73,9 +74,10 @@ fn a_picture_drawn_by_hand() {
     // The frame's settings (the frame view shows "Frame 1" too).
     h.state_mut().choose_target(Target::Frame);
     h.run_steps(2);
-    // On the panel, and on the crop panel of the Negative view.
+    // On the panel, with the geometry, and on the crop panel of the Negative view.
+    unfold(&mut h, &["Geometry"]);
     assert_eq!(h.get_all_by_label("Reset crop").count(), 2);
-    h.get_all_by_label("Reset crop").next().unwrap().click();
+    h.get_all_by_label("Reset crop").last().unwrap().click();
     h.run_steps(2);
     assert!(h.state().settings.frames.get(&1).is_none_or(|t| !t.contains_key("picture")));
     settle(&mut h);

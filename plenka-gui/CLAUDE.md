@@ -84,9 +84,12 @@ repository's `CLAUDE.md`.
   set `panel.target` elsewhere (but the pipette, for its own time); `target_header`, the switch, amber
   with the panel while a frame is edited; `roll_line`, `frame_line` under it;
   `set_apart`: what makes a frame differ (a turn alone does not), `apart_text`
-  in words, the tiles' `Icon::Sliders`; groups in folding
-  `section`s (Advanced too) with a reset, rows of `lay_out`'s columns, a
-  slider double-clicked resets, `roll_mark` under a frame's rail; `default_mark`, `auto_box`; each
+  in words, the tiles' `Icon::Sliders`; `groups`: folding
+  sections with a reset, their `Part`s (`Control::more` under **More…**; `Panel::changed_only`),
+  `rows` for the roll and a frame alike, in `lay_out`'s columns, the same for both; `mark`, before
+  each name: a dot that resets, an A for automatic (`State`, `Asked`; the name's menu keeps a value);
+  a slider double-clicked resets, `roll_mark` under a frame's rail; `default_mark`; `fine_slider`: Shift, and a `rail`
+  shorter than the range; each
   number's step in `Kind::Number`, for the keys and the wheel,
   `wheel_over`; `stepped_keys` for Alt+Left, Right), `export.rs` (the Export tab:
   names, `recipe_rows`: a box per recipe (the `export` key); `mark_rows`: the

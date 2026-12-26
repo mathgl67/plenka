@@ -83,6 +83,12 @@
   retouching have a **Done** button.
 - The control that has the keyboard (Tab) is ringed, and the shortcuts still
   work meanwhile, but Enter, Space and the arrows, which are its own.
+- The settings' panel: longer sliders, at the same place for the roll and a frame;
+  a dot before the name of a setting changed, which puts it back, in place of the
+  ticks, the arrows and **auto** (an **A** says it is automatic). **Advanced** is
+  gone: its settings are in their groups, under **More…**, with a new group,
+  **Film**. **Changed only** hides the others. <kbd>Shift</kbd> while dragging a
+  slider moves it five times slower.
 - An export replaces only the files it writes (the former ones go to the trash);
   it no longer empties the recipes' folders. The other files there are counted in
   the Export tab, which can send them to the trash after listing them.
