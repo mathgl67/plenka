@@ -178,6 +178,31 @@ fn a_roll_in_two_batches() {
     assert!(crate::testcli::ScanFrames::try_parse_from(["plenka", "--first", "0"]).is_err());
 }
 
+/// `--convert` leaves the rejected frames out, of the batches before and of
+/// this one; all rejected, the scans are kept and it is not an error.
+#[test]
+fn a_batch_leaves_the_rejected_frames_out() {
+    let run = |name: &str, rejected: &[u32]| {
+        let d = tmp_dir(name);
+        let prefix = format!("{}/", d.display());
+        std::fs::write(d.join(crate::roll::FILE_NAME), "number = \"r7\"\n").unwrap();
+        std::fs::write(d.join(FILE_NAME), rejected.iter().map(|n| format!("[frames.{n}]\nreject = true\n")).collect::<String>()).unwrap();
+        let lines = crate::progress::tests::Recorder::default();
+        for extra in [&[][..], &["--convert"]] {
+            let a = scan_frames_args(&[&["--film", "color", "-r", "100", "-o", &prefix][..], extra].concat());
+            scan_frames_with(&mut Esci::new(MockTransport::new(batch_script(&a))), &a, &Layer::default(), None, &Library::default(), &lines).unwrap();
+        }
+        assert_eq!(scanned_frames(&prefix).len(), 4);
+        let written: Vec<u32> = (1..=4).filter(|n| d.join(format!("tiff/r7-0{n}.tiff")).exists()).collect();
+        (written, lines.lines.borrow().join("\n"))
+    };
+    let (written, told) = run("batch-rejected", &[1, 4]);
+    assert_eq!(written, [2, 3]);
+    assert!(told.contains("01.tiff: rejected, left out"), "{told}");
+    let (written, told) = run("batch-all-rejected", &[1, 2, 3, 4]);
+    assert!(written.is_empty() && told.contains("Nothing converted: every frame is rejected"), "{told}");
+}
+
 /// The batches before, exported from the interface: `--convert` renders them
 /// by the roll's settings and their own, under the command line's, and says
 /// what it replaces.
