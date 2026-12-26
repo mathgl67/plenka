@@ -8,6 +8,7 @@ use plenka_roll::progress::Report;
 use plenka_roll::tiff;
 use anyhow::{bail, Context, Result};
 use plenka_drivers::esci::Esci;
+use plenka_drivers::CommandSet;
 use plenka_drivers::esci2::codec::Tokenizer;
 use plenka_drivers::esci2::{Esci2, Fcc, Mode};
 use plenka_drivers::transport::{Transport, UsbTransport};
@@ -32,9 +33,20 @@ impl Probe for UsbTransport {
     }
 }
 
+/// Refuse to send a scanner known to have other commands (`sets`: those the
+/// tool sends) what it would take for something else; one not known is tried.
+fn speaks(model: Option<&plenka_drivers::Model>, sets: &[CommandSet]) -> Result<()> {
+    match model {
+        Some(m) if !sets.contains(&m.command_set) => bail!("the {} does not have these commands ({:?})", m.name, m.command_set),
+        _ => Ok(()),
+    }
+}
+
 /// `plenka dev probe`.
 pub(crate) fn probe(device: Option<&str>, r: &dyn Report) -> Result<()> {
-    let mut usb = open_usb(device, r)?;
+    let scanner = select(device, r)?;
+    speaks(scanner.model, &[CommandSet::Esci, CommandSet::Esci2])?;
+    let mut usb = open_usb(&scanner)?;
     let wait = Duration::from_secs(3);
     usb.set_timeout(wait);
     probe_on(&mut usb, wait, &mut std::io::stdout())
@@ -134,7 +146,9 @@ pub(crate) fn hexdump(data: &[u8], out: &mut dyn Write) -> std::io::Result<()> {
 /// `plenka dev focus`: optionally select the transparency unit, set ESC p,
 /// read ESC q.
 pub(crate) fn focus(device: Option<&str>, value: Option<String>, tpu: bool, r: &dyn Report) -> Result<()> {
-    let mut s = Esci::new(transport(&select(device, r)?, r)?);
+    let scanner = select(device, r)?;
+    speaks(scanner.model, &[CommandSet::Esci])?;
+    let mut s = Esci::new(transport(&scanner, r)?);
     focus_on(&mut s, value.as_deref(), tpu, Duration::from_millis(500), &mut std::io::stdout())
 }
 
@@ -164,7 +178,9 @@ pub(crate) fn focus_on<T: Transport>(s: &mut Esci<T>, value: Option<&str>, tpu: 
 /// `plenka dev raw`: one ESC/I-2 request, reply dumped.
 pub(crate) fn raw(device: Option<&str>, code: &str, control: bool, r: &dyn Report) -> Result<()> {
     let code = parse_fcc(code)?;
-    raw_on(&mut open(device, r)?, code, control, &mut std::io::stdout())
+    let scanner = select(device, r)?;
+    speaks(scanner.model, &[CommandSet::Esci, CommandSet::Esci2])?;
+    raw_on(&mut Esci2::new(transport(&scanner, r)?), code, control, &mut std::io::stdout())
 }
 
 /// [`raw`] on a session.
@@ -353,6 +369,17 @@ mod tests {
         assert!(out.starts_with("ESC e 01 -> ACK\nESC q before: 0x40\nESC p 0x59 -> ESC p refused"), "{out}");
         assert!(out.contains("ESC q after (2): 0x40") && out.ends_with("tpu 0x00\n"), "{out}");
         assert!(s.into_inner().finished());
+    }
+
+    #[test]
+    fn a_tool_only_for_the_scanners_of_its_commands() {
+        let model = |set: CommandSet| plenka_drivers::MODELS.iter().find(|m| m.command_set == set);
+        let esci = [CommandSet::Esci, CommandSet::Esci2];
+        assert!(model(CommandSet::Esci).is_some() && speaks(model(CommandSet::Esci), &esci).is_ok() && speaks(None, &esci).is_ok());
+        for set in [CommandSet::HostBase, CommandSet::OpticFilm] {
+            assert!(speaks(model(set), &esci[..1]).is_err());
+            assert!(speaks(model(set), &esci).unwrap_err().to_string().contains("does not have"));
+        }
     }
 
     #[test]

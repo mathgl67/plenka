@@ -1564,6 +1564,19 @@ fn reduced_outputs_instead_and_besides() {
     .unwrap();
     let copy = tiff::read(&out.join("a-positive-1000.tiff")).unwrap();
     assert_eq!((copy.width, copy.height), (w, h));
+    // A copy named as another frame's positive: refused, nothing written.
+    std::fs::copy(d.join("a.tiff"), d.join("a-60.tiff")).unwrap();
+    let both = vec![d.join("a.tiff"), d.join("a-60.tiff")];
+    let err = convert_files(ConvertFiles { inputs: both, output: Some(d.join("both/")), no_ice: true, film: None }, &args(&["--extra", "tiff:60", "--name", "{scan}"]), &Layer::default(), &Library::default(), &crate::progress::Stderr).unwrap_err();
+    assert!(err.to_string().contains("a-60.tiff") && !d.join("both/a.tiff").exists(), "{err}");
+    // The recipes' options, where none is used; those without --convert.
+    let given = |flags: &[&str]| Layer::given(&<crate::testcli::Convert as clap::CommandFactory>::command().try_get_matches_from([&["plenka", "x", "-o", "y"], flags].concat()).unwrap());
+    let on = given(&["--border-on", "web"]);
+    let err = convert_files(ConvertFiles { inputs: vec![d.join("a.tiff")], output: Some(d.join("on/")), no_ice: true, film: None }, &args(&["--border-on", "web"]), &on, &Library::default(), &crate::progress::Stderr).unwrap_err();
+    assert!(err.to_string().contains("--border-on would do nothing"), "{err}");
+    assert!(check_unconverted(&given(&["--compression", "none", "--ice-width", "0.5", "--dust-warn", "2"])).is_ok());
+    let err = check_unconverted(&given(&["--contact-sheet", "--ice-width", "0.5"])).unwrap_err().to_string();
+    assert!(err.starts_with("--contact-sheet would do nothing"), "{err}");
     // DNG stays full size.
     let err = convert_files(ConvertFiles { inputs: vec![d.join("a.tiff")], output: Some(out.join("a.dng")), no_ice: true, film: None }, &args(&["--resize", "100"]), &Layer::default(), &Library::default(), &crate::progress::Stderr).unwrap_err();
     assert!(err.to_string().contains("DNG"), "{err}");
