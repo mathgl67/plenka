@@ -51,6 +51,7 @@ the settings in the side panel while it is in hand.
 | **Fit**, **100%** | the whole frame, or one pixel for one pixel |
 | **Filmstrip** (<kbd>F6</kbd>) | show or hide the roll's frames |
 | **Clipping** (<kbd>J</kbd>) | show [where the picture is clipped](#clipping-and-values) |
+| **Dust** (<kbd>D</kbd>) | show [what the infrared cleaning repairs](dust.md#see-what-is-repaired) |
 
 The [pipette](tone.md#black-and-white-points-the-pipette) also works here.
 

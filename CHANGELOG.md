@@ -56,6 +56,8 @@
 - A gray pipette by **Balance** (I): click what should be gray, and the balance
   makes it so without changing its brightness; on slides too, which had no
   pipette.
+- **Dust** (D) shows on the picture what the infrared cleaning repairs, to set
+  its threshold by.
 - The values under the pointer, in the frame view: the positive's and the
   film's densities.
 - The crop says whose it is: the outline and the angle are this frame's, the

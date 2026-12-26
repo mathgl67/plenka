@@ -199,6 +199,8 @@ pub(super) struct FrameView {
     pub(super) peek: bool,
     /// Where the picture is clipped, shown over it (J).
     pub(super) clipping: bool,
+    /// What the infrared cleaning found, shown over it (D).
+    pub(super) defects: super::defects::Defects,
     /// Where before and after meet, side by side: 0 to 1 of the image's
     /// width on the screen.
     pub(super) split: f32,
@@ -320,6 +322,7 @@ impl Default for FrameView {
             compare_since: None,
             peek: false,
             clipping: false,
+            defects: Default::default(),
             split: 0.5,
             splitting: false,
             ring: Default::default(),
@@ -618,6 +621,14 @@ impl App {
             let clicked = ui.add_enabled(!scan && !ring, clipping).on_hover_text(hint(tr!("Where the picture is clipped: in red, white in a channel; in blue, black in a channel"), Act::Clipping)).clicked();
             if clicked || (self.pressed(&ctx, Act::Clipping) && !scan && !ring) {
                 self.show_clipping(!self.view.clipping);
+            }
+            let can = !scan && !ring && self.has_defects(i);
+            let dust = ui
+                .add_enabled(can, egui::Button::selectable(self.view.defects.on, tr!("Dust")))
+                .on_hover_text(hint(tr!("What the infrared cleaning repairs, in magenta: to set its threshold (Advanced)"), Act::Defects))
+                .on_disabled_hover_text(tr!("For the positive of a scan with an infrared pass"));
+            if dust.clicked() || (self.pressed(&ctx, Act::Defects) && can) {
+                self.show_defects(!self.view.defects.on);
             }
             if self.view.has(Tool::Compare) && ui.button(tr!("Set as before")).on_hover_text(tr!("Compare the next changes with the frame as it is now")).clicked() {
                 self.view.before = self.on_screen(i).map(DetailView::plain);
@@ -1154,6 +1165,9 @@ impl App {
                     tag(&painter, area.center_top() + egui::vec2(0.0, 8.0), egui::Align2::CENTER_TOP, tr!("no change yet: before and after once a setting changes"));
                 }
             }
+        }
+        if let Some(d) = self.defects_shown(&ctx, i).filter(|_| !peek) {
+            paint_detail(&painter, &d, now.orient, img.center(), scale, ppp, None);
         }
         if let Some(zones) = zones.filter(|_| !peek) {
             self.edit_zones(ui, i, zones, &resp, &painter, img);

@@ -501,3 +501,42 @@ fn clipping_and_values_are_told_over_the_picture() {
     let half = read(&h, turned, 0.1);
     assert!(half.starts_with("density") && right.ends_with(&half), "{half} {right}");
 }
+
+/// D shows what the infrared cleaning repairs, where it is on the picture;
+/// nothing to show without an infrared pass.
+#[test]
+fn the_defects_found_are_shown() {
+    use plenka_drivers::esci::job::{ColorFormat, Image};
+    let d = synthetic_roll("defects", 2);
+    // An infrared pass for the first: a speck in the lower right quarter.
+    let ir: Vec<u8> = (0..200 * 300u32).flat_map(|k| if (225..228).contains(&(k % 300)) && (150..153).contains(&(k / 300)) { 6000u16 } else { 58000 }.to_le_bytes()).collect();
+    let ir = Image { width: 300, height: 200, color: ColorFormat::Gray16, resolution: 2400, data: ir };
+    plenka_roll::tiff::write(std::fs::File::create(d.join("r-01-ir.tiff")).unwrap(), &ir).unwrap();
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.state_mut().open_view();
+    settle(&mut h);
+    assert!(h.state().has_defects(0) && !h.state().has_defects(1));
+    h.key_press(egui::Key::D);
+    h.run_steps(2);
+    wait(&mut h, "the defects", |a| a.view.defects.shown.is_some());
+    let shown = h.state().view.defects.shown.clone().unwrap();
+    assert_eq!((shown.width, shown.height, shown.levels[0].len()), (300, 200, 1));
+    // The threshold raised: found again.
+    let before = shown.generation;
+    h.state_mut().set(None, "ice-threshold", Some(toml::Value::Float(0.2)));
+    h.state_mut().setting_changed("ice-threshold", None);
+    settle(&mut h);
+    wait(&mut h, "the defects again", |a| a.view.defects.shown.as_ref().is_some_and(|d| d.generation > before));
+    // The other frame has none.
+    h.key_press(egui::Key::ArrowRight);
+    settle(&mut h);
+    let ctx = h.ctx.clone();
+    assert!(h.state_mut().defects_shown(&ctx, 1).is_none());
+    h.key_press(egui::Key::ArrowLeft);
+    settle(&mut h);
+    h.get_by_label("Dust").click();
+    h.run_steps(2);
+    assert!(!h.state().view.defects.on && h.state().view.defects.shown.is_none());
+}

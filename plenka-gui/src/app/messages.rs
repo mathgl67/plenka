@@ -330,6 +330,7 @@ impl App {
                     }
                 }
                 Msg::Detail { index, generation, edge, whole, result } => self.detail_rendered(index, generation, edge, whole, result),
+                Msg::Defects { key, result } => self.defects_drawn(ctx, key, result),
                 Msg::RingTile { key, slot, result } => self.ring_tile(ctx, key, slot, result),
                 Msg::ExportFrame { pass, index, count } => {
                     if let Some(e) = &mut self.export {

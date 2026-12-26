@@ -19,6 +19,7 @@
 
 mod crop;
 mod curve;
+mod defects;
 mod delete;
 mod export;
 mod gauges;

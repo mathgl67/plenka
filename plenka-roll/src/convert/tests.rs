@@ -1508,6 +1508,38 @@ fn a_pipette_reads_the_mean_around_a_place() {
     assert!(near(proxy.sample(None, 30.0, (0.5, 0.95), 0.1), 0.6));
 }
 
+/// The infrared's defects drawn small lie where they are on the frame,
+/// straightened with it, and the smallest is not lost.
+#[test]
+fn defects_lie_on_their_frame() {
+    let d = tmp_dir("defects");
+    let (w, h) = (400usize, 240usize);
+    save(&image16(w as u32, h as u32, 3, |x, y, _| if x == 300 && y == 60 { 0.9 } else { 0.1 }), &d.join("a.tiff"));
+    let f = RollFrame { input: d.join("a.tiff"), ir: None, outputs: Vec::new(), mask: None, args: None };
+    let a = args(&[]);
+    let mut m = measure_frame(&f, &a, &Stderr).unwrap();
+    for skew in [None, Some(plenka_filmscan::deskew::Skew { horizontal: 2.0, vertical: -1.0 })] {
+        m.skew = skew;
+        let proxy = load_proxy(&f, &ConvertArgs { deskew: CropArg::Auto, ..a.clone() }, None, Some(&m.known()), None, &Stderr).unwrap();
+        m.mask = None;
+        assert!(proxy.defects(&m, 400).is_none());
+        let mut mask = vec![0u8; w * h];
+        mask[60 * w + 300] = 255;
+        m.mask = Some(mask);
+        let brightest = |p: &[f32]| (0..p.len()).max_by(|&a, &b| p[a].total_cmp(&p[b])).unwrap();
+        let seen = proxy.frame(None);
+        let at = brightest(&seen.planes[0]);
+        for edge in [400, 100] {
+            let found = proxy.defects(&m, edge).unwrap().frame(None);
+            let (fw, k) = (found.img.width as usize, w / found.img.width as usize);
+            let it = brightest(&found.planes[0]);
+            assert!(found.planes[0][it] >= 0.25, "{}", found.planes[0][it]);
+            let off = |a: usize, b: usize| a.abs_diff(b);
+            assert!(off(it % fw, at % w / k) <= 1 && off(it / fw, at / w / k) <= 1, "{skew:?} {edge}: {:?}, {:?}", (it % fw, it / fw), (at % w, at / w));
+        }
+    }
+}
+
 #[test]
 fn a_preview_matches_the_full_render_reduced() {
     let d = tmp_dir("proxy");

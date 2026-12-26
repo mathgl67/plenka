@@ -325,6 +325,34 @@ impl Proxy {
         Proxy { planes, width: nw, height: nh, full: (w, h), resolution: frame.img.resolution, cleaned: frame.cleaned, skew: frame.skew, colors: frame.colors }
     }
 
+    /// What the infrared pass of this frame found (`m`'s mask), straightened
+    /// as the frame is and as large as `long_edge` lets it: one plane, 1 at a
+    /// defect and 0 where clean, a pixel being a defect as soon as one it is
+    /// made of is. Its [`Proxy::frame_turned`] lies on the frame's. `None`:
+    /// no infrared pass.
+    pub fn defects(&self, m: &Measured, long_edge: usize) -> Option<Proxy> {
+        let (w, h) = self.full;
+        let mask = m.mask.as_ref().filter(|m| m.len() == w * h && w * h > 0)?;
+        let _t = perf::stage("defects", w * h);
+        let (nw, nh) = plenka_filmscan::resize::fit(w, h, long_edge);
+        // The scan's pixels each one covers.
+        let of = |i: usize, n: usize, full: usize| i * full / n..((i + 1) * full / n).max(i * full / n + 1);
+        let mut plane = vec![0.0f32; nw * nh];
+        plane.par_chunks_mut(nw).enumerate().for_each(|(y, row)| {
+            for line in of(y, nh, h).map(|y| &mask[y * w..(y + 1) * w]) {
+                for (x, v) in row.iter_mut().enumerate() {
+                    if line[of(x, nw, w)].iter().any(|&m| m != 0) {
+                        *v = 1.0;
+                    }
+                }
+            }
+        });
+        if let Some(skew) = self.skew {
+            plane = plenka_filmscan::deskew::straighten(&plane, nw, nh, skew);
+        }
+        Some(Proxy { planes: vec![plane], width: nw, height: nh, colors: None, ..*self })
+    }
+
     /// A copy reduced to a long edge of `long_edge` pixels (from this
     /// one's; itself if it is no larger).
     pub fn reduced(&self, long_edge: usize) -> Proxy {

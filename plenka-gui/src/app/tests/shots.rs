@@ -459,8 +459,9 @@ fn perspective_shot() {
 }
 
 /// The clipping shown and the values under the pointer, on frame 1 of the
-/// roll in `PLENKA_GUI_CLIPPING` (give a copy), to
-/// `target/plenka-gui-shots/{en,fr}/clipping.png`.
+/// roll in `PLENKA_GUI_CLIPPING` (give a copy), then what its infrared
+/// cleaning repairs, whole and at 100 %, to
+/// `target/plenka-gui-shots/{en,fr}/{clipping,defects,defects-close}.png`.
 #[test]
 #[ignore]
 fn clipping_shot() {
@@ -484,4 +485,18 @@ fn clipping_shot() {
         h.render().expect("rendered").save(out.join(folder).join("clipping.png")).unwrap();
     }
     set(Lang::En);
+    h.key_press(egui::Key::J);
+    h.key_press(egui::Key::D);
+    h.run_steps(2);
+    wait(&mut h, "the defects", |a| a.view.defects.shown.is_some());
+    for name in ["defects", "defects-close"] {
+        for (lang, folder) in [(Lang::En, "en"), (Lang::Fr, "fr")] {
+            set(lang);
+            h.run_steps(3);
+            h.render().expect("rendered").save(out.join(folder).join(format!("{name}.png"))).unwrap();
+        }
+        set(Lang::En);
+        h.key_press(egui::Key::Z);
+        settle(&mut h);
+    }
 }

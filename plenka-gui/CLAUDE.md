@@ -102,6 +102,9 @@ repository's `CLAUDE.md`.
   render's tiles as they are uploaded (`DetailView::clips`, a render without them
   asked again) and of the preview (`Frame::clips`); `readout`, the values under
   the pointer, on `Frame::image`; `densities_at`, the pipette's too),
+  `defects.rs` (D: what the infrared cleaning found, drawn once by
+  `work::defects` through `Proxy::defects`, a proxy of the mask, whatever the
+  zoom, its levels halved without losing a speck),
   `library.rs` (what the recipes', signatures' and borders' windows
   share: `Window<T: Thing>` (open, shown, the name typed, the one removed;
   `list`, `drawn`, `put_back`, `changed`), `Frame`, a modal of a fixed size, `card`, `columns`, `typed`: a name

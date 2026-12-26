@@ -74,6 +74,7 @@ being typed. A letter is the one the key bears; <kbd>1</kbd> to
 | <kbd>F</kbd> | the whole image |
 | <kbd>+</kbd> <kbd>-</kbd> | zoom in, out |
 | <kbd>J</kbd> | show or hide where the picture is clipped |
+| <kbd>D</kbd> | show or hide what the infrared cleaning repairs |
 | <kbd>F6</kbd> | show or hide the filmstrip |
 | <kbd>Enter</kbd>, <kbd>Escape</kbd> | done with the tool in hand; then back to the light table |
 

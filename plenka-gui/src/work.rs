@@ -50,6 +50,8 @@ pub enum Msg {
     /// A frame's preview; generation 0 is the frame alone, before the roll,
     /// by the measuring started as `round`.
     Preview { index: usize, generation: u64, round: Option<u64>, image: egui::ColorImage, orient: Orient, span: Span },
+    /// What the infrared cleaning found, drawn as [`defects`] was asked.
+    Defects { key: u64, result: Result<Detail, String> },
     /// Variant `slot` of the ring-around asked as `key`.
     RingTile { key: u64, slot: usize, result: Result<egui::ColorImage, String> },
     /// The export reached frame `index` of `count` in `pass`.
@@ -731,6 +733,44 @@ pub fn ring(job: RingJob, current: Arc<AtomicU64>, to: ToApp) {
                 result => to.send(Msg::RingTile { key: job.key, slot, result: result.map(|(image, ..)| image).map_err(|e| format!("{e:#}")) }),
             }
         });
+    });
+}
+
+/// The long edge the defects are drawn at: most frames of 35 mm whole.
+const DEFECTS_EDGE: usize = 4096;
+
+/// How much of a pixel is a defect's, straightened, for it to be marked.
+const DEFECT_SHARE: f32 = 0.25;
+
+/// Draw what the infrared pass of a frame found, on the part `picture` of
+/// its scan straightened by `warp`; sent as [`Msg::Defects`], unturned.
+pub fn defects(key: u64, (proxy, m): (Arc<Proxy>, Arc<Measured>), picture: Option<plenka_filmscan::frames::Rect>, warp: plenka_filmscan::perspective::Warp, to: ToApp) {
+    std::thread::spawn(move || {
+        let result = guarded(|| {
+            let found = proxy.defects(&m, DEFECTS_EDGE).ok_or_else(|| anyhow::anyhow!("no infrared pass"))?;
+            let orient = Orient::default();
+            let span = Span::new(&found, picture, orient);
+            let cut = found.frame_turned(picture, warp);
+            let (width, height) = (cut.img.width as usize, cut.img.height as usize);
+            let color = |on: bool| if on { crate::look::over::DEFECT } else { Color32::TRANSPARENT };
+            let (mut on, mut w, mut h): (Vec<bool>, _, _) = (cut.planes[0].iter().map(|&v| v >= DEFECT_SHARE).collect(), width, height);
+            let mut levels = Vec::new();
+            loop {
+                let mut level = tiles(&on.iter().map(|&v| color(v)).collect::<Vec<_>>(), w, h);
+                level.retain(|(_, image)| image.pixels().contains(&crate::look::over::DEFECT));
+                levels.push(level);
+                if w.max(h) <= 256 {
+                    break;
+                }
+                // Halved, a speck stays one: a mean would fade it away.
+                let (nw, nh) = (w.div_ceil(2), h.div_ceil(2));
+                let any = |x: usize, y: usize| (y..(y + 2).min(h)).any(|y| (x..(x + 2).min(w)).any(|x| on[y * w + x]));
+                on = (0..nw * nh).map(|k| any(k % nw * 2, k / nw * 2)).collect();
+                (w, h) = (nw, nh);
+            }
+            Ok(Detail { width, height, orient, span, levels, partial: false })
+        });
+        to.send(Msg::Defects { key, result: result.map_err(|e| format!("{e:#}")) });
     });
 }
 

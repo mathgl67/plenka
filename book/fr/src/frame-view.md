@@ -55,6 +55,7 @@ traits) prend la place des réglages dans le panneau tant qu'il est en main.
 | **Ajuster**, **100%** | la vue entière, ou un pixel pour un pixel |
 | **Bandeau de film** (<kbd>F6</kbd>) | montrer ou masquer les vues du rouleau |
 | **Écrêtage** (<kbd>J</kbd>) | montrer [là où l'image est écrêtée](#écrêtage-et-valeurs) |
+| **Poussières** (<kbd>D</kbd>) | montrer [ce que le nettoyage infrarouge répare](dust.md#voir-ce-qui-est-réparé) |
 
 La [pipette](tone.md#points-noir-et-blanc--la-pipette) s'utilise ici aussi.
 
