@@ -131,7 +131,9 @@ impl App {
         self.delete.clear();
         self.visible.clear();
         self.reach = None;
+        let guide = (self.view.crop.overlay, self.view.crop.spiral);
         self.view = FrameView::default();
+        (self.view.crop.overlay, self.view.crop.spiral) = guide;
     }
 
     /// Measure the frames again (`only`: those, besides those still to
@@ -630,6 +632,8 @@ impl App {
             .filter_map(|(index, (f, frame))| Some(Item { index, frame, measured: f.measured.clone()?, proxy: f.proxy.clone()? }))
             .collect();
         if items.is_empty() {
+            // Nothing to render: done.
+            (self.work.rendered, self.work.launched) = (generation, None);
             return;
         }
         let first: Vec<usize> = self.selected.into_iter().chain(self.visible.iter().copied()).collect();

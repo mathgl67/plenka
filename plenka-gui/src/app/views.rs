@@ -767,8 +767,9 @@ impl App {
         let resp = resp.on_hover_text(hover);
         let clicked = Click::of(ui, &resp).map(|c| (i, c));
         let mut menu = None;
-        let state = MenuState { count: if selected { self.selection().len() } else { 1 }, busy: self.files_busy(), can_export: self.can_export() };
         resp.context_menu(|ui| {
+            // Asked for the menu open alone: it looks at the files' paths.
+            let state = MenuState { count: if selected { self.selection().len() } else { 1 }, busy: self.files_busy(), can_export: self.can_export() };
             let marks = |ui: &mut egui::Ui| self.mark_menus(ui, i).map(|(m, v)| FrameAction::Give(m, v));
             if let Some(action) = frame_menu(ui, state, marks) {
                 menu = Some((i, action));

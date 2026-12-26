@@ -240,6 +240,24 @@ fn a_cover_is_not_written_through_a_link() {
     assert_eq!(std::fs::read_to_string(&victim).unwrap(), "kept");
 }
 
+/// The roll without a frame left has nothing to render: no work under way
+/// for ever. The crop's guide chosen stays when the frames change.
+#[test]
+fn a_roll_emptied_is_at_rest() {
+    let d = synthetic_roll("emptied", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let guide = h.state().view.crop.overlay.next();
+    h.state_mut().view.crop.overlay = guide;
+    h.state_mut().places_changed();
+    assert!(h.state().view.crop.overlay == guide);
+    h.state_mut().frames.clear();
+    h.state_mut().selected = None;
+    h.state_mut().changed(None);
+    h.run_steps(4);
+    assert!(!h.state().busy() && !h.state().working());
+}
+
 /// Recompute measures every frame again, and takes a scan that came in
 /// the folder.
 #[test]
