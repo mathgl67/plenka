@@ -29,6 +29,7 @@
 use crate::stop::{Stop, Stopped};
 use rayon::prelude::*;
 use crate::filter::{box_mean, guided_until, Strength};
+use crate::simd::{self, versions};
 
 /// Luminance weights of the encoded channels (Rec. 709).
 const WEIGHTS: [f32; 3] = [0.2126, 0.7152, 0.0722];
@@ -200,12 +201,35 @@ pub fn reach(channels: usize, dpi: f64, grain: f32, color: f32) -> usize {
     2 * g.max(c)
 }
 
+versions! {
+    /// `v` brought towards `s` by `k`.
+    fn towards(v: &mut [f32], s: &[f32], k: f32) {
+        v.iter_mut().zip(s).for_each(|(v, s)| *v += k * (s - *v));
+    }
+}
+
+versions! {
+    /// A row of R, G, B from its luminance `y` and the color differences.
+    fn rebuilt(r: &mut [f32], g: &mut [f32], b: &mut [f32], y: &[f32], cr: &[f32], cb: &[f32]) {
+        let n = r.len();
+        let (g, b, y, cr, cb) = (&mut g[..n], &mut b[..n], &y[..n], &cr[..n], &cb[..n]);
+        for i in 0..n {
+            let (red, blue) = (y[i] + cr[i], y[i] + cb[i]);
+            let green = (y[i] - WEIGHTS[0] * red - WEIGHTS[2] * blue) / WEIGHTS[1];
+            r[i] = red.clamp(0.0, 1.0);
+            g[i] = green.clamp(0.0, 1.0);
+            b[i] = blue.clamp(0.0, 1.0);
+        }
+    }
+}
+
 /// [`reduce_until`] of a frame, or of a part of it, with the whole frame's
 /// grain `profile` ([`profile_of`], for the strongest `grain` of its pixels);
 /// [`acts`] said yes for the whole frame.
 #[allow(clippy::too_many_arguments)]
 pub fn reduce_with(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, grain: Strength, color: f32, profile: &Profile, stop: Stop) -> Result<(), Stopped> {
     let color = color.clamp(0.0, 1.0);
+    let level = simd::level();
     // The luminance `y`'s grain softened, in place. A frame without grain
     // (flat, synthetic) has nothing to soften.
     let soften = |y: &mut [f32]| -> Result<(), Stopped> {
@@ -224,7 +248,7 @@ pub fn reduce_with(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, grain:
         return Ok(());
     }
     let y0 = luminance(planes).into_owned();
-    let mut y = y0.clone();
+    let mut y = y0.par_iter().copied().collect::<Vec<f32>>();
     soften(&mut y)?;
     stop.check()?;
     // Color differences, filtered or not, rebuilt around the new luminance.
@@ -234,7 +258,7 @@ pub fn reduce_with(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, grain:
         let r = radius(COLOR_RADIUS_UM, dpi);
         let smooth = |c: &mut Vec<f32>| -> Result<(), Stopped> {
             let s = guided_until(&y0, c, w, h, r, COLOR_EPS, stop)?;
-            c.par_iter_mut().zip(&s).for_each(|(v, s)| *v += color * (s - *v));
+            c.par_chunks_mut(w).zip(s.par_chunks(w)).for_each(|(v, s)| towards(level, v, s, color));
             Ok(())
         };
         let (a, b) = rayon::join(|| smooth(&mut cr), || smooth(&mut cb));
@@ -242,13 +266,8 @@ pub fn reduce_with(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, grain:
         b?;
     }
     let [pr, pg, pb] = planes else { unreachable!("three planes") };
-    (pr, pg, pb, &y, &cr, &cb).into_par_iter().for_each(|(pr, pg, pb, y, cr, cb)| {
-        let (r, b) = (y + cr, y + cb);
-        let g = (y - WEIGHTS[0] * r - WEIGHTS[2] * b) / WEIGHTS[1];
-        *pr = r.clamp(0.0, 1.0);
-        *pg = g.clamp(0.0, 1.0);
-        *pb = b.clamp(0.0, 1.0);
-    });
+    let out = (pr.par_chunks_mut(w), pg.par_chunks_mut(w), pb.par_chunks_mut(w));
+    (out, (y.par_chunks(w), cr.par_chunks(w), cb.par_chunks(w))).into_par_iter().for_each(|((r, g, b), (y, cr, cb))| rebuilt(level, r, g, b, y, cr, cb));
     Ok(())
 }
 

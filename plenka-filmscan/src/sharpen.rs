@@ -131,6 +131,31 @@ pub(crate) fn blur_with<F: Fn(usize, &[f32], &mut [f32]) + Sync>(v: &[f32], out:
     stop.check()
 }
 
+versions! {
+    /// What the sharpening adds to a row of luminance `lum`, blurred `soft`.
+    fn detail_row(out: &mut [f32], lum: &[f32], soft: &[f32], amount: Strength, t: f32) {
+        let n = out.len();
+        let (lum, soft) = (&lum[..n], &soft[..n]);
+        // Spare the smallest detail: none under t, all above 2t. An amount
+        // below 0 (a mask that takes away more than there is): none.
+        let one = |a: f32, d: f32| a.max(0.0) * d * if t > 0.0 { ((d.abs() - t) / t).clamp(0.0, 1.0) } else { 1.0 };
+        match amount {
+            Strength::Even(a) => (0..n).for_each(|i| out[i] = one(a, lum[i] - soft[i])),
+            Strength::Each(a) => {
+                let a = &a[..n];
+                (0..n).for_each(|i| out[i] = one(a[i], lum[i] - soft[i]));
+            }
+        }
+    }
+}
+
+versions! {
+    /// `d` added to `p`, held within 0..1.
+    fn added(p: &mut [f32], d: &[f32]) {
+        p.iter_mut().zip(d).for_each(|(v, d)| *v = (*v + d).clamp(0.0, 1.0));
+    }
+}
+
 /// Sharpen encoded positive planes (1 or 3, values 0..1, `w` x `h`)
 /// scanned at `dpi`: `amount` (0 = off, 1 = the detail doubled), radius
 /// `radius_um` on the film, detail under `threshold` spared.
@@ -164,22 +189,21 @@ pub fn unsharp_until(planes: &mut [Vec<f32>], w: usize, h: usize, dpi: f64, amou
         [r, g, b] => (&*r, &*g, &*b).into_par_iter().map(|(r, g, b)| WEIGHTS[0] * r + WEIGHTS[1] * g + WEIGHTS[2] * b).collect(),
         _ => planes[0].clone(),
     };
-    let soft = blur_until(&lum, w, h, sigma, stop)?;
     let t = threshold.max(0.0);
-    let delta: Vec<f32> = lum
-        .par_iter()
-        .zip(&soft)
-        .enumerate()
-        .map(|(i, (l, s))| {
-            let d = l - s;
-            // Spare the smallest detail: none under t, all above 2t.
-            let keep = if t > 0.0 { ((d.abs() - t) / t).clamp(0.0, 1.0) } else { 1.0 };
-            // Below 0 (a mask that takes away more than there is): none.
-            amount.at(i).max(0.0) * d * keep
-        })
-        .collect();
+    let level = simd::level();
+    let detail = |y: usize, soft: &[f32], out: &mut [f32]| {
+        let at = y * w..(y + 1) * w;
+        detail_row(level, out, &lum[at.clone()], soft, amount.part(at), t);
+    };
+    let k = kernel(sigma);
+    let mut delta = vec![0f32; w * h];
+    match stop.accel(w * h).and_then(|g| g.blur(&lum, w, h, &k)) {
+        Some(soft) => delta.par_chunks_mut(w).zip(soft.par_chunks(w)).enumerate().for_each(|(y, (out, soft))| detail(y, soft, out)),
+        None => blur_with(&lum, &mut delta, w, h, &k, stop, detail)?,
+    }
+    stop.check()?;
     for p in planes.iter_mut() {
-        p.par_iter_mut().zip(&delta).for_each(|(v, d)| *v = (*v + d).clamp(0.0, 1.0));
+        p.par_chunks_mut(w).zip(delta.par_chunks(w)).for_each(|(p, d)| added(level, p, d));
     }
     Ok(())
 }

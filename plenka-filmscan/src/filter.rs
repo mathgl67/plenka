@@ -296,22 +296,34 @@ versions! {
 
 versions! {
     /// `out` (a row) the mean of the rows from `a` to `b` (excluded), each
-    /// column summed down in order (f64), in `acc`. `src` (`w` wide) holds
-    /// the last `m` rows, row `y` at `y % m`.
-    fn window_down(out: &mut [f32], src: &[f32], w: usize, m: usize, a: usize, b: usize, acc: &mut Vec<f64>) {
-        const BLOCK: usize = 512;
-        acc.clear();
-        acc.resize(BLOCK, 0.0);
+    /// column summed down in order (f64). `src` (`w` wide) holds the last
+    /// `m` rows, row `y` at `y % m`. [`LANES`] columns at once, their sums
+    /// kept in registers.
+    fn window_down(out: &mut [f32], src: &[f32], w: usize, m: usize, a: usize, b: usize) {
         let n = (b - a) as f64;
-        for x0 in (0..w).step_by(BLOCK) {
-            let bw = BLOCK.min(w - x0);
-            let acc = &mut acc[..bw];
-            acc.fill(-0.0);
-            for y in a..b {
-                let at = (y % m) * w + x0;
-                acc.iter_mut().zip(&src[at..at + bw]).for_each(|(c, s)| *c += *s as f64);
+        let out = &mut out[..w];
+        let (lanes, rest) = out.as_chunks_mut::<LANES>();
+        for (i, o) in lanes.iter_mut().enumerate() {
+            let x = i * LANES;
+            let mut acc = [-0.0f64; LANES];
+            let mut at = (a % m) * w + x;
+            for _ in a..b {
+                let s: &[f32; LANES] = src[at..at + LANES].try_into().expect("LANES values");
+                for l in 0..LANES {
+                    acc[l] += s[l] as f64;
+                }
+                at += w;
+                if at >= m * w {
+                    at -= m * w;
+                }
             }
-            out[x0..x0 + bw].iter_mut().zip(acc.iter()).for_each(|(o, c)| *o = (c / n) as f32);
+            for l in 0..LANES {
+                o[l] = (acc[l] / n) as f32;
+            }
+        }
+        let x0 = w - w % LANES;
+        for (x, o) in (x0..w).zip(rest) {
+            *o = ((a..b).map(|y| src[(y % m) * w + x] as f64).sum::<f64>() / n) as f32;
         }
     }
 }
@@ -323,7 +335,15 @@ pub enum Strength<'a> {
     Each(&'a [f32]),
 }
 
-impl Strength<'_> {
+impl<'a> Strength<'a> {
+    /// The strength of these pixels.
+    pub(crate) fn part(&self, at: std::ops::Range<usize>) -> Strength<'a> {
+        match *self {
+            Strength::Even(v) => Strength::Even(v),
+            Strength::Each(v) => Strength::Each(&v[at]),
+        }
+    }
+
     pub(crate) fn at(&self, i: usize) -> f32 {
         match self {
             Strength::Even(v) => *v,
@@ -369,7 +389,6 @@ struct Rings {
     lines: [Vec<f32>; 2],
     line: [Vec<f32>; 2],
     row: Vec<f32>,
-    acc: Vec<f64>,
 }
 
 impl Rings {
@@ -381,7 +400,6 @@ impl Rings {
             lines: [zeros(m * w), zeros(m * w)],
             line: [zeros(w), zeros(w)],
             row: zeros(w),
-            acc: Vec::new(),
         }
     }
 }
@@ -415,7 +433,7 @@ fn guided_rows(out: &mut [f32], ya: usize, guide: &[f32], p: Option<&[f32]>, w: 
             read += 1;
         }
         for (mean, ring) in k.means.iter_mut().zip(&k.inputs) {
-            window_down(level, mean, ring, w, m, a, b, &mut k.acc);
+            window_down(level, mean, ring, w, m, a, b);
         }
         // Guided by itself: the input's means are the guide's.
         let (mp, cip) = if p.is_some() { (2, 3) } else { (0, 1) };
@@ -427,7 +445,7 @@ fn guided_rows(out: &mut [f32], ya: usize, guide: &[f32], p: Option<&[f32]>, w: 
         while made < yb && (made + r).min(h - 1) <= y {
             let (a, b) = window(made);
             for (line, ring) in k.line.iter_mut().zip(&k.lines) {
-                window_down(level, line, ring, w, m, a, b, &mut k.acc);
+                window_down(level, line, ring, w, m, a, b);
             }
             on_line(level, &mut out[(made - ya) * w..(made - ya + 1) * w], &k.line[0], &k.line[1], &guide[made * w..(made + 1) * w]);
             made += 1;
@@ -634,12 +652,12 @@ mod tests {
         for r in [0, 2, 6, 40] {
             let (mut row0, mut down0, mut box0) = (vec![0.0; w], vec![0.0; w], vec![0.0; w * h]);
             window_row(simd::Level::SCALAR, &mut row0, &v[..w], r);
-            window_down(simd::Level::SCALAR, &mut down0, &v, w, h, 1, (2 + r).min(h), &mut Vec::new());
+            window_down(simd::Level::SCALAR, &mut down0, &v, w, h, 1, (2 + r).min(h));
             box_block(simd::Level::SCALAR, &Columns(box0.as_mut_ptr()), &v, w, h, r, 3, 32, &mut Vec::new());
             for l in simd::available() {
                 let (mut row, mut down, mut bx) = (vec![0.0; w], vec![0.0; w], vec![0.0; w * h]);
                 window_row(l, &mut row, &v[..w], r);
-                window_down(l, &mut down, &v, w, h, 1, (2 + r).min(h), &mut Vec::new());
+                window_down(l, &mut down, &v, w, h, 1, (2 + r).min(h));
                 box_block(l, &Columns(bx.as_mut_ptr()), &v, w, h, r, 3, 32, &mut Vec::new());
                 assert_eq!((bits(&row), bits(&down), bits(&bx)), (bits(&row0), bits(&down0), bits(&box0)), "{l}, r {r}");
             }
