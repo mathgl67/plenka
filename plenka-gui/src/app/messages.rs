@@ -199,6 +199,8 @@ impl App {
     /// until the next measuring, Recompute's or a setting's.
     pub(super) fn stop_measuring(&mut self) {
         self.work.measure_cancel.store(true, Ordering::Relaxed);
+        // Another for what comes next: a frame scanned after is measured.
+        self.work.measure_cancel = Arc::new(AtomicBool::new(false));
         self.work.measure_round += 1;
         (self.work.remeasure, self.work.recrop) = (None, false);
         let mut left = 0;

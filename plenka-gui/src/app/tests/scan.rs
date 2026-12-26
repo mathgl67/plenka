@@ -186,6 +186,24 @@ fn frames_join_the_roll_as_they_are_scanned() {
     settle(&mut h);
 }
 
+/// A frame scanned after Stop is measured and shown: the stop is for what
+/// was under way.
+#[test]
+fn a_frame_scanned_after_stop_is_measured() {
+    let d = synthetic_roll("join-stopped", 3);
+    let (later, kept) = (d.join("r-03.tiff"), d.join("later.bin"));
+    std::fs::rename(&later, &kept).unwrap();
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().stop_work();
+    std::fs::rename(&kept, &later).unwrap();
+    let ctx = h.ctx.clone();
+    h.state_mut().scanned(&ctx, Scanned { path: later, first: false, dir: d.clone(), black: None, frame_size: None, slide: false });
+    settle(&mut h);
+    let f = &h.state().frames[2];
+    assert!(f.measured.is_some() && f.texture.is_some() && !f.stopped);
+}
+
 /// The Scan screen's choices, and the frames of a preview edited: one
 /// removed with its button, one moved with the arrows, one deleted with
 /// the key; a choice changed after the preview asks for another.
