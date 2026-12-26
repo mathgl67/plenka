@@ -181,6 +181,17 @@ const MOST_EXPANDED: usize = 2048;
 /// The longest side of a tile, unless the image's is longer.
 const MOST_TILE: usize = 4096;
 
+/// The most pixels a side has: what a filter's `i32` counts.
+const MOST_SIDE: u32 = i32::MAX as u32;
+
+/// The highest resolution believed, dpi: past it, a corrupt tag, which would
+/// make the filters' radii (lengths on the film) thousands of pixels.
+const MOST_DPI: f64 = 100_000.0;
+
+/// The memory a compressed image may take where the system does not say what
+/// is free: a 4x5 sheet in color at 6400 dpi takes 5 GB.
+const ROOM: usize = (16u64 << 30) as usize;
+
 /// What the tags say of the image.
 struct Layout {
     width: u32,
@@ -270,7 +281,7 @@ impl Layout {
 
 /// [`read`] from the bytes of a file.
 pub fn parse(d: &[u8]) -> io::Result<Image> {
-    parse_within(d, || crate::perf::available_mb().map_or(usize::MAX, |mb| usize::try_from(mb << 20).unwrap_or(usize::MAX)))
+    parse_within(d, || crate::perf::available_mb().map_or(ROOM, |mb| usize::try_from(mb << 20).unwrap_or(usize::MAX)))
 }
 
 /// [`parse`], a compressed image refused when it takes more than `room`
@@ -284,17 +295,21 @@ pub(super) fn parse_within(d: &[u8], room: impl FnOnce() -> usize) -> io::Result
         return Err(bad("an image with no pixels"));
     }
     let too_large = || bad("image size larger than the file");
+    if width > MOST_SIDE || height > MOST_SIDE {
+        return Err(too_large());
+    }
     // Checked against the file before allocating: a corrupt header must
     // not ask for gigabytes.
     let row = (width as usize).checked_mul(color.bytes_per_pixel() as usize).ok_or_else(too_large)?;
     let plain = l.compression == 1 && l.tile == (0, 0);
     let limit = if plain { d.len() } else { d.len().saturating_mul(MOST_EXPANDED) };
     let expected = row.checked_mul(height as usize).filter(|&n| n <= limit).ok_or_else(too_large)?;
-    if !plain && expected > room() {
+    let room = if plain { usize::MAX } else { room() };
+    if expected > room {
         return Err(bad(&format!("not enough memory for the image ({width} x {height} pixels)")));
     }
-    let data = if plain { joined(d, &l, color, row, expected)? } else { decoded(d, &l, color, row, expected, limit)? };
-    let dpi = if l.unit == 3 { l.resolution * 2.54 } else { l.resolution };
+    let data = if plain { joined(d, &l, color, row, expected)? } else { decoded(d, &l, color, row, expected, (limit, room - expected))? };
+    let dpi = Some(if l.unit == 3 { l.resolution * 2.54 } else { l.resolution }).filter(|&r| r <= MOST_DPI).unwrap_or(0.0);
     Ok(Image { width, height, color, resolution: dpi.round() as u32, data })
 }
 
@@ -302,7 +317,9 @@ pub(super) fn parse_within(d: &[u8], room: impl FnOnce() -> usize) -> io::Result
 fn joined(d: &[u8], l: &Layout, color: ColorFormat, row: usize, expected: usize) -> io::Result<Vec<u8>> {
     let mut data = Vec::with_capacity(expected);
     for i in 0..l.offsets.len() {
-        data.extend_from_slice(l.chunk(d, i)?);
+        // No more than the image: many strips may say the same bytes.
+        let strip = l.chunk(d, i)?;
+        data.extend_from_slice(&strip[..strip.len().min(expected - data.len())]);
     }
     if data.len() < expected {
         return Err(bad("truncated pixel data"));
@@ -316,8 +333,9 @@ fn joined(d: &[u8], l: &Layout, color: ColorFormat, row: usize, expected: usize)
 }
 
 /// The pixels (`expected` bytes, `row` in a row) of compressed strips, or of
-/// tiles, bands of them in parallel. A tile is at most `limit` bytes.
-fn decoded(d: &[u8], l: &Layout, color: ColorFormat, row: usize, expected: usize, limit: usize) -> io::Result<Vec<u8>> {
+/// tiles, bands of them in parallel. A tile is at most `limit` bytes, those
+/// read at once (one a thread) at most `room`.
+fn decoded(d: &[u8], l: &Layout, color: ColorFormat, row: usize, expected: usize, (limit, room): (usize, usize)) -> io::Result<Vec<u8>> {
     let (w, h, px) = (l.width as usize, l.height as usize, color.bytes_per_pixel() as usize);
     let strips = l.tile == (0, 0);
     // Bands of rows: a strip each, or a row of tiles.
@@ -327,6 +345,10 @@ fn decoded(d: &[u8], l: &Layout, color: ColorFormat, row: usize, expected: usize
         _ => return Err(bad("bad tile size")),
     };
     let across = w.div_ceil(cw.max(1));
+    let at_once = h.div_ceil(ch).min(rayon::current_num_threads());
+    if !strips && (cw * px * ch).saturating_mul(at_once) > room {
+        return Err(bad("not enough memory for the image's tiles"));
+    }
     if h.div_ceil(ch) * across > l.offsets.len() {
         return Err(bad("truncated pixel data"));
     }

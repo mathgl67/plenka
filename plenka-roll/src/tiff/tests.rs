@@ -412,3 +412,63 @@ fn over_4_gib() {
         assert!(back.data.par_chunks(2).enumerate().all(|(i, v)| v == sample(i).to_le_bytes()), "{c:?}");
     }
 }
+
+/// Small files that ask for far more than they hold.
+#[test]
+fn a_file_s_claims_are_bounded() {
+    // The entry of `tag` in a file of ours, its value replaced.
+    let set = |f: &mut [u8], tag: u16, count: Option<u32>, value: u32| {
+        let ifd = u32::from_le_bytes(f[4..8].try_into().unwrap()) as usize;
+        let n = u16::from_le_bytes([f[ifd], f[ifd + 1]]) as usize;
+        let e = (0..n).map(|k| ifd + 2 + 12 * k).find(|&e| u16::from_le_bytes([f[e], f[e + 1]]) == tag).unwrap();
+        if let Some(c) = count {
+            f[e + 4..e + 8].copy_from_slice(&c.to_le_bytes());
+        }
+        f[e + 8..e + 12].copy_from_slice(&value.to_le_bytes());
+    };
+    let file = |c| {
+        let mut out = Vec::new();
+        write_with_extras(&mut out, &image(ColorFormat::Gray8, 40, 30), None, None, c).unwrap();
+        out
+    };
+    // A thousand strips, each the whole image: read once.
+    let mut f = file(Compression::None);
+    let l = read::parse_within(&f, || 0).unwrap();
+    let (offsets, at) = (f.len() as u32, 8u32);
+    f.extend((0..1000).flat_map(|_| at.to_le_bytes()));
+    f.extend((0..1000).flat_map(|_| 1200u32.to_le_bytes()));
+    set(&mut f, 273, Some(1000), offsets);
+    set(&mut f, 279, Some(1000), offsets + 4000);
+    let kinds = |f: &mut [u8], tag: u16| {
+        let ifd = u32::from_le_bytes(f[4..8].try_into().unwrap()) as usize;
+        let e = (0..40).map(|k| ifd + 2 + 12 * k).find(|&e| u16::from_le_bytes([f[e], f[e + 1]]) == tag).unwrap();
+        f[e + 2..e + 4].copy_from_slice(&4u16.to_le_bytes());
+    };
+    kinds(&mut f, 273);
+    kinds(&mut f, 279);
+    let many = parse(&f).unwrap();
+    assert_eq!((many.data.len(), many.data.capacity() < 4096), (l.data.len(), true));
+    // A side no filter counts to.
+    let mut f = file(Compression::Lossless);
+    set(&mut f, 257, None, 1 << 31);
+    assert!(parse(&f).is_err_and(|e| e.to_string().contains("larger than the file")));
+    // Tiles: those read at once are counted too.
+    let data = vec![7u16; 300 * 40 * 3];
+    let mut out = std::io::Cursor::new(Vec::new());
+    write_dng(&mut out, &Dng { width: 300, height: 40, channels: 3, data: &data, dpi: 2400 }, 0.0, None, Compression::Lossless).unwrap();
+    let tiles = out.into_inner();
+    let image = 300 * 40 * 6;
+    assert!(read::parse_within(&tiles, || image + 256 * 256 * 6).is_ok());
+    assert!(read::parse_within(&tiles, || image + 256 * 256 * 6 - 1).is_err_and(|e| e.to_string().contains("tiles")));
+}
+
+/// A resolution no scanner has is none.
+#[test]
+fn an_absurd_resolution_is_unknown() {
+    let read = |dpi: u32| {
+        let mut out = Vec::new();
+        write_with_extras(&mut out, &Image { resolution: dpi, ..image(ColorFormat::Gray8, 4, 3) }, None, None, Compression::None).unwrap();
+        parse(&out).unwrap().resolution
+    };
+    assert_eq!((read(12_800), read(4_000_000_000)), (12_800, 0));
+}
