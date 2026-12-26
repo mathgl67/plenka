@@ -598,7 +598,18 @@ Left as they are:
   gains): each under 1%.
 - AVX-512 and NEON: not measured, no such machine here.
 
-Seen, not done: before these changes a roll took 3.3 million page faults, 7 s
-of the kernel's time over all threads. With
-`GLIBC_TUNABLES=glibc.malloc.hugetlb=1` (large pages): 143,000 faults,
-`convert` 4.7 → 4.3 s.
+Seen, not done: large memory pages. Before these changes a roll took 3.3
+million page faults, 7 s of the kernel's time over all threads. Measured after
+them with `GLIBC_TUNABLES=glibc.malloc.hugetlb=1` (Linux, glibc; same outputs;
+medians of 3, normal and large pages in turn, with pauses to cool):
+
+| `convert` | Normal | Large |
+|---|---:|---:|
+| 135 roll, defaults | 3.58 s | 3.49 s |
+| 135 roll, heavy settings | 5.93 s | 5.65 s |
+| 135 roll, `--dust --angle 1.5`, no infrared | 3.25 s | 2.89 s |
+| 4x5 sheet, defaults | 2.27 s | 2.13 s |
+| 4x5 sheet, dust, grain and sharpening | 3.47 s | 3.14 s |
+
+The peak memory changes little. Having it without the variable would take an
+allocator of our own, for Linux only, with `unsafe` code.
