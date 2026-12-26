@@ -56,7 +56,8 @@ repository's `CLAUDE.md`.
   signatures, the report) in front takes the keys (`App::front`), Escape
   closes the window; a new window or question goes there),
   `quit.rs` (the window closed during a scan or an export: asked, the work
-  stopped, then closed),
+  stopped, then closed; `Leaving`: another roll opened or the window closed with
+  changes that cannot be saved, asked),
   `notice.rs` (`error`, `warning`: a tinted box with a "!" mark, for
   every error or warning shown in a panel); `App::fail` (mod.rs) for an
   error the report alone would hide: logged and shown (`in_words`: the common

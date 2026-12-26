@@ -219,6 +219,11 @@ impl Editor {
         self.ratio = ratio;
     }
 
+    /// The drag under way given up: the rectangles changed under it.
+    pub fn drop_drag(&mut self) {
+        self.drag = None;
+    }
+
     pub fn dragging(&self) -> bool {
         self.drag.is_some()
     }
@@ -228,6 +233,9 @@ impl Editor {
     /// drag just ended.
     pub fn edit(&mut self, ui: &egui::Ui, resp: &egui::Response, at: &Placed, rects: &mut Vec<AreaMm>, selected: &mut Option<usize>) -> Option<usize> {
         let (wmm, hmm) = at.size_mm;
+        if matches!(self.drag, Some(Drag::Move(i) | Drag::Edges(i, _) | Drag::New(i, _)) if i >= rects.len()) {
+            self.drag = None;
+        }
         // A small image allows smaller rectangles.
         let min_mm = self.min_mm.min(wmm.min(hmm) / 4.0);
         if self.drag.is_none() && let Some(p) = resp.hover_pos() {

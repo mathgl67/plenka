@@ -494,3 +494,40 @@ fn the_graph_of_a_frame() {
     h.run_steps(2);
     assert!(h.query_by_label("Save…").is_some(), "the graph is open");
 }
+
+/// The active setting is the roll's alone, a frame open: the keys leave the
+/// frame without it, its file would not be read back.
+#[test]
+fn a_roll_s_setting_is_not_moved_on_a_frame() {
+    let d = synthetic_roll("roll-only", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().panel.active = "film-gamma";
+    h.state_mut().select(0);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert_eq!((h.state().view.open, h.state().panel.target), (true, Target::Frame));
+    h.key_press(egui::Key::PageUp);
+    h.run_steps(3);
+    assert!(h.state().settings.frames.is_empty() && h.state().resolved.is_ok());
+    // One of the frame's moves.
+    h.state_mut().panel.active = "contrast";
+    h.key_press(egui::Key::PageUp);
+    h.run_steps(3);
+    assert!(h.state().settings.frames[&1].contains_key("contrast") && h.state().resolved.is_ok());
+}
+
+/// The measuring stopped while a change waits for the pointer's release:
+/// the frames are known to be out of date, not exported as they were.
+#[test]
+fn stopped_while_a_change_waits() {
+    let d = synthetic_roll("stop-waiting", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let a = h.state_mut();
+    a.set(Some(2), "angle", Some(toml::Value::Float(3.0)));
+    a.setting_changed("angle", Some(1));
+    a.stop_measuring();
+    assert!(a.work.remeasure.is_none());
+    assert_eq!(a.frames.iter().map(|f| f.stopped).collect::<Vec<_>>(), [false, true]);
+}

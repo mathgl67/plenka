@@ -257,6 +257,12 @@ impl CropTool {
         self.editor.dragging() || self.gesture.is_some()
     }
 
+    /// No drag goes on: what it was drawn on changed, or is left.
+    pub(super) fn drop_gesture(&mut self) {
+        (self.gesture, self.turning, self.line, self.editing) = (None, None, None, None);
+        self.editor.drop_drag();
+    }
+
     /// The perspective's lines no longer in hand.
     pub(super) fn put_lines_down(&mut self) {
         if self.lines {
@@ -666,7 +672,7 @@ impl App {
                 ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
                 if resp.drag_stopped() || !resp.dragged() {
                     self.view.crop.gesture = None;
-                    if let Some((_, now)) = self.view.crop.turning.take() {
+                    if let Some((_, now)) = self.view.crop.turning.take().filter(|t| t.0 == i) {
                         self.set_angle(i, st.on_screen(now, scan_view));
                     }
                 }
@@ -762,6 +768,7 @@ impl App {
         if self.pressed(&ctx, Act::DeletePart)
             && let Some((_, k)) = self.view.crop.chosen.take()
         {
+            self.view.crop.drop_gesture();
             lines.remove(k);
             self.set_lines(i, &lines);
             return lines;
@@ -792,6 +799,10 @@ impl App {
         };
         if let (Some(from), Some(p)) = (from, resp.interact_pointer_pos()) {
             self.view.crop.line = Some((from, p));
+        }
+        // The end of a line no longer there.
+        if matches!(self.view.crop.gesture, Some(Gesture::End { line, .. }) if line >= lines.len()) {
+            self.view.crop.drop_gesture();
         }
         let gesture = self.view.crop.gesture;
         if matches!(gesture, Some(Gesture::Line { .. } | Gesture::End { .. })) && (resp.drag_stopped() || !resp.dragged()) {

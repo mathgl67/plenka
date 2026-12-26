@@ -101,6 +101,7 @@ impl App {
             self.changed(None);
         }
         // No gesture goes on; what was chosen still is, if it is there.
+        self.view.crop.drop_gesture();
         let now = self.drawn_by_hand();
         let (zones, retouch) = (&mut self.view.zones, &mut self.view.retouch);
         let chosen = (still(zones.chosen, &was.0, &now.0), still(retouch.chosen, &was.1, &now.1));

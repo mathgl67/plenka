@@ -67,6 +67,23 @@
 
 ### Fixed
 
+- A scan that failed after its first frame looked complete: its error was only
+  on the Scan screen. It is shown wherever you are.
+- Changes that cannot be saved (disk full, folder read-only) were lost without a
+  word when another roll was opened or the window closed: asked first.
+- The interface closed by itself when a frame of the holder was deleted during
+  its drag, or at a click just left of the curve's graph.
+- A turn of the crop, given up by going to another frame or by leaving the
+  tool, turned the next frame shown.
+- Page Up and Page Down wrote a setting of the whole roll in a frame, which
+  stopped the rendering.
+- Escape while a slider was held could leave the frames measured for the value
+  before, and export them so.
+- The infrared pass of an earlier scan was taken for that of a scan made over
+  it without infrared: removed with the scan it replaces, and refused where a
+  roll's frame is to be scanned.
+- One or two frames of 35 mm, or a single 6x6, alone in the holder's window
+  were not found.
 - `plenka convert scan.tiff -o …` could replace a scan of the roll, or its
   infrared pass, by a positive: refused.
 - A roll received from someone may hold links: a positive, the cover and the

@@ -145,6 +145,9 @@ pub struct ScanScreen {
     /// number (its own, should another roll be opened meanwhile).
     running: Option<(String, u32)>,
     editor: Editor,
+    /// Where the holder's preview was drawn.
+    #[cfg(test)]
+    pub on_screen: Option<egui::Rect>,
     zoom: Zoom,
     job: Option<Job>,
     /// What the person has to do for the work to go on.
@@ -183,6 +186,8 @@ impl ScanScreen {
             black: None,
             running: None,
             editor: Editor::new(true, MIN_MM),
+            #[cfg(test)]
+            on_screen: None,
             zoom: Zoom::default(),
             job: None,
             asked: None,
@@ -697,9 +702,15 @@ impl ScanScreen {
         self.cancel.store(true, Ordering::Relaxed);
     }
 
+    #[cfg(test)]
+    pub fn size_mm(&self) -> Option<(f64, f64)> {
+        self.shown.as_ref().map(|s| s.size_mm)
+    }
+
     fn remove(&mut self, i: usize) {
         self.areas.remove(i);
         self.selected = None;
+        self.editor.drop_drag();
     }
 
     /// The holder's preview with the frames on it, to edit.
@@ -722,7 +733,14 @@ impl ScanScreen {
         let painter = ui.painter_at(area);
         painter.image(texture, img, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
         let at = Placed { img, size_mm };
-        if idle {
+        #[cfg(test)]
+        {
+            self.on_screen = Some(img);
+        }
+        if !idle {
+            // A job began: its end changes the frames.
+            self.editor.drop_drag();
+        } else {
             self.editor.edit(ui, &resp, &at, &mut self.areas, &mut self.selected);
         }
         let keys = idle && !ui.ctx().egui_wants_keyboard_input();

@@ -304,3 +304,67 @@ fn the_scan_screen_s_choices_and_frames() {
     h.get_by_label("the film, its place or the format changed: preview again");
     assert!(!h.state().scan.ready());
 }
+
+/// A batch that fails once its first frame led to the light table is told
+/// there; one stopped by the user is not an error.
+#[test]
+fn a_failed_scan_is_told_on_the_light_table() {
+    let d = synthetic_roll("scan-failed", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let ctx = h.ctx.clone();
+    h.state().work.tx.send(Msg::ScanDone(Err(plenka_roll::progress::Cancelled.to_string()))).unwrap();
+    h.state_mut().receive(&ctx);
+    assert!(h.state().errors.is_empty());
+    h.state().work.tx.send(Msg::ScanDone(Err("the scanner is gone".into()))).unwrap();
+    h.state_mut().receive(&ctx);
+    assert_eq!(h.state().errors, ["scan: the scanner is gone"]);
+    h.run_steps(2);
+    h.get_by_label_contains("the scanner is gone");
+    // On the Scan screen, its own line tells it.
+    h.state_mut().errors.clear();
+    h.state_mut().screen = Screen::Scan;
+    h.state().work.tx.send(Msg::HolderPreview(Err("no scanner".into()))).unwrap();
+    h.state_mut().receive(&ctx);
+    assert!(h.state().errors.is_empty() && h.state().log.iter().any(|l| l == "scan: no scanner"));
+}
+
+/// Delete while a frame of the holder is dragged: the drag ends with it.
+#[test]
+fn a_frame_of_the_holder_removed_during_its_drag() {
+    let d = synthetic_roll("remove-dragged", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let s = &mut h.state_mut().scan;
+    (s.resolution, s.ice, s.preview_resolution) = (100, false, 200);
+    let prefix = plenka_roll::files::roll_prefix(&format!("{}/", d.display())).unwrap();
+    scripted_holder(&mut h, &prefix, 0.0);
+    h.state_mut().screen = Screen::Scan;
+    h.run_steps(2);
+    h.get(By::new().role(Role::Button).label("Preview")).click();
+    wait(&mut h, "the preview", |a| !a.scan.busy() && (a.scan.previewed() || a.scan.status.is_some()));
+    h.run_steps(2);
+    let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    // The middle of the last frame, on the screen.
+    let s = &h.state().scan;
+    let (img, size, r) = (s.on_screen.expect("drawn"), s.size_mm().expect("previewed"), s.areas[1]);
+    let p = img.lerp_inside(egui::vec2(((r.0 + r.2 / 2.0) / size.0) as f32, ((r.1 + r.3 / 2.0) / size.1) as f32));
+    h.event(egui::Event::PointerMoved(p));
+    h.run_steps(1);
+    h.event(button(p, true));
+    h.run_steps(1);
+    for k in 1..=3 {
+        h.event(egui::Event::PointerMoved(p + egui::vec2(0.0, 5.0 * k as f32)));
+        h.run_steps(1);
+    }
+    assert_eq!(h.state().scan.selected, Some(1), "dragged");
+    h.key_press(egui::Key::Delete);
+    h.run_steps(1);
+    let left = h.state().scan.areas.clone();
+    assert_eq!(left.len(), 1);
+    h.event(egui::Event::PointerMoved(p + egui::vec2(0.0, 40.0)));
+    h.run_steps(1);
+    h.event(button(p + egui::vec2(0.0, 40.0), false));
+    h.run_steps(2);
+    assert_eq!(h.state().scan.areas, left);
+}

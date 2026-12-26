@@ -61,6 +61,12 @@ impl App {
         self.write(true);
     }
 
+    /// Save what changed; whether it could not be, and would be lost.
+    pub(super) fn save_fails(&mut self) -> bool {
+        self.save();
+        self.dir.is_some() && self.saving.failed.is_some()
+    }
+
     /// Save what changed; `record`: the texts saved before are a step for
     /// undo (not when undoing).
     pub(super) fn write(&mut self, record: bool) {

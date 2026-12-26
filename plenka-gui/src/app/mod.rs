@@ -232,6 +232,8 @@ pub struct App {
     front: bool,
     /// Closing the window, asked while a scan or an export is under way.
     quit: quit::Quit,
+    /// What waits for an answer: the changes could not be saved.
+    leaving: Option<quit::Leaving>,
     /// A widget had the keyboard when the keys were last read.
     had_focus: bool,
     /// The Information tab's first field takes the keyboard when next drawn.
@@ -305,6 +307,7 @@ impl App {
             popup_open: false,
             front: false,
             quit: quit::Quit::default(),
+            leaving: None,
             had_focus: false,
             focus_info: false,
             perf: perf::PerfWindow::default(),
@@ -333,8 +336,16 @@ impl App {
 
     /// Open the roll in `dir`: its scans, its settings, and start measuring.
     fn open(&mut self, ctx: &egui::Context, dir: &Path) {
-        // The roll open keeps its changes.
-        self.save();
+        // The roll open keeps its changes: asked first if it cannot.
+        if self.save_fails() {
+            self.leaving = Some(quit::Leaving::Open(dir.to_path_buf()));
+            return;
+        }
+        self.open_now(ctx, dir);
+    }
+
+    /// [`App::open`], the changes of the roll open saved or given up.
+    fn open_now(&mut self, ctx: &egui::Context, dir: &Path) {
         self.save_cover();
         self.work.measure_cancel.store(true, Ordering::Relaxed);
         let scans = plenka_roll::files::roll_scans(dir);
@@ -999,6 +1010,7 @@ impl eframe::App for App {
         self.delete_window(&ctx);
         self.replace_window(&ctx);
         self.quit_window(&ctx);
+        self.leaving_window(&ctx);
         if self.screen == Screen::Scan {
             egui::Panel::right("scan").default_size(320.0).show(ui, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| self.scan.controls(ui, &self.work.tx));
@@ -1082,7 +1094,7 @@ fn in_words(line: &str) -> String {
     if let Some((n, why)) = line.strip_prefix("frame ").and_then(|l| l.split_once(": ")).filter(|(n, _)| n.parse::<u32>().is_ok()) {
         return format!("{}: {}", tr!("frame {}", n), in_words(why));
     }
-    for (what, said) in [("export: ", tr!("export")), ("history: ", tr!("history")), ("paste: ", tr!("paste"))] {
+    for (what, said) in [("export: ", tr!("export")), ("scan: ", tr!("scan")), ("history: ", tr!("history")), ("paste: ", tr!("paste"))] {
         if let Some(why) = line.strip_prefix(what) {
             return format!("{said}: {}", in_words(why));
         }

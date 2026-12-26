@@ -628,3 +628,52 @@ fn frames_are_told_by_their_numbers() {
     a.exported(&[None, None, Some(Dirt::Infrared(50.0))]);
     assert!(a.log.iter().any(|l| l.starts_with("  frame 9 (r-09.tiff)")), "{:?}", a.log);
 }
+
+/// Changes that cannot be saved: opening another roll, or closing, asks.
+#[test]
+fn unsaved_changes_are_not_lost_unasked() {
+    use super::super::quit::{Leaving, Quit};
+    let (d, other) = (synthetic_roll("unsaved", 1), synthetic_roll("unsaved-other", 1));
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    // A folder in the file's place: it cannot be written.
+    let file = d.join(FILE_NAME);
+    let _ = std::fs::remove_file(&file);
+    std::fs::create_dir_all(file.join("in the way")).unwrap();
+    h.state_mut().set(None, "contrast", Some(toml::Value::Float(0.31)));
+    h.state_mut().changed(None);
+    let ctx = h.ctx.clone();
+    h.state_mut().open(&ctx, &other);
+    h.run_steps(2);
+    assert_eq!((h.state().dir.as_deref(), &h.state().leaving), (Some(d.as_path()), &Some(Leaving::Open(other.to_path_buf()))));
+    h.get_by_label("Save again").click();
+    h.run_steps(2);
+    assert!(h.state().leaving.is_some(), "still not saved");
+    h.get_by_label("Cancel").click();
+    h.run_steps(2);
+    assert!(h.state().leaving.is_none() && h.state().settings.roll.contains_key("contrast"));
+    // The window closed.
+    h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
+    h.step();
+    h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.clear();
+    h.run_steps(2);
+    assert_eq!((h.state().quit, &h.state().leaving), (Quit::No, &Some(Leaving::Quit)));
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(h.state().leaving.is_none());
+    // Written again: saved, then the other roll opens.
+    h.state_mut().open(&ctx, &other);
+    std::fs::remove_dir_all(&file).unwrap();
+    h.run_steps(2);
+    h.get_by_label("Save again").click();
+    h.run_steps(2);
+    assert_eq!((h.state().dir.as_deref(), h.state().leaving.is_none()), (Some(other.as_path()), true));
+    assert!(std::fs::read_to_string(&file).unwrap().contains("0.31"));
+    // Given up.
+    std::fs::create_dir_all(other.join(FILE_NAME)).ok();
+    h.state_mut().leaving = Some(Leaving::Quit);
+    h.run_steps(2);
+    h.get_by_label("Discard the changes").click();
+    h.run_steps(2);
+    assert_eq!(h.state().quit, Quit::Now);
+}

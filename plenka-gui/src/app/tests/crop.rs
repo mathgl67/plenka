@@ -453,3 +453,94 @@ fn the_picture_turned_the_other_way() {
     h.run_steps(2);
     assert_ne!(h.state().view.crop.overlay, guide);
 }
+
+fn main_button(pos: egui::Pos2, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }
+}
+
+/// The crop tool on frame 1 of a roll of two.
+fn cropping(name: &str) -> (plenka_roll::testutil::TmpDir, Harness<'static, App>) {
+    let d = synthetic_roll(name, 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.state_mut().view.open = true;
+    settle(&mut h);
+    h.key_press(egui::Key::C);
+    h.run_steps(2);
+    settle(&mut h);
+    (d, h)
+}
+
+/// Another frame, or the tool left, during a turn: neither frame is turned.
+#[test]
+fn a_turn_given_up_turns_no_frame() {
+    for (name, key) in [("turn-next", egui::Key::ArrowRight), ("turn-left", egui::Key::C), ("turn-escape", egui::Key::Escape)] {
+        let (_d, mut h) = cropping(name);
+        h.key_press(egui::Key::Minus);
+        h.key_press(egui::Key::Minus);
+        h.run_steps(2);
+        let r = h.state().view.crop.on_screen.expect("drawn");
+        let from = egui::pos2(r.right() + 30.0, r.center().y);
+        h.event(egui::Event::PointerMoved(from));
+        h.run_steps(1);
+        h.event(main_button(from, true));
+        h.run_steps(1);
+        for k in 1..=5 {
+            h.event(egui::Event::PointerMoved(from + egui::vec2(0.0, 6.0 * k as f32)));
+            h.run_steps(1);
+        }
+        assert!(h.state().view.crop.dragging(), "{key:?}: a turn");
+        h.key_press(key);
+        h.run_steps(2);
+        assert!(!h.state().view.crop.dragging(), "{key:?}: given up");
+        h.event(main_button(from + egui::vec2(0.0, 30.0), false));
+        h.run_steps(3);
+        settle(&mut h);
+        if !h.state().view.has(Tool::Crop) {
+            h.key_press(egui::Key::ArrowRight);
+            h.run_steps(2);
+            h.key_press(egui::Key::C);
+            h.run_steps(2);
+            settle(&mut h);
+        }
+        assert_eq!((angle_of(&h, 1), angle_of(&h, 2)), (None, None), "{key:?}");
+    }
+}
+
+/// A line of the perspective gone while its end is dragged: the drag too.
+#[test]
+fn a_line_gone_during_its_drag() {
+    for (name, key, modifiers) in [
+        ("line-deleted", egui::Key::Delete, egui::Modifiers::NONE),
+        ("line-undone", egui::Key::Z, egui::Modifiers::COMMAND),
+        ("line-next", egui::Key::ArrowRight, egui::Modifiers::NONE),
+    ] {
+        let (_d, mut h) = cropping(name);
+        h.key_press(egui::Key::P);
+        h.run_steps(2);
+        let r = h.state().view.crop.on_screen.expect("drawn");
+        let (a, end) = (r.lerp_inside(egui::vec2(0.5, 0.8)), r.lerp_inside(egui::vec2(0.5, 0.3)));
+        drag(&mut h, a, end);
+        settle(&mut h);
+        h.state_mut().save();
+        assert_eq!(h.state().lines_of(0).len(), 1);
+        h.event(egui::Event::PointerMoved(end));
+        h.run_steps(1);
+        h.event(main_button(end, true));
+        h.run_steps(1);
+        for k in 1..=5 {
+            h.event(egui::Event::PointerMoved(end + egui::vec2(4.0 * k as f32, 0.0)));
+            h.run_steps(1);
+        }
+        assert!(h.state().view.crop.dragging(), "{key:?}: its end");
+        h.key_press_modifiers(modifiers, key);
+        h.run_steps(2);
+        settle(&mut h);
+        h.event(main_button(end + egui::vec2(20.0, 0.0), false));
+        h.run_steps(3);
+        settle(&mut h);
+        let left = if key == egui::Key::ArrowRight { 1 } else { 0 };
+        assert_eq!((h.state().lines_of(0).len(), h.state().lines_of(1).len()), (left, 0), "{key:?}");
+    }
+}
