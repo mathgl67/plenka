@@ -2563,3 +2563,12 @@ fn a_real_scan_retouched() {
         eprintln!("{n} strokes on {w} x {h}: screen {screen} ms; full size {} ms, {laid} of them to copy the scan and lay them", t.elapsed().as_millis());
     }
 }
+
+/// A contact sheet is given to others: no home folder, no user's name.
+#[test]
+#[cfg(unix)]
+fn the_command_shown_has_no_name() {
+    let shown = |args: &[&str]| command_shown(args.iter().map(|s| s.to_string()), Some("/home/ada"));
+    let typed = ["convert", "/home/ada/films/my roll/", "--exposure", "-0.5", "--output=/run/media/ada/out", "../ada/x", "tiff/01.tiff"];
+    assert_eq!(shown(&typed), "plenka convert 'my roll' --exposure -0.5 --output=out '../(user)/x' tiff/01.tiff");
+}

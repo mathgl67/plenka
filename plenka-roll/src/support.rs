@@ -24,7 +24,7 @@ pub fn report(said: &[String], r: &dyn Report) -> String {
     written(said, &before, listed, r, |r| device::info(None, r), home().as_deref())
 }
 
-fn home() -> Option<String> {
+pub(crate) fn home() -> Option<String> {
     std::env::home_dir().map(|h| h.display().to_string()).filter(|h| h.len() > 1)
 }
 
@@ -53,11 +53,29 @@ fn written(said: &[String], before: &str, listed: Result<String>, r: &dyn Report
     ];
     let text: String = parts.iter().map(|(title, body)| format!("==== {title}\n{}\n\n", body.trim_end())).collect();
     let text = without_serial(text);
-    // The user's name is often in it.
-    match home {
-        Some(h) => text.replace(h, "~"),
-        None => text,
-    }
+    without_name(&text, home)
+}
+
+/// `text` with the home folder written `~`, and no path with the user's name:
+/// theirs is often the home folder's, and a disk's (`/run/media/<name>/…`).
+pub(crate) fn without_name(text: &str, home: Option<&str>) -> String {
+    let Some(home) = home else { return text.to_string() };
+    let slash = |c: char| matches!(c, '/' | '\\');
+    let name = home.trim_end_matches(slash).rsplit(slash).next().unwrap_or_default();
+    // Whole names only: `ada` is not in `/home/adam`.
+    let replaced = |text: &str, what: &str, by: &str, within: bool| {
+        let (mut out, mut rest) = (String::with_capacity(text.len()), text);
+        while let Some(i) = rest.find(what).filter(|_| !what.is_empty()) {
+            let (before, after) = (&rest[..i], &rest[i + what.len()..]);
+            let ends = after.chars().next().is_none_or(|c| !(c.is_alphanumeric() || matches!(c, '-' | '_')));
+            let starts = !within || before.ends_with(slash);
+            out.push_str(before);
+            out.push_str(if starts && ends { by } else { what });
+            rest = after;
+        }
+        out + rest
+    };
+    replaced(&replaced(text, home, "~", false), name, "(user)", true)
 }
 
 /// `text` without the serial number an ESC/I-2 scanner gives (`#S/N` of its
@@ -105,6 +123,9 @@ mod tests {
         }
         assert!(!t.contains("ada"));
         assert_eq!(rec.lines.take(), ["Using a scanner"]);
+        let disks = "/run/media/ada/Films/01.tiff, /home/adam/x, C:\\Users\\ada\\y, /films/ada-2, ada";
+        assert_eq!(without_name(disks, Some("/home/ada")), "/run/media/(user)/Films/01.tiff, /home/adam/x, C:\\Users\\(user)\\y, /films/ada-2, ada");
+        assert_eq!(without_name(r"C:\Users\ada\films", Some(r"C:\Users\ada")), r"~\films");
         let info = |_: &dyn Report| Ok("== INFO\n  #PRD  \"PID 0151\"\n  #S/N  \"X2AB01\"\n".to_string());
         let t = written(&[], "< 58 32 41 42 30 31 |X2AB01|", Ok(String::new()), &rec, info, None);
         assert!(!t.contains("X2AB01") && !t.contains("58 32 41") && t.contains("#S/N  \"(serial number)\"") && t.contains("PID 0151"), "{t}");

@@ -68,6 +68,11 @@
 - The comments of `recipes.toml`, `signatures.toml` and `borders.toml` were lost
   when an entry was duplicated, renamed or moved.
 - `recipes.toml` without `default`: an error rather than an export of nothing.
+- The support report and the contact sheet no longer hold the user's name, as
+  a disk's path or the command typed gave it.
+- Damaged or hostile TIFFs that ask for far more memory than they hold, or say
+  an absurd resolution, are refused or read without it. `--sharpen-radius`,
+  `--deblur`, `--ice-width` and `--dust-size` have an upper bound.
 - `--restore` could fail on very faded color negatives.
 
 ## 0.4.0 (2026-12-24)

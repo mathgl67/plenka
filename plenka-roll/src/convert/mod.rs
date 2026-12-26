@@ -381,12 +381,25 @@ fn write_contact(frames: &[RollFrame], mut tiles: Vec<contact::Tile>, roll: &cra
         t.scanner = meta.scanner;
         t.scanned = meta.date.or_else(|| std::fs::metadata(&f.input).and_then(|m| m.modified()).ok().map(tiff::exif_date));
     }
-    // The command as typed, the program as `plenka`.
-    let command = std::iter::once("plenka".to_string())
-        .chain(std::env::args().skip(1).map(|s| if s.contains(' ') { format!("'{s}'") } else { s }))
-        .collect::<Vec<_>>()
-        .join(" ");
+    let command = command_shown(std::env::args_os().skip(1).map(|s| s.to_string_lossy().into_owned()), crate::support::home().as_deref());
     contact::write(path, tiles, roll, contact::Sheet { per_row: a.contact_row.map(usize::from), turn: a.contact_turn, page: a.contact_orientation }, &command, r)
+}
+
+/// The command typed, the program as `plenka`, for a sheet that is given to
+/// others: of a whole path (`/home/ada/films/12`) the last name alone.
+fn command_shown(args: impl Iterator<Item = String>, home: Option<&str>) -> String {
+    let short = |s: &str| {
+        let p = Path::new(s);
+        p.file_name().filter(|_| p.is_absolute()).map_or_else(|| s.to_string(), |n| n.to_string_lossy().into_owned())
+    };
+    let shown = args.map(|s| {
+        let s = match s.split_once('=') {
+            Some((option, v)) if option.starts_with("--") => format!("{option}={}", short(v)),
+            _ => short(&s),
+        };
+        crate::settings::shell_quote(&crate::support::without_name(&s, home))
+    });
+    std::iter::once("plenka".to_string()).chain(shown).collect::<Vec<_>>().join(" ")
 }
 
 /// Tell of the positives an earlier export left under their former names
