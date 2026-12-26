@@ -14,6 +14,11 @@
 
 ### Export
 
+- The positives say in EXIF too, not in XMP alone, the camera, lens, aperture,
+  speed, sensitivity, date, author and description of the roll's information:
+  more viewers and galleries show them (a DNG has all but the camera there).
+- `{film}`, `{camera}`, `{date}` and `{recipe}` in the positives' names; what the
+  information does not say is left out with its separator.
 - A border around the positives, of any color, wider at the bottom if asked,
   with a thin line whose edge can be uneven, as that of a negative carrier
   filed by hand. None by default; never on DNG.

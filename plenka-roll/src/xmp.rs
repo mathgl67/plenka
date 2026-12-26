@@ -27,7 +27,7 @@ fn esc(s: &str) -> String {
 }
 
 /// A number as an XMP rational: `2.8` → `28/10`.
-fn rational(x: f64) -> String {
+pub(crate) fn rational(x: f64) -> String {
     let tenths = (x * 10.0).round() as i64;
     if tenths % 10 == 0 { format!("{}/1", tenths / 10) } else { format!("{tenths}/10") }
 }
@@ -48,13 +48,13 @@ fn seconds(x: f64) -> Option<String> {
 }
 
 /// `f/2.8`, `F2.8` or `2.8` → 2.8.
-fn f_number(s: &str) -> Option<f64> {
+pub(crate) fn f_number(s: &str) -> Option<f64> {
     let t = s.trim().trim_start_matches(['f', 'F']).trim_start_matches('/').trim();
     t.replace(',', ".").parse().ok().filter(|&v: &f64| v > 0.0 && v.is_finite())
 }
 
 /// `1/30`, `1/30 s`, `2s` or `2` → the rational in seconds.
-fn exposure_time(s: &str) -> Option<String> {
+pub(crate) fn exposure_time(s: &str) -> Option<String> {
     let t = s.trim().trim_end_matches(['s', '"']).trim();
     match t.split_once('/') {
         Some((a, b)) => {
@@ -66,7 +66,7 @@ fn exposure_time(s: &str) -> Option<String> {
 }
 
 /// A single date, `YYYY`, `YYYY-MM` or `YYYY-MM-DD`, as written.
-fn single_date(s: &str) -> Option<&str> {
+pub(crate) fn single_date(s: &str) -> Option<&str> {
     let t = s.trim();
     let ok = match t.len() {
         4 | 7 | 10 => t.chars().enumerate().all(|(i, c)| if i == 4 || i == 7 { c == '-' } else { c.is_ascii_digit() }),

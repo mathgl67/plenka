@@ -25,7 +25,7 @@ pub struct Dng<'a> {
 /// primaries, D65. `baseline_exposure`: stops the raw converter adds by
 /// default (DNG BaselineExposure). Compressed: lossless JPEG in tiles of
 /// [`TILE`] pixels, edge tiles padded with their last row and column.
-pub fn write_dng(w: impl Write, img: &Dng<'_>, baseline_exposure: f32, xmp: Option<&[u8]>, c: Compression) -> io::Result<()> {
+pub fn write_dng(w: impl Write, img: &Dng<'_>, baseline_exposure: f32, info: Option<&crate::exif::Info>, c: Compression) -> io::Result<()> {
     let &Dng { width, height, channels, data, dpi } = img;
     let srat = |v: f32| ((v * 10000.0).round() as i32, 10000);
     let mut tags = vec![
@@ -57,8 +57,9 @@ pub fn write_dng(w: impl Write, img: &Dng<'_>, baseline_exposure: f32, xmp: Opti
         tags.push((50778, Val::Short(vec![21]))); // CalibrationIlluminant1: D65
         tags.push((50728, Val::Rational(vec![(1, 1); 3]))); // AsShotNeutral
     }
-    if let Some(x) = xmp {
-        tags.push((700, Val::Byte(x.to_vec())));
+    if let Some(i) = info {
+        tags.push((700, Val::Byte(i.xmp.clone())));
+        tags.extend(i.exif.tags(false));
     }
     match c {
         Compression::None => {

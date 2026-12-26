@@ -582,7 +582,9 @@ pub struct ConvertArgs {
     ///
     /// The positives' names, written to a folder: {number} (the roll's
     /// number in roll.toml, else its folder's name), {frame} (01, 02…),
-    /// {roll} (the scans' folder), {scan} (the scan's file name); default
+    /// {roll} (the scans' folder), {scan} (the scan's file name), {film},
+    /// {camera}, {date} (roll.toml's; left out with what separates them when it
+    /// does not say), {recipe} (the export's); default
     /// {number}-{frame}, as 2026-06-01.jpg
     #[arg(long, value_name = "TEMPLATE", value_parser = crate::files::parse_name, help_heading = "Output")]
     pub name: Option<String>,

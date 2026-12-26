@@ -156,6 +156,9 @@ a library (the GUI is to use it too).
   roll's `.plenka/history/<time>[ name]/` (`snapshot`, `list`, `load`):
   automatic ones (not taken when unchanged, the newest `KEEP` kept) and
   named ones (never pruned).
+- **`exif.rs`:** `Info`, what a positive says of itself: the XMP packet and
+  `Exif` (`tags` in TIFF and DNG, a directory of their own, `Val::Ifd`;
+  `segment`, APP1 in JPEG); a DNG's Model stays plenka's.
 - **`xmp.rs`:** the XMP packet of each positive from `roll.toml` (tag 700
   in TIFF and DNG, APP1 in JPEG); standard properties, plus film and
   development in plenka's namespace.

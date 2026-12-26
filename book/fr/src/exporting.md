@@ -200,6 +200,13 @@ dossier du rouleau le remplace. Le nom peut contenir :
 | `{frame}` | le numéro de la vue, sur deux chiffres : `01`, `02`… |
 | `{roll}` | le nom du dossier du rouleau |
 | `{scan}` | le nom du fichier du scan, sans `.tiff` |
+| `{film}`, `{camera}` | le film, l'appareil des [informations](information.md) |
+| `{date}` | la **Prise de vue** de la vue, telle qu'elle y est écrite |
+| `{recipe}` | le nom de la recette |
+
+Ce que les informations ne disent pas est omis, avec ce qui le sépare :
+`{date}-{film}-{frame}` donne `2026-07-20-Portra 400-01`, ou `Portra 400-01`
+sans date.
 
 `{frame}` (ou `{scan}`) doit y être, pour que chaque vue ait son propre
 fichier. La section montre les premiers noms, ou pourquoi un nom ne

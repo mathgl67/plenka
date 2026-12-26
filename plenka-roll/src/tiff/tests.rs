@@ -61,7 +61,7 @@ fn round_trip() {
                 for c in [Compression::None, Compression::Lossless] {
                     let img = image(color, w, h);
                     let mut out = Vec::new();
-                    write_with_extras(&mut out, &img, icc, Some(b"<x/>"), c).unwrap();
+                    write_with_extras(&mut out, &img, icc, Some(&known()), c).unwrap();
                     let back = parse(&out).unwrap();
                     assert_eq!((back.width, back.height, back.color, back.resolution), (w, h, color, 2400));
                     assert_eq!(back.data, img.data, "{color:?} {w} x {h} {c:?}");
@@ -277,7 +277,7 @@ fn damaged_files_do_not_panic() {
     for color in [ColorFormat::Gray8, ColorFormat::Rgb48] {
         for c in [Compression::None, Compression::Lossless] {
             let mut out = Vec::new();
-            write_with_extras(&mut out, &image(color, 40, 30), None, Some(b"<x/>"), c).unwrap();
+            write_with_extras(&mut out, &image(color, 40, 30), None, Some(&known()), c).unwrap();
             files.push(out);
         }
     }
@@ -471,4 +471,47 @@ fn an_absurd_resolution_is_unknown() {
         parse(&out).unwrap().resolution
     };
     assert_eq!((read(12_800), read(4_000_000_000)), (12_800, 0));
+}
+
+/// Something known about a picture, EXIF included.
+fn known() -> crate::exif::Info {
+    let exif = crate::exif::Exif { camera: Some("Pen F".into()), lens: Some("38 mm".into()), exposure: Some((1, 30)), iso: Some(400), ..Default::default() };
+    crate::exif::Info { xmp: b"<x/>".to_vec(), exif }
+}
+
+/// The EXIF directory where its tag says, in classic and in BigTIFF, and in
+/// what a JPEG holds; the strips where theirs say.
+#[test]
+fn exif_is_where_its_tag_says() {
+    // The entries of the directory at `at`: tag, kind, count, field.
+    let entries = |b: &[u8], at: usize, big: bool| -> Vec<(u16, u16, usize, usize)> {
+        let wide = if big { 8 } else { 4 };
+        let num = |at: usize, n: usize| b[at..at + n].iter().rev().fold(0usize, |v, &x| v << 8 | x as usize);
+        let head = if big { 8 } else { 2 };
+        (0..num(at, head)).map(|i| at + head + i * (4 + 2 * wide)).map(|e| (num(e, 2) as u16, num(e + 2, 2) as u16, num(e + 4, wide), num(e + 4 + wide, wide))).collect()
+    };
+    let find = |e: &[(u16, u16, usize, usize)], tag: u16| *e.iter().find(|x| x.0 == tag).unwrap();
+    let tags = known().exif.tags(true);
+    for kind in [Kind::Classic, Kind::Big] {
+        let mut out = Vec::new();
+        write_ifd(&mut out, tags.clone(), &[b"pixels"], false, kind).unwrap();
+        let big = kind == Kind::Big;
+        let first = entries(&out, if big { 16 } else { 8 }, big);
+        assert!(out[find(&first, 273).3..].starts_with(b"pixels"), "{kind:?}");
+        let exif = entries(&out, find(&first, 34665).3, big);
+        assert!(exif.is_sorted() && exif.iter().map(|e| e.0).eq([33434, 34855, 36864, 42036]), "{exif:?}");
+        let lens = find(&exif, 42036);
+        assert_eq!((lens.2, find(&exif, 34855).3), (6, 400));
+        let held = lens.3.to_le_bytes();
+        let text = if big { &held[..6] } else { &out[lens.3..lens.3 + 6] };
+        assert_eq!(text, b"38 mm\0", "{kind:?}");
+        assert!(out.ends_with(b"pixels"));
+    }
+    let segment = known().exif.segment(300).unwrap();
+    let blob = segment.strip_prefix(b"Exif\0\0").unwrap();
+    let first = entries(blob, 8, false);
+    let (model, exif) = (find(&first, 272), entries(blob, find(&first, 34665).3, false));
+    assert_eq!(&blob[model.3..model.3 + model.2], b"Pen F\0");
+    let time = find(&exif, 33434).3;
+    assert_eq!(&blob[time..time + 8], [1, 0, 0, 0, 30, 0, 0, 0]);
 }

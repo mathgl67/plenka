@@ -28,7 +28,7 @@ impl Info {
 impl App {
     /// What is known about the roll and the selected frame: `roll.toml`.
     pub(super) fn information_panel(&mut self, ui: &mut egui::Ui) {
-        ui.label(egui::RichText::new(tr!("Printed on the contact sheet, and written in each positive (XMP).")).weak());
+        ui.label(egui::RichText::new(tr!("Printed on the contact sheet, and written in each positive (XMP, EXIF).")).weak());
         ui.horizontal(|ui| {
             let combo_label = ui.label(tr!("Contact sheet labels"));
             let mut lang = self.info.file.lang();

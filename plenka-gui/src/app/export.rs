@@ -176,7 +176,7 @@ impl App {
         let r = ui
             .add(egui::TextEdit::singleline(&mut text).desired_width(150.0).hint_text(plenka_roll::files::NAME))
             .labelled_by(label.id)
-            .on_hover_text(tr!("The positives' names: {number} (the roll's, else its folder's name), {frame} (01, 02…), {roll} (the folder's name), {scan} (the scan's file name)"));
+            .on_hover_text(tr!("The positives' names: {number} (the roll's, else its folder's name), {frame} (01, 02…), {roll} (the folder's name), {scan} (the scan's file name), {film}, {camera}, {date} (from the information, left out when not there), {recipe}"));
         if r.changed() {
             let name = text.trim();
             if name.is_empty() || name == plenka_roll::files::NAME {

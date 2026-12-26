@@ -4,6 +4,7 @@
 //! Writing: strips, compressed or not, and the tags.
 
 use super::{Compression, ScanMeta, LONG8};
+use crate::exif::Info;
 use plenka_drivers::esci::job::Image;
 use rayon::prelude::*;
 use std::borrow::Cow;
@@ -106,12 +107,13 @@ pub fn write(w: impl Write, img: &Image) -> io::Result<()> {
     write_with_extras(w, img, None, None, Compression::default())
 }
 
-/// `img` with an ICC profile (tag 34675) and an XMP packet (tag 700) when
-/// given.
-pub fn write_with_extras(w: impl Write, img: &Image, icc: Option<&[u8]>, xmp: Option<&[u8]>, c: Compression) -> io::Result<()> {
+/// `img` with an ICC profile (tag 34675), and what is known about it (XMP,
+/// tag 700, and EXIF) when given.
+pub fn write_with_extras(w: impl Write, img: &Image, icc: Option<&[u8]>, info: Option<&Info>, c: Compression) -> io::Result<()> {
     let mut tags = image_tags(img);
-    if let Some(x) = xmp {
-        tags.push((700, Val::Byte(x.to_vec())));
+    if let Some(i) = info {
+        tags.push((700, Val::Byte(i.xmp.clone())));
+        tags.extend(i.exif.tags(true));
     }
     if let Some(p) = icc {
         tags.push((34675, Val::Undefined(p.to_vec())));
@@ -142,7 +144,7 @@ pub fn write_scan(w: impl Write, img: &Image, meta: &ScanMeta, c: Compression) -
 
 /// One TIFF tag value for [`write_ifd`].
 #[derive(Clone)]
-pub(super) enum Val {
+pub(crate) enum Val {
     Short(Vec<u16>),
     Long(Vec<u32>),
     /// Of BigTIFF only.
@@ -152,6 +154,8 @@ pub(super) enum Val {
     Ascii(String),
     Rational(Vec<(u32, u32)>),
     SRational(Vec<(i32, i32)>),
+    /// A directory of its own (EXIF's), which the tag points to.
+    Ifd(Vec<(u16, Val)>),
 }
 
 impl Val {
@@ -161,7 +165,7 @@ impl Val {
             Val::Undefined(_) => 7,
             Val::Ascii(_) => 2,
             Val::Short(_) => 3,
-            Val::Long(_) => 4,
+            Val::Long(_) | Val::Ifd(_) => 4,
             Val::Long8(_) => LONG8,
             Val::Rational(_) => 5,
             Val::SRational(_) => 10,
@@ -181,6 +185,8 @@ impl Val {
             Val::Long8(v) => (v.len() as u32, v.iter().flat_map(|x| x.to_le_bytes()).collect()),
             Val::Rational(v) => (v.len() as u32, v.iter().flat_map(|(n, d)| [n.to_le_bytes(), d.to_le_bytes()].concat()).collect()),
             Val::SRational(v) => (v.len() as u32, v.iter().flat_map(|(n, d)| [n.to_le_bytes(), d.to_le_bytes()].concat()).collect()),
+            // Its place, which only the writer knows.
+            Val::Ifd(_) => (1, vec![0; 4]),
         }
     }
 }
@@ -200,6 +206,51 @@ impl Kind {
     pub(super) fn holding(total: u64) -> Kind {
         if total + (16 << 20) <= u64::from(u32::MAX) { Kind::Classic } else { Kind::Big }
     }
+}
+
+/// A directory of `tags` alone, without another in it, to be put at `at` in a
+/// file of this `kind`: its entries, then the values too long for them.
+fn directory(mut tags: Vec<(u16, Val)>, at: usize, kind: Kind) -> Vec<u8> {
+    let big = kind == Kind::Big;
+    let wide = if big { 8 } else { 4 };
+    // Near the file's start: far under 4 GiB.
+    let place = |v: usize| (v as u64).to_le_bytes()[..wide].to_vec();
+    tags.sort_by_key(|t| t.0);
+    let mut out = if big { (tags.len() as u64).to_le_bytes().to_vec() } else { (tags.len() as u16).to_le_bytes().to_vec() };
+    let values_at = at + out.len() + (4 + 2 * wide) * tags.len() + wide;
+    let mut values: Vec<u8> = Vec::new();
+    for (tag, val) in &tags {
+        let (count, mut bytes) = val.bytes();
+        out.extend(tag.to_le_bytes());
+        out.extend(val.kind().to_le_bytes());
+        out.extend(place(count as usize));
+        if bytes.len() <= wide {
+            bytes.resize(wide, 0);
+            out.extend(bytes);
+        } else {
+            out.extend(place(values_at + values.len()));
+            values.extend(bytes);
+            values.resize(values.len().next_multiple_of(2), 0);
+        }
+    }
+    out.extend(place(0));
+    out.extend(values);
+    out
+}
+
+/// A classic TIFF of `tags` and no image: EXIF as a JPEG holds it.
+pub(crate) fn tags_alone(mut tags: Vec<(u16, Val)>) -> Vec<u8> {
+    let start = 8;
+    // The directory in it goes after, its place then known.
+    let within = tags.iter().position(|t| matches!(t.1, Val::Ifd(_)));
+    let mut after = Vec::new();
+    if let Some(i) = within {
+        let Val::Ifd(own) = tags[i].1.clone() else { unreachable!() };
+        let at = start + directory(tags.clone(), start, Kind::Classic).len();
+        after = directory(own, at, Kind::Classic);
+        tags[i].1 = Val::Long(vec![at as u32]);
+    }
+    [&b"II*\0"[..], &(start as u32).to_le_bytes(), &directory(tags, start, Kind::Classic), &after].concat()
 }
 
 /// Write a little-endian TIFF with one IFD: `tags` (sorted here; the
@@ -229,7 +280,15 @@ pub(super) fn write_ifd(mut w: impl Write, mut tags: Vec<(u16, Val)>, chunks: &[
     // Where the offsets go: in their entry's field, or in `extra`.
     let mut offsets_at = (0, None);
     for (tag, val) in &tags {
-        let (count, bytes) = val.bytes();
+        let (count, mut bytes) = val.bytes();
+        if let Val::Ifd(own) = val {
+            if extra.len() % 2 == 1 {
+                extra.push(0);
+            }
+            let at = extra_start + extra.len();
+            extra.extend(directory(own.clone(), at, kind));
+            bytes = u32::try_from(at).map_err(|_| too_large())?.to_le_bytes().to_vec();
+        }
         let field = if bytes.len() <= wide {
             let mut f = bytes.clone();
             f.resize(wide, 0);

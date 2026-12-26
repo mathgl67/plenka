@@ -595,7 +595,7 @@ pub fn convert_files(job: ConvertFiles, args: &ConvertArgs, given: &Layer, libra
             }
             if folder {
                 let ext = args.format.unwrap_or(OutFormat::Tiff).ext();
-                let paths = positive_paths(&numbered, o, args.name.as_deref().unwrap_or(files::NAME), ext, &roll)?;
+                let paths = positive_paths(&numbered, o, args.name.as_deref().unwrap_or(files::NAME), (ext, None), &roll)?;
                 paths.iter().zip(&numbered).map(|(p, (n, _))| dressed(p, *n)).collect::<Result<_>>()?
             } else {
                 OutFormat::of_output(o, args.format)?;

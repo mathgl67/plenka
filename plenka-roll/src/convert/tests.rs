@@ -1782,6 +1782,8 @@ fn positives_carry_the_roll_information() {
         assert!(has(&two, "La vache") && !has(&one, "La vache"), "{ext}");
     }
     assert!(has(&d.join("1.jpg"), "http://ns.adobe.com/xap/1.0/\0"));
+    // EXIF too, but in a DNG the camera, which would say how to develop it.
+    assert!(has(&d.join("1.jpg"), "Exif\0\0II*\0") && has(&d.join("1.jpg"), "Pen F\0") && has(&d.join("1.tiff"), "Pen F\0") && !has(&d.join("1.dng"), "Pen F\0"));
     // The TIFF positive still reads.
     assert_eq!(tiff::read(&d.join("2.tiff")).unwrap().width, w);
 }
