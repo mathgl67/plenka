@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=plenka
+GenericName=Film scanner
+GenericName[fr]=Scanner de films
+Comment=Scan film and convert negatives
+Comment[fr]=Scanner des films et convertir les négatifs
+Exec=plenka-gui %f
+Icon=plenka
+Terminal=false
+Categories=Graphics;Scanning;Photography;
+Keywords=film;negative;scanner;négatif;
+StartupWMClass=plenka

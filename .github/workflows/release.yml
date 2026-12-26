@@ -68,7 +68,10 @@ jobs:
             echo "ARCHIVE=$name.zip" >> "$GITHUB_ENV"
           else
             cp target/release/plenka target/release/plenka-gui "$name"/
-            if [ "$RUNNER_OS" = Linux ]; then cp udev/60-plenka.rules "$name"/; fi
+            if [ "$RUNNER_OS" = Linux ]; then
+              cp udev/60-plenka.rules linux/install.sh linux/plenka.desktop "$name"/
+              cp assets/logo.svg "$name"/plenka.svg
+            fi
             tar czf "$name.tar.gz" "$name"
             echo "ARCHIVE=$name.tar.gz" >> "$GITHUB_ENV"
           fi

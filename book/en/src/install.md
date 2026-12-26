@@ -45,6 +45,17 @@ sudo cp udev/60-plenka.rules /etc/udev/rules.d/
 sudo udevadm control --reload
 ```
 
+To have plenka in the menus of your desktop, with its icon (on Wayland the
+window has none otherwise), run once:
+
+```sh
+./install.sh                                   # in the archive's folder
+linux/install.sh target/release/plenka-gui     # in the sources
+```
+
+Run it again if you move the program; `install.sh --remove` takes plenka out
+of the menus.
+
 ### macOS
 
 Open the `.dmg` and drag **plenka** into **Applications**.

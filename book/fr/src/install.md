@@ -46,6 +46,17 @@ sudo cp udev/60-plenka.rules /etc/udev/rules.d/
 sudo udevadm control --reload
 ```
 
+Pour avoir plenka dans les menus de votre bureau, avec son icône (sous
+Wayland, la fenêtre n'en a pas sans cela), lancez une fois :
+
+```sh
+./install.sh                                   # dans le dossier de l'archive
+linux/install.sh target/release/plenka-gui     # dans les sources
+```
+
+Relancez-le si vous déplacez le programme ; `install.sh --remove` retire
+plenka des menus.
+
 ### macOS
 
 Ouvrez le `.dmg` et glissez **plenka** dans **Applications**.

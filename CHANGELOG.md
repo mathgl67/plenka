@@ -39,6 +39,8 @@
 
 - On black and white, the ring (G) is in tone: exposure and contrast. Its
   color variants, which changed nothing there, are no longer offered.
+- On Linux, `install.sh` puts plenka in the menus with its icon, which the
+  window lacked on Wayland.
 
 ### Fixed
 
