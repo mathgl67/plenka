@@ -288,20 +288,24 @@ const CHUNK: usize = 1 << 14;
 /// Encoded planes (gray or color) as opaque pixels.
 fn rgb_of(planes: &[Vec<f32>]) -> anyhow::Result<Vec<Color32>> {
     use rayon::prelude::*;
-    let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    use plenka_filmscan::samples::fill_u8;
     let n = match planes {
         [g] | [g, _, _] => g.len(),
         _ => anyhow::bail!("{} planes", planes.len()),
     };
     let mut out = vec![Color32::BLACK; n];
-    out.par_chunks_mut(CHUNK).enumerate().for_each(|(k, px)| {
-        let at = k * CHUNK;
-        match planes {
-            [g] => px.iter_mut().zip(&g[at..]).for_each(|(p, &v)| *p = Color32::from_gray(byte(v))),
-            [r, g, b] => px.iter_mut().zip(&r[at..]).zip(&g[at..]).zip(&b[at..]).for_each(|(((p, &r), &g), &b)| *p = Color32::from_rgb(byte(r), byte(g), byte(b))),
-            _ => unreachable!("checked above"),
-        }
-    });
+    out.par_chunks_mut(CHUNK).enumerate().for_each_init(
+        || vec![[0u8; CHUNK]; planes.len()],
+        |bytes, (k, px)| {
+            let at = k * CHUNK;
+            bytes.iter_mut().zip(planes).for_each(|(o, p)| fill_u8(&mut o[..px.len()], &p[at..]));
+            match &bytes[..] {
+                [g] => px.iter_mut().zip(g).for_each(|(p, &v)| *p = Color32::from_gray(v)),
+                [r, g, b] => px.iter_mut().zip(r).zip(g).zip(b).for_each(|(((p, &r), &g), &b)| *p = Color32::from_rgb(r, g, b)),
+                _ => unreachable!("checked above"),
+            }
+        },
+    );
     Ok(out)
 }
 

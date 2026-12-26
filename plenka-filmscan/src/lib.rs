@@ -50,6 +50,7 @@ pub mod overlay;
 pub mod perspective;
 pub mod resize;
 pub mod retouch;
+pub mod samples;
 pub mod sharpen;
 pub mod simd;
 pub mod stop;
