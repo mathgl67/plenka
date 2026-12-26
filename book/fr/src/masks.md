@@ -29,6 +29,7 @@ Partout ailleurs, glisser déplace l'image.
 | l'œil | voir l'image sans ce masque |
 | **Inverser** | agir partout sauf sur la forme |
 | **Suivre les contours** | s'arrêter aux contours de l'image, [voir plus bas](#suivre-les-contours) |
+| **Tons** | n'agir que sur les tons clairs ou sombres, [voir plus bas](#certains-tons-seulement) |
 | **Grain et netteté** | adoucir le grain ou accentuer la netteté ici plus qu'ailleurs (sous 0, moins) ; à juger à 100 % (<kbd>Z</kbd>) |
 | double-clic sur un curseur | retour à sa valeur par défaut |
 | <kbd>Suppr</kbd> | supprimer le masque choisi |
@@ -75,6 +76,23 @@ y reste. Là où il n'y a pas de limite, au milieu d'un ciel uni, le bord du
 masque devient plus doux. L'exposition et les autres réglages ne déplacent pas
 le masque.
 
+## Certains tons seulement
+
+Un dégradé sur un ciel assombrit aussi l'arbre qui est devant. Ouvrez **Tons**
+et montez **Plus sombre** : le masque épargne alors ce qui est plus sombre, et
+l'arbre garde sa lumière. Baissez au contraire **Plus clair** pour n'agir que sur
+les ombres. Le rouge montre ce qui reste du masque pendant que vous les
+déplacez.
+
+**Douceur** règle à quel point le masque s'estompe progressivement au-delà de
+ces tons. Avec une forte exposition, gardez-la large : trop étroite, elle laisse
+des contours visibles, ou rend ce qui était plus clair plus sombre que son
+entourage.
+
+Ces tons sont ceux du film, de 0 (son point noir) à 1 (son point blanc) :
+l'exposition et la balance ne déplacent pas le masque. Le réglage se combine avec
+**Suivre les contours**.
+
 ## Le même masque sur d'autres vues
 
 Pour une série sous le même ciel : dans l'outil, <kbd>Ctrl+C</kbd> copie le
@@ -117,7 +135,8 @@ toute taille d'export. La vue Négatif (<kbd>N</kbd>) montre le scan ainsi.
 
 `feather=0..1` règle la douceur du bord d'un cercle (0.5), et `invert`
 retourne la forme : dehors au lieu de dedans. `follow` ajuste le masque
-aux contours de l'image.
+aux contours de l'image. `tones=0.6,1` le limite aux tons de 0.6 à 1 ; un
+troisième nombre est la douceur (0.3).
 
 Des **traits de pinceau** complètent n'importe quelle forme, ou la gomment :
 `paint=` ou `erase=`, puis le diamètre du pinceau en mm, sa douceur et son

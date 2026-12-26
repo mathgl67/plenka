@@ -2556,7 +2556,7 @@ fn following_the_edges_on_a_real_scan() {
     let of = |l: &Loaded| {
         let (w, h) = (l.img.width as usize, l.img.height as usize);
         let t = std::time::Instant::now();
-        let fit = Fit::until(&z, &l.planes, w, h, &l.place, l.film, Stop::NEVER).unwrap();
+        let fit = Fit::until(&z, &l.planes, w, h, &l.place, l.film, &|t| t[0], Stop::NEVER).unwrap();
         println!("{w} x {h}: {} ms", t.elapsed().as_millis());
         fit
     };
@@ -2571,6 +2571,35 @@ fn following_the_edges_on_a_real_scan() {
         off.sort_by(f32::total_cmp);
         let at = |q: f64| off[((off.len() - 1) as f64 * q) as usize];
         println!("{sw} x {sh}: off by {:.4} in the middle, {:.3} at 99 %, {:.3} at 99.9 %", at(0.5), at(0.99), at(0.999));
+    }
+}
+
+/// A mask over the whole picture kept to its light tones: they are changed,
+/// the dark ones not, on a render, by its parts and whatever the exposure.
+#[test]
+fn a_mask_held_to_the_highlights() {
+    let d = tmp_dir("mask-tones");
+    let (w, h) = (200u32, 120u32);
+    let path = d.join("1.tiff");
+    save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, 0.0)), &path);
+    let f = RollFrame { input: path, ir: None, outputs: Vec::new(), mask: None, args: None };
+    let green = |flags: &[&str]| {
+        let a = args(flags);
+        let (m, _) = measure_with_proxy(&f, &a, 800, None, &Stderr).unwrap();
+        let roll = analyse_roll(std::slice::from_ref(&f), &[m], &a, &Stderr).unwrap();
+        let l = load_frame(&f, &a, None, None, None, &Stderr).unwrap();
+        render(l, &Rendering { an: roll.of_frame(0), rotation: 0, need: Need::DISPLAY, a: &a, number: 1 }, &Stderr).unwrap().planes.unwrap().swap_remove(1)
+    };
+    for exposure in ["0", "-1"] {
+        let plain = green(&["--exposure", exposure]);
+        let held = green(&["--exposure", exposure, "--zone", "brush;invert;exposure=-1;tones=0.7,1,0.1"]);
+        let mut sorted = plain.clone();
+        sorted.sort_by(f32::total_cmp);
+        let (dark, light) = (sorted[sorted.len() / 10], sorted[sorted.len() * 19 / 20]);
+        let of = |keep: &dyn Fn(f32) -> bool| plain.iter().zip(&held).filter(|(p, _)| keep(**p)).map(|(p, h)| p - h).collect::<Vec<_>>();
+        let (darks, lights) = (of(&|p| p <= dark), of(&|p| p >= light));
+        assert!(darks.iter().all(|d| d.abs() < 1e-3), "{exposure}");
+        assert!(lights.iter().all(|d| *d > 0.05), "{exposure}");
     }
 }
 

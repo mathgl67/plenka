@@ -495,6 +495,40 @@ fn a_mask_follows_the_edges_from_the_panel() {
     settle(&mut h);
 }
 
+/// The tones a mask keeps to: from the panel to the frame's mask, the red
+/// showing what is left while the slider moves, the render following.
+#[test]
+fn a_mask_keeps_to_its_tones_from_the_panel() {
+    let (_d, mut h) = masking("mask-tones");
+    h.state_mut().set(Some(2), "zone", Some(toml::Value::Array(vec!["circle:1.5,1,0.5,0.4;exposure=1;tones=0.1,1".into()])));
+    h.state_mut().changed(Some(1));
+    h.state_mut().view.zones.chosen = Some(0);
+    settle(&mut h);
+    // It changes something: no red until its tones are held.
+    assert!(!h.state().view.zones.tinted);
+    let slider = |name: &'static str| By::new().role(Role::Slider).label(name);
+    h.get(slider("Darkest")).scroll_to_me();
+    h.run_steps(3);
+    let r = h.get(slider("Darkest")).rect();
+    let at = |x: f32| egui::pos2(r.left() + r.width() * x, r.center().y);
+    h.event(egui::Event::PointerMoved(at(0.3)));
+    h.event(main_button(at(0.3), true));
+    h.run_steps(1);
+    h.event(egui::Event::PointerMoved(at(0.6)));
+    h.run_steps(3);
+    assert!(h.state().view.zones.tinted);
+    h.event(main_button(at(0.6), false));
+    settle(&mut h);
+    let t = own(&h, 2)[0].tones;
+    assert!(t.from > 0.4 && t.to == 1.0 && !h.state().view.zones.tinted, "{t:?}");
+    // One pushes the other.
+    h.get(slider("Lightest")).set_value_accesskit(0.2);
+    settle(&mut h);
+    let t = own(&h, 2)[0].tones;
+    assert!(t.from == t.to && (t.to - 0.2).abs() < 1e-3, "{t:?}");
+    assert!(h.state().view.detail.is_some() && h.state().view.failed.is_none());
+}
+
 fn main_button(pos: egui::Pos2, pressed: bool) -> egui::Event {
     egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }
 }

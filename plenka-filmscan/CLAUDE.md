@@ -155,7 +155,9 @@ repository's `CLAUDE.md`.
   `follow`: `Fit`, the weights through a guided filter by the scan's densities
   (never the positive: no setting moves the mask), at `FIT_EDGE` at most
   whatever the render's size, its reach a share of the whole scan
-  (`Loaded::film`: a crop does not move it), kept in the `StageCache`; `Laid` is a mask with
+  (`Loaded::film`: a crop does not move it); `tones` (`Tones`): these weights
+  times a slope on the scan's tone, its grain smoothed (`Analysis::tone_fn`:
+  neither exposure nor balance move it); both (`Zone::fitted`) kept in the `StageCache`; `Laid` is a mask with
   its `Fit`. Preview and full size agree within 0.04 (the ignored
   `following_the_edges_on_a_real_scan`).
 - **`curve`:** `--curve x:y,…` (`Curve`, monotone cubic through the

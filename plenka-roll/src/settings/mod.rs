@@ -500,7 +500,8 @@ pub struct ConvertArgs {
     /// (stops, -3 to 3), contrast, clarity, saturation (-1 to 1), balance
     /// (r,g,b in stops), grain and sharpen (-1 to 1, added to --grain and
     /// --sharpen), amount (0 to 1), feather (a circle's edge, 0 to 1),
-    /// invert, follow (stop at the picture's edges), off, and brush strokes: paint= or erase=
+    /// invert, follow (stop at the picture's edges), tones (FROM,TO[,SOFT],
+    /// 0 black to 1 white: act on those only), off, and brush strokes: paint= or erase=
     /// SIZE,FEATHER,OPACITY:x,y x,y … Best set for one frame, in
     /// plenka.toml. Not on DNG
     #[arg(long, hide_short_help = true, value_name = "MASK", value_parser = parse_zone, help_heading = "Tone")]

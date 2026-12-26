@@ -68,6 +68,9 @@
   its threshold by.
 - The values under the pointer, in the frame view: the positive's and the
   film's densities.
+- A mask can keep to the light or the dark tones (**Tones** in its settings,
+  `tones=FROM,TO` in `--zone`): a gradient darkens the sky and leaves the tree in
+  front of it alone.
 - The crop says whose it is: the outline and the angle are this frame's, the
   ratio for the whole roll or for this frame. The crop, the masks and the
   retouching have a **Done** button.

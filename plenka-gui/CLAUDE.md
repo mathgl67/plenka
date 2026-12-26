@@ -202,7 +202,8 @@ repository's `CLAUDE.md`.
   the scan (picture, angle, `Orient`; checked against `Loaded::place`);
   `OnPicture::grabs` tells `canvas` which drags are the tool's; `drawn` and
   `dragged` are pure. The tint (`paint_tint`) is `Zone::weights` in a texture,
-  made again only when the area changes. Always the active frame's `zone`
+  made again only when the area changes; shown while a slider of the
+  mask's **Tones** is held (`toning`), hidden for the others. Always the active frame's `zone`
   (`set_zones`), a `save()` around each gesture: a step for undo. Copied as
   `masks = […]`, placed from the picture's center as it is shown
   (`Shown::lifted`, `laid`: a frame turned otherwise has it at the same place).

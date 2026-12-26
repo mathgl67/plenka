@@ -28,7 +28,7 @@ use egui::Key;
 use plenka_filmscan::frames::Rect;
 use plenka_filmscan::stop::Stop;
 use plenka_filmscan::perspective::Homography;
-use plenka_filmscan::zone::{simplified, Fit, Place, Shape, Stroke, Zone, MAX_POINTS, MAX_STOPS, MAX_ZONES};
+use plenka_filmscan::zone::{simplified, Fit, Place, Shape, Stroke, Tones, Zone, MAX_POINTS, MAX_STOPS, MAX_ZONES};
 use plenka_roll::settings::Rotate;
 use std::ops::RangeInclusive;
 
@@ -136,6 +136,8 @@ pub(super) struct ZoneTool {
     pub(super) tinted: bool,
     /// A slider of the panel is held: no tint over what it changes.
     sliding: bool,
+    /// One of those of its tones, set by the area they leave: tinted.
+    toning: bool,
     /// The mask under the pointer in the panel's list.
     listed: Option<usize>,
     /// The tint as last made, for the mask and place it was made for.
@@ -837,6 +839,7 @@ impl App {
         let painting = on.painting;
         // The panel says them again at each of its passes: hidden, nothing.
         let (listed, shy) = (self.view.zones.listed.take(), std::mem::take(&mut self.view.zones.sliding));
+        let toning = std::mem::take(&mut self.view.zones.toning);
         if painting {
             self.paint_strokes(ui, i, &mut on, resp, img);
         } else {
@@ -859,7 +862,7 @@ impl App {
         let pointed = under.filter(|u| u.1 == Grab::Move && !held).map(|u| u.0).or(listed);
         // Under the brush, always: what is painted is seen.
         let shows = if painting { !self.view.zones.bare } else { self.view.zones.tint };
-        let tinted = pointed.or(on.chosen.filter(|&k| shows || !on.zones[k].is_set())).filter(|&k| !shy && k < on.zones.len());
+        let tinted = pointed.or(on.chosen.filter(|&k| shows || toning || !on.zones[k].is_set())).filter(|&k| !shy && k < on.zones.len());
         #[cfg(test)]
         {
             self.view.zones.tinted = tinted.is_some();
@@ -893,14 +896,17 @@ impl App {
         super::views::tag(painter, painter.clip_rect().center_top() + egui::vec2(0.0, 8.0), egui::Align2::CENTER_TOP, text);
     }
 
-    /// The weights of frame `i`'s mask `area`, that follows the edges, from
-    /// the frame's preview.
+    /// The weights of frame `i`'s mask `area`, that follows the edges or
+    /// keeps to some tones, from the frame's preview.
     fn fit_of(&self, i: usize, area: &Zone) -> Option<Fit> {
         let f = self.frames.get(i)?;
         let (proxy, measured, roll) = (f.proxy.as_ref()?, f.measured.as_ref()?, self.work.analysis.as_ref()?);
         let res = self.resolved.as_ref().ok()?;
-        let cut = proxy.cut(res.frames.get(&f.number).unwrap_or(&res.roll), roll, measured);
-        Fit::until(area, &cut.planes, cut.img.width as usize, cut.img.height as usize, &cut.place, cut.film, Stop::NEVER).ok()
+        let fa = res.frames.get(&f.number).unwrap_or(&res.roll);
+        let cut = proxy.cut(fa, roll, measured);
+        let an = self.item_of(i).map_or(&roll.analysis, |k| roll.of_frame(k));
+        let an = plenka_roll::convert::own_analysis(an, fa);
+        Fit::until(area, &cut.planes, cut.img.width as usize, cut.img.height as usize, &cut.place, cut.film, &an.tone_fn(fa.black.unwrap_or([0.0; 3])), Stop::NEVER).ok()
     }
 
     /// Where mask `z` of frame `i` acts, in red over the picture.
@@ -911,7 +917,7 @@ impl App {
         // Its settings change nothing here.
         let area = z.area();
         if self.view.zones.layer.as_ref().is_none_or(|l| l.0 != area || l.1 != place) {
-            let weights = match area.follow.then(|| self.fit_of(i, &area)).flatten() {
+            let weights = match area.fitted().then(|| self.fit_of(i, &area)).flatten() {
                 Some(fit) => fit.seen(&place, size[0], size[1]),
                 None => area.weights(&place, Rect { x: 0, y: 0, width: size[0], height: size[1] }),
             };
@@ -1133,6 +1139,7 @@ impl App {
             self.view.zones.chosen = None;
         }
         let mut m = Moves::default();
+        let mut toning = false;
         if let Some(k) = self.view.zones.chosen.filter(|&k| k < zones.len()) {
             ui.add_space(look::GAP);
             widgets::heading(ui, &name(&zones[k], k));
@@ -1171,6 +1178,16 @@ impl App {
             if widgets::checkbox(ui, &mut z.follow, tr!("Follow the edges")).on_hover_text(tr!("The mask stops at the edges of the picture near its own: a roof under a sky, without painting along it")).changed() {
                 step = true;
             }
+            egui::CollapsingHeader::new(tr!("Tones")).id_salt("mask-tones").default_open(z.tones.limits()).show_unindented(ui, |ui| {
+                let held = std::mem::take(&mut m.held);
+                let t = &mut z.tones;
+                number(ui, &mut m, tr!("Darkest"), tr!("The mask leaves darker tones alone. Raise it to keep to the highlights: a sky, without the trees in front of it"), &mut t.from, 0.0..=1.0, 0.0);
+                t.to = t.to.max(t.from);
+                number(ui, &mut m, tr!("Lightest"), tr!("The mask leaves lighter tones alone. Lower it to keep to the shadows"), &mut t.to, 0.0..=1.0, 1.0);
+                t.from = t.from.min(t.to);
+                number(ui, &mut m, tr!("Softness"), tr!("How gradually the mask fades beyond these tones"), &mut t.soft, 0.0..=1.0, Tones::ALL.soft);
+                toning = std::mem::replace(&mut m.held, held);
+            });
             // The brush's own while it is in hand.
             let painting = self.view.zones.painting.is_some();
             let mut shows = if painting { !self.view.zones.bare } else { self.view.zones.tint };
@@ -1183,7 +1200,7 @@ impl App {
             widgets::heading(ui, tr!("Brush"));
         }
         self.brush_sliders(ui, i);
-        self.view.zones.sliding = m.held;
+        (self.view.zones.sliding, self.view.zones.toning) = (m.held, toning);
         if step {
             self.step_zones(i, &zones);
         } else {

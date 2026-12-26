@@ -938,6 +938,14 @@ impl Analysis {
         self.scene_fn(c, black)(v)
     }
 
+    /// The tone of a pixel, 0 (the black point) to 1 (the white point) as the
+    /// eye sees it, from its scanned transmissions: neither the exposure nor
+    /// the balance moves it. For the masks kept to some tones.
+    pub fn tone_fn(&self, black: [f32; 3]) -> impl Fn(&[f32]) -> f32 + Sync + '_ {
+        let scenes: Vec<_> = (0..self.bases.len()).map(|c| self.scene_fn(c, if self.bases.len() == 3 { black[c] } else { 0.0 })).collect();
+        move |t| srgb_encode(luminance(|c| scenes[c](t[c]), scenes.len()).clamp(0.0, 1.0))
+    }
+
     /// Render one channel of a frame to sRGB-encoded values.
     pub fn render(&self, c: usize, plane: &[f32], black: f32, tone: &Tone) -> Vec<f32> {
         let balance = if self.bases.len() == 3 { tone.balance[c] } else { 0.0 };

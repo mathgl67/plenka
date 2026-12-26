@@ -354,7 +354,7 @@ struct Positive {
 /// A mask on its way through the steps.
 struct Mask {
     zone: Zone,
-    /// Its weights, when it follows the edges ([`Steps::fit`]).
+    /// Its weights, when the scan makes them ([`Steps::fit`]).
     fit: Option<std::sync::Arc<Fit>>,
 }
 
@@ -486,21 +486,25 @@ impl<'a> Steps<'a> {
         [deblurred, scene, encoded, grained]
     }
 
-    /// The weights of the masks that follow the edges, from the scan's
-    /// `planes` unless the cache has them.
+    /// The weights of the masks that follow the edges or keep to some tones,
+    /// from the scan's `planes` unless the cache has them.
     fn fit(&mut self, planes: &[Vec<f32>], source: u64, cache: &mut StageCache) -> Result<()> {
         let (w, h, place, film, r) = (self.w, self.h, self.place, self.film, self.r);
         let mut used = Vec::new();
-        for m in self.zones.iter_mut().chain(&mut self.details).filter(|m| m.zone.follow) {
+        // The exposure does not move the tones, nor makes them again.
+        let still = Analysis { exposure: 0.0, ..self.an.clone() };
+        let (black, tone) = (self.black, still.tone_fn(self.black));
+        for m in self.zones.iter_mut().chain(&mut self.details).filter(|m| m.zone.fitted()) {
             let area = m.zone.area();
-            let key = key_of(&[&source, &w, &h, &place, &film, &area]);
+            let by_tone = area.tones.limits().then_some((&still, black));
+            let key = key_of(&[&source, &w, &h, &place, &film, &area, &by_tone]);
             let kept = used.iter().chain(&cache.fits).find(|f: &&(u64, _)| f.0 == key).map(|f| f.1.clone());
             let fit = match kept {
                 Some(f) => f,
                 None => {
                     check(r)?;
                     let _t = perf::stage("follow", w * h);
-                    std::sync::Arc::new(unless_stopped(Fit::until(&area, planes, w, h, &place, film, stop_of(r)))?)
+                    std::sync::Arc::new(unless_stopped(Fit::until(&area, planes, w, h, &place, film, &tone, stop_of(r)))?)
                 }
             };
             used.push((key, fit.clone()));
