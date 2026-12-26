@@ -236,12 +236,13 @@ fn specks(img: &Gray, tophat: Vec<f32>, p: &DustParams, keep: Keep) -> DustRepor
         comp.clear();
         let (mut x0, mut x1, mut y0, mut y1) = (usize::MAX, 0, usize::MAX, 0);
         while let Some(i) = stack.pop() {
-            comp.push(i);
+            // Far too big, it will be skipped: followed to its end all the
+            // same, so that no piece of it starts another speck.
+            if comp.len() <= max_px * max_px * 4 {
+                comp.push(i);
+            }
             let (x, y) = (i % w, i / w);
             (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
-            if comp.len() > max_px * max_px * 4 {
-                continue; // far too big: stop growing, it will be skipped
-            }
             for (dx, dy) in [(-1isize, 0isize), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)] {
                 let (nx, ny) = (x as isize + dx, y as isize + dy);
                 if nx < 0 || ny < 0 || nx >= w as isize || ny >= h as isize {
@@ -373,6 +374,22 @@ mod tests {
         assert_eq!(rep.removed, 3);
         assert_eq!(rep.skipped_large, 1);
         assert_eq!(img.at(70, 20), 1.0);
+    }
+
+    /// A line far larger than the largest speck is one component, whatever
+    /// its length: no piece of it is taken for a speck.
+    #[test]
+    fn a_long_sloping_line_is_left_whole() {
+        let (w, h) = (2600, 400);
+        let mut img = Gray { width: w, height: h, data: (0..w * h).map(|i| 0.4 + noise(i)).collect(), ..scene() };
+        for x in 50..2550 {
+            let y = 60 + x / 10;
+            (y..y + 10).for_each(|y| img.data[y * w + x] = 1.0);
+        }
+        let before = img.data.clone();
+        let rep = remove_dust(&mut img, &DustParams::default());
+        assert_eq!((rep.removed, rep.skipped_large), (0, 1));
+        assert!(img.data == before);
     }
 
     /// A color positive like [`scene`], its grain different in each channel.
