@@ -10,7 +10,7 @@ use super::library::{self, free_name, Asked, Card, Frame, Left, Typed};
 use super::{slider, App};
 use crate::i18n::tr;
 use eframe::egui;
-use plenka_roll::recipes::{Recipe, Recipes, Signed};
+use plenka_roll::recipes::{Recipe, Recipes};
 use plenka_roll::settings::{ColorSpaceArg, Compression, OutFormat};
 use std::path::Path;
 
@@ -104,13 +104,8 @@ impl App {
                 for (i, r) in edited.list.iter().enumerate() {
                     let mut lines = vec![in_short(r)];
                     let by_default = edited.default.contains(&r.name).then(|| tr!("exported by default").to_string());
-                    let signed = match &r.signature {
-                        Signed::No => None,
-                        Signed::Roll => Some(tr!("signature").to_string()),
-                        Signed::Named(s) => Some(tr!("signed by {}", s)),
-                    };
-                    let bordered = r.border.then(|| tr!("border").to_string());
-                    let more: Vec<String> = by_default.into_iter().chain(signed).chain(bordered).collect();
+                    let signed = r.signature.as_ref().map(|s| tr!("signed by {}", s));
+                    let more: Vec<String> = by_default.into_iter().chain(signed).collect();
                     if !more.is_empty() {
                         lines.push(more.join(", "));
                     }
@@ -207,8 +202,11 @@ impl App {
         if !open {
             (self.recipes_window.gone, self.recipes_window.fresh) = (None, Vec::new());
         }
+        if let Some(gone) = removed {
+            self.recipe_renamed(&gone, None);
+        }
         if let Some((from, to)) = renamed {
-            self.recipe_renamed(&from, &to);
+            self.recipe_renamed(&from, Some(&to));
         }
         if edited != self.library.recipes {
             self.recipes_changed(edited);
@@ -276,7 +274,7 @@ impl App {
                 .labelled_by(label.id);
             ui.end_row();
             if r.format == OutFormat::Dng {
-                (r.size, r.signature, r.border, r.ratio) = (None, Signed::No, false, None);
+                (r.size, r.signature, r.ratio) = (None, None, None);
             } else {
                 let mut on = r.size.is_some();
                 let check = crate::widgets::checkbox(ui, &mut on, tr!("Reduce to"));
@@ -341,17 +339,14 @@ impl App {
                 ui.end_row();
             }
         });
-        ui.add_space(look::GAP);
-        crate::widgets::heading(ui, tr!("From the roll"));
-        if r.format == OutFormat::Dng {
-            ui.weak(tr!("A DNG is a raw file: no signature nor border"));
-        } else {
-            let mut signs = r.signature.signs();
-            let hint = tr!("The one chosen in the roll's Export tab, or by a frame; none unless one is");
-            if crate::widgets::checkbox(ui, &mut signs, tr!("With the signature")).on_hover_text(hint).changed() {
-                r.signature = if signs { Signed::Roll } else { Signed::No };
+        // As 0.4.0's recipes: the roll chooses, now.
+        if let Some(s) = r.signature.clone() {
+            ui.add_space(look::GAP);
+            let mut signs = true;
+            let hint = tr!("A signature of the recipe's own, from plenka 0.4.0, until a roll chooses one in its Export tab; unticked, it goes for good");
+            if crate::widgets::checkbox(ui, &mut signs, tr!("signed by {}", s)).on_hover_text(hint).changed() {
+                r.signature = None;
             }
-            crate::widgets::checkbox(ui, &mut r.border, tr!("With the border")).on_hover_text(hint);
         }
         let name = recipes.list[i].name.clone();
         if default != default_now {
@@ -376,12 +371,20 @@ impl App {
         }
     }
 
-    /// A recipe renamed: the default ones and the roll open follow it.
-    fn recipe_renamed(&mut self, from: &str, to: &str) {
+    /// A recipe renamed, or gone: the roll open follows.
+    fn recipe_renamed(&mut self, from: &str, to: Option<&str>) {
         let Ok(res) = &self.resolved else { return };
-        if res.roll.export.iter().any(|n| n == from) {
-            let names: Vec<toml::Value> = res.roll.export.iter().map(|n| toml::Value::String(if n == from { to.to_string() } else { n.clone() })).collect();
-            self.set(None, "export", Some(toml::Value::Array(names)));
+        let roll = res.roll.clone();
+        let mut changed = false;
+        for (key, names) in [("export", &roll.export), ("signature-on", &roll.signature_on), ("border-on", &roll.border_on)] {
+            // One gone that exports the roll is told in its Export tab.
+            if names.iter().any(|n| n == from) && (to.is_some() || key != "export") {
+                let names: Vec<toml::Value> = names.iter().filter_map(|n| if n == from { to } else { Some(n.as_str()) }).map(|n| toml::Value::String(n.into())).collect();
+                self.set(None, key, (!names.is_empty()).then_some(toml::Value::Array(names)));
+                changed = true;
+            }
+        }
+        if changed {
             self.resolve();
         }
     }

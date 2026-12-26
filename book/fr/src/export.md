@@ -10,7 +10,7 @@ plusieurs à la fois : des TIFF pleine taille dans `tiff/` et des JPEG de
 
 L'onglet **Export** du panneau latéral règle l'export du rouleau ; il est
 enregistré dans `plenka.toml` avec les autres réglages. Ses sections :
-**Positifs** (les noms et les recettes), **Signature et bordure**, **Planche contact**, **Vues** (le
+**Positifs** (les noms et les recettes), **Signature et bordure**, **Planche contact**, **Fichiers**, **Vues** (le
 rouleau entier ou la sélection), et **Fichiers** (où ils vont), puis le
 bouton de l'export. <kbd>Ctrl</kbd>+<kbd>E</kbd> montre l'onglet ; pressé à
 nouveau, il fait ce que dit ce bouton.
@@ -24,9 +24,14 @@ nouveau, il fait ce que dit ce bouton.
 | **Recettes** | une case par recette : celles cochées exportent le rouleau (la clé `export` de `plenka.toml`) ; aucune cochée, les recettes exportées par défaut |
 | **Recettes…** | la fenêtre des recettes : voir [Recettes](exporting.md#recettes) |
 | **Signature**, **Bordure** | la [signature](exporting.md#signatures-et-filigranes) et la [bordure](exporting.md#bordures) du rouleau, aucune par défaut (les clés `signature` et `border` de `plenka.toml`) ; **Modifier…** ouvre la fenêtre des vôtres |
-| **sur :** | les recettes du rouleau dont les fichiers la prennent : une case de la recette, pour tous les rouleaux qu'elle exporte |
-| **Vue N** | montrée pour les vues sélectionnées, sous chacune : comme le rouleau, une autre, ou aucune (leurs clés `signature` et `border`) |
+| **sur :** | avec deux recettes ou plus : les fichiers qui la prennent, tous par défaut (les clés `signature-on` et `border-on`) ; jamais un DNG |
+| **la vue N a la sienne** | les vues dont la signature ou la bordure n'est pas celle du rouleau ; **Comme le rouleau** les y ramène. Pour en donner une à quelques vues : leur menu (clic droit), ou **Signature** et **Bordure** au-dessus de la table lumineuse |
+| **Vu comme** | quand les recettes ne donnent pas toutes la même chose : celle dont les vues montrent les fichiers |
 | **Faire une planche contact** | aussi `<numéro>-contact.pdf` à la racine du rouleau, avec les vues par bande (**Par bande**), le sens des bandes (**Bandes**) et celui de la page (**Page**) |
+
+Tant que l'onglet est ouvert, les vues sont montrées avec leur signature et
+leur bordure, sur la table lumineuse et en grand, telles que l'export les
+écrira.
 
 **Fichiers** montre où vont les fichiers : le premier fichier de chaque
 recette et la planche contact. Après un export, le rapport liste les
@@ -46,8 +51,7 @@ corbeille (certains disques réseau) : videz le dossier vous-même.
 ## Quelques vues seulement
 
 [Sélectionnez les vues](light-table.md#plusieurs-vues-à-la-fois), puis
-choisissez **Sélection** sous **Vues**, ou **Exporter la sélection**
-au-dessus de la table lumineuse, ou l'export dans le menu d'une vue. Seuls
+choisissez **Sélection** sous **Vues**, ou l'export dans le menu d'une vue. Seuls
 leurs positifs sont écrits :
 
 - chacun est le même que dans un export du rouleau entier, dont l'analyse

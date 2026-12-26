@@ -87,6 +87,31 @@ pub(super) fn typed(typing: Option<(String, String)>, left: bool, taken: impl Fn
 /// What a thing named so is now: another name, or gone. In the order it came.
 pub(super) type Names = Vec<(String, Option<String>)>;
 
+/// One removed, to be put back while its window is open: its place in the
+/// list, the frames that named it (none: the roll), the recipes that did.
+pub(super) struct Gone<T> {
+    pub(super) at: usize,
+    pub(super) thing: T,
+    pub(super) places: Vec<Option<u32>>,
+    pub(super) recipes: Vec<String>,
+}
+
+/// That `name` was removed, at the bottom of `list`, always in view, which is
+/// cut by as much; whether it is put back.
+pub(super) fn gone(ui: &mut egui::Ui, list: &mut egui::Rect, name: &str) -> bool {
+    let (above, below) = list.split_top_bottom_at_y(list.bottom() - GONE);
+    *list = above;
+    ui.scope_builder(egui::UiBuilder::new().max_rect(below.with_max_x(below.right() - look::GAP)), |ui| {
+        ui.separator();
+        ui.add(egui::Label::new(tr!("“{}” removed", name)).truncate()).on_hover_text(tr!("Other rolls may still name it"));
+        ui.button(tr!("Put back")).clicked()
+    })
+    .inner
+}
+
+/// The room of what is said of one removed.
+const GONE: f32 = 64.0;
+
 /// A name not `taken` yet: `base`, else `base 2`, `base 3`…
 pub(super) fn free_name(base: &str, taken: impl Fn(&str) -> bool) -> String {
     (1..).map(|n| if n == 1 { base.to_string() } else { format!("{base} {n}") }).find(|n| !taken(n)).expect("a free name")

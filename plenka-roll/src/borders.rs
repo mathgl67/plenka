@@ -128,10 +128,11 @@ impl Borders {
     }
 
     /// What `recipe` puts around a frame whose settings are `a`: the border
-    /// they ask for, if the recipe takes it, brought to the recipe's ratio;
-    /// that ratio alone, without a border, is filled with white.
+    /// they ask for (`border-on`: for these recipes alone), brought to the
+    /// recipe's ratio; that ratio alone, without a border, is filled with
+    /// white. Nothing on a DNG.
     pub fn of_recipe(&self, recipe: &Recipe, a: &ConvertArgs) -> Result<Option<Border>> {
-        let b = match a.border.as_ref().filter(|_| recipe.border) {
+        let b = match a.border.as_ref().filter(|_| recipe.takes(&a.border_on)) {
             Some(c) => self.chosen(c).with_context(|| format!("recipe {}", recipe.name))?,
             None => None,
         };
@@ -278,14 +279,17 @@ mod tests {
         }
     }
 
-    /// The frame's or the roll's choice, only where the recipe takes it; the
-    /// recipe's ratio, with it or alone.
+    /// The frame's or the roll's choice, on every recipe or on those named;
+    /// the recipe's ratio, with it or alone.
     #[test]
     fn what_a_recipe_puts_around() {
         let all = Borders::default();
-        let with = Recipe { border: true, ..Recipe::new("web", OutFormat::Jpeg) };
+        let with = Recipe::new("web", OutFormat::Jpeg);
         let without = Recipe::new("print", OutFormat::Tiff);
-        let of = |r: &Recipe, b: Option<&str>| all.of_recipe(r, &args(b)).unwrap();
+        let on = |b: Option<&str>| ConvertArgs { border_on: vec!["web".into()], ..args(b) };
+        let of = |r: &Recipe, b: Option<&str>| all.of_recipe(r, &on(b)).unwrap();
+        assert_eq!(all.of_recipe(&without, &args(Some("Thin white"))).unwrap(), Some(PLAIN));
+        assert_eq!(all.of_recipe(&Recipe::new("raw", OutFormat::Dng), &args(Some("Thin white"))).unwrap(), None);
         assert_eq!(of(&with, Some("Thin white")), Some(PLAIN));
         assert_eq!(of(&with, Some("5")).unwrap().width, 5.0);
         assert_eq!((of(&with, None), of(&with, Some("none")), of(&without, Some("Mat")), of(&without, Some("gone"))), (None, None, None, None));

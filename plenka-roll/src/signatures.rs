@@ -12,7 +12,7 @@
 //! export watermark (MIT/Apache-2.0); the text is set in Inter (SIL Open
 //! Font License, `assets/fonts/OFL-Inter.txt`) or a font of the user's.
 
-use crate::recipes::{Recipe, Signed};
+use crate::recipes::Recipe;
 use crate::roll::{Roll, FIELDS};
 use crate::settings::ConvertArgs;
 use ab_glyph::{Font, FontRef, FontVec, ScaleFont};
@@ -298,15 +298,14 @@ impl Signatures {
     }
 
     /// What signs the positives of `recipe` for a frame whose settings are
-    /// `a`: nothing if the recipe does not sign, else the signature the
-    /// settings name, or the one an old recipe names itself.
+    /// `a`: the signature the settings name (`signature-on`: for these
+    /// recipes alone), or the one an old recipe names itself.
     pub fn of_recipe(&self, recipe: &Recipe, a: &ConvertArgs) -> Result<Option<Signature>> {
-        let own = match &recipe.signature {
-            Signed::No => return Ok(None),
-            Signed::Roll => None,
-            Signed::Named(s) => Some(s),
+        let s = match &a.signature {
+            Some(s) => recipe.takes(&a.signature_on).then_some(s),
+            None => recipe.signature.as_ref(),
         };
-        let Some(s) = a.signature.as_ref().or(own) else { return Ok(None) };
+        let Some(s) = s else { return Ok(None) };
         self.chosen(s).with_context(|| format!("recipe {}", recipe.name))
     }
 

@@ -14,8 +14,8 @@ use super::settings_panel::{text_key, weak, Change};
 use super::{border, notice, value_text, App};
 use eframe::egui;
 use plenka_roll::borders::Choice;
-use plenka_roll::recipes::{Recipe, Signed};
-use plenka_roll::settings::{ConvertArgs, OutFormat};
+use plenka_roll::recipes::Recipe;
+use plenka_roll::settings::ConvertArgs;
 use std::sync::atomic::Ordering;
 
 /// The contact sheet's turns of the strips: value, name.
@@ -26,16 +26,20 @@ pub(super) const PAGES: [(&str, &str); 3] = [("auto", "auto"), ("portrait", "por
 
 /// The names' column, points.
 const NAMES: f32 = 96.0;
+/// The room of the button beside a list of signatures or borders.
+const EDIT: f32 = 92.0;
 
 /// What a roll gives its positives when they are exported, chosen among the
 /// user's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Mark {
+pub(super) enum Mark {
     Signature,
     Border,
 }
 
 impl Mark {
+    const ALL: [Mark; 2] = [Mark::Signature, Mark::Border];
+
     fn key(self) -> &'static str {
         match self { Mark::Signature => "signature", Mark::Border => "border" }
     }
@@ -44,13 +48,27 @@ impl Mark {
         match self { Mark::Signature => tr!("Signature"), Mark::Border => tr!("Border") }
     }
 
+    /// The roll's key for the recipes whose files have it.
+    fn on_key(self) -> &'static str {
+        match self { Mark::Signature => "signature-on", Mark::Border => "border-on" }
+    }
+
+    fn on(self, a: &ConvertArgs) -> &[String] {
+        match self { Mark::Signature => &a.signature_on, Mark::Border => &a.border_on }
+    }
+
+    /// What the list of those recipes is called.
+    fn on_name(self) -> &'static str {
+        match self { Mark::Signature => tr!("Files with the signature"), Mark::Border => tr!("Files with the border") }
+    }
+
     /// What having none is called.
     fn none(self) -> &'static str {
         match self { Mark::Signature => tr!("no signature"), Mark::Border => tr!("no border") }
     }
 
     fn hint(self) -> &'static str {
-        match self { Mark::Signature => tr!("Laid over the roll's positives, by the recipes ticked under it"), Mark::Border => tr!("Around the roll's positives, by the recipes ticked under it") }
+        match self { Mark::Signature => tr!("Laid over the roll's positives, never on a DNG"), Mark::Border => tr!("Around the roll's positives, never on a DNG") }
     }
 
     fn library(self) -> &'static str {
@@ -60,28 +78,12 @@ impl Mark {
     fn edit(self) -> &'static str {
         match self { Mark::Signature => tr!("Edit the signatures"), Mark::Border => tr!("Edit the borders") }
     }
-
-    /// Its box for `recipe`, named.
-    fn on(self, recipe: &str) -> String {
-        match self { Mark::Signature => tr!("Signature on {}", recipe), Mark::Border => tr!("Border on {}", recipe) }
-    }
-
-    fn taken(self, r: &Recipe) -> bool {
-        match self { Mark::Signature => r.signature.signs(), Mark::Border => r.border }
-    }
-
-    fn take(self, r: &mut Recipe, on: bool) {
-        match self {
-            Mark::Signature => r.signature = if on { Signed::Roll } else { Signed::No },
-            Mark::Border => r.border = on,
-        }
-    }
 }
 
-/// A list of `names` (as written, as shown) labelled by `label`, `now`
-/// chosen; `unset`: what no choice is called, what "none" is, and whether it
-/// is offered too. The choice made.
-fn choose(ui: &mut egui::Ui, id: (&str, u32), label: egui::Id, now: Option<&str>, (unset, no, offer): (&str, &str, bool), names: &[(String, String)], hint: &str) -> Option<Option<String>> {
+/// A list of `names` (as written, as shown) for `mark`, `now` chosen;
+/// `unset`: what no choice is called, what "none" is, and whether it is
+/// offered too. The choice made.
+fn choose(ui: &mut egui::Ui, mark: Mark, now: Option<&str>, (unset, no, offer): (&str, &str, bool), names: &[(String, String)]) -> Option<Option<String>> {
     let none = plenka_roll::signatures::NONE;
     let shown = |v: Option<&str>| match v {
         None => unset.to_string(),
@@ -90,21 +92,33 @@ fn choose(ui: &mut egui::Ui, id: (&str, u32), label: egui::Id, now: Option<&str>
     };
     let mut to = None;
     let offered = std::iter::once(None).chain(offer.then_some(Some(none))).chain(names.iter().map(|n| Some(n.0.as_str())));
-    egui::ComboBox::from_id_salt(("export-mark", id))
-        .width(140.0)
+    // As wide as the panel lets it, not as its text: a long name is cut.
+    let width = (ui.available_width() - EDIT).max(100.0);
+    let combo = egui::ComboBox::from_id_salt(("export-mark", mark.key()))
+        .width(width)
         .truncate()
-        .selected_text(shown(now))
-        .show_ui(ui, |ui| {
-            for v in offered {
-                if ui.selectable_label(v == now, shown(v)).clicked() && v != now {
-                    to = Some(v.map(str::to_string));
+        .selected_text(shown(now));
+    let r = ui
+        .scope(|ui| {
+            ui.set_max_width(width);
+            combo.show_ui(ui, |ui| {
+                for v in offered {
+                    if ui.selectable_label(v == now, shown(v)).clicked() && v != now {
+                        to = Some(v.map(str::to_string));
+                    }
                 }
-            }
+            })
         })
+        .inner
         .response
-        .labelled_by(label)
-        .on_hover_text(hint);
+        .on_hover_text(mark.hint());
+    r.widget_info(|| egui::WidgetInfo { current_text_value: Some(shown(now)), ..egui::WidgetInfo::labeled(egui::Role::ComboBox, true, mark.name()) });
     to
+}
+
+/// Whether `r` is one of `recipes`.
+fn chosen_has(recipes: &[Recipe], r: &Recipe) -> bool {
+    recipes.iter().any(|x| x.name == r.name)
 }
 
 /// What an export of the selection does.
@@ -126,18 +140,12 @@ impl App {
         let mut set = None;
         widgets::heading(ui, tr!("Positives"));
         egui::Grid::new("export").num_columns(2).min_col_width(NAMES).show(ui, |ui| {
-            // Each row drawn; the last one changed wins, as one change
-            // comes at a time.
-            let name = self.name_row(ui, &roll);
-            let recipes = self.recipe_rows(ui, &chosen);
-            set = recipes.or(name);
+            set = self.name_row(ui, &roll);
         });
+        set = self.recipe_rows(ui, &chosen).or(set);
         ui.add_space(look::GAP);
         widgets::heading(ui, tr!("Signature and border"));
-        egui::Grid::new("export-dress").num_columns(2).min_col_width(NAMES).show(ui, |ui| {
-            self.mark_rows(ui, Mark::Signature, &chosen);
-            self.mark_rows(ui, Mark::Border, &chosen);
-        });
+        self.mark_rows(ui, &roll, &chosen);
         ui.add_space(look::GAP);
         widgets::heading(ui, tr!("Contact sheet"));
         set = self.contact_rows(ui, &roll).or(set);
@@ -146,15 +154,15 @@ impl App {
             self.resolve();
         }
         ui.add_space(look::GAP);
+        widgets::heading(ui, tr!("Files"));
+        self.export_files(ui, &roll);
+        ui.add_space(look::GAP);
         widgets::heading(ui, tr!("Frames"));
         let selected = self.selection();
         self.export_part &= !selected.is_empty();
         let whole = widgets::Segment::new(false, tr!("Whole roll")).hover(tr!("Every frame, the folders emptied first"));
         let part = widgets::Segment::new(true, tr!("Selection ({})", selected.len())).hover(part_hint()).enabled(!selected.is_empty());
         widgets::segmented(ui, &mut self.export_part, &[whole, part], true);
-        ui.add_space(look::GAP);
-        widgets::heading(ui, tr!("Files"));
-        self.export_files(ui, &roll);
         ui.add_space(look::GAP);
         self.export_button(ui, true);
     }
@@ -184,21 +192,20 @@ impl App {
         set
     }
 
-    /// A box per recipe, the roll's ticked; those the roll names that do
-    /// not exist; the recipes' window. The setting changed.
+    /// A box per recipe, the roll's ticked; those the roll names that do not
+    /// exist; the recipes' window. The setting changed.
     fn recipe_rows(&mut self, ui: &mut egui::Ui, chosen: &[String]) -> Option<Change> {
         let mut set = None;
-        let mut label = Some(ui.label(tr!("Recipes")));
+        ui.label(tr!("Recipes"));
         for recipe in &self.library.recipes.list {
-            if label.is_none() {
-                ui.label("");
-            }
-            label = None;
             let mut on = chosen.contains(&recipe.name);
             // The last one stays: a roll is exported by one at least.
             let last = on && chosen.len() == 1;
             let check = ui
-                .add_enabled_ui(!last, |ui| crate::widgets::checkbox(ui, &mut on, &recipe.name))
+                .scope(|ui| {
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                    ui.add_enabled_ui(!last, |ui| widgets::checkbox(ui, &mut on, &recipe.name)).inner
+                })
                 .inner
                 .on_hover_text(format!("{}/: {}", recipe.folder, recipe.summary()))
                 .on_disabled_hover_text(tr!("The roll is exported by one recipe at least"));
@@ -206,104 +213,203 @@ impl App {
                 let names: Vec<toml::Value> = self.library.recipes.list.iter().filter(|r| if r.name == recipe.name { on } else { chosen.contains(&r.name) }).map(|r| toml::Value::String(r.name.clone())).collect();
                 set = Some(("export", Some(toml::Value::Array(names))));
             }
-            ui.end_row();
         }
         // Named by the roll, not among the recipes.
         for gone in chosen.iter().filter(|n| self.library.recipes.get(n).is_none()) {
-            ui.label("");
             notice::error(ui, tr!("{}: no such recipe", gone));
-            ui.end_row();
         }
-        ui.label("");
         if ui.button(tr!("Recipes…")).on_hover_text(tr!("Your export recipes: what each one writes, into which folder")).clicked() {
             self.recipes_window.open = true;
         }
-        ui.end_row();
         set
     }
 
-    /// The signature's rows, or the border's: the roll's, the recipes that
-    /// take it, the selected frames' own.
-    fn mark_rows(&mut self, ui: &mut egui::Ui, mark: Mark, chosen: &[String]) {
-        let key = mark.key();
-        let names: Vec<(String, String)> = match mark {
-            Mark::Signature => self.library.signatures.names().into_iter().map(|n| (n.clone(), n)).collect(),
-            Mark::Border => self.library.borders.names().into_iter().map(|n| (n.clone(), border::shown_name(&n).to_string())).collect(),
-        };
-        let recipes: Vec<&Recipe> = chosen.iter().filter_map(|c| self.library.recipes.get(c)).filter(|r| r.format != OutFormat::Dng).collect();
-        // A signature an old recipe names itself: none is said, then.
-        let by_recipe = mark == Mark::Signature && recipes.iter().any(|r| matches!(r.signature, Signed::Named(_)));
-        let roll = self.settings.roll.get(key).map(value_text);
-        let label = ui.label(mark.name());
-        let (mut to, mut edit) = (None, false);
-        ui.horizontal(|ui| {
-            let unset = (if by_recipe { tr!("as the recipes say") } else { mark.none() }, mark.none(), by_recipe);
-            to = choose(ui, (key, 0), label.id, roll.as_deref(), unset, &names, mark.hint());
-            let b = ui.button(tr!("Edit…")).on_hover_text(mark.library());
-            b.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, mark.edit()));
-            edit = b.clicked();
-        });
-        ui.end_row();
-        // The recipes it goes on.
-        ui.label("");
-        let mut ticked = None;
-        ui.horizontal_wrapped(|ui| {
-            if recipes.is_empty() {
-                ui.weak(tr!("not on DNG"));
-                return;
-            }
-            ui.weak(tr!("on:"));
-            for r in &recipes {
-                let mut on = mark.taken(r);
-                let c = widgets::checkbox(ui, &mut on, &r.name).on_hover_text(tr!("Kept in the recipe: for all the rolls exported by it"));
-                c.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, mark.on(&r.name)));
-                if c.changed() {
-                    ticked = Some((r.name.clone(), on));
+    /// Whether the roll or a frame has a signature, or a border.
+    fn any_mark(&self, mark: Mark) -> bool {
+        std::iter::once(&self.settings.roll).chain(self.settings.frames.values()).filter_map(|t| t.get(mark.key())).any(|v| value_text(v) != plenka_roll::signatures::NONE)
+    }
+
+    /// The signature or the border `v` given to `places` (a frame, or the
+    /// roll).
+    pub(super) fn give_mark(&mut self, mark: Mark, places: &[Option<u32>], v: Option<&str>) {
+        for p in places {
+            self.set(*p, mark.key(), v.map(|v| toml::Value::String(v.into())));
+        }
+        self.resolve();
+    }
+
+    /// The signature or the border given to the frames `all` (their places
+    /// in the roll).
+    pub(super) fn give_frames(&mut self, mark: Mark, all: &[usize], v: Option<&str>) {
+        let places: Vec<Option<u32>> = all.iter().filter_map(|&i| self.frames.get(i)).map(|f| Some(f.number)).collect();
+        self.give_mark(mark, &places, v);
+    }
+
+    /// Whether the signature or the border `name` is the roll's.
+    pub(super) fn roll_has(&self, mark: Mark, name: &str) -> bool {
+        self.settings.roll.get(mark.key()).is_some_and(|v| value_text(v) == name)
+    }
+
+    /// In the window of the signatures or the borders: whether the roll has
+    /// the one shown, `name`. What is asked.
+    pub(super) fn for_roll(&self, ui: &mut egui::Ui, mark: Mark, name: &str) -> Option<bool> {
+        self.dir.as_ref()?;
+        let mut on = self.roll_has(mark, name);
+        let changed = widgets::checkbox(ui, &mut on, tr!("Use for this roll")).on_hover_text(mark.hint()).changed();
+        ui.add_space(look::TIGHT);
+        changed.then_some(on)
+    }
+
+    /// Menus of the signatures and of the borders for the selected frames,
+    /// frame `i`'s own ticked: the one chosen, none: the roll's.
+    pub(super) fn mark_menus(&self, ui: &mut egui::Ui, i: usize) -> Option<(Mark, Option<String>)> {
+        let own = self.frames.get(i).and_then(|f| self.settings.frames.get(&f.number));
+        let mut to = None;
+        for mark in Mark::ALL {
+            let now = own.and_then(|t| t.get(mark.key())).map(value_text);
+            let none = plenka_roll::signatures::NONE.to_string();
+            ui.menu_button(mark.name(), |ui| {
+                let names = [(None, tr!("as the roll").to_string()), (Some(none), mark.none().to_string())];
+                let names = names.into_iter().chain(self.mark_names(mark).into_iter().map(|(n, shown)| (Some(n), shown)));
+                for (v, shown) in names {
+                    if ui.selectable_label(v == now, shown).clicked() {
+                        to = Some((mark, v));
+                        ui.close();
+                    }
+                }
+            })
+            .response
+            .on_hover_text(tr!("The selected frames' own, in place of the roll's"));
+        }
+        to
+    }
+
+    /// The roll's signature and border: which one, on which files, what is
+    /// wrong with them, the frames that have their own; then the recipe seen
+    /// on the frames, when several give something else.
+    fn mark_rows(&mut self, ui: &mut egui::Ui, roll: &ConvertArgs, chosen: &[String]) {
+        let mut given: Option<(Mark, Vec<Option<u32>>, Option<String>)> = None;
+        let (mut edit, mut on) = (None, None);
+        // Those that may have one.
+        let recipes: Vec<Recipe> = chosen.iter().filter_map(|c| self.library.recipes.get(c)).filter(|r| r.takes(&[])).cloned().collect();
+        egui::Grid::new("export-dress").num_columns(2).min_col_width(NAMES).show(ui, |ui| {
+            for mark in Mark::ALL {
+                let names = self.mark_names(mark);
+                // A signature an old recipe names itself: none is said, then.
+                let by_recipe = mark == Mark::Signature && recipes.iter().any(|r| r.signature.is_some());
+                let now = self.settings.roll.get(mark.key()).map(value_text);
+                ui.label(mark.name());
+                ui.horizontal(|ui| {
+                    let unset = (if by_recipe { tr!("as the recipes say") } else { mark.none() }, mark.none(), by_recipe);
+                    if let Some(v) = choose(ui, mark, now.as_deref(), unset, &names) {
+                        given = Some((mark, vec![None], v));
+                    }
+                    let b = ui.button(tr!("Edit…")).on_hover_text(mark.library());
+                    b.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, mark.edit()));
+                    if b.clicked() {
+                        edit = Some((mark, now.as_ref().and_then(|r| names.iter().position(|n| n.0 == *r))));
+                    }
+                });
+                ui.end_row();
+                // Names the user's file no longer has.
+                let used = std::iter::once(&self.settings.roll).chain(self.settings.frames.values()).filter_map(|t| t.get(mark.key())).map(value_text);
+                let gone: std::collections::BTreeSet<String> = used.filter(|v| self.unknown(mark, v)).collect();
+                for name in &gone {
+                    ui.label("");
+                    notice::error(ui, match mark { Mark::Signature => tr!("{}: no such signature", name), Mark::Border => tr!("{}: no such border", name) });
+                    ui.end_row();
+                }
+                if self.any_mark(mark) {
+                    let on_all = recipes.iter().all(|r| r.takes(mark.on(roll)));
+                    if recipes.is_empty() {
+                        ui.label("");
+                        notice::warning(ui, tr!("On no file: a DNG has none"));
+                        ui.end_row();
+                    } else if recipes.len() > 1 || !on_all {
+                        ui.weak(tr!("on:"));
+                        on = self.files_with(ui, mark, mark.on(roll), &recipes).map(|v| (mark, v)).or(on.take());
+                        ui.end_row();
+                    }
+                }
+                // The frames that do otherwise.
+                let own: Vec<u32> = self.settings.frames.iter().filter(|(_, t)| t.contains_key(mark.key())).map(|(n, _)| *n).collect();
+                if !own.is_empty() {
+                    ui.label("");
+                    ui.horizontal(|ui| {
+                        let list = own.iter().map(u32::to_string).collect::<Vec<_>>().join(", ");
+                        let said = if let [n] = own[..] { tr!("frame {} has its own", n) } else { tr!("{} frames have their own", own.len()) };
+                        ui.scope(|ui| {
+                            look::own(ui);
+                            ui.label(said).on_hover_text(tr!("Frames {}: right-click a frame to choose its own", list));
+                        });
+                        let b = ui.button(tr!("As the roll")).on_hover_text(tr!("These frames back to the roll's"));
+                        b.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr!("{}: every frame as the roll", mark.name())));
+                        if b.clicked() {
+                            given = Some((mark, own.iter().map(|n| Some(*n)).collect(), None));
+                        }
+                    });
+                    ui.end_row();
                 }
             }
+            self.shown_by(ui);
         });
-        ui.end_row();
-        let named = |v: Option<String>| v.is_some_and(|v| v != plenka_roll::signatures::NONE);
-        let anywhere = named(roll.clone()) || self.settings.frames.values().any(|t| named(t.get(key).map(value_text)));
-        if anywhere && !recipes.iter().any(|r| mark.taken(r)) {
-            ui.label("");
-            notice::warning(ui, tr!("On no file: tick a recipe it goes on").to_string());
-            ui.end_row();
-        }
-        let mut set: Vec<(Option<u32>, Option<String>)> = to.into_iter().map(|v| (None, v)).collect();
-        // The selected frames' own, the active one's shown.
-        if let Some(n) = self.selected.and_then(|i| self.frames.get(i)).map(|f| f.number) {
-            let own = self.settings.frames.get(&n).and_then(|t| t.get(key)).map(value_text);
-            let all = self.selection();
-            let label = ui.label(if all.len() > 1 { tr!("{} frames", all.len()) } else { tr!("Frame {}", n) });
-            if let Some(v) = choose(ui, (key, n), label.id, own.as_deref(), (tr!("as the roll"), mark.none(), true), &names, tr!("The selected frames' own, in place of the roll's")) {
-                set.extend(all.iter().map(|&i| (Some(self.frames[i].number), v.clone())));
-            }
-            ui.end_row();
-        }
-        // A name the user's file no longer has.
-        let used = |t: &toml::Table| t.get(key).map(value_text);
-        let gone: std::collections::BTreeSet<String> = std::iter::once(&self.settings.roll).chain(self.settings.frames.values()).filter_map(used).filter(|v| self.unknown(mark, v)).collect();
-        for name in gone {
-            ui.label("");
-            notice::error(ui, match mark { Mark::Signature => tr!("{}: no such signature", name), Mark::Border => tr!("{}: no such border", name) });
-            ui.end_row();
-        }
-        if let Some((name, on)) = ticked {
-            let mut recipes = self.library.recipes.clone();
-            recipes.list.iter_mut().filter(|r| r.name == name).for_each(|r| mark.take(r, on));
-            self.recipes_changed(recipes);
-        }
-        if edit {
-            let shown = roll.and_then(|r| names.iter().position(|n| n.0 == r));
+        if let Some((mark, shown)) = edit {
             let (open, at) = match mark { Mark::Signature => (&mut self.signing.open, &mut self.signing.shown), Mark::Border => (&mut self.bordering.open, &mut self.bordering.shown) };
             (*open, *at) = (true, shown.unwrap_or(*at));
         }
-        if !set.is_empty() {
-            for (n, v) in set {
-                self.set(n, key, v.map(toml::Value::String));
-            }
+        if let Some((mark, names)) = on {
+            self.set(None, mark.on_key(), (!names.is_empty()).then(|| toml::Value::Array(names.into_iter().map(toml::Value::String).collect())));
             self.resolve();
+        }
+        if let Some((mark, places, v)) = given {
+            self.give_mark(mark, &places, v.as_deref());
+        }
+    }
+
+    /// The files of the roll's `recipes` that have the signature, or the
+    /// border: a box each. The roll's list as changed, empty: all.
+    fn files_with(&self, ui: &mut egui::Ui, mark: Mark, on: &[String], recipes: &[Recipe]) -> Option<Vec<String>> {
+        let with: Vec<&str> = recipes.iter().filter(|r| r.takes(on)).map(|r| r.name.as_str()).collect();
+        let text = match with.len() {
+            0 => tr!("no file").to_string(),
+            n if n == recipes.len() => tr!("all the files").to_string(),
+            _ => with.join(", "),
+        };
+        let mut to = None;
+        let width = (ui.available_width() - EDIT).max(100.0);
+        let shown = if with.is_empty() { egui::RichText::new(&text).color(ui.visuals().warn_fg_color) } else { egui::RichText::new(&text) };
+        let combo = egui::ComboBox::from_id_salt(("export-on", mark.key())).width(width).truncate().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).selected_text(shown);
+        let r = ui
+            .scope(|ui| {
+                ui.set_max_width(width);
+                combo.show_ui(ui, |ui| {
+                    for r in recipes {
+                        let mut has = r.takes(on);
+                        // None at all: the list above says it.
+                        let last = has && with.len() == 1;
+                        if ui.add_enabled_ui(!last, |ui| widgets::checkbox(ui, &mut has, &r.name)).inner.on_disabled_hover_text(mark.none()).changed() {
+                            let takes = |x: &Recipe| if x.name == r.name { has } else { x.takes(on) };
+                            // All those exported: whatever is exported later too.
+                            let all = recipes.iter().all(takes);
+                            // Those not exported now stay as they were.
+                            let kept = |x: &&Recipe| if chosen_has(recipes, x) { takes(x) } else { on.contains(&x.name) };
+                            to = Some(if all { Vec::new() } else { self.library.recipes.list.iter().filter(kept).map(|x| x.name.clone()).collect() });
+                        }
+                    }
+                })
+            })
+            .inner
+            .response
+            .on_hover_text(tr!("This roll's files that have it; a DNG never does"));
+        r.widget_info(|| egui::WidgetInfo { current_text_value: Some(text.clone()), ..egui::WidgetInfo::labeled(egui::Role::ComboBox, true, mark.on_name()) });
+        to
+    }
+
+    /// The user's signatures, or borders: as written, as shown.
+    fn mark_names(&self, mark: Mark) -> Vec<(String, String)> {
+        match mark {
+            Mark::Signature => self.library.signatures.names().into_iter().map(|n| (n.clone(), n)).collect(),
+            Mark::Border => self.library.borders.names().into_iter().map(|n| (n.clone(), border::shown_name(&n).to_string())).collect(),
         }
     }
 

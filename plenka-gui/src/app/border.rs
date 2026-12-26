@@ -265,10 +265,11 @@ impl App {
     }
 
     /// The border the frame view shows around frame `i`, a picture of
-    /// `size` pixels, when asked.
+    /// `size` pixels, the
+    /// Export tab open.
     pub(super) fn border_shown(&self, i: usize, size: egui::Vec2) -> Option<Dress> {
         let alone = self.view.look.scan || self.view.cropping || self.view.ring.open;
-        if !self.signing.on || alone {
+        if alone {
             return None;
         }
         let b = self.border_of(i).ok()??;

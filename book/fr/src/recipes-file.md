@@ -30,8 +30,6 @@ name = "{number}-{frame}-tirage"
 [carre]
 format = "jpeg"
 size = 1080
-signature = true
-border = true
 ratio = "1:1"
 ```
 
@@ -39,16 +37,14 @@ Chaque table est une recette, de son nom. Ses clés : `folder` (le nom de
 la recette s'il n'est pas donné), `format` (`tiff`, `jpeg`, `dng`), `size`
 (pixels, grand côté), `quality` (92), `bits` (16), `color-space` (`srgb`,
 `adobe-rgb`, `prophoto`), `compression` (`lossless`, `none`), `name`,
-`signature` et `border` (`true` : ses fichiers prennent la
-[signature](exporting.md#signatures-et-filigranes) du rouleau, sa
-[bordure](exporting.md#bordures) ; `false` si elles ne sont pas données),
 `ratio` (le `L:H` du fichier, `free` s'il n'est pas donné) et `turn`
 (`false` : les proportions prises telles quelles, pas tournées comme
 l'image). `default` liste les recettes exportées par défaut.
 
-`signature` peut aussi nommer une de
-[`signatures.toml`](signatures-file.md), comme dans plenka 0.4.0 : la recette
-signe alors avec elle les rouleaux qui n'en choisissent pas.
+`signature`, dans les fichiers de plenka 0.4.0, nomme une de
+[`signatures.toml`](signatures-file.md) : la recette signe avec elle les
+rouleaux qui n'en choisissent pas. Les rouleaux choisissent maintenant
+[la leur](exporting.md#signatures-et-filigranes), et leur bordure.
 
 Une fois le fichier là, il porte toutes les recettes : celles que fournit
 plenka ne servent que sans lui.

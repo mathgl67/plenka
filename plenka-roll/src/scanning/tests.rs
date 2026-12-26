@@ -169,7 +169,7 @@ fn a_roll_in_two_batches() {
 /// are scanned.
 #[test]
 fn a_batch_converted_is_signed() {
-    use crate::recipes::{Recipes, Signed};
+    use crate::recipes::Recipes;
     use crate::signatures::{Signature, Signatures};
     let signed = Signature { text: "Proof".into(), size: 20.0, ..Signature::new("proof") };
     let gone = Signature { image: Some("gone.png".into()), ..Signature::new("gone") };
@@ -179,7 +179,7 @@ fn a_batch_converted_is_signed() {
         let prefix = format!("{}/", d.display());
         let a = scan_frames_args(&[&["--film", "color", "-r", "100", "--convert", "-o", &prefix][..], extra].concat());
         let mut recipes = Recipes::default();
-        recipes.list[0].signature = Signed::Named(signature.into());
+        recipes.list[0].signature = Some(signature.into());
         let signatures = Signatures { list: vec![signed.clone(), gone.clone()], dir: d.to_path_buf() };
         let lines = crate::progress::tests::Recorder::default();
         let done = scan_frames_with(&mut Esci::new(MockTransport::new(batch_script(&a))), &a, None, &Library { recipes: recipes.clone(), signatures: signatures.clone(), ..Library::default() }, &lines);
@@ -187,8 +187,8 @@ fn a_batch_converted_is_signed() {
     };
     let (with, done) = run("signed-batch", "proof", &[]);
     done.unwrap();
-    let (without, done) = run("unsigned-batch", "proof", &["--signature", "none", "--border", "5"]);
-    // Said: no recipe takes the border; one takes the signature.
+    let (without, done) = run("unsigned-batch", "proof", &["--signature", "none", "--border", "5", "--border-on", "jpeg"]);
+    // Said: the border goes on no file.
     let told = done.unwrap();
     assert!(told.contains("--border does nothing here") && !told.contains("--signature signs nothing"), "{told}");
     for n in ["01", "02"] {

@@ -5,7 +5,7 @@ use super::*;
 use crate::progress::Stderr;
 use crate::testutil::tmp_dir;
 use crate::imageops::plane;
-use crate::recipes::{Recipe, Recipes, Signed};
+use crate::recipes::{Recipe, Recipes};
 use crate::signatures::{Signature, Signatures};
 use crate::settings::{ColorSpaceArg, CropArg};
 use plenka_drivers::esci::job::{ColorFormat, Image};
@@ -212,7 +212,7 @@ fn a_roll_exported_by_its_recipes() {
     assert!(err.contains("no export recipe named \"tirages\""), "{err}");
 }
 
-/// A recipe that signs, one that does not, a DNG; a frame that is not
+/// A recipe that signs by itself (0.4.0's), one that does not, a DNG; a frame that is not
 /// signed, `--signature` with recipes and with `-o`.
 #[test]
 fn positives_are_signed_by_the_recipes_that_ask() {
@@ -224,7 +224,7 @@ fn positives_are_signed_by_the_recipes_that_ask() {
     std::fs::write(d.join(crate::roll::FILE_NAME), "author = \"Jo\"\n").unwrap();
     std::fs::write(d.join("plenka.toml"), "crop = \"none\"\nrotate = \"0\"\nexport = [\"web\", \"tirages\", \"raw\"]\n[frames.2]\nsignature = \"none\"\n").unwrap();
     let recipes = Recipes {
-        list: vec![Recipe { signature: Signed::Named("small".into()), ..Recipe::new("web", OutFormat::Tiff) }, Recipe::new("tirages", OutFormat::Tiff), Recipe::new("raw", OutFormat::Dng)],
+        list: vec![Recipe { signature: Some("small".into()), ..Recipe::new("web", OutFormat::Tiff) }, Recipe::new("tirages", OutFormat::Tiff), Recipe::new("raw", OutFormat::Dng)],
         default: vec!["web".into()],
     };
     let red = Signature { size: 20.0, color: crate::signatures::Ink::Rgb([255, 0, 0]), shadow: false, opacity: 100.0, ..Signature::new("small") };
@@ -248,8 +248,8 @@ fn positives_are_signed_by_the_recipes_that_ask() {
     assert!(!rows.is_empty() && rows[0] > 100, "{rows:?}");
     assert_eq!(signed(&format!("web/{name}-02.tiff"), &format!("tirages/{name}-02.tiff")), [0usize; 0]);
     assert!(d.join(format!("raw/{name}-01.dng")).exists());
-    // Another one in its place, only where the recipe signs.
-    run(None, &["--signature", "corner"]).unwrap();
+    // Another one in its place, on that recipe alone.
+    run(None, &["--signature", "corner", "--signature-on", "web"]).unwrap();
     let rows = signed(&format!("web/{name}-01.tiff"), &format!("tirages/{name}-01.tiff"));
     assert!(!rows.is_empty() && rows[rows.len() - 1] < 60, "{rows:?}");
     // Without recipes: signed as told, frame 2 still not.
@@ -268,19 +268,19 @@ fn positives_are_signed_by_the_recipes_that_ask() {
     run(Some(out.clone()), &["--compression", "none"]).unwrap();
 }
 
-/// The roll's signature and border, a frame's own, on the files of the
-/// recipes that take them; asked on the command line too, or for nothing.
+/// The roll's signature and border, a frame's own, on every file or on
+/// those of the recipes named; asked on the command line too, or for nothing.
 #[test]
-fn the_roll_s_signature_and_border_by_the_recipes_that_take_them() {
+fn the_roll_s_signature_and_border_on_its_files() {
     let d = tmp_dir("dressed");
     let (w, h) = (240, 160);
     for n in ["01", "02", "03"] {
         save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, 0.0)), &d.join(format!("{n}.tiff")));
     }
     let settings = |more: &str| std::fs::write(d.join("plenka.toml"), format!("crop = \"none\"\nrotate = \"0\"\nname = \"{{frame}}\"\n{more}")).unwrap();
-    let recipe = |name: &str, signature: Signed, border: bool| Recipe { signature, border, ..Recipe::new(name, OutFormat::Tiff) };
+    let recipe = |name: &str| Recipe::new(name, OutFormat::Tiff);
     let recipes = Recipes {
-        list: vec![recipe("both", Signed::Roll, true), recipe("bare", Signed::No, false), Recipe::new("raw", OutFormat::Dng), Recipe { ratio: Some((1.0, 1.0)), ..recipe("square", Signed::No, true) }],
+        list: vec![recipe("both"), recipe("bare"), Recipe::new("raw", OutFormat::Dng), Recipe { ratio: Some((1.0, 1.0)), ..recipe("square") }],
         default: ["both", "bare", "raw", "square"].map(String::from).to_vec(),
     };
     let small = Signature { text: "Proof".into(), size: 20.0, ..Signature::new("small") };
@@ -302,7 +302,11 @@ fn the_roll_s_signature_and_border_by_the_recipes_that_take_them() {
     assert_eq!(read("square/01.tiff").data[..6], [255; 6]);
     let (bare, raw) = (bytes("bare/01.tiff"), bytes("raw/01.dng"));
     // The roll's; frame 2 its own border and no signature, frame 3 none.
-    settings("signature = \"small\"\nborder = \"Black line on white\"\n[frames.2]\nsignature = \"none\"\nborder = 10\n[frames.3]\nborder = \"none\"\n");
+    settings("signature = \"small\"\nborder = \"Black line on white\"\n");
+    run(None, &[]).unwrap();
+    assert_eq!(bytes("both/01.tiff"), bytes("bare/01.tiff"));
+    assert_eq!((size("bare/01.tiff"), bytes("raw/01.dng")), ((266, 186), raw.clone()));
+    settings("signature = \"small\"\nsignature-on = [\"both\"]\nborder = \"Black line on white\"\nborder-on = [\"both\", \"square\"]\n[frames.2]\nsignature = \"none\"\nborder = 10\n[frames.3]\nborder = \"none\"\n");
     run(None, &[]).unwrap();
     assert_eq!((size("both/01.tiff"), size("both/02.tiff"), size("both/03.tiff")), ((266, 186), (272, 192), (240, 160)));
     assert_eq!((size("square/01.tiff"), size("square/02.tiff"), size("square/03.tiff")), ((266, 266), (272, 272), (240, 240)));
@@ -316,20 +320,22 @@ fn the_roll_s_signature_and_border_by_the_recipes_that_take_them() {
     run(Some(d.join("out")), &[]).unwrap();
     assert_eq!((size("out/01.tiff"), size("out/03.tiff")), ((266, 186), (240, 160)));
     run(Some(d.join("out")), &["--format", "dng"]).unwrap();
-    // Told: what no recipe takes; refused: a border that is not there.
-    let told = run(None, &["--export", "bare", "--border", "5", "--signature", "small"]).unwrap();
+    // Told: what goes on no file; refused: a border that is not there.
+    let told = run(None, &["--export", "raw", "--border", "5", "--signature", "small"]).unwrap();
     assert!(told.contains("--border does nothing here") && told.contains("--signature signs nothing here"), "{told}");
     let err = format!("{:#}", run(None, &["--border", "gone"]).unwrap_err());
     assert!(err.contains("no border named \"gone\""), "{err}");
-    // By recipes that take none too: a name mistyped is told.
+    let err = format!("{:#}", run(None, &["--border-on", "gone"]).unwrap_err());
+    assert!(err.contains("border-on") && err.contains("no export recipe named"), "{err}");
+    // By recipes that have none too: a name mistyped is told.
     for (flag, why) in [("--border", "no border named"), ("--signature", "no signature named")] {
-        let err = format!("{:#}", run(None, &["--export", "bare", flag, "gone"]).unwrap_err());
+        let err = format!("{:#}", run(None, &["--export", "raw", flag, "gone"]).unwrap_err());
         assert!(err.contains(why), "{err}");
     }
     settings("border = \"gone\"\n");
     let err = format!("{:#}", run(None, &[]).unwrap_err());
     assert!(err.contains("recipe both") && err.contains("no border named \"gone\""), "{err}");
-    run(None, &["--export", "bare"]).unwrap();
+    run(None, &["--export", "raw"]).unwrap();
 }
 
 #[test]
@@ -1322,7 +1328,7 @@ fn positives_with_a_border() {
     let bytes = |f: &str| std::fs::read(d.join(f).join("a-positive.tiff")).unwrap();
     assert_eq!(bytes("none"), bytes("plain"));
     // By a recipe, a square.
-    let recipes = Recipes { list: vec![Recipe { size: Some(100), border: true, ratio: Some((1.0, 1.0)), ..Recipe::new("web", OutFormat::Tiff) }], default: vec!["web".into()] };
+    let recipes = Recipes { list: vec![Recipe { size: Some(100), ratio: Some((1.0, 1.0)), ..Recipe::new("web", OutFormat::Tiff) }], default: vec!["web".into()] };
     convert_files(ConvertFiles { inputs: vec![d.join("a.tiff")], output: None, no_ice: true, film: None }, &args(&["--name", "x{frame}", "--border", "5"]), &Layer::default(), &Library { recipes: recipes.clone(), ..Library::default() }, &Stderr).unwrap();
     let square = std::fs::read_dir(d.join("web")).unwrap().next().unwrap().unwrap().path();
     let square = tiff::read(&square).unwrap();
@@ -1331,8 +1337,8 @@ fn positives_with_a_border() {
     // picture where the border is too thin.
     let caption = Signatures { list: vec![Signature { text: "Ilford".into(), in_border: true, anchor: (0, 1), size: 6.0, ..Signature::new("caption") }], dir: d.to_path_buf() };
     let signed = |border: &str| {
-        let recipe = |name: &str, signature: Signed| Recipe { signature, border: true, ..Recipe::new(name, OutFormat::Tiff) };
-        let recipes = Recipes { list: vec![recipe("signed", Signed::Named("caption".into())), recipe("bare", Signed::No)], default: vec!["signed".into(), "bare".into()] };
+        let recipe = |name: &str, signature: Option<String>| Recipe { signature, ..Recipe::new(name, OutFormat::Tiff) };
+        let recipes = Recipes { list: vec![recipe("signed", Some("caption".into())), recipe("bare", None)], default: vec!["signed".into(), "bare".into()] };
         convert_files(ConvertFiles { inputs: vec![d.join("a.tiff")], output: None, no_ice: true, film: None }, &args(&["--name", "x{frame}", "--border", border]), &Layer::default(), &Library { recipes: recipes.clone(), signatures: caption.clone(), ..Library::default() }, &Stderr).unwrap();
         let read = |f: &str| tiff::read(&std::fs::read_dir(d.join(f)).unwrap().next().unwrap().unwrap().path()).unwrap();
         let (a, b) = (read("signed"), read("bare"));

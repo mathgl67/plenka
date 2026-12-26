@@ -38,11 +38,9 @@ pub struct Recipe {
     pub compression: Compression,
     /// Its own file names (`--name`'s fields), else the roll's.
     pub file_name: Option<String>,
-    /// Whether its positives are signed.
-    pub signature: Signed,
-    /// Whether its positives get the roll's border ([`crate::borders`]),
-    /// within `size`.
-    pub border: bool,
+    /// The signature it lays itself, until the roll names one: plenka
+    /// 0.4.0's recipes. A roll chooses its own, not its recipes.
+    pub signature: Option<String>,
     /// The file's width and height, one to the other, reached by adding
     /// border, the picture never cut; none: what the picture gives.
     pub ratio: Option<(f32, f32)>,
@@ -50,29 +48,18 @@ pub struct Recipe {
     pub turn: bool,
 }
 
-/// What a recipe does of the signatures ([`crate::signatures`]).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum Signed {
-    /// Its positives are never signed.
-    #[default]
-    No,
-    /// By the signature the roll names, if any.
-    Roll,
-    /// By this one until the roll names another (plenka 0.4.0's recipes).
-    Named(String),
-}
-
-impl Signed {
-    pub fn signs(&self) -> bool {
-        *self != Signed::No
-    }
-}
-
 impl Recipe {
     /// A recipe named `name` in a folder of that name, TIFF 16 bits, sRGB,
     /// full size, compressed.
     pub fn new(name: &str, format: OutFormat) -> Recipe {
-        Recipe { name: name.into(), folder: name.into(), format, size: None, quality: 92, bits: 16, color_space: ColorSpaceArg::Srgb, compression: Compression::Lossless, file_name: None, signature: Signed::No, border: false, ratio: None, turn: true }
+        Recipe { name: name.into(), folder: name.into(), format, size: None, quality: 92, bits: 16, color_space: ColorSpaceArg::Srgb, compression: Compression::Lossless, file_name: None, signature: None, ratio: None, turn: true }
+    }
+
+    /// Whether its files get the roll's signature, or border: `on`, the
+    /// recipes that do, all of them when none is named. Never a DNG, a raw
+    /// file.
+    pub fn takes(&self, on: &[String]) -> bool {
+        self.format != OutFormat::Dng && (on.is_empty() || on.contains(&self.name))
     }
 
     /// What does not do: told with `place`, where it was read.
@@ -91,11 +78,11 @@ impl Recipe {
         if self.format == OutFormat::Dng && self.size.is_some() {
             bail!("{name}: a DNG is kept at full size (a raw file): no size");
         }
-        if self.format == OutFormat::Dng && self.signature.signs() {
+        if self.format == OutFormat::Dng && self.signature.is_some() {
             bail!("{name}: a DNG is a raw file: no signature");
         }
-        if self.format == OutFormat::Dng && (self.border || self.ratio.is_some()) {
-            bail!("{name}: a DNG is a raw file: no border nor ratio");
+        if self.format == OutFormat::Dng && self.ratio.is_some() {
+            bail!("{name}: a DNG is a raw file: no ratio");
         }
         Border { ratio: self.ratio, ..Border::default() }.check().map_err(|e| anyhow::anyhow!("{name}: {e}"))?;
         if self.size.is_some_and(|s| s < 16) {
@@ -114,7 +101,7 @@ impl Recipe {
     }
 
     /// What it writes, in words: "JPEG 1920 px, sRGB"; "uncompressed" for
-    /// a TIFF or DNG stored so; its ratio, what it takes of the roll's.
+    /// a TIFF or DNG stored so; its ratio, its own signature.
     pub fn summary(&self) -> String {
         let plain = if self.compression == Compression::None && self.format != OutFormat::Jpeg { ", uncompressed" } else { "" };
         let format = match self.format {
@@ -124,13 +111,8 @@ impl Recipe {
         };
         let size = self.size.map_or_else(|| "full size".to_string(), |s| format!("{s} px"));
         let ratio = self.ratio.map_or_else(String::new, |(w, h)| format!(", {w}:{h}"));
-        let signed = match &self.signature {
-            Signed::No => String::new(),
-            Signed::Roll => ", with the signature".into(),
-            Signed::Named(s) => format!(", signature {s}"),
-        };
-        let border = if self.border { ", with the border" } else { "" };
-        format!("{format}, {size}, {}{ratio}{plain}{signed}{border}", space_name(self.color_space))
+        let signed = self.signature.as_ref().map_or_else(String::new, |s| format!(", signature {s}"));
+        format!("{format}, {size}, {}{ratio}{plain}{signed}", space_name(self.color_space))
     }
 }
 
@@ -199,17 +181,11 @@ impl Recipes {
                     "compression" => r.compression = Compression::from_str(&text(v, field)?, true).map_err(|_| anyhow::anyhow!("{place}: [{key}] compression is lossless or none"))?,
                     "name" => r.file_name = Some(text(v, field)?),
                     "signature" => {
-                        r.signature = match (v.as_bool(), v.as_str()) {
-                            (Some(false), _) | (_, Some(crate::signatures::NONE)) => Signed::No,
-                            (Some(true), _) => Signed::Roll,
-                            (_, Some(s)) => Signed::Named(s.into()),
-                            _ => bail!("{place}: [{key}] signature is true or false: whether the roll's is laid over"),
-                        }
+                        r.signature = Some(text(v, field)?).filter(|s| s != crate::signatures::NONE);
                     }
-                    "border" => r.border = v.as_bool().with_context(|| format!("{place}: [{key}] border is true or false: whether the roll's is put around (the borders are in {})", crate::borders::FILE_NAME))?,
                     "ratio" => r.ratio = border::parse_ratio(&text(v, field)?).map_err(|e| anyhow::anyhow!("{place}: [{key}] {e}"))?,
                     "turn" => r.turn = v.as_bool().with_context(|| format!("{place}: [{key}] turn is true or false"))?,
-                    _ => bail!("{place}: [{key}] {field}: not a field of a recipe (folder, format, size, quality, bits, color-space, compression, name, signature, border, ratio, turn)"),
+                    _ => bail!("{place}: [{key}] {field}: not a field of a recipe (folder, format, size, quality, bits, color-space, compression, name, signature, ratio, turn)"),
                 }
             }
             r.check().with_context(|| place.to_string())?;
@@ -262,13 +238,8 @@ impl Recipes {
             if let Some(n) = &r.file_name {
                 t["name"] = toml_edit::value(n);
             }
-            match &r.signature {
-                Signed::No => {}
-                Signed::Roll => t["signature"] = toml_edit::value(true),
-                Signed::Named(s) => t["signature"] = toml_edit::value(s),
-            }
-            if r.border {
-                t["border"] = toml_edit::value(true);
+            if let Some(s) = &r.signature {
+                t["signature"] = toml_edit::value(s);
             }
             if let Some((w, h)) = r.ratio {
                 t["ratio"] = toml_edit::value(format!("{w}:{h}"));
@@ -423,11 +394,10 @@ mod tests {
             ("[a]\nsize = 4\n", "16 px"),
             ("[a]\ncompression = \"lzw\"\n", "lossless or none"),
             ("[a]\ncolour = 1\n", "not a field"),
-            ("[a]\nformat = \"dng\"\nborder = true\n", "no border"),
-            ("[a]\nformat = \"dng\"\nratio = \"1:1\"\n", "nor ratio"),
-            ("[a]\nformat = \"dng\"\nsignature = true\n", "no signature"),
-            ("[a]\nborder = { width = 5 }\n", "true or false"),
-            ("[a]\nsignature = 5\n", "true or false"),
+            ("[a]\nformat = \"dng\"\nratio = \"1:1\"\n", "no ratio"),
+            ("[a]\nformat = \"dng\"\nsignature = \"x\"\n", "no signature"),
+            ("[a]\nborder = true\n", "not a field"),
+            ("[a]\nsignature = 5\n", "is a text"),
             ("[a]\nratio = \"1:11\"\n", "10:1"),
             ("[a]\nturn = 1\n", "true or false"),
             ("[a]\nname = \"{number}\"\n", "its own name"),
@@ -453,23 +423,22 @@ mod tests {
         assert_eq!(Recipes::load(&path).unwrap(), Recipes::default());
     }
 
-    /// What a recipe takes of the roll's, off unless told; 0.4.0's
-    /// signatures by name.
+    /// A recipe's ratio, and 0.4.0's signatures by name.
     #[test]
-    fn what_a_recipe_takes_read_and_written() {
-        let text = "[web]\nformat = \"jpeg\"\nsignature = true # signed\nborder = true\nratio = \"4:5\" # upright\nturn = false\n[old]\nsignature = \"small\"\n[plain]\n[off]\nsignature = \"none\"\nborder = false\nratio = \"free\"\n";
+    fn a_recipe_s_ratio_and_signature_read_and_written() {
+        let text = "[web]\nformat = \"jpeg\"\nratio = \"4:5\" # upright\nturn = false\n[old]\nsignature = \"small\" # 0.4.0's\n[plain]\n[off]\nsignature = \"none\"\nratio = \"free\"\n";
         let mut r = Recipes::parse(text, "t").unwrap();
-        let of = |r: &Recipes, i: usize| { let x = &r.list[i]; (x.signature.clone(), x.border, x.ratio, x.turn) };
-        assert_eq!(of(&r, 0), (Signed::Roll, true, Some((4.0, 5.0)), false));
-        assert_eq!(of(&r, 1), (Signed::Named("small".into()), false, None, true));
-        assert_eq!((of(&r, 2), of(&r, 3)), ((Signed::No, false, None, true), (Signed::No, false, None, true)));
-        assert!(r.list[0].summary().ends_with("srgb, 4:5, with the signature, with the border"), "{}", r.list[0].summary());
+        let of = |r: &Recipes, i: usize| { let x = &r.list[i]; (x.signature.clone(), x.ratio, x.turn) };
+        assert_eq!(of(&r, 0), (None, Some((4.0, 5.0)), false));
+        assert_eq!(of(&r, 1), (Some("small".into()), None, true));
+        assert_eq!((of(&r, 2), of(&r, 3)), ((None, None, true), (None, None, true)));
+        assert!(r.list[0].summary().ends_with("srgb, 4:5"), "{}", r.list[0].summary());
         assert!(r.list[1].summary().ends_with("srgb, signature small"));
         assert_eq!(Recipes::parse(&r.to_toml(), "again").unwrap(), r);
-        assert!(r.to_toml_over(text).contains("signature = true # signed") && r.to_toml_over(text).contains("ratio = \"4:5\" # upright"));
-        (r.list[0].signature, r.list[0].border, r.list[0].ratio) = (Signed::No, false, None);
+        assert!(r.to_toml_over(text).contains("signature = \"small\" # 0.4.0's") && r.to_toml_over(text).contains("ratio = \"4:5\" # upright"));
+        (r.list[1].signature, r.list[0].ratio) = (None, None);
         let over = r.to_toml_over(text);
-        assert!(!over.contains("4:5") && !over.contains("turn") && !over.contains("true"), "{over}");
+        assert!(!over.contains("4:5") && !over.contains("turn") && !over.contains("small"), "{over}");
         r.list[0].turn = true;
         assert_eq!(Recipes::parse(&over, "t").unwrap(), r);
     }

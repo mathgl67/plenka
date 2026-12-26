@@ -12,7 +12,7 @@ written, open the **Export** tab and tick one or several recipes.
 
 If the folders already hold an earlier export, plenka asks before emptying
 them: see [The Export tab](export.md). To export a few frames, select them
-and click **Export selection**: see
+and choose **Selection** in the tab: see
 [Some frames only](export.md#some-frames-only).
 
 ## At the command line
@@ -48,7 +48,6 @@ writes it, its signature and its border.
 | **Compression** | lossless (ticked by default) or none, for TIFF and DNG (see [Compression](output-formats.md#compression)) |
 | **Ratio** | the file's width and height, `1:1`, `4:5`…, free by default: the picture is never cut, its [border](#borders) grows to reach it, or white is added without one (not for DNG) |
 | **turned as the picture** | the ratio follows the picture, 3:2 being 2:3 around an upright one; unticked, taken as written, for an upright 4:5 whatever the picture |
-| **With the signature**, **With the border** | whether its files get the roll's [signature](#signatures-and-watermarks) and [border](#borders); unticked by default (not for DNG) |
 | **File names** | names of its own, as the roll's **Name**; empty, the roll's |
 | **Exported by default** | by the rolls that tick none |
 
@@ -71,13 +70,12 @@ by default.
 1. In the **Export** tab, **Edit…** beside **Signature** opens their window:
    **Add** one, and see it on a frame as you set it; drag it there to one of
    the nine places.
-2. Choose it in the **Signature** list: it is the roll's.
-3. Under the list, tick the recipes it goes **on**: the JPEG for the web for
-   instance, and not the prints. These boxes are the recipes' own: they hold
-   for every roll exported by them.
-4. In the frame view, the **As exported** button, there once a file gets a
-   signature or a border, shows it over the photograph as the export will
-   write it.
+2. Tick **Use for this roll** there, or choose it in the **Signature** list.
+3. It goes on all the roll's files but the DNG ones, and the frames are shown
+   with it, on the light table and large, while the **Export** tab is open.
+4. With several recipes, **on:** says which files get it: the JPEG for the web
+   for instance, and not the prints. This is the roll's: the others are left
+   alone.
 
 | Setting | |
 |---|---|
@@ -96,13 +94,15 @@ A field without a value goes with what separates it from the one before: `{film}
 fields are all empty is not written. The window says, under the text, which
 fields have no value on the frame shown.
 
-For some frames, select them: the **Export** tab then has a row for them, to
-sign them by another signature (another corner) or not at all.
+For some frames, select them: **Signature**, over the light table (the
+**Export** tab open) or in their menu, signs them by another one (another
+corner) or not at all.
 
 The roll's is the `signature` key of `plenka.toml`, a frame's that of its
 `[frames.N]`. At the command line, `--signature <name>` takes the place of
-the roll's, on the recipes that take the signature or on what `-o` writes,
-and `--signature none` leaves them unsigned:
+the roll's, `--signature none` leaves the positives unsigned, and
+`--signature-on <recipe>` signs the files of this recipe alone (repeat it for
+several; the `signature-on` key):
 
 ```sh
 plenka convert 2026-014/ -o web/ --format jpeg --resize 2048 --signature small
@@ -123,18 +123,19 @@ there is none by default.
    picture, on white paper. Photographers printed it so that the press would
    not crop their choice; **Filed carrier** has the uneven edge of a carrier
    filed by hand.
-2. Under the list, tick the recipes it goes **on** (for every roll exported by
-   them). When none is, the tab says so.
-3. In the frame view, the **As exported** button shows it around the
-   photograph.
+2. It goes on all the roll's files but the DNG ones, and the frames are shown
+   in it while the tab is open. With several recipes, **on:** says which files
+   get it.
 
-For some frames, select them: another border, or none, in the row they get.
+For some frames, select them: **Border**, over the light table or in their
+menu, gives them another one, or none.
 
 **Edit…** opens the borders' window, to change them or make your own: the
 list on the left (**Add** under it, the icons on a border duplicate or
-remove it), the selected frame in the border, and its settings. A border
-renamed is followed by the roll open; the other rolls that name it say so in
-their **Export** tab.
+remove it), the selected frame in the border, and its settings; **Use for this
+roll** chooses it. One removed can be **put back** until the window is closed;
+the signatures' window does the same. A border renamed is followed by the
+roll open; the other rolls that name it say so in their **Export** tab.
 
 ![The borders](images/borders.webp)
 *The borders' window.*
@@ -160,7 +161,8 @@ place of the roll's, by name or by the keys above; a number alone is the
 width:
 
 ```sh
-plenka convert 2026-014/ --border "Black line on white"    # on the recipes that take it
+plenka convert 2026-014/ --border "Black line on white"    # on all but the DNG ones
+plenka convert 2026-014/ --border 5 --border-on jpeg          # on the JPEG alone
 plenka convert 2026-014/ -o web/ --format jpeg --resize 1920 --border 5
 plenka convert 2026-014/ -o web/ --format jpeg --resize 1080 --border width=4,color=black,ratio=1:1
 ```
@@ -172,7 +174,7 @@ than on the photograph: in the signatures' window, **Laid**: **In the
 border**. It goes under the photograph, or over it, aligned with its sides or
 its middle. Its text may be the roll's information, such as `{film} ·
 {camera} · {year}`. Choose it as the roll's **Signature**, with a border wide
-at the bottom (**Instant print**, **Mat**), and tick both on the same recipe.
+at the bottom (**Instant print**, **Mat**).
 Where the border is too thin, it is reduced to fit; without a border, it goes
 on the photograph.
 

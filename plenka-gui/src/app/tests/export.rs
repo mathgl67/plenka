@@ -4,7 +4,6 @@
 //! The export, its recipes and the signatures.
 
 use super::*;
-use plenka_roll::recipes::Signed;
 
 /// Each field of the recipes' window edits the recipe shown; a recipe
 /// renamed is followed by the default ones and the roll's export; two of
@@ -95,7 +94,7 @@ fn the_signature_fields_edit_the_signature() {
     h.state_mut().signing.path = Some(file.clone());
     settle(&mut h);
     let mut recipes = h.state().library.recipes.clone();
-    recipes.list[0].signature = Signed::Named("signature".into());
+    recipes.list[0].signature = Some("signature".into());
     h.state_mut().recipes_changed(recipes);
     h.state_mut().signing.open = true;
     h.run_steps(4);
@@ -123,7 +122,7 @@ fn the_signature_fields_edit_the_signature() {
     h.key_press(egui::Key::Enter);
     h.run_steps(3);
     assert_eq!(s(&h).name, "signature-web");
-    assert_eq!(h.state().library.recipes.list[0].signature, Signed::Named("signature-web".into()));
+    assert_eq!(h.state().library.recipes.list[0].signature, Some("signature-web".into()));
     // A field put at the end of the text.
     click(&mut h, Role::Button, "Insert a field");
     h.get_by_label_contains("{frame}").click();
@@ -191,7 +190,7 @@ fn the_signature_fields_edit_the_signature() {
     h.state_mut().signing.path = Some(file.clone());
     h.run_steps(3);
     click(&mut h, Role::Button, "Remove signature-web");
-    assert_eq!(h.state().library.recipes.list[0].signature, Signed::Roll);
+    assert_eq!(h.state().library.recipes.list[0].signature, None);
     assert!(Signatures::load(&file).unwrap().list.is_empty());
 }
 
@@ -209,7 +208,7 @@ fn a_signature_renamed_leaves_the_others_recipes() {
     all.list = vec![Signature::new("ab"), Signature::new("a")];
     h.state_mut().signatures_changed(all);
     let mut recipes = h.state().library.recipes.clone();
-    (recipes.list[0].signature, recipes.list[1].signature) = (Signed::Named("ab".into()), Signed::Named("a".into()));
+    (recipes.list[0].signature, recipes.list[1].signature) = (Some("ab".into()), Some("a".into()));
     h.state_mut().recipes_changed(recipes);
     h.state_mut().set(Some(1), "signature", Some(toml::Value::String("ab".into())));
     h.state_mut().resolve();
@@ -223,7 +222,7 @@ fn a_signature_renamed_leaves_the_others_recipes() {
     };
     let state = |h: &Harness<'_, App>| {
         let a = h.state();
-        let of = |i: usize| match &a.library.recipes.list[i].signature { Signed::Named(s) => s.clone(), s => panic!("{s:?}") };
+        let of = |i: usize| a.library.recipes.list[i].signature.clone().unwrap();
         (a.library.signatures.names().join(" "), of(0), of(1), a.settings.frames[&1]["signature"].as_str().unwrap().to_string())
     };
     let is = |names: &str, first: &str, second: &str| (names.to_string(), first.to_string(), second.to_string(), "ab".to_string());
@@ -256,62 +255,111 @@ fn a_signature_renamed_leaves_the_others_recipes() {
     assert_eq!(state(&h), is("ab abcde", "ab", "abcde"));
 }
 
-/// The roll's signature and border chosen in the Export tab, on the recipes
-/// ticked there; a frame's own; the recipe the frame view shows when they
-/// differ; each step undone.
+/// The roll's signature and border: chosen, they go on its files and are
+/// seen on the frames; on some of the files only; a frame's own; each step
+/// undone. The recipes are never changed.
 #[test]
 fn the_roll_s_signature_and_border() {
     use plenka_roll::signatures::Signature;
     let d = synthetic_roll("roll-dress", 2);
-    let conf = plenka_roll::testutil::tmp_dir("gui-roll-dress");
     let mut h = harness_sized(d.clone(), false, egui::vec2(1500.0, 1500.0));
-    h.state_mut().recipes_window.path = Some(conf.join("recipes.toml"));
     settle(&mut h);
     let mut all = h.state().library.signatures.clone();
     all.list = ["one", "two"].map(|n| Signature { text: n.into(), size: 20.0, ..Signature::new(n) }).to_vec();
     h.state_mut().signatures_changed(all);
-    h.state_mut().set(None, "export", Some(toml::Value::Array(vec!["tiff".into(), "jpeg".into(), "dng".into()])));
-    h.state_mut().resolve();
+    let recipes = h.state().library.recipes.clone();
     h.get_by_label("Export").click();
     h.run_steps(3);
-    // Of the lists of one name, the `nth`: the signature's, then the border's.
-    let pick = |h: &mut Harness<'_, App>, combo: &str, nth: usize, item: &str| {
-        h.get_all(By::new().role(Role::ComboBox).label(combo)).nth(nth).unwrap().click();
+    let combo = |label: &'static str| By::new().role(Role::ComboBox).label(label);
+    let pick = |h: &mut Harness<'_, App>, list: &'static str, item: &str| {
+        h.get(combo(list)).click();
         h.run_steps(3);
         h.get(By::new().role(Role::Button).label(item)).click();
         h.run_steps(3);
     };
-    let tick = |h: &mut Harness<'_, App>, label: &str| {
-        h.get(By::new().role(Role::CheckBox).label(label).include_labels()).click();
+    let roll = |h: &Harness<'_, App>, k: &str| h.state().settings.roll.get(k).map(super::super::value_text);
+    let of = |h: &Harness<'_, App>, i: usize| h.state().export_outputs().unwrap()[i].iter().map(|o| (o.signature.as_ref().map(|s| s.name.clone()), o.border.as_ref().map(|b| b.width))).collect::<Vec<_>>();
+    // Nothing by default; chosen, on the file, with nothing else to do.
+    assert_eq!(of(&h, 0), [(None, None)]);
+    pick(&mut h, "Border", "Black line on white");
+    assert_eq!((roll(&h, "border").as_deref(), of(&h, 0)), (Some("Black line on white"), vec![(None, Some(8.0))]));
+    assert!(h.query(combo("Files with the border")).is_none(), "one file: nothing to choose");
+    // Three recipes: on each but the DNG.
+    h.state_mut().set(None, "export", Some(toml::Value::Array(vec!["tiff".into(), "jpeg".into(), "dng".into()])));
+    h.state_mut().resolve();
+    h.run_steps(3);
+    pick(&mut h, "Signature", "one");
+    let one = Some("one".to_string());
+    assert_eq!(of(&h, 0), [(one.clone(), Some(8.0)), (one.clone(), Some(8.0)), (None, None)]);
+    let tick = |h: &mut Harness<'_, App>, name: &str| {
+        // The list's, after the recipes'.
+        h.get_all(By::new().role(Role::CheckBox).label(name).include_labels()).last().unwrap().click();
         h.run_steps(3);
     };
-    let roll = |h: &Harness<'_, App>, k: &str| h.state().settings.roll.get(k).and_then(|v| v.as_str()).map(String::from);
-    let of = |h: &Harness<'_, App>, i: usize| h.state().export_outputs().unwrap()[i].iter().map(|o| (o.signature.as_ref().map(|s| s.name.clone()), o.border.as_ref().map(|b| b.width))).collect::<Vec<_>>();
-    // Nothing by default, nor any button in the frame view.
-    assert_eq!(of(&h, 0), [(None, None), (None, None), (None, None)]);
-    assert!(h.query_by_label_contains("On no file").is_none());
-    // A DNG takes neither.
-    for mark in ["Signature", "Border"] {
-        let on = |r: &str| h.query(By::new().role(Role::CheckBox).label(&format!("{mark} on {r}")).include_labels()).is_some();
-        assert!(on("tiff") && !on("dng"));
-    }
-    // Chosen: on no file, and said, until a recipe is ticked.
-    pick(&mut h, "Border", 0, "Black line on white");
-    assert_eq!(roll(&h, "border").as_deref(), Some("Black line on white"));
-    h.get_by_label_contains("On no file");
-    assert_eq!(of(&h, 0), [(None, None), (None, None), (None, None)]);
-    tick(&mut h, "Border on jpeg");
-    assert!(h.query_by_label_contains("On no file").is_none());
-    assert_eq!(of(&h, 0), [(None, None), (None, Some(8.0)), (None, None)]);
-    pick(&mut h, "Signature", 0, "one");
-    tick(&mut h, "Signature on jpeg");
-    tick(&mut h, "Signature on tiff");
-    let one = Some("one".to_string());
-    assert_eq!(of(&h, 1), [(one.clone(), None), (one.clone(), Some(8.0)), (None, None)]);
-    assert_eq!(plenka_roll::recipes::Recipes::load(&conf.join("recipes.toml")).unwrap(), h.state().library.recipes);
+    // The signature on the JPEG alone, which keeps the last one.
+    h.get(combo("Files with the signature")).click();
+    h.run_steps(3);
+    tick(&mut h, "tiff");
+    assert_eq!(of(&h, 0), [(None, Some(8.0)), (one.clone(), Some(8.0)), (None, None)]);
+    assert_eq!(roll(&h, "signature-on").as_deref(), Some("[\"jpeg\"]"));
+    assert!(h.get_all(By::new().role(Role::CheckBox).label("jpeg").include_labels()).last().unwrap().accesskit_node().is_disabled());
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    // Not exported now, the JPEG stays the only one signed: said.
+    h.state_mut().set(None, "export", None);
+    h.state_mut().resolve();
+    h.run_steps(3);
+    assert_eq!(h.get(combo("Files with the signature")).accesskit_node().value().as_deref(), Some("no file"));
+    h.state_mut().set(None, "export", Some(toml::Value::Array(vec!["tiff".into(), "jpeg".into()])));
+    h.state_mut().resolve();
+    h.run_steps(3);
+    // Seen as the recipe that gives the most, or as the one chosen.
+    let shown = |h: &Harness<'_, App>| (h.state().signature_of(0).unwrap().map(|s| s.name), h.state().border_of(0).unwrap().map(|b| b.width));
+    assert_eq!(shown(&h), (one.clone(), Some(8.0)));
+    pick(&mut h, "Seen as", "tiff");
+    assert_eq!(shown(&h), (None, Some(8.0)));
+    h.state_mut().tab = Tab::Settings;
+    h.run_steps(3);
+    assert_eq!(shown(&h), (None, None), "as rendered, in the other tabs");
+    h.state_mut().tab = Tab::Export;
+    h.run_steps(3);
+    // Every file again.
+    h.get(combo("Files with the signature")).click();
+    h.run_steps(3);
+    tick(&mut h, "tiff");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert_eq!((roll(&h, "signature-on"), h.query(combo("Seen as")).is_none()), (None, true));
+    // Frame 2: its own border by its menu, not signed by the bar's; said,
+    // then as the roll again.
     h.state_mut().select(1);
     h.run_steps(3);
-    // Seen on the photograph of the recipes' window, and of the borders'.
+    h.get(By::new().role(Role::Button).label("r-02.tiff")).click_secondary();
+    h.run_steps(3);
+    h.get_all(By::new().role(Role::Button).label("Border")).last().unwrap().click();
+    h.run_steps(3);
+    h.get(By::new().role(Role::Button).label("Thin white")).click();
+    h.run_steps(3);
+    h.get(By::new().role(Role::Button).label("Signature")).click();
+    h.run_steps(3);
+    h.get(By::new().role(Role::Button).label("no signature")).click();
+    h.run_steps(3);
+    assert_eq!((of(&h, 0)[1].clone(), of(&h, 1)[1].clone()), ((one.clone(), Some(8.0)), (None, Some(3.0))));
+    assert_eq!(h.get_all_by_label("frame 2 has its own").count(), 2);
+    h.get_by_label("Border: every frame as the roll").click();
+    h.run_steps(3);
+    assert_eq!(of(&h, 1)[1], (None, Some(8.0)));
+    // Back to none, and undone.
+    h.state_mut().save();
+    pick(&mut h, "Border", "no border");
+    assert_eq!((roll(&h, "border"), shown(&h).1), (None, None));
+    h.state_mut().save();
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    settle(&mut h);
+    assert_eq!(roll(&h, "border").as_deref(), Some("Black line on white"));
+    assert_eq!(h.state().library.recipes, recipes);
+    // Seen in the windows of the recipes and of the borders too.
+    h.state_mut().select(0);
     for of in ["recipes", "borders"] {
         let a = h.state_mut();
         a.forget_layers();
@@ -321,34 +369,6 @@ fn the_roll_s_signature_and_border() {
         h.key_press(egui::Key::Escape);
         h.run_steps(3);
     }
-    // Frame 2: its own border, not signed; then as the roll again.
-    pick(&mut h, "Frame 2", 0, "no signature");
-    pick(&mut h, "Frame 2", 1, "Thin white");
-    assert_eq!((of(&h, 0)[1].clone(), of(&h, 1)[1].clone()), ((one.clone(), Some(8.0)), (None, Some(3.0))));
-    pick(&mut h, "Frame 2", 0, "as the roll");
-    assert_eq!(of(&h, 1)[1], (one, Some(3.0)));
-    // The frame view: two recipes that do otherwise, the first shown.
-    h.state_mut().select(0);
-    h.state_mut().open_view();
-    settle(&mut h);
-    h.get(By::new().role(Role::Button).label("As exported")).click();
-    h.run_steps(3);
-    let shown = |h: &Harness<'_, App>| (h.state().signature_of(0).unwrap().map(|s| s.name), h.state().border_of(0).unwrap().map(|b| b.width));
-    assert_eq!(shown(&h), (Some("one".into()), None));
-    pick(&mut h, "As exported", 0, "jpeg");
-    assert_eq!(shown(&h), (Some("one".into()), Some(8.0)));
-    assert!(h.state().shows_signature());
-    // The same by both: nothing to choose.
-    tick(&mut h, "Border on tiff");
-    assert!(h.query(By::new().role(Role::ComboBox).label("As exported")).is_none());
-    // Back to none, and undone.
-    h.state_mut().save();
-    pick(&mut h, "Border", 0, "no border");
-    assert_eq!((roll(&h, "border"), shown(&h).1), (None, None));
-    h.state_mut().save();
-    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
-    settle(&mut h);
-    assert_eq!(roll(&h, "border").as_deref(), Some("Black line on white"));
     // A name that is no longer there: said, and no export.
     h.state_mut().set(None, "border", Some(toml::Value::String("gone".into())));
     h.state_mut().resolve();
@@ -357,9 +377,57 @@ fn the_roll_s_signature_and_border() {
     assert!(!h.state().export_ready() && h.state().export_outputs().unwrap_err().contains("no border named"));
 }
 
-/// What a recipe takes of the roll and its ratio, set in its window.
+/// The light table shows the frames as they are exported while the Export
+/// tab is open, and plain in the others.
 #[test]
-fn what_a_recipe_takes() {
+fn the_light_table_shows_the_export() {
+    let d = synthetic_roll("table-dress", 2);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 900.0));
+    settle(&mut h);
+    let mut all = h.state().library.signatures.clone();
+    all.list = vec![plenka_roll::signatures::Signature { text: "one".into(), size: 20.0, ..plenka_roll::signatures::Signature::new("one") }];
+    h.state_mut().signatures_changed(all);
+    h.state_mut().set(None, "signature", Some(toml::Value::String("one".into())));
+    h.state_mut().resolve();
+    h.run_steps(3);
+    assert_eq!(h.state().tiles_signed(), 0);
+    h.state_mut().tab = Tab::Export;
+    h.run_steps(3);
+    assert_eq!(h.state().tiles_signed(), 2);
+}
+
+/// A recipe renamed is followed by the roll's lists of files; removed, it
+/// leaves them.
+#[test]
+fn the_roll_s_files_follow_the_recipes() {
+    let d = synthetic_roll("on-follow", 1);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1500.0, 1500.0));
+    settle(&mut h);
+    for (key, names) in [("signature-on", vec!["jpeg"]), ("border-on", vec!["tiff", "jpeg"])] {
+        h.state_mut().set(None, key, Some(toml::Value::Array(names.into_iter().map(toml::Value::from).collect())));
+    }
+    h.state_mut().resolve();
+    let on = |h: &Harness<'_, App>| { let r = &h.state().resolved.as_ref().unwrap().roll; (r.signature_on.clone(), r.border_on.clone()) };
+    (h.state_mut().recipes_window.open, h.state_mut().recipes_window.shown) = (true, 1);
+    h.run_steps(5);
+    let name = || By::new().role(Role::TextInput).label("Recipe");
+    h.get_all(name()).last().unwrap().focus();
+    h.run_steps(1);
+    h.key_press(egui::Key::End);
+    h.get_all(name()).last().unwrap().type_text("-web");
+    h.run_steps(3);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert_eq!(on(&h), (vec!["jpeg-web".to_string()], vec!["tiff".to_string(), "jpeg-web".into()]));
+    h.get(By::new().role(Role::Button).label("Remove jpeg-web")).click();
+    h.run_steps(3);
+    assert_eq!(on(&h), (vec![], vec!["tiff".to_string()]));
+}
+
+/// A recipe's ratio set in its window; the signature of a 0.4.0 one taken
+/// off.
+#[test]
+fn a_recipe_s_ratio_and_old_signature() {
     let d = synthetic_roll("recipe-takes", 1);
     let path = plenka_roll::testutil::tmp_dir("gui-recipe-takes").join("recipes.toml");
     let mut h = harness_sized(d.clone(), false, egui::vec2(1500.0, 1500.0));
@@ -372,15 +440,18 @@ fn what_a_recipe_takes() {
         h.run_steps(3);
     };
     let r = |h: &Harness<'_, App>| h.state().library.recipes.list[0].clone();
-    assert_eq!((r(&h).signature, r(&h).border, r(&h).ratio), (Signed::No, false, None));
-    tick(&mut h, "With the signature");
-    tick(&mut h, "With the border");
+    assert_eq!((r(&h).signature, r(&h).ratio), (None, None));
+    assert!(h.query_by_label_contains("signed by").is_none());
+    h.state_mut().library.recipes.list[0].signature = Some("small".into());
+    h.run_steps(3);
+    tick(&mut h, "signed by small");
+    assert_eq!(r(&h).signature, None);
     h.get(By::new().role(Role::ComboBox).label("Ratio")).click();
     h.run_steps(3);
     h.get(By::new().role(Role::Button).label("1:1")).click();
     h.run_steps(3);
     tick(&mut h, "turned as the picture");
-    assert_eq!((r(&h).signature, r(&h).border, r(&h).ratio, r(&h).turn), (Signed::Roll, true, Some((1.0, 1.0)), false));
+    assert_eq!((r(&h).ratio, r(&h).turn), (Some((1.0, 1.0)), false));
     // The ratio's sides: the other follows past 10:1.
     for (k, want) in [(0, (100.0, 10.0)), (1, (100.0, 100.0))] {
         h.get_all(By::new().role(Role::SpinButton).label("Ratio")).nth(k).unwrap().set_value_accesskit(100.0);
@@ -393,8 +464,7 @@ fn what_a_recipe_takes() {
     h.run_steps(3);
     h.get(By::new().role(Role::Button).label("DNG")).click();
     h.run_steps(3);
-    assert_eq!((r(&h).signature, r(&h).border, r(&h).ratio, h.state().recipes_window.error.clone()), (Signed::No, false, None, None));
-    assert!(h.query_by_label("With the border").is_none());
+    assert_eq!((r(&h).ratio, h.state().recipes_window.error.clone()), (None, None));
 }
 
 /// A border made in its window, from one there; renamed, the roll and its
@@ -408,7 +478,6 @@ fn a_border_made_then_seen_then_exported() {
     let mut h = harness_sized(d.clone(), false, egui::vec2(1500.0, 1500.0));
     h.state_mut().bordering.path = Some(file.clone());
     settle(&mut h);
-    h.state_mut().library.recipes.list[0].border = true;
     h.get_by_label("Export").click();
     h.run_steps(3);
     let click = |h: &mut Harness<'_, App>, label: &str| {
@@ -475,8 +544,10 @@ fn a_border_made_then_seen_then_exported() {
     h.state_mut().open_view();
     settle(&mut h);
     let at = |h: &Harness<'_, App>| h.state().view.on_screen_at.unwrap();
+    h.state_mut().tab = Tab::Settings;
+    settle(&mut h);
     let plain = at(&h);
-    h.get(By::new().role(Role::Button).label("As exported")).click();
+    h.state_mut().tab = Tab::Export;
     settle(&mut h);
     let framed = at(&h);
     assert!(framed.width() < plain.width() && (framed.center() - plain.center()).length() < 1.0, "{plain:?} {framed:?}");
@@ -487,10 +558,12 @@ fn a_border_made_then_seen_then_exported() {
     h.state_mut().view.look.zoom.center += egui::vec2(80.0, 60.0);
     h.run_steps(3);
     let near = at(&h);
-    h.get(By::new().role(Role::Button).label("As exported")).click();
+    h.state_mut().tab = Tab::Settings;
     h.run_steps(3);
     assert!((at(&h).min - near.min).length() < 1.0, "{near:?} {:?}", at(&h));
     // Removed: the roll and the frame have none.
+    h.state_mut().tab = Tab::Export;
+    h.run_steps(3);
     click(&mut h, "Edit the borders");
     assert_eq!(shown(&h).border, made, "on the roll's");
     click(&mut h, "Remove Black line on white 2b");
@@ -562,26 +635,30 @@ fn the_tools_in_a_border() {
     let d = synthetic_roll("border-tools", 1);
     let mut h = harness_sized(d.clone(), false, egui::vec2(1500.0, 1100.0));
     settle(&mut h);
-    let mut recipes = h.state().library.recipes.clone();
     // Not centered: more below.
-    recipes.list[0].border = true;
-    h.state_mut().recipes_changed(recipes);
     h.state_mut().set(None, "border", Some(toml::Value::String("8,bottom=30".into())));
     h.state_mut().resolve();
     h.state_mut().select(0);
     h.state_mut().open_view();
     settle(&mut h);
-    let used = |h: &mut Harness<'_, App>| {
+    let used = |h: &mut Harness<'_, App>, tab: Tab| {
+        // A tool taken up shows the settings: the Export tab again, or not.
+        let show = |h: &mut Harness<'_, App>| {
+            h.state_mut().tab = tab;
+            h.run_steps(3);
+        };
         let img = h.state().view.on_screen_at.unwrap();
         let at = |x: f32, y: f32| img.min + egui::vec2(x, y) * img.size();
         h.key_press(egui::Key::M);
         h.run_steps(2);
         h.get_by_label("Circle").click();
         h.run_steps(2);
+        show(h);
         drag(h, at(0.3, 0.4), at(0.4, 0.5));
         h.key_press(egui::Key::S);
         h.run_steps(2);
         settle(h);
+        show(h);
         drag(h, at(0.6, 0.3), at(0.7, 0.3));
         h.key_press(egui::Key::Escape);
         h.run_steps(2);
@@ -589,6 +666,7 @@ fn the_tools_in_a_border() {
         settle(h);
         h.state_mut().start_pick(0, Some(1));
         h.run_steps(2);
+        show(h);
         // In a step: a slow press is not a click.
         h.event(egui::Event::PointerMoved(at(0.2, 0.6)));
         h.run_steps(1);
@@ -609,10 +687,10 @@ fn the_tools_in_a_border() {
         settle(h);
         (center, stroke.points[0], black, img)
     };
-    let (center, stroke, black, plain) = used(&mut h);
-    h.get(By::new().role(Role::Button).label("As exported")).click();
+    let (center, stroke, black, plain) = used(&mut h, Tab::Settings);
+    h.state_mut().tab = Tab::Export;
     settle(&mut h);
-    let (center_in, stroke_in, black_in, framed) = used(&mut h);
+    let (center_in, stroke_in, black_in, framed) = used(&mut h, Tab::Export);
     assert!(framed.width() < 0.95 * plain.width(), "the border is shown: {plain:?} {framed:?}");
     // Not around the whole scan of the crop, nor the ring's variants.
     let size = egui::vec2(300.0, 200.0);
@@ -639,9 +717,6 @@ fn a_caption_in_the_border() {
     let mut all = h.state().library.signatures.clone();
     all.list = vec![Signature { text: "Ilford".into(), tile: true, angle: -30.0, ..Signature::new("caption") }];
     h.state_mut().signatures_changed(all);
-    let mut recipes = h.state().library.recipes.clone();
-    (recipes.list[0].signature, recipes.list[0].border) = (Signed::Roll, true);
-    h.state_mut().recipes_changed(recipes);
     for (key, v) in [("signature", "caption"), ("border", "5,bottom=15")] {
         h.state_mut().set(None, key, Some(toml::Value::String(v.into())));
     }
@@ -666,14 +741,15 @@ fn a_caption_in_the_border() {
     h.state_mut().selected = Some(0);
     h.state_mut().open_view();
     settle(&mut h);
-    h.get(By::new().role(Role::Button).label("As exported")).click();
+    h.state_mut().tab = Tab::Export;
     h.run_steps(4);
     assert!(h.state().shows_signature());
     // Under the photograph; on it once the border goes.
     let under = |h: &Harness<'_, App>| (h.state().signing.drawn_at.unwrap(), h.state().view.on_screen_at.unwrap());
     let (at, img) = under(&h);
     assert!(at.top() >= img.bottom() && at.height() > 5.0 && (at.center().x - img.center().x).abs() < 1.0, "{at:?} {img:?}");
-    h.state_mut().library.recipes.list[0].border = false;
+    h.state_mut().set(None, "border-on", Some(toml::Value::Array(vec!["jpeg".into()])));
+    h.state_mut().resolve();
     h.run_steps(4);
     let (at, img) = under(&h);
     assert_eq!(at, img);
@@ -734,7 +810,7 @@ fn a_signature_seen_then_exported() {
     // Named by a recipe; renamed, the recipe follows.
     h.state_mut().signing.open = false;
     let mut recipes = h.state().library.recipes.clone();
-    recipes.list[0].signature = Signed::Named("signature".into());
+    recipes.list[0].signature = Some("signature".into());
     h.state_mut().recipes_changed(recipes);
     h.state_mut().set(Some(3), "signature", Some(toml::Value::String("signature".into())));
     h.state_mut().signature_renamed("signature", Some("proof"));
@@ -742,12 +818,12 @@ fn a_signature_seen_then_exported() {
     (all.list[0].name, all.list[0].angle, all.list[0].size) = ("proof".into(), 0.0, 20.0);
     h.state_mut().signatures_changed(all);
     h.state_mut().resolve();
-    assert_eq!(h.state().library.recipes.list[0].signature, Signed::Named("proof".into()));
+    assert_eq!(h.state().library.recipes.list[0].signature, Some("proof".into()));
     assert_eq!(h.state().settings.frames[&3]["signature"].as_str(), Some("proof"));
     // Frame 2 not signed.
-    h.state_mut().selected = Some(1);
+    h.state_mut().select(1);
     h.run_steps(3);
-    h.get_all(By::new().role(Role::ComboBox).label("Frame 2")).next().unwrap().click();
+    h.get(By::new().role(Role::Button).label("Signature")).click();
     h.run_steps(3);
     h.get(By::new().role(Role::Button).label("no signature")).click();
     h.run_steps(3);
@@ -756,9 +832,9 @@ fn a_signature_seen_then_exported() {
     h.state_mut().selected = Some(0);
     h.state_mut().open_view();
     settle(&mut h);
-    h.get(By::new().role(Role::Button).label("As exported")).click();
+    h.state_mut().tab = Tab::Export;
     h.run_steps(3);
-    assert!(h.state().signing.on && h.state().shows_signature());
+    assert!(h.state().shows_signature());
     h.state_mut().select(1);
     settle(&mut h);
     assert!(h.state().signature_of(1).unwrap().is_none());
@@ -774,7 +850,7 @@ fn a_signature_seen_then_exported() {
     assert!(!h.state().shows_signature());
     // Removed: the recipe no longer signs.
     h.state_mut().signature_renamed("proof", None);
-    assert_eq!(h.state().library.recipes.list[0].signature, Signed::Roll);
+    assert_eq!(h.state().library.recipes.list[0].signature, None);
     assert!(!h.state().settings.frames.contains_key(&3));
 }
 
@@ -947,12 +1023,11 @@ fn the_selection_exported() {
     let marked = |p: &std::path::Path| std::fs::read(p).unwrap() == b"x";
     assert_eq!(std::fs::read(file(2)).unwrap(), whole);
     assert!(marked(&file(1)) && marked(&file(3)) && marked(&sheet) && marked(&d.join("tiff/other.tiff")));
-    // Two, from the bar over the light table.
+    // Two.
     h.state_mut().select_all();
     h.state_mut().click(1, crate::app::selection::Click::Toggle);
     h.run_steps(2);
-    h.get_by_label(&keys("Export the 2 selected frames (Ctrl+E)"));
-    h.get_by_label("Export selection").click();
+    h.get_by_label(&keys("Export the 2 selected frames (Ctrl+E)")).click();
     h.run_steps(1);
     done(&mut h);
     assert!(!marked(&file(1)) && !marked(&file(3)) && marked(&sheet));
@@ -1225,5 +1300,99 @@ fn removed_while_a_name_is_typed() {
         h.key_press(egui::Key::Escape);
         h.run_steps(3);
         h.state_mut().set(None, key, None);
+    }
+}
+
+/// Recipes and borders with long names: the panel keeps its width, a recipe
+/// its row; a DNG alone has none, and it is said.
+#[test]
+fn long_names_keep_the_export_tab() {
+    let d = synthetic_roll("long-names", 1);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1100.0, 900.0));
+    settle(&mut h);
+    h.get_by_label("Export").click();
+    h.run_steps(3);
+    let right = |h: &Harness<'_, App>| h.get(By::new().role(Role::Button).label("Export")).rect().left();
+    let before = right(&h);
+    let mut l = h.state().library.clone();
+    let long = |n: usize| format!("{n} a recipe for the prints on a heavy cotton paper, with a very long name");
+    l.recipes.list.extend((0..3).map(|n| plenka_roll::recipes::Recipe::new(&long(n), plenka_roll::settings::OutFormat::Jpeg)));
+    l.borders.list[0].name = "a border for the prints on a heavy cotton paper".into();
+    l.signatures.list = vec![plenka_roll::signatures::Signature::new("a signature for the prints on a heavy cotton paper")];
+    let (border, signature) = (l.borders.list[0].name.clone(), l.signatures.list[0].name.clone());
+    h.state_mut().library = l;
+    h.state_mut().set(None, "export", Some(toml::Value::Array((0..3).map(|n| toml::Value::String(long(n))).collect())));
+    h.state_mut().set(None, "border", Some(toml::Value::String(border)));
+    h.state_mut().set(None, "signature", Some(toml::Value::String(signature)));
+    h.state_mut().resolve();
+    h.run_steps(6);
+    assert_eq!(right(&h), before, "the panel is not wider");
+    let tops: Vec<f32> = (0..3).map(|n| h.get(By::new().role(Role::CheckBox).label(&long(n)).include_labels()).rect().top()).collect();
+    assert!(tops.windows(2).all(|t| (18.0..30.0).contains(&(t[1] - t[0]))), "{tops:?}");
+    h.state_mut().set(None, "border-on", Some(toml::Value::Array((0..2).map(|n| toml::Value::String(long(n))).collect())));
+    h.state_mut().resolve();
+    h.run_steps(6);
+    assert_eq!(right(&h), before, "nor for the files listed");
+    h.state_mut().set(None, "export", Some(toml::Value::Array(vec!["dng".into()])));
+    h.state_mut().resolve();
+    h.run_steps(3);
+    assert_eq!(h.query_all_by_label_contains("On no file: a DNG has none").count(), 2);
+}
+
+/// From its window, a border or a signature is made the roll's; removed, it
+/// is put back where it was, named by what named it.
+#[test]
+fn used_from_its_window_removed_and_put_back() {
+    use plenka_roll::signatures::Signature;
+    let d = synthetic_roll("put-back", 2);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1500.0, 1500.0));
+    settle(&mut h);
+    let mut all = h.state().library.signatures.clone();
+    all.list = vec![Signature::new("ab"), Signature::new("a")];
+    h.state_mut().signatures_changed(all);
+    h.state_mut().library.recipes.list[1].signature = Some("a".into());
+    let click = |h: &mut Harness<'_, App>, role: Role, label: &str| {
+        h.get(By::new().role(role).label(label).include_labels()).click();
+        h.run_steps(4);
+    };
+    for (key, name) in [("signature", "a"), ("border", "White line on black")] {
+        let a = h.state_mut();
+        let (open, shown) = if key == "border" { (&mut a.bordering.open, &mut a.bordering.shown) } else { (&mut a.signing.open, &mut a.signing.shown) };
+        (*open, *shown) = (true, 1);
+        h.run_steps(4);
+        let named = |h: &Harness<'_, App>| [None, Some(1), Some(2)].map(|n: Option<u32>| {
+            let s = &h.state().settings;
+            n.map_or(Some(&s.roll), |n| s.frames.get(&n)).and_then(|t| t.get(key)).and_then(|v| v.as_str()).map(String::from)
+        });
+        click(&mut h, Role::CheckBox, "Use for this roll");
+        let its = Some(name.to_string());
+        assert_eq!(named(&h), [its.clone(), None, None]);
+        click(&mut h, Role::CheckBox, "Use for this roll");
+        assert_eq!(named(&h), [None, None, None]);
+        click(&mut h, Role::CheckBox, "Use for this roll");
+        for n in [1, 2] {
+            h.state_mut().set(Some(n), key, Some(toml::Value::String(name.into())));
+        }
+        h.state_mut().resolve();
+        let library = h.state().library.clone();
+        click(&mut h, Role::Button, &format!("Remove {name}"));
+        assert_eq!(named(&h), [None, None, None]);
+        assert_ne!(h.state().library, library);
+        // Another one chosen meanwhile stays.
+        h.state_mut().set(Some(2), key, Some(toml::Value::String("none".into())));
+        click(&mut h, Role::Button, "Put back");
+        assert_eq!(h.state().library, library);
+        assert_eq!(named(&h), [its.clone(), its, Some("none".into())]);
+        assert!(h.query_by_label("Put back").is_none());
+        // Closed: it is gone for good.
+        click(&mut h, Role::Button, &format!("Remove {name}"));
+        h.key_press(egui::Key::Escape);
+        h.run_steps(3);
+        let a = h.state_mut();
+        if key == "border" { a.bordering.open = true } else { a.signing.open = true }
+        h.run_steps(3);
+        assert!(h.query_by_label("Put back").is_none());
+        h.key_press(egui::Key::Escape);
+        h.run_steps(3);
     }
 }

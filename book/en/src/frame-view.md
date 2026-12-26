@@ -39,7 +39,6 @@ In a column left of the picture, each with its key:
 | **Retouch** (<kbd>S</kbd>) | [cover dust, a hair or a scratch by hand](retouch.md) |
 | **Ring** (<kbd>G</kbd>) | the frame among variants of its [color](color.md#a-cast-the-ring) or its [tone](tone.md#by-eye-the-ring) |
 | **Compare** (<kbd>A</kbd>) | [before and after](#compare) |
-| **As exported** | when a file of the export has them: the [signature](exporting.md#signatures-and-watermarks) and the [border](exporting.md#borders) as the export will write them, and a list of the roll's recipes if they do not all give the same |
 
 What a tool needs (the crop's ratio, the masks, the strokes) takes the place of
 the settings in the side panel while it is in hand.

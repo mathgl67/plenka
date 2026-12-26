@@ -388,13 +388,13 @@ pub struct ConvertFiles {
 const FOR_OUTPUT: [&str; 6] = ["format", "resize", "extra", "output-depth", "color-space", "jpeg-quality"];
 
 /// Say which of `--signature` and `--border`, when `given`, does nothing:
-/// none of the recipes `chosen` takes it.
+/// none of the recipes `chosen` gives it.
 pub(crate) fn tell_unused(a: &ConvertArgs, given: impl Fn(&str) -> bool, chosen: &[&Recipe], r: &dyn Report) {
-    if given("signature") && a.signature.as_deref().is_some_and(|s| s != crate::signatures::NONE) && !chosen.iter().any(|c| c.signature.signs()) {
-        r.line("note: --signature signs nothing here: none of these recipes takes the signature (`signature = true` in recipes.toml)".into());
+    if given("signature") && a.signature.as_deref().is_some_and(|s| s != crate::signatures::NONE) && !chosen.iter().any(|c| c.takes(&a.signature_on)) {
+        r.line("note: --signature signs nothing here: no signature on a DNG, nor on a recipe that `signature-on` leaves out".into());
     }
-    if given("border") && a.border.as_ref().is_some_and(|b| *b != crate::borders::Choice::None) && !chosen.iter().any(|c| c.border) {
-        r.line("note: --border does nothing here: none of these recipes takes the border (`border = true` in recipes.toml)".into());
+    if given("border") && a.border.as_ref().is_some_and(|b| *b != crate::borders::Choice::None) && !chosen.iter().any(|c| c.takes(&a.border_on)) {
+        r.line("note: --border does nothing here: no border on a DNG, nor on a recipe that `border-on` leaves out".into());
     }
 }
 

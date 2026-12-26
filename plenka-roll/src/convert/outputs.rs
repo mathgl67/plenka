@@ -58,11 +58,14 @@ impl Output {
 /// The outputs of `scans` (each with its frame number) by the recipes of
 /// `library` the roll's settings `a` name, each
 /// into its folder of `base`, the files named by the recipe's name, else
-/// `--name`. Refused when two recipes would write one file. A recipe that
-/// takes the signature, the border, gives each frame those of the
-/// user's that its settings (`own`, by number), else the roll's, name.
+/// `--name`. Refused when two recipes would write one file. Each frame has
+/// the signature and the border that its settings (`own`, by number), else
+/// the roll's, name, on the recipes `signature-on` and `border-on` tell.
 pub fn recipe_outputs(scans: &[(u32, &Path)], base: &Path, a: &ConvertArgs, own: &BTreeMap<u32, ConvertArgs>, roll: &crate::roll::Roll, library: &Library) -> Result<Vec<Vec<Output>>> {
     let mut out: Vec<Vec<Output>> = vec![Vec::new(); scans.len()];
+    for (key, on) in [("signature-on", &a.signature_on), ("border-on", &a.border_on)] {
+        library.recipes.chosen(on).with_context(|| key)?;
+    }
     for recipe in library.recipes.chosen(&a.export)? {
         let template = recipe.file_name.as_deref().or(a.name.as_deref()).unwrap_or(files::NAME);
         let paths = positive_paths(scans, &base.join(&recipe.folder), template, recipe.format.ext(), roll).with_context(|| format!("recipe {}", recipe.name))?;

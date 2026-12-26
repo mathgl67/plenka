@@ -25,8 +25,6 @@ pub enum Icon {
     Retouch,
     Ring,
     Compare,
-    /// A picture in its border.
-    Framed,
     Sliders,
     Sun,
     Moon,
@@ -136,10 +134,6 @@ pub fn paint(p: &egui::Painter, icon: Icon, rect: Rect, color: Color32, ground: 
             p.rect_stroke(r, 1.0, s, StrokeKind::Middle);
             p.rect_filled(Rect::from_min_max(r.min, pos2(c.x, r.max.y)), 0.0, color);
             p.vline(c.x, c.y - 8.5..=c.y + 8.5, s);
-        }
-        Icon::Framed => {
-            p.rect_stroke(Rect::from_center_size(c, vec2(16.0, 14.0)), 1.0, s, StrokeKind::Middle);
-            p.rect_filled(Rect::from_center_size(c, vec2(8.5, 6.5)), 0.0, color);
         }
         Icon::Sliders => {
             for (y, x) in [(-4.0, 2.5), (0.0, -2.5), (4.0, 1.0)] {

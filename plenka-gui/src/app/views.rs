@@ -8,12 +8,14 @@ use crate::icons::{self, Icon};
 use crate::look::{self, over};
 use crate::i18n::tr;
 use crate::keymap::{hint, keys_of, Act};
+use super::export::Mark;
 use super::crop::Bend;
 use super::selection::Click;
 use super::{App, Target};
 use crate::rects::{canvas, zoom_label, Zoom};
 use crate::widgets::{segmented, Segment};
 use crate::work::{self, Item};
+use plenka_roll::recipes::Recipe;
 use eframe::egui;
 
 /// A frame rendered for the frame view, as textures: at full size, or
@@ -309,7 +311,7 @@ fn tag_colored(painter: &egui::Painter, at: egui::Pos2, align: egui::Align2, tex
 
 /// What the light table's menu does to a frame, or to those selected with
 /// it.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum FrameAction {
     TurnLeft,
     TurnRight,
@@ -317,6 +319,8 @@ enum FrameAction {
     Paste,
     Reset,
     SelectAll,
+    /// A signature or a border of its own; none: the roll's.
+    Give(Mark, Option<String>),
     Export,
     Delete,
 }
@@ -588,7 +592,6 @@ impl App {
             self.view.cropping = false;
             self.leave_tools();
         }
-        self.dress_button(ui, !scan && !ring && !self.view.cropping);
     }
 
     /// Over the corner of the picture's room, that its render is under way,
@@ -695,6 +698,7 @@ impl App {
         let mut visible = Vec::new();
         let reveal = std::mem::take(&mut self.reveal);
         let median = self.focus_median();
+        let by = self.recipe_shown().cloned();
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.spacing_mut().item_spacing = egui::vec2(gap, gap);
             ui.horizontal_wrapped(|ui| {
@@ -712,9 +716,9 @@ impl App {
                     if self.reach.or(self.selected) == Some(i) && reveal {
                         resp.scroll_to_me(None);
                     }
-                    let (click, action) = self.tile(ui, i, rect, resp.clone(), median);
+                    let (click, action) = self.tile(ui, i, rect, resp.clone(), (median, by.as_ref()));
                     clicked = clicked.or(click);
-                    menu = menu.or(action);
+                    menu = menu.take().or(action);
                     if resp.double_clicked() && ui.input(|i| i.modifiers.is_none()) {
                         zoom = true;
                     }
@@ -732,18 +736,21 @@ impl App {
     }
 
     /// Frame `i`'s tile in `rect` (light table or filmstrip), its response
-    /// `resp`: painted with its marks, its hover text and context menu.
+    /// `resp`: painted with its marks (`median`: the roll's focus) as recipe
+    /// `by` writes it, its hover text and context menu.
     /// The frame clicked, and the menu's action.
-    fn tile(&self, ui: &egui::Ui, i: usize, rect: egui::Rect, resp: egui::Response, median: Option<f32>) -> (Option<(usize, Click)>, Option<MenuChoice>) {
-        let f = &self.frames[i];
+    fn tile(&mut self, ui: &egui::Ui, i: usize, rect: egui::Rect, resp: egui::Response, (median, by): (Option<f32>, Option<&Recipe>)) -> (Option<(usize, Click)>, Option<MenuChoice>) {
         let selected = self.is_selected(i);
+        ui.painter().rect_filled(rect, look::CORNER, self.backdrop.cell(selected, resp.hovered()));
+        let at = self.paint_tile(ui, i, rect.shrink(TILE_MARGIN), by);
+        let f = &self.frames[i];
         // Named for screen readers (and the tests): its scan's file.
         let name = f.path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &name));
         let dusty = self.dusty(i);
         let focus = self.focus_of(i, median);
         let soft = focus.is_some_and(|f| f.1 < super::SOFT);
-        paint_frame(ui, rect, f, (selected, self.selected == Some(i), resp.hovered()), self.backdrop, !self.set_apart(i).is_empty(), dusty.is_some(), soft);
+        paint_frame(ui, rect, f, at, (selected, self.selected == Some(i)), self.backdrop, !self.set_apart(i).is_empty(), dusty.is_some(), soft);
         let mut hover = match dusty {
             Some(d) => tr!("{}\ndust: {}", f.path.display(), super::dust(d)),
             None => f.path.display().to_string(),
@@ -761,7 +768,8 @@ impl App {
         let mut menu = None;
         let state = MenuState { count: if selected { self.selection().len() } else { 1 }, busy: self.files_busy(), can_export: self.can_export() };
         resp.context_menu(|ui| {
-            if let Some(action) = frame_menu(ui, state) {
+            let marks = |ui: &mut egui::Ui| self.mark_menus(ui, i).map(|(m, v)| FrameAction::Give(m, v));
+            if let Some(action) = frame_menu(ui, state, marks) {
                 menu = Some((i, action));
             }
         });
@@ -789,6 +797,7 @@ impl App {
             FrameAction::Paste => ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste),
             FrameAction::Reset => self.reset_frames(&all),
             FrameAction::SelectAll => self.select_all(),
+            FrameAction::Give(mark, v) => self.give_frames(mark, &all, v.as_deref()),
             FrameAction::Export => self.ask_export_selection(ctx),
             FrameAction::Delete => self.delete = all,
         }
@@ -802,6 +811,7 @@ impl App {
         let reveal = std::mem::take(&mut self.reveal) || self.strip_shown != self.selected;
         self.strip_shown = self.selected;
         let median = self.focus_median();
+        let by = self.recipe_shown().cloned();
         let (mut clicked, mut menu, mut visible) = (None, None, Vec::new());
         ui.add_space(look::TIGHT);
         egui::ScrollArea::horizontal().id_salt("filmstrip").show(ui, |ui| {
@@ -815,9 +825,9 @@ impl App {
                     if self.selected == Some(i) && reveal {
                         resp.scroll_to_me(Some(egui::Align::Center));
                     }
-                    let (click, action) = self.tile(ui, i, rect, resp, median);
+                    let (click, action) = self.tile(ui, i, rect, resp, (median, by.as_ref()));
                     clicked = clicked.or(click);
-                    menu = menu.or(action);
+                    menu = menu.take().or(action);
                 }
             });
         });
@@ -1120,18 +1130,13 @@ fn scan_image(planes: &[Vec<f32>], w: usize, h: usize) -> egui::ColorImage {
     egui::ColorImage::from_rgb([w, h], &rgb)
 }
 
-/// Paint frame `f` of the light table in `rect`: its preview (a spinner
-/// while it comes), its number with a dot when it has settings of its own
+/// Paint over frame `f` of the light table in `rect`, its preview painted at
+/// `picture` (a spinner while it comes): its number with a dot when it has settings of its own
 /// (`own`) and its own rotation, the `dusty` and `soft` marks.
 #[allow(clippy::too_many_arguments)]
-fn paint_frame(ui: &egui::Ui, rect: egui::Rect, f: &super::Frame, (selected, active, hovered): (bool, bool, bool), backdrop: Backdrop, apart: bool, dusty: bool, soft: bool) {
+fn paint_frame(ui: &egui::Ui, rect: egui::Rect, f: &super::Frame, picture: Option<egui::Rect>, (selected, active): (bool, bool), backdrop: Backdrop, apart: bool, dusty: bool, soft: bool) {
     let painter = ui.painter().clone();
-    painter.rect_filled(rect, look::CORNER, backdrop.cell(selected, hovered));
-    if let Some(t) = &f.texture {
-        let room = rect.shrink(TILE_MARGIN);
-        let img = t.resolution_vec2() * (room.size() / t.resolution_vec2()).min_elem();
-        let at = egui::Rect::from_center_size(room.center(), img);
-        egui::Image::new(t).paint_at(ui, at);
+    if let Some(at) = picture {
         if f.shown == 0 {
             // On its own analysis until the roll's is ready.
             painter.rect_filled(at, 0.0, egui::Color32::from_black_alpha(90));
@@ -1176,8 +1181,9 @@ struct MenuState {
     can_export: bool,
 }
 
-/// A frame's context menu (light table, filmstrip): the action chosen.
-fn frame_menu(ui: &mut egui::Ui, MenuState { count, busy, can_export }: MenuState) -> Option<FrameAction> {
+/// A frame's context menu (light table, filmstrip), `marks` its signature's
+/// and its border's: the action chosen.
+fn frame_menu(ui: &mut egui::Ui, MenuState { count, busy, can_export }: MenuState, marks: impl FnOnce(&mut egui::Ui) -> Option<FrameAction>) -> Option<FrameAction> {
     if count > 1 {
         ui.weak(tr!("{} frames selected", count));
     }
@@ -1194,6 +1200,12 @@ fn frame_menu(ui: &mut egui::Ui, MenuState { count, busy, can_export }: MenuStat
             ui.close();
             return Some(action);
         }
+    }
+    ui.separator();
+    let given = marks(ui);
+    if given.is_some() {
+        ui.close();
+        return given;
     }
     ui.separator();
     let export = if count > 1 { tr!("Export {} frames", count) } else { tr!("Export this frame").to_string() };

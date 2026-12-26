@@ -6,7 +6,8 @@
 //! each change that does.
 
 use super::border::{self, shown_name, Dress};
-use super::library::{self, free_name, Asked, Card, Frame, Left, Typed};
+use super::export::Mark;
+use super::library::{self, free_name, Asked, Card, Frame, Gone, Left, Typed};
 use super::{notice, App};
 use crate::i18n::tr;
 use crate::look;
@@ -29,6 +30,8 @@ pub(super) struct Bordering {
     pub(super) error: Option<String>,
     /// A name being typed ([`library::typed`]).
     pub(super) typing: Option<(String, String)>,
+    /// The last one removed.
+    pub(super) gone: Option<Gone<Named>>,
 }
 
 /// What does not do in `all`, the first thing.
@@ -65,26 +68,31 @@ impl App {
     /// The borders' window, when open.
     pub(super) fn borders_window(&mut self, ctx: &egui::Context) {
         if !self.bordering.open {
+            self.bordering.gone = None;
             return;
         }
         let mut edited = self.library.borders.clone();
         let mut renamed = library::Names::new();
         let mut typing = self.bordering.typing.take();
         let mut left = false;
+        let (mut back, mut for_roll) = (false, None);
         let saved = match &self.bordering.path {
             Some(p) => tr!("Saved in {}", p.display()),
             None => tr!("Not saved: the borders' file did not read (see the report)").to_string(),
         };
-        let about = tr!("A border around the positives of the rolls and frames that name it (Export), by the recipes that take it; never on DNG.");
+        let about = tr!("A border around the positives of the rolls and frames that name it (Export); never on DNG.");
         let frame = Frame { id: "borders", title: tr!("Borders"), about: format!("{about}\n{saved}"), size: egui::vec2(1120.0, 640.0) };
         let closed = frame.show(ctx, |ui| {
-            let (list, rest) = library::columns(ui, ui.available_rect_before_wrap(), library::LIST);
+            let (mut list, rest) = library::columns(ui, ui.available_rect_before_wrap(), library::LIST);
+            if let Some(gone) = &self.bordering.gone {
+                back = library::gone(ui, &mut list, shown_name(&gone.thing.name));
+            }
             library::column(ui, "borders-list", list, |ui| {
                 let shown = self.bordering.shown;
                 let mut asked = None;
                 for (i, b) in edited.list.iter().enumerate() {
                     let picture = |p: &egui::Painter, room: egui::Rect| paint_card(p, room, &b.border);
-                    let card = Card { name: shown_name(&b.name), lines: Vec::new(), chosen: i == shown, kept: None };
+                    let card = Card { name: shown_name(&b.name), lines: self.roll_has(Mark::Border, &b.name).then(|| tr!("this roll's").to_string()).into_iter().collect(), chosen: i == shown, kept: None };
                     asked = library::card(ui, &card, Some(&picture)).map(|a| (i, a)).or(asked);
                 }
                 match asked {
@@ -98,7 +106,8 @@ impl App {
                     Some((i, Asked::Remove)) => {
                         let gone = edited.list.remove(i);
                         self.bordering.shown = if shown > i { shown - 1 } else { shown }.min(edited.list.len().saturating_sub(1));
-                        renamed.push((gone.name, None));
+                        renamed.push((gone.name.clone(), None));
+                        self.bordering.gone = Some(Gone { at: i, thing: gone, places: Vec::new(), recipes: Vec::new() });
                     }
                     None => {}
                 }
@@ -128,6 +137,7 @@ impl App {
                     notice::warning(ui, saved);
                 }
                 if let Some(b) = edited.list.get_mut(self.bordering.shown) {
+                    for_roll = self.for_roll(ui, Mark::Border, &b.name);
                     egui::Grid::new("border-fields").num_columns(2).min_col_width(92.0).show(ui, |ui| {
                         let label = ui.label(tr!("Name"));
                         let mut name = typing.as_ref().filter(|t| t.0 == b.name).map_or_else(|| shown_name(&b.name).to_string(), |t| t.1.clone());
@@ -168,7 +178,24 @@ impl App {
             self.borders_changed(edited);
         }
         for (from, to) in renamed {
-            self.name_changed("border", &from, to.as_deref());
+            let places = self.name_changed("border", &from, to.as_deref());
+            if let Some(gone) = self.bordering.gone.as_mut().filter(|g| to.is_none() && g.thing.name == from) {
+                gone.places = places;
+            }
+        }
+        if let Some(on) = for_roll
+            && let Some(name) = self.library.borders.list.get(self.bordering.shown).map(|b| b.name.clone())
+        {
+            self.give_mark(Mark::Border, &[None], on.then_some(name.as_str()));
+        }
+        if back && let Some(Gone { at, mut thing, places, .. }) = self.bordering.gone.take() {
+            let mut all = self.library.borders.clone();
+            thing.name = free_name(&thing.name, |n| taken(&all, n));
+            let (at, name) = (at.min(all.list.len()), thing.name.clone());
+            all.list.insert(at, thing);
+            self.bordering.shown = at;
+            self.borders_changed(all);
+            self.named_again("border", &places, &name);
         }
         if refused.is_some() {
             self.bordering.error = refused;

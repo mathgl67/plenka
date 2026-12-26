@@ -13,7 +13,7 @@ Cliquez sur **Exporter les positifs**, ou appuyez sur
 
 Si les dossiers contiennent déjà un export précédent, plenka demande avant
 de les vider : voir [L'onglet Export](export.md). Pour exporter quelques
-vues, sélectionnez-les et cliquez **Exporter la sélection** : voir
+vues, sélectionnez-les et choisissez **Sélection** dans l'onglet : voir
 [Quelques vues seulement](export.md#quelques-vues-seulement).
 
 ## En ligne de commande
@@ -50,7 +50,6 @@ avec sa signature et sa bordure.
 | **Compression** | sans perte (cochée par défaut) ou aucune, pour le TIFF et le DNG (voir [Compression](output-formats.md#compression)) |
 | **Proportions** | la largeur et la hauteur du fichier, `1:1`, `4:5`…, libres par défaut : l'image n'est jamais coupée, sa [bordure](#bordures) s'agrandit pour y arriver, ou du blanc est ajouté sans bordure (pas pour le DNG) |
 | **tournées comme l'image** | les proportions suivent l'image, 3:2 devenant 2:3 autour d'une image verticale ; décochée, prises telles quelles, pour un 4:5 vertical quelle que soit l'image |
-| **Avec la signature**, **Avec la bordure** | si ses fichiers prennent la [signature](#signatures-et-filigranes) et la [bordure](#bordures) du rouleau ; décochées par défaut (pas pour le DNG) |
 | **Noms de fichiers** | des noms à elle, comme le **Nom** du rouleau ; vide, ceux du rouleau |
 | **Exportée par défaut** | par les rouleaux qui n'en cochent aucune |
 
@@ -73,13 +72,14 @@ choisit la sienne, aucune par défaut.
 1. Dans l'onglet **Export**, **Modifier…** à côté de **Signature** ouvre leur
    fenêtre : on en **ajoute** une, et on la voit sur une vue pendant qu'on la
    règle ; glissez-l'y vers une des neuf places.
-2. Choisissez-la dans la liste **Signature** : c'est celle du rouleau.
-3. Sous la liste, cochez les recettes **sur** lesquelles elle va : le JPEG
-   pour le web par exemple, et pas les tirages. Ces cases sont celles des
-   recettes : elles valent pour tous les rouleaux qu'elles exportent.
-4. Dans la vue d'une image, le bouton **À l'export**, présent dès qu'un
-   fichier prend une signature ou une bordure, la montre sur la photographie
-   telle que l'export l'écrira.
+2. Cochez-y **Utiliser pour ce rouleau**, ou choisissez-la dans la liste
+   **Signature**.
+3. Elle va sur tous les fichiers du rouleau, sauf les DNG, et les vues sont
+   montrées avec elle, sur la table lumineuse et en grand, tant que l'onglet
+   **Export** est ouvert.
+4. Avec plusieurs recettes, **sur :** dit quels fichiers la prennent : le JPEG
+   pour le web par exemple, et pas les tirages. C'est un choix du rouleau : les
+   autres ne changent pas.
 
 | Réglage | |
 |---|---|
@@ -98,14 +98,15 @@ Un champ sans valeur disparaît avec ce qui le sépare du précédent :
 Une ligne dont tous les champs sont vides n'est pas écrite. La fenêtre dit,
 sous le texte, quels champs n'ont pas de valeur sur la vue montrée.
 
-Pour quelques vues, sélectionnez-les : l'onglet **Export** a alors une ligne
-pour elles, pour les signer d'une autre signature (un autre coin) ou pas du
-tout.
+Pour quelques vues, sélectionnez-les : **Signature**, au-dessus de la table
+lumineuse (l'onglet **Export** ouvert) ou dans leur menu, les signe d'une autre
+(un autre coin) ou pas du tout.
 
 Celle du rouleau est la clé `signature` de `plenka.toml`, celle d'une vue la
 même clé de ses `[frames.N]`. En ligne de commande, `--signature <nom>` prend
-la place de celle du rouleau, sur les recettes qui prennent la signature ou
-sur ce qu'écrit `-o`, et `--signature none` les laisse sans signature :
+la place de celle du rouleau, `--signature none` laisse les positifs sans
+signature, et `--signature-on <recette>` ne signe que les fichiers de cette
+recette (à répéter pour plusieurs ; la clé `signature-on`) :
 
 ```sh
 plenka convert 2026-014/ -o web/ --format jpeg --resize 2048 --signature petite
@@ -126,18 +127,19 @@ la sienne ; il n'y en a pas par défaut.
    négatif : contre l'image, sur le papier blanc. Les photographes le
    tiraient pour que la presse ne recadre pas leur choix ; **Passe-vue limé**
    a le bord irrégulier d'un passe-vue limé à la main.
-2. Sous la liste, cochez les recettes **sur** lesquelles elle va (pour tous
-   les rouleaux qu'elles exportent). S'il n'y en a aucune, l'onglet le dit.
-3. Dans la vue d'une image, le bouton **À l'export** la montre autour de la
-   photographie.
+2. Elle va sur tous les fichiers du rouleau, sauf les DNG, et les vues sont
+   montrées dedans tant que l'onglet est ouvert. Avec plusieurs recettes,
+   **sur :** dit quels fichiers la prennent.
 
-Pour quelques vues, sélectionnez-les : une autre bordure, ou aucune, dans la
-ligne qui leur vient.
+Pour quelques vues, sélectionnez-les : **Bordure**, au-dessus de la table
+lumineuse ou dans leur menu, leur en donne une autre, ou aucune.
 
 **Modifier…** ouvre la fenêtre des bordures, pour les changer ou faire les
 vôtres : la liste à gauche (**Ajouter** dessous, les icônes d'une bordure la
 dupliquent ou la retirent), la vue sélectionnée dans la bordure, et ses
-réglages. Une bordure renommée est suivie par le rouleau ouvert ; les autres
+réglages ; **Utiliser pour ce rouleau** la choisit. Une bordure supprimée peut
+être **remise** tant que la fenêtre est ouverte ; celle des signatures fait de
+même. Une bordure renommée est suivie par le rouleau ouvert ; les autres
 rouleaux qui la nomment le disent dans leur onglet **Export**.
 
 ![Les bordures](images/borders.webp)
@@ -166,7 +168,8 @@ ou par les clés ci-dessus ; un nombre seul est la largeur. Les bordures
 fournies par plenka y portent leur nom anglais, que donne `plenka borders` :
 
 ```sh
-plenka convert 2026-014/ --border "Black line on white"    # sur les recettes qui la prennent
+plenka convert 2026-014/ --border "Black line on white"    # sur tous sauf les DNG
+plenka convert 2026-014/ --border 5 --border-on jpeg          # sur le JPEG seul
 plenka convert 2026-014/ -o web/ --format jpeg --resize 1920 --border 5
 plenka convert 2026-014/ -o web/ --format jpeg --resize 1080 --border width=4,color=black,ratio=1:1
 ```
@@ -179,7 +182,7 @@ plutôt que sur la photographie : dans la fenêtre des signatures, **Posée** :
 ses côtés ou son milieu. Son texte peut venir des informations du rouleau,
 comme `{film} · {camera} · {year}`. Choisissez-la comme **Signature** du
 rouleau, avec une bordure large en bas (**Photo instantanée**,
-**Passe-partout**), et cochez les deux sur la même recette. Si la bordure est
+**Passe-partout**). Si la bordure est
 trop mince, elle est réduite pour y tenir ; sans bordure, elle va sur la
 photographie.
 

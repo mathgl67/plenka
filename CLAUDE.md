@@ -422,9 +422,9 @@ a library (the GUI is to use it too).
   the file's comments): the interface's alone; choosing one writes its
   points, never its name, to plenka.toml.
 - **`recipes.rs`:** the export recipes (`Recipe`: folder, format, size,
-  quality, bits, color space, own names, `ratio`; whether its files take the
-  roll's signature (`Signed`; `Named`: 0.4.0's recipes, theirs until the roll
-  names one) and border, neither by default), the user's, in
+  quality, bits, color space, own names, `ratio`: the output file only, never
+  what a roll chooses; `signature`: 0.4.0's recipes, theirs until the roll
+  names one), the user's, in
   `config_dir()/recipes.toml` (`toml_edit`, `save` written over the file
   there, `to_toml_over`, its comments kept; without it the built-in
   tiff/jpeg/dng, `default = ["tiff"]`). A roll names those it is
@@ -438,15 +438,16 @@ a library (the GUI is to use it too).
   `config_dir()/signatures.toml`): text (`expand`: `{field}`s of roll.toml,
   set with `ab_glyph` in the bundled Inter, `assets/fonts/`, OFL, or a font
   file) or PNG, lengths in % of the short edge. Named by the roll's
-  `signature` key, `--signature` or a frame's; laid over by the recipes that
-  take it (`Signatures::of_recipe`), or on what `-o` writes; `none`:
+  `signature` key, `--signature` or a frame's; laid over all the recipes'
+  files, or those of `signature-on` (`Recipe::takes`: never a DNG;
+  `Signatures::of_recipe`), or what `-o` writes; `none`:
   no signature. `in_border` (`place = "border"`): a caption in
   `Layout::band` (`in_band`, `sign_border`), else on the picture. Resolved into `Output::signature`, drawn by `write_outputs`
   after the reduction (`Signing`, its files read before the work), never on
   DNG nor the contact sheet.
 - **`borders.rs`:** the user's borders by name (`Borders`,
   `config_dir()/borders.toml`; without it `BUILT_IN`, named in English, which
-  the GUI's `shown_name` translates), as the signatures: the `border` key, a
+  the GUI's `shown_name` translates), as the signatures: the `border` key (`border-on`), a
   `Choice` (a name, or its values: what `is_values` reads is refused as a
   name), `Borders::of_recipe` (with the recipe's `ratio`, white without a
   border). None by default.
@@ -645,9 +646,11 @@ a library (the GUI is to use it too).
   slider double-clicked resets, `roll_mark` under a frame's rail; `default_mark`, `auto_box`; each
   number's step in `Kind::Number`, for the keys and the wheel,
   `wheel_over`; `stepped_keys` for Alt+Left, Right), `export.rs` (the Export tab:
-  names, a box per recipe, the `export` key, `mark_rows`: the roll's signature
-  and border (`Mark`), the recipes that take them (the recipes' own boxes), the
-  selected frames' own; the contact sheet, where the
+  names, `recipe_rows`: a box per recipe (the `export` key); `mark_rows`: the
+  roll's signature and border (`Mark`), the files that have them (`files_with`),
+  the frames that have their own, given by `mark_menus` (a frame's menu, the
+  selection's bar while the tab is open); a list is as wide as the panel lets it, else a long name
+  widens the panel for good; the contact sheet, where the
   files go, `export_button`, `ask_export`, always the whole
   roll; `ask_export_selection`: every frame given to `convert_roll`, those
   not selected without `outputs`, analysed but not rendered; no folder
@@ -656,15 +659,16 @@ a library (the GUI is to use it too).
   top of the side panel, the roll's mean when no frame is selected, F8
   hides it), `library.rs` (what the recipes', signatures' and borders' windows
   share: `Frame`, a modal of a fixed size, `card`, `columns`, `typed`: a name
-  taken once its field is left, dropped with a thing removed), `recipes.rs` (the recipes' window: added, duplicated, removed,
+  taken once its field is left, dropped with a thing removed; `Gone`: the last one removed, put back while the window is open), `recipes.rs` (the recipes' window: added, duplicated, removed,
   edited, saved to `App::recipes_path` on each change that does; the
   tests use the built-in recipes and save none), `borders.rs`
   (`Bordering`: the borders' window), `border.rs` (a border's rows, a recipe's
   ratio, the photograph beside them (`recipe_preview`, `dressed_preview`),
   and `Dress`, painted by the export's `Border::layout` around the frame
   view's picture, which `canvas` then fits as a whole; `keep_center`), `signature.rs`
-  (`Signing`: the signatures' window with its live preview; the frame
-  view's As exported button (`dress_button`), `paint_signature`, a layer by the export's code
+  (`Signing`: the signatures' window with its live preview; the frames
+  seen as `recipe_shown` writes them while the Export tab is open: `paint_tile`,
+  `border_shown`, `paint_signature`, a layer by the export's code
   over the render, drawn anew only when its key changes; `dressing_recipes`, those that give
   something, alike ones once; `name_changed`, the roll follows a new name;
   `Frame::light` for the automatic color),

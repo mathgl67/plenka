@@ -550,8 +550,8 @@ pub struct ConvertArgs {
     /// Put a border around the positives: one of `plenka borders`, 5 (% of
     /// the short edge), width=5,color=black,line=0.3…, or none
     ///
-    /// Put a border around the positives written by -o, or by the recipes
-    /// that take one: a name of the user's borders.toml, a width alone, or
+    /// Put a border around the positives, written by -o or by the
+    /// recipes (see --border-on): a name of the user's borders.toml, a width alone, or
     /// fields: width, bottom (added below), line (a thin line's thickness)
     /// and gap (between the picture and the line), in % of the picture's
     /// short edge; rough: how uneven the line's outer edge is, 0 to 100, as
@@ -562,6 +562,12 @@ pub struct ConvertArgs {
     /// DNG; none: no border
     #[arg(long, value_name = "NAME|BORDER|none", value_parser = crate::borders::Choice::parse, help_heading = "Output")]
     pub border: Option<crate::borders::Choice>,
+    /// Only on this recipe's files; repeat for several
+    ///
+    /// Put the roll's border on this recipe's files alone; repeat for
+    /// several. Without it, on those of every recipe but the DNG ones
+    #[arg(long, value_name = "RECIPE", hide_short_help = true, help_heading = "Output")]
+    pub border_on: Vec<String>,
     /// The positives' names, such as {number}-{frame}
     ///
     /// The positives' names, written to a folder: {number} (the roll's
@@ -580,10 +586,16 @@ pub struct ConvertArgs {
     /// Sign the positives (see `plenka signatures`), or none
     ///
     /// Lay this signature over the positives (one of the user's
-    /// signatures.toml), or none. With -o, they are signed by it; with
-    /// recipes, by those that take the signature. Never on DNG
+    /// signatures.toml), or none. Written by -o or by the recipes (see
+    /// --signature-on). Never on DNG
     #[arg(long, value_name = "NAME|none", help_heading = "Output")]
     pub signature: Option<String>,
+    /// Only on this recipe's files; repeat for several
+    ///
+    /// Lay the roll's signature over this recipe's files alone; repeat for
+    /// several. Without it, over those of every recipe but the DNG ones
+    #[arg(long, value_name = "RECIPE", hide_short_help = true, help_heading = "Output")]
+    pub signature_on: Vec<String>,
     /// JPEG quality (1-100)
     #[arg(long, hide_short_help = true, default_value_t = 92, value_parser = clap::value_parser!(u8).range(1..=100), help_heading = "Output")]
     pub jpeg_quality: u8,
