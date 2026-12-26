@@ -40,7 +40,8 @@ fn press(points: &mut Vec<(f32, f32)>, at: (f32, f32), grab: (f32, f32)) -> Opti
     if let Some((i, _)) = points.iter().enumerate().map(|(i, p)| (i, d(p))).filter(|(_, d)| *d <= 1.0).min_by(|a, b| a.1.total_cmp(&b.1)) {
         return Some(i);
     }
-    let i = points.iter().position(|p| p.0 > at.0)?;
+    // Pressed left of the graph (egui takes a press a few points outside).
+    let i = points.iter().position(|p| p.0 > at.0).filter(|&i| i > 0)?;
     let room = points[i].0 - points[i - 1].0 >= 2.0 * GAP && points.len() < MAX_POINTS;
     if !room {
         return None;
@@ -169,6 +170,8 @@ mod tests {
         assert_eq!(p, vec![(0.0, 0.0), (0.5, 0.7), (1.0, 1.0)]);
         // Near one, takes it.
         assert_eq!(press(&mut p, (0.51, 0.69), grab), Some(1));
+        // Outside the graph, on either side: nothing added.
+        assert_eq!((press(&mut p, (-0.01, 0.5), grab), press(&mut p, (1.01, 0.5), grab), p.len()), (None, None, 3));
         assert_eq!(p.len(), 3);
         // Moved past its neighbour: held before it; the ends move up and
         // down only.

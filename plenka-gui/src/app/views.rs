@@ -438,6 +438,7 @@ impl App {
     /// Escape or Enter in the frame view: what is in hand put down, else
     /// the tool left, else back to the light table.
     pub(super) fn step_back(&mut self) {
+        self.view.crop.drop_gesture();
         if self.view.picking().is_some() {
             self.view.tool = Tool::None;
         } else if self.view.crop.lines && (self.view.has(Tool::Crop) || self.view.look.scan) {
@@ -586,6 +587,7 @@ impl App {
         }
         if !self.view.has(Tool::Crop) && !scan {
             self.view.crop.put_lines_down();
+            self.view.crop.drop_gesture();
         } else {
             if self.pressed(&ctx, Act::Lines) {
                 self.take_lines(!self.view.crop.lines);

@@ -228,6 +228,7 @@ fn convert_ready<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measure
             check_base(frame, fa, r)?;
             let mut col = collector(&frame.planes, fa);
             col.add(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize);
+            col.set_colors(frame.colors);
             let an = col.analyze(&bw_params(fa), fa.base.as_ref().map(|b| &b.0[..]));
             report_analysis(&an, fa, r);
             let rotation = rotations(a, &[side_cues(frame, fa)], frames, i, r)[0];

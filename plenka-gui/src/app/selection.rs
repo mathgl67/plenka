@@ -106,6 +106,7 @@ impl App {
             self.view.before = None;
             self.view.zones.forget();
             self.view.retouch.forget();
+            self.view.crop.drop_gesture();
             self.view.look = super::views::Look { scan: self.view.look.scan, ..Default::default() };
         }
     }

@@ -411,6 +411,9 @@ impl App {
     /// Move setting `key` `steps` steps, for the target, and say so.
     pub(super) fn nudge(&mut self, key: &'static str, steps: f32) {
         let frame = self.selected.filter(|_| self.panel.target == Target::Frame);
+        if frame.is_some() && !plenka_roll::settings_file::PER_FRAME.contains(&key) {
+            return self.say(tr!("{}: the roll's setting, not a frame's", label_of(key)));
+        }
         let before = frame.and_then(|i| self.settings.frames.get(&self.frames[i].number)).cloned().unwrap_or_default();
         let Some(v) = self.step_setting(frame, key, steps) else { return };
         let changed = frame.map_or(Which::All, |i| self.spread(i, &before, Some(key)));

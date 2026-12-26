@@ -160,6 +160,13 @@ pub fn scan(s: &mut dyn Scanner, scanner: Option<&str>, req: &ScanRequest, outpu
     r.line(format!("Got {} x {} px in {:.1} s", image.width, image.height, start.elapsed().as_secs_f64()));
     write_scan(&image, &meta_of(scanner, req), c, output)?;
     r.line(format!("Saved {}", output.display()));
+    // The infrared pass of the scan replaced: `convert` would repair this
+    // one with its defects.
+    let old = ir_path(output);
+    if old.exists() {
+        std::fs::remove_file(&old).with_context(|| format!("remove {}, the infrared pass of the scan replaced", old.display()))?;
+        r.line(format!("Removed {}: the infrared pass of the scan replaced", old.display()));
+    }
     Ok(())
 }
 
@@ -453,6 +460,12 @@ impl Report for Behind {
     fn event(&self, _: Event<'_>) {}
 }
 
+/// What an earlier scan left where a frame is to be scanned as `path`: the
+/// scan, or its infrared pass alone, which would be taken for the new one's.
+pub fn earlier_file(path: &Path) -> Option<PathBuf> {
+    [path.to_path_buf(), ir_path(path)].into_iter().find(|p| p.exists())
+}
+
 /// Write a frame scanned at `area` to `path`, with its infrared pass, and
 /// measure its dust.
 fn finish_frame(img: Image, ir: Option<Image>, area: AreaMm, path: &Path, scanner: Option<&str>, conv: &ConvertArgs) -> Result<ScannedFrame> {
@@ -636,7 +649,7 @@ pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, given: &Layer, 
     let areas = preview.areas_mm();
     check_areas(s, a, &areas)?;
     // A scan is never overwritten: a second batch must say where it goes.
-    if let Some(p) = (0..areas.len() as u32).map(|i| frame_path(first + i)).find(|p| p.exists()) {
+    if let Some(p) = (0..areas.len() as u32).find_map(|i| earlier_file(&frame_path(first + i))) {
         bail!("{} already exists: for the next batch of the roll use --first next (or a number), or remove the old scans", p.display());
     }
     if conv.film == RollFilm::Slide {

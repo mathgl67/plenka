@@ -207,10 +207,13 @@ impl App {
         // Another for what comes next: a frame scanned after is measured.
         self.work.measure_cancel = Arc::new(AtomicBool::new(false));
         self.work.measure_round += 1;
-        (self.work.remeasure, self.work.recrop) = (None, false);
+        // Those waiting for the pointer's release are out of date too.
+        let waiting = self.work.remeasure.take();
+        self.work.recrop = false;
         let mut left = 0;
-        for f in &mut self.frames {
-            if (f.measured.is_none() && f.error.is_none() && !f.stopped) || f.remeasuring {
+        for (i, f) in self.frames.iter_mut().enumerate() {
+            let waited = f.error.is_none() && !f.stopped && waiting.as_ref().is_some_and(|w| w.has(i));
+            if waited || (f.measured.is_none() && f.error.is_none() && !f.stopped) || f.remeasuring {
                 (f.stopped, f.remeasuring) = (true, false);
                 left += 1;
             }
@@ -269,10 +272,15 @@ impl App {
 
     pub(super) fn receive(&mut self, ctx: &egui::Context) {
         let mut scanned = Vec::new();
+        let mut failed = None;
         while let Ok(m) = self.work.rx.try_recv() {
+            let fails = matches!(&m, Msg::ScanDone(Err(e)) | Msg::HolderPreview(Err(e)) | Msg::Ejected(Err(e)) if *e != plenka_roll::progress::Cancelled.to_string());
             let m = match self.scan.receive(m, ctx) {
                 Ok(done) => {
                     scanned.extend(done);
+                    if fails {
+                        failed = self.scan.status.clone().and_then(Result::err);
+                    }
                     continue;
                 }
                 Err(m) => m,
@@ -321,6 +329,11 @@ impl App {
         }
         for s in scanned {
             self.scanned(ctx, s);
+        }
+        // The Scan screen shows it; the light table, where the batch's first
+        // frame leads, would not: the batch would look complete.
+        if let Some(e) = failed {
+            if self.screen == Screen::Scan { self.log.push(format!("scan: {e}")) } else { self.fail(format!("scan: {e}")) }
         }
         self.upload(ctx);
         if self.log.len() > 500 {

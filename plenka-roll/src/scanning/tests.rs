@@ -513,6 +513,31 @@ fn detection_on_the_sample_rolls_is_unchanged() {
     eprintln!("{checked} of {} sample previews checked", ROLLS.len());
 }
 
+/// The end of a roll on a real preview: the film cut after its first frames,
+/// the rest of the window open glass (skipped without the samples).
+#[test]
+fn a_short_strip_of_a_sample_is_found() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../captures/film/2026-12-13_bw-135-half-frame/roll1-preview.tiff");
+    if !path.exists() {
+        return eprintln!("skipped (no sample)");
+    }
+    let detect = scan_frames_args(&["--film", "bw"]).detect;
+    let whole = crate::tiff::read(&path).unwrap();
+    let mm = |v: f64| (v / 25.4 * whole.resolution as f64) as usize;
+    let mut cut = whole.clone();
+    let row = cut.data.len() / cut.height as usize;
+    let px = row / cut.width as usize;
+    for y in mm(19.1 + 76.0)..mm(19.1 + 226.3) {
+        let line = &mut cut.data[y * row + mm(2.0) * px..y * row + mm(29.2) * px];
+        line.as_chunks_mut::<2>().0.iter_mut().for_each(|v| v.copy_from_slice(&64500u16.to_le_bytes()));
+    }
+    let (all, some) = (frames_in(&whole, &detect).frames, frames_in(&cut, &detect).frames);
+    assert_eq!(some.len(), 4, "{some:?}");
+    for (a, b) in some.iter().zip(&all).take(3) {
+        assert!(a.y.abs_diff(b.y) <= 2 && a.height.abs_diff(b.height) <= 2, "{a:?}, {b:?}");
+    }
+}
+
 #[test]
 fn scans_refused_before_the_scanner_is_opened() {
     let err = |r: Result<()>| r.unwrap_err().to_string();
@@ -633,6 +658,23 @@ impl Scanner for Second {
     fn scan_ice(&mut self, _: &ScanRequest, _: ColorFormat, _: bool, _: plenka_drivers::esci::job::Progress<'_>) -> plenka_drivers::Result<Option<(Image, Image)>> {
         unreachable!()
     }
+}
+
+/// A scan without infrared written over one that had it: the old pass goes,
+/// not taken for the new scan's; one left alone holds a frame's place.
+#[test]
+fn an_old_infrared_pass_is_not_the_new_scan_s() {
+    let d = tmp_dir("old-ir");
+    let out = d.join("01.tiff");
+    std::fs::write(ir_path(&out), "old").unwrap();
+    assert_eq!(earlier_file(&out), Some(ir_path(&out)));
+    let a = scan_frames_args(&["--film", "color", "-r", "100"]);
+    let req = frame_request(&a, (10.0, 10.0, 20.0, 20.0));
+    let rec = crate::progress::tests::Recorder::default();
+    scan(&mut Second { fails: false, scans: 0 }, None, &req, &out, Default::default(), &rec).unwrap();
+    assert!(out.exists() && !ir_path(&out).exists());
+    assert!(rec.lines.take().iter().any(|l| l.starts_with("Removed ")));
+    assert_eq!((earlier_file(&out), earlier_file(&d.join("02.tiff"))), (Some(out), None));
 }
 
 /// Each frame told once, in order, its dust under its own name.

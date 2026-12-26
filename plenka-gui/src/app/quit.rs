@@ -2,12 +2,14 @@
 // Copyright (C) 2026 mathgl67
 
 //! The window closed while a scan or an export is under way: asked first,
-//! then the work stopped and waited for.
+//! then the work stopped and waited for. Closed, or another roll opened, with
+//! changes that cannot be saved: asked too.
 
 use crate::look;
 use super::App;
 use crate::i18n::tr;
 use eframe::egui;
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
 /// Closing the window.
@@ -21,6 +23,15 @@ pub(super) enum Quit {
     Stopping,
     /// The window closes, whatever is under way.
     Now,
+}
+
+/// What would lose changes that could not be saved: held, and asked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Leaving {
+    /// Another roll opened, this folder's.
+    Open(PathBuf),
+    /// The window closed.
+    Quit,
 }
 
 impl App {
@@ -38,13 +49,16 @@ impl App {
             if self.quit == Quit::No {
                 self.quit = Quit::Asked;
             }
+        } else if ctx.input(|i| i.viewport().close_requested()) && self.quit != Quit::Now && self.save_fails() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.leaving = Some(Leaving::Quit);
         }
         if !matches!(self.quit, Quit::Asked | Quit::Stopping) {
             return;
         }
         // Done meanwhile: nothing holds the window any more.
         if !work {
-            self.close(ctx);
+            self.close_saved(ctx);
             return;
         }
         let stopping = self.quit == Quit::Stopping;
@@ -58,7 +72,7 @@ impl App {
                     ui.spinner();
                     ui.label(tr!("stopping"));
                     if ui.button(tr!("Quit now")).on_hover_text(tr!("Without waiting for the work to stop")).clicked() {
-                        self.close(ctx);
+                        self.close_saved(ctx);
                     }
                 } else if ui.button(tr!("Stop and quit")).clicked() {
                     self.quit = Quit::Stopping;
@@ -74,6 +88,41 @@ impl App {
         });
         if !stopping && self.quit == Quit::Asked && modal.should_close() {
             self.quit = Quit::No;
+        }
+    }
+
+    /// Asks before changes that cannot be saved are lost.
+    pub(super) fn leaving_window(&mut self, ctx: &egui::Context) {
+        let Some(leaving) = self.leaving.clone() else { return };
+        let (mut again, mut discard, mut stay) = (false, false, false);
+        let modal = egui::Modal::new(egui::Id::unique("leaving")).show(ctx, |ui| {
+            ui.set_max_width(420.0);
+            ui.heading(tr!("Changes not saved"));
+            ui.label(tr!("The roll's settings or information could not be written in its folder. If you go on, the changes since the last save are lost."));
+            ui.add_space(look::GAP);
+            ui.horizontal(|ui| {
+                again = ui.button(tr!("Save again")).clicked();
+                discard = ui.button(tr!("Discard the changes")).clicked();
+                stay = ui.button(tr!("Cancel")).clicked();
+            });
+        });
+        if discard || (again && !self.save_fails()) {
+            self.leaving = None;
+            match leaving {
+                Leaving::Open(dir) => self.open_now(ctx, &dir),
+                Leaving::Quit => self.close(ctx),
+            }
+        } else if stay || (!again && modal.should_close()) {
+            self.leaving = None;
+        }
+    }
+
+    /// Close the window, asking first if changes cannot be saved.
+    fn close_saved(&mut self, ctx: &egui::Context) {
+        if self.save_fails() {
+            (self.quit, self.leaving) = (Quit::No, Some(Leaving::Quit));
+        } else {
+            self.close(ctx);
         }
     }
 

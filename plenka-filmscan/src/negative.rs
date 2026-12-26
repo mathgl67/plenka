@@ -23,6 +23,7 @@
 //! the frame, so the film border left by the scan margin does not count.
 
 use rayon::prelude::*;
+use crate::color::Matrix;
 use crate::filter::percentile;
 
 #[derive(Debug, Clone)]
@@ -57,11 +58,15 @@ pub struct BwParams {
     /// (`white_clip`). With the automatic exposure, it makes the exposure 0:
     /// the point chosen is white.
     pub white_point: Option<Vec<f32>>,
+    /// Slides, 0..1: how much the scanner's colors are corrected when they
+    /// are rendered ([`Collector::set_colors`]): the automatic exposure is
+    /// that of the corrected ones.
+    pub slide_color: f32,
 }
 
 impl Default for BwParams {
     fn default() -> Self {
-        BwParams { base: None, black_clip: 0.001, white_clip: 0.001, film_gamma: 0.6, inset: 0.04, tone: Tone::default(), neutral_mids: 1.0, positive: false, restore: 0.0, black_point: None, white_point: None }
+        BwParams { base: None, black_clip: 0.001, white_clip: 0.001, film_gamma: 0.6, inset: 0.04, tone: Tone::default(), neutral_mids: 1.0, positive: false, restore: 0.0, black_point: None, white_point: None, slide_color: 0.0 }
     }
 }
 
@@ -304,6 +309,8 @@ pub struct Collector {
     samples: Vec<Vec<f32>>,
     /// Per frame: its samples' indices.
     ranges: Vec<std::ops::Range<usize>>,
+    /// Per frame: the matrix of its scanner's colors, for slides.
+    colors: Vec<Option<Matrix>>,
 }
 
 impl Collector {
@@ -313,7 +320,7 @@ impl Collector {
         let channels = black.len();
         assert!(channels > 0, "a collector needs at least one channel");
         let inset = inset.clamp(0.0, 0.45);
-        Collector { channels, black: black.to_vec(), inset, bases: Vec::new(), samples: vec![Vec::new(); channels], ranges: Vec::new() }
+        Collector { channels, black: black.to_vec(), inset, bases: Vec::new(), samples: vec![Vec::new(); channels], ranges: Vec::new(), colors: Vec::new() }
     }
 
     pub fn channels(&self) -> usize {
@@ -333,6 +340,7 @@ impl Collector {
         let first = self.samples[0].len();
         let bases: Vec<f32> = planes.iter().enumerate().map(|(c, plane)| base_of(plane, |v| unblack(v, self.black[c]))).collect();
         self.bases.push(bases);
+        self.colors.push(None);
         let (dx, dy) = ((w as f64 * self.inset) as usize, (h as f64 * self.inset) as usize);
         let inner = (w - 2 * dx) * (h - 2 * dy);
         let step = ((inner as f64 / SAMPLES_PER_FRAME as f64).sqrt().ceil() as usize).max(1);
@@ -357,6 +365,36 @@ impl Collector {
             mine.extend_from_slice(theirs);
         }
         self.ranges.extend(other.ranges.iter().map(|r| r.start + shift..r.end + shift));
+        self.colors.extend_from_slice(&other.colors);
+    }
+
+    /// The matrix the last frame added is rendered through, if it is a slide
+    /// ([`crate::color::slide_matrix`]).
+    pub fn set_colors(&mut self, colors: Option<Matrix>) {
+        if let Some(last) = self.colors.last_mut() {
+            *last = colors;
+        }
+    }
+
+    /// The linear luminances slides are rendered with, before the exposure,
+    /// over `frames`: `scene` gives a channel's light from its transmission,
+    /// then the scanner's colors are corrected as `p` asks.
+    fn slide_luminances(&self, p: &BwParams, frames: std::ops::Range<usize>, scene: impl Fn(usize, f32) -> f32 + Sync) -> Vec<f32> {
+        let ch = self.channels;
+        let mut out = Vec::new();
+        for f in frames {
+            let light = |c: usize, i: usize| scene(c, self.samples[c][i]);
+            // The luminance of the corrected color: the matrix's rows weighed.
+            let weights = self.colors[f].filter(|_| ch == 3 && p.slide_color > 0.0).map(|m| {
+                let m = crate::color::partial(&m, p.slide_color, [1.0; 3]);
+                [0, 1, 2].map(|j| luminance(|i| m[i][j], 3))
+            });
+            out.par_extend(self.ranges[f].clone().into_par_iter().map(|i| match weights {
+                Some(w) => (w[0] * light(0, i) + w[1] * light(1, i) + w[2] * light(2, i)).max(0.0),
+                None => luminance(|c| light(c, i), ch),
+            }));
+        }
+        out
     }
 
     /// The analysis of everything added. `bases`: film base per channel to
@@ -381,9 +419,9 @@ impl Collector {
                 let reference = widest(&self.percentiles(all.clone(), 1, |t, _| light_density(t)));
                 let pct = self.percentiles(all.clone(), reference, |t, _| light_density(t));
                 (a.curves, a.saturation) = (Some(fade_curves(&pct, reference, restore)), restore * RESTORE_SATURATION * fading(&pct));
-                a.exposure = slide_stops(&p.tone, &a.slide_luminances(&self.samples, all));
+                a.exposure = slide_stops(&p.tone, &self.slide_luminances(p, 0..self.frames(), |c, t| a.slide_scene(c, t)));
             } else {
-                a.exposure = slide_stops(&p.tone, &self.luminances(all));
+                a.exposure = slide_stops(&p.tone, &self.slide_luminances(p, 0..self.frames(), |_, t| t));
             }
             return a;
         }
@@ -437,11 +475,6 @@ impl Collector {
         let mut a = Analysis { bases, ends, gammas, mid_gammas, neutral_share, exposure: 0.0, positive: false, curves, saturation };
         a.exposure = if hand_white(p) { 0.0 } else { exposure_stops(&p.tone, &a.luminance(&dens)) };
         a
-    }
-
-    /// The samples' linear luminances.
-    fn luminances(&self, range: std::ops::Range<usize>) -> Vec<f32> {
-        range.into_par_iter().map(|i| luminance(|c| self.samples[c][i], self.channels)).collect()
     }
 
     /// Per channel, the [`RESTORE_KNOTS`] percentiles of the densities
@@ -531,16 +564,17 @@ impl Collector {
                     let r = p.restore.clamp(0.0, 1.0);
                     self.ranges
                         .iter()
-                        .map(|range| {
+                        .enumerate()
+                        .map(|(f, range)| {
                             let own = self.percentiles(range.clone(), reference, |t, _| light_density(t));
                             let mixed: Vec<Vec<f32>> = own.iter().zip(&whole).map(|(o, w)| o.iter().zip(w).map(|(o, w)| RESTORE_OWN * o + (1.0 - RESTORE_OWN) * w).collect()).collect();
                             let mut a = Analysis { curves: Some(fade_curves(&mixed, reference, r)), saturation: r * RESTORE_SATURATION * fading(&mixed), ..roll.clone() };
-                            a.exposure = slide_stops(&p.tone, &a.slide_luminances(&self.samples, range.clone()));
+                            a.exposure = slide_stops(&p.tone, &self.slide_luminances(p, f..f + 1, |c, t| a.slide_scene(c, t)));
                             a
                         })
                         .collect()
                 }
-                None => self.ranges.iter().map(|r| Analysis { exposure: slide_stops(&p.tone, &self.luminances(r.clone())), ..roll.clone() }).collect(),
+                None => (0..self.frames()).map(|f| Analysis { exposure: slide_stops(&p.tone, &self.slide_luminances(p, f..f + 1, |_, t| t)), ..roll.clone() }).collect(),
             };
             let typical = median(frames.iter().map(|a| a.exposure).collect());
             return frames.into_iter().map(|a| Analysis { exposure: shift(a.exposure, typical), ..a }).collect();
@@ -846,12 +880,6 @@ impl Analysis {
     pub fn density_of(&self, c: usize, v: f32, black: f32) -> f32 {
         let t = unblack(v, black);
         if self.positive { self.curved(c, light_density(t)) } else { self.curved(c, density(t, self.bases[c])) }
-    }
-
-    /// Restored slides: the linear luminances of `samples` in `range`.
-    fn slide_luminances(&self, samples: &[Vec<f32>], range: std::ops::Range<usize>) -> Vec<f32> {
-        let ch = samples.len();
-        range.into_par_iter().map(|i| luminance(|c| self.slide_scene(c, samples[c][i]), ch)).collect()
     }
 
     /// Restored slide: the scene's light of transmission `t` of channel `c`.

@@ -33,6 +33,7 @@ pub fn bw_params(a: &ConvertArgs) -> plenka_filmscan::negative::BwParams {
         black_point: a.black_point.0.clone(),
         white_point: a.white_point.0.clone(),
         positive: a.film == RollFilm::Slide,
+        slide_color: a.slide_color,
         tone: plenka_filmscan::negative::Tone { exposure: a.exposure.0, shoulder: a.shoulder, balance: a.balance.unwrap_or([0.0; 3]), ..Default::default() },
         ..Default::default()
     }

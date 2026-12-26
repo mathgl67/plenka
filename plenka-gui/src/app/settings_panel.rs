@@ -716,6 +716,9 @@ impl App {
     /// roll or frame `i` (which then has it as its own). Gives the new
     /// value, if it changed.
     pub(super) fn step_setting(&mut self, frame: Option<usize>, key: &str, steps: f32) -> Option<f32> {
+        if frame.is_some() && !PER_FRAME.contains(&key) {
+            return None;
+        }
         let (v, range, step) = self.number(frame, key)?;
         let new = round((v + steps * step).clamp(*range.start(), *range.end())) as f32;
         let own = frame.is_none_or(|i| self.settings.frames.get(&self.frames[i].number).is_some_and(|t| t.contains_key(key)));

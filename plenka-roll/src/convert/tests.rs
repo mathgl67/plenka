@@ -589,6 +589,33 @@ fn a_slide_has_its_scanner_colors_corrected() {
     // Not known: as it was, and said.
     let v600 = done(&other, &of(slide, &["--slide-color", "1"]));
     assert!(v600.0 == off.0 && v600.2);
+    // The automatic exposure is that of the corrected colors, for the roll,
+    // each frame (`--adapt`), one alone and restored ones; it follows the
+    // strength in a cache.
+    let red = image16(w, h, 3, |_, _, c| [0.8, 0.35, 0.2][c]);
+    let frame = |name: &str, scanner: &str| {
+        let path = d.join(name);
+        let meta = tiff::ScanMeta { scanner: Some(scanner.into()), ..Default::default() };
+        tiff::write_scan(std::fs::File::create(&path).unwrap(), &red, &meta, Default::default()).unwrap();
+        RollFrame { input: path, ir: None, outputs: Vec::new(), mask: None, args: None }
+    };
+    let roll = [frame("r1.tiff", "Epson Perfection V700 Photo / V750 Pro"), frame("r2.tiff", "Epson Perfection V700 Photo / V750 Pro")];
+    let auto = |flags: &[&str]| ConvertArgs { film: slide, ..args(&[&["--deskew", "none", "--rotate", "0"], flags].concat()) };
+    let measured: Vec<Measured> = roll.iter().map(|f| measure_frame(f, &auto(&[]), &Stderr).unwrap()).collect();
+    let cache = AnalysisCache::default();
+    let stops = |flags: &[&str]| {
+        let r = analyse_roll_cached(&roll, &measured, &auto(flags), &cache, &Stderr).unwrap();
+        (r.analysis.exposure, r.of_frame(1).exposure)
+    };
+    // As measured, and corrected: 1.33 x 0.8 - 0.40 x 0.35 + 0.07 x 0.2…
+    let (plain, corrected) = (0.2126 * 0.8 + 0.7152 * 0.35 + 0.0722 * 0.2, 0.2126 * 0.938 + 0.7152 * 0.389 + 0.0722 * 0.155);
+    let by = -(corrected / plain as f32).log2();
+    for flags in [&[][..], &["--adapt", "1"], &["--per-frame"]] {
+        let (was, now) = (stops(&[flags, &["--slide-color", "0"]].concat()), stops(&[flags, &["--slide-color", "1"]].concat()));
+        assert!((now.0 - was.0 - by).abs() < 0.01 && (now.1 - was.1 - by).abs() < 0.01, "{flags:?}: {was:?}, {now:?}, {by}");
+    }
+    let (was, now) = (stops(&["--restore", "1", "--slide-color", "0"]), stops(&["--restore", "1", "--slide-color", "1"]));
+    assert!(was != now, "restored: {was:?}");
     assert!(done(&known, &of(negative, &["--slide-color", "1"])).0 == done(&known, &of(negative, &[])).0);
 }
 

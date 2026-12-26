@@ -419,6 +419,14 @@ fn runs(flags: &[bool], bridge: usize) -> Vec<(usize, usize)> {
     out
 }
 
+/// The shortest run of rows taken for a frame, pixels.
+fn min_frame(img: &Gray, opt: &Options) -> usize {
+    match opt.frame_size {
+        Some(f) if !f.sheet => img.px(0.6 * f.along_mm),
+        _ => img.px(opt.min_frame_mm),
+    }
+}
+
 fn find_strips(img: &Gray, opt: &Options) -> Vec<Rect> {
     let lit_cols: Vec<bool> = (0..img.width)
         .map(|x| {
@@ -446,7 +454,18 @@ fn find_strips(img: &Gray, opt: &Options) -> Vec<Rect> {
             let n = (r.1 - r.0) * (c1 - c0);
             let open = (r.0..r.1).flat_map(|y| (c0..c1).map(move |x| (x, y))).filter(|&(x, y)| img.at(x, y) >= opt.open).count();
             if open * 10 > n * 6 {
-                return None;
+                // Or a holder's window with a short piece of film in it: it
+                // has a frame's length of rows that are film.
+                let film: Vec<bool> = (r.0..r.1)
+                    .map(|y| {
+                        let film = (c0..c1).filter(|&x| (opt.opaque..opt.open).contains(&img.at(x, y))).count();
+                        film * 2 > c1 - c0
+                    })
+                    .collect();
+                let longest = runs(&film, bridge).into_iter().map(|(a, b)| b - a).max().unwrap_or(0);
+                if longest < min_frame(img, opt) {
+                    return None;
+                }
             }
             Some(Rect { x: x0, y: r.0, width: x1 - x0, height: r.1 - r.0 })
         })
@@ -481,10 +500,7 @@ fn find_frames(img: &Gray, s: Rect, opt: &Options) -> (Vec<(Rect, Fit)>, f32) {
     // `--crop auto` finds the picture inside.
     let sheet = opt.frame_size.is_some_and(|f| f.sheet);
     let film_px = |v: f32| v > opt.opaque && v < opt.open;
-    let min_frame = match opt.frame_size {
-        Some(f) if !f.sheet => img.px(0.6 * f.along_mm),
-        _ => img.px(opt.min_frame_mm),
-    };
+    let min_frame = min_frame(img, opt);
     let mut rebate = false;
     let found: Vec<(usize, usize, Fit)> = if sheet {
         let film: Vec<bool> = (s.y..s.y + s.height).map(|y| (c0..c1).filter(|&x| film_px(img.at(x, y))).count() * 2 > c1 - c0).collect();
@@ -820,6 +836,32 @@ mod tests {
             let det = detect(&img, &Options { margin_mm: 0.0, ..Default::default() });
             assert_eq!(det.strips.len(), 1);
             assert_eq!(det.frames.len(), 2);
+        }
+    }
+
+    /// The end of a roll: one or two frames on a short piece of film, the
+    /// rest of the holder's window open glass; negatives and slides, the
+    /// format known or not.
+    #[test]
+    fn a_short_piece_of_film_in_a_window() {
+        for (clipped, film, size, count) in [true, false].into_iter().flat_map(|c| {
+            [Film::Negative, Film::Positive].into_iter().flat_map(move |f| [None, Some("135")].into_iter().flat_map(move |s| [1, 2].map(|n| (c, f, s, n))))
+        }) {
+            // A window 24 mm wide and 230 mm long, 35 mm frames 38 mm apart.
+            let (w, h) = (300, 970);
+            let mut data = vec![0.002f32; w * h];
+            let end = 40 + count * 150;
+            let edge = if film == Film::Negative { 0.8 } else { 0.003 };
+            for y in 30..935 {
+                for x in 100..196 {
+                    let picture = (40..end).contains(&y) && (y - 40) % 150 < 142;
+                    data[y * w + x] = if picture { 0.15 + 0.4 * ((x * 7 + y * 13) % 17) as f32 / 17.0 } else if y < end + 10 { edge } else { glass(clipped, x, y) };
+                }
+            }
+            let img = Gray { width: w, height: h, dpi: 100.0, data };
+            let det = detect(&img, &Options { film, margin_mm: 0.0, frame_size: size.map(|s| FrameSize::parse(s).unwrap()), ..Default::default() });
+            let rows: Vec<(usize, usize)> = det.frames.iter().map(|f| (f.y, f.height)).collect();
+            assert_eq!(rows, [(40, 142), (190, 142)][..count], "{film:?}, {size:?}, clipped {clipped}");
         }
     }
 
