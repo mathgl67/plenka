@@ -79,6 +79,10 @@ repository's `CLAUDE.md`.
     `Analysis::density_of` gives the GUI's pipette the density of a pixel;
     `gray_balance`, the balance that makes a color gray (its scene values by
     `scene_of`, through the slides' matrix: `Proxy::scene_of`).
+  - `Tone::shadows`, `highlights` (`--balance-shadows`, `--balance-highlights`):
+    `tint`, a curve per channel on its own value (`toned_fn`), in every render,
+    DNG included; bounded by `MOST_TINT` so that it keeps growing; at 0, nothing
+    is worked out.
   - Slides (`BwParams::positive`, from `ConvertArgs::film`, key `film` of
     plenka.toml): no inversion, only a roll exposure (`slide_stops`);
     `SLIDE_DEFAULTS` (settings_file.rs) replace some defaults; crop and

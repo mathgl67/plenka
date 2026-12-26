@@ -284,9 +284,13 @@ fn every_kind_of_control_and_the_export_choices() {
     h.run_steps(2);
     assert_eq!(roll(&h, "black"), Some("\"0.1,0.1,0.1\"".into()));
     // The balance's three sliders.
-    h.get(By::new().role(Role::Slider).label("R")).set_value_accesskit(0.5);
+    h.get(By::new().role(Role::Slider).label("Balance R")).set_value_accesskit(0.5);
     h.run_steps(2);
     assert_eq!(roll(&h, "balance"), Some("\"0.5,0,0\"".into()));
+    // Those of the shadows, on their own.
+    h.get(By::new().role(Role::Slider).label("Shadows G")).set_value_accesskit(-0.2);
+    h.run_steps(2);
+    assert_eq!((roll(&h, "balance-shadows"), roll(&h, "balance-highlights")), (Some("\"0,-0.2,0\"".into()), None));
     settle(&mut h);
 
     // The export panel.
@@ -341,7 +345,7 @@ fn every_kind_of_control_and_the_export_choices() {
     h.get_by_label("Frame 2").click();
     h.run_steps(2);
     // Advanced stays open, as the roll's was.
-    h.get(By::new().role(Role::Slider).label("G")).set_value_accesskit(-0.25);
+    h.get(By::new().role(Role::Slider).label("Balance G")).set_value_accesskit(-0.25);
     h.run_steps(2);
     assert_eq!(h.state().settings.frames[&2].get("balance").map(|v| v.to_string()), Some("\"0.5,-0.25,0\"".into()));
     assert!(h.query_all_by_label("Sharpen µm").next().is_some());
@@ -492,7 +496,7 @@ fn a_slider_double_clicked_is_reset() {
     h.state_mut().set(None, "balance", Some(toml::Value::String("0.3,0.1,0.2".into())));
     h.state_mut().changed(None);
     settle(&mut h);
-    double(&mut h, "R");
+    double(&mut h, "Balance R");
     assert_eq!(h.state().settings.roll.get("balance").and_then(|v| v.as_str()), Some("0,0.1,0.2"));
     // A frame's own.
     h.state_mut().select(1);

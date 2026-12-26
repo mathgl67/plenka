@@ -201,6 +201,14 @@ pub fn parse_rgb(s: &str) -> std::result::Result<[f32; 3], String> {
     <[f32; 3]>::try_from(numbers(s)?).map_err(|_| "expected r,g,b".to_string())
 }
 
+/// `--balance-shadows`, `--balance-highlights`: a balance that keeps the
+/// tones in their order.
+pub fn parse_tint(s: &str) -> std::result::Result<[f32; 3], String> {
+    let most = plenka_filmscan::negative::MOST_TINT;
+    let v = parse_rgb(s)?;
+    if v.iter().all(|b| b.abs() <= most) { Ok(v) } else { Err(format!("expected r,g,b in stops, from -{most} to {most}")) }
+}
+
 /// `--black`: transmissions the opaque holder reads, well under 1.
 pub fn parse_black(s: &str) -> std::result::Result<[f32; 3], String> {
     let v = parse_rgb(s)?;

@@ -68,6 +68,9 @@
   its threshold by.
 - The values under the pointer, in the frame view: the positive's and the
   film's densities.
+- The shadows and the highlights have a balance of their own (**Shadows** and
+  **Highlights** in Color, `--balance-shadows`, `--balance-highlights`), for a
+  cast that is not the same in both. On DNG too.
 - A mask can keep to the light or the dark tones (**Tones** in its settings,
   `tones=FROM,TO` in `--zone`): a gradient darkens the sky and leaves the tree in
   front of it alone.

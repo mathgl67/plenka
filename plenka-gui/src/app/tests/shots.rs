@@ -129,6 +129,7 @@ fn shots() {
     h.get_by_label("Grain and sharpness").click();
     h.run_steps(3);
     h.get_by_label("Follow the edges").click();
+    h.get_by_label("Tones").click();
     settle(&mut h);
     shot(&mut h, "masks-follow");
     h.state_mut().view.zones.tint = false;

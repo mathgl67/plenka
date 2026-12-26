@@ -86,17 +86,21 @@ pub struct Tone {
     /// Color correction in stops per channel (R, G, B), on top of the
     /// automatic balance: +0.1 on red warms the picture. Ignored for B&W.
     pub balance: [f32; 3],
+    /// The same (at most [`MOST_TINT`]) on the shadows and on the highlights
+    /// alone, middle gray left as it is: a cast that is not the same in both.
+    pub shadows: [f32; 3],
+    pub highlights: [f32; 3],
 }
 
 impl Default for Tone {
     fn default() -> Self {
-        Tone { exposure: None, key: 0.18, shoulder: 0.6, balance: [0.0; 3] }
+        Tone { exposure: None, key: 0.18, shoulder: 0.6, balance: [0.0; 3], shadows: [0.0; 3], highlights: [0.0; 3] }
     }
 }
 
 impl Tone {
     /// White point = brightest highlight, no shoulder: the plain mapping.
-    pub const NONE: Tone = Tone { exposure: Some(0.0), key: 0.18, shoulder: 1.0, balance: [0.0; 3] };
+    pub const NONE: Tone = Tone { exposure: Some(0.0), key: 0.18, shoulder: 1.0, balance: [0.0; 3], shadows: [0.0; 3], highlights: [0.0; 3] };
 }
 
 /// Automatic exposure range, in stops.
@@ -644,6 +648,26 @@ pub const RESTORE_SATURATION: f32 = 0.3;
 /// Share of a slide's own curves in its restoration (the rest: the roll's).
 pub const RESTORE_OWN: f32 = 0.5;
 
+/// The most the shadows or the highlights are balanced apart, stops: a tone
+/// lighter than another stays so.
+pub const MOST_TINT: f32 = 1.0;
+/// Stops from middle gray to where their balance is whole: under it, and
+/// over it (the white point of a scene exposed at 0).
+const SHADOW_STOPS: f32 = 3.0;
+const HIGHLIGHT_STOPS: f32 = 2.5;
+
+/// The gain on a value `x` times middle gray, for the balances (stops) of the
+/// shadows and of the highlights: 1 at middle gray, growing smoothly away.
+fn tint(x: f32, shadows: f32, highlights: f32) -> f32 {
+    if x <= 0.0 {
+        return 1.0;
+    }
+    let d = x.log2();
+    let (stops, over) = if d < 0.0 { (shadows, -d / SHADOW_STOPS) } else { (highlights, d / HIGHLIGHT_STOPS) };
+    let t = over.min(1.0);
+    2f32.powf(stops * t * t * (3.0 - 2.0 * t))
+}
+
 /// The furthest [`gray_balance`] goes, stops: what needs more was not gray.
 const MOST_GRAY: f32 = 2.0;
 
@@ -932,10 +956,23 @@ impl Analysis {
         }
     }
 
+    /// [`Self::scene_fn`] with the balances of the shadows and of the
+    /// highlights, each channel by its own value, as the layers of a film
+    /// cross; the tones are those of the picture exposed.
+    fn toned_fn(&self, c: usize, black: f32, tone: &Tone) -> impl Fn(f32) -> f32 + '_ {
+        let scene = self.scene_fn(c, black);
+        let (s, h) = if self.bases.len() == 3 { (tone.shadows[c], tone.highlights[c]) } else { (0.0, 0.0) };
+        let by = 2f32.powf(self.exposure) / tone.key.max(1e-4);
+        move |v| {
+            let v = scene(v);
+            if s == 0.0 && h == 0.0 { v } else { v * tint(v * by, s, h) }
+        }
+    }
+
     /// Scene-linear value of a scanned transmission `v` of channel `c`, as
-    /// [`Self::render_scene`] gives it but without exposure nor balance.
-    pub fn scene_of(&self, c: usize, v: f32, black: f32) -> f32 {
-        self.scene_fn(c, black)(v)
+    /// [`Self::render_scene`] gives it but without exposure nor `balance`.
+    pub fn scene_of(&self, c: usize, v: f32, black: f32, tone: &Tone) -> f32 {
+        self.toned_fn(c, black, tone)(v)
     }
 
     /// The tone of a pixel, 0 (the black point) to 1 (the white point) as the
@@ -950,7 +987,7 @@ impl Analysis {
     pub fn render(&self, c: usize, plane: &[f32], black: f32, tone: &Tone) -> Vec<f32> {
         let balance = if self.bases.len() == 3 { tone.balance[c] } else { 0.0 };
         let k = 2f32.powf(self.exposure + balance);
-        let scene = self.scene_fn(c, black);
+        let scene = self.toned_fn(c, black, tone);
         plane.par_iter().map(|&v| srgb_encode(shoulder(scene(v) * k, tone.shoulder))).collect()
     }
 
@@ -960,7 +997,7 @@ impl Analysis {
     pub fn render_scene(&self, c: usize, plane: &[f32], black: f32, tone: &Tone) -> Vec<f32> {
         let balance = if self.bases.len() == 3 { tone.balance[c] } else { 0.0 };
         let k = 2f32.powf(self.exposure + balance);
-        let scene = self.scene_fn(c, black);
+        let scene = self.toned_fn(c, black, tone);
         plane.par_iter().map(|&v| scene(v) * k).collect()
     }
 
@@ -971,7 +1008,7 @@ impl Analysis {
     pub fn render_linear(&self, c: usize, plane: &[f32], black: f32, tone: &Tone) -> Vec<f32> {
         let balance = if self.bases.len() == 3 { tone.balance[c] } else { 0.0 };
         let k = 2f32.powf(balance);
-        let scene = self.scene_fn(c, black);
+        let scene = self.toned_fn(c, black, tone);
         plane.par_iter().map(|&v| (scene(v) * k).max(0.0)).collect()
     }
 }
@@ -980,6 +1017,34 @@ impl Analysis {
 mod tests {
     use super::*;
     use crate::frames::Gray;
+
+    /// The shadows and the highlights balanced apart: middle gray stays, each
+    /// end gets its own, whole at 3 stops under and 2.5 over, and no tone
+    /// passes another.
+    #[test]
+    fn shadows_and_highlights_have_their_own_balance() {
+        assert_eq!((tint(1.0, 1.0, 1.0), tint(0.0, 1.0, 1.0), tint(-0.1, 1.0, 1.0)), (1.0, 1.0, 1.0));
+        assert!((tint(0.125, 0.4, -0.2).log2() - 0.4).abs() < 1e-5 && (tint(8.0, 0.4, -0.2).log2() + 0.2).abs() < 1e-5);
+        for (s, h) in [(MOST_TINT, -MOST_TINT), (-MOST_TINT, MOST_TINT), (MOST_TINT, MOST_TINT)] {
+            let v: Vec<f32> = (0..=800).map(|i| 2f32.powf(i as f32 / 100.0 - 5.0)).map(|x| x * tint(x, s, h)).collect();
+            assert!(v.windows(2).all(|p| p[1] > p[0]), "{s} {h}");
+        }
+        // A slide: transmission is the scene. Exposed 1 stop up, a gray at
+        // 0.09 is the middle one; a DNG has the same tint, without exposure.
+        let an = Analysis { bases: vec![1.0; 3], ends: vec![(0.0, 1.0); 3], gammas: vec![1.0; 3], mid_gammas: None, neutral_share: 0.0, exposure: 1.0, positive: true, curves: None, saturation: 0.0 };
+        let tone = Tone { shadows: [0.0, -0.5, 0.0], highlights: [0.0, 0.0, 0.3], ..Tone::default() };
+        let plane = [0.01, 0.09, 0.6];
+        let stops = |render: &dyn Fn(usize, &Tone) -> Vec<f32>, c: usize| -> Vec<f32> { render(c, &tone).iter().zip(render(c, &Tone::default())).map(|(a, b)| (a / b).log2()).collect() };
+        for render in [&|c: usize, t: &Tone| an.render_scene(c, &plane, 0.0, t) as Vec<f32>, &|c: usize, t: &Tone| an.render_linear(c, &plane, 0.0, t)] as [&dyn Fn(usize, &Tone) -> Vec<f32>; 2] {
+            assert_eq!(stops(render, 0), [0.0; 3]);
+            let (g, b) = (stops(render, 1), stops(render, 2));
+            assert!((g[0] + 0.5).abs() < 1e-4 && g[1].abs() < 1e-4 && g[2] == 0.0, "{g:?}");
+            assert!(b[0] == 0.0 && b[1].abs() < 1e-4 && (b[2] - 0.3).abs() < 1e-4, "{b:?}");
+        }
+        // Black and white has no balance.
+        let bw = Analysis { bases: vec![1.0], ..an };
+        assert_eq!(bw.render(0, &plane, 0.0, &tone), bw.render(0, &plane, 0.0, &Tone::default()));
+    }
 
     #[derive(Debug, Clone)]
     struct BwResult {

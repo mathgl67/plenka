@@ -34,7 +34,7 @@ pub fn bw_params(a: &ConvertArgs) -> plenka_filmscan::negative::BwParams {
         white_point: a.white_point.0.clone(),
         positive: a.film == RollFilm::Slide,
         slide_color: a.slide_color,
-        tone: plenka_filmscan::negative::Tone { exposure: a.exposure.0, shoulder: a.shoulder, balance: a.balance.unwrap_or([0.0; 3]), ..Default::default() },
+        tone: plenka_filmscan::negative::Tone { exposure: a.exposure.0, shoulder: a.shoulder, balance: a.balance.unwrap_or([0.0; 3]), shadows: a.balance_shadows.unwrap_or([0.0; 3]), highlights: a.balance_highlights.unwrap_or([0.0; 3]), ..Default::default() },
         ..Default::default()
     }
 }
@@ -449,7 +449,7 @@ impl<'a> Steps<'a> {
             // Worked out in `new`: the tone, the black, the masks, the dust,
             // the curve, the saturation and the slide's colors are in the keys
             // by their fields.
-            shoulder: _, balance: _, black: _, zone: _, dust: _, film: _, curve: _, saturation: _, slide_color: _,
+            shoulder: _, balance: _, balance_shadows: _, balance_highlights: _, black: _, zone: _, dust: _, film: _, curve: _, saturation: _, slide_color: _,
             // In the analysis, which is in a key.
             base: _, film_gamma: _, black_clip: _, white_clip: _, black_point: _, white_point: _, exposure: _, neutral_mids: _, restore: _, adapt: _, per_frame: _,
             // In the frame loaded: its source, and its size.

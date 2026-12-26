@@ -340,6 +340,20 @@ pub struct ConvertArgs {
     /// balance (e.g. 0,-0.2,0 removes green; +0.1,0,-0.1 warms)
     #[arg(long, value_parser = parse_rgb, allow_hyphen_values = true, help_heading = "Color")]
     pub balance: Option<[f32; 3]>,
+    /// Color correction of the shadows alone, stops for r,g,b
+    ///
+    /// Color correction of the shadows alone, in stops per channel, r,g,b
+    /// (-1 to 1), on top of --balance: whole 3 stops under middle gray,
+    /// nothing at middle gray (e.g. 0,-0.2,0: green shadows made neutral,
+    /// the highlights left)
+    #[arg(long, hide_short_help = true, value_parser = parse_tint, allow_hyphen_values = true, help_heading = "Color")]
+    pub balance_shadows: Option<[f32; 3]>,
+    /// Color correction of the highlights alone, stops for r,g,b
+    ///
+    /// Color correction of the highlights alone, as --balance-shadows:
+    /// whole at white, nothing at middle gray
+    #[arg(long, hide_short_help = true, value_parser = parse_tint, allow_hyphen_values = true, help_heading = "Color")]
+    pub balance_highlights: Option<[f32; 3]>,
     /// Mirror the positive left-right
     ///
     /// Mirror the positive left-right before rotating (film scanned emulsion
@@ -1025,6 +1039,7 @@ mod tests {
         assert!(ok(&["--base", "0.8"]) && ok(&["--base", "0.34,0.23,0.17"]));
         assert!(!ok(&["--base", "0.3,0.2"]) && !ok(&["--base", "0"]) && !ok(&["--base", "1.5"]));
         assert!(ok(&["--black", "0.0006,0.0013,0.0019"]) && !ok(&["--black", "1,1,1"]) && !ok(&["--black", "-0.1,0,0"]));
+        assert!(ok(&["--balance-shadows", "-0.2,0,1"]) && !ok(&["--balance-shadows", "0,1.5,0"]) && !ok(&["--balance-highlights", "0.1"]));
         assert!(ok(&["--shoulder", "1"]) && !ok(&["--shoulder", "1.5"]) && !ok(&["--neutral-mids", "-1"]));
         assert!(ok(&["--restore", "1"]) && !ok(&["--restore", "1.5"]) && !ok(&["--restore", "-0.1"]));
         assert!(!ok(&["--film-gamma", "0"]) && !ok(&["--black-clip", "60"]) && !ok(&["--white-clip", "-1"]));
