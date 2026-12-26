@@ -60,7 +60,8 @@ keys then act on all of them:
   each from its own rotation; **Mirror**:
   all alike;
 - **Reset settings**: back to the roll's, pictures drawn by hand kept;
-- **Export selection**: [their positives only](export.md#some-frames-only);
+- **Signature** and **Border**, while the **Export** tab is open:
+  [their own](exporting.md#borders), in place of the roll's;
 - **Delete…**: asked once for all of them.
 
 In the panel, **N frames** takes the place of **Frame N**: a setting you

@@ -63,7 +63,8 @@ sélectionnée et les touches agissent alors sur toutes :
   rotation ; **Miroir** : toutes pareil ;
 - **Réinitialiser** : retour aux réglages du rouleau, les images tracées à
   la main gardées ;
-- **Exporter la sélection** : [leurs positifs seulement](export.md#quelques-vues-seulement) ;
+- **Signature** et **Bordure**, l'onglet **Export** ouvert :
+  [les leurs](exporting.md#bordures), à la place de celles du rouleau ;
 - **Supprimer…** : une seule confirmation pour toutes.
 
 Dans le panneau, **N vues** prend la place de **Vue N** : un réglage que

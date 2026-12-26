@@ -10,6 +10,7 @@
 use crate::settings::{ColorSpaceArg, Compression, OutFormat};
 use anyhow::{bail, Context, Result};
 use clap::ValueEnum;
+use plenka_filmscan::border::{self, Border};
 use std::path::{Path, PathBuf};
 
 /// The file of the recipes in the configuration folder.
@@ -37,16 +38,28 @@ pub struct Recipe {
     pub compression: Compression,
     /// Its own file names (`--name`'s fields), else the roll's.
     pub file_name: Option<String>,
-    /// The signature laid over its positives, one of the user's
-    /// ([`crate::signatures`]).
+    /// The signature it lays itself, until the roll names one: plenka
+    /// 0.4.0's recipes. A roll chooses its own, not its recipes.
     pub signature: Option<String>,
+    /// The file's width and height, one to the other, reached by adding
+    /// border, the picture never cut; none: what the picture gives.
+    pub ratio: Option<(f32, f32)>,
+    /// The ratio is turned as the picture is; else it is taken as written.
+    pub turn: bool,
 }
 
 impl Recipe {
     /// A recipe named `name` in a folder of that name, TIFF 16 bits, sRGB,
     /// full size, compressed.
     pub fn new(name: &str, format: OutFormat) -> Recipe {
-        Recipe { name: name.into(), folder: name.into(), format, size: None, quality: 92, bits: 16, color_space: ColorSpaceArg::Srgb, compression: Compression::Lossless, file_name: None, signature: None }
+        Recipe { name: name.into(), folder: name.into(), format, size: None, quality: 92, bits: 16, color_space: ColorSpaceArg::Srgb, compression: Compression::Lossless, file_name: None, signature: None, ratio: None, turn: true }
+    }
+
+    /// Whether its files get the roll's signature, or border: `on`, the
+    /// recipes that do, all of them when none is named. Never a DNG, a raw
+    /// file.
+    pub fn takes(&self, on: &[String]) -> bool {
+        self.format != OutFormat::Dng && (on.is_empty() || on.contains(&self.name))
     }
 
     /// What does not do: told with `place`, where it was read.
@@ -68,6 +81,10 @@ impl Recipe {
         if self.format == OutFormat::Dng && self.signature.is_some() {
             bail!("{name}: a DNG is a raw file: no signature");
         }
+        if self.format == OutFormat::Dng && self.ratio.is_some() {
+            bail!("{name}: a DNG is a raw file: no ratio");
+        }
+        Border { ratio: self.ratio, ..Border::default() }.check().map_err(|e| anyhow::anyhow!("{name}: {e}"))?;
         if self.size.is_some_and(|s| s < 16) {
             bail!("{name}: a size of at least 16 px");
         }
@@ -84,7 +101,7 @@ impl Recipe {
     }
 
     /// What it writes, in words: "JPEG 1920 px, sRGB"; "uncompressed" for
-    /// a TIFF or DNG stored so; its signature.
+    /// a TIFF or DNG stored so; its ratio, its own signature.
     pub fn summary(&self) -> String {
         let plain = if self.compression == Compression::None && self.format != OutFormat::Jpeg { ", uncompressed" } else { "" };
         let format = match self.format {
@@ -93,8 +110,9 @@ impl Recipe {
             OutFormat::Dng => return format!("DNG{plain}"),
         };
         let size = self.size.map_or_else(|| "full size".to_string(), |s| format!("{s} px"));
+        let ratio = self.ratio.map_or_else(String::new, |(w, h)| format!(", {w}:{h}"));
         let signed = self.signature.as_ref().map_or_else(String::new, |s| format!(", signature {s}"));
-        format!("{format}, {size}, {}{plain}{signed}", space_name(self.color_space))
+        format!("{format}, {size}, {}{ratio}{plain}{signed}", space_name(self.color_space))
     }
 }
 
@@ -162,8 +180,12 @@ impl Recipes {
                     "color-space" => r.color_space = ColorSpaceArg::from_str(&text(v, field)?, true).map_err(|_| anyhow::anyhow!("{place}: [{key}] color-space is srgb, adobe-rgb or prophoto"))?,
                     "compression" => r.compression = Compression::from_str(&text(v, field)?, true).map_err(|_| anyhow::anyhow!("{place}: [{key}] compression is lossless or none"))?,
                     "name" => r.file_name = Some(text(v, field)?),
-                    "signature" => r.signature = Some(text(v, field)?).filter(|s| s != crate::signatures::NONE),
-                    _ => bail!("{place}: [{key}] {field}: not a field of a recipe (folder, format, size, quality, bits, color-space, compression, name, signature)"),
+                    "signature" => {
+                        r.signature = Some(text(v, field)?).filter(|s| s != crate::signatures::NONE);
+                    }
+                    "ratio" => r.ratio = border::parse_ratio(&text(v, field)?).map_err(|e| anyhow::anyhow!("{place}: [{key}] {e}"))?,
+                    "turn" => r.turn = v.as_bool().with_context(|| format!("{place}: [{key}] turn is true or false"))?,
+                    _ => bail!("{place}: [{key}] {field}: not a field of a recipe (folder, format, size, quality, bits, color-space, compression, name, signature, ratio, turn)"),
                 }
             }
             r.check().with_context(|| place.to_string())?;
@@ -219,6 +241,12 @@ impl Recipes {
             if let Some(s) = &r.signature {
                 t["signature"] = toml_edit::value(s);
             }
+            if let Some((w, h)) = r.ratio {
+                t["ratio"] = toml_edit::value(format!("{w}:{h}"));
+                if !r.turn {
+                    t["turn"] = toml_edit::value(false);
+                }
+            }
             doc.insert(&r.name, toml_edit::Item::Table(t));
         }
         doc
@@ -258,7 +286,7 @@ pub(crate) fn toml_over(new: toml_edit::DocumentMut, old: &str) -> String {
             v.to_string()
         })
     };
-    let names: Vec<String> = doc.iter().filter(|(k, _)| *k != DEFAULT).map(|(k, _)| k.to_string()).collect();
+    let names: Vec<String> = doc.iter().filter(|(_, i)| i.is_table_like()).map(|(k, _)| k.to_string()).collect();
     for name in names.iter().filter(|n| new.get(n).is_none()) {
         doc.remove(name);
     }
@@ -286,7 +314,7 @@ pub(crate) fn toml_over(new: toml_edit::DocumentMut, old: &str) -> String {
             }
         }
     }
-    let order = |d: &toml_edit::DocumentMut| d.iter().map(|(k, _)| k.to_string()).filter(|k| k != DEFAULT).collect::<Vec<_>>();
+    let order = |d: &toml_edit::DocumentMut| d.iter().filter(|(_, i)| i.is_table_like()).map(|(k, _)| k.to_string()).collect::<Vec<_>>();
     if order(&doc) != order(&new) {
         return new.to_string();
     }
@@ -366,6 +394,12 @@ mod tests {
             ("[a]\nsize = 4\n", "16 px"),
             ("[a]\ncompression = \"lzw\"\n", "lossless or none"),
             ("[a]\ncolour = 1\n", "not a field"),
+            ("[a]\nformat = \"dng\"\nratio = \"1:1\"\n", "no ratio"),
+            ("[a]\nformat = \"dng\"\nsignature = \"x\"\n", "no signature"),
+            ("[a]\nborder = true\n", "not a field"),
+            ("[a]\nsignature = 5\n", "is a text"),
+            ("[a]\nratio = \"1:11\"\n", "10:1"),
+            ("[a]\nturn = 1\n", "true or false"),
             ("[a]\nname = \"{number}\"\n", "its own name"),
             ("default = [\"b\"]\n[a]\n", "not a recipe"),
             ("a = 1\n", "a table"),
@@ -387,6 +421,26 @@ mod tests {
         assert!(r.list[0].check().unwrap_err().to_string().contains("another name"));
         assert!(r.save(&path).is_err());
         assert_eq!(Recipes::load(&path).unwrap(), Recipes::default());
+    }
+
+    /// A recipe's ratio, and 0.4.0's signatures by name.
+    #[test]
+    fn a_recipe_s_ratio_and_signature_read_and_written() {
+        let text = "[web]\nformat = \"jpeg\"\nratio = \"4:5\" # upright\nturn = false\n[old]\nsignature = \"small\" # 0.4.0's\n[plain]\n[off]\nsignature = \"none\"\nratio = \"free\"\n";
+        let mut r = Recipes::parse(text, "t").unwrap();
+        let of = |r: &Recipes, i: usize| { let x = &r.list[i]; (x.signature.clone(), x.ratio, x.turn) };
+        assert_eq!(of(&r, 0), (None, Some((4.0, 5.0)), false));
+        assert_eq!(of(&r, 1), (Some("small".into()), None, true));
+        assert_eq!((of(&r, 2), of(&r, 3)), ((None, None, true), (None, None, true)));
+        assert!(r.list[0].summary().ends_with("srgb, 4:5"), "{}", r.list[0].summary());
+        assert!(r.list[1].summary().ends_with("srgb, signature small"));
+        assert_eq!(Recipes::parse(&r.to_toml(), "again").unwrap(), r);
+        assert!(r.to_toml_over(text).contains("signature = \"small\" # 0.4.0's") && r.to_toml_over(text).contains("ratio = \"4:5\" # upright"));
+        (r.list[1].signature, r.list[0].ratio) = (None, None);
+        let over = r.to_toml_over(text);
+        assert!(!over.contains("4:5") && !over.contains("turn") && !over.contains("small"), "{over}");
+        r.list[0].turn = true;
+        assert_eq!(Recipes::parse(&over, "t").unwrap(), r);
     }
 
     #[test]

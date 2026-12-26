@@ -45,7 +45,9 @@ Une vue peut régler son rendu : `exposure`, `shoulder`, `preserve-hue`,
 `retouch` (ses [retouches](retouch.md)),
 `grain`, `color-noise`, `deblur`, les options `sharpen`, `crop`, `picture`,
 `ratio`, `angle`, `perspective`, `stretch`, `deskew`, `rotate`, `mirror`, les options `ice` et `dust`,
-`signature` (une de [`signatures.toml`](signatures-file.md), ou `none`). Le reste
+`signature` (une de [`signatures.toml`](signatures-file.md), ou `none`),
+`border` (une de [`borders.toml`](borders-file.md), les valeurs mêmes d'une bordure
+comme `"width=5,color=black"`, ou `none`). Le reste
 (l'analyse du rouleau, les sorties) appartient au rouleau, comme
 `frame-size` et `film`.
 

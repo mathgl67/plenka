@@ -5,8 +5,8 @@ use super::*;
 use crate::progress::Stderr;
 use crate::testutil::tmp_dir;
 use crate::imageops::plane;
-use crate::recipes::Recipe;
-use crate::signatures::Signature;
+use crate::recipes::{Recipe, Recipes};
+use crate::signatures::{Signature, Signatures};
 use crate::settings::{ColorSpaceArg, CropArg};
 use plenka_drivers::esci::job::{ColorFormat, Image};
 
@@ -182,7 +182,7 @@ fn a_roll_exported_by_its_recipes() {
         ],
         default: vec!["web".into()],
     };
-    convert_files(ConvertFiles { inputs: vec![d.to_path_buf()], output: None, no_ice: true, film: None }, &args(&[]), &Layer::default(), &recipes, &Signatures::default(), &Stderr).unwrap();
+    convert_files(ConvertFiles { inputs: vec![d.to_path_buf()], output: None, no_ice: true, film: None }, &args(&[]), &Layer::default(), &Library { recipes: recipes.clone(), ..Library::default() }, &Stderr).unwrap();
     // The JPEG's size, from its frame header (SOF0).
     let jpeg = std::fs::read(d.join("jpeg-120/2026-06-01.jpg")).unwrap();
     let sof = jpeg.windows(2).position(|m| m == [0xFF, 0xC0]).unwrap();
@@ -196,23 +196,23 @@ fn a_roll_exported_by_its_recipes() {
     let mut srgb = srgb;
     srgb.list[0].color_space = ColorSpaceArg::Srgb;
     let given = Layer::given(&<crate::testcli::Convert as clap::CommandFactory>::command().try_get_matches_from(["plenka", "x", "-o", "y", "--export", "tirages"]).unwrap());
-    convert_files(ConvertFiles { inputs: vec![d.to_path_buf()], output: None, no_ice: true, film: None }, &args(&[]), &given, &srgb, &Signatures::default(), &Stderr).unwrap();
+    convert_files(ConvertFiles { inputs: vec![d.to_path_buf()], output: None, no_ice: true, film: None }, &args(&[]), &given, &Library { recipes: srgb.clone(), ..Library::default() }, &Stderr).unwrap();
     assert_ne!(tiff::read(&d.join("srgb/2026-06-02.tiff")).unwrap().data, print.data);
     // --export with -o: into -o's folder.
     let out = d.join("out");
     std::fs::create_dir(&out).unwrap();
-    convert_files(ConvertFiles { inputs: vec![d.to_path_buf()], output: Some(out.clone()), no_ice: true, film: None }, &args(&[]), &given, &recipes, &Signatures::default(), &Stderr).unwrap();
+    convert_files(ConvertFiles { inputs: vec![d.to_path_buf()], output: Some(out.clone()), no_ice: true, film: None }, &args(&[]), &given, &Library { recipes: recipes.clone(), ..Library::default() }, &Stderr).unwrap();
     assert!(out.join("tirages/2026-06-01.tiff").exists());
     // Two recipes into one file; an unknown recipe.
     let twice = Recipes { list: vec![Recipe::new("a", OutFormat::Tiff), Recipe { folder: "a".into(), ..Recipe::new("b", OutFormat::Tiff) }], default: vec!["a".into(), "b".into()] };
     std::fs::write(d.join("plenka.toml"), "crop = \"none\"\nrotate = \"0\"\n").unwrap();
-    let err = format!("{:#}", convert_files(ConvertFiles { inputs: vec![d.to_path_buf()], output: None, no_ice: true, film: None }, &args(&[]), &Layer::default(), &twice, &Signatures::default(), &Stderr).unwrap_err());
+    let err = format!("{:#}", convert_files(ConvertFiles { inputs: vec![d.to_path_buf()], output: None, no_ice: true, film: None }, &args(&[]), &Layer::default(), &Library { recipes: twice.clone(), ..Library::default() }, &Stderr).unwrap_err());
     assert!(err.contains("two recipes write this file"), "{err}");
-    let err = format!("{:#}", convert_files(ConvertFiles { inputs: vec![d.to_path_buf()], output: None, no_ice: true, film: None }, &args(&[]), &given, &twice, &Signatures::default(), &Stderr).unwrap_err());
+    let err = format!("{:#}", convert_files(ConvertFiles { inputs: vec![d.to_path_buf()], output: None, no_ice: true, film: None }, &args(&[]), &given, &Library { recipes: twice.clone(), ..Library::default() }, &Stderr).unwrap_err());
     assert!(err.contains("no export recipe named \"tirages\""), "{err}");
 }
 
-/// A recipe that signs, one that does not, a DNG; a frame that is not
+/// A recipe that signs by itself (0.4.0's), one that does not, a DNG; a frame that is not
 /// signed, `--signature` with recipes and with `-o`.
 #[test]
 fn positives_are_signed_by_the_recipes_that_ask() {
@@ -233,7 +233,7 @@ fn positives_are_signed_by_the_recipes_that_ask() {
     let run = |output: Option<PathBuf>, flags: &[&str]| {
         let line = [&["plenka", "x", "-o", "y"], flags].concat();
         let given = Layer::given(&<crate::testcli::Convert as clap::CommandFactory>::command().try_get_matches_from(line).unwrap());
-        convert_files(ConvertFiles { inputs: vec![d.to_path_buf()], output, no_ice: true, film: None }, &args(&[]), &given, &recipes, &signatures, &Stderr)
+        convert_files(ConvertFiles { inputs: vec![d.to_path_buf()], output, no_ice: true, film: None }, &args(&[]), &given, &Library { recipes: recipes.clone(), signatures: signatures.clone(), ..Library::default() }, &Stderr)
     };
     let data = |p: &str| tiff::read(&d.join(p)).unwrap().data;
     // The rows that differ from the unsigned print.
@@ -248,8 +248,8 @@ fn positives_are_signed_by_the_recipes_that_ask() {
     assert!(!rows.is_empty() && rows[0] > 100, "{rows:?}");
     assert_eq!(signed(&format!("web/{name}-02.tiff"), &format!("tirages/{name}-02.tiff")), [0usize; 0]);
     assert!(d.join(format!("raw/{name}-01.dng")).exists());
-    // Another one in its place, only where the recipe signs.
-    run(None, &["--signature", "corner"]).unwrap();
+    // Another one in its place, on that recipe alone.
+    run(None, &["--signature", "corner", "--signature-on", "web"]).unwrap();
     let rows = signed(&format!("web/{name}-01.tiff"), &format!("tirages/{name}-01.tiff"));
     assert!(!rows.is_empty() && rows[rows.len() - 1] < 60, "{rows:?}");
     // Without recipes: signed as told, frame 2 still not.
@@ -268,6 +268,76 @@ fn positives_are_signed_by_the_recipes_that_ask() {
     run(Some(out.clone()), &["--compression", "none"]).unwrap();
 }
 
+/// The roll's signature and border, a frame's own, on every file or on
+/// those of the recipes named; asked on the command line too, or for nothing.
+#[test]
+fn the_roll_s_signature_and_border_on_its_files() {
+    let d = tmp_dir("dressed");
+    let (w, h) = (240, 160);
+    for n in ["01", "02", "03"] {
+        save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, 0.0)), &d.join(format!("{n}.tiff")));
+    }
+    let settings = |more: &str| std::fs::write(d.join("plenka.toml"), format!("crop = \"none\"\nrotate = \"0\"\nname = \"{{frame}}\"\n{more}")).unwrap();
+    let recipe = |name: &str| Recipe::new(name, OutFormat::Tiff);
+    let recipes = Recipes {
+        list: vec![recipe("both"), recipe("bare"), Recipe::new("raw", OutFormat::Dng), Recipe { ratio: Some((1.0, 1.0)), ..recipe("square") }],
+        default: ["both", "bare", "raw", "square"].map(String::from).to_vec(),
+    };
+    let small = Signature { text: "Proof".into(), size: 20.0, ..Signature::new("small") };
+    let library = Library { recipes, signatures: Signatures { list: vec![small], dir: d.to_path_buf() }, ..Library::default() };
+    let run = |output: Option<PathBuf>, flags: &[&str]| {
+        let lines = crate::progress::tests::Recorder::default();
+        let line = [&["plenka", "x", "-o", "y"], flags].concat();
+        let given = Layer::given(&<crate::testcli::Convert as clap::CommandFactory>::command().try_get_matches_from(line).unwrap());
+        convert_files(ConvertFiles { inputs: vec![d.to_path_buf()], output, no_ice: true, film: None }, &args(flags), &given, &library, &lines).map(|_| lines.lines.borrow().join("\n"))
+    };
+    let read = |p: &str| tiff::read(&d.join(p)).unwrap();
+    let size = |p: &str| (read(p).width, read(p).height);
+    // By default, nothing: the same files, but the ratio's.
+    settings("");
+    run(None, &[]).unwrap();
+    let bytes = |p: &str| std::fs::read(d.join(p)).unwrap();
+    assert_eq!(bytes("both/01.tiff"), bytes("bare/01.tiff"));
+    assert_eq!(size("square/01.tiff"), (240, 240));
+    assert_eq!(read("square/01.tiff").data[..6], [255; 6]);
+    let (bare, raw) = (bytes("bare/01.tiff"), bytes("raw/01.dng"));
+    // The roll's; frame 2 its own border and no signature, frame 3 none.
+    settings("signature = \"small\"\nborder = \"Black line on white\"\n");
+    run(None, &[]).unwrap();
+    assert_eq!(bytes("both/01.tiff"), bytes("bare/01.tiff"));
+    assert_eq!((size("bare/01.tiff"), bytes("raw/01.dng")), ((266, 186), raw.clone()));
+    settings("signature = \"small\"\nsignature-on = [\"both\"]\nborder = \"Black line on white\"\nborder-on = [\"both\", \"square\"]\n[frames.2]\nsignature = \"none\"\nborder = 10\n[frames.3]\nborder = \"none\"\n");
+    run(None, &[]).unwrap();
+    assert_eq!((size("both/01.tiff"), size("both/02.tiff"), size("both/03.tiff")), ((266, 186), (272, 192), (240, 160)));
+    assert_eq!((size("square/01.tiff"), size("square/02.tiff"), size("square/03.tiff")), ((266, 266), (272, 272), (240, 240)));
+    assert_eq!((bytes("bare/01.tiff"), bytes("raw/01.dng")), (bare.clone(), raw));
+    assert_ne!(read("both/03.tiff").data, read("bare/03.tiff").data);
+    // Over the roll's, not over a frame's.
+    run(None, &["--border", "none", "--signature", "none"]).unwrap();
+    assert_eq!((bytes("both/01.tiff"), size("both/02.tiff")), (bare, (272, 192)));
+    // With -o, no recipe says no; the roll's leaves a DNG alone.
+    std::fs::create_dir(d.join("out")).unwrap();
+    run(Some(d.join("out")), &[]).unwrap();
+    assert_eq!((size("out/01.tiff"), size("out/03.tiff")), ((266, 186), (240, 160)));
+    run(Some(d.join("out")), &["--format", "dng"]).unwrap();
+    // Told: what goes on no file; refused: a border that is not there.
+    let told = run(None, &["--export", "raw", "--border", "5", "--signature", "small"]).unwrap();
+    assert!(told.contains("--border does nothing here") && told.contains("--signature signs nothing here"), "{told}");
+    let err = format!("{:#}", run(None, &["--border", "gone"]).unwrap_err());
+    assert!(err.contains("no border named \"gone\""), "{err}");
+    let err = format!("{:#}", run(None, &["--border-on", "gone"]).unwrap_err());
+    assert!(err.contains("border-on") && err.contains("no export recipe named"), "{err}");
+    // By recipes that have none too: a name mistyped is told.
+    for (flag, why) in [("--border", "no border named"), ("--signature", "no signature named")] {
+        let err = format!("{:#}", run(None, &["--export", "raw", flag, "gone"]).unwrap_err());
+        assert!(err.contains(why), "{err}");
+    }
+    settings("border = \"gone\"\n");
+    let err = format!("{:#}", run(None, &[]).unwrap_err());
+    assert!(err.contains("recipe both") && err.contains("no border named \"gone\""), "{err}");
+    run(None, &["--export", "raw"]).unwrap();
+}
+
 #[test]
 fn convert_files_names_and_skips() {
     let d = tmp_dir("files");
@@ -280,12 +350,12 @@ fn convert_files_names_and_skips() {
     std::fs::create_dir(&out).unwrap();
     let inputs: Vec<PathBuf> = ["a.tiff", "a-ir.tiff", "b.tiff", "b-positive.tiff"].iter().map(|n| d.join(n)).collect();
     // Several inputs need a directory.
-    let err = convert_files(ConvertFiles { inputs: inputs.clone(), output: Some(d.join("one.tiff")), no_ice: false, film: None }, &args(&[]), &Layer::default(), &Recipes::default(), &Signatures::default(), &crate::progress::Stderr).unwrap_err();
+    let err = convert_files(ConvertFiles { inputs: inputs.clone(), output: Some(d.join("one.tiff")), no_ice: false, film: None }, &args(&[]), &Layer::default(), &Library::default(), &crate::progress::Stderr).unwrap_err();
     assert!(err.to_string().contains("directory"), "{err}");
     // The infrared pass and an earlier positive are not inputs; the
     // positives are named after the roll's number.
     std::fs::write(d.join(crate::roll::FILE_NAME), "number = \"2026-06\"\n").unwrap();
-    convert_files(ConvertFiles { inputs: inputs.clone(), output: Some(out.clone()), no_ice: false, film: None }, &args(&["--format", "jpeg"]), &Layer::default(), &Recipes::default(), &Signatures::default(), &crate::progress::Stderr).unwrap();
+    convert_files(ConvertFiles { inputs: inputs.clone(), output: Some(out.clone()), no_ice: false, film: None }, &args(&["--format", "jpeg"]), &Layer::default(), &Library::default(), &crate::progress::Stderr).unwrap();
     let names = || {
         let mut names: Vec<String> = std::fs::read_dir(&out).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         names.sort();
@@ -293,7 +363,7 @@ fn convert_files_names_and_skips() {
     };
     assert_eq!(names(), ["2026-06-01.jpg", "2026-06-02.jpg"]);
     // A folder missing is created; a file's name says what it holds.
-    let run = |inputs: &[&str], output: PathBuf| convert_files(ConvertFiles { inputs: inputs.iter().map(|n| d.join(n)).collect(), output: Some(output), no_ice: true, film: None }, &args(&[]), &Layer::default(), &Recipes::default(), &Signatures::default(), &Stderr);
+    let run = |inputs: &[&str], output: PathBuf| convert_files(ConvertFiles { inputs: inputs.iter().map(|n| d.join(n)).collect(), output: Some(output), no_ice: true, film: None }, &args(&[]), &Layer::default(), &Library::default(), &Stderr);
     run(&["a.tiff", "b.tiff"], d.join("new")).unwrap();
     run(&["a.tiff"], d.join("one/")).unwrap();
     assert!(d.join("new/2026-06-02.tiff").exists() && d.join("one").is_dir());
@@ -308,24 +378,24 @@ fn convert_files_names_and_skips() {
         }
     }
     let lines = Lines::default();
-    convert_files(ConvertFiles { inputs: inputs.clone(), output: Some(out.clone()), no_ice: true, film: None }, &args(&["--name", "{scan}-positive"]), &Layer::default(), &Recipes::default(), &Signatures::default(), &lines).unwrap();
+    convert_files(ConvertFiles { inputs: inputs.clone(), output: Some(out.clone()), no_ice: true, film: None }, &args(&["--name", "{scan}-positive"]), &Layer::default(), &Library::default(), &lines).unwrap();
     let older = |r: &Lines| r.0.lock().unwrap().iter().any(|l| l.contains("under their former names"));
     assert!(names().contains(&"a-positive.tiff".to_string()) && !older(&lines));
     // Written again: said.
     let lines = Lines::default();
-    convert_files(ConvertFiles { inputs: inputs.clone(), output: Some(out.clone()), no_ice: true, film: None }, &args(&["--name", "{scan}-positive"]), &Layer::default(), &Recipes::default(), &Signatures::default(), &lines).unwrap();
+    convert_files(ConvertFiles { inputs: inputs.clone(), output: Some(out.clone()), no_ice: true, film: None }, &args(&["--name", "{scan}-positive"]), &Layer::default(), &Library::default(), &lines).unwrap();
     assert!(lines.0.lock().unwrap().iter().any(|l| l.contains("note: replacing 2 files already in")));
     let lines = Lines::default();
-    convert_files(ConvertFiles { inputs: inputs.clone(), output: Some(out.clone()), no_ice: true, film: None }, &args(&[]), &Layer::default(), &Recipes::default(), &Signatures::default(), &lines).unwrap();
+    convert_files(ConvertFiles { inputs: inputs.clone(), output: Some(out.clone()), no_ice: true, film: None }, &args(&[]), &Layer::default(), &Library::default(), &lines).unwrap();
     assert!(older(&lines));
     // Refused: names that the roll would read as its scans, one name for all.
-    let err = convert_files(ConvertFiles { inputs: inputs.clone(), output: Some(d.to_path_buf()), no_ice: true, film: None }, &args(&[]), &Layer::default(), &Recipes::default(), &Signatures::default(), &Stderr).unwrap_err().to_string();
+    let err = convert_files(ConvertFiles { inputs: inputs.clone(), output: Some(d.to_path_buf()), no_ice: true, film: None }, &args(&[]), &Layer::default(), &Library::default(), &Stderr).unwrap_err().to_string();
     assert!(err.contains("taken for a scan"), "{err}");
     let one = ConvertArgs { name: Some("{number}".into()), ..args(&[]) };
-    let err = convert_files(ConvertFiles { inputs: vec![d.join("a.tiff"), d.join("b.tiff")], output: Some(out.clone()), no_ice: true, film: None }, &one, &Layer::default(), &Recipes::default(), &Signatures::default(), &Stderr).unwrap_err().to_string();
+    let err = convert_files(ConvertFiles { inputs: vec![d.join("a.tiff"), d.join("b.tiff")], output: Some(out.clone()), no_ice: true, film: None }, &one, &Layer::default(), &Library::default(), &Stderr).unwrap_err().to_string();
     assert!(err.contains("two frames would be written"), "{err}");
     // One input: -o is the file.
-    convert_files(ConvertFiles { inputs: vec![d.join("b.tiff")], output: Some(d.join("single.tiff")), no_ice: true, film: None }, &args(&[]), &Layer::default(), &Recipes::default(), &Signatures::default(), &crate::progress::Stderr).unwrap();
+    convert_files(ConvertFiles { inputs: vec![d.join("b.tiff")], output: Some(d.join("single.tiff")), no_ice: true, film: None }, &args(&[]), &Layer::default(), &Library::default(), &crate::progress::Stderr).unwrap();
     assert_eq!(tiff::read(&d.join("single.tiff")).unwrap().width, w);
 }
 
@@ -374,18 +444,18 @@ fn slides_are_not_inverted() {
     std::fs::write(d.join("plenka.toml"), "rotate = \"0\"\n").unwrap();
     let a = args(&[]);
     let given = Layer::default();
-    convert_files(ConvertFiles { inputs: scans(), output: Some(out.clone()), no_ice: true, film: None }, &a, &given, &Recipes::default(), &Signatures::default(), &Stderr).unwrap();
+    convert_files(ConvertFiles { inputs: scans(), output: Some(out.clone()), no_ice: true, film: None }, &a, &given, &Library::default(), &Stderr).unwrap();
     assert!(!rises(&positive(&d, &out, 1)), "a negative");
-    convert_files(ConvertFiles { inputs: scans(), output: Some(out.clone()), no_ice: true, film: Some(RollFilm::Slide) }, &a, &given, &Recipes::default(), &Signatures::default(), &Stderr).unwrap();
+    convert_files(ConvertFiles { inputs: scans(), output: Some(out.clone()), no_ice: true, film: Some(RollFilm::Slide) }, &a, &given, &Library::default(), &Stderr).unwrap();
     assert!(rises(&positive(&d, &out, 1)));
     let by_option = tiff::read(&positive(&d, &out, 2)).unwrap().data;
     std::fs::write(d.join("plenka.toml"), "film = \"slide\"\nrotate = \"0\"\n").unwrap();
     // The roll's folder for its scans.
     std::fs::remove_file(positive(&d, &out, 2)).unwrap();
-    convert_files(ConvertFiles { inputs: vec![d.to_path_buf()], output: Some(out.clone()), no_ice: true, film: None }, &a, &given, &Recipes::default(), &Signatures::default(), &Stderr).unwrap();
+    convert_files(ConvertFiles { inputs: vec![d.to_path_buf()], output: Some(out.clone()), no_ice: true, film: None }, &a, &given, &Library::default(), &Stderr).unwrap();
     assert_eq!(tiff::read(&positive(&d, &out, 2)).unwrap().data, by_option);
     // The option over the file.
-    convert_files(ConvertFiles { inputs: scans(), output: Some(out.clone()), no_ice: true, film: Some(RollFilm::Negative) }, &a, &given, &Recipes::default(), &Signatures::default(), &Stderr).unwrap();
+    convert_files(ConvertFiles { inputs: scans(), output: Some(out.clone()), no_ice: true, film: Some(RollFilm::Negative) }, &a, &given, &Library::default(), &Stderr).unwrap();
     assert!(!rises(&positive(&d, &out, 1)));
 }
 
@@ -438,7 +508,7 @@ fn a_picture_set_by_hand() {
     std::fs::write(d.join("plenka.toml"), "crop = \"none\"\nrotate = \"0\"\n[frames.2]\npicture = \"0.1,0.1,0.5,0.4\"\n").unwrap();
     let out = d.join("out");
     std::fs::create_dir(&out).unwrap();
-    convert_files(ConvertFiles { inputs: vec![d.join("r-01.tiff"), d.join("r-02.tiff")], output: Some(out.clone()), no_ice: true, film: None }, &args(&[]), &Layer::default(), &Recipes::default(), &Signatures::default(), &Stderr).unwrap();
+    convert_files(ConvertFiles { inputs: vec![d.join("r-01.tiff"), d.join("r-02.tiff")], output: Some(out.clone()), no_ice: true, film: None }, &args(&[]), &Layer::default(), &Library::default(), &Stderr).unwrap();
     let size = |n: u32| tiff::read(&positive(&d, &out, n)).map(|i| (i.width, i.height)).unwrap();
     assert_eq!((size(1), size(2)), ((120, 80), (47, 38)));
     // Within the scan.
@@ -1042,17 +1112,17 @@ fn the_settings_file_sets_the_roll_and_a_frame() {
         let g = crate::imageops::to_gray(&img);
         (img.width, img.height, g.data.iter().sum::<f32>() / g.data.len() as f32)
     };
-    convert_files(ConvertFiles { inputs: inputs(), output: Some(out.clone()), no_ice: true, film: None }, &args(&[]), &Layer::default(), &Recipes::default(), &Signatures::default(), &Stderr).unwrap();
+    convert_files(ConvertFiles { inputs: inputs(), output: Some(out.clone()), no_ice: true, film: None }, &args(&[]), &Layer::default(), &Library::default(), &Stderr).unwrap();
     let (_, _, plain) = mean(2);
     // The roll turned, frame 2 kept upright and brighter.
     std::fs::write(d.join("plenka.toml"), "crop = \"none\"\nrotate = 90\n[frames.2]\nrotate = 0\nexposure = 1.5\n").unwrap();
-    convert_files(ConvertFiles { inputs: inputs(), output: Some(out.clone()), no_ice: true, film: None }, &args(&[]), &Layer::default(), &Recipes::default(), &Signatures::default(), &Stderr).unwrap();
+    convert_files(ConvertFiles { inputs: inputs(), output: Some(out.clone()), no_ice: true, film: None }, &args(&[]), &Layer::default(), &Library::default(), &Stderr).unwrap();
     assert_eq!(mean(1).0, h);
     let (bw, _, bright) = mean(2);
     assert!(bw == w && bright > plain + 0.05, "{bw} {bright} {plain}");
     // The command line's options set the roll over the file's.
     let given = Layer::given(&<crate::testcli::Convert as clap::CommandFactory>::command().try_get_matches_from(["plenka", "x", "-o", "y", "--rotate", "180"]).unwrap());
-    convert_files(ConvertFiles { inputs: inputs(), output: Some(out.clone()), no_ice: true, film: None }, &args(&[]), &given, &Recipes::default(), &Signatures::default(), &Stderr).unwrap();
+    convert_files(ConvertFiles { inputs: inputs(), output: Some(out.clone()), no_ice: true, film: None }, &args(&[]), &given, &Library::default(), &Stderr).unwrap();
     assert_eq!(mean(1).0, w);
 }
 
@@ -1069,7 +1139,7 @@ fn two_scans_of_one_number_take_its_settings() {
     std::fs::write(d.join("plenka.toml"), "crop = \"none\"\nrotate = 0\nname = \"{scan}-positive\"\n[frames.1]\nrotate = 90\n").unwrap();
     let out = d.join("out");
     std::fs::create_dir(&out).unwrap();
-    convert_files(ConvertFiles { inputs, output: Some(out.clone()), no_ice: true, film: None }, &args(&[]), &Layer::default(), &Recipes::default(), &Signatures::default(), &Stderr).unwrap();
+    convert_files(ConvertFiles { inputs, output: Some(out.clone()), no_ice: true, film: None }, &args(&[]), &Layer::default(), &Library::default(), &Stderr).unwrap();
     for n in ["a", "b"] {
         assert_eq!(tiff::read(&out.join(format!("{n}-01-positive.tiff"))).unwrap().width, h, "{n}");
     }
@@ -1090,7 +1160,7 @@ fn points_and_curve_of_the_roll_and_a_frame() {
     };
     let run = |toml: &str| {
         std::fs::write(d.join("plenka.toml"), toml).unwrap();
-        convert_files(ConvertFiles { inputs: vec![d.join("r-01.tiff"), d.join("r-02.tiff")], output: Some(out.clone()), no_ice: true, film: None }, &args(&[]), &Layer::default(), &Recipes::default(), &Signatures::default(), &Stderr)
+        convert_files(ConvertFiles { inputs: vec![d.join("r-01.tiff"), d.join("r-02.tiff")], output: Some(out.clone()), no_ice: true, film: None }, &args(&[]), &Layer::default(), &Library::default(), &Stderr)
     };
     run("crop = \"none\"\nrotate = 0\n").unwrap();
     let plain = mean(2);
@@ -1214,18 +1284,73 @@ fn reduced_outputs_instead_and_besides() {
     let out = d.join("out");
     std::fs::create_dir(&out).unwrap();
     // Instead: the positive itself at 120 px; besides: a JPEG at 60 px.
-    convert_files(ConvertFiles { inputs: vec![d.join("a.tiff")], output: Some(out.clone()), no_ice: true, film: None }, &args(&["--resize", "120", "--extra", "jpeg:60", "--name", "{scan}-positive"]), &Layer::default(), &Recipes::default(), &Signatures::default(), &crate::progress::Stderr).unwrap();
+    convert_files(ConvertFiles { inputs: vec![d.join("a.tiff")], output: Some(out.clone()), no_ice: true, film: None }, &args(&["--resize", "120", "--extra", "jpeg:60", "--name", "{scan}-positive"]), &Layer::default(), &Library::default(), &crate::progress::Stderr).unwrap();
     let pos = tiff::read(&out.join("a-positive.tiff")).unwrap();
     assert_eq!((pos.width, pos.height, pos.resolution), (120, 80, 1200));
     assert!(out.join("a-positive-60.jpg").exists());
     // Never enlarged; the reduced copies are not inputs on a second run.
-    convert_files(ConvertFiles { inputs: vec![d.join("a.tiff"), out.join("a-positive-60.jpg")], output: Some(out.clone()), no_ice: true, film: None }, &args(&["--extra", "tiff:1000", "--format", "tiff", "--name", "{scan}-positive"]), &Layer::default(), &Recipes::default(), &Signatures::default(), &crate::progress::Stderr)
+    convert_files(ConvertFiles { inputs: vec![d.join("a.tiff"), out.join("a-positive-60.jpg")], output: Some(out.clone()), no_ice: true, film: None }, &args(&["--extra", "tiff:1000", "--format", "tiff", "--name", "{scan}-positive"]), &Layer::default(), &Library::default(), &crate::progress::Stderr)
     .unwrap();
     let copy = tiff::read(&out.join("a-positive-1000.tiff")).unwrap();
     assert_eq!((copy.width, copy.height), (w, h));
     // DNG stays full size.
-    let err = convert_files(ConvertFiles { inputs: vec![d.join("a.tiff")], output: Some(out.join("a.dng")), no_ice: true, film: None }, &args(&["--resize", "100"]), &Layer::default(), &Recipes::default(), &Signatures::default(), &crate::progress::Stderr).unwrap_err();
+    let err = convert_files(ConvertFiles { inputs: vec![d.join("a.tiff")], output: Some(out.join("a.dng")), no_ice: true, film: None }, &args(&["--resize", "100"]), &Layer::default(), &Library::default(), &crate::progress::Stderr).unwrap_err();
     assert!(err.to_string().contains("DNG"), "{err}");
+}
+
+/// A border around what `-o` writes and around a recipe's: the size is the
+/// file's, the print's resolution the picture's, which is left as it was.
+#[test]
+fn positives_with_a_border() {
+    let d = tmp_dir("bordered");
+    let (w, h) = (240, 160);
+    save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, 0.0)), &d.join("a.tiff"));
+    let run = |folder: &str, flags: &[&str]| {
+        let flags = [&["--name", "{scan}-positive"], flags].concat();
+        let given = Layer::given(&<crate::testcli::Convert as clap::CommandFactory>::command().try_get_matches_from([&["plenka", "x", "-o", "y"], &flags[..]].concat()).unwrap());
+        convert_files(ConvertFiles { inputs: vec![d.join("a.tiff")], output: Some(d.join(folder)), no_ice: true, film: None }, &args(&flags), &given, &Library::default(), &Stderr).map(|_| tiff::read(&d.join(folder).join("a-positive.tiff")).unwrap())
+    };
+    let plain = run("plain/", &[]).unwrap();
+    let framed = run("framed/", &["--border", "10,color=white,bottom=5,line=1.25,line-color=black"]).unwrap();
+    assert_eq!((framed.width, framed.height, framed.resolution), (w + 32, h + 40, plain.resolution));
+    let row = |i: &Image, x: u32, y: u32, n: u32| i.data[((y * i.width + x) * 6) as usize..][..(n * 6) as usize].to_vec();
+    assert_eq!(row(&framed, 0, 0, framed.width), vec![255; framed.width as usize * 6]);
+    assert_eq!(row(&framed, 14, 90, 2), vec![0; 12]);
+    for y in 0..h {
+        assert_eq!(row(&framed, 16, 16 + y, w), row(&plain, 0, y, w), "{y}");
+    }
+    // Reduced with its border, and the copy beside it too.
+    let small = run("small/", &["--resize", "110", "--border", "5", "--extra", "tiff:55"]).unwrap();
+    assert_eq!((small.width, small.resolution), (110, (plain.resolution as f64 * 104.0 / 240.0).round() as u32));
+    assert_eq!(tiff::read(&d.join("small/a-positive-55.tiff")).unwrap().width, 55);
+    // None: the same file.
+    run("none/", &["--border", "none"]).unwrap();
+    let bytes = |f: &str| std::fs::read(d.join(f).join("a-positive.tiff")).unwrap();
+    assert_eq!(bytes("none"), bytes("plain"));
+    // By a recipe, a square.
+    let recipes = Recipes { list: vec![Recipe { size: Some(100), ratio: Some((1.0, 1.0)), ..Recipe::new("web", OutFormat::Tiff) }], default: vec!["web".into()] };
+    convert_files(ConvertFiles { inputs: vec![d.join("a.tiff")], output: None, no_ice: true, film: None }, &args(&["--name", "x{frame}", "--border", "5"]), &Layer::default(), &Library { recipes: recipes.clone(), ..Library::default() }, &Stderr).unwrap();
+    let square = std::fs::read_dir(d.join("web")).unwrap().next().unwrap().unwrap().path();
+    let square = tiff::read(&square).unwrap();
+    assert_eq!((square.width, square.height), (100, 100));
+    // A caption in the border: the picture is the unsigned one; on the
+    // picture where the border is too thin.
+    let caption = Signatures { list: vec![Signature { text: "Ilford".into(), in_border: true, anchor: (0, 1), size: 6.0, ..Signature::new("caption") }], dir: d.to_path_buf() };
+    let signed = |border: &str| {
+        let recipe = |name: &str, signature: Option<String>| Recipe { signature, ..Recipe::new(name, OutFormat::Tiff) };
+        let recipes = Recipes { list: vec![recipe("signed", Some("caption".into())), recipe("bare", None)], default: vec!["signed".into(), "bare".into()] };
+        convert_files(ConvertFiles { inputs: vec![d.join("a.tiff")], output: None, no_ice: true, film: None }, &args(&["--name", "x{frame}", "--border", border]), &Layer::default(), &Library { recipes: recipes.clone(), signatures: caption.clone(), ..Library::default() }, &Stderr).unwrap();
+        let read = |f: &str| tiff::read(&std::fs::read_dir(d.join(f)).unwrap().next().unwrap().unwrap().path()).unwrap();
+        let (a, b) = (read("signed"), read("bare"));
+        (0..a.height).filter(|&y| row(&a, 0, y, a.width) != row(&b, 0, y, a.width)).collect::<Vec<_>>()
+    };
+    let rows = signed("5,bottom=15");
+    assert!(!rows.is_empty() && rows.iter().all(|&y| y >= 8 + h), "{rows:?}");
+    let rows = signed("1");
+    assert!(!rows.is_empty() && rows.iter().all(|&y| (2..2 + h).contains(&y)), "{rows:?}");
+    // Not on a DNG.
+    let err = run("dng/", &["--border", "5", "--format", "dng"]).unwrap_err().to_string();
+    assert!(err.contains("DNG"), "{err}");
 }
 
 /// Some frames of a roll exported (the others without outputs): the same
@@ -1293,7 +1418,7 @@ fn contact_sheet_of_a_roll() {
     let out = d.join("out");
     std::fs::create_dir(&out).unwrap();
     let inputs = frames.iter().map(|f| f.input.clone()).collect();
-    convert_files(ConvertFiles { inputs, output: Some(out.clone()), no_ice: true, film: None }, &args(&[]), &Layer::default(), &Recipes::default(), &Signatures::default(), &crate::progress::Stderr).unwrap();
+    convert_files(ConvertFiles { inputs, output: Some(out.clone()), no_ice: true, film: None }, &args(&[]), &Layer::default(), &Library::default(), &crate::progress::Stderr).unwrap();
     let name = d.file_name().unwrap().to_string_lossy();
     assert!(out.join(format!("{name}-contact.pdf")).exists());
     std::fs::remove_file(d.join("plenka.toml")).unwrap();
@@ -1441,7 +1566,7 @@ fn a_dusty_frame_is_told_by_its_number() {
     let a = args(&["--dust", "--dust-warn-specks", "0.001"]);
     let rec = Recorder::default();
     let job = ConvertFiles { inputs: vec![d.join("07.tiff"), d.join("08.tiff")], output: Some(d.join("out/")), no_ice: true, film: None };
-    convert_files(job, &a, &Layer::default(), &Recipes::default(), &Signatures::default(), &rec).unwrap();
+    convert_files(job, &a, &Layer::default(), &Library::default(), &rec).unwrap();
     let lines = rec.lines.take();
     let told: Vec<&String> = lines.iter().filter(|l| l.contains("dust specks per cm²")).collect();
     assert!(told.len() == 2 && told[0].starts_with("  frame 7 (") && told[1].starts_with("  frame 8 ("), "{lines:?}");
@@ -1663,7 +1788,7 @@ fn an_export_that_cannot_start_leaves_the_one_before() {
     let frame = |input: &Path, signature: Option<Signature>| RollFrame {
         input: input.to_path_buf(),
         ir: None,
-        outputs: vec![output(d.join("tiff/r-01.tiff")).signed(signature), output(small.join("r-01.jpg"))],
+        outputs: vec![output(d.join("tiff/r-01.tiff")).dressed(signature, None), output(small.join("r-01.jpg"))],
         mask: None,
         args: None,
     };

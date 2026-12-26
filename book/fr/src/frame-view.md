@@ -43,7 +43,6 @@ En colonne à gauche de l'image, chacun avec sa touche :
 | **Retoucher** (<kbd>S</kbd>) | [couvrir une poussière, un poil ou une rayure à la main](retouch.md) |
 | **Anneau** (<kbd>G</kbd>) | la vue parmi des variantes de sa [couleur](color.md#une-dominante--lanneau) ou de son [ton](tone.md#à-lœil--lanneau) |
 | **Comparer** (<kbd>A</kbd>) | [avant et après](#comparer) |
-| **Signature** | quand une recette du rouleau signe : [la signature](exporting.md#signatures-et-filigranes) telle que l'export la posera, et une liste de ces recettes s'il y en a plusieurs |
 
 Ce dont un outil a besoin (les proportions du recadrage, les masques, les
 traits) prend la place des réglages dans le panneau tant qu'il est en main.

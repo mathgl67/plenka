@@ -12,6 +12,29 @@
 - `--perspective` (`V,H[,F]` or `auto`) and `--stretch` at the command line
   and in `plenka.toml`; off by default. On DNG too.
 
+### Export
+
+- A border around the positives, of any color, wider at the bottom if asked,
+  with a thin line whose edge can be uneven, as that of a negative carrier
+  filed by hand. None by default; never on DNG.
+- The signature and the border are chosen by the roll, no longer by the export
+  recipe: **Signature** and **Border** in the Export tab (`signature` and
+  `border` in `plenka.toml`), and other ones, or none, for the frames selected.
+  They go on all the files but the DNG ones, or on those of some recipes
+  (`signature-on`, `border-on`). Recipes of 0.4.0 that name a signature still
+  sign with it, until the roll chooses another.
+- The borders are kept for all rolls in `borders.toml`, with a window to edit
+  them (one removed can be put back) and `plenka borders` to list them; `--border`
+  takes a name, or values such as `width=5,color=black`.
+- A recipe can bring its files to a ratio (a square, 4:5…) without cutting the
+  picture.
+- The frames are shown with their signature and border while the Export tab is
+  open, on the light table and large (this replaces the frame view's
+  **Signature** button); the recipes' window shows a frame as the recipe
+  writes it.
+- A signature can be a caption **In the border**, under the photograph or over
+  it (`place = "border"` in `signatures.toml`).
+
 ## 0.4.0 (2026-12-24)
 
 ### Scanners

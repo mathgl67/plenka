@@ -117,7 +117,8 @@ Every option below is also a setting of the interface and a key of
 |---|---|---|
 | `--name <template>` | `{number}-{frame}` | the positives' names in the output folder (see [Names](exporting.md#names)) |
 | `--export <recipe>` | the roll's, else the default ones | export by this [recipe](exporting.md#recipes), into its folder; repeat it for several |
-| `--signature <name>` | none | lay this [signature](exporting.md#signatures-and-watermarks) over the positives written by `-o`; with recipes, in place of the signature of those that have one; `none`: not signed |
+| `--signature <name>` | none | lay this [signature](exporting.md#signatures-and-watermarks) over the positives written by `-o`; with recipes, by those that take the signature, in place of the roll's; `none`: not signed |
+| `--border <border>` | none | put this [border](exporting.md#borders) around the positives, as `--signature`: a name of yours, `5`, `width=5,color=black,line=0.3…`, or `none`; `--resize` is then the size with the border (not for DNG) |
 
 With `-o` and no `--export` only:
 

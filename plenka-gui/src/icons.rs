@@ -25,7 +25,6 @@ pub enum Icon {
     Retouch,
     Ring,
     Compare,
-    Signature,
     Sliders,
     Sun,
     Moon,
@@ -135,11 +134,6 @@ pub fn paint(p: &egui::Painter, icon: Icon, rect: Rect, color: Color32, ground: 
             p.rect_stroke(r, 1.0, s, StrokeKind::Middle);
             p.rect_filled(Rect::from_min_max(r.min, pos2(c.x, r.max.y)), 0.0, color);
             p.vline(c.x, c.y - 8.5..=c.y + 8.5, s);
-        }
-        Icon::Signature => {
-            let line = (0..=30).map(|k| k as f32 / 30.0).map(|t| c + vec2(t * 15.0 - 7.5, -1.0 + (t * 15.0).sin() * 5.0 * (1.0 - 0.7 * t))).collect();
-            p.add(Shape::line(line, s));
-            p.hline(c.x - 7.5..=c.x + 7.5, c.y + 7.0, Stroke::new(1.0, color));
         }
         Icon::Sliders => {
             for (y, x) in [(-4.0, 2.5), (0.0, -2.5), (4.0, 1.0)] {

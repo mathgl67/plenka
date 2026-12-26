@@ -10,6 +10,7 @@ use crate::perf;
 use crate::output::{write_linear_dng, write_planes, Encoding, Planes};
 use crate::progress::{engine_of, stop_of, unless_stopped, Event, Report, Stop, Stopped};
 use crate::settings::{ColorSpaceArg, ConvertArgs, CropArg, OutFormat, RollFilm};
+use crate::signatures::{in_band, Signature, Signing};
 use anyhow::{bail, Context, Result};
 use plenka_filmscan::color::Space;
 use plenka_filmscan::curve::Curve;
@@ -19,6 +20,7 @@ use plenka_filmscan::filter::Strength;
 use plenka_filmscan::frames::Rect;
 use plenka_filmscan::zone::{strengths, strongest, Fit, Laid, Place, Zone};
 use rayon::prelude::*;
+use std::borrow::Cow;
 use std::time::Instant;
 
 pub fn bw_params(a: &ConvertArgs) -> plenka_filmscan::negative::BwParams {
@@ -795,12 +797,60 @@ pub fn render_parts(frame: Loaded, (cache, source): (&mut StageCache, u64), how:
         .collect()
 }
 
+/// A positive as its file has it.
+struct Finished<'a> {
+    planes: Cow<'a, [Vec<f32>]>,
+    width: usize,
+    height: usize,
+    /// The width of the picture in it.
+    picture: usize,
+}
+
+/// The positive `full`, of `w` x `h`, as `o` asks: reduced, signed, in its
+/// border. `value`: what a signature's fields say.
+fn finished<'a>(o: &Output, full: &'a [Vec<f32>], (w, h): (usize, usize), space: Space, signing: &Signing, value: &dyn Fn(&str) -> Option<String>) -> Result<Finished<'a>> {
+    let size = o.size.map(|px| px as usize);
+    let layout = o.border.as_ref().map(|b| (b, b.layout(w, h, size)));
+    if let Some((_, l)) = &layout {
+        l.check().map_err(|e| anyhow::anyhow!("{}: {e}", o.path.display()))?;
+    }
+    // The size is the file's: the picture leaves room for its border.
+    let size = match &layout {
+        Some((_, l)) => Some(l.picture[2].max(l.picture[3])).filter(|&px| px < w.max(h)),
+        None => size,
+    };
+    let (mut planes, w, h) = match size.map(|px| plenka_filmscan::resize::reduce(full, w, h, px, space)) {
+        Some((p, w, h)) => (Cow::Owned(p), w, h),
+        None => (Cow::Borrowed(full), w, h),
+    };
+    // In the border, once it is there, or on the picture.
+    let below = |s: &Signature| layout.as_ref().is_some_and(|(_, l)| in_band(s, l).is_some());
+    let (caption, over) = match &o.signature {
+        Some(s) if below(s) => (Some(s), None),
+        s => (None, s.as_ref()),
+    };
+    if let Some(s) = over {
+        let _t = perf::stage("signature", w * h);
+        if let Some(signed) = signing.sign(s, value, &planes, (w, h), space) {
+            planes = Cow::Owned(signed);
+        }
+    }
+    let Some((b, l)) = &layout else { return Ok(Finished { planes, width: w, height: h, picture: w }) };
+    let _t = perf::stage("border", l.width * l.height);
+    let mut out = l.draw(b, &planes, space);
+    if let Some(s) = caption {
+        signing.sign_border(s, value, &mut out, (b, l), space);
+    }
+    Ok(Finished { planes: Cow::Owned(out), width: l.width, height: l.height, picture: w })
+}
+
 /// Write the outputs of frame `number` (`index` in the roll) from its
 /// render; `start`: when its work began, for the report.
 #[allow(clippy::too_many_arguments)]
-pub fn write_outputs(p: &Rendered, outputs: &[&Output], signing: &crate::signatures::Signing, roll: &crate::roll::Roll, (number, input): (u32, &std::path::Path), index: usize, start: Instant, r: &dyn Report) -> Result<()> {
+pub fn write_outputs(p: &Rendered, outputs: &[&Output], signing: &Signing, roll: &crate::roll::Roll, (number, input): (u32, &std::path::Path), index: usize, start: Instant, r: &dyn Report) -> Result<()> {
     let (ow, oh, space) = (p.width, p.height, p.space);
     let xmp = crate::xmp::packet(roll, number);
+    let value = crate::signatures::values(roll, number, &crate::files::folder_name(input));
     // A reduced size keeps the print size: the resolution scales with it.
     let dpi_at = |nw: usize| ((p.dpi as f64 * nw as f64 / ow as f64).round() as u32).max(1);
     for o in outputs {
@@ -814,18 +864,11 @@ pub fn write_outputs(p: &Rendered, outputs: &[&Output], signing: &crate::signatu
                 (ow, oh)
             }
             (_, _, Some(full)) if o.format != OutFormat::Dng => {
-                let reduced = o.size.map(|px| plenka_filmscan::resize::reduce(full, ow, oh, px as usize, space));
-                let (planes, pw, ph) = match &reduced {
-                    Some((p, w, h)) => (p, *w, *h),
-                    None => (full, ow, oh),
-                };
-                let signed = o.signature.as_ref().and_then(|s| {
-                    let _t = perf::stage("signature", pw * ph);
-                    signing.sign(s, crate::signatures::values(roll, number, &crate::files::folder_name(input)), planes, (pw, ph), space)
-                });
-                let planes = signed.as_ref().unwrap_or(planes);
+                let done = finished(o, full, (ow, oh), space, signing, &value)?;
+                // The print's resolution is the picture's, its border around.
+                let (pw, ph, dpi) = (done.width, done.height, dpi_at(done.picture));
                 let e = Encoding { format: o.format, depth: o.bits, quality: o.quality, space, compression: o.compression };
-                write_planes(Planes { data: planes, width: pw, height: ph, dpi: dpi_at(pw) }, e, xmp.as_deref(), &o.path)?;
+                write_planes(Planes { data: &done.planes, width: pw, height: ph, dpi }, e, xmp.as_deref(), &o.path)?;
                 (pw, ph)
             }
             _ => bail!("{}: not rendered for this output", o.path.display()),

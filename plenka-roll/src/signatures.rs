@@ -2,9 +2,10 @@
 // Copyright (C) 2026 mathgl67
 
 //! Signatures: a text or a picture laid over the exported positives, set
-//! once by the user in `signatures.toml` of their configuration folder. An
-//! export recipe names the one it signs with (`signature` in recipes.toml),
-//! `--signature` or a frame of plenka.toml another one, or `none`.
+//! once by the user in `signatures.toml` of their configuration folder. A
+//! roll names its own (`signature` in plenka.toml, `--signature`), a frame
+//! another one, or `none`; the export recipes that sign lay it over
+//! ([`crate::recipes::Recipe::signature`]).
 //!
 //! Every length is a percentage of the picture's short edge, so that a
 //! signature looks the same at every size. The options follow LightCraft's
@@ -16,6 +17,7 @@ use crate::roll::{Roll, FIELDS};
 use crate::settings::ConvertArgs;
 use ab_glyph::{Font, FontRef, FontVec, ScaleFont};
 use anyhow::{bail, Context, Result};
+use plenka_filmscan::border::{Border, Layout};
 use plenka_filmscan::color::Space;
 use plenka_filmscan::overlay::{Mark, Place, Stamp};
 use std::path::{Path, PathBuf};
@@ -110,7 +112,13 @@ pub struct Signature {
     pub tile: bool,
     /// Between the repeated marks: % of the short edge.
     pub gap: f32,
+    /// In the border, under the picture or over it (by the anchor), where
+    /// the output has one wide enough; else over the picture.
+    pub in_border: bool,
 }
+
+/// What `place` says in signatures.toml.
+const PLACES: [&str; 2] = ["photo", "border"];
 
 /// The ranges of a signature's numbers.
 pub const SIZE: std::ops::RangeInclusive<f32> = 0.5..=100.0;
@@ -136,6 +144,7 @@ impl Signature {
             shadow: true,
             tile: false,
             gap: 15.0,
+            in_border: false,
         }
     }
 
@@ -289,11 +298,15 @@ impl Signatures {
     }
 
     /// What signs the positives of `recipe` for a frame whose settings are
-    /// `a`: nothing if the recipe does not sign, else the signature the
-    /// settings name in its place, or the recipe's.
+    /// `a`: the signature the settings name (`signature-on`: for these
+    /// recipes alone), or the one an old recipe names itself.
     pub fn of_recipe(&self, recipe: &Recipe, a: &ConvertArgs) -> Result<Option<Signature>> {
-        let Some(s) = &recipe.signature else { return Ok(None) };
-        self.chosen(a.signature.as_ref().unwrap_or(s)).with_context(|| format!("recipe {}", recipe.name))
+        let s = match &a.signature {
+            Some(s) => recipe.takes(&a.signature_on).then_some(s),
+            None => recipe.signature.as_ref(),
+        };
+        let Some(s) = s else { return Ok(None) };
+        self.chosen(s).with_context(|| format!("recipe {}", recipe.name))
     }
 
     /// `s` with its files' places whole.
@@ -339,7 +352,11 @@ impl Signatures {
                     "shadow" => s.shadow = switch()?,
                     "tile" => s.tile = switch()?,
                     "gap" => s.gap = number()?,
-                    _ => bail!("{place}: [{key}] {field}: not a field of a signature (text, image, font, anchor, size, margin, angle, opacity, color, shadow, tile, gap)"),
+                    "place" => {
+                        let name = text()?;
+                        s.in_border = PLACES.iter().position(|p| *p == name).with_context(|| format!("{} is {}", at(), PLACES.join(" or ")))? == 1;
+                    }
+                    _ => bail!("{place}: [{key}] {field}: not a field of a signature (text, image, font, anchor, size, margin, angle, opacity, color, shadow, tile, gap, place)"),
                 }
             }
             s.check().with_context(|| place.to_string())?;
@@ -358,7 +375,7 @@ impl Signatures {
         // As written by hand: 3.5, not 3.5000000001 nor 3.4999.
         let number = |v: f32| (v as f64 * 100.0).round() / 100.0;
         let mut doc = toml_edit::DocumentMut::new();
-        doc.decor_mut().set_prefix("# plenka's signatures: laid over the positives by the recipes that name them.\n");
+        doc.decor_mut().set_prefix("# plenka's signatures: laid over the positives of the rolls that name them.\n");
         for s in &self.list {
             let mut t = toml_edit::Table::new();
             if !s.text.is_empty() || s.image.is_none() {
@@ -379,6 +396,9 @@ impl Signatures {
             t["shadow"] = value(s.shadow);
             t["tile"] = value(s.tile);
             t["gap"] = value(number(s.gap));
+            if s.in_border {
+                t["place"] = value(PLACES[1]);
+            }
             doc.insert(&s.name, toml_edit::Item::Table(t));
         }
         doc
@@ -579,6 +599,26 @@ pub fn ink(s: &Signature, stamp: &Stamp, planes: &[Vec<f32>]) -> [u8; 3] {
     }
 }
 
+/// `s`, which goes in the border, as it is to be stamped on the band of
+/// `layout` it is written in (left, top, width, height in the file): in the
+/// middle of its height, its lengths still those of the picture. None when
+/// it goes over the picture, or the border has no room.
+pub fn in_band(s: &Signature, layout: &Layout) -> Option<(Signature, [usize; 4])> {
+    let band = layout.band(s.anchor.1 < 0).filter(|_| s.in_border)?;
+    let [_, _, w, h] = layout.picture;
+    let k = w.min(h) as f32 / band[2].min(band[3]) as f32;
+    Some((Signature { anchor: (s.anchor.0, 0), size: s.size * k, margin: (s.margin.0 * k, 0.0), shadow: false, tile: false, ..s.clone() }, band))
+}
+
+/// The ink `s` is drawn in on a border of the color `paper` (sRGB).
+pub fn ink_in_border(s: &Signature, paper: [u8; 3]) -> [u8; 3] {
+    let [r, g, b] = paper.map(|v| v as f32 / 255.0);
+    match s.color {
+        Ink::Rgb(c) => c,
+        _ => plenka_filmscan::overlay::ink_on(0.2126 * r + 0.7152 * g + 0.0722 * b),
+    }
+}
+
 /// The signatures of an export, their files read once.
 #[derive(Default)]
 pub struct Signing(Vec<(Signature, Assets)>);
@@ -604,6 +644,22 @@ impl Signing {
         let mut out = planes.to_vec();
         stamp.draw(&mut out, space, ink(s, &stamp, planes));
         Some(out)
+    }
+
+    /// `planes`, a picture in its `border` laid out by `layout`, signed by
+    /// `s` in the border when it goes there and there is room.
+    pub fn sign_border(&self, s: &Signature, value: impl Fn(&str) -> Option<String>, planes: &mut [Vec<f32>], (border, layout): (&Border, &Layout), space: Space) {
+        let Some((_, assets)) = self.0.iter().find(|(o, _)| o == s) else { return };
+        let Some((s, [x, y, w, h])) = in_band(s, layout) else { return };
+        let Some(stamp) = assets.stamp(&s, value, (w, h)) else { return };
+        let row = |j: usize| (y + j) * layout.width + x;
+        let mut band: Vec<Vec<f32>> = planes.iter().map(|p| (0..h).flat_map(|j| &p[row(j)..row(j) + w]).copied().collect()).collect();
+        stamp.draw(&mut band, space, ink_in_border(&s, border.color));
+        for (p, b) in planes.iter_mut().zip(&band) {
+            for (j, from) in b.chunks(w).enumerate() {
+                p[row(j)..row(j) + w].copy_from_slice(from);
+            }
+        }
     }
 }
 
@@ -644,6 +700,45 @@ mod tests {
         s.save(&path).unwrap();
         assert!(std::fs::read_to_string(&path).unwrap().contains("# mine\n[b]"));
         assert_eq!(Signatures::load(&path).unwrap(), s);
+    }
+
+    #[test]
+    fn one_that_goes_in_the_border() {
+        let read = Signatures::parse("[a]\nplace = \"border\"\nanchor = \"bottom\"\n[b]\nplace = \"photo\"\n", "t").unwrap();
+        assert!(read.list[0].in_border && !read.list[1].in_border);
+        assert_eq!(Signatures::parse(&read.to_toml(), "again").unwrap(), read);
+        // Unsaid when over the photograph, as before.
+        assert_eq!(read.to_toml().matches("place").count(), 1);
+        assert!(format!("{:#}", Signatures::parse("[a]\nplace = \"side\"\n", "t").unwrap_err()).contains("photo or border"));
+        let border = Border::parse("5,color=white,bottom=15").unwrap();
+        let layout = border.layout(600, 400, None);
+        let s = Signature { text: "Ilford".into(), size: 4.0, opacity: 100.0, ..read.list[0].clone() };
+        let signing = Signing::load([&s].into_iter()).unwrap();
+        let plain = layout.draw(&border, &[vec![0.5; 600 * 400]], Space::Srgb);
+        let signed = |s: &Signature, l: &Layout, plain: &[Vec<f32>]| {
+            let mut p = plain.to_vec();
+            signing.sign_border(s, |_| None, &mut p, (&border, l), Space::Srgb);
+            let at: Vec<(usize, usize)> = (0..p[0].len()).filter(|&i| p[0][i] != plain[0][i]).map(|i| (i % l.width, i / l.width)).collect();
+            (at, p[0].iter().copied().fold(1.0f32, f32::min))
+        };
+        // Dark on the white band, in its middle, no pixel on the picture.
+        let (at, darkest) = signed(&s, &layout, &plain);
+        assert!(!at.is_empty() && darkest < 0.2, "{darkest}");
+        let [x, y, w, h] = layout.band(false).unwrap();
+        let (left, right) = (at.iter().map(|p| p.0).min().unwrap(), at.iter().map(|p| p.0).max().unwrap());
+        assert!(at.iter().all(|p| p.1 >= y && p.1 < y + h));
+        assert!((left + right).abs_diff(2 * x + w) <= 4, "{left} {right}");
+        // Its size is still the picture's: 4 % of 400 pixels, not of the band.
+        let high = at.iter().map(|p| p.1).max().unwrap() - at.iter().map(|p| p.1).min().unwrap();
+        assert!((8..=16).contains(&high), "{high}");
+        // Too large for the band: reduced to it.
+        let (large, _) = in_band(&Signature { size: 60.0, ..s.clone() }, &layout).unwrap();
+        let b = Assets { font: None, image: None }.stamp(&large, |_| None, (w, h)).unwrap().bounds();
+        assert!(b[3] - b[1] <= h);
+        // No room, or not for the border: nothing here.
+        let thin = Border::parse("1").unwrap().layout(600, 400, None);
+        assert!(in_band(&s, &thin).is_none() && in_band(&Signature { in_border: false, ..s.clone() }, &layout).is_none());
+        assert_eq!([s.color, Ink::Rgb([1, 2, 3])].map(|c| ink_in_border(&Signature { color: c, ..s.clone() }, [0; 3])), [[255; 3], [1, 2, 3]]);
     }
 
     #[test]

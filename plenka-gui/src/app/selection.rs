@@ -258,8 +258,12 @@ impl App {
                 self.reset_frames(&all);
             }
             ui.separator();
-            if ui.add_enabled(self.can_export(), egui::Button::new(tr!("Export selection"))).on_hover_text(super::export::part_hint()).clicked() {
-                self.ask_export_selection(ui.ctx());
+            // The frames are seen in theirs, then.
+            if self.tab == super::Tab::Export {
+                let i = self.selected.unwrap_or(all[0]);
+                if let Some((mark, v)) = self.mark_menus(ui, i) {
+                    self.give_frames(mark, &all, v.as_deref());
+                }
             }
             let busy = self.files_busy();
             let delete = if busy { tr!("Not while frames are measured, exported or scanned").to_string() } else { hint(tr!("The selected frames' scans to the trash, after asking"), Act::DeleteFrames) };

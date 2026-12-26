@@ -5,10 +5,12 @@
 
 use super::RollFrame;
 use crate::files;
+use crate::library::Library;
 use crate::recipes::Recipe;
-use crate::signatures::{Signature, Signatures};
+use crate::signatures::Signature;
 use crate::settings::{ColorSpaceArg, Compression, ConvertArgs, Extra, OutFormat};
 use anyhow::{bail, Context, Result};
+use plenka_filmscan::border::Border;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -27,45 +29,52 @@ pub struct Output {
     pub compression: Compression,
     /// Laid over the positive (never over a DNG).
     pub signature: Option<Signature>,
+    /// Around the positive (never a DNG), within `size`.
+    pub border: Option<Border>,
 }
 
 impl Output {
     /// The positive at `path` as the conversion options say (`--format`,
     /// else from the name; `--resize`…), then its reduced copies
-    /// (`--extra`), not signed.
+    /// (`--extra`), without a signature nor a border.
     pub fn of_args(path: &Path, a: &ConvertArgs) -> Vec<Output> {
-        let main = Output { path: path.to_path_buf(), format: a.format.unwrap_or_else(|| OutFormat::of_path(path)), size: a.resize, quality: a.jpeg_quality, bits: a.output_depth, space: a.color_space, compression: a.compression, signature: None };
+        let main = Output { path: path.to_path_buf(), format: a.format.unwrap_or_else(|| OutFormat::of_path(path)), size: a.resize, quality: a.jpeg_quality, bits: a.output_depth, space: a.color_space, compression: a.compression, signature: None, border: None };
         let extras = a.extra.iter().map(|e| Output { path: extra_path(path, e), format: e.format, size: Some(e.long_edge), ..main.clone() });
         std::iter::once(main.clone()).chain(extras).collect()
     }
 
-    /// It, signed by `signature`.
-    pub fn signed(self, signature: Option<Signature>) -> Output {
-        Output { signature, ..self }
+    /// It, signed by `signature`, in `border`.
+    pub fn dressed(self, signature: Option<Signature>, border: Option<Border>) -> Output {
+        Output { signature, border, ..self }
     }
 
-    /// The positive at `path` as `recipe` makes it, signed by `signature`.
-    pub fn of_recipe(path: PathBuf, recipe: &Recipe, signature: Option<Signature>) -> Output {
-        Output { path, format: recipe.format, size: recipe.size, quality: recipe.quality, bits: recipe.bits, space: recipe.color_space, compression: recipe.compression, signature }
+    /// The positive at `path` as `recipe` makes it, without a signature nor
+    /// a border.
+    pub fn of_recipe(path: PathBuf, recipe: &Recipe) -> Output {
+        Output { path, format: recipe.format, size: recipe.size, quality: recipe.quality, bits: recipe.bits, space: recipe.color_space, compression: recipe.compression, signature: None, border: None }
     }
 }
 
-/// The outputs of `scans` (each with its frame number) by `recipes`, each
+/// The outputs of `scans` (each with its frame number) by the recipes of
+/// `library` the roll's settings `a` name, each
 /// into its folder of `base`, the files named by the recipe's name, else
-/// `--name`. Refused when two recipes would write one file. A recipe that
-/// signs does it with its signature of `signatures`, or the one the
-/// frame's settings (`own`, by number), else the roll's, put in its place.
-pub fn recipe_outputs(scans: &[(u32, &Path)], base: &Path, recipes: &[&Recipe], a: &ConvertArgs, own: &BTreeMap<u32, ConvertArgs>, roll: &crate::roll::Roll, signatures: &Signatures) -> Result<Vec<Vec<Output>>> {
+/// `--name`. Refused when two recipes would write one file. Each frame has
+/// the signature and the border that its settings (`own`, by number), else
+/// the roll's, name, on the recipes `signature-on` and `border-on` tell.
+pub fn recipe_outputs(scans: &[(u32, &Path)], base: &Path, a: &ConvertArgs, own: &BTreeMap<u32, ConvertArgs>, roll: &crate::roll::Roll, library: &Library) -> Result<Vec<Vec<Output>>> {
     let mut out: Vec<Vec<Output>> = vec![Vec::new(); scans.len()];
-    for recipe in recipes {
+    for (key, on) in [("signature-on", &a.signature_on), ("border-on", &a.border_on)] {
+        library.recipes.chosen(on).with_context(|| key)?;
+    }
+    for recipe in library.recipes.chosen(&a.export)? {
         let template = recipe.file_name.as_deref().or(a.name.as_deref()).unwrap_or(files::NAME);
         let paths = positive_paths(scans, &base.join(&recipe.folder), template, recipe.format.ext(), roll).with_context(|| format!("recipe {}", recipe.name))?;
         for (k, p) in paths.into_iter().enumerate() {
             if out.iter().flatten().any(|o| o.path == p) {
                 bail!("{}: two recipes write this file; give recipe {} another folder", p.display(), recipe.name);
             }
-            let signature = signatures.of_recipe(recipe, own.get(&scans[k].0).unwrap_or(a))?;
-            out[k].push(Output::of_recipe(p, recipe, signature));
+            let a = own.get(&scans[k].0).unwrap_or(a);
+            out[k].push(Output::of_recipe(p, recipe).dressed(library.signatures.of_recipe(recipe, a)?, library.borders.of_recipe(recipe, a)?));
         }
     }
     Ok(out)

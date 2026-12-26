@@ -9,7 +9,7 @@ TIFFs in `tiff/` and 1920-pixel JPEGs in `jpeg-1920/`, for example.
 
 The **Export** tab of the side panel sets the roll's export; it is saved
 in `plenka.toml` with the other settings. Its sections: **Positives** (the
-names and the recipes), **Contact sheet**, **Frames** (the whole roll or
+names and the recipes), **Signature and border**, **Contact sheet**, **Files**, **Frames** (the whole roll or
 the selection), and **Files** (where they go), then the export's button.
 <kbd>Ctrl</kbd>+<kbd>E</kbd> shows the tab; pressed again there, it does what
 this button says.
@@ -22,9 +22,14 @@ this button says.
 | **Name** | the positives' names, `{number}-{frame}` by default: see [Names](exporting.md#names) |
 | **Recipes** | a box per recipe: those ticked export the roll (the `export` key of `plenka.toml`); none ticked, the recipes exported by default |
 | **Recipes…** | the recipes' window: see [Recipes](exporting.md#recipes) |
-| **Signatures…** | the signatures' window: see [Signatures and watermarks](exporting.md#signatures-and-watermarks) |
-| **Frame N** | shown for the selected frame when a recipe signs: signed as the recipes say, by another signature, or not (its `signature` key) |
+| **Signature**, **Border** | the roll's [signature](exporting.md#signatures-and-watermarks) and [border](exporting.md#borders), none by default (the `signature` and `border` keys of `plenka.toml`); **Edit…** opens the window of yours |
+| **on:** | with two recipes or more: the files that get it, all of them by default (the `signature-on` and `border-on` keys); never a DNG |
+| **frame N has its own** | the frames whose signature or border is not the roll's; **As the roll** brings them back to it. To give one to some frames: their menu (right-click), or **Signature** and **Border** over the light table |
+| **Seen as** | when the recipes do not all give the same: the one the frames are shown as |
 | **Make a contact sheet** | also `<number>-contact.pdf` at the roll's root, with the frames per strip (**Per strip**), the strips' turn (**Strips**) and the page's orientation (**Page**) |
+
+While the tab is open, the frames are shown with their signature and their
+border, on the light table and large, as the export will write them.
 
 **Files** shows where the files go: each recipe's first file and the
 contact sheet. After an export, the report lists the files and the dusty
@@ -43,8 +48,7 @@ where there is no trash (some network drives): empty the folder yourself.
 ## Some frames only
 
 [Select the frames](light-table.md#several-frames-at-once), then choose
-**Selection** under **Frames**, or **Export selection** over the light
-table or in a frame's menu. Only their positives are written:
+**Selection** under **Frames**, or the export in a frame's menu. Only their positives are written:
 
 - each is the same as in an export of the whole roll, whose analysis is
   still used;

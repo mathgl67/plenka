@@ -23,10 +23,11 @@ pub use render::*;
 
 use crate::contact;
 use crate::files::{self, frame_number, ir_path};
-use crate::recipes::Recipes;
+use crate::library::Library;
+use crate::recipes::Recipe;
 use crate::settings::{ConvertArgs, OutFormat, RollFilm};
 use crate::progress::{Cancelled, Event, Pass, Report};
-use crate::signatures::{Signatures, Signing};
+use crate::signatures::Signing;
 use crate::settings_file::{Layer, SettingsFile, FILM};
 use crate::perf;
 use crate::tiff;
@@ -121,6 +122,10 @@ fn ready<M>(frames: &[RollFrame], measured: Option<&[M]>, a: &ConvertArgs) -> Re
     }
     if frames.iter().flat_map(|f| &f.outputs).any(|o| o.format == OutFormat::Dng && o.size.is_some()) {
         bail!("--resize does not apply to DNG (a raw file is kept at full size); use --extra for a reduced copy");
+    }
+    let bordered: Vec<&Output> = frames.iter().flat_map(|f| &f.outputs).filter(|o| o.border.is_some()).collect();
+    if !bordered.is_empty() && bordered.iter().all(|o| o.format == OutFormat::Dng) {
+        bail!("--border does not apply to DNG (a raw file); use --extra for a copy with its border");
     }
     for f in frames.iter().filter(|f| !f.outputs.is_empty()) {
         std::fs::File::open(&f.input).with_context(|| format!("read {}", f.input.display()))?;
@@ -382,12 +387,23 @@ pub struct ConvertFiles {
 /// names.
 const FOR_OUTPUT: [&str; 6] = ["format", "resize", "extra", "output-depth", "color-space", "jpeg-quality"];
 
+/// Say which of `--signature` and `--border`, when `given`, does nothing:
+/// none of the recipes `chosen` gives it.
+pub(crate) fn tell_unused(a: &ConvertArgs, given: impl Fn(&str) -> bool, chosen: &[&Recipe], r: &dyn Report) {
+    if given("signature") && a.signature.as_deref().is_some_and(|s| s != crate::signatures::NONE) && !chosen.iter().any(|c| c.takes(&a.signature_on)) {
+        r.line("note: --signature signs nothing here: no signature on a DNG, nor on a recipe that `signature-on` leaves out".into());
+    }
+    if given("border") && a.border.as_ref().is_some_and(|b| *b != crate::borders::Choice::None) && !chosen.iter().any(|c| c.takes(&a.border_on)) {
+        r.line("note: --border does nothing here: no border on a DNG, nor on a recipe that `border-on` leaves out".into());
+    }
+}
+
 /// Refuse the options `given` on the command line that an export by
 /// recipes would leave unused, rather than write something else than
 /// asked; `scanning`: by `scan-frames`, whose `-o` names the scans and
-/// whose `--compression` is theirs too. A signature that does not exist is
-/// refused as well.
-pub fn check_given(given: &Layer, args: &ConvertArgs, signatures: &Signatures, scanning: bool) -> Result<()> {
+/// whose `--compression` is theirs too. A signature or a border that
+/// does not exist is refused as well.
+pub fn check_given(given: &Layer, args: &ConvertArgs, library: &Library, scanning: bool) -> Result<()> {
     let mut unused: Vec<String> = FOR_OUTPUT.iter().filter(|o| given.has(o)).map(|o| format!("--{o}")).collect();
     if given.has("compression") && !scanning {
         unused.push("--compression".into());
@@ -397,7 +413,10 @@ pub fn check_given(given: &Layer, args: &ConvertArgs, signatures: &Signatures, s
         bail!("{} would do nothing here: the export's recipes decide it (`plenka recipes`). Choose a recipe with --export, or {instead}", unused.join(", "));
     }
     if let Some(name) = args.signature.as_deref().filter(|_| given.has("signature")) {
-        signatures.chosen(name)?;
+        library.signatures.chosen(name)?;
+    }
+    if let Some(border) = args.border.as_ref().filter(|_| given.has("border")) {
+        library.borders.chosen(border)?;
     }
     Ok(())
 }
@@ -418,8 +437,9 @@ fn replaced(frames: &[RollFrame], r: &dyn Report) {
 /// `plenka convert`: the scans of `job` as one roll, each with the
 /// infrared pass found next to it unless `no_ice`. `given`: the options
 /// given on the command line, over the roll's settings file if there is
-/// one. `signatures`: those the recipes and `--signature` name.
-pub fn convert_files(job: ConvertFiles, args: &ConvertArgs, given: &Layer, recipes: &Recipes, signatures: &Signatures, r: &dyn Report) -> Result<()> {
+/// one. `library`: the user's, which the recipes, the signatures and the
+/// borders named are of.
+pub fn convert_files(job: ConvertFiles, args: &ConvertArgs, given: &Layer, library: &Library, r: &dyn Report) -> Result<()> {
     let ConvertFiles { inputs, output, no_ice, film } = job;
     let inputs: Vec<PathBuf> = inputs
         .into_iter()
@@ -463,10 +483,14 @@ pub fn convert_files(job: ConvertFiles, args: &ConvertArgs, given: &Layer, recip
     let Some(first) = inputs.first() else { bail!("nothing to convert") };
     let roll = crate::roll::Roll::find(args.roll.as_deref(), first)?;
     let numbered: Vec<(u32, &Path)> = inputs.iter().enumerate().map(|(i, p)| (frame_number(p, i), p.as_path())).collect();
-    // Without recipes, what `--signature` or the frame's settings name.
-    let signed = |p: &Path, n: u32| -> Result<Vec<Output>> {
-        let signature = own.get(&n).unwrap_or(&args).signature.as_deref().map(|s| signatures.chosen(s)).transpose()?.flatten();
-        Ok(Output::of_args(p, &args).into_iter().map(|o| o.signed(signature.clone())).collect())
+    // Without recipes, what the options or the frame's settings name.
+    let dressed = |p: &Path, n: u32| -> Result<Vec<Output>> {
+        let a = own.get(&n).unwrap_or(&args);
+        let signature = a.signature.as_deref().map(|s| library.signatures.chosen(s)).transpose()?.flatten();
+        let border = a.border.as_ref().map(|b| library.borders.chosen(b)).transpose()?.flatten();
+        // The roll's border leaves a DNG alone; one asked here is refused.
+        let has = |o: &Output| o.format != OutFormat::Dng || given.has("border");
+        Ok(Output::of_args(p, &args).into_iter().map(|o| { let border = border.clone().filter(|_| has(&o)); o.dressed(signature.clone(), border) }).collect())
     };
     // The roll's recipes (or --export's), into the roll's folder (or -o's);
     // else -o as the options say.
@@ -481,24 +505,22 @@ pub fn convert_files(job: ConvertFiles, args: &ConvertArgs, given: &Layer, recip
             if folder {
                 let ext = args.format.unwrap_or(OutFormat::Tiff).ext();
                 let paths = positive_paths(&numbered, o, args.name.as_deref().unwrap_or(files::NAME), ext, &roll)?;
-                paths.iter().zip(&numbered).map(|(p, (n, _))| signed(p, *n)).collect::<Result<_>>()?
+                paths.iter().zip(&numbered).map(|(p, (n, _))| dressed(p, *n)).collect::<Result<_>>()?
             } else {
                 OutFormat::of_output(o, args.format)?;
-                vec![signed(o, numbered[0].0)?]
+                vec![dressed(o, numbered[0].0)?]
             }
         }
         _ => {
-            check_given(given, &args, signatures, false)?;
+            check_given(given, &args, library, false)?;
             let base = output.clone().unwrap_or_else(|| first.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new(".")).to_path_buf());
-            let chosen = recipes.chosen(&args.export)?;
+            let chosen = library.recipes.chosen(&args.export)?;
             r.line(format!("Export: {}", chosen.iter().map(|c| format!("{} ({}/: {})", c.name, c.folder, c.summary())).collect::<Vec<_>>().join(", ")));
             if args.contact_sheet && args.contact.is_none() {
                 args.contact = Some(base.join(contact_name(&roll, first)));
             }
-            let outputs = recipe_outputs(&numbered, &base, &chosen, &args, &own, &roll, signatures)?;
-            if given.has("signature") && args.signature.as_deref() != Some(crate::signatures::NONE) && chosen.iter().all(|c| c.signature.is_none()) {
-                r.line("note: --signature signs nothing here: none of these recipes has a signature to replace".into());
-            }
+            let outputs = recipe_outputs(&numbered, &base, &args, &own, &roll, library)?;
+            tell_unused(&args, |o| given.has(o), &chosen, r);
             outputs
         }
     };

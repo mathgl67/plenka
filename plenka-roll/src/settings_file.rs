@@ -98,6 +98,7 @@ pub const PER_FRAME: &[&str] = &[
     "dust-uniformity",
     "retouch",
     "signature",
+    "border",
 ];
 
 /// Options by long name: `None` for a switch given, else its values (one
