@@ -299,6 +299,56 @@ fn the_tone_ring_takes_exposure_and_contrast() {
     assert!((value(&h, Some(1), "exposure") - (e2 - 0.2)).abs() < 1e-3);
 }
 
+/// On black and white the ring is in tone, where alone it changes
+/// something; the mode chosen on color comes back with a color roll.
+#[test]
+fn the_ring_of_black_and_white_is_in_tone() {
+    let (bw, color) = (bw_roll("bw-ring", 2), synthetic_roll("bw-ring-color", 1));
+    let mut h = harness(bw.clone(), false);
+    settle(&mut h);
+    let open = |h: &mut Harness<'_, App>| {
+        h.state_mut().select(0);
+        h.state_mut().open_view();
+        settle(h);
+        h.key_press(egui::Key::G);
+        h.run_steps(2);
+        assert!(h.state().view.ring.open);
+        ring_rendered(h);
+    };
+    open(&mut h);
+    assert_eq!((h.state().ring_mode(), h.state().view.ring.mode), (ring::Mode::Tone, ring::Mode::Color));
+    for (name, _, _) in ring::TONES {
+        h.get_by_role_and_label(Role::Button, name);
+    }
+    assert!(h.query_by_label("Color").is_none() && h.query_by_label("Bluer").is_none());
+    // The tone's step, and a click that never writes a balance.
+    h.get_by_label("0.4").click();
+    h.run_steps(2);
+    ring_rendered(&mut h);
+    let e = h.state().number(Some(0), "exposure").unwrap().0;
+    h.get_by_role_and_label(Role::Button, "Darker").click();
+    h.run_steps(2);
+    let own = &h.state().settings.frames[&1];
+    assert_eq!(own.get("exposure").and_then(|v| v.as_float()).map(|v| v as f32), Some(round(e - 0.4) as f32));
+    assert!(!own.contains_key("balance") && !h.state().settings.roll.contains_key("balance"), "{own:?}");
+    settle(&mut h);
+    ring_rendered(&mut h);
+    // A color roll: its own mode again, both offered.
+    let ctx = h.ctx.clone();
+    h.state_mut().open(&ctx, &color);
+    settle(&mut h);
+    h.state_mut().view.ring.open = false;
+    open(&mut h);
+    assert_eq!(h.state().ring_mode(), ring::Mode::Color);
+    h.get_by_role_and_label(Role::Button, "Bluer");
+    // The bar's, left of the settings' section of that name.
+    h.get_all_by_label("Tone").min_by(|a, b| a.rect().left().total_cmp(&b.rect().left())).unwrap().click();
+    h.run_steps(2);
+    ring_rendered(&mut h);
+    assert_eq!(h.state().ring_mode(), ring::Mode::Tone);
+    settle(&mut h);
+}
+
 /// The Negative view shows the scan as measured last: not the picture made
 /// before the frame was measured again.
 #[test]

@@ -35,6 +35,11 @@
 - A signature can be a caption **In the border**, under the photograph or over
   it (`place = "border"` in `signatures.toml`).
 
+### Interface
+
+- On black and white, the ring (G) is in tone: exposure and contrast. Its
+  color variants, which changed nothing there, are no longer offered.
+
 ## 0.4.0 (2026-12-24)
 
 ### Scanners

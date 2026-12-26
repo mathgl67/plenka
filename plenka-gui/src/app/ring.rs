@@ -5,7 +5,8 @@
 //! as a darkroom's ring-around print. In color, six a step of balance away
 //! (redder, yellower, greener, more cyan, bluer, more magenta); in tone,
 //! eight a step of exposure and of contrast away. A click on the one that
-//! looks right makes it the frame's, and the ring goes on around it.
+//! looks right makes it the frame's, and the ring goes on around it. Black
+//! and white has no balance: its ring is in tone.
 
 use crate::i18n::{t, tr};
 use super::settings_panel::EXPOSURE;
@@ -78,6 +79,7 @@ pub(super) fn moved(base: [f32; 3], k: usize, step: f32) -> [f32; 3] {
 /// The ring's state.
 pub(super) struct Ring {
     pub(super) open: bool,
+    /// The mode chosen on color; the one shown is [`App::ring_mode`].
     pub(super) mode: Mode,
     /// Stops a click moves the balance.
     pub(super) step: f32,
@@ -99,19 +101,19 @@ impl Default for Ring {
 }
 
 impl Ring {
-    /// Whether every variant of the mode shown is rendered.
+    /// Whether every variant of `mode` is rendered.
     #[cfg(test)]
-    pub(super) fn ready(&self) -> bool {
-        let n = match self.mode {
+    pub(super) fn ready(&self, mode: Mode) -> bool {
+        let n = match mode {
             Mode::Color => SECTORS.len(),
             Mode::Tone => TONES.len(),
         };
         self.tiles[..n].iter().all(Option::is_some)
     }
 
-    /// The step of the mode shown.
-    fn step(&self) -> f32 {
-        match self.mode {
+    /// The step of `mode`.
+    fn step(&self, mode: Mode) -> f32 {
+        match mode {
             Mode::Color => self.step,
             Mode::Tone => self.tone_step,
         }
@@ -119,6 +121,12 @@ impl Ring {
 }
 
 impl App {
+    /// What the ring varies: the mode chosen, but the tone on black and
+    /// white, where a balance changes nothing.
+    pub(super) fn ring_mode(&self) -> Mode {
+        if self.is_bw() { Mode::Tone } else { self.view.ring.mode }
+    }
+
     /// The frame whose setting `key` a ring click on frame `i` changes:
     /// the frame's own when the frame's settings are edited or it has its
     /// own, else the roll's (None).
@@ -136,8 +144,9 @@ impl App {
 
     /// The variants of frame `i`'s ring, in the mode shown: name, change.
     fn variants(&self, i: usize) -> Vec<(&'static str, Change)> {
-        let step = self.view.ring.step();
-        match self.view.ring.mode {
+        let mode = self.ring_mode();
+        let step = self.view.ring.step(mode);
+        match mode {
             Mode::Color => {
                 let base = self.ring_base(i);
                 SECTORS.iter().enumerate().map(|(k, (name, _))| (*name, Change::Balance(moved(base, k, step)))).collect()
@@ -161,7 +170,8 @@ impl App {
         if self.work.analysis.is_none() || self.work.stale.is_some() || self.work.analysed != self.work.generation.load(Ordering::Relaxed) {
             return;
         }
-        let want = (i, self.work.analysed, self.view.ring.mode, self.view.ring.step().to_bits());
+        let mode = self.ring_mode();
+        let want = (i, self.work.analysed, mode, self.view.ring.step(mode).to_bits());
         if self.view.ring.asked == Some(want) {
             return;
         }
@@ -212,13 +222,14 @@ impl App {
         // Tiles shaped as the frame, three across and three down: the
         // middle one, and the variants on a hexagon (color) or in a grid
         // (tone) around it.
+        let mode = self.ring_mode();
         let gap = 12.0;
         let aspect = center.aspect_ratio();
         let tw = ((room.width() - 4.0 * gap) / 3.0).min((room.height() - 4.0 * gap) / 3.0 * aspect).max(16.0);
         let size = egui::vec2(tw, tw / aspect);
         let (dx, dy) = (size.x + gap, size.y + gap);
         let c = room.center();
-        let places: Vec<egui::Vec2> = match self.view.ring.mode {
+        let places: Vec<egui::Vec2> = match mode {
             Mode::Color => vec![egui::vec2(dx, 0.0), egui::vec2(dx / 2.0, -dy), egui::vec2(-dx / 2.0, -dy), egui::vec2(-dx, 0.0), egui::vec2(-dx / 2.0, dy), egui::vec2(dx / 2.0, dy)],
             Mode::Tone => TONES.iter().map(|(_, e, c)| egui::vec2(c * dx, -e * dy)).collect(),
         };
@@ -229,7 +240,7 @@ impl App {
         painter.rect_filled(all.expand(gap), 0.0, self.backdrop.color());
         egui::Image::new(&center).paint_at(ui, cell);
         painter.rect_stroke(cell, 0.0, egui::Stroke::new(2.0, ui.visuals().selection.stroke.color), egui::StrokeKind::Outside);
-        let now = match self.view.ring.mode {
+        let now = match mode {
             Mode::Color => Change::Balance(self.ring_base(i)),
             Mode::Tone => {
                 let (exposure, contrast) = self.tone_base(i);

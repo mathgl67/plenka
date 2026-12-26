@@ -17,7 +17,7 @@ mod zones;
 
 use super::*;
 use crate::scan::Scanned;
-use crate::testroll::synthetic_roll;
+use crate::testroll::{bw_roll, synthetic_roll};
 use crate::work::Msg;
 use egui::accesskit::Role;
 use egui_kittest::kittest::{By, NodeT, Queryable};
@@ -116,9 +116,9 @@ fn wheel(lines: f32, modifiers: egui::Modifiers) -> egui::Event {
     }
 }
 
-/// Step until the ring's six variants are rendered.
+/// Step until the ring's variants are rendered.
 fn ring_rendered(h: &mut Harness<'_, App>) {
-    wait(h, "the ring's variants", |a| a.view.ring.ready());
+    wait(h, "the ring's variants", |a| a.view.ring.ready(a.ring_mode()));
     h.step();
 }
 

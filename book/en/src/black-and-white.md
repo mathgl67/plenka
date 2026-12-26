@@ -25,6 +25,10 @@ matters:
 - **Film gamma** (**Advanced**), if the film was pushed or pulled: a higher
   value for a contrasty development, so that the positive is softer.
 
+To choose exposure and contrast by eye, open a frame and press
+<kbd>G</kbd>: [the ring](tone.md#by-eye-the-ring) shows it among eight
+variants.
+
 ```sh
 plenka convert 2026-015/ --contrast 0.3 --clarity 0.1
 ```
