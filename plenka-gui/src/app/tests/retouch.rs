@@ -4,6 +4,7 @@
 //! The Retouch tool: strokes painted on the picture, moved, their source.
 
 use super::*;
+use crate::app::views::Tool;
 use plenka_filmscan::retouch::{Kind, Stamp};
 
 /// The roll `name` of 3 frames, its second one in the frame view, the tool
@@ -144,7 +145,7 @@ fn a_hair_a_clone_and_the_keys() {
         h.run_steps(2);
         h.key_press(egui::Key::S);
         h.run_steps(2);
-        assert!(h.state().retouching() && !h.state().masking() && !h.state().view.cropping && !h.state().view.compare, "{key:?}");
+        assert!(h.state().retouching() && !h.state().masking() && !h.state().view.has(Tool::Crop) && !h.state().view.has(Tool::Compare), "{key:?}");
     }
     h.key_press(egui::Key::Escape);
     h.run_steps(2);

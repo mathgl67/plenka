@@ -87,6 +87,9 @@ plenka convert roll1/                    # by the roll's export recipes, into ro
 | [`plenka-cli`](https://crates.io/crates/plenka-cli) | the `plenka` command | |
 | [`plenka-gui`](https://crates.io/crates/plenka-gui) | the `plenka-gui` interface (egui) | |
 
+What changes from one version to the next is in
+[`CHANGELOG.md`](https://github.com/mathgl67/plenka/blob/main/CHANGELOG.md).
+
 The guide's sources are in `book/`; design and protocol notes are in
 [`docs/`](https://github.com/mathgl67/plenka/tree/main/docs).
 

@@ -152,6 +152,15 @@ impl Recipes {
         names.iter().map(|n| self.get(n).with_context(|| format!("no export recipe named {n:?} (those are: {})", self.names().join(", ")))).collect()
     }
 
+    /// [`Recipes::chosen`] for an export, which needs one.
+    pub fn to_export(&self, names: &[String]) -> Result<Vec<&Recipe>> {
+        let chosen = self.chosen(names)?;
+        if chosen.is_empty() {
+            bail!("no export recipe chosen: recipes.toml has no {DEFAULT}; name one (--export, or export in plenka.toml), or write {DEFAULT} = [{:?}] at its top", self.list.first().map_or("tiff", |r| &r.name));
+        }
+        Ok(chosen)
+    }
+
     pub fn names(&self) -> Vec<String> {
         self.list.iter().map(|r| r.name.clone()).collect()
     }
@@ -205,11 +214,10 @@ impl Recipes {
     }
 
     /// The recipes written over `old`, the text of a recipes.toml: its
-    /// comments and the values that do not change kept, as the recipes are
-    /// only added, edited or removed. Recipes put in another order, or an
-    /// `old` that is not TOML, give [`Recipes::to_toml`].
+    /// comments and the values that do not change kept. An `old` that is
+    /// not TOML gives [`Recipes::to_toml`].
     pub fn to_toml_over(&self, old: &str) -> String {
-        toml_over(self.document(), old)
+        crate::config::over(self.document(), old)
     }
 
     /// The recipes as a recipes.toml document of their own.
@@ -254,7 +262,7 @@ impl Recipes {
 
     /// The recipes of `path`; without the file, the default ones.
     pub fn load(path: &Path) -> Result<Recipes> {
-        match read_config(path)? {
+        match crate::config::read(path)? {
             Some(text) => Recipes::parse(&text, &path.display().to_string()),
             None => Ok(Recipes::default()),
         }
@@ -264,96 +272,13 @@ impl Recipes {
     /// kept, [`Recipes::to_toml_over`]).
     pub fn save(&self, path: &Path) -> Result<()> {
         self.list.iter().try_for_each(Recipe::check)?;
-        let text = match read_config(path) {
-            Ok(Some(old)) => self.to_toml_over(&old),
-            _ => self.to_toml(),
-        };
-        write_config(path, &text)
+        crate::config::save(path, self.document())
     }
-}
-
-/// `new`, a document of tables by name (and a `default` value), written
-/// over the text `old`: its comments and the values that do not change
-/// kept. Tables put in another order, or an `old` that is not TOML, give
-/// `new` alone.
-pub(crate) fn toml_over(new: toml_edit::DocumentMut, old: &str) -> String {
-    let Ok(mut doc) = old.parse::<toml_edit::DocumentMut>() else { return new.to_string() };
-    // Without a value's spaces and comments, to tell a change.
-    let bare = |i: &toml_edit::Item| {
-        i.as_value().map(|v| {
-            let mut v = v.clone();
-            v.decor_mut().clear();
-            v.to_string()
-        })
-    };
-    let names: Vec<String> = doc.iter().filter(|(_, i)| i.is_table_like()).map(|(k, _)| k.to_string()).collect();
-    for name in names.iter().filter(|n| new.get(n).is_none()) {
-        doc.remove(name);
-    }
-    for (key, item) in new.iter() {
-        match (doc.get_mut(key), item) {
-            (Some(old), toml_edit::Item::Table(t)) if old.is_table() => {
-                let old = old.as_table_mut().expect("a table");
-                let gone: Vec<String> = old.iter().filter(|(k, _)| !t.contains_key(k)).map(|(k, _)| k.to_string()).collect();
-                for k in gone {
-                    old.remove(&k);
-                }
-                for (k, v) in t.iter() {
-                    if old.get(k).and_then(bare) != bare(v) {
-                        old[k] = v.clone();
-                    }
-                }
-            }
-            (Some(old), v) if old.is_value() && v.is_value() => {
-                if bare(old) != bare(v) {
-                    *old = v.clone();
-                }
-            }
-            _ => {
-                doc.insert(key, item.clone());
-            }
-        }
-    }
-    let order = |d: &toml_edit::DocumentMut| d.iter().filter(|(_, i)| i.is_table_like()).map(|(k, _)| k.to_string()).collect::<Vec<_>>();
-    if order(&doc) != order(&new) {
-        return new.to_string();
-    }
-    doc.to_string()
-}
-
-/// The text of a file of the configuration folder; none without the file.
-pub fn read_config(path: &Path) -> Result<Option<String>> {
-    match std::fs::read_to_string(path) {
-        Ok(text) => Ok(Some(text)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e).with_context(|| format!("read {}", path.display())),
-    }
-}
-
-/// `text` written to `path`, its folder made if needed.
-pub fn write_config(path: &Path, text: &str) -> Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
-    }
-    crate::atomic::write(path, text)
-}
-
-/// The user's configuration folder for plenka: `plenka/` in the system's.
-pub fn config_dir() -> Result<PathBuf> {
-    let folder = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
-    let config = if cfg!(windows) {
-        folder("APPDATA")
-    } else if cfg!(target_os = "macos") {
-        folder("HOME").map(|h| h.join("Library/Application Support"))
-    } else {
-        folder("XDG_CONFIG_HOME").or_else(|| folder("HOME").map(|h| h.join(".config")))
-    };
-    Ok(config.context("no configuration folder: HOME is not set")?.join("plenka"))
 }
 
 /// The user's recipes file.
 pub fn user_path() -> Result<PathBuf> {
-    Ok(config_dir()?.join(FILE_NAME))
+    Ok(crate::config::dir()?.join(FILE_NAME))
 }
 
 #[cfg(test)]
@@ -444,6 +369,14 @@ mod tests {
     }
 
     #[test]
+    fn an_export_needs_a_recipe() {
+        let r = Recipes::parse("[web]\nformat = \"jpeg\"\n", "t").unwrap();
+        let e = r.to_export(&[]).unwrap_err().to_string();
+        assert!(e.contains("default = [\"web\"]"), "{e}");
+        assert_eq!(r.to_export(&["web".into()]).unwrap().len(), 1);
+    }
+
+    #[test]
     fn recipes_on_disk() {
         let d = crate::testutil::tmp_dir("recipes");
         let path = d.join("conf").join(FILE_NAME);
@@ -453,6 +386,29 @@ mod tests {
         r.save(&path).unwrap();
         assert_eq!(Recipes::load(&path).unwrap(), r);
         assert!(user_path().unwrap().ends_with(Path::new("plenka").join(FILE_NAME)));
+    }
+
+    /// As the windows do: a copy put after the one copied, a new name, the
+    /// last one removed put back.
+    #[test]
+    fn comments_stay_with_a_copy_and_a_new_name() {
+        let text = "# mine\ndefault = [\"web\"] # what I export\n\n# for the screen\n[web]\nformat = \"jpeg\"\nsize = 1920 # long edge\n\n# to print\n[print]\nformat = \"tiff\"\n";
+        let first = Recipes::parse(text, "t").unwrap();
+        // Once saved by plenka: every field is there.
+        let text = first.to_toml_over(text);
+        let kept = |r: &Recipes, name: &str| {
+            let over = r.to_toml_over(&text);
+            assert_eq!(Recipes::parse(&over, "t").unwrap(), *r, "{over}");
+            for c in ["# mine\n", "# what I export", &format!("# for the screen\n[{name}]"), "size = 1920 # long edge", "# to print\n[print]"] {
+                assert!(over.contains(c), "{c:?} in\n{over}");
+            }
+        };
+        let mut r = first.clone();
+        r.list.insert(1, Recipe { name: "web-2".into(), folder: "web-2".into(), ..first.list[0].clone() });
+        kept(&r, "web");
+        let mut r = first.clone();
+        (r.list[0].name, r.default) = ("screen".into(), vec!["screen".into()]);
+        kept(&r, "screen");
     }
 
     #[test]
@@ -472,10 +428,12 @@ mod tests {
         }
         assert!(!saved.contains("print"), "{saved}");
         assert_eq!(Recipes::load(&path).unwrap(), r);
-        // In another order: written anew, the same recipes.
+        // In another order: each with its comments.
         r.list.reverse();
         r.save(&path).unwrap();
         assert_eq!(Recipes::load(&path).unwrap(), r);
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("# mine\n") && saved.contains("# for the screen\n[web]") && saved.find("[raw]") < saved.find("[web]"), "{saved}");
         assert_eq!(r.to_toml_over("not = [toml"), r.to_toml());
         // Unchanged: the same text.
         let text = std::fs::read_to_string(&path).unwrap();

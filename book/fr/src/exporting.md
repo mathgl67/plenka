@@ -2,7 +2,7 @@
 
 ## Dans l'interface
 
-Cliquez sur **Exporter les positifs**, ou appuyez sur
+Cliquez sur **Exporter le film**, ou appuyez sur
 <kbd>Ctrl</kbd>+<kbd>E</kbd> deux fois (la première montre l'onglet
 **Export**). Les fichiers vont dans le dossier du rouleau :
 `tiff/` par défaut. Pour choisir ce qui est écrit, ouvrez l'onglet
@@ -158,7 +158,8 @@ Les longueurs (toutes sauf `rough`) sont en pourcentage du petit côté de
 l'image : le même aspect à toutes les tailles. La taille de la recette est
 celle du fichier, bordure comprise ; la résolution du tirage reste celle de
 l'image. Pour un fichier carré ou 4:5, réglez les **Proportions** de la
-[recette](#recettes).
+[recette](#recettes) ; sans recette, avec `-o`, la clé `ratio` (`ratio=4:5`),
+et `turn=false` pour les prendre telles quelles.
 
 Elles sont enregistrées dans [`borders.toml`](borders-file.md). Celle du
 rouleau est la clé `border` de `plenka.toml`, celle d'une vue la même clé de

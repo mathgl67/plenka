@@ -146,7 +146,7 @@ impl UsbTransport {
         match c.status {
             Ok(()) => Ok(c.buffer[..c.actual_len].to_vec()),
             Err(TransferError::Cancelled) => Ok(Vec::new()),
-            Err(e) => Err(Error::Transfer(e)),
+            Err(e) => Err(e.into()),
         }
     }
 }
@@ -208,7 +208,7 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
 }
 
 fn check(status: std::result::Result<(), TransferError>) -> Result<()> {
-    status.map_err(Error::Transfer)
+    status.map_err(Error::from)
 }
 
 impl Transport for UsbTransport {

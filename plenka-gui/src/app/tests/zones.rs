@@ -4,6 +4,7 @@
 //! The Masks tool: shapes drawn on the picture, their settings, copied.
 
 use super::*;
+use crate::app::views::Tool;
 use plenka_filmscan::zone::{Shape, Zone};
 
 /// The roll `name` of 3 frames, its second one in the frame view, the tool
@@ -162,7 +163,7 @@ fn the_list_of_masks() {
         h.run_steps(2);
         h.key_press(egui::Key::M);
         h.run_steps(2);
-        assert!(h.state().masking() && !h.state().view.cropping && !h.state().view.ring.open && !h.state().view.compare, "{key:?}");
+        assert!(h.state().masking() && !h.state().view.has(Tool::Crop) && !h.state().view.has(Tool::Ring) && !h.state().view.has(Tool::Compare), "{key:?}");
     }
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
@@ -593,7 +594,7 @@ fn nothing_stays_held() {
     assert!(h.state().view.look.zoom.keep_clicks);
     h.key_press(egui::Key::C);
     settle(&mut h);
-    assert!(h.state().view.cropping && !h.state().view.look.zoom.keep_clicks);
+    assert!(h.state().view.has(Tool::Crop) && !h.state().view.look.zoom.keep_clicks);
     h.key_press(egui::Key::M);
     h.state_mut().set(Some(2), "zone", Some(toml::Value::Array(vec!["circle:0.5,0.5,0.2,0.2;exposure=1".into()])));
     h.state_mut().changed(Some(1));

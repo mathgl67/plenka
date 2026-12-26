@@ -26,9 +26,9 @@ The window has two screens, chosen at the top left:
 | **saved** | the roll's settings are on disk; beside it, what is being measured or rendered |
 | **Size** | the size of the frames on the light table (or <kbd>Ctrl</kbd>+wheel) |
 | sun or moon | switch to the light or the dark theme |
-| **Export positives** | at the right end: write the positives (see [Exporting](export.md)) |
+| **Export the roll** | at the right end: write the positives (see [Exporting](export.md)) |
 
-**History** and **Export positives** are the Roll screen's,
+**History** and **Export the roll** are the Roll screen's,
 and **Size** the light table's: the bar shows them there only.
 
 Without a roll open, the window shows those opened before, each with its

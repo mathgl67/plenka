@@ -703,9 +703,10 @@ impl App {
         }
     }
 
-    /// The exposure frame `i` is rendered with.
-    fn frame_exposure(&self, i: usize, roll: f32) -> f32 {
-        self.work.analysis.as_ref().map_or(roll, |a| a.of_frame(self.item_of(i)).exposure)
+    /// The exposure frame `i` is rendered with; `roll`, the roll's, while it
+    /// is not analysed.
+    pub(super) fn frame_exposure(&self, i: usize, roll: f32) -> f32 {
+        self.work.analysis.as_ref().zip(self.item_of(i)).map_or(roll, |(a, k)| a.of_frame(k).exposure)
     }
 
     /// Move a number setting (or the exposure) `steps` of its step, for the
@@ -1012,11 +1013,11 @@ impl App {
                 changed = app.roll_rows(ui, &roll, film, group, cols).or(changed);
             });
             if reset {
+                changed = Some(first_to_measure(&keys, |k| self.settings.roll.contains_key(k)));
                 for &k in &keys {
                     self.set(None, k, None);
                     self.panel.texts.remove(&text_key(None, k));
                 }
-                changed = Some(first_to_measure(&keys));
             }
         }
         if let Some(key) = changed {
@@ -1196,13 +1197,13 @@ impl App {
                 changed = app.frame_rows(ui, i, &fa, film, group, cols).or(changed);
             });
             if reset {
+                changed = Some(first_to_measure(&keys, |k| numbers.iter().any(|n| self.settings.frames.get(n).is_some_and(|t| t.contains_key(k)))));
                 // Where the picture is: the active frame's alone.
                 let each = numbers.iter().flat_map(|m| keys.iter().map(move |k| (m, k)));
                 for (&m, &k) in each.filter(|(m, k)| **m == n || !ALONE.contains(*k)) {
                     self.set(Some(m), k, None);
                     self.panel.texts.remove(&text_key(Some(m), k));
                 }
-                changed = Some(first_to_measure(&keys));
             }
         }
         if let Some(key) = changed {
@@ -1361,10 +1362,12 @@ fn group_keys(group: Group, film: Film, frame: bool) -> Vec<&'static str> {
     exposure.into_iter().chain(CONTROLS.iter().filter(|c| c.group == group && film.shows(c.when) && (!frame || PER_FRAME.contains(&c.key))).map(|c| c.key)).collect()
 }
 
-/// Of settings put back, one the frames are measured again for if there
-/// is one (it also renders), else the first.
-fn first_to_measure(keys: &[&'static str]) -> &'static str {
-    keys.iter().copied().find(|k| REMEASURE.contains(k)).or(keys.first().copied()).unwrap_or_default()
+/// Of the settings `keys` put back, those `set` until now, the one that asks
+/// for the most: the frames measured wholly again, measured for a crop, or
+/// rendered.
+fn first_to_measure(keys: &[&'static str], set: impl Fn(&str) -> bool) -> &'static str {
+    let work = |k: &&str| if !REMEASURE.contains(k) { 2 } else if RECROP.contains(k) { 1 } else { 0 };
+    keys.iter().copied().filter(|k| set(k)).min_by_key(work).or(keys.first().copied()).unwrap_or_default()
 }
 
 /// The reset of setting `key`, at the right end of the row whose top is
@@ -1425,6 +1428,16 @@ const WHEEL_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A section put back asks for the work of what was set in it: the
+    /// frames straightened again, not only cut again.
+    #[test]
+    fn a_reset_asks_for_the_most_work() {
+        let keys = group_keys(Group::Geometry, Film { color: None, infrared: false, slide: false }, false);
+        let first = |set: &[&str]| first_to_measure(&keys, |k| set.contains(&k));
+        assert_eq!(first(&["angle", "crop", "deskew", "mirror"]), "deskew");
+        assert_eq!((first(&["mirror", "crop"]), first(&["mirror"])), ("crop", "mirror"));
+    }
 
     /// Every control is a conversion setting the file takes, and those of
     /// a frame are per-frame settings or the roll's alone.

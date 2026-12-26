@@ -48,6 +48,13 @@ pub struct World {
     reading: bool,
     /// Transfers that fail from then on.
     pub fails_at: Option<f64>,
+    /// Reads of the image left before one that times out, once.
+    pub late: Option<usize>,
+    /// The motor does not turn; it never ends its move.
+    pub stuck: bool,
+    pub endless: bool,
+    /// The lamp gives no light.
+    pub dark: bool,
     /// The start of the motor, counted.
     pub moves: usize,
     /// The light through the film at a place (inches): 1 for none.
@@ -91,6 +98,10 @@ impl World {
             given: 0,
             reading: false,
             fails_at: None,
+            late: None,
+            stuck: false,
+            endless: false,
+            dark: false,
             moves: 0,
             film,
             slips: 0,
@@ -169,6 +180,12 @@ impl World {
             0x5D => self.front_end[self.selected] = (v as u16) << 8,
             0x5E => self.front_end[self.selected] |= v as u16,
             0x0F if v == 1 => self.start(),
+            // The block that brings home a carriage left away, in 6 s from
+            // the far end.
+            0x0B if v == 0x8C && self.carriage() && self.place == Place::Past => {
+                self.busy = self.now + 6.0;
+                self.then = (Place::Slot, true);
+            }
             _ => {}
         }
     }
@@ -190,12 +207,18 @@ impl World {
         }
         assert!(power & 0x10 != 0, "a move without power");
         self.moves += 1;
+        if self.stuck {
+            return;
+        }
         let took = 0.1 + self.feed() as f64 * if self.carriage() { 0.083e-3 } else { 0.2e-3 };
         if self.carriage() {
             self.busy = self.now + took;
             self.then = (Place::Past, true);
             if self.feed() == 28292 {
                 self.signals.push((self.now + 0.95, 0x04));
+            }
+            if self.endless {
+                self.busy = f64::INFINITY;
             }
             return;
         }
@@ -210,6 +233,14 @@ impl World {
             }
             _ => (Place::Past, true),
         };
+        if self.endless {
+            self.busy = f64::INFINITY;
+        }
+    }
+
+    /// The motor turning now.
+    pub fn moving(&self) -> bool {
+        self.busy > self.now
     }
 
     /// The samples of the calibration's next block, or of the pass.
@@ -217,7 +248,7 @@ impl World {
         let of135 = self.model == OpticFilm::Of135;
         let long = if self.carriage() { 10378 } else { 5184 };
         let infrared = self.carriage() && self.regs[0x37] & 4 != 0;
-        let lit = self.regs[3] & 0x10 != 0 || infrared;
+        let lit = !self.dark && (self.regs[3] & 0x10 != 0 || infrared);
         let (pixels, lines) = match (self.block, self.model) {
             (0 | 1 | 3 | 4, _) => (512, 1),
             (2, _) => (long, 1),
@@ -329,6 +360,12 @@ impl Bus for Sim {
     fn bulk_in(&mut self, len: usize, into: &mut Vec<u8>) -> Result<()> {
         let mut w = self.0.borrow_mut();
         w.step()?;
+        if let Some(n) = w.late {
+            w.late = n.checked_sub(1);
+            if n == 0 {
+                return Err(Error::Timeout);
+            }
+        }
         let at = w.given;
         into.extend_from_slice(&w.image[at..at + len]);
         w.given += len;
@@ -500,6 +537,65 @@ mod tests {
         // Away from home: brought back by the start.
         w.borrow_mut().place = Place::Past;
         assert_eq!(s.state().unwrap(), "Away { scanning: false }");
+        assert!(s.prepare(&mut |_| panic!("asked")).unwrap());
+        assert_eq!((s.state().unwrap().as_str(), w.borrow().place), ("Ready { lamp: false }", Place::Slot));
+        assert!(s.scan_image(&request(600, None), &mut |_, _| true).unwrap().is_some());
+        // On its way: waited for.
+        w.borrow_mut().place = Place::Past;
+        w.borrow_mut().set(0x02, 0x78);
+        w.borrow_mut().set(0x0B, 0x8C);
+        assert!(s.prepare(&mut |_| panic!("asked")).unwrap());
+        assert_eq!(s.state().unwrap(), "Ready { lamp: false }");
+    }
+
+    /// A read that times out in the middle of a pass is the error told; the
+    /// motor is stopped, and an 8200i's carriage home, ready for a scan.
+    #[test]
+    fn a_read_that_times_out_mid_pass() {
+        for model in [OpticFilm::Of135, OpticFilm::Of135i, OpticFilm::Of8200i] {
+            let (mut s, w) = open(model, if model == OpticFilm::Of8200i { Place::Slot } else { Place::Out });
+            assert!(s.prepare(&mut person(&w, true).1).unwrap());
+            let mut reads = 0;
+            let e = s.scan_image(&request(300, None), &mut |_, _| {
+                reads += 1;
+                w.borrow_mut().late = (reads == 2).then_some(0);
+                true
+            }).unwrap_err();
+            assert!(matches!(e, Error::Timeout) && reads == 2, "{model:?}: {e}");
+            assert!(!w.borrow().moving(), "{model:?}");
+            if model == OpticFilm::Of8200i {
+                assert_eq!(s.state().unwrap(), "Ready { lamp: false }");
+                assert!(s.scan_image(&request(300, None), &mut |_, _| true).unwrap().is_some());
+            } else {
+                assert_eq!(w.borrow().regs[2] & 0x10, 0, "the motor's power is off");
+            }
+        }
+    }
+
+    /// A motor that does not turn or does not stop, a lamp that gives no
+    /// light: told, the motor at rest.
+    #[test]
+    fn a_motor_or_a_lamp_that_fails() {
+        let error = |model, wrong: fn(&mut World)| {
+            let (mut s, w) = open(model, if model == OpticFilm::Of8200i { Place::Slot } else { Place::Out });
+            let mut does = person(&w, true).1;
+            if model == OpticFilm::Of8200i {
+                s.prepare(&mut does).unwrap();
+            }
+            wrong(&mut w.borrow_mut());
+            let e = s.prepare(&mut does).and_then(|_| s.scan_image(&request(300, None), &mut |_, _| true)).unwrap_err().to_string();
+            assert!(!w.borrow().moving(), "{model:?}: {e}");
+            e
+        };
+        for model in [OpticFilm::Of135, OpticFilm::Of135i, OpticFilm::Of8200i] {
+            let carriage = model == OpticFilm::Of8200i;
+            let e = error(model, |w| w.stuck = true);
+            assert!(e.contains(if carriage { "did not report its reference" } else { "the motor does not start" }), "{model:?}: {e}");
+            let e = error(model, |w| w.endless = true);
+            assert!(e.contains(if carriage { "the first step: not within" } else { "the move is not over" }), "{model:?}: {e}");
+            let e = error(model, |w| w.dark = true);
+            assert!(e.contains("too little light"), "{model:?}: {e}");
+        }
     }
 
     #[test]

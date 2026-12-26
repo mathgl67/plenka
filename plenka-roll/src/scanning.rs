@@ -3,7 +3,7 @@
 
 //! Scanning: previews, frame detection, scans with or without infrared.
 
-use crate::convert::{contact_name, convert_roll, infrared_defects, recipe_outputs, report_dirt, tell_unused, Dirt, Output, RollFrame};
+use crate::convert::{contact_name, convert_roll, infrared_defects, recipe_outputs, replaced, report_dirt, roll_settings, tell_unused, Dirt, Output, RollFrame};
 use crate::library::Library;
 use crate::signatures::Signing;
 use crate::device::{select, session};
@@ -12,7 +12,7 @@ use crate::imageops::{plane, reduce, to_gray};
 use crate::output::{write_annotated, write_scan, write_tiff};
 use crate::tiff::Compression;
 use crate::settings::{AreaMm, ConvertArgs, DetectArgs, Experiments, FilmArg, FilmSourceArg, FirstArg, GammaArg, ModeArg, ScanArgs, RollFilm, ScanFramesArgs, SourceArg};
-use crate::settings_file::{SettingsFile, FILE_NAME, FILM};
+use crate::settings_file::{Layer, SettingsFile, FILE_NAME, FILM};
 use crate::perf;
 use crate::progress::{Cancelled, Event, Report};
 use crate::tiff;
@@ -79,7 +79,7 @@ fn timed_scan<T>(s: &mut dyn Scanner, frame: Option<usize>, f: impl FnOnce(&mut 
 
 /// Scan with infrared to `output`; `ir`: the infrared pass' depth, and
 /// whether it is Epson's "ICE Lite".
-pub fn scan_ice(s: &mut dyn Scanner, req: &ScanRequest, ir: (u8, bool), output: &std::path::Path, c: Compression, r: &dyn Report) -> Result<()> {
+pub fn scan_ice(s: &mut dyn Scanner, scanner: Option<&str>, req: &ScanRequest, ir: (u8, bool), output: &std::path::Path, c: Compression, r: &dyn Report) -> Result<()> {
     let (ir_depth, lite) = ir;
     let ir_color = ModeArg::Gray.format(ir_depth);
     let start = Instant::now();
@@ -89,7 +89,7 @@ pub fn scan_ice(s: &mut dyn Scanner, req: &ScanRequest, ir: (u8, bool), output: 
         r.line(format!("  pass {pass} done at {:.0} s", start.elapsed().as_secs_f64()));
     });
     let (rgb, ir) = timed_scan(s, None, |s| Ok(s.scan_ice(req, ir_color, lite, &mut progress)?.ok_or(Cancelled)?))?;
-    write_scan(&rgb, &tiff::ScanMeta::default(), c, output)?;
+    write_scan(&rgb, &meta_of(scanner, req), c, output)?;
     let irp = ir_path(output);
     write_scan(&ir, &tiff::ScanMeta::default(), c, &irp)?;
     r.line(format!(
@@ -140,13 +140,25 @@ pub fn frame_lines(det: &plenka_filmscan::frames::Detection, dpi: f64) -> Vec<St
     strips.chain(frames).collect()
 }
 
-pub fn scan(s: &mut dyn Scanner, req: &ScanRequest, output: &std::path::Path, c: Compression, r: &dyn Report) -> Result<()> {
+/// What a scan's TIFF says of it: the scanner, now, and where the frame lies
+/// in the holder (its left and top, mm): frames of one strip share their
+/// left edge, which is how the contact sheet finds the strips.
+fn scan_meta(scanner: Option<&str>, position_mm: Option<(f64, f64)>) -> tiff::ScanMeta {
+    tiff::ScanMeta { scanner: scanner.map(str::to_string), date: Some(tiff::exif_date(std::time::SystemTime::now())), position_mm }
+}
+
+/// [`scan_meta`] of a request.
+fn meta_of(scanner: Option<&str>, req: &ScanRequest) -> tiff::ScanMeta {
+    scan_meta(scanner, req.area.map(|(l, t, ..)| (l * 25.4, t * 25.4)))
+}
+
+pub fn scan(s: &mut dyn Scanner, scanner: Option<&str>, req: &ScanRequest, output: &std::path::Path, c: Compression, r: &dyn Report) -> Result<()> {
     let start = Instant::now();
     let mut progress = throttled(r, Duration::from_millis(250), || {});
     r.line(format!("Scanning {:?} {:?} at {} dpi...", req.source, req.color, req.resolution));
     let image = timed_scan(s, None, |s| Ok(s.scan_image(req, &mut progress)?.ok_or(Cancelled)?))?;
     r.line(format!("Got {} x {} px in {:.1} s", image.width, image.height, start.elapsed().as_secs_f64()));
-    write_scan(&image, &tiff::ScanMeta::default(), c, output)?;
+    write_scan(&image, &meta_of(scanner, req), c, output)?;
     r.line(format!("Saved {}", output.display()));
     Ok(())
 }
@@ -238,10 +250,11 @@ fn scan_on(model: Option<&plenka_drivers::Model>, open: impl FnOnce() -> Result<
     };
     let req = scan_request(a, focus, x);
     check_request(model, &req, a.ice)?;
+    let name = model.map(|m| m.name);
     if a.ice {
-        return scan_ice(open()?.as_mut(), &req, (a.ir_depth, x.ice_lite), &a.output, a.compression, r);
+        return scan_ice(open()?.as_mut(), name, &req, (a.ir_depth, x.ice_lite), &a.output, a.compression, r);
     }
-    scan(open()?.as_mut(), &req, &a.output, a.compression, r)
+    scan(open()?.as_mut(), name, &req, &a.output, a.compression, r)
 }
 
 pub fn scan_request(a: &ScanArgs, focus: Option<f64>, x: &Experiments) -> ScanRequest {
@@ -269,17 +282,17 @@ pub fn scan_request(a: &ScanArgs, focus: Option<f64>, x: &Experiments) -> ScanRe
 
 /// `plenka scan-frames`: preview the holder, find the frames, scan each one
 /// and with `--convert` turn them into positives as one roll.
-pub fn scan_frames(a: ScanFramesArgs, library: &Library, r: &dyn Report) -> Result<()> {
+pub fn scan_frames(a: ScanFramesArgs, given: &Layer, library: &Library, r: &dyn Report) -> Result<()> {
     if a.convert && a.gamma != GammaArg::Linear {
         bail!("--convert needs linear scans: --gamma 1.0");
     }
     if a.convert {
-        library.recipes.chosen(&a.convert_args.export)?;
+        library.recipes.to_export(&a.convert_args.export)?;
     }
     check_scan_options(a.source.source(), Some(a.detect.film), a.mode, a.ice)?;
     let scanner = select(a.device.get(), r)?;
     check_frames_request(scanner.model, &a)?;
-    scan_frames_with(session(&scanner, r)?.as_mut(), &a, scanner.model.map(|m| m.name), library, r)?;
+    scan_frames_with(session(&scanner, r)?.as_mut(), &a, given, scanner.model.map(|m| m.name), library, r)?;
     Ok(())
 }
 
@@ -448,13 +461,7 @@ fn finish_frame(img: Image, ir: Option<Image>, area: AreaMm, path: &Path, scanne
     let job = perf::job("scan-write", number.checked_sub(1).map(|n| n as usize));
     job.pixels(px);
     let result = (|| {
-        // Where the frame lies in the holder: frames of one strip share
-        // their left edge, which is how the contact sheet finds the strips.
-        let meta = tiff::ScanMeta {
-            scanner: scanner.map(str::to_string),
-            date: Some(tiff::exif_date(std::time::SystemTime::now())),
-            position_mm: Some((area.0, area.1)),
-        };
+        let meta = scan_meta(scanner, Some((area.0, area.1)));
         let write = |img: &Image, meta: &tiff::ScanMeta, path: &Path| perf::timed("write-scan", px, || write_scan(img, meta, conv.compression, path)).with_context(|| format!("write {}", path.display()));
         write(&img, &meta, path)?;
         let mut frame = ScannedFrame { number, path: path.to_path_buf(), ir: None, mask: None, dirt: None };
@@ -546,7 +553,7 @@ fn keep_film(a: &ScanFramesArgs, prefix: &str, r: &dyn Report) -> Result<()> {
         return Ok(());
     }
     // First, before any table; the rest of the file as it is.
-    crate::atomic::write(&path, format!("{FILM} = \"slide\"\n{text}"))?;
+    crate::atomic::write_in_roll(&path, format!("{FILM} = \"slide\"\n{text}"))?;
     r.line(format!("Slides: recorded in {}", path.display()));
     Ok(())
 }
@@ -556,19 +563,18 @@ fn keep_film(a: &ScanFramesArgs, prefix: &str, r: &dyn Report) -> Result<()> {
 /// `count` frames from `first`, by the roll's recipes (`--export`, else the
 /// default ones) into their folders of the roll; the contact sheet at its
 /// root when asked.
-fn roll_outputs(prefix: &str, earlier: &[(u32, PathBuf)], first: u32, count: usize, library: &Library, conv: &mut ConvertArgs, r: &dyn Report) -> Result<std::collections::BTreeMap<u32, Vec<Output>>> {
+fn roll_outputs(prefix: &str, earlier: &[(u32, PathBuf)], first: u32, count: usize, library: &Library, (conv, own, given): (&mut ConvertArgs, &std::collections::BTreeMap<u32, ConvertArgs>, &Layer), r: &dyn Report) -> Result<std::collections::BTreeMap<u32, Vec<Output>>> {
     let frame_path = |n: u32| roll_file(prefix, &format!("{n:02}.tiff"));
     let base = prefix_dir(prefix);
     let roll = crate::roll::Roll::find(conv.roll.as_deref(), &frame_path(first))?;
-    let chosen = library.recipes.chosen(&conv.export)?;
+    let chosen = library.recipes.to_export(&conv.export)?;
     if conv.contact_sheet && conv.contact.is_none() {
         conv.contact = Some(base.join(contact_name(&roll, &frame_path(first))));
     }
     let all: Vec<(u32, PathBuf)> = earlier.iter().filter(|(n, _)| *n < first).cloned().chain((0..count as u32).map(|i| (first + i, frame_path(first + i)))).collect();
     let numbered: Vec<(u32, &Path)> = all.iter().map(|(n, p)| (*n, p.as_path())).collect();
-    let outputs = recipe_outputs(&numbered, &base, conv, &Default::default(), &roll, library)?;
-    // Of the command line alone: plenka.toml is not read here.
-    tell_unused(conv, |_| true, &chosen, r);
+    let outputs = recipe_outputs(&numbered, &base, conv, own, &roll, library)?;
+    tell_unused(conv, |o| given.has(o), &chosen, r);
     // The signatures' files read once here: a missing one told before the
     // scans.
     Signing::load(outputs.iter().flatten().filter_map(|o| o.signature.as_ref()))?;
@@ -603,7 +609,7 @@ fn rescan_command(a: &ScanFramesArgs, area: AreaMm, out: &Path) -> String {
 /// (`--convert`). `scanner`: its model name, recorded in each frame's
 /// TIFF. Returns the dusty-frame measures it reported, by frame number;
 /// [`Cancelled`] when `r` stops it.
-pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option<&str>, library: &Library, r: &dyn Report) -> Result<Vec<(usize, String, Dirt)>> {
+pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, given: &Layer, scanner: Option<&str>, library: &Library, r: &dyn Report) -> Result<Vec<(usize, String, Dirt)>> {
     let prefix = &roll_prefix(&a.output)?;
     let detect = &a.detect;
     // A roll in several batches: this one's frames are numbered on from
@@ -626,6 +632,7 @@ pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option
     if a.dry_run {
         return Ok(Vec::new());
     }
+    let mut scan_conv = conv.clone();
     let areas = preview.areas_mm();
     check_areas(s, a, &areas)?;
     // A scan is never overwritten: a second batch must say where it goes.
@@ -641,13 +648,25 @@ pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option
     // With --convert, the roll is converted whole, the earlier batches
     // too, by its recipes (--export, else the default ones) into their
     // folders of the roll (the names checked first).
-    let names = if a.convert { roll_outputs(prefix, &earlier, first, areas.len(), library, &mut conv, r)? } else { Default::default() };
+    // By the roll's settings (plenka.toml), as `convert` would.
+    let mut own = std::collections::BTreeMap::new();
+    if a.convert {
+        let (film, frame_size, black, stored) = (conv.film, conv.frame_size, conv.black, conv.compression);
+        (conv, own) = roll_settings(&conv, given, Some(film), &frame_path(first), r)?;
+        for f in std::iter::once(&mut conv).chain(own.values_mut()) {
+            f.frame_size = frame_size.or(f.frame_size);
+            f.black = f.black.or(black);
+        }
+        // The scans are stored as the command line says.
+        scan_conv = ConvertArgs { compression: stored, ..conv.clone() };
+    }
+    let names = if a.convert { roll_outputs(prefix, &earlier, first, areas.len(), library, (&mut conv, &own, given), r)? } else { Default::default() };
     let positive = |n: u32| names[&n].clone();
     let mut scanned: Vec<RollFrame> = Vec::new();
     if a.convert {
         for (n, input) in earlier.into_iter().filter(|(n, _)| *n < first) {
             let ir = Some(ir_path(&input)).filter(|p| p.exists());
-            scanned.push(RollFrame { outputs: positive(n), input, ir, mask: None, args: None });
+            scanned.push(RollFrame { outputs: positive(n), input, ir, mask: None, args: own.get(&n).cloned() });
         }
     }
     // How dusty each frame is (infrared, measured right after its scan),
@@ -657,7 +676,7 @@ pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option
     let frames: Vec<(AreaMm, PathBuf)> = areas.iter().enumerate().map(|(i, &area)| (area, frame_path(first + i as u32))).collect();
     // Cancelled: the frames scanned so far are kept, a next batch goes on
     // after them.
-    scan_batch(s, a, &frames, scanner, &conv, r, &mut |step| match step {
+    scan_batch(s, a, &frames, scanner, &scan_conv, r, &mut |step| match step {
         BatchStep::Begins(i) => {
             let ((l, t, w, h), out) = &frames[i];
             rescan.push(rescan_command(a, (*l, *t, *w, *h), out));
@@ -670,12 +689,13 @@ pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, scanner: Option
             }
             if a.convert {
                 // The defects found: the conversion repairs without detecting again.
-                scanned.push(RollFrame { ir: frame.ir, outputs: positive(n), input: frame.path, mask: frame.mask, args: None });
+                scanned.push(RollFrame { ir: frame.ir, outputs: positive(n), input: frame.path, mask: frame.mask, args: own.get(&n).cloned() });
             }
         }
     })?;
     if a.convert {
         // Infrared dirt is already measured; the conversion adds B&W dust.
+        replaced(&scanned, r);
         let measured = convert_roll(&scanned, &conv, r)?;
         for (i, d) in measured.into_iter().enumerate() {
             if let Some(d @ Dirt::Specks(_)) = d {

@@ -2,13 +2,15 @@
 // Copyright (C) 2026 mathgl67
 
 //! What the windows of the user's recipes, signatures and borders share: their
-//! frame (centered, of a fixed size, the roll dimmed behind), the list's
-//! cards, and the two columns.
+//! frame (centered, of a fixed size, the roll dimmed behind), the list, its
+//! cards, what is added, copied, removed and put back, the names typed, the
+//! saving, and the two columns.
 
 use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::look;
 use eframe::egui;
+use std::path::{Path, PathBuf};
 
 /// The list's width, points.
 pub(super) const LIST: f32 = 210.0;
@@ -81,6 +83,148 @@ pub(super) fn typed(typing: Option<(String, String)>, left: bool, taken: impl Fn
         t if t == from || t.is_empty() => Typed::Same,
         t if taken(t) => Typed::Taken(t.into()),
         t => Typed::Renamed(from, t.into()),
+    }
+}
+
+/// A thing of a library: a signature, a border, a recipe.
+pub(super) trait Thing: Clone {
+    fn name(&self) -> &str;
+    fn rename(&mut self, name: &str);
+}
+
+/// Whether one of `list` is named `name`.
+pub(super) fn has<T: Thing>(list: &[T], name: &str) -> bool {
+    list.iter().any(|t| t.name() == name)
+}
+
+/// What does not do in `list`, the first thing: one that does not pass
+/// `check`, or a name given twice (`twice` says it).
+pub(super) fn problem<T: Thing>(list: &[T], check: impl Fn(&T) -> anyhow::Result<()>, twice: impl Fn(&str) -> String) -> Option<String> {
+    list.iter().enumerate().find_map(|(i, t)| match check(t) {
+        Err(e) => Some(format!("{e:#}")),
+        Ok(()) => has(&list[..i], t.name()).then(|| twice(t.name())),
+    })
+}
+
+/// A library's window: open, the thing shown, what does not do; and where
+/// the library is saved (none in the tests, or when the file did not read: it
+/// is left as it is).
+pub(super) struct Window<T> {
+    pub(super) path: Option<PathBuf>,
+    pub(super) open: bool,
+    pub(super) shown: usize,
+    pub(super) error: Option<String>,
+    /// A name being typed ([`typed`]).
+    pub(super) typing: Option<(String, String)>,
+    /// The last one removed.
+    pub(super) gone: Option<Gone<T>>,
+}
+
+impl<T> Default for Window<T> {
+    fn default() -> Window<T> {
+        Window { path: None, open: false, shown: 0, error: None, typing: None, gone: None }
+    }
+}
+
+impl<T: Thing> Window<T> {
+    pub(super) fn new(path: Option<PathBuf>) -> Window<T> {
+        Window { path, ..Window::default() }
+    }
+
+    /// Where the library is saved; `unread`: that it is not.
+    pub(super) fn saved(&self, unread: &str) -> String {
+        self.path.as_ref().map_or_else(|| unread.to_string(), |p| tr!("Saved in {}", p.display()))
+    }
+
+    /// Over the fields: what does not do, or that nothing is saved (`saved`).
+    pub(super) fn notices(&self, ui: &mut egui::Ui, saved: String) {
+        if let Some(e) = &self.error {
+            super::notice::error(ui, e.clone());
+        } else if self.path.is_none() {
+            super::notice::warning(ui, saved);
+        }
+    }
+
+    /// The things of `list` in the column `rect`: `card` draws one (its place
+    /// in the list, whether it is shown), `copy` makes the copy of one, `new`
+    /// one more. Returns the one removed, and where it was.
+    pub(super) fn list(&mut self, ui: &mut egui::Ui, (id, rect): (&str, egui::Rect), list: &mut Vec<T>, mut card: impl FnMut(&mut egui::Ui, &T, bool) -> Option<Asked>, copy: impl FnOnce(&[T], T) -> T, new: impl FnOnce(&[T]) -> T) -> Option<(usize, T)> {
+        column(ui, id, rect, |ui| {
+            let shown = self.shown.min(list.len().saturating_sub(1));
+            let mut asked = None;
+            for (i, t) in list.iter().enumerate() {
+                asked = card(ui, t, i == shown).map(|a| (i, a)).or(asked);
+            }
+            let mut removed = None;
+            match asked {
+                Some((i, Asked::Show)) => self.shown = i,
+                Some((i, Asked::Duplicate)) => {
+                    let t = copy(list, list[i].clone());
+                    list.insert(i + 1, t);
+                    self.shown = i + 1;
+                }
+                Some((i, Asked::Remove)) => {
+                    removed = Some((i, list.remove(i)));
+                    self.shown = if shown > i { shown - 1 } else { shown }.min(list.len().saturating_sub(1));
+                }
+                None => {}
+            }
+            ui.add_space(look::TIGHT);
+            if ui.button(tr!("Add")).clicked() {
+                let t = new(list);
+                list.push(t);
+                self.shown = list.len() - 1;
+            }
+            removed
+        })
+    }
+
+    /// The window drawn, `closed` or not, `typing` in the name's field of the
+    /// thing shown, `left` or not: what becomes of that name. It is taken once
+    /// its field is left: by Enter, another field, another thing, or the window
+    /// closed. `as_shown`: a name as it is shown.
+    pub(super) fn drawn(&mut self, closed: Left, list: &[T], (typing, left): (Option<(String, String)>, bool), as_shown: fn(&str) -> &str, taken: impl Fn(&str) -> bool) -> Typed {
+        self.open = closed == Left::No;
+        let shown = list.get(self.shown).map(|t| t.name());
+        let left = left || !self.open || typing.as_ref().is_some_and(|t| shown != Some(&t.0));
+        // Its own name, as shown, is no change.
+        let typing = typing.filter(|(from, to)| !left || to.trim() != as_shown(from));
+        match typed(typing, left, taken) {
+            Typed::Still(typing) => {
+                self.typing = Some(typing);
+                Typed::Same
+            }
+            done => done,
+        }
+    }
+
+    /// The one removed, if it is `name`, was named at `places`.
+    pub(super) fn gone_from(&mut self, name: &str, places: Vec<Option<u32>>) {
+        if let Some(gone) = self.gone.as_mut().filter(|g| g.thing.name() == name) {
+            gone.places = places;
+        }
+    }
+
+    /// The one removed put back in `list`, under a name free there: that name,
+    /// and what named it.
+    pub(super) fn put_back(&mut self, list: &mut Vec<T>, taken: impl Fn(&[T], &str) -> bool) -> Option<(String, Vec<Option<u32>>, Vec<String>)> {
+        let Gone { at, mut thing, places, recipes } = self.gone.take()?;
+        let name = free_name(thing.name(), |n| taken(list, n));
+        thing.rename(&name);
+        self.shown = at.min(list.len());
+        list.insert(self.shown, thing);
+        Some((name, places, recipes))
+    }
+
+    /// The library changed: `problem`, what does not do; else saved by `save`.
+    pub(super) fn changed(&mut self, problem: Option<String>, save: impl FnOnce(&Path) -> anyhow::Result<()>) {
+        self.error = problem;
+        if self.error.is_none()
+            && let Some(path) = &self.path
+            && let Err(e) = save(path)
+        {
+            self.error = Some(format!("{e:#}"));
+        }
     }
 }
 

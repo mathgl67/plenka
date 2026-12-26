@@ -4,6 +4,7 @@
 //! The keys of the roll screen.
 
 use super::*;
+use crate::app::views::Tool;
 
 /// 2 and Page Up, Page Down: the active setting moved, the roll's then
 /// the frame's (V); Left, Right through the frames, Enter and Escape; Up and
@@ -260,9 +261,17 @@ fn more_keys_of_the_roll_screen() {
     press(&mut h, egui::Modifiers::NONE, egui::Key::F7);
     assert!(!h.state().hide_panel);
     press(&mut h, egui::Modifiers::NONE, egui::Key::Enter);
-    // Tab goes to a control; Escape gives the keys back, and only that.
+    // Tab goes to a control, which takes Enter and the arrows; the letters
+    // still do what they do. Escape gives the keys back, and only that.
     press(&mut h, egui::Modifiers::NONE, egui::Key::Tab);
     assert!(h.ctx.egui_wants_keyboard_input() && !h.state().hide_panel);
+    let frame = h.state().selected;
+    press(&mut h, egui::Modifiers::NONE, egui::Key::ArrowRight);
+    assert_eq!((h.state().selected, h.ctx.egui_wants_keyboard_input()), (frame, true));
+    press(&mut h, egui::Modifiers::NONE, egui::Key::C);
+    assert!(h.state().view.has(Tool::Crop) && h.ctx.egui_wants_keyboard_input());
+    press(&mut h, egui::Modifiers::NONE, egui::Key::C);
+    assert!(!h.state().view.has(Tool::Crop));
     press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
     assert!(!h.ctx.egui_wants_keyboard_input() && h.state().view.open);
     let strip = h.state().hide_filmstrip;
@@ -281,14 +290,14 @@ fn more_keys_of_the_roll_screen() {
     // I: the pipette for the black point, the white one, put down.
     for end in [Some(0), Some(1), None, Some(0)] {
         press(&mut h, egui::Modifiers::NONE, egui::Key::I);
-        assert_eq!(h.state().view.picking.map(|p| p.end), end);
+        assert_eq!(h.state().view.picking().map(|p| p.end), end);
     }
     press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
     // Enter ends the crop, then goes back.
     press(&mut h, egui::Modifiers::NONE, egui::Key::C);
-    assert!(h.state().view.cropping);
+    assert!(h.state().view.has(Tool::Crop));
     press(&mut h, egui::Modifiers::NONE, egui::Key::Enter);
-    assert!(h.state().view.open && !h.state().view.cropping);
+    assert!(h.state().view.open && !h.state().view.has(Tool::Crop));
     press(&mut h, egui::Modifiers::NONE, egui::Key::Enter);
     assert!(!h.state().view.open);
     // Ctrl+S saves at once.
@@ -338,17 +347,17 @@ fn what_is_in_front_takes_the_keys() {
     assert!(h.state().view.open);
     // A window of its own, then another: Escape closes each.
     let before = h.state().settings.frames.clone();
-    (h.state_mut().recipes_window.open, h.state_mut().signing.open) = (true, true);
+    (h.state_mut().reciping.window.open, h.state_mut().signing.window.open) = (true, true);
     h.run_steps(3);
     for key in [egui::Key::R, egui::Key::H, egui::Key::Delete, egui::Key::C, egui::Key::ArrowRight] {
         h.key_press(key);
         h.run_steps(2);
     }
     let a = h.state();
-    assert_eq!((&a.settings.frames, a.delete.len(), a.view.cropping, a.selected), (&before, 0, false, Some(0)));
+    assert_eq!((&a.settings.frames, a.delete.len(), a.view.has(Tool::Crop), a.selected), (&before, 0, false, Some(0)));
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
-    let open = |h: &Harness<'_, App>| (h.state().signing.open, h.state().recipes_window.open, h.state().view.open);
+    let open = |h: &Harness<'_, App>| (h.state().signing.window.open, h.state().reciping.window.open, h.state().view.open);
     assert_eq!(open(&h), (false, true, true));
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
@@ -356,7 +365,7 @@ fn what_is_in_front_takes_the_keys() {
     // Ctrl and a letter is not the letter.
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::G);
     h.run_steps(2);
-    assert!(!h.state().view.ring.open);
+    assert!(!h.state().view.has(Tool::Ring));
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     assert!(!h.state().view.open);
@@ -412,4 +421,64 @@ fn a_key_held() {
     h.event(egui::Event::Key { key: egui::Key::F11, physical_key: Some(egui::Key::F11), pressed: true, repeat: false, modifiers: Default::default() });
     h.step();
     assert!(h.output().viewport_output.values().any(|v| v.commands.contains(&egui::ViewportCommand::Fullscreen(true))));
+}
+
+/// A tool that works on one frame says whose it is, V does not change it,
+/// and Done puts it down.
+#[test]
+fn a_tool_is_the_frames_and_has_its_way_out() {
+    let tmp = synthetic_roll("gui-done", 2);
+    let mut h = harness(tmp.to_path_buf(), false);
+    settle(&mut h);
+    h.state_mut().select(1);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    settle(&mut h);
+    // The settings edit the roll: the tools are the frame's all the same.
+    for (key, band) in [(egui::Key::C, "Crop of frame 2"), (egui::Key::M, "Masks of frame 2 alone"), (egui::Key::S, "Strokes of frame 2 alone")] {
+        h.state_mut().panel.target = Target::Roll;
+        h.key_press(key);
+        h.run_steps(2);
+        assert!(h.state().on_frame_alone(), "{band}");
+        h.get_by_label(band);
+        h.get_by_label("editing this frame");
+        h.key_press(egui::Key::V);
+        h.run_steps(2);
+        assert_eq!(h.state().panel.target, Target::Frame, "{band}");
+        h.get_by_label("Done (Enter)").click();
+        h.run_steps(2);
+        assert!(!h.state().on_frame_alone() && h.state().view.open, "{band}");
+    }
+    settle(&mut h);
+}
+
+/// Enter clicks the control that has the keyboard, and opens no frame.
+#[test]
+fn enter_is_the_controls_that_has_the_keyboard() {
+    let tmp = synthetic_roll("gui-focus", 2);
+    let mut h = harness(tmp.to_path_buf(), false);
+    settle(&mut h);
+    h.get_by_label("Information").focus();
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    assert!(h.state().tab == Tab::Information && !h.state().view.open);
+    settle(&mut h);
+}
+
+/// The errors often met are said in the interface's words, the others as
+/// they are; those of a damaged scan are the reader's real ones.
+#[test]
+fn an_error_in_words() {
+    let said = crate::app::in_words;
+    assert_eq!(said("export: a/b: No space left on device (os error 28)"), "export: a/b: the disk is full");
+    assert_eq!(said("frame x: y"), "frame x: y");
+    let tmp = plenka_roll::testutil::tmp_dir("gui-in-words");
+    for (name, bytes, why) in [("a.tiff", &b"JFIF, no scan at all"[..], "not a TIFF file plenka reads"), ("b.tiff", &b"II*\0\x40\0\0\0"[..], "the file is cut short")] {
+        let p = tmp.join(name);
+        std::fs::write(&p, bytes).unwrap();
+        let e = plenka_roll::tiff::read(&p).err().unwrap();
+        let line = said(&format!("frame 3: {e:#}"));
+        assert!(line.starts_with("frame 3: ") && line.ends_with(why), "{e:#} -> {line}");
+    }
 }

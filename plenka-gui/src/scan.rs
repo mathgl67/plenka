@@ -384,7 +384,7 @@ impl ScanScreen {
     /// missing).
     pub fn preview(&mut self, tx: &std::sync::mpsc::Sender<Msg>, ctx: &egui::Context) {
         let Some(folder) = self.folder.clone() else {
-            self.status = Some(Err(tr!("No roll open: choose or create its folder in the top bar's Open a roll… menu").into()));
+            self.status = Some(Err(tr!("Open or create a roll first: its folder receives the scans.").into()));
             return;
         };
         let result = (|| {
@@ -550,7 +550,11 @@ impl ScanScreen {
     }
 
     /// The step to do now, of those the panel shows.
+    /// None without a roll: its folder comes first, in the middle of the window.
     fn step(&self) -> usize {
+        if self.folder.is_none() {
+            return 0;
+        }
         match (self.previewed(), self.not_ready()) {
             (false, _) => 2,
             (true, None) => 4,
@@ -599,7 +603,7 @@ impl ScanScreen {
         ui.heading(tr!("Scan a roll"));
         ui.label(egui::RichText::new(tr!("Film in the holder or on the glass, the scanner plugged in and free.")).weak());
         if self.folder.is_none() {
-            ui.label(tr!("No roll open: choose or create its folder in the top bar's Open a roll… menu"));
+            ui.label(tr!("Open or create a roll first: its folder receives the scans."));
         }
         let idle = !self.busy();
         let now = self.step();
@@ -762,10 +766,6 @@ impl ScanScreen {
     }
 }
 
-/// Ask for a folder (the system's dialog, where one can be created too),
-/// starting at `from` or its nearest existing parent.
-/// The size of the screen's Preview button: the panel's width, taller than
-/// a button, as Scan's.
 /// The heading of step `n`, its number in a disc, filled for the one to do
 /// `now`.
 fn step_heading(ui: &mut egui::Ui, n: usize, title: &str, now: usize) {
@@ -781,10 +781,14 @@ fn step_heading(ui: &mut egui::Ui, n: usize, title: &str, now: usize) {
     });
 }
 
+/// The size of the screen's Preview button: the panel's width, taller than
+/// a button, as Scan's.
 fn action_size(ui: &egui::Ui) -> egui::Vec2 {
     egui::vec2(ui.available_width(), 30.0)
 }
 
+/// Ask for a folder (the system's dialog, where one can be created too),
+/// starting at `from` or its nearest existing parent.
 pub fn pick_folder(from: &str) -> Option<PathBuf> {
     // No dialog in the tests.
     if cfg!(test) {

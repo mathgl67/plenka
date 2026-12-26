@@ -4,6 +4,7 @@
 //! The frame view: its render, its zoom, before and after, the ring.
 
 use super::*;
+use crate::app::views::Tool;
 
 #[test]
 fn the_frame_view() {
@@ -69,7 +70,7 @@ fn before_and_after() {
     assert!(h.state().view.before.is_none());
     h.get_by_label("Compare").click();
     h.run_steps(2);
-    assert!(h.state().view.compare);
+    assert!(h.state().view.has(Tool::Compare));
     let first = h.state().view.detail.as_ref().map(|d| d.generation).expect("rendered");
     let change = |h: &mut Harness<'_, App>, v: f64| {
         h.state_mut().set(None, "contrast", Some(toml::Value::Float(v)));
@@ -103,7 +104,7 @@ fn before_and_after() {
     assert_eq!(before.map(|b| b.1), now);
     h.get_by_label("›").click();
     h.run_steps(2);
-    assert!(h.state().view.before.is_none() && h.state().view.compare);
+    assert!(h.state().view.before.is_none() && h.state().view.has(Tool::Compare));
     h.get_by_label("Light table").click();
     h.run_steps(2);
 }
@@ -197,14 +198,14 @@ fn the_frame_view_s_buttons_and_keys() {
     assert!(!h.state().view.look.scan);
     h.key_press(egui::Key::A);
     h.run_steps(2);
-    assert!(h.state().view.compare);
+    assert!(h.state().view.has(Tool::Compare));
     settle(&mut h);
     h.get_by_label("Set as before").click();
     h.get_by_label("Fit").click();
     h.run_steps(2);
     h.key_press(egui::Key::A);
     h.run_steps(2);
-    assert!(!h.state().view.compare);
+    assert!(!h.state().view.has(Tool::Compare));
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     assert!(!h.state().view.open);
@@ -227,7 +228,7 @@ fn the_ring_takes_the_color_clicked() {
     settle(&mut h);
     h.get_by_label("Ring").click();
     h.run_steps(2);
-    assert!(h.state().view.ring.open);
+    assert!(h.state().view.has(Tool::Ring));
     ring_rendered(&mut h);
     h.get_by_role_and_label(Role::Button, "Bluer").click();
     h.run_steps(2);
@@ -258,7 +259,7 @@ fn the_ring_takes_the_color_clicked() {
     // G closes it.
     h.key_press(egui::Key::G);
     h.run_steps(2);
-    assert!(!h.state().view.ring.open);
+    assert!(!h.state().view.has(Tool::Ring));
 }
 
 /// The ring in tone: a click moves the exposure and the contrast, the
@@ -270,7 +271,7 @@ fn the_tone_ring_takes_exposure_and_contrast() {
     settle(&mut h);
     h.state_mut().select(1);
     h.state_mut().view.open = true;
-    h.state_mut().view.ring.open = true;
+    h.state_mut().view.tool = Tool::Ring;
     h.state_mut().view.ring.mode = ring::Mode::Tone;
     settle(&mut h);
     ring_rendered(&mut h);
@@ -312,7 +313,7 @@ fn the_ring_of_black_and_white_is_in_tone() {
         settle(h);
         h.key_press(egui::Key::G);
         h.run_steps(2);
-        assert!(h.state().view.ring.open);
+        assert!(h.state().view.has(Tool::Ring));
         ring_rendered(h);
     };
     open(&mut h);
@@ -337,7 +338,7 @@ fn the_ring_of_black_and_white_is_in_tone() {
     let ctx = h.ctx.clone();
     h.state_mut().open(&ctx, &color);
     settle(&mut h);
-    h.state_mut().view.ring.open = false;
+    h.state_mut().view.tool = Tool::None;
     open(&mut h);
     assert_eq!(h.state().ring_mode(), ring::Mode::Color);
     h.get_by_role_and_label(Role::Button, "Bluer");
@@ -401,10 +402,10 @@ fn the_key_of_compare_held_shows_the_frame_before() {
     h.key_up(egui::Key::A);
     h.run_steps(2);
     let v = &h.state().view;
-    assert!(!v.peek && !v.compare && h.state().masking());
+    assert!(!v.peek && !v.has(Tool::Compare) && h.state().masking());
     h.key_press(egui::Key::A);
     h.run_steps(2);
-    assert!(h.state().view.compare && !h.state().masking());
+    assert!(h.state().view.has(Tool::Compare) && !h.state().masking());
     settle(&mut h);
 }
 
@@ -430,6 +431,6 @@ fn the_tools_fit_in_a_small_window() {
     let before = top(&h);
     h.key_press(egui::Key::C);
     settle(&mut h);
-    assert!(h.state().view.cropping && top(&h) == before);
+    assert!(h.state().view.has(Tool::Crop) && top(&h) == before);
     h.get(By::new().role(Role::ComboBox).label("Ratio"));
 }

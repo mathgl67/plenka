@@ -219,7 +219,7 @@ impl App {
             notice::error(ui, tr!("{}: no such recipe", gone));
         }
         if ui.button(tr!("Recipes…")).on_hover_text(tr!("Your export recipes: what each one writes, into which folder")).clicked() {
-            self.recipes_window.open = true;
+            self.reciping.window.open = true;
         }
         set
     }
@@ -354,7 +354,7 @@ impl App {
             self.shown_by(ui);
         });
         if let Some((mark, shown)) = edit {
-            let (open, at) = match mark { Mark::Signature => (&mut self.signing.open, &mut self.signing.shown), Mark::Border => (&mut self.bordering.open, &mut self.bordering.shown) };
+            let (open, at) = match mark { Mark::Signature => (&mut self.signing.window.open, &mut self.signing.window.shown), Mark::Border => (&mut self.bordering.open, &mut self.bordering.shown) };
             (*open, *at) = (true, shown.unwrap_or(*at));
         }
         if let Some((mark, names)) = on {
@@ -554,7 +554,8 @@ impl App {
 
     /// The export's button, or its progress and Stop while it runs, then
     /// how it went. `wide`: the tab's, across it, for the frames it says
-    /// (the top bar's is "Export positives", always the whole roll's).
+    /// (the top bar's is "Export the roll", always the whole of it; plain while
+    /// the tab is open, whose button is the one to use).
     pub(super) fn export_button(&mut self, ui: &mut egui::Ui, wide: bool) {
         match &self.export {
             Some(e) if e.done.is_none() => {
@@ -575,11 +576,13 @@ impl App {
                     Some(part) => tr!("Export the {} selected frames", part.len()),
                     None if wide && self.frames.len() == 1 => tr!("Export the frame").to_string(),
                     None if wide => tr!("Export {} frames", self.frames.len()),
-                    None => tr!("Export positives").to_string(),
+                    None => tr!("Export the roll").to_string(),
                 };
                 let text = if wide { hint(text, Act::Export) } else { text };
                 let hover = if part.is_some() { part_hint() } else { tr!("Write the positives by the roll's recipes, each into its folder, with the roll's information") };
-                let clicked = widgets::primary_button(ui, ready, &text, wide).on_hover_text(hover).clicked();
+                let plain = !wide && self.tab == super::Tab::Export && !self.hide_panel && self.screen == super::Screen::Roll;
+                let button = if plain { ui.add_enabled(ready, egui::Button::new(text)) } else { widgets::primary_button(ui, ready, &text, wide) };
+                let clicked = button.on_hover_text(hover).clicked();
                 if clicked && part.is_some() {
                     self.ask_export_selection(ui.ctx());
                 } else if clicked {

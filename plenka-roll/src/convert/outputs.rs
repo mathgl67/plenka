@@ -66,8 +66,9 @@ pub fn recipe_outputs(scans: &[(u32, &Path)], base: &Path, a: &ConvertArgs, own:
     for (key, on) in [("signature-on", &a.signature_on), ("border-on", &a.border_on)] {
         library.recipes.chosen(on).with_context(|| key)?;
     }
-    for recipe in library.recipes.chosen(&a.export)? {
+    for recipe in library.recipes.to_export(&a.export)? {
         let template = recipe.file_name.as_deref().or(a.name.as_deref()).unwrap_or(files::NAME);
+        files::inside(base, &base.join(&recipe.folder)).with_context(|| format!("recipe {}", recipe.name))?;
         let paths = positive_paths(scans, &base.join(&recipe.folder), template, recipe.format.ext(), roll).with_context(|| format!("recipe {}", recipe.name))?;
         for (k, p) in paths.into_iter().enumerate() {
             if out.iter().flatten().any(|o| o.path == p) {
@@ -94,7 +95,6 @@ pub fn contact_name(roll: &crate::roll::Roll, scan: &Path) -> String {
 /// one name, or a name would be read back as a scan of the roll.
 pub fn positive_paths(scans: &[(u32, &Path)], dir: &Path, template: &str, ext: &str, roll: &crate::roll::Roll) -> Result<Vec<PathBuf>> {
     let number = roll.get("number").map(|v| v.display());
-    let canonical = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
     let mut out: Vec<PathBuf> = Vec::new();
     for &(frame, scan) in scans {
         let folder = files::folder_name(scan);
@@ -104,13 +104,20 @@ pub fn positive_paths(scans: &[(u32, &Path)], dir: &Path, template: &str, ext: &
         if out.contains(&p) {
             bail!("two frames would be written to {}: give each its own name (--name with {{frame}} or {{scan}})", p.display());
         }
-        let scans_dir = scan.parent().map(canonical);
-        if scans.iter().any(|(_, s)| *s == p) || (files::read_as_scan(&p) && dir.exists() && scans_dir == Some(canonical(dir))) {
+        if scans.iter().any(|(_, s)| *s == p) || taken_for_a_scan(&p, scan) {
             bail!("{} would be taken for a scan of the roll: write the positives to another folder (positives/), or name them otherwise (--name)", p.display());
         }
         out.push(p);
     }
     Ok(out)
+}
+
+/// Whether a file at `path` would be read as a scan, or an infrared pass,
+/// of the roll `scan` is of: in its folder, under such a name.
+pub(super) fn taken_for_a_scan(path: &Path, scan: &Path) -> bool {
+    let dir = |p: &Path| p.parent().map(|d| if d.as_os_str().is_empty() { Path::new(".") } else { d }).and_then(|d| d.canonicalize().ok());
+    let infrared = path.file_stem().is_some_and(|s| s.to_string_lossy().ends_with("-ir"));
+    (files::read_as_scan(path) || infrared) && dir(path).is_some_and(|d| dir(scan) == Some(d))
 }
 
 /// Where the contact sheet of `frames` goes, when one is asked for:
@@ -165,7 +172,7 @@ pub type Discard<'a> = &'a dyn Fn(&Path) -> std::result::Result<(), String>;
 /// the number of files it held (one inside another goes with it). Each is
 /// checked first ([`to_clear`]): when one is refused, nothing is removed.
 pub fn clear_folders(dir: &Path, folders: &[PathBuf], scans: &[PathBuf], discard: Discard<'_>) -> Result<Vec<(PathBuf, usize)>> {
-    let checked: Vec<(PathBuf, usize)> = folders.iter().map(|f| to_clear(dir, f, scans)).collect::<Result<_>>()?;
+    let checked = check_clear(dir, folders, scans)?;
     let mut emptied = Vec::new();
     for (i, (folder, (target, files))) in folders.iter().zip(&checked).enumerate() {
         // Inside another one, or the same by another name.
@@ -177,6 +184,11 @@ pub fn clear_folders(dir: &Path, folders: &[PathBuf], scans: &[PathBuf], discard
         emptied.push((folder.clone(), *files));
     }
     Ok(emptied)
+}
+
+/// [`to_clear`] of each of `folders`.
+pub(super) fn check_clear(dir: &Path, folders: &[PathBuf], scans: &[PathBuf]) -> Result<Vec<(PathBuf, usize)>> {
+    folders.iter().map(|f| to_clear(dir, f, scans)).collect()
 }
 
 /// Where `folder`, an export folder of the roll in `dir`, really is, and

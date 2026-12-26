@@ -427,7 +427,7 @@ impl RollFile {
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {
-        crate::atomic::write(path, self.to_string())
+        crate::atomic::write_in_roll(path, self.to_string())
     }
 }
 

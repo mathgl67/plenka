@@ -4,6 +4,7 @@
 //! The export, its recipes and the signatures.
 
 use super::*;
+use crate::app::views::Tool;
 
 /// Each field of the recipes' window edits the recipe shown; a recipe
 /// renamed is followed by the default ones and the roll's export; two of
@@ -13,11 +14,11 @@ fn the_recipe_fields_edit_the_recipe() {
     let d = synthetic_roll("recipe-fields", 1);
     let conf = plenka_roll::testutil::tmp_dir("gui-recipe-fields");
     let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1500.0));
-    h.state_mut().recipes_window.path = Some(conf.join("recipes.toml"));
+    h.state_mut().reciping.window.path = Some(conf.join("recipes.toml"));
     settle(&mut h);
     h.state_mut().set(None, "export", Some(toml::Value::Array(vec!["tiff".into()])));
     h.state_mut().resolve();
-    h.state_mut().recipes_window.open = true;
+    h.state_mut().reciping.window.open = true;
     h.run_steps(6);
     let recipe = |h: &Harness<'_, App>, name: &str| h.state().library.recipes.get(name).cloned().unwrap();
     let pick = |h: &mut Harness<'_, App>, combo: &str, item: &str| {
@@ -79,7 +80,7 @@ fn the_recipe_fields_edit_the_recipe() {
     std::fs::create_dir(conf.join("recipes.toml")).unwrap();
     h.state_mut().recipes_changed(saved);
     h.run_steps(2);
-    assert!(h.state().recipes_window.error.as_deref().is_some_and(|e| e.contains("recipes.toml")), "{:?}", h.state().recipes_window.error);
+    assert!(h.state().reciping.window.error.as_deref().is_some_and(|e| e.contains("recipes.toml")), "{:?}", h.state().reciping.window.error);
 }
 
 /// The signatures' window: each field edits the signature shown, saved as
@@ -91,12 +92,12 @@ fn the_signature_fields_edit_the_signature() {
     let conf = plenka_roll::testutil::tmp_dir("gui-signature-fields");
     let file = conf.join("signatures.toml");
     let mut h = harness_sized(d.clone(), false, egui::vec2(1500.0, 1500.0));
-    h.state_mut().signing.path = Some(file.clone());
+    h.state_mut().signing.window.path = Some(file.clone());
     settle(&mut h);
     let mut recipes = h.state().library.recipes.clone();
     recipes.list[0].signature = Some("signature".into());
     h.state_mut().recipes_changed(recipes);
-    h.state_mut().signing.open = true;
+    h.state_mut().signing.window.open = true;
     h.run_steps(4);
     let click = |h: &mut Harness<'_, App>, role: Role, label: &str| {
         h.get(By::new().role(role).label(label)).click();
@@ -137,15 +138,15 @@ fn the_signature_fields_edit_the_signature() {
     click(&mut h, Role::Button, "Inter");
     assert_eq!(s(&h).font, None);
     // The numbers; in the middle, no margin to set.
-    for (label, v) in [("Size", 12.0), ("Side margin", 4.0), ("Top margin", 6.0), ("Angle", 15.0), ("Opacity", 40.0)] {
+    for (label, v) in [("Size", 12.0), ("Side margin", 4.0), ("Top or bottom margin", 6.0), ("Angle", 15.0), ("Opacity", 40.0)] {
         slide(&mut h, label, v);
     }
     let now = s(&h);
     assert_eq!((now.size, now.margin, now.angle, now.opacity), (12.0, (4.0, 6.0), 15.0, 40.0));
     let margin = |h: &Harness<'_, App>, label: &str| !h.get(By::new().role(Role::Slider).label(label)).accesskit_node().is_disabled();
-    assert_eq!((margin(&h, "Side margin"), margin(&h, "Top margin")), (true, true));
+    assert_eq!((margin(&h, "Side margin"), margin(&h, "Top or bottom margin")), (true, true));
     click(&mut h, Role::RadioButton, "Bottom");
-    assert_eq!((margin(&h, "Side margin"), margin(&h, "Top margin")), (false, true));
+    assert_eq!((margin(&h, "Side margin"), margin(&h, "Top or bottom margin")), (false, true));
     // Turned already: repeated, it keeps its angle.
     tick(&mut h, "Repeat over the picture");
     slide(&mut h, "Spacing", 30.0);
@@ -166,12 +167,12 @@ fn the_signature_fields_edit_the_signature() {
     let now = s(&h);
     assert_eq!((now.image, now.color, now.size), (Some(PathBuf::new()), Ink::Own, 10.0));
     h.get_by_label("Choose a PNG…");
-    assert!(h.state().signing.error.is_some());
+    assert!(h.state().signing.window.error.is_some());
     assert_eq!(std::fs::read_to_string(&file).unwrap(), saved);
     click(&mut h, Role::Button, "Text");
     let now = s(&h);
     assert_eq!((now.image, now.color, now.text.as_str()), (None, Ink::Auto, "© {author}{frame}"));
-    assert_eq!(h.state().signing.error, None);
+    assert_eq!(h.state().signing.window.error, None);
     // Two of one name.
     let saved = std::fs::read_to_string(&file).unwrap();
     let mut twice = h.state().library.signatures.clone();
@@ -181,13 +182,13 @@ fn the_signature_fields_edit_the_signature() {
     h.get_by_label_contains("two signatures are named signature-web");
     assert_eq!(std::fs::read_to_string(&file).unwrap(), saved);
     // A file that cannot be written: told.
-    h.state_mut().signing.path = Some(conf.to_path_buf());
+    h.state_mut().signing.window.path = Some(conf.to_path_buf());
     let mut one = h.state().library.signatures.clone();
     one.list.pop();
     h.state_mut().signatures_changed(one);
-    assert!(h.state().signing.error.is_some());
+    assert!(h.state().signing.window.error.is_some());
     // Removed: the recipe signs no more.
-    h.state_mut().signing.path = Some(file.clone());
+    h.state_mut().signing.window.path = Some(file.clone());
     h.run_steps(3);
     click(&mut h, Role::Button, "Remove signature-web");
     assert_eq!(h.state().library.recipes.list[0].signature, None);
@@ -212,7 +213,7 @@ fn a_signature_renamed_leaves_the_others_recipes() {
     h.state_mut().recipes_changed(recipes);
     h.state_mut().set(Some(1), "signature", Some(toml::Value::String("ab".into())));
     h.state_mut().resolve();
-    (h.state_mut().signing.open, h.state_mut().signing.shown) = (true, 1);
+    (h.state_mut().signing.window.open, h.state_mut().signing.window.shown) = (true, 1);
     h.run_steps(4);
     let name = || By::new().role(Role::TextInput).label("Name");
     let type_in = |h: &mut Harness<'_, App>, text: &str| {
@@ -239,19 +240,19 @@ fn a_signature_renamed_leaves_the_others_recipes() {
     h.key_press(egui::Key::Enter);
     h.run_steps(3);
     assert_eq!(state(&h), is("ab abc", "ab", "abc"));
-    assert_eq!(h.state().signing.error, None);
+    assert_eq!(h.state().signing.window.error, None);
     // Another signature chosen while typing.
     type_in(&mut h, "d");
     h.get(By::new().role(Role::Button).label("ab")).click();
     h.run_steps(3);
-    assert_eq!((state(&h), h.state().signing.shown), (is("ab abcd", "ab", "abcd"), 0));
+    assert_eq!((state(&h), h.state().signing.window.shown), (is("ab abcd", "ab", "abcd"), 0));
     // The window closed while typing.
-    h.state_mut().signing.shown = 1;
+    h.state_mut().signing.window.shown = 1;
     h.run_steps(2);
     type_in(&mut h, "e");
     h.get(By::new().role(Role::Button).label("Close window")).click();
     h.run_steps(3);
-    assert!(!h.state().signing.open);
+    assert!(!h.state().signing.window.open);
     assert_eq!(state(&h), is("ab abcde", "ab", "abcde"));
 }
 
@@ -363,7 +364,7 @@ fn the_roll_s_signature_and_border() {
     for of in ["recipes", "borders"] {
         let a = h.state_mut();
         a.forget_layers();
-        if of == "recipes" { a.recipes_window.open = true } else { a.bordering.open = true }
+        if of == "recipes" { a.reciping.window.open = true } else { a.bordering.open = true }
         h.run_steps(3);
         assert!(h.state().previews_signature(), "{of}");
         h.key_press(egui::Key::Escape);
@@ -408,7 +409,7 @@ fn the_roll_s_files_follow_the_recipes() {
     }
     h.state_mut().resolve();
     let on = |h: &Harness<'_, App>| { let r = &h.state().resolved.as_ref().unwrap().roll; (r.signature_on.clone(), r.border_on.clone()) };
-    (h.state_mut().recipes_window.open, h.state_mut().recipes_window.shown) = (true, 1);
+    (h.state_mut().reciping.window.open, h.state_mut().reciping.window.shown) = (true, 1);
     h.run_steps(5);
     let name = || By::new().role(Role::TextInput).label("Recipe");
     h.get_all(name()).last().unwrap().focus();
@@ -431,9 +432,9 @@ fn a_recipe_s_ratio_and_old_signature() {
     let d = synthetic_roll("recipe-takes", 1);
     let path = plenka_roll::testutil::tmp_dir("gui-recipe-takes").join("recipes.toml");
     let mut h = harness_sized(d.clone(), false, egui::vec2(1500.0, 1500.0));
-    h.state_mut().recipes_window.path = Some(path.clone());
+    h.state_mut().reciping.window.path = Some(path.clone());
     settle(&mut h);
-    h.state_mut().recipes_window.open = true;
+    h.state_mut().reciping.window.open = true;
     h.run_steps(6);
     let tick = |h: &mut Harness<'_, App>, label: &str| {
         h.get(By::new().role(Role::CheckBox).label(label).include_labels()).click();
@@ -456,7 +457,7 @@ fn a_recipe_s_ratio_and_old_signature() {
     for (k, want) in [(0, (100.0, 10.0)), (1, (100.0, 100.0))] {
         h.get_all(By::new().role(Role::SpinButton).label("Ratio")).nth(k).unwrap().set_value_accesskit(100.0);
         h.run_steps(3);
-        assert_eq!((h.state().recipes_window.error.clone(), r(&h).ratio), (None, Some(want)));
+        assert_eq!((h.state().reciping.window.error.clone(), r(&h).ratio), (None, Some(want)));
         assert_eq!(plenka_roll::recipes::Recipes::load(&path).unwrap(), h.state().library.recipes);
     }
     // A DNG takes none.
@@ -464,7 +465,7 @@ fn a_recipe_s_ratio_and_old_signature() {
     h.run_steps(3);
     h.get(By::new().role(Role::Button).label("DNG")).click();
     h.run_steps(3);
-    assert_eq!((r(&h).ratio, h.state().recipes_window.error.clone()), (None, None));
+    assert_eq!((r(&h).ratio, h.state().reciping.window.error.clone()), (None, None));
 }
 
 /// A border made in its window, from one there; renamed, the roll and its
@@ -674,7 +675,7 @@ fn the_tools_in_a_border() {
             h.event(egui::Event::PointerButton { pos: at(0.2, 0.6), button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
         }
         h.run_steps(2);
-        assert!(h.state().view.picking.is_none(), "picked");
+        assert!(h.state().view.picking().is_none(), "picked");
         let own = h.state().settings.frames[&1].clone();
         let text = |k: &str| own[k].as_array().unwrap()[0].as_str().unwrap().to_string();
         let circle = plenka_filmscan::zone::Zone::parse(&text("zone")).unwrap();
@@ -695,12 +696,12 @@ fn the_tools_in_a_border() {
     // Not around the whole scan of the crop, nor the ring's variants.
     let size = egui::vec2(300.0, 200.0);
     assert!(h.state().border_shown(0, size).is_some());
-    h.state_mut().view.cropping = true;
+    h.state_mut().view.tool = Tool::Crop;
     assert!(h.state().border_shown(0, size).is_none());
-    h.state_mut().view.cropping = false;
-    h.state_mut().view.ring.open = true;
+    h.state_mut().view.tool = Tool::None;
+    h.state_mut().view.tool = Tool::Ring;
     assert!(h.state().border_shown(0, size).is_none());
-    h.state_mut().view.ring.open = false;
+    h.state_mut().view.tool = Tool::None;
     let near = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).hypot(a.1 - b.1) < 0.1;
     assert!(near(center, center_in) && near(stroke, stroke_in), "{center:?} {center_in:?} {stroke:?} {stroke_in:?}");
     assert!(black.iter().zip(&black_in).all(|(a, b)| (a - b).abs() < 0.02), "{black:?} {black_in:?}");
@@ -721,7 +722,7 @@ fn a_caption_in_the_border() {
         h.state_mut().set(None, key, Some(toml::Value::String(v.into())));
     }
     h.state_mut().resolve();
-    h.state_mut().signing.open = true;
+    h.state_mut().signing.window.open = true;
     h.run_steps(6);
     h.get_by_label("In the border").click();
     h.run_steps(4);
@@ -737,7 +738,7 @@ fn a_caption_in_the_border() {
         h.run_steps(4);
         assert_eq!(h.state().library.signatures.list[0].anchor, anchor);
     }
-    h.state_mut().signing.open = false;
+    h.state_mut().signing.window.open = false;
     h.state_mut().selected = Some(0);
     h.state_mut().open_view();
     settle(&mut h);
@@ -762,7 +763,7 @@ fn a_signature_seen_then_exported() {
     let d = synthetic_roll("signed", 3);
     let conf = plenka_roll::testutil::tmp_dir("gui-signatures");
     let mut h = harness_sized(d.clone(), false, egui::vec2(1500.0, 1500.0));
-    h.state_mut().signing.path = Some(conf.join("signatures.toml"));
+    h.state_mut().signing.window.path = Some(conf.join("signatures.toml"));
     settle(&mut h);
     h.get_by_label("Export").click();
     h.run_steps(2);
@@ -808,7 +809,7 @@ fn a_signature_seen_then_exported() {
     h.run_steps(2);
     assert_eq!(plenka_roll::signatures::Signatures::load(&conf.join("signatures.toml")).unwrap().list, h.state().library.signatures.list);
     // Named by a recipe; renamed, the recipe follows.
-    h.state_mut().signing.open = false;
+    h.state_mut().signing.window.open = false;
     let mut recipes = h.state().library.recipes.clone();
     recipes.list[0].signature = Some("signature".into());
     h.state_mut().recipes_changed(recipes);
@@ -863,7 +864,7 @@ fn export_by_recipes_with_a_contact_sheet() {
     let conf = plenka_roll::testutil::tmp_dir("gui-recipes");
     // Tall enough for the Recipes button under every setting.
     let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1500.0));
-    h.state_mut().recipes_window.path = Some(conf.join("recipes.toml"));
+    h.state_mut().reciping.window.path = Some(conf.join("recipes.toml"));
     settle(&mut h);
     h.get_by_label("Export").click();
     h.run_steps(2);
@@ -901,7 +902,7 @@ fn export_by_recipes_with_a_contact_sheet() {
     h.get_by_label_contains("the folder is a name");
     assert_eq!(plenka_roll::recipes::Recipes::load(&conf.join("recipes.toml")).unwrap(), saved);
     h.state_mut().recipes_changed(saved);
-    h.state_mut().recipes_window.open = false;
+    h.state_mut().reciping.window.open = false;
     h.run_steps(2);
     h.get(By::new().role(Role::CheckBox).label("recipe").include_labels()).click();
     h.run_steps(2);
@@ -920,11 +921,11 @@ fn export_by_recipes_with_a_contact_sheet() {
     h.state_mut().set(None, "name", Some(toml::Value::String("{number}".into())));
     h.state_mut().resolve();
     h.run_steps(2);
-    assert!(h.state().resolved.is_err() && h.get_by_label("Export positives").accesskit_node().is_disabled());
+    assert!(h.state().resolved.is_err() && h.get_by_label("Export the roll").accesskit_node().is_disabled());
     h.state_mut().set(None, "name", Some(toml::Value::String("{number}_{frame}".into())));
     h.state_mut().resolve();
     h.run_steps(2);
-    h.get_by_label("Export positives").click();
+    h.get_by_label("Export the roll").click();
     wait(&mut h, "the export", |a| a.export.as_ref().is_some_and(|e| e.done.is_some()));
     assert_eq!(h.state().export.as_ref().unwrap().done, Some(Ok(())));
     assert!(d.join("tiff/2026-06_01.tiff").exists() && d.join("recipe-web/2026-06_03.jpg").exists() && d.join("2026-06-contact.pdf").exists());
@@ -935,7 +936,7 @@ fn export_by_recipes_with_a_contact_sheet() {
     // Exported again: asked first, as the folders hold the first export;
     // cancelled, nothing touched.
     std::fs::write(d.join("tiff/old.tiff"), b"x").unwrap();
-    h.get_by_label("Export positives").click();
+    h.get_by_label("Export the roll").click();
     h.run_steps(4);
     h.get_by_label_contains("These folders already hold files");
     h.get_by_label("Cancel").click();
@@ -943,7 +944,7 @@ fn export_by_recipes_with_a_contact_sheet() {
     assert!(h.state().replace.is_none() && h.query_by_label_contains("These folders already hold files").is_none());
     assert!(d.join("tiff/old.tiff").exists());
     // Emptied, then written again.
-    h.get_by_label("Export positives").click();
+    h.get_by_label("Export the roll").click();
     h.run_steps(4);
     h.get_by_label("tiff: 4 files");
     h.get_by_label("Move to trash and export").click();
@@ -999,7 +1000,7 @@ fn the_selection_exported() {
         assert_eq!(h.state().export.as_ref().unwrap().done, Some(Ok(())));
         h.run_steps(2);
     };
-    h.get_by_label("Export positives").click();
+    h.get_by_label("Export the roll").click();
     done(&mut h);
     let name = d.file_name().unwrap().to_string_lossy().into_owned();
     let file = |n: u32| d.join(format!("tiff/{name}-0{n}.tiff"));
@@ -1032,7 +1033,7 @@ fn the_selection_exported() {
     done(&mut h);
     assert!(!marked(&file(1)) && !marked(&file(3)) && marked(&sheet));
     // The whole roll's still asks.
-    h.get_by_label("Export positives").click();
+    h.get_by_label("Export the roll").click();
     h.run_steps(4);
     assert!(h.state().replace.is_some());
 }
@@ -1098,7 +1099,7 @@ fn a_recipe_is_renamed_once_its_name_is_typed() {
     let d = synthetic_roll("recipe-name", 1);
     let mut h = harness(d.clone(), false);
     settle(&mut h);
-    h.state_mut().recipes_window.open = true;
+    h.state_mut().reciping.window.open = true;
     h.run_steps(4);
     h.get(By::new().role(Role::Button).label("Add")).click();
     h.run_steps(2);
@@ -1118,7 +1119,7 @@ fn a_recipe_is_renamed_once_its_name_is_typed() {
     };
     retype(&mut h, "web");
     assert_eq!(names(&h), ["tiff", "jpeg", "dng", "web"]);
-    assert_eq!(h.state().recipes_window.gone, None);
+    assert_eq!(h.state().reciping.gone, None);
     retype(&mut h, "jpeg");
     assert_eq!(names(&h), ["tiff", "jpeg", "dng", "web"]);
     h.get_by_label_contains("a recipe is already named jpeg");
@@ -1217,23 +1218,23 @@ fn closing_goes_on_or_does_not_wait() {
 fn the_libraries_without_a_roll() {
     let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| App::new(cc, None));
     h.run_steps(2);
-    h.state_mut().recipes_window.open = true;
+    h.state_mut().reciping.window.open = true;
     h.run_steps(3);
     h.get_by_label(&sep("tiff/2026-014-01.tiff"));
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
-    assert!(!h.state().recipes_window.open);
+    assert!(!h.state().reciping.window.open);
     for signature in [true, false] {
-        (h.state_mut().signing.open, h.state_mut().bordering.open) = (signature, !signature);
+        (h.state_mut().signing.window.open, h.state_mut().bordering.open) = (signature, !signature);
         h.run_steps(3);
         h.get_by_label("Add").click();
         h.run_steps(3);
         h.get_by_label("Open a roll to see it on a frame");
         h.key_press(egui::Key::Escape);
         h.run_steps(3);
-        assert!(!h.state().signing.open && !h.state().bordering.open);
+        assert!(!h.state().signing.window.open && !h.state().bordering.open);
     }
-    h.state_mut().recipes_window.open = true;
+    h.state_mut().reciping.window.open = true;
     h.run_steps(3);
     let beside = egui::pos2(20.0, 880.0);
     h.event(egui::Event::PointerMoved(beside));
@@ -1241,7 +1242,7 @@ fn the_libraries_without_a_roll() {
         h.event(egui::Event::PointerButton { pos: beside, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
     }
     h.run_steps(3);
-    assert!(!h.state().recipes_window.open);
+    assert!(!h.state().reciping.window.open);
 }
 
 /// A thing removed while a name is typed: the name goes with it, or is taken
@@ -1266,9 +1267,9 @@ fn removed_while_a_name_is_typed() {
         a.set(None, key, Some(if key == "export" { toml::Value::Array(vec![named]) } else { named }));
         a.resolve();
         let (open, shown) = match key {
-            "signature" => (&mut a.signing.open, &mut a.signing.shown),
+            "signature" => (&mut a.signing.window.open, &mut a.signing.window.shown),
             "border" => (&mut a.bordering.open, &mut a.bordering.shown),
-            _ => (&mut a.recipes_window.open, &mut a.recipes_window.shown),
+            _ => (&mut a.reciping.window.open, &mut a.reciping.window.shown),
         };
         (*open, *shown) = (true, typed);
         h.run_steps(4);
@@ -1357,7 +1358,7 @@ fn used_from_its_window_removed_and_put_back() {
     };
     for (key, name) in [("signature", "a"), ("border", "White line on black")] {
         let a = h.state_mut();
-        let (open, shown) = if key == "border" { (&mut a.bordering.open, &mut a.bordering.shown) } else { (&mut a.signing.open, &mut a.signing.shown) };
+        let (open, shown) = if key == "border" { (&mut a.bordering.open, &mut a.bordering.shown) } else { (&mut a.signing.window.open, &mut a.signing.window.shown) };
         (*open, *shown) = (true, 1);
         h.run_steps(4);
         let named = |h: &Harness<'_, App>| [None, Some(1), Some(2)].map(|n: Option<u32>| {
@@ -1389,7 +1390,7 @@ fn used_from_its_window_removed_and_put_back() {
         h.key_press(egui::Key::Escape);
         h.run_steps(3);
         let a = h.state_mut();
-        if key == "border" { a.bordering.open = true } else { a.signing.open = true }
+        if key == "border" { a.bordering.open = true } else { a.signing.window.open = true }
         h.run_steps(3);
         assert!(h.query_by_label("Put back").is_none());
         h.key_press(egui::Key::Escape);

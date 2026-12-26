@@ -54,6 +54,7 @@ use crate::keymap::{self, Act};
 use crate::scan::ScanScreen;
 use crate::work::{self, Which};
 use crate::widgets;
+use views::Tool;
 use eframe::egui;
 use plenka_roll::convert::{Dirt, Measured, Proxy, RollFrame};
 use plenka_roll::curves::CurvePresets;
@@ -155,7 +156,7 @@ pub struct App {
     /// The user's export recipes, signatures and borders.
     library: Library,
     /// The recipes' window.
-    recipes_window: recipes::RecipesWindow,
+    reciping: recipes::Reciping,
     /// The signatures' window and their preview.
     signing: signature::Signing,
     /// The borders' window.
@@ -216,7 +217,7 @@ pub struct App {
     lang: Option<i18n::Lang>,
     /// Light, dark, or the system's.
     theme: egui::ThemePreference,
-    /// The histogram hidden (H), kept between runs.
+    /// The histogram hidden (F8), kept between runs.
     hide_histogram: bool,
     /// The filmstrip under the frame view hidden (F6), kept between runs.
     hide_filmstrip: bool,
@@ -241,7 +242,7 @@ pub struct App {
     perf_stats_off: bool,
     /// The graphics card not used for the screen (kept between runs).
     gpu_off: bool,
-    /// What the pictures are seen on (J; kept between runs).
+    /// What the pictures are seen on (F9; kept between runs).
     backdrop: views::Backdrop,
 }
 
@@ -258,10 +259,10 @@ impl App {
         let mut app = App {
             library: Library { recipes, signatures, borders },
             signing: signature::Signing::new(signatures_path),
-            bordering: borders::Bordering { path: borders_path, ..Default::default() },
+            bordering: borders::Bordering::new(borders_path),
             curves,
             curves_path,
-            recipes_window: recipes::RecipesWindow { path: recipes_path, open: false, shown: 0, error: None, typing: None, fresh: Vec::new(), gone: None },
+            reciping: recipes::Reciping { window: library::Window::new(recipes_path), ..Default::default() },
             dir: None,
             path_input: String::new(),
             recent: kept.recent,
@@ -554,7 +555,7 @@ impl App {
                 if self.dir.is_some() && left > 0 {
                     ui.label(tr!("measuring: {} of {} frames", self.frames.len() - left, self.frames.len()));
                     ui.spinner();
-                } else if self.busy() {
+                } else if self.working() {
                     ui.label(tr!("rendering"));
                     ui.spinner();
                 }
@@ -725,9 +726,10 @@ impl App {
         ctx.set_theme(theme);
     }
 
-    /// The place of frame `i` among the measured frames (the analysis').
-    fn item_of(&self, i: usize) -> usize {
-        self.frames[..i].iter().filter(|f| f.measured.is_some()).count()
+    /// The place of frame `i` in the roll's analysis; none for a frame that
+    /// it was made without (just scanned, or not measured then).
+    fn item_of(&self, i: usize) -> Option<usize> {
+        self.work.analysis_of.iter().position(|&f| f == i)
     }
 
     /// An error: in the report, and in the banner until dismissed.
@@ -745,7 +747,7 @@ impl App {
         let Some(last) = self.errors.last() else { return };
         let more = self.errors.len() - 1;
         let color = ui.visuals().error_fg_color;
-        let mut text = tr!("Error: {}", last);
+        let mut text = tr!("Error: {}", in_words(last));
         if more == 1 {
             text = format!("{text} ({})", tr!("and 1 more"));
         } else if more > 1 {
@@ -909,7 +911,7 @@ struct Remembered {
     /// The interface's language, if chosen.
     lang: Option<i18n::Lang>,
     theme: egui::ThemePreference,
-    /// The histogram hidden (H).
+    /// The histogram hidden (F8).
     hide_histogram: bool,
     /// The filmstrip hidden (F6).
     hide_filmstrip: bool,
@@ -1003,6 +1005,7 @@ impl eframe::App for App {
             });
             egui::CentralPanel::default().show(ui, |ui| if self.dir.is_none() { self.no_roll(ui) } else { self.scan.preview_ui(ui) });
             self.popup_open = ctx.any_popup_open();
+            widgets::focus_ring(&ctx);
             return;
         }
         // A frame's own settings edited: the panel tinted with the accent,
@@ -1027,7 +1030,7 @@ impl eframe::App for App {
                 ui.add_space(look::GAP);
                 // Cropping: its panel, in the Negative view over the settings.
                 let (cropping, negative) = match self.selected.filter(|&i| self.view.open && self.resolved.is_ok() && i < self.frames.len()) {
-                    Some(_) => (self.view.cropping && !self.view.look.scan, self.view.look.scan),
+                    Some(_) => (self.view.has(Tool::Crop) && !self.view.look.scan, self.view.look.scan),
                     None => (false, false),
                 };
                 if self.tab == Tab::Settings && self.resolved.is_ok() && !self.masking() && !self.retouching() && !cropping {
@@ -1069,7 +1072,36 @@ impl eframe::App for App {
             self.show_toast(ui);
         });
         self.popup_open = ctx.any_popup_open();
+        widgets::focus_ring(&ctx);
     }
+}
+
+/// An error's line in the interface's language, where it is one of those
+/// often met: what it is about, then why. The report keeps the line as it is.
+fn in_words(line: &str) -> String {
+    if let Some((n, why)) = line.strip_prefix("frame ").and_then(|l| l.split_once(": ")).filter(|(n, _)| n.parse::<u32>().is_ok()) {
+        return format!("{}: {}", tr!("frame {}", n), in_words(why));
+    }
+    for (what, said) in [("export: ", tr!("export")), ("history: ", tr!("history")), ("paste: ", tr!("paste"))] {
+        if let Some(why) = line.strip_prefix(what) {
+            return format!("{said}: {}", in_words(why));
+        }
+    }
+    let causes = [
+        ("not a little-endian TIFF", tr!("not a TIFF file plenka reads")),
+        ("truncated pixel data", tr!("the file is cut short")),
+        ("truncated", tr!("the file is cut short")),
+        ("not a folder", tr!("not a folder")),
+        ("No such file or directory (os error 2)", tr!("no such file or folder")),
+        ("Permission denied (os error 13)", tr!("no right to read or write there")),
+        ("No space left on device (os error 28)", tr!("the disk is full")),
+    ];
+    for (cause, said) in causes {
+        if let Some(what) = line.strip_suffix(cause) {
+            return format!("{what}{said}");
+        }
+    }
+    line.to_string()
 }
 
 /// Where the screen's slow filters run, in words.

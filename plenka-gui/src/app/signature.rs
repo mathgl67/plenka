@@ -8,7 +8,7 @@
 
 use crate::look::{self, over};
 use super::export::Mark;
-use super::library::{self, free_name, Asked, Card, Frame, Gone, Left, Typed};
+use super::library::{self, free_name, Card, Frame, Gone, Typed};
 use super::{notice, slider, App, Tab};
 use crate::i18n::{t, tr};
 use crate::widgets::{segmented, Segment};
@@ -23,14 +23,7 @@ use std::path::{Path, PathBuf};
 /// when it did not read: it is left as it is), what the frame view shows.
 #[derive(Default)]
 pub(super) struct Signing {
-    pub(super) path: Option<PathBuf>,
-    pub(super) open: bool,
-    pub(super) shown: usize,
-    pub(super) error: Option<String>,
-    /// A name being typed ([`library::typed`]).
-    typing: Option<(String, String)>,
-    /// The last one removed.
-    gone: Option<Gone<Signature>>,
+    pub(super) window: library::Window<Signature>,
     /// The recipe the frames are shown by in the Export tab, when several
     /// give something else ([`App::recipe_shown`]).
     pub(super) recipe: Option<String>,
@@ -46,10 +39,19 @@ pub(super) struct Signing {
     cards: std::collections::HashMap<String, (String, Option<Layer>)>,
 }
 
+impl library::Thing for Signature {
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn rename(&mut self, name: &str) {
+        self.name = name.into();
+    }
+}
+
 impl Signing {
     /// With the signatures' file.
     pub(super) fn new(path: Option<PathBuf>) -> Signing {
-        Signing { path, ..Default::default() }
+        Signing { window: library::Window::new(path), ..Default::default() }
     }
 }
 
@@ -109,19 +111,6 @@ fn pick_file(kind: &str, extensions: &[&str], now: Option<&Path>) -> Option<Path
         None => dialog,
     }
     .pick_file()
-}
-
-/// What does not do in `all`, the first thing.
-fn problem(all: &Signatures) -> Option<String> {
-    for (i, s) in all.list.iter().enumerate() {
-        if let Err(e) = s.check() {
-            return Some(format!("{e:#}"));
-        }
-        if all.list[..i].iter().any(|o| o.name == s.name) {
-            return Some(tr!("two signatures are named {}", s.name));
-        }
-    }
-    None
 }
 
 impl App {
@@ -338,94 +327,64 @@ impl App {
 
     /// The signatures' window, when open.
     pub(super) fn signatures_window(&mut self, ctx: &egui::Context) {
-        if !self.signing.open {
-            self.signing.gone = None;
+        if !self.signing.window.open {
+            self.signing.window.gone = None;
             return;
         }
         let mut edited = self.library.signatures.clone();
         let mut renamed = library::Names::new();
-        let mut typing = self.signing.typing.take();
+        let mut typing = self.signing.window.typing.take();
         let mut left = false;
         let (mut back, mut for_roll) = (false, None);
-        let saved = match &self.signing.path {
-            Some(p) => tr!("Saved in {}", p.display()),
-            None => tr!("Not saved: the signatures' file did not read (see the report)").to_string(),
-        };
+        let saved = self.signing.window.saved(tr!("Not saved: the signatures' file did not read (see the report)"));
         let about = tr!("A signature or a watermark, laid over the positives of the rolls and frames that name it (Export); never on DNG.");
         let frame = Frame { id: "signatures", title: tr!("Signatures"), about: format!("{about}\n{saved}"), size: egui::vec2(1120.0, 640.0) };
         let closed = frame.show(ctx, |ui| {
             let (mut list, rest) = library::columns(ui, ui.available_rect_before_wrap(), library::LIST);
-            if let Some(gone) = &self.signing.gone {
+            if let Some(gone) = &self.signing.window.gone {
                 back = library::gone(ui, &mut list, &gone.thing.name);
             }
-            library::column(ui, "signatures-list", list, |ui| {
-                let shown = self.signing.shown;
-                let mut asked = None;
-                for (i, s) in edited.list.iter().enumerate() {
-                    let layer = self.signature_card(ui.ctx(), &edited.placed(s));
-                    let picture = |p: &egui::Painter, room: egui::Rect| {
-                        p.rect_filled(room, look::CORNER, CARD);
-                        paint(p, room, layer.clone());
-                    };
-                    let card = Card { name: &s.name, lines: self.roll_has(Mark::Signature, &s.name).then(|| tr!("this roll's").to_string()).into_iter().collect(), chosen: i == shown, kept: None };
-                    asked = library::card(ui, &card, Some(&picture)).map(|a| (i, a)).or(asked);
-                }
-                match asked {
-                    Some((i, Asked::Show)) => self.signing.shown = i,
-                    Some((i, Asked::Duplicate)) => {
-                        let s = edited.list[i].clone();
-                        edited.list.insert(i + 1, Signature { name: free_name(&s.name, |n| edited.get(n).is_some()), ..s });
-                        self.signing.shown = i + 1;
-                    }
-                    Some((i, Asked::Remove)) => {
-                        let gone = edited.list.remove(i);
-                        self.signing.shown = if shown > i { shown - 1 } else { shown }.min(edited.list.len().saturating_sub(1));
-                        renamed.push((gone.name.clone(), None));
-                        let recipes = self.library.recipes.list.iter().filter(|r| r.signature.as_ref() == Some(&gone.name)).map(|r| r.name.clone()).collect();
-                        self.signing.gone = Some(Gone { at: i, thing: gone, places: Vec::new(), recipes });
-                    }
-                    None => {}
-                }
-                ui.add_space(look::TIGHT);
-                if ui.button(tr!("Add")).clicked() {
-                    let name = free_name(tr!("signature"), |n| edited.get(n).is_some());
-                    edited.list.push(Signature::new(&name));
-                    self.signing.shown = edited.list.len() - 1;
-                }
-            });
+            let mut window = std::mem::take(&mut self.signing.window);
+            let dir = Signatures { list: Vec::new(), ..edited.clone() };
+            let card = |ui: &mut egui::Ui, s: &Signature, chosen: bool| {
+                let layer = self.signature_card(ui.ctx(), &dir.placed(s));
+                let picture = |p: &egui::Painter, room: egui::Rect| {
+                    p.rect_filled(room, look::CORNER, CARD);
+                    paint(p, room, layer.clone());
+                };
+                let lines = self.roll_has(Mark::Signature, &s.name).then(|| tr!("this roll's").to_string()).into_iter().collect();
+                library::card(ui, &Card { name: &s.name, lines, chosen, kept: None }, Some(&picture))
+            };
+            let copy = |all: &[Signature], s: Signature| Signature { name: free_name(&s.name, |n| library::has(all, n)), ..s };
+            let new = |all: &[Signature]| Signature::new(&free_name(tr!("signature"), |n| library::has(all, n)));
+            if let Some((at, thing)) = window.list(ui, ("signatures-list", list), &mut edited.list, card, copy, new) {
+                renamed.push((thing.name.clone(), None));
+                let recipes = self.library.recipes.list.iter().filter(|r| r.signature.as_ref() == Some(&thing.name)).map(|r| r.name.clone()).collect();
+                window.gone = Some(Gone { at, thing, places: Vec::new(), recipes });
+            }
+            self.signing.window = window;
             // The photograph first, large; what sets the signature beside it.
             let (photo, fields) = library::columns(ui, rest, (rest.width() - FIELDS - 2.0 * look::GAP).max(160.0));
-            let empty = edited.list.get(self.signing.shown).and_then(|s| self.fields_empty(s));
-            if self.signing.shown < edited.list.len() {
-                let s = edited.placed(&edited.list[self.signing.shown]);
+            let empty = edited.list.get(self.signing.window.shown).and_then(|s| self.fields_empty(s));
+            if self.signing.window.shown < edited.list.len() {
+                let s = edited.placed(&edited.list[self.signing.window.shown]);
                 let to = ui.scope_builder(egui::UiBuilder::new().max_rect(photo), |ui| self.signature_preview(ui, &s)).inner;
                 if let Some(to) = to {
-                    edited.list[self.signing.shown].anchor = to;
+                    edited.list[self.signing.window.shown].anchor = to;
                 }
             } else {
                 ui.scope_builder(egui::UiBuilder::new().max_rect(photo), |ui| ui.weak(tr!("Add a signature: a text, or a picture of yours")));
             }
             library::column(ui, "signature", fields, |ui| {
-                if let Some(e) = &self.signing.error {
-                    notice::error(ui, e.clone());
-                } else if self.signing.path.is_none() {
-                    notice::warning(ui, saved);
-                }
-                if let Some(s) = edited.list.get_mut(self.signing.shown) {
+                self.signing.window.notices(ui, saved);
+                if let Some(s) = edited.list.get_mut(self.signing.window.shown) {
                     for_roll = self.for_roll(ui, Mark::Signature, &s.name);
                     left = signature_fields(ui, s, &mut typing, empty.as_deref());
                 }
             });
         });
-        let open = closed == Left::No;
-        self.signing.open = open;
-        // The name typed is taken once its field is left: by Enter, another
-        // field, another signature, or the window closed.
-        let shown = edited.list.get(self.signing.shown).map(|s| s.name.clone());
         let mut refused = None;
-        let left = left || !open || typing.as_ref().is_some_and(|t| shown.as_ref() != Some(&t.0));
-        match library::typed(typing, left, |n| edited.get(n).is_some()) {
-            Typed::Still(typing) => self.signing.typing = Some(typing),
+        match self.signing.window.drawn(closed, &edited.list, (typing, left), |n| n, |n| edited.get(n).is_some()) {
             Typed::Taken(to) => refused = Some(tr!("a signature is already named {}", to)),
             Typed::Renamed(from, to) if to != NONE => {
                 edited.list.iter_mut().filter(|s| s.name == from).for_each(|s| s.name = to.clone());
@@ -438,21 +397,17 @@ impl App {
         }
         for (from, to) in renamed {
             let places = self.signature_renamed(&from, to.as_deref());
-            if let Some(gone) = self.signing.gone.as_mut().filter(|g| to.is_none() && g.thing.name == from) {
-                gone.places = places;
+            if to.is_none() {
+                self.signing.window.gone_from(&from, places);
             }
         }
         if let Some(on) = for_roll
-            && let Some(name) = self.library.signatures.list.get(self.signing.shown).map(|s| s.name.clone())
+            && let Some(name) = self.library.signatures.list.get(self.signing.window.shown).map(|s| s.name.clone())
         {
             self.give_mark(Mark::Signature, &[None], on.then_some(name.as_str()));
         }
-        if back && let Some(Gone { at, mut thing, places, recipes }) = self.signing.gone.take() {
-            let mut all = self.library.signatures.clone();
-            thing.name = free_name(&thing.name, |n| all.get(n).is_some());
-            let (at, name) = (at.min(all.list.len()), thing.name.clone());
-            all.list.insert(at, thing);
-            self.signing.shown = at;
+        let mut all = if back { self.library.signatures.clone() } else { Signatures::default() };
+        if back && let Some((name, places, recipes)) = self.signing.window.put_back(&mut all.list, library::has) {
             self.signatures_changed(all);
             if !recipes.is_empty() {
                 let mut all = self.library.recipes.clone();
@@ -462,7 +417,7 @@ impl App {
             self.named_again("signature", &places, &name);
         }
         if refused.is_some() {
-            self.signing.error = refused;
+            self.signing.window.error = refused;
         }
     }
 
@@ -581,13 +536,8 @@ impl App {
     /// The signatures edited: kept, and saved when they do.
     pub(super) fn signatures_changed(&mut self, edited: Signatures) {
         self.library.signatures = edited;
-        self.signing.error = problem(&self.library.signatures);
-        if self.signing.error.is_none()
-            && let Some(path) = &self.signing.path
-            && let Err(e) = self.library.signatures.save(path)
-        {
-            self.signing.error = Some(format!("{e:#}"));
-        }
+        let all = &self.library.signatures;
+        self.signing.window.changed(library::problem(&all.list, Signature::check, |n| tr!("two signatures are named {}", n)), |path| all.save(path));
     }
 
     /// A signature renamed, or removed (`to` none): the roll open follows
@@ -771,7 +721,7 @@ fn signature_fields(ui: &mut egui::Ui, s: &mut Signature, typing: &mut Option<(S
                 }
             });
             ui.end_row();
-            for (name, side, down, v) in [(tr!("Side margin"), s.anchor.0, false, &mut s.margin.0), (tr!("Top margin"), s.anchor.1, true, &mut s.margin.1)] {
+            for (name, side, down, v) in [(tr!("Side margin"), s.anchor.0, false, &mut s.margin.0), (tr!("Top or bottom margin"), s.anchor.1, true, &mut s.margin.1)] {
                 let label = ui.label(name);
                 ui.add_enabled(side != 0 && !(s.in_border && down), slider(v, 0.0..=20.0).fixed_decimals(1).suffix(" %")).labelled_by(label.id).on_hover_text(tr!("From the edge, in percent of the short edge"));
                 ui.end_row();

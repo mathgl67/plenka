@@ -2,7 +2,7 @@
 
 ## In the interface
 
-Click **Export positives**, or press <kbd>Ctrl</kbd>+<kbd>E</kbd> twice (the
+Click **Export the roll**, or press <kbd>Ctrl</kbd>+<kbd>E</kbd> twice (the
 first shows the **Export** tab). The
 files go into the roll's folder: `tiff/` by default. To choose what is
 written, open the **Export** tab and tick one or several recipes.
@@ -152,7 +152,8 @@ roll open; the other rolls that name it say so in their **Export** tab.
 Lengths (all but `rough`) are in percent of the picture's short edge: the
 same look at every size. The recipe's size is the file's, border included;
 the print's resolution stays the picture's. For a square or a 4:5 file, set
-the **Ratio** of the [recipe](#recipes).
+the **Ratio** of the [recipe](#recipes); without recipes, with `-o`, the key
+`ratio` (`ratio=4:5`), and `turn=false` for it to be taken as written.
 
 They are saved in [`borders.toml`](borders-file.md). The roll's is the
 `border` key of `plenka.toml`, a frame's that of its `[frames.N]`; it may

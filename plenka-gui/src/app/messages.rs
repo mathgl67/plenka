@@ -19,6 +19,8 @@ use super::views::{DetailView, FrameView, Uploading, UPLOAD_PER_FRAME};
 /// The measuring and rendering under way, and their results.
 pub(super) struct Work {
     pub(super) analysis: Option<Arc<RollAnalysis>>,
+    /// The frames `analysis` was made of, in its order.
+    pub(super) analysis_of: Vec<usize>,
     /// The generation of `analysis`.
     pub(super) analysed: u64,
     /// The slow part of the roll's analysis, kept while the measurements
@@ -77,6 +79,7 @@ impl Work {
         let (tx, rx) = channel();
         Work {
             analysis: None,
+            analysis_of: Vec::new(),
             analysed: 0,
             analysis_cache: Default::default(),
             rendered: 0,
@@ -123,12 +126,14 @@ impl App {
         self.work.measure_round += 1;
         self.work.launched = None;
         self.work.viewer.forget();
-        self.work.analysis = None;
+        (self.work.analysis, self.work.analysis_of) = (None, Vec::new());
         self.work.analysis_cache = Default::default();
         self.delete.clear();
         self.visible.clear();
         self.reach = None;
+        let guide = (self.view.crop.overlay, self.view.crop.spiral);
         self.view = FrameView::default();
+        (self.view.crop.overlay, self.view.crop.spiral) = guide;
     }
 
     /// Measure the frames again (`only`: those, besides those still to
@@ -199,6 +204,8 @@ impl App {
     /// until the next measuring, Recompute's or a setting's.
     pub(super) fn stop_measuring(&mut self) {
         self.work.measure_cancel.store(true, Ordering::Relaxed);
+        // Another for what comes next: a frame scanned after is measured.
+        self.work.measure_cancel = Arc::new(AtomicBool::new(false));
         self.work.measure_round += 1;
         (self.work.remeasure, self.work.recrop) = (None, false);
         let mut left = 0;
@@ -275,9 +282,9 @@ impl App {
                 Msg::Measured { round, .. } | Msg::Failed { round, .. } if round != self.work.measure_round => {}
                 Msg::Measured { index, measured, proxy, .. } => self.frame_measured(index, Ok((measured, proxy))),
                 Msg::Failed { index, error, .. } => self.frame_measured(index, Err(error)),
-                Msg::Analysis { generation, analysis } => {
+                Msg::Analysis { generation, analysis, frames } => {
                     if generation == self.work.generation.load(Ordering::Relaxed) {
-                        self.work.analysis = Some(analysis);
+                        (self.work.analysis, self.work.analysis_of) = (Some(analysis), frames);
                         self.work.analysed = generation;
                     }
                 }
@@ -625,6 +632,8 @@ impl App {
             .filter_map(|(index, (f, frame))| Some(Item { index, frame, measured: f.measured.clone()?, proxy: f.proxy.clone()? }))
             .collect();
         if items.is_empty() {
+            // Nothing to render: done.
+            (self.work.rendered, self.work.launched) = (generation, None);
             return;
         }
         let first: Vec<usize> = self.selected.into_iter().chain(self.visible.iter().copied()).collect();

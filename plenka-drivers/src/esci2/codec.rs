@@ -174,7 +174,7 @@ impl<'a> Tokenizer<'a> {
                 Token::Num(parse_num(&digits, if head[0] == b'i' { 10 } else { 16 })?)
             }
             b'h' => {
-                let len = parse_num(&head[1..], 16)? as usize;
+                let len = usize::try_from(parse_num(&head[1..], 16)?).map_err(|_| Error::Protocol(format!("malformed length {:?}", head.escape_ascii().to_string())))?;
                 let Some(data) = self.take(len.next_multiple_of(4))? else { return Ok(None) };
                 Token::Data(data[..len].to_vec())
             }
@@ -213,6 +213,12 @@ mod tests {
         e.integer(-200).unwrap();
         e.bytes(b"DS-50").unwrap();
         assert_eq!(e.as_bytes(), b"INFOx0000000d005i-000200h005DS-50\0\0\0");
+    }
+
+    #[test]
+    fn a_negative_length_is_refused() {
+        let e = Tokenizer::new(&b"h-01abcd"[..]).next_token().unwrap_err().to_string();
+        assert!(e.contains("malformed length"), "{e}");
     }
 
     #[test]

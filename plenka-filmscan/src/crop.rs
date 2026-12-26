@@ -283,11 +283,6 @@ pub fn borders_with(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f3
     }
 }
 
-/// The picture in a frame scan, from that frame alone.
-pub fn picture_bounds(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32], film: Film) -> Rect {
-    borders(planes, w, h, dpi, black, film).rect()
-}
-
 /// `plane` (`w` wide) cut to `r`.
 pub fn crop_plane(plane: &[f32], w: usize, r: Rect) -> Vec<f32> {
     let mut out = Vec::with_capacity(r.width * r.height);
@@ -404,6 +399,11 @@ pub fn fit_ratio(r: Rect, long_over_short: f64) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The picture in a frame scan, from that frame alone.
+    fn picture_bounds(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32], film: Film) -> Rect {
+        borders(planes, w, h, dpi, black, film).rect()
+    }
 
     #[test]
     fn a_turned_cut_at_no_angle_is_the_plain_cut() {

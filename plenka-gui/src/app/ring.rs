@@ -78,7 +78,6 @@ pub(super) fn moved(base: [f32; 3], k: usize, step: f32) -> [f32; 3] {
 
 /// The ring's state.
 pub(super) struct Ring {
-    pub(super) open: bool,
     /// The mode chosen on color; the one shown is [`App::ring_mode`].
     pub(super) mode: Mode,
     /// Stops a click moves the balance.
@@ -96,7 +95,7 @@ pub(super) struct Ring {
 
 impl Default for Ring {
     fn default() -> Ring {
-        Ring { open: false, mode: Mode::Color, step: STEPS[1], tone_step: TONE_STEPS[1], asked: None, key: Default::default(), tiles: vec![None; TONES.len()], failed: None }
+        Ring { mode: Mode::Color, step: STEPS[1], tone_step: TONE_STEPS[1], asked: None, key: Default::default(), tiles: vec![None; TONES.len()], failed: None }
     }
 }
 
@@ -177,7 +176,7 @@ impl App {
         }
         let (Some(roll), Ok(res)) = (&self.work.analysis, &self.resolved) else { return };
         let f = &self.frames[i];
-        let (Some(measured), Some(proxy)) = (f.measured.clone(), f.proxy.clone()) else { return };
+        let (Some(measured), Some(proxy), Some(k)) = (f.measured.clone(), f.proxy.clone(), self.item_of(i)) else { return };
         let fa = res.frames.get(&f.number).unwrap_or(&res.roll).clone();
         let variants = self
             .variants(i)
@@ -189,7 +188,7 @@ impl App {
             .collect();
         let frame = self.roll_frames().swap_remove(i);
         let key = self.view.ring.key.fetch_add(1, Ordering::Relaxed) + 1;
-        let job = work::RingJob { item: Item { index: i, frame, measured, proxy }, k: self.item_of(i), roll: roll.clone(), variants, key };
+        let job = work::RingJob { item: Item { index: i, frame, measured, proxy }, k, roll: roll.clone(), variants, key };
         let to = work::ToApp { tx: self.work.tx.clone(), ctx: ctx.clone(), cancel: Default::default() };
         work::ring(job, self.view.ring.key.clone(), to);
         let r = &mut self.view.ring;

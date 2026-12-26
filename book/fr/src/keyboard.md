@@ -15,14 +15,14 @@ touches à cette place, sans <kbd>Maj</kbd> en AZERTY aussi.
 |---|---|
 | <kbd>Ctrl</kbd>+<kbd>O</kbd> | ouvrir un rouleau |
 | <kbd>Ctrl</kbd>+<kbd>S</kbd> | enregistrer maintenant ; les réglages le sont aussi tout seuls, après chaque changement |
-| <kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>Z</kbd> | annuler, rétablir |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>Z</kbd> (ou <kbd>Ctrl</kbd>+<kbd>Y</kbd>) | annuler, rétablir |
 | <kbd>Ctrl</kbd>+<kbd>1</kbd>, <kbd>2</kbd>, <kbd>3</kbd> | l'onglet Réglages, Informations, Export, même en cours de saisie ; Informations est prêt à la saisie dans son premier champ |
 | <kbd>Ctrl</kbd>+<kbd>E</kbd> | l'onglet Export ; pressé à nouveau, exporter |
 | <kbd>Ctrl</kbd>+<kbd>L</kbd> | la table lumineuse, depuis n'importe quel écran, même en cours de saisie |
 | <kbd>F7</kbd>, <kbd>F8</kbd> | montrer ou masquer le panneau latéral, l'histogramme |
 | <kbd>F9</kbd> | le fond des images : gris moyen, noir, blanc |
 | <kbd>F11</kbd> | la fenêtre en plein écran, ou non |
-| <kbd>Tab</kbd>, <kbd>Maj</kbd>+<kbd>Tab</kbd> | le contrôle suivant, précédent (<kbd>Espace</kbd> : cliquer dessus) ; <kbd>Échap</kbd> : le clavier revient à ces touches |
+| <kbd>Tab</kbd>, <kbd>Maj</kbd>+<kbd>Tab</kbd> | le contrôle suivant, précédent, entouré ; il prend <kbd>Espace</kbd> et <kbd>Entrée</kbd> (un clic) et les flèches, jusqu'à <kbd>Échap</kbd> : les autres touches font ce qui est dit ici |
 | <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>P</kbd> | la fenêtre Performances : le temps que prend le travail |
 | <kbd>F1</kbd> | cette aide |
 

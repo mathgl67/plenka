@@ -1,0 +1,188 @@
+# `plenka-roll`: rolls, shared by the command line and the GUI
+
+The rules, the commands and the scans to check against are in the
+repository's `CLAUDE.md`.
+
+Everything the `plenka` command does besides parsing its command line, as
+a library (the GUI is to use it too).
+- **`settings/`:** `ConvertArgs`, `ScanArgs`, `ScanFramesArgs`,
+  `DetectArgs`, `DustArgs` and their types: the settings, which are also
+  the command line's flags (clap derive, help text); `parse.rs`, their
+  value parsers (`parse_*`, `positive_f32`…, `shell_quote`), re-exported
+  from `settings`. `lib.rs` has
+  `testcli`, parsers of these alone for the tests.
+- **`scanning.rs`:** `scan`, `scan-frames`, frame detection glue.
+  Option and model checks run before the scanner is opened;
+  `scan_frames_with` does the work on any transport, so tests drive it
+  on the mock: `preview` (scan at `--preview-resolution`; detection and
+  holder black on it reduced to `DETECTION_DPI`, 100), then
+  `scan_batch` over the areas (mm, `AreaMm`; a frame's files written and
+  its infrared defects found on a thread while the next is scanned, one at
+  most behind, `BatchStep` told on the caller's thread), then
+  `convert_roll`. The frame
+  list goes to the report (`frame_lines`). **`device.rs`:** opening the
+  scanner; `scanner_lines` and `info` return text, notes go to the
+  report: nothing in `plenka-roll` prints.
+- **`v600.rs`:** the V600 as a `Scanner` for any resolution up to 6400
+  dpi (scanned at 400, 1600, 3200 or 6400, reduced; infrared at 3200), its firmware kept in the user's
+  configuration folder and sent when missing, refusals before anything
+  moves (`check`; `scanning::check_areas` for a roll's frames).
+- **`files.rs`:** a roll's file names: the folder is the roll, its scans
+  `NN.tiff` (older rolls `<name>-NN.tiff`, kept for their next batches:
+  `folder_prefix`; a prefix ending with a separator is a folder,
+  `roll_file`), `-ir` passes, positives and previews told apart
+  (`is_scan`), `frame_number`, `roll_scans`, `roll_prefix`. The
+  positives' names: `--name` (key `name`, `parse_name`, default `NAME`,
+  `{number}-{frame}` from roll.toml's `number`, else the folder's name),
+  given by `convert::recipe_outputs` (or `positive_paths` for `convert -o`)
+  to `convert`, `scan-frames --convert` and the GUI's export (a recipe's
+  own `name` first); refused where they would be read back as scans
+  (`read_as_scan`).
+- **`atomic.rs`:** every file kept is written through it (`write`,
+  `write_with`): a temporary `.part` next to it, renamed over it once
+  complete; `Durable::Disk` for settings and scans (synced), `Later` for
+  what an export makes again.
+- **`curves.rs`:** the user's own curves (`CurvePresets`,
+  `config::dir()/curves.toml`, `[curves] name = "x:y,…"`, `toml_edit` keeping
+  the file's comments): the interface's alone; choosing one writes its
+  points, never its name, to plenka.toml.
+- **`config.rs`:** the files of the user's configuration folder (`dir`),
+  read, written, and saved over the file there (`over`: comments and order
+  kept, a table renamed followed); recipes, signatures, borders and curves
+  go through it.
+- **`recipes.rs`:** the export recipes (`Recipe`: folder, format, size,
+  quality, bits, color space, own names, `ratio`: the output file only, never
+  what a roll chooses; `signature`: 0.4.0's recipes, theirs until the roll
+  names one), the user's, in
+  `config::dir()/recipes.toml` (`toml_edit`, `save` written over the file
+  there, `to_toml_over`, its comments kept; without it the built-in
+  tiff/jpeg/dng, `default = ["tiff"]`). A roll names those it is
+  exported by (`export` key, `--export`; `Recipes::chosen`, empty: the
+  default ones); each writes into its folder of the roll, the contact
+  sheet at the roll's root (`convert::contact_name`). `plenka recipes`
+  lists them. By recipes, `convert::check_given` refuses the command line's
+  `--format`, `--resize`… Without `--export`, `convert -o` writes as `--format`,
+  `--resize`, `--extra` say (`Output::of_args`).
+- **`signatures.rs`:** the user's signatures (`Signature`, `Signatures`,
+  `config::dir()/signatures.toml`): text (`expand`: `{field}`s of roll.toml,
+  set with `ab_glyph` in the bundled Inter, `assets/fonts/`, OFL, or a font
+  file) or PNG, lengths in % of the short edge. Named by the roll's
+  `signature` key, `--signature` or a frame's; laid over all the recipes'
+  files, or those of `signature-on` (`Recipe::takes`: never a DNG;
+  `Signatures::of_recipe`), or what `-o` writes; `none`:
+  no signature. `in_border` (`place = "border"`): a caption in
+  `Layout::band` (`in_band`, `sign_border`), else on the picture. Resolved into `Output::signature`, drawn by `write_outputs`
+  after the reduction (`Signing`, its files read before the work), never on
+  DNG nor the contact sheet.
+- **`borders.rs`:** the user's borders by name (`Borders`,
+  `config::dir()/borders.toml`; without it `BUILT_IN`, named in English, which
+  the GUI's `shown_name` translates), as the signatures: the `border` key (`border-on`), a
+  `Choice` (a name, or its values: what `is_values` reads is refused as a
+  name), `Borders::of_recipe` (with the recipe's `ratio`, white without a
+  border). None by default.
+- **`library.rs`:** `Library`, the user's recipes, signatures and borders,
+  given together to `convert_files`, `scan_frames` and `recipe_outputs`; the
+  GUI's `App::library`.
+- **`convert/`:** `convert_roll`, a two-pass roll conversion: analyse
+  every frame, then render. It returns per-frame `Dirt` for the
+  dusty-frame warnings. Its steps are public for the GUI:
+  `measure_frame` → `Measured`, `analyse_roll` → `RollAnalysis`,
+  `load_frame`, `render` → `Rendered` (planes in memory, `Need` says
+  display and/or linear), `write_outputs` (each `RollFrame::outputs`, an
+  `Output` per file: path, format, size, bits, quality, space; a frame is
+  rendered once per color space, `by_space`); previews: `measure_with_proxy` → `Proxy`,
+  `Proxy::frame` → a reduced `Loaded` for the same `render`;
+  `load_proxy` keeps a frame loaded (full size: what `load_frame` gives,
+  `Proxy::reduced` for the screen); `analyse_roll_cached` keeps the slow
+  part (`Collector::analyze`, about 2 s for 18 frames) in an
+  `AnalysisCache`, one per set of measurements.
+  Every render takes a `Rendering` (analysis, rotation, need, settings,
+  number) and goes through `Steps` (render.rs): one method a step, `keys`
+  what each reads (a new setting goes in its step's key).
+  `render_cached` keeps the render's steps in a `StageCache` (deblurred,
+  after local tone, encoded, after grain; each keyed by the hash of what
+  it reads, `key_of`; within a budget): the frame view's frame in front
+  (`Kept::stages`); `the_stage_cache_renders_what_a_render_does` checks
+  the bytes, `stage_cache_timing` (ignored) the time. `render_parts`:
+  parts of the turned positive, the steps to the encoded positive over the
+  whole frame (kept), then grain (the whole frame's `grain::profile_of`,
+  `reduce_with`) and sharpening on each part with what it reads around
+  (`grain::reach`, `sharpen::reach`), exactly the whole render's pixels
+  (`a_part_renders_as_the_whole_frame_does`): the guided filter's box means
+  sum each window (`filter::window_rows`), so that a value does not depend
+  on where the part starts.
+  `Known` (`Measured::known`: lean, borders, focus) is given back to
+  `load_frame`/`load_proxy`/`measure_with_proxy` so that a later load does
+  not search them again (the deskew searches `deskew::sides` once;
+  `skew_of`, and `crop::borders_with` takes the same sides on a frame not
+  turned); `convert_roll_measured` converts on measurements already made
+  (the GUI's export), skipping the analysis pass.
+  `--per-frame` (and a one-frame roll) takes its own path in
+  `convert_roll` (each frame read once); `analyse_roll` gives the same
+  per-frame analyses, crops and rotations for the steps, which
+  `the_steps_render_in_memory_what_the_roll_writes` checks.
+  Files: `convert/mod.rs` (`RollFrame`, `convert_roll`, `convert_files`),
+  `load.rs` (`Loaded`, `Proxy`), `measure.rs` (`Measured`,
+  `RollAnalysis`, `AnalysisCache`, rotations), `render.rs` (`render`,
+  `write_outputs`), `outputs.rs` (`Output`, the positives' and contact
+  sheet's paths), `dirt.rs` (`Dirt`, infrared defects, `run_dust`),
+  `tests.rs`; `mod.rs` re-exports them all, so callers write
+  `convert::render`.
+- **`output.rs`:** TIFF, JPEG and DNG writers.
+- **`tiff/`** (`read.rs`, `write.rs`, `dng.rs`)**:** minimal TIFF reader and writer, raw scans with their
+  `ScanMeta` (scanner, date, place in the holder), plus a generic IFD
+  writer for DNG. `Compression` (`--compression`, a recipe's
+  `compression`; `lossless` by default): TIFF in Deflate strips with the
+  horizontal predictor (level 6, strips compressed in parallel), DNG in
+  256 px lossless JPEG tiles (`ljpeg.rs`, SOF3, predictor 1); `none`
+  writes one uncompressed strip. The reader takes uncompressed, Deflate,
+  LZW and lossless JPEG, strips or tiles (the tests read the DNGs back),
+  through `Layout` (the tags) then the pixels. Over 4 GiB, a TIFF is a
+  BigTIFF (`Kind::holding`; the ignored `over_4_gib` writes one).
+  Measured: 16-bit color scans ~69% of their size, grainy 16-bit B&W
+  ~86%, 8-bit infrared ~42%, 16-bit positives ~82%, DNG ~60%.
+- **`icc.rs`:** sRGB, Adobe RGB, ProPhoto and gray ICC profiles.
+- **`contact.rs`:** the contact sheet (`--contact`): frames as on the
+  film, one row per strip (from the XPosition/YPosition `scan-frames`
+  writes in each raw TIFF), cropped to the picture, strips turned by a
+  roll vote. **`pdf.rs`:** the minimal one-page PDF writer it uses
+  (JPEG images, Helvetica text). **`roll.rs`:** `roll.toml`, the optional
+  roll information (fields, `[frames.N]`, labels in English or French);
+  `RollFile` edits it as a `toml_edit` document (the GUI's Information tab).
+- **`history.rs`:** versions of `plenka.toml` and `roll.toml` in the
+  roll's `.plenka/history/<time>[ name]/` (`snapshot`, `list`, `load`):
+  automatic ones (not taken when unchanged, the newest `KEEP` kept) and
+  named ones (never pruned).
+- **`xmp.rs`:** the XMP packet of each positive from `roll.toml` (tag 700
+  in TIFF and DNG, APP1 in JPEG); standard properties, plus film and
+  development in plenka's namespace.
+- **`settings_file.rs`:** `plenka.toml`, the roll's settings: keys are
+  `convert`'s long option names, parsed by the same clap parsers
+  (`Layer` → tokens → `ConvertArgs`; `ConvertArgs::default()` is the
+  same). Defaults < file < command line (`Layer::given`) < `[frames.N]`
+  (`PER_FRAME` keys only), resolved into `RollFrame::args`. Two keys (with `film`) are
+  not a `ConvertArgs` flag: `frame-size` (`FRAME_SIZE`, the roll's,
+  into `ConvertArgs::frame_size`), as `scan-frames` takes `--frame-size`
+  with the detection's. `save` writes over the file there (`to_toml_over`): its
+  comments and its order kept.
+- **`support.rs`:** the report for support (the GUI's "?" menu,
+  `app/support.rs`): version, system, what the scanner says, the latest
+  exchanges (`transport::log`: `device::transport` records every session in
+  memory, long messages by their length only: never the image nor a
+  firmware), the interface's lines; the home folder written `~`. Owners send
+  it by the guide's `testing.md`, which has a line per untested model.
+- **`perf.rs`:** timing: `perf::job(kind, frame)` and `perf::stage(name,
+  pixels)` guards record on drop (a stage belongs to the job open on its
+  thread; `Ctx::enter` carries it); kept in memory (`recent`, `running`)
+  for the GUI's Performance window, printed with `PLENKA_TRACE`, appended
+  as JSON lines to `write_to`'s folder (the GUI's `config::dir()/perf`,
+  14 days; the CLI's `PLENKA_PERF`), summed up by `plenka dev perf`.
+  Measured figures and findings: `docs/performance.md`. A new slow step
+  gets a stage.
+- **`progress.rs`:** work reports through `&dyn Report` (`Event`s,
+  `cancelled()`), never `eprintln!`; the CLI passes `Stderr`, which prints
+  what `plenka` always printed. Transfers are `Event::Transfer { got,
+  total }` (bytes; `Stderr` rewrites one line). A cancelled job, scans
+  included, ends with `Err(Cancelled)`; the CLI prints "Cancelled.".
+- **`testutil.rs`:** `tmp_dir(name)`, a `TmpDir` removed when the test
+  ends.

@@ -11,6 +11,7 @@ homepage.workspace = true
 readme = "README.md"
 keywords = ["film", "scanning", "negative", "photography", "epson"]
 categories = ["multimedia::images"]
+exclude = ["CLAUDE.md"]
 
 [dependencies]
 plenka-drivers.workspace = true

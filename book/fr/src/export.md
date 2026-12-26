@@ -1,6 +1,6 @@
 # L'onglet Export
 
-**Exporter les positifs** écrit les positifs dans le dossier du rouleau,
+**Exporter le film** écrit les positifs dans le dossier du rouleau,
 comme le ferait [`plenka convert`](converting.md), avec les informations
 du rouleau écrites dans chacun. Ce qui est écrit vient de **recettes** :
 chaque recette est un format, une taille et un espace couleur, et écrit
@@ -10,7 +10,7 @@ plusieurs à la fois : des TIFF pleine taille dans `tiff/` et des JPEG de
 
 L'onglet **Export** du panneau latéral règle l'export du rouleau ; il est
 enregistré dans `plenka.toml` avec les autres réglages. Ses sections :
-**Positifs** (les noms et les recettes), **Signature et bordure**, **Planche contact**, **Fichiers**, **Vues** (le
+**Positifs** (les noms et les recettes), **Signature et bordure**, **Planche contact**, **Vues** (le
 rouleau entier ou la sélection), et **Fichiers** (où ils vont), puis le
 bouton de l'export. <kbd>Ctrl</kbd>+<kbd>E</kbd> montre l'onglet ; pressé à
 nouveau, il fait ce que dit ce bouton.
@@ -39,7 +39,7 @@ fichiers et les vues poussiéreuses, et une version des réglages est gardée
 dans l'[historique](history.md#les-versions-précédentes).
 
 Quand le dossier d'une recette contient déjà des fichiers (un export
-précédent), **Exporter les positifs** demande d'abord : **Mettre à
+précédent), **Exporter le film** demande d'abord : **Mettre à
 la corbeille et exporter** envoie ces dossiers à la corbeille du système,
 avec tout ce qu'ils contiennent (vos fichiers aussi), puis écrit les positifs, si bien qu'aucun
 fichier de l'export précédent ne reste parmi les nouveaux (une vue retirée
@@ -61,5 +61,5 @@ leurs positifs sont écrits :
 - la planche contact, qui montre le rouleau entier, est laissée telle
   quelle.
 
-**Exporter les positifs** dans la barre du haut exporte toujours le rouleau
+**Exporter le film** dans la barre du haut exporte toujours le rouleau
 entier, quelle que soit la sélection.

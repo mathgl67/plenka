@@ -85,6 +85,10 @@ fn a_frame_deleted() {
     assert!(!settings.frames.contains_key(&2) && settings.frames.contains_key(&3));
     let info = std::fs::read_to_string(d.join(plenka_roll::roll::FILE_NAME)).unwrap();
     assert!(!info.contains("two") && info.contains("three"), "{info}");
+    // What it had is in the roll's history.
+    let kept = plenka_roll::history::list(&d).into_iter().find(|v| v.label == "before deleting frame 2").expect("a version");
+    let text = |name: &str| std::fs::read_to_string(kept.path.join(name)).unwrap();
+    assert!(text(FILE_NAME).contains("[frames.2]") && text(plenka_roll::roll::FILE_NAME).contains("two"));
     assert!(a.log.iter().any(|l| l.ends_with("r-02-ir.tiff: moved to the trash")), "{:?}", a.log);
     settle(&mut h);
     assert!(h.state().frames.iter().all(|f| f.texture.is_some()));

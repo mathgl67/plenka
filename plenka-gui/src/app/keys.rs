@@ -11,6 +11,7 @@ use super::settings_panel::{label_of, stepped, FINE};
 use crate::work::Which;
 use super::quit::Quit;
 use super::{value_text, App, Screen, Tab, Target};
+use super::views::Tool;
 use eframe::egui;
 use egui::{Key, Modifiers};
 use plenka_roll::settings::Rotate;
@@ -65,14 +66,14 @@ impl App {
             ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
         }
         let question = !self.delete.is_empty() || self.replace.is_some() || matches!(self.quit, Quit::Asked | Quit::Stopping);
-        let window = self.recipes_window.open || self.signing.open || self.bordering.open || self.report;
+        let window = self.reciping.window.open || self.signing.window.open || self.bordering.open || self.report;
         self.front = self.popup_open || question || window;
         if focused {
             return;
         }
         if !self.popup_open && !question && (window || self.perf.open) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             // One at a time.
-            for open in [&mut self.signing.open, &mut self.bordering.open, &mut self.recipes_window.open, &mut self.report, &mut self.perf.open] {
+            for open in [&mut self.signing.window.open, &mut self.bordering.open, &mut self.reciping.window.open, &mut self.report, &mut self.perf.open] {
                 if std::mem::take(open) {
                     break;
                 }
@@ -92,7 +93,7 @@ impl App {
             place::SCAN
         } else if !self.view.open {
             place::TABLE
-        } else if self.view.cropping || self.view.look.scan {
+        } else if self.view.has(Tool::Crop) || self.view.look.scan {
             if self.view.crop.lines { place::LINES } else { place::CROP }
         } else if self.masking() {
             place::MASKS
@@ -111,7 +112,7 @@ impl App {
 
     /// How many times, as [`App::pressed`].
     pub(super) fn count(&self, ctx: &egui::Context, act: Act) -> usize {
-        if self.front || ctx.egui_wants_keyboard_input() { 0 } else { keymap::count(ctx, act, self.place()) }
+        if self.front || ctx.text_edit_focused() { 0 } else { keymap::count(ctx, act, self.place()) }
     }
 
     /// The keys, those with Ctrl that work even while typing first; the
@@ -144,7 +145,7 @@ impl App {
         if global(Act::OpenRoll) {
             self.browse(ctx);
         }
-        if ctx.egui_wants_keyboard_input() {
+        if ctx.text_edit_focused() {
             return;
         }
         if global(Act::Help) {
@@ -359,10 +360,10 @@ impl App {
         let analysed = self.work.analysis.is_some() && self.frames.iter().any(|f| f.proxy.is_some());
         if self.pressed(ctx, Act::Pipette) && analysed && self.points_shown() {
             let frame = self.selected.filter(|_| self.panel.target == Target::Frame).map(|i| self.frames[i].number);
-            match self.view.picking.map(|p| p.end) {
+            match self.view.picking().map(|p| p.end) {
                 None => self.start_pick(0, frame),
                 Some(0) => self.start_pick(1, frame),
-                Some(_) => self.view.picking = None,
+                Some(_) => self.view.tool = Tool::None,
             }
         }
         for (n, key) in keymap::CHOSEN.into_iter().enumerate() {
@@ -382,7 +383,8 @@ impl App {
         if self.pressed(ctx, Act::SettingDefault) {
             self.reset_active();
         }
-        if self.pressed(ctx, Act::Target) && self.selected.is_some() {
+        // A tool that works on the frame alone: nothing to choose.
+        if self.pressed(ctx, Act::Target) && self.selected.is_some() && !self.on_frame_alone() {
             self.panel.target = if self.panel.target == Target::Roll { Target::Frame } else { Target::Roll };
             self.say(match self.panel.target {
                 Target::Roll => tr!("the whole roll's settings").to_string(),
@@ -427,7 +429,7 @@ impl App {
         let Ok(res) = &self.resolved else { return };
         let n = self.frames[i].number;
         let own = self.settings.frames.get(&n).and_then(|t| t.get("rotate")).map(value_text).and_then(|s| s.parse::<i32>().ok());
-        let voted = self.frames[i].measured.as_ref().and_then(|_| self.work.analysis.as_ref()?.rotations.get(self.item_of(i))).map(|&r| r as i32);
+        let voted = self.frames[i].measured.as_ref().and_then(|_| self.work.analysis.as_ref()?.rotations.get(self.item_of(i)?)).map(|&r| r as i32);
         let set = match res.roll.rotation(i, n) {
             Rotate::Angle(a) => Some(a as i32),
             Rotate::Auto => None,

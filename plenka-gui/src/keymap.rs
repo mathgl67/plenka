@@ -424,11 +424,16 @@ fn presses(act: Act, at: u8) -> impl Iterator<Item = Press> {
 
 /// How many times the keys of `act` were pressed this frame, at `at`; taken
 /// from the events, so that nothing else sees them.
+///
+/// A widget that has the keyboard (Tab goes from one to the next) takes the
+/// keys it is used with: Enter and Space click it, the arrows move it.
 pub fn count(ctx: &egui::Context, act: Act, at: u8) -> usize {
     let mut n = 0;
+    let focused = ctx.memory(|m| m.focused().is_some());
+    let its = |k: Key, m: &egui::Modifiers| focused && !m.command && !m.alt && matches!(k, Key::Enter | Key::Space | Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight);
     ctx.input_mut(|i| {
         i.events.retain(|e| match e {
-            egui::Event::Key { key, physical_key, pressed: true, repeat, modifiers } if presses(act, at).any(|p| p.is(*key, *physical_key, *modifiers)) => {
+            egui::Event::Key { key, physical_key, pressed: true, repeat, modifiers } if !its(*key, modifiers) && presses(act, at).any(|p| p.is(*key, *physical_key, *modifiers)) => {
                 n += usize::from(!repeat || act.repeats());
                 false
             }

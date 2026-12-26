@@ -19,7 +19,9 @@ const PART: &str = ".part";
 pub enum Durable {
     /// Settings, scans: what cannot be made again.
     Disk,
-    /// What an export makes again: left to the system.
+    /// What an export makes again: left to the system. A link to a file is
+    /// then replaced, not followed: one in a roll received from someone may
+    /// lead anywhere.
     Later,
 }
 
@@ -33,12 +35,13 @@ impl Drop for Part {
 }
 
 /// Write `path` by `fill`, whole or not at all. A link is followed: the file
-/// it points to is replaced. What is not a file (`/dev/stdout`) is written
+/// it points to is replaced (but see [`Durable::Later`]). What is not a file (`/dev/stdout`) is written
 /// straight to; a read-only file is refused.
 pub fn write_with(path: &Path, sync: Durable, fill: impl FnOnce(&mut BufWriter<File>) -> Result<()>) -> Result<()> {
     let create = || format!("create {}", path.display());
-    let target = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    let old = std::fs::metadata(&target).ok();
+    let replaced = sync == Durable::Later && path.is_symlink() && path.is_file();
+    let target = path.canonicalize().ok().filter(|_| !replaced).unwrap_or_else(|| path.to_path_buf());
+    let old = std::fs::metadata(&target).ok().filter(|_| !replaced);
     if old.as_ref().is_some_and(|m| !m.is_file()) {
         let mut w = BufWriter::new(File::create(&target).with_context(create)?);
         fill(&mut w)?;
@@ -78,6 +81,16 @@ pub fn write_with(path: &Path, sync: Durable, fill: impl FnOnce(&mut BufWriter<F
 /// Write `bytes` to `path`, whole or not at all, on the disk when done.
 pub fn write(path: &Path, bytes: impl AsRef<[u8]>) -> Result<()> {
     write_with(path, Durable::Disk, |w| Ok(w.write_all(bytes.as_ref())?))
+}
+
+/// [`write`] for a roll's own `path`, its settings or information. A link is
+/// followed to a file of the same name (one shared by several rolls), else
+/// refused: a roll received from someone may hold links to anything.
+pub fn write_in_roll(path: &Path, bytes: impl AsRef<[u8]>) -> Result<()> {
+    if path.is_symlink() && path.canonicalize().map_or(true, |t| t.file_name() != path.file_name()) {
+        anyhow::bail!("{}: a link to a file of another name; not written (replace the link by the file)", path.display());
+    }
+    write(path, bytes)
 }
 
 #[cfg(test)]
@@ -143,5 +156,34 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "b");
         assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
         write(Path::new("/dev/null"), "x").unwrap();
+        // What an export makes again: the link replaced, its file left.
+        write_with(&link, Durable::Later, |w| Ok(w.write_all(b"c")?)).unwrap();
+        assert!(!link.is_symlink() && std::fs::read_to_string(&link).unwrap() == "c");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "b");
+        write_with(Path::new("/dev/null"), Durable::Later, |w| Ok(w.write_all(b"x")?)).unwrap();
+    }
+
+    /// A roll's settings: a link to those of another roll is followed, not
+    /// one to another file.
+    #[cfg(unix)]
+    #[test]
+    fn a_roll_s_own_files_are_not_written_elsewhere() {
+        use std::os::unix::fs::symlink;
+        let d = tmp_dir("atomic-roll");
+        std::fs::create_dir(d.join("shared")).unwrap();
+        let (shared, other) = (d.join("shared/plenka.toml"), d.join("other"));
+        write(&shared, "a").unwrap();
+        write(&other, "kept").unwrap();
+        let path = d.join("plenka.toml");
+        symlink(&shared, &path).unwrap();
+        write_in_roll(&path, "b").unwrap();
+        assert!(path.is_symlink() && std::fs::read_to_string(&shared).unwrap() == "b");
+        for to in [other.clone(), d.join("nothing")] {
+            std::fs::remove_file(&path).unwrap();
+            symlink(&to, &path).unwrap();
+            assert!(write_in_roll(&path, "c").unwrap_err().to_string().contains("a link"));
+        }
+        assert_eq!(std::fs::read_to_string(&other).unwrap(), "kept");
+        assert!(!d.join("nothing").exists());
     }
 }

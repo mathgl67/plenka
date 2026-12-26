@@ -105,9 +105,10 @@ impl<B: Bus> Chip<B> {
         let done = f(self);
         if let Err(Error::Protocol(_)) = &done
             && !self.stopped
-            && self.read(STATUS)? & MOTOR != 0
+            && self.read(STATUS).is_ok_and(|s| s & MOTOR != 0)
         {
-            self.stop()?;
+            // The first error is what tells.
+            let _ = self.stop();
         }
         done
     }

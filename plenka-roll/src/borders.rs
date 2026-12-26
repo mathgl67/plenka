@@ -173,7 +173,7 @@ impl Borders {
 
     /// The borders of `path`; without the file, those plenka comes with.
     pub fn load(path: &Path) -> Result<Borders> {
-        match crate::recipes::read_config(path)? {
+        match crate::config::read(path)? {
             Some(text) => Borders::parse(&text, &path.display().to_string()),
             None => Ok(Borders::default()),
         }
@@ -183,11 +183,7 @@ impl Borders {
     /// kept).
     pub fn save(&self, path: &Path) -> Result<()> {
         self.list.iter().try_for_each(Named::check)?;
-        let text = match crate::recipes::read_config(path) {
-            Ok(Some(old)) => crate::recipes::toml_over(self.document(), &old),
-            _ => self.to_toml(),
-        };
-        crate::recipes::write_config(path, &text)
+        crate::config::save(path, self.document())
     }
 }
 
@@ -220,7 +216,7 @@ fn value(v: Value) -> toml_edit::Value {
 
 /// The user's borders file.
 pub fn user_path() -> Result<PathBuf> {
-    Ok(crate::recipes::config_dir()?.join(FILE_NAME))
+    Ok(crate::config::dir()?.join(FILE_NAME))
 }
 
 #[cfg(test)]

@@ -13,9 +13,9 @@ use plenka_drivers::transport::mock::{scan_ice_script, scan_image_script, v850_i
 #[test]
 fn refused_before_the_scanner_is_looked_for() {
     let r = &crate::progress::Stderr;
-    let e = scan_frames(scan_frames_args(&["--convert", "--gamma", "1.8"]), &Library::default(), r).unwrap_err();
+    let e = scan_frames(scan_frames_args(&["--convert", "--gamma", "1.8"]), &Layer::default(), &Library::default(), r).unwrap_err();
     assert!(e.to_string().contains("--convert needs linear scans"), "{e}");
-    let e = scan_frames(scan_frames_args(&["--ice", "--film", "bw"]), &Library::default(), r).unwrap_err();
+    let e = scan_frames(scan_frames_args(&["--ice", "--film", "bw"]), &Layer::default(), &Library::default(), r).unwrap_err();
     assert!(e.to_string().contains("silver B&W"), "{e}");
     let scan = crate::testcli::Scan::try_parse_from(["plenka", "--ice", "--mode", "gray", "-o", "x.tiff"]).unwrap().args;
     assert!(scan_command(&scan, &Experiments::default(), r).unwrap_err().to_string().contains("--mode color"));
@@ -97,7 +97,7 @@ fn scan_frames_with_infrared_then_convert() {
     }
 
     let mut s = Esci::new(MockTransport::new(script));
-    let dirt = scan_frames_with(&mut s, &a, Some("Perfection V850"), &Library::default(), &crate::progress::Stderr).unwrap();
+    let dirt = scan_frames_with(&mut s, &a, &Layer::default(), Some("Perfection V850"), &Library::default(), &crate::progress::Stderr).unwrap();
     assert!(s.into_inner().finished());
 
     // The infrared dirt was measured on each frame, the speck found.
@@ -142,7 +142,7 @@ fn a_roll_in_two_batches() {
     std::fs::write(d.join(crate::roll::FILE_NAME), "number = \"r7\"\n").unwrap();
     let run = |extra: &[&str]| {
         let a = scan_frames_args(&[&["--film", "color", "-r", "100", "-o", &prefix][..], extra].concat());
-        scan_frames_with(&mut Esci::new(MockTransport::new(batch_script(&a))), &a, None, &Library::default(), &crate::progress::Stderr)
+        scan_frames_with(&mut Esci::new(MockTransport::new(batch_script(&a))), &a, &Layer::default(), None, &Library::default(), &crate::progress::Stderr)
     };
     run(&[]).unwrap();
     assert_eq!(scanned_frames(&prefix).iter().map(|f| f.0).collect::<Vec<_>>(), [1, 2]);
@@ -164,6 +164,37 @@ fn a_roll_in_two_batches() {
     assert!(crate::testcli::ScanFrames::try_parse_from(["plenka", "--first", "0"]).is_err());
 }
 
+/// The batches before, exported from the interface: `--convert` renders them
+/// by the roll's settings and their own, under the command line's, and says
+/// what it replaces.
+#[test]
+fn a_batch_is_converted_by_the_roll_s_settings() {
+    let run = |name: &str, settings: &str, extra: &[&str], given: &Layer| {
+        let d = tmp_dir(name);
+        let prefix = format!("{}/", d.display());
+        std::fs::write(d.join(crate::roll::FILE_NAME), "number = \"r7\"\n").unwrap();
+        std::fs::write(d.join(FILE_NAME), settings).unwrap();
+        std::fs::create_dir(d.join("tiff")).unwrap();
+        std::fs::write(d.join("tiff/r7-01.tiff"), b"old").unwrap();
+        let a = scan_frames_args(&[&["--film", "color", "-r", "100", "--convert", "-o", &prefix][..], extra].concat());
+        let lines = crate::progress::tests::Recorder::default();
+        scan_frames_with(&mut Esci::new(MockTransport::new(batch_script(&a))), &a, given, None, &Library::default(), &lines).unwrap();
+        let read = |n: u32| tiff::read(&d.join(format!("tiff/r7-0{n}.tiff"))).unwrap();
+        ([read(1), read(2)], lines.lines.borrow().join("\n"))
+    };
+    let base = "crop = \"none\"\nrotate = \"0\"\n";
+    let (plain, _) = run("batch-plain", base, &[], &Layer::default());
+    let (own, told) = run("batch-own", &format!("{base}exposure = -1.0\n[frames.2]\nmirror = true\nexposure = 1.0\n"), &[], &Layer::default());
+    assert!(told.contains("note: replacing 1 file already in") && told.contains("Settings: "), "{told}");
+    let mean = |i: &Image| i.data.iter().skip(1).step_by(2).map(|&v| v as f64).sum::<f64>();
+    assert!(mean(&own[0]) < mean(&plain[0]) && mean(&own[1]) > mean(&plain[1]));
+    // The command line's over the file's.
+    let command = <crate::testcli::ScanFrames as clap::CommandFactory>::command();
+    let given = Layer::given(&command.try_get_matches_from(["plenka", "--exposure", "0.5"]).unwrap());
+    let (over, _) = run("batch-over", &format!("{base}exposure = -1.0\n"), &["--exposure", "0.5"], &given);
+    assert!(mean(&over[0]) > mean(&own[0]));
+}
+
 /// `--convert` signs by the recipes that ask, `--signature none` does
 /// not; a signature whose picture is missing stops before the frames
 /// are scanned.
@@ -182,7 +213,9 @@ fn a_batch_converted_is_signed() {
         recipes.list[0].signature = Some(signature.into());
         let signatures = Signatures { list: vec![signed.clone(), gone.clone()], dir: d.to_path_buf() };
         let lines = crate::progress::tests::Recorder::default();
-        let done = scan_frames_with(&mut Esci::new(MockTransport::new(batch_script(&a))), &a, None, &Library { recipes: recipes.clone(), signatures: signatures.clone(), ..Library::default() }, &lines);
+        let command = <crate::testcli::ScanFrames as clap::CommandFactory>::command();
+        let given = Layer::given(&command.try_get_matches_from([&["plenka"][..], extra].concat()).unwrap());
+        let done = scan_frames_with(&mut Esci::new(MockTransport::new(batch_script(&a))), &a, &given, None, &Library { recipes: recipes.clone(), signatures: signatures.clone(), ..Library::default() }, &lines);
         (d, done.map(|_| lines.lines.borrow().join("\n")))
     };
     let (with, done) = run("signed-batch", "proof", &[]);
@@ -359,7 +392,7 @@ fn dry_run_only_previews() {
     let p = req.to_parameters(&v850_identity()).unwrap();
     let preview = rgb48(0, 0, p.width, p.height);
     let mut s = Esci::new(MockTransport::new(scan_image_script(&req, &preview.data, 1 << 16)));
-    assert!(scan_frames_with(&mut s, &a, None, &Library::default(), &crate::progress::Stderr).unwrap().is_empty());
+    assert!(scan_frames_with(&mut s, &a, &Layer::default(), None, &Library::default(), &crate::progress::Stderr).unwrap().is_empty());
     assert!(s.into_inner().finished());
     assert!(d.join("roll-preview-frames.tiff").exists() && !d.join("roll-01.tiff").exists());
 
@@ -385,9 +418,13 @@ fn scan_writes_the_tiff() {
     // 19 x 10 px, two readings per line: 20 rows sent.
     let rows: Vec<u8> = (0..19 * 20u16).flat_map(|v| (v * 100).to_le_bytes()).collect();
     let t = MockTransport::new(scan_image_script(&req, &rows, 100));
-    scan(&mut Esci::new(t), &req, &out, Compression::default(), &crate::progress::Stderr).unwrap();
+    scan(&mut Esci::new(t), Some("Perfection V850"), &req, &out, Compression::default(), &crate::progress::Stderr).unwrap();
     let img = tiff::read(&out).unwrap();
     assert_eq!((img.width, img.height, img.color), (19, 10, ColorFormat::Gray16));
+    // A frame scanned again has its place on the contact sheet.
+    let meta = tiff::read_meta(&out).unwrap();
+    assert_eq!((meta.scanner.as_deref(), meta.date.is_some()), (Some("Perfection V850"), true));
+    assert!(meta.position_mm.is_some_and(|(l, t)| l.abs() < 0.01 && t.abs() < 0.01), "{:?}", meta.position_mm);
     // Row 0 is the mean of rows 0 and 1 as sent.
     assert_eq!(u16::from_le_bytes([img.data[0], img.data[1]]), (19 * 100) / 2);
 
@@ -539,12 +576,14 @@ fn a_cancelled_batch_keeps_its_scans() {
     script.extend([Step::Write(vec![0x18]), Step::Read(vec![0x06])]);
     let mut s = Esci::new(MockTransport::new(script));
     let r = StopAtFrame(2, Default::default());
-    let err = scan_frames_with(&mut s, &a, None, &Library::default(), &r).unwrap_err();
+    let err = scan_frames_with(&mut s, &a, &Layer::default(), None, &Library::default(), &r).unwrap_err();
     assert!(err.downcast_ref::<Cancelled>().is_some(), "{err}");
     assert!(s.into_inner().finished(), "the script is played to its end");
     // Frame 1 is kept, frame 2 not written, nothing converted.
     assert_eq!(scanned_frames(&prefix).iter().map(|f| f.0).collect::<Vec<_>>(), [1]);
-    assert!(!d.join("roll-01-positive.tiff").exists());
+    let mut left: Vec<_> = std::fs::read_dir(&*d).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    left.sort();
+    assert_eq!(left, ["roll-01.tiff", "roll-preview-frames.tiff", "roll-preview.tiff"]);
 }
 
 /// Two frames of a batch, in `d`.

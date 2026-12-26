@@ -41,9 +41,7 @@ pub mod cmd {
     pub const IDENTITY: u8 = b'I';
     pub const STATUS: u8 = b'F';
     pub const START_SCANNING: u8 = b'G';
-    pub const HW_PROPERTY: u8 = b'i';
     pub const EXT_STATUS: u8 = b'f';
-    pub const BUTTON_STATUS: u8 = b'!';
     pub const SET_SCANNING_PARAMETERS: u8 = b'W';
     pub const GET_SCANNING_PARAMETERS: u8 = b'S';
     pub const SET_GAMMA_TABLE: u8 = b'z';
@@ -218,12 +216,6 @@ impl<T: Transport> Esci<T> {
         ExtStatus::parse(&data)
     }
 
-    /// `ESC i`: hardware property (only meaningful on "dumb" scanners).
-    pub fn hw_property(&mut self) -> Result<HwProperty> {
-        let (_, data) = self.send_block(ESC, cmd::HW_PROPERTY)?;
-        HwProperty::parse(&data)
-    }
-
     /// `FS S`: the scanning parameters currently set.
     pub fn scanning_parameters(&mut self) -> Result<ScanParameters> {
         let data = self.send_read(FS, Some(cmd::GET_SCANNING_PARAMETERS), ScanParameters::SIZE)?;
@@ -239,12 +231,6 @@ impl<T: Transport> Esci<T> {
             [error, ..] => Err(Error::Protocol(format!("focus error {error:#04x}"))),
             [] => Err(Error::Protocol("empty focus reply".into())),
         }
-    }
-
-    /// `ESC !`: push-button status.
-    pub fn button_status(&mut self) -> Result<u8> {
-        let (_, data) = self.send_block(ESC, cmd::BUTTON_STATUS)?;
-        data.first().copied().ok_or_else(|| Error::Protocol("empty button reply".into()))
     }
 
     // -- settings ----------------------------------------------------------
@@ -783,7 +769,7 @@ mod tests {
 
     /// The one-byte commands: what each answer means.
     #[test]
-    fn capture_release_button_and_refusals() {
+    fn capture_release_and_refusals() {
         let one = |command: Vec<u8>, reply: u8| Esci::new(MockTransport::new(vec![Write(command), Read(vec![reply])]));
         assert!(one(vec![ESC, b'('], capture_reply::SUCCESS).capture().unwrap());
         assert!(!one(vec![ESC, b'('], capture_reply::NO_PERMISSION).capture().unwrap());
@@ -794,11 +780,6 @@ mod tests {
         assert!(one(vec![EOT], NAK).end_transmission().unwrap_err().to_string().contains("EOT refused"));
         assert!(one(vec![ESC, b'@'], NAK).initialize().unwrap_err().to_string().contains("ESC @ refused"));
         assert_eq!((control_name(FS), control_name(CAN), control_name(0x99)), ("FS", "CAN", "?"));
-
-        let block = |command: u8, data: &[u8]| Esci::new(MockTransport::new(vec![Write(vec![ESC, command]), Read(info_block(0, data)), Read(data.to_vec())]));
-        assert_eq!(block(b'!', &[3]).button_status().unwrap(), 3);
-        assert!(block(b'!', &[]).button_status().is_err());
-        assert!(block(b'i', &[1, 2]).hw_property().is_err());
         assert!(matches!(check_info_status(info_status::FATAL), Err(Error::Protocol(_))));
     }
 

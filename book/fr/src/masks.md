@@ -33,7 +33,7 @@ Partout ailleurs, glisser déplace l'image.
 | double-clic sur un curseur | retour à sa valeur par défaut |
 | <kbd>Suppr</kbd> | supprimer le masque choisi |
 | <kbd>Ctrl+Z</kbd> | annuler le dernier geste |
-| <kbd>Échap</kbd> | reposer la forme, puis quitter l'outil |
+| <kbd>Échap</kbd> | reposer la forme, puis quitter l'outil (comme **Terminé**) |
 
 Un masque est toujours propre à la vue, même quand plusieurs vues sont
 sélectionnées. Il reste quand la vue revient aux réglages du rouleau ;

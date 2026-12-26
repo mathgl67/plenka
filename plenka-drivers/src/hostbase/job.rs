@@ -38,6 +38,10 @@ pub(super) const FIRST_LINE: u32 = ORIGIN + 703 - 768;
 /// The film area's width, in 1/3200 inch.
 pub(super) const FILM_WIDTH: u32 = 8640;
 
+/// Longer than the film area, inches: the moves are checked after
+/// ([`Pass::stays_in_range`]), from a height that can be computed with.
+const FILM_LENGTH: u32 = 12;
+
 /// The level of the read that tells whether the document mat is still in
 /// the lid: at its highest without it, some hundreds with it.
 pub(super) const MAT: f64 = 30000.0;
@@ -224,6 +228,9 @@ impl Pass {
         }
         if self.x.saturating_add(self.width) > FILM_WIDTH * (self.mode.x_resolution() / 3200) {
             return Err(Error::Invalid("the area is wider than the V600's film area".into()));
+        }
+        if self.y.saturating_add(self.height) > FILM_LENGTH * self.mode.y_resolution() {
+            return Err(Error::Invalid("the area is longer than the V600's film area".into()));
         }
         Ok(())
     }

@@ -423,6 +423,80 @@ fn events_and_cancelling() {
     assert!(!d.join("a-stopped.tiff").exists());
 }
 
+/// No positive nor contact sheet over a scan or an infrared pass, those
+/// given or others of the roll, however the paths are written.
+#[test]
+fn scans_are_never_written_over() {
+    let d = tmp_dir("over-scans");
+    for n in ["01.tiff", "02.tiff", "01-ir.tiff", "02-ir.tiff", "IMG_a.tiff", "IMG_b.tiff"] {
+        save(&image16(120, 80, 3, |x, y, c| negative(x, y, c, 120, 0.0)), &d.join(n));
+    }
+    std::fs::create_dir(d.join("sub")).unwrap();
+    let read = || ["01.tiff", "02.tiff", "01-ir.tiff", "02-ir.tiff", "IMG_a.tiff", "IMG_b.tiff"].map(|n| std::fs::read(d.join(n)).unwrap());
+    let before = read();
+    let run = |inputs: &[&str], output: PathBuf, flags: &[&str]| {
+        let job = ConvertFiles { inputs: inputs.iter().map(|n| d.join(n)).collect(), output: Some(output), no_ice: true, film: None };
+        convert_files(job, &args(flags), &Layer::default(), &Library::default(), &Stderr)
+    };
+    let around = d.join("sub/..");
+    for (inputs, output, flags) in [
+        (&["01.tiff"][..], d.join("01.tiff"), &[][..]),
+        (&["01.tiff"], around.join("01.tiff"), &[]),
+        (&["01.tiff"], d.join("02.tiff"), &[]),
+        (&["01.tiff"], d.join("01-ir.tiff"), &[]),
+        (&["01.tiff"], d.join("02-ir.tiff"), &[]),
+        (&["IMG_a.tiff"], around.join("IMG_a.tiff"), &[]),
+        (&["IMG_a.tiff", "IMG_b.tiff"], around.join(""), &["--name", "{scan}"]),
+        (&["01.tiff"], d.join("one.tiff"), &["--extra", "tiff:300"]),
+        (&["01.tiff"], d.join("one.tiff"), &["--contact", d.join("01.tiff").to_str().unwrap()]),
+    ] {
+        let done = run(inputs, output.clone(), flags);
+        assert!(read() == before, "{inputs:?} -> {}", output.display());
+        let e = done.unwrap_err().to_string();
+        assert!(e.contains("scan"), "{e}");
+    }
+    // Elsewhere, and written again there: as asked.
+    for _ in 0..2 {
+        run(&["01.tiff"], d.join("sub/02.tiff"), &[]).unwrap();
+    }
+    assert!(d.join("sub/02.tiff").exists() && read() == before);
+}
+
+/// A roll received with links in it: nothing outside its folder is written.
+#[cfg(unix)]
+#[test]
+fn links_of_a_roll_are_not_followed_out_of_it() {
+    use std::os::unix::fs::symlink;
+    let tmp = tmp_dir("links");
+    let (d, out) = (tmp.join("roll"), tmp.join("outside"));
+    std::fs::create_dir_all(d.join("tiff")).unwrap();
+    std::fs::create_dir(&out).unwrap();
+    save(&image16(120, 80, 3, |x, y, c| negative(x, y, c, 120, 0.0)), &d.join("01.tiff"));
+    let victim = out.join("victim");
+    std::fs::write(&victim, "kept").unwrap();
+    let run = || {
+        let recipes = Recipes { list: vec![Recipe::new("tiff", OutFormat::Tiff)], default: vec!["tiff".into()] };
+        convert_files(ConvertFiles { inputs: vec![d.clone()], output: None, no_ice: true, film: None }, &args(&[]), &Layer::default(), &Library { recipes, ..Library::default() }, &Stderr)
+    };
+    // A link at a positive's name: replaced by the positive.
+    let positive = d.join("tiff/roll-01.tiff");
+    symlink("../../outside/victim", &positive).unwrap();
+    run().unwrap();
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "kept");
+    assert!(!positive.is_symlink() && tiff::read(&positive).is_ok());
+    // The export's folder a link out of the roll: refused.
+    std::fs::remove_dir_all(d.join("tiff")).unwrap();
+    symlink(&out, d.join("tiff")).unwrap();
+    let e = format!("{:#}", run().unwrap_err());
+    assert!(e.contains("outside") && std::fs::read_dir(&out).unwrap().count() == 1, "{e}");
+    // Inside the roll, a link is a folder as another.
+    std::fs::remove_file(d.join("tiff")).unwrap();
+    std::fs::create_dir(d.join("prints")).unwrap();
+    symlink("prints", d.join("tiff")).unwrap();
+    run().unwrap();
+    assert!(d.join("prints/roll-01.tiff").exists());
+}
+
 /// Slides, by the option or the roll's file: bright stays bright, and
 /// the steps the interface takes give what is written.
 #[test]
@@ -704,6 +778,117 @@ fn the_stage_cache_renders_what_a_render_does() {
         render_cached(load, (&mut small, 7), &Rendering { an: roll.of_frame(0), rotation: 0, need: Need::DISPLAY, a: &a, number: 1 }, &Stderr).unwrap();
         assert!(small.bytes() <= one);
     }
+}
+
+/// Every setting of the render does something, in color and in B&W where it
+/// acts there, and a cache that holds the render without it gives, with it,
+/// what a render alone gives.
+#[test]
+fn every_setting_acts_and_the_cache_knows_it() {
+    use super::render::{render_cached, StageCache};
+    let d = tmp_dir("every-setting");
+    let (w, h) = (300, 200);
+    // What a setting needs to act, it, and whether it does in B&W.
+    let settings: [(&[&str], &[&str], bool); 36] = [
+        (&[], &["--film-gamma", "0.8"], true),
+        (&[], &["--black-clip", "5"], true),
+        (&[], &["--white-clip", "5"], true),
+        (&[], &["--black-point", "0.3,0.3,0.3"], true),
+        (&[], &["--white-point", "0.9,0.9,0.9"], true),
+        (&[], &["--exposure", "0.7"], true),
+        (&["--exposure", "1"], &["--shoulder", "0.3"], true),
+        (&["--exposure", "1", "--balance", "1,0,-1"], &["--preserve-hue", "1"], false),
+        (&[], &["--balance", "0.5,0,-0.5"], false),
+        (&[], &["--neutral-mids", "0"], false),
+        (&[], &["--restore", "1"], false),
+        (&[], &["--black", "0.01,0.01,0.01"], false),
+        (&[], &["--deblur", "8"], true),
+        (&[], &["--local", "1"], true),
+        (&[], &["--clarity", "1"], true),
+        (&[], &["--contrast", "0.4"], true),
+        (&[], &["--curve", "0.5:0.7"], true),
+        (&["--balance", "0.5,0,-0.5"], &["--saturation", "0.5"], false),
+        (&["--balance", "0.5,0,-0.5"], &["--vibrance", "0.5"], false),
+        (&["--balance", "0.5,0,-0.5"], &["--color-space", "adobe-rgb"], false),
+        (&["--balance", "0.5,0,-0.5"], &["--color-space", "prophoto"], false),
+        (&[], &["--vignette", "-1"], true),
+        (&["--vignette", "-1"], &["--vignette-size", "0.9"], true),
+        (&[], &["--zone", "circle:1.5,1,0.8,0.8;exposure=-1"], true),
+        (&[], &["--zone", "circle:1.5,1,0.8,0.8;grain=1"], true),
+        (&[], &["--grain", "1"], true),
+        (&[], &["--color-noise", "0"], false),
+        (&[], &["--sharpen", "1.5"], true),
+        (&["--sharpen", "1.5"], &["--sharpen-radius", "25"], true),
+        (&["--sharpen", "1.5"], &["--sharpen-threshold", "0.05"], true),
+        (&[], &["--dust"], true),
+        (&["--dust"], &["--dust-size", "0.03"], true),
+        (&["--dust"], &["--dust-strength", "500"], true),
+        (&["--dust"], &["--dust-uniformity", "100000"], true),
+        (&[], &["--mirror"], true),
+        (&[], &["--local", "0"], true),
+    ];
+    for (name, channels) in [("color", 3), ("gray", 1)] {
+        let path = d.join(format!("{name}.tiff"));
+        // Texture, noise of each channel's own, and specks of dust.
+        let speck = |x: u32, y: u32| [(60, 50), (150, 100), (230, 150)].iter().any(|&(a, b)| (a..a + 5).contains(&x) && (b..b + 5).contains(&y));
+        let scan = |x: u32, y: u32, c: usize| {
+            let noise = ((x * (7 + 4 * c as u32) + y * (13 + 2 * c as u32)) % 17) as f32 * 0.003;
+            if speck(x, y) { 0.0005 } else { negative(x, y, c, w, noise) }
+        };
+        save(&image16(w, h, channels, scan), &path);
+        let f = RollFrame { input: path, ir: None, outputs: Vec::new(), mask: None, args: None };
+        let mut idle = Vec::new();
+        for (needs, more, _) in settings.iter().filter(|s| channels == 3 || s.2) {
+            let mut cache = StageCache::new(1 << 30);
+            let mut done = |flags: &[&str]| {
+                // A point has one density in B&W.
+                let flags: Vec<&str> = flags.iter().map(|v| if channels == 1 { v.strip_suffix(",0.3,0.3").or(v.strip_suffix(",0.9,0.9")).unwrap_or(v) } else { v }).collect();
+                let a = args(&flags);
+                let m = measure_frame(&f, &a, &Stderr).unwrap();
+                let roll = analyse_roll(std::slice::from_ref(&f), std::slice::from_ref(&m), &a, &Stderr).unwrap();
+                let load = || load_frame(&f, &a, None, Some(&m.known()), roll.picture(&m), &Stderr).unwrap();
+                let how = Rendering { an: roll.of_frame(0), rotation: 0, need: Need::DISPLAY, a: &a, number: 1 };
+                let direct = render(load(), &how, &Stderr).unwrap().planes;
+                let cached = render_cached(load(), (&mut cache, 7), &how, &Stderr).unwrap().planes;
+                assert!(direct == cached, "{name} {flags:?}: the cache's");
+                direct
+            };
+            let without = done(needs);
+            let with = done(&[*needs, *more].concat());
+            if without == with {
+                idle.push(more);
+            }
+        }
+        assert!(idle.is_empty(), "{name}: {idle:?} do nothing");
+    }
+}
+
+/// An export stopped between two frames: the first is there, whole, and
+/// nothing of the second.
+#[test]
+fn an_export_cancelled_between_two_frames() {
+    struct StopOnceThere(std::path::PathBuf);
+    impl Report for StopOnceThere {
+        fn event(&self, _: Event<'_>) {}
+        fn cancelled(&self) -> bool {
+            self.0.exists()
+        }
+    }
+    let d = tmp_dir("cancelled-between");
+    let out = d.join("tiff");
+    std::fs::create_dir(&out).unwrap();
+    let frames: Vec<RollFrame> = (1..=2)
+        .map(|n| {
+            let input = d.join(format!("0{n}.tiff"));
+            save(&image16(120, 80, 3, |x, y, c| negative(x, y, c, 120, 0.0)), &input);
+            RollFrame { input, ir: None, outputs: Output::of_args(&out.join(format!("r-0{n}.tiff")), &args(&[])), mask: None, args: None }
+        })
+        .collect();
+    let e = convert_roll(&frames, &args(&[]), &StopOnceThere(out.join("r-01.tiff"))).unwrap_err();
+    assert!(e.downcast_ref::<crate::progress::Cancelled>().is_some(), "{e}");
+    let left: Vec<_> = std::fs::read_dir(&out).unwrap().map(|f| f.unwrap().file_name()).collect();
+    assert_eq!(left, ["r-01.tiff"]);
+    assert_eq!(tiff::read(&out.join("r-01.tiff")).unwrap().width, 120);
 }
 
 /// `--vignette` darkens the positive's corners and leaves its center, in
@@ -1801,6 +1986,25 @@ fn an_export_that_cannot_start_leaves_the_one_before() {
     std::fs::write(d.join(crate::roll::FILE_NAME), "number = ").unwrap();
     assert!(export(frame(&scan, None)).is_err() && old.exists());
     std::fs::remove_file(d.join(crate::roll::FILE_NAME)).unwrap();
+    // Stopped once rendered, before anything is written; a border that makes
+    // too large a file is found there too.
+    struct StopAtRender(std::cell::Cell<bool>);
+    impl Report for StopAtRender {
+        fn event(&self, e: Event<'_>) {
+            if matches!(e, Event::Frame { pass: crate::progress::Pass::Render, .. }) {
+                self.0.set(true);
+            }
+        }
+        fn cancelled(&self) -> bool {
+            self.0.get()
+        }
+    }
+    let stop = StopAtRender(Default::default());
+    let e = export_roll::<Measured>(&[frame(&scan, None)], None, (&d, &folders, &remove), &a, &stop).unwrap_err();
+    assert!(e.downcast_ref::<crate::progress::Cancelled>().is_some() && old.exists(), "{e}");
+    let long = plenka_filmscan::border::Border::parse("width=0,ratio=10:1").unwrap();
+    let e = check_layouts(&[output(d.join("tiff/r-01.tiff")).dressed(None, Some(long))], (9000, 7000)).unwrap_err().to_string();
+    assert!(e.contains("too large"), "{e}");
     export(frame(&scan, None)).unwrap();
     assert!(!old.exists() && !small.join("old.jpg").exists());
     assert!(d.join("tiff/r-01.tiff").exists() && small.join("r-01.jpg").exists());
@@ -2469,4 +2673,13 @@ fn a_real_scan_retouched() {
         render_parts(frame, (&mut c2, n as u64), &how(&roll, &a), &tiles, &Silent).unwrap();
         eprintln!("{n} strokes on {w} x {h}: screen {screen} ms; full size {} ms, {laid} of them to copy the scan and lay them", t.elapsed().as_millis());
     }
+}
+
+/// A contact sheet is given to others: no home folder, no user's name.
+#[test]
+#[cfg(unix)]
+fn the_command_shown_has_no_name() {
+    let shown = |args: &[&str]| command_shown(args.iter().map(|s| s.to_string()), Some("/home/ada"));
+    let typed = ["convert", "/home/ada/films/my roll/", "--exposure", "-0.5", "--output=/run/media/ada/out", "../ada/x", "tiff/01.tiff"];
+    assert_eq!(shown(&typed), "plenka convert 'my roll' --exposure -0.5 --output=out '../(user)/x' tiff/01.tiff");
 }

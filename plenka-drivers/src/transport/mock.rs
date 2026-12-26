@@ -66,7 +66,7 @@ impl Transport for MockTransport {
         while self.incoming.len() < len {
             match self.script.pop_front() {
                 Some(Step::Read(d)) => self.incoming.extend(d),
-                Some(Step::Silence) => return Err(Error::Protocol("timeout".into())),
+                Some(Step::Silence) => return Err(Error::Timeout),
                 other => panic!("read of {len} bytes, script has {other:?}"),
             }
         }

@@ -128,7 +128,7 @@ auquel ils s'appliquent (couleur, N&B, scans avec passe infrarouge).
 | **Essentiel** | Exposition (auto ou en diaphs), Contraste, Point noir et Point blanc (négatifs : auto, ou réglés ; voir [la pipette](tone.md#points-noir-et-blanc--la-pipette)), Saturation, Balance (R, G, B en diaphs) |
 | **Ton** | Courbe (voir [la courbe](tone.md#la-courbe)), Ton local, Clarté, Vignetage et Taille du vignetage (voir [le vignetage](tone.md#des-coins-plus-sombres--le-vignetage)), Épaule, Garder la teinte (couleur) |
 | **Couleur** | Vibrance, Couleurs délavées |
-| **Géométrie** | Rotation, Miroir, Recadrage, Redresser, Format de vue |
+| **Géométrie** | Rotation, Miroir, Angle, Recadrage, Format, Redresser, Film, Format de vue |
 | **Détail** | Déflouter, Netteté, Grain, Bruit couleur |
 | **Nettoyage** | Poussières (N&B, et couleur sans infrarouge) |
 | **Avancé** | Gamma du film, Tons moyens neutres, Écrêtage noir %, Écrêtage blanc %, Adapter les vues, Chaque vue seule, Netteté µm, Seuil de netteté, Infrarouge mm, Seuil infrarouge, le détail des poussières, les seuils de vue poussiéreuse, Niveau du noir, Base du film |

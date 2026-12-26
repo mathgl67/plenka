@@ -27,9 +27,9 @@ La fenêtre a deux écrans, choisis en haut à gauche :
 | **enregistré** | les réglages du rouleau sont sur le disque ; à côté, ce qui est mesuré ou rendu |
 | **Taille** | la taille des vues sur la table lumineuse (ou <kbd>Ctrl</kbd>+molette) |
 | soleil ou lune | passer au thème clair ou au thème sombre |
-| **Exporter les positifs** | au bout à droite : écrire les positifs (voir [Exporter](export.md)) |
+| **Exporter le film** | au bout à droite : écrire les positifs (voir [Exporter](export.md)) |
 
-**Historique** et **Exporter les positifs** sont ceux de
+**Historique** et **Exporter le film** sont ceux de
 l'écran Rouleau, et **Taille** celle de la table lumineuse : la barre ne
 les montre que là.
 

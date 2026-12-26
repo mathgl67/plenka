@@ -38,7 +38,8 @@ From the weakest to the strongest:
 
 ## A frame's own settings
 
-A frame may set how it is rendered: `exposure`, `shoulder`, `preserve-hue`,
+A frame may set how it is rendered: `exposure`, `black-point`,
+`white-point`, `shoulder`, `curve`, `preserve-hue`,
 `balance`, `contrast`, `saturation`, `vibrance`, `local`, `clarity`,
 `vignette`, `vignette-size`, `zone` (its [masks](masks.md)),
 `retouch` (its [strokes](retouch.md)),
@@ -63,10 +64,6 @@ from its recipes.
 
 A key that is not an option, or a value the option refuses, stops the
 conversion with its place in the file.
-
-> [!NOTE]
-> `scan-frames --convert` does not read `plenka.toml` yet; `convert` and
-> the interface do.
 
 ## History
 

@@ -98,20 +98,20 @@ impl CurvePresets {
 
     /// The curves of `path`; without the file, none.
     pub fn load(path: &Path) -> Result<CurvePresets> {
-        match crate::recipes::read_config(path)? {
+        match crate::config::read(path)? {
             Some(text) => CurvePresets::parse(&text, &path.display().to_string()),
             None => Ok(CurvePresets::default()),
         }
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {
-        crate::recipes::write_config(path, &self.to_toml())
+        crate::config::write(path, &self.to_toml())
     }
 }
 
 /// The user's curves file.
 pub fn user_path() -> Result<PathBuf> {
-    Ok(crate::recipes::config_dir()?.join(FILE_NAME))
+    Ok(crate::config::dir()?.join(FILE_NAME))
 }
 
 #[cfg(test)]

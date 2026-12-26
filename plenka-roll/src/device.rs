@@ -169,7 +169,20 @@ pub fn transport(scanner: &plenka_drivers::FoundScanner, r: &dyn Report) -> Resu
             open(&again)
         }, r)?;
     }
+    if scanner.model.map(|m| m.command_set) == Some(CommandSet::HostBase) {
+        usb = silenced(usb, r)?;
+    }
     Ok(if std::env::var_os("PLENKA_TRACE").is_some() { Box::new(Trace(usb)) } else { Box::new(usb) })
+}
+
+/// What a V600 still sends from a scan that was interrupted, discarded: its
+/// next answers would be read from the image.
+fn silenced<T: Drain>(mut port: T, r: &dyn Report) -> Result<T> {
+    let n = port.drain(Duration::from_millis(300))?;
+    if n > 0 {
+        r.line(format!("note: the scanner was left mid-transfer ({n} bytes discarded)"));
+    }
+    Ok(port)
 }
 
 /// The ESC/I scanner on `port` brought back to a known state; if it does
@@ -276,7 +289,7 @@ impl V600Trial {
     /// Scan on a scanner that is ready.
     pub fn run<T: Transport>(&self, s: &mut HostBase<T>, r: &dyn Report) -> Result<()> {
         for (path, ice, req) in self.requests() {
-            let done = if ice { crate::scanning::scan_ice(s, &req, (16, false), path, Default::default(), r) } else { crate::scanning::scan(s, &req, path, Default::default(), r) };
+            let done = if ice { crate::scanning::scan_ice(s, Some("Perfection V600"), &req, (16, false), path, Default::default(), r) } else { crate::scanning::scan(s, Some("Perfection V600"), &req, path, Default::default(), r) };
             done.context("the V600 trial stopped: if the scanner is not back at rest, switch it off and on")?;
         }
         Ok(())
@@ -455,6 +468,18 @@ mod tests {
         assert_eq!(choose(&[v850], Some("04B8:013A")).unwrap(), None);
         assert!(choose(&[v850], Some("04b8")).unwrap_err().to_string().contains("VID:PID"));
         assert!(choose(&[v850], Some("04b8:zz")).is_err());
+    }
+
+    #[test]
+    fn a_v600_left_mid_transfer_is_silenced() {
+        use Step::{Read, Unsolicited, Write};
+        let rec = Recorder::default();
+        let mut t = silenced(MockTransport::new(vec![Unsolicited(vec![7; 9]), Write(vec![1]), Read(vec![2])]), &rec).unwrap();
+        t.write(&[1]).unwrap();
+        assert_eq!(t.read_exact(1).unwrap(), [2]);
+        assert!(rec.lines.take().join("").contains("9 bytes discarded"));
+        silenced(MockTransport::new(vec![]), &rec).unwrap();
+        assert!(rec.lines.take().is_empty());
     }
 
     #[test]

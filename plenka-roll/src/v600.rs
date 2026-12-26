@@ -113,7 +113,7 @@ impl<S: Scanner> Scanner for V600<S> {
 /// Where the firmware is kept: `plenka/v600-firmware.bin` in the user's
 /// configuration folder.
 pub fn firmware_path() -> Result<PathBuf> {
-    Ok(crate::recipes::config_dir()?.join("v600-firmware.bin"))
+    Ok(crate::config::dir()?.join("v600-firmware.bin"))
 }
 
 /// Read and check a firmware file.
@@ -187,6 +187,18 @@ mod tests {
 
     fn request(resolution: u32, area: Option<(f64, f64, f64, f64)>) -> ScanRequest {
         ScanRequest { source: Source::Transparency, color: ColorFormat::Rgb48, resolution, area, film_type: FilmType::Negative, gamma: plenka_drivers::esci::job::gamma::LINEAR, ..Default::default() }
+    }
+
+    #[test]
+    fn an_endless_area_is_refused() {
+        for dpi in [1600, 3200, 6400] {
+            for (top, height) in [(2.0, 1e9), (1e9, 1.0), (2.0, 12.5)] {
+                for ice in [false, true] {
+                    let e = check(&request(dpi, Some((0.5, top, 1.0, height))), ice).unwrap_err().to_string();
+                    assert!(e.contains("longer than the V600's film area"), "{dpi} {top} {height}: {e}");
+                }
+            }
+        }
     }
 
     #[test]

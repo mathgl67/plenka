@@ -39,7 +39,8 @@ De la plus faible à la plus forte :
 
 ## Les réglages propres d'une vue
 
-Une vue peut régler son rendu : `exposure`, `shoulder`, `preserve-hue`,
+Une vue peut régler son rendu : `exposure`, `black-point`,
+`white-point`, `shoulder`, `curve`, `preserve-hue`,
 `balance`, `contrast`, `saturation`, `vibrance`, `local`, `clarity`,
 `vignette`, `vignette-size`, `zone` (ses [masques](masks.md)),
 `retouch` (ses [retouches](retouch.md)),
@@ -64,10 +65,6 @@ de ses recettes.
 
 Une clé qui n'est pas une option, ou une valeur que l'option refuse,
 arrête la conversion en indiquant sa place dans le fichier.
-
-> [!NOTE]
-> `scan-frames --convert` ne lit pas encore `plenka.toml` ; `convert` et
-> l'interface le lisent.
 
 ## Historique
 

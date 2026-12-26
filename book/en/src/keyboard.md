@@ -14,14 +14,14 @@ being typed. A letter is the one the key bears; <kbd>1</kbd> to
 |---|---|
 | <kbd>Ctrl</kbd>+<kbd>O</kbd> | open a roll |
 | <kbd>Ctrl</kbd>+<kbd>S</kbd> | save now; the settings also are by themselves, after each change |
-| <kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | undo, redo |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> (or <kbd>Ctrl</kbd>+<kbd>Y</kbd>) | undo, redo |
 | <kbd>Ctrl</kbd>+<kbd>1</kbd>, <kbd>2</kbd>, <kbd>3</kbd> | the Settings, Information, Export tab, even while typing; Information is ready to type in its first field |
 | <kbd>Ctrl</kbd>+<kbd>E</kbd> | the Export tab; pressed again there, export |
 | <kbd>Ctrl</kbd>+<kbd>L</kbd> | the light table, from any screen, even while typing |
 | <kbd>F7</kbd>, <kbd>F8</kbd> | show or hide the side panel, the histogram |
 | <kbd>F9</kbd> | the pictures' background: middle gray, black, white |
 | <kbd>F11</kbd> | the window full screen, or back |
-| <kbd>Tab</kbd>, <kbd>Shift</kbd>+<kbd>Tab</kbd> | the next, the previous control (<kbd>Space</kbd>: click it); <kbd>Escape</kbd>: the keyboard back to these keys |
+| <kbd>Tab</kbd>, <kbd>Shift</kbd>+<kbd>Tab</kbd> | the next, the previous control, ringed; it takes <kbd>Space</kbd> and <kbd>Enter</kbd> (a click) and the arrows, until <kbd>Escape</kbd>: the other keys do what is said here |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> | the Performance window: how long the work takes |
 | <kbd>F1</kbd> | this help |
 

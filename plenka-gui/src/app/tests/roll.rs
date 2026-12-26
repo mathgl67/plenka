@@ -211,6 +211,85 @@ fn the_start_screen_opens_a_recent_roll() {
     settle(&mut h);
 }
 
+/// A roll whose `.plenka` folder, or cover, is a link out of it: opening it
+/// writes nothing there.
+#[cfg(unix)]
+#[test]
+fn a_cover_is_not_written_through_a_link() {
+    use std::os::unix::fs::symlink;
+    let out = plenka_roll::testutil::tmp_dir("gui-cover-outside");
+    let victim = out.join("cover.tiff");
+    std::fs::write(&victim, "kept").unwrap();
+    let d = synthetic_roll("cover-linked", 1);
+    symlink(&*out, d.join(".plenka")).unwrap();
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let image = egui::ColorImage::filled([8, 8], egui::Color32::GRAY);
+    h.state_mut().cover_seen(0, 1, &image);
+    h.state_mut().save_cover();
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "kept");
+    std::fs::write(d.join(FILE_NAME), "adapt = 0.5\n").unwrap();
+    assert!(plenka_roll::history::snapshot(&d, false, "export").is_err());
+    assert_eq!(std::fs::read_dir(&*out).unwrap().count(), 1);
+    // The cover alone a link: replaced.
+    std::fs::remove_file(d.join(".plenka")).unwrap();
+    std::fs::create_dir(d.join(".plenka")).unwrap();
+    symlink(&victim, d.join(".plenka/cover.tiff")).unwrap();
+    h.state_mut().cover_seen(0, 1, &image);
+    h.state_mut().save_cover();
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "kept");
+}
+
+/// The settings that cannot be written: told once, kept, and written with
+/// the next change that can be.
+#[test]
+fn a_save_that_fails_loses_nothing() {
+    let d = synthetic_roll("save-fails", 1);
+    let mut h = harness(d.clone(), false);
+    h.state_mut().saving.autosave_delay = Duration::ZERO;
+    settle(&mut h);
+    // A folder where the file goes.
+    let file = d.join(FILE_NAME);
+    let _ = std::fs::remove_file(&file);
+    std::fs::create_dir(&file).unwrap();
+    std::fs::write(file.join("x"), "").unwrap();
+    let contrast = |h: &mut Harness<'_, App>, v: f64| {
+        h.state_mut().set(None, "contrast", Some(toml::Value::Float(v)));
+        h.state_mut().changed(None);
+        h.run_steps(3);
+        settle(h);
+    };
+    contrast(&mut h, 0.3);
+    let told = |h: &Harness<'_, App>| h.state().log.iter().filter(|l| l.contains(FILE_NAME) && !l.starts_with("saved")).count();
+    let once = told(&h);
+    assert!(once >= 1 && h.state().saving.failed.is_some(), "{:?}", h.state().log);
+    h.run_steps(5);
+    assert_eq!(told(&h), once, "not at every repaint");
+    assert!(h.state().settings.roll.contains_key("contrast"));
+    std::fs::remove_dir_all(&file).unwrap();
+    contrast(&mut h, 0.4);
+    assert!(h.state().saving.failed.is_none());
+    assert!(std::fs::read_to_string(&file).unwrap().contains("contrast = 0.4"));
+}
+
+/// The roll without a frame left has nothing to render: no work under way
+/// for ever. The crop's guide chosen stays when the frames change.
+#[test]
+fn a_roll_emptied_is_at_rest() {
+    let d = synthetic_roll("emptied", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let guide = h.state().view.crop.overlay.next();
+    h.state_mut().view.crop.overlay = guide;
+    h.state_mut().places_changed();
+    assert!(h.state().view.crop.overlay == guide);
+    h.state_mut().frames.clear();
+    h.state_mut().selected = None;
+    h.state_mut().changed(None);
+    h.run_steps(4);
+    assert!(!h.state().busy() && !h.state().working());
+}
+
 /// Recompute measures every frame again, and takes a scan that came in
 /// the folder.
 #[test]
@@ -311,7 +390,9 @@ fn the_history_menu() {
 
 #[test]
 fn versions_named_and_dated() {
-    assert_eq!((history::automatic("opened"), history::automatic("mine")), ("opened", "mine"));
+    for (label, shown) in [("opened", "opened"), ("mine", "mine"), ("before deleting frame 3", "before deleting frame 3"), ("before deleting frames 3 to 5", "before deleting frames 3 to 5")] {
+        assert_eq!(history::automatic(label), shown);
+    }
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
     let ages: Vec<String> = [10, 300, 7200, 3 * 86400].iter().map(|s| history::age(now - s)).collect();
     assert_eq!(ages, ["just now", "5 min ago", "2 h ago", "3 days ago"]);

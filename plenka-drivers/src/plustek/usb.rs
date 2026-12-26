@@ -64,17 +64,17 @@ impl UsbBus {
 impl Bus for UsbBus {
     fn control_out(&mut self, value: u16, index: u16, data: &[u8]) -> Result<()> {
         let c = ControlOut { control_type: ControlType::Vendor, recipient: Recipient::Device, request: REQUEST, value, index, data };
-        self.interface.control_out(c, CONTROL_TIMEOUT).wait().map_err(Error::Transfer)
+        self.interface.control_out(c, CONTROL_TIMEOUT).wait().map_err(Error::from)
     }
 
     fn control_in(&mut self, value: u16, index: u16, len: usize) -> Result<Vec<u8>> {
         let c = ControlIn { control_type: ControlType::Vendor, recipient: Recipient::Device, request: REQUEST, value, index, length: len as u16 };
-        self.interface.control_in(c, CONTROL_TIMEOUT).wait().map_err(Error::Transfer)
+        self.interface.control_in(c, CONTROL_TIMEOUT).wait().map_err(Error::from)
     }
 
     fn bulk_out(&mut self, data: &[u8]) -> Result<()> {
         let c = self.bulk_out.transfer_blocking(data.to_vec().into(), BULK_TIMEOUT);
-        c.status.map_err(Error::Transfer)?;
+        c.status.map_err(Error::from)?;
         if c.actual_len != data.len() {
             return Err(Error::Protocol(format!("short write: {} of {} bytes", c.actual_len, data.len())));
         }
@@ -86,7 +86,7 @@ impl Bus for UsbBus {
         let mut left = len;
         while left > 0 {
             let c = self.bulk_in.transfer_blocking(Buffer::new(left.min(CHUNK).next_multiple_of(packet)), BULK_TIMEOUT);
-            c.status.map_err(Error::Transfer)?;
+            c.status.map_err(Error::from)?;
             if c.actual_len == 0 || c.actual_len > left {
                 return Err(Error::Protocol(format!("{} bytes of image data where {left} of {len} were left", c.actual_len)));
             }
@@ -102,7 +102,7 @@ impl Bus for UsbBus {
         match c.status {
             Ok(()) => Ok(c.buffer[..c.actual_len].first().copied()),
             Err(TransferError::Cancelled) => Ok(None),
-            Err(e) => Err(Error::Transfer(e)),
+            Err(e) => Err(e.into()),
         }
     }
 

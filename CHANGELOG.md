@@ -37,8 +37,57 @@
 
 ### Interface
 
+- The crop says whose it is: the outline and the angle are this frame's, the
+  ratio for the whole roll or for this frame. The crop, the masks and the
+  retouching have a **Done** button.
+- The control that has the keyboard (Tab) is ringed, and the shortcuts still
+  work meanwhile, but Enter, Space and the arrows, which are its own.
+- The top bar's button is **Export the roll**, which it always did.
+- The errors often met, and the History's versions, are in French too.
 - On black and white, the ring (G) is in tone: exposure and contrast. Its
   color variants, which changed nothing there, are no longer offered.
+- The online guide has the version published, the earlier ones from 0.4.0 on and
+  the one to come: chosen at the top of each page.
+- The downloads contain the licenses of what plenka is built with
+  (`THIRD-PARTY.txt`) and this changelog.
+- On Linux, `install.sh` puts plenka in the menus with its icon, which the
+  window lacked on Wayland.
+
+### Fixed
+
+- `plenka convert scan.tiff -o …` could replace a scan of the roll, or its
+  infrared pass, by a positive: refused.
+- A roll received from someone may hold links: a positive, the cover and the
+  versions kept in `.plenka` are no longer written through them to a file
+  outside the roll. An export folder that is a link out of the roll is refused
+  (`-o` writes elsewhere), and so is a `plenka.toml` or `roll.toml` that is a
+  link to a file of another name.
+- The window closed during a scan when a frame just scanned was selected, with
+  **Adapt frames** or **Each frame alone**.
+- Frames scanned after **Stop** were never measured, and the previews stayed
+  as they were.
+- `--dust` on black and white filled pieces of long thin lines (wires, masts).
+- **Reset** of the Geometry settings did not straighten the frames again, nor
+  look for their borders.
+- `scan-frames --convert` ignored `plenka.toml` and rendered the batches before
+  without their settings; it reads it now, and says what it replaces.
+- A frame scanned again with `plenka scan` has its place, the scanner and the
+  date in its TIFF, and so its place on the contact sheet.
+- `--extra tiff:…` next to the scans made files taken for scans: refused.
+- An export empties its folders once its first positives are ready, no longer
+  before the work.
+- The comments of `recipes.toml`, `signatures.toml` and `borders.toml` were lost
+  when an entry was duplicated, renamed or moved.
+- `recipes.toml` without `default`: an error rather than an export of nothing.
+- The support report and the contact sheet no longer hold the user's name, as
+  a disk's path or the command typed gave it.
+- Damaged or hostile TIFFs that ask for far more memory than they hold, or say
+  an absurd resolution, are refused or read without it. `--sharpen-radius`,
+  `--deblur`, `--ice-width` and `--dust-size` have an upper bound.
+- A V600 whose scan was interrupted answers again without being switched off,
+  where its carriages are at rest. A scanner that does not answer in time is
+  told as such.
+- `--restore` could fail on very faded color negatives.
 
 ## 0.4.0 (2026-12-24)
 

@@ -12,8 +12,7 @@
 //! - [`job`]: a whole pass, checked against the captured ones.
 //! - [`image`]: the image's realignment.
 //!
-//! **No pass was ever run on a scanner**: `plenka-roll` refuses to scan
-//! with it until one was.
+//! Run on a scanner since 2026-12-16, film only (what was: `docs/v600.md`).
 
 pub mod calibrate;
 mod calibration;

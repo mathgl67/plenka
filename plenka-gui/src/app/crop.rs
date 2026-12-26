@@ -18,6 +18,7 @@ use crate::i18n::{t, tr};
 use crate::keymap::{hint, keys_of, Act};
 use crate::rects::{canvas, zoom_label, Editor, Placed};
 use crate::work::Orient;
+use super::views::Tool;
 use eframe::egui;
 use plenka_filmscan::perspective::{lines_text, of_lines, parse_lines, Homography, Line, Warp, FOCAL, MAX_LINES, MAX_TILT, STRETCH};
 use plenka_filmscan::upright::{Refused, Which};
@@ -330,12 +331,11 @@ impl CropTool {
             painter.circle_filled(b, 3.0, AMBER);
         }
         let size = format!("{:.1} x {:.1}", r.2, r.3);
-        let text = if by_hand || self.editor.dragging() {
-            tr!("picture {} mm: set by hand", size)
-        } else {
-            tr!("picture {} mm: drag its edges to set it by hand", size)
-        };
-        let mut text = format!("{text}, {}", proportion(r.2, r.3));
+        // The size and the proportions first: a narrow view cuts the end.
+        let mut text = format!("{size} mm, {}", proportion(r.2, r.3));
+        if by_hand || self.editor.dragging() {
+            text = format!("{text}, {}", tr!("set by hand"));
+        }
         if angle != 0.0 || self.turning.is_some() {
             text = format!("{text}, {}", tr!("turned {}°", format!("{angle:+.2}")));
         }
@@ -1037,13 +1037,17 @@ impl App {
             })
             .inner
         };
-        crate::widgets::heading(ui, tr!("Crop"));
-        let how = if self.view.look.scan { tr!("Drag the outline or its edges; outside it, the picture turns.") } else { tr!("Drag the outline or its edges; outside it, the picture turns. Enter ends it.") };
+        if self.view.look.scan {
+            crate::widgets::heading(ui, &tr!("Crop of frame {}", n));
+        } else if crate::widgets::tool_band(ui, &tr!("Crop of frame {}", n)) {
+            self.view.tool = Tool::None;
+        }
+        let how = tr!("Drag the outline or its edges; outside it, the picture turns.");
         ui.add(egui::Label::new(egui::RichText::new(how).weak()).wrap());
         ui.add_space(look::TIGHT);
+        let shown = |v: &str| if v == "free" { tr!("free").to_string() } else { v.to_string() };
         ui.horizontal(|ui| {
             let label = named(ui, tr!("Ratio"));
-            let shown = |v: &str| if v == "free" { tr!("free").to_string() } else { v.to_string() };
             egui::ComboBox::from_id_salt("ratio")
                 .selected_text(shown(&current))
                 .height(600.0)
@@ -1093,13 +1097,14 @@ impl App {
         });
         // Whose ratio it is, under it: the outline and the angle are always
         // the frame's.
-        {
+        ui.horizontal(|ui| {
+            named(ui, tr!("Ratio for"));
             let whose = [
-                crate::widgets::Segment::new(false, tr!("the roll's ratio")).hover(tr!("The ratio is the roll's, for every frame without its own; the outline and the angle are this frame's")),
-                crate::widgets::Segment::new(true, tr!("this frame's ratio")).own().hover(tr!("This frame's own ratio (free: any proportions drawn by hand)")),
+                crate::widgets::Segment::new(false, tr!("the whole roll")).hover(tr!("The ratio is the roll's, for every frame without its own; the outline and the angle are this frame's")),
+                crate::widgets::Segment::new(true, tr!("this frame")).own().hover(tr!("This frame's own ratio (free: any proportions drawn by hand)")),
             ];
             crate::widgets::segmented(ui, &mut scope, &whose, true);
-        }
+        });
         ui.add_space(look::TIGHT);
         ui.horizontal(|ui| {
             let label = named(ui, tr!("Angle"));
@@ -1168,6 +1173,9 @@ impl App {
         }
         if let Some(v) = chosen {
             let frame = scope.then_some(n);
+            if !scope {
+                self.say(tr!("{}: every frame without its own ratio", shown(&v)));
+            }
             self.set(frame, "ratio", Some(toml::Value::String(v)));
             self.changed(if scope { Some(i) } else { None });
             self.setting_changed("ratio", scope.then_some(i));

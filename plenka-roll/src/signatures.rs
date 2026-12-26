@@ -406,7 +406,7 @@ impl Signatures {
 
     /// The signatures of `path`; without the file, none.
     pub fn load(path: &Path) -> Result<Signatures> {
-        let read = match crate::recipes::read_config(path)? {
+        let read = match crate::config::read(path)? {
             Some(text) => Signatures::parse(&text, &path.display().to_string())?,
             None => Signatures::default(),
         };
@@ -416,17 +416,13 @@ impl Signatures {
     /// The signatures written to `path`, over the file there (its comments
     /// kept).
     pub fn save(&self, path: &Path) -> Result<()> {
-        let text = match crate::recipes::read_config(path) {
-            Ok(Some(old)) => crate::recipes::toml_over(self.document(), &old),
-            _ => self.to_toml(),
-        };
-        crate::recipes::write_config(path, &text)
+        crate::config::save(path, self.document())
     }
 }
 
 /// The user's signatures file.
 pub fn user_path() -> Result<PathBuf> {
-    Ok(crate::recipes::config_dir()?.join(FILE_NAME))
+    Ok(crate::config::dir()?.join(FILE_NAME))
 }
 
 /// A signature's files read: its font, its picture.

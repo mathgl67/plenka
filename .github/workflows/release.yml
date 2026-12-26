@@ -1,6 +1,6 @@
 name: Release
 
-# A tag v* builds plenka and plenka-gui for Linux, macOS and Windows and
+# A tag v* (the workspace's version) runs the tests (ci.yml), builds plenka and plenka-gui for Linux, macOS and Windows and
 # attaches them to a GitHub release of that tag (macOS: also plenka.app, in
 # a disk image, macos/bundle.sh). Run by hand on main
 # (Actions > Release > Run workflow, or `gh workflow run release.yml`), it
@@ -19,6 +19,13 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # A release is not published unless they pass.
+  tests:
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   build:
     name: ${{ matrix.target }}
     strategy:
@@ -40,6 +47,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: stable
+      - name: The tag is the version's
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
       # No cache: what is published is built from its sources alone.
       # A nightly says its commit: "plenka 0.2.0 (3d401f4)".
       - name: Nightly version
@@ -61,20 +72,25 @@ jobs:
         run: |
           name="plenka-$RELEASE-$TARGET"
           mkdir "$name"
-          cp README.md COPYING "$name"/
+          python=$(command -v python3 || command -v python)
+          "$python" -I licenses/third-party.py THIRD-PARTY.txt
+          cp README.md COPYING CHANGELOG.md THIRD-PARTY.txt "$name"/
           if [ "$RUNNER_OS" = Windows ]; then
             cp target/release/plenka.exe target/release/plenka-gui.exe "$name"/
             7z a "$name.zip" "$name" > /dev/null
             echo "ARCHIVE=$name.zip" >> "$GITHUB_ENV"
           else
             cp target/release/plenka target/release/plenka-gui "$name"/
-            if [ "$RUNNER_OS" = Linux ]; then cp udev/60-plenka.rules "$name"/; fi
+            if [ "$RUNNER_OS" = Linux ]; then
+              cp udev/60-plenka.rules linux/install.sh linux/plenka.desktop "$name"/
+              cp assets/logo.svg "$name"/plenka.svg
+            fi
             tar czf "$name.tar.gz" "$name"
             echo "ARCHIVE=$name.tar.gz" >> "$GITHUB_ENV"
           fi
           if [ "$RUNNER_OS" = macOS ]; then
             version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-            macos/bundle.sh target/release/plenka-gui "$version" "$name.dmg"
+            macos/bundle.sh target/release/plenka-gui "$version" "$name.dmg" THIRD-PARTY.txt
             echo "DMG=$name.dmg" >> "$GITHUB_ENV"
           fi
           "$name/plenka" --version
@@ -88,7 +104,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [tests, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -108,7 +124,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "plenka $GITHUB_REF_NAME" --generate-notes plenka-* SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "plenka $GITHUB_REF_NAME" --generate-notes \
+            --notes "What changes for you: [CHANGELOG](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md)." \
+            plenka-* SHA256SUMS
+
+  # The online guide's latest version is now this one's.
+  guide:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run book.yml --repo "$GITHUB_REPOSITORY" --ref main
 
   # Run by hand on main: the "nightly" prerelease, replaced each time. Only
   # macOS may be missing (GitHub sometimes has no machine for it).

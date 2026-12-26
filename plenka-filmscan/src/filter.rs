@@ -3,7 +3,8 @@
 
 //! Image filters shared by the processing: box means, the guided filter,
 //! running min/max, quantiles, and masks (dilation, inpainting).
-//! Rows are filtered in parallel; columns by transposing.
+//! Rows are filtered in parallel; columns summed down directly, those of the
+//! running min/max by transposing.
 
 use crate::simd::{self, versions};
 use crate::stop::{Stop, Stopped};

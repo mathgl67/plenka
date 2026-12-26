@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! plenka-gui: the film interface. For now, the light table of a roll
-//! already scanned: its frames rendered with the roll's settings, which
-//! are edited here, saved in the roll's `plenka.toml` and exported as
-//! positives the way `plenka convert` makes them.
+//! plenka-gui: the film interface. A roll is scanned, or one already scanned
+//! opened: its frames rendered with the roll's settings, which are edited
+//! here, saved in the roll's `plenka.toml` and exported as positives the way
+//! `plenka convert` makes them.
 
 // No console window next to the interface on Windows (release builds:
 // a debug build keeps it, for the traces).

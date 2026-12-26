@@ -37,7 +37,7 @@ impl App {
         if self.saving.failed.is_some() {
             ui.colored_label(ui.visuals().error_fg_color, tr!("not saved")).on_hover_text(tr!("plenka.toml or roll.toml could not be written: see the report"));
         } else if self.unsaved() {
-            ui.weak(tr!("unsaved"));
+            ui.weak(tr!("saving…")).on_hover_text(tr!("The settings in plenka.toml, the information in roll.toml: saved as they change"));
         } else {
             ui.weak(tr!("saved")).on_hover_text(tr!("The settings in plenka.toml, the information in roll.toml: saved as they change"));
         }
@@ -192,12 +192,16 @@ impl App {
 
 /// The name of a version kept automatically, as shown (the folder's in
 /// English).
-pub(super) fn automatic(label: &str) -> &str {
+pub(super) fn automatic(label: &str) -> String {
     match label {
-        "opened" => tr!("opened"),
-        "export" => tr!("export"),
-        "before restore" => tr!("before restore"),
-        other => other,
+        "opened" => tr!("opened").into(),
+        "export" => tr!("export").into(),
+        "before restore" => tr!("before restore").into(),
+        other => match (other.strip_prefix("before deleting frame "), other.strip_prefix("before deleting frames ")) {
+            (Some(n), _) => tr!("before deleting frame {}", n),
+            (_, Some(n)) => tr!("before deleting frames {}", n),
+            _ => other.into(),
+        },
     }
 }
 

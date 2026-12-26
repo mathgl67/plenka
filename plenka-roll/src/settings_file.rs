@@ -376,7 +376,7 @@ impl SettingsFile {
             Ok(old) => self.to_toml_over(&old),
             Err(_) => self.to_toml(),
         };
-        crate::atomic::write(path, text)
+        crate::atomic::write_in_roll(path, text)
     }
 }
 
