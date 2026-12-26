@@ -88,15 +88,15 @@ impl App {
 
     /// The values of the black (`end` 0) or white (1) point of the roll or
     /// of frame `frame`: those set, else the analysis' (a channel each).
-    pub(super) fn point_now(&self, end: usize, set: Option<&[f32]>, frame: Option<u32>) -> Vec<f32> {
+    pub(in crate::app) fn point_now(&self, end: usize, set: Option<&[f32]>, frame: Option<u32>) -> Vec<f32> {
         let an = self.work.analysis.as_ref();
         let channels = an.map_or(if self.film().color == Some(false) { 1 } else { 3 }, |a| a.analysis.bases.len());
         if let Some(v) = set {
             return (0..channels).map(|c| v.get(c).or(v.first()).copied().unwrap_or(0.0)).collect();
         }
-        let i = frame.and_then(|n| self.frames.iter().position(|f| f.number == n));
-        let ends = an.map(|a| match i {
-            Some(i) => a.of_frame(self.item_of(i)).ends.clone(),
+        let k = frame.and_then(|n| self.frames.iter().position(|f| f.number == n)).and_then(|i| self.item_of(i));
+        let ends = an.map(|a| match k {
+            Some(k) => a.of_frame(k).ends.clone(),
             None => a.analysis.ends.clone(),
         });
         match ends {

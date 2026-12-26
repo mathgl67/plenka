@@ -703,9 +703,10 @@ impl App {
         }
     }
 
-    /// The exposure frame `i` is rendered with.
-    fn frame_exposure(&self, i: usize, roll: f32) -> f32 {
-        self.work.analysis.as_ref().map_or(roll, |a| a.of_frame(self.item_of(i)).exposure)
+    /// The exposure frame `i` is rendered with; `roll`, the roll's, while it
+    /// is not analysed.
+    pub(super) fn frame_exposure(&self, i: usize, roll: f32) -> f32 {
+        self.work.analysis.as_ref().zip(self.item_of(i)).map_or(roll, |(a, k)| a.of_frame(k).exposure)
     }
 
     /// Move a number setting (or the exposure) `steps` of its step, for the

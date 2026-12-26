@@ -646,7 +646,7 @@ impl App {
         let fa = res.frames.get(&n).unwrap_or(&res.roll);
         let turned = match fa.rotation(i, n) {
             Rotate::Angle(a) => a,
-            Rotate::Auto => *self.work.analysis.as_ref()?.rotations.get(self.item_of(i))?,
+            Rotate::Auto => *self.work.analysis.as_ref()?.rotations.get(self.item_of(i)?)?,
         };
         self.shown_of(i, Orient::new(fa.mirror, turned))
     }

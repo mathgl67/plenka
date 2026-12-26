@@ -204,6 +204,39 @@ fn a_frame_scanned_after_stop_is_measured() {
     assert!(f.measured.is_some() && f.texture.is_some() && !f.stopped);
 }
 
+/// A frame just scanned, selected before the roll is analysed with it (each
+/// frame adapted): it has no analysis yet, and the others keep theirs, also
+/// while they are measured again.
+#[test]
+fn a_frame_not_analysed_yet_can_be_selected() {
+    let d = synthetic_roll("join-adapted", 3);
+    std::fs::write(d.join(FILE_NAME), "adapt = 0.5\n").unwrap();
+    let (later, kept) = (d.join("r-03.tiff"), d.join("later.bin"));
+    std::fs::rename(&later, &kept).unwrap();
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let roll = h.state().work.analysis.clone().unwrap();
+    assert_eq!(roll.adapted.as_ref().map(Vec::len), Some(2));
+    std::fs::rename(&kept, &later).unwrap();
+    let ctx = h.ctx.clone();
+    h.state_mut().scanned(&ctx, Scanned { path: later, first: false, dir: d.clone(), black: None, frame_size: None, slide: false });
+    let a = h.state();
+    assert_eq!((a.item_of(1), a.item_of(2)), (Some(1), None));
+    assert_eq!(a.frame_exposure(2, 0.25), 0.25);
+    assert_eq!(a.point_now(0, None, Some(3)), a.point_now(0, None, None));
+    // The first measured again: the second's analysis is still the second.
+    h.state_mut().frames[0].measured = None;
+    let a = h.state();
+    assert_eq!(a.item_of(1), Some(1));
+    assert_eq!(a.frame_exposure(1, 9.0), roll.adapted.as_ref().unwrap()[1].exposure);
+    let ctx = h.ctx.clone();
+    h.state_mut().measure(&ctx, crate::work::Which::All);
+    h.state_mut().selected = Some(2);
+    h.state_mut().open_view();
+    settle(&mut h);
+    assert_eq!(h.state().item_of(2), Some(2));
+}
+
 /// The Scan screen's choices, and the frames of a preview edited: one
 /// removed with its button, one moved with the arrows, one deleted with
 /// the key; a choice changed after the preview asks for another.

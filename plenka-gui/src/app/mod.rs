@@ -725,9 +725,10 @@ impl App {
         ctx.set_theme(theme);
     }
 
-    /// The place of frame `i` among the measured frames (the analysis').
-    fn item_of(&self, i: usize) -> usize {
-        self.frames[..i].iter().filter(|f| f.measured.is_some()).count()
+    /// The place of frame `i` in the roll's analysis; none for a frame that
+    /// it was made without (just scanned, or not measured then).
+    fn item_of(&self, i: usize) -> Option<usize> {
+        self.work.analysis_of.iter().position(|&f| f == i)
     }
 
     /// An error: in the report, and in the banner until dismissed.

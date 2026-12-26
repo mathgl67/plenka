@@ -624,6 +624,7 @@ impl App {
         }
         let f = self.frames.get(i)?;
         f.measured.as_ref()?;
+        self.item_of(i)?;
         let (w, h) = f.proxy.as_ref()?.whole().scan;
         let edge = screen_edge(self.view.zoom_px, w.max(h));
         let whole = self.view.cropping;
@@ -659,7 +660,7 @@ impl App {
         }
         let (Some((i, edge, whole)), Some(roll), Ok(res)) = (self.detail_wanted(ctx), &self.work.analysis, &self.resolved) else { return };
         let f = &self.frames[i];
-        let (Some(measured), Some(proxy)) = (f.measured.clone(), f.proxy.clone()) else { return };
+        let (Some(measured), Some(proxy), Some(k)) = (f.measured.clone(), f.proxy.clone(), self.item_of(i)) else { return };
         let frame = self.roll_frames().swap_remove(i);
         let item = Item { index: i, frame, measured, proxy };
         // At full size, the tiles seen, but those there already.
@@ -671,7 +672,7 @@ impl App {
             .filter(|d| (d.index, d.generation, d.edge, d.whole) == (i, self.work.analysed, None, whole))
             .and_then(|d| d.have.clone())
             .unwrap_or_default();
-        let request = work::ViewRequest { item, k: self.item_of(i), roll: roll.clone(), args: res.roll.clone(), generation: self.work.analysed, edge, whole, seen, have };
+        let request = work::ViewRequest { item, k, roll: roll.clone(), args: res.roll.clone(), generation: self.work.analysed, edge, whole, seen, have };
         self.work.viewer.ask(request);
         self.view.asked = Some((i, self.work.analysed, edge, whole));
         self.view.kept = true;
@@ -1092,7 +1093,7 @@ impl App {
         let px = m[0][0] as f32 * sx + m[1][0] as f32 * sy;
         let py = m[0][1] as f32 * sx + m[1][1] as f32 * sy;
         let t = proxy.sample(proxy.picture(&fa, &roll, &measured), plenka_roll::convert::warp_of(&fa, measured.upright), ((px + 1.0) / 2.0, (py + 1.0) / 2.0), PICK_MM);
-        let an = roll.of_frame(self.item_of(i));
+        let an = self.item_of(i).map_or(&roll.analysis, |k| roll.of_frame(k));
         let black = fa.black.unwrap_or([0.0; 3]);
         let d: Vec<f32> = t.iter().enumerate().map(|(c, &v)| an.density_of(c, v, if t.len() == 3 { black[c] } else { 0.0 })).collect();
         let key = if pick.end == 0 { "black-point" } else { "white-point" };

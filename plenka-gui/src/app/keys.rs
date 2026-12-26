@@ -427,7 +427,7 @@ impl App {
         let Ok(res) = &self.resolved else { return };
         let n = self.frames[i].number;
         let own = self.settings.frames.get(&n).and_then(|t| t.get("rotate")).map(value_text).and_then(|s| s.parse::<i32>().ok());
-        let voted = self.frames[i].measured.as_ref().and_then(|_| self.work.analysis.as_ref()?.rotations.get(self.item_of(i))).map(|&r| r as i32);
+        let voted = self.frames[i].measured.as_ref().and_then(|_| self.work.analysis.as_ref()?.rotations.get(self.item_of(i)?)).map(|&r| r as i32);
         let set = match res.roll.rotation(i, n) {
             Rotate::Angle(a) => Some(a as i32),
             Rotate::Auto => None,

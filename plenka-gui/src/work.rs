@@ -32,7 +32,12 @@ pub enum Msg {
     Failed { round: u64, index: usize, error: String },
     /// The roll's analysis behind the previews of `generation`, before
     /// they are rendered.
-    Analysis { generation: u64, analysis: Arc<RollAnalysis> },
+    Analysis {
+        generation: u64,
+        analysis: Arc<RollAnalysis>,
+        /// The indexes of the frames it was made of, in its order.
+        frames: Vec<usize>,
+    },
     /// The previews of `generation` are rendered (or a newer one stopped
     /// them).
     Rendered { generation: u64 },
@@ -849,7 +854,7 @@ pub fn render(job: RenderJob, current: Arc<AtomicU64>, cache: Arc<AnalysisCache>
                 return to.send(Msg::Rendered { generation });
             }
         };
-        to.send(Msg::Analysis { generation, analysis: roll.clone() });
+        to.send(Msg::Analysis { generation, analysis: roll.clone(), frames: items.iter().map(|it| it.index).collect() });
         let mut todo: Vec<usize> = (0..items.len()).filter(|&k| only.has(items[k].index)).collect();
         todo.sort_by_key(|&k| first.iter().position(|&i| i == items[k].index).unwrap_or(usize::MAX));
         // Preview `n` of `todo`; false once stopped.
@@ -1167,7 +1172,7 @@ mod tests {
         while !done {
             match next(&rx) {
                 Msg::Preview { generation: 1, index, .. } => shown.push(index),
-                Msg::Analysis { generation: 1, analysis } => {
+                Msg::Analysis { generation: 1, analysis, .. } => {
                     assert!(shown.is_empty(), "the analysis first");
                     assert_eq!(analysis.rotations, [90, 90, 90]);
                     analysed = Some(analysis);
