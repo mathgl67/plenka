@@ -533,6 +533,65 @@ fn slides_are_not_inverted() {
     assert!(!rises(&positive(&d, &out, 1)));
 }
 
+/// A slide of a scanner whose colors are known: livelier with
+/// `--slide-color`, grays kept, alike in the preview, from the cache and in
+/// a DNG's linear values; nothing on a negative nor from another scanner.
+#[test]
+fn a_slide_has_its_scanner_colors_corrected() {
+    use super::render::{render_cached, StageCache};
+    use crate::progress::tests::Recorder;
+    let d = tmp_dir("slide-color");
+    let (w, h) = (120, 80);
+    // Left: a gray; right: a blue.
+    let img = image16(w, h, 3, |x, _, c| if x < w / 2 { 0.2 } else { [0.1, 0.15, 0.3][c] });
+    let scan = |name: &str, scanner: Option<&str>| {
+        let path = d.join(name);
+        let meta = tiff::ScanMeta { scanner: scanner.map(str::to_string), ..Default::default() };
+        tiff::write_scan(std::fs::File::create(&path).unwrap(), &img, &meta, Default::default()).unwrap();
+        RollFrame { input: path, ir: None, outputs: Vec::new(), mask: None, args: None }
+    };
+    let known = scan("v700.tiff", Some("Epson Perfection V700 Photo / V750 Pro"));
+    let other = scan("v600.tiff", Some("Epson Perfection V600"));
+    let of = |film: RollFilm, flags: &[&str]| ConvertArgs { film, ..args(&[&["--deskew", "none", "--rotate", "0", "--exposure", "0", "--shoulder", "1", "--local", "0", "--sharpen", "0", "--color-noise", "0"], flags].concat()) };
+    let mut cache = StageCache::new(1 << 30);
+    let mut done = |f: &RollFrame, a: &ConvertArgs| {
+        let rec = Recorder::default();
+        let m = measure_frame(f, a, &rec).unwrap();
+        let roll = analyse_roll(std::slice::from_ref(f), std::slice::from_ref(&m), a, &Stderr).unwrap();
+        let how = |need| Rendering { an: roll.of_frame(0), rotation: 0, need, a, number: 1 };
+        let both = render(load_frame(f, a, None, None, None, &Stderr).unwrap(), &how(Need { display: true, linear: true }), &Stderr).unwrap();
+        let (planes, linear) = (both.planes.unwrap(), both.linear.unwrap());
+        let source = f.input.to_string_lossy().len() as u64 * 2 + (a.film == RollFilm::Slide) as u64;
+        let proxy = load_proxy(f, a, None, None, None, &Stderr).unwrap();
+        let cached = render_cached(proxy.frame(None), (&mut cache, source), &how(Need::DISPLAY), &Stderr).unwrap().planes.unwrap();
+        assert!(cached == planes, "the preview's");
+        let raw = super::render::render_raw(proxy.frame(None), &how(Need { display: false, linear: true }), &Stderr).unwrap().linear.unwrap();
+        assert!(raw == linear, "the DNG's alone");
+        let at = |p: &[Vec<f32>], x: usize| [p[0][x], p[1][x], p[2][x]];
+        let noted = rec.lines.take().iter().any(|l| l.contains("--slide-color does nothing"));
+        ([at(&planes, 10), at(&planes, 110)], [at(&linear, 10), at(&linear, 110)], noted)
+    };
+    let near = |a: [f32; 3], b: [f32; 3], by: f32| (0..3).all(|c| (a[c] - b[c]).abs() < by);
+    let (slide, negative) = (RollFilm::Slide, RollFilm::Negative);
+    let off = done(&known, &of(slide, &[]));
+    let on = done(&known, &of(slide, &["--slide-color", "1"]));
+    let half = done(&known, &of(slide, &["--slide-color", "0.5"]));
+    assert!(!off.2 && !on.2);
+    assert!(near(on.0[0], off.0[0], 1e-3), "gray: {on:?}, {off:?}");
+    assert!(on.0[1][0] < off.0[1][0] - 0.01 && on.0[1][2] > off.0[1][2] + 0.03, "blue: {on:?}, {off:?}");
+    // 1.33 x 0.1 - 0.40 x 0.15 + 0.07 x 0.3…
+    assert!(near(on.1[1], [0.094, 0.139, 0.357], 2e-3), "{on:?}");
+    assert!(near(half.1[1], std::array::from_fn(|c| (on.1[1][c] + off.1[1][c]) / 2.0), 1e-3));
+    // The balance after the correction, not mixed by it.
+    let warm = done(&known, &of(slide, &["--slide-color", "1", "--balance", "0.5,0,-0.5"]));
+    let gains = [0.5f32.exp2(), 1.0, (-0.5f32).exp2()];
+    assert!(near(warm.1[1], std::array::from_fn(|c| on.1[1][c] * gains[c]), 1e-3), "{warm:?}");
+    // Not known: as it was, and said.
+    let v600 = done(&other, &of(slide, &["--slide-color", "1"]));
+    assert!(v600.0 == off.0 && v600.2);
+    assert!(done(&known, &of(negative, &["--slide-color", "1"])).0 == done(&known, &of(negative, &[])).0);
+}
+
 /// Faded slides (red's dye faded, not in proportion) come back gray with
 /// `--restore`, and the report says so; a faded negative too.
 #[test]
@@ -1822,6 +1881,7 @@ fn a_preview_cut_to_the_picture() {
         upright: None, focus: None,
         place: plenka_filmscan::zone::Place::of_scan((w, h), 2400.0, (w, h)),
         film: w.max(h) as f64 * 25.4 / 2400.0,
+        colors: None,
     };
     let proxy = Proxy::new(&loaded, 100);
     let whole = proxy.whole();

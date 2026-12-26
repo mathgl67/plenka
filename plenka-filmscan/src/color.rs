@@ -96,6 +96,30 @@ impl Space {
     }
 }
 
+/// A 3 x 3 matrix of linear colors.
+pub type Matrix = [[f32; 3]; 3];
+
+/// A slide's transmissions as Epson's V700 reads them, to linear sRGB.
+/// Measured on eight Velvia slides against VueScan's scans of them on the
+/// same scanner, a balance left free for each frame (docs/slide-colors.md);
+/// each row adds up to 1, so grays stay.
+const V700_SLIDES: Matrix = [[1.33, -0.40, 0.07], [0.07, 0.98, -0.05], [0.03, -0.42, 1.39]];
+
+/// The matrix for slides of `scanner`, as a scan names it: the V700 and V750,
+/// and the V800 and V850, their successors (not measured themselves).
+pub fn slide_matrix(scanner: &str) -> Option<Matrix> {
+    ["V700", "V750", "V800", "V850"].iter().any(|m| scanner.contains(m)).then_some(V700_SLIDES)
+}
+
+/// `m` acting by `strength` (0: not at all), on planes whose channels were
+/// multiplied by `gains` already: what the gains after the matrix would give.
+pub fn partial(m: &Matrix, strength: f32, gains: [f32; 3]) -> Matrix {
+    std::array::from_fn(|i| std::array::from_fn(|j| {
+        let same = if i == j { 1.0 } else { 0.0 };
+        (same + strength * (m[i][j] - same)) * gains[i] / gains[j]
+    }))
+}
+
 /// Apply a 3 x 3 matrix to linear planes in place.
 pub fn transform(planes: &mut [Vec<f32>], m: &[[f32; 3]; 3]) {
     let [r, g, b] = planes else { return };
@@ -149,6 +173,14 @@ pub fn to_srgb(planes: &[Vec<f32>], space: Space) -> Vec<Vec<f32>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slide_matrix_keeps_grays() {
+        let m = slide_matrix("Epson Perfection V800 Photo / V850 Pro").unwrap();
+        assert!(m.iter().all(|r| (r.iter().sum::<f32>() - 1.0).abs() < 1e-6));
+        assert_eq!(slide_matrix("Epson Perfection V600"), None);
+        assert_eq!(partial(&m, 0.0, [1.0; 3]), [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
+    }
 
     #[test]
     fn colors_past_the_gamut_keep_their_hue_and_luminance() {

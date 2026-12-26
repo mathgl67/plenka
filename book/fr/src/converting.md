@@ -69,6 +69,7 @@ Chaque option ci-dessous est aussi un réglage de l'interface et une clé de
 | `--saturation -1..1` | 0 | saturation : la chroma des couleurs mise à l'échelle dans un espace perceptuel (Oklab), teinte et luminance gardées ; `-1` donne du gris, `1` double la chroma. Une couleur rendue plus vive que ce que l'espace de sortie contient est ramenée à son bord avec sa teinte |
 | `--vibrance -1..1` | 0 | saturation des couleurs ternes seulement : la peau et le feuillage gagnent, les couleurs vives restent telles quelles |
 | `--balance r,g,b` | 0,0,0 | correction en diaphs en plus de la balance automatique : `0,-0.15,0` retire une dominante verte, `+0.1,0,-0.1` réchauffe |
+| `--slide-color 0..1` | 1 en diapositive | diapositives : à quel point les couleurs propres au scanner sont corrigées ; voir [Travailler des diapositives](slides.md#les-couleurs-du-scanner) |
 | `--restore 0..1` | 0 | restaurer les couleurs d'un film délavé : voir [Couleurs délavées](color.md#un-film-délavé) |
 | `--neutral-mids 0..1` | 1 | neutraliser les tons moyens presque gris en ajustant le contraste de chaque canal (retire les dominantes des tons moyens ; les sujets très colorés ne comptent pas) ; `0` s'en tient aux plages de densité |
 | `--color-space` | srgb | `srgb`, `adobe-rgb` ou `prophoto` : voir [Formats de sortie](output-formats.md#espaces-couleur) |

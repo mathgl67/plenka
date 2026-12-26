@@ -107,6 +107,7 @@ enum When {
     /// Negatives: slides are not analysed.
     Negative,
     ColorNegative,
+    ColorSlide,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -178,6 +179,7 @@ const CONTROLS: &[Control] = &[
     control("shoulder", "Shoulder", G::Tone, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.shoulder), "Highlights above this knee roll off to white instead of clipping; 1: off"),
     control("preserve-hue", "Keep hue", G::Tone, W::Color, K::Number(0.0..=1.0, 0.02, |a| a.preserve_hue), "How much the shoulder keeps the hue of bright colors (an orange sunset stays orange); 0: channel by channel"),
     control("vibrance", "Vibrance", G::Color, W::Color, K::Number(-1.0..=1.0, 0.02, |a| a.vibrance), "Saturation of the muted colors only: skin and foliage gain, vivid colors stay"),
+    control("slide-color", "Slide colors", G::Color, W::ColorSlide, K::Number(0.0..=1.0, 0.02, |a| a.slide_color), "The scanner's own colors corrected, grays kept: without it, blues and greens are dull. For scans of the V700, V750, V800 and V850; 0: off"),
     control("restore", "Faded colors", G::Color, W::Color, K::Number(0.0..=1.0, 0.02, |a| a.restore), "Old film whose dyes faded: each layer matched to the least faded one, the lost contrast and colors given back; 0: off"),
     control("rotate", "Rotate", G::Geometry, W::Always, K::Choice(rotations, "auto"), "auto: the roll's vote, a frame turned on its own only on a strong cue"),
     control("angle", "Angle", G::Geometry, W::Always, K::Number(-45.0..=45.0, 0.05, |a| a.angle as f32), "Turns the picture by a few degrees, clockwise positive (a horizon made level); the crop shrinks so that no corner is empty. In the frame view's crop: drag outside the outline, or Level"),
@@ -346,6 +348,7 @@ impl Film {
             When::Specks => self.shows(When::Gray) || (self.color != Some(false) && !self.infrared),
             When::Negative => !self.slide,
             When::ColorNegative => !self.slide && self.color != Some(false),
+            When::ColorSlide => self.slide && self.color != Some(false),
         }
     }
 }

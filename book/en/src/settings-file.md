@@ -40,7 +40,7 @@ From the weakest to the strongest:
 
 A frame may set how it is rendered: `exposure`, `black-point`,
 `white-point`, `shoulder`, `curve`, `preserve-hue`,
-`balance`, `contrast`, `saturation`, `vibrance`, `local`, `clarity`,
+`balance`, `contrast`, `saturation`, `vibrance`, `slide-color`, `local`, `clarity`,
 `vignette`, `vignette-size`, `zone` (its [masks](masks.md)),
 `retouch` (its [strokes](retouch.md)),
 `grain`, `color-noise`, `deblur`, the `sharpen` options, `crop`, `picture`,

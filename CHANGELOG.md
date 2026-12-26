@@ -35,6 +35,13 @@
 - A signature can be a caption **In the border**, under the photograph or over
   it (`place = "border"` in `signatures.toml`).
 
+### Slides
+
+- Slides scanned on a V700, V750, V800 or V850 have the scanner's own colors
+  corrected: blues and greens are no longer dull, grays stay. **Slide colors**
+  (`--slide-color 0..1`), 1 by default on slides: a roll converted again looks
+  different; `0` gives it as before.
+
 ### Interface
 
 - The crop says whose it is: the outline and the angle are this frame's, the

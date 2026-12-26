@@ -328,6 +328,12 @@ pub struct ConvertArgs {
     /// as much as the film faded; 0 disables
     #[arg(long, hide_short_help = true, default_value_t = 0.0, value_parser = fraction_f32, help_heading = "Color")]
     pub restore: f32,
+    /// Slides: 0..1, how much of the scanner's own colors is corrected (its
+    /// red, green and blue are not the screen's: uncorrected, blues and
+    /// greens are dull); 1 by default on slides. Grays stay. For scans of
+    /// the V700, V750, V800 and V850, as the file says; 0 disables
+    #[arg(long, hide_short_help = true, default_value_t = 0.0, value_parser = fraction_f32, help_heading = "Color")]
+    pub slide_color: f32,
     /// Color correction, stops for r,g,b
     ///
     /// Color correction in stops per channel, r,g,b, on top of the automatic

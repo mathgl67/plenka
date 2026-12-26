@@ -13,6 +13,7 @@ use crate::settings::{ConvertArgs, CropArg, Perspective, RollFilm};
 use crate::tiff;
 use anyhow::{Context, Result};
 use plenka_drivers::esci::job::{ColorFormat, Image};
+use plenka_filmscan::color::Matrix;
 use plenka_filmscan::perspective::Warp;
 use plenka_filmscan::upright::Found;
 use plenka_filmscan::zone::Place;
@@ -46,6 +47,9 @@ pub struct Loaded {
     pub place: Place,
     /// The whole scan's long edge, mm, whatever is cut from it.
     pub film: f64,
+    /// From its scanner's colors to linear sRGB, for slides
+    /// ([`plenka_filmscan::color::slide_matrix`]).
+    pub colors: Option<Matrix>,
 }
 
 /// What measuring a frame found besides its samples ([`Measured::known`]),
@@ -291,6 +295,8 @@ pub struct Proxy {
     cleaned: bool,
     /// [`Loaded::skew`].
     skew: Option<plenka_filmscan::deskew::Skew>,
+    /// [`Loaded::colors`].
+    colors: Option<Matrix>,
 }
 
 /// A [`Proxy`]'s reduced frame, whole.
@@ -316,7 +322,7 @@ impl Proxy {
         let _t = perf::stage("proxy", w * h);
         let (nw, nh) = plenka_filmscan::resize::fit(w, h, long_edge);
         let planes = frame.planes.par_iter().map(|p| if (nw, nh) == (w, h) { p.clone() } else { plenka_filmscan::resize::resample(p, w, h, nw, nh) }).collect();
-        Proxy { planes, width: nw, height: nh, full: (w, h), resolution: frame.img.resolution, cleaned: frame.cleaned, skew: frame.skew }
+        Proxy { planes, width: nw, height: nh, full: (w, h), resolution: frame.img.resolution, cleaned: frame.cleaned, skew: frame.skew, colors: frame.colors }
     }
 
     /// A copy reduced to a long edge of `long_edge` pixels (from this
@@ -495,6 +501,7 @@ impl Proxy {
             upright: None,
             place,
             film: long_mm(self.full, self.resolution),
+            colors: self.colors,
         })
     }
 }
@@ -509,7 +516,7 @@ pub fn load_proxy(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, known: Op
         Some(e) => Proxy::new(&frame, e),
         None => {
             let (w, h) = (frame.img.width as usize, frame.img.height as usize);
-            Proxy { planes: frame.planes, width: w, height: h, full: (w, h), resolution: frame.img.resolution, cleaned: frame.cleaned, skew: frame.skew }
+            Proxy { planes: frame.planes, width: w, height: h, full: (w, h), resolution: frame.img.resolution, cleaned: frame.cleaned, skew: frame.skew, colors: frame.colors }
         }
     })
 }
@@ -532,11 +539,12 @@ fn load_whole(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, r: &dyn Repor
             r.line("  note: infrared cleaning does not work on silver B&W film; ignoring it (try --dust)".to_string());
         }
         let planes = vec![perf::timed("planes", w * h, || to_gray(&img).data)];
-        return Ok(Loaded { img, planes, mask: None, cleaned: false, dirt: None, borders: None, skew: None, focus: None, upright: None, place, film });
+        return Ok(Loaded { img, planes, mask: None, cleaned: false, dirt: None, borders: None, skew: None, focus: None, upright: None, place, film, colors: None });
     }
     let mut planes: Vec<Vec<f32>> = perf::timed("planes", w * h, || crate::imageops::planes(&img, 0..3));
+    let colors = scanner_colors(&f.input);
     let Some(ir_path) = &f.ir else {
-        return Ok(Loaded { img, planes, mask: None, cleaned: false, dirt: None, borders: None, skew: None, focus: None, upright: None, place, film });
+        return Ok(Loaded { img, planes, mask: None, cleaned: false, dirt: None, borders: None, skew: None, focus: None, upright: None, place, film, colors });
     };
     if a.dust {
         r.line("  note: the infrared pass finds the dust; ignoring --dust".to_string());
@@ -565,7 +573,13 @@ fn load_whole(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, r: &dyn Repor
     };
     let [r, g, b] = &mut planes[..] else { unreachable!() };
     perf::timed("ice-repair", w * h, || plenka_filmscan::ice::repair(&mut [r, g, b], w, h, &mask));
-    Ok(Loaded { img, planes, mask: Some(mask), cleaned: true, dirt, borders: None, skew: None, focus: None, upright: None, place, film })
+    Ok(Loaded { img, planes, mask: Some(mask), cleaned: true, dirt, borders: None, skew: None, focus: None, upright: None, place, film, colors })
+}
+
+/// The matrix of the scanner that made the scan `path`, for slides: none for
+/// one not measured, or a file that does not say.
+pub(super) fn scanner_colors(path: &std::path::Path) -> Option<Matrix> {
+    plenka_filmscan::color::slide_matrix(&tiff::read_meta(path).ok()?.scanner?)
 }
 
 pub fn refs(planes: &[Vec<f32>]) -> Vec<&[f32]> {
