@@ -331,7 +331,7 @@ fn late_previews_do_not_land_on_another_frame() {
         }
     }
     a.receive(&ctx);
-    assert!(a.frames.iter().all(|f| f.light.as_ref().is_none_or(|(size, _)| *size != [1, 1])));
+    assert!(a.frames.iter().all(|f| f.image.as_ref().is_none_or(|i| i.resolution() != [1, 1])));
     settle(&mut h);
 }
 

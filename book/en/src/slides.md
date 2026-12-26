@@ -36,7 +36,8 @@ It works on scans of the Epson V700, V750, V800 and V850, which the file
 names; on others it does nothing, and `convert` says so. It was measured
 with Velvia slides scanned on a V700, against VueScan's scans of the same
 slides, not with a color target: use **Saturation** and **Balance** if another
-film looks wrong.
+film looks wrong. The pipette by **Balance** makes [what should be
+gray](color.md#something-that-should-be-gray) so.
 
 ## Slides that turned red
 

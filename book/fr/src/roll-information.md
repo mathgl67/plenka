@@ -59,3 +59,10 @@ planche contact :
 
 Le film, les filtres et le développement vont dans l'espace de noms XMP
 propre à plenka.
+
+Ce qu'un appareil écrirait y va aussi en EXIF, pour les visionneuses et les
+galeries de téléphone qui ne lisent rien d'autre : appareil, objectif,
+ouverture, vitesse, ISO, auteur, description, et la date quand `shot` est un
+jour entier (l'EXIF la montre alors à minuit). Dans un DNG, l'appareil n'est
+que dans le XMP : les logiciels de développement choisissent leur profil de
+couleur d'après celui de l'EXIF.

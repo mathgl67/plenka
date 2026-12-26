@@ -84,9 +84,10 @@ impl Histogram {
 
 /// `hist` drawn across the panel, `height` points high: the channels over
 /// one another (gray for B&W), the clipped ends lit; `what` says whose it
-/// is.
-pub(super) fn show(ui: &mut egui::Ui, hist: Option<&Histogram>, what: &str, height: f32) {
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), egui::Sense::hover());
+/// is. `clipping`: whether the picture beside it shows where it is clipped,
+/// if there is one; true when a corner is clicked, to show it or not.
+pub(super) fn show(ui: &mut egui::Ui, hist: Option<&Histogram>, what: &str, height: f32, clipping: Option<bool>) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), if clipping.is_some() { egui::Sense::CLICK | egui::Sense::HOVER } else { egui::Sense::hover() });
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, tr!("Histogram")));
     let v = ui.visuals();
     let painter = ui.painter_at(rect);
@@ -131,7 +132,7 @@ pub(super) fn show(ui: &mut egui::Ui, hist: Option<&Histogram>, what: &str, heig
     }
     painter.text(rect.left_top() + egui::vec2(6.0, 3.0), egui::Align2::LEFT_TOP, what, egui::FontId::proportional(crate::look::SMALL), weak);
     // The clipped ends: a corner each, lit when clipped.
-    let mut hover = None;
+    let (mut hover, mut clicked) = (None, false);
     if let Some(h) = hist {
         for (end, at, dir) in [(0, rect.left_bottom(), 1.0), (1, rect.right_bottom(), -1.0)] {
             let lit = h.clipped[end] > CLIPPED;
@@ -145,9 +146,17 @@ pub(super) fn show(ui: &mut egui::Ui, hist: Option<&Histogram>, what: &str, heig
             let tri = vec![at + egui::vec2(dir * 2.0, -2.0), at + egui::vec2(dir * 11.0, -2.0), at + egui::vec2(dir * 2.0, -11.0)];
             let zone = egui::Rect::from_two_pos(at, at + egui::vec2(dir * 16.0, -16.0));
             painter.add(egui::Shape::convex_polygon(tri, color, egui::Stroke::NONE));
+            if clipping == Some(true) {
+                painter.rect_stroke(zone, 2.0, egui::Stroke::new(1.0, weak), egui::StrokeKind::Inside);
+            }
             if resp.hover_pos().is_some_and(|p| zone.contains(p)) {
                 let pct = format!("{:.2}", h.clipped[end] * 100.0);
-                hover = Some(if end == 0 { tr!("{} % of the pixels black in a channel", pct) } else { tr!("{} % of the pixels white in a channel", pct) });
+                let share = if end == 0 { tr!("{} % of the pixels black in a channel", pct) } else { tr!("{} % of the pixels white in a channel", pct) };
+                hover = Some(match clipping {
+                    Some(_) => format!("{share}\n{}", crate::keymap::hint(tr!("Click: show where on the picture, or hide it"), crate::keymap::Act::Clipping)),
+                    None => share,
+                });
+                clicked = clipping.is_some() && resp.clicked();
             }
         }
     }
@@ -159,6 +168,7 @@ pub(super) fn show(ui: &mut egui::Ui, hist: Option<&Histogram>, what: &str, heig
             resp.on_hover_text(crate::keymap::hint(tr!("The histogram of the frame's preview, red, green and blue, the luminance outlined; the corners light up where shadows or highlights are clipped. Hide it"), crate::keymap::Act::Histogram));
         }
     }
+    clicked
 }
 
 #[cfg(test)]

@@ -11,7 +11,7 @@
 //!   opens the scanner.
 //! - [`convert`]: a roll's two-pass conversion (analysis, then render).
 //! - [`files`]: the names of a roll's files (scans, infrared, positives).
-//! - [`output`], [`tiff`], [`icc`], [`xmp`]: the files written.
+//! - [`output`], [`tiff`], [`icc`], [`xmp`], [`exif`]: the files written.
 //! - [`history`]: the versions of a roll's settings and information.
 //! - [`roll`]: `roll.toml`, the roll's information; [`contact`] and [`pdf`]:
 //!   the contact sheet.
@@ -20,16 +20,19 @@
 //!   [`borders`] put around them.
 //! - [`progress`]: the events work reports, and cancelling it; [`perf`]:
 //!   how long it takes.
+//! - [`awake`]: the computer kept from sleeping while a scanner works.
 //! - [`support`]: the report a user sends about a scanner.
 //! - [`imageops`]: small image helpers.
 
 mod atomic;
+pub mod awake;
 pub mod borders;
 pub mod config;
 pub mod contact;
 pub mod convert;
 pub mod curves;
 pub mod device;
+pub mod exif;
 pub mod files;
 pub mod history;
 pub mod icc;
@@ -43,6 +46,7 @@ pub mod plustek;
 pub mod progress;
 pub mod recipes;
 pub mod roll;
+mod room;
 pub mod scanning;
 pub mod settings;
 pub mod settings_file;

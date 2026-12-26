@@ -14,6 +14,11 @@
 
 ### Export
 
+- The positives say in EXIF too, not in XMP alone, the camera, lens, aperture,
+  speed, sensitivity, date, author and description of the roll's information:
+  more viewers and galleries show them (a DNG has all but the camera there).
+- `{film}`, `{camera}`, `{date}` and `{recipe}` in the positives' names; what the
+  information does not say is left out with its separator.
 - A border around the positives, of any color, wider at the bottom if asked,
   with a thin line whose edge can be uneven, as that of a negative carrier
   filed by hand. None by default; never on DNG.
@@ -42,8 +47,27 @@
   (`--slide-color 0..1`), 1 by default on slides: a roll converted again looks
   different; `0` gives it as before.
 
+### Scanning
+
+- The computer does not go to sleep by itself while the scanner works (on
+  Linux, where there is systemd).
+- A scan that would not fit on the disk is refused before it starts, with the
+  room it needs.
+
 ### Interface
 
+- **Clipping** (J, or a click on the histogram's corners) shows on the picture
+  where it is clipped: white in red, black in blue.
+- A gray pipette by **Balance** (I): click what should be gray, and the balance
+  makes it so without changing its brightness; on slides too, which had no
+  pipette.
+- Frames can be rejected (X, or their menu): dimmed, kept in the roll, and left
+  out of every export, `plenka convert`'s too (`reject = true` in
+  `plenka.toml`).
+- **Dust** (D) shows on the picture what the infrared cleaning repairs, to set
+  its threshold by.
+- The values under the pointer, in the frame view: the positive's and the
+  film's densities.
 - The crop says whose it is: the outline and the angle are this frame's, the
   ratio for the whole roll or for this frame. The crop, the masks and the
   retouching have a **Done** button.

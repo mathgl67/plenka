@@ -450,3 +450,93 @@ fn the_tools_fit_in_a_small_window() {
     assert!(h.state().view.has(Tool::Crop) && top(&h) == before);
     h.get(By::new().role(Role::ComboBox).label("Ratio"));
 }
+
+/// J, the bar's button and the histogram's corners show where the positive
+/// is clipped, over whatever render shows it; the values under the pointer
+/// are those of the place, turned or not.
+#[test]
+fn clipping_and_values_are_told_over_the_picture() {
+    let d = synthetic_roll("clipping", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().set(None, "exposure", Some(toml::Value::Float(3.0)));
+    h.state_mut().set(None, "shoulder", Some(toml::Value::Float(1.0)));
+    h.state_mut().changed(None);
+    h.state_mut().select(1);
+    h.state_mut().view.open = true;
+    settle(&mut h);
+    let marks = |h: &Harness<'_, App>| h.state().on_screen(1).and_then(|d| d.clips).map(|c| c.iter().map(|l| l.len()).sum::<usize>());
+    assert_eq!(marks(&h), None);
+    h.key_press(egui::Key::J);
+    h.run_steps(2);
+    settle(&mut h);
+    assert!(h.state().view.clipping && marks(&h).is_some_and(|n| n > 0), "{:?}", marks(&h));
+    assert!(h.state().view.detail.as_ref().unwrap().clips.is_some());
+    // Kept through a change, on the preview that comes first too.
+    h.state_mut().set(None, "exposure", Some(toml::Value::Float(2.9)));
+    h.state_mut().changed(None);
+    settle(&mut h);
+    assert!(marks(&h).is_some_and(|n| n > 0));
+    h.get_by_label("Clipping").click();
+    h.run_steps(2);
+    assert_eq!((h.state().view.clipping, marks(&h)), (false, None));
+    // The histogram's right corner.
+    let at = h.get_by_label("Histogram").rect().right_bottom() - egui::vec2(5.0, 5.0);
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerMoved(at));
+        h.run_steps(1);
+        h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
+    }
+    h.run_steps(2);
+    assert!(h.state().view.clipping);
+    settle(&mut h);
+
+    let read = |h: &Harness<'_, App>, o: work::Orient, x: f32| h.state().readout(1, o, (x, 0.5)).expect("measured");
+    let o = h.state().frames[1].orient;
+    let (left, right) = (read(&h, o, 0.1), read(&h, o, 0.9));
+    assert!(left.starts_with("R ") && left.contains("density") && left != right, "{left} {right}");
+    // Turned a half turn: the other side's density, no value until the
+    // preview is turned too.
+    let turned = work::Orient { quarters: (o.quarters + 2) % 4, ..o };
+    let half = read(&h, turned, 0.1);
+    assert!(half.starts_with("density") && right.ends_with(&half), "{half} {right}");
+}
+
+/// D shows what the infrared cleaning repairs, where it is on the picture;
+/// nothing to show without an infrared pass.
+#[test]
+fn the_defects_found_are_shown() {
+    use plenka_drivers::esci::job::{ColorFormat, Image};
+    let d = synthetic_roll("defects", 2);
+    // An infrared pass for the first: a speck in the lower right quarter.
+    let ir: Vec<u8> = (0..200 * 300u32).flat_map(|k| if (225..228).contains(&(k % 300)) && (150..153).contains(&(k / 300)) { 6000u16 } else { 58000 }.to_le_bytes()).collect();
+    let ir = Image { width: 300, height: 200, color: ColorFormat::Gray16, resolution: 2400, data: ir };
+    plenka_roll::tiff::write(std::fs::File::create(d.join("r-01-ir.tiff")).unwrap(), &ir).unwrap();
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.state_mut().open_view();
+    settle(&mut h);
+    assert!(h.state().has_defects(0) && !h.state().has_defects(1));
+    h.key_press(egui::Key::D);
+    h.run_steps(2);
+    wait(&mut h, "the defects", |a| a.view.defects.shown.is_some());
+    let shown = h.state().view.defects.shown.clone().unwrap();
+    assert_eq!((shown.width, shown.height, shown.levels[0].len()), (300, 200, 1));
+    // The threshold raised: found again.
+    let before = shown.generation;
+    h.state_mut().set(None, "ice-threshold", Some(toml::Value::Float(0.2)));
+    h.state_mut().setting_changed("ice-threshold", None);
+    settle(&mut h);
+    wait(&mut h, "the defects again", |a| a.view.defects.shown.as_ref().is_some_and(|d| d.generation > before));
+    // The other frame has none.
+    h.key_press(egui::Key::ArrowRight);
+    settle(&mut h);
+    let ctx = h.ctx.clone();
+    assert!(h.state_mut().defects_shown(&ctx, 1).is_none());
+    h.key_press(egui::Key::ArrowLeft);
+    settle(&mut h);
+    h.get_by_label("Dust").click();
+    h.run_steps(2);
+    assert!(!h.state().view.defects.on && h.state().view.defects.shown.is_none());
+}

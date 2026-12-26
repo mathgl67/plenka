@@ -586,6 +586,19 @@ fn a_slide_has_its_scanner_colors_corrected() {
     let warm = done(&known, &of(slide, &["--slide-color", "1", "--balance", "0.5,0,-0.5"]));
     let gains = [0.5f32.exp2(), 1.0, (-0.5f32).exp2()];
     assert!(near(warm.1[1], std::array::from_fn(|c| on.1[1][c] * gains[c]), 1e-3), "{warm:?}");
+    // The balance picked on the blue makes it gray, as bright, through the
+    // correction or not.
+    for (flags, was) in [(&["--slide-color", "1"][..], &on), (&["--slide-color", "0.5"], &half), (&[], &off)] {
+        let a = of(slide, flags);
+        let m = measure_frame(&known, &a, &Stderr).unwrap();
+        let roll = analyse_roll(std::slice::from_ref(&known), std::slice::from_ref(&m), &a, &Stderr).unwrap();
+        let proxy = load_proxy(&known, &a, None, None, None, &Stderr).unwrap();
+        let scene = proxy.scene_of(&proxy.sample(None, 0.0, (0.9, 0.5), 0.1), roll.of_frame(0), &a).unwrap();
+        let b = plenka_filmscan::negative::gray_balance(scene, [0.0; 3]).unwrap();
+        let made = done(&known, &of(slide, &[flags, &["--balance", &format!("{},{},{}", b[0], b[1], b[2])]].concat())).1[1];
+        let y = 0.2126 * was.1[1][0] + 0.7152 * was.1[1][1] + 0.0722 * was.1[1][2];
+        assert!(near(made, [y; 3], 2e-3), "{flags:?}: {made:?}, {y}");
+    }
     // Not known: as it was, and said.
     let v600 = done(&other, &of(slide, &["--slide-color", "1"]));
     assert!(v600.0 == off.0 && v600.2);
@@ -1495,6 +1508,38 @@ fn a_pipette_reads_the_mean_around_a_place() {
     assert!(near(proxy.sample(None, 30.0, (0.5, 0.95), 0.1), 0.6));
 }
 
+/// The infrared's defects drawn small lie where they are on the frame,
+/// straightened with it, and the smallest is not lost.
+#[test]
+fn defects_lie_on_their_frame() {
+    let d = tmp_dir("defects");
+    let (w, h) = (400usize, 240usize);
+    save(&image16(w as u32, h as u32, 3, |x, y, _| if x == 300 && y == 60 { 0.9 } else { 0.1 }), &d.join("a.tiff"));
+    let f = RollFrame { input: d.join("a.tiff"), ir: None, outputs: Vec::new(), mask: None, args: None };
+    let a = args(&[]);
+    let mut m = measure_frame(&f, &a, &Stderr).unwrap();
+    for skew in [None, Some(plenka_filmscan::deskew::Skew { horizontal: 2.0, vertical: -1.0 })] {
+        m.skew = skew;
+        let proxy = load_proxy(&f, &ConvertArgs { deskew: CropArg::Auto, ..a.clone() }, None, Some(&m.known()), None, &Stderr).unwrap();
+        m.mask = None;
+        assert!(proxy.defects(&m, 400).is_none());
+        let mut mask = vec![0u8; w * h];
+        mask[60 * w + 300] = 255;
+        m.mask = Some(mask);
+        let brightest = |p: &[f32]| (0..p.len()).max_by(|&a, &b| p[a].total_cmp(&p[b])).unwrap();
+        let seen = proxy.frame(None);
+        let at = brightest(&seen.planes[0]);
+        for edge in [400, 100] {
+            let found = proxy.defects(&m, edge).unwrap().frame(None);
+            let (fw, k) = (found.img.width as usize, w / found.img.width as usize);
+            let it = brightest(&found.planes[0]);
+            assert!(found.planes[0][it] >= 0.25, "{}", found.planes[0][it]);
+            let off = |a: usize, b: usize| a.abs_diff(b);
+            assert!(off(it % fw, at % w / k) <= 1 && off(it / fw, at / w / k) <= 1, "{skew:?} {edge}: {:?}, {:?}", (it % fw, it / fw), (at % w, at / w));
+        }
+    }
+}
+
 #[test]
 fn a_preview_matches_the_full_render_reduced() {
     let d = tmp_dir("proxy");
@@ -1737,6 +1782,8 @@ fn positives_carry_the_roll_information() {
         assert!(has(&two, "La vache") && !has(&one, "La vache"), "{ext}");
     }
     assert!(has(&d.join("1.jpg"), "http://ns.adobe.com/xap/1.0/\0"));
+    // EXIF too, but in a DNG the camera, which would say how to develop it.
+    assert!(has(&d.join("1.jpg"), "Exif\0\0II*\0") && has(&d.join("1.jpg"), "Pen F\0") && has(&d.join("1.tiff"), "Pen F\0") && !has(&d.join("1.dng"), "Pen F\0"));
     // The TIFF positive still reads.
     assert_eq!(tiff::read(&d.join("2.tiff")).unwrap().width, w);
 }
@@ -2782,4 +2829,35 @@ fn the_command_shown_has_no_name() {
     let shown = |args: &[&str]| command_shown(args.iter().map(|s| s.to_string()), Some("/home/ada"));
     let typed = ["convert", "/home/ada/films/my roll/", "--exposure", "-0.5", "--output=/run/media/ada/out", "../ada/x", "tiff/01.tiff"];
     assert_eq!(shown(&typed), "plenka convert 'my roll' --exposure -0.5 --output=out '../(user)/x' tiff/01.tiff");
+}
+
+/// A rejected frame is not written, the others as if it were; all rejected,
+/// nothing is, and it is said.
+#[test]
+fn rejected_frames_are_left_out() {
+    use crate::progress::tests::Recorder;
+    let d = tmp_dir("rejected");
+    let (w, h) = (120, 80);
+    for (n, e) in [("r-01.tiff", 0.0), ("r-02.tiff", 0.4)] {
+        save(&image16(w, h, 3, |x, y, c| negative(x, y, c, w, e)), &d.join(n));
+    }
+    let convert = |out: &str| {
+        let rec = Recorder::default();
+        let job = ConvertFiles { inputs: vec![d.clone()], output: Some(d.join(out)), no_ice: true, film: None };
+        convert_files(job, &args(&[]), &Layer::default(), &Library::default(), &rec).map(|_| rec.lines.take().join("\n"))
+    };
+    std::fs::write(d.join("plenka.toml"), "[frames.2]\nreject = false\n").unwrap();
+    convert("all/").unwrap();
+    std::fs::write(d.join("plenka.toml"), "[frames.2]\nreject = true\n").unwrap();
+    assert!(convert("kept/").unwrap().contains("r-02.tiff: rejected, left out"));
+    let files = |out: &str| {
+        let mut f: Vec<_> = std::fs::read_dir(d.join(out)).unwrap().map(|e| e.unwrap().path()).collect();
+        f.sort();
+        f
+    };
+    let (all, kept) = (files("all"), files("kept"));
+    assert_eq!((all.len(), kept.len()), (2, 1));
+    assert!(std::fs::read(&all[0]).unwrap() == std::fs::read(&kept[0]).unwrap(), "the roll's analysis has both");
+    std::fs::write(d.join("plenka.toml"), "[frames.1]\nreject = true\n[frames.2]\nreject = true\n").unwrap();
+    assert!(convert("none/").unwrap_err().to_string().contains("every frame is rejected"));
 }

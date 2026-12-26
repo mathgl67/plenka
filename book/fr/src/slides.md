@@ -39,7 +39,9 @@ Elle agit sur les scans des Epson V700, V750, V800 et V850, que le fichier
 nomme ; sur les autres elle ne fait rien, et `convert` le dit. Elle a été
 mesurée avec des Velvia numérisées sur un V700, par rapport aux scans des
 mêmes diapositives par VueScan, et non avec une mire de couleurs : servez-vous
-de **Saturation** et de **Balance** si un autre film ne va pas.
+de **Saturation** et de **Balance** si un autre film ne va pas. La pipette près
+de **Balance** rend gris [ce qui doit
+l'être](color.md#quelque-chose-qui-devrait-être-gris).
 
 ## Des diapositives devenues rouges
 

@@ -287,10 +287,11 @@ fn more_keys_of_the_roll_screen() {
     assert_eq!(h.state().settings.frames[&1].get("contrast").and_then(|v| v.as_float()), Some(0.024));
     press(&mut h, egui::Modifiers::NONE, egui::Key::Backspace);
     settle(&mut h);
-    // I: the pipette for the black point, the white one, put down.
-    for end in [Some(0), Some(1), None, Some(0)] {
+    // I: the pipette for the black point, the white one, a gray, put down.
+    use crate::app::views::Aim;
+    for aim in [Some(Aim::Black), Some(Aim::White), Some(Aim::Gray), None, Some(Aim::Black)] {
         press(&mut h, egui::Modifiers::NONE, egui::Key::I);
-        assert_eq!(h.state().view.picking().map(|p| p.end), end);
+        assert_eq!(h.state().view.picking().map(|p| p.aim), aim);
     }
     press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
     // Enter ends the crop, then goes back.
@@ -473,6 +474,8 @@ fn an_error_in_words() {
     let said = crate::app::in_words;
     assert_eq!(said("export: a/b: No space left on device (os error 28)"), "export: a/b: the disk is full");
     assert_eq!(said("frame x: y"), "frame x: y");
+    let room = "scan: not enough room on the disk: about 2.3 GB needed, 1.0 GB free in a roll";
+    assert_eq!(said(room), room);
     let tmp = plenka_roll::testutil::tmp_dir("gui-in-words");
     for (name, bytes, why) in [("a.tiff", &b"JFIF, no scan at all"[..], "not a TIFF file plenka reads"), ("b.tiff", &b"II*\0\x40\0\0\0"[..], "the file is cut short")] {
         let p = tmp.join(name);

@@ -26,6 +26,14 @@ S'il reste quelque chose, ou si du détail est pris pour de la poussière :
 | du détail réparé à tort | augmentez **Seuil infrarouge** | |
 | aucune réparation | | `--no-ice` |
 
+### Voir ce qui est réparé
+
+**Poussières** (<kbd>D</kbd>), dans la vue agrandie, couvre en magenta tout ce que
+le nettoyage infrarouge répare, la fine marge autour de chaque défaut comprise.
+Changez **Seuil infrarouge** : les marques suivent, une fois la vue mesurée à
+nouveau. Un poil sans marque demande un seuil plus bas, des branches ou des
+lettres en magenta un seuil plus haut.
+
 Certains défauts restent : voir [ce que voit le nettoyage
 infrarouge](infrared.md), et [retouchez-les à la main](retouch.md).
 

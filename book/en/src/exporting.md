@@ -192,6 +192,13 @@ folder name stands in for it. The name can hold:
 | `{frame}` | the frame's number, two digits: `01`, `02`… |
 | `{roll}` | the roll's folder name |
 | `{scan}` | the scan's file name, without `.tiff` |
+| `{film}`, `{camera}` | from the [information](information.md) |
+| `{date}` | the frame's **Shot**, as it is written there |
+| `{recipe}` | the recipe's name |
+
+What the information does not say is left out, with what separates it:
+`{date}-{film}-{frame}` gives `2026-07-20-Portra 400-01`, or `Portra 400-01`
+without a date.
 
 `{frame}` (or `{scan}`) must be in it, so that each frame gets its own
 file. The section shows the first names, or why a name will not do. It is

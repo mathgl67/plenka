@@ -50,6 +50,8 @@ the settings in the side panel while it is in hand.
 | **Positive**, **Negative** (<kbd>N</kbd>) | the picture, or the scan with [the crop's place](crop.md#see-where-the-automatic-crop-fell) |
 | **Fit**, **100%** | the whole frame, or one pixel for one pixel |
 | **Filmstrip** (<kbd>F6</kbd>) | show or hide the roll's frames |
+| **Clipping** (<kbd>J</kbd>) | show [where the picture is clipped](#clipping-and-values) |
+| **Dust** (<kbd>D</kbd>) | show [what the infrared cleaning repairs](dust.md#see-what-is-repaired) |
 
 The [pipette](tone.md#black-and-white-points-the-pipette) also works here.
 
@@ -64,6 +66,19 @@ The [pipette](tone.md#black-and-white-points-the-pipette) also works here.
 | <kbd>+</kbd> <kbd>-</kbd> | zoom in, out |
 | <kbd>Left</kbd> <kbd>Right</kbd>, **‹** **›** | previous, next frame |
 | a click in the filmstrip | that frame |
+
+## Clipping and values
+
+**Clipping** (<kbd>J</kbd>), or a click on a bottom corner of the histogram,
+colors what is lost: in red where a channel is at its white, in blue where one
+is at its black. A saturated color can be clipped in one channel alone and still
+look right; large patches on a face or a sky do not. Compare's "before" is shown
+without these marks.
+
+With the pointer on the picture, the bottom left corner gives the values there,
+the mean over 0.3 mm of the film: the positive's, from 0 to 255, and the
+densities of the film. On a negative, those are above the film base, the same as
+in the [black and white points](tone.md#black-and-white-points-the-pipette).
 
 ## Compare
 

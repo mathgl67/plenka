@@ -26,7 +26,20 @@ verte, `--balance 0.1,0,-0.1` réchauffe.
 
 ## Quelque chose qui devrait être gris
 
-Si l'image contient un mur blanc ou une ombre profonde, prenez-la avec la
+Cliquez la pipette près de **Balance** (ou <kbd>I</kbd> : sur un négatif, la
+troisième, après le noir et le blanc ; sur une diapositive, la seule), puis ce
+qui doit être gris dans l'image : une route, une pierre, un nuage, une charte
+grise. La balance qui le rend gris est réglée, sa luminosité gardée, pour le
+rouleau entier ou pour la vue quand **Vue N** est choisi (ou que la vue a sa
+propre balance). Ni les ombres les plus profondes ni une couleur vive ne
+conviennent : elle le dit et ne change rien.
+
+Une chose grise peut être colorée par sa lumière : la neige à l'ombre est bleue,
+un mur le soir orangé. Rendue grise, elle perd cette lumière ; revenez un
+peu en arrière avec l'anneau.
+
+Sur un négatif qui contient un mur blanc ou une ombre profonde, prenez-les avec
+l'autre
 [pipette](tone.md#points-noir-et-blanc--la-pipette) : le point devient blanc
 ou noir, et neutre aussi.
 

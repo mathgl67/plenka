@@ -122,8 +122,9 @@ fn scan_number(path: &Path) -> Option<u32> {
 pub const NAME: &str = "{number}-{frame}";
 
 /// The fields of a name: the roll's number (roll.toml, else the folder's
-/// name), the frame's (two digits), the scans' folder, the scan's file.
-const NAME_FIELDS: &[&str] = &["number", "frame", "roll", "scan"];
+/// name), the frame's (two digits), the scans' folder, the scan's file; the
+/// roll file's film, the frame's camera and date, the recipe.
+const NAME_FIELDS: &[&str] = &["number", "frame", "roll", "scan", "film", "camera", "date", "recipe"];
 
 /// `--name`: a name for each positive, its fields known, each frame's apart
 /// ({frame} or {scan} in it), not a path.
@@ -165,6 +166,7 @@ pub fn folder_name(scan: &Path) -> String {
 }
 
 /// What the fields of a name stand for, for one frame.
+#[derive(Clone, Copy, Default)]
 pub struct NameFields<'a> {
     /// The roll's number, from roll.toml.
     pub number: Option<&'a str>,
@@ -173,24 +175,46 @@ pub struct NameFields<'a> {
     pub frame: u32,
     /// The scan's file name, without its extension.
     pub scan: &'a str,
+    /// The film and the frame's camera, from roll.toml.
+    pub film: Option<&'a str>,
+    pub camera: Option<&'a str>,
+    /// When it was shot, as roll.toml has it.
+    pub date: Option<&'a str>,
+    /// The recipe that writes it; none for `-o`.
+    pub recipe: Option<&'a str>,
 }
 
 /// The positive's name (without its extension) by `template` (checked by
-/// [`parse_name`]); what would not do in a file name (`/`, `:`…) is a `-`.
+/// [`parse_name`]); what would not do in a file name (`/`, `:`…) is a `-`. A
+/// field without a value goes with what separates it from the one before (from
+/// the next one, for the first), as in a signature.
 pub fn positive_name(template: &str, f: &NameFields) -> String {
     let clean = |v: &str| v.trim().chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '-' } else { c }).collect::<String>();
+    let given = |v: Option<&str>| v.map(clean).filter(|v| !v.is_empty());
     let mut out = String::new();
     let mut rest = template;
+    // Whether a field was written, and the text before the first one.
+    let mut some = false;
+    let mut first = true;
     while let Some(open) = rest.find('{') {
         let Some(close) = rest[open..].find('}').map(|c| c + open) else { break };
-        out.push_str(&rest[..open]);
-        out.push_str(&match &rest[open + 1..close] {
-            "number" => clean(f.number.filter(|n| !n.trim().is_empty()).unwrap_or(f.roll)),
-            "roll" => clean(f.roll),
-            "frame" => format!("{:02}", f.frame),
-            "scan" => f.scan.to_string(),
-            other => format!("{{{other}}}"),
-        });
+        let value = match &rest[open + 1..close] {
+            "number" => Some(given(f.number).unwrap_or_else(|| clean(f.roll))),
+            "roll" => Some(clean(f.roll)),
+            "frame" => Some(format!("{:02}", f.frame)),
+            "scan" => Some(f.scan.to_string()),
+            "film" => given(f.film),
+            "camera" => given(f.camera),
+            "date" => given(f.date),
+            "recipe" => given(f.recipe),
+            other => Some(format!("{{{other}}}")),
+        };
+        if first || (some && value.is_some()) {
+            out.push_str(&rest[..open]);
+        }
+        first = false;
+        some |= value.is_some();
+        out.push_str(&value.unwrap_or_default());
         rest = &rest[close + 1..];
     }
     out.push_str(rest);
@@ -295,14 +319,22 @@ mod tests {
 
     #[test]
     fn names_of_the_positives() {
-        let f = NameFields { number: Some("2026-06"), roll: "film", frame: 1, scan: "01" };
+        let f = NameFields { number: Some("2026-06"), roll: "film", frame: 1, scan: "01", ..Default::default() };
         assert_eq!(positive_name(NAME, &f), "2026-06-01");
         assert_eq!(positive_name("{roll}_{frame}-{scan}", &f), "film_01-01");
         // Without a number, the folder's; what a file name cannot hold.
         assert_eq!(positive_name(NAME, &NameFields { number: Some(" "), ..f }), "film-01");
         assert_eq!(positive_name("{number} {frame}", &NameFields { number: Some("12/06: x"), frame: 7, ..f }), "12-06- x 07");
+        // The roll file's, those not known gone with their separators.
+        let known = NameFields { film: Some("Portra 400"), camera: Some("Pen F/T"), date: Some("2026-07-20"), recipe: Some("web"), ..f };
+        let every = "{date}_{film}_{camera}-{frame} ({recipe})";
+        assert_eq!(positive_name(every, &known), "2026-07-20_Portra 400_Pen F-T-01 (web)");
+        assert_eq!(positive_name(every, &NameFields { film: None, ..known }), "2026-07-20_Pen F-T-01 (web)");
+        assert_eq!(positive_name(every, &NameFields { date: None, camera: Some(" "), ..known }), "Portra 400-01 (web)");
+        assert_eq!(positive_name("x-{film}-{frame}", &f), "x-01");
+        assert!(parse_name(every).is_ok());
         assert_eq!(parse_name("{number}-{frame}").as_deref(), Ok("{number}-{frame}"));
-        for (bad, why) in [("{number}", "its own name"), ("{date}-{frame}", "not a field"), ("{frame", "without its }"), ("frame}", "without its {"), ("a/{frame}", "not a path")] {
+        for (bad, why) in [("{number}", "its own name"), ("{lens}-{frame}", "not a field"), ("{frame", "without its }"), ("frame}", "without its {"), ("a/{frame}", "not a path")] {
             assert!(parse_name(bad).is_err_and(|e| e.contains(why)), "{bad}: {:?}", parse_name(bad));
         }
         assert!(read_as_scan(Path::new("r/2026-06-01.tiff")) && read_as_scan(Path::new("01.tif")));

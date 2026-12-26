@@ -33,6 +33,7 @@ touches à cette place, sans <kbd>Maj</kbd> en AZERTY aussi.
 | <kbd>Gauche</kbd> <kbd>Droite</kbd> <kbd>Début</kbd> <kbd>Fin</kbd> | vue précédente, suivante, première, dernière |
 | <kbd>R</kbd>, <kbd>Maj</kbd>+<kbd>R</kbd> | tourner les vues sélectionnées d'un quart de tour à droite, à gauche |
 | <kbd>H</kbd> | mettre en miroir les vues sélectionnées, ou l'annuler |
+| <kbd>X</kbd> | écarter les vues sélectionnées, ou les reprendre |
 | <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | copier les réglages propres de la vue, les coller sur les vues sélectionnées |
 | <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>R</kbd> | les vues sélectionnées reviennent aux réglages du rouleau |
 | <kbd>Suppr</kbd> | supprimer les vues sélectionnées : leurs scans à la corbeille, après confirmation |
@@ -59,7 +60,7 @@ touches à cette place, sans <kbd>Maj</kbd> en AZERTY aussi.
 | <kbd>Alt</kbd>+<kbd>Gauche</kbd>, <kbd>Alt</kbd>+<kbd>Droite</kbd> | le réglage actif précédent, suivant, dans l'ordre du panneau |
 | <kbd>Retour arrière</kbd> | le réglage actif à sa valeur par défaut (celui d'une vue : à celle du rouleau) |
 | <kbd>V</kbd> | les réglages du rouleau entier, ou ceux de la vue sélectionnée (la table lumineuse règle le rouleau, la vue en grand la vue) |
-| <kbd>I</kbd> | la pipette du point noir ; à nouveau : celle du point blanc (négatifs) |
+| <kbd>I</kbd> | la pipette : du point noir ; à nouveau : du point blanc, puis d'un gris (diapositives : le gris seul ; N&B : pas de gris) |
 
 ## La vue en grand
 
@@ -74,6 +75,8 @@ touches à cette place, sans <kbd>Maj</kbd> en AZERTY aussi.
 | <kbd>Z</kbd> | 100 %, ou l'image entière |
 | <kbd>F</kbd> | l'image entière |
 | <kbd>+</kbd> <kbd>-</kbd> | zoomer, dézoomer |
+| <kbd>J</kbd> | montrer ou masquer là où l'image est écrêtée |
+| <kbd>D</kbd> | montrer ou masquer ce que le nettoyage infrarouge répare |
 | <kbd>F6</kbd> | montrer ou masquer le bandeau de film |
 | <kbd>Entrée</kbd>, <kbd>Échap</kbd> | quitter l'outil en main ; puis revenir à la table lumineuse |
 

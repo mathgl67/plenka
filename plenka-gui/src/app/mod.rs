@@ -19,8 +19,10 @@
 
 mod crop;
 mod curve;
+mod defects;
 mod delete;
 mod export;
+mod gauges;
 mod histogram;
 mod history;
 mod information;
@@ -94,8 +96,11 @@ struct Frame {
     /// The histogram of its preview (the curve's editor draws its
     /// luminance).
     histogram: Option<histogram::Histogram>,
-    /// Its preview in gray (size, values): a signature's automatic color.
-    light: Option<([usize; 2], Vec<f32>)>,
+    /// Its preview's pixels: the values under the pointer, a signature's
+    /// automatic color.
+    image: Option<egui::ColorImage>,
+    /// Where the preview is clipped, once looked for (none: nowhere).
+    clips: Option<Option<egui::TextureHandle>>,
     /// Being measured again for a crop, its former measurements kept
     /// meanwhile.
     remeasuring: bool,
@@ -107,7 +112,7 @@ struct Frame {
 impl Frame {
     /// A scan of the roll, not measured yet.
     fn new(number: u32, path: PathBuf) -> Frame {
-        Frame { number, path, measured: None, proxy: None, texture: None, shown: 0, orient: work::Orient::default(), span: work::Span::default(), error: None, dirt: None, histogram: None, light: None, remeasuring: false, stopped: false }
+        Frame { number, path, measured: None, proxy: None, texture: None, shown: 0, orient: work::Orient::default(), span: work::Span::default(), error: None, dirt: None, histogram: None, image: None, clips: None, remeasuring: false, stopped: false }
     }
 }
 
@@ -449,12 +454,18 @@ impl App {
                 }
             }
         }
+        for (i, f) in frames.iter_mut().enumerate() {
+            if self.rejected(i) {
+                f.outputs.clear();
+            }
+        }
+        let written = frames.iter().filter(|f| !f.outputs.is_empty()).count();
         // Every frame measured for the settings as they are: not again.
         let current = self.work.remeasure.is_none() && self.measuring() == 0 && !self.frames.iter().any(|f| f.stopped);
         let measured: Option<Vec<Arc<Measured>>> = current.then(|| self.frames.iter().map(|f| f.measured.clone()).collect::<Option<Vec<_>>>()).flatten();
         let pass = if measured.is_some() { Pass::Render } else { Pass::Analysis };
         let scans = frames.iter().map(|f| f.input.clone()).collect();
-        self.export = Some(Export { cancel: cancel.clone(), scans, pass, at: 0, count: part.map_or(frames.len(), <[usize]>::len), done: None });
+        self.export = Some(Export { cancel: cancel.clone(), scans, pass, at: 0, count: if pass == Pass::Render || part.is_some() { written } else { frames.len() }, done: None });
         work::export(frames, measured, roll, clear, dir, self.to_app(ctx, cancel));
     }
 
@@ -1104,6 +1115,9 @@ fn in_words(line: &str) -> String {
         if let Some(why) = line.strip_prefix(what) {
             return format!("{said}: {}", in_words(why));
         }
+    }
+    if let Some((need, free, folder)) = line.strip_prefix("not enough room on the disk: about ").and_then(|l| l.split_once(" needed, ")).and_then(|(need, l)| l.split_once(" free in ").map(|(free, folder)| (need, free, folder))) {
+        return tr!("not enough room on the disk: about {} needed, {} free in {}", need, free, folder);
     }
     let causes = [
         ("not a little-endian TIFF", tr!("not a TIFF file plenka reads")),

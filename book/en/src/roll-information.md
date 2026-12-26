@@ -56,3 +56,9 @@ contact sheet:
 - shooting date, when `shot` is a single date.
 
 The film, filters and development go in plenka's own XMP namespace.
+
+What a camera would write goes in as EXIF too, for the viewers and phone
+galleries that read nothing else: camera, lens, aperture, shutter speed, ISO,
+author, description, and the date when `shot` is a whole day (EXIF then
+shows it at midnight). In a DNG the camera is in the XMP alone: raw converters
+choose their color profile by the EXIF one.

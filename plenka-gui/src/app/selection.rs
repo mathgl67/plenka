@@ -14,7 +14,7 @@ use crate::i18n::tr;
 use crate::keymap::{hint, Act};
 use crate::work::Which;
 use eframe::egui;
-use plenka_roll::settings_file::PERSPECTIVE_LINES;
+use plenka_roll::settings_file::{PERSPECTIVE_LINES, REJECT};
 use std::collections::BTreeSet;
 
 /// A frame's own settings that a change never gives to the others selected:
@@ -57,6 +57,7 @@ pub(super) enum Marked {
     Own,
     Dusty,
     Soft,
+    Rejected,
 }
 
 /// The active frame of the selection `of`: `now` if it is in it, else the
@@ -169,6 +170,35 @@ impl App {
         self.select_these(these);
     }
 
+    /// Whether frame `i` is rejected: dimmed, and never exported.
+    pub(super) fn rejected(&self, i: usize) -> bool {
+        self.settings.frames.get(&self.frames[i].number).and_then(|t| t.get(REJECT)).and_then(toml::Value::as_bool).unwrap_or(false)
+    }
+
+    /// Those of `of` an export writes.
+    pub(super) fn not_rejected(&self, of: impl IntoIterator<Item = usize>) -> Vec<usize> {
+        of.into_iter().filter(|&i| !self.rejected(i)).collect()
+    }
+
+    /// Frames `of` rejected, or all taken back if they all were. No picture
+    /// changes: nothing is rendered again.
+    pub(super) fn reject_frames(&mut self, of: &[usize]) {
+        if of.is_empty() {
+            return;
+        }
+        let back = self.not_rejected(of.iter().copied()).is_empty();
+        for &i in of {
+            self.set(Some(self.frames[i].number), REJECT, (!back).then_some(toml::Value::Boolean(true)));
+        }
+        self.resolve();
+        self.say(match (of, back) {
+            (&[i], false) => tr!("frame {} rejected: left out of the export", self.frames[i].number),
+            (&[i], true) => tr!("frame {} no longer rejected", self.frames[i].number),
+            (_, false) => tr!("{} frames rejected: left out of the export", of.len()),
+            (_, true) => tr!("{} frames no longer rejected", of.len()),
+        });
+    }
+
     /// The frames `marked` so on the light table; none: told, the selection
     /// left.
     pub(super) fn select_marked(&mut self, marked: Marked) {
@@ -177,6 +207,7 @@ impl App {
             .filter(|&i| match marked {
                 Marked::Own => !self.set_apart(i).is_empty(),
                 Marked::Dusty => self.dusty(i).is_some(),
+                Marked::Rejected => self.rejected(i),
                 Marked::Soft => self.focus_of(i, median).is_some_and(|f| f.1 < super::SOFT),
             })
             .collect();
@@ -235,7 +266,7 @@ impl App {
                     self.invert_selection();
                 }
                 ui.separator();
-                for (marked, text) in [(Marked::Own, tr!("Frames set apart")), (Marked::Dusty, tr!("Dusty frames")), (Marked::Soft, tr!("Soft frames"))] {
+                for (marked, text) in [(Marked::Own, tr!("Frames set apart")), (Marked::Dusty, tr!("Dusty frames")), (Marked::Soft, tr!("Soft frames")), (Marked::Rejected, tr!("Rejected frames"))] {
                     if ui.button(text).clicked() {
                         self.select_marked(marked);
                     }

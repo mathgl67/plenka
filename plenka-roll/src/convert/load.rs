@@ -325,6 +325,34 @@ impl Proxy {
         Proxy { planes, width: nw, height: nh, full: (w, h), resolution: frame.img.resolution, cleaned: frame.cleaned, skew: frame.skew, colors: frame.colors }
     }
 
+    /// What the infrared pass of this frame found (`m`'s mask), straightened
+    /// as the frame is and as large as `long_edge` lets it: one plane, 1 at a
+    /// defect and 0 where clean, a pixel being a defect as soon as one it is
+    /// made of is. Its [`Proxy::frame_turned`] lies on the frame's. `None`:
+    /// no infrared pass.
+    pub fn defects(&self, m: &Measured, long_edge: usize) -> Option<Proxy> {
+        let (w, h) = self.full;
+        let mask = m.mask.as_ref().filter(|m| m.len() == w * h && w * h > 0)?;
+        let _t = perf::stage("defects", w * h);
+        let (nw, nh) = plenka_filmscan::resize::fit(w, h, long_edge);
+        // The scan's pixels each one covers.
+        let of = |i: usize, n: usize, full: usize| i * full / n..((i + 1) * full / n).max(i * full / n + 1);
+        let mut plane = vec![0.0f32; nw * nh];
+        plane.par_chunks_mut(nw).enumerate().for_each(|(y, row)| {
+            for line in of(y, nh, h).map(|y| &mask[y * w..(y + 1) * w]) {
+                for (x, v) in row.iter_mut().enumerate() {
+                    if line[of(x, nw, w)].iter().any(|&m| m != 0) {
+                        *v = 1.0;
+                    }
+                }
+            }
+        });
+        if let Some(skew) = self.skew {
+            plane = plenka_filmscan::deskew::straighten(&plane, nw, nh, skew);
+        }
+        Some(Proxy { planes: vec![plane], width: nw, height: nh, colors: None, ..*self })
+    }
+
     /// A copy reduced to a long edge of `long_edge` pixels (from this
     /// one's; itself if it is no larger).
     pub fn reduced(&self, long_edge: usize) -> Proxy {
@@ -420,6 +448,18 @@ impl Proxy {
         let ((x0, x1), (y0, y1)) = (span(cx, self.width), span(cy, self.height));
         let n = ((x1 - x0) * (y1 - y0)) as f64;
         self.planes.iter().map(|p| ((y0..y1).flat_map(|y| p[y * self.width + x0..y * self.width + x1].iter()).map(|&v| v as f64).sum::<f64>() / n) as f32).collect()
+    }
+
+    /// The scene-linear color of transmissions `t` ([`Proxy::sample`]) as a
+    /// render of `a` on the analysis `an` has it before exposure and
+    /// balance, a slide's through its scanner's colors. `None`: B&W.
+    pub fn scene_of(&self, t: &[f32], an: &plenka_filmscan::negative::Analysis, a: &ConvertArgs) -> Option<[f32; 3]> {
+        let t: [f32; 3] = t.try_into().ok()?;
+        let black = a.black.unwrap_or([0.0; 3]);
+        let s: [f32; 3] = std::array::from_fn(|c| an.scene_of(c, t[c], black[c]));
+        let Some(m) = self.colors.filter(|_| a.film == RollFilm::Slide && a.slide_color > 0.0) else { return Some(s) };
+        let m = plenka_filmscan::color::partial(&m, a.slide_color, [1.0; 3]);
+        Some(m.map(|row| row.iter().zip(s).map(|(m, s)| m * s).sum()))
     }
 
     /// The reduced frame, straightened and uncropped.

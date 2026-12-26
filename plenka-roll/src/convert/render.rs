@@ -453,7 +453,7 @@ impl<'a> Steps<'a> {
             // In the analysis, which is in a key.
             base: _, film_gamma: _, black_clip: _, white_clip: _, black_point: _, white_point: _, exposure: _, neutral_mids: _, restore: _, adapt: _, per_frame: _,
             // In the frame loaded: its source, and its size.
-            crop: _, picture: _, ratio: _, angle: _, perspective: _, stretch: _, deskew: _, frame_size: _, ice_width: _, ice_threshold: _, retouch: _,
+            crop: _, picture: _, ratio: _, angle: _, perspective: _, stretch: _, deskew: _, frame_size: _, reject: _, ice_width: _, ice_threshold: _, retouch: _,
             // After the last step kept.
             sharpen: _, sharpen_radius: _, sharpen_threshold: _, mirror: _, rotate: _,
             // Of the files, not of the picture.
@@ -895,7 +895,7 @@ fn finished<'a>(o: &Output, full: &'a [Vec<f32>], (w, h): (usize, usize), space:
 #[allow(clippy::too_many_arguments)]
 pub fn write_outputs(p: &Rendered, outputs: &[&Output], signing: &Signing, roll: &crate::roll::Roll, (number, input): (u32, &std::path::Path), index: usize, start: Instant, r: &dyn Report) -> Result<()> {
     let (ow, oh, space) = (p.width, p.height, p.space);
-    let xmp = crate::xmp::packet(roll, number);
+    let info = crate::exif::info(roll, number);
     let value = crate::signatures::values(roll, number, &crate::files::folder_name(input));
     // A reduced size keeps the print size: the resolution scales with it.
     let dpi_at = |nw: usize| ((p.dpi as f64 * nw as f64 / ow as f64).round() as u32).max(1);
@@ -906,7 +906,7 @@ pub fn write_outputs(p: &Rendered, outputs: &[&Output], signing: &Signing, roll:
         }
         let (pw, ph) = match (o.format, &p.linear, &p.planes) {
             (OutFormat::Dng, Some(lin), _) => {
-                write_linear_dng(Planes { data: lin, width: ow, height: oh, dpi: p.dpi }, p.exposure, xmp.as_deref(), o.compression, &o.path)?;
+                write_linear_dng(Planes { data: lin, width: ow, height: oh, dpi: p.dpi }, p.exposure, info.as_ref(), o.compression, &o.path)?;
                 (ow, oh)
             }
             (_, _, Some(full)) if o.format != OutFormat::Dng => {
@@ -914,7 +914,7 @@ pub fn write_outputs(p: &Rendered, outputs: &[&Output], signing: &Signing, roll:
                 // The print's resolution is the picture's, its border around.
                 let (pw, ph, dpi) = (done.width, done.height, dpi_at(done.picture));
                 let e = Encoding { format: o.format, depth: o.bits, quality: o.quality, space, compression: o.compression };
-                write_planes(Planes { data: &done.planes, width: pw, height: ph, dpi }, e, xmp.as_deref(), &o.path)?;
+                write_planes(Planes { data: &done.planes, width: pw, height: ph, dpi }, e, info.as_ref(), &o.path)?;
                 (pw, ph)
             }
             _ => bail!("{}: not rendered for this output", o.path.display()),

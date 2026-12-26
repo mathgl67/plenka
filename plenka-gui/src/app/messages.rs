@@ -265,6 +265,11 @@ impl App {
             let Some((k, at, image)) = u.tiles.pop_front() else { break };
             sent += image.width() * image.height() * 4;
             let name = format!("detail-{k}-{}-{}", at.min.x, at.min.y);
+            if let Some(clips) = &mut u.view.clips
+                && let Some(marks) = super::gauges::clips(&image)
+            {
+                clips[k].push((at, ctx.load_texture(format!("clips-{name}"), marks, options)));
+            }
             u.view.levels[k].push((at, ctx.load_texture(name, image, options)));
         }
         if u.tiles.is_empty() {
@@ -319,12 +324,13 @@ impl App {
                     self.cover_seen(index, generation, &image);
                     if let Some(f) = self.frames.get_mut(index).filter(|f| generation >= f.shown) {
                         f.histogram = Some(super::histogram::Histogram::of(&image));
-                        f.light = Some((image.resolution(), image.pixels().iter().map(|p| (0.2126 * p.r() as f32 + 0.7152 * p.g() as f32 + 0.0722 * p.b() as f32) / 255.0).collect()));
-                        f.texture = Some(ctx.load_texture(format!("frame-{index}"), image, egui::TextureOptions::LINEAR));
+                        f.texture = Some(ctx.load_texture(format!("frame-{index}"), image.clone(), egui::TextureOptions::LINEAR));
+                        (f.image, f.clips) = (Some(image), None);
                         (f.shown, f.orient, f.span) = (generation, orient, span);
                     }
                 }
                 Msg::Detail { index, generation, edge, whole, result } => self.detail_rendered(index, generation, edge, whole, result),
+                Msg::Defects { key, result } => self.defects_drawn(ctx, key, result),
                 Msg::RingTile { key, slot, result } => self.ring_tile(ctx, key, slot, result),
                 Msg::ExportFrame { pass, index, count } => {
                     if let Some(e) = &mut self.export {
@@ -389,12 +395,12 @@ impl App {
                 // Tiles of the full size: added to those there, drawn over
                 // what was shown before them.
                 let key = (index, generation, edge, whole);
-                let base = self.view.detail.clone().filter(|v| (v.index, v.generation, v.edge, v.whole) == key && v.have.is_some());
+                let base = self.view.detail.clone().filter(|v| (v.index, v.generation, v.edge, v.whole) == key && v.have.is_some() && (v.clips.is_some() || !self.view.clipping));
                 let mut view = match base {
                     Some(v) => v,
                     None => {
                         let under = self.on_screen(index).map(|mut v| v.under.take().map_or(v, |u| *u)).filter(|v| v.have.is_none());
-                        DetailView { index, generation, edge, whole, span: d.span, width: d.width, height: d.height, orient: d.orient, levels: vec![Vec::new()], have: Some(Vec::new()), under: under.map(Box::new) }
+                        DetailView { index, generation, edge, whole, span: d.span, width: d.width, height: d.height, orient: d.orient, levels: vec![Vec::new()], clips: self.view.clipping.then(|| vec![Vec::new()]), have: Some(Vec::new()), under: under.map(Box::new) }
                     }
                 };
                 let tiles: std::collections::VecDeque<_> = d.levels.into_iter().next().unwrap_or_default().into_iter().map(|([x, y], image)| {
@@ -419,7 +425,7 @@ impl App {
                         })
                     })
                     .collect();
-                let view = DetailView { index, generation, edge, whole, span: d.span, width: d.width, height: d.height, orient: d.orient, levels: vec![Vec::new(); n], have: None, under: None };
+                let view = DetailView { index, generation, edge, whole, span: d.span, width: d.width, height: d.height, orient: d.orient, levels: vec![Vec::new(); n], clips: self.view.clipping.then(|| vec![Vec::new(); n]), have: None, under: None };
                 self.view.uploading = Some(Uploading { view, tiles });
             }
             Err(e) => {

@@ -22,6 +22,11 @@ visibles sont rendues en premier.
   réglages propres et leurs informations sont retirés (l'[historique](history.md#les-versions-précédentes)
   du rouleau les garde). Les positifs déjà exportés restent. Pas pendant
   une mesure, un export ou un scan.
+- <kbd>X</kbd> (ou **Écarter**, clic droit) **écarte** les vues sélectionnées :
+  une vide, une ratée, la moins bonne de deux. Elles restent dans le rouleau,
+  assombries, mais aucun export ne les écrit et la planche contact ne les
+  montre pas ; <kbd>X</kbd> à nouveau les reprend. Elles comptent toujours dans
+  l'analyse du rouleau : écarter une vue ne change pas les autres.
 - <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+molette, ou **Taille** dans la
   barre du haut, agrandit ou réduit les vues ; les rangées
   remplissent toujours la largeur.
@@ -47,7 +52,7 @@ visibles sont rendues en premier.
 | une vue de plus, ou de moins | <kbd>Ctrl</kbd>+clic |
 | toutes celles jusqu'à une vue | <kbd>Maj</kbd>+clic, ou <kbd>Maj</kbd> avec les flèches, <kbd>Début</kbd> ou <kbd>Fin</kbd> |
 | toutes les vues | **Tout sélectionner**, ou <kbd>Ctrl</kbd>+<kbd>A</kbd> |
-| les autres, ou celles réglées à part, poussiéreuses, floues | le menu **Sélectionner par…** |
+| les autres, ou celles réglées à part, poussiéreuses, floues, écartées | le menu **Sélectionner par…** |
 | de nouveau une seule | cliquez-la, ou <kbd>Échap</kbd> |
 
 Le bandeau de film sous la [vue en grand](frame-view.md) sélectionne de la

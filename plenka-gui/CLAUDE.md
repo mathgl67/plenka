@@ -69,7 +69,7 @@ repository's `CLAUDE.md`.
   with it: `selection()`; clicks as `Click`, the bar over the light table;
   `spread` gives the others what changed in the active frame's own
   settings, but `picture` and `angle`; a new action on a frame takes
-  `selection()`), `delete.rs` (frames deleted after a `Modal`: `files::frame_files` sent
+  `selection()`; `reject_frames`, X: the frame's `reject`, no render), `delete.rs` (frames deleted after a `Modal`: `files::frame_files` sent
   to the system's trash by the `trash` crate, plain removal under
   `cfg(test)`; its `[frames.N]` dropped from both files
   (`RollFile::remove_frame`), a snapshot first; refused while
@@ -97,7 +97,15 @@ repository's `CLAUDE.md`.
   emptied, no contact sheet), `histogram.rs`
   (`Histogram` of a frame's preview, RGB and luminance, clipping; at the
   top of the side panel, the roll's mean when no frame is selected, F8
-  hides it), `library.rs` (what the recipes', signatures' and borders' windows
+  hides it; a click on its corners is J's), `gauges.rs` (over the frame view:
+  `clips`, the marks of what is clipped (J, `FrameView::clipping`), made of a
+  render's tiles as they are uploaded (`DetailView::clips`, a render without them
+  asked again) and of the preview (`Frame::clips`); `readout`, the values under
+  the pointer, on `Frame::image`; `densities_at`, the pipette's too),
+  `defects.rs` (D: what the infrared cleaning found, drawn once by
+  `work::defects` through `Proxy::defects`, a proxy of the mask, whatever the
+  zoom, its levels halved without losing a speck),
+  `library.rs` (what the recipes', signatures' and borders' windows
   share: `Window<T: Thing>` (open, shown, the name typed, the one removed;
   `list`, `drawn`, `put_back`, `changed`), `Frame`, a modal of a fixed size, `card`, `columns`, `typed`: a name
   taken once its field is left, dropped with a thing removed; `Gone`: the last one removed, put back while the window is open), `recipes.rs` (the recipes' window: added, duplicated, removed,
@@ -148,11 +156,13 @@ repository's `CLAUDE.md`.
   menued as the light table's (`App::tile`, `frame_action`); the scan view draws
   `Proxy::whole` with `Proxy::picture`, the outline edited into the
   frame's `picture` (`--picture`, mm; `crop_loaded` cuts to it first).
+  The pipette's `Aim` (black, white, gray; `App::aims`: the film's): gray sets
+  `balance` (`gray_at`: `Proxy::scene_of`, `negative::gray_balance`).
   Black and white points (`Kind::Point`: auto, unticked keeps the
   analysis' ends, densities, **Pick**): the pipette (`views::Pick`,
   `start_pick`, `pick_at`) opens the frame view, a click turned back through
   the `Orient` reads `Proxy::sample` (0.3 mm) on the frame's proxy, made
-  densities by `density_of`; a slider (their mean) moves every channel
+  densities by `density_of` (`densities_at`); a slider (their mean) moves every channel
   alike (`shifted`), also by the wheel and the keys (`step_setting`).
   The curve (`Kind::Curve`, `app/curve.rs`): points added, dragged,
   removed on a graph over the frame's preview histogram

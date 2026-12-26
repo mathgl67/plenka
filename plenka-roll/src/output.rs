@@ -4,6 +4,7 @@
 //! Writing images: linear TIFF scans, positives (TIFF, JPEG, DNG),
 //! annotated previews.
 
+use crate::exif::Info;
 use crate::atomic::{self, Durable};
 use crate::settings::*;
 use crate::imageops::*;
@@ -56,9 +57,9 @@ pub fn write_gray(g: &plenka_filmscan::frames::Gray, depth: u8, path: &std::path
     write_plane(g.width, g.height, &g.data, (depth, tiff::Compression::default()), g.dpi as u32, None, path)
 }
 
-/// `store`: bits per sample and compression; `xmp`: an XMP packet to embed
-/// (see [`crate::xmp`]).
-pub fn write_plane(w: usize, h: usize, data: &[f32], store: (u8, tiff::Compression), dpi: u32, xmp: Option<&[u8]>, path: &std::path::Path) -> Result<()> {
+/// `store`: bits per sample and compression; `info`: what is known about
+/// the picture, to embed (see [`crate::exif`]).
+pub fn write_plane(w: usize, h: usize, data: &[f32], store: (u8, tiff::Compression), dpi: u32, info: Option<&Info>, path: &std::path::Path) -> Result<()> {
     let (depth, compression) = store;
     let mut bytes = vec![0u8; data.len() * if depth == 8 { 1 } else { 2 }];
     let color = if depth == 8 {
@@ -75,14 +76,14 @@ pub fn write_plane(w: usize, h: usize, data: &[f32], store: (u8, tiff::Compressi
         ColorFormat::Gray16
     };
     let out = plenka_drivers::esci::job::Image { width: w as u32, height: h as u32, color, resolution: dpi, data: bytes };
-    write_positive(&out, plenka_filmscan::color::Space::Srgb, xmp, compression, path)
+    write_positive(&out, plenka_filmscan::color::Space::Srgb, info, compression, path)
 }
 
 /// Write a positive encoded in `space` (gray: the sRGB curve) with its ICC
-/// profile and its XMP packet if any.
-pub fn write_positive(img: &plenka_drivers::esci::job::Image, space: plenka_filmscan::color::Space, xmp: Option<&[u8]>, c: tiff::Compression, path: &std::path::Path) -> Result<()> {
+/// profile and what is known about it if anything.
+pub fn write_positive(img: &plenka_drivers::esci::job::Image, space: plenka_filmscan::color::Space, info: Option<&Info>, c: tiff::Compression, path: &std::path::Path) -> Result<()> {
     let icc = if img.color.samples_per_pixel() == 1 { icc::gray_srgb() } else { icc::rgb(space) };
-    atomic::write_with(path, Durable::Later, |file| Ok(tiff::write_with_extras(file, img, Some(&icc), xmp, c)?))
+    atomic::write_with(path, Durable::Later, |file| Ok(tiff::write_with_extras(file, img, Some(&icc), info, c)?))
 }
 
 /// Write a raw scan with its [`tiff::ScanMeta`].
@@ -156,7 +157,7 @@ pub struct Encoding {
 /// Write rendered (encoded in `e.space`, 0..1; gray: the sRGB curve)
 /// planes as a TIFF of `e.depth` bits or a JPEG, with the matching ICC
 /// profile.
-pub fn write_planes(p: Planes<'_>, e: Encoding, xmp: Option<&[u8]>, path: &Path) -> Result<()> {
+pub fn write_planes(p: Planes<'_>, e: Encoding, info: Option<&Info>, path: &Path) -> Result<()> {
     let Planes { data: planes, width: w, height: h, dpi } = p;
     let Encoding { format, depth, quality, space, compression } = e;
     let n = w * h;
@@ -169,10 +170,14 @@ pub fn write_planes(p: Planes<'_>, e: Encoding, xmp: Option<&[u8]>, path: &Path)
         return atomic::write_with(path, Durable::Later, |file| {
             let mut enc = jpeg_encoder::Encoder::new(file, quality);
             enc.set_density(jpeg_encoder::PixelDensity::dpi(dpi.min(65535) as u16));
+            // First: some readers look no further.
+            if let Some(e) = info.and_then(|i| i.exif.segment(dpi)) {
+                enc.add_app_segment(1, e).map_err(|e| anyhow::anyhow!("EXIF: {e}"))?;
+            }
             enc.add_icc_profile(&if ch == 1 { icc::gray_srgb() } else { icc::rgb(space) }).map_err(|e| anyhow::anyhow!("{e}"))?;
-            if let Some(x) = xmp {
+            if let Some(Info { xmp: x, .. }) = info {
                 // XMP in JPEG: APP1 with Adobe's namespace as header.
-                let segment = [&b"http://ns.adobe.com/xap/1.0/\0"[..], x].concat();
+                let segment = [&b"http://ns.adobe.com/xap/1.0/\0"[..], &x[..]].concat();
                 enc.add_app_segment(1, segment).map_err(|e| anyhow::anyhow!("XMP: {e}"))?;
             }
             let color = if ch == 1 { jpeg_encoder::ColorType::Luma } else { jpeg_encoder::ColorType::Rgb };
@@ -180,22 +185,22 @@ pub fn write_planes(p: Planes<'_>, e: Encoding, xmp: Option<&[u8]>, path: &Path)
         });
     }
     if planes.len() == 1 {
-        return write_plane(w, h, &planes[0], (depth, compression), dpi, xmp, path);
+        return write_plane(w, h, &planes[0], (depth, compression), dpi, info, path);
     }
     let (color, bytes) = if depth == 8 { (ColorFormat::Rgb24, samples8(planes, n)?) } else { (ColorFormat::Rgb48, samples16(planes, n)?) };
     let img = plenka_drivers::esci::job::Image { width: w as u32, height: h as u32, color, resolution: dpi, data: bytes };
-    write_positive(&img, space, xmp, compression, path)
+    write_positive(&img, space, info, compression, path)
 }
 
 /// Write scene-linear planes (1 = white point) as a 16-bit linear DNG with
 /// one stop of headroom above white; `exposure` (stops) goes in
 /// BaselineExposure; compressed (lossless JPEG) unless `c` says none.
-pub fn write_linear_dng(p: Planes<'_>, exposure: f32, xmp: Option<&[u8]>, c: tiff::Compression, path: &Path) -> Result<()> {
+pub fn write_linear_dng(p: Planes<'_>, exposure: f32, info: Option<&Info>, c: tiff::Compression, path: &Path) -> Result<()> {
     let Planes { data: planes, width: w, height: h, dpi } = p;
     // One stop of headroom: 2 is full scale.
     let data: Vec<u16> = interleave(planes, w * h, |o, v| fill_u16(o, v, 0.5), 1, |o, v: u16| o[0] = v)?;
     let dng = tiff::Dng { width: w as u32, height: h as u32, channels: planes.len() as u32, data: &data, dpi };
-    atomic::write_with(path, Durable::Later, |file| Ok(tiff::write_dng(file, &dng, exposure + 1.0, xmp, c)?))
+    atomic::write_with(path, Durable::Later, |file| Ok(tiff::write_dng(file, &dng, exposure + 1.0, info, c)?))
 }
 
 #[cfg(test)]

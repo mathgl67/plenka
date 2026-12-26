@@ -54,6 +54,8 @@ traits) prend la place des réglages dans le panneau tant qu'il est en main.
 | **Positif**, **Négatif** (<kbd>N</kbd>) | l'image, ou le scan avec [la place du recadrage](crop.md#voir-où-est-tombé-le-recadrage-automatique) |
 | **Ajuster**, **100%** | la vue entière, ou un pixel pour un pixel |
 | **Bandeau de film** (<kbd>F6</kbd>) | montrer ou masquer les vues du rouleau |
+| **Écrêtage** (<kbd>J</kbd>) | montrer [là où l'image est écrêtée](#écrêtage-et-valeurs) |
+| **Poussières** (<kbd>D</kbd>) | montrer [ce que le nettoyage infrarouge répare](dust.md#voir-ce-qui-est-réparé) |
 
 La [pipette](tone.md#points-noir-et-blanc--la-pipette) s'utilise ici aussi.
 
@@ -68,6 +70,19 @@ La [pipette](tone.md#points-noir-et-blanc--la-pipette) s'utilise ici aussi.
 | <kbd>+</kbd> <kbd>-</kbd> | zoomer, dézoomer |
 | <kbd>Gauche</kbd> <kbd>Droite</kbd>, **‹** **›** | vue précédente, suivante |
 | un clic dans le bandeau de film | cette vue |
+
+## Écrêtage et valeurs
+
+**Écrêtage** (<kbd>J</kbd>), ou un clic sur un coin du bas de l'histogramme,
+colore ce qui est perdu : en rouge là où un canal est à son blanc, en bleu là où
+un canal est à son noir. Une couleur saturée peut être écrêtée dans un seul canal
+et rester juste à l'œil ; de grandes plages sur un visage ou un ciel, non.
+L'« avant » de Comparer est montré sans ces marques.
+
+Le pointeur sur l'image, le coin en bas à gauche donne les valeurs à cet endroit,
+en moyenne sur 0,3 mm de film : celles du positif, de 0 à 255, et les densités du
+film. Sur un négatif, elles sont comptées au-dessus du support, comme dans les
+[points noir et blanc](tone.md#points-noir-et-blanc--la-pipette).
 
 ## Comparer
 

@@ -57,6 +57,10 @@ frame appears as soon as it is scanned, its preview converted while the
 scan goes on. The top bar shows the progress and **Stop scan**. Stopped,
 the frames scanned stay, and **Scan** goes on with the rest.
 
+While the scanner works, the computer does not go to sleep by itself (the
+screen may go dark, and closing a laptop's lid still puts it to sleep). A batch
+that would not fit on the disk is refused before it starts.
+
 The next batch needs only the keyboard: <kbd>Ctrl</kbd>+<kbd>P</kbd> shows
 this screen from the roll, pressed again it previews the holder;
 <kbd>Ctrl</kbd>+<kbd>Enter</kbd> scans them.

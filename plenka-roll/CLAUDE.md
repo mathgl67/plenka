@@ -23,6 +23,9 @@ a library (the GUI is to use it too).
   list goes to the report (`frame_lines`). **`device.rs`:** opening the
   scanner; `scanner_lines` and `info` return text, notes go to the
   report: nothing in `plenka-roll` prints.
+- **`awake.rs`:** no sleep while a scanner works: `awake::keep()`, a guard
+  held by `preview`, `scan_batch`, `scan`, `scan_ice` (nothing in the tests).
+  **`room.rs`:** the disk's room (`fs4`) checked before a scan starts.
 - **`v600.rs`:** the V600 as a `Scanner` for any resolution up to 6400
   dpi (scanned at 400, 1600, 3200 or 6400, reduced; infrared at 3200), its firmware kept in the user's
   configuration folder and sent when missing, refusals before anything
@@ -153,6 +156,9 @@ a library (the GUI is to use it too).
   roll's `.plenka/history/<time>[ name]/` (`snapshot`, `list`, `load`):
   automatic ones (not taken when unchanged, the newest `KEEP` kept) and
   named ones (never pruned).
+- **`exif.rs`:** `Info`, what a positive says of itself: the XMP packet and
+  `Exif` (`tags` in TIFF and DNG, a directory of their own, `Val::Ifd`;
+  `segment`, APP1 in JPEG); a DNG's Model stays plenka's.
 - **`xmp.rs`:** the XMP packet of each positive from `roll.toml` (tag 700
   in TIFF and DNG, APP1 in JPEG); standard properties, plus film and
   development in plenka's namespace.
@@ -163,7 +169,9 @@ a library (the GUI is to use it too).
   (`PER_FRAME` keys only), resolved into `RollFrame::args`. Two keys (with `film`) are
   not a `ConvertArgs` flag: `frame-size` (`FRAME_SIZE`, the roll's,
   into `ConvertArgs::frame_size`), as `scan-frames` takes `--frame-size`
-  with the detection's. `save` writes over the file there (`to_toml_over`): its
+  with the detection's; a frame's `reject` (`REJECT`, into `ConvertArgs::reject`):
+  its outputs are dropped (`leave_out_rejected`; the GUI's `start_export`), it is
+  still analysed. `save` writes over the file there (`to_toml_over`): its
   comments and its order kept.
 - **`support.rs`:** the report for support (the GUI's "?" menu,
   `app/support.rs`): version, system, what the scanner says, the latest

@@ -65,7 +65,7 @@ impl App {
         let roll = self.info.file.roll().unwrap_or_default();
         let named = self.resolved.as_ref().ok().and_then(|a| a.roll.name.clone());
         let template = r.file_name.clone().or(named).unwrap_or_else(|| plenka_roll::files::NAME.into());
-        let files = plenka_roll::convert::positive_paths(&scans, &dir.join(&r.folder), &template, r.format.ext(), &roll).map_err(|e| format!("{e:#}"))?;
+        let files = plenka_roll::convert::positive_paths(&scans, &dir.join(&r.folder), &template, (r.format.ext(), Some(&r.name)), &roll).map_err(|e| format!("{e:#}"))?;
         let file = &files[self.selected.filter(|&i| i < files.len()).unwrap_or(0)];
         Ok(file.strip_prefix(dir).unwrap_or(file).display().to_string())
     }

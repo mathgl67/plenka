@@ -85,7 +85,7 @@ fn points_by_hand_picked_and_a_curve_drawn() {
     // Pick (the black point's): the frame view, waiting for a click.
     h.get_all_by_label("Pick").next().unwrap().click();
     h.run_steps(2);
-    assert!(h.state().view.open && h.state().view.picking() == Some(crate::app::views::Pick { end: 0, frame: None }));
+    assert!(h.state().view.open && h.state().view.picking() == Some(crate::app::views::Pick { aim: crate::app::views::Aim::Black, frame: None }));
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     assert!(h.state().view.open && h.state().view.picking().is_none());
@@ -93,7 +93,7 @@ fn points_by_hand_picked_and_a_curve_drawn() {
     // Picked on frame 2, for it: the densities where it was clicked, the
     // scene brighter (thinner) to the left.
     let n = h.state().frames[1].number;
-    let pick = crate::app::views::Pick { end: 0, frame: Some(n) };
+    let pick = crate::app::views::Pick { aim: crate::app::views::Aim::Black, frame: Some(n) };
     h.state_mut().pick_at(1, work::Orient::default(), (0.1, 0.5), pick);
     let left = values(h.state().settings.frames[&n]["black-point"].clone());
     h.state_mut().pick_at(1, work::Orient::default(), (0.9, 0.5), pick);
@@ -416,7 +416,7 @@ fn a_pick_goes_to_the_frame_clicked() {
     h.state_mut().select(0);
     h.state_mut().open_view();
     settle(&mut h);
-    h.state_mut().start_pick(0, Some(1));
+    h.state_mut().start_pick(crate::app::views::Aim::Black, Some(1));
     h.key_press(egui::Key::ArrowRight);
     h.run_steps(2);
     assert_eq!(h.state().selected, Some(1));
@@ -565,4 +565,48 @@ fn stopped_while_a_change_waits() {
     a.stop_measuring();
     assert!(a.work.remeasure.is_none());
     assert_eq!(a.frames.iter().map(|f| f.stopped).collect::<Vec<_>>(), [false, true]);
+}
+
+/// The gray pipette: what is clicked comes out gray, as bright as it was;
+/// for the frame when it has a balance of its own; nothing in the deepest
+/// black; slides have this one alone.
+#[test]
+fn a_gray_picked_sets_the_balance() {
+    use crate::app::views::{Aim, Pick};
+    let d = synthetic_roll("gray-pick", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().set(None, "balance", Some(toml::Value::String("0.4,0,-0.4".into())));
+    h.state_mut().changed(None);
+    h.state_mut().select(0);
+    h.state_mut().open_view();
+    settle(&mut h);
+    let color = |h: &Harness<'_, App>| {
+        let i = h.state().frames[0].image.as_ref().unwrap();
+        let [w, n] = i.resolution();
+        let p = i.pixels()[n / 2 * w + w / 2];
+        [p.r() as i32, p.g() as i32, p.b() as i32]
+    };
+    let before = color(&h);
+    assert!(before[0] - before[2] > 20, "{before:?}");
+    let pick = Pick { aim: Aim::Gray, frame: None };
+    h.state_mut().pick_at(0, work::Orient::default(), (0.5, 0.5), pick);
+    assert!(h.state().toast.as_ref().unwrap().0.starts_with("balance: R "));
+    settle(&mut h);
+    wait(&mut h, "the preview", |a| !a.busy());
+    let after = color(&h);
+    assert!((after[0] - after[1]).abs() < 6 && (after[2] - after[1]).abs() < 6 && (after[1] - before[1]).abs() < 12, "{before:?} {after:?}");
+    let roll = h.state().settings.roll["balance"].clone();
+    // Its own balance: that is the one set.
+    h.state_mut().set(Some(1), "balance", Some(toml::Value::String("0,0.5,0".into())));
+    h.state_mut().changed(None);
+    settle(&mut h);
+    h.state_mut().pick_at(0, work::Orient::default(), (0.5, 0.5), pick);
+    let own = h.state().settings.frames[&1]["balance"].clone();
+    assert!(own.as_str() != Some("0,0.5,0") && h.state().settings.roll["balance"] == roll);
+    settle(&mut h);
+    assert_eq!(h.state().aims(), Aim::ALL);
+    h.state_mut().set(None, "film", Some(toml::Value::String("slide".into())));
+    h.state_mut().resolve();
+    assert_eq!(h.state().aims(), [Aim::Gray]);
 }

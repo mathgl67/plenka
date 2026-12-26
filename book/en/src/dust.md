@@ -25,6 +25,14 @@ If something is left, or if detail is taken for dust:
 | detail repaired by mistake | raise **Infrared threshold** | |
 | no repair at all | | `--no-ice` |
 
+### See what is repaired
+
+**Dust** (<kbd>D</kbd>), in the frame view, covers in magenta all that the
+infrared cleaning repairs, the thin margin around each defect included. Move
+**Infrared threshold**, and the marks follow once the frame is measured again: a
+hair without a mark asks for a lower threshold, branches or letters in magenta
+for a higher one.
+
 Some defects stay: see [what infrared cleaning sees](infrared.md), and
 [retouch them by hand](retouch.md).
 

@@ -69,7 +69,7 @@ pub fn recipe_outputs(scans: &[(u32, &Path)], base: &Path, a: &ConvertArgs, own:
     for recipe in library.recipes.to_export(&a.export)? {
         let template = recipe.file_name.as_deref().or(a.name.as_deref()).unwrap_or(files::NAME);
         files::inside(base, &base.join(&recipe.folder)).with_context(|| format!("recipe {}", recipe.name))?;
-        let paths = positive_paths(scans, &base.join(&recipe.folder), template, recipe.format.ext(), roll).with_context(|| format!("recipe {}", recipe.name))?;
+        let paths = positive_paths(scans, &base.join(&recipe.folder), template, (recipe.format.ext(), Some(&recipe.name)), roll).with_context(|| format!("recipe {}", recipe.name))?;
         for (k, p) in paths.into_iter().enumerate() {
             if out.iter().flatten().any(|o| o.path == p) {
                 bail!("{}: two recipes write this file; give recipe {} another folder", p.display(), recipe.name);
@@ -86,20 +86,22 @@ pub fn recipe_outputs(scans: &[(u32, &Path)], base: &Path, a: &ConvertArgs, own:
 pub fn contact_name(roll: &crate::roll::Roll, scan: &Path) -> String {
     let number = roll.get("number").map(|v| v.display());
     let folder = files::folder_name(scan);
-    format!("{}-contact.pdf", files::positive_name("{number}", &files::NameFields { number: number.as_deref(), roll: &folder, frame: 0, scan: "" }))
+    format!("{}-contact.pdf", files::positive_name("{number}", &files::NameFields { number: number.as_deref(), roll: &folder, ..Default::default() }))
 }
 
 /// The positives of `scans` (each with its frame number) in the folder
-/// `dir`, named by `template` (`--name`'s fields) with the roll's number
-/// from `roll`, with the extension `ext`. Refused when two frames would get
+/// `dir`, named by `template` (`--name`'s fields) with what `roll` says, for
+/// `recipe` if one writes them, with the extension `ext`. Refused when two frames would get
 /// one name, or a name would be read back as a scan of the roll.
-pub fn positive_paths(scans: &[(u32, &Path)], dir: &Path, template: &str, ext: &str, roll: &crate::roll::Roll) -> Result<Vec<PathBuf>> {
-    let number = roll.get("number").map(|v| v.display());
+pub fn positive_paths(scans: &[(u32, &Path)], dir: &Path, template: &str, (ext, recipe): (&str, Option<&str>), roll: &crate::roll::Roll) -> Result<Vec<PathBuf>> {
     let mut out: Vec<PathBuf> = Vec::new();
     for &(frame, scan) in scans {
         let folder = files::folder_name(scan);
         let stem = scan.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let fields = files::NameFields { number: number.as_deref(), roll: &folder, frame, scan: &stem };
+        let known = roll.resolved(frame);
+        let get = |key: &str| known.iter().find(|(k, _)| *k == key).map(|(_, v)| v.display());
+        let (number, film, camera, date) = (get("number"), get("film"), get("camera"), get("shot"));
+        let fields = files::NameFields { number: number.as_deref(), roll: &folder, frame, scan: &stem, film: film.as_deref(), camera: camera.as_deref(), date: date.as_deref(), recipe };
         let p = dir.join(format!("{}.{ext}", files::positive_name(template, &fields)));
         if out.contains(&p) {
             bail!("two frames would be written to {}: give each its own name (--name with {{frame}} or {{scan}})", p.display());

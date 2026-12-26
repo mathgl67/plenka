@@ -176,7 +176,7 @@ impl App {
         let r = ui
             .add(egui::TextEdit::singleline(&mut text).desired_width(150.0).hint_text(plenka_roll::files::NAME))
             .labelled_by(label.id)
-            .on_hover_text(tr!("The positives' names: {number} (the roll's, else its folder's name), {frame} (01, 02…), {roll} (the folder's name), {scan} (the scan's file name)"));
+            .on_hover_text(tr!("The positives' names: {number} (the roll's, else its folder's name), {frame} (01, 02…), {roll} (the folder's name), {scan} (the scan's file name), {film}, {camera}, {date} (from the information, left out when not there), {recipe}"));
         if r.changed() {
             let name = text.trim();
             if name.is_empty() || name == plenka_roll::files::NAME {
@@ -512,7 +512,7 @@ impl App {
 
     /// Whether the roll can be exported now.
     pub(super) fn export_ready(&self) -> bool {
-        self.dir.is_some() && self.resolved.is_ok() && !self.frames.is_empty() && self.export_outputs().is_ok()
+        self.dir.is_some() && self.resolved.is_ok() && !self.not_rejected(0..self.frames.len()).is_empty() && self.export_outputs().is_ok()
     }
 
     /// Whether an export can start: the roll ready, none under way.
@@ -524,7 +524,9 @@ impl App {
     /// to ask about.
     pub(super) fn ask_export_selection(&mut self, ctx: &egui::Context) {
         let part = self.selection();
-        if !part.is_empty() && self.can_export() {
+        if !part.is_empty() && self.not_rejected(part.iter().copied()).is_empty() {
+            self.say(tr!("rejected frames are not exported").into());
+        } else if !part.is_empty() && self.can_export() {
             self.start_export(ctx, Vec::new(), Some(&part));
         }
     }
@@ -569,13 +571,14 @@ impl App {
                 });
             }
             _ => {
-                let ready = self.export_ready();
-                let part = (wide && self.export_part).then(|| self.selection());
+                let part = (wide && self.export_part).then(|| self.not_rejected(self.selection()));
+                let ready = self.export_ready() && part.as_ref().is_none_or(|p| !p.is_empty());
+                let written = self.not_rejected(0..self.frames.len()).len();
                 let text = match part.as_deref() {
                     Some(&[i]) => tr!("Export frame {}", self.frames[i].number),
                     Some(part) => tr!("Export the {} selected frames", part.len()),
-                    None if wide && self.frames.len() == 1 => tr!("Export the frame").to_string(),
-                    None if wide => tr!("Export {} frames", self.frames.len()),
+                    None if wide && written == 1 => tr!("Export the frame").to_string(),
+                    None if wide => tr!("Export {} frames", written),
                     None => tr!("Export the roll").to_string(),
                 };
                 let text = if wide { hint(text, Act::Export) } else { text };

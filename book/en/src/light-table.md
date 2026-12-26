@@ -22,6 +22,11 @@ are rendered first.
   information are removed (the roll's [history](history.md#earlier-versions)
   keeps them). The positives already exported stay. Not while frames are
   measured, exported or scanned.
+- <kbd>X</kbd> (or **Reject**, right click) **rejects** the selected frames: a
+  blank one, a missed one, the worse of two. They stay in the roll, dimmed,
+  but no export writes them, nor does the contact sheet show them;
+  <kbd>X</kbd> again takes them back. They still count in the roll's analysis,
+  so that rejecting a frame does not change the others.
 - <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+wheel, or **Size** in the top
   bar, makes the frames larger or smaller; the rows always fill the width.
 - Each frame lies on a mat of middle gray; the three squares at the right of the top
@@ -46,7 +51,7 @@ are rendered first.
 | one frame more, or one less | <kbd>Ctrl</kbd>+click |
 | all those up to a frame | <kbd>Shift</kbd>+click, or <kbd>Shift</kbd> with the arrows, <kbd>Home</kbd> or <kbd>End</kbd> |
 | every frame | **Select all**, or <kbd>Ctrl</kbd>+<kbd>A</kbd> |
-| the others, or those set apart, dusty, soft | the **Select by…** menu |
+| the others, or those set apart, dusty, soft, rejected | the **Select by…** menu |
 | only one again | click it, or <kbd>Escape</kbd> |
 
 The filmstrip under the [frame view](frame-view.md) selects the same way.

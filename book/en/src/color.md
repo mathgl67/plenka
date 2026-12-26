@@ -24,7 +24,18 @@ green and blue: `--balance 0,-0.15,0` removes a green cast,
 
 ## Something that should be gray
 
-If the picture holds a white wall or a deep shadow, pick it with the
+Click the pipette by **Balance** (or <kbd>I</kbd>: on a negative, the third one,
+after black and white; on a slide, the only one), then what should be gray in
+the picture: a road, a stone, a cloud, a gray card. The balance that makes it
+gray is set, its brightness kept, for the whole roll or for the frame when
+**Frame N** is chosen (or the frame has a balance of its own). Neither the
+deepest shadows nor a vivid color will do: it says so and changes nothing.
+
+A thing gray by itself may be colored by its light: snow in the shade is blue, a
+wall in the evening orange. Made gray, the light is lost; go back a little
+with the ring.
+
+On a negative that holds a white wall or a deep shadow, pick it with the other
 [pipette](tone.md#black-and-white-points-the-pipette): the point becomes
 white or black, and neutral too.
 

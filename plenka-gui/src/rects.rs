@@ -143,9 +143,13 @@ const ZOOM_STEP: f32 = 1.25;
 
 /// The scale in a corner of the view, over the image.
 pub fn zoom_label(painter: &egui::Painter, area: egui::Rect, scale: f32) {
-    let text = format!("{:.0} %", scale * painter.pixels_per_point() * 100.0);
+    corner_label(painter, area, egui::Align2::RIGHT_BOTTOM, format!("{:.0} %", scale * painter.pixels_per_point() * 100.0));
+}
+
+/// A small label in the corner `corner` of the view, over the image.
+pub fn corner_label(painter: &egui::Painter, area: egui::Rect, corner: egui::Align2, text: String) {
     let galley = painter.layout_no_wrap(text, egui::FontId::proportional(crate::look::SMALL), over::TEXT);
-    let at = area.right_bottom() - galley.size() - egui::vec2(8.0, 6.0);
+    let at = corner.align_size_within_rect(galley.size(), area.shrink2(egui::vec2(8.0, 6.0))).min;
     painter.rect_filled(egui::Rect::from_min_size(at - egui::vec2(4.0, 2.0), galley.size() + egui::vec2(8.0, 4.0)), crate::look::CORNER, over::PATCH);
     painter.galley(at, galley, over::TEXT);
 }
