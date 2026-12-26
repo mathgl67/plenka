@@ -190,6 +190,18 @@ mod tests {
     }
 
     #[test]
+    fn an_endless_area_is_refused() {
+        for dpi in [1600, 3200, 6400] {
+            for (top, height) in [(2.0, 1e9), (1e9, 1.0), (2.0, 12.5)] {
+                for ice in [false, true] {
+                    let e = check(&request(dpi, Some((0.5, top, 1.0, height))), ice).unwrap_err().to_string();
+                    assert!(e.contains("longer than the V600's film area"), "{dpi} {top} {height}: {e}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn scans_are_reduced_to_what_is_asked() {
         let mut s = V600(Flat::default());
         for (dpi, size) in [(100, (100, 200)), (300, (300, 600)), (400, (400, 800))] {

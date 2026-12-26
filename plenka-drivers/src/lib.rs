@@ -33,6 +33,8 @@ pub enum Error {
     Usb(#[from] nusb::Error),
     #[error("USB transfer failed: {0}")]
     Transfer(nusb::transfer::TransferError),
+    #[error("the scanner did not answer in time")]
+    Timeout,
     #[error("protocol error: {0}")]
     Protocol(String),
     #[error("cannot encode: {0}")]
@@ -55,6 +57,16 @@ pub enum Error {
     Scanner(esci::StatusError),
     #[error("invalid request: {0}")]
     Invalid(String),
+}
+
+impl From<nusb::transfer::TransferError> for Error {
+    /// nusb cancels a transfer that lasts too long.
+    fn from(e: nusb::transfer::TransferError) -> Self {
+        match e {
+            nusb::transfer::TransferError::Cancelled => Error::Timeout,
+            e => Error::Transfer(e),
+        }
+    }
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

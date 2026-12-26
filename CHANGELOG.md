@@ -73,6 +73,9 @@
 - Damaged or hostile TIFFs that ask for far more memory than they hold, or say
   an absurd resolution, are refused or read without it. `--sharpen-radius`,
   `--deblur`, `--ice-width` and `--dust-size` have an upper bound.
+- A V600 whose scan was interrupted answers again without being switched off,
+  where its carriages are at rest. A scanner that does not answer in time is
+  told as such.
 - `--restore` could fail on very faded color negatives.
 
 ## 0.4.0 (2026-12-24)
