@@ -16,8 +16,10 @@ on:
 permissions:
   contents: read
 
+# A pull request publishes nothing: in a group of its own, it does not take
+# the place of a publication that waits.
 concurrency:
-  group: pages
+  group: ${{ github.event_name == 'pull_request' && github.ref || 'pages' }}
   cancel-in-progress: false
 
 jobs:

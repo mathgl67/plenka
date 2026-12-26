@@ -103,7 +103,8 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Not run by hand on a tag: its archives are the nightly's.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [tests, build]
     runs-on: ubuntu-latest
     permissions:
