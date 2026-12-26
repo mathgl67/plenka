@@ -48,6 +48,7 @@ pub mod negative;
 pub mod orient;
 pub mod overlay;
 pub mod perspective;
+mod quick;
 pub mod resize;
 pub mod retouch;
 pub mod samples;

@@ -500,7 +500,7 @@ and new code taken in turn):
 | exposure or clarity, gradient or whole picture | 6 to 12, about the same | 40 to 93, about the same |
 
 - **Calls per pixel** (`cbrtf`, `powf`) kept the saturation and the contrast
-  from being vectorized: `zone::cbrt` and `zone::log2` are polynomials.
+  from being vectorized: `quick::cbrt` and `quick::log2` are polynomials.
 - **Only what a mask reaches:** a row gives the columns outside of which
   its weights are 0; a stroke's piece, those near its line.
 - **`f32` distances** to the strokes: twice the pixels per instruction.
@@ -613,3 +613,20 @@ medians of 3, normal and large pages in turn, with pauses to cool):
 
 The peak memory changes little. Having it without the variable would take an
 allocator of our own, for Linux only, with `unsafe` code.
+
+## The shadows' and highlights' balance, 2026-12-26
+
+`--balance-shadows` and `--balance-highlights` called the system's `log2f` and
+`powf` for each value. With `quick::log2` and `quick::exp2`, by runs of 4096
+values (`negative::tint_row`; a prototype's loop alone, one core, ns a value):
+
+| | ns |
+|---|---:|
+| `log2f`, `powf` | 7.6 |
+| polynomials, SSE2 | 2.5 |
+| polynomials, AVX2 | 1.3 |
+
+Two 135 frames converted with both: 87 G processor cycles before, 74 to 81
+after, 80 to 84 without them. The values differ from the former ones by at most
+4e-7; those of a conversion without these balances are the same to the last
+bit.

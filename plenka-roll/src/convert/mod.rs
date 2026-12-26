@@ -526,16 +526,13 @@ pub(crate) fn roll_settings(args: &ConvertArgs, given: &Layer, film: Option<Roll
 }
 
 /// The rejected frames (`reject` in plenka.toml) without files to write: they
-/// only count in the roll's analysis.
-fn leave_out_rejected(frames: &mut [RollFrame], r: &dyn Report) -> Result<()> {
+/// only count in the roll's analysis. Whether some are left to write.
+pub(crate) fn leave_out_rejected(frames: &mut [RollFrame], r: &dyn Report) -> bool {
     for f in frames.iter_mut().filter(|f| f.args.as_ref().is_some_and(|a| a.reject)) {
         r.line(format!("{}: rejected, left out", f.input.display()));
         f.outputs.clear();
     }
-    if frames.iter().all(|f| f.outputs.is_empty()) {
-        bail!("nothing to convert: every frame is rejected (`reject` in {})", crate::settings_file::FILE_NAME);
-    }
-    Ok(())
+    frames.iter().any(|f| !f.outputs.is_empty())
 }
 
 /// `plenka convert`: the scans of `job` as one roll, each with the
@@ -620,7 +617,9 @@ pub fn convert_files(job: ConvertFiles, args: &ConvertArgs, given: &Layer, libra
             r.line(format!("{}: infrared pass {}", f.input.display(), ir.display()));
         }
     }
-    leave_out_rejected(&mut frames, r)?;
+    if !leave_out_rejected(&mut frames, r) {
+        bail!("nothing to convert: every frame is rejected (`reject` in {})", crate::settings_file::FILE_NAME);
+    }
     replaced(&frames, r);
     let dirt = convert_roll(&frames, args, r)?;
     let named: Vec<(usize, String, Dirt)> = dirt

@@ -339,7 +339,6 @@ fn v600_session<T: Transport>(s: &mut HostBase<T>, fw: Option<Firmware>, trial: 
     Ok(String::new())
 }
 
-/// Open an ESC/I-2 session.
 /// What an ESC/I scanner says about itself (`plenka info`).
 pub fn esci_info<T: Transport>(t: T) -> Result<String> {
     let mut s = Esci::new(t);
