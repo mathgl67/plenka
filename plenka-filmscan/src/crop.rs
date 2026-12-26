@@ -25,7 +25,6 @@
 
 use crate::frames::{Film, Rect};
 use crate::negative::unblack;
-use crate::simd::{self, versions};
 use rayon::prelude::*;
 
 /// Most trimmed from each side, in mm: the scan margin, the frame edge and
@@ -297,32 +296,16 @@ pub fn crop_plane(plane: &[f32], w: usize, r: Rect) -> Vec<f32> {
 /// back through the rotation from `plane`, bilinear; outside the scan, the
 /// nearest edge pixel. At 0°, [`crop_plane`].
 pub fn cut_turned(plane: &[f32], w: usize, h: usize, r: Rect, degrees: f64) -> Vec<f32> {
-    if degrees == 0.0 {
-        return crop_plane(plane, w, r);
-    }
-    let mut out = vec![0.0; r.width * r.height];
-    if r.width == 0 {
-        return out;
-    }
-    let (s, c) = degrees.to_radians().sin_cos();
-    let (cx, cy) = ((w as f64 - 1.0) / 2.0, (h as f64 - 1.0) / 2.0);
-    let level = simd::level();
-    out.par_chunks_mut(r.width).enumerate().for_each(|(j, row)| turned_row(level, row, plane, w, h, r.x, r.y + j, s, c, cx, cy));
-    out
+    cut_turned_all(&[plane], w, h, r, degrees).remove(0)
 }
 
-versions! {
-    /// Row `y` of the turned scan from column `x0`, for [`cut_turned`].
-    fn turned_row(row: &mut [f32], plane: &[f32], w: usize, h: usize, x0: usize, y: usize, s: f64, c: f64, cx: f64, cy: f64) {
-        let dy = y as f64 - cy;
-        for (i, o) in row.iter_mut().enumerate() {
-            let dx = (x0 + i) as f64 - cx;
-            // The source of a turned pixel: turned back by `degrees`.
-            let sx = (cx + c * dx + s * dy).clamp(0.0, w as f64 - 1.0);
-            let sy = (cy - s * dx + c * dy).clamp(0.0, h as f64 - 1.0);
-            *o = crate::deskew::bilinear(plane, w, h, sx, sy);
-        }
+/// [`cut_turned`] of a frame's planes, read together.
+pub fn cut_turned_all(planes: &[&[f32]], w: usize, h: usize, r: Rect, degrees: f64) -> Vec<Vec<f32>> {
+    if degrees == 0.0 {
+        return planes.par_iter().map(|p| crop_plane(p, w, r)).collect();
     }
+    let (s, c) = degrees.to_radians().sin_cos();
+    crate::bilinear::resampled(planes, w, h, r, crate::bilinear::Way::Turn { s, c })
 }
 
 /// How much a rectangle of the turned scan, `rect` (left, top, right,
@@ -431,20 +414,6 @@ mod tests {
         let t = cut_turned(&dot, w, h, whole, 10.0);
         let (at, _) = t.iter().enumerate().fold((0, 0.0), |b, (i, &v)| if v > b.1 { (i, v) } else { b });
         assert!(at / w > 45 && at % w < 100, "{}, {}", at % w, at / w);
-    }
-
-    #[test]
-    fn every_level_turns_alike() {
-        let (w, h) = (64, 48);
-        let p: Vec<f32> = (0..w * h).map(|i| (i as f32 * 0.37).sin()).collect();
-        let (s, c) = 2.5f64.to_radians().sin_cos();
-        let mut want = vec![0.0; 40];
-        turned_row(simd::Level::SCALAR, &mut want, &p, w, h, 3, 20, s, c, 31.5, 23.5);
-        for l in simd::available() {
-            let mut got = vec![0.0; 40];
-            turned_row(l, &mut got, &p, w, h, 3, 20, s, c, 31.5, 23.5);
-            assert_eq!(got, want, "{l:?}");
-        }
     }
 
     #[test]

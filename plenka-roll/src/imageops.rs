@@ -17,14 +17,25 @@ pub fn sample(img: &Image, i: usize) -> f32 {
 
 /// Linear samples of one channel, 0..1.
 pub fn plane(img: &Image, channel: usize) -> Vec<f32> {
+    planes(img, channel..channel + 1).remove(0)
+}
+
+/// Linear samples of these channels, 0..1, read together.
+pub fn planes(img: &Image, channels: std::ops::Range<usize>) -> Vec<Vec<f32>> {
     let spp = img.color.samples_per_pixel() as usize;
     let n = img.width as usize * img.height as usize;
-    (0..n).into_par_iter().map(|p| sample(img, p * spp + channel)).collect()
+    if img.color.bits_per_sample() == 16 {
+        return plenka_filmscan::samples::planes_u16(&img.data[..2 * n * spp], spp, channels);
+    }
+    channels.map(|c| (0..n).into_par_iter().map(|p| sample(img, p * spp + c)).collect()).collect()
 }
 
 pub fn to_gray(img: &Image) -> plenka_filmscan::frames::Gray {
     let spp = img.color.samples_per_pixel() as usize;
     let n = img.width as usize * img.height as usize;
+    if spp == 1 {
+        return plenka_filmscan::frames::Gray { width: img.width as usize, height: img.height as usize, dpi: img.resolution as f64, data: plane(img, 0) };
+    }
     let data = (0..n).into_par_iter().map(|p| (0..spp).map(|c| sample(img, p * spp + c)).sum::<f32>() / spp as f32).collect();
     plenka_filmscan::frames::Gray { width: img.width as usize, height: img.height as usize, dpi: img.resolution as f64, data }
 }

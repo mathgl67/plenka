@@ -29,6 +29,7 @@
 //! - [`zone`]: masks (circle, gradient, brush) and what they change.
 //! - `gpu` (cargo feature `gpu`): the slow filters on the graphics card.
 
+mod bilinear;
 pub mod border;
 pub mod color;
 pub mod crop;
@@ -49,6 +50,7 @@ pub mod overlay;
 pub mod perspective;
 pub mod resize;
 pub mod retouch;
+pub mod samples;
 pub mod sharpen;
 pub mod simd;
 pub mod stop;

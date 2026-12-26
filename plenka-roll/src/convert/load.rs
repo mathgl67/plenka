@@ -5,7 +5,7 @@
 //! picture; and kept reduced for previews ([`Proxy`]).
 
 use super::{check, infrared_defects, picture_size, Dirt, Measured, RollAnalysis, RollFrame};
-use crate::imageops::{plane, to_gray};
+use crate::imageops::to_gray;
 use crate::output::write_tiff;
 use crate::perf;
 use crate::progress::{stop_of, unless_stopped, Report, Stop, Stopped};
@@ -145,7 +145,7 @@ pub(super) fn load_straight(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>,
         };
         if !skew.is_straight() {
             let _t = perf::stage("straighten", w * h);
-            frame.planes = frame.planes.par_iter().map(|p| plenka_filmscan::deskew::straighten(p, w, h, skew)).collect();
+            frame.planes = plenka_filmscan::deskew::straighten_all(&refs(&frame.planes), w, h, skew);
             frame.skew = Some(skew);
             sides = None;
         }
@@ -534,7 +534,7 @@ fn load_whole(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, r: &dyn Repor
         let planes = vec![perf::timed("planes", w * h, || to_gray(&img).data)];
         return Ok(Loaded { img, planes, mask: None, cleaned: false, dirt: None, borders: None, skew: None, focus: None, upright: None, place, film });
     }
-    let mut planes: Vec<Vec<f32>> = perf::timed("planes", w * h, || (0..3).into_par_iter().map(|c| plane(&img, c)).collect());
+    let mut planes: Vec<Vec<f32>> = perf::timed("planes", w * h, || crate::imageops::planes(&img, 0..3));
     let Some(ir_path) = &f.ir else {
         return Ok(Loaded { img, planes, mask: None, cleaned: false, dirt: None, borders: None, skew: None, focus: None, upright: None, place, film });
     };

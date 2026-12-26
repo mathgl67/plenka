@@ -10,39 +10,45 @@ use crate::imageops::*;
 use crate::{icc, tiff};
 use anyhow::{bail, Result};
 use plenka_drivers::esci::job::ColorFormat;
+use plenka_filmscan::samples::{fill_u16, fill_u8};
 use rayon::prelude::*;
 use std::path::Path;
 
-/// A 0..1 value as an 8-bit sample.
-fn quantize8(v: f32) -> u8 {
-    (v.clamp(0.0, 1.0) * 255.0).round() as u8
+/// Pixels made at once by a thread.
+const CHUNK: usize = 1 << 13;
+
+/// Gray or color planes of `n` pixels as samples `T`, pixel by pixel:
+/// `fill` rounds a run of a plane, `put` writes a sample in the output's
+/// `U` (`per` of them).
+fn interleave<T: Copy + Default, U: Copy + Default + Send>(planes: &[Vec<f32>], n: usize, fill: impl Fn(&mut [T], &[f32]) + Sync, per: usize, put: impl Fn(&mut [U], T) + Sync) -> Result<Vec<U>> {
+    let spp = planes.len();
+    if !matches!(spp, 1 | 3) {
+        bail!("{spp} planes");
+    }
+    let mut out = vec![U::default(); n * spp * per];
+    out.par_chunks_mut(CHUNK * spp * per).enumerate().for_each_init(
+        || vec![T::default(); CHUNK],
+        |run, (k, o)| {
+            let run = &mut run[..o.len() / (spp * per)];
+            for (c, p) in planes.iter().enumerate() {
+                fill(run, &p[k * CHUNK..n]);
+                for (px, &v) in o.chunks_exact_mut(spp * per).zip(run.iter()) {
+                    put(&mut px[c * per..(c + 1) * per], v);
+                }
+            }
+        },
+    );
+    Ok(out)
 }
 
-/// A 0..1 value as a 16-bit sample.
-fn quantize16(v: f32) -> u16 {
-    (v.clamp(0.0, 1.0) * 65535.0).round() as u16
+/// The planes as 8-bit samples.
+fn samples8(planes: &[Vec<f32>], n: usize) -> Result<Vec<u8>> {
+    interleave(planes, n, fill_u8, 1, |o, v: u8| o[0] = v)
 }
 
-/// `n` pixels of `K` values each, pixel `i` being `px(i)`: filled in
-/// parallel, a piece of the buffer at a time (its size known first).
-fn interleaved<T: Copy + Default + Send, const K: usize>(n: usize, px: impl Fn(usize) -> [T; K] + Sync) -> Vec<T> {
-    const CHUNK: usize = 1 << 14;
-    let mut out = vec![T::default(); n * K];
-    out.par_chunks_mut(CHUNK * K).enumerate().for_each(|(c, o)| {
-        for (j, dst) in o.as_chunks_mut::<K>().0.iter_mut().enumerate() {
-            *dst = px(c * CHUNK + j);
-        }
-    });
-    out
-}
-
-/// Gray or color planes of `n` pixels, pixel by pixel through `q`.
-fn interleave<T: Copy + Default + Send>(planes: &[Vec<f32>], n: usize, q: impl Fn(f32) -> T + Sync) -> Result<Vec<T>> {
-    Ok(match planes {
-        [g] => g.par_iter().map(|&v| q(v)).collect(),
-        [r, g, b] => interleaved(n, |i| [q(r[i]), q(g[i]), q(b[i])]),
-        _ => bail!("{} planes", planes.len()),
-    })
+/// The planes as 16-bit samples, little-endian.
+fn samples16(planes: &[Vec<f32>], n: usize) -> Result<Vec<u8>> {
+    interleave(planes, n, |o, v| fill_u16(o, v, 1.0), 2, |o, v: u16| o.copy_from_slice(&v.to_le_bytes()))
 }
 
 /// Write a 0..1 gray plane as an 8- or 16-bit TIFF.
@@ -54,10 +60,19 @@ pub fn write_gray(g: &plenka_filmscan::frames::Gray, depth: u8, path: &std::path
 /// (see [`crate::xmp`]).
 pub fn write_plane(w: usize, h: usize, data: &[f32], store: (u8, tiff::Compression), dpi: u32, xmp: Option<&[u8]>, path: &std::path::Path) -> Result<()> {
     let (depth, compression) = store;
-    let (color, bytes) = if depth == 8 {
-        (ColorFormat::Gray8, data.par_iter().map(|&v| quantize8(v)).collect::<Vec<u8>>())
+    let mut bytes = vec![0u8; data.len() * if depth == 8 { 1 } else { 2 }];
+    let color = if depth == 8 {
+        bytes.par_chunks_mut(CHUNK).zip(data.par_chunks(CHUNK)).for_each(|(o, v)| fill_u8(o, v));
+        ColorFormat::Gray8
     } else {
-        (ColorFormat::Gray16, interleaved(data.len(), |i| quantize16(data[i]).to_le_bytes()))
+        bytes.par_chunks_mut(2 * CHUNK).zip(data.par_chunks(CHUNK)).for_each_init(
+            || vec![0u16; CHUNK],
+            |run, (o, v)| {
+                fill_u16(&mut run[..v.len()], v, 1.0);
+                o.as_chunks_mut::<2>().0.iter_mut().zip(run.iter()).for_each(|(o, v)| *o = v.to_le_bytes());
+            },
+        );
+        ColorFormat::Gray16
     };
     let out = plenka_drivers::esci::job::Image { width: w as u32, height: h as u32, color, resolution: dpi, data: bytes };
     write_positive(&out, plenka_filmscan::color::Space::Srgb, xmp, compression, path)
@@ -150,7 +165,7 @@ pub fn write_planes(p: Planes<'_>, e: Encoding, xmp: Option<&[u8]>, path: &Path)
             bail!("{} x {} px is too large for JPEG", w, h);
         }
         let ch = planes.len();
-        let data: Vec<u8> = interleave(planes, n, quantize8)?;
+        let data: Vec<u8> = samples8(planes, n)?;
         return atomic::write_with(path, Durable::Later, |file| {
             let mut enc = jpeg_encoder::Encoder::new(file, quality);
             enc.set_density(jpeg_encoder::PixelDensity::dpi(dpi.min(65535) as u16));
@@ -167,17 +182,7 @@ pub fn write_planes(p: Planes<'_>, e: Encoding, xmp: Option<&[u8]>, path: &Path)
     if planes.len() == 1 {
         return write_plane(w, h, &planes[0], (depth, compression), dpi, xmp, path);
     }
-    let (r, g, b) = (&planes[0], &planes[1], &planes[2]);
-    let (color, bytes) = if depth == 8 {
-        let q = quantize8;
-        (ColorFormat::Rgb24, interleaved(n, |i| [q(r[i]), q(g[i]), q(b[i])]))
-    } else {
-        let q = |v: f32| quantize16(v).to_le_bytes();
-        (ColorFormat::Rgb48, interleaved(n, |i| {
-            let (r, g, b) = (q(r[i]), q(g[i]), q(b[i]));
-            [r[0], r[1], g[0], g[1], b[0], b[1]]
-        }))
-    };
+    let (color, bytes) = if depth == 8 { (ColorFormat::Rgb24, samples8(planes, n)?) } else { (ColorFormat::Rgb48, samples16(planes, n)?) };
     let img = plenka_drivers::esci::job::Image { width: w as u32, height: h as u32, color, resolution: dpi, data: bytes };
     write_positive(&img, space, xmp, compression, path)
 }
@@ -188,8 +193,7 @@ pub fn write_planes(p: Planes<'_>, e: Encoding, xmp: Option<&[u8]>, path: &Path)
 pub fn write_linear_dng(p: Planes<'_>, exposure: f32, xmp: Option<&[u8]>, c: tiff::Compression, path: &Path) -> Result<()> {
     let Planes { data: planes, width: w, height: h, dpi } = p;
     // One stop of headroom: 2 is full scale.
-    let q = |v: f32| quantize16(v / 2.0);
-    let data: Vec<u16> = interleave(planes, w * h, q)?;
+    let data: Vec<u16> = interleave(planes, w * h, |o, v| fill_u16(o, v, 0.5), 1, |o, v: u16| o[0] = v)?;
     let dng = tiff::Dng { width: w as u32, height: h as u32, channels: planes.len() as u32, data: &data, dpi };
     atomic::write_with(path, Durable::Later, |file| Ok(tiff::write_dng(file, &dng, exposure + 1.0, xmp, c)?))
 }

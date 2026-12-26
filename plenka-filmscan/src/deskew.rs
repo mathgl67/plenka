@@ -410,6 +410,8 @@ fn straight_lines(bands: &[(f64, Vec<f64>)], tol: f64, mid: f64, stop: Stop) -> 
     // `want` in the step, 1 one for every `want` in it, 2 see `nearest`
     // (a step over an end of an edge's reach). The ends are given room
     // (`slack`) for the rounding of `want` and of the step's index.
+    // By steps, then by bands: a line leans little, so what it asks of the
+    // bands one after another lies together.
     let step = tol.max(0.25) / 32.0;
     let base = lo - tol - 4.0 * step;
     let steps = if lo <= hi { ((hi + tol - base) / step) as usize + 6 } else { 0 };
@@ -417,7 +419,7 @@ fn straight_lines(bands: &[(f64, Vec<f64>)], tol: f64, mid: f64, stop: Stop) -> 
     let reach: Vec<u8> = (0..n * steps)
         .into_par_iter()
         .map(|at| {
-            let (k, c) = (at / steps, at % steps);
+            let (k, c) = (at % n, at / n);
             let (a, b) = (base + c as f64 * step - slack, base + (c + 1) as f64 * step + slack);
             let eps = |e: f64| 1e-9 * (1.0 + e.abs() + tol);
             // The edges that could reach the step, in order across.
@@ -435,29 +437,8 @@ fn straight_lines(bands: &[(f64, Vec<f64>)], tol: f64, mid: f64, stop: Stop) -> 
             state
         })
         .collect();
-    let reaches = |k: usize, want: f64| -> bool {
-        let at = (want - base) / step;
-        if !(at >= 0.0 && at < steps as f64) {
-            return false;
-        }
-        match reach[k * steps + at as usize] {
-            0 => false,
-            1 => true,
-            _ => nearest(k, want).is_some(),
-        }
-    };
-    // How many bands have an edge on that line; None once more than
-    // `misses` have none.
-    let count_on = |si: f64, b: f64, misses: usize, dt: &[f64]| -> Option<usize> {
-        let mut missed = 0;
-        for (k, dt) in dt.iter().enumerate() {
-            missed += !reaches(k, si + b * dt) as usize;
-            if missed > misses {
-                return None;
-            }
-        }
-        Some(n - missed)
-    };
+    let level = simd::level();
+    let near = |k: usize, want: f64| nearest(k, want).is_some();
     // A line found from band `i`: where it crosses the middle, its number
     // of bands, and what makes it again (its edges are only kept for the
     // lines merged).
@@ -482,7 +463,7 @@ fn straight_lines(bands: &[(f64, Vec<f64>)], tol: f64, mid: f64, stop: Stop) -> 
                     if b.abs() > max_slope {
                         continue;
                     }
-                    if let Some(count) = count_on(si, b, n - need, &dt) {
+                    if let Some(count) = count_on(level, &reach, &dt, (si, b), (base, 1.0 / step), n - need, &near) {
                         found.push(Found { middle: si + b * (mid - bands[i].0), count, i, si, b });
                     }
                 }
@@ -508,6 +489,46 @@ fn straight_lines(bands: &[(f64, Vec<f64>)], tol: f64, mid: f64, stop: Stop) -> 
         }
     }
     merged.into_iter().map(|f| (f.middle, on_line(f.i, f.si, f.b))).collect()
+}
+
+/// Bands looked at at once by [`count_on`].
+const BANDS: usize = 16;
+
+versions! {
+    /// How many bands have an edge on the line through `si` at slope `b`,
+    /// the bands `dt` away from it; None once more than `misses` have none.
+    /// `reach`: [`straight_lines`]'s table, its first step from `base` and
+    /// the steps' inverse; `near(k, want)` where it does not say. The
+    /// first and last steps of the table hold no edge: what is outside
+    /// takes them.
+    fn count_on(reach: &[u8], dt: &[f64], line: (f64, f64), steps: (f64, f64), misses: usize, near: &dyn Fn(usize, f64) -> bool) -> Option<usize> {
+        let n = dt.len();
+        let ((si, b), (base, inverse)) = (line, steps);
+        let last = (reach.len() / n).saturating_sub(1) as f64;
+        let mut missed = 0;
+        for (block, dt) in dt.chunks(BANDS).enumerate() {
+            let mut at = [0i32; BANDS];
+            for (at, dt) in at.iter_mut().zip(dt) {
+                let v = (si + b * dt - base) * inverse;
+                let v = if v > 0.0 { v } else { 0.0 };
+                // SAFETY: from 0 to the table's last step (a NaN is made 0),
+                // far under what an `i32` holds.
+                *at = unsafe { (if v < last { v } else { last }).to_int_unchecked::<i32>() };
+            }
+            for (j, (at, dt)) in at.iter().zip(dt).enumerate() {
+                let k = block * BANDS + j;
+                missed += match reach[*at as usize * n + k] {
+                    0 => 1,
+                    1 => 0,
+                    _ => !near(k, si + b * dt) as usize,
+                };
+            }
+            if missed > misses {
+                return None;
+            }
+        }
+        Some(n - missed)
+    }
 }
 
 /// The lean of the picture in a frame scan, from its [`edges`].
@@ -550,42 +571,13 @@ pub fn skew_of(found: &[Side; 4]) -> Skew {
 /// `plane` (`w` x `h`) with the lean `skew` taken out, bilinear, about its
 /// centre; outside, the nearest edge pixel.
 pub fn straighten(plane: &[f32], w: usize, h: usize, skew: Skew) -> Vec<f32> {
-    let (th, tv) = (skew.horizontal.to_radians().tan(), skew.vertical.to_radians().tan());
-    let (cx, cy) = ((w as f64 - 1.0) / 2.0, (h as f64 - 1.0) / 2.0);
-    let mut out = vec![0.0; w * h];
-    if w == 0 {
-        return out;
-    }
-    let level = simd::level();
-    out.par_chunks_mut(w).enumerate().for_each(|(y, row)| straighten_row(level, row, plane, w, h, y, th, tv, cx, cy));
-    out
+    straighten_all(&[plane], w, h, skew).remove(0)
 }
 
-versions! {
-    /// Row `y` of [`straighten`].
-    fn straighten_row(row: &mut [f32], plane: &[f32], w: usize, h: usize, y: usize, th: f64, tv: f64, cx: f64, cy: f64) {
-        let dy = y as f64 - cy;
-        for (x, o) in row.iter_mut().enumerate() {
-            let dx = x as f64 - cx;
-            // Where an output pixel was: further left lower down by the
-            // vertical lean, lower further right by the horizontal one.
-            let sx = (x as f64 - tv * dy).clamp(0.0, w as f64 - 1.0);
-            let sy = (y as f64 + th * dx).clamp(0.0, h as f64 - 1.0);
-            *o = bilinear(plane, w, h, sx, sy);
-        }
-    }
-}
-
-/// `plane` at (`sx`, `sy`), both at least 0 (so truncated is floored, and
-/// no call to `floor`, which the baseline x86-64 has no instruction for).
-#[inline(always)]
-pub(crate) fn bilinear(plane: &[f32], w: usize, h: usize, sx: f64, sy: f64) -> f32 {
-    let (x0, y0) = (sx as usize, sy as usize);
-    let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
-    let (fx, fy) = ((sx - x0 as f64) as f32, (sy - y0 as f64) as f32);
-    let top = plane[y0 * w + x0] * (1.0 - fx) + plane[y0 * w + x1] * fx;
-    let bottom = plane[y1 * w + x0] * (1.0 - fx) + plane[y1 * w + x1] * fx;
-    top * (1.0 - fy) + bottom * fy
+/// [`straighten`] of a frame's planes, read together.
+pub fn straighten_all(planes: &[&[f32]], w: usize, h: usize, skew: Skew) -> Vec<Vec<f32>> {
+    let way = crate::bilinear::Way::Lean { th: skew.horizontal.to_radians().tan(), tv: skew.vertical.to_radians().tan() };
+    crate::bilinear::resampled(planes, w, h, crate::frames::Rect { x: 0, y: 0, width: w, height: h }, way)
 }
 
 #[cfg(test)]

@@ -541,3 +541,75 @@ Three planes of 24 Mpx (synthetic noise; same processor, AVX2; median of
   gradient's angle is kept doubled, as a cosine and a sine.
 - **No test per pixel inside:** the run of a row whose neighbors are all in
   the scan is worked out for the row; only the rest is held to the edges.
+
+## Step 9: vectors and memory reviewed, 2026-12-26 (byte-identical)
+
+`perf` on the Portra 135 roll and a 4x5 sheet (without their own settings),
+then the loops that weigh. Same sha256 with AVX2 and scalar. 20 threads,
+AVX2, old and new binaries in the order old, new, new, old, each run started
+once the processor had cooled: a laptop's times double when it is hot, so
+measures taken one after another mislead.
+
+| `convert` | before | after | processor cycles |
+|---|---:|---:|---:|
+| 135 roll, defaults | 4.55 s | 4.0 s | -17% |
+| 135 roll, Step 1's heavy settings | 7.1 s | 6.4 s | -11% |
+| 135 roll, `--no-ice --dust --angle 1.5`, Adobe RGB, JPEG | 4.0 s | 3.35 s | -26% |
+| 4x5 sheet, defaults | 2.95 s | 2.35 s | -29% |
+| 4x5 sheet, `--dust --grain 0.5 --sharpen 0.3` | 4.8 s | 3.6 s | -29% |
+
+| Stage (summed over the 6 frames of the roll) | before | after |
+|---|---:|---:|
+| planes read, measuring | 165 ms | 84 ms |
+| straighten, measuring | 273 ms | 140 ms |
+| turn by 1.5°, export | 150 ms | 87 ms |
+| grain and color noise, defaults | 681 ms | 448 ms |
+| sharpen | 89 ms | 64 ms |
+| deskew, 4x5 sheet | 1319 ms | 789 ms |
+| `--dust`, 4x5 sheet | 1043 ms | 717 ms |
+| grain, 4x5 sheet | 843 ms | 529 ms |
+
+- **Straightening, turn** (`bilinear.rs`): places once for the three planes;
+  runs of neighbors read by whole vectors, no gather.
+- **Samples** (`samples.rs`): `f32::round` was a call for each sample on the
+  baseline, which has no instruction for it.
+- **Guided filter:** a row at a time, in rings of `2r + 1` rows that stay in
+  the cache, where each of its six means crossed the whole picture; sums in
+  registers.
+- **Min, max:** no transposing; three steps a value down the columns
+  whatever the radius.
+- **Deskew's line search:** the table by steps, then by bands: what a line
+  asks lies together; 16 places worked out at once.
+- **Box means:** four rows' running sums at once, each addition waiting only
+  for its own row's: a fifth faster on one core, a few percent on 20 threads.
+- **`--dust`:** the specks found one after another, judged in parallel.
+
+Tried and dropped: `lto = "fat"` with one codegen unit (at most 1%, within the
+noise, for a build three times as long); the blur down the columns with its
+sums in registers (20.7 against 20.9 ms).
+
+Left as they are:
+
+- `powf`, `log10f`, `expf`, `cbrtf` (about a tenth of the time): any faster
+  version changes the last bits (Step 6).
+- Deflate (about 15% of the defaults, zlib-rs has its own vectors), the
+  infrared detection on many threads (the memory's pace), the deblur.
+- The other loops on single pixels (`color::transform`, `into_gamut`, the
+  gains): each under 1%.
+- AVX-512 and NEON: not measured, no such machine here.
+
+Seen, not done: large memory pages. Before these changes a roll took 3.3
+million page faults, 7 s of the kernel's time over all threads. Measured after
+them with `GLIBC_TUNABLES=glibc.malloc.hugetlb=1` (Linux, glibc; same outputs;
+medians of 3, normal and large pages in turn, with pauses to cool):
+
+| `convert` | Normal | Large |
+|---|---:|---:|
+| 135 roll, defaults | 3.58 s | 3.49 s |
+| 135 roll, heavy settings | 5.93 s | 5.65 s |
+| 135 roll, `--dust --angle 1.5`, no infrared | 3.25 s | 2.89 s |
+| 4x5 sheet, defaults | 2.27 s | 2.13 s |
+| 4x5 sheet, dust, grain and sharpening | 3.47 s | 3.14 s |
+
+The peak memory changes little. Having it without the variable would take an
+allocator of our own, for Linux only, with `unsafe` code.

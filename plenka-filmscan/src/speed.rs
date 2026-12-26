@@ -47,7 +47,7 @@ fn kernel_speed() {
 #[test]
 fn the_measures_run() {
     let rows = measure(96, 64, 1);
-    assert_eq!(rows.len(), 16);
+    assert_eq!(rows.len(), 21);
     assert!(rows.iter().all(|(_, ms)| ms.is_finite() && *ms >= 0.0));
 }
 
@@ -85,7 +85,11 @@ fn measure(w: usize, h: usize, runs: usize) -> Vec<(&'static str, f64)> {
     let whole = crate::frames::Rect { x: 0, y: 0, width: w, height: h };
     let tilt = Some(crate::perspective::Tilt { vertical: 10.0, horizontal: 3.0, focal: crate::perspective::FOCAL });
     let warp = |tilt| crate::perspective::Warp { degrees: 2.0, tilt, stretch: 0.0 };
-    let rows: [Row; 16] = [
+    let raw: Vec<u8> = a.iter().flat_map(|v| crate::samples::to_u16(*v).to_le_bytes()).collect();
+    let lean = crate::deskew::Skew { vertical: 0.3, horizontal: -0.2 };
+    let refs: Vec<&[f32]> = planes.iter().map(|p| &p[..]).collect();
+    let samples = std::cell::RefCell::new(vec![0u16; w * h]);
+    let rows: [Row; 21] = [
         ("box mean, r = 2", Box::new(|| drop(crate::filter::box_mean(&a, w, h, 2)))),
         ("box mean, r = 40", Box::new(|| drop(crate::filter::box_mean(&a, w, h, 40)))),
         ("min, r = 2", Box::new(|| drop(crate::filter::minmax2d(a.clone(), w, h, 2, false)))),
@@ -101,6 +105,11 @@ fn measure(w: usize, h: usize, runs: usize) -> Vec<(&'static str, f64)> {
         ("vignette, 3 planes", Box::new(|| crate::tone::vignette(&mut work.borrow_mut(), w, h, -1.0, 0.4))),
         ("vignette, by powf", Box::new(|| vignette_powf(&mut work.borrow_mut(), w, h, -1.0, 0.4))),
         ("turn 2 deg, 3 planes", Box::new(|| drop(crate::perspective::cut(&planes, w, h, whole, &warp(None))))),
+        ("straighten, 3 planes", Box::new(|| drop(crate::deskew::straighten_all(&refs, w, h, lean)))),
+        ("sharpen, 3 planes", Box::new(|| crate::sharpen::unsharp(&mut work.borrow_mut(), w, h, 2400.0, 0.5, 10.0, 0.01))),
+        ("dust, a plane", Box::new(|| drop(crate::dust::remove_dust(&mut crate::frames::Gray { width: w, height: h, dpi: 2400.0, data: a.clone() }, &Default::default())))),
+        ("16-bit samples read", Box::new(|| drop(crate::samples::planes_u16(&raw, 1, 0..1)))),
+        ("16-bit samples, one thread", Box::new(|| crate::samples::fill_u16(&mut samples.borrow_mut(), &a, 1.0))),
         ("perspective, 3 planes", Box::new(|| drop(crate::perspective::cut(&planes, w, h, whole, &warp(tilt))))),
     ];
     rows.iter().map(|(name, f)| (*name, time(f.as_ref(), runs))).collect()

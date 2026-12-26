@@ -26,13 +26,21 @@ repository's `CLAUDE.md`.
   scan).
   `--angle` (degrees, ±45, clockwise on the positive; `scan_angle` flips it
   for `--mirror`): the picture is a rectangle of the scan turned about its
-  centre, cut by `cut_turned` (bilinear, `versions!`; 0° is `crop_plane`,
+  centre, cut by `cut_turned` (`bilinear`; 0° is `crop_plane`,
   outputs unchanged) after the deskew, shrunk by `fit_turned` /
   `turned_fit_scale` until no corner is outside the placed picture (auto)
   or the scan (by hand). One `convert::cut_rect` serves `crop_loaded` and
   `Proxy::picture`; `Proxy::frame_turned`, `Proxy::cut`, `Proxy::sample`
   take the angle. `Known` and the proxy stay straight: an angle is a
   `RECROP` key in the GUI.
+- **`bilinear`:** the deskew's straightening and `--angle`'s turn: a frame's
+  planes read together (`resampled`), by runs of neighbors.
+- **`samples`:** 8 and 16-bit samples to planes and back, for the files and
+  the screen: no `f32::round` in a loop (a call on SSE2).
+- **`filter`:** `guided_until` works a row at a time (`guided_rows`); its
+  values do not depend on how the rows are shared between threads.
+- **Measuring a kernel:** `speed.rs` (`kernel_speed`), on one thread too; a
+  hot laptop runs at half its speed: old and new in turn, from a cool one.
 - **`perspective`:** `--perspective V,H[,F]` and `--stretch`: a camera's
   rotation (`K R K⁻¹`), then the angle, then the stretch, in one resampling
   (`Warp`, `cut`: Catmull-Rom held to its 4 neighbors, by squares of 64 px).
