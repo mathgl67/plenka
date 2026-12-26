@@ -19,6 +19,8 @@ pub enum Icon {
     /// Open: what it stands by is shown.
     Eye(bool),
     Reset,
+    Undo,
+    Redo,
     Pipette,
     Crop,
     Masks,
@@ -94,6 +96,8 @@ pub fn paint(p: &egui::Painter, icon: Icon, rect: Rect, color: Color32, ground: 
             }
         }
         Icon::Reset => reset(p, rect, s),
+        Icon::Undo => back(p, c, -1.0, s),
+        Icon::Redo => back(p, c, 1.0, s),
         Icon::Pipette => {
             // Slanted: the bulb, the collar, the glass.
             let (along, side) = (vec2(1.0, -1.0) * 0.707, vec2(1.0, 1.0) * 0.707);
@@ -165,6 +169,15 @@ fn turn(p: &egui::Painter, c: Pos2, d: f32, s: Stroke) {
     p.add(Shape::line(line, s));
     let tip = at(88f32.to_radians());
     p.add(Shape::convex_polygon(vec![tip + vec2(0.0, 1.0), tip + vec2(-3.2, -3.6), tip + vec2(3.2, -3.6)], s.color, Stroke::NONE));
+}
+
+/// An arrow to a side (`d`: 1 right, -1 left), its tail folded under it.
+fn back(p: &egui::Painter, c: Pos2, d: f32, s: Stroke) {
+    let at = |x: f32, y: f32| c + vec2(d * x, y);
+    // A half circle from the arrow's line to the tail's.
+    let bend = (0..=12).map(|k| (k as f32 / 12.0 * std::f32::consts::PI).sin_cos()).map(|(sin, cos)| at(-2.5 - 4.0 * sin, 1.0 - 4.0 * cos));
+    p.add(Shape::line(std::iter::once(at(4.0, -3.0)).chain(bend).chain([at(3.0, 5.0)]).collect(), s));
+    p.add(Shape::convex_polygon(vec![at(7.5, -3.0), at(3.0, -6.5), at(3.0, 0.5)], s.color, Stroke::NONE));
 }
 
 /// A round arrow turning back.

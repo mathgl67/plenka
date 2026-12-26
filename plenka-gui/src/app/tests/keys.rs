@@ -385,7 +385,7 @@ fn a_question_takes_the_keys() {
     h.run_steps(2);
     assert_eq!(h.state().delete, [0]);
     let before = h.state().settings.frames.clone();
-    for key in [egui::Key::R, egui::Key::Enter, egui::Key::ArrowRight] {
+    for key in [egui::Key::R, egui::Key::X, egui::Key::ArrowRight] {
         h.key_press(key);
         h.run_steps(2);
     }
@@ -484,4 +484,80 @@ fn an_error_in_words() {
         let line = said(&format!("frame 3: {e:#}"));
         assert!(line.starts_with("frame 3: ") && line.ends_with(why), "{e:#} -> {line}");
     }
+}
+
+/// A question that has the keyboard on the answer that loses nothing: Enter
+/// gives it, wherever the keyboard was, and no key reaches the roll.
+#[test]
+fn a_question_s_safe_answer_has_the_keyboard() {
+    use super::super::quit::{Leaving, Quit};
+    let d = synthetic_roll("safe-answer", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.run_steps(2);
+    let focused = |h: &Harness<'_, App>, label: &str| h.get_by_label(label).accesskit_node().is_focused();
+    h.key_press(egui::Key::Delete);
+    h.run_steps(3);
+    assert!(focused(&h, "Cancel"));
+    // A click on the question's text leaves the keyboard to it.
+    h.get_by_label_contains("These files go to the trash").click();
+    h.run_steps(3);
+    assert!(focused(&h, "Cancel"));
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::E);
+    h.run_steps(2);
+    assert!(h.state().tab == Tab::Settings, "Ctrl+E behind the question");
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert_eq!((h.state().delete.len(), h.state().frames.len()), (0, 2));
+    // Tab chooses the other.
+    h.key_press(egui::Key::Delete);
+    h.run_steps(3);
+    h.key_press(egui::Key::Tab);
+    h.run_steps(3);
+    assert!(focused(&h, "Move frame 1 to the trash"));
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert_eq!((h.state().delete.len(), h.state().frames.len()), (0, 2));
+    // Changes not saved: the same, a field typed in before.
+    h.state_mut().tab = Tab::Information;
+    h.run_steps(3);
+    h.get_all(By::new().role(Role::TextInput)).next().unwrap().click();
+    h.run_steps(3);
+    assert!(h.ctx.text_edit_focused());
+    h.state_mut().leaving = Some(Leaving::Open(d.join("none")));
+    h.run_steps(3);
+    assert!(focused(&h, "Save again"));
+    h.key_press(egui::Key::X);
+    h.key_press(egui::Key::R);
+    h.run_steps(3);
+    assert!(!h.state().rejected(0) && h.state().settings.frames.is_empty() && h.state().leaving.is_some());
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert_eq!((&h.state().leaving, h.state().quit), (&None, Quit::No));
+}
+
+/// Pasting what is not settings is told, with nothing to dismiss.
+#[test]
+fn a_text_pasted_that_is_no_settings() {
+    let d = synthetic_roll("paste-text", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.run_steps(1);
+    for (text, said) in [("https://example.org/ a note", "the clipboard holds no settings"), ("colour = 1", "not pasted: colour: not a frame's setting")] {
+        h.event(egui::Event::Paste(text.into()));
+        h.run_steps(2);
+        assert_eq!(h.state().toast.as_ref().map(|t| t.0.as_str()), Some(said));
+        assert!(h.state().errors.is_empty() && h.state().settings.frames.is_empty());
+    }
+}
+
+/// A long message stays long enough to be read, none for ever.
+#[test]
+fn a_message_stays_as_long_as_it_takes_to_read() {
+    use super::super::keys::toast_time;
+    assert!(toast_time("saved") < Duration::from_millis(1500));
+    assert!(toast_time("frame 12 rejected: left out of the export") > Duration::from_millis(2500));
+    assert_eq!(toast_time(&"x".repeat(1000)), Duration::from_secs(6));
 }

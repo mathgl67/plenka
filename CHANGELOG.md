@@ -74,6 +74,15 @@
 - The control that has the keyboard (Tab) is ringed, and the shortcuts still
   work meanwhile, but Enter, Space and the arrows, which are its own.
 - The top bar's button is **Export the roll**, which it always did.
+- Undo and redo are two arrows in the top bar, no longer in the **History**
+  menu, and say what they changed and whose it is.
+- A question has the keyboard on the answer that loses nothing (Enter gives it),
+  and what removes something apart, in red.
+- A click beside the frames of the light table, or Escape again, selects none.
+- The gray around a selected frame no longer gets lighter, which made its
+  picture look darker than the others.
+- Messages stay as long as they take to read; a text pasted that is no settings
+  is told by one, not by an error to dismiss.
 - The errors often met, and the History's versions, are in French too.
 - On black and white, the ring (G) is in tone: exposure and contrast. Its
   color variants, which changed nothing there, are no longer offered.
@@ -95,6 +104,7 @@
   on the Scan screen. It is shown wherever you are.
 - Changes that cannot be saved (disk full, folder read-only) were lost without a
   word when another roll was opened or the window closed: asked first.
+- The keys still acted on the roll behind the question of changes not saved.
 - The interface closed by itself when a frame of the holder was deleted during
   its drag, or at a click just left of the curve's graph.
 - A turn of the crop, given up by going to another frame or by leaving the

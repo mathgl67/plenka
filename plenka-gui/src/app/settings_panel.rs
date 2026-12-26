@@ -229,23 +229,29 @@ fn t_value(v: &str) -> String {
     }
 }
 
-/// A frame's own setting in words: its name, and its value when it is short.
-fn own_text(key: &str, value: &toml::Value) -> String {
-    let control = CONTROLS.iter().find(|c| c.key == key);
+/// The name of setting `key` within a sentence: "exposure".
+pub(super) fn name_of(key: &str) -> String {
     let name = match key {
         "exposure" => tr!("Exposure"),
         "zone" => tr!("Masks"),
         "retouch" => tr!("Retouch"),
         "picture" => return tr!("crop by hand").to_string(),
+        REJECT => return tr!("rejected").to_string(),
         "signature" => tr!("Signature"),
         "border" => tr!("Border"),
         "perspective" => tr!("Perspective"),
         "stretch" => tr!("Stretch"),
-        _ => control.map_or(key, |c| crate::i18n::t(c.label)),
+        _ => CONTROLS.iter().find(|c| c.key == key).map_or(key, |c| t(c.label)),
     };
     // "Exposure" in a list is "exposure".
     let mut chars = name.chars();
-    let name: String = chars.next().into_iter().flat_map(char::to_lowercase).chain(chars).collect();
+    chars.next().into_iter().flat_map(char::to_lowercase).chain(chars).collect()
+}
+
+/// A frame's own setting in words: its name, and its value when it is short.
+fn own_text(key: &str, value: &toml::Value) -> String {
+    let control = CONTROLS.iter().find(|c| c.key == key);
+    let name = name_of(key);
     let signed = key == "exposure" || matches!(control.map(|c| &c.kind), Some(Kind::Number(range, ..)) if *range.start() < 0.0);
     let number = value.as_float().or(value.as_integer().map(|n| n as f64));
     let shown = match (value, number) {
@@ -1255,14 +1261,14 @@ impl App {
     /// if the text is not a frame's settings.
     pub(super) fn paste_frame_settings(&mut self, i: usize, text: &str) -> Result<(), String> {
         let n = self.frames[i].number;
-        let table: toml::Table = text.parse().map_err(|e| tr!("not settings: {}", e))?;
+        let table: toml::Table = text.parse().map_err(|_| tr!("the clipboard holds no settings").to_string())?;
         if let Some(k) = table.keys().find(|k| !PER_FRAME.contains(&k.as_str())) {
-            return Err(tr!("{}: not a frame's setting", k));
+            return Err(tr!("not pasted: {}", tr!("{}: not a frame's setting", k)));
         }
         // Checked as the file would be read.
         let mut doc = toml::Table::new();
         doc.insert("frames".into(), toml::Value::Table([(n.to_string(), toml::Value::Table(table.clone()))].into_iter().collect()));
-        plenka_roll::settings_file::SettingsFile::parse(&toml::to_string(&doc).unwrap_or_default(), "the clipboard").map_err(|e| format!("{e:#}"))?;
+        plenka_roll::settings_file::SettingsFile::parse(&toml::to_string(&doc).unwrap_or_default(), "the clipboard").map_err(|e| tr!("not pasted: {}", format!("{e:#}")))?;
         let mut new: toml::Table = table.into_iter().filter(|(k, _)| !NOT_COPIED.contains(&k.as_str())).collect();
         if let Some(own) = self.settings.frames.get(&n) {
             new.extend(own.iter().filter(|(k, _)| is_kept(k)).map(|(k, v)| (k.clone(), v.clone())));

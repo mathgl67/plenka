@@ -119,6 +119,19 @@ impl App {
         self.show_active(i);
     }
 
+    /// The active frame alone if others are selected with it, else none.
+    pub(super) fn select_fewer(&mut self) {
+        match self.selected {
+            Some(i) if !self.also.is_empty() => self.select(i),
+            _ => self.select_these(BTreeSet::new()),
+        }
+    }
+
+    /// No frame selected.
+    pub(super) fn select_none(&mut self) {
+        self.select_these(BTreeSet::new());
+    }
+
     /// Exactly these frames selected; none only on the light table (the
     /// frame view shows one).
     fn select_these(&mut self, these: BTreeSet<usize>) {

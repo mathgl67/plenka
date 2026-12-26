@@ -50,8 +50,16 @@ const HELP_COLUMN: f32 = 470.0;
 /// The space between the help's columns, and around them in the window.
 const HELP_GAP: f32 = 24.0;
 
-/// How long what a key did stays shown.
+/// How long what a key did stays shown: the time to see it, that to read
+/// each of its letters, and no more than this.
 const TOAST: Duration = Duration::from_millis(1200);
+const TOAST_LETTER: Duration = Duration::from_millis(40);
+const TOAST_MOST: Duration = Duration::from_secs(6);
+
+/// How long `text` stays shown.
+pub(super) fn toast_time(text: &str) -> Duration {
+    (TOAST + TOAST_LETTER * text.chars().count() as u32).min(TOAST_MOST)
+}
 
 impl App {
     /// What is in front of the roll takes the keys: a list open, a question
@@ -62,16 +70,23 @@ impl App {
         // The Escape that takes the keyboard from a widget (egui did it
         // already) does nothing else.
         let focused = ctx.egui_wants_keyboard_input();
-        if std::mem::replace(&mut self.had_focus, focused) && !focused && !self.popup_open {
+        // A question has the focus itself: its Escape is an answer.
+        let question = self.asked();
+        if std::mem::replace(&mut self.had_focus, focused) && !focused && !self.popup_open && !question {
             ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
         }
-        let question = !self.delete.is_empty() || self.replace.is_some() || matches!(self.quit, Quit::Asked | Quit::Stopping);
         let window = self.reciping.window.open || self.signing.window.open || self.bordering.open || self.report;
         self.front = self.popup_open || question || window;
+        if question && !self.popup_open {
+            // Enter and Space press its button, the arrows and Tab choose it.
+            let own = [Key::Escape, Key::Tab, Key::Enter, Key::Space, Key::ArrowLeft, Key::ArrowRight];
+            ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { key, pressed: true, .. } if !own.contains(key))));
+            return;
+        }
         if focused {
             return;
         }
-        if !self.popup_open && !question && (window || self.perf.open) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+        if !self.popup_open && (window || self.perf.open) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             // One at a time.
             for open in [&mut self.signing.window.open, &mut self.bordering.open, &mut self.reciping.window.open, &mut self.report, &mut self.perf.open] {
                 if std::mem::take(open) {
@@ -80,11 +95,16 @@ impl App {
             }
         }
         if self.front {
-            // Escape is the list's or the question's; Tab goes through the
-            // controls. Over a window alone, the keys with Ctrl still work.
-            let hard = self.popup_open || question;
+            // Escape is the list's; Tab goes through the controls. Over a
+            // window alone, the keys with Ctrl still work.
+            let hard = self.popup_open;
             ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { key, modifiers, pressed: true, .. } if !matches!(key, Key::Escape | Key::Tab) && (hard || !(modifiers.command || *key == Key::F1)))));
         }
+    }
+
+    /// Whether a question is asked: every one goes here.
+    fn asked(&self) -> bool {
+        !self.delete.is_empty() || self.replace.is_some() || self.leaving.is_some() || matches!(self.quit, Quit::Asked | Quit::Stopping)
     }
 
     /// What is on the screen, for the keys (`keymap::place`).
@@ -183,9 +203,8 @@ impl App {
         if !self.view.open && self.working() && ctx.memory(|m| m.top_modal_layer().is_none()) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.stop_work();
         }
-        if !self.view.open && !self.also.is_empty() && ctx.memory(|m| m.top_modal_layer().is_none()) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
-            self.also.clear();
-            self.reach = None;
+        if !self.view.open && self.selected.is_some() && ctx.memory(|m| m.top_modal_layer().is_none()) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            self.select_fewer();
         }
         self.selection_keys(ctx);
         if self.masking() {
@@ -493,8 +512,9 @@ impl App {
                 _ => tr!("settings pasted on {} frames", all.len()),
             }),
             Err(e) => {
-                self.fail(format!("paste: {e}"));
-                self.say(tr!("not pasted: {}", e));
+                // Nothing is lost: told, not a banner to dismiss.
+                self.log.push(format!("paste: {e}"));
+                self.say(e);
             }
         }
     }
@@ -507,7 +527,7 @@ impl App {
     /// What a key just did, over the top of the view.
     pub(super) fn show_toast(&mut self, ui: &egui::Ui) {
         let Some((text, at)) = &self.toast else { return };
-        let left = TOAST.saturating_sub(at.elapsed());
+        let left = toast_time(text).saturating_sub(at.elapsed());
         if left.is_zero() {
             self.toast = None;
             return;

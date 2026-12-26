@@ -4,6 +4,7 @@
 //! Errors and warnings drawn so that they are seen: a tinted box with a
 //! mark, not only colored text.
 
+use crate::look;
 use eframe::egui;
 
 /// An error in a tinted box: the text's response (its accessible name).
@@ -21,7 +22,7 @@ pub(crate) fn warning(ui: &mut egui::Ui, text: impl Into<String>) -> egui::Respo
 /// `text` in `color`, after a "!" mark, in a box tinted with it.
 fn boxed(ui: &mut egui::Ui, text: String, color: egui::Color32) -> egui::Response {
     egui::Frame::new()
-        .fill(color.gamma_multiply(0.14))
+        .fill(color.gamma_multiply(look::TINT))
         .stroke(egui::Stroke::new(1.0, color.gamma_multiply(0.7)))
         .corner_radius(crate::look::CORNER)
         .inner_margin(egui::Margin::symmetric(8, 4))

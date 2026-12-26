@@ -677,3 +677,50 @@ fn unsaved_changes_are_not_lost_unasked() {
     h.run_steps(2);
     assert_eq!(h.state().quit, Quit::Now);
 }
+
+/// Undo and redo say what changed and whose it is, or that nothing did.
+#[test]
+fn undo_says_what_it_does() {
+    let d = synthetic_roll("undo-says", 3);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let float = |v| Some(toml::Value::Float(v));
+    let said = |h: &mut Harness<'_, App>, button: &str| {
+        h.state_mut().toast = None;
+        h.get_by_label(button).click();
+        h.run_steps(3);
+        h.state().toast.as_ref().map(|t| t.0.clone()).unwrap_or_default()
+    };
+    let step = |h: &mut Harness<'_, App>, set: &[(Option<u32>, &str, f64)]| {
+        for &(n, key, v) in set {
+            h.state_mut().set(n, key, float(v));
+        }
+        h.state_mut().changed(None);
+        h.state_mut().save();
+        h.run_steps(2);
+    };
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(2);
+    assert_eq!(h.state().toast.as_ref().map(|t| t.0.as_str()), Some("nothing to undo"));
+    step(&mut h, &[(None, "contrast", 0.3)]);
+    step(&mut h, &[(Some(1), "exposure", 0.5), (Some(2), "exposure", 0.5)]);
+    step(&mut h, &[(None, "contrast", 0.1), (None, "clarity", 0.1), (None, "grain", 0.1), (Some(3), "vignette", 0.1)]);
+    h.state_mut().info.file.set(Some(2), "note", "two");
+    h.state_mut().save();
+    h.run_steps(2);
+    assert_eq!(said(&mut h, "Undo"), "undone: information");
+    assert_eq!(said(&mut h, "Undo"), "undone: 4 settings, whole roll, frame 3");
+    assert_eq!(said(&mut h, "Undo"), "undone: exposure, frames 1, 2");
+    assert_eq!(said(&mut h, "Undo"), "undone: contrast, whole roll");
+    assert_eq!(said(&mut h, "Redo"), "redone: contrast, whole roll");
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Y);
+    h.run_steps(2);
+    assert_eq!(h.state().toast.as_ref().map(|t| t.0.as_str()), Some("redone: exposure, frames 1, 2"));
+    settle(&mut h);
+    // A frame deleted: its settings come back, not its scan.
+    h.state_mut().delete_frames(&[1]);
+    settle(&mut h);
+    assert_eq!(said(&mut h, "Undo"), "undone: exposure, frame 2 (the scans deleted stay in the trash)");
+    assert_eq!(h.state().frames.len(), 2);
+    settle(&mut h);
+}

@@ -21,14 +21,15 @@ The window has two screens, chosen at the top left:
 |---|---|
 | **Roll**, **Scan** | the two screens |
 | the roll's menu | named after the roll's folder (**Open a roll…** before one is open): type the folder and **Open** (**New roll** when it does not exist yet), or **Browse…**, which also creates one for a new roll; below, the rolls opened before, and **Recompute**: measure every frame again from the scans on disk, taking new ones, and render the roll again. The scans go to the roll open |
-| **History** | undo, redo, and the versions of the settings kept in the roll (see [History](history.md#earlier-versions)) |
+| **History** | the versions of the settings kept in the roll (see [History](history.md#earlier-versions)) |
+| the two arrows | [undo and redo](history.md#undo) |
 | **?** | keyboard and mouse help (also <kbd>F1</kbd>), the report, the [report for support](testing.md#5-save-the-report), the Performance window, the theme, the graphics acceleration and the language |
 | **saved** | the roll's settings are on disk; beside it, what is being measured or rendered |
 | **Size** | the size of the frames on the light table (or <kbd>Ctrl</kbd>+wheel) |
 | sun or moon | switch to the light or the dark theme |
 | **Export the roll** | at the right end: write the positives (see [Exporting](export.md)) |
 
-**History** and **Export the roll** are the Roll screen's,
+**History**, the arrows and **Export the roll** are the Roll screen's,
 and **Size** the light table's: the bar shows them there only.
 
 Without a roll open, the window shows those opened before, each with its

@@ -53,6 +53,7 @@ are rendered first.
 | every frame | **Select all**, or <kbd>Ctrl</kbd>+<kbd>A</kbd> |
 | the others, or those set apart, dusty, soft, rejected | the **Select by…** menu |
 | only one again | click it, or <kbd>Escape</kbd> |
+| none | click beside the frames, or <kbd>Escape</kbd> again |
 
 The filmstrip under the [frame view](frame-view.md) selects the same way.
 The frame with the thicker edge is the active one: the histogram, the

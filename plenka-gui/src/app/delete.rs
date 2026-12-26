@@ -5,8 +5,8 @@
 //! the system's trash, their own settings and information removed, after a
 //! confirmation. The positives already exported stay.
 
-use crate::look;
 use crate::i18n::tr;
+use crate::question::{self, danger, safe};
 use super::App;
 use crate::work::Which;
 use eframe::egui;
@@ -39,37 +39,27 @@ impl App {
         let which = self.delete.clone();
         let files: Vec<PathBuf> = which.iter().flat_map(|&i| plenka_roll::files::frame_files(&self.frames[i].path)).collect();
         let dir = self.dir.clone().unwrap_or_default();
-        let mut answer = None;
-        let modal = egui::Modal::new(egui::Id::unique("delete-frame")).show(ctx, |ui| {
-            match which[..] {
-                [i] => {
-                    ui.heading(tr!("Delete frame {}?", self.frames[i].number));
-                    ui.label(tr!("These files go to the trash; the frame's own settings and information are removed:"));
-                }
-                _ => {
-                    ui.heading(tr!("Delete {} frames ({})?", which.len(), self.numbers_of(&which)));
-                    ui.label(tr!("These files go to the trash; the frames' own settings and information are removed:"));
-                }
-            }
+        let title = match which[..] {
+            [i] => tr!("Delete frame {}?", self.frames[i].number),
+            _ => tr!("Delete {} frames ({})?", which.len(), self.numbers_of(&which)),
+        };
+        let trash = match which[..] {
+            [i] => tr!("Move frame {} to the trash", self.frames[i].number),
+            _ => tr!("Move {} frames to the trash", which.len()),
+        };
+        let body = |ui: &mut egui::Ui| {
+            ui.label(match which[..] {
+                [_] => tr!("These files go to the trash; the frame's own settings and information are removed:"),
+                _ => tr!("These files go to the trash; the frames' own settings and information are removed:"),
+            });
             egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
                 for p in &files {
                     ui.monospace(p.strip_prefix(&dir).unwrap_or(p).display().to_string());
                 }
             });
             ui.label(egui::RichText::new(tr!("The positives already exported stay.")).weak());
-            ui.add_space(look::GAP);
-            ui.horizontal(|ui| {
-                if ui.button(tr!("Move to trash")).clicked() {
-                    answer = Some(true);
-                }
-                if ui.button(tr!("Cancel")).clicked() {
-                    answer = Some(false);
-                }
-            });
-        });
-        if modal.should_close() && answer.is_none() {
-            answer = Some(false);
-        }
+        };
+        let answer = question::ask(ctx, "delete-frame", &title, body, &[safe(false, tr!("Cancel")), danger(true, &trash)], false);
         if let Some(yes) = answer {
             self.delete.clear();
             if yes {

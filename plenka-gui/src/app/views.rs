@@ -119,14 +119,13 @@ impl Backdrop {
         Backdrop::ALL[(i + 1) % Backdrop::ALL.len()]
     }
 
-    /// A frame's cell on the light table: the background, a little lighter
-    /// (darker on white) under the pointer, more when selected.
-    fn cell(self, selected: bool, hovered: bool) -> egui::Color32 {
-        let d = if selected { 34 } else if hovered { 16 } else { 0 };
+    /// The color a picture is seen on, the same for every frame, selected or
+    /// not: a lighter one makes the picture look darker.
+    fn cell(self) -> egui::Color32 {
         match self {
-            Backdrop::Gray => egui::Color32::from_gray(119 + d),
-            Backdrop::Black => egui::Color32::from_gray(d + d / 2),
-            Backdrop::White => egui::Color32::from_gray(255 - d),
+            Backdrop::Gray => egui::Color32::from_gray(119),
+            Backdrop::Black => egui::Color32::BLACK,
+            Backdrop::White => egui::Color32::WHITE,
         }
     }
 
@@ -825,6 +824,8 @@ impl App {
         let reveal = std::mem::take(&mut self.reveal);
         let median = self.focus_median();
         let by = self.recipe_shown().cloned();
+        // Under the frames: a click beside them selects none.
+        let table = ui.interact(ui.available_rect_before_wrap(), ui.scope_id().with("table"), egui::Sense::click());
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.spacing_mut().item_spacing = egui::vec2(gap, gap);
             ui.horizontal_wrapped(|ui| {
@@ -854,6 +855,8 @@ impl App {
         self.visible = visible;
         if let Some((i, click)) = clicked {
             self.click(i, click);
+        } else if table.clicked() && ui.input(|i| i.modifiers.is_none()) {
+            self.select_none();
         }
         if zoom {
             self.open_view();
@@ -867,7 +870,7 @@ impl App {
     /// The frame clicked, and the menu's action.
     fn tile(&mut self, ui: &egui::Ui, i: usize, rect: egui::Rect, resp: egui::Response, (median, by): (Option<f32>, Option<&Recipe>)) -> (Option<(usize, Click)>, Option<MenuChoice>) {
         let selected = self.is_selected(i);
-        ui.painter().rect_filled(rect, look::CORNER, self.backdrop.cell(selected, resp.hovered()));
+        ui.painter().rect_filled(rect, look::CORNER, self.backdrop.cell());
         let at = self.paint_tile(ui, i, rect.shrink(TILE_MARGIN), by);
         let f = &self.frames[i];
         // Named for screen readers (and the tests): its scan's file.
@@ -876,7 +879,7 @@ impl App {
         let dusty = self.dusty(i);
         let focus = self.focus_of(i, median);
         let soft = focus.is_some_and(|f| f.1 < super::SOFT);
-        paint_frame(ui, rect, f, at, (selected, self.selected == Some(i)), self.backdrop, !self.set_apart(i).is_empty(), dusty.is_some(), soft);
+        paint_frame(ui, rect, f, at, (selected, self.selected == Some(i), resp.hovered()), self.backdrop, !self.set_apart(i).is_empty(), dusty.is_some(), soft);
         if self.rejected(i) {
             // Inside the selection's ring.
             ui.painter().rect_filled(rect.shrink(4.0), look::CORNER, over::REJECTED);
@@ -1295,7 +1298,7 @@ fn scan_image(planes: &[Vec<f32>], w: usize, h: usize) -> egui::ColorImage {
 /// `picture` (a spinner while it comes): its number with a dot when it has settings of its own
 /// (`own`) and its own rotation, the `dusty` and `soft` marks.
 #[allow(clippy::too_many_arguments)]
-fn paint_frame(ui: &egui::Ui, rect: egui::Rect, f: &super::Frame, picture: Option<egui::Rect>, (selected, active): (bool, bool), backdrop: Backdrop, apart: bool, dusty: bool, soft: bool) {
+fn paint_frame(ui: &egui::Ui, rect: egui::Rect, f: &super::Frame, picture: Option<egui::Rect>, (selected, active, hovered): (bool, bool, bool), backdrop: Backdrop, apart: bool, dusty: bool, soft: bool) {
     let painter = ui.painter().clone();
     if let Some(at) = picture {
         if f.shown == 0 {
@@ -1315,6 +1318,9 @@ fn paint_frame(ui: &egui::Ui, rect: egui::Rect, f: &super::Frame, picture: Optio
         let width = if active { 3.0 } else { 1.5 };
         painter.rect_stroke(rect.expand(1.0), look::CORNER, egui::Stroke::new(width + 2.0, over::EDGE), egui::StrokeKind::Inside);
         painter.rect_stroke(rect, look::CORNER, egui::Stroke::new(width, over::RING), egui::StrokeKind::Inside);
+    } else if hovered {
+        // Outside the cell: what surrounds the picture does not change.
+        painter.rect_stroke(rect, look::CORNER, egui::Stroke::new(1.5, ui.visuals().text_color()), egui::StrokeKind::Outside);
     }
     // The frame's number; sliders when its settings set it apart, quieter
     // than what it may need.
@@ -1396,11 +1402,9 @@ mod tests {
     #[test]
     fn the_frames_marks_are_seen_on_every_background() {
         for b in Backdrop::ALL {
-            for (selected, hovered) in [(false, false), (false, true), (true, false)] {
-                let cell = b.cell(selected, hovered);
-                assert!(contrast(b.text(), cell) >= 4.5, "{b:?}: {:.2}", contrast(b.text(), cell));
-                assert!(contrast(over::RING, cell).max(contrast(over::EDGE, cell)) >= 3.0, "{b:?}");
-            }
+            let cell = b.cell();
+            assert!(contrast(b.text(), cell) >= 4.5, "{b:?}: {:.2}", contrast(b.text(), cell));
+            assert!(contrast(over::RING, cell).max(contrast(over::EDGE, cell)) >= 3.0, "{b:?}");
         }
         assert!(contrast(over::RING, over::EDGE) >= 3.0);
         for picture in [0, 119, 255].map(Color32::from_gray) {

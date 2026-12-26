@@ -48,7 +48,7 @@ touches à cette place, sans <kbd>Maj</kbd> en AZERTY aussi.
 | <kbd>Ctrl</kbd>+<kbd>A</kbd> | sélectionner toutes les vues |
 | <kbd>Ctrl</kbd>+clic, <kbd>Maj</kbd>+clic | ajouter une vue à la sélection ou l'en retirer ; sélectionner toutes celles jusqu'à elle |
 | <kbd>Maj</kbd>+flèches, <kbd>Début</kbd>, <kbd>Fin</kbd> | étendre la sélection |
-| <kbd>Échap</kbd> | arrêter la mesure et les rendus en cours ; sinon revenir à une seule vue sélectionnée |
+| <kbd>Échap</kbd> | arrêter la mesure et les rendus en cours ; sinon revenir à une seule vue sélectionnée, puis à aucune |
 
 ## Les réglages
 

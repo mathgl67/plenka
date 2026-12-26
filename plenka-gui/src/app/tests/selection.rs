@@ -74,7 +74,7 @@ fn a_frame_deleted() {
     h.get_by_label_contains("Delete frame").click();
     h.run_steps(4);
     h.get_by_label_contains("Delete frame 2?");
-    h.get_by_label("Move to trash").click();
+    h.get_by_label("Move frame 2 to the trash").click();
     h.run_steps(2);
     let a = h.state();
     assert_eq!(a.frames.iter().map(|f| f.number).collect::<Vec<_>>(), [1, 3]);
@@ -292,7 +292,7 @@ fn several_frames_edited_and_deleted() {
     h.key_press(Key::Delete);
     h.run_steps(4);
     h.get_by_label("Delete 3 frames (1, 2, 4)?");
-    h.get_by_label("Move to trash").click();
+    h.get_by_label("Move 3 frames to the trash").click();
     h.run_steps(2);
     let a = h.state();
     assert_eq!(a.frames.iter().map(|f| f.number).collect::<Vec<_>>(), [2, 3, 5]);
@@ -487,4 +487,40 @@ fn only_what_changed_is_done_again() {
     let mut which = Some(work::Which::from(Some(1)));
     work::Which::All.added_to(&mut which);
     assert_eq!(which, Some(work::Which::All));
+}
+
+/// Escape leaves one frame selected, then none; so does a click beside the
+/// frames, unless a key is held.
+#[test]
+fn the_selection_emptied() {
+    let d = synthetic_roll("no-selection", 3);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.state_mut().extend_to(2);
+    h.run_steps(2);
+    for left in [vec![0], vec![], vec![]] {
+        h.key_press(egui::Key::Escape);
+        h.run_steps(2);
+        assert_eq!(h.state().selection(), left);
+    }
+    h.state_mut().select(1);
+    h.run_steps(2);
+    let beside = egui::pos2(500.0, 880.0);
+    let click = |h: &mut Harness<'_, App>, modifiers| {
+        h.event(egui::Event::PointerMoved(beside));
+        h.run_steps(1);
+        for pressed in [true, false] {
+            h.event_modifiers(egui::Event::PointerButton { pos: beside, button: egui::PointerButton::Primary, pressed, modifiers }, modifiers);
+        }
+        h.run_steps(2);
+    };
+    click(&mut h, egui::Modifiers::SHIFT);
+    assert_eq!(h.state().selection(), [1]);
+    click(&mut h, egui::Modifiers::NONE);
+    assert_eq!(h.state().selection(), [0usize; 0]);
+    // A frame clicked is selected still.
+    h.get_by_label("r-02.tiff").click();
+    h.run_steps(2);
+    assert_eq!(h.state().selection(), [1]);
 }

@@ -42,7 +42,8 @@ repository's `CLAUDE.md`.
   eframe's `save` at exit),
   `perf.rs` (the Performance window, Ctrl+Shift+P or the "?" menu: jobs
   under way, the latest as bars of their stages, a table by stage; Keep
-  statistics, remembered), `history.rs` (undo/redo of the saved texts, Ctrl+Z; the History menu:
+  statistics, remembered), `history.rs` (undo/redo of the saved texts, Ctrl+Z, `undo_buttons`; `changes`
+  says what they changed and whose; the History menu:
   snapshots, restore through `apply`, which measures again only if a
   `REMEASURE` key changed), `keys.rs` (what the keys do,
   `App::shortcuts`; which key does what, where (`App::place`) is the table of
@@ -52,6 +53,7 @@ repository's `CLAUDE.md`.
   digits by its place, for AZERTY; a new key is a row there and its action
   here; `step_setting` moves the active setting; Ctrl+C/V are
   `Event::Copy`/`Event::Paste` text;
+  `App::asked`: a question is open, every one listed there;
   `keys_in_front`, before all: a list, a question or a window (recipes,
   signatures, the report) in front takes the keys (`App::front`), Escape
   closes the window; a new window or question goes there),
@@ -195,7 +197,8 @@ repository's `CLAUDE.md`.
   default; black, white; F9, the top bar's squares; remembered): a mat
   around the pictures only, the rest is the theme's: `canvas`'s `mat`
   (`rects::mat_margin` of air around the image), the ring's tiles, the
-  light table's and filmstrip's cells (`Backdrop::cell`).
+  light table's and filmstrip's cells (`Backdrop::cell`: the same selected or
+  not, a ring says it).
   Masks (M, `app/zones.rs`, `ZoneTool` in `FrameView::zones`; `masking()`):
   the side panel then shows `zones_panel` for the settings, `zone_keys` replaces
   `setting_keys` (Delete is the mask's). `Shown` leads from the screen to mm of
@@ -263,6 +266,9 @@ repository's `CLAUDE.md`.
   `WIDE`, `CORNER`, `TEXT`, `SMALL`: no other sizes. Its tests hold the contrasts
   (4.5:1 text, 3:1 what is used): a new color goes there with its check.
 - **`icons.rs`:** the painted icons (`Icon`) and their `button`, named on hover.
+- **`question.rs`:** `ask`, for every question asked over the window: `safe`
+  answers first, the first with the focus, `danger` ones apart in the errors'
+  color; Enter never loses anything.
 - **`widgets.rs`:** painted pieces the panels share: `segmented`
   choices, `tool_band`, `focus_ring`, `section_header`, `heading`, `checkbox` (never
   `ui.checkbox`: outlined),

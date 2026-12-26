@@ -5,8 +5,10 @@ The scans are never changed: whatever you do to a roll can be undone.
 ## Undo
 
 <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes a change, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>
-(or <kbd>Ctrl</kbd>+<kbd>Y</kbd>) redoes it. Both are also in the
-**History** menu.
+(or <kbd>Ctrl</kbd>+<kbd>Y</kbd>) redoes it; so do the two arrows
+in the top bar. A message says what changed and whose it is: *undone: contrast,
+whole roll*. After frames are deleted, undo brings back their settings, not
+their scans, which are in the system's trash.
 
 To undo one setting only, double-click its name: it goes back to its
 default (a frame's, to the roll's). **Reset frame** puts all the frame's

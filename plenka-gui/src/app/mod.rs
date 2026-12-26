@@ -53,6 +53,7 @@ use crate::look;
 use crate::icons::{self, Icon};
 use crate::i18n::{self, tr};
 use crate::keymap::{self, Act};
+use crate::question;
 use crate::scan::ScanScreen;
 use crate::work::{self, Which};
 use crate::widgets;
@@ -473,27 +474,15 @@ impl App {
     fn replace_window(&mut self, ctx: &egui::Context) {
         let Some(folders) = &self.replace else { return };
         let dir = self.dir.clone().unwrap_or_default();
-        let mut answer = None;
-        let modal = egui::Modal::new(egui::Id::unique("replace-export")).show(ctx, |ui| {
-            ui.heading(tr!("Replace the export?"));
+        let body = |ui: &mut egui::Ui| {
             ui.label(tr!("These folders already hold files. They go to the trash, all they hold with them, then the positives are written again:"));
             for (f, n) in folders {
                 let name = f.strip_prefix(&dir).unwrap_or(f).display();
                 ui.monospace(if *n == 1 { tr!("{}: 1 file", name) } else { tr!("{}: {} files", name, n) });
             }
-            ui.add_space(look::GAP);
-            ui.horizontal(|ui| {
-                if ui.button(tr!("Move to trash and export")).clicked() {
-                    answer = Some(true);
-                }
-                if ui.button(tr!("Cancel")).clicked() {
-                    answer = Some(false);
-                }
-            });
-        });
-        if modal.should_close() && answer.is_none() {
-            answer = Some(false);
-        }
+        };
+        let answers = [question::safe(false, tr!("Cancel")), question::danger(true, tr!("Move to trash and export"))];
+        let answer = question::ask(ctx, "replace-export", tr!("Replace the export?"), body, &answers, false);
         if let Some(yes) = answer {
             let folders = self.replace.take().unwrap_or_default().into_iter().map(|f| f.0).collect();
             if yes {
@@ -539,6 +528,9 @@ impl App {
             let exporting = self.export.as_ref().is_some_and(|e| e.done.is_none());
             if roll {
                 self.history_menu(ui);
+                if self.dir.is_some() {
+                    self.undo_buttons(ui);
+                }
             }
             self.help_menu(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -776,7 +768,7 @@ impl App {
             text = format!("{text} ({})", tr!("and {} more", more));
         }
         ui.add_space(look::TIGHT);
-        egui::Frame::new().fill(color.gamma_multiply(0.14)).stroke(egui::Stroke::new(1.0, color.gamma_multiply(0.7))).corner_radius(look::CORNER).inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
+        egui::Frame::new().fill(color.gamma_multiply(look::TINT)).stroke(egui::Stroke::new(1.0, color.gamma_multiply(0.7))).corner_radius(look::CORNER).inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_top(|ui| {
                 notice::mark(ui, color);
@@ -1111,7 +1103,7 @@ fn in_words(line: &str) -> String {
     if let Some((n, why)) = line.strip_prefix("frame ").and_then(|l| l.split_once(": ")).filter(|(n, _)| n.parse::<u32>().is_ok()) {
         return format!("{}: {}", tr!("frame {}", n), in_words(why));
     }
-    for (what, said) in [("export: ", tr!("export")), ("scan: ", tr!("scan")), ("history: ", tr!("history")), ("paste: ", tr!("paste"))] {
+    for (what, said) in [("export: ", tr!("export")), ("scan: ", tr!("scan")), ("history: ", tr!("history"))] {
         if let Some(why) = line.strip_prefix(what) {
             return format!("{said}: {}", in_words(why));
         }

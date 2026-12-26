@@ -326,7 +326,7 @@ const SECTIONS: &[Section] = &[
             named(TABLE, &[(Act::RowUp, &[key(Key::ArrowUp)]), (Act::RowDown, &[key(Key::ArrowDown)])], "Up, Down", "the frame above, below"),
             row(TABLE, &[(Act::OpenFrame, &[key(Key::Enter)])], "the frame large"),
             row(TABLE, &[(Act::Larger, &[key(Key::Plus), key(Key::Equals)]), (Act::Smaller, &[key(Key::Minus)])], "larger or smaller frames (or Ctrl+wheel)"),
-            row(ROLL, &[(Act::SelectAll, &[ctrl(Key::A)])], "select all the frames; Escape: only one"),
+            row(ROLL, &[(Act::SelectAll, &[ctrl(Key::A)])], "select all the frames; Escape: only one, then none"),
             note(TABLE, "Ctrl+click, Shift+click", "add or remove a frame; all those up to it"),
             named(
                 ROLL,
@@ -335,7 +335,7 @@ const SECTIONS: &[Section] = &[
                 "extend the selection (also Home, End)",
             ),
             named(TABLE, &[(Act::ExtendUp, &[shift(Key::ArrowUp)]), (Act::ExtendDown, &[shift(Key::ArrowDown)])], "Shift+Up, Down", "extend the selection by a row"),
-            note(TABLE, "Escape", "stop the work under way, else only one frame selected"),
+            note(TABLE, "Escape", "stop the work under way, else only one frame selected, then none"),
         ],
     },
     Section {

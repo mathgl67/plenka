@@ -1206,7 +1206,11 @@ fn closing_goes_on_or_does_not_wait() {
     h.run_steps(2);
     assert_eq!((h.state().quit, cancel.load(Ordering::Relaxed)), (Quit::No, false));
     h.state_mut().quit = Quit::Stopping;
+    h.run_steps(3);
+    // The only answer loses something: Enter does not give it.
+    h.key_press(egui::Key::Enter);
     h.run_steps(2);
+    assert_eq!(h.state().quit, Quit::Stopping);
     h.get_by_label("Quit now").click();
     h.run_steps(2);
     assert_eq!(h.state().quit, Quit::Now);

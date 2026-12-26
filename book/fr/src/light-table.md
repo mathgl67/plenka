@@ -54,6 +54,7 @@ visibles sont rendues en premier.
 | toutes les vues | **Tout sélectionner**, ou <kbd>Ctrl</kbd>+<kbd>A</kbd> |
 | les autres, ou celles réglées à part, poussiéreuses, floues, écartées | le menu **Sélectionner par…** |
 | de nouveau une seule | cliquez-la, ou <kbd>Échap</kbd> |
+| aucune | cliquez à côté des vues, ou <kbd>Échap</kbd> à nouveau |
 
 Le bandeau de film sous la [vue en grand](frame-view.md) sélectionne de la
 même façon. La vue au bord plus épais est la vue active : l'histogramme,

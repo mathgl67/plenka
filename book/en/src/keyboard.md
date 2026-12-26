@@ -47,7 +47,7 @@ being typed. A letter is the one the key bears; <kbd>1</kbd> to
 | <kbd>Ctrl</kbd>+<kbd>A</kbd> | select every frame |
 | <kbd>Ctrl</kbd>+click, <kbd>Shift</kbd>+click | add a frame to the selection or take it out; select all those up to it |
 | <kbd>Shift</kbd>+arrows, <kbd>Home</kbd>, <kbd>End</kbd> | extend the selection |
-| <kbd>Escape</kbd> | stop the measuring and the renders under way; else back to one frame selected |
+| <kbd>Escape</kbd> | stop the measuring and the renders under way; else back to one frame selected, then none |
 
 ## Settings
 

@@ -16,6 +16,7 @@ mod i18n;
 mod icons;
 mod keymap;
 mod look;
+mod question;
 mod rects;
 mod scan;
 mod widgets;

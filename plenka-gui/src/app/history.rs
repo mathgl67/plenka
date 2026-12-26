@@ -6,14 +6,20 @@
 
 use plenka_filmscan::{retouch::Stamp, zone::Zone};
 use crate::i18n::tr;
+use crate::icons::{self, Icon};
 use crate::keymap::{self, Act};
 use super::information::Info;
-use super::settings_panel::REMEASURE;
+use super::selection::numbers;
+use super::settings_panel::{name_of, REMEASURE};
 use super::App;
 use eframe::egui;
 use plenka_roll::history::{self, Version};
 use plenka_roll::roll::RollFile;
 use plenka_roll::settings_file::{SettingsFile, FILE_NAME};
+use std::collections::BTreeSet;
+
+/// How many settings an undo names; more are counted.
+const NAMED: usize = 3;
 
 /// Where the item at `chosen` of `was` is in `now`, after an undo or a redo:
 /// at its place in a list as long (it may have changed), else where the same
@@ -60,31 +66,43 @@ impl App {
     pub(super) fn undo(&mut self, ctx: &egui::Context) {
         // A change not saved yet is the step undone.
         self.save();
-        let Some(texts) = self.saving.undo.pop() else { return };
+        let Some(texts) = self.saving.undo.pop() else { return self.say(tr!("nothing to undo").into()) };
         self.saving.redo.push(self.texts_saved());
-        self.apply(ctx, texts);
+        if let Some(what) = self.apply(ctx, texts) {
+            self.say(tr!("undone: {}", what));
+        }
     }
 
     pub(super) fn redo(&mut self, ctx: &egui::Context) {
         // A change not saved yet starts a new history: nothing to redo.
         self.save();
-        let Some(texts) = self.saving.redo.pop() else { return };
+        let Some(texts) = self.saving.redo.pop() else { return self.say(tr!("nothing to redo").into()) };
         self.saving.undo.push(self.texts_saved());
-        self.apply(ctx, texts);
+        if let Some(what) = self.apply(ctx, texts) {
+            self.say(tr!("redone: {}", what));
+        }
     }
 
     /// Edit these texts (settings, information) and save them, without a
     /// step for undo; the frames are measured again if a setting the
-    /// measurement depends on changed, else rendered again.
-    fn apply(&mut self, ctx: &egui::Context, (settings, info): (String, String)) {
+    /// measurement depends on changed, else rendered again. What changed, in
+    /// words; none if the texts cannot be read.
+    fn apply(&mut self, ctx: &egui::Context, (settings, info): (String, String)) -> Option<String> {
         let settings = match SettingsFile::parse(&settings, FILE_NAME) {
             Ok(s) => s,
-            Err(e) => return self.fail(format!("{e:#}")),
+            Err(e) => {
+                self.fail(format!("{e:#}"));
+                return None;
+            }
         };
         let info = match RollFile::parse(&info, plenka_roll::roll::FILE_NAME) {
             Ok(f) => f,
-            Err(e) => return self.fail(format!("{e:#}")),
+            Err(e) => {
+                self.fail(format!("{e:#}"));
+                return None;
+            }
         };
+        let what = self.changes(&settings, info.to_string() != self.info.file.to_string());
         let was = self.drawn_by_hand();
         let remeasure = measured_differ(&self.settings, &settings);
         self.settings = settings;
@@ -109,6 +127,47 @@ impl App {
         retouch.forget();
         (zones.chosen, retouch.chosen) = chosen;
         ctx.request_repaint();
+        Some(what)
+    }
+
+    /// What differs between the settings now and `new` (and the information,
+    /// if `info`), in words: which, and whose.
+    fn changes(&self, new: &SettingsFile, info: bool) -> String {
+        let differ = |a: Option<&toml::Table>, b: Option<&toml::Table>| -> BTreeSet<String> {
+            let keys = |t: Option<&toml::Table>| t.map(|t| t.keys().cloned().collect::<Vec<_>>()).unwrap_or_default();
+            keys(a).into_iter().chain(keys(b)).filter(|k| a.and_then(|t| t.get(k)) != b.and_then(|t| t.get(k))).collect()
+        };
+        let old = &self.settings;
+        let mut keys = differ(Some(&old.roll), Some(&new.roll));
+        let roll = !keys.is_empty();
+        let mut frames = BTreeSet::new();
+        for n in old.frames.keys().chain(new.frames.keys()) {
+            let own = differ(old.frames.get(n), new.frames.get(n));
+            if !own.is_empty() {
+                frames.insert(*n);
+                keys.extend(own);
+            }
+        }
+        let mut what: Vec<String> = if keys.len() > NAMED { vec![tr!("{} settings", keys.len())] } else { keys.iter().map(|k| name_of(k)).collect() };
+        if info {
+            what.push(tr!("information").into());
+        }
+        let numbers = numbers(&frames.iter().copied().collect::<Vec<_>>());
+        let whose = match frames.len() {
+            0 => None,
+            1 => Some(tr!("frame {}", numbers)),
+            _ => Some(tr!("frames {}", numbers)),
+        };
+        let mut said = what.join(", ");
+        for whose in roll.then(|| tr!("whole roll").to_string()).into_iter().chain(whose) {
+            said.push_str(", ");
+            said.push_str(&whose);
+        }
+        // A frame deleted has its settings back, not its scan.
+        if frames.iter().any(|n| !self.frames.iter().any(|f| f.number == *n)) {
+            said.push_str(&format!(" ({})", tr!("the scans deleted stay in the trash")));
+        }
+        said
     }
 
     /// The active frame's masks and strokes.
@@ -135,21 +194,24 @@ impl App {
         self.log.push(format!("restored {}", v.path.display()));
     }
 
-    /// The History menu: undo, redo, a named snapshot, the versions kept.
+    /// Undo and redo, in the top bar.
+    pub(super) fn undo_buttons(&mut self, ui: &mut egui::Ui) {
+        let (undo, redo) = (!self.saving.undo.is_empty() || self.unsaved(), !self.saving.redo.is_empty());
+        let button = |ui: &mut egui::Ui, on: bool, icon: Icon, name: &str, act: Act| ui.add_enabled(on, |ui: &mut egui::Ui| icons::button(ui, icon, name, &keymap::hint(name, act))).clicked();
+        if button(ui, undo, Icon::Undo, tr!("Undo"), Act::Undo) {
+            self.undo(ui.ctx());
+        }
+        if button(ui, redo, Icon::Redo, tr!("Redo"), Act::Redo) {
+            self.redo(ui.ctx());
+        }
+    }
+
+    /// The History menu: a named snapshot, the versions kept.
     pub(super) fn history_menu(&mut self, ui: &mut egui::Ui) {
         ui.add_enabled_ui(self.dir.is_some(), |ui| {
             // Open through clicks inside: the snapshot's name is typed in it.
             let config = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
             egui::containers::menu::MenuButton::new(tr!("History")).config(config).ui(ui, |ui| {
-                ui.horizontal(|ui| {
-                    if ui.add_enabled(!self.saving.undo.is_empty() || self.unsaved(), egui::Button::new(tr!("Undo"))).on_hover_text(keymap::keys_of(Act::Undo)).clicked() {
-                        self.undo(ui.ctx());
-                    }
-                    if ui.add_enabled(!self.saving.redo.is_empty(), egui::Button::new(tr!("Redo"))).on_hover_text(keymap::keys_of(Act::Redo)).clicked() {
-                        self.redo(ui.ctx());
-                    }
-                });
-                ui.separator();
                 ui.horizontal(|ui| {
                     let label = ui.label(tr!("Snapshot"));
                     ui.add(egui::TextEdit::singleline(&mut self.saving.snapshot_name).desired_width(160.0).hint_text(tr!("name"))).labelled_by(label.id);
@@ -186,7 +248,7 @@ impl App {
                 });
             })
             .0
-            .on_hover_text(tr!("Undo, redo, and the versions of the settings and information kept in .plenka/history"));
+            .on_hover_text(tr!("The versions of the settings and information kept in .plenka/history"));
         });
     }
 }
