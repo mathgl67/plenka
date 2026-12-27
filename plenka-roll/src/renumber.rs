@@ -304,6 +304,11 @@ pub type Moves = BTreeMap<u32, u32>;
 pub struct Ranges(Vec<(u32, u32)>);
 
 impl Ranges {
+    /// These numbers alone.
+    pub fn these(numbers: impl IntoIterator<Item = u32>) -> Ranges {
+        Ranges(numbers.into_iter().map(|n| (n, n)).collect())
+    }
+
     pub fn contains(&self, n: u32) -> bool {
         self.0.iter().any(|(a, b)| (*a..=*b).contains(&n))
     }

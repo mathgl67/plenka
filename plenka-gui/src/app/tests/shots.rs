@@ -8,7 +8,7 @@ use crate::app::views::Tool;
 use crate::i18n::{set, Lang};
 
 /// The window as it is, in both languages, to `out`'s folders.
-fn shoot(h: &mut Harness<'_, App>, out: &Path, name: &str) {
+pub(super) fn shoot(h: &mut Harness<'_, App>, out: &Path, name: &str) {
     h.remove_cursor();
     // What a step before said, in one language.
     h.state_mut().toast = None;

@@ -25,9 +25,9 @@ pub(crate) fn discard(files: &[PathBuf]) -> Result<(), String> {
 
 impl App {
     /// Whether the roll's files are in use: frames being measured, an
-    /// export or a scan under way (no frame is deleted then).
+    /// export, a scan or work on their parity under way (no frame is deleted then).
     pub(super) fn files_busy(&self) -> bool {
-        self.measuring() > 0 || self.export.as_ref().is_some_and(|e| e.done.is_none()) || self.scan.busy()
+        self.measuring() > 0 || self.export.as_ref().is_some_and(|e| e.done.is_none()) || self.scan.busy() || self.protection.busy()
     }
 
     /// Asks before the frames `delete` are deleted.
@@ -74,7 +74,7 @@ impl App {
     pub(super) fn delete_frames(&mut self, which: &[usize]) {
         let Some(dir) = self.dir.clone() else { return };
         if self.files_busy() {
-            self.say(tr!("not while frames are measured, exported or scanned").into());
+            self.say(tr!("not while frames are measured, exported, scanned or protected").into());
             return;
         }
         // What the roll was, in its history (History brings the settings
@@ -111,6 +111,7 @@ impl App {
         self.infrared = self.frames.iter().any(|f| plenka_roll::files::ir_path(&f.path).exists());
         self.changed(None);
         self.save();
+        self.look_at_protection();
         self.say(if gone.len() > 1 { tr!("frames {} deleted", numbers) } else { tr!("frame {} deleted", numbers) });
     }
 

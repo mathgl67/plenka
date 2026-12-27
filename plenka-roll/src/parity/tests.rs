@@ -76,7 +76,7 @@ fn protected(d: &Path, parity: &str, accept: Option<&str>) -> std::result::Resul
 /// What [`verify`] says, its error last.
 fn verified(d: &Path) -> (bool, String) {
     let t = Told::default();
-    let e = verify(&VerifyArgs { roll: d.to_path_buf() }, &t).map(drop).map_err(|e| format!("{e:#}"));
+    let e = verify(&VerifyArgs { roll: d.to_path_buf() }, &t).map_err(|e| format!("{e:#}"));
     (e.is_ok(), t.text() + "\n" + &e.err().unwrap_or_default())
 }
 
@@ -614,4 +614,20 @@ fn a_set_of_par2cmdline_is_repaired() {
     assert!(bytes(&d) == whole);
     let e = protected(&d, "10", None).unwrap_err();
     assert!(e.contains("made by another program"), "{e}");
+}
+
+#[test]
+fn a_glance_tells_what_is_no_longer_protected() {
+    let d = roll("parity-standing");
+    assert_eq!(standing(&d), Standing::Unprotected);
+    protected(&d, "10", None).unwrap();
+    assert_eq!(standing(&d), Standing::Current);
+    std::fs::write(d.join("04.tiff"), "new").unwrap();
+    std::fs::rename(d.join("03.tiff"), d.join("05.tiff")).unwrap();
+    change(&d.join("02.tiff"), |b| b.truncate(9));
+    assert_eq!(standing(&d), Standing::Stale { new: 2, gone: 2 });
+    protected(&d, "10", Some("2")).unwrap();
+    assert_eq!(standing(&d), Standing::Current);
+    std::fs::remove_file(&volumes(&d)[0].0).unwrap();
+    assert!(matches!(standing(&d), Standing::Stale { .. }));
 }

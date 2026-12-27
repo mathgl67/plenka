@@ -26,6 +26,7 @@ use crate::renumber::{of_a_scan, parse_frames, Ranges};
 use crate::{files, perf, renumber, room};
 use anyhow::{bail, Context, Result};
 use create::Plan;
+use std::collections::BTreeMap;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use verify::Found;
@@ -103,6 +104,51 @@ pub struct VerifyArgs {
 pub struct RepairArgs {
     /// The roll's folder
     pub roll: PathBuf,
+}
+
+/// What came of the work on a roll's parity.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    /// Checked: how all is.
+    Checked(Check),
+    /// So many files are protected already, as asked.
+    Already(usize),
+    /// New parity protects so many files.
+    Protected(usize),
+    /// Not protected: scans are not what they were.
+    Refused(Check),
+    /// Nothing to repair among so many files.
+    Whole(usize),
+    /// Files made again, and the names the damaged ones have now; `stale`:
+    /// the parity is not that of the roll as it is.
+    Repaired { files: Vec<String>, kept: Vec<String>, stale: bool },
+    /// Not repaired, nothing changed: more is lost than there is parity.
+    TooMuch(Check),
+}
+
+/// What a glance at a roll's parity says, no scan read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Standing {
+    /// There is none.
+    Unprotected,
+    /// It is of the scans there are, by their names and lengths.
+    Current,
+    /// So many scans are new to it, and so many it knows are no longer
+    /// there as they were (or the parity itself is no longer whole).
+    Stale { new: usize, gone: usize },
+}
+
+/// How the parity in `dir` stands: its index read, not the scans.
+pub fn standing(dir: &Path) -> Standing {
+    if !is_protected(dir) {
+        return Standing::Unprotected;
+    }
+    let lengths: BTreeMap<String, u64> = scans(dir).iter().filter_map(|(_, p)| Some((name_of(p), std::fs::metadata(p).ok()?.len()))).collect();
+    let set = packet::read(&[dir.join(INDEX)], &open).pop().filter(|_| !volumes(dir).is_empty());
+    let known: BTreeMap<&str, u64> = set.iter().flat_map(|(_, s)| s.files.values()).map(|f| (f.name.as_str(), f.length)).collect();
+    let new = lengths.keys().filter(|n| !known.contains_key(n.as_str())).count();
+    let gone = known.iter().filter(|(n, l)| lengths.get(**n) != Some(l)).count();
+    if set.is_some() && (new, gone) == (0, 0) { Standing::Current } else { Standing::Stale { new, gone } }
 }
 
 /// The files of `dir` a parity protects: the scans and their infrared
@@ -196,24 +242,29 @@ fn files_text(n: usize) -> String {
     count_text(n, "file")
 }
 
-/// `plenka verify`: how the scans are, told to `r`; an error when they, or
-/// their parity, are not as they were.
-pub fn verify(a: &VerifyArgs, r: &dyn Report) -> Result<Check> {
-    let dir = &a.roll;
+/// The scans of the roll in `dir` checked, told to `r`.
+pub fn verify_roll(dir: &Path, r: &dyn Report) -> Result<Outcome> {
     roll_folder(dir, r)?;
     let (set, made) = load_some(dir, &open)?;
     let (c, _) = check(dir, &set, made, &open, r)?;
     tell(&c, r);
-    let intact = c.files.iter().filter(|f| f.state == State::Intact).count();
-    r.line(format!("{} of {} intact, {} of {} parity blocks", intact, files_text(c.files.len()), c.recovery, c.recovery_made));
-    if intact < c.files.len() {
-        let (lost, have) = (c.lost(), c.recovery);
+    r.line(format!("{} of {} intact, {} of {} parity blocks", c.files.len() - c.wrong().count(), files_text(c.files.len()), c.recovery, c.recovery_made));
+    Ok(Outcome::Checked(c))
+}
+
+/// `plenka verify`: an error when the scans, or their parity, are not as
+/// they were.
+pub fn verify(a: &VerifyArgs, r: &dyn Report) -> Result<()> {
+    let Outcome::Checked(c) = verify_roll(&a.roll, r)? else { return Ok(()) };
+    let wrong = c.wrong().count();
+    if wrong > 0 {
+        let (lost, have) = (count_text(c.lost(), "block"), c.recovery);
         let end = if c.repairable() {
-            format!("can be repaired: {} lost, {have} of parity (plenka repair)", count_text(lost, "block"))
+            format!("can be repaired: {lost} lost, {have} of parity (plenka repair)")
         } else {
-            format!("too much is lost to repair it all: {}, {have} of parity; look for a backup", count_text(lost, "block"))
+            format!("too much is lost to repair it all: {lost}, {have} of parity; look for a backup")
         };
-        bail!("{} damaged or missing; {end}", files_text(c.files.len() - intact));
+        bail!("{} damaged or missing; {end}", files_text(wrong));
     }
     if c.recovery < c.recovery_made {
         bail!("the scans are intact, their parity is damaged: make it again with plenka protect");
@@ -221,13 +272,21 @@ pub fn verify(a: &VerifyArgs, r: &dyn Report) -> Result<Check> {
     if !c.unprotected.is_empty() {
         r.line("Protect the new scans too: plenka protect".to_string());
     }
-    Ok(c)
+    Ok(())
 }
 
-/// `plenka protect`: the scans checked against the parity there is, then
-/// new parity made if it does not protect all of them as asked.
+/// `plenka protect`: an error when it is refused.
 pub fn protect(a: &ProtectArgs, r: &dyn Report) -> Result<()> {
-    let dir = &a.roll;
+    if let Outcome::Refused(c) = protect_roll(&a.roll, a.parity, a.accept.as_ref(), r)? {
+        bail!("not protected again: the damage would be kept. Repair the scans first{}, or, for frames you changed or removed yourself, give --accept with their numbers", if c.repairable() { " (plenka repair)" } else { "" });
+    }
+    Ok(())
+}
+
+/// The scans of the roll in `dir` checked against the parity there is, then
+/// new parity made if it does not protect all of them as asked. Refused when
+/// a scan is not what it was, but for the frames `accept`ed.
+pub fn protect_roll(dir: &Path, amount: Amount, accept: Option<&Ranges>, r: &dyn Report) -> Result<Outcome> {
     roll_folder(dir, r)?;
     let scans = scans(dir);
     if scans.is_empty() {
@@ -238,15 +297,22 @@ pub fn protect(a: &ProtectArgs, r: &dyn Report) -> Result<()> {
     if let Some((_, (_, p))) = sizes.iter().zip(&scans).find(|(s, _)| s.1 == 0) {
         bail!("{} is empty", p.display());
     }
-    let plan = Plan::new(&sizes, a.parity)?;
-    if is_protected(dir) && still_good(dir, plan, a.accept.as_ref(), r)? {
-        r.line(format!("{} protected already, and intact", files_text(scans.len())));
-        return Ok(());
+    let plan = Plan::new(&sizes, amount)?;
+    if is_protected(dir) {
+        match compared(dir, plan, accept, r)? {
+            Compared::Same => {
+                r.line(format!("{} protected already, and intact", files_text(scans.len())));
+                return Ok(Outcome::Already(scans.len()));
+            }
+            Compared::Damaged(c) => return Ok(Outcome::Refused(c)),
+            Compared::Other => {}
+        }
     }
     room::check(&dir.join(INDEX), plan.size())?;
     let total: u64 = sizes.iter().map(|s| s.1).sum();
     r.line(format!("{} to protect, {:.0} MB: {} blocks of {} KiB, {} of parity", files_text(scans.len()), total as f64 / 1e6, plan.blocks, plan.block >> 10, plan.recovery));
     let old = volumes(dir);
+    let count = scans.len();
     let paths: Vec<PathBuf> = scans.into_iter().map(|s| s.1).collect();
     let _stage = perf::stage("parity", 0);
     let written = create::create(dir, &paths, plan, r)?;
@@ -255,37 +321,44 @@ pub fn protect(a: &ProtectArgs, r: &dyn Report) -> Result<()> {
         std::fs::remove_file(p).with_context(|| format!("remove {}", p.display()))?;
     }
     r.line(format!("Written: {}, {} ({:.0} MB)", written[0], written[1], plan.size() as f64 / 1e6));
-    Ok(())
+    Ok(Outcome::Protected(count))
 }
 
 /// The memory a repair takes for blocks, bytes.
 const MEMORY: u64 = 1 << 30;
 
-/// `plenka repair`: the scans damaged or missing made again.
+/// `plenka repair`: an error when too much is lost.
 pub fn repair(a: &RepairArgs, r: &dyn Report) -> Result<()> {
-    roll_folder(&a.roll, r)?;
-    repair_within(&a.roll, MEMORY, &open, r)
+    if let Outcome::TooMuch(c) = repair_roll(&a.roll, r)? {
+        bail!("too much is lost to repair the scans: {}, {} of parity; nothing was changed; look for a backup", count_text(c.lost(), "block"), c.recovery);
+    }
+    Ok(())
 }
 
-fn repair_within(dir: &Path, memory: u64, open: &Open, r: &dyn Report) -> Result<()> {
+/// The scans of the roll in `dir` damaged or missing made again.
+pub fn repair_roll(dir: &Path, r: &dyn Report) -> Result<Outcome> {
+    roll_folder(dir, r)?;
+    repair_within(dir, MEMORY, &open, r)
+}
+
+fn repair_within(dir: &Path, memory: u64, open: &Open, r: &dyn Report) -> Result<Outcome> {
     let (set, made) = load_some(dir, open)?;
     take_repaired(dir, &set, r)?;
     let (c, found) = check(dir, &set, made, open, r)?;
     tell(&c, r);
-    let wrong = |f: &Checked| f.state != State::Intact;
-    if !c.files.iter().any(wrong) {
+    if c.wrong().next().is_none() {
         r.line(format!("{} intact: nothing to repair", files_text(c.files.len())));
-        return Ok(());
+        return Ok(Outcome::Whole(c.files.len()));
     }
     if !c.repairable() {
-        bail!("too much is lost to repair the scans: {}, {} of parity; nothing was changed; look for a backup", count_text(c.lost(), "block"), c.recovery);
+return Ok(Outcome::TooMuch(c));
     }
     // Those to make again, in the set's order, each with its name now.
     let names = NamesNow::new(dir, &c)?;
     let mut files = Vec::new();
     for (i, (id, f)) in set.ids.iter().zip(&found).enumerate() {
         let name = &set.files[id].name;
-        if c.files.iter().any(|x| x.name == *name && wrong(x)) {
+        if c.wrong().any(|x| x.name == *name) {
             files.push((i, f.now.clone().map_or_else(|| names.of(name), Ok)?));
         }
     }
@@ -301,9 +374,11 @@ fn repair_within(dir: &Path, memory: u64, open: &Open, r: &dyn Report) -> Result
         repair::Repair { dir, set: &set, found: &found, open, memory, r }.run(&files)?;
     }
     // All made and checked: each takes its place.
+    let mut aside = Vec::new();
     for (i, name) in &files {
         let kept = found[*i].now.is_some().then(|| put_aside(dir, name)).transpose()?;
         take_place(dir, name)?;
+        aside.extend(kept.clone());
         r.line(match kept {
             Some(k) => format!("  {name}: repaired; the damaged one is kept as {k}"),
             None => format!("  {name}: made again"),
@@ -311,15 +386,16 @@ fn repair_within(dir: &Path, memory: u64, open: &Open, r: &dyn Report) -> Result
     }
     // Read back from the disk.
     let (c, _) = check(dir, &set, made, open, r)?;
-    if c.files.iter().any(wrong) {
+    if c.wrong().next().is_some() {
         tell(&c, r);
         bail!("the scans repaired do not read back as they were: this disk is not to be trusted, copy the roll to another");
     }
     r.line(format!("{} repaired, all {} intact", files_text(files.len()), c.files.len()));
-    if c.recovery < c.recovery_made || !c.unprotected.is_empty() || c.files.iter().any(|f| f.now.is_some()) {
+    let stale = c.recovery < c.recovery_made || !c.unprotected.is_empty() || c.files.iter().any(|f| f.now.is_some());
+    if stale {
         r.line("The parity is no longer that of the whole roll as it is: make it again with plenka protect".to_string());
     }
-    Ok(())
+    Ok(Outcome::Repaired { files: files.into_iter().map(|f| f.1).collect(), kept: aside, stale })
 }
 
 /// Files a repair cut short had made whole, and not put in their places:
@@ -381,26 +457,35 @@ impl NamesNow {
     }
 }
 
-/// Whether the parity in `dir` is what `plan` would make. Refused when a
-/// scan is not what it was, but for the frames `accept`ed.
-fn still_good(dir: &Path, plan: Plan, accept: Option<&Ranges>, r: &dyn Report) -> Result<bool> {
+/// The parity there is, beside what is to be made.
+enum Compared {
+    /// The same.
+    Same,
+    /// Another, of scans that are what they were, or accepted.
+    Other,
+    /// Scans are not what they were.
+    Damaged(Check),
+}
+
+fn compared(dir: &Path, plan: Plan, accept: Option<&Ranges>, r: &dyn Report) -> Result<Compared> {
     let Some((set, made)) = load(dir, &open) else {
         r.line("Too little is left of the parity there to check the scans with: it is made again from the scans as they are".to_string());
-        return Ok(false);
+        return Ok(Compared::Other);
     };
     if !set.creator.starts_with("plenka ") {
         bail!("{}: parity made by another program ({}): move its files away first", dir.join(INDEX).display(), set.creator);
     }
     r.line("Checking the scans against the parity there is".to_string());
     let (c, _) = check(dir, &set, made, &open, r)?;
-    let accepted = |f: &Checked| of_a_scan(&f.name).is_some_and(|n| accept.is_some_and(|a| a.contains(n)));
-    let changed: Vec<&Checked> = c.files.iter().filter(|f| f.state != State::Intact).collect();
-    if changed.iter().any(|f| !accepted(f)) {
+    let accepted = |f: &Checked| f.frame().is_some_and(|n| accept.is_some_and(|a| a.contains(n)));
+    if c.wrong().any(|f| !accepted(f)) {
         tell(&c, r);
-        bail!("not protected again: the damage would be kept. Repair the scans first{}, or, for frames you changed or removed yourself, give --accept with their numbers", if c.repairable() { " (plenka repair)" } else { "" });
+        return Ok(Compared::Damaged(c));
     }
-    let index = std::fs::read(dir.join(INDEX)).is_ok_and(|_| !packet::read(&[dir.join(INDEX)], &open).is_empty());
-    Ok(index && changed.is_empty() && c.unprotected.is_empty() && c.files.iter().all(|f| f.now.is_none()) && c.recovery == c.recovery_made && (set.block, c.recovery) == (plan.block, plan.recovery))
+    let index = !packet::read(&[dir.join(INDEX)], &open).is_empty();
+    let named = c.wrong().next().is_none() && c.unprotected.is_empty() && c.files.iter().all(|f| f.now.is_none());
+    let same = index && named && c.recovery == c.recovery_made && (set.block, c.recovery) == (plan.block, plan.recovery);
+    Ok(if same { Compared::Same } else { Compared::Other })
 }
 
 #[cfg(test)]

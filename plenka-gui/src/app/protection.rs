@@ -1,0 +1,397 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
+//! The raw scans protected from a disk's decay (`plenka_roll::parity`): the
+//! window that makes their parity, checks them and repairs them, and what
+//! is said of it elsewhere (the roll's menu, the top bar).
+
+use super::{help, notice, App, Screen};
+use crate::i18n::tr;
+use crate::look;
+use crate::question::{self, danger, safe};
+use crate::widgets::{self, segmented, Segment};
+use crate::work::{self, Msg, ParityJob, ToApp};
+use eframe::egui;
+use plenka_roll::parity::{self, Amount, Check, Checked, Outcome, Standing, State};
+use plenka_roll::progress::Cancelled;
+use plenka_roll::renumber::Ranges;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+/// The window's width, points.
+const WIDTH: f32 = 470.0;
+
+/// The work under way.
+struct Running {
+    job: ParityJob,
+    /// Percent done.
+    done: f64,
+    cancel: Arc<AtomicBool>,
+}
+
+/// The state of the roll's protection.
+#[derive(Default)]
+pub(super) struct Protection {
+    pub open: bool,
+    /// Enough for a whole frame, not 10% (kept between runs).
+    pub whole_frame: bool,
+    /// How the parity stands, by its index alone.
+    pub standing: Option<Standing>,
+    running: Option<Running>,
+    /// The work's number: what one stopped sends is dropped.
+    round: u64,
+    /// What came of the last work on this roll; an error in words.
+    pub outcome: Option<Result<Outcome, String>>,
+    /// Asked whether the scans are to be protected as they are.
+    pub accepting: bool,
+}
+
+impl Protection {
+    pub fn new(whole_frame: bool) -> Protection {
+        Protection { whole_frame, ..Default::default() }
+    }
+
+    pub fn busy(&self) -> bool {
+        self.running.is_some()
+    }
+
+    pub fn stop(&self) {
+        if let Some(r) = &self.running {
+            r.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+impl App {
+    /// How the roll's parity stands, looked at again: the scans changed.
+    pub(super) fn look_at_protection(&mut self) {
+        self.protection.standing = self.dir.as_deref().map(parity::standing);
+    }
+
+    /// Another roll is open: what was said was of the former one, whose work
+    /// stops.
+    pub(super) fn other_protection(&mut self) {
+        self.protection.stop();
+        let p = std::mem::take(&mut self.protection);
+        self.protection = Protection { open: p.open, whole_frame: p.whole_frame, round: p.round + 1, ..Default::default() };
+        self.look_at_protection();
+    }
+
+    /// Whether `job` can begin: not over a scan, and a repair not while
+    /// anything reads the scans.
+    fn can_protect(&self, repair: bool) -> bool {
+        !self.frames.is_empty() && !self.protection.busy() && !self.scan.busy() && !(repair && self.files_busy())
+    }
+
+    pub(super) fn start_protection(&mut self, ctx: &egui::Context, job: ParityJob) {
+        let Some(dir) = self.dir.clone().filter(|_| self.can_protect(job == ParityJob::Repair)) else { return };
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.protection.round += 1;
+        self.protection.outcome = None;
+        let to = ToApp { tx: self.work.tx.clone(), ctx: ctx.clone(), cancel: cancel.clone() };
+        work::parity(dir, job.clone(), self.protection.round, to);
+        self.protection.running = Some(Running { job, done: 0.0, cancel });
+    }
+
+    /// What the work sends.
+    pub(super) fn protection_told(&mut self, ctx: &egui::Context, m: Msg) {
+        match m {
+            Msg::Parity { round, percent } if round == self.protection.round => {
+                if let Some(r) = &mut self.protection.running {
+                    r.done = percent;
+                }
+            }
+            Msg::ParityDone { round, result } if round == self.protection.round => {
+                self.protection.running = None;
+                self.look_at_protection();
+                match result {
+                    Err(e) if e == Cancelled.to_string() => self.say(tr!("stopped").into()),
+                    Err(e) => {
+                        // The window shows it; closed, the banner.
+                        if self.protection.open { self.log.push(e.clone()) } else { self.fail(e.clone()) }
+                        self.protection.outcome = Some(Err(e));
+                    }
+                    Ok(o) => {
+                        let repaired = matches!(o, Outcome::Repaired { .. });
+                        if !self.protection.open {
+                            // Bad news brings the window back.
+                            if told(&o).0 { self.protection.open = true } else { self.say(told(&o).1) }
+                        }
+                        self.protection.outcome = Some(Ok(o));
+                        if repaired {
+                            self.recompute(ctx);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// In the roll's menu: the window, and how the protection stands;
+    /// whether it was opened.
+    pub(super) fn protection_item(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut clicked = false;
+        ui.horizontal(|ui| {
+            let about = tr!("Write parity beside the raw scans, check them, repair those a disk damaged");
+            clicked = ui.add_enabled(!self.frames.is_empty(), egui::Button::new(tr!("Protect the scans…"))).on_hover_text(about).clicked();
+            if let Some(s) = self.protection.standing.filter(|_| !self.frames.is_empty()) {
+                ui.weak(standing_text(s));
+            }
+        });
+        if clicked {
+            self.show_protection();
+        }
+        clicked
+    }
+
+    fn show_protection(&mut self) {
+        self.protection.open = true;
+        self.look_at_protection();
+    }
+
+    /// In the top bar: the work under way while its window is closed, or
+    /// that the parity is out of date, where there is room.
+    pub(super) fn protection_mark(&mut self, ui: &mut egui::Ui) {
+        if self.protection.open || self.screen != Screen::Roll {
+            return;
+        }
+        if let Some(r) = &self.protection.running {
+            let clicked = ui.button(work_text(&r.job, r.done)).on_hover_text(tr!("Show the protection of the scans")).clicked();
+            ui.spinner();
+            if clicked {
+                self.show_protection();
+            }
+        } else if matches!(self.protection.standing, Some(Standing::Stale { .. })) && !self.scan.busy() && !self.working() && ui.available_width() > 240.0 {
+            let color = ui.visuals().warn_fg_color;
+            let text = egui::RichText::new(tr!("Protection out of date")).color(color);
+            if ui.button(text).on_hover_text(tr!("The scans changed since they were protected: protect them again")).clicked() {
+                self.show_protection();
+            }
+        }
+    }
+
+    pub(super) fn protection_window(&mut self, ctx: &egui::Context) {
+        if self.dir.is_none() {
+            self.protection.open = false;
+        }
+        if !self.protection.open {
+            return;
+        }
+        let mut open = true;
+        let mut job = None;
+        egui::Window::new(tr!("Protection of the raw scans")).id(egui::Id::unique("protection")).open(&mut open).pivot(egui::Align2::CENTER_CENTER).default_pos(ctx.content_rect().center()).resizable(false).collapsible(false).show(ctx, |ui| {
+            ui.set_width(WIDTH);
+            job = self.protection_ui(ui);
+        });
+        self.protection.open &= open;
+        if let Some(job) = job {
+            self.start_protection(ctx, job);
+        }
+        self.accept_window(ctx);
+    }
+
+    /// The window's content; the work asked for.
+    fn protection_ui(&mut self, ui: &mut egui::Ui) -> Option<ParityJob> {
+        let mut job = None;
+        ui.label(egui::RichText::new(tr!("Parity is written beside the scans: what a disk damages over the years is made again from it, exactly. It does not replace a backup.")).weak());
+        ui.add_space(look::GAP);
+        let standing = self.protection.standing.unwrap_or(Standing::Unprotected);
+        // By the index alone: not over what a check has just found.
+        if !matches!(&self.protection.outcome, Some(Ok(o)) if told(o).0) {
+            ui.label(egui::RichText::new(standing_text(standing)).strong());
+            ui.add_space(look::GAP);
+        }
+        let busy = self.protection.busy();
+        ui.add_enabled_ui(!busy, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(tr!("Parity:"));
+                let of = [
+                    Segment::new(false, tr!("10% of the scans")).hover(tr!("Repairs many small damages; a whole lost frame, only on a roll of many frames")),
+                    Segment::new(true, tr!("A whole frame")).hover(tr!("Enough to make the largest frame again, lost whole: the fewer the frames, the larger")),
+                ];
+                segmented(ui, &mut self.protection.whole_frame, &of, false);
+            });
+        });
+        ui.add_space(look::GAP);
+        if let Some(r) = &self.protection.running {
+            ui.horizontal(|ui| {
+                let stopping = r.cancel.load(Ordering::Relaxed);
+                let text = if stopping { tr!("stopping…").to_string() } else { work_text(&r.job, r.done) };
+                let bar = ui.add(egui::ProgressBar::new((r.done / 100.0) as f32).desired_width(WIDTH - 90.0).text(text.clone()));
+                bar.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ProgressIndicator, true, &text));
+                if ui.add_enabled(!stopping, egui::Button::new(tr!("Stop"))).clicked() {
+                    r.cancel.store(true, Ordering::Relaxed);
+                }
+            });
+        } else {
+            let found = match &self.protection.outcome {
+                Some(Ok(Outcome::Checked(c) | Outcome::Refused(c))) if c.wrong().next().is_some() => Some(c),
+                _ => None,
+            };
+            ui.horizontal(|ui| {
+                let ready = self.can_protect(false);
+                let protect = if standing == Standing::Current { tr!("Protect again") } else { tr!("Protect") };
+                let first = found.is_none() && standing != Standing::Current;
+                let button = if first { widgets::primary_button(ui, ready, protect, false) } else { ui.add_enabled(ready, egui::Button::new(protect)) };
+                if button.on_hover_text(tr!("Checks the scans against the parity there is, then writes new parity if it is needed")).clicked() {
+                    job = Some(self.protect_job(None));
+                }
+                let there = standing != Standing::Unprotected;
+                if ui.add_enabled(ready && there, egui::Button::new(tr!("Check"))).on_hover_text(tr!("Reads all the scans, changes nothing")).clicked() {
+                    job = Some(ParityJob::Check);
+                }
+                if found.is_some_and(|c| c.repairable()) {
+                    let about = tr!("Makes the damaged and missing scans again; the damaged ones are kept beside them");
+                    if widgets::primary_button(ui, self.can_protect(true), tr!("Repair"), false).on_hover_text(about).on_disabled_hover_text(tr!("not while frames are measured, exported, scanned or protected")).clicked() {
+                        job = Some(ParityJob::Repair);
+                    }
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.link(tr!("In the guide")).on_hover_text(tr!("Its page of the user guide, in your browser")).clicked() {
+                        help::open_guide(ui.ctx(), "protecting");
+                    }
+                });
+            });
+        }
+        let mut accept = false;
+        if let Some(outcome) = &self.protection.outcome {
+            ui.add_space(look::GAP);
+            match outcome {
+                Err(e) => {
+                    notice::error(ui, super::in_words(e));
+                }
+                Ok(o) => accept = outcome_ui(ui, o),
+            }
+        }
+        self.protection.accepting |= accept;
+        job
+    }
+
+    fn protect_job(&self, accept: Option<Ranges>) -> ParityJob {
+        let amount = if self.protection.whole_frame { Amount::Frame } else { Amount::Percent(10) };
+        ParityJob::Protect(amount, accept)
+    }
+
+    /// Asks before scans that changed are taken for what they are to be.
+    fn accept_window(&mut self, ctx: &egui::Context) {
+        let Some(Ok(Outcome::Refused(c))) = self.protection.outcome.as_ref().filter(|_| self.protection.accepting) else {
+            self.protection.accepting = false;
+            return;
+        };
+        let names: Vec<String> = c.wrong().map(line_of).collect();
+        let frames = Ranges::these(c.wrong().filter_map(Checked::frame));
+        let body = |ui: &mut egui::Ui| {
+            ui.label(tr!("Only if you scanned these frames again or deleted them yourself. If a disk damaged them, the damage can no longer be repaired afterwards."));
+            egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| names.iter().for_each(|n| drop(ui.label(n))));
+        };
+        let answers = [safe(false, tr!("Cancel")), danger(true, tr!("Protect them as they are"))];
+        if let Some(yes) = question::ask(ctx, "accept-scans", tr!("Protect these scans as they are?"), body, &answers, false) {
+            self.protection.accepting = false;
+            if yes {
+                let job = self.protect_job(Some(frames));
+                self.start_protection(ctx, job);
+            }
+        }
+    }
+}
+
+/// Files, counted.
+fn files(n: usize) -> String {
+    if n == 1 { tr!("1 file").to_string() } else { tr!("{} files", n) }
+}
+
+fn standing_text(s: Standing) -> String {
+    match s {
+        Standing::Unprotected => tr!("Not protected").to_string(),
+        Standing::Current => tr!("Protected").to_string(),
+        Standing::Stale { new, gone: 0 } if new > 0 => tr!("Protection out of date: new, {}", files(new)),
+        Standing::Stale { new: 0, gone } if gone > 0 => tr!("Protection out of date: changed or gone, {}", files(gone)),
+        Standing::Stale { new: 0, .. } => tr!("Protection damaged").to_string(),
+        Standing::Stale { new, gone } => tr!("Protection out of date: new, {}; changed or gone, {}", files(new), files(gone)),
+    }
+}
+
+fn work_text(job: &ParityJob, done: f64) -> String {
+    let done = format!("{done:.0}");
+    match job {
+        ParityJob::Protect(..) => tr!("protecting: {}%", done),
+        ParityJob::Check => tr!("checking: {}%", done),
+        ParityJob::Repair => tr!("repairing: {}%", done),
+    }
+}
+
+/// How a file is, in words.
+fn line_of(f: &Checked) -> String {
+    let name = match &f.now {
+        Some(now) => tr!("{} (now {})", f.name, now),
+        None => f.name.clone(),
+    };
+    let how = match f.state {
+        State::Intact => tr!("intact").to_string(),
+        State::Damaged(0) => tr!("damaged, bytes added at its end").to_string(),
+        State::Damaged(n) if n == f.blocks => tr!("damaged whole, or replaced").to_string(),
+        State::Damaged(n) => tr!("damaged, {} of its {} blocks", n, f.blocks),
+        State::Missing => tr!("missing").to_string(),
+    };
+    format!("{name}: {how}")
+}
+
+/// What came of the work, in words; whether it is bad news.
+fn told(o: &Outcome) -> (bool, String) {
+    let wrong = |c: &Check| files(c.wrong().count());
+    match o {
+        Outcome::Checked(c) | Outcome::Refused(c) if c.wrong().next().is_some() => {
+            let end = if c.repairable() { tr!("they can be repaired") } else { tr!("too much is lost to repair them: look for a backup") };
+            (true, tr!("Damaged or missing: {}; {}", wrong(c), end))
+        }
+        Outcome::Checked(c) if c.recovery < c.recovery_made => (true, tr!("The scans are intact, their parity is damaged: protect them again").to_string()),
+        Outcome::Checked(c) | Outcome::Refused(c) => (false, tr!("All intact: {}", files(c.files.len()))),
+        Outcome::Already(n) => (false, tr!("Protected already, and intact: {}", files(*n))),
+        Outcome::Protected(n) => (false, tr!("Protected: {}", files(*n))),
+        Outcome::Whole(n) => (false, tr!("Nothing to repair: {} intact", files(*n))),
+        Outcome::Repaired { files: f, .. } => (false, tr!("Repaired: {}", files(f.len()))),
+        Outcome::TooMuch(c) => (true, tr!("Not repaired, nothing was changed: {} damaged or missing, more than the parity can make again. Look for a backup.", wrong(c))),
+    }
+}
+
+/// What came of the work; whether the scans are asked to be protected as
+/// they are.
+fn outcome_ui(ui: &mut egui::Ui, o: &Outcome) -> bool {
+    let (bad, text) = told(o);
+    if bad {
+        notice::error(ui, text);
+    } else {
+        ui.label(egui::RichText::new(text).strong());
+    }
+    let mut lines = Vec::new();
+    let mut accept = false;
+    match o {
+        Outcome::Checked(c) | Outcome::Refused(c) | Outcome::TooMuch(c) => {
+            lines.extend(c.wrong().map(line_of));
+            lines.extend(c.files.iter().filter(|f| f.state == State::Intact && f.now.is_some()).map(line_of));
+            lines.extend(c.unprotected.iter().map(|n| tr!("{}: not protected yet", n)));
+        }
+        Outcome::Repaired { files, kept, stale } => {
+            lines.extend(files.iter().cloned());
+            if !kept.is_empty() {
+                ui.label(tr!("The damaged scans are kept beside them (.damaged): remove them when all is well."));
+            }
+            ui.label(tr!("A disk that damages files will do it again: copy the roll to another one."));
+            if *stale {
+                ui.label(tr!("The parity is no longer that of the whole roll: protect it again."));
+            }
+        }
+        _ => {}
+    }
+    if !lines.is_empty() {
+        ui.add_space(look::TIGHT);
+        egui::ScrollArea::vertical().max_height(180.0).auto_shrink([false, true]).show(ui, |ui| lines.iter().for_each(|l| drop(ui.label(l))));
+    }
+    if matches!(o, Outcome::Refused(_)) {
+        ui.add_space(look::GAP);
+        ui.label(tr!("They were not protected again: the damage would be too."));
+        accept = ui.button(tr!("I changed them myself…")).on_hover_text(tr!("Protect them as they are, scanned again or deleted by you")).clicked();
+    }
+    accept
+}

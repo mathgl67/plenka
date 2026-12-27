@@ -152,6 +152,11 @@ repository's `CLAUDE.md`.
   `renumber.rs` (`Asking`, the window that numbers the frames again, shown in
   their new order; `renumber` does it, `follow_numbers` keeps the
   measurements and the selection; one that fails half-way opens the roll again),
+  `protection.rs` (`Protection`: the window that protects, checks and repairs the raw
+  scans (`work::parity`, `ParityJob`; `round`: what another roll's sends is dropped);
+  `standing`, by the index alone, looked at again (`look_at_protection`) when scans come,
+  go or are renumbered: what changes them calls it; `protection_mark`, the top bar's;
+  a repair measures the roll again; scans protected as they are only once asked),
   `start.rs` (no roll open: the recent rolls, their `facts` and covers, the first
   frame's preview written to `.plenka/cover.tiff` when the roll closes),
   `views.rs` (`FrameView`:

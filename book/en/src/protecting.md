@@ -8,9 +8,18 @@ It does not replace a backup: parity is lost with the disk it is on. Copy the
 roll with its parity files, and each copy can be checked and repaired by
 itself.
 
-This is done at the command line, for now.
+In the interface, all is done in one window: **Protect the scans…**, in the
+roll's menu at the top left, which also says how the protection stands.
 
 ## Protect a roll
+
+Choose the parity, **10% of the scans** or **A whole frame**, then **Protect**.
+You can close the window meanwhile: the top bar shows how far the work is.
+
+When scans are added, renumbered or deleted afterwards, **Protection out of
+date** appears in the top bar (in a narrow window, in the roll's menu alone).
+
+At the command line:
 
 ```sh
 plenka protect roll/
@@ -42,6 +51,8 @@ then computed again.
 
 ## Check a roll
 
+**Check**, or
+
 ```sh
 plenka verify roll/
 ```
@@ -52,6 +63,8 @@ hold. The command fails (exit status 1) when something is not as it was, for a
 script to know.
 
 ## Repair a roll
+
+**Repair**, which appears when a check finds damage the parity can make again, or
 
 ```sh
 plenka repair roll/
@@ -82,9 +95,10 @@ use it on a copy of the folder then.
 
 ## A scan you changed yourself
 
-`plenka protect` checks the scans against the parity there is before making
-new parity, and refuses when one changed: the damage would be protected too.
-For a frame you scanned again or deleted, say so with its number:
+Before making new parity, plenka checks the scans against the one there is, and
+refuses when one changed: the damage would be protected too. For frames you
+scanned again or deleted, **I changed them myself…** protects them as they are;
+at the command line, give their numbers:
 
 ```sh
 plenka protect roll/ --accept 7

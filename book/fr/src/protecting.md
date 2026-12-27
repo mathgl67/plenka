@@ -9,9 +9,20 @@ Elle ne remplace pas une sauvegarde : la parité est perdue avec le disque où
 elle se trouve. Copiez le rouleau avec ses fichiers de parité, et chaque copie
 pourra être vérifiée et réparée seule.
 
-Cela se fait en ligne de commande, pour l'instant.
+Dans l'interface, tout se fait dans une fenêtre : **Protéger les scans…**, dans le
+menu du rouleau en haut à gauche, qui dit aussi où en est la protection.
 
 ## Protéger un rouleau
+
+Choisissez la parité, **10 % des scans** ou **Une vue entière**, puis
+**Protéger**. Vous pouvez fermer la fenêtre entre-temps : la barre du haut montre
+l'avancement.
+
+Quand des scans sont ensuite ajoutés, renumérotés ou supprimés, **Protection à
+refaire** apparaît dans la barre du haut (dans une fenêtre étroite, seulement dans
+le menu du rouleau).
+
+En ligne de commande :
 
 ```sh
 plenka protect rouleau/
@@ -43,6 +54,8 @@ recalculée.
 
 ## Vérifier un rouleau
 
+**Vérifier**, ou
+
 ```sh
 plenka verify rouleau/
 ```
@@ -53,6 +66,9 @@ contenu. La commande échoue (code de sortie 1) quand quelque chose n'est plus
 comme avant, pour qu'un script le sache.
 
 ## Réparer un rouleau
+
+**Réparer**, qui apparaît quand une vérification trouve des dégâts que la parité
+peut refaire, ou
 
 ```sh
 plenka repair rouleau/
@@ -84,10 +100,11 @@ utilisez-le alors sur une copie du dossier.
 
 ## Un scan que vous avez changé vous-même
 
-`plenka protect` vérifie les scans avec la parité présente avant d'en écrire une
-nouvelle, et refuse quand l'un d'eux a changé : le dégât serait protégé lui
-aussi. Pour une vue que vous avez numérisée à nouveau ou supprimée, dites-le
-par son numéro :
+Avant d'écrire une nouvelle parité, plenka vérifie les scans avec celle qui est
+là, et refuse quand l'un d'eux a changé : le dégât serait protégé lui aussi. Pour
+des vues que vous avez numérisées à nouveau ou supprimées, **Je les ai changés
+moi-même…** les protège telles quelles ; en ligne de commande, donnez leurs
+numéros :
 
 ```sh
 plenka protect rouleau/ --accept 7

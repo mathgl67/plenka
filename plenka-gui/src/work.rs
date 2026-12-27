@@ -74,6 +74,10 @@ pub enum Msg {
     FrameScanned(std::path::PathBuf),
     /// The report for support is written, there (or not).
     SupportWritten(Result<PathBuf, String>),
+    /// The work on the roll's parity numbered `round`, percent done.
+    Parity { round: u64, percent: f64 },
+    /// It is over.
+    ParityDone { round: u64, result: Result<plenka_roll::parity::Outcome, String> },
     /// The frames are scanned (or the scan failed, or was stopped).
     ScanDone(Result<(), String>),
 }
@@ -956,6 +960,48 @@ pub fn export(frames: Vec<RollFrame>, measured: Option<Vec<Arc<Measured>>>, a: C
             false => convert::convert_roll_measured(&frames, measured.as_deref(), &a, &to),
         });
         to.send(Msg::ExportDone(result.map_err(|e| format!("{e:#}"))));
+    });
+}
+
+/// What is asked of a roll's parity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ParityJob {
+    /// The scans protected, so much; as they are, for these frames.
+    Protect(plenka_roll::parity::Amount, Option<plenka_roll::renumber::Ranges>),
+    Check,
+    Repair,
+}
+
+/// The parity's report: its progress is its own, not a scanner's.
+struct ParityReport {
+    to: ToApp,
+    round: u64,
+}
+
+impl Report for ParityReport {
+    fn event(&self, e: Event<'_>) {
+        match e {
+            Event::Transfer { got, total } => self.to.send(Msg::Parity { round: self.round, percent: plenka_roll::progress::percent(got, total) }),
+            e => self.to.event(e),
+        }
+    }
+
+    fn cancelled(&self) -> bool {
+        self.to.cancelled()
+    }
+}
+
+/// Do `job` on the raw scans of the roll in `dir`.
+pub fn parity(dir: PathBuf, job: ParityJob, round: u64, to: ToApp) {
+    use plenka_roll::parity;
+    std::thread::spawn(move || {
+        let r = ParityReport { to, round };
+        let result = guarded(|| match &job {
+            ParityJob::Protect(amount, accept) => parity::protect_roll(&dir, *amount, accept.as_ref(), &r),
+            ParityJob::Check => parity::verify_roll(&dir, &r),
+            ParityJob::Repair => parity::repair_roll(&dir, &r),
+        });
+        r.to.send(Msg::ParityDone { round, result: result.map_err(|e| format!("{e:#}")) });
     });
 }
 

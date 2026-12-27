@@ -37,6 +37,13 @@ pub struct Checked {
     pub blocks: usize,
 }
 
+impl Checked {
+    /// The frame it was of when it was protected.
+    pub fn frame(&self) -> Option<u32> {
+        crate::renumber::of_a_scan(&self.name)
+    }
+}
+
 /// A roll checked against its parity.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Check {
@@ -56,6 +63,11 @@ impl Check {
             State::Damaged(n) => n,
             State::Missing => f.blocks,
         }).sum()
+    }
+
+    /// The files that are not what they were.
+    pub fn wrong(&self) -> impl Iterator<Item = &Checked> {
+        self.files.iter().filter(|f| f.state != State::Intact)
     }
 
     pub fn repairable(&self) -> bool {

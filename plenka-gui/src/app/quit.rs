@@ -43,7 +43,7 @@ impl App {
     /// The window asked to close: held while a scan or an export is under
     /// way, and the question asked.
     pub(super) fn quit_window(&mut self, ctx: &egui::Context) {
-        let work = self.scan.busy() || self.exporting();
+        let work = self.scan.busy() || self.exporting() || self.protection.busy();
         if ctx.input(|i| i.viewport().close_requested()) && work && self.quit != Quit::Now {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             if self.quit == Quit::No {
@@ -62,9 +62,16 @@ impl App {
             return;
         }
         let stopping = self.quit == Quit::Stopping;
-        let title = if self.scan.busy() { tr!("Quit during the scan?") } else { tr!("Quit during the export?") };
+        let (scan, export) = (self.scan.busy(), self.exporting());
+        let title = if scan { tr!("Quit during the scan?") } else if export { tr!("Quit during the export?") } else { tr!("Quit during the work on the scans' protection?") };
         let body = |ui: &mut egui::Ui| {
-            ui.label(if self.scan.busy() { tr!("The scanner is at work. The frames already scanned are kept.") } else { tr!("The positives already written are kept, the others are not made.") });
+            ui.label(if scan {
+                tr!("The scanner is at work. The frames already scanned are kept.")
+            } else if export {
+                tr!("The positives already written are kept, the others are not made.")
+            } else {
+                tr!("The scans are safe: what was begun is left out, to do again.")
+            });
             if stopping {
                 ui.horizontal(|ui| {
                     ui.spinner();
@@ -79,6 +86,7 @@ impl App {
             Some(Quit::Stopping) if !stopping => {
                 self.quit = Quit::Stopping;
                 self.scan.stop();
+                self.protection.stop();
                 if let Some(e) = &self.export {
                     e.cancel.store(true, Ordering::Relaxed);
                 }

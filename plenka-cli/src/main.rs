@@ -374,7 +374,7 @@ fn run() -> Result<()> {
         }
         Command::Renumber(a) => plenka_roll::renumber::run(&a, r),
         Command::Protect(a) => plenka_roll::parity::protect(&a, r),
-        Command::Verify(a) => plenka_roll::parity::verify(&a, r).map(drop),
+        Command::Verify(a) => plenka_roll::parity::verify(&a, r),
         Command::Repair(a) => plenka_roll::parity::repair(&a, r),
         Command::Dust { input, output, mask, dust } => {
             apart(&[Some(&input), Some(&output), mask.as_ref()])?;

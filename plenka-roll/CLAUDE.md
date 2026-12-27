@@ -188,6 +188,8 @@ a library (the GUI is to use it too).
   and checked, then the damaged one put aside (`.damaged`) and the new one in its
   place (`take_repaired` ends one cut short); `NamesNow`: a missing file's name after
   renumberings.
+  `verify_roll`, `protect_roll`, `repair_roll` give an `Outcome` (the GUI's), which the
+  command line's functions make an error of; `standing`: a glance, no scan read.
   `protect` checks against the old parity first, and refuses to protect damage.
   The tests compare with par2cmdline where installed (`PLENKA_PAR2=1`: it must be,
   as in the CI), and with `parity/reference.par2`, which it made.
