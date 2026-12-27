@@ -497,6 +497,35 @@ fn links_of_a_roll_are_not_followed_out_of_it() {
     assert!(d.join("prints/roll-01.tiff").exists());
 }
 
+/// A preset on the command line writes what its values in the roll's file do,
+/// with a settings file there or without.
+#[test]
+fn a_preset_converts_as_its_values_in_the_file() {
+    let d = tmp_dir("preset");
+    for (n, k) in [("r-01.tiff", 0.5), ("r-02.tiff", 0.4)] {
+        save(&image16(120, 80, 3, |x, _, c| 0.01 + k * x as f32 / 120.0 / (1 + c) as f32), &d.join(n));
+    }
+    let preset: toml::Table = "contrast = 0.5\nsaturation = 0.4\nfilm-gamma = 0.7\n".parse().unwrap();
+    let run = |to: &str, given: &Layer| {
+        let out = d.join(to);
+        std::fs::create_dir(&out).unwrap();
+        convert_files(ConvertFiles { inputs: vec![d.join("r-01.tiff"), d.join("r-02.tiff")], output: Some(out.clone()), no_ice: true, film: None }, &args(&[]), given, &Library::default(), &Stderr).unwrap();
+        [1, 2].map(|n| std::fs::read(positive(&d, &out, n)).unwrap())
+    };
+    let with = Layer::default().over_preset(preset.clone());
+    let plain = run("plain", &Layer::default());
+    let alone = run("alone", &with);
+    std::fs::write(d.join("plenka.toml"), preset.to_string()).unwrap();
+    let in_file = run("in-file", &Layer::default());
+    assert!(alone == in_file && alone != plain);
+    // Over the file's.
+    std::fs::write(d.join("plenka.toml"), "contrast = -0.5\n").unwrap();
+    assert!(run("over", &with) == in_file);
+    assert_eq!(std::fs::read_to_string(d.join("plenka.toml")).unwrap(), "contrast = -0.5\n");
+    let err = check_unconverted(&with).unwrap_err().to_string();
+    assert!(err.starts_with("--preset would do nothing"), "{err}");
+}
+
 /// Slides, by the option or the roll's file: bright stays bright, and
 /// the steps the interface takes give what is written.
 #[test]
