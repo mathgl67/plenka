@@ -337,6 +337,11 @@ impl App {
                 let which = [Segment::new(Showing::All, tr!("All")).hover(tr!("Every frame, the rejected ones dimmed")), Segment::new(Showing::Kept, tr!("Kept")).hover(tr!("The rejected frames hidden: one rejected gives way to the next")), Segment::new(Showing::Rejected, tr!("Rejected")).hover(tr!("The rejected frames alone, to take some back"))];
                 segmented(ui, &mut self.showing, &which, false);
             }
+            let busy = self.files_busy();
+            let about = if busy { tr!("Not while frames are measured, exported or scanned") } else { tr!("Number the frames as the negative does: the last one first, from a number, by hand") };
+            if ui.add_enabled(!busy && !self.frames.is_empty(), egui::Button::new(tr!("Renumber…"))).on_hover_text(about).on_disabled_hover_text(about).clicked() {
+                self.ask_renumber();
+            }
             if !some {
                 return;
             }
@@ -367,7 +372,6 @@ impl App {
             if icon(ui, true, Icon::Reject, name, &hint(about, Act::Reject)).clicked() {
                 self.reject_frames(&all);
             }
-            let busy = self.files_busy();
             let delete = if busy { tr!("Not while frames are measured, exported or scanned").to_string() } else { hint(tr!("The selected frames' scans to the trash, after asking"), Act::DeleteFrames) };
             if icon(ui, !busy, Icon::Trash, tr!("Delete…"), &delete).clicked() {
                 self.delete = all.clone();

@@ -40,6 +40,7 @@ mod perf;
 pub(crate) mod preferences;
 mod quit;
 mod recipes;
+mod renumber;
 mod ring;
 mod saving;
 mod selection;
@@ -214,6 +215,8 @@ pub struct App {
     report: bool,
     /// The frames asked to be deleted, awaiting the confirmation.
     delete: Vec<usize>,
+    /// How the frames are to be renumbered, asked.
+    renumbering: Option<renumber::Asking>,
     /// The frame the filmstrip last showed selected: it scrolls to a new one.
     strip_shown: Option<usize>,
     /// The rolls opened, the latest first.
@@ -332,6 +335,7 @@ impl App {
             errors: Vec::new(),
             report: false,
             delete: Vec::new(),
+            renumbering: None,
             strip_shown: None,
             export: None,
             others: None,
@@ -394,6 +398,7 @@ impl App {
     /// [`App::open`], the changes of the roll open saved or given up.
     fn open_now(&mut self, ctx: &egui::Context, dir: &Path) {
         self.save_cover();
+        self.resume_renumbering(dir);
         self.work.measure_cancel.store(true, Ordering::Relaxed);
         let scans = plenka_roll::files::roll_scans(dir);
         self.log.push(format!("{}: {} frames", dir.display(), scans.len()));
@@ -1007,6 +1012,7 @@ impl eframe::App for App {
         self.report_window(&ctx);
         self.perf_window(&ctx);
         self.delete_window(&ctx);
+        self.renumber_window(&ctx);
         self.others_window(&ctx);
         self.quit_window(&ctx);
         self.leaving_window(&ctx);

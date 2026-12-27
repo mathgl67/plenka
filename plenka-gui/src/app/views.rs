@@ -121,7 +121,7 @@ impl Backdrop {
 
     /// The color a picture is seen on, the same for every frame, selected or
     /// not: a lighter one makes the picture look darker.
-    fn cell(self) -> egui::Color32 {
+    pub(super) fn cell(self) -> egui::Color32 {
         match self {
             Backdrop::Gray => egui::Color32::from_gray(119),
             Backdrop::Black => egui::Color32::BLACK,
@@ -410,6 +410,7 @@ enum FrameAction {
     /// A signature or a border of its own; none: the roll's.
     Give(Mark, Option<String>),
     Export,
+    Renumber,
     Delete,
 }
 
@@ -984,6 +985,7 @@ impl App {
             FrameAction::SelectAll => self.select_all(),
             FrameAction::Give(mark, v) => self.give_frames(mark, &all, v.as_deref()),
             FrameAction::Export => self.ask_export_selection(ctx),
+            FrameAction::Renumber => self.ask_renumber(),
             FrameAction::Delete => self.delete = all,
         }
     }
@@ -1436,6 +1438,10 @@ fn frame_menu(ui: &mut egui::Ui, MenuState { count, busy, can_export, rejected }
     if ui.add_enabled(can_export, egui::Button::new(export)).on_hover_text(super::export::part_hint()).clicked() {
         ui.close();
         return Some(FrameAction::Export);
+    }
+    if ui.add_enabled(!busy, egui::Button::new(tr!("Renumber…"))).on_disabled_hover_text(tr!("Not while frames are measured, exported or scanned")).clicked() {
+        ui.close();
+        return Some(FrameAction::Renumber);
     }
     let delete = if count > 1 { tr!("Delete {} frames…", count) } else { tr!("Delete frame…").to_string() };
     if ui.add_enabled(!busy, egui::Button::new(delete).shortcut_text(keys_of(Act::DeleteFrames))).on_disabled_hover_text(tr!("Not while frames are measured, exported or scanned")).clicked() {

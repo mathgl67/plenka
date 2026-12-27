@@ -68,7 +68,7 @@ impl App {
         if std::mem::replace(&mut self.had_focus, focused) && !focused && !self.popup_open && !question {
             ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
         }
-        let window = self.reciping.window.open || self.signing.window.open || self.bordering.open || self.report || self.new_roll.is_some();
+        let window = self.reciping.window.open || self.signing.window.open || self.bordering.open || self.report || self.new_roll.is_some() || self.renumbering.is_some();
         self.front = self.popup_open || question || window;
         if question && !self.popup_open {
             // Enter and Space press its button, the arrows and Tab choose it.
@@ -81,7 +81,7 @@ impl App {
         }
         if !self.popup_open && (window || self.perf.open) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             // One at a time.
-            if self.new_roll.take().is_some() {
+            if self.new_roll.take().is_some() || self.renumbering.take().is_some() {
                 return;
             }
             for open in [&mut self.signing.window.open, &mut self.bordering.open, &mut self.reciping.window.open, &mut self.report, &mut self.perf.open] {

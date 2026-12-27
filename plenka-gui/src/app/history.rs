@@ -9,6 +9,7 @@ use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::keymap::{self, Act};
 use super::information::Info;
+use super::saving::Step;
 use super::selection::numbers;
 use super::settings_panel::{name_of, REMEASURE};
 use super::App;
@@ -66,20 +67,42 @@ impl App {
     pub(super) fn undo(&mut self, ctx: &egui::Context) {
         // A change not saved yet is the step undone.
         self.save();
-        let Some(texts) = self.saving.undo.pop() else { return self.say(tr!("nothing to undo").into()) };
-        self.saving.redo.push(self.texts_saved());
-        if let Some(what) = self.apply(ctx, texts) {
-            self.say(tr!("undone: {}", what));
+        let Some(step) = self.saving.undo.pop() else { return self.say(tr!("nothing to undo").into()) };
+        match self.step(ctx, &step) {
+            Some((what, back)) => {
+                self.saving.redo.push(back);
+                self.say(tr!("undone: {}", what));
+            }
+            None => self.saving.undo.push(step),
+        }
+    }
+
+    /// Take `step`: what changed, in words, and the step that takes it back;
+    /// none if it cannot be taken (said).
+    fn step(&mut self, ctx: &egui::Context, step: &Step) -> Option<(String, Step)> {
+        match step {
+            Step::Texts(texts) => {
+                let now = self.texts_saved();
+                self.apply(ctx, texts.clone()).map(|what| (what, Step::Texts(now)))
+            }
+            Step::Renumbered(how) => {
+                // Some may have been deleted, or scanned, since.
+                let how = how.on(&self.frames.iter().map(|f| f.number).collect::<Vec<_>>());
+                self.renumber(&how).then(|| (tr!("the frames' numbers").to_string(), Step::Renumbered(how.inverse())))
+            }
         }
     }
 
     pub(super) fn redo(&mut self, ctx: &egui::Context) {
         // A change not saved yet starts a new history: nothing to redo.
         self.save();
-        let Some(texts) = self.saving.redo.pop() else { return self.say(tr!("nothing to redo").into()) };
-        self.saving.undo.push(self.texts_saved());
-        if let Some(what) = self.apply(ctx, texts) {
-            self.say(tr!("redone: {}", what));
+        let Some(step) = self.saving.redo.pop() else { return self.say(tr!("nothing to redo").into()) };
+        match self.step(ctx, &step) {
+            Some((what, back)) => {
+                self.saving.undo.push(back);
+                self.say(tr!("redone: {}", what));
+            }
+            None => self.saving.redo.push(step),
         }
     }
 
@@ -188,8 +211,7 @@ impl App {
         let before = self.texts_saved();
         self.apply(ctx, (files.settings.unwrap_or_default(), files.info.unwrap_or_default()));
         if self.texts_saved() != before {
-            self.saving.undo.push(before);
-            self.saving.redo.clear();
+            self.saving.record(Step::Texts(before));
         }
         self.log.push(format!("restored {}", v.path.display()));
     }
@@ -259,6 +281,7 @@ pub(super) fn automatic(label: &str) -> String {
     match label {
         "opened" => tr!("opened").into(),
         "export" => tr!("export").into(),
+        "before renumbering" => tr!("before renumbering").into(),
         "before restore" => tr!("before restore").into(),
         other => match (other.strip_prefix("before deleting frame "), other.strip_prefix("before deleting frames ")) {
             (Some(n), _) => tr!("before deleting frame {}", n),
