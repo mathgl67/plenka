@@ -150,14 +150,23 @@ a library (the GUI is to use it too).
 - **`contact.rs`:** the contact sheet (`--contact`): frames as on the
   film, one row per strip (from the XPosition/YPosition `scan-frames`
   writes in each raw TIFF), cropped to the picture, strips turned by a
-  roll vote. **`pdf.rs`:** the minimal one-page PDF writer it uses
+  roll vote. `strips_at`: the strips, numbered down the holder or up it (as few
+  as can be). **`pdf.rs`:** the minimal one-page PDF writer it uses
   (JPEG images, Helvetica text). **`roll.rs`:** `roll.toml`, the optional
   roll information (fields, `[frames.N]`, labels in English or French);
   `RollFile` edits it as a `toml_edit` document (the GUI's Information tab).
 - **`history.rs`:** versions of `plenka.toml` and `roll.toml` in the
   roll's `.plenka/history/<time>[ name]/` (`snapshot`, `list`, `load`):
   automatic ones (not taken when unchanged, the newest `KEEP` kept) and
-  named ones (never pruned).
+  named ones (never pruned); `load` gives one for the frames as they are
+  numbered now.
+- **`renumber.rs`:** the frames' numbers changed (`plenka renumber`, the GUI's
+  **Renumber…**): `Renumbering`, always a permutation, so `inverse` undoes it;
+  `apply` renames the scans and moves `[frames.N]` and `rotate`, in two steps
+  told by a journal (`.plenka/renumbering.toml`) that `resume` ends: call it
+  before listing a roll's scans to work on them. Each one done is in
+  `.plenka/renumbered.toml`, for `history.rs`. A new key of `plenka.toml` that names
+  frames by number or by place is to be translated in `Renumbering::text`.
 - **`exif.rs`:** `Info`, what a positive says of itself: the XMP packet and
   `Exif` (`tags` in TIFF and DNG, a directory of their own, `Val::Ifd`;
   `segment`, APP1 in JPEG); a DNG's Model stays plenka's.

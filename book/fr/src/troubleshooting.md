@@ -78,6 +78,13 @@ l'infrarouge du scanner ne fonctionne que dans la zone des porte-films.
   recadrage ; l'[outil Recadrage](crop.md#recadrer-à-des-proportions)
   (<kbd>C</kbd>) règle l'image à la main.
 
+### Les vues sont dans le mauvais ordre
+
+Le film a été chargé dans l'autre sens, ou émulsion vers le haut : la dernière
+vue arrive en premier. [**Renuméroter…**](light-table.md#renuméroter-les-vues)
+leur donne les numéros du négatif ; **Miroir** remet à l'endroit les images
+qui se lisent à l'envers.
+
 ### Beaucoup de vues sont poussiéreuses
 
 Nettoyez les bandes (soufflette, brosse antistatique), nettoyez le

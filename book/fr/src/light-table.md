@@ -83,6 +83,39 @@ retour à une seule vue sélectionnée, il règle à nouveau le rouleau entier. 
 sa perspective restent ceux de la vue active. <kbd>Ctrl</kbd>+<kbd>Z</kbd> annule le
 changement sur toutes.
 
+## Renuméroter les vues
+
+Un film chargé dans l'autre sens, ou émulsion vers le haut, arrive avec sa
+dernière vue en premier. **Renuméroter…** (dans la barre, ou au clic droit)
+donne aux vues les numéros qu'elles ont sur le négatif. La fenêtre montre le
+rouleau dans son nouvel ordre, le numéro de chaque vue dessous, avant de rien
+faire :
+
+- **La dernière d'abord** : tout l'ordre à l'envers ;
+- **Bande par bande** : de même dans chaque bande de film, les bandes dans leur
+  ordre. Pour les scans qui disent où ils étaient dans le porte-film (ceux de
+  `scan-frames` et de l'écran Numériser) ;
+- **À partir d'un numéro** : le même ordre, à partir du numéro de la première
+  vue (la seconde moitié d'un rouleau, à partir de 19) ;
+- **À la main** : tapez le numéro sous chaque vue. En taper un y mène aussi
+  depuis les autres façons.
+
+Si plusieurs vues sont sélectionnées, elles seules sont renumérotées, sauf si
+**Rouleau entier** est choisi. Deux vues ne peuvent pas avoir le même numéro :
+elles sont encadrées en rouge.
+
+Les scans et leurs passes infrarouges sont renommés ; chaque vue garde ses
+réglages, ses informations, sa rotation, ses masques.
+<kbd>Ctrl</kbd>+<kbd>Z</kbd> l'annule, et les
+[versions précédentes](history.md#les-versions-précédentes) sont restaurées
+sous les nouveaux numéros. Les positifs déjà exportés gardent leurs anciens
+noms : exportez à nouveau le rouleau. Pas pendant une mesure, un export ou un
+scan.
+
+Seul l'ordre des vues change : des images vues du mauvais côté se corrigent par
+[**Miroir**](crop.md). En ligne de commande :
+[`plenka renumber`](other-commands.md#renumber--les-numéros-des-vues).
+
 ## Les réglages du rouleau et ceux d'une vue
 
 Le panneau de droite porte les onglets **Réglages**,

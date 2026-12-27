@@ -1,7 +1,7 @@
 # Annuler, et revenir à une version précédente
 
-Les scans ne sont jamais modifiés : tout ce que vous faites à un rouleau
-peut être défait.
+Les scans ne sont jamais modifiés (tout au plus renommés) : tout ce que vous
+faites à un rouleau peut être défait.
 
 ## Annuler
 
@@ -23,7 +23,8 @@ dossier `.plenka/history/` du rouleau :
 
 - une à l'ouverture du rouleau (tel qu'il était avant) ;
 - une à chaque export ;
-- une avant une restauration ;
+- une avant une restauration, ou avant que les vues soient
+  [renumérotées](light-table.md#renuméroter-les-vues) ;
 - les versions gardées sous un nom : tapez un nom à côté de **Version**,
   puis **Garder**. Elles ne sont jamais supprimées.
 

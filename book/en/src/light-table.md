@@ -79,6 +79,35 @@ Back to one frame selected, it edits the whole roll again. The crop, its angle a
 its perspective stay the active frame's. <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes the change on all
 of them.
 
+## Renumbering the frames
+
+A film loaded the other way round, or emulsion side up, comes with its last
+frame first. **Renumber…** (in the bar, or a right click) gives the frames the
+numbers they have on the negative. The window shows the roll in its new order,
+each frame's number under it, before anything is done:
+
+- **Last one first**: the whole order the other way round;
+- **Strip by strip**: the same within each strip of film, the strips in their
+  order. For scans that say where they were in the holder (those of
+  `scan-frames` and of the Scan screen);
+- **From a number**: the same order, from the first frame's number (a second
+  half of a roll, from 19);
+- **By hand**: type the number under each frame. Typing one goes there from
+  the other ways too.
+
+With several frames selected, only they are renumbered, unless **Whole roll**
+is chosen. Two frames cannot have the same number: they are framed in red.
+
+The scans and their infrared passes are renamed; each frame keeps its settings,
+its information, its turn, its masks. <kbd>Ctrl</kbd>+<kbd>Z</kbd> takes it
+back, and the [earlier versions](history.md#earlier-versions) are restored
+under the new numbers. The positives already exported keep their former names:
+export the roll again. Not while frames are measured, exported or scanned.
+
+The order of the frames alone changes: pictures seen from the wrong side are
+put right by [**Mirror**](crop.md). At the command line:
+[`plenka renumber`](other-commands.md#renumber-the-frames-numbers).
+
 ## The roll's settings and a frame's own
 
 The panel on the right holds the **Settings**, the
