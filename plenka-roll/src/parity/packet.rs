@@ -5,7 +5,8 @@
 //! that may be damaged. Each has its own checksum: one that does not match
 //! is passed over, and the search goes on after it.
 
-use super::Source;
+use super::{Source, SECTOR};
+use anyhow::Result;
 use md5::{Digest, Md5};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -25,8 +26,9 @@ const CREATOR: &Hash = b"PAR 2.0\0Creator\0";
 const LONGEST: u64 = 16 << 20;
 /// The largest block taken from a file.
 const LARGEST_BLOCK: u64 = 1 << 30;
-/// What a disk cannot read, it cannot by this much.
-const SECTOR: u64 = 4096;
+/// How many times a file's length is read of packets that turn out not to be
+/// whole: damage takes a few, packets made to lie would take for ever.
+const PATIENCE: u64 = 16;
 /// The most blocks a set protects.
 pub const MOST_BLOCKS: usize = 32768;
 /// The part of a file that names it.
@@ -203,39 +205,43 @@ fn take(set: &mut Set, kind: &Hash, body: &[u8]) -> Option<()> {
 }
 
 /// The sets whose packets the files hold, by name; only those that say all
-/// their files. What cannot be read is passed over, 4 KiB at a time.
-pub fn read(files: &[PathBuf], open: &super::Open) -> Vec<(Hash, Set)> {
+/// their files. What cannot be read is passed over, 4 KiB at a time. What is
+/// read is told, which may stop it.
+pub fn read(files: &[PathBuf], open: &super::Open, told: &mut dyn FnMut(u64) -> Result<()>) -> Result<Vec<(Hash, Set)>> {
     let mut sets: BTreeMap<Hash, Set> = BTreeMap::new();
     for path in files {
         if let Ok((mut src, length)) = open(path) {
-            read_file(path, &mut *src, length, &mut sets);
+            read_file(path, &mut *src, length, &mut sets, told)?;
         }
     }
-    sets.into_iter().filter_map(|(id, mut s)| s.whole().then_some((id, s))).collect()
+    Ok(sets.into_iter().filter_map(|(id, mut s)| s.whole().then_some((id, s))).collect())
 }
 
-fn read_file(path: &Path, src: &mut dyn Source, length: u64, sets: &mut BTreeMap<Hash, Set>) {
-    let mut at = 0;
+fn read_file(path: &Path, src: &mut dyn Source, length: u64, sets: &mut BTreeMap<Hash, Set>, told: &mut dyn FnMut(u64) -> Result<()>) -> Result<()> {
+    let (mut at, mut patience) = (0, length.saturating_mul(PATIENCE));
     while at + HEADER <= length {
-        at = match read_packet(path, src, at, length, sets) {
+        let from = at;
+        at = match read_packet(path, src, at, length, sets, &mut patience) {
             Some(size) => at + size,
-            None => match next_magic(src, at + 1, length) {
-                Some(n) => n,
-                None => return,
-            },
+            None => next_magic(src, at + 1, length).unwrap_or(length),
         };
+        told(at - from)?;
     }
+    Ok(())
 }
 
 /// The packet at `at`, taken into its set; its length, None where there is
-/// not a whole one.
-fn read_packet(path: &Path, src: &mut dyn Source, at: u64, length: u64, sets: &mut BTreeMap<Hash, Set>) -> Option<u64> {
+/// not a whole one. What is read of it is taken from `patience`, and given
+/// back when it is whole; one longer than what is left is not read.
+fn read_packet(path: &Path, src: &mut dyn Source, at: u64, length: u64, sets: &mut BTreeMap<Hash, Set>, patience: &mut u64) -> Option<u64> {
     let mut h = [0; HEADER as usize];
     src.read_at(at, &mut h).ok()?;
     let size = u64_at(&h, 8)?;
     if &h[..8] != MAGIC || size % 4 != 0 || size < HEADER || size > length - at {
         return None;
     }
+    let left = patience.checked_sub(size)?;
+    let before = std::mem::replace(patience, left);
     let (sum, id, kind) = (hash_at(&h, 16)?, hash_at(&h, 32)?, hash_at(&h, 48)?);
     let body = size - HEADER;
     let keep = &kind != RECOVERY && body <= LONGEST;
@@ -259,6 +265,7 @@ fn read_packet(path: &Path, src: &mut dyn Source, at: u64, length: u64, sets: &m
     if <Hash>::from(md5.finalize()) != sum {
         return None;
     }
+    *patience = before;
     if keep {
         // A set is only opened by a packet that means something.
         take(sets.entry(id).or_default(), &kind, &kept);
@@ -272,8 +279,11 @@ fn read_packet(path: &Path, src: &mut dyn Source, at: u64, length: u64, sets: &m
 /// Where the next packet seems to begin, from `at` on.
 fn next_magic(src: &mut dyn Source, mut at: u64, length: u64) -> Option<u64> {
     let mut window = vec![0; 1 << 16];
+    // Little at first: the next one may be near.
+    let mut some = SECTOR as usize;
     while at + HEADER <= length {
-        let mut n = (length - at).min(window.len() as u64) as usize;
+        let mut n = (length - at).min(some as u64) as usize;
+        some = (2 * some).min(window.len());
         if src.read_at(at, &mut window[..n]).is_err() {
             // Something here cannot be read: to the end of the sector.
             n = n.min((SECTOR - at % SECTOR) as usize);

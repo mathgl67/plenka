@@ -37,6 +37,17 @@ impl Report for Told {
     }
 }
 
+/// A progress no one follows.
+fn quiet() -> Progress<'static> {
+    Progress { done: 0, total: u64::MAX, r: &NoOne }
+}
+
+struct NoOne;
+
+impl Report for NoOne {
+    fn event(&self, _: Event<'_>) {}
+}
+
 /// Bytes that depend on `seed` alone.
 fn noise(seed: u32, n: usize) -> Vec<u8> {
     let mut x = seed.wrapping_mul(0x9e37_79b9) | 1;
@@ -228,8 +239,8 @@ fn damaged_parity_never_misleads() {
             }
             std::fs::write(path, b).unwrap();
         }
-        if let Some((set, made)) = load(&d, &open) {
-            let (c, _) = check(&d, &set, made, &open, &Told::default()).unwrap();
+        if let Some((set, made)) = load(&d, &open, &mut quiet()).unwrap() {
+            let (c, _) = check(&d, &set, made, &open, &mut quiet()).unwrap();
             assert!(c.files.len() == 5 && c.lost() == 0, "{c:?}");
         }
     }
@@ -253,7 +264,7 @@ fn damaged_sizes_are_refused() {
     for (at, new) in [(64, u64::MAX.to_le_bytes().to_vec()), (64, vec![0; 8]), (64, 7u64.to_le_bytes().to_vec()), (72, vec![255; 4]), (72, vec![0; 4]), (8, u64::MAX.to_le_bytes().to_vec()), (8, vec![0; 8])] {
         let b = [&sealed(at, &new)[..], &index[132 + 12..]].concat();
         std::fs::write(d.join("x"), b).unwrap();
-        assert!(packet::read(&[d.join("x")], &open).is_empty(), "{at} {new:?}");
+        assert!(packet::read(&[d.join("x")], &open, &mut |_| Ok(())).unwrap().is_empty(), "{at} {new:?}");
     }
 }
 
@@ -281,8 +292,8 @@ fn a_sector_that_cannot_be_read_costs_a_block() {
             let n = f.metadata()?.len();
             Ok((Box::new(Failing(f, if name_of(p) == file { bad.clone() } else { 0..0 })), n))
         };
-        let (set, made) = load(&d, &failing).unwrap();
-        let (c, _) = check(&d, &set, made, &failing, &Told::default()).unwrap();
+        let (set, made) = load(&d, &failing, &mut quiet()).unwrap().unwrap();
+        let (c, _) = check(&d, &set, made, &failing, &mut quiet()).unwrap();
         assert_eq!((c.lost(), c.recovery, c.recovery_made), (lost, recovery, 11), "{file} {bad:?}");
     }
 }
@@ -323,7 +334,7 @@ fn paths(d: &Path) -> Vec<PathBuf> {
 
 /// The recovery blocks' bytes, by exponent, and the name of the set.
 fn blocks(files: &[PathBuf]) -> (packet::Hash, Vec<(u32, Vec<u8>)>) {
-    let (id, set) = packet::read(files, &open).pop().unwrap();
+    let (id, set) = packet::read(files, &open, &mut |_| Ok(())).unwrap().pop().unwrap();
     let read = |(e, (r, n)): (&u32, &(packet::Recovery, u64))| {
         let mut b = vec![0; *n as usize];
         open(&r.file).unwrap().0.read_at(r.offset, &mut b).unwrap();
@@ -630,4 +641,181 @@ fn a_glance_tells_what_is_no_longer_protected() {
     assert_eq!(standing(&d), Standing::Current);
     std::fs::remove_file(&volumes(&d)[0].0).unwrap();
     assert!(matches!(standing(&d), Standing::Stale { .. }));
+}
+
+/// A disk that counts what is read of it.
+struct Counting<'a>(std::fs::File, &'a std::sync::atomic::AtomicU64);
+
+impl Source for Counting<'_> {
+    fn read_at(&mut self, offset: u64, buf: &mut [u8]) -> io::Result<()> {
+        self.1.fetch_add(buf.len() as u64, std::sync::atomic::Ordering::Relaxed);
+        self.0.read_at(offset, buf)
+    }
+}
+
+/// Packets one in the other, each said to go to the end of the file.
+#[test]
+fn packets_that_lie_do_not_take_for_ever() {
+    let d = tmp_dir("parity-lies");
+    let n = 1 << 19;
+    let lies: Vec<u8> = (0..n / 64).flat_map(|i| [&b"PAR2\0PKT"[..], &(n as u64 - i as u64 * 64).to_le_bytes(), &[7; 48]].concat()).collect();
+    std::fs::write(d.join(INDEX), lies).unwrap();
+    let read: &'static std::sync::atomic::AtomicU64 = Box::leak(Box::default());
+    let counting = |p: &Path| -> io::Result<(Box<dyn Source>, u64)> {
+        let f = std::fs::File::open(p)?;
+        let n = f.metadata()?.len();
+        Ok((Box::new(Counting(f, read)), n))
+    };
+    assert!(packet::read(&[d.join(INDEX)], &counting, &mut |_| Ok(())).unwrap().is_empty());
+    let times = read.load(std::sync::atomic::Ordering::Relaxed) / n as u64;
+    assert!(times < 100, "read {times} times");
+}
+
+#[test]
+fn a_frame_scanned_again_to_the_same_size_is_seen() {
+    let d = roll("parity-standing-same");
+    protected(&d, "10", None).unwrap();
+    std::fs::write(d.join("02.tiff"), noise(99, 350_000)).unwrap();
+    assert_eq!(standing(&d), Standing::Stale { new: 0, gone: 1 });
+}
+
+/// The files made again before the one that fails are not left there.
+#[test]
+fn a_repair_that_fails_leaves_nothing() {
+    let d = roll("parity-repair-fails");
+    protected(&d, "10", None).unwrap();
+    for f in ["01.tiff", "02.tiff", "03.tiff"] {
+        change(&d.join(f), |b| b[4_000] ^= 1);
+    }
+    for f in ["01.tiff", "02.tiff", "03.tiff"] {
+        std::fs::create_dir_all(d.join(format!("{f}.repaired/x"))).unwrap();
+        assert!(repaired(&d).is_err());
+        assert_eq!(others(&d), [format!("{f}.repaired")]);
+        std::fs::remove_dir_all(d.join(format!("{f}.repaired"))).unwrap();
+    }
+}
+
+/// A frame scanned while the missing one of its number is made again.
+#[test]
+fn a_scan_come_meanwhile_is_not_replaced() {
+    let d = roll("parity-repair-meanwhile");
+    protected(&d, "frame", None).unwrap();
+    std::fs::remove_file(d.join("03.tiff")).unwrap();
+    let new = noise(50, 7_000);
+    let failing = |p: &Path| -> io::Result<(Box<dyn Source>, u64)> {
+        if d.read_dir()?.flatten().any(|e| name_of(&e.path()).ends_with(".repair.part")) {
+            std::fs::write(d.join("03.tiff"), &new)?;
+        }
+        open(p)
+    };
+    let e = repair_within(&d, MEMORY, &failing, &Told::default());
+    assert!(std::fs::read(d.join("03.tiff")).unwrap() == new, "the new scan is gone");
+    assert!(format!("{:#}", e.unwrap_err()).contains("03.tiff"));
+}
+
+#[cfg(unix)]
+#[test]
+fn what_is_not_a_file_is_not_opened() {
+    let d = roll("parity-pipe");
+    assert!(Command::new("mkfifo").arg(d.join(INDEX)).status().unwrap().success());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let dir = d.to_path_buf();
+    std::thread::spawn(move || tx.send(standing(&dir)));
+    assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(5)), Ok(Standing::Stale { new: 5, gone: 0 }));
+}
+
+/// Parity too damaged to check with: said, not passed over.
+#[test]
+fn scans_that_could_not_be_checked_are_told() {
+    let d = roll("parity-unchecked");
+    protected(&d, "10", None).unwrap();
+    for f in parity_files(&d) {
+        change(&d.join(f), |b| b.fill(0));
+    }
+    let again = || protect_roll(&d, Amount::Percent(10), None, &Told::default()).unwrap();
+    assert_eq!(again(), Outcome::Protected { files: 5, unchecked: true });
+    assert_eq!(again(), Outcome::Already(5));
+}
+
+/// A scan that changes while its parity is computed: the parity there was
+/// stays.
+#[test]
+fn a_scan_changed_meanwhile_stops_the_parity() {
+    struct Meddling<'a>(&'a Path, Cell<bool>, &'a dyn Fn(&Path));
+    impl Report for Meddling<'_> {
+        fn event(&self, e: Event<'_>) {
+            match e {
+                Event::Parity(Step::Protect) => self.1.set(true),
+                Event::Transfer { .. } if self.1.take() => (self.2)(self.0),
+                _ => {}
+            }
+        }
+    }
+    let d = roll("parity-changed");
+    protected(&d, "5", None).unwrap();
+    let before: Vec<Vec<u8>> = parity_files(&d).iter().map(|f| std::fs::read(d.join(f)).unwrap()).collect();
+    let longer = |d: &Path| FILES.iter().for_each(|(f, _)| change(&d.join(f), |b| b.push(0)));
+    let shorter = |d: &Path| FILES.iter().for_each(|(f, _)| change(&d.join(f), |b| b.truncate(10)));
+    let whole = bytes(&d);
+    for (meddle, why) in [(&longer as &dyn Fn(&Path), "changed while"), (&shorter, "")] {
+        let e = format!("{:#}", protect(&args(&d, "10", None), &Meddling(&d, Cell::default(), meddle)).unwrap_err());
+        assert!(e.contains(why), "{e}");
+        assert!(parity_files(&d).iter().map(|f| std::fs::read(d.join(f)).unwrap()).eq(before.iter().cloned()));
+        assert!(others(&d).is_empty());
+        whole.iter().for_each(|(f, b)| std::fs::write(d.join(f), b).unwrap());
+    }
+}
+
+/// Parity that is not of a roll's scans: a file elsewhere is not touched.
+#[test]
+fn parity_of_files_elsewhere_is_refused() {
+    for name in ["../01.tiff", "/tmp/01.tiff", "C:01.tiff", ".01.tiff"] {
+        let d = roll("parity-elsewhere");
+        let file = packet::File { name: name.to_string(), length: 5, md5: [1; 16], head: [2; 16] };
+        let main = packet::main_body(16384, &[file.id()]);
+        std::fs::write(d.join(INDEX), packet::vital(&packet::md5(&[&main]), &main, &[(file, vec![Default::default()])], "plenka x")).unwrap();
+        for e in [repaired(&d).unwrap_err(), protected(&d, "10", None).unwrap_err()] {
+            assert!(e.contains("not one of a roll's scans"), "{name}: {e}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_repair_does_not_write_through_a_link() {
+    let d = roll("parity-repair-link");
+    protected(&d, "10", None).unwrap();
+    let other = d.join("other");
+    std::fs::write(&other, "kept").unwrap();
+    change(&d.join("03.tiff"), |b| b[0] ^= 1);
+    std::os::unix::fs::symlink(&other, d.join("03.tiff.repaired")).unwrap();
+    assert!(repaired(&d).unwrap_err().contains("a link"));
+    assert_eq!(std::fs::read(&other).unwrap(), b"kept");
+}
+
+/// A disk that does not give back what was just repaired.
+#[test]
+fn a_repair_that_does_not_read_back_is_told() {
+    let d = roll("parity-repair-again");
+    protected(&d, "20", None).unwrap();
+    change(&d.join("02.tiff"), |b| b[0] ^= 1);
+    let failing = |p: &Path| -> io::Result<(Box<dyn Source>, u64)> {
+        let f = std::fs::File::open(p)?;
+        let n = f.metadata()?.len();
+        let bad = name_of(p) == "02.tiff" && d.join("02.tiff.damaged").exists();
+        Ok((Box::new(Failing(f, if bad { 0..512 } else { 0..0 })), n))
+    };
+    let e = repair_within(&d, MEMORY, &failing, &Told::default()).unwrap_err();
+    assert!(e.to_string().contains("not to be trusted"), "{e:#}");
+}
+
+#[test]
+fn what_parity_costs_and_is_worth() {
+    let d = roll("parity-cost");
+    let frame = cost(&d, Amount::Frame).unwrap();
+    // The first frame: 25 blocks of its scan, 2 of its infrared pass.
+    assert_eq!(frame, Cost { bytes: 27 * 16384, frames: 1 });
+    assert_eq!(cost(&d, Amount::Percent(10)).unwrap().frames, 0);
+    assert_eq!(cost(&d, Amount::Percent(100)).unwrap().frames, 1);
+    assert_eq!(cost(&d.join("none"), Amount::Frame), None);
 }

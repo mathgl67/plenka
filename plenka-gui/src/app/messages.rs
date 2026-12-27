@@ -340,7 +340,7 @@ impl App {
                     }
                 }
                 Msg::ExportDone(r) => self.export_done(r),
-                m @ (Msg::Parity { .. } | Msg::ParityDone { .. }) => self.protection_told(ctx, m),
+                m @ (Msg::ParityStep { .. } | Msg::Parity { .. } | Msg::ParityDone { .. } | Msg::Standing { .. }) => self.protection_told(ctx, m),
                 Msg::SupportWritten(r) => self.support_written(r),
                 // The scan's, taken above.
                 Msg::Ask(_) | Msg::Ejected(_) | Msg::HolderPreview(_) | Msg::ScanFrame { .. } | Msg::Transfer(_) | Msg::FrameScanned(_) | Msg::ScanDone(_) => {}

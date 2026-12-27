@@ -13,7 +13,8 @@ roll's menu at the top left, which also says how the protection stands.
 
 ## Protect a roll
 
-Choose the parity, **10% of the scans** or **A whole frame**, then **Protect**.
+Choose the parity, **10% of the scans** or **A whole frame** (its size, and the
+lost frames it is enough for, are written below), then **Protect**.
 You can close the window meanwhile: the top bar shows how far the work is.
 
 When scans are added, renumbered or deleted afterwards, **Protection out of

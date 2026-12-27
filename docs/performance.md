@@ -651,6 +651,11 @@ bit.
   steady.
 - One batch is read while the former is computed.
 
+`plenka verify` reads each scan from one end to the other, for hard disks, no
+longer by blocks from all the threads: 0.84 s rather than 0.58 s on an NVMe disk
+with nothing in memory (0.60 and 0.42 s in memory). Not measured on a hard
+disk, no such one here.
+
 AVX2, tried on the same code: 3.4 to 3.75 s for protect, about 6% less. Left
 out: it takes `unsafe` code, here where the originals are protected. NEON is
 not measured, no such machine here.

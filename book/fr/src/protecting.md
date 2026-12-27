@@ -14,8 +14,8 @@ menu du rouleau en haut à gauche, qui dit aussi où en est la protection.
 
 ## Protéger un rouleau
 
-Choisissez la parité, **10 % des scans** ou **Une vue entière**, puis
-**Protéger**. Vous pouvez fermer la fenêtre entre-temps : la barre du haut montre
+Choisissez la parité, **10 % des scans** ou **Une vue entière** (sa taille, et les
+vues perdues qu'elle suffit à refaire, sont écrites dessous), puis **Protéger**. Vous pouvez fermer la fenêtre entre-temps : la barre du haut montre
 l'avancement.
 
 Quand des scans sont ensuite ajoutés, renumérotés ou supprimés, **Protection à

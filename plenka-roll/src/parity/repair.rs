@@ -10,9 +10,9 @@
 
 use super::packet::{Hash, Set};
 use super::verify::Found;
-use super::{gf, Open, Source};
+use super::{gf, Open, Progress, Source, Step, BATCH};
 use crate::atomic::{self, Durable};
-use crate::progress::{Cancelled, Event, Report};
+use crate::progress::{Cancelled, Report};
 use anyhow::{bail, ensure, Context, Result};
 use md5::{Digest, Md5};
 use rayon::prelude::*;
@@ -20,8 +20,6 @@ use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-/// What is read at once, bytes.
-const BATCH: usize = 64 << 20;
 /// The end of the name of a file made again, until it takes its place.
 pub const REPAIRED: &str = ".repaired";
 /// The most blocks made again at once: the matrix takes their square.
@@ -41,7 +39,7 @@ struct Block {
 
 /// The inverse of the square matrix of `factor(row, column)`, its rows as
 /// little-endian words; None where it has none.
-fn inverted(n: usize, factor: impl Fn(usize, usize) -> u16) -> Option<Vec<Vec<u8>>> {
+fn inverted(n: usize, factor: impl Fn(usize, usize) -> u16, stop: impl Fn() -> Result<()>) -> Result<Option<Vec<Vec<u8>>>> {
     let at = |row: &[u8], c: usize| u16::from_le_bytes([row[2 * c], row[2 * c + 1]]);
     // The matrix, and beside it the identity, which becomes the inverse.
     let mut rows: Vec<Vec<u8>> = (0..n).map(|r| {
@@ -49,7 +47,8 @@ fn inverted(n: usize, factor: impl Fn(usize, usize) -> u16) -> Option<Vec<Vec<u8
         (0..2 * n).flat_map(|c| word(c).to_le_bytes()).collect()
     }).collect();
     for c in 0..n {
-        let pivot = (c..n).find(|&r| at(&rows[r], c) != 0)?;
+        stop()?;
+        let Some(pivot) = (c..n).find(|&r| at(&rows[r], c) != 0) else { return Ok(None) };
         rows.swap(c, pivot);
         let mut one = vec![0; 4 * n];
         gf::mul_add(&mut one, &rows[c], gf::inverse(at(&rows[c], c)));
@@ -61,16 +60,16 @@ fn inverted(n: usize, factor: impl Fn(usize, usize) -> u16) -> Option<Vec<Vec<u8
         });
         rows[c] = one;
     }
-    Some(rows.into_iter().map(|r| r[2 * n..].to_vec()).collect())
+    Ok(Some(rows.into_iter().map(|r| r[2 * n..].to_vec()).collect()))
 }
 
 /// The recovery blocks to use for those lost, by exponent, and the inverse
 /// of their matrix.
-fn solve(exponents: &[u32], lost: &[Block]) -> Result<(Vec<u32>, Vec<Vec<u8>>)> {
+fn solve(exponents: &[u32], lost: &[Block], stop: impl Fn() -> Result<()>) -> Result<(Vec<u32>, Vec<Vec<u8>>)> {
     let n = lost.len();
     ensure!(n <= MOST_LOST, "{n} blocks to make again are more than plenka does: use par2cmdline");
     for some in exponents.windows(n.max(1)).take(TRIES) {
-        if let Some(m) = inverted(n, |r, c| gf::factor(lost[c].log, some[r])) {
+        if let Some(m) = inverted(n, |r, c| gf::factor(lost[c].log, some[r]), &stop)? {
             return Ok((some[..n].to_vec(), m));
         }
     }
@@ -118,7 +117,8 @@ impl Repair<'_> {
     }
 
     /// Make again the files `(place in the set, name)`, each beside its
-    /// place under a name of its own ([`REPAIRED`]), checked whole.
+    /// place under a name of its own ([`REPAIRED`]), checked whole. All of
+    /// them, or none.
     pub fn run(&self, files: &[(usize, String)]) -> Result<()> {
         let mut constants = gf::constants();
         let mut blocks = Vec::new();
@@ -135,8 +135,10 @@ impl Repair<'_> {
         if !lost.is_empty() {
             self.make_again(&lost, &good, &mut scratch.1)?;
         }
-        for (i, name) in files {
-            self.write(*i, name, &lost, &mut scratch.1)?;
+        for (k, (i, name)) in files.iter().enumerate() {
+            self.write(*i, name, &lost, &mut scratch.1).inspect_err(|_| {
+                files[..k].iter().for_each(|(_, name)| drop(std::fs::remove_file(repaired(self.dir, name))));
+            })?;
         }
         Ok(())
     }
@@ -145,12 +147,12 @@ impl Repair<'_> {
     fn make_again(&self, lost: &[Block], good: &[Block], out: &mut File) -> Result<()> {
         use std::io::{Seek, SeekFrom};
         let exponents: Vec<u32> = self.set.recovery.keys().copied().collect();
-        let (exponents, matrix) = solve(&exponents, lost)?;
+        let (exponents, matrix) = solve(&exponents, lost, || self.stop())?;
         // A part of every block at a time, for the memory.
         let block = self.set.block;
         let part = (self.memory / (2 * lost.len() as u64) / 4096 * 4096).clamp(4096, block.max(4096)).min(block);
         let total = good.len() as u64 * block;
-        let mut done = 0;
+        let mut p = Progress::new(Step::Repair, total, self.r);
         for from in (0..block).step_by(part as usize) {
             let size = part.min(block - from) as usize;
             let mut sums = exponents.iter().map(|e| {
@@ -160,10 +162,9 @@ impl Repair<'_> {
                 src.read_at(at.offset + from, &mut b)?;
                 Ok(b)
             }).collect::<std::io::Result<Vec<_>>>().context("read the parity")?;
-            let mut data = vec![0; size * (BATCH / size).clamp(1, good.len().max(1))];
+            let mut data = vec![0; size * (BATCH as usize / size).clamp(1, good.len().max(1))];
             let mut source: Option<(usize, Box<dyn Source>)> = None;
             for some in good.chunks(data.len() / size) {
-                self.stop()?;
                 for (b, d) in some.iter().zip(data.chunks_exact_mut(size)) {
                     let at = b.index as u64 * block + from;
                     let n = self.length(b.file).saturating_sub(at).min(size as u64) as usize;
@@ -177,8 +178,7 @@ impl Repair<'_> {
                 }
                 let blocks: Vec<&[u8]> = data.chunks_exact(size).take(some.len()).collect();
                 gf::add_products(&mut sums, &blocks, |s, b| gf::factor(some[b].log, exponents[s]));
-                done += (some.len() * size) as u64;
-                self.r.event(Event::Transfer { got: done, total });
+                p.add((some.len() * size) as u64)?;
             }
             let mut made = vec![vec![0; size]; lost.len()];
             let sums: Vec<&[u8]> = sums.iter().map(Vec::as_slice).collect();
@@ -234,7 +234,8 @@ mod tests {
     fn a_matrix_times_its_inverse_is_the_identity() {
         let logs: Vec<u32> = gf::constants().skip(3).step_by(7).take(20).collect();
         let factor = |r: usize, c: usize| gf::factor(logs[c], r as u32 * 3);
-        let m = inverted(20, factor).unwrap();
+        let go = || Ok(());
+        let m = inverted(20, factor, go).unwrap().unwrap();
         for (r, row) in m.iter().enumerate() {
             for c in 0..20 {
                 let sum = row.as_chunks::<2>().0.iter().enumerate().fold(0, |s, (k, f)| s ^ gf::mul(u16::from_le_bytes(*f), factor(k, c)));
@@ -242,16 +243,17 @@ mod tests {
             }
         }
         // Twice the same row; then a first pivot that is 0.
-        assert!(inverted(2, |_, c| c as u16 + 1).is_none());
-        assert_eq!(inverted(2, |r, c| (r != c) as u16).unwrap(), [[0, 0, 1, 0], [1, 0, 0, 0]]);
+        assert!(inverted(2, |_, c| c as u16 + 1, go).unwrap().is_none());
+        assert_eq!(inverted(2, |r, c| (r != c) as u16, go).unwrap().unwrap(), [[0, 0, 1, 0], [1, 0, 0, 0]]);
     }
 
     #[test]
     fn other_blocks_are_taken_when_some_do_not_do() {
         let lost: Vec<Block> = gf::constants().take(2).map(|log| Block { log, file: 0, index: 0 }).collect();
         // The same block twice is of no use.
-        let (used, _) = solve(&[4, 4, 9], &lost).unwrap();
+        let (used, _) = solve(&[4, 4, 9], &lost, || Ok(())).unwrap();
         assert_eq!(used, [4, 9]);
-        assert!(solve(&[4, 4, 4], &lost).is_err());
+        assert!(solve(&[4, 4, 4], &lost, || Ok(())).is_err());
+        assert!(solve(&[4, 9], &lost, || bail!(Cancelled)).unwrap_err().is::<Cancelled>());
     }
 }

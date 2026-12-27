@@ -37,7 +37,9 @@ pub enum Event<'a> {
     /// Something the person at the scanner has to do, one of
     /// [`crate::plustek::ASKS`].
     Ask(&'static str),
-    /// A scan transfer: `got` of `total` bytes.
+    /// Work on a roll's parity reaches this step; its transfers follow.
+    Parity(crate::parity::Step),
+    /// A scan transfer, or a parity's: `got` of `total` bytes.
     Transfer { got: u64, total: u64 },
 }
 
@@ -46,6 +48,7 @@ impl fmt::Display for Event<'_> {
         match self {
             Event::Line(s) => f.write_str(s),
             Event::Ask(s) => f.write_str(s),
+            Event::Parity(s) => write!(f, "{s}"),
             Event::Frame { input, .. } => write!(f, "{}:", input.display()),
             Event::Positive { output, width, height, format, seconds, .. } => {
                 write!(f, "  positive {width} x {height} px ({format:?}) in {seconds:.1} s -> {}", output.display())

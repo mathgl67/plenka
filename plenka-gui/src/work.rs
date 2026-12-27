@@ -12,6 +12,8 @@ use plenka_roll::convert::{self, AnalysisCache, Measured, Proxy, RollAnalysis, R
 use plenka_drivers::Scanner;
 use plenka_roll::perf;
 use plenka_roll::progress::{Cancelled, Event, Halt, Pass, Report};
+use plenka_roll::parity::{self, Amount, Cost, Outcome, Standing, Step};
+use plenka_roll::renumber::Ranges;
 use plenka_roll::scanning::{self, BatchStep};
 use plenka_roll::settings::{AreaMm, ColorSpaceArg, ConvertArgs, OutFormat, ScanFramesArgs};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -74,10 +76,15 @@ pub enum Msg {
     FrameScanned(std::path::PathBuf),
     /// The report for support is written, there (or not).
     SupportWritten(Result<PathBuf, String>),
-    /// The work on the roll's parity numbered `round`, percent done.
+    /// The work on the roll's parity numbered `round`: at this step, then
+    /// percent of it done.
+    ParityStep { round: u64, step: Step },
     Parity { round: u64, percent: f64 },
     /// It is over.
-    ParityDone { round: u64, result: Result<plenka_roll::parity::Outcome, String> },
+    ParityDone { round: u64, result: Result<Outcome, String> },
+    /// How the roll's parity stands, looked at for the `look`th time, and
+    /// what 10% of parity costs, or a whole frame's.
+    Standing { look: u64, standing: Standing, costs: [Option<Cost>; 2] },
     /// The frames are scanned (or the scan failed, or was stopped).
     ScanDone(Result<(), String>),
 }
@@ -967,7 +974,7 @@ pub fn export(frames: Vec<RollFrame>, measured: Option<Vec<Arc<Measured>>>, a: C
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ParityJob {
     /// The scans protected, so much; as they are, for these frames.
-    Protect(plenka_roll::parity::Amount, Option<plenka_roll::renumber::Ranges>),
+    Protect(Amount, Option<Ranges>),
     Check,
     Repair,
 }
@@ -981,6 +988,7 @@ struct ParityReport {
 impl Report for ParityReport {
     fn event(&self, e: Event<'_>) {
         match e {
+            Event::Parity(step) => self.to.send(Msg::ParityStep { round: self.round, step }),
             Event::Transfer { got, total } => self.to.send(Msg::Parity { round: self.round, percent: plenka_roll::progress::percent(got, total) }),
             e => self.to.event(e),
         }
@@ -992,8 +1000,7 @@ impl Report for ParityReport {
 }
 
 /// Do `job` on the raw scans of the roll in `dir`.
-pub fn parity(dir: PathBuf, job: ParityJob, round: u64, to: ToApp) {
-    use plenka_roll::parity;
+pub fn protection(dir: PathBuf, job: ParityJob, round: u64, to: ToApp) {
     std::thread::spawn(move || {
         let r = ParityReport { to, round };
         let result = guarded(|| match &job {
@@ -1003,6 +1010,14 @@ pub fn parity(dir: PathBuf, job: ParityJob, round: u64, to: ToApp) {
         });
         r.to.send(Msg::ParityDone { round, result: result.map_err(|e| format!("{e:#}")) });
     });
+}
+
+/// What [`parity`] is asked for by default, and what makes a whole frame again.
+pub const AMOUNTS: [Amount; 2] = [Amount::Percent(10), Amount::Frame];
+
+/// Look at the parity of the roll in `dir`: the disk may be slow.
+pub fn standing(dir: PathBuf, look: u64, to: ToApp) {
+    std::thread::spawn(move || to.send(Msg::Standing { look, standing: parity::standing(&dir), costs: AMOUNTS.map(|a| parity::cost(&dir, a)) }));
 }
 
 /// Opens the scanner for what `scan-frames` is asked, its notes to

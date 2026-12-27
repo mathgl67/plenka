@@ -21,7 +21,7 @@ mod packet;
 mod repair;
 mod verify;
 
-use crate::progress::Report;
+use crate::progress::{Cancelled, Event, Report};
 use crate::renumber::{of_a_scan, parse_frames, Ranges};
 use crate::{files, perf, renumber, room};
 use anyhow::{bail, Context, Result};
@@ -36,6 +36,11 @@ pub use verify::{Check, Checked, State};
 const INDEX: &str = "scans.par2";
 /// How the volume's begins.
 const VOLUME: &str = "scans.vol";
+
+/// What is read at once, bytes.
+const BATCH: u64 = 64 << 20;
+/// A disk's sector: what it cannot read, it cannot by this much.
+const SECTOR: u64 = 4096;
 
 /// Where bytes are read from: a file, or, in the tests, a failing disk.
 trait Source {
@@ -54,8 +59,12 @@ impl Source for std::fs::File {
 type Open<'a> = dyn Fn(&Path) -> io::Result<(Box<dyn Source>, u64)> + Sync + 'a;
 
 fn open(path: &Path) -> io::Result<(Box<dyn Source>, u64)> {
-    let f = std::fs::File::open(path)?;
-    let length = f.metadata()?.len();
+    // Asked first: opening a pipe waits for the other end.
+    let m = std::fs::metadata(path)?;
+    if !m.is_file() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a file"));
+    }
+    let (f, length) = (std::fs::File::open(path)?, m.len());
     Ok((Box::new(f), length))
 }
 
@@ -106,6 +115,54 @@ pub struct RepairArgs {
     pub roll: PathBuf,
 }
 
+/// The steps of the work on a roll's parity, each with its progress.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// The scans read and compared.
+    Check,
+    /// The parity computed.
+    Protect,
+    /// Lost blocks made again.
+    Repair,
+    /// The roll checked once repaired.
+    Recheck,
+}
+
+impl std::fmt::Display for Step {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Step::Check => "Checking the scans against their parity",
+            Step::Protect => "Computing the parity",
+            Step::Repair => "Making again what is lost",
+            Step::Recheck => "Checking the scans once repaired",
+        })
+    }
+}
+
+/// The progress of a step told, and whether to stop asked.
+struct Progress<'a> {
+    done: u64,
+    total: u64,
+    r: &'a dyn Report,
+}
+
+impl<'a> Progress<'a> {
+    fn new(step: Step, total: u64, r: &'a dyn Report) -> Progress<'a> {
+        r.event(Event::Parity(step));
+        Progress { done: 0, total, r }
+    }
+
+    /// So many bytes more.
+    fn add(&mut self, bytes: u64) -> Result<()> {
+        if self.r.cancelled() {
+            bail!(Cancelled);
+        }
+        self.done = (self.done + bytes).min(self.total);
+        self.r.event(Event::Transfer { got: self.done, total: self.total });
+        Ok(())
+    }
+}
+
 /// What came of the work on a roll's parity.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
@@ -113,8 +170,9 @@ pub enum Outcome {
     Checked(Check),
     /// So many files are protected already, as asked.
     Already(usize),
-    /// New parity protects so many files.
-    Protected(usize),
+    /// New parity protects so many files; `unchecked`: too little was left
+    /// of the former to tell whether they are what they were.
+    Protected { files: usize, unchecked: bool },
     /// Not protected: scans are not what they were.
     Refused(Check),
     /// Nothing to repair among so many files.
@@ -131,23 +189,46 @@ pub enum Outcome {
 pub enum Standing {
     /// There is none.
     Unprotected,
-    /// It is of the scans there are, by their names and lengths.
+    /// It is of the scans there are, by their names, lengths and beginnings.
     Current,
     /// So many scans are new to it, and so many it knows are no longer
     /// there as they were (or the parity itself is no longer whole).
     Stale { new: usize, gone: usize },
 }
 
-/// How the parity in `dir` stands: its index read, not the scans.
+/// The largest index looked at by [`standing`]: those plenka writes are
+/// under 1 MB.
+const LARGEST_INDEX: u64 = 16 << 20;
+
+/// What a parity costs, and what it is worth.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cost {
+    /// On the disk, without the checksums.
+    pub bytes: u64,
+    /// How many times it makes the largest frame again.
+    pub frames: usize,
+}
+
+/// What parity for the roll in `dir` costs; None: it cannot be made.
+pub fn cost(dir: &Path, amount: Amount) -> Option<Cost> {
+    let sizes: Vec<(u32, u64)> = scans(dir).iter().filter_map(|(n, p)| Some((*n, std::fs::metadata(p).ok()?.len()))).collect();
+    let (plan, frame) = (Plan::new(&sizes, amount).ok()?, Plan::new(&sizes, Amount::Frame).ok()?);
+    Some(Cost { bytes: plan.size(), frames: plan.recovery / frame.recovery.max(1) })
+}
+
+/// How the parity in `dir` stands: its index read, and the beginning of
+/// each scan (one scanned again often has the same size).
 pub fn standing(dir: &Path) -> Standing {
     if !is_protected(dir) {
         return Standing::Unprotected;
     }
-    let lengths: BTreeMap<String, u64> = scans(dir).iter().filter_map(|(_, p)| Some((name_of(p), std::fs::metadata(p).ok()?.len()))).collect();
-    let set = packet::read(&[dir.join(INDEX)], &open).pop().filter(|_| !volumes(dir).is_empty());
-    let known: BTreeMap<&str, u64> = set.iter().flat_map(|(_, s)| s.files.values()).map(|f| (f.name.as_str(), f.length)).collect();
-    let new = lengths.keys().filter(|n| !known.contains_key(n.as_str())).count();
-    let gone = known.iter().filter(|(n, l)| lengths.get(**n) != Some(l)).count();
+    let there: BTreeMap<String, _> = scans(dir).iter().map(|(_, p)| name_of(p)).map(|n| (n.clone(), verify::identity(dir, &n, &open))).collect();
+    let index = dir.join(INDEX);
+    let sane = std::fs::metadata(&index).is_ok_and(|m| m.len() <= LARGEST_INDEX);
+    let set = sane.then(|| packet::read(&[index], &open, &mut |_| Ok(())).ok()?.pop()).flatten().filter(|_| !volumes(dir).is_empty());
+    let known: BTreeMap<&str, _> = set.iter().flat_map(|(_, s)| s.files.values()).map(|f| (f.name.as_str(), Some((f.head, f.length)))).collect();
+    let new = there.keys().filter(|n| !known.contains_key(n.as_str())).count();
+    let gone = known.iter().filter(|(n, f)| there.get(**n) != Some(f)).count();
     if set.is_some() && (new, gone) == (0, 0) { Standing::Current } else { Standing::Stale { new, gone } }
 }
 
@@ -177,32 +258,39 @@ pub fn is_protected(dir: &Path) -> bool {
 
 /// The parity in `dir`, and the recovery blocks it was made with; None when
 /// too little is left of it to tell what it protects.
-fn load(dir: &Path, open: &Open) -> Option<(packet::Set, usize)> {
+fn load(dir: &Path, open: &Open, p: &mut Progress) -> Result<Option<(packet::Set, usize)>> {
     let volumes = volumes(dir);
     let index = dir.join(INDEX);
     let paths: Vec<PathBuf> = std::iter::once(index).chain(volumes.iter().map(|v| v.0.clone())).collect();
     // Two sets when writing a new one was cut short: the one with blocks.
-    let set = packet::read(&paths, open).into_iter().map(|(_, s)| s).max_by_key(|s| s.recovery.len())?;
+    let set = packet::read(&paths, open, &mut |n| p.add(n))?.into_iter().map(|(_, s)| s).max_by_key(|s| s.recovery.len());
+    let Some(set) = set else { return Ok(None) };
     let of_set = |p: &Path| set.recovery.is_empty() || set.recovery.values().any(|(r, _)| r.file == p);
     let made = volumes.iter().filter(|v| of_set(&v.0)).map(|v| v.1).sum();
-    Some((set, made))
+    Ok(Some((set, made)))
+}
+
+/// The bytes a check of `dir` reads: its parity and its scans.
+fn to_check(dir: &Path) -> u64 {
+    let parity = volumes(dir).into_iter().map(|v| v.0).chain([dir.join(INDEX)]);
+    parity.chain(scans(dir).into_iter().map(|s| s.1)).filter_map(|p| Some(std::fs::metadata(p).ok()?.len())).sum()
 }
 
 /// [`load`], or why it cannot be.
-fn load_some(dir: &Path, open: &Open) -> Result<(packet::Set, usize)> {
+fn load_some(dir: &Path, open: &Open, p: &mut Progress) -> Result<(packet::Set, usize)> {
     if !is_protected(dir) {
         bail!("{}: no parity there; make it with plenka protect", dir.display());
     }
-    load(dir, open).with_context(|| format!("{}: too little is left of the parity to check the scans with", dir.display()))
+    load(dir, open, p)?.with_context(|| format!("{}: too little is left of the parity to check the scans with", dir.display()))
 }
 
-fn check(dir: &Path, set: &packet::Set, made: usize, open: &Open, r: &dyn Report) -> Result<(Check, Vec<Found>)> {
+fn check(dir: &Path, set: &packet::Set, made: usize, open: &Open, p: &mut Progress) -> Result<(Check, Vec<Found>)> {
     let _stage = perf::stage("parity check", 0);
     let scans: Vec<String> = scans(dir).iter().map(|(_, p)| name_of(p)).collect();
     // An infrared pass whose scan is missing is still there.
     let alone = std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok()).filter(|n| n.ends_with("-ir.tiff") && of_a_scan(n).is_some() && !scans.contains(n));
     let names: Vec<String> = scans.iter().cloned().chain(alone).collect();
-    let (mut c, found) = verify::verify(dir, &names, set, made, open, r)?;
+    let (mut c, found) = verify::verify(dir, &names, set, made, open, p)?;
     // Alone, it is not one to protect.
     c.unprotected.retain(|n| scans.contains(n));
     Ok((c, found))
@@ -245,8 +333,9 @@ fn files_text(n: usize) -> String {
 /// The scans of the roll in `dir` checked, told to `r`.
 pub fn verify_roll(dir: &Path, r: &dyn Report) -> Result<Outcome> {
     roll_folder(dir, r)?;
-    let (set, made) = load_some(dir, &open)?;
-    let (c, _) = check(dir, &set, made, &open, r)?;
+    let p = &mut Progress::new(Step::Check, to_check(dir), r);
+    let (set, made) = load_some(dir, &open, p)?;
+    let (c, _) = check(dir, &set, made, &open, p)?;
     tell(&c, r);
     r.line(format!("{} of {} intact, {} of {} parity blocks", c.files.len() - c.wrong().count(), files_text(c.files.len()), c.recovery, c.recovery_made));
     Ok(Outcome::Checked(c))
@@ -298,6 +387,7 @@ pub fn protect_roll(dir: &Path, amount: Amount, accept: Option<&Ranges>, r: &dyn
         bail!("{} is empty", p.display());
     }
     let plan = Plan::new(&sizes, amount)?;
+    let mut unchecked = false;
     if is_protected(dir) {
         match compared(dir, plan, accept, r)? {
             Compared::Same => {
@@ -306,6 +396,7 @@ pub fn protect_roll(dir: &Path, amount: Amount, accept: Option<&Ranges>, r: &dyn
             }
             Compared::Damaged(c) => return Ok(Outcome::Refused(c)),
             Compared::Other => {}
+            Compared::Unreadable => unchecked = true,
         }
     }
     room::check(&dir.join(INDEX), plan.size())?;
@@ -321,7 +412,7 @@ pub fn protect_roll(dir: &Path, amount: Amount, accept: Option<&Ranges>, r: &dyn
         std::fs::remove_file(p).with_context(|| format!("remove {}", p.display()))?;
     }
     r.line(format!("Written: {}, {} ({:.0} MB)", written[0], written[1], plan.size() as f64 / 1e6));
-    Ok(Outcome::Protected(count))
+    Ok(Outcome::Protected { files: count, unchecked })
 }
 
 /// The memory a repair takes for blocks, bytes.
@@ -342,16 +433,17 @@ pub fn repair_roll(dir: &Path, r: &dyn Report) -> Result<Outcome> {
 }
 
 fn repair_within(dir: &Path, memory: u64, open: &Open, r: &dyn Report) -> Result<Outcome> {
-    let (set, made) = load_some(dir, open)?;
+    let p = &mut Progress::new(Step::Check, to_check(dir), r);
+    let (set, made) = load_some(dir, open, p)?;
     take_repaired(dir, &set, r)?;
-    let (c, found) = check(dir, &set, made, open, r)?;
+    let (c, found) = check(dir, &set, made, open, p)?;
     tell(&c, r);
     if c.wrong().next().is_none() {
         r.line(format!("{} intact: nothing to repair", files_text(c.files.len())));
         return Ok(Outcome::Whole(c.files.len()));
     }
     if !c.repairable() {
-return Ok(Outcome::TooMuch(c));
+        return Ok(Outcome::TooMuch(c));
     }
     // Those to make again, in the set's order, each with its name now.
     let names = NamesNow::new(dir, &c)?;
@@ -384,8 +476,9 @@ return Ok(Outcome::TooMuch(c));
             None => format!("  {name}: made again"),
         });
     }
-    // Read back from the disk.
-    let (c, _) = check(dir, &set, made, open, r)?;
+    // Under the names they have now (from the system's memory as a rule: the
+    // disk itself is not proved).
+    let (c, _) = check(dir, &set, made, open, &mut Progress::new(Step::Recheck, to_check(dir), r))?;
     if c.wrong().next().is_some() {
         tell(&c, r);
         bail!("the scans repaired do not read back as they were: this disk is not to be trusted, copy the roll to another");
@@ -413,7 +506,12 @@ fn take_repaired(dir: &Path, set: &packet::Set, r: &dyn Report) -> Result<()> {
     Ok(())
 }
 
+/// The file made again takes its place, which is empty: a scan come there
+/// meanwhile stays.
 fn take_place(dir: &Path, name: &str) -> Result<()> {
+    if dir.join(name).symlink_metadata().is_ok() {
+        bail!("{name} came there while it was made again: left as it is; the one made again is {name}{}", repair::REPAIRED);
+    }
     std::fs::rename(repair::repaired(dir, name), dir.join(name)).with_context(|| format!("rename {name}{} to {name}", repair::REPAIRED))
 }
 
@@ -463,26 +561,28 @@ enum Compared {
     Same,
     /// Another, of scans that are what they were, or accepted.
     Other,
+    /// Too little of it is left to tell.
+    Unreadable,
     /// Scans are not what they were.
     Damaged(Check),
 }
 
 fn compared(dir: &Path, plan: Plan, accept: Option<&Ranges>, r: &dyn Report) -> Result<Compared> {
-    let Some((set, made)) = load(dir, &open) else {
+    let p = &mut Progress::new(Step::Check, to_check(dir), r);
+    let Some((set, made)) = load(dir, &open, p)? else {
         r.line("Too little is left of the parity there to check the scans with: it is made again from the scans as they are".to_string());
-        return Ok(Compared::Other);
+        return Ok(Compared::Unreadable);
     };
     if !set.creator.starts_with("plenka ") {
         bail!("{}: parity made by another program ({}): move its files away first", dir.join(INDEX).display(), set.creator);
     }
-    r.line("Checking the scans against the parity there is".to_string());
-    let (c, _) = check(dir, &set, made, &open, r)?;
+    let (c, _) = check(dir, &set, made, &open, p)?;
     let accepted = |f: &Checked| f.frame().is_some_and(|n| accept.is_some_and(|a| a.contains(n)));
     if c.wrong().any(|f| !accepted(f)) {
         tell(&c, r);
         return Ok(Compared::Damaged(c));
     }
-    let index = !packet::read(&[dir.join(INDEX)], &open).is_empty();
+    let index = !packet::read(&[dir.join(INDEX)], &open, &mut |_| Ok(()))?.is_empty();
     let named = c.wrong().next().is_none() && c.unprotected.is_empty() && c.files.iter().all(|f| f.now.is_none());
     let same = index && named && c.recovery == c.recovery_made && (set.block, c.recovery) == (plan.block, plan.recovery);
     Ok(if same { Compared::Same } else { Compared::Other })

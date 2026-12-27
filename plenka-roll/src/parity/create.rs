@@ -4,9 +4,9 @@
 //! A roll's parity computed and written.
 
 use super::packet::{self, File, Hash, Sum, HEAD, MOST_BLOCKS};
-use super::{gf, Amount, INDEX, VOLUME};
+use super::{gf, Amount, Progress, Step, BATCH, INDEX, SECTOR, VOLUME};
 use crate::atomic::{self, Durable};
-use crate::progress::{Cancelled, Event, Report};
+use crate::progress::Report;
 use anyhow::{bail, Context, Result};
 use md5::{Digest, Md5};
 use rayon::prelude::*;
@@ -17,13 +17,10 @@ use std::time::SystemTime;
 
 /// About how many blocks a roll is cut into: a damaged byte costs one.
 const BLOCKS: u64 = 2000;
-/// The blocks' size is a multiple of this, a disk's sector.
-const SECTOR: u64 = 4096;
-/// Smaller blocks would only make more checksums.
+/// The blocks' size is a multiple of [`SECTOR`]; smaller ones would only make more checksums.
 const SMALLEST: u64 = 4 * SECTOR;
-/// What is read at once, and the recovery blocks computed at once (in
-/// several passes over the scans when there are more), bytes.
-const BATCH: u64 = 64 << 20;
+/// The recovery blocks computed at once (in several passes over the scans
+/// when there are more), bytes.
 const MEMORY: u64 = 1 << 30;
 /// How many times the vital packets are in the volume.
 const COPIES: usize = 8;
@@ -94,10 +91,7 @@ impl Input {
 struct Work<'a> {
     inputs: Vec<Input>,
     plan: Plan,
-    /// The recovery blocks a pass computes.
-    pass: usize,
-    done: u64,
-    r: &'a dyn Report,
+    p: Progress<'a>,
 }
 
 impl Work<'_> {
@@ -106,12 +100,10 @@ impl Work<'_> {
     fn encode(&mut self, exponents: std::ops::Range<u32>) -> Result<Vec<Vec<u8>>> {
         let block = self.plan.block as usize;
         let first = exponents.start == 0;
-        let total = self.total();
         let mut out = vec![vec![0u8; block]; exponents.len()];
         let mut constants = gf::constants();
         let batch = (BATCH / self.plan.block).max(1) as usize;
-        let (inputs, r) = (&mut self.inputs, self.r);
-        let done = &mut self.done;
+        let (inputs, p) = (&mut self.inputs, &mut self.p);
         let files: Vec<(PathBuf, u64)> = inputs.iter().map(|i| (i.path.clone(), i.file.length)).collect();
         // One batch is read while another is computed: two buffers, handed
         // back and forth. Either side stops when the other has.
@@ -137,9 +129,6 @@ impl Work<'_> {
             let mut whole = Md5::new();
             for got in to_compute {
                 let (i, n, mut data) = got?;
-                if r.cancelled() {
-                    bail!(Cancelled);
-                }
                 let input = &mut inputs[i];
                 let end = n.next_multiple_of(block);
                 data[n..end].fill(0);
@@ -157,8 +146,7 @@ impl Work<'_> {
                 } else {
                     encode();
                 }
-                *done += n as u64;
-                r.event(Event::Transfer { got: *done, total });
+                p.add(n as u64)?;
                 // The reader may have ended.
                 let _ = empty.send(data);
             }
@@ -166,11 +154,6 @@ impl Work<'_> {
         })?;
         self.inputs.iter().try_for_each(Input::check)?;
         Ok(out)
-    }
-
-    /// What all the passes read.
-    fn total(&self) -> u64 {
-        self.inputs.iter().map(|i| i.file.length).sum::<u64>() * self.plan.recovery.div_ceil(self.pass) as u64
     }
 }
 
@@ -212,7 +195,9 @@ pub(super) fn create_within(dir: &Path, files: &[PathBuf], plan: Plan, memory: u
 
     let count = plan.recovery;
     let pass = ((memory / plan.block) as usize).clamp(1, count);
-    let mut work = Work { inputs, plan, pass, done: 0, r };
+    // What all the passes read.
+    let total = inputs.iter().map(|i| i.file.length).sum::<u64>() * count.div_ceil(pass) as u64;
+    let mut work = Work { inputs, plan, p: Progress::new(Step::Protect, total, r) };
     let digits = count.to_string().len().max(3);
     let volume = format!("{VOLUME}{:0digits$}+{count}.par2", 0);
     // A roll received from someone may hold links to anything.

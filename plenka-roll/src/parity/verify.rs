@@ -5,16 +5,12 @@
 //! cannot be read costs its block, not its file.
 
 use super::packet::{self, File, Hash, Set, Sum, HEAD};
-use super::{Open, Source};
-use crate::progress::{Cancelled, Event, Report};
+use super::{Open, Progress, BATCH};
 use anyhow::{bail, Result};
 use md5::{Digest, Md5};
 use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-
-/// What is read at once, bytes.
-const BATCH: u64 = 64 << 20;
 
 /// How a protected file is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,18 +74,11 @@ impl Check {
 /// The zeros a file's last block is completed with.
 const ZEROS: [u8; 4096] = [0; 4096];
 
-/// Whether the block at `offset` is there, as `sum` says it was.
-fn block_is(src: &mut dyn Source, there: u64, offset: u64, length: u64, block: u64, sum: &Sum) -> bool {
-    if offset + length > there {
-        return false;
-    }
-    let mut data = vec![0; length as usize];
-    if src.read_at(offset, &mut data).is_err() {
-        return false;
-    }
+/// Whether `data`, completed with zeros to a `block`, is what `sum` says.
+fn block_is(data: &[u8], block: u64, sum: &Sum) -> bool {
     let mut h = Md5::new();
-    h.update(&data);
-    let mut left = block - length;
+    h.update(data);
+    let mut left = block - data.len() as u64;
     while left > 0 {
         let n = left.min(ZEROS.len() as u64);
         h.update(&ZEROS[..n as usize]);
@@ -99,41 +88,52 @@ fn block_is(src: &mut dyn Source, there: u64, offset: u64, length: u64, block: u
 }
 
 /// The files compared, for the progress told.
-struct Compare<'a> {
+struct Compare<'a, 'r> {
     dir: &'a Path,
     open: &'a Open<'a>,
     block: u64,
-    done: u64,
-    total: u64,
-    r: &'a dyn Report,
+    /// What is read, kept from one batch to the next.
+    data: Vec<u8>,
+    p: &'a mut Progress<'r>,
 }
 
-impl Compare<'_> {
+impl Compare<'_, '_> {
     /// The blocks of `f` that the file now called `name` does not have.
     fn wrong(&mut self, f: &File, sums: &[Sum], name: &str) -> Result<Vec<usize>> {
-        let path = self.dir.join(name);
+        let Ok((mut src, there)) = (self.open)(&self.dir.join(name)) else { return Ok((0..sums.len()).collect()) };
+        let block = self.block;
         let mut wrong = Vec::new();
-        for (i, batch) in sums.chunks((BATCH / self.block).max(1) as usize).enumerate() {
-            if self.r.cancelled() {
-                bail!(Cancelled);
+        let batch = (BATCH / block).max(1) as usize;
+        for (i, some) in sums.chunks(batch).enumerate() {
+            let first = (i * batch) as u64;
+            let from = first * block;
+            // From one end to the other, as disks read fastest; the blocks
+            // past the end of a file cut short are not there.
+            let end = f.length.min(from + some.len() as u64 * block);
+            let has = if end <= there { end } else { from + (there.saturating_sub(from)) / block * block };
+            self.data.resize((has - from) as usize, 0);
+            let whole = src.read_at(from, &mut self.data).is_ok();
+            let mut read = vec![whole; some.len()];
+            if !whole {
+                // A part cannot be read: block by block, which.
+                for (k, (d, read)) in self.data.chunks_mut(block as usize).zip(&mut read).enumerate() {
+                    *read = src.read_at(from + k as u64 * block, d).is_ok();
+                }
             }
-            let first = i as u64 * (BATCH / self.block).max(1);
-            wrong.par_extend(batch.par_iter().enumerate().filter_map(|(k, sum)| {
-                let k = first + k as u64;
-                let offset = k * self.block;
-                let length = self.block.min(f.length - offset);
-                let is = (self.open)(&path).is_ok_and(|(mut src, there)| block_is(&mut *src, there, offset, length, self.block, sum));
-                (!is).then_some(k as usize)
+            let mut parts: Vec<Option<&[u8]>> = self.data.chunks(block as usize).map(Some).collect();
+            parts.resize(some.len(), None);
+            wrong.par_extend((parts, some, read).into_par_iter().enumerate().filter_map(|(k, (d, sum, read))| {
+                let is = read && d.is_some_and(|d| block_is(d, block, sum));
+                (!is).then_some(first as usize + k)
             }));
-            self.done += batch.len() as u64 * self.block;
-            self.r.event(Event::Transfer { got: self.done.min(self.total), total: self.total });
+            self.p.add(end - from)?;
         }
         Ok(wrong)
     }
 }
 
 /// What `name` begins with, and its length: how a file renamed is known.
-fn identity(dir: &Path, name: &str, open: &Open) -> Option<(Hash, u64)> {
+pub(super) fn identity(dir: &Path, name: &str, open: &Open) -> Option<(Hash, u64)> {
     let (mut src, length) = open(&dir.join(name)).ok()?;
     let mut head = vec![0; length.min(HEAD as u64) as usize];
     src.read_at(0, &mut head).ok()?;
@@ -151,7 +151,7 @@ pub struct Found {
 
 /// Check the files `names` of `dir` against `set`; `made`: the recovery
 /// blocks it was made with. The files found are in the set's order.
-pub fn verify(dir: &Path, names: &[String], set: &Set, made: usize, open: &Open, r: &dyn Report) -> Result<(Check, Vec<Found>)> {
+pub fn verify(dir: &Path, names: &[String], set: &Set, made: usize, open: &Open, p: &mut Progress) -> Result<(Check, Vec<Found>)> {
     let files: Vec<(&File, &[Sum])> = set.ids.iter().filter_map(|id| Some((set.files.get(id)?, set.sums.get(id)?.as_slice()))).collect();
     if let Some((f, _)) = files.iter().find(|(f, _)| f.name.contains(['/', '\\', ':']) || f.name.starts_with('.')) {
         bail!("the parity is of a file that is not one of a roll's scans: {}", f.name);
@@ -170,8 +170,7 @@ pub fn verify(dir: &Path, names: &[String], set: &Set, made: usize, open: &Open,
         *p = free.iter().copied().find(|n| is(f, n));
         p.map(|n| free.remove(n));
     }
-    let total = files.iter().map(|(_, s)| s.len() as u64 * set.block).sum();
-    let mut compare = Compare { dir, open, block: set.block, done: 0, total, r };
+    let mut compare = Compare { dir, open, block: set.block, data: Vec::new(), p };
     let mut wrong: Vec<Vec<usize>> = files.iter().map(|(_, s)| (0..s.len()).collect()).collect();
     for ((p, (f, sums)), w) in places.iter().zip(&files).zip(&mut wrong) {
         if let Some(n) = p {
