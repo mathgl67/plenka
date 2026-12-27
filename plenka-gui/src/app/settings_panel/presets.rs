@@ -17,6 +17,9 @@ const DRAFT: f32 = 420.0;
 /// The width of the menu, points: its longest line in French.
 const MENU: f32 = 190.0;
 
+/// The characters of a name at most, typed here: it fits in the menu.
+const NAME: usize = 40;
+
 /// The presets' windows.
 #[derive(Default)]
 pub(in crate::app) struct Presetting {
@@ -225,12 +228,15 @@ impl App {
                 close = ui.button(tr!("Close")).clicked();
                 return;
             }
+            if self.presetting.window.path.is_none() {
+                notice::warning(ui, unread());
+            }
             ui.weak(tr!("Only the settings ticked are kept, and changed where the preset is used."));
             ui.add_space(look::GAP);
             let field = ui
                 .horizontal(|ui| {
                     let label = ui.label(tr!("Name"));
-                    ui.add(egui::TextEdit::singleline(&mut draft.name).desired_width(ui.available_width())).labelled_by(label.id)
+                    ui.add(egui::TextEdit::singleline(&mut draft.name).char_limit(NAME).desired_width(ui.available_width())).labelled_by(label.id)
                 })
                 .inner;
             if std::mem::take(&mut draft.opened) {
@@ -267,7 +273,6 @@ impl App {
                 None if draft.name.trim().is_empty() => ui.weak(tr!("Give it a name")),
                 None if draft.ticked.is_empty() => ui.weak(tr!("Tick one setting at least")),
                 None if replaces => ui.weak(tr!("A preset has this name already: it is replaced")),
-                None if self.presetting.window.path.is_none() => ui.weak(unread()),
                 None => ui.weak(count(draft.ticked.len())),
             };
             ui.add_space(look::GAP);
@@ -281,7 +286,8 @@ impl App {
         if save {
             match self.keep_preset(&draft) {
                 Ok(()) => {
-                    self.say(tr!("preset “{}” saved", draft.name.trim()));
+                    let name = draft.name.trim();
+                    self.say(if self.presetting.window.path.is_some() { tr!("preset “{}” saved", name) } else { tr!("preset “{}” kept until plenka is closed", name) });
                     return;
                 }
                 Err(e) => draft.error = Some(format!("{e:#}")),
@@ -348,7 +354,7 @@ impl App {
                 ui.horizontal(|ui| {
                     let label = ui.label(tr!("Name"));
                     let mut name = typing.as_ref().filter(|t| t.0 == p.name).map_or_else(|| shown_name(&p.name).to_string(), |t| t.1.clone());
-                    let field = ui.add(egui::TextEdit::singleline(&mut name).desired_width(240.0)).labelled_by(label.id);
+                    let field = ui.add(egui::TextEdit::singleline(&mut name).char_limit(NAME).desired_width(240.0)).labelled_by(label.id);
                     if field.changed() {
                         typing = Some((p.name.clone(), name));
                     }

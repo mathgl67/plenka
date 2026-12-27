@@ -253,3 +253,25 @@ fn presets_are_managed() {
     h.run_steps(3);
     assert!(!h.state().presetting.window.open);
 }
+
+/// One that changes what the frames are measured by measures them again; a
+/// file that did not read is told before a preset is saved, and after.
+#[test]
+fn measured_again_and_not_saved() {
+    let d = synthetic_roll("preset-measure", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().infrared = true;
+    h.state_mut().lay_preset(&preset("Tone", "contrast = 0.1"));
+    assert!(h.state().work.remeasure.is_none());
+    h.state_mut().lay_preset(&preset("Clean", "contrast = 0.2\nice-threshold = 0.05"));
+    assert!(h.state().work.remeasure.is_some());
+    settle(&mut h);
+    choose(&mut h, "Save these settings…");
+    h.get_by_label_contains("the presets' file did not read");
+    type_name(&mut h, "Mine");
+    h.get(button("Save")).click();
+    h.run_steps(3);
+    assert_eq!(toast(&h), "preset “Mine” kept until plenka is closed");
+    assert!(h.state().presets.get("Mine").is_some());
+}

@@ -215,7 +215,7 @@ mod tests {
         "mirror", "crop", "picture", "ratio", "angle", "perspective", "stretch", "deskew", "rotate", // where the picture is
         "zone", "retouch", // drawn on one frame
         "color-space", "output-depth", "compression", "format", "resize", "extra", "border", "border-on", "name", "export", "signature", "signature-on", "jpeg-quality", // the files
-        "contact", "contact-sheet", "roll", "settings", "contact-row", "contact-orientation", "contact-page", // the contact sheet, paths
+        "contact", "contact-sheet", "roll", "settings", "contact-row", "contact-turn", "contact-orientation", // the contact sheet, paths
     ];
 
     /// A new option has to be put in one list or the other.

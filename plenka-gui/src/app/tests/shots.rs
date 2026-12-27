@@ -65,7 +65,10 @@ fn pictures_of_presets() {
         h.key_press(egui::Key::Escape);
         h.run_steps(3);
     }
-    // On frames, the panel at its narrowest: beside the reset.
+    // On frames, the panel at its narrowest. Without the curve: one of the
+    // user's widens it in French, its row being too long.
+    h.state_mut().set(None, "curve", None);
+    h.state_mut().changed(None);
     h.state_mut().select(0);
     h.state_mut().extend_to(2);
     h.run_steps(3);

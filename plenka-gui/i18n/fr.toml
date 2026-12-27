@@ -660,7 +660,7 @@
 "Export this frame" = "Exporter cette vue"
 "Delete {} frames…" = "Supprimer {} vues…"
 "{}: the roll's ({} frames)" = "{} : comme le rouleau ({} vues)"
-"Reset {} frames" = "Réinit. {} vues"
+"Reset {} frames" = "Réinitialiser {} vues"
 "The roll's settings for the selected frames (their pictures, masks and retouching kept)" = "Les réglages du rouleau pour les vues sélectionnées (leurs images, leurs masques et leurs retouches gardés)"
 "no such frame" = "aucune vue de ce genre"
 "{} of {} selected" = "{} sur {} sélectionnées"
@@ -1223,3 +1223,4 @@
 "two presets are named {}" = "deux préréglages s'appellent {}"
 "Not saved: the presets' file did not read (see the report)" = "Non enregistrés : le fichier des préréglages n'a pas pu être lu (voir le rapport)"
 "Close" = "Fermer"
+"preset “{}” kept until plenka is closed" = "préréglage « {} » gardé jusqu'à la fermeture de plenka"

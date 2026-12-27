@@ -29,7 +29,7 @@ use points::{mean, point_range, shifted, POINT_STEP};
 use eframe::egui;
 use plenka_roll::convert::Dirt;
 use plenka_roll::settings::{self, ConvertArgs};
-use plenka_roll::settings_file::{FILM, FRAME_SIZE, PERSPECTIVE_LINES, PER_FRAME, REJECT};
+use plenka_roll::settings_file::{FILM, FRAME_SIZE, PERSPECTIVE_LINES, PER_FRAME, REJECT, SettingsFile};
 use std::ops::RangeInclusive;
 
 /// How a setting is edited.
@@ -1504,9 +1504,7 @@ impl App {
             return Err(tr!("not pasted: {}", tr!("{}: not a frame's setting", k)));
         }
         // Checked as the file would be read.
-        let mut doc = toml::Table::new();
-        doc.insert("frames".into(), toml::Value::Table([(n.to_string(), toml::Value::Table(table.clone()))].into_iter().collect()));
-        plenka_roll::settings_file::SettingsFile::parse(&toml::to_string(&doc).unwrap_or_default(), "the clipboard").map_err(|e| tr!("not pasted: {}", format!("{e:#}")))?;
+        SettingsFile { frames: [(n, table.clone())].into(), ..Default::default() }.check("the clipboard").map_err(|e| tr!("not pasted: {}", format!("{e:#}")))?;
         let mut new: toml::Table = table.into_iter().filter(|(k, _)| !NOT_COPIED.contains(&k.as_str())).collect();
         if let Some(own) = self.settings.frames.get(&n) {
             new.extend(own.iter().filter(|(k, _)| is_kept(k)).map(|(k, v)| (k.clone(), v.clone())));
