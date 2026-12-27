@@ -2884,3 +2884,22 @@ fn rejected_frames_are_left_out() {
     std::fs::write(d.join("plenka.toml"), "[frames.1]\nreject = true\n[frames.2]\nreject = true\n").unwrap();
     assert!(convert("none/").unwrap_err().to_string().contains("every frame is rejected"));
 }
+
+/// `--frame-size` gives the picture the way the scans lie.
+#[test]
+fn the_format_follows_strips_across_the_holder() {
+    let mut a = args(&[]);
+    a.frame_size = Some(plenka_filmscan::frames::FrameSize::parse("6x9").unwrap());
+    let scan = |width, height| plenka_filmscan::crop::Borders {
+        width,
+        height,
+        dpi: 25.4,
+        sides: [None; 4],
+        at_edge: [false; 4],
+        holder: [None; 4],
+        film: plenka_filmscan::frames::Film::Negative,
+    };
+    assert_eq!(super::format_size(&[scan(58, 86)], &a), (Some(56.0), Some(84.0)));
+    assert_eq!(super::format_size(&[scan(86, 58)], &a), (Some(84.0), Some(56.0)));
+    assert_eq!(super::format_size(&[], &a), (Some(56.0), Some(84.0)));
+}

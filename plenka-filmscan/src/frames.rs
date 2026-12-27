@@ -13,7 +13,9 @@
 //! 3. **Width**: within a frame's rows, columns that are mostly base level
 //!    (the film rebate) are trimmed off.
 //!
-//! Strips are assumed to run vertically, as in the Epson V-series holders.
+//! Strips run down the holder in the Epson V-series, which the steps above
+//! are written for. Where none is seen that way, those of a holder that lays
+//! them across (Expression 1680) are looked for on the preview transposed.
 
 use crate::filter::percentile;
 /// A single-channel linear image, values 0.0 (opaque) to 1.0 (full light).
@@ -33,6 +35,12 @@ impl Gray {
 
     fn px(&self, mm: f64) -> usize {
         (mm / 25.4 * self.dpi).round().max(0.0) as usize
+    }
+
+    /// Rows for columns: what runs across runs down, from the same corner.
+    fn transposed(&self) -> Gray {
+        let data = (0..self.width).flat_map(|x| (0..self.height).map(move |y| self.at(x, y))).collect();
+        Gray { width: self.height, height: self.width, dpi: self.dpi, data }
     }
 }
 
@@ -138,6 +146,10 @@ pub struct Rect {
 }
 
 impl Rect {
+    fn transposed(self) -> Rect {
+        Rect { x: self.y, y: self.x, width: self.height, height: self.width }
+    }
+
     /// (left, top, width, height) in mm at `dpi`.
     pub fn to_mm(&self, dpi: f64) -> (f64, f64, f64, f64) {
         let mm = |p: usize| p as f64 * 25.4 / dpi;
@@ -162,7 +174,8 @@ pub enum Fit {
 #[derive(Debug, Clone)]
 pub struct Detection {
     pub strips: Vec<Rect>,
-    /// Frames in reading order: strip by strip, top to bottom.
+    /// Frames in reading order: strip by strip, top to bottom (left to right
+    /// where the strips lie across the holder).
     pub frames: Vec<Rect>,
     /// How each frame came to be, as `frames`.
     pub fits: Vec<Fit>,
@@ -170,9 +183,49 @@ pub struct Detection {
     pub base_levels: Vec<f32>,
 }
 
+/// How many times longer than wide the strips across the holder must all be
+/// to be taken for such: a window of two 6x9 frames is 3 times.
+const ACROSS_LENGTH: usize = 2;
+
+/// The strips and frames of a preview, down the holder or across it.
 pub fn detect(img: &Gray, opt: &Options) -> Detection {
+    let down = detect_in(img, find_strips(img, opt), opt);
+    // A sheet is found either way.
+    if opt.frame_size.is_some_and(|f| f.sheet) {
+        return down;
+    }
+    // Windows across the holder, taken for a strip down it, make one wider
+    // than long. Not those of slides, whose dark film looks like the holder:
+    // frames above each other look like a strip, but are further apart than
+    // those of one. Down the holder unless the other way is plain.
+    let wide = down.strips.iter().all(|s| s.width > s.height);
+    if !wide && opt.film != Film::Positive {
+        return down;
+    }
+    let turned = img.transposed();
+    let strips = find_strips(&turned, opt);
+    if strips.is_empty() || strips.iter().any(|s| s.height < ACROSS_LENGTH * s.width) {
+        return down;
+    }
+    let mut across = detect_in(&turned, strips, opt);
+    if across.frames.is_empty() || !wide && frame_gap(&across) >= frame_gap(&down) {
+        return down;
+    }
+    across.strips.iter_mut().chain(&mut across.frames).for_each(|r| *r = r.transposed());
+    across
+}
+
+/// The usual space between two frames of a strip, pixels; the most there is
+/// when no strip has two.
+fn frame_gap(det: &Detection) -> usize {
+    let gaps: Vec<usize> = det.frames.windows(2).filter_map(|w| w[1].y.checked_sub(w[0].y + w[0].height)).collect();
+    if gaps.is_empty() { usize::MAX } else { median(gaps) }
+}
+
+/// The frames of `strips`, which run down `img`.
+fn detect_in(img: &Gray, strips: Vec<Rect>, opt: &Options) -> Detection {
     let mut det = Detection { strips: Vec::new(), frames: Vec::new(), fits: Vec::new(), base_levels: Vec::new() };
-    for strip in find_strips(img, opt) {
+    for strip in strips {
         let (frames, base) = find_frames(img, strip, opt);
         det.strips.push(strip);
         det.base_levels.push(base);
@@ -661,6 +714,90 @@ mod tests {
         }
         assert!(detect(&img, &plain).frames.iter().all(|f| f.width == 138));
         assert!(detect(&img, &hinted).frames.iter().all(|f| f.width == 98 && f.x == 120), "{:?}", detect(&img, &hinted).frames);
+    }
+
+    /// The Expression 1680's 120 holder: three windows across it, two 6x9
+    /// frames in each, open glass below the holder and beside it.
+    fn across_120(empty: &[usize]) -> Gray {
+        let (w, h) = (850, 1170);
+        let mut data = vec![0.002f32; w * h];
+        for y in 0..h {
+            for x in 0..w {
+                if y >= 1080 || x < 30 {
+                    data[y * w + x] = glass(false, x, y);
+                }
+            }
+        }
+        for i in 0..3 {
+            let top = 60 + i * 340;
+            for y in top..top + 224 {
+                for x in 90..790 {
+                    let picture = (100..430).contains(&x) || (440..770).contains(&x);
+                    data[y * w + x] = if empty.contains(&i) {
+                        glass(false, x, y)
+                    } else if picture && (top + 4..top + 220).contains(&y) {
+                        0.1 + 0.4 * ((x * 7 + y * 13) % 17) as f32 / 17.0
+                    } else {
+                        0.85
+                    };
+                }
+            }
+        }
+        Gray { width: w, height: h, dpi: 100.0, data }
+    }
+
+    #[test]
+    fn strips_across_the_holder() {
+        let at = |i: usize, x| Rect { x, y: 64 + i * 340, width: 330, height: 216 };
+        for size in [None, Some("6x9")] {
+            let opt = Options { margin_mm: 0.0, frame_size: size.map(|s| FrameSize::parse(s).unwrap()), ..Default::default() };
+            // Row by row, from the left.
+            let det = detect(&across_120(&[]), &opt);
+            assert_eq!(det.frames, [at(0, 100), at(0, 440), at(1, 100), at(1, 440), at(2, 100), at(2, 440)], "{size:?}");
+            assert_eq!(det.strips[1], Rect { x: 90, y: 400, width: 700, height: 224 });
+            // Windows left empty.
+            assert_eq!(detect(&across_120(&[1]), &opt).frames, [at(0, 100), at(0, 440), at(2, 100), at(2, 440)]);
+            assert_eq!(detect(&across_120(&[0, 2]), &opt).frames, [at(1, 100), at(1, 440)]);
+            assert!(detect(&across_120(&[0, 1, 2]), &opt).frames.is_empty());
+            // The holder turned: the same frames, down it.
+            let down = detect(&across_120(&[]).transposed(), &opt);
+            assert_eq!(down.frames.iter().map(|f| f.transposed()).collect::<Vec<_>>(), det.frames);
+        }
+    }
+
+    /// Strips of slides across, in windows close to each other or not: row by
+    /// row; the holder turned, strip by strip too.
+    #[test]
+    fn slides_across_the_holder() {
+        let opt = Options { film: Film::Positive, margin_mm: 0.0, ..Default::default() };
+        for bar in [20, 60] {
+            let (w, h) = (850, 1170);
+            let mut data = vec![0.002f32; w * h];
+            let at: Vec<Rect> = (0..4).flat_map(|i| (0..5).map(move |j| Rect { x: 40 + j * 150, y: 60 + i * (95 + bar), width: 142, height: 95 })).collect();
+            for r in &at {
+                for y in r.y..r.y + r.height {
+                    for x in r.x..r.x + r.width {
+                        data[y * w + x] = 0.15 + 0.4 * ((x * 7 + y * 13) % 17) as f32 / 17.0;
+                    }
+                }
+            }
+            let img = Gray { width: w, height: h, dpi: 100.0, data };
+            assert_eq!(detect(&img, &opt).frames, at, "{bar}");
+            let down = detect(&img.transposed(), &opt).frames;
+            assert_eq!(down.into_iter().map(Rect::transposed).collect::<Vec<_>>(), at, "{bar}");
+        }
+    }
+
+    /// A strip across of blank film: nothing found, either way.
+    #[test]
+    fn a_strip_across_without_a_picture() {
+        let (w, h) = (850, 600);
+        let mut data = vec![0.002f32; w * h];
+        for y in 100..324 {
+            data[y * w + 90..y * w + 790].fill(0.85);
+        }
+        let img = Gray { width: w, height: h, dpi: 100.0, data };
+        assert!(detect(&img, &Options::default()).frames.is_empty());
     }
 
     #[test]

@@ -306,7 +306,10 @@ fn damaged_files_do_not_panic() {
             }
             if round % 50 == 0 {
                 std::fs::write(&path, &wild).unwrap();
-                let _ = read_meta(&path);
+                let known = read_meta(&path).ok().and_then(|m| m.position_mm);
+                let place = read_place(&path).ok().flatten();
+                assert_eq!(place.map(|p| (p.0, p.1)), known);
+                assert!(place.is_none_or(|p| p.2.is_finite() && p.3.is_finite()));
             }
         }
     }

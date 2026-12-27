@@ -7,7 +7,7 @@
 //! and how it was scanned. To print and file with the negatives.
 
 use crate::atomic::{self, Durable};
-use crate::settings::{ContactPage, ContactTurn};
+use crate::settings::{AreaMm, ContactPage, ContactTurn};
 use crate::imageops::{mirror_plane, rotate_plane};
 use crate::pdf::{self, text_width, Jpeg, Page};
 use crate::roll::{Field, Group, Lang, Roll, Value};
@@ -50,7 +50,9 @@ pub struct Tile {
     width_mm: f64,
     height_mm: f64,
     /// Where the scan lies in the holder (from the raw TIFF).
-    pub position_mm: Option<(f64, f64)>,
+    pub place_mm: Option<AreaMm>,
+    /// Mirrored: the film was scanned emulsion side up.
+    mirrored: bool,
     /// When and on what it was scanned, and at what resolution.
     pub scanned: Option<String>,
     pub scanner: Option<String>,
@@ -100,7 +102,8 @@ pub fn tile(planes: &[Vec<f32>], w: usize, h: usize, dpi: u32, mirror: bool, num
         data,
         width_mm: mm(h),
         height_mm: mm(w),
-        position_mm: None,
+        place_mm: None,
+        mirrored: mirror,
         scanned: None,
         scanner: None,
         dpi,
@@ -175,6 +178,20 @@ impl Tile {
         (top - bottom) / (top + bottom).max(1.0)
     }
 
+    /// Undo [`tile`]'s quarter turn, for a strip that lay across the holder:
+    /// its frames run left to right as scanned. Mirrored, they would run right
+    /// to left: turned half more, the first is on the left again.
+    fn lay_across(&mut self) {
+        let (w, h, ch) = (self.width, self.height, self.channels);
+        // A quarter clockwise.
+        self.data = (0..w).flat_map(|y| (0..h).map(move |x| (y, h - 1 - x))).flat_map(|(x, y)| &self.data[(y * w + x) * ch..][..ch]).copied().collect();
+        (self.width, self.height) = (h, w);
+        (self.width_mm, self.height_mm) = (self.height_mm, self.width_mm);
+        if self.mirrored {
+            self.turn();
+        }
+    }
+
     /// Turn the frame upside down.
     fn turn(&mut self) {
         let ch = self.channels;
@@ -216,19 +233,48 @@ fn guess_per_row(length_mm: f64) -> usize {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Strip {
     pub frames: Vec<usize>,
-    /// Numbered up the holder: the film loaded the other way round.
+    /// Numbered up the holder (from its right, where the strips lie across
+    /// it): the film loaded the other way round.
     pub upwards: bool,
 }
 
+/// The widest space between two frames that follow each other, mm.
+const NEXT_MM: f64 = 8.0;
+
+/// A frame of the roll: its number, and its place in the holder.
+pub type Placed = (u32, AreaMm);
+
+/// Whether the strips lie across the holder (Expression 1680) rather than
+/// down it, by the frames next to each other whose numbers follow (not those
+/// of a few frames chosen, the first of each strip). Down it when nothing says
+/// otherwise. Frames much taller than wide are each alone
+/// on a strip down the holder (6x12, 6x17), not beside each other on one.
+pub fn across(places: &[Placed]) -> bool {
+    let next = |from: f64, to: f64, size: f64| {
+        let step = (to - from).abs();
+        step > size / 2.0 && step < size + NEXT_MM
+    };
+    let same = |a: f64, b: f64| (a - b).abs() < 3.0;
+    let count = |f: &dyn Fn(&AreaMm, &AreaMm) -> bool| places.windows(2).filter(|w| w[0].0.abs_diff(w[1].0) == 1 && f(&w[0].1, &w[1].1)).count();
+    let beside = count(&|a, b| same(a.1, b.1) && next(a.0, b.0, a.2.min(b.2)) && a.2 > 0.7 * a.3);
+    beside > count(&|a, b| same(a.0, b.0) && next(a.1, b.1, a.3.min(b.3)))
+}
+
 /// The strips of the frames at `places` (mm in the holder, in the roll's
-/// order). Frames of one strip share their left edge and follow each other
-/// downwards, or upwards on a roll numbered backwards; a jump back or
-/// sideways starts a new strip (also across scanning batches, in the same
-/// slot). Two frames alone may read either way: as few strips as can be, then
-/// all in one direction if they can.
-pub fn strips_at(places: &[(f64, f64)]) -> Vec<Strip> {
+/// order), which lie [`across`] it or down it. Frames of one strip share their
+/// left edge and follow each other downwards, or upwards on a roll numbered
+/// backwards; a jump back or sideways starts a new strip (also across scanning
+/// batches, in the same slot). Two frames alone may read either way: as few
+/// strips as can be, then all in one direction if they can.
+pub fn strips_at(places: &[Placed]) -> Vec<Strip> {
+    let across = across(places);
+    // Where a frame is: its strip, and how far along it.
+    let at = |i: usize| {
+        let (x, y, ..) = places[i].1;
+        if across { (y, x) } else { (x, y) }
+    };
     let follows = |i: usize, up: bool| {
-        let ((x0, y0), (x, y)) = (places[i - 1], places[i]);
+        let ((x0, y0), (x, y)) = (at(i - 1), at(i));
         (x - x0).abs() < 3.0 && if up { y < y0 } else { y > y0 }
     };
     // The fewest strips, then the fewest steps in the direction `rare`.
@@ -267,10 +313,15 @@ pub fn strips_at(places: &[(f64, f64)]) -> Vec<Strip> {
     strips
 }
 
+/// Where the frames were in the holder, when all the scans say it.
+fn places(tiles: &[Tile]) -> Option<Vec<Placed>> {
+    tiles.iter().map(|t| Some((t.number, t.place_mm?))).collect()
+}
+
 /// The rows of the sheet: indices of the tiles, as the film lies in the
 /// holder ([`strips_at`]). Without positions, `per_row` frames per row.
 fn strips(tiles: &[Tile], per_row: Option<usize>) -> Vec<Vec<usize>> {
-    let positions: Option<Vec<(f64, f64)>> = tiles.iter().map(|t| t.position_mm).collect();
+    let positions = places(tiles);
     match (per_row, positions) {
         (None, Some(p)) => {
             let row = |mut s: Strip| {
@@ -510,6 +561,9 @@ pub struct Sheet {
 pub fn write(path: &Path, mut tiles: Vec<Tile>, roll: &Roll, sheet: Sheet, command: &str, r: &dyn crate::progress::Report) -> Result<()> {
     let Sheet { per_row, turn, page } = sheet;
     let mut rows = strips(&tiles, per_row);
+    if places(&tiles).is_some_and(|p| across(&p)) {
+        tiles.iter_mut().for_each(Tile::lay_across);
+    }
     let (flip, up, down) = upside_down(&tiles, turn);
     if flip {
         // The strip turned over in the sleeve: each frame upside down, frame 1 on the right.
@@ -572,6 +626,11 @@ pub fn write(path: &Path, mut tiles: Vec<Tile>, roll: &Roll, sheet: Sheet, comma
 mod tests {
     use super::*;
 
+    /// A 24x36 frame's place down the holder, its left and top given.
+    fn place((x, y): (f64, f64)) -> AreaMm {
+        (x, y, 26.0, 36.0)
+    }
+
     fn tile_at(number: u32, len_mm: f64, pos: Option<(f64, f64)>) -> Tile {
         Tile {
             number,
@@ -581,7 +640,8 @@ mod tests {
             data: vec![128; 70],
             width_mm: len_mm,
             height_mm: len_mm * 0.7,
-            position_mm: pos,
+            place_mm: pos.map(place),
+            mirrored: false,
             scanned: Some("2026:12:13 15:15:00".into()),
             scanner: Some("Perfection V850".into()),
             dpi: 3200,
@@ -670,7 +730,7 @@ mod tests {
     /// film lies; batches in the same slot stay apart.
     #[test]
     fn strips_numbered_backwards() {
-        let of = |ys: &[f64]| strips_at(&ys.iter().map(|&y| (2.0, y)).collect::<Vec<_>>()).into_iter().map(|s| (s.frames.len(), s.upwards)).collect::<Vec<_>>();
+        let of = |ys: &[f64]| strips_at(&(1..).zip(ys).map(|(n, &y)| (n, place((2.0, y)))).collect::<Vec<_>>()).into_iter().map(|s| (s.frames.len(), s.upwards)).collect::<Vec<_>>();
         // 3 + 3 + 3 + 1 frames of 6x7 in one slot, each strip reversed.
         assert_eq!(of(&[165.0, 91.0, 16.0, 165.0, 91.0, 16.0, 165.0, 91.0, 16.0, 16.0]), [(3, true), (3, true), (3, true), (1, false)]);
         // The whole roll reversed: the lone frame first.
@@ -682,6 +742,60 @@ mod tests {
         assert!(of(&[]).is_empty());
         let tiles: Vec<Tile> = [91.9, 54.1, 16.5].iter().enumerate().map(|(i, &y)| tile_at(i as u32 + 1, 38.0, Some((2.0, y)))).collect();
         assert_eq!(strips(&tiles, None), [[2, 1, 0]]);
+    }
+
+    /// The Expression 1680's holder: strips of two 6x9 frames across it.
+    #[test]
+    fn strips_across_the_holder() {
+        let of = |at: &[(f64, f64)], (w, h): (f64, f64)| {
+            let p: Vec<Placed> = (1..).zip(at).map(|(n, &(x, y))| (n, (x, y, w, h))).collect();
+            (across(&p), strips_at(&p).into_iter().map(|s| (s.frames.len(), s.upwards)).collect::<Vec<_>>())
+        };
+        let size = (86.0, 58.0);
+        assert_eq!(of(&[(20.0, 15.0), (107.0, 15.2), (20.0, 100.0), (107.0, 100.0), (20.0, 185.0)], size), (true, vec![(2, false), (2, false), (1, false)]));
+        // Numbered backwards within each strip.
+        assert_eq!(of(&[(107.0, 15.0), (20.0, 15.0), (107.0, 100.0), (20.0, 100.0)], size), (true, vec![(2, true), (2, true)]));
+        // One frame on each strip down the holder.
+        assert_eq!(of(&[(2.0, 16.0), (62.0, 16.0), (122.0, 16.0)], (59.0, 170.0)), (false, vec![(1, false); 3]));
+        assert_eq!(of(&[(2.0, 16.0), (120.0, 16.0)], (97.0, 122.0)), (false, vec![(1, false); 2]));
+        // The first frame of two 6x6 strips down the holder, chosen alone.
+        let first = |n| [(1, (2.0, 16.0, 58.0, 58.0)), (n, (65.0, 16.0, 58.0, 58.0))];
+        assert!(!across(&first(4)) && across(&first(2)));
+    }
+
+    /// The sheet of such a roll: one row per strip, each frame as scanned.
+    #[test]
+    fn a_sheet_of_strips_across() {
+        let d = crate::testutil::tmp_dir("contact-across");
+        let r = crate::progress::tests::Recorder::default();
+        let tiles = (1..).zip([(20.0, 15.0), (107.0, 15.0), (20.0, 100.0), (107.0, 100.0)]).map(|(n, (x, y))| {
+            // 85 x 57 mm.
+            let mut t = tile(&[vec![0.5; 100 * 67]], 100, 67, 30, false, n, false);
+            t.place_mm = Some((x, y, 85.0, 57.0));
+            t
+        });
+        let sheet = Sheet { per_row: None, turn: ContactTurn::None, page: ContactPage::Landscape };
+        write(&d.join("sheet.pdf"), tiles.collect(), &Roll::default(), sheet, "plenka", &r).unwrap();
+        let lines = r.lines.take();
+        assert!(lines.iter().any(|l| l.contains("4 frames in 2 strips")), "{lines:?}");
+        // Drawn wider than tall.
+        let pdf = std::fs::read(d.join("sheet.pdf")).unwrap();
+        assert!(String::from_utf8_lossy(&pdf).contains("/Width 100"));
+    }
+
+    #[test]
+    fn frames_of_a_strip_across_are_drawn_as_scanned() {
+        // 4 x 2 px, each its own level; mirrored, turned half after it.
+        let p: Vec<f32> = (0..8).map(|i| i as f32 / 10.0).collect();
+        for mirror in [false, true] {
+            let mut t = tile(std::slice::from_ref(&p), 4, 2, 300, mirror, 1, false);
+            t.lay_across();
+            assert_eq!((t.width, t.height), (4, 2));
+            assert!(t.width_mm > t.height_mm);
+            let level = |i: usize| (p[i] * 255.0).round() as u8;
+            let expected: Vec<u8> = if mirror { [4, 5, 6, 7, 0, 1, 2, 3] } else { [0, 1, 2, 3, 4, 5, 6, 7] }.map(level).to_vec();
+            assert_eq!(t.data, expected);
+        }
     }
 
     #[test]

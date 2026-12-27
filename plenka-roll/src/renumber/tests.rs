@@ -386,6 +386,24 @@ fn strips_by_the_scans_places() {
     assert!(strips_reversed(&scans, &[1]).is_err());
 }
 
+/// Strips across the holder: the scans' own sizes tell it.
+#[test]
+fn strips_across_by_the_scans_places() {
+    let d = tmp_dir("renumber-across");
+    let scan = |(n, (x, y)): (u32, (f64, f64))| {
+        let path = d.join(format!("{n:02}.tiff"));
+        let meta = crate::tiff::ScanMeta { position_mm: Some((x, y)), ..Default::default() };
+        // 86 x 58 mm at 10 dpi.
+        let img = plenka_drivers::esci::job::Image { resolution: 10, ..crate::convert::tests::image16(34, 23, 1, |_, _, _| 0.5) };
+        crate::tiff::write_scan(std::fs::File::create(&path).unwrap(), &img, &meta, Default::default()).unwrap();
+        let (l, t, w, h) = crate::tiff::read_place(&path).unwrap().unwrap();
+        assert!((l - x).abs() < 0.01 && (t - y).abs() < 0.01 && (w - 86.36).abs() < 0.01 && (h - 58.42).abs() < 0.01);
+        (n, path)
+    };
+    let scans: Vec<_> = (1..).zip([(20.0, 15.0), (107.0, 15.0), (20.0, 100.0), (107.0, 100.0)]).map(scan).collect();
+    assert_eq!(strips_reversed(&scans, &[1, 2, 3, 4]).unwrap(), map("1=2,2=1,3=4,4=3"));
+}
+
 #[test]
 fn from_the_command_line() {
     use clap::Parser;

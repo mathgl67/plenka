@@ -151,7 +151,8 @@ a library (the GUI is to use it too).
   film, one row per strip (from the XPosition/YPosition `scan-frames`
   writes in each raw TIFF), cropped to the picture, strips turned by a
   roll vote. `strips_at`: the strips, numbered down the holder or up it (as few
-  as can be). **`pdf.rs`:** the minimal one-page PDF writer it uses
+  as can be), or along it where they lie `across` (Expression 1680; the
+  scans' places and sizes tell: `tiff::read_place`; `Tile::lay_across`). **`pdf.rs`:** the minimal one-page PDF writer it uses
   (JPEG images, Helvetica text). **`roll.rs`:** `roll.toml`, the optional
   roll information (fields, `[frames.N]`, labels in English or French);
   `RollFile` edits it as a `toml_edit` document (the GUI's Information tab).

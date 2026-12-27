@@ -274,6 +274,7 @@ pub fn analyse_roll_cached<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame
     // One camera gate: the frames' pictures have one size, which places
     // the edges a frame could not find.
     let sides: Vec<plenka_filmscan::orient::Sides> = measured.iter().map(|m| m.sides).collect();
+    let found: Vec<_> = measured.iter().filter_map(|m| m.borders).collect();
     if a.per_frame {
         // As `convert_roll` renders with --per-frame: each frame analysed
         // alone with its own settings, its picture on its own borders, its
@@ -287,9 +288,8 @@ pub fn analyse_roll_cached<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame
             })
             .collect();
         let rotations = (0..frames.len()).map(|i| rotations(a, &sides[i..=i], frames, i, r)[0]).collect();
-        return Ok(RollAnalysis { analysis, adapted: Some(alone), automatic: Default::default(), size: picture_size(&[], a), rotations });
+        return Ok(RollAnalysis { analysis, adapted: Some(alone), automatic: Default::default(), size: format_size(&found, a), rotations });
     }
-    let found: Vec<_> = measured.iter().filter_map(|m| m.borders).collect();
     let size = picture_size(&found, a);
     if let (Some(w), Some(h)) = size {
         r.line(format!("  picture {w:.1} x {h:.1} mm"));
@@ -331,14 +331,30 @@ fn automatic_again(a: &ConvertArgs, fa: &ConvertArgs) -> Option<ConvertArgs> {
 }
 
 /// The picture size (width, height in mm) of the frames of a roll: as
-/// measured on them, else from `--frame-size` (strips run down the
-/// holder: the width is across the film). Sheets can lie either way.
+/// measured on them, else from `--frame-size`: the width is across the film,
+/// or along it where the scans have the shape of frames on a strip across the
+/// holder. Sheets can lie either way.
 pub(super) fn picture_size(found: &[plenka_filmscan::crop::Borders], a: &ConvertArgs) -> (Option<f64>, Option<f64>) {
-    let (w, h) = plenka_filmscan::crop::picture_size(found);
+    let ((w, h), format) = (plenka_filmscan::crop::picture_size(found), format_size(found, a));
+    (w.or(format.0), h.or(format.1))
+}
+
+/// The picture size of `--frame-size` alone, the way the scans of `found` lie.
+pub(super) fn format_size(found: &[plenka_filmscan::crop::Borders], a: &ConvertArgs) -> (Option<f64>, Option<f64>) {
     match a.frame_size {
-        Some(f) if !f.sheet => (w.or(Some(f.across_mm)), h.or(Some(f.along_mm))),
-        _ => (w, h),
+        Some(f) if !f.sheet && lies_across(found, f) => (Some(f.along_mm), Some(f.across_mm)),
+        Some(f) if !f.sheet => (Some(f.across_mm), Some(f.along_mm)),
+        _ => (None, None),
     }
+}
+
+/// Whether most scans fit the format `f` better with its length across them.
+fn lies_across(found: &[plenka_filmscan::crop::Borders], f: plenka_filmscan::frames::FrameSize) -> bool {
+    let across = |b: &&plenka_filmscan::crop::Borders| {
+        let (w, h) = (b.width as f64 * 25.4 / b.dpi, b.height as f64 * 25.4 / b.dpi);
+        (w - f.along_mm).abs() + (h - f.across_mm).abs() < (w - f.across_mm).abs() + (h - f.along_mm).abs()
+    };
+    2 * found.iter().filter(across).count() > found.len()
 }
 
 /// What each side of `frame` shows, for `--rotate auto`.
