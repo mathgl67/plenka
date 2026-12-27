@@ -97,20 +97,22 @@ struct Compare<'a> {
 }
 
 impl Compare<'_> {
-    /// How many blocks of `f` the file now called `name` does not have.
-    fn wrong(&mut self, f: &File, sums: &[Sum], name: &str) -> Result<usize> {
+    /// The blocks of `f` that the file now called `name` does not have.
+    fn wrong(&mut self, f: &File, sums: &[Sum], name: &str) -> Result<Vec<usize>> {
         let path = self.dir.join(name);
-        let mut wrong = 0;
+        let mut wrong = Vec::new();
         for (i, batch) in sums.chunks((BATCH / self.block).max(1) as usize).enumerate() {
             if self.r.cancelled() {
                 bail!(Cancelled);
             }
             let first = i as u64 * (BATCH / self.block).max(1);
-            wrong += batch.par_iter().enumerate().filter(|(k, sum)| {
-                let offset = (first + *k as u64) * self.block;
+            wrong.par_extend(batch.par_iter().enumerate().filter_map(|(k, sum)| {
+                let k = first + k as u64;
+                let offset = k * self.block;
                 let length = self.block.min(f.length - offset);
-                !(self.open)(&path).is_ok_and(|(mut src, there)| block_is(&mut *src, there, offset, length, self.block, sum))
-            }).count();
+                let is = (self.open)(&path).is_ok_and(|(mut src, there)| block_is(&mut *src, there, offset, length, self.block, sum));
+                (!is).then_some(k as usize)
+            }));
             self.done += batch.len() as u64 * self.block;
             self.r.event(Event::Transfer { got: self.done.min(self.total), total: self.total });
         }
@@ -126,9 +128,18 @@ fn identity(dir: &Path, name: &str, open: &Open) -> Option<(Hash, u64)> {
     Some((packet::md5(&[&head]), length))
 }
 
+/// Where what is left of a protected file is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    /// The file's name now; None: missing.
+    pub now: Option<String>,
+    /// Its blocks to make again.
+    pub lost: Vec<usize>,
+}
+
 /// Check the files `names` of `dir` against `set`; `made`: the recovery
-/// blocks it was made with.
-pub fn verify(dir: &Path, names: &[String], set: &Set, made: usize, open: &Open, r: &dyn Report) -> Result<Check> {
+/// blocks it was made with. The files found are in the set's order.
+pub fn verify(dir: &Path, names: &[String], set: &Set, made: usize, open: &Open, r: &dyn Report) -> Result<(Check, Vec<Found>)> {
     let files: Vec<(&File, &[Sum])> = set.ids.iter().filter_map(|id| Some((set.files.get(id)?, set.sums.get(id)?.as_slice()))).collect();
     if let Some((f, _)) = files.iter().find(|(f, _)| f.name.contains(['/', '\\', ':']) || f.name.starts_with('.')) {
         bail!("the parity is of a file that is not one of a roll's scans: {}", f.name);
@@ -149,7 +160,7 @@ pub fn verify(dir: &Path, names: &[String], set: &Set, made: usize, open: &Open,
     }
     let total = files.iter().map(|(_, s)| s.len() as u64 * set.block).sum();
     let mut compare = Compare { dir, open, block: set.block, done: 0, total, r };
-    let mut wrong: Vec<usize> = files.iter().map(|(_, s)| s.len()).collect();
+    let mut wrong: Vec<Vec<usize>> = files.iter().map(|(_, s)| (0..s.len()).collect()).collect();
     for ((p, (f, sums)), w) in places.iter().zip(&files).zip(&mut wrong) {
         if let Some(n) = p {
             *w = compare.wrong(f, sums, n)?;
@@ -161,13 +172,13 @@ pub fn verify(dir: &Path, names: &[String], set: &Set, made: usize, open: &Open,
         let (f, sums) = files[i];
         let own = free.get(f.name.as_str()).copied();
         let others = free.iter().copied().filter(|n| Some(*n) != own && known.get(n).is_none_or(|k| k.1 == f.length));
-        let mut best: Option<(usize, &str)> = None;
+        let mut best: Option<(Vec<usize>, &str)> = None;
         for n in own.into_iter().chain(others) {
             let w = compare.wrong(f, sums, n)?;
-            if best.is_none_or(|b| w < b.0) && (w < sums.len() || Some(n) == own) {
+            if best.as_ref().is_none_or(|b| w.len() < b.0.len()) && (w.len() < sums.len() || Some(n) == own) {
                 best = Some((w, n));
             }
-            if best.is_some_and(|b| b.0 < sums.len()) && Some(n) == own {
+            if Some(n) == own && best.as_ref().is_some_and(|b| b.0.len() < sums.len()) {
                 break;
             }
         }
@@ -176,15 +187,17 @@ pub fn verify(dir: &Path, names: &[String], set: &Set, made: usize, open: &Open,
             free.remove(n);
         }
     }
-    let mut checked: Vec<Checked> = files.iter().zip(&places).zip(&wrong).map(|(((f, sums), p), &w)| {
+    let mut checked: Vec<Checked> = files.iter().zip(&places).zip(&wrong).map(|(((f, sums), p), w)| {
         let same_length = p.is_some_and(|n| open(&dir.join(n)).is_ok_and(|(_, l)| l == f.length));
         let state = match p {
             None => State::Missing,
-            Some(_) if w == 0 && same_length => State::Intact,
-            Some(_) => State::Damaged(w),
+            Some(_) if w.is_empty() && same_length => State::Intact,
+            Some(_) => State::Damaged(w.len()),
         };
         Checked { name: f.name.clone(), now: p.filter(|n| *n != f.name).map(str::to_string), state, blocks: sums.len() }
     }).collect();
     checked.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(Check { files: checked, unprotected: free.into_iter().map(str::to_string).collect(), recovery: set.recovery.len(), recovery_made: made.max(set.recovery.len()) })
+    let found = places.iter().zip(wrong).map(|(p, lost)| Found { now: p.map(str::to_string), lost }).collect();
+    let c = Check { files: checked, unprotected: free.into_iter().map(str::to_string).collect(), recovery: set.recovery.len(), recovery_made: made.max(set.recovery.len()) };
+    Ok((c, found))
 }

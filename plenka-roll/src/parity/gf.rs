@@ -37,6 +37,12 @@ pub fn mul(a: u16, b: u16) -> u16 {
     t.exp[((t.log[a as usize] as u32 + t.log[b as usize] as u32) % ORDER) as usize]
 }
 
+/// 1 / `a`, which is not 0.
+pub fn inverse(a: u16) -> u16 {
+    let t = &*TABLES;
+    t.exp[((ORDER - t.log[a as usize] as u32) % ORDER) as usize]
+}
+
 /// The constants of the input blocks, in order, as powers of 2: those that
 /// are themselves of order 65535. There are 32768.
 pub fn constants() -> impl Iterator<Item = u32> {
@@ -105,6 +111,7 @@ mod tests {
         for _ in 0..5000 {
             let (a, b, d) = (next(), next(), next());
             assert_eq!(mul(a, b), slow(a, b), "{a} x {b}");
+            assert!(a == 0 || slow(a, inverse(a)) == 1, "1 / {a}");
             let mut out = d.to_le_bytes();
             mul_add(&mut out, &a.to_le_bytes(), b);
             assert_eq!(u16::from_le_bytes(out), d ^ slow(a, b));

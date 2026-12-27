@@ -54,18 +54,33 @@ comme avant, pour qu'un script le sache.
 
 ## Réparer un rouleau
 
+```sh
+plenka repair rouleau/
+```
+
+refait les scans abîmés ou absents, exactement comme ils étaient, sous les
+numéros de vues d'aujourd'hui. Chacun est vérifié en entier avant de prendre sa
+place, et le fichier abîmé est gardé à côté (`01.tiff.damaged`) : supprimez-le
+quand tout va bien. Quand trop de données sont perdues pour la parité présente,
+rien n'est changé.
+
+Un scan que vous avez remplacé vous-même depuis la protection du rouleau est,
+pour la parité, un scan abîmé : l'ancien est refait, et le vôtre gardé sous le nom
+`01.tiff.damaged`. Rendez-lui ensuite son nom, puis
+[acceptez-le](#un-scan-que-vous-avez-changé-vous-même).
+
+Un disque qui abîme des fichiers recommencera : copiez le rouleau sur un autre.
+
 Les fichiers sont au format PAR2 : tout programme qui le lit répare le rouleau,
-avec ou sans plenka. Avec
-[par2cmdline](https://github.com/Parchive/par2cmdline), dans le dossier du
-rouleau :
+sans plenka. Avec [par2cmdline](https://github.com/Parchive/par2cmdline), dans
+le dossier du rouleau :
 
 ```sh
 par2 repair scans.par2
 ```
 
-Il garde chaque fichier abîmé à côté du fichier réparé, sous le nom
-`01.tiff.1`. Si les vues ont été renumérotées depuis leur protection, il leur
-rend leurs anciens noms : copiez d'abord le dossier, et réparez la copie.
+Il rend leurs anciens noms aux vues renumérotées depuis leur protection :
+utilisez-le alors sur une copie du dossier.
 
 ## Un scan que vous avez changé vous-même
 

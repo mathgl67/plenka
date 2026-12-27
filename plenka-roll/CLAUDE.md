@@ -177,12 +177,17 @@ a library (the GUI is to use it too).
   before listing a roll's scans to work on them. Each one done is in
   `.plenka/renumbered.toml`, for `history.rs`. A new key of `plenka.toml` that names
   frames by number or by place is to be translated in `Renumbering::text`.
-- **`parity.rs`, `parity/`:** the raw scans protected (`plenka protect`, `verify`):
+- **`parity.rs`, `parity/`:** the raw scans protected (`plenka protect`, `verify`,
+  `repair`):
   PAR2 2.0 written from its specification (par2cmdline is GPL-2.0: never port it).
   `gf.rs`, the field; `packet.rs`, the packets written, and found in damaged files
   (sizes checked); `create.rs`, `Plan` (about 2000 blocks a roll) and the blocks
   computed; `verify.rs`, `Check`: files known by what they hold, a sector that cannot
   be read costing its block (`Source`, `Open`: a failing disk in the tests).
+  `repair.rs`: the lost blocks solved for, each file written whole as `NN.tiff.repaired`
+  and checked, then the damaged one put aside (`.damaged`) and the new one in its
+  place (`take_repaired` ends one cut short); `NamesNow`: a missing file's name after
+  renumberings.
   `protect` checks against the old parity first, and refuses to protect damage.
   The tests compare with par2cmdline where installed (`PLENKA_PAR2=1`: it must be,
   as in the CI), and with `parity/reference.par2`, which it made.

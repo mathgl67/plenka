@@ -9,6 +9,8 @@
   whole frame (`--parity frame`). The files are PAR2: any program that reads it
   checks and repairs the roll, without plenka.
 - `plenka verify` checks the scans, and names those damaged or missing.
+- `plenka repair` makes these again, exactly as they were, and keeps the damaged
+  files beside them; frames renumbered since keep their new numbers.
 
 ### Perspective
 

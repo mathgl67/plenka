@@ -175,7 +175,7 @@ fn frames_renumbered_are_known_by_what_they_hold() {
     // Damaged where it is known by, too.
     change(&d.join("02.tiff"), |b| b[5] ^= 1);
     let (ok, said) = verified(&d);
-    assert!(!ok && said.contains("01.tiff, now 02.tiff: DAMAGED, 1 of its 25") && said.contains("1 block lost") && said.contains("old numbers back"), "{said}");
+    assert!(!ok && said.contains("01.tiff, now 02.tiff: DAMAGED, 1 of its 25") && said.contains("1 block lost"), "{said}");
     change(&d.join("02.tiff"), |b| b[5] ^= 1);
     // A new frame; all made again under the new names.
     std::fs::write(d.join("08.tiff"), noise(9, 40_000)).unwrap();
@@ -229,7 +229,7 @@ fn damaged_parity_never_misleads() {
             std::fs::write(path, b).unwrap();
         }
         if let Some((set, made)) = load(&d, &open) {
-            let c = check(&d, &set, made, &open, &Told::default()).unwrap();
+            let (c, _) = check(&d, &set, made, &open, &Told::default()).unwrap();
             assert!(c.files.len() == 5 && c.lost() == 0, "{c:?}");
         }
     }
@@ -282,7 +282,7 @@ fn a_sector_that_cannot_be_read_costs_a_block() {
             Ok((Box::new(Failing(f, if name_of(p) == file { bad.clone() } else { 0..0 })), n))
         };
         let (set, made) = load(&d, &failing).unwrap();
-        let c = check(&d, &set, made, &failing, &Told::default()).unwrap();
+        let (c, _) = check(&d, &set, made, &failing, &Told::default()).unwrap();
         assert_eq!((c.lost(), c.recovery, c.recovery_made), (lost, recovery, 11), "{file} {bad:?}");
     }
 }
@@ -421,4 +421,197 @@ fn par2cmdline_repairs_a_roll_with_our_parity() {
     assert!(ok, "{said}");
     assert!(paths(&d).iter().map(|p| std::fs::read(p).unwrap()).eq(whole));
     assert!(verified(&d).1.contains("5 of 5 files intact"));
+}
+
+/// What [`repair`] says, or its error.
+fn repaired(d: &Path) -> std::result::Result<String, String> {
+    let t = Told::default();
+    repair(&RepairArgs { roll: d.to_path_buf() }, &t).map(|()| t.text()).map_err(|e| format!("{e:#}"))
+}
+
+fn bytes(d: &Path) -> Vec<(String, Vec<u8>)> {
+    paths(d).iter().map(|p| (name_of(p), std::fs::read(p).unwrap())).collect()
+}
+
+/// Files that are neither scans nor parity.
+fn others(d: &Path) -> Vec<String> {
+    let known: Vec<String> = paths(d).iter().map(|p| name_of(p)).chain(parity_files(d)).chain(["plenka.toml", "preview.tiff", "01-positive.tiff"].map(String::from)).collect();
+    let mut v: Vec<String> = std::fs::read_dir(d).unwrap().map(|e| name_of(&e.unwrap().path())).filter(|n| !known.contains(n)).collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn a_roll_is_repaired() {
+    let d = roll("parity-repair");
+    assert!(repaired(&d).unwrap_err().contains("no parity there"));
+    protected(&d, "frame", None).unwrap();
+    let whole = bytes(&d);
+    assert!(repaired(&d).unwrap().contains("5 files intact: nothing to repair"));
+    // The largest frame lost.
+    std::fs::remove_file(d.join("01.tiff")).unwrap();
+    std::fs::remove_file(d.join("01-ir.tiff")).unwrap();
+    let said = repaired(&d).unwrap();
+    assert!(said.contains("01.tiff: made again") && said.contains("2 files repaired, all 5 intact"), "{said}");
+    assert!(bytes(&d) == whole && others(&d).is_empty());
+    // Every kind of damage at once; the damaged files are kept.
+    change(&d.join("01.tiff"), |b| b[399_999] ^= 1);
+    change(&d.join("02.tiff"), |b| b.truncate(100_000));
+    change(&d.join("03.tiff"), |b| b.extend([1, 2, 3]));
+    std::fs::remove_file(d.join("02-ir.tiff")).unwrap();
+    std::fs::write(d.join("01.tiff.damaged"), "older").unwrap();
+    let said = repaired(&d).unwrap();
+    assert!(said.contains("01.tiff: repaired; the damaged one is kept as 01.tiff.damaged-2"), "{said}");
+    assert!(bytes(&d) == whole);
+    assert_eq!(others(&d), ["01.tiff.damaged", "01.tiff.damaged-2", "02.tiff.damaged", "03.tiff.damaged"]);
+    assert_eq!(std::fs::read(d.join("02.tiff.damaged")).unwrap(), whole[2].1[..100_000]);
+}
+
+#[test]
+fn the_memory_changes_nothing_of_a_repair() {
+    for memory in [1, 200_000, MEMORY] {
+        let d = roll("parity-repair-memory");
+        protected(&d, "frame", None).unwrap();
+        let whole = bytes(&d);
+        std::fs::remove_file(d.join("02.tiff")).unwrap();
+        change(&d.join("03.tiff"), |b| b[4_999] ^= 1);
+        repair_within(&d, memory, &open, &Told::default()).unwrap();
+        assert!(bytes(&d) == whole, "{memory}");
+    }
+}
+
+#[test]
+fn what_cannot_be_repaired_is_left_alone() {
+    let d = roll("parity-repair-not");
+    protected(&d, "5", None).unwrap();
+    change(&d.join("01.tiff"), |b| b[..100_000].fill(0));
+    let before = bytes(&d);
+    let left = |why: &str| {
+        let e = repaired(&d).unwrap_err();
+        assert!(e.contains(why), "{why} in {e}");
+        assert!(bytes(&d) == before && !others(&d).iter().any(|n| n.ends_with("damaged") || n.ends_with(".part")), "{why}");
+    };
+    left("too much is lost");
+    // The new file cannot be written.
+    change(&d.join("01.tiff"), |b| b.copy_from_slice(&noise(1, 400_001)));
+    change(&d.join("01.tiff"), |b| b[7] ^= 1);
+    let before = bytes(&d);
+    std::fs::create_dir_all(d.join("01.tiff.repaired/x")).unwrap();
+    assert!(repaired(&d).is_err());
+    std::fs::remove_dir_all(d.join("01.tiff.repaired")).unwrap();
+    // Stopped, while checking then while computing.
+    for stop in [1, 6] {
+        let e = repair(&RepairArgs { roll: d.to_path_buf() }, &Told { stop: Some(stop), ..Default::default() }).unwrap_err();
+        assert!(e.is::<Cancelled>(), "{e:#}");
+    }
+    assert!(bytes(&d) == before && others(&d).is_empty(), "{:?}", others(&d));
+    repaired(&d).unwrap();
+}
+
+/// A repair cut short between the damaged file put aside and the new one
+/// put in its place.
+#[test]
+fn a_repair_cut_short_is_ended() {
+    let d = roll("parity-repair-cut");
+    protected(&d, "5", None).unwrap();
+    let whole = bytes(&d);
+    std::fs::rename(d.join("01.tiff"), d.join("01.tiff.repaired")).unwrap();
+    let said = repaired(&d).unwrap();
+    assert!(said.contains("put in its place") && bytes(&d) == whole, "{said}");
+    // One that is not it is found out.
+    std::fs::rename(d.join("01.tiff"), d.join("01.tiff.repaired")).unwrap();
+    change(&d.join("01.tiff.repaired"), |b| b[0] ^= 1);
+    repaired(&d).unwrap();
+    assert!(bytes(&d) == whole);
+}
+
+#[test]
+fn a_repair_keeps_the_new_numbers() {
+    let d = roll("parity-repair-renumbered");
+    std::fs::remove_file(d.join("plenka.toml")).unwrap();
+    let renumber = |map: &str| {
+        let frames: Vec<u32> = files::roll_scans(&d).iter().map(|s| s.0).collect();
+        renumber::apply(&d, &renumber::Renumbering::new(&frames, &renumber::parse_moves(map).unwrap()).unwrap()).unwrap();
+    };
+    // One before the parity, which has nothing to say of it.
+    renumber("1=2,2=1");
+    protected(&d, "frame", None).unwrap();
+    renumber("1=3,3=1");
+    renumber("2=9");
+    let whole = bytes(&d);
+    std::fs::remove_file(d.join("03.tiff")).unwrap();
+    std::fs::remove_file(d.join("03-ir.tiff")).unwrap();
+    change(&d.join("09.tiff"), |b| b[0] ^= 1);
+    let said = repaired(&d).unwrap();
+    assert!(said.contains("03.tiff: made again") && said.contains("09.tiff: repaired") && said.contains("plenka protect"), "{said}");
+    assert!(bytes(&d) == whole);
+    // Renamed by hand: no telling what the missing one is called.
+    std::fs::rename(d.join("09.tiff"), d.join("20.tiff")).unwrap();
+    std::fs::remove_file(d.join("03.tiff")).unwrap();
+    let e = repaired(&d).unwrap_err();
+    assert!(e.contains("cannot tell its name now"), "{e}");
+}
+
+#[test]
+fn a_missing_file_does_not_take_anothers_place() {
+    let d = roll("parity-repair-place");
+    std::fs::remove_file(d.join("plenka.toml")).unwrap();
+    protected(&d, "frame", None).unwrap();
+    renumber::apply(&d, &renumber::Renumbering::new(&[1, 2, 3], &renumber::parse_moves("1=7").unwrap()).unwrap()).unwrap();
+    // Another scan in the place of the one missing.
+    std::fs::write(d.join("07.tiff"), noise(20, 9_000)).unwrap();
+    let before = bytes(&d);
+    let e = repaired(&d).unwrap_err();
+    assert!(e.contains("07.tiff is to be made again, but another file has its name"), "{e}");
+    assert!(bytes(&d) == before);
+    assert_eq!(others(&d), [".plenka"]);
+}
+
+#[test]
+fn an_infrared_pass_is_there_without_its_scan() {
+    let d = roll("parity-ir-alone");
+    protected(&d, "10", None).unwrap();
+    std::fs::remove_file(d.join("01.tiff")).unwrap();
+    let (_, said) = verified(&d);
+    assert!(said.contains("01.tiff: MISSING") && !said.contains("01-ir.tiff"), "{said}");
+    // The frame's scan gone for good, by the user: its pass is let go.
+    protected(&d, "10", Some("1")).unwrap();
+    let (ok, said) = verified(&d);
+    assert!(ok && said.contains("3 of 3 files intact") && !said.contains("01-ir"), "{said}");
+    assert!(protected(&d, "10", None).unwrap().contains("protected already"));
+}
+
+#[test]
+fn a_sector_that_cannot_be_read_is_repaired() {
+    let d = roll("parity-repair-sector");
+    protected(&d, "10", None).unwrap();
+    let whole = bytes(&d);
+    // Unreadable where it is: once put aside, the new file reads.
+    let bad = std::sync::atomic::AtomicUsize::new(0);
+    let failing = |p: &Path| -> io::Result<(Box<dyn Source>, u64)> {
+        let f = std::fs::File::open(p)?;
+        let n = f.metadata()?.len();
+        let old = name_of(p) == "02.tiff" && !d.join("02.tiff.damaged").exists();
+        bad.fetch_add(old as usize, std::sync::atomic::Ordering::Relaxed);
+        Ok((Box::new(Failing(f, if old { 200_000..204_096 } else { 0..0 })), n))
+    };
+    let t = Told::default();
+    repair_within(&d, MEMORY, &failing, &t).unwrap();
+    assert!(bad.into_inner() > 0 && t.text().contains("02.tiff: DAMAGED, 1 of its 22 blocks"), "{}", t.text());
+    assert!(bytes(&d) == whole);
+}
+
+/// A set par2cmdline made, under plenka's names.
+#[test]
+fn a_set_of_par2cmdline_is_repaired() {
+    let d = roll("parity-par2-theirs-repaired");
+    let Some((ok, said)) = par2(&d, &["create", "-s16384", "-c30", INDEX, "01.tiff", "01-ir.tiff", "02.tiff", "02-ir.tiff", "03.tiff"]) else { return };
+    assert!(ok, "{said}");
+    let whole = bytes(&d);
+    std::fs::remove_file(d.join("01.tiff")).unwrap();
+    change(&d.join("02.tiff"), |b| b[90_000] ^= 1);
+    repaired(&d).unwrap();
+    assert!(bytes(&d) == whole);
+    let e = protected(&d, "10", None).unwrap_err();
+    assert!(e.contains("made by another program"), "{e}");
 }

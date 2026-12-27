@@ -53,17 +53,32 @@ script to know.
 
 ## Repair a roll
 
+```sh
+plenka repair roll/
+```
+
+makes again the scans that are damaged or missing, exactly as they were, under
+the frames' numbers of today. Each is checked whole before it takes its place,
+and the damaged one is kept beside it (`01.tiff.damaged`): remove it when all is
+well. When too much is lost for the parity there is, nothing is changed.
+
+A scan you replaced yourself since the roll was protected is, for the parity,
+a damaged one: the old scan is made again, and yours kept as `01.tiff.damaged`.
+Give it its name back afterwards, then
+[accept it](#a-scan-you-changed-yourself).
+
+A disk that damages files will do it again: copy the roll to another one.
+
 The files are in the PAR2 format: any program that reads it repairs the roll,
-with or without plenka. With
+without plenka. With
 [par2cmdline](https://github.com/Parchive/par2cmdline), in the roll's folder:
 
 ```sh
 par2 repair scans.par2
 ```
 
-It keeps each damaged file beside the repaired one, as `01.tiff.1`. If the
-frames were renumbered since they were protected, it gives them their old
-names back: copy the folder first, and repair the copy.
+It gives the frames renumbered since they were protected their old names back:
+use it on a copy of the folder then.
 
 ## A scan you changed yourself
 

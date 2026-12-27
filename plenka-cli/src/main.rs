@@ -128,6 +128,13 @@ enum Command {
     /// `plenka protect` wrote. Nothing is changed; the exit status says
     /// whether all is intact.
     Verify(plenka_roll::parity::VerifyArgs),
+    /// Repair a roll's raw scans with their parity
+    ///
+    /// Make again a roll's raw scans that are damaged or missing, from the
+    /// parity `plenka protect` wrote. The damaged ones are kept
+    /// (01.tiff.damaged). All or nothing: when too much is lost, nothing is
+    /// changed.
+    Repair(plenka_roll::parity::RepairArgs),
     /// Remove dust specks from a positive gray TIFF (bright specks)
     Dust {
         /// The positive, a gray TIFF
@@ -368,6 +375,7 @@ fn run() -> Result<()> {
         Command::Renumber(a) => plenka_roll::renumber::run(&a, r),
         Command::Protect(a) => plenka_roll::parity::protect(&a, r),
         Command::Verify(a) => plenka_roll::parity::verify(&a, r).map(drop),
+        Command::Repair(a) => plenka_roll::parity::repair(&a, r),
         Command::Dust { input, output, mask, dust } => {
             apart(&[Some(&input), Some(&output), mask.as_ref()])?;
             let img = tiff::read(&input).with_context(|| format!("read {}", input.display()))?;

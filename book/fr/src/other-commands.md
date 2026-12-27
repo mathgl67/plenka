@@ -49,10 +49,11 @@ terminée quand le rouleau est ouvert, converti ou renuméroté ensuite. Pas sur
 rouleau ouvert dans l'interface, qui ne la suivrait pas : servez-vous-y de
 **Renuméroter…**.
 
-## protect, verify : les scans bruts gardés intacts
+## protect, verify, repair : les scans bruts gardés intacts
 
 `plenka protect rouleau/` écrit une parité à côté des scans bruts d'un rouleau,
-`plenka verify rouleau/` les vérifie avec elle : voir
+`plenka verify rouleau/` les vérifie avec elle, `plenka repair
+rouleau/` refait ceux qui sont abîmés : voir
 [Protéger les scans bruts](protecting.md).
 
 ## frames : détection sur un aperçu

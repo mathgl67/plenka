@@ -455,7 +455,7 @@ fn write_inside(dir: &Path, name: &str, text: &str) -> Result<()> {
 
 /// The frame number of a scan's file name, or of its infrared pass's; none
 /// for a path.
-fn of_a_scan(name: &str) -> Option<u32> {
+pub(crate) fn of_a_scan(name: &str) -> Option<u32> {
     if name.contains(['/', '\\', ':']) {
         return None;
     }
@@ -464,7 +464,7 @@ fn of_a_scan(name: &str) -> Option<u32> {
 }
 
 /// The name of file `name` (a scan, an infrared pass) as frame `n`'s.
-fn new_name(name: &str, n: u32) -> Option<String> {
+pub(crate) fn new_name(name: &str, n: u32) -> Option<String> {
     let (stem, end) = ["-ir.tiff", ".tiff", ".tif"].iter().find_map(|end| Some((name.strip_suffix(end)?, end)))?;
     let head = stem.trim_end_matches(|c: char| c.is_ascii_digit());
     Some(format!("{head}{n:02}{end}"))
