@@ -125,15 +125,6 @@ impl From<BTreeMap<String, Option<Vec<String>>>> for Layer {
     }
 }
 
-/// `preset`'s settings ([`crate::presets`]) laid on the table `on`, the
-/// roll's or a `frame`'s: its other settings stay. Those that are the roll's
-/// alone are left aside on a frame, and returned.
-pub fn lay(on: &mut toml::Table, preset: &toml::Table, frame: bool) -> Vec<String> {
-    let (taken, aside): (Vec<_>, Vec<_>) = preset.iter().partition(|(k, _)| !frame || PER_FRAME.contains(&k.as_str()));
-    on.extend(taken.into_iter().map(|(k, v)| (k.clone(), v.clone())));
-    aside.into_iter().map(|(k, _)| k.clone()).collect()
-}
-
 /// clap's message `line`, the value it quotes cut short (a mask's strokes
 /// may be 20 000 places): the reason follows it.
 fn shortened(line: &str) -> String {
@@ -379,7 +370,7 @@ impl SettingsFile {
             defaults.options.extend(SLIDE_DEFAULTS.iter().map(|(k, v)| (k.to_string(), Some(vec![v.to_string()]))));
         }
         let mut table = self.roll.clone();
-        lay(&mut table, &given.preset, false);
+        table.extend(given.preset.clone());
         let roll_layer = defaults.and(&Layer::of_table(&table, false, name)?).and(given);
         let frame_size = match self.roll.get(FRAME_SIZE) {
             None => None,
@@ -538,17 +529,6 @@ mod tests {
         let slide = SettingsFile { roll: table("film = \"slide\""), ..Default::default() };
         let r = slide.resolve(&Layer::default().over_preset(table("local = 0.2")), "t").unwrap();
         assert_eq!((r.roll.local, r.roll.shoulder), (0.2, 0.85));
-    }
-
-    #[test]
-    fn a_preset_laid_leaves_the_other_settings() {
-        let preset = table("contrast = 0.5\nfilm-gamma = 0.7");
-        let mut roll = table("contrast = 0.1\ngrain = 0.4");
-        assert!(lay(&mut roll, &preset, false).is_empty());
-        assert_eq!(roll, table("contrast = 0.5\ngrain = 0.4\nfilm-gamma = 0.7"));
-        let mut frame = table("picture = \"1,1,20,20\"");
-        assert_eq!(lay(&mut frame, &preset, true), ["film-gamma"]);
-        assert_eq!(frame, table("picture = \"1,1,20,20\"\ncontrast = 0.5"));
     }
 
     const EXAMPLE: &str = r#"

@@ -8,7 +8,6 @@
 use super::*;
 use crate::app::library::{self, free_name, Card, Gone, Typed};
 use plenka_roll::presets::{Preset, Presets, BUILT_IN, KEYS, OF_ONE_FILM};
-use plenka_roll::settings_file::lay;
 use std::collections::BTreeSet;
 
 /// The width of the window that saves a preset, points.
@@ -173,7 +172,7 @@ impl App {
         match frames {
             None => {
                 let before = self.settings.roll.clone();
-                lay(&mut self.settings.roll, &used, false);
+                self.settings.roll.extend(used.clone());
                 let changed: Vec<&'static str> = KEYS.iter().copied().filter(|k| before.get(*k) != self.settings.roll.get(*k)).collect();
                 for k in &changed {
                     self.panel.texts.remove(&text_key(None, k));
@@ -189,7 +188,7 @@ impl App {
             Some(of) => {
                 for i in of {
                     let mut own = self.settings.frames.get(&self.frames[i].number).cloned().unwrap_or_default();
-                    lay(&mut own, &used, true);
+                    own.extend(used.clone());
                     self.replace_frame(i, own);
                 }
             }

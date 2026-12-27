@@ -86,7 +86,7 @@ a library (the GUI is to use it too).
 - **`presets.rs`:** the presets (`Presets`, `config::dir()/presets.toml`,
   without it `BUILT_IN`): tables of `plenka.toml`'s keys, those of `KEYS` alone (a
   new option goes there or in the test's `NOT_KEPT`), checked as the roll's file.
-  Laid on a table by `settings_file::lay`: the values, never the name. The
+  A roll's or a frame's table is extended with it: the values, never the name. The
   command line's (`presets::under`) travel in `Layer` and are laid on the roll's
   table by `resolve`, so that `dust = false` turns off what the file turned on.
 - **`library.rs`:** `Library`, the user's recipes, signatures and borders,

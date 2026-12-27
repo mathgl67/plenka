@@ -179,9 +179,10 @@ impl Presets {
     }
 
     /// The presets written to `path`, over the file there (its comments
-    /// kept).
+    /// kept); not over one that does not read, edited by hand meanwhile.
     pub fn save(&self, path: &Path) -> Result<()> {
         self.list.iter().try_for_each(Preset::check)?;
+        Presets::load(path).context("the file there does not read, it is left as it is")?;
         crate::config::save(path, self.document()?)
     }
 }
@@ -282,6 +283,11 @@ mod tests {
         let bad = Presets { list: vec![preset("a", "contrast = 9")] };
         assert!(bad.save(&path).is_err());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        // Broken by hand meanwhile: left as it is.
+        std::fs::write(&path, "[zinc\n").unwrap();
+        assert!(format!("{:#}", p.save(&path).unwrap_err()).contains("left as it is"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[zinc\n");
+        std::fs::write(&path, &text).unwrap();
         // The last ones gone: none, not those plenka comes with.
         Presets { list: Vec::new() }.save(&path).unwrap();
         assert!(Presets::load(&path).unwrap().list.is_empty());
