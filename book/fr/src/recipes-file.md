@@ -48,3 +48,19 @@ rouleaux qui n'en choisissent pas. Les rouleaux choisissent maintenant
 
 Une fois le fichier là, il porte toutes les recettes : celles que fournit
 plenka ne servent que sans lui.
+
+## Modifié pendant que plenka est ouvert {#changed-by-hand}
+
+`recipes.toml`, [`signatures.toml`](signatures-file.md),
+[`borders.toml`](borders-file.md), [`presets.toml`](presets-file.md) et
+`curves.toml` peuvent être modifiés pendant que plenka est ouvert :
+
+- Quand vous revenez sur sa fenêtre, plenka relit ceux qui ont changé, et le
+  dit.
+- Si les deux côtés ont changé, plenka demande avant d'enregistrer. **Relire le
+  fichier** prend le fichier : ce que vous avez changé dans plenka est à
+  refaire. **Remplacer le fichier** garde ce qui est dans plenka : ce qui a été
+  modifié dans le fichier est perdu. **Annuler** n'écrit rien, et plenka
+  redemande au prochain changement.
+- Un fichier qui ne se lit pas, un crochet oublié par exemple, n'est jamais
+  remplacé. Le rapport (menu **?**) dit ce qui ne va pas.

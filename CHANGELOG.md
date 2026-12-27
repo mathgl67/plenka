@@ -187,6 +187,10 @@
 
 - A file of recipes, signatures, borders or curves broken by hand while the
   interface is open is no longer written over: it is left as it is, and said.
+- What was changed by hand in the files of recipes, signatures, borders, presets
+  or curves while the interface is open was lost at the next change made there:
+  they are read again when its window is come back to, and it asks before
+  replacing one changed on both sides.
 - A curve of one's own no longer widens the narrowest side panel in French.
 - A scan that failed after its first frame looked complete: its error was only
   on the Scan screen. It is shown wherever you are.
