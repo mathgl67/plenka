@@ -97,6 +97,14 @@ enum Command {
         #[command(flatten)]
         convert: ConvertArgs,
     },
+    /// Renumber a roll's frames, as the negative numbers them
+    ///
+    /// Renumber a roll's frames, as the negative numbers them: film scanned
+    /// emulsion side up often comes last frame first. The scans are renamed,
+    /// what plenka.toml and roll.toml say of each frame follows it; the
+    /// positives already exported keep their names. Close the roll in
+    /// plenka-gui first: it would save the settings it knows over these.
+    Renumber(plenka_roll::renumber::RenumberArgs),
     /// Remove dust specks from a positive gray TIFF (bright specks)
     Dust {
         /// The positive, a gray TIFF
@@ -324,6 +332,7 @@ fn run() -> Result<()> {
             let given = matches.subcommand_matches("convert").map(plenka_roll::settings_file::Layer::given).unwrap_or_default();
             convert::convert_files(convert::ConvertFiles { inputs, output, no_ice, film }, &convert, &given, &Library::load()?, r)
         }
+        Command::Renumber(a) => plenka_roll::renumber::run(&a, r),
         Command::Dust { input, output, mask, dust } => {
             apart(&[Some(&input), Some(&output), mask.as_ref()])?;
             let img = tiff::read(&input).with_context(|| format!("read {}", input.display()))?;
