@@ -49,6 +49,7 @@ un préfixe continue avec lui.
 | `--source holder\|glass` | holder | film dans les porte-films, ou posé sur la vitre (8x10 et autres plan-films) : voir [Film sur la vitre](scan-rolls.md#film-sur-la-vitre) |
 | `--preview-resolution` | 100 | dpi de l'aperçu, multiple de 100 jusqu'à 800, pour mieux voir les vues ; elles sont toujours trouvées dessus réduit à 100 dpi |
 | `--frame-size` | | le format de vue du film : voir [Vues qui se touchent](scan-rolls.md#vues-qui-se-touchent-vues-vides) |
+| `--preset <nom>` | | les réglages d'un [préréglage](presets.md), devant ceux du rouleau et derrière les options données ; à répéter pour plusieurs, le dernier l'emporte (avec `--convert`) |
 | `--margin` | 1 | mm gardés autour de chaque vue ; négatif : recadre à l'intérieur (`--margin -1`) |
 | `--min-frame` | 15 | vue la plus courte, en mm |
 | `--mode color\|gray` | color | mode couleur |

@@ -10,8 +10,10 @@
 
 mod curves;
 mod points;
+mod presets;
 
 pub(super) use points::point_value;
+pub(super) use presets::Presetting;
 
 use crate::look;
 use crate::icons::{self, Icon};
@@ -27,7 +29,7 @@ use points::{mean, point_range, shifted, POINT_STEP};
 use eframe::egui;
 use plenka_roll::convert::Dirt;
 use plenka_roll::settings::{self, ConvertArgs};
-use plenka_roll::settings_file::{FILM, FRAME_SIZE, PERSPECTIVE_LINES, PER_FRAME, REJECT};
+use plenka_roll::settings_file::{FILM, FRAME_SIZE, PERSPECTIVE_LINES, PER_FRAME, REJECT, SettingsFile};
 use std::ops::RangeInclusive;
 
 /// How a setting is edited.
@@ -381,6 +383,7 @@ pub(super) fn texts() -> Vec<&'static str> {
     v.extend(GROUPS.iter().map(|g| g.1));
     v.extend(super::curve::NAMES.iter().map(|n| n.1));
     v.extend(super::export::TURNS.iter().chain(&super::export::PAGES).map(|x| x.1));
+    v.extend(presets::texts());
     v.extend([OWN, EXPOSURE_HELP]);
     v
 }
@@ -1376,6 +1379,7 @@ impl App {
             return;
         }
         self.roll_line(ui, roll.per_frame);
+        self.presets_menu(ui);
         self.filter_line(ui, None);
         let set: Keys = self.settings.roll.keys().cloned().collect();
         let (mut changed, back) = self.groups(ui, &roll, None, auto_exposure, &set, |_, _, _| {});
@@ -1424,6 +1428,7 @@ impl App {
             notice::error(ui, e.clone());
         }
         self.frame_line(ui, i, &roll);
+        self.presets_menu(ui);
         // The frames edited with it.
         let all = self.edited(i);
         let numbers: Vec<u32> = all.iter().map(|&j| self.frames[j].number).collect();
@@ -1499,9 +1504,7 @@ impl App {
             return Err(tr!("not pasted: {}", tr!("{}: not a frame's setting", k)));
         }
         // Checked as the file would be read.
-        let mut doc = toml::Table::new();
-        doc.insert("frames".into(), toml::Value::Table([(n.to_string(), toml::Value::Table(table.clone()))].into_iter().collect()));
-        plenka_roll::settings_file::SettingsFile::parse(&toml::to_string(&doc).unwrap_or_default(), "the clipboard").map_err(|e| tr!("not pasted: {}", format!("{e:#}")))?;
+        SettingsFile { frames: [(n, table.clone())].into(), ..Default::default() }.check("the clipboard").map_err(|e| tr!("not pasted: {}", format!("{e:#}")))?;
         let mut new: toml::Table = table.into_iter().filter(|(k, _)| !NOT_COPIED.contains(&k.as_str())).collect();
         if let Some(own) = self.settings.frames.get(&n) {
             new.extend(own.iter().filter(|(k, _)| is_kept(k)).map(|(k, v)| (k.clone(), v.clone())));
@@ -1518,7 +1521,6 @@ impl App {
         if old == new {
             return;
         }
-        // A setting the measurement depends on, if one changed.
         // A setting the measurement depends on, a crop's last.
         let mut differ: Vec<&str> = REMEASURE.iter().copied().filter(|k| old.get(*k) != new.get(*k)).collect();
         differ.sort_by_key(|k| RECROP.contains(k));

@@ -483,6 +483,7 @@ const FOR_SCANS: [&str; 4] = ["compression", "dust-warn", "ice-width", "ice-thre
 /// convert, which would leave them unused.
 pub fn check_unconverted(given: &Layer) -> Result<()> {
     let unused: Vec<String> = given.names().filter(|o| !FOR_SCANS.contains(o)).map(|o| format!("--{o}")).collect();
+    let unused: Vec<String> = given.has_preset().then(|| "--preset".to_string()).into_iter().chain(unused).collect();
     if !unused.is_empty() {
         bail!("{} would do nothing here: the frames are only scanned. Add --convert, or give it to `plenka convert` afterwards", unused.join(", "));
     }
@@ -498,6 +499,7 @@ pub(crate) fn roll_settings(args: &ConvertArgs, given: &Layer, film: Option<Roll
     // The command line's film, else the file's.
     let file = match (file, film) {
         (None, Some(RollFilm::Slide)) => Some(SettingsFile::default()),
+        (None, _) if given.has_preset() => Some(SettingsFile::default()),
         (file, _) => file,
     };
     Ok(match file {

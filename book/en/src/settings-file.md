@@ -33,8 +33,9 @@ From the weakest to the strongest:
 
 1. the defaults;
 2. the file's roll settings;
-3. the command line;
-4. a frame's own values in `[frames.N]`.
+3. the command line's [`--preset`](presets.md#at-the-command-line);
+4. its other options;
+5. a frame's own values in `[frames.N]`.
 
 ## A frame's own settings
 

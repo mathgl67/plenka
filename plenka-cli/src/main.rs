@@ -12,7 +12,7 @@ use plenka_roll::library::Library;
 use plenka_roll::progress::printable;
 use plenka_roll::settings::*;
 use plenka_roll::output::*;
-use plenka_roll::{convert, device, imageops, scanning, settings, tiff};
+use plenka_roll::{convert, device, imageops, presets, scanning, settings, tiff};
 
 /// Under the short help, which leaves the finer options out.
 const MORE: &str = "The everyday options; --help has them all, in full.";
@@ -52,6 +52,8 @@ enum Command {
     Signatures,
     /// List the borders (the user's borders.toml)
     Borders,
+    /// List the presets (the user's presets.toml)
+    Presets,
     /// Find the frames in a preview TIFF of the film holder
     Frames {
         /// Preview written by `plenka scan --source holder ...`
@@ -94,6 +96,13 @@ enum Command {
         /// `film` in plenka.toml, else negative)
         #[arg(long, value_enum)]
         film: Option<settings::RollFilm>,
+        /// A preset's settings, under the options given
+        ///
+        /// The settings of a preset (`plenka presets` lists them), over the
+        /// roll's and under the options given here; repeat for several, the
+        /// last one's settings first
+        #[arg(long, value_name = "NAME")]
+        preset: Vec<String>,
         #[command(flatten)]
         convert: ConvertArgs,
     },
@@ -269,7 +278,7 @@ fn run() -> Result<()> {
         }
         Command::Scan(a) => scanning::scan_command(&a, &Experiments::default(), r),
         Command::ScanFrames(mut a) => {
-            let given = matches.subcommand_matches("scan-frames").map(plenka_roll::settings_file::Layer::given).unwrap_or_default();
+            let given = presets::under(matches.subcommand_matches("scan-frames").map(plenka_roll::settings_file::Layer::given).unwrap_or_default(), &a.preset)?;
             if a.convert {
                 convert::check_given(&given, &a.convert_args, &Library::load()?, true)?;
             } else {
@@ -316,6 +325,16 @@ fn run() -> Result<()> {
             }
             Ok(())
         }
+        Command::Presets => {
+            let path = presets::user_path()?;
+            let all = presets::Presets::load(&path)?;
+            println!("{}{}", path.display(), if path.exists() { "" } else { " (not there: the presets plenka comes with)" });
+            let name = all.list.iter().map(|p| p.name.chars().count()).max().unwrap_or(0);
+            for p in &all.list {
+                println!("  {:<name$}  {}", printable(&p.name), printable(&p.summary()));
+            }
+            Ok(())
+        }
         Command::Frames { preview, detect, annotate } => {
             apart(&[Some(&preview), annotate.as_ref()])?;
             let img = tiff::read(&preview).with_context(|| format!("read {}", preview.display()))?;
@@ -327,9 +346,9 @@ fn run() -> Result<()> {
             }
             Ok(())
         }
-        Command::Convert { inputs, output, no_ice, frame_size, film, mut convert } => {
+        Command::Convert { inputs, output, no_ice, frame_size, film, preset, mut convert } => {
             convert.frame_size = frame_size;
-            let given = matches.subcommand_matches("convert").map(plenka_roll::settings_file::Layer::given).unwrap_or_default();
+            let given = presets::under(matches.subcommand_matches("convert").map(plenka_roll::settings_file::Layer::given).unwrap_or_default(), &preset)?;
             convert::convert_files(convert::ConvertFiles { inputs, output, no_ice, film }, &convert, &given, &Library::load()?, r)
         }
         Command::Renumber(a) => plenka_roll::renumber::run(&a, r),
@@ -423,6 +442,17 @@ mod tests {
         }
         assert!(super::Cli::try_parse_from(["plenka", "signatures"]).is_ok() && super::Cli::try_parse_from(["plenka", "borders"]).is_ok());
         assert!(super::Cli::try_parse_from(["plenka", "dust", "a.tiff", "-o", "b.png"]).is_err());
+    }
+
+    #[test]
+    fn presets_are_the_command_s() {
+        assert!(super::Cli::try_parse_from(["plenka", "presets"]).is_ok());
+        let cli = super::Cli::try_parse_from(["plenka", "convert", "a.tiff", "--preset", "Soft", "--preset", "Vivid colors"]).unwrap();
+        let super::Command::Convert { preset, .. } = cli.command else { panic!("not convert") };
+        assert_eq!(preset, ["Soft", "Vivid colors"]);
+        let cli = super::Cli::try_parse_from(["plenka", "scan-frames", "--convert", "--preset", "Soft"]).unwrap();
+        let super::Command::ScanFrames(a) = cli.command else { panic!("not scan-frames") };
+        assert_eq!(a.preset, ["Soft"]);
     }
 
     #[test]

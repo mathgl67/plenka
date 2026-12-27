@@ -269,6 +269,13 @@ pub struct ScanFramesArgs {
     pub samples: u32,
     #[command(flatten)]
     pub detect: DetectArgs,
+    /// A preset's settings, under the options given (with --convert)
+    ///
+    /// The settings of a preset (`plenka presets` lists them), over the
+    /// roll's and under the options given here; repeat for several, the last
+    /// one's settings first (with --convert)
+    #[arg(long, value_name = "NAME")]
+    pub preset: Vec<String>,
     /// Conversion settings (with --convert)
     #[command(flatten)]
     pub convert_args: ConvertArgs,

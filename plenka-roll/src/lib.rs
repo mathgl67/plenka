@@ -19,6 +19,7 @@
 //! - [`library`]: what the user keeps for all rolls: the export
 //!   [`recipes`], the [`signatures`] laid over the positives, the
 //!   [`borders`] put around them.
+//! - [`presets`]: settings under a name, laid on a roll or on frames.
 //! - [`progress`]: the events work reports, and cancelling it; [`perf`]:
 //!   how long it takes.
 //! - [`awake`]: the computer kept from sleeping while a scanner works.
@@ -44,6 +45,7 @@ pub mod output;
 pub mod pdf;
 pub mod perf;
 pub mod plustek;
+pub mod presets;
 pub mod progress;
 pub mod recipes;
 pub mod renumber;

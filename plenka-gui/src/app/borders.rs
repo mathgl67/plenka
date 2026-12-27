@@ -65,7 +65,7 @@ impl App {
         let closed = frame.show(ctx, |ui| {
             let (mut list, rest) = library::columns(ui, ui.available_rect_before_wrap(), library::LIST);
             if let Some(gone) = &self.bordering.gone {
-                back = library::gone(ui, &mut list, shown_name(&gone.thing.name));
+                back = library::gone(ui, &mut list, shown_name(&gone.thing.name), tr!("Other rolls may still name it"));
             }
             let mut window = std::mem::take(&mut self.bordering);
             let card = |ui: &mut egui::Ui, b: &Named, chosen: bool| {
@@ -74,7 +74,7 @@ impl App {
                 library::card(ui, &Card { name: shown_name(&b.name), lines, chosen, kept: None }, Some(&picture))
             };
             let copy = |all: &[Named], b: Named| Named { name: free_name(shown_name(&b.name), |n| taken(all, n)), ..b };
-            let new = |all: &[Named]| Named { name: free_name(tr!("border"), |n| taken(all, n)), border: Border { width: 5.0, ..Border::default() } };
+            let new = |all: &[Named]| Some(Named { name: free_name(tr!("border"), |n| taken(all, n)), border: Border { width: 5.0, ..Border::default() } });
             if let Some((at, thing)) = window.list(ui, ("borders-list", list), &mut edited.list, card, copy, new) {
                 renamed.push((thing.name.clone(), None));
                 window.gone = Some(Gone { at, thing, places: Vec::new(), recipes: Vec::new() });

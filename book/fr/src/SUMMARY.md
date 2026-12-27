@@ -20,6 +20,7 @@
 - [Recadrer, redresser et tourner](crop.md)
 - [Travailler en noir et blanc](black-and-white.md)
 - [Travailler des diapositives](slides.md)
+- [Garder des réglages, et s'en resservir](presets.md)
 - [Exporter les positifs](exporting.md)
 - [Faire une planche contact](contact-sheet.md)
 - [Annuler, et revenir à une version précédente](history.md)
@@ -50,6 +51,7 @@
 - [recipes.toml : les recettes d'export](recipes-file.md)
 - [signatures.toml : les signatures](signatures-file.md)
 - [borders.toml : les bordures](borders-file.md)
+- [presets.toml : les préréglages](presets-file.md)
 - [Formats de sortie](output-formats.md)
 
 # Aide

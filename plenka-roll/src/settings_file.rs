@@ -112,7 +112,18 @@ pub const PER_FRAME: &[&str] = &[
 /// Options by long name: `None` for a switch given, else its values (one
 /// per occurrence).
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct Layer(BTreeMap<String, Option<Vec<String>>>);
+pub struct Layer {
+    options: BTreeMap<String, Option<Vec<String>>>,
+    /// Settings laid on the roll's table under these options: the presets of
+    /// the command line ([`Layer::over_preset`]).
+    preset: toml::Table,
+}
+
+impl From<BTreeMap<String, Option<Vec<String>>>> for Layer {
+    fn from(options: BTreeMap<String, Option<Vec<String>>>) -> Layer {
+        Layer { options, preset: toml::Table::new() }
+    }
+}
 
 /// clap's message `line`, the value it quotes cut short (a mask's strokes
 /// may be 20 000 places): the reason follows it.
@@ -129,12 +140,22 @@ fn shortened(line: &str) -> String {
 impl Layer {
     /// Whether the option `long` (its long name) is set here.
     pub fn has(&self, long: &str) -> bool {
-        self.0.contains_key(long)
+        self.options.contains_key(long)
     }
 
     /// The long names of the options set here.
     pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.0.keys().map(String::as_str)
+        self.options.keys().map(String::as_str)
+    }
+
+    /// These options over the settings of a preset.
+    pub fn over_preset(self, preset: toml::Table) -> Layer {
+        Layer { preset, ..self }
+    }
+
+    /// Whether a preset lies under these options.
+    pub fn has_preset(&self) -> bool {
+        !self.preset.is_empty()
     }
 
     /// The conversion options given on a command line (`matches` of a
@@ -151,7 +172,7 @@ impl Layer {
             });
             layer.insert(long.to_string(), values);
         }
-        Layer(layer)
+        Layer::from(layer)
     }
 
     /// A table of the file as options; `frame`: only per-frame options.
@@ -215,21 +236,21 @@ impl Layer {
             };
             layer.insert(key.clone(), Some(values));
         }
-        Ok(Layer(layer))
+        Ok(Layer::from(layer))
     }
 
     /// `self` with `over`'s options instead of its own.
     fn and(&self, over: &Layer) -> Layer {
-        let mut l = self.0.clone();
-        l.extend(over.0.iter().map(|(k, v)| (k.clone(), v.clone())));
-        Layer(l)
+        let mut l = self.options.clone();
+        l.extend(over.options.iter().map(|(k, v)| (k.clone(), v.clone())));
+        Layer::from(l)
     }
 
     /// Switches a frame's table turns off.
     fn without_switches_off(mut self, table: &toml::Table) -> Layer {
         for (k, v) in table {
             if v.as_bool() == Some(false) {
-                self.0.remove(k);
+                self.options.remove(k);
             }
         }
         self
@@ -238,7 +259,7 @@ impl Layer {
     /// The settings these options make, the others at their defaults.
     fn args(&self, place: &str) -> Result<ConvertArgs> {
         let mut tokens = Vec::new();
-        for (long, values) in &self.0 {
+        for (long, values) in &self.options {
             match values {
                 None => tokens.push(format!("--{long}")),
                 Some(vs) => tokens.extend(vs.iter().map(|v| format!("--{long}={v}"))),
@@ -310,8 +331,13 @@ impl SettingsFile {
             }
         }
         let file = SettingsFile { roll, frames, path: None };
-        file.resolve(&Layer::default(), name)?;
+        file.check(name)?;
         Ok(file)
+    }
+
+    /// Whether every value is one its option takes (`name`: for the errors).
+    pub fn check(&self, name: &str) -> Result<()> {
+        self.resolve(&Layer::default(), name).map(|_| ())
     }
 
     /// Read a settings file.
@@ -333,7 +359,7 @@ impl SettingsFile {
     }
 
     /// The settings of the roll and of its frames, with `given` (the
-    /// command line's options) over the file's roll settings.
+    /// command line's options, over its preset) over the file's roll settings.
     pub fn resolve(&self, given: &Layer, name: &str) -> Result<Resolved> {
         let film = match self.roll.get(FILM) {
             None => RollFilm::Negative,
@@ -341,9 +367,11 @@ impl SettingsFile {
         };
         let mut defaults = Layer::default();
         if film == RollFilm::Slide {
-            defaults.0.extend(SLIDE_DEFAULTS.iter().map(|(k, v)| (k.to_string(), Some(vec![v.to_string()]))));
+            defaults.options.extend(SLIDE_DEFAULTS.iter().map(|(k, v)| (k.to_string(), Some(vec![v.to_string()]))));
         }
-        let roll_layer = defaults.and(&Layer::of_table(&self.roll, false, name)?).and(given);
+        let mut table = self.roll.clone();
+        table.extend(given.preset.clone());
+        let roll_layer = defaults.and(&Layer::of_table(&table, false, name)?).and(given);
         let frame_size = match self.roll.get(FRAME_SIZE) {
             None => None,
             Some(toml::Value::String(s)) => Some(crate::settings::parse_frame_size(s).map_err(|e| anyhow::anyhow!("{name}: `{FRAME_SIZE}`: {e}"))?),
@@ -482,6 +510,26 @@ fn put_heading(doc: &mut DocumentMut, heading: &str) {
 mod tests {
     use super::*;
     use crate::settings::{CropArg, Rotate, RotateEntry};
+
+    fn table(text: &str) -> toml::Table {
+        text.parse().unwrap()
+    }
+
+    /// Over the file's settings of the roll, under the options given and the
+    /// frames' own.
+    #[test]
+    fn a_preset_lies_between_the_file_and_the_options() {
+        let file = SettingsFile::parse("contrast = 0.1\ngrain = 0.4\nsaturation = 0.3\ndust = true\n[frames.2]\ncontrast = 0.9\n", "t").unwrap();
+        let options = BTreeMap::from([("saturation".to_string(), Some(vec!["0.7".to_string()]))]);
+        let given = Layer::from(options).over_preset(table("contrast = 0.5\nsaturation = 0.5\ndust = false"));
+        let r = file.resolve(&given, "t").unwrap();
+        assert_eq!((r.roll.contrast, r.roll.saturation, r.roll.grain, r.roll.dust), (0.5, 0.7, 0.4, false));
+        assert_eq!((r.frames[&2].contrast, r.frames[&2].saturation, r.frames[&2].dust), (0.9, 0.7, false));
+        // Slides have their own defaults, under the preset too.
+        let slide = SettingsFile { roll: table("film = \"slide\""), ..Default::default() };
+        let r = slide.resolve(&Layer::default().over_preset(table("local = 0.2")), "t").unwrap();
+        assert_eq!((r.roll.local, r.roll.shoulder), (0.2, 0.85));
+    }
 
     const EXAMPLE: &str = r#"
 exposure = 0.5

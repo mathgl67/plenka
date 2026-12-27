@@ -83,8 +83,10 @@ repository's `CLAUDE.md`.
   (`RollFile::remove_frame`), a snapshot first; refused while
   `files_busy`; the generation bumped so work in flight, which knows frames
   by their index, is dropped);
-  `settings_panel.rs` (its `points.rs` and `curves.rs`: the rows of the black
-  and white points and of the curve; the roll's or the selected frame's settings,
+  `settings_panel.rs` (its `points.rs`, `curves.rs` and `presets.rs`: the rows of the black
+  and white points and of the curve; the presets: `presets_menu`, `lay_preset`, a
+  `save()` before and after it: one step for undo, `of_use`: what the film and
+  the target take, `Draft`, the window that saves one, `presets_window`; the roll's or the selected frame's settings,
   `Target`: `follow_target`, each frame, sets it when what is selected and shown
   changes (`On`: one frame on the light table, the roll; in the view, that frame;
   several, them; a tool, its frame), `choose_target` (V) is kept for each, never

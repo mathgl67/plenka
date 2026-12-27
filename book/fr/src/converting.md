@@ -142,6 +142,7 @@ Avec `-o` et sans `--export` seulement :
 |---|---|---|
 | `--film negative\|slide` | celui du rouleau | le film : négatifs inversés, diapositives seulement exposées (voir [Travailler des diapositives](slides.md)) ; par défaut `film` dans `plenka.toml`, sinon négatif |
 | `--settings <fichier>` | `plenka.toml` | le fichier de réglages du rouleau |
+| `--preset <nom>` | | les réglages d'un [préréglage](presets.md), devant ceux du rouleau et derrière les options données ; à répéter pour plusieurs, le dernier l'emporte |
 
 ### Planche contact
 

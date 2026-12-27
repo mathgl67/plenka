@@ -345,7 +345,7 @@ impl App {
         let closed = frame.show(ctx, |ui| {
             let (mut list, rest) = library::columns(ui, ui.available_rect_before_wrap(), library::LIST);
             if let Some(gone) = &self.signing.window.gone {
-                back = library::gone(ui, &mut list, &gone.thing.name);
+                back = library::gone(ui, &mut list, &gone.thing.name, tr!("Other rolls may still name it"));
             }
             let mut window = std::mem::take(&mut self.signing.window);
             let dir = Signatures { list: Vec::new(), ..edited.clone() };
@@ -359,7 +359,7 @@ impl App {
                 library::card(ui, &Card { name: &s.name, lines, chosen, kept: None }, Some(&picture))
             };
             let copy = |all: &[Signature], s: Signature| Signature { name: free_name(&s.name, |n| library::has(all, n)), ..s };
-            let new = |all: &[Signature]| Signature::new(&free_name(tr!("signature"), |n| library::has(all, n)));
+            let new = |all: &[Signature]| Some(Signature::new(&free_name(tr!("signature"), |n| library::has(all, n))));
             if let Some((at, thing)) = window.list(ui, ("signatures-list", list), &mut edited.list, card, copy, new) {
                 renamed.push((thing.name.clone(), None));
                 let recipes = self.library.recipes.list.iter().filter(|r| r.signature.as_ref() == Some(&thing.name)).map(|r| r.name.clone()).collect();

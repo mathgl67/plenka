@@ -48,6 +48,7 @@ a folder whose scans have a prefix goes on with it.
 | `--source holder\|glass` | holder | film in the holders, or laid on the glass (8x10 and other sheets): see [Film on the glass](scan-rolls.md#film-on-the-glass) |
 | `--preview-resolution` | 100 | the preview's dpi, a multiple of 100 up to 800, to see the frames better; frames are still found on it reduced to 100 dpi |
 | `--frame-size` | | the film's frame format: see [Frames that touch](scan-rolls.md#frames-that-touch-blank-frames) |
+| `--preset <name>` | | the settings of a [preset](presets.md), over the roll's and under the options given; repeat for several, the last one wins (with `--convert`) |
 | `--margin` | 1 | mm kept around each frame; negative crops inside (`--margin -1`) |
 | `--min-frame` | 15 | shortest frame, mm |
 | `--mode color\|gray` | color | color mode |

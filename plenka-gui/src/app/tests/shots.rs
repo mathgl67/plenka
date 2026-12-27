@@ -5,6 +5,78 @@
 
 use super::*;
 use crate::app::views::Tool;
+use crate::i18n::{set, Lang};
+
+/// The window as it is, in both languages, to `out`'s folders.
+fn shoot(h: &mut Harness<'_, App>, out: &Path, name: &str) {
+    h.remove_cursor();
+    // What a step before said, in one language.
+    h.state_mut().toast = None;
+    for (lang, folder) in [(Lang::En, "en"), (Lang::Fr, "fr")] {
+        set(lang);
+        h.run_steps(3);
+        let img = h.render().expect("rendered");
+        img.save(out.join(folder).join(format!("{name}.png"))).unwrap();
+        // Nothing in it is wider than the panel at its narrowest.
+        if name.starts_with("narrow") {
+            let left = h.get_by_label(tr!("Histogram")).rect().left();
+            assert!(left > 640.0, "{folder}/{name}: the panel starts at {left}");
+        }
+    }
+    // English again, by which the widgets are found.
+    set(Lang::En);
+    h.run_steps(2);
+}
+
+/// Pictures of the presets, as [`shots`] makes them: the menu, both windows.
+/// Not with it in one run (the language is the program's).
+#[test]
+#[ignore]
+fn pictures_of_presets() {
+    let dir = synthetic_roll("preset-shots", 4);
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/plenka-gui-shots");
+    for lang in ["en", "fr"] {
+        std::fs::create_dir_all(out.join(lang)).unwrap();
+    }
+    let mut h = harness(dir.to_path_buf(), true);
+    settle(&mut h);
+    let a = h.state_mut();
+    a.presetting.window.path = Some(PathBuf::from("~/.config/plenka/presets.toml"));
+    a.settings.roll = "contrast = 0.2\nclarity = 0.15\nexposure = 1.5\nsaturation = 0.1\ngrain = 0.3\ncurve = \"0.2:0.16,0.8:0.86\"\n".parse().unwrap();
+    a.changed(None);
+    settle(&mut h);
+    let ctx = h.ctx.clone();
+    for (theme, size, name) in [(egui::ThemePreference::Dark, egui::vec2(1400.0, 900.0), "dark"), (egui::ThemePreference::Light, egui::vec2(1400.0, 900.0), "light"), (egui::ThemePreference::Dark, egui::vec2(960.0, 600.0), "small")] {
+        h.state_mut().set_theme(&ctx, theme);
+        h.set_size(size);
+        settle(&mut h);
+        h.state_mut().draft_preset();
+        h.state_mut().presetting.draft.as_mut().unwrap().name = "Portra".into();
+        shoot(&mut h, &out, &format!("preset-save-{name}"));
+        h.state_mut().presetting.draft = None;
+        h.state_mut().presetting.window.open = true;
+        h.run_steps(4);
+        shoot(&mut h, &out, &format!("presets-{name}"));
+        h.state_mut().presetting.window.open = false;
+        h.run_steps(2);
+        h.get(By::new().role(Role::Button).label("Presets")).click();
+        h.run_steps(3);
+        shoot(&mut h, &out, &format!("presets-menu-{name}"));
+        h.key_press(egui::Key::Escape);
+        h.run_steps(3);
+    }
+    // On frames, the panel at its narrowest. Without the curve: one of the
+    // user's widens it in French, its row being too long.
+    h.state_mut().set(None, "curve", None);
+    h.state_mut().changed(None);
+    h.state_mut().select(0);
+    h.state_mut().extend_to(2);
+    h.run_steps(3);
+    let edge = h.get_by_label("Histogram").rect().left() - 8.0;
+    super::drag(&mut h, egui::pos2(edge, 300.0), egui::pos2(690.0, 300.0));
+    settle(&mut h);
+    shoot(&mut h, &out, "narrow-presets");
+}
 
 /// Pictures of the window, to look at and for the user guide: the roll in
 /// `PLENKA_GUI_ROLL` (else a synthetic one; it is written to: give a copy),
@@ -15,7 +87,6 @@ use crate::app::views::Tool;
 #[test]
 #[ignore]
 fn shots() {
-    use crate::i18n::{set, Lang};
     let synthetic = synthetic_roll("shots", 6);
     let real = std::env::var_os("PLENKA_GUI_ROLL").map(PathBuf::from);
     let dir = real.clone().unwrap_or_else(|| synthetic.to_path_buf());
@@ -28,25 +99,7 @@ fn shots() {
         // Few frames, large: two in a row.
         h.state_mut().thumb = 505.0;
     }
-    let shot = |h: &mut Harness<'_, App>, name: &str| {
-        h.remove_cursor();
-        // What a step before said, in one language.
-        h.state_mut().toast = None;
-        for (lang, folder) in [(Lang::En, "en"), (Lang::Fr, "fr")] {
-            set(lang);
-            h.run_steps(3);
-            let img = h.render().expect("rendered");
-            img.save(out.join(folder).join(format!("{name}.png"))).unwrap();
-            // Nothing in it is wider than the panel at its narrowest.
-            if name.starts_with("narrow") {
-                let left = h.get_by_label(tr!("Histogram")).rect().left();
-                assert!(left > 640.0, "{folder}/{name}: the panel starts at {left}");
-            }
-        }
-        // English again, by which the widgets are found.
-        set(Lang::En);
-        h.run_steps(2);
-    };
+    let shot = |h: &mut Harness<'_, App>, name: &str| shoot(h, &out, name);
     h.run_steps(3);
     shot(&mut h, "measuring");
     settle(&mut h);
@@ -530,7 +583,6 @@ fn shots() {
 #[test]
 #[ignore]
 fn perspective_shot() {
-    use crate::i18n::{set, Lang};
     let Some(dir) = std::env::var_os("PLENKA_GUI_PERSPECTIVE").map(PathBuf::from) else { return };
     let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/plenka-gui-shots");
     let mut h = harness(dir, true);
@@ -563,7 +615,6 @@ fn perspective_shot() {
 #[test]
 #[ignore]
 fn clipping_shot() {
-    use crate::i18n::{set, Lang};
     let Some(dir) = std::env::var_os("PLENKA_GUI_CLIPPING").map(PathBuf::from) else { return };
     let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/plenka-gui-shots");
     let mut h = harness(dir, true);
