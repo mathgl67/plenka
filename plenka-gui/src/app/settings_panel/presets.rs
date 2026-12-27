@@ -35,7 +35,7 @@ pub(in crate::app) struct Draft {
     /// The settings changed, those ticked go in it.
     settings: toml::Table,
     pub(in crate::app) ticked: BTreeSet<String>,
-    error: Option<String>,
+    pub(in crate::app) error: Option<String>,
     /// Just opened: the name takes the keyboard.
     opened: bool,
 }

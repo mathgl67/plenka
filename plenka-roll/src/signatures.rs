@@ -420,6 +420,10 @@ impl UserFile for Signatures {
         Signatures::load(path)
     }
 
+    fn parsed(text: &str, place: &str) -> Result<Self> {
+        Signatures::parse(text, place)
+    }
+
     fn checked(&self) -> Result<toml_edit::DocumentMut> {
         Ok(self.document())
     }

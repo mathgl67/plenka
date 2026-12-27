@@ -138,11 +138,15 @@ impl<T: Thing> Window<T> {
 
     /// Over the fields: what does not do, or that nothing is saved (`saved`).
     pub(super) fn notices(&self, ui: &mut egui::Ui, saved: String) {
-        if let Some(e) = &self.error {
-            super::notice::error(ui, e.clone());
-        } else if self.path.is_none() {
-            super::notice::warning(ui, saved);
-        }
+        // In a scope of its own, there or not: else the fields under it have
+        // other ids when it comes, and the one typed in loses the keyboard.
+        ui.scope(|ui| {
+            if let Some(e) = &self.error {
+                super::notice::error(ui, e.clone());
+            } else if self.path.is_none() {
+                super::notice::warning(ui, saved);
+            }
+        });
     }
 
     /// The things of `list` in the column `rect`: `card` draws one (its place

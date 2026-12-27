@@ -1051,7 +1051,10 @@ impl eframe::App for App {
             egui::Panel::right("scan").default_size(320.0).show(ui, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| self.scan.controls(ui, &self.work.tx));
             });
-            egui::CentralPanel::default().show(ui, |ui| if self.dir.is_none() { self.no_roll(ui) } else { self.scan.preview_ui(ui) });
+            egui::CentralPanel::default().show(ui, |ui| {
+                if self.dir.is_none() { self.no_roll(ui) } else { self.scan.preview_ui(ui) }
+                self.show_toast(ui);
+            });
             self.popup_open = ctx.any_popup_open();
             widgets::focus_ring(&ctx);
             return;

@@ -275,6 +275,10 @@ impl UserFile for Recipes {
         Recipes::load(path)
     }
 
+    fn parsed(text: &str, place: &str) -> Result<Self> {
+        Recipes::parse(text, place)
+    }
+
     fn checked(&self) -> Result<toml_edit::DocumentMut> {
         self.list.iter().try_for_each(Recipe::check)?;
         Ok(self.document())

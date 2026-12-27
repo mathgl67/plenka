@@ -39,6 +39,8 @@ pub(super) struct ByHand {
     known: Known,
     /// Those not saved because they were changed: asked about, one at a time.
     pub(super) asked: Vec<File>,
+    /// The question is on the screen.
+    pub(super) asking: bool,
     /// Those whose last change here is not saved: not read again over it.
     waiting: Vec<File>,
     /// Those found not to read, told once.
@@ -49,7 +51,7 @@ pub(super) struct ByHand {
 
 impl ByHand {
     pub(super) fn new(known: Known) -> ByHand {
-        ByHand { known, asked: Vec::new(), waiting: Vec::new(), unread: Vec::new(), focused: true }
+        ByHand { known, asked: Vec::new(), asking: false, waiting: Vec::new(), unread: Vec::new(), focused: true }
     }
 }
 
@@ -73,10 +75,8 @@ macro_rules! on {
 }
 
 /// `live` written to `path`, `over` whatever is there or not.
-fn write<T: UserFile + Clone>(live: &T, known: &mut T, path: &Path, over: bool) -> anyhow::Result<()> {
-    live.save(path, (!over).then_some(&*known))?;
-    // As it reads back: what it is compared with next.
-    *known = T::read(path).unwrap_or_else(|_| live.clone());
+fn write<T: UserFile>(live: &T, known: &mut T, path: &Path, over: bool) -> anyhow::Result<()> {
+    *known = live.save(path, (!over).then_some(&*known))?;
     Ok(())
 }
 
@@ -163,6 +163,7 @@ impl App {
             write(&presets, &mut self.by_hand.known.presets, path, false)?;
         }
         self.presets = presets;
+        self.not_stored(File::Presets, None, None);
         Ok(())
     }
 
@@ -208,7 +209,11 @@ impl App {
             }
             File::Signatures => self.signing.window.afresh(self.library.signatures.list.len()),
             File::Borders => self.bordering.afresh(self.library.borders.list.len()),
-            File::Presets => self.presetting.window.afresh(self.presets.list.len()),
+            File::Presets => {
+                self.presetting.window.afresh(self.presets.list.len());
+                // The one being saved can be, now.
+                self.presetting.draft.iter_mut().for_each(|d| d.error = None);
+            }
             File::Curves => {}
         }
         let name = self.name_of(file);
@@ -216,22 +221,37 @@ impl App {
     }
 
     /// The name of `file` on the disk.
-    fn name_of(&mut self, file: File) -> String {
-        on!(self, file, |_live, _known, path| path.and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+    fn name_of(&self, file: File) -> String {
+        let path = match file {
+            File::Recipes => &self.reciping.window.path,
+            File::Signatures => &self.signing.window.path,
+            File::Borders => &self.bordering.path,
+            File::Presets => &self.presetting.window.path,
+            File::Curves => &self.curves_path,
+        };
+        path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
     }
 
     /// The window come back to: the files changed meanwhile are read again.
     pub(super) fn come_back(&mut self, ctx: &egui::Context) {
         let focused = ctx.input(|i| i.focused);
         if !std::mem::replace(&mut self.by_hand.focused, focused) && focused && self.by_hand.asked.is_empty() {
-            let mut names = Vec::new();
+            let (mut names, unread) = (Vec::new(), self.by_hand.unread.clone());
             for file in ALL {
                 if self.catch_up(file) {
                     names.push(self.name_of(file));
                 }
             }
+            let broken: Vec<String> = self.by_hand.unread.iter().filter(|f| !unread.contains(f)).map(|f| self.name_of(*f)).collect();
+            let mut said = Vec::new();
             if !names.is_empty() {
-                self.say(tr!("changed outside plenka, read again: {}", names.join(", ")));
+                said.push(tr!("changed outside plenka, read again: {}", names.join(", ")));
+            }
+            if !broken.is_empty() {
+                said.push(tr!("does not read, not taken (see the report): {}", broken.join(", ")));
+            }
+            if !said.is_empty() {
+                self.say(said.join("; "));
             }
         }
     }
@@ -239,6 +259,12 @@ impl App {
     /// Asks what to do of a file changed meanwhile, not saved.
     pub(super) fn by_hand_window(&mut self, ctx: &egui::Context) {
         let Some(&file) = self.by_hand.asked.first() else { return };
+        // Not in the middle of a text typed or of a slider dragged: the keys
+        // that follow would answer it. Its window says meanwhile it is not saved.
+        if !self.by_hand.asking && (ctx.text_edit_focused() || ctx.input(|i| i.pointer.any_down())) {
+            return;
+        }
+        self.by_hand.asking = true;
         #[derive(Clone, Copy)]
         enum Do {
             Read,
@@ -252,6 +278,7 @@ impl App {
         let answers = [safe(Do::Read, tr!("Read the file again")), safe(Do::Leave, tr!("Cancel")), danger(Do::Replace, tr!("Replace the file"))];
         let Some(answer) = question::ask(ctx, "by-hand", &title, body, &answers, Do::Leave) else { return };
         self.by_hand.asked.remove(0);
+        self.by_hand.asking = false;
         match answer {
             Do::Leave => {}
             Do::Read => match on!(self, file, |live, known, path| path.map_or(Ok(()), |p| take(live, known, p))) {

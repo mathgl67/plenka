@@ -214,9 +214,14 @@ fn files_are_read_again_when_plenka_is_come_back_to() {
     assert!(h.state().library.recipes.get("more").is_none());
     h.state_mut().reciping.window.typing = None;
     let lines = |h: &Harness<'_, App>| h.state().log.iter().filter(|l| l.contains("stays in use")).count();
+    let mut first = true;
+    h.state_mut().toast = None;
     for _ in 0..2 {
         away(&mut h, || add(&conf, "recipes.toml", "[a\n"));
         assert_eq!((lines(&h), h.state().library.recipes.list.len()), (1, 4));
+        // Said when it is found, once.
+        assert_eq!(h.state_mut().toast.take().is_some_and(|t| t.0.ends_with("(see the report): recipes.toml")), first);
+        first = false;
     }
     assert!(!h.state_mut().catch_up(File::Curves));
     // A picture given by its path, which the file writes otherwise: saved, it
@@ -227,4 +232,60 @@ fn files_are_read_again_when_plenka_is_come_back_to() {
     h.state_mut().signing.window.shown = 1;
     away(&mut h, || std::fs::write(conf.join("signatures.toml"), "[mine]\ntext = \"x\"\n").unwrap());
     assert_eq!((h.state().library.signatures.names(), h.state().signing.window.shown), (vec!["mine".to_string()], 0));
+}
+
+/// Asked about while a text is typed: the letters that follow go in the text,
+/// not to the question's buttons; it comes once the field is left.
+#[test]
+fn the_question_waits_for_the_end_of_what_is_typed() {
+    let (mut h, _roll, conf) = open("by-hand-typing");
+    h.set_size(egui::vec2(1500.0, 1500.0));
+    let mut s = h.state().library.signatures.clone();
+    s.list = vec![plenka_roll::signatures::Signature::new("proof")];
+    h.state_mut().signatures_changed(s);
+    add(&conf, "signatures.toml", "\n[mine]\ntext = \"x\"\n");
+    let there = read(&conf, "signatures.toml");
+    h.state_mut().signing.window.open = true;
+    h.run_steps(4);
+    let field = || By::new().role(Role::MultilineTextInput).label("Text");
+    h.get(field()).focus();
+    h.get(field()).type_text("a");
+    h.run_steps(3);
+    // As typed: to whatever has the keyboard, Space being a key too.
+    h.key_down(egui::Key::Space);
+    h.event(egui::Event::Text(" ".into()));
+    h.run_steps(1);
+    h.key_up(egui::Key::Space);
+    h.run_steps(2);
+    h.event(egui::Event::Text("b".into()));
+    h.run_steps(2);
+    let text = h.state().library.signatures.list[0].text.clone();
+    assert!(text.contains("a b"), "{text:?}");
+    assert!(h.query_by_label("signatures.toml was changed outside plenka").is_none());
+    h.get_by_label_contains("changed since plenka read it");
+    // The field left.
+    h.get(By::new().role(Role::TextInput).label("Name")).focus();
+    h.run_steps(2);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    h.get_by_label("signatures.toml was changed outside plenka");
+    assert_eq!(read(&conf, "signatures.toml"), there);
+}
+
+/// What waited is saved with a preset added: nothing waits any more, the file
+/// is read again when plenka is come back to.
+#[test]
+fn a_preset_added_saves_what_waited() {
+    let (mut h, _roll, conf) = open("by-hand-waited");
+    h.state_mut().set(None, "contrast", Some(toml::Value::Float(0.1)));
+    h.state_mut().resolve();
+    h.state_mut().store(File::Presets, Some("does not do".into()));
+    h.state_mut().draft_preset();
+    h.state_mut().presetting.draft.as_mut().unwrap().name = "Tin".into();
+    h.run_steps(3);
+    h.get(By::new().role(Role::Button).label("Save")).click();
+    h.run_steps(3);
+    assert!(h.state().presetting.window.error.is_none());
+    away(&mut h, || add(&conf, "presets.toml", "\n[Lead]\ncontrast = 0.4\n"));
+    assert!(h.state().presets.get("Lead").is_some());
 }

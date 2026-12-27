@@ -111,6 +111,9 @@ pub trait UserFile: Sized {
     /// What `path` holds; without the file, what plenka comes with.
     fn read(path: &Path) -> Result<Self>;
 
+    /// What `text` says, `place` being named in the errors.
+    fn parsed(text: &str, place: &str) -> Result<Self>;
+
     /// The file's document, once everything in it does.
     fn checked(&self) -> Result<toml_edit::DocumentMut>;
 
@@ -121,15 +124,24 @@ pub trait UserFile: Sized {
     /// what that file held when last read or written; if it says something else
     /// now, [`Changed`], and it is left as it is. None: written over all the
     /// same. One that does not read, broken by hand, never is; one that is
-    /// gone is made again.
-    fn save(&self, path: &Path, known: Option<&Self>) -> Result<()> {
-        let document = self.checked()?;
-        let Some(old) = read(path)? else { return write(path, &document.to_string()) };
-        let there = Self::read(path).context("not saved: the file there does not read, it is left as it is")?;
-        if known.is_some_and(|k| !k.same(&there)) {
-            return Err(Changed.into());
-        }
-        write(path, &over(document, &old))
+    /// gone is made again. Returns what the file now holds, the next `known`.
+    fn save(&self, path: &Path, known: Option<&Self>) -> Result<Self> {
+        let (document, place) = (self.checked()?, path.display().to_string());
+        // Read once: what is compared is what is written over.
+        let text = match read(path)? {
+            None => document.to_string(),
+            Some(old) => {
+                let there = Self::parsed(&old, &place).context("not saved: the file there does not read, it is left as it is")?;
+                if known.is_some_and(|k| !k.same(&there)) {
+                    return Err(Changed.into());
+                }
+                over(document, &old)
+            }
+        };
+        // Never a file that would not be read again.
+        let written = Self::parsed(&text, &place).context("not saved: it would not read again")?;
+        write(path, &text)?;
+        Ok(written)
     }
 }
 
@@ -162,11 +174,13 @@ mod tests {
             let path = d.join(name);
             check(name, &path, text, &|known| {
                 let there = T::read(&path);
-                match known {
+                let saved = match known {
                     Known::Default => T::default().save(&path, Some(&T::default())),
                     Known::There => T::default().save(&path, Some(&there?)),
                     Known::Any => T::default().save(&path, None),
-                }
+                };
+                // What it says it holds, it does.
+                saved.map(|s| assert!(s.same(&T::read(&path).unwrap()), "{name}"))
             });
         }
         let d = crate::testutil::tmp_dir("config-files");

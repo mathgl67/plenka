@@ -186,6 +186,10 @@ impl UserFile for Borders {
         Borders::load(path)
     }
 
+    fn parsed(text: &str, place: &str) -> Result<Self> {
+        Borders::parse(text, place)
+    }
+
     fn checked(&self) -> Result<toml_edit::DocumentMut> {
         self.list.iter().try_for_each(Named::check)?;
         Ok(self.document())

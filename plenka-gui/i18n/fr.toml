@@ -1231,3 +1231,4 @@
 "What was changed here is not saved. Read the file again, and it is to be done again; replace the file, and what was changed in it is lost." = "Ce que vous avez changé ici n'est pas enregistré. Si vous relisez le fichier, ce sera à refaire ; si vous le remplacez, ce qui y a été modifié est perdu."
 "Read the file again" = "Relire le fichier"
 "Replace the file" = "Remplacer le fichier"
+"does not read, not taken (see the report): {}" = "illisible, pas repris (voir le rapport) : {}"

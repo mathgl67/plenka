@@ -128,7 +128,8 @@ repository's `CLAUDE.md`.
   `by_hand.rs` (the user's files, `File`, changed outside plenka: every one is
   saved by `App::store`; `come_back`, those changed read again when the window has
   the focus again and nothing waits to be saved; `by_hand_window`, the question
-  when both sides changed; `catch_up`, before one more is added),
+  when both sides changed, once no text is typed nor slider dragged (`asking`): the
+  keys that follow would answer it; `catch_up`, before one more is added),
   `library.rs` (what the recipes', signatures' and borders' windows
   share: `Window<T: Thing>` (open, shown, the name typed, the one removed;
   `list`, `drawn`, `put_back`, `afresh`), `Frame`, a modal of a fixed size, `card`, `columns`, `typed`: a name

@@ -111,6 +111,10 @@ impl UserFile for CurvePresets {
         CurvePresets::load(path)
     }
 
+    fn parsed(text: &str, place: &str) -> Result<Self> {
+        CurvePresets::parse(text, place)
+    }
+
     fn checked(&self) -> Result<toml_edit::DocumentMut> {
         Ok(self.doc.clone())
     }

@@ -185,6 +185,10 @@ impl UserFile for Presets {
         Presets::load(path)
     }
 
+    fn parsed(text: &str, place: &str) -> Result<Self> {
+        Presets::parse(text, place)
+    }
+
     fn checked(&self) -> Result<toml_edit::DocumentMut> {
         self.list.iter().try_for_each(Preset::check)?;
         self.document()

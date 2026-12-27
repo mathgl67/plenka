@@ -191,6 +191,8 @@
   or curves while the interface is open was lost at the next change made there:
   they are read again when its window is come back to, and it asks before
   replacing one changed on both sides.
+- In the windows of recipes, signatures, borders and presets, a field typed in
+  lost the keyboard when what was typed did not do.
 - A curve of one's own no longer widens the narrowest side panel in French.
 - A scan that failed after its first frame looked complete: its error was only
   on the Scan screen. It is shown wherever you are.

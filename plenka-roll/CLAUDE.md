@@ -54,7 +54,8 @@ a library (the GUI is to use it too).
   kept, a table renamed followed). `UserFile`: recipes, signatures, borders,
   curves and presets; its `save` alone writes them: never over one that does not
   read, nor (`Changed`) over one that says something else than `known`, what it
-  held when last read or written; none: replaced all the same.
+  held when last read or written; none: replaced all the same. It returns the next
+  `known`, and never writes what would not read again.
 - **`recipes.rs`:** the export recipes (`Recipe`: folder, format, size,
   quality, bits, color space, own names, `ratio`: the output file only, never
   what a roll chooses; `signature`: 0.4.0's recipes, theirs until the roll
