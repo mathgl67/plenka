@@ -303,6 +303,17 @@ pub type Moves = BTreeMap<u32, u32>;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ranges(Vec<(u32, u32)>);
 
+impl Ranges {
+    /// These numbers alone.
+    pub fn these(numbers: impl IntoIterator<Item = u32>) -> Ranges {
+        Ranges(numbers.into_iter().map(|n| (n, n)).collect())
+    }
+
+    pub fn contains(&self, n: u32) -> bool {
+        self.0.iter().any(|(a, b)| (*a..=*b).contains(&n))
+    }
+}
+
 /// `--frames`: `1-6,9`.
 pub fn parse_frames(s: &str) -> std::result::Result<Ranges, String> {
     let number = |t: &str| t.trim().parse::<u32>().ok().filter(|&n| n > 0);
@@ -438,7 +449,7 @@ impl Journal {
 }
 
 /// Write `name`, a file of plenka's own in the roll's folder.
-fn write_inside(dir: &Path, name: &str, text: &str) -> Result<()> {
+pub(crate) fn write_inside(dir: &Path, name: &str, text: &str) -> Result<()> {
     let path = dir.join(name);
     files::inside(dir, &path)?;
     if let Some(d) = path.parent() {
@@ -449,7 +460,7 @@ fn write_inside(dir: &Path, name: &str, text: &str) -> Result<()> {
 
 /// The frame number of a scan's file name, or of its infrared pass's; none
 /// for a path.
-fn of_a_scan(name: &str) -> Option<u32> {
+pub(crate) fn of_a_scan(name: &str) -> Option<u32> {
     if name.contains(['/', '\\', ':']) {
         return None;
     }
@@ -458,7 +469,7 @@ fn of_a_scan(name: &str) -> Option<u32> {
 }
 
 /// The name of file `name` (a scan, an infrared pass) as frame `n`'s.
-fn new_name(name: &str, n: u32) -> Option<String> {
+pub(crate) fn new_name(name: &str, n: u32) -> Option<String> {
     let (stem, end) = ["-ir.tiff", ".tiff", ".tif"].iter().find_map(|end| Some((name.strip_suffix(end)?, end)))?;
     let head = stem.trim_end_matches(|c: char| c.is_ascii_digit());
     Some(format!("{head}{n:02}{end}"))

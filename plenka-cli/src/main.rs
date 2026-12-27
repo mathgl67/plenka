@@ -114,6 +114,27 @@ enum Command {
     /// positives already exported keep their names. Close the roll in
     /// plenka-gui first: it would save the settings it knows over these.
     Renumber(plenka_roll::renumber::RenumberArgs),
+    /// Protect a roll's raw scans from a disk's decay
+    ///
+    /// Protect a roll's raw scans from a disk's decay: parity is written
+    /// beside them (scans.par2, scans.vol*.par2), from which damaged parts can
+    /// be made again, by any PAR2 program. Run it again after scanning more
+    /// frames or renumbering them: the scans are checked first. It does not
+    /// replace a backup.
+    Protect(plenka_roll::parity::ProtectArgs),
+    /// Check a roll's raw scans against their parity
+    ///
+    /// Check a roll's raw scans, infrared passes too, against the parity
+    /// `plenka protect` wrote. No scan is changed (the date all was found
+    /// intact is kept in .plenka); the exit status says whether it is.
+    Verify(plenka_roll::parity::VerifyArgs),
+    /// Repair a roll's raw scans with their parity
+    ///
+    /// Make again a roll's raw scans that are damaged or missing, from the
+    /// parity `plenka protect` wrote. The damaged ones are kept
+    /// (01.tiff.damaged). All or nothing: when too much is lost, nothing is
+    /// changed.
+    Repair(plenka_roll::parity::RepairArgs),
     /// Remove dust specks from a positive gray TIFF (bright specks)
     Dust {
         /// The positive, a gray TIFF
@@ -352,6 +373,9 @@ fn run() -> Result<()> {
             convert::convert_files(convert::ConvertFiles { inputs, output, no_ice, film }, &convert, &given, &Library::load()?, r)
         }
         Command::Renumber(a) => plenka_roll::renumber::run(&a, r),
+        Command::Protect(a) => plenka_roll::parity::protect(&a, r),
+        Command::Verify(a) => plenka_roll::parity::verify(&a, r),
+        Command::Repair(a) => plenka_roll::parity::repair(&a, r),
         Command::Dust { input, output, mask, dust } => {
             apart(&[Some(&input), Some(&output), mask.as_ref()])?;
             let img = tiff::read(&input).with_context(|| format!("read {}", input.display()))?;

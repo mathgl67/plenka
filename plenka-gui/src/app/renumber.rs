@@ -240,7 +240,7 @@ impl App {
     pub(super) fn renumber(&mut self, ctx: &egui::Context, how: &Renumbering) -> bool {
         let Some(dir) = self.dir.clone() else { return false };
         if self.files_busy() {
-            self.say(tr!("not while frames are measured, exported or scanned").into());
+            self.say(tr!("not while frames are measured, exported, scanned or protected").into());
             return false;
         }
         // On what the files say.
@@ -271,6 +271,7 @@ impl App {
         self.info = Info::new(info);
         self.panel.texts.clear();
         self.follow_numbers(&dir, how);
+        self.look_at_protection();
         self.log.push(format!("renumbered: {}", how.changes().iter().map(|(a, b)| format!("{a} -> {b}")).collect::<Vec<_>>().join(", ")));
         true
     }

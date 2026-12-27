@@ -24,6 +24,7 @@
 - [Exporter les positifs](exporting.md)
 - [Faire une planche contact](contact-sheet.md)
 - [Annuler, et revenir à une version précédente](history.md)
+- [Protéger les scans bruts](protecting.md)
 
 # Comprendre
 

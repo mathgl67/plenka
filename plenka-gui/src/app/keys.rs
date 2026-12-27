@@ -68,7 +68,7 @@ impl App {
         if std::mem::replace(&mut self.had_focus, focused) && !focused && !self.popup_open && !question {
             ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
         }
-        let window = self.reciping.window.open || self.signing.window.open || self.bordering.open || self.presetting.window.open || self.presetting.draft.is_some() || self.report || self.new_roll.is_some() || self.renumbering.is_some();
+        let window = self.reciping.window.open || self.signing.window.open || self.bordering.open || self.presetting.window.open || self.presetting.draft.is_some() || self.report || self.new_roll.is_some() || self.renumbering.is_some() || self.protection.open;
         self.front = self.popup_open || question || window;
         if question && !self.popup_open {
             // Enter and Space press its button, the arrows and Tab choose it.
@@ -84,7 +84,7 @@ impl App {
             if self.new_roll.take().is_some() || self.renumbering.take().is_some() || self.presetting.draft.take().is_some() {
                 return;
             }
-            for open in [&mut self.signing.window.open, &mut self.bordering.open, &mut self.presetting.window.open, &mut self.reciping.window.open, &mut self.report, &mut self.perf.open] {
+            for open in [&mut self.signing.window.open, &mut self.bordering.open, &mut self.presetting.window.open, &mut self.reciping.window.open, &mut self.protection.open, &mut self.report, &mut self.perf.open] {
                 if std::mem::take(open) {
                     break;
                 }
@@ -100,7 +100,7 @@ impl App {
 
     /// Whether a question is asked: every one goes here.
     fn asked(&self) -> bool {
-        !self.delete.is_empty() || self.others.is_some() || self.by_hand.asking || self.leaving.is_some() || matches!(self.quit, Quit::Asked | Quit::Stopping)
+        !self.delete.is_empty() || self.others.is_some() || self.protection.accepting || self.by_hand.asking || self.leaving.is_some() || matches!(self.quit, Quit::Asked | Quit::Stopping)
     }
 
     /// What is on the screen, for the keys (`keymap::place`).
@@ -319,7 +319,7 @@ impl App {
         let all = self.selection();
         if self.pressed(ctx, Act::DeleteFrames) && !all.is_empty() {
             if self.files_busy() {
-                self.say(tr!("not while frames are measured, exported or scanned").into());
+                self.say(tr!("not while frames are measured, exported, scanned or protected").into());
             } else {
                 self.delete = all.clone();
             }

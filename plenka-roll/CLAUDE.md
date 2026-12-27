@@ -177,6 +177,27 @@ a library (the GUI is to use it too).
   before listing a roll's scans to work on them. Each one done is in
   `.plenka/renumbered.toml`, for `history.rs`. A new key of `plenka.toml` that names
   frames by number or by place is to be translated in `Renumbering::text`.
+- **`parity.rs`, `parity/`:** the raw scans protected (`plenka protect`, `verify`,
+  `repair`):
+  PAR2 2.0 written from its specification (par2cmdline is GPL-2.0: never port it).
+  `gf.rs`, the field (`add_products`: nearly all the time; no `unsafe`, its table kept in
+  the second cache); `packet.rs`, the packets written, and found in damaged files
+  (sizes checked); `create.rs`, `Plan` (about 2000 blocks a roll) and the blocks
+  computed; `verify.rs`, `Check`: files known by what they hold, a sector that cannot
+  be read costing its block (`Source`, `Open`: a failing disk in the tests).
+  `repair.rs`: the lost blocks solved for, each file written whole as `NN.tiff.repaired`
+  and checked, then the damaged one put aside (`.damaged`) and the new one in its
+  place (`take_repaired` ends one cut short); `NamesNow`: a missing file's name after
+  renumberings.
+  `verify_roll`, `protect_roll`, `repair_roll` give an `Outcome` (the GUI's), which the
+  command line's functions make an error of; `standing`: a glance, the
+  index and the beginning of each scan (one scanned again often has the same size).
+  `Amount::Usual`, the default: 10%, one frame at least. `last_intact`: the last time all
+  was well (`.plenka/intact.toml`), not of a check that found damage.
+  `Event::Parity(Step)`, then its transfers (`Progress`, which also stops).
+  `protect` checks against the old parity first, and refuses to protect damage.
+  The tests compare with par2cmdline where installed (`PLENKA_PAR2=1`: it must be,
+  as in the CI), and with `parity/reference.par2`, which it made.
 - **`exif.rs`:** `Info`, what a positive says of itself: the XMP packet and
   `Exif` (`tags` in TIFF and DNG, a directory of their own, `Val::Ifd`;
   `segment`, APP1 in JPEG); a DNG's Model stays plenka's.

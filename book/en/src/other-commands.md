@@ -45,6 +45,12 @@ refused before anything moves. Cut short (a power cut), it is ended the next
 time the roll is opened, converted or renumbered. Not on a roll open in
 the interface, which would not follow: use **Renumber…** there.
 
+## protect, verify, repair: the raw scans kept whole
+
+`plenka protect roll/` writes parity beside a roll's raw scans, `plenka verify
+roll/` checks them against it, `plenka repair roll/` makes again those damaged:
+see [Protect the raw scans](protecting.md).
+
 ## frames: detection on a preview
 
 ```sh

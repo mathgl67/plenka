@@ -153,6 +153,9 @@ impl Default for Choices {
 pub struct ScanScreen {
     /// The roll open, where the scans go (`App::open` sets it).
     folder: Option<PathBuf>,
+    /// The roll's scans are being protected or repaired: none is added
+    /// meanwhile.
+    pub held: bool,
     pub film: Film,
     /// Film on the glass (area 2: 8x10 and other sheets), else in the
     /// holder.
@@ -213,6 +216,7 @@ impl ScanScreen {
         let c = Choices::default();
         ScanScreen {
             folder: None,
+            held: false,
             film: c.film,
             glass: c.glass,
             frame_size: c.frame_size,
@@ -552,7 +556,9 @@ impl ScanScreen {
     /// Why the frames cannot be scanned now, if they cannot.
     fn not_ready(&self) -> Option<&'static str> {
         self.shown.as_ref()?;
-        if self.stale() {
+        if self.held {
+            Some(tr!("The roll's scans are being protected or repaired"))
+        } else if self.stale() {
             Some(tr!("the film, its place or the format changed: preview again"))
         } else if self.areas.is_empty() {
             Some(tr!("no frames: draw them on the preview"))
@@ -959,7 +965,7 @@ fn about(px: f64) -> u32 {
 }
 
 /// A size on the disk.
-fn size(bytes: u64) -> String {
+pub(crate) fn size(bytes: u64) -> String {
     let mb = bytes as f64 / 1e6;
     if mb < 1000.0 { tr!("{} MB", format!("{:.0}", mb.max(1.0))) } else { tr!("{} GB", format!("{:.1}", mb / 1000.0)) }
 }

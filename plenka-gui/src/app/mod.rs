@@ -40,6 +40,7 @@ mod perf;
 pub(crate) mod preferences;
 mod quit;
 mod recipes;
+mod protection;
 mod renumber;
 mod ring;
 mod saving;
@@ -224,6 +225,8 @@ pub struct App {
     delete: Vec<usize>,
     /// How the frames are to be renumbered, asked.
     renumbering: Option<renumber::Asking>,
+    /// The raw scans' protection, and its window.
+    protection: protection::Protection,
     /// The frame the filmstrip last showed selected: it scrolls to a new one.
     strip_shown: Option<usize>,
     /// The rolls opened, the latest first.
@@ -348,6 +351,7 @@ impl App {
             report: false,
             delete: Vec::new(),
             renumbering: None,
+            protection: protection::Protection::new(kept.whole_frame),
             strip_shown: None,
             export: None,
             others: None,
@@ -453,6 +457,7 @@ impl App {
         self.work.deferred = false;
         self.panel.texts.clear();
         self.resolve();
+        self.other_protection();
         self.measure(ctx, Which::All);
     }
 
@@ -631,6 +636,7 @@ impl App {
                 ui.separator();
                 self.save_state(ui);
                 self.export_outcome(ui, false);
+                self.protection_mark(ui);
                 ui.add_space(look::GAP);
                 if self.working() && ui.button(tr!("Stop")).on_hover_text(tr!("Stop the measuring and the renders under way (Escape)")).clicked() {
                     self.stop_work();
@@ -694,6 +700,9 @@ impl App {
                 let recompute = ui.add_enabled(idle, egui::Button::new(tr!("Recompute"))).on_hover_text(tr!("Measure every frame again from the scans on disk (new ones included) and render the roll again"));
                 if recompute.clicked() {
                     self.recompute(ui.ctx());
+                    ui.close();
+                }
+                if self.protection_item(ui) {
                     ui.close();
                 }
             }
@@ -944,6 +953,8 @@ struct Remembered {
     /// the groups folded are kept by egui, with its windows.)
     thumb: Option<f32>,
     tab: Tab,
+    /// The scans protected with enough parity for a whole frame.
+    whole_frame: bool,
 }
 
 /// The side panel's width, narrowest and widest, points.
@@ -1003,7 +1014,7 @@ impl eframe::App for App {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         App::save(self);
         self.save_cover();
-        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), rolls_in: self.rolls_in.clone(), paces: self.scan.paces.clone(), known: self.known.clone(), scan: self.scan.choices(), lang: self.lang, theme: self.theme, hide_histogram: self.hide_histogram, hide_filmstrip: self.hide_filmstrip, perf_stats_off: self.perf_stats_off, gpu_off: self.gpu_off, backdrop: self.backdrop, overlay: self.view.crop.overlay, spiral: self.view.crop.spiral, size: Some(self.size), thumb: Some(self.thumb), tab: self.tab });
+        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), rolls_in: self.rolls_in.clone(), paces: self.scan.paces.clone(), known: self.known.clone(), scan: self.scan.choices(), lang: self.lang, theme: self.theme, hide_histogram: self.hide_histogram, hide_filmstrip: self.hide_filmstrip, perf_stats_off: self.perf_stats_off, gpu_off: self.gpu_off, backdrop: self.backdrop, overlay: self.view.crop.overlay, spiral: self.view.crop.spiral, size: Some(self.size), thumb: Some(self.thumb), tab: self.tab, whole_frame: self.protection.whole_frame });
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -1041,6 +1052,7 @@ impl eframe::App for App {
         self.perf_window(&ctx);
         self.delete_window(&ctx);
         self.renumber_window(&ctx);
+        self.protection_window(&ctx);
         self.others_window(&ctx);
         self.by_hand_window(&ctx);
         self.quit_window(&ctx);

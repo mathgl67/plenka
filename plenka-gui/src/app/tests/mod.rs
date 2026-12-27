@@ -9,6 +9,7 @@ mod export;
 mod frame_view;
 mod keys;
 mod presets;
+mod protection;
 mod retouch;
 mod renumber;
 mod roll;
