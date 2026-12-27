@@ -124,6 +124,15 @@ fn self_fit(small: &[f32], rw: usize, rh: usize, r: usize, eps: f32) -> (Vec<f32
     (box_mean(&a, rw, rh, r), box_mean(&b, rw, rh, r))
 }
 
+/// The level before local tone of a large area that comes out of it at `y`,
+/// both in stops over middle gray, at `strength` 0..1.
+pub fn before_local(y: f32, strength: f32) -> f32 {
+    let s = strength.clamp(0.0, 1.0);
+    let before = y / (1.0 - COMPRESSION * s);
+    // Past its limit, the area is moved by it alone.
+    if COMPRESSION * before.abs() <= MAX_STOPS { before } else { y + (MAX_STOPS * s).copysign(y) }
+}
+
 /// The gain for each pixel of a picture whose scene-linear luminance
 /// (exposure applied, white about 1) is `lum`, `w` x `h`: large areas move
 /// towards `key` by `strength` 0..1.
@@ -244,11 +253,20 @@ fn clarity_stops(lum: &[f32], w: usize, h: usize, key: f32, s: f32, stop: Stop) 
     Ok(ClarityMap { stops, at: Sampler::new(w, rw, rh, f) })
 }
 
+/// What `--contrast` takes: from the softest paper to the hardest, on the
+/// films whose densities span the least and the most ([`crate::print`]).
+pub const CONTRAST: std::ops::RangeInclusive<f32> = -1.5..=4.0;
+
+/// The slope of the tones, in log, that `contrast` gives.
+pub fn slope(contrast: f32) -> f32 {
+    1.0 + 0.5 * contrast.clamp(*CONTRAST.start(), *CONTRAST.end())
+}
+
 /// Global contrast and saturation (`--contrast`, `--saturation`,
 /// `--vibrance`) on scene-linear planes (1 or 3, exposure applied, white
 /// about 1):
-/// - contrast -1..1 scales the slope of the tones in log around `key`
-///   (middle grey stays): 1 + contrast / 2, so 0.5 to 1.5. It acts on the
+/// - contrast ([`CONTRAST`]) scales the slope of the tones in log around `key`
+///   (middle grey stays): 1 + contrast / 2, so 0.25 to 3. It acts on the
 ///   luminance, the same gain on every channel, so hues stay;
 /// - saturation -1..1 scales the colors' chroma (1: twice, -1: gray);
 /// - vibrance -1..1 does the same for muted colors only, fading out as a
@@ -259,12 +277,12 @@ fn clarity_stops(lum: &[f32], w: usize, h: usize, key: f32, s: f32, stop: Stop) 
 /// constant lightness and hue: in linear RGB a blue moved away from gray
 /// turns purple. The luminance is then put back exactly.
 pub fn contrast_saturation(planes: &mut [Vec<f32>], key: f32, contrast: f32, saturation: f32, vibrance: f32) {
-    let (contrast, saturation, vibrance) = (contrast.clamp(-1.0, 1.0), saturation.clamp(-1.0, 1.0), vibrance.clamp(-1.0, 1.0));
+    let (saturation, vibrance) = (saturation.clamp(-1.0, 1.0), vibrance.clamp(-1.0, 1.0));
     let color = planes.len() == 3 && (saturation != 0.0 || vibrance != 0.0);
     if planes.is_empty() || (contrast == 0.0 && !color) {
         return;
     }
-    let slope = 1.0 + 0.5 * contrast;
+    let slope = slope(contrast);
     let key = key.max(1e-4);
     let gain = |y: f32| if contrast != 0.0 && y > 1e-6 { (y / key).powf(slope - 1.0) } else { 1.0 };
     match planes {

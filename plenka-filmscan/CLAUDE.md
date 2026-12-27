@@ -128,6 +128,15 @@ repository's `CLAUDE.md`.
   share of the roll's votes (`PULL`). Scored on the sample rolls by the
   ignored `orientation_on_the_sample_rolls` (convert/tests.rs; frames cached
   in target/orient-cache): 47/52.
+- **`print`:** exposure and contrast in a darkroom's terms, for the interface
+  (none uses it yet): `Print` turns stops under the enlarger (`stop`: over the
+  film's gamma, and local tone's part given back) and grades (`GRADES`, ISO R by
+  `range`) into settings, and back. A grade moves the exposure too (`held`), to
+  keep the tone of density `LIGHT` where it was: the contrast turns around middle
+  gray. `tone::before_local` undoes local tone on a large area, its limit
+  included: change it with `local_gain`. On real rolls: the ignored
+  `grades_of_a_roll` (convert/tests.rs in `plenka-roll`; prints in
+  `target/print-check`).
 - **`tone`:** `--local`: gain map from a fast guided filter of log
   luminance (base towards grey, detail kept), then `--clarity`
   (`clarity_gain`: the same filter at 1/100 of the side, its detail

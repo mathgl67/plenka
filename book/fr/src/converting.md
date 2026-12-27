@@ -45,7 +45,7 @@ Les options ci-dessous sont aussi des réglages de l'interface et des clés de
 | Option | Défaut | |
 |---|---|---|
 | `--exposure auto\|<diaphs>` | auto | auto met la moyenne logarithmique à 18 % de gris, mais moins sur les scènes claires (intérieurs blancs, contre-jour) pour que leurs 5 % les plus clairs gardent du détail ; `0` met le blanc sur la plus haute lumière |
-| `--contrast -1..1` | 0 | contraste autour du gris moyen (pente des tons × 1 + contraste/2), sur la luminance pour que les teintes restent |
+| `--contrast -1.5..4` | 0 | contraste autour du gris moyen (pente des tons × 1 + contraste/2), sur la luminance pour que les teintes restent. Au-delà de 1, aussi dur que les papiers les plus durs ; le curseur de l'interface va de -1 à 1, sa case prend le reste |
 | `--curve x:y,…` | aucune | une courbe à points sur les niveaux de gris du positif (de 0 à 1, tels qu'affichés), sur la luminance pour que les teintes restent ; la courbe passe par les points en douceur, sans jamais les dépasser. `0.25:0.2,0.75:0.8` donne plus de contraste ; les extrémités sont `0:0` et `1:1` sauf si elles sont données (`0:0.05` relève les noirs, `1:0.95` baisse les blancs). Ou une classique par son nom : `linear`, `low-contrast`, `medium-contrast`, `strong-contrast`, `matte`, `brighter`, `darker`, `open-shadows`. Pas en DNG |
 | `--black-point auto\|<d>\|r,g,b` | auto | négatifs : la densité du film (au-dessus du support) rendue noire : une valeur en N&B, r,g,b en couleur (les ombres rendues neutres). auto : mesurée sur le rouleau (`--black-clip`) |
 | `--white-point auto\|<d>\|r,g,b` | auto | de même pour le blanc (les hautes lumières rendues neutres). Un point blanc réglé est blanc : l'exposition automatique vaut alors 0 |

@@ -658,11 +658,14 @@ fn a_fine_drag_and_a_value_out_of_the_rail() {
     assert!(fine > 0.02 && fine < 0.2, "{coarse} then {fine} more");
     drag(&mut h, from, 30.0, egui::Modifiers::NONE);
     assert!((contrast(&h) - coarse).abs() < 0.03, "{} {coarse}", contrast(&h));
-    // The exposure: 7 stops, past its rail's end, are kept.
+    // The exposure: 7 stops, past its rail's end, are kept; the contrast of
+    // the hardest papers too.
+    h.state_mut().set(None, "contrast", Some(toml::Value::Float(3.0)));
     h.state_mut().set(None, "exposure", Some(toml::Value::Float(7.0)));
     h.state_mut().changed(None);
     h.run_steps(4);
     assert_eq!(h.state().settings.roll["exposure"].as_float(), Some(7.0));
+    assert_eq!(contrast(&h), 3.0);
     h.state_mut().step_setting(None, "exposure", 5.0);
     assert_eq!(h.state().settings.roll["exposure"].as_float(), Some(7.5));
     settle(&mut h);

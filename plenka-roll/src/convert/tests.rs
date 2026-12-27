@@ -2365,6 +2365,60 @@ fn preview_speed() {
     }
 }
 
+/// Frames of a B&W roll on the papers' grades, their light tone held
+/// (`plenka_filmscan::print`), without local tone and with it: how the light
+/// tone holds on real pictures, and the prints, in `target/print-check`, as
+/// PGM. The scans in `PLENKA_PRINT_SCANS`, separated by colons (analysed as a
+/// roll); flags in `PLENKA_PRINT_FLAGS`:
+/// `cargo test --release -p plenka-roll grades_of_a_roll -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn grades_of_a_roll() {
+    use plenka_filmscan::print::{Print, Settings, GRADES, LIGHT};
+    use rayon::prelude::*;
+    let Ok(scans) = std::env::var("PLENKA_PRINT_SCANS") else { return };
+    let frames: Vec<RollFrame> = scans.split(':').map(|s| RollFrame { input: s.into(), ir: None, outputs: Vec::new(), mask: None, args: None }).collect();
+    let flags = std::env::var("PLENKA_PRINT_FLAGS").unwrap_or_default();
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/print-check");
+    std::fs::create_dir_all(&dir).unwrap();
+    let a = args(&flags.split_whitespace().collect::<Vec<_>>());
+    let (measured, proxies): (Vec<_>, Vec<_>) = frames.iter().map(|f| measure_with_proxy(f, &a, 800, None, &Stderr).unwrap()).unzip();
+    let roll = analyse_roll(&frames, &measured, &a, &Stderr).unwrap();
+    let density = |v: f32| -(if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }).max(1e-4).log10();
+    for local in [0.0f32, 0.5] {
+        for (i, f) in frames.iter().enumerate() {
+            let an = roll.of_frame(i);
+            let base = Settings { exposure: an.exposure, contrast: 0.0 };
+            let print = Print::new(an, &bw_params(&a).tone, local, base).expect("a negative");
+            let make = |s: Settings| {
+                let a = ConvertArgs { local, contrast: s.contrast, exposure: crate::settings::ExposureArg(Some(s.exposure)), ..a.clone() };
+                let f = RollFrame { args: Some(a.clone()), ..f.clone() };
+                let an = frame_analysis(an, &f);
+                let out = render(proxies[i].frame(proxies[i].picture(&a, &roll, &measured[i])), &Rendering { an: &an, rotation: roll.rotations[i], need: Need::DISPLAY, a: &a, number: 1 }, &Stderr).unwrap();
+                (out.width, out.height, out.planes.unwrap().swap_remove(0))
+            };
+            let (_, _, was) = make(base);
+            let light: Vec<usize> = (0..was.len()).filter(|&k| (density(was[k]) - LIGHT).abs() < 0.02).collect();
+            let name = f.input.file_stem().unwrap().to_string_lossy().into_owned();
+            let rows: Vec<String> = GRADES
+                .par_iter()
+                .enumerate()
+                .map(|(k, (grade, r))| {
+                    let s = print.settings(0.0, print.contrast(*r));
+                    let (w, h, plane) = make(s);
+                    let bytes: Vec<u8> = plane.iter().map(|v| (v * 255.0).round() as u8).collect();
+                    std::fs::write(dir.join(format!("{name}-local{local}-{k:02}.pgm")), [format!("P5 {w} {h} 255\n").into_bytes(), bytes].concat()).unwrap();
+                    let mut d: Vec<f32> = light.iter().map(|&k| density(plane[k])).collect();
+                    d.sort_by(f32::total_cmp);
+                    let held = d.get(d.len() / 2).copied().unwrap_or(f32::NAN);
+                    format!("  {grade:>2}: exposure {:+.2}, contrast {:+.2}, light tone {held:.3}", s.exposure, s.contrast)
+                })
+                .collect();
+            eprintln!("{name}, local {local}: automatic R{:.0}, {} pixels of the light tone\n{}", print.range(0.0), light.len(), rows.join("\n"));
+        }
+    }
+}
+
 /// `--dust` on color frames scanned with their infrared pass, which tells
 /// the real dust: the share of the specks removed that it confirms, and of
 /// the visible defects (up to the largest speck's size) found. Pictures of

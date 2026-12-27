@@ -13,6 +13,7 @@ use super::settings_panel::EXPOSURE;
 use super::App;
 use crate::work::{self, Item};
 use eframe::egui;
+use plenka_filmscan::tone::CONTRAST;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -153,7 +154,7 @@ impl App {
             Mode::Tone => {
                 let (e, c) = self.tone_base(i);
                 let to = |v: f32, lo: f32, hi: f32| super::round(v.clamp(lo, hi)) as f32;
-                TONES.iter().map(|(name, de, dc)| (*name, Change::Tone { exposure: to(e + de * step, *EXPOSURE.start(), *EXPOSURE.end()), contrast: to(c + dc * step, -1.0, 1.0) })).collect()
+                TONES.iter().map(|(name, de, dc)| (*name, Change::Tone { exposure: to(e + de * step, *EXPOSURE.start(), *EXPOSURE.end()), contrast: to(c + dc * step, *CONTRAST.start(), *CONTRAST.end()) })).collect()
             }
         }
     }

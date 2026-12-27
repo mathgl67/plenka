@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Tone
+
+- `--contrast` goes from -1.5 to 4 (it was -1 to 1), as soft and as hard as the
+  papers of a darkroom; what was allowed renders the same. The slider still goes
+  from -1 to 1, its box takes the rest. plenka 0.4 refuses a `plenka.toml` with a
+  contrast past 1.
+
 ### Raw scans protected
 
 - **Protect the scans…**, in the roll's menu: a window that protects, checks and
