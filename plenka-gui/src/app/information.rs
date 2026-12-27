@@ -7,7 +7,50 @@
 use crate::i18n::{t, tr};
 use super::{known, App};
 use eframe::egui;
-use plenka_roll::roll::{Lang, RollFile};
+use crate::widgets;
+use plenka_roll::roll::RollFile;
+
+/// The groups of the roll's fields. A frame's few are in one.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Part {
+    /// What names the roll, over the groups.
+    Title,
+    Shooting,
+    Film,
+    Development,
+    Notes,
+}
+
+impl Part {
+    const GROUPS: [Part; 4] = [Part::Shooting, Part::Film, Part::Development, Part::Notes];
+
+    fn name(self) -> &'static str {
+        match self {
+            Part::Title => "",
+            Part::Shooting => "Shooting",
+            Part::Film => "Film",
+            Part::Development => "Development",
+            Part::Notes => "Notes",
+        }
+    }
+
+    /// Where the field `key` goes.
+    fn of(key: &str) -> Part {
+        match key {
+            "location" | "shot" | "author" | "camera" | "lenses" | "lens" | "filters" | "aperture" | "speed" => Part::Shooting,
+            "film" | "format" | "ei" => Part::Film,
+            "developer" | "dilution" | "time" | "temperature" | "agitation" | "developed" | "lab" => Part::Development,
+            "note" => Part::Notes,
+            _ => Part::Title,
+        }
+    }
+}
+
+/// The groups' names, for the translation.
+#[cfg(test)]
+pub(super) fn texts() -> Vec<&'static str> {
+    Part::GROUPS.map(Part::name).to_vec()
+}
 
 /// What is known about the roll (`roll.toml`), as edited.
 pub(super) struct Info {
@@ -44,18 +87,26 @@ impl App {
     pub(super) fn information_panel(&mut self, ui: &mut egui::Ui) {
         ui.label(egui::RichText::new(tr!("Printed on the contact sheet, and written in each positive (XMP, EXIF).")).weak());
         ui.horizontal(|ui| {
-            let combo_label = ui.label(tr!("Contact sheet labels"));
-            let mut lang = self.info.file.lang();
-            egui::ComboBox::from_id_salt("lang").selected_text(if lang == Lang::Fr { "Français" } else { "English" }).show_ui(ui, |ui| {
-                ui.selectable_value(&mut lang, Lang::En, "English");
-                ui.selectable_value(&mut lang, Lang::Fr, "Français");
-            }).response.labelled_by(combo_label.id);
-            if lang != self.info.file.lang() {
-                self.info.file.set_lang(lang);
-            }
+            ui.heading(tr!("Roll"));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| self.as_the_last_roll(ui));
         });
-        ui.heading(tr!("Roll"));
-        self.info_fields(ui, None, &[]);
+        self.info_fields(ui, None, &[], Some(Part::Title));
+        for part in Part::GROUPS {
+            // Those filled in later, or never: folded until asked.
+            let open = matches!(part, Part::Shooting | Part::Film);
+            let id = egui::Id::unique(("information", part.name()));
+            let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open);
+            let width = ui.available_width();
+            widgets::section_header(ui, t(part.name()), width, &mut state, None);
+            if !state.is_open() {
+                // Folded, it still says what it has.
+                let has: Vec<String> = RollFile::fields(None).filter(|f| Part::of(f.key) == part).map(|f| self.info.file.text(None, f.key)).filter(|v| !v.is_empty()).collect();
+                if !has.is_empty() {
+                    ui.add(egui::Label::new(egui::RichText::new(has.join(", ").replace('\n', " ")).weak()).truncate());
+                }
+            }
+            state.show_body_unindented(ui, |ui| self.info_fields(ui, None, &[], Some(part)));
+        }
         ui.separator();
         match self.selected.and_then(|i| self.frames.get(i)) {
             Some(f) => {
@@ -68,7 +119,7 @@ impl App {
                     ui.heading(tr!("Frames {}", self.numbers_of(&all)));
                     ui.weak(tr!("What you type is written for each of them."));
                 }
-                self.info_fields(ui, Some(n), &others);
+                self.info_fields(ui, Some(n), &others, None);
             }
             None => {
                 ui.label(tr!("Select a frame for what is known about it."));
@@ -78,13 +129,31 @@ impl App {
             super::notice::error(ui, format!("{e:#}"));
         }
     }
+    /// A button for the camera and the film of the roll opened before this one,
+    /// where this one says none.
+    fn as_the_last_roll(&mut self, ui: &mut egui::Ui) {
+        let Some(dir) = &self.dir else { return };
+        let mut fill = self.known.last(&super::canonical(dir));
+        fill.retain(|(key, _)| self.info.file.text(None, key).is_empty());
+        if fill.is_empty() {
+            return;
+        }
+        let what: Vec<&str> = fill.iter().map(|(_, v)| v.as_str()).collect();
+        if ui.button(tr!("As the last roll")).on_hover_text(tr!("The camera and the film left empty: {}", what.join(", "))).clicked() {
+            for (key, v) in &fill {
+                self.info.file.set(None, key, v);
+            }
+            self.info.typing = None;
+        }
+    }
+
     /// The information fields of the roll, or of frame `n` (the roll's
     /// value shown faintly where the frame sets none); what is typed is
     /// also for the frames `others`, a field that differs among them shown
-    /// empty.
-    fn info_fields(&mut self, ui: &mut egui::Ui, frame: Option<u32>, others: &[u32]) {
-        egui::Grid::new(("info", frame)).num_columns(2).min_col_width(84.0).show(ui, |ui| {
-            for (i, field) in RollFile::fields(frame).enumerate() {
+    /// empty. Only those of `part`, if given.
+    fn info_fields(&mut self, ui: &mut egui::Ui, frame: Option<u32>, others: &[u32], part: Option<Part>) {
+        egui::Grid::new(("info", frame, part.map(Part::name))).num_columns(2).min_col_width(84.0).show(ui, |ui| {
+            for field in RollFile::fields(frame).filter(|f| part.is_none_or(|p| Part::of(f.key) == p)) {
                 let label = ui.label(t(field.title()));
                 let own = self.info.file.text(frame, field.key);
                 let differ = others.iter().any(|&m| self.info.file.text(Some(m), field.key) != own);
@@ -130,7 +199,7 @@ impl App {
                     }
                 }
                 let r = ui.add(edit.desired_width(190.0).hint_text(if inherited.is_empty() || differ { hint } else { &inherited })).labelled_by(label.id);
-                if frame.is_none() && i == 0 && std::mem::take(&mut self.focus_info) {
+                if frame.is_none() && field.key == "number" && std::mem::take(&mut self.focus_info) {
                     r.request_focus();
                 }
                 if r.gained_focus() && known::kind(field.key).is_some() {
@@ -179,5 +248,18 @@ impl App {
                 ui.end_row();
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A field added to `roll.toml` gets its group here.
+    #[test]
+    fn every_field_has_its_group() {
+        let title: Vec<&str> = RollFile::fields(None).map(|f| f.key).filter(|k| Part::of(k) == Part::Title).collect();
+        assert_eq!(title, ["number", "description"]);
+        assert!(RollFile::fields(Some(1)).all(|f| Part::of(f.key) != Part::Title));
     }
 }

@@ -11,7 +11,8 @@ ranger avec les négatifs.
 1. Remplissez l'onglet **Informations** (<kbd>Ctrl</kbd>+<kbd>2</kbd>) :
    numéro, film, appareil, développement… C'est imprimé en haut de la
    planche, et la note d'une vue sous la vue.
-2. Dans l'onglet **Export**, cochez **Faire une planche contact**.
+2. Dans l'onglet **Export**, cochez **Faire une planche contact**. **Libellés**,
+   dessous, est la langue imprimée sur la planche, pas celle de l'interface.
 3. Exportez. La planche est écrite à la racine du dossier du rouleau.
 
 ## En ligne de commande

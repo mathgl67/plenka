@@ -11,12 +11,20 @@ use crate::keymap::{self, Act};
 use crate::rects::{canvas, zoom_label, Editor, Placed, Zoom};
 use crate::work::{self, HolderPreview, Msg, Opener, ToApp};
 use eframe::egui;
+use plenka_filmscan::frames::Fit;
 use plenka_roll::settings::ScanFramesArgs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Instant;
 
 use plenka_roll::settings::AreaMm;
+
+/// Why a frame found is to be looked at before the scan.
+const DOUBTS: [&str; 3] = ["smaller than the others, cut at the edge?", "no picture seen there", "cut from a longer run, its edges are a guess"];
+/// A frame under this share of the usual one's area is short. The last of a
+/// strip, at the end of the holder's window, is 91 % of it on the sample rolls.
+const SHORT: f64 = 0.88;
 
 /// The smallest frame, mm.
 const MIN_MM: f64 = 5.0;
@@ -61,7 +69,8 @@ impl Film {
 
 /// What is under way.
 enum Job {
-    Preview,
+    /// Since when; percent sent, once the scanner sends.
+    Preview { since: Instant, percent: Option<f64> },
     /// The holder is being given back.
     Eject,
     /// `at`: the frame being scanned; `written`: the frames whose files
@@ -76,6 +85,30 @@ struct Shown {
     size_mm: (f64, f64),
     /// The film, the place and the format it was detected for.
     key: Key,
+}
+
+/// What the scans took, for the time the next ones will: by scanner and
+/// settings (`ScanScreen::pace_of`), seconds per mm the carriage goes, the
+/// latest first.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Paces(Vec<(String, f64)>);
+
+impl Paces {
+    /// How many are kept.
+    const KEPT: usize = 50;
+
+    fn learn(&mut self, of: String, pace: f64) {
+        if pace.is_finite() && pace > 0.0 {
+            self.0.retain(|p| p.0 != of);
+            self.0.insert(0, (of, pace));
+            self.0.truncate(Self::KEPT);
+        }
+    }
+
+    fn get(&self, of: &str) -> Option<f64> {
+        self.0.iter().find(|p| p.0 == of).map(|p| p.1).filter(|p| p.is_finite() && *p > 0.0)
+    }
 }
 
 /// The film, on the glass, the frame format.
@@ -141,6 +174,16 @@ pub struct ScanScreen {
     pub selected: Option<usize>,
     shown: Option<Shown>,
     black: Option<[f32; 3]>,
+    /// How detection found the frames, by their place: one moved since has
+    /// been looked at.
+    fits: Vec<(AreaMm, Fit)>,
+    /// The scanner of the last preview.
+    scanner: Option<String>,
+    pub paces: Paces,
+    /// When the batch under way began its first frame.
+    began: Option<Instant>,
+    /// What the scan makes, in words, and what for (`takes`).
+    made: Option<(Choices, Vec<AreaMm>, i18n::Lang, String)>,
     /// The batch under way: `<folder>/<name>`, and its first frame's
     /// number (its own, should another roll be opened meanwhile).
     running: Option<(String, u32)>,
@@ -162,7 +205,7 @@ pub struct ScanScreen {
 /// The texts of the scanner's requests, for the translation.
 #[cfg(test)]
 pub(crate) fn texts() -> Vec<&'static str> {
-    [&plenka_roll::plustek::ASKS[..], &plenka_roll::plustek::EJECTED].concat()
+    [&plenka_roll::plustek::ASKS[..], &plenka_roll::plustek::EJECTED, &DOUBTS].concat()
 }
 
 impl ScanScreen {
@@ -184,6 +227,11 @@ impl ScanScreen {
             selected: None,
             shown: None,
             black: None,
+            fits: Vec::new(),
+            scanner: None,
+            paces: Paces::default(),
+            began: None,
+            made: None,
             running: None,
             editor: Editor::new(true, MIN_MM),
             #[cfg(test)]
@@ -316,8 +364,10 @@ impl ScanScreen {
             Msg::HolderPreview(r) => {
                 self.job = None;
                 match r {
-                    Ok(HolderPreview { image, dpi, areas, black, ejects }) => {
-                        self.ejects = ejects;
+                    Ok(p) => {
+                        let HolderPreview { image, dpi, areas, black, ejects, fits, scanner } = *p;
+                        (self.ejects, self.scanner) = (ejects, scanner);
+                        self.fits = areas.iter().copied().zip(fits).collect();
                         let [w, h] = image.resolution();
                         let size_mm = (w as f64 / dpi * 25.4, h as f64 / dpi * 25.4);
                         let texture = ctx.load_texture("holder-preview", image, egui::TextureOptions::LINEAR);
@@ -334,12 +384,16 @@ impl ScanScreen {
                     _ => 0,
                 };
                 self.job = Some(Job::Frames { at: index, count, percent: 0.0, written });
-            }
-            Msg::Transfer(p) => {
-                if let Some(Job::Frames { percent, .. }) = &mut self.job {
-                    *percent = p;
+                match index {
+                    0 => self.began = Some(Instant::now()),
+                    _ => self.learn_pace(index),
                 }
             }
+            Msg::Transfer(p) => match &mut self.job {
+                Some(Job::Frames { percent, .. }) => *percent = p,
+                Some(Job::Preview { percent, .. }) => *percent = Some(p),
+                _ => {}
+            },
             Msg::FrameScanned(path) => {
                 let first = match &mut self.job {
                     Some(Job::Frames { written, .. }) => {
@@ -360,6 +414,7 @@ impl ScanScreen {
                 };
                 match r {
                     Ok(()) => {
+                        self.learn_pace(self.areas.len());
                         self.status = Some(Ok(if self.areas.len() == 1 { tr!("1 frame scanned").to_string() } else { tr!("{} frames scanned", self.areas.len()) }));
                         // The next batch goes on after these.
                         (self.shown, self.areas) = (None, Vec::new());
@@ -389,7 +444,7 @@ impl ScanScreen {
     /// missing).
     pub fn preview(&mut self, tx: &std::sync::mpsc::Sender<Msg>, ctx: &egui::Context) {
         let Some(folder) = self.folder.clone() else {
-            self.status = Some(Err(tr!("Open or create a roll first: its folder receives the scans.").into()));
+            self.status = Some(Err(tr!("Create or open a roll first: its folder receives the scans.").into()));
             return;
         };
         let result = (|| {
@@ -401,7 +456,7 @@ impl ScanScreen {
         match result {
             Ok((prefix, first, a)) => {
                 let batch = if first > 1 { format!("-{first:02}") } else { String::new() };
-                self.job = Some(Job::Preview);
+                self.job = Some(Job::Preview { since: Instant::now(), percent: None });
                 self.status = None;
                 let to = self.job_report(tx, ctx);
                 work::scan_preview(self.opener.clone(), a, prefix, batch, to);
@@ -430,10 +485,74 @@ impl ScanScreen {
         !self.busy() && self.folder.is_some() && self.previewed() && self.not_ready().is_none()
     }
 
+    /// Whether the preview was made for another film, place or format.
+    fn stale(&self) -> bool {
+        self.shown.as_ref().is_some_and(|s| s.key != self.key())
+    }
+
+    /// The scanner and the settings the time of a scan depends on.
+    fn pace_of(&self) -> Option<String> {
+        let ice = self.ice && self.film != Film::Bw && !self.glass;
+        Some(format!("{}, {} dpi, {}, {}x{}", self.scanner.as_ref()?, self.resolution, if self.film == Film::Bw { "gray" } else { "color" }, self.samples, if ice { ", infrared" } else { "" }))
+    }
+
+    /// The batch's first `done` frames are scanned: how long they took.
+    fn learn_pace(&mut self, done: usize) {
+        let mm: f64 = self.areas.iter().take(done).map(|a| a.3).sum();
+        if let (Some(began), Some(of), true) = (self.began, self.pace_of(), mm > 0.0) {
+            self.paces.learn(of, began.elapsed().as_secs_f64() / mm);
+        }
+    }
+
+    /// What the scan makes and how long it takes, in words: of the frames
+    /// found, else of one of the format chosen. None when neither says.
+    fn takes(&mut self) -> Option<String> {
+        let found = self.previewed() && !self.stale() && !self.areas.is_empty();
+        let areas = if found {
+            self.areas.clone()
+        } else {
+            let f = plenka_filmscan::frames::FRAME_SIZES.iter().find(|f| f.0 == self.frame_size)?;
+            vec![(0.0, 0.0, f.2, f.1)]
+        };
+        // Reading the options as the command line does is not for every frame drawn.
+        let choices = self.choices();
+        if !self.made.as_ref().is_some_and(|(c, a, l, _)| *c == choices && *a == areas && *l == i18n::lang()) {
+            let args = self.args("x").ok()?;
+            let all: Vec<_> = areas.iter().map(|&a| plenka_roll::scanning::frame_makes(&args, a)).collect();
+            let (w, h, bytes) = all.iter().copied().max_by_key(|m| m.2)?;
+            let (w, h, each) = (about(w), about(h), size(bytes));
+            let text = match all.len() {
+                1 => tr!("About {} x {} px a frame, {}", w, h, each),
+                _ => tr!("About {} x {} px a frame, {}; {} in all", w, h, each, size(all.iter().map(|m| m.2).sum())),
+            };
+            self.made = Some((choices, areas, i18n::lang(), text));
+        }
+        let (_, areas, _, text) = self.made.as_ref()?;
+        let pace = self.pace_of().and_then(|of| self.paces.get(&of)).filter(|_| found);
+        Some(match pace {
+            Some(p) => format!("{text}\n{}", tr!("Time, by the last scans like this one: {}", lasting(p * areas.iter().map(|a| a.3).sum::<f64>()))),
+            None => text.clone(),
+        })
+    }
+
+    /// The frames to look at before the scan, by their place, and why.
+    fn doubts(&self) -> Vec<(usize, &'static str)> {
+        let mut sizes: Vec<f64> = self.areas.iter().map(|a| a.2 * a.3).collect();
+        sizes.sort_by(f64::total_cmp);
+        let usual = sizes.get(sizes.len() / 2).copied().unwrap_or_default();
+        let of = |a: &AreaMm| match self.fits.iter().find(|f| f.0 == *a).map(|f| f.1) {
+            _ if a.2 * a.3 < SHORT * usual => Some(DOUBTS[0]),
+            Some(Fit::Blank) => Some(DOUBTS[1]),
+            Some(Fit::Split) => Some(DOUBTS[2]),
+            _ => None,
+        };
+        self.areas.iter().enumerate().filter_map(|(i, a)| Some((i, of(a)?))).collect()
+    }
+
     /// Why the frames cannot be scanned now, if they cannot.
     fn not_ready(&self) -> Option<&'static str> {
-        let shown = self.shown.as_ref()?;
-        if shown.key != self.key() {
+        self.shown.as_ref()?;
+        if self.stale() {
             Some(tr!("the film, its place or the format changed: preview again"))
         } else if self.areas.is_empty() {
             Some(tr!("no frames: draw them on the preview"))
@@ -555,17 +674,16 @@ impl ScanScreen {
     }
 
     /// The step to do now, of those the panel shows.
-    /// None without a roll: its folder comes first, in the middle of the window.
     fn step(&self) -> usize {
         if self.folder.is_none() {
-            return 0;
+            return 1;
         }
         match (self.previewed(), self.not_ready()) {
-            (false, _) => 2,
-            (true, None) => 4,
+            (false, _) => 3,
+            (true, None) => 5,
             // Another film, or none found: previewed again, or drawn.
-            (true, Some(_)) if self.areas.is_empty() && self.shown.as_ref().is_some_and(|s| s.key == self.key()) => 3,
-            (true, Some(_)) => 2,
+            (true, Some(_)) if !self.stale() => 4,
+            (true, Some(_)) => 3,
         }
     }
 
@@ -597,7 +715,20 @@ impl ScanScreen {
             });
         }
         if let Some(why) = self.not_ready() {
-            ui.label(why);
+            if self.stale() {
+                crate::app::notice::warning(ui, why);
+            } else {
+                ui.label(why);
+            }
+            return;
+        }
+        let doubts = self.doubts();
+        for why in DOUBTS {
+            let numbers: Vec<String> = doubts.iter().filter(|d| d.1 == why).map(|d| (first as usize + d.0).to_string()).collect();
+            if !numbers.is_empty() {
+                let which = if numbers.len() == 1 { tr!("Frame {}: {}", numbers[0], i18n::t(why)) } else { tr!("Frames {}: {}", numbers.join(", "), i18n::t(why)) };
+                crate::app::notice::warning(ui, which).on_hover_text(tr!("Look at it on the preview before the scan"));
+            }
         }
     }
 
@@ -605,16 +736,29 @@ impl ScanScreen {
     /// their order, the one to do now marked.
     pub fn controls(&mut self, ui: &mut egui::Ui, tx: &std::sync::mpsc::Sender<Msg>) {
         let ctx = ui.ctx().clone();
+        // The panel keeps its width, however little is in it.
+        ui.take_available_width();
         ui.heading(tr!("Scan a roll"));
         ui.label(egui::RichText::new(tr!("Film in the holder or on the glass, the scanner plugged in and free.")).weak());
-        if self.folder.is_none() {
-            ui.label(tr!("Open or create a roll first: its folder receives the scans."));
-        }
         let idle = !self.busy();
         let now = self.step();
-        step_heading(ui, 1, tr!("Film"), now);
+        step_heading(ui, 1, tr!("Roll"), now);
+        let Some(dir) = &self.folder else {
+            // The buttons are in the middle of the window; the next steps wait.
+            ui.label(egui::RichText::new(tr!("Its folder receives the scans.")).weak());
+            for (n, title) in [(2, tr!("Film")), (3, tr!("Preview")), (4, tr!("Frames")), (5, tr!("Scan"))] {
+                step_heading(ui, n, title, now);
+            }
+            if let Some(Err(e)) = &self.status {
+                ui.add_space(crate::look::GAP);
+                crate::app::notice::error(ui, e.clone());
+            }
+            return;
+        };
+        ui.label(egui::RichText::new(destination(dir)).weak());
+        step_heading(ui, 2, tr!("Film"), now);
         ui.add_enabled_ui(idle, |ui| self.film_grid(ui));
-        step_heading(ui, 2, tr!("Preview"), now);
+        step_heading(ui, 3, tr!("Preview"), now);
         ui.add_enabled_ui(idle, |ui| {
             self.preview_grid(ui);
             self.detection(ui);
@@ -622,21 +766,20 @@ impl ScanScreen {
         let what = if self.glass { tr!("Scan the glass at {} dpi and find the frames", self.preview_resolution) } else { tr!("Scan the holder at {} dpi and find the frames", self.preview_resolution) };
         let hover = keymap::hint(what, Act::Preview);
         // In the accent while it is what to do.
-        let can = idle && self.folder.is_some();
-        let preview = if now == 2 {
-            crate::widgets::primary_button(ui, can, tr!("Preview"), true)
+        let preview = if now == 3 {
+            crate::widgets::primary_button(ui, idle, tr!("Preview"), true)
         } else {
-            ui.add_enabled_ui(can, |ui| ui.add_sized(action_size(ui), egui::Button::new(tr!("Preview")))).inner
+            ui.add_enabled_ui(idle, |ui| ui.add_sized(action_size(ui), egui::Button::new(tr!("Preview")))).inner
         };
         if preview.on_hover_text(hover).clicked() {
             self.preview(tx, &ctx);
         }
-        step_heading(ui, 3, tr!("Frames"), now);
+        step_heading(ui, 4, tr!("Frames"), now);
         self.frames_found(ui, idle);
-        step_heading(ui, 4, tr!("Scan"), now);
+        step_heading(ui, 5, tr!("Scan"), now);
         ui.add_enabled_ui(idle, |ui| self.quality_grid(ui));
-        if let Some(dir) = &self.folder {
-            ui.label(egui::RichText::new(destination(dir)).weak());
+        if let Some(takes) = self.takes() {
+            ui.label(takes).on_hover_text(tr!("The size on the disk, the infrared pass with it"));
         }
         let text = match self.areas.len() {
             0 => tr!("Scan the frames").to_string(),
@@ -645,7 +788,7 @@ impl ScanScreen {
         };
         let ready = self.ready();
         let hover = keymap::hint(tr!("Each frame at the resolution set, into the roll's folder"), Act::Scan);
-        let scan = if now == 4 {
+        let scan = if now == 5 {
             crate::widgets::primary_button(ui, ready, &text, true)
         } else {
             ui.add_enabled_ui(ready, |ui| ui.add_sized(action_size(ui), egui::Button::new(text))).inner
@@ -668,10 +811,10 @@ impl ScanScreen {
     /// What the scan is doing, and its Stop button.
     pub fn progress(&mut self, ui: &mut egui::Ui, tx: &std::sync::mpsc::Sender<Msg>, ctx: &egui::Context) {
         match &self.job {
-            Some(Job::Preview) => {
+            Some(Job::Preview { since, percent }) => {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(tr!("preview"));
+                    ui.label(previewing(*since, *percent));
                 });
             }
             Some(Job::Frames { at, count, percent, .. }) => {
@@ -716,22 +859,27 @@ impl ScanScreen {
     /// The holder's preview with the frames on it, to edit.
     pub fn preview_ui(&mut self, ui: &mut egui::Ui) {
         let Some(shown) = &self.shown else {
-            ui.centered_and_justified(|ui| {
-                if matches!(self.job, Some(Job::Preview)) {
-                    ui.spinner();
-                } else {
-                    ui.label(tr!("Preview the holder to find the frames."));
-                }
-            });
+            if let Some(Job::Preview { since, percent }) = self.job {
+                ui.vertical_centered(|ui| {
+                    ui.add_space(ui.available_height() * 0.4);
+                    ui.add(egui::Spinner::new().size(32.0));
+                    ui.add_space(crate::look::GAP);
+                    ui.label(previewing(since, percent));
+                });
+            } else {
+                ui.centered_and_justified(|ui| ui.label(tr!("Preview the holder to find the frames.")));
+            }
             return;
         };
+        let stale = self.stale();
         let size_mm = shown.size_mm;
         let size = shown.texture.resolution_vec2();
         let texture = shown.texture.id();
-        let idle = !self.busy();
+        // An outdated preview is looked at, not edited.
+        let idle = !self.busy() && !stale;
         let (area, img, scale, resp) = canvas(ui, &mut self.zoom, size, None, (crate::rects::SCAN_FILL, None), &|_, _, _| idle);
         let painter = ui.painter_at(area);
-        painter.image(texture, img, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+        painter.image(texture, img, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::from_gray(if stale { 90 } else { 255 }));
         let at = Placed { img, size_mm };
         #[cfg(test)]
         {
@@ -766,6 +914,7 @@ impl ScanScreen {
             Some(Job::Frames { at, .. }) => Some(at),
             _ => None,
         };
+        let doubts = self.doubts();
         for (i, a) in self.areas.iter().enumerate() {
             let r = at.on_screen(a);
             let (color, width) = if self.selected == Some(i) || scanning == Some(i) {
@@ -773,14 +922,55 @@ impl ScanScreen {
             } else {
                 (egui::Color32::from_rgb(255, 200, 40), 1.5)
             };
+            let color = if stale { color.gamma_multiply(0.4) } else { color };
+            let unsure = if doubts.iter().any(|d| d.0 == i) { " ?" } else { "" };
             painter.rect_stroke(r, 0.0, egui::Stroke::new(width + over::HALO, over::SHADOW), egui::StrokeKind::Middle);
             painter.rect_stroke(r, 0.0, egui::Stroke::new(width, color), egui::StrokeKind::Middle);
-            let galley = painter.layout_no_wrap(format!("{}", first as usize + i), egui::FontId::proportional(crate::look::TEXT), egui::Color32::BLACK);
+            let galley = painter.layout_no_wrap(format!("{}{unsure}", first as usize + i), egui::FontId::proportional(crate::look::TEXT), egui::Color32::BLACK);
             let at = r.left_top() + egui::vec2(3.0, 3.0);
             painter.rect_filled(egui::Rect::from_min_size(at - egui::vec2(2.0, 1.0), galley.size() + egui::vec2(4.0, 2.0)), 2.0, color);
             painter.galley(at, galley, egui::Color32::BLACK);
         }
+        if stale {
+            let galley = painter.layout_no_wrap(tr!("Out of date: preview again").to_string(), egui::FontId::proportional(crate::look::TEXT), over::TEXT);
+            let r = egui::Rect::from_center_size(area.center(), galley.size() + egui::vec2(24.0, 12.0));
+            painter.rect_filled(r, crate::look::CORNER, over::PATCH);
+            painter.galley(r.min + egui::vec2(12.0, 6.0), galley, over::TEXT);
+        }
         zoom_label(&painter, area, scale);
+    }
+}
+
+/// What the preview is doing, and for how long.
+fn previewing(since: Instant, percent: Option<f64>) -> String {
+    let s = since.elapsed().as_secs();
+    let doing = match percent {
+        None => tr!("the scanner gets ready").to_string(),
+        Some(p) if p < 100.0 => tr!("scanning the holder, {} %", format!("{p:.0}")),
+        Some(_) => tr!("finding the frames").to_string(),
+    };
+    format!("{doing} ({}:{:02})", s / 60, s % 60)
+}
+
+/// A frame's side in pixels, as one says it: 5613 is 5600.
+fn about(px: f64) -> u32 {
+    let to = if px < 1000.0 { 10.0 } else { 100.0 };
+    ((px / to).round() * to) as u32
+}
+
+/// A size on the disk.
+fn size(bytes: u64) -> String {
+    let mb = bytes as f64 / 1e6;
+    if mb < 1000.0 { tr!("{} MB", format!("{:.0}", mb.max(1.0))) } else { tr!("{} GB", format!("{:.1}", mb / 1000.0)) }
+}
+
+/// A time to wait, to the minute.
+fn lasting(seconds: f64) -> String {
+    let min = (seconds / 60.0).ceil() as u64;
+    match (min / 60, min % 60) {
+        (0, 0 | 1) => tr!("less than a minute").to_string(),
+        (0, m) => tr!("{} min", m),
+        (h, m) => tr!("{} h {} min", h, format!("{m:02}")),
     }
 }
 
@@ -844,6 +1034,75 @@ mod tests {
     use super::*;
     use plenka_roll::settings::{FilmArg, FilmSourceArg, ModeArg};
 
+    fn waiting() -> Job {
+        Job::Preview { since: Instant::now(), percent: None }
+    }
+
+    /// The size told of the frames found, else of the format; the time once
+    /// a scan like it was timed.
+    #[test]
+    fn what_a_scan_takes() {
+        let ctx = egui::Context::default();
+        let mut s = ScanScreen::new(work::usb_scanner());
+        s.film = Film::Bw;
+        assert_eq!(s.takes(), None);
+        s.frame_size = "6x6".into();
+        let one = s.takes().unwrap();
+        assert!(one.starts_with("About 5300 x 5300 px a frame, 5"), "{one}");
+        // In color, three times the size, and more with the infrared.
+        let bytes = |s: &ScanScreen| plenka_roll::scanning::frame_makes(&s.args("x").unwrap(), (0.0, 0.0, 56.0, 56.0)).2;
+        let gray = bytes(&s);
+        (s.film, s.ice) = (Film::Color, false);
+        assert!((bytes(&s) as f64 / gray as f64 - 3.0).abs() < 1e-3);
+        s.ice = true;
+        assert!(bytes(&s) > 3 * gray + gray / 3 && s.takes().unwrap() != one);
+        s.film = Film::Bw;
+
+        s.set_folder(Some(Path::new("roll")));
+        let areas = vec![(1.0, 1.0, 56.0, 56.0), (1.0, 60.0, 56.0, 56.0), (1.0, 120.0, 56.0, 30.0)];
+        let image = egui::ColorImage::new([10, 10], vec![egui::Color32::GRAY; 100]);
+        let fits = vec![Fit::Found, Fit::Blank, Fit::Found];
+        s.receive(Msg::HolderPreview(Ok(Box::new(HolderPreview { image, dpi: 1.0, areas: areas.clone(), black: None, ejects: false, fits, scanner: Some("V850".into()) }))), &ctx).ok().unwrap();
+        assert!(s.takes().unwrap().contains(" in all") && !s.takes().unwrap().contains("Time"));
+        // The last one short, the second blank; one moved was looked at.
+        assert_eq!(s.doubts(), [(1, DOUBTS[1]), (2, DOUBTS[0])]);
+        s.areas[1].0 += 0.5;
+        assert_eq!(s.doubts(), [(2, DOUBTS[0])]);
+        // 116 mm in 116 s: 146 mm take 3 min; not known at another resolution.
+        s.began = Instant::now().checked_sub(std::time::Duration::from_secs(112));
+        s.learn_pace(2);
+        assert!(s.takes().unwrap().ends_with(": 3 min"), "{:?}", s.takes());
+        s.resolution = 4800;
+        assert!(!s.takes().unwrap().contains("Time"));
+        s.resolution = 2400;
+        assert_eq!((s.stale(), s.step()), (false, 5));
+        s.film = Film::Color;
+        assert_eq!((s.stale(), s.step(), s.ready()), (true, 3, false));
+        assert_eq!((lasting(5.0), lasting(3700.0)), ("less than a minute".into(), "1 h 02 min".into()));
+        assert_eq!((size(2_340_000_000), about(412.0), about(5613.0)), ("2.3 GB".into(), 410, 5600));
+        let mut p = Paces::default();
+        (0..60).for_each(|i| p.learn(i.to_string(), 1.0));
+        p.learn("x".into(), f64::NAN);
+        assert_eq!((p.0.len(), p.get("59"), p.get("0"), p.get("x")), (50, Some(1.0), None, None));
+    }
+
+    /// What the preview says while the scanner works.
+    #[test]
+    fn a_preview_says_what_it_does() {
+        let ctx = egui::Context::default();
+        let mut s = ScanScreen::new(work::usb_scanner());
+        s.job = Some(waiting());
+        let said = |s: &ScanScreen| match s.job {
+            Some(Job::Preview { since, percent }) => previewing(since, percent),
+            _ => String::new(),
+        };
+        assert!(said(&s).starts_with("the scanner gets ready (0:0"));
+        s.receive(Msg::Transfer(40.0), &ctx).ok().unwrap();
+        assert!(said(&s).starts_with("scanning the holder, 40 % (0:0"));
+        s.receive(Msg::Transfer(100.0), &ctx).ok().unwrap();
+        assert!(said(&s).starts_with("finding the frames"));
+    }
+
     /// Film on the glass: area 2, never an infrared pass.
     #[test]
     fn film_on_the_glass_has_no_infrared() {
@@ -883,8 +1142,8 @@ mod tests {
         s.set_folder(Some(Path::new("roll")));
         let image = egui::ColorImage::new([100, 50], vec![egui::Color32::GRAY; 5000]);
         let areas = vec![(1.0, 1.0, 24.0, 36.0), (30.0, 1.0, 24.0, 36.0), (60.0, 1.0, 24.0, 36.0)];
-        let preview = |areas: Vec<AreaMm>| Msg::HolderPreview(Ok(HolderPreview { image: image.clone(), dpi: 100.0, areas, black: Some([0.001; 3]), ejects: true }));
-        s.job = Some(Job::Preview);
+        let preview = |areas: Vec<AreaMm>| Msg::HolderPreview(Ok(Box::new(HolderPreview { image: image.clone(), dpi: 100.0, areas, black: Some([0.001; 3]), ejects: true, fits: Vec::new(), scanner: Some("V850".into()) })));
+        s.job = Some(waiting());
         assert!(s.receive(preview(Vec::new()), &ctx).ok().unwrap().is_none());
         assert_eq!(s.status, Some(Ok("no frames found: draw them on the preview".into())));
         assert_eq!(s.not_ready(), Some("no frames: draw them on the preview"));
@@ -924,7 +1183,7 @@ mod tests {
     fn a_holder_asked_for_and_given_back() {
         let ctx = egui::Context::default();
         let mut s = ScanScreen::new(work::usb_scanner());
-        s.job = Some(Job::Preview);
+        s.job = Some(waiting());
         s.receive(Msg::Ask(plenka_roll::plustek::ASKS[1]), &ctx).ok().unwrap();
         assert_eq!(s.asked, Some(plenka_roll::plustek::ASKS[1]));
         s.receive(Msg::Transfer(1.0), &ctx).ok().unwrap();

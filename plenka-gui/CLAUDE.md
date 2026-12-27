@@ -131,10 +131,14 @@ repository's `CLAUDE.md`.
   over the render, drawn anew only when its key changes; `dressing_recipes`, those that give
   something, alike ones once; `name_changed`, the roll follows a new name;
   `Frame::light` for the automatic color),
-  `start.rs` (no roll open: the recent rolls and their covers, the first
+  `new_roll.rs` (`NewRoll`, a window that asks its name and place, `refused` why not;
+  `open_folder`: the light table, or the Scan screen without scans; `dropped`: a
+  folder dropped on the window),
+  `start.rs` (no roll open: the recent rolls, their `facts` and covers, the first
   frame's preview written to `.plenka/cover.tiff` when the roll closes),
   `views.rs` (`FrameView`:
-  light table, frame and scan views), `information.rs` (`Info`),
+  light table, frame and scan views), `information.rs` (`Info`;
+  `Part`: the roll's fields in groups, a new one goes there),
   `tests/`.
   The light table, the roll's and the selected frame's
   settings (edited as `SettingsFile` tables, resolved on every change),
@@ -261,12 +265,15 @@ repository's `CLAUDE.md`.
   goes), offered under the field that has the keyboard (`information.rs`, `Offer`).
   The Information tab edits `roll.toml` through `roll::RollFile`
   (`toml_edit`: comments, order and untouched values kept).
-- **`scan.rs`:** the Scan screen (`controls`: four steps, `step` the one to do
-  now, alone in the accent): `work::scan_preview` then
+- **`scan.rs`:** the Scan screen (`controls`: five steps, `step` the one to do
+  now, alone in the accent; without a roll, the first alone unfolded): `work::scan_preview` then
   `work::scan_frames` (both on `scanning::preview`/`scan_batch`) into
   the roll open (`set_folder`, from `App::open`: no folder of its own; a
   batch under way keeps its `running` prefix) through an `Opener` (`work::usb_scanner`, or a scripted scanner in the tests:
-  `a_roll_scanned_from_the_interface`); areas edited by hand in mm; the
+  `a_roll_scanned_from_the_interface`); areas edited by hand in mm; `takes`: size
+  and time in words, by `scanning::frame_makes` and `Paces` (in `Remembered`: what
+  the batches took on this scanner with these settings); `doubts`: the frames to
+  look at, by detection's `Fit` and their size; `stale`: a preview for another film; the
   holder's black level and the format written to `plenka.toml`. Each
   frame is sent as written (`Msg::FrameScanned`): a batch's first opens
   the roll (an open roll takes the keys in memory, not reopened), the

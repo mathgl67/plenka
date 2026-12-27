@@ -15,6 +15,7 @@ use super::{border, notice, value_text, App};
 use eframe::egui;
 use plenka_roll::borders::Choice;
 use plenka_roll::recipes::Recipe;
+use plenka_roll::roll::Lang;
 use plenka_roll::settings::ConvertArgs;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -521,6 +522,21 @@ impl App {
                 if let Some(c) = self.choice_row(ui, tr!("Page"), "contact-orientation", &PAGES, hover) {
                     set = Some(c);
                 }
+                // The roll's information (`roll.toml`), not a setting.
+                let label = ui.label(tr!("Labels"));
+                let was = self.info.file.lang();
+                let mut lang = was;
+                let name = |l| if l == Lang::Fr { "Français" } else { "English" };
+                let combo = egui::ComboBox::from_id_salt("contact-lang").selected_text(name(lang)).show_ui(ui, |ui| {
+                    for l in [Lang::En, Lang::Fr] {
+                        ui.selectable_value(&mut lang, l, name(l));
+                    }
+                });
+                combo.response.labelled_by(label.id).on_hover_text(tr!("The language printed on the contact sheet, not the interface's"));
+                if lang != was {
+                    self.info.file.set_lang(lang);
+                }
+                ui.end_row();
             });
         });
         set

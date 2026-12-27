@@ -92,6 +92,15 @@
 - Clearer words: **Ring** is now **Variants**, **Set as before** is **Compare from
   here**, a frame **set apart** has its **own settings**, "soft?" is "maybe soft";
   a line says what Shoulder, Keep hue and Adapt frames do.
+- A first start offers **New roll…** (a name, and the folder to put it in,
+  remembered) and **Open a folder of scans…**; a folder dropped on the window
+  opens. The recent rolls show their frames, film and date.
+- The Scan screen tells the frames' size, in pixels and on the disk, and how long
+  the batch takes once this scanner was timed; what the preview is doing; which
+  frames found are to be looked at before the scan. A preview made for another
+  film or format is dimmed.
+- The Information tab's fields are in groups, and **As the last roll** fills in the
+  camera and the film. The contact sheet's language is in the Export tab.
 - Masks: the brush that refines a circle or a gradient comes after its settings;
   **Clear all** says what it removed, there and in the retouching.
 - The control that has the keyboard (Tab) is ringed, and the shortcuts still

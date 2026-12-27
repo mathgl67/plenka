@@ -63,7 +63,7 @@ pub enum Msg {
     /// The film holder given back, in words (or not).
     Ejected(Result<&'static str, String>),
     /// The holder's preview, and the frames found on it.
-    HolderPreview(Result<HolderPreview, String>),
+    HolderPreview(Result<Box<HolderPreview>, String>),
     /// The scan reached frame `index` of `count` (the one before may still
     /// be being written).
     ScanFrame { index: usize, count: usize },
@@ -976,6 +976,10 @@ pub struct HolderPreview {
     pub dpi: f64,
     /// The frames found, mm (left, top, width, height) in the holder.
     pub areas: Vec<AreaMm>,
+    /// How each was found.
+    pub fits: Vec<plenka_filmscan::frames::Fit>,
+    /// The scanner's model.
+    pub scanner: Option<String>,
     /// Whether the scanner drew the holder in, and can give it back.
     pub ejects: bool,
     /// The holder's black level (color film).
@@ -1013,7 +1017,7 @@ pub fn scan_preview(open: Opener, a: ScanFramesArgs, prefix: String, batch: Stri
         let result = guarded(|| {
             let (mut s, model) = open(&a, &to)?;
             let p = scanning::preview(s.as_mut(), &a, &prefix, &batch, &to)?;
-            Ok(HolderPreview { image: linear_image(&p.image), dpi: p.image.resolution as f64, areas: p.areas_mm(), black: p.black, ejects: model.is_some_and(|m| m.contains("OpticFilm 135")) })
+            Ok(Box::new(HolderPreview { image: linear_image(&p.image), dpi: p.image.resolution as f64, areas: p.areas_mm(), black: p.black, ejects: model.as_deref().is_some_and(|m| m.contains("OpticFilm 135")), fits: p.detection.fits, scanner: model }))
         });
         to.send(Msg::HolderPreview(result.map_err(|e| format!("{e:#}"))));
     });

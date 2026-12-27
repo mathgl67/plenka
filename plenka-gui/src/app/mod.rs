@@ -12,6 +12,8 @@
 //! - [`settings_panel`]: the Settings tab ([`settings_panel::Panel`]);
 //! - [`recipes`]: the recipes' window; [`signature`]: the signatures' and
 //!   their preview;
+//! - [`start`], [`new_roll`]: without a roll, the ones opened before; a new
+//!   one, a folder dropped on the window;
 //! - [`information`]: the Information tab (`roll.toml`);
 //! - [`keys`]: the keyboard;
 //! - [`views`]: the light table and the frame view; [`zones`]: the masks;
@@ -30,6 +32,7 @@ mod keys;
 mod known;
 mod library;
 mod messages;
+mod new_roll;
 pub(crate) mod notice;
 mod perf;
 mod quit;
@@ -216,6 +219,9 @@ pub struct App {
     /// What those rolls said, for the Information tab.
     known: known::Known,
     covers: start::Covers,
+    /// The new roll asked about; the folder the last one was put in.
+    new_roll: Option<new_roll::NewRoll>,
+    rolls_in: Option<PathBuf>,
     export: Option<Export>,
     /// Files beside the export's, asked about before they go to the trash;
     /// and those last seen: when, beside which outputs.
@@ -293,6 +299,8 @@ impl App {
             known,
             recent: kept.recent,
             covers: start::Covers::default(),
+            new_roll: None,
+            rolls_in: kept.rolls_in,
             frames: Vec::new(),
             infrared: false,
             settings: SettingsFile::default(),
@@ -345,6 +353,7 @@ impl App {
         perf::start_statistics(!kept.perf_stats_off);
         crate::accel::allow(!kept.gpu_off);
         app.scan.choose(kept.scan);
+        app.scan.paces = kept.paces;
         app.log.extend(recipes_log);
         app.log.extend(signatures_log);
         app.log.extend(borders_log);
@@ -644,10 +653,11 @@ impl App {
                     }
                 }
             });
-            if ui.button(tr!("Browse…")).on_hover_text(tr!("Open a roll's folder, or create one for a new roll")).clicked() {
-                self.browse(ui.ctx());
-                ui.close();
-            }
+            ui.horizontal(|ui| {
+                if self.roll_buttons(ui, false) {
+                    ui.close();
+                }
+            });
             if self.dir.is_some() && self.screen == Screen::Roll {
                 ui.separator();
                 let idle = self.measuring() == 0 && self.export.as_ref().is_none_or(|e| e.done.is_some());
@@ -677,8 +687,7 @@ impl App {
     /// A roll's folder chosen in the system's dialog, and opened.
     pub(super) fn browse(&mut self, ctx: &egui::Context) {
         if let Some(d) = crate::scan::pick_folder(&self.path_input) {
-            self.path_input = d.display().to_string();
-            self.open(ctx, &d);
+            self.open_folder(ctx, &d);
         }
     }
 
@@ -853,6 +862,7 @@ pub(crate) fn texts() -> Vec<&'static str> {
     let mut v = settings_panel::texts();
     v.extend(crate::keymap::texts());
     v.extend(ring::texts());
+    v.extend(information::texts());
     v.extend(border::texts());
     v.extend(signature::texts());
     v.extend(crate::scan::texts());
@@ -951,6 +961,10 @@ fn user_curves() -> (CurvePresets, Option<PathBuf>, Option<String>) {
 struct Remembered {
     /// The rolls opened, the latest first.
     recent: Vec<PathBuf>,
+    /// The folder the last new roll was put in.
+    rolls_in: Option<PathBuf>,
+    /// How long the scans took.
+    paces: crate::scan::Paces,
     /// The cameras, lenses, films… of the rolls opened.
     known: known::Known,
     scan: crate::scan::Choices,
@@ -1026,7 +1040,7 @@ impl eframe::App for App {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         App::save(self);
         self.save_cover();
-        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), known: self.known.clone(), scan: self.scan.choices(), lang: self.lang, theme: self.theme, hide_histogram: self.hide_histogram, hide_filmstrip: self.hide_filmstrip, perf_stats_off: self.perf_stats_off, gpu_off: self.gpu_off, backdrop: self.backdrop, overlay: self.view.crop.overlay, spiral: self.view.crop.spiral });
+        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), rolls_in: self.rolls_in.clone(), paces: self.scan.paces.clone(), known: self.known.clone(), scan: self.scan.choices(), lang: self.lang, theme: self.theme, hide_histogram: self.hide_histogram, hide_filmstrip: self.hide_filmstrip, perf_stats_off: self.perf_stats_off, gpu_off: self.gpu_off, backdrop: self.backdrop, overlay: self.view.crop.overlay, spiral: self.view.crop.spiral });
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -1062,6 +1076,8 @@ impl eframe::App for App {
         self.others_window(&ctx);
         self.quit_window(&ctx);
         self.leaving_window(&ctx);
+        self.new_roll_window(&ctx);
+        self.dropped(&ctx);
         if self.screen == Screen::Scan {
             egui::Panel::right("scan").default_size(320.0).show(ui, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| self.scan.controls(ui, &self.work.tx));

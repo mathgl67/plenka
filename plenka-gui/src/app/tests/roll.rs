@@ -94,6 +94,15 @@ fn the_roll_s_information() {
     // What was typed stays as typed while typing; it is stored trimmed.
     assert_eq!(h.state().info.typing.as_ref().map(|t| t.2.as_str()), Some("Pentax 645 "));
     type_in(&mut h, "Lenses", "75 mm, 45 mm");
+    // The development, folded, says what it has.
+    assert!(h.query_by_label("Developer").is_none());
+    h.state_mut().info.file.set(None, "developer", "Rodinal");
+    h.run_steps(2);
+    h.get_by_label("Rodinal");
+    unfold(&mut h, &["Development"]);
+    h.run_steps(10);
+    h.get_by_label("Developer");
+    h.state_mut().info.file.set(None, "developer", "");
     h.state_mut().select(1);
     h.run_steps(2);
     type_in(&mut h, "Note", "The river");
@@ -118,6 +127,17 @@ fn earlier_rolls_are_suggested() {
     h.get_by_label("Information").click();
     h.run_steps(2);
     let said = |h: &Harness<'_, App>, key: &str| h.state().info.file.text(None, key);
+    // The camera and the film at once, those left empty only.
+    h.state_mut().info.file.set(None, "film", "Ektar 100");
+    h.run_steps(2);
+    h.get_by_label("As the last roll").click();
+    h.run_steps(2);
+    assert_eq!((said(&h, "camera"), said(&h, "film")), ("Pentax 645".into(), "Ektar 100".into()));
+    assert!(h.query_by_label("As the last roll").is_none());
+    for key in ["camera", "film"] {
+        h.state_mut().info.file.set(None, key, "");
+    }
+    h.run_steps(2);
     let field = |h: &mut Harness<'_, App>, name: &str| {
         h.get(By::new().role(Role::TextInput).label(name)).focus();
         h.run_steps(3);

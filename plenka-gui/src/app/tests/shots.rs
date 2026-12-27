@@ -397,6 +397,15 @@ fn shots() {
     h.state_mut().scan.selected = Some(1);
     h.run_steps(2);
     shot(&mut h, "scan");
+    // One moved up to be short, then another film: the preview out of date.
+    let last = h.state().scan.areas.len() - 1;
+    h.state_mut().scan.areas[last].3 *= 0.6;
+    h.run_steps(2);
+    shot(&mut h, "scan-doubt");
+    let film = std::mem::replace(&mut h.state_mut().scan.film, crate::scan::Film::Slide);
+    h.run_steps(2);
+    shot(&mut h, "scan-stale");
+    h.state_mut().scan.film = film;
     // The smallest window, then the first start.
     h.state_mut().screen = Screen::Roll;
     h.set_size(egui::vec2(960.0, 600.0));
@@ -446,6 +455,12 @@ fn shots() {
     shot(&mut h, "first-start");
     h.state_mut().recent = vec![recent.clone(), recent.parent().expect("a folder").to_path_buf()];
     shot(&mut h, "start");
+    h.state_mut().rolls_in = recent.parent().map(Path::to_path_buf);
+    h.get_by_label("New roll…").click();
+    h.run_steps(3);
+    h.state_mut().new_roll.as_mut().expect("asked").name = "2026-021".into();
+    h.run_steps(2);
+    shot(&mut h, "new-roll");
 }
 
 /// The guide's picture of the perspective: frame 1 of the roll in

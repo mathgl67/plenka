@@ -11,7 +11,8 @@ the negatives.
 1. Fill in the **Information** tab (<kbd>Ctrl</kbd>+<kbd>2</kbd>): number,
    film, camera, development… It is printed at the top of the sheet, and a
    frame's note under the frame.
-2. In the **Export** tab, tick **Make a contact sheet**.
+2. In the **Export** tab, tick **Make a contact sheet**. **Labels**, under it, is
+   the language printed on the sheet, not the interface's.
 3. Export. The sheet is written at the root of the roll's folder.
 
 ## At the command line
