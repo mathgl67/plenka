@@ -54,8 +54,9 @@ pub enum Msg {
     Preview { index: usize, generation: u64, round: Option<u64>, image: egui::ColorImage, orient: Orient, span: Span },
     /// What the infrared cleaning found, drawn as [`defects`] was asked.
     Defects { key: u64, result: Result<Detail, String> },
-    /// Variant `slot` of the ring-around asked as `key`.
-    RingTile { key: u64, slot: usize, result: Result<egui::ColorImage, String> },
+    /// Variant `slot` of the ring-around or of the test strip (`tiles`)
+    /// asked as `key`.
+    RingTile { tiles: Tiles, key: u64, slot: usize, result: Result<egui::ColorImage, String> },
     /// The export reached frame `index` of `count` in `pass`.
     ExportFrame { pass: Pass, index: usize, count: usize },
     /// The export finished: how dusty each frame is, where measured.
@@ -713,15 +714,46 @@ pub fn tiles_seen(w: usize, h: usize, seen: [f32; 4], have: &[[usize; 2]]) -> Ve
     out
 }
 
-/// The ring-around's variants of a frame: `item` (index `k` in `roll`'s
-/// frames) rendered from its reduced copy with each of `variants` (its
-/// settings, a little changed), asked as `key`.
+/// Whose variants of a frame are rendered: the ring-around's, or the Print
+/// tool's test strip's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tiles {
+    Ring,
+    Strip,
+}
+
+/// A frame with other settings: its place among the tiles, the settings, the
+/// part of the picture wanted (left, top, right, bottom, 0 to 1; none: all).
+pub struct Variant {
+    pub slot: usize,
+    pub args: ConvertArgs,
+    pub part: Option<[f32; 4]>,
+}
+
+/// Variants of a frame: `item` (index `k` in `roll`'s frames) rendered from
+/// its `proxy`, reduced to `edge` if given, asked as `key`.
 pub struct RingJob {
+    pub tiles: Tiles,
     pub item: Item,
     pub k: usize,
     pub roll: Arc<RollAnalysis>,
-    pub variants: Vec<ConvertArgs>,
+    pub edge: Option<usize>,
+    pub variants: Vec<Variant>,
     pub key: u64,
+}
+
+/// The `part` of `image` (see [`Variant`]), a pixel at least.
+fn part_of(image: egui::ColorImage, part: Option<[f32; 4]>) -> egui::ColorImage {
+    let Some([x0, y0, x1, y1]) = part else { return image };
+    let [w, h] = image.resolution();
+    let side = |a: f32, b: f32, n: usize| {
+        let at = |v: f32| (v * n as f32).round() as usize;
+        let from = at(a).min(n - 1);
+        (from, at(b).clamp(from + 1, n))
+    };
+    let ((left, right), (top, bottom)) = (side(x0, x1, w), side(y0, y1, h));
+    let pixels = (top..bottom).flat_map(|y| &image.pixels()[y * w + left..y * w + right]).copied().collect();
+    egui::ColorImage::new([right - left, bottom - top], pixels)
 }
 
 /// Render the variants of `job`, sent one by one; stopped once `current`
@@ -729,19 +761,23 @@ pub struct RingJob {
 pub fn ring(job: RingJob, current: Arc<AtomicU64>, to: ToApp) {
     std::thread::spawn(move || {
         let report = Stale { current: &current, generation: job.key };
+        let proxy = match job.edge {
+            Some(e) if e < job.item.proxy.long_edge() => Arc::new(job.item.proxy.reduced(e)),
+            _ => job.item.proxy.clone(),
+        };
         use rayon::prelude::*;
-        job.variants.par_iter().enumerate().for_each(|(slot, v)| {
+        job.variants.par_iter().for_each(|Variant { slot, args: v, part }| {
             if report.cancelled() {
                 return;
             }
             let timed = perf::job("ring", Some(job.item.index));
             let frame = RollFrame { args: Some(v.clone()), ..job.item.frame.clone() };
-            let result = guarded(|| preview(&frame, job.k, &job.item.measured, &job.item.proxy, &job.roll, v, &report));
+            let result = guarded(|| preview(&frame, job.k, &job.item.measured, &proxy, &job.roll, v, &report));
             timed.outcome(&result);
             drop(timed);
             match result {
                 Err(e) if e.downcast_ref::<Cancelled>().is_some() => {}
-                result => to.send(Msg::RingTile { key: job.key, slot, result: result.map(|(image, ..)| image).map_err(|e| format!("{e:#}")) }),
+                result => to.send(Msg::RingTile { tiles: job.tiles, key: job.key, slot: *slot, result: result.map(|(image, ..)| part_of(image, *part)).map_err(|e| format!("{e:#}")) }),
             }
         });
     });
@@ -1129,6 +1165,20 @@ mod tests {
     /// The pixels for the screen as the serial code made them (8-bit RGB
     /// converted, halved, cut in tiles), across chunks, odd sizes and both
     /// plane counts.
+    #[test]
+    fn the_part_of_a_picture() {
+        let image = || egui::ColorImage::new([6, 4], (0..24).map(Color32::from_gray).collect());
+        let part = |p| {
+            let i = part_of(image(), p);
+            (i.resolution(), i.pixels().iter().map(|c| c.r()).collect::<Vec<_>>())
+        };
+        assert_eq!(part(None).0, [6, 4]);
+        assert_eq!(part(Some([0.5, 0.25, 1.0, 0.75])), ([3, 2], vec![9, 10, 11, 15, 16, 17]));
+        // Never empty, nor outside.
+        assert_eq!(part(Some([1.0, 1.0, 1.0, 1.0])), ([1, 1], vec![23]));
+        assert_eq!(part(Some([0.0, 0.0, 0.01, 9.0])).0, [1, 4]);
+    }
+
     #[test]
     fn pixels_halved_and_tiled_as_before() {
         let (w, h) = (2 * TILE + 37, TILE + 5);

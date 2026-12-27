@@ -31,6 +31,7 @@ Partout ailleurs, glisser déplace l'image.
 | **Suivre les contours** | s'arrêter aux contours de l'image, [voir plus bas](#suivre-les-contours) |
 | **Tons** | n'agir que sur les tons clairs ou sombres, [voir plus bas](#certains-tons-seulement) |
 | **Grain et netteté** | adoucir le grain ou accentuer la netteté ici plus qu'ailleurs (sous 0, moins) ; à juger à 100 % (<kbd>Z</kbd>) |
+| **EV**, **Stops** | comment l'exposition est comptée : en EV, ou [comme sous l'agrandisseur](print.md#les-variantes-et-les-masques-en-stops), où plus assombrit (pas sur les diapositives) |
 | double-clic sur un curseur | retour à sa valeur par défaut |
 | <kbd>Suppr</kbd> | supprimer le masque choisi |
 | <kbd>Ctrl+Z</kbd> | annuler le dernier geste |

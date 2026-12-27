@@ -70,6 +70,7 @@ pub enum Act {
     Crop,
     Masks,
     Retouch,
+    Print,
     Ring,
     Negative,
     Compare,
@@ -91,6 +92,11 @@ pub enum Act {
     BrushSmaller,
     BrushLarger,
     DeletePart,
+    /// The print a step darker, lighter; half a grade harder, softer.
+    Darker,
+    Lighter,
+    Harder,
+    Softer,
     OpenScan,
     Preview,
     Scan,
@@ -104,7 +110,7 @@ impl Act {
         use Act::*;
         matches!(
             self,
-            Previous | Next | RowUp | RowDown | Larger | Smaller | ExtendLeft | ExtendRight | ExtendUp | ExtendDown | SettingUp | SettingDown | SettingUpFine | SettingDownFine | SettingBefore | SettingAfter | ZoomIn | ZoomOut | BrushSmaller | BrushLarger | Undo | Redo
+            Previous | Next | RowUp | RowDown | Larger | Smaller | ExtendLeft | ExtendRight | ExtendUp | ExtendDown | SettingUp | SettingDown | SettingUpFine | SettingDownFine | SettingBefore | SettingAfter | ZoomIn | ZoomOut | BrushSmaller | BrushLarger | Darker | Lighter | Harder | Softer | Undo | Redo
         )
     }
 }
@@ -121,7 +127,9 @@ pub mod place {
     pub const SCAN: u8 = 32;
     /// Cropping, the perspective's lines in hand.
     pub const LINES: u8 = 64;
-    pub const FRAME: u8 = VIEW | CROP | MASKS | RETOUCH | LINES;
+    /// The Print tool.
+    pub const PRINT: u8 = 128;
+    pub const FRAME: u8 = VIEW | CROP | MASKS | RETOUCH | LINES | PRINT;
     pub const ROLL: u8 = TABLE | FRAME;
     /// Where the side panel shows the settings, not a tool's.
     pub const SETTINGS: u8 = TABLE | VIEW | CROP;
@@ -271,6 +279,7 @@ const SECTIONS: &[Section] = &[
             row(FRAME, &[(Act::Crop, &[key(Key::C)])], "crop: the picture's outline to drag, held to a ratio"),
             row(FRAME, &[(Act::Masks, &[key(Key::M)])], "the masks: a circle, a gradient or brush strokes, lighter or darker"),
             row(FRAME, &[(Act::Retouch, &[key(Key::S)])], "retouch (stamp): dust, a hair or a scratch covered with a clean place"),
+            row(FRAME, &[(Act::Print, &[key(Key::T)])], "print: the exposure in stops, the paper's grade, test strips"),
             row(FRAME, &[(Act::Ring, &[key(Key::G)])], "variants: the frame among others of its color or tone, to click the right one"),
             row(FRAME, &[(Act::Negative, &[key(Key::N)])], "the negative and the picture's place"),
             row(FRAME, &[(Act::Compare, &[key(Key::A)])], "before and after side by side; held: the picture before the changes"),
@@ -320,6 +329,14 @@ const SECTIONS: &[Section] = &[
             row(RETOUCH, &[(Act::OtherSource, &[key(Key::X)])], "another source for the chosen stroke"),
             row(RETOUCH, &[(Act::Outlines, &[key(Key::O)])], "show or hide the strokes' outlines"),
             note(RETOUCH, "[ ], Delete", "the width; delete the chosen stroke"),
+        ],
+    },
+    Section {
+        title: "Print",
+        at: PRINT,
+        rows: &[
+            named(PRINT, &[(Act::Darker, &[key(Key::ArrowUp)]), (Act::Lighter, &[key(Key::ArrowDown)])], "Up, Down", "a step more exposure, darker; a step less"),
+            row(PRINT, &[(Act::Harder, &[key(Key::PageUp)]), (Act::Softer, &[key(Key::PageDown)])], "half a grade harder, softer (black and white)"),
         ],
     },
     Section {
@@ -495,7 +512,7 @@ mod tests {
     /// On each screen, a key does one thing.
     #[test]
     fn no_key_does_two_things() {
-        for at in (0..7).map(|b| 1 << b) {
+        for at in (0..8).map(|b| 1 << b) {
             let all: Vec<(Act, Press)> = rows().filter(|r| r.at & at != 0).flat_map(|r| r.acts).flat_map(|(a, p)| p.iter().map(|p| (*a, *p))).collect();
             for (k, (a, p)) in all.iter().enumerate() {
                 for (b, q) in &all[k + 1..] {
@@ -509,7 +526,7 @@ mod tests {
     /// A section's rows act where it says, and a tool's come first in it.
     #[test]
     fn the_help_starts_with_the_screen() {
-        for (now, title) in [(TABLE, "Light table"), (VIEW, "Frame view"), (CROP, "Crop"), (LINES, "Perspective lines"), (MASKS, "Masks"), (RETOUCH, "Retouching"), (SCAN, "Scan screen")] {
+        for (now, title) in [(TABLE, "Light table"), (VIEW, "Frame view"), (CROP, "Crop"), (LINES, "Perspective lines"), (MASKS, "Masks"), (RETOUCH, "Retouching"), (PRINT, "Print"), (SCAN, "Scan screen")] {
             let all = help(now);
             assert_eq!((all[0].title, all.len()), (title, SECTIONS.len()));
         }

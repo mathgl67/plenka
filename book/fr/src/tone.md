@@ -40,6 +40,9 @@ rouleau entier, ou ceux de la vue quand **Vue N** est choisi dans les
 réglages ou que la vue a les siens ; l'exposition automatique du rouleau
 devient alors une exposition réglée.
 
+En noir et blanc, **Stops** au lieu de **EV** va par stops sous l'agrandisseur et par
+demi-grades : voir [Tirer comme sous l'agrandisseur](print.md).
+
 ## Une partie de l'image
 
 Un ciel trop clair, un visage dans l'ombre : **Masques** (<kbd>M</kbd>), voir

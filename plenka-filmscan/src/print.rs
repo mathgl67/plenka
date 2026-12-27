@@ -44,8 +44,23 @@ pub const GRADES: [(&str, f32); 12] =
     [("00", 180.0), ("0", 160.0), ("½", 145.0), ("1", 130.0), ("1½", 120.0), ("2", 110.0), ("2½", 100.0), ("3", 90.0), ("3½", 75.0), ("4", 60.0), ("4½", 50.0), ("5", 40.0)];
 
 /// The grade nearest the ISO range `r`, in [`GRADES`].
-pub fn nearest_grade(r: f32) -> usize {
+fn nearest_grade(r: f32) -> usize {
     (0..GRADES.len()).min_by(|&a, &b| (GRADES[a].1 - r).abs().total_cmp(&(GRADES[b].1 - r).abs())).unwrap_or(0)
+}
+
+/// How far from a grade's, an ISO range still is that grade: a contrast is
+/// written rounded.
+const NEAR: f32 = 1.0;
+
+/// The grade nearest the ISO range `r`, and whether it is that grade.
+pub fn grade_of(r: f32) -> (usize, bool) {
+    let k = nearest_grade(r);
+    (k, (GRADES[k].1 - r).abs() < NEAR)
+}
+
+/// The grade next to the ISO range `r`, harder or softer; none past the last.
+pub fn next_grade(r: f32, harder: bool) -> Option<usize> {
+    if harder { GRADES.iter().position(|g| g.1 <= r - NEAR) } else { GRADES.iter().rposition(|g| g.1 >= r + NEAR) }
 }
 
 /// An exposure and a contrast, as `--exposure` and `--contrast` take them.
@@ -87,6 +102,12 @@ impl Print {
     pub fn stop(&self) -> f32 {
         // Under local tone's limit: where the light tone is.
         before_local(1.0, self.local) / self.gamma
+    }
+
+    /// Stops of a mask's `exposure`, which comes after the contrast, that a
+    /// stop under the enlarger is with `contrast`.
+    pub fn local_stop(&self, contrast: f32) -> f32 {
+        slope(contrast) / self.gamma
     }
 
     /// The exposure that holds the light tone with `contrast`: stops over the
@@ -228,6 +249,31 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_next_grade_from_one_or_from_between() {
+        let name = |k: Option<usize>| k.map(|k| GRADES[k].0);
+        assert_eq!((name(next_grade(110.0, true)), name(next_grade(110.0, false))), (Some("2½"), Some("1½")));
+        assert_eq!((name(next_grade(95.0, true)), name(next_grade(95.0, false))), (Some("3"), Some("2½")));
+        assert_eq!((next_grade(40.2, true), next_grade(180.0, false)), (None, None));
+        assert_eq!((name(next_grade(300.0, true)), name(next_grade(10.0, false))), (Some("00"), Some("5")));
+        assert_eq!((grade_of(90.4), grade_of(95.5), grade_of(86.0)), ((7, true), (6, false), (7, false)));
+    }
+
+    /// A mask of a stop darkens as a stop of the whole print does, without
+    /// local tone; with a harder grade it takes more.
+    #[test]
+    fn a_stop_of_a_mask_is_one_of_the_print() {
+        let p = print(1.1, 0.0, BASE);
+        for contrast in [-0.7, 0.0, 1.6] {
+            let s = p.settings(0.0, contrast);
+            let whole = printed(0.05, 0.0, p.settings(1.0, contrast));
+            // After the contrast, in the scene's stops.
+            let (was, m) = (0.18 * (0.05 * 2f32.powf(s.exposure) / 0.18).powf(slope(contrast)), p.local_stop(contrast));
+            let burnt = -shoulder(was * 2f32.powf(-m), 0.6).log10();
+            assert!((whole - burnt).abs() < 0.003, "{contrast}: {whole} {burnt}");
         }
     }
 

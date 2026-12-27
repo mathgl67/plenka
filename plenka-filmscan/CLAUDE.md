@@ -128,8 +128,8 @@ repository's `CLAUDE.md`.
   share of the roll's votes (`PULL`). Scored on the sample rolls by the
   ignored `orientation_on_the_sample_rolls` (convert/tests.rs; frames cached
   in target/orient-cache): 47/52.
-- **`print`:** exposure and contrast in a darkroom's terms, for the interface
-  (none uses it yet): `Print` turns stops under the enlarger (`stop`: over the
+- **`print`:** exposure and contrast in a darkroom's terms, for the interface's
+  Print tool, variants and masks: `Print` turns stops under the enlarger (`stop`: over the
   film's gamma, and local tone's part given back) and grades (`GRADES`, ISO R by
   `range`) into settings, and back. A grade moves the exposure too (`held`), to
   keep the tone of density `LIGHT` where it was: the contrast turns around middle

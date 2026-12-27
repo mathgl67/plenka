@@ -6,13 +6,16 @@
 //! (redder, yellower, greener, more cyan, bluer, more magenta); in tone,
 //! eight a step of exposure and of contrast away. A click on the one that
 //! looks right makes it the frame's, and the ring goes on around it. Black
-//! and white has no balance: its ring is in tone.
+//! and white has no balance: its ring is in tone, by steps of EV or, as
+//! under an enlarger, of stops and of half grades (`print.rs`).
 
 use crate::i18n::{t, tr};
 use super::settings_panel::EXPOSURE;
+use super::print::Easel;
 use super::App;
 use crate::work::{self, Item};
 use eframe::egui;
+use plenka_filmscan::print::Settings;
 use plenka_filmscan::tone::CONTRAST;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -86,8 +89,8 @@ pub(super) struct Ring {
     /// Stops of exposure, and as much contrast, a click moves.
     pub(super) tone_step: f32,
     /// What the tiles are, or are being rendered, for: (frame, generation
-    /// of the analysis, mode, step).
-    asked: Option<(usize, u64, Mode, u32)>,
+    /// of the analysis, mode, step, whether in stops of the enlarger).
+    asked: Option<(usize, u64, Mode, u32, bool)>,
     /// The key of the tiles wanted: a newer one stops the older work.
     key: Arc<AtomicU64>,
     pub(super) tiles: Vec<Option<egui::TextureHandle>>,
@@ -142,10 +145,27 @@ impl App {
         (v("exposure"), v("contrast"))
     }
 
+    /// Frame `i` under the enlarger, when its ring in tone goes by stops and
+    /// half grades: in black and white, if asked.
+    fn ring_easel(&self, i: usize) -> Option<Easel> {
+        self.easel(i).filter(|_| self.stops.on && self.is_bw())
+    }
+
+    /// Whether a ring in tone can go by stops and grades here.
+    pub(super) fn ring_prints(&self) -> bool {
+        self.is_bw() && !self.is_slide()
+    }
+
+    /// The step of `mode`, in what it goes by.
+    fn ring_step(&self, mode: Mode, stops: bool) -> f32 {
+        if stops { self.stops.size() } else { self.view.ring.step(mode) }
+    }
+
     /// The variants of frame `i`'s ring, in the mode shown: name, change.
     fn variants(&self, i: usize) -> Vec<(&'static str, Change)> {
         let mode = self.ring_mode();
-        let step = self.view.ring.step(mode);
+        let easel = self.ring_easel(i);
+        let step = self.ring_step(mode, easel.is_some());
         match mode {
             Mode::Color => {
                 let base = self.ring_base(i);
@@ -154,6 +174,15 @@ impl App {
             Mode::Tone => {
                 let (e, c) = self.tone_base(i);
                 let to = |v: f32, lo: f32, hi: f32| super::round(v.clamp(lo, hi)) as f32;
+                if let Some(easel) = easel {
+                    // Its lighter is less exposure; the grade holds the highlights.
+                    let print = |de: f32, dc: f32| {
+                        let contrast = if dc == 0.0 { c } else { easel.beside(c, dc > 0.0).unwrap_or(c) };
+                        let s = easel.print.settings(easel.now.stops - de * step, contrast);
+                        Change::Tone { exposure: to(s.exposure, *EXPOSURE.start(), *EXPOSURE.end()), contrast: to(s.contrast, *CONTRAST.start(), *CONTRAST.end()) }
+                    };
+                    return TONES.iter().map(|(name, de, dc)| (*name, print(*de, *dc))).collect();
+                }
                 TONES.iter().map(|(name, de, dc)| (*name, Change::Tone { exposure: to(e + de * step, *EXPOSURE.start(), *EXPOSURE.end()), contrast: to(c + dc * step, *CONTRAST.start(), *CONTRAST.end()) })).collect()
             }
         }
@@ -171,7 +200,8 @@ impl App {
             return;
         }
         let mode = self.ring_mode();
-        let want = (i, self.work.analysed, mode, self.view.ring.step(mode).to_bits());
+        let stops = self.ring_easel(i).is_some();
+        let want = (i, self.work.analysed, mode, self.ring_step(mode, stops).to_bits(), stops);
         if self.view.ring.asked == Some(want) {
             return;
         }
@@ -182,14 +212,18 @@ impl App {
         let variants = self
             .variants(i)
             .into_iter()
-            .map(|(_, change)| match change {
-                Change::Balance(b) => plenka_roll::settings::ConvertArgs { balance: Some(b), ..fa.clone() },
-                Change::Tone { exposure, contrast } => plenka_roll::settings::ConvertArgs { exposure: plenka_roll::settings::ExposureArg(Some(exposure)), contrast, ..fa.clone() },
+            .enumerate()
+            .map(|(slot, (_, change))| {
+                let args = match change {
+                    Change::Balance(b) => plenka_roll::settings::ConvertArgs { balance: Some(b), ..fa.clone() },
+                    Change::Tone { exposure, contrast } => super::print::with(&fa, Settings { exposure, contrast }),
+                };
+                work::Variant { slot, args, part: None }
             })
             .collect();
         let frame = self.roll_frames().swap_remove(i);
         let key = self.view.ring.key.fetch_add(1, Ordering::Relaxed) + 1;
-        let job = work::RingJob { item: Item { index: i, frame, measured, proxy }, k, roll: roll.clone(), variants, key };
+        let job = work::RingJob { tiles: work::Tiles::Ring, item: Item { index: i, frame, measured, proxy }, k, roll: roll.clone(), edge: None, variants, key };
         let to = work::ToApp { tx: self.work.tx.clone(), ctx: ctx.clone(), cancel: Default::default() };
         work::ring(job, self.view.ring.key.clone(), to);
         let r = &mut self.view.ring;
@@ -248,7 +282,7 @@ impl App {
             }
         };
         super::views::tag(&painter, cell.center_bottom() - egui::vec2(0.0, 6.0), egui::Align2::CENTER_BOTTOM, tr!("Current"));
-        ui.interact(cell, ui.scope_id().with("ring-current"), egui::Sense::hover()).on_hover_text(tr!("The frame as it is: {}", change_text(now)));
+        ui.interact(cell, ui.scope_id().with("ring-current"), egui::Sense::hover()).on_hover_text(tr!("The frame as it is: {}", self.change_text(i, now)));
         let mut chosen = None;
         for (k, (name, to)) in self.variants(i).into_iter().enumerate() {
             let rect = egui::Rect::from_center_size(c + places[k], size);
@@ -268,7 +302,7 @@ impl App {
                 painter.rect_stroke(rect, 0.0, egui::Stroke::new(2.0, ui.visuals().widgets.hovered.fg_stroke.color), egui::StrokeKind::Outside);
             }
             super::views::tag(&painter, rect.center_bottom() - egui::vec2(0.0, 6.0), egui::Align2::CENTER_BOTTOM, label);
-            if resp.on_hover_text(tr!("Click to take this: {}", change_text(to))).clicked() {
+            if resp.on_hover_text(tr!("Click to take this: {}", self.change_text(i, to))).clicked() {
                 chosen = Some(to);
             }
         }
@@ -284,6 +318,8 @@ impl App {
     /// own or the roll's (see [`App::ring_target`]).
     fn take(&mut self, i: usize, to: Change) {
         let mut roll = false;
+        // In words before the roll has it: they count from its settings.
+        let text = self.change_text(i, to);
         let n = self.frames[i].number;
         let before = self.settings.frames.get(&n).cloned().unwrap_or_default();
         match to {
@@ -296,19 +332,25 @@ impl App {
             }
             Change::Tone { exposure, contrast } => {
                 let (e, c) = self.tone_base(i);
-                for (key, from, to) in [("exposure", e, exposure), ("contrast", c, contrast)] {
-                    if from == to {
-                        continue;
-                    }
-                    let target = self.ring_target(i, key);
-                    // The roll's moves by the same step from its own value.
-                    let value = match target {
-                        Some(_) => to,
-                        None => self.number(None, key).map_or(to, |n| super::round(n.0 + to - from) as f32),
+                let own = ["exposure", "contrast"].map(|key| self.ring_target(i, key));
+                if let Some(easel) = self.ring_easel(i) {
+                    // The two together: one alone would move the highlights.
+                    // The roll's are those of its own exposure, as many
+                    // stops away.
+                    let target = own[0].or(own[1]);
+                    let s = Settings { exposure, contrast };
+                    let s = match (target, self.roll_print()) {
+                        (None, Some(whole)) => whole.settings(easel.print.stops(s) - easel.now.stops, contrast),
+                        _ => s,
                     };
-                    self.set(target, key, Some(toml::Value::Float(super::round(value))));
-                    self.setting_changed(key, target.map(|_| i));
-                    roll |= target.is_none();
+                    let end = s.exposure.clamp(*EXPOSURE.start(), *EXPOSURE.end());
+                    self.set(target, "exposure", Some(toml::Value::Float(super::round(end))));
+                    self.set(target, "contrast", Some(toml::Value::Float(super::round(s.contrast))));
+                    self.changed(target.map(|_| i));
+                    roll = target.is_none();
+                } else {
+                    self.take_tone(i, [("exposure", e, exposure, own[0]), ("contrast", c, contrast, own[1])]);
+                    roll = [(e, exposure, own[0]), (c, contrast, own[1])].iter().any(|(from, to, own)| from != to && own.is_none());
                 }
             }
         }
@@ -319,10 +361,39 @@ impl App {
             self.changed_in(changed);
         }
         self.say(match all.len() {
-            _ if roll => tr!("whole roll: {}", change_text(to)),
-            1 => tr!("frame {}: {}", n, change_text(to)),
-            _ => tr!("frames {}: {}", self.numbers_of(&all), change_text(to)),
+            _ if roll => tr!("whole roll: {}", text),
+            1 => tr!("frame {}: {}", n, text),
+            _ => tr!("frames {}: {}", self.numbers_of(&all), text),
         });
+    }
+}
+
+impl App {
+    /// The exposure and the contrast taken each on its own: (key, from, to,
+    /// the frame it is for; none, the roll).
+    fn take_tone(&mut self, i: usize, all: [(&str, f32, f32, Option<u32>); 2]) {
+        for (key, from, to, target) in all {
+            if from == to {
+                continue;
+            }
+            // The roll's moves by the same step from its own value.
+            let value = match target {
+                Some(_) => to,
+                None => self.number(None, key).map_or(to, |n| super::round(n.0 + to - from) as f32),
+            };
+            self.set(target, key, Some(toml::Value::Float(super::round(value))));
+            self.setting_changed(key, target.map(|_| i));
+        }
+    }
+
+    /// A variant of frame `i` in words: its balance, or its exposure and
+    /// contrast, in what the ring goes by.
+    fn change_text(&self, i: usize, c: Change) -> String {
+        match (c, self.ring_easel(i)) {
+            (Change::Balance(b), _) => balance_text(b),
+            (Change::Tone { exposure, contrast }, Some(easel)) => self.print_text(&easel, Settings { exposure, contrast }),
+            (Change::Tone { exposure, contrast }, None) => tr!("exposure {}, contrast {}", format!("{exposure:+.2}"), format!("{contrast:.2}")),
+        }
     }
 }
 
@@ -330,14 +401,6 @@ impl App {
 #[cfg(test)]
 pub(super) fn texts() -> Vec<&'static str> {
     SECTORS.iter().map(|s| s.0).chain(TONES.iter().map(|t| t.0)).collect()
-}
-
-/// A variant in words: its balance, or its exposure and contrast.
-fn change_text(c: Change) -> String {
-    match c {
-        Change::Balance(b) => balance_text(b),
-        Change::Tone { exposure, contrast } => tr!("exposure {}, contrast {}", format!("{exposure:+.2}"), format!("{contrast:.2}")),
-    }
 }
 
 /// A balance as the ring writes it: "R +0.1 G 0 B -0.1".

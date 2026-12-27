@@ -192,6 +192,7 @@ impl App {
     pub(super) fn leave_tools(&mut self) {
         self.open_masks(false);
         self.open_retouch(false);
+        self.open_print(false);
     }
 
     /// Escape: the stroke under way or the one chosen let go.

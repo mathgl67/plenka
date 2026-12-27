@@ -261,9 +261,19 @@ repository's `CLAUDE.md`.
   released, its source searched on the scan the `Viewer` has at full size
   (`Viewer::loaded`, a `Weak` to it), else on the preview. A tool taken up
   leaves the others: `leave_tools`.
+  Printing (T, `app/print.rs`, `PrintTool`; `printing()`): the active frame's
+  `exposure` and `contrast` as an enlarger's stops and a paper's grade
+  (`plenka_filmscan::print`); no setting of its own. `App::easel` is the frame under
+  the enlarger, the roll's settings its 0 (none on a slide, nor unanalysed; no grade
+  on color); `expose` writes. A test strip (`Strip`, `strip_view`, in place of the
+  picture as the ring) is made around what the frame has, and stays when one of its
+  prints is taken (`taken`); its tiles are `work::ring`'s (`Tiles::Strip`, a part of
+  the picture each), from the scan the `Viewer` has, made again when `Asked` differs,
+  not at each analysis. `App::stops` (`Stops`, remembered): EV or stops, for the
+  variants (`ring_easel`: B&W) and the masks (`local_exposure`; kept in EV).
   One tool in hand at a time: `FrameView::tool` (`Tool`: crop, masks, retouch,
-  ring, compare, pipette; `has`, `App::toggle`); a new one goes there.
-  `App::on_frame_alone`: the crop, the masks and the retouching are the
+  print, ring, compare, pipette; `has`, `App::toggle`); a new one goes there.
+  `App::on_frame_alone`: the crop, the masks, the retouching and the print are the
   frame's whatever the settings edit; their panels start with
   `widgets::tool_band` (whose, **Done**).
   Compare (A; held, `FrameView::peek`): `FrameView::before`, what the view showed (`on_screen`:

@@ -25,6 +25,7 @@ pub enum Icon {
     Crop,
     Masks,
     Retouch,
+    Print,
     Ring,
     Compare,
     Sliders,
@@ -152,6 +153,14 @@ pub fn paint(p: &egui::Painter, icon: Icon, rect: Rect, color: Color32, ground: 
             p.line_segment([c - vec2(0.0, 4.0), c + vec2(0.0, 2.0)], Stroke::new(2.5, color));
             p.rect_filled(Rect::from_center_size(c + vec2(0.0, 3.0), vec2(13.0, 4.0)), 1.0, color);
             p.hline(c.x - 6.5..=c.x + 6.5, c.y + 8.0, s);
+        }
+        Icon::Print => {
+            // An enlarger: its head, its light, its easel.
+            p.rect_filled(Rect::from_center_size(c - vec2(0.0, 6.0), vec2(7.0, 5.0)), 1.0, color);
+            for x in [-1.0, 1.0] {
+                p.line_segment([c + vec2(x * 1.5, -3.0), c + vec2(x * 5.5, 5.5)], Stroke::new(1.0, color));
+            }
+            p.hline(c.x - 8.0..=c.x + 8.0, c.y + 7.0, Stroke::new(2.0, color));
         }
         Icon::Ring => {
             p.rect_filled(Rect::from_center_size(c, vec2(5.0, 4.0)), 1.0, color);

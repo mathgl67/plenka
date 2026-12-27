@@ -38,10 +38,11 @@ In a column left of the picture, each with its key:
 | **Crop** (<kbd>C</kbd>) | [crop to a ratio, turn, level](crop.md#crop-to-a-ratio), [straighten a building](crop.md#straighten-a-building) |
 | **Masks** (<kbd>M</kbd>) | [make a part of the picture lighter or darker](masks.md) |
 | **Retouch** (<kbd>S</kbd>) | [cover dust, a hair or a scratch by hand](retouch.md) |
+| **Print** (<kbd>T</kbd>) | [the exposure in stops, the paper's grade, test strips](print.md) |
 | **Variants** (<kbd>G</kbd>) | the frame among variants of its [color](color.md#a-cast-the-ring) or its [tone](tone.md#by-eye-the-ring) |
 | **Compare** (<kbd>A</kbd>) | [before and after](#compare) |
 
-What a tool needs (the crop's ratio, the masks, the strokes) takes the place of
+What a tool needs (the crop's ratio, the masks, the strokes, the print) takes the place of
 the settings in the side panel while it is in hand.
 
 ## The bar

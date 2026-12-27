@@ -39,6 +39,9 @@ whole roll's, or the frame's when **Frame N** is chosen in the settings or
 the frame has its own; the roll's automatic exposure then becomes a set
 one.
 
+In black and white, **Stops** instead of **EV** goes by stops under the enlarger and
+by half grades: see [Print as under the enlarger](print.md).
+
 ## One part of the picture
 
 A sky too light, a face in the shade: **Masks** (<kbd>M</kbd>), see

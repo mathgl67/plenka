@@ -42,11 +42,12 @@ En colonne à gauche de l'image, chacun avec sa touche :
 | **Recadrage** (<kbd>C</kbd>) | [recadrer à des proportions, tourner, mettre de niveau](crop.md#recadrer-à-des-proportions), [redresser un bâtiment](crop.md#redresser-un-bâtiment) |
 | **Masques** (<kbd>M</kbd>) | [éclaircir ou assombrir une partie de l'image](masks.md) |
 | **Retoucher** (<kbd>S</kbd>) | [couvrir une poussière, un poil ou une rayure à la main](retouch.md) |
+| **Tirage** (<kbd>T</kbd>) | [la pose en stops, le grade du papier, les bandes d'essai](print.md) |
 | **Variantes** (<kbd>G</kbd>) | la vue parmi des variantes de sa [couleur](color.md#une-dominante--lanneau) ou de son [ton](tone.md#à-lœil--lanneau) |
 | **Comparer** (<kbd>A</kbd>) | [avant et après](#comparer) |
 
 Ce dont un outil a besoin (les proportions du recadrage, les masques, les
-traits) prend la place des réglages dans le panneau tant qu'il est en main.
+traits, le tirage) prend la place des réglages dans le panneau tant qu'il est en main.
 
 ## La barre
 

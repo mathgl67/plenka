@@ -17,6 +17,7 @@ use crate::look;
 use crate::icons::{self, Icon};
 use super::crop::AMBER;
 use super::settings_panel::pointer_slider;
+use super::print::{parse_stops, stops_text, Stops};
 use super::{round, slider, App, Tab};
 use crate::i18n::tr;
 use crate::keymap::{hint, keys_of, Act};
@@ -222,6 +223,11 @@ impl Shown {
 
     /// The picture's width and height on the scan, mm, by the length of a
     /// pixel in its middle.
+    /// The picture's width as it is shown, in pixels of the scan.
+    pub(super) fn width_px(&self) -> f64 {
+        if self.orient.quarters % 2 == 1 { self.size.1 } else { self.size.0 }
+    }
+
     pub(super) fn size_mm(&self) -> (f64, f64) {
         let p = self.place.pixel_mm(self.size.0 / 2.0, self.size.1 / 2.0);
         (self.size.0 * p.0, self.size.1 * p.1)
@@ -556,9 +562,29 @@ pub(super) fn number(ui: &mut egui::Ui, m: &mut Moves, name: &str, hover: &str, 
     number_as(ui, m, name, hover, v, range, default, false);
 }
 
+/// A mask's exposure `ev` as a printer counts it: stops under the enlarger
+/// of `stop` EV each, by steps; burnt in, more, darkens, dodged lightens.
+fn local_exposure(ui: &mut egui::Ui, m: &mut Moves, ev: &mut f32, stop: f32, by: Stops) {
+    let step = by.size();
+    // As many steps as the mask's exposure has room for.
+    let most = (MAX_STOPS / stop / step + 1e-3).floor().max(1.0) * step;
+    let was = -*ev / stop;
+    let mut v = was;
+    number_with(ui, m, tr!("Local exposure"), tr!("In stops under the enlarger: burnt in, more, it darkens; dodged, less, it lightens"), &mut v, -most..=most, 0.0, |s| s.step_by(step as f64).custom_formatter(|v, _| stops_text(v as f32)).custom_parser(parse_stops));
+    if v != was {
+        *ev = round(-v * stop).clamp(-MAX_STOPS as f64, MAX_STOPS as f64) as f32 + 0.0;
+    }
+}
+
 /// [`number`], its rail in equal ratios (`log`).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn number_as(ui: &mut egui::Ui, m: &mut Moves, name: &str, hover: &str, v: &mut f32, range: RangeInclusive<f32>, default: f32, log: bool) {
+    number_with(ui, m, name, hover, v, range, default, |s| s.logarithmic(log).fixed_decimals(2));
+}
+
+/// [`number`], its slider as `look` makes it.
+#[allow(clippy::too_many_arguments)]
+fn number_with(ui: &mut egui::Ui, m: &mut Moves, name: &str, hover: &str, v: &mut f32, range: RangeInclusive<f32>, default: f32, look: impl FnOnce(egui::Slider<'_>) -> egui::Slider<'_>) {
     ui.horizontal(|ui| {
         let h = ui.spacing().interact_size.y;
         let label = ui
@@ -569,7 +595,7 @@ pub(super) fn number_as(ui: &mut egui::Ui, m: &mut Moves, name: &str, hover: &st
             .inner;
         ui.spacing_mut().interact_size.x = 52.0;
         ui.spacing_mut().slider_width = (ui.available_width() - 52.0 - 28.0).max(60.0);
-        let r = pointer_slider(ui, slider(v, range).logarithmic(log).fixed_decimals(2), label).on_hover_text(hover);
+        let r = pointer_slider(ui, look(slider(v, range)), label).on_hover_text(hover);
         m.held |= r.dragged() || r.is_pointer_button_down_on();
         m.began |= r.drag_started();
         m.ended |= r.drag_stopped() || r.clicked();
@@ -1150,8 +1176,20 @@ impl App {
             if painted {
                 self.brush_buttons(ui);
             }
+            let easel = self.easel(i);
+            if easel.is_some() {
+                ui.horizontal(|ui| {
+                    self.stops_switch(ui);
+                    if self.stops.on {
+                        self.stop_steps(ui);
+                    }
+                });
+            }
             let z = &mut zones[k];
-            number(ui, &mut m, tr!("Exposure"), tr!("Lighter or darker, in stops"), &mut z.exposure, -MAX_STOPS..=MAX_STOPS, 0.0);
+            match easel.filter(|_| self.stops.on) {
+                Some(e) => local_exposure(ui, &mut m, &mut z.exposure, e.print.local_stop(e.now.contrast), self.stops),
+                None => number(ui, &mut m, tr!("Exposure"), tr!("Lighter or darker, in stops"), &mut z.exposure, -MAX_STOPS..=MAX_STOPS, 0.0),
+            }
             number(ui, &mut m, tr!("Contrast"), tr!("Contrast around middle grey, on the luminance (hues stay)"), &mut z.contrast, -1.0..=1.0, 0.0);
             number(ui, &mut m, tr!("Clarity"), tr!("Texture brought out (clouds, bark), or smoothed below 0"), &mut z.clarity, -1.0..=1.0, 0.0);
             if color {

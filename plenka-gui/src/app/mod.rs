@@ -37,6 +37,7 @@ mod messages;
 mod new_roll;
 pub(crate) mod notice;
 mod perf;
+mod print;
 pub(crate) mod preferences;
 mod quit;
 mod recipes;
@@ -170,6 +171,8 @@ const ERRORS_KEPT: usize = 20;
 pub struct App {
     dir: Option<PathBuf>,
     path_input: String,
+    /// How the variants and the masks count the exposure.
+    stops: print::Stops,
     frames: Vec<Frame>,
     /// Whether some frame has an infrared pass.
     infrared: bool,
@@ -323,6 +326,7 @@ impl App {
             reciping: recipes::Reciping { window: library::Window::new(recipes_path), ..Default::default() },
             dir: None,
             path_input: String::new(),
+            stops: print::Stops::new(kept.stops, kept.stop_step),
             known,
             recent: kept.recent,
             covers: start::Covers::default(),
@@ -955,6 +959,10 @@ struct Remembered {
     tab: Tab,
     /// The scans protected with enough parity for a whole frame.
     whole_frame: bool,
+    /// The variants and the masks count in stops under the enlarger; the
+    /// step, in twelfths.
+    stops: bool,
+    stop_step: Option<u8>,
 }
 
 /// The side panel's width, narrowest and widest, points.
@@ -1014,7 +1022,7 @@ impl eframe::App for App {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         App::save(self);
         self.save_cover();
-        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), rolls_in: self.rolls_in.clone(), paces: self.scan.paces.clone(), known: self.known.clone(), scan: self.scan.choices(), lang: self.lang, theme: self.theme, hide_histogram: self.hide_histogram, hide_filmstrip: self.hide_filmstrip, perf_stats_off: self.perf_stats_off, gpu_off: self.gpu_off, backdrop: self.backdrop, overlay: self.view.crop.overlay, spiral: self.view.crop.spiral, size: Some(self.size), thumb: Some(self.thumb), tab: self.tab, whole_frame: self.protection.whole_frame });
+        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), rolls_in: self.rolls_in.clone(), paces: self.scan.paces.clone(), known: self.known.clone(), scan: self.scan.choices(), lang: self.lang, theme: self.theme, hide_histogram: self.hide_histogram, hide_filmstrip: self.hide_filmstrip, perf_stats_off: self.perf_stats_off, gpu_off: self.gpu_off, backdrop: self.backdrop, overlay: self.view.crop.overlay, spiral: self.view.crop.spiral, size: Some(self.size), thumb: Some(self.thumb), tab: self.tab, whole_frame: self.protection.whole_frame, stops: self.stops.on, stop_step: Some(self.stops.step) });
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -1092,17 +1100,18 @@ impl eframe::App for App {
                 widgets::segmented(ui, &mut self.tab, &tabs, true);
                 ui.add_space(look::GAP);
                 let cropping = self.cropping() && self.resolved.is_ok();
-                if self.tab == Tab::Settings && self.resolved.is_ok() && !self.masking() && !self.retouching() && !cropping {
+                if self.tab == Tab::Settings && self.resolved.is_ok() && !self.on_frame_alone() {
                     self.target_header(ui);
                     ui.add_space(look::TIGHT);
                 }
-                if self.tab == Tab::Settings && self.resolved.is_ok() && !self.masking() && !self.retouching() && !cropping {
+                if self.tab == Tab::Settings && self.resolved.is_ok() && !self.on_frame_alone() {
                     egui::Panel::bottom("setting-help").resizable(false).frame(egui::Frame::new().inner_margin(egui::Margin { top: 6, bottom: 6, ..Default::default() })).show(ui, |ui| self.setting_help(ui));
                 }
                 let out = egui::ScrollArea::vertical().show(ui, |ui| match self.tab {
                     // Settings that do not read: said by their panel.
                     Tab::Settings if self.masking() && self.resolved.is_ok() => self.zones_panel(ui),
                     Tab::Settings if self.retouching() && self.resolved.is_ok() => self.retouch_panel(ui),
+                    Tab::Settings if self.printing() && self.resolved.is_ok() => self.print_panel(ui),
                     Tab::Settings => match self.selected.filter(|_| cropping) {
                         Some(i) => self.crop_panel(ui, i),
                         None => self.settings_panel(ui),
