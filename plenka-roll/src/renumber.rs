@@ -590,8 +590,11 @@ fn go_out(dir: &Path, j: &Journal) -> Result<()> {
 
 fn write_texts(dir: &Path, settings: Option<&str>, info: Option<&str>) -> Result<()> {
     for (name, text) in [(crate::settings_file::FILE_NAME, settings), (crate::roll::FILE_NAME, info)] {
-        if let Some(text) = text {
-            crate::atomic::write_in_roll(&dir.join(name), text)?;
+        let path = dir.join(name);
+        // Not where it says so already: a read-only one, which stopped the
+        // work, does not stop going back too.
+        if let Some(text) = text.filter(|t| !std::fs::read_to_string(&path).is_ok_and(|now| now == *t)) {
+            crate::atomic::write_in_roll(&path, text)?;
         }
     }
     Ok(())

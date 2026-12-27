@@ -148,6 +148,42 @@ fn some_frames_renumbered_by_hand() {
     assert_eq!(numbers(&h), [2, 3, 4]);
 }
 
+/// Strip by strip where the strips are known, given up for frames whose strips
+/// are not; a number typed over another way leaves the others as shown.
+#[test]
+fn strips_then_typed_over() {
+    let d = synthetic_roll("renumber-strips", 4);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let before = scans(&d);
+    h.state_mut().select(0);
+    h.state_mut().extend_to(1);
+    h.state_mut().ask_renumber();
+    // As the scans of two strips of two frames would say; the selection's not.
+    let asking = h.state_mut().renumbering.as_mut().unwrap();
+    (asking.part, asking.strips[0]) = (false, Ok(BTreeMap::from([(1, 2), (2, 1), (3, 4), (4, 3)])));
+    h.run_steps(2);
+    click(&mut h, "Strip by strip");
+    h.get_by_label("Renumber 4 frames");
+    h.state_mut().renumbering.as_mut().unwrap().part = true;
+    h.run_steps(2);
+    assert_eq!(h.state().renumbering.as_ref().unwrap().way, Way::Reversed);
+    h.state_mut().renumbering.as_mut().unwrap().part = false;
+    h.run_steps(2);
+    click(&mut h, "Strip by strip");
+    h.get(By::new().role(Role::TextInput).label("4 ›")).focus();
+    h.run_steps(1);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.run_steps(1);
+    h.event(egui::Event::Text("8".into()));
+    h.run_steps(2);
+    assert_eq!(h.state().renumbering.as_ref().unwrap().way, Way::Typed);
+    click(&mut h, "Renumber 4 frames");
+    let now = scans(&d);
+    assert_eq!(now.keys().copied().collect::<Vec<_>>(), [1, 2, 4, 8]);
+    assert!([(1, 2), (2, 1), (3, 4), (4, 8)].iter().all(|(a, b)| before[a] == now[b]));
+}
+
 /// Refused: nothing changes, the step stays; one cut short is ended when the
 /// roll is opened.
 #[test]

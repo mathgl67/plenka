@@ -43,7 +43,7 @@ pub(super) struct Asking {
     /// The numbers typed, by frame (its number now).
     typed: BTreeMap<u32, String>,
     /// By strip, for the whole roll and for the selection; why not.
-    strips: [Result<Moves, String>; 2],
+    pub(super) strips: [Result<Moves, String>; 2],
     /// The frames as shown (their numbers now): not sorted again while a
     /// number is typed, a cell would leave from under the pointer.
     order: Vec<u32>,

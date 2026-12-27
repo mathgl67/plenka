@@ -225,6 +225,32 @@ fn a_failure_goes_back() {
     assert_eq!(std::fs::read_to_string(away(&d, "03.tiff")).unwrap(), "other");
 }
 
+/// A file that cannot be written, met with the scans out of their names: all
+/// as it was, and done once it can.
+#[test]
+fn a_read_only_file_loses_nothing() {
+    for name in ["plenka.toml", "roll.toml"] {
+        let d = roll("renumber-read-only");
+        let before = state(&d);
+        let path = d.join(name);
+        let free = std::fs::metadata(&path).unwrap().permissions();
+        let mut locked = free.clone();
+        locked.set_readonly(true);
+        std::fs::set_permissions(&path, locked).unwrap();
+        if std::fs::File::options().write(true).open(&path).is_ok() {
+            // Root writes everywhere.
+            return;
+        }
+        let e = format!("{:#}", apply(&d, &backwards()).unwrap_err());
+        assert!(e.contains("nothing was renumbered") && e.contains(name), "{e}");
+        assert_eq!(state(&d), before);
+        assert!(!pending(&d));
+        std::fs::set_permissions(&path, free).unwrap();
+        apply(&d, &backwards()).unwrap();
+        assert_ne!(state(&d), before);
+    }
+}
+
 /// A journal or a log from elsewhere moves nothing but this roll's scans.
 #[test]
 fn a_forged_journal_is_refused() {
