@@ -272,6 +272,7 @@ impl Recipes {
     /// kept, [`Recipes::to_toml_over`]).
     pub fn save(&self, path: &Path) -> Result<()> {
         self.list.iter().try_for_each(Recipe::check)?;
+        crate::config::readable(path, Recipes::load)?;
         crate::config::save(path, self.document())
     }
 }

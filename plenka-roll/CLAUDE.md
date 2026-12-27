@@ -51,8 +51,9 @@ a library (the GUI is to use it too).
   points, never its name, to plenka.toml.
 - **`config.rs`:** the files of the user's configuration folder (`dir`),
   read, written, and saved over the file there (`over`: comments and order
-  kept, a table renamed followed); recipes, signatures, borders and curves
-  go through it.
+  kept, a table renamed followed); recipes, signatures, borders, curves and
+  presets go through it. Each `save` calls `readable` first: a file that no longer
+  reads is not written over.
 - **`recipes.rs`:** the export recipes (`Recipe`: folder, format, size,
   quality, bits, color space, own names, `ratio`: the output file only, never
   what a roll chooses; `signature`: 0.4.0's recipes, theirs until the roll

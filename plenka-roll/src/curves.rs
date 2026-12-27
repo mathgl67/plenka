@@ -105,6 +105,7 @@ impl CurvePresets {
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {
+        crate::config::readable(path, CurvePresets::load)?;
         crate::config::write(path, &self.to_toml())
     }
 }

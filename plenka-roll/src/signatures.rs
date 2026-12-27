@@ -416,6 +416,7 @@ impl Signatures {
     /// The signatures written to `path`, over the file there (its comments
     /// kept).
     pub fn save(&self, path: &Path) -> Result<()> {
+        crate::config::readable(path, Signatures::load)?;
         crate::config::save(path, self.document())
     }
 }
