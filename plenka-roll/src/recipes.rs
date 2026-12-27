@@ -7,6 +7,7 @@
 //! it is exported by (`export` in plenka.toml, `--export`); without them,
 //! the user's `default` ones.
 
+use crate::config::UserFile;
 use crate::settings::{ColorSpaceArg, Compression, OutFormat};
 use anyhow::{bail, Context, Result};
 use clap::ValueEnum;
@@ -267,13 +268,20 @@ impl Recipes {
             None => Ok(Recipes::default()),
         }
     }
+}
 
-    /// The recipes written to `path`, over the file there (its comments
-    /// kept, [`Recipes::to_toml_over`]).
-    pub fn save(&self, path: &Path) -> Result<()> {
+impl UserFile for Recipes {
+    fn read(path: &Path) -> Result<Self> {
+        Recipes::load(path)
+    }
+
+    fn checked(&self) -> Result<toml_edit::DocumentMut> {
         self.list.iter().try_for_each(Recipe::check)?;
-        crate::config::readable(path, Recipes::load)?;
-        crate::config::save(path, self.document())
+        Ok(self.document())
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        self == other
     }
 }
 
@@ -342,10 +350,10 @@ mod tests {
         let d = crate::testutil::tmp_dir("recipe-default");
         let path = d.join("recipes.toml");
         let mut r = Recipes::default();
-        r.save(&path).unwrap();
+        r.save(&path, None).unwrap();
         r.list[0].name = "default".into();
         assert!(r.list[0].check().unwrap_err().to_string().contains("another name"));
-        assert!(r.save(&path).is_err());
+        assert!(r.save(&path, None).is_err());
         assert_eq!(Recipes::load(&path).unwrap(), Recipes::default());
     }
 
@@ -384,7 +392,7 @@ mod tests {
         assert_eq!(Recipes::load(&path).unwrap(), Recipes::default());
         let mut r = Recipes::default();
         r.list.push(Recipe { size: Some(2048), ..Recipe::new("web", OutFormat::Jpeg) });
-        r.save(&path).unwrap();
+        r.save(&path, None).unwrap();
         assert_eq!(Recipes::load(&path).unwrap(), r);
         assert!(user_path().unwrap().ends_with(Path::new("plenka").join(FILE_NAME)));
     }
@@ -422,7 +430,7 @@ mod tests {
         r.list.iter_mut().find(|x| x.name == "web").unwrap().quality = 80;
         r.list.retain(|x| x.name != "print");
         r.list.push(Recipe::new("raw", OutFormat::Dng));
-        r.save(&path).unwrap();
+        r.save(&path, None).unwrap();
         let saved = std::fs::read_to_string(&path).unwrap();
         for kept in ["# mine\n", "# what I export", "# for the screen\n[web]", "size = 1920 # long edge", "quality = 80", "[raw]"] {
             assert!(saved.contains(kept), "{kept:?} in\n{saved}");
@@ -431,7 +439,7 @@ mod tests {
         assert_eq!(Recipes::load(&path).unwrap(), r);
         // In another order: each with its comments.
         r.list.reverse();
-        r.save(&path).unwrap();
+        r.save(&path, None).unwrap();
         assert_eq!(Recipes::load(&path).unwrap(), r);
         let saved = std::fs::read_to_string(&path).unwrap();
         assert!(saved.contains("# mine\n") && saved.contains("# for the screen\n[web]") && saved.find("[raw]") < saved.find("[web]"), "{saved}");

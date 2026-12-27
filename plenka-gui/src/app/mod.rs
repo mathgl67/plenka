@@ -47,6 +47,7 @@ mod selection;
 mod settings_panel;
 mod border;
 mod borders;
+mod by_hand;
 mod signature;
 mod start;
 mod support;
@@ -190,6 +191,8 @@ pub struct App {
     /// The user's own curves, and their file (none: not saved).
     curves: CurvePresets,
     curves_path: Option<PathBuf>,
+    /// The user's files changed outside plenka.
+    by_hand: by_hand::ByHand,
     tab: Tab,
     screen: Screen,
     scan: ScanScreen,
@@ -304,7 +307,9 @@ impl App {
         let (curves, curves_path, curves_log) = user_curves();
         let mut known = kept.known;
         known.catch_up(&kept.recent);
+        let on_disk = by_hand::Known { recipes: recipes.clone(), signatures: signatures.clone(), borders: borders.clone(), presets: presets.clone(), curves: curves.clone() };
         let mut app = App {
+            by_hand: by_hand::ByHand::new(on_disk),
             library: Library { recipes, signatures, borders },
             signing: signature::Signing::new(signatures_path),
             bordering: borders::Bordering::new(borders_path),
@@ -1012,6 +1017,7 @@ impl eframe::App for App {
             self.measure_again(&ctx, only, recrop);
         }
         self.autosave(&ctx);
+        self.come_back(&ctx);
         self.keys_in_front(&ctx);
         self.undo_keys(&ctx);
         self.follow_target();
@@ -1036,6 +1042,7 @@ impl eframe::App for App {
         self.delete_window(&ctx);
         self.renumber_window(&ctx);
         self.others_window(&ctx);
+        self.by_hand_window(&ctx);
         self.quit_window(&ctx);
         self.leaving_window(&ctx);
         self.new_roll_window(&ctx);
@@ -1130,6 +1137,7 @@ fn in_words(line: &str) -> String {
         return tr!("not enough room on the disk: about {} needed, {} free in {}", need, free, folder);
     }
     let causes = [
+        ("not saved: the file was changed since plenka read it", tr!("not saved: the file was changed since plenka read it")),
         ("not a little-endian TIFF", tr!("not a TIFF file plenka reads")),
         ("truncated pixel data", tr!("the file is cut short")),
         ("truncated", tr!("the file is cut short")),

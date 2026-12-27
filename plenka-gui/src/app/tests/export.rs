@@ -1564,8 +1564,8 @@ fn recipes_not_saved_are_told_outside_their_window() {
     h.state_mut().reciping.window.open = true;
     h.state_mut().recipes_changed(recipes.clone());
     assert!(h.state().errors.is_empty() && h.state().reciping.window.error.as_ref().unwrap().contains("left as it is"));
-    // Mended: saved again.
-    std::fs::write(&path, "").unwrap();
+    // Mended, as it was: saved again.
+    std::fs::write(&path, plenka_roll::recipes::Recipes::default().to_toml()).unwrap();
     h.state_mut().recipes_changed(recipes);
     assert!(h.state().reciping.window.error.is_none());
     assert!(std::fs::read_to_string(&path).unwrap().contains("proof"));

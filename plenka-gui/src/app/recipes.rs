@@ -6,6 +6,7 @@
 //! each change that does.
 
 use crate::look;
+use super::by_hand::File;
 use super::library::{self, free_name, Card, Frame, Typed};
 use super::{slider, App};
 use crate::i18n::tr;
@@ -323,8 +324,8 @@ impl App {
     pub(super) fn recipes_changed(&mut self, edited: Recipes) {
         self.library.recipes = edited;
         let all = &self.library.recipes;
-        let untold = self.reciping.window.changed(library::problem(&all.list, Recipe::check, |n| tr!("two recipes are named {}", n)), |path| all.save(path));
-        untold.into_iter().for_each(|e| self.fail(e));
+        let problem = library::problem(&all.list, Recipe::check, |n| tr!("two recipes are named {}", n));
+        self.store(File::Recipes, problem);
     }
 
     /// A recipe renamed, or gone: the roll open follows.

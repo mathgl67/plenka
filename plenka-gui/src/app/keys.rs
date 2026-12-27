@@ -100,7 +100,7 @@ impl App {
 
     /// Whether a question is asked: every one goes here.
     fn asked(&self) -> bool {
-        !self.delete.is_empty() || self.others.is_some() || self.leaving.is_some() || matches!(self.quit, Quit::Asked | Quit::Stopping)
+        !self.delete.is_empty() || self.others.is_some() || !self.by_hand.asked.is_empty() || self.leaving.is_some() || matches!(self.quit, Quit::Asked | Quit::Stopping)
     }
 
     /// What is on the screen, for the keys (`keymap::place`).

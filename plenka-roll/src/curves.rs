@@ -7,6 +7,7 @@
 //! the roll's settings, never its name: a roll renders the same on another
 //! computer.
 
+use crate::config::UserFile;
 use anyhow::{bail, Context, Result};
 use plenka_filmscan::curve::{Curve, PRESETS};
 use std::path::{Path, PathBuf};
@@ -103,10 +104,19 @@ impl CurvePresets {
             None => Ok(CurvePresets::default()),
         }
     }
+}
 
-    pub fn save(&self, path: &Path) -> Result<()> {
-        crate::config::readable(path, CurvePresets::load)?;
-        crate::config::write(path, &self.to_toml())
+impl UserFile for CurvePresets {
+    fn read(path: &Path) -> Result<Self> {
+        CurvePresets::load(path)
+    }
+
+    fn checked(&self) -> Result<toml_edit::DocumentMut> {
+        Ok(self.doc.clone())
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        self == other
     }
 }
 
@@ -126,7 +136,7 @@ mod tests {
         let mut c = CurvePresets::load(&path).unwrap();
         assert!(c.list.is_empty());
         c.set("soft S", &Curve::parse("0.2:0.16,0.8:0.86").unwrap()).unwrap();
-        c.save(&path).unwrap();
+        c.save(&path, None).unwrap();
         // A comment written by hand stays through a change.
         let text = format!("# mine\n{}", std::fs::read_to_string(&path).unwrap());
         std::fs::write(&path, text).unwrap();
@@ -136,7 +146,7 @@ mod tests {
         c.set("flat", &Curve::parse("0.5:0.55").unwrap()).unwrap();
         c.set("soft S", &Curve::parse("0.3:0.2").unwrap()).unwrap();
         c.remove("flat");
-        c.save(&path).unwrap();
+        c.save(&path, None).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.starts_with("# mine\n") && !text.contains("flat"), "{text}");
         assert_eq!(CurvePresets::load(&path).unwrap().list, vec![("soft S".to_string(), Curve::parse("0.3:0.2").unwrap())]);
@@ -165,7 +175,7 @@ mod tests {
         let path = d.join(FILE_NAME);
         std::fs::create_dir(&path).unwrap();
         assert!(CurvePresets::load(&path).is_err());
-        assert!(CurvePresets::default().save(&path).is_err());
+        assert!(CurvePresets::default().save(&path, None).is_err());
         // Removing a curve that is not there, from a file without curves.
         let mut c = CurvePresets::parse("", "c").unwrap();
         c.remove("mine");

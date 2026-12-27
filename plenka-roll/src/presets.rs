@@ -7,6 +7,7 @@
 //! `plenka.toml` gets its values, never its name: a roll renders the same on
 //! another computer, and a preset edited later changes no roll.
 
+use crate::config::UserFile;
 use crate::settings_file::{Layer, SettingsFile};
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
@@ -177,13 +178,20 @@ impl Presets {
             None => Ok(Presets::default()),
         }
     }
+}
 
-    /// The presets written to `path`, over the file there (its comments
-    /// kept); not over one that does not read, edited by hand meanwhile.
-    pub fn save(&self, path: &Path) -> Result<()> {
+impl UserFile for Presets {
+    fn read(path: &Path) -> Result<Self> {
+        Presets::load(path)
+    }
+
+    fn checked(&self) -> Result<toml_edit::DocumentMut> {
         self.list.iter().try_for_each(Preset::check)?;
-        crate::config::readable(path, Presets::load)?;
-        crate::config::save(path, self.document()?)
+        self.document()
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        self == other
     }
 }
 
@@ -264,7 +272,7 @@ mod tests {
         let path = d.join("conf").join(FILE_NAME);
         assert_eq!(Presets::load(&path).unwrap(), Presets::default());
         let mut p = Presets::default();
-        p.save(&path).unwrap();
+        p.save(&path, None).unwrap();
         assert_eq!(Presets::load(&path).unwrap(), p);
         // By hand: its order and its comments kept.
         std::fs::write(&path, "# mine\n[zinc] # hard\ncontrast = 0.3 # a lot\ngrain = 0.2\n\n[\"À plat\"]\ncontrast = -0.2\n").unwrap();
@@ -272,7 +280,7 @@ mod tests {
         assert_eq!(p.list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["zinc", "À plat"]);
         p.set(preset("zinc", "contrast = 0.3\nclarity = 0.5"));
         p.set(preset("new", "dust = true"));
-        p.save(&path).unwrap();
+        p.save(&path, None).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         for kept in ["# mine\n", "# hard", "contrast = 0.3 # a lot", "clarity = 0.5"] {
             assert!(text.contains(kept), "{kept:?} in\n{text}");
@@ -281,15 +289,15 @@ mod tests {
         assert_eq!(Presets::load(&path).unwrap(), p);
         // One that does not do is not written.
         let bad = Presets { list: vec![preset("a", "contrast = 9")] };
-        assert!(bad.save(&path).is_err());
+        assert!(bad.save(&path, None).is_err());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
         // Broken by hand meanwhile: left as it is.
         std::fs::write(&path, "[zinc\n").unwrap();
-        assert!(format!("{:#}", p.save(&path).unwrap_err()).contains("left as it is"));
+        assert!(format!("{:#}", p.save(&path, None).unwrap_err()).contains("left as it is"));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "[zinc\n");
         std::fs::write(&path, &text).unwrap();
         // The last ones gone: none, not those plenka comes with.
-        Presets { list: Vec::new() }.save(&path).unwrap();
+        Presets { list: Vec::new() }.save(&path, None).unwrap();
         assert!(Presets::load(&path).unwrap().list.is_empty());
         for (text, why) in [("a = 1\n", "a table"), ("[a", "not TOML"), ("[a]\nwidht = 5\n", "`widht` is not"), ("[a]\n[a.frames.1]\ncontrast = 0.1\n", "`frames` is not")] {
             let e = format!("{:#}", Presets::parse(text, "t").unwrap_err());

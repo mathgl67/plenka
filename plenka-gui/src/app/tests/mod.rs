@@ -3,6 +3,7 @@
 
 //! The window driven without a screen (kittest).
 
+mod by_hand;
 mod crop;
 mod export;
 mod frame_view;

@@ -12,6 +12,7 @@
 //! export watermark (MIT/Apache-2.0); the text is set in Inter (SIL Open
 //! Font License, `assets/fonts/OFL-Inter.txt`) or a font of the user's.
 
+use crate::config::UserFile;
 use crate::recipes::Recipe;
 use crate::roll::{Roll, FIELDS};
 use crate::settings::ConvertArgs;
@@ -412,12 +413,19 @@ impl Signatures {
         };
         Ok(Signatures { dir: path.parent().unwrap_or(Path::new("")).to_path_buf(), ..read })
     }
+}
 
-    /// The signatures written to `path`, over the file there (its comments
-    /// kept).
-    pub fn save(&self, path: &Path) -> Result<()> {
-        crate::config::readable(path, Signatures::load)?;
-        crate::config::save(path, self.document())
+impl UserFile for Signatures {
+    fn read(path: &Path) -> Result<Self> {
+        Signatures::load(path)
+    }
+
+    fn checked(&self) -> Result<toml_edit::DocumentMut> {
+        Ok(self.document())
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        self.list == other.list
     }
 }
 
@@ -689,12 +697,12 @@ mod tests {
         let path = d.join("conf").join(FILE_NAME);
         assert_eq!(Signatures::load(&path).unwrap().list, []);
         let mut s = Signatures { list: vec![Signature::new("a"), Signature::new("b")], dir: d.join("conf") };
-        s.save(&path).unwrap();
+        s.save(&path, None).unwrap();
         assert_eq!(Signatures::load(&path).unwrap(), s);
         // A comment of the user's stays.
         std::fs::write(&path, std::fs::read_to_string(&path).unwrap().replace("[b]", "# mine\n[b]")).unwrap();
         s.list[0].size = 5.0;
-        s.save(&path).unwrap();
+        s.save(&path, None).unwrap();
         assert!(std::fs::read_to_string(&path).unwrap().contains("# mine\n[b]"));
         assert_eq!(Signatures::load(&path).unwrap(), s);
     }

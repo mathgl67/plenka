@@ -92,19 +92,45 @@ pub fn write(path: &Path, text: &str) -> Result<()> {
     crate::atomic::write(path, text)
 }
 
-/// Refuse to write over the file `path` if `load` does not read it: broken
-/// by hand since it was loaded, it still holds what the user wrote.
-pub(crate) fn readable<T>(path: &Path, load: impl FnOnce(&Path) -> Result<T>) -> Result<()> {
-    load(path).map(drop).context("not saved: the file there does not read, it is left as it is")
+/// The file was changed since it was read, by hand or by another plenka:
+/// it is not written over unasked.
+#[derive(Debug)]
+pub struct Changed;
+
+impl std::fmt::Display for Changed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("not saved: the file was changed since plenka read it")
+    }
 }
 
-/// `document` written to `path`, over the file there (its comments kept).
-pub(crate) fn save(path: &Path, document: toml_edit::DocumentMut) -> Result<()> {
-    let text = match read(path) {
-        Ok(Some(old)) => over(document, &old),
-        _ => document.to_string(),
-    };
-    write(path, &text)
+impl std::error::Error for Changed {}
+
+/// One of the user's files, whole: recipes, signatures, borders, presets,
+/// curves.
+pub trait UserFile: Sized {
+    /// What `path` holds; without the file, what plenka comes with.
+    fn read(path: &Path) -> Result<Self>;
+
+    /// The file's document, once everything in it does.
+    fn checked(&self) -> Result<toml_edit::DocumentMut>;
+
+    /// Whether both say the same, whatever their comments.
+    fn same(&self, other: &Self) -> bool;
+
+    /// Written to `path`, over the file there (its comments kept). `known`:
+    /// what that file held when last read or written; if it says something else
+    /// now, [`Changed`], and it is left as it is. None: written over all the
+    /// same. One that does not read, broken by hand, never is; one that is
+    /// gone is made again.
+    fn save(&self, path: &Path, known: Option<&Self>) -> Result<()> {
+        let document = self.checked()?;
+        let Some(old) = read(path)? else { return write(path, &document.to_string()) };
+        let there = Self::read(path).context("not saved: the file there does not read, it is left as it is")?;
+        if known.is_some_and(|k| !k.same(&there)) {
+            return Err(Changed.into());
+        }
+        write(path, &over(document, &old))
+    }
 }
 
 /// The user's configuration folder for plenka: `plenka/` in the system's.
@@ -125,29 +151,78 @@ mod tests {
     use super::*;
     use crate::{borders::Borders, curves::CurvePresets, presets::Presets, recipes::Recipes, signatures::Signatures};
 
+    /// What is checked of a file: its name, its path, a valid text of its own,
+    /// what saves over it.
+    type Check<'a> = &'a dyn Fn(&str, &Path, &str, &dyn Fn(Known) -> Result<()>);
+
+    /// `check` on each of the user's files, by its name, in a folder: with a
+    /// valid text of its own, and what plenka comes with.
+    fn each(check: Check<'_>) {
+        fn one<T: UserFile + Default>(d: &Path, name: &str, text: &str, check: Check<'_>) {
+            let path = d.join(name);
+            check(name, &path, text, &|known| {
+                let there = T::read(&path);
+                match known {
+                    Known::Default => T::default().save(&path, Some(&T::default())),
+                    Known::There => T::default().save(&path, Some(&there?)),
+                    Known::Any => T::default().save(&path, None),
+                }
+            });
+        }
+        let d = crate::testutil::tmp_dir("config-files");
+        one::<Recipes>(&d, "recipes", "[mine]\nfolder = \"x\"\n", check);
+        one::<Signatures>(&d, "signatures", "[mine]\ntext = \"x\"\n", check);
+        one::<Borders>(&d, "borders", "[mine]\nwidth = 5\n", check);
+        one::<CurvePresets>(&d, "curves", "[curves]\nmine = \"0.3:0.2\"\n", check);
+        one::<Presets>(&d, "presets", "[mine]\ncontrast = 0.1\n", check);
+    }
+
+    /// What the file is known to hold when it is saved.
+    enum Known {
+        Default,
+        There,
+        Any,
+    }
+
     /// Not TOML, or TOML with a key misspelt: none of the user's files is
-    /// written over, and each is once it reads again.
+    /// written over, even asked to, and each is once it reads again.
     #[test]
     fn a_file_broken_by_hand_is_left_as_it_is() {
-        let d = crate::testutil::tmp_dir("config-broken");
-        type Save = fn(&Path) -> Result<()>;
-        let all: [(&str, Save); 5] = [
-            ("recipes", |p| Recipes::default().save(p)),
-            ("signatures", |p| Signatures::default().save(p)),
-            ("borders", |p| Borders::default().save(p)),
-            ("curves", |p| CurvePresets::default().save(p)),
-            ("presets", |p| Presets::default().save(p)),
-        ];
-        for (name, save) in all {
-            let path = d.join(name);
+        each(&|name, path, _, save| {
             for broken in ["# mine\n[a\n", "# mine\n[a]\nwidht = 5\n"] {
-                std::fs::write(&path, broken).unwrap();
-                let e = format!("{:#}", save(&path).unwrap_err());
-                assert!(e.contains("left as it is") && e.contains(name), "{e}");
-                assert_eq!(std::fs::read_to_string(&path).unwrap(), broken, "{name}");
+                std::fs::write(path, broken).unwrap();
+                for known in [Known::Default, Known::Any] {
+                    let e = format!("{:#}", save(known).unwrap_err());
+                    assert!(e.contains("left as it is") && e.contains(name), "{e}");
+                }
+                assert_eq!(std::fs::read_to_string(path).unwrap(), broken, "{name}");
             }
-            std::fs::write(&path, "# mine\n").unwrap();
-            save(&path).unwrap();
-        }
+            std::fs::write(path, "# mine\n").unwrap();
+            save(Known::There).unwrap();
+        });
+    }
+
+    /// One changed by hand, and that reads, is not written over unless told
+    /// to; its comments alone are no change, and kept; one gone is made again.
+    #[test]
+    fn a_file_changed_by_hand_is_not_written_over_unasked() {
+        each(&|name, path, text, save| {
+            // None yet, then its own twice in a row.
+            save(Known::Default).unwrap();
+            save(Known::Default).unwrap();
+            let mut there = std::fs::read_to_string(path).unwrap();
+            there.insert_str(0, "# by hand\n");
+            std::fs::write(path, &there).unwrap();
+            save(Known::Default).unwrap_or_else(|e| panic!("{name}: {e:#}"));
+            assert_eq!(std::fs::read_to_string(path).unwrap(), there, "{name}");
+            std::fs::write(path, text).unwrap();
+            assert!(save(Known::Default).unwrap_err().is::<Changed>(), "{name}");
+            assert_eq!(std::fs::read_to_string(path).unwrap(), text, "{name}");
+            save(Known::Any).unwrap();
+            assert!(!std::fs::read_to_string(path).unwrap().contains("mine"), "{name}");
+            std::fs::remove_file(path).unwrap();
+            save(Known::Default).unwrap();
+            assert!(path.exists(), "{name}");
+        });
     }
 }

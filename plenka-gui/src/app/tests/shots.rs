@@ -64,6 +64,11 @@ fn pictures_of_presets() {
         shoot(&mut h, &out, &format!("presets-menu-{name}"));
         h.key_press(egui::Key::Escape);
         h.run_steps(3);
+        // The question about a file changed by hand.
+        h.state_mut().by_hand.asked.push(crate::app::by_hand::File::Presets);
+        shoot(&mut h, &out, &format!("by-hand-{name}"));
+        h.key_press(egui::Key::Escape);
+        h.run_steps(3);
     }
     // On frames, the panel at its narrowest, with a curve of the user's.
     h.state_mut().select(0);

@@ -5,6 +5,7 @@
 //! choose from, the classic ones and the user's.
 
 use super::*;
+use crate::app::by_hand::File;
 
 /// The curve's graph at most, points.
 const CURVE_MAX: f32 = 300.0;
@@ -111,8 +112,9 @@ impl App {
                 if let Some(name) = mine.as_deref()
                     && ui.button(tr!("Remove")).on_hover_text(tr!("Remove {} from your curves", name)).clicked()
                 {
+                    self.catch_up(File::Curves);
                     self.curves.remove(name);
-                    self.save_curves();
+                    self.store(File::Curves, None);
                 }
             });
         }
@@ -123,9 +125,10 @@ impl App {
                 let r = ui.add(egui::TextEdit::singleline(&mut name).desired_width(100.0)).labelled_by(label.id);
                 let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 if ui.button(tr!("Save")).clicked() || enter {
+                    self.catch_up(File::Curves);
                     match self.curves.set(name.trim(), curve) {
                         Ok(()) => {
-                            self.save_curves();
+                            self.store(File::Curves, None);
                             keep = false;
                         }
                         Err(e) => self.panel.curve_error = Some(format!("{e:#}")),
@@ -143,15 +146,6 @@ impl App {
             } else {
                 self.panel.curve_error = None;
             }
-        }
-    }
-
-    /// The user's curves written to their file, if they have one.
-    fn save_curves(&mut self) {
-        let Some(path) = self.curves_path.clone() else { return };
-        match self.curves.save(&path) {
-            Ok(()) => self.log.push(format!("saved {}", path.display())),
-            Err(e) => self.fail(format!("{e:#}")),
         }
     }
 }

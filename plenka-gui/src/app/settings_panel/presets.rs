@@ -6,8 +6,9 @@
 //! the window of the user's presets.
 
 use super::*;
+use crate::app::by_hand::File;
 use crate::app::library::{self, free_name, Card, Gone, Typed};
-use plenka_roll::presets::{Preset, Presets, BUILT_IN, KEYS, OF_ONE_FILM};
+use plenka_roll::presets::{Preset, BUILT_IN, KEYS, OF_ONE_FILM};
 use std::collections::BTreeSet;
 
 /// The width of the window that saves a preset, points.
@@ -300,6 +301,7 @@ impl App {
     /// The preset `draft` among the user's, and in their file; as before if
     /// it cannot be.
     fn keep_preset(&mut self, draft: &Draft) -> anyhow::Result<()> {
+        self.catch_up(File::Presets);
         let typed = draft.name.trim();
         let name = named(&self.presets.list, typed).map_or(typed, |p| &p.name).to_string();
         let settings = draft.settings.iter().filter(|(k, _)| draft.ticked.contains(*k)).map(|(k, v)| (k.clone(), v.clone())).collect();
@@ -307,11 +309,9 @@ impl App {
         preset.check()?;
         let mut all = self.presets.clone();
         all.set(preset);
-        if let Some(path) = &self.presetting.window.path {
-            all.save(path)?;
-        }
-        self.presets = all;
-        Ok(())
+        self.store_presets(all).inspect_err(|e| {
+            self.ask_about(File::Presets, e);
+        })
     }
 
     /// The window of the user's presets, when open.
@@ -390,16 +390,19 @@ impl App {
         if back {
             window.put_back(&mut edited.list, taken);
         }
+        let mut changed = false;
         if edited != self.presets {
             self.presets = edited;
-            let all: &Presets = &self.presets;
-            let untold = window.changed(library::problem(&all.list, Preset::check, |n| tr!("two presets are named {}", n)), |path| all.save(path));
-            untold.into_iter().for_each(|e| self.fail(e));
-        }
-        if refused.is_some() {
-            window.error = refused;
+            changed = true;
         }
         self.presetting.window = window;
+        if changed {
+            let problem = library::problem(&self.presets.list, Preset::check, |n| tr!("two presets are named {}", n));
+            self.store(File::Presets, problem);
+        }
+        if refused.is_some() {
+            self.presetting.window.error = refused;
+        }
         if add {
             self.draft_preset();
         }

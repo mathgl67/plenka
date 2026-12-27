@@ -10,7 +10,7 @@ use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::look;
 use eframe::egui;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// The list's width, points.
 pub(super) const LIST: f32 = 210.0;
@@ -217,21 +217,10 @@ impl<T: Thing> Window<T> {
         Some((name, places, recipes))
     }
 
-    /// The library changed: `problem`, what does not do; else saved by `save`.
-    /// Returned, to be told elsewhere: that it was not, the window not open to
-    /// say it (closed on a name typed, or changed from another one).
-    #[must_use]
-    pub(super) fn changed(&mut self, problem: Option<String>, save: impl FnOnce(&Path) -> anyhow::Result<()>) -> Option<String> {
-        self.error = problem;
-        if self.error.is_none()
-            && let Some(path) = &self.path
-            && let Err(e) = save(path)
-        {
-            let e = format!("{e:#}");
-            self.error = Some(super::in_words(&e));
-            return (!self.open).then_some(e);
-        }
-        None
+    /// The library was read again, of `len` things: nothing under way stays.
+    pub(super) fn afresh(&mut self, len: usize) {
+        self.shown = self.shown.min(len.saturating_sub(1));
+        (self.typing, self.gone, self.error) = (None, None, None);
     }
 }
 

@@ -125,9 +125,13 @@ repository's `CLAUDE.md`.
   `defects.rs` (D: what the infrared cleaning found, drawn once by
   `work::defects` through `Proxy::defects`, a proxy of the mask, whatever the
   zoom, its levels halved without losing a speck),
+  `by_hand.rs` (the user's files, `File`, changed outside plenka: every one is
+  saved by `App::store`; `come_back`, those changed read again when the window has
+  the focus again and nothing waits to be saved; `by_hand_window`, the question
+  when both sides changed; `catch_up`, before one more is added),
   `library.rs` (what the recipes', signatures' and borders' windows
   share: `Window<T: Thing>` (open, shown, the name typed, the one removed;
-  `list`, `drawn`, `put_back`, `changed`), `Frame`, a modal of a fixed size, `card`, `columns`, `typed`: a name
+  `list`, `drawn`, `put_back`, `afresh`), `Frame`, a modal of a fixed size, `card`, `columns`, `typed`: a name
   taken once its field is left, dropped with a thing removed; `Gone`: the last one removed, put back while the window is open), `recipes.rs` (the recipes' window: added, duplicated, removed,
   edited, saved to `App::recipes_path` on each change that does; the
   tests use the built-in recipes and save none), `borders.rs`
@@ -195,7 +199,7 @@ repository's `CLAUDE.md`.
   removed on a graph over the frame's preview histogram
   (`Frame::histogram`; the roll's: their mean); folded until **Graph** (`curves::graph_button`); above it the Preset list
   (`curve_presets`: `curve::NAMES`, then `App::curves`), Save…, Remove
-  (`save_curves` to `App::curves_path`; none in the tests).
+  (`App::store` to `App::curves_path`; none in the tests).
   Cropping (`app/crop.rs`, `CropTool`): on the positive alone (`App::cropping`, `start_crop`,
   C: `ViewRequest::whole` renders the whole
   scan, `DetailView::whole`): the picture kept in mm of the straightened
