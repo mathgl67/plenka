@@ -109,7 +109,7 @@ pub fn roll_scans(dir: &Path) -> Vec<(u32, PathBuf)> {
 
 /// The frame number of a file `roll_scans` takes for a scan: `NN.tiff` or
 /// `<name>-NN.tiff`, not a preview nor a positive's reduced copy.
-fn scan_number(path: &Path) -> Option<u32> {
+pub(crate) fn scan_number(path: &Path) -> Option<u32> {
     let name = path.file_name()?.to_str()?;
     let stem = name.strip_suffix(".tiff").or_else(|| name.strip_suffix(".tif"))?;
     let (head, digits) = stem.rsplit_once('-').unwrap_or(("", stem));

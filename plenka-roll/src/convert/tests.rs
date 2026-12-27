@@ -34,7 +34,7 @@ fn save(img: &Image, path: &Path) {
     tiff::write(std::fs::File::create(path).unwrap(), img).unwrap();
 }
 
-fn image16(w: u32, h: u32, spp: usize, f: impl Fn(u32, u32, usize) -> f32) -> Image {
+pub(crate) fn image16(w: u32, h: u32, spp: usize, f: impl Fn(u32, u32, usize) -> f32) -> Image {
     let mut data = Vec::new();
     for y in 0..h {
         for x in 0..w {
