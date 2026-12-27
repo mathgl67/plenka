@@ -275,7 +275,8 @@ impl App {
         let body = |ui: &mut egui::Ui| {
             ui.label(tr!("What was changed here is not saved. Read the file again, and it is to be done again; replace the file, and what was changed in it is lost."));
         };
-        let answers = [safe(Do::Read, tr!("Read the file again")), safe(Do::Leave, tr!("Cancel")), danger(Do::Replace, tr!("Replace the file"))];
+        // Enter is Cancel: both others lose something.
+        let answers = [safe(Do::Leave, tr!("Cancel")), safe(Do::Read, tr!("Read the file again")), danger(Do::Replace, tr!("Replace the file"))];
         let Some(answer) = question::ask(ctx, "by-hand", &title, body, &answers, Do::Leave) else { return };
         self.by_hand.asked.remove(0);
         self.by_hand.asking = false;

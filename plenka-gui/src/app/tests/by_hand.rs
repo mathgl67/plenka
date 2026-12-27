@@ -75,9 +75,15 @@ fn a_change_by_hand_is_asked_about() {
     // What waits is not lost by leaving and coming back.
     away(&mut h, || {});
     assert_eq!(h.state().library.recipes.list[1].quality, 82);
-    // Read again: Enter, the first answer.
+    // Enter loses nothing: it cancels too.
     quality(&mut h, 83);
     h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert!(h.query_by_label(TITLE).is_none());
+    assert_eq!((h.state().library.recipes.list[1].quality, read(&conf, "recipes.toml")), (83, there.clone()));
+    // Read again.
+    quality(&mut h, 84);
+    h.get_by_label("Read the file again").click();
     h.run_steps(3);
     assert_eq!(read(&conf, "recipes.toml"), there);
     let r = h.state().library.recipes.clone();
