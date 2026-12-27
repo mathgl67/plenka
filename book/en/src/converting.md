@@ -141,6 +141,7 @@ With `-o` and no `--export` only:
 |---|---|---|
 | `--film negative\|slide` | the roll's | the film: negatives inverted, slides only exposed (see [Work with slides](slides.md)); by default `film` in `plenka.toml`, else negative |
 | `--settings <file>` | `plenka.toml` | the roll's settings file |
+| `--preset <name>` | | the settings of a [preset](presets.md), over the roll's and under the options given; repeat for several, the last one wins |
 
 ### Contact sheet
 

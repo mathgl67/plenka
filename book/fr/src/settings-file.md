@@ -34,8 +34,9 @@ De la plus faible à la plus forte :
 
 1. les valeurs par défaut ;
 2. les réglages du rouleau dans le fichier ;
-3. la ligne de commande ;
-4. les valeurs propres d'une vue dans `[frames.N]`.
+3. les [`--preset`](presets.md#en-ligne-de-commande) de la ligne de commande ;
+4. ses autres options ;
+5. les valeurs propres d'une vue dans `[frames.N]`.
 
 ## Les réglages propres d'une vue
 

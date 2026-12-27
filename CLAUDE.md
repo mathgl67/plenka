@@ -53,7 +53,7 @@ Five crates (Cargo workspace):
 - **`plenka-roll`:** rolls: everything the `plenka` command does besides
   parsing its command line, as a library the GUI uses too. Settings
   (`plenka.toml`), scanning, conversion in two passes, TIFF, DNG, the user's
-  recipes, signatures and borders.
+  recipes, signatures, borders and presets.
 - **`plenka-cli`:** the `plenka` binary: `main.rs`, clap commands and dispatch
   to `plenka-roll`; `dev.rs`, protocol tools under `plenka dev`.
 - **`plenka-gui`:** the `plenka-gui` interface (eframe/egui 0.38).

@@ -12,6 +12,17 @@
 - `--perspective` (`V,H[,F]` or `auto`) and `--stretch` at the command line
   and in `plenka.toml`; off by default. On DNG too.
 
+### Presets
+
+- Settings kept under a name, for any roll: **Presets**, at the top of the
+  Settings tab, lays one on the whole roll or on the frames selected. It changes
+  the settings it holds, and leaves the others; one undo takes it back.
+- **Save these settings…** keeps those changed, each ticked or not; **Manage
+  presets…** renames, copies and removes them (`presets.toml` in the
+  configuration folder). Five come with plenka.
+- `plenka presets` lists them; `--preset`, on `convert` and
+  `scan-frames --convert`, uses them.
+
 ### Export
 
 - The positives say in EXIF too, not in XMP alone, the camera, lens, aperture,

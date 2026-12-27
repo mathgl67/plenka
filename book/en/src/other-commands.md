@@ -90,6 +90,15 @@ plenka borders
 Shows where your [borders](exporting.md#borders) file is, and lists them:
 name, and the values `--border` would take.
 
+## presets: the presets
+
+```sh
+plenka presets
+```
+
+Shows where your [presets](presets.md) file is, and lists them: name, and
+settings.
+
 ## The scanner
 
 | Command | |

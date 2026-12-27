@@ -96,6 +96,15 @@ plenka borders
 Montre où est votre fichier de [bordures](exporting.md#bordures), et les
 liste : nom, et les valeurs que prendrait `--border`.
 
+## presets : les préréglages
+
+```sh
+plenka presets
+```
+
+Montre où est votre fichier de [préréglages](presets.md), et les liste : nom,
+et réglages.
+
 ## Le scanner
 
 | Commande | |

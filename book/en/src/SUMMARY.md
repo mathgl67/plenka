@@ -20,6 +20,7 @@
 - [Crop, straighten and turn](crop.md)
 - [Work with black and white](black-and-white.md)
 - [Work with slides](slides.md)
+- [Keep settings, and use them again](presets.md)
 - [Export the positives](exporting.md)
 - [Make a contact sheet](contact-sheet.md)
 - [Undo, and go back to an earlier version](history.md)
@@ -50,6 +51,7 @@
 - [recipes.toml: the export recipes](recipes-file.md)
 - [signatures.toml: the signatures](signatures-file.md)
 - [borders.toml: the borders](borders-file.md)
+- [presets.toml: the presets](presets-file.md)
 - [Output formats](output-formats.md)
 
 # Help
