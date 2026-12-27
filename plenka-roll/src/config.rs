@@ -2,7 +2,7 @@
 // Copyright (C) 2026 mathgl67
 
 //! The files of the user's configuration folder, for all rolls: recipes,
-//! signatures, borders, curves. Where they are, read and written, written
+//! signatures, borders, curves, presets. Where they are, read and written, written
 //! over the file there with its comments kept.
 
 use anyhow::{Context, Result};

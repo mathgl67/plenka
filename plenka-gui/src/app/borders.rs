@@ -153,6 +153,7 @@ impl App {
     pub(super) fn borders_changed(&mut self, edited: Borders) {
         self.library.borders = edited;
         let all = &self.library.borders;
-        self.bordering.changed(library::problem(&all.list, Named::check, |n| tr!("two borders are named {}", n)), |path| all.save(path));
+        let untold = self.bordering.changed(library::problem(&all.list, Named::check, |n| tr!("two borders are named {}", n)), |path| all.save(path));
+        untold.into_iter().for_each(|e| self.fail(e));
     }
 }

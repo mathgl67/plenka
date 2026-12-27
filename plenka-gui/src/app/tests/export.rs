@@ -1541,3 +1541,32 @@ fn rejected_frames_are_not_exported() {
     assert!(written.len() == 2 && written[0].ends_with("-01.tiff") && written[1].ends_with("-03.tiff"), "{written:?}");
     assert!(std::fs::read_to_string(d.join("plenka.toml")).unwrap().contains("[frames.2]\nreject = true"));
 }
+
+/// The recipes' file broken by hand meanwhile: a signature renamed from its
+/// own window cannot be followed in it. It is left as it is, and said over the
+/// view, the recipes' window being closed; in it, once open.
+#[test]
+fn recipes_not_saved_are_told_outside_their_window() {
+    let d = synthetic_roll("recipes-broken", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let path = d.join("recipes.toml");
+    std::fs::write(&path, "[web\n").unwrap();
+    h.state_mut().reciping.window.path = Some(path.clone());
+    let mut recipes = h.state().library.recipes.clone();
+    recipes.list[0].signature = Some("proof".into());
+    h.state_mut().library.recipes = recipes.clone();
+    h.state_mut().signature_renamed("proof", Some("mine"));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "[web\n");
+    assert!(h.state().errors.last().unwrap().contains("left as it is"));
+    // Its own window says it itself.
+    h.state_mut().errors.clear();
+    h.state_mut().reciping.window.open = true;
+    h.state_mut().recipes_changed(recipes.clone());
+    assert!(h.state().errors.is_empty() && h.state().reciping.window.error.as_ref().unwrap().contains("left as it is"));
+    // Mended: saved again.
+    std::fs::write(&path, "").unwrap();
+    h.state_mut().recipes_changed(recipes);
+    assert!(h.state().reciping.window.error.is_none());
+    assert!(std::fs::read_to_string(&path).unwrap().contains("proof"));
+}

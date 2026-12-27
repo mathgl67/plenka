@@ -289,7 +289,7 @@ impl App {
                     self.say(if self.presetting.window.path.is_some() { tr!("preset “{}” saved", name) } else { tr!("preset “{}” kept until plenka is closed", name) });
                     return;
                 }
-                Err(e) => draft.error = Some(format!("{e:#}")),
+                Err(e) => draft.error = Some(crate::app::in_words(&format!("{e:#}"))),
             }
         }
         if !close && !modal.should_close() {
@@ -393,7 +393,8 @@ impl App {
         if edited != self.presets {
             self.presets = edited;
             let all: &Presets = &self.presets;
-            window.changed(library::problem(&all.list, Preset::check, |n| tr!("two presets are named {}", n)), |path| all.save(path));
+            let untold = window.changed(library::problem(&all.list, Preset::check, |n| tr!("two presets are named {}", n)), |path| all.save(path));
+            untold.into_iter().for_each(|e| self.fail(e));
         }
         if refused.is_some() {
             window.error = refused;

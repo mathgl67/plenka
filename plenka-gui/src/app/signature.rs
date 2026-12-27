@@ -540,7 +540,8 @@ impl App {
     pub(super) fn signatures_changed(&mut self, edited: Signatures) {
         self.library.signatures = edited;
         let all = &self.library.signatures;
-        self.signing.window.changed(library::problem(&all.list, Signature::check, |n| tr!("two signatures are named {}", n)), |path| all.save(path));
+        let untold = self.signing.window.changed(library::problem(&all.list, Signature::check, |n| tr!("two signatures are named {}", n)), |path| all.save(path));
+        untold.into_iter().for_each(|e| self.fail(e));
     }
 
     /// A signature renamed, or removed (`to` none): the roll open follows

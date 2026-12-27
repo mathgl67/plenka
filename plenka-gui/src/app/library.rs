@@ -218,14 +218,20 @@ impl<T: Thing> Window<T> {
     }
 
     /// The library changed: `problem`, what does not do; else saved by `save`.
-    pub(super) fn changed(&mut self, problem: Option<String>, save: impl FnOnce(&Path) -> anyhow::Result<()>) {
+    /// Returned, to be told elsewhere: that it was not, the window not open to
+    /// say it (closed on a name typed, or changed from another one).
+    #[must_use]
+    pub(super) fn changed(&mut self, problem: Option<String>, save: impl FnOnce(&Path) -> anyhow::Result<()>) -> Option<String> {
         self.error = problem;
         if self.error.is_none()
             && let Some(path) = &self.path
             && let Err(e) = save(path)
         {
-            self.error = Some(format!("{e:#}"));
+            let e = format!("{e:#}");
+            self.error = Some(super::in_words(&e));
+            return (!self.open).then_some(e);
         }
+        None
     }
 }
 
