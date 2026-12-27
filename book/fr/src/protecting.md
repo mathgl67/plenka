@@ -1,0 +1,79 @@
+# Protéger les scans bruts
+
+Avec les années, un disque peut perdre quelques octets sans rien dire, et un
+seul suffit à abîmer une bande d'un scan. plenka écrit une *parité* à côté des
+scans bruts d'un rouleau : des données en plus, à partir desquelles les parties
+abîmées peuvent être refaites, à l'identique.
+
+Elle ne remplace pas une sauvegarde : la parité est perdue avec le disque où
+elle se trouve. Copiez le rouleau avec ses fichiers de parité, et chaque copie
+pourra être vérifiée et réparée seule.
+
+Cela se fait en ligne de commande, pour l'instant.
+
+## Protéger un rouleau
+
+```sh
+plenka protect rouleau/
+```
+
+écrit deux fichiers dans le dossier du rouleau, pour les scans et leurs passes
+infrarouges :
+
+- `scans.par2`, les sommes de contrôle ;
+- `scans.vol000+202.par2`, la parité (202 : son nombre de blocs).
+
+`plenka.toml`, `roll.toml` et les positifs ne sont pas protégés : les deux
+premiers changent, les autres peuvent être exportés à nouveau.
+
+Par défaut, la parité fait 10 % de la taille des scans. Elle répare beaucoup de
+petits dégâts ; qu'elle refasse aussi une vue entière perdue dépend du nombre de
+vues qui la partagent. Pour en être sûr :
+
+```sh
+plenka protect rouleau/ --parity frame
+```
+
+en écrit assez pour la plus grosse vue, avec sa passe infrarouge : environ 6 %
+pour un rouleau de 18 vues, 25 % pour un de 4.
+
+Protégez à nouveau le rouleau après avoir numérisé d'autres vues, ou les avoir
+[renumérotées](light-table.md#renuméroter-les-vues) : toute la parité est alors
+recalculée.
+
+## Vérifier un rouleau
+
+```sh
+plenka verify rouleau/
+```
+
+lit tous les scans, ne change rien, et nomme ceux qui sont abîmés, absents, ou
+pas encore protégés. Les vues renumérotées depuis sont reconnues à leur
+contenu. La commande échoue (code de sortie 1) quand quelque chose n'est plus
+comme avant, pour qu'un script le sache.
+
+## Réparer un rouleau
+
+Les fichiers sont au format PAR2 : tout programme qui le lit répare le rouleau,
+avec ou sans plenka. Avec
+[par2cmdline](https://github.com/Parchive/par2cmdline), dans le dossier du
+rouleau :
+
+```sh
+par2 repair scans.par2
+```
+
+Il garde chaque fichier abîmé à côté du fichier réparé, sous le nom
+`01.tiff.1`. Si les vues ont été renumérotées depuis leur protection, il leur
+rend leurs anciens noms : copiez d'abord le dossier, et réparez la copie.
+
+## Un scan que vous avez changé vous-même
+
+`plenka protect` vérifie les scans avec la parité présente avant d'en écrire une
+nouvelle, et refuse quand l'un d'eux a changé : le dégât serait protégé lui
+aussi. Pour une vue que vous avez numérisée à nouveau ou supprimée, dites-le
+par son numéro :
+
+```sh
+plenka protect rouleau/ --accept 7
+```

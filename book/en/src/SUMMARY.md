@@ -24,6 +24,7 @@
 - [Export the positives](exporting.md)
 - [Make a contact sheet](contact-sheet.md)
 - [Undo, and go back to an earlier version](history.md)
+- [Protect the raw scans](protecting.md)
 
 # Understanding
 

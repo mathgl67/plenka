@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Raw scans protected
+
+- `plenka protect` writes parity beside a roll's raw scans, from which parts a
+  disk lost over the years can be made again: 10% of their size, or enough for a
+  whole frame (`--parity frame`). The files are PAR2: any program that reads it
+  checks and repairs the roll, without plenka.
+- `plenka verify` checks the scans, and names those damaged or missing.
+
 ### Perspective
 
 - Leaning walls put upright, in the crop tool (C): **Straighten by itself**,
