@@ -223,14 +223,14 @@ impl Shown {
 
     /// The picture's width and height on the scan, mm, by the length of a
     /// pixel in its middle.
-    /// The picture's width as it is shown, in pixels of the scan.
-    pub(super) fn width_px(&self) -> f64 {
-        if self.orient.quarters % 2 == 1 { self.size.1 } else { self.size.0 }
-    }
-
     pub(super) fn size_mm(&self) -> (f64, f64) {
         let p = self.place.pixel_mm(self.size.0 / 2.0, self.size.1 / 2.0);
         (self.size.0 * p.0, self.size.1 * p.1)
+    }
+
+    /// The picture's width as it is shown, in pixels of the scan.
+    pub(super) fn width_px(&self) -> f64 {
+        if self.orient.quarters % 2 == 1 { self.size.1 } else { self.size.0 }
     }
 
     /// The middle of the picture, mm.
@@ -621,6 +621,7 @@ impl App {
         self.view.put_down(Tool::Masks);
         if open {
             self.view.retouch.forget();
+            self.view.print.forget(false);
             self.view.tool = Tool::Masks;
             // Its list and sliders are in the side panel.
             (self.tab, self.hide_panel) = (Tab::Settings, false);

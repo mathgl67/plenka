@@ -14,7 +14,7 @@
 - [Retirer poussières et rayures](dust.md)
 - [Retoucher poussières, poils et rayures à la main](retouch.md)
 - [Régler l'exposition et le contraste](tone.md)
-- [Tirer comme sous l'agrandisseur](print.md)
+- [Tirer comme sous l'agrandisseur](darkroom.md)
 - [Éclaircir ou assombrir une partie de l'image](masks.md)
 - [Régler la couleur](color.md)
 - [Régler la netteté et le grain](sharpness.md)

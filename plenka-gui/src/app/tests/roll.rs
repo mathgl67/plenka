@@ -646,12 +646,14 @@ fn the_top_bar_the_report_and_broken_files() {
     assert!(!h.state().perf.open);
     assert_eq!(h.state().screen, Screen::Roll);
 
+    h.state_mut().stops = crate::app::print::Stops::new(true, Some(2));
     let mut storage = Storage::default();
     eframe::App::save(h.state_mut(), &mut storage);
     let kept: Remembered = eframe::get_value(&storage, eframe::APP_KEY).unwrap();
     assert_eq!(kept.recent.first().map(PathBuf::as_path), Some(real.as_path()));
     assert_eq!(kept.theme, egui::ThemePreference::Light);
     assert_eq!((kept.size, kept.thumb, kept.tab), (Some(125), Some(300.0), Tab::Export));
+    assert_eq!((kept.stops, kept.stop_step), (true, Some(2)));
 }
 
 /// A frame scanned out of focus is marked soft; the others are not.

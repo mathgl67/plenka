@@ -148,7 +148,7 @@ impl App {
     /// Frame `i` under the enlarger, when its ring in tone goes by stops and
     /// half grades: in black and white, if asked.
     fn ring_easel(&self, i: usize) -> Option<Easel> {
-        self.easel(i).filter(|_| self.stops.on && self.is_bw())
+        self.easel(i).filter(|_| self.stops.on && self.ring_prints())
     }
 
     /// Whether a ring in tone can go by stops and grades here.
@@ -222,7 +222,7 @@ impl App {
             })
             .collect();
         let frame = self.roll_frames().swap_remove(i);
-        let key = self.view.ring.key.fetch_add(1, Ordering::Relaxed) + 1;
+        let key = work::tiles_key(&self.view.ring.key);
         let job = work::RingJob { tiles: work::Tiles::Ring, item: Item { index: i, frame, measured, proxy }, k, roll: roll.clone(), edge: None, variants, key };
         let to = work::ToApp { tx: self.work.tx.clone(), ctx: ctx.clone(), cancel: Default::default() };
         work::ring(job, self.view.ring.key.clone(), to);
@@ -366,9 +366,7 @@ impl App {
             _ => tr!("frames {}: {}", self.numbers_of(&all), text),
         });
     }
-}
 
-impl App {
     /// The exposure and the contrast taken each on its own: (key, from, to,
     /// the frame it is for; none, the roll).
     fn take_tone(&mut self, i: usize, all: [(&str, f32, f32, Option<u32>); 2]) {

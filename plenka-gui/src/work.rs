@@ -742,10 +742,23 @@ pub struct RingJob {
     pub key: u64,
 }
 
+/// A key for a new [`RingJob`], kept in `current`: the work asked before stops.
+/// Never one given already, even to another roll's view, whose tiles may
+/// still come.
+pub fn tiles_key(current: &AtomicU64) -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    let key = LAST.fetch_add(1, Ordering::Relaxed) + 1;
+    current.store(key, Ordering::Relaxed);
+    key
+}
+
 /// The `part` of `image` (see [`Variant`]), a pixel at least.
 fn part_of(image: egui::ColorImage, part: Option<[f32; 4]>) -> egui::ColorImage {
     let Some([x0, y0, x1, y1]) = part else { return image };
     let [w, h] = image.resolution();
+    if w == 0 || h == 0 {
+        return image;
+    }
     let side = |a: f32, b: f32, n: usize| {
         let at = |v: f32| (v * n as f32).round() as usize;
         let from = at(a).min(n - 1);
@@ -1177,6 +1190,7 @@ mod tests {
         // Never empty, nor outside.
         assert_eq!(part(Some([1.0, 1.0, 1.0, 1.0])), ([1, 1], vec![23]));
         assert_eq!(part(Some([0.0, 0.0, 0.01, 9.0])).0, [1, 4]);
+        assert_eq!(part_of(egui::ColorImage::new([0, 0], Vec::new()), Some([0.0; 4])).resolution(), [0, 0]);
     }
 
     #[test]

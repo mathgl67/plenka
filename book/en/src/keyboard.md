@@ -70,7 +70,7 @@ or a word. They act unless text is being typed. A letter is the one the key bear
 | <kbd>C</kbd> | [crop](crop.md#crop-to-a-ratio) on the positive |
 | <kbd>M</kbd> | [the masks](masks.md): a part of the picture lighter or darker |
 | <kbd>S</kbd> | [retouch](retouch.md), the stamp: dust, a hair, a scratch |
-| <kbd>T</kbd> | [print](print.md): the exposure in stops, the paper's grade, test strips |
+| <kbd>T</kbd> | [print](darkroom.md): the exposure in stops, the paper's grade, test strips |
 | <kbd>G</kbd> | variants: the frame among others of its color or tone |
 | <kbd>N</kbd> | the negative and the picture's place |
 | <kbd>A</kbd> | before and after side by side; held down: the picture before the changes, until released |

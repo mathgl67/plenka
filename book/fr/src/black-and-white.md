@@ -28,7 +28,7 @@ d'ordinaire :
 
 Pour choisir l'exposition et le contraste à l'œil, ouvrez une vue et appuyez
 sur <kbd>G</kbd> : [les variantes](tone.md#à-lœil--lanneau) la montrent parmi huit
-variantes. Habitué du labo ? <kbd>T</kbd>, [Tirage](print.md), va par stops, par
+variantes. Habitué du labo ? <kbd>T</kbd>, [Tirage](darkroom.md), va par stops, par
 grades et par bandes d'essai.
 
 ```sh

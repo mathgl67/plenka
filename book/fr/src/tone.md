@@ -41,7 +41,7 @@ réglages ou que la vue a les siens ; l'exposition automatique du rouleau
 devient alors une exposition réglée.
 
 En noir et blanc, **Stops** au lieu de **EV** va par stops sous l'agrandisseur et par
-demi-grades : voir [Tirer comme sous l'agrandisseur](print.md).
+demi-grades : voir [Tirer comme sous l'agrandisseur](darkroom.md).
 
 ## Une partie de l'image
 

@@ -71,7 +71,7 @@ touches à cette place, sans <kbd>Maj</kbd> en AZERTY aussi.
 | <kbd>C</kbd> | [recadrer](crop.md#recadrer-à-des-proportions) sur le positif |
 | <kbd>M</kbd> | [les masques](masks.md) : une partie de l'image plus claire ou plus sombre |
 | <kbd>S</kbd> | [la retouche](retouch.md), le tampon : une poussière, un poil, une rayure |
-| <kbd>T</kbd> | [le tirage](print.md) : la pose en stops, le grade du papier, les bandes d'essai |
+| <kbd>T</kbd> | [le tirage](darkroom.md) : la pose en stops, le grade du papier, les bandes d'essai |
 | <kbd>G</kbd> | les variantes : la vue parmi d'autres de sa couleur ou de son ton |
 | <kbd>N</kbd> | le négatif et la place de l'image |
 | <kbd>A</kbd> | avant et après côte à côte ; tenue : l'image avant les changements, jusqu'à ce que la touche soit relâchée |

@@ -248,7 +248,7 @@ impl PrintTool {
     fn close(&mut self) {
         (self.strip, self.asked, self.failed) = (None, None, None);
         self.tiles = Default::default();
-        self.key.fetch_add(1, Ordering::Relaxed);
+        work::tiles_key(&self.key);
     }
 
     /// The strip shown.
@@ -256,10 +256,15 @@ impl PrintTool {
         self.strip.as_ref().map(|s| s.vary)
     }
 
-    /// How many times tiles were asked.
+    /// The key of the tiles: another one once they are made again.
     #[cfg(test)]
     pub(super) fn made(&self) -> u64 {
         self.key.load(Ordering::Relaxed)
+    }
+
+    #[cfg(test)]
+    pub(super) fn failed(&self) -> Option<&str> {
+        self.failed.as_deref()
     }
 
     #[cfg(test)]
@@ -550,7 +555,7 @@ impl App {
         let variants = want.prints.iter().enumerate().filter_map(|(slot, (s, part))| Some(work::Variant { slot, args: with(&fa, (*s)?), part: Some(*part) })).collect();
         let sharp = full.is_some();
         let frame = self.roll_frames().swap_remove(i);
-        let key = self.view.print.key.fetch_add(1, Ordering::Relaxed) + 1;
+        let key = work::tiles_key(&self.view.print.key);
         let item = Item { index: i, frame, measured, proxy: full.unwrap_or(proxy) };
         let job = work::RingJob { tiles: Tiles::Strip, item, k, roll: roll.clone(), edge: want.edge, variants, key };
         let to = work::ToApp { tx: self.work.tx.clone(), ctx: ctx.clone(), cancel: Default::default() };

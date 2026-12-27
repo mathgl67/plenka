@@ -30,7 +30,7 @@ a gradient's two ends. A drag anywhere else moves the image.
 | **Follow the edges** | stop at the picture's own edges, [see below](#follow-the-edges) |
 | **Tones** | act on the light or the dark tones only, [see below](#only-some-tones) |
 | **Grain and sharpness** | soften the grain or sharpen here more than elsewhere (below 0, less); judge it at 100% (<kbd>Z</kbd>) |
-| **EV**, **Stops** | how the exposure is counted: in stops of light, or [as under the enlarger](print.md#the-variants-and-the-masks-in-stops), where more darkens (not on slides) |
+| **EV**, **Stops** | how the exposure is counted: in stops of light, or [as under the enlarger](darkroom.md#the-variants-and-the-masks-in-stops), where more darkens (not on slides) |
 | double-click a slider | back to its default |
 | <kbd>Delete</kbd> | delete the chosen mask |
 | <kbd>Ctrl+Z</kbd> | undo the last gesture |

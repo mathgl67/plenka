@@ -323,3 +323,35 @@ fn a_mask_burnt_in() {
     assert_eq!(zone(&h), burnt);
     settle(&mut h);
 }
+
+/// Tiles asked for a roll that come once another is open are not its own.
+#[test]
+fn tiles_late_from_another_roll() {
+    let (d, other) = (bw_roll("print-late", 2), bw_roll("print-late-other", 2));
+    let mut h = printing(&d);
+    h.state_mut().show_strip(Some(Vary::Exposure));
+    strip_made(&mut h);
+    let late = h.state().view.print.made();
+    let ctx = h.ctx.clone();
+    h.state_mut().open(&ctx, &other);
+    settle(&mut h);
+    h.state_mut().select(1);
+    h.state_mut().open_view();
+    settle(&mut h);
+    h.state_mut().open_print(true);
+    h.state_mut().show_strip(Some(Vary::Exposure));
+    strip_made(&mut h);
+    let shades = h.state().view.print.shades();
+    let black = egui::ColorImage::new([1, 1], vec![egui::Color32::BLACK]);
+    for key in 0..=late {
+        h.state_mut().strip_tile(&ctx, key, 3, Ok(black.clone()));
+        h.state_mut().ring_tile(&ctx, key, 3, Ok(black.clone()));
+    }
+    assert_eq!(h.state().view.print.shades(), shades);
+    // What cannot be rendered is said, by the work under way alone.
+    let now = h.state().view.print.made();
+    h.state_mut().strip_tile(&ctx, late, 3, Err("late".into()));
+    h.state_mut().strip_tile(&ctx, now, 3, Err("no memory".into()));
+    h.run_steps(2);
+    assert_eq!(h.state().view.print.failed(), Some("no memory"));
+}

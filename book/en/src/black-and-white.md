@@ -27,7 +27,7 @@ matters:
 
 To choose exposure and contrast by eye, open a frame and press
 <kbd>G</kbd>: [the variants](tone.md#by-eye-the-ring) show it among eight
-variants. Used to the darkroom? <kbd>T</kbd>, [Print](print.md), goes by stops, grades
+variants. Used to the darkroom? <kbd>T</kbd>, [Print](darkroom.md), goes by stops, grades
 and test strips.
 
 ```sh
