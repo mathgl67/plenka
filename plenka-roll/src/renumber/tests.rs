@@ -254,6 +254,49 @@ fn a_forged_journal_is_refused() {
     }
 }
 
+/// A journal and a log with bytes changed: refused, or the scans still all
+/// there, each once.
+#[test]
+fn damaged_journals_lose_no_scan() {
+    let d = roll("renumber-damaged");
+    apply(&d, &backwards()).unwrap();
+    let log = std::fs::read(d.join(LOG)).unwrap();
+    let name = |s: &str, n| (s.to_string(), new_name(s, n).unwrap());
+    let files = vec![name("01.tiff", 3), name("01-ir.tiff", 3), name("03.tiff", 1), name("03-ir.tiff", 1)];
+    Journal { step: Step::Out, how: backwards(), before: 1, files, settings: Some(SETTINGS.into()), info: Some(INFO.into()) }.write(&d).unwrap();
+    let journal = std::fs::read(d.join(JOURNAL)).unwrap();
+    let mut seed = 7u32;
+    let mut random = |n: usize| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 8) as usize % n
+    };
+    let (mut refused, mut ended) = (0, 0);
+    for round in 0..400 {
+        let d = roll("renumber-damaged-one");
+        let scans = |d: &Path| {
+            let mut held: Vec<String> = state(d).into_iter().filter(|(n, _)| n.contains(".tiff")).map(|(_, text)| text).collect();
+            held.sort();
+            held
+        };
+        let before = scans(&d);
+        std::fs::create_dir(d.join(".plenka")).unwrap();
+        let (mut j, mut l) = (journal.clone(), log.clone());
+        let bytes = if round % 4 == 0 { &mut l } else { &mut j };
+        for _ in 0..1 + random(3) {
+            let at = random(bytes.len());
+            bytes[at] = b"0123456789=,\"[]./x\n"[random(19)];
+        }
+        std::fs::write(d.join(JOURNAL), &j).unwrap();
+        std::fs::write(d.join(LOG), &l).unwrap();
+        match resume(&d) {
+            Ok(_) => ended += 1,
+            Err(_) => refused += 1,
+        }
+        assert_eq!(scans(&d), before, "{}", String::from_utf8_lossy(&j));
+    }
+    assert!(refused > 50 && ended > 20, "{refused} refused, {ended} ended");
+}
+
 #[cfg(unix)]
 #[test]
 fn links_are_not_followed() {
@@ -265,6 +308,16 @@ fn links_are_not_followed() {
     symlink(out.join("plenka.toml"), d.join("plenka.toml")).unwrap();
     assert!(apply(&d, &backwards()).unwrap_err().to_string().contains("other rolls"));
     assert_eq!(std::fs::read_to_string(out.join("plenka.toml")).unwrap(), SETTINGS);
+    // Nor by a journal that came with the roll.
+    std::fs::create_dir(d.join(".plenka")).unwrap();
+    std::fs::write(d.join(JOURNAL), "moves = \"1=3,3=1\"\nframes = \"1,2,3\"\nstep = \"in\"\nbefore = 0\nfiles = []\nsettings = \"exposure = 2.0\"\n").unwrap();
+    for step in ["in", "out"] {
+        let text = std::fs::read_to_string(d.join(JOURNAL)).unwrap().replace("\"in\"", &format!("{step:?}"));
+        std::fs::write(d.join(JOURNAL), text).unwrap();
+        assert!(resume(&d).unwrap_err().to_string().contains("other rolls"), "{step}");
+        assert_eq!(std::fs::read_to_string(out.join("plenka.toml")).unwrap(), SETTINGS);
+    }
+    assert!(pending(&d));
     // plenka's own folder, led elsewhere.
     let d = roll("renumber-links-2");
     symlink(&*out, d.join(".plenka")).unwrap();

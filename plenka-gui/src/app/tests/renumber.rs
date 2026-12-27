@@ -97,7 +97,14 @@ fn some_frames_renumbered_by_hand() {
     h.state_mut().ask_renumber();
     h.run_steps(2);
     assert!(h.get_by_label("Strip by strip").accesskit_node().is_disabled());
+    // On from the first one selected: nothing to change yet.
     click(&mut h, "From a number");
+    h.get_by_label("Every frame has this number already");
+    h.state_mut().renumbering.as_mut().unwrap().first = 1;
+    h.run_steps(2);
+    // The cells of a row are level.
+    let tops = [2, 3].map(|n| h.get(By::new().role(Role::Label).label(&format!("{n} ›"))).rect().center().y);
+    assert!((tops[0] - tops[1]).abs() < 0.5, "{tops:?}");
     click(&mut h, "By hand");
     h.get_by_label_contains("Two frames would have the number 1");
     // Typed: frame 3 as 9, then nothing.
@@ -134,7 +141,8 @@ fn some_frames_renumbered_by_hand() {
     settle(&mut h);
     let ctx = h.ctx.clone();
     h.state_mut().undo(&ctx);
-    while h.state().toast.as_ref().unwrap().0 != "undone: the frames' numbers" {
+    if h.state().toast.as_ref().unwrap().0 != "undone: the frames' numbers" {
+        // The deletion's own step came first.
         h.state_mut().undo(&ctx);
     }
     assert_eq!(numbers(&h), [2, 3, 4]);
@@ -150,12 +158,13 @@ fn a_renumbering_refused_or_cut_short() {
     let how = plenka_roll::renumber::Renumbering::new(&[1, 2, 3], &BTreeMap::from([(1, 7)])).unwrap();
     std::fs::write(d.join("r-07-ir.tiff"), "x").unwrap();
     let before = scans(&d);
-    assert!(!h.state_mut().renumber(&how));
+    let ctx = h.ctx.clone();
+    assert!(!h.state_mut().renumber(&ctx, &how));
     assert!(h.state().errors.last().unwrap().contains("r-07-ir.tiff"), "{:?}", h.state().errors);
     assert_eq!((scans(&d), numbers(&h)), (before, vec![1, 2, 3]));
     // Not while a frame is measured, by its button nor otherwise.
     let measured = h.state_mut().frames[1].measured.take();
-    assert!(!h.state_mut().renumber(&how));
+    assert!(!h.state_mut().renumber(&ctx, &how));
     h.state_mut().ask_renumber();
     assert!(h.state().renumbering.is_none());
     h.state_mut().frames[1].measured = measured;
@@ -163,7 +172,6 @@ fn a_renumbering_refused_or_cut_short() {
     std::fs::remove_file(d.join("r-07-ir.tiff")).unwrap();
     std::fs::write(d.join(".plenka/renumbering.toml"), "moves = \"1=3,3=1\"\nframes = \"1,2,3\"\nstep = \"out\"\nbefore = 0\nfiles = [[\"r-01.tiff\", \"r-03.tiff\"], [\"r-03.tiff\", \"r-01.tiff\"]]\n").unwrap();
     std::fs::rename(d.join("r-01.tiff"), d.join(".r-03.tiff.renumbering")).unwrap();
-    let ctx = h.ctx.clone();
     h.state_mut().open_folder(&ctx, &d);
     assert_eq!(numbers(&h), [1, 2, 3]);
     assert!(h.state().log.iter().any(|l| l.contains("cut short was ended")) && !d.join(".plenka/renumbering.toml").exists());
@@ -171,6 +179,12 @@ fn a_renumbering_refused_or_cut_short() {
     std::fs::write(d.join(".plenka/renumbering.toml"), "x").unwrap();
     h.state_mut().open_folder(&ctx, &d);
     assert!(h.state().errors.last().unwrap().contains("cut short"));
+    // Half done and not to be ended: the files' settings are those edited, not
+    // the ones from before.
+    settle(&mut h);
+    std::fs::write(d.join("plenka.toml"), "exposure = 0.75\n").unwrap();
+    assert!(!h.state_mut().renumber(&ctx, &how));
+    assert_eq!(h.state().settings.roll.get("exposure").and_then(|v| v.as_float()), Some(0.75));
 }
 
 /// Pictures of the window (ignored), as `shots` makes them.

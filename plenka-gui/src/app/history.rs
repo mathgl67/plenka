@@ -88,7 +88,7 @@ impl App {
             Step::Renumbered(how) => {
                 // Some may have been deleted, or scanned, since.
                 let how = how.on(&self.frames.iter().map(|f| f.number).collect::<Vec<_>>());
-                self.renumber(&how).then(|| (tr!("the frames' numbers").to_string(), Step::Renumbered(how.inverse())))
+                self.renumber(ctx, &how).then(|| (tr!("the frames' numbers").to_string(), Step::Renumbered(how.inverse())))
             }
         }
     }

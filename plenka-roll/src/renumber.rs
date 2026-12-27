@@ -408,6 +408,7 @@ impl Journal {
             return Ok(None);
         }
         files::inside(dir, &path)?;
+        refuse_links(dir)?;
         let read = || -> Result<Journal> {
             let t: toml::Table = std::fs::read_to_string(&path)?.parse()?;
             let how = Renumbering::of_table(&t)?;
@@ -432,7 +433,7 @@ impl Journal {
             check_texts(j.settings.as_deref(), j.info.as_deref())?;
             Ok(j)
         };
-        read().map(Some).with_context(|| format!("a renumbering was cut short, and {} cannot be read to end it", path.display()))
+        read().map(Some).with_context(|| format!("a renumbering was cut short, and {} cannot be read to end it: give the scans named `.*{AWAY}` their names back, then remove that file", path.display()))
     }
 }
 
@@ -482,7 +483,24 @@ fn there(path: &Path) -> bool {
     path.symlink_metadata().is_ok()
 }
 
-/// Rename a file, never over another.
+/// Whether a renumbering of the roll in `dir` was cut short, and not ended.
+pub fn pending(dir: &Path) -> bool {
+    there(&dir.join(JOURNAL))
+}
+
+/// Refuse the roll's two files when they are links: what they lead to is not
+/// this roll's alone, and a roll received from someone may lead anywhere.
+fn refuse_links(dir: &Path) -> Result<()> {
+    for path in [crate::settings_file::FILE_NAME, crate::roll::FILE_NAME].map(|n| dir.join(n)) {
+        if path.is_symlink() {
+            bail!("{}: a link; other rolls may share it, and their frames would be renumbered too. Replace the link by the file", path.display());
+        }
+    }
+    Ok(())
+}
+
+/// Rename a file, never over another (but one made between the look and the
+/// rename: the system has no call for both everywhere).
 fn rename(from: &Path, to: &Path) -> Result<()> {
     if there(to) {
         bail!("{} already exists", to.display());
@@ -523,11 +541,9 @@ pub fn apply(dir: &Path, how: &Renumbering) -> Result<()> {
     if let Some((_, new)) = renamed.iter().find(|(_, new)| there(&away(dir, new))) {
         bail!("{} already exists: move it away first", away(dir, new).display());
     }
+    refuse_links(dir)?;
     let read = |name: &str| -> Result<Option<String>> {
         let path = dir.join(name);
-        if path.is_symlink() {
-            bail!("{}: a link; other rolls may share it, and their frames would be renumbered too. Replace the link by the file", path.display());
-        }
         if !path.exists() {
             return Ok(None);
         }

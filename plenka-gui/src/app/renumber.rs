@@ -37,7 +37,7 @@ pub(super) enum Way {
 /// The window's state.
 pub(super) struct Asking {
     pub(super) way: Way,
-    first: u32,
+    pub(super) first: u32,
     /// Of the frames selected, not of the roll.
     pub(super) part: bool,
     /// The numbers typed, by frame (its number now).
@@ -78,7 +78,7 @@ impl App {
         let chosen: Vec<u32> = self.selection().iter().map(|&i| self.frames[i].number).collect();
         let strips = [&all, &chosen].map(|of| renumber::strips_reversed(&scans, of).map_err(|e| e.to_string()));
         let exported = self.export_outputs().is_ok_and(|frames| frames.iter().flatten().any(|o| o.path.exists()));
-        self.renumbering = Some(Asking { way: Way::Reversed, first: 1, part: chosen.len() > 1, typed: BTreeMap::new(), strips, order: all, exported, then_export: false });
+        self.renumbering = Some(Asking { way: Way::Reversed, first: if chosen.len() > 1 { chosen[0] } else { 1 }, part: chosen.len() > 1, typed: BTreeMap::new(), strips, order: all, exported, then_export: false });
     }
 
     /// The window that asks how, over the rest.
@@ -116,7 +116,8 @@ impl App {
                     asking.typed = before.iter().map(|(n, to)| (*n, to.to_string())).collect();
                 }
                 if asking.way == Way::From {
-                    ui.add(egui::DragValue::new(&mut asking.first).range(1..=LAST_NUMBER).speed(0.1)).on_hover_text(tr!("The number of the first frame"));
+                    // One control with its name: they do not part on two rows.
+                    ui.add(egui::DragValue::new(&mut asking.first).prefix(format!("{} ", tr!("First number:"))).range(1..=LAST_NUMBER).speed(0.1)).on_hover_text(tr!("The number of the first frame"));
                 }
             });
             ui.add_space(look::GAP);
@@ -159,7 +160,7 @@ impl App {
             });
         });
         if let Some(how) = done {
-            if self.renumber(&how) {
+            if self.renumber(ctx, &how) {
                 self.saving.record(Step::Renumbered(how.inverse()));
                 self.say(tr!("frames renumbered: {} (Undo takes it back)", how.changes().len()));
                 if asking.then_export {
@@ -184,9 +185,12 @@ impl App {
                     let Some(frame) = self.frames.iter().find(|f| f.number == n) else { continue };
                     let own = chosen.contains(&n);
                     let size = CELL + egui::vec2(0.0, ui.spacing().interact_size.y + look::TIGHT);
-                    // A room of its own: the cells of a row stay level.
+                    // A room of its own, whatever is in it: the cells of a
+                    // row stay level.
                     let (cell, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-                    ui.scope_builder(egui::UiBuilder::new().id_salt(("cell", n)).max_rect(cell).layout(egui::Layout::top_down(egui::Align::Center)), |ui| {
+                    let mut within = ui.new_child(egui::UiBuilder::new().id_salt(("cell", n)).max_rect(cell).layout(egui::Layout::top_down(egui::Align::Center)));
+                    {
+                        let ui = &mut within;
                         ui.spacing_mut().item_spacing.y = look::TIGHT;
                         let (rect, _) = ui.allocate_exact_size(CELL, egui::Sense::hover());
                         ui.painter().rect_filled(rect, look::CORNER, self.backdrop.cell());
@@ -200,7 +204,7 @@ impl App {
                         }
                         if !own {
                             ui.weak(n.to_string()).on_hover_text(tr!("Not selected: it keeps its number"));
-                            return;
+                            continue;
                         }
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = look::TIGHT;
@@ -224,7 +228,7 @@ impl App {
                                 asking.typed.insert(n, text);
                             }
                         });
-                    });
+                    }
                 }
             });
         });
@@ -233,7 +237,7 @@ impl App {
 
     /// Renumber the frames, the roll's files and what is shown of it; whether
     /// it was done (else said, and all is as it was).
-    pub(super) fn renumber(&mut self, how: &Renumbering) -> bool {
+    pub(super) fn renumber(&mut self, ctx: &egui::Context, how: &Renumbering) -> bool {
         let Some(dir) = self.dir.clone() else { return false };
         if self.files_busy() {
             self.say(tr!("not while frames are measured, exported or scanned").into());
@@ -254,6 +258,11 @@ impl App {
             Ok(texts) => texts,
             Err(e) => {
                 self.fail(format!("{e:#}"));
+                if renumber::pending(&dir) {
+                    // Half done: what is shown is no longer what the files
+                    // say, and would be saved over it.
+                    self.open_now(ctx, &dir);
+                }
                 return false;
             }
         };
