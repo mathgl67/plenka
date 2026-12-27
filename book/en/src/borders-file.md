@@ -5,7 +5,8 @@ positives](exporting.md#borders).
 
 They are saved, as soon as they are changed, in `borders.toml`, next to
 [`recipes.toml`](recipes-file.md) in plenka's configuration folder. The file
-can be written by hand:
+can be written by hand, [even while plenka is
+open](recipes-file.md#changed-by-hand):
 
 ```toml
 ["Warm print"]

@@ -8,6 +8,7 @@
 //! ([`crate::recipes::Recipe::border`]). How it is drawn is
 //! [`plenka_filmscan::border`]'s.
 
+use crate::config::UserFile;
 use crate::recipes::Recipe;
 use crate::settings::ConvertArgs;
 use anyhow::{bail, Context, Result};
@@ -178,13 +179,24 @@ impl Borders {
             None => Ok(Borders::default()),
         }
     }
+}
 
-    /// The borders written to `path`, over the file there (its comments
-    /// kept).
-    pub fn save(&self, path: &Path) -> Result<()> {
+impl UserFile for Borders {
+    fn read(path: &Path) -> Result<Self> {
+        Borders::load(path)
+    }
+
+    fn parsed(text: &str, place: &str) -> Result<Self> {
+        Borders::parse(text, place)
+    }
+
+    fn checked(&self) -> Result<toml_edit::DocumentMut> {
         self.list.iter().try_for_each(Named::check)?;
-        crate::config::readable(path, Borders::load)?;
-        crate::config::save(path, self.document())
+        Ok(self.document())
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        self == other
     }
 }
 
@@ -252,14 +264,14 @@ mod tests {
         let path = d.join("conf").join(FILE_NAME);
         assert_eq!(Borders::load(&path).unwrap(), Borders::default());
         let mut b = Borders::default();
-        b.save(&path).unwrap();
+        b.save(&path, None).unwrap();
         assert_eq!(Borders::load(&path).unwrap(), b);
         // By hand, comments kept; one that draws nothing yet.
         std::fs::write(&path, "# mine\n[\"Blanc cassé\"] # for prints\nwidth = 6 # wide\ncolor = \"off-white\"\nline = 0.9\n\n[default]\n").unwrap();
         b = Borders::load(&path).unwrap();
         assert_eq!((b.names(), b.list[0].border.line), (vec!["Blanc cassé".to_string(), "default".into()], 0.9));
         b.list[0].border.line = 1.3;
-        b.save(&path).unwrap();
+        b.save(&path, None).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         for kept in ["# mine\n", "# for prints", "width = 6 # wide", "line = 1.3\n"] {
             assert!(text.contains(kept), "{kept:?} in\n{text}");
@@ -267,7 +279,7 @@ mod tests {
         assert_eq!(Borders::load(&path).unwrap(), b);
         // The last ones gone: none, not those plenka comes with.
         b.list.clear();
-        b.save(&path).unwrap();
+        b.save(&path, None).unwrap();
         assert!(Borders::load(&path).unwrap().list.is_empty());
         assert!(b.chosen(&Choice::Named("x".into())).unwrap_err().to_string().contains("has none"));
         for (text, why) in [("a = 1\n", "a table"), ("[a]\nwidht = 5\n", "not one of"), ("[a]\nwidth = [1]\n", "a number, a text"), ("[a]\ncolor = \"white,width=5\"\n", "a number, a text"), ("[a]\nwidth = 60\n", "0 to 50"), ("[a]\nwidth = 5\nratio = \"1:1\"\n", "the export recipe's"), ("[none]\nwidth = 5\n", "cannot name"), ("[a", "not TOML")] {

@@ -7,6 +7,7 @@
 //! layer: nothing is rendered again.
 
 use crate::look::{self, over};
+use super::by_hand::File;
 use super::export::Mark;
 use super::library::{self, free_name, Card, Frame, Gone, Typed};
 use super::{notice, slider, App, Tab};
@@ -540,8 +541,8 @@ impl App {
     pub(super) fn signatures_changed(&mut self, edited: Signatures) {
         self.library.signatures = edited;
         let all = &self.library.signatures;
-        let untold = self.signing.window.changed(library::problem(&all.list, Signature::check, |n| tr!("two signatures are named {}", n)), |path| all.save(path));
-        untold.into_iter().for_each(|e| self.fail(e));
+        let problem = library::problem(&all.list, Signature::check, |n| tr!("two signatures are named {}", n));
+        self.store(File::Signatures, problem);
     }
 
     /// A signature renamed, or removed (`to` none): the roll open follows

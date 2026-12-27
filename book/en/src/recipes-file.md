@@ -48,3 +48,18 @@ and their border.
 
 Once the file is there, it holds all the recipes: those plenka comes with are
 only used without it.
+
+## Changed while plenka is open {#changed-by-hand}
+
+`recipes.toml`, [`signatures.toml`](signatures-file.md),
+[`borders.toml`](borders-file.md), [`presets.toml`](presets-file.md) and
+`curves.toml` can be edited while plenka is open:
+
+- When you come back to its window, plenka reads again those that changed, and
+  says so.
+- If something changed on both sides, plenka asks before it saves. **Read the
+  file again** takes the file: what you changed in plenka is to be done again.
+  **Replace the file** keeps what is in plenka: what was changed in the file is
+  lost. **Cancel** writes nothing, and plenka asks again at the next change.
+- A file that does not read, a bracket missing for example, is never written
+  over. The report (**?** menu) says what is wrong.

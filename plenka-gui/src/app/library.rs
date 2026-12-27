@@ -10,7 +10,7 @@ use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::look;
 use eframe::egui;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// The list's width, points.
 pub(super) const LIST: f32 = 210.0;
@@ -138,11 +138,15 @@ impl<T: Thing> Window<T> {
 
     /// Over the fields: what does not do, or that nothing is saved (`saved`).
     pub(super) fn notices(&self, ui: &mut egui::Ui, saved: String) {
-        if let Some(e) = &self.error {
-            super::notice::error(ui, e.clone());
-        } else if self.path.is_none() {
-            super::notice::warning(ui, saved);
-        }
+        // In a scope of its own, there or not: else the fields under it have
+        // other ids when it comes, and the one typed in loses the keyboard.
+        ui.scope(|ui| {
+            if let Some(e) = &self.error {
+                super::notice::error(ui, e.clone());
+            } else if self.path.is_none() {
+                super::notice::warning(ui, saved);
+            }
+        });
     }
 
     /// The things of `list` in the column `rect`: `card` draws one (its place
@@ -217,21 +221,10 @@ impl<T: Thing> Window<T> {
         Some((name, places, recipes))
     }
 
-    /// The library changed: `problem`, what does not do; else saved by `save`.
-    /// Returned, to be told elsewhere: that it was not, the window not open to
-    /// say it (closed on a name typed, or changed from another one).
-    #[must_use]
-    pub(super) fn changed(&mut self, problem: Option<String>, save: impl FnOnce(&Path) -> anyhow::Result<()>) -> Option<String> {
-        self.error = problem;
-        if self.error.is_none()
-            && let Some(path) = &self.path
-            && let Err(e) = save(path)
-        {
-            let e = format!("{e:#}");
-            self.error = Some(super::in_words(&e));
-            return (!self.open).then_some(e);
-        }
-        None
+    /// The library was read again, of `len` things: nothing under way stays.
+    pub(super) fn afresh(&mut self, len: usize) {
+        self.shown = self.shown.min(len.saturating_sub(1));
+        (self.typing, self.gone, self.error) = (None, None, None);
     }
 }
 

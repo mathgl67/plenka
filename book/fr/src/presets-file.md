@@ -5,7 +5,8 @@ sont dans [Garder des réglages, et s'en resservir](presets.md).
 
 Ils sont enregistrés, dès qu'on les change, dans `presets.toml`, à côté de
 [`recipes.toml`](recipes-file.md) dans le dossier de configuration de plenka.
-Le fichier peut s'écrire à la main :
+Le fichier peut s'écrire à la main, [même
+pendant que plenka est ouvert](recipes-file.md#changed-by-hand) :
 
 ```toml
 ["Portra, doux"]

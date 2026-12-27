@@ -5,6 +5,7 @@
 //! configuration folder), added, duplicated, removed and edited; saved on
 //! each change that does.
 
+use super::by_hand::File;
 use super::border::{self, shown_name, Dress};
 use super::export::Mark;
 use super::library::{self, free_name, Card, Frame, Gone, Typed};
@@ -153,7 +154,7 @@ impl App {
     pub(super) fn borders_changed(&mut self, edited: Borders) {
         self.library.borders = edited;
         let all = &self.library.borders;
-        let untold = self.bordering.changed(library::problem(&all.list, Named::check, |n| tr!("two borders are named {}", n)), |path| all.save(path));
-        untold.into_iter().for_each(|e| self.fail(e));
+        let problem = library::problem(&all.list, Named::check, |n| tr!("two borders are named {}", n));
+        self.store(File::Borders, problem);
     }
 }
