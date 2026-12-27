@@ -18,19 +18,19 @@ qu'écrit l'export. Les aperçus des autres vues sont rendus une fois qu'elle
 est affichée.
 
 Sous la vue, le **bandeau de film** montre les vues du rouleau, avec les
-mêmes marques que la table lumineuse (réglée à part, **poussiéreuse**, **floue ?**) :
+mêmes marques que la table lumineuse (réglages propres, **poussiéreuse**, **floue ?**) :
 un clic en montre une autre à la place, un clic droit ouvre le même menu
 que sur la table lumineuse. Il suit la vue affichée. **Bandeau de film**
-dans la barre (ou <kbd>F6</kbd>) le masque, pour une vue plus grande ;
+dans le menu **Afficher** (ou <kbd>F6</kbd>) le masque, pour une vue plus grande ;
 <kbd>F7</kbd> masque aussi le panneau latéral, et <kbd>F11</kbd> met la
 fenêtre en plein écran.
 
 La vue règle **cette vue** : l'ouvrir fait passer les réglages à ceux de
-la vue, et l'étiquette à côté du numéro de la vue dans la barre le dit
-(**réglage de cette vue**, en couleur). Cliquez-la, ou appuyez sur
-<kbd>V</kbd>, pour régler le rouleau entier d'ici (**réglage du rouleau
-entier**) : les vues que vous ouvrez ensuite aussi, jusqu'à ce que vous
-reveniez à la vue. La table lumineuse a [son propre
+la vue, et le panneau passe en ambre. **Rouleau entier**, en haut du panneau,
+ou <kbd>V</kbd>, règle le rouleau entier d'ici : les vues que vous ouvrez
+ensuite aussi, jusqu'à ce que vous reveniez à la vue. Le panneau masqué, une
+étiquette à côté du numéro de la vue dit ce qui est réglé (**réglage de cette
+vue**), et en change. La table lumineuse a [son propre
 choix](light-table.md#les-réglages-du-rouleau-et-ceux-dune-vue).
 
 ## Les outils
@@ -39,10 +39,10 @@ En colonne à gauche de l'image, chacun avec sa touche :
 
 | | |
 |---|---|
-| **Recadrer** (<kbd>C</kbd>) | [recadrer à des proportions, tourner, mettre de niveau](crop.md#recadrer-à-des-proportions), [redresser un bâtiment](crop.md#redresser-un-bâtiment) |
+| **Recadrage** (<kbd>C</kbd>) | [recadrer à des proportions, tourner, mettre de niveau](crop.md#recadrer-à-des-proportions), [redresser un bâtiment](crop.md#redresser-un-bâtiment) |
 | **Masques** (<kbd>M</kbd>) | [éclaircir ou assombrir une partie de l'image](masks.md) |
 | **Retoucher** (<kbd>S</kbd>) | [couvrir une poussière, un poil ou une rayure à la main](retouch.md) |
-| **Anneau** (<kbd>G</kbd>) | la vue parmi des variantes de sa [couleur](color.md#une-dominante--lanneau) ou de son [ton](tone.md#à-lœil--lanneau) |
+| **Variantes** (<kbd>G</kbd>) | la vue parmi des variantes de sa [couleur](color.md#une-dominante--lanneau) ou de son [ton](tone.md#à-lœil--lanneau) |
 | **Comparer** (<kbd>A</kbd>) | [avant et après](#comparer) |
 
 Ce dont un outil a besoin (les proportions du recadrage, les masques, les
@@ -54,9 +54,10 @@ traits) prend la place des réglages dans le panneau tant qu'il est en main.
 |---|---|
 | **Positif**, **Négatif** (<kbd>N</kbd>) | l'image, ou le scan avec [la place du recadrage](crop.md#voir-où-est-tombé-le-recadrage-automatique) |
 | **Ajuster**, **100%** | la vue entière, ou un pixel pour un pixel |
-| **Bandeau de film** (<kbd>F6</kbd>) | montrer ou masquer les vues du rouleau |
-| **Écrêtage** (<kbd>J</kbd>) | montrer [là où l'image est écrêtée](#écrêtage-et-valeurs) |
-| **Poussières** (<kbd>D</kbd>) | montrer [ce que le nettoyage infrarouge répare](dust.md#voir-ce-qui-est-réparé) |
+| **Afficher** | ce qu'on voit avec l'image, chacun avec sa touche : |
+| – **Bandeau de film** (<kbd>F6</kbd>) | les vues du rouleau |
+| – **Écrêtage** (<kbd>J</kbd>) | [là où l'image est écrêtée](#écrêtage-et-valeurs) |
+| – **Poussières** (<kbd>D</kbd>) | [ce que le nettoyage infrarouge répare](dust.md#voir-ce-qui-est-réparé) |
 
 La [pipette](tone.md#points-noir-et-blanc--la-pipette) s'utilise ici aussi.
 
@@ -74,7 +75,7 @@ La [pipette](tone.md#points-noir-et-blanc--la-pipette) s'utilise ici aussi.
 
 ## Écrêtage et valeurs
 
-**Écrêtage** (<kbd>J</kbd>), ou un clic sur un coin du bas de l'histogramme,
+**Écrêtage** (menu **Afficher**, <kbd>J</kbd>), ou un clic sur un coin du bas de l'histogramme,
 colore ce qui est perdu : en rouge là où un canal est à son blanc, en bleu là où
 un canal est à son noir. Une couleur saturée peut être écrêtée dans un seul canal
 et rester juste à l'œil ; de grandes plages sur un visage ou un ciel, non.
@@ -95,7 +96,7 @@ les deux.
 ![Avant et après](images/compare.webp)
 *Le contraste relevé : avant à gauche, après à droite.*
 
-**Prendre comme avant** fait de la vue telle qu'elle est maintenant le
+**Comparer à partir d'ici** fait de la vue telle qu'elle est maintenant le
 nouvel « avant ». Une autre vue recommence.
 
 <kbd>A</kbd> tenue montre la vue d'avant les changements, seule, jusqu'à ce que

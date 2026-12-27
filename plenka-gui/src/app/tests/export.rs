@@ -868,7 +868,7 @@ fn export_by_recipes_with_a_contact_sheet() {
     settle(&mut h);
     h.get_by_label("Export").click();
     h.run_steps(2);
-    h.get_by_label("Recipes…").click();
+    h.get_by_label("Edit the recipes").click();
     h.run_steps(2);
     // A window takes a few frames to be laid out.
     h.run_steps(4);
@@ -1446,6 +1446,52 @@ fn used_from_its_window_removed_and_put_back() {
         h.key_press(egui::Key::Escape);
         h.run_steps(3);
     }
+}
+
+/// The bar's button rejects too; those kept alone shown, a frame rejected
+/// gives way to the next, the keys and Select all pass over it.
+#[test]
+fn rejected_frames_are_hidden() {
+    use crate::app::selection::Showing;
+    let d = synthetic_roll("reject-hide", 4);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let click = |h: &mut Harness<'_, App>, name: &str| {
+        h.get_by_label(name).click();
+        h.run_steps(3);
+    };
+    h.state_mut().select(1);
+    h.run_steps(2);
+    assert!(h.query_by_label("Kept").is_none());
+    click(&mut h, "Reject");
+    assert!(h.state().rejected(1) && h.state().selected == Some(1));
+    click(&mut h, "Kept");
+    assert!(h.query_by_label("r-02.tiff").is_none());
+    assert_eq!(h.state().selected, Some(2));
+    h.key_press(egui::Key::X);
+    h.run_steps(3);
+    assert_eq!((h.state().rejected(2), h.state().selected), (true, Some(3)));
+    h.key_press(egui::Key::ArrowLeft);
+    h.run_steps(2);
+    assert_eq!(h.state().selected, Some(0));
+    h.state_mut().extend_to(3);
+    assert_eq!(h.state().selection(), [0, 3]);
+    // The frame view goes over them too.
+    h.state_mut().select(0);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    click(&mut h, "›");
+    assert_eq!(h.state().selected, Some(3));
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    click(&mut h, "Rejected");
+    assert_eq!(h.state().frames_shown(), [1, 2]);
+    h.state_mut().select_all();
+    h.run_steps(2);
+    // None left there: all are shown.
+    click(&mut h, "No longer rejected");
+    assert_eq!((h.state().showing, h.state().frames_shown().len()), (Showing::All, 4));
+    settle(&mut h);
 }
 
 /// X rejects the selected frames, takes them back; nothing is measured nor

@@ -28,8 +28,8 @@ plenka convert 2026-014/ -o ailleurs/ --format jpeg --resize 2048
 
 Les recettes sont les vôtres, pas celles du rouleau : tous les rouleaux
 peuvent s'en servir. plenka en fournit trois, `tiff` (16 bits, pleine
-taille, exportée par défaut), `jpeg` et `dng`. **Recettes…** ouvre une
-fenêtre où on les règle : la liste à gauche dit ce que chacune écrit
+taille, exportée par défaut), `jpeg` et `dng`. **Modifier…**, dessous dans
+l'onglet **Export**, ouvre une fenêtre où on les règle : la liste à gauche dit ce que chacune écrit
 (**Ajouter** dessous, les icônes d'une recette la dupliquent ou la
 retirent), ses champs sont à côté, avec en bas un exemple du fichier
 qu'elle écrit ; à droite, la vue sélectionnée telle que la recette l'écrit,

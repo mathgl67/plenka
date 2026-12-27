@@ -13,7 +13,7 @@ use super::crop::Bend;
 use super::selection::Click;
 use super::{App, Target};
 use crate::rects::{canvas, corner_label, zoom_label, Zoom};
-use crate::widgets::{segmented, Segment};
+use crate::widgets::{checkbox, segmented, Segment};
 use crate::work::{self, Item};
 use plenka_roll::recipes::Recipe;
 use eframe::egui;
@@ -184,13 +184,12 @@ pub(super) struct FrameView {
     pub(super) kept: bool,
     /// The selected frame's scan, from its reduced copy.
     pub(super) scan_texture: Option<(usize, std::sync::Weak<plenka_roll::convert::Proxy>, egui::TextureHandle)>,
-    /// The picture's outline, dragged in the Negative view or on the
-    /// positive.
+    /// The picture's outline, dragged on the positive.
     pub(super) crop: super::crop::CropTool,
     /// The tool in hand.
     pub(super) tool: Tool,
     /// The frame as it was before the first change since the frame view
-    /// showed it (or as Set as before kept it).
+    /// showed it (or as Compare from here kept it).
     pub(super) before: Option<DetailView>,
     /// Since when its key (A) is down, not yet known tapped or held.
     pub(super) compare_since: Option<std::time::Instant>,
@@ -495,11 +494,11 @@ impl App {
         self.view.crop.drop_gesture();
         if self.view.picking().is_some() {
             self.view.tool = Tool::None;
-        } else if self.view.crop.lines && (self.view.has(Tool::Crop) || self.view.look.scan) {
+        } else if self.view.crop.lines && self.cropping() {
             self.view.crop.put_lines_down();
         } else if self.view.crop.level {
             self.view.crop.level = false;
-        } else if self.view.has(Tool::Crop) && !self.view.look.scan {
+        } else if self.cropping() {
             self.view.tool = Tool::None;
         } else if self.masking() && self.view.zones.busy() {
             self.put_zone_down();
@@ -517,7 +516,27 @@ impl App {
     /// A tool is in hand whose work is the frame's alone, whatever the
     /// settings edit: the crop, the masks, the retouching.
     pub(super) fn on_frame_alone(&self) -> bool {
-        self.view.open && (self.view.has(Tool::Crop) && !self.view.look.scan || self.masking() || self.retouching())
+        self.cropping() || self.masking() || self.retouching()
+    }
+
+    /// The crop tool is at work on the frame shown.
+    pub(super) fn cropping(&self) -> bool {
+        self.view.open && self.view.has(Tool::Crop) && !self.view.look.scan && self.selected.is_some_and(|i| i < self.frames.len())
+    }
+
+    /// The crop tool taken up on the active frame, its panel beside it: the
+    /// frame view opened on the positive.
+    pub(super) fn start_crop(&mut self) {
+        if !self.view.open {
+            self.open_view();
+        }
+        if self.view.look.scan {
+            self.view.look = Look::default();
+        }
+        self.leave_tools();
+        self.view.tool = Tool::Crop;
+        (self.tab, self.hide_panel) = (super::Tab::Settings, false);
+        self.follow_target();
     }
 
     /// `tool` taken up in place of the one in hand, or put down.
@@ -546,7 +565,8 @@ impl App {
     }
 
     /// The frame view's bar (frame `i`): back to the light table, the
-    /// previous and next frames, positive or negative, fit or 100%. The frame to go to, and the scale asked (`Some(None)`: fit).
+    /// previous and next frames, positive or negative, fit or 100%, what is
+    /// shown with it. The frame to go to, and the scale asked (`Some(None)`: fit).
     fn frame_view_bar(&mut self, ui: &mut egui::Ui, i: usize) -> (Option<usize>, Option<Option<f32>>) {
         let ctx = ui.ctx().clone();
         let ppp = ctx.pixels_per_point();
@@ -563,36 +583,40 @@ impl App {
             }
             ui.separator();
             // The arrows are the roll screen's (keys.rs).
-            if ui.add_enabled(i > 0, egui::Button::new("‹")).on_hover_text(hint(tr!("Previous frame"), Act::Previous)).clicked() {
-                go = Some(i - 1);
+            let shown = self.frames_shown();
+            let before = shown.iter().rev().find(|&&j| j < i).copied();
+            let after = shown.iter().find(|&&j| j > i).copied();
+            if ui.add_enabled(before.is_some(), egui::Button::new("‹")).on_hover_text(hint(tr!("Previous frame"), Act::Previous)).clicked() {
+                go = before;
             }
             ui.label(tr!("Frame {}", self.frames[i].number));
-            let last = i + 1 >= self.frames.len();
-            if ui.add_enabled(!last, egui::Button::new("›")).on_hover_text(hint(tr!("Next frame"), Act::Next)).clicked() {
-                go = Some(i + 1);
+            if ui.add_enabled(after.is_some(), egui::Button::new("›")).on_hover_text(hint(tr!("Next frame"), Act::Next)).clicked() {
+                go = after;
             }
-            // Whose settings the panel edits, said here too, where the eyes are.
-            let tool = self.on_frame_alone();
-            let own = tool || self.panel.target == Target::Frame;
-            let several = tr!("editing {} frames", self.selection().len());
-            let (text, hover) = if tool {
-                (tr!("editing this frame"), tr!("This tool works on this frame alone"))
-            } else if own && !self.also.is_empty() {
-                (&*several, tr!("The settings edit the frames selected; click to edit the whole roll"))
-            } else if own {
-                (tr!("editing this frame"), tr!("The settings edit this frame alone; click to edit the whole roll"))
-            } else {
-                (tr!("editing the whole roll"), tr!("The settings edit every frame of the roll; click to edit this frame alone"))
-            };
-            let mut b = egui::Button::new(egui::RichText::new(text).small()).corner_radius(look::ROUND);
-            if own {
-                let (fill, color) = crate::widgets::accent(ui);
-                b = egui::Button::new(egui::RichText::new(text).small().color(color)).fill(fill).corner_radius(look::ROUND);
-            }
-            if tool {
-                ui.add(b.sense(egui::Sense::hover())).on_hover_text(hover);
-            } else if ui.add(b).on_hover_text(hint(hover, Act::Target)).clicked() {
-                self.choose_target(if own { Target::Roll } else { Target::Frame });
+            // Whose settings the keys edit, when no panel says it.
+            if self.hide_panel {
+                let tool = self.on_frame_alone();
+                let own = tool || self.panel.target == Target::Frame;
+                let several = tr!("editing {} frames", self.selection().len());
+                let (text, hover) = if tool {
+                    (tr!("editing this frame"), tr!("This tool works on this frame alone"))
+                } else if own && !self.also.is_empty() {
+                    (&*several, tr!("The settings edit the frames selected; click to edit the whole roll"))
+                } else if own {
+                    (tr!("editing this frame"), tr!("The settings edit this frame alone; click to edit the whole roll"))
+                } else {
+                    (tr!("editing the whole roll"), tr!("The settings edit every frame of the roll; click to edit this frame alone"))
+                };
+                let mut b = egui::Button::new(egui::RichText::new(text).small()).corner_radius(look::ROUND);
+                if own {
+                    let (fill, color) = crate::widgets::accent(ui);
+                    b = egui::Button::new(egui::RichText::new(text).small().color(color)).fill(fill).corner_radius(look::ROUND);
+                }
+                if tool {
+                    ui.add(b.sense(egui::Sense::hover())).on_hover_text(hover);
+                } else if ui.add(b).on_hover_text(hint(hover, Act::Target)).clicked() {
+                    self.choose_target(if own { Target::Roll } else { Target::Frame });
+                }
             }
             ui.separator();
             let mut scan = self.view.look.scan;
@@ -608,6 +632,10 @@ impl App {
             }
             let ring = self.view.has(Tool::Ring);
             ui.separator();
+            // The two together, on the next row if need be.
+            if ui.available_size_before_wrap().x < 130.0 {
+                ui.end_row();
+            }
             // The zoom's keys are the canvas'.
             if ui.add_enabled(!ring || scan, egui::Button::new(tr!("Fit"))).on_hover_text(hint(tr!("The whole image; zoom with the wheel or + -"), Act::ZoomWhole)).clicked() {
                 scale_to = Some(None);
@@ -616,24 +644,34 @@ impl App {
                 scale_to = Some(Some(1.0 / ppp));
             }
             ui.separator();
-            let strip = egui::Button::selectable(!self.hide_filmstrip, tr!("Filmstrip"));
-            if ui.add(strip).on_hover_text(hint(tr!("The roll's frames under this one"), Act::Filmstrip)).clicked() {
-                self.hide_filmstrip = !self.hide_filmstrip;
-            }
-            let clipping = egui::Button::selectable(self.view.clipping, tr!("Clipping"));
-            let clicked = ui.add_enabled(!scan && !ring, clipping).on_hover_text(hint(tr!("Where the picture is clipped: in red, white in a channel; in blue, black in a channel"), Act::Clipping)).clicked();
-            if clicked || (self.pressed(&ctx, Act::Clipping) && !scan && !ring) {
+            let clips = !scan && !ring;
+            let dusts = clips && self.has_defects(i);
+            // Open until a click beside it: each is seen on the picture.
+            let stay = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+            egui::containers::menu::MenuButton::new(tr!("Show")).config(stay).ui(ui, |ui| {
+                let mut strip = !self.hide_filmstrip;
+                if checkbox(ui, &mut strip, hint(tr!("Filmstrip"), Act::Filmstrip)).on_hover_text(tr!("The roll's frames under this one")).changed() {
+                    self.hide_filmstrip = !strip;
+                }
+                let mut on = self.view.clipping;
+                let r = ui.add_enabled_ui(clips, |ui| checkbox(ui, &mut on, hint(tr!("Clipping"), Act::Clipping))).inner;
+                if r.on_hover_text(tr!("Where the picture is clipped: in red, white in a channel; in blue, black in a channel")).changed() {
+                    self.show_clipping(on);
+                }
+                let mut on = self.view.defects.on;
+                let r = ui.add_enabled_ui(dusts, |ui| checkbox(ui, &mut on, hint(tr!("Dust"), Act::Defects))).inner;
+                let r = r.on_hover_text(tr!("What the infrared cleaning repairs, in magenta: to set its threshold (Cleaning)")).on_disabled_hover_text(tr!("For the positive of a scan with an infrared pass"));
+                if r.changed() {
+                    self.show_defects(on);
+                }
+            });
+            if clips && self.pressed(&ctx, Act::Clipping) {
                 self.show_clipping(!self.view.clipping);
             }
-            let can = !scan && !ring && self.has_defects(i);
-            let dust = ui
-                .add_enabled(can, egui::Button::selectable(self.view.defects.on, tr!("Dust")))
-                .on_hover_text(hint(tr!("What the infrared cleaning repairs, in magenta: to set its threshold (Cleaning)"), Act::Defects))
-                .on_disabled_hover_text(tr!("For the positive of a scan with an infrared pass"));
-            if dust.clicked() || (self.pressed(&ctx, Act::Defects) && can) {
+            if dusts && self.pressed(&ctx, Act::Defects) {
                 self.show_defects(!self.view.defects.on);
             }
-            if self.view.has(Tool::Compare) && ui.button(tr!("Set as before")).on_hover_text(tr!("Compare the next changes with the frame as it is now")).clicked() {
+            if self.view.has(Tool::Compare) && ui.button(tr!("Compare from here")).on_hover_text(tr!("Compare the next changes with the frame as it is now")).clicked() {
                 self.view.before = self.on_screen(i).map(DetailView::plain);
             }
         });
@@ -660,17 +698,20 @@ impl App {
         let ctx = ui.ctx().clone();
         // The same buttons in every mode, those that do not apply
         // greyed: nothing moves when the mode changes.
-        let scan = self.view.look.scan;
-        let was = self.view.has(Tool::Crop);
-        let crop = ui
-            .add_enabled(!scan, |ui: &mut egui::Ui| tool(ui, Icon::Crop, self.view.has(Tool::Crop) || scan, tr!("Crop picture"), Act::Crop))
-            .on_hover_text(hint(tr!("Crop on the positive: the whole frame, the picture's outline to drag, held to a ratio"), Act::Crop))
-            .on_disabled_hover_text(tr!("The Negative view always shows the picture's outline to drag"));
-        if crop.clicked() || (self.pressed(&ctx, Act::Crop) && !scan) {
-            self.toggle(Tool::Crop);
+        let crop = tool(ui, Icon::Crop, self.cropping(), tr!("Crop"), Act::Crop)
+            .on_hover_text(hint(tr!("Crop on the positive: the whole frame, the picture's outline to drag, held to a ratio"), Act::Crop));
+        if crop.clicked() || self.pressed(&ctx, Act::Crop) {
+            if self.cropping() {
+                self.view.tool = Tool::None;
+            } else {
+                self.start_crop();
+            }
         }
-        if !self.view.has(Tool::Crop) && !scan {
+        // From the Negative view, it goes back to the positive.
+        let scan = self.view.look.scan;
+        if !self.cropping() {
             self.view.crop.put_lines_down();
+            self.view.crop.level = false;
             self.view.crop.drop_gesture();
         } else {
             if self.pressed(&ctx, Act::Lines) {
@@ -682,11 +723,6 @@ impl App {
                 self.view.crop.overlay = self.view.crop.overlay.next();
                 self.say(self.view.crop.overlay.name().to_string());
             }
-        }
-        if self.view.has(Tool::Crop) && !was {
-            // Its ratio, its angle and its guide are in the side panel.
-            (self.tab, self.hide_panel) = (super::Tab::Settings, false);
-            self.follow_target();
         }
         let masks = ui
             .add_enabled(!scan, |ui: &mut egui::Ui| tool(ui, Icon::Masks, self.masking(), tr!("Masks"), Act::Masks))
@@ -704,7 +740,7 @@ impl App {
         }
         let was_ring = self.view.has(Tool::Ring);
         let r = ui
-            .add_enabled(!scan, |ui: &mut egui::Ui| tool(ui, Icon::Ring, was_ring, tr!("Ring"), Act::Ring))
+            .add_enabled(!scan, |ui: &mut egui::Ui| tool(ui, Icon::Ring, was_ring, tr!("Variants"), Act::Ring))
             .on_hover_text(hint(tr!("The frame among variants of its color or tone: click the one that looks right, again until it is"), Act::Ring));
         if r.clicked() || (self.pressed(&ctx, Act::Ring) && !scan) {
             self.toggle(Tool::Ring);
@@ -834,11 +870,11 @@ impl App {
             ui.spacing_mut().item_spacing = egui::vec2(gap, gap);
             ui.horizontal_wrapped(|ui| {
                 let mut first_row = None;
-                for i in 0..self.frames.len() {
+                for (k, i) in self.frames_shown().into_iter().enumerate() {
                     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
                     // The frames in the first row: the grid's columns.
                     if *first_row.get_or_insert(rect.top()) == rect.top() {
-                        self.columns = i + 1;
+                        self.columns = k + 1;
                     }
                     if ui.is_rect_visible(rect) {
                         visible.push(i);
@@ -899,7 +935,7 @@ impl App {
         }
         if let Some(own) = self.apart_text(i) {
             hover.push('\n');
-            hover.push_str(&tr!("Set apart: {}", own));
+            hover.push_str(&tr!("Own settings: {}", own));
         }
         let resp = resp.on_hover_text(hover);
         let clicked = Click::of(ui, &resp).map(|c| (i, c));
@@ -959,7 +995,7 @@ impl App {
         egui::ScrollArea::horizontal().id_salt("filmstrip").show(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             ui.horizontal(|ui| {
-                for i in 0..self.frames.len() {
+                for i in self.frames_shown() {
                     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
                     if ui.is_rect_visible(rect) {
                         visible.push(i);
@@ -1058,7 +1094,10 @@ impl App {
         };
         let ctx = ui.ctx().clone();
         let ppp = ctx.pixels_per_point();
-        let (go, scale_to) = self.frame_view_bar(ui, i);
+        // An id of its own: the Show menu stays open when the filmstrip, drawn
+        // before, comes or goes.
+        let bar = egui::UiBuilder::new().scope_id(egui::Id::unique("frame-view-bar"));
+        let (go, scale_to) = ui.scope_builder(bar, |ui| self.frame_view_bar(ui, i)).inner;
         egui::Panel::left("tools").resizable(false).show_separator_line(false).exact_size(TOOLS + look::GAP).frame(egui::Frame::NONE).show(ui, |ui| self.frame_tools(ui));
         if let Some(j) = go {
             self.select(j);
@@ -1102,7 +1141,7 @@ impl App {
         self.view.look.zoom.keep_clicks = strokes.is_some() || zones.as_ref().is_some_and(|z| z.painting());
         if self.view.has(Tool::Crop) {
             let paint = |painter: &egui::Painter, img: egui::Rect, scale: f32, bend: &Bend| paint_detail(painter, &now, now.orient, img.center(), scale, ppp, Some(bend));
-            let (area, scale) = self.crop_canvas(ui, i, (now.orient, false), size, scale_to, &paint);
+            let (area, scale) = self.crop_canvas(ui, i, now.orient, size, scale_to, &paint);
             self.rendering_mark(ui, i, area);
             self.view.zoom_px = scale * ppp;
             return;
@@ -1284,8 +1323,8 @@ impl App {
         }
         let size = egui::vec2(whole.scan.0 as f32, whole.scan.1 as f32);
         let texture = self.view.scan_texture.as_ref().expect("made above").2.clone();
-        let paint = |painter: &egui::Painter, img: egui::Rect, _, bend: &Bend| super::crop::paint_bent(painter, texture.id(), img, &|p| p, Some(bend));
-        self.crop_canvas(ui, i, (work::Orient::default(), true), size, scale_to, &paint);
+        let paint = |painter: &egui::Painter, img: egui::Rect, bend: &Bend| super::crop::paint_bent(painter, texture.id(), img, &|p| p, Some(bend));
+        self.crop_shown(ui, i, size, scale_to, &paint);
     }
 }
 
@@ -1342,7 +1381,7 @@ fn paint_frame(ui: &egui::Ui, rect: egui::Rect, f: &super::Frame, picture: Optio
         tag_colored(&painter, rect.left_bottom() + egui::vec2(8.0, -5.0), egui::Align2::LEFT_BOTTOM, tr!("dusty").into(), warn);
     }
     if soft {
-        tag_colored(&painter, rect.right_bottom() + egui::vec2(-8.0, -5.0), egui::Align2::RIGHT_BOTTOM, tr!("soft?").into(), warn);
+        tag_colored(&painter, rect.right_bottom() + egui::vec2(-8.0, -5.0), egui::Align2::RIGHT_BOTTOM, tr!("maybe soft").into(), warn);
     }
 }
 

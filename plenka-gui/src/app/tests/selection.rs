@@ -167,7 +167,7 @@ fn several_frames_selected() {
         h.get_by_label(item).click();
         h.run_steps(2);
     };
-    select(&mut h, "Frames set apart");
+    select(&mut h, "Frames with their own settings");
     assert_eq!(now(&h), (Some(2), vec![2]));
     // What sets it apart, in words; a rotation alone does not.
     h.state_mut().set(Some(3), "rotate", Some(toml::Value::String("90".into())));
@@ -433,7 +433,7 @@ fn every_way_to_set_the_selected_frames() {
     // The ring and the pipette, in the frame view.
     h.state_mut().open_view();
     settle(&mut h);
-    h.get_by_label("Ring").click();
+    h.get_by_label("Variants").click();
     ring_rendered(&mut h);
     h.state_mut().view.ring.mode = ring::Mode::Tone;
     ring_rendered(&mut h);
@@ -443,7 +443,7 @@ fn every_way_to_set_the_selected_frames() {
     assert_eq!((own(&h, 2, "exposure"), own(&h, 2, "contrast")), (own(&h, 1, "exposure"), own(&h, 1, "contrast")));
     assert!(h.state().toast.as_ref().unwrap().0.starts_with("frames 1, 2: "));
     ring_rendered(&mut h);
-    h.get_by_label("Ring").click();
+    h.get_by_label("Variants").click();
     settle(&mut h);
     let pick = views::Pick { aim: crate::app::views::Aim::Black, frame: Some(1) };
     h.state_mut().pick_at(0, work::Orient::default(), (0.5, 0.5), pick);
@@ -568,7 +568,10 @@ fn the_settings_go_to_the_frames_selected() {
     press(&mut h, Modifiers::NONE, Key::Enter);
     assert_eq!((target(&h), h.state().view.open), (Target::Roll, true));
     press(&mut h, Modifiers::NONE, Key::V);
+    // Said by the bar when no panel does.
+    press(&mut h, Modifiers::NONE, Key::F7);
     h.get_by_label_contains("editing 4 frames");
+    press(&mut h, Modifiers::NONE, Key::F7);
     press(&mut h, Modifiers::NONE, Key::V);
     press(&mut h, Modifiers::NONE, Key::Escape);
     // One, then several again: theirs again.

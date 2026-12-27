@@ -4,11 +4,11 @@
 
 ### Perspective
 
-- Leaning walls put upright, in the crop tool (C): **Auto** by the picture's
-  straight lines, **Verticals** for the upright ones alone, **Lines** (P) to
-  draw along what should be straight, sliders for both tilts and a stretch.
-  Auto leaves a picture alone, and says why, when its lines are too few or do
-  not agree.
+- Leaning walls put upright, in the crop tool (C): **Straighten by itself**,
+  by the picture's straight lines, **Verticals only**, **Draw lines** (P) along
+  what should be straight, sliders for both tilts and a stretch. The first
+  leaves a picture alone, and says why, when its lines are too few or do not
+  agree.
 - `--perspective` (`V,H[,F]` or `auto`) and `--stretch` at the command line
   and in `plenka.toml`; off by default. On DNG too.
 
@@ -78,9 +78,22 @@
 - A mask can keep to the light or the dark tones (**Tones** in its settings,
   `tones=FROM,TO` in `--zone`): a gradient darkens the sky and leaves the tree in
   front of it alone.
-- The crop says whose it is: the outline and the angle are this frame's, the
-  ratio for the whole roll or for this frame. The crop, the masks and the
-  retouching have a **Done** button.
+- Cropping is the crop tool's alone, on the positive (C, or **Crop frame N…** in
+  Geometry): the Negative view only shows where the crop fell. The outline, the
+  angle and now the ratio are this frame's; **Use this ratio for the roll** gives
+  the ratio to the others. The crop, the masks and the retouching have a
+  **Done** button.
+- The light table's bar has a button to reject frames, and **All**, **Kept**,
+  **Rejected** once one is: with the rejected ones hidden, a frame rejected gives
+  way to the next.
+- The frame view's bar is shorter: the filmstrip, the clipping and the dust are
+  in one **Show** menu, their keys as before. Whose settings are edited is said
+  there only when the side panel is hidden.
+- Clearer words: **Ring** is now **Variants**, **Set as before** is **Compare from
+  here**, a frame **set apart** has its **own settings**, "soft?" is "maybe soft";
+  a line says what Shoulder, Keep hue and Adapt frames do.
+- Masks: the brush that refines a circle or a gradient comes after its settings;
+  **Clear all** says what it removed, there and in the retouching.
 - The control that has the keyboard (Tab) is ringed, and the shortcuts still
   work meanwhile, but Enter, Space and the arrows, which are its own.
 - The settings' panel: longer sliders, at the same place for the roll and a frame;
@@ -113,7 +126,7 @@
 - Messages stay as long as they take to read; a text pasted that is no settings
   is told by one, not by an error to dismiss.
 - The errors often met, and the History's versions, are in French too.
-- On black and white, the ring (G) is in tone: exposure and contrast. Its
+- On black and white, the variants (G) are in tone: exposure and contrast. Its
   color variants, which changed nothing there, are no longer offered.
 - The online guide has the version published, the earlier ones from 0.4.0 on and
   the one to come: chosen at the top of each page.

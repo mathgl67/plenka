@@ -71,6 +71,11 @@ fn shots() {
     shot(&mut h, "frame-color");
     h.get_by_role_and_label(Role::Slider, "Exposure").scroll_to_me();
     h.run_steps(6);
+    // Rejected frames, all shown.
+    h.state_mut().reject_frames(&[3]);
+    h.run_steps(4);
+    shot(&mut h, "rejected-frames");
+    h.state_mut().reject_frames(&[3]);
     h.state_mut().view.open = true;
     h.run_steps(2);
     shot(&mut h, "frame-preview");
@@ -81,6 +86,11 @@ fn shots() {
     settle(&mut h);
     shot(&mut h, "frame-100");
     h.get_by_label("Fit").click();
+    h.get_by_label("Show").click();
+    h.run_steps(4);
+    shot(&mut h, "show-menu");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
     h.state_mut().set(None, "contrast", Some(toml::Value::Float(0.6)));
     h.state_mut().changed(None);
     h.get_by_label("Compare").click();
@@ -89,14 +99,14 @@ fn shots() {
     h.state_mut().set(None, "contrast", as_opened.get("contrast").cloned());
     h.state_mut().changed(None);
     settle(&mut h);
-    h.get_by_label("Ring").click();
+    h.get_by_label("Variants").click();
     ring_rendered(&mut h);
     shot(&mut h, "ring");
     h.state_mut().view.ring.mode = ring::Mode::Tone;
     ring_rendered(&mut h);
     shot(&mut h, "ring-tone");
     h.state_mut().view.ring.mode = ring::Mode::Color;
-    h.get_by_label("Ring").click();
+    h.get_by_label("Variants").click();
     h.run_steps(2);
     // Masks: a gradient that darkens the top, a circle not set yet.
     h.key_press(egui::Key::M);
@@ -154,7 +164,7 @@ fn shots() {
     h.key_press(egui::Key::S);
     settle(&mut h);
     // Cropped on the positive, square (6x6).
-    h.get_by_label("Crop picture").click();
+    h.get(By::new().role(Role::Button).label("Crop")).click();
     h.state_mut().set(None, "ratio", Some(toml::Value::String("6x6".into())));
     h.state_mut().changed(None);
     settle(&mut h);
@@ -173,7 +183,7 @@ fn shots() {
     h.state_mut().set_angle(i, 0.0);
     h.state_mut().view.crop.overlay = crate::app::crop::Overlay::Thirds;
     h.state_mut().selected = Some(1);
-    h.get_by_label("Crop picture").click();
+    h.get(By::new().role(Role::Button).label("Crop")).click();
     settle(&mut h);
     // A curve on the roll, and the pipette taken up for its black point.
     h.get_by_label("Whole roll").click();

@@ -4,7 +4,7 @@
 
 La fenêtre **Performances**, dans le menu **?** (ou <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>P</kbd>),
 montre le temps que prend le travail : les tâches en cours (une vue
-mesurée, un aperçu, le rendu de la vue en grand, l'anneau, une vue
+mesurée, un aperçu, le rendu de la vue en grand, les variantes, une vue
 exportée), les dernières tâches en barres découpées en étapes (lecture du
 scan, nettoyage infrarouge, redressement, ton local, grain… ; survolez une
 étape pour son temps ; chaque genre de travail en cours a son **Arrêter**), et pour chaque étape le temps médian, le dixième le

@@ -25,7 +25,7 @@ Partout ailleurs, glisser déplace l'image.
 | | |
 |---|---|
 | pointer une épingle, ou un masque de la liste | voir où il agit |
-| **Voir le masque en rouge** (<kbd>O</kbd>) | colorer en rouge la partie de l'image que change le masque choisi ; jamais dans l'export |
+| **Toujours montrer le masque en rouge** (<kbd>O</kbd>) | colorer en rouge la partie de l'image que change le masque choisi, même une fois qu'il change quelque chose ; jamais dans l'export |
 | l'œil | voir l'image sans ce masque |
 | **Inverser** | agir partout sauf sur la forme |
 | **Suivre les contours** | s'arrêter aux contours de l'image, [voir plus bas](#suivre-les-contours) |
@@ -44,7 +44,7 @@ sélectionnées. Il reste quand la vue revient aux réglages du rouleau ;
 
 **Pinceau** peint un masque à la main : chaque trait va sur le même masque,
 jusqu'à ce que <kbd>Échap</kbd> repose le pinceau. Il corrige aussi les autres
-formes : choisissez un masque, puis **Peindre** le complète et **Gommer** en
+formes : choisissez un masque, puis, sous **Affiner au pinceau**, **Peindre** le complète et **Gommer** en
 retire, un arbre d'un ciel assombri par exemple.
 
 | | |

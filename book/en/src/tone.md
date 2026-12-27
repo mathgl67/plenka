@@ -22,16 +22,16 @@ change did, **Compare** (<kbd>A</kbd>):
 ![Before and after](images/compare.webp)
 *Compare: more contrast. Before on the left, after on the right.*
 
-## By eye: the ring
+## By eye: the variants {#by-eye-the-ring}
 
-You know what you want when you see it? **Ring** (<kbd>G</kbd>), then
+You know what you want when you see it? **Variants** (<kbd>G</kbd>), then
 **Tone**, shows the frame among eight variants: lighter on top, darker
 below, less contrast on the left, more on the right. Click the best one,
-and the ring starts again around it. On black and white, the ring is always
+and the variants start again around it. On black and white, they are always
 in tone.
 
-![The ring in tone](images/ring-tone.webp)
-*The ring in tone: exposure up and down, contrast left and right.*
+![The variants in tone](images/ring-tone.webp)
+*The variants in tone: exposure up and down, contrast left and right.*
 
 Its **step** (0.1, 0.2 or 0.4) moves the exposure by that many stops and
 the contrast by as much. A click sets **Exposure** and **Contrast**: the

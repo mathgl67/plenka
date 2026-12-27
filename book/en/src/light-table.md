@@ -22,24 +22,27 @@ are rendered first.
   information are removed (the roll's [history](history.md#earlier-versions)
   keeps them). The positives already exported stay. Not while frames are
   measured, exported or scanned.
-- <kbd>X</kbd> (or **Reject**, right click) **rejects** the selected frames: a
+- <kbd>X</kbd> (or **Reject**, in the bar and the right click) **rejects** the selected frames: a
   blank one, a missed one, the worse of two. They stay in the roll, dimmed,
   but no export writes them, nor does the contact sheet show them;
   <kbd>X</kbd> again takes them back. They still count in the roll's analysis,
-  so that rejecting a frame does not change the others.
+  so that rejecting a frame does not change the others. Once one is rejected,
+  **All**, **Kept**, **Rejected** in the bar choose the frames shown. With
+  **Kept**, a frame rejected gives way to the next: <kbd>X</kbd> or
+  <kbd>Right</kbd> on each sorts a roll in one pass.
 - <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+wheel, or **Size** in the top
   bar, makes the frames larger or smaller; the rows always fill the width.
 - Each frame lies on a mat of middle gray; the three squares at the right of the top
   bar, or <kbd>F9</kbd>, put them on black or white
   ([the background](frame-view.md#the-background)).
-- A frame with small sliders beside its number is **set apart**: a setting, a
+- A frame with small sliders beside its number has its **own settings**: a setting, a
   crop by hand, masks or retouching of its own. Its hover text says which
-  (*Set apart: exposure +0.3*). A frame only turned has no mark: the picture
+  (*Own settings: exposure +0.3*). A frame only turned has no mark: the picture
   shows it.
 - A frame marked **dusty** has more defects than the dusty-frame
   thresholds: in its infrared pass, or (B&W) in the specks removed by the
   last export. Clean the strip and scan that frame again.
-- A frame marked **soft?** holds less fine detail than 70% of the roll's
+- A frame marked **maybe soft** holds less fine detail than 70% of the roll's
   median: out of focus, moved, or a picture with little detail (sky, a
   plain wall). Look at it at 100%. Its score is in its hover text and its
   settings; it compares the frames of one roll only.
@@ -51,7 +54,7 @@ are rendered first.
 | one frame more, or one less | <kbd>Ctrl</kbd>+click |
 | all those up to a frame | <kbd>Shift</kbd>+click, or <kbd>Shift</kbd> with the arrows, <kbd>Home</kbd> or <kbd>End</kbd> |
 | every frame | **Select all**, or <kbd>Ctrl</kbd>+<kbd>A</kbd> |
-| the others, or those set apart, dusty, soft, rejected | the **Select by…** menu |
+| the others, or those with their own settings, dusty, soft, rejected | the **Select by…** menu |
 | only one again | click it, or <kbd>Escape</kbd> |
 | none | click beside the frames, or <kbd>Escape</kbd> again |
 
@@ -90,8 +93,8 @@ the [frame view](frame-view.md), the frame's. <kbd>V</kbd> switches between the
 two, and is kept for the light table and for the frame view apart, until plenka
 closes. The choice
 and the whole panel turn amber while they are one frame's. A line under it
-tells, for the roll, the picture's size and the frames set apart (those with
-settings of their own); for a frame, its dust, its sharpness and how much it
+tells, for the roll, the picture's size and the frames with settings of
+their own; for a frame, its dust, its sharpness and how much it
 leaned: hover them for more.
 
 ![A frame's own settings](images/frame-settings.webp)

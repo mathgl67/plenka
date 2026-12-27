@@ -15,7 +15,7 @@ use super::crop::AMBER;
 use super::zones::{number, number_as, outline, shown_scale, Moves, Shown};
 use super::{round, App, Tab};
 use crate::i18n::tr;
-use crate::keymap::{hint, Act};
+use crate::keymap::{hint, keys_of, Act};
 use crate::widgets;
 use crate::work::Orient;
 use super::views::Tool;
@@ -514,18 +514,25 @@ impl App {
             }
         });
         ui.separator();
-        ui.label(match stamps.len() {
-            0 => tr!("No stroke yet").to_string(),
-            1 => tr!("1 stroke").to_string(),
-            n => tr!("{} strokes", n),
+        let mut clear = false;
+        ui.horizontal(|ui| {
+            ui.label(match stamps.len() {
+                0 => tr!("No stroke yet").to_string(),
+                1 => tr!("1 stroke").to_string(),
+                n => tr!("{} strokes", n),
+            });
+            if stamps.len() > 1 {
+                clear = widgets::at_the_end(ui, tr!("Clear all"), tr!("Delete every stroke of this frame"));
+            }
         });
         let mut outlined = !self.view.retouch.hidden;
         if widgets::checkbox(ui, &mut outlined, hint(tr!("Outline the strokes"), Act::Outlines)).changed() {
             self.view.retouch.hidden = !outlined;
         }
-        if stamps.len() > 1 && ui.button(tr!("Clear all")).on_hover_text(tr!("Delete every stroke of this frame")).clicked() {
+        if clear {
             self.view.retouch.forget();
             self.step_stamps(i, &[]);
+            self.say(tr!("{} strokes removed ({})", stamps.len(), keys_of(Act::Undo)));
         }
     }
 }

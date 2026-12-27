@@ -68,7 +68,7 @@ being typed. A letter is the one the key bears; <kbd>1</kbd> to
 | <kbd>C</kbd> | [crop](crop.md#crop-to-a-ratio) on the positive |
 | <kbd>M</kbd> | [the masks](masks.md): a part of the picture lighter or darker |
 | <kbd>S</kbd> | [retouch](retouch.md), the stamp: dust, a hair, a scratch |
-| <kbd>G</kbd> | the ring: the frame among variants of its color or tone |
+| <kbd>G</kbd> | variants: the frame among others of its color or tone |
 | <kbd>N</kbd> | the negative and the picture's place |
 | <kbd>A</kbd> | before and after side by side; held down: the picture before the changes, until released |
 | <kbd>Z</kbd> | 100 %, or the whole image |

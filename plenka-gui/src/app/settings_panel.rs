@@ -16,7 +16,7 @@ pub(super) use points::point_value;
 use crate::look;
 use crate::icons::{self, Icon};
 use crate::i18n::{t, tr};
-use crate::keymap::{self, Act};
+use crate::keymap::{self, hint, Act};
 use super::selection::ALONE;
 use super::views::Aim;
 use super::{notice, round, value_text, App};
@@ -171,15 +171,23 @@ struct Control {
     more: bool,
     when: When,
     kind: Kind,
+    /// What it does, under it: its name does not say it to everyone.
+    help: Option<&'static str>,
+}
+
+impl Control {
+    const fn helped(self, help: &'static str) -> Control {
+        Control { help: Some(help), ..self }
+    }
 }
 
 const fn control(key: &'static str, label: &'static str, group: Group, when: When, kind: Kind, hint: &'static str) -> Control {
-    Control { key, label, hint, group, more: false, when, kind }
+    Control { key, label, hint, group, more: false, when, kind, help: None }
 }
 
 /// A [`control`] under its group's **More**.
 const fn more(key: &'static str, label: &'static str, group: Group, when: When, kind: Kind, hint: &'static str) -> Control {
-    Control { key, label, hint, group, more: true, when, kind }
+    Control { key, label, hint, group, more: true, when, kind, help: None }
 }
 
 use Group as G;
@@ -220,18 +228,18 @@ const CONTROLS: &[Control] = &[
     control("clarity", "Clarity", G::Tone, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.clarity), "Local contrast: mid-scale texture brought out, no halos, grain left alone"),
     control("vignette", "Vignette", G::Tone, W::Always, K::Number(-3.0..=3.0, 0.1, |a| a.vignette), "The picture's corners darker (negative) or lighter, in stops, as burnt in under the enlarger; it follows the crop; 0: off (not on DNG)"),
     control("vignette-size", "Vignette size", G::Tone, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.vignette_size), "How much of the picture the vignette leaves alone, from the center to the corners; smaller: a wider, softer fall-off"),
-    control("shoulder", "Shoulder", G::Tone, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.shoulder), "Highlights above this knee roll off to white instead of clipping; 1: off"),
-    control("preserve-hue", "Keep hue", G::Tone, W::Color, K::Number(0.0..=1.0, 0.02, |a| a.preserve_hue), "How much the shoulder keeps the hue of bright colors (an orange sunset stays orange); 0: channel by channel"),
+    control("shoulder", "Shoulder", G::Tone, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.shoulder), "Highlights above this knee roll off to white instead of clipping; 1: off").helped("Lower: highlights fade gently to white"),
+    control("preserve-hue", "Keep hue", G::Tone, W::Color, K::Number(0.0..=1.0, 0.02, |a| a.preserve_hue), "How much the shoulder keeps the hue of bright colors (an orange sunset stays orange); 0: channel by channel").helped("Higher: an orange sunset stays orange"),
     control("balance-shadows", "Shadows", G::Color, W::Color, K::Rgb(-1.0..=1.0, |a| a.balance_shadows), "The balance of the shadows alone, in stops: for a cast they have and the rest has not (green shadows). Middle gray stays"),
     control("balance-highlights", "Highlights", G::Color, W::Color, K::Rgb(-1.0..=1.0, |a| a.balance_highlights), "The balance of the highlights alone, in stops: for a cast they have and the rest has not (pink clouds). Middle gray stays"),
     control("vibrance", "Vibrance", G::Color, W::Color, K::Number(-1.0..=1.0, 0.02, |a| a.vibrance), "Saturation of the muted colors only: skin and foliage gain, vivid colors stay"),
     control("slide-color", "Slide colors", G::Color, W::ColorSlide, K::Number(0.0..=1.0, 0.02, |a| a.slide_color), "The scanner's own colors corrected, grays kept: without it, blues and greens are dull. For scans of the V700, V750, V800 and V850; 0: off"),
     control("restore", "Faded colors", G::Color, W::Color, K::Number(0.0..=1.0, 0.02, |a| a.restore), "Old film whose dyes faded: each layer matched to the least faded one, the lost contrast and colors given back; 0: off"),
     control("rotate", "Rotate", G::Geometry, W::Always, K::Choice(rotations, "auto"), "auto: the roll's vote, a frame turned on its own only on a strong cue"),
-    control("angle", "Angle", G::Geometry, W::Always, K::Number(-45.0..=45.0, 0.05, |a| a.angle as f32), "Turns the picture by a few degrees, clockwise positive (a horizon made level); the crop shrinks so that no corner is empty. In the frame view's crop: drag outside the outline, or Level"),
+    control("angle", "Angle", G::Geometry, W::Always, K::Number(-45.0..=45.0, 0.05, |a| a.angle as f32), "Turns the picture by a few degrees, clockwise positive (a horizon made level); the crop shrinks so that no corner is empty. In the frame view's crop: drag outside the outline, or draw a level line"),
     control("mirror", "Mirror", G::Geometry, W::Always, K::Switch(|a| a.mirror), "Left-right, before rotating (film scanned emulsion side up)"),
     control("crop", "Crop", G::Geometry, W::Always, K::Choice(auto_none, "auto"), "auto: the picture alone, without the film's rebate and the holder"),
-    control("ratio", "Ratio", G::Geometry, W::Always, K::Text(ratio, "free"), "The picture's proportions, long side to short: a film format (135, 645, 6x7, 4x5…), W:H (3:2, 7:5) or free; the crop panel of the frame view offers them"),
+    control("ratio", "Ratio", G::Geometry, W::Always, K::Text(ratio, "free"), "The picture's proportions, long side to short: a film format (135, 645, 6x7, 4x5…), W:H (3:2, 7:5) or free; the crop tool offers them"),
     control("deskew", "Straighten", G::Geometry, W::Always, K::Choice(auto_none, "auto"), "auto: the picture's edges made straight"),
     control(FILM, "Film", G::Film, W::Always, K::Choice(films, "negative"), "negative: inverted; slide: the film's own colors, only exposed"),
     control(FRAME_SIZE, "Frame size", G::Film, W::Always, K::Choice(frame_sizes, "auto"), "The picture size for the crop when the roll has too few frames to measure it"),
@@ -245,7 +253,7 @@ const CONTROLS: &[Control] = &[
     more("neutral-mids", "Neutral mids", G::Color, W::ColorNegative, K::Number(0.0..=1.0, 0.02, |a| a.neutral_mids), "How much the near-gray midtones are made neutral (removes a cast); 0: off"),
     more("black-clip", "Black clip %", G::Tone, W::Negative, K::Number(0.0..=2.0, 0.05, |a| a.black_clip as f32), "Percent of pixels clipped to black"),
     more("white-clip", "White clip %", G::Tone, W::Negative, K::Number(0.0..=2.0, 0.05, |a| a.white_clip as f32), "Percent of pixels clipped to white"),
-    more("adapt", "Adapt frames", G::Film, W::Always, K::Number(0.0..=1.0, 0.05, |a| a.adapt), "How far each frame departs from the roll's analysis towards its own (not with Each frame alone)"),
+    more("adapt", "Adapt frames", G::Film, W::Always, K::Number(0.0..=1.0, 0.05, |a| a.adapt), "How far each frame departs from the roll's analysis towards its own (not with Each frame alone)").helped("0: all as the roll; 1: each by its own analysis"),
     more("per-frame", "Each frame alone", G::Film, W::Always, K::Switch(|a| a.per_frame), "Analyse each frame alone (its own film base, black and white points, contrast, exposure, crop and orientation) instead of the roll as a whole: for frames of different films or test strips"),
     more("sharpen-radius", "Sharpen µm", G::Sharpness, W::Always, K::Number(2.0..=40.0, 1.0, |a| a.sharpen_radius), "Sharpening radius on the film, µm (the V850 resolves about 10)"),
     more("sharpen-threshold", "Sharpen threshold", G::Sharpness, W::Always, K::Number(0.0..=0.1, 0.002, |a| a.sharpen_threshold), "Fainter detail is not sharpened (spares grain and noise)"),
@@ -325,7 +333,7 @@ fn own_text(key: &str, value: &toml::Value) -> String {
 /// The texts of the panel's tables, to translate.
 #[cfg(test)]
 pub(super) fn texts() -> Vec<&'static str> {
-    let mut v: Vec<&'static str> = CONTROLS.iter().flat_map(|c| [c.label, c.hint]).collect();
+    let mut v: Vec<&'static str> = CONTROLS.iter().flat_map(|c| [Some(c.label), Some(c.hint), c.help]).flatten().collect();
     v.extend(CONTROLS.iter().filter_map(|c| match c.kind {
         Kind::Text(_, hint) => Some(hint),
         _ => None,
@@ -899,7 +907,20 @@ impl App {
                 _ => State::Plain,
             };
             let hint = if n.is_some() { format!("{}\n{}", t(c.hint), t(OWN)) } else { t(c.hint).to_string() };
-            let ((label, asked), (mut v, rect), _) = self.row(ui, cols, |app, ui| app.name(ui, c.key, t(c.label), &hint, state, n.is_some()), |app, ui, id| app.widget(ui, c, args, n, !is_set, id));
+            // Without effect: no vignette to size.
+            let idle = c.key == "vignette-size" && args.vignette == 0.0;
+            let ((label, asked), (mut v, rect), _) = self.row(ui, cols, |app, ui| app.name(ui, c.key, t(c.label), &hint, state, n.is_some()), |app, ui, id| {
+                if idle {
+                    ui.disable();
+                }
+                app.widget(ui, c, args, n, !is_set, id)
+            });
+            if let Some(help) = c.help {
+                ui.horizontal(|ui| {
+                    ui.add_space(MARK_W + ui.spacing().item_spacing.x);
+                    ui.add(egui::Label::new(egui::RichText::new(t(help)).small().weak()).wrap());
+                });
+            }
             if matches!(c.kind, Kind::Curve) {
                 v = self.curve_graph(ui, args, n, label.id).or(v);
             }
@@ -917,7 +938,7 @@ impl App {
                 self.panel.texts.remove(&text_key(n, c.key));
                 changed = Some(c.key);
             }
-            if matches!(c.kind, Kind::Number(..) | Kind::Point(..)) {
+            if !idle && matches!(c.kind, Kind::Number(..) | Kind::Point(..)) {
                 let steps = self.wheel_over(ui, c.key, label.rect.union(rect));
                 if steps != 0.0 && self.step_setting(i, c.key, steps).is_some() {
                     changed = Some(c.key);
@@ -1004,6 +1025,12 @@ impl App {
             let hover = any.then(|| tr!("These settings back to their defaults (a frame's: back to the roll's)"));
             let width = ui.available_width() - SCROLL_GAP;
             let mut body = |app: &mut App, ui: &mut egui::Ui| {
+                if let (Group::Geometry, false, Some(&j)) = (group, only, app.selected.as_ref()) {
+                    let text = tr!("Crop frame {}…", app.frames[j].number);
+                    if icons::labelled(ui, Icon::Crop, &text, None).on_hover_text(hint(tr!("In the frame view: its picture's outline to drag, turn, put right"), Act::Crop)).clicked() {
+                        app.start_crop();
+                    }
+                }
                 extra(app, ui, group);
                 // Each part has its own columns.
                 let mut part = |app: &mut App, ui: &mut egui::Ui, part: Part| {
@@ -1159,7 +1186,7 @@ impl App {
         Some(own.iter().filter(|(k, _)| ![PERSPECTIVE_LINES, REJECT].contains(&k.as_str())).map(|(k, v)| own_text(k, v)).collect::<Vec<_>>().join(", "))
     }
 
-    /// The roll in one line: its picture's size, the frames set apart.
+    /// The roll in one line: its picture's size, the frames with settings of their own.
     fn roll_line(&self, ui: &mut egui::Ui, per_frame: bool) {
         let mut parts = Vec::new();
         if let Some(an) = &self.work.analysis {
@@ -1171,12 +1198,12 @@ impl App {
         }
         let apart: Vec<usize> = (0..self.frames.len()).filter(|&i| !self.set_apart(i).is_empty()).collect();
         if !apart.is_empty() {
-            parts.push(tr!("frames set apart: {}", self.numbers_of(&apart)));
+            parts.push(tr!("own settings: frames {}", self.numbers_of(&apart)));
         }
         one_line(ui, |ui| {
             let r = ui.add(egui::Label::new(egui::RichText::new(parts.join("  ·  ")).weak()).truncate());
             if !apart.is_empty() {
-                r.on_hover_text(tr!("What sets these frames apart is theirs alone: what you change here leaves it as it is"));
+                r.on_hover_text(tr!("The settings these frames have of their own: what you change here leaves them as they are"));
             }
         });
     }
@@ -1204,11 +1231,13 @@ impl App {
             let soft = focus.1 < super::SOFT;
             let more = tr!("How much fine detail the scan holds, against the roll's other frames: low for a soft frame (focus, movement), and also for a picture with little detail (sky, a plain wall)");
             let share = format!("{:.0}", focus.1 * 100.0);
-            parts.push((if soft { tr!("soft? {}%", share) } else { tr!("focus: {}%", share) }, soft, format!("{}\n{more}", super::focus_text(focus))));
+            parts.push((if soft { tr!("maybe soft: {}%", share) } else { tr!("focus: {}%", share) }, soft, format!("{}\n{more}", super::focus_text(focus))));
         }
-        if let Some(s) = f.measured.as_ref().and_then(|m| m.skew) {
+        // Under a twentieth of a degree, nothing to tell.
+        if let Some(s) = f.measured.as_ref().and_then(|m| m.skew).filter(|s| s.horizontal.abs().max(s.vertical.abs()) >= 0.05) {
             let (h, v) = (format!("{:+.2}", -s.horizontal), format!("{:+.2}", -s.vertical));
-            parts.push((tr!("leaning: {}°", &h), false, tr!("straightened {}° / {}°", &h, &v)));
+            let most = if s.horizontal.abs() >= s.vertical.abs() { &h } else { &v };
+            parts.push((tr!("leaning: {}°", most), false, tr!("straightened {}° / {}°", &h, &v)));
         }
         one_line(ui, |ui| {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
@@ -1309,7 +1338,7 @@ impl App {
             if let (Group::Geometry, Some((l, t, w, h))) = (group, fa.picture) {
                 ui.horizontal(|ui| {
                     ui.label(tr!("picture by hand {} mm", format!("{w:.1} x {h:.1}")))
-                        .on_hover_text(tr!("at {} mm in the straightened scan; drawn in the Negative view or on the positive", format!("{l:.1}, {t:.1}")));
+                        .on_hover_text(tr!("at {} mm in the straightened scan; drawn with the crop tool", format!("{l:.1}, {t:.1}")));
                     by_hand.set(by_hand.get() | ui.button(tr!("Reset crop")).clicked());
                 });
             }

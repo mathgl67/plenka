@@ -26,7 +26,7 @@ matters:
   value for a contrasty development, so that the positive is softer.
 
 To choose exposure and contrast by eye, open a frame and press
-<kbd>G</kbd>: [the ring](tone.md#by-eye-the-ring) shows it among eight
+<kbd>G</kbd>: [the variants](tone.md#by-eye-the-ring) show it among eight
 variants.
 
 ```sh

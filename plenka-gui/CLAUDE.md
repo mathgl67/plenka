@@ -70,7 +70,9 @@ repository's `CLAUDE.md`.
   with it: `selection()`; clicks as `Click`, the bar over the light table;
   `spread` gives the others what changed in the active frame's own
   settings, but `picture` and `angle`; a new action on a frame takes
-  `selection()`; `reject_frames`, X: the frame's `reject`, no render), `delete.rs` (frames deleted after a `Modal`: `files::frame_files` sent
+  `selection()`; `reject_frames`, X: the frame's `reject`, no render;
+  `Showing`: all, the kept or the rejected ones: what goes through the frames takes
+  `frames_shown`, `follow_showing` keeps the selection among them), `delete.rs` (frames deleted after a `Modal`: `files::frame_files` sent
   to the system's trash by the `trash` crate, plain removal under
   `cfg(test)`; its `[frames.N]` dropped from both files
   (`RollFile::remove_frame`), a snapshot first; refused while
@@ -177,24 +179,24 @@ repository's `CLAUDE.md`.
   (`Frame::histogram`; the roll's: their mean); folded until **Graph** (`curves::graph_button`); above it the Preset list
   (`curve_presets`: `curve::NAMES`, then `App::curves`), Save…, Remove
   (`save_curves` to `App::curves_path`; none in the tests).
-  Cropping (`app/crop.rs`, `CropTool`): one tool for the Negative view
-  and the positive (`cropping`, C: `ViewRequest::whole` renders the whole
+  Cropping (`app/crop.rs`, `CropTool`): on the positive alone (`App::cropping`, `start_crop`,
+  C: `ViewRequest::whole` renders the whole
   scan, `DetailView::whole`): the picture kept in mm of the straightened
   scan, shown through the render's `Orient` (`to_shown`/`to_scan`), the
   outline held to the ratio (`rects::resized_keeping`), a guide drawn
   (`Overlay`: thirds, golden ratio, `spiral_points`, diagonals, grid; O,
   Shift+O; remembered); the picture turned (`--angle`, always the frame's,
   `App::set_angle`) by a drag outside the outline (`Gesture::Turn`) or a
-  level line (`Gesture::Level`, `level_angle`; the Level button or
+  level line (`Gesture::Level`, `level_angle`; **Draw a level line** or
   Ctrl+drag): the whole render is unturned and drawn turned on the screen
   (`paint_detail`'s `bend`, `crop::paint_bent`), the outline fitted live
   (`CropState::picture_at`); the crop's panel (`crop_panel`, in the side panel in place of the
-  settings, over them in the Negative view: ratio list of film
-  formats and `RATIOS`, custom W:H, for the roll or this frame, Turn, Angle,
-  Level, Guide, Reset crop, which drops the angle too).
+  settings: ratio list of film formats and `RATIOS`, custom W:H, the frame's,
+  a button gives it to the roll; Angle, Guide, Reset crop, which drops the
+  angle too). The Negative view (`scan_view`, `crop_shown`) only shows.
   Its **Perspective** section (`perspective_rows`): sliders as the picture is
-  shown (`tilts_shown`, `stretch_shown`; the file has the scan's axes), Auto
-  and Verticals (`put_upright`, on the preview, written as numbers), Lines (P,
+  shown (`tilts_shown`, `stretch_shown`; the file has the scan's axes), Straighten by
+  itself and Verticals only (`put_upright`, on the preview, written as numbers), Draw lines (P,
   `edit_lines`, a place of its own in the keymap, `LINES`: Delete is theirs,
   not the frames'). They are kept in the frame's `perspective-lines`
   (`PERSPECTIVE_LINES`, not a flag, never read by the rendering). The image is
@@ -241,7 +243,7 @@ repository's `CLAUDE.md`.
   from `App::changed`), drawn left of a split you drag; textures shared,
   nothing rendered again (each render carries its `work::Orient`, mirror
   and quarter turns: the before is drawn turned to the after's); cleared on another frame or when the view closes.
-  Ring (G, `ring.rs`): the frame's preview among variants (`App::ring_mode`:
+  Variants (G, `Tool::Ring`, `ring.rs`): the frame's preview among variants (`App::ring_mode`:
   always the tone on B&W, `is_bw`; `Ring::mode` is the one chosen on color), `Mode::Color`
   (six of `balance`, `ring::moved`, a step in stops made luminance-neutral)
   or `Mode::Tone` (eight of exposure and contrast, `TONES`, around
@@ -275,7 +277,8 @@ repository's `CLAUDE.md`.
   a frame's own settings; `over`: the colors laid on pictures; `TIGHT`, `GAP`,
   `WIDE`, `CORNER`, `TEXT`, `SMALL`: no other sizes. Its tests hold the contrasts
   (4.5:1 text, 3:1 what is used): a new color goes there with its check.
-- **`icons.rs`:** the painted icons (`Icon`) and their `button`, named on hover.
+- **`icons.rs`:** the painted icons (`Icon`), their `button`, named on hover,
+  and `labelled`, an icon before a text.
 - **`question.rs`:** `ask`, for every question asked over the window: `safe`
   answers first, the first with the focus, `danger` ones apart in the errors'
   color; Enter never loses anything.

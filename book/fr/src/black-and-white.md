@@ -27,7 +27,7 @@ d'ordinaire :
   le positif soit plus doux.
 
 Pour choisir l'exposition et le contraste à l'œil, ouvrez une vue et appuyez
-sur <kbd>G</kbd> : [l'anneau](tone.md#à-lœil--lanneau) la montre parmi huit
+sur <kbd>G</kbd> : [les variantes](tone.md#à-lœil--lanneau) la montrent parmi huit
 variantes.
 
 ```sh

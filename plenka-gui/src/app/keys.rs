@@ -11,7 +11,6 @@ use super::settings_panel::{label_of, stepped, FINE};
 use crate::work::Which;
 use super::quit::Quit;
 use super::{value_text, App, Screen, Tab, Target};
-use super::views::Tool;
 use eframe::egui;
 use egui::{Key, Modifiers};
 use plenka_roll::settings::Rotate;
@@ -113,7 +112,7 @@ impl App {
             place::SCAN
         } else if !self.view.open {
             place::TABLE
-        } else if self.view.has(Tool::Crop) || self.view.look.scan {
+        } else if self.cropping() {
             if self.view.crop.lines { place::LINES } else { place::CROP }
         } else if self.masking() {
             place::MASKS
@@ -255,8 +254,9 @@ impl App {
         if self.pressed(ctx, Act::SelectAll) {
             self.select_all();
         }
-        let last = self.frames.len() - 1;
-        let at = self.reach.or(self.selected).unwrap_or(0).min(last);
+        let shown = self.frames_shown();
+        let last = shown.len().saturating_sub(1);
+        let at = self.reach.or(self.selected).and_then(|i| shown.iter().position(|&j| j == i)).unwrap_or(0);
         let (left, right) = (self.count(ctx, Act::ExtendLeft), self.count(ctx, Act::ExtendRight));
         let (up, down) = (self.count(ctx, Act::ExtendUp), self.count(ctx, Act::ExtendDown));
         let to = if self.pressed(ctx, Act::ExtendFirst) {
@@ -270,7 +270,7 @@ impl App {
         } else {
             None
         };
-        if let Some(to) = to {
+        if let Some(&to) = to.and_then(|k| shown.get(k)) {
             self.extend_to(to);
             self.reveal = true;
         }
@@ -280,11 +280,13 @@ impl App {
     /// Home, End; Enter shows the frame large, then ends the tool in hand,
     /// then goes back; the frames turned, mirrored, reset, deleted.
     fn frame_keys(&mut self, ctx: &egui::Context) {
-        let last = self.frames.len() - 1;
+        // Their places among those shown.
+        let shown = self.frames_shown();
+        let last = shown.len().saturating_sub(1);
         let (left, right) = (self.count(ctx, Act::Previous), self.count(ctx, Act::Next));
         let (up, down) = (self.count(ctx, Act::RowUp), self.count(ctx, Act::RowDown));
         let (home, end) = (self.pressed(ctx, Act::First), self.pressed(ctx, Act::Last));
-        let at = self.selected.filter(|&i| i <= last);
+        let at = self.selected.and_then(|i| shown.iter().position(|&j| j == i));
         let to = if home {
             Some(0)
         } else if end {
@@ -302,7 +304,7 @@ impl App {
         } else {
             None
         };
-        if let Some(j) = to {
+        if let Some(&j) = to.and_then(|k| shown.get(k)) {
             self.select(j);
             self.reveal = true;
         }
@@ -532,7 +534,9 @@ impl App {
             self.toast = None;
             return;
         }
-        let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("toast")));
+        // Under a menu open: the Show menu's own switches say something.
+        let order = if self.popup_open { egui::Order::Middle } else { egui::Order::Foreground };
+        let painter = ui.ctx().layer_painter(egui::LayerId::new(order, egui::Id::unique("toast")));
         super::views::tag(&painter, ui.max_rect().center_top() + egui::vec2(0.0, 40.0), egui::Align2::CENTER_TOP, text);
         ui.ctx().request_repaint_after(left);
     }

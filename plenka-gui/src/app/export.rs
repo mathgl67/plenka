@@ -278,7 +278,9 @@ impl App {
         for gone in chosen.iter().filter(|n| self.library.recipes.get(n).is_none()) {
             notice::error(ui, tr!("{}: no such recipe", gone));
         }
-        if ui.button(tr!("Recipes…")).on_hover_text(tr!("Your export recipes: what each one writes, into which folder")).clicked() {
+        let edit = ui.button(tr!("Edit…")).on_hover_text(tr!("Your export recipes: what each one writes, into which folder"));
+        edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr!("Edit the recipes")));
+        if edit.clicked() {
             self.reciping.window.open = true;
         }
         set

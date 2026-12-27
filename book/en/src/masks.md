@@ -24,7 +24,7 @@ a gradient's two ends. A drag anywhere else moves the image.
 | | |
 |---|---|
 | point at a pin, or a mask in the list | see where it acts |
-| **See the mask in red** (<kbd>O</kbd>) | color in red the part of the picture the chosen mask changes; never in the export |
+| **Always show the mask in red** (<kbd>O</kbd>) | color in red the part of the picture the chosen mask changes, even once it changes something; never in the export |
 | the eye | see the picture without this mask |
 | **Invert** | act everywhere but on the shape |
 | **Follow the edges** | stop at the picture's own edges, [see below](#follow-the-edges) |
@@ -42,7 +42,7 @@ when the frame goes back to the roll's settings; **Clear all** removes them.
 
 **Brush** paints a mask by hand: each stroke goes on the same mask, until
 <kbd>Escape</kbd> puts the brush down. It also corrects the other shapes:
-choose a mask, then **Paint** adds to it and **Erase** takes away from it, a
+choose a mask, then, under **Refine with the brush**, **Paint** adds to it and **Erase** takes away from it, a
 tree out of a darkened sky for instance.
 
 | | |

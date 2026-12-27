@@ -72,6 +72,12 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, value: &mut T, segments
     changed
 }
 
+/// At the right end of a row, a small button, away from what is used often:
+/// whether it is clicked.
+pub fn at_the_end(ui: &mut egui::Ui, text: &str, hover: &str) -> bool {
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.small_button(text).on_hover_text(hover).clicked()).inner
+}
+
 /// A box to tick, outlined: filled with a gray that is seen, an empty one
 /// would look ticked.
 pub fn checkbox<'a>(ui: &mut egui::Ui, on: &'a mut bool, text: impl egui::IntoAtoms<'a>) -> egui::Response {

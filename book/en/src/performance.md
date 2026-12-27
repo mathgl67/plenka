@@ -4,7 +4,7 @@
 
 The **Performance** window, in the **?** menu (or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>),
 shows how long the work takes: the jobs under way (a frame measured, a
-preview, the frame view's render, the ring-around, a frame exported), the
+preview, the frame view's render, the variants, a frame exported), the
 latest jobs as bars cut in their stages (the scan read, the infrared
 cleaning, the deskew, the local tone, the grain…; hover a stage for its
 time; each kind of work under way has its own **Stop**), and each stage's median time, slowest tenth and time per million

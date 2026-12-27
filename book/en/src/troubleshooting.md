@@ -72,8 +72,8 @@ infrared works in the holders' area only.
   split and blank ones kept.
 - In the interface, move, resize or draw the frames on the preview before
   scanning.
-- After the scan, the **Negative** view shows how the crop fell; drag the
-  outline to set the picture by hand.
+- After the scan, the **Negative** view shows how the crop fell; the
+  [crop tool](crop.md#crop-to-a-ratio) (<kbd>C</kbd>) sets the picture by hand.
 
 ### Many frames are marked dusty
 
@@ -81,7 +81,7 @@ Clean the strips (blower, antistatic brush), clean the holder (Epson's
 holders collect dust), and scan the dusty frames again: `scan-frames`
 prints the command for each one.
 
-### A frame is marked "soft?"
+### A frame is marked "maybe soft"
 
 It holds less fine detail than the roll's other frames. A sky or a plain
 wall does too: look at it at 100%. If it really is soft, the film may have
@@ -100,7 +100,7 @@ slide converted as a negative comes out inverted.
 
 ### A color cast
 
-Use the [ring](color.md#a-cast-the-ring), or pick something that should be
+Use the [variants](color.md#a-cast-the-ring), or pick something that should be
 white. If the roll mixes different films, tick **Each frame alone**
 (**Film** group, **More…**): they do not share one base.
 

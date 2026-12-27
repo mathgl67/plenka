@@ -1,15 +1,15 @@
 # Régler la couleur
 
-## Une dominante : l'anneau
+## Une dominante : les variantes {#une-dominante--lanneau}
 
-**Anneau** (<kbd>G</kbd>) montre la vue au milieu, entourée de six
+**Variantes** (<kbd>G</kbd>) montre la vue au milieu, entourée de six
 variantes : plus rouge, plus jaune, plus vert, plus cyan, plus bleu, plus
 magenta. Cliquez celle qui convient : sa couleur devient celle de la vue,
-et l'anneau recommence autour d'elle. Cliquez jusqu'à ce que le milieu
+et les variantes recommencent autour d'elle. Cliquez jusqu'à ce que le milieu
 soit juste.
 
-![L'anneau](images/ring.webp)
-*L'anneau : la vue au milieu, marquée **Actuelle** (sa balance dans sa bulle d'aide).*
+![Les variantes](images/ring.webp)
+*Les variantes : la vue au milieu, marquée **Actuelle** (sa balance dans sa bulle d'aide).*
 
 - **Couleur**, **Ton** et **pas** sont sur une seconde ligne sous la
   barre. **pas** choisit de combien un clic déplace la couleur : 0,05, 0,1 ou
@@ -36,7 +36,7 @@ conviennent : elle le dit et ne change rien.
 
 Une chose grise peut être colorée par sa lumière : la neige à l'ombre est bleue,
 un mur le soir orangé. Rendue grise, elle perd cette lumière ; revenez un
-peu en arrière avec l'anneau.
+peu en arrière avec les variantes.
 
 Sur un négatif qui contient un mur blanc ou une ombre profonde, prenez-les avec
 l'autre

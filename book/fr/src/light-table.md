@@ -22,20 +22,24 @@ visibles sont rendues en premier.
   réglages propres et leurs informations sont retirés (l'[historique](history.md#les-versions-précédentes)
   du rouleau les garde). Les positifs déjà exportés restent. Pas pendant
   une mesure, un export ou un scan.
-- <kbd>X</kbd> (ou **Écarter**, clic droit) **écarte** les vues sélectionnées :
+- <kbd>X</kbd> (ou **Écarter**, dans la barre et au clic droit) **écarte** les vues sélectionnées :
   une vide, une ratée, la moins bonne de deux. Elles restent dans le rouleau,
   assombries, mais aucun export ne les écrit et la planche contact ne les
   montre pas ; <kbd>X</kbd> à nouveau les reprend. Elles comptent toujours dans
-  l'analyse du rouleau : écarter une vue ne change pas les autres.
+  l'analyse du rouleau : écarter une vue ne change pas les autres. Dès
+  qu'une l'est, **Toutes**, **Gardées**, **Écartées** dans la barre choisissent
+  les vues montrées. Avec **Gardées**, une vue écartée laisse la place à la
+  suivante : <kbd>X</kbd> ou <kbd>Droite</kbd> sur chacune trie un rouleau en
+  une passe.
 - <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+molette, ou **Taille** dans la
   barre du haut, agrandit ou réduit les vues ; les rangées
   remplissent toujours la largeur.
 - Chaque vue est posée sur un passe-partout gris moyen ; les trois carrés à droite de la
   barre du haut, ou <kbd>F9</kbd>, les mettent sur du noir ou du blanc
   ([le fond](frame-view.md#le-fond)).
-- Une vue avec de petits curseurs à côté de son numéro est **réglée à
-  part** : un réglage, un recadrage à la main, des masques ou une retouche à
-  elle. Sa bulle d'aide dit lesquels (*Réglée à part : exposition +0.3*). Une
+- Une vue avec de petits curseurs à côté de son numéro a des **réglages
+  propres** : un réglage, un recadrage à la main, des masques ou une retouche à
+  elle. Sa bulle d'aide dit lesquels (*Réglages propres : exposition +0.3*). Une
   vue seulement tournée n'a pas de marque : l'image le montre.
 - Une vue marquée « poussiéreuse » a plus de défauts que les
   seuils : dans sa passe infrarouge, ou (N&B) en poussières retirées par
@@ -52,7 +56,7 @@ visibles sont rendues en premier.
 | une vue de plus, ou de moins | <kbd>Ctrl</kbd>+clic |
 | toutes celles jusqu'à une vue | <kbd>Maj</kbd>+clic, ou <kbd>Maj</kbd> avec les flèches, <kbd>Début</kbd> ou <kbd>Fin</kbd> |
 | toutes les vues | **Tout sélectionner**, ou <kbd>Ctrl</kbd>+<kbd>A</kbd> |
-| les autres, ou celles réglées à part, poussiéreuses, floues, écartées | le menu **Sélectionner par…** |
+| les autres, ou celles avec leurs réglages propres, poussiéreuses, floues, écartées | le menu **Sélectionner par…** |
 | de nouveau une seule | cliquez-la, ou <kbd>Échap</kbd> |
 | aucune | cliquez à côté des vues, ou <kbd>Échap</kbd> à nouveau |
 
@@ -93,7 +97,7 @@ sélectionnées ; dans la [vue d'une image](frame-view.md), ceux de la vue.
 <kbd>V</kbd> passe de l'un à l'autre, et ce choix est gardé, à part pour la
 table lumineuse et pour la vue d'une image, jusqu'à la fermeture de plenka. Le choix et tout le panneau passent en ambre quand ils sont ceux d'une
 vue. Une ligne dessous dit, pour le rouleau, la taille de l'image et les vues
-réglées à part (celles qui ont des réglages à elles) ; pour une vue, ses
+qui ont des réglages propres ; pour une vue, ses
 poussières, sa netteté et de combien elle penchait : survolez-les pour en
 savoir plus.
 

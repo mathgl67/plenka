@@ -8,6 +8,7 @@
 //! crop and its angle stay the active frame's.
 
 use crate::look;
+use crate::widgets::{segmented, Segment};
 use crate::icons::{self, Icon};
 use super::{App, Target};
 use crate::i18n::tr;
@@ -84,7 +85,49 @@ pub(super) fn numbers(of: &[u32]) -> String {
     runs.iter().map(text).collect::<Vec<_>>().join(", ")
 }
 
+/// Which frames the light table and the filmstrip show, the keys go through.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) enum Showing {
+    #[default]
+    All,
+    /// Those not rejected.
+    Kept,
+    Rejected,
+}
+
 impl App {
+    /// The frames shown (`Showing`), in order.
+    pub(super) fn frames_shown(&self) -> Vec<usize> {
+        (0..self.frames.len()).filter(|&i| self.shows(i)).collect()
+    }
+
+    fn shows(&self, i: usize) -> bool {
+        match self.showing {
+            Showing::All => true,
+            Showing::Kept => !self.rejected(i),
+            Showing::Rejected => self.rejected(i),
+        }
+    }
+
+    /// No frame selected that is not shown: a frame rejected while only those
+    /// kept are leaves its place to the next. None left to show: all are.
+    pub(super) fn follow_showing(&mut self) {
+        if self.showing == Showing::All {
+            return;
+        }
+        let shown = self.frames_shown();
+        let Some(&last) = shown.last() else {
+            self.showing = Showing::All;
+            return;
+        };
+        if let Some(i) = self.selected.filter(|i| !shown.contains(i)) {
+            self.select(shown.iter().copied().find(|&j| j > i).unwrap_or(last));
+            self.reveal = true;
+        }
+        self.also.retain(|i| shown.contains(i));
+        self.reach = self.reach.filter(|i| shown.contains(i));
+    }
+
     /// The frames selected, in order, the active one among them.
     pub(super) fn selection(&self) -> Vec<usize> {
         let all: BTreeSet<usize> = self.also.iter().copied().chain(self.selected).filter(|&i| i < self.frames.len()).collect();
@@ -170,16 +213,16 @@ impl App {
     /// Every frame from the active one to `i` selected.
     pub(super) fn extend_to(&mut self, i: usize) {
         let from = self.selected.unwrap_or(i);
-        self.select_these((from.min(i)..=from.max(i)).collect());
+        self.select_these((from.min(i)..=from.max(i)).filter(|&j| self.shows(j)).collect());
         self.reach = Some(i);
     }
 
     pub(super) fn select_all(&mut self) {
-        self.select_these((0..self.frames.len()).collect());
+        self.select_these(self.frames_shown().into_iter().collect());
     }
 
     fn invert_selection(&mut self) {
-        let these = (0..self.frames.len()).filter(|&i| !self.is_selected(i)).collect();
+        let these = self.frames_shown().into_iter().filter(|&i| !self.is_selected(i)).collect();
         self.select_these(these);
     }
 
@@ -210,13 +253,16 @@ impl App {
             (_, false) => tr!("{} frames rejected: left out of the export", of.len()),
             (_, true) => tr!("{} frames no longer rejected", of.len()),
         });
+        self.follow_showing();
     }
 
     /// The frames `marked` so on the light table; none: told, the selection
     /// left.
     pub(super) fn select_marked(&mut self, marked: Marked) {
         let median = self.focus_median();
-        let these: BTreeSet<usize> = (0..self.frames.len())
+        let these: BTreeSet<usize> = self
+            .frames_shown()
+            .into_iter()
             .filter(|&i| match marked {
                 Marked::Own => !self.set_apart(i).is_empty(),
                 Marked::Dusty => self.dusty(i).is_some(),
@@ -265,13 +311,14 @@ impl App {
         let some = !all.is_empty();
         let icon = |ui: &mut egui::Ui, on: bool, icon: Icon, name: &str, hover: &str| ui.add_enabled(on, |ui: &mut egui::Ui| icons::button(ui, icon, name, hover));
         ui.horizontal_wrapped(|ui| {
-            ui.set_min_height(ui.spacing().interact_size.y.max(icons::SIZE));
+            // As high without the choice of the frames shown as with it.
+            ui.set_min_height(ui.text_style_height(&egui::TextStyle::Button) + 2.0 * ui.spacing().button_padding.y + 4.0);
             ui.label(match (some, self.frames.len()) {
                 (true, n) => tr!("{} of {} selected", all.len(), n),
                 (false, 1) => tr!("1 frame").to_string(),
                 (false, n) => tr!("{} frames", n),
             });
-            if ui.add_enabled(all.len() < self.frames.len(), egui::Button::new(tr!("Select all"))).on_hover_text(hint(tr!("Every frame; Ctrl+click adds a frame, Shift+click all those up to it"), Act::SelectAll)).clicked() {
+            if ui.add_enabled(all.len() < self.frames_shown().len(), egui::Button::new(tr!("Select all"))).on_hover_text(hint(tr!("Every frame; Ctrl+click adds a frame, Shift+click all those up to it"), Act::SelectAll)).clicked() {
                 self.select_all();
             }
             ui.menu_button(tr!("Select by…"), |ui| {
@@ -279,12 +326,17 @@ impl App {
                     self.invert_selection();
                 }
                 ui.separator();
-                for (marked, text) in [(Marked::Own, tr!("Frames set apart")), (Marked::Dusty, tr!("Dusty frames")), (Marked::Soft, tr!("Soft frames")), (Marked::Rejected, tr!("Rejected frames"))] {
+                for (marked, text) in [(Marked::Own, tr!("Frames with their own settings")), (Marked::Dusty, tr!("Dusty frames")), (Marked::Soft, tr!("Soft frames")), (Marked::Rejected, tr!("Rejected frames"))] {
                     if ui.button(text).clicked() {
                         self.select_marked(marked);
                     }
                 }
             });
+            // Nothing to choose while none is rejected.
+            if self.showing != Showing::All || (0..self.frames.len()).any(|i| self.rejected(i)) {
+                let which = [Segment::new(Showing::All, tr!("All")).hover(tr!("Every frame, the rejected ones dimmed")), Segment::new(Showing::Kept, tr!("Kept")).hover(tr!("The rejected frames hidden: one rejected gives way to the next")), Segment::new(Showing::Rejected, tr!("Rejected")).hover(tr!("The rejected frames alone, to take some back"))];
+                segmented(ui, &mut self.showing, &which, false);
+            }
             if !some {
                 return;
             }
@@ -309,6 +361,11 @@ impl App {
                 if let Some((mark, v)) = self.mark_menus(ui, i) {
                     self.give_frames(mark, &all, v.as_deref());
                 }
+            }
+            let back = self.not_rejected(all.iter().copied()).is_empty();
+            let (name, about) = if back { (tr!("No longer rejected"), tr!("The selected frames exported again")) } else { (tr!("Reject"), tr!("The selected frames left out of the export; their scans stay")) };
+            if icon(ui, true, Icon::Reject, name, &hint(about, Act::Reject)).clicked() {
+                self.reject_frames(&all);
             }
             let busy = self.files_busy();
             let delete = if busy { tr!("Not while frames are measured, exported or scanned").to_string() } else { hint(tr!("The selected frames' scans to the trash, after asking"), Act::DeleteFrames) };

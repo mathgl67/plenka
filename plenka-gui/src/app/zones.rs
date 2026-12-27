@@ -19,7 +19,7 @@ use super::crop::AMBER;
 use super::settings_panel::pointer_slider;
 use super::{round, slider, App, Tab};
 use crate::i18n::tr;
-use crate::keymap::{hint, Act};
+use crate::keymap::{hint, keys_of, Act};
 use crate::widgets;
 use crate::work::Orient;
 use super::views::Tool;
@@ -1134,7 +1134,8 @@ impl App {
             self.remove_zone(i, k);
             return;
         }
-        if zones.len() > 1 && ui.button(tr!("Clear all")).on_hover_text(tr!("Delete every mask of this frame")).clicked() {
+        if zones.len() > 1 && ui.horizontal(|ui| widgets::at_the_end(ui, tr!("Clear all"), tr!("Delete every mask of this frame"))).inner {
+            self.say(tr!("{} masks removed ({})", zones.len(), keys_of(Act::Undo)));
             zones.clear();
             step = true;
             self.view.zones.chosen = None;
@@ -1144,7 +1145,11 @@ impl App {
         if let Some(k) = self.view.zones.chosen.filter(|&k| k < zones.len()) {
             ui.add_space(look::GAP);
             widgets::heading(ui, &name(&zones[k], k));
-            self.brush_buttons(ui);
+            // A mask painted: the brush is its shape.
+            let painted = zones[k].shape == Shape::Brush;
+            if painted {
+                self.brush_buttons(ui);
+            }
             let z = &mut zones[k];
             number(ui, &mut m, tr!("Exposure"), tr!("Lighter or darker, in stops"), &mut z.exposure, -MAX_STOPS..=MAX_STOPS, 0.0);
             number(ui, &mut m, tr!("Contrast"), tr!("Contrast around middle grey, on the luminance (hues stay)"), &mut z.contrast, -1.0..=1.0, 0.0);
@@ -1189,10 +1194,15 @@ impl App {
                 number(ui, &mut m, tr!("Softness"), tr!("How gradually the mask fades beyond these tones"), &mut t.soft, 0.0..=1.0, Tones::ALL.soft);
                 toning = std::mem::replace(&mut m.held, held);
             });
+            if !painted {
+                ui.add_space(look::TIGHT);
+                ui.weak(tr!("Refine with the brush"));
+                self.brush_buttons(ui);
+            }
             // The brush's own while it is in hand.
             let painting = self.view.zones.painting.is_some();
             let mut shows = if painting { !self.view.zones.bare } else { self.view.zones.tint };
-            let r = widgets::checkbox(ui, &mut shows, hint(tr!("See the mask in red"), Act::MaskTint)).on_hover_text(tr!("Colors in red the part of the picture this mask changes. Never in the export"));
+            let r = widgets::checkbox(ui, &mut shows, hint(tr!("Always show the mask in red"), Act::MaskTint)).on_hover_text(tr!("Colors in red the part of the picture this mask changes; unticked, only until it changes something. Never in the export"));
             if r.changed() {
                 *(if painting { &mut self.view.zones.bare } else { &mut self.view.zones.tint }) = shows != painting;
             }

@@ -111,7 +111,7 @@ pub mod place {
     pub const TABLE: u8 = 1;
     /// The frame view, no tool in hand.
     pub const VIEW: u8 = 2;
-    /// Cropping, or the Negative view.
+    /// Cropping.
     pub const CROP: u8 = 4;
     pub const MASKS: u8 = 8;
     pub const RETOUCH: u8 = 16;
@@ -268,7 +268,7 @@ const SECTIONS: &[Section] = &[
             row(FRAME, &[(Act::Crop, &[key(Key::C)])], "crop: the picture's outline to drag, held to a ratio"),
             row(FRAME, &[(Act::Masks, &[key(Key::M)])], "the masks: a circle, a gradient or brush strokes, lighter or darker"),
             row(FRAME, &[(Act::Retouch, &[key(Key::S)])], "retouch (stamp): dust, a hair or a scratch covered with a clean place"),
-            row(FRAME, &[(Act::Ring, &[key(Key::G)])], "the ring: the frame among variants of its color or tone"),
+            row(FRAME, &[(Act::Ring, &[key(Key::G)])], "variants: the frame among others of its color or tone, to click the right one"),
             row(FRAME, &[(Act::Negative, &[key(Key::N)])], "the negative and the picture's place"),
             row(FRAME, &[(Act::Compare, &[key(Key::A)])], "before and after side by side; held: the picture before the changes"),
             row(FRAME, &[(Act::Clipping, &[key(Key::J)])], "where the picture is clipped: white in red, black in blue"),
@@ -282,7 +282,7 @@ const SECTIONS: &[Section] = &[
         ],
     },
     Section {
-        title: "Crop and Negative view",
+        title: "Crop",
         at: CROP,
         rows: &[
             row(CROP | LINES, &[(Act::Lines, &[key(Key::P)])], "the perspective's lines: drawn along what should be upright or level"),
@@ -303,7 +303,7 @@ const SECTIONS: &[Section] = &[
         title: "Masks",
         at: MASKS,
         rows: &[
-            row(MASKS, &[(Act::MaskTint, &[key(Key::O)])], "see the chosen mask in red"),
+            row(MASKS, &[(Act::MaskTint, &[key(Key::O)])], "always show the chosen mask in red"),
             row(MASKS | RETOUCH, &[(Act::BrushSmaller, &[key(Key::OpenBracket)]), (Act::BrushLarger, &[key(Key::CloseBracket)])], "a smaller, a larger brush (or Shift+wheel)"),
             note(MASKS, "Ctrl", "held while painting: erase"),
             row(MASKS | RETOUCH | LINES, &[(Act::DeletePart, &[key(Key::Delete), key(Key::Backspace)])], "delete the chosen mask, stroke or line"),
@@ -505,7 +505,7 @@ mod tests {
     /// A section's rows act where it says, and a tool's come first in it.
     #[test]
     fn the_help_starts_with_the_screen() {
-        for (now, title) in [(TABLE, "Light table"), (VIEW, "Frame view"), (CROP, "Crop and Negative view"), (LINES, "Perspective lines"), (MASKS, "Masks"), (RETOUCH, "Retouching"), (SCAN, "Scan screen")] {
+        for (now, title) in [(TABLE, "Light table"), (VIEW, "Frame view"), (CROP, "Crop"), (LINES, "Perspective lines"), (MASKS, "Masks"), (RETOUCH, "Retouching"), (SCAN, "Scan screen")] {
             let all = help(now);
             assert_eq!((all[0].title, all.len()), (title, SECTIONS.len()));
         }

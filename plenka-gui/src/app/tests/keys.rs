@@ -59,11 +59,16 @@ fn keys_adjust_the_active_setting() {
     h.run_steps(2);
     assert!(h.state().view.open);
     assert_eq!(h.state().panel.target, Target::Frame);
-    // The bar's tag says so, and switches.
+    // With the panel hidden, the bar's tag says so, and switches.
+    assert!(h.query_by_label("editing this frame").is_none());
+    h.key_press(egui::Key::F7);
+    h.run_steps(2);
     h.get_by_label("editing this frame").click();
     h.run_steps(2);
     assert_eq!(h.state().panel.target, Target::Roll);
     h.get_by_label("editing the whole roll").click();
+    h.run_steps(2);
+    h.key_press(egui::Key::F7);
     h.run_steps(2);
     assert_eq!(h.state().panel.target, Target::Frame);
     h.key_press(egui::Key::ArrowLeft);
@@ -277,8 +282,13 @@ fn more_keys_of_the_roll_screen() {
     let strip = h.state().hide_filmstrip;
     press(&mut h, egui::Modifiers::NONE, egui::Key::F6);
     assert_eq!(h.state().hide_filmstrip, !strip);
-    h.get_by_label("Filmstrip").click();
+    h.get_by_label("Show").click();
     h.run_steps(2);
+    h.get(By::new().role(Role::CheckBox).label("Filmstrip (F6)")).click();
+    h.run_steps(4);
+    // Still open, though the panels changed.
+    h.get(By::new().role(Role::CheckBox).label("Filmstrip (F6)"));
+    press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
     assert_eq!(h.state().hide_filmstrip, strip);
     // Up and Down move the active setting here.
     press(&mut h, egui::Modifiers::NONE, egui::Key::Num2);
@@ -442,7 +452,6 @@ fn a_tool_is_the_frames_and_has_its_way_out() {
         h.run_steps(2);
         assert!(h.state().on_frame_alone(), "{band}");
         h.get_by_label(band);
-        h.get_by_label("editing this frame");
         h.key_press(egui::Key::V);
         h.run_steps(2);
         assert_eq!(h.state().panel.target, Target::Frame, "{band}");

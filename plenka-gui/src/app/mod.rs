@@ -58,7 +58,6 @@ use crate::question;
 use crate::scan::ScanScreen;
 use crate::work::{self, Which};
 use crate::widgets;
-use views::Tool;
 use eframe::egui;
 use plenka_roll::convert::{Dirt, Measured, Proxy, RollFrame};
 use plenka_roll::curves::CurvePresets;
@@ -195,6 +194,8 @@ pub struct App {
     also: BTreeSet<usize>,
     /// Where Shift and the arrows extended the selection to.
     reach: Option<usize>,
+    /// The frames on the light table and the filmstrip: all, or not.
+    showing: selection::Showing,
     view: FrameView,
     thumb: f32,
     /// The frames in a row of the light table, as last laid out: how far
@@ -306,6 +307,7 @@ impl App {
             selected: None,
             also: BTreeSet::new(),
             reach: None,
+            showing: Default::default(),
             view: FrameView::default(),
             thumb: 220.0,
             columns: 1,
@@ -406,6 +408,7 @@ impl App {
         self.places_changed();
         self.selected = None;
         self.also.clear();
+        self.showing = Default::default();
         self.export_part = false;
         self.work.stale = None;
         self.work.deferred = false;
@@ -1042,6 +1045,7 @@ impl eframe::App for App {
         // A roll left without a recipe ticked: only while it is seen.
         self.panel.no_recipe &= self.tab == Tab::Export && !self.hide_panel && self.screen == Screen::Roll;
         self.shortcuts(&ctx);
+        self.follow_showing();
         self.follow_target();
         self.render_stale(&ctx);
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
@@ -1087,11 +1091,7 @@ impl eframe::App for App {
                 ];
                 widgets::segmented(ui, &mut self.tab, &tabs, true);
                 ui.add_space(look::GAP);
-                // Cropping: its panel, in the Negative view over the settings.
-                let (cropping, negative) = match self.selected.filter(|&i| self.view.open && self.resolved.is_ok() && i < self.frames.len()) {
-                    Some(_) => (self.view.has(Tool::Crop) && !self.view.look.scan, self.view.look.scan),
-                    None => (false, false),
-                };
+                let cropping = self.cropping() && self.resolved.is_ok();
                 if self.tab == Tab::Settings && self.resolved.is_ok() && !self.masking() && !self.retouching() && !cropping {
                     self.target_header(ui);
                     ui.add_space(look::TIGHT);
@@ -1100,14 +1100,10 @@ impl eframe::App for App {
                     // Settings that do not read: said by their panel.
                     Tab::Settings if self.masking() && self.resolved.is_ok() => self.zones_panel(ui),
                     Tab::Settings if self.retouching() && self.resolved.is_ok() => self.retouch_panel(ui),
-                    Tab::Settings => {
-                        if let Some(i) = self.selected.filter(|_| cropping || negative) {
-                            self.crop_panel(ui, i);
-                        }
-                        if !cropping {
-                            self.settings_panel(ui);
-                        }
-                    }
+                    Tab::Settings => match self.selected.filter(|_| cropping) {
+                        Some(i) => self.crop_panel(ui, i),
+                        None => self.settings_panel(ui),
+                    },
                     Tab::Information => self.information_panel(ui),
                     Tab::Export => self.export_panel(ui),
                 });

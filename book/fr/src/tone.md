@@ -23,16 +23,16 @@ d'un changement, **Comparer** (<kbd>A</kbd>) :
 ![Avant et après](images/compare.webp)
 *Comparer : plus de contraste. Avant à gauche, après à droite.*
 
-## À l'œil : l'anneau
+## À l'œil : les variantes {#à-lœil--lanneau}
 
-Vous savez ce que vous voulez en le voyant ? **Anneau** (<kbd>G</kbd>), puis
+Vous savez ce que vous voulez en le voyant ? **Variantes** (<kbd>G</kbd>), puis
 **Ton**, montre la vue parmi huit variantes : plus claire en haut, plus
 sombre en bas, moins contrastée à gauche, plus à droite. Cliquez la
-meilleure, et l'anneau recommence autour d'elle. En noir et blanc, l'anneau
-est toujours en ton.
+meilleure, et les variantes recommencent autour d'elle. En noir et blanc, elles
+sont toujours en ton.
 
-![L'anneau en ton](images/ring-tone.webp)
-*L'anneau en ton : l'exposition en haut et en bas, le contraste à gauche et à droite.*
+![Les variantes en ton](images/ring-tone.webp)
+*Les variantes en ton : l'exposition en haut et en bas, le contraste à gauche et à droite.*
 
 Son **pas** (0,1, 0,2 ou 0,4) déplace l'exposition d'autant de diaphs et le
 contraste d'autant. Un clic règle **Exposition** et **Contraste** : ceux du

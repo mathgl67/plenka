@@ -30,6 +30,16 @@ pub enum Icon {
     Sliders,
     Sun,
     Moon,
+    /// Crossed out: left out of the export.
+    Reject,
+    /// A line to draw along a horizon.
+    Level,
+    /// An outline upright and lying.
+    Outline,
+    /// A front leaning, put right.
+    Upright,
+    Verticals,
+    Lines,
 }
 
 /// An icon's button, points.
@@ -50,6 +60,23 @@ pub fn button(ui: &mut egui::Ui, icon: Icon, name: &str, hover: &str) -> egui::R
     };
     paint(ui.painter(), icon, rect, ui.style().interact(&resp).fg_stroke.color, ground);
     resp.on_hover_text(hover).on_disabled_hover_text(hover)
+}
+
+/// A button with `icon` before its `text`; `on`: whether what it switches is
+/// on, none for an action.
+pub fn labelled(ui: &mut egui::Ui, icon: Icon, text: &str, on: Option<bool>) -> egui::Response {
+    let salt = egui::IdSalt::new("icon");
+    let what = (egui::Atom::custom(salt, Vec2::splat(SIZE - 2.0)), text);
+    let button = match on {
+        Some(on) => egui::Button::selectable(on, what).frame_when_inactive(true),
+        None => egui::Button::new(what),
+    };
+    let out = button.atom_ui(ui);
+    if let Some(rect) = out.rect(salt) {
+        let v = ui.style().interact_selectable(&out.response, on == Some(true));
+        paint(ui.painter(), icon, rect, v.fg_stroke.color, v.weak_bg_fill);
+    }
+    out.response
 }
 
 /// `icon` in the middle of `rect`, in `color`, drawn for [`SIZE`]; the
@@ -155,6 +182,40 @@ pub fn paint(p: &egui::Painter, icon: Icon, rect: Rect, color: Color32, ground: 
         Icon::Moon => {
             p.circle_filled(c, 7.0, color);
             p.circle_filled(c + vec2(3.5, -3.0), 6.0, ground);
+        }
+        Icon::Reject => {
+            p.circle_stroke(c, 6.5, s);
+            p.line_segment([c - vec2(4.6, 4.6), c + vec2(4.6, 4.6)], s);
+        }
+        Icon::Level => {
+            // The line drawn, and what is level.
+            p.hline(c.x - 7.0..=c.x + 7.0, c.y + 4.5, Stroke::new(1.0, color));
+            p.line_segment([c + vec2(-7.0, 1.0), c + vec2(7.0, -5.0)], s);
+            for d in [vec2(-7.0, 1.0), vec2(7.0, -5.0)] {
+                p.circle_filled(c + d, 2.0, color);
+            }
+        }
+        Icon::Outline => {
+            p.rect_stroke(Rect::from_center_size(c + vec2(-3.0, 0.0), vec2(8.0, 13.0)), 1.0, s, StrokeKind::Middle);
+            p.rect_stroke(Rect::from_center_size(c + vec2(1.0, 2.5), vec2(13.0, 8.0)), 1.0, Stroke::new(1.0, color), StrokeKind::Middle);
+        }
+        Icon::Upright => {
+            // A front that leans, in the one it becomes.
+            p.rect_stroke(Rect::from_center_size(c, vec2(14.0, 13.0)), 0.0, Stroke::new(1.0, color), StrokeKind::Middle);
+            p.add(Shape::closed_line(vec![c + vec2(-2.5, -3.5), c + vec2(2.5, -3.5), c + vec2(4.5, 4.0), c + vec2(-4.5, 4.0)], s));
+        }
+        Icon::Verticals => {
+            for x in [-5.0, 0.0, 5.0] {
+                p.vline(c.x + x, c.y - 6.5..=c.y + 6.5, s);
+            }
+        }
+        Icon::Lines => {
+            for (a, b) in [(vec2(-5.5, 6.0), vec2(-3.0, -6.0)), (vec2(5.5, 6.0), vec2(3.0, -6.0))] {
+                p.line_segment([c + a, c + b], s);
+                for d in [a, b] {
+                    p.circle_filled(c + d, 2.0, color);
+                }
+            }
         }
     }
 }

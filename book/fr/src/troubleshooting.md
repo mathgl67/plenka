@@ -75,7 +75,8 @@ l'infrarouge du scanner ne fonctionne que dans la zone des porte-films.
 - Dans l'interface, déplacez, redimensionnez ou dessinez les vues sur
   l'aperçu avant de numériser.
 - Après la numérisation, la vue **Négatif** montre où est tombé le
-  recadrage ; faites glisser le contour pour régler l'image à la main.
+  recadrage ; l'[outil Recadrage](crop.md#recadrer-à-des-proportions)
+  (<kbd>C</kbd>) règle l'image à la main.
 
 ### Beaucoup de vues sont poussiéreuses
 

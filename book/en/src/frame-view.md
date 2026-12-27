@@ -16,17 +16,17 @@ that is a few seconds saved each time, with exactly the pixels the export
 writes. The other frames' previews are rendered once it is shown.
 
 Under the frame, the **filmstrip** holds the roll's frames, with the same
-marks as the light table (set apart, **dusty**, **soft?**): click one to show
+marks as the light table (its own settings, **dusty**, **maybe soft**): click one to show
 it instead, right-click it for the same menu as on the light table. It
-follows the frame shown. **Filmstrip** in the bar (or <kbd>F6</kbd>) hides
+follows the frame shown. **Filmstrip** in the **Show** menu (or <kbd>F6</kbd>) hides
 it, for a larger frame; <kbd>F7</kbd> hides the side panel too, and
 <kbd>F11</kbd> puts the window full screen.
 
 The view edits **this frame**: opening it switches the settings to the
-frame's own, and the tag beside the frame's number in the bar says so
-(**editing this frame**, in the accent). Click it, or press <kbd>V</kbd>,
-to edit the whole roll from here (**editing the whole roll**): the next
-frames you open then do too, until you switch back. The light table has
+frame's own, and the panel turns amber. **Whole roll** at its top, or
+<kbd>V</kbd>, edits the whole roll from here: the next frames you open then do
+too, until you switch back. With the panel hidden, a tag beside the frame's
+number says which it is (**editing this frame**), and switches. The light table has
 [its own choice](light-table.md#the-rolls-settings-and-a-frames-own).
 
 ## The tools
@@ -35,10 +35,10 @@ In a column left of the picture, each with its key:
 
 | | |
 |---|---|
-| **Crop picture** (<kbd>C</kbd>) | [crop to a ratio, turn, level](crop.md#crop-to-a-ratio), [straighten a building](crop.md#straighten-a-building) |
+| **Crop** (<kbd>C</kbd>) | [crop to a ratio, turn, level](crop.md#crop-to-a-ratio), [straighten a building](crop.md#straighten-a-building) |
 | **Masks** (<kbd>M</kbd>) | [make a part of the picture lighter or darker](masks.md) |
 | **Retouch** (<kbd>S</kbd>) | [cover dust, a hair or a scratch by hand](retouch.md) |
-| **Ring** (<kbd>G</kbd>) | the frame among variants of its [color](color.md#a-cast-the-ring) or its [tone](tone.md#by-eye-the-ring) |
+| **Variants** (<kbd>G</kbd>) | the frame among variants of its [color](color.md#a-cast-the-ring) or its [tone](tone.md#by-eye-the-ring) |
 | **Compare** (<kbd>A</kbd>) | [before and after](#compare) |
 
 What a tool needs (the crop's ratio, the masks, the strokes) takes the place of
@@ -50,9 +50,10 @@ the settings in the side panel while it is in hand.
 |---|---|
 | **Positive**, **Negative** (<kbd>N</kbd>) | the picture, or the scan with [the crop's place](crop.md#see-where-the-automatic-crop-fell) |
 | **Fit**, **100%** | the whole frame, or one pixel for one pixel |
-| **Filmstrip** (<kbd>F6</kbd>) | show or hide the roll's frames |
-| **Clipping** (<kbd>J</kbd>) | show [where the picture is clipped](#clipping-and-values) |
-| **Dust** (<kbd>D</kbd>) | show [what the infrared cleaning repairs](dust.md#see-what-is-repaired) |
+| **Show** | what is seen with the picture, each with its key: |
+| – **Filmstrip** (<kbd>F6</kbd>) | the roll's frames |
+| – **Clipping** (<kbd>J</kbd>) | [where the picture is clipped](#clipping-and-values) |
+| – **Dust** (<kbd>D</kbd>) | [what the infrared cleaning repairs](dust.md#see-what-is-repaired) |
 
 The [pipette](tone.md#black-and-white-points-the-pipette) also works here.
 
@@ -70,7 +71,7 @@ The [pipette](tone.md#black-and-white-points-the-pipette) also works here.
 
 ## Clipping and values
 
-**Clipping** (<kbd>J</kbd>), or a click on a bottom corner of the histogram,
+**Clipping** (**Show** menu, <kbd>J</kbd>), or a click on a bottom corner of the histogram,
 colors what is lost: in red where a channel is at its white, in blue where one
 is at its black. A saturated color can be clipped in one channel alone and still
 look right; large patches on a face or a sky do not. Compare's "before" is shown
@@ -90,7 +91,7 @@ is now, at the same zoom. Drag the line between them.
 ![Before and after](images/compare.webp)
 *The contrast raised: before on the left, after on the right.*
 
-**Set as before** takes the frame as it is now as the new "before".
+**Compare from here** takes the frame as it is now as the new "before".
 Another frame starts again.
 
 <kbd>A</kbd> held down shows the frame before the changes alone, until it is
