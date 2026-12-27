@@ -30,7 +30,7 @@ pub(in crate::app) fn point_value(v: &[f32]) -> toml::Value {
 
 impl App {
     /// The black (`end` 0) or white (1) point's widget: their mean on a
-    /// slider; auto (the roll's alone: a frame's is its own or the roll's); each channel's density (color).
+    /// slider; each channel's density (color).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn point_widget(&mut self, ui: &mut egui::Ui, c: &Control, end: usize, set: Option<Vec<f32>>, frame: Option<u32>, label: egui::Id, out: &mut Option<Option<toml::Value>>) {
         let mut v = self.point_now(end, set.as_deref(), frame);
@@ -40,22 +40,11 @@ impl App {
         let before = mean(&v);
         let mut m = before;
         let r = ui
-            .horizontal(|ui| {
-                let r = ui
-                    .scope(|ui| {
-                        if measured {
-                            weak(ui);
-                        }
-                        pointer_slider(ui, slider(&mut m, point_range(end)).step_by(POINT_STEP as f64).fixed_decimals(3), label).on_hover_text(t(c.hint))
-                    })
-                    .inner;
-                if frame.is_none() {
-                    let mut auto = set.is_none();
-                    if auto_box(ui, &mut auto, tr!("Automatic: measured on the roll")).changed() {
-                        *out = Some((!auto).then(|| point_value(&v)));
-                    }
+            .scope(|ui| {
+                if measured {
+                    weak(ui);
                 }
-                r
+                fine_slider(ui, &mut m, (point_range(end), point_range(end)), |s| s.step_by(POINT_STEP as f64).fixed_decimals(3), label).on_hover_text(t(c.hint))
             })
             .inner;
         if reset_asked(&r) {

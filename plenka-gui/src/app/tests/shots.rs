@@ -30,11 +30,18 @@ fn shots() {
     }
     let shot = |h: &mut Harness<'_, App>, name: &str| {
         h.remove_cursor();
+        // What a step before said, in one language.
+        h.state_mut().toast = None;
         for (lang, folder) in [(Lang::En, "en"), (Lang::Fr, "fr")] {
             set(lang);
             h.run_steps(3);
             let img = h.render().expect("rendered");
             img.save(out.join(folder).join(format!("{name}.png"))).unwrap();
+            // Nothing in it is wider than the panel at its narrowest.
+            if name.starts_with("narrow") {
+                let left = h.get_by_label(tr!("Histogram")).rect().left();
+                assert!(left > 640.0, "{folder}/{name}: the panel starts at {left}");
+            }
         }
         // English again, by which the widgets are found.
         set(Lang::En);
@@ -47,29 +54,35 @@ fn shots() {
     // Several frames selected: the light table, their settings, the export.
     h.state_mut().select(1);
     h.state_mut().extend_to(3);
-    h.state_mut().panel.target = Target::Frame;
     shot(&mut h, "selection");
     h.state_mut().tab = Tab::Export;
     h.state_mut().export_part = true;
     shot(&mut h, "selection-export");
-    (h.state_mut().tab, h.state_mut().export_part, h.state_mut().panel.target) = (Tab::Settings, false, Target::Roll);
+    (h.state_mut().tab, h.state_mut().export_part) = (Tab::Settings, false);
     h.state_mut().select(1);
     let as_opened = h.state().settings.roll.clone();
     h.state_mut().selected = Some(1);
     h.run_steps(2);
     h.get_by_label("Frame 2").click();
     h.run_steps(2);
-    h.get_by_role_and_label(Role::CheckBox, "Exposure").click();
+    unfold(&mut h, &["Geometry", "Cleaning"]);
+    h.state_mut().step_setting(Some(1), "exposure", 3.0);
+    h.state_mut().changed(Some(1));
     h.run_steps(2);
     settle(&mut h);
     shot(&mut h, "frame-settings");
     // Further down: the color, the geometry.
-    h.get(By::new().role(Role::CheckBox).label("Mirror")).scroll_to_me();
+    h.get_all(By::new().role(Role::CheckBox).label("Mirror").include_labels()).next().unwrap().scroll_to_me();
     h.run_steps(30);
     assert!(h.state().panel.offset > 0.0, "scrolled");
     shot(&mut h, "frame-color");
-    h.get_by_role_and_label(Role::CheckBox, "Exposure").scroll_to_me();
+    h.get_by_role_and_label(Role::Slider, "Exposure").scroll_to_me();
     h.run_steps(6);
+    // Rejected frames, all shown.
+    h.state_mut().reject_frames(&[3]);
+    h.run_steps(4);
+    shot(&mut h, "rejected-frames");
+    h.state_mut().reject_frames(&[3]);
     h.state_mut().view.open = true;
     h.run_steps(2);
     shot(&mut h, "frame-preview");
@@ -80,6 +93,11 @@ fn shots() {
     settle(&mut h);
     shot(&mut h, "frame-100");
     h.get_by_label("Fit").click();
+    h.get_by_label("Show").click();
+    h.run_steps(4);
+    shot(&mut h, "show-menu");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
     h.state_mut().set(None, "contrast", Some(toml::Value::Float(0.6)));
     h.state_mut().changed(None);
     h.get_by_label("Compare").click();
@@ -88,14 +106,14 @@ fn shots() {
     h.state_mut().set(None, "contrast", as_opened.get("contrast").cloned());
     h.state_mut().changed(None);
     settle(&mut h);
-    h.get_by_label("Ring").click();
+    h.get_by_label("Variants").click();
     ring_rendered(&mut h);
     shot(&mut h, "ring");
     h.state_mut().view.ring.mode = ring::Mode::Tone;
     ring_rendered(&mut h);
     shot(&mut h, "ring-tone");
     h.state_mut().view.ring.mode = ring::Mode::Color;
-    h.get_by_label("Ring").click();
+    h.get_by_label("Variants").click();
     h.run_steps(2);
     // Masks: a gradient that darkens the top, a circle not set yet.
     h.key_press(egui::Key::M);
@@ -153,7 +171,7 @@ fn shots() {
     h.key_press(egui::Key::S);
     settle(&mut h);
     // Cropped on the positive, square (6x6).
-    h.get_by_label("Crop picture").click();
+    h.get(By::new().role(Role::Button).label("Crop")).click();
     h.state_mut().set(None, "ratio", Some(toml::Value::String("6x6".into())));
     h.state_mut().changed(None);
     settle(&mut h);
@@ -172,7 +190,7 @@ fn shots() {
     h.state_mut().set_angle(i, 0.0);
     h.state_mut().view.crop.overlay = crate::app::crop::Overlay::Thirds;
     h.state_mut().selected = Some(1);
-    h.get_by_label("Crop picture").click();
+    h.get(By::new().role(Role::Button).label("Crop")).click();
     settle(&mut h);
     // A curve on the roll, and the pipette taken up for its black point.
     h.get_by_label("Whole roll").click();
@@ -213,6 +231,8 @@ fn shots() {
     h.key_press(egui::Key::F1);
     h.run_steps(6);
     shot(&mut h, "help");
+    h.state_mut().keys.filter = "mask".into();
+    shot(&mut h, "help-found");
     h.key_press(egui::Key::F1);
     h.run_steps(2);
     // The Export tab, a contact sheet asked.
@@ -226,7 +246,8 @@ fn shots() {
     // The light theme, on the light table.
     h.get_by_label("Settings").click();
     h.state_mut().view.open = false;
-    h.get_by_label("Light theme").click();
+    let ctx = h.ctx.clone();
+    h.state_mut().set_theme(&ctx, egui::ThemePreference::Light);
     h.run_steps(2);
     shot(&mut h, "light-theme");
     // On black and on white.
@@ -235,7 +256,7 @@ fn shots() {
     h.state_mut().backdrop = views::Backdrop::White;
     shot(&mut h, "light-theme-on-white");
     h.state_mut().backdrop = views::Backdrop::Gray;
-    h.get_by_label("Dark theme").click();
+    h.state_mut().set_theme(&ctx, egui::ThemePreference::Dark);
     h.run_steps(2);
     // The export recipes' window (laid out over a few frames), as saved
     // in the user's configuration (nothing is changed here).
@@ -280,7 +301,7 @@ fn shots() {
     shot(&mut h, "recipes-renamed");
     h.state_mut().reciping.gone = None;
     // The window closed during an export.
-    h.state_mut().export = Some(Export { cancel: Default::default(), scans: Vec::new(), pass: Pass::Render, at: 1, count: 3, done: None });
+    h.state_mut().export = Some(Export { cancel: Default::default(), scans: Vec::new(), pass: Pass::Render, at: 1, count: 3, made: Default::default(), done: None });
     h.state_mut().quit = super::super::quit::Quit::Asked;
     h.run_steps(2);
     shot(&mut h, "quit");
@@ -325,12 +346,12 @@ fn shots() {
     h.run_steps(6);
     shot(&mut h, "performance");
     h.state_mut().perf.open = false;
-    // Asked before an export empties the folders of an earlier one.
+    // Asked before the files beside the export's go to the trash.
     let roll_dir = h.state().dir.clone().unwrap();
-    h.state_mut().replace = Some(vec![(roll_dir.join("tiff"), 36), (roll_dir.join("jpeg-1920"), 36)]);
+    h.state_mut().others = Some((37..40).map(|n| roll_dir.join(format!("tiff/2026-06-{n}.tiff"))).collect());
     h.run_steps(4);
-    shot(&mut h, "replace");
-    h.state_mut().replace = None;
+    shot(&mut h, "others");
+    h.state_mut().others = None;
     // An error: the banner until dismissed, the report's title.
     h.state_mut().fail("export: tiff/2026-06-01.tiff: No space left on device (os error 28)".into());
     h.state_mut().fail("frame 3: r-03.tiff: not a little-endian TIFF".into());
@@ -348,6 +369,17 @@ fn shots() {
     h.state_mut().errors.clear();
     h.state_mut().frames[1].error = None;
     h.run_steps(2);
+    h.get_by_label("Preferences").click();
+    h.run_steps(3);
+    shot(&mut h, "preferences");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    // The largest interface.
+    h.state_mut().size = 150;
+    h.run_steps(6);
+    shot(&mut h, "size-150");
+    h.state_mut().size = 100;
+    h.run_steps(6);
     // Scanning, on a scripted scanner: the holder's preview.
     use plenka_drivers::transport::mock::{scan_image_script, v850_identity, MockTransport};
     let tmp = plenka_roll::testutil::tmp_dir("gui-shots-scan");
@@ -386,11 +418,59 @@ fn shots() {
     h.state_mut().scan.selected = Some(1);
     h.run_steps(2);
     shot(&mut h, "scan");
+    // One moved up to be short, then another film: the preview out of date.
+    let last = h.state().scan.areas.len() - 1;
+    h.state_mut().scan.areas[last].3 *= 0.6;
+    h.run_steps(2);
+    shot(&mut h, "scan-doubt");
+    let film = std::mem::replace(&mut h.state_mut().scan.film, crate::scan::Film::Slide);
+    h.run_steps(2);
+    shot(&mut h, "scan-stale");
+    h.state_mut().scan.film = film;
     // The smallest window, then the first start.
     h.state_mut().screen = Screen::Roll;
     h.set_size(egui::vec2(960.0, 600.0));
     settle(&mut h);
     shot(&mut h, "small");
+    // The panel as narrow as it goes, then back.
+    let edge = h.get_by_label("Histogram").rect().left() - 8.0;
+    let drag = |h: &mut Harness<'_, App>, from: f32, to: f32| {
+        h.hover_at(egui::pos2(from, 300.0));
+        h.run_steps(2);
+        h.drag_at(egui::pos2(from, 300.0));
+        h.run_steps(2);
+        h.hover_at(egui::pos2(to, 300.0));
+        h.run_steps(2);
+        h.drop_at(egui::pos2(to, 300.0));
+        h.run_steps(4);
+    };
+    drag(&mut h, edge, 690.0);
+    settle(&mut h);
+    unfold(&mut h, &["Sharpness"]);
+    shot(&mut h, "narrow");
+    h.set_size(egui::vec2(960.0, 1500.0));
+    settle(&mut h);
+    shot(&mut h, "narrow-tall");
+    h.set_size(egui::vec2(960.0, 600.0));
+    settle(&mut h);
+    for (tab, name) in [(Tab::Information, "narrow-information"), (Tab::Export, "narrow-export")] {
+        h.state_mut().tab = tab;
+        h.run_steps(4);
+        shot(&mut h, name);
+    }
+    h.state_mut().tab = Tab::Settings;
+    h.state_mut().open_view();
+    for (tool, name) in [(Tool::Crop, "narrow-crop"), (Tool::Masks, "narrow-masks"), (Tool::Retouch, "narrow-retouch")] {
+        h.state_mut().view.tool = tool;
+        settle(&mut h);
+        shot(&mut h, name);
+    }
+    h.state_mut().close_view();
+    h.state_mut().panel.target = Target::Roll;
+    h.run_steps(4);
+    shot(&mut h, "narrow-roll");
+    let narrow = h.get_by_label("Histogram").rect().left() - 8.0;
+    drag(&mut h, narrow, edge);
     h.state_mut().help = true;
     shot(&mut h, "small-help");
     h.state_mut().help = false;
@@ -435,6 +515,12 @@ fn shots() {
     shot(&mut h, "first-start");
     h.state_mut().recent = vec![recent.clone(), recent.parent().expect("a folder").to_path_buf()];
     shot(&mut h, "start");
+    h.state_mut().rolls_in = recent.parent().map(Path::to_path_buf);
+    h.get_by_label("New roll…").click();
+    h.run_steps(3);
+    h.state_mut().new_roll.as_mut().expect("asked").name = "2026-021".into();
+    h.run_steps(2);
+    shot(&mut h, "new-roll");
 }
 
 /// The guide's picture of the perspective: frame 1 of the roll in
@@ -459,6 +545,7 @@ fn perspective_shot() {
     h.state_mut().set_lines(0, &lines);
     settle(&mut h);
     h.remove_cursor();
+    h.state_mut().toast = None;
     for (lang, folder) in [(Lang::En, "en"), (Lang::Fr, "fr")] {
         std::fs::create_dir_all(out.join(folder)).unwrap();
         set(lang);

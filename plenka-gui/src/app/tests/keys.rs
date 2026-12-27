@@ -59,11 +59,16 @@ fn keys_adjust_the_active_setting() {
     h.run_steps(2);
     assert!(h.state().view.open);
     assert_eq!(h.state().panel.target, Target::Frame);
-    // The bar's tag says so, and switches.
+    // With the panel hidden, the bar's tag says so, and switches.
+    assert!(h.query_by_label("editing this frame").is_none());
+    h.key_press(egui::Key::F7);
+    h.run_steps(2);
     h.get_by_label("editing this frame").click();
     h.run_steps(2);
     assert_eq!(h.state().panel.target, Target::Roll);
     h.get_by_label("editing the whole roll").click();
+    h.run_steps(2);
+    h.key_press(egui::Key::F7);
     h.run_steps(2);
     assert_eq!(h.state().panel.target, Target::Frame);
     h.key_press(egui::Key::ArrowLeft);
@@ -221,6 +226,25 @@ fn more_keys_of_the_roll_screen() {
     assert_eq!(h.state().toast.as_ref().map(|t| t.0.as_str()), Some("the whole roll's settings"));
     press(&mut h, egui::Modifiers::NONE, egui::Key::F1);
     assert!(h.state().help);
+    h.run_steps(6);
+    // The light table's keys; the others under their titles, folded.
+    h.get_by_label("the frame large");
+    let mirror = "mirror the selected frames, or back";
+    assert!(h.query_by_label(mirror).is_none());
+    h.get_by_label("Frames").click();
+    h.run_steps(3);
+    h.get_by_label(mirror);
+    h.get_by_label("Light table").click();
+    h.run_steps(3);
+    assert!(h.query_by_label("the frame large").is_none());
+    // What is typed finds them all, folded or not.
+    h.state_mut().keys.filter = "pipette".into();
+    h.run_steps(3);
+    assert!(h.query_by_label(mirror).is_none());
+    h.get_by_label_contains("the pipette in the frame view");
+    h.state_mut().keys.filter = "xyzzy".into();
+    h.run_steps(3);
+    h.get_by_label("No key does that");
     press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
     assert!(!h.state().help);
 
@@ -277,8 +301,13 @@ fn more_keys_of_the_roll_screen() {
     let strip = h.state().hide_filmstrip;
     press(&mut h, egui::Modifiers::NONE, egui::Key::F6);
     assert_eq!(h.state().hide_filmstrip, !strip);
-    h.get_by_label("Filmstrip").click();
+    h.get_by_label("Show").click();
     h.run_steps(2);
+    h.get(By::new().role(Role::CheckBox).label("Filmstrip (F6)")).click();
+    h.run_steps(4);
+    // Still open, though the panels changed.
+    h.get(By::new().role(Role::CheckBox).label("Filmstrip (F6)"));
+    press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
     assert_eq!(h.state().hide_filmstrip, strip);
     // Up and Down move the active setting here.
     press(&mut h, egui::Modifiers::NONE, egui::Key::Num2);
@@ -385,7 +414,7 @@ fn a_question_takes_the_keys() {
     h.run_steps(2);
     assert_eq!(h.state().delete, [0]);
     let before = h.state().settings.frames.clone();
-    for key in [egui::Key::R, egui::Key::Enter, egui::Key::ArrowRight] {
+    for key in [egui::Key::R, egui::Key::X, egui::Key::ArrowRight] {
         h.key_press(key);
         h.run_steps(2);
     }
@@ -437,12 +466,11 @@ fn a_tool_is_the_frames_and_has_its_way_out() {
     settle(&mut h);
     // The settings edit the roll: the tools are the frame's all the same.
     for (key, band) in [(egui::Key::C, "Crop of frame 2"), (egui::Key::M, "Masks of frame 2 alone"), (egui::Key::S, "Strokes of frame 2 alone")] {
-        h.state_mut().panel.target = Target::Roll;
+        h.state_mut().choose_target(Target::Roll);
         h.key_press(key);
         h.run_steps(2);
         assert!(h.state().on_frame_alone(), "{band}");
         h.get_by_label(band);
-        h.get_by_label("editing this frame");
         h.key_press(egui::Key::V);
         h.run_steps(2);
         assert_eq!(h.state().panel.target, Target::Frame, "{band}");
@@ -484,4 +512,80 @@ fn an_error_in_words() {
         let line = said(&format!("frame 3: {e:#}"));
         assert!(line.starts_with("frame 3: ") && line.ends_with(why), "{e:#} -> {line}");
     }
+}
+
+/// A question that has the keyboard on the answer that loses nothing: Enter
+/// gives it, wherever the keyboard was, and no key reaches the roll.
+#[test]
+fn a_question_s_safe_answer_has_the_keyboard() {
+    use super::super::quit::{Leaving, Quit};
+    let d = synthetic_roll("safe-answer", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.run_steps(2);
+    let focused = |h: &Harness<'_, App>, label: &str| h.get_by_label(label).accesskit_node().is_focused();
+    h.key_press(egui::Key::Delete);
+    h.run_steps(3);
+    assert!(focused(&h, "Cancel"));
+    // A click on the question's text leaves the keyboard to it.
+    h.get_by_label_contains("These files go to the trash").click();
+    h.run_steps(3);
+    assert!(focused(&h, "Cancel"));
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::E);
+    h.run_steps(2);
+    assert!(h.state().tab == Tab::Settings, "Ctrl+E behind the question");
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert_eq!((h.state().delete.len(), h.state().frames.len()), (0, 2));
+    // Tab chooses the other.
+    h.key_press(egui::Key::Delete);
+    h.run_steps(3);
+    h.key_press(egui::Key::Tab);
+    h.run_steps(3);
+    assert!(focused(&h, "Move frame 1 to the trash"));
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert_eq!((h.state().delete.len(), h.state().frames.len()), (0, 2));
+    // Changes not saved: the same, a field typed in before.
+    h.state_mut().tab = Tab::Information;
+    h.run_steps(3);
+    h.get_all(By::new().role(Role::TextInput)).next().unwrap().click();
+    h.run_steps(3);
+    assert!(h.ctx.text_edit_focused());
+    h.state_mut().leaving = Some(Leaving::Open(d.join("none")));
+    h.run_steps(3);
+    assert!(focused(&h, "Save again"));
+    h.key_press(egui::Key::X);
+    h.key_press(egui::Key::R);
+    h.run_steps(3);
+    assert!(!h.state().rejected(0) && h.state().settings.frames.is_empty() && h.state().leaving.is_some());
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert_eq!((&h.state().leaving, h.state().quit), (&None, Quit::No));
+}
+
+/// Pasting what is not settings is told, with nothing to dismiss.
+#[test]
+fn a_text_pasted_that_is_no_settings() {
+    let d = synthetic_roll("paste-text", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.run_steps(1);
+    for (text, said) in [("https://example.org/ a note", "the clipboard holds no settings"), ("colour = 1", "not pasted: colour: not a frame's setting")] {
+        h.event(egui::Event::Paste(text.into()));
+        h.run_steps(2);
+        assert_eq!(h.state().toast.as_ref().map(|t| t.0.as_str()), Some(said));
+        assert!(h.state().errors.is_empty() && h.state().settings.frames.is_empty());
+    }
+}
+
+/// A long message stays long enough to be read, none for ever.
+#[test]
+fn a_message_stays_as_long_as_it_takes_to_read() {
+    use super::super::keys::toast_time;
+    assert!(toast_time("saved") < Duration::from_millis(1500));
+    assert!(toast_time("frame 12 rejected: left out of the export") > Duration::from_millis(2500));
+    assert_eq!(toast_time(&"x".repeat(1000)), Duration::from_secs(6));
 }

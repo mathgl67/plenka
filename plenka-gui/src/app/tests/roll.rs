@@ -94,6 +94,15 @@ fn the_roll_s_information() {
     // What was typed stays as typed while typing; it is stored trimmed.
     assert_eq!(h.state().info.typing.as_ref().map(|t| t.2.as_str()), Some("Pentax 645 "));
     type_in(&mut h, "Lenses", "75 mm, 45 mm");
+    // The development, folded, says what it has.
+    assert!(h.query_by_label("Developer").is_none());
+    h.state_mut().info.file.set(None, "developer", "Rodinal");
+    h.run_steps(2);
+    h.get_by_label("Rodinal");
+    unfold(&mut h, &["Development"]);
+    h.run_steps(10);
+    h.get_by_label("Developer");
+    h.state_mut().info.file.set(None, "developer", "");
     h.state_mut().select(1);
     h.run_steps(2);
     type_in(&mut h, "Note", "The river");
@@ -118,6 +127,17 @@ fn earlier_rolls_are_suggested() {
     h.get_by_label("Information").click();
     h.run_steps(2);
     let said = |h: &Harness<'_, App>, key: &str| h.state().info.file.text(None, key);
+    // The camera and the film at once, those left empty only.
+    h.state_mut().info.file.set(None, "film", "Ektar 100");
+    h.run_steps(2);
+    h.get_by_label("As the last roll").click();
+    h.run_steps(2);
+    assert_eq!((said(&h, "camera"), said(&h, "film")), ("Pentax 645".into(), "Ektar 100".into()));
+    assert!(h.query_by_label("As the last roll").is_none());
+    for key in ["camera", "film"] {
+        h.state_mut().info.file.set(None, key, "");
+    }
+    h.run_steps(2);
     let field = |h: &mut Harness<'_, App>, name: &str| {
         h.get(By::new().role(Role::TextInput).label(name)).focus();
         h.run_steps(3);
@@ -190,9 +210,11 @@ fn the_theme_is_toggled_and_kept() {
     h.run_steps(2);
     let start = h.ctx.theme();
     let (to, label) = match start {
-        egui::Theme::Dark => (egui::Theme::Light, "Light theme"),
-        egui::Theme::Light => (egui::Theme::Dark, "Dark theme"),
+        egui::Theme::Dark => (egui::Theme::Light, "Light"),
+        egui::Theme::Light => (egui::Theme::Dark, "Dark"),
     };
+    h.get_by_label("Preferences").click();
+    h.run_steps(3);
     h.get_by_label(label).click();
     h.run_steps(2);
     assert_eq!(h.ctx.theme(), to);
@@ -538,11 +560,26 @@ fn the_top_bar_the_report_and_broken_files() {
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     assert!(!h.state().help);
-    h.get_by_label("?").click();
-    h.run_steps(2);
+    // The gear: several set at once, it stays open.
+    h.get_by_label("Preferences").click();
+    h.run_steps(3);
     h.get_by_label("Light").click();
     h.run_steps(2);
     assert_eq!(h.state().theme, egui::ThemePreference::Light);
+    h.get_by_label("Keep statistics");
+    h.get_by_label("110 %").click();
+    h.run_steps(4);
+    assert_eq!((h.state().size, h.ctx.zoom_factor()), (110, 1.1));
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    // By the keys too, from size to size; 100 % again.
+    for (key, size) in [(egui::Key::Minus, 100), (egui::Key::Minus, 90), (egui::Key::Num0, 100)] {
+        h.key_press_modifiers(egui::Modifiers::COMMAND, key);
+        h.run_steps(3);
+        assert_eq!(h.state().size, size);
+    }
+    (h.state_mut().size, h.state_mut().tab) = (125, Tab::Export);
+    h.state_mut().thumb = 300.0;
     // The Performance window, from the menu: the frames measured are
     // timed, by stage; Ctrl+Shift+P closes it (not Ctrl+P's preview).
     h.get_by_label("?").click();
@@ -614,6 +651,7 @@ fn the_top_bar_the_report_and_broken_files() {
     let kept: Remembered = eframe::get_value(&storage, eframe::APP_KEY).unwrap();
     assert_eq!(kept.recent.first().map(PathBuf::as_path), Some(real.as_path()));
     assert_eq!(kept.theme, egui::ThemePreference::Light);
+    assert_eq!((kept.size, kept.thumb, kept.tab), (Some(125), Some(300.0), Tab::Export));
 }
 
 /// A frame scanned out of focus is marked soft; the others are not.
@@ -647,9 +685,9 @@ fn a_blurred_frame_is_soft() {
     assert!(shares.iter().enumerate().all(|(i, s)| i == 1 || *s >= SOFT), "{shares:?}");
     // Said in the frame's settings.
     h.state_mut().select(1);
-    h.state_mut().panel.target = Target::Frame;
+    h.state_mut().choose_target(Target::Frame);
     h.run_steps(2);
-    assert!(h.query_all(By::new().label_contains("soft? ")).count() == 1);
+    assert!(h.query_all(By::new().label_contains("maybe soft: ")).count() == 1);
 }
 
 /// Where the slow filters run, in words: the filters the card runs faster,
@@ -675,7 +713,7 @@ fn frames_are_told_by_their_numbers() {
     assert!(h.state().errors.iter().all(|e| e.starts_with("frame 8: ")), "{:?}", h.state().errors);
     let a = h.state_mut();
     let scans: Vec<PathBuf> = a.frames.iter().map(|f| f.path.clone()).collect();
-    a.export = Some(Export { cancel: Default::default(), scans, pass: Pass::Render, at: 3, count: 3, done: None });
+    a.export = Some(Export { cancel: Default::default(), scans, pass: Pass::Render, at: 3, count: 3, made: Default::default(), done: None });
     a.exported(&[None, None, Some(Dirt::Infrared(50.0))]);
     assert!(a.log.iter().any(|l| l.starts_with("  frame 9 (r-09.tiff)")), "{:?}", a.log);
 }
@@ -733,4 +771,51 @@ fn unsaved_changes_are_not_lost_unasked() {
     h.get_by_label("Discard the changes").click();
     h.run_steps(2);
     assert_eq!(h.state().quit, Quit::Now);
+}
+
+/// Undo and redo say what changed and whose it is, or that nothing did.
+#[test]
+fn undo_says_what_it_does() {
+    let d = synthetic_roll("undo-says", 3);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let float = |v| Some(toml::Value::Float(v));
+    let said = |h: &mut Harness<'_, App>, button: &str| {
+        h.state_mut().toast = None;
+        h.get_by_label(button).click();
+        h.run_steps(3);
+        h.state().toast.as_ref().map(|t| t.0.clone()).unwrap_or_default()
+    };
+    let step = |h: &mut Harness<'_, App>, set: &[(Option<u32>, &str, f64)]| {
+        for &(n, key, v) in set {
+            h.state_mut().set(n, key, float(v));
+        }
+        h.state_mut().changed(None);
+        h.state_mut().save();
+        h.run_steps(2);
+    };
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(2);
+    assert_eq!(h.state().toast.as_ref().map(|t| t.0.as_str()), Some("nothing to undo"));
+    step(&mut h, &[(None, "contrast", 0.3)]);
+    step(&mut h, &[(Some(1), "exposure", 0.5), (Some(2), "exposure", 0.5)]);
+    step(&mut h, &[(None, "contrast", 0.1), (None, "clarity", 0.1), (None, "grain", 0.1), (Some(3), "vignette", 0.1)]);
+    h.state_mut().info.file.set(Some(2), "note", "two");
+    h.state_mut().save();
+    h.run_steps(2);
+    assert_eq!(said(&mut h, "Undo"), "undone: information");
+    assert_eq!(said(&mut h, "Undo"), "undone: 4 settings, whole roll, frame 3");
+    assert_eq!(said(&mut h, "Undo"), "undone: exposure, frames 1, 2");
+    assert_eq!(said(&mut h, "Undo"), "undone: contrast, whole roll");
+    assert_eq!(said(&mut h, "Redo"), "redone: contrast, whole roll");
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Y);
+    h.run_steps(2);
+    assert_eq!(h.state().toast.as_ref().map(|t| t.0.as_str()), Some("redone: exposure, frames 1, 2"));
+    settle(&mut h);
+    // A frame deleted: its settings come back, not its scan.
+    h.state_mut().delete_frames(&[1]);
+    settle(&mut h);
+    assert_eq!(said(&mut h, "Undo"), "undone: exposure, frame 2 (the scans deleted stay in the trash)");
+    assert_eq!(h.state().frames.len(), 2);
+    settle(&mut h);
 }

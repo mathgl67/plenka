@@ -4,7 +4,7 @@
 
 La fenêtre **Performances**, dans le menu **?** (ou <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>P</kbd>),
 montre le temps que prend le travail : les tâches en cours (une vue
-mesurée, un aperçu, le rendu de la vue en grand, l'anneau, une vue
+mesurée, un aperçu, le rendu de la vue en grand, les variantes, une vue
 exportée), les dernières tâches en barres découpées en étapes (lecture du
 scan, nettoyage infrarouge, redressement, ton local, grain… ; survolez une
 étape pour son temps ; chaque genre de travail en cours a son **Arrêter**), et pour chaque étape le temps médian, le dixième le
@@ -48,7 +48,7 @@ cœurs la carte n'en fait souvent aucun, alors que sur un portable à quatre
 cœurs elle prend le grain. L'export se fait toujours sur le processeur :
 les fichiers écrits restent les mêmes sur toute machine.
 
-**Accélération graphique**, dans le menu **?** : **Auto** utilise la carte
+**Accélération graphique**, dans le menu de la roue dentée : **Auto** utilise la carte
 si elle est utilisable, **Désactivée** laisse tout le travail au
 processeur. Le choix est gardé d'une fois sur l'autre. La ligne en dessous
 dit où se fait le travail : le nom de la carte et les filtres qu'elle

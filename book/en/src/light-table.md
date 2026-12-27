@@ -22,24 +22,27 @@ are rendered first.
   information are removed (the roll's [history](history.md#earlier-versions)
   keeps them). The positives already exported stay. Not while frames are
   measured, exported or scanned.
-- <kbd>X</kbd> (or **Reject**, right click) **rejects** the selected frames: a
+- <kbd>X</kbd> (or **Reject**, in the bar and the right click) **rejects** the selected frames: a
   blank one, a missed one, the worse of two. They stay in the roll, dimmed,
   but no export writes them, nor does the contact sheet show them;
   <kbd>X</kbd> again takes them back. They still count in the roll's analysis,
-  so that rejecting a frame does not change the others.
+  so that rejecting a frame does not change the others. Once one is rejected,
+  **All**, **Kept**, **Rejected** in the bar choose the frames shown. With
+  **Kept**, a frame rejected gives way to the next: <kbd>X</kbd> or
+  <kbd>Right</kbd> on each sorts a roll in one pass.
 - <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+wheel, or **Size** in the top
   bar, makes the frames larger or smaller; the rows always fill the width.
 - Each frame lies on a mat of middle gray; the three squares at the right of the top
   bar, or <kbd>F9</kbd>, put them on black or white
   ([the background](frame-view.md#the-background)).
-- A frame with small sliders beside its number is **set apart**: a setting, a
+- A frame with small sliders beside its number has its **own settings**: a setting, a
   crop by hand, masks or retouching of its own. Its hover text says which
-  (*Set apart: exposure +0.3*). A frame only turned has no mark: the picture
+  (*Own settings: exposure +0.3*). A frame only turned has no mark: the picture
   shows it.
 - A frame marked **dusty** has more defects than the dusty-frame
   thresholds: in its infrared pass, or (B&W) in the specks removed by the
   last export. Clean the strip and scan that frame again.
-- A frame marked **soft?** holds less fine detail than 70% of the roll's
+- A frame marked **maybe soft** holds less fine detail than 70% of the roll's
   median: out of focus, moved, or a picture with little detail (sky, a
   plain wall). Look at it at 100%. Its score is in its hover text and its
   settings; it compares the frames of one roll only.
@@ -51,8 +54,9 @@ are rendered first.
 | one frame more, or one less | <kbd>Ctrl</kbd>+click |
 | all those up to a frame | <kbd>Shift</kbd>+click, or <kbd>Shift</kbd> with the arrows, <kbd>Home</kbd> or <kbd>End</kbd> |
 | every frame | **Select all**, or <kbd>Ctrl</kbd>+<kbd>A</kbd> |
-| the others, or those set apart, dusty, soft, rejected | the **Select by…** menu |
+| the others, or those with their own settings, dusty, soft, rejected | the **Select by…** menu |
 | only one again | click it, or <kbd>Escape</kbd> |
+| none | click beside the frames, or <kbd>Escape</kbd> again |
 
 The filmstrip under the [frame view](frame-view.md) selects the same way.
 The frame with the thicker edge is the active one: the histogram, the
@@ -69,8 +73,9 @@ keys then act on all of them:
   [their own](exporting.md#borders), in place of the roll's;
 - **Delete…**: asked once for all of them.
 
-In the panel, **N frames** takes the place of **Frame N**: a setting you
-change gets the same value on each of them. The crop, its angle and
+The panel then edits them, and turns amber: **N frames** takes the place of
+**Frame N**, and a setting you change gets the same value on each of them.
+Back to one frame selected, it edits the whole roll again. The crop, its angle and
 its perspective stay the active frame's. <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes the change on all
 of them.
 
@@ -83,30 +88,43 @@ settings set either:
 - **Whole roll**: what every frame does;
 - **Frame N**: what the selected frame does differently.
 
-On the light table they are the roll's, in the [frame view](frame-view.md)
-the frame's; <kbd>V</kbd> switches between the two. The choice
+On the light table they are the roll's, unless several frames are selected; in
+the [frame view](frame-view.md), the frame's. <kbd>V</kbd> switches between the
+two, and is kept for the light table and for the frame view apart, until plenka
+closes. The choice
 and the whole panel turn amber while they are one frame's. A line under it
-tells, for the roll, the picture's size and the frames set apart (those with
-settings of their own); for a frame, its dust, its sharpness and how much it
-leaned: hover them for more.
+tells, for the roll, the picture's size and the frames with settings of
+their own; for a frame, its dust, its sharpness and how much it
+leaned: hover them for more. The foot of the panel says what the active
+setting does, or the one the pointer rests on; **In the guide** opens its page
+here.
 
 ![A frame's own settings](images/frame-settings.webp)
-*Frame 2 with its own exposure: the ticked setting is the frame's, the others follow the roll.*
+*Frame 2 with its own exposure: the settings with a dot are the frame's, the others follow the roll.*
 
-On a frame, each control shows the roll's value, and turns amber once it is
-the frame's own. Changing it (or
-ticking it) gives the frame its own value; unticking it takes the roll's
-again, and a small mark under a slider shows where the roll's value is.
-**Reset frame** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>) unticks
-them all. Moving the exposure slider turns
-the automatic exposure off; **auto**, at the end of its row, goes back.
+On a frame, each control shows the roll's value. Changing it gives the frame its
+own: it turns amber, with a dot before its name, and a small mark under a slider
+shows where the roll's value is.
 
-A double-click on a setting's name or on its slider sets it back to its
-default (a frame's: to the roll's); so does the round arrow at the end of
-its row, there while the setting is set. A small line on a slider's rail
-shows where the default is. Each group is a section: click
-its title to fold it; the round arrow on the title puts the whole group
-back.
+The dot before a name says that the setting is changed, on the roll as on a frame. A
+click on it (an arrow under the pointer) sets it back to its default (a
+frame's: to the roll's); so does a double-click on the name or on the
+slider. An **A** there says that the value is automatic, measured on the roll; a
+click keeps it as it is, set by hand. To keep on a frame the value it has from
+the roll, whatever the roll's becomes: right-click the name, **Keep this value
+for the frame**. **Reset frame**
+(<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>) puts all of a frame's back.
+
+A small line on a slider's rail shows where the default is. With
+<kbd>Shift</kbd> held, a drag moves the value five times slower. The rails of the
+exposure and of the angle go through what is used most; type the number, or
+drag it, for more.
+
+Each group is a section: click its title to fold it, which plenka
+remembers; the round arrow on the title, there while something in it is changed, puts
+the whole group back. **More…** shows a group's seldom used settings, with a dot
+when one of them is changed. **Changed only** leaves the settings changed, those of
+every group.
 
 ## The histogram
 
@@ -126,11 +144,16 @@ apply to (color, B&W, scans with an infrared pass).
 |---|---|
 | **Essentials** | Exposure (auto or stops), Contrast, Black point and White point (negatives: auto, or set; see [the pipette](tone.md#black-and-white-points-the-pipette)), Saturation, Balance (R, G, B in stops) |
 | **Tone** | Curve (see [the curve](tone.md#the-curve)), Local tone, Clarity, Vignette and Vignette size (see [the vignette](tone.md#darker-corners-the-vignette)), Shoulder, Keep hue (color) |
-| **Color** | Vibrance, Faded colors |
-| **Geometry** | Rotate, Mirror, Angle, Crop, Ratio, Straighten, Film, Frame size |
+| **Color** | Shadows and Highlights (a balance of their own), Vibrance, Slide colors (slides), Faded colors |
+| **Film** | Film, Frame size, Film gamma, Film base |
+| **Geometry** | Rotate, Angle, Mirror, Crop, Ratio, Straighten |
 | **Sharpness** | Deblur, Sharpen, Grain, Color noise |
-| **Cleaning** | Dust specks (B&W, and color without infrared) |
-| **Advanced** | Film gamma, Neutral mids, Black clip %, White clip %, Adapt frames, Each frame alone, Sharpen µm, Sharpen threshold, Infrared mm, Infrared threshold, the dust details, the dusty-frame thresholds, Black level, Film base |
+| **Cleaning** | Dust specks (B&W, and color without infrared), Infrared mm, Infrared threshold |
+
+Under **More…**: Black clip % and White clip % (**Tone**), Neutral mids
+(**Color**), Adapt frames, Each frame alone and Black level (**Film**), Sharpen µm and
+Sharpen threshold (**Sharpness**), the dust details and the dusty-frame thresholds
+(**Cleaning**).
 
 What each one does is told with its option in
 [Converting](converting.md#options); hovering a setting's name tells it too.

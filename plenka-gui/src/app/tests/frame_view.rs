@@ -57,7 +57,7 @@ fn the_frame_view() {
 }
 
 /// Before and after: the frame as it was before the first change since
-/// it was shown, kept through the next changes; Set as before takes the
+/// it was shown, kept through the next changes; Compare from here takes the
 /// frame as it is; another frame starts again.
 #[test]
 fn before_and_after() {
@@ -98,7 +98,7 @@ fn before_and_after() {
     let t = b.orient.towards(now.orient);
     assert_eq!(t[0][0], 0);
     assert_eq!(now.span.full.x, b.span.full.y);
-    h.get_by_label("Set as before").click();
+    h.get_by_label("Compare from here").click();
     h.run_steps(2);
     let (before, now) = gens(&h);
     assert_eq!(before.map(|b| b.1), now);
@@ -174,7 +174,7 @@ fn the_wheel_zooms() {
 }
 
 /// The frame view's buttons and keys: previous and next, N for the
-/// negative, C to compare, Set as before, Fit, Escape; closed when no
+/// negative, C to compare, Compare from here, Fit, Escape; closed when no
 /// frame is selected.
 #[test]
 fn the_frame_view_s_buttons_and_keys() {
@@ -200,7 +200,7 @@ fn the_frame_view_s_buttons_and_keys() {
     h.run_steps(2);
     assert!(h.state().view.has(Tool::Compare));
     settle(&mut h);
-    h.get_by_label("Set as before").click();
+    h.get_by_label("Compare from here").click();
     h.get_by_label("Fit").click();
     h.run_steps(2);
     h.key_press(egui::Key::A);
@@ -225,8 +225,9 @@ fn the_ring_takes_the_color_clicked() {
     settle(&mut h);
     h.state_mut().select(1);
     h.state_mut().view.open = true;
+    h.state_mut().choose_target(Target::Roll);
     settle(&mut h);
-    h.get_by_label("Ring").click();
+    h.get_by_label("Variants").click();
     h.run_steps(2);
     assert!(h.state().view.has(Tool::Ring));
     ring_rendered(&mut h);
@@ -243,7 +244,7 @@ fn the_ring_takes_the_color_clicked() {
     assert!(!h.state().settings.roll.contains_key("balance"), "{:?}", h.state().settings.roll);
     settle(&mut h);
     // The frame's own, when its settings are edited.
-    h.state_mut().panel.target = Target::Frame;
+    h.state_mut().choose_target(Target::Frame);
     ring_rendered(&mut h);
     h.get_by_label("0.2").click();
     h.run_steps(2);
@@ -271,6 +272,7 @@ fn the_tone_ring_takes_exposure_and_contrast() {
     settle(&mut h);
     h.state_mut().select(1);
     h.state_mut().view.open = true;
+    h.state_mut().choose_target(Target::Roll);
     h.state_mut().view.tool = Tool::Ring;
     h.state_mut().view.ring.mode = ring::Mode::Tone;
     settle(&mut h);
@@ -287,7 +289,7 @@ fn the_tone_ring_takes_exposure_and_contrast() {
     assert!(!h.state().settings.frames.contains_key(&2));
     settle(&mut h);
     // The frame's own: only its exposure, as Darker leaves the contrast.
-    h.state_mut().panel.target = Target::Frame;
+    h.state_mut().choose_target(Target::Frame);
     ring_rendered(&mut h);
     let e2 = value(&h, Some(1), "exposure");
     h.get_by_role_and_label(Role::Button, "Darker").click();
@@ -437,13 +439,15 @@ fn the_tools_fit_in_a_small_window() {
     h.state_mut().view.open = true;
     settle(&mut h);
     let strip = h.get_by_label("r-01.tiff").rect().top();
-    let bar = h.get_by_label("Filmstrip").rect();
+    let bar = h.get_by_label("Show").rect();
+    let (fit, full) = (h.get_by_label("Fit").rect(), h.get_by_label("100%").rect());
+    assert!((fit.center().y - full.center().y).abs() < 1.0, "together: {fit:?} {full:?}");
     assert!(bar.right() < h.get_by_label("Histogram").rect().left(), "{bar:?}");
-    for name in ["Crop picture", "Masks", "Retouch", "Ring", "Compare"] {
+    for name in ["Crop", "Masks", "Retouch", "Variants", "Compare"] {
         let r = h.get(By::new().role(Role::Button).label(name)).rect();
         assert!(r.right() < 100.0 && r.bottom() < strip, "{name}: {r:?}, the filmstrip at {strip}");
     }
-    let top = |h: &Harness<'_, App>| h.get(By::new().role(Role::Button).label("Crop picture")).rect().top();
+    let top = |h: &Harness<'_, App>| h.get(By::new().role(Role::Button).label("Crop")).rect().top();
     let before = top(&h);
     h.key_press(egui::Key::C);
     settle(&mut h);
@@ -477,7 +481,15 @@ fn clipping_and_values_are_told_over_the_picture() {
     h.state_mut().changed(None);
     settle(&mut h);
     assert!(marks(&h).is_some_and(|n| n > 0));
-    h.get_by_label("Clipping").click();
+    h.get_by_label("Show").click();
+    h.run_steps(2);
+    h.get(By::new().role(Role::CheckBox).label("Clipping (J)")).click();
+    h.run_steps(2);
+    // Open until left.
+    h.get(By::new().role(Role::CheckBox).label("Clipping (J)"));
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(h.state().view.open);
     h.run_steps(2);
     assert_eq!((h.state().view.clipping, marks(&h)), (false, None));
     // The histogram's right corner.
@@ -536,7 +548,9 @@ fn the_defects_found_are_shown() {
     assert!(h.state_mut().defects_shown(&ctx, 1).is_none());
     h.key_press(egui::Key::ArrowLeft);
     settle(&mut h);
-    h.get_by_label("Dust").click();
+    h.get_by_label("Show").click();
+    h.run_steps(2);
+    h.get(By::new().role(Role::CheckBox).label("Dust (D)")).click();
     h.run_steps(2);
     assert!(!h.state().view.defects.on && h.state().view.defects.shown.is_none());
 }

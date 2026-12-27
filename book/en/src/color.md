@@ -1,14 +1,14 @@
 # Set the color
 
-## A cast: the ring
+## A cast: the variants {#a-cast-the-ring}
 
-**Ring** (<kbd>G</kbd>) shows the frame in the middle, with six variants
+**Variants** (<kbd>G</kbd>) shows the frame in the middle, with six variants
 around it: redder, yellower, greener, more cyan, bluer, more magenta. Click
-the one that looks right: its color becomes the frame's, and the ring
-starts again around it. Click until the middle looks right.
+the one that looks right: its color becomes the frame's, and the variants
+start again around it. Click until the middle looks right.
 
-![The ring](images/ring.webp)
-*The ring: the frame in the middle, marked **Current** (its balance in its hover text).*
+![The variants](images/ring.webp)
+*The variants: the frame in the middle, marked **Current** (its balance in its hover text).*
 
 - **Color**, **Tone** and **step** are on a second row under the bar.
   **step** chooses how far a click moves the color: 0.05, 0.1 or 0.2
@@ -33,7 +33,7 @@ deepest shadows nor a vivid color will do: it says so and changes nothing.
 
 A thing gray by itself may be colored by its light: snow in the shade is blue, a
 wall in the evening orange. Made gray, the light is lost; go back a little
-with the ring.
+with the variants.
 
 On a negative that holds a white wall or a deep shadow, pick it with the other
 [pipette](tone.md#black-and-white-points-the-pipette): the point becomes

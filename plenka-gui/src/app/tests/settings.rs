@@ -5,6 +5,14 @@
 
 use super::*;
 
+/// The value of a setting kept as it is, by its name's menu.
+fn keep(h: &mut Harness<'_, App>, name: &str) {
+    h.get(By::new().role(Role::Label).label(name).include_labels()).click_secondary();
+    h.run_steps(3);
+    h.get_by_label("Keep this value for the frame").click();
+    h.run_steps(3);
+}
+
 #[test]
 fn a_frame_gets_its_own_exposure() {
     let d = synthetic_roll("app", 3);
@@ -14,13 +22,12 @@ fn a_frame_gets_its_own_exposure() {
     // Showing the settings sets none.
     assert!(!h.state().settings.roll.contains_key("exposure"), "{:?}", h.state().settings.roll);
     assert!(h.state().work.analysis.is_some());
-    // Frame 2 selected: its exposure ticked, then moved.
+    // Frame 2 selected: its exposure kept as it is.
     h.state_mut().selected = Some(1);
     h.run_steps(2);
     h.get_by_label("Frame 2").click();
     h.run_steps(2);
-    h.get_by_role_and_label(Role::CheckBox, "Exposure").click();
-    h.run_steps(2);
+    keep(&mut h, "Exposure");
     let roll = h.state().work.analysis.as_ref().unwrap().analysis.exposure;
     let own = h.state().settings.frames[&2]["exposure"].as_float().unwrap();
     assert!((own - roll as f64).abs() < 0.01, "{own} {roll}");
@@ -32,11 +39,10 @@ fn a_frame_gets_its_own_exposure() {
     assert!(file.frames[&2].contains_key("exposure"));
 }
 
-/// A value moved without its tick first: the move makes it the frame's
-/// (or the roll's, for its automatic exposure); unticked, it is the
-/// roll's again.
+/// A value moved: the frame's own (or the roll's, for its automatic
+/// exposure); its mark clicked, it is the roll's again.
 #[test]
-fn moving_a_value_ticks_it() {
+fn moving_a_value_makes_it_the_frame_s() {
     let d = synthetic_roll("tick", 2);
     let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1400.0));
     settle(&mut h);
@@ -51,8 +57,7 @@ fn moving_a_value_ticks_it() {
     h.run_steps(2);
     assert_eq!(h.state().settings.frames[&2].get("exposure").and_then(|v| v.as_float()), Some(1.5));
     assert!(!h.state().settings.roll.contains_key("exposure"));
-    assert!(h.get_by_role_and_label(Role::CheckBox, "Exposure").accesskit_node().toggled() == Some(egui::accesskit::Toggled::True));
-    h.get_by_role_and_label(Role::CheckBox, "Exposure").click();
+    h.get_by_label("reset Exposure").click();
     h.run_steps(2);
     assert!(!h.state().settings.frames.contains_key(&2));
     // The roll's automatic exposure: moved, set by hand.
@@ -64,7 +69,7 @@ fn moving_a_value_ticks_it() {
     settle(&mut h);
 }
 
-/// The white point's auto unticked keeps the analysis' values; Pick opens
+/// The white point kept by hand has the analysis' values; Pick opens
 /// the frame view, Escape puts the pipette down; a pick sets a frame's
 /// black point; a drag on the curve's editor sets the roll's curve.
 #[test]
@@ -74,9 +79,7 @@ fn points_by_hand_picked_and_a_curve_drawn() {
     settle(&mut h);
     let roll = |h: &Harness<'_, App>, k: &str| h.state().settings.roll.get(k).cloned();
     let values = |v: toml::Value| -> Vec<f32> { v.as_str().unwrap().split(',').map(|x| x.parse().unwrap()).collect() };
-    // Exposure, black point, white point: the white's auto is the third.
-    let auto = || By::new().role(Role::CheckBox).label("auto").include_labels();
-    h.get_all(auto()).nth(2).unwrap().click();
+    h.get_by_label("auto White point").click();
     h.run_steps(2);
     let ends = h.state().work.analysis.as_ref().unwrap().analysis.ends.clone();
     let white = values(roll(&h, "white-point").expect("set"));
@@ -89,6 +92,14 @@ fn points_by_hand_picked_and_a_curve_drawn() {
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     assert!(h.state().view.open && h.state().view.picking().is_none());
+    // Picked for the roll: the roll still edited, this once.
+    assert_eq!(h.state().panel.target, Target::Roll);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    assert_eq!((h.state().view.open, h.state().panel.target), (true, Target::Frame));
+    h.state_mut().choose_target(Target::Roll);
     settle(&mut h);
     // Picked on frame 2, for it: the densities where it was clicked, the
     // scene brighter (thinner) to the left.
@@ -166,7 +177,7 @@ fn curve_presets_and_the_points_slider() {
     h.state_mut().set(None, "curve", None);
     h.state_mut().changed(None);
     h.state_mut().selected = Some(1);
-    h.state_mut().panel.target = Target::Frame;
+    h.state_mut().choose_target(Target::Frame);
     settle(&mut h);
     h.get(preset()).click();
     h.run_steps(2);
@@ -179,9 +190,9 @@ fn curve_presets_and_the_points_slider() {
     h.get_by_label("Remove").click();
     h.run_steps(2);
     assert!(plenka_roll::curves::CurvePresets::load(&file).unwrap().list.is_empty());
-    // The roll's white point by its slider: auto unticked, the channels
+    // The roll's white point by its slider: set by hand, the channels
     // moved alike.
-    h.state_mut().panel.target = Target::Roll;
+    h.state_mut().choose_target(Target::Roll);
     h.run_steps(2);
     let ends = h.state().work.analysis.as_ref().unwrap().analysis.ends.clone();
     h.get(By::new().role(Role::Slider).label("White point")).set_value_accesskit(2.0);
@@ -270,8 +281,7 @@ fn every_kind_of_control_and_the_export_choices() {
     let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 2600.0));
     settle(&mut h);
     let roll = |h: &Harness<'_, App>, k: &str| h.state().settings.roll.get(k).map(|v| v.to_string());
-    h.get_by_label("Advanced").click();
-    h.run_steps(2);
+    unfold(&mut h, &["Film", "more Film", "Sharpness", "more Sharpness"]);
     // A text: kept as typed until it reads, then set.
     let black = || By::new().role(Role::TextInput).label("Black level");
     h.get(black()).focus();
@@ -295,16 +305,15 @@ fn every_kind_of_control_and_the_export_choices() {
 
     // The export panel.
     let pick = |h: &mut Harness<'_, App>, combo: &str, item: &str| {
-        h.get_by_label(combo).click();
+        h.get_by_role_and_label(Role::ComboBox, combo).click();
         h.run_steps(2);
         h.get_by_label(item).click();
         h.run_steps(2);
     };
-    // The recipes: the default one ticked, which stays while it is the only one.
+    // The recipes: the default one ticked.
     h.get_by_label("Export").click();
     h.run_steps(2);
     let recipe = |name: &'static str| By::new().role(Role::CheckBox).label(name).include_labels();
-    assert!(h.get(recipe("tiff")).accesskit_node().is_disabled());
     h.get(recipe("jpeg")).click();
     h.run_steps(2);
     assert_eq!(roll(&h, "export"), Some("[\"tiff\", \"jpeg\"]".into()));
@@ -339,12 +348,12 @@ fn every_kind_of_control_and_the_export_choices() {
     h.get_by_label("Settings").click();
     h.run_steps(2);
 
-    // The frame's own: its balance, moved from the roll's, and its Advanced rows.
+    // The frame's own: its balance, moved from the roll's, and the rows under More.
     h.state_mut().selected = Some(1);
     h.run_steps(2);
     h.get_by_label("Frame 2").click();
     h.run_steps(2);
-    // Advanced stays open, as the roll's was.
+    // The groups stay open, as the roll's were.
     h.get(By::new().role(Role::Slider).label("Balance G")).set_value_accesskit(-0.25);
     h.run_steps(2);
     assert_eq!(h.state().settings.frames[&2].get("balance").map(|v| v.to_string()), Some("\"0.5,-0.25,0\"".into()));
@@ -359,8 +368,8 @@ fn every_kind_of_control_and_the_export_choices() {
     settle(&mut h);
 }
 
-/// The roll's exposure: auto unticked (the value kept), ticked again,
-/// moved by hand; a setting's reset button; a frame's exposure
+/// The roll's exposure: its value kept, automatic again, moved by hand; a
+/// setting's mark; a frame's exposure
 /// moved; a light dust note.
 #[test]
 fn exposure_by_hand_and_settings_reset() {
@@ -368,19 +377,17 @@ fn exposure_by_hand_and_settings_reset() {
     let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1400.0));
     settle(&mut h);
     let roll = |h: &Harness<'_, App>, k: &str| h.state().settings.roll.get(k).cloned();
-    // The exposure's auto, the first (the black and white points' follow).
-    let auto = || By::new().role(Role::CheckBox).label("auto").include_labels();
-    h.get_all(auto()).next().unwrap().click();
+    h.get_by_label("auto Exposure").click();
     h.run_steps(2);
     assert!(roll(&h, "exposure").is_some());
-    h.get_all(auto()).next().unwrap().click();
+    h.get_by_label("reset Exposure").click();
     h.run_steps(2);
     assert!(roll(&h, "exposure").is_none());
     let exposure = || By::new().role(Role::Slider).label("Exposure");
     h.get_all(exposure()).next().unwrap().set_value_accesskit(1.25);
     h.run_steps(2);
     assert_eq!(roll(&h, "exposure").and_then(|v| v.as_float()), Some(1.25));
-    h.get_all(auto()).next().unwrap().click();
+    h.get_by_label("reset Exposure").click();
     h.run_steps(2);
     assert!(roll(&h, "exposure").is_none());
     // Contrast set, then reset.
@@ -388,9 +395,8 @@ fn exposure_by_hand_and_settings_reset() {
     h.get_all(contrast()).next().unwrap().set_value_accesskit(0.3);
     h.run_steps(2);
     assert!(roll(&h, "contrast").is_some());
-    // The reset on its row (crop has one too).
-    let y = h.get_all(contrast()).next().unwrap().rect().center().y;
-    h.get_all_by_label("reset").min_by_key(|n| (n.rect().center().y - y).abs() as i32).unwrap().click();
+    // Its mark (crop has one too).
+    h.get_by_label("reset Contrast").click();
     h.run_steps(2);
     assert!(roll(&h, "contrast").is_none());
     assert!(roll(&h, "crop").is_some());
@@ -458,9 +464,9 @@ fn a_preview_that_fails_is_told_once() {
     fail(&mut h, now + 6, "analysis: one");
     assert_eq!(h.state().errors, ["analysis: one"]);
     assert_eq!(h.state().log.iter().filter(|l| l.contains("one") || l.contains("two")).count(), 3);
-    h.state_mut().replace = Some(Vec::new());
+    h.state_mut().others = Some(Vec::new());
     h.state_mut().places_changed();
-    assert!(h.state().replace.is_none());
+    assert!(h.state().others.is_none());
     fail(&mut h, now, "late");
     assert_eq!(h.state().errors.len(), 1);
 }
@@ -613,4 +619,156 @@ fn a_gray_picked_sets_the_balance() {
     h.state_mut().set(None, "film", Some(toml::Value::String("slide".into())));
     h.state_mut().resolve();
     assert_eq!(h.state().aims(), [Aim::Gray]);
+}
+
+/// Shift held, a rail moves its value by a fifth of the pointer's way, from
+/// where it was; without it, the handle goes under the pointer. The box takes
+/// what the rail does not show.
+#[test]
+fn a_fine_drag_and_a_value_out_of_the_rail() {
+    let d = synthetic_roll("fine-drag", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let contrast = |h: &Harness<'_, App>| h.state().settings.roll.get("contrast").and_then(|v| v.as_float()).unwrap_or(0.0);
+    let rail = h.get_by_role_and_label(Role::Slider, "Contrast").rect();
+    let drag = |h: &mut Harness<'_, App>, from: f32, by: f32, modifiers: egui::Modifiers| {
+        let at = |x: f32| egui::pos2(x, rail.center().y);
+        let button = |x, pressed| egui::Event::PointerButton { pos: at(x), button: egui::PointerButton::Primary, pressed, modifiers };
+        h.event(egui::Event::ModifiersChanged(modifiers));
+        h.event(egui::Event::PointerMoved(at(from)));
+        h.run_steps(1);
+        h.event(button(from, true));
+        h.run_steps(1);
+        for k in 1..=5 {
+            h.event(egui::Event::PointerMoved(at(from + by * k as f32 / 5.0)));
+            h.run_steps(1);
+        }
+        h.event(button(from + by, false));
+        h.run_steps(1);
+        h.event(egui::Event::ModifiersChanged(Default::default()));
+        h.run_steps(20);
+    };
+    let from = rail.left() + 60.0;
+    drag(&mut h, from, 30.0, egui::Modifiers::NONE);
+    let coarse = contrast(&h);
+    assert!(coarse.abs() > 0.05, "{coarse}");
+    // Taken elsewhere on the rail: no jump there.
+    drag(&mut h, from, 30.0, egui::Modifiers::SHIFT);
+    let fine = contrast(&h) - coarse;
+    assert!(fine > 0.02 && fine < 0.2, "{coarse} then {fine} more");
+    drag(&mut h, from, 30.0, egui::Modifiers::NONE);
+    assert!((contrast(&h) - coarse).abs() < 0.03, "{} {coarse}", contrast(&h));
+    // The exposure: 7 stops, past its rail's end, are kept.
+    h.state_mut().set(None, "exposure", Some(toml::Value::Float(7.0)));
+    h.state_mut().changed(None);
+    h.run_steps(4);
+    assert_eq!(h.state().settings.roll["exposure"].as_float(), Some(7.0));
+    h.state_mut().step_setting(None, "exposure", 5.0);
+    assert_eq!(h.state().settings.roll["exposure"].as_float(), Some(7.5));
+    settle(&mut h);
+}
+
+/// Changed only: the settings set, from every group and unfolded, those of
+/// the frame when it is edited; a setting the keys move to is seen again. The
+/// rows do not move from the roll to a frame.
+#[test]
+fn only_the_settings_changed() {
+    let d = synthetic_roll("changed-only", 2);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1400.0));
+    settle(&mut h);
+    h.state_mut().set(None, "white-clip", Some(toml::Value::Float(0.5)));
+    h.state_mut().set(Some(2), "grain", Some(toml::Value::Float(0.3)));
+    h.state_mut().changed(None);
+    h.state_mut().select(1);
+    settle(&mut h);
+    let slider = |h: &Harness<'_, App>, name: &str| h.query_all(By::new().role(Role::Slider).label(name)).map(|n| n.rect()).next();
+    let of_roll = slider(&h, "Contrast").unwrap();
+    assert!(slider(&h, "White clip %").is_none(), "under More");
+    h.get_by_label("Frame 2").click();
+    h.run_steps(3);
+    assert_eq!(slider(&h, "Contrast"), Some(of_roll));
+    assert!(slider(&h, "Grain").is_none(), "folded");
+    let filter = || By::new().role(Role::CheckBox).label("Changed only").include_labels();
+    h.get(filter()).click();
+    h.run_steps(3);
+    assert!(slider(&h, "Grain").is_some() && slider(&h, "Contrast").is_none() && slider(&h, "Exposure").is_none());
+    h.get_by_label("reset Grain").click();
+    h.run_steps(3);
+    h.get_by_label_contains("Nothing of its own");
+    h.get_by_label("Whole roll").click();
+    h.run_steps(3);
+    assert!(slider(&h, "White clip %").is_some() && slider(&h, "Contrast").is_none());
+    // The keys move to one not shown.
+    h.key_press_modifiers(egui::Modifiers::ALT, egui::Key::ArrowRight);
+    h.run_steps(4);
+    assert!(!h.state().panel.changed_only && slider(&h, "Contrast").is_some());
+    // As far as a group folded, which unfolds.
+    while h.state().panel.active != "grain" {
+        h.key_press_modifiers(egui::Modifiers::ALT, egui::Key::ArrowRight);
+        h.run_steps(2);
+    }
+    h.run_steps(4);
+    assert!(slider(&h, "Grain").is_some());
+    settle(&mut h);
+}
+
+/// The foot of the panel tells what the active setting does, or the one the
+/// pointer rests on; passed over, it is not told.
+#[test]
+fn the_foot_of_the_panel_explains() {
+    let d = synthetic_roll("foot", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let explained = |h: &Harness<'_, App>, start: &str| h.query_all(By::new().role(Role::Label).label_contains(start)).count() > 0;
+    assert!(explained(&h, "How light the positive is"));
+    let at = |h: &Harness<'_, App>, name: &str| h.get(By::new().role(Role::Slider).label(name)).rect().center();
+    let clarity = at(&h, "Clarity");
+    h.hover_at(clarity);
+    h.run_steps(1);
+    assert!(explained(&h, "How light the positive is") && !explained(&h, "Local contrast:"));
+    h.run_steps(30);
+    assert!(explained(&h, "Local contrast:") && !explained(&h, "How light the positive is"));
+    // On the way to the foot, over another: still that one.
+    let foot = h.get_by_label("In the guide").rect().center();
+    h.hover_at(at(&h, "Local tone"));
+    h.run_steps(1);
+    h.hover_at(foot);
+    h.run_steps(30);
+    assert!(explained(&h, "Local contrast:"));
+    h.hover_at(egui::pos2(200.0, 400.0));
+    h.run_steps(3);
+    assert!(explained(&h, "How light the positive is"));
+    // Another one active: that one.
+    h.key_press(egui::Key::Num2);
+    h.run_steps(3);
+    assert!(!explained(&h, "How light the positive is"));
+}
+
+/// The side panel dragged narrower and wider, within its bounds, and as
+/// narrow in each tab.
+#[test]
+fn the_panel_is_as_wide_as_one_wants() {
+    let d = synthetic_roll("panel", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let left = |h: &Harness<'_, App>| h.get_by_label("Histogram").rect().left() - 8.0;
+    let drag = |h: &mut Harness<'_, App>, to: f32| {
+        let (from, to) = (egui::pos2(left(h), 600.0), egui::pos2(to, 600.0));
+        h.hover_at(from);
+        h.run_steps(2);
+        h.drag_at(from);
+        h.run_steps(2);
+        h.hover_at(to);
+        h.run_steps(2);
+        h.drop_at(to);
+        h.run_steps(4);
+    };
+    drag(&mut h, 1300.0);
+    for tab in [Tab::Settings, Tab::Information, Tab::Export] {
+        h.state_mut().tab = tab;
+        h.run_steps(4);
+        assert!((1095.0..=1105.0).contains(&left(&h)), "{tab:?}: {}", left(&h));
+    }
+    drag(&mut h, 500.0);
+    assert!((975.0..=985.0).contains(&left(&h)), "{}", left(&h));
 }

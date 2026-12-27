@@ -5,13 +5,12 @@
 //! `keymap.rs`, which the help (F1) also shows: a new key is a row there and
 //! its action here.
 
-use crate::i18n::{t, tr};
+use crate::i18n::tr;
 use crate::keymap::{self, place, Act};
 use super::settings_panel::{label_of, stepped, FINE};
 use crate::work::Which;
 use super::quit::Quit;
 use super::{value_text, App, Screen, Tab, Target};
-use super::views::Tool;
 use eframe::egui;
 use egui::{Key, Modifiers};
 use plenka_roll::settings::Rotate;
@@ -44,14 +43,16 @@ fn row_moved(i: usize, rows: isize, columns: usize, last: usize) -> usize {
     }
 }
 
-/// A column of the help, points.
-const HELP_COLUMN: f32 = 470.0;
-
-/// The space between the help's columns, and around them in the window.
-const HELP_GAP: f32 = 24.0;
-
-/// How long what a key did stays shown.
+/// How long what a key did stays shown: the time to see it, that to read
+/// each of its letters, and no more than this.
 const TOAST: Duration = Duration::from_millis(1200);
+const TOAST_LETTER: Duration = Duration::from_millis(40);
+const TOAST_MOST: Duration = Duration::from_secs(6);
+
+/// How long `text` stays shown.
+pub(super) fn toast_time(text: &str) -> Duration {
+    (TOAST + TOAST_LETTER * text.chars().count() as u32).min(TOAST_MOST)
+}
 
 impl App {
     /// What is in front of the roll takes the keys: a list open, a question
@@ -62,17 +63,27 @@ impl App {
         // The Escape that takes the keyboard from a widget (egui did it
         // already) does nothing else.
         let focused = ctx.egui_wants_keyboard_input();
-        if std::mem::replace(&mut self.had_focus, focused) && !focused && !self.popup_open {
+        // A question has the focus itself: its Escape is an answer.
+        let question = self.asked();
+        if std::mem::replace(&mut self.had_focus, focused) && !focused && !self.popup_open && !question {
             ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
         }
-        let question = !self.delete.is_empty() || self.replace.is_some() || self.leaving.is_some() || matches!(self.quit, Quit::Asked | Quit::Stopping);
-        let window = self.reciping.window.open || self.signing.window.open || self.bordering.open || self.report;
+        let window = self.reciping.window.open || self.signing.window.open || self.bordering.open || self.report || self.new_roll.is_some();
         self.front = self.popup_open || question || window;
+        if question && !self.popup_open {
+            // Enter and Space press its button, the arrows and Tab choose it.
+            let own = [Key::Escape, Key::Tab, Key::Enter, Key::Space, Key::ArrowLeft, Key::ArrowRight];
+            ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { key, pressed: true, .. } if !own.contains(key))));
+            return;
+        }
         if focused {
             return;
         }
-        if !self.popup_open && !question && (window || self.perf.open) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+        if !self.popup_open && (window || self.perf.open) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             // One at a time.
+            if self.new_roll.take().is_some() {
+                return;
+            }
             for open in [&mut self.signing.window.open, &mut self.bordering.open, &mut self.reciping.window.open, &mut self.report, &mut self.perf.open] {
                 if std::mem::take(open) {
                     break;
@@ -80,11 +91,16 @@ impl App {
             }
         }
         if self.front {
-            // Escape is the list's or the question's; Tab goes through the
-            // controls. Over a window alone, the keys with Ctrl still work.
-            let hard = self.popup_open || question;
+            // Escape is the list's; Tab goes through the controls. Over a
+            // window alone, the keys with Ctrl still work.
+            let hard = self.popup_open;
             ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { key, modifiers, pressed: true, .. } if !matches!(key, Key::Escape | Key::Tab) && (hard || !(modifiers.command || *key == Key::F1)))));
         }
+    }
+
+    /// Whether a question is asked: every one goes here.
+    fn asked(&self) -> bool {
+        !self.delete.is_empty() || self.others.is_some() || self.leaving.is_some() || matches!(self.quit, Quit::Asked | Quit::Stopping)
     }
 
     /// What is on the screen, for the keys (`keymap::place`).
@@ -93,7 +109,7 @@ impl App {
             place::SCAN
         } else if !self.view.open {
             place::TABLE
-        } else if self.view.has(Tool::Crop) || self.view.look.scan {
+        } else if self.cropping() {
             if self.view.crop.lines { place::LINES } else { place::CROP }
         } else if self.masking() {
             place::MASKS
@@ -122,6 +138,12 @@ impl App {
         let global = |act| keymap::pressed(ctx, act, at);
         if global(Act::Performance) {
             self.perf.open = !self.perf.open;
+        }
+        for (act, by) in [(Act::InterfaceLarger, 1), (Act::InterfaceSmaller, -1), (Act::InterfaceNormal, 0)] {
+            if global(act) {
+                self.size = super::preferences::sized(self.size, by);
+                self.say(tr!("interface: {} %", self.size));
+            }
         }
         for (act, tab) in [(Act::SettingsTab, Tab::Settings), (Act::InformationTab, Tab::Information), (Act::ExportTab, Tab::Export)] {
             if global(act) {
@@ -183,9 +205,8 @@ impl App {
         if !self.view.open && self.working() && ctx.memory(|m| m.top_modal_layer().is_none()) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.stop_work();
         }
-        if !self.view.open && !self.also.is_empty() && ctx.memory(|m| m.top_modal_layer().is_none()) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
-            self.also.clear();
-            self.reach = None;
+        if !self.view.open && self.selected.is_some() && ctx.memory(|m| m.top_modal_layer().is_none()) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            self.select_fewer();
         }
         self.selection_keys(ctx);
         if self.masking() {
@@ -211,7 +232,7 @@ impl App {
 
     /// A tab of the side panel, shown if hidden: the information with its
     /// first field typed in, the others with the keyboard left to the roll.
-    fn show_tab(&mut self, ctx: &egui::Context, tab: Tab) {
+    pub(super) fn show_tab(&mut self, ctx: &egui::Context, tab: Tab) {
         (self.screen, self.tab, self.hide_panel, self.focus_info) = (Screen::Roll, tab, false, tab == Tab::Information);
         if tab != Tab::Information {
             surrender_focus(ctx);
@@ -236,8 +257,9 @@ impl App {
         if self.pressed(ctx, Act::SelectAll) {
             self.select_all();
         }
-        let last = self.frames.len() - 1;
-        let at = self.reach.or(self.selected).unwrap_or(0).min(last);
+        let shown = self.frames_shown();
+        let last = shown.len().saturating_sub(1);
+        let at = self.reach.or(self.selected).and_then(|i| shown.iter().position(|&j| j == i)).unwrap_or(0);
         let (left, right) = (self.count(ctx, Act::ExtendLeft), self.count(ctx, Act::ExtendRight));
         let (up, down) = (self.count(ctx, Act::ExtendUp), self.count(ctx, Act::ExtendDown));
         let to = if self.pressed(ctx, Act::ExtendFirst) {
@@ -251,7 +273,7 @@ impl App {
         } else {
             None
         };
-        if let Some(to) = to {
+        if let Some(&to) = to.and_then(|k| shown.get(k)) {
             self.extend_to(to);
             self.reveal = true;
         }
@@ -261,11 +283,13 @@ impl App {
     /// Home, End; Enter shows the frame large, then ends the tool in hand,
     /// then goes back; the frames turned, mirrored, reset, deleted.
     fn frame_keys(&mut self, ctx: &egui::Context) {
-        let last = self.frames.len() - 1;
+        // Their places among those shown.
+        let shown = self.frames_shown();
+        let last = shown.len().saturating_sub(1);
         let (left, right) = (self.count(ctx, Act::Previous), self.count(ctx, Act::Next));
         let (up, down) = (self.count(ctx, Act::RowUp), self.count(ctx, Act::RowDown));
         let (home, end) = (self.pressed(ctx, Act::First), self.pressed(ctx, Act::Last));
-        let at = self.selected.filter(|&i| i <= last);
+        let at = self.selected.and_then(|i| shown.iter().position(|&j| j == i));
         let to = if home {
             Some(0)
         } else if end {
@@ -283,7 +307,7 @@ impl App {
         } else {
             None
         };
-        if let Some(j) = to {
+        if let Some(&j) = to.and_then(|k| shown.get(k)) {
             self.select(j);
             self.reveal = true;
         }
@@ -393,7 +417,7 @@ impl App {
         }
         // A tool that works on the frame alone: nothing to choose.
         if self.pressed(ctx, Act::Target) && self.selected.is_some() && !self.on_frame_alone() {
-            self.panel.target = if self.panel.target == Target::Roll { Target::Frame } else { Target::Roll };
+            self.choose_target(if self.panel.target == Target::Roll { Target::Frame } else { Target::Roll });
             self.say(match self.panel.target {
                 Target::Roll => tr!("the whole roll's settings").to_string(),
                 Target::Frame => match &self.selection()[..] {
@@ -430,7 +454,7 @@ impl App {
         self.say(match frame {
             Some(_) if !self.also.is_empty() => tr!("{} {} ({} frames)", label_of(key), v, self.selection().len()),
             Some(i) => tr!("{} {} (frame {})", label_of(key), v, self.frames[i].number),
-            None => format!("{} {v}", label_of(key)),
+            None => tr!("{} {} (whole roll)", label_of(key), v),
         });
     }
 
@@ -493,8 +517,9 @@ impl App {
                 _ => tr!("settings pasted on {} frames", all.len()),
             }),
             Err(e) => {
-                self.fail(format!("paste: {e}"));
-                self.say(tr!("not pasted: {}", e));
+                // Nothing is lost: told, not a banner to dismiss.
+                self.log.push(format!("paste: {e}"));
+                self.say(e);
             }
         }
     }
@@ -507,54 +532,16 @@ impl App {
     /// What a key just did, over the top of the view.
     pub(super) fn show_toast(&mut self, ui: &egui::Ui) {
         let Some((text, at)) = &self.toast else { return };
-        let left = TOAST.saturating_sub(at.elapsed());
+        let left = toast_time(text).saturating_sub(at.elapsed());
         if left.is_zero() {
             self.toast = None;
             return;
         }
-        let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("toast")));
+        // Under a menu open: the Show menu's own switches say something.
+        let order = if self.popup_open { egui::Order::Middle } else { egui::Order::Foreground };
+        let painter = ui.ctx().layer_painter(egui::LayerId::new(order, egui::Id::unique("toast")));
         super::views::tag(&painter, ui.max_rect().center_top() + egui::vec2(0.0, 40.0), egui::Align2::CENTER_TOP, text);
         ui.ctx().request_repaint_after(left);
-    }
-
-    /// The keys and the mouse, in a window (F1, ?).
-    pub(super) fn help_window(&mut self, ctx: &egui::Context) {
-        let mut open = self.help;
-        // Centered, below the top bar: the sections in two columns, a grid
-        // each (its columns aligned across its sections).
-        let window = egui::Window::new(tr!("Keyboard and mouse")).id(egui::Id::unique("help")).open(&mut open).collapsible(false).resizable(false);
-        // Under the top bar, within the window, scrolled when it is not tall enough.
-        let screen = ctx.content_rect().size();
-        let column = HELP_COLUMN.min((screen.x - 5.0 * HELP_GAP) / 2.0);
-        let height = (screen.y - 125.0).max(200.0);
-        window.anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 45.0)).show(ctx, |ui| {
-            // What acts on this screen first, the columns about as long.
-            let sections = keymap::help(self.place());
-            let rows = |s: &[&keymap::Section]| s.iter().map(|s| s.rows.len() + 1).sum::<usize>();
-            let split = (1..sections.len()).min_by_key(|&k| rows(&sections[..k]).abs_diff(rows(&sections[k..]))).unwrap_or(0);
-            egui::ScrollArea::vertical().max_height(height).min_scrolled_height(height).show(ui, |ui| ui.horizontal_top(|ui| {
-                for (k, half) in [&sections[..split], &sections[split..]].into_iter().enumerate() {
-                    if k > 0 {
-                        ui.add_space(HELP_GAP);
-                    }
-                    ui.vertical(|ui| {
-                        ui.set_width(column);
-                        egui::Grid::new(("help", k)).num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
-                            for section in half {
-                                ui.strong(t(section.title));
-                                ui.end_row();
-                                for row in section.rows {
-                                    ui.monospace(row.keys());
-                                    ui.add(egui::Label::new(row.what()).wrap());
-                                    ui.end_row();
-                                }
-                            }
-                        });
-                    });
-                }
-            }));
-        });
-        self.help &= open;
     }
 }
 

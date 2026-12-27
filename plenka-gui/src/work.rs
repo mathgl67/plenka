@@ -63,7 +63,7 @@ pub enum Msg {
     /// The film holder given back, in words (or not).
     Ejected(Result<&'static str, String>),
     /// The holder's preview, and the frames found on it.
-    HolderPreview(Result<HolderPreview, String>),
+    HolderPreview(Result<Box<HolderPreview>, String>),
     /// The scan reached frame `index` of `count` (the one before may still
     /// be being written).
     ScanFrame { index: usize, count: usize },
@@ -949,9 +949,12 @@ pub fn render(job: RenderJob, current: Arc<AtomicU64>, cache: Arc<AnalysisCache>
 /// emptying the export folders `clear` of the roll in `dir`; `measured`:
 /// every frame's measurements, when current (the analysis pass is then
 /// skipped).
-pub fn export(frames: Vec<RollFrame>, measured: Option<Vec<Arc<Measured>>>, a: ConvertArgs, clear: Vec<PathBuf>, dir: PathBuf, to: ToApp) {
+pub fn export(frames: Vec<RollFrame>, measured: Option<Vec<Arc<Measured>>>, a: ConvertArgs, trash: bool, to: ToApp) {
     std::thread::spawn(move || {
-        let result = guarded(|| convert::export_roll(&frames, measured.as_deref(), (&dir, &clear, &crate::app::discard), &a, &to));
+        let result = guarded(|| match trash {
+            true => convert::export_roll(&frames, measured.as_deref(), &crate::app::discard, &a, &to),
+            false => convert::convert_roll_measured(&frames, measured.as_deref(), &a, &to),
+        });
         to.send(Msg::ExportDone(result.map_err(|e| format!("{e:#}"))));
     });
 }
@@ -973,6 +976,10 @@ pub struct HolderPreview {
     pub dpi: f64,
     /// The frames found, mm (left, top, width, height) in the holder.
     pub areas: Vec<AreaMm>,
+    /// How each was found.
+    pub fits: Vec<plenka_filmscan::frames::Fit>,
+    /// The scanner's model.
+    pub scanner: Option<String>,
     /// Whether the scanner drew the holder in, and can give it back.
     pub ejects: bool,
     /// The holder's black level (color film).
@@ -1010,7 +1017,7 @@ pub fn scan_preview(open: Opener, a: ScanFramesArgs, prefix: String, batch: Stri
         let result = guarded(|| {
             let (mut s, model) = open(&a, &to)?;
             let p = scanning::preview(s.as_mut(), &a, &prefix, &batch, &to)?;
-            Ok(HolderPreview { image: linear_image(&p.image), dpi: p.image.resolution as f64, areas: p.areas_mm(), black: p.black, ejects: model.is_some_and(|m| m.contains("OpticFilm 135")) })
+            Ok(Box::new(HolderPreview { image: linear_image(&p.image), dpi: p.image.resolution as f64, areas: p.areas_mm(), black: p.black, ejects: model.as_deref().is_some_and(|m| m.contains("OpticFilm 135")), fits: p.detection.fits, scanner: model }))
         });
         to.send(Msg::HolderPreview(result.map_err(|e| format!("{e:#}"))));
     });
@@ -1305,7 +1312,7 @@ mod tests {
         assert_eq!(sizes, [(6, [4096, 2048]), (2, [2048, 0]), (1, [0, 0])]);
         assert_eq!(big.levels[2][0].1.resolution(), [1250, 750]);
         // The positives, as `plenka convert` writes them.
-        export(frames.clone(), None, a, Vec::new(), PathBuf::new(), to);
+        export(frames.clone(), None, a, false, to);
         loop {
             if let Msg::ExportDone(r) = next(&rx) {
                 r.unwrap();

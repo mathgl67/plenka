@@ -368,6 +368,14 @@ pub fn frame_request(a: &ScanFramesArgs, (l, t, w, h): AreaMm) -> ScanRequest {
     }
 }
 
+/// What the scan of a frame at `area` makes: its width and height, pixels,
+/// and about how many bytes on the disk, its infrared pass with it.
+pub fn frame_makes(a: &ScanFramesArgs, area: AreaMm) -> (f64, f64, u64) {
+    let px = |mm: f64| mm / 25.4 * a.resolution as f64;
+    let ir = a.ice.then(|| ModeArg::Gray.format(a.ir_depth));
+    (px(area.2), px(area.3), room::of_scan(&frame_request(a, area), ir, a.convert_args.compression))
+}
+
 /// The preview of a batch of `scan-frames`: the scan of the holder, the
 /// frames found on it, and the holder's black level.
 pub struct Preview {
@@ -394,7 +402,7 @@ impl Preview {
 pub fn preview(s: &mut dyn Scanner, a: &ScanFramesArgs, prefix: &str, batch: &str, r: &dyn Report) -> Result<Preview> {
     let _awake = awake::keep();
     r.line(format!("Preview at {} dpi...", a.preview_resolution));
-    let image = timed_scan(s, None, |s| Ok(s.scan_image(&preview_request(a), &mut |_, _| !r.cancelled())?.ok_or(Cancelled)?))?;
+    let image = timed_scan(s, None, |s| Ok(s.scan_image(&preview_request(a), &mut throttled(r, Duration::from_millis(500), || {}))?.ok_or(Cancelled)?))?;
     let path = roll_file(prefix, &format!("preview{batch}.tiff"));
     write_tiff(&image, &path)?;
     // Detection is tuned for 100 dpi: a finer preview is reduced for it.

@@ -464,7 +464,7 @@ fn the_area_shows_under_the_brush() {
     h.key_press(egui::Key::O);
     h.run_steps(2);
     assert!(!h.state().view.zones.tinted);
-    h.get(By::new().role(Role::CheckBox).label("See the mask in red (O)")).click();
+    h.get(By::new().role(Role::CheckBox).label("Always show the mask in red (O)")).click();
     h.run_steps(2);
     assert!(h.state().view.zones.tinted);
     h.key_press(egui::Key::Escape);

@@ -11,7 +11,13 @@ en cours de saisie, revient aux réglages.
 ![L'onglet Informations](images/information.webp)
 *Les informations du rouleau, puis celles de la vue : ses champs montrent la valeur du rouleau en grisé.*
 
-Vos rouleaux précédents aident à remplir : sous **Appareil**, **Objectifs**,
+Les champs du rouleau sont en groupes : **Prise de vue**, **Film**,
+**Développement**, **Notes**. Les deux derniers sont d'abord repliés ; replié, un
+groupe montre encore en une ligne ce qu'il contient.
+
+**Comme le dernier rouleau** remplit l'appareil et le film, s'ils sont vides,
+d'après le rouleau ouvert avant celui-ci. Vos rouleaux précédents aident pour le
+reste : sous **Appareil**, **Objectifs**,
 **Film**, **Filtres**, **Format**, **Auteur**, **Révélateur**, **Dilution** et
 **Labo**, une liste montre ce qu'ils avaient, le dernier rouleau en premier.
 Cliquez une ligne, ou prenez-la avec <kbd>↓</kbd> puis <kbd>Entrée</kbd> ; tapez
@@ -25,5 +31,5 @@ est écrit pour chacune ; un champ qui diffère entre elles est vide
 (« valeurs différentes ») et reste tel quel tant que vous n'y tapez rien. Les listes (objectifs, filtres) sont séparées par des
 virgules. Le fichier garde ses commentaires et sa mise en page : il peut
 aussi être édité à la main, ses champs sont dans
-[roll.toml](roll-information.md). **Libellés de la planche** est la
-langue imprimée sur la planche contact, pas celle de l'interface.
+[roll.toml](roll-information.md). La langue imprimée sur la planche
+contact se choisit [dans l'onglet Export](contact-sheet.md#dans-linterface).

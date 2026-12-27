@@ -2,16 +2,15 @@
 
 ## In the interface
 
-Click **Export the roll**, or press <kbd>Ctrl</kbd>+<kbd>E</kbd> twice (the
-first shows the **Export** tab). The
-files go into the roll's folder: `tiff/` by default. To choose what is
-written, open the **Export** tab and tick one or several recipes.
+Click **Export…** in the top bar, or press <kbd>Ctrl</kbd>+<kbd>E</kbd>: the
+**Export** tab opens. Tick one or several recipes, then click the button at the
+bottom of the tab, or press <kbd>Ctrl</kbd>+<kbd>E</kbd> again. The files go into
+the roll's folder: `tiff/` by default.
 
 ![The Export tab](images/export.webp)
 *The Export tab, a contact sheet asked.*
 
-If the folders already hold an earlier export, plenka asks before emptying
-them: see [The Export tab](export.md). To export a few frames, select them
+An earlier export's files are replaced, the other files of the folders kept: see [The Export tab](export.md). To export a few frames, select them
 and choose **Selection** in the tab: see
 [Some frames only](export.md#some-frames-only).
 
@@ -27,11 +26,11 @@ plenka convert 2026-014/ -o elsewhere/ --format jpeg --resize 2048
 
 The recipes are yours, not the roll's: every roll can use them. plenka
 comes with three, `tiff` (16 bits, full size, exported by default), `jpeg`
-and `dng`. **Recipes…** opens a window where they are set: the list on the
+and `dng`. **Edit…**, under them in the **Export** tab, opens a window where they are set: the list on the
 left says what each one writes (**Add** under it, the icons on a recipe
-duplicate or remove it), its fields are beside it, with an example of the
-file it writes at the bottom; on the right, the selected frame as the recipe
-writes it, its signature and its border.
+duplicate or remove it) and which export **this roll**; in the middle, the
+selected frame as the recipe writes it, its signature and its border; on the
+right its fields, with an example of the file it writes at the bottom.
 
 ![The export recipes](images/recipes.webp)
 *The recipes' window.*

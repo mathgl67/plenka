@@ -18,7 +18,7 @@ repairs the defects. It cannot be added later without scanning again.
 
 If something is left, or if detail is taken for dust:
 
-| | Interface (**Advanced**) | Option |
+| | Interface (**Cleaning**) | Option |
 |---|---|---|
 | a wider defect | raise **Infrared mm** | `--ice-width` |
 | fainter defects | lower **Infrared threshold** | `--ice-threshold` |

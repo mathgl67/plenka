@@ -74,7 +74,7 @@ fn a_frame_deleted() {
     h.get_by_label_contains("Delete frame").click();
     h.run_steps(4);
     h.get_by_label_contains("Delete frame 2?");
-    h.get_by_label("Move to trash").click();
+    h.get_by_label("Move frame 2 to the trash").click();
     h.run_steps(2);
     let a = h.state();
     assert_eq!(a.frames.iter().map(|f| f.number).collect::<Vec<_>>(), [1, 3]);
@@ -167,7 +167,7 @@ fn several_frames_selected() {
         h.get_by_label(item).click();
         h.run_steps(2);
     };
-    select(&mut h, "Frames set apart");
+    select(&mut h, "Frames with their own settings");
     assert_eq!(now(&h), (Some(2), vec![2]));
     // What sets it apart, in words; a rotation alone does not.
     h.state_mut().set(Some(3), "rotate", Some(toml::Value::String("90".into())));
@@ -236,7 +236,7 @@ fn several_frames_edited_and_deleted() {
     settle(&mut h);
     h.state_mut().select(1);
     h.state_mut().click(3, crate::app::selection::Click::Toggle);
-    h.state_mut().panel.target = Target::Frame;
+    h.state_mut().choose_target(Target::Frame);
     h.state_mut().panel.active = "contrast";
     h.state_mut().save();
     let shown = |h: &Harness<'_, App>| h.state().frames.iter().map(|f| f.shown).collect::<Vec<_>>();
@@ -257,9 +257,9 @@ fn several_frames_edited_and_deleted() {
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     h.run_steps(2);
     assert_eq!((own(&h, 2, "contrast"), own(&h, 4, "contrast")), (None, None));
-    // A tick in the panel; the active setting back, though the active frame
+    // A value moved in the panel; the active setting back, though the active frame
     // has none.
-    h.get_by_role_and_label(Role::CheckBox, "Exposure").click();
+    h.get_by_role_and_label(Role::Slider, "Exposure").set_value_accesskit(1.5);
     h.run_steps(2);
     assert!(own(&h, 2, "exposure").is_some() && own(&h, 4, "exposure") == own(&h, 2, "exposure"));
     h.state_mut().set(Some(2), "exposure", None);
@@ -292,7 +292,7 @@ fn several_frames_edited_and_deleted() {
     h.key_press(Key::Delete);
     h.run_steps(4);
     h.get_by_label("Delete 3 frames (1, 2, 4)?");
-    h.get_by_label("Move to trash").click();
+    h.get_by_label("Move 3 frames to the trash").click();
     h.run_steps(2);
     let a = h.state();
     assert_eq!(a.frames.iter().map(|f| f.number).collect::<Vec<_>>(), [2, 3, 5]);
@@ -335,6 +335,10 @@ fn the_selection_s_bar_and_menu() {
     assert_eq!((own(&h, 1, "mirror"), toast(&h).as_str()), (Some("false".into()), "2 frames not mirrored"));
     button(&mut h, "Reset settings");
     assert!(h.state().settings.frames.is_empty());
+    // Several: theirs already.
+    h.key_press(Key::V);
+    h.run_steps(2);
+    assert_eq!(toast(&h), "the whole roll's settings");
     h.key_press(Key::V);
     h.run_steps(2);
     assert_eq!(toast(&h), "the 2 selected frames' own settings");
@@ -408,7 +412,7 @@ fn every_way_to_set_the_selected_frames() {
     h.state_mut().changed(None);
     h.state_mut().select(0);
     h.state_mut().extend_to(1);
-    h.state_mut().panel.target = Target::Frame;
+    h.state_mut().choose_target(Target::Frame);
     settle(&mut h);
     // The active frame's angle goes with its section, frame 2's stays.
     h.get_by_label("reset Geometry").click();
@@ -429,7 +433,7 @@ fn every_way_to_set_the_selected_frames() {
     // The ring and the pipette, in the frame view.
     h.state_mut().open_view();
     settle(&mut h);
-    h.get_by_label("Ring").click();
+    h.get_by_label("Variants").click();
     ring_rendered(&mut h);
     h.state_mut().view.ring.mode = ring::Mode::Tone;
     ring_rendered(&mut h);
@@ -439,7 +443,7 @@ fn every_way_to_set_the_selected_frames() {
     assert_eq!((own(&h, 2, "exposure"), own(&h, 2, "contrast")), (own(&h, 1, "exposure"), own(&h, 1, "contrast")));
     assert!(h.state().toast.as_ref().unwrap().0.starts_with("frames 1, 2: "));
     ring_rendered(&mut h);
-    h.get_by_label("Ring").click();
+    h.get_by_label("Variants").click();
     settle(&mut h);
     let pick = views::Pick { aim: crate::app::views::Aim::Black, frame: Some(1) };
     h.state_mut().pick_at(0, work::Orient::default(), (0.5, 0.5), pick);
@@ -487,4 +491,116 @@ fn only_what_changed_is_done_again() {
     let mut which = Some(work::Which::from(Some(1)));
     work::Which::All.added_to(&mut which);
     assert_eq!(which, Some(work::Which::All));
+}
+
+/// Escape leaves one frame selected, then none; so does a click beside the
+/// frames, unless a key is held.
+#[test]
+fn the_selection_emptied() {
+    let d = synthetic_roll("no-selection", 3);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.state_mut().extend_to(2);
+    h.run_steps(2);
+    for left in [vec![0], vec![], vec![]] {
+        h.key_press(egui::Key::Escape);
+        h.run_steps(2);
+        assert_eq!(h.state().selection(), left);
+    }
+    h.state_mut().select(1);
+    h.run_steps(2);
+    let beside = egui::pos2(500.0, 880.0);
+    let click = |h: &mut Harness<'_, App>, modifiers| {
+        h.event(egui::Event::PointerMoved(beside));
+        h.run_steps(1);
+        for pressed in [true, false] {
+            h.event_modifiers(egui::Event::PointerButton { pos: beside, button: egui::PointerButton::Primary, pressed, modifiers }, modifiers);
+        }
+        h.run_steps(2);
+    };
+    click(&mut h, egui::Modifiers::SHIFT);
+    assert_eq!(h.state().selection(), [1]);
+    click(&mut h, egui::Modifiers::NONE);
+    assert_eq!(h.state().selection(), [0usize; 0]);
+    // A frame clicked is selected still.
+    h.get_by_label("r-02.tiff").click();
+    h.run_steps(2);
+    assert_eq!(h.state().selection(), [1]);
+}
+
+/// Several frames selected take the settings; one alone leaves them to the
+/// roll. V is kept for what it was pressed on, each place apart.
+#[test]
+fn the_settings_go_to_the_frames_selected() {
+    use egui::{Key, Modifiers};
+    let d = synthetic_roll("target", 4);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let press = |h: &mut Harness<'_, App>, m, key| {
+        // On the light table, Escape stops the work under way first.
+        if key == Key::Escape {
+            settle(h);
+        }
+        h.key_press_modifiers(m, key);
+        h.run_steps(3);
+    };
+    let target = |h: &Harness<'_, App>| h.state().panel.target;
+    let said = |h: &Harness<'_, App>| h.state().toast.as_ref().map(|t| t.0.clone()).unwrap_or_default();
+    h.state_mut().panel.active = "contrast";
+    h.get_by_label("r-01.tiff").click();
+    h.run_steps(3);
+    assert_eq!(target(&h), Target::Roll);
+    press(&mut h, Modifiers::NONE, Key::PageUp);
+    assert!(said(&h).ends_with("(whole roll)") && h.state().settings.frames.is_empty(), "{}", said(&h));
+    let roll = h.state().settings.roll.clone();
+    // Three frames: theirs, the roll left alone.
+    h.get_by_label("r-03.tiff").click_modifiers(Modifiers::SHIFT);
+    h.run_steps(3);
+    assert_eq!(target(&h), Target::Frame);
+    press(&mut h, Modifiers::NONE, Key::PageUp);
+    assert!(said(&h).ends_with("(3 frames)"), "{}", said(&h));
+    assert_eq!((&h.state().settings.roll, h.state().settings.frames.keys().copied().collect::<Vec<_>>()), (&roll, vec![1, 2, 3]));
+    // V, kept while they are several, in the frame view too.
+    press(&mut h, Modifiers::NONE, Key::V);
+    press(&mut h, Modifiers::SHIFT, Key::ArrowRight);
+    assert_eq!((target(&h), h.state().selection().len() > 1), (Target::Roll, true));
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!((target(&h), h.state().view.open), (Target::Roll, true));
+    press(&mut h, Modifiers::NONE, Key::V);
+    // Said by the bar when no panel does.
+    press(&mut h, Modifiers::NONE, Key::F7);
+    h.get_by_label_contains("editing 4 frames");
+    press(&mut h, Modifiers::NONE, Key::F7);
+    press(&mut h, Modifiers::NONE, Key::V);
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    // One, then several again: theirs again.
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert_eq!((target(&h), h.state().selection().len()), (Target::Roll, 1));
+    press(&mut h, Modifiers::COMMAND, Key::A);
+    assert_eq!(target(&h), Target::Frame);
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    // The frame view: the frame's, then the roll's by V, still so after the
+    // light table and after a tool, which is the frame's.
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(target(&h), Target::Frame);
+    press(&mut h, Modifiers::NONE, Key::V);
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(target(&h), Target::Roll);
+    press(&mut h, Modifiers::NONE, Key::M);
+    assert_eq!(target(&h), Target::Frame);
+    press(&mut h, Modifiers::NONE, Key::M);
+    assert_eq!((target(&h), h.state().masking()), (Target::Roll, false));
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    // The light table's own choice; none selected, the roll.
+    press(&mut h, Modifiers::NONE, Key::V);
+    press(&mut h, Modifiers::NONE, Key::ArrowRight);
+    assert_eq!(target(&h), Target::Frame);
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert_eq!((target(&h), h.state().selected), (Target::Roll, None));
+    h.get_by_label("r-02.tiff").click();
+    h.run_steps(3);
+    assert_eq!(target(&h), Target::Frame);
+    settle(&mut h);
 }

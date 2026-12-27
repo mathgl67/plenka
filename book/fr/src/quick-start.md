@@ -12,8 +12,12 @@ Scan).
 ## 2. Choisir le dossier du rouleau
 
 Lancez `plenka-gui` : sans dossier, il s'ouvre sur l'écran **Numériser**.
-**Ouvrir ou créer un rouleau…**, au milieu, choisit ou crée le dossier du rouleau, `2026-014` par exemple. Un rouleau est un dossier :
-ses scans, ses réglages et ses positifs y vont tous.
+Cliquez sur **Nouveau rouleau…**, au milieu, et donnez au rouleau un nom,
+`2026-014` par exemple, et le dossier où le mettre, gardé pour le suivant. Un
+rouleau est un dossier : ses scans, ses réglages et ses positifs y vont tous.
+
+Des scans déjà faits ? **Ouvrir un dossier de scans…**, ou déposez le dossier
+sur la fenêtre.
 
 ## 3. Faire l'aperçu
 
@@ -55,9 +59,9 @@ et les scans ne sont jamais modifiés.
 
 ## 6. Exporter
 
-Cliquez sur **Exporter le film**. Les fichiers vont dans
-`2026-014/tiff/` : des TIFF 16 bits en pleine taille. Pour des JPEG, cochez
-d'abord `jpeg` dans l'onglet **Export**.
+Cliquez sur **Exporter…**, puis sur le bouton en bas de l'onglet. Les fichiers vont dans
+`2026-014/tiff/` : des TIFF 16 bits en pleine taille. Pour des JPEG, cochez-y
+d'abord `jpeg`.
 
 ## Et ensuite
 

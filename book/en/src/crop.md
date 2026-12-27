@@ -31,7 +31,7 @@ repeating: `--rotate 180,180,90`.
 
 ## Crop to a ratio
 
-**Crop picture** (<kbd>C</kbd>) crops on the positive: the whole
+**Crop** (<kbd>C</kbd>, or **Crop frame N…** in the **Geometry** settings) crops on the positive: the whole
 frame is rendered, turned as it will be, with the picture's outline over it
 and a guide drawn inside (the thirds, unless another is chosen). Drag its
 edges, or the whole of it; <kbd>Enter</kbd>, <kbd>Escape</kbd>, <kbd>C</kbd> or **Done** ends it.
@@ -39,8 +39,7 @@ edges, or the whole of it; <kbd>Enter</kbd>, <kbd>Escape</kbd>, <kbd>C</kbd> or 
 ![Cropping on the positive](images/crop.webp)
 *A square (6x6) cut from a 3:2 frame.*
 
-The side panel, in place of the settings (over them in the Negative view),
-holds the picture to proportions:
+The side panel, in place of the settings, holds the picture to proportions:
 
 - **Ratio**: a film format (135, half, XPan, 645, 6x6, 6x7, 6x9, 4x5…), a
   common ratio (3:2, 4:3, 5:4, 1:1, 16:9, 2:1), **Custom…** for any W:H
@@ -49,11 +48,10 @@ holds the picture to proportions:
 - The ratio is long side to short and follows the picture: the same 3:2
   for a landscape and a portrait frame. The picture, found or drawn, is cut
   to it about its center; dragged, its other side follows.
-- **Ratio for** **the whole roll** or **this frame**: the ratio chosen is
-  that of every frame without its own, or of this frame alone. The outline and the angle are always this
-  frame's. A frame of a 3:2 roll may
-  be 6x6, or **free**: any proportions drawn by hand.
-- **Turn**: the picture the other way, portrait for landscape (a vertical
+- The ratio chosen is this frame's, as its outline and its angle: a frame of a
+  3:2 roll may be 6x6, or **free**: any proportions drawn by hand. **Use this
+  ratio for the roll** gives it to every frame without its own.
+- **Turn the outline**: the other way, portrait for landscape (a vertical
   picture cut from a horizontal frame).
 
 Under the outline, its size in mm and its proportions (`1.50:1 ~3:2`, the
@@ -70,12 +68,11 @@ At the command line: `--ratio 6x6`, `--ratio 3:2`.
 ## Level a horizon
 
 A horizon that leans, a wall that tilts: the picture can be turned by a few
-degrees (up to 45° either way; the frame's menu turns it by quarters). In
-the Negative view and while cropping on the positive:
+degrees (up to 45° either way; the frame's menu turns it by quarters). With the crop tool:
 
 - drag outside the outline: the picture turns around it at once, a fine
   grid over it while you drag; with <kbd>Shift</kbd>, by half degrees;
-- **Level**, then draw a line along what should be level (a horizon) or
+- **Draw a level line**, then draw a line along what should be level (a horizon) or
   upright (a wall); or <kbd>Ctrl</kbd>+drag, without taking the tool. The
   picture is turned to make the line level or upright, whichever it is
   nearer;
@@ -97,12 +94,12 @@ front gets smaller to one end. In the **Perspective** section of the crop's
 panel (<kbd>C</kbd>), these lines are made parallel again, as if the camera
 had been held straight:
 
-- **Auto** goes by the straight lines of the picture, upright and level;
+- **Straighten by itself** goes by the straight lines of the picture, upright and level;
   with a horizon alone, it levels the picture.
-- **Verticals** puts the upright lines right, those alone, however strong
-  the correction. Take it for a front seen from the side: Auto does not know
+- **Verticals only** puts the upright lines right, those alone, however strong
+  the correction. Take it for a front seen from the side: the first one does not know
   which way is up, and may straighten its level lines.
-- **Lines** (<kbd>P</kbd>): draw up to four lines along what should be
+- **Draw lines** (<kbd>P</kbd>): up to four lines along what should be
   upright or level, the edges of a wall or a window. One alone is made
   straight; two of a kind are made parallel; two of each also tell the
   lens's focal length. Drag an end to correct a line; click a line, then
@@ -119,13 +116,13 @@ The more a picture is corrected, the more is cut from its corners. The
 outline moves as well as shrinks to keep the most of it; one you set by hand
 stays about its center.
 
-When Auto does nothing, the panel says why: too few straight lines, lines
+When **Straighten by itself** does nothing, the panel says why: too few straight lines, lines
 that lean different ways (trees, people), or a correction over 15°, which
-would cut too much to be made without being asked: try **Verticals**, or
-**Lines**.
+would cut too much to be made without being asked: try
+**Verticals only**, or **Draw lines**.
 
 All of it is this frame's own, and **Reset perspective** takes it back with
-its lines, and the angle they (or Auto) gave. It applies to DNG files too, as the crop
+its lines, and the angle they (or **Straighten by itself**) gave. It applies to DNG files too, as the crop
 does.
 
 For a whole roll, `perspective = "auto"` in `plenka.toml`, or
@@ -139,11 +136,11 @@ is off by default: look at the pictures after it. The options are in
 with the picture's place outlined and the rest darkened: how the automatic
 crop fell. **Positive** goes back.
 
-Drag the outline's edges, or the whole outline, to set the frame's picture
-by hand. It is saved as the frame's `picture` setting and replaces the
-automatic crop; **Reset crop** (in the side panel) goes back to the automatic one. Drag outside the outline to turn
-the picture ([above](#level-a-horizon)); <kbd>Space</kbd>+drag, or the
-right button, moves the view.
+This view only shows. To set the picture by hand, take up **Crop**
+(<kbd>C</kbd>): it goes back to the positive, with the
+[outline to drag](#crop-to-a-ratio). What you draw is saved as the frame's
+`picture` setting and replaces the automatic crop; **Reset crop** (in the side
+panel) goes back to the automatic one.
 
 ![The negative view](images/negative.webp)
 *The negative view: the outline is the picture the crop keeps.*

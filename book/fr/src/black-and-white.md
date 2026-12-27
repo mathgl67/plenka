@@ -22,12 +22,12 @@ d'ordinaire :
   est plutôt doux, pour garder tous les tons ;
 - **Clarté**, pour la matière ;
 - **Grain**, pour [l'adoucir](sharpness.md#le-grain) ;
-- **Gamma du film** (**Avancé**), si le développement a été poussé ou
+- **Gamma du film** (groupe **Film**), si le développement a été poussé ou
   retenu : une valeur plus haute pour un développement contrasté, afin que
   le positif soit plus doux.
 
 Pour choisir l'exposition et le contraste à l'œil, ouvrez une vue et appuyez
-sur <kbd>G</kbd> : [l'anneau](tone.md#à-lœil--lanneau) la montre parmi huit
+sur <kbd>G</kbd> : [les variantes](tone.md#à-lœil--lanneau) la montrent parmi huit
 variantes.
 
 ```sh

@@ -4,11 +4,11 @@
 
 ### Perspective
 
-- Leaning walls put upright, in the crop tool (C): **Auto** by the picture's
-  straight lines, **Verticals** for the upright ones alone, **Lines** (P) to
-  draw along what should be straight, sliders for both tilts and a stretch.
-  Auto leaves a picture alone, and says why, when its lines are too few or do
-  not agree.
+- Leaning walls put upright, in the crop tool (C): **Straighten by itself**,
+  by the picture's straight lines, **Verticals only**, **Draw lines** (P) along
+  what should be straight, sliders for both tilts and a stretch. The first
+  leaves a picture alone, and says why, when its lines are too few or do not
+  agree.
 - `--perspective` (`V,H[,F]` or `auto`) and `--stretch` at the command line
   and in `plenka.toml`; off by default. On DNG too.
 
@@ -78,15 +78,78 @@
 - A mask can keep to the light or the dark tones (**Tones** in its settings,
   `tones=FROM,TO` in `--zone`): a gradient darkens the sky and leaves the tree in
   front of it alone.
-- The crop says whose it is: the outline and the angle are this frame's, the
-  ratio for the whole roll or for this frame. The crop, the masks and the
-  retouching have a **Done** button.
+- Cropping is the crop tool's alone, on the positive (C, or **Crop frame N…** in
+  Geometry): the Negative view only shows where the crop fell. The outline, the
+  angle and now the ratio are this frame's; **Use this ratio for the roll** gives
+  the ratio to the others. The crop, the masks and the retouching have a
+  **Done** button.
+- The light table's bar has a button to reject frames, and **All**, **Kept**,
+  **Rejected** once one is: with the rejected ones hidden, a frame rejected gives
+  way to the next.
+- The frame view's bar is shorter: the filmstrip, the clipping and the dust are
+  in one **Show** menu, their keys as before. Whose settings are edited is said
+  there only when the side panel is hidden.
+- Clearer words: **Ring** is now **Variants**, **Set as before** is **Compare from
+  here**, a frame **set apart** has its **own settings**, "soft?" is "maybe soft";
+  a line says what Shoulder, Keep hue and Adapt frames do.
+- A first start offers **New roll…** (a name, and the folder to put it in,
+  remembered) and **Open a folder of scans…**; a folder dropped on the window
+  opens. The recent rolls show their frames, film and date.
+- The Scan screen tells the frames' size, in pixels and on the disk, and how long
+  the batch takes once this scanner was timed; what the preview is doing; which
+  frames found are to be looked at before the scan. A preview made for another
+  film or format is dimmed.
+- The Information tab's fields are in groups, and **As the last roll** fills in the
+  camera and the film. The contact sheet's language is in the Export tab.
+- Masks: the brush that refines a circle or a gradient comes after its settings;
+  **Clear all** says what it removed, there and in the retouching.
 - The control that has the keyboard (Tab) is ringed, and the shortcuts still
   work meanwhile, but Enter, Space and the arrows, which are its own.
-- The top bar's button is **Export the roll**, which it always did.
+- The settings' panel: longer sliders, at the same place for the roll and a frame;
+  a dot before the name of a setting changed, which puts it back, in place of the
+  ticks, the arrows and **auto** (an **A** says it is automatic). **Advanced** is
+  gone: its settings are in their groups, under **More…**, with a new group,
+  **Film**. **Changed only** hides the others. <kbd>Shift</kbd> while dragging a
+  slider moves it five times slower.
+- An export replaces only the files it writes (the former ones go to the trash);
+  it no longer empties the recipes' folders. The other files there are counted in
+  the Export tab, which can send them to the trash after listing them.
+- One button exports, at the bottom of the Export tab, and says the frames and the
+  recipes; the top bar's **Export…** shows the tab.
+- After an export: how many files, in how long, and a button to open each folder.
+  An export or a scan over while another window is in front marks plenka's.
+- The Export tab shows what each recipe writes, and inserts the fields of a name.
+- Several frames selected on the light table take the settings changed, as they
+  took the turns and the resets: the whole roll took them, unless **V** was
+  pressed. One frame selected still leaves them to the whole roll.
+- The choice between the whole roll and the frame (V) is kept, for the light
+  table and for the frame view apart, and the messages say whose setting
+  changed.
+- Undo and redo are two arrows in the top bar, no longer in the **History**
+  menu, and say what they changed and whose it is.
+- A question has the keyboard on the answer that loses nothing (Enter gives it),
+  and what removes something apart, in red.
+- A click beside the frames of the light table, or Escape again, selects none.
+- The gray around a selected frame no longer gets lighter, which made its
+  picture look darker than the others.
+- Messages stay as long as they take to read; a text pasted that is no settings
+  is told by one, not by an error to dismiss.
 - The errors often met, and the History's versions, are in French too.
-- On black and white, the ring (G) is in tone: exposure and contrast. Its
+- On black and white, the variants (G) are in tone: exposure and contrast. Its
   color variants, which changed nothing there, are no longer offered.
+- A gear in the top bar holds the preferences: theme, language, graphics card,
+  statistics, and the **size of the interface**, 90 to 150 % (Ctrl +, -, 0). The
+  **?** menu keeps the help, with a link to the guide; the sun and the moon are
+  gone.
+- F1 shows the keys of the screen or of the tool in hand, the others folded, and
+  finds one by a key or a word.
+- The foot of the settings' panel says what the active setting does, or the one
+  under the pointer, with a link to its page of the guide.
+- The side panel can be dragged from 300 to 420 points; the filmstrip is lower in
+  a window that is not tall. The size of the light table's frames and the tab are
+  kept between runs.
+- The recipes' window is laid out as the signatures' and the borders', and says
+  which recipes export this roll.
 - The online guide has the version published, the earlier ones from 0.4.0 on and
   the one to come: chosen at the top of each page.
 - The downloads contain the licenses of what plenka is built with
@@ -105,6 +168,7 @@
   on the Scan screen. It is shown wherever you are.
 - Changes that cannot be saved (disk full, folder read-only) were lost without a
   word when another roll was opened or the window closed: asked first.
+- The keys still acted on the roll behind the question of changes not saved.
 - The interface closed by itself when a frame of the holder was deleted during
   its drag, or at a click just left of the curve's graph.
 - A turn of the crop, given up by going to another frame or by leaving the

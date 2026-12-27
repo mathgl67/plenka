@@ -4,7 +4,7 @@
 
 The **Performance** window, in the **?** menu (or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>),
 shows how long the work takes: the jobs under way (a frame measured, a
-preview, the frame view's render, the ring-around, a frame exported), the
+preview, the frame view's render, the variants, a frame exported), the
 latest jobs as bars cut in their stages (the scan read, the infrared
 cleaning, the deskew, the local tone, the grain…; hover a stage for its
 time; each kind of work under way has its own **Stop**), and each stage's median time, slowest tenth and time per million
@@ -43,7 +43,7 @@ often runs none of them, while on a four-core laptop it takes the grain.
 The export always runs on the processor, so the files written stay the
 same on any machine.
 
-**Graphics acceleration** in the **?** menu: **Auto** uses the card if
+**Graphics acceleration** in the gear's menu: **Auto** uses the card if
 there is a usable one, **Off** leaves all the work to the processor. The
 choice is kept between runs. The line under it says where the work runs:
 the card's name and the filters it runs, or why the processor does it. A software card (such as

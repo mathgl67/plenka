@@ -16,6 +16,7 @@ mod i18n;
 mod icons;
 mod keymap;
 mod look;
+mod question;
 mod rects;
 mod scan;
 mod widgets;
@@ -41,7 +42,7 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_inner_size([1400.0, 900.0])
-            .with_min_inner_size([960.0, 600.0])
+            .with_min_inner_size(app::preferences::SMALLEST)
             .with_title("plenka")
             .with_app_id("plenka")
             .with_icon(icon()),

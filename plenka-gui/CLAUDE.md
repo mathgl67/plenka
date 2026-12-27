@@ -12,9 +12,8 @@ repository's `CLAUDE.md`.
   view's thread: the frame loaded once, rendered at the zoom's size or
   full size, the latest request replacing one waiting and stopping the
   one under way: `Superseded`, checked between the steps of
-  `convert::render` and `load_proxy`), `export` (`convert::export_roll`: checks, sends to the trash the recipes'
-  folders that hold files, once asked (`App::replace_window`,
-  `convert::export_folders`), then converts).
+  `convert::render` and `load_proxy`), `export` (`convert::export_roll`: checks, converts, each frame's
+  files replaced sent to the trash; a selection's are written over).
   `measure_workers` measures fewer frames at once for large scans;
   `main` leaves a core out of rayon's pool for the interface. With
   `PLENKA_TRACE` set, the time of each render goes to stderr. Its test
@@ -24,7 +23,7 @@ repository's `CLAUDE.md`.
   feature `gpu`): its own device (not egui's), opened and warmed off the
   interface thread when first allowed (never under `cfg(test)`);
   `accel()` for `Stale` and `Superseded`; **Graphics acceleration**
-  Auto/Off in the "?" menu (`Remembered::gpu_off`, `App::gpu_choice`),
+  Auto/Off in the gear's menu (`Remembered::gpu_off`, `App::gpu_choice`),
   `PLENKA_GPU=0`; `state()` shown there and in the Performance window.
 - **`app/`:** `mod.rs` (the `App`, `open`, the top bar; its state in
   parts: `saving`, `work`, `panel`, `reciping`), `messages.rs`
@@ -40,9 +39,15 @@ repository's `CLAUDE.md`.
   one kind, `stop_kind`), `saving.rs` (`Saving`; automatic, `autosave` a second
   after the last change with the pointer released, also on `open` and
   eframe's `save` at exit),
+  `help.rs` (the "?" menu; the F1 window: `keymap::help`'s first section, the
+  others folded (`Keys`), filtered by `matching`; `open_guide`, a page of the
+  guide in the browser, `dev/` for a build of `main`), `preferences.rs` (the
+  gear's menu; `SIZES`, the interface's, applied by `follow_size` with the
+  smallest window; egui's own zoom keys are off),
   `perf.rs` (the Performance window, Ctrl+Shift+P or the "?" menu: jobs
   under way, the latest as bars of their stages, a table by stage; Keep
-  statistics, remembered), `history.rs` (undo/redo of the saved texts, Ctrl+Z; the History menu:
+  statistics, remembered), `history.rs` (undo/redo of the saved texts, Ctrl+Z, `undo_buttons`; `changes`
+  says what they changed and whose; the History menu:
   snapshots, restore through `apply`, which measures again only if a
   `REMEASURE` key changed), `keys.rs` (what the keys do,
   `App::shortcuts`; which key does what, where (`App::place`) is the table of
@@ -52,6 +57,7 @@ repository's `CLAUDE.md`.
   digits by its place, for AZERTY; a new key is a row there and its action
   here; `step_setting` moves the active setting; Ctrl+C/V are
   `Event::Copy`/`Event::Paste` text;
+  `App::asked`: a question is open, every one listed there;
   `keys_in_front`, before all: a list, a question or a window (recipes,
   signatures, the report) in front takes the keys (`App::front`), Escape
   closes the window; a new window or question goes there),
@@ -69,7 +75,9 @@ repository's `CLAUDE.md`.
   with it: `selection()`; clicks as `Click`, the bar over the light table;
   `spread` gives the others what changed in the active frame's own
   settings, but `picture` and `angle`; a new action on a frame takes
-  `selection()`; `reject_frames`, X: the frame's `reject`, no render), `delete.rs` (frames deleted after a `Modal`: `files::frame_files` sent
+  `selection()`; `reject_frames`, X: the frame's `reject`, no render;
+  `Showing`: all, the kept or the rejected ones: what goes through the frames takes
+  `frames_shown`, `follow_showing` keeps the selection among them), `delete.rs` (frames deleted after a `Modal`: `files::frame_files` sent
   to the system's trash by the `trash` crate, plain removal under
   `cfg(test)`; its `[frames.N]` dropped from both files
   (`RollFile::remove_frame`), a snapshot first; refused while
@@ -77,13 +85,21 @@ repository's `CLAUDE.md`.
   by their index, is dropped);
   `settings_panel.rs` (its `points.rs` and `curves.rs`: the rows of the black
   and white points and of the curve; the roll's or the selected frame's settings,
-  `Target`, which follows the view: `open_view` sets the frame,
-  `close_view` the roll, V switches; `target_header`, the switch, amber
+  `Target`: `follow_target`, each frame, sets it when what is selected and shown
+  changes (`On`: one frame on the light table, the roll; in the view, that frame;
+  several, them; a tool, its frame), `choose_target` (V) is kept for each, never
+  set `panel.target` elsewhere (but the pipette, for its own time); `target_header`, the switch, amber
   with the panel while a frame is edited; `roll_line`, `frame_line` under it;
   `set_apart`: what makes a frame differ (a turn alone does not), `apart_text`
-  in words, the tiles' `Icon::Sliders`; groups in folding
-  `section`s (Advanced too) with a reset, rows of `lay_out`'s columns, a
-  slider double-clicked resets, `roll_mark` under a frame's rail; `default_mark`, `auto_box`; each
+  in words, the tiles' `Icon::Sliders`; `groups`: folding
+  sections with a reset, their `Part`s (`Control::more` under **More…**; `Panel::changed_only`),
+  `rows` for the roll and a frame alike, in `lay_out`'s columns, the same for both; `mark`, before
+  each name: a dot that resets, an A for automatic (`State`, `Asked`; the name's menu keeps a value);
+  a slider double-clicked resets, `roll_mark` under a frame's rail; `default_mark`; `fine_slider`: Shift, and a `rail`
+  shorter than the range; each
+  the foot of the panel, `setting_help`: the setting the pointer rests on
+  (`Foot`, `explained`), else the active one, and its `page` of the guide; a
+  new setting is given one there; each
   number's step in `Kind::Number`, for the keys and the wheel,
   `wheel_over`; `stepped_keys` for Alt+Left, Right), `export.rs` (the Export tab:
   names, `recipe_rows`: a box per recipe (the `export` key); `mark_rows`: the
@@ -91,10 +107,12 @@ repository's `CLAUDE.md`.
   the frames that have their own, given by `mark_menus` (a frame's menu, the
   selection's bar while the tab is open); a list is as wide as the panel lets it, else a long name
   widens the panel for good; the contact sheet, where the
-  files go, `export_button`, `ask_export`, always the whole
-  roll; `ask_export_selection`: every frame given to `convert_roll`, those
-  not selected without `outputs`, analysed but not rendered; no folder
-  emptied, no contact sheet), `histogram.rs`
+  files go, `other_files_row` (`convert::other_files`, kept unless
+  `App::others_window` is answered); `export_button`: the tab's alone writes, the
+  top bar's shows the tab; `Panel::no_recipe`, the last recipe unticked, not saved;
+  `export_outcome`, `Made`; `ask_export`, the whole roll; `ask_export_selection`: every frame given to `convert_roll`, those
+  not selected without `outputs`, analysed but not rendered; no contact
+  sheet), `histogram.rs`
   (`Histogram` of a frame's preview, RGB and luminance, clipping; at the
   top of the side panel, the roll's mean when no frame is selected, F8
   hides it; a click on its corners is J's), `gauges.rs` (over the frame view:
@@ -121,10 +139,14 @@ repository's `CLAUDE.md`.
   over the render, drawn anew only when its key changes; `dressing_recipes`, those that give
   something, alike ones once; `name_changed`, the roll follows a new name;
   `Frame::light` for the automatic color),
-  `start.rs` (no roll open: the recent rolls and their covers, the first
+  `new_roll.rs` (`NewRoll`, a window that asks its name and place, `refused` why not;
+  `open_folder`: the light table, or the Scan screen without scans; `dropped`: a
+  folder dropped on the window),
+  `start.rs` (no roll open: the recent rolls, their `facts` and covers, the first
   frame's preview written to `.plenka/cover.tiff` when the roll closes),
   `views.rs` (`FrameView`:
-  light table, frame and scan views), `information.rs` (`Info`),
+  light table, frame and scan views), `information.rs` (`Info`;
+  `Part`: the roll's fields in groups, a new one goes there),
   `tests/`.
   The light table, the roll's and the selected frame's
   settings (edited as `SettingsFile` tables, resolved on every change),
@@ -169,24 +191,24 @@ repository's `CLAUDE.md`.
   (`Frame::histogram`; the roll's: their mean); folded until **Graph** (`curves::graph_button`); above it the Preset list
   (`curve_presets`: `curve::NAMES`, then `App::curves`), Save…, Remove
   (`save_curves` to `App::curves_path`; none in the tests).
-  Cropping (`app/crop.rs`, `CropTool`): one tool for the Negative view
-  and the positive (`cropping`, C: `ViewRequest::whole` renders the whole
+  Cropping (`app/crop.rs`, `CropTool`): on the positive alone (`App::cropping`, `start_crop`,
+  C: `ViewRequest::whole` renders the whole
   scan, `DetailView::whole`): the picture kept in mm of the straightened
   scan, shown through the render's `Orient` (`to_shown`/`to_scan`), the
   outline held to the ratio (`rects::resized_keeping`), a guide drawn
   (`Overlay`: thirds, golden ratio, `spiral_points`, diagonals, grid; O,
   Shift+O; remembered); the picture turned (`--angle`, always the frame's,
   `App::set_angle`) by a drag outside the outline (`Gesture::Turn`) or a
-  level line (`Gesture::Level`, `level_angle`; the Level button or
+  level line (`Gesture::Level`, `level_angle`; **Draw a level line** or
   Ctrl+drag): the whole render is unturned and drawn turned on the screen
   (`paint_detail`'s `bend`, `crop::paint_bent`), the outline fitted live
   (`CropState::picture_at`); the crop's panel (`crop_panel`, in the side panel in place of the
-  settings, over them in the Negative view: ratio list of film
-  formats and `RATIOS`, custom W:H, for the roll or this frame, Turn, Angle,
-  Level, Guide, Reset crop, which drops the angle too).
+  settings: ratio list of film formats and `RATIOS`, custom W:H, the frame's,
+  a button gives it to the roll; Angle, Guide, Reset crop, which drops the
+  angle too). The Negative view (`scan_view`, `crop_shown`) only shows.
   Its **Perspective** section (`perspective_rows`): sliders as the picture is
-  shown (`tilts_shown`, `stretch_shown`; the file has the scan's axes), Auto
-  and Verticals (`put_upright`, on the preview, written as numbers), Lines (P,
+  shown (`tilts_shown`, `stretch_shown`; the file has the scan's axes), Straighten by
+  itself and Verticals only (`put_upright`, on the preview, written as numbers), Draw lines (P,
   `edit_lines`, a place of its own in the keymap, `LINES`: Delete is theirs,
   not the frames'). They are kept in the frame's `perspective-lines`
   (`PERSPECTIVE_LINES`, not a flag, never read by the rendering). The image is
@@ -195,7 +217,8 @@ repository's `CLAUDE.md`.
   default; black, white; F9, the top bar's squares; remembered): a mat
   around the pictures only, the rest is the theme's: `canvas`'s `mat`
   (`rects::mat_margin` of air around the image), the ring's tiles, the
-  light table's and filmstrip's cells (`Backdrop::cell`).
+  light table's and filmstrip's cells (`Backdrop::cell`: the same selected or
+  not, a ring says it).
   Masks (M, `app/zones.rs`, `ZoneTool` in `FrameView::zones`; `masking()`):
   the side panel then shows `zones_panel` for the settings, `zone_keys` replaces
   `setting_keys` (Delete is the mask's). `Shown` leads from the screen to mm of
@@ -232,7 +255,7 @@ repository's `CLAUDE.md`.
   from `App::changed`), drawn left of a split you drag; textures shared,
   nothing rendered again (each render carries its `work::Orient`, mirror
   and quarter turns: the before is drawn turned to the after's); cleared on another frame or when the view closes.
-  Ring (G, `ring.rs`): the frame's preview among variants (`App::ring_mode`:
+  Variants (G, `Tool::Ring`, `ring.rs`): the frame's preview among variants (`App::ring_mode`:
   always the tone on B&W, `is_bw`; `Ring::mode` is the one chosen on color), `Mode::Color`
   (six of `balance`, `ring::moved`, a step in stops made luminance-neutral)
   or `Mode::Tone` (eight of exposure and contrast, `TONES`, around
@@ -241,21 +264,26 @@ repository's `CLAUDE.md`.
   changes, the roll's, or the frame's (`Target::Frame`, or the frame has
   its own; the roll's moves by the variant's step).
   eframe's storage keeps `Remembered`: recent rolls (the Recent menu),
-  the scan's `Choices`, the background, the crop's guide, the language and
-  the theme (`theme_toggle`, a
-  painted sun or moon; the "?" menu also has the system's). Started without a folder, it shows the Scan
+  the scan's `Choices`, the background, the crop's guide, the language, the
+  theme, the interface's size, the light table's, the tab. The side panel's width
+  (`PANEL`) and the groups folded are in egui's own memory, kept too: what the
+  panel holds must fit its narrowest, in French too (the shots `narrow*`), else
+  it widens for good. Started without a folder, it shows the Scan
   screen.
   `known.rs` (`Known`, in `Remembered`): the cameras, lenses, films… of the rolls
   opened, by roll (learnt when one is opened or saved, so that a name corrected
   goes), offered under the field that has the keyboard (`information.rs`, `Offer`).
   The Information tab edits `roll.toml` through `roll::RollFile`
   (`toml_edit`: comments, order and untouched values kept).
-- **`scan.rs`:** the Scan screen (`controls`: four steps, `step` the one to do
-  now, alone in the accent): `work::scan_preview` then
+- **`scan.rs`:** the Scan screen (`controls`: five steps, `step` the one to do
+  now, alone in the accent; without a roll, the first alone unfolded): `work::scan_preview` then
   `work::scan_frames` (both on `scanning::preview`/`scan_batch`) into
   the roll open (`set_folder`, from `App::open`: no folder of its own; a
   batch under way keeps its `running` prefix) through an `Opener` (`work::usb_scanner`, or a scripted scanner in the tests:
-  `a_roll_scanned_from_the_interface`); areas edited by hand in mm; the
+  `a_roll_scanned_from_the_interface`); areas edited by hand in mm; `takes`: size
+  and time in words, by `scanning::frame_makes` and `Paces` (in `Remembered`: what
+  the batches took on this scanner with these settings); `doubts`: the frames to
+  look at, by detection's `Fit` and their size; `stale`: a preview for another film; the
   holder's black level and the format written to `plenka.toml`. Each
   frame is sent as written (`Msg::FrameScanned`): a batch's first opens
   the roll (an open roll takes the keys in memory, not reopened), the
@@ -266,7 +294,11 @@ repository's `CLAUDE.md`.
   a frame's own settings; `over`: the colors laid on pictures; `TIGHT`, `GAP`,
   `WIDE`, `CORNER`, `TEXT`, `SMALL`: no other sizes. Its tests hold the contrasts
   (4.5:1 text, 3:1 what is used): a new color goes there with its check.
-- **`icons.rs`:** the painted icons (`Icon`) and their `button`, named on hover.
+- **`icons.rs`:** the painted icons (`Icon`), their `button`, named on hover,
+  and `labelled`, an icon before a text.
+- **`question.rs`:** `ask`, for every question asked over the window: `safe`
+  answers first, the first with the focus, `danger` ones apart in the errors'
+  color; Enter never loses anything.
 - **`widgets.rs`:** painted pieces the panels share: `segmented`
   choices, `tool_band`, `focus_ring`, `section_header`, `heading`, `checkbox` (never
   `ui.checkbox`: outlined),

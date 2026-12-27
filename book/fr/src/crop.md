@@ -36,7 +36,8 @@ répétant : `--rotate 180,180,90`.
 
 ## Recadrer à des proportions
 
-**Recadrer** (<kbd>C</kbd>) recadre sur le positif : la vue entière
+**Recadrage** (<kbd>C</kbd>, ou **Recadrer la vue N…** dans les réglages
+**Géométrie**) recadre sur le positif : la vue entière
 est rendue, tournée comme elle le sera, avec le contour de l'image
 par-dessus et un repère tracé dedans (les tiers, sauf si un autre est
 choisi). Faites glisser
@@ -46,8 +47,7 @@ ses bords, ou le contour entier ; <kbd>Entrée</kbd>,
 ![Recadrer sur le positif](images/crop.webp)
 *Un carré (6x6) pris dans une vue 3:2.*
 
-Le panneau latéral, à la place des réglages (au-dessus d'eux dans la vue
-Négatif), tient l'image à des proportions :
+Le panneau latéral, à la place des réglages, tient l'image à des proportions :
 
 - **Proportions** : un format de film (135, demi-format, XPan, 645, 6x6,
   6x7, 6x9, 4x5…), des proportions courantes (3:2, 4:3, 5:4, 1:1, 16:9,
@@ -57,12 +57,11 @@ Négatif), tient l'image à des proportions :
   3:2 pour une vue en paysage ou en portrait. L'image, trouvée ou tracée, y
   est recadrée autour de son centre ; quand on la fait glisser, l'autre
   côté suit.
-- **Pour** **le rouleau entier** ou **cette vue** : les proportions choisies
-  sont celles de chaque vue sans les siennes, ou de cette vue seule. Le cadre et l'angle sont
-  toujours ceux de cette vue. Une vue
-  d'un rouleau en 3:2 peut être en 6x6, ou **libre** : n'importe quelles
-  proportions tracées à la main.
-- **Tourner** : l'image dans l'autre sens, portrait pour paysage (une image
+- Les proportions choisies sont celles de cette vue, comme son cadre et son
+  angle : une vue d'un rouleau en 3:2 peut être en 6x6, ou **libre** :
+  n'importe quelles proportions tracées à la main. **Ces proportions pour le
+  rouleau** les donne à toutes les vues sans les leurs.
+- **Tourner le cadre** : dans l'autre sens, portrait pour paysage (une image
   verticale prise dans une vue horizontale).
 
 Sous le contour, sa taille en mm et ses proportions (`1.50:1 ~3:2`, les
@@ -80,13 +79,12 @@ En ligne de commande : `--ratio 6x6`, `--ratio 3:2`.
 
 Un horizon qui penche, un mur qui bascule : l'image peut être tournée de
 quelques degrés (jusqu'à 45° d'un côté ou de l'autre ; le menu de la vue la
-tourne par quarts de tour). Dans la vue Négatif et en recadrant sur le
-positif :
+tourne par quarts de tour). Avec l'outil Recadrage :
 
 - glissez en dehors du contour : l'image tourne autour de lui aussitôt, une
   grille fine par-dessus pendant le geste ; avec <kbd>Maj</kbd>, par
   demi-degrés ;
-- **Niveau**, puis tracez une ligne le long de ce qui devrait être
+- **Tracer l'horizon**, puis tracez une ligne le long de ce qui devrait être
   horizontal (un horizon) ou vertical (un mur) ; ou <kbd>Ctrl</kbd>+glisser,
   sans prendre l'outil. L'image est tournée pour que la ligne soit
   horizontale ou verticale, selon ce dont elle est le plus proche ;
@@ -109,12 +107,11 @@ côté, une façade rapetisse vers un bout. Dans la section **Perspective** du
 panneau de recadrage (<kbd>C</kbd>), ces lignes redeviennent parallèles,
 comme si l'appareil avait été tenu droit :
 
-- **Auto** se fie aux lignes droites de l'image, verticales et
+- **Redresser tout seul** se fie aux lignes droites de l'image, verticales et
   horizontales ; avec un horizon seul, il met l'image de niveau.
-- **Verticales** redresse les verticales, elles seules, même si la
-  correction est forte. À prendre pour une façade vue de côté : Auto ne sait
-  pas où est le haut, et peut redresser ses horizontales.
-- **Lignes** (<kbd>P</kbd>) : tracez jusqu'à quatre lignes le long de ce qui
+- **Verticales seules** redresse les verticales, elles seules, même si la
+  correction est forte. À prendre pour une façade vue de côté : le premier ne sait pas où est le haut, et peut redresser ses horizontales.
+- **Tracer des lignes** (<kbd>P</kbd>) : jusqu'à quatre lignes le long de ce qui
   devrait être vertical ou horizontal, les arêtes d'un mur ou d'une fenêtre.
   Une seule est redressée ; deux de même direction sont rendues parallèles ;
   deux de chaque donnent aussi la focale de l'objectif. Faites glisser une
@@ -132,13 +129,14 @@ Plus une image est corrigée, plus ses coins sont coupés. Le contour se
 déplace autant qu'il rétrécit pour en garder le plus possible ; celui que
 vous avez réglé à la main garde son centre.
 
-Quand Auto ne fait rien, le panneau dit pourquoi : trop peu de lignes
+Quand **Redresser tout seul** ne fait rien, le panneau dit pourquoi : trop peu de lignes
 droites, des lignes qui penchent dans des sens différents (des arbres, des
 gens), ou une correction de plus de 15°, qui couperait trop pour être faite
-sans qu'on le demande : essayez **Verticales**, ou **Lignes**.
+sans qu'on le demande : essayez **Verticales seules**, ou
+**Tracer des lignes**.
 
 Tout cela est propre à la vue, et **Réinitialiser la perspective** le retire
-avec ses lignes, et l'angle qu'elles (ou Auto) ont donné. Les fichiers DNG y ont droit
+avec ses lignes, et l'angle qu'elles (ou **Redresser tout seul**) ont donné. Les fichiers DNG y ont droit
 aussi, comme au recadrage.
 
 Pour un rouleau entier, `perspective = "auto"` dans `plenka.toml`, ou
@@ -152,13 +150,12 @@ dans [Convertir](converting.md#géométrie).
 la place de l'image entourée et le reste assombri : où le recadrage
 automatique est tombé. **Positif** revient.
 
-Faites glisser les bords du contour, ou le contour entier, pour régler
-l'image de la vue à la main. Elle est enregistrée comme réglage `picture`
-de la vue et remplace le recadrage automatique ; **Réinitialiser le
-recadrage** (dans le panneau latéral)
-revient à l'automatique. Glissez en dehors du contour pour tourner l'image
-([plus haut](#mettre-un-horizon-de-niveau)) ; <kbd>Espace</kbd>+glisser, ou le bouton
-droit, déplace l'image.
+Cette vue ne fait que montrer. Pour régler l'image à la main, prenez l'outil
+**Recadrage** (<kbd>C</kbd>) : il revient au positif, avec le
+[contour à faire glisser](#recadrer-à-des-proportions). Ce que vous tracez est
+enregistré comme réglage `picture` de la vue et remplace le recadrage
+automatique ; **Réinitialiser le recadrage** (dans le panneau latéral) revient
+à l'automatique.
 
 ![La vue Négatif](images/negative.webp)
 *La vue Négatif : le contour est l'image que le recadrage garde.*

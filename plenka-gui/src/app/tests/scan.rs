@@ -9,19 +9,23 @@ use super::*;
 fn without_a_roll_a_new_one_is_scanned() {
     let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| App::new(cc, None));
     assert_eq!((h.state().screen, h.state().dir.is_none()), (Screen::Scan, true));
-    // Nowhere to scan to until a roll's folder is opened: Preview waits,
-    // its key says why.
+    // Nowhere to scan to until a roll is open: the steps after it are
+    // folded, Preview's key says why.
     h.run_steps(2);
-    assert!(h.get(By::new().role(Role::Button).label("Preview")).accesskit_node().is_disabled());
+    assert!(h.query_by_role_and_label(Role::Button, "Preview").is_none() && h.query_by_label("Resolution").is_none());
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::P);
     h.run_steps(2);
     assert!(!h.state().scan.busy());
-    assert_eq!(h.get_all_by_label("Open or create a roll first: its folder receives the scans.").count(), 2);
-    // Both screens offer to open one, without an error.
-    h.get_by_label("Open or create a roll…");
-    h.get_by_label("Roll").click();
+    // The panel stays as wide as with a roll.
+    h.run_steps(20);
+    assert!(h.get_by_label("Scan a roll").rect().left() < 1400.0 - 300.0);
+    h.get_by_label("Create or open a roll first: its folder receives the scans.");
+    // Both screens offer a new one or to open one, without an error.
+    h.get_by_label("Open a folder of scans…");
+    h.get_all_by_label("Roll").next().unwrap().click();
     h.run_steps(2);
-    h.get_by_label("Open or create a roll…");
+    h.get_by_label("Open a folder of scans…");
+    h.get_by_label("New roll…");
     assert!(h.query_by_label("no roll").is_none());
     // A new folder's name typed: a new roll, to scan.
     let tmp = plenka_roll::testutil::tmp_dir("gui-new-roll");
@@ -38,6 +42,78 @@ fn without_a_roll_a_new_one_is_scanned() {
     h.state_mut().scan.film = crate::scan::Film::Bw;
     h.run_steps(2);
     assert!(!h.state().scan.args("x").unwrap().ice && h.state().scan.ice);
+}
+
+/// The start screen's **New roll…**: a name, the folder it goes in, kept for
+/// the next one; Escape gives up.
+#[test]
+fn a_new_roll_by_its_name() {
+    let tmp = plenka_roll::testutil::tmp_dir("gui-new-name");
+    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| App::new(cc, None));
+    h.state_mut().rolls_in = Some(tmp.to_path_buf());
+    h.run_steps(2);
+    h.get_by_label("New roll…").click();
+    h.run_steps(3);
+    // The name has the keyboard; nothing to create without one.
+    assert!(h.ctx.text_edit_focused());
+    assert!(h.get_by_label("Create").accesskit_node().is_disabled());
+    let name = |h: &mut Harness<'_, App>, t: &str| {
+        h.get(By::new().role(Role::TextInput).label("Name")).type_text(t);
+        h.run_steps(2);
+    };
+    name(&mut h, "a/");
+    h.get_by_label_contains("A folder's name cannot");
+    assert!(h.get_by_label("Create").accesskit_node().is_disabled());
+    h.state_mut().new_roll.as_mut().unwrap().name.clear();
+    name(&mut h, "2026-021");
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    let s = h.state();
+    assert_eq!((s.dir.clone(), s.screen, s.rolls_in.clone()), (Some(tmp.join("2026-021")), Screen::Scan, Some(tmp.to_path_buf())));
+    assert!(s.new_roll.is_none() && s.errors.is_empty());
+    // From the roll's menu, given up by the keyboard.
+    h.get(By::new().role(Role::Button).label("2026-021")).click();
+    h.run_steps(2);
+    h.get_by_label("New roll…").click();
+    h.run_steps(3);
+    assert!(h.state().new_roll.is_some());
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert!(h.state().new_roll.is_none());
+    assert_eq!(h.state().dir, Some(tmp.join("2026-021")));
+}
+
+/// A folder dropped on the window is opened, as one of its scans is; not
+/// another file.
+#[test]
+fn a_folder_dropped_is_opened() {
+    #[derive(Debug)]
+    struct Dropped(PathBuf);
+    impl egui::DroppedFile for Dropped {
+        fn path(&self) -> &Path {
+            &self.0
+        }
+        fn bytes(&self) -> Result<Vec<u8>, String> {
+            Err("not read".into())
+        }
+    }
+    let d = synthetic_roll("dropped", 2);
+    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| App::new(cc, None));
+    let drop = |h: &mut Harness<'_, App>, p: PathBuf| {
+        h.input_mut().dropped_files.push(Arc::new(Dropped(p)));
+        h.run_steps(2);
+    };
+    h.run_steps(2);
+    drop(&mut h, d.join("plenka.toml"));
+    assert!(h.state().dir.is_none() && h.state().errors.last().unwrap().ends_with("not a folder"));
+    drop(&mut h, d.to_path_buf());
+    assert_eq!((h.state().dir.as_deref(), h.state().screen), (Some(&*d as &Path), Screen::Roll));
+    let other = synthetic_roll("dropped-other", 1);
+    drop(&mut h, plenka_roll::files::roll_scans(&other)[0].1.clone());
+    assert_eq!(h.state().dir.as_deref(), Some(&*other as &Path));
+    settle(&mut h);
 }
 
 #[test]

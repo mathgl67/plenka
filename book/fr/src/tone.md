@@ -7,7 +7,7 @@ ses propres réglages à une vue qui en a besoin : double-cliquez-la.
 ## Avec les curseurs
 
 1. **Exposition** : automatique par défaut. Bouger le curseur la règle à la
-   main, en diaphs ; cochez **auto** pour y revenir.
+   main, en diaphs ; le point devant son nom revient à l'automatique.
 2. **Contraste** : plus ou moins, autour du gris moyen.
 3. **Ton local** : ouvre les ombres et retient les ciels, comme un tireur
    qui masque et fait venir.
@@ -23,16 +23,16 @@ d'un changement, **Comparer** (<kbd>A</kbd>) :
 ![Avant et après](images/compare.webp)
 *Comparer : plus de contraste. Avant à gauche, après à droite.*
 
-## À l'œil : l'anneau
+## À l'œil : les variantes {#à-lœil--lanneau}
 
-Vous savez ce que vous voulez en le voyant ? **Anneau** (<kbd>G</kbd>), puis
+Vous savez ce que vous voulez en le voyant ? **Variantes** (<kbd>G</kbd>), puis
 **Ton**, montre la vue parmi huit variantes : plus claire en haut, plus
 sombre en bas, moins contrastée à gauche, plus à droite. Cliquez la
-meilleure, et l'anneau recommence autour d'elle. En noir et blanc, l'anneau
-est toujours en ton.
+meilleure, et les variantes recommencent autour d'elle. En noir et blanc, elles
+sont toujours en ton.
 
-![L'anneau en ton](images/ring-tone.webp)
-*L'anneau en ton : l'exposition en haut et en bas, le contraste à gauche et à droite.*
+![Les variantes en ton](images/ring-tone.webp)
+*Les variantes en ton : l'exposition en haut et en bas, le contraste à gauche et à droite.*
 
 Son **pas** (0,1, 0,2 ou 0,4) déplace l'exposition d'autant de diaphs et le
 contraste d'autant. Un clic règle **Exposition** et **Contraste** : ceux du
@@ -48,14 +48,14 @@ Un ciel trop clair, un visage dans l'ombre : **Masques** (<kbd>M</kbd>), voir
 ## Points noir et blanc : la pipette
 
 Les points noir et blanc d'un négatif (dans l'**Essentiel** des réglages)
-sont **auto** par défaut : mesurés sur le rouleau, une petite part de ses
-pixels écrêtée (**Écrêtage noir %**, **Écrêtage blanc %**). Éteignez
-**auto**, au bout de leur ligne, pour les régler : les valeurs mesurées restent, en densités du
+sont automatiques par défaut (un **A** devant leur nom) : mesurés sur le rouleau, une petite part de ses
+pixels écrêtée (**Écrêtage noir %**, **Écrêtage blanc %**, sous **Ton**,
+**Plus…**). Cliquez le **A** pour les régler : les valeurs mesurées restent, en densités du
 film au-dessus de son support (R, G, B en couleur), et peuvent être
 glissées. Le curseur au-dessus d'elles déplace tous les canaux d'autant
 (leur équilibre, la couleur qu'une pipette a rendue neutre, reste), comme
 la molette au-dessus de lui et les touches (<kbd>Haut</kbd>,
-<kbd>Bas</kbd>) une fois son nom cliqué, ou <kbd>3</kbd>, <kbd>4</kbd> ; déplacé en **auto**, il règle le point.
+<kbd>Bas</kbd>) une fois son nom cliqué, ou <kbd>3</kbd>, <kbd>4</kbd> ; déplacé quand il est automatique, il règle le point.
 
 La pipette près de leur nom (<kbd>I</kbd>, deux fois pour le point blanc) se prend d'un clic : la vue s'ouvre sur le positif (la vue
 choisie, sinon la première) et attend un clic. Cliquez ce qui doit être

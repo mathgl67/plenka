@@ -7,7 +7,7 @@ it needs them: double-click it.
 ## By the sliders
 
 1. **Exposure**: automatic by default. Moving the slider sets it by hand,
-   in stops; tick **auto** to go back.
+   in stops; the dot before its name goes back to automatic.
 2. **Contrast**: more or less, around middle gray.
 3. **Local tone**: opens the shadows and holds the skies, as a printer
    dodges and burns.
@@ -22,16 +22,16 @@ change did, **Compare** (<kbd>A</kbd>):
 ![Before and after](images/compare.webp)
 *Compare: more contrast. Before on the left, after on the right.*
 
-## By eye: the ring
+## By eye: the variants {#by-eye-the-ring}
 
-You know what you want when you see it? **Ring** (<kbd>G</kbd>), then
+You know what you want when you see it? **Variants** (<kbd>G</kbd>), then
 **Tone**, shows the frame among eight variants: lighter on top, darker
 below, less contrast on the left, more on the right. Click the best one,
-and the ring starts again around it. On black and white, the ring is always
+and the variants start again around it. On black and white, they are always
 in tone.
 
-![The ring in tone](images/ring-tone.webp)
-*The ring in tone: exposure up and down, contrast left and right.*
+![The variants in tone](images/ring-tone.webp)
+*The variants in tone: exposure up and down, contrast left and right.*
 
 Its **step** (0.1, 0.2 or 0.4) moves the exposure by that many stops and
 the contrast by as much. A click sets **Exposure** and **Contrast**: the
@@ -47,14 +47,14 @@ A sky too light, a face in the shade: **Masks** (<kbd>M</kbd>), see
 ## Black and white points: the pipette
 
 A negative's black and white points (in the settings' **Essentials**) are
-**auto** by default: measured on the roll, a small share of its pixels
-clipped (**Black clip %**, **White clip %**). Turn off **auto**, at the end of
-their row, to set them:
+automatic by default (an **A** before their name): measured on the roll, a small share of its pixels
+clipped (**Black clip %**, **White clip %**, under **Tone**, **More…**). Click the **A**
+to set them:
 the values measured stay, as densities of the film above its base (R, G, B
 for color), and can be dragged. The slider above them moves every channel
 alike (their balance, the color a pick made neutral, stays), as do the
 mouse wheel over it and the keys (<kbd>Up</kbd>, <kbd>Down</kbd>) once its
-name is clicked, or <kbd>3</kbd>, <kbd>4</kbd> pressed; moved while **auto**, it sets the point.
+name is clicked, or <kbd>3</kbd>, <kbd>4</kbd> pressed; moved while automatic, it sets the point.
 
 The pipette by their name (<kbd>I</kbd>, twice for the white point) is taken up by a click: the frame view opens on the positive (the
 selected frame, else the first) and waits for a click. Click what should

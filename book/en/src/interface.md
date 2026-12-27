@@ -20,15 +20,17 @@ The window has two screens, chosen at the top left:
 | | |
 |---|---|
 | **Roll**, **Scan** | the two screens |
-| the roll's menu | named after the roll's folder (**Open a roll…** before one is open): type the folder and **Open** (**New roll** when it does not exist yet), or **Browse…**, which also creates one for a new roll; below, the rolls opened before, and **Recompute**: measure every frame again from the scans on disk, taking new ones, and render the roll again. The scans go to the roll open |
-| **History** | undo, redo, and the versions of the settings kept in the roll (see [History](history.md#earlier-versions)) |
-| **?** | keyboard and mouse help (also <kbd>F1</kbd>), the report, the [report for support](testing.md#5-save-the-report), the Performance window, the theme, the graphics acceleration and the language |
+| the roll's menu | named after the roll's folder (**Open a roll…** before one is open): type the folder and **Open** (**New roll** when it does not exist yet), **New roll…** (a name, and the folder to put it in), or **Open a folder of scans…**; a folder dropped on the window opens too; below, the rolls opened before, and **Recompute**: measure every frame again from the scans on disk, taking new ones, and render the roll again. The scans go to the roll open |
+| **History** | the versions of the settings kept in the roll (see [History](history.md#earlier-versions)) |
+| the two arrows | [undo and redo](history.md#undo) |
+| **?** | keyboard and mouse help (also <kbd>F1</kbd>), the report, this guide, the report, the [report for support](testing.md#5-save-the-report), the Performance window, the version |
 | **saved** | the roll's settings are on disk; beside it, what is being measured or rendered |
 | **Size** | the size of the frames on the light table (or <kbd>Ctrl</kbd>+wheel) |
-| sun or moon | switch to the light or the dark theme |
-| **Export the roll** | at the right end: write the positives (see [Exporting](export.md)) |
+| the three squares | the pictures' background: middle gray, black, white (<kbd>F9</kbd>) |
+| the gear | the [preferences](#preferences): theme, language, size of the interface, graphics card, statistics |
+| **Export…** | at the right end: the **Export** tab, which writes the positives (see [Exporting](export.md)) |
 
-**History** and **Export the roll** are the Roll screen's,
+**History**, the arrows and **Export…** are the Roll screen's,
 and **Size** the light table's: the bar shows them there only.
 
 Without a roll open, the window shows those opened before, each with its
@@ -64,19 +66,38 @@ another roll opens. The top bar then shows **saved**. `plenka convert`
 reads the same files, so the command line renders the roll exactly as the
 interface shows it.
 
-## Theme
+## Preferences
 
-The interface is dark or light. At first it follows the system; the sun
-or the moon at the right of the top bar switches to the light or the dark
-theme, and the **?** menu also has **As the system**. The choice is kept
-between runs. The theme changes only the interface, never the frames.
+The gear, at the right of the top bar, holds what is yours and not the
+roll's. It is kept between runs, as are the tab shown, the groups folded,
+the size of the light table's frames and the width of the side panel (drag
+its edge).
+
+![The gear's menu](images/preferences.webp)
+*The preferences, in the gear's menu.*
+
+### Theme
+
+The interface is dark or light. At first it follows the system (**As the
+system**); **Light** and **Dark** hold it. The theme changes only the
+interface, never the frames.
 
 ![The light theme](images/light-theme.webp)
 *The light theme.*
 
-## Language
+### Language
 
 The interface is in English or French: the system's language at first,
-then the one chosen in the **?** menu, kept between runs. Only what is
+then the one chosen. Only what is
 shown changes: the keys and values written in `plenka.toml` and
 `roll.toml` stay in English, as does the report.
+
+### Size of the interface
+
+Texts and buttons at 90, 100, 110, 125 or 150 %, on top of the system's own
+scale; also <kbd>Ctrl</kbd>+<kbd>+</kbd>, <kbd>Ctrl</kbd>+<kbd>-</kbd> and
+<kbd>Ctrl</kbd>+<kbd>0</kbd> (100 %). The smallest window grows with it.
+
+### Graphics card, statistics
+
+See [Speed](performance.md).

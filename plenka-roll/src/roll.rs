@@ -76,6 +76,7 @@ impl Field {
         match self.key {
             "number" => "Number",
             "description" => "Description",
+            "shot" => "Date",
             "aperture" => "Aperture",
             "speed" => "Speed",
             _ if self.list => self.labels[0].1,

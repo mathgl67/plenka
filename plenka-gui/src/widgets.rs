@@ -72,6 +72,12 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, value: &mut T, segments
     changed
 }
 
+/// At the right end of a row, a small button, away from what is used often:
+/// whether it is clicked.
+pub fn at_the_end(ui: &mut egui::Ui, text: &str, hover: &str) -> bool {
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.small_button(text).on_hover_text(hover).clicked()).inner
+}
+
 /// A box to tick, outlined: filled with a gray that is seen, an empty one
 /// would look ticked.
 pub fn checkbox<'a>(ui: &mut egui::Ui, on: &'a mut bool, text: impl egui::IntoAtoms<'a>) -> egui::Response {
@@ -118,10 +124,35 @@ pub fn section_header(ui: &mut egui::Ui, title: &str, width: f32, state: &mut eg
     }
     let Some(hover) = reset else { return false };
     let r = egui::Rect::from_center_size(egui::pos2(rect.right() - 9.0, rect.center().y), egui::vec2(18.0, 18.0));
-    let resp = ui.interact(r, resp.id.with("reset"), egui::Sense::click());
+    // More room to click it than it is drawn in.
+    let resp = ui.interact(r.expand(3.0), resp.id.with("reset"), egui::Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::tr!("reset {}", title)));
     icons::paint(ui.painter(), Icon::Reset, r, ui.style().interact(&resp).fg_stroke.color, ui.visuals().panel_fill);
     resp.on_hover_text(hover).clicked()
+}
+
+/// A [`section_header`] that does not fold.
+pub fn plain_header(ui: &mut egui::Ui, title: &str, width: f32, reset: Option<&str>) -> bool {
+    let id = egui::Id::unique(("plain", title));
+    let mut open = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true);
+    open.set_open(true);
+    section_header(ui, title, width, &mut open, reset)
+}
+
+/// **More**, under the rows of section `title`: folds and unfolds the seldom
+/// used ones; `marked`, a dot after it: some are changed.
+pub fn more_header(ui: &mut egui::Ui, title: &str, state: &mut egui::collapsing_header::CollapsingState, marked: bool) {
+    let text = if state.is_open() { crate::i18n::tr!("Less") } else { crate::i18n::tr!("More…") };
+    ui.horizontal(|ui| {
+        let r = ui.add(egui::Button::new(egui::RichText::new(text).small()).frame_when_inactive(false));
+        if marked && !state.is_open() {
+            ui.painter().circle_filled(r.rect.right_center() + egui::vec2(6.0, 0.0), 3.0, ui.visuals().text_color());
+        }
+        if r.clicked() {
+            state.toggle(ui);
+        }
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::tr!("more {}", title)));
+    });
 }
 
 /// The widget that has the keyboard, ringed: whatever it is, painted or

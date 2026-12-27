@@ -2053,68 +2053,54 @@ fn orientation_on_the_sample_rolls() {
     eprintln!("all: {right}/{total}");
 }
 
-/// A folder removed, the user's trash left alone.
-fn remove(p: &Path) -> std::result::Result<(), String> {
-    std::fs::remove_dir_all(p).map_err(|e| e.to_string())
+/// Files removed, the user's trash left alone.
+fn remove(files: &[PathBuf]) -> std::result::Result<(), String> {
+    files.iter().try_for_each(std::fs::remove_file).map_err(|e| e.to_string())
 }
 
 #[test]
-fn export_folders_are_emptied_only_inside_the_roll() {
-    let d = tmp_dir("clear-folder");
+fn the_other_files_of_an_export_s_folders() {
+    let d = tmp_dir("other-files");
     let roll = d.join("roll");
     let write = |p: PathBuf| {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, b"x").unwrap();
     };
-    write(roll.join("01.tiff"));
-    write(roll.join("jpeg/old-01.jpg"));
-    write(roll.join("jpeg/small/old-01.jpg"));
-    std::fs::create_dir_all(roll.join("tiff")).unwrap();
-    let (jpeg, tiff, dng) = (Recipe::new("jpeg", OutFormat::Jpeg), Recipe::new("tiff", OutFormat::Tiff), Recipe::new("dng", OutFormat::Dng));
-    // Only those that hold something: an empty or absent folder is not asked about.
-    assert_eq!(export_folders(&roll, &[&jpeg, &tiff, &dng]), [roll.join("jpeg")]);
-    let scans = [roll.join("01.tiff")];
-    let clear = |f: &[PathBuf], scans: &[PathBuf]| clear_folders(&roll, f, scans, &remove);
-    assert_eq!((files_in(&roll.join("jpeg")), files_in(&roll.join("tiff")), files_in(&roll.join("dng"))), (2, 0, 0));
-    // No trash there: told, nothing lost.
-    let err = clear_folders(&roll, &[roll.join("jpeg")], &scans, &|_| Err("no trash".into())).unwrap_err().to_string();
-    assert!(err.contains("no trash") && files_in(&roll.join("jpeg")) == 2, "{err}");
-    assert_eq!(clear(&[roll.join("jpeg")], &scans).unwrap(), [(roll.join("jpeg"), 2)]);
-    assert!(roll.join("jpeg").is_dir() && std::fs::read_dir(roll.join("jpeg")).unwrap().next().is_none());
-    // Refused, nothing removed: the roll itself, a folder out of it, one
-    // holding a scan or the roll's settings.
-    write(roll.join("jpeg/new.jpg"));
-    assert!(clear(std::slice::from_ref(&roll), &scans).is_err());
-    assert!(clear(&[roll.join("jpeg/..")], &scans).is_err());
+    for f in ["01.tiff", "jpeg/r-01.jpg", "jpeg/old-01.jpg", "jpeg/mine.txt", "jpeg/.hidden", "jpeg/small/old.jpg", "scans/02.tiff", "scans/02-ir.tiff", "other/plenka.toml", "other/r.jpg", "web/r.jpg"] {
+        write(roll.join(f));
+    }
+    let others = |outputs: &[PathBuf]| other_files(&roll, outputs.iter().map(PathBuf::as_path), &[roll.join("01.tiff"), roll.join("scans/02.tiff")]);
+    // The export's own, there or not, are not told; nor a folder absent, nor
+    // what is in a folder no file goes to.
+    assert_eq!(others(&[roll.join("jpeg/r-01.jpg"), roll.join("jpeg/r-02.jpg"), roll.join("tiff/r-01.tiff")]), [roll.join("jpeg/mine.txt"), roll.join("jpeg/old-01.jpg")]);
+    // Nothing beside scans, nor in another roll; nothing of the roll's own
+    // folder, nor out of it.
+    assert!(others(&[roll.join("scans/a.jpg"), roll.join("other/a.jpg")]).is_empty());
     write(d.join("elsewhere/a.jpg"));
-    assert!(clear(&[d.join("elsewhere")], &scans).is_err());
-    write(roll.join("scans/02.tiff"));
-    assert!(clear(&[roll.join("scans")], &[roll.join("scans/02.tiff")]).is_err());
-    write(roll.join("old/plenka.toml"));
-    assert!(clear(&[roll.join("old")], &scans).is_err());
+    assert!(others(&[roll.join("a.jpg"), d.join("elsewhere/b.jpg"), roll.join("jpeg/../b.jpg")]).is_empty());
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink(d.join("elsewhere"), roll.join("link")).unwrap();
-        assert!(clear(&[roll.join("link")], &scans).is_err());
+        std::os::unix::fs::symlink(d.join("elsewhere/a.jpg"), roll.join("web/link.jpg")).unwrap();
+        assert!(others(&[roll.join("link/b.jpg")]).is_empty());
+        assert_eq!(others(&[roll.join("web/a.jpg")]), [roll.join("web/r.jpg")]);
     }
-    // One refused among several: the others are left too.
-    assert!(clear(&[roll.join("jpeg"), roll.join("old")], &scans).is_err());
-    assert!(d.join("elsewhere/a.jpg").exists() && roll.join("scans/02.tiff").exists() && roll.join("old/plenka.toml").exists() && roll.join("jpeg/new.jpg").exists());
 }
 
 /// An export replaces the one before only once it can be made: a mistake
 /// in the roll's information, a signature's picture missing, a scan gone
-/// leave the old positives. A recipe's folder may lie in another's.
+/// leave the old positives. The files it does not write stay.
 #[test]
 fn an_export_that_cannot_start_leaves_the_one_before() {
     let d = tmp_dir("export-roll");
-    let (scan, old) = (d.join("01.tiff"), d.join("tiff/old.tiff"));
+    let (scan, old, other) = (d.join("01.tiff"), d.join("tiff/r-01.tiff"), d.join("tiff/other.tiff"));
     save(&image16(60, 40, 1, |x, y, _| 0.1 + 0.6 * ((x * 7 + y * 13) % 17) as f32 / 17.0), &scan);
     let small = d.join("tiff/small");
-    let folders = [d.join("tiff"), small.clone()];
     std::fs::create_dir_all(&small).unwrap();
     std::fs::write(&old, b"x").unwrap();
-    std::fs::write(small.join("old.jpg"), b"x").unwrap();
+    std::fs::write(&other, b"x").unwrap();
+    std::fs::write(small.join("r-01.jpg"), b"x").unwrap();
+    let old_there = || std::fs::read(&old).is_ok_and(|b| b == b"x");
     let a = ConvertArgs::default();
     let output = |p: PathBuf| Output::of_args(&p, &a).remove(0);
     let frame = |input: &Path, signature: Option<Signature>| RollFrame {
@@ -2124,14 +2110,14 @@ fn an_export_that_cannot_start_leaves_the_one_before() {
         mask: None,
         args: None,
     };
-    let export = |f: RollFrame| export_roll::<Measured>(&[f], None, (&d, &folders, &remove), &a, &Stderr);
+    let export = |f: RollFrame| export_roll::<Measured>(&[f], None, &remove, &a, &Stderr);
     let gone = Signature { image: Some(d.join("gone.png")), ..Signature::new("gone") };
     let e = format!("{:#}", export(frame(&scan, Some(gone))).unwrap_err());
-    assert!(e.contains("gone.png") && old.exists(), "{e}");
+    assert!(e.contains("gone.png") && old_there(), "{e}");
     let e = format!("{:#}", export(frame(&d.join("02.tiff"), None)).unwrap_err());
-    assert!(e.contains("02.tiff") && old.exists(), "{e}");
+    assert!(e.contains("02.tiff") && old_there(), "{e}");
     std::fs::write(d.join(crate::roll::FILE_NAME), "number = ").unwrap();
-    assert!(export(frame(&scan, None)).is_err() && old.exists());
+    assert!(export(frame(&scan, None)).is_err() && old_there());
     std::fs::remove_file(d.join(crate::roll::FILE_NAME)).unwrap();
     // Stopped once rendered, before anything is written; a border that makes
     // too large a file is found there too.
@@ -2147,14 +2133,22 @@ fn an_export_that_cannot_start_leaves_the_one_before() {
         }
     }
     let stop = StopAtRender(Default::default());
-    let e = export_roll::<Measured>(&[frame(&scan, None)], None, (&d, &folders, &remove), &a, &stop).unwrap_err();
-    assert!(e.downcast_ref::<crate::progress::Cancelled>().is_some() && old.exists(), "{e}");
+    let e = export_roll::<Measured>(&[frame(&scan, None)], None, &remove, &a, &stop).unwrap_err();
+    assert!(e.downcast_ref::<crate::progress::Cancelled>().is_some() && old_there(), "{e}");
     let long = plenka_filmscan::border::Border::parse("width=0,ratio=10:1").unwrap();
     let e = check_layouts(&[output(d.join("tiff/r-01.tiff")).dressed(None, Some(long))], (9000, 7000)).unwrap_err().to_string();
     assert!(e.contains("too large"), "{e}");
-    export(frame(&scan, None)).unwrap();
-    assert!(!old.exists() && !small.join("old.jpg").exists());
-    assert!(d.join("tiff/r-01.tiff").exists() && small.join("r-01.jpg").exists());
+    // No trash there: told, nothing lost.
+    let e = format!("{:#}", export_roll::<Measured>(&[frame(&scan, None)], None, &|_| Err("no trash".into()), &a, &Stderr).unwrap_err());
+    assert!(e.contains("no trash") && old_there(), "{e}");
+    let taken = std::cell::RefCell::new(Vec::new());
+    let discard = |f: &[PathBuf]| {
+        taken.borrow_mut().extend_from_slice(f);
+        remove(f)
+    };
+    export_roll::<Measured>(&[frame(&scan, None)], None, &discard, &a, &Stderr).unwrap();
+    assert_eq!(taken.into_inner(), [old.clone(), small.join("r-01.jpg")]);
+    assert!(old.exists() && !old_there() && other.exists() && std::fs::metadata(small.join("r-01.jpg")).unwrap().len() > 1);
 }
 
 /// How long a stop takes to act on a real scan (`PLENKA_STOP_SCAN`, a

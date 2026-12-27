@@ -16,10 +16,10 @@ pub(super) use points::point_value;
 use crate::look;
 use crate::icons::{self, Icon};
 use crate::i18n::{t, tr};
-use crate::keymap::{self, Act};
+use crate::keymap::{self, hint, Act};
 use super::selection::ALONE;
 use super::views::Aim;
-use super::{notice, round, slider, value_text, App};
+use super::{notice, round, value_text, App};
 use crate::widgets::{self, Segment};
 use crate::work::Which;
 use super::histogram::{self, Histogram};
@@ -61,6 +61,22 @@ pub(super) enum Target {
     Frame,
 }
 
+/// What the settings may be for: the target is chosen apart for each.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum On {
+    /// No frame selected: the roll alone.
+    #[default]
+    Nothing,
+    /// One frame selected on the light table: the roll first.
+    Table,
+    /// One frame in the frame view: that frame first.
+    View,
+    /// Several frames selected: they first, each time some are.
+    Several,
+    /// A tool that works on one frame: that frame.
+    Tool,
+}
+
 /// A setting changed in a panel: its key, and its value (none: unset).
 pub(super) type Change = (&'static str, Option<toml::Value>);
 
@@ -68,6 +84,10 @@ pub(super) type Change = (&'static str, Option<toml::Value>);
 pub(super) struct Panel {
     /// Whose settings are edited: the roll's or the selected frame's.
     pub(super) target: Target,
+    /// What `target` was last set for, and what was chosen for one frame on
+    /// the light table, for one in the frame view and for those selected.
+    on: On,
+    chosen: [Target; 3],
     /// The setting the keys move (a number, or "exposure").
     pub(super) active: &'static str,
     /// The wheel's turn over a setting not yet a whole step.
@@ -84,13 +104,36 @@ pub(super) struct Panel {
     /// field open), and why it could not be.
     pub(super) curve_name: Option<String>,
     pub(super) curve_error: Option<String>,
+    /// The last recipe ticked was unticked: another is to be, nothing is
+    /// exported nor saved until then.
+    pub(super) no_recipe: bool,
+    /// Only the settings changed are shown.
+    pub(super) changed_only: bool,
     /// The active setting to bring into view (chosen by [ ]).
     pub(super) reveal: bool,
+    /// What the foot of the panel explains.
+    foot: Foot,
 }
+
+/// The setting explained at the foot of the panel: the one the pointer rests
+/// on, else the active one.
+#[derive(Default)]
+struct Foot {
+    /// The one under the pointer, in this frame.
+    over: Option<&'static str>,
+    /// The one it came on, and when: only passed over, on the way to the
+    /// foot, it is not explained.
+    came: Option<(&'static str, f64)>,
+    /// The one it rested on, and the one active then.
+    rested: Option<(&'static str, &'static str)>,
+}
+
+/// How long the pointer rests on a setting before it is explained, seconds.
+const REST: f64 = 0.25;
 
 impl Default for Panel {
     fn default() -> Panel {
-        Panel { target: Target::default(), active: "exposure", wheel: 0.0, scrolled: None, offset: 0.0, texts: Default::default(), curve_drag: None, curve_name: None, curve_error: None, reveal: false }
+        Panel { target: Target::default(), on: On::default(), chosen: [Target::Roll, Target::Frame, Target::Frame], active: "exposure", wheel: 0.0, scrolled: None, offset: 0.0, texts: Default::default(), curve_drag: None, curve_name: None, curve_error: None, no_recipe: false, changed_only: false, reveal: false, foot: Foot::default() }
     }
 }
 
@@ -117,13 +160,24 @@ enum Group {
     Essentials,
     Tone,
     Color,
+    /// The film itself, and how the roll is analysed.
+    Film,
     Geometry,
     Sharpness,
     Cleaning,
-    Advanced,
 }
 
-const GROUPS: &[(Group, &str)] = &[(Group::Essentials, "Essentials"), (Group::Tone, "Tone"), (Group::Color, "Color"), (Group::Geometry, "Geometry"), (Group::Sharpness, "Sharpness"), (Group::Cleaning, "Cleaning"), (Group::Advanced, "Advanced")];
+/// The groups in their order: their title, whether they are unfolded until
+/// the user folds them.
+const GROUPS: &[(Group, &str, bool)] = &[
+    (Group::Essentials, "Essentials", true),
+    (Group::Tone, "Tone", true),
+    (Group::Color, "Color", true),
+    (Group::Film, "Film", false),
+    (Group::Geometry, "Geometry", false),
+    (Group::Sharpness, "Sharpness", false),
+    (Group::Cleaning, "Cleaning", false),
+];
 
 /// A setting: its option, label, help, place and how it is edited.
 struct Control {
@@ -131,12 +185,27 @@ struct Control {
     label: &'static str,
     hint: &'static str,
     group: Group,
+    /// Under the group's **More**: seldom needed.
+    more: bool,
     when: When,
     kind: Kind,
+    /// What it does, under it: its name does not say it to everyone.
+    help: Option<&'static str>,
+}
+
+impl Control {
+    const fn helped(self, help: &'static str) -> Control {
+        Control { help: Some(help), ..self }
+    }
 }
 
 const fn control(key: &'static str, label: &'static str, group: Group, when: When, kind: Kind, hint: &'static str) -> Control {
-    Control { key, label, hint, group, when, kind }
+    Control { key, label, hint, group, more: false, when, kind, help: None }
+}
+
+/// A [`control`] under its group's **More**.
+const fn more(key: &'static str, label: &'static str, group: Group, when: When, kind: Kind, hint: &'static str) -> Control {
+    Control { key, label, hint, group, more: true, when, kind, help: None }
 }
 
 use Group as G;
@@ -177,47 +246,79 @@ const CONTROLS: &[Control] = &[
     control("clarity", "Clarity", G::Tone, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.clarity), "Local contrast: mid-scale texture brought out, no halos, grain left alone"),
     control("vignette", "Vignette", G::Tone, W::Always, K::Number(-3.0..=3.0, 0.1, |a| a.vignette), "The picture's corners darker (negative) or lighter, in stops, as burnt in under the enlarger; it follows the crop; 0: off (not on DNG)"),
     control("vignette-size", "Vignette size", G::Tone, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.vignette_size), "How much of the picture the vignette leaves alone, from the center to the corners; smaller: a wider, softer fall-off"),
-    control("shoulder", "Shoulder", G::Tone, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.shoulder), "Highlights above this knee roll off to white instead of clipping; 1: off"),
-    control("preserve-hue", "Keep hue", G::Tone, W::Color, K::Number(0.0..=1.0, 0.02, |a| a.preserve_hue), "How much the shoulder keeps the hue of bright colors (an orange sunset stays orange); 0: channel by channel"),
+    control("shoulder", "Shoulder", G::Tone, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.shoulder), "Highlights above this knee roll off to white instead of clipping; 1: off").helped("Lower: highlights fade gently to white"),
+    control("preserve-hue", "Keep hue", G::Tone, W::Color, K::Number(0.0..=1.0, 0.02, |a| a.preserve_hue), "How much the shoulder keeps the hue of bright colors (an orange sunset stays orange); 0: channel by channel").helped("Higher: an orange sunset stays orange"),
     control("balance-shadows", "Shadows", G::Color, W::Color, K::Rgb(-1.0..=1.0, |a| a.balance_shadows), "The balance of the shadows alone, in stops: for a cast they have and the rest has not (green shadows). Middle gray stays"),
     control("balance-highlights", "Highlights", G::Color, W::Color, K::Rgb(-1.0..=1.0, |a| a.balance_highlights), "The balance of the highlights alone, in stops: for a cast they have and the rest has not (pink clouds). Middle gray stays"),
     control("vibrance", "Vibrance", G::Color, W::Color, K::Number(-1.0..=1.0, 0.02, |a| a.vibrance), "Saturation of the muted colors only: skin and foliage gain, vivid colors stay"),
     control("slide-color", "Slide colors", G::Color, W::ColorSlide, K::Number(0.0..=1.0, 0.02, |a| a.slide_color), "The scanner's own colors corrected, grays kept: without it, blues and greens are dull. For scans of the V700, V750, V800 and V850; 0: off"),
     control("restore", "Faded colors", G::Color, W::Color, K::Number(0.0..=1.0, 0.02, |a| a.restore), "Old film whose dyes faded: each layer matched to the least faded one, the lost contrast and colors given back; 0: off"),
     control("rotate", "Rotate", G::Geometry, W::Always, K::Choice(rotations, "auto"), "auto: the roll's vote, a frame turned on its own only on a strong cue"),
-    control("angle", "Angle", G::Geometry, W::Always, K::Number(-45.0..=45.0, 0.05, |a| a.angle as f32), "Turns the picture by a few degrees, clockwise positive (a horizon made level); the crop shrinks so that no corner is empty. In the frame view's crop: drag outside the outline, or Level"),
+    control("angle", "Angle", G::Geometry, W::Always, K::Number(-45.0..=45.0, 0.05, |a| a.angle as f32), "Turns the picture by a few degrees, clockwise positive (a horizon made level); the crop shrinks so that no corner is empty. In the frame view's crop: drag outside the outline, or draw a level line"),
     control("mirror", "Mirror", G::Geometry, W::Always, K::Switch(|a| a.mirror), "Left-right, before rotating (film scanned emulsion side up)"),
     control("crop", "Crop", G::Geometry, W::Always, K::Choice(auto_none, "auto"), "auto: the picture alone, without the film's rebate and the holder"),
-    control("ratio", "Ratio", G::Geometry, W::Always, K::Text(ratio, "free"), "The picture's proportions, long side to short: a film format (135, 645, 6x7, 4x5…), W:H (3:2, 7:5) or free; the crop panel of the frame view offers them"),
+    control("ratio", "Ratio", G::Geometry, W::Always, K::Text(ratio, "free"), "The picture's proportions, long side to short: a film format (135, 645, 6x7, 4x5…), W:H (3:2, 7:5) or free; the crop tool offers them"),
     control("deskew", "Straighten", G::Geometry, W::Always, K::Choice(auto_none, "auto"), "auto: the picture's edges made straight"),
-    control(FILM, "Film", G::Geometry, W::Always, K::Choice(films, "negative"), "negative: inverted; slide: the film's own colors, only exposed"),
-    control(FRAME_SIZE, "Frame size", G::Geometry, W::Always, K::Choice(frame_sizes, "auto"), "The picture size for the crop when the roll has too few frames to measure it"),
+    control(FILM, "Film", G::Film, W::Always, K::Choice(films, "negative"), "negative: inverted; slide: the film's own colors, only exposed"),
+    control(FRAME_SIZE, "Frame size", G::Film, W::Always, K::Choice(frame_sizes, "auto"), "The picture size for the crop when the roll has too few frames to measure it"),
     control("deblur", "Deblur", G::Sharpness, W::Always, K::Number(0.0..=20.0, 0.5, |a| a.deblur), "The scanner's blur undone, in µm on the film (try 5 to 10); 0: off"),
     control("sharpen", "Sharpen", G::Sharpness, W::Always, K::Number(0.0..=2.0, 0.05, |a| a.sharpen), "Detail added: 0 off, 0.5 moderate, 1 doubled (not on DNG)"),
     control("grain", "Grain", G::Sharpness, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.grain), "Soften the luminance grain (edges kept)"),
     control("color-noise", "Color noise", G::Sharpness, W::Color, K::Number(0.0..=1.0, 0.02, |a| a.color_noise), "Remove the color speckle of the grain"),
     control("dust", "Dust specks", G::Cleaning, W::Specks, K::Switch(|a| a.dust), "Remove dust specks, without infrared (color: the small ones on even areas; look at the result at 100%)"),
-    control("film-gamma", "Film gamma", G::Advanced, W::Negative, K::Number(0.3..=1.2, 0.01, |a| a.film_gamma), "Film contrast: about 0.55-0.7 for normal development (lower: more contrast)"),
-    control("neutral-mids", "Neutral mids", G::Advanced, W::ColorNegative, K::Number(0.0..=1.0, 0.02, |a| a.neutral_mids), "How much the near-gray midtones are made neutral (removes a cast); 0: off"),
-    control("black-clip", "Black clip %", G::Advanced, W::Negative, K::Number(0.0..=2.0, 0.05, |a| a.black_clip as f32), "Percent of pixels clipped to black"),
-    control("white-clip", "White clip %", G::Advanced, W::Negative, K::Number(0.0..=2.0, 0.05, |a| a.white_clip as f32), "Percent of pixels clipped to white"),
-    control("adapt", "Adapt frames", G::Advanced, W::Always, K::Number(0.0..=1.0, 0.05, |a| a.adapt), "How far each frame departs from the roll's analysis towards its own (not with Each frame alone)"),
-    control("per-frame", "Each frame alone", G::Advanced, W::Always, K::Switch(|a| a.per_frame), "Analyse each frame alone (its own film base, black and white points, contrast, exposure, crop and orientation) instead of the roll as a whole: for frames of different films or test strips"),
-    control("sharpen-radius", "Sharpen µm", G::Advanced, W::Always, K::Number(2.0..=40.0, 1.0, |a| a.sharpen_radius), "Sharpening radius on the film, µm (the V850 resolves about 10)"),
-    control("sharpen-threshold", "Sharpen threshold", G::Advanced, W::Always, K::Number(0.0..=0.1, 0.002, |a| a.sharpen_threshold), "Fainter detail is not sharpened (spares grain and noise)"),
-    control("ice-width", "Infrared mm", G::Advanced, W::Infrared, K::Number(0.1..=1.5, 0.05, |a| a.ice_width as f32), "Infrared cleaning: widest defect removed, mm"),
-    control("ice-threshold", "Infrared threshold", G::Advanced, W::Infrared, K::Number(0.01..=0.3, 0.005, |a| a.ice_threshold), "Infrared cleaning: drop in infrared that marks a defect"),
-    control("dust-size", "Dust mm", G::Advanced, W::Gray, K::Number(0.1..=2.0, 0.05, |a| a.dust_args.dust_size as f32), "Largest speck removed, mm"),
-    control("dust-strength", "Dust strength", G::Advanced, W::Specks, K::Number(1.0..=20.0, 0.5, |a| a.dust_args.dust_strength), "Detection threshold (higher removes less)"),
-    control("dust-uniformity", "Dust uniformity", G::Advanced, W::Specks, K::Number(0.0..=30.0, 1.0, |a| a.dust_args.dust_uniformity), "Contrast required over the speck's surroundings (higher spares highlights); 0: off"),
-    control("dust-warn", "Dusty over %", G::Advanced, W::Infrared, K::Number(0.0..=10.0, 0.1, |a| a.dust_warn as f32), "Mark frames with more than this percent repaired by infrared (clean rolls: 0.2-0.6); 0: off"),
-    control("dust-warn-specks", "Dusty over /cm²", G::Advanced, W::Specks, K::Number(0.0..=100.0, 1.0, |a| a.dust_warn_specks as f32), "Mark frames with more specks removed per cm² (clean rolls: about 5); 0: off"),
-    control("black", "Black level", G::Advanced, W::Color, K::Text(black, "r,g,b"), "What the opaque holder reads, measured on the preview when scanned here"),
-    control("base", "Film base", G::Advanced, W::Negative, K::Text(base, "measured"), "Film base transmission: one value (B&W) or r,g,b; empty: measured on the roll"),
+    control("film-gamma", "Film gamma", G::Film, W::Negative, K::Number(0.3..=1.2, 0.01, |a| a.film_gamma), "Film contrast: about 0.55-0.7 for normal development (lower: more contrast)"),
+    control("base", "Film base", G::Film, W::Negative, K::Text(base, "measured"), "Film base transmission: one value (B&W) or r,g,b; empty: measured on the roll"),
+    more("neutral-mids", "Neutral mids", G::Color, W::ColorNegative, K::Number(0.0..=1.0, 0.02, |a| a.neutral_mids), "How much the near-gray midtones are made neutral (removes a cast); 0: off"),
+    more("black-clip", "Black clip %", G::Tone, W::Negative, K::Number(0.0..=2.0, 0.05, |a| a.black_clip as f32), "Percent of pixels clipped to black"),
+    more("white-clip", "White clip %", G::Tone, W::Negative, K::Number(0.0..=2.0, 0.05, |a| a.white_clip as f32), "Percent of pixels clipped to white"),
+    more("adapt", "Adapt frames", G::Film, W::Always, K::Number(0.0..=1.0, 0.05, |a| a.adapt), "How far each frame departs from the roll's analysis towards its own (not with Each frame alone)").helped("0: all as the roll; 1: each by its own analysis"),
+    more("per-frame", "Each frame alone", G::Film, W::Always, K::Switch(|a| a.per_frame), "Analyse each frame alone (its own film base, black and white points, contrast, exposure, crop and orientation) instead of the roll as a whole: for frames of different films or test strips"),
+    more("sharpen-radius", "Sharpen µm", G::Sharpness, W::Always, K::Number(2.0..=40.0, 1.0, |a| a.sharpen_radius), "Sharpening radius on the film, µm (the V850 resolves about 10)"),
+    more("sharpen-threshold", "Sharpen threshold", G::Sharpness, W::Always, K::Number(0.0..=0.1, 0.002, |a| a.sharpen_threshold), "Fainter detail is not sharpened (spares grain and noise)"),
+    control("ice-width", "Infrared mm", G::Cleaning, W::Infrared, K::Number(0.1..=1.5, 0.05, |a| a.ice_width as f32), "Infrared cleaning: widest defect removed, mm"),
+    control("ice-threshold", "Infrared threshold", G::Cleaning, W::Infrared, K::Number(0.01..=0.3, 0.005, |a| a.ice_threshold), "Infrared cleaning: drop in infrared that marks a defect"),
+    more("dust-size", "Dust mm", G::Cleaning, W::Gray, K::Number(0.1..=2.0, 0.05, |a| a.dust_args.dust_size as f32), "Largest speck removed, mm"),
+    more("dust-strength", "Dust strength", G::Cleaning, W::Specks, K::Number(1.0..=20.0, 0.5, |a| a.dust_args.dust_strength), "Detection threshold (higher removes less)"),
+    more("dust-uniformity", "Dust uniformity", G::Cleaning, W::Specks, K::Number(0.0..=30.0, 1.0, |a| a.dust_args.dust_uniformity), "Contrast required over the speck's surroundings (higher spares highlights); 0: off"),
+    more("dust-warn", "Dusty over %", G::Cleaning, W::Infrared, K::Number(0.0..=10.0, 0.1, |a| a.dust_warn as f32), "Mark frames with more than this percent repaired by infrared (clean rolls: 0.2-0.6); 0: off"),
+    more("dust-warn-specks", "Dusty over /cm²", G::Cleaning, W::Specks, K::Number(0.0..=100.0, 1.0, |a| a.dust_warn_specks as f32), "Mark frames with more specks removed per cm² (clean rolls: about 5); 0: off"),
+    more("black", "Black level", G::Film, W::Color, K::Text(black, "r,g,b"), "What the opaque holder reads, measured on the preview when scanned here"),
 ];
+
+/// What the exposure does.
+const EXPOSURE_HELP: &str = "How light the positive is, in stops (1 more: twice the light); A: measured on the roll";
+
+/// The guide's page that tells about setting `key`.
+fn page(key: &str) -> &'static str {
+    let group = CONTROLS.iter().find(|c| c.key == key).map(|c| c.group);
+    match key {
+        "saturation" | "balance" | "preserve-hue" => "color",
+        "slide-color" | FILM => "slides",
+        "film-gamma" => "black-and-white",
+        FRAME_SIZE => "crop",
+        _ => match group {
+            None | Some(Group::Essentials | Group::Tone) => "tone",
+            Some(Group::Color) => "color",
+            Some(Group::Film) => "conversion",
+            Some(Group::Geometry) => "crop",
+            Some(Group::Sharpness) => "sharpness",
+            Some(Group::Cleaning) => "dust",
+        },
+    }
+}
 
 /// The exposure sliders' range, stops.
 pub(super) const EXPOSURE: RangeInclusive<f32> = -3.0..=8.0;
+
+/// The part of a number's range its rail goes through: what is used, finer
+/// under the pointer. The value's box takes all of it.
+fn rail(key: &str, range: &RangeInclusive<f32>) -> RangeInclusive<f32> {
+    match key {
+        "exposure" => -2.0..=5.0,
+        "angle" => -10.0..=10.0,
+        _ => range.clone(),
+    }
+}
 
 /// A choice's value as shown: "auto" and "none" translated, the others
 /// (angles, formats) as written.
@@ -231,23 +332,29 @@ fn t_value(v: &str) -> String {
     }
 }
 
-/// A frame's own setting in words: its name, and its value when it is short.
-fn own_text(key: &str, value: &toml::Value) -> String {
-    let control = CONTROLS.iter().find(|c| c.key == key);
+/// The name of setting `key` within a sentence: "exposure".
+pub(super) fn name_of(key: &str) -> String {
     let name = match key {
         "exposure" => tr!("Exposure"),
         "zone" => tr!("Masks"),
         "retouch" => tr!("Retouch"),
         "picture" => return tr!("crop by hand").to_string(),
+        REJECT => return tr!("rejected").to_string(),
         "signature" => tr!("Signature"),
         "border" => tr!("Border"),
         "perspective" => tr!("Perspective"),
         "stretch" => tr!("Stretch"),
-        _ => control.map_or(key, |c| crate::i18n::t(c.label)),
+        _ => CONTROLS.iter().find(|c| c.key == key).map_or(key, |c| t(c.label)),
     };
     // "Exposure" in a list is "exposure".
     let mut chars = name.chars();
-    let name: String = chars.next().into_iter().flat_map(char::to_lowercase).chain(chars).collect();
+    chars.next().into_iter().flat_map(char::to_lowercase).chain(chars).collect()
+}
+
+/// A frame's own setting in words: its name, and its value when it is short.
+fn own_text(key: &str, value: &toml::Value) -> String {
+    let control = CONTROLS.iter().find(|c| c.key == key);
+    let name = name_of(key);
     let signed = key == "exposure" || matches!(control.map(|c| &c.kind), Some(Kind::Number(range, ..)) if *range.start() < 0.0);
     let number = value.as_float().or(value.as_integer().map(|n| n as f64));
     let shown = match (value, number) {
@@ -266,7 +373,7 @@ fn own_text(key: &str, value: &toml::Value) -> String {
 /// The texts of the panel's tables, to translate.
 #[cfg(test)]
 pub(super) fn texts() -> Vec<&'static str> {
-    let mut v: Vec<&'static str> = CONTROLS.iter().flat_map(|c| [c.label, c.hint]).collect();
+    let mut v: Vec<&'static str> = CONTROLS.iter().flat_map(|c| [Some(c.label), Some(c.hint), c.help]).flatten().collect();
     v.extend(CONTROLS.iter().filter_map(|c| match c.kind {
         Kind::Text(_, hint) => Some(hint),
         _ => None,
@@ -274,7 +381,7 @@ pub(super) fn texts() -> Vec<&'static str> {
     v.extend(GROUPS.iter().map(|g| g.1));
     v.extend(super::curve::NAMES.iter().map(|n| n.1));
     v.extend(super::export::TURNS.iter().chain(&super::export::PAGES).map(|x| x.1));
-    v.push(OWN);
+    v.extend([OWN, EXPOSURE_HELP]);
     v
 }
 
@@ -307,8 +414,39 @@ fn is_kept(key: &str) -> bool {
     NOT_COPIED.contains(&key) && key != PERSPECTIVE_LINES
 }
 
-/// The hint of a frame's ticks.
-const OWN: &str = "Ticked: this frame's own value (changing the value ticks it); untick for the roll's";
+/// The hint of a frame's own setting.
+const OWN: &str = "Changed here, it is this frame's own; the dot before its name gives the roll's back";
+
+/// What is asked by a setting's mark, its name double-clicked or its menu.
+#[derive(Clone, Copy, PartialEq)]
+enum Asked {
+    /// Back to the default, or the roll's.
+    Back,
+    /// The value shown kept: set by hand, or the frame's own.
+    Keep,
+}
+
+/// Whether a setting is set where it is edited, for its mark.
+#[derive(Clone, Copy, PartialEq)]
+enum State {
+    /// The default, or the roll's.
+    Plain,
+    /// Measured (the exposure, the points): it has a value to keep.
+    Auto,
+    Set,
+}
+
+/// The rows of a group shown at once: those always there, those under
+/// **More**, or, changed ones only, both.
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    Main,
+    More,
+    Changed,
+}
+
+/// The settings set where they are edited.
+type Keys = std::collections::BTreeSet<String>;
 
 /// Draw what follows weak: an automatic value, still editable.
 pub(super) fn weak(ui: &mut egui::Ui) {
@@ -419,12 +557,13 @@ impl App {
             Kind::Number(range, step, get) => {
                 let mut v = get(args);
                 let places = shown_decimals(*step, v);
-                let r = pointer_slider(ui, slider(&mut v, range.clone()).fixed_decimals(places), label).on_hover_text(t(c.hint));
+                let rail = rail(c.key, range);
+                let r = fine_slider(ui, &mut v, (rail.clone(), range.clone()), |s| s.fixed_decimals(places), label).on_hover_text(t(c.hint));
                 // Where the roll's default is (a frame's: the roll's value,
                 // marked by its row).
                 if frame.is_none() {
                     let film = self.film();
-                    default_mark(ui, r.rect, v, get(defaults(film.slide)), range.clone());
+                    default_mark(ui, r.rect, v, get(defaults(film.slide)), rail);
                 }
                 // Double-clicked: the roll's default, or the frame back to
                 // the roll's.
@@ -469,7 +608,7 @@ impl App {
                         let l = ui.add_sized([LETTER_W, h], egui::Label::new(egui::RichText::new(name).color(color).strong()));
                         // Several rows have these letters.
                         l.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{} {name}", t(c.label))));
-                        let r = pointer_slider(ui, slider(&mut v[k], range.clone()).step_by(0.01), l.id).on_hover_text(t(c.hint));
+                        let r = fine_slider(ui, &mut v[k], (range.clone(), range.clone()), |s| s.step_by(0.01), l.id).on_hover_text(t(c.hint));
                         if reset_asked(&r) {
                             v[k] = 0.0;
                             moved = true;
@@ -529,40 +668,45 @@ impl App {
         }
     }
 
-    /// The name of setting `key` at the start of its row, its digit
-    /// after it: a number clicked becomes the active setting (the keys
-    /// and the wheel move it), highlighted.
-    fn name(&mut self, ui: &mut egui::Ui, key: &'static str, label: &str, hint: &str) -> egui::Response {
+    /// The name of setting `key` at the start of its row, its mark before it
+    /// (`state`), its digit after it: a number clicked becomes the active
+    /// setting (the keys and the wheel move it), highlighted. In the accent
+    /// when it is a `frame`'s own. What is asked of it, by the mark, a
+    /// double-click or its menu.
+    fn name(&mut self, ui: &mut egui::Ui, key: &'static str, label: &str, hint: &str, state: State, frame: bool) -> (egui::Response, Option<Asked>) {
         let bg = ui.painter().add(egui::Shape::Noop);
+        let mut asked = None;
         let row = ui.horizontal(|ui| {
-            let r = ui.add(egui::Label::new(label).sense(egui::Sense::click())).on_hover_text(hint);
-            self.after_name(ui, key);
-            r
-        });
-        self.activate(ui, key, &row.inner, bg, row.response.rect);
-        row.inner
-    }
-
-    /// A frame's tick of setting `key` (its own value, or the roll's), its
-    /// digit after it; clicked, the setting becomes the active
-    /// one, as [`App::name`].
-    fn own_box(&mut self, ui: &mut egui::Ui, key: &'static str, label: &str, on: &mut bool, hint: &str) -> egui::Response {
-        let bg = ui.painter().add(egui::Shape::Noop);
-        let row = ui.horizontal(|ui| {
+            asked = mark(ui, label, state, frame);
             let r = ui
                 .scope(|ui| {
-                    if *on {
+                    if frame && state == State::Set {
                         look::own(ui);
                     }
-                    widgets::checkbox(ui, on, label)
+                    // The longest names are cut in a narrow panel (none with a digit or a pipette).
+                    let name = egui::Label::new(label).sense(egui::Sense::click());
+                    ui.add(if keymap::digit(key).is_none() && Aim::of(key).is_none() { name.truncate() } else { name })
                 })
                 .inner
                 .on_hover_text(hint);
             self.after_name(ui, key);
             r
         });
-        self.activate(ui, key, &row.inner, bg, row.response.rect);
-        row.inner
+        let r = row.inner;
+        if state == State::Set && r.double_clicked() {
+            asked = Some(Asked::Back);
+        }
+        r.context_menu(|ui| {
+            let (back, keep) = if frame { (tr!("Back to the roll's"), tr!("Keep this value for the frame")) } else { (tr!("Back to the default"), tr!("Keep this value")) };
+            if ui.add_enabled(state == State::Set, egui::Button::new(back)).clicked() {
+                asked = Some(Asked::Back);
+            }
+            if ui.add_enabled(state != State::Set, egui::Button::new(keep)).clicked() {
+                asked = Some(Asked::Keep);
+            }
+        });
+        self.activate(ui, key, &r, bg, row.response.rect);
+        (r, asked)
     }
 
     /// After a setting's name: its digit; the pipette of a black or white
@@ -607,14 +751,14 @@ impl App {
         }
     }
 
-    /// The numbers [ and ] go through, in the panel's order (the Advanced
-    /// section's left out): the roll's, or those a frame has.
+    /// The numbers [ and ] go through, in the panel's order (those under
+    /// **More** left out): the roll's, or those a frame has.
     pub(super) fn stepped_keys(&self) -> Vec<&'static str> {
         let (film, frame) = (self.film(), self.panel.target == Target::Frame);
-        let shown = |c: &&Control| c.group != Group::Advanced && film.shows(c.when) && (!frame || PER_FRAME.contains(&c.key)) && stepped(c.key);
+        let shown = |c: &&Control| !c.more && film.shows(c.when) && (!frame || PER_FRAME.contains(&c.key)) && stepped(c.key);
         // The panel's order: the groups', then the controls' in each.
         let mut keys = vec!["exposure"];
-        for &(group, _) in GROUPS {
+        for &(group, ..) in GROUPS {
             keys.extend(CONTROLS.iter().filter(|c| c.group == group).filter(shown).map(|c| c.key));
         }
         keys
@@ -649,7 +793,7 @@ impl App {
         self.say(match numbers[0] {
             Some(_) if numbers.len() > 1 => tr!("{}: the roll's ({} frames)", label_of(key), numbers.len()),
             Some(n) => tr!("{}: the roll's (frame {})", label_of(key), n),
-            None => tr!("{}: the default", label_of(key)),
+            None => tr!("{}: the default (whole roll)", label_of(key)),
         });
     }
 
@@ -747,33 +891,31 @@ impl App {
         Some(new)
     }
 
-    /// The names' column as wide as the longest name shown (with its
-    /// letter, and a frame's tick), within half the panel; the sliders as
-    /// wide as what is left lets them, beside their value and the row's
-    /// reset.
-    /// Those of the Advanced section, many and long, are its own.
-    fn lay_out(&self, ui: &mut egui::Ui, film: Film, frame: bool, advanced: bool) -> Columns {
+    /// The names' column as wide as the longest name shown (with its mark
+    /// and its digit), within what a
+    /// short slider leaves; the sliders as wide as what is
+    /// left lets them, beside their value: the same for the roll and a frame, so
+    /// that nothing moves from one to the other.
+    /// Those under **More**, many and long, have their own.
+    fn lay_out(&self, ui: &mut egui::Ui, film: Film, more: bool) -> Columns {
         ui.spacing_mut().interact_size.x = VALUE_W;
         let text_w = |s: &str| egui::WidgetText::from(s).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body).size().x;
-        let shown = |c: &&Control| film.shows(c.when) && (!frame || PER_FRAME.contains(&c.key)) && (c.group == Group::Advanced) == advanced;
         let sp = ui.spacing().item_spacing.x;
         // What stands after a name: its digit, the pipette.
         let after = |key: &str| keymap::digit(key).map_or(0.0, |l| sp + text_w(l)) + if Aim::of(key).is_some() { sp + icons::SIZE } else { 0.0 };
-        let names = CONTROLS.iter().filter(shown).map(|c| (c.key, t(c.label))).chain((!advanced).then_some(("exposure", tr!("Exposure"))));
+        let names = CONTROLS.iter().filter(|c| film.shows(c.when) && c.more == more).map(|c| (c.key, t(c.label))).chain((!more).then_some(("exposure", tr!("Exposure"))));
         let longest = names.map(|(key, name)| text_w(name) + after(key)).fold(0.0, f32::max);
-        let tick = if frame { ui.spacing().icon_width + ui.spacing().icon_spacing } else { 0.0 };
         // Clear of the scroll bar, which floats over the panel's edge.
         let full = ui.available_width() - SCROLL_GAP;
-        let names = (longest + tick + 6.0).min(full * 0.5);
-        let col = full - names - sp;
-        ui.spacing_mut().slider_width = (col - VALUE_W - END_W - 2.0 * sp).max(60.0);
-        Columns { names, right: ui.max_rect().left() + full }
+        let names = (longest + MARK_W + sp + 6.0).min((full * 0.5).max(full - VALUE_W - 2.0 * sp - SLIDER));
+        ui.spacing_mut().slider_width = (full - names - VALUE_W - 2.0 * sp).max(SLIDER);
+        Columns { names }
     }
 
     /// A row: the setting's name in its column, then `body` beside it, top
-    /// against top (a body may take several lines). The name's response,
-    /// the body's result, and the row's place.
-    fn row<R>(&mut self, ui: &mut egui::Ui, cols: Columns, name: impl FnOnce(&mut App, &mut egui::Ui) -> egui::Response, body: impl FnOnce(&mut App, &mut egui::Ui, egui::Id) -> R) -> (egui::Response, R, egui::Rect) {
+    /// against top (a body may take several lines). The name's response and
+    /// what is asked there, the body's result, and the row's place.
+    fn row<R>(&mut self, ui: &mut egui::Ui, cols: Columns, name: impl FnOnce(&mut App, &mut egui::Ui) -> (egui::Response, Option<Asked>), body: impl FnOnce(&mut App, &mut egui::Ui, egui::Id) -> R) -> ((egui::Response, Option<Asked>), R, egui::Rect) {
         let h = ui.spacing().interact_size.y;
         let out = ui.horizontal_top(|ui| {
             let n = ui
@@ -782,39 +924,67 @@ impl App {
                     name(self, ui)
                 })
                 .inner;
-            let b = ui.vertical(|ui| body(self, ui, n.id)).inner;
+            let b = ui.vertical(|ui| body(self, ui, n.0.id)).inner;
             (n, b)
         });
         let (n, b) = out.inner;
         (n, b, out.response.rect)
     }
 
-    /// The roll's rows of the settings in `which` group.
-    fn roll_rows(&mut self, ui: &mut egui::Ui, roll: &ConvertArgs, film: Film, which: Group, cols: Columns) -> Option<&'static str> {
+    /// The rows of the settings in `which` group, `part` of them: the roll's,
+    /// or frame `i`'s, whose settings `args` are; those of `set` are set there.
+    #[allow(clippy::too_many_arguments)]
+    fn rows(&mut self, ui: &mut egui::Ui, args: &ConvertArgs, i: Option<usize>, film: Film, which: Group, part: Part, set: &Keys, cols: Columns) -> Option<&'static str> {
+        let n = i.map(|i| self.frames[i].number);
         let mut changed = None;
-        for c in CONTROLS.iter().filter(|c| c.group == which && film.shows(c.when)) {
-            let set = self.settings.roll.contains_key(c.key);
-            let top = ui.cursor().top();
-            let (label, (mut v, rect), _) = self.row(ui, cols, |app, ui| app.name(ui, c.key, t(c.label), t(c.hint)), |app, ui, id| app.widget(ui, c, roll, None, false, id));
+        let shown = |c: &&Control| match part {
+            Part::Changed => set.contains(c.key),
+            part => c.more == (part == Part::More),
+        };
+        for c in CONTROLS.iter().filter(|c| c.group == which && film.shows(c.when) && (n.is_none() || PER_FRAME.contains(&c.key))).filter(shown) {
+            let table = n.map_or(Some(&self.settings.roll), |n| self.settings.frames.get(&n));
+            let is_set = table.is_some_and(|t| t.contains_key(c.key));
+            let state = match c.kind {
+                _ if is_set => State::Set,
+                Kind::Point(..) if n.is_none() => State::Auto,
+                _ => State::Plain,
+            };
+            let hint = if n.is_some() { format!("{}\n{}", t(c.hint), t(OWN)) } else { t(c.hint).to_string() };
+            // Without effect: no vignette to size.
+            let idle = c.key == "vignette-size" && args.vignette == 0.0;
+            let ((label, asked), (mut v, rect), row) = self.row(ui, cols, |app, ui| app.name(ui, c.key, t(c.label), &hint, state, n.is_some()), |app, ui, id| {
+                if idle {
+                    ui.disable();
+                }
+                app.widget(ui, c, args, n, !is_set, id)
+            });
+            self.pointed(ui, c.key, row);
+            if let Some(help) = c.help {
+                ui.horizontal(|ui| {
+                    ui.add_space(MARK_W + ui.spacing().item_spacing.x);
+                    ui.add(egui::Label::new(egui::RichText::new(t(help)).small().weak()).wrap());
+                });
+            }
             if matches!(c.kind, Kind::Curve) {
-                v = self.curve_graph(ui, roll, None, label.id).or(v);
+                v = self.curve_graph(ui, args, n, label.id).or(v);
             }
-            // Its reset at the row's end, only when set: nothing moves when
-            // it comes.
-            // A point's is its **auto**.
-            let reset = set && !matches!(c.kind, Kind::Point(..)) && reset_button(ui, cols, top, c.key);
+            // A frame's own number: where the roll's is, marked on the rail.
+            if let (true, true, Kind::Number(range, _, get), Ok(res)) = (is_set, n.is_some(), &c.kind, &self.resolved) {
+                roll_mark(ui, rect, get(&res.roll), rail(c.key, range));
+            }
             if let Some(v) = v {
-                self.set(None, c.key, v);
+                self.set(n, c.key, v);
                 changed = Some(c.key);
             }
-            if set && (label.double_clicked() || reset) {
-                self.set(None, c.key, None);
-                self.panel.texts.remove(&text_key(None, c.key));
+            if let Some(asked) = asked {
+                let v = if asked == Asked::Keep { self.own_value(n, c, args) } else { None };
+                self.set(n, c.key, v);
+                self.panel.texts.remove(&text_key(n, c.key));
                 changed = Some(c.key);
             }
-            if matches!(c.kind, Kind::Number(..) | Kind::Point(..)) {
+            if !idle && matches!(c.kind, Kind::Number(..) | Kind::Point(..)) {
                 let steps = self.wheel_over(ui, c.key, label.rect.union(rect));
-                if steps != 0.0 && self.step_setting(None, c.key, steps).is_some() {
+                if steps != 0.0 && self.step_setting(i, c.key, steps).is_some() {
                     changed = Some(c.key);
                 }
             }
@@ -822,64 +992,211 @@ impl App {
         changed
     }
 
-    /// The roll's exposure: auto (the analysis'), or stops set by hand.
-    fn roll_exposure(&mut self, ui: &mut egui::Ui, roll: &ConvertArgs, auto_exposure: f32, cols: Columns) -> Option<&'static str> {
-        let set = roll.exposure.0.is_some();
-        let mut changed = None;
-        let (name, (), rect) = self.row(
+    /// The exposure: the roll's, automatic (`auto`, the analysis') or set by
+    /// hand; or frame `i`'s, its own or the roll's (`auto`: with the frame's
+    /// adaptation).
+    fn exposure_row(&mut self, ui: &mut egui::Ui, args: &ConvertArgs, i: Option<usize>, auto: f32, cols: Columns) -> Option<&'static str> {
+        const KEY: &str = "exposure";
+        let n = i.map(|i| self.frames[i].number);
+        let own = n.is_none_or(|n| self.settings.frames.get(&n).is_some_and(|t| t.contains_key(KEY)));
+        let set = args.exposure.0.filter(|_| own);
+        let state = if set.is_some() { State::Set } else if n.is_none() { State::Auto } else { State::Plain };
+        let hint = if n.is_some() { t(OWN).to_string() } else { tr!("Stops of exposure; auto: the roll's analysis ({} EV)", format!("{auto:+.2}")) };
+        let mut stops = set.unwrap_or(auto);
+        let ((name, asked), r, row) = self.row(
             ui,
             cols,
-            |app, ui| app.name(ui, "exposure", tr!("Exposure"), tr!("Stops of exposure; auto: the roll's analysis")),
-            |app, ui, label| {
-                let mut auto = !set;
-                let mut stops = roll.exposure.0.unwrap_or(auto_exposure);
-                ui.horizontal(|ui| {
-                    // Moved while auto: the value set by hand, auto off.
-                    let r = ui.scope(|ui| {
-                        if auto {
-                            weak(ui);
-                        }
-                        pointer_slider(ui, slider(&mut stops, EXPOSURE).step_by(0.05).fixed_decimals(2), label)
-                    });
-                    if set {
-                        default_mark(ui, r.inner.rect, stops, auto_exposure, EXPOSURE);
+            |app, ui| app.name(ui, KEY, tr!("Exposure"), &hint, state, n.is_some()),
+            |_, ui, label| {
+                ui.scope(|ui| {
+                    match state {
+                        State::Auto => weak(ui),
+                        State::Set if n.is_some() => look::own(ui),
+                        _ => {}
                     }
-                    if reset_asked(&r.inner) {
-                        app.set(None, "exposure", None);
-                        changed = Some("exposure");
-                    } else if r.inner.changed() {
-                        app.set(None, "exposure", Some(toml::Value::Float(round(stops))));
-                        changed = Some("exposure");
-                    }
-                    if auto_box(ui, &mut auto, &tr!("Automatic: from the roll's analysis ({} EV)", format!("{auto_exposure:+.2}"))).changed() {
-                        let v = if auto { None } else { Some(toml::Value::Float(round(stops))) };
-                        app.set(None, "exposure", v);
-                        changed = Some("exposure");
-                    }
-                });
+                    fine_slider(ui, &mut stops, (rail(KEY, &EXPOSURE), EXPOSURE), |s| s.step_by(0.05).fixed_decimals(2), label)
+                })
+                .inner
             },
         );
-        if set && name.double_clicked() {
-            self.set(None, "exposure", None);
-            changed = Some("exposure");
+        self.pointed(ui, KEY, row);
+        if set.is_some() {
+            let rail = rail(KEY, &EXPOSURE);
+            if n.is_some() { roll_mark(ui, r.rect, auto, rail) } else { default_mark(ui, r.rect, stops, auto, rail) }
         }
-        let steps = self.wheel_over(ui, "exposure", name.rect.union(rect));
-        if steps != 0.0 && self.step_setting(None, "exposure", steps).is_some() {
-            changed = Some("exposure");
+        let mut changed = None;
+        if reset_asked(&r) || asked == Some(Asked::Back) {
+            self.set(n, KEY, None);
+            changed = Some(KEY);
+        } else if r.changed() || asked == Some(Asked::Keep) {
+            self.set(n, KEY, Some(toml::Value::Float(round(stops))));
+            changed = Some(KEY);
+        }
+        let steps = self.wheel_over(ui, KEY, name.rect.union(r.rect));
+        if steps != 0.0 && self.step_setting(i, KEY, steps).is_some() {
+            changed = Some(KEY);
         }
         changed
     }
 
-    /// A group of settings under its title, folded or not (remembered); the
-    /// title's reset (when one of `keys` is set) puts them all back. True
-    /// when it was clicked.
-    fn section(&mut self, ui: &mut egui::Ui, title: &str, default_open: bool, can_reset: bool, body: impl FnOnce(&mut App, &mut egui::Ui)) -> bool {
-        let id = egui::Id::unique(("section", title));
-        let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, default_open);
-        ui.add_space(look::TIGHT);
-        let reset = widgets::section_header(ui, title, ui.available_width() - SCROLL_GAP, &mut state, can_reset.then(|| tr!("These settings back to their defaults (a frame's: back to the roll's)")));
-        state.show_body_unindented(ui, |ui| body(self, ui));
-        reset
+    /// The groups of settings: the roll's, or frame `i`'s (`args`), `auto` its
+    /// exposure when it is not set. `set`: the settings set there, by one of the
+    /// frames selected; `extra`: rows of its own a group starts with. The
+    /// setting changed, or the group to put back.
+    fn groups(&mut self, ui: &mut egui::Ui, args: &ConvertArgs, i: Option<usize>, auto: f32, set: &Keys, extra: impl Fn(&mut App, &mut egui::Ui, Group)) -> (Option<&'static str>, Option<Group>) {
+        let (film, frame) = (self.film(), i.is_some());
+        let active = self.panel.active;
+        let reveal = self.panel.reveal;
+        // Moved to by the keys: seen, whatever is hidden.
+        if reveal && !set.contains(active) {
+            self.panel.changed_only = false;
+        }
+        let only = self.panel.changed_only;
+        let (mut changed, mut back, mut none) = (None, None, true);
+        for &(group, name, open) in GROUPS {
+            let keys = group_keys(group, film, frame);
+            let any = keys.iter().any(|k| set.contains(*k));
+            let by_hand = group == Group::Geometry && set.contains("picture");
+            if keys.is_empty() || (only && !any && !by_hand) {
+                continue;
+            }
+            none = false;
+            let id = egui::Id::unique(("section", name));
+            let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open);
+            if reveal && keys.contains(&active) && !state.is_open() {
+                state.set_open(true);
+            }
+            ui.add_space(look::TIGHT);
+            let hover = any.then(|| tr!("These settings back to their defaults (a frame's: back to the roll's)"));
+            let width = ui.available_width() - SCROLL_GAP;
+            let mut body = |app: &mut App, ui: &mut egui::Ui| {
+                if let (Group::Geometry, false, Some(&j)) = (group, only, app.selected.as_ref()) {
+                    let text = tr!("Crop frame {}…", app.frames[j].number);
+                    if icons::labelled(ui, Icon::Crop, &text, None).on_hover_text(hint(tr!("In the frame view: its picture's outline to drag, turn, put right"), Act::Crop)).clicked() {
+                        app.start_crop();
+                    }
+                }
+                extra(app, ui, group);
+                // Each part has its own columns.
+                let mut part = |app: &mut App, ui: &mut egui::Ui, part: Part| {
+                    ui.scope(|ui| {
+                        let cols = app.lay_out(ui, film, part == Part::More);
+                        if group == Group::Essentials && (part == Part::Main || set.contains("exposure")) {
+                            changed = app.exposure_row(ui, args, i, auto, cols).or(changed);
+                        }
+                        changed = app.rows(ui, args, i, film, group, part, set, cols).or(changed);
+                    });
+                };
+                if only {
+                    part(app, ui, Part::Changed);
+                    return;
+                }
+                part(app, ui, Part::Main);
+                let more: Vec<&str> = CONTROLS.iter().filter(|c| c.more && keys.contains(&c.key)).map(|c| c.key).collect();
+                if !more.is_empty() {
+                    let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id.with("more"), false);
+                    widgets::more_header(ui, t(name), &mut state, more.iter().any(|k| set.contains(*k)));
+                    state.show_body_unindented(ui, |ui| part(app, ui, Part::More));
+                }
+            };
+            if only {
+                // Unfolded for the time being: what the user folded stays so.
+                if widgets::plain_header(ui, t(name), width, hover) {
+                    back = Some(group);
+                }
+                body(self, ui);
+            } else {
+                if widgets::section_header(ui, t(name), width, &mut state, hover) {
+                    back = Some(group);
+                }
+                state.show_body_unindented(ui, |ui| body(self, ui));
+            }
+        }
+        if none {
+            ui.add_space(look::GAP);
+            ui.weak(if frame { tr!("Nothing of its own: this frame follows the roll") } else { tr!("Nothing changed: every setting is at its default") });
+        }
+        (changed, back)
+    }
+
+    /// The row of `key`, at `row`: explained while the pointer rests on it.
+    fn pointed(&mut self, ui: &egui::Ui, key: &'static str, row: egui::Rect) {
+        // As far as the next row, and across the panel.
+        let row = row.with_max_x(ui.max_rect().right()).expand2(egui::vec2(0.0, look::TIGHT / 2.0));
+        if ui.rect_contains_pointer(row) {
+            self.panel.foot.over = Some(key);
+        }
+    }
+
+    /// The setting to explain, at `now` (seconds); `inside`: the pointer is in
+    /// the panel.
+    fn explained(&mut self, now: f64, inside: bool) -> &'static str {
+        let active = self.panel.active;
+        let foot = &mut self.panel.foot;
+        match foot.over.take() {
+            Some(key) if foot.came.is_some_and(|(k, since)| k == key && now - since >= REST) => foot.rested = Some((key, active)),
+            Some(key) if foot.came.is_none_or(|(k, _)| k != key) => foot.came = Some((key, now)),
+            Some(_) => {}
+            None => foot.came = None,
+        }
+        // Another one made active is what is looked at.
+        foot.rested = foot.rested.filter(|r| inside && r.1 == active);
+        foot.rested.map_or(active, |r| r.0)
+    }
+
+    /// The foot of the panel: what the setting under the pointer, else the
+    /// active one, does, and its page of the guide.
+    pub(super) fn setting_help(&mut self, ui: &mut egui::Ui) {
+        let inside = ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| ui.max_rect().x_range().contains(p.x));
+        let key = self.explained(ui.input(|i| i.time), inside);
+        if self.panel.foot.came.is_some() {
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(REST));
+        }
+        let text = CONTROLS.iter().find(|c| c.key == key).map_or(EXPOSURE_HELP, |c| c.hint);
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(look::TIGHT);
+                if ui.link(tr!("In the guide")).on_hover_text(tr!("Its page of the user guide, in your browser")).clicked() {
+                    super::help::open_guide(ui.ctx(), page(key));
+                }
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    // Read with what it does, not as the row's name again.
+                    let r = ui.add(egui::Label::new(egui::RichText::new(label_of(key)).strong()).truncate());
+                    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{}: {}", label_of(key), t(text))));
+                });
+            });
+        });
+        // Always as high: what is above stays put.
+        let rows = if ui.ctx().content_rect().height() < super::views::TALL { 1 } else { 2 };
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        let mut job = egui::text::LayoutJob::simple(t(text).to_string(), font, ui.visuals().weak_text_color(), ui.available_width());
+        job.wrap.max_rows = rows;
+        let galley = ui.fonts_mut(|f| f.layout_job(job));
+        let height = rows as f32 * ui.text_style_height(&egui::TextStyle::Body);
+        let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), egui::Sense::hover());
+        let cut = galley.elided;
+        ui.painter().galley(rect.min, galley, ui.visuals().weak_text_color());
+        if cut {
+            r.on_hover_text(t(text));
+        }
+    }
+
+    /// The line under the target's switch: only the settings changed, or all;
+    /// `reset`, a button at its end (its text, its hover text; none for the
+    /// roll) that can be used or not. True when it is clicked.
+    fn filter_line(&mut self, ui: &mut egui::Ui, reset: Option<(String, &str, bool)>) -> bool {
+        ui.horizontal(|ui| {
+            // As high with the button as without.
+            ui.set_min_height(ui.text_style_height(&egui::TextStyle::Button) + 2.0 * ui.spacing().button_padding.y + 2.0);
+            widgets::checkbox(ui, &mut self.panel.changed_only, tr!("Changed only")).on_hover_text(tr!("Only the settings changed here, unfolded"));
+            let Some((text, hover, can)) = reset else { return false };
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(SCROLL_GAP);
+                ui.add_enabled(can, egui::Button::new(text)).on_hover_text(hover).clicked()
+            })
+            .inner
+        })
+        .inner
     }
 
     /// The histogram at the top of the panel: the selected frame's, else
@@ -896,13 +1213,49 @@ impl App {
         }
     }
 
+    /// The target that goes with what is selected and shown, once that
+    /// changed: the one chosen there before (V), kept until plenka closes.
+    pub(super) fn follow_target(&mut self) {
+        let on = match self.selected {
+            None => On::Nothing,
+            Some(_) if self.on_frame_alone() => On::Tool,
+            Some(_) if !self.also.is_empty() => On::Several,
+            Some(_) if self.view.open => On::View,
+            Some(_) => On::Table,
+        };
+        if on == self.panel.on {
+            return;
+        }
+        // Frames selected anew: a tool taken up meanwhile keeps the choice.
+        if self.also.is_empty() {
+            self.panel.chosen[2] = Target::Frame;
+        }
+        self.panel.on = on;
+        self.panel.target = match on {
+            On::Nothing => Target::Roll,
+            On::Tool => Target::Frame,
+            On::Table => self.panel.chosen[0],
+            On::View => self.panel.chosen[1],
+            On::Several => self.panel.chosen[2],
+        };
+    }
+
+    /// The target chosen by the user, for what is selected and shown.
+    pub(super) fn choose_target(&mut self, target: Target) {
+        self.follow_target();
+        match self.panel.on {
+            On::Nothing | On::Tool => return,
+            On::Table => self.panel.chosen[0] = target,
+            On::View => self.panel.chosen[1] = target,
+            On::Several => self.panel.chosen[2] = target,
+        }
+        self.panel.target = target;
+    }
+
     /// Whose settings the tab edits, above them (not scrolled away): the
     /// roll's or the selected frame's (amber, as the panel's tint).
     pub(super) fn target_header(&mut self, ui: &mut egui::Ui) {
         let frame = self.selected.and_then(|i| self.frames.get(i)).map(|f| f.number);
-        if frame.is_none() {
-            self.panel.target = Target::Roll;
-        }
         let all = self.selection();
         let frame_text = match frame {
             Some(_) if all.len() > 1 => tr!("{} frames", all.len()),
@@ -915,7 +1268,10 @@ impl App {
             Segment::new(Target::Roll, tr!("Whole roll")).hover(&of_roll),
             Segment::new(Target::Frame, frame_text).hover(&of_frames).enabled(frame.is_some()).own(),
         ];
-        widgets::segmented(ui, &mut self.panel.target, &segments, true);
+        let mut target = self.panel.target;
+        if widgets::segmented(ui, &mut target, &segments, true) {
+            self.choose_target(target);
+        }
         // Several frames: whose values the panel shows.
         if let (Target::Frame, Some(n), true) = (self.panel.target, frame, all.len() > 1) {
             ui.add(egui::Label::new(egui::RichText::new(tr!("Frames {}: each takes what you change; the values shown are frame {}'s", self.numbers_of(&all), n)).weak()).wrap());
@@ -937,7 +1293,7 @@ impl App {
         Some(own.iter().filter(|(k, _)| ![PERSPECTIVE_LINES, REJECT].contains(&k.as_str())).map(|(k, v)| own_text(k, v)).collect::<Vec<_>>().join(", "))
     }
 
-    /// The roll in one line: its picture's size, the frames set apart.
+    /// The roll in one line: its picture's size, the frames with settings of their own.
     fn roll_line(&self, ui: &mut egui::Ui, per_frame: bool) {
         let mut parts = Vec::new();
         if let Some(an) = &self.work.analysis {
@@ -949,14 +1305,14 @@ impl App {
         }
         let apart: Vec<usize> = (0..self.frames.len()).filter(|&i| !self.set_apart(i).is_empty()).collect();
         if !apart.is_empty() {
-            parts.push(tr!("frames set apart: {}", self.numbers_of(&apart)));
+            parts.push(tr!("own settings: frames {}", self.numbers_of(&apart)));
         }
-        if !parts.is_empty() {
+        one_line(ui, |ui| {
             let r = ui.add(egui::Label::new(egui::RichText::new(parts.join("  ·  ")).weak()).truncate());
             if !apart.is_empty() {
-                r.on_hover_text(tr!("What sets these frames apart is theirs alone: what you change here leaves it as it is"));
+                r.on_hover_text(tr!("The settings these frames have of their own: what you change here leaves them as they are"));
             }
-        }
+        });
     }
 
     /// Frame `i` in one line: its dust, its sharpness, its lean; what
@@ -982,16 +1338,16 @@ impl App {
             let soft = focus.1 < super::SOFT;
             let more = tr!("How much fine detail the scan holds, against the roll's other frames: low for a soft frame (focus, movement), and also for a picture with little detail (sky, a plain wall)");
             let share = format!("{:.0}", focus.1 * 100.0);
-            parts.push((if soft { tr!("soft? {}%", share) } else { tr!("focus: {}%", share) }, soft, format!("{}\n{more}", super::focus_text(focus))));
+            parts.push((if soft { tr!("maybe soft: {}%", share) } else { tr!("focus: {}%", share) }, soft, format!("{}\n{more}", super::focus_text(focus))));
         }
-        if let Some(s) = f.measured.as_ref().and_then(|m| m.skew) {
+        // Under a twentieth of a degree, nothing to tell.
+        if let Some(s) = f.measured.as_ref().and_then(|m| m.skew).filter(|s| s.horizontal.abs().max(s.vertical.abs()) >= 0.05) {
             let (h, v) = (format!("{:+.2}", -s.horizontal), format!("{:+.2}", -s.vertical));
-            parts.push((tr!("leaning: {}°", &h), false, tr!("straightened {}° / {}°", &h, &v)));
+            let most = if s.horizontal.abs() >= s.vertical.abs() { &h } else { &v };
+            parts.push((tr!("leaning: {}°", most), false, tr!("straightened {}° / {}°", &h, &v)));
         }
-        if parts.is_empty() {
-            return;
-        }
-        ui.horizontal_wrapped(|ui| {
+        one_line(ui, |ui| {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
             for (k, (text, bad, hover)) in parts.into_iter().enumerate() {
                 if k > 0 {
                     ui.weak("·");
@@ -1020,27 +1376,15 @@ impl App {
             return;
         }
         self.roll_line(ui, roll.per_frame);
-        let mut changed = None;
-        for &(group, name) in GROUPS {
-            if !CONTROLS.iter().any(|c| c.group == group && film.shows(c.when)) {
-                continue;
-            }
-            let cols = self.lay_out(ui, film, false, group == Group::Advanced);
-            let title = if group == Group::Advanced { tr!("Advanced") } else { t(name) };
+        self.filter_line(ui, None);
+        let set: Keys = self.settings.roll.keys().cloned().collect();
+        let (mut changed, back) = self.groups(ui, &roll, None, auto_exposure, &set, |_, _, _| {});
+        if let Some(group) = back {
             let keys = group_keys(group, film, false);
-            let can_reset = keys.iter().any(|k| self.settings.roll.contains_key(*k));
-            let reset = self.section(ui, title, group != Group::Advanced, can_reset, |app, ui| {
-                if group == Group::Essentials {
-                    changed = app.roll_exposure(ui, &roll, auto_exposure, cols).or(changed);
-                }
-                changed = app.roll_rows(ui, &roll, film, group, cols).or(changed);
-            });
-            if reset {
-                changed = Some(first_to_measure(&keys, |k| self.settings.roll.contains_key(k)));
-                for &k in &keys {
-                    self.set(None, k, None);
-                    self.panel.texts.remove(&text_key(None, k));
-                }
+            changed = Some(first_to_measure(&keys, |k| self.settings.roll.contains_key(k)));
+            for &k in &keys {
+                self.set(None, k, None);
+                self.panel.texts.remove(&text_key(None, k));
             }
         }
         if let Some(key) = changed {
@@ -1048,121 +1392,24 @@ impl App {
         }
     }
 
-    /// The frame's rows of the settings in `which` group: each one its own
-    /// (a checkbox) or the roll's.
-    fn frame_rows(&mut self, ui: &mut egui::Ui, i: usize, fa: &ConvertArgs, film: Film, which: Group, cols: Columns) -> Option<&'static str> {
-        let n = self.frames[i].number;
-        let own = self.settings.frames.get(&n).cloned().unwrap_or_default();
-        let mut changed = None;
-        for c in CONTROLS.iter().filter(|c| PER_FRAME.contains(&c.key) && film.shows(c.when) && c.group == which) {
-            let mut on = own.contains_key(c.key);
-            let inherited = !on;
-            let hint = format!("{}\n{}", t(c.hint), t(OWN));
-            let mut ticked = false;
-            // Changed without the tick first: the change makes it its own.
-            let (check, (mut v, rect), _) = self.row(
-                ui,
-                cols,
-                |app, ui| {
-                    let r = app.own_box(ui, c.key, t(c.label), &mut on, &hint);
-                    ticked = r.changed();
-                    r
-                },
-                |app, ui, id| app.widget(ui, c, fa, Some(n), inherited, id),
-            );
-            if matches!(c.kind, Kind::Curve) {
-                v = self.curve_graph(ui, fa, Some(n), check.id).or(v);
-            }
-            if ticked {
-                let v = if on { self.own_value(n, c, fa) } else { None };
-                self.set(Some(n), c.key, v);
-                self.panel.texts.remove(&text_key(Some(n), c.key));
-                changed = Some(c.key);
-            }
-            // Its own number: where the roll's is, marked on the rail.
-            if let (true, Kind::Number(range, _, get), Ok(res)) = (on, &c.kind, &self.resolved) {
-                roll_mark(ui, rect, get(&res.roll), range.clone());
-            }
-            if let Some(v) = v {
-                self.set(Some(n), c.key, v);
-                changed = Some(c.key);
-            }
-            if matches!(c.kind, Kind::Number(..) | Kind::Point(..)) {
-                let steps = self.wheel_over(ui, c.key, check.rect.union(rect));
-                if steps != 0.0 && self.step_setting(Some(i), c.key, steps).is_some() {
-                    changed = Some(c.key);
-                }
-            }
-        }
-        changed
-    }
-
-    /// Frame `i`'s exposure: its own, or the roll's (the analysis', with
-    /// the frame's adaptation).
-    fn frame_exposure_row(&mut self, ui: &mut egui::Ui, i: usize, fa: &ConvertArgs, frame_exposure: f32, cols: Columns) -> Option<&'static str> {
-        let n = self.frames[i].number;
-        let mut on = self.settings.frames.get(&n).is_some_and(|t| t.contains_key("exposure"));
-        let was = on;
-        let mut stops = fa.exposure.0.filter(|_| on).unwrap_or(frame_exposure);
-        let mut changed = None;
-        let mut ticked = false;
-        let (check, r, _) = self.row(
-            ui,
-            cols,
-            |app, ui| {
-                let r = app.own_box(ui, "exposure", tr!("Exposure"), &mut on, t(OWN));
-                ticked = r.changed();
-                r
-            },
-            |_, ui, label| {
-                ui.scope(|ui| {
-                    if was {
-                        look::own(ui);
-                    }
-                    pointer_slider(ui, slider(&mut stops, EXPOSURE).step_by(0.05).fixed_decimals(2), label)
-                })
-                .inner
-            },
-        );
-        if ticked {
-            self.set(Some(n), "exposure", on.then(|| toml::Value::Float(round(stops))));
-            changed = Some("exposure");
-        }
-        if reset_asked(&r) {
-            self.set(Some(n), "exposure", None);
-            changed = Some("exposure");
-        } else if r.changed() {
-            self.set(Some(n), "exposure", Some(toml::Value::Float(round(stops))));
-            changed = Some("exposure");
-        }
-        if on {
-            roll_mark(ui, r.rect, frame_exposure, EXPOSURE);
-        }
-        let steps = self.wheel_over(ui, "exposure", check.rect.union(r.rect));
-        if steps != 0.0 && self.step_setting(Some(i), "exposure", steps).is_some() {
-            changed = Some("exposure");
-        }
-        changed
-    }
-
-    /// Frame `n`'s own value of setting `c` when ticked: the one it gets
-    /// from the roll, until changed.
-    fn own_value(&self, n: u32, c: &Control, fa: &ConvertArgs) -> Option<toml::Value> {
+    /// The value of setting `c` kept: frame `n`'s own, the one it gets from
+    /// the roll until changed; or the roll's.
+    fn own_value(&self, n: Option<u32>, c: &Control, fa: &ConvertArgs) -> Option<toml::Value> {
         match &c.kind {
             Kind::Number(_, _, get) => Some(toml::Value::Float(round(get(fa)))),
             Kind::Switch(get) => Some(toml::Value::Boolean(get(fa))),
-            Kind::Choice(_, default) => Some(toml::Value::String(self.text_of(Some(n), c.key).unwrap_or_else(|| default.to_string()))),
+            Kind::Choice(_, default) => Some(toml::Value::String(self.text_of(n, c.key).unwrap_or_else(|| default.to_string()))),
             Kind::Rgb(_, get) => {
                 let v = get(fa).unwrap_or([0.0; 3]);
                 Some(toml::Value::String(format!("{},{},{}", v[0], v[1], v[2])))
             }
-            Kind::Text(..) => self.text_of(Some(n), c.key).map(toml::Value::String),
-            Kind::Point(end, get) => Some(point_value(&self.point_now(*end, get(fa).as_deref(), Some(n)))),
+            Kind::Text(..) => self.text_of(n, c.key).map(toml::Value::String),
+            Kind::Point(end, get) => Some(point_value(&self.point_now(*end, get(fa).as_deref(), n))),
             Kind::Curve => Some(toml::Value::String(fa.curve.clone().unwrap_or_default().text())),
         }
     }
 
-    /// The selected frame's own settings: each one on or off.
+    /// The selected frame's own settings, over the roll's.
     fn frame_panel(&mut self, ui: &mut egui::Ui, roll_exposure: f32, film: Film) {
         let Some(i) = self.selected else {
             ui.label(tr!("Select a frame for its own settings."));
@@ -1177,56 +1424,44 @@ impl App {
             notice::error(ui, e.clone());
         }
         self.frame_line(ui, i, &roll);
-        if let Some((l, t, w, h)) = fa.picture {
-            ui.horizontal(|ui| {
-                ui.label(tr!("picture by hand {} mm", format!("{w:.1} x {h:.1}")))
-                    .on_hover_text(tr!("at {} mm in the straightened scan; drawn in the Negative view or on the positive", format!("{l:.1}, {t:.1}")));
-                if ui.button(tr!("Reset crop")).clicked() {
-                    self.set(Some(n), "picture", None);
-                    self.changed(Some(i));
-                    self.setting_changed("picture", Some(i));
-                }
-            });
-        }
         // The frames edited with it.
         let all = self.edited(i);
         let numbers: Vec<u32> = all.iter().map(|&j| self.frames[j].number).collect();
-        let any_own = |app: &App, keys: &[&'static str]| numbers.iter().filter_map(|n| app.settings.frames.get(n)).any(|t| keys.iter().any(|k| t.contains_key(*k)));
-        if numbers.iter().any(|n| self.settings.frames.contains_key(n)) {
-            let (text, hover) = if all.len() > 1 {
-                (tr!("Reset {} frames", all.len()), tr!("The roll's settings for the selected frames (their pictures, masks and retouching kept)"))
-            } else {
-                (tr!("Reset frame").to_string(), tr!("The roll's settings for this frame (its picture, masks and retouching kept)"))
-            };
-            if ui.button(text).on_hover_text(hover).clicked() {
-                self.reset_frames(&all);
-            }
+        let (text, hover) = if all.len() > 1 {
+            (tr!("Reset {} frames", all.len()), tr!("The roll's settings for the selected frames (their pictures, masks and retouching kept)"))
+        } else {
+            (tr!("Reset frame").to_string(), tr!("The roll's settings for this frame (its picture, masks and retouching kept)"))
+        };
+        let can = numbers.iter().any(|n| self.settings.frames.contains_key(n));
+        if self.filter_line(ui, Some((text, hover, can))) {
+            self.reset_frames(&all);
         }
         let frame_exposure = self.frame_exposure(i, roll_exposure);
-        let mut changed = None;
-        for &(group, name) in GROUPS {
-            if group != Group::Essentials && !CONTROLS.iter().any(|c| c.group == group && PER_FRAME.contains(&c.key) && film.shows(c.when)) {
-                continue;
+        // Set on the frame, or on another selected with it.
+        let shared = numbers.iter().filter(|m| **m != n).filter_map(|n| self.settings.frames.get(n)).flat_map(|t| t.keys()).filter(|k| !ALONE.contains(&k.as_str()));
+        let set: Keys = own.keys().chain(shared).cloned().collect();
+        let by_hand = std::cell::Cell::new(false);
+        let (mut changed, back) = self.groups(ui, &fa, Some(i), frame_exposure, &set, |_, ui, group| {
+            if let (Group::Geometry, Some((l, t, w, h))) = (group, fa.picture) {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(tr!("picture by hand {} mm", format!("{w:.1} x {h:.1}")))
+                        .on_hover_text(tr!("at {} mm in the straightened scan; drawn with the crop tool", format!("{l:.1}, {t:.1}")));
+                    by_hand.set(by_hand.get() | ui.button(tr!("Reset crop")).clicked());
+                });
             }
-            let cols = self.lay_out(ui, film, true, group == Group::Advanced);
-            let title = if group == Group::Advanced { tr!("Advanced") } else { t(name) };
+        });
+        if by_hand.get() {
+            self.set(Some(n), "picture", None);
+            self.setting_changed("picture", Some(i));
+        }
+        if let Some(group) = back {
             let keys = group_keys(group, film, true);
-            let shared: Vec<&str> = keys.iter().copied().filter(|k| !ALONE.contains(k)).collect();
-            let can_reset = any_own(self, &shared) || keys.iter().any(|k| own.contains_key(*k));
-            let reset = self.section(ui, title, group != Group::Advanced, can_reset, |app, ui| {
-                if group == Group::Essentials {
-                    changed = app.frame_exposure_row(ui, i, &fa, frame_exposure, cols).or(changed);
-                }
-                changed = app.frame_rows(ui, i, &fa, film, group, cols).or(changed);
-            });
-            if reset {
-                changed = Some(first_to_measure(&keys, |k| numbers.iter().any(|n| self.settings.frames.get(n).is_some_and(|t| t.contains_key(k)))));
-                // Where the picture is: the active frame's alone.
-                let each = numbers.iter().flat_map(|m| keys.iter().map(move |k| (m, k)));
-                for (&m, &k) in each.filter(|(m, k)| **m == n || !ALONE.contains(*k)) {
-                    self.set(Some(m), k, None);
-                    self.panel.texts.remove(&text_key(Some(m), k));
-                }
+            changed = Some(first_to_measure(&keys, |k| numbers.iter().any(|n| self.settings.frames.get(n).is_some_and(|t| t.contains_key(k)))));
+            // Where the picture is: the active frame's alone.
+            let each = numbers.iter().flat_map(|m| keys.iter().map(move |k| (m, k)));
+            for (&m, &k) in each.filter(|(m, k)| **m == n || !ALONE.contains(*k)) {
+                self.set(Some(m), k, None);
+                self.panel.texts.remove(&text_key(Some(m), k));
             }
         }
         if let Some(key) = changed {
@@ -1259,14 +1494,14 @@ impl App {
     /// if the text is not a frame's settings.
     pub(super) fn paste_frame_settings(&mut self, i: usize, text: &str) -> Result<(), String> {
         let n = self.frames[i].number;
-        let table: toml::Table = text.parse().map_err(|e| tr!("not settings: {}", e))?;
+        let table: toml::Table = text.parse().map_err(|_| tr!("the clipboard holds no settings").to_string())?;
         if let Some(k) = table.keys().find(|k| !PER_FRAME.contains(&k.as_str())) {
-            return Err(tr!("{}: not a frame's setting", k));
+            return Err(tr!("not pasted: {}", tr!("{}: not a frame's setting", k)));
         }
         // Checked as the file would be read.
         let mut doc = toml::Table::new();
         doc.insert("frames".into(), toml::Value::Table([(n.to_string(), toml::Value::Table(table.clone()))].into_iter().collect()));
-        plenka_roll::settings_file::SettingsFile::parse(&toml::to_string(&doc).unwrap_or_default(), "the clipboard").map_err(|e| format!("{e:#}"))?;
+        plenka_roll::settings_file::SettingsFile::parse(&toml::to_string(&doc).unwrap_or_default(), "the clipboard").map_err(|e| tr!("not pasted: {}", format!("{e:#}")))?;
         let mut new: toml::Table = table.into_iter().filter(|(k, _)| !NOT_COPIED.contains(&k.as_str())).collect();
         if let Some(own) = self.settings.frames.get(&n) {
             new.extend(own.iter().filter(|(k, _)| is_kept(k)).map(|(k, v)| (k.clone(), v.clone())));
@@ -1309,6 +1544,44 @@ pub(super) fn pointer_slider(ui: &mut egui::Ui, s: egui::Slider<'_>, label: egui
     r
 }
 
+/// A [`pointer_slider`] whose rail goes through `rail`, its value's box
+/// through `limits`. With Shift held, the rail moves the value by [`FINE`] of
+/// the pointer's way, from where it is: from then on, to the end of the drag, the
+/// handle no longer jumps under the pointer.
+pub(super) fn fine_slider(ui: &mut egui::Ui, v: &mut f32, (rail, limits): (RangeInclusive<f32>, RangeInclusive<f32>), how: impl FnOnce(egui::Slider<'_>) -> egui::Slider<'_>, label: egui::Id) -> egui::Response {
+    let (before, width) = (*v, ui.spacing().slider_width);
+    let place = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(width, ui.spacing().interact_size.y)).expand(4.0);
+    let (held, shift, by) = ui.input(|i| (i.pointer.primary_down() && i.pointer.press_origin().is_some_and(|p| place.contains(p)), i.modifiers.shift, i.pointer.delta().x));
+    let key = label.with("fine");
+    let from: Option<f32> = ui.data(|d| d.get_temp(key));
+    // The frame the button is released too: the slider would jump there.
+    let fine = from.is_some() || (held && shift);
+    let clamping = if rail == limits { egui::SliderClamping::Edits } else { egui::SliderClamping::Never };
+    let get_set = |new: Option<f64>| {
+        if let Some(new) = new.filter(|_| !fine) {
+            *v = new as f32;
+        }
+        *v as f64
+    };
+    let bounds = *rail.start() as f64..=*rail.end() as f64;
+    let mut r = pointer_slider(ui, how(egui::Slider::from_get_set(bounds, get_set).clamping(clamping)), label);
+    if fine && ui.ctx().is_being_dragged(r.id) {
+        let span = (rail.end() - rail.start()) / width.max(1.0);
+        let now = (from.unwrap_or(before) + by * span * if shift { FINE } else { 1.0 }).clamp(*limits.start(), *limits.end());
+        ui.data_mut(|d| d.insert_temp(key, now));
+        *v = now;
+        if now != before {
+            r.mark_changed();
+        }
+    } else if from.is_some() && !held {
+        ui.data_mut(|d| d.remove::<f32>(key));
+    }
+    if *v != before {
+        *v = v.clamp(*limits.start(), *limits.end());
+    }
+    r
+}
+
 /// The rail of a slider double-clicked: back to its default. egui's sliders
 /// sense drags only, so that their `double_clicked` never comes (but from
 /// the value's box, where it selects the number to type another).
@@ -1318,10 +1591,10 @@ pub(super) fn reset_asked(r: &egui::Response) -> bool {
 
 /// The values' boxes' width, points (0.00, 0.000 and 1.000 alike).
 const VALUE_W: f32 = 52.0;
-/// A row's reset button, square, points.
-const RESET_W: f32 = 18.0;
-/// The rows' end: the reset, or **auto**.
-pub(super) const END_W: f32 = 34.0;
+/// The shortest slider, points.
+const SLIDER: f32 = 60.0;
+/// The mark before a setting's name, points.
+const MARK_W: f32 = 14.0;
 /// The channel letter before each slider of the balance, points.
 const LETTER_W: f32 = 12.0;
 /// The histogram's height, points.
@@ -1361,27 +1634,13 @@ fn defaults(slide: bool) -> &'static ConvertArgs {
     &OF.get_or_init(|| [of("negative"), of("slide")])[slide as usize]
 }
 
-/// The roll's setting on or off automatic, at the end of its row.
-fn auto_box(ui: &mut egui::Ui, on: &mut bool, hover: &str) -> egui::Response {
-    let b = egui::Button::selectable(*on, egui::RichText::new(tr!("auto")).small()).frame_when_inactive(true).min_size(egui::vec2(END_W, 0.0));
-    ui.spacing_mut().button_padding.x = 2.0;
-    let mut r = ui.add(b);
-    if r.clicked() {
-        *on = !*on;
-        r.mark_changed();
-    }
-    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), *on, tr!("auto")));
-    r.on_hover_text(hover)
-}
-
 /// The channels' letters.
 const CHANNELS: [&str; 3] = ["R", "G", "B"];
 
-/// The panel's columns: the names' width; the right end of the rows.
+/// The panel's columns: the names' width.
 #[derive(Clone, Copy)]
 struct Columns {
     names: f32,
-    right: f32,
 }
 
 /// The keys of the settings of `group` shown for `film` (a frame's: those
@@ -1399,15 +1658,39 @@ fn first_to_measure(keys: &[&'static str], set: impl Fn(&str) -> bool) -> &'stat
     keys.iter().copied().filter(|k| set(k)).min_by_key(work).or(keys.first().copied()).unwrap_or_default()
 }
 
-/// The reset of setting `key`, at the right end of the row whose top is
-/// `top`: a round arrow. True when clicked.
-fn reset_button(ui: &egui::Ui, cols: Columns, top: f32, key: &str) -> bool {
-    let h = ui.spacing().interact_size.y;
-    let rect = egui::Rect::from_center_size(egui::pos2(cols.right - RESET_W / 2.0, top + h / 2.0), egui::vec2(RESET_W, RESET_W));
-    let resp = ui.interact(rect, egui::Id::unique(("reset", key)), egui::Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr!("reset")));
-    icons::paint(ui.painter(), Icon::Reset, rect, ui.style().interact(&resp).fg_stroke.color, ui.visuals().panel_fill);
-    resp.on_hover_text(tr!("Back to the default (or double-click the name or the slider)")).clicked()
+/// `body` on one line, cut at the panel's edge, there even when it is empty:
+/// what is below stays put.
+fn one_line(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui)) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ui.spacing().interact_size.y), egui::Sense::hover());
+    let mut line = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center)));
+    line.set_clip_rect(rect.intersect(ui.clip_rect()));
+    body(&mut line);
+}
+
+/// The mark before the name of a setting (`label`), in its own column: a dot
+/// when it is set (amber, a `frame`'s own), which puts it back, an arrow under
+/// the pointer; an A when it is automatic, which keeps the value measured.
+fn mark(ui: &mut egui::Ui, label: &str, state: State, frame: bool) -> Option<Asked> {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(MARK_W, ui.spacing().interact_size.y), egui::Sense::hover());
+    if state == State::Plain {
+        return None;
+    }
+    let r = ui.interact(rect, egui::Id::unique(("mark", label)), egui::Sense::click());
+    let color = ui.style().interact(&r).fg_stroke.color;
+    if state == State::Auto {
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr!("auto {}", label)));
+        let color = if r.hovered() || r.has_focus() { color } else { ui.visuals().weak_text_color() };
+        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "A", egui::FontId::proportional(look::SMALL), color);
+        return r.on_hover_text(tr!("Automatic: measured on the roll; click to keep this value")).clicked().then_some(Asked::Keep);
+    }
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr!("reset {}", label)));
+    if r.hovered() || r.has_focus() {
+        icons::paint(ui.painter(), Icon::Reset, egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(MARK_W)), color, ui.visuals().panel_fill);
+    } else {
+        ui.painter().circle_filled(rect.center(), 3.0, if frame { ui.visuals().hyperlink_color } else { ui.visuals().text_color() });
+    }
+    let hover = if frame { tr!("This frame's own: back to the roll's (or double-click the name or the slider)") } else { tr!("Back to the default (or double-click the name or the slider)") };
+    r.on_hover_text(hover).clicked().then_some(Asked::Back)
 }
 
 /// The roll's value of a setting a frame has its own of, marked under the
@@ -1466,6 +1749,21 @@ mod tests {
         let first = |set: &[&str]| first_to_measure(&keys, |k| set.contains(&k));
         assert_eq!(first(&["angle", "crop", "deskew", "mirror"]), "deskew");
         assert_eq!((first(&["mirror", "crop"]), first(&["mirror"])), ("crop", "mirror"));
+    }
+
+    /// The page of the guide a setting opens is there (not in the package).
+    #[test]
+    fn every_setting_has_its_page() {
+        let book = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../book");
+        if !book.exists() {
+            return;
+        }
+        for key in CONTROLS.iter().map(|c| c.key).chain(["exposure"]) {
+            for lang in ["en", "fr"] {
+                let file = book.join(lang).join("src").join(format!("{}.md", page(key)));
+                assert!(file.exists(), "{key}: {}", file.display());
+            }
+        }
     }
 
     /// Every control is a conversion setting the file takes, and those of

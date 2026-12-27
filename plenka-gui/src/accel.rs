@@ -3,7 +3,7 @@
 
 //! The graphics card for the screen's renders (`plenka_filmscan::gpu`):
 //! opened once, off the interface thread, when first allowed; used while
-//! the setting allows it (the "?" menu, kept between runs) and
+//! the setting allows it (the gear's menu, kept between runs) and
 //! `PLENKA_GPU` is not `0`. Without a real graphics card, or built without
 //! the `gpu` feature, the processor does the work, as the export always
 //! does.
@@ -22,7 +22,7 @@ static OPENING: AtomicBool = AtomicBool::new(false);
 #[cfg(feature = "gpu")]
 static GPU: OnceLock<Option<plenka_filmscan::gpu::Gpu>> = OnceLock::new();
 
-/// Where the screen's slow filters run, as the "?" menu says it.
+/// Where the screen's slow filters run, as the gear's menu says it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
 pub enum State {
@@ -30,7 +30,7 @@ pub enum State {
     NotBuilt,
     /// `PLENKA_GPU=0`.
     OffByEnvironment,
-    /// Turned off in the "?" menu.
+    /// Turned off in the gear's menu.
     Off,
     /// Being looked for.
     Looking,

@@ -15,15 +15,16 @@ fn a_frame_mirrored_and_cropped_on_its_own() {
     h.state_mut().selected = Some(1);
     h.run_steps(2);
     // The frame's Mirror: its own (the roll's value), then its value on.
-    // The frame's own labels its value: found with the labels.
     h.get_by_label("Frame 2").click();
     h.run_steps(2);
+    unfold(&mut h, &["Geometry"]);
     let mirror = || By::new().role(Role::CheckBox).label("Mirror").include_labels();
-    assert_eq!(h.get_all(mirror()).count(), 2);
-    h.get_all(mirror()).next().unwrap().click();
-    h.run_steps(2);
+    h.get(By::new().role(Role::Label).label("Mirror").include_labels()).click_secondary();
+    h.run_steps(3);
+    h.get_by_label("Keep this value for the frame").click();
+    h.run_steps(3);
     assert_eq!(h.state().settings.frames[&2].get("mirror").and_then(|v| v.as_bool()), Some(false));
-    h.get_all(mirror()).nth(1).unwrap().click();
+    h.get(mirror()).click();
     h.run_steps(2);
     assert_eq!(h.state().settings.frames[&2].get("mirror").and_then(|v| v.as_bool()), Some(true));
     assert!(h.state().resolved.as_ref().unwrap().frames[&2].mirror);
@@ -46,7 +47,17 @@ fn a_picture_drawn_by_hand() {
     h.state_mut().select(0);
     h.state_mut().view.open = true;
     settle(&mut h);
+    // The Negative view shows its place, and lets it be.
     h.get_by_label("Negative").click();
+    h.run_steps(2);
+    let r = h.state().view.crop.on_screen.expect("drawn");
+    drag(&mut h, egui::pos2(r.right() - 1.0, r.center().y), r.center());
+    assert!(h.state().settings.frames.is_empty() && h.query_by_label("Reset crop").is_none());
+    // The tool's key goes back to the positive, to crop there.
+    h.key_press(egui::Key::C);
+    h.run_steps(2);
+    assert!(h.state().cropping() && !h.state().view.look.scan);
+    settle(&mut h);
     h.run_steps(2);
     // Uncropped (crop = "none"): the whole scan, its right edge dragged
     // to the middle.
@@ -71,11 +82,22 @@ fn a_picture_drawn_by_hand() {
     let [w, ht] = h.state().frames[0].texture.as_ref().unwrap().resolution();
     assert!((w as f32 / ht as f32 - 0.75).abs() < 0.05, "{w} x {ht}");
     // The frame's settings (the frame view shows "Frame 1" too).
-    h.state_mut().panel.target = Target::Frame;
+    h.state_mut().choose_target(Target::Frame);
     h.run_steps(2);
-    // On the panel, and on the crop panel of the Negative view.
-    assert_eq!(h.get_all_by_label("Reset crop").count(), 2);
-    h.get_all_by_label("Reset crop").next().unwrap().click();
+    // On the crop's panel, and with the geometry, where a button takes the
+    // tool up again.
+    h.get_by_label("Reset crop");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    unfold(&mut h, &["Geometry"]);
+    h.get_by_label("Crop frame 1…").click();
+    h.run_steps(2);
+    assert!(h.state().cropping());
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    h.get_by_label("Reset crop").scroll_to_me();
+    h.run_steps(20);
+    h.get_by_label("Reset crop").click();
     h.run_steps(2);
     assert!(h.state().settings.frames.get(&1).is_none_or(|t| !t.contains_key("picture")));
     settle(&mut h);
@@ -98,18 +120,22 @@ fn choose_ratio(h: &mut Harness<'_, App>, item: &str) {
 }
 
 #[test]
-fn cropped_to_a_ratio_on_the_negative_and_the_positive() {
+fn cropped_to_a_ratio() {
     let d = synthetic_roll("ratio", 2);
     let mut h = harness(d.clone(), false);
     settle(&mut h);
     h.state_mut().select(0);
     h.state_mut().view.open = true;
     settle(&mut h);
-    // The Negative view: square, the roll's.
-    h.get_by_label("Negative").click();
+    // Square: the frame's, then the roll's.
+    h.key_press(egui::Key::C);
     h.run_steps(2);
     choose_ratio(&mut h, "1:1");
-    assert_eq!(h.state().settings.roll.get("ratio").and_then(|v| v.as_str()), Some("1:1"));
+    assert_eq!(ratio(&h, Some(1)).as_deref(), Some("1:1"));
+    assert_eq!(ratio(&h, None), None);
+    h.get_by_label("Use this ratio for the roll").click();
+    h.run_steps(2);
+    assert_eq!((ratio(&h, Some(1)), ratio(&h, None).as_deref()), (None, Some("1:1")));
     settle(&mut h);
     h.run_steps(2);
     // The whole scan cut to a square; its right edge dragged in, the
@@ -120,11 +146,8 @@ fn cropped_to_a_ratio_on_the_negative_and_the_positive() {
     let p = picture_of(&h, 1);
     let side = 200.0 / 2400.0 * 25.4;
     assert!((p.2 - p.3).abs() < 0.02 && p.2 < side * 0.9, "{p:?}");
-    // The positive, cropped (C): the whole frame rendered, the outline
-    // over it; a corner dragged out, still square.
-    h.get_by_label("Positive").click();
-    h.run_steps(2);
-    h.key_press(egui::Key::C);
+    // The whole frame rendered, the outline over it; a corner dragged out,
+    // still square.
     settle(&mut h);
     h.run_steps(2);
     assert!(h.state().view.has(Tool::Crop));
@@ -140,12 +163,18 @@ fn cropped_to_a_ratio_on_the_negative_and_the_positive() {
     h.run_steps(1);
     h.key_press(egui::Key::Enter);
     h.run_steps(2);
-    assert_eq!(h.state().settings.roll.get("ratio").and_then(|v| v.as_str()), Some("7:5"));
+    assert_eq!((ratio(&h, Some(1)).as_deref(), ratio(&h, None).as_deref()), (Some("7:5"), Some("1:1")));
     // Escape: cropping done, the frame view still open.
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     assert!(!h.state().view.has(Tool::Crop) && h.state().view.open);
     settle(&mut h);
+}
+
+/// Frame `n`'s own ratio, or the roll's.
+fn ratio(h: &Harness<'_, App>, n: Option<u32>) -> Option<String> {
+    let s = &h.state().settings;
+    n.map_or(Some(&s.roll), |n| s.frames.get(&n)).and_then(|t| t.get("ratio")).and_then(|v| v.as_str()).map(String::from)
 }
 
 /// Frame `n`'s own angle.
@@ -165,7 +194,8 @@ fn a_picture_turned_by_dragging_and_levelled() {
     h.state_mut().select(0);
     h.state_mut().view.open = true;
     settle(&mut h);
-    h.get_by_label("Negative").click();
+    h.key_press(egui::Key::C);
+    settle(&mut h);
     h.run_steps(2);
     // Room around the scan to drag in.
     h.key_press(egui::Key::Minus);
@@ -187,7 +217,7 @@ fn a_picture_turned_by_dragging_and_levelled() {
     let q = h.state().view.crop.on_screen.expect("drawn");
     assert!(q.width() < r.width() * 0.95 && ((q.width() / q.height()) - (r.width() / r.height())).abs() < 0.02, "{q:?} in {r:?}");
     // Level: a line drawn 3 degrees off level takes 3 degrees off.
-    h.get_by_label("Level").click();
+    h.get_by_label("Draw a level line").click();
     h.run_steps(1);
     assert!(h.state().view.crop.level);
     let a0 = egui::pos2(q.left() + 20.0, c.y);
@@ -209,7 +239,7 @@ fn a_picture_turned_by_dragging_and_levelled() {
     h.run_steps(1);
     assert_eq!(h.state().backdrop, back.next());
     // Reset crop: not turned any more.
-    h.state_mut().panel.target = Target::Frame;
+    h.state_mut().choose_target(Target::Frame);
     h.run_steps(2);
     h.get_all_by_label("Reset crop").next().unwrap().click();
     h.run_steps(2);
@@ -251,7 +281,7 @@ fn a_perspective_put_right_by_itself() {
         (w.tilt.map_or(0.0, |t| t.vertical), w.degrees)
     };
     let near = |(v, d): (f64, f64)| (v - 8.0).abs() < 2.5 && (d - 2.0).abs() < 0.6;
-    for button in ["Auto", "Verticals"] {
+    for button in ["Straighten by itself", "Verticals only"] {
         h.get_by_label(button).click();
         h.run_steps(2);
         assert!(near(tilt(&h)) && h.state().settings.frames[&1].contains_key("angle"), "{button}: {:?}", tilt(&h));
@@ -262,7 +292,7 @@ fn a_perspective_put_right_by_itself() {
         assert_eq!(tilt(&h), (0.0, 0.0), "{button}");
     }
     // Reset takes back the angle it gave.
-    h.get_by_label("Auto").click();
+    h.get_by_label("Straighten by itself").click();
     h.run_steps(2);
     settle(&mut h);
     h.get_by_label("Reset perspective").click();
@@ -300,7 +330,7 @@ fn a_perspective_put_right_by_itself() {
         h.state_mut().select(i);
         settle(&mut h);
         h.run_steps(2);
-        h.get_by_label("Auto").click();
+        h.get_by_label("Straighten by itself").click();
         h.run_steps(3);
         assert!(h.query_by_label_contains(said).is_some(), "{said}");
         assert!(!h.state().settings.frames.contains_key(&(i as u32 + 1)));
@@ -392,12 +422,9 @@ fn a_frame_cropped_freely_in_a_roll_of_one_ratio() {
     h.state_mut().select(1);
     h.state_mut().view.open = true;
     settle(&mut h);
-    h.get_by_label("Negative").click();
+    h.key_press(egui::Key::C);
     h.run_steps(2);
     // Frame 2's own ratio: free.
-    h.get_by_label("this frame").click();
-    h.run_steps(2);
-    assert_eq!(h.state().settings.frames.get(&2).and_then(|t| t.get("ratio")).and_then(|v| v.as_str()), Some("3:2"));
     choose_ratio(&mut h, "free");
     assert_eq!(h.state().settings.frames.get(&2).and_then(|t| t.get("ratio")).and_then(|v| v.as_str()), Some("free"));
     assert_eq!(h.state().settings.roll.get("ratio").and_then(|v| v.as_str()), Some("3:2"));
@@ -414,7 +441,7 @@ fn a_frame_cropped_freely_in_a_roll_of_one_ratio() {
     assert_eq!(res.frames[&2].ratio, plenka_roll::settings::Ratio::Free);
     assert_eq!(res.roll.ratio.value(), Some(1.5));
     // Back to the roll's: the frame's own ratio goes.
-    h.get_by_label("the whole roll").click();
+    choose_ratio(&mut h, "3:2");
     h.run_steps(2);
     assert!(h.state().settings.frames.get(&2).is_none_or(|t| !t.contains_key("ratio")));
     settle(&mut h);
@@ -454,7 +481,7 @@ fn the_picture_turned_the_other_way() {
     h.key_press(egui::Key::C);
     settle(&mut h);
     h.run_steps(2);
-    h.get_by_label("Turn").click();
+    h.get_by_label("Turn the outline").click();
     h.run_steps(2);
     let p = picture_of(&h, 1);
     assert!((p.2 - 0.7).abs() < 0.02 && (p.3 - 1.4).abs() < 0.02, "{p:?}");

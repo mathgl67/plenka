@@ -2,18 +2,30 @@
 
 **Numériser** numérise le film dans le porte-film, comme
 [`plenka scan-frames`](scanning.md), dans le rouleau ouvert, dont la table
-lumineuse montre les vues au fil de la numérisation. Pour un nouveau
-rouleau, ouvrez d'abord son dossier : le menu du rouleau en haut à gauche
-(**Ouvrir un rouleau…**) le choisit ou le crée. L'écran montre le nom des scans et la vue par
-laquelle ce lot commence.
+lumineuse montre les vues au fil de la numérisation.
 
 ![L'écran Numériser après un aperçu](images/scan.webp)
 *L'aperçu du porte-film avec les vues trouvées, et les réglages de la numérisation.*
 
-Le panneau suit le travail en quatre étapes, celle à faire maintenant
-marquée : le film, l'aperçu, les vues à vérifier, la numérisation.
+Le panneau suit le travail en cinq étapes, celle à faire maintenant marquée :
+le rouleau, le film, l'aperçu, les vues à vérifier, la numérisation.
 
-## 1. Film
+## 1. Rouleau
+
+Tant qu'aucun rouleau n'est ouvert, les autres étapes attendent. Au milieu de la
+fenêtre :
+
+- **Nouveau rouleau…** demande un nom et le dossier où le mettre, gardé pour le
+  suivant. Le dossier du rouleau lui-même est créé par le premier aperçu.
+- **Ouvrir un dossier de scans…** en ouvre un qui existe.
+- **Récents** liste les rouleaux déjà ouverts, avec leurs vues, leur film et
+  leur date.
+
+Un dossier déposé sur la fenêtre s'ouvre aussi, comme par le menu du rouleau en
+haut à gauche. Une fois un rouleau ouvert, cette étape montre le nom des scans et
+la vue par laquelle ce lot commence.
+
+## 2. Film
 
 | | |
 |---|---|
@@ -21,7 +33,7 @@ marquée : le film, l'aperçu, les vues à vérifier, la numérisation.
 | **Film sur** | **Porte-film**, ou **Vitre** pour les 8x10 et autres plan-films posés sur la vitre (mise au point sur la vitre, sans nettoyage infrarouge) |
 | **Format** | le format de vue du film (`135`, `half`, `645`, `6x7`, `4x5`…) ou `auto` : voir [format de vue](scan-rolls.md#vues-qui-se-touchent-vues-vides) |
 
-## 2. Aperçu
+## 3. Aperçu
 
 | | |
 |---|---|
@@ -29,10 +41,18 @@ marquée : le film, l'aperçu, les vues à vérifier, la numérisation.
 | **Détection** | la marge gardée autour de chaque vue, et la vue la plus courte |
 
 **Aperçu** numérise le porte-film et dessine les vues trouvées, numérotées.
+Pendant ce temps, il dit ce que fait le scanner, et depuis combien de temps.
 
-## 3. Vues
+Un autre film, une autre place ou un autre format choisi ensuite : l'aperçu est
+assombri, **Périmé**, et il est à refaire.
 
-Vérifiez les vues trouvées ; **Modifier les vues** déplie comment les changer :
+## 4. Vues
+
+Vérifiez les vues trouvées. Une vue avec un **?** près de son numéro est à
+regarder d'abord, le panneau dit pourquoi : plus petite que les autres (coupée au
+bord ?), aucune image vue là, ou séparée d'une suite plus longue.
+
+**Modifier les vues** déplie comment les changer :
 
 - Faites glisser une vue pour la déplacer, ses bords pour la
   redimensionner.
@@ -44,13 +64,16 @@ Vérifiez les vues trouvées ; **Modifier les vues** déplie comment les changer
   <kbd>Espace</kbd> enfoncée, ou avec le bouton droit ou du milieu, pour
   déplacer la vue.
 
-## 4. Numériser
+## 5. Numériser
 
 | | |
 |---|---|
 | **Résolution** | des vues ; 2400 dpi par défaut. Choisissez-la dans la liste, ou **Personnalisé…** pour en taper une autre |
 | **Échantillons** | chaque ligne lue plusieurs fois et moyennée : moins de bruit dans les zones denses, autant de fois plus lent |
 | **Nettoyage infrarouge** | Digital ICE (film couleur et diapositives dans le porte-film ; désactivé pour les autres) |
+
+Dessous, ce qu'ils donnent : la taille des vues en pixels et sur le disque, et,
+une fois des vues numérisées ainsi sur ce scanner, la durée approximative du lot.
 
 **Numériser N vues** les numérise dans le dossier du rouleau, numérotées à la suite
 des scans déjà là : un second chargement de bandes est simplement le lot

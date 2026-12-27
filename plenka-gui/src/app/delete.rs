@@ -5,21 +5,21 @@
 //! the system's trash, their own settings and information removed, after a
 //! confirmation. The positives already exported stay.
 
-use crate::look;
 use crate::i18n::tr;
+use crate::question::{self, danger, safe};
 use super::App;
 use crate::work::Which;
 use eframe::egui;
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-/// Send `path` to the system's trash; the tests remove it instead, the
+/// Send `files` to the system's trash; the tests remove them instead, the
 /// user's trash left alone.
-pub(crate) fn discard(path: &Path) -> Result<(), String> {
+pub(crate) fn discard(files: &[PathBuf]) -> Result<(), String> {
     if cfg!(test) {
-        if path.is_dir() { std::fs::remove_dir_all(path) } else { std::fs::remove_file(path) }.map_err(|e| e.to_string())
+        files.iter().try_for_each(std::fs::remove_file).map_err(|e| e.to_string())
     } else {
-        trash::delete(path).map_err(|e| e.to_string())
+        trash::delete_all(files).map_err(|e| e.to_string())
     }
 }
 
@@ -39,37 +39,27 @@ impl App {
         let which = self.delete.clone();
         let files: Vec<PathBuf> = which.iter().flat_map(|&i| plenka_roll::files::frame_files(&self.frames[i].path)).collect();
         let dir = self.dir.clone().unwrap_or_default();
-        let mut answer = None;
-        let modal = egui::Modal::new(egui::Id::unique("delete-frame")).show(ctx, |ui| {
-            match which[..] {
-                [i] => {
-                    ui.heading(tr!("Delete frame {}?", self.frames[i].number));
-                    ui.label(tr!("These files go to the trash; the frame's own settings and information are removed:"));
-                }
-                _ => {
-                    ui.heading(tr!("Delete {} frames ({})?", which.len(), self.numbers_of(&which)));
-                    ui.label(tr!("These files go to the trash; the frames' own settings and information are removed:"));
-                }
-            }
+        let title = match which[..] {
+            [i] => tr!("Delete frame {}?", self.frames[i].number),
+            _ => tr!("Delete {} frames ({})?", which.len(), self.numbers_of(&which)),
+        };
+        let trash = match which[..] {
+            [i] => tr!("Move frame {} to the trash", self.frames[i].number),
+            _ => tr!("Move {} frames to the trash", which.len()),
+        };
+        let body = |ui: &mut egui::Ui| {
+            ui.label(match which[..] {
+                [_] => tr!("These files go to the trash; the frame's own settings and information are removed:"),
+                _ => tr!("These files go to the trash; the frames' own settings and information are removed:"),
+            });
             egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
                 for p in &files {
                     ui.monospace(p.strip_prefix(&dir).unwrap_or(p).display().to_string());
                 }
             });
             ui.label(egui::RichText::new(tr!("The positives already exported stay.")).weak());
-            ui.add_space(look::GAP);
-            ui.horizontal(|ui| {
-                if ui.button(tr!("Move to trash")).clicked() {
-                    answer = Some(true);
-                }
-                if ui.button(tr!("Cancel")).clicked() {
-                    answer = Some(false);
-                }
-            });
-        });
-        if modal.should_close() && answer.is_none() {
-            answer = Some(false);
-        }
+        };
+        let answer = question::ask(ctx, "delete-frame", &title, body, &[safe(false, tr!("Cancel")), danger(true, &trash)], false);
         if let Some(yes) = answer {
             self.delete.clear();
             if yes {
@@ -127,7 +117,7 @@ impl App {
     /// Frame `i`'s files to the trash; whether its scan is gone.
     fn discard_files(&mut self, i: usize) -> bool {
         for p in plenka_roll::files::frame_files(&self.frames[i].path) {
-            match discard(&p) {
+            match discard(std::slice::from_ref(&p)) {
                 Ok(()) => self.log.push(format!("{}: moved to the trash", p.display())),
                 Err(e) => {
                     self.fail(format!("{}: {e}", p.display()));

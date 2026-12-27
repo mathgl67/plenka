@@ -868,7 +868,7 @@ fn export_by_recipes_with_a_contact_sheet() {
     settle(&mut h);
     h.get_by_label("Export").click();
     h.run_steps(2);
-    h.get_by_label("Recipes…").click();
+    h.get_by_label("Edit the recipes").click();
     h.run_steps(2);
     // A window takes a few frames to be laid out.
     h.run_steps(4);
@@ -921,11 +921,11 @@ fn export_by_recipes_with_a_contact_sheet() {
     h.state_mut().set(None, "name", Some(toml::Value::String("{number}".into())));
     h.state_mut().resolve();
     h.run_steps(2);
-    assert!(h.state().resolved.is_err() && h.get_by_label("Export the roll").accesskit_node().is_disabled());
+    assert!(h.state().resolved.is_err() && !h.state().can_export());
     h.state_mut().set(None, "name", Some(toml::Value::String("{number}_{frame}".into())));
     h.state_mut().resolve();
     h.run_steps(2);
-    h.get_by_label("Export the roll").click();
+    export_roll(&mut h);
     wait(&mut h, "the export", |a| a.export.as_ref().is_some_and(|e| e.done.is_some()));
     assert_eq!(h.state().export.as_ref().unwrap().done, Some(Ok(())));
     assert!(d.join("tiff/2026-06_01.tiff").exists() && d.join("recipe-web/2026-06_03.jpg").exists() && d.join("2026-06-contact.pdf").exists());
@@ -933,25 +933,61 @@ fn export_by_recipes_with_a_contact_sheet() {
     let file = SettingsFile::load(&d.join(FILE_NAME)).unwrap();
     assert_eq!(file.roll.get("export").map(|v| v.to_string()), Some("[\"tiff\", \"recipe\"]".into()));
     assert_eq!(file.roll.get("contact-sheet").and_then(|v| v.as_bool()), Some(true));
-    // Exported again: asked first, as the folders hold the first export;
-    // cancelled, nothing touched.
-    std::fs::write(d.join("tiff/old.tiff"), b"x").unwrap();
-    h.get_by_label("Export the roll").click();
-    h.run_steps(4);
-    h.get_by_label_contains("These folders already hold files");
-    h.get_by_label("Cancel").click();
+    // Told how many, how long; the folders to open.
     h.run_steps(2);
-    assert!(h.state().replace.is_none() && h.query_by_label_contains("These folders already hold files").is_none());
-    assert!(d.join("tiff/old.tiff").exists());
-    // Emptied, then written again.
-    h.get_by_label("Export the roll").click();
-    h.run_steps(4);
-    h.get_by_label("tiff: 4 files");
-    h.get_by_label("Move to trash and export").click();
+    h.get_by_label_contains("7 files written in ");
+    h.get_by_label(&sep("Open tiff/"));
+    h.get_by_label(&sep("Open recipe-web/"));
+    // Exported again: nothing asked, its own files replaced, the other kept.
+    std::fs::write(d.join("tiff/old.tiff"), b"x").unwrap();
+    std::fs::write(d.join("tiff/2026-06_01.tiff"), b"x").unwrap();
+    export_roll(&mut h);
     wait(&mut h, "the export", |a| a.export.as_ref().is_some_and(|e| e.done.is_some()));
     assert_eq!(h.state().export.as_ref().unwrap().done, Some(Ok(())));
+    assert!(d.join("tiff/old.tiff").exists() && std::fs::metadata(d.join("tiff/2026-06_01.tiff")).unwrap().len() > 1 && d.join("r-01.tiff").exists());
+    // Told; sent to the trash once asked, the export's own left.
+    h.run_steps(2);
+    h.get_by_label("1 other file there, kept");
+    h.get_by_label("Move to trash…").click();
+    h.run_steps(4);
+    h.get_by_label(&sep("tiff/old.tiff"));
+    h.get_by_label("Cancel").click();
+    h.run_steps(2);
+    assert!(h.state().others.is_none() && d.join("tiff/old.tiff").exists());
+    h.get_by_label("Move to trash…").click();
+    h.run_steps(4);
+    h.get_by_label("Move it to the trash").click();
+    h.run_steps(3);
     assert!(!d.join("tiff/old.tiff").exists() && d.join("tiff/2026-06_01.tiff").exists() && d.join("r-01.tiff").exists());
-    assert!(h.state().log.iter().any(|l| l.starts_with("Emptied tiff: ")), "{:?}", h.state().log);
+    assert!(h.query_by_label("1 other file there, kept").is_none());
+}
+
+/// The last recipe can be unticked: nothing is exported until one is ticked,
+/// and the roll's setting stays.
+#[test]
+fn no_recipe_ticked_exports_nothing() {
+    let d = synthetic_roll("export-none", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.get_by_label("Export").click();
+    h.run_steps(2);
+    let tick = |h: &mut Harness<'_, App>, name: &str| {
+        h.get(By::new().role(Role::CheckBox).label(name).include_labels()).click();
+        h.run_steps(2);
+    };
+    tick(&mut h, "tiff");
+    assert!(!h.state().can_export() && h.state().settings.roll.get("export").is_none());
+    h.get_by_label_contains("Tick a recipe to export");
+    assert!(h.get_by_label(&keys("Export the frame (Ctrl+E)")).accesskit_node().is_disabled());
+    tick(&mut h, "jpeg");
+    assert!(h.state().can_export());
+    assert_eq!(h.state().settings.roll.get("export").map(|v| v.to_string()), Some("[\"jpeg\"]".into()));
+    // Left so: the roll's again.
+    tick(&mut h, "jpeg");
+    assert!(!h.state().can_export());
+    h.get_by_label("Settings").click();
+    h.run_steps(2);
+    assert!(h.state().can_export());
 }
 
 /// The dust an export found goes to the frames it exported, wherever they
@@ -967,7 +1003,7 @@ fn an_export_marks_its_own_frames() {
     let marked = |h: &Harness<'_, App>| h.state().frames.iter().map(|f| f.dirt.is_some()).collect::<Vec<_>>();
     // Exported in another order than the frames' now.
     let scans = vec![d.join("r-02.tiff"), d.join("r-01.tiff")];
-    let under_way = |a: &mut App| a.export = Some(Export { cancel: Default::default(), scans: scans.clone(), pass: Pass::Render, at: 1, count: 2, done: None });
+    let under_way = |a: &mut App| a.export = Some(Export { cancel: Default::default(), scans: scans.clone(), pass: Pass::Render, at: 1, count: 2, made: Default::default(), done: None });
     let done = || Msg::ExportDone(Ok(vec![Some(dust), None]));
     under_way(h.state_mut());
     h.state().work.tx.send(done()).unwrap();
@@ -984,7 +1020,7 @@ fn an_export_marks_its_own_frames() {
 }
 
 /// The selected frames exported: their files alone written, the folders not
-/// emptied, the contact sheet left; the top bar's button still the roll's.
+/// emptied, the contact sheet left; then the whole roll.
 #[test]
 fn the_selection_exported() {
     let d = synthetic_roll("export-part", 3);
@@ -1000,7 +1036,7 @@ fn the_selection_exported() {
         assert_eq!(h.state().export.as_ref().unwrap().done, Some(Ok(())));
         h.run_steps(2);
     };
-    h.get_by_label("Export the roll").click();
+    export_roll(&mut h);
     done(&mut h);
     let name = d.file_name().unwrap().to_string_lossy().into_owned();
     let file = |n: u32| d.join(format!("tiff/{name}-0{n}.tiff"));
@@ -1017,9 +1053,8 @@ fn the_selection_exported() {
     h.run_steps(2);
     h.get_by_label_contains(&sep(&format!("tiff/{name}-02.tiff…")));
     assert!(h.query_by_label_contains("-contact.pdf").is_none());
-    h.get_by_label(&keys("Export frame 2 (Ctrl+E)")).click();
+    h.get_by_label(&keys("Export frame 2: tiff (Ctrl+E)")).click();
     h.run_steps(1);
-    assert!(h.state().replace.is_none());
     done(&mut h);
     let marked = |p: &std::path::Path| std::fs::read(p).unwrap() == b"x";
     assert_eq!(std::fs::read(file(2)).unwrap(), whole);
@@ -1028,14 +1063,17 @@ fn the_selection_exported() {
     h.state_mut().select_all();
     h.state_mut().click(1, crate::app::selection::Click::Toggle);
     h.run_steps(2);
-    h.get_by_label(&keys("Export the 2 selected frames (Ctrl+E)")).click();
+    h.get_by_label(&keys("Export the 2 selected frames: tiff (Ctrl+E)")).click();
     h.run_steps(1);
     done(&mut h);
     assert!(!marked(&file(1)) && !marked(&file(3)) && marked(&sheet));
-    // The whole roll's still asks.
-    h.get_by_label("Export the roll").click();
-    h.run_steps(4);
-    assert!(h.state().replace.is_some());
+    // The whole roll, its other file kept.
+    h.get_by_label("Whole roll").click();
+    h.run_steps(2);
+    h.get_by_label(&keys("Export 3 frames: tiff (Ctrl+E)")).click();
+    h.run_steps(1);
+    done(&mut h);
+    assert!(!marked(&sheet) && marked(&d.join("tiff/other.tiff")));
 }
 
 /// An export stopped: told as failed, in the report too; the report keeps
@@ -1049,7 +1087,7 @@ fn an_export_stopped_and_a_long_report() {
     // could be clicked), stopped, then told it failed.
     let cancel = Arc::new(AtomicBool::new(false));
     let scans = h.state().frames.iter().map(|f| f.path.clone()).collect();
-    h.state_mut().export = Some(Export { cancel: cancel.clone(), scans, pass: Pass::Render, at: 1, count: 3, done: None });
+    h.state_mut().export = Some(Export { cancel: cancel.clone(), scans, pass: Pass::Render, at: 1, count: 3, made: Default::default(), done: None });
     h.run_steps(2);
     h.get_by_label("Stop").click();
     h.run_steps(2);
@@ -1158,7 +1196,7 @@ fn closing_during_an_export_asks() {
     close(&mut h);
     assert_eq!(h.state().quit, Quit::No);
     let cancel = Arc::new(AtomicBool::new(false));
-    h.state_mut().export = Some(Export { cancel: cancel.clone(), scans: Vec::new(), pass: Pass::Render, at: 0, count: 1, done: None });
+    h.state_mut().export = Some(Export { cancel: cancel.clone(), scans: Vec::new(), pass: Pass::Render, at: 0, count: 1, made: Default::default(), done: None });
     close(&mut h);
     assert_eq!(h.state().quit, Quit::Asked);
     h.key_press(egui::Key::Escape);
@@ -1199,14 +1237,18 @@ fn closing_goes_on_or_does_not_wait() {
     let mut h = harness(d.clone(), false);
     settle(&mut h);
     let cancel = Arc::new(AtomicBool::new(false));
-    h.state_mut().export = Some(Export { cancel: cancel.clone(), scans: Vec::new(), pass: Pass::Render, at: 0, count: 1, done: None });
+    h.state_mut().export = Some(Export { cancel: cancel.clone(), scans: Vec::new(), pass: Pass::Render, at: 0, count: 1, made: Default::default(), done: None });
     h.state_mut().quit = Quit::Asked;
     h.run_steps(2);
     h.get_by_label("Go on working").click();
     h.run_steps(2);
     assert_eq!((h.state().quit, cancel.load(Ordering::Relaxed)), (Quit::No, false));
     h.state_mut().quit = Quit::Stopping;
+    h.run_steps(3);
+    // The only answer loses something: Enter does not give it.
+    h.key_press(egui::Key::Enter);
     h.run_steps(2);
+    assert_eq!(h.state().quit, Quit::Stopping);
     h.get_by_label("Quit now").click();
     h.run_steps(2);
     assert_eq!(h.state().quit, Quit::Now);
@@ -1329,11 +1371,19 @@ fn long_names_keep_the_export_tab() {
     h.run_steps(6);
     assert_eq!(right(&h), before, "the panel is not wider");
     let tops: Vec<f32> = (0..3).map(|n| h.get(By::new().role(Role::CheckBox).label(&long(n)).include_labels()).rect().top()).collect();
-    assert!(tops.windows(2).all(|t| (18.0..30.0).contains(&(t[1] - t[0]))), "{tops:?}");
+    assert!(tops.windows(2).all(|t| (18.0..45.0).contains(&(t[1] - t[0]))), "{tops:?}");
     h.state_mut().set(None, "border-on", Some(toml::Value::Array((0..2).map(|n| toml::Value::String(long(n))).collect())));
     h.state_mut().resolve();
     h.run_steps(6);
     assert_eq!(right(&h), before, "nor for the files listed");
+    h.state_mut().set(None, "export", Some(toml::Value::Array(vec![long(0).into()])));
+    h.state_mut().resolve();
+    let ctx = h.ctx.clone();
+    h.state_mut().ask_export(&ctx);
+    wait(&mut h, "the export", |a| !a.exporting());
+    h.run_steps(6);
+    h.get_by_label_contains("Open 0 a recipe");
+    assert_eq!(right(&h), before, "nor for the folder to open");
     h.state_mut().set(None, "export", Some(toml::Value::Array(vec!["dng".into()])));
     h.state_mut().resolve();
     h.run_steps(3);
@@ -1396,6 +1446,52 @@ fn used_from_its_window_removed_and_put_back() {
         h.key_press(egui::Key::Escape);
         h.run_steps(3);
     }
+}
+
+/// The bar's button rejects too; those kept alone shown, a frame rejected
+/// gives way to the next, the keys and Select all pass over it.
+#[test]
+fn rejected_frames_are_hidden() {
+    use crate::app::selection::Showing;
+    let d = synthetic_roll("reject-hide", 4);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let click = |h: &mut Harness<'_, App>, name: &str| {
+        h.get_by_label(name).click();
+        h.run_steps(3);
+    };
+    h.state_mut().select(1);
+    h.run_steps(2);
+    assert!(h.query_by_label("Kept").is_none());
+    click(&mut h, "Reject");
+    assert!(h.state().rejected(1) && h.state().selected == Some(1));
+    click(&mut h, "Kept");
+    assert!(h.query_by_label("r-02.tiff").is_none());
+    assert_eq!(h.state().selected, Some(2));
+    h.key_press(egui::Key::X);
+    h.run_steps(3);
+    assert_eq!((h.state().rejected(2), h.state().selected), (true, Some(3)));
+    h.key_press(egui::Key::ArrowLeft);
+    h.run_steps(2);
+    assert_eq!(h.state().selected, Some(0));
+    h.state_mut().extend_to(3);
+    assert_eq!(h.state().selection(), [0, 3]);
+    // The frame view goes over them too.
+    h.state_mut().select(0);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    click(&mut h, "›");
+    assert_eq!(h.state().selected, Some(3));
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    click(&mut h, "Rejected");
+    assert_eq!(h.state().frames_shown(), [1, 2]);
+    h.state_mut().select_all();
+    h.run_steps(2);
+    // None left there: all are shown.
+    click(&mut h, "No longer rejected");
+    assert_eq!((h.state().showing, h.state().frames_shown().len()), (Showing::All, 4));
+    settle(&mut h);
 }
 
 /// X rejects the selected frames, takes them back; nothing is measured nor

@@ -19,6 +19,8 @@ pub enum Icon {
     /// Open: what it stands by is shown.
     Eye(bool),
     Reset,
+    Undo,
+    Redo,
     Pipette,
     Crop,
     Masks,
@@ -26,8 +28,17 @@ pub enum Icon {
     Ring,
     Compare,
     Sliders,
-    Sun,
-    Moon,
+    Gear,
+    /// Crossed out: left out of the export.
+    Reject,
+    /// A line to draw along a horizon.
+    Level,
+    /// An outline upright and lying.
+    Outline,
+    /// A front leaning, put right.
+    Upright,
+    Verticals,
+    Lines,
 }
 
 /// An icon's button, points.
@@ -50,8 +61,25 @@ pub fn button(ui: &mut egui::Ui, icon: Icon, name: &str, hover: &str) -> egui::R
     resp.on_hover_text(hover).on_disabled_hover_text(hover)
 }
 
-/// `icon` in the middle of `rect`, in `color`, drawn for [`SIZE`]; the
-/// moon's hollow is `ground`'s.
+/// A button with `icon` before its `text`; `on`: whether what it switches is
+/// on, none for an action.
+pub fn labelled(ui: &mut egui::Ui, icon: Icon, text: &str, on: Option<bool>) -> egui::Response {
+    let salt = egui::IdSalt::new("icon");
+    let what = (egui::Atom::custom(salt, Vec2::splat(SIZE - 2.0)), text);
+    let button = match on {
+        Some(on) => egui::Button::selectable(on, what).frame_when_inactive(true),
+        None => egui::Button::new(what),
+    };
+    let out = button.atom_ui(ui);
+    if let Some(rect) = out.rect(salt) {
+        let v = ui.style().interact_selectable(&out.response, on == Some(true));
+        paint(ui.painter(), icon, rect, v.fg_stroke.color, v.weak_bg_fill);
+    }
+    out.response
+}
+
+/// `icon` in the middle of `rect`, in `color`, drawn for [`SIZE`]; a hollow is
+/// `ground`'s.
 pub fn paint(p: &egui::Painter, icon: Icon, rect: Rect, color: Color32, ground: Color32) {
     let c = rect.center();
     let s = Stroke::new(1.5, color);
@@ -94,6 +122,8 @@ pub fn paint(p: &egui::Painter, icon: Icon, rect: Rect, color: Color32, ground: 
             }
         }
         Icon::Reset => reset(p, rect, s),
+        Icon::Undo => back(p, c, -1.0, s),
+        Icon::Redo => back(p, c, 1.0, s),
         Icon::Pipette => {
             // Slanted: the bulb, the collar, the glass.
             let (along, side) = (vec2(1.0, -1.0) * 0.707, vec2(1.0, 1.0) * 0.707);
@@ -141,16 +171,47 @@ pub fn paint(p: &egui::Painter, icon: Icon, rect: Rect, color: Color32, ground: 
                 p.circle_filled(c + vec2(x, y), 1.8, color);
             }
         }
-        Icon::Sun => {
-            p.circle_filled(c, 4.0, color);
+        Icon::Gear => {
             for i in 0..8 {
                 let d = Vec2::angled(i as f32 * std::f32::consts::FRAC_PI_4);
-                p.line_segment([c + d * 6.5, c + d * 9.0], s);
+                p.line_segment([c + d * 4.5, c + d * 8.0], Stroke::new(3.0, color));
+            }
+            p.circle_filled(c, 5.8, color);
+            p.circle_filled(c, 2.4, ground);
+        }
+        Icon::Reject => {
+            p.circle_stroke(c, 6.5, s);
+            p.line_segment([c - vec2(4.6, 4.6), c + vec2(4.6, 4.6)], s);
+        }
+        Icon::Level => {
+            // The line drawn, and what is level.
+            p.hline(c.x - 7.0..=c.x + 7.0, c.y + 4.5, Stroke::new(1.0, color));
+            p.line_segment([c + vec2(-7.0, 1.0), c + vec2(7.0, -5.0)], s);
+            for d in [vec2(-7.0, 1.0), vec2(7.0, -5.0)] {
+                p.circle_filled(c + d, 2.0, color);
             }
         }
-        Icon::Moon => {
-            p.circle_filled(c, 7.0, color);
-            p.circle_filled(c + vec2(3.5, -3.0), 6.0, ground);
+        Icon::Outline => {
+            p.rect_stroke(Rect::from_center_size(c + vec2(-3.0, 0.0), vec2(8.0, 13.0)), 1.0, s, StrokeKind::Middle);
+            p.rect_stroke(Rect::from_center_size(c + vec2(1.0, 2.5), vec2(13.0, 8.0)), 1.0, Stroke::new(1.0, color), StrokeKind::Middle);
+        }
+        Icon::Upright => {
+            // A front that leans, in the one it becomes.
+            p.rect_stroke(Rect::from_center_size(c, vec2(14.0, 13.0)), 0.0, Stroke::new(1.0, color), StrokeKind::Middle);
+            p.add(Shape::closed_line(vec![c + vec2(-2.5, -3.5), c + vec2(2.5, -3.5), c + vec2(4.5, 4.0), c + vec2(-4.5, 4.0)], s));
+        }
+        Icon::Verticals => {
+            for x in [-5.0, 0.0, 5.0] {
+                p.vline(c.x + x, c.y - 6.5..=c.y + 6.5, s);
+            }
+        }
+        Icon::Lines => {
+            for (a, b) in [(vec2(-5.5, 6.0), vec2(-3.0, -6.0)), (vec2(5.5, 6.0), vec2(3.0, -6.0))] {
+                p.line_segment([c + a, c + b], s);
+                for d in [a, b] {
+                    p.circle_filled(c + d, 2.0, color);
+                }
+            }
         }
     }
 }
@@ -165,6 +226,15 @@ fn turn(p: &egui::Painter, c: Pos2, d: f32, s: Stroke) {
     p.add(Shape::line(line, s));
     let tip = at(88f32.to_radians());
     p.add(Shape::convex_polygon(vec![tip + vec2(0.0, 1.0), tip + vec2(-3.2, -3.6), tip + vec2(3.2, -3.6)], s.color, Stroke::NONE));
+}
+
+/// An arrow to a side (`d`: 1 right, -1 left), its tail folded under it.
+fn back(p: &egui::Painter, c: Pos2, d: f32, s: Stroke) {
+    let at = |x: f32, y: f32| c + vec2(d * x, y);
+    // A half circle from the arrow's line to the tail's.
+    let bend = (0..=12).map(|k| (k as f32 / 12.0 * std::f32::consts::PI).sin_cos()).map(|(sin, cos)| at(-2.5 - 4.0 * sin, 1.0 - 4.0 * cos));
+    p.add(Shape::line(std::iter::once(at(4.0, -3.0)).chain(bend).chain([at(3.0, 5.0)]).collect(), s));
+    p.add(Shape::convex_polygon(vec![at(7.5, -3.0), at(3.0, -6.5), at(3.0, 0.5)], s.color, Stroke::NONE));
 }
 
 /// A round arrow turning back.

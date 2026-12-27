@@ -2,17 +2,28 @@
 
 **Scan** scans the film in the holder, as
 [`plenka scan-frames`](scanning.md) does, into the roll open, which shows
-the frames on the light table as they come in. For a new roll, open its
-folder first: the roll's menu at the top left (**Open a roll…**) chooses or creates it. The screen
-shows the scans' names and the frame this batch starts at.
+the frames on the light table as they come in.
 
 ![The Scan screen after a preview](images/scan.webp)
 *The holder's preview with the frames found, and the scan's settings.*
 
-The panel follows the work in four steps, the one to do now marked: the film,
-the preview, the frames to check, the scan.
+The panel follows the work in five steps, the one to do now marked: the roll,
+the film, the preview, the frames to check, the scan.
 
-## 1. Film
+## 1. Roll
+
+Until a roll is open, the other steps wait. In the middle of the window:
+
+- **New roll…** asks for a name and the folder to put it in, kept for the next
+  one. The roll's own folder is created by the first preview.
+- **Open a folder of scans…** opens one already there.
+- **Recent** lists the rolls opened before, with their frames, film and date.
+
+A folder dropped on the window opens too; so does the roll's menu at the top
+left. Once a roll is open, this step shows the scans' names and the frame this
+batch starts at.
+
+## 2. Film
 
 | | |
 |---|---|
@@ -20,18 +31,26 @@ the preview, the frames to check, the scan.
 | **Film on** | **Holder**, or **Glass** for 8x10 and other sheets laid on the glass (focused on the glass, no infrared cleaning) |
 | **Format** | the film's frame format (`135`, `half`, `645`, `6x7`, `4x5`…) or `auto`: see [frame sizes](scan-rolls.md#frames-that-touch-blank-frames) |
 
-## 2. Preview
+## 3. Preview
 
 | | |
 |---|---|
 | **Preview at** | the preview's resolution: finer to place frames by hand, slower |
 | **Detection** | the margin kept around each frame, and the shortest frame |
 
-**Preview** scans the holder and draws the frames found, numbered.
+**Preview** scans the holder and draws the frames found, numbered. Meanwhile it
+says what the scanner is doing, and for how long.
 
-## 3. Frames
+Another film, place or format chosen after it: the preview is dimmed, **Out of
+date**, and is to be made again.
 
-Check the frames found; **Editing the frames** unfolds how to change them:
+## 4. Frames
+
+Check the frames found. One with a **?** by its number is to be looked at first,
+the panel says why: smaller than the others (cut at the edge?), no picture seen
+there, or cut from a longer run.
+
+**Editing the frames** unfolds how to change them:
 
 - Drag a frame to move it, its edges to resize it.
 - Drag on the holder to draw a frame detection missed.
@@ -40,13 +59,16 @@ Check the frames found; **Editing the frames** unfolds how to change them:
 - Scroll (or <kbd>+</kbd> <kbd>-</kbd>) to zoom; drag with <kbd>Space</kbd>
   held, or with the right or middle button, to move the view.
 
-## 4. Scan
+## 5. Scan
 
 | | |
 |---|---|
 | **Resolution** | of the frame scans; 2400 dpi by default. Choose one in the list, or **Custom…** to type any other |
 | **Multisampling** | each line read several times and averaged: less noise in dense areas, as many times slower |
 | **Infrared cleaning** | Digital ICE (color film and slides in the holder; off for the others) |
+
+Under them, what they make: the frames' size in pixels and on the disk, and, once
+frames were scanned like that on this scanner, about how long the batch takes.
 
 **Scan N frames** scans them into the roll's folder, numbered on after the scans
 already there: a second load of strips is simply the next batch. The

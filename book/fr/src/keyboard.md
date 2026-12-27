@@ -1,8 +1,9 @@
 # Clavier et souris
 
 Quelques touches font l'essentiel du travail sur un rouleau ; **?** dans
-la barre du haut (ou <kbd>F1</kbd>) les liste toutes, celles de l'écran
-affiché d'abord. Elles agissent sauf pendant la saisie d'un texte. Une
+la barre du haut (ou <kbd>F1</kbd>) les ouvre dans une fenêtre : celles de l'écran ou
+de l'outil en main, les autres repliées sous leurs titres, et un champ pour en
+trouver une par une touche ou un mot. Elles agissent sauf pendant la saisie d'un texte. Une
 lettre est celle que porte la touche ; <kbd>1</kbd> à <kbd>5</kbd> sont les
 touches à cette place, sans <kbd>Maj</kbd> en AZERTY aussi.
 
@@ -22,6 +23,7 @@ touches à cette place, sans <kbd>Maj</kbd> en AZERTY aussi.
 | <kbd>F7</kbd>, <kbd>F8</kbd> | montrer ou masquer le panneau latéral, l'histogramme |
 | <kbd>F9</kbd> | le fond des images : gris moyen, noir, blanc |
 | <kbd>F11</kbd> | la fenêtre en plein écran, ou non |
+| <kbd>Ctrl</kbd>+<kbd>+</kbd>, <kbd>Ctrl</kbd>+<kbd>-</kbd>, <kbd>Ctrl</kbd>+<kbd>0</kbd> | une interface plus grande, plus petite ; retour à 100 % |
 | <kbd>Tab</kbd>, <kbd>Maj</kbd>+<kbd>Tab</kbd> | le contrôle suivant, précédent, entouré ; il prend <kbd>Espace</kbd> et <kbd>Entrée</kbd> (un clic) et les flèches, jusqu'à <kbd>Échap</kbd> : les autres touches font ce qui est dit ici |
 | <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>P</kbd> | la fenêtre Performances : le temps que prend le travail |
 | <kbd>F1</kbd> | cette aide |
@@ -48,7 +50,7 @@ touches à cette place, sans <kbd>Maj</kbd> en AZERTY aussi.
 | <kbd>Ctrl</kbd>+<kbd>A</kbd> | sélectionner toutes les vues |
 | <kbd>Ctrl</kbd>+clic, <kbd>Maj</kbd>+clic | ajouter une vue à la sélection ou l'en retirer ; sélectionner toutes celles jusqu'à elle |
 | <kbd>Maj</kbd>+flèches, <kbd>Début</kbd>, <kbd>Fin</kbd> | étendre la sélection |
-| <kbd>Échap</kbd> | arrêter la mesure et les rendus en cours ; sinon revenir à une seule vue sélectionnée |
+| <kbd>Échap</kbd> | arrêter la mesure et les rendus en cours ; sinon revenir à une seule vue sélectionnée, puis à aucune |
 
 ## Les réglages
 
@@ -59,7 +61,7 @@ touches à cette place, sans <kbd>Maj</kbd> en AZERTY aussi.
 | <kbd>Alt</kbd>+<kbd>Haut</kbd>, <kbd>Alt</kbd>+<kbd>Bas</kbd> | de même, aussi sur la table lumineuse ; ou <kbd>Page préc.</kbd> <kbd>Page suiv.</kbd> |
 | <kbd>Alt</kbd>+<kbd>Gauche</kbd>, <kbd>Alt</kbd>+<kbd>Droite</kbd> | le réglage actif précédent, suivant, dans l'ordre du panneau |
 | <kbd>Retour arrière</kbd> | le réglage actif à sa valeur par défaut (celui d'une vue : à celle du rouleau) |
-| <kbd>V</kbd> | les réglages du rouleau entier, ou ceux de la vue sélectionnée (la table lumineuse règle le rouleau, la vue en grand la vue) |
+| <kbd>V</kbd> | les réglages du rouleau entier, ou ceux de la vue sélectionnée (au départ, la table lumineuse règle le rouleau, ou les vues sélectionnées quand elles sont plusieurs ; la vue en grand, la vue) |
 | <kbd>I</kbd> | la pipette : du point noir ; à nouveau : du point blanc, puis d'un gris (diapositives : le gris seul ; N&B : pas de gris) |
 
 ## La vue en grand
@@ -69,7 +71,7 @@ touches à cette place, sans <kbd>Maj</kbd> en AZERTY aussi.
 | <kbd>C</kbd> | [recadrer](crop.md#recadrer-à-des-proportions) sur le positif |
 | <kbd>M</kbd> | [les masques](masks.md) : une partie de l'image plus claire ou plus sombre |
 | <kbd>S</kbd> | [la retouche](retouch.md), le tampon : une poussière, un poil, une rayure |
-| <kbd>G</kbd> | l'anneau : la vue entourée de variantes de sa couleur ou de son ton |
+| <kbd>G</kbd> | les variantes : la vue parmi d'autres de sa couleur ou de son ton |
 | <kbd>N</kbd> | le négatif et la place de l'image |
 | <kbd>A</kbd> | avant et après côte à côte ; tenue : l'image avant les changements, jusqu'à ce que la touche soit relâchée |
 | <kbd>Z</kbd> | 100 %, ou l'image entière |

@@ -7,7 +7,10 @@ peut être défait.
 
 <kbd>Ctrl</kbd>+<kbd>Z</kbd> annule un changement,
 <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>Z</kbd> (ou <kbd>Ctrl</kbd>+<kbd>Y</kbd>)
-le rétablit. Les deux sont aussi dans le menu **Historique**.
+le rétablit ; les deux flèches de la barre du haut aussi. Un message dit ce
+qui a changé, et à qui c'est : *annulé : contraste, rouleau entier*. Après une
+suppression de vues, annuler rend leurs réglages, pas leurs scans, qui sont
+dans la corbeille du système.
 
 Pour défaire un seul réglage, double-cliquez sur son nom : il revient à sa
 valeur par défaut (celui d'une vue, à celle du rouleau). **Réinitialiser la

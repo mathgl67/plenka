@@ -2,17 +2,17 @@
 
 ## Dans l'interface
 
-Cliquez sur **Exporter le film**, ou appuyez sur
-<kbd>Ctrl</kbd>+<kbd>E</kbd> deux fois (la première montre l'onglet
-**Export**). Les fichiers vont dans le dossier du rouleau :
-`tiff/` par défaut. Pour choisir ce qui est écrit, ouvrez l'onglet
-**Export** et cochez une ou plusieurs recettes.
+Cliquez sur **Exporter…** dans la barre du haut, ou appuyez sur
+<kbd>Ctrl</kbd>+<kbd>E</kbd> : l'onglet **Export** s'ouvre. Cochez une ou
+plusieurs recettes, puis cliquez sur le bouton en bas de l'onglet, ou appuyez à
+nouveau sur <kbd>Ctrl</kbd>+<kbd>E</kbd>. Les fichiers vont dans le dossier du
+rouleau : `tiff/` par défaut.
 
 ![L'onglet Export](images/export.webp)
 *L'onglet Export, une planche contact demandée.*
 
-Si les dossiers contiennent déjà un export précédent, plenka demande avant
-de les vider : voir [L'onglet Export](export.md). Pour exporter quelques
+Les fichiers d'un export précédent sont remplacés, les autres fichiers des
+dossiers gardés : voir [L'onglet Export](export.md). Pour exporter quelques
 vues, sélectionnez-les et choisissez **Sélection** dans l'onglet : voir
 [Quelques vues seulement](export.md#quelques-vues-seulement).
 
@@ -28,12 +28,12 @@ plenka convert 2026-014/ -o ailleurs/ --format jpeg --resize 2048
 
 Les recettes sont les vôtres, pas celles du rouleau : tous les rouleaux
 peuvent s'en servir. plenka en fournit trois, `tiff` (16 bits, pleine
-taille, exportée par défaut), `jpeg` et `dng`. **Recettes…** ouvre une
-fenêtre où on les règle : la liste à gauche dit ce que chacune écrit
+taille, exportée par défaut), `jpeg` et `dng`. **Modifier…**, dessous dans
+l'onglet **Export**, ouvre une fenêtre où on les règle : la liste à gauche dit ce que chacune écrit
 (**Ajouter** dessous, les icônes d'une recette la dupliquent ou la
-retirent), ses champs sont à côté, avec en bas un exemple du fichier
-qu'elle écrit ; à droite, la vue sélectionnée telle que la recette l'écrit,
-avec sa signature et sa bordure.
+retirent) et lesquelles exportent **ce rouleau** ; au milieu, la vue
+sélectionnée telle que la recette l'écrit, avec sa signature et sa bordure ; à
+droite ses champs, avec en bas un exemple du fichier qu'elle écrit.
 
 ![Les recettes d'export](images/recipes.webp)
 *La fenêtre des recettes.*

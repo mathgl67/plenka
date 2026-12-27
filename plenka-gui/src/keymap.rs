@@ -28,6 +28,9 @@ pub enum Act {
     LightTable,
     Performance,
     FullScreen,
+    InterfaceLarger,
+    InterfaceSmaller,
+    InterfaceNormal,
     SidePanel,
     Histogram,
     Background,
@@ -111,7 +114,7 @@ pub mod place {
     pub const TABLE: u8 = 1;
     /// The frame view, no tool in hand.
     pub const VIEW: u8 = 2;
-    /// Cropping, or the Negative view.
+    /// Cropping.
     pub const CROP: u8 = 4;
     pub const MASKS: u8 = 8;
     pub const RETOUCH: u8 = 16;
@@ -268,7 +271,7 @@ const SECTIONS: &[Section] = &[
             row(FRAME, &[(Act::Crop, &[key(Key::C)])], "crop: the picture's outline to drag, held to a ratio"),
             row(FRAME, &[(Act::Masks, &[key(Key::M)])], "the masks: a circle, a gradient or brush strokes, lighter or darker"),
             row(FRAME, &[(Act::Retouch, &[key(Key::S)])], "retouch (stamp): dust, a hair or a scratch covered with a clean place"),
-            row(FRAME, &[(Act::Ring, &[key(Key::G)])], "the ring: the frame among variants of its color or tone"),
+            row(FRAME, &[(Act::Ring, &[key(Key::G)])], "variants: the frame among others of its color or tone, to click the right one"),
             row(FRAME, &[(Act::Negative, &[key(Key::N)])], "the negative and the picture's place"),
             row(FRAME, &[(Act::Compare, &[key(Key::A)])], "before and after side by side; held: the picture before the changes"),
             row(FRAME, &[(Act::Clipping, &[key(Key::J)])], "where the picture is clipped: white in red, black in blue"),
@@ -282,7 +285,7 @@ const SECTIONS: &[Section] = &[
         ],
     },
     Section {
-        title: "Crop and Negative view",
+        title: "Crop",
         at: CROP,
         rows: &[
             row(CROP | LINES, &[(Act::Lines, &[key(Key::P)])], "the perspective's lines: drawn along what should be upright or level"),
@@ -303,7 +306,7 @@ const SECTIONS: &[Section] = &[
         title: "Masks",
         at: MASKS,
         rows: &[
-            row(MASKS, &[(Act::MaskTint, &[key(Key::O)])], "see the chosen mask in red"),
+            row(MASKS, &[(Act::MaskTint, &[key(Key::O)])], "always show the chosen mask in red"),
             row(MASKS | RETOUCH, &[(Act::BrushSmaller, &[key(Key::OpenBracket)]), (Act::BrushLarger, &[key(Key::CloseBracket)])], "a smaller, a larger brush (or Shift+wheel)"),
             note(MASKS, "Ctrl", "held while painting: erase"),
             row(MASKS | RETOUCH | LINES, &[(Act::DeletePart, &[key(Key::Delete), key(Key::Backspace)])], "delete the chosen mask, stroke or line"),
@@ -326,7 +329,7 @@ const SECTIONS: &[Section] = &[
             named(TABLE, &[(Act::RowUp, &[key(Key::ArrowUp)]), (Act::RowDown, &[key(Key::ArrowDown)])], "Up, Down", "the frame above, below"),
             row(TABLE, &[(Act::OpenFrame, &[key(Key::Enter)])], "the frame large"),
             row(TABLE, &[(Act::Larger, &[key(Key::Plus), key(Key::Equals)]), (Act::Smaller, &[key(Key::Minus)])], "larger or smaller frames (or Ctrl+wheel)"),
-            row(ROLL, &[(Act::SelectAll, &[ctrl(Key::A)])], "select all the frames; Escape: only one"),
+            row(ROLL, &[(Act::SelectAll, &[ctrl(Key::A)])], "select all the frames; Escape: only one, then none"),
             note(TABLE, "Ctrl+click, Shift+click", "add or remove a frame; all those up to it"),
             named(
                 ROLL,
@@ -335,7 +338,7 @@ const SECTIONS: &[Section] = &[
                 "extend the selection (also Home, End)",
             ),
             named(TABLE, &[(Act::ExtendUp, &[shift(Key::ArrowUp)]), (Act::ExtendDown, &[shift(Key::ArrowDown)])], "Shift+Up, Down", "extend the selection by a row"),
-            note(TABLE, "Escape", "stop the work under way, else only one frame selected"),
+            note(TABLE, "Escape", "stop the work under way, else only one frame selected, then none"),
         ],
     },
     Section {
@@ -412,6 +415,7 @@ const SECTIONS: &[Section] = &[
             row(ROLL, &[(Act::SidePanel, &[key(Key::F7)]), (Act::Histogram, &[key(Key::F8)])], "show or hide the side panel, the histogram"),
             row(ROLL, &[(Act::Background, &[key(Key::F9)])], "the pictures' background: middle gray, black, white"),
             row(ANY, &[(Act::FullScreen, &[key(Key::F11)])], "the window full screen, or back"),
+            row(ANY, &[(Act::InterfaceLarger, &[ctrl(Key::Plus), ctrl(Key::Equals)]), (Act::InterfaceSmaller, &[ctrl(Key::Minus)]), (Act::InterfaceNormal, &[ctrl(Key::Num0)])], "a larger, a smaller interface; back to 100 %"),
             note(ANY, "Tab, Shift+Tab", "the next, the previous control (Space: click it); Escape: the keyboard back to these keys"),
             row(ANY, &[(Act::Performance, &[ctrl_shift(Key::P)])], "the Performance window: how long the work takes"),
             row(ANY, &[(Act::Help, &[key(Key::F1), key(Key::Questionmark)])], "this help"),
@@ -505,7 +509,7 @@ mod tests {
     /// A section's rows act where it says, and a tool's come first in it.
     #[test]
     fn the_help_starts_with_the_screen() {
-        for (now, title) in [(TABLE, "Light table"), (VIEW, "Frame view"), (CROP, "Crop and Negative view"), (LINES, "Perspective lines"), (MASKS, "Masks"), (RETOUCH, "Retouching"), (SCAN, "Scan screen")] {
+        for (now, title) in [(TABLE, "Light table"), (VIEW, "Frame view"), (CROP, "Crop"), (LINES, "Perspective lines"), (MASKS, "Masks"), (RETOUCH, "Retouching"), (SCAN, "Scan screen")] {
             let all = help(now);
             assert_eq!((all[0].title, all.len()), (title, SECTIONS.len()));
         }

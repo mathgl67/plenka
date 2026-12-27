@@ -23,6 +23,8 @@ pub const ROUND: u8 = 8;
 /// The text's sizes: what is read, what goes with it, the titles.
 pub const TEXT: f32 = 13.0;
 pub const SMALL: f32 = 11.0;
+/// How much of an error's or a warning's color is under its text.
+pub const TINT: f32 = 0.14;
 const TITLE: f32 = 18.0;
 
 /// Over the pictures, whatever the theme.
@@ -183,7 +185,7 @@ mod tests {
                     check(format!("{letter} on the {name}"), color, ground, 4.5);
                 }
                 for color in [v.error_fg_color, v.warn_fg_color] {
-                    check(format!("a notice on the {name}"), color, laid(color.gamma_multiply(0.14), ground), 4.5);
+                    check(format!("a notice on the {name}"), color, laid(color.gamma_multiply(TINT), ground), 4.5);
                 }
                 check(format!("a rail, a box on the {name}"), w.inactive.bg_fill, ground, 3.0);
                 check(format!("a slider's handle on the {name}"), w.inactive.fg_stroke.color, ground, 3.0);

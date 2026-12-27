@@ -1,8 +1,9 @@
 # Keyboard and mouse
 
 A few keys do most of the work on a roll; **?** in the top bar (or
-<kbd>F1</kbd>) lists them all, those of the screen shown first. They act unless text is
-being typed. A letter is the one the key bears; <kbd>1</kbd> to
+<kbd>F1</kbd>) opens them in a window: those of the screen or of the tool in
+hand, the others folded under their titles, and a field to find one by a key
+or a word. They act unless text is being typed. A letter is the one the key bears; <kbd>1</kbd> to
 <kbd>5</kbd> are the keys' places, without <kbd>Shift</kbd> on AZERTY too.
 
 ![The keyboard help](images/help.webp)
@@ -21,6 +22,7 @@ being typed. A letter is the one the key bears; <kbd>1</kbd> to
 | <kbd>F7</kbd>, <kbd>F8</kbd> | show or hide the side panel, the histogram |
 | <kbd>F9</kbd> | the pictures' background: middle gray, black, white |
 | <kbd>F11</kbd> | the window full screen, or back |
+| <kbd>Ctrl</kbd>+<kbd>+</kbd>, <kbd>Ctrl</kbd>+<kbd>-</kbd>, <kbd>Ctrl</kbd>+<kbd>0</kbd> | a larger, a smaller interface; back to 100 % |
 | <kbd>Tab</kbd>, <kbd>Shift</kbd>+<kbd>Tab</kbd> | the next, the previous control, ringed; it takes <kbd>Space</kbd> and <kbd>Enter</kbd> (a click) and the arrows, until <kbd>Escape</kbd>: the other keys do what is said here |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> | the Performance window: how long the work takes |
 | <kbd>F1</kbd> | this help |
@@ -47,7 +49,7 @@ being typed. A letter is the one the key bears; <kbd>1</kbd> to
 | <kbd>Ctrl</kbd>+<kbd>A</kbd> | select every frame |
 | <kbd>Ctrl</kbd>+click, <kbd>Shift</kbd>+click | add a frame to the selection or take it out; select all those up to it |
 | <kbd>Shift</kbd>+arrows, <kbd>Home</kbd>, <kbd>End</kbd> | extend the selection |
-| <kbd>Escape</kbd> | stop the measuring and the renders under way; else back to one frame selected |
+| <kbd>Escape</kbd> | stop the measuring and the renders under way; else back to one frame selected, then none |
 
 ## Settings
 
@@ -58,7 +60,7 @@ being typed. A letter is the one the key bears; <kbd>1</kbd> to
 | <kbd>Alt</kbd>+<kbd>Up</kbd>, <kbd>Alt</kbd>+<kbd>Down</kbd> | the same, on the light table too; also <kbd>Page Up</kbd> <kbd>Page Down</kbd> |
 | <kbd>Alt</kbd>+<kbd>Left</kbd>, <kbd>Alt</kbd>+<kbd>Right</kbd> | the previous, the next setting active, in the panel's order |
 | <kbd>Backspace</kbd> | the active setting back to its default (a frame's: to the roll's) |
-| <kbd>V</kbd> | the whole roll's settings, or the selected frame's (the light table edits the roll, the frame view the frame) |
+| <kbd>V</kbd> | the whole roll's settings, or the selected frame's (at first, the light table edits the roll, or the frames selected when they are several; the frame view, the frame) |
 | <kbd>I</kbd> | the pipette: for the black point; again: for the white point, then for a gray (slides: a gray alone; B&W: no gray) |
 
 ## The frame view
@@ -68,7 +70,7 @@ being typed. A letter is the one the key bears; <kbd>1</kbd> to
 | <kbd>C</kbd> | [crop](crop.md#crop-to-a-ratio) on the positive |
 | <kbd>M</kbd> | [the masks](masks.md): a part of the picture lighter or darker |
 | <kbd>S</kbd> | [retouch](retouch.md), the stamp: dust, a hair, a scratch |
-| <kbd>G</kbd> | the ring: the frame among variants of its color or tone |
+| <kbd>G</kbd> | variants: the frame among others of its color or tone |
 | <kbd>N</kbd> | the negative and the picture's place |
 | <kbd>A</kbd> | before and after side by side; held down: the picture before the changes, until released |
 | <kbd>Z</kbd> | 100 %, or the whole image |

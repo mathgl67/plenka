@@ -85,6 +85,13 @@ impl Known {
         }
     }
 
+    /// The camera and the film of the last roll opened before the one in `dir`
+    /// that says either.
+    pub(super) fn last(&self, dir: &Path) -> Vec<(&'static str, String)> {
+        let of = |o: &Of| -> Vec<_> { ["camera", "film"].into_iter().filter_map(|k| Some((k, o.values.get(k)?.first()?.clone()))).collect() };
+        self.0.iter().filter(|o| o.dir != dir).map(of).find(|v| !v.is_empty()).unwrap_or_default()
+    }
+
     /// What to offer in the field `key` of the levels `at` of the roll in
     /// `dir`, `file` as it is, once `typed` is there: this roll's other levels
     /// first, then the other rolls', the latest first; what starts as typed
@@ -138,6 +145,9 @@ mod tests {
         assert_eq!(of(&k, "film", false, "portra"), ["Kodak Portra 400"]);
         assert!(of(&k, "film", false, "ektar 100").is_empty() && of(&k, "note", false, "").is_empty());
         assert_eq!(of(&k, "camera", false, ""), ["Pentax 645"]);
+        // The last roll that says a camera or a film, not the one open.
+        assert_eq!(k.last(now), [("camera", "Pentax 645".to_string()), ("film", "Ektar 100".into())]);
+        assert_eq!(k.last(b), [("film", "Kodak Portra 400".to_string())]);
         // A list: the item under way, without those there.
         assert_eq!(of(&k, "lenses", true, "75 mm, "), ["150 mm", "45 mm"]);
         assert_eq!(of(&k, "lenses", true, "75 mm, 4"), ["45 mm"]);

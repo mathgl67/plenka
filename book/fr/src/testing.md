@@ -47,8 +47,8 @@ votre scanner](new-scanner.md).
 ## 3. L'aperçu
 
 1. Lancez plenka (`plenka-gui`). Il s'ouvre sur l'écran **Numériser**.
-2. Cliquez sur **Ouvrir ou créer un rouleau…**, au milieu, et créez un nouveau dossier, `essai-scanner` sur votre
-   bureau par exemple.
+2. Cliquez sur **Nouveau rouleau…**, au milieu : nommez-le `essai-scanner` et
+   mettez-le sur votre bureau, par exemple.
 3. Choisissez votre **Film**. Laissez **Format** sur `auto`.
 4. Cliquez sur **Aperçu**.
 

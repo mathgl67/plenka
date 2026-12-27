@@ -21,15 +21,17 @@ La fenêtre a deux écrans, choisis en haut à gauche :
 | | |
 |---|---|
 | **Rouleau**, **Numériser** | les deux écrans |
-| le menu du rouleau | au nom du dossier du rouleau (**Ouvrir un rouleau…** avant qu'il y en ait un) : tapez le dossier et **Ouvrir** (**Nouveau rouleau** quand il n'existe pas encore), ou **Parcourir…**, qui en crée aussi un pour un nouveau rouleau ; dessous, les rouleaux déjà ouverts, et **Recalculer** : mesurer à nouveau chaque vue à partir des scans sur le disque, nouveaux compris, et refaire le rendu du rouleau. Les scans vont dans le rouleau ouvert |
-| **Historique** | annuler, rétablir, et les versions des réglages gardées dans le rouleau (voir [Historique](history.md#les-versions-précédentes)) |
-| **?** | l'aide du clavier et de la souris (aussi <kbd>F1</kbd>), le rapport, le [rapport pour le support](testing.md#5-enregistrer-le-rapport), la fenêtre Performances, le thème, l'accélération graphique et la langue |
+| le menu du rouleau | au nom du dossier du rouleau (**Ouvrir un rouleau…** avant qu'il y en ait un) : tapez le dossier et **Ouvrir** (**Nouveau rouleau** quand il n'existe pas encore), **Nouveau rouleau…** (un nom, et le dossier où le mettre), ou **Ouvrir un dossier de scans…** ; un dossier déposé sur la fenêtre s'ouvre aussi ; dessous, les rouleaux déjà ouverts, et **Recalculer** : mesurer à nouveau chaque vue à partir des scans sur le disque, nouveaux compris, et refaire le rendu du rouleau. Les scans vont dans le rouleau ouvert |
+| **Historique** | les versions des réglages gardées dans le rouleau (voir [Historique](history.md#les-versions-précédentes)) |
+| les deux flèches | [annuler et rétablir](history.md#annuler) |
+| **?** | l'aide du clavier et de la souris (aussi <kbd>F1</kbd>), ce guide, le rapport, le [rapport pour le support](testing.md#5-enregistrer-le-rapport), la fenêtre Performances, la version |
 | **enregistré** | les réglages du rouleau sont sur le disque ; à côté, ce qui est mesuré ou rendu |
 | **Taille** | la taille des vues sur la table lumineuse (ou <kbd>Ctrl</kbd>+molette) |
-| soleil ou lune | passer au thème clair ou au thème sombre |
-| **Exporter le film** | au bout à droite : écrire les positifs (voir [Exporter](export.md)) |
+| les trois carrés | le fond des images : gris moyen, noir, blanc (<kbd>F9</kbd>) |
+| la roue dentée | les [préférences](#préférences) : thème, langue, taille de l'interface, carte graphique, statistiques |
+| **Exporter…** | au bout à droite : l'onglet **Export**, qui écrit les positifs (voir [Exporter](export.md)) |
 
-**Historique** et **Exporter le film** sont ceux de
+**Historique**, les flèches et **Exporter…** sont ceux de
 l'écran Rouleau, et **Taille** celle de la table lumineuse : la barre ne
 les montre que là.
 
@@ -68,20 +70,38 @@ s'ouvre. La barre du haut affiche alors **enregistré**. `plenka convert`
 lit les mêmes fichiers : la ligne de commande rend le rouleau exactement
 comme l'interface le montre.
 
-## Thème
+## Préférences
 
-L'interface est sombre ou claire. Au départ elle suit le système ; le
-soleil ou la lune à droite de la barre du haut passe au thème clair ou au
-thème sombre, et le menu **?** propose aussi **Comme le système**. Le
-choix est gardé d'une fois sur l'autre. Le thème ne change que
+La roue dentée, à droite de la barre du haut, contient ce qui est à vous et
+non au rouleau. C'est gardé d'une fois sur l'autre, comme l'onglet montré,
+les groupes repliés, la taille des vues de la table lumineuse et la largeur
+du panneau latéral (faites glisser son bord).
+
+![Le menu de la roue dentée](images/preferences.webp)
+*Les préférences, dans le menu de la roue dentée.*
+
+### Thème
+
+L'interface est sombre ou claire. Au départ elle suit le système (**Comme le
+système**) ; **Clair** et **Sombre** la fixent. Le thème ne change que
 l'interface, jamais les vues.
 
 ![Le thème clair](images/light-theme.webp)
 *Le thème clair.*
 
-## Langue
+### Langue
 
 L'interface est en anglais ou en français : la langue du système au
-départ, puis celle choisie dans le menu **?**, gardée d'une fois sur
-l'autre. Seul ce qui est affiché change : les clés et les valeurs écrites
+départ, puis celle choisie. Seul ce qui est affiché change : les clés et les valeurs écrites
 dans `plenka.toml` et `roll.toml` restent en anglais, comme le rapport.
+
+### Taille de l'interface
+
+Les textes et les boutons à 90, 100, 110, 125 ou 150 %, en plus de l'échelle
+du système ; aussi <kbd>Ctrl</kbd>+<kbd>+</kbd>, <kbd>Ctrl</kbd>+<kbd>-</kbd>
+et <kbd>Ctrl</kbd>+<kbd>0</kbd> (100 %). La plus petite fenêtre grandit avec
+elle.
+
+### Carte graphique, statistiques
+
+Voir [La vitesse](performance.md).

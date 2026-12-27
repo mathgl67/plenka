@@ -167,7 +167,7 @@ no room for storage buffers, and whose errors would take the window down),
 off the interface thread, and warms the kernels up (`Gpu::warm`). A
 software adapter (llvmpipe) is refused; an error in a filter gives None
 and the processor's filter runs. Setting: **Graphics acceleration**
-Auto/Off in the "?" menu (`accel.rs`), `PLENKA_GPU=0`.
+Auto/Off in the gear's menu (`accel.rs`), `PLENKA_GPU=0`.
 
 `gpu_matches_cpu`: largest difference from the processor's values about
 2e-6 for the guided filter, 2e-7 to 8e-7 for the others (tolerance 1/1023;
@@ -431,7 +431,7 @@ of three each, in turn; about a second, when the interface first opens the
 card) and keeps the card only for the filters it runs at least a tenth
 faster (`Gpu::runs`; the others give None, and the processor works). On
 the development machine: none with 20 threads, on either card; the guided
-filter (grain) with 4 threads on the Nvidia card. The "?" menu says which
+filter (grain) with 4 threads on the Nvidia card. The gear's menu says which
 (`accel::State::On`).
 
 ## Step 8: the scan itself (2026-12-22, without the scanner)
