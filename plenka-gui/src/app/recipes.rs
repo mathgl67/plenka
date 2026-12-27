@@ -323,7 +323,8 @@ impl App {
     pub(super) fn recipes_changed(&mut self, edited: Recipes) {
         self.library.recipes = edited;
         let all = &self.library.recipes;
-        self.reciping.window.changed(library::problem(&all.list, Recipe::check, |n| tr!("two recipes are named {}", n)), |path| all.save(path));
+        let untold = self.reciping.window.changed(library::problem(&all.list, Recipe::check, |n| tr!("two recipes are named {}", n)), |path| all.save(path));
+        untold.into_iter().for_each(|e| self.fail(e));
     }
 
     /// A recipe renamed, or gone: the roll open follows.

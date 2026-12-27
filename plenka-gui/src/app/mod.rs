@@ -1123,6 +1123,9 @@ fn in_words(line: &str) -> String {
             return format!("{said}: {}", in_words(why));
         }
     }
+    if let Some(why) = line.strip_prefix("not saved: the file there does not read, it is left as it is: ") {
+        return tr!("not saved: the file there does not read, it is left as it is: {}", why);
+    }
     if let Some((need, free, folder)) = line.strip_prefix("not enough room on the disk: about ").and_then(|l| l.split_once(" needed, ")).and_then(|(need, l)| l.split_once(" free in ").map(|(free, folder)| (need, free, folder))) {
         return tr!("not enough room on the disk: about {} needed, {} free in {}", need, free, folder);
     }

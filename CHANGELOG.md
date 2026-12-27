@@ -185,6 +185,9 @@
 
 ### Fixed
 
+- A file of recipes, signatures, borders or curves broken by hand while the
+  interface is open is no longer written over: it is left as it is, and said.
+- A curve of one's own no longer widens the narrowest side panel in French.
 - A scan that failed after its first frame looked complete: its error was only
   on the Scan screen. It is shown wherever you are.
 - Changes that cannot be saved (disk full, folder read-only) were lost without a

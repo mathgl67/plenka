@@ -2,7 +2,7 @@
 // Copyright (C) 2026 mathgl67
 
 //! The files of the user's configuration folder, for all rolls: recipes,
-//! signatures, borders, curves. Where they are, read and written, written
+//! signatures, borders, curves, presets. Where they are, read and written, written
 //! over the file there with its comments kept.
 
 use anyhow::{Context, Result};
@@ -92,6 +92,12 @@ pub fn write(path: &Path, text: &str) -> Result<()> {
     crate::atomic::write(path, text)
 }
 
+/// Refuse to write over the file `path` if `load` does not read it: broken
+/// by hand since it was loaded, it still holds what the user wrote.
+pub(crate) fn readable<T>(path: &Path, load: impl FnOnce(&Path) -> Result<T>) -> Result<()> {
+    load(path).map(drop).context("not saved: the file there does not read, it is left as it is")
+}
+
 /// `document` written to `path`, over the file there (its comments kept).
 pub(crate) fn save(path: &Path, document: toml_edit::DocumentMut) -> Result<()> {
     let text = match read(path) {
@@ -112,4 +118,36 @@ pub fn dir() -> Result<PathBuf> {
         folder("XDG_CONFIG_HOME").or_else(|| folder("HOME").map(|h| h.join(".config")))
     };
     Ok(config.context("no configuration folder: HOME is not set")?.join("plenka"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{borders::Borders, curves::CurvePresets, presets::Presets, recipes::Recipes, signatures::Signatures};
+
+    /// Not TOML, or TOML with a key misspelt: none of the user's files is
+    /// written over, and each is once it reads again.
+    #[test]
+    fn a_file_broken_by_hand_is_left_as_it_is() {
+        let d = crate::testutil::tmp_dir("config-broken");
+        type Save = fn(&Path) -> Result<()>;
+        let all: [(&str, Save); 5] = [
+            ("recipes", |p| Recipes::default().save(p)),
+            ("signatures", |p| Signatures::default().save(p)),
+            ("borders", |p| Borders::default().save(p)),
+            ("curves", |p| CurvePresets::default().save(p)),
+            ("presets", |p| Presets::default().save(p)),
+        ];
+        for (name, save) in all {
+            let path = d.join(name);
+            for broken in ["# mine\n[a\n", "# mine\n[a]\nwidht = 5\n"] {
+                std::fs::write(&path, broken).unwrap();
+                let e = format!("{:#}", save(&path).unwrap_err());
+                assert!(e.contains("left as it is") && e.contains(name), "{e}");
+                assert_eq!(std::fs::read_to_string(&path).unwrap(), broken, "{name}");
+            }
+            std::fs::write(&path, "# mine\n").unwrap();
+            save(&path).unwrap();
+        }
+    }
 }

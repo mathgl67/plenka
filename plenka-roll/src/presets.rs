@@ -182,7 +182,7 @@ impl Presets {
     /// kept); not over one that does not read, edited by hand meanwhile.
     pub fn save(&self, path: &Path) -> Result<()> {
         self.list.iter().try_for_each(Preset::check)?;
-        Presets::load(path).context("the file there does not read, it is left as it is")?;
+        crate::config::readable(path, Presets::load)?;
         crate::config::save(path, self.document()?)
     }
 }

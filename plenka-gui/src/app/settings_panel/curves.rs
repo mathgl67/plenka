@@ -60,30 +60,37 @@ impl App {
             (None, None) => tr!("custom").to_string(),
         };
         let mut chosen: Option<toml::Value> = None;
-        let r = egui::ComboBox::from_id_salt(("curve-preset", frame))
-            .selected_text(shown)
-            // Beside it, the graph's button.
-            .width((ui.spacing().slider_width - look::WIDE).max(48.0))
-            .truncate()
-            // Tall enough for the classic curves and a few of the user's
-            // without scrolling.
-            .height(480.0)
-            .show_ui(ui, |ui| {
-                for &(id, name) in crate::app::curve::NAMES {
-                    if ui.selectable_label(classic == Some(id), t(name)).clicked() {
-                        chosen = Some(toml::Value::String(id.to_string()));
+        // As far as a number's row goes, less the graph's button beside it. The
+        // list is cut to the room it is given: all of the row's, without this.
+        let graph = egui::WidgetText::from(tr!("Graph")).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Button).size().x + 2.0 * ui.spacing().button_padding.x;
+        let width = (ui.spacing().slider_width + super::VALUE_W - graph).max(48.0);
+        let r = ui.scope(|ui| {
+            ui.set_max_width(width);
+            egui::ComboBox::from_id_salt(("curve-preset", frame))
+                .selected_text(shown)
+                .width(width)
+                .truncate()
+                // Tall enough for the classic curves and a few of the user's
+                // without scrolling.
+                .height(480.0)
+                .show_ui(ui, |ui| {
+                    for &(id, name) in crate::app::curve::NAMES {
+                        if ui.selectable_label(classic == Some(id), t(name)).clicked() {
+                            chosen = Some(toml::Value::String(id.to_string()));
+                        }
                     }
-                }
-                if !self.curves.list.is_empty() {
-                    ui.separator();
-                }
-                for (name, c) in &self.curves.list {
-                    if ui.selectable_label(mine.as_deref() == Some(name), name).clicked() {
-                        chosen = Some(toml::Value::String(c.text()));
+                    if !self.curves.list.is_empty() {
+                        ui.separator();
                     }
-                }
-            })
-            .response;
+                    for (name, c) in &self.curves.list {
+                        if ui.selectable_label(mine.as_deref() == Some(name), name).clicked() {
+                            chosen = Some(toml::Value::String(c.text()));
+                        }
+                    }
+                })
+                .response
+        })
+        .inner;
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, ui.is_enabled(), tr!("Preset")));
         r.on_hover_text(tr!("Classic curves, and yours (kept in your configuration folder)"));
         if let Some(v) = chosen {

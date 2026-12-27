@@ -183,6 +183,7 @@ impl Borders {
     /// kept).
     pub fn save(&self, path: &Path) -> Result<()> {
         self.list.iter().try_for_each(Named::check)?;
+        crate::config::readable(path, Borders::load)?;
         crate::config::save(path, self.document())
     }
 }

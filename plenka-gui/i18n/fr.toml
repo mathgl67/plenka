@@ -1224,3 +1224,4 @@
 "Not saved: the presets' file did not read (see the report)" = "Non enregistrés : le fichier des préréglages n'a pas pu être lu (voir le rapport)"
 "Close" = "Fermer"
 "preset “{}” kept until plenka is closed" = "préréglage « {} » gardé jusqu'à la fermeture de plenka"
+"not saved: the file there does not read, it is left as it is: {}" = "pas enregistré : le fichier sur le disque ne se lit pas, il est laissé tel quel : {}"
