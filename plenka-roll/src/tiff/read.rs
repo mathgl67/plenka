@@ -157,16 +157,16 @@ pub fn read_place(path: &std::path::Path) -> io::Result<Option<crate::settings::
     let (mut px, mut per_unit, mut unit) = ((0, 0), (0.0, 0.0), 2);
     for e in entries(f)? {
         match (e.tag, e.kind) {
-            (256, _) => px.0 = e.first(f)?,
-            (257, _) => px.1 = e.first(f)?,
-            (282, 5) => per_unit.0 = e.rational(f)?,
-            (283, 5) => per_unit.1 = e.rational(f)?,
+            (256, _) => px.0 = e.first(f).unwrap_or(0),
+            (257, _) => px.1 = e.first(f).unwrap_or(0),
+            (282, 5) => per_unit.0 = e.rational(f).unwrap_or(0.0),
+            (283, 5) => per_unit.1 = e.rational(f).unwrap_or(0.0),
             (296, SHORT) => unit = e.first(f)?,
             _ => {}
         }
     }
     let mm = if unit == 3 { 10.0 } else { 25.4 };
-    // Without a resolution, no size: the place is still known.
+    // Without a size or a resolution that can be read, the place is still known.
     let size = |px: u32, per: f64| if per > 0.0 { px as f64 / per * mm } else { 0.0 };
     Ok(Some((x, y, size(px.0, per_unit.0), size(px.1, per_unit.1))))
 }

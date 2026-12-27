@@ -184,7 +184,7 @@ impl Tile {
     fn lay_across(&mut self) {
         let (w, h, ch) = (self.width, self.height, self.channels);
         // A quarter clockwise.
-        self.data = (0..w).flat_map(|y| (0..h).map(move |x| (y, h - 1 - x))).flat_map(|(x, y)| self.data[(y * w + x) * ch..][..ch].to_vec()).collect();
+        self.data = (0..w).flat_map(|y| (0..h).map(move |x| (y, h - 1 - x))).flat_map(|(x, y)| &self.data[(y * w + x) * ch..][..ch]).copied().collect();
         (self.width, self.height) = (h, w);
         (self.width_mm, self.height_mm) = (self.height_mm, self.width_mm);
         if self.mirrored {
@@ -241,17 +241,21 @@ pub struct Strip {
 /// The widest space between two frames that follow each other, mm.
 const NEXT_MM: f64 = 8.0;
 
+/// A frame of the roll: its number, and its place in the holder.
+pub type Placed = (u32, AreaMm);
+
 /// Whether the strips lie across the holder (Expression 1680) rather than
-/// down it, by the frames next to each other in the roll's order. Down it
-/// when nothing says otherwise. Frames much taller than wide are each alone
+/// down it, by the frames next to each other whose numbers follow (not those
+/// of a few frames chosen, the first of each strip). Down it when nothing says
+/// otherwise. Frames much taller than wide are each alone
 /// on a strip down the holder (6x12, 6x17), not beside each other on one.
-pub fn across(places: &[AreaMm]) -> bool {
+pub fn across(places: &[Placed]) -> bool {
     let next = |from: f64, to: f64, size: f64| {
         let step = (to - from).abs();
         step > size / 2.0 && step < size + NEXT_MM
     };
     let same = |a: f64, b: f64| (a - b).abs() < 3.0;
-    let count = |f: &dyn Fn(&AreaMm, &AreaMm) -> bool| places.windows(2).filter(|w| f(&w[0], &w[1])).count();
+    let count = |f: &dyn Fn(&AreaMm, &AreaMm) -> bool| places.windows(2).filter(|w| w[0].0.abs_diff(w[1].0) == 1 && f(&w[0].1, &w[1].1)).count();
     let beside = count(&|a, b| same(a.1, b.1) && next(a.0, b.0, a.2.min(b.2)) && a.2 > 0.7 * a.3);
     beside > count(&|a, b| same(a.0, b.0) && next(a.1, b.1, a.3.min(b.3)))
 }
@@ -262,10 +266,13 @@ pub fn across(places: &[AreaMm]) -> bool {
 /// backwards; a jump back or sideways starts a new strip (also across scanning
 /// batches, in the same slot). Two frames alone may read either way: as few
 /// strips as can be, then all in one direction if they can.
-pub fn strips_at(places: &[AreaMm]) -> Vec<Strip> {
+pub fn strips_at(places: &[Placed]) -> Vec<Strip> {
     let across = across(places);
     // Where a frame is: its strip, and how far along it.
-    let at = |i: usize| if across { (places[i].1, places[i].0) } else { (places[i].0, places[i].1) };
+    let at = |i: usize| {
+        let (x, y, ..) = places[i].1;
+        if across { (y, x) } else { (x, y) }
+    };
     let follows = |i: usize, up: bool| {
         let ((x0, y0), (x, y)) = (at(i - 1), at(i));
         (x - x0).abs() < 3.0 && if up { y < y0 } else { y > y0 }
@@ -307,8 +314,8 @@ pub fn strips_at(places: &[AreaMm]) -> Vec<Strip> {
 }
 
 /// Where the frames were in the holder, when all the scans say it.
-fn places(tiles: &[Tile]) -> Option<Vec<AreaMm>> {
-    tiles.iter().map(|t| t.place_mm).collect()
+fn places(tiles: &[Tile]) -> Option<Vec<Placed>> {
+    tiles.iter().map(|t| Some((t.number, t.place_mm?))).collect()
 }
 
 /// The rows of the sheet: indices of the tiles, as the film lies in the
@@ -723,7 +730,7 @@ mod tests {
     /// film lies; batches in the same slot stay apart.
     #[test]
     fn strips_numbered_backwards() {
-        let of = |ys: &[f64]| strips_at(&ys.iter().map(|&y| place((2.0, y))).collect::<Vec<_>>()).into_iter().map(|s| (s.frames.len(), s.upwards)).collect::<Vec<_>>();
+        let of = |ys: &[f64]| strips_at(&(1..).zip(ys).map(|(n, &y)| (n, place((2.0, y)))).collect::<Vec<_>>()).into_iter().map(|s| (s.frames.len(), s.upwards)).collect::<Vec<_>>();
         // 3 + 3 + 3 + 1 frames of 6x7 in one slot, each strip reversed.
         assert_eq!(of(&[165.0, 91.0, 16.0, 165.0, 91.0, 16.0, 165.0, 91.0, 16.0, 16.0]), [(3, true), (3, true), (3, true), (1, false)]);
         // The whole roll reversed: the lone frame first.
@@ -741,7 +748,7 @@ mod tests {
     #[test]
     fn strips_across_the_holder() {
         let of = |at: &[(f64, f64)], (w, h): (f64, f64)| {
-            let p: Vec<AreaMm> = at.iter().map(|&(x, y)| (x, y, w, h)).collect();
+            let p: Vec<Placed> = (1..).zip(at).map(|(n, &(x, y))| (n, (x, y, w, h))).collect();
             (across(&p), strips_at(&p).into_iter().map(|s| (s.frames.len(), s.upwards)).collect::<Vec<_>>())
         };
         let size = (86.0, 58.0);
@@ -751,6 +758,29 @@ mod tests {
         // One frame on each strip down the holder.
         assert_eq!(of(&[(2.0, 16.0), (62.0, 16.0), (122.0, 16.0)], (59.0, 170.0)), (false, vec![(1, false); 3]));
         assert_eq!(of(&[(2.0, 16.0), (120.0, 16.0)], (97.0, 122.0)), (false, vec![(1, false); 2]));
+        // The first frame of two 6x6 strips down the holder, chosen alone.
+        let first = |n| [(1, (2.0, 16.0, 58.0, 58.0)), (n, (65.0, 16.0, 58.0, 58.0))];
+        assert!(!across(&first(4)) && across(&first(2)));
+    }
+
+    /// The sheet of such a roll: one row per strip, each frame as scanned.
+    #[test]
+    fn a_sheet_of_strips_across() {
+        let d = crate::testutil::tmp_dir("contact-across");
+        let r = crate::progress::tests::Recorder::default();
+        let tiles = (1..).zip([(20.0, 15.0), (107.0, 15.0), (20.0, 100.0), (107.0, 100.0)]).map(|(n, (x, y))| {
+            // 85 x 57 mm.
+            let mut t = tile(&[vec![0.5; 100 * 67]], 100, 67, 30, false, n, false);
+            t.place_mm = Some((x, y, 85.0, 57.0));
+            t
+        });
+        let sheet = Sheet { per_row: None, turn: ContactTurn::None, page: ContactPage::Landscape };
+        write(&d.join("sheet.pdf"), tiles.collect(), &Roll::default(), sheet, "plenka", &r).unwrap();
+        let lines = r.lines.take();
+        assert!(lines.iter().any(|l| l.contains("4 frames in 2 strips")), "{lines:?}");
+        // Drawn wider than tall.
+        let pdf = std::fs::read(d.join("sheet.pdf")).unwrap();
+        assert!(String::from_utf8_lossy(&pdf).contains("/Width 100"));
     }
 
     #[test]

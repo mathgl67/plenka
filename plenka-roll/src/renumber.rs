@@ -66,7 +66,7 @@ pub fn numbered_from(chosen: &[u32], first: u32) -> Moves {
 /// `scans` (the whole roll, in order), by where the scans say they were in
 /// the holder.
 pub fn strips_reversed(scans: &[(u32, PathBuf)], chosen: &[u32]) -> Result<Moves> {
-    let place = |(_, p): &(u32, PathBuf)| crate::tiff::read_place(p).ok().flatten();
+    let place = |(n, p): &(u32, PathBuf)| Some((*n, crate::tiff::read_place(p).ok()??));
     let Some(places) = scans.iter().map(place).collect::<Option<Vec<_>>>() else {
         bail!("the scans do not say where they were in the holder: the strips are not known");
     };

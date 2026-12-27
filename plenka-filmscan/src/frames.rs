@@ -189,22 +189,37 @@ const ACROSS_LENGTH: usize = 2;
 
 /// The strips and frames of a preview, down the holder or across it.
 pub fn detect(img: &Gray, opt: &Options) -> Detection {
-    let strips = find_strips(img, opt);
-    // Windows across the holder, taken for a strip down it, make one wider
-    // than long. Down the holder unless the other way is plain; a sheet is
-    // found either way.
-    if strips.iter().all(|s| s.width > s.height) && !opt.frame_size.is_some_and(|f| f.sheet) {
-        let turned = img.transposed();
-        let across = find_strips(&turned, opt);
-        if !across.is_empty() && across.iter().all(|s| s.height >= ACROSS_LENGTH * s.width) {
-            let mut det = detect_in(&turned, across, opt);
-            if !det.frames.is_empty() {
-                det.strips.iter_mut().chain(&mut det.frames).for_each(|r| *r = r.transposed());
-                return det;
-            }
-        }
+    let down = detect_in(img, find_strips(img, opt), opt);
+    // A sheet is found either way.
+    if opt.frame_size.is_some_and(|f| f.sheet) {
+        return down;
     }
-    detect_in(img, strips, opt)
+    // Windows across the holder, taken for a strip down it, make one wider
+    // than long. Not those of slides, whose dark film looks like the holder:
+    // frames above each other look like a strip, but are further apart than
+    // those of one. Down the holder unless the other way is plain.
+    let wide = down.strips.iter().all(|s| s.width > s.height);
+    if !wide && opt.film != Film::Positive {
+        return down;
+    }
+    let turned = img.transposed();
+    let strips = find_strips(&turned, opt);
+    if strips.is_empty() || strips.iter().any(|s| s.height < ACROSS_LENGTH * s.width) {
+        return down;
+    }
+    let mut across = detect_in(&turned, strips, opt);
+    if across.frames.is_empty() || !wide && frame_gap(&across) >= frame_gap(&down) {
+        return down;
+    }
+    across.strips.iter_mut().chain(&mut across.frames).for_each(|r| *r = r.transposed());
+    across
+}
+
+/// The usual space between two frames of a strip, pixels; the most there is
+/// when no strip has two.
+fn frame_gap(det: &Detection) -> usize {
+    let gaps: Vec<usize> = det.frames.windows(2).filter_map(|w| w[1].y.checked_sub(w[0].y + w[0].height)).collect();
+    if gaps.is_empty() { usize::MAX } else { median(gaps) }
 }
 
 /// The frames of `strips`, which run down `img`.
@@ -748,6 +763,41 @@ mod tests {
             let down = detect(&across_120(&[]).transposed(), &opt);
             assert_eq!(down.frames.iter().map(|f| f.transposed()).collect::<Vec<_>>(), det.frames);
         }
+    }
+
+    /// Strips of slides across, in windows close to each other or not: row by
+    /// row; the holder turned, strip by strip too.
+    #[test]
+    fn slides_across_the_holder() {
+        let opt = Options { film: Film::Positive, margin_mm: 0.0, ..Default::default() };
+        for bar in [20, 60] {
+            let (w, h) = (850, 1170);
+            let mut data = vec![0.002f32; w * h];
+            let at: Vec<Rect> = (0..4).flat_map(|i| (0..5).map(move |j| Rect { x: 40 + j * 150, y: 60 + i * (95 + bar), width: 142, height: 95 })).collect();
+            for r in &at {
+                for y in r.y..r.y + r.height {
+                    for x in r.x..r.x + r.width {
+                        data[y * w + x] = 0.15 + 0.4 * ((x * 7 + y * 13) % 17) as f32 / 17.0;
+                    }
+                }
+            }
+            let img = Gray { width: w, height: h, dpi: 100.0, data };
+            assert_eq!(detect(&img, &opt).frames, at, "{bar}");
+            let down = detect(&img.transposed(), &opt).frames;
+            assert_eq!(down.into_iter().map(Rect::transposed).collect::<Vec<_>>(), at, "{bar}");
+        }
+    }
+
+    /// A strip across of blank film: nothing found, either way.
+    #[test]
+    fn a_strip_across_without_a_picture() {
+        let (w, h) = (850, 600);
+        let mut data = vec![0.002f32; w * h];
+        for y in 100..324 {
+            data[y * w + 90..y * w + 790].fill(0.85);
+        }
+        let img = Gray { width: w, height: h, dpi: 100.0, data };
+        assert!(detect(&img, &Options::default()).frames.is_empty());
     }
 
     #[test]
