@@ -44,9 +44,12 @@ impl Plan {
         if blocks == 0 || blocks > MOST_BLOCKS {
             bail!("{} files: not a number parity can be made for", files.len());
         }
+        let percent = |p: u32| (blocks * p as usize).div_ceil(100);
+        let frame = || files.iter().map(|f| of(Some(f.0))).max().unwrap_or(0);
         let recovery = match amount {
-            Amount::Percent(p) => (blocks * p as usize).div_ceil(100),
-            Amount::Frame => files.iter().map(|f| of(Some(f.0))).max().unwrap_or(0),
+            Amount::Usual => percent(10).max(frame()),
+            Amount::Percent(p) => percent(p),
+            Amount::Frame => frame(),
         };
         Ok(Plan { block, blocks, recovery })
     }

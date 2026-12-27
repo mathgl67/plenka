@@ -125,8 +125,8 @@ enum Command {
     /// Check a roll's raw scans against their parity
     ///
     /// Check a roll's raw scans, infrared passes too, against the parity
-    /// `plenka protect` wrote. Nothing is changed; the exit status says
-    /// whether all is intact.
+    /// `plenka protect` wrote. No scan is changed (the date all was found
+    /// intact is kept in .plenka); the exit status says whether it is.
     Verify(plenka_roll::parity::VerifyArgs),
     /// Repair a roll's raw scans with their parity
     ///

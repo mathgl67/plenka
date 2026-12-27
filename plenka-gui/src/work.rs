@@ -83,8 +83,8 @@ pub enum Msg {
     /// It is over.
     ParityDone { round: u64, result: Result<Outcome, String> },
     /// How the roll's parity stands, looked at for the `look`th time, and
-    /// what 10% of parity costs, or a whole frame's.
-    Standing { look: u64, standing: Standing, costs: [Option<Cost>; 2] },
+    /// what each of [`AMOUNTS`] costs; when the scans were last found intact.
+    Standing { look: u64, standing: Standing, costs: [Option<Cost>; 2], intact: Option<u64> },
     /// The frames are scanned (or the scan failed, or was stopped).
     ScanDone(Result<(), String>),
 }
@@ -1013,11 +1013,11 @@ pub fn protection(dir: PathBuf, job: ParityJob, round: u64, to: ToApp) {
 }
 
 /// What [`parity`] is asked for by default, and what makes a whole frame again.
-pub const AMOUNTS: [Amount; 2] = [Amount::Percent(10), Amount::Frame];
+pub const AMOUNTS: [Amount; 2] = [Amount::Usual, Amount::Frame];
 
 /// Look at the parity of the roll in `dir`: the disk may be slow.
 pub fn standing(dir: PathBuf, look: u64, to: ToApp) {
-    std::thread::spawn(move || to.send(Msg::Standing { look, standing: parity::standing(&dir), costs: AMOUNTS.map(|a| parity::cost(&dir, a)) }));
+    std::thread::spawn(move || to.send(Msg::Standing { look, standing: parity::standing(&dir), costs: AMOUNTS.map(|a| parity::cost(&dir, a)), intact: parity::last_intact(&dir) }));
 }
 
 /// Opens the scanner for what `scan-frames` is asked, its notes to

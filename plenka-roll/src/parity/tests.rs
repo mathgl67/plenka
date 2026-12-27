@@ -446,7 +446,7 @@ fn bytes(d: &Path) -> Vec<(String, Vec<u8>)> {
 
 /// Files that are neither scans nor parity.
 fn others(d: &Path) -> Vec<String> {
-    let known: Vec<String> = paths(d).iter().map(|p| name_of(p)).chain(parity_files(d)).chain(["plenka.toml", "preview.tiff", "01-positive.tiff"].map(String::from)).collect();
+    let known: Vec<String> = paths(d).iter().map(|p| name_of(p)).chain(parity_files(d)).chain(["plenka.toml", "preview.tiff", "01-positive.tiff", ".plenka"].map(String::from)).collect();
     let mut v: Vec<String> = std::fs::read_dir(d).unwrap().map(|e| name_of(&e.unwrap().path())).filter(|n| !known.contains(n)).collect();
     v.sort();
     v
@@ -575,7 +575,7 @@ fn a_missing_file_does_not_take_anothers_place() {
     let e = repaired(&d).unwrap_err();
     assert!(e.contains("07.tiff is to be made again, but another file has its name"), "{e}");
     assert!(bytes(&d) == before);
-    assert_eq!(others(&d), [".plenka"]);
+    assert!(others(&d).is_empty());
 }
 
 #[test]
@@ -818,4 +818,71 @@ fn what_parity_costs_and_is_worth() {
     assert_eq!(cost(&d, Amount::Percent(10)).unwrap().frames, 0);
     assert_eq!(cost(&d, Amount::Percent(100)).unwrap().frames, 1);
     assert_eq!(cost(&d.join("none"), Amount::Frame), None);
+}
+
+/// By default, any frame lost whole can be made again, however few there are.
+#[test]
+fn the_usual_parity_is_enough_for_a_frame() {
+    assert_eq!(parse_amount("usual"), Ok(Amount::Usual));
+    let recovery = |frames: u32, a| Plan::new(&(1..=frames).map(|n| (n, 30_000_000)).collect::<Vec<_>>(), a).unwrap().recovery;
+    for few in [1, 2, 9] {
+        assert_eq!(recovery(few, Amount::Usual), recovery(few, Amount::Frame));
+    }
+    assert!(recovery(36, Amount::Usual) == recovery(36, Amount::Percent(10)) && recovery(36, Amount::Usual) > recovery(36, Amount::Frame));
+    let d = roll("parity-usual");
+    protected(&d, "usual", None).unwrap();
+    let whole = bytes(&d);
+    std::fs::remove_file(d.join("01.tiff")).unwrap();
+    std::fs::remove_file(d.join("01-ir.tiff")).unwrap();
+    repaired(&d).unwrap();
+    assert!(bytes(&d) == whole);
+}
+
+/// The date is that of the last time all was well, not of a check that
+/// found damage.
+#[test]
+fn when_the_scans_were_last_intact_is_kept() {
+    let d = roll("parity-last");
+    let kept = d.join(INTACT);
+    let old = || std::fs::write(&kept, "time = 86400\n").unwrap();
+    assert_eq!(last_intact(&d), None);
+    protected(&d, "usual", None).unwrap();
+    assert!(last_intact(&d).unwrap() > 1_700_000_000);
+    old();
+    change(&d.join("01.tiff"), |b| b[0] ^= 1);
+    let (ok, said) = verified(&d);
+    assert!(!ok && said.contains("All were intact on 1970-01-02"), "{said}");
+    protected(&d, "usual", None).unwrap_err();
+    assert_eq!(last_intact(&d), Some(86400));
+    repaired(&d).unwrap();
+    assert!(last_intact(&d).unwrap() > 86400);
+    for work in [&(|| verified(&d).0) as &dyn Fn() -> bool, &|| protected(&d, "usual", None).is_ok(), &|| repaired(&d).is_ok()] {
+        old();
+        assert!(work() && last_intact(&d).unwrap() > 86400);
+    }
+    // Protected without having been checked: not known to be intact.
+    old();
+    for f in parity_files(&d) {
+        change(&d.join(f), |b| b.fill(0));
+    }
+    protected(&d, "usual", None).unwrap();
+    assert_eq!(last_intact(&d), Some(86400));
+    // Nonsense there; then a place that cannot be written: checked anyway.
+    for text in ["time = -5", "time = \"x\"", "\0", &"#".repeat(2000), "time = 9223372036854775807"] {
+        std::fs::write(&kept, text).unwrap();
+        last_intact(&d).map(day);
+    }
+    std::fs::remove_file(&kept).unwrap();
+    std::fs::create_dir(&kept).unwrap();
+    let (ok, said) = verified(&d);
+    assert!(ok && said.contains("not kept"), "{said}");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_date_is_not_written_through_a_link() {
+    let (d, elsewhere) = (roll("parity-last-link"), tmp_dir("parity-last-elsewhere"));
+    std::os::unix::fs::symlink(&*elsewhere, d.join(".plenka")).unwrap();
+    protected(&d, "usual", None).unwrap();
+    assert_eq!(std::fs::read_dir(&*elsewhere).unwrap().count(), 0);
 }

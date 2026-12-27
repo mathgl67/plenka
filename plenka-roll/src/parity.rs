@@ -71,19 +71,23 @@ fn open(path: &Path) -> io::Result<(Box<dyn Source>, u64)> {
 /// How much parity: `--parity`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Amount {
+    /// 10% of the scans' size, and no less than [`Amount::Frame`].
+    Usual,
     /// Of the scans' size.
     Percent(u32),
     /// What makes the largest frame again, lost whole.
     Frame,
 }
 
-/// `--parity`: `10`, `10%` or `frame`.
+/// `--parity`: `usual`, `frame`, `10` or `10%`.
 pub fn parse_amount(s: &str) -> std::result::Result<Amount, String> {
-    if s == "frame" {
-        return Ok(Amount::Frame);
+    match s {
+        "usual" => return Ok(Amount::Usual),
+        "frame" => return Ok(Amount::Frame),
+        _ => {}
     }
     let percent = s.strip_suffix('%').unwrap_or(s).trim().parse().ok().filter(|p| (1..=100).contains(p));
-    percent.map(Amount::Percent).ok_or_else(|| format!("{s}: expected a percentage, 1 to 100, or \"frame\""))
+    percent.map(Amount::Percent).ok_or_else(|| format!("{s}: expected a percentage, 1 to 100, \"frame\" or \"usual\""))
 }
 
 /// `plenka protect`.
@@ -91,9 +95,9 @@ pub fn parse_amount(s: &str) -> std::result::Result<Amount, String> {
 pub struct ProtectArgs {
     /// The roll's folder
     pub roll: PathBuf,
-    /// How much parity: a percentage of the scans' size, or `frame`, enough
-    /// to make the largest frame again
-    #[arg(long, value_name = "PERCENT", default_value = "10", value_parser = parse_amount)]
+    /// How much parity: a percentage of the scans' size; `frame`, enough to
+    /// make the largest frame again; or `usual`, 10% and no less than `frame`
+    #[arg(long, value_name = "PERCENT", default_value = "usual", value_parser = parse_amount)]
     pub parity: Amount,
     /// Frames whose scans you changed or removed yourself since they were
     /// protected: 1-6,9
@@ -194,6 +198,31 @@ pub enum Standing {
     /// So many scans are new to it, and so many it knows are no longer
     /// there as they were (or the parity itself is no longer whole).
     Stale { new: usize, gone: usize },
+}
+
+/// When a roll's scans were last found intact, in its folder.
+const INTACT: &str = ".plenka/intact.toml";
+
+/// When the scans of the roll in `dir` were last found intact, seconds since
+/// 1970.
+pub fn last_intact(dir: &Path) -> Option<u64> {
+    let path = dir.join(INTACT);
+    // A roll received from someone may hold anything there.
+    if !std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() < 1000) {
+        return None;
+    }
+    let t: toml::Table = std::fs::read_to_string(path).ok()?.parse().ok()?;
+    t.get("time")?.as_integer()?.try_into().ok()
+}
+
+/// Keep that they are now. A roll on a disk that is only read is checked all
+/// the same.
+fn found_intact(dir: &Path, r: &dyn Report) {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let text = format!("# When plenka last found the raw scans intact, seconds since 1970.\ntime = {now}\n");
+    if let Err(e) = renumber::write_inside(dir, INTACT, &text) {
+        r.line(format!("The date of this check is not kept: {e:#}"));
+    }
 }
 
 /// The largest index looked at by [`standing`]: those plenka writes are
@@ -330,6 +359,12 @@ fn files_text(n: usize) -> String {
     count_text(n, "file")
 }
 
+/// The day of a time (seconds since 1970), in UTC: `2026-12-27`.
+pub fn day(time: u64) -> String {
+    let t = std::time::UNIX_EPOCH.checked_add(std::time::Duration::from_secs(time));
+    t.map(crate::tiff::exif_date).unwrap_or_default().chars().take(10).map(|c| if c == ':' { '-' } else { c }).collect()
+}
+
 /// The scans of the roll in `dir` checked, told to `r`.
 pub fn verify_roll(dir: &Path, r: &dyn Report) -> Result<Outcome> {
     roll_folder(dir, r)?;
@@ -338,6 +373,11 @@ pub fn verify_roll(dir: &Path, r: &dyn Report) -> Result<Outcome> {
     let (c, _) = check(dir, &set, made, &open, p)?;
     tell(&c, r);
     r.line(format!("{} of {} intact, {} of {} parity blocks", c.files.len() - c.wrong().count(), files_text(c.files.len()), c.recovery, c.recovery_made));
+    if c.wrong().next().is_none() {
+        found_intact(dir, r);
+    } else if let Some(t) = last_intact(dir) {
+        r.line(format!("All were intact on {} (UTC)", day(t)));
+    }
     Ok(Outcome::Checked(c))
 }
 
@@ -392,6 +432,7 @@ pub fn protect_roll(dir: &Path, amount: Amount, accept: Option<&Ranges>, r: &dyn
         match compared(dir, plan, accept, r)? {
             Compared::Same => {
                 r.line(format!("{} protected already, and intact", files_text(scans.len())));
+                found_intact(dir, r);
                 return Ok(Outcome::Already(scans.len()));
             }
             Compared::Damaged(c) => return Ok(Outcome::Refused(c)),
@@ -412,6 +453,10 @@ pub fn protect_roll(dir: &Path, amount: Amount, accept: Option<&Ranges>, r: &dyn
         std::fs::remove_file(p).with_context(|| format!("remove {}", p.display()))?;
     }
     r.line(format!("Written: {}, {} ({:.0} MB)", written[0], written[1], plan.size() as f64 / 1e6));
+    // What they are to be from now on; but not known to be what they were.
+    if !unchecked {
+        found_intact(dir, r);
+    }
     Ok(Outcome::Protected { files: count, unchecked })
 }
 
@@ -440,6 +485,7 @@ fn repair_within(dir: &Path, memory: u64, open: &Open, r: &dyn Report) -> Result
     tell(&c, r);
     if c.wrong().next().is_none() {
         r.line(format!("{} intact: nothing to repair", files_text(c.files.len())));
+        found_intact(dir, r);
         return Ok(Outcome::Whole(c.files.len()));
     }
     if !c.repairable() {
@@ -484,6 +530,7 @@ fn repair_within(dir: &Path, memory: u64, open: &Open, r: &dyn Report) -> Result
         bail!("the scans repaired do not read back as they were: this disk is not to be trusted, copy the roll to another");
     }
     r.line(format!("{} repaired, all {} intact", files_text(files.len()), c.files.len()));
+    found_intact(dir, r);
     let stale = c.recovery < c.recovery_made || !c.unprotected.is_empty() || c.files.iter().any(|f| f.now.is_some());
     if stale {
         r.line("The parity is no longer that of the whole roll as it is: make it again with plenka protect".to_string());

@@ -13,8 +13,8 @@ roll's menu at the top left, which also says how the protection stands.
 
 ## Protect a roll
 
-Choose the parity, **10% of the scans** or **A whole frame** (its size, and the
-lost frames it is enough for, are written below), then **Protect**.
+**Protect**: the size of the parity, and the lost frames it is enough for, are
+written above the button.
 You can close the window meanwhile: the top bar shows how far the work is.
 
 When scans are added, renumbered or deleted afterwards, **Protection out of
@@ -35,16 +35,14 @@ passes:
 `plenka.toml`, `roll.toml` and the positives are not protected: the first two
 change, the others can be exported again.
 
-By default the parity is 10% of the scans' size. That repairs many small
-damages; whether it also makes a whole lost frame again depends on how many
-frames share it. To be sure of that:
+The parity is 10% of the scans' size, and always enough to make the largest
+frame again, with its infrared pass: 25% for a roll of 4 frames. On a roll of
+many frames, **A whole frame** makes smaller files, enough for one frame and no
+more (about 3% for 36 frames). At the command line:
 
 ```sh
-plenka protect roll/ --parity frame
+plenka protect roll/ --parity frame   # or a percentage: --parity 20
 ```
-
-makes enough for the largest frame, with its infrared pass: about 6% for a roll
-of 18 frames, 25% for one of 4.
 
 Protect the roll again after scanning more frames, or
 [renumbering](light-table.md#renumbering-the-frames) them: all the parity is
@@ -58,8 +56,10 @@ then computed again.
 plenka verify roll/
 ```
 
-reads all the scans, changes nothing, and names those that are damaged,
-missing, or not protected yet. Frames renumbered since are known by what they
+reads all the scans, changes none, and names those that are damaged,
+missing, or not protected yet. The window then says when they were last found
+intact (kept in the roll's folder, in `.plenka/intact.toml`): check an archive
+once or twice a year, and after copying it. Frames renumbered since are known by what they
 hold. The command fails (exit status 1) when something is not as it was, for a
 script to know.
 

@@ -14,8 +14,8 @@ menu du rouleau en haut à gauche, qui dit aussi où en est la protection.
 
 ## Protéger un rouleau
 
-Choisissez la parité, **10 % des scans** ou **Une vue entière** (sa taille, et les
-vues perdues qu'elle suffit à refaire, sont écrites dessous), puis **Protéger**. Vous pouvez fermer la fenêtre entre-temps : la barre du haut montre
+**Protéger** : la taille de la parité, et les vues perdues qu'elle suffit à
+refaire, sont écrites au-dessus du bouton. Vous pouvez fermer la fenêtre entre-temps : la barre du haut montre
 l'avancement.
 
 Quand des scans sont ensuite ajoutés, renumérotés ou supprimés, **Protection à
@@ -37,16 +37,14 @@ infrarouges :
 `plenka.toml`, `roll.toml` et les positifs ne sont pas protégés : les deux
 premiers changent, les autres peuvent être exportés à nouveau.
 
-Par défaut, la parité fait 10 % de la taille des scans. Elle répare beaucoup de
-petits dégâts ; qu'elle refasse aussi une vue entière perdue dépend du nombre de
-vues qui la partagent. Pour en être sûr :
+La parité fait 10 % de la taille des scans, et toujours assez pour refaire la plus
+grosse vue, avec sa passe infrarouge : 25 % pour un rouleau de 4 vues. Sur un
+rouleau de nombreuses vues, **Une vue entière** écrit des fichiers plus petits,
+juste assez pour une vue (environ 3 % pour 36 vues). En ligne de commande :
 
 ```sh
-plenka protect rouleau/ --parity frame
+plenka protect rouleau/ --parity frame   # ou un pourcentage : --parity 20
 ```
-
-en écrit assez pour la plus grosse vue, avec sa passe infrarouge : environ 6 %
-pour un rouleau de 18 vues, 25 % pour un de 4.
 
 Protégez à nouveau le rouleau après avoir numérisé d'autres vues, ou les avoir
 [renumérotées](light-table.md#renuméroter-les-vues) : toute la parité est alors
@@ -60,8 +58,10 @@ recalculée.
 plenka verify rouleau/
 ```
 
-lit tous les scans, ne change rien, et nomme ceux qui sont abîmés, absents, ou
-pas encore protégés. Les vues renumérotées depuis sont reconnues à leur
+lit tous les scans, n'en change aucun, et nomme ceux qui sont abîmés, absents, ou
+pas encore protégés. La fenêtre dit ensuite quand ils ont été trouvés intacts la
+dernière fois (gardé dans le dossier du rouleau, dans `.plenka/intact.toml`) :
+vérifiez une archive une ou deux fois par an, et après l'avoir copiée. Les vues renumérotées depuis sont reconnues à leur
 contenu. La commande échoue (code de sortie 1) quand quelque chose n'est plus
 comme avant, pour qu'un script le sache.
 

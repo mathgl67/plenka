@@ -13,7 +13,7 @@ use crate::widgets::{self, segmented, Segment};
 use crate::scan::size;
 use crate::work::{self, Msg, ParityJob, ToApp};
 use eframe::egui;
-use plenka_roll::parity::{Check, Checked, Cost, Outcome, Standing, State, Step};
+use plenka_roll::parity::{self, Check, Checked, Cost, Outcome, Standing, State, Step};
 use plenka_roll::progress::Cancelled;
 use plenka_roll::renumber::Ranges;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -34,12 +34,14 @@ struct Running {
 #[derive(Default)]
 pub(super) struct Protection {
     pub open: bool,
-    /// Enough for a whole frame, not 10% (kept between runs).
+    /// Enough for a whole frame alone, not 10% (kept between runs).
     pub whole_frame: bool,
     /// How the parity stands, by its index alone.
     pub standing: Option<Standing>,
     /// What each of [`work::AMOUNTS`] costs for this roll.
     costs: [Option<Cost>; 2],
+    /// When the scans were last found intact, seconds since 1970.
+    intact: Option<u64>,
     /// How many times it was looked at: an earlier look, slower, is dropped.
     look: u64,
     look_again: bool,
@@ -121,8 +123,8 @@ impl App {
     /// What the work sends.
     pub(super) fn protection_told(&mut self, ctx: &egui::Context, m: Msg) {
         match m {
-            Msg::Standing { look, standing, costs } if look == self.protection.look => {
-                (self.protection.standing, self.protection.costs) = (Some(standing), costs);
+            Msg::Standing { look, standing, costs, intact } if look == self.protection.look => {
+                (self.protection.standing, self.protection.costs, self.protection.intact) = (Some(standing), costs, intact);
                 #[cfg(test)]
                 (self.protection.looked = look);
             }
@@ -237,20 +239,27 @@ impl App {
         // By the index alone: not over what a check has just found.
         if !matches!(&self.protection.outcome, Some(Ok(o)) if told(o).0) {
             ui.label(egui::RichText::new(standing_text(standing)).strong());
-            ui.add_space(look::GAP);
         }
+        if let Some(t) = self.protection.intact.filter(|_| standing != Standing::Unprotected) {
+            ui.label(tr!("Last found intact: {} ({})", parity::day(t), super::history::age(t)));
+        }
+        ui.add_space(look::GAP);
         let busy = self.protection.busy();
+        let costs = self.protection.costs;
         ui.add_enabled_ui(!busy, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(tr!("Parity:"));
-                let of = [
-                    Segment::new(false, tr!("10% of the scans")).hover(tr!("Repairs many small damages, and lost frames on a roll that has many")),
-                    Segment::new(true, tr!("A whole frame")).hover(tr!("Enough to make the largest frame again, lost whole: the fewer the frames, the larger")),
-                ];
-                segmented(ui, &mut self.protection.whole_frame, &of, false);
-            });
+            // On a roll of few frames, both are the same.
+            if costs[0] != costs[1] {
+                ui.horizontal(|ui| {
+                    ui.label(tr!("Parity:"));
+                    let of = [
+                        Segment::new(false, tr!("10%, a frame at least")).hover(tr!("Repairs many small damages, or frames lost whole")),
+                        Segment::new(true, tr!("A whole frame")).hover(tr!("Only enough to make the largest frame again: smaller files")),
+                    ];
+                    segmented(ui, &mut self.protection.whole_frame, &of, false);
+                });
+            }
             // What is chosen is worth, on this roll.
-            if let Some(c) = self.protection.costs[usize::from(self.protection.whole_frame)] {
+            if let Some(c) = costs[usize::from(self.protection.whole_frame)] {
                 ui.weak(cost_text(c));
             }
         });
@@ -281,7 +290,7 @@ impl App {
                 }
                 let there = standing != Standing::Unprotected;
                 let why = if there { wait } else { tr!("Protect the scans first: there is nothing to check them against") };
-                if ui.add_enabled(ready && there, egui::Button::new(tr!("Check"))).on_hover_text(tr!("Reads all the scans, changes nothing")).on_disabled_hover_text(why).clicked() {
+                if ui.add_enabled(ready && there, egui::Button::new(tr!("Check"))).on_hover_text(tr!("Reads all the scans, changes none")).on_disabled_hover_text(why).clicked() {
                     job = Some(ParityJob::Check);
                 }
                 if found.is_some_and(|c| c.repairable()) {
@@ -358,9 +367,8 @@ fn standing_text(s: Standing) -> String {
 fn cost_text(c: Cost) -> String {
     let size = size(c.bytes);
     match c.frames {
-        0 => tr!("{}: enough for small damages, not for a frame lost whole", size),
-        1 => tr!("{}: enough for 1 frame lost whole", size),
-        n => tr!("{}: enough for {} frames lost whole", size, n),
+        1 => tr!("Protecting writes {} of parity: enough for 1 frame lost whole", size),
+        n => tr!("Protecting writes {} of parity: enough for {} frames lost whole", size, n),
     }
 }
 
@@ -484,6 +492,13 @@ mod tests {
         assert!(bad(Outcome::Protected { files: 3, unchecked: true }) && !bad(Outcome::Protected { files: 3, unchecked: false }));
         assert!(!bad(Outcome::Already(3)) && !bad(Outcome::Whole(1)));
         assert!(told(&Outcome::Checked(check(vec![checked("01.tiff", State::Missing)], 10))).1.contains("look for a backup"));
+    }
+
+    #[test]
+    fn what_parity_is_worth() {
+        let says = |mb: u64, frames| cost_text(Cost { bytes: mb * 1_000_000, frames });
+        assert_eq!(says(55, 1), "Protecting writes 55 MB of parity: enough for 1 frame lost whole");
+        assert_eq!(says(131, 3), "Protecting writes 131 MB of parity: enough for 3 frames lost whole");
     }
 
     #[test]

@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::app::quit::Quit;
-use crate::work::ParityJob;
+use crate::work::{ParityJob, AMOUNTS};
 use plenka_roll::parity::{Outcome, Standing};
 
 fn click(h: &mut Harness<'_, App>, label: &str) {
@@ -45,9 +45,12 @@ fn a_roll_protected_damaged_and_repaired() {
     assert_eq!(h.state().protection.standing, Some(Standing::Unprotected));
     open_window(&mut h, &d);
     h.get_by_label("Not protected");
-    click(&mut h, "A whole frame");
+    // Three frames: 10% is less than one, there is nothing to choose.
+    assert!(h.query_by_label("A whole frame").is_none());
+    h.get_by_label_contains("enough for 1 frame lost whole");
     click(&mut h, "Protect");
     done(&mut h);
+    h.get_by_label_contains("(just now)");
     assert_eq!(h.state().protection.standing, Some(Standing::Current));
     h.get_by_label("Protected: 3 files");
     click(&mut h, "Check");
@@ -205,10 +208,6 @@ fn the_work_is_stopped_refused_or_not_needed() {
     settle(&mut h);
     done(&mut h);
     open_window(&mut h, &d);
-    // What the choice is worth is written under it.
-    h.get_by_label_contains("not for a frame lost whole");
-    click(&mut h, "A whole frame");
-    h.get_by_label_contains("enough for 1 frame lost whole");
     click(&mut h, "Protect");
     if h.state().protection.busy() {
         h.state().protection.stop();
@@ -242,4 +241,22 @@ fn no_scan_begins_meanwhile() {
     assert!(h.state().scan.held && !h.state().scan.ready());
     done(&mut h);
     assert!(!h.state().scan.held);
+}
+
+/// On a roll of many frames, less parity can be chosen, and is written.
+#[test]
+fn how_much_parity_is_chosen() {
+    let d = synthetic_roll("protect-amount", 40);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    done(&mut h);
+    open_window(&mut h, &d);
+    h.get_by_label("10%, a frame at least");
+    click(&mut h, "A whole frame");
+    assert!(h.state().protection.whole_frame);
+    click(&mut h, "Protect");
+    done(&mut h);
+    let made = plenka_roll::parity::cost(&d, AMOUNTS[1]).unwrap().bytes;
+    let volume = std::fs::read_dir(&*d).unwrap().flatten().find(|e| e.file_name().to_string_lossy().starts_with("scans.vol")).unwrap();
+    assert!(volume.file_name().to_string_lossy().ends_with(&format!("+{}.par2", made / 16384)), "{volume:?}");
 }

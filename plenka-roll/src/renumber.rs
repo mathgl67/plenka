@@ -449,7 +449,7 @@ impl Journal {
 }
 
 /// Write `name`, a file of plenka's own in the roll's folder.
-fn write_inside(dir: &Path, name: &str, text: &str) -> Result<()> {
+pub(crate) fn write_inside(dir: &Path, name: &str, text: &str) -> Result<()> {
     let path = dir.join(name);
     files::inside(dir, &path)?;
     if let Some(d) = path.parent() {

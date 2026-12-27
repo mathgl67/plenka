@@ -192,6 +192,8 @@ a library (the GUI is to use it too).
   `verify_roll`, `protect_roll`, `repair_roll` give an `Outcome` (the GUI's), which the
   command line's functions make an error of; `standing`: a glance, the
   index and the beginning of each scan (one scanned again often has the same size).
+  `Amount::Usual`, the default: 10%, one frame at least. `last_intact`: the last time all
+  was well (`.plenka/intact.toml`), not of a check that found damage.
   `Event::Parity(Step)`, then its transfers (`Progress`, which also stops).
   `protect` checks against the old parity first, and refuses to protect damage.
   The tests compare with par2cmdline where installed (`PLENKA_PAR2=1`: it must be,
