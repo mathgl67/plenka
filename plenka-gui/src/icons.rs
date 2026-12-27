@@ -28,8 +28,7 @@ pub enum Icon {
     Ring,
     Compare,
     Sliders,
-    Sun,
-    Moon,
+    Gear,
     /// Crossed out: left out of the export.
     Reject,
     /// A line to draw along a horizon.
@@ -79,8 +78,8 @@ pub fn labelled(ui: &mut egui::Ui, icon: Icon, text: &str, on: Option<bool>) -> 
     out.response
 }
 
-/// `icon` in the middle of `rect`, in `color`, drawn for [`SIZE`]; the
-/// moon's hollow is `ground`'s.
+/// `icon` in the middle of `rect`, in `color`, drawn for [`SIZE`]; a hollow is
+/// `ground`'s.
 pub fn paint(p: &egui::Painter, icon: Icon, rect: Rect, color: Color32, ground: Color32) {
     let c = rect.center();
     let s = Stroke::new(1.5, color);
@@ -172,16 +171,13 @@ pub fn paint(p: &egui::Painter, icon: Icon, rect: Rect, color: Color32, ground: 
                 p.circle_filled(c + vec2(x, y), 1.8, color);
             }
         }
-        Icon::Sun => {
-            p.circle_filled(c, 4.0, color);
+        Icon::Gear => {
             for i in 0..8 {
                 let d = Vec2::angled(i as f32 * std::f32::consts::FRAC_PI_4);
-                p.line_segment([c + d * 6.5, c + d * 9.0], s);
+                p.line_segment([c + d * 4.5, c + d * 8.0], Stroke::new(3.0, color));
             }
-        }
-        Icon::Moon => {
-            p.circle_filled(c, 7.0, color);
-            p.circle_filled(c + vec2(3.5, -3.0), 6.0, ground);
+            p.circle_filled(c, 5.8, color);
+            p.circle_filled(c, 2.4, ground);
         }
         Icon::Reject => {
             p.circle_stroke(c, 6.5, s);

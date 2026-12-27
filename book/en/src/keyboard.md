@@ -1,8 +1,9 @@
 # Keyboard and mouse
 
 A few keys do most of the work on a roll; **?** in the top bar (or
-<kbd>F1</kbd>) lists them all, those of the screen shown first. They act unless text is
-being typed. A letter is the one the key bears; <kbd>1</kbd> to
+<kbd>F1</kbd>) opens them in a window: those of the screen or of the tool in
+hand, the others folded under their titles, and a field to find one by a key
+or a word. They act unless text is being typed. A letter is the one the key bears; <kbd>1</kbd> to
 <kbd>5</kbd> are the keys' places, without <kbd>Shift</kbd> on AZERTY too.
 
 ![The keyboard help](images/help.webp)
@@ -21,6 +22,7 @@ being typed. A letter is the one the key bears; <kbd>1</kbd> to
 | <kbd>F7</kbd>, <kbd>F8</kbd> | show or hide the side panel, the histogram |
 | <kbd>F9</kbd> | the pictures' background: middle gray, black, white |
 | <kbd>F11</kbd> | the window full screen, or back |
+| <kbd>Ctrl</kbd>+<kbd>+</kbd>, <kbd>Ctrl</kbd>+<kbd>-</kbd>, <kbd>Ctrl</kbd>+<kbd>0</kbd> | a larger, a smaller interface; back to 100 % |
 | <kbd>Tab</kbd>, <kbd>Shift</kbd>+<kbd>Tab</kbd> | the next, the previous control, ringed; it takes <kbd>Space</kbd> and <kbd>Enter</kbd> (a click) and the arrows, until <kbd>Escape</kbd>: the other keys do what is said here |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> | the Performance window: how long the work takes |
 | <kbd>F1</kbd> | this help |

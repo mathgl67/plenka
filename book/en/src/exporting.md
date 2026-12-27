@@ -28,9 +28,9 @@ The recipes are yours, not the roll's: every roll can use them. plenka
 comes with three, `tiff` (16 bits, full size, exported by default), `jpeg`
 and `dng`. **Edit…**, under them in the **Export** tab, opens a window where they are set: the list on the
 left says what each one writes (**Add** under it, the icons on a recipe
-duplicate or remove it), its fields are beside it, with an example of the
-file it writes at the bottom; on the right, the selected frame as the recipe
-writes it, its signature and its border.
+duplicate or remove it) and which export **this roll**; in the middle, the
+selected frame as the recipe writes it, its signature and its border; on the
+right its fields, with an example of the file it writes at the bottom.
 
 ![The export recipes](images/recipes.webp)
 *The recipes' window.*

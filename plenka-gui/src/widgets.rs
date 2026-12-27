@@ -124,7 +124,8 @@ pub fn section_header(ui: &mut egui::Ui, title: &str, width: f32, state: &mut eg
     }
     let Some(hover) = reset else { return false };
     let r = egui::Rect::from_center_size(egui::pos2(rect.right() - 9.0, rect.center().y), egui::vec2(18.0, 18.0));
-    let resp = ui.interact(r, resp.id.with("reset"), egui::Sense::click());
+    // More room to click it than it is drawn in.
+    let resp = ui.interact(r.expand(3.0), resp.id.with("reset"), egui::Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::tr!("reset {}", title)));
     icons::paint(ui.painter(), Icon::Reset, r, ui.style().interact(&resp).fg_stroke.color, ui.visuals().panel_fill);
     resp.on_hover_text(hover).clicked()

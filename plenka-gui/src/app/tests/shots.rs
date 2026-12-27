@@ -30,11 +30,18 @@ fn shots() {
     }
     let shot = |h: &mut Harness<'_, App>, name: &str| {
         h.remove_cursor();
+        // What a step before said, in one language.
+        h.state_mut().toast = None;
         for (lang, folder) in [(Lang::En, "en"), (Lang::Fr, "fr")] {
             set(lang);
             h.run_steps(3);
             let img = h.render().expect("rendered");
             img.save(out.join(folder).join(format!("{name}.png"))).unwrap();
+            // Nothing in it is wider than the panel at its narrowest.
+            if name.starts_with("narrow") {
+                let left = h.get_by_label(tr!("Histogram")).rect().left();
+                assert!(left > 640.0, "{folder}/{name}: the panel starts at {left}");
+            }
         }
         // English again, by which the widgets are found.
         set(Lang::En);
@@ -224,6 +231,8 @@ fn shots() {
     h.key_press(egui::Key::F1);
     h.run_steps(6);
     shot(&mut h, "help");
+    h.state_mut().keys.filter = "mask".into();
+    shot(&mut h, "help-found");
     h.key_press(egui::Key::F1);
     h.run_steps(2);
     // The Export tab, a contact sheet asked.
@@ -237,7 +246,8 @@ fn shots() {
     // The light theme, on the light table.
     h.get_by_label("Settings").click();
     h.state_mut().view.open = false;
-    h.get_by_label("Light theme").click();
+    let ctx = h.ctx.clone();
+    h.state_mut().set_theme(&ctx, egui::ThemePreference::Light);
     h.run_steps(2);
     shot(&mut h, "light-theme");
     // On black and on white.
@@ -246,7 +256,7 @@ fn shots() {
     h.state_mut().backdrop = views::Backdrop::White;
     shot(&mut h, "light-theme-on-white");
     h.state_mut().backdrop = views::Backdrop::Gray;
-    h.get_by_label("Dark theme").click();
+    h.state_mut().set_theme(&ctx, egui::ThemePreference::Dark);
     h.run_steps(2);
     // The export recipes' window (laid out over a few frames), as saved
     // in the user's configuration (nothing is changed here).
@@ -359,6 +369,17 @@ fn shots() {
     h.state_mut().errors.clear();
     h.state_mut().frames[1].error = None;
     h.run_steps(2);
+    h.get_by_label("Preferences").click();
+    h.run_steps(3);
+    shot(&mut h, "preferences");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    // The largest interface.
+    h.state_mut().size = 150;
+    h.run_steps(6);
+    shot(&mut h, "size-150");
+    h.state_mut().size = 100;
+    h.run_steps(6);
     // Scanning, on a scripted scanner: the holder's preview.
     use plenka_drivers::transport::mock::{scan_image_script, v850_identity, MockTransport};
     let tmp = plenka_roll::testutil::tmp_dir("gui-shots-scan");
@@ -411,6 +432,45 @@ fn shots() {
     h.set_size(egui::vec2(960.0, 600.0));
     settle(&mut h);
     shot(&mut h, "small");
+    // The panel as narrow as it goes, then back.
+    let edge = h.get_by_label("Histogram").rect().left() - 8.0;
+    let drag = |h: &mut Harness<'_, App>, from: f32, to: f32| {
+        h.hover_at(egui::pos2(from, 300.0));
+        h.run_steps(2);
+        h.drag_at(egui::pos2(from, 300.0));
+        h.run_steps(2);
+        h.hover_at(egui::pos2(to, 300.0));
+        h.run_steps(2);
+        h.drop_at(egui::pos2(to, 300.0));
+        h.run_steps(4);
+    };
+    drag(&mut h, edge, 690.0);
+    settle(&mut h);
+    unfold(&mut h, &["Sharpness"]);
+    shot(&mut h, "narrow");
+    h.set_size(egui::vec2(960.0, 1500.0));
+    settle(&mut h);
+    shot(&mut h, "narrow-tall");
+    h.set_size(egui::vec2(960.0, 600.0));
+    settle(&mut h);
+    for (tab, name) in [(Tab::Information, "narrow-information"), (Tab::Export, "narrow-export")] {
+        h.state_mut().tab = tab;
+        h.run_steps(4);
+        shot(&mut h, name);
+    }
+    h.state_mut().tab = Tab::Settings;
+    h.state_mut().open_view();
+    for (tool, name) in [(Tool::Crop, "narrow-crop"), (Tool::Masks, "narrow-masks"), (Tool::Retouch, "narrow-retouch")] {
+        h.state_mut().view.tool = tool;
+        settle(&mut h);
+        shot(&mut h, name);
+    }
+    h.state_mut().close_view();
+    h.state_mut().panel.target = Target::Roll;
+    h.run_steps(4);
+    shot(&mut h, "narrow-roll");
+    let narrow = h.get_by_label("Histogram").rect().left() - 8.0;
+    drag(&mut h, narrow, edge);
     h.state_mut().help = true;
     shot(&mut h, "small-help");
     h.state_mut().help = false;
@@ -485,6 +545,7 @@ fn perspective_shot() {
     h.state_mut().set_lines(0, &lines);
     settle(&mut h);
     h.remove_cursor();
+    h.state_mut().toast = None;
     for (lang, folder) in [(Lang::En, "en"), (Lang::Fr, "fr")] {
         std::fs::create_dir_all(out.join(folder)).unwrap();
         set(lang);

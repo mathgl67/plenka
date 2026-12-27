@@ -711,3 +711,64 @@ fn only_the_settings_changed() {
     assert!(slider(&h, "Grain").is_some());
     settle(&mut h);
 }
+
+/// The foot of the panel tells what the active setting does, or the one the
+/// pointer rests on; passed over, it is not told.
+#[test]
+fn the_foot_of_the_panel_explains() {
+    let d = synthetic_roll("foot", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let explained = |h: &Harness<'_, App>, start: &str| h.query_all(By::new().role(Role::Label).label_contains(start)).count() > 0;
+    assert!(explained(&h, "How light the positive is"));
+    let at = |h: &Harness<'_, App>, name: &str| h.get(By::new().role(Role::Slider).label(name)).rect().center();
+    let clarity = at(&h, "Clarity");
+    h.hover_at(clarity);
+    h.run_steps(1);
+    assert!(explained(&h, "How light the positive is") && !explained(&h, "Local contrast:"));
+    h.run_steps(30);
+    assert!(explained(&h, "Local contrast:") && !explained(&h, "How light the positive is"));
+    // On the way to the foot, over another: still that one.
+    let foot = h.get_by_label("In the guide").rect().center();
+    h.hover_at(at(&h, "Local tone"));
+    h.run_steps(1);
+    h.hover_at(foot);
+    h.run_steps(30);
+    assert!(explained(&h, "Local contrast:"));
+    h.hover_at(egui::pos2(200.0, 400.0));
+    h.run_steps(3);
+    assert!(explained(&h, "How light the positive is"));
+    // Another one active: that one.
+    h.key_press(egui::Key::Num2);
+    h.run_steps(3);
+    assert!(!explained(&h, "How light the positive is"));
+}
+
+/// The side panel dragged narrower and wider, within its bounds, and as
+/// narrow in each tab.
+#[test]
+fn the_panel_is_as_wide_as_one_wants() {
+    let d = synthetic_roll("panel", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let left = |h: &Harness<'_, App>| h.get_by_label("Histogram").rect().left() - 8.0;
+    let drag = |h: &mut Harness<'_, App>, to: f32| {
+        let (from, to) = (egui::pos2(left(h), 600.0), egui::pos2(to, 600.0));
+        h.hover_at(from);
+        h.run_steps(2);
+        h.drag_at(from);
+        h.run_steps(2);
+        h.hover_at(to);
+        h.run_steps(2);
+        h.drop_at(to);
+        h.run_steps(4);
+    };
+    drag(&mut h, 1300.0);
+    for tab in [Tab::Settings, Tab::Information, Tab::Export] {
+        h.state_mut().tab = tab;
+        h.run_steps(4);
+        assert!((1095.0..=1105.0).contains(&left(&h)), "{tab:?}: {}", left(&h));
+    }
+    drag(&mut h, 500.0);
+    assert!((975.0..=985.0).contains(&left(&h)), "{}", left(&h));
+}

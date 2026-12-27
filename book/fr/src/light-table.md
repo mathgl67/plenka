@@ -99,7 +99,8 @@ table lumineuse et pour la vue d'une image, jusqu'à la fermeture de plenka. Le 
 vue. Une ligne dessous dit, pour le rouleau, la taille de l'image et les vues
 qui ont des réglages propres ; pour une vue, ses
 poussières, sa netteté et de combien elle penchait : survolez-les pour en
-savoir plus.
+savoir plus. Le pied du panneau dit ce que fait le réglage actif, ou celui sur
+lequel le pointeur s'arrête ; **Dans le guide** ouvre ici sa page.
 
 ![Les réglages propres d'une vue](images/frame-settings.webp)
 *La vue 2 avec sa propre exposition : les réglages marqués d'un point sont ceux de la vue, les autres suivent le rouleau.*

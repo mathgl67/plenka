@@ -23,7 +23,7 @@ repository's `CLAUDE.md`.
   feature `gpu`): its own device (not egui's), opened and warmed off the
   interface thread when first allowed (never under `cfg(test)`);
   `accel()` for `Stale` and `Superseded`; **Graphics acceleration**
-  Auto/Off in the "?" menu (`Remembered::gpu_off`, `App::gpu_choice`),
+  Auto/Off in the gear's menu (`Remembered::gpu_off`, `App::gpu_choice`),
   `PLENKA_GPU=0`; `state()` shown there and in the Performance window.
 - **`app/`:** `mod.rs` (the `App`, `open`, the top bar; its state in
   parts: `saving`, `work`, `panel`, `reciping`), `messages.rs`
@@ -39,6 +39,11 @@ repository's `CLAUDE.md`.
   one kind, `stop_kind`), `saving.rs` (`Saving`; automatic, `autosave` a second
   after the last change with the pointer released, also on `open` and
   eframe's `save` at exit),
+  `help.rs` (the "?" menu; the F1 window: `keymap::help`'s first section, the
+  others folded (`Keys`), filtered by `matching`; `open_guide`, a page of the
+  guide in the browser, `dev/` for a build of `main`), `preferences.rs` (the
+  gear's menu; `SIZES`, the interface's, applied by `follow_size` with the
+  smallest window; egui's own zoom keys are off),
   `perf.rs` (the Performance window, Ctrl+Shift+P or the "?" menu: jobs
   under way, the latest as bars of their stages, a table by stage; Keep
   statistics, remembered), `history.rs` (undo/redo of the saved texts, Ctrl+Z, `undo_buttons`; `changes`
@@ -92,6 +97,9 @@ repository's `CLAUDE.md`.
   each name: a dot that resets, an A for automatic (`State`, `Asked`; the name's menu keeps a value);
   a slider double-clicked resets, `roll_mark` under a frame's rail; `default_mark`; `fine_slider`: Shift, and a `rail`
   shorter than the range; each
+  the foot of the panel, `setting_help`: the setting the pointer rests on
+  (`Foot`, `explained`), else the active one, and its `page` of the guide; a
+  new setting is given one there; each
   number's step in `Kind::Number`, for the keys and the wheel,
   `wheel_over`; `stepped_keys` for Alt+Left, Right), `export.rs` (the Export tab:
   names, `recipe_rows`: a box per recipe (the `export` key); `mark_rows`: the
@@ -256,9 +264,11 @@ repository's `CLAUDE.md`.
   changes, the roll's, or the frame's (`Target::Frame`, or the frame has
   its own; the roll's moves by the variant's step).
   eframe's storage keeps `Remembered`: recent rolls (the Recent menu),
-  the scan's `Choices`, the background, the crop's guide, the language and
-  the theme (`theme_toggle`, a
-  painted sun or moon; the "?" menu also has the system's). Started without a folder, it shows the Scan
+  the scan's `Choices`, the background, the crop's guide, the language, the
+  theme, the interface's size, the light table's, the tab. The side panel's width
+  (`PANEL`) and the groups folded are in egui's own memory, kept too: what the
+  panel holds must fit its narrowest, in French too (the shots `narrow*`), else
+  it widens for good. Started without a folder, it shows the Scan
   screen.
   `known.rs` (`Known`, in `Remembered`): the cameras, lenses, films… of the rolls
   opened, by roll (learnt when one is opened or saved, so that a name corrected

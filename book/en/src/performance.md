@@ -43,7 +43,7 @@ often runs none of them, while on a four-core laptop it takes the grain.
 The export always runs on the processor, so the files written stay the
 same on any machine.
 
-**Graphics acceleration** in the **?** menu: **Auto** uses the card if
+**Graphics acceleration** in the gear's menu: **Auto** uses the card if
 there is a usable one, **Off** leaves all the work to the processor. The
 choice is kept between runs. The line under it says where the work runs:
 the card's name and the filters it runs, or why the processor does it. A software card (such as

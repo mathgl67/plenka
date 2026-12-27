@@ -130,7 +130,11 @@ pub(super) fn show(ui: &mut egui::Ui, hist: Option<&Histogram>, what: &str, heig
         }
         None => {}
     }
-    painter.text(rect.left_top() + egui::vec2(6.0, 3.0), egui::Align2::LEFT_TOP, what, egui::FontId::proportional(crate::look::SMALL), weak);
+    // On a ground of its own: the curves go under it.
+    let name = painter.layout_no_wrap(what.to_string(), egui::FontId::proportional(crate::look::SMALL), v.text_color());
+    let at = egui::Align2::LEFT_TOP.anchor_size(rect.left_top() + egui::vec2(6.0, 3.0), name.size());
+    painter.rect_filled(at.expand2(egui::vec2(4.0, 1.0)), crate::look::CORNER, v.extreme_bg_color.gamma_multiply(0.85));
+    painter.galley(at.min, name, v.text_color());
     // The clipped ends: a corner each, lit when clipped.
     let (mut hover, mut clicked) = (None, false);
     if let Some(h) = hist {

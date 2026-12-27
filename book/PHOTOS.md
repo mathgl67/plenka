@@ -15,6 +15,7 @@ adding one.
 | screenshots, `negative-positive` | `2026-12-13_portra-160nc-135`: 02, 06, 03 and 08, copied as 01 to 04 |
 | `perspective` | the 6x6's 01, 04, 08 and 10, copied as 01 to 04 |
 | `help-menu` | the same roll and shots, cropped to 980 x 480 at the top left |
+| `preferences` | the same, cropped to 700 x 400 at the top right |
 | `scan` | `2026-12-14-bw_6x6/preview-10.tiff` |
 | `infrared` | the Portra's 02, a detail of the sky: `--no-ice`, `-ir.tiff`, cleaned |
 | `local-tone` | the 6x6's 04, `--local 0`, `0.5` and `1` |

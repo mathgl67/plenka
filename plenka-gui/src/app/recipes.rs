@@ -14,9 +14,8 @@ use plenka_roll::recipes::{Recipe, Recipes};
 use plenka_roll::settings::{ColorSpaceArg, Compression, OutFormat};
 use std::path::Path;
 
-/// The width of a recipe's fields, and the least left for its photograph.
+/// The width of a recipe's fields.
 const FIELDS: f32 = 340.0;
-const PHOTO: f32 = 240.0;
 
 const FORMATS: [(OutFormat, &str); 3] = [(OutFormat::Tiff, "TIFF"), (OutFormat::Jpeg, "JPEG"), (OutFormat::Dng, "DNG")];
 const SPACES: [(ColorSpaceArg, &str); 3] = [(ColorSpaceArg::Srgb, "sRGB"), (ColorSpaceArg::AdobeRgb, "Adobe RGB"), (ColorSpaceArg::Prophoto, "ProPhoto")];
@@ -82,16 +81,18 @@ impl App {
         let mut left = false;
         let saved = self.reciping.window.saved(tr!("Not saved: the recipes' file did not read (see the report)"));
         let about = tr!("Each recipe writes the positives into its folder of the roll. A roll is exported by the recipes ticked in its Export settings, else by those exported by default.");
-        let frame = Frame { id: "recipes", title: tr!("Export recipes"), about: format!("{about}\n{saved}"), size: egui::vec2(1080.0, 640.0) };
+        let frame = Frame { id: "recipes", title: tr!("Export recipes"), about: format!("{about}\n{saved}"), size: egui::vec2(1120.0, 640.0) };
         let closed = frame.show(ctx, |ui| {
             let (list, rest) = library::columns(ui, ui.available_rect_before_wrap(), library::LIST);
+            let this_roll = if self.dir.is_some() { self.exported_by() } else { Vec::new() };
             let Reciping { window, fresh, .. } = &mut self.reciping;
             let (by_default, one) = (edited.default.clone(), edited.list.len() == 1);
             let card = |ui: &mut egui::Ui, r: &Recipe, chosen: bool| {
                 let mut lines = vec![in_short(r)];
                 let by_default = by_default.contains(&r.name).then(|| tr!("exported by default").to_string());
                 let signed = r.signature.as_ref().map(|s| tr!("signed by {}", s));
-                let more: Vec<String> = by_default.into_iter().chain(signed).collect();
+                let exported = this_roll.contains(&r.name).then(|| tr!("this roll's").to_string());
+                let more: Vec<String> = exported.into_iter().chain(by_default).chain(signed).collect();
                 if !more.is_empty() {
                     lines.push(more.join(", "));
                 }
@@ -112,9 +113,9 @@ impl App {
             }
             fresh.extend(edited.names().into_iter().filter(|n| !before.contains(n)));
             let shown = self.reciping.window.shown.min(edited.list.len().saturating_sub(1));
-            // A photograph as it writes it, where there is room.
-            let (rest, photo) = if rest.width() > FIELDS + PHOTO { library::columns(ui, rest, FIELDS) } else { (rest, egui::Rect::NOTHING) };
-            if photo.is_positive() && let Some(r) = edited.list.get(shown) {
+            // A photograph as it writes it, then what sets it.
+            let (photo, rest) = library::columns(ui, rest, (rest.width() - FIELDS - 2.0 * look::GAP).max(160.0));
+            if let Some(r) = edited.list.get(shown) {
                 ui.scope_builder(egui::UiBuilder::new().max_rect(photo), |ui| self.recipe_preview(ui, r));
             }
             // What it writes, always seen under its fields.

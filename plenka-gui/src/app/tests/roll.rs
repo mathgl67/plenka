@@ -210,9 +210,11 @@ fn the_theme_is_toggled_and_kept() {
     h.run_steps(2);
     let start = h.ctx.theme();
     let (to, label) = match start {
-        egui::Theme::Dark => (egui::Theme::Light, "Light theme"),
-        egui::Theme::Light => (egui::Theme::Dark, "Dark theme"),
+        egui::Theme::Dark => (egui::Theme::Light, "Light"),
+        egui::Theme::Light => (egui::Theme::Dark, "Dark"),
     };
+    h.get_by_label("Preferences").click();
+    h.run_steps(3);
     h.get_by_label(label).click();
     h.run_steps(2);
     assert_eq!(h.ctx.theme(), to);
@@ -558,11 +560,26 @@ fn the_top_bar_the_report_and_broken_files() {
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     assert!(!h.state().help);
-    h.get_by_label("?").click();
-    h.run_steps(2);
+    // The gear: several set at once, it stays open.
+    h.get_by_label("Preferences").click();
+    h.run_steps(3);
     h.get_by_label("Light").click();
     h.run_steps(2);
     assert_eq!(h.state().theme, egui::ThemePreference::Light);
+    h.get_by_label("Keep statistics");
+    h.get_by_label("110 %").click();
+    h.run_steps(4);
+    assert_eq!((h.state().size, h.ctx.zoom_factor()), (110, 1.1));
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    // By the keys too, from size to size; 100 % again.
+    for (key, size) in [(egui::Key::Minus, 100), (egui::Key::Minus, 90), (egui::Key::Num0, 100)] {
+        h.key_press_modifiers(egui::Modifiers::COMMAND, key);
+        h.run_steps(3);
+        assert_eq!(h.state().size, size);
+    }
+    (h.state_mut().size, h.state_mut().tab) = (125, Tab::Export);
+    h.state_mut().thumb = 300.0;
     // The Performance window, from the menu: the frames measured are
     // timed, by stage; Ctrl+Shift+P closes it (not Ctrl+P's preview).
     h.get_by_label("?").click();
@@ -634,6 +651,7 @@ fn the_top_bar_the_report_and_broken_files() {
     let kept: Remembered = eframe::get_value(&storage, eframe::APP_KEY).unwrap();
     assert_eq!(kept.recent.first().map(PathBuf::as_path), Some(real.as_path()));
     assert_eq!(kept.theme, egui::ThemePreference::Light);
+    assert_eq!((kept.size, kept.thumb, kept.tab), (Some(125), Some(300.0), Tab::Export));
 }
 
 /// A frame scanned out of focus is marked soft; the others are not.

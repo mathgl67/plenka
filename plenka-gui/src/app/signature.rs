@@ -626,7 +626,11 @@ fn fields() -> Vec<(&'static str, &'static str)> {
 /// true when the name's field is left.
 fn signature_fields(ui: &mut egui::Ui, s: &mut Signature, typing: &mut Option<(String, String)>, empty: Option<&str>) -> bool {
     let mut left = false;
-    let group = |id: &str| egui::Grid::new(id).num_columns(2).min_col_width(92.0);
+    // The three parts' names in one column.
+    let names = [tr!("Name"), tr!("Kind"), tr!("File"), tr!("Text"), tr!("Font"), tr!("Laid"), tr!("Position"), tr!("Side margin"), tr!("Top or bottom margin"), tr!("Angle"), tr!("Spacing"), tr!("Size"), tr!("Color"), tr!("Opacity")];
+    let wide = |name: &str| egui::WidgetText::from(name).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body).size().x;
+    let column = names.into_iter().map(wide).fold(0.0, f32::max);
+    let group = |id: &str| egui::Grid::new(id).num_columns(2).min_col_width(column);
     crate::widgets::heading(ui, tr!("Content"));
     group("signature-content").show(ui, |ui| {
         let label = ui.label(tr!("Name"));
@@ -708,7 +712,7 @@ fn signature_fields(ui: &mut egui::Ui, s: &mut Signature, typing: &mut Option<(S
         ui.end_row();
         if !s.tile {
             ui.label(tr!("Position"));
-            egui::Grid::new("signature-anchor").spacing([2.0, 2.0]).show(ui, |ui| {
+            egui::Grid::new("signature-anchor").spacing([4.0, 4.0]).show(ui, |ui| {
                 for (k, (name, at)) in ANCHORS.iter().enumerate() {
                     // The border has no middle row.
                     let can = !s.in_border || at.1 != 0;

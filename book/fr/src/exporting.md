@@ -31,9 +31,9 @@ peuvent s'en servir. plenka en fournit trois, `tiff` (16 bits, pleine
 taille, exportée par défaut), `jpeg` et `dng`. **Modifier…**, dessous dans
 l'onglet **Export**, ouvre une fenêtre où on les règle : la liste à gauche dit ce que chacune écrit
 (**Ajouter** dessous, les icônes d'une recette la dupliquent ou la
-retirent), ses champs sont à côté, avec en bas un exemple du fichier
-qu'elle écrit ; à droite, la vue sélectionnée telle que la recette l'écrit,
-avec sa signature et sa bordure.
+retirent) et lesquelles exportent **ce rouleau** ; au milieu, la vue
+sélectionnée telle que la recette l'écrit, avec sa signature et sa bordure ; à
+droite ses champs, avec en bas un exemple du fichier qu'elle écrit.
 
 ![Les recettes d'export](images/recipes.webp)
 *La fenêtre des recettes.*

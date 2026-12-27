@@ -137,6 +137,19 @@
 - The errors often met, and the History's versions, are in French too.
 - On black and white, the variants (G) are in tone: exposure and contrast. Its
   color variants, which changed nothing there, are no longer offered.
+- A gear in the top bar holds the preferences: theme, language, graphics card,
+  statistics, and the **size of the interface**, 90 to 150 % (Ctrl +, -, 0). The
+  **?** menu keeps the help, with a link to the guide; the sun and the moon are
+  gone.
+- F1 shows the keys of the screen or of the tool in hand, the others folded, and
+  finds one by a key or a word.
+- The foot of the settings' panel says what the active setting does, or the one
+  under the pointer, with a link to its page of the guide.
+- The side panel can be dragged from 300 to 420 points; the filmstrip is lower in
+  a window that is not tall. The size of the light table's frames and the tab are
+  kept between runs.
+- The recipes' window is laid out as the signatures' and the borders', and says
+  which recipes export this roll.
 - The online guide has the version published, the earlier ones from 0.4.0 on and
   the one to come: chosen at the top of each page.
 - The downloads contain the licenses of what plenka is built with

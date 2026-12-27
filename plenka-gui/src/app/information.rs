@@ -4,6 +4,7 @@
 //! The Information tab: what is known about the roll and its frames
 //! (`roll.toml`).
 
+use crate::look;
 use crate::i18n::{t, tr};
 use super::{known, App};
 use eframe::egui;
@@ -152,6 +153,8 @@ impl App {
     /// also for the frames `others`, a field that differs among them shown
     /// empty. Only those of `part`, if given.
     fn info_fields(&mut self, ui: &mut egui::Ui, frame: Option<u32>, others: &[u32], part: Option<Part>) {
+        // Within the panel, however narrow.
+        let width = (ui.available_width() - 84.0 - look::WIDE - 2.0 * look::GAP).clamp(100.0, 190.0);
         egui::Grid::new(("info", frame, part.map(Part::name))).num_columns(2).min_col_width(84.0).show(ui, |ui| {
             for field in RollFile::fields(frame).filter(|f| part.is_none_or(|p| Part::of(f.key) == p)) {
                 let label = ui.label(t(field.title()));
@@ -198,7 +201,7 @@ impl App {
                         chosen = Some(offers[k].clone());
                     }
                 }
-                let r = ui.add(edit.desired_width(190.0).hint_text(if inherited.is_empty() || differ { hint } else { &inherited })).labelled_by(label.id);
+                let r = ui.add(edit.desired_width(width).hint_text(if inherited.is_empty() || differ { hint } else { &inherited })).labelled_by(label.id);
                 if frame.is_none() && field.key == "number" && std::mem::take(&mut self.focus_info) {
                     r.request_focus();
                 }

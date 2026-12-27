@@ -200,15 +200,20 @@ impl App {
         self.perf.open &= open;
     }
 
+    /// The box that keeps the statistics, or not.
+    pub(super) fn keep_statistics(&mut self, ui: &mut egui::Ui) {
+        let mut keep = perf::writing().is_some();
+        if crate::widgets::checkbox(ui, &mut keep, tr!("Keep statistics")).on_hover_text(tr!("Each stage's time is added to a file a day, kept 14 days, for comparing versions and machines")).changed() {
+            self.perf_stats_off = !keep;
+            start_statistics(keep);
+        }
+    }
+
     /// Where the statistics go, and what to do with them.
     fn perf_statistics(&mut self, ui: &mut egui::Ui) {
         let writing = perf::writing();
         ui.horizontal_wrapped(|ui| {
-            let mut keep = writing.is_some();
-            if crate::widgets::checkbox(ui, &mut keep, tr!("Keep statistics")).on_hover_text(tr!("Each stage's time is added to a file a day, kept 14 days, for comparing versions and machines")).changed() {
-                self.perf_stats_off = !keep;
-                start_statistics(keep);
-            }
+            self.keep_statistics(ui);
             if ui.button(tr!("Copy the summary")).on_hover_text(tr!("Each stage's times as a table of text")).clicked() {
                 let text = perf::summary_text(&perf::summary(&self.perf.records));
                 ui.ctx().copy_text(text);
@@ -273,12 +278,23 @@ fn bars(ui: &mut egui::Ui, records: &[Record]) {
     });
     let longest = latest.iter().map(|(t, _)| t.ms).fold(1.0, f64::max);
     let label_width = 170.0;
+    // What each took, and how it ended: room for the longest.
+    let said = |total: &Record| {
+        let status = match total.status {
+            Status::Done => String::new(),
+            Status::Stopped => format!(" ({})", tr!("stopped")),
+            Status::Failed => format!(" ({})", tr!("failed")),
+        };
+        format!("{}{status}", duration(total.ms))
+    };
+    let wide = |text: String| egui::WidgetText::from(text).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body).size().x;
+    let took = latest.iter().map(|(t, _)| wide(said(t))).fold(0.0, f32::max);
     for (total, stages) in latest {
         ui.horizontal(|ui| {
             let frame = total.frame.map_or(String::new(), |f| format!(" {}", f + 1));
             let (rect, _) = ui.allocate_exact_size(egui::vec2(label_width, 16.0), egui::Sense::hover());
             ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, format!("{}{frame}", kind_name(&total.kind)), egui::FontId::proportional(12.0), ui.visuals().text_color());
-            let width = (ui.available_width() - 90.0).max(60.0);
+            let width = (ui.available_width() - took - 2.0 * look::GAP).max(60.0);
             let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 14.0), egui::Sense::hover());
             let scale = width as f64 / longest;
             let fade = if total.status == Status::Done { 1.0 } else { 0.35 };
@@ -297,12 +313,7 @@ fn bars(ui: &mut egui::Ui, records: &[Record]) {
                 }
                 x += w;
             }
-            let status = match total.status {
-                Status::Done => String::new(),
-                Status::Stopped => format!(" ({})", tr!("stopped")),
-                Status::Failed => format!(" ({})", tr!("failed")),
-            };
-            ui.label(format!("{}{status}", duration(total.ms)));
+            ui.label(said(total));
             if let Some(s) = hovered {
                 let px = if s.pixels > 0 { format!(", {:.1} Mpx", s.pixels as f64 / 1e6) } else { String::new() };
                 resp.on_hover_text(format!("{}: {}{px}", s.stage, duration(s.ms)));

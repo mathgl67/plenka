@@ -1,8 +1,9 @@
 # Clavier et souris
 
 Quelques touches font l'essentiel du travail sur un rouleau ; **?** dans
-la barre du haut (ou <kbd>F1</kbd>) les liste toutes, celles de l'écran
-affiché d'abord. Elles agissent sauf pendant la saisie d'un texte. Une
+la barre du haut (ou <kbd>F1</kbd>) les ouvre dans une fenêtre : celles de l'écran ou
+de l'outil en main, les autres repliées sous leurs titres, et un champ pour en
+trouver une par une touche ou un mot. Elles agissent sauf pendant la saisie d'un texte. Une
 lettre est celle que porte la touche ; <kbd>1</kbd> à <kbd>5</kbd> sont les
 touches à cette place, sans <kbd>Maj</kbd> en AZERTY aussi.
 
@@ -22,6 +23,7 @@ touches à cette place, sans <kbd>Maj</kbd> en AZERTY aussi.
 | <kbd>F7</kbd>, <kbd>F8</kbd> | montrer ou masquer le panneau latéral, l'histogramme |
 | <kbd>F9</kbd> | le fond des images : gris moyen, noir, blanc |
 | <kbd>F11</kbd> | la fenêtre en plein écran, ou non |
+| <kbd>Ctrl</kbd>+<kbd>+</kbd>, <kbd>Ctrl</kbd>+<kbd>-</kbd>, <kbd>Ctrl</kbd>+<kbd>0</kbd> | une interface plus grande, plus petite ; retour à 100 % |
 | <kbd>Tab</kbd>, <kbd>Maj</kbd>+<kbd>Tab</kbd> | le contrôle suivant, précédent, entouré ; il prend <kbd>Espace</kbd> et <kbd>Entrée</kbd> (un clic) et les flèches, jusqu'à <kbd>Échap</kbd> : les autres touches font ce qui est dit ici |
 | <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>P</kbd> | la fenêtre Performances : le temps que prend le travail |
 | <kbd>F1</kbd> | cette aide |

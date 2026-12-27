@@ -5,7 +5,7 @@
 //! `keymap.rs`, which the help (F1) also shows: a new key is a row there and
 //! its action here.
 
-use crate::i18n::{t, tr};
+use crate::i18n::tr;
 use crate::keymap::{self, place, Act};
 use super::settings_panel::{label_of, stepped, FINE};
 use crate::work::Which;
@@ -42,12 +42,6 @@ fn row_moved(i: usize, rows: isize, columns: usize, last: usize) -> usize {
         to as usize
     }
 }
-
-/// A column of the help, points.
-const HELP_COLUMN: f32 = 470.0;
-
-/// The space between the help's columns, and around them in the window.
-const HELP_GAP: f32 = 24.0;
 
 /// How long what a key did stays shown: the time to see it, that to read
 /// each of its letters, and no more than this.
@@ -144,6 +138,12 @@ impl App {
         let global = |act| keymap::pressed(ctx, act, at);
         if global(Act::Performance) {
             self.perf.open = !self.perf.open;
+        }
+        for (act, by) in [(Act::InterfaceLarger, 1), (Act::InterfaceSmaller, -1), (Act::InterfaceNormal, 0)] {
+            if global(act) {
+                self.size = super::preferences::sized(self.size, by);
+                self.say(tr!("interface: {} %", self.size));
+            }
         }
         for (act, tab) in [(Act::SettingsTab, Tab::Settings), (Act::InformationTab, Tab::Information), (Act::ExportTab, Tab::Export)] {
             if global(act) {
@@ -542,46 +542,6 @@ impl App {
         let painter = ui.ctx().layer_painter(egui::LayerId::new(order, egui::Id::unique("toast")));
         super::views::tag(&painter, ui.max_rect().center_top() + egui::vec2(0.0, 40.0), egui::Align2::CENTER_TOP, text);
         ui.ctx().request_repaint_after(left);
-    }
-
-    /// The keys and the mouse, in a window (F1, ?).
-    pub(super) fn help_window(&mut self, ctx: &egui::Context) {
-        let mut open = self.help;
-        // Centered, below the top bar: the sections in two columns, a grid
-        // each (its columns aligned across its sections).
-        let window = egui::Window::new(tr!("Keyboard and mouse")).id(egui::Id::unique("help")).open(&mut open).collapsible(false).resizable(false);
-        // Under the top bar, within the window, scrolled when it is not tall enough.
-        let screen = ctx.content_rect().size();
-        let column = HELP_COLUMN.min((screen.x - 5.0 * HELP_GAP) / 2.0);
-        let height = (screen.y - 125.0).max(200.0);
-        window.anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 45.0)).show(ctx, |ui| {
-            // What acts on this screen first, the columns about as long.
-            let sections = keymap::help(self.place());
-            let rows = |s: &[&keymap::Section]| s.iter().map(|s| s.rows.len() + 1).sum::<usize>();
-            let split = (1..sections.len()).min_by_key(|&k| rows(&sections[..k]).abs_diff(rows(&sections[k..]))).unwrap_or(0);
-            egui::ScrollArea::vertical().max_height(height).min_scrolled_height(height).show(ui, |ui| ui.horizontal_top(|ui| {
-                for (k, half) in [&sections[..split], &sections[split..]].into_iter().enumerate() {
-                    if k > 0 {
-                        ui.add_space(HELP_GAP);
-                    }
-                    ui.vertical(|ui| {
-                        ui.set_width(column);
-                        egui::Grid::new(("help", k)).num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
-                            for section in half {
-                                ui.strong(t(section.title));
-                                ui.end_row();
-                                for row in section.rows {
-                                    ui.monospace(row.keys());
-                                    ui.add(egui::Label::new(row.what()).wrap());
-                                    ui.end_row();
-                                }
-                            }
-                        });
-                    });
-                }
-            }));
-        });
-        self.help &= open;
     }
 }
 

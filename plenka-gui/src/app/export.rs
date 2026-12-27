@@ -183,7 +183,7 @@ impl App {
         };
         let roll = res.roll.clone();
         // The recipes ticked: the roll's, else the user's default ones.
-        let chosen: Vec<String> = if self.panel.no_recipe { Vec::new() } else if roll.export.is_empty() { self.library.recipes.default.clone() } else { roll.export.clone() };
+        let chosen = self.exported_by();
         let mut set = None;
         widgets::heading(ui, tr!("Frames"));
         let selected = self.selection();
@@ -218,12 +218,14 @@ impl App {
     /// The positives' name (`--name`), typed: the setting it changes.
     fn name_row(&mut self, ui: &mut egui::Ui, roll: &ConvertArgs) -> Option<Change> {
         let mut set = None;
+        // Within the panel, however narrow.
+        let width = (ui.max_rect().width() - NAMES - look::WIDE - 2.0 * look::GAP).clamp(100.0, 200.0);
         let label = ui.label(tr!("Name"));
         let tk = text_key(None, "name");
         let mut text = self.panel.texts.get(&tk).cloned().unwrap_or_else(|| roll.name.clone().unwrap_or_else(|| plenka_roll::files::NAME.into()));
         let (r, inserted) = ui
             .vertical(|ui| {
-                let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(200.0).hint_text(plenka_roll::files::NAME));
+                let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(width).hint_text(plenka_roll::files::NAME));
                 (r, field_menu(ui, &mut text))
             })
             .inner;
@@ -243,6 +245,15 @@ impl App {
         }
         ui.end_row();
         set
+    }
+
+    /// The recipes that export the roll: those ticked, else those by default.
+    pub(super) fn exported_by(&self) -> Vec<String> {
+        match &self.resolved {
+            _ if self.panel.no_recipe => Vec::new(),
+            Ok(a) if !a.roll.export.is_empty() => a.roll.export.clone(),
+            _ => self.library.recipes.default.clone(),
+        }
     }
 
     /// A box per recipe, the roll's ticked; those the roll names that do not

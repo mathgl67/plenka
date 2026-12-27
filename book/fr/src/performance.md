@@ -48,7 +48,7 @@ cœurs la carte n'en fait souvent aucun, alors que sur un portable à quatre
 cœurs elle prend le grain. L'export se fait toujours sur le processeur :
 les fichiers écrits restent les mêmes sur toute machine.
 
-**Accélération graphique**, dans le menu **?** : **Auto** utilise la carte
+**Accélération graphique**, dans le menu de la roue dentée : **Auto** utilise la carte
 si elle est utilisable, **Désactivée** laisse tout le travail au
 processeur. Le choix est gardé d'une fois sur l'autre. La ligne en dessous
 dit où se fait le travail : le nom de la carte et les filtres qu'elle

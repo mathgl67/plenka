@@ -15,7 +15,8 @@
 //! - [`start`], [`new_roll`]: without a roll, the ones opened before; a new
 //!   one, a folder dropped on the window;
 //! - [`information`]: the Information tab (`roll.toml`);
-//! - [`keys`]: the keyboard;
+//! - [`keys`]: the keyboard; [`help`]: the "?" menu, the keys' window, the
+//!   guide; [`preferences`]: the gear's menu;
 //! - [`views`]: the light table and the frame view; [`zones`]: the masks;
 //!   [`retouch`]: the stamp.
 
@@ -25,6 +26,7 @@ mod defects;
 mod delete;
 mod export;
 mod gauges;
+mod help;
 mod histogram;
 mod history;
 mod information;
@@ -35,6 +37,7 @@ mod messages;
 mod new_roll;
 pub(crate) mod notice;
 mod perf;
+pub(crate) mod preferences;
 mod quit;
 mod recipes;
 mod ring;
@@ -54,7 +57,6 @@ mod zones;
 
 pub(crate) use delete::discard;
 use crate::look;
-use crate::icons::{self, Icon};
 use crate::i18n::{self, tr};
 use crate::keymap::{self, Act};
 use crate::question;
@@ -129,7 +131,7 @@ enum Screen {
 }
 
 /// What the right panel shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 enum Tab {
     #[default]
     Settings,
@@ -234,6 +236,11 @@ pub struct App {
     panel: settings_panel::Panel,
     /// The keyboard and mouse help shown.
     help: bool,
+    keys: help::Keys,
+    /// The interface's size, percent (kept between runs), and the one the
+    /// window's smallest size is for.
+    size: u16,
+    window_for: u16,
     /// What a key just did, shown a moment over the view.
     toast: Option<(String, Instant)>,
     /// The report for support is being written.
@@ -280,6 +287,8 @@ impl App {
         let kept: Remembered = cc.storage.and_then(|s| eframe::get_value(s, eframe::APP_KEY)).unwrap_or_default();
         i18n::set(kept.lang.unwrap_or_else(i18n::system));
         look::set(&cc.egui_ctx);
+        // Its keys are ours (`Act::InterfaceLarger`), its sizes too.
+        cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         cc.egui_ctx.set_theme(kept.theme);
         let (recipes, recipes_path, recipes_log) = user_recipes();
         let (signatures, signatures_path, signatures_log) = user_signatures();
@@ -307,7 +316,7 @@ impl App {
             resolved: Err(tr!("no roll").into()),
             saving: saving::Saving::default(),
             info: Info::new(RollFile::open(Path::new("")).expect("an empty roll file")),
-            tab: Tab::default(),
+            tab: kept.tab,
             screen: Screen::default(),
             scan: ScanScreen::new(work::usb_scanner()),
             work: messages::Work::new(&cc.egui_ctx),
@@ -317,7 +326,7 @@ impl App {
             reach: None,
             showing: Default::default(),
             view: FrameView::default(),
-            thumb: 220.0,
+            thumb: kept.thumb.map_or(220.0, |t| t.clamp(views::THUMBS.0, views::THUMBS.1)),
             columns: 1,
             log: Vec::new(),
             errors: Vec::new(),
@@ -330,6 +339,9 @@ impl App {
             export_part: false,
             panel: settings_panel::Panel::default(),
             help: false,
+            keys: help::Keys::default(),
+            size: kept.size.filter(|s| preferences::SIZES.contains(s)).unwrap_or(100),
+            window_for: 100,
             toast: None,
             supporting: false,
             reveal: false,
@@ -581,12 +593,12 @@ impl App {
                     ui.separator();
                 }
                 let room = ui.available_width() - status;
-                self.theme_toggle(ui);
+                self.preferences_menu(ui);
                 // What the pictures are seen on.
                 if roll && self.dir.is_some() && room > 110.0 {
                     ui.separator();
                     ui.scope(|ui| {
-                        ui.spacing_mut().item_spacing.x = 2.0;
+                        ui.spacing_mut().item_spacing.x = 0.0;
                         views::backdrop_choice(ui, &mut self.backdrop);
                     });
                 }
@@ -689,94 +701,6 @@ impl App {
         if let Some(d) = crate::scan::pick_folder(&self.path_input) {
             self.open_folder(ctx, &d);
         }
-    }
-
-    /// The "?" menu: the keys and the mouse (F1), the interface's
-    /// language.
-    fn help_menu(&mut self, ui: &mut egui::Ui) {
-        ui.menu_button("?", |ui| {
-            if ui.add(egui::Button::new(tr!("Keyboard and mouse")).shortcut_text("F1")).clicked() {
-                self.help = !self.help;
-                ui.close();
-            }
-            let mut report = egui::RichText::new(self.report_title());
-            if !self.errors.is_empty() {
-                report = report.color(ui.visuals().error_fg_color);
-            }
-            if ui.button(report).on_hover_text(tr!("Every line of the work: frames measured, dusty frames, files written, errors")).clicked() {
-                self.report = true;
-                ui.close();
-            }
-            let idle = !self.supporting && !self.scan.busy();
-            let hover = if idle { tr!("One file to send to have your scanner supported, or a problem understood: the version, what the scanner answers, the errors; no picture. Nothing is sent by itself") } else { tr!("The scanner is busy: wait for the end of the work") };
-            if ui.add_enabled(idle, egui::Button::new(tr!("Report for support…"))).on_hover_text(hover).on_disabled_hover_text(hover).clicked() {
-                ui.close();
-                if let Some(path) = support::pick() {
-                    self.write_support(ui.ctx(), path, plenka_roll::support::report);
-                }
-            }
-            if ui.add(egui::Button::new(tr!("Performance")).shortcut_text(keymap::keys_of(Act::Performance))).on_hover_text(tr!("How long the work takes: the jobs under way, each stage's times")).clicked() {
-                self.perf.open = !self.perf.open;
-                ui.close();
-            }
-            ui.separator();
-            ui.label(tr!("Theme"));
-            for (t, name) in [(egui::ThemePreference::System, tr!("As the system")), (egui::ThemePreference::Light, tr!("Light")), (egui::ThemePreference::Dark, tr!("Dark"))] {
-                if ui.radio(self.theme == t, name).clicked() {
-                    self.set_theme(ui.ctx(), t);
-                    ui.close();
-                }
-            }
-            ui.separator();
-            self.gpu_choice(ui);
-            ui.separator();
-            ui.label(tr!("The interface's language"));
-            let now = i18n::lang();
-            for &(l, name) in i18n::LANGS {
-                if ui.radio(now == l, name).clicked() {
-                    i18n::set(l);
-                    self.lang = Some(l);
-                    ui.close();
-                }
-            }
-            ui.separator();
-            ui.weak(format!("plenka {}", plenka_roll::VERSION));
-        })
-        .response
-        .on_hover_text(tr!("Keyboard and mouse (F1), theme, language"));
-    }
-
-    /// Graphics acceleration: Auto or Off, and where the work runs.
-    fn gpu_choice(&mut self, ui: &mut egui::Ui) {
-        use crate::accel::State;
-        let state = crate::accel::state();
-        ui.label(tr!("Graphics acceleration"));
-        let fixed = matches!(state, State::NotBuilt | State::OffByEnvironment);
-        for (off, name) in [(false, tr!("Auto")), (true, tr!("Off"))] {
-            let hover = if off { tr!("The processor does all the work") } else { tr!("The frame view's slow filters (deblur, grain, sharpening) on the graphics card, if there is one; the export stays on the processor") };
-            if ui.add_enabled(!fixed, egui::RadioButton::new(self.gpu_off == off, name)).on_hover_text(hover).clicked() {
-                self.gpu_off = off;
-                crate::accel::allow(!off);
-            }
-        }
-        ui.weak(gpu_state_text(&state));
-    }
-
-    /// The top bar's button between the light and the dark theme (the
-    /// "?" menu also has the system's): a sun or a moon, painted (egui's
-    /// fonts have neither).
-    fn theme_toggle(&mut self, ui: &mut egui::Ui) {
-        let dark = ui.ctx().theme() == egui::Theme::Dark;
-        let (hover, other) = if dark { (tr!("Light theme"), egui::ThemePreference::Light) } else { (tr!("Dark theme"), egui::ThemePreference::Dark) };
-        let icon = if dark { Icon::Sun } else { Icon::Moon };
-        if icons::button(ui, icon, hover, hover).clicked() {
-            self.set_theme(ui.ctx(), other);
-        }
-    }
-
-    fn set_theme(&mut self, ctx: &egui::Context, theme: egui::ThemePreference) {
-        self.theme = theme;
-        ctx.set_theme(theme);
     }
 
     /// The place of frame `i` in the roll's analysis; none for a frame that
@@ -984,7 +908,16 @@ struct Remembered {
     /// The crop's guide, and how its spiral is turned.
     overlay: crop::Overlay,
     spiral: u8,
+    /// The interface's size, percent.
+    size: Option<u16>,
+    /// The light table's frames, points; the side panel's tab. (Its width and
+    /// the groups folded are kept by egui, with its windows.)
+    thumb: Option<f32>,
+    tab: Tab,
 }
+
+/// The side panel's width, narrowest and widest, points.
+const PANEL: std::ops::RangeInclusive<f32> = 300.0..=420.0;
 
 /// How many rolls [`Remembered::recent`] keeps.
 const RECENT: usize = 10;
@@ -1040,11 +973,12 @@ impl eframe::App for App {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         App::save(self);
         self.save_cover();
-        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), rolls_in: self.rolls_in.clone(), paces: self.scan.paces.clone(), known: self.known.clone(), scan: self.scan.choices(), lang: self.lang, theme: self.theme, hide_histogram: self.hide_histogram, hide_filmstrip: self.hide_filmstrip, perf_stats_off: self.perf_stats_off, gpu_off: self.gpu_off, backdrop: self.backdrop, overlay: self.view.crop.overlay, spiral: self.view.crop.spiral });
+        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), rolls_in: self.rolls_in.clone(), paces: self.scan.paces.clone(), known: self.known.clone(), scan: self.scan.choices(), lang: self.lang, theme: self.theme, hide_histogram: self.hide_histogram, hide_filmstrip: self.hide_filmstrip, perf_stats_off: self.perf_stats_off, gpu_off: self.gpu_off, backdrop: self.backdrop, overlay: self.view.crop.overlay, spiral: self.view.crop.spiral, size: Some(self.size), thumb: Some(self.thumb), tab: self.tab });
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.follow_size(&ctx);
         self.receive(&ctx);
         if !ctx.input(|i| i.pointer.any_down())
             && let Some(only) = self.work.remeasure.take()
@@ -1094,7 +1028,7 @@ impl eframe::App for App {
             panel = panel.fill(look::tinted(&ctx.global_style().visuals));
         }
         if !self.hide_panel && self.dir.is_some() {
-            egui::Panel::right("settings").default_size(376.0).frame(panel).show(ui, |ui| {
+            egui::Panel::right("settings").default_size(376.0).size_range(PANEL).frame(panel).show(ui, |ui| {
                 if !self.hide_histogram && self.dir.is_some() {
                     self.histogram_view(ui);
                     ui.add_space(look::GAP);
@@ -1111,6 +1045,9 @@ impl eframe::App for App {
                 if self.tab == Tab::Settings && self.resolved.is_ok() && !self.masking() && !self.retouching() && !cropping {
                     self.target_header(ui);
                     ui.add_space(look::TIGHT);
+                }
+                if self.tab == Tab::Settings && self.resolved.is_ok() && !self.masking() && !self.retouching() && !cropping {
+                    egui::Panel::bottom("setting-help").resizable(false).frame(egui::Frame::new().inner_margin(egui::Margin { top: 6, bottom: 6, ..Default::default() })).show(ui, |ui| self.setting_help(ui));
                 }
                 let out = egui::ScrollArea::vertical().show(ui, |ui| match self.tab {
                     // Settings that do not read: said by their panel.

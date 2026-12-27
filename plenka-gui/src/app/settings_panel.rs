@@ -111,11 +111,29 @@ pub(super) struct Panel {
     pub(super) changed_only: bool,
     /// The active setting to bring into view (chosen by [ ]).
     pub(super) reveal: bool,
+    /// What the foot of the panel explains.
+    foot: Foot,
 }
+
+/// The setting explained at the foot of the panel: the one the pointer rests
+/// on, else the active one.
+#[derive(Default)]
+struct Foot {
+    /// The one under the pointer, in this frame.
+    over: Option<&'static str>,
+    /// The one it came on, and when: only passed over, on the way to the
+    /// foot, it is not explained.
+    came: Option<(&'static str, f64)>,
+    /// The one it rested on, and the one active then.
+    rested: Option<(&'static str, &'static str)>,
+}
+
+/// How long the pointer rests on a setting before it is explained, seconds.
+const REST: f64 = 0.25;
 
 impl Default for Panel {
     fn default() -> Panel {
-        Panel { target: Target::default(), on: On::default(), chosen: [Target::Roll, Target::Frame, Target::Frame], active: "exposure", wheel: 0.0, scrolled: None, offset: 0.0, texts: Default::default(), curve_drag: None, curve_name: None, curve_error: None, no_recipe: false, changed_only: false, reveal: false }
+        Panel { target: Target::default(), on: On::default(), chosen: [Target::Roll, Target::Frame, Target::Frame], active: "exposure", wheel: 0.0, scrolled: None, offset: 0.0, texts: Default::default(), curve_drag: None, curve_name: None, curve_error: None, no_recipe: false, changed_only: false, reveal: false, foot: Foot::default() }
     }
 }
 
@@ -267,6 +285,28 @@ const CONTROLS: &[Control] = &[
     more("black", "Black level", G::Film, W::Color, K::Text(black, "r,g,b"), "What the opaque holder reads, measured on the preview when scanned here"),
 ];
 
+/// What the exposure does.
+const EXPOSURE_HELP: &str = "How light the positive is, in stops (1 more: twice the light); A: measured on the roll";
+
+/// The guide's page that tells about setting `key`.
+fn page(key: &str) -> &'static str {
+    let group = CONTROLS.iter().find(|c| c.key == key).map(|c| c.group);
+    match key {
+        "saturation" | "balance" | "preserve-hue" => "color",
+        "slide-color" | FILM => "slides",
+        "film-gamma" => "black-and-white",
+        FRAME_SIZE => "crop",
+        _ => match group {
+            None | Some(Group::Essentials | Group::Tone) => "tone",
+            Some(Group::Color) => "color",
+            Some(Group::Film) => "conversion",
+            Some(Group::Geometry) => "crop",
+            Some(Group::Sharpness) => "sharpness",
+            Some(Group::Cleaning) => "dust",
+        },
+    }
+}
+
 /// The exposure sliders' range, stops.
 pub(super) const EXPOSURE: RangeInclusive<f32> = -3.0..=8.0;
 
@@ -341,7 +381,7 @@ pub(super) fn texts() -> Vec<&'static str> {
     v.extend(GROUPS.iter().map(|g| g.1));
     v.extend(super::curve::NAMES.iter().map(|n| n.1));
     v.extend(super::export::TURNS.iter().chain(&super::export::PAGES).map(|x| x.1));
-    v.push(OWN);
+    v.extend([OWN, EXPOSURE_HELP]);
     v
 }
 
@@ -643,7 +683,9 @@ impl App {
                     if frame && state == State::Set {
                         look::own(ui);
                     }
-                    ui.add(egui::Label::new(label).sense(egui::Sense::click()))
+                    // The longest names are cut in a narrow panel (none with a digit or a pipette).
+                    let name = egui::Label::new(label).sense(egui::Sense::click());
+                    ui.add(if keymap::digit(key).is_none() && Aim::of(key).is_none() { name.truncate() } else { name })
                 })
                 .inner
                 .on_hover_text(hint);
@@ -850,7 +892,8 @@ impl App {
     }
 
     /// The names' column as wide as the longest name shown (with its mark
-    /// and its digit), within half the panel; the sliders as wide as what is
+    /// and its digit), within what a
+    /// short slider leaves; the sliders as wide as what is
     /// left lets them, beside their value: the same for the roll and a frame, so
     /// that nothing moves from one to the other.
     /// Those under **More**, many and long, have their own.
@@ -864,8 +907,8 @@ impl App {
         let longest = names.map(|(key, name)| text_w(name) + after(key)).fold(0.0, f32::max);
         // Clear of the scroll bar, which floats over the panel's edge.
         let full = ui.available_width() - SCROLL_GAP;
-        let names = (longest + MARK_W + sp + 6.0).min(full * 0.5);
-        ui.spacing_mut().slider_width = (full - names - VALUE_W - 2.0 * sp).max(60.0);
+        let names = (longest + MARK_W + sp + 6.0).min((full * 0.5).max(full - VALUE_W - 2.0 * sp - SLIDER));
+        ui.spacing_mut().slider_width = (full - names - VALUE_W - 2.0 * sp).max(SLIDER);
         Columns { names }
     }
 
@@ -909,12 +952,13 @@ impl App {
             let hint = if n.is_some() { format!("{}\n{}", t(c.hint), t(OWN)) } else { t(c.hint).to_string() };
             // Without effect: no vignette to size.
             let idle = c.key == "vignette-size" && args.vignette == 0.0;
-            let ((label, asked), (mut v, rect), _) = self.row(ui, cols, |app, ui| app.name(ui, c.key, t(c.label), &hint, state, n.is_some()), |app, ui, id| {
+            let ((label, asked), (mut v, rect), row) = self.row(ui, cols, |app, ui| app.name(ui, c.key, t(c.label), &hint, state, n.is_some()), |app, ui, id| {
                 if idle {
                     ui.disable();
                 }
                 app.widget(ui, c, args, n, !is_set, id)
             });
+            self.pointed(ui, c.key, row);
             if let Some(help) = c.help {
                 ui.horizontal(|ui| {
                     ui.add_space(MARK_W + ui.spacing().item_spacing.x);
@@ -959,7 +1003,7 @@ impl App {
         let state = if set.is_some() { State::Set } else if n.is_none() { State::Auto } else { State::Plain };
         let hint = if n.is_some() { t(OWN).to_string() } else { tr!("Stops of exposure; auto: the roll's analysis ({} EV)", format!("{auto:+.2}")) };
         let mut stops = set.unwrap_or(auto);
-        let ((name, asked), r, _) = self.row(
+        let ((name, asked), r, row) = self.row(
             ui,
             cols,
             |app, ui| app.name(ui, KEY, tr!("Exposure"), &hint, state, n.is_some()),
@@ -975,6 +1019,7 @@ impl App {
                 .inner
             },
         );
+        self.pointed(ui, KEY, row);
         if set.is_some() {
             let rail = rail(KEY, &EXPOSURE);
             if n.is_some() { roll_mark(ui, r.rect, auto, rail) } else { default_mark(ui, r.rect, stops, auto, rail) }
@@ -1072,6 +1117,68 @@ impl App {
             ui.weak(if frame { tr!("Nothing of its own: this frame follows the roll") } else { tr!("Nothing changed: every setting is at its default") });
         }
         (changed, back)
+    }
+
+    /// The row of `key`, at `row`: explained while the pointer rests on it.
+    fn pointed(&mut self, ui: &egui::Ui, key: &'static str, row: egui::Rect) {
+        // As far as the next row, and across the panel.
+        let row = row.with_max_x(ui.max_rect().right()).expand2(egui::vec2(0.0, look::TIGHT / 2.0));
+        if ui.rect_contains_pointer(row) {
+            self.panel.foot.over = Some(key);
+        }
+    }
+
+    /// The setting to explain, at `now` (seconds); `inside`: the pointer is in
+    /// the panel.
+    fn explained(&mut self, now: f64, inside: bool) -> &'static str {
+        let active = self.panel.active;
+        let foot = &mut self.panel.foot;
+        match foot.over.take() {
+            Some(key) if foot.came.is_some_and(|(k, since)| k == key && now - since >= REST) => foot.rested = Some((key, active)),
+            Some(key) if foot.came.is_none_or(|(k, _)| k != key) => foot.came = Some((key, now)),
+            Some(_) => {}
+            None => foot.came = None,
+        }
+        // Another one made active is what is looked at.
+        foot.rested = foot.rested.filter(|r| inside && r.1 == active);
+        foot.rested.map_or(active, |r| r.0)
+    }
+
+    /// The foot of the panel: what the setting under the pointer, else the
+    /// active one, does, and its page of the guide.
+    pub(super) fn setting_help(&mut self, ui: &mut egui::Ui) {
+        let inside = ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| ui.max_rect().x_range().contains(p.x));
+        let key = self.explained(ui.input(|i| i.time), inside);
+        if self.panel.foot.came.is_some() {
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(REST));
+        }
+        let text = CONTROLS.iter().find(|c| c.key == key).map_or(EXPOSURE_HELP, |c| c.hint);
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(look::TIGHT);
+                if ui.link(tr!("In the guide")).on_hover_text(tr!("Its page of the user guide, in your browser")).clicked() {
+                    super::help::open_guide(ui.ctx(), page(key));
+                }
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    // Read with what it does, not as the row's name again.
+                    let r = ui.add(egui::Label::new(egui::RichText::new(label_of(key)).strong()).truncate());
+                    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{}: {}", label_of(key), t(text))));
+                });
+            });
+        });
+        // Always as high: what is above stays put.
+        let rows = if ui.ctx().content_rect().height() < super::views::TALL { 1 } else { 2 };
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        let mut job = egui::text::LayoutJob::simple(t(text).to_string(), font, ui.visuals().weak_text_color(), ui.available_width());
+        job.wrap.max_rows = rows;
+        let galley = ui.fonts_mut(|f| f.layout_job(job));
+        let height = rows as f32 * ui.text_style_height(&egui::TextStyle::Body);
+        let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), egui::Sense::hover());
+        let cut = galley.elided;
+        ui.painter().galley(rect.min, galley, ui.visuals().weak_text_color());
+        if cut {
+            r.on_hover_text(t(text));
+        }
     }
 
     /// The line under the target's switch: only the settings changed, or all;
@@ -1336,7 +1443,7 @@ impl App {
         let by_hand = std::cell::Cell::new(false);
         let (mut changed, back) = self.groups(ui, &fa, Some(i), frame_exposure, &set, |_, ui, group| {
             if let (Group::Geometry, Some((l, t, w, h))) = (group, fa.picture) {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label(tr!("picture by hand {} mm", format!("{w:.1} x {h:.1}")))
                         .on_hover_text(tr!("at {} mm in the straightened scan; drawn with the crop tool", format!("{l:.1}, {t:.1}")));
                     by_hand.set(by_hand.get() | ui.button(tr!("Reset crop")).clicked());
@@ -1484,6 +1591,8 @@ pub(super) fn reset_asked(r: &egui::Response) -> bool {
 
 /// The values' boxes' width, points (0.00, 0.000 and 1.000 alike).
 const VALUE_W: f32 = 52.0;
+/// The shortest slider, points.
+const SLIDER: f32 = 60.0;
 /// The mark before a setting's name, points.
 const MARK_W: f32 = 14.0;
 /// The channel letter before each slider of the balance, points.
@@ -1640,6 +1749,21 @@ mod tests {
         let first = |set: &[&str]| first_to_measure(&keys, |k| set.contains(&k));
         assert_eq!(first(&["angle", "crop", "deskew", "mirror"]), "deskew");
         assert_eq!((first(&["mirror", "crop"]), first(&["mirror"])), ("crop", "mirror"));
+    }
+
+    /// The page of the guide a setting opens is there (not in the package).
+    #[test]
+    fn every_setting_has_its_page() {
+        let book = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../book");
+        if !book.exists() {
+            return;
+        }
+        for key in CONTROLS.iter().map(|c| c.key).chain(["exposure"]) {
+            for lang in ["en", "fr"] {
+                let file = book.join(lang).join("src").join(format!("{}.md", page(key)));
+                assert!(file.exists(), "{key}: {}", file.display());
+            }
+        }
     }
 
     /// Every control is a conversion setting the file takes, and those of

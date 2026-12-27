@@ -95,7 +95,9 @@ closes. The choice
 and the whole panel turn amber while they are one frame's. A line under it
 tells, for the roll, the picture's size and the frames with settings of
 their own; for a frame, its dust, its sharpness and how much it
-leaned: hover them for more.
+leaned: hover them for more. The foot of the panel says what the active
+setting does, or the one the pointer rests on; **In the guide** opens its page
+here.
 
 ![A frame's own settings](images/frame-settings.webp)
 *Frame 2 with its own exposure: the settings with a dot are the frame's, the others follow the roll.*

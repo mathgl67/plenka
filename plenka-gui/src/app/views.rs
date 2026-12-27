@@ -147,7 +147,9 @@ pub(super) fn backdrop_choice(ui: &mut egui::Ui, now: &mut Backdrop) {
         order.reverse();
     }
     for b in order {
-        let (rect, resp) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::click());
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::click());
+        // Drawn smaller than what is clicked.
+        let rect = rect.shrink(4.0);
         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, *now == b, b.name()));
         let edge = if *now == b { ui.visuals().selection.stroke } else { egui::Stroke::new(1.0, ui.visuals().widgets.inactive.fg_stroke.color.gamma_multiply(0.5)) };
         ui.painter().rect_filled(rect.shrink(2.0), 2.0, b.color());
@@ -456,8 +458,13 @@ pub(super) fn tool(ui: &mut egui::Ui, icon: Icon, on: bool, name: &str, act: imp
     r
 }
 
-/// The filmstrip's frames' height, points.
-const FILMSTRIP: f32 = 96.0;
+/// The filmstrip's frames' height, points: less in a window that is not tall.
+fn filmstrip_height(ctx: &egui::Context) -> f32 {
+    if ctx.content_rect().height() < TALL { 64.0 } else { 96.0 }
+}
+
+/// The height from which a window has room for all, points.
+pub(super) const TALL: f32 = 700.0;
 
 /// The light table's frames, smallest and largest, points.
 pub(super) const THUMBS: (f32, f32) = (100.0, 480.0);
@@ -985,7 +992,8 @@ impl App {
     /// strip: a click shows another frame, the selected one kept in view.
     pub(super) fn filmstrip(&mut self, ui: &mut egui::Ui) {
         let aspect = tile_aspect(self.frames.iter().filter_map(|f| f.texture.as_ref()).map(|t| t.aspect_ratio()));
-        let size = egui::vec2((FILMSTRIP - 2.0 * TILE_MARGIN) * aspect + 2.0 * TILE_MARGIN, FILMSTRIP);
+        let height = filmstrip_height(ui.ctx());
+        let size = egui::vec2((height - 2.0 * TILE_MARGIN) * aspect + 2.0 * TILE_MARGIN, height);
         let reveal = std::mem::take(&mut self.reveal) || self.strip_shown != self.selected;
         self.strip_shown = self.selected;
         let median = self.focus_median();

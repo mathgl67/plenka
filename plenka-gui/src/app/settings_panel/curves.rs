@@ -63,7 +63,8 @@ impl App {
         let r = egui::ComboBox::from_id_salt(("curve-preset", frame))
             .selected_text(shown)
             // Beside it, the graph's button.
-            .width(ui.spacing().slider_width - look::WIDE)
+            .width((ui.spacing().slider_width - look::WIDE).max(48.0))
+            .truncate()
             // Tall enough for the classic curves and a few of the user's
             // without scrolling.
             .height(480.0)
