@@ -149,6 +149,28 @@ pub fn read_meta(path: &std::path::Path) -> io::Result<ScanMeta> {
     Ok(meta)
 }
 
+/// Where a scan lies in the holder, mm: its corner ([`ScanMeta::position_mm`])
+/// and its size, by its pixels and resolution. None when it does not say.
+pub fn read_place(path: &std::path::Path) -> io::Result<Option<crate::settings::AreaMm>> {
+    let Some((x, y)) = read_meta(path)?.position_mm else { return Ok(None) };
+    let f = &mut std::fs::File::open(path)?;
+    let (mut px, mut per_unit, mut unit) = ((0, 0), (0.0, 0.0), 2);
+    for e in entries(f)? {
+        match (e.tag, e.kind) {
+            (256, _) => px.0 = e.first(f)?,
+            (257, _) => px.1 = e.first(f)?,
+            (282, 5) => per_unit.0 = e.rational(f)?,
+            (283, 5) => per_unit.1 = e.rational(f)?,
+            (296, SHORT) => unit = e.first(f)?,
+            _ => {}
+        }
+    }
+    let mm = if unit == 3 { 10.0 } else { 25.4 };
+    // Without a resolution, no size: the place is still known.
+    let size = |px: u32, per: f64| if per > 0.0 { px as f64 / per * mm } else { 0.0 };
+    Ok(Some((x, y, size(px.0, per_unit.0), size(px.1, per_unit.1))))
+}
+
 /// The bytes the pixels of a TIFF take once read, from its tags alone (as
 /// they say: the file is not checked).
 pub fn pixel_bytes(path: &std::path::Path) -> io::Result<u64> {

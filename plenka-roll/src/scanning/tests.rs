@@ -556,6 +556,35 @@ fn detection_on_the_sample_rolls_is_unchanged() {
     eprintln!("{checked} of {} sample previews checked", ROLLS.len());
 }
 
+/// The same previews turned as a holder that lays its strips across
+/// (Expression 1680): the same frames, across too.
+#[test]
+fn strips_across_on_the_sample_rolls() {
+    let captures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../captures");
+    let detect = DetectArgs { film: FilmArg::Bw, margin: 1.0, min_frame: 15.0, frame_size: None };
+    for (preview, _, frames) in ROLLS {
+        let path = captures.join(preview);
+        if !path.exists() {
+            eprintln!("skipped (no sample): {preview}");
+            continue;
+        }
+        let img = crate::tiff::read(&path).unwrap();
+        let (w, h) = (img.width as usize, img.height as usize);
+        let px = img.data.len() / (w * h);
+        let data = (0..w).flat_map(|x| (0..h).map(move |y| (y * w + x) * px)).flat_map(|i| img.data[i..i + px].to_vec()).collect();
+        let turned = Image { width: img.height, height: img.width, data, ..img };
+        let found: Vec<String> = frames_in(&turned, &detect)
+            .frames
+            .iter()
+            .map(|r| {
+                let (l, t, w, h) = r.to_mm(turned.resolution as f64);
+                format!("{t:.1},{l:.1},{h:.1},{w:.1}")
+            })
+            .collect();
+        assert_eq!(found, frames, "{preview}");
+    }
+}
+
 /// The end of a roll on a real preview: the film cut after its first frames,
 /// the rest of the window open glass (skipped without the samples).
 #[test]

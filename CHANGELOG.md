@@ -55,6 +55,9 @@
   Linux, where there is systemd).
 - A scan that would not fit on the disk is refused before it starts, with the
   room it needs.
+- Holders that lay the strips across the scanner, as the Expression 1680's: the
+  frames are found, numbered from left to right row by row, and the contact
+  sheet and the strip by strip renumbering follow them.
 
 ### Interface
 

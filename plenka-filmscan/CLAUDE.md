@@ -8,7 +8,9 @@ repository's `CLAUDE.md`.
   `fit_pitch` splits touching frames and adds blank ones, sheets are
   one frame; without it, `measured_pitch` (≥3 frames of one length on a
   strip) gives the pitch for the same. `Detection::fits` says how each
-  frame came (`Found`, `Split`, `Blank`).
+  frame came (`Found`, `Split`, `Blank`). Strips are looked for down the
+  holder; where those are all wider than long, across it, on the preview
+  transposed (`detect`; sheets excepted).
 - **`crop`:** the picture in a frame scan (`--crop auto`): the picture's
   edge against clear film (`deskew::sides`) where found, else border lines
   that are flat and denser or clearer than the picture's middle, and at

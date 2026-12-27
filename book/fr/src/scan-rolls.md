@@ -47,6 +47,10 @@ les numéros suivent le film.
 Avec `--convert`, le format donne aussi au recadrage la taille de l'image
 quand le rouleau a trop peu de vues pour la mesurer.
 
+Les bandes peuvent être dans la longueur du porte-film (V600 à V850) ou en
+travers (Expression 1680) : plenka le voit. En travers, les vues sont
+numérotées de gauche à droite, rangée par rangée.
+
 ## Corriger les vues à la main
 
 Dans l'interface, sur l'aperçu, avant de numériser :

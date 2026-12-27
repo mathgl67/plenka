@@ -369,7 +369,7 @@ fn write_contact(frames: &[RollFrame], mut tiles: Vec<contact::Tile>, roll: &cra
     let Some(path) = &contact_path(frames, a) else { return Ok(()) };
     for (t, f) in tiles.iter_mut().zip(frames.iter().filter(|f| !f.outputs.is_empty())) {
         let meta = tiff::read_meta(&f.input).unwrap_or_default();
-        t.position_mm = meta.position_mm;
+        t.place_mm = tiff::read_place(&f.input).ok().flatten();
         t.scanner = meta.scanner;
         t.scanned = meta.date.or_else(|| std::fs::metadata(&f.input).and_then(|m| m.modified()).ok().map(tiff::exif_date));
     }

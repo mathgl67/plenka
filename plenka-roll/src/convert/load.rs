@@ -4,7 +4,7 @@
 //! A frame read for conversion: cleaned, straightened, cut to its
 //! picture; and kept reduced for previews ([`Proxy`]).
 
-use super::{check, infrared_defects, picture_size, Dirt, Measured, RollAnalysis, RollFrame};
+use super::{check, format_size, infrared_defects, Dirt, Measured, RollAnalysis, RollFrame};
 use crate::imageops::to_gray;
 use crate::output::write_tiff;
 use crate::perf;
@@ -198,7 +198,7 @@ fn film_of(a: &ConvertArgs) -> plenka_filmscan::frames::Film {
 pub(super) fn crop_loaded(mut frame: Loaded, a: &ConvertArgs, picture: Option<plenka_filmscan::frames::Rect>) -> Loaded {
     let (w, h) = (frame.img.width as usize, frame.img.height as usize);
     let auto = match (a.crop, frame.borders) {
-        (CropArg::Auto, Some(b)) => Some(picture.unwrap_or_else(|| b.place(picture_size(&[], a)))),
+        (CropArg::Auto, Some(b)) => Some(picture.unwrap_or_else(|| b.place(format_size(&[b], a)))),
         _ => None,
     };
     let whole = plenka_filmscan::frames::Rect { x: 0, y: 0, width: w, height: h };

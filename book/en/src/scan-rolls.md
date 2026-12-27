@@ -44,6 +44,10 @@ follow the film.
 With `--convert`, the format also gives the crop its picture size when the
 roll has too few frames to measure it.
 
+The strips may lie down the holder (V600 to V850) or across it (Expression
+1680): plenka sees which. Across, the frames are numbered from left to right,
+row by row.
+
 ## Correct the frames by hand
 
 In the interface, on the preview, before scanning:
