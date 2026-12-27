@@ -1,6 +1,6 @@
 # Undo, and go back to an earlier version
 
-The scans are never changed: whatever you do to a roll can be undone.
+The scans are never changed (at most renamed): whatever you do to a roll can be undone.
 
 ## Undo
 
@@ -21,7 +21,8 @@ settings back.
 
 - one when the roll opens (as it was before);
 - one at each export;
-- one before a restore;
+- one before a restore, or before the frames are
+  [renumbered](light-table.md#renumbering-the-frames);
 - the snapshots kept by name: type a name beside **Snapshot**, then
   **Keep**. They are never removed.
 

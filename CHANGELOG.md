@@ -58,6 +58,13 @@
 
 ### Interface
 
+- **Renumber…** on the light table gives the frames the numbers of the negative,
+  for a film scanned from its last frame or emulsion side up: the last one
+  first, strip by strip, from a number, or by hand, for the roll or the frames
+  selected, shown in the new order before it is done. The scans are renamed, and
+  each frame's settings and information follow; undo takes it back. At the
+  command line, `plenka renumber`. On the contact sheet, a strip numbered
+  backwards stays one strip, as the film lies.
 - **Clipping** (J, or a click on the histogram's corners) shows on the picture
   where it is clipped: white in red, black in blue.
 - A gray pipette by **Balance** (I): click what should be gray, and the balance

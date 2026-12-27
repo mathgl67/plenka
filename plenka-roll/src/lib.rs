@@ -12,6 +12,7 @@
 //! - [`convert`]: a roll's two-pass conversion (analysis, then render).
 //! - [`files`]: the names of a roll's files (scans, infrared, positives).
 //! - [`output`], [`tiff`], [`icc`], [`xmp`], [`exif`]: the files written.
+//! - [`renumber`]: the frames renumbered as the negative.
 //! - [`history`]: the versions of a roll's settings and information.
 //! - [`roll`]: `roll.toml`, the roll's information; [`contact`] and [`pdf`]:
 //!   the contact sheet.
@@ -45,6 +46,7 @@ pub mod perf;
 pub mod plustek;
 pub mod progress;
 pub mod recipes;
+pub mod renumber;
 pub mod roll;
 mod room;
 pub mod scanning;

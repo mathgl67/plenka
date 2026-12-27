@@ -542,6 +542,9 @@ pub(crate) fn leave_out_rejected(frames: &mut [RollFrame], r: &dyn Report) -> bo
 /// borders named are of.
 pub fn convert_files(job: ConvertFiles, args: &ConvertArgs, given: &Layer, library: &Library, r: &dyn Report) -> Result<()> {
     let ConvertFiles { inputs, output, no_ice, film } = job;
+    for dir in inputs.iter().filter(|p| p.is_dir()) {
+        crate::renumber::resume_telling(dir, r)?;
+    }
     let inputs: Vec<PathBuf> = inputs
         .into_iter()
         .flat_map(|p| if p.is_dir() { files::roll_scans(&p).into_iter().map(|(_, s)| s).collect() } else { vec![p] })
@@ -632,4 +635,4 @@ pub fn convert_files(job: ConvertFiles, args: &ConvertArgs, given: &Layer, libra
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

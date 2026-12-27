@@ -24,6 +24,31 @@ Numérise une zone en TIFF.
 `scan-frames` affiche cette commande pour chaque vue poussiéreuse, pour la
 numériser à nouveau.
 
+## renumber : les numéros des vues
+
+```sh
+plenka renumber rouleau/ --reverse
+```
+
+Donne aux vues d'un rouleau les numéros qu'elles ont sur le négatif, comme
+[**Renuméroter…**](light-table.md#renuméroter-les-vues) : les scans sont
+renommés, et ce que `plenka.toml` et `roll.toml` disent de chaque vue suit.
+
+- `--reverse` : la dernière d'abord.
+- `--reverse-strips` : la dernière d'abord dans chaque bande de film, selon la
+  place dans le porte-film que disent les scans.
+- `--first N` : dans le même ordre, à partir de N.
+- `--map ANCIEN=NOUVEAU,…` : vue par vue (`1=36,2=35`).
+- `--frames 1-6,9` : ces vues seulement (pas avec `--map`).
+- `--dry-run` : dit ce qui changerait, et ne change rien.
+
+La même commande avec `--reverse` ou `--reverse-strips` à nouveau remet tout.
+Deux vues n'ont jamais le même numéro, et aucun fichier n'est écrasé : c'est
+refusé avant que rien ne bouge. Interrompue (une coupure de courant), elle est
+terminée quand le rouleau est ouvert, converti ou renuméroté ensuite. Pas sur un
+rouleau ouvert dans l'interface, qui ne la suivrait pas : servez-vous-y de
+**Renuméroter…**.
+
 ## frames : détection sur un aperçu
 
 ```sh

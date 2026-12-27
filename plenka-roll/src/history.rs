@@ -32,6 +32,8 @@ pub struct Version {
     pub named: bool,
     /// Its name, or why it was taken.
     pub label: String,
+    /// How many times the frames had been renumbered ([`crate::renumber`]).
+    renumbered: usize,
 }
 
 /// The texts of a roll's two files, `None` for one that does not exist.
@@ -74,12 +76,20 @@ fn read_version(path: &Path) -> Option<Version> {
         order: t.get("order").and_then(|v| v.as_integer()).unwrap_or(0),
         named: t.get("named").and_then(|v| v.as_bool()).unwrap_or(false),
         label: t.get("label").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+        renumbered: t.get("renumbered").and_then(|v| v.as_integer()).and_then(|n| usize::try_from(n).ok()).unwrap_or(0),
     })
 }
 
-/// The files of version `v`.
+/// The files of version `v`, for the frames as they are numbered now.
 pub fn load(v: &Version) -> Result<Files> {
-    Files::read(&v.path)
+    let mut files = Files::read(&v.path)?;
+    // `<roll>/.plenka/history/<version>`.
+    let Some(dir) = v.path.ancestors().nth(3) else { return Ok(files) };
+    for how in crate::renumber::done(dir)?.iter().skip(v.renumbered) {
+        files.settings = files.settings.map(|t| how.settings(&t)).transpose()?;
+        files.info = files.info.map(|t| how.info(&t)).transpose()?;
+    }
+    Ok(files)
 }
 
 /// Keep the roll's files in `dir` as a version: named (`named`, `label` its
@@ -94,6 +104,7 @@ pub fn snapshot(dir: &Path, named: bool, label: &str) -> Result<Option<Version>>
     if !named && let Some(newest) = versions.first() && load(newest).ok().as_ref() == Some(&files) {
         return Ok(None);
     }
+    let renumbered = crate::renumber::done(dir)?.len();
     let now = SystemTime::now();
     let since = now.duration_since(UNIX_EPOCH).unwrap_or_default();
     let time = since.as_secs();
@@ -123,11 +134,14 @@ pub fn snapshot(dir: &Path, named: bool, label: &str) -> Result<Option<Version>>
     t.insert("order".into(), toml::Value::Integer(order));
     t.insert("named".into(), toml::Value::Boolean(named));
     t.insert("label".into(), toml::Value::String(label.to_string()));
+    if renumbered > 0 {
+        t.insert("renumbered".into(), toml::Value::Integer(renumbered as i64));
+    }
     write(VERSION, &t.to_string())?;
     if !named {
         prune(dir, KEEP)?;
     }
-    Ok(Some(Version { path, time, order, named, label: label.to_string() }))
+    Ok(Some(Version { path, time, order, named, label: label.to_string(), renumbered }))
 }
 
 /// Remove the automatic versions past the newest `keep`.

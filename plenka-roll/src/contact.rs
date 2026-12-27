@@ -212,23 +212,74 @@ fn guess_per_row(length_mm: f64) -> usize {
     }
 }
 
-/// The strips: indices of the tiles of each row. Frames of one strip share
-/// their left edge in the holder and follow each other downwards; a jump
-/// back up or sideways starts a new strip (also across scanning batches).
-/// Without positions, `per_row` frames per row.
+/// Frames of one strip of film, by their index.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Strip {
+    pub frames: Vec<usize>,
+    /// Numbered up the holder: the film loaded the other way round.
+    pub upwards: bool,
+}
+
+/// The strips of the frames at `places` (mm in the holder, in the roll's
+/// order). Frames of one strip share their left edge and follow each other
+/// downwards, or upwards on a roll numbered backwards; a jump back or
+/// sideways starts a new strip (also across scanning batches, in the same
+/// slot). Two frames alone may read either way: as few strips as can be, then
+/// all in one direction if they can.
+pub fn strips_at(places: &[(f64, f64)]) -> Vec<Strip> {
+    let follows = |i: usize, up: bool| {
+        let ((x0, y0), (x, y)) = (places[i - 1], places[i]);
+        (x - x0).abs() < 3.0 && if up { y < y0 } else { y > y0 }
+    };
+    // The fewest strips, then the fewest steps in the direction `rare`.
+    let split = |rare: bool| {
+        // Up to each frame: strips, rare steps, where its last strip begins,
+        // which way it goes.
+        let mut best = vec![(0usize, 0usize, 0usize, false)];
+        for end in 1..=places.len() {
+            let (n, r, ..) = best[end - 1];
+            let mut found = (n + 1, r, end - 1, false);
+            for up in [false, true] {
+                let mut begin = end - 1;
+                while begin > 0 && follows(begin, up) {
+                    begin -= 1;
+                    let (n, r, ..) = best[begin];
+                    let steps = if up == rare { end - 1 - begin } else { 0 };
+                    if (n + 1, r + steps) < (found.0, found.1) {
+                        found = (n + 1, r + steps, begin, up);
+                    }
+                }
+            }
+            best.push(found);
+        }
+        best
+    };
+    let (down, up) = (split(true), split(false));
+    let best = if up[places.len()].1 < down[places.len()].1 { up } else { down };
+    let mut strips = Vec::new();
+    let mut end = places.len();
+    while end > 0 {
+        let (_, _, begin, upwards) = best[end];
+        strips.push(Strip { frames: (begin..end).collect(), upwards });
+        end = begin;
+    }
+    strips.reverse();
+    strips
+}
+
+/// The rows of the sheet: indices of the tiles, as the film lies in the
+/// holder ([`strips_at`]). Without positions, `per_row` frames per row.
 fn strips(tiles: &[Tile], per_row: Option<usize>) -> Vec<Vec<usize>> {
     let positions: Option<Vec<(f64, f64)>> = tiles.iter().map(|t| t.position_mm).collect();
     match (per_row, positions) {
         (None, Some(p)) => {
-            let mut rows: Vec<Vec<usize>> = Vec::new();
-            for (i, &(x, y)) in p.iter().enumerate() {
-                let same = i > 0 && (x - p[i - 1].0).abs() < 3.0 && y > p[i - 1].1;
-                match rows.last_mut() {
-                    Some(r) if same => r.push(i),
-                    _ => rows.push(vec![i]),
+            let row = |mut s: Strip| {
+                if s.upwards {
+                    s.frames.reverse();
                 }
-            }
-            rows
+                s.frames
+            };
+            strips_at(&p).into_iter().map(row).collect()
         }
         (n, _) => {
             let n = n.unwrap_or_else(|| {
@@ -613,6 +664,24 @@ mod tests {
         assert_eq!(strips(&tiles, Some(5)).iter().map(Vec::len).collect::<Vec<_>>(), [5, 5, 4]);
         let half: Vec<Tile> = (0..12).map(|i| tile_at(i + 1, 19.5, None)).collect();
         assert_eq!(strips(&half, None).len(), 1);
+    }
+
+    /// A roll numbered backwards: strips read up the holder, each row as the
+    /// film lies; batches in the same slot stay apart.
+    #[test]
+    fn strips_numbered_backwards() {
+        let of = |ys: &[f64]| strips_at(&ys.iter().map(|&y| (2.0, y)).collect::<Vec<_>>()).into_iter().map(|s| (s.frames.len(), s.upwards)).collect::<Vec<_>>();
+        // 3 + 3 + 3 + 1 frames of 6x7 in one slot, each strip reversed.
+        assert_eq!(of(&[165.0, 91.0, 16.0, 165.0, 91.0, 16.0, 165.0, 91.0, 16.0, 16.0]), [(3, true), (3, true), (3, true), (1, false)]);
+        // The whole roll reversed: the lone frame first.
+        assert_eq!(of(&[90.0, 165.0, 91.0, 16.0]), [(1, false), (3, true)]);
+        // A lone frame above or below the strip beside it.
+        assert_eq!(of(&[90.0, 16.0, 91.0, 165.0]), [(1, false), (3, false)]);
+        assert_eq!(of(&[16.0, 91.0, 165.0, 90.0]), [(3, false), (1, false)]);
+        assert_eq!(of(&[5.0, 5.0]), [(1, false), (1, false)]);
+        assert!(of(&[]).is_empty());
+        let tiles: Vec<Tile> = [91.9, 54.1, 16.5].iter().enumerate().map(|(i, &y)| tile_at(i as u32 + 1, 38.0, Some((2.0, y)))).collect();
+        assert_eq!(strips(&tiles, None), [[2, 1, 0]]);
     }
 
     #[test]

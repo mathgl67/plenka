@@ -21,6 +21,30 @@ Scans one area to a TIFF.
 
 `scan-frames` prints this command for each dusty frame, to scan it again.
 
+## renumber: the frames' numbers
+
+```sh
+plenka renumber roll/ --reverse
+```
+
+Gives the frames of a roll the numbers they have on the negative, as
+[**Renumber…**](light-table.md#renumbering-the-frames) does: the scans are
+renamed, and what `plenka.toml` and `roll.toml` say of each frame follows.
+
+- `--reverse`: the last one first.
+- `--reverse-strips`: the last one first within each strip of film, by where the
+  scans say they were in the holder.
+- `--first N`: in the same order, from N.
+- `--map OLD=NEW,…`: frame by frame (`1=36,2=35`).
+- `--frames 1-6,9`: only these frames (not with `--map`).
+- `--dry-run`: says what would change, and changes nothing.
+
+The same command with `--reverse` or `--reverse-strips` again puts everything
+back. Two frames never get the same number, and no file is written over: it is
+refused before anything moves. Cut short (a power cut), it is ended the next
+time the roll is opened, converted or renumbered. Not on a roll open in
+the interface, which would not follow: use **Renumber…** there.
+
 ## frames: detection on a preview
 
 ```sh

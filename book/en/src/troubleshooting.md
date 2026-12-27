@@ -75,6 +75,13 @@ infrared works in the holders' area only.
 - After the scan, the **Negative** view shows how the crop fell; the
   [crop tool](crop.md#crop-to-a-ratio) (<kbd>C</kbd>) sets the picture by hand.
 
+### The frames are in the wrong order
+
+The film was loaded the other way round, or emulsion side up: the last frame
+comes first. [**Renumber…**](light-table.md#renumbering-the-frames) gives them
+the numbers of the negative; **Mirror** puts right the pictures that read
+backwards.
+
 ### Many frames are marked dusty
 
 Clean the strips (blower, antistatic brush), clean the holder (Epson's

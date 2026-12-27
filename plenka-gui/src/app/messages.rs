@@ -132,6 +132,7 @@ impl App {
         (self.work.analysis, self.work.analysis_of) = (None, Vec::new());
         self.work.analysis_cache = Default::default();
         self.delete.clear();
+        self.renumbering = None;
         self.others = None;
         self.visible.clear();
         self.reach = None;

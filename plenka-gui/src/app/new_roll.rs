@@ -115,6 +115,7 @@ impl App {
     /// Open the roll in `dir`: on its light table, or on the Scan screen
     /// when it has no scan yet.
     pub(super) fn open_folder(&mut self, ctx: &egui::Context, dir: &Path) {
+        self.resume_renumbering(dir);
         self.path_input = dir.display().to_string();
         self.screen = if plenka_roll::files::roll_scans(dir).is_empty() { Screen::Scan } else { Screen::Roll };
         self.open(ctx, dir);

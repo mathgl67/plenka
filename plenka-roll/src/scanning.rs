@@ -646,6 +646,7 @@ fn rescan_command(a: &ScanFramesArgs, area: AreaMm, out: &Path) -> String {
 /// [`Cancelled`] when `r` stops it.
 pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, given: &Layer, scanner: Option<&str>, library: &Library, r: &dyn Report) -> Result<Vec<(usize, String, Dirt)>> {
     let prefix = &roll_prefix(&a.output)?;
+    crate::renumber::resume_telling(&prefix_dir(prefix), r)?;
     let detect = &a.detect;
     // A roll in several batches: this one's frames are numbered on from
     // `first`, and its preview gets that number.

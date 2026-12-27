@@ -60,7 +60,7 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, value: &mut T, segments
                 }
                 let mut r = ui.add_enabled(s.enabled, b);
                 if let Some(h) = s.hover {
-                    r = r.on_hover_text(h);
+                    r = r.on_hover_text(h).on_disabled_hover_text(h);
                 }
                 if r.clicked() && !on {
                     *value = s.value;

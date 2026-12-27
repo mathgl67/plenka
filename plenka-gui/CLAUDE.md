@@ -46,7 +46,7 @@ repository's `CLAUDE.md`.
   smallest window; egui's own zoom keys are off),
   `perf.rs` (the Performance window, Ctrl+Shift+P or the "?" menu: jobs
   under way, the latest as bars of their stages, a table by stage; Keep
-  statistics, remembered), `history.rs` (undo/redo of the saved texts, Ctrl+Z, `undo_buttons`; `changes`
+  statistics, remembered), `history.rs` (undo/redo, Ctrl+Z, of `saving.rs`'s `Step`s: the saved texts, a renumbering; `undo_buttons`; `changes`
   says what they changed and whose; the History menu:
   snapshots, restore through `apply`, which measures again only if a
   `REMEASURE` key changed), `keys.rs` (what the keys do,
@@ -142,6 +142,9 @@ repository's `CLAUDE.md`.
   `new_roll.rs` (`NewRoll`, a window that asks its name and place, `refused` why not;
   `open_folder`: the light table, or the Scan screen without scans; `dropped`: a
   folder dropped on the window),
+  `renumber.rs` (`Asking`, the window that numbers the frames again, shown in
+  their new order; `renumber` does it, `follow_numbers` keeps the
+  measurements and the selection; one that fails half-way opens the roll again),
   `start.rs` (no roll open: the recent rolls, their `facts` and covers, the first
   frame's preview written to `.plenka/cover.tiff` when the roll closes),
   `views.rs` (`FrameView`:

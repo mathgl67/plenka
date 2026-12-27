@@ -13,6 +13,15 @@ use std::time::{Duration, Instant};
 /// How many steps undo keeps.
 const UNDO: usize = 200;
 
+/// A step back, or forth.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Step {
+    /// To these texts: the settings, the information.
+    Texts((String, String)),
+    /// The frames numbered so.
+    Renumbered(plenka_roll::renumber::Renumbering),
+}
+
 /// What was saved, and when to save next.
 pub(super) struct Saving {
     /// The settings as last saved.
@@ -25,8 +34,8 @@ pub(super) struct Saving {
     /// again until they change.
     pub(super) failed: Option<(String, String)>,
     /// The texts saved before each save, for undo; and those undone.
-    pub(super) undo: Vec<(String, String)>,
-    pub(super) redo: Vec<(String, String)>,
+    pub(super) undo: Vec<Step>,
+    pub(super) redo: Vec<Step>,
     /// The name typed for a snapshot.
     pub(super) snapshot_name: String,
 }
@@ -41,6 +50,17 @@ impl Default for Saving {
             undo: Vec::new(),
             redo: Vec::new(),
             snapshot_name: String::new(),
+        }
+    }
+}
+
+impl Saving {
+    /// A step for undo; nothing is left to redo.
+    pub(super) fn record(&mut self, step: Step) {
+        self.undo.push(step);
+        self.redo.clear();
+        if self.undo.len() > UNDO {
+            self.undo.remove(0);
         }
     }
 }
@@ -90,11 +110,7 @@ impl App {
         self.saving.dirty_since = None;
         self.saving.failed = (!ok).then(|| self.texts_now());
         if record && before != self.texts_saved() {
-            self.saving.undo.push(before);
-            self.saving.redo.clear();
-            if self.saving.undo.len() > UNDO {
-                self.saving.undo.remove(0);
-            }
+            self.saving.record(Step::Texts(before));
         }
     }
 
