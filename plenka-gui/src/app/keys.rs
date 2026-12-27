@@ -56,7 +56,7 @@ pub(super) fn toast_time(text: &str) -> Duration {
 
 impl App {
     /// What is in front of the roll takes the keys: a list open, a question
-    /// asked, a window of its own (recipes, signatures, borders, the report). Escape
+    /// asked, a window of its own (recipes, signatures, borders, presets, the report). Escape
     /// closes the window; the others leave nothing to the roll behind but
     /// what is typed in a field, which egui gives it.
     pub(super) fn keys_in_front(&mut self, ctx: &egui::Context) {
@@ -68,7 +68,7 @@ impl App {
         if std::mem::replace(&mut self.had_focus, focused) && !focused && !self.popup_open && !question {
             ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
         }
-        let window = self.reciping.window.open || self.signing.window.open || self.bordering.open || self.report || self.new_roll.is_some() || self.renumbering.is_some();
+        let window = self.reciping.window.open || self.signing.window.open || self.bordering.open || self.presetting.window.open || self.presetting.draft.is_some() || self.report || self.new_roll.is_some() || self.renumbering.is_some();
         self.front = self.popup_open || question || window;
         if question && !self.popup_open {
             // Enter and Space press its button, the arrows and Tab choose it.
@@ -81,10 +81,10 @@ impl App {
         }
         if !self.popup_open && (window || self.perf.open) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             // One at a time.
-            if self.new_roll.take().is_some() || self.renumbering.take().is_some() {
+            if self.new_roll.take().is_some() || self.renumbering.take().is_some() || self.presetting.draft.take().is_some() {
                 return;
             }
-            for open in [&mut self.signing.window.open, &mut self.bordering.open, &mut self.reciping.window.open, &mut self.report, &mut self.perf.open] {
+            for open in [&mut self.signing.window.open, &mut self.bordering.open, &mut self.presetting.window.open, &mut self.reciping.window.open, &mut self.report, &mut self.perf.open] {
                 if std::mem::take(open) {
                     break;
                 }

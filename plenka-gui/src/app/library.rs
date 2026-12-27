@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! What the windows of the user's recipes, signatures and borders share: their
+//! What the windows of the user's recipes, signatures, borders and presets share: their
 //! frame (centered, of a fixed size, the roll dimmed behind), the list, its
 //! cards, what is added, copied, removed and put back, the names typed, the
 //! saving, and the two columns.
@@ -147,8 +147,8 @@ impl<T: Thing> Window<T> {
 
     /// The things of `list` in the column `rect`: `card` draws one (its place
     /// in the list, whether it is shown), `copy` makes the copy of one, `new`
-    /// one more. Returns the one removed, and where it was.
-    pub(super) fn list(&mut self, ui: &mut egui::Ui, (id, rect): (&str, egui::Rect), list: &mut Vec<T>, mut card: impl FnMut(&mut egui::Ui, &T, bool) -> Option<Asked>, copy: impl FnOnce(&[T], T) -> T, new: impl FnOnce(&[T]) -> T) -> Option<(usize, T)> {
+    /// one more (none: it is made elsewhere). Returns the one removed, and where it was.
+    pub(super) fn list(&mut self, ui: &mut egui::Ui, (id, rect): (&str, egui::Rect), list: &mut Vec<T>, mut card: impl FnMut(&mut egui::Ui, &T, bool) -> Option<Asked>, copy: impl FnOnce(&[T], T) -> T, new: impl FnOnce(&[T]) -> Option<T>) -> Option<(usize, T)> {
         column(ui, id, rect, |ui| {
             let shown = self.shown.min(list.len().saturating_sub(1));
             let mut asked = None;
@@ -170,8 +170,9 @@ impl<T: Thing> Window<T> {
                 None => {}
             }
             ui.add_space(look::TIGHT);
-            if ui.button(tr!("Add")).clicked() {
-                let t = new(list);
+            if ui.button(tr!("Add")).clicked()
+                && let Some(t) = new(list)
+            {
                 list.push(t);
                 self.shown = list.len() - 1;
             }
@@ -241,13 +242,13 @@ pub(super) struct Gone<T> {
 }
 
 /// That `name` was removed, at the bottom of `list`, always in view, which is
-/// cut by as much; whether it is put back.
-pub(super) fn gone(ui: &mut egui::Ui, list: &mut egui::Rect, name: &str) -> bool {
+/// cut by as much (`about`: under the pointer); whether it is put back.
+pub(super) fn gone(ui: &mut egui::Ui, list: &mut egui::Rect, name: &str, about: &str) -> bool {
     let (above, below) = list.split_top_bottom_at_y(list.bottom() - GONE);
     *list = above;
     ui.scope_builder(egui::UiBuilder::new().max_rect(below.with_max_x(below.right() - look::GAP)), |ui| {
         ui.separator();
-        ui.add(egui::Label::new(tr!("“{}” removed", name)).truncate()).on_hover_text(tr!("Other rolls may still name it"));
+        ui.add(egui::Label::new(tr!("“{}” removed", name)).truncate()).on_hover_text(about);
         ui.button(tr!("Put back")).clicked()
     })
     .inner

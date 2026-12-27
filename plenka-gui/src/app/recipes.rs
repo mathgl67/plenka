@@ -103,7 +103,7 @@ impl App {
                 let name = free_name(&r.name, |n| library::has(all, n));
                 Recipe { folder: name.clone(), name, ..r }
             };
-            let new = |all: &[Recipe]| Recipe::new(&free_name(tr!("recipe"), |n| library::has(all, n)), OutFormat::Jpeg);
+            let new = |all: &[Recipe]| Some(Recipe::new(&free_name(tr!("recipe"), |n| library::has(all, n)), OutFormat::Jpeg));
             if let Some((_, gone)) = window.list(ui, ("recipes-list", list), &mut edited.list, card, copy, new) {
                 edited.default.retain(|d| *d != gone.name);
                 removed = Some(gone.name);

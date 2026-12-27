@@ -67,6 +67,7 @@ use crate::widgets;
 use eframe::egui;
 use plenka_roll::convert::{Dirt, Measured, Proxy, RollFrame};
 use plenka_roll::curves::CurvePresets;
+use plenka_roll::presets::Presets;
 use plenka_roll::library::Library;
 use plenka_roll::progress::Pass;
 use plenka_roll::recipes::Recipes;
@@ -183,6 +184,9 @@ pub struct App {
     signing: signature::Signing,
     /// The borders' window.
     bordering: borders::Bordering,
+    /// The user's presets, and their windows.
+    presets: Presets,
+    presetting: settings_panel::Presetting,
     /// The user's own curves, and their file (none: not saved).
     curves: CurvePresets,
     curves_path: Option<PathBuf>,
@@ -296,6 +300,7 @@ impl App {
         let (recipes, recipes_path, recipes_log) = user_recipes();
         let (signatures, signatures_path, signatures_log) = user_signatures();
         let (borders, borders_path, borders_log) = user_borders();
+        let (presets, presets_path, presets_log) = user_presets();
         let (curves, curves_path, curves_log) = user_curves();
         let mut known = kept.known;
         known.catch_up(&kept.recent);
@@ -303,6 +308,8 @@ impl App {
             library: Library { recipes, signatures, borders },
             signing: signature::Signing::new(signatures_path),
             bordering: borders::Bordering::new(borders_path),
+            presets,
+            presetting: settings_panel::Presetting { window: library::Window::new(presets_path), ..Default::default() },
             curves,
             curves_path,
             reciping: recipes::Reciping { window: library::Window::new(recipes_path), ..Default::default() },
@@ -373,6 +380,7 @@ impl App {
         app.log.extend(recipes_log);
         app.log.extend(signatures_log);
         app.log.extend(borders_log);
+        app.log.extend(presets_log);
         app.log.extend(curves_log);
         // Without a roll to open, a new one is to be scanned.
         match dir {
@@ -872,6 +880,18 @@ fn user_borders() -> (Borders, Option<PathBuf>, Option<String>) {
     }
 }
 
+/// The user's presets and their file; the tests have those plenka comes
+/// with, and save none. A line for the report if the file does not read.
+fn user_presets() -> (Presets, Option<PathBuf>, Option<String>) {
+    if cfg!(test) {
+        return (Presets::default(), None, None);
+    }
+    match plenka_roll::presets::user_path().and_then(|p| Presets::load(&p).map(|b| (b, p))) {
+        Ok((b, p)) => (b, Some(p), None),
+        Err(e) => (Presets::default(), None, Some(format!("{e:#}; the presets plenka comes with are used, and the file is left as it is"))),
+    }
+}
+
 /// The user's own curves and their file; the tests have none, and save
 /// none. A line for the report if the file does not read.
 fn user_curves() -> (CurvePresets, Option<PathBuf>, Option<String>) {
@@ -1009,6 +1029,8 @@ impl eframe::App for App {
         self.recipes_window(&ctx);
         self.signatures_window(&ctx);
         self.borders_window(&ctx);
+        self.presets_window(&ctx);
+        self.preset_draft_window(&ctx);
         self.report_window(&ctx);
         self.perf_window(&ctx);
         self.delete_window(&ctx);
