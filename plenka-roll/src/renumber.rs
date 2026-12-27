@@ -303,6 +303,12 @@ pub type Moves = BTreeMap<u32, u32>;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ranges(Vec<(u32, u32)>);
 
+impl Ranges {
+    pub fn contains(&self, n: u32) -> bool {
+        self.0.iter().any(|(a, b)| (*a..=*b).contains(&n))
+    }
+}
+
 /// `--frames`: `1-6,9`.
 pub fn parse_frames(s: &str) -> std::result::Result<Ranges, String> {
     let number = |t: &str| t.trim().parse::<u32>().ok().filter(|&n| n > 0);

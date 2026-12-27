@@ -13,6 +13,7 @@
 //! - [`files`]: the names of a roll's files (scans, infrared, positives).
 //! - [`output`], [`tiff`], [`icc`], [`xmp`], [`exif`]: the files written.
 //! - [`renumber`]: the frames renumbered as the negative.
+//! - [`parity`]: the scans protected from a disk's decay (PAR2).
 //! - [`history`]: the versions of a roll's settings and information.
 //! - [`roll`]: `roll.toml`, the roll's information; [`contact`] and [`pdf`]:
 //!   the contact sheet.
@@ -42,6 +43,7 @@ pub mod imageops;
 pub mod library;
 mod ljpeg;
 pub mod output;
+pub mod parity;
 pub mod pdf;
 pub mod perf;
 pub mod plustek;

@@ -28,6 +28,8 @@ weezl = "0.2"
 fs4 = "1.1"
 toml = { version = "1.2.3", default-features = false, features = ["std", "serde", "parse", "display"] }
 toml_edit = { version = "0.25", default-features = false, features = ["parse", "display"] }
+md-5 = "0.11.0"
+crc32fast = "1.5.6"
 
 [features]
 # testutil, the tests' helpers, for the tests of other crates.
