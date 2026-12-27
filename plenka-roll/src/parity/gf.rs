@@ -3,7 +3,17 @@
 
 //! PAR2's arithmetic: the field of 65536 elements (polynomial 0x1100B),
 //! where adding is XOR.
+//!
+//! [`add_products`] does nearly all of the work: many sums of the same
+//! blocks, each with factors of its own. A factor is a sum of powers of 2, so
+//! a sum of products is, power by power, a sum of blocks; from the highest
+//! power down, it is doubled between two of them. Only XORs and shifts of
+//! whole rows, which the compiler vectorizes for any processor: no
+//! instruction of one processor, and faster than tables of products
+//! (`docs/performance.md`). The blocks are first added four by four in
+//! all the ways there are, once for all the sums.
 
+use rayon::prelude::*;
 use std::sync::LazyLock;
 
 /// The nonzero elements: the order of 2, whose powers they all are.
@@ -75,6 +85,99 @@ pub fn mul_add(dst: &mut [u8], src: &[u8], factor: u16) {
     }
 }
 
+/// The blocks added together beforehand.
+const GROUP: usize = 4;
+/// The ways to add them, none of them included.
+const WAYS: usize = 1 << GROUP;
+/// The bytes of every block taken at once, and the blocks: added in all ways
+/// (512 KiB a thread), they stay in the processor's second cache. Out of it,
+/// the time doubles.
+const COLUMN: usize = 2048;
+const BLOCKS: usize = 64;
+
+/// `acc` += each of `rows`.
+fn add_rows(acc: &mut [u8], rows: &[&[u8]]) {
+    let n = acc.len();
+    let (fours, rest) = rows.as_chunks::<4>();
+    for [a, b, c, d] in fours {
+        let (a, b, c, d) = (&a[..n], &b[..n], &c[..n], &d[..n]);
+        for i in 0..n {
+            acc[i] ^= a[i] ^ b[i] ^ c[i] ^ d[i];
+        }
+    }
+    for a in rest {
+        acc.iter_mut().zip(*a).for_each(|(o, a)| *o ^= a);
+    }
+}
+
+/// `acc` × 2.
+fn double(acc: &mut [u8]) {
+    for w in acc.as_chunks_mut::<2>().0 {
+        let v = u16::from_le_bytes(*w);
+        *w = ((v << 1) ^ (0x100b & 0u16.wrapping_sub(v >> 15))).to_le_bytes();
+    }
+}
+
+/// To each of `sums`, add each of `blocks` × `factor(sum, block)`: all of one
+/// length, even.
+pub fn add_products(sums: &mut [Vec<u8>], blocks: &[&[u8]], factor: impl Fn(usize, usize) -> u16 + Sync) {
+    for (i, some) in blocks.chunks(BLOCKS).enumerate() {
+        add_some(sums, some, |s, b| factor(s, i * BLOCKS + b));
+    }
+}
+
+/// [`add_products`] of at most [`BLOCKS`] blocks.
+fn add_some(sums: &mut [Vec<u8>], blocks: &[&[u8]], factor: impl Fn(usize, usize) -> u16 + Sync) {
+    let length = sums.first().map_or(0, Vec::len);
+    let groups = blocks.len().div_ceil(GROUP);
+    // For each sum, power (the highest first) and group: which blocks are
+    // added, a bit each.
+    let ways: Vec<Vec<u8>> = (0..sums.len()).into_par_iter().map(|s| {
+        let mut w = vec![0; 16 * groups];
+        for b in 0..blocks.len() {
+            let f = factor(s, b);
+            for power in 0..16 {
+                w[power * groups + b / GROUP] |= ((f >> (15 - power) & 1) as u8) << (b % GROUP);
+            }
+        }
+        w
+    }).collect();
+    // Column by column: each has its part of every sum.
+    let mut columns: Vec<Vec<&mut [u8]>> = (0..length.div_ceil(COLUMN)).map(|_| Vec::with_capacity(sums.len())).collect();
+    for s in sums {
+        columns.iter_mut().zip(s.chunks_mut(COLUMN)).for_each(|(c, part)| c.push(part));
+    }
+    columns.into_par_iter().enumerate().for_each_init(|| vec![0u8; groups * WAYS * COLUMN], |added, (k, parts)| {
+        let n = COLUMN.min(length - k * COLUMN);
+        for (group, some) in added.as_chunks_mut::<{ WAYS * COLUMN }>().0.iter_mut().zip(blocks.chunks(GROUP)) {
+            for (i, b) in some.iter().enumerate() {
+                // The ways that have it: those without it, and it.
+                let (without, with) = group.split_at_mut((1 << i) * COLUMN);
+                for (o, a) in with.as_chunks_mut::<COLUMN>().0.iter_mut().zip(without.as_chunks::<COLUMN>().0) {
+                    for ((o, a), b) in o[..n].iter_mut().zip(&a[..n]).zip(&b[k * COLUMN..][..n]) {
+                        *o = a ^ b;
+                    }
+                }
+            }
+        }
+        let mut acc = [0; COLUMN];
+        let mut rows = Vec::with_capacity(groups);
+        for (part, ways) in parts.into_iter().zip(&ways) {
+            let acc = &mut acc[..n];
+            acc.fill(0);
+            for (power, ways) in ways.chunks_exact(groups.max(1)).enumerate() {
+                if power > 0 {
+                    double(acc);
+                }
+                rows.clear();
+                rows.extend(ways.iter().enumerate().filter(|(_, w)| **w > 0).map(|(g, &w)| &added[(g * WAYS + w as usize) * COLUMN..][..n]));
+                add_rows(acc, &rows);
+            }
+            part.iter_mut().zip(&*acc).for_each(|(o, a)| *o ^= a);
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,5 +221,24 @@ mod tests {
         }
         assert_eq!((mul(0, 7), mul(7, 0), factor(5, 0)), (0, 0, 1));
         assert_eq!(factor(2, 3), slow(4, slow(4, 4)));
+    }
+
+    /// As one product after the other, whatever the numbers and the length.
+    #[test]
+    fn sums_of_products_are_those_of_each() {
+        let bytes = |seed: usize, n: usize| -> Vec<u8> { (0..n).map(|i| (((i + 7) * (seed * 2 + 31) * 0x9e37) >> 7) as u8).collect() };
+        for (sums, blocks, length) in [(1, 1, 2), (3, 4, 4096), (2, 5, 4098), (7, 9, 12_290), (3, BLOCKS + 5, 4100), (5, 0, 64), (0, 3, 64)] {
+            let blocks: Vec<Vec<u8>> = (0..blocks).map(|b| bytes(b, length)).collect();
+            let blocks: Vec<&[u8]> = blocks.iter().map(Vec::as_slice).collect();
+            // 0, 1 and the highest bit among them.
+            let factor = |s: usize, b: usize| [0, 1, 0x8000, 0xffff, 0x1234][(s + b) % 5] ^ ((s * b) as u16);
+            let mut want: Vec<Vec<u8>> = (0..sums).map(|s| bytes(s + 50, length)).collect();
+            let mut got = want.clone();
+            for (s, w) in want.iter_mut().enumerate() {
+                blocks.iter().enumerate().for_each(|(b, block)| mul_add(w, block, factor(s, b)));
+            }
+            add_products(&mut got, &blocks, factor);
+            assert!(got == want, "{sums} sums of {} blocks of {length}", blocks.len());
+        }
     }
 }

@@ -175,21 +175,14 @@ impl Repair<'_> {
                         src.read_at(at, &mut d[..n]).with_context(|| format!("read {}", self.found[b.file].now.as_deref().unwrap_or_default()))?;
                     }
                 }
-                sums.par_iter_mut().zip(&exponents).for_each(|(s, &e)| {
-                    for (b, d) in some.iter().zip(data.chunks_exact(size)) {
-                        gf::mul_add(s, d, gf::factor(b.log, e));
-                    }
-                });
+                let blocks: Vec<&[u8]> = data.chunks_exact(size).take(some.len()).collect();
+                gf::add_products(&mut sums, &blocks, |s, b| gf::factor(some[b].log, exponents[s]));
                 done += (some.len() * size) as u64;
                 self.r.event(Event::Transfer { got: done, total });
             }
-            let made: Vec<Vec<u8>> = matrix.par_iter().map(|row| {
-                let mut b = vec![0; size];
-                for (s, f) in sums.iter().zip(row.as_chunks::<2>().0) {
-                    gf::mul_add(&mut b, s, u16::from_le_bytes(*f));
-                }
-                b
-            }).collect();
+            let mut made = vec![vec![0; size]; lost.len()];
+            let sums: Vec<&[u8]> = sums.iter().map(Vec::as_slice).collect();
+            gf::add_products(&mut made, &sums, |m, s| u16::from_le_bytes([matrix[m][2 * s], matrix[m][2 * s + 1]]));
             for (k, b) in made.iter().enumerate() {
                 out.seek(SeekFrom::Start(k as u64 * block + from)).and_then(|_| out.write_all(b)).context("write the blocks made again")?;
             }

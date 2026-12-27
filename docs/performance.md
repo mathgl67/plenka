@@ -630,3 +630,27 @@ Two 135 frames converted with both: 87 G processor cycles before, 74 to 81
 after, 80 to 84 without them. The values differ from the former ones by at most
 4e-7; those of a conversion without these balances are the same to the last
 bit.
+
+## The raw scans' parity, 2026-12-27 (byte-identical)
+
+`plenka protect` and `plenka repair` on a roll of 36 frames (1.29 GB, in memory,
+10%: 202 blocks of parity), 20 threads, before and after in turn:
+
+| | Before | After |
+|---|---:|---:|
+| protect | 8.5 to 11.6 s | 3.6 to 4.1 s |
+| its processor time | 152 to 204 s | 57 to 66 s |
+| repair (frames damaged, one lost) | 5.5 to 5.8 s | 2.6 s |
+
+- Instead of tables of products, sums of whole blocks, doubled between two
+  powers of 2 (`gf::add_products`): XORs and shifts that the compiler
+  vectorizes on any processor (SSE2, NEON). The blocks are added four by
+  four beforehand.
+- What is added beforehand must stay in the second cache: at 1.6 MB a thread,
+  protect took 4.2 s or 8.3 s from one run to the next; at 512 KB, it is
+  steady.
+- One batch is read while the former is computed.
+
+AVX2, tried on the same code: 3.4 to 3.75 s for protect, about 6% less. Left
+out: it takes `unsafe` code, here where the originals are protected. NEON is
+not measured, no such machine here.

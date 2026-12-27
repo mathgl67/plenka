@@ -180,7 +180,8 @@ a library (the GUI is to use it too).
 - **`parity.rs`, `parity/`:** the raw scans protected (`plenka protect`, `verify`,
   `repair`):
   PAR2 2.0 written from its specification (par2cmdline is GPL-2.0: never port it).
-  `gf.rs`, the field; `packet.rs`, the packets written, and found in damaged files
+  `gf.rs`, the field (`add_products`: nearly all the time; no `unsafe`, its table kept in
+  the second cache); `packet.rs`, the packets written, and found in damaged files
   (sizes checked); `create.rs`, `Plan` (about 2000 blocks a roll) and the blocks
   computed; `verify.rs`, `Check`: files known by what they hold, a sector that cannot
   be read costing its block (`Source`, `Open`: a failing disk in the tests).

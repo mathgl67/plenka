@@ -12,6 +12,7 @@ use md5::{Digest, Md5};
 use rayon::prelude::*;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{sync_channel, Receiver};
 use std::time::SystemTime;
 
 /// About how many blocks a roll is cut into: a damaged byte costs one.
@@ -109,44 +110,60 @@ impl Work<'_> {
         let mut out = vec![vec![0u8; block]; exponents.len()];
         let mut constants = gf::constants();
         let batch = (BATCH / self.plan.block).max(1) as usize;
-        let mut data = vec![0u8; block * batch];
-        for input in &mut self.inputs {
-            let read = || format!("read {}", input.path.display());
-            let mut f = std::fs::File::open(&input.path).with_context(read)?;
+        let (inputs, r) = (&mut self.inputs, self.r);
+        let done = &mut self.done;
+        let files: Vec<(PathBuf, u64)> = inputs.iter().map(|i| (i.path.clone(), i.file.length)).collect();
+        // One batch is read while another is computed: two buffers, handed
+        // back and forth. Either side stops when the other has.
+        std::thread::scope(|scope| -> Result<()> {
+            let (full, to_compute) = sync_channel::<Result<(usize, usize, Vec<u8>)>>(1);
+            let (empty, to_fill) = sync_channel::<Vec<u8>>(2);
+            for _ in 0..2 {
+                empty.send(vec![0u8; block * batch])?;
+            }
+            scope.spawn(move || {
+                for (i, (path, length)) in files.iter().enumerate() {
+                    let sent = read_file(path, *length, &to_fill, |n, data| full.send(Ok((i, n, data))).is_ok());
+                    match sent {
+                        Ok(true) => {}
+                        Ok(false) => return,
+                        Err(e) => {
+                            let _ = full.send(Err(e));
+                            return;
+                        }
+                    }
+                }
+            });
             let mut whole = Md5::new();
-            let mut left = input.file.length;
-            while left > 0 {
-                if self.r.cancelled() {
+            for got in to_compute {
+                let (i, n, mut data) = got?;
+                if r.cancelled() {
                     bail!(Cancelled);
                 }
-                let n = left.min(data.len() as u64) as usize;
-                f.read_exact(&mut data[..n]).with_context(read)?;
-                left -= n as u64;
+                let input = &mut inputs[i];
                 let end = n.next_multiple_of(block);
                 data[n..end].fill(0);
+                let blocks: Vec<&[u8]> = data[..end].chunks_exact(block).collect();
                 // The constants last: a zip takes one more of what comes first.
-                let blocks: Vec<(&[u8], u32)> = data[..end].chunks_exact(block).zip(constants.by_ref()).collect();
-                let mut encode = || {
-                    out.par_iter_mut().zip(exponents.clone()).for_each(|(o, e)| {
-                        for (b, log) in &blocks {
-                            gf::mul_add(o, b, gf::factor(*log, e));
-                        }
-                    })
-                };
+                let logs: Vec<u32> = blocks.iter().zip(constants.by_ref()).map(|(_, log)| log).collect();
+                let mut encode = || gf::add_products(&mut out, &blocks, |s, b| gf::factor(logs[b], exponents.start + s as u32));
                 if first {
-                    let sums = || blocks.par_iter().map(|(b, _)| Sum { md5: packet::md5(&[b]), crc: crc32fast::hash(b) }).collect::<Vec<_>>();
+                    let sums = || blocks.par_iter().map(|b| Sum { md5: packet::md5(&[b]), crc: crc32fast::hash(b) }).collect::<Vec<_>>();
                     let (_, (_, sums)) = rayon::join(encode, || rayon::join(|| whole.update(&data[..n]), sums));
                     input.sums.extend(sums);
+                    if input.sums.len() == input.file.blocks(block as u64) {
+                        input.file.md5 = whole.finalize_reset().into();
+                    }
                 } else {
                     encode();
                 }
-                self.done += n as u64;
-                self.r.event(Event::Transfer { got: self.done, total });
+                *done += n as u64;
+                r.event(Event::Transfer { got: *done, total });
+                // The reader may have ended.
+                let _ = empty.send(data);
             }
-            if first {
-                input.file.md5 = whole.finalize().into();
-            }
-        }
+            Ok(())
+        })?;
         self.inputs.iter().try_for_each(Input::check)?;
         Ok(out)
     }
@@ -155,6 +172,24 @@ impl Work<'_> {
     fn total(&self) -> u64 {
         self.inputs.iter().map(|i| i.file.length).sum::<u64>() * self.plan.recovery.div_ceil(self.pass) as u64
     }
+}
+
+/// Read the file `path`, of this `length`, into buffers taken from `empty` and
+/// given, with how much is in them, to `send`; false once no one takes them.
+fn read_file(path: &Path, length: u64, empty: &Receiver<Vec<u8>>, mut send: impl FnMut(usize, Vec<u8>) -> bool) -> Result<bool> {
+    let read = || format!("read {}", path.display());
+    let mut f = std::fs::File::open(path).with_context(read)?;
+    let mut left = length;
+    while left > 0 {
+        let Ok(mut data) = empty.recv() else { return Ok(false) };
+        let n = left.min(data.len() as u64) as usize;
+        f.read_exact(&mut data[..n]).with_context(read)?;
+        left -= n as u64;
+        if !send(n, data) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Write the parity of `files` in `dir`: the index and the volume, whose
