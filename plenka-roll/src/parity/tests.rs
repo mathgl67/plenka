@@ -210,7 +210,9 @@ fn damaged_parity_is_told_and_made_again() {
     });
     let (ok, said) = verified(&d);
     assert!(!ok && said.contains("5 of 5 files intact, 10 of 11 parity blocks") && said.contains("their parity is damaged"), "{said}");
-    protected(&d, "20", None).unwrap();
+    // Asked for as much as is left: the damaged one is made again all the same.
+    let said = protected(&d, "18", None).unwrap();
+    assert!(said.contains("10 of parity") && !said.contains("protected already"), "{said}");
     assert!(verified(&d).0);
     // Nothing left of it.
     for f in parity_files(&d) {
@@ -671,6 +673,35 @@ fn packets_that_lie_do_not_take_for_ever() {
     assert!(times < 100, "read {times} times");
 }
 
+/// A whole roll scanned again, each scan as long as before: compared with one
+/// another, but read once. One renamed, its beginning damaged, is still known.
+#[test]
+fn a_roll_scanned_again_is_read_once() {
+    let d = tmp_dir("parity-again");
+    let (n, size) = (12u32, 100_000);
+    let scan = |n: u32| d.join(format!("{n:02}.tiff"));
+    (1..=n).for_each(|i| std::fs::write(scan(i), noise(i, size)).unwrap());
+    protected(&d, "10", None).unwrap();
+    std::fs::rename(scan(3), scan(20)).unwrap();
+    change(&scan(20), |b| b[0] ^= 1);
+    (1..=n).filter(|i| *i != 3).for_each(|i| std::fs::write(scan(i), noise(i + 100, size)).unwrap());
+    let read: &'static std::sync::atomic::AtomicU64 = Box::leak(Box::default());
+    let counting = |p: &Path| -> io::Result<(Box<dyn Source>, u64)> {
+        let f = std::fs::File::open(p)?;
+        let n = f.metadata()?.len();
+        Ok((Box::new(Counting(f, read)), n))
+    };
+    let (set, made) = load(&d, &open, &mut quiet()).unwrap().unwrap();
+    let (c, _) = check(&d, &set, made, &counting, &mut quiet()).unwrap();
+    for f in &c.files {
+        let expected = if f.name == "03.tiff" { (State::Damaged(1), Some("20.tiff".to_string())) } else { (State::Damaged(f.blocks), None) };
+        assert_eq!((f.state.clone(), f.now.clone()), expected, "{}", f.name);
+    }
+    // Their beginnings, then all of each.
+    let most = n as u64 * (size + packet::HEAD) as u64;
+    assert!(read.load(std::sync::atomic::Ordering::Relaxed) <= most, "{read:?} of {most}");
+}
+
 #[test]
 fn a_frame_scanned_again_to_the_same_size_is_seen() {
     let d = roll("parity-standing-same");
@@ -756,8 +787,13 @@ fn a_scan_changed_meanwhile_stops_the_parity() {
     let before: Vec<Vec<u8>> = parity_files(&d).iter().map(|f| std::fs::read(d.join(f)).unwrap()).collect();
     let longer = |d: &Path| FILES.iter().for_each(|(f, _)| change(&d.join(f), |b| b.push(0)));
     let shorter = |d: &Path| FILES.iter().for_each(|(f, _)| change(&d.join(f), |b| b.truncate(10)));
+    // As long, by its date alone.
+    let other = |d: &Path| FILES.iter().for_each(|(f, _)| {
+        change(&d.join(f), |b| b[9] ^= 1);
+        std::fs::File::options().write(true).open(d.join(f)).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
+    });
     let whole = bytes(&d);
-    for (meddle, why) in [(&longer as &dyn Fn(&Path), "changed while"), (&shorter, "")] {
+    for (meddle, why) in [(&longer as &dyn Fn(&Path), "changed while"), (&shorter, ""), (&other, "changed while")] {
         let e = format!("{:#}", protect(&args(&d, "10", None), &Meddling(&d, Cell::default(), meddle)).unwrap_err());
         assert!(e.contains(why), "{e}");
         assert!(parity_files(&d).iter().map(|f| std::fs::read(d.join(f)).unwrap()).eq(before.iter().cloned()));

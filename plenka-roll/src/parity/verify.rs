@@ -9,6 +9,7 @@ use super::{Open, Progress, BATCH};
 use anyhow::{bail, Result};
 use md5::{Digest, Md5};
 use rayon::prelude::*;
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -74,8 +75,8 @@ impl Check {
 /// The zeros a file's last block is completed with.
 const ZEROS: [u8; 4096] = [0; 4096];
 
-/// Whether `data`, completed with zeros to a `block`, is what `sum` says.
-fn block_is(data: &[u8], block: u64, sum: &Sum) -> bool {
+/// The MD5 of `data` completed with zeros to a `block`.
+fn hash_of(data: &[u8], block: u64) -> Hash {
     let mut h = Md5::new();
     h.update(data);
     let mut left = block - data.len() as u64;
@@ -84,11 +85,16 @@ fn block_is(data: &[u8], block: u64, sum: &Sum) -> bool {
         h.update(&ZEROS[..n as usize]);
         left -= n;
     }
-    Hash::from(h.finalize()) == sum.md5
+    h.finalize().into()
 }
 
-/// The files compared, for the progress told.
-struct Compare<'a, 'r> {
+/// The blocks of `sums` that `there`, a file's, are not.
+fn wrong(there: &[Option<Hash>], sums: &[Sum]) -> Vec<usize> {
+    sums.iter().enumerate().filter(|(i, s)| there.get(*i).copied().flatten() != Some(s.md5)).map(|(i, _)| i).collect()
+}
+
+/// The files read, for the progress told.
+struct Reading<'a, 'r> {
     dir: &'a Path,
     open: &'a Open<'a>,
     block: u64,
@@ -97,38 +103,36 @@ struct Compare<'a, 'r> {
     p: &'a mut Progress<'r>,
 }
 
-impl Compare<'_, '_> {
-    /// The blocks of `f` that the file now called `name` does not have.
-    fn wrong(&mut self, f: &File, sums: &[Sum], name: &str) -> Result<Vec<usize>> {
-        let Ok((mut src, there)) = (self.open)(&self.dir.join(name)) else { return Ok((0..sums.len()).collect()) };
+impl Reading<'_, '_> {
+    /// The MD5 of each block of the file `name`, read as one of `length`
+    /// bytes; None for those that are not there or cannot be read.
+    fn blocks(&mut self, name: &str, length: u64) -> Result<Vec<Option<Hash>>> {
+        let count = length.div_ceil(self.block) as usize;
+        let Ok((mut src, there)) = (self.open)(&self.dir.join(name)) else { return Ok(vec![None; count]) };
         let block = self.block;
-        let mut wrong = Vec::new();
+        let mut hashes = Vec::with_capacity(count);
         let batch = (BATCH / block).max(1) as usize;
-        for (i, some) in sums.chunks(batch).enumerate() {
-            let first = (i * batch) as u64;
-            let from = first * block;
+        for first in (0..count).step_by(batch) {
+            let some = batch.min(count - first);
+            let from = first as u64 * block;
             // From one end to the other, as disks read fastest; the blocks
             // past the end of a file cut short are not there.
-            let end = f.length.min(from + some.len() as u64 * block);
+            let end = length.min(from + some as u64 * block);
             let has = if end <= there { end } else { from + (there.saturating_sub(from)) / block * block };
             self.data.resize((has - from) as usize, 0);
             let whole = src.read_at(from, &mut self.data).is_ok();
-            let mut read = vec![whole; some.len()];
+            let mut read = vec![whole; self.data.len().div_ceil(block as usize)];
             if !whole {
                 // A part cannot be read: block by block, which.
                 for (k, (d, read)) in self.data.chunks_mut(block as usize).zip(&mut read).enumerate() {
                     *read = src.read_at(from + k as u64 * block, d).is_ok();
                 }
             }
-            let mut parts: Vec<Option<&[u8]>> = self.data.chunks(block as usize).map(Some).collect();
-            parts.resize(some.len(), None);
-            wrong.par_extend((parts, some, read).into_par_iter().enumerate().filter_map(|(k, (d, sum, read))| {
-                let is = read && d.is_some_and(|d| block_is(d, block, sum));
-                (!is).then_some(first as usize + k)
-            }));
+            hashes.par_extend(self.data.par_chunks(block as usize).zip(read).map(|(d, read)| read.then(|| hash_of(d, block))));
+            hashes.resize(first + some, None);
             self.p.add(end - from)?;
         }
-        Ok(wrong)
+        Ok(hashes)
     }
 }
 
@@ -170,22 +174,28 @@ pub fn verify(dir: &Path, names: &[String], set: &Set, made: usize, open: &Open,
         *p = free.iter().copied().find(|n| is(f, n));
         p.map(|n| free.remove(n));
     }
-    let mut compare = Compare { dir, open, block: set.block, data: Vec::new(), p };
-    let mut wrong: Vec<Vec<usize>> = files.iter().map(|(_, s)| (0..s.len()).collect()).collect();
-    for ((p, (f, sums)), w) in places.iter().zip(&files).zip(&mut wrong) {
+    let mut reading = Reading { dir, open, block: set.block, data: Vec::new(), p };
+    let mut lost: Vec<Vec<usize>> = files.iter().map(|(_, s)| (0..s.len()).collect()).collect();
+    for ((p, (f, sums)), w) in places.iter().zip(&files).zip(&mut lost) {
         if let Some(n) = p {
-            *w = compare.wrong(f, sums, n)?;
+            *w = wrong(&reading.blocks(n, f.length)?, sums);
         }
     }
     // Those left: the free file that has the most of its blocks, its own
-    // name first; one with none of them only under that name.
+    // name first; one with none of them only under that name. Each is read
+    // once for all of them: a roll scanned again has as many as frames.
+    let mut seen: BTreeMap<(&str, u64), Vec<Option<Hash>>> = BTreeMap::new();
     for i in (0..files.len()).filter(|&i| places[i].is_none()).collect::<Vec<_>>() {
         let (f, sums) = files[i];
         let own = free.get(f.name.as_str()).copied();
         let others = free.iter().copied().filter(|n| Some(*n) != own && known.get(n).is_none_or(|k| k.1 == f.length));
         let mut best: Option<(Vec<usize>, &str)> = None;
         for n in own.into_iter().chain(others) {
-            let w = compare.wrong(f, sums, n)?;
+            let there = match seen.entry((n, f.length)) {
+                Entry::Occupied(e) => e.into_mut(),
+                Entry::Vacant(e) => e.insert(reading.blocks(n, f.length)?),
+            };
+            let w = wrong(there, sums);
             if best.as_ref().is_none_or(|b| w.len() < b.0.len()) && (w.len() < sums.len() || Some(n) == own) {
                 best = Some((w, n));
             }
@@ -194,11 +204,11 @@ pub fn verify(dir: &Path, names: &[String], set: &Set, made: usize, open: &Open,
             }
         }
         if let Some((w, n)) = best {
-            (wrong[i], places[i]) = (w, Some(n));
+            (lost[i], places[i]) = (w, Some(n));
             free.remove(n);
         }
     }
-    let mut checked: Vec<Checked> = files.iter().zip(&places).zip(&wrong).map(|(((f, sums), p), w)| {
+    let mut checked: Vec<Checked> = files.iter().zip(&places).zip(&lost).map(|(((f, sums), p), w)| {
         let same_length = p.is_some_and(|n| open(&dir.join(n)).is_ok_and(|(_, l)| l == f.length));
         let state = match p {
             None => State::Missing,
@@ -208,7 +218,7 @@ pub fn verify(dir: &Path, names: &[String], set: &Set, made: usize, open: &Open,
         Checked { name: f.name.clone(), now: p.filter(|n| *n != f.name).map(str::to_string), state, blocks: sums.len() }
     }).collect();
     checked.sort_by(|a, b| a.name.cmp(&b.name));
-    let found = places.iter().zip(wrong).map(|(p, lost)| Found { now: p.map(str::to_string), lost }).collect();
+    let found = places.iter().zip(lost).map(|(p, lost)| Found { now: p.map(str::to_string), lost }).collect();
     let c = Check { files: checked, unprotected: free.into_iter().map(str::to_string).collect(), recovery: set.recovery.len(), recovery_made: made.max(set.recovery.len()) };
     Ok((c, found))
 }
