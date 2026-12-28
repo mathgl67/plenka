@@ -103,10 +103,6 @@ code, pre, kbd {
     font-family: "JetBrains Mono", "Cascadia Code", "Fira Code", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
-.content main {
-    max-width: 56rem;
-}
-
 .menu-bar .right-buttons {
     display: flex;
     align-items: center;
@@ -177,8 +173,26 @@ code, pre, kbd {
     vertical-align: top;
 }
 
-.content table td:first-child {
-    white-space: nowrap;
+.content table th {
+    text-align: start;
+}
+
+/* The first column wraps like the others: a long list there would leave
+   nothing to the next one. An option stays in one piece where there is
+   room; on a phone it breaks at its hyphens. */
+@media (max-width: 700px) {
+    .content table td, .content table th {
+        padding: 0.4em 0.5em;
+    }
+
+    .content table :not(pre) > code {
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    .content table td:first-child > code {
+        overflow-wrap: break-word;
+    }
 }
 
 /* Screenshots: a framed print with a caption under it. */
