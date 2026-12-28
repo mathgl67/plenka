@@ -319,6 +319,7 @@ impl App {
         self.view.put_down(Tool::Print);
         if open {
             self.leave_tools();
+            self.show_positive();
             self.view.tool = Tool::Print;
             (self.tab, self.hide_panel) = (Tab::Settings, false);
             self.follow_target();

@@ -234,7 +234,8 @@ fn more_keys_of_the_roll_screen() {
     h.get_by_label("Frames").click();
     h.run_steps(3);
     h.get_by_label(mirror);
-    h.get_by_label("Light table").click();
+    // The help's part, not the bar's switch under it.
+    h.get_all_by_label("Light table").last().unwrap().click();
     h.run_steps(3);
     assert!(h.query_by_label("the frame large").is_none());
     // What is typed finds them all, folded or not.

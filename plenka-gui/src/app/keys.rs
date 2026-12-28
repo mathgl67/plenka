@@ -238,6 +238,9 @@ impl App {
     /// first field typed in, the others with the keyboard left to the roll.
     pub(super) fn show_tab(&mut self, ctx: &egui::Context, tab: Tab) {
         (self.screen, self.tab, self.hide_panel, self.focus_info) = (Screen::Roll, tab, false, tab == Tab::Information);
+        if tab != Tab::Settings {
+            self.put_tools_down();
+        }
         if tab != Tab::Information {
             surrender_focus(ctx);
         }

@@ -10,6 +10,7 @@
 use crate::look;
 use crate::widgets::{segmented, Segment};
 use crate::icons::{self, Icon};
+use super::views::THUMBS;
 use super::{App, Target};
 use crate::i18n::tr;
 use crate::keymap::{hint, Act};
@@ -21,6 +22,16 @@ use std::collections::BTreeSet;
 /// A frame's own settings that a change never gives to the others selected:
 /// where its picture is, its masks, its retouching.
 pub(super) const ALONE: &[&str] = &["picture", "angle", "perspective", "stretch", PERSPECTIVE_LINES, "zone", "retouch"];
+
+/// The light table's bar has the frames' size from this width on, points: a
+/// second row otherwise.
+const SIZE_FROM: f32 = 800.0;
+
+/// The height of a row of the bar, and of the frame view's: a segmented
+/// choice's.
+pub(super) fn bar_height(ui: &egui::Ui) -> f32 {
+    ui.text_style_height(&egui::TextStyle::Button) + 2.0 * ui.spacing().button_padding.y + 4.0
+}
 
 /// What a click on a frame does to the selection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -194,6 +205,13 @@ impl App {
         }
     }
 
+    /// Frame `i`, one of those selected, the active one; they stay selected.
+    pub(super) fn make_active(&mut self, i: usize) {
+        let these = self.selection().into_iter().collect();
+        self.show_active(i);
+        self.select_these(these);
+    }
+
     /// Frame `i` clicked.
     pub(super) fn click(&mut self, i: usize, click: Click) {
         match click {
@@ -309,76 +327,104 @@ impl App {
     /// them, and, once some are, what is done to them.
     pub(super) fn selection_bar(&mut self, ui: &mut egui::Ui) {
         let all = self.selection();
-        let some = !all.is_empty();
-        let icon = |ui: &mut egui::Ui, on: bool, icon: Icon, name: &str, hover: &str| ui.add_enabled(on, |ui: &mut egui::Ui| icons::button(ui, icon, name, hover));
-        ui.horizontal_wrapped(|ui| {
-            // As high without the choice of the frames shown as with it.
-            ui.set_min_height(ui.text_style_height(&egui::TextStyle::Button) + 2.0 * ui.spacing().button_padding.y + 4.0);
-            ui.label(match (some, self.frames.len()) {
-                (true, n) => tr!("{} of {} selected", all.len(), n),
-                (false, 1) => tr!("1 frame").to_string(),
-                (false, n) => tr!("{} frames", n),
-            });
-            if ui.add_enabled(all.len() < self.frames_shown().len(), egui::Button::new(tr!("Select all"))).on_hover_text(hint(tr!("Every frame; Ctrl+click adds a frame, Shift+click all those up to it"), Act::SelectAll)).clicked() {
-                self.select_all();
-            }
-            ui.menu_button(tr!("Select by…"), |ui| {
-                if ui.button(tr!("Invert the selection")).clicked() {
-                    self.invert_selection();
-                }
-                ui.separator();
-                for (marked, text) in [(Marked::Own, tr!("Frames with their own settings")), (Marked::Dusty, tr!("Dusty frames")), (Marked::Soft, tr!("Soft frames")), (Marked::Rejected, tr!("Rejected frames"))] {
-                    if ui.button(text).clicked() {
-                        self.select_marked(marked);
-                    }
-                }
-            });
-            // Nothing to choose while none is rejected.
-            if self.showing != Showing::All || (0..self.frames.len()).any(|i| self.rejected(i)) {
-                let which = [Segment::new(Showing::All, tr!("All")).hover(tr!("Every frame, the rejected ones dimmed")), Segment::new(Showing::Kept, tr!("Kept")).hover(tr!("The rejected frames hidden: one rejected gives way to the next")), Segment::new(Showing::Rejected, tr!("Rejected")).hover(tr!("The rejected frames alone, to take some back"))];
-                segmented(ui, &mut self.showing, &which, false);
-            }
-            let busy = self.files_busy();
-            let about = if busy { tr!("Not while frames are measured, exported or scanned") } else { tr!("Number the frames as the negative does: the last one first, from a number, by hand") };
-            if ui.add_enabled(!busy && !self.frames.is_empty(), egui::Button::new(tr!("Renumber…"))).on_hover_text(about).on_disabled_hover_text(about).clicked() {
-                self.ask_renumber();
-            }
-            if !some {
-                return;
-            }
-            ui.separator();
-            if icon(ui, true, Icon::TurnLeft, tr!("Turn left"), &hint(tr!("Turn left"), Act::TurnLeft)).clicked() {
-                self.turn_frames(&all, -1);
-            }
-            if icon(ui, true, Icon::TurnRight, tr!("Turn right"), &hint(tr!("Turn right"), Act::TurnRight)).clicked() {
-                self.turn_frames(&all, 1);
-            }
-            if icon(ui, true, Icon::Mirror, tr!("Mirror"), &hint(tr!("Mirror"), Act::Mirror)).clicked() {
-                self.mirror_frames(&all);
-            }
-            let own = all.iter().any(|&i| self.settings.frames.contains_key(&self.frames[i].number));
-            if ui.add_enabled(own, egui::Button::new(tr!("Reset settings"))).on_hover_text(hint(tr!("The selected frames back to the roll's settings, their pictures, masks and retouching kept"), Act::ResetFrames)).clicked() {
-                self.reset_frames(&all);
-            }
-            ui.separator();
-            // The frames are seen in theirs, then.
-            if self.tab == super::Tab::Export {
-                let i = self.selected.unwrap_or(all[0]);
-                if let Some((mark, v)) = self.mark_menus(ui, i) {
-                    self.give_frames(mark, &all, v.as_deref());
-                }
-            }
-            let back = self.not_rejected(all.iter().copied()).is_empty();
-            let (name, about) = if back { (tr!("No longer rejected"), tr!("The selected frames exported again")) } else { (tr!("Reject"), tr!("The selected frames left out of the export; their scans stay")) };
-            if icon(ui, true, Icon::Reject, name, &hint(about, Act::Reject)).clicked() {
-                self.reject_frames(&all);
-            }
-            let delete = if busy { tr!("Not while frames are measured, exported or scanned").to_string() } else { hint(tr!("The selected frames' scans to the trash, after asking"), Act::DeleteFrames) };
-            if icon(ui, !busy, Icon::Trash, tr!("Delete…"), &delete).clicked() {
-                self.delete = all.clone();
-            }
+        // The size at the right end, the rest wrapped in what it leaves.
+        let row = egui::vec2(ui.available_width(), bar_height(ui));
+        ui.allocate_ui_with_layout(row, egui::Layout::right_to_left(egui::Align::Min), |ui| {
+            self.size_slider(ui);
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true), |ui| self.selection_actions(ui, &all));
         });
         ui.add_space(look::TIGHT);
+    }
+
+    /// The frames' size, where there is room for it: the keys and the wheel
+    /// do it too.
+    fn size_slider(&mut self, ui: &mut egui::Ui) {
+        if ui.available_width() < SIZE_FROM {
+            return;
+        }
+        // As the buttons, in the middle of the first row.
+        let row = egui::vec2(0.0, bar_height(ui));
+        ui.allocate_ui_with_layout(row, egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let size = ui.add(egui::Slider::new(&mut self.thumb, THUMBS.0..=THUMBS.1).show_value(false)).on_hover_text(tr!("The frames' size on the light table (+ -, Ctrl+wheel)"));
+            let label = ui.label(tr!("Size"));
+            size.labelled_by(label.id);
+        });
+    }
+
+    /// What selects frames, and what is done to `all`, those selected: greyed
+    /// while none is, so that nothing moves, nor the frames under the bar,
+    /// between the two clicks of a double-click.
+    fn selection_actions(&mut self, ui: &mut egui::Ui, all: &[usize]) {
+        let some = !all.is_empty();
+        let icon = |ui: &mut egui::Ui, on: bool, icon: Icon, name: &str, hover: &str| ui.add_enabled(on, |ui: &mut egui::Ui| icons::button(ui, icon, name, hover));
+        self.place_switch(ui);
+        ui.separator();
+        // As high without the choice of the frames shown as with it.
+        ui.set_min_height(bar_height(ui));
+        let n = self.frames.len();
+        let count = match (some, n) {
+            (true, n) => tr!("{} of {} selected", all.len(), n),
+            (false, 1) => tr!("1 frame").to_string(),
+            (false, n) => tr!("{} frames", n),
+        };
+        // As wide as it gets: digits are of one width.
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        let widest = ui.painter().layout_no_wrap(tr!("{} of {} selected", n, n), font, ui.visuals().text_color()).size().x.ceil();
+        ui.allocate_ui_with_layout(egui::vec2(widest, bar_height(ui)), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.set_min_width(widest);
+            ui.label(count);
+        });
+        if ui.add_enabled(all.len() < self.frames_shown().len(), egui::Button::new(tr!("Select all"))).on_hover_text(hint(tr!("Every frame; Ctrl+click adds a frame, Shift+click all those up to it"), Act::SelectAll)).clicked() {
+            self.select_all();
+        }
+        ui.menu_button(tr!("Select by…"), |ui| {
+            if ui.button(tr!("Invert the selection")).clicked() {
+                self.invert_selection();
+            }
+            ui.separator();
+            for (marked, text) in [(Marked::Own, tr!("Frames with their own settings")), (Marked::Dusty, tr!("Dusty frames")), (Marked::Soft, tr!("Soft frames")), (Marked::Rejected, tr!("Rejected frames"))] {
+                if ui.button(text).clicked() {
+                    self.select_marked(marked);
+                }
+            }
+        });
+        // Nothing to choose while none is rejected.
+        if self.showing != Showing::All || (0..self.frames.len()).any(|i| self.rejected(i)) {
+            let which = [Segment::new(Showing::All, tr!("All")).hover(tr!("Every frame, the rejected ones dimmed")), Segment::new(Showing::Kept, tr!("Kept")).hover(tr!("The rejected frames hidden: one rejected gives way to the next")), Segment::new(Showing::Rejected, tr!("Rejected")).hover(tr!("The rejected frames alone, to take some back"))];
+            segmented(ui, &mut self.showing, &which, false);
+        }
+        let busy = self.files_busy();
+        ui.separator();
+        if icon(ui, some, Icon::TurnLeft, tr!("Turn left"), &hint(tr!("Turn left"), Act::TurnLeft)).clicked() {
+            self.turn_frames(all, -1);
+        }
+        if icon(ui, some, Icon::TurnRight, tr!("Turn right"), &hint(tr!("Turn right"), Act::TurnRight)).clicked() {
+            self.turn_frames(all, 1);
+        }
+        if icon(ui, some, Icon::Mirror, tr!("Mirror"), &hint(tr!("Mirror"), Act::Mirror)).clicked() {
+            self.mirror_frames(all);
+        }
+        let own = all.iter().any(|&i| self.settings.frames.contains_key(&self.frames[i].number));
+        if icon(ui, own, Icon::Reset, tr!("Reset settings"), &hint(tr!("The selected frames back to the roll's settings, their pictures, masks and retouching kept"), Act::ResetFrames)).clicked() {
+            self.reset_frames(all);
+        }
+        ui.separator();
+        // The frames are seen in theirs, then.
+        if self.tab == super::Tab::Export {
+            let i = self.selected.or(all.first().copied()).unwrap_or(0);
+            if let Some((mark, v)) = self.mark_menus(ui, i, some) {
+                self.give_frames(mark, all, v.as_deref());
+            }
+        }
+        let back = some && self.not_rejected(all.iter().copied()).is_empty();
+        let (name, about) = if back { (tr!("No longer rejected"), tr!("The selected frames exported again")) } else { (tr!("Reject"), tr!("The selected frames left out of the export; their scans stay")) };
+        if icon(ui, some, Icon::Reject, name, &hint(about, Act::Reject)).clicked() {
+            self.reject_frames(all);
+        }
+        let delete = if busy { tr!("Not while frames are measured, exported or scanned").to_string() } else { hint(tr!("The selected frames' scans to the trash, after asking"), Act::DeleteFrames) };
+        if icon(ui, some && !busy, Icon::Trash, tr!("Delete…"), &delete).clicked() {
+            self.delete = all.to_vec();
+        }
     }
 }
 

@@ -191,23 +191,15 @@ struct Control {
     more: bool,
     when: When,
     kind: Kind,
-    /// What it does, under it: its name does not say it to everyone.
-    help: Option<&'static str>,
-}
-
-impl Control {
-    const fn helped(self, help: &'static str) -> Control {
-        Control { help: Some(help), ..self }
-    }
 }
 
 const fn control(key: &'static str, label: &'static str, group: Group, when: When, kind: Kind, hint: &'static str) -> Control {
-    Control { key, label, hint, group, more: false, when, kind, help: None }
+    Control { key, label, hint, group, more: false, when, kind }
 }
 
 /// A [`control`] under its group's **More**.
 const fn more(key: &'static str, label: &'static str, group: Group, when: When, kind: Kind, hint: &'static str) -> Control {
-    Control { key, label, hint, group, more: true, when, kind, help: None }
+    Control { key, label, hint, group, more: true, when, kind }
 }
 
 use Group as G;
@@ -248,8 +240,8 @@ const CONTROLS: &[Control] = &[
     control("clarity", "Clarity", G::Tone, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.clarity), "Local contrast: mid-scale texture brought out, no halos, grain left alone"),
     control("vignette", "Vignette", G::Tone, W::Always, K::Number(-3.0..=3.0, 0.1, |a| a.vignette), "The picture's corners darker (negative) or lighter, in stops, as burnt in under the enlarger; it follows the crop; 0: off (not on DNG)"),
     control("vignette-size", "Vignette size", G::Tone, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.vignette_size), "How much of the picture the vignette leaves alone, from the center to the corners; smaller: a wider, softer fall-off"),
-    control("shoulder", "Shoulder", G::Tone, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.shoulder), "Highlights above this knee roll off to white instead of clipping; 1: off").helped("Lower: highlights fade gently to white"),
-    control("preserve-hue", "Keep hue", G::Tone, W::Color, K::Number(0.0..=1.0, 0.02, |a| a.preserve_hue), "How much the shoulder keeps the hue of bright colors (an orange sunset stays orange); 0: channel by channel").helped("Higher: an orange sunset stays orange"),
+    control("shoulder", "Shoulder", G::Tone, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.shoulder), "Highlights above this knee fade to white instead of clipping: the lower, the more gently; 1: off"),
+    control("preserve-hue", "Keep hue", G::Tone, W::Color, K::Number(0.0..=1.0, 0.02, |a| a.preserve_hue), "How much the shoulder keeps the hue of bright colors (an orange sunset stays orange); 0: channel by channel"),
     control("balance-shadows", "Shadows", G::Color, W::Color, K::Rgb(-1.0..=1.0, |a| a.balance_shadows), "The balance of the shadows alone, in stops: for a cast they have and the rest has not (green shadows). Middle gray stays"),
     control("balance-highlights", "Highlights", G::Color, W::Color, K::Rgb(-1.0..=1.0, |a| a.balance_highlights), "The balance of the highlights alone, in stops: for a cast they have and the rest has not (pink clouds). Middle gray stays"),
     control("vibrance", "Vibrance", G::Color, W::Color, K::Number(-1.0..=1.0, 0.02, |a| a.vibrance), "Saturation of the muted colors only: skin and foliage gain, vivid colors stay"),
@@ -273,7 +265,7 @@ const CONTROLS: &[Control] = &[
     more("neutral-mids", "Neutral mids", G::Color, W::ColorNegative, K::Number(0.0..=1.0, 0.02, |a| a.neutral_mids), "How much the near-gray midtones are made neutral (removes a cast); 0: off"),
     more("black-clip", "Black clip %", G::Tone, W::Negative, K::Number(0.0..=2.0, 0.05, |a| a.black_clip as f32), "Percent of pixels clipped to black"),
     more("white-clip", "White clip %", G::Tone, W::Negative, K::Number(0.0..=2.0, 0.05, |a| a.white_clip as f32), "Percent of pixels clipped to white"),
-    more("adapt", "Adapt frames", G::Film, W::Always, K::Number(0.0..=1.0, 0.05, |a| a.adapt), "How far each frame departs from the roll's analysis towards its own (not with Each frame alone)").helped("0: all as the roll; 1: each by its own analysis"),
+    more("adapt", "Adapt frames", G::Film, W::Always, K::Number(0.0..=1.0, 0.05, |a| a.adapt), "How far each frame goes from the roll's analysis (0) to its own (1); not with Each frame alone"),
     more("per-frame", "Each frame alone", G::Film, W::Always, K::Switch(|a| a.per_frame), "Analyse each frame alone (its own film base, black and white points, contrast, exposure, crop and orientation) instead of the roll as a whole: for frames of different films or test strips"),
     more("sharpen-radius", "Sharpen µm", G::Sharpness, W::Always, K::Number(2.0..=40.0, 1.0, |a| a.sharpen_radius), "Sharpening radius on the film, µm (the V850 resolves about 10)"),
     more("sharpen-threshold", "Sharpen threshold", G::Sharpness, W::Always, K::Number(0.0..=0.1, 0.002, |a| a.sharpen_threshold), "Fainter detail is not sharpened (spares grain and noise)"),
@@ -376,7 +368,7 @@ fn own_text(key: &str, value: &toml::Value) -> String {
 /// The texts of the panel's tables, to translate.
 #[cfg(test)]
 pub(super) fn texts() -> Vec<&'static str> {
-    let mut v: Vec<&'static str> = CONTROLS.iter().flat_map(|c| [Some(c.label), Some(c.hint), c.help]).flatten().collect();
+    let mut v: Vec<&'static str> = CONTROLS.iter().flat_map(|c| [c.label, c.hint]).collect();
     v.extend(CONTROLS.iter().filter_map(|c| match c.kind {
         Kind::Text(_, hint) => Some(hint),
         _ => None,
@@ -963,12 +955,6 @@ impl App {
                 app.widget(ui, c, args, n, !is_set, id)
             });
             self.pointed(ui, c.key, row);
-            if let Some(help) = c.help {
-                ui.horizontal(|ui| {
-                    ui.add_space(MARK_W + ui.spacing().item_spacing.x);
-                    ui.add(egui::Label::new(egui::RichText::new(t(help)).small().weak()).wrap());
-                });
-            }
             if matches!(c.kind, Kind::Curve) {
                 v = self.curve_graph(ui, args, n, label.id).or(v);
             }
@@ -1185,13 +1171,28 @@ impl App {
         }
     }
 
-    /// The line under the target's switch: only the settings changed, or all;
-    /// `reset`, a button at its end (its text, its hover text; none for the
-    /// roll) that can be used or not. True when it is clicked.
+    /// The line over the settings: the presets, only the settings changed or
+    /// all, and `reset`, a button at its end (its text, its hover text; none for
+    /// the roll) that can be used or not. True when it is clicked. The presets
+    /// have a line of their own where all would not fit, whatever is edited: the
+    /// sliders stay where they are.
     fn filter_line(&mut self, ui: &mut egui::Ui, reset: Option<(String, &str, bool)>) -> bool {
+        // As high with the button as without.
+        let height = ui.text_style_height(&egui::TextStyle::Button) + 2.0 * ui.spacing().button_padding.y + 2.0;
+        let font = egui::TextStyle::Button.resolve(ui.style());
+        let long = |text: &str| ui.painter().layout_no_wrap(text.to_string(), font.clone(), egui::Color32::WHITE).size().x;
+        let texts = long(tr!("Presets")) + long(tr!("Changed only")) + long(tr!("Reset frame")).max(long(&tr!("Reset {} frames", self.frames.len().max(2))));
+        // The two buttons' sides, the box to tick, what is between them.
+        let sides = 4.0 * ui.spacing().button_padding.x + ui.spacing().icon_width + ui.spacing().icon_spacing + 3.0 * ui.spacing().item_spacing.x + SCROLL_GAP;
+        let together = texts + sides <= ui.available_width();
+        if !together {
+            self.presets_menu(ui);
+        }
         ui.horizontal(|ui| {
-            // As high with the button as without.
-            ui.set_min_height(ui.text_style_height(&egui::TextStyle::Button) + 2.0 * ui.spacing().button_padding.y + 2.0);
+            ui.set_min_height(height);
+            if together {
+                self.presets_menu(ui);
+            }
             widgets::checkbox(ui, &mut self.panel.changed_only, tr!("Changed only")).on_hover_text(tr!("Only the settings changed here, unfolded"));
             let Some((text, hover, can)) = reset else { return false };
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1276,10 +1277,6 @@ impl App {
         if widgets::segmented(ui, &mut target, &segments, true) {
             self.choose_target(target);
         }
-        // Several frames: whose values the panel shows.
-        if let (Target::Frame, Some(n), true) = (self.panel.target, frame, all.len() > 1) {
-            ui.add(egui::Label::new(egui::RichText::new(tr!("Frames {}: each takes what you change; the values shown are frame {}'s", self.numbers_of(&all), n)).weak()).wrap());
-        }
     }
 
     /// What sets frame `i` apart from the roll: the keys of its own
@@ -1309,13 +1306,22 @@ impl App {
         }
         let apart: Vec<usize> = (0..self.frames.len()).filter(|&i| !self.set_apart(i).is_empty()).collect();
         if !apart.is_empty() {
-            parts.push(tr!("own settings: frames {}", self.numbers_of(&apart)));
+            let who = self.numbers_of(&apart);
+            parts.push(if apart.len() == 1 { tr!("own settings: frame {}", who) } else { tr!("own settings: frames {}", who) });
         }
         one_line(ui, |ui| {
             let r = ui.add(egui::Label::new(egui::RichText::new(parts.join("  ·  ")).weak()).truncate());
             if !apart.is_empty() {
                 r.on_hover_text(tr!("The settings these frames have of their own: what you change here leaves them as they are"));
             }
+        });
+    }
+
+    /// Several frames edited, in one line: whose values the panel shows.
+    fn several_line(&self, ui: &mut egui::Ui, active: u32, all: &[usize]) {
+        let long = tr!("Frames {}: each takes what you change; the values shown are frame {}'s", self.numbers_of(all), active);
+        one_line(ui, |ui| {
+            ui.add(egui::Label::new(egui::RichText::new(tr!("each takes the change; frame {}'s values", active)).weak()).truncate()).on_hover_text(long);
         });
     }
 
@@ -1380,7 +1386,6 @@ impl App {
             return;
         }
         self.roll_line(ui, roll.per_frame);
-        self.presets_menu(ui);
         self.filter_line(ui, None);
         let set: Keys = self.settings.roll.keys().cloned().collect();
         let (mut changed, back) = self.groups(ui, &roll, None, auto_exposure, &set, |_, _, _| {});
@@ -1428,10 +1433,13 @@ impl App {
         if let Some(e) = &self.frames[i].error {
             notice::error(ui, e.clone());
         }
-        self.frame_line(ui, i, &roll);
-        self.presets_menu(ui);
         // The frames edited with it.
         let all = self.edited(i);
+        if all.len() > 1 {
+            self.several_line(ui, n, &all);
+        } else {
+            self.frame_line(ui, i, &roll);
+        }
         let numbers: Vec<u32> = all.iter().map(|&j| self.frames[j].number).collect();
         let (text, hover) = if all.len() > 1 {
             (tr!("Reset {} frames", all.len()), tr!("The roll's settings for the selected frames (their pictures, masks and retouching kept)"))

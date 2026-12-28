@@ -21,19 +21,20 @@ La fenêtre a deux écrans, choisis en haut à gauche :
 | | |
 |---|---|
 | **Rouleau**, **Numériser** | les deux écrans |
-| le menu du rouleau | au nom du dossier du rouleau (**Ouvrir un rouleau…** avant qu'il y en ait un) : tapez le dossier et **Ouvrir** (**Nouveau rouleau** quand il n'existe pas encore), **Nouveau rouleau…** (un nom, et le dossier où le mettre), ou **Ouvrir un dossier de scans…** ; un dossier déposé sur la fenêtre s'ouvre aussi ; dessous, les rouleaux déjà ouverts, et **Recalculer** : mesurer à nouveau chaque vue à partir des scans sur le disque, nouveaux compris, et refaire le rendu du rouleau, et **Protéger les scans…** : [les garder des dégâts du disque](protecting.md). Les scans vont dans le rouleau ouvert |
+| le menu du rouleau | au nom du dossier du rouleau (**Ouvrir un rouleau…** avant qu'il y en ait un) : tapez le dossier et **Ouvrir** (**Nouveau rouleau** quand il n'existe pas encore), **Nouveau rouleau…** (un nom, et le dossier où le mettre), ou **Ouvrir un dossier de scans…** ; un dossier déposé sur la fenêtre s'ouvre aussi ; dessous, les rouleaux déjà ouverts, et **Recalculer** : mesurer à nouveau chaque vue à partir des scans sur le disque, nouveaux compris, et refaire le rendu du rouleau, **Renuméroter…** : [les numéros du négatif](light-table.md#renuméroter-les-vues), et **Protéger les scans…** : [les garder des dégâts du disque](protecting.md). Les scans vont dans le rouleau ouvert |
 | **Historique** | les versions des réglages gardées dans le rouleau (voir [Historique](history.md#les-versions-précédentes)) |
 | les deux flèches | [annuler et rétablir](history.md#annuler) |
 | **?** | l'aide du clavier et de la souris (aussi <kbd>F1</kbd>), ce guide, le rapport, le [rapport pour le support](testing.md#5-enregistrer-le-rapport), la fenêtre Performances, la version |
 | **enregistré** | les réglages du rouleau sont sur le disque ; à côté, ce qui est mesuré ou rendu |
-| **Taille** | la taille des vues sur la table lumineuse (ou <kbd>Ctrl</kbd>+molette) |
 | les trois carrés | le fond des images : gris moyen, noir, blanc (<kbd>F9</kbd>) |
 | la roue dentée | les [préférences](#préférences) : thème, langue, taille de l'interface, carte graphique, statistiques |
 | **Exporter…** | au bout à droite : l'onglet **Export**, qui écrit les positifs (voir [Exporter](export.md)) |
 
 **Historique**, les flèches et **Exporter…** sont ceux de
-l'écran Rouleau, et **Taille** celle de la table lumineuse : la barre ne
-les montre que là.
+l'écran Rouleau : la barre ne les montre que là.
+
+Dessous, une seconde barre commence par **Table lumineuse** et **Vue en
+grand** : où vous êtes dans le rouleau, et le passage de l'une à l'autre.
 
 Sans rouleau ouvert, la fenêtre montre ceux déjà ouverts, chacun avec sa
 première vue : cliquez-en un pour l'ouvrir.

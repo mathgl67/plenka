@@ -629,12 +629,6 @@ impl App {
                         views::backdrop_choice(ui, &mut self.backdrop);
                     });
                 }
-                // The frames' size: the light table's only.
-                if roll && !self.view.open && self.dir.is_some() && room > 280.0 {
-                    let size = ui.add(egui::Slider::new(&mut self.thumb, views::THUMBS.0..=views::THUMBS.1).show_value(false)).on_hover_text(tr!("The frames' size on the light table (+ -, Ctrl+wheel)"));
-                    let label = ui.label(tr!("Size"));
-                    size.labelled_by(label.id);
-                }
                 // What comes and goes, on the right: the buttons and menus
                 // on the left stay where they are (an open menu with them).
                 ui.separator();
@@ -704,6 +698,9 @@ impl App {
                 let recompute = ui.add_enabled(idle, egui::Button::new(tr!("Recompute"))).on_hover_text(tr!("Measure every frame again from the scans on disk (new ones included) and render the roll again"));
                 if recompute.clicked() {
                     self.recompute(ui.ctx());
+                    ui.close();
+                }
+                if self.renumber_item(ui) {
                     ui.close();
                 }
                 if self.protection_item(ui) {
@@ -1097,7 +1094,9 @@ impl eframe::App for App {
                     widgets::Segment::new(Tab::Information, tr!("Information")).hover(&of[1]),
                     widgets::Segment::new(Tab::Export, tr!("Export")).hover(&of[2]),
                 ];
-                widgets::segmented(ui, &mut self.tab, &tabs, true);
+                if widgets::segmented(ui, &mut self.tab, &tabs, true) && self.tab != Tab::Settings {
+                    self.put_tools_down();
+                }
                 ui.add_space(look::GAP);
                 let cropping = self.cropping() && self.resolved.is_ok();
                 if self.tab == Tab::Settings && self.resolved.is_ok() && !self.on_frame_alone() {

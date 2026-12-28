@@ -335,11 +335,16 @@ impl App {
     }
 
     /// Menus of the signatures and of the borders for the selected frames,
-    /// frame `i`'s own ticked: the one chosen, none: the roll's.
-    pub(super) fn mark_menus(&self, ui: &mut egui::Ui, i: usize) -> Option<(Mark, Option<String>)> {
+    /// frame `i`'s own ticked (greyed unless `on`): the one chosen, none: the
+    /// roll's.
+    pub(super) fn mark_menus(&self, ui: &mut egui::Ui, i: usize, on: bool) -> Option<(Mark, Option<String>)> {
         let own = self.frames.get(i).and_then(|f| self.settings.frames.get(&f.number));
         let mut to = None;
         for mark in Mark::ALL {
+            if !on {
+                ui.add_enabled(false, egui::Button::new(mark.name()));
+                continue;
+            }
             let now = own.and_then(|t| t.get(mark.key())).map(value_text);
             let none = plenka_roll::signatures::NONE.to_string();
             ui.menu_button(mark.name(), |ui| {

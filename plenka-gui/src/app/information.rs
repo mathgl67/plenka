@@ -153,11 +153,20 @@ impl App {
     /// also for the frames `others`, a field that differs among them shown
     /// empty. Only those of `part`, if given.
     fn info_fields(&mut self, ui: &mut egui::Ui, frame: Option<u32>, others: &[u32], part: Option<Part>) {
+        // One column of names for every part. No `Grid`: it keeps the widths it
+        // had, and would widen for good a panel made narrower.
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        let long = |name: &str| ui.painter().layout_no_wrap(name.to_string(), font.clone(), egui::Color32::WHITE).size().x;
+        let names = RollFile::fields(None).chain(RollFile::fields(Some(1))).map(|f| long(t(f.title()))).fold(84.0, f32::max).ceil();
         // Within the panel, however narrow.
-        let width = (ui.available_width() - 84.0 - look::WIDE - 2.0 * look::GAP).clamp(100.0, 190.0);
-        egui::Grid::new(("info", frame, part.map(Part::name))).num_columns(2).min_col_width(84.0).show(ui, |ui| {
-            for field in RollFile::fields(frame).filter(|f| part.is_none_or(|p| Part::of(f.key) == p)) {
-                let label = ui.label(t(field.title()));
+        let width = (ui.available_width() - names - look::WIDE - 2.0 * look::GAP).max(100.0);
+        for field in RollFile::fields(frame).filter(|f| part.is_none_or(|p| Part::of(f.key) == p)) {
+            ui.horizontal(|ui| {
+                let row = egui::vec2(names, ui.spacing().interact_size.y);
+                let label = ui.allocate_ui_with_layout(row, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.set_min_width(names);
+                    ui.label(t(field.title()))
+                }).inner;
                 let own = self.info.file.text(frame, field.key);
                 let differ = others.iter().any(|&m| self.info.file.text(Some(m), field.key) != own);
                 let mut text = match &self.info.typing {
@@ -248,9 +257,8 @@ impl App {
                 } else if r.lost_focus() && self.info.typing.as_ref().is_some_and(|(f, k, _)| *f == frame && *k == field.key) {
                     self.info.typing = None;
                 }
-                ui.end_row();
-            }
-        });
+            });
+        }
     }
 }
 

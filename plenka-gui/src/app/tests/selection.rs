@@ -242,7 +242,7 @@ fn several_frames_edited_and_deleted() {
     let shown = |h: &Harness<'_, App>| h.state().frames.iter().map(|f| f.shown).collect::<Vec<_>>();
     let before = shown(&h);
     h.run_steps(2);
-    h.get_by_label_contains("Frames 2, 4: each takes what you change");
+    h.get_by_label("each takes the change; frame 2's values");
     h.key_press(Key::PageUp);
     h.run_steps(2);
     settle(&mut h);
@@ -316,7 +316,7 @@ fn the_selection_s_bar_and_menu() {
     };
     let toast = |h: &Harness<'_, App>| h.state().toast.as_ref().map(|t| t.0.clone()).unwrap_or_default();
     // Nothing selected: nothing to act on.
-    assert!(h.query(By::new().role(Role::Button).label("Turn left")).is_none());
+    assert!(h.get(By::new().role(Role::Button).label("Turn left")).accesskit_node().is_disabled());
     h.get_by_label("4 frames");
     h.state_mut().select(1);
     h.key_press_modifiers(Modifiers::SHIFT, Key::Home);
@@ -603,4 +603,54 @@ fn the_settings_go_to_the_frames_selected() {
     h.run_steps(3);
     assert_eq!(target(&h), Target::Frame);
     settle(&mut h);
+}
+
+/// The frames stay where they are when one is selected, in the smallest window
+/// as in a wide one: a double-click falls twice on the same.
+#[test]
+fn selecting_a_frame_moves_nothing() {
+    for lang in [crate::i18n::Lang::En, crate::i18n::Lang::Fr] {
+        for width in [960.0, 1150.0, 1400.0] {
+            for tab in [Tab::Settings, Tab::Export] {
+                let mut h = harness_sized(synthetic_roll("still", 3).clone(), false, egui::vec2(width, 800.0));
+                settle(&mut h);
+                crate::i18n::set(lang);
+                h.state_mut().tab = tab;
+                h.run_steps(3);
+                let at = |h: &Harness<'_, App>| h.get_by_label("r-02.tiff").rect();
+                let before = at(&h);
+                // Two rows of the bar at most.
+                assert!(before.top() < 110.0, "{lang:?}, {width}, {tab:?}: {before}");
+                h.state_mut().select(1);
+                h.run_steps(3);
+                assert_eq!(at(&h), before, "{lang:?}, {width}, {tab:?}");
+                h.state_mut().select_all();
+                h.run_steps(3);
+                assert_eq!(at(&h), before, "{lang:?}, {width}, {tab:?}, all");
+                crate::i18n::set(crate::i18n::Lang::En);
+            }
+        }
+    }
+}
+
+/// The frame's menu opens it large, the others selected staying so, and
+/// mirrors it.
+#[test]
+fn a_frame_opened_and_mirrored_from_its_menu() {
+    let d = synthetic_roll("menu-open", 3);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1000.0));
+    settle(&mut h);
+    let choose = |h: &mut Harness<'_, App>, frame: &str, item: &str| {
+        h.get_by_label(frame).click_secondary();
+        h.run_steps(3);
+        // The menu's, its key with it, not the bar's.
+        h.get_all_by_label_contains(item).last().unwrap().click();
+        h.run_steps(3);
+    };
+    choose(&mut h, "r-02.tiff", "Mirror");
+    assert_eq!(h.state().settings.frames[&2]["mirror"], toml::Value::Boolean(true));
+    h.state_mut().select_all();
+    h.run_steps(2);
+    choose(&mut h, "r-03.tiff", "Frame view");
+    assert_eq!((h.state().view.open, h.state().selected, h.state().selection()), (true, Some(2), vec![0, 1, 2]));
 }

@@ -102,7 +102,19 @@
 
 ### Interface
 
-- **Renumber…** on the light table gives the frames the numbers of the negative,
+- **Light table** and **Frame view** side by side, first in the bar of both:
+  where one is, and the way to the other. The frames' **Size** is in the light
+  table's bar.
+- The light table's bar keeps its height when a frame is selected, and the frames
+  their place: what acts on them is greyed until then. A frame's menu also opens
+  it large and mirrors it.
+- Every tool can be taken from the negative, and goes back to the positive. The
+  Information and Export tabs put it down: a click on the picture no longer
+  paints a mask that the panel does not show.
+- The settings' sliders stay at the same height for the roll, a frame or
+  several; the presets share the line under it where there is room. The
+  Information tab's fields are as wide as the panel.
+- **Renumber…**, in the roll's menu, gives the frames the numbers of the negative,
   for a film scanned from its last frame or emulsion side up: the last one
   first, strip by strip, from a number, or by hand, for the roll or the frames
   selected, shown in the new order before it is done. The scans are renamed, and

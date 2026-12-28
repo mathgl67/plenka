@@ -554,3 +554,112 @@ fn the_defects_found_are_shown() {
     h.run_steps(2);
     assert!(!h.state().view.defects.on && h.state().view.defects.shown.is_none());
 }
+
+/// The light table and the frame view from one another, by the switch at the
+/// same place in both bars: the frame selected, else the last seen, else the
+/// first.
+#[test]
+fn from_the_light_table_to_the_frame_view_and_back() {
+    let d = synthetic_roll("places", 3);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let go = |h: &mut Harness<'_, App>, to: &str| {
+        let rect = h.get_by_label(to).rect();
+        h.get_by_label(to).click();
+        h.run_steps(2);
+        assert_eq!(h.get_by_label(to).rect(), rect, "it does not move");
+        (h.state().view.open, h.state().selected)
+    };
+    assert_eq!(go(&mut h, "Frame view"), (true, Some(0)));
+    assert_eq!(go(&mut h, "Light table"), (false, Some(0)));
+    h.state_mut().select(2);
+    h.run_steps(2);
+    assert_eq!(go(&mut h, "Frame view"), (true, Some(2)));
+    // Where one is already: nothing.
+    assert_eq!(go(&mut h, "Frame view"), (true, Some(2)));
+    go(&mut h, "Light table");
+    h.state_mut().select_none();
+    h.run_steps(2);
+    assert_eq!(go(&mut h, "Frame view"), (true, Some(2)));
+    // Several selected stay so.
+    go(&mut h, "Light table");
+    h.state_mut().select_all();
+    h.run_steps(2);
+    assert_eq!(go(&mut h, "Frame view"), (true, Some(2)));
+    assert_eq!(h.state().selection(), [0, 1, 2]);
+}
+
+/// From the Negative view, every tool goes back to the positive, by its button
+/// or its key; what was behind comes back.
+#[test]
+fn the_tools_from_the_negative_view() {
+    let d = synthetic_roll("tools-negative", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.state_mut().open_view();
+    h.run_steps(2);
+    let tools = [("Crop", egui::Key::C, Tool::Crop), ("Masks", egui::Key::M, Tool::Masks), ("Retouch", egui::Key::S, Tool::Retouch), ("Print", egui::Key::T, Tool::Print), ("Variants", egui::Key::G, Tool::Ring), ("Compare", egui::Key::A, Tool::Compare)];
+    for (name, key, tool) in tools {
+        for by_key in [false, true] {
+            h.state_mut().view.tool = Tool::None;
+            h.state_mut().view.look.scan = true;
+            h.run_steps(2);
+            if by_key {
+                h.key_press(key);
+            } else {
+                h.get(By::new().role(Role::Button).label(name)).click();
+            }
+            h.run_steps(3);
+            assert_eq!((h.state().view.tool, h.state().view.look.scan), (tool, false), "{name}, {by_key}");
+        }
+    }
+    // The ring in hand, the negative looked at: the ring again, not left.
+    h.state_mut().view.tool = Tool::Ring;
+    h.state_mut().view.look.scan = true;
+    h.run_steps(2);
+    h.key_press(egui::Key::G);
+    h.run_steps(2);
+    assert_eq!((h.state().view.tool, h.state().view.look.scan), (Tool::Ring, false));
+}
+
+/// Another tab of the panel puts the tool down, its work kept: a click on the
+/// picture would go on painting, the panel saying nothing of it.
+#[test]
+fn another_tab_puts_the_tool_down() {
+    let d = synthetic_roll("tab-tool", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.state_mut().open_view();
+    h.run_steps(2);
+    let circle = "circle,0.5,0.5,0.2,0.2,exposure=1";
+    h.state_mut().set(Some(1), "zone", Some(toml::Value::Array(vec![circle.into()])));
+    for key in [egui::Key::C, egui::Key::M, egui::Key::S, egui::Key::T] {
+        for tab in ["Information", "Export"] {
+            h.key_press(key);
+            h.run_steps(2);
+            assert!(h.state().on_frame_alone(), "{key:?}");
+            // Its own tab keeps it.
+            h.get(By::new().role(Role::Button).label("Settings")).click();
+            h.run_steps(2);
+            assert!(h.state().on_frame_alone(), "{key:?}");
+            h.get(By::new().role(Role::Button).label(tab)).click();
+            h.run_steps(2);
+            assert_eq!((h.state().view.tool, h.state().view.open), (Tool::None, true), "{key:?}, {tab}");
+            h.get(By::new().role(Role::Button).label("Settings")).click();
+            h.run_steps(2);
+        }
+    }
+    assert!(h.state().settings.frames[&1].contains_key("zone"));
+    // By the tab's keys too; what is seen beside the export stays.
+    h.key_press(egui::Key::M);
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::E);
+    h.run_steps(2);
+    assert_eq!((h.state().view.tool, h.state().tab), (Tool::None, Tab::Export));
+    h.state_mut().view.tool = Tool::Compare;
+    h.get(By::new().role(Role::Button).label("Information")).click();
+    h.run_steps(2);
+    assert_eq!(h.state().view.tool, Tool::Compare);
+}

@@ -186,6 +186,9 @@ fn shots() {
     h.state_mut().changed(Some(1));
     h.run_steps(2);
     settle(&mut h);
+    // Its own exposure in view, after the groups unfolded.
+    h.get_by_role_and_label(Role::Slider, "Exposure").scroll_to_me();
+    h.run_steps(30);
     shot(&mut h, "frame-settings");
     // Further down: the color, the geometry.
     h.get_all(By::new().role(Role::CheckBox).label("Mirror").include_labels()).next().unwrap().scroll_to_me();

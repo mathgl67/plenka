@@ -72,7 +72,8 @@ repository's `CLAUDE.md`.
   (`report_window`), opened from the "?" menu, the banner or a failed
   export's link;
   `selection.rs` (`selected`, the active frame, and `also`, those selected
-  with it: `selection()`; clicks as `Click`, the bar over the light table;
+  with it: `selection()`; clicks as `Click`, the bar over the light table,
+  as high whatever is selected: `selecting_a_frame_moves_nothing`;
   `spread` gives the others what changed in the active frame's own
   settings, but `picture` and `angle`; a new action on a frame takes
   `selection()`; `reject_frames`, X: the frame's `reject`, no render;
@@ -91,7 +92,8 @@ repository's `CLAUDE.md`.
   changes (`On`: one frame on the light table, the roll; in the view, that frame;
   several, them; a tool, its frame), `choose_target` (V) is kept for each, never
   set `panel.target` elsewhere (but the pipette, for its own time); `target_header`, the switch, amber
-  with the panel while a frame is edited; `roll_line`, `frame_line` under it;
+  with the panel while a frame is edited; `roll_line`, `frame_line`, `several_line` under it, one line
+  each (`the_sliders_stay_where_they_are`), then `filter_line`;
   `set_apart`: what makes a frame differ (a turn alone does not), `apart_text`
   in words, the tiles' `Icon::Sliders`; `groups`: folding
   sections with a reset, their `Part`s (`Control::more` under **More…**; `Panel::changed_only`),
@@ -160,7 +162,7 @@ repository's `CLAUDE.md`.
   a repair measures the roll again; scans protected as they are only once asked),
   `start.rs` (no roll open: the recent rolls, their `facts` and covers, the first
   frame's preview written to `.plenka/cover.tiff` when the roll closes),
-  `views.rs` (`FrameView`:
+  `views.rs` (`FrameView`; `place_switch`, first in both bars:
   light table, frame and scan views), `information.rs` (`Info`;
   `Part`: the roll's fields in groups, a new one goes there),
   `tests/`.
@@ -273,6 +275,8 @@ repository's `CLAUDE.md`.
   variants (`ring_easel`: B&W) and the masks (`local_exposure`; kept in EV).
   One tool in hand at a time: `FrameView::tool` (`Tool`: crop, masks, retouch,
   print, ring, compare, pipette; `has`, `App::toggle`); a new one goes there.
+  From the Negative view a tool shows the positive (`show_positive`); a tab but
+  Settings puts it down (`put_tools_down`).
   `App::on_frame_alone`: the crop, the masks, the retouching and the print are the
   frame's whatever the settings edit; their panels start with
   `widgets::tool_band` (whose, **Done**).
@@ -299,7 +303,8 @@ repository's `CLAUDE.md`.
   `known.rs` (`Known`, in `Remembered`): the cameras, lenses, films… of the rolls
   opened, by roll (learnt when one is opened or saved, so that a name corrected
   goes), offered under the field that has the keyboard (`information.rs`, `Offer`).
-  The Information tab edits `roll.toml` through `roll::RollFile`
+  The Information tab (rows, no `egui::Grid`: it keeps its widths and would widen a
+  panel made narrower) edits `roll.toml` through `roll::RollFile`
   (`toml_edit`: comments, order and untouched values kept).
 - **`scan.rs`:** the Scan screen (`controls`: five steps, `step` the one to do
   now, alone in the accent; without a roll, the first alone unfolded): `work::scan_preview` then

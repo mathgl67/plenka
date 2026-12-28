@@ -14,7 +14,7 @@ visibles sont rendues en premier.
   <kbd>Entrée</kbd>) pour la [vue en grand](frame-view.md).
 - [Sélectionnez-en plusieurs](#plusieurs-vues-à-la-fois) pour les tourner,
   les réinitialiser, les régler, les exporter ou les supprimer d'un coup.
-- Un clic droit sur une vue la tourne, copie ou colle ses réglages, les
+- Un clic droit sur une vue l'ouvre en grand, la tourne, la retourne, copie ou colle ses réglages, les
   réinitialise, l'exporte ou la supprime.
 - **Supprimer la vue…** (clic droit, ou <kbd>Suppr</kbd> sur les vues
   sélectionnées) retire des vues du rouleau, après confirmation : leurs
@@ -31,8 +31,8 @@ visibles sont rendues en premier.
   les vues montrées. Avec **Gardées**, une vue écartée laisse la place à la
   suivante : <kbd>X</kbd> ou <kbd>Droite</kbd> sur chacune trie un rouleau en
   une passe.
-- <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+molette, ou **Taille** dans la
-  barre du haut, agrandit ou réduit les vues ; les rangées
+- <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+molette, ou **Taille** à droite
+  de la barre (dans une fenêtre assez large), agrandit ou réduit les vues ; les rangées
   remplissent toujours la largeur.
 - Chaque vue est posée sur un passe-partout gris moyen ; les trois carrés à droite de la
   barre du haut, ou <kbd>F9</kbd>, les mettent sur du noir ou du blanc
@@ -64,8 +64,8 @@ Le bandeau de film sous la [vue en grand](frame-view.md) sélectionne de la
 même façon. La vue au bord plus épais est la vue active : l'histogramme,
 les valeurs du panneau et la vue en grand sont les siens.
 
-La barre au-dessus de la table lumineuse (qui les montre dès qu'une vue
-est sélectionnée), un clic droit sur une vue
+La barre au-dessus de la table lumineuse (grisée tant qu'aucune vue
+n'est sélectionnée), un clic droit sur une vue
 sélectionnée et les touches agissent alors sur toutes :
 
 - **Tourner à gauche**, **Tourner à droite** (des icônes dans la barre, leur
@@ -86,7 +86,7 @@ changement sur toutes.
 ## Renuméroter les vues
 
 Un film chargé dans l'autre sens, ou émulsion vers le haut, arrive avec sa
-dernière vue en premier. **Renuméroter…** (dans la barre, ou au clic droit)
+dernière vue en premier. **Renuméroter…** (dans le menu du rouleau, à son nom en haut à gauche, ou au clic droit)
 donne aux vues les numéros qu'elles ont sur le négatif. La fenêtre montre le
 rouleau dans son nouvel ordre, le numéro de chaque vue dessous, avant de rien
 faire :
