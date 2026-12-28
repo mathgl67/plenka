@@ -547,15 +547,31 @@ impl App {
         self.view.open && self.view.has(Tool::Crop) && !self.view.look.scan && self.selected.is_some_and(|i| i < self.frames.len())
     }
 
+    /// From the Negative view, back to the positive, where the tools work.
+    pub(super) fn show_positive(&mut self) {
+        if self.view.look.scan {
+            self.view.look = Look::default();
+        }
+    }
+
+    /// The tool or the pipette in hand put down, its work kept: what the
+    /// panel shows from now on is not its own.
+    pub(super) fn put_tools_down(&mut self) {
+        self.view.put_down_pick();
+        if self.on_frame_alone() {
+            self.leave_tools();
+            self.view.tool = Tool::None;
+            self.follow_target();
+        }
+    }
+
     /// The crop tool taken up on the active frame, its panel beside it: the
     /// frame view opened on the positive.
     pub(super) fn start_crop(&mut self) {
         if !self.view.open {
             self.open_view();
         }
-        if self.view.look.scan {
-            self.view.look = Look::default();
-        }
+        self.show_positive();
         self.leave_tools();
         self.view.tool = Tool::Crop;
         (self.tab, self.hide_panel) = (super::Tab::Settings, false);
@@ -564,7 +580,9 @@ impl App {
 
     /// `tool` taken up in place of the one in hand, or put down.
     fn toggle(&mut self, tool: Tool) {
-        let to = if self.view.has(tool) { Tool::None } else { tool };
+        // Behind the Negative view, it comes back with the positive.
+        let to = if self.view.has(tool) && !self.view.look.scan { Tool::None } else { tool };
+        self.show_positive();
         self.leave_tools();
         self.view.tool = to;
     }
@@ -748,8 +766,8 @@ impl App {
     /// its key.
     fn frame_tools(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        // The same buttons in every mode, those that do not apply
-        // greyed: nothing moves when the mode changes.
+        // The same buttons in every mode: nothing moves when it changes. From
+        // the Negative view, each goes back to the positive.
         let crop = tool(ui, Icon::Crop, self.cropping(), tr!("Crop"), Act::Crop)
             .on_hover_text(hint(tr!("Crop on the positive: the whole frame, the picture's outline to drag, held to a ratio"), Act::Crop));
         if crop.clicked() || self.pressed(&ctx, Act::Crop) {
@@ -759,8 +777,6 @@ impl App {
                 self.start_crop();
             }
         }
-        // From the Negative view, it goes back to the positive.
-        let scan = self.view.look.scan;
         if !self.cropping() {
             self.view.crop.put_lines_down();
             self.view.crop.level = false;
@@ -776,44 +792,42 @@ impl App {
                 self.say(self.view.crop.overlay.name().to_string());
             }
         }
-        let masks = ui
-            .add_enabled(!scan, |ui: &mut egui::Ui| tool(ui, Icon::Masks, self.masking(), tr!("Masks"), Act::Masks))
-            .on_hover_text(hint(tr!("Make a part of the picture lighter or darker, dodged and burnt: a circle or a gradient dragged on it, or the brush"), Act::Masks))
-            .on_disabled_hover_text(tr!("Masks are drawn on the positive"));
-        if masks.clicked() || (self.pressed(&ctx, Act::Masks) && !scan) {
-            self.open_masks(!self.view.has(Tool::Masks));
+        let masks = tool(ui, Icon::Masks, self.masking(), tr!("Masks"), Act::Masks)
+            .on_hover_text(hint(tr!("Make a part of the picture lighter or darker, dodged and burnt: a circle or a gradient dragged on it, or the brush"), Act::Masks));
+        if masks.clicked() || self.pressed(&ctx, Act::Masks) {
+            self.open_masks(!self.masking());
         }
-        let retouch = ui
-            .add_enabled(!scan, |ui: &mut egui::Ui| tool(ui, Icon::Retouch, self.retouching(), tr!("Retouch"), Act::Retouch))
-            .on_hover_text(hint(tr!("Cover dust, a hair or a scratch with a clean place near: click it, or paint along it"), Act::Retouch))
-            .on_disabled_hover_text(tr!("Strokes are painted on the positive"));
-        if retouch.clicked() || (self.pressed(&ctx, Act::Retouch) && !scan) {
-            self.open_retouch(!self.view.has(Tool::Retouch));
+        let retouch = tool(ui, Icon::Retouch, self.retouching(), tr!("Retouch"), Act::Retouch)
+            .on_hover_text(hint(tr!("Cover dust, a hair or a scratch with a clean place near: click it, or paint along it"), Act::Retouch));
+        if retouch.clicked() || self.pressed(&ctx, Act::Retouch) {
+            self.open_retouch(!self.retouching());
         }
         let slide = self.is_slide();
         let print = ui
-            .add_enabled(!scan && !slide, |ui: &mut egui::Ui| tool(ui, Icon::Print, self.printing(), tr!("Print"), Act::Print))
+            .add_enabled(!slide, |ui: &mut egui::Ui| tool(ui, Icon::Print, self.printing(), tr!("Print"), Act::Print))
             .on_hover_text(hint(tr!("As under the enlarger: the exposure in stops, the paper's grade, test strips"), Act::Print))
-            .on_disabled_hover_text(if slide { tr!("A slide is not printed from a negative") } else { tr!("The print is the positive") });
-        if print.clicked() || (self.pressed(&ctx, Act::Print) && !scan && !slide) {
-            self.open_print(!self.view.has(Tool::Print));
+            .on_disabled_hover_text(tr!("A slide is not printed from a negative"));
+        if print.clicked() || (self.pressed(&ctx, Act::Print) && !slide) {
+            self.open_print(!self.printing());
         }
-        let was_ring = self.view.has(Tool::Ring);
-        let r = ui
-            .add_enabled(!scan, |ui: &mut egui::Ui| tool(ui, Icon::Ring, was_ring, tr!("Variants"), Act::Ring))
+        // Above, what changes the picture; below, what helps to judge it.
+        ui.add(egui::Separator::default().horizontal().spacing(look::GAP));
+        let r = tool(ui, Icon::Ring, self.view.has(Tool::Ring) && !self.view.look.scan, tr!("Variants"), Act::Ring)
             .on_hover_text(hint(tr!("The frame among variants of its color or tone: click the one that looks right, again until it is"), Act::Ring));
-        if r.clicked() || (self.pressed(&ctx, Act::Ring) && !scan) {
+        if r.clicked() || self.pressed(&ctx, Act::Ring) {
             self.toggle(Tool::Ring);
         }
-        let ring = self.view.has(Tool::Ring);
+        // Behind the Negative view, the ring is not in the way.
+        let scan = self.view.look.scan;
+        let compare = scan || !self.view.has(Tool::Ring);
         let about = if self.view.before.is_some() {
             tr!("Before and after: the frame before your changes on the left, as it is now on the right; drag the line between them. Its key held: the frame before alone")
         } else {
             tr!("Before and after, once a setting has changed")
         };
-        let compare = !scan && !ring;
-        let tapped = self.compare_key(&ctx, compare);
-        if ui.add_enabled(compare, |ui: &mut egui::Ui| tool(ui, Icon::Compare, self.view.has(Tool::Compare), tr!("Compare"), Act::Compare)).on_hover_text(hint(about, Act::Compare)).clicked() || tapped {
+        let tapped = if scan { self.pressed(&ctx, Act::Compare) } else { self.compare_key(&ctx, compare) };
+        let shown = self.view.has(Tool::Compare) && !scan;
+        if ui.add_enabled(compare, |ui: &mut egui::Ui| tool(ui, Icon::Compare, shown, tr!("Compare"), Act::Compare)).on_hover_text(hint(about, Act::Compare)).clicked() || tapped {
             self.toggle(Tool::Compare);
         }
     }

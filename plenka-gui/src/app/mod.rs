@@ -1094,7 +1094,9 @@ impl eframe::App for App {
                     widgets::Segment::new(Tab::Information, tr!("Information")).hover(&of[1]),
                     widgets::Segment::new(Tab::Export, tr!("Export")).hover(&of[2]),
                 ];
-                widgets::segmented(ui, &mut self.tab, &tabs, true);
+                if widgets::segmented(ui, &mut self.tab, &tabs, true) && self.tab != Tab::Settings {
+                    self.put_tools_down();
+                }
                 ui.add_space(look::GAP);
                 let cropping = self.cropping() && self.resolved.is_ok();
                 if self.tab == Tab::Settings && self.resolved.is_ok() && !self.on_frame_alone() {

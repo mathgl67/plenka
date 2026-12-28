@@ -108,6 +108,9 @@
 - The light table's bar keeps its height when a frame is selected, and the frames
   their place: what acts on them is greyed until then. A frame's menu also opens
   it large and mirrors it.
+- Every tool can be taken from the negative, and goes back to the positive. The
+  Information and Export tabs put it down: a click on the picture no longer
+  paints a mask that the panel does not show.
 - **Renumber…**, in the roll's menu, gives the frames the numbers of the negative,
   for a film scanned from its last frame or emulsion side up: the last one
   first, strip by strip, from a number, or by hand, for the roll or the frames

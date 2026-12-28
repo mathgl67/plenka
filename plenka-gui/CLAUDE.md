@@ -274,6 +274,8 @@ repository's `CLAUDE.md`.
   variants (`ring_easel`: B&W) and the masks (`local_exposure`; kept in EV).
   One tool in hand at a time: `FrameView::tool` (`Tool`: crop, masks, retouch,
   print, ring, compare, pipette; `has`, `App::toggle`); a new one goes there.
+  From the Negative view a tool shows the positive (`show_positive`); a tab but
+  Settings puts it down (`put_tools_down`).
   `App::on_frame_alone`: the crop, the masks, the retouching and the print are the
   frame's whatever the settings edit; their panels start with
   `widgets::tool_band` (whose, **Done**).

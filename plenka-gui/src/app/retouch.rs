@@ -183,6 +183,7 @@ impl App {
         if open {
             self.open_masks(false);
             self.view.print.forget(false);
+            self.show_positive();
             self.view.tool = Tool::Retouch;
             (self.tab, self.hide_panel) = (Tab::Settings, false);
             self.follow_target();

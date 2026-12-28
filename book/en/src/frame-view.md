@@ -45,6 +45,9 @@ In a column left of the picture, each with its key:
 
 What a tool needs (the crop's ratio, the masks, the strokes, the print) takes the place of
 the settings in the side panel while it is in hand.
+Going to the **Information** or **Export** tab puts it down, what it did kept.
+The first four change the picture; **Variants** and **Compare**, under the
+line, help to judge it. From the negative, each goes back to the positive.
 
 ## The bar
 

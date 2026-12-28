@@ -49,6 +49,9 @@ En colonne à gauche de l'image, chacun avec sa touche :
 
 Ce dont un outil a besoin (les proportions du recadrage, les masques, les
 traits, le tirage) prend la place des réglages dans le panneau tant qu'il est en main.
+Passer à l'onglet **Informations** ou **Export** le pose, ce qu'il a fait gardé.
+Les quatre premiers changent l'image ; **Variantes** et **Comparer**, sous le
+trait, aident à la juger. Depuis le négatif, chacun ramène au positif.
 
 ## La barre
 

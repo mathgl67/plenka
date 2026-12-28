@@ -622,6 +622,7 @@ impl App {
         if open {
             self.view.retouch.forget();
             self.view.print.forget(false);
+            self.show_positive();
             self.view.tool = Tool::Masks;
             // Its list and sliders are in the side panel.
             (self.tab, self.hide_panel) = (Tab::Settings, false);

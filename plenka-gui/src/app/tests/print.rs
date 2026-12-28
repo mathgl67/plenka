@@ -231,7 +231,8 @@ fn color_negatives_and_slides() {
     assert!(!h.state().printing() && h.state().easel(1).is_none());
 }
 
-/// One tool in hand at a time, and none in the Negative view.
+/// One tool in hand at a time; left for the Negative view, from which it goes
+/// back to the positive.
 #[test]
 fn the_tool_among_the_others() {
     let d = bw_roll("print-tools", 2);
@@ -247,7 +248,7 @@ fn the_tool_among_the_others() {
     key(&mut h, egui::Key::N);
     assert!(!h.state().printing());
     key(&mut h, egui::Key::T);
-    assert!(!h.state().printing());
+    assert!(h.state().printing() && !h.state().view.look.scan);
     settle(&mut h);
 }
 
