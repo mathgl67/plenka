@@ -263,7 +263,7 @@ fn counted(frames: &[RollFrame]) -> Vec<bool> {
 impl AnalysisCache {
     /// A cache of analyses where frames not scanned yet count too, as the
     /// holder's preview shows them ([`super::measure_preview`]), each as much
-    /// as a scan. For the screen while a batch is scanned.
+    /// as a scan, for the tone, the orientation and the pictures' size. For the screen while a batch is scanned.
     pub fn with(foreseen: Vec<std::sync::Arc<Measured>>) -> AnalysisCache {
         AnalysisCache { foreseen, ..Default::default() }
     }
@@ -358,6 +358,11 @@ pub fn analyse_roll_cached<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame
         let rotations = (0..frames.len()).map(|i| rotations(a, &sides[i..=i], frames, i, r)[0]).collect();
         return Ok(RollAnalysis { analysis, adapted: Some(alone), automatic: Default::default(), size: format_size(&found, a), rotations, held: Default::default(), keys });
     }
+    // Those to come say, with the frames scanned, which side is up and how
+    // large the pictures are: a few frames alone are often wrong.
+    let ahead = cache.foreseen.iter();
+    let sides: Vec<_> = sides.into_iter().chain(ahead.clone().map(|m| m.sides)).collect();
+    let found: Vec<_> = found.into_iter().chain(ahead.filter_map(|m| m.borders)).collect();
     let size = picture_size(&found, a);
     if let (Some(w), Some(h)) = size {
         r.line(format!("  picture {w:.1} x {h:.1} mm"));
@@ -459,12 +464,14 @@ pub(super) fn side_cues(frame: &Loaded, a: &ConvertArgs) -> plenka_filmscan::ori
 
 /// The rotation of each frame whose sides are in `sides`, the first being
 /// `frames[first]`: `--rotate`'s angles, and for `auto` the roll's
-/// orientation (reported).
+/// orientation (reported). The sides past the last of `frames` are those of
+/// frames foreseen: they have a vote, no rotation.
 pub(super) fn rotations(a: &ConvertArgs, sides: &[plenka_filmscan::orient::Sides], frames: &[RollFrame], first: usize, r: &dyn Report) -> Vec<u16> {
     let o = plenka_filmscan::orient::orient(sides, a.mirror);
+    let count = sides.len().min(frames.len() - first);
     let number = |i: usize| frame_number(&frames[first + i].input, first + i);
     let rotation = |i: usize| frames[first + i].args.as_ref().unwrap_or(a).rotation(first + i, number(i));
-    let auto: Vec<usize> = (0..sides.len()).filter(|&i| rotation(i) == Rotate::Auto).collect();
+    let auto: Vec<usize> = (0..count).filter(|&i| rotation(i) == Rotate::Auto).collect();
     if !auto.is_empty() {
         let [left, right, top, bottom] = o.votes;
         r.line(format!(
@@ -476,7 +483,7 @@ pub(super) fn rotations(a: &ConvertArgs, sides: &[plenka_filmscan::orient::Sides
             r.line(format!("  frame {}: turned on its own, {} up ({})", number(i), side_name(o.frames[i]), o.frames[i].rotation()));
         }
     }
-    (0..sides.len())
+    (0..count)
         .map(|i| match rotation(i) {
             Rotate::Angle(r) => r,
             Rotate::Auto => o.frames[i].rotation(),

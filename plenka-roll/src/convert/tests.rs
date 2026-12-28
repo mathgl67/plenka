@@ -845,6 +845,41 @@ fn frames_foreseen_on_the_preview() {
     assert!(before > 0.3 && after < 0.1, "{before} {after}");
 }
 
+/// The frames foreseen have a vote on which side is up and on the pictures'
+/// size, and no rotation of their own in the result.
+#[test]
+fn frames_foreseen_turn_the_first_ones() {
+    use plenka_filmscan::orient::Sides;
+    let d = tmp_dir("foreseen-turn");
+    // The orientation and the crop automatic, as in the interface.
+    let a = ConvertArgs::default();
+    assert_eq!((a.crop, a.rotation(0, 1)), (crate::settings::CropArg::Auto, crate::settings::Rotate::Auto));
+    let frames = growing(&d, 1, 2, "x", None);
+    // Denser towards one side (left, right, top, bottom).
+    let towards = |side: usize, by: f64| {
+        let mut density = [0.5; 4];
+        density[side] += by;
+        Sides { density, smooth: [0.0; 4], blue: None }
+    };
+    let mut first = measure_frame(&frames[0], &a, &Stderr).unwrap();
+    let mut other = first.clone();
+    (first.sides, other.sides) = (towards(1, 0.02), towards(0, 0.3));
+    let edges = |trim: usize| Some(plenka_filmscan::crop::Borders { sides: [Some(trim); 4], at_edge: [true; 4], ..first.borders.unwrap() });
+    other.borders = edges(4);
+    let first = Measured { borders: edges(1), ..first };
+    let one = |cache: &AnalysisCache| analyse_roll_cached(&frames[..1], std::slice::from_ref(&first), &a, cache, &Stderr).unwrap();
+    let alone = one(&AnalysisCache::default());
+    let with = one(&AnalysisCache::with((0..5).map(|_| std::sync::Arc::new(other.clone())).collect()));
+    let up = |s: plenka_filmscan::orient::Side| vec![s.rotation()];
+    assert_eq!(alone.rotations, up(plenka_filmscan::orient::Side::Right));
+    assert_eq!(with.rotations, up(plenka_filmscan::orient::Side::Left));
+    assert!(alone.size.0.is_none() && with.size.0.is_some() && with.size.1.is_some(), "{:?} {:?}", alone.size, with.size);
+    // Turned by hand, it is not theirs to turn.
+    let turned = [RollFrame { args: Some(args(&["--rotate", "180"])), ..frames[0].clone() }];
+    let cache = AnalysisCache::with(vec![std::sync::Arc::new(first.clone())]);
+    assert_eq!(analyse_roll_cached(&turned, std::slice::from_ref(&first), &a, &cache, &Stderr).unwrap().rotations, [180]);
+}
+
 /// A roll converted on the measurements the interface keeps writes what a
 /// conversion that measures them does, with the roll's analysis or each
 /// frame's.

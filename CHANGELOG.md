@@ -27,7 +27,8 @@
 - Marked **off the roll** once the roll has moved, it is brought to it on request,
   its look kept or its settings.
 - While a batch is scanned, its frames to come count as the holder's preview shows
-  them: the first frame starts near its final look.
+  them: the first frame starts near its final look, and turns over less as the
+  others come.
 - **Leave out of the roll's analysis** (`uncounted = true`), for a leader or a
   test chart.
 - plenka 0.4 refuses a `plenka.toml` with these two keys.

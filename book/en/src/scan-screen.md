@@ -82,7 +82,7 @@ the frames scanned stay, and **Scan** goes on with the rest.
 
 Until they are scanned, the batch's other frames count in the roll's analysis as
 the holder's preview shows them: the first frame is at once near what it will be with
-all of them. The next strips can still move the roll; a frame you have set
+all of them, the right way up more often too. The next strips can still move the roll; a frame you have set
 [stays as you set it](light-table.md#a-frame-set-while-the-roll-grows).
 
 While the scanner works, the computer does not go to sleep by itself (the
