@@ -80,6 +80,67 @@ fn pictures_of_presets() {
     shoot(&mut h, &out, "narrow-presets");
 }
 
+/// Pictures of the Print tool and of what counts in stops, as [`shots`] makes
+/// them, on the black and white roll in `PLENKA_GUI_ROLL` (a copy) if given.
+#[test]
+#[ignore]
+fn pictures_of_prints() {
+    use crate::app::print::Vary;
+    let synthetic = bw_roll("print-shots", 4);
+    let dir = std::env::var_os("PLENKA_GUI_ROLL").map_or_else(|| synthetic.to_path_buf(), PathBuf::from);
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/plenka-gui-shots");
+    for lang in ["en", "fr"] {
+        std::fs::create_dir_all(out.join(lang)).unwrap();
+    }
+    let mut h = harness(dir, true);
+    settle(&mut h);
+    let last = h.state().frames.len() - 1;
+    h.state_mut().select(last);
+    h.state_mut().open_view();
+    settle(&mut h);
+    let strip = |h: &mut Harness<'_, App>, vary, one, name: &str| {
+        h.state_mut().view.print.one_place = one;
+        h.state_mut().show_strip(Some(vary));
+        h.run_steps(2);
+        let start = std::time::Instant::now();
+        wait(h, "the strip", |a| a.view.print.ready());
+        eprintln!("{name}: {:.0?}", start.elapsed());
+        shoot(h, &out, name);
+    };
+    let ctx = h.ctx.clone();
+    for (theme, size, name) in [(egui::ThemePreference::Dark, egui::vec2(1400.0, 900.0), "dark"), (egui::ThemePreference::Light, egui::vec2(960.0, 600.0), "small")] {
+        h.state_mut().set_theme(&ctx, theme);
+        h.set_size(size);
+        h.state_mut().open_print(true);
+        settle(&mut h);
+        shoot(&mut h, &out, &format!("print-{name}"));
+        strip(&mut h, Vary::Exposure, false, &format!("print-exposures-{name}"));
+        strip(&mut h, Vary::Grade, true, &format!("print-grades-{name}"));
+        h.state_mut().stops.on = true;
+        h.key_press(egui::Key::G);
+        ring_rendered(&mut h);
+        shoot(&mut h, &out, &format!("ring-stops-{name}"));
+        h.key_press(egui::Key::M);
+        h.run_steps(2);
+        let n = h.state().frames[last].number;
+        h.state_mut().set(Some(n), "zone", Some(toml::Value::Array(vec![toml::Value::String("circle:20,20,8,8;exposure=-0.8".into())])));
+        h.state_mut().changed(Some(last));
+        h.state_mut().view.zones.chosen = Some(0);
+        settle(&mut h);
+        shoot(&mut h, &out, &format!("masks-stops-{name}"));
+        h.state_mut().set(Some(n), "zone", None);
+        h.state_mut().changed(Some(last));
+        settle(&mut h);
+    }
+    // The panel at its narrowest.
+    h.key_press(egui::Key::T);
+    h.run_steps(3);
+    let edge = h.get_by_label("Histogram").rect().left() - 8.0;
+    super::drag(&mut h, egui::pos2(edge, 300.0), egui::pos2(690.0, 300.0));
+    settle(&mut h);
+    strip(&mut h, Vary::Grade, false, "narrow-print");
+}
+
 /// Pictures of the window, to look at and for the user guide: the roll in
 /// `PLENKA_GUI_ROLL` (else a synthetic one; it is written to: give a copy),
 /// each in English and French, to `target/plenka-gui-shots/{en,fr}/`.

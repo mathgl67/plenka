@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Print, as under the enlarger
+
+- **Print** (T), in the frame view: the exposure in stops (1/3, 1/6, 1/12; more
+  darkens) and, in black and white, the paper's grade by halves, 00 to 5. A grade
+  holds the highlights the exposure found.
+- Test strips: seven exposures or seven grades, across the whole picture or of one
+  place again and again; a click takes one.
+- The variants (black and white) and the masks can count in the same stops:
+  **EV** or **Stops**.
+
+### Tone
+
+- `--contrast` goes from -1.5 to 4 (it was -1 to 1), as soft and as hard as the
+  papers of a darkroom; what was allowed renders the same. The slider still goes
+  from -1 to 1, its box takes the rest. plenka 0.4 refuses a `plenka.toml` with a
+  contrast past 1.
+
 ### Raw scans protected
 
 - **Protect the scans…**, in the roll's menu: a window that protects, checks and

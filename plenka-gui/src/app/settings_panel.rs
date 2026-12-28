@@ -238,7 +238,7 @@ fn base(s: &str) -> Result<(), String> {
 
 /// The settings with a control, in their order on the panel.
 const CONTROLS: &[Control] = &[
-    control("contrast", "Contrast", G::Essentials, W::Always, K::Number(-1.0..=1.0, 0.02, |a| a.contrast), "Contrast around middle grey, on the luminance (hues stay)"),
+    control("contrast", "Contrast", G::Essentials, W::Always, K::Number(plenka_filmscan::tone::CONTRAST, 0.02, |a| a.contrast), "Contrast around middle grey, on the luminance (hues stay)"),
     control("black-point", "Black point", G::Essentials, W::Negative, K::Point(0, |a| a.black_point.0.clone()), "The film density rendered black; auto: measured on the roll (Black clip %). Pick: click in the frame view what should be black"),
     control("white-point", "White point", G::Essentials, W::Negative, K::Point(1, |a| a.white_point.0.clone()), "The film density rendered white (the exposure then 0 when auto); auto: measured on the roll (White clip %). Pick: click in the frame view what should be white"),
     control("saturation", "Saturation", G::Essentials, W::Color, K::Number(-1.0..=1.0, 0.02, |a| a.saturation), "-1: gray, 1: twice the chroma, hue and luminance kept"),
@@ -318,6 +318,7 @@ fn rail(key: &str, range: &RangeInclusive<f32>) -> RangeInclusive<f32> {
     match key {
         "exposure" => -2.0..=5.0,
         "angle" => -10.0..=10.0,
+        "contrast" => -1.0..=1.0,
         _ => range.clone(),
     }
 }

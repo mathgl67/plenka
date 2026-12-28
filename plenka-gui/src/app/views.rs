@@ -215,11 +215,13 @@ pub(super) struct FrameView {
     pub(super) zones: super::zones::ZoneTool,
     /// The Retouch tool (S).
     pub(super) retouch: super::retouch::RetouchTool,
+    /// The Print tool (T).
+    pub(super) print: super::print::PrintTool,
 }
 
 /// What is in hand in the frame view, one thing at a time. The crop, the
 /// ring and Compare are kept behind the Negative view, back with the
-/// positive; the masks and the retouching are left there.
+/// positive; the masks, the retouching and the print are left there.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) enum Tool {
     #[default]
@@ -231,6 +233,8 @@ pub(super) enum Tool {
     Masks,
     /// Retouching (S).
     Retouch,
+    /// Printing (T): exposure in stops, grade, test strips.
+    Print,
     /// The ring-around instead of the frame alone (G).
     Ring,
     /// Before and after side by side (A): before left of the split.
@@ -330,6 +334,7 @@ impl Default for FrameView {
             on_screen_at: None,
             zones: Default::default(),
             retouch: Default::default(),
+            print: Default::default(),
         }
     }
 }
@@ -516,15 +521,19 @@ impl App {
             self.put_stroke_down();
         } else if self.retouching() {
             self.open_retouch(false);
+        } else if self.strip_shown() {
+            self.show_strip(None);
+        } else if self.printing() {
+            self.open_print(false);
         } else {
             self.close_view();
         }
     }
 
     /// A tool is in hand whose work is the frame's alone, whatever the
-    /// settings edit: the crop, the masks, the retouching.
+    /// settings edit: the crop, the masks, the retouching, the print.
     pub(super) fn on_frame_alone(&self) -> bool {
-        self.cropping() || self.masking() || self.retouching()
+        self.cropping() || self.masking() || self.retouching() || self.printing()
     }
 
     /// The crop tool is at work on the frame shown.
@@ -638,7 +647,8 @@ impl App {
                 self.view.look = Look { scan, ..Look::default() };
                 self.leave_tools();
             }
-            let ring = self.view.has(Tool::Ring);
+            // Tiles in place of the picture.
+            let ring = self.view.has(Tool::Ring) || self.strip_shown();
             ui.separator();
             // The two together, on the next row if need be.
             if ui.available_size_before_wrap().x < 130.0 {
@@ -745,6 +755,14 @@ impl App {
             .on_disabled_hover_text(tr!("Strokes are painted on the positive"));
         if retouch.clicked() || (self.pressed(&ctx, Act::Retouch) && !scan) {
             self.open_retouch(!self.view.has(Tool::Retouch));
+        }
+        let slide = self.is_slide();
+        let print = ui
+            .add_enabled(!scan && !slide, |ui: &mut egui::Ui| tool(ui, Icon::Print, self.printing(), tr!("Print"), Act::Print))
+            .on_hover_text(hint(tr!("As under the enlarger: the exposure in stops, the paper's grade, test strips"), Act::Print))
+            .on_disabled_hover_text(if slide { tr!("A slide is not printed from a negative") } else { tr!("The print is the positive") });
+        if print.clicked() || (self.pressed(&ctx, Act::Print) && !scan && !slide) {
+            self.open_print(!self.view.has(Tool::Print));
         }
         let was_ring = self.view.has(Tool::Ring);
         let r = ui
@@ -1074,8 +1092,9 @@ impl App {
         use super::ring::Mode;
         let bw = self.is_bw();
         let mode = self.ring_mode();
-        let ring = &mut self.view.ring;
+        let prints = self.ring_prints();
         ui.horizontal(|ui| {
+            let ring = &mut self.view.ring;
             if bw {
                 // No balance to vary: the mode chosen on color is kept.
                 ui.label(tr!("Tone")).on_hover_text(tr!("Eight variants of exposure and contrast"));
@@ -1084,6 +1103,16 @@ impl App {
                 ui.selectable_value(&mut ring.mode, Mode::Tone, tr!("Tone")).on_hover_text(tr!("Eight variants of exposure and contrast"));
             }
             ui.separator();
+            if prints {
+                self.stops_switch(ui);
+                if self.stops.on {
+                    ui.label(tr!("step"));
+                    self.stop_steps(ui);
+                    ui.weak(tr!("and half a grade, the highlights held"));
+                    return;
+                }
+            }
+            let ring = &mut self.view.ring;
             ui.label(tr!("step"));
             let (step, steps, hint) = match mode {
                 Mode::Color => (&mut ring.step, super::ring::STEPS, tr!("Stops of color a click moves")),
@@ -1126,6 +1155,10 @@ impl App {
         }
         if self.view.has(Tool::Ring) {
             self.ring_view(ui, i);
+            return;
+        }
+        if self.strip_shown() {
+            self.strip_view(ui, i);
             return;
         }
         self.look_for_clips(&ctx, i);

@@ -115,6 +115,11 @@ pub fn unit_range_f32(s: &str) -> std::result::Result<f32, String> {
     checked(s, |v| (-1.0..=1.0).contains(&v), "must be between -1 and 1")
 }
 
+/// The contrast, as `tone::contrast_saturation` takes it.
+pub fn contrast(s: &str) -> std::result::Result<f32, String> {
+    checked(s, |v| plenka_filmscan::tone::CONTRAST.contains(&(v as f32)), "must be between -1.5 and 4")
+}
+
 /// The vignette's stops, as `tone::vignette` takes them.
 pub fn vignette_stops(s: &str) -> std::result::Result<f32, String> {
     checked(s, |v| v.abs() <= plenka_filmscan::tone::VIGNETTE_MAX_STOPS as f64, "must be between -3 and 3 stops")

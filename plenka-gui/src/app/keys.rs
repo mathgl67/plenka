@@ -115,6 +115,8 @@ impl App {
             place::MASKS
         } else if self.retouching() {
             place::RETOUCH
+        } else if self.printing() {
+            place::PRINT
         } else {
             place::VIEW
         }
@@ -213,6 +215,8 @@ impl App {
             self.zone_keys(ctx);
         } else if self.retouching() {
             self.retouch_keys(ctx);
+        } else if self.printing() {
+            self.print_keys(ctx);
         }
         self.frame_keys(ctx);
         self.setting_keys(ctx);

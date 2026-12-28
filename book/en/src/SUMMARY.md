@@ -14,6 +14,7 @@
 - [Remove dust and scratches](dust.md)
 - [Retouch dust, hairs and scratches by hand](retouch.md)
 - [Set the exposure and the contrast](tone.md)
+- [Print as under the enlarger](darkroom.md)
 - [Lighten or darken a part of the picture](masks.md)
 - [Set the color](color.md)
 - [Set the sharpness and the grain](sharpness.md)

@@ -182,6 +182,7 @@ impl App {
         self.view.put_down(Tool::Retouch);
         if open {
             self.open_masks(false);
+            self.view.print.forget(false);
             self.view.tool = Tool::Retouch;
             (self.tab, self.hide_panel) = (Tab::Settings, false);
             self.follow_target();
@@ -192,6 +193,7 @@ impl App {
     pub(super) fn leave_tools(&mut self) {
         self.open_masks(false);
         self.open_retouch(false);
+        self.open_print(false);
     }
 
     /// Escape: the stroke under way or the one chosen let go.

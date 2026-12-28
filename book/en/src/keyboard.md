@@ -70,6 +70,7 @@ or a word. They act unless text is being typed. A letter is the one the key bear
 | <kbd>C</kbd> | [crop](crop.md#crop-to-a-ratio) on the positive |
 | <kbd>M</kbd> | [the masks](masks.md): a part of the picture lighter or darker |
 | <kbd>S</kbd> | [retouch](retouch.md), the stamp: dust, a hair, a scratch |
+| <kbd>T</kbd> | [print](darkroom.md): the exposure in stops, the paper's grade, test strips |
 | <kbd>G</kbd> | variants: the frame among others of its color or tone |
 | <kbd>N</kbd> | the negative and the picture's place |
 | <kbd>A</kbd> | before and after side by side; held down: the picture before the changes, until released |
@@ -87,6 +88,8 @@ In a tool:
 |---|---|
 | <kbd>O</kbd> | cropping: the next guide (thirds, golden ratio, spiral, diagonals, grid, none), <kbd>Shift</kbd>+<kbd>O</kbd> turns the spiral; masks: the chosen one in red; retouching: the outlines |
 | <kbd>[</kbd> <kbd>]</kbd>, <kbd>Shift</kbd>+wheel | a smaller, a larger brush or stroke |
+| <kbd>Up</kbd>, <kbd>Down</kbd> | print: a step more exposure, darker; a step less |
+| <kbd>Page Up</kbd>, <kbd>Page Down</kbd> | print: half a grade harder, softer (black and white) |
 | <kbd>X</kbd> | retouching: another source |
 | <kbd>P</kbd> | cropping: [the perspective's lines](crop.md#straighten-a-building), drawn along what should be upright or level |
 | <kbd>Delete</kbd> | delete the chosen mask, stroke or line |

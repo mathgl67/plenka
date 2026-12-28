@@ -460,11 +460,12 @@ pub struct ConvertArgs {
     /// sharpened, which spares fine grain and noise
     #[arg(long, hide_short_help = true, default_value_t = 0.01, value_parser = non_negative_f32, help_heading = "Sharpness")]
     pub sharpen_threshold: f32,
-    /// Contrast, -1 to 1
+    /// Contrast, -1.5 to 4
     ///
-    /// -1..1: contrast around middle grey (the tones' slope times 1 +
-    /// contrast/2), on the luminance so hues stay. 0: as analysed
-    #[arg(long, default_value_t = 0.0, allow_hyphen_values = true, value_parser = unit_range_f32, help_heading = "Tone")]
+    /// -1.5..4: contrast around middle grey (the tones' slope times 1 +
+    /// contrast/2), on the luminance so hues stay; past 1, as hard as the
+    /// hardest papers. 0: as analysed
+    #[arg(long, default_value_t = 0.0, allow_hyphen_values = true, value_parser = contrast, help_heading = "Tone")]
     pub contrast: f32,
     /// Point curve: x:y,… points, or a classic one (strong-contrast, matte…)
     ///
@@ -1052,7 +1053,7 @@ mod tests {
         assert!(!ok(&["--film-gamma", "0"]) && !ok(&["--black-clip", "60"]) && !ok(&["--white-clip", "-1"]));
         assert!(!ok(&["--ice-width", "0"]) && !ok(&["--dust-size", "nan"]) && !ok(&["--exposure", "inf"]));
         assert!(ok(&["--exposure", "-0.5"]) && ok(&["--dust-warn", "0"]) && !ok(&["--dust-warn", "-1"]));
-        assert!(ok(&["--contrast", "-1"]) && !ok(&["--contrast", "1.1"]) && ok(&["--clarity", "1"]) && !ok(&["--clarity", "1.1"]) && !ok(&["--jpeg-quality", "0"]));
+        assert!(ok(&["--contrast", "-1.5"]) && ok(&["--contrast", "4"]) && !ok(&["--contrast", "4.1"]) && !ok(&["--contrast", "-1.6"]) && ok(&["--clarity", "1"]) && !ok(&["--clarity", "1.1"]) && !ok(&["--jpeg-quality", "0"]));
         assert!(ok(&["--vignette", "-3"]) && ok(&["--vignette", "0.5"]) && !ok(&["--vignette", "3.1"]) && !ok(&["--vignette", "nan"]));
         assert!(ok(&["--vignette-size", "0"]) && !ok(&["--vignette-size", "1.1"]) && !ok(&["--vignette-size", "-0.1"]));
         let scan = |extra: &[&str]| scan(extra).is_ok();
