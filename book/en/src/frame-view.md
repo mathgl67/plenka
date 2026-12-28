@@ -42,7 +42,7 @@ frame selected opens with the tool in hand.
 What a tool needs (the crop's ratio, the masks, the strokes, the print) takes the place of
 the settings in the side panel while it is in hand.
 **Done**, <kbd>Enter</kbd> or another step puts it down, what it did kept.
-The first four change the picture; **Variants** helps to judge it. From the
+With **Variants**, the variant clicked becomes the frame's setting. From the
 negative, each goes back to the positive.
 
 ## The bar

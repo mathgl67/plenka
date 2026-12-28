@@ -87,7 +87,7 @@ Les options ci-dessous sont aussi des réglages de l'interface et des clés de
 | `--perspective` | none | `V,H` ou `V,H,F` : redresser des lignes fuyantes, comme si l'appareil n'avait pas été pointé de `V` degrés vers le haut et `H` degrés vers la droite (négatif : vers le bas, la gauche ; de -45 à 45), avec un objectif de `F` mm pour une image de 36 mm de long (27 par défaut ; il change les proportions). Le haut et la droite sont ceux du scan, avant `--rotate` et `--mirror`. `auto` la trouve, et la rotation qui va avec, d'après les lignes droites de chaque vue, et ne change rien quand elles sont trop peu nombreuses, ne s'accordent pas ou demandent plus de 15° (voir [Redresser un bâtiment](crop.md#redresser-un-bâtiment)). D'ordinaire un réglage de vue |
 | `--stretch` | 0 | après `--perspective` et `--angle`, pourcentage ajouté à la hauteur de l'image sur le scan par rapport à sa largeur, de -50 à 100, sa surface gardée |
 | `--deskew auto\|none` | auto | redresser chaque vue avant le recadrage, d'après les bords de l'image sur le film clair (au plus 3° ; environ 1,5 s par vue) |
-| `--rotate` | auto | sens horaire : `0`, `90`, `180`, `270` ou `auto`, un par vue, `N=angle` pour la vue N (voir plus haut) |
+| `--rotate` | auto | sens horaire : `0`, `90`, `180`, `270` ou `auto`, un par vue, `N=angle` pour la vue N (voir [Tourner une vue](crop.md#tourner-une-vue)) |
 | `--mirror` | | retourner gauche-droite d'abord, pour un film numérisé côté émulsion vers le haut (le texte se lit à l'envers) |
 | `--frame-size` | | le format du film : la taille de l'image pour le recadrage quand le rouleau a trop peu de vues pour la mesurer |
 

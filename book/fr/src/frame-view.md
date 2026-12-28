@@ -45,7 +45,7 @@ aussi : la vue sélectionnée s'ouvre, l'outil en main.
 Ce dont un outil a besoin (les proportions du recadrage, les masques, les
 traits, le tirage) prend la place des réglages dans le panneau tant qu'il est en main.
 **Terminé**, <kbd>Entrée</kbd> ou une autre étape le pose, ce qu'il a fait gardé.
-Les quatre premiers changent l'image ; **Variantes** aide à la juger. Depuis le
+Avec **Variantes**, la variante cliquée devient le réglage de la vue. Depuis le
 négatif, chacun ramène au positif.
 
 ## La barre

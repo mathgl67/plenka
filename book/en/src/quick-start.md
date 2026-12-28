@@ -24,8 +24,9 @@ window.
 *A holder of 6x6 black and white negatives: three frames found.*
 
 1. Set **Film** (color negative, B&W negative or slide), **Format** (`135`,
-   `6x7`… or `auto`) and **Resolution**. For color film, tick **Infrared
-   cleaning**.
+   `6x7`… or `auto`) and **Resolution**. For color film, leave
+   **Infrared cleaning** ticked, unless your scanner
+   [has no infrared](scanners.md).
 2. Click **Preview**. The holder is scanned quickly, and the frames found
    are drawn on it, numbered.
 3. Check them. A frame is wrong? Drag its edges, or draw the one that was
@@ -56,8 +57,9 @@ are never changed.
 
 ## 6. Export
 
-Click **Export** in the left column, then the button at the bottom of the panel. The files go to `2026-014/tiff/`: 16-bit TIFFs
-at full size. For JPEGs, tick `jpeg` there first.
+Click **Export** in the left column, then the button at the bottom of the
+panel. The files go to `2026-014/tiff/`: 16-bit TIFFs at full size. For JPEGs,
+tick `jpeg` there first.
 
 ## And then
 

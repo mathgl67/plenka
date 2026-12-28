@@ -44,10 +44,10 @@ ps aux | grep -i -E 'epson|vuescan|plenka|image ?capture' | grep -v grep
 ### Le scanner n'apparaît pas
 
 - **Linux** : la règle udev manque, ou le scanner n'a pas été rebranché
-  après son installation. Voir [Installation](install.md#linux).
+  après son installation. Voir [Installer](install.md#linux).
 - **Windows** : le scanner est encore sur le pilote d'Epson. `plenka list`
   montre le pilote ; installez WinUSB avec Zadig, voir
-  [Installation](install.md#windows). S'il est déjà sur WinUSB et ne
+  [Installer](install.md#windows). S'il est déjà sur WinUSB et ne
   s'ouvre pas, un autre programme s'en sert sans doute.
 - Vérifiez le câble et que le scanner est allumé : `plenka list` montre
   chaque appareil Epson branché.
@@ -112,7 +112,7 @@ diapositive convertie en négatif sort inversée.
 
 ### Une dominante de couleur
 
-Servez-vous de l'[anneau](color.md#une-dominante--lanneau), ou prenez avec
+Servez-vous des [variantes](color.md#une-dominante--lanneau), ou prenez avec
 la pipette quelque chose qui devrait être blanc. Si le rouleau mêle des
 films différents, cochez **Chaque vue seule** (groupe **Film**, **Plus…**) : ils n'ont pas
 la même base.

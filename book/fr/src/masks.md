@@ -170,7 +170,7 @@ est fait pour être retouché ailleurs.
 ## En ligne de commande
 
 ```sh
-plenka convert 2026-014/2026-014-07.tiff -o ciel.tiff --zone "gradient:30,4,30,20;exposure=-0.8"
+plenka convert 2026-014/07.tiff -o ciel.tiff --zone "gradient:30,4,30,20;exposure=-0.8"
 ```
 
 `--zone` se donne une fois par masque, et vaut pour chaque vue convertie qui

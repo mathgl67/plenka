@@ -1,6 +1,7 @@
 # Installer
 
-
+Téléchargez plenka, puis donnez-lui le scanner : un réglage du système, à
+faire une seule fois.
 
 ## Télécharger ou compiler
 
@@ -114,9 +115,6 @@ des pilotes génériques), passez par le Gestionnaire de périphériques :
    d'Epson (sinon, réinstallez Epson Scan 2).
 
 Pour revenir à plenka, refaites le passage par Zadig.
-
-Depuis la 0.2.0, rien d'autre n'est nécessaire ; la 0.1.0 a
-besoin de `vc_redist.x64.exe` de Microsoft.
 
 ### Perfection V600
 

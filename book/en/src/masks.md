@@ -162,7 +162,7 @@ be edited elsewhere.
 ## At the command line
 
 ```sh
-plenka convert 2026-014/2026-014-07.tiff -o sky.tiff --zone "gradient:30,4,30,20;exposure=-0.8"
+plenka convert 2026-014/07.tiff -o sky.tiff --zone "gradient:30,4,30,20;exposure=-0.8"
 ```
 
 `--zone` is given once per mask, and applies to every frame converted that

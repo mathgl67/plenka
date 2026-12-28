@@ -1,6 +1,7 @@
 # Installing
 
-
+Download plenka, then give it the scanner: a setting of the system, to make
+only once.
 
 ## Download or build
 
@@ -112,9 +113,6 @@ use the Device Manager:
    again (if it does not, reinstall Epson Scan 2).
 
 To come back to plenka, run Zadig again.
-
-Since 0.2.0 nothing else is needed; 0.1.0 needs Microsoft's
-`vc_redist.x64.exe`.
 
 ### Perfection V600
 

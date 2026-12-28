@@ -26,7 +26,8 @@ sur la fenêtre.
 
 1. Réglez **Film** (Négatif couleur, Négatif N&B ou Diapositive),
    **Format** (`135`, `6x7`… ou `auto`) et **Résolution**. Pour un film
-   couleur, cochez **Nettoyage infrarouge**.
+   couleur, laissez **Nettoyage infrarouge** coché, sauf si votre scanner
+   [n'a pas d'infrarouge](scanners.md).
 2. Cliquez sur **Aperçu**. Le porte-film est numérisé rapidement, et les
    vues trouvées y sont dessinées, numérotées.
 3. Vérifiez-les. Une vue est fausse ? Faites glisser ses bords, ou dessinez
@@ -59,9 +60,9 @@ et les scans ne sont jamais modifiés.
 
 ## 6. Exporter
 
-Cliquez sur **Exporter** dans la colonne de gauche, puis sur le bouton en bas du panneau. Les fichiers vont dans
-`2026-014/tiff/` : des TIFF 16 bits en pleine taille. Pour des JPEG, cochez-y
-d'abord `jpeg`.
+Cliquez sur **Exporter** dans la colonne de gauche, puis sur le bouton en bas
+du panneau. Les fichiers vont dans `2026-014/tiff/` : des TIFF 16 bits en
+pleine taille. Pour des JPEG, cochez-y d'abord `jpeg`.
 
 ## Et ensuite
 
