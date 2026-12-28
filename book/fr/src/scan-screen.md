@@ -86,6 +86,13 @@ pendant que la numérisation continue. **Numériser**, dans la colonne de gauche
 montre l'avancement à toute étape, et son panneau a **Arrêter le scan**. Arrêtée, les vues numérisées restent,
 et **Numériser** reprend avec le reste.
 
+Tant qu'elles ne sont pas numérisées, les autres vues du lot comptent dans
+l'analyse du rouleau telles que l'aperçu du porte-film les montre : la première vue
+est tout de suite proche de ce qu'elle sera avec tout le chargement, et plus souvent dans le
+bon sens. Les bandes suivantes
+peuvent encore déplacer le rouleau ; une vue que vous avez réglée
+[reste comme vous l'avez réglée](light-table.md#une-vue-réglée-pendant-que-le-rouleau-grandit).
+
 Pendant que le scanner travaille, l'ordinateur ne se met pas en veille de
 lui-même (l'écran peut s'éteindre, et fermer un portable le met toujours en
 veille). Un lot qui ne tiendrait pas sur le disque est refusé avant de

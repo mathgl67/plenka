@@ -102,7 +102,12 @@ fn a_preset_on_the_frames_selected() {
     assert_eq!(h.state().panel.target, Target::Frame);
     choose(&mut h, "Mine");
     let with = |own: &str| table(&format!("{own}\ncontrast = 0.3"));
-    let frames = |h: &Harness<'_, App>| h.state().settings.frames.clone();
+    // But for the analysis kept with a tone.
+    let frames = |h: &Harness<'_, App>| {
+        let mut f = h.state().settings.frames.clone();
+        f.values_mut().for_each(|t| drop(t.remove(plenka_roll::settings_file::REFERENCE)));
+        f
+    };
     assert_eq!(frames(&h), [(1, with(own)), (3, with(""))].into());
     assert!(of_roll(&h).is_empty());
     assert_eq!(toast(&h), "“Mine” on 2 frames; not used here: film gamma");

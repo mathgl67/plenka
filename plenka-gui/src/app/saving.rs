@@ -30,6 +30,9 @@ pub(super) struct Saving {
     /// saved once `autosave_delay` passed with the pointer released.
     pub(super) dirty_since: Option<Instant>,
     pub(super) autosave_delay: Duration,
+    /// The references of frames were made again since the last save
+    /// (`reference.rs`): alone, they are no step for undo.
+    pub(super) renewed: bool,
     /// The texts (settings, information) a save failed to write: not tried
     /// again until they change.
     pub(super) failed: Option<(String, String)>,
@@ -46,6 +49,7 @@ impl Default for Saving {
             saved: String::new(),
             dirty_since: None,
             autosave_delay: Duration::from_secs(1),
+            renewed: false,
             failed: None,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -109,7 +113,9 @@ impl App {
         ok &= self.save_info(&dir);
         self.saving.dirty_since = None;
         self.saving.failed = (!ok).then(|| self.texts_now());
-        if record && before != self.texts_saved() {
+        let after = self.texts_saved();
+        let renewed = std::mem::take(&mut self.saving.renewed) && before.1 == after.1 && super::reference::alike(&before.0, &after.0);
+        if record && !renewed && before != after {
             self.saving.record(Step::Texts(before));
         }
     }

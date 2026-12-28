@@ -732,6 +732,45 @@ fn clipping_shot() {
 /// Each step in the smallest window and in a wide one.
 #[test]
 #[ignore]
+fn pictures_of_a_frame_off_the_roll() {
+    let d = bw_roll("off-shots", 5);
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/plenka-gui-shots");
+    for lang in ["en", "fr"] {
+        std::fs::create_dir_all(out.join(lang)).unwrap();
+    }
+    let mut h = harness(d.to_path_buf(), true);
+    settle(&mut h);
+    h.set_size(egui::vec2(1100.0, 760.0));
+    h.state_mut().set(Some(1), "contrast", Some(toml::Value::Float(0.2)));
+    h.state_mut().setting_changed("contrast", Some(0));
+    settle(&mut h);
+    h.state_mut().count_frames(&[3, 4]);
+    h.state_mut().select(0);
+    settle(&mut h);
+    shoot(&mut h, &out, "off-the-roll-sheet");
+    let at = egui::pos2(200.0, 150.0);
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerMoved(at));
+        h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() });
+        h.run_steps(2);
+    }
+    h.get_by(|n| n.role() == Role::Button && n.label().is_some_and(|l| l.starts_with("Bring to the roll"))).click();
+    h.run_steps(4);
+    shoot(&mut h, &out, "off-the-roll-menu");
+    h.key_press(egui::Key::Escape);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    let size = std::mem::replace(&mut h.state_mut().thumb, 130.0);
+    settle(&mut h);
+    shoot(&mut h, &out, "off-the-roll-small");
+    h.state_mut().thumb = size;
+    go(&mut h, Step::Frame);
+    settle(&mut h);
+    shoot(&mut h, &out, "off-the-roll-frame");
+}
+
+#[test]
+#[ignore]
 fn pictures_of_the_steps() {
     let dir = synthetic_roll("step-shots", 5);
     let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/plenka-gui-shots");

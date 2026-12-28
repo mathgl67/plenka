@@ -15,7 +15,7 @@ use plenka_roll::progress::{Cancelled, Event, Halt, Pass, Report};
 use plenka_roll::parity::{self, Amount, Cost, Outcome, Standing, Step};
 use plenka_roll::renumber::Ranges;
 use plenka_roll::scanning::{self, BatchStep};
-use plenka_roll::settings::{AreaMm, ColorSpaceArg, ConvertArgs, OutFormat, ScanFramesArgs};
+use plenka_roll::settings::{AreaMm, ColorSpaceArg, ConvertArgs, OutFormat, RollFilm, ScanFramesArgs};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -75,6 +75,9 @@ pub enum Msg {
     /// A frame's scan is written (with its infrared pass): the roll can
     /// show it while the next ones are scanned.
     FrameScanned(std::path::PathBuf),
+    /// The frames of the batch under way for the roll in `dir`, measured on the
+    /// holder's preview with the black level and the film `of`.
+    Foreseen { dir: PathBuf, of: (Option<[f32; 3]>, RollFilm), frames: Vec<(PathBuf, Arc<Measured>)> },
     /// The report for support is written, there (or not).
     SupportWritten(Result<PathBuf, String>),
     /// The work on the roll's parity numbered `round`: at this step, then
@@ -1094,6 +1097,26 @@ pub struct HolderPreview {
     pub ejects: bool,
     /// The holder's black level (color film).
     pub black: Option<[f32; 3]>,
+    /// Its file.
+    pub path: PathBuf,
+}
+
+/// Measure the frames of `batch` on its preview, for the analysis of the roll
+/// in `dir` while they are scanned. Without it, the roll is analysed on the
+/// frames scanned alone.
+pub fn foresee(dir: PathBuf, batch: crate::scan::Batch, a: ConvertArgs, to: ToApp) {
+    std::thread::spawn(move || {
+        let result = guarded(|| {
+            let preview = plenka_roll::tiff::read(&batch.preview)?;
+            let areas: Vec<AreaMm> = batch.frames.iter().map(|f| f.1).collect();
+            let measured = convert::measure_preview(&preview, &areas, &a, &Quiet);
+            Ok(batch.frames.into_iter().zip(measured).filter_map(|((p, _), m)| Some((p, Arc::new(m?)))).collect())
+        });
+        match result {
+            Ok(frames) => to.send(Msg::Foreseen { dir, of: (a.black, a.film), frames }),
+            Err(e) => to.send(Msg::Line(format!("{}: {e:#}", batch.preview.display()))),
+        }
+    });
 }
 
 /// A linear scan for the screen, brightest at white, as on a light table.
@@ -1127,7 +1150,7 @@ pub fn scan_preview(open: Opener, a: ScanFramesArgs, prefix: String, batch: Stri
         let result = guarded(|| {
             let (mut s, model) = open(&a, &to)?;
             let p = scanning::preview(s.as_mut(), &a, &prefix, &batch, &to)?;
-            Ok(Box::new(HolderPreview { image: linear_image(&p.image), dpi: p.image.resolution as f64, areas: p.areas_mm(), black: p.black, ejects: model.as_deref().is_some_and(|m| m.contains("OpticFilm 135")), fits: p.detection.fits, scanner: model }))
+            Ok(Box::new(HolderPreview { image: linear_image(&p.image), dpi: p.image.resolution as f64, areas: p.areas_mm(), black: p.black, ejects: model.as_deref().is_some_and(|m| m.contains("OpticFilm 135")), fits: p.detection.fits, scanner: model, path: p.path }))
         });
         to.send(Msg::HolderPreview(result.map_err(|e| format!("{e:#}"))));
     });

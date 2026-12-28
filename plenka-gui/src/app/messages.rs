@@ -26,6 +26,13 @@ pub(super) struct Work {
     /// The slow part of the roll's analysis, kept while the measurements
     /// stay the same.
     pub(super) analysis_cache: Arc<AnalysisCache>,
+    /// The frames kept as they were set that the roll has left behind.
+    pub(super) apart: std::collections::BTreeMap<usize, plenka_roll::convert::Apart>,
+    /// The frames (their scans) set before the roll was analysed: they keep
+    /// the analysis to come.
+    pub(super) to_keep: std::collections::BTreeSet<PathBuf>,
+    /// The frames of the batch under way, seen on its preview.
+    pub(super) foreseen: Option<super::reference::Foreseen>,
     /// The generation of the last render that finished.
     pub(super) rendered: u64,
     /// The frame view's renders.
@@ -84,6 +91,9 @@ impl Work {
             analysis_of: Vec::new(),
             analysed: 0,
             analysis_cache: Default::default(),
+            apart: Default::default(),
+            to_keep: Default::default(),
+            foreseen: None,
             rendered: 0,
             viewer: work::Viewer::new(ToApp { tx: tx.clone(), ctx: ctx.clone(), cancel: Arc::new(AtomicBool::new(false)) }),
             tx,
@@ -130,7 +140,8 @@ impl App {
         self.work.launched = None;
         self.work.viewer.forget();
         (self.work.analysis, self.work.analysis_of) = (None, Vec::new());
-        self.work.analysis_cache = Default::default();
+        self.work.apart.clear();
+        self.forget_analyses();
         self.delete.clear();
         self.renumbering = None;
         self.others = None;
@@ -177,7 +188,7 @@ impl App {
         // The selected frame and those in view first.
         let first: Vec<usize> = self.selected.into_iter().chain(self.visible.iter().copied()).collect();
         todo.sort_by_key(|(i, ..)| first.iter().position(|j| j == i).unwrap_or(usize::MAX));
-        self.work.analysis_cache = Default::default();
+        self.forget_analyses();
         work::measure(todo, roll, self.work.measure_round, self.to_app(ctx, self.work.measure_cancel.clone()));
     }
 
@@ -305,8 +316,10 @@ impl App {
                     if generation == self.work.generation.load(Ordering::Relaxed) {
                         (self.work.analysis, self.work.analysis_of) = (Some(analysis), frames);
                         self.work.analysed = generation;
+                        self.analysis_came();
                     }
                 }
+                Msg::Foreseen { dir, of, frames } => self.foreseen(dir, of, frames),
                 Msg::Rendered { generation } => {
                     if generation == self.work.generation.load(Ordering::Relaxed) {
                         self.work.rendered = generation;
@@ -353,6 +366,9 @@ impl App {
         for s in scanned {
             self.scanned(ctx, s);
         }
+        if !self.scan.busy() {
+            self.batch_over();
+        }
         if new {
             self.look_at_protection();
         }
@@ -384,7 +400,7 @@ impl App {
                     f.dirt = measured.dirt;
                     (f.measured, f.proxy) = (Some(measured), Some(proxy));
                 }
-                self.work.analysis_cache = Default::default();
+                self.forget_analyses();
             }
             Err(error) => {
                 self.fail(format!("frame {}: {error}", self.number_of(index)));
@@ -501,7 +517,17 @@ impl App {
     /// level and the frame format in the roll's settings (unless they set
     /// them) and opens the roll, unless it is open; each frame then joins
     /// it, if it is still the roll open, measured as it comes.
-    pub(super) fn scanned(&mut self, ctx: &egui::Context, s: Scanned) {
+    pub(super) fn scanned(&mut self, ctx: &egui::Context, mut s: Scanned) {
+        let (batch, dir) = (s.batch.take(), s.dir.clone());
+        self.join(ctx, s);
+        if let Some(batch) = batch
+            && self.dir.as_deref() == Some(dir.as_path())
+        {
+            self.foresee(ctx, batch);
+        }
+    }
+
+    fn join(&mut self, ctx: &egui::Context, s: Scanned) {
         let open = self.dir.as_deref() == Some(s.dir.as_path());
         if !s.first {
             // Another roll opened meanwhile is left alone.
@@ -572,6 +598,8 @@ impl App {
         if self.frames.iter().any(|f| f.path == path) {
             return;
         }
+        // The roll is about to move.
+        self.keep_all();
         let number = plenka_roll::files::frame_number(path, self.frames.len());
         self.frames.push(Frame::new(number, path.to_path_buf()));
         self.infrared |= plenka_roll::files::ir_path(path).exists();
@@ -693,6 +721,7 @@ impl App {
     pub(super) fn recompute(&mut self, ctx: &egui::Context) {
         let Some(dir) = self.dir.clone() else { return };
         let mut added = 0;
+        self.keep_all();
         for (number, path) in plenka_roll::files::roll_scans(&dir) {
             if !self.frames.iter().any(|f| f.path == path) {
                 self.frames.push(Frame::new(number, path));

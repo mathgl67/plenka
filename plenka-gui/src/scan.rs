@@ -85,6 +85,8 @@ struct Shown {
     size_mm: (f64, f64),
     /// The film, the place and the format it was detected for.
     key: Key,
+    /// Its file.
+    path: PathBuf,
 }
 
 /// What the scans took, for the time the next ones will: by scanner and
@@ -124,6 +126,15 @@ pub struct Scanned {
     pub black: Option<[f32; 3]>,
     pub frame_size: Option<String>,
     pub slide: bool,
+    /// With the first frame: the batch it is of.
+    pub batch: Option<Batch>,
+}
+
+/// The frames a batch scans, and the holder's preview they were found on.
+#[derive(Clone, Debug)]
+pub struct Batch {
+    pub preview: PathBuf,
+    pub frames: Vec<(PathBuf, AreaMm)>,
 }
 
 /// The scan's settings the interface keeps between runs.
@@ -254,6 +265,12 @@ impl ScanScreen {
         self.job.is_some()
     }
 
+    /// As while frames are scanned, or at rest again.
+    #[cfg(test)]
+    pub fn pretend_busy(&mut self, busy: bool) {
+        self.job = busy.then_some(Job::Frames { at: 1, count: 4, percent: 0.0, written: 1 });
+    }
+
     /// What the work says from another screen: the frame being scanned, or
     /// that the scanner asks for something.
     pub fn badge(&self) -> Option<String> {
@@ -382,13 +399,13 @@ impl ScanScreen {
                 self.job = None;
                 match r {
                     Ok(p) => {
-                        let HolderPreview { image, dpi, areas, black, ejects, fits, scanner } = *p;
+                        let HolderPreview { image, dpi, areas, black, ejects, fits, scanner, path } = *p;
                         (self.ejects, self.scanner) = (ejects, scanner);
                         self.fits = areas.iter().copied().zip(fits).collect();
                         let [w, h] = image.resolution();
                         let size_mm = (w as f64 / dpi * 25.4, h as f64 / dpi * 25.4);
                         let texture = ctx.load_texture("holder-preview", image, egui::TextureOptions::LINEAR);
-                        self.shown = Some(Shown { texture, size_mm, key: self.key() });
+                        self.shown = Some(Shown { texture, size_mm, key: self.key(), path });
                         self.status = areas.is_empty().then(|| Ok(tr!("no frames found: draw them on the preview").to_string()));
                         (self.areas, self.black, self.selected, self.zoom) = (areas, black, None, Zoom::default());
                     }
@@ -421,7 +438,7 @@ impl ScanScreen {
                 };
                 let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
                 let frame_size = (self.frame_size != "auto").then(|| self.frame_size.clone());
-                return Ok(Some(Scanned { path, first, dir, black: self.black, frame_size, slide: self.film == Film::Slide }));
+                return Ok(Some(Scanned { path, first, dir, black: self.black, frame_size, slide: self.film == Film::Slide, batch: self.batch_seen().filter(|_| first) }));
             }
             Msg::ScanDone(r) => {
                 self.running = None;
@@ -450,6 +467,13 @@ impl ScanScreen {
             other => return Err(other),
         }
         Ok(None)
+    }
+
+    /// The batch under way, as its preview shows it.
+    pub(crate) fn batch_seen(&self) -> Option<Batch> {
+        let ((prefix, first), shown) = (self.running.as_ref()?, self.shown.as_ref()?);
+        let frames = self.areas.iter().zip(*first..).map(|(&area, n)| (plenka_roll::files::roll_file(prefix, &format!("{n:02}.tiff")), area)).collect();
+        Some(Batch { preview: shown.path.clone(), frames })
     }
 
     fn job_report(&mut self, tx: &std::sync::mpsc::Sender<Msg>, ctx: &egui::Context) -> ToApp {
@@ -1080,7 +1104,7 @@ mod tests {
         let areas = vec![(1.0, 1.0, 56.0, 56.0), (1.0, 60.0, 56.0, 56.0), (1.0, 120.0, 56.0, 30.0)];
         let image = egui::ColorImage::new([10, 10], vec![egui::Color32::GRAY; 100]);
         let fits = vec![Fit::Found, Fit::Blank, Fit::Found];
-        s.receive(Msg::HolderPreview(Ok(Box::new(HolderPreview { image, dpi: 1.0, areas: areas.clone(), black: None, ejects: false, fits, scanner: Some("V850".into()) }))), &ctx).ok().unwrap();
+        s.receive(Msg::HolderPreview(Ok(Box::new(HolderPreview { image, dpi: 1.0, areas: areas.clone(), black: None, ejects: false, fits, scanner: Some("V850".into()), path: PathBuf::new() }))), &ctx).ok().unwrap();
         assert!(s.takes().unwrap().contains(" in all") && !s.takes().unwrap().contains("Time"));
         // The last one short, the second blank; one moved was looked at.
         assert_eq!(s.doubts(), [(1, DOUBTS[1]), (2, DOUBTS[0])]);
@@ -1160,7 +1184,7 @@ mod tests {
         s.set_folder(Some(Path::new("roll")));
         let image = egui::ColorImage::new([100, 50], vec![egui::Color32::GRAY; 5000]);
         let areas = vec![(1.0, 1.0, 24.0, 36.0), (30.0, 1.0, 24.0, 36.0), (60.0, 1.0, 24.0, 36.0)];
-        let preview = |areas: Vec<AreaMm>| Msg::HolderPreview(Ok(Box::new(HolderPreview { image: image.clone(), dpi: 100.0, areas, black: Some([0.001; 3]), ejects: true, fits: Vec::new(), scanner: Some("V850".into()) })));
+        let preview = |areas: Vec<AreaMm>| Msg::HolderPreview(Ok(Box::new(HolderPreview { image: image.clone(), dpi: 100.0, areas, black: Some([0.001; 3]), ejects: true, fits: Vec::new(), scanner: Some("V850".into()), path: PathBuf::new() })));
         s.job = Some(waiting());
         assert!(s.receive(preview(Vec::new()), &ctx).ok().unwrap().is_none());
         assert_eq!(s.status, Some(Ok("no frames found: draw them on the preview".into())));

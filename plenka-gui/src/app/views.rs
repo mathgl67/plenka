@@ -407,6 +407,9 @@ fn tag_colored(painter: &egui::Painter, at: egui::Pos2, align: egui::Align2, tex
     patch
 }
 
+/// The room a frame's number takes with its sliders and the edges.
+const NUMBERED: f32 = 64.0;
+
 /// What the sheet's menu does to a frame, or to those selected with
 /// it.
 #[derive(Clone)]
@@ -420,6 +423,10 @@ enum FrameAction {
     Paste,
     Reset,
     Reject,
+    /// Left out of the roll's analysis, or counted again.
+    Count,
+    /// Brought to the roll as it is now: its look kept, or its settings.
+    ToRoll(bool),
     SelectAll,
     /// A signature or a border of its own; none: the roll's.
     Give(Mark, Option<String>),
@@ -934,6 +941,12 @@ impl App {
         let focus = self.focus_of(i, median);
         let soft = focus.is_some_and(|f| f.1 < super::SOFT);
         paint_frame(ui, rect, f, at, (selected, self.selected == Some(i), resp.hovered()), self.backdrop, !self.set_apart(i).is_empty(), dusty.is_some(), soft);
+        // Where the filmstrip has no room for it, the hover text says it.
+        let mark = if self.uncounted(i) { Some(tr!("not counted")) } else { self.work.apart.contains_key(&i).then(|| tr!("off the roll")) };
+        let room = |text: &str| ui.painter().layout_no_wrap(text.into(), egui::FontId::proportional(look::TEXT), over::TEXT).size().x + NUMBERED < rect.width();
+        if let Some(text) = mark.filter(|t| room(t)) {
+            tag_colored(ui.painter(), rect.right_top() + egui::vec2(-8.0, 5.0), egui::Align2::RIGHT_TOP, text.into(), over::TEXT);
+        }
         if self.rejected(i) {
             // Inside the selection's ring.
             ui.painter().rect_filled(rect.shrink(4.0), look::CORNER, over::REJECTED);
@@ -951,6 +964,10 @@ impl App {
             hover.push('\n');
             hover.push_str(&tr!("Own settings: {}", own));
         }
+        for more in self.apart_words(i).into_iter().chain(self.uncounted(i).then(|| tr!("left out of the roll's analysis").to_string())) {
+            hover.push('\n');
+            hover.push_str(&more);
+        }
         let resp = resp.on_hover_text(hover);
         let clicked = Click::of(ui, &resp).map(|c| (i, c));
         let mut menu = None;
@@ -958,7 +975,7 @@ impl App {
             // Asked for the menu open alone: it looks at the files' paths.
             let of = if selected { self.selection() } else { vec![i] };
             let written = self.not_rejected(of.iter().copied()).len();
-            let state = MenuState { count: of.len(), busy: self.files_busy(), can_export: written > 0 && self.can_export(), rejected: written == 0, large: self.view.open };
+            let state = MenuState { count: of.len(), busy: self.files_busy(), can_export: written > 0 && self.can_export(), rejected: written == 0, large: self.view.open, apart: !self.off_the_roll(&of).is_empty(), uncounted: of.iter().all(|&i| self.uncounted(i)) };
             let marks = |ui: &mut egui::Ui| self.mark_menus(ui, i).map(|(m, v)| FrameAction::Give(m, v));
             if let Some(action) = frame_menu(ui, state, marks) {
                 menu = Some((i, action));
@@ -993,6 +1010,8 @@ impl App {
             FrameAction::Paste => ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste),
             FrameAction::Reset => self.reset_frames(&all),
             FrameAction::Reject => self.reject_frames(&all),
+            FrameAction::Count => self.count_frames(&all),
+            FrameAction::ToRoll(look) => self.bring_to_roll(&all, look),
             FrameAction::SelectAll => self.select_all(),
             FrameAction::Give(mark, v) => self.give_frames(mark, &all, v.as_deref()),
             FrameAction::Export => self.ask_export_selection(ctx),
@@ -1330,18 +1349,18 @@ impl App {
     pub(super) fn pick_at(&mut self, i: usize, orient: work::Orient, at: (f32, f32), pick: Pick) -> bool {
         let (key, number) = (pick.aim.key(), self.frames[i].number);
         if pick.aim == Aim::Gray {
-            let Some(b) = self.gray_at(i, orient, at) else {
+            // A frame with a balance of its own would not show the roll's.
+            let own = pick.frame.is_some() || self.settings.frames.get(&number).is_some_and(|t| t.contains_key(key));
+            let Some(b) = self.gray_at(i, orient, at, !own) else {
                 self.say(tr!("too dark or too colored there to be made gray").to_string());
                 return false;
             };
             let b = b.map(|v| (v * 100.0).round() / 100.0 + 0.0);
-            // A frame with a balance of its own would not show the roll's.
-            let own = pick.frame.is_some() || self.settings.frames.get(&number).is_some_and(|t| t.contains_key(key));
             self.say(tr!("balance: {}", super::ring::balance_text(b)));
             self.picked(i, key, own, super::settings_panel::point_value(&b));
             return true;
         }
-        let Some(d) = self.densities_at(i, orient, at) else { return false };
+        let Some(d) = self.densities_at(i, orient, at, pick.frame.is_none()) else { return false };
         self.picked(i, key, pick.frame.is_some(), super::settings_panel::point_value(&d));
         true
     }
@@ -1445,11 +1464,15 @@ struct MenuState {
     rejected: bool,
     /// The frame view is open: nothing to open.
     large: bool,
+    /// Some keep an analysis the roll has left behind.
+    apart: bool,
+    /// All of them are left out of the roll's analysis.
+    uncounted: bool,
 }
 
 /// A frame's context menu (sheet, filmstrip), `marks` its signature's
 /// and its border's: the action chosen.
-fn frame_menu(ui: &mut egui::Ui, MenuState { count, busy, can_export, rejected, large }: MenuState, marks: impl FnOnce(&mut egui::Ui) -> Option<FrameAction>) -> Option<FrameAction> {
+fn frame_menu(ui: &mut egui::Ui, MenuState { count, busy, can_export, rejected, large, apart, uncounted }: MenuState, marks: impl FnOnce(&mut egui::Ui) -> Option<FrameAction>) -> Option<FrameAction> {
     if count > 1 {
         ui.weak(tr!("{} frames selected", count));
     }
@@ -1468,9 +1491,18 @@ fn frame_menu(ui: &mut egui::Ui, MenuState { count, busy, can_export, rejected, 
         (FrameAction::Paste, tr!("Paste settings"), "Ctrl+V".to_string()),
         (FrameAction::Reset, tr!("Reset frame settings"), keys_of(Act::ResetFrames)),
         (FrameAction::Reject, if rejected { tr!("No longer rejected") } else { tr!("Reject") }, keys_of(Act::Reject)),
+        (FrameAction::Count, if uncounted { tr!("Count in the roll again") } else { tr!("Leave out of the roll's analysis") }, String::new()),
         (FrameAction::SelectAll, tr!("Select all"), keys_of(Act::SelectAll)),
     ];
     for (action, text, keys) in items {
+        // Beside what else ties the frame to the roll.
+        if apart && matches!(action, FrameAction::Count) {
+            let chosen = ui.menu_button(tr!("Bring to the roll as it is now"), super::App::to_roll_menu).inner.flatten();
+            if let Some(look) = chosen {
+                ui.close();
+                return Some(FrameAction::ToRoll(look));
+            }
+        }
         if ui.add(egui::Button::new(text).shortcut_text(keys)).clicked() {
             ui.close();
             return Some(action);

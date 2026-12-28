@@ -267,6 +267,8 @@ fn more_keys_of_the_roll_screen() {
     press(&mut h, egui::Modifiers::NONE, egui::Key::F7);
     assert!(!h.state().hide_panel);
     press(&mut h, egui::Modifiers::NONE, egui::Key::Enter);
+    // The controls that come with the picture are there.
+    settle(&mut h);
     // Tab goes to a control, which takes Enter and the arrows; the letters
     // still do what they do. Escape gives the keys back, and only that.
     press(&mut h, egui::Modifiers::NONE, egui::Key::Tab);

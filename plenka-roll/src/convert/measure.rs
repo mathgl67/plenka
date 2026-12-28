@@ -3,7 +3,7 @@
 
 //! The analysis pass: what each frame shows, then the roll's analysis.
 
-use super::{bw_params, crop_loaded, flattened, load_straight, refs, report_analysis, Dirt, Known, Loaded, Proxy, RollFrame};
+use super::{bw_params, crop_loaded, flattened, key_of, load_straight, preview_frame, Reference, refs, report_analysis, Dirt, Known, Loaded, Proxy, RollFrame};
 use crate::files::frame_number;
 use crate::perf;
 use crate::progress::Report;
@@ -90,6 +90,20 @@ fn measure(f: &RollFrame, a: &ConvertArgs, proxy: Option<usize>, known: Option<&
     let a = f.args.as_ref().unwrap_or(a);
     let straight = load_straight(f, a, f.mask.as_deref(), known, r)?;
     let proxy = proxy.map(|long_edge| Proxy::new(&straight, long_edge));
+    Ok((measure_loaded(straight, a, r)?, proxy))
+}
+
+/// The frames a batch is to scan, measured on the holder's preview: `areas`
+/// (mm) of `preview`, for [`AnalysisCache::with`]. One that cannot be is left
+/// out.
+pub fn measure_preview(preview: &plenka_drivers::esci::job::Image, areas: &[crate::settings::AreaMm], a: &ConvertArgs, r: &dyn Report) -> Vec<Option<Measured>> {
+    // Where the pictures lie is not drawn on it, nor is its dust cleaned.
+    let a = ConvertArgs { picture: None, angle: 0.0, ratio: Default::default(), ..flattened(a) };
+    areas.iter().map(|&area| measure_loaded(preview_frame(preview, area, &a, r)?, &a, r).ok()).collect()
+}
+
+/// [`measure`] of a frame loaded, straightened.
+fn measure_loaded(straight: Loaded, a: &ConvertArgs, r: &dyn Report) -> Result<Measured> {
     let frame = crop_loaded(straight, &flattened(a), None);
     check_base(&frame, a, r)?;
     let px = frame.img.width as usize * frame.img.height as usize;
@@ -104,8 +118,7 @@ fn measure(f: &RollFrame, a: &ConvertArgs, proxy: Option<usize>, known: Option<&
             .collect();
         r.line(format!("  straightened: {}", axes.join(", ")));
     }
-    let m = Measured { sides: perf::timed("sides", px, || side_cues(&frame, a)), samples, mask: frame.mask, borders: frame.borders, skew: frame.skew, dirt: frame.dirt, focus: frame.focus, upright: frame.upright };
-    Ok((m, proxy))
+    Ok(Measured { sides: perf::timed("sides", px, || side_cues(&frame, a)), samples, mask: frame.mask, borders: frame.borders, skew: frame.skew, dirt: frame.dirt, focus: frame.focus, upright: frame.upright })
 }
 
 /// The roll's rendering, from its frames' measurements: one analysis
@@ -125,12 +138,31 @@ pub struct RollAnalysis {
     pub size: (Option<f64>, Option<f64>),
     /// Each frame's rotation, degrees.
     pub rotations: Vec<u16>,
+    /// The frames that keep the analysis they were set on ([`Reference`]).
+    pub held: std::collections::BTreeMap<usize, plenka_filmscan::negative::Analysis>,
+    /// What stands for the settings each frame's analysis was made with
+    /// ([`frame_key`]).
+    pub keys: Vec<u32>,
 }
 
 impl RollAnalysis {
     /// The analysis frame `i` is rendered with.
     pub fn of_frame(&self, i: usize) -> &plenka_filmscan::negative::Analysis {
+        self.held.get(&i).unwrap_or_else(|| self.of_roll(i))
+    }
+
+    /// The analysis the roll as it is now gives frame `i`, whatever the one
+    /// it keeps.
+    pub fn of_roll(&self, i: usize) -> &plenka_filmscan::negative::Analysis {
         self.automatic.get(&i).unwrap_or_else(|| self.adapted.as_ref().map_or(&self.analysis, |f| &f[i]))
+    }
+
+    /// [`Self::of_roll`] for frame `i` to keep, of a roll analysed with `a`
+    /// where the frame has the settings `fa`; none with `--per-frame`, which
+    /// no other frame moves.
+    pub fn reference(&self, i: usize, a: &ConvertArgs, fa: &ConvertArgs) -> Option<Reference> {
+        let exposed = a.exposure.0.is_none() || fa.exposure.0.is_none();
+        (!a.per_frame).then(|| Reference::new(self.keys[i], self.of_roll(i), exposed))
     }
 
     /// Where the picture of a frame lies in its scan (`--crop auto`).
@@ -196,7 +228,10 @@ const ANALYSES_KEPT: usize = 4;
 /// or added.
 #[derive(Default)]
 pub struct AnalysisCache {
-    merged: std::sync::OnceLock<plenka_filmscan::negative::Collector>,
+    /// The samples of the frames that count, and which these are.
+    merged: std::sync::Mutex<Option<(Vec<bool>, std::sync::Arc<plenka_filmscan::negative::Collector>)>>,
+    /// Frames not scanned yet, as the holder's preview shows them.
+    foreseen: Vec<std::sync::Arc<Measured>>,
     /// The latest first, at most [`ANALYSES_KEPT`].
     analyses: std::sync::Mutex<Vec<(AnalysisKey, plenka_filmscan::negative::Analysis)>>,
 }
@@ -215,21 +250,52 @@ struct AnalysisKey {
     film: RollFilm,
     black_point: Option<Vec<f32>>,
     white_point: Option<Vec<f32>>,
+    counted: Vec<bool>,
+}
+
+/// Which `frames` count in the roll's analysis: all but those left out of it
+/// (`uncounted`), or every one when none would.
+fn counted(frames: &[RollFrame]) -> Vec<bool> {
+    let counted: Vec<bool> = frames.iter().map(|f| f.args.as_ref().is_none_or(|a| !a.uncounted)).collect();
+    if counted.contains(&true) { counted } else { vec![true; frames.len()] }
 }
 
 impl AnalysisCache {
+    /// A cache of analyses where frames not scanned yet count too, as the
+    /// holder's preview shows them ([`super::measure_preview`]), each as much
+    /// as a scan, for the tone, the orientation and the pictures' size. For the screen while a batch is scanned.
+    pub fn with(foreseen: Vec<std::sync::Arc<Measured>>) -> AnalysisCache {
+        AnalysisCache { foreseen, ..Default::default() }
+    }
+
+    /// The samples of the `measured` frames that are `counted`, then of those
+    /// foreseen.
+    fn samples(&self, measured: &[&Measured], counted: &[bool]) -> std::sync::Arc<plenka_filmscan::negative::Collector> {
+        let mut merged = self.merged.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((of, col)) = &*merged
+            && of == counted
+        {
+            return col.clone();
+        }
+        let mut those = measured.iter().zip(counted).filter(|(_, c)| **c).map(|(m, _)| m);
+        let mut col = those.next().expect("a frame counts").samples.clone();
+        those.for_each(|m| col.merge(&m.samples));
+        let each = measured.iter().map(|m| m.samples.len()).max().unwrap_or(0);
+        let channels = col.channels();
+        for m in self.foreseen.iter().filter(|m| m.samples.channels() == channels) {
+            col.merge(&m.samples.repeated(each));
+        }
+        let col = std::sync::Arc::new(col);
+        *merged = Some((counted.to_vec(), col.clone()));
+        col
+    }
+
     /// The analysis of the roll's samples (`measured`, the same each
     /// call) with the settings `a`.
-    fn analysis(&self, measured: &[&Measured], a: &ConvertArgs) -> plenka_filmscan::negative::Analysis {
-        let col = self.merged.get_or_init(|| {
-            let mut col = measured[0].samples.clone();
-            for m in &measured[1..] {
-                col.merge(&m.samples);
-            }
-            col
-        });
+    fn analysis(&self, measured: &[&Measured], counted: &[bool], a: &ConvertArgs) -> plenka_filmscan::negative::Analysis {
+        let col = self.samples(measured, counted);
         let base = a.base.as_ref().map(|b| b.0.clone());
-        let key = AnalysisKey { film_gamma: a.film_gamma, black_clip: a.black_clip, white_clip: a.white_clip, neutral_mids: a.neutral_mids, restore: a.restore, slide_color: a.slide_color, base, film: a.film, black_point: a.black_point.0.clone(), white_point: a.white_point.0.clone() };
+        let key = AnalysisKey { film_gamma: a.film_gamma, black_clip: a.black_clip, white_clip: a.white_clip, neutral_mids: a.neutral_mids, restore: a.restore, slide_color: a.slide_color, base, film: a.film, black_point: a.black_point.0.clone(), white_point: a.white_point.0.clone(), counted: counted.to_vec() };
         let mut kept = self.analyses.lock().unwrap_or_else(|e| e.into_inner());
         let mut an = match kept.iter().position(|(k, _)| *k == key) {
             Some(at) => {
@@ -267,8 +333,10 @@ pub fn analyse_roll_cached<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame
     if measured.is_empty() {
         bail!("nothing to convert");
     }
-    let analysis = perf::timed("analysis", 0, || cache.analysis(&measured, a));
-    let col = cache.merged.get().expect("merged by the analysis");
+    let counted = counted(frames);
+    let analysis = perf::timed("analysis", 0, || cache.analysis(&measured, &counted, a));
+    let col = cache.samples(&measured, &counted);
+    let keys: Vec<u32> = frames.iter().map(|f| frame_key(a, f)).collect();
     r.line("Roll:".to_string());
     report_analysis(&analysis, a, r);
     // One camera gate: the frames' pictures have one size, which places
@@ -288,24 +356,55 @@ pub fn analyse_roll_cached<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame
             })
             .collect();
         let rotations = (0..frames.len()).map(|i| rotations(a, &sides[i..=i], frames, i, r)[0]).collect();
-        return Ok(RollAnalysis { analysis, adapted: Some(alone), automatic: Default::default(), size: format_size(&found, a), rotations });
+        return Ok(RollAnalysis { analysis, adapted: Some(alone), automatic: Default::default(), size: format_size(&found, a), rotations, held: Default::default(), keys });
     }
+    // Those to come say, with the frames scanned, which side is up and how
+    // large the pictures are: a few frames alone are often wrong.
+    let ahead = cache.foreseen.iter();
+    let sides: Vec<_> = sides.into_iter().chain(ahead.clone().map(|m| m.sides)).collect();
+    let found: Vec<_> = found.into_iter().chain(ahead.filter_map(|m| m.borders)).collect();
     let size = picture_size(&found, a);
     if let (Some(w), Some(h)) = size {
         r.line(format!("  picture {w:.1} x {h:.1} mm"));
     }
     let rotations = rotations(a, &sides, frames, 0, r);
     // Restored slides get their own curves each, even without --adapt.
-    let adapt = |an: &plenka_filmscan::negative::Analysis, params: &plenka_filmscan::negative::BwParams| (a.adapt > 0.0 || (an.positive && an.curves.is_some())).then(|| col.adapt(an, params, a.adapt));
+    let adapt = |an: &plenka_filmscan::negative::Analysis, params: &plenka_filmscan::negative::BwParams| (a.adapt > 0.0 || (an.positive && an.curves.is_some())).then(|| {
+        // One left out of the analysis has the roll's.
+        let mut each = col.adapt(an, params, a.adapt).into_iter();
+        counted.iter().map(|&c| if c { each.next().expect("one for each frame counted") } else { an.clone() }).collect::<Vec<_>>()
+    });
     let adapted = adapt(&analysis, &params);
     let mut automatic = std::collections::BTreeMap::new();
     for (i, f) in frames.iter().enumerate() {
         let Some(ra) = f.args.as_ref().and_then(|fa| automatic_again(a, fa)) else { continue };
-        let an = cache.analysis(&measured, &ra);
+        let an = cache.analysis(&measured, &counted, &ra);
         let own = adapt(&an, &bw_params(&ra)).map(|mut each| each.swap_remove(i));
         automatic.insert(i, own.unwrap_or(an));
     }
-    Ok(RollAnalysis { analysis, adapted, automatic, size, rotations })
+    let mut roll = RollAnalysis { analysis, adapted, automatic, size, rotations, held: Default::default(), keys };
+    roll.held = frames.iter().enumerate().filter_map(|(i, f)| Some((i, held(f, roll.keys[i], roll.of_roll(i), r)?))).collect();
+    Ok(roll)
+}
+
+/// [`key_of`] the settings the roll's analysis has for `f`: the roll's `a`,
+/// without the points the frame makes automatic again.
+pub(super) fn frame_key(a: &ConvertArgs, f: &RollFrame) -> u32 {
+    let own = f.args.as_ref().and_then(|fa| automatic_again(a, fa));
+    key_of(own.as_ref().unwrap_or(a))
+}
+
+/// The analysis `f` keeps, in place of `roll`, the roll's; none without one,
+/// or when it was made with other settings than those of `key` (reported).
+pub(super) fn held(f: &RollFrame, key: u32, roll: &plenka_filmscan::negative::Analysis, r: &dyn Report) -> Option<plenka_filmscan::negative::Analysis> {
+    let kept = f.args.as_ref()?.reference.as_ref()?;
+    let held = kept.analysis(roll).filter(|_| kept.key == key);
+    let n = frame_number(&f.input, 0);
+    r.line(match held {
+        Some(_) => format!("  frame {n}: on the analysis it was set on"),
+        None => format!("  frame {n}: the roll's analysis is made otherwise than when it was set: it follows the roll"),
+    });
+    held
 }
 
 /// The roll's settings `a` without the exposure and the points a frame's
@@ -365,12 +464,14 @@ pub(super) fn side_cues(frame: &Loaded, a: &ConvertArgs) -> plenka_filmscan::ori
 
 /// The rotation of each frame whose sides are in `sides`, the first being
 /// `frames[first]`: `--rotate`'s angles, and for `auto` the roll's
-/// orientation (reported).
+/// orientation (reported). The sides past the last of `frames` are those of
+/// frames foreseen: they have a vote, no rotation.
 pub(super) fn rotations(a: &ConvertArgs, sides: &[plenka_filmscan::orient::Sides], frames: &[RollFrame], first: usize, r: &dyn Report) -> Vec<u16> {
     let o = plenka_filmscan::orient::orient(sides, a.mirror);
+    let count = sides.len().min(frames.len() - first);
     let number = |i: usize| frame_number(&frames[first + i].input, first + i);
     let rotation = |i: usize| frames[first + i].args.as_ref().unwrap_or(a).rotation(first + i, number(i));
-    let auto: Vec<usize> = (0..sides.len()).filter(|&i| rotation(i) == Rotate::Auto).collect();
+    let auto: Vec<usize> = (0..count).filter(|&i| rotation(i) == Rotate::Auto).collect();
     if !auto.is_empty() {
         let [left, right, top, bottom] = o.votes;
         r.line(format!(
@@ -382,7 +483,7 @@ pub(super) fn rotations(a: &ConvertArgs, sides: &[plenka_filmscan::orient::Sides
             r.line(format!("  frame {}: turned on its own, {} up ({})", number(i), side_name(o.frames[i]), o.frames[i].rotation()));
         }
     }
-    (0..sides.len())
+    (0..count)
         .map(|i| match rotation(i) {
             Rotate::Angle(r) => r,
             Rotate::Auto => o.frames[i].rotation(),

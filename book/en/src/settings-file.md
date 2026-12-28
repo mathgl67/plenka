@@ -58,6 +58,11 @@ to be taken up again: the conversion only reads `perspective`, `stretch` and
 
 `reject = true`, a frame's too, leaves the frame out of what is written; it
 still counts in the roll's analysis ([rejected frames](light-table.md)).
+`uncounted = true` does the reverse: written, but left out of the analysis.
+
+`reference`, written by the interface, keeps the roll's analysis a frame was
+[set on](light-table.md#a-frame-set-while-the-roll-grows); `plenka convert` reads
+it too. Remove the line and the frame follows the roll.
 
 `export` names the roll's [recipes](exporting.md#recipes). `format`,
 `resize`, `extra`, `color-space`, `output-depth`, `compression` and

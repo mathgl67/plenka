@@ -19,6 +19,20 @@
   are one choice; what is seen with the picture, and its background, are in **Show**.
 - A tool's key works from the sheet too: the frame selected opens with it.
 
+### A frame set stays set while the roll is scanned
+
+- A frame given a tone or a color of its own keeps the roll's analysis it was set
+  on (`reference` in `plenka.toml`): the frames scanned after it no longer change
+  it, on the screen nor in the export. The others follow the roll.
+- Marked **off the roll** once the roll has moved, it is brought to it on request,
+  its look kept or its settings.
+- While a batch is scanned, its frames to come count as the holder's preview shows
+  them: the first frame starts near its look with the whole load, and turns over less as the
+  others come.
+- **Leave out of the roll's analysis** (`uncounted = true`), for a leader or a
+  test chart.
+- plenka 0.4 refuses a `plenka.toml` with these two keys.
+
 ### Print, as under the enlarger
 
 - **Print** (T), in the frame view: the exposure in stops (1/3, 1/6, 1/12; more

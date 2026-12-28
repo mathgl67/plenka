@@ -58,6 +58,37 @@ pub const PERSPECTIVE_LINES: &str = "perspective-lines";
 /// rejected, left out of what is written ([`ConvertArgs::reject`]).
 pub const REJECT: &str = "reject";
 
+/// A frame's key that is not a [`ConvertArgs`] flag: `true`, the frame does
+/// not count in the roll's analysis ([`ConvertArgs::uncounted`]).
+pub const UNCOUNTED: &str = "uncounted";
+
+/// A frame's key that is not a [`ConvertArgs`] flag: the analysis its tone and
+/// color ([`TONE`]) were set on ([`crate::convert::Reference`]), written by the
+/// interface.
+pub const REFERENCE: &str = "reference";
+
+/// The [`PER_FRAME`] options that say how light or what color a frame is: set
+/// by eye on an analysis, which the frame then keeps ([`REFERENCE`]).
+pub const TONE: &[&str] = &[
+    "exposure",
+    "black-point",
+    "white-point",
+    "curve",
+    "shoulder",
+    "preserve-hue",
+    "balance",
+    "balance-shadows",
+    "balance-highlights",
+    "contrast",
+    "saturation",
+    "vibrance",
+    "slide-color",
+    "local",
+    "clarity",
+    "vignette",
+    "zone",
+];
+
 /// What slides default to, where negatives have other defaults: a slide
 /// has its own contrast and highlight roll-off already, and its colors are
 /// the film's once the scanner's are corrected.
@@ -194,7 +225,14 @@ impl Layer {
                 plenka_filmscan::perspective::parse_lines(text).map_err(|e| anyhow::anyhow!("{place}: `{key}`: {e}"))?;
                 continue;
             }
-            if key == REJECT {
+            if key == REFERENCE {
+                if !frame {
+                    bail!("{place}: `{key}` is a frame's, not the roll's");
+                }
+                reference_of(value).map_err(|e| anyhow::anyhow!("{place}: `{key}`: {e}"))?;
+                continue;
+            }
+            if key == REJECT || key == UNCOUNTED {
                 if !frame {
                     bail!("{place}: `{key}` is a frame's, not the roll's");
                 }
@@ -281,6 +319,11 @@ impl Layer {
     }
 }
 
+/// The [`REFERENCE`] `v` says.
+fn reference_of(v: &toml::Value) -> Result<crate::convert::Reference, String> {
+    crate::convert::Reference::parse(v.as_str().ok_or("it must be text")?)
+}
+
 /// The conversion options alone, as a command.
 fn command() -> clap::Command {
     ConvertArgs::augment_args(clap::Command::new("settings").no_binary_name(true))
@@ -320,6 +363,14 @@ pub struct Resolved {
 impl SettingsFile {
     /// Parse the text of a settings file, and check every value.
     pub fn parse(text: &str, name: &str) -> Result<SettingsFile> {
+        let file = SettingsFile::read(text, name)?;
+        file.check(name)?;
+        Ok(file)
+    }
+
+    /// [`SettingsFile::parse`] without checking the values: for a text that
+    /// was, thirty times faster.
+    pub fn read(text: &str, name: &str) -> Result<SettingsFile> {
         let mut roll: toml::Table = text.parse().map_err(|e| anyhow::anyhow!("{name}: {e}"))?;
         let mut frames = BTreeMap::new();
         if let Some(v) = roll.remove("frames") {
@@ -330,9 +381,7 @@ impl SettingsFile {
                 frames.insert(n, ft);
             }
         }
-        let file = SettingsFile { roll, frames, path: None };
-        file.check(name)?;
-        Ok(file)
+        Ok(SettingsFile { roll, frames, path: None })
     }
 
     /// Whether every value is one its option takes (`name`: for the errors).
@@ -385,7 +434,10 @@ impl SettingsFile {
             let own = Layer::of_table(t, true, &place)?;
             let mut f = roll_layer.and(&own).without_switches_off(t).args(&place)?;
             (f.frame_size, f.film) = (frame_size, film);
-            f.reject = t.get(REJECT).and_then(toml::Value::as_bool).unwrap_or(false);
+            let on = |key: &str| t.get(key).and_then(toml::Value::as_bool).unwrap_or(false);
+            (f.reject, f.uncounted) = (on(REJECT), on(UNCOUNTED));
+            // Checked with the table's keys.
+            f.reference = t.get(REFERENCE).and_then(|v| reference_of(v).ok()).map(std::sync::Arc::new);
             frames.insert(n, f);
         }
         Ok(Resolved { roll, frames })
@@ -565,6 +617,36 @@ dust = false
         for wrong in ["reject = true\n", "[frames.7]\nreject = \"yes\"\n"] {
             assert!(SettingsFile::parse(wrong, "test").is_err(), "{wrong}");
         }
+    }
+
+    /// The analysis a frame keeps, and whether it counts: a frame's alone.
+    #[test]
+    fn a_frame_keeps_its_analysis() {
+        let kept = "key=1 base=0.5 black=0 white=1 contrast=0.6 exposure=1";
+        let f = SettingsFile::parse(&format!("[frames.7]\nexposure = 1\nreference = \"{kept}\"\n[frames.8]\nuncounted = true\n"), "test").unwrap();
+        let res = f.resolve(&Layer::default(), "test").unwrap();
+        assert_eq!(res.frames[&7].reference.as_ref().unwrap().text(), kept.replace("key=1", "key=00000001"));
+        assert!(res.frames[&8].uncounted && res.frames[&8].reference.is_none() && res.roll.reference.is_none());
+        for wrong in ["uncounted = true\n", &format!("reference = \"{kept}\"\n"), "[frames.7]\nreference = 3\n", "[frames.7]\nreference = \"key=1\"\n"] {
+            assert!(SettingsFile::parse(wrong, "test").is_err(), "{wrong}");
+        }
+    }
+
+    /// Each option of a frame is its tone and color's, or not: a new one has
+    /// to be put in one list or the other.
+    #[test]
+    fn what_a_frame_keeps_its_analysis_for() {
+        const OTHERS: &[&str] = &[
+            "vignette-size", // nothing without `vignette`
+            "grain", "color-noise", "sharpen", "sharpen-radius", "sharpen-threshold", "deblur", // its detail
+            "crop", "picture", "ratio", "angle", "perspective", "stretch", "deskew", "rotate", "mirror", // where it is
+            "ice-width", "ice-threshold", "dust", "dust-size", "dust-strength", "dust-uniformity", "retouch", // its defects
+            "signature", "border",
+        ];
+        for k in PER_FRAME {
+            assert!(TONE.contains(k) != OTHERS.contains(k), "{k}: in TONE or in OTHERS");
+        }
+        assert!(TONE.iter().chain(OTHERS).all(|k| PER_FRAME.contains(k)));
     }
 
     /// A file edited by hand keeps its comments and its order when saved:

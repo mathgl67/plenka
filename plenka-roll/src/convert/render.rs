@@ -451,7 +451,7 @@ impl<'a> Steps<'a> {
             // by their fields.
             shoulder: _, balance: _, balance_shadows: _, balance_highlights: _, black: _, zone: _, dust: _, film: _, curve: _, saturation: _, slide_color: _,
             // In the analysis, which is in a key.
-            base: _, film_gamma: _, black_clip: _, white_clip: _, black_point: _, white_point: _, exposure: _, neutral_mids: _, restore: _, adapt: _, per_frame: _,
+            base: _, film_gamma: _, black_clip: _, white_clip: _, black_point: _, white_point: _, exposure: _, neutral_mids: _, restore: _, adapt: _, per_frame: _, uncounted: _, reference: _,
             // In the frame loaded: its source, and its size.
             crop: _, picture: _, ratio: _, angle: _, perspective: _, stretch: _, deskew: _, frame_size: _, reject: _, ice_width: _, ice_threshold: _, retouch: _,
             // After the last step kept.

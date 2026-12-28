@@ -337,6 +337,36 @@ impl Collector {
         self.bases.len()
     }
 
+    /// How many pixels are sampled.
+    pub fn len(&self) -> usize {
+        self.samples[0].len()
+    }
+
+    /// Whether none is.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// One frame with its samples repeated evenly up to `n`: a frame seen
+    /// small weighs in the roll as one scanned large.
+    pub fn repeated(&self, n: usize) -> Collector {
+        assert_eq!(self.frames(), 1, "one frame is repeated");
+        let len = self.len();
+        if len == 0 || n <= len {
+            return self.clone();
+        }
+        // Each as a run: where the next one begins.
+        let end = |i: usize| ((i as u64 + 1) * n as u64).div_ceil(len as u64) as usize;
+        let run = |s: &Vec<f32>| {
+            let mut out = Vec::with_capacity(n);
+            s.iter().enumerate().for_each(|(i, &v)| out.resize(end(i), v));
+            out
+        };
+        let samples = self.samples.par_iter().map(run).collect();
+        let range = 0..n;
+        Collector { samples, ranges: vec![range], ..self.clone() }
+    }
+
     /// Add a frame: linear transmissions per channel, `w` x `h`.
     pub fn add(&mut self, planes: &[&[f32]], w: usize, h: usize) {
         assert_eq!(planes.len(), self.channels);
@@ -1045,6 +1075,19 @@ mod tests {
     /// The shadows and the highlights balanced apart: middle gray stays, each
     /// end gets its own, whole at 3 stops under and 2.5 over, and no tone
     /// passes another.
+    #[test]
+    fn samples_repeated_evenly() {
+        let plane: Vec<f32> = (0..70).map(|i| 0.1 + i as f32 * 0.01).collect();
+        let mut c = Collector::new(&[0.0], 0.0);
+        c.add(&[&plane], 10, 7);
+        for n in [0, 69, 70, 71, 100, 139, 140, 1000, 12_345] {
+            let r = c.repeated(n);
+            let to = n.max(70);
+            let evenly: Vec<f32> = (0..to).map(|i| plane[i * 70 / to]).collect();
+            assert!(r.samples[0] == evenly && r.ranges.len() == 1 && r.ranges[0] == (0..to) && r.bases == c.bases, "{n}");
+        }
+    }
+
     #[test]
     fn shadows_and_highlights_have_their_own_balance() {
         assert_eq!((tint(1.0, 1.0, 1.0), tint(0.0, 1.0, 1.0), tint(-0.1, 1.0, 1.0)), (1.0, 1.0, 1.0));

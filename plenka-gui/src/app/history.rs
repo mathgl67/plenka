@@ -16,7 +16,7 @@ use super::App;
 use eframe::egui;
 use plenka_roll::history::{self, Version};
 use plenka_roll::roll::RollFile;
-use plenka_roll::settings_file::{SettingsFile, FILE_NAME};
+use plenka_roll::settings_file::{SettingsFile, FILE_NAME, REFERENCE};
 use std::collections::BTreeSet;
 
 /// How many settings an undo names; more are counted.
@@ -170,6 +170,10 @@ impl App {
                 frames.insert(*n);
                 keys.extend(own);
             }
+        }
+        // It goes with the settings it was made for.
+        if keys.len() > 1 {
+            keys.remove(REFERENCE);
         }
         let mut what: Vec<String> = if keys.len() > NAMED { vec![tr!("{} settings", keys.len())] } else { keys.iter().map(|k| name_of(k)).collect() };
         if info {
