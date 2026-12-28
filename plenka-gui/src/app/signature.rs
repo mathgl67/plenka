@@ -163,7 +163,7 @@ impl App {
         self.dress_of(i).map(|d| d.1)
     }
 
-    /// The recipe whose signature and border the frames are shown in, the
+    /// The recipe whose signature and border the frames are shown in
     /// at the Export step: the one chosen, else the first that gives the most.
     pub(super) fn recipe_shown(&self) -> Option<&Recipe> {
         let res = self.resolved.as_ref().ok().filter(|_| self.task == Task::Export)?;

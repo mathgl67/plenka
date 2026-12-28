@@ -1,9 +1,9 @@
-# La table lumineuse
+# La planche
 
-Un rouleau s'ouvre sur la table lumineuse : toutes les vues du rouleau,
+Un rouleau s'ouvre sur la planche : toutes les vues du rouleau,
 rendues comme l'export les écrira.
 
-![La table lumineuse](images/light-table.webp)
+![La planche](images/light-table.webp)
 *Chaque vue sur son passe-partout gris moyen, son numéro et ses marques au-dessus.*
 
 Chaque vue apparaît une fois mesurée, d'abord sur sa propre analyse
@@ -27,15 +27,15 @@ visibles sont rendues en premier.
   assombries, mais aucun export ne les écrit et la planche contact ne les
   montre pas ; <kbd>X</kbd> à nouveau les reprend. Elles comptent toujours dans
   l'analyse du rouleau : écarter une vue ne change pas les autres. Dès
-  qu'une l'est, **Toutes**, **Gardées**, **Écartées** dans la barre choisissent
-  les vues montrées. Avec **Gardées**, une vue écartée laisse la place à la
+  qu'une l'est, le menu **Afficher** choisit les vues montrées : toutes,
+  **Les gardées**, **Les écartées**. Avec **Les gardées**, une vue écartée laisse la place à la
   suivante : <kbd>X</kbd> ou <kbd>Droite</kbd> sur chacune trie un rouleau en
   une passe.
-- <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+molette, ou **Taille** à droite
-  de la barre (dans une fenêtre assez large), agrandit ou réduit les vues ; les rangées
+- <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+molette, ou **Taille** dans
+  le menu **Afficher**, agrandit ou réduit les vues ; les rangées
   remplissent toujours la largeur.
-- Chaque vue est posée sur un passe-partout gris moyen ; les trois carrés à droite de la
-  barre du haut, ou <kbd>F9</kbd>, les mettent sur du noir ou du blanc
+- Chaque vue est posée sur un passe-partout gris moyen ; les trois carrés du
+  menu **Afficher**, ou <kbd>F9</kbd>, les mettent sur du noir ou du blanc
   ([le fond](frame-view.md#le-fond)).
 - Une vue avec de petits curseurs à côté de son numéro a des **réglages
   propres** : un réglage, un recadrage à la main, des masques ou une retouche à
@@ -55,30 +55,30 @@ visibles sont rendues en premier.
 |---|---|
 | une vue de plus, ou de moins | <kbd>Ctrl</kbd>+clic |
 | toutes celles jusqu'à une vue | <kbd>Maj</kbd>+clic, ou <kbd>Maj</kbd> avec les flèches, <kbd>Début</kbd> ou <kbd>Fin</kbd> |
-| toutes les vues | **Tout sélectionner**, ou <kbd>Ctrl</kbd>+<kbd>A</kbd> |
-| les autres, ou celles avec leurs réglages propres, poussiéreuses, floues, écartées | le menu **Sélectionner par…** |
+| toutes les vues | **Sélectionner** > **Tout sélectionner**, ou <kbd>Ctrl</kbd>+<kbd>A</kbd> |
+| les autres, ou celles avec leurs réglages propres, poussiéreuses, floues, écartées | le menu **Sélectionner** |
 | de nouveau une seule | cliquez-la, ou <kbd>Échap</kbd> |
-| aucune | cliquez à côté des vues, ou <kbd>Échap</kbd> à nouveau |
+| aucune | cliquez à côté des vues, <kbd>Échap</kbd> à nouveau, ou **Tout le rouleau** dans le panneau |
 
 Le bandeau de film sous la [vue en grand](frame-view.md) sélectionne de la
 même façon. La vue au bord plus épais est la vue active : l'histogramme,
 les valeurs du panneau et la vue en grand sont les siens.
 
-La barre au-dessus de la table lumineuse (grisée tant qu'aucune vue
+Les icônes de la barre (grisées tant qu'aucune vue
 n'est sélectionnée), un clic droit sur une vue
 sélectionnée et les touches agissent alors sur toutes :
 
-- **Tourner à gauche**, **Tourner à droite** (des icônes dans la barre, leur
+- **Tourner à gauche**, **Tourner à droite** (les icônes disent leur
   nom sous le pointeur) : chacune depuis sa propre
   rotation ; **Miroir** : toutes pareil ;
 - **Réinitialiser** : retour aux réglages du rouleau, les images tracées à
   la main gardées ;
-- **Signature** et **Bordure**, l'onglet **Export** ouvert :
+- **Signature** et **Bordure**, à l'étape **Exporter** ou dans le menu :
   [les leurs](exporting.md#bordures), à la place de celles du rouleau ;
 - **Supprimer…** : une seule confirmation pour toutes.
 
-Le panneau les règle alors, et passe en ambre : **N vues** prend la place de
-**Vue N**, et un réglage que vous changez prend la même valeur sur chacune. De
+Le panneau les règle alors, et passe en ambre : leurs numéros prennent la place de
+**Tout le rouleau**, et un réglage que vous changez prend la même valeur sur chacune. De
 retour à une seule vue sélectionnée, il règle à nouveau le rouleau entier. Le recadrage, son angle et
 sa perspective restent ceux de la vue active. <kbd>Ctrl</kbd>+<kbd>Z</kbd> annule le
 changement sur toutes.
@@ -101,7 +101,7 @@ faire :
   depuis les autres façons.
 
 Si plusieurs vues sont sélectionnées, elles seules sont renumérotées, sauf si
-**Rouleau entier** est choisi. Deux vues ne peuvent pas avoir le même numéro :
+**Tout le rouleau** est choisi. Deux vues ne peuvent pas avoir le même numéro :
 elles sont encadrées en rouge.
 
 Les scans et leurs passes infrarouges sont renommés ; chaque vue garde ses
@@ -118,18 +118,16 @@ Seul l'ordre des vues change : des images vues du mauvais côté se corrigent pa
 
 ## Les réglages du rouleau et ceux d'une vue
 
-Le panneau de droite porte les onglets **Réglages**,
-[Informations](information.md) et [Export](export.md). Les réglages
-règlent :
+L'endroit où vous êtes dit à qui sont les réglages, et le panneau l'écrit sous
+son titre :
 
-- **Rouleau entier** : ce que font toutes les vues ;
-- **Vue N** : ce que la vue sélectionnée fait autrement.
+- sur la **planche**, **Tout le rouleau** : ce que font toutes les vues ;
+- [plusieurs vues sélectionnées](#plusieurs-vues-à-la-fois), ces vues ;
+- sur une [vue en grand](frame-view.md), ou avec un outil, **Vue N seule** : ce
+  qu'elle fait autrement.
 
-Sur la table lumineuse ce sont ceux du rouleau, sauf si plusieurs vues sont
-sélectionnées ; dans la [vue d'une image](frame-view.md), ceux de la vue.
-<kbd>V</kbd> passe de l'un à l'autre, et ce choix est gardé, à part pour la
-table lumineuse et pour la vue d'une image, jusqu'à la fermeture de plenka. Le choix et tout le panneau passent en ambre quand ils sont ceux d'une
-vue. Une ligne dessous dit, pour le rouleau, la taille de l'image et les vues
+Le panneau est en ambre quand ce ne sont pas ceux de tout le rouleau. Une ligne
+sous l'histogramme dit, pour le rouleau, la taille de l'image et les vues
 qui ont des réglages propres ; pour une vue, ses
 poussières, sa netteté et de combien elle penchait : survolez-les pour en
 savoir plus. Le pied du panneau dit ce que fait le réglage actif, ou celui sur

@@ -2,7 +2,7 @@
 
 **Scan** scans the film in the holder, as
 [`plenka scan-frames`](scanning.md) does, into the roll open, which shows
-the frames on the light table as they come in.
+the frames on the sheet as they come in.
 
 ![The Scan screen after a preview](images/scan.webp)
 *The holder's preview with the frames found, and the scan's settings.*
@@ -74,9 +74,10 @@ frames were scanned like that on this scanner, about how long the batch takes.
 already there: a second load of strips is simply the next batch. The
 holder's black level and the format go into `plenka.toml`.
 
-The roll opens on the light table with the first frame, and each next
+The roll opens on the sheet with the first frame, and each next
 frame appears as soon as it is scanned, its preview converted while the
-scan goes on. The top bar shows the progress and **Stop scan**. Stopped,
+scan goes on. **Scan**, in the left column, shows the progress at any step, and its
+panel has **Stop scan**. Stopped,
 the frames scanned stay, and **Scan** goes on with the rest.
 
 While the scanner works, the computer does not go to sleep by itself (the

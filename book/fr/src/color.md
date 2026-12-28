@@ -16,9 +16,8 @@ soit juste.
   0,2 diaph.
 - Chaque pas garde la luminosité : ce qu'un canal gagne, les autres le
   perdent. Deux clics opposés (plus bleu, puis plus jaune) s'annulent.
-- Un clic règle **Balance** : celle du rouleau entier, ou celle de la vue
-  quand **Vue N** est choisi dans les réglages ou que la vue a sa propre
-  balance.
+- Un clic règle la **Balance** de cette vue seule. Pour celle de tout le rouleau,
+  réglez **Balance** sur la [planche](light-table.md).
 
 En ligne de commande, le même réglage est `--balance`, en diaphs pour le
 rouge, le vert et le bleu : `--balance 0,-0.15,0` retire une dominante
@@ -29,9 +28,9 @@ verte, `--balance 0.1,0,-0.1` réchauffe.
 Cliquez la pipette près de **Balance** (ou <kbd>I</kbd> : sur un négatif, la
 troisième, après le noir et le blanc ; sur une diapositive, la seule), puis ce
 qui doit être gris dans l'image : une route, une pierre, un nuage, une charte
-grise. La balance qui le rend gris est réglée, sa luminosité gardée, pour le
-rouleau entier ou pour la vue quand **Vue N** est choisi (ou que la vue a sa
-propre balance). Ni les ombres les plus profondes ni une couleur vive ne
+grise. La balance qui le rend gris est réglée, sa luminosité gardée, pour tout le
+rouleau quand la pipette est prise sur la [planche](light-table.md), qui revient ensuite, ou pour la
+vue quand elle l'est dans les réglages de la vue. Ni les ombres les plus profondes ni une couleur vive ne
 conviennent : elle le dit et ne change rien.
 
 Une chose grise peut être colorée par sa lumière : la neige à l'ombre est bleue,

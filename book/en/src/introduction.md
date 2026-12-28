@@ -16,7 +16,7 @@ own page.
 
 It comes as two programs that share everything:
 
-- **`plenka-gui`**, the interface: a scan screen, a light table of the
+- **`plenka-gui`**, the interface: a scan screen, the sheet of the
   roll, a view of each frame, and an export;
 - **`plenka`**, the command line: the same scans and conversions, for
   scripts and batches.

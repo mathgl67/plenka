@@ -52,7 +52,6 @@ enum Kind {
     Curve,
 }
 
-/// When a setting is shown.
 /// Whose settings the panel shows, and the keys and the wheel
 /// change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]

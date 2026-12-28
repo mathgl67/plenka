@@ -266,8 +266,7 @@ impl App {
     }
 
     /// The border the frame view shows around frame `i`, a picture of
-    /// `size` pixels, the
-    /// at the Export step.
+    /// `size` pixels, at the Export step.
     pub(super) fn border_shown(&self, i: usize, size: egui::Vec2) -> Option<Dress> {
         let alone = self.view.look.scan || self.view.has(Tool::Crop) || self.view.has(Tool::Ring);
         if alone {

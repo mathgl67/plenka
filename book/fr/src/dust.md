@@ -95,4 +95,4 @@ La mesure est un repère, pas un compte : elle bouge de quelques dixièmes
 de pour cent entre deux scans de la même vue, et est un peu plus haute à
 basse résolution.
 
-Sur la table lumineuse, une telle vue est marquée **poussiéreuse**.
+Sur la planche, une telle vue est marquée **poussiéreuse**.

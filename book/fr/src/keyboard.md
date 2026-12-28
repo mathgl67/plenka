@@ -1,7 +1,7 @@
 # Clavier et souris
 
-Quelques touches font l'essentiel du travail sur un rouleau ; **?** dans
-la barre du haut (ou <kbd>F1</kbd>) les ouvre dans une fenêtre : celles de l'écran ou
+Quelques touches font l'essentiel du travail sur un rouleau ; **?** au
+pied de la colonne de gauche (ou <kbd>F1</kbd>) les ouvre dans une fenêtre : celles de l'écran ou
 de l'outil en main, les autres repliées sous leurs titres, et un champ pour en
 trouver une par une touche ou un mot. Elles agissent sauf pendant la saisie d'un texte. Une
 lettre est celle que porte la touche ; <kbd>1</kbd> à <kbd>5</kbd> sont les
@@ -17,9 +17,9 @@ touches à cette place, sans <kbd>Maj</kbd> en AZERTY aussi.
 | <kbd>Ctrl</kbd>+<kbd>O</kbd> | ouvrir un rouleau |
 | <kbd>Ctrl</kbd>+<kbd>S</kbd> | enregistrer maintenant ; les réglages le sont aussi tout seuls, après chaque changement |
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>Z</kbd> (ou <kbd>Ctrl</kbd>+<kbd>Y</kbd>) | annuler, rétablir |
-| <kbd>Ctrl</kbd>+<kbd>1</kbd>, <kbd>2</kbd>, <kbd>3</kbd> | l'onglet Réglages, Informations, Export, même en cours de saisie ; Informations est prêt à la saisie dans son premier champ |
-| <kbd>Ctrl</kbd>+<kbd>E</kbd> | l'onglet Export ; pressé à nouveau, exporter |
-| <kbd>Ctrl</kbd>+<kbd>L</kbd> | la table lumineuse, depuis n'importe quel écran, même en cours de saisie |
+| <kbd>Ctrl</kbd>+<kbd>1</kbd>, <kbd>2</kbd>, <kbd>3</kbd>, <kbd>4</kbd>, <kbd>5</kbd> | les étapes de la colonne de gauche : Numériser, Planche, Vue, Infos, Exporter, même en cours de saisie ; Infos est prêt à la saisie dans son premier champ |
+| <kbd>Ctrl</kbd>+<kbd>E</kbd> | Exporter ; pressé à nouveau, lancer l'export |
+| <kbd>Ctrl</kbd>+<kbd>L</kbd> | la planche, depuis n'importe quel écran, même en cours de saisie |
 | <kbd>F7</kbd>, <kbd>F8</kbd> | montrer ou masquer le panneau latéral, l'histogramme |
 | <kbd>F9</kbd> | le fond des images : gris moyen, noir, blanc |
 | <kbd>F11</kbd> | la fenêtre en plein écran, ou non |
@@ -40,7 +40,7 @@ touches à cette place, sans <kbd>Maj</kbd> en AZERTY aussi.
 | <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>R</kbd> | les vues sélectionnées reviennent aux réglages du rouleau |
 | <kbd>Suppr</kbd> | supprimer les vues sélectionnées : leurs scans à la corbeille, après confirmation |
 
-## La table lumineuse
+## La planche
 
 | Touche | Fait |
 |---|---|
@@ -58,17 +58,16 @@ touches à cette place, sans <kbd>Maj</kbd> en AZERTY aussi.
 |---|---|
 | <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> <kbd>5</kbd> | rendre actif l'exposition, le contraste, le point noir, le point blanc ou la saturation (ou cliquer sur le nom d'un réglage) |
 | <kbd>Haut</kbd> <kbd>Bas</kbd> | dans la vue en grand : changer le réglage actif d'un pas (<kbd>Maj</kbd> : un cinquième de pas) |
-| <kbd>Alt</kbd>+<kbd>Haut</kbd>, <kbd>Alt</kbd>+<kbd>Bas</kbd> | de même, aussi sur la table lumineuse ; ou <kbd>Page préc.</kbd> <kbd>Page suiv.</kbd> |
+| <kbd>Alt</kbd>+<kbd>Haut</kbd>, <kbd>Alt</kbd>+<kbd>Bas</kbd> | de même, aussi sur la planche ; ou <kbd>Page préc.</kbd> <kbd>Page suiv.</kbd> |
 | <kbd>Alt</kbd>+<kbd>Gauche</kbd>, <kbd>Alt</kbd>+<kbd>Droite</kbd> | le réglage actif précédent, suivant, dans l'ordre du panneau |
 | <kbd>Retour arrière</kbd> | le réglage actif à sa valeur par défaut (celui d'une vue : à celle du rouleau) |
-| <kbd>V</kbd> | les réglages du rouleau entier, ou ceux de la vue sélectionnée (au départ, la table lumineuse règle le rouleau, ou les vues sélectionnées quand elles sont plusieurs ; la vue en grand, la vue) |
 | <kbd>I</kbd> | la pipette : du point noir ; à nouveau : du point blanc, puis d'un gris (diapositives : le gris seul ; N&B : pas de gris) |
 
 ## La vue en grand
 
 | Touche | Fait |
 |---|---|
-| <kbd>C</kbd> | [recadrer](crop.md#recadrer-à-des-proportions) sur le positif |
+| <kbd>C</kbd> | [recadrer](crop.md#recadrer-à-des-proportions) sur le positif ; cet outil et les quatre suivants, depuis la planche aussi |
 | <kbd>M</kbd> | [les masques](masks.md) : une partie de l'image plus claire ou plus sombre |
 | <kbd>S</kbd> | [la retouche](retouch.md), le tampon : une poussière, un poil, une rayure |
 | <kbd>T</kbd> | [le tirage](darkroom.md) : la pose en stops, le grade du papier, les bandes d'essai |
@@ -81,7 +80,7 @@ touches à cette place, sans <kbd>Maj</kbd> en AZERTY aussi.
 | <kbd>J</kbd> | montrer ou masquer là où l'image est écrêtée |
 | <kbd>D</kbd> | montrer ou masquer ce que le nettoyage infrarouge répare |
 | <kbd>F6</kbd> | montrer ou masquer le bandeau de film |
-| <kbd>Entrée</kbd>, <kbd>Échap</kbd> | quitter l'outil en main ; puis revenir à la table lumineuse |
+| <kbd>Entrée</kbd>, <kbd>Échap</kbd> | quitter l'outil en main ; puis revenir à la planche |
 
 Dans un outil :
 
@@ -103,7 +102,7 @@ Dans un outil :
 | Touche | Fait |
 |---|---|
 | <kbd>Ctrl</kbd>+<kbd>P</kbd> | l'écran Numériser ; pressé à nouveau, l'aperçu du porte-film |
-| <kbd>Ctrl</kbd>+<kbd>Entrée</kbd> | sur cet écran : numériser les vues de l'aperçu ; le rouleau revient sur la table lumineuse avec la première |
+| <kbd>Ctrl</kbd>+<kbd>Entrée</kbd> | sur cet écran : numériser les vues de l'aperçu ; le rouleau revient sur la planche avec la première |
 | <kbd>Suppr</kbd>, flèches | retirer, déplacer la vue sélectionnée du porte-film (<kbd>Maj</kbd> : 1 mm) |
 
 ## La souris
@@ -113,9 +112,9 @@ Dans un outil :
   réglage. Ailleurs, elle fait défiler le panneau.
 - Un **double-clic sur le nom d'un réglage ou sur son curseur** le remet
   à sa valeur par défaut (celui d'une vue : à celle du rouleau).
-- Un **clic droit sur une vue** de la table lumineuse ou du bandeau de film
+- Un **clic droit sur une vue** de la planche ou du bandeau de film
   la tourne, copie ou colle ses réglages, les réinitialise, ou supprime la vue.
-- <kbd>Ctrl</kbd>+**molette** sur la table lumineuse agrandit ou réduit
+- <kbd>Ctrl</kbd>+**molette** sur la planche agrandit ou réduit
   ses vues.
 - Dans la vue en grand et sur l'écran Numériser : la molette zoome, un
   glisser (avec <kbd>Espace</kbd> enfoncée, ou le bouton droit ou du milieu

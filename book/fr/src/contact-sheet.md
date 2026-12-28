@@ -8,10 +8,10 @@ ranger avec les négatifs.
 
 ## Dans l'interface
 
-1. Remplissez l'onglet **Informations** (<kbd>Ctrl</kbd>+<kbd>2</kbd>) :
+1. Remplissez **Infos** (<kbd>Ctrl</kbd>+<kbd>4</kbd>) :
    numéro, film, appareil, développement… C'est imprimé en haut de la
    planche, et la note d'une vue sous la vue.
-2. Dans l'onglet **Export**, cochez **Faire une planche contact**. **Libellés**,
+2. À l'étape **Exporter**, cochez **Planche contact (PDF)**. **Libellés**,
    dessous, est la langue imprimée sur la planche, pas celle de l'interface.
 3. Exportez. La planche est écrite à la racine du dossier du rouleau.
 
@@ -24,7 +24,7 @@ plenka scan-frames --film color --ice -o rouleau1/ --convert --contact-sheet
 
 - `--contact planche.pdf` l'écrit dans ce fichier.
 - `--contact-sheet` (ou `contact-sheet = true` dans `plenka.toml`, la case
-  **Faire une planche contact** de l'onglet Export) l'écrit en
+  **Planche contact (PDF)** de l'étape **Exporter**) l'écrit en
   `<numéro>-contact.pdf` dans le dossier du rouleau, `<numéro>` étant le
   numéro du rouleau (sinon le nom du dossier) ; à côté des positifs avec
   `convert -o` seul.

@@ -2,16 +2,15 @@
 
 ## In the interface
 
-Click **Export…** in the top bar, or press <kbd>Ctrl</kbd>+<kbd>E</kbd>: the
-**Export** tab opens. Tick one or several recipes, then click the button at the
-bottom of the tab, or press <kbd>Ctrl</kbd>+<kbd>E</kbd> again. The files go into
+Click **Export** in the left column, or press <kbd>Ctrl</kbd>+<kbd>E</kbd>.
+Tick one or several recipes, then click the button at the
+bottom of the panel, or press <kbd>Ctrl</kbd>+<kbd>E</kbd> again. The files go into
 the roll's folder: `tiff/` by default.
 
-![The Export tab](images/export.webp)
-*The Export tab, a contact sheet asked.*
+![Export](images/export.webp)
+*Export, a contact sheet asked.*
 
-An earlier export's files are replaced, the other files of the folders kept: see [The Export tab](export.md). To export a few frames, select them
-and choose **Selection** in the tab: see
+An earlier export's files are replaced, the other files of the folders kept: see [Export](export.md). To export a few frames, select them: see
 [Some frames only](export.md#some-frames-only).
 
 ## At the command line
@@ -26,7 +25,7 @@ plenka convert 2026-014/ -o elsewhere/ --format jpeg --resize 2048
 
 The recipes are yours, not the roll's: every roll can use them. plenka
 comes with three, `tiff` (16 bits, full size, exported by default), `jpeg`
-and `dng`. **Edit…**, under them in the **Export** tab, opens a window where they are set: the list on the
+and `dng`. **Edit…**, under them at the **Export** step, opens a window where they are set: the list on the
 left says what each one writes (**Add** under it, the icons on a recipe
 duplicate or remove it) and which export **this roll**; in the middle, the
 selected frame as the recipe writes it, its signature and its border; on the
@@ -66,12 +65,12 @@ settings and the DNG files never change.
 The signatures are yours, for all your rolls; each roll chooses its own, none
 by default.
 
-1. In the **Export** tab, **Edit…** beside **Signature** opens their window:
+1. At the **Export** step, **Edit…** beside **Signature** opens their window:
    **Add** one, and see it on a frame as you set it; drag it there to one of
    the nine places.
 2. Tick **Use for this roll** there, or choose it in the **Signature** list.
 3. It goes on all the roll's files but the DNG ones, and the frames are shown
-   with it, on the light table and large, while the **Export** tab is open.
+   with it, on the sheet and large, at the **Export** step.
 4. With several recipes, **on:** says which files get it: the JPEG for the web
    for instance, and not the prints. This is the roll's: the others are left
    alone.
@@ -93,8 +92,8 @@ A field without a value goes with what separates it from the one before: `{film}
 fields are all empty is not written. The window says, under the text, which
 fields have no value on the frame shown.
 
-For some frames, select them: **Signature**, over the light table (the
-**Export** tab open) or in their menu, signs them by another one (another
+For some frames, select them: **Signature**, in the panel or in their menu,
+signs them by another one (another
 corner) or not at all.
 
 The roll's is the `signature` key of `plenka.toml`, a frame's that of its
@@ -116,17 +115,17 @@ and the frames' settings never change, nor do DNG files. As the signatures,
 the borders are yours, for all your rolls, and each roll chooses its own;
 there is none by default.
 
-1. In the **Export** tab, choose one in the **Border** list: thin white, a
+1. At the **Export** step, choose one in the **Border** list: thin white, a
    line around the picture, mat, instant print… **Black line on white** is
    that of the prints that show the edge of the negative: against the
    picture, on white paper. Photographers printed it so that the press would
    not crop their choice; **Filed carrier** has the uneven edge of a carrier
    filed by hand.
 2. It goes on all the roll's files but the DNG ones, and the frames are shown
-   in it while the tab is open. With several recipes, **on:** says which files
+   in it at this step. With several recipes, **on:** says which files
    get it.
 
-For some frames, select them: **Border**, over the light table or in their
+For some frames, select them: **Border**, in the panel or in their
 menu, gives them another one, or none.
 
 **Edit…** opens the borders' window, to change them or make your own: the
@@ -134,7 +133,7 @@ list on the left (**Add** under it, the icons on a border duplicate or
 remove it), the selected frame in the border, and its settings; **Use for this
 roll** chooses it. One removed can be **put back** until the window is closed;
 the signatures' window does the same. A border renamed is followed by the
-roll open; the other rolls that name it say so in their **Export** tab.
+roll open; the other rolls that name it say so at their **Export** step.
 
 ![The borders](images/borders.webp)
 *The borders' window.*

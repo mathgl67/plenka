@@ -2,45 +2,51 @@
 
 ```sh
 plenka-gui 2026-014/     # un dossier de scans : 01.tiff, 02.tiff…
-plenka-gui               # sans dossier : l'écran Numériser, pour un nouveau rouleau
+plenka-gui               # sans dossier : Numériser, pour un nouveau rouleau
 ```
 
-La fenêtre a deux écrans, choisis en haut à gauche :
-
-- **Rouleau** : la [table lumineuse](light-table.md) d'un rouleau
-  numérisé, [ses vues une à une](frame-view.md), ses
-  [informations](information.md), et son [export](export.md) ;
-- **Numériser** : [numériser un rouleau](scan-screen.md) dans le
-  porte-film.
-
-![La table lumineuse d'un rouleau](images/light-table.webp)
-*L'écran Rouleau : la table lumineuse, et les réglages du rouleau à droite.*
-
-## La barre du haut
+La colonne de gauche mène à travers le travail, de haut en bas. Une seule étape
+est allumée à la fois, et le panneau de droite est le sien :
 
 | | |
 |---|---|
-| **Rouleau**, **Numériser** | les deux écrans |
-| le menu du rouleau | au nom du dossier du rouleau (**Ouvrir un rouleau…** avant qu'il y en ait un) : tapez le dossier et **Ouvrir** (**Nouveau rouleau** quand il n'existe pas encore), **Nouveau rouleau…** (un nom, et le dossier où le mettre), ou **Ouvrir un dossier de scans…** ; un dossier déposé sur la fenêtre s'ouvre aussi ; dessous, les rouleaux déjà ouverts, et **Recalculer** : mesurer à nouveau chaque vue à partir des scans sur le disque, nouveaux compris, et refaire le rendu du rouleau, **Renuméroter…** : [les numéros du négatif](light-table.md#renuméroter-les-vues), et **Protéger les scans…** : [les garder des dégâts du disque](protecting.md). Les scans vont dans le rouleau ouvert |
-| **Historique** | les versions des réglages gardées dans le rouleau (voir [Historique](history.md#les-versions-précédentes)) |
+| **Numériser** | [numériser un rouleau](scan-screen.md) dans le porte-film |
+| **Planche** | [toutes les vues du rouleau](light-table.md), et les réglages qu'elles partagent |
+| **Vue** | [une vue en grand](frame-view.md), et ses propres réglages |
+| **Recadrer**, **Masques**, **Retoucher**, **Tirage**, **Variantes** | [les outils](frame-view.md#les-outils), chacun sur une vue |
+| **Infos** | [ce que l'on sait](information.md) du rouleau et de ses vues |
+| **Exporter** | [écrire les positifs](export.md) |
+
+Sous son titre, le panneau dit à qui il est : **Tout le rouleau**, ou, en ambre,
+les vues dont il s'agit. C'est l'étape qui le décide : rien à basculer.
+
+Un nombre sur **Numériser** ou **Exporter** est le travail en cours là : passez à
+une autre étape en attendant.
+
+![La planche d'un rouleau](images/light-table.webp)
+*La planche : les vues du rouleau, et leurs réglages à droite.*
+
+## La barre {#la-barre-du-haut}
+
+| | |
+|---|---|
+| le menu du rouleau | au nom du dossier du rouleau (**Ouvrir un rouleau…** avant qu'il y en ait un) : tapez le dossier et **Ouvrir** (**Nouveau rouleau** quand il n'existe pas encore), **Nouveau rouleau…** (un nom, et le dossier où le mettre), ou **Ouvrir un dossier de scans…** ; un dossier déposé sur la fenêtre s'ouvre aussi ; dessous, les rouleaux déjà ouverts, et **Recalculer** : mesurer à nouveau chaque vue à partir des scans sur le disque, nouveaux compris, et refaire le rendu du rouleau, **Renuméroter…** : [les numéros du négatif](light-table.md#renuméroter-les-vues), et **Protéger les scans…** : [les garder des dégâts du disque](protecting.md). Les scans vont dans le rouleau ouvert, et **Historique** : les [versions des réglages](history.md#les-versions-précédentes) gardées dans le rouleau |
 | les deux flèches | [annuler et rétablir](history.md#annuler) |
+| au milieu | ce dont l'étape a besoin : [la sélection](light-table.md#plusieurs-vues-à-la-fois) sur la planche, [l'affichage](frame-view.md#la-barre) sur une vue |
+| à droite | **enregistré** : les réglages du rouleau sont sur le disque ; ou ce qui est mesuré ou rendu |
+
+Au pied de la colonne :
+
+| | |
+|---|---|
 | **?** | l'aide du clavier et de la souris (aussi <kbd>F1</kbd>), ce guide, le rapport, le [rapport pour le support](testing.md#5-enregistrer-le-rapport), la fenêtre Performances, la version |
-| **enregistré** | les réglages du rouleau sont sur le disque ; à côté, ce qui est mesuré ou rendu |
-| les trois carrés | le fond des images : gris moyen, noir, blanc (<kbd>F9</kbd>) |
 | la roue dentée | les [préférences](#préférences) : thème, langue, taille de l'interface, carte graphique, statistiques |
-| **Exporter…** | au bout à droite : l'onglet **Export**, qui écrit les positifs (voir [Exporter](export.md)) |
-
-**Historique**, les flèches et **Exporter…** sont ceux de
-l'écran Rouleau : la barre ne les montre que là.
-
-Dessous, une seconde barre commence par **Table lumineuse** et **Vue en
-grand** : où vous êtes dans le rouleau, et le passage de l'une à l'autre.
 
 Sans rouleau ouvert, la fenêtre montre ceux déjà ouverts, chacun avec sa
 première vue : cliquez-en un pour l'ouvrir.
 
 **Arrêter**, à droite de la barre pendant que des vues sont mesurées ou
-rendues (ou <kbd>Échap</kbd> sur la table lumineuse), arrête ce travail en
+rendues (ou <kbd>Échap</kbd> sur la planche), arrête ce travail en
 quelques dixièmes de seconde, même sur un grand scan. Les aperçus montrés
 restent ; les vues pas encore mesurées indiquent *non mesurée* jusqu'à la
 prochaine mesure (**Recalculer**, ou un réglage dont dépend la mesure).
@@ -52,7 +58,7 @@ dit : vues mesurées, vues poussiéreuses, fichiers écrits, erreurs.
 
 Une erreur (un export qui a échoué, une vue illisible, un fichier qui n'a
 pas pu être enregistré) s'affiche aussi dans un bandeau rouge sous la
-barre du haut, jusqu'à **Fermer** ; **Rapport** ouvre le rapport. Tant que
+barre, jusqu'à **Fermer** ; **Rapport** ouvre le rapport. Tant que
 des erreurs sont affichées, le titre du rapport est rouge et les compte.
 L'erreur propre à une vue et celles des réglages s'affichent dans un cadre
 rouge dans les réglages ; les avertissements (poussière, vue peu nette)
@@ -67,15 +73,15 @@ Il n'y a pas de bouton Enregistrer. Les réglages du rouleau vont dans
 `plenka.toml` et ses informations dans `roll.toml`, dans le dossier du
 rouleau, une seconde après le dernier changement (une fois le bouton de la
 souris relâché), et quand la fenêtre se ferme ou qu'un autre rouleau
-s'ouvre. La barre du haut affiche alors **enregistré**. `plenka convert`
+s'ouvre. La barre affiche alors **enregistré**. `plenka convert`
 lit les mêmes fichiers : la ligne de commande rend le rouleau exactement
 comme l'interface le montre.
 
 ## Préférences
 
-La roue dentée, à droite de la barre du haut, contient ce qui est à vous et
-non au rouleau. C'est gardé d'une fois sur l'autre, comme l'onglet montré,
-les groupes repliés, la taille des vues de la table lumineuse et la largeur
+La roue dentée, au pied de la colonne de gauche, contient ce qui est à vous et
+non au rouleau. C'est gardé d'une fois sur l'autre, comme
+les groupes repliés, la taille des vues de la planche et la largeur
 du panneau latéral (faites glisser son bord).
 
 ![Le menu de la roue dentée](images/preferences.webp)

@@ -1,8 +1,8 @@
 # Informations du rouleau : roll.toml
 
 Ce que l'on sait du rouleau va dans un `roll.toml` facultatif à côté des
-scans (ou un fichier donné avec `--roll`). L'[onglet
-Informations](information.md) de l'interface l'édite ; il peut aussi être
+scans (ou un fichier donné avec `--roll`). L'[étape
+**Infos**](information.md) de l'interface l'édite ; il peut aussi être
 écrit à la main.
 
 Chaque champ est facultatif. `[frames.N]` (N = le numéro à la fin du nom

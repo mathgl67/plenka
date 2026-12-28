@@ -17,10 +17,10 @@ it needs them: double-click it.
 *Local tone at 0, at 0.5 (the default) and at 1: the sky and the dome come back.*
 
 The histogram at the top of the panel shows what is clipped. To see what a
-change did, **Compare** (<kbd>A</kbd>):
+change did, **Before/after** (<kbd>A</kbd>):
 
 ![Before and after](images/compare.webp)
-*Compare: more contrast. Before on the left, after on the right.*
+*More contrast. Before on the left, after on the right.*
 
 ## By eye: the variants {#by-eye-the-ring}
 
@@ -34,10 +34,8 @@ in tone.
 *The variants in tone: exposure up and down, contrast left and right.*
 
 Its **step** (0.1, 0.2 or 0.4) moves the exposure by that many stops and
-the contrast by as much. A click sets **Exposure** and **Contrast**: the
-whole roll's, or the frame's when **Frame N** is chosen in the settings or
-the frame has its own; the roll's automatic exposure then becomes a set
-one.
+the contrast by as much. A click sets the **Exposure** and the **Contrast** of
+this frame alone. The whole roll's are set on the [sheet](light-table.md).
 
 In black and white, **Stops** instead of **EV** goes by stops under the enlarger and
 by half grades: see [Print as under the enlarger](darkroom.md).
@@ -63,7 +61,8 @@ The pipette by their name (<kbd>I</kbd>, twice for the white point) is taken up 
 selected frame, else the first) and waits for a click. Click what should
 be black (a deep shadow), or white (a highlight with no detail, a white
 wall): the film's densities there, over 0.3 mm, become the point, of the
-whole roll or of the frame when **Frame N** is chosen. On color film, the
+whole roll when the pipette is taken from the sheet, which then comes back, or of the
+frame when it is taken from the frame's own settings. On color film, the
 point is also made neutral: a gray wall picked as white comes out without
 a cast. <kbd>Escape</kbd> puts the pipette down.
 

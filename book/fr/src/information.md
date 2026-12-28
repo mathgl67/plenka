@@ -1,15 +1,21 @@
-# L'onglet Informations
+# Informations
 
-L'onglet **Informations**, à côté de **Réglages**, édite ce que l'on sait
-du rouleau et de la vue sélectionnée : appareil, objectifs, film,
+**Infos**, dans la colonne de gauche, est pour ce que l'on sait
+du rouleau et de ses vues : appareil, objectifs, film,
 développement, dates, lieux, notes. C'est enregistré dans `roll.toml`,
 imprimé sur la [planche contact](contact-sheet.md) et écrit dans chaque
-positif en XMP. <kbd>Ctrl</kbd>+<kbd>2</kbd> l'ouvre depuis n'importe où,
-prêt à la saisie dans son premier champ ; <kbd>Ctrl</kbd>+<kbd>1</kbd>, même
-en cours de saisie, revient aux réglages.
+positif en XMP. <kbd>Ctrl</kbd>+<kbd>4</kbd> y mène depuis n'importe où,
+prêt à la saisie dans le premier champ ; <kbd>Ctrl</kbd>+<kbd>2</kbd>, même
+en cours de saisie, revient à la planche.
 
-![L'onglet Informations](images/information.webp)
-*Les informations du rouleau, puis celles de la vue : ses champs montrent la valeur du rouleau en grisé.*
+Sans vue sélectionnée, le panneau est celui du rouleau. Sélectionnez-en une, ou plusieurs : il devient le
+leur, en ambre ; **Tout le rouleau** revient. Sous chaque vue de la planche se lit
+ce qui en est noté : celles qui restent à remplir se voient d'un coup d'œil. Un
+double-clic en ouvre une en grand, pour la reconnaître, et **Toutes les vues**
+revient.
+
+![Informations](images/information.webp)
+*Les informations du rouleau, et sous chaque vue ce qui en est noté.*
 
 Les champs du rouleau sont en groupes : **Prise de vue**, **Film**,
 **Développement**, **Notes**. Les deux derniers sont d'abord repliés ; replié, un
@@ -32,4 +38,4 @@ est écrit pour chacune ; un champ qui diffère entre elles est vide
 virgules. Le fichier garde ses commentaires et sa mise en page : il peut
 aussi être édité à la main, ses champs sont dans
 [roll.toml](roll-information.md). La langue imprimée sur la planche
-contact se choisit [dans l'onglet Export](contact-sheet.md#dans-linterface).
+contact se choisit [à l'étape Exporter](contact-sheet.md#dans-linterface).

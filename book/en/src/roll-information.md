@@ -2,7 +2,7 @@
 
 What you know about the roll goes in an optional `roll.toml` next to the
 scans (or a file given with `--roll`). The interface's
-[Information tab](information.md) edits it; it can be written by hand too.
+[**Info** step](information.md) edits it; it can be written by hand too.
 
 Every field is optional. `[frames.N]` (N = the number at the end of the
 scan's name) adds or replaces fields for one frame, and its note and

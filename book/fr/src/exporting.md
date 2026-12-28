@@ -2,18 +2,18 @@
 
 ## Dans l'interface
 
-Cliquez sur **Exporter…** dans la barre du haut, ou appuyez sur
-<kbd>Ctrl</kbd>+<kbd>E</kbd> : l'onglet **Export** s'ouvre. Cochez une ou
-plusieurs recettes, puis cliquez sur le bouton en bas de l'onglet, ou appuyez à
+Cliquez sur **Exporter** dans la colonne de gauche, ou appuyez sur
+<kbd>Ctrl</kbd>+<kbd>E</kbd>. Cochez une ou
+plusieurs recettes, puis cliquez sur le bouton en bas du panneau, ou appuyez à
 nouveau sur <kbd>Ctrl</kbd>+<kbd>E</kbd>. Les fichiers vont dans le dossier du
 rouleau : `tiff/` par défaut.
 
-![L'onglet Export](images/export.webp)
-*L'onglet Export, une planche contact demandée.*
+![Exporter](images/export.webp)
+*Exporter, une planche contact demandée.*
 
 Les fichiers d'un export précédent sont remplacés, les autres fichiers des
-dossiers gardés : voir [L'onglet Export](export.md). Pour exporter quelques
-vues, sélectionnez-les et choisissez **Sélection** dans l'onglet : voir
+dossiers gardés : voir [Exporter](export.md). Pour exporter quelques
+vues, sélectionnez-les : voir
 [Quelques vues seulement](export.md#quelques-vues-seulement).
 
 ## En ligne de commande
@@ -29,7 +29,7 @@ plenka convert 2026-014/ -o ailleurs/ --format jpeg --resize 2048
 Les recettes sont les vôtres, pas celles du rouleau : tous les rouleaux
 peuvent s'en servir. plenka en fournit trois, `tiff` (16 bits, pleine
 taille, exportée par défaut), `jpeg` et `dng`. **Modifier…**, dessous dans
-l'onglet **Export**, ouvre une fenêtre où on les règle : la liste à gauche dit ce que chacune écrit
+l'étape **Exporter**, ouvre une fenêtre où on les règle : la liste à gauche dit ce que chacune écrit
 (**Ajouter** dessous, les icônes d'une recette la dupliquent ou la
 retirent) et lesquelles exportent **ce rouleau** ; au milieu, la vue
 sélectionnée telle que la recette l'écrit, avec sa signature et sa bordure ; à
@@ -69,14 +69,14 @@ des vues et les fichiers DNG ne changent jamais.
 Les signatures sont les vôtres, pour tous vos rouleaux ; chaque rouleau
 choisit la sienne, aucune par défaut.
 
-1. Dans l'onglet **Export**, **Modifier…** à côté de **Signature** ouvre leur
+1. À l'étape **Exporter**, **Modifier…** à côté de **Signature** ouvre leur
    fenêtre : on en **ajoute** une, et on la voit sur une vue pendant qu'on la
    règle ; glissez-l'y vers une des neuf places.
 2. Cochez-y **Utiliser pour ce rouleau**, ou choisissez-la dans la liste
    **Signature**.
 3. Elle va sur tous les fichiers du rouleau, sauf les DNG, et les vues sont
-   montrées avec elle, sur la table lumineuse et en grand, tant que l'onglet
-   **Export** est ouvert.
+   montrées avec elle, sur la planche et en grand, à l'étape
+   **Exporter**.
 4. Avec plusieurs recettes, **sur :** dit quels fichiers la prennent : le JPEG
    pour le web par exemple, et pas les tirages. C'est un choix du rouleau : les
    autres ne changent pas.
@@ -98,8 +98,8 @@ Un champ sans valeur disparaît avec ce qui le sépare du précédent :
 Une ligne dont tous les champs sont vides n'est pas écrite. La fenêtre dit,
 sous le texte, quels champs n'ont pas de valeur sur la vue montrée.
 
-Pour quelques vues, sélectionnez-les : **Signature**, au-dessus de la table
-lumineuse (l'onglet **Export** ouvert) ou dans leur menu, les signe d'une autre
+Pour quelques vues, sélectionnez-les : **Signature**, dans le panneau
+ou dans leur menu, les signe d'une autre
 (un autre coin) ou pas du tout.
 
 Celle du rouleau est la clé `signature` de `plenka.toml`, celle d'une vue la
@@ -121,18 +121,18 @@ des vues ne changent jamais, ni les fichiers DNG. Comme les signatures, les
 bordures sont les vôtres, pour tous vos rouleaux, et chaque rouleau choisit
 la sienne ; il n'y en a pas par défaut.
 
-1. Dans l'onglet **Export**, choisissez-en une dans la liste **Bordure** :
+1. À l'étape **Exporter**, choisissez-en une dans la liste **Bordure** :
    blanc fin, un filet autour de l'image, passe-partout, photo instantanée…
    **Filet noir sur blanc** est celui des tirages qui montrent le bord du
    négatif : contre l'image, sur le papier blanc. Les photographes le
    tiraient pour que la presse ne recadre pas leur choix ; **Passe-vue limé**
    a le bord irrégulier d'un passe-vue limé à la main.
 2. Elle va sur tous les fichiers du rouleau, sauf les DNG, et les vues sont
-   montrées dedans tant que l'onglet est ouvert. Avec plusieurs recettes,
+   montrées dedans à cette étape. Avec plusieurs recettes,
    **sur :** dit quels fichiers la prennent.
 
-Pour quelques vues, sélectionnez-les : **Bordure**, au-dessus de la table
-lumineuse ou dans leur menu, leur en donne une autre, ou aucune.
+Pour quelques vues, sélectionnez-les : **Bordure**, dans le panneau ou
+dans leur menu, leur en donne une autre, ou aucune.
 
 **Modifier…** ouvre la fenêtre des bordures, pour les changer ou faire les
 vôtres : la liste à gauche (**Ajouter** dessous, les icônes d'une bordure la
@@ -140,7 +140,7 @@ dupliquent ou la retirent), la vue sélectionnée dans la bordure, et ses
 réglages ; **Utiliser pour ce rouleau** la choisit. Une bordure supprimée peut
 être **remise** tant que la fenêtre est ouverte ; celle des signatures fait de
 même. Une bordure renommée est suivie par le rouleau ouvert ; les autres
-rouleaux qui la nomment le disent dans leur onglet **Export**.
+rouleaux qui la nomment le disent à leur étape **Exporter**.
 
 ![Les bordures](images/borders.webp)
 *La fenêtre des bordures.*

@@ -37,10 +37,10 @@
 
 - [The window](interface.md)
 - [The Scan screen](scan-screen.md)
-- [The light table](light-table.md)
+- [The sheet](light-table.md)
 - [The frame view](frame-view.md)
-- [The Information tab](information.md)
-- [The Export tab](export.md)
+- [Information](information.md)
+- [Export](export.md)
 - [Keyboard and mouse](keyboard.md)
 
 # Reference: commands and files

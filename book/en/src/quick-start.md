@@ -10,7 +10,7 @@ scanner on, and quit whatever else could use it (VueScan, Epson Scan).
 
 ## 2. Choose the roll's folder
 
-Start `plenka-gui`: without a folder, it opens on the **Scan** screen.
+Start `plenka-gui`: without a folder, it opens on **Scan**.
 Click **New roll…**, in its middle, and give the roll a name, `2026-014` for
 example, and the folder to put it in, kept for the next one. One roll is one
 folder: its scans, settings and positives all go there.
@@ -33,11 +33,11 @@ window.
 
 ## 4. Scan
 
-Click **Scan N frames**. The roll opens on the light table, and each frame
+Click **Scan N frames**. The roll opens on the sheet, and each frame
 appears there as soon as it is scanned.
 
-![The light table of a roll](images/light-table.webp)
-*The light table: the roll's frames, and its settings on the right.*
+![The sheet of a roll](images/light-table.webp)
+*The sheet: the roll's frames, and its settings on the right.*
 
 More strips than the holder takes? Load the next ones and go back to
 **Scan**: the next batch is numbered on from the frames already there.
@@ -56,7 +56,7 @@ are never changed.
 
 ## 6. Export
 
-Click **Export…**, then the button at the bottom of the tab. The files go to `2026-014/tiff/`: 16-bit TIFFs
+Click **Export** in the left column, then the button at the bottom of the panel. The files go to `2026-014/tiff/`: 16-bit TIFFs
 at full size. For JPEGs, tick `jpeg` there first.
 
 ## And then

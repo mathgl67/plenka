@@ -1,9 +1,9 @@
-# The light table
+# The sheet
 
-A roll opens on the light table: every frame of the roll, rendered as the
+A roll opens on the sheet: every frame of the roll, rendered as the
 export will write it.
 
-![The light table](images/light-table.webp)
+![The sheet](images/light-table.webp)
 *Each frame on its mat of middle gray, its number and its marks above it.*
 
 Each frame appears once it is measured, at first on its own analysis
@@ -27,13 +27,13 @@ are rendered first.
   but no export writes them, nor does the contact sheet show them;
   <kbd>X</kbd> again takes them back. They still count in the roll's analysis,
   so that rejecting a frame does not change the others. Once one is rejected,
-  **All**, **Kept**, **Rejected** in the bar choose the frames shown. With
-  **Kept**, a frame rejected gives way to the next: <kbd>X</kbd> or
+  the **Show** menu chooses the frames shown: all, **Those kept**, **Those rejected**. With
+  **Those kept**, a frame rejected gives way to the next: <kbd>X</kbd> or
   <kbd>Right</kbd> on each sorts a roll in one pass.
-- <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+wheel, or **Size** at the right of
-  the bar (in a window wide enough), makes the frames larger or smaller; the rows always fill the width.
-- Each frame lies on a mat of middle gray; the three squares at the right of the top
-  bar, or <kbd>F9</kbd>, put them on black or white
+- <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+wheel, or **Size** in the **Show**
+  menu, makes the frames larger or smaller; the rows always fill the width.
+- Each frame lies on a mat of middle gray; the three squares in the **Show**
+  menu, or <kbd>F9</kbd>, put them on black or white
   ([the background](frame-view.md#the-background)).
 - A frame with small sliders beside its number has its **own settings**: a setting, a
   crop by hand, masks or retouching of its own. Its hover text says which
@@ -53,28 +53,28 @@ are rendered first.
 |---|---|
 | one frame more, or one less | <kbd>Ctrl</kbd>+click |
 | all those up to a frame | <kbd>Shift</kbd>+click, or <kbd>Shift</kbd> with the arrows, <kbd>Home</kbd> or <kbd>End</kbd> |
-| every frame | **Select all**, or <kbd>Ctrl</kbd>+<kbd>A</kbd> |
-| the others, or those with their own settings, dusty, soft, rejected | the **Select by…** menu |
+| every frame | **Select** > **Select all**, or <kbd>Ctrl</kbd>+<kbd>A</kbd> |
+| the others, or those with their own settings, dusty, soft, rejected | the **Select** menu |
 | only one again | click it, or <kbd>Escape</kbd> |
-| none | click beside the frames, or <kbd>Escape</kbd> again |
+| none | click beside the frames, <kbd>Escape</kbd> again, or **Whole roll** in the panel |
 
 The filmstrip under the [frame view](frame-view.md) selects the same way.
 The frame with the thicker edge is the active one: the histogram, the
 values in the panel and the frame view are its own.
 
-The bar over the light table (greyed while no frame is selected), a right click on a selected frame and the
+The icons in the bar (greyed while no frame is selected), a right click on a selected frame and the
 keys then act on all of them:
 
-- **Turn left**, **Turn right** (icons in the bar, named under the pointer):
+- **Turn left**, **Turn right** (the icons are named under the pointer):
   each from its own rotation; **Mirror**:
   all alike;
 - **Reset settings**: back to the roll's, pictures drawn by hand kept;
-- **Signature** and **Border**, while the **Export** tab is open:
+- **Signature** and **Border**, at the **Export** step or in the menu:
   [their own](exporting.md#borders), in place of the roll's;
 - **Delete…**: asked once for all of them.
 
-The panel then edits them, and turns amber: **N frames** takes the place of
-**Frame N**, and a setting you change gets the same value on each of them.
+The panel then edits them, and turns amber: their numbers take the place of
+**The whole roll**, and a setting you change gets the same value on each of them.
 Back to one frame selected, it edits the whole roll again. The crop, its angle and
 its perspective stay the active frame's. <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes the change on all
 of them.
@@ -110,19 +110,16 @@ put right by [**Mirror**](crop.md). At the command line:
 
 ## The roll's settings and a frame's own
 
-The panel on the right holds the **Settings**, the
-[Information](information.md) and the [Export](export.md) tabs. The
-settings set either:
+Where you are says whose the settings are, and the panel writes it under its
+title:
 
-- **Whole roll**: what every frame does;
-- **Frame N**: what the selected frame does differently.
+- on the **sheet**, **The whole roll**: what every frame does;
+- with [several frames selected](#several-frames-at-once) there, those frames;
+- on a [frame large](frame-view.md), or with a tool, **Frame N alone**: what it
+  does differently.
 
-On the light table they are the roll's, unless several frames are selected; in
-the [frame view](frame-view.md), the frame's. <kbd>V</kbd> switches between the
-two, and is kept for the light table and for the frame view apart, until plenka
-closes. The choice
-and the whole panel turn amber while they are one frame's. A line under it
-tells, for the roll, the picture's size and the frames with settings of
+The panel is amber while they are not the whole roll's. A line under the
+histogram tells, for the roll, the picture's size and the frames with settings of
 their own; for a frame, its dust, its sharpness and how much it
 leaned: hover them for more. The foot of the panel says what the active
 setting does, or the one the pointer rests on; **In the guide** opens its page

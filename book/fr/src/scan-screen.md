@@ -1,8 +1,8 @@
 # L'écran Numériser
 
 **Numériser** numérise le film dans le porte-film, comme
-[`plenka scan-frames`](scanning.md), dans le rouleau ouvert, dont la table
-lumineuse montre les vues au fil de la numérisation.
+[`plenka scan-frames`](scanning.md), dans le rouleau ouvert, dont la
+planche montre les vues au fil de la numérisation.
 
 ![L'écran Numériser après un aperçu](images/scan.webp)
 *L'aperçu du porte-film avec les vues trouvées, et les réglages de la numérisation.*
@@ -80,10 +80,10 @@ des scans déjà là : un second chargement de bandes est simplement le lot
 suivant. Le niveau du noir du porte-film et le format vont dans
 `plenka.toml`.
 
-Le rouleau s'ouvre sur la table lumineuse avec la première vue, et chaque
+Le rouleau s'ouvre sur la planche avec la première vue, et chaque
 vue suivante y apparaît dès qu'elle est numérisée, son aperçu converti
-pendant que la numérisation continue. La barre du haut montre
-l'avancement et **Arrêter le scan**. Arrêtée, les vues numérisées restent,
+pendant que la numérisation continue. **Numériser**, dans la colonne de gauche,
+montre l'avancement à toute étape, et son panneau a **Arrêter le scan**. Arrêtée, les vues numérisées restent,
 et **Numériser** reprend avec le reste.
 
 Pendant que le scanner travaille, l'ordinateur ne se met pas en veille de

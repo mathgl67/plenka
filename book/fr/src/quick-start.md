@@ -11,7 +11,7 @@ Scan).
 
 ## 2. Choisir le dossier du rouleau
 
-Lancez `plenka-gui` : sans dossier, il s'ouvre sur l'écran **Numériser**.
+Lancez `plenka-gui` : sans dossier, il s'ouvre sur **Numériser**.
 Cliquez sur **Nouveau rouleau…**, au milieu, et donnez au rouleau un nom,
 `2026-014` par exemple, et le dossier où le mettre, gardé pour le suivant. Un
 rouleau est un dossier : ses scans, ses réglages et ses positifs y vont tous.
@@ -34,11 +34,11 @@ sur la fenêtre.
 
 ## 4. Numériser
 
-Cliquez sur **Numériser N vues**. Le rouleau s'ouvre sur la table
-lumineuse, et chaque vue y apparaît dès qu'elle est numérisée.
+Cliquez sur **Numériser N vues**. Le rouleau s'ouvre sur la
+planche, et chaque vue y apparaît dès qu'elle est numérisée.
 
-![La table lumineuse d'un rouleau](images/light-table.webp)
-*La table lumineuse : les vues du rouleau, et ses réglages à droite.*
+![La planche d'un rouleau](images/light-table.webp)
+*La planche : les vues du rouleau, et ses réglages à droite.*
 
 Plus de bandes que le porte-film n'en prend ? Chargez les suivantes et
 revenez à **Numériser** : le lot suivant est numéroté à la suite des vues
@@ -59,7 +59,7 @@ et les scans ne sont jamais modifiés.
 
 ## 6. Exporter
 
-Cliquez sur **Exporter…**, puis sur le bouton en bas de l'onglet. Les fichiers vont dans
+Cliquez sur **Exporter** dans la colonne de gauche, puis sur le bouton en bas du panneau. Les fichiers vont dans
 `2026-014/tiff/` : des TIFF 16 bits en pleine taille. Pour des JPEG, cochez-y
 d'abord `jpeg`.
 

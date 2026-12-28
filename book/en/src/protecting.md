@@ -15,10 +15,10 @@ roll's menu at the top left, which also says how the protection stands.
 
 **Protect**: the size of the parity, and the lost frames it is enough for, are
 written above the button.
-You can close the window meanwhile: the top bar shows how far the work is.
+You can close the window meanwhile: the bar shows how far the work is.
 
 When scans are added, renumbered or deleted afterwards, **Protection out of
-date** appears in the top bar (in a narrow window, in the roll's menu alone).
+date** appears in the bar (in a narrow window, in the roll's menu alone).
 
 At the command line:
 

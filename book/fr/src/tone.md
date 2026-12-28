@@ -18,10 +18,10 @@ ses propres réglages à une vue qui en a besoin : double-cliquez-la.
 *Le ton local à 0, à 0,5 (par défaut) et à 1 : le ciel et le dôme reviennent.*
 
 L'histogramme en haut du panneau montre ce qui est écrêté. Pour voir l'effet
-d'un changement, **Comparer** (<kbd>A</kbd>) :
+d'un changement, **Avant/après** (<kbd>A</kbd>) :
 
 ![Avant et après](images/compare.webp)
-*Comparer : plus de contraste. Avant à gauche, après à droite.*
+*Plus de contraste. Avant à gauche, après à droite.*
 
 ## À l'œil : les variantes {#à-lœil--lanneau}
 
@@ -35,10 +35,9 @@ sont toujours en ton.
 *Les variantes en ton : l'exposition en haut et en bas, le contraste à gauche et à droite.*
 
 Son **pas** (0,1, 0,2 ou 0,4) déplace l'exposition d'autant de diaphs et le
-contraste d'autant. Un clic règle **Exposition** et **Contraste** : ceux du
-rouleau entier, ou ceux de la vue quand **Vue N** est choisi dans les
-réglages ou que la vue a les siens ; l'exposition automatique du rouleau
-devient alors une exposition réglée.
+contraste d'autant. Un clic règle l'**Exposition** et le
+**Contraste** de cette vue seule. Ceux de tout le rouleau se règlent sur la
+[planche](light-table.md).
 
 En noir et blanc, **Stops** au lieu de **EV** va par stops sous l'agrandisseur et par
 demi-grades : voir [Tirer comme sous l'agrandisseur](darkroom.md).
@@ -64,7 +63,8 @@ La pipette près de leur nom (<kbd>I</kbd>, deux fois pour le point blanc) se pr
 choisie, sinon la première) et attend un clic. Cliquez ce qui doit être
 noir (une ombre profonde), ou blanc (une lumière sans détail, un mur
 blanc) : les densités du film à cet endroit, sur 0,3 mm, deviennent le
-point, du rouleau entier ou de la vue quand **Vue N** est choisi. Sur un
+point, de tout le rouleau quand la pipette est prise sur la planche, qui revient
+ensuite, ou de la vue quand elle l'est dans ses réglages. Sur un
 film couleur, le point est aussi rendu neutre : un mur gris pris comme
 blanc sort sans dominante. <kbd>Échap</kbd> repose la pipette.
 

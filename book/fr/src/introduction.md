@@ -17,8 +17,8 @@ charge](scanners.md) ont leur page.
 
 Il se compose de deux programmes qui partagent tout :
 
-- **`plenka-gui`**, l'interface : un écran de numérisation, une table
-  lumineuse du rouleau, une vue de chaque image, et un export ;
+- **`plenka-gui`**, l'interface : un écran de numérisation, la planche
+  du rouleau, une vue de chaque image, et un export ;
 - **`plenka`**, la ligne de commande : les mêmes numérisations et
   conversions, pour les scripts et les traitements par lots.
 

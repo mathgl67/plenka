@@ -45,7 +45,7 @@ supported](new-scanner.md).
 
 ## 3. Preview
 
-1. Start plenka (`plenka-gui`). It opens on the **Scan** screen.
+1. Start plenka (`plenka-gui`). It opens on **Scan**.
 2. Click **New roll…**, in the middle: name it `scanner-test` and put it on
    your desktop, for example.
 3. Choose your **Film**. Leave **Format** on `auto`.
@@ -68,7 +68,7 @@ step 5.
 3. Tick **Infrared cleaning** only if the table above asks for it.
 4. Click **Scan 1 frame**, and wait: a few minutes.
 
-**You should see** your picture, as a positive, on the light table. Is it
+**You should see** your picture, as a positive, on the sheet. Is it
 sharp, whole, with colors that make sense? They need not be perfect.
 
 ## 5. Save the report
