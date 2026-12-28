@@ -32,7 +32,8 @@ step, how to do each thing, and every option.
   rendering for the whole roll; straightens, crops and turns each frame, and
   can put leaning walls upright.
 - Lets you adjust the roll and each frame: exposure, curve, color, crop,
-  sharpness, grain. The raw scans are never changed.
+  sharpness, grain, masks, retouching. The raw scans are never changed, and can be
+  protected against a failing disk (PAR2).
 - Writes TIFF, JPEG or linear DNG, with ICC profiles and the roll's
   information, and a contact sheet in PDF.
 
@@ -67,14 +68,14 @@ tells how. `plenka info` should then answer; if it does not, see
 
 ```sh
 plenka-gui                     # the interface: scan a roll, then adjust and export it
-plenka-gui roll1/              # open a scanned roll on its sheet
+plenka-gui 2026-014/           # open a scanned roll on its sheet
 
 # The command line: color negatives with infrared cleaning, in two batches
-plenka scan-frames --film color --ice -o roll1/
-plenka scan-frames --film color --ice -o roll1/ --convert --contact-sheet
+plenka scan-frames --film color --ice -o 2026-014/
+plenka scan-frames --film color --ice -o 2026-014/ --convert --contact-sheet
 
 # Convert again later, without scanning
-plenka convert roll1/                    # by the roll's export recipes, into roll1/tiff/…
+plenka convert 2026-014/                # by the roll's export recipes, into 2026-014/tiff/…
 ```
 
 ## Workspace

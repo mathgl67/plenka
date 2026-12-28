@@ -1,6 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-12-28)
+
+### Coming from 0.4.0
+
+- **Slides look different**: those scanned on a V700, V750, V800 or V850 have the
+  scanner's own colors corrected. `--slide-color 0` (**Slide colors**) renders them
+  as before.
+- **Signatures are the roll's**, no longer the export recipe's, as are the new
+  borders: choose them at the Export step. A recipe of 0.4.0 that names a signature
+  still signs with it, until the roll chooses another.
+- **An export keeps the other files of its folders**, which it used to empty.
+- **Older versions may not read a roll again**: 0.4.0 refuses a `plenka.toml` with a
+  key it does not know (`reference`, written when a frame is set by eye,
+  `perspective`, `border`…) or a contrast past 1.
 
 ### One column for every step
 
@@ -31,7 +44,6 @@
   others come.
 - **Leave out of the roll's analysis** (`uncounted = true`), for a leader or a
   test chart.
-- plenka 0.4 refuses a `plenka.toml` with these two keys.
 
 ### Print, as under the enlarger
 
@@ -47,8 +59,7 @@
 
 - `--contrast` goes from -1.5 to 4 (it was -1 to 1), as soft and as hard as the
   papers of a darkroom; what was allowed renders the same. The slider still goes
-  from -1 to 1, its box takes the rest. plenka 0.4 refuses a `plenka.toml` with a
-  contrast past 1.
+  from -1 to 1, its box takes the rest.
 
 ### Raw scans protected
 
@@ -134,18 +145,8 @@
 
 ### Interface
 
-- **Light table** and **Frame view** side by side, first in the bar of both:
-  where one is, and the way to the other. The frames' **Size** is in the light
-  table's bar.
-- The sheet's bar keeps its height when a frame is selected, and the frames
-  their place: what acts on them is greyed until then. A frame's menu also opens
-  it large and mirrors it.
-- Every tool can be taken from the negative, and goes back to the positive. The
-  Information and Export tabs put it down: a click on the picture no longer
-  paints a mask that the panel does not show.
-- The settings' sliders stay at the same height for the roll, a frame or
-  several; the presets share the line under it where there is room. The
-  information's fields are as wide as the panel.
+- A frame's menu also opens it large and mirrors it. Every tool can be taken from
+  the negative, and goes back to the positive.
 - **Renumber…**, in the roll's menu, gives the frames the numbers of the negative,
   for a film scanned from its last frame or emulsion side up: the last one
   first, strip by strip, from a number, or by hand, for the roll or the frames
@@ -301,8 +302,6 @@
 - A frame scanned again with `plenka scan` has its place, the scanner and the
   date in its TIFF, and so its place on the contact sheet.
 - `--extra tiff:…` next to the scans made files taken for scans: refused.
-- An export empties its folders once its first positives are ready, no longer
-  before the work.
 - The comments of `recipes.toml`, `signatures.toml` and `borders.toml` were lost
   when an entry was duplicated, renamed or moved.
 - `recipes.toml` without `default`: an error rather than an export of nothing.
