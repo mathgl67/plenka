@@ -66,18 +66,11 @@ aussi être donnée.
 
 ## Vues poussiéreuses
 
-Avec `--ice`, la passe infrarouge de chaque vue est mesurée juste après sa
-numérisation, et une vue avec trop de défauts (`--dust-warn`) est signalée
-aussitôt. À la fin, `scan-frames` liste les vues poussiéreuses avec la
-commande `plenka scan` qui numérise chacune à nouveau : nettoyez la bande
-(soufflette, brosse antistatique) et lancez-la. Les vues N&B sont mesurées
-par `--dust` pendant la conversion.
-
-La mesure est un repère, pas un compte : elle bouge de quelques dixièmes
-de pour cent entre deux scans de la même vue, et est un peu plus haute à
-basse résolution.
+Avec `--ice`, une vue avec trop de défauts (`--dust-warn`) est signalée dès
+qu'elle est numérisée, et la commande qui la numérise à nouveau est donnée à la
+fin : voir [Les vues à numériser à
+nouveau](dust.md#les-vues-à-numériser-à-nouveau).
 
 > [!NOTE]
-> Le film N&B argentique bloque l'infrarouge : `--ice` est donc refusé
-> avec `--film bw` avant même de toucher au scanner. Utilisez plutôt
-> `--dust` à la conversion.
+> `--ice` est refusé avec `--film bw` : voir [Les films sans
+> argent](black-and-white.md#les-films-sans-argent).

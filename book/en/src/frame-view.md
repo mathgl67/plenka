@@ -24,7 +24,7 @@ it, for a larger frame; <kbd>F7</kbd> hides the side panel too, and
 <kbd>F11</kbd> puts the window full screen.
 
 The settings are then **this frame's alone**, and the panel turns amber. To
-change what every frame shares, go back to the [sheet](light-table.md#the-rolls-settings-and-a-frames-own).
+change what every frame shares, go back to the [sheet](settings-panel.md#the-rolls-settings-and-a-frames-own).
 
 ## The tools
 

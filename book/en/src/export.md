@@ -21,7 +21,7 @@ in `plenka.toml` with the other settings.
 | **Name** | the positives' names, `{number}-{frame}` by default: see [Names](exporting.md#names); **Insert a field** adds one at the end |
 | **Recipes** | a box per recipe, what it writes under its name: those ticked export the roll (the `export` key of `plenka.toml`); without this key, the recipes exported by default. With none ticked, nothing can be exported |
 | **Edit…** | under the recipes: the recipes' window: see [Recipes](exporting.md#recipes) |
-| **Signature**, **Border** | the roll's [signature](exporting.md#signatures-and-watermarks) and [border](exporting.md#borders), none by default (the `signature` and `border` keys of `plenka.toml`); **Edit…** opens the window of yours |
+| **Signature**, **Border** | the roll's [signature](signatures.md#signatures-and-watermarks) and [border](signatures.md#borders), none by default (the `signature` and `border` keys of `plenka.toml`); **Edit…** opens the window of yours |
 | **on:** | with two recipes or more: the files that get it, all of them by default (the `signature-on` and `border-on` keys); never a DNG |
 | **frame N has its own** | the frames whose signature or border is not the roll's; **As the roll** brings them back to it. To give one to some frames: select them, or use their menu (right-click) |
 | **Seen as** | when the recipes do not all give the same: the one the frames are shown as |

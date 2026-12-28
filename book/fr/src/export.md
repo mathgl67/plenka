@@ -22,7 +22,7 @@ enregistré dans `plenka.toml` avec les autres réglages.
 | **Nom** | le nom des positifs, `{number}-{frame}` par défaut : voir [Noms](exporting.md#noms) ; **Insérer un champ** en ajoute un à la fin |
 | **Recettes** | une case par recette, ce qu'elle écrit sous son nom : celles cochées exportent le rouleau (la clé `export` de `plenka.toml`) ; sans cette clé, les recettes exportées par défaut. Aucune cochée, rien ne peut être exporté |
 | **Modifier…** | sous les recettes : la fenêtre des recettes : voir [Recettes](exporting.md#recettes) |
-| **Signature**, **Bordure** | la [signature](exporting.md#signatures-et-filigranes) et la [bordure](exporting.md#bordures) du rouleau, aucune par défaut (les clés `signature` et `border` de `plenka.toml`) ; **Modifier…** ouvre la fenêtre des vôtres |
+| **Signature**, **Bordure** | la [signature](signatures.md#signatures-et-filigranes) et la [bordure](signatures.md#bordures) du rouleau, aucune par défaut (les clés `signature` et `border` de `plenka.toml`) ; **Modifier…** ouvre la fenêtre des vôtres |
 | **sur :** | avec deux recettes ou plus : les fichiers qui la prennent, tous par défaut (les clés `signature-on` et `border-on`) ; jamais un DNG |
 | **la vue N a la sienne** | les vues dont la signature ou la bordure n'est pas celle du rouleau ; **Comme le rouleau** les y ramène. Pour en donner une à quelques vues : sélectionnez-les, ou passez par leur menu (clic droit) |
 | **Vu comme** | quand les recettes ne donnent pas toutes la même chose : celle dont les vues montrent les fichiers |

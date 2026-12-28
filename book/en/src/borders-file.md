@@ -1,7 +1,7 @@
 # borders.toml: the borders
 
 What a border is, and the window that edits them, are in [Export the
-positives](exporting.md#borders).
+positives](signatures.md#borders).
 
 They are saved, as soon as they are changed, in `borders.toml`, next to
 [`recipes.toml`](recipes-file.md) in plenka's configuration folder. The file

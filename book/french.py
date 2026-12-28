@@ -16,7 +16,7 @@ KEPT = r"""
 SPACES = r"""
     (?P<thin>(?<=\S)[ ](?=[;?!](?!\[)))
   | (?P<full>(?<=\S)[ ](?=[:»](?![-:])) | (?<=«)[ ](?=\S)
-      | (?<=\d)[ ](?=(?:%|(?:mm|cm|dpi|px|bits|Go|Mo)\b)))
+      | (?<=\S)[ ](?=%) | (?<=\d)[ ](?=(?:mm|cm|dpi|px|bits|Go|Mo)\b))
 """
 RULE = re.compile(KEPT + "|" + SPACES, re.M | re.S | re.X)
 

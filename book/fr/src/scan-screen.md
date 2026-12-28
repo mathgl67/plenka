@@ -91,7 +91,7 @@ l'analyse du rouleau telles que l'aperçu du porte-film les montre : la premièr
 est tout de suite proche de ce qu'elle sera avec tout le chargement, et plus souvent dans le
 bon sens. Les bandes suivantes
 peuvent encore déplacer le rouleau ; une vue que vous avez réglée
-[reste comme vous l'avez réglée](light-table.md#une-vue-réglée-pendant-que-le-rouleau-grandit).
+[reste comme vous l'avez réglée](scan-rolls.md#une-vue-réglée-pendant-que-le-rouleau-grandit).
 
 Pendant que le scanner travaille, l'ordinateur ne se met pas en veille de
 lui-même (l'écran peut s'éteindre, et fermer un portable le met toujours en

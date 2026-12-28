@@ -56,15 +56,15 @@ ps aux | grep -i -E 'epson|vuescan|plenka|image ?capture' | grep -v grep
 
 ### Le nettoyage infrarouge est refusé
 
-Le film N&B argentique bloque l'infrarouge : le Digital ICE ne peut pas y
-voir les poussières, et `--ice` est refusé en N&B avant même de toucher au
-scanner. Utilisez plutôt **Poussières** (`--dust`). Les films N&B
-chromogènes (Ilford XP2 et semblables) n'ont pas d'argent : numérisez-les
-comme négatifs couleur avec nettoyage infrarouge, et baissez la
-**Saturation** à -1 pour un positif gris.
-
-Il n'y a pas non plus de passe infrarouge pour le film sur la vitre :
-l'infrarouge du scanner ne fonctionne que dans la zone des porte-films.
+- **Film N&B** : l'argent de l'image bloque l'infrarouge. Utilisez
+  **Poussières** (`--dust`), ou voyez [Les films sans
+  argent](black-and-white.md#les-films-sans-argent) pour l'Ilford XP2 et ses
+  semblables.
+- **Film sur la vitre** : l'infrarouge du scanner ne fonctionne que dans la
+  zone des porte-films.
+- **Scanner sans infrarouge** (voir [la liste](scanners.md)) : décochez
+  **Nettoyage infrarouge**, et utilisez
+  [**Poussières**](dust.md#couleur-sans-infrarouge--les-petits-points).
 
 ## Les vues
 

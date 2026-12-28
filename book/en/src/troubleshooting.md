@@ -55,14 +55,15 @@ ps aux | grep -i -E 'epson|vuescan|plenka|image ?capture' | grep -v grep
 
 ### Infrared cleaning is refused
 
-Silver B&W film blocks infrared, so Digital ICE cannot see dust on it:
-`--ice` is refused for B&W before the scanner is touched. Use **Dust
-specks** (`--dust`) instead. Chromogenic B&W films (Ilford XP2 and the
-like) have no silver: scan them as color negatives with infrared cleaning,
-and turn **Saturation** down to -1 for a gray positive.
-
-There is no infrared pass for film on the glass either: the scanner's
-infrared works in the holders' area only.
+- **B&W film**: the silver of the picture blocks infrared. Use **Dust
+  specks** (`--dust`), or see [Films without
+  silver](black-and-white.md#films-without-silver) for Ilford XP2 and the
+  like.
+- **Film on the glass**: the scanner's infrared works in the holders' area
+  only.
+- **Scanner without infrared** (see [the list](scanners.md)): untick
+  **Infrared cleaning**, and use [**Dust
+  specks**](dust.md#color-without-infrared-small-specks).
 
 ## The frames
 

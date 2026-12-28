@@ -61,17 +61,20 @@ At the command line: `--balance-shadows 0,-0.2,0`, `--balance-highlights 0,0.1,0
 
 ## Faded film
 
-The dyes of old color film fade, each at its own pace and not in
-proportion (the dense parts lose more), while a stain rises: old
+The dyes of old color film fade, each at its own pace, while a stain rises: old
 Ektachromes turn red or magenta, old negatives lose a layer's contrast.
-`--restore 0..1` (**Faded colors** in the interface) matches each
-layer's densities back to the least faded layer's (green on a negative),
-measured over the near-gray pixels of the whole roll, so strongly colored
-subjects do not vote. A faded negative also gets back the contrast it
-lost, and the colors are made livelier as much as the film faded. Each
-slide is restored half on its own (slides fade by how long each was
-projected), half as the roll. `1` goes the whole way, `0` (the default)
-leaves the rendering as it was.
+
+**Faded colors** (`--restore`) brings them back: `1` goes the whole way, `0`
+(the default) leaves the rendering as it was.
+
+- Each layer's densities are matched back to the least faded layer's (green on
+  a negative). The dense parts, which lost more, come back from further.
+- It is measured over the near-gray pixels of the whole roll: strongly colored
+  subjects do not vote.
+- A negative also gets back the contrast it lost, and the colors are made
+  livelier as much as the film faded.
+- A slide is restored half on its own (it fades by how long it was projected),
+  half as the roll.
 
 On film that did not fade it acts as a strong gray balance over the roll:
 a roll that mixes warm interiors with daylight comes out cooler in

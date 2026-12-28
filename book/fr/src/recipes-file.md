@@ -44,7 +44,7 @@ l'image). `default` liste les recettes exportées par défaut.
 `signature`, dans les fichiers de plenka 0.4.0, nomme une de
 [`signatures.toml`](signatures-file.md) : la recette signe avec elle les
 rouleaux qui n'en choisissent pas. Les rouleaux choisissent maintenant
-[la leur](exporting.md#signatures-et-filigranes), et leur bordure.
+[la leur](signatures.md#signatures-et-filigranes), et leur bordure.
 
 Une fois le fichier là, il porte toutes les recettes : celles que fournit
 plenka ne servent que sans lui.

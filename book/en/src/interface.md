@@ -30,20 +30,42 @@ another step meanwhile.
 
 | | |
 |---|---|
-| the roll's menu | named after the roll's folder (**Open a roll…** before one is open): type the folder and **Open** (**New roll** when it does not exist yet), **New roll…** (a name, and the folder to put it in), or **Open a folder of scans…**; a folder dropped on the window opens too; below, the rolls opened before, and **Recompute**: measure every frame again from the scans on disk, taking new ones, and render the roll again, **Renumber…**: [the numbers of the negative](light-table.md#renumbering-the-frames), and **Protect the scans…**: [keep them safe from the disk](protecting.md). The scans go to the roll open, and **History**: the [versions of the settings](history.md#earlier-versions) kept in the roll |
+| the roll's menu | named after its folder (**Open a roll…** before one is open): [open a roll, and what concerns the whole of it](#the-rolls-menu) |
 | the two arrows | [undo and redo](history.md#undo) |
 | in the middle | what the step needs: [the selection](light-table.md#several-frames-at-once) on the sheet, [the view](frame-view.md#the-bar) on a frame |
 | at the right | **saved**: the roll's settings are on disk; or what is being measured or rendered |
 
-At the foot of the column:
+### The roll's menu
+
+To open a roll:
+
+- type its folder, then **Open** (**New roll** when it does not exist yet);
+- **New roll…** asks for a name, and the folder to put it in;
+- **Open a folder of scans…** opens one already there; a folder dropped on the
+  window opens too;
+- the rolls opened before are below.
+
+Without a roll open, the window shows those opened before, each with its
+first frame: click one to open it.
+
+For the roll open, the one the scans go to:
+
+- **Recompute** measures every frame again from the scans on disk, taking new
+  ones, and renders the roll again;
+- **Renumber…** gives the frames [the numbers of the
+  negative](light-table.md#renumbering-the-frames);
+- **Protect the scans…** [keeps them safe from the disk](protecting.md);
+- **History** shows the [versions of the settings](history.md#earlier-versions)
+  kept in the roll.
+
+### At the foot of the column
 
 | | |
 |---|---|
 | **?** | keyboard and mouse help (also <kbd>F1</kbd>), this guide, the report, the [report for support](testing.md#5-save-the-report), the Performance window, the version |
 | the gear | the [preferences](#preferences): theme, language, size of the interface, graphics card, statistics |
 
-Without a roll open, the window shows those opened before, each with its
-first frame: click one to open it.
+### Stop the work
 
 **Stop**, at the right of the bar while frames are measured or rendered
 (or <kbd>Escape</kbd> on the sheet), stops that work within a few

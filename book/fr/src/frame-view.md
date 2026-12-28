@@ -27,7 +27,7 @@ fenêtre en plein écran.
 
 Les réglages sont alors ceux de **cette vue seule**, et le panneau passe en
 ambre. Pour changer ce que toutes partagent, revenez à la
-[planche](light-table.md#les-réglages-du-rouleau-et-ceux-dune-vue).
+[planche](settings-panel.md#les-réglages-du-rouleau-et-ceux-dune-vue).
 
 ## Les outils
 

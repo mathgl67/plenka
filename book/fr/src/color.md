@@ -65,18 +65,22 @@ En ligne de commande : `--balance-shadows 0,-0.2,0`,
 
 ## Un film délavé
 
-Les colorants des vieux films couleur pâlissent, chacun à son rythme et
-pas en proportion (les parties denses perdent davantage), et un voile
-monte : les vieilles Ektachrome virent au rouge ou au magenta, les vieux
-négatifs perdent le contraste d'une couche. `--restore 0..1` (**Couleurs
-délavées** dans l'interface) ramène les densités de chaque
-couche sur celles de la couche la moins délavée (le vert sur un négatif),
-mesurées sur les pixels presque gris de tout le rouleau : les sujets très
-colorés ne votent pas. Un négatif délavé retrouve aussi le contraste
-perdu, et les couleurs sont ravivées d'autant que le film a pâli. Chaque
-diapositive est restaurée pour moitié seule (une diapositive pâlit selon
-le temps qu'elle a été projetée), pour moitié comme le rouleau. `1` va
-jusqu'au bout, `0` (par défaut) laisse le rendu tel qu'il était.
+Les colorants des vieux films couleur pâlissent, chacun à son rythme, et un
+voile monte : les vieilles Ektachrome virent au rouge ou au magenta, les vieux
+négatifs perdent le contraste d'une couche.
+
+**Couleurs délavées** (`--restore`) les ramène : `1` va jusqu'au bout, `0` (par
+défaut) laisse le rendu tel qu'il était.
+
+- Les densités de chaque couche reviennent sur celles de la couche la moins
+  délavée (le vert sur un négatif). Les parties denses, qui ont perdu
+  davantage, reviennent de plus loin.
+- La mesure se fait sur les pixels presque gris de tout le rouleau : les sujets
+  très colorés ne votent pas.
+- Un négatif retrouve aussi le contraste perdu, et les couleurs sont ravivées
+  d'autant que le film a pâli.
+- Une diapositive est restaurée pour moitié seule (elle pâlit selon le temps
+  qu'elle a été projetée), pour moitié comme le rouleau.
 
 Sur un film qui n'a pas pâli, elle agit comme un fort équilibre du gris
 sur le rouleau : un rouleau qui mêle intérieurs chauds et plein jour sort

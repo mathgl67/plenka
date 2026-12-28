@@ -1,7 +1,7 @@
 # borders.toml : les bordures
 
 Ce qu'est une bordure, et la fenêtre qui les règle, sont dans [Exporter les
-positifs](exporting.md#bordures).
+positifs](signatures.md#bordures).
 
 Elles sont enregistrées, dès qu'on les change, dans `borders.toml`, à côté de
 [`recipes.toml`](recipes-file.md) dans le dossier de configuration de plenka.

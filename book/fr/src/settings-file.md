@@ -40,17 +40,19 @@ De la plus faible à la plus forte :
 
 ## Les réglages propres d'une vue
 
-Une vue peut régler son rendu : `exposure`, `black-point`,
-`white-point`, `shoulder`, `curve`, `preserve-hue`,
-`balance`, `balance-shadows`, `balance-highlights`, `contrast`, `saturation`, `vibrance`, `slide-color`, `local`, `clarity`,
-`vignette`, `vignette-size`, `zone` (ses [masques](masks.md)),
-`retouch` (ses [retouches](retouch.md)),
-`grain`, `color-noise`, `deblur`, les options `sharpen`, `crop`, `picture`,
-`ratio`, `angle`, `perspective`, `stretch`, `deskew`, `rotate`, `mirror`, les options `ice` et `dust`,
-`signature` (une de [`signatures.toml`](signatures-file.md), ou `none`),
-`border` (une de [`borders.toml`](borders-file.md), les valeurs mêmes d'une bordure
-comme `"width=5,color=black"`, ou `none`). Le reste
-(l'analyse du rouleau, les sorties) appartient au rouleau, comme
+Une vue peut régler son rendu :
+
+| | Clés |
+|---|---|
+| Ton | `exposure`, `contrast`, `black-point`, `white-point`, `shoulder`, `curve`, `local`, `clarity`, `vignette`, `vignette-size` |
+| Couleur | `balance`, `balance-shadows`, `balance-highlights`, `saturation`, `vibrance`, `preserve-hue`, `slide-color` |
+| Géométrie | `crop`, `picture`, `ratio`, `angle`, `perspective`, `stretch`, `deskew`, `rotate`, `mirror` |
+| Netteté et grain | `grain`, `color-noise`, `deblur`, les options `sharpen` |
+| Nettoyage | les options `ice` et `dust`, `retouch` (ses [retouches](retouch.md)) |
+| Une partie de l'image | `zone` (ses [masques](masks.md)) |
+| Export | `signature` (une de [`signatures.toml`](signatures-file.md), ou `none`), `border` (une de [`borders.toml`](borders-file.md), les valeurs mêmes d'une bordure comme `"width=5,color=black"`, ou `none`) |
+
+Le reste (l'analyse du rouleau, les sorties) appartient au rouleau, comme
 `frame-size` et `film`.
 
 `perspective-lines`, aussi propre à une vue, garde les
@@ -62,7 +64,7 @@ compte toujours dans l'analyse du rouleau ([vues écartées](light-table.md)).
 `uncounted = true` fait l'inverse : écrite, mais hors de l'analyse.
 
 `reference`, écrite par l'interface, garde l'analyse du rouleau sur laquelle une vue
-a été [réglée](light-table.md#une-vue-réglée-pendant-que-le-rouleau-grandit) ;
+a été [réglée](scan-rolls.md#une-vue-réglée-pendant-que-le-rouleau-grandit) ;
 `plenka convert` la lit aussi. Retirez la ligne et la vue suit le rouleau.
 
 `export` nomme les [recettes](exporting.md#recettes) du rouleau. `format`,

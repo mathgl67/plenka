@@ -50,23 +50,30 @@ Un ciel trop clair, un visage dans l'ombre : **Masques** (<kbd>M</kbd>), voir
 ## Points noir et blanc : la pipette
 
 Les points noir et blanc d'un négatif (dans l'**Essentiel** des réglages)
-sont automatiques par défaut (un **A** devant leur nom) : mesurés sur le rouleau, une petite part de ses
-pixels écrêtée (**Écrêtage noir %**, **Écrêtage blanc %**, sous **Ton**,
-**Plus…**). Cliquez le **A** pour les régler : les valeurs mesurées restent, en densités du
-film au-dessus de son support (R, G, B en couleur), et peuvent être
-glissées. Le curseur au-dessus d'elles déplace tous les canaux d'autant
-(leur équilibre, la couleur qu'une pipette a rendue neutre, reste), comme
-la molette au-dessus de lui et les touches (<kbd>Haut</kbd>,
-<kbd>Bas</kbd>) une fois son nom cliqué, ou <kbd>3</kbd>, <kbd>4</kbd> ; déplacé quand il est automatique, il règle le point.
+sont automatiques par défaut, un **A** devant leur nom : mesurés sur le
+rouleau, une petite part de ses pixels écrêtée (**Écrêtage noir %**,
+**Écrêtage blanc %**, sous **Ton**, **Plus…**).
 
-La pipette près de leur nom (<kbd>I</kbd>, deux fois pour le point blanc) se prend d'un clic : la vue s'ouvre sur le positif (la vue
-choisie, sinon la première) et attend un clic. Cliquez ce qui doit être
-noir (une ombre profonde), ou blanc (une lumière sans détail, un mur
-blanc) : les densités du film à cet endroit, sur 0,3 mm, deviennent le
-point, de tout le rouleau quand la pipette est prise sur la planche, qui revient
-ensuite, ou de la vue quand elle l'est dans ses réglages. Sur un
-film couleur, le point est aussi rendu neutre : un mur gris pris comme
-blanc sort sans dominante. <kbd>Échap</kbd> repose la pipette.
+**À la pipette**, sur ce qui doit être noir ou blanc :
+
+1. Cliquez la pipette près du nom du point, ou appuyez sur <kbd>I</kbd> (deux
+   fois pour le point blanc). La vue s'ouvre sur le positif : la vue choisie,
+   sinon la première.
+2. Cliquez ce qui doit être noir (une ombre profonde), ou blanc (une lumière
+   sans détail, un mur blanc). Les densités du film à cet endroit, sur 0,3 mm,
+   deviennent le point. <kbd>Échap</kbd> repose la pipette sans rien changer.
+
+Prise sur la planche, qui revient ensuite, la pipette règle tout le rouleau ;
+prise dans les réglages d'une vue, cette vue. Sur un film couleur, le point est
+aussi rendu neutre : un mur gris pris comme blanc sort sans dominante.
+
+**Aux curseurs** : cliquez le **A**. Les valeurs mesurées restent, en densités
+du film au-dessus de son support (R, G, B en couleur), et peuvent être
+glissées. Le curseur au-dessus d'elles déplace tous les canaux d'autant : leur
+équilibre, la couleur qu'une pipette a rendue neutre, reste. La molette
+au-dessus de lui fait de même, comme <kbd>Haut</kbd> et <kbd>Bas</kbd> une fois
+son nom cliqué, ou <kbd>3</kbd>, <kbd>4</kbd>. Déplacé quand il est
+automatique, il règle le point.
 
 Un point blanc réglé est blanc : l'exposition automatique vaut alors 0 (le
 point pris juste sous le blanc, l'épaule au-dessus). **Exposition** le
@@ -77,28 +84,34 @@ déplace encore.
 
 ## La courbe
 
-**Courbe** (dans **Ton**) change les niveaux de gris du positif : en
-travers, le niveau tel qu'il était ; en hauteur, tel qu'il devient ;
-l'histogramme du rouleau (ou de la vue) derrière. **Graphe** affiche ou replie son graphe. Cliquez pour ajouter un
-point, faites-le glisser ; double-cliquez ou cliquez droit sur un point
-pour l'enlever. Les extrémités montent et descendent : relevez celle de
-gauche pour des noirs gris, baissez celle de droite pour des blancs plus
-ternes. Un S (un point baissé dans les ombres, un relevé dans les hautes
-lumières) donne plus de contraste. Elle agit sur la luminance : les
-couleurs gardent leur teinte, et une couleur vive est retenue plutôt
-qu'écrêtée. La flèche ronde au bout de sa ligne l'enlève. Le graphique
-est aussi large que le panneau ; **Enregistrer…** est
-dessous.
+**Courbe** (dans **Ton**) change les niveaux de gris du positif. **Graphe**
+affiche ou replie son graphe, aussi large que le panneau : en travers, le
+niveau tel qu'il était ; en hauteur, tel qu'il devient ; l'histogramme du
+rouleau (ou de la vue) derrière.
 
-La liste sur la ligne de la courbe part d'une courbe classique : Linéaire, Contraste faible,
-Contraste moyen, Contraste fort, Mat (noirs gris, blancs plus ternes), Plus
-clair, Plus sombre, Ombres ouvertes ; puis les vôtres. Elle montre laquelle
-est la courbe, ou « personnalisée » une fois déplacée. **Enregistrer…**
-garde la courbe sous un nom à vous, pour tous les rouleaux ; **Retirer**
-oublie celle affichée. Vos courbes sont gardées dans votre dossier de
-configuration (`curves.toml` à côté de
-[`recipes.toml`](recipes-file.md)) ; un rouleau garde les points de celle choisie, pas
-son nom, et se rend donc de même sur un autre ordinateur.
+- **Un point** : cliquez pour l'ajouter, faites-le glisser ; double-cliquez ou
+  cliquez droit dessus pour l'enlever.
+- **Plus de contraste** : un S, un point baissé dans les ombres, un relevé dans
+  les hautes lumières.
+- **Des noirs gris, des blancs plus ternes** : relevez l'extrémité de gauche,
+  baissez celle de droite.
+- **Tout enlever** : la flèche ronde au bout de sa ligne.
+
+Elle agit sur la luminance : les couleurs gardent leur teinte, et une couleur
+vive est retenue plutôt qu'écrêtée.
+
+### Les courbes classiques, et les vôtres
+
+La liste sur la ligne de la courbe part d'une courbe classique : Linéaire,
+Contraste faible, Contraste moyen, Contraste fort, Mat (noirs gris, blancs plus
+ternes), Plus clair, Plus sombre, Ombres ouvertes ; puis les vôtres. Elle montre
+laquelle est la courbe, ou « personnalisée » une fois déplacée.
+
+**Enregistrer…**, sous le graphe, garde la courbe sous un nom à vous, pour tous
+les rouleaux ; **Retirer** oublie celle affichée. Vos courbes sont dans votre
+dossier de configuration (`curves.toml` à côté de
+[`recipes.toml`](recipes-file.md)). Un rouleau garde les points de celle
+choisie, pas son nom : il se rend de même sur un autre ordinateur.
 
 ![Les courbes au choix](images/curve-presets.webp)
 *Les courbes classiques, puis celles de l'utilisateur.*

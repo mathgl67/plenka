@@ -91,7 +91,7 @@ plenka signatures
 ```
 
 Montre où est votre fichier de
-[signatures](exporting.md#signatures-et-filigranes), et les liste : nom,
+[signatures](signatures.md#signatures-et-filigranes), et les liste : nom,
 texte ou image.
 
 ## borders : les bordures
@@ -100,7 +100,7 @@ texte ou image.
 plenka borders
 ```
 
-Montre où est votre fichier de [bordures](exporting.md#bordures), et les
+Montre où est votre fichier de [bordures](signatures.md#bordures), et les
 liste : nom, et les valeurs que prendrait `--border`.
 
 ## presets : les préréglages

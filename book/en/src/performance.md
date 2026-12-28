@@ -3,16 +3,20 @@
 ## See where the time goes
 
 The **Performance** window, in the **?** menu (or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>),
-shows how long the work takes: the jobs under way (a frame measured, a
-preview, the frame view's render, the variants, a frame exported), the
-latest jobs as bars cut in their stages (the scan read, the infrared
-cleaning, the deskew, the local tone, the grain…; hover a stage for its
-time; each kind of work under way has its own **Stop**), and each stage's median time, slowest tenth and time per million
-pixels. **Keep statistics** (on by default) adds each stage's time to a file
-a day in plenka's configuration folder (`perf/`), kept 14 days; **Open the
-folder** shows them, **Copy the summary** copies the table as text. Sent
-along with a report of slowness, they tell where the time goes on your
-machine.
+shows how long the work takes:
+
+- **the jobs under way**: a frame measured, a preview, the frame view's render,
+  the variants, a frame exported. Each kind of work has its own **Stop**;
+- **the latest jobs**, as bars cut in their stages: the scan read, the infrared
+  cleaning, the deskew, the local tone, the grain… Hover a stage for its time;
+- **each stage**: its median time, its slowest tenth, and the time per million
+  pixels.
+
+To report slowness, send these times along: they tell where the time goes on
+your machine. **Copy the summary** copies the table as text. **Keep
+statistics** (on by default) adds each stage's time to a file a day, kept 14
+days, in plenka's configuration folder (`perf/`); **Open the folder** shows
+them.
 
 ## How long a scan takes
 
@@ -34,22 +38,28 @@ computer's own time; `ir-` for the infrared pass) and **scan written**.
 
 The frame view's slow filters (deblur, grain and color noise, sharpening)
 can run on the graphics card when there is one: Intel, AMD, Nvidia or
-Apple, through Vulkan, Metal or DirectX 12. Its values differ from the
-processor's by about a millionth, which no screen shows. When the card is
-first opened, plenka times each filter on the card and on the processor
-(about a second) and keeps the card only for those it runs faster: the
-processor's filters are fast, and on a processor with many cores the card
-often runs none of them, while on a four-core laptop it takes the grain.
-The export always runs on the processor, so the files written stay the
-same on any machine.
+Apple, through Vulkan, Metal or DirectX 12.
 
-**Graphics acceleration** in the gear's menu: **Auto** uses the card if
-there is a usable one, **Off** leaves all the work to the processor. The
-choice is kept between runs. The line under it says where the work runs:
-the card's name and the filters it runs, or why the processor does it. A software card (such as
+**Graphics acceleration**, in the gear's menu, is kept between runs:
+
+- **Auto** uses the card if there is a usable one;
+- **Off** leaves all the work to the processor, as does the `PLENKA_GPU=0`
+  environment variable.
+
+The line under it says where the work runs: the card's name and the filters it
+runs, or why the processor does it. The Performance window shows each stage's
+engine (`cpu` or `gpu`).
+
+**Why the card does not do it all.** When it is first opened, plenka times each
+filter on the card and on the processor (about a second) and leaves it only
+those it runs faster. On a processor with many cores it often runs none of
+them; on a four-core laptop it takes the grain. A software card (such as
 llvmpipe) is never used, and if the card fails the processor takes the work
-over. The `PLENKA_GPU=0` environment variable also turns the card off, and
-the Performance window shows each stage's engine (`cpu` or `gpu`).
+over.
+
+**The files do not change.** The export always runs on the processor: it writes
+the same on any machine. On the screen, the card's values differ by about a
+millionth, which does not show.
 
 ## The processor
 

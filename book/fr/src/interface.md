@@ -30,20 +30,43 @@ une autre étape en attendant.
 
 | | |
 |---|---|
-| le menu du rouleau | au nom du dossier du rouleau (**Ouvrir un rouleau…** avant qu'il y en ait un) : tapez le dossier et **Ouvrir** (**Nouveau rouleau** quand il n'existe pas encore), **Nouveau rouleau…** (un nom, et le dossier où le mettre), ou **Ouvrir un dossier de scans…** ; un dossier déposé sur la fenêtre s'ouvre aussi ; dessous, les rouleaux déjà ouverts, et **Recalculer** : mesurer à nouveau chaque vue à partir des scans sur le disque, nouveaux compris, et refaire le rendu du rouleau, **Renuméroter…** : [les numéros du négatif](light-table.md#renuméroter-les-vues), et **Protéger les scans…** : [les garder des dégâts du disque](protecting.md). Les scans vont dans le rouleau ouvert, et **Historique** : les [versions des réglages](history.md#les-versions-précédentes) gardées dans le rouleau |
+| le menu du rouleau | au nom de son dossier (**Ouvrir un rouleau…** avant qu'il y en ait un) : [ouvrir un rouleau, et ce qui le concerne tout entier](#le-menu-du-rouleau) |
 | les deux flèches | [annuler et rétablir](history.md#annuler) |
 | au milieu | ce dont l'étape a besoin : [la sélection](light-table.md#plusieurs-vues-à-la-fois) sur la planche, [l'affichage](frame-view.md#la-barre) sur une vue |
 | à droite | **enregistré** : les réglages du rouleau sont sur le disque ; ou ce qui est mesuré ou rendu |
 
-Au pied de la colonne :
+### Le menu du rouleau
+
+Pour ouvrir un rouleau :
+
+- tapez son dossier, puis **Ouvrir** (**Nouveau rouleau** quand il n'existe
+  pas encore) ;
+- **Nouveau rouleau…** demande un nom, et le dossier où le mettre ;
+- **Ouvrir un dossier de scans…** en ouvre un qui existe ; un dossier déposé
+  sur la fenêtre s'ouvre aussi ;
+- les rouleaux déjà ouverts sont dessous.
+
+Sans rouleau ouvert, la fenêtre montre ceux déjà ouverts, chacun avec sa
+première vue : cliquez-en un pour l'ouvrir.
+
+Pour le rouleau ouvert, celui où vont les scans :
+
+- **Recalculer** mesure à nouveau chaque vue à partir des scans sur le disque,
+  nouveaux compris, et refait le rendu du rouleau ;
+- **Renuméroter…** donne aux vues [les numéros du
+  négatif](light-table.md#renuméroter-les-vues) ;
+- **Protéger les scans…** [les garde des dégâts du disque](protecting.md) ;
+- **Historique** montre les [versions des
+  réglages](history.md#les-versions-précédentes) gardées dans le rouleau.
+
+### Au pied de la colonne
 
 | | |
 |---|---|
 | **?** | l'aide du clavier et de la souris (aussi <kbd>F1</kbd>), ce guide, le rapport, le [rapport pour le support](testing.md#5-enregistrer-le-rapport), la fenêtre Performances, la version |
 | la roue dentée | les [préférences](#préférences) : thème, langue, taille de l'interface, carte graphique, statistiques |
 
-Sans rouleau ouvert, la fenêtre montre ceux déjà ouverts, chacun avec sa
-première vue : cliquez-en un pour l'ouvrir.
+### Arrêter un travail
 
 **Arrêter**, à droite de la barre pendant que des vues sont mesurées ou
 rendues (ou <kbd>Échap</kbd> sur la planche), arrête ce travail en

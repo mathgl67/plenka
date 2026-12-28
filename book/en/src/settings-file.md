@@ -39,17 +39,19 @@ From the weakest to the strongest:
 
 ## A frame's own settings
 
-A frame may set how it is rendered: `exposure`, `black-point`,
-`white-point`, `shoulder`, `curve`, `preserve-hue`,
-`balance`, `balance-shadows`, `balance-highlights`, `contrast`, `saturation`, `vibrance`, `slide-color`, `local`, `clarity`,
-`vignette`, `vignette-size`, `zone` (its [masks](masks.md)),
-`retouch` (its [strokes](retouch.md)),
-`grain`, `color-noise`, `deblur`, the `sharpen` options, `crop`, `picture`,
-`ratio`, `angle`, `perspective`, `stretch`, `deskew`, `rotate`, `mirror`, the `ice` and `dust` options,
-`signature` (one of [`signatures.toml`](signatures-file.md), or `none`),
-`border` (one of [`borders.toml`](borders-file.md), a border's own values such as
-`"width=5,color=black"`, or `none`). The
-rest (the roll's analysis, the outputs) is the roll's, and so are
+A frame may set how it is rendered:
+
+| | Keys |
+|---|---|
+| Tone | `exposure`, `contrast`, `black-point`, `white-point`, `shoulder`, `curve`, `local`, `clarity`, `vignette`, `vignette-size` |
+| Color | `balance`, `balance-shadows`, `balance-highlights`, `saturation`, `vibrance`, `preserve-hue`, `slide-color` |
+| Geometry | `crop`, `picture`, `ratio`, `angle`, `perspective`, `stretch`, `deskew`, `rotate`, `mirror` |
+| Sharpness and grain | `grain`, `color-noise`, `deblur`, the `sharpen` options |
+| Cleaning | the `ice` and `dust` options, `retouch` (its [strokes](retouch.md)) |
+| A part of the picture | `zone` (its [masks](masks.md)) |
+| Export | `signature` (one of [`signatures.toml`](signatures-file.md), or `none`), `border` (one of [`borders.toml`](borders-file.md), a border's own values such as `"width=5,color=black"`, or `none`) |
+
+The rest (the roll's analysis, the outputs) is the roll's, and so are
 `frame-size` and `film`.
 
 `perspective-lines`, a frame's too, keeps the [lines drawn](crop.md#straighten-a-building)
@@ -61,7 +63,7 @@ still counts in the roll's analysis ([rejected frames](light-table.md)).
 `uncounted = true` does the reverse: written, but left out of the analysis.
 
 `reference`, written by the interface, keeps the roll's analysis a frame was
-[set on](light-table.md#a-frame-set-while-the-roll-grows); `plenka convert` reads
+[set on](scan-rolls.md#a-frame-set-while-the-roll-grows); `plenka convert` reads
 it too. Remove the line and the frame follows the roll.
 
 `export` names the roll's [recipes](exporting.md#recipes). `format`,

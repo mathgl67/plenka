@@ -30,17 +30,26 @@ the DNG leaves out.
 ## Compression
 
 TIFF and DNG files are compressed without loss by default: the pixels read
-back are exactly those written. A TIFF uses Deflate with the horizontal
-predictor (which every program that reads TIFF knows, as "ZIP"), a DNG
-lossless JPEG (the usual compression of DNG files). The gain depends on
-the grain: a 16-bit color scan takes about 70% of its uncompressed size, a
-grainy 16-bit B&W scan about 85%, an 8-bit infrared pass about 40%, a
-16-bit positive about 80%, a DNG about 60%. `--compression none` writes
-them uncompressed, which is a little faster; a [recipe](exporting.md#recipes)
-has the same choice. The raw scans of `scan-frames` and `scan` are
-compressed the same way, and plenka reads uncompressed, Deflate and LZW
-TIFFs. A TIFF of more than 4 GiB is written as BigTIFF, which some programs
-do not read; a DNG stops at 4 GiB.
+back are exactly those written. `--compression none` writes them uncompressed,
+which is a little faster; a [recipe](exporting.md#recipes) has the same choice.
+
+The gain depends on the grain:
+
+| File | Size, against the uncompressed file |
+|---|---|
+| 16-bit color scan | about 70% |
+| 16-bit B&W scan, grainy | about 85% |
+| 8-bit infrared pass | about 40% |
+| 16-bit positive | about 80% |
+| DNG | about 60% |
+
+- **TIFF**: Deflate with the horizontal predictor, which every program that
+  reads TIFF knows, as "ZIP". The raw scans of `scan-frames` and `scan` are
+  compressed the same way.
+- **DNG**: lossless JPEG, the usual compression of DNG files.
+- **Over 4 GiB**: a TIFF is written as BigTIFF, which some programs do not
+  read; a DNG stops there.
+- **When reading**, plenka takes uncompressed, Deflate and LZW TIFFs.
 
 ## Color spaces
 

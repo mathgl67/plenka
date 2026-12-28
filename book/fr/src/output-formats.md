@@ -29,18 +29,27 @@ sans les réglages que le DNG laisse de côté.
 ## Compression
 
 Les fichiers TIFF et DNG sont compressés sans perte par défaut : les
-pixels relus sont exactement ceux écrits. Un TIFF utilise Deflate avec le
-prédicteur horizontal (que connaissent tous les logiciels qui lisent le
-TIFF, sous le nom « ZIP »), un DNG le JPEG sans perte (la compression
-habituelle des DNG). Le gain dépend du grain : un scan couleur 16 bits
-prend environ 70 % de sa taille non compressée, un scan N&B 16 bits
-granuleux environ 85 %, une passe infrarouge 8 bits environ 40 %, un
-positif 16 bits environ 80 %, un DNG environ 60 %. `--compression none`
-les écrit sans compression, un peu plus vite ; une
-[recette](exporting.md#recettes) offre le même choix. Les scans bruts de
-`scan-frames` et `scan` sont compressés de la même façon, et plenka lit
-les TIFF non compressés, Deflate et LZW. Un TIFF de plus de 4 Gio est écrit
-en BigTIFF, que certains logiciels ne lisent pas ; un DNG s'arrête à 4 Gio.
+pixels relus sont exactement ceux écrits. `--compression none` les écrit sans
+compression, un peu plus vite ; une [recette](exporting.md#recettes) offre le
+même choix.
+
+Le gain dépend du grain :
+
+| Fichier | Taille, par rapport au fichier non compressé |
+|---|---|
+| scan couleur 16 bits | environ 70 % |
+| scan N&B 16 bits, granuleux | environ 85 % |
+| passe infrarouge 8 bits | environ 40 % |
+| positif 16 bits | environ 80 % |
+| DNG | environ 60 % |
+
+- **TIFF** : Deflate avec le prédicteur horizontal, que connaissent tous les
+  logiciels qui lisent le TIFF, sous le nom « ZIP ». Les scans bruts de
+  `scan-frames` et `scan` sont compressés de la même façon.
+- **DNG** : le JPEG sans perte, la compression habituelle des DNG.
+- **Au-delà de 4 Gio** : un TIFF est écrit en BigTIFF, que certains logiciels
+  ne lisent pas ; un DNG s'arrête là.
+- **En lecture**, plenka prend les TIFF non compressés, Deflate et LZW.
 
 ## Espaces couleur
 

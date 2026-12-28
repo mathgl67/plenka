@@ -43,7 +43,7 @@ not turned as the picture). `default` lists the recipes exported by default.
 
 `signature`, in the files of plenka 0.4.0, names one of
 [`signatures.toml`](signatures-file.md): the recipe signs with it the rolls that
-choose none. Rolls choose [theirs](exporting.md#signatures-and-watermarks) now,
+choose none. Rolls choose [theirs](signatures.md#signatures-and-watermarks) now,
 and their border.
 
 Once the file is there, it holds all the recipes: those plenka comes with are

@@ -21,6 +21,39 @@ plenka scan-frames --film color --ice -o 2026-014/     # strips 4-6: frames 19-3
 plenka scan-frames --film color --ice -o 2026-014/ --convert --contact-sheet
 ```
 
+## A frame set while the roll grows
+
+The roll is analysed again with each frame scanned, so its exposure and its
+contrast move until the last strip is in. A frame you have set does not move with
+them: with its first setting of tone or color (exposure, contrast, balance,
+curve, a mask…) it keeps the analysis you see it on, and the export writes what you
+saw. The frames not set follow the roll. A change of the roll's own film
+settings (film gamma, film base, clipping…) still reaches every frame.
+
+When the roll has moved away from it by more than 0.05 stop, the frame is marked
+**off the roll**, and the line under the histogram says by how much (*+0.40 stops
+off the roll*). Nothing has to be done: the frame is as you set it. To have it match its
+neighbours again, click that text, or right-click the frame, **Bring to the roll as
+it is now**:
+
+- **Keep its look**: its settings are converted, so that the picture stays the
+  same. Exact in black and white; very near in color, and what differs is told;
+- **Keep its settings**: the values stay, and the picture changes as the roll did.
+
+For all of them at once, once the roll is scanned: **Select** > **Frames off the
+roll**, then the right click.
+
+Back at the roll's settings (**Reset frame**), a frame follows the roll again.
+Settings copied to another frame of the roll bring their analysis with them, so
+that both match; on another roll, they take that roll's.
+
+## A frame that should not count
+
+A leader, a test chart or a frame of another film can pull the whole roll:
+right-click it, **Leave out of the roll's analysis**. It is still rendered and
+exported. A single odd picture rarely needs it: among twelve frames, one moves
+the others by less than a tenth of a stop.
+
 ## Frames that touch, blank frames
 
 Give the film's format, with **Format** in the interface or `--frame-size`
@@ -50,16 +83,10 @@ row by row.
 
 ## Correct the frames by hand
 
-In the interface, on the preview, before scanning:
-
-- Drag a frame to move it, its edges to resize it.
-- Drag on the holder to draw a frame detection missed.
-- <kbd>Delete</kbd> removes the selected frame; the arrows move it 0.1 mm
-  (1 mm with <kbd>Shift</kbd>).
-- Scroll (or <kbd>+</kbd> <kbd>-</kbd>) to zoom; drag with <kbd>Space</kbd>
-  held, or with the right or middle button, to move the view.
-
-To place frames more precisely, set **Preview at** to a finer resolution.
+In the interface, on the preview, before scanning: move the frames, resize
+them, draw those that are missing. The gestures and the keys are in [The Scan
+screen](scan-screen.md#4-frames). To place them more precisely, set **Preview
+at** to a finer resolution.
 
 ## Which resolution
 

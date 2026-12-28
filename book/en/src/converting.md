@@ -45,7 +45,7 @@ The options below are also settings of the interface and keys of
 |---|---|---|
 | `--exposure auto\|<stops>` | auto | auto puts the log-average at 18% grey, but less on bright scenes (white interiors, backlit sun) so that their brightest 5% keep detail; `0` puts white on the brightest highlight |
 | `--contrast -1.5..4` | 0 | contrast around middle grey (the tones' slope × 1 + contrast/2), on the luminance so hues stay. Past 1, as hard as the hardest papers; the interface's slider goes from -1 to 1, its box takes the rest |
-| `--curve x:y,…` | none | a point curve on the positive's gray levels (0 to 1, as displayed), on the luminance so hues stay; the curve goes through the points smoothly, never beyond them. `0.25:0.2,0.75:0.8` gives more contrast; the ends are `0:0` and `1:1` unless given (`0:0.05` lifts the blacks, `1:0.95` dims the whites). Or a classic one by its name: `linear`, `low-contrast`, `medium-contrast`, `strong-contrast`, `matte`, `brighter`, `darker`, `open-shadows`. Not on DNG |
+| `--curve x:y,…` | none | a point [curve](tone.md#the-curve) on the positive's gray levels, or a classic one by its name: see [under the table](#the-values-of---curve). Not on DNG |
 | `--black-point auto\|<d>\|r,g,b` | auto | negatives: the film density (above the base) rendered black: one value for B&W, r,g,b for color (the shadows made neutral). auto: measured on the roll (`--black-clip`) |
 | `--white-point auto\|<d>\|r,g,b` | auto | the same for white (the highlights made neutral). A white point set is white: the automatic exposure is then 0 |
 | `--local 0..1` | 0.5 | local tone, as a printer dodges and burns: large bright and dark areas move towards middle grey, fine detail stays, no halo around windows. White interiors keep their texture, rooms against a window open up, white skies get their clouds back. `0` off, `1` looks flat |
@@ -61,6 +61,17 @@ The options below are also settings of the interface and keys of
 | `--per-frame` | | one analysis per frame instead of one per roll |
 | `--black r,g,b` | measured | the scanner's black level; `scan-frames` measures it on the holder |
 | `--base <t>` or `--base r,g,b` | estimated | film base transmission: one value for B&W, one per channel for color; by default the median of the frames |
+
+#### The values of `--curve`
+
+- Points `x:y`, 0 to 1, as displayed: the curve goes through them smoothly,
+  never beyond them. `0.25:0.2,0.75:0.8` gives more contrast.
+- The ends are `0:0` and `1:1` unless given: `0:0.05` lifts the blacks,
+  `1:0.95` dims the whites.
+- A classic one, by its name: `linear`, `low-contrast`, `medium-contrast`,
+  `strong-contrast`, `matte`, `brighter`, `darker`, `open-shadows`.
+
+It acts on the luminance, so hues stay.
 
 ### Color
 
@@ -83,12 +94,25 @@ The options below are also settings of the interface and keys of
 | `--picture L,T,W,H` | | the picture set by hand instead of `--crop`: left, top, width, height in mm in the straightened scan (a frame's setting; the interface's crop tool draws it) |
 | `--ratio` | free | the picture's proportions, long side to short: a film format (`135`, `645`, `6x6`, `6x7`, `4x5`…), `W:H` (`3:2`, `7:5`, `2.35:1`) or a number; turned as the picture is, which is cut to it about its center (found or set by hand); `free` keeps it as it is. A frame may have its own, `free` included |
 | `--angle` | 0 | turn the picture by a few degrees, -45 to 45, clockwise positive as the positive is seen (a horizon made level). The picture, found or set by hand, is cut from the scan turned so, shrunk about its center until no corner shows what is outside it (the holder, or beyond the scan for a picture set by hand). Usually a frame's setting |
-| `--perspective` | none | `V,H` or `V,H,F`: put converging lines right, as if the camera had not been pointed `V` degrees up and `H` degrees right (negative: down, left; -45 to 45), with a lens of `F` mm for a 36 mm long picture (27 by default; it changes the proportions). Up and right are the scan's, before `--rotate` and `--mirror`. `auto` finds it, and the turn that goes with it, by each frame's straight lines, and changes nothing when they are too few, do not agree or ask for more than 15° (see [Straighten a building](crop.md#straighten-a-building)). Usually a frame's setting |
+| `--perspective` | none | put converging lines right: `V,H`, `V,H,F` or `auto`, see [under the table](#the-values-of---perspective). Usually a frame's setting |
 | `--stretch` | 0 | after `--perspective` and `--angle`, percent added to the picture's height on the scan over its width, -50 to 100, its area kept |
 | `--deskew auto\|none` | auto | straighten each frame before the crop, from the picture's edges against the clear film (at most 3°; about 1.5 s a frame) |
 | `--rotate` | auto | clockwise: `0`, `90`, `180`, `270` or `auto`, one per frame, `N=angle` for frame N (see [Turn a frame](crop.md#turn-a-frame)) |
 | `--mirror` | | flip left-right first, for film scanned emulsion side up (text reads backwards) |
 | `--frame-size` | | the film's format: the picture size for the crop when the roll has too few frames to measure it |
+
+#### The values of `--perspective`
+
+- `V,H`: as if the camera had not been pointed `V` degrees up and `H` degrees
+  right (negative: down, left; -45 to 45). Up and right are the scan's, before
+  `--rotate` and `--mirror`.
+- `V,H,F`: with a lens of `F` mm for a 36 mm long picture (27 by default); it
+  changes the proportions.
+- `auto` finds it, and the turn that goes with it, by each frame's straight
+  lines. Nothing changes when they are too few, do not agree or ask for more
+  than 15°.
+
+See [Straighten a building](crop.md#straighten-a-building).
 
 ### Sharpness and grain
 
@@ -120,9 +144,9 @@ The options below are also settings of the interface and keys of
 |---|---|---|
 | `--name <template>` | `{number}-{frame}` | the positives' names in the output folder (see [Names](exporting.md#names)) |
 | `--export <recipe>` | the roll's, else the default ones | export by this [recipe](exporting.md#recipes), into its folder; repeat it for several |
-| `--signature <name>` | none | lay this [signature](exporting.md#signatures-and-watermarks) over the positives written by `-o`; with recipes, by those that take the signature, in place of the roll's; `none`: not signed |
+| `--signature <name>` | none | lay this [signature](signatures.md#signatures-and-watermarks) over the positives written by `-o`; with recipes, by those that take the signature, in place of the roll's; `none`: not signed |
 | `--signature-on <recipe>` | all | sign the files of this recipe only; repeat for several |
-| `--border <border>` | none | put this [border](exporting.md#borders) around the positives, as `--signature`: a name of yours, `5`, `width=5,color=black,line=0.3…`, or `none`; `--resize` is then the size with the border (not for DNG) |
+| `--border <border>` | none | put this [border](signatures.md#borders) around the positives, as `--signature`: a name of yours, `5`, `width=5,color=black,line=0.3…`, or `none`; `--resize` is then the size with the border (not for DNG) |
 | `--border-on <recipe>` | all | put the border on the files of this recipe only; repeat for several |
 
 With `-o` and no `--export` only:
@@ -135,7 +159,9 @@ With `-o` and no `--export` only:
 | `--jpeg-quality` | 92 | JPEG quality |
 | `--resize <px>` | | the positive reduced to this long edge (never enlarged; not for DNG) |
 | `--extra <format:px>` | | also a reduced copy, `jpeg` or `tiff`, as `<positive>-<px>.<ext>`; repeat it for several |
-| `--color-space` | srgb | see above |
+| `--color-space` | srgb | `srgb`, `adobe-rgb` or `prophoto`: see [Color spaces](output-formats.md#color-spaces) |
+
+### Film and the roll's settings
 
 | Option | Default | |
 |---|---|---|

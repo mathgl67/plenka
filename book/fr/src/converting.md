@@ -46,7 +46,7 @@ Les options ci-dessous sont aussi des réglages de l'interface et des clés de
 |---|---|---|
 | `--exposure auto\|<diaphs>` | auto | auto met la moyenne logarithmique à 18 % de gris, mais moins sur les scènes claires (intérieurs blancs, contre-jour) pour que leurs 5 % les plus clairs gardent du détail ; `0` met le blanc sur la plus haute lumière |
 | `--contrast -1.5..4` | 0 | contraste autour du gris moyen (pente des tons × 1 + contraste/2), sur la luminance pour que les teintes restent. Au-delà de 1, aussi dur que les papiers les plus durs ; le curseur de l'interface va de -1 à 1, sa case prend le reste |
-| `--curve x:y,…` | aucune | une courbe à points sur les niveaux de gris du positif (de 0 à 1, tels qu'affichés), sur la luminance pour que les teintes restent ; la courbe passe par les points en douceur, sans jamais les dépasser. `0.25:0.2,0.75:0.8` donne plus de contraste ; les extrémités sont `0:0` et `1:1` sauf si elles sont données (`0:0.05` relève les noirs, `1:0.95` baisse les blancs). Ou une classique par son nom : `linear`, `low-contrast`, `medium-contrast`, `strong-contrast`, `matte`, `brighter`, `darker`, `open-shadows`. Pas en DNG |
+| `--curve x:y,…` | aucune | une [courbe](tone.md#la-courbe) à points sur les niveaux de gris du positif, ou une classique par son nom : voir [sous le tableau](#les-valeurs-de---curve). Pas en DNG |
 | `--black-point auto\|<d>\|r,g,b` | auto | négatifs : la densité du film (au-dessus du support) rendue noire : une valeur en N&B, r,g,b en couleur (les ombres rendues neutres). auto : mesurée sur le rouleau (`--black-clip`) |
 | `--white-point auto\|<d>\|r,g,b` | auto | de même pour le blanc (les hautes lumières rendues neutres). Un point blanc réglé est blanc : l'exposition automatique vaut alors 0 |
 | `--local 0..1` | 0.5 | ton local, comme le masquage d'un tireur : les grandes zones claires et sombres vont vers le gris moyen, le détail fin reste, sans halo autour des fenêtres. Les intérieurs blancs gardent leur texture, les pièces à contre-jour s'ouvrent, les ciels blancs retrouvent leurs nuages. `0` désactivé, `1` paraît plat |
@@ -62,6 +62,17 @@ Les options ci-dessous sont aussi des réglages de l'interface et des clés de
 | `--per-frame` | | une analyse par vue au lieu d'une par rouleau |
 | `--black r,g,b` | mesuré | le niveau du noir du scanner ; `scan-frames` le mesure sur le porte-film |
 | `--base <t>` ou `--base r,g,b` | estimée | transmission de la base du film : une valeur en N&B, une par canal en couleur ; par défaut la médiane des vues |
+
+#### Les valeurs de `--curve`
+
+- Des points `x:y`, de 0 à 1, tels qu'affichés : la courbe y passe en douceur,
+  sans jamais les dépasser. `0.25:0.2,0.75:0.8` donne plus de contraste.
+- Les extrémités sont `0:0` et `1:1` sauf si elles sont données : `0:0.05`
+  relève les noirs, `1:0.95` baisse les blancs.
+- Une classique, par son nom : `linear`, `low-contrast`, `medium-contrast`,
+  `strong-contrast`, `matte`, `brighter`, `darker`, `open-shadows`.
+
+Elle agit sur la luminance, pour que les teintes restent.
 
 ### Couleur
 
@@ -84,12 +95,25 @@ Les options ci-dessous sont aussi des réglages de l'interface et des clés de
 | `--picture L,T,W,H` | | l'image réglée à la main au lieu de `--crop` : gauche, haut, largeur, hauteur en mm dans le scan redressé (un réglage de vue ; l'outil Recadrage de l'interface la dessine) |
 | `--ratio` | free | les proportions de l'image, du grand côté au petit : un format de film (`135`, `645`, `6x6`, `6x7`, `4x5`…), `L:H` (`3:2`, `7:5`, `2.35:1`) ou un nombre ; tournées comme l'image, qui y est recadrée autour de son centre (trouvée ou réglée à la main) ; `free` la garde telle quelle. Une vue peut avoir les siennes, `free` compris |
 | `--angle` | 0 | tourner l'image de quelques degrés, de -45 à 45, positif dans le sens des aiguilles d'une montre tel que le positif est vu (un horizon remis droit). L'image, trouvée ou réglée à la main, est prise dans le scan ainsi tourné, rétrécie autour de son centre jusqu'à ce qu'aucun coin ne montre ce qui est hors d'elle (le porte-film, ou au-delà du scan pour une image réglée à la main). D'ordinaire un réglage de vue |
-| `--perspective` | none | `V,H` ou `V,H,F` : redresser des lignes fuyantes, comme si l'appareil n'avait pas été pointé de `V` degrés vers le haut et `H` degrés vers la droite (négatif : vers le bas, la gauche ; de -45 à 45), avec un objectif de `F` mm pour une image de 36 mm de long (27 par défaut ; il change les proportions). Le haut et la droite sont ceux du scan, avant `--rotate` et `--mirror`. `auto` la trouve, et la rotation qui va avec, d'après les lignes droites de chaque vue, et ne change rien quand elles sont trop peu nombreuses, ne s'accordent pas ou demandent plus de 15° (voir [Redresser un bâtiment](crop.md#redresser-un-bâtiment)). D'ordinaire un réglage de vue |
+| `--perspective` | none | redresser des lignes fuyantes : `V,H`, `V,H,F` ou `auto`, voir [sous le tableau](#les-valeurs-de---perspective). D'ordinaire un réglage de vue |
 | `--stretch` | 0 | après `--perspective` et `--angle`, pourcentage ajouté à la hauteur de l'image sur le scan par rapport à sa largeur, de -50 à 100, sa surface gardée |
 | `--deskew auto\|none` | auto | redresser chaque vue avant le recadrage, d'après les bords de l'image sur le film clair (au plus 3° ; environ 1,5 s par vue) |
 | `--rotate` | auto | sens horaire : `0`, `90`, `180`, `270` ou `auto`, un par vue, `N=angle` pour la vue N (voir [Tourner une vue](crop.md#tourner-une-vue)) |
 | `--mirror` | | retourner gauche-droite d'abord, pour un film numérisé côté émulsion vers le haut (le texte se lit à l'envers) |
 | `--frame-size` | | le format du film : la taille de l'image pour le recadrage quand le rouleau a trop peu de vues pour la mesurer |
+
+#### Les valeurs de `--perspective`
+
+- `V,H` : comme si l'appareil n'avait pas été pointé de `V` degrés vers le haut
+  et `H` degrés vers la droite (négatif : vers le bas, la gauche ; de -45 à
+  45). Le haut et la droite sont ceux du scan, avant `--rotate` et `--mirror`.
+- `V,H,F` : avec un objectif de `F` mm pour une image de 36 mm de long (27 par
+  défaut) ; il change les proportions.
+- `auto` la trouve, et la rotation qui va avec, d'après les lignes droites de
+  chaque vue. Rien ne change quand elles sont trop peu nombreuses, ne
+  s'accordent pas ou demandent plus de 15°.
+
+Voir [Redresser un bâtiment](crop.md#redresser-un-bâtiment).
 
 ### Netteté et grain
 
@@ -121,9 +145,9 @@ Les options ci-dessous sont aussi des réglages de l'interface et des clés de
 |---|---|---|
 | `--name <modèle>` | `{number}-{frame}` | le nom des positifs dans le dossier de sortie (voir [Noms](exporting.md#noms)) |
 | `--export <recette>` | celles du rouleau, sinon celles par défaut | exporter par cette [recette](exporting.md#recettes), dans son dossier ; à répéter pour plusieurs |
-| `--signature <nom>` | aucune | poser cette [signature](exporting.md#signatures-et-filigranes) sur les positifs qu'écrit `-o` ; avec des recettes, par celles qui prennent la signature, à la place de celle du rouleau ; `none` : non signés |
+| `--signature <nom>` | aucune | poser cette [signature](signatures.md#signatures-et-filigranes) sur les positifs qu'écrit `-o` ; avec des recettes, par celles qui prennent la signature, à la place de celle du rouleau ; `none` : non signés |
 | `--signature-on <recette>` | toutes | ne signer que les fichiers de cette recette ; à répéter pour plusieurs |
-| `--border <bordure>` | aucune | mettre cette [bordure](exporting.md#bordures) autour des positifs, comme `--signature` : le nom d'une des vôtres, `5`, `width=5,color=black,line=0.3…`, ou `none` ; `--resize` donne alors la taille bordure comprise (pas en DNG) |
+| `--border <bordure>` | aucune | mettre cette [bordure](signatures.md#bordures) autour des positifs, comme `--signature` : le nom d'une des vôtres, `5`, `width=5,color=black,line=0.3…`, ou `none` ; `--resize` donne alors la taille bordure comprise (pas en DNG) |
 | `--border-on <recette>` | toutes | ne mettre la bordure que sur les fichiers de cette recette ; à répéter pour plusieurs |
 
 Avec `-o` et sans `--export` seulement :
@@ -136,7 +160,9 @@ Avec `-o` et sans `--export` seulement :
 | `--jpeg-quality` | 92 | qualité JPEG |
 | `--resize <px>` | | le positif réduit à ce grand côté (jamais agrandi ; pas en DNG) |
 | `--extra <format:px>` | | aussi une copie réduite, `jpeg` ou `tiff`, en `<positif>-<px>.<ext>` ; à répéter pour plusieurs |
-| `--color-space` | srgb | voir plus haut |
+| `--color-space` | srgb | `srgb`, `adobe-rgb` ou `prophoto` : voir [Espaces couleur](output-formats.md#espaces-couleur) |
+
+### Film et réglages du rouleau
 
 | Option | Défaut | |
 |---|---|---|

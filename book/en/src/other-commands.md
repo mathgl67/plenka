@@ -84,7 +84,7 @@ recipes: name, folder, what they write, and those exported by default.
 plenka signatures
 ```
 
-Shows where your [signatures](exporting.md#signatures-and-watermarks) file
+Shows where your [signatures](signatures.md#signatures-and-watermarks) file
 is, and lists them: name, text or picture.
 
 ## borders: the borders
@@ -93,7 +93,7 @@ is, and lists them: name, text or picture.
 plenka borders
 ```
 
-Shows where your [borders](exporting.md#borders) file is, and lists them:
+Shows where your [borders](signatures.md#borders) file is, and lists them:
 name, and the values `--border` would take.
 
 ## presets: the presets

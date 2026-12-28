@@ -65,17 +65,10 @@ given too.
 
 ## Dusty frames
 
-With `--ice`, each frame's infrared pass is measured right after it is
-scanned, and a frame with too many defects (`--dust-warn`) is flagged at
-once. At the end, `scan-frames` lists the dusty frames with the
-`plenka scan` command that scans each one again: clean the strip (blower,
-antistatic brush) and run it. B&W frames are measured by `--dust` during
-the conversion.
-
-The measure is a guide, not a count: it moves by a few tenths of a percent
-between two scans of the same frame, and is a little higher at low
-resolution.
+With `--ice`, a frame with too many defects (`--dust-warn`) is flagged as soon
+as it is scanned, and the command that scans it again is given at the end: see
+[Frames to scan again](dust.md#frames-to-scan-again).
 
 > [!NOTE]
-> Silver B&W film blocks infrared, so `--ice` is refused for `--film bw`
-> before the scanner is touched. Use `--dust` at conversion instead.
+> `--ice` is refused with `--film bw`: see [Films without
+> silver](black-and-white.md#films-without-silver).

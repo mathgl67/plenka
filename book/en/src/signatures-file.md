@@ -1,7 +1,7 @@
 # signatures.toml: the signatures
 
 What a signature is, and the window that edits them, are in [Export the
-positives](exporting.md#signatures-and-watermarks).
+positives](signatures.md#signatures-and-watermarks).
 
 They are saved, as soon as they are changed, in `signatures.toml`, next to
 [`recipes.toml`](recipes-file.md) in plenka's configuration folder. The file
@@ -40,7 +40,7 @@ for no signature). Lengths are percentages of the photograph's short edge.
 | `image` | | a PNG drawn instead of the text |
 | `font` | Inter | a `.ttf` or `.otf` file |
 | `anchor` | `bottom-right` | `top-left`, `top`, `top-right`, `left`, `center`, `right`, `bottom-left`, `bottom`, `bottom-right` |
-| `place` | `photo` | `photo`, or `border`: a caption in the [border](exporting.md#borders), under the photograph (`anchor` at the bottom) or over it (at the top); `tile`, `shadow` and the top margin are then unused. On the photograph where there is no border wide enough |
+| `place` | `photo` | `photo`, or `border`: a caption in the [border](signatures.md#borders), under the photograph (`anchor` at the bottom) or over it (at the top); `tile`, `shadow` and the top margin are then unused. On the photograph where there is no border wide enough |
 | `size` | 3.5 (picture: 10) | the height of a line, or of the picture, 0.5 to 100 |
 | `margin` | 2.5 | from the edges, 0 to 40: one number, or `[side, top or bottom]` |
 | `angle` | 0 | degrees, clockwise positive |
