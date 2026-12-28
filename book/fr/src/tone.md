@@ -108,9 +108,8 @@ ternes), Plus clair, Plus sombre, Ombres ouvertes ; puis les vôtres. Elle montr
 laquelle est la courbe, ou « personnalisée » une fois déplacée.
 
 **Enregistrer…**, sous le graphe, garde la courbe sous un nom à vous, pour tous
-les rouleaux ; **Retirer** oublie celle affichée. Vos courbes sont dans votre
-dossier de configuration (`curves.toml` à côté de
-[`recipes.toml`](recipes-file.md)). Un rouleau garde les points de celle
+les rouleaux ; **Retirer** oublie celle affichée. Vos courbes sont dans
+[`curves.toml`](files.md#curvestoml--vos-courbes). Un rouleau garde les points de celle
 choisie, pas son nom : il se rend de même sur un autre ordinateur.
 
 ![Les courbes au choix](images/curve-presets.webp)

@@ -34,7 +34,7 @@ Partout ailleurs, glisser déplace l'image.
 | **EV**, **Stops** | comment l'exposition est comptée : en EV, ou [comme sous l'agrandisseur](darkroom.md#les-variantes-et-les-masques-en-stops), où plus assombrit (pas sur les diapositives) |
 | double-clic sur un curseur | retour à sa valeur par défaut |
 | <kbd>Suppr</kbd> | supprimer le masque choisi |
-| <kbd>Ctrl+Z</kbd> | annuler le dernier geste |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd> | annuler le dernier geste |
 | <kbd>Échap</kbd> | reposer la forme, puis quitter l'outil (comme **Terminé**) |
 
 Un masque est toujours propre à la vue, même quand plusieurs vues sont
@@ -96,12 +96,12 @@ l'exposition et la balance ne déplacent pas le masque. Le réglage se combine a
 
 ## Le même masque sur d'autres vues
 
-Pour une série sous le même ciel : dans l'outil, <kbd>Ctrl+C</kbd> copie le
+Pour une série sous le même ciel : dans l'outil, <kbd>Ctrl</kbd>+<kbd>C</kbd> copie le
 masque choisi (tous si aucun ne l'est). Sélectionnez les autres vues, puis
-<kbd>Ctrl+V</kbd> l'ajoute à chacune, au même endroit de son image. Ajustez-le
+<kbd>Ctrl</kbd>+<kbd>V</kbd> l'ajoute à chacune, au même endroit de son image. Ajustez-le
 vue par vue s'il le faut.
 
-Hors de l'outil, <kbd>Ctrl+C</kbd> copie les réglages de la vue sans ses
+Hors de l'outil, <kbd>Ctrl</kbd>+<kbd>C</kbd> copie les réglages de la vue sans ses
 masques.
 
 ## Dans plenka.toml

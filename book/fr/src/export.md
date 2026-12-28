@@ -8,7 +8,7 @@ dans son propre dossier du rouleau. Un rouleau peut être exporté par
 plusieurs à la fois : des TIFF pleine taille dans `tiff/` et des JPEG de
 1920 pixels dans `jpeg-1920/`, par exemple.
 
-**Exporter**, en bas de la colonne de gauche (ou <kbd>Ctrl</kbd>+<kbd>E</kbd>),
+**Exporter**, dernière étape de la colonne de gauche (ou <kbd>Ctrl</kbd>+<kbd>E</kbd>),
 le règle : **Ce qui sera écrit**, la **Signature et bordure** qui l'habillent, et
 **Où**. Le bouton dessous dit combien de vues et par quelles recettes ;
 <kbd>Ctrl</kbd>+<kbd>E</kbd> pressé à nouveau fait ce qu'il dit. Tout cela est

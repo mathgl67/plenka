@@ -17,8 +17,8 @@ montre le temps que prend le travail :
 Pour signaler une lenteur, joignez ces temps : ils disent où il part sur votre
 machine. **Copier le résumé** copie le tableau en texte. **Garder les
 statistiques** (coché par défaut) ajoute le temps de chaque étape à un fichier
-par jour, gardé 14 jours, dans le dossier de configuration de plenka
-(`perf/`) ; **Ouvrir le dossier** les montre.
+par jour, gardé 14 jours, dans votre [dossier de
+configuration](files.md#configuration) (`perf/`) ; **Ouvrir le dossier** les montre.
 
 ## Le temps d'un scan
 

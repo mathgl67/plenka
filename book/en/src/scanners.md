@@ -34,8 +34,8 @@ it once:
 plenka dev v600 --firmware v600-firmware.bin
 ```
 
-plenka checks the file, keeps it in its configuration folder
-(`~/.config/plenka/` on Linux) and sends it from then on, from the
+plenka checks the file, keeps it in your [configuration
+folder](files.md#configuration) and sends it from then on, from the
 interface too. The only known way to get the file is to take it out of a
 USB capture of VueScan or Epson Scan started with the scanner just switched
 on: `captures/usbseq.py --firmware` in the sources does it.

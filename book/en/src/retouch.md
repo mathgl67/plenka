@@ -1,7 +1,7 @@
 # Retouch dust, hairs and scratches by hand
 
 What [the cleaning](dust.md) leaves, a hair on a face, a scratch across a
-sky, dust on black and white film, is covered by hand: a clean place near is
+sky, dust on black and white film, is covered by hand: a clean place nearby is
 laid over the defect.
 
 ## Cover a defect
@@ -43,7 +43,7 @@ Click a stroke to choose it. Then:
 | <kbd>X</kbd>, **Another source** | let plenka find another clean place |
 | <kbd>Delete</kbd>, **Delete stroke** | remove it |
 | <kbd>O</kbd> | hide or show the outlines |
-| <kbd>Ctrl+Z</kbd> | undo, one gesture at a time |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd> | undo, one gesture at a time |
 
 <kbd>Space</kbd>+drag moves the image. <kbd>Escape</kbd> lets go of the
 stroke, then leaves the tool. **Clear all** removes every stroke of the frame.

@@ -24,7 +24,7 @@ Scans one area to a TIFF.
 ## renumber: the frames' numbers
 
 ```sh
-plenka renumber roll/ --reverse
+plenka renumber 2026-014/ --reverse
 ```
 
 Gives the frames of a roll the numbers they have on the negative, as
@@ -42,13 +42,13 @@ renamed, and what `plenka.toml` and `roll.toml` say of each frame follows.
 The same command with `--reverse` or `--reverse-strips` again puts everything
 back. Two frames never get the same number, and no file is written over: it is
 refused before anything moves. Cut short (a power cut), it is ended the next
-time the roll is opened, converted or renumbered. Not on a roll open in
-the interface, which would not follow: use **Renumber…** there.
+time the roll is opened, converted or renumbered. Do not use it on a roll
+open in the interface, which would not follow: use **Renumber…** there.
 
 ## protect, verify, repair: the raw scans kept whole
 
-`plenka protect roll/` writes parity beside a roll's raw scans, `plenka verify
-roll/` checks them against it, `plenka repair roll/` makes again those damaged:
+`plenka protect 2026-014/` writes parity beside a roll's raw scans, `plenka verify
+2026-014/` checks them against it, `plenka repair 2026-014/` makes again those damaged:
 see [Protect the raw scans](protecting.md).
 
 ## frames: detection on a preview
@@ -58,7 +58,8 @@ plenka frames preview.tiff --film color --frame-size 135 --annotate found.tiff
 ```
 
 Runs frame detection on a preview of the holder and prints the frames;
-`--annotate` draws them on a copy.
+`--annotate` draws them on a copy. `--margin` and `--min-frame` are those of
+[`scan-frames`](scanning.md#options).
 
 ## dust: a single positive
 

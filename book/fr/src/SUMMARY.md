@@ -33,6 +33,7 @@
 - [Du négatif au positif](conversion.md)
 - [Ce que voit le nettoyage infrarouge](infrared.md)
 - [La vitesse](performance.md)
+- [Les mots du guide](glossary.md)
 
 # Référence : l'interface
 
@@ -50,6 +51,7 @@
 - [plenka scan-frames](scanning.md)
 - [plenka convert](converting.md)
 - [Autres commandes](other-commands.md)
+- [Où sont vos fichiers](files.md)
 - [plenka.toml : les réglages du rouleau](settings-file.md)
 - [roll.toml : les informations du rouleau](roll-information.md)
 - [recipes.toml : les recettes d'export](recipes-file.md)

@@ -5,13 +5,13 @@ numérise chacune ; avec `--convert`, il fait aussi les positifs.
 
 ```sh
 # Négatifs couleur, avec nettoyage infrarouge, convertis à la fin
-plenka scan-frames --film color --ice --convert -o rouleau1/
+plenka scan-frames --film color --ice --convert -o 2026-014/
 
 # Négatifs N&B, avec retrait des poussières
-plenka scan-frames --film bw --convert --dust -o rouleau2/
+plenka scan-frames --film bw --convert --dust -o 2026-015/
 
 # Diapositives
-plenka scan-frames --film slide --ice --convert -o diapos/
+plenka scan-frames --film slide --ice --convert -o 2026-016/
 ```
 
 > [!TIP]
@@ -27,7 +27,7 @@ sont expliqués dans [Numériser un rouleau entier](scan-rolls.md).
 rouleau : `-o 2026-014/` écrit `2026-014/01.tiff`, `02.tiff`… Le dossier
 est le rouleau : son nom n'est pas répété dans celui des scans. Mettez-y
 aussi le `roll.toml` du rouleau. `-o` peut aussi être un préfixe,
-`-o rouleau1` écrivant `rouleau1-01.tiff`… ; un dossier dont les scans ont
+`-o essai` écrivant `essai-01.tiff`… ; un dossier dont les scans ont
 un préfixe continue avec lui.
 
 | Fichier | Contenu |

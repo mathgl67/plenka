@@ -41,7 +41,7 @@ frame selected opens with the tool in hand.
 
 What a tool needs (the crop's ratio, the masks, the strokes, the print) takes the place of
 the settings in the side panel while it is in hand.
-**Done**, <kbd>Enter</kbd> or another step puts it down, what it did kept.
+**Done**, <kbd>Enter</kbd> or another step puts it down and keeps what it did.
 With **Variants**, the variant clicked becomes the frame's setting. From the
 negative, each goes back to the positive.
 
@@ -103,7 +103,7 @@ released; the masks and the retouching stay in hand.
 
 ## The background
 
-The pictures are shown on a mat of middle gray, a gray card's 18 %, a
+The pictures are shown on a mat of middle gray, a gray card's 18%, a
 margin around each (the rest of the window follows the theme): on white a
 picture looks darker and duller, on black lighter and more contrasted, than
 it will on paper or on another screen. The three squares in the

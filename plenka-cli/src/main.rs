@@ -468,6 +468,71 @@ mod tests {
         assert!(super::Cli::try_parse_from(["plenka", "dust", "a.tiff", "-o", "b.png"]).is_err());
     }
 
+    /// The guide (`book/`) has every option of the commands but `dev`'s, in
+    /// the pages of its command, and none that does not exist, in both
+    /// languages. Its links and the rest: `book/check.py`.
+    #[test]
+    fn the_guide_has_every_option() {
+        use clap::CommandFactory;
+        use std::collections::BTreeSet;
+        fn longs(cmd: &clap::Command, all: &mut BTreeSet<String>) {
+            all.extend(cmd.get_arguments().filter_map(|a| a.get_long()).map(String::from));
+            cmd.get_subcommands().for_each(|c| longs(c, all));
+        }
+        // The `--options` of a text: not a link's anchor, nor a table's rule.
+        fn written(text: &str) -> BTreeSet<String> {
+            let ends = |c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+            text.match_indices("--")
+                .filter(|&(i, _)| text[..i].chars().next_back().is_none_or(|c| c.is_whitespace() || "`([|/".contains(c)))
+                .map(|(i, _)| text[i + 2..].split(ends).next().unwrap_or("").trim_end_matches('-').to_string())
+                .filter(|o| o.starts_with(|c: char| c.is_ascii_lowercase()))
+                .collect()
+        }
+        let book = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../book");
+        if !book.is_dir() {
+            return; // the crate alone, from crates.io
+        }
+        let mut cmd = super::Cli::command();
+        cmd.build();
+        let mut known: BTreeSet<String> = ["help", "version"].map(String::from).into();
+        longs(&cmd, &mut known);
+        // Other programs': cargo's, udevadm's, install.sh's.
+        known.extend(["release", "reload", "remove"].map(String::from));
+        let mut wrong = Vec::new();
+        for lang in ["en", "fr"] {
+            let src = book.join(lang).join("src");
+            let read = |name: &str| std::fs::read_to_string(src.join(name)).unwrap();
+            let page = |name: &str| written(&read(name));
+            for sub in cmd.get_subcommands().filter(|c| !["dev", "help"].contains(&c.get_name())) {
+                let pages: &[&str] = match sub.get_name() {
+                    "convert" => &["converting.md"],
+                    "scan-frames" => &["scanning.md", "converting.md"],
+                    "protect" | "verify" | "repair" => &["protecting.md"],
+                    // `dust` has the options of `convert`.
+                    "dust" => &["other-commands.md", "converting.md"],
+                    _ => &["other-commands.md"],
+                };
+                let there: BTreeSet<String> = pages.iter().flat_map(|p| page(p)).collect();
+                // `-o` will do for `--output`.
+                let short = |a: &clap::Arg| a.get_short().is_some_and(|c| pages.iter().any(|p| read(p).contains(&format!(" -{c} ")) || read(p).contains(&format!("`-{c}`"))));
+                for a in sub.get_arguments() {
+                    let Some(o) = a.get_long().filter(|&o| o != "help" && !there.contains(o)) else { continue };
+                    if short(a) {
+                        continue;
+                    }
+                    wrong.push(format!("{lang}/{}: no --{o} of `plenka {}`", pages[0], sub.get_name()));
+                }
+            }
+            for file in std::fs::read_dir(&src).unwrap().map(|f| f.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "md")) {
+                let name = file.file_name().unwrap().to_str().unwrap();
+                for o in page(name).iter().filter(|o| !known.contains(*o)) {
+                    wrong.push(format!("{lang}/{name}: --{o} does not exist"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
     #[test]
     fn presets_are_the_command_s() {
         assert!(super::Cli::try_parse_from(["plenka", "presets"]).is_ok());

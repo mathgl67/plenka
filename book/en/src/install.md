@@ -1,6 +1,6 @@
 # Installing
 
-Download plenka, then give it the scanner: a setting of the system, to make
+Download plenka, then give it the scanner: a system setting, to be made
 only once.
 
 ## Download or build
@@ -41,7 +41,7 @@ plenka opens the scanner directly over USB, so the system must let it.
 ### Linux
 
 Install the udev rule (it is in the archive, and in `udev/` in the
-sources), then unplug and plug the scanner again:
+sources), then unplug the scanner and plug it in again:
 
 ```sh
 sudo cp 60-plenka.rules /etc/udev/rules.d/        # in the archive's folder
@@ -107,9 +107,9 @@ use the Device Manager:
 
 1. Find the scanner, now under *Universal Serial Bus devices*, open it,
    *Driver* tab, **Roll Back Driver**.
-2. If that button is greyed out: right-click the scanner, **Uninstall
+2. If that button is grayed out: right-click the scanner, **Uninstall
    device**, tick *Attempt to remove the driver for this device*, then
-   unplug and plug the scanner again. Windows installs Epson's driver
+   unplug the scanner and plug it in again. Windows installs Epson's driver
    again (if it does not, reinstall Epson Scan 2).
 
 To come back to plenka, run Zadig again.

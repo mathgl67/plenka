@@ -1,7 +1,7 @@
 # signatures.toml : les signatures
 
-Ce qu'est une signature, et la fenêtre qui les règle, sont dans [Exporter
-les positifs](signatures.md#signatures-et-filigranes).
+Ce qu'est une signature, et la fenêtre qui les règle, sont dans [Signer et encadrer les
+positifs](signatures.md#signatures-et-filigranes).
 
 Elles sont enregistrées, dès qu'on les change, dans `signatures.toml`, à
 côté de [`recipes.toml`](recipes-file.md) dans le dossier de configuration

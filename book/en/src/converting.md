@@ -4,16 +4,16 @@ The linear scans hold everything, so a roll can be converted again at any
 time, without scanning:
 
 ```sh
-plenka convert roll1/
-plenka convert roll1/ --export jpeg --export dng
-plenka convert roll1/ -o elsewhere/ --format jpeg --resize 2048
-plenka convert roll1/03.tiff -o frame3.jpg
+plenka convert 2026-014/
+plenka convert 2026-014/ --export jpeg --export dng
+plenka convert 2026-014/ -o elsewhere/ --format jpeg --resize 2048
+plenka convert 2026-014/03.tiff -o frame3.jpg
 ```
 
 - A roll's folder stands for its frame scans.
 - Without `-o`, the roll is exported by its [recipes](exporting.md#recipes)
   (the `export` key of its `plenka.toml`, else the recipes exported by
-  default), each into its folder of the roll: `roll1/tiff/`… `--export`
+  default), each into its folder of the roll: `2026-014/tiff/`… `--export`
   names the recipes instead; with `-o` too, their folders go there.
 - With `-o` and no `--export`, the positives are written as the options
   say (`--format`, `--resize`, `--extra`…): with several scans `-o` is a
@@ -24,7 +24,7 @@ plenka convert roll1/03.tiff -o frame3.jpg
 - Files already there are replaced; a line says how many.
 - `<name>-ir.tiff` next to a scan is used as its infrared pass (`--no-ice`
   to skip it). Infrared passes, previews and positives are skipped:
-  `roll1/*.tiff` takes the frames only.
+  `2026-014/*.tiff` takes the frames only.
 - The roll's [`plenka.toml`](settings-file.md) is read if it is there:
   the settings made in the interface apply.
 
@@ -43,12 +43,12 @@ The options below are also settings of the interface and keys of
 
 | Option | Default | |
 |---|---|---|
-| `--exposure auto\|<stops>` | auto | auto puts the log-average at 18% grey, but less on bright scenes (white interiors, backlit sun) so that their brightest 5% keep detail; `0` puts white on the brightest highlight |
-| `--contrast -1.5..4` | 0 | contrast around middle grey (the tones' slope × 1 + contrast/2), on the luminance so hues stay. Past 1, as hard as the hardest papers; the interface's slider goes from -1 to 1, its box takes the rest |
+| `--exposure auto\|<stops>` | auto | auto puts the log-average at 18% gray, but less on bright scenes (white interiors, backlit sun) so that their brightest 5% keep detail; `0` puts white on the brightest highlight |
+| `--contrast -1.5..4` | 0 | contrast around middle gray (the tones' slope × (1 + contrast/2)), on the luminance so hues stay. Past 1, as hard as the hardest papers; the interface's slider goes from -1 to 1, its box takes the rest |
 | `--curve x:y,…` | none | a point [curve](tone.md#the-curve) on the positive's gray levels, or a classic one by its name: see [under the table](#the-values-of---curve). Not on DNG |
 | `--black-point auto\|<d>\|r,g,b` | auto | negatives: the film density (above the base) rendered black: one value for B&W, r,g,b for color (the shadows made neutral). auto: measured on the roll (`--black-clip`) |
 | `--white-point auto\|<d>\|r,g,b` | auto | the same for white (the highlights made neutral). A white point set is white: the automatic exposure is then 0 |
-| `--local 0..1` | 0.5 | local tone, as a printer dodges and burns: large bright and dark areas move towards middle grey, fine detail stays, no halo around windows. White interiors keep their texture, rooms against a window open up, white skies get their clouds back. `0` off, `1` looks flat |
+| `--local 0..1` | 0.5 | local tone, as a printer dodges and burns: large bright and dark areas move towards middle gray, fine detail stays, no halo around windows. White interiors keep their texture, rooms against a window open up, white skies get their clouds back. `0` off, `1` looks flat |
 | `--clarity 0..1` | 0 | local contrast: texture of a few hundredths of the picture (a face's modelling, bark, clouds) stands out; strong edges get no halo, grain is left alone, the boost fades in deep shadows and near white. `1` doubles that texture's contrast (at most 1 stop) |
 | `--vignette -3..3` | 0 | vignette: the exposure added in the picture's corners, in stops. Negative burns them in, as under the enlarger; positive lights them up. It follows the crop, the hues stay, and it comes before the shoulder: a bright sky in a corner gets its tones back. Not on DNG |
 | `--vignette-size 0..1` | 0.2 | how much of the picture the vignette leaves alone, from the center (0) to the corners (1); the smaller, the wider and softer the fall-off |
@@ -93,7 +93,7 @@ It acts on the luminance, so hues stay.
 | `--crop auto\|none` | auto | cut each frame to the picture: the holder and the clear film around it are trimmed (at most 2.5 mm a side). Over a roll, the frames share one picture size, which places the edges a frame could not find |
 | `--picture L,T,W,H` | | the picture set by hand instead of `--crop`: left, top, width, height in mm in the straightened scan (a frame's setting; the interface's crop tool draws it) |
 | `--ratio` | free | the picture's proportions, long side to short: a film format (`135`, `645`, `6x6`, `6x7`, `4x5`…), `W:H` (`3:2`, `7:5`, `2.35:1`) or a number; turned as the picture is, which is cut to it about its center (found or set by hand); `free` keeps it as it is. A frame may have its own, `free` included |
-| `--angle` | 0 | turn the picture by a few degrees, -45 to 45, clockwise positive as the positive is seen (a horizon made level). The picture, found or set by hand, is cut from the scan turned so, shrunk about its center until no corner shows what is outside it (the holder, or beyond the scan for a picture set by hand). Usually a frame's setting |
+| `--angle` | 0 | turn the picture by a few degrees, -45 to 45, clockwise positive as the positive is seen (a horizon made level). The picture, found or set by hand, is cut from the scan turned that way, shrunk about its center until no corner shows what is outside it (the holder, or beyond the scan for a picture set by hand). Usually a frame's setting |
 | `--perspective` | none | put converging lines right: `V,H`, `V,H,F` or `auto`, see [under the table](#the-values-of---perspective). Usually a frame's setting |
 | `--stretch` | 0 | after `--perspective` and `--angle`, percent added to the picture's height on the scan over its width, -50 to 100, its area kept |
 | `--deskew auto\|none` | auto | straighten each frame before the crop, from the picture's edges against the clear film (at most 3°; about 1.5 s a frame) |

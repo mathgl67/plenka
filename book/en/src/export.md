@@ -7,7 +7,7 @@ recipe is a format, a size and a color space, and writes into its own
 folder of the roll. A roll can be exported by several at once: full-size
 TIFFs in `tiff/` and 1920-pixel JPEGs in `jpeg-1920/`, for example.
 
-**Export**, at the foot of the left column (or <kbd>Ctrl</kbd>+<kbd>E</kbd>),
+**Export**, the last step of the left column (or <kbd>Ctrl</kbd>+<kbd>E</kbd>),
 sets it: **What is written**, the **Signature and border** it is dressed with,
 and **Where**. The button under them says how many frames and by which recipes;
 <kbd>Ctrl</kbd>+<kbd>E</kbd> pressed again does what it says. All of this is saved
@@ -49,8 +49,8 @@ or a `plenka.toml` is left out of this.
 ## Some frames only
 
 [Select the frames](light-table.md#several-frames-at-once) at this
-step: the panel turns amber and the button counts them. Several selected before
-coming to it stay so. The
+step: the panel turns amber and the button counts them. Frames selected before
+you come to it stay selected. The
 export in a frame's menu does the same. **Whole roll** goes back to every frame. Only their positives are written:
 
 - each is the same as in an export of the whole roll, whose analysis is

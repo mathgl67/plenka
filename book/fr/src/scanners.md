@@ -34,8 +34,8 @@ fournit donc pas. Donnez-le une fois :
 plenka dev v600 --firmware v600-firmware.bin
 ```
 
-plenka vérifie le fichier, le garde dans son dossier de configuration
-(`~/.config/plenka/` sous Linux) et l'envoie ensuite tout seul, depuis
+plenka vérifie le fichier, le garde dans votre [dossier de
+configuration](files.md#configuration) et l'envoie ensuite tout seul, depuis
 l'interface aussi. Le seul moyen connu d'avoir ce fichier est de l'extraire
 d'une capture USB de VueScan ou d'Epson Scan commencée scanner tout juste
 allumé : `captures/usbseq.py --firmware`, dans les sources, le fait.

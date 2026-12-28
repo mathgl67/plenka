@@ -6,11 +6,9 @@ the way the camera was held. This page is for when you want something else.
 ## Turn a frame
 
 A frame is on its side or upside down: <kbd>R</kbd> turns it a quarter turn
-right, <kbd>Shift</kbd>+<kbd>R</kbd> left. It also is in the menu of a
-right click on the frame. Text reads backwards? The film was loaded
+right, <kbd>Shift</kbd>+<kbd>R</kbd> left. It is also in the
+frame's right-click menu. Text reads backwards? The film was loaded
 emulsion side up: tick **Mirror** for the whole roll.
-
-How the automatic turn chooses, and how to correct it at the command line:
 
 By default (`--rotate auto`) the positives are turned the way the camera
 was held; `--rotate 0` keeps them as scanned. Each side
@@ -71,7 +69,7 @@ A horizon that leans, a wall that tilts: the picture can be turned by a few
 degrees (up to 45° either way; the frame's menu turns it by quarters). With the crop tool:
 
 - drag outside the outline: the picture turns around it at once, a fine
-  grid over it while you drag; with <kbd>Shift</kbd>, by half degrees;
+  grid over it while you drag; with <kbd>Shift</kbd>, in half-degree steps;
 - **Draw a level line**, then draw a line along what should be level (a horizon) or
   upright (a wall); or <kbd>Ctrl</kbd>+drag, without taking the tool. The
   picture is turned to make the line level or upright, whichever it is

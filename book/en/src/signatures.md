@@ -40,7 +40,7 @@ fields are all empty is not written. The window says, under the text, which
 fields have no value on the frame shown.
 
 For some frames, select them: **Signature**, in the panel or in their menu,
-signs them by another one (another
+signs them with another one (another
 corner) or not at all.
 
 The roll's is the `signature` key of `plenka.toml`, a frame's that of its

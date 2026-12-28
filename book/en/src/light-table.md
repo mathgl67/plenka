@@ -20,8 +20,8 @@ are rendered first.
   frames) removes frames from the roll, after asking: their scans and
   infrared passes go to the system's trash, their own settings and
   information are removed (the roll's [history](history.md#earlier-versions)
-  keeps them). The positives already exported stay. Not while frames are
-  measured, exported or scanned.
+  keeps them). The positives already exported stay. This cannot be done while
+  frames are measured, exported or scanned.
 - <kbd>X</kbd> (or **Reject**, in the bar and the right click) **rejects** the selected frames: a
   blank one, a missed one, the worse of two. They stay in the roll, dimmed,
   but no export writes them, nor does the contact sheet show them;
@@ -35,6 +35,7 @@ are rendered first.
 - Each frame lies on a mat of middle gray; the three squares in the **Show**
   menu, or <kbd>F9</kbd>, put them on black or white
   ([the background](frame-view.md#the-background)).
+
 ## A frame's marks
 
 | Mark | What it says |
@@ -59,7 +60,7 @@ The filmstrip under the [frame view](frame-view.md) selects the same way.
 The frame with the thicker edge is the active one: the histogram, the
 values in the panel and the frame view are its own.
 
-The icons in the bar (greyed while no frame is selected), a right click on a selected frame and the
+The icons in the bar (grayed while no frame is selected), a right click on a selected frame and the
 keys then act on all of them:
 
 - **Turn left**, **Turn right** (the icons are named under the pointer):
@@ -99,7 +100,8 @@ The scans and their infrared passes are renamed; each frame keeps its settings,
 its information, its turn, its masks. <kbd>Ctrl</kbd>+<kbd>Z</kbd> takes it
 back, and the [earlier versions](history.md#earlier-versions) are restored
 under the new numbers. The positives already exported keep their former names:
-export the roll again. Not while frames are measured, exported or scanned.
+export the roll again. This cannot be done while frames are measured, exported
+or scanned.
 
 The order of the frames alone changes: pictures seen from the wrong side are
 put right by [**Mirror**](crop.md). At the command line:

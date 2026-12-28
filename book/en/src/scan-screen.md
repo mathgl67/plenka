@@ -41,12 +41,12 @@ batch starts at.
 **Preview** scans the holder and draws the frames found, numbered. Meanwhile it
 says what the scanner is doing, and for how long.
 
-Another film, place or format chosen after it: the preview is dimmed, **Out of
-date**, and is to be made again.
+If you then choose another film, place or format, the preview is dimmed and
+marked **Out of date**: make it again.
 
 ## 4. Frames
 
-Check the frames found. One with a **?** by its number is to be looked at first,
+Check the frames found. One with a **?** by its number is to be looked at first;
 the panel says why: smaller than the others (cut at the edge?), no picture seen
 there, or cut from a longer run.
 
@@ -91,7 +91,7 @@ that would not fit on the disk is refused before it starts.
 
 The next batch needs only the keyboard: <kbd>Ctrl</kbd>+<kbd>P</kbd> shows
 this screen from the roll, pressed again it previews the holder;
-<kbd>Ctrl</kbd>+<kbd>Enter</kbd> scans them.
+<kbd>Ctrl</kbd>+<kbd>Enter</kbd> scans the frames found.
 
 A batch under way goes on into its roll if another one is opened
 meanwhile; the next batch goes to the roll open.

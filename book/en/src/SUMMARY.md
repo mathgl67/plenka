@@ -33,6 +33,7 @@
 - [From negative to positive](conversion.md)
 - [What infrared cleaning sees](infrared.md)
 - [Speed](performance.md)
+- [The words of this guide](glossary.md)
 
 # Reference: the interface
 
@@ -50,6 +51,7 @@
 - [plenka scan-frames](scanning.md)
 - [plenka convert](converting.md)
 - [Other commands](other-commands.md)
+- [Where your files are](files.md)
 - [plenka.toml: the roll's settings](settings-file.md)
 - [roll.toml: the roll's information](roll-information.md)
 - [recipes.toml: the export recipes](recipes-file.md)

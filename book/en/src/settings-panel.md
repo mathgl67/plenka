@@ -41,7 +41,7 @@ right-click the name, **Keep this value for the frame**. **Reset frame**
 
 A small line on a slider's rail shows where the default is. With
 <kbd>Shift</kbd> held, a drag moves the value five times slower. The rails of the
-exposure and of the angle go through what is used most; type the number, or
+exposure and of the angle cover the range used most; type the number, or
 drag it, for more.
 
 Each group is a section: click its title to fold it, which plenka

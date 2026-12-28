@@ -4,9 +4,7 @@ Ce qu'est une recette, et la fenêtre qui les règle, sont dans [Exporter les
 positifs](exporting.md#recettes).
 
 Les recettes sont enregistrées, dès qu'on les change, dans `recipes.toml`
-dans le dossier de configuration de plenka (`~/.config/plenka/` sous Linux,
-`~/Library/Application Support/plenka/` sous macOS, `%APPDATA%\plenka\`
-sous Windows) ; `plenka recipes` montre où, et les liste. Le fichier peut
+dans votre [dossier de configuration](files.md#configuration) ; `plenka recipes` montre où, et les liste. Le fichier peut
 s'écrire à la main :
 
 ```toml

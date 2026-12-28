@@ -37,6 +37,7 @@ visibles sont rendues en premier.
 - Chaque vue est posée sur un passe-partout gris moyen ; les trois carrés du
   menu **Afficher**, ou <kbd>F9</kbd>, les mettent sur du noir ou du blanc
   ([le fond](frame-view.md#le-fond)).
+
 ## Les marques d'une vue
 
 | Marque | Ce qu'elle dit |

@@ -12,9 +12,6 @@ menu du clic droit sur la vue. Les textes se lisent à l'envers ? Le film
 était chargé émulsion vers le haut : cochez **Miroir** pour le rouleau
 entier.
 
-Comment la rotation automatique choisit, et comment la corriger en ligne de
-commande :
-
 Par défaut (`--rotate auto`), les positifs sont tournés dans le sens où
 l'appareil était tenu ; `--rotate 0` les laisse comme ils ont été
 numérisés.

@@ -4,8 +4,8 @@ Set **Film** to slide before scanning, or give `--film slide`. With
 infrared cleaning:
 
 ```sh
-plenka scan-frames --film slide --ice -o slides/
-plenka convert slides/
+plenka scan-frames --film slide --ice -o 2026-016/
+plenka convert 2026-016/
 ```
 
 ## What is different

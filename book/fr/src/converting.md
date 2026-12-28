@@ -4,16 +4,16 @@ Les scans linéaires gardent tout : un rouleau peut être converti à
 nouveau à tout moment, sans numériser :
 
 ```sh
-plenka convert rouleau1/
-plenka convert rouleau1/ --export jpeg --export dng
-plenka convert rouleau1/ -o ailleurs/ --format jpeg --resize 2048
-plenka convert rouleau1/03.tiff -o vue3.jpg
+plenka convert 2026-014/
+plenka convert 2026-014/ --export jpeg --export dng
+plenka convert 2026-014/ -o ailleurs/ --format jpeg --resize 2048
+plenka convert 2026-014/03.tiff -o vue3.jpg
 ```
 
 - Le dossier d'un rouleau vaut pour ses scans de vues.
 - Sans `-o`, le rouleau est exporté par ses [recettes](exporting.md#recettes)
   (la clé `export` de son `plenka.toml`, sinon les recettes exportées par
-  défaut), chacune dans son dossier du rouleau : `rouleau1/tiff/`…
+  défaut), chacune dans son dossier du rouleau : `2026-014/tiff/`…
   `--export` nomme les recettes à la place ; avec `-o` aussi, leurs
   dossiers vont là.
 - Avec `-o` et sans `--export`, les positifs sont écrits comme le disent
@@ -25,7 +25,7 @@ plenka convert rouleau1/03.tiff -o vue3.jpg
 - Les fichiers déjà là sont remplacés ; une ligne dit combien.
 - `<nom>-ir.tiff` à côté d'un scan sert de passe infrarouge (`--no-ice`
   pour s'en passer). Les passes infrarouges, les aperçus et les positifs
-  sont ignorés : `rouleau1/*.tiff` ne prend que les vues.
+  sont ignorés : `2026-014/*.tiff` ne prend que les vues.
 - Le [`plenka.toml`](settings-file.md) du rouleau est lu s'il est là : les
   réglages faits dans l'interface s'appliquent.
 
@@ -45,7 +45,7 @@ Les options ci-dessous sont aussi des réglages de l'interface et des clés de
 | Option | Défaut | |
 |---|---|---|
 | `--exposure auto\|<diaphs>` | auto | auto met la moyenne logarithmique à 18 % de gris, mais moins sur les scènes claires (intérieurs blancs, contre-jour) pour que leurs 5 % les plus clairs gardent du détail ; `0` met le blanc sur la plus haute lumière |
-| `--contrast -1.5..4` | 0 | contraste autour du gris moyen (pente des tons × 1 + contraste/2), sur la luminance pour que les teintes restent. Au-delà de 1, aussi dur que les papiers les plus durs ; le curseur de l'interface va de -1 à 1, sa case prend le reste |
+| `--contrast -1.5..4` | 0 | contraste autour du gris moyen (pente des tons × (1 + contraste/2)), sur la luminance pour que les teintes restent. Au-delà de 1, aussi dur que les papiers les plus durs ; le curseur de l'interface va de -1 à 1, sa case prend le reste |
 | `--curve x:y,…` | aucune | une [courbe](tone.md#la-courbe) à points sur les niveaux de gris du positif, ou une classique par son nom : voir [sous le tableau](#les-valeurs-de---curve). Pas en DNG |
 | `--black-point auto\|<d>\|r,g,b` | auto | négatifs : la densité du film (au-dessus du support) rendue noire : une valeur en N&B, r,g,b en couleur (les ombres rendues neutres). auto : mesurée sur le rouleau (`--black-clip`) |
 | `--white-point auto\|<d>\|r,g,b` | auto | de même pour le blanc (les hautes lumières rendues neutres). Un point blanc réglé est blanc : l'exposition automatique vaut alors 0 |

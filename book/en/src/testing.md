@@ -13,8 +13,8 @@ send back one or two files.
 
 | Your scanner | What to test |
 |---|---|
-| **Perfection 1650**, **1650 Photo** | Steps 1 to 6, with a strip of 35 mm film or slides, at **1600** dpi. Say whether the film lamp is in the lid (the Photo model) or was bought apart |
-| **Perfection 1640SU**, **1660**, **2400**, **2450**, **3200 Photo**, **Expression 1600** | Steps 1 to 6. If plenka refuses the scanner at the preview, that is an answer too: go straight to step 5, the report says what we need |
+| **Perfection 1650**, **1650 Photo** | Steps 1 to 6, with a strip of 35 mm film or slides, at **1600** dpi. Say whether the film lamp is in the lid (the Photo model) or was bought separately |
+| **Perfection 1640SU**, **1660**, **2400**, **2450**, **3200 Photo**, **Expression 1600** | Steps 1 to 6. If plenka refuses the scanner at the preview, that is an answer too: go straight to step 5: the report says what we need |
 | **Perfection 4870**, **4990 Photo**, **GT-X970** | Steps 1 to 6 with a color negative, **Infrared cleaning** ticked. On the 4990, if you can, once more with **Film on** set to **Glass** |
 | **Expression 1680**, **10000XL**, **11000XL**, **12000XL** | Steps 1 to 6, with the transparency unit (the lamp for film) mounted |
 | **Plustek OpticFilm 135**, **135i**, **8200i** | Steps 1 to 6, after reading [what is particular to them](scanners.md#the-plustek-opticfilm-scanners). **Infrared cleaning** ticked on the 135i and the 8200i, unticked on the 135 |
@@ -87,7 +87,7 @@ Do it now, before you close plenka, whether all went well or not.
 
 The report holds plenka's version, your system, what the scanner answered
 and the errors. It has no picture in it, and nothing is sent by itself. It
-names the folders you opened: read it before you send it, it is a plain
+names the folders you opened: read it before you send it, it is plain
 text.
 
 ## 6. Send it

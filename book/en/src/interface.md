@@ -125,9 +125,9 @@ shown changes: the keys and values written in `plenka.toml` and
 
 ### Size of the interface
 
-Texts and buttons at 90, 100, 110, 125 or 150 %, on top of the system's own
+Texts and buttons at 90, 100, 110, 125 or 150%, on top of the system's own
 scale; also <kbd>Ctrl</kbd>+<kbd>+</kbd>, <kbd>Ctrl</kbd>+<kbd>-</kbd> and
-<kbd>Ctrl</kbd>+<kbd>0</kbd> (100 %). The smallest window grows with it.
+<kbd>Ctrl</kbd>+<kbd>0</kbd> (100%). The smallest window grows with it.
 
 ### Graphics card, statistics
 

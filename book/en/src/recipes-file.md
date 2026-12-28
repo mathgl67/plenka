@@ -4,9 +4,7 @@ What a recipe is, and the window that edits them, are in [Export the
 positives](exporting.md#recipes).
 
 The recipes are saved, as soon as they are changed, in `recipes.toml` in
-plenka's configuration folder (`~/.config/plenka/` on Linux,
-`~/Library/Application Support/plenka/` on macOS, `%APPDATA%\plenka\` on
-Windows); `plenka recipes` shows where, and lists them. The file can be
+your [configuration folder](files.md#configuration); `plenka recipes` shows where, and lists them. The file can be
 written by hand:
 
 ```toml

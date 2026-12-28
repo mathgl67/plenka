@@ -4,8 +4,8 @@ Réglez **Film** sur Diapositive avant de numériser, ou donnez
 `--film slide`. Avec le nettoyage infrarouge :
 
 ```sh
-plenka scan-frames --film slide --ice -o diapos/
-plenka convert diapos/
+plenka scan-frames --film slide --ice -o 2026-016/
+plenka convert 2026-016/
 ```
 
 ## Ce qui change

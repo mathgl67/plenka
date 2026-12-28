@@ -61,7 +61,7 @@ The choice is the same for both, and is remembered.
 
 The grades are those of a paper in general, by their ISO range R: 180 for grade
 00, 110 for 2, 40 for 5. plenka works out the contrast that gives this range on
-your film. So a same **Contrast** is not the same grade on two rolls, and a negative
+your film. So the same **Contrast** is not the same grade on two rolls, and a negative
 that is itself soft needs a harder grade, as in the darkroom. No paper's own
 curve is imitated.
 

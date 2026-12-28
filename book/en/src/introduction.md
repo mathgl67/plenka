@@ -33,6 +33,8 @@ It comes as two programs that share everything:
 - To look up a button, an option or a file: the **Reference** pages, such as
   [the window](interface.md), [`convert`](converting.md),
   [`plenka.toml`](settings-file.md).
+- A word you do not know (density, stop, grade…): [The words of this
+  guide](glossary.md).
 - To get out of trouble: [Troubleshooting](troubleshooting.md).
 
 ## What it does

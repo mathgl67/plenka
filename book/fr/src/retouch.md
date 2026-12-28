@@ -44,7 +44,7 @@ Cliquez sur une retouche pour la choisir. Ensuite :
 | <kbd>X</kbd>, **Autre source** | laisser plenka trouver un autre endroit propre |
 | <kbd>Suppr</kbd>, **Supprimer** | la retirer |
 | <kbd>O</kbd> | masquer ou montrer les contours |
-| <kbd>Ctrl+Z</kbd> | annuler, un geste à la fois |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd> | annuler, un geste à la fois |
 
 <kbd>Espace</kbd>+glisser déplace l'image. <kbd>Échap</kbd> lâche la
 retouche, puis quitte l'outil. **Tout effacer** retire toutes les retouches de

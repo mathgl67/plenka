@@ -18,8 +18,8 @@ ranger avec les négatifs.
 ## En ligne de commande
 
 ```sh
-plenka convert rouleau1/ --contact rouleau1/planche.pdf
-plenka scan-frames --film color --ice -o rouleau1/ --convert --contact-sheet
+plenka convert 2026-014/ --contact 2026-014/planche.pdf
+plenka scan-frames --film color --ice -o 2026-014/ --convert --contact-sheet
 ```
 
 - `--contact planche.pdf` l'écrit dans ce fichier.

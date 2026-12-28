@@ -5,13 +5,13 @@ each one; with `--convert` it also makes the positives.
 
 ```sh
 # Color negatives, with infrared cleaning, converted at the end
-plenka scan-frames --film color --ice --convert -o roll1/
+plenka scan-frames --film color --ice --convert -o 2026-014/
 
 # B&W negatives, with dust removal
-plenka scan-frames --film bw --convert --dust -o roll2/
+plenka scan-frames --film bw --convert --dust -o 2026-015/
 
 # Slides
-plenka scan-frames --film slide --ice --convert -o slides/
+plenka scan-frames --film slide --ice --convert -o 2026-016/
 ```
 
 > [!TIP]
@@ -26,7 +26,7 @@ explained in [Scan a whole roll](scan-rolls.md).
 `-o` is a directory (ending with `/`, or existing) that holds the roll:
 `-o 2026-014/` writes `2026-014/01.tiff`, `02.tiff`… The folder is the
 roll: its name is not repeated in the scans'. Put the roll's `roll.toml`
-there too. `-o` can also be a prefix, `-o roll1` writing `roll1-01.tiff`…;
+there too. `-o` can also be a prefix, `-o test` writing `test-01.tiff`…;
 a folder whose scans have a prefix goes on with it.
 
 | File | Content |

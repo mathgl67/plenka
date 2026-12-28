@@ -22,7 +22,7 @@ or a word. They act unless text is being typed. A letter is the one the key bear
 | <kbd>F7</kbd>, <kbd>F8</kbd> | show or hide the side panel, the histogram |
 | <kbd>F9</kbd> | the pictures' background: middle gray, black, white |
 | <kbd>F11</kbd> | the window full screen, or back |
-| <kbd>Ctrl</kbd>+<kbd>+</kbd>, <kbd>Ctrl</kbd>+<kbd>-</kbd>, <kbd>Ctrl</kbd>+<kbd>0</kbd> | a larger, a smaller interface; back to 100 % |
+| <kbd>Ctrl</kbd>+<kbd>+</kbd>, <kbd>Ctrl</kbd>+<kbd>-</kbd>, <kbd>Ctrl</kbd>+<kbd>0</kbd> | a larger, a smaller interface; back to 100% |
 | <kbd>Tab</kbd>, <kbd>Shift</kbd>+<kbd>Tab</kbd> | the next, the previous control, ringed; it takes <kbd>Space</kbd> and <kbd>Enter</kbd> (a click) and the arrows, until <kbd>Escape</kbd>: the other keys do what is said here |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> | the Performance window: how long the work takes |
 | <kbd>F1</kbd> | this help |
@@ -73,7 +73,7 @@ or a word. They act unless text is being typed. A letter is the one the key bear
 | <kbd>G</kbd> | variants: the frame among others of its color or tone |
 | <kbd>N</kbd> | the negative and the picture's place |
 | <kbd>A</kbd> | before and after side by side; held down: the picture before the changes, until released |
-| <kbd>Z</kbd> | 100 %, or the whole image |
+| <kbd>Z</kbd> | 100%, or the whole image |
 | <kbd>F</kbd> | the whole image |
 | <kbd>+</kbd> <kbd>-</kbd> | zoom in, out |
 | <kbd>J</kbd> | show or hide where the picture is clipped |
@@ -93,7 +93,7 @@ In a tool:
 | <kbd>P</kbd> | cropping: [the perspective's lines](crop.md#straighten-a-building), drawn along what should be upright or level |
 | <kbd>Delete</kbd> | delete the chosen mask, stroke or line |
 | <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | masks: copy them, paste them on the selected frames |
-| drag outside the outline | cropping: turn the picture; with <kbd>Shift</kbd>, by half degrees |
+| drag outside the outline | cropping: turn the picture; with <kbd>Shift</kbd>, in half-degree steps |
 | <kbd>Ctrl</kbd>+drag | cropping: draw a line that should be level or upright, the picture is turned to make it so; with a brush: erase |
 
 ## Scanning

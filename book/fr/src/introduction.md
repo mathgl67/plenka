@@ -35,6 +35,7 @@ Il se compose de deux programmes qui partagent tout :
 - Pour retrouver un bouton, une option ou un fichier : la **Référence**,
   comme [la fenêtre](interface.md), [`convert`](converting.md),
   [`plenka.toml`](settings-file.md).
+- Un mot inconnu (densité, diaph, grade…) : [Les mots du guide](glossary.md).
 - Pour vous sortir d'un ennui : [Dépannage](troubleshooting.md).
 
 > [!NOTE]

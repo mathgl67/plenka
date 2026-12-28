@@ -1,6 +1,6 @@
 # borders.toml : les bordures
 
-Ce qu'est une bordure, et la fenêtre qui les règle, sont dans [Exporter les
+Ce qu'est une bordure, et la fenêtre qui les règle, sont dans [Signer et encadrer les
 positifs](signatures.md#bordures).
 
 Elles sont enregistrées, dès qu'on les change, dans `borders.toml`, à côté de

@@ -1,6 +1,6 @@
 # From negative to positive
 
-Inverting a negative's values does not give a photograph. This page tells
+Inverting a negative's values does not give a photograph. This page explains
 what plenka does instead, and which setting acts where.
 
 ![A color negative, and its positive](images/negative-positive.webp)
@@ -45,7 +45,7 @@ own, where two frames of one scene may come out with two skies.
 8. **Grain** and **sharpening** last.
 
 Each of these has its setting, with its default, in [plenka
-convert](converting.md#options). The defaults are meant to give a right
+convert](converting.md#options). The defaults are meant to give a correct
 positive, not a finished one: neutral, rather soft, with every tone kept.
 
 ## Why a frame stays dark

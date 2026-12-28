@@ -1,6 +1,6 @@
 # signatures.toml: the signatures
 
-What a signature is, and the window that edits them, are in [Export the
+What a signature is, and the window that edits them, are in [Sign and frame the
 positives](signatures.md#signatures-and-watermarks).
 
 They are saved, as soon as they are changed, in `signatures.toml`, next to

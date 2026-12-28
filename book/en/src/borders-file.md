@@ -1,6 +1,6 @@
 # borders.toml: the borders
 
-What a border is, and the window that edits them, are in [Export the
+What a border is, and the window that edits them, are in [Sign and frame the
 positives](signatures.md#borders).
 
 They are saved, as soon as they are changed, in `borders.toml`, next to

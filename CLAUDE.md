@@ -191,6 +191,10 @@ tests, VueScan comparisons). Only the READMEs, `filetable.py`,
   `performance`), reference (screens, commands, files), help. A fact has
   one page, the others link to it; a section moved gets a line in
   `[output.html.redirect]` of both `book.toml` (accents percent-encoded).
+  After a change: `book/build.sh && python3 -I book/check.py` (links, anchors,
+  redirects, the two languages in step; `book.yml` runs it) and `cargo test -p
+  plenka-cli the_guide` (every option in its page). Examples: `2026-014/` is a
+  color roll, `2026-015/` a black and white one, `2026-016/` slides.
 - **The guide's pictures** (`book/*/src/images/*.webp`, the same names in
   both languages) are the user's photographs, all rights reserved
   (`book/PHOTOS.md`: which, and how they are made). Never a picture with a

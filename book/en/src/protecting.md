@@ -23,7 +23,7 @@ date** appears in the bar (in a narrow window, in the roll's menu alone).
 At the command line:
 
 ```sh
-plenka protect roll/
+plenka protect 2026-014/
 ```
 
 This writes two files in the roll's folder, for the scans and their infrared
@@ -41,7 +41,7 @@ many frames, **A whole frame** makes smaller files, enough for one frame and no
 more (about 3% for 36 frames). At the command line:
 
 ```sh
-plenka protect roll/ --parity frame   # or a percentage: --parity 20
+plenka protect 2026-014/ --parity frame   # or a percentage: --parity 20
 ```
 
 Protect the roll again after scanning more frames, or
@@ -53,7 +53,7 @@ then computed again.
 **Check**, or
 
 ```sh
-plenka verify roll/
+plenka verify 2026-014/
 ```
 
 reads all the scans, changes none, and names those that are damaged,
@@ -68,7 +68,7 @@ script to know.
 **Repair**, which appears when a check finds damage the parity can make again, or
 
 ```sh
-plenka repair roll/
+plenka repair 2026-014/
 ```
 
 makes again the scans that are damaged or missing, exactly as they were, under
@@ -102,5 +102,5 @@ scanned again or deleted, **I changed them myself…** protects them as they are
 at the command line, give their numbers:
 
 ```sh
-plenka protect roll/ --accept 7
+plenka protect 2026-014/ --accept 7
 ```

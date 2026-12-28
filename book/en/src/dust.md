@@ -65,7 +65,7 @@ itself: tick **Dust specks** (**Cleaning** group), or give `--dust`.
 plenka convert 2026-015/ --dust
 ```
 
-It looks for small light specks that stand out of an even surrounding.
+It looks for small light specks that stand out from even surroundings.
 
 > [!WARNING]
 > Look at the result at 100%. In fine bright detail, such as leaves in the

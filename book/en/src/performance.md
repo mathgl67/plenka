@@ -15,7 +15,7 @@ shows how long the work takes:
 To report slowness, send these times along: they tell where the time goes on
 your machine. **Copy the summary** copies the table as text. **Keep
 statistics** (on by default) adds each stage's time to a file a day, kept 14
-days, in plenka's configuration folder (`perf/`); **Open the folder** shows
+days, in your [configuration folder](files.md#configuration) (`perf/`); **Open the folder** shows
 them.
 
 ## How long a scan takes

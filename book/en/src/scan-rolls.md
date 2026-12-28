@@ -77,7 +77,7 @@ follow the film.
 With `--convert`, the format also gives the crop its picture size when the
 roll has too few frames to measure it.
 
-The strips may lie down the holder (V600 to V850) or across it (Expression
+The strips may run along the holder (V600 to V850) or across it (Expression
 1680): plenka sees which. Across, the frames are numbered from left to right,
 row by row.
 
@@ -99,7 +99,7 @@ only in very dense areas.
 
 For 8x10 and other sheets, or film no holder takes: **Film on** > **Glass**
 in the interface, `--source glass` at the command line. The scanner then uses the
-glass' area and focuses on the glass. There is no infrared pass there (the
+glass's area and focuses on the glass. There is no infrared pass there (the
 scanner's Digital ICE works in the holders' area only), and no holder's
 black level is measured (set `--black` if needed). Detection looks for the
 film as in a holder; if it misses, draw the frame by hand in the interface.

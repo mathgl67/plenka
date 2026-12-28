@@ -25,7 +25,7 @@ le menu du rouleau).
 En ligne de commande :
 
 ```sh
-plenka protect rouleau/
+plenka protect 2026-014/
 ```
 
 écrit deux fichiers dans le dossier du rouleau, pour les scans et leurs passes
@@ -43,7 +43,7 @@ rouleau de nombreuses vues, **Une vue entière** écrit des fichiers plus petits
 juste assez pour une vue (environ 3 % pour 36 vues). En ligne de commande :
 
 ```sh
-plenka protect rouleau/ --parity frame   # ou un pourcentage : --parity 20
+plenka protect 2026-014/ --parity frame   # ou un pourcentage : --parity 20
 ```
 
 Protégez à nouveau le rouleau après avoir numérisé d'autres vues, ou les avoir
@@ -55,7 +55,7 @@ recalculée.
 **Vérifier**, ou
 
 ```sh
-plenka verify rouleau/
+plenka verify 2026-014/
 ```
 
 lit tous les scans, n'en change aucun, et nomme ceux qui sont abîmés, absents, ou
@@ -71,7 +71,7 @@ comme avant, pour qu'un script le sache.
 peut refaire, ou
 
 ```sh
-plenka repair rouleau/
+plenka repair 2026-014/
 ```
 
 refait les scans abîmés ou absents, exactement comme ils étaient, sous les
@@ -107,5 +107,5 @@ moi-même…** les protège telles quelles ; en ligne de commande, donnez leurs
 numéros :
 
 ```sh
-plenka protect rouleau/ --accept 7
+plenka protect 2026-014/ --accept 7
 ```

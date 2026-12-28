@@ -18,8 +18,8 @@ the negatives.
 ## At the command line
 
 ```sh
-plenka convert roll1/ --contact roll1/sheet.pdf
-plenka scan-frames --film color --ice -o roll1/ --convert --contact-sheet
+plenka convert 2026-014/ --contact 2026-014/sheet.pdf
+plenka scan-frames --film color --ice -o 2026-014/ --convert --contact-sheet
 ```
 
 - `--contact sheet.pdf` writes it to that file.

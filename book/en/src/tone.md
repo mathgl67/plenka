@@ -103,8 +103,8 @@ Darker, Open shadows; then your own. It shows which one the curve is, or
 "custom" once moved.
 
 **Save…**, under the graph, keeps the curve under a name of yours, for any
-roll; **Remove** forgets the one shown. Your curves are in your configuration
-folder (`curves.toml` next to [`recipes.toml`](recipes-file.md)). A roll keeps
+roll; **Remove** forgets the one shown. Your curves are in
+[`curves.toml`](files.md#curvestoml-your-curves). A roll keeps
 the points of the one chosen, not its name: it renders the same on another
 computer.
 

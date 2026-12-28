@@ -33,7 +33,7 @@ a gradient's two ends. A drag anywhere else moves the image.
 | **EV**, **Stops** | how the exposure is counted: in stops of light, or [as under the enlarger](darkroom.md#the-variants-and-the-masks-in-stops), where more darkens (not on slides) |
 | double-click a slider | back to its default |
 | <kbd>Delete</kbd> | delete the chosen mask |
-| <kbd>Ctrl+Z</kbd> | undo the last gesture |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd> | undo the last gesture |
 | <kbd>Escape</kbd> | put the shape back, then leave the tool (as **Done**) |
 
 A mask is always the frame's own, even with several frames selected. It stays
@@ -90,12 +90,12 @@ point): the exposure and the balance do not move the mask. It combines with
 
 ## The same mask on other frames
 
-For a series under the same sky: in the tool, <kbd>Ctrl+C</kbd> copies the
+For a series under the same sky: in the tool, <kbd>Ctrl</kbd>+<kbd>C</kbd> copies the
 chosen mask (all of them if none is chosen). Select the other frames, then
-<kbd>Ctrl+V</kbd> adds it to each, at the same place of its picture. Adjust it
+<kbd>Ctrl</kbd>+<kbd>V</kbd> adds it to each, at the same place of its picture. Adjust it
 frame by frame if need be.
 
-Outside the tool, <kbd>Ctrl+C</kbd> copies the frame's settings without its
+Outside the tool, <kbd>Ctrl</kbd>+<kbd>C</kbd> copies the frame's settings without its
 masks.
 
 ## In plenka.toml
@@ -118,7 +118,7 @@ add up. A frame's list replaces the roll's; `zone = []` leaves none.
 
 Places are in millimetres of the film, from the top left corner of the
 **scan as it was made**: before it is cropped, turned or mirrored. The mask
-so stays on its subject whatever the crop, and at any size of export. The
+thus stays on its subject whatever the crop, and at any size of export. The
 Negative view (<kbd>N</kbd>) shows the scan that way.
 
 | Shape | |

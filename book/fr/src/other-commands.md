@@ -27,7 +27,7 @@ numériser à nouveau.
 ## renumber : les numéros des vues
 
 ```sh
-plenka renumber rouleau/ --reverse
+plenka renumber 2026-014/ --reverse
 ```
 
 Donne aux vues d'un rouleau les numéros qu'elles ont sur le négatif, comme
@@ -51,9 +51,9 @@ rouleau ouvert dans l'interface, qui ne la suivrait pas : servez-vous-y de
 
 ## protect, verify, repair : les scans bruts gardés intacts
 
-`plenka protect rouleau/` écrit une parité à côté des scans bruts d'un rouleau,
-`plenka verify rouleau/` les vérifie avec elle, `plenka repair
-rouleau/` refait ceux qui sont abîmés : voir
+`plenka protect 2026-014/` écrit une parité à côté des scans bruts d'un rouleau,
+`plenka verify 2026-014/` les vérifie avec elle, `plenka repair
+2026-014/` refait ceux qui sont abîmés : voir
 [Protéger les scans bruts](protecting.md).
 
 ## frames : détection sur un aperçu
@@ -63,7 +63,8 @@ plenka frames apercu.tiff --film color --frame-size 135 --annotate trouvees.tiff
 ```
 
 Lance la détection des vues sur un aperçu du porte-film et affiche les
-vues ; `--annotate` les dessine sur une copie.
+vues ; `--annotate` les dessine sur une copie. `--margin` et `--min-frame` sont
+ceux de [`scan-frames`](scanning.md#options).
 
 ## dust : un seul positif
 
