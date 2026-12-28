@@ -748,6 +748,10 @@ fn pictures_of_a_frame_off_the_roll() {
     h.state_mut().select(0);
     settle(&mut h);
     shoot(&mut h, &out, "off-the-roll-sheet");
+    let size = std::mem::replace(&mut h.state_mut().thumb, 130.0);
+    settle(&mut h);
+    shoot(&mut h, &out, "off-the-roll-small");
+    h.state_mut().thumb = size;
     go(&mut h, Step::Frame);
     settle(&mut h);
     shoot(&mut h, &out, "off-the-roll-frame");

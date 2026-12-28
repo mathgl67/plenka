@@ -58,6 +58,11 @@ impl Reference {
         fits.then(|| Analysis { exposure: if self.exposed { self.analysis.exposure } else { roll.exposure }, ..self.analysis.clone() })
     }
 
+    /// Whether it keeps the automatic exposure.
+    pub fn exposed(&self) -> bool {
+        self.exposed
+    }
+
     /// As the settings file has it.
     pub fn text(&self) -> String {
         let a = &self.analysis;
@@ -176,15 +181,20 @@ impl Apart {
     }
 }
 
+/// How many densities of the film, from 0 to 4, [`apart`] compares: a fiftieth
+/// apart, under a hundredth of a stop of error. It is asked for every frame set,
+/// at each move of a slider.
+const TONES: usize = 200;
+
 /// How `a`'s picture differs from `b`'s, over the tones from five stops under
 /// white to one over it in `a`'s.
 pub fn apart(a: &Analysis, b: &Analysis) -> Apart {
     let ch = a.bases.len().min(b.bases.len());
     let tone = Tone::default();
     let of = |c: usize| -> Vec<f32> {
-        let mut d: Vec<f32> = (0..=800)
+        let mut d: Vec<f32> = (0..=TONES)
             .filter_map(|i| {
-                let t = 10f32.powf(-4.0 * i as f32 / 800.0);
+                let t = 10f32.powf(-4.0 * i as f32 / TONES as f32);
                 let [x, y] = [a, b].map(|an| (an.scene_of(c, t, 0.0, &tone) * 2f32.powf(an.exposure)).max(1e-4).log2());
                 (-5.0..=1.0).contains(&x).then_some(x - y)
             })
@@ -221,9 +231,12 @@ pub fn convert(held: &Analysis, roll: &Analysis) -> Converted {
         let shift = (roll.bases[0] / held.bases[0]).log10();
         let at = |d: f32| (d + shift).clamp(0.0, plenka_filmscan::negative::MAX_D);
         let points = (at(held.ends[0].0), at(held.ends[0].1));
-        let made = Analysis { ends: vec![points], exposure: held.exposure, ..roll.clone() };
-        let rest = apart(held, &made);
-        return Converted { exposure: held.exposure, balance: None, points: Some(points), left: rest.left.max(rest.most()) };
+        // Both past the densities a point can have: by the exposure alone.
+        if points.0 < points.1 {
+            let made = Analysis { ends: vec![points], exposure: held.exposure, ..roll.clone() };
+            let rest = apart(held, &made);
+            return Converted { exposure: held.exposure, balance: None, points: Some(points), left: rest.left.max(rest.most()) };
+        }
     }
     let d = apart(held, roll);
     let light = d.light();
@@ -321,6 +334,18 @@ mod tests {
         assert!(apart(&held, &roll).most() > 0.2);
         let c = convert(&held, &roll);
         assert!(c.left < 1e-3 && c.points.is_some() && c.balance.is_none(), "{c:?}");
+        // Nothing a file may hold makes points that cross, nor a value that
+        // is not a number.
+        for base in ["1e-6", "0.5", "1"] {
+            for ends in ["black=-8 white=8", "black=0 white=8", "black=-8 white=0", "black=0 white=0.001"] {
+                for contrast in ["1e-3", "100"] {
+                    let far = Reference::parse(&format!("key=1 base={base} {ends} contrast={contrast} exposure=20")).unwrap().analysis(&held).unwrap();
+                    let c = convert(&far, &held);
+                    assert!(c.exposure.is_finite() && c.left.is_finite() && c.points.is_none_or(|p| p.0 < p.1 && p.1 <= plenka_filmscan::negative::MAX_D), "{base} {ends} {contrast}: {c:?}");
+                    assert!(far.render(0, &[0.0, 1e-9, 0.5, 1.0], 0.0, &Tone::default()).iter().all(|v| !v.is_nan()));
+                }
+            }
+        }
         // Color: the midtones exact, what is left told.
         let roll = Analysis { ends: vec![(0.01, 1.2), (0.002, 1.5), (0.0, 1.75)], gammas: vec![0.52, 0.6, 0.74], ..color() };
         let c = convert(&color(), &roll);

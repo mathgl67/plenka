@@ -407,6 +407,9 @@ fn tag_colored(painter: &egui::Painter, at: egui::Pos2, align: egui::Align2, tex
     patch
 }
 
+/// The room a frame's number takes with its sliders and the edges.
+const NUMBERED: f32 = 64.0;
+
 /// What the sheet's menu does to a frame, or to those selected with
 /// it.
 #[derive(Clone)]
@@ -940,7 +943,8 @@ impl App {
         paint_frame(ui, rect, f, at, (selected, self.selected == Some(i), resp.hovered()), self.backdrop, !self.set_apart(i).is_empty(), dusty.is_some(), soft);
         // Where the filmstrip has no room for it, the hover text says it.
         let mark = if self.uncounted(i) { Some(tr!("not counted")) } else { self.work.apart.contains_key(&i).then(|| tr!("off the roll")) };
-        if let Some(text) = mark.filter(|_| rect.width() > 200.0) {
+        let room = |text: &str| ui.painter().layout_no_wrap(text.into(), egui::FontId::proportional(look::TEXT), over::TEXT).size().x + NUMBERED < rect.width();
+        if let Some(text) = mark.filter(|t| room(t)) {
             tag_colored(ui.painter(), rect.right_top() + egui::vec2(-8.0, 5.0), egui::Align2::RIGHT_TOP, text.into(), over::TEXT);
         }
         if self.rejected(i) {
@@ -1490,14 +1494,15 @@ fn frame_menu(ui: &mut egui::Ui, MenuState { count, busy, can_export, rejected, 
         (FrameAction::Count, if uncounted { tr!("Count in the roll again") } else { tr!("Leave out of the roll's analysis") }, String::new()),
         (FrameAction::SelectAll, tr!("Select all"), keys_of(Act::SelectAll)),
     ];
-    if apart {
-        let chosen = ui.menu_button(tr!("Bring to the roll as it is now"), super::App::to_roll_menu).inner.flatten();
-        if let Some(look) = chosen {
-            ui.close();
-            return Some(FrameAction::ToRoll(look));
-        }
-    }
     for (action, text, keys) in items {
+        // Beside what else ties the frame to the roll.
+        if apart && matches!(action, FrameAction::Count) {
+            let chosen = ui.menu_button(tr!("Bring to the roll as it is now"), super::App::to_roll_menu).inner.flatten();
+            if let Some(look) = chosen {
+                ui.close();
+                return Some(FrameAction::ToRoll(look));
+            }
+        }
         if ui.add(egui::Button::new(text).shortcut_text(keys)).clicked() {
             ui.close();
             return Some(action);

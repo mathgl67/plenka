@@ -1070,7 +1070,7 @@ fn every_setting_acts_and_the_cache_knows_it() {
         };
         save(&image16(w, h, channels, scan), &path);
         let f = RollFrame { input: path, ir: None, outputs: Vec::new(), mask: None, args: None };
-        let mut idle = Vec::new();
+        let (mut idle, mut unkeyed) = (Vec::new(), Vec::new());
         for (needs, more, _) in settings.iter().filter(|s| channels == 3 || s.2) {
             let mut cache = StageCache::new(1 << 30);
             let mut done = |flags: &[&str]| {
@@ -1084,14 +1084,19 @@ fn every_setting_acts_and_the_cache_knows_it() {
                 let direct = render(load(), &how, &Stderr).unwrap().planes;
                 let cached = render_cached(load(), (&mut cache, 7), &how, &Stderr).unwrap().planes;
                 assert!(direct == cached, "{name} {flags:?}: the cache's");
-                direct
+                (direct, plenka_filmscan::negative::Analysis { exposure: 0.0, ..roll.of_frame(0).clone() }, key_of(&a))
             };
-            let without = done(needs);
-            let with = done(&[*needs, *more].concat());
+            let (without, was, key) = done(needs);
+            let (with, now, other) = done(&[*needs, *more].concat());
+            // An analysis made otherwise is told by its key (`Reference`).
+            if was != now && key == other {
+                unkeyed.push(more);
+            }
             if without == with {
                 idle.push(more);
             }
         }
+        assert!(unkeyed.is_empty(), "{name}: {unkeyed:?} change the analysis, not its key");
         assert!(idle.is_empty(), "{name}: {idle:?} do nothing");
     }
 }

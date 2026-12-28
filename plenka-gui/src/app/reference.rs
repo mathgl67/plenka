@@ -48,7 +48,7 @@ fn bare(t: &toml::Table) -> toml::Table {
 
 /// Whether two settings files differ by their references alone.
 pub(super) fn alike(a: &str, b: &str) -> bool {
-    let read = |t: &str| SettingsFile::parse(t, FILE_NAME).ok().map(|f| (f.roll, f.frames.iter().map(|(n, t)| (*n, bare(t))).filter(|(_, t)| !t.is_empty()).collect::<BTreeMap<_, _>>()));
+    let read = |t: &str| SettingsFile::read(t, FILE_NAME).ok().map(|f| (f.roll, f.frames.iter().map(|(n, t)| (*n, bare(t))).filter(|(_, t)| !t.is_empty()).collect::<BTreeMap<_, _>>()));
     a == b || read(a).is_some_and(|x| Some(x) == read(b))
 }
 
@@ -56,7 +56,7 @@ impl App {
     /// The analysis frame `i` is to keep, as the settings have it: the
     /// roll's on the screen. None while there is none, or with each frame
     /// analysed alone.
-    fn reference_now(&self, i: usize) -> Option<toml::Value> {
+    pub(super) fn reference_now(&self, i: usize) -> Option<toml::Value> {
         let (an, k, res) = (self.work.analysis.as_ref()?, self.item_of(i)?, self.resolved.as_ref().ok()?);
         let fa = res.frames.get(&self.frames[i].number).unwrap_or(&res.roll);
         Some(toml::Value::String(an.reference(k, &res.roll, fa)?.text()))
@@ -99,13 +99,17 @@ impl App {
             // Before the frames were renumbered, a number is another's.
             for step in steps.iter_mut().rev() {
                 let Step::Texts((text, _)) = step else { break };
-                let Ok(mut file) = SettingsFile::parse(text, FILE_NAME) else { continue };
+                let Ok(mut file) = SettingsFile::read(text, FILE_NAME) else { continue };
+                let mut any = false;
                 for (n, t, v) in &set {
                     if let Some(own) = file.frames.get_mut(n).filter(|own| *own == t) {
                         own.insert(REFERENCE.into(), v.clone());
+                        any = true;
                     }
                 }
-                *text = file.to_toml();
+                if any {
+                    *text = file.to_toml();
+                }
             }
         }
         for (n, _, v) in set {
@@ -126,14 +130,17 @@ impl App {
             let Some(f) = self.frames.get(i) else { continue };
             let Some(t) = self.settings.frames.get(&f.number).filter(|t| is_toned(t)) else { continue };
             let stale = match res.frames.get(&f.number).and_then(|fa| fa.reference.as_ref()) {
-                Some(r) => r.key != an.keys[k],
+                // Without the exposure, which is automatic now.
+                Some(r) => r.key != an.keys[k] || (!r.exposed() && res.frames[&f.number].exposure.0.is_none()),
                 None => !t.contains_key(REFERENCE) && self.work.to_keep.contains(&f.path),
             };
             if stale {
                 renewed.push((f.number, self.reference_now(i)));
             }
         }
-        self.work.to_keep.clear();
+        // Those not in it yet still wait.
+        let there: Vec<&PathBuf> = self.work.analysis_of.iter().filter_map(|&i| Some(&self.frames.get(i)?.path)).collect();
+        self.work.to_keep.retain(|p| !there.contains(&p));
         let any = renewed.iter().any(|(_, v)| v.is_some());
         for (n, v) in renewed {
             if v.is_some() {
@@ -212,11 +219,11 @@ impl App {
         }
         self.changed_in(Which::Frames(of.iter().copied().collect()));
         self.save();
-        let who = self.numbers_of(&of);
+        let who = self.frames_words(&of);
         self.say(match (look, left >= SEEN) {
-            (true, true) => tr!("on the roll as it is now, the look kept but for {} stops: {}", format!("{left:.2}"), who),
-            (true, false) => tr!("on the roll as it is now, the look kept: {}", who),
-            (false, _) => tr!("on the roll as it is now, the settings kept: {}", who),
+            (true, true) => tr!("{}: on the roll as it is now, the look kept but for {} stops", who, format!("{left:.2}")),
+            (true, false) => tr!("{}: on the roll as it is now, the look kept", who),
+            (false, _) => tr!("{}: on the roll as it is now, the settings kept", who),
         });
     }
 
@@ -235,6 +242,12 @@ impl App {
         }
     }
 
+    /// "frame 3", "frames 1-3, 5".
+    fn frames_words(&self, of: &[usize]) -> String {
+        let who = self.numbers_of(of);
+        if of.len() == 1 { tr!("frame {}", who) } else { tr!("frames {}", who) }
+    }
+
     /// Whether frame `i` is left out of the roll's analysis.
     pub(super) fn uncounted(&self, i: usize) -> bool {
         self.settings.frames.get(&self.frames[i].number).and_then(|t| t.get(UNCOUNTED)).and_then(toml::Value::as_bool).unwrap_or(false)
@@ -249,8 +262,8 @@ impl App {
             self.set(Some(self.frames[i].number), UNCOUNTED, (!back).then_some(toml::Value::Boolean(true)));
         }
         self.changed(None);
-        let who = self.numbers_of(of);
-        self.say(if back { tr!("counted in the roll again: {}", who) } else { tr!("left out of the roll's analysis: {}", who) });
+        let who = self.frames_words(of);
+        self.say(if back { tr!("{}: counted in the roll again", who) } else { tr!("{}: left out of the roll's analysis", who) });
     }
 
     /// The measurements changed: nothing kept of the analyses made of the

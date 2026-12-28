@@ -363,6 +363,14 @@ pub struct Resolved {
 impl SettingsFile {
     /// Parse the text of a settings file, and check every value.
     pub fn parse(text: &str, name: &str) -> Result<SettingsFile> {
+        let file = SettingsFile::read(text, name)?;
+        file.check(name)?;
+        Ok(file)
+    }
+
+    /// [`SettingsFile::parse`] without checking the values: for a text that
+    /// was, thirty times faster.
+    pub fn read(text: &str, name: &str) -> Result<SettingsFile> {
         let mut roll: toml::Table = text.parse().map_err(|e| anyhow::anyhow!("{name}: {e}"))?;
         let mut frames = BTreeMap::new();
         if let Some(v) = roll.remove("frames") {
@@ -373,9 +381,7 @@ impl SettingsFile {
                 frames.insert(n, ft);
             }
         }
-        let file = SettingsFile { roll, frames, path: None };
-        file.check(name)?;
-        Ok(file)
+        Ok(SettingsFile { roll, frames, path: None })
     }
 
     /// Whether every value is one its option takes (`name`: for the errors).

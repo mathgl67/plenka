@@ -61,6 +61,8 @@ impl Click {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Marked {
     Own,
+    /// Kept as they were set, the roll having moved since.
+    Apart,
     Dusty,
     Soft,
     Rejected,
@@ -278,6 +280,7 @@ impl App {
             .into_iter()
             .filter(|&i| match marked {
                 Marked::Own => !self.set_apart(i).is_empty(),
+                Marked::Apart => self.work.apart.contains_key(&i),
                 Marked::Dusty => self.dusty(i).is_some(),
                 Marked::Rejected => self.rejected(i),
                 Marked::Soft => self.focus_of(i, median).is_some_and(|f| f.1 < super::SOFT),
@@ -346,7 +349,7 @@ impl App {
                 self.invert_selection();
             }
             ui.separator();
-            for (marked, text) in [(Marked::Own, tr!("Frames with their own settings")), (Marked::Dusty, tr!("Dusty frames")), (Marked::Soft, tr!("Soft frames")), (Marked::Rejected, tr!("Rejected frames"))] {
+            for (marked, text) in [(Marked::Own, tr!("Frames with their own settings")), (Marked::Apart, tr!("Frames off the roll")), (Marked::Dusty, tr!("Dusty frames")), (Marked::Soft, tr!("Soft frames")), (Marked::Rejected, tr!("Rejected frames"))] {
                 if ui.button(text).clicked() {
                     self.select_marked(marked);
                 }

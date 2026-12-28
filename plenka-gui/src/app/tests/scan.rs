@@ -142,6 +142,11 @@ fn a_roll_scanned_from_the_interface() {
     h.state_mut().scan.areas[1].1 += 1.0;
     h.run_steps(2);
     h.get_by_label("Scan 2 frames").click();
+    h.run_steps(1);
+    // What it foresees goes by the names of the files it writes.
+    let batch = h.state().scan.batch_seen().expect("a batch under way");
+    assert_eq!(batch.frames.iter().map(|f| f.0.clone()).collect::<Vec<_>>(), [d.join("01.tiff"), d.join("02.tiff")]);
+    assert_eq!(batch.preview, d.join("preview.tiff"));
     // The roll opens on the sheet at the first frame; the second
     // joins it as it is scanned.
     wait(&mut h, "the scan", |a| a.screen == Screen::Roll && a.frames.len() == 2 && !a.scan.busy());

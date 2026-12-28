@@ -59,7 +59,7 @@ visibles sont rendues en premier.
 | une vue de plus, ou de moins | <kbd>Ctrl</kbd>+clic |
 | toutes celles jusqu'à une vue | <kbd>Maj</kbd>+clic, ou <kbd>Maj</kbd> avec les flèches, <kbd>Début</kbd> ou <kbd>Fin</kbd> |
 | toutes les vues | **Sélectionner** > **Tout sélectionner**, ou <kbd>Ctrl</kbd>+<kbd>A</kbd> |
-| les autres, ou celles avec leurs réglages propres, poussiéreuses, floues, écartées | le menu **Sélectionner** |
+| les autres, ou celles avec leurs réglages propres, en écart au rouleau, poussiéreuses, floues, écartées | le menu **Sélectionner** |
 | de nouveau une seule | cliquez-la, ou <kbd>Échap</kbd> |
 | aucune | cliquez à côté des vues, <kbd>Échap</kbd> à nouveau, ou **Tout le rouleau** dans le panneau |
 
@@ -183,6 +183,9 @@ un clic droit sur la vue, **Ramener au rouleau actuel** :
   même. Exact en noir et blanc ; très proche en couleur, et l'écart est dit ;
 - **Garder ses réglages** : les valeurs restent, et l'image change comme le
   rouleau a changé.
+
+Pour toutes à la fois, une fois le rouleau numérisé : **Sélectionner** > **Vues en
+écart au rouleau**, puis le clic droit.
 
 Revenue aux réglages du rouleau (**Réinitialiser la vue**), une vue suit à nouveau
 le rouleau. Des réglages copiés sur une autre vue du rouleau emportent leur analyse,

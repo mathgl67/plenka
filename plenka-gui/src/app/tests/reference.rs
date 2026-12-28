@@ -209,10 +209,12 @@ fn a_reference_is_copied_in_its_roll() {
     let text = h.state().frame_settings_text(0);
     h.state_mut().paste_frame_settings(1, &text).unwrap();
     assert!(kept(&h, 2).is_some() && kept(&h, 2) == kept(&h, 1));
-    h.state_mut().copied_from = Some(d.join("another"));
-    h.state_mut().paste_frame_settings(2, &text).unwrap();
+    // Another film's, whatever was copied here last.
+    h.state_mut().paste_frame_settings(2, &text.replace("exposure=", "exposure=0")).unwrap();
+    let now = h.state().reference_now(2).unwrap();
+    assert_eq!(kept(&h, 3).as_deref(), now.as_str(), "this roll's, as it is now");
+    assert_ne!(kept(&h, 3), kept(&h, 1));
     settle(&mut h);
-    assert!(kept(&h, 3).is_some() && kept(&h, 3) != kept(&h, 1), "this roll's, as it is now");
 }
 
 /// Picked for the roll on a frame that keeps an older analysis, a point is
@@ -256,4 +258,103 @@ fn a_frame_is_left_out_of_the_roll() {
     h.state_mut().count_frames(&[2]);
     settle(&mut h);
     assert!(!h.state().uncounted(2) && pixels(&h, 1) == two);
+}
+
+/// Set while the roll's exposure was given by hand, which is then automatic
+/// again: the frame keeps the automatic one too.
+#[test]
+fn a_frame_keeps_the_exposure_made_automatic() {
+    let d = bw_roll("keep-exposure", 4);
+    aside(&d, 3, 4);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let roll = |h: &mut Harness<'_, App>, v: Option<f64>| {
+        h.state_mut().set(None, "exposure", v.map(toml::Value::Float));
+        h.state_mut().setting_changed("exposure", None);
+        settle(h);
+    };
+    roll(&mut h, Some(1.0));
+    set(&mut h, 0, "contrast", Some(0.2));
+    let by_hand = pixels(&h, 0);
+    roll(&mut h, None);
+    let one = pixels(&h, 0);
+    assert!(one != by_hand, "the roll's settings still reach it");
+    scan(&mut h, &d, 3);
+    scan(&mut h, &d, 4);
+    assert!(pixels(&h, 0) == one, "moved with the roll");
+    // By hand again: the roll's.
+    roll(&mut h, Some(1.0));
+    assert!(pixels(&h, 0) == by_hand || h.state().work.apart.contains_key(&0));
+}
+
+/// A frame set before it is measured keeps the first analysis it is in, not
+/// the one that was under way without it.
+#[test]
+fn a_frame_set_before_it_is_measured() {
+    let d = bw_roll("keep-early", 4);
+    aside(&d, 3, 4);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let path = d.join("r-03.tiff");
+    std::fs::rename(d.join("3.bin"), &path).unwrap();
+    let ctx = h.ctx.clone();
+    let a = h.state_mut();
+    a.scanned(&ctx, Scanned { path: path.clone(), first: false, dir: d.to_path_buf(), black: None, frame_size: None, slide: false, batch: None });
+    a.set(Some(3), "contrast", Some(toml::Value::Float(0.2)));
+    a.setting_changed("contrast", Some(2));
+    assert!(a.work.to_keep.contains(&path));
+    // The roll's analysis of before, come late.
+    a.analysis_came();
+    assert!(a.work.to_keep.contains(&path), "forgotten");
+    settle(&mut h);
+    assert!(kept(&h, 3).is_some() && h.state().work.to_keep.is_empty());
+    let three = pixels(&h, 2);
+    scan(&mut h, &d, 4);
+    assert!(pixels(&h, 2) == three);
+}
+
+/// A contrast given to several frames at once: each keeps the analysis.
+#[test]
+fn frames_set_together_are_kept_together() {
+    let d = bw_roll("keep-several", 4);
+    aside(&d, 4, 4);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.state_mut().extend_to(1);
+    h.run_steps(2);
+    h.state_mut().nudge("contrast", 2.0);
+    settle(&mut h);
+    assert!(kept(&h, 1).is_some() && kept(&h, 1) == kept(&h, 2) && kept(&h, 3).is_none());
+    let before = [0, 1, 2].map(|i| pixels(&h, i));
+    scan(&mut h, &d, 4);
+    assert_eq!([0, 1, 2].map(|i| pixels(&h, i) == before[i]), [true, true, false]);
+    // Found by the Select menu, then brought to the roll together.
+    h.state_mut().select_marked(crate::app::selection::Marked::Apart);
+    assert_eq!(h.state().selection(), [0, 1]);
+    h.state_mut().bring_to_roll(&[0, 1, 2], true);
+    settle(&mut h);
+    assert!(h.state().work.apart.is_empty());
+    assert!([0, 1].iter().all(|&i| farthest(&pixels(&h, i), &before[i]) <= 1));
+}
+
+/// A long history of steps: a frame coming does not hold the interface.
+#[test]
+#[ignore]
+fn time_to_keep_a_long_history() {
+    let d = bw_roll("keep-long", 36);
+    let own: String = (1..=36).map(|n| format!("[frames.{n}]\ncontrast = 0.3\nexposure = 0.5\n")).collect();
+    std::fs::write(d.join(FILE_NAME), own).unwrap();
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    for k in 0..200 {
+        h.state_mut().set(None, "clarity", Some(toml::Value::Float(k as f64 / 200.0)));
+        h.state_mut().save();
+    }
+    let t = std::time::Instant::now();
+    h.state_mut().keep_all();
+    println!("kept in {:?}", t.elapsed());
+    let t = std::time::Instant::now();
+    h.state_mut().analysis_came();
+    println!("compared in {:?}", t.elapsed());
 }

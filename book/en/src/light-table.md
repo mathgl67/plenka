@@ -57,7 +57,7 @@ are rendered first.
 | one frame more, or one less | <kbd>Ctrl</kbd>+click |
 | all those up to a frame | <kbd>Shift</kbd>+click, or <kbd>Shift</kbd> with the arrows, <kbd>Home</kbd> or <kbd>End</kbd> |
 | every frame | **Select** > **Select all**, or <kbd>Ctrl</kbd>+<kbd>A</kbd> |
-| the others, or those with their own settings, dusty, soft, rejected | the **Select** menu |
+| the others, or those with their own settings, off the roll, dusty, soft, rejected | the **Select** menu |
 | only one again | click it, or <kbd>Escape</kbd> |
 | none | click beside the frames, <kbd>Escape</kbd> again, or **Whole roll** in the panel |
 
@@ -173,6 +173,9 @@ it is now**:
 - **Keep its look**: its settings are converted, so that the picture stays the
   same. Exact in black and white; very near in color, and what differs is told;
 - **Keep its settings**: the values stay, and the picture changes as the roll did.
+
+For all of them at once, once the roll is scanned: **Select** > **Frames off the
+roll**, then the right click.
 
 Back at the roll's settings (**Reset frame**), a frame follows the roll again.
 Settings copied to another frame of the roll bring their analysis with them, so

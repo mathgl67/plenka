@@ -1294,7 +1294,7 @@ impl App {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
             let mut chosen = None;
             if let Some(text) = &apart {
-                let r = ui.menu_button(egui::RichText::new(text).small(), Self::to_roll_menu);
+                let r = ui.menu_button(text, Self::to_roll_menu);
                 chosen = r.inner.flatten();
                 r.response.on_hover_text(tr!("Set by eye, this frame stays as it was while the roll's analysis moves with the frames scanned. Click to bring it to the roll as it is now"));
                 if !parts.is_empty() {
@@ -1462,7 +1462,7 @@ impl App {
         // Checked as the file would be read.
         SettingsFile { frames: [(n, table.clone())].into(), ..Default::default() }.check("the clipboard").map_err(|e| tr!("not pasted: {}", format!("{e:#}")))?;
         // The analysis it was set on is this film's alone.
-        let ours = self.copied_from.is_some() && self.copied_from == self.dir;
+        let ours = self.copied_reference.as_ref().is_some_and(|(dir, r)| Some(dir) == self.dir.as_ref() && table.get(REFERENCE) == Some(r));
         let mut new: toml::Table = table.into_iter().filter(|(k, _)| !NOT_COPIED.contains(&k.as_str()) && (ours || k != REFERENCE)).collect();
         if let Some(own) = self.settings.frames.get(&n) {
             new.extend(own.iter().filter(|(k, _)| is_kept(k)).map(|(k, v)| (k.clone(), v.clone())));

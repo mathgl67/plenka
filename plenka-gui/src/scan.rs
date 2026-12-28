@@ -470,7 +470,7 @@ impl ScanScreen {
     }
 
     /// The batch under way, as its preview shows it.
-    fn batch_seen(&self) -> Option<Batch> {
+    pub(crate) fn batch_seen(&self) -> Option<Batch> {
         let ((prefix, first), shown) = (self.running.as_ref()?, self.shown.as_ref()?);
         let frames = self.areas.iter().zip(*first..).map(|(&area, n)| (plenka_roll::files::roll_file(prefix, &format!("{n:02}.tiff")), area)).collect();
         Some(Batch { preview: shown.path.clone(), frames })
