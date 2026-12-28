@@ -153,7 +153,7 @@ impl Print {
     /// The scene-linear value printed at density `d`, before the shoulder.
     fn scene(&self, d: f32) -> f32 {
         let v = 10f32.powf(-d);
-        if self.knee >= 1.0 || v <= self.knee {
+        if v <= self.knee {
             return v;
         }
         let r = 1.0 - self.knee;
@@ -260,6 +260,8 @@ mod tests {
         assert_eq!((next_grade(40.2, true), next_grade(180.0, false)), (None, None));
         assert_eq!((name(next_grade(300.0, true)), name(next_grade(10.0, false))), (Some("00"), Some("5")));
         assert_eq!((grade_of(90.4), grade_of(95.5), grade_of(86.0)), ((7, true), (6, false), (7, false)));
+        // A contrast is written rounded: a little off is still the grade, not more.
+        assert_eq!((grade_of(90.9), grade_of(91.1), grade_of(88.9)), ((7, true), (7, false), (7, false)));
     }
 
     /// A mask of a stop darkens as a stop of the whole print does, without

@@ -12,6 +12,7 @@ on:
   schedule:
     - cron: "17 6 * * 1"
   workflow_dispatch:
+  workflow_call: # a release's, by release.yml
 
 permissions:
   contents: read

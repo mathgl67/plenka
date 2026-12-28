@@ -1536,12 +1536,12 @@ fn frame_menu(ui: &mut egui::Ui, MenuState { count, busy, can_export, rejected, 
         ui.close();
         return Some(FrameAction::Export);
     }
-    if ui.add_enabled(!busy, egui::Button::new(tr!("Renumber…"))).on_disabled_hover_text(tr!("Not while frames are measured, exported or scanned")).clicked() {
+    if ui.add_enabled(!busy, egui::Button::new(tr!("Renumber…"))).on_disabled_hover_text(tr!("Not while frames are measured, exported, scanned or protected")).clicked() {
         ui.close();
         return Some(FrameAction::Renumber);
     }
     let delete = if count > 1 { tr!("Delete {} frames…", count) } else { tr!("Delete frame…").to_string() };
-    if ui.add_enabled(!busy, egui::Button::new(delete).shortcut_text(keys_of(Act::DeleteFrames))).on_disabled_hover_text(tr!("Not while frames are measured, exported or scanned")).clicked() {
+    if ui.add_enabled(!busy, egui::Button::new(delete).shortcut_text(keys_of(Act::DeleteFrames))).on_disabled_hover_text(tr!("Not while frames are measured, exported, scanned or protected")).clicked() {
         ui.close();
         return Some(FrameAction::Delete);
     }
