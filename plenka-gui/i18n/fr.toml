@@ -828,6 +828,7 @@
 "Delete this stroke" = "Supprimer cette retouche"
 "Outline the strokes" = "Contour des retouches"
 "Frame view" = "Vue en grand"
+"The selected frame large, else the last one seen (or double-click a frame)" = "La vue sélectionnée en grand, sinon la dernière regardée (ou double-clic sur une vue)"
 "Retouching" = "Retouche"
 "Scan screen" = "Écran Numériser"
 "Everywhere" = "Partout"

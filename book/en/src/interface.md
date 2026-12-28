@@ -25,13 +25,15 @@ The window has two screens, chosen at the top left:
 | the two arrows | [undo and redo](history.md#undo) |
 | **?** | keyboard and mouse help (also <kbd>F1</kbd>), the report, this guide, the report, the [report for support](testing.md#5-save-the-report), the Performance window, the version |
 | **saved** | the roll's settings are on disk; beside it, what is being measured or rendered |
-| **Size** | the size of the frames on the light table (or <kbd>Ctrl</kbd>+wheel) |
 | the three squares | the pictures' background: middle gray, black, white (<kbd>F9</kbd>) |
 | the gear | the [preferences](#preferences): theme, language, size of the interface, graphics card, statistics |
 | **Export…** | at the right end: the **Export** tab, which writes the positives (see [Exporting](export.md)) |
 
-**History**, the arrows and **Export…** are the Roll screen's,
-and **Size** the light table's: the bar shows them there only.
+**History**, the arrows and **Export…** are the Roll screen's: the bar
+shows them there only.
+
+Under it, a second bar begins with **Light table** and **Frame view**: where
+you are in the roll, and the way from one to the other.
 
 Without a roll open, the window shows those opened before, each with its
 first frame: click one to open it.

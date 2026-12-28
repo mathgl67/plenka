@@ -1,6 +1,7 @@
 # La vue d'une image
 
-Double-cliquez sur une vue (ou <kbd>Entrée</kbd>) pour la voir en grand :
+Double-cliquez sur une vue (ou <kbd>Entrée</kbd>, ou **Vue en grand** dans la
+barre : la vue sélectionnée, sinon la dernière regardée) pour la voir en grand :
 le positif tel que l'export l'écrit. <kbd>Échap</kbd> ou **Table
 lumineuse** revient.
 

@@ -102,6 +102,9 @@
 
 ### Interface
 
+- **Light table** and **Frame view** side by side, first in the bar of both:
+  where one is, and the way to the other. The frames' **Size** is in the light
+  table's bar.
 - **Renumber…** on the light table gives the frames the numbers of the negative,
   for a film scanned from its last frame or emulsion side up: the last one
   first, strip by strip, from a number, or by hand, for the roll or the frames

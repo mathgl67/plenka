@@ -31,8 +31,8 @@ visibles sont rendues en premier.
   les vues montrées. Avec **Gardées**, une vue écartée laisse la place à la
   suivante : <kbd>X</kbd> ou <kbd>Droite</kbd> sur chacune trie un rouleau en
   une passe.
-- <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+molette, ou **Taille** dans la
-  barre du haut, agrandit ou réduit les vues ; les rangées
+- <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+molette, ou **Taille** à droite
+  de la barre (dans une fenêtre assez large), agrandit ou réduit les vues ; les rangées
   remplissent toujours la largeur.
 - Chaque vue est posée sur un passe-partout gris moyen ; les trois carrés à droite de la
   barre du haut, ou <kbd>F9</kbd>, les mettent sur du noir ou du blanc

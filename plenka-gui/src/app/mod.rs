@@ -629,12 +629,6 @@ impl App {
                         views::backdrop_choice(ui, &mut self.backdrop);
                     });
                 }
-                // The frames' size: the light table's only.
-                if roll && !self.view.open && self.dir.is_some() && room > 280.0 {
-                    let size = ui.add(egui::Slider::new(&mut self.thumb, views::THUMBS.0..=views::THUMBS.1).show_value(false)).on_hover_text(tr!("The frames' size on the light table (+ -, Ctrl+wheel)"));
-                    let label = ui.label(tr!("Size"));
-                    size.labelled_by(label.id);
-                }
                 // What comes and goes, on the right: the buttons and menus
                 // on the left stay where they are (an open menu with them).
                 ui.separator();

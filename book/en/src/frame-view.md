@@ -1,6 +1,7 @@
 # The frame view
 
-Double-click a frame (or <kbd>Enter</kbd>) to see it large: the positive as
+Double-click a frame (or <kbd>Enter</kbd>, or **Frame view** in the bar: the
+frame selected, else the last one seen) to see it large: the positive as
 the export writes it. <kbd>Escape</kbd> or **Light table** goes back.
 
 ![The frame view](images/frame.webp)

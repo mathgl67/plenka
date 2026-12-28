@@ -30,8 +30,8 @@ are rendered first.
   **All**, **Kept**, **Rejected** in the bar choose the frames shown. With
   **Kept**, a frame rejected gives way to the next: <kbd>X</kbd> or
   <kbd>Right</kbd> on each sorts a roll in one pass.
-- <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+wheel, or **Size** in the top
-  bar, makes the frames larger or smaller; the rows always fill the width.
+- <kbd>+</kbd> <kbd>-</kbd>, <kbd>Ctrl</kbd>+wheel, or **Size** at the right of
+  the bar (in a window wide enough), makes the frames larger or smaller; the rows always fill the width.
 - Each frame lies on a mat of middle gray; the three squares at the right of the top
   bar, or <kbd>F9</kbd>, put them on black or white
   ([the background](frame-view.md#the-background)).

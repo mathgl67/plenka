@@ -163,6 +163,8 @@ pub(super) fn backdrop_choice(ui: &mut egui::Ui, now: &mut Backdrop) {
 /// The frame view: one frame, large, instead of the light table.
 pub(super) struct FrameView {
     pub(super) open: bool,
+    /// The frame it last showed, when closed.
+    last: Option<usize>,
     pub(super) look: Look,
     /// Where the picture is in its border, as the zoom's center counts it.
     pub(super) inset: egui::Vec2,
@@ -309,6 +311,7 @@ impl Default for FrameView {
     fn default() -> FrameView {
         FrameView {
             open: false,
+            last: None,
             look: Look::default(),
             inset: egui::Vec2::ZERO,
             detail: None,
@@ -581,6 +584,34 @@ impl App {
         can && !std::mem::take(&mut self.view.peek)
     }
 
+    /// The light table or the frame view, first in the bar of both: where
+    /// one is, and the way to the other.
+    pub(super) fn place_switch(&mut self, ui: &mut egui::Ui) {
+        let mut large = self.view.open;
+        let to = self.frame_to_open();
+        let (table, frame) = (tr!("Back to the light table (Escape)"), hint(tr!("The selected frame large, else the last one seen (or double-click a frame)"), Act::OpenFrame));
+        let places = [Segment::new(false, tr!("Light table")).hover(table), Segment::new(true, tr!("Frame view")).hover(&frame).enabled(to.is_some())];
+        if !segmented(ui, &mut large, &places, false) {
+            return;
+        }
+        if !large {
+            self.close_view();
+        } else if let Some(i) = to {
+            // Several selected stay so.
+            if self.selected != Some(i) {
+                self.select(i);
+            }
+            self.open_view();
+        }
+    }
+
+    /// The frame that the frame view opens on: the active one, else the
+    /// last seen there, else the first.
+    fn frame_to_open(&self) -> Option<usize> {
+        let shown = self.frames_shown();
+        self.selected.or(self.view.last.filter(|i| shown.contains(i))).or(shown.first().copied())
+    }
+
     /// The frame view's bar (frame `i`): back to the light table, the
     /// previous and next frames, positive or negative, fit or 100%, what is
     /// shown with it. The frame to go to, and the scale asked (`Some(None)`: fit).
@@ -592,10 +623,10 @@ impl App {
         // On a second row when the window is narrow: a bar too long would
         // push the image under the side panel.
         ui.horizontal_wrapped(|ui| {
+            ui.set_min_height(super::selection::bar_height(ui));
             let escape = !self.front && !ctx.egui_wants_keyboard_input() && ctx.input(|inp| inp.key_pressed(egui::Key::Escape));
-            if ui.button(tr!("Light table")).on_hover_text(tr!("Back to the light table (Escape)")).clicked() {
-                self.close_view();
-            } else if escape {
+            self.place_switch(ui);
+            if escape {
                 self.step_back();
             }
             ui.separator();
@@ -1055,6 +1086,7 @@ impl App {
     /// Back to the light table.
     pub(super) fn close_view(&mut self) {
         self.view.open = false;
+        self.view.last = self.selected;
         self.leave_tools();
         self.follow_target();
     }
