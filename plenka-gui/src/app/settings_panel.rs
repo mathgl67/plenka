@@ -29,7 +29,7 @@ use points::{mean, point_range, shifted, POINT_STEP};
 use eframe::egui;
 use plenka_roll::convert::Dirt;
 use plenka_roll::settings::{self, ConvertArgs};
-use plenka_roll::settings_file::{FILM, FRAME_SIZE, PERSPECTIVE_LINES, PER_FRAME, REJECT, SettingsFile};
+use plenka_roll::settings_file::{FILM, FRAME_SIZE, PERSPECTIVE_LINES, PER_FRAME, REFERENCE, REJECT, SettingsFile, UNCOUNTED};
 use std::ops::RangeInclusive;
 
 /// How a setting is edited.
@@ -314,6 +314,8 @@ pub(super) fn name_of(key: &str) -> String {
         "retouch" => tr!("Retouch"),
         "picture" => return tr!("crop by hand").to_string(),
         REJECT => return tr!("rejected").to_string(),
+        REFERENCE => return tr!("the roll it is set on").to_string(),
+        UNCOUNTED => return tr!("left out of the roll's analysis").to_string(),
         "signature" => tr!("Signature"),
         "border" => tr!("Border"),
         "perspective" => tr!("Perspective"),
@@ -381,7 +383,7 @@ pub(super) fn stepped(key: &str) -> bool {
 
 /// Settings that are a frame's own but not copied to another frame: the
 /// picture, the masks and the strokes drawn by hand are that frame's.
-const NOT_COPIED: &[&str] = &["picture", "zone", "retouch", PERSPECTIVE_LINES, REJECT];
+const NOT_COPIED: &[&str] = &["picture", "zone", "retouch", PERSPECTIVE_LINES, REJECT, UNCOUNTED];
 
 /// Whether a frame keeps its own `key` when its settings are replaced: the
 /// perspective's lines go with the perspective they made.
@@ -634,6 +636,7 @@ impl App {
     pub(super) fn setting_changed_in(&mut self, key: &str, frames: Which) {
         if REMEASURE.contains(&key) {
             self.keep_before();
+            self.keep_references(&frames);
             self.resolve();
             // Light while every change waiting is a crop's.
             self.work.recrop = RECROP.contains(&key) && (self.work.remeasure.is_none() || self.work.recrop);
@@ -1208,7 +1211,7 @@ impl App {
     /// What sets frame `i` apart from the roll: the keys of its own
     /// settings, but its rotation (the picture shows it).
     pub(super) fn set_apart(&self, i: usize) -> Vec<&str> {
-        self.settings.frames.get(&self.frames[i].number).into_iter().flat_map(|t| t.keys()).map(String::as_str).filter(|k| !["rotate", PERSPECTIVE_LINES, REJECT].contains(k)).collect()
+        self.settings.frames.get(&self.frames[i].number).into_iter().flat_map(|t| t.keys()).map(String::as_str).filter(|k| !["rotate", PERSPECTIVE_LINES, REJECT, REFERENCE, UNCOUNTED].contains(k)).collect()
     }
 
     /// What sets frame `i` apart, in words: "exposure +0.3, rotate 90°".
@@ -1217,7 +1220,7 @@ impl App {
             return None;
         }
         let own = self.settings.frames.get(&self.frames[i].number)?;
-        Some(own.iter().filter(|(k, _)| ![PERSPECTIVE_LINES, REJECT].contains(&k.as_str())).map(|(k, v)| own_text(k, v)).collect::<Vec<_>>().join(", "))
+        Some(own.iter().filter(|(k, _)| ![PERSPECTIVE_LINES, REJECT, REFERENCE, UNCOUNTED].contains(&k.as_str())).map(|(k, v)| own_text(k, v)).collect::<Vec<_>>().join(", "))
     }
 
     /// The roll in one line: its picture's size, the frames with settings of their own.
@@ -1253,12 +1256,17 @@ impl App {
 
     /// Frame `i` in one line: its dust, its sharpness, its lean; what
     /// needs care in the warnings' color, told under the pointer.
-    fn frame_line(&self, ui: &mut egui::Ui, i: usize, roll: &ConvertArgs) {
+    /// How it is to be brought to the roll, when asked there.
+    fn frame_line(&self, ui: &mut egui::Ui, i: usize, roll: &ConvertArgs) -> Option<bool> {
         let f = &self.frames[i];
         let mut parts: Vec<(String, bool, String)> = Vec::new();
         if self.rejected(i) {
             parts.push((tr!("rejected").into(), false, keymap::hint(tr!("Left out of the export"), Act::Reject)));
         }
+        if self.uncounted(i) {
+            parts.push((tr!("not counted").into(), false, tr!("left out of the roll's analysis").into()));
+        }
+        let apart = self.apart_words(i);
         if let Some(d) = f.dirt {
             let long = super::dust(d);
             let bad = d.too_much(roll);
@@ -1284,6 +1292,15 @@ impl App {
         }
         one_line(ui, |ui| {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+            let mut chosen = None;
+            if let Some(text) = &apart {
+                let r = ui.menu_button(egui::RichText::new(text).small(), Self::to_roll_menu);
+                chosen = r.inner.flatten();
+                r.response.on_hover_text(tr!("Set by eye, this frame stays as it was while the roll's analysis moves with the frames scanned. Click to bring it to the roll as it is now"));
+                if !parts.is_empty() {
+                    ui.weak("·");
+                }
+            }
             for (k, (text, bad, hover)) in parts.into_iter().enumerate() {
                 if k > 0 {
                     ui.weak("·");
@@ -1294,7 +1311,8 @@ impl App {
                 }
                 ui.label(egui::RichText::new(text).color(color)).on_hover_text(hover);
             }
-        });
+            chosen
+        })
     }
 
     /// The settings: the whole roll's, or the selected frame's.
@@ -1363,8 +1381,9 @@ impl App {
         let all = self.edited(i);
         if all.len() > 1 {
             self.several_line(ui, n, &all);
-        } else {
-            self.frame_line(ui, i, &roll);
+        } else if let Some(look) = self.frame_line(ui, i, &roll) {
+            self.bring_to_roll(&[i], look);
+            return;
         }
         let numbers: Vec<u32> = all.iter().map(|&j| self.frames[j].number).collect();
         let (text, hover) = if all.len() > 1 {
@@ -1418,7 +1437,9 @@ impl App {
     pub(super) fn reset_frame(&mut self, i: usize) {
         let n = self.frames[i].number;
         let Some(own) = self.settings.frames.get(&n).cloned() else { return };
-        let kept: toml::Table = own.iter().filter(|(k, _)| is_kept(k)).map(|(k, v)| (k.clone(), v.clone())).collect();
+        let kept: toml::Table = own.iter().filter(|(k, _)| is_kept(k) || *k == REFERENCE).map(|(k, v)| (k.clone(), v.clone())).collect();
+        // With its masks, the analysis they were drawn on (`keep_references`
+        // drops it else).
         self.replace_frame(i, kept);
     }
 
@@ -1435,12 +1456,14 @@ impl App {
     pub(super) fn paste_frame_settings(&mut self, i: usize, text: &str) -> Result<(), String> {
         let n = self.frames[i].number;
         let table: toml::Table = text.parse().map_err(|_| tr!("the clipboard holds no settings").to_string())?;
-        if let Some(k) = table.keys().find(|k| !PER_FRAME.contains(&k.as_str())) {
+        if let Some(k) = table.keys().find(|k| !PER_FRAME.contains(&k.as_str()) && *k != REFERENCE) {
             return Err(tr!("not pasted: {}", tr!("{}: not a frame's setting", k)));
         }
         // Checked as the file would be read.
         SettingsFile { frames: [(n, table.clone())].into(), ..Default::default() }.check("the clipboard").map_err(|e| tr!("not pasted: {}", format!("{e:#}")))?;
-        let mut new: toml::Table = table.into_iter().filter(|(k, _)| !NOT_COPIED.contains(&k.as_str())).collect();
+        // The analysis it was set on is this film's alone.
+        let ours = self.copied_from.is_some() && self.copied_from == self.dir;
+        let mut new: toml::Table = table.into_iter().filter(|(k, _)| !NOT_COPIED.contains(&k.as_str()) && (ours || k != REFERENCE)).collect();
         if let Some(own) = self.settings.frames.get(&n) {
             new.extend(own.iter().filter(|(k, _)| is_kept(k)).map(|(k, v)| (k.clone(), v.clone())));
         }
@@ -1597,11 +1620,11 @@ fn first_to_measure(keys: &[&'static str], set: impl Fn(&str) -> bool) -> &'stat
 
 /// `body` on one line, cut at the panel's edge, there even when it is empty:
 /// what is below stays put.
-fn one_line(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui)) {
+fn one_line<R>(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ui.spacing().interact_size.y), egui::Sense::hover());
     let mut line = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center)));
     line.set_clip_rect(rect.intersect(ui.clip_rect()));
-    body(&mut line);
+    body(&mut line)
 }
 
 /// The mark before the name of a setting (`label`), in its own column: a dot

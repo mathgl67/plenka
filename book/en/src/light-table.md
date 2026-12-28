@@ -47,6 +47,9 @@ are rendered first.
   plain wall). Look at it at 100%. Its score is in its hover text and its
   settings; it compares the frames of one roll only.
 
+- A frame marked **off the roll** was set by eye, and the roll has changed since:
+  see [below](#a-frame-set-while-the-roll-grows).
+
 ## Several frames at once
 
 | To select | |
@@ -151,6 +154,34 @@ remembers; the round arrow on the title, there while something in it is changed,
 the whole group back. **More…** shows a group's seldom used settings, with a dot
 when one of them is changed. **Changed only** leaves the settings changed, those of
 every group.
+
+## A frame set while the roll grows
+
+The roll is analysed again with each frame scanned, so its exposure and its
+contrast move until the last strip is in. A frame you have set does not move with
+them: with its first setting of tone or color (exposure, contrast, balance,
+curve, a mask…) it keeps the analysis you see it on, and the export writes what you
+saw. The frames not set follow the roll. A change of the roll's own film
+settings (film gamma, film base, clipping…) still reaches every frame.
+
+When the roll has moved away from it by more than 0.05 stop, the frame is marked
+**off the roll**, and the line under the histogram says by how much (*+0.40 stops
+off the roll*). Nothing has to be done: the frame is as you set it. To have it match its
+neighbours again, click that text, or right-click the frame, **Bring to the roll as
+it is now**:
+
+- **Keep its look**: its settings are converted, so that the picture stays the
+  same. Exact in black and white; very near in color, and what differs is told;
+- **Keep its settings**: the values stay, and the picture changes as the roll did.
+
+Back at the roll's settings (**Reset frame**), a frame follows the roll again.
+Settings copied to another frame of the roll bring their analysis with them, so
+that both match; on another roll, they take that roll's.
+
+A leader, a test chart or a frame of another film can pull the whole roll:
+right-click it, **Leave out of the roll's analysis**. It is still rendered and
+exported. A single odd picture rarely needs it: among twelve frames, one moves
+the others by less than a tenth of a stop.
 
 ## The histogram
 

@@ -59,6 +59,11 @@ conversion ne lit que `perspective`, `stretch` et `angle`.
 
 `reject = true`, aussi propre à une vue, l'écarte de ce qui est écrit ; elle
 compte toujours dans l'analyse du rouleau ([vues écartées](light-table.md)).
+`uncounted = true` fait l'inverse : écrite, mais hors de l'analyse.
+
+`reference`, écrite par l'interface, garde l'analyse du rouleau sur laquelle une vue
+a été [réglée](light-table.md#une-vue-réglée-pendant-que-le-rouleau-grandit) ;
+`plenka convert` la lit aussi. Retirez la ligne et la vue suit le rouleau.
 
 `export` nomme les [recettes](exporting.md#recettes) du rouleau. `format`,
 `resize`, `extra`, `color-space`, `output-depth`, `compression` et

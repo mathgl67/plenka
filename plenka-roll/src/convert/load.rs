@@ -120,7 +120,31 @@ fn retouch(planes: &mut [Vec<f32>], w: usize, h: usize, place: &Place, skew: Opt
 /// [`load_frame`] before the crop: cleaned, straightened, its borders
 /// measured (or taken from `known`).
 pub(super) fn load_straight(f: &RollFrame, a: &ConvertArgs, mask: Option<&[u8]>, known: Option<&Known>, r: &dyn Report) -> Result<Loaded> {
-    let mut frame = load_whole(f, a, mask, r)?;
+    straightened(load_whole(f, a, mask, r)?, a, known, r)
+}
+
+/// The frame at `area` (mm) of the holder's `preview`, as [`load_straight`]
+/// gives a scan's; none outside of it.
+pub(super) fn preview_frame(preview: &Image, (left, top, width, height): crate::settings::AreaMm, a: &ConvertArgs, r: &dyn Report) -> Option<Loaded> {
+    let px = |mm: f64| (mm / 25.4 * preview.resolution as f64).round().max(0.0) as usize;
+    let (pw, ph) = (preview.width as usize, preview.height as usize);
+    let (x, y) = (px(left).min(pw), px(top).min(ph));
+    let (w, h) = (px(width).min(pw - x), px(height).min(ph - y));
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let (row, each) = (preview.bytes_per_row(), preview.color.bytes_per_pixel() as usize);
+    let data = (y..y + h).flat_map(|l| preview.data[l * row + x * each..l * row + (x + w) * each].iter().copied()).collect();
+    let img = Image { width: w as u32, height: h as u32, data, ..*preview };
+    let (place, film) = (Place::of_scan((w, h), img.resolution as f64, (w, h)), long_mm((w, h), img.resolution));
+    let planes = if img.color.samples_per_pixel() == 1 { vec![to_gray(&img).data] } else { crate::imageops::planes(&img, 0..3) };
+    let frame = Loaded { img, planes, mask: None, cleaned: false, dirt: None, borders: None, skew: None, focus: None, upright: None, place, film, colors: None };
+    straightened(frame, a, None, r).ok()
+}
+
+/// `frame`, whole, straightened and its borders measured (or taken from
+/// `known`).
+fn straightened(mut frame: Loaded, a: &ConvertArgs, known: Option<&Known>, r: &dyn Report) -> Result<Loaded> {
     check(r)?;
     frame.img.data = Vec::new();
     let (w, h) = (frame.img.width as usize, frame.img.height as usize);

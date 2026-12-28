@@ -531,7 +531,8 @@ impl App {
         let full = self.work.viewer.loaded(&f.path);
         let but = |t: Option<&toml::Table>| {
             let mut t = t.cloned().unwrap_or_default();
-            t.retain(|key, _| key != "exposure" && key != "contrast");
+            // The analysis kept with them is compared by itself (`an`).
+            t.retain(|key, _| !["exposure", "contrast", plenka_roll::settings_file::REFERENCE].contains(&key));
             t
         };
         let tables = [but(Some(&self.settings.roll)), but(self.settings.frames.get(&f.number))];

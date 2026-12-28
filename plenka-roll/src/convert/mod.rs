@@ -5,6 +5,7 @@
 //!
 //! - [`load`]: a frame read, cleaned, straightened and cut; its [`Proxy`].
 //! - [`measure`]: the analysis pass, and the roll's analysis.
+//! - [`reference`]: the analysis a frame was set on, kept with it.
 //! - [`render`]: a frame rendered in memory, and its files written.
 //! - [`outputs`]: the files a positive goes to, and their names.
 //! - [`dirt`]: infrared defects and dust.
@@ -13,12 +14,14 @@ mod dirt;
 mod load;
 mod measure;
 mod outputs;
+mod reference;
 mod render;
 
 pub use dirt::*;
 pub use load::*;
 pub use measure::*;
 pub use outputs::*;
+pub use reference::*;
 pub use render::*;
 
 use crate::contact;
@@ -28,7 +31,7 @@ use crate::recipes::Recipe;
 use crate::settings::{ConvertArgs, OutFormat, RollFilm};
 use crate::progress::{Cancelled, Event, Pass, Report};
 use crate::signatures::Signing;
-use crate::settings_file::{Layer, SettingsFile, FILM};
+use crate::settings_file::{Layer, SettingsFile, FILM, REFERENCE};
 use crate::perf;
 use crate::tiff;
 use anyhow::{bail, Context, Result};
@@ -220,7 +223,13 @@ fn convert_ready<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measure
             let mut col = collector(&frame.planes, fa);
             col.add(&refs(&frame.planes), frame.img.width as usize, frame.img.height as usize);
             col.set_colors(frame.colors);
-            let an = col.analyze(&bw_params(fa), fa.base.as_ref().map(|b| &b.0[..]));
+            let mut an = col.analyze(&bw_params(fa), fa.base.as_ref().map(|b| &b.0[..]));
+            // A frame of a roll converted on its own: as it was set there.
+            if !a.per_frame
+                && let Some(held) = held(f, frame_key(a, f), &an, r)
+            {
+                an = held;
+            }
             report_analysis(&an, fa, r);
             let rotation = rotations(a, &[side_cues(frame, fa)], frames, i, r)[0];
             let ice_dirt = frame.dirt.or(m.and_then(|m| m.dirt));
@@ -513,7 +522,7 @@ pub(crate) fn roll_settings(args: &ConvertArgs, given: &Layer, film: Option<Roll
                 r.line(format!("Settings: {name}"));
             }
             for (n, t) in &file.frames {
-                let own: Vec<String> = t.iter().map(|(k, v)| format!("{k} = {v}")).collect();
+                let own: Vec<String> = t.iter().map(|(k, v)| if k == REFERENCE { "kept as it was set".to_string() } else { format!("{k} = {v}") }).collect();
                 r.line(format!("  frame {n}: {}", own.join(", ")));
             }
             let mut res = file.resolve(given, &name)?;

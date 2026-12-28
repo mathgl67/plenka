@@ -14,7 +14,7 @@ use crate::i18n::tr;
 use crate::keymap::{hint, keys_of, Act};
 use crate::work::Which;
 use eframe::egui;
-use plenka_roll::settings_file::{PERSPECTIVE_LINES, REJECT};
+use plenka_roll::settings_file::{PERSPECTIVE_LINES, REFERENCE, REJECT};
 use std::collections::BTreeSet;
 
 /// A frame's own settings that a change never gives to the others selected:
@@ -303,7 +303,7 @@ impl App {
         let all = self.edited(i);
         let now = self.settings.frames.get(&self.frames[i].number).cloned().unwrap_or_default();
         let differ = before.keys().chain(now.keys()).filter(|k| before.get(*k) != now.get(*k)).map(String::as_str);
-        let keys: BTreeSet<&str> = differ.chain(key).filter(|k| !ALONE.contains(k)).collect();
+        let keys: BTreeSet<&str> = differ.chain(key).filter(|k| !ALONE.contains(k) && *k != REFERENCE).collect();
         if keys.is_empty() {
             return Which::from(Some(i));
         }

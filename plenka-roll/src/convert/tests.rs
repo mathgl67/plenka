@@ -740,6 +740,111 @@ fn a_kept_analysis_is_a_fresh_one() {
     }
 }
 
+/// A roll of `n` frames in `d`, gray or color, each darker than the one
+/// before, the first with the settings `own`; written to `<n>-<out>.tiff`.
+fn growing(d: &Path, channels: usize, n: usize, out: &str, own: Option<ConvertArgs>) -> Vec<RollFrame> {
+    let (w, h) = (120, 80);
+    (0..n)
+        .map(|i| {
+            let input = d.join(format!("{:02}.tiff", i + 1));
+            save(&image16(w, h, channels, |x, y, c| negative(x, y, c, w, -0.5 * i as f32)), &input);
+            RollFrame { input, ir: None, outputs: Output::of_args(&d.join(format!("{:02}-{out}.tiff", i + 1)), &ConvertArgs::default()), mask: None, args: own.clone().filter(|_| i == 0) }
+        })
+        .collect()
+}
+
+/// A frame that keeps the analysis it was set on is written the same,
+/// whatever frames come after it, even alone; the others follow the roll. Set
+/// otherwise, the roll takes it back.
+#[test]
+fn a_frame_kept_as_it_was_set_does_not_move() {
+    for (channels, flags) in [(1, &[][..]), (3, &[][..]), (3, &["--adapt", "0.5"]), (3, &["--restore", "1"]), (3, &["--exposure", "0.7"]), (3, &["--film", "slide"])] {
+        let d = tmp_dir("held");
+        let slide = flags.contains(&"slide");
+        let given = |f: &[&str]| ConvertArgs { film: if slide { RollFilm::Slide } else { RollFilm::Negative }, ..args(if slide { &[] } else { f }) };
+        let a = given(flags);
+        let fa = ConvertArgs { contrast: 0.2, ..a.clone() };
+        let read = |out: &str| std::fs::read(d.join(format!("01-{out}.tiff"))).unwrap();
+        // Set when the roll had two frames.
+        let two = growing(&d, channels, 2, "two", Some(fa.clone()));
+        convert_roll(&two, &a, &Stderr).unwrap();
+        let measured: Vec<Measured> = two.iter().map(|f| measure_frame(f, &a, &Stderr).unwrap()).collect();
+        let roll = analyse_roll(&two, &measured, &a, &Stderr).unwrap();
+        // Through its text, as the settings file keeps it.
+        let kept = Reference::parse(&roll.reference(0, &a, &fa).unwrap().text()).unwrap();
+        let held = ConvertArgs { reference: Some(std::sync::Arc::new(kept)), ..fa.clone() };
+        convert_roll(&growing(&d, channels, 4, "moved", Some(fa.clone())), &a, &Stderr).unwrap();
+        convert_roll(&growing(&d, channels, 4, "held", Some(held.clone())), &a, &Stderr).unwrap();
+        convert_roll(&growing(&d, channels, 1, "alone", Some(held.clone())), &a, &Stderr).unwrap();
+        assert!(read("two") != read("moved"), "{channels} {flags:?}: the roll moved");
+        assert!(read("two") == read("held"), "{channels} {flags:?}");
+        assert!(read("two") == read("alone"), "{channels} {flags:?}: alone");
+        // The others are the roll's.
+        assert!(std::fs::read(d.join("03-held.tiff")).unwrap() == std::fs::read(d.join("03-moved.tiff")).unwrap());
+        // The analysis asked otherwise: the frame follows the roll.
+        if !slide {
+            let other = given(&[flags, &["--white-clip", "2"]].concat());
+            let own = |reference| Some(ConvertArgs { contrast: 0.2, reference, ..other.clone() });
+            convert_roll(&growing(&d, channels, 4, "asked", own(None)), &other, &Stderr).unwrap();
+            convert_roll(&growing(&d, channels, 4, "stale", own(held.reference.clone())), &other, &Stderr).unwrap();
+            assert!(read("asked") == read("stale"), "{channels} {flags:?}");
+        }
+    }
+}
+
+/// A frame left out of the roll's analysis does not move it, and is rendered
+/// on it; when every one is, they all count.
+#[test]
+fn a_frame_left_out_of_the_analysis() {
+    let d = tmp_dir("uncounted");
+    for flags in [&[][..], &["--adapt", "0.5"]] {
+        let a = args(flags);
+        let mut frames = growing(&d, 3, 3, "x", None);
+        let measured: Vec<Measured> = frames.iter().map(|f| measure_frame(f, &a, &Stderr).unwrap()).collect();
+        let cache = AnalysisCache::default();
+        let all = analyse_roll_cached(&frames, &measured, &a, &cache, &Stderr).unwrap();
+        frames[0].args = Some(ConvertArgs { uncounted: true, ..a.clone() });
+        // The same cache: what counts is part of what it keeps.
+        let without = analyse_roll_cached(&frames, &measured, &a, &cache, &Stderr).unwrap();
+        let two = analyse_roll(&frames[1..], &measured[1..], &a, &Stderr).unwrap();
+        assert_ne!(all.analysis, without.analysis);
+        assert_eq!(without.analysis, two.analysis);
+        assert_eq!(without.of_frame(0), &two.analysis);
+        assert_eq!(without.of_frame(2), two.of_frame(1));
+        frames.iter_mut().for_each(|f| f.args = Some(ConvertArgs { uncounted: true, ..a.clone() }));
+        assert_eq!(analyse_roll_cached(&frames, &measured, &a, &cache, &Stderr).unwrap().analysis, all.analysis);
+    }
+}
+
+/// The frames of a batch not scanned yet, seen on the holder's preview, bring
+/// the first one's analysis near the whole roll's; they are not in what is
+/// given back.
+#[test]
+fn frames_foreseen_on_the_preview() {
+    let d = tmp_dir("foreseen");
+    let a = args(&[]);
+    let frames = growing(&d, 1, 4, "x", None);
+    let measured: Vec<Measured> = frames.iter().map(|f| measure_frame(f, &a, &Stderr).unwrap()).collect();
+    // The same frames one above the other, a quarter as large: 25.4 mm is
+    // 100 pixels.
+    let small = image16(30, 80, 1, |x, y, _| negative(x * 4, y % 20 * 4, 0, 120, -0.5 * (y / 20) as f32));
+    let small = Image { resolution: 100, ..small };
+    let mm = |px: f64| px / 100.0 * 25.4;
+    let mut areas: Vec<crate::settings::AreaMm> = (0..4).map(|i| (0.0, mm(20.0 * i as f64), mm(30.0), mm(20.0))).collect();
+    // One out of the preview is left out.
+    areas.push((mm(500.0), 0.0, mm(30.0), mm(20.0)));
+    let seen = measure_preview(&small, &areas, &a, &Stderr);
+    assert_eq!(seen.iter().map(Option::is_some).collect::<Vec<_>>(), [true, true, true, true, false]);
+    let foreseen: Vec<std::sync::Arc<Measured>> = seen.into_iter().skip(1).flatten().map(std::sync::Arc::new).collect();
+    let of = |n: usize, cache: &AnalysisCache| analyse_roll_cached(&frames[..n], &measured[..n], &a, cache, &Stderr).unwrap();
+    let whole = of(4, &AnalysisCache::default()).analysis;
+    let first = of(1, &AnalysisCache::default()).analysis;
+    let with = of(1, &AnalysisCache::with(foreseen));
+    assert_eq!((with.rotations.len(), with.keys.len()), (1, 1));
+    let (before, after) = (apart(&first, &whole).most(), apart(&with.analysis, &whole).most());
+    assert!(before > 0.3 && after < 0.1, "{before} {after}");
+}
+
 /// A roll converted on the measurements the interface keeps writes what a
 /// conversion that measures them does, with the roll's analysis or each
 /// frame's.

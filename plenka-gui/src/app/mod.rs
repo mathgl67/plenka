@@ -41,6 +41,7 @@ mod print;
 pub(crate) mod preferences;
 mod quit;
 mod recipes;
+mod reference;
 mod protection;
 mod renumber;
 mod ring;
@@ -213,6 +214,8 @@ pub struct App {
     also: BTreeSet<usize>,
     /// Where Shift and the arrows extended the selection to.
     reach: Option<usize>,
+    /// The roll the settings on the clipboard were copied from.
+    copied_from: Option<PathBuf>,
     /// The frames on the sheet and the filmstrip: all, or not.
     showing: selection::Showing,
     view: FrameView,
@@ -346,6 +349,7 @@ impl App {
             selected: None,
             also: BTreeSet::new(),
             reach: None,
+            copied_from: None,
             showing: Default::default(),
             view: FrameView::default(),
             thumb: kept.thumb.map_or(220.0, |t| t.clamp(views::THUMBS.0, views::THUMBS.1)),
@@ -588,6 +592,7 @@ impl App {
     /// [`App::changed`], for these frames' previews.
     fn changed_in(&mut self, frames: Which) {
         self.keep_before();
+        self.keep_references(&frames);
         self.resolve();
         self.work.waiting = Some(messages::Waiting::now(None));
         frames.added_to(&mut self.work.stale);

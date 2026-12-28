@@ -481,6 +481,7 @@ impl App {
         let n = self.frames[i].number;
         self.say(if text.is_empty() { tr!("frame {} has no settings of its own: the roll's copied", n) } else { tr!("frame {}'s settings copied", n) });
         ctx.copy_text(text);
+        self.copied_from = self.dir.clone();
     }
 
     /// The settings in `text` pasted on the selected frames.

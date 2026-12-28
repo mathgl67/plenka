@@ -337,6 +337,29 @@ impl Collector {
         self.bases.len()
     }
 
+    /// How many pixels are sampled.
+    pub fn len(&self) -> usize {
+        self.samples[0].len()
+    }
+
+    /// Whether none is.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// One frame with its samples repeated evenly up to `n`: a frame seen
+    /// small weighs in the roll as one scanned large.
+    pub fn repeated(&self, n: usize) -> Collector {
+        assert_eq!(self.frames(), 1, "one frame is repeated");
+        let len = self.len();
+        if len == 0 || n <= len {
+            return self.clone();
+        }
+        let samples = self.samples.iter().map(|s| (0..n).map(|i| s[(i as u64 * len as u64 / n as u64) as usize]).collect()).collect();
+        let range = 0..n;
+        Collector { samples, ranges: vec![range], ..self.clone() }
+    }
+
     /// Add a frame: linear transmissions per channel, `w` x `h`.
     pub fn add(&mut self, planes: &[&[f32]], w: usize, h: usize) {
         assert_eq!(planes.len(), self.channels);

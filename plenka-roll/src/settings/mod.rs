@@ -429,6 +429,14 @@ pub struct ConvertArgs {
     /// it still counts in the roll's analysis.
     #[arg(skip)]
     pub reject: bool,
+    /// The frame is left out of the roll's analysis (`uncounted` in
+    /// plenka.toml): blank, fogged. It is rendered on it all the same.
+    #[arg(skip)]
+    pub uncounted: bool,
+    /// The analysis the frame was set on (`reference` in plenka.toml), kept
+    /// while the roll's moves.
+    #[arg(skip)]
+    pub reference: Option<std::sync::Arc<crate::convert::Reference>>,
     /// Soften the grain, 0 to 1
     ///
     /// 0..1: soften the luminance grain (edge-preserving, set from the

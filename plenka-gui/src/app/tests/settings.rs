@@ -235,7 +235,8 @@ fn settings_copied_to_another_frame() {
     // Not settings: nothing changes.
     h.event(egui::Event::Paste("output = \"x\"".into()));
     h.run_steps(2);
-    assert_eq!(h.state().settings.frames[&3].len(), 2);
+    // The contrast, the crop, and the analysis kept with the contrast.
+    assert_eq!(h.state().settings.frames[&3].len(), 3);
     settle(&mut h);
 }
 

@@ -52,7 +52,11 @@ repository's `CLAUDE.md`.
   smallest window; egui's own zoom keys are off),
   `perf.rs` (the Performance window, Ctrl+Shift+P or the "?" menu: jobs
   under way, the latest as bars of their stages, a table by stage; Keep
-  statistics, remembered), `history.rs` (undo/redo, Ctrl+Z, of `saving.rs`'s `Step`s: the saved texts, a renumbering; `undo_buttons`; `changes`
+  statistics, remembered), `reference.rs` (a
+  frame set by eye keeps its analysis: put with its first `TONE` key by
+  `changed_in`, renewed by `analysis_came`, `keep_all` before frames come or go;
+  `bring_to_roll`, `count_frames`; `foreseen`, the batch seen on its preview;
+  whatever drops the measurements calls `forget_analyses`), `history.rs` (undo/redo, Ctrl+Z, of `saving.rs`'s `Step`s: the saved texts, a renumbering; `undo_buttons`; `changes`
   says what they changed and whose; the History menu, in the roll's:
   snapshots, restore through `apply`, which measures again only if a
   `REMEASURE` key changed), `keys.rs` (what the keys do,

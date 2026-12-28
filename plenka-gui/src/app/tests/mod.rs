@@ -12,6 +12,7 @@ mod presets;
 mod print;
 mod protection;
 mod retouch;
+mod reference;
 mod renumber;
 mod roll;
 mod scan;

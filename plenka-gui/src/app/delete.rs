@@ -85,6 +85,7 @@ impl App {
         if gone.is_empty() {
             return;
         }
+        self.keep_all();
         let numbers = self.numbers_of(&gone.iter().copied().collect::<Vec<_>>());
         for &i in gone.iter().rev() {
             let n = self.frames[i].number;

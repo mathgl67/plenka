@@ -135,7 +135,11 @@ a library (the GUI is to use it too).
   `the_steps_render_in_memory_what_the_roll_writes` checks.
   Files: `convert/mod.rs` (`RollFrame`, `convert_roll`, `convert_files`),
   `load.rs` (`Loaded`, `Proxy`), `measure.rs` (`Measured`,
-  `RollAnalysis`, `AnalysisCache`, rotations), `render.rs` (`render`,
+  `RollAnalysis`, `AnalysisCache`, rotations; `measure_preview`, the frames of a
+  batch foreseen on its preview, `AnalysisCache::with`), `reference.rs` (`Reference`,
+  the analysis a frame was set on, `[frames.N] reference`: `of_frame` gives it,
+  `of_roll` the roll's; ignored when its `key` (`key_of`: the settings the analysis
+  depends on) is not the frame's; `apart`, `convert`), `render.rs` (`render`,
   `write_outputs`), `outputs.rs` (`Output`, the positives' and contact
   sheet's paths; `Discard`, `other_files`), `dirt.rs` (`Dirt`, infrared defects, `run_dust`),
   `tests.rs`; `mod.rs` re-exports them all, so callers write

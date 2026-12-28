@@ -49,6 +49,9 @@ visibles sont rendues en premier.
   (ciel, mur uni). Regardez-la à 100 %. Sa note est dans sa bulle d'aide
   et ses réglages ; elle ne compare que les vues d'un même rouleau.
 
+- Une vue marquée « écart au rouleau » a été réglée à l'œil, et le rouleau a changé
+  depuis : voir [plus bas](#une-vue-réglée-pendant-que-le-rouleau-grandit).
+
 ## Plusieurs vues à la fois
 
 | Pour sélectionner | |
@@ -159,6 +162,36 @@ souvient ; la flèche ronde du titre, présente quand quelque chose y est modifi
 remet tout le groupe. **Plus…** montre les réglages rarement utiles d'un
 groupe, avec un point quand l'un d'eux est modifié. **Modifiés seulement** ne
 laisse que les réglages modifiés, ceux de tous les groupes.
+
+## Une vue réglée pendant que le rouleau grandit
+
+Le rouleau est analysé à nouveau à chaque vue numérisée : son exposition et son
+contraste bougent donc jusqu'à la dernière bande. Une vue que vous avez réglée ne bouge
+pas avec eux : dès son premier réglage de ton ou de couleur (exposition,
+contraste, balance, courbe, masque…), elle garde l'analyse sur laquelle vous la
+voyez, et l'export écrit ce que vous avez vu. Les vues non réglées suivent le
+rouleau. Un changement des réglages de film du rouleau (gamma du film, base du
+film, écrêtage…) atteint toujours toutes les vues.
+
+Quand le rouleau s'est éloigné d'elle de plus de 0,05 diaph, la vue est marquée
+**écart au rouleau**, et la ligne sous l'histogramme dit de combien (*+0.40 diaph
+d'écart au rouleau*). Il n'y a rien à faire : la vue est telle que vous l'avez
+réglée. Pour l'accorder de nouveau à ses voisines, cliquez sur ce texte, ou faites
+un clic droit sur la vue, **Ramener au rouleau actuel** :
+
+- **Garder son aspect** : ses réglages sont convertis pour que l'image reste la
+  même. Exact en noir et blanc ; très proche en couleur, et l'écart est dit ;
+- **Garder ses réglages** : les valeurs restent, et l'image change comme le
+  rouleau a changé.
+
+Revenue aux réglages du rouleau (**Réinitialiser la vue**), une vue suit à nouveau
+le rouleau. Des réglages copiés sur une autre vue du rouleau emportent leur analyse,
+pour que les deux s'accordent ; sur un autre rouleau, ils prennent la sienne.
+
+Une amorce, une mire ou une vue d'un autre film peut tirer tout le rouleau :
+clic droit, **Ne pas compter dans le rouleau**. Elle reste rendue et exportée. Une
+seule image inhabituelle en a rarement besoin : sur douze vues, une seule déplace
+les autres de moins d'un dixième de diaph.
 
 ## L'histogramme
 
