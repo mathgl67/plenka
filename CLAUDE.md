@@ -132,7 +132,8 @@ tests, VueScan comparisons). Only the READMEs, `filetable.py`,
 - **Workflows:** actions pinned to commit SHAs (dependabot proposes updates);
   `release.yml` uses no cache, and publishes `SHA256SUMS` and an attestation.
 - **Audit** (`.github/workflows/audit.yml`, `deny.toml`): `cargo deny check
-  advisories` (RustSec) when the dependencies change and every Monday.
+  advisories` (RustSec) when the dependencies change, every Monday and before a
+  release.
 - **macOS application** (`macos/`): `bundle.sh` makes `plenka.app`
   (`plenka-gui`, ad hoc signature, Apple Silicon only) in a `.dmg`, run by
   `release.yml`; on a branch, the workflow only builds it, to check it.
