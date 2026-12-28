@@ -6,7 +6,7 @@
 use super::*;
 use crate::app::print::{stops_text, Vary};
 use crate::app::views::Tool;
-use plenka_filmscan::print::{Settings, GRADES};
+use plenka_filmscan::print::GRADES;
 use plenka_filmscan::zone::Zone;
 
 /// The roll `d`, its second frame in the frame view, the tool taken up.
@@ -164,7 +164,7 @@ fn a_strip_of_exposures_then_of_grades() {
     for g in ["2½", "5"] {
         h.get(By::new().role(Role::Button).label(&format!("exposure +2/3, grade {g}")));
     }
-    // Escape: the picture, then the tool left, then the light table.
+    // Escape: the picture, then the tool left, then the sheet.
     key(&mut h, egui::Key::Escape);
     assert!(h.state().printing() && !h.state().strip_shown());
     key(&mut h, egui::Key::Escape);
@@ -276,20 +276,6 @@ fn the_variants_in_stops() {
     h.get_by_label("Lighter").click();
     h.run_steps(2);
     assert_eq!(now(&h), ("0".into(), grade.clone()));
-    // The whole roll: the highlights held from the roll's own exposure.
-    h.state_mut().reset_frames(&[1]);
-    h.state_mut().choose_target(Target::Roll);
-    settle(&mut h);
-    ring_rendered(&mut h);
-    let before = h.state().roll_print().unwrap();
-    let was = h.state().number(None, "exposure").unwrap().0;
-    h.get_by_label("More contrast").click();
-    h.run_steps(2);
-    let roll = &h.state().settings.roll;
-    let (e, c) = (roll["exposure"].as_float().unwrap() as f32, roll["contrast"].as_float().unwrap() as f32);
-    assert!(h.state().settings.frames.is_empty() && c > 0.0);
-    assert!((e - was - before.held(c)).abs() < 3e-3 && before.stops(Settings { exposure: e, contrast: c }).abs() < 0.01, "{was} {e} {c}");
-    settle(&mut h);
 }
 
 /// A mask's exposure in stops: burnt in darkens, kept in EV in the file.

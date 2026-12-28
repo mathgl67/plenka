@@ -10,14 +10,15 @@ use crate::keymap::{self, place, Act};
 use super::settings_panel::{label_of, stepped, FINE};
 use crate::work::Which;
 use super::quit::Quit;
-use super::{value_text, App, Screen, Tab, Target};
+use super::steps::Step;
+use super::{value_text, App, Screen, Task, Target};
 use eframe::egui;
 use egui::{Key, Modifiers};
 use plenka_roll::settings::Rotate;
 use std::time::{Duration, Instant};
 
 /// The widget that has the keyboard gives it up (a field typed in).
-fn surrender_focus(ctx: &egui::Context) {
+pub(super) fn surrender_focus(ctx: &egui::Context) {
     ctx.memory_mut(|m| {
         if let Some(id) = m.focused() {
             m.surrender_focus(id);
@@ -147,19 +148,19 @@ impl App {
                 self.say(tr!("interface: {} %", self.size));
             }
         }
-        for (act, tab) in [(Act::SettingsTab, Tab::Settings), (Act::InformationTab, Tab::Information), (Act::ExportTab, Tab::Export)] {
-            if global(act) {
-                self.show_tab(ctx, tab);
+        for step in [Step::Scan, Step::Sheet, Step::Frame, Step::Information, Step::Export] {
+            if global(step.act()) {
+                self.go(ctx, step);
+                // Its first field typed in; the others leave the keyboard to
+                // the roll.
+                self.focus_info = step == Step::Information && self.dir.is_some();
             }
         }
-        if global(Act::LightTable) {
-            self.show_light_table(ctx);
-        }
         if global(Act::Export) && self.dir.is_some() {
-            if self.screen == Screen::Roll && self.tab == Tab::Export && !self.hide_panel {
+            if self.step() == Step::Export && !self.hide_panel {
                 self.export_as_shown(ctx);
             } else {
-                self.show_tab(ctx, Tab::Export);
+                self.go(ctx, Step::Export);
             }
         }
         if global(Act::Save) && self.dir.is_some() {
@@ -202,8 +203,8 @@ impl App {
             self.backdrop = self.backdrop.next();
             self.say(self.backdrop.name().to_string());
         }
-        // Escape on the light table stops the work under way (in the frame
-        // view it goes back to the light table, which stops its render).
+        // Escape on the sheet stops the work under way (in the frame
+        // view it goes back to the sheet, which stops its render).
         if !self.view.open && self.working() && ctx.memory(|m| m.top_modal_layer().is_none()) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.stop_work();
         }
@@ -219,39 +220,17 @@ impl App {
             self.print_keys(ctx);
         }
         self.frame_keys(ctx);
-        self.setting_keys(ctx);
+        // No setting is seen at the other steps.
+        if self.task == Task::Settings {
+            self.setting_keys(ctx);
+        }
         self.clipboard(ctx);
     }
 
-    /// Ctrl+L: the roll's screen, its light table, the keyboard left to it
-    /// (a field typed in loses it).
-    fn show_light_table(&mut self, ctx: &egui::Context) {
-        (self.screen, self.focus_info) = (Screen::Roll, false);
-        if self.view.open {
-            self.close_view();
-        }
-        self.reveal = true;
-        surrender_focus(ctx);
-    }
-
-    /// A tab of the side panel, shown if hidden: the information with its
-    /// first field typed in, the others with the keyboard left to the roll.
-    pub(super) fn show_tab(&mut self, ctx: &egui::Context, tab: Tab) {
-        (self.screen, self.tab, self.hide_panel, self.focus_info) = (Screen::Roll, tab, false, tab == Tab::Information);
-        if tab != Tab::Settings {
-            self.put_tools_down();
-        }
-        if tab != Tab::Information {
-            surrender_focus(ctx);
-        }
-    }
-
-    /// The next batch: Ctrl+P shows the Scan screen; there, it previews the
-    /// holder for the roll open, and Ctrl+Enter scans the frames found.
+    /// The next batch: on the Scan screen, Ctrl+P previews the holder for the
+    /// roll open, and Ctrl+Enter scans the frames found.
     fn scan_keys(&mut self, ctx: &egui::Context) {
-        if self.pressed(ctx, Act::OpenScan) {
-            self.screen = Screen::Scan;
-        } else if self.pressed(ctx, Act::Preview) && !self.scan.busy() {
+        if self.pressed(ctx, Act::Preview) && !self.scan.busy() {
             self.scan.preview(&self.work.tx, ctx);
         } else if self.pressed(ctx, Act::Scan) && self.scan.ready() {
             self.scan.scan(&self.work.tx, ctx);
@@ -259,7 +238,7 @@ impl App {
     }
 
     /// The selection: Ctrl+A every frame; Shift with the arrows (Up and Down
-    /// on the light table), Home, End, from the active frame to there.
+    /// on the sheet), Home, End, from the active frame to there.
     fn selection_keys(&mut self, ctx: &egui::Context) {
         if self.pressed(ctx, Act::SelectAll) {
             self.select_all();
@@ -286,7 +265,7 @@ impl App {
         }
     }
 
-    /// Through the frames: arrows (Up and Down a row of the light table),
+    /// Through the frames: arrows (Up and Down a row of the sheet),
     /// Home, End; Enter shows the frame large, then ends the tool in hand,
     /// then goes back; the frames turned, mirrored, reset, deleted.
     fn frame_keys(&mut self, ctx: &egui::Context) {
@@ -388,7 +367,7 @@ impl App {
     }
 
     /// The active setting chosen (its digit, or the one beside) and moved,
-    /// for the roll or the selected frame (V switches); the pipette.
+    /// for the roll or the selected frame; the pipette.
     fn setting_keys(&mut self, ctx: &egui::Context) {
         // The pipette: the black point, the white one, a gray (those of the
         // film), then put down.
@@ -402,7 +381,7 @@ impl App {
             }
             match aims.next() {
                 Some(aim) => self.start_pick(aim, frame),
-                None => self.view.put_down_pick(),
+                None => self.end_pick(),
             }
         }
         for (n, key) in keymap::CHOSEN.into_iter().enumerate() {
@@ -421,17 +400,6 @@ impl App {
         }
         if self.pressed(ctx, Act::SettingDefault) {
             self.reset_active();
-        }
-        // A tool that works on the frame alone: nothing to choose.
-        if self.pressed(ctx, Act::Target) && self.selected.is_some() && !self.on_frame_alone() {
-            self.choose_target(if self.panel.target == Target::Roll { Target::Frame } else { Target::Roll });
-            self.say(match self.panel.target {
-                Target::Roll => tr!("the whole roll's settings").to_string(),
-                Target::Frame => match &self.selection()[..] {
-                    &[i] => tr!("frame {}'s own settings", self.frames[i].number),
-                    all => tr!("the {} selected frames' own settings", all.len()),
-                },
-            });
         }
         let steps = |up, down| self.count(ctx, up) as f32 - self.count(ctx, down) as f32;
         let steps = steps(Act::SettingUp, Act::SettingDown) + FINE * steps(Act::SettingUpFine, Act::SettingDownFine);

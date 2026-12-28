@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! The Information tab: what is known about the roll and its frames
+//! The Information step: what is known about the roll and its frames
 //! (`roll.toml`).
 
 use crate::look;
@@ -84,13 +84,29 @@ impl Info {
 }
 
 impl App {
-    /// What is known about the roll and the selected frame: `roll.toml`.
+    /// What is known about the frames selected, else about the roll:
+    /// `roll.toml`. One at a time, the header says which.
     pub(super) fn information_panel(&mut self, ui: &mut egui::Ui) {
-        ui.label(egui::RichText::new(tr!("Printed on the contact sheet, and written in each positive (XMP, EXIF).")).weak());
-        ui.horizontal(|ui| {
-            ui.heading(tr!("Roll"));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| self.as_the_last_roll(ui));
-        });
+        match self.selected.and_then(|i| self.frames.get(i)).map(|f| f.number) {
+            Some(n) => self.frames_information(ui, n),
+            None => self.roll_information(ui),
+        }
+        if let Err(e) = self.info.file.roll() {
+            super::notice::error(ui, format!("{e:#}"));
+        }
+    }
+
+    fn frames_information(&mut self, ui: &mut egui::Ui, n: u32) {
+        let others: Vec<u32> = self.selection().iter().map(|&i| self.frames[i].number).filter(|&m| m != n).collect();
+        ui.weak(if others.is_empty() { tr!("A field left empty takes the roll's.") } else { tr!("What you type is written for each of them.") });
+        ui.add_space(look::TIGHT);
+        self.info_fields(ui, Some(n), &others, None);
+    }
+
+    fn roll_information(&mut self, ui: &mut egui::Ui) {
+        ui.add(egui::Label::new(egui::RichText::new(tr!("Printed on the contact sheet, and written in each positive (XMP, EXIF). Select frames for theirs.")).weak()).wrap());
+        self.as_the_last_roll(ui);
+        ui.add_space(look::TIGHT);
         self.info_fields(ui, None, &[], Some(Part::Title));
         for part in Part::GROUPS {
             // Those filled in later, or never: folded until asked.
@@ -108,28 +124,19 @@ impl App {
             }
             state.show_body_unindented(ui, |ui| self.info_fields(ui, None, &[], Some(part)));
         }
-        ui.separator();
-        match self.selected.and_then(|i| self.frames.get(i)) {
-            Some(f) => {
-                let n = f.number;
-                let all = self.selection();
-                let others: Vec<u32> = all.iter().map(|&i| self.frames[i].number).filter(|&m| m != n).collect();
-                if others.is_empty() {
-                    ui.heading(tr!("Frame {}", n));
-                } else {
-                    ui.heading(tr!("Frames {}", self.numbers_of(&all)));
-                    ui.weak(tr!("What you type is written for each of them."));
-                }
-                self.info_fields(ui, Some(n), &others, None);
-            }
-            None => {
-                ui.label(tr!("Select a frame for what is known about it."));
-            }
-        }
-        if let Err(e) = self.info.file.roll() {
-            super::notice::error(ui, format!("{e:#}"));
-        }
     }
+
+    /// What is known about frame `i` of its own, in a line under it.
+    pub(super) fn paint_caption(&self, ui: &egui::Ui, i: usize, rect: egui::Rect) {
+        let n = self.frames[i].number;
+        let known: Vec<String> = RollFile::fields(Some(n)).map(|f| self.info.file.text(Some(n), f.key)).filter(|v| !v.is_empty()).collect();
+        let (text, color) = if known.is_empty() { (tr!("nothing noted").to_string(), ui.visuals().weak_text_color()) } else { (known.join(", ").replace('\n', " "), ui.visuals().text_color()) };
+        let mut job = egui::text::LayoutJob::simple_singleline(text, egui::FontId::proportional(look::TEXT), color);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() - 2.0 * look::TIGHT);
+        let galley = ui.painter().layout_job(job);
+        ui.painter().galley(egui::pos2(rect.left() + look::TIGHT, rect.center().y - galley.size().y / 2.0), galley, color);
+    }
+
     /// A button for the camera and the film of the roll opened before this one,
     /// where this one says none.
     fn as_the_last_roll(&mut self, ui: &mut egui::Ui) {
@@ -211,7 +218,7 @@ impl App {
                     }
                 }
                 let r = ui.add(edit.desired_width(width).hint_text(if inherited.is_empty() || differ { hint } else { &inherited })).labelled_by(label.id);
-                if frame.is_none() && field.key == "number" && std::mem::take(&mut self.focus_info) {
+                if std::mem::take(&mut self.focus_info) {
                     r.request_focus();
                 }
                 if r.gained_focus() && known::kind(field.key).is_some() {

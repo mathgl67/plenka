@@ -7,8 +7,8 @@ use super::*;
 use crate::app::views::Tool;
 
 /// 2 and Page Up, Page Down: the active setting moved, the roll's then
-/// the frame's (V); Left, Right through the frames, Enter and Escape; Up and
-/// Down within the light table's rows.
+/// the frame's, large; Left, Right through the frames, Enter and Escape; Up and
+/// Down within the sheet's rows.
 #[test]
 fn keys_adjust_the_active_setting() {
     let d = synthetic_roll("keys", 2);
@@ -36,13 +36,7 @@ fn keys_adjust_the_active_setting() {
     h.key_press(egui::Key::ArrowRight);
     h.run_steps(1);
     assert_eq!(h.state().selected, Some(1));
-    h.key_press(egui::Key::V);
-    h.run_steps(1);
-    assert_eq!(h.state().panel.target, Target::Frame);
-    h.key_press(egui::Key::PageDown);
-    h.run_steps(2);
-    assert_eq!(h.state().settings.frames[&2].get("contrast").and_then(|v| v.as_float()), Some(-0.016));
-    assert_eq!(roll(&h, "contrast"), Some(0.004));
+    assert_eq!(h.state().panel.target, Target::Roll);
     // Up and Down change no setting: both frames are in one row, they stay.
     assert_eq!(h.state().columns, 2);
     h.key_press(egui::Key::ArrowUp);
@@ -50,27 +44,16 @@ fn keys_adjust_the_active_setting() {
     h.run_steps(2);
     assert_eq!(h.state().selected, Some(1));
     assert_eq!(roll(&h, "contrast"), Some(0.004));
-    // Back to the roll: the frame view then edits the frame, the light
-    // table the roll again.
-    h.key_press(egui::Key::V);
-    h.run_steps(1);
-    assert_eq!(h.state().panel.target, Target::Roll);
+    // One frame large: its own settings; on the sheet, the roll's again.
     h.key_press(egui::Key::Enter);
     h.run_steps(2);
     assert!(h.state().view.open);
     assert_eq!(h.state().panel.target, Target::Frame);
-    // With the panel hidden, the bar's tag says so, and switches.
-    assert!(h.query_by_label("editing this frame").is_none());
-    h.key_press(egui::Key::F7);
+    h.get_by_label("Frame 2 alone");
+    h.key_press(egui::Key::PageDown);
     h.run_steps(2);
-    h.get_by_label("editing this frame").click();
-    h.run_steps(2);
-    assert_eq!(h.state().panel.target, Target::Roll);
-    h.get_by_label("editing the whole roll").click();
-    h.run_steps(2);
-    h.key_press(egui::Key::F7);
-    h.run_steps(2);
-    assert_eq!(h.state().panel.target, Target::Frame);
+    assert_eq!(h.state().settings.frames[&2].get("contrast").and_then(|v| v.as_float()), Some(-0.016));
+    assert_eq!(roll(&h, "contrast"), Some(0.004));
     h.key_press(egui::Key::ArrowLeft);
     h.run_steps(2);
     assert_eq!(h.state().selected, Some(0));
@@ -110,10 +93,10 @@ fn r_turns_the_selected_frame() {
     assert!(w < ht, "{w} x {ht}");
 }
 
-/// Ctrl+1, 2, 3: the tabs, from any screen and even while typing; the
+/// Ctrl+1 to 5: the steps, from any screen and even while typing; the
 /// information with its first field typed in, the panel shown if hidden.
 #[test]
-fn ctrl_and_a_digit_shows_a_tab() {
+fn ctrl_and_a_digit_goes_to_a_step() {
     let d = synthetic_roll("info-key", 1);
     let mut h = harness(d.clone(), false);
     settle(&mut h);
@@ -122,21 +105,25 @@ fn ctrl_and_a_digit_shows_a_tab() {
         h.run_steps(3);
     };
     h.state_mut().hide_panel = true;
-    press(&mut h, egui::Key::Num2);
-    assert_eq!((h.state().tab, h.state().hide_panel), (Tab::Information, false));
+    press(&mut h, egui::Key::Num4);
+    assert_eq!((h.state().task, h.state().hide_panel), (Task::Information, false));
     assert!(h.get_by_label("Number").is_focused());
-    press(&mut h, egui::Key::Num1);
-    assert_eq!(h.state().tab, Tab::Settings);
+    press(&mut h, egui::Key::Num2);
+    assert_eq!(h.state().step(), Step::Sheet);
     assert_eq!(h.ctx.memory(|m| m.focused()), None);
     // The setting of that digit is not chosen by it.
     assert_eq!(h.state().panel.active, "exposure");
-    press(&mut h, egui::Key::Num2);
+    press(&mut h, egui::Key::Num4);
     h.state_mut().screen = Screen::Scan;
+    press(&mut h, egui::Key::Num5);
+    assert_eq!((h.state().screen, h.state().task), (Screen::Roll, Task::Export));
     press(&mut h, egui::Key::Num3);
-    assert_eq!((h.state().screen, h.state().tab), (Screen::Roll, Tab::Export));
+    assert_eq!((h.state().step(), h.state().view.open), (Step::Frame, true));
+    press(&mut h, egui::Key::Num1);
+    assert_eq!(h.state().step(), Step::Scan);
 }
 
-/// Ctrl+E shows the Export tab, and exports only when pressed there.
+/// Ctrl+E goes to Export, and exports only when pressed there.
 #[test]
 fn ctrl_e_shows_the_export_then_exports() {
     let d = synthetic_roll("export-key", 1);
@@ -147,16 +134,16 @@ fn ctrl_e_shows_the_export_then_exports() {
         h.run_steps(2);
     };
     press(&mut h);
-    assert!(h.state().tab == Tab::Export && h.state().export.is_none());
+    assert!(h.state().task == Task::Export && h.state().export.is_none());
     press(&mut h);
     assert!(h.state().export.is_some());
     wait(&mut h, "the export", |a| !a.exporting());
 }
 
-/// Ctrl+L goes back to the light table: from a field typed in, from the
+/// Ctrl+L goes back to the sheet: from a field typed in, from the
 /// frame view, from the Scan screen.
 #[test]
-fn ctrl_l_goes_to_the_light_table() {
+fn ctrl_l_goes_to_the_sheet() {
     let d = synthetic_roll("light-table-key", 2);
     let mut h = harness(d.clone(), false);
     settle(&mut h);
@@ -166,7 +153,7 @@ fn ctrl_l_goes_to_the_light_table() {
         assert_eq!((h.state().screen, h.state().view.open), (Screen::Roll, false));
         assert_eq!(h.ctx.memory(|m| m.focused()), None);
     };
-    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Num2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Num4);
     h.run_steps(3);
     assert!(h.get_by_label("Number").is_focused());
     ctrl_l(&mut h);
@@ -174,13 +161,13 @@ fn ctrl_l_goes_to_the_light_table() {
     h.state_mut().open_view();
     h.run_steps(2);
     ctrl_l(&mut h);
-    h.get_by_label("Scan").click();
+    go(&mut h, Step::Scan);
     h.run_steps(2);
     assert_eq!(h.state().screen, Screen::Scan);
     ctrl_l(&mut h);
 }
 
-/// + and - and Ctrl+wheel make the light table's frames larger or smaller.
+/// + and - and Ctrl+wheel make the sheet's frames larger or smaller.
 #[test]
 fn the_light_table_zooms() {
     let d = synthetic_roll("thumbs", 2);
@@ -202,8 +189,7 @@ fn the_light_table_zooms() {
     assert!(h.state().thumb > before, "Ctrl+wheel larger");
 }
 
-/// Keys of the roll screen not tried elsewhere: Home and End, V both
-/// ways, F1 then Escape, the panels, the pipette, Enter, Ctrl+S, Ctrl+Z then Ctrl+Y on a setting the measurement
+/// Keys of the roll screen not tried elsewhere: Home and End, F1 then Escape, the panels, the pipette, Enter, Ctrl+S, Ctrl+Z then Ctrl+Y on a setting the measurement
 /// depends on, Ctrl+Enter away from the Scan screen.
 #[test]
 fn more_keys_of_the_roll_screen() {
@@ -219,23 +205,18 @@ fn more_keys_of_the_roll_screen() {
     assert_eq!(h.state().selected, Some(2));
     press(&mut h, egui::Modifiers::NONE, egui::Key::Home);
     assert_eq!(h.state().selected, Some(0));
-    press(&mut h, egui::Modifiers::NONE, egui::Key::V);
-    assert_eq!(h.state().panel.target, Target::Frame);
-    press(&mut h, egui::Modifiers::NONE, egui::Key::V);
-    assert_eq!(h.state().panel.target, Target::Roll);
-    assert_eq!(h.state().toast.as_ref().map(|t| t.0.as_str()), Some("the whole roll's settings"));
     press(&mut h, egui::Modifiers::NONE, egui::Key::F1);
     assert!(h.state().help);
     h.run_steps(6);
-    // The light table's keys; the others under their titles, folded.
+    // The sheet's keys; the others under their titles, folded.
     h.get_by_label("the frame large");
     let mirror = "mirror the selected frames, or back";
     assert!(h.query_by_label(mirror).is_none());
     h.get_by_label("Frames").click();
     h.run_steps(3);
     h.get_by_label(mirror);
-    // The help's part, not the bar's switch under it.
-    h.get_all_by_label("Light table").last().unwrap().click();
+    // The help's part, not the column's button under it.
+    h.get_all_by_label("Sheet").last().unwrap().click();
     h.run_steps(3);
     assert!(h.query_by_label("the frame large").is_none());
     // What is typed finds them all, folded or not.
@@ -266,7 +247,7 @@ fn more_keys_of_the_roll_screen() {
     assert!(h.state().settings.roll.contains_key("contrast"));
     press(&mut h, egui::Modifiers::NONE, egui::Key::Backspace);
     assert!(!h.state().settings.roll.contains_key("contrast"));
-    // Alt+Up moves it too; Up alone is the light table's.
+    // Alt+Up moves it too; Up alone is the sheet's.
     press(&mut h, egui::Modifiers::ALT, egui::Key::ArrowUp);
     assert!(h.state().settings.roll.contains_key("contrast"));
     press(&mut h, egui::Modifiers::NONE, egui::Key::Backspace);
@@ -282,7 +263,7 @@ fn more_keys_of_the_roll_screen() {
     assert_eq!(h.state().hide_histogram, !hidden);
     press(&mut h, egui::Modifiers::NONE, egui::Key::F8);
     press(&mut h, egui::Modifiers::NONE, egui::Key::F7);
-    assert!(h.state().hide_panel && h.query_by_label("Settings").is_none());
+    assert!(h.state().hide_panel && h.query_by_label("Histogram").is_none());
     press(&mut h, egui::Modifiers::NONE, egui::Key::F7);
     assert!(!h.state().hide_panel);
     press(&mut h, egui::Modifiers::NONE, egui::Key::Enter);
@@ -454,8 +435,8 @@ fn a_key_held() {
     assert!(h.output().viewport_output.values().any(|v| v.commands.contains(&egui::ViewportCommand::Fullscreen(true))));
 }
 
-/// A tool that works on one frame says whose it is, V does not change it,
-/// and Done puts it down.
+/// A tool taken from the sheet opens the frame and says whose it is; Done
+/// puts it down.
 #[test]
 fn a_tool_is_the_frames_and_has_its_way_out() {
     let tmp = synthetic_roll("gui-done", 2);
@@ -465,19 +446,16 @@ fn a_tool_is_the_frames_and_has_its_way_out() {
     h.key_press(egui::Key::Enter);
     h.run_steps(2);
     settle(&mut h);
-    // The settings edit the roll: the tools are the frame's all the same.
-    for (key, band) in [(egui::Key::C, "Crop of frame 2"), (egui::Key::M, "Masks of frame 2 alone"), (egui::Key::S, "Strokes of frame 2 alone")] {
-        h.state_mut().choose_target(Target::Roll);
+    for (key, tool) in [(egui::Key::C, Tool::Crop), (egui::Key::M, Tool::Masks), (egui::Key::S, Tool::Retouch), (egui::Key::T, Tool::Print)] {
+        go(&mut h, Step::Sheet);
         h.key_press(key);
         h.run_steps(2);
-        assert!(h.state().on_frame_alone(), "{band}");
-        h.get_by_label(band);
-        h.key_press(egui::Key::V);
-        h.run_steps(2);
-        assert_eq!(h.state().panel.target, Target::Frame, "{band}");
+        assert!(h.state().on_frame_alone(), "{tool:?}");
+        h.get_by_label("Frame 2 alone");
+        assert_eq!((h.state().step(), h.state().panel.target), (Step::Tool(tool), Target::Frame));
         h.get_by_label("Done (Enter)").click();
         h.run_steps(2);
-        assert!(!h.state().on_frame_alone() && h.state().view.open, "{band}");
+        assert!(!h.state().on_frame_alone() && h.state().step() == Step::Frame, "{tool:?}");
     }
     settle(&mut h);
 }
@@ -488,11 +466,11 @@ fn enter_is_the_controls_that_has_the_keyboard() {
     let tmp = synthetic_roll("gui-focus", 2);
     let mut h = harness(tmp.to_path_buf(), false);
     settle(&mut h);
-    h.get_by_label("Information").focus();
+    h.get_by_label("Info").focus();
     h.run_steps(2);
     h.key_press(egui::Key::Enter);
     h.run_steps(2);
-    assert!(h.state().tab == Tab::Information && !h.state().view.open);
+    assert!(h.state().task == Task::Information && !h.state().view.open);
     settle(&mut h);
 }
 
@@ -535,7 +513,7 @@ fn a_question_s_safe_answer_has_the_keyboard() {
     assert!(focused(&h, "Cancel"));
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::E);
     h.run_steps(2);
-    assert!(h.state().tab == Tab::Settings, "Ctrl+E behind the question");
+    assert!(h.state().task == Task::Settings, "Ctrl+E behind the question");
     h.key_press(egui::Key::Enter);
     h.run_steps(3);
     assert_eq!((h.state().delete.len(), h.state().frames.len()), (0, 2));
@@ -549,7 +527,7 @@ fn a_question_s_safe_answer_has_the_keyboard() {
     h.run_steps(3);
     assert_eq!((h.state().delete.len(), h.state().frames.len()), (0, 2));
     // Changes not saved: the same, a field typed in before.
-    h.state_mut().tab = Tab::Information;
+    h.state_mut().task = Task::Information;
     h.run_steps(3);
     h.get_all(By::new().role(Role::TextInput)).next().unwrap().click();
     h.run_steps(3);

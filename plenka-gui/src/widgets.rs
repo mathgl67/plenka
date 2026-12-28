@@ -2,7 +2,7 @@
 // Copyright (C) 2026 mathgl67
 
 //! The interface's own widgets, drawn alike everywhere: a segmented
-//! choice, a tool's band, a section's title, the accent button.
+//! choice, a section's title, the accent button.
 
 use crate::icons::{self, Icon};
 use crate::look;
@@ -15,13 +15,11 @@ pub struct Segment<'a, T> {
     pub text: String,
     pub hover: Option<&'a str>,
     pub enabled: bool,
-    /// What is one frame's alone: in the accent when chosen.
-    pub own: bool,
 }
 
 impl<'a, T> Segment<'a, T> {
     pub fn new(value: T, text: impl Into<String>) -> Segment<'a, T> {
-        Segment { value, text: text.into(), hover: None, enabled: true, own: false }
+        Segment { value, text: text.into(), hover: None, enabled: true }
     }
     pub fn hover(mut self, hover: &'a str) -> Segment<'a, T> {
         self.hover = Some(hover);
@@ -29,10 +27,6 @@ impl<'a, T> Segment<'a, T> {
     }
     pub fn enabled(mut self, enabled: bool) -> Segment<'a, T> {
         self.enabled = enabled;
-        self
-    }
-    pub fn own(mut self) -> Segment<'a, T> {
-        self.own = true;
         self
     }
 }
@@ -49,12 +43,7 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, value: &mut T, segments
             let width = if full { ((ui.available_width() - 2.0 * (n - 1.0)) / n).max(0.0) } else { 0.0 };
             for s in segments {
                 let on = *value == s.value;
-                let mut b = if on && s.own {
-                    let (fill, color) = accent(ui);
-                    egui::Button::new(egui::RichText::new(&s.text).color(color)).fill(fill).corner_radius(look::CORNER)
-                } else {
-                    egui::Button::selectable(on, &s.text).corner_radius(look::CORNER)
-                };
+                let mut b = egui::Button::selectable(on, &s.text).corner_radius(look::CORNER);
                 if full {
                     b = b.min_size(egui::vec2(width, 0.0));
                 }
@@ -168,24 +157,6 @@ pub fn focus_ring(ctx: &egui::Context) {
     for (width, color) in [(4.0, v.extreme_bg_color), (2.0, look::focus(v))] {
         painter.rect_stroke(seen, look::CORNER, egui::Stroke::new(width, color), egui::StrokeKind::Middle);
     }
-}
-
-/// The band of a tool of the frame view, in its panel: whose it is (`text`),
-/// and Done, true when clicked.
-pub fn tool_band(ui: &mut egui::Ui, text: &str) -> bool {
-    let (fill, color) = accent(ui);
-    let mut done = false;
-    egui::Frame::new().fill(fill).corner_radius(look::CORNER).inner_margin(egui::Margin { left: 8, right: 4, top: 4, bottom: 4 }).show(ui, |ui| {
-        // In a row: alone, a layout from the right takes all the height left.
-        ui.horizontal(|ui| {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let name = crate::keymap::hint(crate::i18n::tr!("Done"), crate::keymap::Act::Done);
-                done = ui.button(name).on_hover_text(crate::i18n::tr!("The tool put down, what it did kept")).clicked();
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| ui.add(egui::Label::new(egui::RichText::new(text).color(color)).wrap()));
-            });
-        });
-    });
-    done
 }
 
 /// A title across the panel, a line after it.

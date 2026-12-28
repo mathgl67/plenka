@@ -49,7 +49,7 @@ fn the_frame_view() {
     h.get_by_label("r-01.tiff").click();
     h.run_steps(2);
     assert_eq!((h.state().selected, h.state().view.open, h.state().view.look.scan), (Some(0), true, true));
-    h.get_by_label("Light table").click();
+    h.get_by_label("Sheet").click();
     h.run_steps(2);
     assert!(!h.state().view.open);
     settle(&mut h);
@@ -68,7 +68,7 @@ fn before_and_after() {
     h.state_mut().view.open = true;
     settle(&mut h);
     assert!(h.state().view.before.is_none());
-    h.get_by_label("Compare").click();
+    h.get_by_label("Before/after").click();
     h.run_steps(2);
     assert!(h.state().view.has(Tool::Compare));
     let first = h.state().view.detail.as_ref().map(|d| d.generation).expect("rendered");
@@ -98,14 +98,13 @@ fn before_and_after() {
     let t = b.orient.towards(now.orient);
     assert_eq!(t[0][0], 0);
     assert_eq!(now.span.full.x, b.span.full.y);
-    h.get_by_label("Compare from here").click();
-    h.run_steps(2);
+    in_menu(&mut h, "Show", "Compare from here");
     let (before, now) = gens(&h);
     assert_eq!(before.map(|b| b.1), now);
     h.get_by_label("›").click();
     h.run_steps(2);
     assert!(h.state().view.before.is_none() && h.state().view.has(Tool::Compare));
-    h.get_by_label("Light table").click();
+    h.get_by_label("Sheet").click();
     h.run_steps(2);
 }
 
@@ -155,7 +154,7 @@ fn the_wheel_zooms() {
     use plenka_drivers::transport::mock::{scan_image_script, v850_identity, MockTransport};
     let tmp = plenka_roll::testutil::tmp_dir("gui-zoom-scan");
     let scan = tmp.join("roll");
-    h.get_by_label("Scan").click();
+    go(&mut h, Step::Scan);
     h.run_steps(2);
     h.state_mut().scan.set_folder(Some(&scan));
     let a = h.state().scan.args(&scan.join("x").display().to_string()).unwrap();
@@ -200,7 +199,7 @@ fn the_frame_view_s_buttons_and_keys() {
     h.run_steps(2);
     assert!(h.state().view.has(Tool::Compare));
     settle(&mut h);
-    h.get_by_label("Compare from here").click();
+    in_menu(&mut h, "Show", "Compare from here");
     h.get_by_label("Fit").click();
     h.run_steps(2);
     h.key_press(egui::Key::A);
@@ -216,8 +215,8 @@ fn the_frame_view_s_buttons_and_keys() {
     settle(&mut h);
 }
 
-/// The ring-around: a click on a variant takes its color, the roll's or
-/// the frame's, and the ring goes on around it.
+/// The ring-around: a click on a variant takes its color, the frame's
+/// alone, and the ring goes on around it.
 #[test]
 fn the_ring_takes_the_color_clicked() {
     let d = synthetic_roll("ring", 3);
@@ -225,7 +224,7 @@ fn the_ring_takes_the_color_clicked() {
     settle(&mut h);
     h.state_mut().select(1);
     h.state_mut().view.open = true;
-    h.state_mut().choose_target(Target::Roll);
+    go(&mut h, Step::Frame);
     settle(&mut h);
     h.get_by_label("Variants").click();
     h.run_steps(2);
@@ -233,18 +232,16 @@ fn the_ring_takes_the_color_clicked() {
     ring_rendered(&mut h);
     h.get_by_role_and_label(Role::Button, "Bluer").click();
     h.run_steps(2);
-    // The roll's, the brightness kept.
-    assert_eq!(h.state().settings.roll.get("balance").and_then(|v| v.as_str()), Some("-0.01,-0.01,0.09"));
-    assert!(!h.state().settings.frames.contains_key(&2));
+    // The frame's alone, the brightness kept.
+    assert_eq!(h.state().settings.frames[&2].get("balance").and_then(|v| v.as_str()), Some("-0.01,-0.01,0.09"));
+    assert!(!h.state().settings.roll.contains_key("balance"));
     settle(&mut h);
     ring_rendered(&mut h);
-    // Its opposite takes it back: no balance left to write.
+    // Its opposite takes it back.
     h.get_by_role_and_label(Role::Button, "Yellower").click();
     h.run_steps(2);
-    assert!(!h.state().settings.roll.contains_key("balance"), "{:?}", h.state().settings.roll);
+    assert_eq!(h.state().settings.frames[&2].get("balance").and_then(|v| v.as_str()), Some("0,0,0"));
     settle(&mut h);
-    // The frame's own, when its settings are edited.
-    h.state_mut().choose_target(Target::Frame);
     ring_rendered(&mut h);
     h.get_by_label("0.2").click();
     h.run_steps(2);
@@ -263,8 +260,8 @@ fn the_ring_takes_the_color_clicked() {
     assert!(!h.state().view.has(Tool::Ring));
 }
 
-/// The ring in tone: a click moves the exposure and the contrast, the
-/// roll's (its automatic exposure then set) or the frame's.
+/// The ring in tone: a click moves the exposure and the contrast of
+/// the frame alone.
 #[test]
 fn the_tone_ring_takes_exposure_and_contrast() {
     let d = synthetic_roll("tone-ring", 3);
@@ -272,7 +269,6 @@ fn the_tone_ring_takes_exposure_and_contrast() {
     settle(&mut h);
     h.state_mut().select(1);
     h.state_mut().view.open = true;
-    h.state_mut().choose_target(Target::Roll);
     h.state_mut().view.tool = Tool::Ring;
     h.state_mut().view.ring.mode = ring::Mode::Tone;
     settle(&mut h);
@@ -283,13 +279,13 @@ fn the_tone_ring_takes_exposure_and_contrast() {
     h.get_by_role_and_label(Role::Button, "Lighter, more contrast").click();
     h.run_steps(2);
     let float = |t: &toml::Table, key: &str| t.get(key).and_then(|v| v.as_float()).map(|v| v as f32);
-    let roll = &h.state().settings.roll;
-    assert_eq!(float(roll, "exposure"), Some(round(e + 0.2) as f32));
-    assert_eq!(float(roll, "contrast"), Some(round(c + 0.2) as f32));
-    assert!(!h.state().settings.frames.contains_key(&2));
+    let own = &h.state().settings.frames[&2];
+    assert_eq!(float(own, "exposure"), Some(round(e + 0.2) as f32));
+    assert_eq!(float(own, "contrast"), Some(round(c + 0.2) as f32));
+    assert!(!h.state().settings.roll.contains_key("exposure"));
+    h.state_mut().reset_frames(&[1]);
     settle(&mut h);
-    // The frame's own: only its exposure, as Darker leaves the contrast.
-    h.state_mut().choose_target(Target::Frame);
+    // Only its exposure, as Darker leaves the contrast.
     ring_rendered(&mut h);
     let e2 = value(&h, Some(1), "exposure");
     h.get_by_role_and_label(Role::Button, "Darker").click();
@@ -416,7 +412,7 @@ fn the_key_of_compare_held_shows_the_frame_before() {
     std::thread::sleep(views::HELD_AFTER);
     h.run_steps(2);
     assert!(h.state().view.peek && h.state().masking());
-    h.get_by_label("Compare");
+    h.get_by_label("Before/after");
     h.key_up(egui::Key::A);
     h.run_steps(2);
     let v = &h.state().view;
@@ -427,8 +423,8 @@ fn the_key_of_compare_held_shows_the_frame_before() {
     settle(&mut h);
 }
 
-/// In the smallest window every tool is seen, in its column left of the
-/// picture, over the filmstrip, and the bar left of the panel; cropping
+/// In the smallest window every step and tool is seen, in its column left of
+/// the picture, and the whole bar over it; cropping
 /// leaves the picture's room as it was.
 #[test]
 fn the_tools_fit_in_a_small_window() {
@@ -438,14 +434,13 @@ fn the_tools_fit_in_a_small_window() {
     h.state_mut().select(0);
     h.state_mut().view.open = true;
     settle(&mut h);
-    let strip = h.get_by_label("r-01.tiff").rect().top();
     let bar = h.get_by_label("Show").rect();
     let (fit, full) = (h.get_by_label("Fit").rect(), h.get_by_label("100%").rect());
     assert!((fit.center().y - full.center().y).abs() < 1.0, "together: {fit:?} {full:?}");
-    assert!(bar.right() < h.get_by_label("Histogram").rect().left(), "{bar:?}");
-    for name in ["Crop", "Masks", "Retouch", "Variants", "Compare"] {
+    assert!(bar.right() < 960.0 && bar.bottom() < h.get_by_label("Histogram").rect().top(), "{bar:?}");
+    for name in ["Crop", "Masks", "Retouch", "Variants", "Print", "Scan", "Sheet", "Frame", "Info", "Export"] {
         let r = h.get(By::new().role(Role::Button).label(name)).rect();
-        assert!(r.right() < 100.0 && r.bottom() < strip, "{name}: {r:?}, the filmstrip at {strip}");
+        assert!(r.right() < 100.0 && r.bottom() < h.get_by_label("?").rect().top(), "{name}: {r:?}");
     }
     let top = |h: &Harness<'_, App>| h.get(By::new().role(Role::Button).label("Crop")).rect().top();
     let before = top(&h);
@@ -555,8 +550,8 @@ fn the_defects_found_are_shown() {
     assert!(!h.state().view.defects.on && h.state().view.defects.shown.is_none());
 }
 
-/// The light table and the frame view from one another, by the switch at the
-/// same place in both bars: the frame selected, else the last seen, else the
+/// The sheet and the frame view from one another, by the column's buttons, at
+/// the same place in both: the frame selected, else the last seen, else the
 /// first.
 #[test]
 fn from_the_light_table_to_the_frame_view_and_back() {
@@ -570,22 +565,22 @@ fn from_the_light_table_to_the_frame_view_and_back() {
         assert_eq!(h.get_by_label(to).rect(), rect, "it does not move");
         (h.state().view.open, h.state().selected)
     };
-    assert_eq!(go(&mut h, "Frame view"), (true, Some(0)));
-    assert_eq!(go(&mut h, "Light table"), (false, Some(0)));
+    assert_eq!(go(&mut h, "Frame"), (true, Some(0)));
+    assert_eq!(go(&mut h, "Sheet"), (false, Some(0)));
     h.state_mut().select(2);
     h.run_steps(2);
-    assert_eq!(go(&mut h, "Frame view"), (true, Some(2)));
+    assert_eq!(go(&mut h, "Frame"), (true, Some(2)));
     // Where one is already: nothing.
-    assert_eq!(go(&mut h, "Frame view"), (true, Some(2)));
-    go(&mut h, "Light table");
+    assert_eq!(go(&mut h, "Frame"), (true, Some(2)));
+    go(&mut h, "Sheet");
     h.state_mut().select_none();
     h.run_steps(2);
-    assert_eq!(go(&mut h, "Frame view"), (true, Some(2)));
+    assert_eq!(go(&mut h, "Frame"), (true, Some(2)));
     // Several selected stay so.
-    go(&mut h, "Light table");
+    go(&mut h, "Sheet");
     h.state_mut().select_all();
     h.run_steps(2);
-    assert_eq!(go(&mut h, "Frame view"), (true, Some(2)));
+    assert_eq!(go(&mut h, "Frame"), (true, Some(2)));
     assert_eq!(h.state().selection(), [0, 1, 2]);
 }
 
@@ -599,7 +594,7 @@ fn the_tools_from_the_negative_view() {
     h.state_mut().select(0);
     h.state_mut().open_view();
     h.run_steps(2);
-    let tools = [("Crop", egui::Key::C, Tool::Crop), ("Masks", egui::Key::M, Tool::Masks), ("Retouch", egui::Key::S, Tool::Retouch), ("Print", egui::Key::T, Tool::Print), ("Variants", egui::Key::G, Tool::Ring), ("Compare", egui::Key::A, Tool::Compare)];
+    let tools = [("Crop", egui::Key::C, Tool::Crop), ("Masks", egui::Key::M, Tool::Masks), ("Retouch", egui::Key::S, Tool::Retouch), ("Print", egui::Key::T, Tool::Print), ("Variants", egui::Key::G, Tool::Ring), ("Before/after", egui::Key::A, Tool::Compare)];
     for (name, key, tool) in tools {
         for by_key in [false, true] {
             h.state_mut().view.tool = Tool::None;
@@ -608,7 +603,7 @@ fn the_tools_from_the_negative_view() {
             if by_key {
                 h.key_press(key);
             } else {
-                h.get(By::new().role(Role::Button).label(name)).click();
+                h.get_by_label(name).click();
             }
             h.run_steps(3);
             assert_eq!((h.state().view.tool, h.state().view.look.scan), (tool, false), "{name}, {by_key}");
@@ -623,10 +618,9 @@ fn the_tools_from_the_negative_view() {
     assert_eq!((h.state().view.tool, h.state().view.look.scan), (Tool::Ring, false));
 }
 
-/// Another tab of the panel puts the tool down, its work kept: a click on the
-/// picture would go on painting, the panel saying nothing of it.
+/// Info and Export put the tool down, its work kept, and show every frame.
 #[test]
-fn another_tab_puts_the_tool_down() {
+fn another_step_puts_the_tool_down() {
     let d = synthetic_roll("tab-tool", 2);
     let mut h = harness(d.clone(), false);
     settle(&mut h);
@@ -636,30 +630,21 @@ fn another_tab_puts_the_tool_down() {
     let circle = "circle,0.5,0.5,0.2,0.2,exposure=1";
     h.state_mut().set(Some(1), "zone", Some(toml::Value::Array(vec![circle.into()])));
     for key in [egui::Key::C, egui::Key::M, egui::Key::S, egui::Key::T] {
-        for tab in ["Information", "Export"] {
+        for tab in ["Info", "Export"] {
             h.key_press(key);
-            h.run_steps(2);
-            assert!(h.state().on_frame_alone(), "{key:?}");
-            // Its own tab keeps it.
-            h.get(By::new().role(Role::Button).label("Settings")).click();
             h.run_steps(2);
             assert!(h.state().on_frame_alone(), "{key:?}");
             h.get(By::new().role(Role::Button).label(tab)).click();
             h.run_steps(2);
-            assert_eq!((h.state().view.tool, h.state().view.open), (Tool::None, true), "{key:?}, {tab}");
-            h.get(By::new().role(Role::Button).label("Settings")).click();
-            h.run_steps(2);
+            assert_eq!((h.state().view.tool, h.state().view.open), (Tool::None, false), "{key:?}, {tab}");
+            go(&mut h, Step::Sheet);
         }
     }
     assert!(h.state().settings.frames[&1].contains_key("zone"));
-    // By the tab's keys too; what is seen beside the export stays.
+    // By the steps' keys too.
     h.key_press(egui::Key::M);
     h.run_steps(2);
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::E);
     h.run_steps(2);
-    assert_eq!((h.state().view.tool, h.state().tab), (Tool::None, Tab::Export));
-    h.state_mut().view.tool = Tool::Compare;
-    h.get(By::new().role(Role::Button).label("Information")).click();
-    h.run_steps(2);
-    assert_eq!(h.state().view.tool, Tool::Compare);
+    assert_eq!((h.state().view.tool, h.state().task), (Tool::None, Task::Export));
 }

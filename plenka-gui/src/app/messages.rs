@@ -361,7 +361,7 @@ impl App {
         if long && !self.exporting() && !self.scan.busy() && !self.protection.busy() && !ctx.input(|i| i.focused) {
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational));
         }
-        // The Scan screen shows it; the light table, where the batch's first
+        // The Scan screen shows it; the sheet, where the batch's first
         // frame leads, would not: the batch would look complete.
         if let Some(e) = failed {
             if self.screen == Screen::Scan { self.log.push(format!("scan: {e}")) } else { self.fail(format!("scan: {e}")) }
@@ -450,7 +450,7 @@ impl App {
         }
     }
 
-    /// The number of frame `index`, as the light table shows it.
+    /// The number of frame `index`, as the sheet shows it.
     fn number_of(&self, index: usize) -> u32 {
         self.frames.get(index).map_or(index as u32 + 1, |f| f.number)
     }

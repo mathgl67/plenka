@@ -23,9 +23,8 @@ fn click(h: &mut Harness<'_, App>, label: &str) {
 
 /// Renumber…, in the menu of the roll.
 fn ask(h: &mut Harness<'_, App>) {
-    let name = h.state().dir.as_ref().unwrap().file_name().unwrap().to_string_lossy().into_owned();
-    h.get(By::new().role(Role::Button).label(&name)).click();
-    h.run_steps(2);
+    let d = h.state().dir.clone().unwrap();
+    open_roll_menu(h, &d);
     click(h, "Renumber…");
 }
 
@@ -129,10 +128,10 @@ fn some_frames_renumbered_by_hand() {
     assert!(h.get(By::new().role(Role::Button).label("Renumber the frames")).accesskit_node().is_disabled());
     field(&mut h, 2, "2");
     field(&mut h, 3, "9");
-    click(&mut h, "Then show the Export tab");
+    click(&mut h, "Then go to Export");
     click(&mut h, "Renumber 1 frame");
     assert_eq!(numbers(&h), [1, 2, 4, 9]);
-    assert!(h.state().tab == Tab::Export && d.join("r-09.tiff").exists());
+    assert!(h.state().task == Task::Export && d.join("r-09.tiff").exists());
     assert_eq!(std::fs::read_to_string(&done).unwrap(), "an earlier export");
     settle(&mut h);
     // Escape and Cancel change nothing.

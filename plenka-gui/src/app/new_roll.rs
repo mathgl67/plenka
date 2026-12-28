@@ -112,7 +112,7 @@ impl App {
         }
     }
 
-    /// Open the roll in `dir`: on its light table, or on the Scan screen
+    /// Open the roll in `dir`: on its sheet, or on the Scan screen
     /// when it has no scan yet.
     pub(super) fn open_folder(&mut self, ctx: &egui::Context, dir: &Path) {
         self.resume_renumbering(dir);

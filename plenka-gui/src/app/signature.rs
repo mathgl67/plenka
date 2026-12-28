@@ -10,7 +10,7 @@ use crate::look::{self, over};
 use super::by_hand::File;
 use super::export::Mark;
 use super::library::{self, free_name, Card, Frame, Gone, Typed};
-use super::{notice, slider, App, Tab};
+use super::{notice, slider, App, Task};
 use crate::i18n::{t, tr};
 use crate::widgets::{segmented, Segment};
 use eframe::egui;
@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 #[derive(Default)]
 pub(super) struct Signing {
     pub(super) window: library::Window<Signature>,
-    /// The recipe the frames are shown by in the Export tab, when several
+    /// The recipe the frames are shown by in the Export step, when several
     /// give something else ([`App::recipe_shown`]).
     pub(super) recipe: Option<String>,
     /// The files last read, for these places.
@@ -164,9 +164,9 @@ impl App {
     }
 
     /// The recipe whose signature and border the frames are shown in, the
-    /// Export tab open: the one chosen, else the first that gives the most.
+    /// at the Export step: the one chosen, else the first that gives the most.
     pub(super) fn recipe_shown(&self) -> Option<&Recipe> {
-        let res = self.resolved.as_ref().ok().filter(|_| self.tab == Tab::Export)?;
+        let res = self.resolved.as_ref().ok().filter(|_| self.task == Task::Export)?;
         let recipes = self.dressing_recipes();
         let gives = |r: &Recipe| {
             let all = || std::iter::once(&res.roll).chain(res.frames.values()).filter_map(|a| self.dressed(r, a).ok());
@@ -176,7 +176,7 @@ impl App {
         recipes.iter().find(|r| Some(&r.name) == self.signing.recipe.as_ref()).or(recipes.iter().find(|r| Some(gives(r)) == most)).copied()
     }
 
-    /// In the Export tab's grid: the recipe the frames are shown by, when
+    /// In the grid of Export: the recipe the frames are shown by, when
     /// several give something else.
     pub(super) fn shown_by(&mut self, ui: &mut egui::Ui) {
         let names: Vec<String> = self.dressing_recipes().iter().map(|r| r.name.clone()).collect();
@@ -192,7 +192,7 @@ impl App {
                     }
                 }
             });
-            combo.response.labelled_by(label.id).on_hover_text(tr!("The recipe whose files the frames are shown as, while this tab is open"));
+            combo.response.labelled_by(label.id).on_hover_text(tr!("The recipe whose files the frames are shown as, while exporting"));
         });
         ui.end_row();
     }
@@ -215,7 +215,7 @@ impl App {
         }
         egui::Image::new(&texture).paint_at(ui, img);
         if let Some(s) = signature {
-            // Why it cannot is said by the Export tab.
+            // Why it cannot is said by the Export step.
             let full = img.size() * (8192.0 / img.width());
             let _ = self.paint_placed(ui.painter(), Of::Tile(i), i, &s, (dress.as_ref().map(|d| (d, out)), img), full);
         }
@@ -223,7 +223,7 @@ impl App {
     }
 
     /// Frame `i`'s signature over its picture, drawn at `img` on the
-    /// screen (`full`: its size at full size), the Export tab open.
+    /// screen (`full`: its size at full size), at the Export step.
     pub(super) fn paint_signature(&mut self, painter: &egui::Painter, i: usize, (dress, img): Placed<'_>, full: egui::Vec2) {
         let drawn = self.dress_of(i).and_then(|(s, _)| match s {
             Some(s) => self.paint_placed(painter, Of::View, i, &s, (dress, img), full),
@@ -312,7 +312,7 @@ impl App {
         matches!((self.signing.layers.get(&Of::View), &self.signing.assets), (Some((_, Some(_))), Some((_, _, Ok(_)))))
     }
 
-    /// How many frames of the light table were drawn with a signature.
+    /// How many frames of the sheet were drawn with a signature.
     #[cfg(test)]
     pub(super) fn tiles_signed(&self) -> usize {
         self.signing.layers.iter().filter(|(of, (_, layer))| matches!(of, Of::Tile(_)) && layer.is_some()).count()
@@ -445,7 +445,7 @@ impl App {
             }
         }
         let names: Vec<String> = empty.iter().map(|f| format!("{{{f}}}")).collect();
-        (!names.is_empty()).then(|| tr!("Without a value on frame {}: {} (Information tab)", f.number, names.join(", ")))
+        (!names.is_empty()).then(|| tr!("Without a value on frame {}: {} (see Info)", f.number, names.join(", ")))
     }
 
     /// `s` alone, for its card: drawn, or as last drawn. Its text's fields
@@ -527,7 +527,7 @@ impl App {
                 let on = tr!("On frame {}", self.frames[i].number);
                 ui.weak(if s.tile { on } else { format!("{on}  ·  {}", if s.in_border { tr!("drag it to one of the six places") } else { tr!("drag it to one of the nine places") }) });
                 if nothing {
-                    notice::warning(ui, tr!("Nothing to write on this frame: the fields have no value (Information tab)").to_string());
+                    notice::warning(ui, tr!("Nothing to write on this frame: the fields have no value (see Info)").to_string());
                 }
             }
             Err(e) => {

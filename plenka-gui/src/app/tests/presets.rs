@@ -114,7 +114,7 @@ fn a_preset_on_the_frames_selected() {
     assert_eq!((toast(&h), h.state().saving.undo.len()), ("“Film” sets nothing here: film gamma".into(), steps));
     // One frame alone.
     h.state_mut().select(1);
-    h.state_mut().choose_target(Target::Frame);
+    go(&mut h, Step::Frame);
     h.run_steps(2);
     choose(&mut h, "Mine");
     assert_eq!((toast(&h), &frames(&h)[&2]), ("“Mine” on frame 2; not used here: film gamma".into(), &table("contrast = 0.3")));
@@ -155,7 +155,7 @@ fn settings_are_saved_as_a_preset() {
     a.settings.frames.insert(1, table("contrast = 0.4\nclarity = 0.2\nangle = 2.0"));
     a.changed(None);
     a.select(0);
-    a.choose_target(Target::Frame);
+    a.open_view();
     h.run_steps(2);
     choose(&mut h, "Save these settings…");
     assert!(h.get(button("Save")).accesskit_node().is_disabled());

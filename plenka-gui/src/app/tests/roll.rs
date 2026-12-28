@@ -78,9 +78,9 @@ fn the_roll_s_information() {
     std::fs::write(d.join("roll.toml"), "# kept\nfilm = \"Portra 400\"   # box speed\n").unwrap();
     let mut h = harness(d.clone(), false);
     settle(&mut h);
-    h.get_by_label("Information").click();
+    h.get_by_label("Info").click();
     h.run_steps(2);
-    assert_eq!(h.state().tab, Tab::Information);
+    assert_eq!(h.state().task, Task::Information);
     // The field's last of that name: the frame's under the roll's.
     let type_in = |h: &mut Harness<'_, App>, field: &str, text: &str| {
         h.get_all_by_label(field).last().unwrap().scroll_to_me();
@@ -124,7 +124,7 @@ fn earlier_rolls_are_suggested() {
     let ctx = h.ctx.clone();
     h.state_mut().open(&ctx, &b);
     settle(&mut h);
-    h.get_by_label("Information").click();
+    h.get_by_label("Info").click();
     h.run_steps(2);
     let said = |h: &Harness<'_, App>, key: &str| h.state().info.file.text(None, key);
     // The camera and the film at once, those left empty only.
@@ -425,7 +425,8 @@ fn the_history_menu() {
     let open = |h: &mut Harness<'_, App>| {
         for _ in 0..2 {
             if h.query_by_label("Keep").is_none() {
-                h.get_by_label("History").click();
+                open_roll_menu(h, &d);
+                h.get_by_label_contains("History").click();
                 h.run_steps(3);
             }
         }
@@ -511,6 +512,7 @@ fn the_top_bar_the_report_and_broken_files() {
     h.run_steps(2);
     h.get_by_label_contains("Report (").click();
     h.run_steps(2);
+    h.run_steps(4);
     assert!(h.state().report);
     h.get_by_label_contains("the settings start from the defaults");
     h.state_mut().report = false;
@@ -518,9 +520,7 @@ fn the_top_bar_the_report_and_broken_files() {
 
     // The roll's menu, named by its folder: a folder that is not one,
     // then the other roll.
-    let name = |p: &Path| p.file_name().unwrap().to_string_lossy().into_owned();
-    h.get(By::new().role(Role::Button).label(&name(&d))).click();
-    h.run_steps(2);
+    open_roll_menu(&mut h, &d);
     h.state_mut().path_input = d.join("none/deeper").display().to_string();
     h.run_steps(1);
     h.get(By::new().role(Role::Button).label("Open")).click();
@@ -537,8 +537,7 @@ fn the_top_bar_the_report_and_broken_files() {
     assert_eq!(h.state().scan.folder(), Some(other.as_path()));
     settle(&mut h);
     // Back through the rolls opened before, in the same menu.
-    h.get(By::new().role(Role::Button).label(&name(&other))).click();
-    h.run_steps(2);
+    open_roll_menu(&mut h, &other);
     h.get_by_label("Recent");
     // Listed as the folder's real path (macOS: /private/var/…).
     let real = plain(d.canonicalize().unwrap());
@@ -556,7 +555,7 @@ fn the_top_bar_the_report_and_broken_files() {
     h.run_steps(6);
     assert!(h.state().help);
     // Below the top bar, out of the way of its menus.
-    assert!(h.get_by_label("Keyboard and mouse").rect().min.y > h.get_by_label("?").rect().max.y);
+    assert!(h.get_by_label("Keyboard and mouse").rect().min.y > h.get_by_label("Undo").rect().max.y);
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     assert!(!h.state().help);
@@ -578,8 +577,9 @@ fn the_top_bar_the_report_and_broken_files() {
         h.run_steps(3);
         assert_eq!(h.state().size, size);
     }
-    (h.state_mut().size, h.state_mut().tab) = (125, Tab::Export);
+    (h.state_mut().size, h.state_mut().task) = (125, Task::Export);
     h.state_mut().thumb = 300.0;
+    h.run_steps(3);
     // The Performance window, from the menu: the frames measured are
     // timed, by stage; Ctrl+Shift+P closes it (not Ctrl+P's preview).
     h.get_by_label("?").click();
@@ -652,7 +652,7 @@ fn the_top_bar_the_report_and_broken_files() {
     let kept: Remembered = eframe::get_value(&storage, eframe::APP_KEY).unwrap();
     assert_eq!(kept.recent.first().map(PathBuf::as_path), Some(real.as_path()));
     assert_eq!(kept.theme, egui::ThemePreference::Light);
-    assert_eq!((kept.size, kept.thumb, kept.tab), (Some(125), Some(300.0), Tab::Export));
+    assert_eq!((kept.size, kept.thumb), (Some(125), Some(300.0)));
     assert_eq!((kept.stops, kept.stop_step), (true, Some(2)));
 }
 
@@ -687,7 +687,7 @@ fn a_blurred_frame_is_soft() {
     assert!(shares.iter().enumerate().all(|(i, s)| i == 1 || *s >= SOFT), "{shares:?}");
     // Said in the frame's settings.
     h.state_mut().select(1);
-    h.state_mut().choose_target(Target::Frame);
+    go(&mut h, Step::Frame);
     h.run_steps(2);
     assert!(h.query_all(By::new().label_contains("maybe soft: ")).count() == 1);
 }

@@ -19,7 +19,7 @@ pub(super) fn shoot(h: &mut Harness<'_, App>, out: &Path, name: &str) {
         img.save(out.join(folder).join(format!("{name}.png"))).unwrap();
         // Nothing in it is wider than the panel at its narrowest.
         if name.starts_with("narrow") {
-            let left = h.get_by_label(tr!("Histogram")).rect().left();
+            let left = h.get_all(By::new().role(Role::Label).label(h.state().step().title())).next().expect("the title").rect().left();
             assert!(left > 640.0, "{folder}/{name}: the panel starts at {left}");
         }
     }
@@ -167,19 +167,18 @@ fn shots() {
     shot(&mut h, "measuring");
     settle(&mut h);
     shot(&mut h, "light-table");
-    // Several frames selected: the light table, their settings, the export.
+    // Several frames selected: the sheet, their settings, the export.
     h.state_mut().select(1);
     h.state_mut().extend_to(3);
     shot(&mut h, "selection");
-    h.state_mut().tab = Tab::Export;
-    h.state_mut().export_part = true;
+    h.state_mut().task = Task::Export;
     shot(&mut h, "selection-export");
-    (h.state_mut().tab, h.state_mut().export_part) = (Tab::Settings, false);
+    h.state_mut().task = Task::Settings;
     h.state_mut().select(1);
     let as_opened = h.state().settings.roll.clone();
     h.state_mut().selected = Some(1);
     h.run_steps(2);
-    h.get_by_label("Frame 2").click();
+    go(&mut h, Step::Frame);
     h.run_steps(2);
     unfold(&mut h, &["Geometry", "Cleaning"]);
     h.state_mut().step_setting(Some(1), "exposure", 3.0);
@@ -219,20 +218,20 @@ fn shots() {
     h.run_steps(3);
     h.state_mut().set(None, "contrast", Some(toml::Value::Float(0.6)));
     h.state_mut().changed(None);
-    h.get_by_label("Compare").click();
+    h.get_by_label("Before/after").click();
     settle(&mut h);
     shot(&mut h, "compare");
     h.state_mut().set(None, "contrast", as_opened.get("contrast").cloned());
     h.state_mut().changed(None);
     settle(&mut h);
-    h.get_by_label("Variants").click();
+    h.get(By::new().role(Role::Button).label("Variants")).click();
     ring_rendered(&mut h);
     shot(&mut h, "ring");
     h.state_mut().view.ring.mode = ring::Mode::Tone;
     ring_rendered(&mut h);
     shot(&mut h, "ring-tone");
     h.state_mut().view.ring.mode = ring::Mode::Color;
-    h.get_by_label("Variants").click();
+    h.get(By::new().role(Role::Button).label("Variants")).click();
     h.run_steps(2);
     // Masks: a gradient that darkens the top, a circle not set yet.
     h.key_press(egui::Key::M);
@@ -312,7 +311,7 @@ fn shots() {
     h.get(By::new().role(Role::Button).label("Crop")).click();
     settle(&mut h);
     // A curve on the roll, and the pipette taken up for its black point.
-    h.get_by_label("Whole roll").click();
+    go(&mut h, Step::Sheet);
     h.state_mut().set(None, "curve", Some(toml::Value::String("0.25:0.18,0.75:0.84".into())));
     h.state_mut().changed(None);
     h.get_by_label("Graph").click();
@@ -330,13 +329,18 @@ fn shots() {
     h.state_mut().set(None, "curve", None);
     h.state_mut().changed(None);
     settle(&mut h);
+    go(&mut h, Step::Frame);
     h.get_by_label("Negative").click();
     h.run_steps(2);
     shot(&mut h, "negative");
     h.get_by_label("Positive").click();
-    h.get_by_label("Information").click();
+    h.get_by_label("Info").click();
     h.run_steps(2);
     settle(&mut h);
+    // Those of a frame, then the roll's.
+    shot(&mut h, "information-frame");
+    h.state_mut().select_none();
+    h.run_steps(3);
     shot(&mut h, "information");
     let earlier = RollFile::parse("camera = \"Pentax 645\"\nlenses = [\"SMC 75 mm f/2.8\", \"SMC 45 mm f/2.8\", \"SMC 150 mm f/3.5\"]", "t").unwrap();
     h.state_mut().known.learn(Path::new("/earlier"), &earlier);
@@ -355,15 +359,15 @@ fn shots() {
     h.key_press(egui::Key::F1);
     h.run_steps(2);
     // The Export tab, a contact sheet asked.
-    h.get_by_label("Export").click();
+    go(&mut h, Step::Export);
     h.state_mut().set(None, "contact-sheet", Some(toml::Value::Boolean(true)));
     h.state_mut().resolve();
     h.run_steps(3);
     shot(&mut h, "export");
     h.state_mut().set(None, "contact-sheet", None);
     h.state_mut().resolve();
-    // The light theme, on the light table.
-    h.get_by_label("Settings").click();
+    // The light theme, on the sheet.
+    go(&mut h, Step::Sheet);
     h.state_mut().view.open = false;
     let ctx = h.ctx.clone();
     h.state_mut().set_theme(&ctx, egui::ThemePreference::Light);
@@ -398,14 +402,15 @@ fn shots() {
     h.run_steps(6);
     shot(&mut h, "borders");
     h.state_mut().bordering.open = false;
-    h.state_mut().tab = Tab::Export;
+    h.state_mut().task = Task::Export;
     h.run_steps(3);
     shot(&mut h, "export-border");
     let was_open = h.state().view.open;
+    h.state_mut().select(1);
     h.state_mut().open_view();
     settle(&mut h);
     shot(&mut h, "border-frame");
-    h.state_mut().tab = Tab::Settings;
+    h.state_mut().task = Task::Settings;
     h.state_mut().library.recipes.list[0] = recipe;
     h.state_mut().set(None, "border", own);
     h.state_mut().resolve();
@@ -449,12 +454,13 @@ fn shots() {
     h.state_mut().library.signatures.list[0] = sample;
     h.state_mut().signing.window.open = false;
     h.state_mut().library.recipes.list[0].signature = Some("small".into());
-    h.state_mut().tab = Tab::Export;
+    h.state_mut().task = Task::Export;
     let was_open = h.state().view.open;
+    h.state_mut().select(1);
     h.state_mut().open_view();
     settle(&mut h);
     shot(&mut h, "signature-frame");
-    h.state_mut().tab = Tab::Settings;
+    h.state_mut().task = Task::Settings;
     h.state_mut().library.recipes.list[0].signature = None;
     if !was_open {
         h.state_mut().close_view();
@@ -503,7 +509,7 @@ fn shots() {
     use plenka_drivers::transport::mock::{scan_image_script, v850_identity, MockTransport};
     let tmp = plenka_roll::testutil::tmp_dir("gui-shots-scan");
     let preview = std::env::var_os("PLENKA_GUI_PREVIEW").map(PathBuf::from);
-    h.get_by_label("Scan").click();
+    go(&mut h, Step::Scan);
     h.run_steps(2);
     // Not into the roll shown, which may be the user's; the top bar shows
     // the folder the pictures scan into (beside the guide's roll).
@@ -572,12 +578,13 @@ fn shots() {
     shot(&mut h, "narrow-tall");
     h.set_size(egui::vec2(960.0, 600.0));
     settle(&mut h);
-    for (tab, name) in [(Tab::Information, "narrow-information"), (Tab::Export, "narrow-export")] {
-        h.state_mut().tab = tab;
+    for (tab, name) in [(Task::Information, "narrow-information"), (Task::Export, "narrow-export")] {
+        h.state_mut().task = tab;
         h.run_steps(4);
         shot(&mut h, name);
     }
-    h.state_mut().tab = Tab::Settings;
+    h.state_mut().task = Task::Settings;
+    h.state_mut().select(1);
     h.state_mut().open_view();
     for (tool, name) in [(Tool::Crop, "narrow-crop"), (Tool::Masks, "narrow-masks"), (Tool::Retouch, "narrow-retouch")] {
         h.state_mut().view.tool = tool;
@@ -585,7 +592,7 @@ fn shots() {
         shot(&mut h, name);
     }
     h.state_mut().close_view();
-    h.state_mut().panel.target = Target::Roll;
+    h.state_mut().select_none();
     h.run_steps(4);
     shot(&mut h, "narrow-roll");
     let narrow = h.get_by_label("Histogram").rect().left() - 8.0;
@@ -593,7 +600,8 @@ fn shots() {
     h.state_mut().help = true;
     shot(&mut h, "small-help");
     h.state_mut().help = false;
-    h.state_mut().view.open = true;
+    h.state_mut().select(1);
+    h.state_mut().open_view();
     settle(&mut h);
     h.state_mut().view.tool = Tool::Crop;
     settle(&mut h);
@@ -714,9 +722,41 @@ fn clipping_shot() {
         h.key_press(egui::Key::Z);
         settle(&mut h);
     }
-    // Rejected, as the light table shows it.
+    // Rejected, as the sheet shows it.
     h.state_mut().close_view();
     h.state_mut().reject_frames(&[0]);
     h.run_steps(6);
     h.render().expect("rendered").save(out.join("en").join("rejected.png")).unwrap();
+}
+
+/// Each step in the smallest window and in a wide one.
+#[test]
+#[ignore]
+fn pictures_of_the_steps() {
+    let dir = synthetic_roll("step-shots", 5);
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/plenka-gui-shots");
+    for lang in ["en", "fr"] {
+        std::fs::create_dir_all(out.join(lang)).unwrap();
+    }
+    let mut h = harness(dir.to_path_buf(), true);
+    settle(&mut h);
+    h.state_mut().set(Some(2), "contrast", Some(toml::Value::Float(0.2)));
+    h.state_mut().info.file.set(Some(2), "note", "The old bridge, from the bank");
+    h.state_mut().changed(None);
+    let steps = [("scan", Step::Scan), ("sheet", Step::Sheet), ("frame", Step::Frame), ("crop", Step::Tool(Tool::Crop)), ("info", Step::Information), ("export", Step::Export)];
+    for (size, wide) in [(egui::vec2(960.0, 600.0), "small"), (egui::vec2(1400.0, 900.0), "wide")] {
+        h.set_size(size);
+        for (name, step) in steps {
+            h.state_mut().select(1);
+            go(&mut h, step);
+            settle(&mut h);
+            shoot(&mut h, &out, &format!("step-{name}-{wide}"));
+            if matches!(step, Step::Sheet | Step::Information | Step::Export) {
+                h.state_mut().select(1);
+                h.state_mut().extend_to(2);
+                h.run_steps(3);
+                shoot(&mut h, &out, &format!("step-{name}-frames-{wide}"));
+            }
+        }
+    }
 }

@@ -68,7 +68,7 @@ impl App {
         // A change not saved yet is the step undone.
         self.save();
         let Some(step) = self.saving.undo.pop() else { return self.say(tr!("nothing to undo").into()) };
-        match self.step(ctx, &step) {
+        match self.replay(ctx, &step) {
             Some((what, back)) => {
                 self.saving.redo.push(back);
                 self.say(tr!("undone: {}", what));
@@ -79,7 +79,7 @@ impl App {
 
     /// Take `step`: what changed, in words, and the step that takes it back;
     /// none if it cannot be taken (said).
-    fn step(&mut self, ctx: &egui::Context, step: &Step) -> Option<(String, Step)> {
+    fn replay(&mut self, ctx: &egui::Context, step: &Step) -> Option<(String, Step)> {
         match step {
             Step::Texts(texts) => {
                 let now = self.texts_saved();
@@ -97,7 +97,7 @@ impl App {
         // A change not saved yet starts a new history: nothing to redo.
         self.save();
         let Some(step) = self.saving.redo.pop() else { return self.say(tr!("nothing to redo").into()) };
-        match self.step(ctx, &step) {
+        match self.replay(ctx, &step) {
             Some((what, back)) => {
                 self.saving.undo.push(back);
                 self.say(tr!("redone: {}", what));
@@ -233,7 +233,7 @@ impl App {
         ui.add_enabled_ui(self.dir.is_some(), |ui| {
             // Open through clicks inside: the snapshot's name is typed in it.
             let config = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-            egui::containers::menu::MenuButton::new(tr!("History")).config(config).ui(ui, |ui| {
+            egui::containers::menu::SubMenuButton::new(tr!("History")).config(config).ui(ui, |ui| {
                 ui.horizontal(|ui| {
                     let label = ui.label(tr!("Snapshot"));
                     ui.add(egui::TextEdit::singleline(&mut self.saving.snapshot_name).desired_width(160.0).hint_text(tr!("name"))).labelled_by(label.id);

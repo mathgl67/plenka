@@ -1,19 +1,17 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! The frames selected on the light table and the filmstrip: the active one
+//! The frames selected on the sheet and the filmstrip: the active one
 //! (`App::selected`: shown large, its values in the panel) and those
 //! selected with it (`App::also`). What acts on a frame (turned, reset,
 //! deleted, its own settings changed, exported) acts on all of them; the
 //! crop and its angle stay the active frame's.
 
-use crate::look;
-use crate::widgets::{segmented, Segment};
 use crate::icons::{self, Icon};
-use super::views::THUMBS;
+use super::views::{show_menu, THUMBS};
 use super::{App, Target};
 use crate::i18n::tr;
-use crate::keymap::{hint, Act};
+use crate::keymap::{hint, keys_of, Act};
 use crate::work::Which;
 use eframe::egui;
 use plenka_roll::settings_file::{PERSPECTIVE_LINES, REJECT};
@@ -23,14 +21,10 @@ use std::collections::BTreeSet;
 /// where its picture is, its masks, its retouching.
 pub(super) const ALONE: &[&str] = &["picture", "angle", "perspective", "stretch", PERSPECTIVE_LINES, "zone", "retouch"];
 
-/// The light table's bar has the frames' size from this width on, points: a
-/// second row otherwise.
-const SIZE_FROM: f32 = 800.0;
-
 /// The height of a row of the bar, and of the frame view's: a segmented
 /// choice's.
 pub(super) fn bar_height(ui: &egui::Ui) -> f32 {
-    ui.text_style_height(&egui::TextStyle::Button) + 2.0 * ui.spacing().button_padding.y + 4.0
+    ui.text_style_height(&egui::TextStyle::Button) + 2.0 * ui.spacing().button_padding.y + 5.0
 }
 
 /// What a click on a frame does to the selection.
@@ -96,7 +90,7 @@ pub(super) fn numbers(of: &[u32]) -> String {
     runs.iter().map(text).collect::<Vec<_>>().join(", ")
 }
 
-/// Which frames the light table and the filmstrip show, the keys go through.
+/// Which frames the sheet and the filmstrip show, the keys go through.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) enum Showing {
     #[default]
@@ -187,7 +181,7 @@ impl App {
         self.select_these(BTreeSet::new());
     }
 
-    /// Exactly these frames selected; none only on the light table (the
+    /// Exactly these frames selected; none only on the sheet (the
     /// frame view shows one).
     fn select_these(&mut self, these: BTreeSet<usize>) {
         self.reach = None;
@@ -275,7 +269,7 @@ impl App {
         self.follow_showing();
     }
 
-    /// The frames `marked` so on the light table; none: told, the selection
+    /// The frames `marked` so on the sheet; none: told, the selection
     /// left.
     pub(super) fn select_marked(&mut self, marked: Marked) {
         let median = self.focus_median();
@@ -323,44 +317,13 @@ impl App {
         Which::Frames(all.into_iter().collect())
     }
 
-    /// Over the light table: how many frames are selected, what selects
-    /// them, and, once some are, what is done to them.
+    /// The sheet's part of the bar: how many frames are selected, what selects
+    /// them, what is done to them (greyed while none is, so that nothing moves
+    /// between the two clicks of a double-click), and how the sheet is shown.
     pub(super) fn selection_bar(&mut self, ui: &mut egui::Ui) {
-        let all = self.selection();
-        // The size at the right end, the rest wrapped in what it leaves.
-        let row = egui::vec2(ui.available_width(), bar_height(ui));
-        ui.allocate_ui_with_layout(row, egui::Layout::right_to_left(egui::Align::Min), |ui| {
-            self.size_slider(ui);
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true), |ui| self.selection_actions(ui, &all));
-        });
-        ui.add_space(look::TIGHT);
-    }
-
-    /// The frames' size, where there is room for it: the keys and the wheel
-    /// do it too.
-    fn size_slider(&mut self, ui: &mut egui::Ui) {
-        if ui.available_width() < SIZE_FROM {
-            return;
-        }
-        // As the buttons, in the middle of the first row.
-        let row = egui::vec2(0.0, bar_height(ui));
-        ui.allocate_ui_with_layout(row, egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let size = ui.add(egui::Slider::new(&mut self.thumb, THUMBS.0..=THUMBS.1).show_value(false)).on_hover_text(tr!("The frames' size on the light table (+ -, Ctrl+wheel)"));
-            let label = ui.label(tr!("Size"));
-            size.labelled_by(label.id);
-        });
-    }
-
-    /// What selects frames, and what is done to `all`, those selected: greyed
-    /// while none is, so that nothing moves, nor the frames under the bar,
-    /// between the two clicks of a double-click.
-    fn selection_actions(&mut self, ui: &mut egui::Ui, all: &[usize]) {
+        let all = &self.selection()[..];
         let some = !all.is_empty();
         let icon = |ui: &mut egui::Ui, on: bool, icon: Icon, name: &str, hover: &str| ui.add_enabled(on, |ui: &mut egui::Ui| icons::button(ui, icon, name, hover));
-        self.place_switch(ui);
-        ui.separator();
-        // As high without the choice of the frames shown as with it.
-        ui.set_min_height(bar_height(ui));
         let n = self.frames.len();
         let count = match (some, n) {
             (true, n) => tr!("{} of {} selected", all.len(), n),
@@ -374,10 +337,11 @@ impl App {
             ui.set_min_width(widest);
             ui.label(count);
         });
-        if ui.add_enabled(all.len() < self.frames_shown().len(), egui::Button::new(tr!("Select all"))).on_hover_text(hint(tr!("Every frame; Ctrl+click adds a frame, Shift+click all those up to it"), Act::SelectAll)).clicked() {
-            self.select_all();
-        }
-        ui.menu_button(tr!("Select by…"), |ui| {
+        ui.menu_button(tr!("Select"), |ui| {
+            let more = all.len() < self.frames_shown().len();
+            if ui.add_enabled(more, egui::Button::new(tr!("Select all")).shortcut_text(keys_of(Act::SelectAll))).on_hover_text(tr!("Every frame; Ctrl+click adds a frame, Shift+click all those up to it")).clicked() {
+                self.select_all();
+            }
             if ui.button(tr!("Invert the selection")).clicked() {
                 self.invert_selection();
             }
@@ -388,12 +352,26 @@ impl App {
                 }
             }
         });
-        // Nothing to choose while none is rejected.
-        if self.showing != Showing::All || (0..self.frames.len()).any(|i| self.rejected(i)) {
-            let which = [Segment::new(Showing::All, tr!("All")).hover(tr!("Every frame, the rejected ones dimmed")), Segment::new(Showing::Kept, tr!("Kept")).hover(tr!("The rejected frames hidden: one rejected gives way to the next")), Segment::new(Showing::Rejected, tr!("Rejected")).hover(tr!("The rejected frames alone, to take some back"))];
-            segmented(ui, &mut self.showing, &which, false);
-        }
-        let busy = self.files_busy();
+        show_menu(ui, |ui| {
+            // Nothing to choose while none is rejected.
+            let rejected = self.showing != Showing::All || (0..self.frames.len()).any(|i| self.rejected(i));
+            ui.add_enabled_ui(rejected, |ui| {
+                for (which, text, hover) in [
+                    (Showing::All, tr!("All the frames"), tr!("Every frame, the rejected ones dimmed")),
+                    (Showing::Kept, tr!("Those kept"), tr!("The rejected frames hidden: one rejected gives way to the next")),
+                    (Showing::Rejected, tr!("Those rejected"), tr!("The rejected frames alone, to take some back")),
+                ] {
+                    ui.radio_value(&mut self.showing, which, text).on_hover_text(hover);
+                }
+            });
+            ui.separator();
+            ui.horizontal(|ui| {
+                let label = ui.label(tr!("Size"));
+                let size = ui.add(egui::Slider::new(&mut self.thumb, THUMBS.0..=THUMBS.1).show_value(false));
+                size.on_hover_text(tr!("The frames' size on the sheet (+ -, Ctrl+wheel)")).labelled_by(label.id);
+            });
+            self.backdrop_row(ui);
+        });
         ui.separator();
         if icon(ui, some, Icon::TurnLeft, tr!("Turn left"), &hint(tr!("Turn left"), Act::TurnLeft)).clicked() {
             self.turn_frames(all, -1);
@@ -408,19 +386,12 @@ impl App {
         if icon(ui, own, Icon::Reset, tr!("Reset settings"), &hint(tr!("The selected frames back to the roll's settings, their pictures, masks and retouching kept"), Act::ResetFrames)).clicked() {
             self.reset_frames(all);
         }
-        ui.separator();
-        // The frames are seen in theirs, then.
-        if self.tab == super::Tab::Export {
-            let i = self.selected.or(all.first().copied()).unwrap_or(0);
-            if let Some((mark, v)) = self.mark_menus(ui, i, some) {
-                self.give_frames(mark, all, v.as_deref());
-            }
-        }
         let back = some && self.not_rejected(all.iter().copied()).is_empty();
         let (name, about) = if back { (tr!("No longer rejected"), tr!("The selected frames exported again")) } else { (tr!("Reject"), tr!("The selected frames left out of the export; their scans stay")) };
         if icon(ui, some, Icon::Reject, name, &hint(about, Act::Reject)).clicked() {
             self.reject_frames(all);
         }
+        let busy = self.files_busy();
         let delete = if busy { tr!("Not while frames are measured, exported, scanned or protected").to_string() } else { hint(tr!("The selected frames' scans to the trash, after asking"), Act::DeleteFrames) };
         if icon(ui, some && !busy, Icon::Trash, tr!("Delete…"), &delete).clicked() {
             self.delete = all.to_vec();

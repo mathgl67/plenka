@@ -90,7 +90,7 @@ impl App {
                     self.dressed_preview(ui, b, s.as_ref(), None);
                 }
                 None => {
-                    ui.weak(tr!("Add a border, to choose it in the Export tab"));
+                    ui.weak(tr!("Add a border, to choose it in Export"));
                 }
             });
             library::column(ui, "border", fields, |ui| {

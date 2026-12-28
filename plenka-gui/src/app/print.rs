@@ -15,7 +15,7 @@
 
 use super::settings_panel::EXPOSURE;
 use super::views::{tag, Tool};
-use super::{round, App, Tab};
+use super::{round, App, Task};
 use crate::i18n::tr;
 use crate::keymap::{hint, Act};
 use crate::look;
@@ -321,7 +321,7 @@ impl App {
             self.leave_tools();
             self.show_positive();
             self.view.tool = Tool::Print;
-            (self.tab, self.hide_panel) = (Tab::Settings, false);
+            (self.task, self.hide_panel) = (Task::Settings, false);
             self.follow_target();
         }
     }
@@ -347,13 +347,6 @@ impl App {
         let exposure = self.number(Some(i), "exposure")?.0;
         let now = Exposed { stops: print.stops(Settings { exposure, contrast: fa.contrast }), contrast: fa.contrast };
         Some(Easel { print, base, now, bw })
-    }
-
-    /// The whole roll under the enlarger, around its own settings.
-    pub(super) fn roll_print(&self) -> Option<Print> {
-        let roll = &self.resolved.as_ref().ok()?.roll;
-        let base = Settings { exposure: self.number(None, "exposure")?.0, contrast: roll.contrast };
-        Print::new(&self.work.analysis.as_ref()?.analysis, &bw_params(roll).tone, roll.local, base)
     }
 
     /// Frame `i` printed as `to`: a step for undo. Back at the roll's
@@ -432,11 +425,6 @@ impl App {
     pub(super) fn print_panel(&mut self, ui: &mut egui::Ui) {
         let Some(i) = self.selected else { return };
         let n = self.frames[i].number;
-        if widgets::tool_band(ui, &tr!("Print of frame {} alone", n)) {
-            self.open_print(false);
-            self.save();
-            return;
-        }
         ui.add_space(look::TIGHT);
         let Some(easel) = self.easel(i) else {
             ui.weak(tr!("Once the frame is measured."));

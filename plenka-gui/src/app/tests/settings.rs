@@ -25,7 +25,7 @@ fn a_frame_gets_its_own_exposure() {
     // Frame 2 selected: its exposure kept as it is.
     h.state_mut().selected = Some(1);
     h.run_steps(2);
-    h.get_by_label("Frame 2").click();
+    go(&mut h, Step::Frame);
     h.run_steps(2);
     keep(&mut h, "Exposure");
     let roll = h.state().work.analysis.as_ref().unwrap().analysis.exposure;
@@ -50,7 +50,7 @@ fn moving_a_value_makes_it_the_frame_s() {
     h.run_steps(2);
     let exposure = || By::new().role(Role::Slider).label("Exposure");
     // The frame's: one exposure shown.
-    h.get_by_label("Frame 2").click();
+    go(&mut h, Step::Frame);
     h.run_steps(2);
     assert_eq!(h.get_all(exposure()).count(), 1);
     h.get(exposure()).set_value_accesskit(1.5);
@@ -61,7 +61,7 @@ fn moving_a_value_makes_it_the_frame_s() {
     h.run_steps(2);
     assert!(!h.state().settings.frames.contains_key(&2));
     // The roll's automatic exposure: moved, set by hand.
-    h.get_by_label("Whole roll").click();
+    go(&mut h, Step::Sheet);
     h.run_steps(2);
     h.get(exposure()).set_value_accesskit(2.0);
     h.run_steps(2);
@@ -91,15 +91,14 @@ fn points_by_hand_picked_and_a_curve_drawn() {
     assert!(h.state().view.open && h.state().view.picking() == Some(crate::app::views::Pick { aim: crate::app::views::Aim::Black, frame: None }));
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
-    assert!(h.state().view.open && h.state().view.picking().is_none());
-    // Picked for the roll: the roll still edited, this once.
-    assert_eq!(h.state().panel.target, Target::Roll);
-    h.key_press(egui::Key::Escape);
-    h.run_steps(2);
+    // Picked for the roll: back to the sheet, the roll still edited.
+    assert!(!h.state().view.open && h.state().view.picking().is_none());
+    assert_eq!((h.state().step(), h.state().panel.target), (Step::Sheet, Target::Roll));
+    h.state_mut().select(0);
     h.key_press(egui::Key::Enter);
     h.run_steps(2);
     assert_eq!((h.state().view.open, h.state().panel.target), (true, Target::Frame));
-    h.state_mut().choose_target(Target::Roll);
+    go(&mut h, Step::Sheet);
     settle(&mut h);
     // Picked on frame 2, for it: the densities where it was clicked, the
     // scene brighter (thinner) to the left.
@@ -177,7 +176,7 @@ fn curve_presets_and_the_points_slider() {
     h.state_mut().set(None, "curve", None);
     h.state_mut().changed(None);
     h.state_mut().selected = Some(1);
-    h.state_mut().choose_target(Target::Frame);
+    go(&mut h, Step::Frame);
     settle(&mut h);
     h.get(preset()).click();
     h.run_steps(2);
@@ -192,7 +191,7 @@ fn curve_presets_and_the_points_slider() {
     assert!(plenka_roll::curves::CurvePresets::load(&file).unwrap().list.is_empty());
     // The roll's white point by its slider: set by hand, the channels
     // moved alike.
-    h.state_mut().choose_target(Target::Roll);
+    go(&mut h, Step::Sheet);
     h.run_steps(2);
     let ends = h.state().work.analysis.as_ref().unwrap().analysis.ends.clone();
     h.get(By::new().role(Role::Slider).label("White point")).set_value_accesskit(2.0);
@@ -311,7 +310,7 @@ fn every_kind_of_control_and_the_export_choices() {
         h.run_steps(2);
     };
     // The recipes: the default one ticked.
-    h.get_by_label("Export").click();
+    go(&mut h, Step::Export);
     h.run_steps(2);
     let recipe = |name: &'static str| By::new().role(Role::CheckBox).label(name).include_labels();
     h.get(recipe("jpeg")).click();
@@ -321,7 +320,7 @@ fn every_kind_of_control_and_the_export_choices() {
     h.run_steps(2);
     assert_eq!(roll(&h, "export"), Some("[\"jpeg\"]".into()));
     assert_eq!(h.state().resolved.as_ref().unwrap().roll.export, ["jpeg"]);
-    h.get_by_label("Make a contact sheet").click();
+    h.get_by_label("Contact sheet (PDF)").click();
     h.run_steps(2);
     h.get(By::new().role(Role::CheckBox).label("Per strip").include_labels()).click();
     h.run_steps(2);
@@ -345,13 +344,13 @@ fn every_kind_of_control_and_the_export_choices() {
     h.state_mut().resolve();
     h.run_steps(2);
     assert!(!h.state().busy(), "no preview drawn again");
-    h.get_by_label("Settings").click();
+    go(&mut h, Step::Sheet);
     h.run_steps(2);
 
     // The frame's own: its balance, moved from the roll's, and the rows under More.
     h.state_mut().selected = Some(1);
     h.run_steps(2);
-    h.get_by_label("Frame 2").click();
+    go(&mut h, Step::Frame);
     h.run_steps(2);
     // The groups stay open, as the roll's were.
     h.get(By::new().role(Role::Slider).label("Balance G")).set_value_accesskit(-0.25);
@@ -360,7 +359,7 @@ fn every_kind_of_control_and_the_export_choices() {
     assert!(h.query_all_by_label("Sharpen µm").next().is_some());
 
     // A slide: its own controls.
-    h.get_by_label("Whole roll").click();
+    go(&mut h, Step::Sheet);
     h.run_steps(2);
     pick(&mut h, "Film", "slide");
     assert_eq!(roll(&h, "film"), Some("\"slide\"".into()));
@@ -406,7 +405,7 @@ fn exposure_by_hand_and_settings_reset() {
     h.state_mut().frames[0].dirt = Some(plenka_roll::convert::Dirt::Infrared(0.01));
     h.state_mut().selected = Some(0);
     h.run_steps(2);
-    h.get_by_label("Frame 1").click();
+    go(&mut h, Step::Frame);
     h.run_steps(2);
     assert!(h.query_by_label_contains("dusty: ").is_none());
     h.get_by_label_contains("dust: ");
@@ -507,7 +506,7 @@ fn a_slider_double_clicked_is_reset() {
     // A frame's own.
     h.state_mut().select(1);
     h.run_steps(2);
-    h.get_by_label("Frame 2").click();
+    go(&mut h, Step::Frame);
     for (key, label) in [("exposure", "Exposure"), ("contrast", "Contrast")] {
         h.state_mut().set(Some(2), key, Some(toml::Value::Float(0.5)));
         h.state_mut().changed(Some(1));
@@ -530,7 +529,7 @@ fn the_graph_of_a_frame() {
     assert!(h.query_by_label_contains("each frame analysed alone").is_some());
     h.state_mut().select(1);
     h.run_steps(2);
-    h.get_by_label("Frame 2").click();
+    go(&mut h, Step::Frame);
     h.run_steps(2);
     h.state_mut().set(Some(2), "curve", Some(toml::Value::String("0.2:0.1,0.8:0.9".into())));
     h.state_mut().changed(Some(1));
@@ -687,7 +686,7 @@ fn only_the_settings_changed() {
     let slider = |h: &Harness<'_, App>, name: &str| h.query_all(By::new().role(Role::Slider).label(name)).map(|n| n.rect()).next();
     let of_roll = slider(&h, "Contrast").unwrap();
     assert!(slider(&h, "White clip %").is_none(), "under More");
-    h.get_by_label("Frame 2").click();
+    go(&mut h, Step::Frame);
     h.run_steps(3);
     assert_eq!(slider(&h, "Contrast"), Some(of_roll));
     assert!(slider(&h, "Grain").is_none(), "folded");
@@ -698,7 +697,7 @@ fn only_the_settings_changed() {
     h.get_by_label("reset Grain").click();
     h.run_steps(3);
     h.get_by_label_contains("Nothing of its own");
-    h.get_by_label("Whole roll").click();
+    go(&mut h, Step::Sheet);
     h.run_steps(3);
     assert!(slider(&h, "White clip %").is_some() && slider(&h, "Contrast").is_none());
     // The keys move to one not shown.
@@ -748,13 +747,13 @@ fn the_foot_of_the_panel_explains() {
 }
 
 /// The side panel dragged narrower and wider, within its bounds, and as
-/// narrow in each tab.
+/// narrow at each step.
 #[test]
 fn the_panel_is_as_wide_as_one_wants() {
     let d = synthetic_roll("panel", 2);
     let mut h = harness(d.clone(), false);
     settle(&mut h);
-    let left = |h: &Harness<'_, App>| h.get_by_label("Histogram").rect().left() - 8.0;
+    let left = |h: &Harness<'_, App>| h.get_by_label("The whole roll").rect().left() - 8.0;
     let drag = |h: &mut Harness<'_, App>, to: f32| {
         let (from, to) = (egui::pos2(left(h), 600.0), egui::pos2(to, 600.0));
         h.hover_at(from);
@@ -767,8 +766,8 @@ fn the_panel_is_as_wide_as_one_wants() {
         h.run_steps(4);
     };
     drag(&mut h, 1300.0);
-    for tab in [Tab::Settings, Tab::Information, Tab::Export] {
-        h.state_mut().tab = tab;
+    for tab in [Task::Settings, Task::Information, Task::Export] {
+        h.state_mut().task = tab;
         h.run_steps(4);
         assert!((1095.0..=1105.0).contains(&left(&h)), "{tab:?}: {}", left(&h));
     }
@@ -782,7 +781,8 @@ fn the_panel_is_as_wide_as_one_wants() {
 fn the_sliders_stay_where_they_are() {
     for lang in [crate::i18n::Lang::En, crate::i18n::Lang::Fr] {
         for width in [960.0, 1400.0] {
-            let mut h = harness_sized(synthetic_roll("header", 3).clone(), false, egui::vec2(width, 800.0));
+            let d = synthetic_roll("header", 3);
+            let mut h = harness_sized(d.clone(), false, egui::vec2(width, 800.0));
             settle(&mut h);
             crate::i18n::set(lang);
             h.run_steps(3);
@@ -790,7 +790,7 @@ fn the_sliders_stay_where_they_are() {
             let at = |h: &Harness<'_, App>| h.get_by_role_and_label(Role::Slider, name).rect().top();
             let roll = at(&h);
             h.state_mut().select(1);
-            h.state_mut().choose_target(Target::Frame);
+            go(&mut h, Step::Frame);
             h.run_steps(3);
             assert_eq!(at(&h), roll, "{lang:?}, {width}: a frame");
             h.state_mut().select_all();
