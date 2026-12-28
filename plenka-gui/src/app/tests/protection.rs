@@ -45,6 +45,14 @@ fn a_roll_protected_damaged_and_repaired() {
     assert_eq!(h.state().protection.standing, Some(Standing::Unprotected));
     open_window(&mut h, &d);
     h.get_by_label("Not protected");
+    // Before the disk says so, it is not said, and nothing begins.
+    let known = h.state_mut().protection.standing.take();
+    h.run_steps(2);
+    assert!(h.query_by_label("Not protected").is_none());
+    h.get_by_label("Looking at the scans…");
+    assert!(h.get_by_label("Protect").accesskit_node().is_disabled());
+    h.state_mut().protection.standing = known;
+    h.run_steps(2);
     // Three frames: 10% is less than one, there is nothing to choose.
     assert!(h.query_by_label("A whole frame").is_none());
     h.get_by_label_contains("enough for 1 frame lost whole");

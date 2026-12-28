@@ -421,7 +421,7 @@ impl App {
         if icon(ui, some, Icon::Reject, name, &hint(about, Act::Reject)).clicked() {
             self.reject_frames(all);
         }
-        let delete = if busy { tr!("Not while frames are measured, exported or scanned").to_string() } else { hint(tr!("The selected frames' scans to the trash, after asking"), Act::DeleteFrames) };
+        let delete = if busy { tr!("Not while frames are measured, exported, scanned or protected").to_string() } else { hint(tr!("The selected frames' scans to the trash, after asking"), Act::DeleteFrames) };
         if icon(ui, some && !busy, Icon::Trash, tr!("Delete…"), &delete).clicked() {
             self.delete = all.to_vec();
         }

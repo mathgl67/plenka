@@ -437,6 +437,7 @@ fn from_the_command_line() {
         assert!(e.contains(why), "{flags:?}: {e}");
         assert_eq!(state(&d), before);
     }
+    assert_eq!(run(&["--reverse", "--frames", "8"]).unwrap_err().to_string(), "the roll has no frame 8");
     run(&["--first", "11", "--frames", "2-3"]).unwrap();
     assert_eq!(files::roll_scans(&d).iter().map(|(n, _)| *n).collect::<Vec<_>>(), [1, 11, 12]);
     run(&["--map", "11=2,12=3"]).unwrap();

@@ -235,10 +235,15 @@ impl App {
         let mut job = None;
         ui.label(egui::RichText::new(tr!("Parity is written beside the scans: what a disk damages over the years is made again from it, exactly. It does not replace a backup.")).weak());
         ui.add_space(look::GAP);
-        let standing = self.protection.standing.unwrap_or(Standing::Unprotected);
+        // The disk may be slow to say.
+        let known = self.protection.standing;
+        let standing = known.unwrap_or(Standing::Unprotected);
         // By the index alone: not over what a check has just found.
         if !matches!(&self.protection.outcome, Some(Ok(o)) if told(o).0) {
-            ui.label(egui::RichText::new(standing_text(standing)).strong());
+            match known {
+                Some(s) => ui.label(egui::RichText::new(standing_text(s)).strong()),
+                None => ui.weak(tr!("Looking at the scans…")),
+            };
         }
         if let Some(t) = self.protection.intact.filter(|_| standing != Standing::Unprotected) {
             ui.label(tr!("Last found intact: {} ({})", parity::day(t), super::history::age(t)));
@@ -280,8 +285,8 @@ impl App {
                 _ => None,
             };
             ui.horizontal(|ui| {
-                let ready = self.can_protect(false);
-                let wait = tr!("Once the scanning is over");
+                let ready = known.is_some() && self.can_protect(false);
+                let wait = if known.is_none() { tr!("Looking at the scans…") } else { tr!("Once the scanning is over") };
                 let protect = if standing == Standing::Current { tr!("Protect again") } else { tr!("Protect") };
                 let first = found.is_none() && standing != Standing::Current;
                 let button = if first { widgets::primary_button(ui, ready, protect, false) } else { ui.add_enabled(ready, egui::Button::new(protect)) };
@@ -289,7 +294,7 @@ impl App {
                     job = Some(self.protect_job(None));
                 }
                 let there = standing != Standing::Unprotected;
-                let why = if there { wait } else { tr!("Protect the scans first: there is nothing to check them against") };
+                let why = if there || known.is_none() { wait } else { tr!("Protect the scans first: there is nothing to check them against") };
                 if ui.add_enabled(ready && there, egui::Button::new(tr!("Check"))).on_hover_text(tr!("Reads all the scans, changes none")).on_disabled_hover_text(why).clicked() {
                     job = Some(ParityJob::Check);
                 }
