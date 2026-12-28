@@ -21,6 +21,14 @@ fn click(h: &mut Harness<'_, App>, label: &str) {
     h.run_steps(3);
 }
 
+/// Renumber…, in the menu of the roll.
+fn ask(h: &mut Harness<'_, App>) {
+    let name = h.state().dir.as_ref().unwrap().file_name().unwrap().to_string_lossy().into_owned();
+    h.get(By::new().role(Role::Button).label(&name)).click();
+    h.run_steps(2);
+    click(h, "Renumber…");
+}
+
 /// The roll the other way round: the files, the settings, the information
 /// and the pictures shown follow; Undo and Redo do it back and again.
 #[test]
@@ -35,7 +43,7 @@ fn a_roll_renumbered_backwards() {
     settle(&mut h);
     let before = scans(&d);
     let measured: Vec<_> = h.state().frames.iter().map(|f| f.measured.clone().unwrap()).collect();
-    click(&mut h, "Renumber…");
+    ask(&mut h);
     assert!(h.state().front || h.state().renumbering.is_some());
     // One frame selected: the roll is meant.
     assert!(!h.state().renumbering.as_ref().unwrap().part);

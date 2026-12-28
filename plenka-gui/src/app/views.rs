@@ -408,8 +408,11 @@ fn tag_colored(painter: &egui::Painter, at: egui::Pos2, align: egui::Align2, tex
 /// it.
 #[derive(Clone)]
 enum FrameAction {
+    /// Shown large.
+    Open,
     TurnLeft,
     TurnRight,
+    Mirror,
     Copy,
     Paste,
     Reset,
@@ -1001,8 +1004,8 @@ impl App {
             // Asked for the menu open alone: it looks at the files' paths.
             let of = if selected { self.selection() } else { vec![i] };
             let written = self.not_rejected(of.iter().copied()).len();
-            let state = MenuState { count: of.len(), busy: self.files_busy(), can_export: written > 0 && self.can_export(), rejected: written == 0 };
-            let marks = |ui: &mut egui::Ui| self.mark_menus(ui, i).map(|(m, v)| FrameAction::Give(m, v));
+            let state = MenuState { count: of.len(), busy: self.files_busy(), can_export: written > 0 && self.can_export(), rejected: written == 0, large: self.view.open };
+            let marks = |ui: &mut egui::Ui| self.mark_menus(ui, i, true).map(|(m, v)| FrameAction::Give(m, v));
             if let Some(action) = frame_menu(ui, state, marks) {
                 menu = Some((i, action));
             }
@@ -1024,8 +1027,13 @@ impl App {
         }
         let all = self.selection();
         match action {
+            FrameAction::Open => {
+                self.make_active(i);
+                self.open_view();
+            }
             FrameAction::TurnLeft => self.turn_frames(&all, -1),
             FrameAction::TurnRight => self.turn_frames(&all, 1),
+            FrameAction::Mirror => self.mirror_frames(&all),
             FrameAction::Copy => self.copy_frame(ctx, i),
             // The system's clipboard, read in the next frame.
             FrameAction::Paste => ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste),
@@ -1469,17 +1477,27 @@ struct MenuState {
     can_export: bool,
     /// All of them.
     rejected: bool,
+    /// The frame view is open: nothing to open.
+    large: bool,
 }
 
 /// A frame's context menu (light table, filmstrip), `marks` its signature's
 /// and its border's: the action chosen.
-fn frame_menu(ui: &mut egui::Ui, MenuState { count, busy, can_export, rejected }: MenuState, marks: impl FnOnce(&mut egui::Ui) -> Option<FrameAction>) -> Option<FrameAction> {
+fn frame_menu(ui: &mut egui::Ui, MenuState { count, busy, can_export, rejected, large }: MenuState, marks: impl FnOnce(&mut egui::Ui) -> Option<FrameAction>) -> Option<FrameAction> {
     if count > 1 {
         ui.weak(tr!("{} frames selected", count));
+    }
+    if !large {
+        if ui.add(egui::Button::new(tr!("Frame view")).shortcut_text(keys_of(Act::OpenFrame))).clicked() {
+            ui.close();
+            return Some(FrameAction::Open);
+        }
+        ui.separator();
     }
     let items = [
         (FrameAction::TurnLeft, tr!("Turn left"), keys_of(Act::TurnLeft)),
         (FrameAction::TurnRight, tr!("Turn right"), keys_of(Act::TurnRight)),
+        (FrameAction::Mirror, tr!("Mirror"), keys_of(Act::Mirror)),
         (FrameAction::Copy, tr!("Copy settings"), "Ctrl+C".to_string()),
         (FrameAction::Paste, tr!("Paste settings"), "Ctrl+V".to_string()),
         (FrameAction::Reset, tr!("Reset frame settings"), keys_of(Act::ResetFrames)),

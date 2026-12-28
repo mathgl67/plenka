@@ -81,6 +81,17 @@ impl App {
         self.renumbering = Some(Asking { way: Way::Reversed, first: if chosen.len() > 1 { chosen[0] } else { 1 }, part: chosen.len() > 1, typed: BTreeMap::new(), strips, order: all, exported, then_export: false });
     }
 
+    /// In the roll's menu: whether it was clicked.
+    pub(super) fn renumber_item(&mut self, ui: &mut egui::Ui) -> bool {
+        let busy = self.files_busy();
+        let about = if busy { tr!("Not while frames are measured, exported or scanned") } else { tr!("Number the frames as the negative does: the last one first, from a number, by hand") };
+        let clicked = ui.add_enabled(!busy && !self.frames.is_empty(), egui::Button::new(tr!("Renumber…"))).on_hover_text(about).on_disabled_hover_text(about).clicked();
+        if clicked {
+            self.ask_renumber();
+        }
+        clicked
+    }
+
     /// The window that asks how, over the rest.
     pub(super) fn renumber_window(&mut self, ctx: &egui::Context) {
         let Some(mut asking) = self.renumbering.take() else { return };

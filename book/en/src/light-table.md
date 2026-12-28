@@ -14,7 +14,7 @@ are rendered first.
   the [frame view](frame-view.md).
 - [Select several](#several-frames-at-once) to turn, reset, set, export or
   delete them at once.
-- Right-click a frame to turn it, copy or paste its settings, reset them,
+- Right-click a frame to open it large, turn it, mirror it, copy or paste its settings, reset them,
   export it, or delete it.
 - **Delete frame…** (right click, or <kbd>Delete</kbd> on the selected
   frames) removes frames from the roll, after asking: their scans and
@@ -62,7 +62,7 @@ The filmstrip under the [frame view](frame-view.md) selects the same way.
 The frame with the thicker edge is the active one: the histogram, the
 values in the panel and the frame view are its own.
 
-The bar over the light table (which shows them once a frame is selected), a right click on a selected frame and the
+The bar over the light table (greyed while no frame is selected), a right click on a selected frame and the
 keys then act on all of them:
 
 - **Turn left**, **Turn right** (icons in the bar, named under the pointer):
@@ -82,7 +82,7 @@ of them.
 ## Renumbering the frames
 
 A film loaded the other way round, or emulsion side up, comes with its last
-frame first. **Renumber…** (in the bar, or a right click) gives the frames the
+frame first. **Renumber…** (in the roll's menu, under its name at the top left, or a right click) gives the frames the
 numbers they have on the negative. The window shows the roll in its new order,
 each frame's number under it, before anything is done:
 

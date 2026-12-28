@@ -72,7 +72,8 @@ repository's `CLAUDE.md`.
   (`report_window`), opened from the "?" menu, the banner or a failed
   export's link;
   `selection.rs` (`selected`, the active frame, and `also`, those selected
-  with it: `selection()`; clicks as `Click`, the bar over the light table;
+  with it: `selection()`; clicks as `Click`, the bar over the light table,
+  as high whatever is selected: `selecting_a_frame_moves_nothing`;
   `spread` gives the others what changed in the active frame's own
   settings, but `picture` and `angle`; a new action on a frame takes
   `selection()`; `reject_frames`, X: the frame's `reject`, no render;
@@ -160,7 +161,7 @@ repository's `CLAUDE.md`.
   a repair measures the roll again; scans protected as they are only once asked),
   `start.rs` (no roll open: the recent rolls, their `facts` and covers, the first
   frame's preview written to `.plenka/cover.tiff` when the roll closes),
-  `views.rs` (`FrameView`:
+  `views.rs` (`FrameView`; `place_switch`, first in both bars:
   light table, frame and scan views), `information.rs` (`Info`;
   `Part`: the roll's fields in groups, a new one goes there),
   `tests/`.

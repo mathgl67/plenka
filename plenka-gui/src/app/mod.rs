@@ -700,6 +700,9 @@ impl App {
                     self.recompute(ui.ctx());
                     ui.close();
                 }
+                if self.renumber_item(ui) {
+                    ui.close();
+                }
                 if self.protection_item(ui) {
                     ui.close();
                 }

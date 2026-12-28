@@ -105,7 +105,10 @@
 - **Light table** and **Frame view** side by side, first in the bar of both:
   where one is, and the way to the other. The frames' **Size** is in the light
   table's bar.
-- **Renumber…** on the light table gives the frames the numbers of the negative,
+- The light table's bar keeps its height when a frame is selected, and the frames
+  their place: what acts on them is greyed until then. A frame's menu also opens
+  it large and mirrors it.
+- **Renumber…**, in the roll's menu, gives the frames the numbers of the negative,
   for a film scanned from its last frame or emulsion side up: the last one
   first, strip by strip, from a number, or by hand, for the roll or the frames
   selected, shown in the new order before it is done. The scans are renamed, and
