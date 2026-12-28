@@ -18,7 +18,7 @@ use crate::icons::{self, Icon};
 use super::crop::AMBER;
 use super::settings_panel::pointer_slider;
 use super::print::{parse_stops, stops_text, Stops};
-use super::{round, slider, App, Tab};
+use super::{round, slider, App, Task};
 use crate::i18n::tr;
 use crate::keymap::{hint, keys_of, Act};
 use crate::widgets;
@@ -625,7 +625,7 @@ impl App {
             self.show_positive();
             self.view.tool = Tool::Masks;
             // Its list and sliders are in the side panel.
-            (self.tab, self.hide_panel) = (Tab::Settings, false);
+            (self.task, self.hide_panel) = (Task::Settings, false);
             self.follow_target();
         }
     }
@@ -1095,15 +1095,8 @@ impl App {
     /// masks, the chosen one's settings.
     pub(super) fn zones_panel(&mut self, ui: &mut egui::Ui) {
         let Some(i) = self.selected else { return };
-        let n = self.frames[i].number;
         let mut zones = self.zones_of(i);
         let color = self.frames[i].measured.as_ref().is_none_or(|m| m.samples.channels() == 3);
-        let roll = !zones.is_empty() && !self.settings.frames.get(&n).is_some_and(|t| t.contains_key("zone"));
-        if widgets::tool_band(ui, &if roll { tr!("The roll's masks: changed here, they become frame {}'s own", n) } else { tr!("Masks of frame {} alone", n) }) {
-            self.open_masks(false);
-            self.save();
-            return;
-        }
         ui.add_space(look::TIGHT);
         let room = zones.len() < MAX_ZONES;
         ui.horizontal(|ui| {

@@ -189,7 +189,7 @@ mod tests {
         assert!(found("mirror").contains(&"H".to_string()));
         assert!(found("nothing like it").is_empty());
         // A section by its title: all of its rows, beside those that say it.
-        assert_eq!(found("light table").iter().filter(|k| *k == "Escape").count(), 1);
+        assert_eq!(found("sheet").iter().filter(|k| *k == "Escape").count(), 1);
         assert_eq!(found("").len(), all.iter().map(|s| s.rows.len()).sum::<usize>());
     }
 }

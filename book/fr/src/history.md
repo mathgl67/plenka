@@ -7,7 +7,7 @@ faites à un rouleau peut être défait.
 
 <kbd>Ctrl</kbd>+<kbd>Z</kbd> annule un changement,
 <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>Z</kbd> (ou <kbd>Ctrl</kbd>+<kbd>Y</kbd>)
-le rétablit ; les deux flèches de la barre du haut aussi. Un message dit ce
+le rétablit ; les deux flèches de la barre aussi. Un message dit ce
 qui a changé, et à qui c'est : *annulé : contraste, rouleau entier*. Après une
 suppression de vues, annuler rend leurs réglages, pas leurs scans, qui sont
 dans la corbeille du système.
@@ -18,7 +18,7 @@ vue** remet tous les réglages de la vue.
 
 ## Les versions précédentes
 
-**Historique** garde des versions de `plenka.toml` et `roll.toml` dans le
+**Historique**, dans le menu du rouleau, garde des versions de `plenka.toml` et `roll.toml` dans le
 dossier `.plenka/history/` du rouleau :
 
 - une à l'ouverture du rouleau (tel qu'il était avant) ;

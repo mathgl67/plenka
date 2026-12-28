@@ -18,12 +18,11 @@ fn without_a_roll_a_new_one_is_scanned() {
     assert!(!h.state().scan.busy());
     // The panel stays as wide as with a roll.
     h.run_steps(20);
-    assert!(h.get_by_label("Scan a roll").rect().left() < 1400.0 - 300.0);
+    assert!(h.get_all(By::new().role(Role::Label).label("Scan")).next().unwrap().rect().left() < 1400.0 - 300.0);
     h.get_by_label("Create or open a roll first: its folder receives the scans.");
     // Both screens offer a new one or to open one, without an error.
     h.get_by_label("Open a folder of scans…");
-    h.get_all_by_label("Roll").next().unwrap().click();
-    h.run_steps(2);
+    go(&mut h, Step::Sheet);
     h.get_by_label("Open a folder of scans…");
     h.get_by_label("New roll…");
     assert!(h.query_by_label("no roll").is_none());
@@ -123,7 +122,7 @@ fn a_roll_scanned_from_the_interface() {
     // A new roll: its folder opened before it exists, created by the scan.
     let d = tmp.join("roll");
     let mut h = harness(d.clone(), false);
-    h.get_by_label("Scan").click();
+    go(&mut h, Step::Scan);
     h.run_steps(2);
     assert_eq!(h.state().screen, Screen::Scan);
     h.get_by_label_contains("The folder is created.");
@@ -143,7 +142,7 @@ fn a_roll_scanned_from_the_interface() {
     h.state_mut().scan.areas[1].1 += 1.0;
     h.run_steps(2);
     h.get_by_label("Scan 2 frames").click();
-    // The roll opens on the light table at the first frame; the second
+    // The roll opens on the sheet at the first frame; the second
     // joins it as it is scanned.
     wait(&mut h, "the scan", |a| a.screen == Screen::Roll && a.frames.len() == 2 && !a.scan.busy());
     // The generic names in a new roll.
@@ -321,7 +320,7 @@ fn the_scan_screen_s_choices_and_frames() {
     let tmp = plenka_roll::testutil::tmp_dir("gui-scan-choices");
     let d = tmp.join("roll");
     let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1200.0));
-    h.get_by_label("Scan").click();
+    go(&mut h, Step::Scan);
     h.run_steps(2);
     let pick = |h: &mut Harness<'_, App>, combo: &str, item: &str| {
         h.get(By::new().role(Role::ComboBox).label(combo)).click();
@@ -381,7 +380,7 @@ fn the_scan_screen_s_choices_and_frames() {
     assert!(!h.state().scan.ready());
 }
 
-/// A batch that fails once its first frame led to the light table is told
+/// A batch that fails once its first frame led to the sheet is told
 /// there; one stopped by the user is not an error.
 #[test]
 fn a_failed_scan_is_told_on_the_light_table() {

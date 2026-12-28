@@ -15,7 +15,7 @@ fn a_frame_mirrored_and_cropped_on_its_own() {
     h.state_mut().selected = Some(1);
     h.run_steps(2);
     // The frame's Mirror: its own (the roll's value), then its value on.
-    h.get_by_label("Frame 2").click();
+    go(&mut h, Step::Frame);
     h.run_steps(2);
     unfold(&mut h, &["Geometry"]);
     let mirror = || By::new().role(Role::CheckBox).label("Mirror").include_labels();
@@ -81,9 +81,6 @@ fn a_picture_drawn_by_hand() {
     settle(&mut h);
     let [w, ht] = h.state().frames[0].texture.as_ref().unwrap().resolution();
     assert!((w as f32 / ht as f32 - 0.75).abs() < 0.05, "{w} x {ht}");
-    // The frame's settings (the frame view shows "Frame 1" too).
-    h.state_mut().choose_target(Target::Frame);
-    h.run_steps(2);
     // On the crop's panel, and with the geometry, where a button takes the
     // tool up again.
     h.get_by_label("Reset crop");
@@ -239,8 +236,6 @@ fn a_picture_turned_by_dragging_and_levelled() {
     h.run_steps(1);
     assert_eq!(h.state().backdrop, back.next());
     // Reset crop: not turned any more.
-    h.state_mut().choose_target(Target::Frame);
-    h.run_steps(2);
     h.get_all_by_label("Reset crop").next().unwrap().click();
     h.run_steps(2);
     assert_eq!(angle_of(&h, 1), None);

@@ -6,13 +6,13 @@ laisse les autres : un préréglage de contraste et un de grain vont ensemble.
 
 ## S'en servir
 
-1. Choisissez pour quoi, en haut de l'onglet **Réglages** : **Rouleau entier**,
-   ou les vues sélectionnées.
+1. Allez là où se règle ce à quoi il est destiné : la **planche** pour tout le
+   rouleau, ou pour les vues qui y sont sélectionnées ; **Vue** pour une seule.
 2. **Préréglages**, puis son nom. Ce qu'il contient s'affiche sous le pointeur ;
    la première ligne du menu dit ce qu'il va changer.
 
 C'est fait aussitôt, et un seul <kbd>Ctrl</kbd>+<kbd>Z</kbd> l'annule.
-**Comparer** (<kbd>A</kbd>) montre la vue d'avant. Un préréglage déjà en
+**Avant/après** (<kbd>A</kbd>) montre la vue d'avant. Un préréglage déjà en
 vigueur est marqué dans le menu.
 
 Un message dit ce qui n'a pas changé :

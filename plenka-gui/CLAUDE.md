@@ -25,15 +25,21 @@ repository's `CLAUDE.md`.
   `accel()` for `Stale` and `Superseded`; **Graphics acceleration**
   Auto/Off in the gear's menu (`Remembered::gpu_off`, `App::gpu_choice`),
   `PLENKA_GPU=0`; `state()` shown there and in the Performance window.
-- **`app/`:** `mod.rs` (the `App`, `open`, the top bar; its state in
+- **`app/`:** `steps.rs` (`Step`, the left column, the way from one thing to
+  another: read from what is on the screen (`App::step`), changed by `App::go`
+  alone; `can_go`, `take_tool`, `badge`, the work under way there; `step_header`,
+  over every panel: whose it is, **Done**, **Whole roll**; a new tool or step goes in
+  `Step::GROUPS`),
+  `mod.rs` (the `App`, `open`, the one bar, `top_bar`: the roll's menu, undo, what
+  the step needs, `work_state` in a width of its own; its state in
   parts: `saving`, `work`, `panel`, `reciping`), `messages.rs`
   (`Work`: generations, channel, `Viewer`, what is stale
   (`work::Which`: all the frames, or some); `measure`,
   `receive`, one method per message, `scanned`, `render_stale`;
-  `recompute`, the top bar's **Recompute**: new scans added, every frame
+  `recompute`, **Recompute**: new scans added, every frame
   measured again; `places_changed`: frames gone, sorted or another roll's, what
-  the work under way sends for the former places dropped (`Work::placed`); `stop_work`, the top bar's **Stop** and Escape on the
-  light table: `stop_measuring` (frames left `Frame::stopped`, "not
+  the work under way sends for the former places dropped (`Work::placed`); `stop_work`, the bar's **Stop** and Escape on the
+  sheet: `stop_measuring` (frames left `Frame::stopped`, "not
   measured", taken by the next measuring), `stop_previews` (a generation
   counted done), `stop_view` (`Viewer::stop`); the Performance window stops
   one kind, `stop_kind`), `saving.rs` (`Saving`; automatic, `autosave` a second
@@ -47,7 +53,7 @@ repository's `CLAUDE.md`.
   `perf.rs` (the Performance window, Ctrl+Shift+P or the "?" menu: jobs
   under way, the latest as bars of their stages, a table by stage; Keep
   statistics, remembered), `history.rs` (undo/redo, Ctrl+Z, of `saving.rs`'s `Step`s: the saved texts, a renumbering; `undo_buttons`; `changes`
-  says what they changed and whose; the History menu:
+  says what they changed and whose; the History menu, in the roll's:
   snapshots, restore through `apply`, which measures again only if a
   `REMEASURE` key changed), `keys.rs` (what the keys do,
   `App::shortcuts`; which key does what, where (`App::place`) is the table of
@@ -68,11 +74,11 @@ repository's `CLAUDE.md`.
   every error or warning shown in a panel); `App::fail` (mod.rs) for an
   error the report alone would hide: logged and shown (`in_words`: the common
   ones translated) in the banner under
-  the top bar until **Dismiss**; the report (`App::log`) is a window
+  the bar until **Dismiss**; the report (`App::log`) is a window
   (`report_window`), opened from the "?" menu, the banner or a failed
   export's link;
   `selection.rs` (`selected`, the active frame, and `also`, those selected
-  with it: `selection()`; clicks as `Click`, the bar over the light table,
+  with it: `selection()`; clicks as `Click`, `selection_bar`, the sheet's part of the bar,
   as high whatever is selected: `selecting_a_frame_moves_nothing`;
   `spread` gives the others what changed in the active frame's own
   settings, but `picture` and `angle`; a new action on a frame takes
@@ -88,11 +94,10 @@ repository's `CLAUDE.md`.
   and white points and of the curve; the presets: `presets_menu`, `lay_preset`, a
   `save()` before and after it: one step for undo, `of_use`: what the film and
   the target take, `Draft`, the window that saves one, `presets_window`; the roll's or the selected frame's settings,
-  `Target`: `follow_target`, each frame, sets it when what is selected and shown
-  changes (`On`: one frame on the light table, the roll; in the view, that frame;
-  several, them; a tool, its frame), `choose_target` (V) is kept for each, never
-  set `panel.target` elsewhere (but the pipette, for its own time); `target_header`, the switch, amber
-  with the panel while a frame is edited; `roll_line`, `frame_line`, `several_line` under it, one line
+  `Target`: `follow_target` alone sets it, from the step: the roll's on the sheet,
+  the frames' when several are selected, the frame's when it is large, but while the
+  pipette picks for the roll (`picks_for_the_roll`); the panel is amber for a frame;
+  `roll_line`, `frame_line`, `several_line` under it, one line
   each (`the_sliders_stay_where_they_are`), then `filter_line`;
   `set_apart`: what makes a frame differ (a turn alone does not), `apart_text`
   in words, the tiles' `Icon::Sliders`; `groups`: folding
@@ -105,15 +110,14 @@ repository's `CLAUDE.md`.
   (`Foot`, `explained`), else the active one, and its `page` of the guide; a
   new setting is given one there; each
   number's step in `Kind::Number`, for the keys and the wheel,
-  `wheel_over`; `stepped_keys` for Alt+Left, Right), `export.rs` (the Export tab:
+  `wheel_over`; `stepped_keys` for Alt+Left, Right), `export.rs` (the Export step:
   names, `recipe_rows`: a box per recipe (the `export` key); `mark_rows`: the
   roll's signature and border (`Mark`), the files that have them (`files_with`),
-  the frames that have their own, given by `mark_menus` (a frame's menu, the
-  selection's bar while the tab is open); a list is as wide as the panel lets it, else a long name
+  the frames that have their own, given by `mark_menus` (a frame's menu) or, frames selected,
+  by the panel (`own_mark_rows`); a list is as wide as the panel lets it, else a long name
   widens the panel for good; the contact sheet, where the
   files go, `other_files_row` (`convert::other_files`, kept unless
-  `App::others_window` is answered); `export_button`: the tab's alone writes, the
-  top bar's shows the tab; `Panel::no_recipe`, the last recipe unticked, not saved;
+  `App::others_window` is answered); `export_button`, at the panel's foot; `Panel::no_recipe`, the last recipe unticked, not saved;
   `export_outcome`, `Made`; `ask_export`, the whole roll; `ask_export_selection`: every frame given to `convert_roll`, those
   not selected without `outputs`, analysed but not rendered; no contact
   sheet), `histogram.rs`
@@ -143,13 +147,13 @@ repository's `CLAUDE.md`.
   and `Dress`, painted by the export's `Border::layout` around the frame
   view's picture, which `canvas` then fits as a whole; `keep_center`), `signature.rs`
   (`Signing`: the signatures' window with its live preview; the frames
-  seen as `recipe_shown` writes them while the Export tab is open: `paint_tile`,
+  seen as `recipe_shown` writes them at the Export step: `paint_tile`,
   `border_shown`, `paint_signature`, a layer by the export's code
   over the render, drawn anew only when its key changes; `dressing_recipes`, those that give
   something, alike ones once; `name_changed`, the roll follows a new name;
   `Frame::light` for the automatic color),
   `new_roll.rs` (`NewRoll`, a window that asks its name and place, `refused` why not;
-  `open_folder`: the light table, or the Scan screen without scans; `dropped`: a
+  `open_folder`: the sheet, or the Scan screen without scans; `dropped`: a
   folder dropped on the window),
   `renumber.rs` (`Asking`, the window that numbers the frames again, shown in
   their new order; `renumber` does it, `follow_numbers` keeps the
@@ -158,15 +162,15 @@ repository's `CLAUDE.md`.
   scans (`work::parity`, `ParityJob`; `round`: what another roll's sends is dropped);
   `standing`, off the interface thread, looked at again (`look_at_protection`) when scans
   come, go or are renumbered: what changes them calls it; `ScanScreen::held`: no scan
-  begins meanwhile; `protection_mark`, the top bar's;
+  begins meanwhile; `protection_mark`, the bar's;
   a repair measures the roll again; scans protected as they are only once asked),
   `start.rs` (no roll open: the recent rolls, their `facts` and covers, the first
   frame's preview written to `.plenka/cover.tiff` when the roll closes),
-  `views.rs` (`FrameView`; `place_switch`, first in both bars:
-  light table, frame and scan views), `information.rs` (`Info`;
+  `views.rs` (`FrameView`; the sheet, the frame and scan views; `frame_view_bar`,
+  `look_switch`, `show_menu`), `information.rs` (`Info`: the roll's form, or the selected frames';
   `Part`: the roll's fields in groups, a new one goes there),
   `tests/`.
-  The light table, the roll's and the selected frame's
+  The sheet, the roll's and the selected frame's
   settings (edited as `SettingsFile` tables, resolved on every change),
   saved to `plenka.toml`, export. `settings_panel::CONTROLS` lists every
   convert option with a control (kind, group, film it shows for); a new
@@ -193,7 +197,7 @@ repository's `CLAUDE.md`.
   its render (`view_idle`), then rendered on the same generation (the
   frame's render stays good); the filmstrip (`filmstrip`, views.rs, a
   bottom panel while the view is open) shows them, its tiles drawn and
-  menued as the light table's (`App::tile`, `frame_action`); the scan view draws
+  menued as the sheet's (`App::tile`, `frame_action`); the scan view draws
   `Proxy::whole` with `Proxy::picture`, the outline edited into the
   frame's `picture` (`--picture`, mm; `crop_loaded` cuts to it first).
   The pipette's `Aim` (black, white, gray; `App::aims`: the film's): gray sets
@@ -232,10 +236,10 @@ repository's `CLAUDE.md`.
   (`PERSPECTIVE_LINES`, not a flag, never read by the rendering). The image is
   bent on the screen by a mesh (`Bend`, `paint_bent`).
   The pictures' background (`views::Backdrop`: middle gray, sRGB 119, by
-  default; black, white; F9, the top bar's squares; remembered): a mat
+  default; black, white; F9, the **Show** menus' squares; remembered): a mat
   around the pictures only, the rest is the theme's: `canvas`'s `mat`
   (`rects::mat_margin` of air around the image), the ring's tiles, the
-  light table's and filmstrip's cells (`Backdrop::cell`: the same selected or
+  sheet's and filmstrip's cells (`Backdrop::cell`: the same selected or
   not, a ring says it).
   Masks (M, `app/zones.rs`, `ZoneTool` in `FrameView::zones`; `masking()`):
   the side panel then shows `zones_panel` for the settings, `zone_keys` replaces
@@ -275,12 +279,11 @@ repository's `CLAUDE.md`.
   variants (`ring_easel`: B&W) and the masks (`local_exposure`; kept in EV).
   One tool in hand at a time: `FrameView::tool` (`Tool`: crop, masks, retouch,
   print, ring, compare, pipette; `has`, `App::toggle`); a new one goes there.
-  From the Negative view a tool shows the positive (`show_positive`); a tab but
-  Settings puts it down (`put_tools_down`).
+  From the Negative view a tool shows the positive (`show_positive`); another
+  step puts it down (`put_tools_down`).
   `App::on_frame_alone`: the crop, the masks, the retouching and the print are the
-  frame's whatever the settings edit; their panels start with
-  `widgets::tool_band` (whose, **Done**).
-  Compare (A; held, `FrameView::peek`): `FrameView::before`, what the view showed (`on_screen`:
+  frame's alone; `step_header` says so, with **Done**.
+  Before/after (A; held, `FrameView::peek`): `FrameView::before`, what the view showed (`on_screen`:
   the render, or the preview) when the first change came (`keep_before`,
   from `App::changed`), drawn left of a split you drag; textures shared,
   nothing rendered again (each render carries its `work::Orient`, mirror
@@ -291,11 +294,10 @@ repository's `CLAUDE.md`.
   or `Mode::Tone` (eight of exposure and contrast, `TONES`, around
   `App::number`'s values), rendered from its `Proxy` by `work::ring`
   (`Msg::RingTile`, a newer key stops it); a click writes each key it
-  changes, the roll's, or the frame's (`Target::Frame`, or the frame has
-  its own; the roll's moves by the variant's step).
+  changes, always the frame's own.
   eframe's storage keeps `Remembered`: recent rolls (the Recent menu),
   the scan's `Choices`, the background, the crop's guide, the language, the
-  theme, the interface's size, the light table's, the tab. The side panel's width
+  theme, the interface's size, the sheet's. The side panel's width
   (`PANEL`) and the groups folded are in egui's own memory, kept too: what the
   panel holds must fit its narrowest, in French too (the shots `narrow*`), else
   it widens for good. Started without a folder, it shows the Scan
@@ -303,7 +305,7 @@ repository's `CLAUDE.md`.
   `known.rs` (`Known`, in `Remembered`): the cameras, lenses, films… of the rolls
   opened, by roll (learnt when one is opened or saved, so that a name corrected
   goes), offered under the field that has the keyboard (`information.rs`, `Offer`).
-  The Information tab (rows, no `egui::Grid`: it keeps its widths and would widen a
+  The information (rows, no `egui::Grid`: it keeps its widths and would widen a
   panel made narrower) edits `roll.toml` through `roll::RollFile`
   (`toml_edit`: comments, order and untouched values kept).
 - **`scan.rs`:** the Scan screen (`controls`: five steps, `step` the one to do
@@ -331,7 +333,7 @@ repository's `CLAUDE.md`.
   answers first, the first with the focus, `danger` ones apart in the errors'
   color; Enter never loses anything.
 - **`widgets.rs`:** painted pieces the panels share: `segmented`
-  choices, `tool_band`, `focus_ring`, `section_header`, `heading`, `checkbox` (never
+  choices, `focus_ring`, `section_header`, `heading`, `checkbox` (never
   `ui.checkbox`: outlined),
   `primary_button`, `accent`.
 - **`rects.rs`:** `canvas` (zoom and pan of an image; a main-button drag
@@ -361,7 +363,7 @@ repository's `CLAUDE.md`.
 - **Keys:** a slider gives the keyboard back after a drag
   (`pointer_slider`), else egui gives it the arrows. `canvas` (rects.rs)
   takes + - F 1 and Space+drag itself.
-- **Tests:** `app/tests/`, a file by theme (`crop`, `export`, `keys`…), what
+- **Tests:** `app/tests/`, a file by theme (`steps`, `crop`, `export`…), what
   they share in its `mod.rs`. `egui_kittest` runs the app without a window (`settle`
   steps it until the work is done). `a_frame_gets_its_own_exposure`
   clicks through the settings. `shots` (ignored) renders the window with

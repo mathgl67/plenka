@@ -15,7 +15,7 @@ the frames, clean them with infrared, and turn a whole roll into positives
 that look alike. It talks to the scanner itself, over USB, without SANE and
 without Epson's driver, on Linux, macOS and Windows.
 
-![The light table: four frames of a roll, and its settings](https://raw.githubusercontent.com/mathgl67/plenka/main/book/en/src/images/light-table.webp)
+![The sheet: four frames of a roll, and its settings](https://raw.githubusercontent.com/mathgl67/plenka/main/book/en/src/images/light-table.webp)
 
 **[User guide](https://mathgl67.github.io/plenka/)** in
 [English](https://mathgl67.github.io/plenka/en/) and
@@ -67,7 +67,7 @@ tells how. `plenka info` should then answer; if it does not, see
 
 ```sh
 plenka-gui                     # the interface: scan a roll, then adjust and export it
-plenka-gui roll1/              # open a scanned roll on the light table
+plenka-gui roll1/              # open a scanned roll on its sheet
 
 # The command line: color negatives with infrared cleaning, in two batches
 plenka scan-frames --film color --ice -o roll1/

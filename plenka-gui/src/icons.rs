@@ -27,7 +27,6 @@ pub enum Icon {
     Retouch,
     Print,
     Ring,
-    Compare,
     Sliders,
     Gear,
     /// Crossed out: left out of the export.
@@ -40,6 +39,12 @@ pub enum Icon {
     Upright,
     Verticals,
     Lines,
+    /// The steps of a roll.
+    Scanner,
+    Sheet,
+    Picture,
+    Info,
+    Export,
 }
 
 /// An icon's button, points.
@@ -168,11 +173,31 @@ pub fn paint(p: &egui::Painter, icon: Icon, rect: Rect, color: Color32, ground: 
                 p.circle_filled(c + Vec2::angled(k as f32 * std::f32::consts::FRAC_PI_3) * 7.5, 1.8, color);
             }
         }
-        Icon::Compare => {
-            let r = Rect::from_center_size(c, vec2(16.0, 12.0));
-            p.rect_stroke(r, 1.0, s, StrokeKind::Middle);
-            p.rect_filled(Rect::from_min_max(r.min, pos2(c.x, r.max.y)), 0.0, color);
-            p.vline(c.x, c.y - 8.5..=c.y + 8.5, s);
+        Icon::Scanner => {
+            // Its bed, its lid open.
+            p.rect_stroke(Rect::from_center_size(c + vec2(0.0, 4.0), vec2(17.0, 6.0)), 1.0, s, StrokeKind::Middle);
+            p.line_segment([c + vec2(-8.0, 0.5), c + vec2(6.5, -7.0)], s);
+            p.hline(c.x - 5.0..=c.x + 1.0, c.y + 4.0, Stroke::new(1.0, color));
+        }
+        Icon::Sheet => {
+            for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                p.rect_filled(Rect::from_center_size(c + vec2(x * 4.5, y * 3.8), vec2(7.0, 5.6)), 1.0, color);
+            }
+        }
+        Icon::Picture => {
+            p.rect_stroke(Rect::from_center_size(c, vec2(17.0, 13.0)), 1.0, s, StrokeKind::Middle);
+            p.add(Shape::line(vec![c + vec2(-8.0, 4.5), c + vec2(-3.0, -0.5), c + vec2(0.5, 3.0), c + vec2(3.5, 0.5), c + vec2(8.0, 4.5)], s));
+            p.circle_filled(c + vec2(3.5, -3.0), 1.5, color);
+        }
+        Icon::Info => {
+            p.circle_stroke(c, 7.5, s);
+            p.circle_filled(c - vec2(0.0, 3.5), 1.2, color);
+            p.vline(c.x, c.y - 0.8..=c.y + 4.5, Stroke::new(1.8, color));
+        }
+        Icon::Export => {
+            p.vline(c.x, c.y - 7.5..=c.y + 3.0, s);
+            p.add(Shape::line(vec![c + vec2(-4.0, -3.5), c + vec2(0.0, -7.5), c + vec2(4.0, -3.5)], s));
+            p.add(Shape::line(vec![c + vec2(-7.5, 1.5), c + vec2(-7.5, 7.0), c + vec2(7.5, 7.0), c + vec2(7.5, 1.5)], s));
         }
         Icon::Sliders => {
             for (y, x) in [(-4.0, 2.5), (0.0, -2.5), (4.0, 1.0)] {

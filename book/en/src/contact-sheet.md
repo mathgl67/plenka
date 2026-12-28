@@ -8,10 +8,10 @@ the negatives.
 
 ## In the interface
 
-1. Fill in the **Information** tab (<kbd>Ctrl</kbd>+<kbd>2</kbd>): number,
+1. Fill in **Info** (<kbd>Ctrl</kbd>+<kbd>4</kbd>): number,
    film, camera, development… It is printed at the top of the sheet, and a
    frame's note under the frame.
-2. In the **Export** tab, tick **Make a contact sheet**. **Labels**, under it, is
+2. At the **Export** step, tick **Contact sheet (PDF)**. **Labels**, under it, is
    the language printed on the sheet, not the interface's.
 3. Export. The sheet is written at the root of the roll's folder.
 
@@ -24,7 +24,7 @@ plenka scan-frames --film color --ice -o roll1/ --convert --contact-sheet
 
 - `--contact sheet.pdf` writes it to that file.
 - `--contact-sheet` (or `contact-sheet = true` in `plenka.toml`, the
-  **Make a contact sheet** box of the Export tab) writes it as
+  **Contact sheet (PDF)** box of the **Export** step) writes it as
   `<number>-contact.pdf` in the roll's folder, `<number>` being the roll's
   number (else the folder's name); next to the positives with
   `convert -o` alone.

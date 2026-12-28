@@ -254,6 +254,19 @@ impl ScanScreen {
         self.job.is_some()
     }
 
+    /// What the work says from another screen: the frame being scanned, or
+    /// that the scanner asks for something.
+    pub fn badge(&self) -> Option<String> {
+        if self.asked.is_some() {
+            return Some("!".into());
+        }
+        match &self.job {
+            Some(Job::Frames { at, count, .. }) => Some(format!("{}/{count}", at + 1)),
+            Some(Job::Preview { .. } | Job::Eject) => Some("…".into()),
+            None => None,
+        }
+    }
+
     /// The roll open: the next batch goes there (a batch under way goes
     /// on into its own).
     pub fn set_folder(&mut self, dir: Option<&Path>) {
@@ -744,7 +757,6 @@ impl ScanScreen {
         let ctx = ui.ctx().clone();
         // The panel keeps its width, however little is in it.
         ui.take_available_width();
-        ui.heading(tr!("Scan a roll"));
         ui.label(egui::RichText::new(tr!("Film in the holder or on the glass, the scanner plugged in and free.")).weak());
         let idle = !self.busy();
         let now = self.step();

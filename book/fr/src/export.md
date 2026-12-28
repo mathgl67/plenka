@@ -1,4 +1,4 @@
-# L'onglet Export
+# Exporter
 
 L'export écrit les positifs dans le dossier du rouleau,
 comme le ferait [`plenka convert`](converting.md), avec les informations
@@ -8,17 +8,14 @@ dans son propre dossier du rouleau. Un rouleau peut être exporté par
 plusieurs à la fois : des TIFF pleine taille dans `tiff/` et des JPEG de
 1920 pixels dans `jpeg-1920/`, par exemple.
 
-L'onglet **Export** du panneau latéral règle l'export du rouleau ; il est
-enregistré dans `plenka.toml` avec les autres réglages. Ses sections :
-**Vues** (le rouleau entier ou la sélection), **Positifs** (les recettes et les
-noms), **Signature et bordure**, **Planche contact** et **Fichiers** (où ils
-vont), puis le bouton qui exporte, qui dit combien de vues et par quelles
-recettes. **Exporter…** dans la barre du haut, ou
-<kbd>Ctrl</kbd>+<kbd>E</kbd>, montre l'onglet ; <kbd>Ctrl</kbd>+<kbd>E</kbd>
-pressé à nouveau fait ce que dit le bouton.
+**Exporter**, en bas de la colonne de gauche (ou <kbd>Ctrl</kbd>+<kbd>E</kbd>),
+le règle : **Ce qui sera écrit**, la **Signature et bordure** qui l'habillent, et
+**Où**. Le bouton dessous dit combien de vues et par quelles recettes ;
+<kbd>Ctrl</kbd>+<kbd>E</kbd> pressé à nouveau fait ce qu'il dit. Tout cela est
+enregistré dans `plenka.toml` avec les autres réglages.
 
-![L'onglet Export](images/export.webp)
-*L'onglet Export, une planche contact demandée.*
+![Exporter](images/export.webp)
+*Exporter, une planche contact demandée.*
 
 | Réglage | |
 |---|---|
@@ -27,16 +24,16 @@ pressé à nouveau fait ce que dit le bouton.
 | **Modifier…** | sous les recettes : la fenêtre des recettes : voir [Recettes](exporting.md#recettes) |
 | **Signature**, **Bordure** | la [signature](exporting.md#signatures-et-filigranes) et la [bordure](exporting.md#bordures) du rouleau, aucune par défaut (les clés `signature` et `border` de `plenka.toml`) ; **Modifier…** ouvre la fenêtre des vôtres |
 | **sur :** | avec deux recettes ou plus : les fichiers qui la prennent, tous par défaut (les clés `signature-on` et `border-on`) ; jamais un DNG |
-| **la vue N a la sienne** | les vues dont la signature ou la bordure n'est pas celle du rouleau ; **Comme le rouleau** les y ramène. Pour en donner une à quelques vues : leur menu (clic droit), ou **Signature** et **Bordure** au-dessus de la table lumineuse |
+| **la vue N a la sienne** | les vues dont la signature ou la bordure n'est pas celle du rouleau ; **Comme le rouleau** les y ramène. Pour en donner une à quelques vues : sélectionnez-les, ou passez par leur menu (clic droit) |
 | **Vu comme** | quand les recettes ne donnent pas toutes la même chose : celle dont les vues montrent les fichiers |
-| **Faire une planche contact** | aussi `<numéro>-contact.pdf` à la racine du rouleau, avec les vues par bande (**Par bande**), le sens des bandes (**Bandes**) et celui de la page (**Page**) |
+| **Planche contact (PDF)** | aussi `<numéro>-contact.pdf` à la racine du rouleau, avec les vues par bande (**Par bande**), le sens des bandes (**Bandes**) et celui de la page (**Page**) |
 
-Tant que l'onglet est ouvert, les vues sont montrées avec leur signature et
-leur bordure, sur la table lumineuse et en grand, telles que l'export les
+À cette étape, les vues sont montrées avec leur signature et
+leur bordure, sur la planche et en grand, telles que l'export les
 écrira.
 
-**Fichiers** montre où vont les fichiers : le premier fichier de chaque
-recette et la planche contact. Après un export, l'onglet dit combien de fichiers
+**Où** montre les fichiers : le premier fichier de chaque
+recette et la planche contact. Après un export, le panneau dit combien de fichiers
 ont été écrits et en combien de temps, avec un bouton pour ouvrir chaque dossier ; le rapport liste les
 fichiers et les vues poussiéreuses, et une version des réglages est gardée
 dans l'[historique](history.md#les-versions-précédentes).
@@ -47,14 +44,16 @@ de corbeille (certains disques réseau), l'export s'arrête et le rapport dit
 pourquoi : retirez-les vous-même.
 
 Les autres fichiers de ces dossiers restent : ceux d'une vue retirée depuis ou
-d'un ancien nom, ou les vôtres. **Fichiers** les compte ; **Mettre à la
+d'un ancien nom, ou les vôtres. **Où** les compte ; **Mettre à la
 corbeille…** les liste, puis les y envoie une fois que vous l'acceptez. Un
 dossier qui contient des scans du rouleau ou un `plenka.toml` est laissé de côté.
 
 ## Quelques vues seulement
 
-[Sélectionnez les vues](light-table.md#plusieurs-vues-à-la-fois), puis
-choisissez **Sélection** sous **Vues**, ou l'export dans le menu d'une vue. Seuls
+[Sélectionnez les vues](light-table.md#plusieurs-vues-à-la-fois) à
+cette étape : le panneau passe en ambre et le bouton les compte. Plusieurs vues
+sélectionnées avant d'y venir le restent.
+L'export du menu d'une vue fait de même. **Tout le rouleau** revient à toutes. Seuls
 leurs positifs sont écrits :
 
 - chacun est le même que dans un export du rouleau entier, dont l'analyse

@@ -46,7 +46,7 @@ votre scanner](new-scanner.md).
 
 ## 3. L'aperçu
 
-1. Lancez plenka (`plenka-gui`). Il s'ouvre sur l'écran **Numériser**.
+1. Lancez plenka (`plenka-gui`). Il s'ouvre sur **Numériser**.
 2. Cliquez sur **Nouveau rouleau…**, au milieu : nommez-le `essai-scanner` et
    mettez-le sur votre bureau, par exemple.
 3. Choisissez votre **Film**. Laissez **Format** sur `auto`.
@@ -70,7 +70,7 @@ trois minutes, passez à l'étape 5.
    demande.
 4. Cliquez sur **Numériser 1 vue**, et attendez : quelques minutes.
 
-**Vous devez voir** votre photo, en positif, sur la table lumineuse.
+**Vous devez voir** votre photo, en positif, sur la planche.
 Est-elle nette, entière, avec des couleurs plausibles ? Elles n'ont pas
 besoin d'être parfaites.
 

@@ -6,13 +6,13 @@ preset of contrast and one of grain go together.
 
 ## Use one
 
-1. Choose what it is for, at the top of the **Settings** tab: **Whole roll**,
-   or the frames selected.
+1. Go where what it is for is set: the **sheet** for the whole roll, or for the
+   frames selected there; **Frame** for one alone.
 2. **Presets**, then its name. The settings it holds show under the pointer;
    the first line of the menu says what it will change.
 
 It is done at once, and one <kbd>Ctrl</kbd>+<kbd>Z</kbd> takes it back.
-**Compare** (<kbd>A</kbd>) shows the frame before. A preset already in force
+**Before/after** (<kbd>A</kbd>) shows the frame before. A preset already in force
 is marked in the menu.
 
 A message says what was left alone:

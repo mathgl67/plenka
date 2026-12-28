@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! The Export tab: the positives' names, the recipes the roll is exported
+//! The Export step: the positives' names, the recipes the roll is exported
 //! by, its signature and its border, the contact sheet (the roll's settings,
 //! saved in plenka.toml, which change no preview), the files the export
 //! writes, and the export.
@@ -11,6 +11,7 @@ use crate::i18n::{t, tr};
 use crate::keymap::{hint, Act};
 use crate::widgets;
 use super::settings_panel::{text_key, weak, Change};
+use super::steps::Step;
 use super::{border, notice, value_text, App};
 use eframe::egui;
 use plenka_roll::borders::Choice;
@@ -127,6 +128,14 @@ impl Mark {
     }
 }
 
+/// Edit…, of the window where `mark`s are made: the one `now` chosen, by its
+/// place among `names`.
+fn edit_button(ui: &mut egui::Ui, mark: Mark, now: Option<&str>, names: &[(String, String)]) -> Option<(Mark, Option<usize>)> {
+    let b = ui.button(tr!("Edit…")).on_hover_text(mark.library());
+    b.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, mark.edit()));
+    b.clicked().then(|| (mark, now.and_then(|r| names.iter().position(|n| n.0 == r))))
+}
+
 /// A list of `names` (as written, as shown) for `mark`, `now` chosen;
 /// `unset`: what no choice is called, what "none" is, and whether it is
 /// offered too. The choice made.
@@ -174,7 +183,8 @@ pub(super) fn part_hint() -> &'static str {
 }
 
 impl App {
-    /// The Export tab.
+    /// The Export step: what is written, what it is dressed with, where. Of
+    /// the frames selected, else of the whole roll.
     pub(super) fn export_panel(&mut self, ui: &mut egui::Ui) {
         let Ok(res) = &self.resolved else {
             let e = self.resolved.as_ref().err().cloned().unwrap_or_default();
@@ -184,35 +194,74 @@ impl App {
         let roll = res.roll.clone();
         // The recipes ticked: the roll's, else the user's default ones.
         let chosen = self.exported_by();
-        let mut set = None;
-        widgets::heading(ui, tr!("Frames"));
-        let selected = self.selection();
-        self.export_part &= !selected.is_empty();
-        let whole = widgets::Segment::new(false, tr!("Whole roll")).hover(tr!("Every frame but those rejected: the files replaced go to the trash"));
-        let part = widgets::Segment::new(true, tr!("Selection ({})", selected.len())).hover(part_hint()).enabled(!selected.is_empty());
-        widgets::segmented(ui, &mut self.export_part, &[whole, part], true);
+        widgets::heading(ui, tr!("What is written"));
+        let mut set = self.recipe_rows(ui, &chosen);
+        set = self.contact_rows(ui, &roll).or(set);
         ui.add_space(look::GAP);
-        widgets::heading(ui, tr!("Positives"));
-        set = self.recipe_rows(ui, &chosen).or(set);
-        ui.add_space(look::TIGHT);
+        widgets::heading(ui, tr!("Signature and border"));
+        let part = self.selection();
+        if part.is_empty() {
+            self.mark_rows(ui, &roll, &chosen);
+        } else {
+            self.own_mark_rows(ui, &part);
+        }
+        ui.add_space(look::GAP);
+        widgets::heading(ui, tr!("Where"));
         egui::Grid::new("export").num_columns(2).min_col_width(NAMES).show(ui, |ui| {
             set = self.name_row(ui, &roll).or(set.take());
         });
-        ui.add_space(look::GAP);
-        widgets::heading(ui, tr!("Signature and border"));
-        self.mark_rows(ui, &roll, &chosen);
-        ui.add_space(look::GAP);
-        widgets::heading(ui, tr!("Contact sheet"));
-        set = self.contact_rows(ui, &roll).or(set);
         if let Some((key, v)) = set {
             self.set(None, key, v);
             self.resolve();
         }
-        ui.add_space(look::GAP);
-        widgets::heading(ui, tr!("Files"));
         self.export_files(ui, &roll);
-        ui.add_space(look::GAP);
-        self.export_button(ui, true);
+    }
+
+    /// The signature and the border of the frames `part` alone, over the
+    /// roll's.
+    fn own_mark_rows(&mut self, ui: &mut egui::Ui, part: &[usize]) {
+        let active = self.selected.and_then(|i| self.frames.get(i)).and_then(|f| self.settings.frames.get(&f.number));
+        let now = Mark::ALL.map(|m| active.and_then(|t| t.get(m.key())).map(value_text));
+        let (mut given, mut edit) = (None, None);
+        egui::Grid::new("export-own-dress").num_columns(2).min_col_width(NAMES).show(ui, |ui| {
+            for (mark, now) in Mark::ALL.into_iter().zip(&now) {
+                ui.label(mark.name());
+                let names = self.mark_names(mark);
+                ui.horizontal(|ui| {
+                    if let Some(v) = choose(ui, mark, now.as_deref(), (tr!("as the roll"), mark.none(), true), &names) {
+                        given = Some((mark, v));
+                    }
+                    edit = edit_button(ui, mark, now.as_deref(), &names).or(edit);
+                });
+                ui.end_row();
+                self.gone_rows(ui, mark);
+            }
+        });
+        self.edit_marks(edit);
+        if let Some((mark, v)) = given {
+            self.give_frames(mark, part, v.as_deref());
+        }
+    }
+
+    /// In the grid of the signature and the border: the names of `mark` used
+    /// that the user's file no longer has. No export while there is one.
+    fn gone_rows(&self, ui: &mut egui::Ui, mark: Mark) {
+        let used = std::iter::once(&self.settings.roll).chain(self.settings.frames.values()).filter_map(|t| t.get(mark.key())).map(value_text);
+        let gone: std::collections::BTreeSet<String> = used.filter(|v| self.unknown(mark, v)).collect();
+        for name in &gone {
+            ui.label("");
+            notice::error(ui, match mark { Mark::Signature => tr!("{}: no such signature", name), Mark::Border => tr!("{}: no such border", name) });
+            ui.end_row();
+        }
+    }
+
+    /// The window of the signatures or of the borders, on the one said by
+    /// `edit_button`.
+    fn edit_marks(&mut self, edit: Option<(Mark, Option<usize>)>) {
+        if let Some((mark, shown)) = edit {
+            let (open, at) = match mark { Mark::Signature => (&mut self.signing.window.open, &mut self.signing.window.shown), Mark::Border => (&mut self.bordering.open, &mut self.bordering.shown) };
+            (*open, *at) = (true, shown.unwrap_or(*at));
+        }
     }
 
     /// The positives' name (`--name`), typed: the setting it changes.
@@ -260,7 +309,6 @@ impl App {
     /// exist; the recipes' window. The setting changed.
     fn recipe_rows(&mut self, ui: &mut egui::Ui, chosen: &[String]) -> Option<Change> {
         let mut set = None;
-        ui.label(tr!("Recipes"));
         for recipe in &self.library.recipes.list {
             let mut on = chosen.contains(&recipe.name);
             let summary = super::recipes::in_short(recipe);
@@ -335,16 +383,11 @@ impl App {
     }
 
     /// Menus of the signatures and of the borders for the selected frames,
-    /// frame `i`'s own ticked (greyed unless `on`): the one chosen, none: the
-    /// roll's.
-    pub(super) fn mark_menus(&self, ui: &mut egui::Ui, i: usize, on: bool) -> Option<(Mark, Option<String>)> {
+    /// frame `i`'s own ticked: the one chosen, none: the roll's.
+    pub(super) fn mark_menus(&self, ui: &mut egui::Ui, i: usize) -> Option<(Mark, Option<String>)> {
         let own = self.frames.get(i).and_then(|f| self.settings.frames.get(&f.number));
         let mut to = None;
         for mark in Mark::ALL {
-            if !on {
-                ui.add_enabled(false, egui::Button::new(mark.name()));
-                continue;
-            }
             let now = own.and_then(|t| t.get(mark.key())).map(value_text);
             let none = plenka_roll::signatures::NONE.to_string();
             ui.menu_button(mark.name(), |ui| {
@@ -383,21 +426,10 @@ impl App {
                     if let Some(v) = choose(ui, mark, now.as_deref(), unset, &names) {
                         given = Some((mark, vec![None], v));
                     }
-                    let b = ui.button(tr!("Edit…")).on_hover_text(mark.library());
-                    b.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, mark.edit()));
-                    if b.clicked() {
-                        edit = Some((mark, now.as_ref().and_then(|r| names.iter().position(|n| n.0 == *r))));
-                    }
+                    edit = edit_button(ui, mark, now.as_deref(), &names).or(edit);
                 });
                 ui.end_row();
-                // Names the user's file no longer has.
-                let used = std::iter::once(&self.settings.roll).chain(self.settings.frames.values()).filter_map(|t| t.get(mark.key())).map(value_text);
-                let gone: std::collections::BTreeSet<String> = used.filter(|v| self.unknown(mark, v)).collect();
-                for name in &gone {
-                    ui.label("");
-                    notice::error(ui, match mark { Mark::Signature => tr!("{}: no such signature", name), Mark::Border => tr!("{}: no such border", name) });
-                    ui.end_row();
-                }
+                self.gone_rows(ui, mark);
                 if self.any_mark(mark) {
                     let on_all = recipes.iter().all(|r| r.takes(mark.on(roll)));
                     if recipes.is_empty() {
@@ -432,10 +464,7 @@ impl App {
             }
             self.shown_by(ui);
         });
-        if let Some((mark, shown)) = edit {
-            let (open, at) = match mark { Mark::Signature => (&mut self.signing.window.open, &mut self.signing.window.shown), Mark::Border => (&mut self.bordering.open, &mut self.bordering.shown) };
-            (*open, *at) = (true, shown.unwrap_or(*at));
-        }
+        self.edit_marks(edit);
         if let Some((mark, names)) = on {
             self.set(None, mark.on_key(), (!names.is_empty()).then(|| toml::Value::Array(names.into_iter().map(toml::Value::String).collect())));
             self.resolve();
@@ -506,12 +535,15 @@ impl App {
     fn contact_rows(&mut self, ui: &mut egui::Ui, roll: &ConvertArgs) -> Option<Change> {
         let mut set = None;
         let mut contact = roll.contact_sheet;
-        let check = widgets::checkbox(ui, &mut contact, tr!("Make a contact sheet")).on_hover_text(tr!("A one-page PDF of the roll, frames as on the film, with the roll's information"));
+        let check = widgets::checkbox(ui, &mut contact, tr!("Contact sheet (PDF)")).on_hover_text(tr!("A one-page PDF of the roll, frames as on the film, with the roll's information"));
         if check.changed() {
             set = Some(("contact-sheet", contact.then_some(toml::Value::Boolean(true))));
         }
         if !contact {
             return set;
+        }
+        if !self.selection().is_empty() {
+            ui.weak(tr!("Left as it is: only an export of the whole roll makes it"));
         }
         ui.indent("contact", |ui| {
             egui::Grid::new("contact-sheet").num_columns(2).min_col_width(NAMES - ui.spacing().indent).show(ui, |ui| {
@@ -584,7 +616,8 @@ impl App {
     /// Where the export writes: each recipe's first file (of the frames
     /// exported), the contact sheet; or why it cannot.
     fn export_files(&mut self, ui: &mut egui::Ui, roll: &ConvertArgs) {
-        let first = self.selection().first().copied().filter(|_| self.export_part).unwrap_or(0);
+        let part = self.selection();
+        let first = part.first().copied().unwrap_or(0);
         if let Some(dir) = self.dir.clone().filter(|_| !self.panel.no_recipe) {
             // The name being typed, or the one set; each recipe's first file.
             let typed = self.panel.texts.get(&text_key(None, "name")).filter(|t| !t.trim().is_empty()).map(|t| plenka_roll::files::parse_name(t.trim()).map(|_| ()));
@@ -594,7 +627,7 @@ impl App {
                 }
                 (_, Ok(outputs)) => {
                     let mut lines: Vec<String> = outputs.get(first).into_iter().flatten().map(|o| o.path.strip_prefix(&dir).unwrap_or(&o.path).display().to_string()).map(|p| format!("{p}…")).collect();
-                    if let Some(c) = self.export_args().and_then(|a| a.contact).filter(|_| roll.contact_sheet && !self.export_part) {
+                    if let Some(c) = self.export_args().and_then(|a| a.contact).filter(|_| roll.contact_sheet && part.is_empty()) {
                         lines.push(c.strip_prefix(&dir).unwrap_or(&c).display().to_string());
                     }
                     // The roll's folder by its name, the whole path under the pointer.
@@ -655,9 +688,9 @@ impl App {
         }
     }
 
-    /// What the Export tab's button does: the whole roll, or the selection.
+    /// What the Export step's button does: the selection, else the whole roll.
     pub(super) fn export_as_shown(&mut self, ctx: &egui::Context) {
-        if self.export_part && !self.selection().is_empty() {
+        if !self.selection().is_empty() {
             self.ask_export_selection(ctx);
         } else {
             self.ask_export(ctx);
@@ -684,13 +717,12 @@ impl App {
     }
 
     /// The export's button, or its progress and Stop while it runs, then
-    /// how it went. `wide`: the tab's, across it, for the frames and the
-    /// recipes it says, the only one that writes; the top bar's shows the tab.
-    pub(super) fn export_button(&mut self, ui: &mut egui::Ui, wide: bool) {
+    /// how it went: for the frames and the recipes it says.
+    pub(super) fn export_button(&mut self, ui: &mut egui::Ui) {
         match &self.export {
             Some(e) if e.done.is_none() => {
                 let text = if e.pass == plenka_roll::progress::Pass::Analysis { tr!("measuring {} / {}", e.at, e.count) } else { tr!("writing {} / {}", e.at, e.count) };
-                let width = if wide { ui.available_width() - 60.0 } else { 160.0 };
+                let width = ui.available_width() - 60.0;
                 ui.horizontal(|ui| {
                     ui.add(egui::ProgressBar::new(e.at as f32 / e.count.max(1) as f32).desired_width(width).text(text));
                     if ui.button(tr!("Stop")).clicked() {
@@ -698,17 +730,9 @@ impl App {
                     }
                 });
             }
-            _ if !wide => {
-                let open = self.tab == super::Tab::Export && !self.hide_panel && self.screen == super::Screen::Roll;
-                let hover = hint(tr!("What the export writes, and the button that starts it"), Act::Export);
-                let text = tr!("Export…");
-                let button = if open { ui.add(egui::Button::selectable(true, text)) } else { widgets::primary_button(ui, self.dir.is_some(), text, false) };
-                if button.on_hover_text(hover).clicked() {
-                    self.show_tab(ui.ctx(), super::Tab::Export);
-                }
-            }
             _ => {
-                let part = self.export_part.then(|| self.not_rejected(self.selection()));
+                let selected = self.selection();
+                let part = (!selected.is_empty()).then(|| self.not_rejected(selected));
                 let ready = self.export_ready() && part.as_ref().is_none_or(|p| !p.is_empty());
                 let written = self.not_rejected(0..self.frames.len()).len();
                 let text = match part.as_deref() {
@@ -729,15 +753,16 @@ impl App {
         }
     }
 
-    /// How this roll's last export ended; `wide`: in the tab, with what it
-    /// wrote and the way to it.
+    /// How this roll's last export ended; `wide`: at the Export step, with
+    /// what it wrote and the way to it; else in the bar, from the others.
     pub(super) fn export_outcome(&mut self, ui: &mut egui::Ui, wide: bool) {
         // Of this roll: another may have been opened since.
         let export = self.export.as_ref().filter(|e| e.scans.first().and_then(|s| s.parent()) == self.dir.as_deref());
         match export.and_then(|e| Some((e.done.as_ref()?, &e.made))) {
+            _ if !wide && self.step() == Step::Export => {}
             Some((Ok(()), _)) if !wide => {
-                if ui.link(tr!("exported")).on_hover_text(tr!("Show the files, in the Export tab")).clicked() {
-                    self.show_tab(ui.ctx(), super::Tab::Export);
+                if ui.link(tr!("exported")).on_hover_text(tr!("Show the files, in Export")).clicked() {
+                    self.go(ui.ctx(), Step::Export);
                 }
             }
             Some((Ok(()), made)) => {

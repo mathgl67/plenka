@@ -185,8 +185,9 @@ mod tests {
         assert!(missing.is_empty(), "no French for:\n{}", missing.iter().map(|t| format!("{t:?} = \"\"")).collect::<Vec<_>>().join("\n"));
         for (en, fr) in FR.iter() {
             assert_eq!(placeholders(en), placeholders(fr), "{en:?} -> {fr:?}");
-            assert!(texts.iter().any(|t| t == en), "{en:?}: in fr.toml, not in the interface");
         }
+        let gone: Vec<&str> = FR.keys().copied().filter(|en| !texts.iter().any(|t| t == en)).collect();
+        assert!(gone.is_empty(), "in fr.toml, not in the interface:\n{}", gone.iter().map(|t| format!("{t:?}")).collect::<Vec<_>>().join("\n"));
     }
 
     #[test]

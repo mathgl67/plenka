@@ -15,11 +15,11 @@ menu du rouleau en haut à gauche, qui dit aussi où en est la protection.
 ## Protéger un rouleau
 
 **Protéger** : la taille de la parité, et les vues perdues qu'elle suffit à
-refaire, sont écrites au-dessus du bouton. Vous pouvez fermer la fenêtre entre-temps : la barre du haut montre
+refaire, sont écrites au-dessus du bouton. Vous pouvez fermer la fenêtre entre-temps : la barre montre
 l'avancement.
 
 Quand des scans sont ensuite ajoutés, renumérotés ou supprimés, **Protection à
-refaire** apparaît dans la barre du haut (dans une fenêtre étroite, seulement dans
+refaire** apparaît dans la barre (dans une fenêtre étroite, seulement dans
 le menu du rouleau).
 
 En ligne de commande :

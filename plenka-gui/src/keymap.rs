@@ -17,9 +17,9 @@ use egui::Key;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Act {
     Help,
-    SettingsTab,
-    InformationTab,
-    ExportTab,
+    FrameStep,
+    InformationStep,
+    ExportStep,
     Export,
     OpenRoll,
     Save,
@@ -56,7 +56,6 @@ pub enum Act {
     ExtendDown,
     ExtendFirst,
     ExtendLast,
-    Target,
     /// The setting of this digit active: [`CHOSEN`].
     Choose(usize),
     SettingUp,
@@ -276,11 +275,11 @@ const SECTIONS: &[Section] = &[
         title: "Frame view",
         at: VIEW,
         rows: &[
-            row(FRAME, &[(Act::Crop, &[key(Key::C)])], "crop: the picture's outline to drag, held to a ratio"),
-            row(FRAME, &[(Act::Masks, &[key(Key::M)])], "the masks: a circle, a gradient or brush strokes, lighter or darker"),
-            row(FRAME, &[(Act::Retouch, &[key(Key::S)])], "retouch (stamp): dust, a hair or a scratch covered with a clean place"),
-            row(FRAME, &[(Act::Print, &[key(Key::T)])], "print: the exposure in stops, the paper's grade, test strips"),
-            row(FRAME, &[(Act::Ring, &[key(Key::G)])], "variants: the frame among others of its color or tone, to click the right one"),
+            row(ROLL, &[(Act::Crop, &[key(Key::C)])], "crop: the picture's outline to drag, held to a ratio"),
+            row(ROLL, &[(Act::Masks, &[key(Key::M)])], "the masks: a circle, a gradient or brush strokes, lighter or darker"),
+            row(ROLL, &[(Act::Retouch, &[key(Key::S)])], "retouch (stamp): dust, a hair or a scratch covered with a clean place"),
+            row(ROLL, &[(Act::Print, &[key(Key::T)])], "print: the exposure in stops, the paper's grade, test strips"),
+            row(ROLL, &[(Act::Ring, &[key(Key::G)])], "variants: the frame among others of its color or tone, to click the right one"),
             row(FRAME, &[(Act::Negative, &[key(Key::N)])], "the negative and the picture's place"),
             row(FRAME, &[(Act::Compare, &[key(Key::A)])], "before and after side by side; held: the picture before the changes"),
             row(FRAME, &[(Act::Clipping, &[key(Key::J)])], "where the picture is clipped: white in red, black in blue"),
@@ -290,7 +289,7 @@ const SECTIONS: &[Section] = &[
             row(FRAME | SCAN, &[(Act::ZoomIn, &[key(Key::Plus), key(Key::Equals)]), (Act::ZoomOut, &[key(Key::Minus)])], "zoom in, out (or the wheel)"),
             note(FRAME | SCAN, "drag, Space+drag", "move the image (right or middle button on the scan's frames)"),
             row(FRAME, &[(Act::Filmstrip, &[key(Key::F6)])], "show or hide the filmstrip under the frame"),
-            row(FRAME, &[(Act::Done, &[key(Key::Enter)])], "done with the tool in hand, then back to the light table (or Escape)"),
+            row(FRAME, &[(Act::Done, &[key(Key::Enter)])], "done with the tool in hand, then back to the sheet (or Escape)"),
         ],
     },
     Section {
@@ -340,7 +339,7 @@ const SECTIONS: &[Section] = &[
         ],
     },
     Section {
-        title: "Light table",
+        title: "Sheet",
         at: TABLE,
         rows: &[
             named(TABLE, &[(Act::RowUp, &[key(Key::ArrowUp)]), (Act::RowDown, &[key(Key::ArrowDown)])], "Up, Down", "the frame above, below"),
@@ -362,7 +361,7 @@ const SECTIONS: &[Section] = &[
         title: "Scan screen",
         at: SCAN,
         rows: &[
-            row(ROLL, &[(Act::OpenScan, &[ctrl(Key::P)])], "from the roll: the Scan screen"),
+            row(ROLL, &[(Act::OpenScan, &[ctrl(Key::P)])], "from the roll: Scan"),
             row(SCAN, &[(Act::Preview, &[ctrl(Key::P)])], "on it: preview the holder"),
             row(SCAN, &[(Act::Scan, &[ctrl(Key::Enter)])], "scan the frames of the preview; the roll comes back with the first one"),
             row(SCAN, &[(Act::RemoveArea, &[key(Key::Delete), key(Key::Backspace)])], "remove the selected frame of the holder"),
@@ -381,7 +380,7 @@ const SECTIONS: &[Section] = &[
             note(SETTINGS, "Ctrl+C, Ctrl+V", "copy the frame's own settings, paste them on the selected frames"),
             row(ROLL, &[(Act::ResetFrames, &[ctrl_shift(Key::R)])], "the selected frames back to the roll's settings"),
             row(SETTINGS, &[(Act::DeleteFrames, &[key(Key::Delete)])], "delete the selected frames: their scans to the trash, after asking"),
-            note(ROLL, "right click", "the same on a frame of the light table"),
+            note(ROLL, "right click", "the same on a frame of the sheet"),
         ],
     },
     Section {
@@ -409,11 +408,10 @@ const SECTIONS: &[Section] = &[
                     (Act::SettingDownFine, &[alt_shift(Key::ArrowDown), shift(Key::PageDown)]),
                 ],
                 "Alt+Up, Down",
-                "the same, on the light table too (or Page Up, Page Down)",
+                "the same, on the sheet too (or Page Up, Page Down)",
             ),
             named(SETTINGS, &[(Act::SettingBefore, &[alt(Key::ArrowLeft)]), (Act::SettingAfter, &[alt(Key::ArrowRight)])], "Alt+Left, Right", "the previous, the next setting active"),
             row(SETTINGS, &[(Act::SettingDefault, &[key(Key::Backspace)])], "the active setting back to its default (a frame's: to the roll's)"),
-            row(SETTINGS, &[(Act::Target, &[key(Key::V)])], "the whole roll's settings, or the selected frame's"),
             row(SETTINGS, &[(Act::Pipette, &[key(Key::I)])], "the pipette in the frame view: what should be black; again: white, then gray"),
             note(SETTINGS, "wheel", "on the active setting: move it a step (Shift: a fine step); with Ctrl, on any setting; elsewhere: scroll"),
             note(SETTINGS, "double-click", "on a setting's name or slider: back to its default"),
@@ -426,9 +424,14 @@ const SECTIONS: &[Section] = &[
             row(ANY, &[(Act::OpenRoll, &[ctrl(Key::O)])], "open a roll"),
             row(ANY, &[(Act::Save, &[ctrl(Key::S)])], "save now (it also is by itself, after each change)"),
             row(ANY, &[(Act::Undo, &[ctrl(Key::Z)]), (Act::Redo, &[ctrl_shift(Key::Z), ctrl(Key::Y)])], "undo, redo"),
-            named(ANY, &[(Act::SettingsTab, &[ctrl(Key::Num1)]), (Act::InformationTab, &[ctrl(Key::Num2)]), (Act::ExportTab, &[ctrl(Key::Num3)])], "Ctrl+1, 2, 3", "the Settings, Information, Export tab"),
-            row(ANY, &[(Act::Export, &[ctrl(Key::E)])], "the Export tab; again: export"),
-            row(ANY, &[(Act::LightTable, &[ctrl(Key::L)])], "the light table, from any screen, even while typing"),
+            named(
+                ANY,
+                &[(Act::OpenScan, &[ctrl(Key::Num1)]), (Act::LightTable, &[ctrl(Key::Num2)]), (Act::FrameStep, &[ctrl(Key::Num3)]), (Act::InformationStep, &[ctrl(Key::Num4)]), (Act::ExportStep, &[ctrl(Key::Num5)])],
+                "Ctrl+1, 2, 3, 4, 5",
+                "in the left column: Scan, Sheet, Frame, Info, Export; even while typing",
+            ),
+            row(ANY, &[(Act::Export, &[ctrl(Key::E)])], "Export; again: export"),
+            row(ANY, &[(Act::LightTable, &[ctrl(Key::L)])], "the sheet too"),
             row(ROLL, &[(Act::SidePanel, &[key(Key::F7)]), (Act::Histogram, &[key(Key::F8)])], "show or hide the side panel, the histogram"),
             row(ROLL, &[(Act::Background, &[key(Key::F9)])], "the pictures' background: middle gray, black, white"),
             row(ANY, &[(Act::FullScreen, &[key(Key::F11)])], "the window full screen, or back"),
@@ -526,7 +529,7 @@ mod tests {
     /// A section's rows act where it says, and a tool's come first in it.
     #[test]
     fn the_help_starts_with_the_screen() {
-        for (now, title) in [(TABLE, "Light table"), (VIEW, "Frame view"), (CROP, "Crop"), (LINES, "Perspective lines"), (MASKS, "Masks"), (RETOUCH, "Retouching"), (PRINT, "Print"), (SCAN, "Scan screen")] {
+        for (now, title) in [(TABLE, "Sheet"), (VIEW, "Frame view"), (CROP, "Crop"), (LINES, "Perspective lines"), (MASKS, "Masks"), (RETOUCH, "Retouching"), (PRINT, "Print"), (SCAN, "Scan screen")] {
             let all = help(now);
             assert_eq!((all[0].title, all.len()), (title, SECTIONS.len()));
         }

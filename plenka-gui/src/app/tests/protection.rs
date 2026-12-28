@@ -15,9 +15,7 @@ fn click(h: &mut Harness<'_, App>, label: &str) {
 
 /// The window, opened by the roll's menu.
 fn open_window(h: &mut Harness<'_, App>, d: &Path) {
-    let name = d.file_name().unwrap().to_string_lossy().into_owned();
-    h.get(By::new().role(Role::Button).label(&name)).click();
-    h.run_steps(2);
+    open_roll_menu(h, d);
     click(h, "Protect the scans…");
     assert!(h.state().protection.open);
 }

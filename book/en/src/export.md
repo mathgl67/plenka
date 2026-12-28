@@ -1,4 +1,4 @@
-# The Export tab
+# Export
 
 The export writes the positives into the roll's folder, as
 [`plenka convert`](converting.md) would, with the roll's information
@@ -7,16 +7,14 @@ recipe is a format, a size and a color space, and writes into its own
 folder of the roll. A roll can be exported by several at once: full-size
 TIFFs in `tiff/` and 1920-pixel JPEGs in `jpeg-1920/`, for example.
 
-The **Export** tab of the side panel sets the roll's export; it is saved
-in `plenka.toml` with the other settings. Its sections: **Frames** (the whole roll or
-the selection), **Positives** (the recipes and the names), **Signature and
-border**, **Contact sheet** and **Files** (where they go), then the button that
-exports, which says how many frames and by which recipes.
-**Export…** in the top bar, or <kbd>Ctrl</kbd>+<kbd>E</kbd>, shows the tab;
-<kbd>Ctrl</kbd>+<kbd>E</kbd> pressed again there does what the button says.
+**Export**, at the foot of the left column (or <kbd>Ctrl</kbd>+<kbd>E</kbd>),
+sets it: **What is written**, the **Signature and border** it is dressed with,
+and **Where**. The button under them says how many frames and by which recipes;
+<kbd>Ctrl</kbd>+<kbd>E</kbd> pressed again does what it says. All of this is saved
+in `plenka.toml` with the other settings.
 
-![The Export tab](images/export.webp)
-*The Export tab, a contact sheet asked.*
+![Export](images/export.webp)
+*Export, a contact sheet asked.*
 
 | Setting | |
 |---|---|
@@ -25,15 +23,15 @@ exports, which says how many frames and by which recipes.
 | **Edit…** | under the recipes: the recipes' window: see [Recipes](exporting.md#recipes) |
 | **Signature**, **Border** | the roll's [signature](exporting.md#signatures-and-watermarks) and [border](exporting.md#borders), none by default (the `signature` and `border` keys of `plenka.toml`); **Edit…** opens the window of yours |
 | **on:** | with two recipes or more: the files that get it, all of them by default (the `signature-on` and `border-on` keys); never a DNG |
-| **frame N has its own** | the frames whose signature or border is not the roll's; **As the roll** brings them back to it. To give one to some frames: their menu (right-click), or **Signature** and **Border** over the light table |
+| **frame N has its own** | the frames whose signature or border is not the roll's; **As the roll** brings them back to it. To give one to some frames: select them, or use their menu (right-click) |
 | **Seen as** | when the recipes do not all give the same: the one the frames are shown as |
-| **Make a contact sheet** | also `<number>-contact.pdf` at the roll's root, with the frames per strip (**Per strip**), the strips' turn (**Strips**) and the page's orientation (**Page**) |
+| **Contact sheet (PDF)** | also `<number>-contact.pdf` at the roll's root, with the frames per strip (**Per strip**), the strips' turn (**Strips**) and the page's orientation (**Page**) |
 
-While the tab is open, the frames are shown with their signature and their
-border, on the light table and large, as the export will write them.
+At this step, the frames are shown with their signature and their
+border, on the sheet and large, as the export will write them.
 
-**Files** shows where the files go: each recipe's first file and the
-contact sheet. After an export, the tab says how many files were written and in how
+**Where** shows the files: each recipe's first file and the
+contact sheet. After an export, the panel says how many files were written and in how
 long, with a button to open each folder; the report lists the files and the dusty
 frames, and a version of the settings is kept in the
 [history](history.md#earlier-versions).
@@ -44,14 +42,16 @@ network drives), the export stops and the report says why: remove them
 yourself.
 
 The other files of these folders stay: those of a frame removed since or of a former
-name, or yours. **Files** counts them; **Move to trash…** lists them, then
+name, or yours. **Where** counts them; **Move to trash…** lists them, then
 sends them to the trash once you agree. A folder that holds scans of the roll
 or a `plenka.toml` is left out of this.
 
 ## Some frames only
 
-[Select the frames](light-table.md#several-frames-at-once), then choose
-**Selection** under **Frames**, or the export in a frame's menu. Only their positives are written:
+[Select the frames](light-table.md#several-frames-at-once) at this
+step: the panel turns amber and the button counts them. Several selected before
+coming to it stay so. The
+export in a frame's menu does the same. **Whole roll** goes back to every frame. Only their positives are written:
 
 - each is the same as in an export of the whole roll, whose analysis is
   still used;

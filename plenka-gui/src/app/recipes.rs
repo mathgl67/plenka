@@ -124,7 +124,7 @@ impl App {
             library::column(ui, "recipe", rest.with_max_y(rest.bottom() - foot), |ui| {
                 self.reciping.window.notices(ui, saved);
                 if let Some(gone) = &self.reciping.gone {
-                    super::notice::warning(ui, tr!("Other rolls may still be exported by “{}”: tick another recipe in their Export tab", gone));
+                    super::notice::warning(ui, tr!("Other rolls may still be exported by “{}”: tick another recipe there, in Export", gone));
                 }
                 if edited.list.get(shown).is_some() {
                     left = Self::recipe_fields(ui, &mut edited, shown, &mut typing);
@@ -304,7 +304,7 @@ impl App {
         if let Some(s) = r.signature.clone() {
             ui.add_space(look::GAP);
             let mut signs = true;
-            let hint = tr!("A signature of the recipe's own, from plenka 0.4.0, until a roll chooses one in its Export tab; unticked, it goes for good");
+            let hint = tr!("A signature of the recipe's own, from plenka 0.4.0, until a roll chooses one in Export; unticked, it goes for good");
             if crate::widgets::checkbox(ui, &mut signs, tr!("signed by {}", s)).on_hover_text(hint).changed() {
                 r.signature = None;
             }
@@ -334,7 +334,7 @@ impl App {
         let roll = res.roll.clone();
         let mut changed = false;
         for (key, names) in [("export", &roll.export), ("signature-on", &roll.signature_on), ("border-on", &roll.border_on)] {
-            // One gone that exports the roll is told in its Export tab.
+            // One gone that exports the roll is told at its Export step.
             if names.iter().any(|n| n == from) && (to.is_some() || key != "export") {
                 let names: Vec<toml::Value> = names.iter().filter_map(|n| if n == from { to } else { Some(n.as_str()) }).map(|n| toml::Value::String(n.into())).collect();
                 self.set(None, key, (!names.is_empty()).then_some(toml::Value::Array(names)));

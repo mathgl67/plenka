@@ -12,7 +12,7 @@ taille de l'écran, une vue les cache.
   scan, avant la conversion. Essayez 5 à 10 µm. C'est plus lent, et sans
   halo.
 
-Une vue marquée **floue ?** sur la table lumineuse a moins de détails que les
+Une vue marquée **floue ?** sur la planche a moins de détails que les
 autres du rouleau. La netteté ne ramène pas ce que l'objectif a manqué ;
 mais si le film était courbé dans le porte-film, numérisez la vue à
 nouveau.

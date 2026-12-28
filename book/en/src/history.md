@@ -6,7 +6,7 @@ The scans are never changed (at most renamed): whatever you do to a roll can be 
 
 <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes a change, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>
 (or <kbd>Ctrl</kbd>+<kbd>Y</kbd>) redoes it; so do the two arrows
-in the top bar. A message says what changed and whose it is: *undone: contrast,
+in the bar. A message says what changed and whose it is: *undone: contrast,
 whole roll*. After frames are deleted, undo brings back their settings, not
 their scans, which are in the system's trash.
 
@@ -16,7 +16,7 @@ settings back.
 
 ## Earlier versions
 
-**History** keeps versions of `plenka.toml` and `roll.toml` in the roll's
+**History**, in the roll's menu, keeps versions of `plenka.toml` and `roll.toml` in the roll's
 `.plenka/history/` folder:
 
 - one when the roll opens (as it was before);

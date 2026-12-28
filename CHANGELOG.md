@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### One column for every step
+
+- A column at the left leads through the work: **Scan**, **Sheet** (the light
+  table), **Frame** and its tools, **Info**, **Export**. It replaces the tabs, the
+  buttons between screens and the second bar. Ctrl+1 to 5 go to its steps.
+- The step says whose the settings are, and the panel writes it under its title:
+  the whole roll's on the sheet, the frame's own on a frame or with a tool. There
+  is nothing to switch any more, nor a V key; the variants change the frame alone.
+- **Info** has one form: the roll's, or the selected frames'; what is noted of each
+  frame is under it on the sheet.
+- **Export** says what is written, how it is dressed and where; its button stays at
+  the foot of the panel.
+- One bar: the roll's menu, which now holds **History**, undo and redo, and what the
+  step needs. **Positive**, **Negative** and **Before/after** (it was **Compare**)
+  are one choice; what is seen with the picture, and its background, are in **Show**.
+- A tool's key works from the sheet too: the frame selected opens with it.
+
 ### Print, as under the enlarger
 
 - **Print** (T), in the frame view: the exposure in stops (1/3, 1/6, 1/12; more
@@ -22,7 +39,7 @@
 ### Raw scans protected
 
 - **Protect the scans…**, in the roll's menu: a window that protects, checks and
-  repairs them; the top bar says when the protection is out of date.
+  repairs them; the bar says when the protection is out of date.
 - `plenka protect` writes parity beside a roll's raw scans, from which parts a
   disk lost over the years can be made again: 10% of their size and enough for a
   whole frame at least, or that alone (`--parity frame`). The files are PAR2: any program that reads it
@@ -46,7 +63,7 @@
 ### Presets
 
 - Settings kept under a name, for any roll: **Presets**, at the top of the
-  Settings tab, lays one on the whole roll or on the frames selected. It changes
+  settings, lays one on the whole roll or on the frames selected. It changes
   the settings it holds, and leaves the others; one undo takes it back.
 - **Save these settings…** keeps those changed, each ticked or not; **Manage
   presets…** renames, copies and removes them (`presets.toml` in the
@@ -67,7 +84,7 @@
   with a thin line whose edge can be uneven, as that of a negative carrier
   filed by hand. None by default; never on DNG.
 - The signature and the border are chosen by the roll, no longer by the export
-  recipe: **Signature** and **Border** in the Export tab (`signature` and
+  recipe: **Signature** and **Border** at the Export step (`signature` and
   `border` in `plenka.toml`), and other ones, or none, for the frames selected.
   They go on all the files but the DNG ones, or on those of some recipes
   (`signature-on`, `border-on`). Recipes of 0.4.0 that name a signature still
@@ -77,8 +94,8 @@
   takes a name, or values such as `width=5,color=black`.
 - A recipe can bring its files to a ratio (a square, 4:5…) without cutting the
   picture.
-- The frames are shown with their signature and border while the Export tab is
-  open, on the light table and large (this replaces the frame view's
+- The frames are shown with their signature and border at the Export
+  step, on the sheet and large (this replaces the frame view's
   **Signature** button); the recipes' window shows a frame as the recipe
   writes it.
 - A signature can be a caption **In the border**, under the photograph or over
@@ -106,7 +123,7 @@
 - **Light table** and **Frame view** side by side, first in the bar of both:
   where one is, and the way to the other. The frames' **Size** is in the light
   table's bar.
-- The light table's bar keeps its height when a frame is selected, and the frames
+- The sheet's bar keeps its height when a frame is selected, and the frames
   their place: what acts on them is greyed until then. A frame's menu also opens
   it large and mirrors it.
 - Every tool can be taken from the negative, and goes back to the positive. The
@@ -114,7 +131,7 @@
   paints a mask that the panel does not show.
 - The settings' sliders stay at the same height for the roll, a frame or
   several; the presets share the line under it where there is room. The
-  Information tab's fields are as wide as the panel.
+  information's fields are as wide as the panel.
 - **Renumber…**, in the roll's menu, gives the frames the numbers of the negative,
   for a film scanned from its last frame or emulsion side up: the last one
   first, strip by strip, from a number, or by hand, for the roll or the frames
@@ -137,7 +154,7 @@
 - The shadows and the highlights have a balance of their own (**Shadows** and
   **Highlights** in Color, `--balance-shadows`, `--balance-highlights`), for a
   cast that is not the same in both. On DNG too.
-- The Information tab offers the cameras, lenses, films, developers… of the rolls
+- The information offers the cameras, lenses, films, developers… of the rolls
   opened before.
 - A mask can keep to the light or the dark tones (**Tones** in its settings,
   `tones=FROM,TO` in `--zone`): a gradient darkens the sky and leaves the tree in
@@ -147,12 +164,9 @@
   angle and now the ratio are this frame's; **Use this ratio for the roll** gives
   the ratio to the others. The crop, the masks and the retouching have a
   **Done** button.
-- The light table's bar has a button to reject frames, and **All**, **Kept**,
-  **Rejected** once one is: with the rejected ones hidden, a frame rejected gives
+- The sheet's bar has a button to reject frames, and its **Show** menu chooses all,
+  **Those kept** or **Those rejected**: with the rejected ones hidden, a frame rejected gives
   way to the next.
-- The frame view's bar is shorter: the filmstrip, the clipping and the dust are
-  in one **Show** menu, their keys as before. Whose settings are edited is said
-  there only when the side panel is hidden.
 - Clearer words: **Ring** is now **Variants**, **Set as before** is **Compare from
   here**, a frame **set apart** has its **own settings**, "soft?" is "maybe soft";
   a line says what Shoulder, Keep hue and Adapt frames do.
@@ -163,8 +177,8 @@
   the batch takes once this scanner was timed; what the preview is doing; which
   frames found are to be looked at before the scan. A preview made for another
   film or format is dimmed.
-- The Information tab's fields are in groups, and **As the last roll** fills in the
-  camera and the film. The contact sheet's language is in the Export tab.
+- The information's fields are in groups, and **As the last roll** fills in the
+  camera and the film. The contact sheet's language is at the Export step.
 - Masks: the brush that refines a circle or a gradient comes after its settings;
   **Clear all** says what it removed, there and in the retouching.
 - The control that has the keyboard (Tab) is ringed, and the shortcuts still
@@ -177,23 +191,20 @@
   slider moves it five times slower.
 - An export replaces only the files it writes (the former ones go to the trash);
   it no longer empties the recipes' folders. The other files there are counted in
-  the Export tab, which can send them to the trash after listing them.
-- One button exports, at the bottom of the Export tab, and says the frames and the
-  recipes; the top bar's **Export…** shows the tab.
+  the Export step, which can send them to the trash after listing them.
+- One button exports, at the foot of its panel, and says the frames and the
+  recipes.
 - After an export: how many files, in how long, and a button to open each folder.
   An export or a scan over while another window is in front marks plenka's.
-- The Export tab shows what each recipe writes, and inserts the fields of a name.
-- Several frames selected on the light table take the settings changed, as they
-  took the turns and the resets: the whole roll took them, unless **V** was
-  pressed. One frame selected still leaves them to the whole roll.
-- The choice between the whole roll and the frame (V) is kept, for the light
-  table and for the frame view apart, and the messages say whose setting
-  changed.
-- Undo and redo are two arrows in the top bar, no longer in the **History**
+- The Export step shows what each recipe writes, and inserts the fields of a name.
+- Several frames selected on the sheet take the settings changed, as they
+  took the turns and the resets: the whole roll took them. One frame selected still leaves them to the whole roll.
+- The messages say whose setting changed.
+- Undo and redo are two arrows in the bar, no longer in the **History**
   menu, and say what they changed and whose it is.
 - A question has the keyboard on the answer that loses nothing (Enter gives it),
   and what removes something apart, in red.
-- A click beside the frames of the light table, or Escape again, selects none.
+- A click beside the frames of the sheet, or Escape again, selects none.
 - The gray around a selected frame no longer gets lighter, which made its
   picture look darker than the others.
 - Messages stay as long as they take to read; a text pasted that is no settings
@@ -201,7 +212,7 @@
 - The errors often met, and the History's versions, are in French too.
 - On black and white, the variants (G) are in tone: exposure and contrast. Its
   color variants, which changed nothing there, are no longer offered.
-- A gear in the top bar holds the preferences: theme, language, graphics card,
+- A gear holds the preferences: theme, language, graphics card,
   statistics, and the **size of the interface**, 90 to 150 % (Ctrl +, -, 0). The
   **?** menu keeps the help, with a link to the guide; the sun and the moon are
   gone.
@@ -210,7 +221,7 @@
 - The foot of the settings' panel says what the active setting does, or the one
   under the pointer, with a link to its page of the guide.
 - The side panel can be dragged from 300 to 420 points; the filmstrip is lower in
-  a window that is not tall. The size of the light table's frames and the tab are
+  a window that is not tall. The size of the sheet's frames is
   kept between runs.
 - The recipes' window is laid out as the signatures' and the borders', and says
   which recipes export this roll.
@@ -291,7 +302,7 @@
   told as such.
 - `--restore` could fail on very faded color negatives.
 - Interface: a double click on the perspective's sliders gives 0, as told; the
-  finest step moves **Sharpen threshold**; Compare keeps the frame before a
+  finest step moves **Sharpen threshold**; **Before/after** keeps the frame before a
   crop or another setting that is measured again; a frame drawn from the
   margin of the holder's preview stops at its edge; a preview that cannot be
   made is told in the banner, no longer in the report alone; the question on

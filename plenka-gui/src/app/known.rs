@@ -2,7 +2,7 @@
 // Copyright (C) 2026 mathgl67
 
 //! What the rolls opened so far say of their camera, lenses, film…, offered
-//! where the Information tab asks for one. Kept by roll: a name corrected in
+//! where the Information step asks for one. Kept by roll: a name corrected in
 //! its roll is no longer offered as it was.
 
 use plenka_roll::roll::{Roll, RollFile, Value};

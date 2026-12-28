@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! The window: a roll's light table, its settings and the selected frame's.
+//! The window: a roll's sheet, its settings and the selected frame's.
 //!
 //! - this module: the state, opening a roll, the top bar;
 //! - [`messages`]: measuring and rendering started, the work's messages
@@ -9,15 +9,15 @@
 //! - [`saving`]: saving (automatic, a second after the last change);
 //! - [`history`]: undo, redo, and the History menu (the versions kept in
 //!   `.plenka/history`);
-//! - [`settings_panel`]: the Settings tab ([`settings_panel::Panel`]);
+//! - [`settings_panel`]: the settings ([`settings_panel::Panel`]);
 //! - [`recipes`]: the recipes' window; [`signature`]: the signatures' and
 //!   their preview;
 //! - [`start`], [`new_roll`]: without a roll, the ones opened before; a new
 //!   one, a folder dropped on the window;
-//! - [`information`]: the Information tab (`roll.toml`);
+//! - [`information`]: the Information step (`roll.toml`);
 //! - [`keys`]: the keyboard; [`help`]: the "?" menu, the keys' window, the
 //!   guide; [`preferences`]: the gear's menu;
-//! - [`views`]: the light table and the frame view; [`zones`]: the masks;
+//! - [`views`]: the sheet and the frame view; [`zones`]: the masks;
 //!   [`retouch`]: the stamp.
 
 mod crop;
@@ -51,6 +51,7 @@ mod border;
 mod borders;
 mod by_hand;
 mod signature;
+mod steps;
 mod start;
 mod support;
 #[cfg(test)]
@@ -62,7 +63,7 @@ mod zones;
 pub(crate) use delete::discard;
 use crate::look;
 use crate::i18n::{self, tr};
-use crate::keymap::{self, Act};
+use crate::keymap;
 use crate::question;
 use crate::scan::ScanScreen;
 use crate::work::{self, Which};
@@ -127,7 +128,7 @@ impl Frame {
     }
 }
 
-/// The roll's light table, or scanning.
+/// The roll's sheet, or scanning.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 enum Screen {
     #[default]
@@ -135,9 +136,10 @@ enum Screen {
     Scan,
 }
 
-/// What the right panel shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-enum Tab {
+/// What the roll's screen is for: with the frame view open or not and the tool
+/// in hand, the step (`steps::Step`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+enum Task {
     #[default]
     Settings,
     Information,
@@ -197,12 +199,12 @@ pub struct App {
     curves_path: Option<PathBuf>,
     /// The user's files changed outside plenka.
     by_hand: by_hand::ByHand,
-    tab: Tab,
+    task: Task,
     screen: Screen,
     scan: ScanScreen,
     /// The measuring and rendering under way, and their results.
     work: messages::Work,
-    /// The frames the light table showed last, rendered first.
+    /// The frames the sheet showed last, rendered first.
     visible: Vec<usize>,
     /// The active frame: shown large, its values in the panel.
     selected: Option<usize>,
@@ -211,11 +213,11 @@ pub struct App {
     also: BTreeSet<usize>,
     /// Where Shift and the arrows extended the selection to.
     reach: Option<usize>,
-    /// The frames on the light table and the filmstrip: all, or not.
+    /// The frames on the sheet and the filmstrip: all, or not.
     showing: selection::Showing,
     view: FrameView,
     thumb: f32,
-    /// The frames in a row of the light table, as last laid out: how far
+    /// The frames in a row of the sheet, as last laid out: how far
     /// Up and Down move.
     columns: usize,
     log: Vec<String>,
@@ -234,7 +236,7 @@ pub struct App {
     strip_shown: Option<usize>,
     /// The rolls opened, the latest first.
     recent: Vec<PathBuf>,
-    /// What those rolls said, for the Information tab.
+    /// What those rolls said, for the Information step.
     known: known::Known,
     covers: start::Covers,
     /// The new roll asked about; the folder the last one was put in.
@@ -245,9 +247,7 @@ pub struct App {
     /// and those last seen: when, beside which outputs.
     others: Option<Vec<PathBuf>>,
     others_seen: Option<(Instant, Vec<PathBuf>, Vec<PathBuf>)>,
-    /// The Export tab exports the selected frames only.
-    export_part: bool,
-    /// The Settings tab's state: whose settings, the active one, texts
+    /// The settings' state: whose settings, the active one, texts
     /// being typed.
     panel: settings_panel::Panel,
     /// The keyboard and mouse help shown.
@@ -261,7 +261,7 @@ pub struct App {
     toast: Option<(String, Instant)>,
     /// The report for support is being written.
     supporting: bool,
-    /// The light table scrolls to the selected frame (moved by the keys).
+    /// The sheet scrolls to the selected frame (moved by the keys).
     reveal: bool,
     /// The interface's language, if chosen (else the system's).
     lang: Option<i18n::Lang>,
@@ -286,7 +286,7 @@ pub struct App {
     leaving: Option<quit::Leaving>,
     /// A widget had the keyboard when the keys were last read.
     had_focus: bool,
-    /// The Information tab's first field takes the keyboard when next drawn.
+    /// The Information step's first field takes the keyboard when next drawn.
     focus_info: bool,
     /// The Performance window.
     perf: perf::PerfWindow,
@@ -338,7 +338,7 @@ impl App {
             resolved: Err(tr!("no roll").into()),
             saving: saving::Saving::default(),
             info: Info::new(RollFile::open(Path::new("")).expect("an empty roll file")),
-            tab: kept.tab,
+            task: Task::default(),
             screen: Screen::default(),
             scan: ScanScreen::new(work::usb_scanner()),
             work: messages::Work::new(&cc.egui_ctx),
@@ -360,7 +360,6 @@ impl App {
             export: None,
             others: None,
             others_seen: None,
-            export_part: false,
             panel: settings_panel::Panel::default(),
             help: false,
             keys: help::Keys::default(),
@@ -456,7 +455,6 @@ impl App {
         self.selected = None;
         self.also.clear();
         self.showing = Default::default();
-        self.export_part = false;
         self.work.stale = None;
         self.work.deferred = false;
         self.panel.texts.clear();
@@ -595,66 +593,63 @@ impl App {
         frames.added_to(&mut self.work.stale);
     }
 
+    /// The one bar: the roll, undo, what the step's middle needs, and at the
+    /// right what the work says.
     fn top_bar(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            let screens = [widgets::Segment::new(Screen::Roll, tr!("Roll")), widgets::Segment::new(Screen::Scan, tr!("Scan")).hover(tr!("Scan into the roll open"))];
-            widgets::segmented(ui, &mut self.screen, &screens, false);
-            ui.separator();
-            self.roll_menu(ui);
-            let roll = self.screen == Screen::Roll;
-            let left = self.measuring();
-            let exporting = self.export.as_ref().is_some_and(|e| e.done.is_none());
-            if roll {
-                self.history_menu(ui);
-                if self.dir.is_some() {
-                    self.undo_buttons(ui);
+        // A room of its own, whatever it says: the picture under the bar does
+        // not move with the renders.
+        let wide = ui.available_width() >= WIDE_BAR;
+        let state = if wide { 330.0 } else { 120.0 };
+        let height = selection::bar_height(ui);
+        ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), height), egui::Layout::right_to_left(egui::Align::Min), |ui| {
+            ui.allocate_ui_with_layout(egui::vec2(state, height), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.set_min_width(state);
+                ui.set_max_width(state);
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                self.work_state(ui, wide);
+            });
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true), |ui| {
+                ui.set_min_height(height);
+                self.roll_menu(ui);
+                if self.dir.is_none() || self.screen == Screen::Scan {
+                    return;
                 }
-            }
-            self.help_menu(ui);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                // In a narrow window, what the keys do too gives way to
-                // what the work says.
-                let status = if self.working() || self.scan.busy() { 330.0 } else { 110.0 };
-                if roll || exporting {
-                    self.export_button(ui, false);
-                    ui.separator();
-                }
-                let room = ui.available_width() - status;
-                self.preferences_menu(ui);
-                // What the pictures are seen on.
-                if roll && self.dir.is_some() && room > 110.0 {
-                    ui.separator();
-                    ui.scope(|ui| {
-                        ui.spacing_mut().item_spacing.x = 0.0;
-                        views::backdrop_choice(ui, &mut self.backdrop);
-                    });
-                }
-                // What comes and goes, on the right: the buttons and menus
-                // on the left stay where they are (an open menu with them).
+                self.undo_buttons(ui);
                 ui.separator();
-                self.save_state(ui);
-                self.export_outcome(ui, false);
-                self.protection_mark(ui);
-                ui.add_space(look::GAP);
-                if self.working() && ui.button(tr!("Stop")).on_hover_text(tr!("Stop the measuring and the renders under way (Escape)")).clicked() {
-                    self.stop_work();
-                }
-                if self.dir.is_some() && left > 0 {
-                    ui.label(tr!("measuring: {} of {} frames", self.frames.len() - left, self.frames.len()));
-                    ui.spinner();
-                } else if self.working() {
-                    ui.label(tr!("rendering"));
-                    ui.spinner();
-                }
-                if roll && self.scan.busy() {
-                    ui.separator();
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        let ctx = ui.ctx().clone();
-                        self.scan.progress(ui, &self.work.tx, &ctx);
-                    });
+                match self.selected.filter(|&i| self.view.open && i < self.frames.len()) {
+                    Some(i) => self.frame_view_bar(ui, i),
+                    None => self.selection_bar(ui),
                 }
             });
         });
+    }
+
+    /// What the work says, from the right: saved, exported, the measuring and
+    /// the renders under way and their Stop; in few words unless `wide`.
+    fn work_state(&mut self, ui: &mut egui::Ui, wide: bool) {
+        let left = self.measuring();
+        let working = self.working();
+        if wide || !working {
+            self.protection_mark(ui);
+            self.save_state(ui);
+            self.export_outcome(ui, false);
+            ui.add_space(look::GAP);
+        }
+        if working && ui.button(tr!("Stop")).on_hover_text(tr!("Stop the measuring and the renders under way (Escape)")).clicked() {
+            self.stop_work();
+        }
+        let done = self.frames.len() - left;
+        if self.dir.is_some() && left > 0 {
+            let long = tr!("measuring: {} of {} frames", done, self.frames.len());
+            let text = if wide { long.clone() } else { format!("{done}/{}", self.frames.len()) };
+            ui.label(text).on_hover_text(long);
+            ui.spinner();
+        } else if working {
+            if wide {
+                ui.label(tr!("rendering"));
+            }
+            ui.spinner().on_hover_text(tr!("rendering"));
+        }
     }
 
     /// The roll's menu, named by its folder: the folder typed or chosen
@@ -662,7 +657,7 @@ impl App {
     fn roll_menu(&mut self, ui: &mut egui::Ui) {
         let typed = PathBuf::from(self.path_input.trim());
         let name = typed.file_name().map(|n| n.to_string_lossy().into_owned());
-        let title = name.clone().unwrap_or_else(|| tr!("Open a roll…").to_string());
+        let title = name.clone().map_or_else(|| tr!("Open a roll…").to_string(), |n| shortened(&n));
         // Open through clicks inside: the folder is typed in it.
         let config = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
         let hover = if name.is_some() { typed.display().to_string() } else { tr!("Open a roll's folder, or create one for a new roll").to_string() };
@@ -706,6 +701,7 @@ impl App {
                 if self.protection_item(ui) {
                     ui.close();
                 }
+                self.history_menu(ui);
             }
             let recent: Vec<PathBuf> = self.recent.iter().filter(|d| d.is_dir()).cloned().collect();
             if !recent.is_empty() {
@@ -950,10 +946,9 @@ struct Remembered {
     spiral: u8,
     /// The interface's size, percent.
     size: Option<u16>,
-    /// The light table's frames, points; the side panel's tab. (Its width and
+    /// The sheet's frames, points. (The side panel's width and
     /// the groups folded are kept by egui, with its windows.)
     thumb: Option<f32>,
-    tab: Tab,
     /// The scans protected with enough parity for a whole frame.
     whole_frame: bool,
     /// The variants and the masks count in stops under the enlarger; the
@@ -962,11 +957,28 @@ struct Remembered {
     stop_step: Option<u8>,
 }
 
+/// The window's width from which the work says all it has to in the bar,
+/// points.
+const WIDE_BAR: f32 = 1250.0;
+
 /// The side panel's width, narrowest and widest, points.
 const PANEL: std::ops::RangeInclusive<f32> = 300.0..=420.0;
 
 /// How many rolls [`Remembered::recent`] keeps.
 const RECENT: usize = 10;
+
+/// A roll's name for the bar: its beginning and its end, if it is long.
+fn shortened(name: &str) -> String {
+    let all: Vec<char> = name.chars().collect();
+    if all.len() <= NAME {
+        return name.to_string();
+    }
+    let end = NAME / 3;
+    all[..NAME - end - 1].iter().chain(&['…']).chain(&all[all.len() - end..]).collect()
+}
+
+/// How many letters of a roll's name the bar shows.
+const NAME: usize = 24;
 
 /// `dir` first in `recent`, once.
 fn remember(recent: &mut Vec<PathBuf>, dir: &Path) {
@@ -1019,7 +1031,7 @@ impl eframe::App for App {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         App::save(self);
         self.save_cover();
-        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), rolls_in: self.rolls_in.clone(), paces: self.scan.paces.clone(), known: self.known.clone(), scan: self.scan.choices(), lang: self.lang, theme: self.theme, hide_histogram: self.hide_histogram, hide_filmstrip: self.hide_filmstrip, perf_stats_off: self.perf_stats_off, gpu_off: self.gpu_off, backdrop: self.backdrop, overlay: self.view.crop.overlay, spiral: self.view.crop.spiral, size: Some(self.size), thumb: Some(self.thumb), tab: self.tab, whole_frame: self.protection.whole_frame, stops: self.stops.on, stop_step: Some(self.stops.step) });
+        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), rolls_in: self.rolls_in.clone(), paces: self.scan.paces.clone(), known: self.known.clone(), scan: self.scan.choices(), lang: self.lang, theme: self.theme, hide_histogram: self.hide_histogram, hide_filmstrip: self.hide_filmstrip, perf_stats_off: self.perf_stats_off, gpu_off: self.gpu_off, backdrop: self.backdrop, overlay: self.view.crop.overlay, spiral: self.view.crop.spiral, size: Some(self.size), thumb: Some(self.thumb), whole_frame: self.protection.whole_frame, stops: self.stops.on, stop_step: Some(self.stops.step) });
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -1038,7 +1050,7 @@ impl eframe::App for App {
         self.undo_keys(&ctx);
         self.follow_target();
         // A roll left without a recipe ticked: only while it is seen.
-        self.panel.no_recipe &= self.tab == Tab::Export && !self.hide_panel && self.screen == Screen::Roll;
+        self.panel.no_recipe &= self.task == Task::Export && !self.hide_panel && self.screen == Screen::Roll;
         self.shortcuts(&ctx);
         self.follow_showing();
         self.follow_target();
@@ -1064,8 +1076,10 @@ impl eframe::App for App {
         self.leaving_window(&ctx);
         self.new_roll_window(&ctx);
         self.dropped(&ctx);
+        egui::Panel::left("column").resizable(false).exact_size(steps::COLUMN).frame(egui::Frame::side_top_panel(&ctx.global_style()).inner_margin(4)).show(ui, |ui| self.column(ui));
         if self.screen == Screen::Scan {
             egui::Panel::right("scan").default_size(320.0).show(ui, |ui| {
+                self.step_header(ui);
                 egui::ScrollArea::vertical().show(ui, |ui| self.scan.controls(ui, &self.work.tx));
             });
             egui::CentralPanel::default().show(ui, |ui| {
@@ -1076,47 +1090,40 @@ impl eframe::App for App {
             widgets::focus_ring(&ctx);
             return;
         }
-        // A frame's own settings edited: the panel tinted with the accent,
-        // seen from the corner of the eye.
+        // About frames, not the roll: the panel tinted with the accent, seen
+        // from the corner of the eye.
         let mut panel = egui::Frame::side_top_panel(&ctx.global_style());
-        if self.tab == Tab::Settings && self.panel.target == Target::Frame && self.selected.is_some() {
+        if self.about_frames() {
             panel = panel.fill(look::tinted(&ctx.global_style().visuals));
         }
         if !self.hide_panel && self.dir.is_some() {
             egui::Panel::right("settings").default_size(376.0).size_range(PANEL).frame(panel).show(ui, |ui| {
-                if !self.hide_histogram && self.dir.is_some() {
+                self.step_header(ui);
+                ui.add_space(look::TIGHT);
+                let settings = self.task == Task::Settings;
+                if settings && !self.hide_histogram {
                     self.histogram_view(ui);
                     ui.add_space(look::GAP);
                 }
-                let of = [keymap::keys_of(Act::SettingsTab), keymap::hint(tr!("The roll's information, written in each positive"), Act::InformationTab), keymap::hint(tr!("The positives' names, the recipes, the contact sheet"), Act::ExportTab)];
-                let tabs = [
-                    widgets::Segment::new(Tab::Settings, tr!("Settings")).hover(&of[0]),
-                    widgets::Segment::new(Tab::Information, tr!("Information")).hover(&of[1]),
-                    widgets::Segment::new(Tab::Export, tr!("Export")).hover(&of[2]),
-                ];
-                if widgets::segmented(ui, &mut self.tab, &tabs, true) && self.tab != Tab::Settings {
-                    self.put_tools_down();
-                }
-                ui.add_space(look::GAP);
                 let cropping = self.cropping() && self.resolved.is_ok();
-                if self.tab == Tab::Settings && self.resolved.is_ok() && !self.on_frame_alone() {
-                    self.target_header(ui);
-                    ui.add_space(look::TIGHT);
+                let foot = egui::Frame::new().inner_margin(egui::Margin { top: 6, bottom: 6, ..Default::default() });
+                if settings && self.resolved.is_ok() && !self.on_frame_alone() {
+                    egui::Panel::bottom("setting-help").resizable(false).frame(foot).show(ui, |ui| self.setting_help(ui));
+                } else if self.task == Task::Export {
+                    // Always in sight, however long what is over it.
+                    egui::Panel::bottom("export-foot").resizable(false).frame(foot).show(ui, |ui| self.export_button(ui));
                 }
-                if self.tab == Tab::Settings && self.resolved.is_ok() && !self.on_frame_alone() {
-                    egui::Panel::bottom("setting-help").resizable(false).frame(egui::Frame::new().inner_margin(egui::Margin { top: 6, bottom: 6, ..Default::default() })).show(ui, |ui| self.setting_help(ui));
-                }
-                let out = egui::ScrollArea::vertical().show(ui, |ui| match self.tab {
+                let out = egui::ScrollArea::vertical().show(ui, |ui| match self.task {
                     // Settings that do not read: said by their panel.
-                    Tab::Settings if self.masking() && self.resolved.is_ok() => self.zones_panel(ui),
-                    Tab::Settings if self.retouching() && self.resolved.is_ok() => self.retouch_panel(ui),
-                    Tab::Settings if self.printing() && self.resolved.is_ok() => self.print_panel(ui),
-                    Tab::Settings => match self.selected.filter(|_| cropping) {
+                    Task::Settings if self.masking() && self.resolved.is_ok() => self.zones_panel(ui),
+                    Task::Settings if self.retouching() && self.resolved.is_ok() => self.retouch_panel(ui),
+                    Task::Settings if self.printing() && self.resolved.is_ok() => self.print_panel(ui),
+                    Task::Settings => match self.selected.filter(|_| cropping) {
                         Some(i) => self.crop_panel(ui, i),
                         None => self.settings_panel(ui),
                     },
-                    Tab::Information => self.information_panel(ui),
-                    Tab::Export => self.export_panel(ui),
+                    Task::Information => self.information_panel(ui),
+                    Task::Export => self.export_panel(ui),
                 });
                 if out.state.clamped_offset().y != self.panel.offset {
                     (self.panel.offset, self.panel.scrolled) = (out.state.clamped_offset().y, Some(Instant::now()));
@@ -1128,7 +1135,7 @@ impl eframe::App for App {
             egui::Panel::bottom("filmstrip").resizable(false).show(ui, |ui| self.filmstrip(ui));
         }
         // The theme's background: the pictures' own (`Backdrop`) is only
-        // a mat around each, its cell on the light table and the filmstrip.
+        // a mat around each, its cell on the sheet and the filmstrip.
         egui::CentralPanel::default().show(ui, |ui| {
             if self.view.open {
                 self.frame_view(ui)

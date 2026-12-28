@@ -37,10 +37,10 @@
 
 - [La fenêtre](interface.md)
 - [L'écran Numériser](scan-screen.md)
-- [La table lumineuse](light-table.md)
+- [La planche](light-table.md)
 - [La vue d'une image](frame-view.md)
-- [L'onglet Informations](information.md)
-- [L'onglet Export](export.md)
+- [Informations](information.md)
+- [Exporter](export.md)
 - [Clavier et souris](keyboard.md)
 
 # Référence : commandes et fichiers

@@ -15,8 +15,8 @@ start again around it. Click until the middle looks right.
   stops.
 - Each step keeps the brightness: what one channel gains, the others lose.
   Two opposite clicks (bluer, then yellower) cancel.
-- A click sets **Balance**: the whole roll's, or the frame's when
-  **Frame N** is chosen in the settings or the frame has its own balance.
+- A click sets the **Balance** of this frame alone. For the whole roll's, move
+  **Balance** on the [sheet](light-table.md).
 
 At the command line, the same setting is `--balance`, in stops for red,
 green and blue: `--balance 0,-0.15,0` removes a green cast,
@@ -27,8 +27,9 @@ green and blue: `--balance 0,-0.15,0` removes a green cast,
 Click the pipette by **Balance** (or <kbd>I</kbd>: on a negative, the third one,
 after black and white; on a slide, the only one), then what should be gray in
 the picture: a road, a stone, a cloud, a gray card. The balance that makes it
-gray is set, its brightness kept, for the whole roll or for the frame when
-**Frame N** is chosen (or the frame has a balance of its own). Neither the
+gray is set, its brightness kept, for the whole roll when the
+pipette is taken from the [sheet](light-table.md), which then comes back, or for the frame when it is
+taken from the frame's own settings. Neither the
 deepest shadows nor a vivid color will do: it says so and changes nothing.
 
 A thing gray by itself may be colored by its light: snow in the shade is blue, a

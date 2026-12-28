@@ -18,9 +18,11 @@ mod scan;
 mod selection;
 mod settings;
 mod shots;
+mod steps;
 mod zones;
 
 use super::*;
+use crate::app::steps::Step;
 use crate::scan::Scanned;
 use crate::testroll::{bw_roll, synthetic_roll};
 use crate::work::Msg;
@@ -129,10 +131,24 @@ fn ring_rendered(h: &mut Harness<'_, App>) {
 
 /// Recompute, in the menu of the roll in `d`.
 fn recompute(h: &mut Harness<'_, App>, d: &Path) {
-    let name = d.file_name().unwrap().to_string_lossy().into_owned();
+    open_roll_menu(h, d);
+    h.get_by_label("Recompute").click();
+}
+
+/// The menu of the roll in `d`, by its name in the bar.
+fn open_roll_menu(h: &mut Harness<'_, App>, d: &Path) {
+    let name = super::shortened(&d.file_name().unwrap().to_string_lossy());
     h.get(By::new().role(Role::Button).label(&name)).click();
     h.run_steps(2);
-    h.get_by_label("Recompute").click();
+}
+
+/// `item`, in the bar's menu `menu`.
+fn in_menu(h: &mut Harness<'_, App>, menu: &str, item: &str) {
+    h.get(By::new().role(Role::Button).label(menu)).click();
+    h.run_steps(3);
+    // Its key may be beside it.
+    h.get_by_label_contains(item).click();
+    h.run_steps(3);
 }
 
 /// Export the whole roll, as the tab's button does.
@@ -150,4 +166,11 @@ fn unfold(h: &mut Harness<'_, App>, groups: &[&str]) {
         h.get_by_role_and_label(Role::Button, g).click();
         h.run_steps(2);
     }
+}
+
+/// Go to `step`, as its button in the left column does.
+fn go(h: &mut Harness<'_, App>, step: Step) {
+    let ctx = h.ctx.clone();
+    h.state_mut().go(&ctx, step);
+    h.run_steps(2);
 }

@@ -11,7 +11,7 @@ screen's size, a frame hides them.
 - **Deblur** goes further: it undoes the scanner's own blur, on the scan,
   before the conversion. Try 5 to 10 µm. It is slower, and leaves no halo.
 
-A frame marked **maybe soft** on the light table holds less detail than the
+A frame marked **maybe soft** on the sheet holds less detail than the
 others of the roll. Sharpening does not bring back what the lens missed;
 but if the film was curved in the holder, scan the frame again.
 

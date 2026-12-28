@@ -108,7 +108,7 @@ fn the_signature_fields_edit_the_signature() {
         h.run_steps(3);
     };
     let slide = |h: &mut Harness<'_, App>, label: &str, v: f64| {
-        // The window's, after the light table's Size.
+        // The window's, after the sheet's Size.
         h.get_all(By::new().role(Role::Slider).label(label)).last().unwrap().set_value_accesskit(v);
         h.run_steps(3);
     };
@@ -269,7 +269,7 @@ fn the_roll_s_signature_and_border() {
     all.list = ["one", "two"].map(|n| Signature { text: n.into(), size: 20.0, ..Signature::new(n) }).to_vec();
     h.state_mut().signatures_changed(all);
     let recipes = h.state().library.recipes.clone();
-    h.get_by_label("Export").click();
+    go(&mut h, Step::Export);
     h.run_steps(3);
     let combo = |label: &'static str| By::new().role(Role::ComboBox).label(label);
     let pick = |h: &mut Harness<'_, App>, list: &'static str, item: &str| {
@@ -319,10 +319,10 @@ fn the_roll_s_signature_and_border() {
     assert_eq!(shown(&h), (one.clone(), Some(8.0)));
     pick(&mut h, "Seen as", "tiff");
     assert_eq!(shown(&h), (None, Some(8.0)));
-    h.state_mut().tab = Tab::Settings;
+    h.state_mut().task = Task::Settings;
     h.run_steps(3);
     assert_eq!(shown(&h), (None, None), "as rendered, in the other tabs");
-    h.state_mut().tab = Tab::Export;
+    h.state_mut().task = Task::Export;
     h.run_steps(3);
     // Every file again.
     h.get(combo("Files with the signature")).click();
@@ -331,7 +331,7 @@ fn the_roll_s_signature_and_border() {
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
     assert_eq!((roll(&h, "signature-on"), h.query(combo("Seen as")).is_none()), (None, true));
-    // Frame 2: its own border by its menu, not signed by the bar's; said,
+    // Frame 2: its own border by its menu, not signed by the panel; said,
     // then as the roll again.
     h.state_mut().select(1);
     h.run_steps(3);
@@ -341,9 +341,11 @@ fn the_roll_s_signature_and_border() {
     h.run_steps(3);
     h.get(By::new().role(Role::Button).label("Thin white")).click();
     h.run_steps(3);
-    h.get(By::new().role(Role::Button).label("Signature")).click();
+    h.get(combo("Signature")).click();
     h.run_steps(3);
     h.get(By::new().role(Role::Button).label("no signature")).click();
+    h.run_steps(3);
+    h.get_by_label("Whole roll").click();
     h.run_steps(3);
     assert_eq!((of(&h, 0)[1].clone(), of(&h, 1)[1].clone()), ((one.clone(), Some(8.0)), (None, Some(3.0))));
     assert_eq!(h.get_all_by_label("frame 2 has its own").count(), 2);
@@ -378,7 +380,7 @@ fn the_roll_s_signature_and_border() {
     assert!(!h.state().export_ready() && h.state().export_outputs().unwrap_err().contains("no border named"));
 }
 
-/// The light table shows the frames as they are exported while the Export
+/// The sheet shows the frames as they are exported while the Export
 /// tab is open, and plain in the others.
 #[test]
 fn the_light_table_shows_the_export() {
@@ -392,7 +394,7 @@ fn the_light_table_shows_the_export() {
     h.state_mut().resolve();
     h.run_steps(3);
     assert_eq!(h.state().tiles_signed(), 0);
-    h.state_mut().tab = Tab::Export;
+    h.state_mut().task = Task::Export;
     h.run_steps(3);
     assert_eq!(h.state().tiles_signed(), 2);
 }
@@ -479,7 +481,7 @@ fn a_border_made_then_seen_then_exported() {
     let mut h = harness_sized(d.clone(), false, egui::vec2(1500.0, 1500.0));
     h.state_mut().bordering.path = Some(file.clone());
     settle(&mut h);
-    h.get_by_label("Export").click();
+    go(&mut h, Step::Export);
     h.run_steps(3);
     let click = |h: &mut Harness<'_, App>, label: &str| {
         h.get(By::new().role(Role::Button).label(label)).click();
@@ -502,7 +504,7 @@ fn a_border_made_then_seen_then_exported() {
     h.state_mut().resolve();
     let rename = |h: &mut Harness<'_, App>, more: &str| {
         let name = || By::new().role(Role::TextInput).label("Name");
-        // The window's, after the Export tab's.
+        // The window's, after the Export step's.
         h.get_all(name()).last().unwrap().focus();
         h.run_steps(2);
         h.get_all(name()).last().unwrap().type_text(more);
@@ -545,10 +547,10 @@ fn a_border_made_then_seen_then_exported() {
     h.state_mut().open_view();
     settle(&mut h);
     let at = |h: &Harness<'_, App>| h.state().view.on_screen_at.unwrap();
-    h.state_mut().tab = Tab::Settings;
+    h.state_mut().task = Task::Settings;
     settle(&mut h);
     let plain = at(&h);
-    h.state_mut().tab = Tab::Export;
+    h.state_mut().task = Task::Export;
     settle(&mut h);
     let framed = at(&h);
     assert!(framed.width() < plain.width() && (framed.center() - plain.center()).length() < 1.0, "{plain:?} {framed:?}");
@@ -559,11 +561,11 @@ fn a_border_made_then_seen_then_exported() {
     h.state_mut().view.look.zoom.center += egui::vec2(80.0, 60.0);
     h.run_steps(3);
     let near = at(&h);
-    h.state_mut().tab = Tab::Settings;
+    h.state_mut().task = Task::Settings;
     h.run_steps(3);
     assert!((at(&h).min - near.min).length() < 1.0, "{near:?} {:?}", at(&h));
     // Removed: the roll and the frame have none.
-    h.state_mut().tab = Tab::Export;
+    h.state_mut().task = Task::Export;
     h.run_steps(3);
     click(&mut h, "Edit the borders");
     assert_eq!(shown(&h).border, made, "on the roll's");
@@ -574,7 +576,7 @@ fn a_border_made_then_seen_then_exported() {
         let name = shown(&h).name;
         click(&mut h, &format!("Remove {name}"));
     }
-    h.get_by_label("Add a border, to choose it in the Export tab");
+    h.get_by_label("Add a border, to choose it in Export");
     click(&mut h, "Add");
     assert_eq!(Borders::load(&file).unwrap().names(), ["border"]);
     h.key_press(egui::Key::Escape);
@@ -642,10 +644,10 @@ fn the_tools_in_a_border() {
     h.state_mut().select(0);
     h.state_mut().open_view();
     settle(&mut h);
-    let used = |h: &mut Harness<'_, App>, tab: Tab| {
-        // A tool taken up shows the settings: the Export tab again, or not.
+    let used = |h: &mut Harness<'_, App>, tab: Task| {
+        // A tool taken up shows the settings: the Export step again, or not.
         let show = |h: &mut Harness<'_, App>| {
-            h.state_mut().tab = tab;
+            h.state_mut().task = tab;
             h.run_steps(3);
         };
         let img = h.state().view.on_screen_at.unwrap();
@@ -688,10 +690,10 @@ fn the_tools_in_a_border() {
         settle(h);
         (center, stroke.points[0], black, img)
     };
-    let (center, stroke, black, plain) = used(&mut h, Tab::Settings);
-    h.state_mut().tab = Tab::Export;
+    let (center, stroke, black, plain) = used(&mut h, Task::Settings);
+    h.state_mut().task = Task::Export;
     settle(&mut h);
-    let (center_in, stroke_in, black_in, framed) = used(&mut h, Tab::Export);
+    let (center_in, stroke_in, black_in, framed) = used(&mut h, Task::Export);
     assert!(framed.width() < 0.95 * plain.width(), "the border is shown: {plain:?} {framed:?}");
     // Not around the whole scan of the crop, nor the ring's variants.
     let size = egui::vec2(300.0, 200.0);
@@ -742,7 +744,7 @@ fn a_caption_in_the_border() {
     h.state_mut().selected = Some(0);
     h.state_mut().open_view();
     settle(&mut h);
-    h.state_mut().tab = Tab::Export;
+    h.state_mut().task = Task::Export;
     h.run_steps(4);
     assert!(h.state().shows_signature());
     // Under the photograph; on it once the border goes.
@@ -765,7 +767,7 @@ fn a_signature_seen_then_exported() {
     let mut h = harness_sized(d.clone(), false, egui::vec2(1500.0, 1500.0));
     h.state_mut().signing.window.path = Some(conf.join("signatures.toml"));
     settle(&mut h);
-    h.get_by_label("Export").click();
+    go(&mut h, Step::Export);
     h.run_steps(2);
     h.get_by_label("Edit the signatures").click();
     h.run_steps(6);
@@ -773,7 +775,7 @@ fn a_signature_seen_then_exported() {
     h.run_steps(4);
     // No author yet: nothing to write, and said.
     h.get_by_label_contains("Nothing to write");
-    h.get_by_label("Without a value on frame 1: {author} (Information tab)");
+    h.get_by_label("Without a value on frame 1: {author} (see Info)");
     let name = || By::new().role(Role::TextInput).label("Name");
     assert!(h.query_all(name()).count() >= 1);
     let text = || By::new().role(Role::MultilineTextInput).label("Text");
@@ -824,7 +826,10 @@ fn a_signature_seen_then_exported() {
     // Frame 2 not signed.
     h.state_mut().select(1);
     h.run_steps(3);
-    h.get(By::new().role(Role::Button).label("Signature")).click();
+    go(&mut h, Step::Export);
+    h.state_mut().select(1);
+    h.run_steps(3);
+    h.get(By::new().role(Role::ComboBox).label("Signature")).click();
     h.run_steps(3);
     h.get(By::new().role(Role::Button).label("no signature")).click();
     h.run_steps(3);
@@ -833,7 +838,7 @@ fn a_signature_seen_then_exported() {
     h.state_mut().selected = Some(0);
     h.state_mut().open_view();
     settle(&mut h);
-    h.state_mut().tab = Tab::Export;
+    h.state_mut().task = Task::Export;
     h.run_steps(3);
     assert!(h.state().shows_signature());
     h.state_mut().select(1);
@@ -866,7 +871,7 @@ fn export_by_recipes_with_a_contact_sheet() {
     let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1500.0));
     h.state_mut().reciping.window.path = Some(conf.join("recipes.toml"));
     settle(&mut h);
-    h.get_by_label("Export").click();
+    go(&mut h, Step::Export);
     h.run_steps(2);
     h.get_by_label("Edit the recipes").click();
     h.run_steps(2);
@@ -906,7 +911,7 @@ fn export_by_recipes_with_a_contact_sheet() {
     h.run_steps(2);
     h.get(By::new().role(Role::CheckBox).label("recipe").include_labels()).click();
     h.run_steps(2);
-    h.get_by_label("Make a contact sheet").click();
+    h.get_by_label("Contact sheet (PDF)").click();
     h.run_steps(2);
     // Named after the folder, without a number; then after the roll's
     // number in the information, by a name of the roll's.
@@ -969,7 +974,7 @@ fn no_recipe_ticked_exports_nothing() {
     let d = synthetic_roll("export-none", 1);
     let mut h = harness(d.clone(), false);
     settle(&mut h);
-    h.get_by_label("Export").click();
+    go(&mut h, Step::Export);
     h.run_steps(2);
     let tick = |h: &mut Harness<'_, App>, name: &str| {
         h.get(By::new().role(Role::CheckBox).label(name).include_labels()).click();
@@ -985,7 +990,7 @@ fn no_recipe_ticked_exports_nothing() {
     // Left so: the roll's again.
     tick(&mut h, "jpeg");
     assert!(!h.state().can_export());
-    h.get_by_label("Settings").click();
+    go(&mut h, Step::Sheet);
     h.run_steps(2);
     assert!(h.state().can_export());
 }
@@ -1046,10 +1051,8 @@ fn the_selection_exported() {
     for p in [&file(1), &file(2), &file(3), &sheet, &d.join("tiff/other.tiff")] {
         std::fs::write(p, b"x").unwrap();
     }
-    h.get_by_label("Export").click();
+    go(&mut h, Step::Export);
     h.state_mut().select(1);
-    h.run_steps(2);
-    h.get_by_label("Selection (1)").click();
     h.run_steps(2);
     h.get_by_label_contains(&sep(&format!("tiff/{name}-02.tiff…")));
     assert!(h.query_by_label_contains("-contact.pdf").is_none());
@@ -1089,6 +1092,9 @@ fn an_export_stopped_and_a_long_report() {
     let scans = h.state().frames.iter().map(|f| f.path.clone()).collect();
     h.state_mut().export = Some(Export { cancel: cancel.clone(), scans, pass: Pass::Render, at: 1, count: 3, made: Default::default(), done: None });
     h.run_steps(2);
+    // Said on the column's button, from any step; stopped at its own.
+    assert_eq!(h.state().badge(Step::Export).as_deref(), Some("1/3"));
+    go(&mut h, Step::Export);
     h.get_by_label("Stop").click();
     h.run_steps(2);
     assert!(cancel.load(Ordering::Relaxed));
@@ -1124,7 +1130,7 @@ fn an_export_stopped_and_a_long_report() {
     h.state_mut().frames[0].dirt = Some(plenka_roll::convert::Dirt::Specks(3.0));
     h.state_mut().selected = Some(0);
     h.run_steps(2);
-    h.get_by_label("Frame 1").click();
+    go(&mut h, Step::Frame);
     h.run_steps(2);
     h.get_by_label("dust: 3.0/cm²");
     settle(&mut h);
@@ -1212,15 +1218,15 @@ fn closing_during_an_export_asks() {
     assert_eq!(h.state().quit, Quit::Now);
 }
 
-/// Ctrl+E on the Export tab does what its button says: the selection alone
-/// when it is chosen there.
+/// Ctrl+E at the Export step does what its button says: the frames selected
+/// alone.
 #[test]
-fn the_export_key_exports_what_the_tab_shows() {
+fn the_export_key_exports_what_the_step_shows() {
     let d = synthetic_roll("export-key", 3);
     let mut h = harness(d.clone(), false);
     settle(&mut h);
     h.state_mut().select(1);
-    (h.state_mut().tab, h.state_mut().export_part) = (Tab::Export, true);
+    h.state_mut().task = Task::Export;
     h.run_steps(2);
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::E);
     wait(&mut h, "the export", |a| a.export.as_ref().is_some_and(|e| e.done.is_some()));
@@ -1353,7 +1359,7 @@ fn long_names_keep_the_export_tab() {
     let d = synthetic_roll("long-names", 1);
     let mut h = harness_sized(d.clone(), false, egui::vec2(1100.0, 900.0));
     settle(&mut h);
-    h.get_by_label("Export").click();
+    go(&mut h, Step::Export);
     h.run_steps(3);
     let right = |h: &Harness<'_, App>| h.get(By::new().role(Role::Button).label("Export")).rect().left();
     let before = right(&h);
@@ -1462,10 +1468,16 @@ fn rejected_frames_are_hidden() {
     };
     h.state_mut().select(1);
     h.run_steps(2);
-    assert!(h.query_by_label("Kept").is_none());
+    h.get(By::new().role(Role::Button).label("Show")).click();
+    h.run_steps(3);
+    assert!(h.get_by_label("Those kept").accesskit_node().is_disabled());
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
     click(&mut h, "Reject");
     assert!(h.state().rejected(1) && h.state().selected == Some(1));
-    click(&mut h, "Kept");
+    in_menu(&mut h, "Show", "Those kept");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
     assert!(h.query_by_label("r-02.tiff").is_none());
     assert_eq!(h.state().selected, Some(2));
     h.key_press(egui::Key::X);
@@ -1484,7 +1496,7 @@ fn rejected_frames_are_hidden() {
     assert_eq!(h.state().selected, Some(3));
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
-    click(&mut h, "Rejected");
+    in_menu(&mut h, "Show", "Those rejected");
     assert_eq!(h.state().frames_shown(), [1, 2]);
     h.state_mut().select_all();
     h.run_steps(2);
@@ -1530,7 +1542,7 @@ fn rejected_frames_are_not_exported() {
     // Alone, or with the roll.
     h.state_mut().ask_export_selection(&ctx);
     assert!(h.state().export.is_none() && h.state().toast.as_ref().unwrap().0.contains("not exported"));
-    h.get_by_label("Export").click();
+    go(&mut h, Step::Export);
     h.run_steps(2);
     h.get_by_label_contains("Export 2 frames");
     h.state_mut().ask_export(&ctx);

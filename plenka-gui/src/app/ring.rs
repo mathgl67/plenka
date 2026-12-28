@@ -130,15 +130,6 @@ impl App {
         if self.is_bw() { Mode::Tone } else { self.view.ring.mode }
     }
 
-    /// The frame whose setting `key` a ring click on frame `i` changes:
-    /// the frame's own when the frame's settings are edited or it has its
-    /// own, else the roll's (None).
-    fn ring_target(&self, i: usize, key: &str) -> Option<u32> {
-        let n = self.frames[i].number;
-        let own = self.settings.frames.get(&n).is_some_and(|t| t.contains_key(key));
-        (own || self.panel.target == super::Target::Frame).then_some(n)
-    }
-
     /// The exposure and contrast frame `i` is rendered with now.
     fn tone_base(&self, i: usize) -> (f32, f32) {
         let v = |key| self.number(Some(i), key).map_or(0.0, |n| n.0);
@@ -314,43 +305,28 @@ impl App {
         }
     }
 
-    /// Frame `i` takes variant `to`: each setting it changes, the frame's
-    /// own or the roll's (see [`App::ring_target`]).
+    /// Frame `i` takes variant `to`: each setting it changes, its own.
     fn take(&mut self, i: usize, to: Change) {
-        let mut roll = false;
-        // In words before the roll has it: they count from its settings.
+        // In words before it is taken: they count from its settings.
         let text = self.change_text(i, to);
         let n = self.frames[i].number;
         let before = self.settings.frames.get(&n).cloned().unwrap_or_default();
         match to {
             Change::Balance(b) => {
-                let target = self.ring_target(i, "balance");
-                let value = (target.is_some() || b != [0.0; 3]).then(|| toml::Value::String(format!("{},{},{}", b[0], b[1], b[2])));
-                self.set(target, "balance", value);
-                self.setting_changed("balance", target.map(|_| i));
-                roll |= target.is_none();
+                self.set(Some(n), "balance", Some(toml::Value::String(format!("{},{},{}", b[0], b[1], b[2]))));
+                self.setting_changed("balance", Some(i));
             }
             Change::Tone { exposure, contrast } => {
                 let (e, c) = self.tone_base(i);
-                let own = ["exposure", "contrast"].map(|key| self.ring_target(i, key));
-                if let Some(easel) = self.ring_easel(i) {
-                    // The two together: one alone would move the highlights.
-                    // The roll's are those of its own exposure, as many
-                    // stops away.
-                    let target = own[0].or(own[1]);
-                    let s = Settings { exposure, contrast };
-                    let s = match (target, self.roll_print()) {
-                        (None, Some(whole)) => whole.settings(easel.print.stops(s) - easel.now.stops, contrast),
-                        _ => s,
-                    };
-                    let end = s.exposure.clamp(*EXPOSURE.start(), *EXPOSURE.end());
-                    self.set(target, "exposure", Some(toml::Value::Float(super::round(end))));
-                    self.set(target, "contrast", Some(toml::Value::Float(super::round(s.contrast))));
-                    self.changed(target.map(|_| i));
-                    roll = target.is_none();
-                } else {
-                    self.take_tone(i, [("exposure", e, exposure, own[0]), ("contrast", c, contrast, own[1])]);
-                    roll = [(e, exposure, own[0]), (c, contrast, own[1])].iter().any(|(from, to, own)| from != to && own.is_none());
+                // By stops, the two together: one alone would move the
+                // highlights.
+                let both = self.ring_easel(i).is_some();
+                let end = if both { exposure.clamp(*EXPOSURE.start(), *EXPOSURE.end()) } else { exposure };
+                for (key, from, to) in [("exposure", e, end), ("contrast", c, contrast)] {
+                    if both || from != to {
+                        self.set(Some(n), key, Some(toml::Value::Float(super::round(to))));
+                        self.setting_changed(key, Some(i));
+                    }
                 }
             }
         }
@@ -361,27 +337,9 @@ impl App {
             self.changed_in(changed);
         }
         self.say(match all.len() {
-            _ if roll => tr!("whole roll: {}", text),
             1 => tr!("frame {}: {}", n, text),
             _ => tr!("frames {}: {}", self.numbers_of(&all), text),
         });
-    }
-
-    /// The exposure and the contrast taken each on its own: (key, from, to,
-    /// the frame it is for; none, the roll).
-    fn take_tone(&mut self, i: usize, all: [(&str, f32, f32, Option<u32>); 2]) {
-        for (key, from, to, target) in all {
-            if from == to {
-                continue;
-            }
-            // The roll's moves by the same step from its own value.
-            let value = match target {
-                Some(_) => to,
-                None => self.number(None, key).map_or(to, |n| super::round(n.0 + to - from) as f32),
-            };
-            self.set(target, key, Some(toml::Value::Float(super::round(value))));
-            self.setting_changed(key, target.map(|_| i));
-        }
     }
 
     /// A variant of frame `i` in words: its balance, or its exposure and

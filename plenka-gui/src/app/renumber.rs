@@ -6,7 +6,7 @@
 //! (`plenka_roll::renumber`), a step for undo.
 
 use super::saving::Step;
-use super::{information::Info, App, Tab};
+use super::{information::Info, App};
 use crate::i18n::tr;
 use crate::widgets::{self, segmented, Segment};
 use crate::work::Which;
@@ -49,7 +49,7 @@ pub(super) struct Asking {
     order: Vec<u32>,
     /// Some positives of the roll are exported.
     exported: bool,
-    /// Show the Export tab once renumbered.
+    /// Show the Export step once renumbered.
     then_export: bool,
 }
 
@@ -155,7 +155,7 @@ impl App {
             };
             if asking.exported {
                 ui.weak(tr!("The positives already exported keep their former numbers: export the roll again to replace them."));
-                widgets::checkbox(ui, &mut asking.then_export, tr!("Then show the Export tab"));
+                widgets::checkbox(ui, &mut asking.then_export, tr!("Then go to Export"));
             }
             ui.add_space(look::GAP);
             ui.horizontal(|ui| {
@@ -175,7 +175,7 @@ impl App {
                 self.saving.record(Step::Renumbered(how.inverse()));
                 self.say(tr!("frames renumbered: {} (Undo takes it back)", how.changes().len()));
                 if asking.then_export {
-                    self.show_tab(ctx, Tab::Export);
+                    self.go(ctx, super::steps::Step::Export);
                 }
             }
         } else if !close && !modal.should_close() {

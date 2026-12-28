@@ -36,7 +36,7 @@ répétant : `--rotate 180,180,90`.
 
 ## Recadrer à des proportions
 
-**Recadrage** (<kbd>C</kbd>, ou **Recadrer la vue N…** dans les réglages
+**Recadrer** (<kbd>C</kbd>, ou **Recadrer la vue N…** dans les réglages
 **Géométrie**) recadre sur le positif : la vue entière
 est rendue, tournée comme elle le sera, avec le contour de l'image
 par-dessus et un repère tracé dedans (les tiers, sauf si un autre est
@@ -151,7 +151,7 @@ la place de l'image entourée et le reste assombri : où le recadrage
 automatique est tombé. **Positif** revient.
 
 Cette vue ne fait que montrer. Pour régler l'image à la main, prenez l'outil
-**Recadrage** (<kbd>C</kbd>) : il revient au positif, avec le
+**Recadrer** (<kbd>C</kbd>) : il revient au positif, avec le
 [contour à faire glisser](#recadrer-à-des-proportions). Ce que vous tracez est
 enregistré comme réglage `picture` de la vue et remplace le recadrage
 automatique ; **Réinitialiser le recadrage** (dans le panneau latéral) revient

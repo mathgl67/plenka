@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! The Settings tab: the roll's settings, the selected frame's, the
+//! The settings: the roll's settings, the selected frame's, the
 //! export's (all written to `plenka.toml`).
 //!
 //! Every conversion option of `plenka convert` that changes a positive has a
@@ -22,7 +22,7 @@ use crate::keymap::{self, hint, Act};
 use super::selection::ALONE;
 use super::views::Aim;
 use super::{notice, round, value_text, App};
-use crate::widgets::{self, Segment};
+use crate::widgets;
 use crate::work::Which;
 use super::histogram::{self, Histogram};
 use points::{mean, point_range, shifted, POINT_STEP};
@@ -52,8 +52,7 @@ enum Kind {
     Curve,
 }
 
-/// When a setting is shown.
-/// Whose settings the Settings tab shows, and the keys and the wheel
+/// Whose settings the panel shows, and the keys and the wheel
 /// change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub(super) enum Target {
@@ -63,33 +62,13 @@ pub(super) enum Target {
     Frame,
 }
 
-/// What the settings may be for: the target is chosen apart for each.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum On {
-    /// No frame selected: the roll alone.
-    #[default]
-    Nothing,
-    /// One frame selected on the light table: the roll first.
-    Table,
-    /// One frame in the frame view: that frame first.
-    View,
-    /// Several frames selected: they first, each time some are.
-    Several,
-    /// A tool that works on one frame: that frame.
-    Tool,
-}
-
 /// A setting changed in a panel: its key, and its value (none: unset).
 pub(super) type Change = (&'static str, Option<toml::Value>);
 
-/// The Settings tab's state.
+/// The settings' state.
 pub(super) struct Panel {
     /// Whose settings are edited: the roll's or the selected frame's.
     pub(super) target: Target,
-    /// What `target` was last set for, and what was chosen for one frame on
-    /// the light table, for one in the frame view and for those selected.
-    on: On,
-    chosen: [Target; 3],
     /// The setting the keys move (a number, or "exposure").
     pub(super) active: &'static str,
     /// The wheel's turn over a setting not yet a whole step.
@@ -135,7 +114,7 @@ const REST: f64 = 0.25;
 
 impl Default for Panel {
     fn default() -> Panel {
-        Panel { target: Target::default(), on: On::default(), chosen: [Target::Roll, Target::Frame, Target::Frame], active: "exposure", wheel: 0.0, scrolled: None, offset: 0.0, texts: Default::default(), curve_drag: None, curve_name: None, curve_error: None, no_recipe: false, changed_only: false, reveal: false, foot: Foot::default() }
+        Panel { target: Target::default(), active: "exposure", wheel: 0.0, scrolled: None, offset: 0.0, texts: Default::default(), curve_drag: None, curve_name: None, curve_error: None, no_recipe: false, changed_only: false, reveal: false, foot: Foot::default() }
     }
 }
 
@@ -1218,65 +1197,12 @@ impl App {
         }
     }
 
-    /// The target that goes with what is selected and shown, once that
-    /// changed: the one chosen there before (V), kept until plenka closes.
+    /// Whose the settings are: the step says it. The sheet has the roll's, or
+    /// those of several frames selected; a frame large, its own (but while the
+    /// pipette picks there for the roll).
     pub(super) fn follow_target(&mut self) {
-        let on = match self.selected {
-            None => On::Nothing,
-            Some(_) if self.on_frame_alone() => On::Tool,
-            Some(_) if !self.also.is_empty() => On::Several,
-            Some(_) if self.view.open => On::View,
-            Some(_) => On::Table,
-        };
-        if on == self.panel.on {
-            return;
-        }
-        // Frames selected anew: a tool taken up meanwhile keeps the choice.
-        if self.also.is_empty() {
-            self.panel.chosen[2] = Target::Frame;
-        }
-        self.panel.on = on;
-        self.panel.target = match on {
-            On::Nothing => Target::Roll,
-            On::Tool => Target::Frame,
-            On::Table => self.panel.chosen[0],
-            On::View => self.panel.chosen[1],
-            On::Several => self.panel.chosen[2],
-        };
-    }
-
-    /// The target chosen by the user, for what is selected and shown.
-    pub(super) fn choose_target(&mut self, target: Target) {
-        self.follow_target();
-        match self.panel.on {
-            On::Nothing | On::Tool => return,
-            On::Table => self.panel.chosen[0] = target,
-            On::View => self.panel.chosen[1] = target,
-            On::Several => self.panel.chosen[2] = target,
-        }
-        self.panel.target = target;
-    }
-
-    /// Whose settings the tab edits, above them (not scrolled away): the
-    /// roll's or the selected frame's (amber, as the panel's tint).
-    pub(super) fn target_header(&mut self, ui: &mut egui::Ui) {
-        let frame = self.selected.and_then(|i| self.frames.get(i)).map(|f| f.number);
-        let all = self.selection();
-        let frame_text = match frame {
-            Some(_) if all.len() > 1 => tr!("{} frames", all.len()),
-            Some(n) => tr!("Frame {}", n),
-            None => tr!("Frame").to_string(),
-        };
-        let of_roll = keymap::hint(tr!("The settings of every frame"), Act::Target);
-        let of_frames = keymap::hint(tr!("The selected frames' own settings, over the roll's"), Act::Target);
-        let segments = [
-            Segment::new(Target::Roll, tr!("Whole roll")).hover(&of_roll),
-            Segment::new(Target::Frame, frame_text).hover(&of_frames).enabled(frame.is_some()).own(),
-        ];
-        let mut target = self.panel.target;
-        if widgets::segmented(ui, &mut target, &segments, true) {
-            self.choose_target(target);
-        }
+        let frames = self.selected.is_some() && (self.view.open || !self.also.is_empty()) && !self.picks_for_the_roll();
+        self.panel.target = if frames { Target::Frame } else { Target::Roll };
     }
 
     /// What sets frame `i` apart from the roll: the keys of its own
@@ -1371,7 +1297,7 @@ impl App {
         });
     }
 
-    /// The Settings tab: the whole roll's, or the selected frame's.
+    /// The settings: the whole roll's, or the selected frame's.
     pub(super) fn settings_panel(&mut self, ui: &mut egui::Ui) {
         let Ok(res) = &self.resolved else {
             let e = self.resolved.as_ref().err().cloned().unwrap_or_default();

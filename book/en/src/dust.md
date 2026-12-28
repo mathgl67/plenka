@@ -91,4 +91,4 @@ The measure is a guide, not a count: it moves by a few tenths of a percent
 between two scans of the same frame, and is a little higher at low
 resolution.
 
-On the light table, such a frame is marked **dusty**.
+On the sheet, such a frame is marked **dusty**.

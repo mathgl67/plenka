@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! The frames of the light table: their menu, several selected, deleted.
+//! The frames of the sheet: their menu, several selected, deleted.
 
 use super::*;
 
-/// A frame's menu on the light table (the right button): turned, copied
+/// A frame's menu on the sheet (the right button): turned, copied
 /// onto another, reset; a dusty frame told on its tile and in its panel.
 #[test]
 fn the_light_table_s_frame_menu_and_a_dusty_frame() {
@@ -42,7 +42,7 @@ fn the_light_table_s_frame_menu_and_a_dusty_frame() {
     h.state_mut().set(Some(2), "contrast", Some(toml::Value::Float(0.3)));
     h.state_mut().changed(Some(1));
     h.run_steps(2);
-    h.get_by_label("Frame 2").click();
+    go(&mut h, Step::Frame);
     h.run_steps(2);
     h.get_by_label_contains("dusty: ");
     h.get_by_label("Reset frame").click();
@@ -113,7 +113,7 @@ fn a_frame_deleted() {
     assert!(h.state().errors.last().unwrap().contains("r-03.tiff"), "{:?}", h.state().errors);
 }
 
-/// Frames selected with the mouse and the keys, on the light table and the
+/// Frames selected with the mouse and the keys, on the sheet and the
 /// filmstrip; Ctrl+A in a field left to its text.
 #[test]
 fn several_frames_selected() {
@@ -151,8 +151,7 @@ fn several_frames_selected() {
     assert_eq!(now(&h), (Some(2), vec![0, 1, 2, 3, 4]));
     press(&mut h, Modifiers::NONE, Key::Escape);
     assert_eq!(now(&h), (Some(2), vec![2]));
-    h.get_by_label("Select all").click();
-    h.run_steps(2);
+    in_menu(&mut h, "Select", "Select all");
     assert_eq!(h.state().selection().len(), 5);
     // The last one taken out: none.
     click(&mut h, 1, Modifiers::NONE);
@@ -162,10 +161,7 @@ fn several_frames_selected() {
     h.state_mut().set(Some(3), "contrast", Some(toml::Value::Float(0.3)));
     h.state_mut().changed(None);
     let select = |h: &mut Harness<'_, App>, item: &str| {
-        h.get_by_label("Select by…").click();
-        h.run_steps(2);
-        h.get_by_label(item).click();
-        h.run_steps(2);
+        in_menu(h, "Select", item);
     };
     select(&mut h, "Frames with their own settings");
     assert_eq!(now(&h), (Some(2), vec![2]));
@@ -206,7 +202,7 @@ fn several_frames_selected() {
     h.run_steps(2);
     // In a field, Ctrl+A is its text's; what is typed is for both frames.
     h.state_mut().info.file.set(Some(4), "note", "four");
-    h.get_by_label("Information").click();
+    h.get_by_label("Info").click();
     h.run_steps(2);
     let note = || By::new().role(Role::MultilineTextInput).label("Note");
     let notes = h.get_all(note()).count();
@@ -236,7 +232,7 @@ fn several_frames_edited_and_deleted() {
     settle(&mut h);
     h.state_mut().select(1);
     h.state_mut().click(3, crate::app::selection::Click::Toggle);
-    h.state_mut().choose_target(Target::Frame);
+    h.run_steps(1);
     h.state_mut().panel.active = "contrast";
     h.state_mut().save();
     let shown = |h: &Harness<'_, App>| h.state().frames.iter().map(|f| f.shown).collect::<Vec<_>>();
@@ -302,7 +298,7 @@ fn several_frames_edited_and_deleted() {
     assert!(a.errors.last().unwrap().contains("r-02.tiff"), "{:?}", a.errors);
 }
 
-/// The bar over the light table and the menu, on several frames.
+/// The bar over the sheet and the menu, on several frames.
 #[test]
 fn the_selection_s_bar_and_menu() {
     use egui::{Key, Modifiers};
@@ -335,13 +331,6 @@ fn the_selection_s_bar_and_menu() {
     assert_eq!((own(&h, 1, "mirror"), toast(&h).as_str()), (Some("false".into()), "2 frames not mirrored"));
     button(&mut h, "Reset settings");
     assert!(h.state().settings.frames.is_empty());
-    // Several: theirs already.
-    h.key_press(Key::V);
-    h.run_steps(2);
-    assert_eq!(toast(&h), "the whole roll's settings");
-    h.key_press(Key::V);
-    h.run_steps(2);
-    assert_eq!(toast(&h), "the 2 selected frames' own settings");
     button(&mut h, "Delete…");
     h.run_steps(2);
     h.get_by_label("Delete 2 frames (1, 2)?");
@@ -350,7 +339,7 @@ fn the_selection_s_bar_and_menu() {
     assert!(h.state().delete.is_empty() && h.state().frames.len() == 4);
     settle(&mut h);
     // A row down: the last frame, two frames a row.
-    h.state_mut().thumb = 480.0;
+    h.state_mut().thumb = 440.0;
     h.state_mut().select(1);
     h.run_steps(3);
     assert_eq!(h.state().columns, 2);
@@ -412,7 +401,7 @@ fn every_way_to_set_the_selected_frames() {
     h.state_mut().changed(None);
     h.state_mut().select(0);
     h.state_mut().extend_to(1);
-    h.state_mut().choose_target(Target::Frame);
+    go(&mut h, Step::Frame);
     settle(&mut h);
     // The active frame's angle goes with its section, frame 2's stays.
     h.get_by_label("reset Geometry").click();
@@ -433,7 +422,7 @@ fn every_way_to_set_the_selected_frames() {
     // The ring and the pipette, in the frame view.
     h.state_mut().open_view();
     settle(&mut h);
-    h.get_by_label("Variants").click();
+    h.get(By::new().role(Role::Button).label("Variants")).click();
     ring_rendered(&mut h);
     h.state_mut().view.ring.mode = ring::Mode::Tone;
     ring_rendered(&mut h);
@@ -443,17 +432,17 @@ fn every_way_to_set_the_selected_frames() {
     assert_eq!((own(&h, 2, "exposure"), own(&h, 2, "contrast")), (own(&h, 1, "exposure"), own(&h, 1, "contrast")));
     assert!(h.state().toast.as_ref().unwrap().0.starts_with("frames 1, 2: "));
     ring_rendered(&mut h);
-    h.get_by_label("Variants").click();
+    h.get(By::new().role(Role::Button).label("Variants")).click();
     settle(&mut h);
     let pick = views::Pick { aim: crate::app::views::Aim::Black, frame: Some(1) };
     h.state_mut().pick_at(0, work::Orient::default(), (0.5, 0.5), pick);
     assert!(own(&h, 1, "black-point").is_some() && own(&h, 2, "black-point") == own(&h, 1, "black-point"));
     settle(&mut h);
-    // The signature, from the light table's bar.
+    // The signature, at the Export step.
     h.state_mut().close_view();
-    h.get_by_label("Export").click();
+    go(&mut h, Step::Export);
     h.run_steps(3);
-    h.get(By::new().role(Role::Button).label("Signature")).click();
+    h.get(By::new().role(Role::ComboBox).label("Signature")).click();
     h.run_steps(3);
     h.get(By::new().role(Role::Button).label("no signature")).click();
     h.run_steps(3);
@@ -538,7 +527,7 @@ fn the_settings_go_to_the_frames_selected() {
     let mut h = harness(d.clone(), false);
     settle(&mut h);
     let press = |h: &mut Harness<'_, App>, m, key| {
-        // On the light table, Escape stops the work under way first.
+        // On the sheet, Escape stops the work under way first.
         if key == Key::Escape {
             settle(h);
         }
@@ -561,18 +550,11 @@ fn the_settings_go_to_the_frames_selected() {
     press(&mut h, Modifiers::NONE, Key::PageUp);
     assert!(said(&h).ends_with("(3 frames)"), "{}", said(&h));
     assert_eq!((&h.state().settings.roll, h.state().settings.frames.keys().copied().collect::<Vec<_>>()), (&roll, vec![1, 2, 3]));
-    // V, kept while they are several, in the frame view too.
-    press(&mut h, Modifiers::NONE, Key::V);
+    // Said over them; in the frame view too.
     press(&mut h, Modifiers::SHIFT, Key::ArrowRight);
-    assert_eq!((target(&h), h.state().selection().len() > 1), (Target::Roll, true));
+    h.get_by_label("Frames 1-4");
     press(&mut h, Modifiers::NONE, Key::Enter);
-    assert_eq!((target(&h), h.state().view.open), (Target::Roll, true));
-    press(&mut h, Modifiers::NONE, Key::V);
-    // Said by the bar when no panel does.
-    press(&mut h, Modifiers::NONE, Key::F7);
-    h.get_by_label_contains("editing 4 frames");
-    press(&mut h, Modifiers::NONE, Key::F7);
-    press(&mut h, Modifiers::NONE, Key::V);
+    assert_eq!((target(&h), h.state().view.open, h.state().selection().len()), (Target::Frame, true, 4));
     press(&mut h, Modifiers::NONE, Key::Escape);
     // One, then several again: theirs again.
     press(&mut h, Modifiers::NONE, Key::Escape);
@@ -580,28 +562,22 @@ fn the_settings_go_to_the_frames_selected() {
     press(&mut h, Modifiers::COMMAND, Key::A);
     assert_eq!(target(&h), Target::Frame);
     press(&mut h, Modifiers::NONE, Key::Escape);
-    // The frame view: the frame's, then the roll's by V, still so after the
-    // light table and after a tool, which is the frame's.
+    // The frame view: the frame's, with a tool and after it; the sheet, the
+    // roll's.
     press(&mut h, Modifiers::NONE, Key::Enter);
     assert_eq!(target(&h), Target::Frame);
-    press(&mut h, Modifiers::NONE, Key::V);
+    for masking in [true, false] {
+        press(&mut h, Modifiers::NONE, Key::M);
+        assert_eq!((target(&h), h.state().masking()), (Target::Frame, masking));
+    }
     press(&mut h, Modifiers::NONE, Key::Escape);
-    press(&mut h, Modifiers::NONE, Key::Enter);
-    assert_eq!(target(&h), Target::Roll);
-    press(&mut h, Modifiers::NONE, Key::M);
+    assert_eq!((target(&h), h.state().view.open), (Target::Roll, false));
+    // Several, then "Whole roll": none selected, the roll's.
+    press(&mut h, Modifiers::COMMAND, Key::A);
     assert_eq!(target(&h), Target::Frame);
-    press(&mut h, Modifiers::NONE, Key::M);
-    assert_eq!((target(&h), h.state().masking()), (Target::Roll, false));
-    press(&mut h, Modifiers::NONE, Key::Escape);
-    // The light table's own choice; none selected, the roll.
-    press(&mut h, Modifiers::NONE, Key::V);
-    press(&mut h, Modifiers::NONE, Key::ArrowRight);
-    assert_eq!(target(&h), Target::Frame);
-    press(&mut h, Modifiers::NONE, Key::Escape);
-    assert_eq!((target(&h), h.state().selected), (Target::Roll, None));
-    h.get_by_label("r-02.tiff").click();
+    h.get_by_label("Whole roll").click();
     h.run_steps(3);
-    assert_eq!(target(&h), Target::Frame);
+    assert_eq!((target(&h), h.state().selected), (Target::Roll, None));
     settle(&mut h);
 }
 
@@ -611,11 +587,12 @@ fn the_settings_go_to_the_frames_selected() {
 fn selecting_a_frame_moves_nothing() {
     for lang in [crate::i18n::Lang::En, crate::i18n::Lang::Fr] {
         for width in [960.0, 1150.0, 1400.0] {
-            for tab in [Tab::Settings, Tab::Export] {
-                let mut h = harness_sized(synthetic_roll("still", 3).clone(), false, egui::vec2(width, 800.0));
+            for tab in [Task::Settings, Task::Export] {
+                let d = synthetic_roll("still", 3);
+                let mut h = harness_sized(d.clone(), false, egui::vec2(width, 800.0));
                 settle(&mut h);
                 crate::i18n::set(lang);
-                h.state_mut().tab = tab;
+                h.state_mut().task = tab;
                 h.run_steps(3);
                 let at = |h: &Harness<'_, App>| h.get_by_label("r-02.tiff").rect();
                 let before = at(&h);
@@ -651,6 +628,6 @@ fn a_frame_opened_and_mirrored_from_its_menu() {
     assert_eq!(h.state().settings.frames[&2]["mirror"], toml::Value::Boolean(true));
     h.state_mut().select_all();
     h.run_steps(2);
-    choose(&mut h, "r-03.tiff", "Frame view");
+    choose(&mut h, "r-03.tiff", "Frame");
     assert_eq!((h.state().view.open, h.state().selected, h.state().selection()), (true, Some(2), vec![0, 1, 2]));
 }
