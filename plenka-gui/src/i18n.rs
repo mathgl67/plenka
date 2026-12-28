@@ -14,6 +14,7 @@
 //! needs its line in `fr.toml`.
 
 use std::collections::HashMap;
+#[cfg(not(test))]
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::LazyLock;
 
@@ -27,14 +28,34 @@ pub enum Lang {
 /// The languages offered, by their own name.
 pub const LANGS: &[(Lang, &str)] = &[(Lang::En, "English"), (Lang::Fr, "Français")];
 
+#[cfg(not(test))]
 static LANG: AtomicU8 = AtomicU8::new(0);
 
+#[cfg(not(test))]
 pub fn set(lang: Lang) {
     LANG.store(lang as u8, Ordering::Relaxed);
 }
 
+#[cfg(not(test))]
 pub fn lang() -> Lang {
     if LANG.load(Ordering::Relaxed) == Lang::Fr as u8 { Lang::Fr } else { Lang::En }
+}
+
+// The tests run side by side, each its window: one in French would change
+// the names by which the others find their widgets.
+#[cfg(test)]
+thread_local! {
+    static LANG: std::cell::Cell<Lang> = const { std::cell::Cell::new(Lang::En) };
+}
+
+#[cfg(test)]
+pub fn set(lang: Lang) {
+    LANG.set(lang);
+}
+
+#[cfg(test)]
+pub fn lang() -> Lang {
+    LANG.get()
 }
 
 /// The system's language, if offered (English otherwise, and in the
