@@ -183,7 +183,9 @@ tests, VueScan comparisons). Only the READMEs, `filetable.py`,
   `book/site/`; `book/versions.sh`, what is published: the latest release's at
   the root, `main`'s under `dev/`, the earlier ones by number). `book/en/src` and `book/fr/src` have the same files and
   are kept in step: a change goes in both; the French names the buttons as
-  `plenka-gui/i18n/fr.toml` does. It is laid out by what the reader wants:
+  `plenka-gui/i18n/fr.toml` does. The French sources keep ordinary spaces:
+  `book/french.py` (an mdbook preprocessor, needs python3) puts the no-break
+  ones; `theme/french.js` translates mdbook's own texts. It is laid out by what the reader wants:
   getting started, how-to pages (one task each, the interface first, then
   the command line), understanding (`conversion`, `infrared`,
   `performance`), reference (screens, commands, files), help. A fact has

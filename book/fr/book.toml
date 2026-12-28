@@ -7,12 +7,16 @@ src = "src"
 [build]
 build-dir = "../site/fr"
 
+# Les espaces insécables.
+[preprocessor.french]
+command = "python3 -I ../french.py"
+
 [output.html]
 theme = "../theme"
 default-theme = "coal"
 preferred-dark-theme = "coal"
 additional-css = ["../theme/darkroom.css"]
-additional-js = ["../theme/lang.js"]
+additional-js = ["../theme/lang.js", "../theme/french.js"]
 git-repository-url = "https://github.com/mathgl67/plenka"
 edit-url-template = "https://github.com/mathgl67/plenka/edit/main/book/fr/{path}"
 site-url = "/plenka/fr/"

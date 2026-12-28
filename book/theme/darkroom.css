@@ -147,7 +147,9 @@ code, pre, kbd {
 }
 
 .content kbd {
-    display: inline-block;
+    /* Not inline-block: a line would break between "(" and the key. */
+    display: inline;
+    white-space: nowrap;
     padding: 0.05em 0.45em;
     border: 1px solid var(--figure-border);
     border-bottom-width: 2px;
@@ -175,6 +177,11 @@ code, pre, kbd {
 
 .content table th {
     text-align: start;
+}
+
+/* A table written without headings: no empty band. */
+.content table thead:not(:has(th:not(:empty))) {
+    display: none;
 }
 
 /* The first column wraps like the others: a long list there would leave
