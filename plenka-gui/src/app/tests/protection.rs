@@ -42,6 +42,8 @@ fn a_roll_protected_damaged_and_repaired() {
     done(&mut h);
     assert_eq!(h.state().protection.standing, Some(Standing::Unprotected));
     open_window(&mut h, &d);
+    // Opened, it looks at the disk again: its answer is not to come below.
+    done(&mut h);
     h.get_by_label("Not protected");
     // Before the disk says so, it is not said, and nothing begins.
     let known = h.state_mut().protection.standing.take();
