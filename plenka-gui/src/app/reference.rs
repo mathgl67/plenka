@@ -32,8 +32,8 @@ const SEEN: f32 = 0.05;
 pub(super) struct Foreseen {
     dir: PathBuf,
     /// What they were measured for.
-    of: (Option<[f32; 3]>, RollFilm),
-    frames: Vec<(PathBuf, Arc<Measured>)>,
+    pub(super) of: (Option<[f32; 3]>, RollFilm),
+    pub(super) frames: Vec<(PathBuf, Arc<Measured>)>,
 }
 
 /// Whether a frame's own settings `t` say how light or what color it is.
@@ -181,6 +181,7 @@ impl App {
     /// look kept; `false`, its settings. What was chosen.
     pub(super) fn to_roll_menu(ui: &mut egui::Ui) -> Option<bool> {
         let mut chosen = None;
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
         for (look, text, hover) in [
             (true, tr!("Keep its look"), tr!("Its settings are converted for the roll as it is now: exact in black and white, very near in color")),
             (false, tr!("Keep its settings"), tr!("Its settings stay as they are; the picture changes as the roll did")),

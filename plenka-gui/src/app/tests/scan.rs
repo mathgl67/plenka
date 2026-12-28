@@ -160,6 +160,23 @@ fn a_roll_scanned_from_the_interface() {
     assert!(h.state().frames.iter().all(|f| f.measured.is_some() && f.texture.is_some()));
     // What the preview told counts no longer.
     assert!(h.state().work.foreseen.is_none());
+    // It was told, whatever came first: the same batch, taken slowly. Its
+    // frames are measured on the preview it wrote, for this roll's settings,
+    // by the names the sheet has.
+    h.state_mut().scan.pretend_busy(true);
+    let ctx = h.ctx.clone();
+    h.state_mut().foresee(&ctx, batch);
+    // `receive` drops it once the scanner is at rest: it is not.
+    wait(&mut h, "the frames foreseen", |a| a.work.foreseen.is_some());
+    let a = h.state();
+    let seen = a.work.foreseen.as_ref().unwrap();
+    assert_eq!(seen.frames.iter().map(|f| &f.0).collect::<Vec<_>>(), a.frames.iter().map(|f| &f.path).collect::<Vec<_>>());
+    let roll = &a.resolved.as_ref().unwrap().roll;
+    assert_eq!(seen.of, (roll.black, roll.film));
+    assert!(seen.of.0.is_some(), "the holder's black level");
+    h.state_mut().scan.pretend_busy(false);
+    settle(&mut h);
+    assert!(h.state().work.foreseen.is_none());
 }
 
 /// The frames of the batch not scanned yet count in the analysis, as its

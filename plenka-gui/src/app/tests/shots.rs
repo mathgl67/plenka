@@ -748,6 +748,18 @@ fn pictures_of_a_frame_off_the_roll() {
     h.state_mut().select(0);
     settle(&mut h);
     shoot(&mut h, &out, "off-the-roll-sheet");
+    let at = egui::pos2(200.0, 150.0);
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerMoved(at));
+        h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() });
+        h.run_steps(2);
+    }
+    h.get_by(|n| n.role() == Role::Button && n.label().is_some_and(|l| l.starts_with("Bring to the roll"))).click();
+    h.run_steps(4);
+    shoot(&mut h, &out, "off-the-roll-menu");
+    h.key_press(egui::Key::Escape);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
     let size = std::mem::replace(&mut h.state_mut().thumb, 130.0);
     settle(&mut h);
     shoot(&mut h, &out, "off-the-roll-small");

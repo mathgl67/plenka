@@ -88,7 +88,7 @@ et **Numériser** reprend avec le reste.
 
 Tant qu'elles ne sont pas numérisées, les autres vues du lot comptent dans
 l'analyse du rouleau telles que l'aperçu du porte-film les montre : la première vue
-est tout de suite proche de ce qu'elle sera avec toutes, et plus souvent dans le
+est tout de suite proche de ce qu'elle sera avec tout le chargement, et plus souvent dans le
 bon sens. Les bandes suivantes
 peuvent encore déplacer le rouleau ; une vue que vous avez réglée
 [reste comme vous l'avez réglée](light-table.md#une-vue-réglée-pendant-que-le-rouleau-grandit).
