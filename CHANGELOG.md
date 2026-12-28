@@ -228,6 +228,8 @@
 
 ### Fixed
 
+- Linux: `zbus`, which the interface uses for screen readers, could be cut off
+  from the desktop by one message (RUSTSEC-2026-0724): updated to 5.19.1.
 - A file of recipes, signatures, borders or curves broken by hand while the
   interface is open is no longer written over: it is left as it is, and said.
 - What was changed by hand in the files of recipes, signatures, borders, presets

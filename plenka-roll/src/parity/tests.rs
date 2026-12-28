@@ -210,7 +210,14 @@ fn damaged_parity_is_told_and_made_again() {
     });
     let (ok, said) = verified(&d);
     assert!(!ok && said.contains("5 of 5 files intact, 10 of 11 parity blocks") && said.contains("their parity is damaged"), "{said}");
-    // Asked for as much as is left: the damaged one is made again all the same.
+    // Asked for as much as is left, the index whole: the damaged one is made
+    // again all the same.
+    protected(&d, "20", None).unwrap();
+    change(&volumes(&d)[0].0, |b| {
+        let n = b.len() / 2;
+        b[n] ^= 1;
+    });
+    assert!(verified(&d).1.contains("10 of 11 parity blocks"));
     let said = protected(&d, "18", None).unwrap();
     assert!(said.contains("10 of parity") && !said.contains("protected already"), "{said}");
     assert!(verified(&d).0);
