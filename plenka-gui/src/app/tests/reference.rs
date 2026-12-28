@@ -176,10 +176,11 @@ fn the_roll_analysed_otherwise_moves_every_frame() {
     set(&mut h, 0, "contrast", Some(0.2));
     h.state_mut().save();
     let (one, reference) = (pixels(&h, 0), kept(&h, 1));
+    let steps = h.state().saving.undo.len();
     h.state_mut().set(None, "film-gamma", Some(toml::Value::Float(0.8)));
     h.state_mut().setting_changed("film-gamma", None);
     settle(&mut h);
-    let steps = h.state().saving.undo.len();
+    // One step, whether the analysis came before it was saved or after.
     h.state_mut().save();
     assert_eq!(h.state().saving.undo.len(), steps + 1);
     let other = pixels(&h, 0);
