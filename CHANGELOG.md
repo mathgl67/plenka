@@ -111,6 +111,9 @@
 - Every tool can be taken from the negative, and goes back to the positive. The
   Information and Export tabs put it down: a click on the picture no longer
   paints a mask that the panel does not show.
+- The settings' sliders stay at the same height for the roll, a frame or
+  several; the presets share the line under it where there is room. The
+  Information tab's fields are as wide as the panel.
 - **Renumber…**, in the roll's menu, gives the frames the numbers of the negative,
   for a film scanned from its last frame or emulsion side up: the last one
   first, strip by strip, from a number, or by hand, for the roll or the frames

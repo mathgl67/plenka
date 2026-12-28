@@ -242,7 +242,7 @@ fn several_frames_edited_and_deleted() {
     let shown = |h: &Harness<'_, App>| h.state().frames.iter().map(|f| f.shown).collect::<Vec<_>>();
     let before = shown(&h);
     h.run_steps(2);
-    h.get_by_label_contains("Frames 2, 4: each takes what you change");
+    h.get_by_label("each takes the change; frame 2's values");
     h.key_press(Key::PageUp);
     h.run_steps(2);
     settle(&mut h);

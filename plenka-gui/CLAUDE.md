@@ -92,7 +92,8 @@ repository's `CLAUDE.md`.
   changes (`On`: one frame on the light table, the roll; in the view, that frame;
   several, them; a tool, its frame), `choose_target` (V) is kept for each, never
   set `panel.target` elsewhere (but the pipette, for its own time); `target_header`, the switch, amber
-  with the panel while a frame is edited; `roll_line`, `frame_line` under it;
+  with the panel while a frame is edited; `roll_line`, `frame_line`, `several_line` under it, one line
+  each (`the_sliders_stay_where_they_are`), then `filter_line`;
   `set_apart`: what makes a frame differ (a turn alone does not), `apart_text`
   in words, the tiles' `Icon::Sliders`; `groups`: folding
   sections with a reset, their `Part`s (`Control::more` under **More…**; `Panel::changed_only`),
@@ -302,7 +303,8 @@ repository's `CLAUDE.md`.
   `known.rs` (`Known`, in `Remembered`): the cameras, lenses, films… of the rolls
   opened, by roll (learnt when one is opened or saved, so that a name corrected
   goes), offered under the field that has the keyboard (`information.rs`, `Offer`).
-  The Information tab edits `roll.toml` through `roll::RollFile`
+  The Information tab (rows, no `egui::Grid`: it keeps its widths and would widen a
+  panel made narrower) edits `roll.toml` through `roll::RollFile`
   (`toml_edit`: comments, order and untouched values kept).
 - **`scan.rs`:** the Scan screen (`controls`: five steps, `step` the one to do
   now, alone in the accent; without a roll, the first alone unfolded): `work::scan_preview` then

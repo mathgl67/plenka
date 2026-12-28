@@ -775,3 +775,29 @@ fn the_panel_is_as_wide_as_one_wants() {
     drag(&mut h, 500.0);
     assert!((975.0..=985.0).contains(&left(&h)), "{}", left(&h));
 }
+
+/// The sliders are at the same height for the roll, a frame or several, in
+/// the panel at its widest as at its narrowest.
+#[test]
+fn the_sliders_stay_where_they_are() {
+    for lang in [crate::i18n::Lang::En, crate::i18n::Lang::Fr] {
+        for width in [960.0, 1400.0] {
+            let mut h = harness_sized(synthetic_roll("header", 3).clone(), false, egui::vec2(width, 800.0));
+            settle(&mut h);
+            crate::i18n::set(lang);
+            h.run_steps(3);
+            let name = tr!("Contrast");
+            let at = |h: &Harness<'_, App>| h.get_by_role_and_label(Role::Slider, name).rect().top();
+            let roll = at(&h);
+            h.state_mut().select(1);
+            h.state_mut().choose_target(Target::Frame);
+            h.run_steps(3);
+            assert_eq!(at(&h), roll, "{lang:?}, {width}: a frame");
+            h.state_mut().select_all();
+            h.run_steps(3);
+            assert_eq!(h.state().panel.target, Target::Frame);
+            assert_eq!(at(&h), roll, "{lang:?}, {width}: several");
+            crate::i18n::set(crate::i18n::Lang::En);
+        }
+    }
+}
