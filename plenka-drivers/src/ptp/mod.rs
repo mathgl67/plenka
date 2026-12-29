@@ -16,7 +16,7 @@ mod nikon;
 mod simulator;
 mod usb;
 
-pub use data::{Choices, DeviceInfo, ObjectInfo};
+pub use data::{Choices, DeviceInfo, ObjectInfo, View};
 pub use nikon::{Dial, Nikon, Picture, Setting};
 pub use usb::{Bus, UsbBus};
 

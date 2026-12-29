@@ -27,8 +27,14 @@ What the D750 does:
 - **Exposure:** aperture `0x5007`, time `0xD100` (a fraction, 16 bits each), ISO `0x500F`,
   their choices in the settings' descriptions (`0x1014`). The time is refused unless the
   mode is M: `0x90C2` with 1 gives the settings to the computer, then `0x500E` = 1 is M
-  whatever the mode dial says; all is put back at the end. Seen in the picture's EXIF.
-- **Live view:** `0x9201`, `0x9202`; `0x9203` gives a JPEG of 640 x 424 after a header.
+  whatever the mode dial says; all is put back at the end. With the dial on M,
+  none of it is needed, and the camera's dials stay usable. Seen in the picture's EXIF.
+- **Live view:** `0x9201`, `0x9202`; `0x9203` gives a JPEG of 640 x 424 after a header of
+  384 bytes, faster than it changes (112 a second asked). `0xD1A3` magnifies: 3, 5, 6, 7
+  show 1920, 960, 640 (1:1) and 320 pixels of the width; the header says what is shown
+  (big-endian, from byte 12: whole, shown, middle). Its brightness does not follow the
+  shutter speed set (1/60 and 1 s look alike): it cannot judge the exposure. A picture can be
+  taken without leaving it (0.6 s, the raw file there 1.7 s later), and it goes on.
 - **Focus:** `0x9204` (1 nearer, 2 further; steps), in live view only; `0xA00C` at the end
   of the travel. Works with the AF Micro-Nikkor 60 mm f/2.8 D, moved by the body's motor:
   300 steps hardly show, 1000 do clearly. The way back does not land quite where it began

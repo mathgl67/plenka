@@ -5,7 +5,7 @@
 //! released from here or by its button, and are read from there. Nothing is ever erased:
 //! the operation that does it is not here.
 
-use super::data::{Choices, Reader};
+use super::data::{Choices, Reader, View};
 use super::*;
 
 const GET_DEVICE_INFO: u16 = 0x1001;
@@ -30,6 +30,8 @@ const GET_LIVE_VIEW: u16 = 0x9203;
 const MOVE_FOCUS: u16 = 0x9204;
 
 const EXPOSURE_MODE: u16 = 0x500E;
+const MANUAL: [u8; 2] = [1, 0];
+const MAGNIFIER: u16 = 0xD1A3;
 
 /// Where the pictures go: 0 the card, 1 the camera's memory.
 const RECORDING_MEDIA: u16 = 0xD10B;
@@ -211,14 +213,17 @@ impl<B: Bus> Nikon<B> {
     }
 
     /// Take the exposure over from the camera's dials: mode M whatever its mode dial says,
-    /// until the end of the session.
+    /// until the end of the session. On M already, nothing: its dials stay usable.
     pub fn take_control(&mut self) -> Result<()> {
         const WHAT: &str = "giving its settings to the computer";
+        if self.value(EXPOSURE_MODE)? == MANUAL {
+            return Ok(());
+        }
         if !self.controlled {
             self.ptp.ask(WHAT, CONTROL, &[1], None)?;
             self.controlled = true;
         }
-        self.change(WHAT, EXPOSURE_MODE, &1u16.to_le_bytes())
+        self.change(WHAT, EXPOSURE_MODE, &MANUAL)
     }
 
     /// What `dial` is on, and what it can be on with this lens and in this mode.
@@ -249,13 +254,18 @@ impl<B: Bus> Nikon<B> {
         Ok(())
     }
 
-    /// What the lens sees now, a small JPEG; live view must be on.
-    pub fn seen(&mut self) -> Result<Vec<u8>> {
-        let mut data = self.ptp.ask("live view", GET_LIVE_VIEW, &[], None)?;
-        // Nikon's header, whose size depends on the model, comes before it.
-        let at = data.windows(3).position(|w| w == [0xFF, 0xD8, 0xFF]).ok_or_else(|| Error::Protocol("no picture in the live view".into()))?;
-        data.drain(..at);
-        Ok(data)
+    /// What the lens sees now; live view must be on.
+    pub fn seen(&mut self) -> Result<View> {
+        View::parse(self.ptp.ask("live view", GET_LIVE_VIEW, &[], None)?)
+    }
+
+    /// The camera's magnifier on its live view: a part `wide` pixels of the picture wide, or
+    /// the nearest it has; none: the whole picture. The next [`View`]s tell what they show.
+    pub fn magnify(&mut self, wide: Option<u32>) -> Result<()> {
+        // Its levels, with the width each shows of a D750's 6016 pixels.
+        const LEVELS: [(u8, u32); 4] = [(3, 1920), (5, 960), (6, 640), (7, 320)];
+        let level = wide.map_or(0, |w| LEVELS.iter().min_by_key(|l| l.1.abs_diff(w)).unwrap().0);
+        self.ptp.ask("magnifying the live view", SET_VALUE, &[MAGNIFIER.into()], Some(&[level])).map(drop)
     }
 
     /// Move the focus by `steps` of the lens' motor, away from the camera if positive; live
@@ -440,11 +450,25 @@ mod tests {
     }
 
     #[test]
+    fn a_camera_on_m_keeps_its_dials() {
+        let mut c = Nikon::open(Camera::with(|c| drop(c.settings.insert(EXPOSURE_MODE.into(), MANUAL.to_vec())))).unwrap();
+        c.take_control().unwrap();
+        c.set(Dial::Shutter, 1 << 16 | 60).unwrap();
+        assert!(!c.ptp.bus.controlled);
+    }
+
+    #[test]
     fn the_focus_moves_in_live_view() {
         let mut c = Nikon::open(Camera::default()).unwrap();
         assert!(matches!(c.move_focus(10), Err(Error::Refused { code: 0xA00B, .. })));
         c.live_view(true).unwrap();
-        assert!(c.seen().unwrap().starts_with(&[0xFF, 0xD8, 0xFF]));
+        let v = c.seen().unwrap();
+        assert!(v.jpeg.starts_with(&[0xFF, 0xD8, 0xFF]));
+        assert_eq!((v.whole, v.shown), ((6016, 4016), (6016, 4016)));
+        c.magnify(Some(600)).unwrap();
+        let v = c.seen().unwrap();
+        assert_eq!((v.shown, v.center), ((640, 480), (3008, 2008)));
+        c.magnify(None).unwrap();
         assert!(c.move_focus(600).unwrap() && c.move_focus(-100).unwrap() && c.move_focus(0).unwrap());
         assert_eq!(c.ptp.bus.focus, 500);
         assert!(!c.move_focus(2000).unwrap(), "the end of its travel");

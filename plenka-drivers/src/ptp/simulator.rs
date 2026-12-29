@@ -65,6 +65,7 @@ impl Camera {
             0x500F => 100u16.to_le_bytes().to_vec(),
             0xD100 => (1u32 << 16 | 40).to_le_bytes().to_vec(),
             0xD10B => vec![self.media],
+            0xD1A3 => vec![0],
             _ => panic!("property {property:#x}"),
         }
     }
@@ -175,7 +176,9 @@ impl Camera {
             }
             0x9203 | 0x9204 if !self.live => 0xA00B,
             0x9203 => {
-                data = Some([&[0; 384][..], &[0xFF, 0xD8, 0xFF, 0xE0]].concat());
+                let (w, h) = if self.settings.get(&0xD1A3).is_some_and(|z| z[0] == 6) { (640u16, 480u16) } else { (6016, 4016) };
+                let numbers: Vec<u8> = [640, 424, 6016, 4016, w, h, 3008, 2008].iter().flat_map(|v: &u16| v.to_be_bytes()).collect();
+                data = Some([&[0; 8][..], &numbers, &[0; 360], &[0xFF, 0xD8, 0xFF, 0xE0]].concat());
                 OK
             }
             0x9204 => {

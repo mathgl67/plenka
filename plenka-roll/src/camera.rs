@@ -24,6 +24,8 @@ pub struct Trial {
     pub focus: Option<i32>,
     /// What the lens sees, written to this file; with `focus`, before and after.
     pub seen: Option<PathBuf>,
+    /// A part so many pixels of the picture wide.
+    pub magnify: Option<u32>,
     /// Pictures to take from here.
     pub shoot: u32,
     /// How long those taken with the camera's button are waited for.
@@ -118,6 +120,7 @@ fn nearest(dial: Dial, all: &[u32], to: f64) -> Option<u32> {
 /// Move the focus and write what the lens sees.
 fn focus<B: Bus>(camera: &mut Nikon<B>, t: &Trial, r: &dyn Report) -> Result<()> {
     camera.live_view(true)?;
+    camera.magnify(t.magnify)?;
     let look = |camera: &mut Nikon<B>, end: &str| -> Result<()> {
         let Some(path) = &t.seen else { return Ok(()) };
         // The first ones may be from before.
@@ -126,7 +129,7 @@ fn focus<B: Bus>(camera: &mut Nikon<B>, t: &Trial, r: &dyn Report) -> Result<()>
             std::thread::sleep(PAUSE);
         }
         let path = path.with_extension(format!("{end}jpg"));
-        std::fs::write(&path, camera.seen()?).with_context(|| format!("write {}", path.display()))?;
+        std::fs::write(&path, camera.seen()?.jpeg).with_context(|| format!("write {}", path.display()))?;
         r.line(format!("  {}: what the lens sees", path.display()));
         Ok(())
     };
