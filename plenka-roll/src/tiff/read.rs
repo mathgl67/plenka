@@ -135,6 +135,7 @@ pub fn read_meta(path: &std::path::Path) -> io::Result<ScanMeta> {
     for e in entries(f)? {
         match (e.tag, e.kind) {
             (272, 2) => meta.scanner = Some(e.text(f)?).filter(|s| !s.is_empty()),
+            (269, 2) => meta.original = Some(e.text(f)?).filter(|s| !s.is_empty()),
             (306, 2) => meta.date = Some(e.text(f)?).filter(|s| !s.is_empty()),
             (296, SHORT) => unit = e.first(f)?,
             (286, 5) => pos.0 = Some(e.rational(f)?),
@@ -233,13 +234,15 @@ struct Layout {
     rows: u32,
     /// Width and height; 0 for strips.
     tile: (u32, u32),
+    /// How the picture is turned, as EXIF numbers it: 1, as it is.
+    orientation: u32,
 }
 
 impl Layout {
     /// From the tags of `d`; what [`parse`] does not read is refused.
     fn read(mut d: &[u8]) -> io::Result<Layout> {
         let s = &mut d;
-        let mut l = Layout { width: 0, height: 0, bits: vec![1], samples: 1, resolution: 0.0, unit: 2, compression: 1, predictor: 1, offsets: Vec::new(), counts: Vec::new(), rows: u32::MAX, tile: (0, 0) };
+        let mut l = Layout { width: 0, height: 0, bits: vec![1], samples: 1, resolution: 0.0, unit: 2, compression: 1, predictor: 1, offsets: Vec::new(), counts: Vec::new(), rows: u32::MAX, tile: (0, 0), orientation: 1 };
         for e in entries(s)? {
             match e.tag {
                 256 => l.width = e.first(s)?,
@@ -252,7 +255,7 @@ impl Layout {
                 278 => l.rows = e.first(s)?,
                 279 | 325 => l.counts = e.all(s)?,
                 282 => l.resolution = e.rational(s).unwrap_or(0.0),
-                274 if e.first(s)? != 1 => return Err(bad("rotated or mirrored TIFFs (Orientation tag) are not supported")),
+                274 => l.orientation = e.first(s)?,
                 284 if e.first(s)? != 1 => return Err(bad("planar TIFF not supported")),
                 296 => l.unit = e.first(s)?,
                 317 => l.predictor = e.first(s)?,
@@ -263,6 +266,12 @@ impl Layout {
             }
         }
         Ok(l)
+    }
+
+    /// The resolution, dpi; 0 when it does not say one to believe.
+    fn dpi(&self) -> u32 {
+        let dpi = if self.unit == 3 { self.resolution * 2.54 } else { self.resolution };
+        Some(dpi).filter(|&r| r <= MOST_DPI).unwrap_or(0.0).round() as u32
     }
 
     /// The format of its pixels, one that [`parse`] reads.
@@ -303,7 +312,7 @@ impl Layout {
 
 /// [`read`] from the bytes of a file.
 pub fn parse(d: &[u8]) -> io::Result<Image> {
-    parse_within(d, || crate::perf::available_mb().map_or(ROOM, |mb| usize::try_from(mb << 20).unwrap_or(usize::MAX)))
+    parse_within(d, free)
 }
 
 /// [`parse`], a compressed image refused when it takes more than `room`
@@ -311,6 +320,64 @@ pub fn parse(d: &[u8]) -> io::Result<Image> {
 /// system would end the program rather than refuse it.
 pub(super) fn parse_within(d: &[u8], room: impl FnOnce() -> usize) -> io::Result<Image> {
     let l = Layout::read(d)?;
+    if l.orientation != 1 {
+        return Err(bad("rotated or mirrored TIFFs (Orientation tag) are not supported"));
+    }
+    pixels(d, &l, room)
+}
+
+/// A picture another program wrote, and what its tags say of it: for an import,
+/// which turns it and reads its colors.
+pub struct Picture {
+    pub image: Image,
+    /// As EXIF numbers it, 1 to 8.
+    pub orientation: u32,
+    pub icc: Option<Vec<u8>>,
+}
+
+/// [`parse`] a picture that may be turned.
+pub fn parse_picture(d: &[u8]) -> io::Result<Picture> {
+    let l = Layout::read(d)?;
+    Ok(Picture { image: pixels(d, &l, free)?, orientation: l.orientation, icc: icc(d)? })
+}
+
+/// What the tags say of a picture, its pixels left alone.
+pub struct PictureHead {
+    pub width: u32,
+    pub height: u32,
+    pub samples: u32,
+    pub bits: u32,
+    /// 0: it does not say.
+    pub dpi: u32,
+    pub orientation: u32,
+    pub icc: Option<Vec<u8>>,
+}
+
+/// The [`PictureHead`] of the TIFF `d`.
+pub fn picture_head(d: &[u8]) -> io::Result<PictureHead> {
+    let l = Layout::read(d)?;
+    Ok(PictureHead { width: l.width, height: l.height, samples: l.samples, bits: l.bits.first().map_or(1, |&b| b.min(64) as u32), dpi: l.dpi(), orientation: l.orientation, icc: icc(d)? })
+}
+
+/// The color profile of the TIFF `d`.
+fn icc(d: &[u8]) -> io::Result<Option<Vec<u8>>> {
+    let s = &mut &d[..];
+    entries(s)?.iter().find(|e| e.tag == 34675).map(|e| e.bytes(s, 1, e.count)).transpose()
+}
+
+/// The samples a pixel of the TIFF at `path`, from its tags alone.
+pub fn samples(path: &std::path::Path) -> io::Result<u32> {
+    let f = &mut std::fs::File::open(path)?;
+    entries(f)?.iter().find(|e| e.tag == 277).map_or(Ok(1), |e| e.first(f))
+}
+
+/// The memory a compressed image may take, bytes.
+fn free() -> usize {
+    crate::perf::available_mb().map_or(ROOM, |mb| usize::try_from(mb << 20).unwrap_or(usize::MAX))
+}
+
+/// The pixels of `d`, as `l` says they are.
+fn pixels(d: &[u8], l: &Layout, room: impl FnOnce() -> usize) -> io::Result<Image> {
     let color = l.color()?;
     let (width, height) = (l.width, l.height);
     if width == 0 || height == 0 {
@@ -330,9 +397,8 @@ pub(super) fn parse_within(d: &[u8], room: impl FnOnce() -> usize) -> io::Result
     if expected > room {
         return Err(bad(&format!("not enough memory for the image ({width} x {height} pixels)")));
     }
-    let data = if plain { joined(d, &l, color, row, expected)? } else { decoded(d, &l, color, row, expected, (limit, room - expected))? };
-    let dpi = Some(if l.unit == 3 { l.resolution * 2.54 } else { l.resolution }).filter(|&r| r <= MOST_DPI).unwrap_or(0.0);
-    Ok(Image { width, height, color, resolution: dpi.round() as u32, data })
+    let data = if plain { joined(d, l, color, row, expected)? } else { decoded(d, l, color, row, expected, (limit, room - expected))? };
+    Ok(Image { width, height, color, resolution: l.dpi(), data })
 }
 
 /// The pixels (`expected` bytes, `row` in a row) of uncompressed strips.

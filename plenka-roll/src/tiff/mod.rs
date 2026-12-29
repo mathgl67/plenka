@@ -15,7 +15,7 @@ mod write;
 
 pub use crate::settings::Compression;
 pub use dng::{write_dng, Dng, Preview};
-pub use read::{parse, pixel_bytes, read, read_meta, read_place};
+pub use read::{parse, parse_picture, picture_head, pixel_bytes, read, read_meta, read_place, samples, Picture, PictureHead};
 pub use write::{write, write_scan, write_with_extras};
 pub(crate) use write::{tags_alone, Val};
 
@@ -34,6 +34,9 @@ pub struct ScanMeta {
     /// Top-left corner of the scanned area in the scanner's area, in mm
     /// (XPosition, YPosition tags).
     pub position_mm: Option<(f64, f64)>,
+    /// An imported picture: the file it was, and its checksum (DocumentName
+    /// tag; `import.rs`).
+    pub original: Option<String>,
 }
 
 /// The maker of `scanner`, a model's name, which begins with it; Epson for

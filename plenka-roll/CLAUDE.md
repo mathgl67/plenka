@@ -174,6 +174,14 @@ a library (the GUI is to use it too).
   automatic ones (not taken when unchanged, the newest `KEEP` kept) and
   named ones (never pruned); `load` gives one for the frames as they are
   numbered now.
+- **`import.rs`:** pictures of other programs (JPEG by `zune-jpeg`, TIFF by
+  `tiff::parse_picture`, profiles by `moxcms`) made scans of a roll (`plenka
+  import`), positives alone so far. `Found::look` (the headers: size,
+  resolution, `Reading`), then `Found::scan`: decoded, `upright`, `channels`,
+  `linear`. `NEUTRAL`: the settings that show a positive as it is, the roll's when it
+  begins, else the frame's own; one that changes the rendering by default goes
+  there (`a_positive_comes_out_as_it_went_in`). The original's name and checksum
+  are in the scan (`ScanMeta::original`): it is not imported twice.
 - **`renumber.rs`:** the frames' numbers changed (`plenka renumber`, the GUI's
   **Renumber…**): `Renumbering`, always a permutation, so `inverse` undoes it;
   `apply` renames the scans and moves `[frames.N]` and `rotate`, in two steps

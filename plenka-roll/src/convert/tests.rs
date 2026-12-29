@@ -1896,7 +1896,7 @@ fn contact_sheet_of_a_roll() {
     // Frames 1-2 on one strip, 3 on the next, as scan-frames records them.
     for (n, pos) in [(1, (2.0, 16.5)), (2, (2.0, 54.1)), (3, (62.0, 16.3))] {
         let img = image16(w, h, 1, |x, y, _| negative(x, y, 1, w, 0.0));
-        let meta = tiff::ScanMeta { scanner: Some("Epson Perfection V850 Pro".into()), date: Some("2026:12:13 15:15:00".into()), position_mm: Some(pos) };
+        let meta = tiff::ScanMeta { scanner: Some("Epson Perfection V850 Pro".into()), date: Some("2026:12:13 15:15:00".into()), position_mm: Some(pos), ..Default::default() };
         tiff::write_scan(std::fs::File::create(d.join(format!("roll-{n:02}.tiff"))).unwrap(), &img, &meta, tiff::Compression::default()).unwrap();
     }
     std::fs::write(d.join("roll.toml"), "lang = \"fr\"\nnumber = \"2026-014\"\n[frames.2]\nnote = \"La vache\"\n").unwrap();

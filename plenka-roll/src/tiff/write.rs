@@ -130,6 +130,9 @@ pub fn write_scan(w: impl Write, img: &Image, meta: &ScanMeta, c: Compression) -
         tags.push((271, Val::Ascii(super::maker(m).into())));
         tags.push((272, Val::Ascii(m.clone())));
     }
+    if let Some(o) = &meta.original {
+        tags.push((269, Val::Ascii(o.clone())));
+    }
     if let Some(d) = &meta.date {
         tags.push((306, Val::Ascii(d.clone())));
     }
