@@ -146,7 +146,7 @@ impl App {
             self.browse(ui.ctx());
             return true;
         }
-        if ui.add_enabled(!self.files_busy(), egui::Button::new(tr!("Import pictures…"))).on_hover_text(tr!("JPEGs or TIFFs of a lab or another program, brought into a roll")).on_disabled_hover_text(tr!("Not while frames are measured, exported, scanned or protected")).clicked() {
+        if ui.add_enabled(!self.files_busy(), egui::Button::new(tr!("Import pictures…"))).on_hover_text(tr!("JPEGs or TIFFs of a lab or another program, or a camera's raw files, brought into a roll")).on_disabled_hover_text(tr!("Not while frames are measured, exported, scanned or protected")).clicked() {
             self.ask_import(ui.ctx(), Vec::new());
             return true;
         }

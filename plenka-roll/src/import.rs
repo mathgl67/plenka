@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! Pictures other programs made (a lab's JPEGs, another scanner's TIFFs)
-//! brought into a roll. Each becomes a scan of plenka's: `NN.tiff`, 16 bits,
+//! Pictures other programs made (a lab's JPEGs, another scanner's TIFFs), or a
+//! camera's raw files of the film, brought into a roll. Each becomes a scan of plenka's: `NN.tiff`, 16 bits,
 //! linear, turned upright, at the resolution it has on the film. From there on
 //! the roll is as any other. The originals are only read.
 //!
@@ -13,12 +13,13 @@
 
 mod color;
 mod picture;
+mod raw;
 
 pub use color::Reading;
 use color::linear;
-use picture::{channels, decode, orange, read, reduced, Head};
+use picture::{channels, decode, one_hue, orange, read, reduced, Head};
 
-use crate::files::{folder_prefix, inside, ir_path, is_scan, read_as_scan, roll_file, roll_scans, LAST_NUMBER};
+use crate::files::{folder_prefix, inside, ir_path, is_scan, raw_path, read_as_scan, roll_file, roll_scans, LAST_NUMBER};
 use crate::imageops::upright;
 use crate::perf;
 use crate::progress::{Event, Report};
@@ -35,7 +36,7 @@ use std::path::{Path, PathBuf};
 /// `plenka import`.
 #[derive(clap::Args, Debug, Clone)]
 pub struct ImportArgs {
-    /// The pictures, JPEG or TIFF, or folders of them
+    /// The pictures, JPEG, TIFF or camera raw (NEF, CR3, ARW, DNG…), or folders of them
     #[arg(required = true)]
     pub inputs: Vec<PathBuf>,
     /// The roll's folder, made if needed
@@ -75,6 +76,12 @@ pub struct ImportArgs {
     /// pictures may be of several kinds.
     #[arg(skip)]
     pub unsaid: Option<ProfileArg>,
+    /// Keep camera raw files in the roll too, as DNG (NN-raw.dng)
+    ///
+    /// Keep camera raw files in the roll too, beside their scans, as DNG
+    /// (NN-raw.dng): the sensor's values, unchanged, to make the scans again from
+    #[arg(long)]
+    pub keep_raw: bool,
     /// Import again the pictures the roll has already
     #[arg(long)]
     pub again: bool,
@@ -211,8 +218,12 @@ pub fn import(a: &ImportArgs, r: &dyn Report) -> Result<Imported> {
         }
         r.event(Event::Import { index, count });
         match roll.add(&f, a, gray, &scan_of) {
-            Ok((n, path)) => {
+            Ok((n, path, burnt)) => {
                 r.line(format!("{} -> {} ({} x {} px, {} dpi, {}{})", f.source.path.display(), path.file_name().unwrap_or_default().to_string_lossy(), f.size.0, f.size.1, f.dpi, f.reading, if f.infrared { ", infrared" } else { "" }));
+                // Lost for good: said of each picture.
+                if burnt >= BURNT {
+                    r.line(format!("warning: {}: {:.1}% of it is film that saturates the camera: its clearest parts are lost; expose less", f.source.path.display(), burnt * 100.0));
+                }
                 roll.last = n;
                 done.scans.push((n, path));
             }
@@ -312,36 +323,46 @@ impl Roll {
     }
 
     /// Write the picture `f` as the roll's next scan, `scan_of` its number.
-    fn add(&mut self, f: &Found, a: &ImportArgs, gray: bool, scan_of: &dyn Fn(u32) -> PathBuf) -> Result<(u32, PathBuf)> {
+    fn add(&mut self, f: &Found, a: &ImportArgs, gray: bool, scan_of: &dyn Fn(u32) -> PathBuf) -> Result<(u32, PathBuf, f64)> {
         // Past what a scan taken away may have left, its infrared alone.
         let free = |&n: &u32| crate::scanning::earlier_file(&scan_of(n)).is_none();
         let n = (self.last + 1..=LAST_NUMBER).find(free).context("the roll has no number left for it")?;
         let (path, dir) = (scan_of(n), &a.output);
         if a.dry_run {
-            return Ok((n, path));
+            return Ok((n, path, 0.0));
         }
         let irp = ir_path(&path);
         let job = perf::job("import", (n as usize).checked_sub(1));
-        let (img, ir, meta) = f.scan(gray)?;
+        let (img, ir, meta, burnt) = f.scan(gray)?;
         let px = img.width as usize * img.height as usize;
         job.pixels(px);
         std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
         inside(dir, &path)?;
         inside(dir, &irp)?;
+        let rawp = raw_path(&path);
+        let kept = a.keep_raw && f.source.head.raw.is_some();
+        inside(dir, &rawp)?;
+        let keep = || {
+            let name = f.source.path.file_name().unwrap_or_default().to_string_lossy();
+            perf::timed("keep-raw", px, || raw::keep(&read(&f.source.path)?, &name, &rawp))
+        };
         let write = |img: &Image, meta: &ScanMeta, path: &Path| perf::timed("write-scan", px, || crate::output::write_scan(img, meta, Compression::Lossless, path));
         // Before the scan: it is never seen without its settings and infrared.
         let before = self.settings.frames.clone();
         self.settle(n, a)?;
-        let written = ir.as_ref().map_or(Ok(()), |ir| write(ir, &ScanMeta::default(), &irp)).and_then(|()| write(&img, &meta, &path));
+        let written = ir.as_ref().map_or(Ok(()), |ir| write(ir, &ScanMeta::default(), &irp)).and_then(|()| if kept { keep() } else { Ok(()) }).and_then(|()| write(&img, &meta, &path));
         if let Err(e) = written {
             // Alone, they would be taken for the next one's.
             if ir.is_some() {
                 let _ = std::fs::remove_file(&irp);
             }
+            if kept {
+                let _ = std::fs::remove_file(&rawp);
+            }
             let _ = self.take_back(before);
             return Err(e);
         }
-        Ok((n, path))
+        Ok((n, path, burnt))
     }
 
     /// The frames' settings as they were `before` a scan that was not written.
@@ -366,17 +387,29 @@ pub fn pictures(inputs: &[PathBuf]) -> Result<Vec<PathBuf>> {
         let hidden = |p: &PathBuf| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'));
         let list = std::fs::read_dir(p).with_context(|| format!("read {}", p.display()))?;
         let before = all.len();
-        all.extend(list.flatten().map(|e| e.path()).filter(|p| p.is_file() && is_picture(p) && !hidden(p) && is_scan(p)));
-        ensure!(all.len() > before, "{}: no JPEG nor TIFF there", p.display());
+        all.extend(without_twins(list.flatten().map(|e| e.path()).filter(|p| p.is_file() && is_picture(p) && !hidden(p) && is_scan(p)).collect()));
+        ensure!(all.len() > before, "{}: no JPEG, TIFF nor camera raw file there", p.display());
     }
     all.sort_by_cached_key(|p| (natural(&p.file_name().unwrap_or_default().to_string_lossy()), p.clone()));
     all.dedup();
     Ok(all)
 }
 
-/// Whether a file of this name is a JPEG or a TIFF.
+/// The names of JPEGs and TIFFs, then of raw files.
+pub fn extensions() -> impl Iterator<Item = &'static str> {
+    ["jpg", "jpeg", "tif", "tiff"].into_iter().chain(raw::EXTENSIONS)
+}
+
+/// Whether a file of this name is a JPEG, a TIFF or a camera's raw file.
 pub fn is_picture(p: &Path) -> bool {
-    p.extension().is_some_and(|e| ["jpg", "jpeg", "tif", "tiff"].iter().any(|x| e.eq_ignore_ascii_case(x)))
+    p.extension().is_some_and(|e| extensions().any(|x| e.eq_ignore_ascii_case(x)))
+}
+
+/// Leave out of `list` the JPEGs a camera wrote beside its raw files, under their names.
+fn without_twins(list: Vec<PathBuf>) -> impl Iterator<Item = PathBuf> {
+    let is = |p: &Path, of: &[&str]| p.extension().is_some_and(|e| of.iter().any(|x| e.eq_ignore_ascii_case(x)));
+    let raws: BTreeSet<PathBuf> = list.iter().filter(|p| is(p, &raw::EXTENSIONS)).map(|p| p.with_extension("")).collect();
+    list.into_iter().filter(move |p| !is(p, &["jpg", "jpeg"]) || !raws.contains(&p.with_extension("")))
 }
 
 /// A name's parts, for its place: 2 comes before 10.
@@ -432,12 +465,17 @@ impl Source {
 
     /// Whether nothing says how its values are read: `--profile` will.
     pub fn unread(&self) -> bool {
-        self.head.profile.is_none() && self.head.bits == 16
+        self.head.profile.is_none() && self.head.bits == 16 && self.head.raw.is_none()
     }
 
     /// Whether it is a raw scan, linear: such a file with infrared is.
     pub fn raw(&self) -> bool {
         self.unread() && self.head.fourth == Some(tiff::Fourth::Infrared)
+    }
+
+    /// Whether it is a camera's raw file.
+    pub fn camera(&self) -> bool {
+        self.head.raw.is_some()
     }
 
     /// The picture to import into `dir` as `a` says, or why it cannot be.
@@ -456,6 +494,11 @@ impl Source {
 
     fn reading(&self, asked: Option<ProfileArg>, film: FilmArg) -> Result<Reading> {
         let h = &self.head;
+        if let Some(raw) = &h.raw {
+            ensure!(asked != Some(ProfileArg::Srgb), "a camera's raw file is linear: leave --profile out");
+            let colors = raw.matrix.filter(|_| film == FilmArg::Slide && asked.is_none());
+            return Ok(colors.map_or(Reading::Linear, |m| Reading::Camera(raw.balance, m)));
+        }
         match (asked, h.profile.as_deref()) {
             (Some(ProfileArg::Srgb), _) => Ok(Reading::Srgb),
             (Some(ProfileArg::Linear), _) => Ok(Reading::Linear),
@@ -499,16 +542,34 @@ impl Source {
     pub fn preview(&self, edge: u32) -> Result<(Image, FilmArg)> {
         let (img, _) = decode(&read(&self.path)?, &self.head)?;
         let small = channels(upright(reduced(&img, edge), self.head.orientation), false, false)?;
+        if let Some(raw) = &self.head.raw {
+            let light = linear(small, &Reading::Camera(raw.balance, raw.matrix.unwrap_or(plenka_filmscan::color::SAME)), None)?;
+            return Ok(shown(light, true));
+        }
         // Values nothing says how to read are most often a raw scan's, linear.
         let reading = if self.unread() { Reading::Linear } else { Reading::Srgb };
         let light = linear(small, &reading, None)?;
-        let v: Vec<f32> = light.data.as_chunks::<2>().0.iter().map(|b| f32::from(u16::from_le_bytes(*b)) / 65535.0).collect();
+        let (shown, film) = shown(light, false);
         // Nor is it seen in a raw scan exposed channel by channel, told by its infrared.
-        let film = if self.raw() || orange(&v) { FilmArg::Color } else { FilmArg::Slide };
-        let data = v.iter().map(|&v| (Space::Srgb.encode(v) * 255.0).round() as u8).collect();
-        Ok((Image { color: ColorFormat::Rgb24, data, ..light }, film))
+        Ok((shown, if self.raw() { FilmArg::Color } else { film }))
     }
 }
+
+/// Linear RGB as it is shown, 8 bits, and the film it seems to be; a `camera`'s raw file of
+/// one hue is black and white film: nobody takes positives so.
+fn shown(light: Image, camera: bool) -> (Image, FilmArg) {
+    let v: Vec<f32> = light.data.as_chunks::<2>().0.iter().map(|b| f32::from(u16::from_le_bytes(*b)) / 65535.0).collect();
+    let film = match () {
+        () if orange(&v) => FilmArg::Color,
+        () if camera && one_hue(&v) => FilmArg::Bw,
+        () => FilmArg::Slide,
+    };
+    let data = v.iter().map(|&v| (Space::Srgb.encode(v) * 255.0).round() as u8).collect();
+    (Image { color: ColorFormat::Rgb24, data, ..light }, film)
+}
+
+/// The share of a picture burnt from which it is said.
+const BURNT: f64 = 0.005;
 
 /// How far the resolution a file says may be from the one its format gives.
 const AGREES: f64 = 0.25;
@@ -521,14 +582,17 @@ impl Found {
 
     /// The scan it becomes, in a roll of `gray` scans or of color ones, and its
     /// infrared.
-    fn scan(&self, gray: bool) -> Result<(Image, Option<Image>, ScanMeta)> {
+    fn scan(&self, gray: bool) -> Result<(Image, Option<Image>, ScanMeta, f64)> {
         let s = &self.source;
         let px = s.head.size.0 as usize * s.head.size.1 as usize;
-        let (img, ir) = perf::timed("import-decode", px, || {
+        let ((img, ir), burnt) = perf::timed("import-decode", px, || {
             let bytes = read(&s.path)?;
             // What was looked at is what is imported.
             ensure!(crc32fast::hash(&bytes) == s.crc, "the file changed meanwhile");
-            decode(&bytes, &s.head)
+            if s.head.raw.is_some() {
+                return raw::decode(&bytes, &s.head).map(|d| ((d.image, None), d.burnt));
+            }
+            Ok((decode(&bytes, &s.head)?, 0.0))
         })?;
         let _t = perf::stage("import-color", px);
         let made = |img: Image, reading: &Reading| linear(upright(img, s.head.orientation), reading, s.head.profile.as_deref().and_then(|p| p.as_ref().ok()));
@@ -541,7 +605,8 @@ impl Found {
         // A name is the user's: nothing in it reaches a terminal as it is.
         let name = s.path.file_name().unwrap_or_default().to_string_lossy();
         let original = format!("{} (crc32 {:08x})", name.replace(|c: char| c.is_control(), "_"), s.crc);
-        Ok((img, ir, ScanMeta { original: Some(original), ..Default::default() }))
+        let (scanner, date) = s.head.raw.as_deref().map(|r| (r.camera.clone(), r.date.clone())).unwrap_or_default();
+        Ok((img, ir, ScanMeta { scanner, date, original: Some(original), ..Default::default() }, burnt))
     }
 }
 

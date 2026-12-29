@@ -1,0 +1,367 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
+//! A camera's raw files. `rawler` (DNGLab) reads the sensor's values and what the
+//! file says of them; the black and white levels and the colors
+//! ([`plenka_filmscan::demosaic`]) are made here, the same bits on every processor.
+//! The channels are kept as the sensor saw them: a negative's are inverted apart, a
+//! slide's are balanced and brought to sRGB by [`super::color`].
+
+use super::picture::{Head, Tags};
+use anyhow::{bail, ensure, Context, Result};
+use plenka_drivers::esci::job::{ColorFormat, Image};
+use plenka_filmscan::color::{camera_to_srgb, Matrix};
+use plenka_filmscan::demosaic::{bayer, is_bayer, Pattern, LEAST};
+use rawler::decoders::{Decoder, RawDecodeParams};
+use rawler::imgop::xyz::Illuminant;
+use rawler::rawimage::{RawImage, RawImageData, RawPhotometricInterpretation};
+use rawler::rawsource::RawSource;
+use rayon::prelude::*;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
+/// The names raw files end with; the content decides.
+pub const EXTENSIONS: [&str; 18] = ["3fr", "arw", "cr2", "cr3", "crw", "dng", "erf", "fff", "iiq", "mef", "mos", "nef", "nrw", "orf", "pef", "raf", "rw2", "srw"];
+
+/// What a raw file says besides its size.
+#[derive(Clone, Debug)]
+pub struct Raw {
+    /// The camera, its maker first.
+    pub camera: Option<String>,
+    /// When the picture was taken, `YYYY:MM:DD HH:MM:SS`.
+    pub date: Option<String>,
+    /// What balances the channels, by the camera; green's is 1.
+    pub balance: [f32; 3],
+    /// The balanced channels to linear sRGB.
+    pub matrix: Option<Matrix>,
+    /// Its picture on the sensor, the holder around the film cut off ([`window`]).
+    part: Part,
+}
+
+/// Left, top, width, height, pixels of the sensor.
+type Part = (usize, usize, usize, usize);
+
+/// Its pixels.
+pub struct Decoded {
+    pub image: Image,
+    /// The share of the picture, of 1, where film saturates the sensor ([`burnt`]).
+    pub burnt: f64,
+}
+
+/// Whether `d` is a camera's raw file: by its first bytes, or a TIFF whose first
+/// picture is a thumbnail or a mosaic. (A TIFF or a linear DNG of a scanning program has
+/// its picture first.)
+pub fn is_raw(d: &[u8]) -> bool {
+    let at = |i: usize, s: &[u8]| d.get(i..).is_some_and(|d| d.starts_with(s));
+    let own = at(0, b"FUJIFILMCCD-RAW") || at(4, b"ftypcrx") || at(0, b"IIU\0") || at(0, b"IIRO") || at(0, b"IIRS") || at(0, b"MMOR") || at(6, b"HEAPCCDR");
+    let Some(t) = Tags::of(d) else { return own };
+    own || at(8, b"CR\x02\0") || t.first(254).is_some_and(|v| v & 1 != 0) || t.first(262) == Some(CFA)
+}
+
+/// The photometric interpretation of a mosaic.
+const CFA: u32 = 32803;
+
+/// The most pixels a byte of the file gives, even of a blank picture.
+const MOST_EXPANDED: usize = 64;
+/// The memory making a picture takes, bytes a pixel.
+const ROOM: u64 = 24;
+
+/// Refuse a picture of `px` pixels a file of `len` bytes cannot hold, or the memory.
+fn check_size(px: u64, len: usize) -> Result<()> {
+    ensure!(px / MOST_EXPANDED as u64 <= len as u64, "damaged raw file: a picture larger than the file can hold");
+    ensure!(crate::perf::available_mb().is_none_or(|mb| px.saturating_mul(ROOM) < mb << 20), "not enough memory for a picture of {} million pixels", px / 1_000_000);
+    Ok(())
+}
+
+/// `f`, given the file `d` opened by `rawler`, whose panics (a camera or a value it does
+/// not expect) are errors.
+fn opened<T>(d: &[u8], f: impl FnOnce(&RawSource, &dyn Decoder) -> Result<T>) -> Result<T> {
+    // Before it allocates by them: a header alone asks for nothing.
+    if let Some(t) = Tags::of(d) {
+        check_size(t.largest().context("damaged raw file: more values than it can hold")?, d.len())?;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let source = RawSource::new_from_slice(d);
+        let decoder = rawler::get_decoder(&source).map_err(|e| refused(&e))?;
+        f(&source, decoder.as_ref())
+    }))
+    .unwrap_or_else(|_| bail!("a raw file that cannot be read: damaged, or of a kind not known"))
+}
+
+fn refused(e: &rawler::RawlerError) -> anyhow::Error {
+    // It repeats what the file says.
+    let why: String = e.to_string().chars().map(|c| if c.is_control() { ' ' } else { c }).take(200).collect();
+    anyhow::anyhow!("a raw file that cannot be read: {why}")
+}
+
+/// A name or a date of the file, that a terminal may show.
+fn clean(s: &str) -> Option<String> {
+    let s: String = s.trim().chars().filter(|c| !c.is_control()).take(60).collect();
+    (!s.is_empty()).then_some(s)
+}
+
+fn is_date(s: &str) -> bool {
+    s.len() == 19 && s.bytes().zip(b"0000:00:00 00:00:00").all(|(a, b)| if *b == b'0' { a.is_ascii_digit() } else { a == *b })
+}
+
+/// The part of the sensor that is the picture: left, top, width, height.
+fn part(r: &RawImage) -> Result<Part> {
+    let whole = (0, 0, r.width, r.height);
+    let (x, y, w, h) = r.crop_area.or(r.active_area).map_or(whole, |a| (a.p.x, a.p.y, a.d.w, a.d.h));
+    let inside = x.checked_add(w).is_some_and(|e| e <= r.width) && y.checked_add(h).is_some_and(|e| e <= r.height);
+    ensure!(inside && w >= LEAST && h >= LEAST, "damaged raw file: its picture is not on its sensor");
+    Ok((x, y, w, h))
+}
+
+/// How the pixels are laid.
+enum Kind {
+    Gray,
+    Mosaic(Pattern),
+    /// The three colors at each pixel (a linear DNG).
+    Whole,
+}
+
+fn kind(r: &RawImage, x: usize, y: usize) -> Result<Kind> {
+    match &r.photometric {
+        RawPhotometricInterpretation::BlackIsZero if r.cpp == 1 => Ok(Kind::Gray),
+        RawPhotometricInterpretation::LinearRaw if r.cpp == 1 => Ok(Kind::Gray),
+        RawPhotometricInterpretation::LinearRaw if r.cpp == 3 => Ok(Kind::Whole),
+        RawPhotometricInterpretation::Cfa(c) if r.cpp == 1 => {
+            let p: Pattern = std::array::from_fn(|j| std::array::from_fn(|i| c.cfa.color_at(y + j, x + i) as u8));
+            ensure!((c.cfa.width, c.cfa.height) == (2, 2) && is_bayer(&p) && r.fuji_rotation_width.is_none(), "a sensor whose filters are not Bayer's (Fujifilm's X-Trans…), not read yet: save it as a TIFF first");
+            Ok(Kind::Mosaic(p))
+        }
+        _ => bail!("a raw file of {} values a pixel, not read", r.cpp),
+    }
+}
+
+/// The values of `part` of the sensor, from its black, 0, to its white, 1, not held
+/// between them.
+fn scaled(r: &RawImage, (x, y, w, h): Part) -> Result<Vec<f32>> {
+    let (cpp, row) = (r.cpp, r.width * r.cpp);
+    let len = match &r.data {
+        RawImageData::Integer(v) => v.len(),
+        RawImageData::Float(v) => v.len(),
+    };
+    ensure!(x + w <= r.width && y + h <= r.height && len >= row * r.height, "damaged raw file: values are missing");
+    // From black to white, by the place on the sensor and in the pixel.
+    let b = &r.blacklevel;
+    let (bw, bh) = (b.width.max(1), b.height.max(1));
+    let black = |i: usize, j: usize, c: usize| b.levels.get(((j % bh) * bw + i % bw) * b.cpp.max(1) + c.min(b.cpp.max(1) - 1)).or(b.levels.first()).map_or(0.0, |v| v.as_f32());
+    let white = |c: usize| r.whitelevel.0.get(c).or(r.whitelevel.0.first()).map_or(65535.0, |&v| v as f32);
+    ensure!((0..bh).all(|j| (0..bw).all(|i| (0..cpp).all(|c| white(c) - black(i, j, c) >= 1.0))), "damaged raw file: its white is under its black");
+    let mut v = vec![0f32; w * h * cpp];
+    v.par_chunks_mut(w * cpp).enumerate().for_each(|(j, out)| {
+        let j = j + y;
+        // The levels repeat along a row.
+        let levels: Vec<(f32, f32)> = (0..bw).flat_map(|i| (0..cpp).map(move |c| (i, c))).map(|(i, c)| (black(x + i, j, c), white(c) - black(x + i, j, c))).collect();
+        let from = j * row + x * cpp..;
+        let fill = |out: &mut [f32], at: &dyn Fn(usize) -> f32| {
+            for (part, k) in out.chunks_mut(levels.len()).zip((0..).step_by(levels.len())) {
+                for (n, (o, &(black, range))) in part.iter_mut().zip(&levels).enumerate() {
+                    *o = (at(k + n) - black) / range;
+                }
+            }
+        };
+        match &r.data {
+            RawImageData::Integer(v) => {
+                let v = &v[from];
+                fill(out, &|k| f32::from(v[k]));
+            }
+            RawImageData::Float(v) => {
+                let v = &v[from];
+                fill(out, &|k| if v[k].is_finite() { v[k] } else { 0.0 });
+            }
+        }
+    });
+    Ok(v)
+}
+
+/// Pixels between the points of the sensor [`window`] looks at.
+const STEP: usize = 12;
+/// How bright the holder is at most, of the film's clearest parts; and how many times
+/// brighter the film is at its edge.
+const HOLDER: f32 = 0.08;
+const EDGE: f32 = 3.0;
+
+/// `whole` without the dark holder a camera sees around the film: opaque bands along the
+/// sides, that end at once. Kept, they would be the picture's brightest tones, and the
+/// resolution would be worked out from them.
+fn window(r: &RawImage, whole: Part) -> Result<Part> {
+    let (x, y, w, h) = whole;
+    let (gw, gh) = (w / STEP, h / STEP);
+    if gw < 40 || gh < 40 {
+        return Ok(whole);
+    }
+    // Four rows of four pixels at each point: every color of a mosaic.
+    let grid: Vec<f32> = (0..gh).into_par_iter().map(|j| {
+        let rows = scaled(r, (x, y + j * STEP + STEP / 2 - 2, w, 4))?;
+        let at = |i: usize, k: usize| rows[(k * w + i * STEP + STEP / 2 - 2) * r.cpp..][..4 * r.cpp].iter().sum::<f32>();
+        Ok((0..gw).map(|i| (0..4).map(|k| at(i, k)).sum::<f32>() / (16 * r.cpp) as f32).collect::<Vec<f32>>())
+    }).collect::<Result<Vec<_>>>()?.concat();
+    let high = |v: &mut Vec<f32>| {
+        let k = v.len() * 9 / 10;
+        *v.select_nth_unstable_by(k, f32::total_cmp).1
+    };
+    let clear = high(&mut grid.clone());
+    let columns: Vec<f32> = (0..gw).map(|i| high(&mut (0..gh).map(|j| grid[j * gw + i]).collect())).collect();
+    let rows: Vec<f32> = (0..gh).map(|j| high(&mut grid[j * gw..][..gw].to_vec())).collect();
+    // The points of a band from the first of `v`.
+    let band = |v: &mut dyn ExactSizeIterator<Item = f32>| {
+        let v: Vec<f32> = v.collect();
+        let n = v.iter().position(|&v| v > HOLDER * clear).unwrap_or(0);
+        let (out, inside) = (n.saturating_sub(3), v[(n + 3).min(v.len() - 1)]);
+        if n > 0 && n < v.len() * 2 / 5 && inside > EDGE * v[out] { n } else { 0 }
+    };
+    let (left, right) = (band(&mut columns.iter().copied()), band(&mut columns.iter().rev().copied()));
+    let (top, bottom) = (band(&mut rows.iter().copied()), band(&mut rows.iter().rev().copied()));
+    // What is past the last point is the last's.
+    let far = |n: usize, side: usize, points: usize| if n == 0 { 0 } else { n * STEP + side - points * STEP };
+    Ok((x + left * STEP, y + top * STEP, w - left * STEP - far(right, w, gw), h - top * STEP - far(bottom, h, gh)))
+}
+
+/// What the raw file `d` says.
+pub fn head(d: &[u8]) -> Result<Head> {
+    opened(d, |source, decoder| {
+        let params = RawDecodeParams::default();
+        // Its size first, for the memory.
+        let r = decoder.raw_image(source, &params, true).map_err(|e| refused(&e))?;
+        check_size(r.width as u64 * r.height as u64, d.len())?;
+        let r = decoder.raw_image(source, &params, false).map_err(|e| refused(&e))?;
+        let whole = part(&r)?;
+        let gray = matches!(kind(&r, whole.0, whole.1)?, Kind::Gray);
+        let part = window(&r, whole)?;
+        let (w, h) = (part.2, part.3);
+        let date = decoder.raw_metadata(source, &params).ok().and_then(|m| m.exif.date_time_original).filter(|s| is_date(s));
+        let make = if r.clean_make.is_empty() { &r.make } else { &r.clean_make };
+        let model = if r.clean_model.is_empty() { &r.model } else { &r.clean_model };
+        let camera = clean(&if model.starts_with(make.as_str()) { model.clone() } else { format!("{make} {model}") });
+        let g = r.wb_coeffs[1];
+        let balance = [r.wb_coeffs[0] / g, 1.0, r.wb_coeffs[2] / g].map(|v| if v.is_finite() && (0.05..20.0).contains(&v) { v } else { 1.0 });
+        let raw = Raw { camera, date, balance, matrix: matrix(&r), part };
+        Ok(Head { size: (u32::try_from(w)?, u32::try_from(h)?), gray, jpeg: false, bits: 16, dpi: 0, orientation: 1, profile: None, fourth: None, raw: Some(Arc::new(raw)) })
+    })
+}
+
+fn matrix(r: &RawImage) -> Option<Matrix> {
+    let near_day = [Illuminant::D65, Illuminant::D55, Illuminant::D50, Illuminant::D75, Illuminant::Daylight, Illuminant::Flash, Illuminant::A];
+    let m = near_day.iter().find_map(|i| r.color_matrix.get(i)).filter(|m| m.len() == 9)?;
+    camera_to_srgb(&std::array::from_fn(|i| std::array::from_fn(|j| f64::from(m[3 * i + j]))))
+}
+
+/// The pixels of the raw file `d`: 16 bits, linear, the channels the sensor's, from its
+/// black to its white.
+pub fn decode(d: &[u8], head: &Head) -> Result<Decoded> {
+    let r = opened(d, |source, decoder| decoder.raw_image(source, &RawDecodeParams::default(), false).map_err(|e| refused(&e)))?;
+    let part = head.raw.as_ref().context("not a raw file")?.part;
+    let (x, y, w, h) = part;
+    let kind = kind(&r, x, y)?;
+    let mut v = scaled(&r, part)?;
+    drop(r);
+    let bytes = |v: f32| ((v.clamp(0.0, 1.0) * 65535.0 + 0.5) as u16).to_le_bytes();
+    let (color, data, burnt) = match kind {
+        Kind::Gray => (ColorFormat::Gray16, v.par_iter().map(|&v| bytes(v)).collect::<Vec<_>>().into_flattened(), 0.0),
+        Kind::Whole => (ColorFormat::Rgb48, v.par_iter().map(|&v| bytes(v)).collect::<Vec<_>>().into_flattened(), 0.0),
+        Kind::Mosaic(p) => {
+            let burnt = burnt(&v, w, &p);
+            // A gray subject alike in the three, for the demosaicing alone.
+            let means = means(&v, w, &p);
+            let gain = means.map(|m| if m > 0.0 && means[1] > 0.0 { ((means[1] / m) as f32).clamp(1.0 / 16.0, 16.0) } else { 1.0 });
+            v.par_chunks_mut(w).enumerate().for_each(|(j, row)| {
+                let gains = p[j % 2].map(|c| gain[usize::from(c)]);
+                row.iter_mut().enumerate().for_each(|(i, v)| *v *= gains[i % 2]);
+            });
+            let made = bayer(&v, w, h, p, |rgb| {
+                let [r, g, b] = std::array::from_fn(|c| bytes(rgb[c] / gain[c]));
+                [r[0], r[1], g[0], g[1], b[0], b[1]]
+            });
+            (ColorFormat::Rgb48, made.into_flattened(), burnt)
+        }
+    };
+    Ok(Decoded { image: Image { width: w as u32, height: h as u32, color, resolution: 0, data }, burnt })
+}
+
+/// The mean of each color of a mosaic.
+fn means(v: &[f32], w: usize, p: &Pattern) -> [f64; 3] {
+    // Added row by row, in order: the same whatever the threads.
+    let rows: Vec<[f64; 2]> = v.par_chunks(w).map(|row| row.iter().enumerate().fold([0.0; 2], |mut s, (i, &v)| {
+        s[i % 2] += f64::from(v);
+        s
+    })).collect();
+    let mut sum = [0.0; 3];
+    for (j, row) in rows.iter().enumerate() {
+        for i in 0..2 {
+            sum[usize::from(p[j % 2][i])] += row[i];
+        }
+    }
+    [sum[0], sum[1] / 2.0, sum[2]]
+}
+
+/// The level from which a value is the sensor's most.
+const FULL: f32 = 0.995;
+/// The part of the bare light the clearest film lets through, at most.
+const CLEAREST: f32 = 0.85;
+
+/// The share of the picture where a color saturates the sensor through film, not in the
+/// bare light around it and in the perforations, which may. The channel that gets the
+/// least light tells them apart: the bare light is its highest level.
+fn burnt(v: &[f32], w: usize, p: &Pattern) -> f64 {
+    let blocks = |f: &(dyn Fn([f32; 3]) -> usize + Sync)| -> usize {
+        v.par_chunks_exact(2 * w).map(|two| {
+            let (a, b) = two.split_at(w);
+            a.as_chunks::<2>().0.iter().zip(b.as_chunks::<2>().0).map(|(a, b)| {
+                let mut most = [0f32; 3];
+                for (v, c) in [(a[0], p[0][0]), (a[1], p[0][1]), (b[0], p[1][0]), (b[1], p[1][1])] {
+                    most[usize::from(c)] = most[usize::from(c)].max(v);
+                }
+                f(most)
+            }).sum::<usize>()
+        }).sum()
+    };
+    let n = (v.len() / 4).max(1);
+    let m = means(v, w, p);
+    let least = (0..3).min_by(|&a, &b| m[a].total_cmp(&m[b])).unwrap_or(0);
+    // Its highest level, dust and hot pixels aside: a thousandth of the picture is over it.
+    const STEPS: usize = 256;
+    let counts: [AtomicUsize; STEPS] = std::array::from_fn(|_| AtomicUsize::new(0));
+    // Only where a color is full: few pixels, or none.
+    let full = blocks(&|c| {
+        let full = c.iter().any(|&v| v >= FULL);
+        if full {
+            counts[((c[least] * STEPS as f32) as usize).min(STEPS - 1)].fetch_add(1, Ordering::Relaxed);
+        }
+        usize::from(full)
+    });
+    if full * 1000 < n {
+        return 0.0;
+    }
+    let counts = counts.map(AtomicUsize::into_inner);
+    let mut over = 0;
+    let top = (0..STEPS).rev().find(|&k| {
+        over += counts[k];
+        over * 1000 >= n
+    }).unwrap_or(0);
+    let film: usize = counts[..(CLEAREST * top as f32) as usize].iter().sum();
+    film as f64 / n as f64
+}
+
+/// Keep the raw file `d` at `path` as a DNG, its mosaic unchanged, compressed without
+/// loss.
+pub fn keep(d: &[u8], name: &str, path: &Path) -> Result<()> {
+    use rawler::dng::{convert::{convert_raw_source, ConvertParams}, CropMode, DngCompression, DngPhotometricConversion};
+    let params = ConvertParams {
+        embedded: false,
+        compression: DngCompression::Lossless,
+        photometric_conversion: DngPhotometricConversion::Original,
+        crop: CropMode::Best,
+        preview: true,
+        thumbnail: true,
+        software: format!("plenka {}", crate::VERSION),
+        ..ConvertParams::default()
+    };
+    let mut made = std::io::Cursor::new(Vec::new());
+    opened(d, |source, _| convert_raw_source(source, &mut made, name, &params).map_err(|e| anyhow::anyhow!("the DNG was not made: {e}")).map(|_| ()))?;
+    crate::atomic::write_in_roll(path, made.into_inner()).with_context(|| format!("write {}", path.display()))
+}

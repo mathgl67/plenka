@@ -9,6 +9,7 @@ roll is in your configuration folder.
 |---|---|
 | `01.tiff`, `02.tiff`… | the raw scans: [what to keep](conversion.md#what-the-scan-holds) |
 | `01-ir.tiff`… | their infrared passes |
+| `01-raw.dng`… | the camera's raw files they were made from ([`--keep-raw`](importing.md#film-photographed-with-a-digital-camera)) |
 | `preview.tiff`, `preview-frames.tiff` | the holder's preview, alone and with the frames found |
 | `plenka.toml` | [the settings](settings-file.md) of the roll and of its frames |
 | `roll.toml` | [its information](roll-information.md) |

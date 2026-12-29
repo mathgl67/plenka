@@ -206,6 +206,9 @@ repository's `CLAUDE.md`.
   values; reduced copies are written last (`convert::write_outputs`).
 - **`sharpen`:** `--sharpen`: unsharp mask on the encoded luminance,
   radius in µm on the film, soft threshold; not on DNG.
+- **`demosaic`:** a camera's Bayer mosaic made a picture (Hamilton-Adams, both
+  directions weighted: a hard choice draws mazes in the grain); channels balanced by the
+  caller first. RCD and AHD codes at hand are GPL: not ported.
 - **`color`:** `--color-space`: sRGB, Adobe RGB, ProPhoto; matrix from
   the D50 colorants the ICC profiles (`icc::rgb`) carry, applied to
   scene-linear values before the shoulder and the space's curve.

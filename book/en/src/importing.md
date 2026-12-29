@@ -1,7 +1,7 @@
 # Import pictures already scanned
 
-A lab gave you JPEGs, or you scanned the film with another program: plenka can
-sort, set, sign and export these pictures too. They are brought into a roll, where
+A lab gave you JPEGs, you scanned the film with another program, or you photographed it
+with a digital camera: plenka can sort, set, sign and export these pictures too. They are brought into a roll, where
 each becomes a scan. The originals are only read, never changed.
 
 Scanning the film with plenka gives more to work with: a lab's JPEG has lost part of
@@ -20,7 +20,7 @@ its shadows and highlights, and no setting brings them back.
      inverted. plenka inverts them as its own.
 
    plenka proposes one by what it sees. It cannot tell a black and white negative
-   from a positive.
+   from a positive, except in a camera's raw file.
 4. Choose the **Film format**: the resolution on the film is worked out from it.
    Files seldom say it (300 dpi is a print's).
 5. Choose where they go: into the roll open, after its last frame, or into a new
@@ -40,6 +40,45 @@ Some 16-bit TIFFs do not say how their values are to be read, and plenka asks:
 The wrong choice gives pictures much too dark or too pale: undo it by importing them
 into another folder.
 
+## Film photographed with a digital camera
+
+Import the raw files (NEF, CR2, CR3, ARW, RW2, ORF, PEF, DNG…), not the camera's JPEGs:
+a JPEG has too few values left to be inverted. In a folder, the JPEG written beside a raw
+file is left out.
+
+- **The holder** around the film is cut off, and the resolution is worked out from what
+  is left and the film's format. Where the film does not fill the picture and no holder
+  shows, give `--resolution` for an exact one.
+- **Expose for the film's base**, the clearest part of a negative, as high as it goes
+  without saturating; the bare light around it and in the perforations may saturate.
+  plenka warns of film that does: what is lost there cannot be brought back.
+- **Same settings for the whole roll**: manual exposure, one aperture and one focus.
+  The frames are analysed together, and a change of exposure is not made up for yet.
+- **Emulsion towards the lens**, so that the picture is not taken through the film's
+  base: see [Which side of the film](#which-side-of-the-film).
+- **Keep them in the roll, as DNG** (`--keep-raw`) puts the raw file beside its scan, as
+  `NN-raw.dng`: the sensor's values unchanged, to make the scan again from. It follows
+  the frame when it is renumbered, protected or deleted.
+
+Color negatives are experimental: they were not tried on real ones yet. Slides take the
+camera's white balance and colors. There is no infrared: remove the dust with
+[`--dust`](dust.md). Sensors that are not Bayer's (Fujifilm's X-Trans) are not read
+yet: import TIFFs made from them.
+
+### Which side of the film
+
+On a scanner as under a camera, place the emulsion, the dull side, towards the lens or
+the sensor: the picture is then not seen through the clear base, with its scratches and
+its dust.
+
+- **On a flatbed scanner**, the emulsion goes down, towards the glass. plenka's scans
+  then read the right way.
+- **Under a camera**, it goes up, towards the lens. The pictures then read backwards, as
+  in a mirror: tick [**Mirror**](crop.md#turn-a-frame) (`--mirror`) for the whole roll.
+
+If your scanner's holder only holds the film flat, or in focus, the other way, follow its
+manual: flatness and focus count for more.
+
 ## What to expect
 
 - **Colors** are brought to sRGB: the most vivid ones of an Adobe RGB or Display P3
@@ -54,7 +93,7 @@ into another folder.
   to [remove the dust](dust.md). Black and white film has none that is of use.
 - **Gray and color**: a roll is all one or the other. Gray pictures imported with
   color ones are made color.
-- **Not read**: camera raw files, PNG, HEIC, CMYK JPEGs, big-endian TIFFs, and a
+- **Not read**: PNG, HEIC, CMYK JPEGs, big-endian TIFFs, and a
   strip of several frames in one file (it is not cut into frames).
 
 Keep the originals out of the roll's folder, or in a folder of their own in it.
@@ -64,6 +103,7 @@ Keep the originals out of the roll's folder, or in a folder of their own in it.
 ```sh
 plenka import lab/*.jpg -o 2026-016/ --film slide --frame-size 135
 plenka import vuescan/raw*.tif -o 2026-014/ --film color --frame-size 645 --profile linear
+plenka import camera/ -o 2026-015/ --film bw --frame-size 6x6 --keep-raw
 ```
 
 The pictures become `NN.tiff`, numbered after those there, in the order of their
@@ -77,6 +117,7 @@ names (2 before 10).
 - `--no-crop`: negatives already cut to the picture are neither cropped nor
   straightened.
 - `--no-ir`: leaves out the infrared.
+- `--keep-raw`: keeps a camera's raw files in the roll too, as `NN-raw.dng`.
 - `--again`: imports again the pictures the roll has already.
 - `--dry-run`: says what would be imported, and writes nothing.
 

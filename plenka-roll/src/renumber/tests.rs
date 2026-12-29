@@ -112,6 +112,7 @@ fn a_roll_renumbered_and_back() {
     apply(&d, &backwards()).unwrap();
     let after = state(&d);
     let of = |n: &str| after.get(n).map(String::as_str);
+    assert_eq!((new_name("01-raw.dng", 3).as_deref(), of_a_scan("01-raw.dng")), (Some("03-raw.dng"), Some(1)));
     assert_eq!((of("01.tiff"), of("01-ir.tiff"), of("02.tiff"), of("03.tiff"), of("03-ir.tiff")), (Some("03.tiff"), Some("03-ir.tiff"), Some("02.tiff"), Some("01.tiff"), Some("01-ir.tiff")));
     assert_eq!(after.len(), before.len());
     assert!(of("roll.toml").unwrap().contains("[frames.3]\nnote"));

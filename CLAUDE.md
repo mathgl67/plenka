@@ -85,6 +85,8 @@ What holds across the crates:
   scanner. B&W uses raw transmission.
 - **Infrared:** `<name>-ir.tiff` next to a scan is its infrared pass.
   `convert` finds it by name.
+- **Camera raws:** `<name>-raw.dng` next to a scan is the camera's raw file it was made
+  from (`plenka import --keep-raw`).
 - **Positives:** carry an sRGB or gray ICC profile.
 
 ## V850 facts that are easy to get wrong

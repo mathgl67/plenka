@@ -56,6 +56,8 @@ pub(super) struct Importing {
     /// How the values no file says how to read are.
     unsaid: Option<ProfileArg>,
     cut: bool,
+    /// Keep the camera's raw files in the roll.
+    keep_raw: bool,
     running: Option<Running>,
     /// Stops the looking and the import.
     cancel: Arc<AtomicBool>,
@@ -118,8 +120,8 @@ impl Importing {
         }
         if !self.film_chosen {
             let films: Vec<FilmArg> = self.rows.iter().filter_map(|r| Some(r.seen.as_ref()?.as_ref().ok()?.2)).collect();
-            let color = films.iter().filter(|&&f| f == FilmArg::Color).count();
-            self.film = if 2 * color > films.len() { FilmArg::Color } else { FilmArg::Slide };
+            let most = |film: FilmArg| 2 * films.iter().filter(|&&f| f == film).count() > films.len();
+            self.film = [FilmArg::Color, FilmArg::Bw].into_iter().find(|&f| most(f)).unwrap_or(FilmArg::Slide);
         }
     }
 
@@ -134,6 +136,7 @@ impl Importing {
             no_ir: false,
             no_crop: self.cut,
             unsaid: self.unsaid,
+            keep_raw: self.keep_raw,
             again: false,
             dry_run: false,
         }
@@ -173,6 +176,7 @@ fn reading_text(r: &Reading) -> String {
         Reading::Linear => tr!("linear").into(),
         Reading::Profile(name) => tr!("{} (colors past sRGB's are lost)", name),
         Reading::Curve(name) => name.clone(),
+        Reading::Camera(..) => tr!("the camera's colors").into(),
     }
 }
 
@@ -207,6 +211,7 @@ impl App {
             format: "",
             unsaid: None,
             cut: false,
+            keep_raw: false,
             running: None,
             cancel: Arc::default(),
             failed: None,
@@ -356,7 +361,7 @@ impl App {
                     }
                 });
             });
-            ui.label(egui::RichText::new(tr!("JPEGs or TIFFs of a lab or another program become scans of the roll. The originals are only read.")).weak());
+            ui.label(egui::RichText::new(tr!("JPEGs or TIFFs of a lab or another program, or a camera's raw files of the film, become scans of the roll. The originals are only read.")).weak());
             ui.add_space(look::GAP);
             ui.add_enabled_ui(!busy, |ui| {
                 add = self.import_list(ui);
@@ -461,6 +466,11 @@ impl App {
                     Segment::new(Some(ProfileArg::Srgb), tr!("Finished pictures")).hover(tr!("sRGB values, as most programs write")),
                 ];
                 segmented(ui, &mut i.unsaid, &of, false);
+                ui.end_row();
+            }
+            if i.sources().any(Source::camera) {
+                ui.label(tr!("Camera raw files"));
+                widgets::checkbox(ui, &mut i.keep_raw, tr!("Keep them in the roll, as DNG")).on_hover_text(tr!("Beside the scans, to make them again from: about 25 MB a picture"));
                 ui.end_row();
             }
             ui.label(tr!("Into"));

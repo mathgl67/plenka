@@ -1197,7 +1197,8 @@ pub fn pick_pictures() -> Vec<PathBuf> {
     if cfg!(test) {
         return Vec::new();
     }
-    rfd::FileDialog::new().add_filter("JPEG, TIFF", &["jpg", "jpeg", "tif", "tiff", "JPG", "JPEG", "TIF", "TIFF"]).pick_files().unwrap_or_default()
+    let names: Vec<String> = plenka_roll::import::extensions().flat_map(|e| [e.to_string(), e.to_uppercase()]).collect();
+    rfd::FileDialog::new().add_filter("JPEG, TIFF, RAW", &names).pick_files().unwrap_or_default()
 }
 
 /// Where the scans of the roll in `dir` go, in words: the files' names,

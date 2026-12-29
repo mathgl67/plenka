@@ -458,19 +458,19 @@ pub(crate) fn write_inside(dir: &Path, name: &str, text: &str) -> Result<()> {
     crate::atomic::write(&path, text)
 }
 
-/// The frame number of a scan's file name, or of its infrared pass's; none
+/// The frame number of a scan's file name, or of its infrared pass's or raw file's; none
 /// for a path.
 pub(crate) fn of_a_scan(name: &str) -> Option<u32> {
     if name.contains(['/', '\\', ':']) {
         return None;
     }
-    let scan = name.strip_suffix("-ir.tiff").map_or_else(|| name.to_string(), |stem| format!("{stem}.tiff"));
+    let scan = name.strip_suffix("-ir.tiff").or(name.strip_suffix("-raw.dng")).map_or_else(|| name.to_string(), |stem| format!("{stem}.tiff"));
     files::scan_number(Path::new(&scan))
 }
 
-/// The name of file `name` (a scan, an infrared pass) as frame `n`'s.
+/// The name of file `name` (a scan, an infrared pass, a raw file) as frame `n`'s.
 pub(crate) fn new_name(name: &str, n: u32) -> Option<String> {
-    let (stem, end) = ["-ir.tiff", ".tiff", ".tif"].iter().find_map(|end| Some((name.strip_suffix(end)?, end)))?;
+    let (stem, end) = ["-ir.tiff", "-raw.dng", ".tiff", ".tif"].iter().find_map(|end| Some((name.strip_suffix(end)?, end)))?;
     let head = stem.trim_end_matches(|c: char| c.is_ascii_digit());
     Some(format!("{head}{n:02}{end}"))
 }
@@ -543,7 +543,7 @@ pub fn apply(dir: &Path, how: &Renumbering) -> Result<()> {
     let leaving: BTreeSet<&str> = renamed.iter().map(|(old, _)| old.as_str()).collect();
     for (_, new) in &renamed {
         let new = dir.join(new);
-        for p in [files::ir_path(&new), new] {
+        for p in [files::ir_path(&new), files::raw_path(&new), new] {
             if there(&p) && !p.file_name().and_then(|f| f.to_str()).is_some_and(|f| leaving.contains(f)) {
                 bail!("{} already exists: move it away first", p.display());
             }
